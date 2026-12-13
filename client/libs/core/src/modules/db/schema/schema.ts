@@ -24,6 +24,12 @@ export const Myoxus_WORKSPACE_DB_SCHEMA = {
      * their owning target workspace explicitly in the shared Yjs row.
      */
     targetWorkspaceId: f.string().optional(),
+    /**
+     * Server-projected (Cloud) or locally persisted (Local Electron) external
+     * document key of the exclusive `doc_kind = 'overview'` document bound to
+     * this folder row.
+     */
+    overviewDocId: f.string().optional(),
   },
   docProperties: t.document({
     // { [`custom:{customPropertyId}`]: any }

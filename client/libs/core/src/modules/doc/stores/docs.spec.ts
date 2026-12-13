@@ -59,6 +59,7 @@ function createStore({
   docCollection,
   metadataByDocId = {},
   indexMetadataByDocId = metadataByDocId,
+  indexPhase = "ready",
   localPropertyValues = new Map(),
   localPropertiesByDocId = {},
 }: {
@@ -71,6 +72,7 @@ function createStore({
   docCollection?: { meta: WorkspaceMetaImpl };
   metadataByDocId?: Record<string, ReturnType<typeof metadata>>;
   indexMetadataByDocId?: Record<string, ReturnType<typeof metadata>>;
+  indexPhase?: "unloaded" | "loading" | "ready" | "refreshing" | "error";
   localPropertyValues?: Map<string, string | undefined>;
   localPropertiesByDocId?: Record<string, Partial<DocProperties>>;
 }) {
@@ -113,10 +115,18 @@ function createStore({
     Object.entries(indexMetadataByDocId).map(([docId, value]) => ({
       docId,
       externalId: docId,
+      docKind:
+        (value as { docKind?: string }).docKind ??
+        (value.template.state === "guide"
+          ? "GUIDE"
+          : value.template.state !== "none"
+            ? "TEMPLATE"
+            : "CONTENT"),
       createdBy: value.system.createdBy,
       updatedBy: value.system.updatedBy,
       journalDate: value.journal.journalDate,
-      isTemplate: value.template.state !== "none",
+      isTemplate:
+        value.template.state !== "none" && value.template.state !== "guide",
       templateState: value.template.state,
       templateCategory: value.template.category,
       templateTags: value.template.tags,
@@ -182,8 +192,10 @@ function createStore({
     getIndexRows: indexRows,
     getIndexRowByExternalId: (docId: string) =>
       indexRows().find((row) => row.externalId === docId),
+    getIndexRowByCanonicalId: (docId: string) =>
+      indexRows().find((row) => row.docId === docId),
     getIndexState: () => ({
-      phase: "ready",
+      phase: indexPhase,
       rows: indexRows(),
       error: null,
       generation: 0,
@@ -191,7 +203,7 @@ function createStore({
     watchIndexRows: () => new LiveData(indexRows()),
     watchIndexState: () =>
       new LiveData({
-        phase: "ready",
+        phase: indexPhase,
         rows: indexRows(),
         error: null,
         generation: 0,
@@ -888,9 +900,13 @@ describe("DocsStore native subsystem metadata writes", () => {
     );
   });
 
-  test.each(["none", "guide"])(
-    "maps canonical %s through the existing template filter property",
-    async (state) => {
+  test.each([
+    { state: "none", expectedIsTemplate: false, expectedKind: "content" },
+    { state: "guide", expectedIsTemplate: false, expectedKind: "guide" },
+    { state: "managed", expectedIsTemplate: true, expectedKind: "template" },
+  ])(
+    "derives isTemplate strictly from docKind=template while classifying $state as $expectedKind",
+    async ({ state, expectedIsTemplate, expectedKind }) => {
       const workspace = createRootMetaWorkspace([
         { id: "doc-1", title: "Doc 1", createDate: 1 },
       ]);
@@ -905,11 +921,12 @@ describe("DocsStore native subsystem metadata writes", () => {
       await expect(
         firstValueFrom(store.watchNativeMetadataPropertyValues("isTemplate")),
       ).resolves.toEqual(
-        new Map([["doc-1", state === "none" ? undefined : "true"]]),
+        new Map([["doc-1", expectedIsTemplate ? "true" : undefined]]),
       );
       await expect(
         firstValueFrom(store.watchDocTemplateStateSetting("doc-1")),
-      ).resolves.toBe(state !== "none");
+      ).resolves.toBe(expectedIsTemplate);
+      expect(store.resolveDocKind("doc-1")).toBe(expectedKind);
     },
   );
 
@@ -1420,4 +1437,141 @@ test("template inspection waits for source sync without saving a detached update
     signal,
   );
   expect(saveDetachedUpdateAndWaitForSynced).not.toHaveBeenCalled();
+});
+
+describe("DocsStore.resolveDocKind and Cloud createDoc template guard", () => {
+  test("resolves local, confirmed cloud, pending local create, cold-start offline, and fail-closed unknown kinds", () => {
+    const localWorkspace = createRootMetaWorkspace([
+      { id: "doc-content", title: "Note", createDate: 1 },
+      { id: "doc-template", title: "Template", createDate: 2 },
+      {
+        id: "doc-overview",
+        title: "Overview",
+        createDate: 3,
+        systemDocKind: "overview",
+      },
+    ]);
+    const local = createStore({
+      flavour: "local",
+      ...localWorkspace,
+      localPropertiesByDocId: {
+        "doc-template": { isTemplate: true },
+      },
+    });
+    expect(local.store.resolveDocKind("doc-content")).toBe("content");
+    expect(local.store.resolveDocKind("doc-template")).toBe("template");
+    expect(local.store.resolveDocKind("doc-overview")).toBe("overview");
+    local.dispose();
+
+    const cloudWorkspace = createRootMetaWorkspace([
+      { id: "doc-content", title: "Note", createDate: 1 },
+      { id: "doc-template", title: "Template", createDate: 2 },
+      { id: "doc-guide", title: "Guide", createDate: 3 },
+      { id: "doc-overview", title: "Overview", createDate: 4 },
+      { id: "doc-unclassified", title: "Remote", createDate: 5 },
+    ]);
+    const cloud = createStore({
+      flavour: "cloud",
+      ...cloudWorkspace,
+      indexMetadataByDocId: {
+        "doc-content": metadata({
+          docId: "doc-content",
+          docKind: "CONTENT",
+          template: { state: "none", category: null, tags: [] },
+        }),
+        "doc-template": metadata({
+          docId: "doc-template",
+          docKind: "TEMPLATE",
+          template: { state: "managed", category: null, tags: [] },
+        }),
+        "doc-guide": metadata({
+          docId: "doc-guide",
+          docKind: "GUIDE",
+          template: { state: "guide", category: null, tags: [] },
+        }),
+        "doc-overview": metadata({
+          docId: "doc-overview",
+          docKind: "OVERVIEW",
+          template: { state: "none", category: null, tags: [] },
+        }),
+      },
+    });
+    expect(cloud.store.resolveDocKind("doc-content")).toBe("content");
+    expect(cloud.store.resolveDocKind("doc-template")).toBe("template");
+    expect(cloud.store.resolveDocKind("doc-guide")).toBe("guide");
+    expect(cloud.store.resolveDocKind("doc-overview")).toBe("overview");
+    expect(cloud.store.resolveDocKind("doc-unclassified")).toBe("unknown");
+
+    const createdId = cloud.store.createDoc("doc-local-new", "Fresh");
+    expect(cloud.lifecycle.isLocalCreatePending(createdId)).toBe(true);
+    expect(cloud.store.resolveDocKind(createdId)).toBe("content");
+    cloud.lifecycle.beginAvailableLifecycle(createdId, "created");
+    expect(cloud.store.resolveDocKind(createdId)).toBe("content");
+    cloud.dispose();
+
+    // Cold-start Cloud-Offline without docKindProjectionVersion stays fail-closed
+    // for unmarked pages while honoring explicit `systemDocKind`.
+    const offlineNoVersion = createRootMetaWorkspace([
+      { id: "doc-plain", title: "Plain", createDate: 1 },
+      {
+        id: "doc-guide",
+        title: "Guide",
+        createDate: 2,
+        systemDocKind: "guide",
+      },
+    ]);
+    const offlineWithoutFlag = createStore({
+      flavour: "cloud",
+      ...offlineNoVersion,
+      indexPhase: "unloaded",
+      indexMetadataByDocId: {},
+    });
+    expect(offlineWithoutFlag.store.resolveDocKind("doc-plain")).toBe(
+      "unknown",
+    );
+    expect(offlineWithoutFlag.store.resolveDocKind("doc-guide")).toBe("guide");
+    offlineWithoutFlag.dispose();
+
+    // Cold-start Cloud-Offline WITH `docKindProjectionVersion = 1` defaults
+    // unmarked pages to `"content"` while keeping explicit non-content kinds hidden.
+    const offlineVersioned = createRootMetaWorkspace([
+      { id: "doc-plain", title: "Plain", createDate: 1 },
+      {
+        id: "doc-row",
+        title: "Row",
+        createDate: 2,
+        systemDocKind: "database_row",
+      },
+    ]);
+    offlineVersioned.rootYDoc.getMap("meta").set("docKindProjectionVersion", 1);
+    const offlineWithFlag = createStore({
+      flavour: "cloud",
+      ...offlineVersioned,
+      indexPhase: "error",
+      indexMetadataByDocId: {},
+    });
+    expect(offlineWithFlag.store.resolveDocKind("doc-plain")).toBe("content");
+    expect(offlineWithFlag.store.resolveDocKind("doc-row")).toBe(
+      "database_row",
+    );
+    offlineWithFlag.dispose();
+  });
+
+  test("forbids synchronous createDoc({ isTemplate: true }) in Cloud workspaces", () => {
+    const cloudWorkspace = createRootMetaWorkspace([]);
+    const { store, dispose } = createStore({
+      flavour: "cloud",
+      ...cloudWorkspace,
+    });
+    try {
+      expect(() =>
+        DocsService.prototype.createDoc.call(
+          { store, docCreateMiddlewares: [] } as unknown as DocsService,
+          { isTemplate: true, title: "Illegal Cloud Template" },
+        ),
+      ).toThrow(/createTemplateDoc/);
+    } finally {
+      dispose();
+    }
+  });
 });

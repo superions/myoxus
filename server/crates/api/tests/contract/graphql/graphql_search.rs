@@ -318,6 +318,20 @@ async fn graphql_and_rest_search_apply_acl_paging_and_sorting() {
     .execute(&pool)
     .await
     .expect("seed template/building-block doc");
+    let search_doc = SearchDocument {
+      workspace_id: workspace.id,
+      doc_id: tpl_doc,
+      title: title.to_string(),
+      plain_text: format!("rust rust rust templateonlytoken {alias}"),
+      workspace_tags: Vec::new(),
+      search_vector: None,
+      updated_at: chrono::Utc::now(),
+    };
+    // Seed a pre-existing search_content row before promotion to `template` so
+    // the read-side exclusion is exercised even against stale index entries.
+    SearchRepository::upsert_search_doc(search_repo.as_ref(), &search_doc)
+      .await
+      .expect("upsert search doc before template promotion");
     let mut template_tx = pool.begin().await.expect("begin template fixture tx");
     sqlx::query("UPDATE docs SET doc_kind = 'template' WHERE id = $1")
       .bind(tpl_doc)
@@ -333,20 +347,13 @@ async fn graphql_and_rest_search_apply_acl_paging_and_sorting() {
     .await
     .expect("mark doc template state");
     template_tx.commit().await.expect("commit template fixture tx");
-    SearchRepository::upsert_search_doc(
-      search_repo.as_ref(),
-      &SearchDocument {
-        workspace_id: workspace.id,
-        doc_id: tpl_doc,
-        title: title.to_string(),
-        plain_text: format!("rust rust rust templateonlytoken {alias}"),
-        workspace_tags: Vec::new(),
-        search_vector: None,
-        updated_at: chrono::Utc::now(),
-      },
-    )
-    .await
-    .expect("upsert search template/building-block");
+    assert!(
+      matches!(
+        SearchRepository::upsert_search_doc(search_repo.as_ref(), &search_doc).await,
+        Err(myoxus_domain::repositories::RepositoryError::NotFound(_))
+      ),
+      "write_search_doc must reject non-searchable doc_kind = 'template'"
+    );
   }
 
   for keyword in [

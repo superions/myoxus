@@ -19,6 +19,12 @@ export interface DocMeta {
   favorite?: boolean;
   trash?: boolean;
   docKind?: string;
+  /**
+   * Server-owned read-only technical kind projection (`template`, `guide`,
+   * `overview`, `database_row`, `internal`, `system`; omitted for ordinary
+   * `content`). Distinct from `docKind`, which remains owned by Mermaid/BPMN.
+   */
+  systemDocKind?: string;
   diagramFormat?: "bpmn" | "mermaid";
   diagramType?: string;
 }

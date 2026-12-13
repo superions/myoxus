@@ -9,8 +9,35 @@ import { z } from "zod";
 
 import { normalizeSearchText } from "../../../utils/normalize-search-text";
 import type { DocsService } from "../../doc/services/docs";
+import type { ResolvedDocKind } from "../../doc/stores/docs";
 import type { WorkspaceServerService } from "../../server";
 import type { WorkspaceService } from "../../workspace";
+
+export interface SearchDocDatabaseContext {
+  readonly databaseId: string;
+  readonly databaseTitle: string;
+  readonly rowId: string;
+  readonly rowTitle: string;
+  readonly referenceKind: string;
+}
+
+function normalizeSearchDocKind(
+  value?: string | null,
+): ResolvedDocKind | undefined {
+  if (!value) return undefined;
+  const lowered = value.toLowerCase();
+  if (
+    lowered === "content" ||
+    lowered === "overview" ||
+    lowered === "template" ||
+    lowered === "guide" ||
+    lowered === "database_row" ||
+    lowered === "system"
+  ) {
+    return lowered;
+  }
+  return undefined;
+}
 
 export class DocsSearchService extends Service {
   constructor(
@@ -33,25 +60,43 @@ export class DocsSearchService extends Service {
     } as IndexerSyncState);
   }
 
+  private docKinds$(): Observable<ReadonlyMap<string, ResolvedDocKind> | null> {
+    return typeof this.docsService.docKinds$ === "function"
+      ? this.docsService.docKinds$()
+      : of(null);
+  }
+
   private templateStates$(): Observable<ReadonlyMap<
     string,
     string | undefined
   > | null> {
-    return typeof this.docsService.propertyValues$ === "function"
+    return typeof this.docsService.docKinds$ !== "function" &&
+      typeof this.docsService.propertyValues$ === "function"
       ? this.docsService.propertyValues$("isTemplate")
       : of(null);
   }
 
-  private isTemplateDoc(
+  private isAllowedContentDoc(
     docId: string,
+    docKinds: ReadonlyMap<string, ResolvedDocKind> | null,
     templateStates: ReadonlyMap<string, string | undefined> | null,
   ): boolean {
-    if (templateStates) {
-      return templateStates.get(docId) === "true";
+    if (docKinds) {
+      const kind =
+        docKinds.get(docId) ??
+        (typeof this.docsService.resolveDocKind === "function"
+          ? this.docsService.resolveDocKind(docId)
+          : undefined);
+      return kind === "content";
     }
-    return (
-      this.docsService.list?.doc$(docId)?.value?.isTemplate$?.value === true
-    );
+    const record = this.docsService.list?.doc$(docId)?.value;
+    if (record?.docKind$) {
+      return record.docKind$.value === "content";
+    }
+    if (templateStates) {
+      return templateStates.get(docId) !== "true";
+    }
+    return record?.isTemplate$?.value !== true;
   }
 
   searchTitle$(query: string) {
@@ -70,12 +115,15 @@ export class DocsSearchService extends Service {
           },
         },
       ),
+      this.docKinds$(),
       this.templateStates$(),
     ]).pipe(
-      map(([{ nodes }, templateStates]) => {
+      map(([{ nodes }, docKinds, templateStates]) => {
         return nodes
           .map((node) => node.id)
-          .filter((docId) => !this.isTemplateDoc(docId, templateStates));
+          .filter((docId) =>
+            this.isAllowedContentDoc(docId, docKinds, templateStates),
+          );
       }),
     );
   }
@@ -88,11 +136,13 @@ export class DocsSearchService extends Service {
   ): Observable<
     {
       docId: string;
+      docKind?: ResolvedDocKind;
       title: string;
       score: number;
       blockId?: string;
       blockContent?: string;
       updatedAt?: string;
+      databaseContexts?: SearchDocDatabaseContext[];
     }[]
   > {
     if (prefer === "remote") {
@@ -125,17 +175,33 @@ export class DocsSearchService extends Service {
         });
         const documents = response.workspace?.searchDocs ?? [];
 
-        return documents.map((document, index) => ({
-          docId: document.externalId,
-          title: document.title,
-          updatedAt: document.updatedAt,
-          score: documents.length - index,
-          blockId:
-            document.blockId && document.blockId !== document.docId
-              ? document.blockId
-              : undefined,
-          blockContent: normalizeSearchText(document.highlight),
-        }));
+        return documents.map((document, index) => {
+          const docKind = normalizeSearchDocKind(
+            (document as { docKind?: string | null }).docKind,
+          );
+          const databaseContexts = document.databaseContexts?.length
+            ? document.databaseContexts.map((ctx) => ({
+                databaseId: ctx.databaseId,
+                databaseTitle: ctx.databaseTitle,
+                rowId: ctx.rowId,
+                rowTitle: ctx.rowTitle,
+                referenceKind: ctx.referenceKind,
+              }))
+            : undefined;
+          return {
+            docId: document.externalId,
+            ...(docKind ? { docKind } : {}),
+            title: document.title,
+            updatedAt: document.updatedAt,
+            score: documents.length - index,
+            blockId:
+              document.blockId && document.blockId !== document.docId
+                ? document.blockId
+                : undefined,
+            blockContent: normalizeSearchText(document.highlight),
+            ...(databaseContexts ? { databaseContexts } : {}),
+          };
+        });
       });
     }
 
@@ -196,13 +262,15 @@ export class DocsSearchService extends Service {
           prefer,
         },
       ),
+      this.docKinds$(),
       this.templateStates$(),
     ]).pipe(
-      map(([{ buckets }, templateStates]) => {
+      map(([{ buckets }, docKinds, templateStates]) => {
         const result = [];
 
         for (const bucket of buckets) {
-          if (this.isTemplateDoc(bucket.key, templateStates)) continue;
+          if (!this.isAllowedContentDoc(bucket.key, docKinds, templateStates))
+            continue;
           const firstMatchFlavour = bucket.hits.nodes[0]?.fields.flavour;
           if (firstMatchFlavour === "myoxus:page") {
             // is title match

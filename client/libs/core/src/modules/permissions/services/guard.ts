@@ -230,6 +230,9 @@ export class GuardService extends Service {
     action: DocPermissionActions,
     docId: string,
   ) {
+    if (this.workspaceService.workspace.flavour === "local") {
+      return;
+    }
     if (
       !BUILD_CONFIG.isElectron &&
       this.docPermissions$.value[docId]?.[action] !== undefined

@@ -1,7 +1,7 @@
 import { DatabaseIcon } from "@myoxus/icons/react";
 import { Entity, LiveData } from "@myoxus/infra";
 
-import type { DocsService } from "../../doc";
+import type { DocsService, ResolvedDocKind } from "../../doc";
 import type { DocDisplayMetaService } from "../../doc-display-meta";
 import { OrganizeService } from "../../organize";
 import type { WorkspaceServerService } from "../../server";
@@ -33,6 +33,9 @@ export class RecentTargetsQuickSearchSession
   implements QuickSearchSession<"recent-target", RecentTargetQuickSearchPayload>
 {
   readonly group = group;
+  private readonly docKinds$: LiveData<
+    ReadonlyMap<string, ResolvedDocKind> | undefined
+  > | null;
   private readonly templateStates$: LiveData<
     ReadonlyMap<string, string | undefined> | undefined
   > | null;
@@ -44,8 +47,15 @@ export class RecentTargetsQuickSearchSession
     private readonly workspaceServerService: WorkspaceServerService,
   ) {
     super();
+    this.docKinds$ =
+      typeof this.docsService.docKinds$ === "function"
+        ? LiveData.from<ReadonlyMap<string, ResolvedDocKind> | undefined>(
+            this.docsService.docKinds$(),
+            undefined,
+          )
+        : null;
     this.templateStates$ =
-      typeof this.docsService.propertyValues$ === "function"
+      !this.docKinds$ && typeof this.docsService.propertyValues$ === "function"
         ? LiveData.from<ReadonlyMap<string, string | undefined> | undefined>(
             this.docsService.propertyValues$("isTemplate"),
             undefined,
@@ -75,6 +85,7 @@ export class RecentTargetsQuickSearchSession
 
     const docs = get(this.docsService.list.docs$);
     const docsById = new Map(docs.map((doc) => [doc.id, doc]));
+    const docKinds = this.docKinds$ ? get(this.docKinds$) : null;
     const templateStates = this.templateStates$
       ? get(this.templateStates$)
       : null;
@@ -87,13 +98,24 @@ export class RecentTargetsQuickSearchSession
 
     for (const recent of this.recentItemsService.getRecentItems()) {
       if (recent.type === "doc") {
+        if (this.docKinds$ && docKinds === undefined) continue;
         if (this.templateStates$ && templateStates === undefined) continue;
         const doc = docsById.get(recent.id);
-        const isTemplate = templateStates
-          ? templateStates.get(recent.id) === "true" ||
-            doc?.isTemplate$?.value === true
-          : Boolean(doc?.isTemplate$ && get(doc.isTemplate$));
-        if (!doc || get(doc.trash$) || isTemplate) continue;
+        if (!doc || get(doc.trash$)) continue;
+        const isAllowedContent = this.docKinds$
+          ? (docKinds?.get(recent.id) ??
+              (typeof this.docsService.resolveDocKind === "function"
+                ? this.docsService.resolveDocKind(recent.id)
+                : undefined)) === "content"
+          : doc.docKind$
+            ? get(doc.docKind$) === "content"
+            : templateStates
+              ? !(
+                  templateStates.get(recent.id) === "true" ||
+                  doc.isTemplate$?.value === true
+                )
+              : !(doc.isTemplate$ && get(doc.isTemplate$));
+        if (!isAllowedContent) continue;
         const { title, icon, updatedDate } =
           this.docDisplayMetaService.getDocDisplayMeta(doc);
         const folderPath = organize

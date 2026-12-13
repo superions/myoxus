@@ -887,23 +887,62 @@ test("native template states stay out of ordinary inventories and introductions 
         page.locator(`[data-doc-id="${docId}"]`).first(),
       ).toBeVisible();
     }
-    for (const state of ["managed", "guide"]) {
-      await nativeGql(
+    await nativeGql(
+      request,
+      cookies,
+      `mutation Classification($workspaceId: ID!, $docId: ID!, $input: SetDocumentMetadataInput!) { setDocumentMetadata(workspaceId:$workspaceId,docId:$docId,input:$input) { metadata { docId template { state } } } }`,
+      { workspaceId, docId, input: { templateState: "managed" } },
+    );
+    for (const route of ["home", "all"] as const) {
+      await visit(route);
+      await expect(
+        page.locator(
+          `[data-myoxus-ui-role="workspace-home-document-row"][data-doc-id="${docId}"], [data-testid="doc-list-item"][data-doc-id="${docId}"]`,
+        ),
+      ).toHaveCount(0);
+    }
+
+    // DKO-01/DKO-03 contract: ordinary or template documents cannot be
+    // reclassified to `guide` via `setDocumentMetadata`; guides are server-owned
+    // `doc_kind = 'guide'` documents.
+    await expect(
+      nativeGql(
         request,
         cookies,
-        `mutation Classification($workspaceId: ID!, $docId: ID!, $input: SetDocumentMetadataInput!) { setDocumentMetadata(workspaceId:$workspaceId,docId:$docId,input:$input) { metadata { docId template { state } } } }`,
-        { workspaceId, docId, input: { templateState: state } },
-      );
-      for (const route of ["home", "all"] as const) {
-        await visit(route);
-        await expect(
-          page.locator(
-            `[data-myoxus-ui-role="workspace-home-document-row"][data-doc-id="${docId}"], [data-testid="doc-list-item"][data-doc-id="${docId}"]`,
-          ),
-        ).toHaveCount(0);
-      }
+        `mutation IllegalGuide($workspaceId: ID!, $docId: ID!, $input: SetDocumentMetadataInput!) { setDocumentMetadata(workspaceId:$workspaceId,docId:$docId,input:$input) { metadata { docId } } }`,
+        { workspaceId, docId, input: { templateState: "guide" } },
+      ),
+    ).rejects.toThrow("invalid document_template_state: guide");
+
+    // Pick a real server-provisioned guide (`docKind === "GUIDE"`) and verify
+    // it stays out of ordinary inventories, opens read-only, and hides the
+    // Template badge.
+    const indexData = await nativeGql<{
+      documentMetadataIndex: Array<{
+        docId: string;
+        externalId: string | null;
+        docKind: string;
+      }>;
+    }>(
+      request,
+      cookies,
+      `query WorkspaceGuides($workspaceId: ID!) { documentMetadataIndex(workspaceId: $workspaceId) { docId externalId docKind } }`,
+      { workspaceId },
+    );
+    const guideRow = indexData.documentMetadataIndex.find(
+      (row) => row.docKind === "GUIDE",
+    );
+    expect(guideRow).toBeDefined();
+    const guideRouteId = guideRow!.externalId ?? guideRow!.docId;
+    for (const route of ["home", "all"] as const) {
+      await visit(route);
+      await expect(
+        page.locator(
+          `[data-myoxus-ui-role="workspace-home-document-row"][data-doc-id="${guideRouteId}"], [data-testid="doc-list-item"][data-doc-id="${guideRouteId}"]`,
+        ),
+      ).toHaveCount(0);
     }
-    await page.goto(`${FRONTEND}/workspace/${workspaceId}/${docId}`, {
+    await page.goto(`${FRONTEND}/workspace/${workspaceId}/${guideRouteId}`, {
       waitUntil: "load",
     });
     await expect(page.locator("[data-myoxus-editor-container]")).toBeVisible();
@@ -917,7 +956,7 @@ test("native template states stay out of ordinary inventories and introductions 
       request,
       cookies,
       `query ReadonlyGuide($workspaceId:String!,$docId:String!) { workspace(id:$workspaceId) { doc(docId:$docId) { permissions { Doc_Update Doc_Properties_Update } } } }`,
-      { workspaceId, docId },
+      { workspaceId, docId: guideRouteId },
     );
     expect(permissions.workspace.doc.permissions).toEqual({
       Doc_Update: false,

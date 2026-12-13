@@ -60,6 +60,28 @@ export const config = (
 
   const plugins: Plugin[] = [];
 
+  plugins.push({
+    name: "debug-default-colors",
+    setup(build) {
+      // debug probes an optional terminal palette. Use its built-in colors
+      // consistently, independent of packages hoisted by other workspaces.
+      build.onResolve({ filter: /^supports-color$/ }, (args) => {
+        if (
+          args.kind === "require-call" &&
+          args.importer
+            .replaceAll("\\", "/")
+            .endsWith("/node_modules/debug/src/node.js")
+        )
+          return { path: args.path, namespace: "debug-default-colors" };
+        return null;
+      });
+      build.onLoad(
+        { filter: /^supports-color$/, namespace: "debug-default-colors" },
+        () => ({ contents: "", loader: "empty" }),
+      );
+    },
+  });
+
   if (
     environment.SENTRY_AUTH_TOKEN &&
     environment.SENTRY_ORG &&

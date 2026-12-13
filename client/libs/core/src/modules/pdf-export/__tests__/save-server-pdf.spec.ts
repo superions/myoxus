@@ -19,9 +19,14 @@ vi.mock("@myoxus/desktop-api-contract/bridge", () => ({
 vi.mock("@virgultum/editor/interchange", () => ({
   download: mocks.download,
 }));
+import {
+  runServerXlsxExport,
+  WorkbookSaveError,
+} from "../../file-export/run-server-xlsx-export";
 import { saveServerPdf } from "../save-server-pdf";
 import {
   DOCX_MIME,
+  XLSX_MIME,
   ODT_MIME,
   deliverExportBlob,
   NativeFileExportUnavailable,
@@ -145,5 +150,67 @@ test("cancel is neutral and denied downloads never reach the native chooser", as
     saveServerPdf({ fetch }, "/api/pdf-export/job/download", "x.pdf"),
   ).rejects.toThrow(I18n.t("com.myoxus.pdf-export.dialog.error.failed"));
   expect(deniedBlob).not.toHaveBeenCalled();
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
+test("workbook delivery binds each request to the selected document revision", async () => {
+  const bytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0, 0xff]);
+  const fetch = vi.fn(
+    async () =>
+      new Response(bytes, {
+        headers: {
+          "content-type": XLSX_MIME,
+          "x-myoxus-workbook-revision": "snapshot",
+          "content-disposition":
+            "attachment; filename*=UTF-8''%E6%9D%B1%E4%BA%AC.xlsx",
+        },
+      }),
+  );
+  BUILD_CONFIG.isElectron = false;
+  await expect(
+    runServerXlsxExport({ fetch }, "w", "d", {
+      selection: "current",
+      revisionId: "other",
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/workspaces/w/docs/d/export/xlsx",
+    expect.objectContaining({
+      body: JSON.stringify({ selection: "current", expectedHead: "other" }),
+    }),
+  );
+  expect(mocks.download).not.toHaveBeenCalled();
+  await runServerXlsxExport({ fetch }, "w", "d", { selection: "original" });
+  expect(mocks.download).toHaveBeenCalledWith(
+    expect.any(Blob),
+    "Original - 東京.xlsx",
+  );
+  expect(await mocks.download.mock.calls[0][0].arrayBuffer()).toEqual(
+    bytes.buffer,
+  );
+  BUILD_CONFIG.isElectron = true;
+  const history = () =>
+    runServerXlsxExport({ fetch }, "w", "d", {
+      selection: "history",
+      historyId: "31",
+      revisionId: "snapshot",
+    });
+  mocks.saveExport
+    .mockRejectedValueOnce(new Error("write failed"))
+    .mockResolvedValueOnce({ status: "cancelled" });
+  await expect(history()).rejects.toBeInstanceOf(WorkbookSaveError);
+  await expect(history()).resolves.toMatchObject({ outcome: "cancelled" });
+  expect(fetch).toHaveBeenLastCalledWith(
+    "/api/workspaces/w/docs/d/export/xlsx",
+    expect.objectContaining({
+      body: JSON.stringify({ selection: "history", historyId: "31" }),
+    }),
+  );
+  expect(mocks.saveExport).toHaveBeenCalledWith(
+    "xlsx",
+    "v31 - 東京.xlsx",
+    bytes.buffer,
+  );
+  expect(mocks.download).toHaveBeenCalledTimes(1);
   expect(mocks.save).not.toHaveBeenCalled();
 });

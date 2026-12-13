@@ -29,6 +29,10 @@ mutation CreateGitSyncProfile($workspaceId: String!, $input: GitSyncProfileInput
     cronPendingMisfireScheduledFor
     syncDirection
     enabled
+    officeSyncMode
+    standaloneFileMode
+    effectiveOfficeSyncMode
+    effectiveStandaloneFileMode
   }
 }
 "#;
@@ -41,6 +45,10 @@ mutation UpdateGitSyncProfile($profileId: String!, $input: UpdateGitSyncProfileI
     branch
     authMethod
     syncDirection
+    officeSyncMode
+    standaloneFileMode
+    effectiveOfficeSyncMode
+    effectiveStandaloneFileMode
   }
 }
 "#;
@@ -79,6 +87,10 @@ query GitSyncProfile($workspaceId: String!) {
       cronMisfirePolicy
       cronNextScheduledAt
       cronPendingMisfireScheduledFor
+      officeSyncMode
+      standaloneFileMode
+      effectiveOfficeSyncMode
+      effectiveStandaloneFileMode
     }
   }
 }
@@ -104,6 +116,18 @@ query GitSyncRunTruth($workspaceId: String!) {
       docsUpdated
       docsDeleted
       conflictsFound
+      filesPulled
+      filesPushed
+      filesDeleted
+      filesDenied
+      filesWarned
+      foldersSynced
+      fileDiagnostics {
+        repoPath
+        kind
+        detectedMime
+        message
+      }
       errorMessage
       errorClass
     }
@@ -1095,4 +1119,496 @@ async fn trigger_git_sync_reuses_existing_unfinished_run() {
 
   queue.empty_queue("git-sync").await.expect("clean Git-Sync test queue");
   helpers::cleanup_users(&pool, &[owner_id]).await;
+}
+
+#[test]
+fn file_handling_inheritance_maybe_undefined_reset_lock_and_conflict_capabilities() {
+  helpers::block_on_large_stack(
+    "git-sync-file-handling-gql-contract",
+    run_file_handling_inheritance_and_capabilities_contract,
+  );
+}
+
+async fn run_file_handling_inheritance_and_capabilities_contract() {
+  let _guard = helpers::GIT_SYNC_LOCK
+    .get_or_init(|| std::sync::Mutex::new(()))
+    .lock()
+    .unwrap_or_else(|e| e.into_inner());
+  let (app, pool, auth_store) = helpers::setup_app_with_git_sync_repository().await;
+  let (owner_id, owner_session_id) = helpers::seed_user(&pool, &auth_store, "git-sync-file-handling-owner").await;
+  let (admin_id, admin_session_id) = helpers::seed_admin(&pool, &auth_store).await;
+  let workspace_id = helpers::create_workspace(&pool, owner_id).await;
+  let locked_create_workspace_id = helpers::create_workspace(&pool, owner_id).await;
+
+  let clear_policy_overrides = || async {
+    let _ = sqlx::query(
+      "DELETE FROM app_configs WHERE id IN (\
+        'git_sync.default_office_sync_mode',\
+        'git_sync.default_standalone_file_mode',\
+        'git_sync.allow_workspace_file_handling_override'\
+      )",
+    )
+    .execute(&pool)
+    .await;
+  };
+  clear_policy_overrides().await;
+
+  // 1. Default serverConfig.gitSync exposes canonical defaults.
+  let policies = helpers::gql(
+    &app,
+    owner_session_id,
+    helpers::gql_query(
+      "query { serverConfig { gitSync { defaultOfficeSyncMode defaultStandaloneFileMode allowWorkspaceFileHandlingOverride } } }",
+    ),
+  )
+  .await;
+  assert!(
+    policies.get("errors").is_none(),
+    "serverConfig.gitSync failed: {policies}"
+  );
+  assert_eq!(
+    policies["data"]["serverConfig"]["gitSync"],
+    json!({
+      "defaultOfficeSyncMode": "ConvertDocumentsOnly",
+      "defaultStandaloneFileMode": "AttachmentPages",
+      "allowWorkspaceFileHandlingOverride": true,
+    })
+  );
+
+  // 2. Creating a profile without overrides inherits the live Admin defaults.
+  let created = create_git_sync_profile(
+    &app,
+    owner_session_id,
+    workspace_id,
+    json!({
+      "repoUrl": "https://localhost/acme/file-handling.git",
+      "authMethod": "HttpsToken",
+      "token": "tok_inherit",
+    }),
+  )
+  .await;
+  assert!(created.get("errors").is_none(), "create failed: {created}");
+  let created_profile = &created["data"]["createGitSyncProfile"];
+  assert_eq!(created_profile["officeSyncMode"], Value::Null);
+  assert_eq!(created_profile["standaloneFileMode"], Value::Null);
+  assert_eq!(created_profile["effectiveOfficeSyncMode"], "ConvertDocumentsOnly");
+  assert_eq!(created_profile["effectiveStandaloneFileMode"], "AttachmentPages");
+  let profile_id = Uuid::parse_str(created_profile["id"].as_str().expect("profile id")).expect("uuid");
+
+  // 3. Changing Admin defaults updates inherited effective modes live without editing the profile.
+  let admin_update_defaults = helpers::gql(
+    &app,
+    admin_session_id,
+    json!({
+      "query": "mutation($updates: [UpdateAppConfigInput!]!) { admin { adminUpdateConfig(updates: $updates) { applied fieldErrors { path message } } } }",
+      "variables": {
+        "updates": [
+          { "module": "git_sync", "key": "default_office_sync_mode", "value": "attachment_page" },
+          { "module": "git_sync", "key": "default_standalone_file_mode", "value": "documents_only" }
+        ]
+      }
+    }),
+  )
+  .await;
+  assert_eq!(
+    admin_update_defaults["data"]["admin"]["adminUpdateConfig"]["applied"], true,
+    "admin default update failed: {admin_update_defaults}"
+  );
+
+  let inherited_read = helpers::gql(
+    &app,
+    owner_session_id,
+    helpers::gql_query_vars(
+      GIT_SYNC_PROFILE_QUERY,
+      json!({ "workspaceId": workspace_id.to_string() }),
+    ),
+  )
+  .await;
+  let inherited_profile = &inherited_read["data"]["workspace"]["gitSyncProfile"];
+  assert_eq!(inherited_profile["officeSyncMode"], Value::Null);
+  assert_eq!(inherited_profile["standaloneFileMode"], Value::Null);
+  assert_eq!(inherited_profile["effectiveOfficeSyncMode"], "AttachmentPage");
+  assert_eq!(inherited_profile["effectiveStandaloneFileMode"], "DocumentsOnly");
+
+  // 4. Setting explicit workspace overrides stores them; omitting them on a later patch preserves them.
+  let set_overrides = update_git_sync_profile(
+    &app,
+    owner_session_id,
+    profile_id,
+    json!({
+      "officeSyncMode": "ConvertAll",
+      "standaloneFileMode": "RawFiles",
+    }),
+  )
+  .await;
+  assert!(
+    set_overrides.get("errors").is_none(),
+    "set overrides failed: {set_overrides}"
+  );
+  assert_eq!(
+    set_overrides["data"]["updateGitSyncProfile"]["officeSyncMode"],
+    "ConvertAll"
+  );
+  assert_eq!(
+    set_overrides["data"]["updateGitSyncProfile"]["standaloneFileMode"],
+    "RawFiles"
+  );
+  assert_eq!(
+    set_overrides["data"]["updateGitSyncProfile"]["effectiveOfficeSyncMode"],
+    "ConvertAll"
+  );
+  assert_eq!(
+    set_overrides["data"]["updateGitSyncProfile"]["effectiveStandaloneFileMode"],
+    "RawFiles"
+  );
+
+  let preserve_overrides =
+    update_git_sync_profile(&app, owner_session_id, profile_id, json!({ "branch": "main" })).await;
+  assert!(
+    preserve_overrides.get("errors").is_none(),
+    "omitted fields patch failed: {preserve_overrides}"
+  );
+  assert_eq!(
+    preserve_overrides["data"]["updateGitSyncProfile"]["officeSyncMode"],
+    "ConvertAll"
+  );
+  assert_eq!(
+    preserve_overrides["data"]["updateGitSyncProfile"]["standaloneFileMode"],
+    "RawFiles"
+  );
+
+  // 5. Locking allow_workspace_file_handling_override = false makes effective modes fall back
+  //    gracefully to Admin defaults, rejects setting new overrides on create/update, and still permits null reset.
+  let lock_policy = helpers::gql(
+    &app,
+    admin_session_id,
+    json!({
+      "query": "mutation($updates: [UpdateAppConfigInput!]!) { admin { adminUpdateConfig(updates: $updates) { applied fieldErrors { path message } } } }",
+      "variables": {
+        "updates": [
+          { "module": "git_sync", "key": "allow_workspace_file_handling_override", "value": false }
+        ]
+      }
+    }),
+  )
+  .await;
+  assert_eq!(
+    lock_policy["data"]["admin"]["adminUpdateConfig"]["applied"], true,
+    "lock policy update failed: {lock_policy}"
+  );
+
+  let locked_read = helpers::gql(
+    &app,
+    owner_session_id,
+    helpers::gql_query_vars(
+      GIT_SYNC_PROFILE_QUERY,
+      json!({ "workspaceId": workspace_id.to_string() }),
+    ),
+  )
+  .await;
+  assert_eq!(
+    locked_read["data"]["workspace"]["gitSyncProfile"]["officeSyncMode"], "ConvertAll",
+    "stored override stays intact in DB for lossless unlock"
+  );
+  assert_eq!(
+    locked_read["data"]["workspace"]["gitSyncProfile"]["effectiveOfficeSyncMode"], "AttachmentPage",
+    "effective mode must gracefully fall back to locked Admin default"
+  );
+  assert_eq!(
+    locked_read["data"]["workspace"]["gitSyncProfile"]["effectiveStandaloneFileMode"],
+    "DocumentsOnly"
+  );
+
+  let rejected_create = create_git_sync_profile(
+    &app,
+    owner_session_id,
+    locked_create_workspace_id,
+    json!({
+      "repoUrl": "https://localhost/acme/locked-create.git",
+      "authMethod": "HttpsToken",
+      "token": "tok_locked",
+      "officeSyncMode": "ConvertAll",
+    }),
+  )
+  .await;
+  assert!(
+    rejected_create["errors"][0]["message"]
+      .as_str()
+      .unwrap_or_default()
+      .contains("workspace file handling overrides are disabled"),
+    "locked policy must reject explicit override on create: {rejected_create}"
+  );
+
+  let rejected_override = update_git_sync_profile(
+    &app,
+    owner_session_id,
+    profile_id,
+    json!({ "officeSyncMode": "ConvertDocumentsOnly" }),
+  )
+  .await;
+  assert!(
+    rejected_override["errors"][0]["message"]
+      .as_str()
+      .unwrap_or_default()
+      .contains("workspace file handling overrides are disabled"),
+    "locked policy must reject explicit override writes: {rejected_override}"
+  );
+
+  let reset_to_inherit = update_git_sync_profile(
+    &app,
+    owner_session_id,
+    profile_id,
+    json!({
+      "officeSyncMode": Value::Null,
+      "standaloneFileMode": Value::Null,
+    }),
+  )
+  .await;
+  assert!(
+    reset_to_inherit.get("errors").is_none(),
+    "MaybeUndefined::Null reset must succeed even when policy is locked: {reset_to_inherit}"
+  );
+  assert_eq!(
+    reset_to_inherit["data"]["updateGitSyncProfile"]["officeSyncMode"],
+    Value::Null
+  );
+  assert_eq!(
+    reset_to_inherit["data"]["updateGitSyncProfile"]["standaloneFileMode"],
+    Value::Null
+  );
+  assert_eq!(
+    reset_to_inherit["data"]["updateGitSyncProfile"]["effectiveOfficeSyncMode"],
+    "AttachmentPage"
+  );
+
+  // 6. Server-authoritative conflict allowedResolutions + binding metadata.
+  let store = myoxus_infrastructure::git_sync::SqlxGitSyncStore::new(pool.clone());
+  let doc_md_id = helpers::create_doc(&pool, workspace_id, owner_id).await;
+  let doc_docx_id = helpers::create_doc(&pool, workspace_id, owner_id).await;
+  let doc_rename_id = helpers::create_doc(&pool, workspace_id, owner_id).await;
+  let now = chrono::Utc::now();
+  let make_binding = |doc_id: Uuid, repo_path: &str, source_format: myoxus_domain::git_sync::GitSyncSourceFormat| {
+    myoxus_domain::git_sync::GitSyncBinding {
+      id: Uuid::new_v4(),
+      profile_id,
+      workspace_id,
+      doc_id,
+      sync_id: Uuid::new_v4(),
+      repo_path: repo_path.to_string(),
+      last_commit_oid: None,
+      content_hash: None,
+      structure_hash: None,
+      baseline_repo_path: Some(repo_path.to_string()),
+      baseline_myoxus_path: Some(repo_path.to_string()),
+      source_format,
+      source_blob_key: None,
+      tombstone: false,
+      created_at: now,
+      updated_at: now,
+    }
+  };
+  let b_md = store
+    .create_binding(&make_binding(
+      doc_md_id,
+      "content/notes.md",
+      myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+    ))
+    .await
+    .expect("md binding");
+  let b_docx = store
+    .create_binding(&make_binding(
+      doc_docx_id,
+      "content/briefing.docx",
+      myoxus_domain::git_sync::GitSyncSourceFormat::Docx,
+    ))
+    .await
+    .expect("docx binding");
+  let b_rename = store
+    .create_binding(&make_binding(
+      doc_rename_id,
+      "content/moved.md",
+      myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+    ))
+    .await
+    .expect("rename binding");
+
+  let make_conflict = |binding_id: Uuid,
+                       doc_id: Uuid,
+                       repo_path: &str,
+                       conflict_type: myoxus_domain::git_sync::ConflictType,
+                       myoxus_repo_path: Option<&str>,
+                       git_repo_path: Option<&str>,
+                       baseline_repo_path: Option<&str>| {
+    myoxus_domain::git_sync::GitSyncConflict {
+      id: Uuid::new_v4(),
+      profile_id,
+      binding_id: Some(binding_id),
+      doc_id,
+      repo_path: repo_path.to_string(),
+      conflict_type,
+      resolution: myoxus_domain::git_sync::ConflictResolution::Open,
+      base_content: None,
+      myoxus_content: Some("local".to_string()),
+      git_content: Some("remote".to_string()),
+      myoxus_repo_path: myoxus_repo_path.map(str::to_string),
+      git_repo_path: git_repo_path.map(str::to_string),
+      baseline_repo_path: baseline_repo_path.map(str::to_string),
+      myoxus_hash: None,
+      git_hash: None,
+      source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+      created_at: now,
+      resolved_at: None,
+      resolved_by: None,
+    }
+  };
+  store
+    .create_conflict(&make_conflict(
+      b_md.id,
+      doc_md_id,
+      "content/notes.md",
+      myoxus_domain::git_sync::ConflictType::BothModified,
+      None,
+      None,
+      None,
+    ))
+    .await
+    .expect("md conflict");
+  store
+    .create_conflict(&make_conflict(
+      b_docx.id,
+      doc_docx_id,
+      "content/briefing.docx",
+      myoxus_domain::git_sync::ConflictType::BothModified,
+      None,
+      None,
+      None,
+    ))
+    .await
+    .expect("docx conflict");
+  store
+    .create_conflict(&make_conflict(
+      b_rename.id,
+      doc_rename_id,
+      "content/moved.md",
+      myoxus_domain::git_sync::ConflictType::RenameVsRename,
+      Some("content/team-a/moved.md"),
+      Some("content/team-b/moved.md"),
+      Some("content/moved.md"),
+    ))
+    .await
+    .expect("rename conflict");
+
+  let (run, _) = store
+    .create_pending_run_if_absent(
+      profile_id,
+      myoxus_domain::git_sync::SyncDirection::Bidirectional,
+      myoxus_domain::git_sync::GitSyncRunSource::Manual,
+    )
+    .await
+    .expect("run");
+  store
+    .create_file_conflict(&myoxus_domain::git_sync::GitSyncFileConflict {
+      id: Uuid::new_v4(),
+      profile_id,
+      run_id: run.id,
+      binding_id: None,
+      blob_key: Some("blob-1".to_string()),
+      repo_path: "content/assets/logo.png".to_string(),
+      conflict_type: myoxus_domain::git_sync::ConflictType::BothModified,
+      resolution: myoxus_domain::git_sync::ConflictResolution::Open,
+      git_hash: Some("git-h".to_string()),
+      myoxus_hash: Some("myoxus-h".to_string()),
+      baseline_hash: Some("base-h".to_string()),
+      created_at: now,
+      resolved_at: None,
+      resolved_by: None,
+    })
+    .await
+    .expect("file conflict");
+
+  let conflicts_resp = helpers::gql(
+    &app,
+    owner_session_id,
+    helpers::gql_query_vars(
+      r#"query($workspaceId: String!) {
+        workspace(id: $workspaceId) {
+          gitSyncBindings { repoPath sourceFormat baselineRepoPath }
+          gitSyncConflicts { repoPath conflictType sourceFormat myoxusRepoPath gitRepoPath baselineRepoPath allowedResolutions }
+          gitSyncFileConflicts { repoPath allowedResolutions }
+        }
+      }"#,
+      json!({ "workspaceId": workspace_id.to_string() }),
+    ),
+  )
+  .await;
+  assert!(
+    conflicts_resp.get("errors").is_none(),
+    "conflicts/bindings query failed: {conflicts_resp}"
+  );
+
+  let conflicts = conflicts_resp["data"]["workspace"]["gitSyncConflicts"]
+    .as_array()
+    .expect("doc conflicts");
+  let find_conflict = |path: &str| {
+    conflicts
+      .iter()
+      .find(|item| item["repoPath"] == path)
+      .expect("conflict present")
+  };
+  assert_eq!(find_conflict("content/notes.md")["sourceFormat"], "Markdown");
+  assert_eq!(
+    find_conflict("content/notes.md")["allowedResolutions"],
+    json!(["MyoxusWins", "GitWins", "ManualMerge", "Dismissed"])
+  );
+  assert_eq!(find_conflict("content/briefing.docx")["sourceFormat"], "Docx");
+  assert_eq!(
+    find_conflict("content/briefing.docx")["allowedResolutions"],
+    json!(["MyoxusWins", "GitWins", "Dismissed"])
+  );
+  let rename = find_conflict("content/moved.md");
+  assert_eq!(rename["myoxusRepoPath"], "content/team-a/moved.md");
+  assert_eq!(rename["gitRepoPath"], "content/team-b/moved.md");
+  assert_eq!(rename["baselineRepoPath"], "content/moved.md");
+  assert_eq!(
+    rename["allowedResolutions"],
+    json!(["MyoxusWins", "GitWins", "Dismissed"])
+  );
+
+  let file_conflicts = conflicts_resp["data"]["workspace"]["gitSyncFileConflicts"]
+    .as_array()
+    .expect("file conflicts");
+  assert_eq!(file_conflicts.len(), 1);
+  assert_eq!(
+    file_conflicts[0]["allowedResolutions"],
+    json!(["MyoxusWins", "GitWins", "Dismissed"])
+  );
+
+  let bindings = conflicts_resp["data"]["workspace"]["gitSyncBindings"]
+    .as_array()
+    .expect("bindings");
+  let docx_binding = bindings
+    .iter()
+    .find(|b| b["repoPath"] == "content/briefing.docx")
+    .expect("docx binding");
+  assert_eq!(docx_binding["sourceFormat"], "Docx");
+  assert_eq!(docx_binding["baselineRepoPath"], "content/briefing.docx");
+
+  // Restore clean DB overrides & reset in-memory config cache before cleanup.
+  let _ = helpers::gql(
+    &app,
+    admin_session_id,
+    json!({
+      "query": "mutation($updates: [UpdateAppConfigInput!]!) { admin { adminUpdateConfig(updates: $updates) { applied } } }",
+      "variables": {
+        "updates": [
+          { "module": "git_sync", "key": "default_office_sync_mode", "value": "convert_documents_only" },
+          { "module": "git_sync", "key": "default_standalone_file_mode", "value": "attachment_pages" },
+          { "module": "git_sync", "key": "allow_workspace_file_handling_override", "value": true }
+        ]
+      }
+    }),
+  )
+  .await;
+  clear_policy_overrides().await;
+  helpers::cleanup_users(&pool, &[owner_id, admin_id]).await;
 }

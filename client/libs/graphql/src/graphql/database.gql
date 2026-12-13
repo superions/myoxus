@@ -636,6 +636,7 @@ fragment DatabaseRow on DatabaseRowType {
     workspaceId
     state
     title
+    owned
   }
   rowKind
   title
@@ -1347,6 +1348,22 @@ mutation detachDatabaseRowContentDocument(
   $input: DetachDatabaseRowContentDocumentInput!
 ) {
   detachDatabaseRowContentDocument(input: $input) {
+    ...DatabaseRowRecord
+  }
+}
+
+mutation deleteDatabaseRowContentDocument(
+  $input: DeleteDatabaseRowContentDocumentInput!
+) {
+  deleteDatabaseRowContentDocument(input: $input) {
+    ...DatabaseRowRecord
+  }
+}
+
+mutation promoteDatabaseRowContentDocument(
+  $input: PromoteDatabaseRowContentDocumentInput!
+) {
+  promoteDatabaseRowContentDocument(input: $input) {
     ...DatabaseRowRecord
   }
 }

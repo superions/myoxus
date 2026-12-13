@@ -37,6 +37,14 @@ pub struct CreatedPageSyncUpdates {
   pub workspace_root_sequence: i64,
 }
 
+/// A workbook has no canonical Page block. It can only enter this command
+/// through bounded preparation, never through an arbitrary Yjs snapshot.
+#[derive(Clone, Debug)]
+pub enum InitialDocument {
+  Page(Vec<u8>),
+  Workbook(Box<crate::xlsx::WorkbookSeed>),
+}
+
 #[derive(Clone)]
 pub struct PageLifecycleService {
   store: Arc<dyn DocStore>,
@@ -100,14 +108,75 @@ impl PageLifecycleService {
     } else {
       base
     };
+    let doc_kind = row_content.map(|_| myoxus_domain::entities::DocKind::DatabaseRow);
     self
       .commit(PageLifecycleCommand::Create {
         workspace_id,
         doc_id,
+        actor_user_id: Some(actor_user_id),
+        title,
+        initial: InitialDocument::Page(initial_leaf_update),
+        row_content,
+        doc_kind,
+        source_purpose: None,
+        committed_at: Utc::now(),
+      })
+      .await
+  }
+
+  #[instrument(skip_all, fields(%workspace_id, %doc_id))]
+  pub async fn create_workbook(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    actor_user_id: Uuid,
+    title: &str,
+    folder_id: Option<String>,
+    prepared: crate::xlsx::PreparedWorkbook,
+  ) -> AuthResult<PageLifecycleCommit> {
+    self
+      .create_workbook_seed(
+        workspace_id,
+        doc_id,
         actor_user_id,
         title,
-        initial_leaf_update,
-        row_content,
+        crate::xlsx::WorkbookSeed::new(prepared, folder_id),
+      )
+      .await
+  }
+
+  pub(crate) async fn create_workbook_seed(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    actor_user_id: Uuid,
+    title: &str,
+    seed: crate::xlsx::WorkbookSeed,
+  ) -> AuthResult<PageLifecycleCommit> {
+    self
+      .commit_workbook(workspace_id, doc_id, actor_user_id, title, seed)
+      .await?
+      .into_commit()
+  }
+
+  pub(crate) async fn commit_workbook(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    actor_user_id: Uuid,
+    title: &str,
+    seed: crate::xlsx::WorkbookSeed,
+  ) -> AuthResult<super::PageLifecycleResult> {
+    let title = normalize_title(title)?;
+    self
+      .commit_with_replay(PageLifecycleCommand::Create {
+        workspace_id,
+        doc_id,
+        actor_user_id: Some(actor_user_id),
+        title,
+        initial: InitialDocument::Workbook(Box::new(seed)),
+        row_content: None,
+        doc_kind: Some(myoxus_domain::entities::DocKind::Content),
         source_purpose: None,
         committed_at: Utc::now(),
       })
@@ -123,29 +192,31 @@ impl PageLifecycleService {
     title: String,
     content: Option<super::AutomationPageContent>,
     fence: myoxus_domain::workspace_automation::AutomationEffectFence,
-  ) -> AuthResult<super::AutomationPageLifecycleResult> {
+  ) -> AuthResult<super::PageLifecycleResult> {
     let title = normalize_title(&title)?;
     let (initial_leaf_update, committed_at, row_content) = match content {
       Some(content) => (content.initial_leaf_update, content.committed_at, Some(content.target)),
       None => (crate::markdown::empty_page_to_yjs(&title), Utc::now(), None),
     };
+    let doc_kind = row_content.map(|_| myoxus_domain::entities::DocKind::DatabaseRow);
     let result = self
       .store
       .commit_automation_page_lifecycle(
         PageLifecycleCommand::Create {
           workspace_id,
           doc_id,
-          actor_user_id,
+          actor_user_id: Some(actor_user_id),
           title,
-          initial_leaf_update,
+          initial: InitialDocument::Page(initial_leaf_update),
           row_content,
+          doc_kind,
           source_purpose: None,
           committed_at,
         },
         fence,
       )
       .await?;
-    if let super::AutomationPageLifecycleResult::Committed(commit) = &result {
+    if let super::PageLifecycleResult::Committed(commit) = &result {
       self.invalidate(commit).await
     }
     Ok(result)
@@ -197,18 +268,90 @@ impl PageLifecycleService {
     committed_at: chrono::DateTime<Utc>,
   ) -> AuthResult<PageLifecycleCommit> {
     let title = normalize_title(title.as_deref().unwrap_or("Untitled"))?;
-    let title_delta = yjs::update_document_title(&source_snapshot, &title)
-      .map_err(|error| AuthError::Storage(format!("source page Yjs state is invalid: {error}")))?;
-    let initial_leaf_update = yjs::merge_updates(vec![source_snapshot, title_delta])
-      .map_err(|error| AuthError::Storage(format!("source page Yjs state could not be materialized: {error}")))?;
+    let initial_leaf_update = match yjs::update_document_title(&source_snapshot, &title) {
+      Ok(title_delta) => yjs::merge_updates(vec![source_snapshot, title_delta])
+        .map_err(|error| AuthError::Storage(format!("source page Yjs state could not be materialized: {error}")))?,
+      Err(error) if error.contains("canonical page block is missing") => {
+        // Minimal portable snapshots (for example an empty Yjs update `[0, 0]`)
+        // carry no `myoxus:page` root block yet. Materialize a canonical empty
+        // page with the requested title and merge the snapshot update on top.
+        let base = crate::markdown::empty_page_to_yjs(&title);
+        yjs::merge_updates(vec![base, source_snapshot]).map_err(|merge_err| {
+          AuthError::Storage(format!("source page Yjs state could not be materialized: {merge_err}"))
+        })?
+      }
+      Err(error) => {
+        return Err(AuthError::Storage(format!("source page Yjs state is invalid: {error}")));
+      }
+    };
+    self
+      .commit(PageLifecycleCommand::Create {
+        workspace_id,
+        doc_id,
+        actor_user_id: Some(actor_user_id),
+        title,
+        initial: InitialDocument::Page(initial_leaf_update),
+        row_content: None,
+        doc_kind: None,
+        source_purpose,
+        committed_at,
+      })
+      .await
+  }
+
+  /// Create a document with an explicit non-system [`DocKind`] (`overview`,
+  /// `database_row`, `content`, etc.) from a complete server-owned Yjs snapshot.
+  ///
+  /// `actor_user_id` may be `None` for system-initiated cutover operations
+  /// (for example cloning legacy shared introductions in OU-owned workspaces).
+  #[instrument(skip(self, source_snapshot, title), fields(%workspace_id, %doc_id, ?actor_user_id, doc_kind = doc_kind.as_str(), operation = "create_from_snapshot_with_doc_kind"))]
+  #[allow(clippy::too_many_arguments)]
+  pub async fn create_from_snapshot_with_doc_kind(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    actor_user_id: Option<Uuid>,
+    doc_kind: myoxus_domain::entities::DocKind,
+    title: Option<String>,
+    source_snapshot: Vec<u8>,
+    committed_at: chrono::DateTime<Utc>,
+  ) -> AuthResult<PageLifecycleCommit> {
+    if doc_kind == myoxus_domain::entities::DocKind::System {
+      return Err(AuthError::InvalidInput(
+        "system documents cannot be created through page lifecycle".to_string(),
+      ));
+    }
+    let title = normalize_title(title.as_deref().unwrap_or("Untitled"))?;
+    let initial_leaf_update = match yjs::update_document_title(&source_snapshot, &title) {
+      Ok(title_delta) => yjs::merge_updates(vec![source_snapshot, title_delta])
+        .map_err(|error| AuthError::Storage(format!("source page Yjs state could not be materialized: {error}")))?,
+      Err(error) if error.contains("canonical page block is missing") => {
+        // Minimal portable snapshots (for example an empty Yjs update `[0, 0]`)
+        // carry no `myoxus:page` root block yet. Materialize a canonical empty
+        // page with the requested title and merge the snapshot update on top.
+        let base = crate::markdown::empty_page_to_yjs(&title);
+        yjs::merge_updates(vec![base, source_snapshot]).map_err(|merge_err| {
+          AuthError::Storage(format!("source page Yjs state could not be materialized: {merge_err}"))
+        })?
+      }
+      Err(error) => {
+        return Err(AuthError::Storage(format!("source page Yjs state is invalid: {error}")));
+      }
+    };
+    let source_purpose = match doc_kind {
+      myoxus_domain::entities::DocKind::Template => Some(crate::template_registry::bundle::TemplatePurpose::Template),
+      myoxus_domain::entities::DocKind::Guide => Some(crate::template_registry::bundle::TemplatePurpose::Guide),
+      _ => None,
+    };
     self
       .commit(PageLifecycleCommand::Create {
         workspace_id,
         doc_id,
         actor_user_id,
         title,
-        initial_leaf_update,
+        initial: InitialDocument::Page(initial_leaf_update),
         row_content: None,
+        doc_kind: Some(doc_kind),
         source_purpose,
         committed_at,
       })
@@ -237,10 +380,11 @@ impl PageLifecycleService {
         PageLifecycleCommand::Create {
           workspace_id,
           doc_id,
-          actor_user_id,
+          actor_user_id: Some(actor_user_id),
           title,
-          initial_leaf_update,
+          initial: InitialDocument::Page(initial_leaf_update),
           row_content: None,
+          doc_kind: None,
           source_purpose: None,
           committed_at,
         },
@@ -306,10 +450,18 @@ impl PageLifecycleService {
   }
 
   async fn commit(&self, command: PageLifecycleCommand) -> AuthResult<PageLifecycleCommit> {
+    self.commit_with_replay(command).await?.into_commit()
+  }
+
+  async fn commit_with_replay(&self, command: PageLifecycleCommand) -> AuthResult<super::PageLifecycleResult> {
     let started = Instant::now();
     let kind = command.kind();
     let result = self.store.commit_page_lifecycle(command).await;
-    let outcome = if result.is_ok() { "committed" } else { "failed" };
+    let outcome = match &result {
+      Ok(super::PageLifecycleResult::Committed(_)) => "committed",
+      Ok(super::PageLifecycleResult::Replay(_)) => "replayed",
+      Err(_) => "failed",
+    };
     if let Some(metrics) = &self.metrics {
       metrics.record(
         MetricsCategory::Collab,
@@ -317,8 +469,11 @@ impl PageLifecycleService {
         &[("operation", kind.as_str()), ("outcome", outcome)],
       );
     }
-    let committed = result?;
-    self.invalidate(&committed).await;
+    let result = result?;
+    let super::PageLifecycleResult::Committed(committed) = &result else {
+      return Ok(result);
+    };
+    self.invalidate(committed).await;
     info!(
       operation = kind.as_str(),
       leaf_sequence = committed.leaf.as_ref().map(|delta| delta.sequence),
@@ -326,7 +481,7 @@ impl PageLifecycleService {
       duration_ms = started.elapsed().as_millis(),
       "page_lifecycle.committed"
     );
-    Ok(committed)
+    Ok(result)
   }
 
   async fn invalidate(&self, committed: &PageLifecycleCommit) {
@@ -337,6 +492,9 @@ impl PageLifecycleService {
     cache.invalidate_metadata(committed.document.id).await;
     cache.invalidate_snapshot(workspace_id, committed.document.id).await;
     cache.invalidate_snapshot(workspace_id, workspace_id).await;
+    if let Some(organizer) = &committed.organizer {
+      cache.invalidate_snapshot(workspace_id, organizer.doc_id).await;
+    }
     cache.invalidate_timestamps(workspace_id).await;
   }
 }

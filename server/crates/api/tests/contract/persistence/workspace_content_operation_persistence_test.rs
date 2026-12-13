@@ -446,16 +446,16 @@ async fn prepared_move_batch(
     let target = store.get_workspace(target_workspace_id).await.unwrap().unwrap();
     record.preview_revision = Some(
       WorkspaceContentOverviewSnapshot {
-        source: WorkspaceContentOverviewState {
-          workspace_id: source_workspace_id,
-          revision: source.overview_revision,
-          settings: source.overview_settings,
-        },
-        target: Some(WorkspaceContentOverviewState {
-          workspace_id: target_workspace_id,
-          revision: target.overview_revision,
-          settings: target.overview_settings,
-        }),
+        source: WorkspaceContentOverviewState::from_workspace(
+          source_workspace_id,
+          source.overview_revision,
+          source.overview_settings,
+        ),
+        target: Some(WorkspaceContentOverviewState::from_workspace(
+          target_workspace_id,
+          target.overview_revision,
+          target.overview_settings,
+        )),
         extracted_folder_id: None,
       }
       .accepted_revision(&"a".repeat(64)),

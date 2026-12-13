@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Sync run admission, dispatch, conflict, and version-link persistence.
+//! Sync run admission, dispatch, and version-link persistence for
+//! [`SqlxGitSyncStore`].
 
 use sqlx::Row;
 use tracing::{debug, instrument, trace};
@@ -8,16 +9,15 @@ use uuid::Uuid;
 use myoxus_application::git_sync::GitSyncLifecyclePolicy;
 use myoxus_application::scheduling::cron::CronSchedule;
 use myoxus_domain::git_sync::{
-  ConflictResolution, ErrorClass, GitSyncConflict, GitSyncFileConflict, GitSyncRun, GitSyncRunSource,
-  GitSyncVersionLink, RunStatus, SyncDirection, TriggerMode,
+  ErrorClass, GitSyncRun, GitSyncRunSource, GitSyncVersionLink, RunStatus, SyncDirection, TriggerMode,
 };
 use myoxus_domain::scheduling::CronMisfirePolicy;
 
+use super::SqlxGitSyncStore;
 use super::types::{
-  GitSyncCronAdmission, GitSyncResult, GitSyncStoreError, PendingGitSyncDispatch, parse_run_source,
-  parse_sync_direction,
+  GitSyncCronAdmission, GitSyncResult, GitSyncStoreError, PendingGitSyncDispatch, RUN_COLUMNS, RUN_COLUMNS_R,
+  parse_run_source, parse_sync_direction,
 };
-use super::{SqlxGitSyncStore, conflict_observation};
 
 impl SqlxGitSyncStore {
   // ── Run Operations ───────────────────────────────────────────────────
@@ -26,46 +26,51 @@ impl SqlxGitSyncStore {
   #[instrument(skip(self), fields(run_id = %run.id, status = %run.status))]
   pub async fn create_run(&self, run: &GitSyncRun) -> GitSyncResult<GitSyncRun> {
     let error_class_str = run.error_class.map(|ec| ec.to_string());
-
-    let row = sqlx::query(
-      r#"
-            INSERT INTO git_sync_runs
-                (id, profile_id, direction, trigger_source, scheduled_for, status, started_at, finished_at,
-                 commit_before, commit_after, observed_remote_oid,
-                 reconciliation_required, reconciliation_reason,
-                 docs_created, docs_updated, docs_deleted, conflicts_found,
-                 error_message, error_class, job_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
-            RETURNING id, profile_id, direction, trigger_source, scheduled_for, status, started_at, finished_at,
-                      commit_before, commit_after, observed_remote_oid,
-                      reconciliation_required, reconciliation_reason,
-                      docs_created, docs_updated, docs_deleted, conflicts_found,
-                      error_message, error_class, job_id
-            "#,
-    )
-    .bind(run.id)
-    .bind(run.profile_id)
-    .bind(run.direction.to_string())
-    .bind(run.trigger_source.to_string())
-    .bind(run.scheduled_for)
-    .bind(run.status.to_string())
-    .bind(run.started_at)
-    .bind(run.finished_at)
-    .bind(&run.commit_before)
-    .bind(&run.commit_after)
-    .bind(&run.observed_remote_oid)
-    .bind(run.reconciliation_required)
-    .bind(&run.reconciliation_reason)
-    .bind(run.docs_created)
-    .bind(run.docs_updated)
-    .bind(run.docs_deleted)
-    .bind(run.conflicts_found)
-    .bind(&run.error_message)
-    .bind(&error_class_str)
-    .bind(&run.job_id)
-    .fetch_one(&self.pool)
-    .await
-    .map_err(Self::map_db_err)?;
+    let file_diagnostics_json = serde_json::to_value(&run.file_diagnostics)
+      .map_err(|error| GitSyncStoreError::Validation(format!("serialize file_diagnostics: {error}")))?;
+    let sql = format!(
+      "INSERT INTO git_sync_runs
+         (id, profile_id, direction, trigger_source, scheduled_for, status, started_at, finished_at,
+          commit_before, commit_after, observed_remote_oid,
+          reconciliation_required, reconciliation_reason,
+          docs_created, docs_updated, docs_deleted, conflicts_found,
+          files_pulled, files_pushed, files_deleted, files_denied,
+          files_warned, folders_synced, file_diagnostics_json,
+          error_message, error_class, job_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
+       RETURNING {RUN_COLUMNS}"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+      .bind(run.id)
+      .bind(run.profile_id)
+      .bind(run.direction.to_string())
+      .bind(run.trigger_source.to_string())
+      .bind(run.scheduled_for)
+      .bind(run.status.to_string())
+      .bind(run.started_at)
+      .bind(run.finished_at)
+      .bind(&run.commit_before)
+      .bind(&run.commit_after)
+      .bind(&run.observed_remote_oid)
+      .bind(run.reconciliation_required)
+      .bind(&run.reconciliation_reason)
+      .bind(run.docs_created)
+      .bind(run.docs_updated)
+      .bind(run.docs_deleted)
+      .bind(run.conflicts_found)
+      .bind(run.files_pulled)
+      .bind(run.files_pushed)
+      .bind(run.files_deleted)
+      .bind(run.files_denied)
+      .bind(run.files_warned)
+      .bind(run.folders_synced)
+      .bind(&file_diagnostics_json)
+      .bind(&run.error_message)
+      .bind(&error_class_str)
+      .bind(&run.job_id)
+      .fetch_one(&self.pool)
+      .await
+      .map_err(Self::map_db_err)?;
 
     let result = Self::map_run_row(row)?;
     debug!(run_id = %result.id, "sync run created");
@@ -124,27 +129,22 @@ impl SqlxGitSyncStore {
       ));
     }
 
-    let inserted = sqlx::query(
-      r#"
-      INSERT INTO git_sync_runs
+    let insert_sql = format!(
+      "INSERT INTO git_sync_runs
           (id, profile_id, direction, trigger_source, status, started_at,
            docs_created, docs_updated, docs_deleted, conflicts_found)
-      VALUES (gen_random_uuid(), $1, $2, $3, 'Pending', now(), 0, 0, 0, 0)
-      ON CONFLICT (profile_id) WHERE status IN ('Pending', 'Running')
-      DO NOTHING
-      RETURNING id, profile_id, direction, trigger_source, scheduled_for, status, started_at, finished_at,
-                commit_before, commit_after, observed_remote_oid,
-                reconciliation_required, reconciliation_reason,
-                docs_created, docs_updated, docs_deleted, conflicts_found,
-                error_message, error_class, job_id
-      "#,
-    )
-    .bind(profile_id)
-    .bind(direction.to_string())
-    .bind(trigger_source.to_string())
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(Self::map_db_err)?;
+       VALUES (gen_random_uuid(), $1, $2, $3, 'Pending', now(), 0, 0, 0, 0)
+       ON CONFLICT (profile_id) WHERE status IN ('Pending', 'Running')
+       DO NOTHING
+       RETURNING {RUN_COLUMNS}"
+    );
+    let inserted = sqlx::query(sqlx::AssertSqlSafe(insert_sql))
+      .bind(profile_id)
+      .bind(direction.to_string())
+      .bind(trigger_source.to_string())
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
 
     if let Some(row) = inserted {
       let run = Self::map_run_row(row)?;
@@ -153,24 +153,18 @@ impl SqlxGitSyncStore {
       return Ok((run, true));
     }
 
-    let row = sqlx::query(
-      r#"
-      SELECT id, profile_id, direction, trigger_source, scheduled_for, status, started_at, finished_at,
-             commit_before, commit_after, observed_remote_oid,
-             reconciliation_required, reconciliation_reason,
-             docs_created, docs_updated, docs_deleted, conflicts_found,
-             error_message, error_class, job_id,
-             trigger_source
-      FROM git_sync_runs
-      WHERE profile_id = $1 AND status IN ('Pending', 'Running')
-      ORDER BY CASE status WHEN 'Running' THEN 0 ELSE 1 END, started_at, id
-      LIMIT 1
-      "#,
-    )
-    .bind(profile_id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(Self::map_db_err)?;
+    let select_sql = format!(
+      "SELECT {RUN_COLUMNS}
+       FROM git_sync_runs
+       WHERE profile_id = $1 AND status IN ('Pending', 'Running')
+       ORDER BY CASE status WHEN 'Running' THEN 0 ELSE 1 END, started_at, id
+       LIMIT 1"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(select_sql))
+      .bind(profile_id)
+      .fetch_one(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
     let existing_direction = parse_sync_direction(&row.get::<String, _>("direction"))?;
     let existing_trigger = parse_run_source(&row.get::<String, _>("trigger_source"))?;
     if existing_direction != direction || existing_trigger != trigger_source {
@@ -273,17 +267,16 @@ impl SqlxGitSyncStore {
       return Ok(None);
     }
 
-    let unfinished = sqlx::query(
-      "SELECT id, profile_id, direction, trigger_source, scheduled_for, status, started_at, finished_at,
-              commit_before, commit_after, observed_remote_oid, reconciliation_required, reconciliation_reason,
-              docs_created, docs_updated, docs_deleted, conflicts_found, error_message, error_class, job_id
+    let unfinished_sql = format!(
+      "SELECT {RUN_COLUMNS}
        FROM git_sync_runs WHERE profile_id = $1 AND status IN ('Pending', 'Running')
-       ORDER BY CASE status WHEN 'Running' THEN 0 ELSE 1 END, started_at, id LIMIT 1",
-    )
-    .bind(profile_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(Self::map_db_err)?;
+       ORDER BY CASE status WHEN 'Running' THEN 0 ELSE 1 END, started_at, id LIMIT 1"
+    );
+    let unfinished = sqlx::query(sqlx::AssertSqlSafe(unfinished_sql))
+      .bind(profile_id)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
     let run = if let Some(row) = unfinished {
       let existing = Self::map_run_row(row)?;
       if existing.status != RunStatus::Pending
@@ -295,19 +288,18 @@ impl SqlxGitSyncStore {
       }
       existing
     } else {
-      let row = sqlx::query(
+      let insert_sql = format!(
         "INSERT INTO git_sync_runs
            (id, profile_id, direction, trigger_source, status, started_at,
             docs_created, docs_updated, docs_deleted, conflicts_found)
          VALUES (gen_random_uuid(), $1, 'MyoxusToGit', 'HistoryCapture', 'Pending', now(), 0, 0, 0, 0)
-         RETURNING id, profile_id, direction, trigger_source, scheduled_for, status, started_at, finished_at,
-                   commit_before, commit_after, observed_remote_oid, reconciliation_required, reconciliation_reason,
-                   docs_created, docs_updated, docs_deleted, conflicts_found, error_message, error_class, job_id",
-      )
-      .bind(profile_id)
-      .fetch_one(&mut *tx)
-      .await
-      .map_err(Self::map_db_err)?;
+         RETURNING {RUN_COLUMNS}"
+      );
+      let row = sqlx::query(sqlx::AssertSqlSafe(insert_sql))
+        .bind(profile_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?;
       Self::map_run_row(row)?
     };
 
@@ -479,33 +471,27 @@ impl SqlxGitSyncStore {
     .map_err(Self::map_db_err)?;
 
     let run = if policy_allowed && let Some(scheduled_for) = decision.run_scheduled_for {
-      sqlx::query(
-        r#"
-        INSERT INTO git_sync_runs
-          (id, profile_id, direction, trigger_source, scheduled_for, status,
-           started_at, docs_created, docs_updated, docs_deleted, conflicts_found)
-        VALUES
-          (gen_random_uuid(), $1, $2, 'Cron', $3, 'Pending', $4, 0, 0, 0, 0)
-        ON CONFLICT (profile_id, trigger_source, scheduled_for)
-          WHERE scheduled_for IS NOT NULL
-        DO NOTHING
-        RETURNING id, profile_id, direction, trigger_source, scheduled_for,
-                  status, started_at, finished_at, commit_before, commit_after,
-                  observed_remote_oid, reconciliation_required,
-                  reconciliation_reason, docs_created, docs_updated,
-                  docs_deleted, conflicts_found, error_message, error_class,
-                  job_id
-        "#,
-      )
-      .bind(profile.id)
-      .bind(profile.sync_direction.to_string())
-      .bind(scheduled_for)
-      .bind(now)
-      .fetch_optional(&mut *tx)
-      .await
-      .map_err(Self::map_db_err)?
-      .map(Self::map_run_row)
-      .transpose()?
+      let cron_sql = format!(
+        "INSERT INTO git_sync_runs
+           (id, profile_id, direction, trigger_source, scheduled_for, status,
+            started_at, docs_created, docs_updated, docs_deleted, conflicts_found)
+         VALUES
+           (gen_random_uuid(), $1, $2, 'Cron', $3, 'Pending', $4, 0, 0, 0, 0)
+         ON CONFLICT (profile_id, trigger_source, scheduled_for)
+           WHERE scheduled_for IS NOT NULL
+         DO NOTHING
+         RETURNING {RUN_COLUMNS}"
+      );
+      sqlx::query(sqlx::AssertSqlSafe(cron_sql))
+        .bind(profile.id)
+        .bind(profile.sync_direction.to_string())
+        .bind(scheduled_for)
+        .bind(now)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?
+        .map(Self::map_run_row)
+        .transpose()?
     } else {
       None
     };
@@ -579,8 +565,18 @@ impl SqlxGitSyncStore {
       tx.commit().await.map_err(Self::map_db_err)?;
       return Ok(Some(0));
     }
-    let row=sqlx::query("INSERT INTO git_sync_runs(id,profile_id,direction,trigger_source,status,started_at) VALUES(gen_random_uuid(),$1,$2,'Polling','Pending',$3) RETURNING *")
-      .bind(profile_id).bind(profile.sync_direction.to_string()).bind(now).fetch_one(&mut *tx).await.map_err(Self::map_db_err)?;
+    let insert_sql = format!(
+      "INSERT INTO git_sync_runs(id,profile_id,direction,trigger_source,status,started_at)
+       VALUES(gen_random_uuid(),$1,$2,'Polling','Pending',$3)
+       RETURNING {RUN_COLUMNS}"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(insert_sql))
+      .bind(profile_id)
+      .bind(profile.sync_direction.to_string())
+      .bind(now)
+      .fetch_one(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
     let run = Self::map_run_row(row)?;
     crate::scheduling::git_cron::record_run_in(&mut tx, schedule_id, generation, due, &run)
       .await
@@ -591,49 +587,38 @@ impl SqlxGitSyncStore {
 
   #[instrument(skip(self), fields(run_id = %run_id, job_id))]
   pub async fn persist_dispatch_job_id(&self, run_id: Uuid, job_id: &str) -> GitSyncResult<GitSyncRun> {
-    let row = sqlx::query(
-      r#"
-      UPDATE git_sync_runs
-      SET job_id = $2
-      WHERE id = $1
-        AND status = 'Pending'
-        AND (job_id IS NULL OR job_id = $2)
-      RETURNING id, profile_id, direction, trigger_source, scheduled_for, status, started_at, finished_at,
-                commit_before, commit_after, observed_remote_oid,
-                reconciliation_required, reconciliation_reason,
-                docs_created, docs_updated, docs_deleted, conflicts_found,
-                error_message, error_class, job_id
-      "#,
-    )
-    .bind(run_id)
-    .bind(job_id)
-    .fetch_optional(&self.pool)
-    .await
-    .map_err(Self::map_db_err)?
-    .ok_or(GitSyncStoreError::NotFound)?;
+    let sql = format!(
+      "UPDATE git_sync_runs
+       SET job_id = $2
+       WHERE id = $1
+         AND status = 'Pending'
+         AND (job_id IS NULL OR job_id = $2)
+       RETURNING {RUN_COLUMNS}"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+      .bind(run_id)
+      .bind(job_id)
+      .fetch_optional(&self.pool)
+      .await
+      .map_err(Self::map_db_err)?
+      .ok_or(GitSyncStoreError::NotFound)?;
     Self::map_run_row(row)
   }
 
   #[instrument(skip(self))]
   pub async fn list_pending_dispatches(&self, limit: i64) -> GitSyncResult<Vec<PendingGitSyncDispatch>> {
-    let rows = sqlx::query(
-      r#"
-      SELECT id, profile_id, direction, trigger_source, scheduled_for, status, started_at, finished_at,
-             commit_before, commit_after, observed_remote_oid,
-             reconciliation_required, reconciliation_reason,
-             docs_created, docs_updated, docs_deleted, conflicts_found,
-             error_message, error_class, job_id,
-             trigger_source
-      FROM git_sync_runs
-      WHERE status = 'Pending'
-      ORDER BY started_at, id
-      LIMIT $1
-      "#,
-    )
-    .bind(limit)
-    .fetch_all(&self.pool)
-    .await
-    .map_err(Self::map_db_err)?;
+    let sql = format!(
+      "SELECT {RUN_COLUMNS}
+       FROM git_sync_runs
+       WHERE status = 'Pending'
+       ORDER BY started_at, id
+       LIMIT $1"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+      .bind(limit)
+      .fetch_all(&self.pool)
+      .await
+      .map_err(Self::map_db_err)?;
 
     rows
       .into_iter()
@@ -669,54 +654,48 @@ impl SqlxGitSyncStore {
       return Ok(None);
     }
 
-    let row = sqlx::query(
-      r#"
-      UPDATE git_sync_runs r
-      SET status = 'Running',
-          started_at = now(),
-          finished_at = NULL,
-          error_message = NULL,
-          error_class = NULL
-      FROM git_sync_profiles p
-      WHERE r.id = $1
-        AND r.profile_id = $2
-        AND r.direction = $3
-        AND r.trigger_source = $4
-        AND r.job_id = $5
-        AND r.status = 'Pending'
-        AND p.id = r.profile_id
-        AND p.enabled = true
-        AND (
-          (r.trigger_source = 'HistoryCapture'
-            AND r.direction = 'MyoxusToGit'
-            AND p.sync_direction IN ('MyoxusToGit', 'Bidirectional'))
-          OR (r.trigger_source <> 'HistoryCapture' AND p.sync_direction = r.direction)
-        )
-        AND (
-          r.trigger_source = 'Manual'
-          OR p.trigger_mode = r.trigger_source
-        )
-        AND (r.trigger_source <> 'Polling' OR p.polling_interval_secs > 0)
-        AND (r.trigger_source <> 'Cron' OR (r.scheduled_for IS NOT NULL
-          AND EXISTS(SELECT 1 FROM scheduling_occurrences slot
-            WHERE slot.schedule_id=r.profile_id AND slot.dispatch_id=r.id
-              AND slot.nominal_due_at=r.scheduled_for)))
-      RETURNING r.id, r.profile_id, r.direction, r.trigger_source, r.status, r.started_at,
-                r.scheduled_for, r.finished_at, r.commit_before, r.commit_after,
-                r.observed_remote_oid, r.reconciliation_required,
-                r.reconciliation_reason, r.docs_created, r.docs_updated,
-                r.docs_deleted, r.conflicts_found, r.error_message,
-                r.error_class, r.job_id
-      "#,
-    )
-    .bind(run_id)
-    .bind(profile_id)
-    .bind(direction.to_string())
-    .bind(trigger_source.to_string())
-    .bind(job_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(Self::map_db_err)?;
+    let claim_sql = format!(
+      "UPDATE git_sync_runs r
+       SET status = 'Running',
+           started_at = now(),
+           finished_at = NULL,
+           error_message = NULL,
+           error_class = NULL
+       FROM git_sync_profiles p
+       WHERE r.id = $1
+         AND r.profile_id = $2
+         AND r.direction = $3
+         AND r.trigger_source = $4
+         AND r.job_id = $5
+         AND r.status = 'Pending'
+         AND p.id = r.profile_id
+         AND p.enabled = true
+         AND (
+           (r.trigger_source = 'HistoryCapture'
+             AND r.direction = 'MyoxusToGit'
+             AND p.sync_direction IN ('MyoxusToGit', 'Bidirectional'))
+           OR (r.trigger_source <> 'HistoryCapture' AND p.sync_direction = r.direction)
+         )
+         AND (
+           r.trigger_source = 'Manual'
+           OR p.trigger_mode = r.trigger_source
+         )
+         AND (r.trigger_source <> 'Polling' OR p.polling_interval_secs > 0)
+         AND (r.trigger_source <> 'Cron' OR (r.scheduled_for IS NOT NULL
+           AND EXISTS(SELECT 1 FROM scheduling_occurrences slot
+             WHERE slot.schedule_id=r.profile_id AND slot.dispatch_id=r.id
+               AND slot.nominal_due_at=r.scheduled_for)))
+       RETURNING {RUN_COLUMNS_R}"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(claim_sql))
+      .bind(run_id)
+      .bind(profile_id)
+      .bind(direction.to_string())
+      .bind(trigger_source.to_string())
+      .bind(job_id)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
     let run = row.map(Self::map_run_row).transpose()?;
     tx.commit().await.map_err(Self::map_db_err)?;
     Ok(run)
@@ -794,22 +773,19 @@ impl SqlxGitSyncStore {
     older_than: chrono::DateTime<chrono::Utc>,
     limit: i64,
   ) -> GitSyncResult<Vec<GitSyncRun>> {
-    let rows = sqlx::query(
-      "SELECT id, profile_id, direction, trigger_source, scheduled_for, status, started_at, finished_at,
-              commit_before, commit_after, observed_remote_oid,
-              reconciliation_required, reconciliation_reason,
-              docs_created, docs_updated, docs_deleted, conflicts_found,
-              error_message, error_class, job_id
+    let sql = format!(
+      "SELECT {RUN_COLUMNS}
        FROM git_sync_runs
        WHERE status = 'Running' AND started_at < $1
        ORDER BY started_at, id
-       LIMIT $2",
-    )
-    .bind(older_than)
-    .bind(limit)
-    .fetch_all(&self.pool)
-    .await
-    .map_err(Self::map_db_err)?;
+       LIMIT $2"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+      .bind(older_than)
+      .bind(limit)
+      .fetch_all(&self.pool)
+      .await
+      .map_err(Self::map_db_err)?;
     rows.into_iter().map(Self::map_run_row).collect()
   }
 
@@ -891,44 +867,51 @@ impl SqlxGitSyncStore {
   #[instrument(skip(self), fields(run_id = %run.id, status = %run.status))]
   pub async fn update_run(&self, run: &GitSyncRun) -> GitSyncResult<GitSyncRun> {
     let error_class_str = run.error_class.map(|ec| ec.to_string());
+    let file_diagnostics_json = serde_json::to_value(&run.file_diagnostics)
+      .map_err(|error| GitSyncStoreError::Validation(format!("serialize file_diagnostics: {error}")))?;
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
 
-    let row = sqlx::query(
-      r#"
-            UPDATE git_sync_runs
-            SET status = $2, finished_at = $3, commit_after = $4,
-                docs_created = $5, docs_updated = $6, docs_deleted = $7,
-                conflicts_found = $8, error_message = $9, error_class = $10,
-                observed_remote_oid = $11, reconciliation_required = $12,
-                reconciliation_reason = $13
-            WHERE id = $1 AND profile_id = $14 AND status = 'Running'
-              AND job_id = $15
-            RETURNING id, profile_id, direction, trigger_source, scheduled_for, status, started_at, finished_at,
-                      commit_before, commit_after, observed_remote_oid,
-                      reconciliation_required, reconciliation_reason,
-                      docs_created, docs_updated, docs_deleted, conflicts_found,
-                      error_message, error_class, job_id
-            "#,
-    )
-    .bind(run.id)
-    .bind(run.status.to_string())
-    .bind(run.finished_at)
-    .bind(&run.commit_after)
-    .bind(run.docs_created)
-    .bind(run.docs_updated)
-    .bind(run.docs_deleted)
-    .bind(run.conflicts_found)
-    .bind(&run.error_message)
-    .bind(&error_class_str)
-    .bind(&run.observed_remote_oid)
-    .bind(run.reconciliation_required)
-    .bind(&run.reconciliation_reason)
-    .bind(run.profile_id)
-    .bind(run.job_id.as_deref().unwrap_or(""))
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(Self::map_db_err)?
-    .ok_or(GitSyncStoreError::NotFound)?;
+    let sql = format!(
+      "UPDATE git_sync_runs
+       SET status = $2, finished_at = $3, commit_after = $4,
+           docs_created = $5, docs_updated = $6, docs_deleted = $7,
+           conflicts_found = $8, error_message = $9, error_class = $10,
+           observed_remote_oid = $11, reconciliation_required = $12,
+           reconciliation_reason = $13,
+           files_pulled = $16, files_pushed = $17, files_deleted = $18,
+           files_denied = $19, files_warned = $20, folders_synced = $21,
+           file_diagnostics_json = $22
+       WHERE id = $1 AND profile_id = $14 AND status = 'Running'
+         AND job_id = $15
+       RETURNING {RUN_COLUMNS}"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+      .bind(run.id)
+      .bind(run.status.to_string())
+      .bind(run.finished_at)
+      .bind(&run.commit_after)
+      .bind(run.docs_created)
+      .bind(run.docs_updated)
+      .bind(run.docs_deleted)
+      .bind(run.conflicts_found)
+      .bind(&run.error_message)
+      .bind(&error_class_str)
+      .bind(&run.observed_remote_oid)
+      .bind(run.reconciliation_required)
+      .bind(&run.reconciliation_reason)
+      .bind(run.profile_id)
+      .bind(run.job_id.as_deref().unwrap_or(""))
+      .bind(run.files_pulled)
+      .bind(run.files_pushed)
+      .bind(run.files_deleted)
+      .bind(run.files_denied)
+      .bind(run.files_warned)
+      .bind(run.folders_synced)
+      .bind(&file_diagnostics_json)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?
+      .ok_or(GitSyncStoreError::NotFound)?;
 
     let result = Self::map_run_row(row)?;
     if matches!(run.status, RunStatus::Failed | RunStatus::Cancelled) {
@@ -951,22 +934,13 @@ impl SqlxGitSyncStore {
   /// Fetch a single run by its ID (P38-E-02).
   #[instrument(skip(self))]
   pub async fn get_run(&self, run_id: Uuid) -> GitSyncResult<GitSyncRun> {
-    let row = sqlx::query(
-      r#"
-            SELECT id, profile_id, direction, trigger_source, scheduled_for, status, started_at, finished_at,
-                   commit_before, commit_after, observed_remote_oid,
-                   reconciliation_required, reconciliation_reason,
-                   docs_created, docs_updated, docs_deleted, conflicts_found,
-                   error_message, error_class, job_id
-            FROM git_sync_runs
-            WHERE id = $1
-            "#,
-    )
-    .bind(run_id)
-    .fetch_optional(&self.pool)
-    .await
-    .map_err(Self::map_db_err)?
-    .ok_or(GitSyncStoreError::NotFound)?;
+    let sql = format!("SELECT {RUN_COLUMNS} FROM git_sync_runs WHERE id = $1");
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+      .bind(run_id)
+      .fetch_optional(&self.pool)
+      .await
+      .map_err(Self::map_db_err)?
+      .ok_or(GitSyncStoreError::NotFound)?;
 
     let result = Self::map_run_row(row)?;
     trace!(run_id = %result.id, "run fetched by id");
@@ -976,265 +950,19 @@ impl SqlxGitSyncStore {
   /// Fetch recent runs for a profile, ordered by start time descending.
   #[instrument(skip(self))]
   pub async fn get_runs_by_profile(&self, profile_id: Uuid, limit: i64) -> GitSyncResult<Vec<GitSyncRun>> {
-    let rows = sqlx::query(
-      r#"
-            SELECT id, profile_id, direction, trigger_source, scheduled_for, status, started_at, finished_at,
-                   commit_before, commit_after, observed_remote_oid,
-                   reconciliation_required, reconciliation_reason,
-                   docs_created, docs_updated, docs_deleted, conflicts_found,
-                   error_message, error_class, job_id
-            FROM git_sync_runs
-            WHERE profile_id = $1
-            ORDER BY started_at DESC
-            LIMIT $2
-            "#,
-    )
-    .bind(profile_id)
-    .bind(limit)
-    .fetch_all(&self.pool)
-    .await
-    .map_err(Self::map_db_err)?;
+    let sql =
+      format!("SELECT {RUN_COLUMNS} FROM git_sync_runs WHERE profile_id = $1 ORDER BY started_at DESC LIMIT $2");
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+      .bind(profile_id)
+      .bind(limit)
+      .fetch_all(&self.pool)
+      .await
+      .map_err(Self::map_db_err)?;
 
     let result: GitSyncResult<Vec<GitSyncRun>> = rows.into_iter().map(Self::map_run_row).collect();
     let runs = result?;
     trace!(count = runs.len(), "runs fetched by profile");
     Ok(runs)
-  }
-
-  // ── Conflict Operations ──────────────────────────────────────────────
-
-  /// Reuse identical open input, or supersede it with a fresh decision ID.
-  #[instrument(skip(self,conflict), fields(conflict_id = %conflict.id, conflict_type = %conflict.conflict_type))]
-  pub async fn create_conflict(&self, conflict: &GitSyncConflict) -> GitSyncResult<GitSyncConflict> {
-    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
-    let (result, created) = conflict_observation::document(&mut tx, conflict).await?;
-    tx.commit().await.map_err(Self::map_db_err)?;
-    debug!(conflict_id = %result.id,created, "conflict observed");
-    Ok(result)
-  }
-
-  /// Fetch conflicts for a profile, optionally including resolved ones.
-  #[instrument(skip(self))]
-  pub async fn get_conflicts_by_profile(
-    &self,
-    profile_id: Uuid,
-    include_resolved: bool,
-  ) -> GitSyncResult<Vec<GitSyncConflict>> {
-    let sql = if include_resolved {
-      r#"
-            SELECT id, profile_id, binding_id, doc_id, repo_path, conflict_type,
-                   resolution, base_content, myoxus_content, git_content,
-                   created_at, resolved_at, resolved_by
-            FROM git_sync_conflicts
-            WHERE profile_id = $1
-            ORDER BY created_at DESC
-            "#
-    } else {
-      r#"
-            SELECT id, profile_id, binding_id, doc_id, repo_path, conflict_type,
-                   resolution, base_content, myoxus_content, git_content,
-                   created_at, resolved_at, resolved_by
-            FROM git_sync_conflicts
-            WHERE profile_id = $1 AND resolution = 'Open'
-            ORDER BY created_at DESC
-            "#
-    };
-
-    let rows = sqlx::query(sql)
-      .bind(profile_id)
-      .fetch_all(&self.pool)
-      .await
-      .map_err(Self::map_db_err)?;
-
-    let result: GitSyncResult<Vec<GitSyncConflict>> = rows.into_iter().map(Self::map_conflict_row).collect();
-    let conflicts = result?;
-    trace!(count = conflicts.len(), "conflicts fetched by profile");
-    Ok(conflicts)
-  }
-
-  /// Fetch a single conflict by its ID.
-  #[instrument(skip(self))]
-  pub async fn get_conflict(&self, conflict_id: Uuid) -> GitSyncResult<GitSyncConflict> {
-    let row = sqlx::query(
-      r#"
-            SELECT id, profile_id, binding_id, doc_id, repo_path, conflict_type,
-                   resolution, base_content, myoxus_content, git_content,
-                   created_at, resolved_at, resolved_by
-            FROM git_sync_conflicts
-            WHERE id = $1
-            "#,
-    )
-    .bind(conflict_id)
-    .fetch_optional(&self.pool)
-    .await
-    .map_err(Self::map_db_err)?
-    .ok_or(GitSyncStoreError::NotFound)?;
-
-    let result = Self::map_conflict_row(row)?;
-    trace!(conflict_id = %result.id, "conflict fetched by id");
-    Ok(result)
-  }
-
-  /// Resolve a conflict by updating its resolution, resolver, and timestamp.
-  #[instrument(skip(self))]
-  pub async fn resolve_conflict(
-    &self,
-    conflict_id: Uuid,
-    resolution: ConflictResolution,
-    resolved_by: Uuid,
-  ) -> GitSyncResult<GitSyncConflict> {
-    let row = sqlx::query(
-      r#"
-            UPDATE git_sync_conflicts
-            SET resolution = $2, resolved_by = $3, resolved_at = now()
-            WHERE id = $1 AND resolution = 'Open'
-            RETURNING id, profile_id, binding_id, doc_id, repo_path, conflict_type,
-                      resolution, base_content, myoxus_content, git_content,
-                      created_at, resolved_at, resolved_by
-            "#,
-    )
-    .bind(conflict_id)
-    .bind(resolution.to_string())
-    .bind(resolved_by)
-    .fetch_optional(&self.pool)
-    .await
-    .map_err(Self::map_db_err)?
-    .ok_or(GitSyncStoreError::NotFound)?;
-
-    let result = Self::map_conflict_row(row)?;
-    debug!(conflict_id = %result.id, resolution = %result.resolution, "conflict resolved");
-    Ok(result)
-  }
-
-  // ── File Conflict Operations ────────────────────────────────────────
-
-  /// Reuse identical open input; changed hashes/ownership supersede its ID.
-  #[instrument(skip(self,conflict), fields(conflict_id = %conflict.id))]
-  pub async fn create_file_conflict(&self, conflict: &GitSyncFileConflict) -> GitSyncResult<()> {
-    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
-    let (observed, created) = conflict_observation::file(&mut tx, conflict).await?;
-    tx.commit().await.map_err(Self::map_db_err)?;
-    debug!(conflict_id = %observed.id,created, "file conflict observed");
-    Ok(())
-  }
-
-  /// Immutable conflict IDs may have been superseded since an API read. Check
-  /// durable decision state before any content/baseline or remote side effect.
-  pub async fn conflict_is_open(&self, id: Uuid, file: bool) -> GitSyncResult<bool> {
-    let sql = if file {
-      "SELECT EXISTS(SELECT 1 FROM git_sync_file_conflicts WHERE id=$1 AND resolution='Open')"
-    } else {
-      "SELECT EXISTS(SELECT 1 FROM git_sync_conflicts WHERE id=$1 AND resolution='Open')"
-    };
-    sqlx::query_scalar(sql)
-      .bind(id)
-      .fetch_one(&self.pool)
-      .await
-      .map_err(Self::map_db_err)
-  }
-
-  /// A completed run's workspace watermark does not acknowledge conflicted
-  /// local content. Those documents still need an actual current projection.
-  pub async fn open_conflict_document_ids(&self, profile_id: Uuid) -> GitSyncResult<Vec<Uuid>> {
-    sqlx::query_scalar("SELECT doc_id FROM git_sync_conflicts WHERE profile_id=$1 AND resolution='Open'")
-      .bind(profile_id)
-      .fetch_all(&self.pool)
-      .await
-      .map_err(Self::map_db_err)
-  }
-
-  /// Fetch file conflicts for a profile.
-  ///
-  /// File conflicts are intentionally separate from document conflicts because
-  /// they identify blob/binding state and do not expose mergeable text bodies.
-  #[instrument(skip(self))]
-  pub async fn get_file_conflicts_by_profile(
-    &self,
-    profile_id: Uuid,
-    resolved: bool,
-  ) -> GitSyncResult<Vec<GitSyncFileConflict>> {
-    let sql = if resolved {
-      r#"
-            SELECT id, profile_id, run_id, binding_id, blob_key, repo_path,
-                   conflict_type, resolution, git_hash, myoxus_hash,
-                   baseline_hash, created_at, resolved_at, resolved_by
-            FROM git_sync_file_conflicts
-            WHERE profile_id = $1 AND resolution <> 'Open'
-            ORDER BY created_at DESC
-            "#
-    } else {
-      r#"
-            SELECT id, profile_id, run_id, binding_id, blob_key, repo_path,
-                   conflict_type, resolution, git_hash, myoxus_hash,
-                   baseline_hash, created_at, resolved_at, resolved_by
-            FROM git_sync_file_conflicts
-            WHERE profile_id = $1 AND resolution = 'Open'
-            ORDER BY created_at DESC
-            "#
-    };
-
-    let rows = sqlx::query(sql)
-      .bind(profile_id)
-      .fetch_all(&self.pool)
-      .await
-      .map_err(Self::map_db_err)?;
-
-    rows.into_iter().map(Self::map_file_conflict_row).collect()
-  }
-
-  /// Fetch a single file conflict by its ID.
-  #[instrument(skip(self))]
-  pub async fn get_file_conflict(&self, conflict_id: Uuid) -> GitSyncResult<GitSyncFileConflict> {
-    let row = sqlx::query(
-      r#"
-            SELECT id, profile_id, run_id, binding_id, blob_key, repo_path,
-                   conflict_type, resolution, git_hash, myoxus_hash,
-                   baseline_hash, created_at, resolved_at, resolved_by
-            FROM git_sync_file_conflicts
-            WHERE id = $1
-            "#,
-    )
-    .bind(conflict_id)
-    .fetch_optional(&self.pool)
-    .await
-    .map_err(Self::map_db_err)?
-    .ok_or(GitSyncStoreError::NotFound)?;
-
-    Self::map_file_conflict_row(row)
-  }
-
-  /// Resolve a file conflict by updating its marker.
-  ///
-  /// The `resolution = 'Open'` guard keeps conflict resolution idempotent and
-  /// prevents late GraphQL/Admin retries from overwriting the first resolver.
-  #[instrument(skip(self))]
-  pub async fn resolve_file_conflict(
-    &self,
-    conflict_id: Uuid,
-    resolution: ConflictResolution,
-    resolved_by: Uuid,
-  ) -> GitSyncResult<GitSyncFileConflict> {
-    let row = sqlx::query(
-      r#"
-            UPDATE git_sync_file_conflicts
-            SET resolution = $2, resolved_by = $3, resolved_at = now()
-            WHERE id = $1 AND resolution = 'Open'
-            RETURNING id, profile_id, run_id, binding_id, blob_key, repo_path,
-                      conflict_type, resolution, git_hash, myoxus_hash,
-                      baseline_hash, created_at, resolved_at, resolved_by
-            "#,
-    )
-    .bind(conflict_id)
-    .bind(resolution.to_string())
-    .bind(resolved_by)
-    .fetch_optional(&self.pool)
-    .await
-    .map_err(Self::map_db_err)?
-    .ok_or(GitSyncStoreError::NotFound)?;
-
-    let result = Self::map_file_conflict_row(row)?;
-    debug!(conflict_id = %result.id, resolution = %result.resolution, "file conflict resolved");
-    Ok(result)
   }
 
   // ── Version Link Operations ─────────────────────────────────────────

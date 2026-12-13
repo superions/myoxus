@@ -207,7 +207,7 @@ sudo chown root:myoxus /etc/myoxus/myoxus.env /etc/myoxus/crypto-private-key /et
 ```
 
 Set `/etc/myoxus/database-url` to the complete URL of a dedicated, empty
-PostgreSQL 16 database. Keep both secret files owned by `root:myoxus`, mode
+PostgreSQL 18 (or 16+) database. Keep both secret files owned by `root:myoxus`, mode
 `0640`. `MYOXUS__CONFIG__WRITEBACK_PATH` selects `local.yaml` for Admin writeback.
 The service account must be able to write both that file and its directory
 because writeback uses a temporary file and rename.

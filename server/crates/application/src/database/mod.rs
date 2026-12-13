@@ -1028,6 +1028,7 @@ mod tests {
         id: row_id,
         database_id,
         content_document_id: None,
+        owns_content_doc: false,
         row_kind: DatabaseRowKind::Record,
         title: title.to_string(),
         position: 0,

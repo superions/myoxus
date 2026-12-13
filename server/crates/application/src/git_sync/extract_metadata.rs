@@ -377,6 +377,13 @@ pub fn prepare(
         + 1;
       folder.organizer_path = folder.organizer_path[cut..].to_vec();
       folder.path = folder.path.get(cut..).ok_or_else(invalid)?.to_vec();
+      folder.repo_dir = folder.repo_dir.as_deref().and_then(|dir| {
+        let segments: Vec<&str> = dir.split('/').filter(|seg| !seg.is_empty()).collect();
+        segments
+          .get(cut..)
+          .filter(|tail| !tail.is_empty())
+          .map(|tail| tail.join("/"))
+      });
       if folder.parent_organizer_id.as_deref() == Some(folder_id) {
         folder.parent_organizer_id = None;
       }
@@ -431,6 +438,17 @@ pub fn prepare(
   }
   for binding in &plan.documents {
     let bytes = original(plan, files, &binding.repo_path)?;
+    if !binding.source_format.is_markdown() {
+      use sha2::{Digest, Sha256};
+      target
+        .documents
+        .iter_mut()
+        .find(|document| document.doc_id == binding.doc_id)
+        .ok_or_else(invalid)?
+        .content_hash = hex::encode(Sha256::digest(bytes));
+      target_paths.insert(binding.repo_path.clone());
+      continue;
+    }
     let text = std::str::from_utf8(bytes).map_err(|_| invalid())?;
     let (header, body) = split_markdown_file(text);
     let header = header.ok_or_else(invalid)?;

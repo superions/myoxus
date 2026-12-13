@@ -4,6 +4,13 @@ import { useDocumentViewContext } from "@myoxus/core/components/hooks/use-docume
 import { useRegionalFormatters } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
 import { PureEditorModeSwitch } from "@myoxus/core/editor/virgultum/mode-switch";
 import { DocService } from "@myoxus/core/modules/doc";
+import { GraphQLService } from "@myoxus/core/modules/server";
+import {
+  useDocumentHistory,
+  useDocumentVersioningOverview,
+  sortNamedDocumentVersions,
+} from "@myoxus/core/modules/doc-versioning/history-data";
+import { useHistorySelection } from "@myoxus/core/modules/doc-versioning/history-selection";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { useHistoryManager } from "@myoxus/core/modules/doc-versioning/history-manager";
 import { useHistoryNavigation } from "@myoxus/core/modules/doc-versioning/history-navigation";
@@ -38,7 +45,7 @@ import {
   WorkbenchHeaderContextPath,
   WorkbenchHeaderFrame,
 } from "@myoxus/ui-facade";
-import { useCallback } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 
 /** A document subview inside the existing RouteContainer shell, never a second editor host. */
 export function HistoryView() {
@@ -362,5 +369,110 @@ export function HistoryView() {
       </ViewBody>
       {model.dialogs}
     </>
+  );
+}
+
+/** History uses the same snapshot selection contract without constructing a
+ * Yjs preview workspace or running the Page comparison and restore hooks. */
+export function WorkbookHistoryView({
+  pageId,
+  children,
+}: {
+  pageId: string;
+  children: (id: string) => ReactNode;
+}) {
+  const t = useI18n();
+  const navigation = useHistoryNavigation();
+  const workspaceId = useService(WorkspaceService).workspace.id;
+  const active = useIsActiveView();
+  const [namedOnly, setNamedOnly] = useState(false);
+  const [histories, loadMore, loadingMore, list] = useDocumentHistory(
+    workspaceId,
+    pageId,
+    namedOnly,
+    active,
+  );
+  const [overview, loadingOverview, named] = useDocumentVersioningOverview(
+    useService(GraphQLService),
+    workspaceId,
+    pageId,
+    active,
+  );
+  const selected = useHistorySelection({
+    workspaceId,
+    docId: pageId,
+    histories,
+    overview,
+    overviewLoading: loadingOverview,
+    historyLoading: list.loading,
+    visible: active,
+    selection: navigation.state.selection,
+    onSelectionChange: navigation.select,
+    selectInitial: !navigation.state.invalid,
+  });
+  const failed =
+    navigation.state.invalid ||
+    navigation.state.mode !== "preview" ||
+    selected.unavailable ||
+    list.error ||
+    named.error ||
+    selected.error;
+  return (
+    <Grid
+      data-testid="document-history-view"
+      align="stretch"
+      display="flex"
+      flex="1 1 auto"
+      w="100%"
+      styles={{ root: { flexDirection: "column" }, inner: { flex: 1 } }}
+    >
+      <Grid.Col span={4} display="flex" mih={0}>
+        <HistoryTimeline
+          historyList={histories}
+          namedVersions={sortNamedDocumentVersions(
+            overview?.documentVersions ?? [],
+          )}
+          onLoadMore={loadMore}
+          loadingMore={loadingMore}
+          selection={selected.selection}
+          onSelectionChange={selected.select}
+          canName={false}
+          versionActionBusy={null}
+          namedOnly={namedOnly}
+          onNamedOnlyChange={setNamedOnly}
+        />
+      </Grid.Col>
+      <Grid.Col span={8} display="flex" mih={0} miw={0}>
+        {failed ? (
+          <SettingsNotice tone="error">
+            {t["com.myoxus.sidebar.document-versions.error.load-failed"]()}
+            {!navigation.state.invalid &&
+              navigation.state.mode === "preview" && (
+                <Button
+                  onClick={() => {
+                    void list.retry();
+                    void named.retry();
+                    void selected.retry();
+                  }}
+                >
+                  {t["Retry"]()}
+                </Button>
+              )}
+          </SettingsNotice>
+        ) : selected.metadata ? (
+          children(selected.metadata.snapshotId)
+        ) : list.loading ||
+          loadingOverview ||
+          selected.loading ||
+          selected.selection ||
+          histories.length ? (
+          <Loading />
+        ) : (
+          <SettingsNotice>
+            {t["com.myoxus.history.empty-prompt.title"]()}
+          </SettingsNotice>
+        )}
+      </Grid.Col>
+    </Grid>
   );
 }

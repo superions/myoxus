@@ -35,7 +35,8 @@ seed
 [[ -f "$fixture/current/features/catalog.yaml" ]]
 [[ ! -e "$fixture/current/features/release.yaml" ]]
 for bundled_family in databases assistants documents; do [[ ! -e "$fixture/current/$bundled_family" ]]; done
-printf '\n<!-- operator customization -->\n' >> "$fixture/current/mail/de/verify-email.html"
+# Tera child templates reject top-level HTML outside their blocks.
+printf '\n{# operator customization #}\n' >> "$fixture/current/mail/de/verify-email.html"
 chmod 0640 "$fixture/current/mail/de/verify-email.html"
 chmod 0700 "$fixture/current/mail/de"
 mkdir "$fixture/current/custom"

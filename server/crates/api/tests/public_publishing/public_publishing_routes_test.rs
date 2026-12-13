@@ -658,6 +658,46 @@ async fn public_acl_denies_private_revoked_and_disabled_sharing_documents() {
     "private docs must be hidden"
   );
 
+  // Sentinel `'none'` and non-NULL public_mode on database_row/system/internal
+  // must be rejected at SQL CHECK level, and overview docs must never be served
+  // directly on `/public/{ws}/{doc}` or `/share/{ws}/{doc}`.
+  let sentinel_err = sqlx::query("UPDATE docs SET public_mode = 'none' WHERE id = $1")
+    .bind(private_doc_id)
+    .execute(&pool)
+    .await;
+  assert!(
+    sentinel_err.is_err(),
+    "chk_docs_public_mode_non_sentinel must reject 'none'"
+  );
+
+  let db_row_pub_err = sqlx::query("UPDATE docs SET doc_kind = 'database_row', public_mode = 'Page' WHERE id = $1")
+    .bind(private_doc_id)
+    .execute(&pool)
+    .await;
+  assert!(
+    db_row_pub_err.is_err(),
+    "chk_docs_public_mode_non_sentinel must reject non-NULL public_mode on database_row"
+  );
+
+  let overview_doc_id = helpers::create_doc(&pool, workspace_id, owner_id).await;
+  sqlx::query("UPDATE docs SET doc_kind = 'overview', public_mode = 'Page' WHERE id = $1")
+    .bind(overview_doc_id)
+    .execute(&pool)
+    .await
+    .expect("seed overview doc");
+  let (overview_public_status, _, _) = get(&app, format!("/public/{workspace_id}/{overview_doc_id}")).await;
+  assert_eq!(
+    overview_public_status,
+    http::StatusCode::NOT_FOUND,
+    "overview docs must not render via /public/{{ws}}/{{doc}}"
+  );
+  let (overview_share_status, _, _) = get(&app, format!("/share/{workspace_id}/{overview_doc_id}")).await;
+  assert_eq!(
+    overview_share_status,
+    http::StatusCode::NOT_FOUND,
+    "overview docs must not render via /share/{{ws}}/{{doc}}"
+  );
+
   helpers::cleanup_workspaces(&pool, &[workspace_id]).await;
   helpers::cleanup_users(&pool, &[owner_id]).await;
 }
@@ -1104,11 +1144,8 @@ async fn public_overviews_use_native_folders_and_current_publication_without_pri
     organizer::{CreateOrganizerFolder, CreateOrganizerLink, OrganizerLinkType, OrganizerService},
     workspace::UserWorkspaceSettingsInput,
   };
-  use myoxus_domain::{
-    workspace_content_operation::{WorkspaceContentResourceKind, WorkspaceContentResourceRef},
-    workspace_overview::{
-      OverviewOrderBy, OverviewRegisterPresentation, OverviewSettingsScope, WorkspaceOverviewSettingsPatch,
-    },
+  use myoxus_domain::workspace_overview::{
+    OverviewOrderBy, OverviewRegisterPresentation, WorkspaceOverviewSettingsPatch,
   };
   use myoxus_public_render::{public_document_path, public_folder_path};
 
@@ -1243,22 +1280,56 @@ async fn public_overviews_use_native_folders_and_current_publication_without_pri
         .await
         .unwrap();
     }
-    let reference = WorkspaceContentResourceRef::new(
-      workspace,
-      WorkspaceContentResourceKind::Document,
-      "introduction with spaces",
-    )
-    .unwrap();
+    let overview_lifecycle = state.workspace_overview_lifecycle_service().unwrap();
+    let (root_overview, _) = overview_lifecycle
+      .create_overview_document(owner, workspace, None)
+      .await
+      .unwrap();
+    let root_overview_ext = root_overview.reference.resource_id().to_string();
+    sqlx::query("UPDATE doc_updates SET payload = $2 WHERE doc_id = $1")
+      .bind(root_overview.doc_id)
+      .bind(
+        yjs::markdown_to_yjs(
+          "Workspace introduction",
+          "## Native introduction\n\nA **public** introduction.\n\n| Area | Role |\n| --- | --- |\n| Monitoring | Operations |\n\n![Overview image](overview-image.png)",
+        )
+        .unwrap(),
+      )
+      .execute(&pool)
+      .await
+      .unwrap();
+    overview_lifecycle
+      .set_overview_publication(owner, workspace, None, true)
+      .await
+      .unwrap();
+
+    let (intro_only_overview, _) = overview_lifecycle
+      .create_overview_document(owner, workspace, Some("intro-only"))
+      .await
+      .unwrap();
+    let intro_only_overview_ext = intro_only_overview.reference.resource_id().to_string();
+    sqlx::query("UPDATE doc_updates SET payload = $2 WHERE doc_id = $1")
+      .bind(intro_only_overview.doc_id)
+      .bind(yjs::markdown_to_yjs("Intro only", "## Folder introduction\n\nExclusive folder overview.").unwrap())
+      .execute(&pool)
+      .await
+      .unwrap();
+    overview_lifecycle
+      .set_overview_publication(owner, workspace, Some("intro-only"), true)
+      .await
+      .unwrap();
+
+    let current_rev = state.workspace().get_workspace(workspace).await.unwrap().unwrap().overview_revision;
     let settings = state.workspace_settings_service();
-    let saved = settings
+    settings
       .update(
         owner,
         workspace,
         UserWorkspaceSettingsInput {
           overview: Some(WorkspaceOverviewSettingsPatch {
-            introduction: Some(Some(reference.clone())),
+            expected_revision: current_rev,
             register_presentation: Some(Some(OverviewRegisterPresentation {
-          selection: Default::default(),
+              selection: Default::default(),
               display_properties: ["title", "createdAt", "createdBy", "responsible", "tags", "updatedAt"]
                 .into_iter()
                 .map(|key| format!("system:{key}"))
@@ -1269,22 +1340,6 @@ async fn public_overviews_use_native_folders_and_current_publication_without_pri
                 desc: false,
               },
             })),
-            ..Default::default()
-          }),
-          ..Default::default()
-        },
-      )
-      .await
-      .unwrap();
-    settings
-      .update(
-        owner,
-        workspace,
-        UserWorkspaceSettingsInput {
-          overview: Some(WorkspaceOverviewSettingsPatch {
-            expected_revision: saved.overview_revision,
-            scope: OverviewSettingsScope::Folder("intro-only".into()),
-            introduction: Some(Some(reference)),
             ..Default::default()
           }),
           ..Default::default()
@@ -1365,18 +1420,36 @@ async fn public_overviews_use_native_folders_and_current_publication_without_pri
     let mut hash = Sha256::new();
     hash.update(b"overview-image.png");
     let asset = format!(
-      "/public-assets/{workspace}/{introduction}/{}/overview-image.png",
+      "/public-assets/{workspace}/{}/{}/overview-image.png",
+      root_overview.doc_id,
       hex::encode(hash.finalize())
     );
     assert!(
       root.contains(&asset),
-      "Introductions retain the normal document media manifest"
+      "Overview documents retain the normal document media manifest"
     );
     assert_eq!(get(&app, asset).await.0, http::StatusCode::OK);
-    assert_eq!(
-      get(&app, public_folder_path(workspace, "intro-only")).await.0,
-      http::StatusCode::OK
-    );
+    // Exclusive `overview` documents are rendered only inside their workspace/folder
+    // overview routes and must never be directly addressable at `/public/{ws}/{id}` or `/share/{ws}/{id}`.
+    for overview_key in [&root_overview_ext, &intro_only_overview_ext] {
+      assert_eq!(
+        get(&app, public_document_path(workspace, overview_key)).await.0,
+        http::StatusCode::NOT_FOUND,
+        "overview doc {overview_key} must return 404 on direct /public document route"
+      );
+      assert_eq!(
+        get(&app, format!("/share/{workspace}/{overview_key}")).await.0,
+        http::StatusCode::NOT_FOUND,
+        "overview doc {overview_key} must return 404 on legacy /share redirect route"
+      );
+      assert!(
+        !root.contains(&public_document_path(workspace, overview_key)),
+        "overview doc {overview_key} must not appear in public workspace document register"
+      );
+    }
+    let (intro_status, intro_html, _) = get(&app, public_folder_path(workspace, "intro-only")).await;
+    assert_eq!(intro_status, http::StatusCode::OK);
+    assert!(intro_html.contains("Exclusive folder overview."));
 
     let directory_doc = helpers::create_doc(&pool, workspace, owner).await;
     let source = yjs::markdown_to_yjs("Directory source", "Directory body").unwrap();
@@ -1399,6 +1472,14 @@ async fn public_overviews_use_native_folders_and_current_publication_without_pri
       assert!(directory_links.contains(&format!("href=\"{}{path}\"", state.config.server.origin.trim_end_matches('/'))), "Directory entries must retain clickable, qualified public links");
     }
 
+    overview_lifecycle
+      .set_overview_publication(owner, workspace, None, false)
+      .await
+      .unwrap();
+    overview_lifecycle
+      .set_overview_publication(owner, workspace, Some("intro-only"), false)
+      .await
+      .unwrap();
     state
       .doc()
       .update_public_mode(workspace, introduction, None, owner)

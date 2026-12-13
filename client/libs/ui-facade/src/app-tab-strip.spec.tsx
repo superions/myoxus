@@ -95,7 +95,7 @@ describe("AppTabStrip facade primitives", () => {
       "--myoxus-app-tab-strip-expanded-inline-size: 240px",
     );
     expect(screen.getByTestId("leading").getAttribute("style")).toContain(
-      "--myoxus-app-tab-strip-traffic-light-offset: 70px",
+      "--myoxus-app-tab-strip-traffic-light-offset: var(--myoxus-traffic-light-reserve, 70px)",
     );
     expect(screen.getByTestId("tab").dataset.active).toBe("true");
     const tabSlotStyle = screen

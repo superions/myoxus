@@ -78,7 +78,12 @@ export class FavoritesQuickSearchSession
     for (const favorite of favorites) {
       if (favorite.type === "doc") {
         const doc = docs.get(favorite.id);
-        if (!doc || get(doc.trash$)) continue;
+        if (
+          !doc ||
+          get(doc.trash$) ||
+          (doc.docKind$ && get(doc.docKind$) !== "content")
+        )
+          continue;
         const { title, icon, updatedDate } =
           this.docDisplayMetaService.getDocDisplayMeta(doc);
         items.push({

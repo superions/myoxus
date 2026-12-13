@@ -46,7 +46,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
 use yrs::updates::decoder::Decode;
-use yrs::{Array, Doc, Map, Text, Transact, Update};
+use yrs::{Array, Doc, Map, ReadTxn, Text, Transact, Update};
 use zip::write::SimpleFileOptions;
 
 #[derive(Default)]
@@ -2019,4 +2019,909 @@ async fn apply_failure_compensates_partial_target_without_deleting_a_colliding_d
     "compensation must not delete another workspace's Database"
   );
   cleanup_case(&pool, import_id, actor, &[collision_workspace]).await;
+}
+
+fn build_okf_service(pool: &PgPool, default_quota_mb: u64) -> (Arc<WorkspaceImportService>, tempfile::TempDir) {
+  let storage_root = tempfile::tempdir().expect("okf import storage root");
+  let storage: Arc<dyn BlobStoragePort> = Arc::new(
+    StorageAdapter::new_fs(storage_root.path().to_str().expect("UTF-8 storage path")).expect("storage adapter"),
+  );
+  let auth_store = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
+  let permissions = Arc::new(PermissionService::new(auth_store));
+  let documents = DocService::new(Arc::new(SqlxDocStore::new(pool.clone())));
+  let catalog = Arc::new(
+    myoxus_infrastructure::database_templates::load_database_template_catalog(
+      &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/databases"),
+    )
+    .expect("database catalog fixture"),
+  );
+  let workspaces = Arc::new(SqlxWorkspaceStore::new(pool.clone(), catalog.clone()));
+  let databases = Arc::new(DatabaseServices::new(
+    Arc::new(PgDatabaseRepository::new(pool.clone(), catalog.clone())),
+    documents.clone(),
+    permissions.clone(),
+    DatabaseLimits::default(),
+    workspaces.clone(),
+    catalog.clone(),
+    myoxus_application::database::DatabaseServiceDependencies::disabled(),
+  ));
+  let blobs = Arc::new(BlobService::new(
+    Arc::new(SqlxBlobStore::new(pool.clone())),
+    storage.clone(),
+    "http://localhost:3001".to_string(),
+  ));
+  let queue = Arc::new(RecordingQueue::default());
+  let repository: Arc<dyn WorkspaceImportRepository> =
+    Arc::new(PgWorkspaceImportRepository::new(pool.clone()).with_quota_config(default_quota_mb));
+  let tags = Arc::new(myoxus_application::workspace_tags::WorkspaceTagService::new(
+    Arc::new(PgWorkspaceTagRepository::new(pool.clone(), catalog)),
+    permissions.clone(),
+  ));
+  let service = Arc::new(
+    WorkspaceImportService::new(
+      repository,
+      storage,
+      blobs,
+      workspaces,
+      documents,
+      databases.import_export.clone(),
+      queue,
+      Arc::new(StaticPolicy(WorkspaceImportPolicy {
+        limits: WorkspaceImportLimits::default(),
+        staging_retention_hours: 24,
+        job_timeout_seconds: 120,
+      })),
+    )
+    .with_permissions(permissions)
+    .with_tags(tags),
+  );
+  (service, storage_root)
+}
+
+fn minimal_valid_png() -> Vec<u8> {
+  // 1x1 transparent PNG
+  vec![
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49,
+    0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00,
+    0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+  ]
+}
+
+fn build_okf_bundle_entries(linked_external_uri: Option<&str>) -> Vec<(String, Vec<u8>)> {
+  let root_index = concat!(
+    "---\n",
+    "okf_version: \"0.3\"\n",
+    "title: Engineering Handbook\n",
+    "description: Shared architecture and runbooks\n",
+    "---\n",
+    "# Engineering Handbook\n\n",
+    "Welcome to the handbook root overview prose.\n\n",
+    "<!-- myoxus:generated-index:start -->\n",
+    "- [Operations](ops/index.md)\n",
+    "- [Overview Note](overview-note.md)\n",
+    "<!-- myoxus:generated-index:end -->\n"
+  );
+  let ops_index = concat!(
+    "# Operations\n\n",
+    "Operational runbook guidance lives here.\n\n",
+    "<!-- myoxus:generated-index:start -->\n",
+    "- [Incident Runbook](runbook.md)\n",
+    "<!-- myoxus:generated-index:end -->\n"
+  );
+  let myoxus_link_line = linked_external_uri
+    .map(|uri| format!("\nSee live doc: [Live Target]({uri})\n"))
+    .unwrap_or_default();
+  let runbook = format!(
+    concat!(
+      "---\n",
+      "title: Incident Runbook\n",
+      "status: stable\n",
+      "stale_after: \"2027-01-15\"\n",
+      "tags:\n",
+      "  - Architecture\n",
+      "  - Ops\n",
+      "sources:\n",
+      "  - id: \"1\"\n",
+      "    title: System Diagram\n",
+      "    resource: \"../assets/diagram.png\"\n",
+      "x-myoxus-document-number: \"SOP-42\"\n",
+      "x-myoxus-journal-date: \"2026-12-01\"\n",
+      "---\n",
+      "# Incident Runbook\n\n",
+      "Always consult the diagram[^1] and [Overview Note](../overview-note.md).\n",
+      "{myoxus_link_line}\n",
+      "![Architecture Diagram](../assets/diagram.png)\n"
+    ),
+    myoxus_link_line = myoxus_link_line
+  );
+  let overview_note = concat!(
+    "---\n",
+    "title: Overview Note\n",
+    "tags:\n",
+    "  - architecture\n",
+    "---\n",
+    "# Overview Note\n\n",
+    "Cross-reference back to [Runbook](ops/runbook.md).\n"
+  );
+  vec![
+    ("index.md".to_string(), root_index.as_bytes().to_vec()),
+    ("log.md".to_string(), b"# Changelog\n\n- 2026-12-01 initial\n".to_vec()),
+    ("ops/index.md".to_string(), ops_index.as_bytes().to_vec()),
+    ("ops/log.md".to_string(), b"# Ops log\n".to_vec()),
+    ("ops/runbook.md".to_string(), runbook.into_bytes()),
+    ("overview-note.md".to_string(), overview_note.as_bytes().to_vec()),
+    ("assets/diagram.png".to_string(), minimal_valid_png()),
+  ]
+}
+
+fn pack_zip(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
+  let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+  let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+  for (path, bytes) in entries {
+    writer.start_file(path, options).expect("zip file");
+    writer.write_all(bytes).expect("zip bytes");
+  }
+  writer.finish().expect("finish zip").into_inner()
+}
+
+fn pack_tar_gz(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
+  let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+  let mut builder = tar::Builder::new(encoder);
+  for (path, bytes) in entries {
+    let mut header = tar::Header::new_gnu();
+    header.set_entry_type(tar::EntryType::Regular);
+    header.set_size(bytes.len() as u64);
+    header.set_mode(0o644);
+    header.set_cksum();
+    builder
+      .append_data(&mut header, path, Cursor::new(bytes))
+      .expect("tar file");
+  }
+  builder.into_inner().expect("finish tar").finish().expect("finish gzip")
+}
+
+async fn stage_okf_upload(
+  service: &WorkspaceImportService,
+  actor: UserId,
+  bytes: Vec<u8>,
+  options: myoxus_application::workspace_import::CreateWorkspaceImportUploadOptions,
+) -> WorkspaceImportId {
+  let upload = service
+    .create_upload_with_options(actor, options)
+    .await
+    .expect("create okf upload");
+  let hash = hex::encode(Sha256::digest(&bytes));
+  service
+    .upload_part(actor, upload.import_id, 1, &hash, Bytes::from(bytes.clone()))
+    .await
+    .expect("upload okf part");
+  service
+    .complete_upload(actor, upload.import_id, bytes.len() as i64, &hash)
+    .await
+    .expect("complete okf upload");
+  upload.import_id
+}
+
+async fn cleanup_okf_case(pool: &PgPool, import_ids: &[WorkspaceImportId], actors: &[UserId], workspace_ids: &[Uuid]) {
+  sqlx::query(
+    "DELETE FROM outbox_events WHERE payload->>'workspaceId' IN (SELECT unnest($1::uuid[])::text)
+       OR payload->>'actorUserId' IN (SELECT unnest($2::uuid[])::text)",
+  )
+  .bind(workspace_ids)
+  .bind(actors)
+  .execute(pool)
+  .await
+  .expect("cleanup okf outbox");
+  for ws in workspace_ids {
+    sqlx::query("DELETE FROM blobs WHERE workspace_id = $1")
+      .bind(ws)
+      .execute(pool)
+      .await
+      .expect("cleanup blobs");
+    sqlx::query("DELETE FROM workspace_storage_stats WHERE workspace_id = $1")
+      .bind(ws)
+      .execute(pool)
+      .await
+      .expect("cleanup storage stats");
+    sqlx::query("DELETE FROM workspaces WHERE id = $1")
+      .bind(ws)
+      .execute(pool)
+      .await
+      .expect("cleanup workspace");
+  }
+  for id in import_ids {
+    sqlx::query("DELETE FROM workspace_imports WHERE id = $1")
+      .bind(id)
+      .execute(pool)
+      .await
+      .expect("cleanup import");
+  }
+  for actor in actors {
+    sqlx::query("DELETE FROM users WHERE id = $1")
+      .bind(actor)
+      .execute(pool)
+      .await
+      .expect("cleanup user");
+  }
+}
+
+#[tokio::test]
+async fn okf_bundle_zip_and_tar_gz_roundtrip_modes_a_and_c() {
+  use myoxus_application::workspace_import::CreateWorkspaceImportUploadOptions;
+  use myoxus_domain::workspace_import::{WorkspaceImportPlacementMode, WorkspaceImportTargetMode};
+  use myoxus_workspace_import::WorkspaceImportFormat;
+
+  let pool = setup_pool().await;
+  let actor = create_user(&pool, "okf_roundtrip").await;
+  let (service, _storage_root) = build_okf_service(&pool, 512);
+
+  // ---- Mode (c): Import `.tar.gz` OKF bundle as a brand-new workspace ----
+  let mode_c_entries = build_okf_bundle_entries(None);
+  let mode_c_tgz = pack_tar_gz(&mode_c_entries);
+  let mode_c_import_id = stage_okf_upload(
+    service.as_ref(),
+    actor,
+    mode_c_tgz,
+    CreateWorkspaceImportUploadOptions {
+      selected_format: Some(WorkspaceImportFormat::OkfBundle),
+      target_mode: WorkspaceImportTargetMode::NewWorkspace,
+      target_workspace_id: None,
+      target_folder_id: None,
+      placement_mode: WorkspaceImportPlacementMode::NewSubfolder,
+    },
+  )
+  .await;
+  run_preview(service.as_ref(), actor, mode_c_import_id).await;
+  let preview_record = service.operator_status(mode_c_import_id).await.expect("mode c preview");
+  let preview = preview_record.preview.expect("durable preview");
+  assert_eq!(preview["applyAllowed"], serde_json::json!(true));
+  assert_eq!(preview["targetPlan"]["okf"]["conceptCount"], serde_json::json!(2));
+  assert_eq!(preview["targetPlan"]["okf"]["overviewCount"], serde_json::json!(2));
+  assert_eq!(preview["targetPlan"]["okf"]["skippedLogCount"], serde_json::json!(2));
+
+  service
+    .queue_apply(actor, mode_c_import_id)
+    .await
+    .expect("queue mode c apply");
+  let applied_c = service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: mode_c_import_id,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("run mode c apply");
+  assert_eq!(applied_c.status, WorkspaceImportStatus::Succeeded, "{applied_c:?}");
+  let ws_c = applied_c.target_workspace_id.expect("created workspace id");
+
+  // Verify Mode (c) docs, doc_kind, overviews, native metadata, rewritten OKF meta, tags, Organizer, root projection.
+  let docs_c: Vec<(Uuid, String, String, serde_json::Value)> = sqlx::query_as(
+    "SELECT id, title, doc_kind, meta FROM docs WHERE workspace_id = $1 AND NOT is_workspace_root AND doc_kind <> 'system' ORDER BY doc_kind, title",
+  )
+  .bind(ws_c)
+  .fetch_all(&pool)
+  .await
+  .expect("list mode c docs");
+  assert_eq!(
+    docs_c.len(),
+    4,
+    "expected 2 content + 2 overview docs (log.md skipped): {docs_c:?}"
+  );
+  assert_eq!(docs_c.iter().filter(|d| d.2 == "content").count(), 2);
+  assert_eq!(docs_c.iter().filter(|d| d.2 == "overview").count(), 2);
+  let runbook_c = docs_c
+    .iter()
+    .find(|d| d.1 == "Incident Runbook" && d.2 == "content")
+    .expect("runbook doc");
+  let okf_source_uri = runbook_c.3["okf"]["sources"][0]["resource"]
+    .as_str()
+    .expect("rewritten okf source resource");
+  assert!(
+    okf_source_uri.starts_with(&format!("myoxus://{ws_c}/blob/")),
+    "OKF path field must rewrite to myoxus:// blob URI, got {okf_source_uri}"
+  );
+  let native_meta_c: (Option<String>, Option<chrono::NaiveDate>, bool) = sqlx::query_as(
+    "SELECT document_number, journal_date, review_due_at IS NOT NULL FROM docs WHERE workspace_id = $1 AND id = $2",
+  )
+  .bind(ws_c)
+  .bind(runbook_c.0)
+  .fetch_one(&pool)
+  .await
+  .expect("runbook native metadata");
+  assert_eq!(native_meta_c.0.as_deref(), Some("SOP-42"));
+  assert_eq!(
+    native_meta_c.1,
+    Some(chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap())
+  );
+  assert!(native_meta_c.2, "stale_after must map to review_due_at");
+
+  let overviews_c: Vec<(Option<String>, Uuid)> = sqlx::query_as(
+    "SELECT folder_id, doc_id FROM workspace_overview_documents WHERE workspace_id = $1 AND folder_deleted_at IS NULL",
+  )
+  .bind(ws_c)
+  .fetch_all(&pool)
+  .await
+  .expect("mode c overviews");
+  assert_eq!(overviews_c.len(), 2, "root + ops folder overview bindings");
+  assert!(overviews_c.iter().any(|(fid, _)| fid.is_none()));
+  assert!(overviews_c.iter().any(|(fid, _)| fid.is_some()));
+
+  let doc_service = DocService::new(Arc::new(SqlxDocStore::new(pool.clone())));
+  let root_state_c = doc_service.load_full_doc(ws_c, ws_c).await.expect("load mode c root");
+  let root_doc_c = Doc::new();
+  root_doc_c
+    .transact_mut()
+    .apply_update(Update::decode_v1(&root_state_c).expect("decode root"))
+    .expect("apply root");
+  {
+    let txn = root_doc_c.transact();
+    let meta = txn.get_map("meta").expect("root meta map");
+    assert!(
+      meta.get(&txn, "rootOverviewDocId").is_some(),
+      "rootOverviewDocId projected"
+    );
+    assert!(
+      meta.get(&txn, "docKindProjectionVersion").is_some(),
+      "docKindProjectionVersion projected"
+    );
+  }
+  let overview_note_c = docs_c
+    .iter()
+    .find(|d| d.1 == "Overview Note" && d.2 == "content")
+    .expect("overview note doc");
+  let runbook_yjs_c = doc_service
+    .load_full_doc(ws_c, runbook_c.0)
+    .await
+    .expect("load runbook yjs");
+  let proj_c = inspect_imported_editor_projection(&runbook_yjs_c);
+  assert!(proj_c.images >= 1, "embedded diagram image materialized");
+  assert!(!proj_c.footnotes.is_empty(), "synthesized OKF footnote materialized");
+  let refs_c = yjs::extract_document_references_from_yjs(&runbook_yjs_c).expect("extract mode c refs");
+  assert!(
+    refs_c
+      .occurrences
+      .iter()
+      .any(|r| r.raw_target_doc_id == overview_note_c.0.to_string()),
+    "internal relative doc link must resolve to overview-note target doc: {refs_c:?}"
+  );
+
+  let tags_c: Vec<String> = sqlx::query_scalar(
+    "SELECT name FROM workspace_tags WHERE workspace_id = $1 AND archived_at IS NULL ORDER BY lower(name)",
+  )
+  .bind(ws_c)
+  .fetch_all(&pool)
+  .await
+  .expect("mode c tags");
+  assert_eq!(tags_c.len(), 2, "case-insensitive deduped tags: {tags_c:?}");
+
+  // ---- Mode (a): Import `.zip` OKF bundle into an EXISTING active workspace ----
+  let ws_a = create_workspace(&pool, actor).await;
+  // Real active workspaces always own a workspace root document (`id = workspace_id`).
+  sqlx::query(
+    "INSERT INTO docs (id, external_id, workspace_id, title, is_workspace_root, doc_kind, default_role, created_by, updated_by)
+     VALUES ($1, $2, $1, 'Existing Active Workspace', true, 'system', 'viewer', $3, $3)",
+  )
+  .bind(ws_a)
+  .bind(ws_a.to_string())
+  .bind(actor)
+  .execute(&pool)
+  .await
+  .expect("seed ws_a root doc");
+  doc_service
+    .push_update_raw(
+      ws_a,
+      ws_a,
+      yjs::create_initial_workspace_doc("Existing Active Workspace"),
+      DocSpaceKind::Workspace,
+    )
+    .await
+    .expect("seed ws_a root yjs");
+  // Seed one existing authorized doc (referenced by myoxus:// URI), one existing
+  // lowercase tag ("architecture") to verify merge-by-lower(name), and one
+  // existing root overview to verify non-overwrite guard in Direct placement.
+  let existing_target_doc_id = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO docs (id, external_id, workspace_id, title, is_workspace_root, doc_kind, default_role, created_by, updated_by)
+     VALUES ($1, $2, $3, 'Live Target', false, 'content', 'viewer', $4, $4)",
+  )
+  .bind(existing_target_doc_id)
+  .bind(existing_target_doc_id.to_string())
+  .bind(ws_a)
+  .bind(actor)
+  .execute(&pool)
+  .await
+  .expect("seed existing doc");
+  sqlx::query("INSERT INTO doc_user_permissions (user_id, doc_id, role) VALUES ($1, $2, 'Owner')")
+    .bind(actor)
+    .bind(existing_target_doc_id)
+    .execute(&pool)
+    .await
+    .expect("seed existing doc owner");
+  let existing_yjs = yjs::markdown::markdown_to_yjs("Live Target", "Existing content").expect("existing yjs");
+  doc_service
+    .push_update_raw(ws_a, existing_target_doc_id, existing_yjs, DocSpaceKind::Workspace)
+    .await
+    .expect("push existing doc");
+
+  let existing_tag_id = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO workspace_tags (id, workspace_id, name, slug, color_role, created_by, updated_by)
+     VALUES ($1, $2, 'architecture', 'architecture', 'tag.blue', $3, $3)",
+  )
+  .bind(existing_tag_id)
+  .bind(ws_a)
+  .bind(actor)
+  .execute(&pool)
+  .await
+  .expect("seed existing workspace tag");
+
+  let existing_root_overview_id = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO docs (id, external_id, workspace_id, title, is_workspace_root, doc_kind, default_role, created_by, updated_by)
+     VALUES ($1, $2, $3, 'Original Root Overview', false, 'overview', 'viewer', $4, $4)",
+  )
+  .bind(existing_root_overview_id)
+  .bind(existing_root_overview_id.to_string())
+  .bind(ws_a)
+  .bind(actor)
+  .execute(&pool)
+  .await
+  .expect("seed existing root overview");
+  sqlx::query("INSERT INTO doc_user_permissions (user_id, doc_id, role) VALUES ($1, $2, 'Owner')")
+    .bind(actor)
+    .bind(existing_root_overview_id)
+    .execute(&pool)
+    .await
+    .expect("seed existing overview owner");
+  sqlx::query(
+    "INSERT INTO workspace_overview_documents (workspace_id, folder_id, doc_id, doc_kind)
+     VALUES ($1, NULL, $2, 'overview')",
+  )
+  .bind(ws_a)
+  .bind(existing_root_overview_id)
+  .execute(&pool)
+  .await
+  .expect("bind existing root overview");
+
+  let myoxus_uri = format!("myoxus://{ws_a}/{existing_target_doc_id}");
+  let mode_a_zip = pack_zip(&build_okf_bundle_entries(Some(&myoxus_uri)));
+
+  // Subtest A1: placement = NewSubfolder (default)
+  let mode_a1_import_id = stage_okf_upload(
+    service.as_ref(),
+    actor,
+    mode_a_zip.clone(),
+    CreateWorkspaceImportUploadOptions {
+      selected_format: Some(WorkspaceImportFormat::OkfBundle),
+      target_mode: WorkspaceImportTargetMode::ExistingWorkspace,
+      target_workspace_id: Some(ws_a),
+      target_folder_id: None,
+      placement_mode: WorkspaceImportPlacementMode::NewSubfolder,
+    },
+  )
+  .await;
+  run_preview(service.as_ref(), actor, mode_a1_import_id).await;
+  service
+    .queue_apply(actor, mode_a1_import_id)
+    .await
+    .expect("queue mode a1 apply");
+  let applied_a1 = service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: mode_a1_import_id,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("run mode a1 apply");
+  assert_eq!(applied_a1.status, WorkspaceImportStatus::Succeeded, "{applied_a1:?}");
+
+  // Lifecycle state and memberships must remain untouched.
+  let lifecycle: String = sqlx::query_scalar("SELECT lifecycle_state FROM workspaces WHERE id = $1")
+    .bind(ws_a)
+    .fetch_one(&pool)
+    .await
+    .expect("ws_a lifecycle");
+  assert_eq!(lifecycle, "active");
+
+  // Existing tag "architecture" must be reused (merged by lower(name)), not duplicated.
+  let arch_tags: Vec<Uuid> = sqlx::query_scalar(
+    "SELECT id FROM workspace_tags WHERE workspace_id = $1 AND lower(name) = 'architecture' AND archived_at IS NULL",
+  )
+  .bind(ws_a)
+  .fetch_all(&pool)
+  .await
+  .expect("arch tags");
+  assert_eq!(arch_tags, vec![existing_tag_id], "Mode a must merge into existing tag");
+
+  // Verify runbook imported into ws_a resolved BOTH internal link AND myoxus:// link,
+  // wrote page_registration_evidence, document_graph_index_state ('stale'), and outbox events.
+  let runbook_a_id: Uuid = sqlx::query_scalar(
+    "SELECT id FROM docs WHERE workspace_id = $1 AND title = 'Incident Runbook' AND doc_kind = 'content'",
+  )
+  .bind(ws_a)
+  .fetch_one(&pool)
+  .await
+  .expect("mode a runbook");
+  let runbook_yjs_a = doc_service
+    .load_full_doc(ws_a, runbook_a_id)
+    .await
+    .expect("runbook a yjs");
+  let refs_a = yjs::extract_document_references_from_yjs(&runbook_yjs_a).expect("extract refs");
+  assert!(
+    refs_a
+      .occurrences
+      .iter()
+      .any(|r| r.raw_target_doc_id == existing_target_doc_id.to_string()),
+    "same-workspace myoxus:// URI must resolve to native LinkedDoc ref: {refs_a:?}"
+  );
+  let reg_state: String =
+    sqlx::query_scalar("SELECT state FROM page_registration_evidence WHERE workspace_id = $1 AND doc_id = $2")
+      .bind(ws_a)
+      .bind(runbook_a_id)
+      .fetch_one(&pool)
+      .await
+      .expect("page registration evidence");
+  assert_eq!(reg_state, "registered");
+  let graph_state: String =
+    sqlx::query_scalar("SELECT stale_state FROM document_graph_index_state WHERE workspace_id = $1 AND doc_id = $2")
+      .bind(ws_a)
+      .bind(runbook_a_id)
+      .fetch_one(&pool)
+      .await
+      .expect("graph index state");
+  assert_eq!(graph_state, "stale");
+  let broadcast_count: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM outbox_events WHERE event_type = 'workspace_doc_broadcast' AND payload->>'workspaceId' = $1",
+  )
+  .bind(ws_a.to_string())
+  .fetch_one(&pool)
+  .await
+  .expect("broadcast outbox");
+  assert!(broadcast_count >= 1, "Mode a must emit workspace_doc_broadcast outbox");
+
+  // Subtest A2: placement = Direct with existing root overview -> non-overwrite guard skips root overview.
+  let mode_a2_import_id = stage_okf_upload(
+    service.as_ref(),
+    actor,
+    mode_a_zip,
+    CreateWorkspaceImportUploadOptions {
+      selected_format: Some(WorkspaceImportFormat::OkfBundle),
+      target_mode: WorkspaceImportTargetMode::ExistingWorkspace,
+      target_workspace_id: Some(ws_a),
+      target_folder_id: None,
+      placement_mode: WorkspaceImportPlacementMode::Direct,
+    },
+  )
+  .await;
+  run_preview(service.as_ref(), actor, mode_a2_import_id).await;
+  let a2_preview = service
+    .operator_status(mode_a2_import_id)
+    .await
+    .expect("a2 preview")
+    .preview
+    .expect("a2 preview json");
+  assert_eq!(
+    a2_preview["targetPlan"]["okf"]["targetOverviewPreservedExisting"],
+    serde_json::json!(true),
+    "Direct placement must preserve existing root overview"
+  );
+  service
+    .queue_apply(actor, mode_a2_import_id)
+    .await
+    .expect("queue a2 apply");
+  let applied_a2 = service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: mode_a2_import_id,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("run a2 apply");
+  assert_eq!(applied_a2.status, WorkspaceImportStatus::Succeeded, "{applied_a2:?}");
+  let live_root_ov: Uuid = sqlx::query_scalar(
+    "SELECT doc_id FROM workspace_overview_documents WHERE workspace_id = $1 AND folder_id IS NULL AND folder_deleted_at IS NULL",
+  )
+  .bind(ws_a)
+  .fetch_one(&pool)
+  .await
+  .expect("root overview still intact");
+  assert_eq!(
+    live_root_ov, existing_root_overview_id,
+    "Direct placement must never overwrite an existing root overview"
+  );
+
+  cleanup_okf_case(
+    &pool,
+    &[mode_c_import_id, mode_a1_import_id, mode_a2_import_id],
+    &[actor],
+    &[ws_c, ws_a],
+  )
+  .await;
+}
+
+#[tokio::test]
+async fn okf_mode_a_enforces_acl_quota_and_atomic_rollback_with_blob_cleanup() {
+  use myoxus_application::workspace_import::CreateWorkspaceImportUploadOptions;
+  use myoxus_domain::workspace_import::{WorkspaceImportPlacementMode, WorkspaceImportTargetMode};
+  use myoxus_workspace_import::WorkspaceImportFormat;
+
+  let pool = setup_pool().await;
+  let owner = create_user(&pool, "okf_owner").await;
+  let reader = create_user(&pool, "okf_reader").await;
+  let ws = create_workspace(&pool, owner).await;
+
+  sqlx::query(
+    "INSERT INTO workspace_memberships (workspace_id, user_id, role, status) VALUES ($1, $2, 'Reader', 'Accepted')",
+  )
+  .bind(ws)
+  .bind(reader)
+  .execute(&pool)
+  .await
+  .expect("add reader membership");
+
+  // 1. Reader is rejected up front on Mode (a) upload creation (ACL).
+  let (normal_service, _normal_storage) = build_okf_service(&pool, 512);
+  let denied = normal_service
+    .create_upload_with_options(
+      reader,
+      CreateWorkspaceImportUploadOptions {
+        selected_format: Some(WorkspaceImportFormat::OkfBundle),
+        target_mode: WorkspaceImportTargetMode::ExistingWorkspace,
+        target_workspace_id: Some(ws),
+        target_folder_id: None,
+        placement_mode: WorkspaceImportPlacementMode::NewSubfolder,
+      },
+    )
+    .await;
+  assert!(
+    matches!(denied, Err(AuthError::ActionForbidden)),
+    "Reader must be denied Mode (a) OKF upload creation: {denied:?}"
+  );
+
+  // 2. Quota failure during single-TX Mode (a) commit rolls back ALL SQL writes
+  //    AND compensates (deletes) every pre-uploaded uncommitted blob object.
+  let (zero_quota_service, zero_quota_storage) = build_okf_service(&pool, 0);
+  // Set a 1-byte workspace storage quota so the 67-byte PNG asset exceeds quota.
+  sqlx::query("UPDATE workspaces SET storage_quota_bytes = 1 WHERE id = $1")
+    .bind(ws)
+    .execute(&pool)
+    .await
+    .expect("set 1-byte workspace quota");
+  let zip_bytes = pack_zip(&build_okf_bundle_entries(None));
+  let quota_import_id = stage_okf_upload(
+    zero_quota_service.as_ref(),
+    owner,
+    zip_bytes.clone(),
+    CreateWorkspaceImportUploadOptions {
+      selected_format: Some(WorkspaceImportFormat::OkfBundle),
+      target_mode: WorkspaceImportTargetMode::ExistingWorkspace,
+      target_workspace_id: Some(ws),
+      target_folder_id: None,
+      placement_mode: WorkspaceImportPlacementMode::NewSubfolder,
+    },
+  )
+  .await;
+  run_preview(zero_quota_service.as_ref(), owner, quota_import_id).await;
+  zero_quota_service
+    .queue_apply(owner, quota_import_id)
+    .await
+    .expect("queue quota apply");
+  let quota_result = zero_quota_service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: quota_import_id,
+      actor_id: owner,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("quota failure projects terminal status");
+  assert_eq!(quota_result.status, WorkspaceImportStatus::Failed, "{quota_result:?}");
+
+  // Verify 0 docs, 0 overviews, 0 blobs committed in PostgreSQL AND 0 leaked blob files in storage root!
+  let leaked_docs: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM docs WHERE workspace_id = $1 AND NOT is_workspace_root AND doc_kind <> 'system'",
+  )
+  .bind(ws)
+  .fetch_one(&pool)
+  .await
+  .expect("count docs after quota rollback");
+  assert_eq!(leaked_docs, 0, "quota failure must roll back all docs atomically");
+  let leaked_blobs: i64 = sqlx::query_scalar("SELECT count(*) FROM blobs WHERE workspace_id = $1")
+    .bind(ws)
+    .fetch_one(&pool)
+    .await
+    .expect("count blobs after quota rollback");
+  assert_eq!(leaked_blobs, 0, "quota failure must not publish any blob rows");
+  let ws_blob_dir = zero_quota_storage.path().join(ws.to_string());
+  let remaining_blob_files = if ws_blob_dir.exists() {
+    std::fs::read_dir(&ws_blob_dir).expect("read ws blob dir").count()
+  } else {
+    0
+  };
+  assert_eq!(
+    remaining_blob_files, 0,
+    "compensation must delete every pre-uploaded uncommitted blob object after TX rollback"
+  );
+  let pending_comp: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM workspace_import_compensations WHERE import_id = $1 AND completed_at IS NULL",
+  )
+  .bind(quota_import_id)
+  .fetch_one(&pool)
+  .await
+  .expect("pending compensations");
+  assert_eq!(pending_comp, 0, "all asset compensations must be completed");
+
+  // 3. Doc-only OKF bundle (zero assets) must ALSO enforce workspace storage
+  //    quota against Yjs document payload bytes.
+  let doc_only_zip = pack_zip(&[
+    (
+      "index.md".to_string(),
+      b"---\nokf_version: \"0.3\"\ndescription: \"Doc-only quota check\"\n---\n\n# Doc Only\n".to_vec(),
+    ),
+    (
+      "note.md".to_string(),
+      b"---\ntitle: \"Quota Note\"\ntype: concept\nstatus: active\n---\n\n# Quota Note\n\nBody exceeding 1 byte quota.\n"
+        .to_vec(),
+    ),
+  ]);
+  let doc_quota_import_id = stage_okf_upload(
+    zero_quota_service.as_ref(),
+    owner,
+    doc_only_zip.clone(),
+    CreateWorkspaceImportUploadOptions {
+      selected_format: Some(WorkspaceImportFormat::OkfBundle),
+      target_mode: WorkspaceImportTargetMode::ExistingWorkspace,
+      target_workspace_id: Some(ws),
+      target_folder_id: None,
+      placement_mode: WorkspaceImportPlacementMode::NewSubfolder,
+    },
+  )
+  .await;
+  run_preview(zero_quota_service.as_ref(), owner, doc_quota_import_id).await;
+  zero_quota_service
+    .queue_apply(owner, doc_quota_import_id)
+    .await
+    .expect("queue doc-only quota apply");
+  let doc_quota_result = zero_quota_service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: doc_quota_import_id,
+      actor_id: owner,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("doc-only quota failure projects terminal status");
+  assert_eq!(
+    doc_quota_result.status,
+    WorkspaceImportStatus::Failed,
+    "doc-only OKF bundle exceeding storage quota must fail: {doc_quota_result:?}"
+  );
+
+  // 4. Disabled users must be denied Mode (a) upload/commit even if their
+  //    workspace_effective_roles row still grants Owner.
+  let disabled_owner = create_user(&pool, "okf_disabled_owner").await;
+  sqlx::query(
+    "INSERT INTO workspace_memberships (workspace_id, user_id, role, status) VALUES ($1, $2, 'Owner', 'Accepted')",
+  )
+  .bind(ws)
+  .bind(disabled_owner)
+  .execute(&pool)
+  .await
+  .expect("add disabled owner membership");
+  sqlx::query("UPDATE users SET status = 'disabled' WHERE id = $1")
+    .bind(disabled_owner)
+    .execute(&pool)
+    .await
+    .expect("disable user");
+  let disabled_denied = normal_service
+    .create_upload_with_options(
+      disabled_owner,
+      CreateWorkspaceImportUploadOptions {
+        selected_format: Some(WorkspaceImportFormat::OkfBundle),
+        target_mode: WorkspaceImportTargetMode::ExistingWorkspace,
+        target_workspace_id: Some(ws),
+        target_folder_id: None,
+        placement_mode: WorkspaceImportPlacementMode::NewSubfolder,
+      },
+    )
+    .await;
+  assert!(
+    matches!(disabled_denied, Err(AuthError::ActionForbidden)),
+    "disabled user must be denied Mode (a) upload: {disabled_denied:?}"
+  );
+
+  // 5. Hard-deleting a target workspace preserves `cleanup_required` rows and
+  //    flags `running` rows with `cancel_requested = true` (passing the CHECK
+  //    constraint) so uncommitted blob compensation still finishes cleanly.
+  let disposable_ws = create_workspace(&pool, owner).await;
+  let cleanup_import_id = stage_okf_upload(
+    normal_service.as_ref(),
+    owner,
+    doc_only_zip.clone(),
+    CreateWorkspaceImportUploadOptions {
+      selected_format: Some(WorkspaceImportFormat::OkfBundle),
+      target_mode: WorkspaceImportTargetMode::ExistingWorkspace,
+      target_workspace_id: Some(disposable_ws),
+      target_folder_id: None,
+      placement_mode: WorkspaceImportPlacementMode::NewSubfolder,
+    },
+  )
+  .await;
+  let running_import_id = stage_okf_upload(
+    normal_service.as_ref(),
+    owner,
+    doc_only_zip,
+    CreateWorkspaceImportUploadOptions {
+      selected_format: Some(WorkspaceImportFormat::OkfBundle),
+      target_mode: WorkspaceImportTargetMode::ExistingWorkspace,
+      target_workspace_id: Some(disposable_ws),
+      target_folder_id: None,
+      placement_mode: WorkspaceImportPlacementMode::NewSubfolder,
+    },
+  )
+  .await;
+  sqlx::query("UPDATE workspace_imports SET status = 'cleanup_required' WHERE id = $1")
+    .bind(cleanup_import_id)
+    .execute(&pool)
+    .await
+    .expect("mark cleanup_required");
+  sqlx::query("UPDATE workspace_imports SET status = 'running', cancel_requested = false WHERE id = $1")
+    .bind(running_import_id)
+    .execute(&pool)
+    .await
+    .expect("mark running");
+  sqlx::query("DELETE FROM workspaces WHERE id = $1")
+    .bind(disposable_ws)
+    .execute(&pool)
+    .await
+    .expect("hard-delete disposable target workspace must succeed");
+  let (cleanup_status, cleanup_target): (String, Option<Uuid>) =
+    sqlx::query_as("SELECT status, target_workspace_id FROM workspace_imports WHERE id = $1")
+      .bind(cleanup_import_id)
+      .fetch_one(&pool)
+      .await
+      .expect("cleanup row after workspace delete");
+  assert_eq!(cleanup_status, "cleanup_required");
+  assert_eq!(cleanup_target, None);
+  let (running_status, running_cancel, running_target): (String, bool, Option<Uuid>) =
+    sqlx::query_as("SELECT status, cancel_requested, target_workspace_id FROM workspace_imports WHERE id = $1")
+      .bind(running_import_id)
+      .fetch_one(&pool)
+      .await
+      .expect("running row after workspace delete");
+  assert_eq!(running_status, "running");
+  assert!(running_cancel);
+  assert_eq!(running_target, None);
+
+  // Operator retry_cleanup must still queue and run cleanup after `target_workspace_id` is NULL.
+  let retried_cleanup = normal_service
+    .retry_cleanup(cleanup_import_id)
+    .await
+    .expect("retry_cleanup must succeed after target workspace deletion");
+  assert_eq!(retried_cleanup.status, WorkspaceImportStatus::Queued);
+  assert_eq!(
+    retried_cleanup.queued_operation,
+    Some(WorkspaceImportOperation::Cleanup)
+  );
+  let finished_cleanup = normal_service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: cleanup_import_id,
+      actor_id: owner,
+      operation: WorkspaceImportOperation::Cleanup,
+    })
+    .await
+    .expect("cleanup worker must finish after target workspace deletion");
+  assert_eq!(finished_cleanup.status, WorkspaceImportStatus::Failed);
+
+  cleanup_okf_case(
+    &pool,
+    &[
+      quota_import_id,
+      doc_quota_import_id,
+      cleanup_import_id,
+      running_import_id,
+    ],
+    &[owner, reader, disabled_owner],
+    &[ws],
+  )
+  .await;
 }

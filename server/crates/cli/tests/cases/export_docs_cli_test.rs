@@ -1120,6 +1120,188 @@ async fn export_docs_json_is_clean_and_preserves_current_client_shaped_markdown(
   assert!(!cleared_markdown.contains("tags:"));
   assert!(!cleared_markdown.contains("stale-tag"));
 
+  // DKO-11: CLI OKF v0.3 bundle export (workspace + folder subtree + --include-log + ACL denial).
+  let denied_okf_path = vault_dir.path().join("denied.okf.zip");
+  let denied_okf = support::cli_command()
+    .env("MYOXUS__DATABASE__URL", database_url())
+    .env("MYOXUS__STORAGE__BACKEND", "local")
+    .env("MYOXUS__STORAGE__ROOT", storage_dir.path())
+    .arg("export-docs")
+    .arg("--workspace")
+    .arg(workspace_id.to_string())
+    .arg("--format")
+    .arg("okf")
+    .arg("--actor-id")
+    .arg(external_user_id.to_string())
+    .arg("--output")
+    .arg(&denied_okf_path)
+    .output()
+    .expect("run denied OKF bundle export");
+  assert!(!denied_okf.status.success(), "External must not export an OKF bundle");
+
+  let okf_ws_path = vault_dir.path().join("workspace.okf.zip");
+  let okf_ws_export = support::cli_command()
+    .env("MYOXUS__DATABASE__URL", database_url())
+    .env("MYOXUS__STORAGE__BACKEND", "local")
+    .env("MYOXUS__STORAGE__ROOT", storage_dir.path())
+    .arg("--json")
+    .arg("export-docs")
+    .arg("--workspace")
+    .arg(workspace_id.to_string())
+    .arg("--format")
+    .arg("okf")
+    .arg("--actor-id")
+    .arg(user_id.to_string())
+    .arg("--include-log")
+    .arg("--output")
+    .arg(&okf_ws_path)
+    .output()
+    .expect("run workspace OKF bundle export");
+  assert!(
+    okf_ws_export.status.success(),
+    "workspace OKF bundle export failed: {}",
+    String::from_utf8_lossy(&okf_ws_export.stderr)
+  );
+  let okf_ws_json: Value = serde_json::from_slice(&okf_ws_export.stdout).expect("parse OKF CLI JSON");
+  assert_eq!(okf_ws_json["summary"]["validation"]["errorCount"], 0);
+  assert_eq!(okf_ws_json["summary"]["validation"]["warningCount"], 0);
+
+  let okf_folder_path = vault_dir.path().join("folder.okf.zip");
+  let okf_folder_export = support::cli_command()
+    .env("MYOXUS__DATABASE__URL", database_url())
+    .env("MYOXUS__STORAGE__BACKEND", "local")
+    .env("MYOXUS__STORAGE__ROOT", storage_dir.path())
+    .arg("--json")
+    .arg("export-docs")
+    .arg("--workspace")
+    .arg(workspace_id.to_string())
+    .arg("--format")
+    .arg("okf")
+    .arg("--actor-id")
+    .arg(user_id.to_string())
+    .arg("--folder-id")
+    .arg("export-folder")
+    .arg("--include-log")
+    .arg("--output")
+    .arg(&okf_folder_path)
+    .output()
+    .expect("run folder-subtree OKF bundle export");
+  assert!(
+    okf_folder_export.status.success(),
+    "folder OKF bundle export failed: {}",
+    String::from_utf8_lossy(&okf_folder_export.stderr)
+  );
+  for zip_path in [&okf_ws_path, &okf_folder_path] {
+    use std::io::Read;
+    let file = std::fs::File::open(zip_path).expect("open CLI OKF zip");
+    let mut archive = zip::ZipArchive::new(file).expect("parse CLI OKF zip");
+    let mut md_files = Vec::new();
+    let mut asset_paths = Vec::new();
+    for i in 0..archive.len() {
+      let mut entry = archive.by_index(i).expect("entry");
+      let name = entry.name().expect("entry name").into_owned();
+      assert!(
+        !name.eq_ignore_ascii_case("myoxus-export-report.json"),
+        "OKF ZIP must not contain Obsidian export report"
+      );
+      if name.ends_with(".md") {
+        let mut text = String::new();
+        entry.read_to_string(&mut text).expect("read md");
+        md_files.push(myoxus_okf::OkfBundleFile { path: name, content: text });
+      } else if !entry.is_dir() {
+        asset_paths.push(name);
+      }
+    }
+    assert!(md_files.iter().any(|f| f.path == "index.md"));
+    assert!(md_files.iter().any(|f| f.path == "log.md"));
+    let report = myoxus_okf::validate_bundle(&myoxus_okf::OkfBundleInput {
+      markdown_files: md_files,
+      asset_paths,
+    });
+    assert!(
+      report.is_clean(),
+      "CLI OKF archive {} must validate cleanly: {:?}",
+      zip_path.display(),
+      report.findings
+    );
+  }
+
+  // Stage & enqueue the exported OKF bundle via `myoxus-cli workspace import
+  // preview --format okf --target-workspace-id ... --placement new-subfolder`
+  // (using `--wait-seconds 1` since no standalone Redis worker runs in CLI tests)
+  // and verify both the durable `workspace_imports` row and `status --json`.
+  sqlx::query(
+    "UPDATE workspace_memberships SET role = 'Owner' WHERE workspace_id = $1 AND user_id = $2",
+  )
+  .bind(reimport_workspace)
+  .bind(user_id)
+  .execute(&pool)
+  .await
+  .expect("promote actor to Owner for OKF Mode (a) import");
+  let _okf_preview_enqueued = support::cli_command()
+    .env("MYOXUS__DATABASE__URL", database_url())
+    .env("MYOXUS__REDIS__URL", std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://localhost:6380".to_string()))
+    .env("MYOXUS__STORAGE__ROOT", storage_dir.path())
+    .arg("workspace")
+    .arg("import")
+    .arg("preview")
+    .arg("--file")
+    .arg(&okf_ws_path)
+    .arg("--actor-id")
+    .arg(user_id.to_string())
+    .arg("--format")
+    .arg("okf")
+    .arg("--target-workspace-id")
+    .arg(reimport_workspace.to_string())
+    .arg("--placement")
+    .arg("new-subfolder")
+    .arg("--wait-seconds")
+    .arg("1")
+    .output()
+    .expect("run CLI OKF import preview");
+  let queued_row: (Uuid, String, String, Option<Uuid>, String, String) = sqlx::query_as(
+    "SELECT id, selected_format, target_mode, target_workspace_id, placement_mode, status
+     FROM workspace_imports
+     WHERE actor_id = $1 AND selected_format = 'okf_bundle'
+     ORDER BY created_at DESC LIMIT 1",
+  )
+  .bind(user_id)
+  .fetch_one(&pool)
+  .await
+  .expect("CLI OKF import must stage and enqueue a durable workspace_imports row");
+  assert_eq!(queued_row.1, "okf_bundle");
+  assert_eq!(queued_row.2, "existing_workspace");
+  assert_eq!(queued_row.3, Some(reimport_workspace));
+  assert_eq!(queued_row.4, "new_subfolder");
+  assert_eq!(queued_row.5, "queued");
+  let okf_status = support::cli_command()
+    .env("MYOXUS__DATABASE__URL", database_url())
+    .env("MYOXUS__REDIS__URL", std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://localhost:6380".to_string()))
+    .env("MYOXUS__STORAGE__ROOT", storage_dir.path())
+    .arg("--json")
+    .arg("workspace")
+    .arg("import")
+    .arg("status")
+    .arg("--import-id")
+    .arg(queued_row.0.to_string())
+    .output()
+    .expect("run CLI OKF import status");
+  assert!(
+    okf_status.status.success(),
+    "CLI OKF import status failed: {}",
+    String::from_utf8_lossy(&okf_status.stderr)
+  );
+  let status_json: serde_json::Value =
+    serde_json::from_slice(&okf_status.stdout).expect("parse CLI OKF status JSON");
+  assert_eq!(status_json["selectedFormat"], serde_json::json!("okf_bundle"));
+  assert_eq!(status_json["targetMode"], serde_json::json!("existing_workspace"));
+  assert_eq!(status_json["placementMode"], serde_json::json!("new_subfolder"));
+  sqlx::query("DELETE FROM workspace_imports WHERE actor_id = $1")
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup CLI OKF import records");
+
   }).await;
   for cleanup_workspace in [workspace_id, reimport_workspace] {
     sqlx::query("DELETE FROM blobs WHERE workspace_id=$1")

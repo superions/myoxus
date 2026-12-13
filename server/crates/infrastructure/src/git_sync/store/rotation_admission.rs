@@ -11,7 +11,7 @@ use myoxus_application::git_sync::{
 };
 
 use super::SqlxGitSyncStore;
-use super::profiles::lock_credential_dependents;
+use super::credentials::lock_credential_dependents;
 use super::token_rotation::{map_token_rotation_db_error, rotation_steward_in_transaction};
 use super::types::{is_https_repository, parse_token_rotation_provider, parse_token_rotation_state};
 

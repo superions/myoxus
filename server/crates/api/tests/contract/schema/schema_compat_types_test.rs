@@ -509,8 +509,27 @@ async fn inv_web_schema_git_sync_profile_input_fields() {
   .await;
   let fields = input_field_names(&result["data"]["__type"]);
 
-  let required = ["repoUrl", "branch", "syncDirection", "authMethod"];
+  let required = [
+    "repoUrl",
+    "branch",
+    "syncDirection",
+    "authMethod",
+    "officeSyncMode",
+    "standaloneFileMode",
+  ];
   assert_fields_present("GitSyncProfileInput", &fields, &required);
+
+  let update_result = introspect(
+    &app,
+    "{ __type(name: \"UpdateGitSyncProfileInput\") { inputFields { name } } }",
+  )
+  .await;
+  let update_fields = input_field_names(&update_result["data"]["__type"]);
+  assert_fields_present(
+    "UpdateGitSyncProfileInput",
+    &update_fields,
+    &["officeSyncMode", "standaloneFileMode"],
+  );
 }
 
 #[tokio::test]
@@ -625,6 +644,29 @@ async fn inv_web_schema_enum_types_present() {
       ][..],
     ),
     ("DatabaseFieldKind", &["Title", "Text", "Relation", "DocumentLink"][..]),
+    (
+      "GitSyncOfficeSyncMode",
+      &["ConvertDocumentsOnly", "ConvertAll", "AttachmentPage"][..],
+    ),
+    (
+      "GitSyncStandaloneFileMode",
+      &["AttachmentPages", "DocumentsOnly", "RawFiles"][..],
+    ),
+    (
+      "GitSyncSourceFormat",
+      &["Markdown", "Docx", "Odt", "Pptx", "BinaryDocument"][..],
+    ),
+    (
+      "GitSyncFileDiagnosticKind",
+      &[
+        "MimeDenied",
+        "MimeWarned",
+        "PasswordProtected",
+        "ConversionFailed",
+        "SizeLimitExceeded",
+        "AmbiguousFolder",
+      ][..],
+    ),
     // PERMANENTLY OUT OF SCOPE — SubscriptionPlan is billing (AGENTS.md hard constraint)
     // NEVER add: SubscriptionPlan enum
     ("WorkspaceInviteLinkExpireTime", &[][..]),
@@ -675,6 +717,9 @@ async fn inv_web_schema_server_git_sync_config_fields() {
     "defaultBranch",
     "autoSyncAllowed",
     "webhookAllowed",
+    "defaultOfficeSyncMode",
+    "defaultStandaloneFileMode",
+    "allowWorkspaceFileHandlingOverride",
   ];
   assert_fields_present("ServerGitSyncConfig", &fields, &required);
 }
@@ -695,6 +740,10 @@ async fn inv_web_schema_git_sync_profile_type_fields() {
     "pollingIntervalSecs",
     "authMethod",
     "enabled",
+    "officeSyncMode",
+    "standaloneFileMode",
+    "effectiveOfficeSyncMode",
+    "effectiveStandaloneFileMode",
     "createdAt",
     "updatedAt",
   ];
@@ -724,10 +773,29 @@ async fn inv_web_schema_git_sync_run_type_fields() {
     "docsUpdated",
     "docsDeleted",
     "conflictsFound",
+    "filesPulled",
+    "filesPushed",
+    "filesDeleted",
+    "filesDenied",
+    "filesWarned",
+    "foldersSynced",
+    "fileDiagnostics",
     "errorMessage",
     "errorClass",
   ];
   assert_fields_present("GitSyncRunType", &fields, &required);
+
+  let diag_result = introspect(
+    &app,
+    "{ __type(name: \"GitSyncFileDiagnosticType\") { fields { name } } }",
+  )
+  .await;
+  let diag_fields = field_names(&diag_result["data"]["__type"]);
+  assert_fields_present(
+    "GitSyncFileDiagnosticType",
+    &diag_fields,
+    &["repoPath", "kind", "detectedMime", "message"],
+  );
 }
 
 #[tokio::test]
@@ -768,6 +836,11 @@ async fn inv_web_schema_git_sync_conflict_type_fields() {
     "resolution",
     "myoxusContent",
     "gitContent",
+    "myoxusRepoPath",
+    "gitRepoPath",
+    "baselineRepoPath",
+    "sourceFormat",
+    "allowedResolutions",
     "createdAt",
   ];
   assert_fields_present("GitSyncConflictType", &fields, &required);
@@ -779,7 +852,15 @@ async fn inv_web_schema_git_sync_binding_type_fields() {
   let result = introspect(&app, "{ __type(name: \"GitSyncBindingType\") { fields { name } } }").await;
   let fields = field_names(&result["data"]["__type"]);
 
-  let required = ["id", "docId", "syncId", "repoPath", "tombstone"];
+  let required = [
+    "id",
+    "docId",
+    "syncId",
+    "repoPath",
+    "sourceFormat",
+    "baselineRepoPath",
+    "tombstone",
+  ];
   assert_fields_present("GitSyncBindingType", &fields, &required);
 }
 
@@ -804,6 +885,7 @@ async fn inv_web_schema_git_sync_file_conflict_type_fields() {
     "gitHash",
     "myoxusHash",
     "baselineHash",
+    "allowedResolutions",
     "createdAt",
     "resolvedAt",
     "resolvedBy",

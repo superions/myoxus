@@ -17,6 +17,11 @@ query getGitSyncProfile($workspaceId: String!) {
       cronPendingMisfireScheduledFor
       authMethod
       enabled
+      maxMirrorStorageMb
+      officeSyncMode
+      standaloneFileMode
+      effectiveOfficeSyncMode
+      effectiveStandaloneFileMode
       createdAt
       updatedAt
       credentialExpiresAt

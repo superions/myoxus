@@ -39,3 +39,4 @@ pub mod template_export;
 pub mod workspace_doc;
 pub mod workspace_export;
 pub mod workspace_import;
+pub mod xlsx;

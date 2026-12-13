@@ -2,20 +2,25 @@
 
 import { useMutation } from "@myoxus/core/components/hooks/use-mutation";
 import type { MyoxusEditorContainer } from "@myoxus/core/editor/virgultum/doc-editor";
+import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
 import { DocPeekPreview } from "@myoxus/core/modules/peek-view/view/doc-preview";
 import {
   attachDatabaseRowContentDocumentMutation,
   createDatabaseRowContentDocumentMutation,
   DatabaseRowContentDocumentState,
+  deleteDatabaseRowContentDocumentMutation,
   detachDatabaseRowContentDocumentMutation,
+  promoteDatabaseRowContentDocumentMutation,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import {
   FileTextIcon,
   LinkIcon,
   OpenInNewIcon,
+  TrashIcon,
   UnlinkIcon,
 } from "@myoxus/icons/react";
+import { useServiceOptional } from "@myoxus/infra";
 import {
   Button,
   EmptyState,
@@ -24,6 +29,7 @@ import {
   MyoxusText,
   MyoxusTitle,
   Stack,
+  useConfirmModal,
 } from "@myoxus/ui-facade";
 import { focusBlockEnd } from "@virgultum/editor/shared/commands";
 import { getLastNoteBlock } from "@virgultum/editor/shared/utils";
@@ -35,7 +41,8 @@ import { executeNonForceableRevisionMutation } from "../presence/execute-revisio
 import type { DatabaseChangeHandler } from "../shared";
 import type { DatabaseRowRecord } from "../types";
 
-type ContentAction = "attach" | "create" | "detach" | null;
+type ContentAction =
+  "attach" | "create" | "delete" | "detach" | "promote" | null;
 
 export function useDatabaseRowContentController({
   canEdit,
@@ -53,7 +60,9 @@ export function useDatabaseRowContentController({
   workspaceId: string;
 }) {
   const t = useI18n();
+  const metadataCache = useServiceOptional(DocumentMetadataCacheService);
   const conflicts = useDatabaseConflictController();
+  const { openConfirmModal } = useConfirmModal();
   const createDocument = useMutation({
     mutation: createDatabaseRowContentDocumentMutation,
   });
@@ -62,6 +71,12 @@ export function useDatabaseRowContentController({
   });
   const detachDocument = useMutation({
     mutation: detachDatabaseRowContentDocumentMutation,
+  });
+  const deleteDocument = useMutation({
+    mutation: deleteDatabaseRowContentDocumentMutation,
+  });
+  const promoteDocument = useMutation({
+    mutation: promoteDatabaseRowContentDocumentMutation,
   });
   const [pickerOpen, setPickerOpen] = useState(false);
   const refreshRow = useCallback(
@@ -120,9 +135,10 @@ export function useDatabaseRowContentController({
         focusAfterCreate.current = false;
         return;
       }
-    } catch (error) {
+    } catch {
+      // `useMutation` notifies the user on non-conflict GraphQL errors; reset
+      // focus intent without surfacing an unhandled promise rejection.
       focusAfterCreate.current = false;
-      throw error;
     } finally {
       setPending(null);
     }
@@ -148,6 +164,8 @@ export function useDatabaseRowContentController({
           afterSuccess: refreshRow,
         },
       );
+    } catch {
+      // `useMutation` notifies on non-conflict errors.
     } finally {
       setPending(null);
     }
@@ -172,6 +190,76 @@ export function useDatabaseRowContentController({
           afterSuccess: refreshRow,
         },
       );
+    } catch {
+      // `useMutation` notifies on non-conflict errors.
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const performDeletePageContent = async () => {
+    if (pending || !contentDocument) return;
+    setPending("delete");
+    try {
+      await executeNonForceableRevisionMutation(
+        conflicts,
+        deleteDocument.trigger,
+        {
+          databaseId,
+          rowId: row.row.id,
+          expectedEditRevision: row.row.editRevision,
+        },
+        {
+          attemptedAction: t["com.myoxus.database.row_content.delete"](),
+          localValue: contentDocument.documentId,
+          reloadLatest: () => onChanged(),
+          afterSuccess: refreshRow,
+        },
+      );
+    } catch {
+      // `useMutation` notifies on non-conflict errors.
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const deletePageContent = () => {
+    if (pending || !contentDocument) return;
+    openConfirmModal({
+      title: t["com.myoxus.database.row_content.delete-confirm-title"](),
+      description:
+        t["com.myoxus.database.row_content.delete-confirm-description"](),
+      cancelText: t["Cancel"](),
+      confirmText: t["com.myoxus.database.row_content.delete"](),
+      confirmButtonOptions: { variant: "error" },
+      onConfirm: () => performDeletePageContent(),
+    });
+  };
+
+  const promotePageContent = async () => {
+    if (pending || !contentDocument) return;
+    setPending("promote");
+    try {
+      await executeNonForceableRevisionMutation(
+        conflicts,
+        promoteDocument.trigger,
+        {
+          databaseId,
+          rowId: row.row.id,
+          expectedEditRevision: row.row.editRevision,
+        },
+        {
+          attemptedAction: t["com.myoxus.database.row_content.promote"](),
+          localValue: contentDocument.documentId,
+          reloadLatest: () => onChanged(),
+          afterSuccess: () => {
+            metadataCache?.invalidateIndex("database-row-promote");
+            return refreshRow();
+          },
+        },
+      );
+    } catch {
+      // `useMutation` notifies on non-conflict errors.
     } finally {
       setPending(null);
     }
@@ -182,11 +270,13 @@ export function useDatabaseRowContentController({
     canEdit,
     contentDocument,
     createPageContent,
+    deletePageContent,
     detachPageContent,
     focusCreatedDocumentBody,
     onOpenDoc,
     pending,
     pickerOpen,
+    promotePageContent,
     setPickerOpen,
     workspaceId,
   };
@@ -210,15 +300,18 @@ export function DatabaseRowContent({
     canEdit,
     contentDocument,
     createPageContent,
+    deletePageContent,
     detachPageContent,
     focusCreatedDocumentBody,
     onOpenDoc,
     pending,
     pickerOpen,
+    promotePageContent,
     setPickerOpen,
     workspaceId,
   } = controller;
   const t = useI18n();
+  const isOwnedContent = Boolean(contentDocument?.owned);
   const availableDocumentId =
     contentDocument?.state === DatabaseRowContentDocumentState.Available
       ? contentDocument.externalId
@@ -270,17 +363,44 @@ export function DatabaseRowContent({
               </Button>
             ) : null}
             {canEdit ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                prefix={<UnlinkIcon />}
-                loading={pending === "detach"}
-                disabled={Boolean(pending)}
-                onClick={detachPageContent}
-                data-testid="database-row-content-detach"
-              >
-                {t["com.myoxus.database.row_content.detach"]()}
-              </Button>
+              isOwnedContent ? (
+                <>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    prefix={<FileTextIcon />}
+                    loading={pending === "promote"}
+                    disabled={Boolean(pending)}
+                    onClick={() => void promotePageContent()}
+                    data-testid="database-row-content-promote"
+                  >
+                    {t["com.myoxus.database.row_content.promote"]()}
+                  </Button>
+                  <Button
+                    variant="error"
+                    size="sm"
+                    prefix={<TrashIcon />}
+                    loading={pending === "delete"}
+                    disabled={Boolean(pending)}
+                    onClick={deletePageContent}
+                    data-testid="database-row-content-delete"
+                  >
+                    {t["com.myoxus.database.row_content.delete"]()}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  prefix={<UnlinkIcon />}
+                  loading={pending === "detach"}
+                  disabled={Boolean(pending)}
+                  onClick={() => void detachPageContent()}
+                  data-testid="database-row-content-detach"
+                >
+                  {t["com.myoxus.database.row_content.detach"]()}
+                </Button>
+              )
             ) : null}
           </Group>
         ) : null}
@@ -344,16 +464,29 @@ export function DatabaseRowContent({
           }
           cta={
             canEdit ? (
-              <Button
-                variant="secondary"
-                prefix={<UnlinkIcon />}
-                loading={pending === "detach"}
-                disabled={Boolean(pending)}
-                onClick={detachPageContent}
-                data-testid="database-row-content-detach-unavailable"
-              >
-                {t["com.myoxus.database.row_content.detach"]()}
-              </Button>
+              isOwnedContent ? (
+                <Button
+                  variant="error"
+                  prefix={<TrashIcon />}
+                  loading={pending === "delete"}
+                  disabled={Boolean(pending)}
+                  onClick={deletePageContent}
+                  data-testid="database-row-content-delete-unavailable"
+                >
+                  {t["com.myoxus.database.row_content.delete"]()}
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  prefix={<UnlinkIcon />}
+                  loading={pending === "detach"}
+                  disabled={Boolean(pending)}
+                  onClick={() => void detachPageContent()}
+                  data-testid="database-row-content-detach-unavailable"
+                >
+                  {t["com.myoxus.database.row_content.detach"]()}
+                </Button>
+              )
             ) : undefined
           }
           data-testid={`database-row-content-${contentDocument.state.toLowerCase()}`}

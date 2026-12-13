@@ -11,6 +11,12 @@ import { Doc } from "yjs";
 import { workspaceOverviewSettingsQuery } from "@myoxus/graphql";
 
 import { useWorkspaceOverviewRead } from "./read";
+import {
+  readRootOverviewDocId,
+  resolveLocalFolderOverview,
+  resolveOverviewRouteForDocId,
+  writeLocalRootOverviewDocId,
+} from "./local-resolver";
 
 afterEach(cleanup);
 
@@ -139,6 +145,11 @@ test("Organizer and metadata changes reset pages after native ACK; late reads ca
         true,
       ),
     );
+    // Same-folder background revalidation must retain the confirmed payload so
+    // an inline overview editor does not unmount and drop focus while typing.
+    expect(result.current.data?.workspace?.overview.folder?.name).toBe(
+      "Original",
+    );
     expect(overviewGql).toHaveBeenCalledTimes(1);
     expect(waitForSynced).toHaveBeenCalledWith(
       "db$folders",
@@ -180,4 +191,158 @@ test("Organizer and metadata changes reset pages after native ACK; late reads ca
     folders.destroy();
     root.destroy();
   }
+});
+
+describe("pure local folder-overview resolver", () => {
+  test("resolves workspace-root aliases, ancestor cycle guards, overviewDocId, and content-only documents", () => {
+    const rows = [
+      {
+        id: "extracted-root",
+        parentId: null,
+        type: "workspace-root",
+        data: "Extracted Root",
+        index: "a0",
+        overviewDocId: null,
+      },
+      {
+        id: "folder-a",
+        parentId: "extracted-root",
+        type: "folder",
+        data: "Engineering",
+        index: "a0",
+        overviewDocId: "ovw-a",
+      },
+      {
+        id: "folder-b",
+        parentId: "folder-a",
+        type: "folder",
+        data: "Architecture",
+        index: "a1",
+        overviewDocId: null,
+      },
+      {
+        id: "doc-link-content",
+        parentId: "folder-a",
+        type: "doc",
+        data: "doc-content",
+        index: "a2",
+      },
+      {
+        id: "doc-link-overview",
+        parentId: "folder-a",
+        type: "doc",
+        data: "ovw-a",
+        index: "a3",
+      },
+      {
+        id: "cycle-1",
+        parentId: "cycle-2",
+        type: "folder",
+        data: "Cycle 1",
+        index: "a4",
+      },
+      {
+        id: "cycle-2",
+        parentId: "cycle-1",
+        type: "folder",
+        data: "Cycle 2",
+        index: "a5",
+      },
+    ];
+    const docs = [
+      { id: "doc-content", title: "Spec", docKind: "content", trash: false },
+      {
+        id: "ovw-root",
+        title: "Root Overview",
+        docKind: "overview",
+        trash: false,
+      },
+      {
+        id: "ovw-a",
+        title: "Engineering Overview",
+        docKind: "overview",
+        trash: false,
+      },
+      { id: "doc-template", title: "Tpl", docKind: "template", trash: false },
+      { id: "doc-trashed", title: "Deleted", docKind: "content", trash: true },
+    ];
+
+    const rootPage = resolveLocalFolderOverview({
+      workspaceId: "ws-1",
+      folderId: "extracted-root",
+      rows,
+      rootOverviewDocId: "ovw-root",
+      docs,
+      canEditOverview: true,
+    });
+    expect(rootPage).not.toBeNull();
+    expect(rootPage!.folder).toBeNull();
+    expect(rootPage!.introduction?.resource.id).toBe("ovw-root");
+    expect(rootPage!.children.map((c) => c.id)).toEqual(["folder-a"]);
+    expect(rootPage!.documents.map((d) => d.resource.id)).toEqual([
+      "doc-content",
+    ]);
+
+    const folderPage = resolveLocalFolderOverview({
+      workspaceId: "ws-1",
+      folderId: "folder-a",
+      rows,
+      rootOverviewDocId: "ovw-root",
+      docs,
+      canEditOverview: false,
+    });
+    expect(folderPage).not.toBeNull();
+    expect(folderPage!.folder).toEqual({ id: "folder-a", name: "Engineering" });
+    expect(folderPage!.breadcrumbs).toEqual([
+      { id: "folder-a", name: "Engineering" },
+    ]);
+    expect(folderPage!.introduction?.resource.id).toBe("ovw-a");
+    expect(folderPage!.introduction?.canEdit).toBe(false);
+    expect(folderPage!.children.map((c) => c.id)).toEqual(["folder-b"]);
+    expect(folderPage!.documents.map((d) => d.resource.id)).toEqual([
+      "doc-content",
+    ]);
+
+    // Cycle guard terminates without infinite recursion.
+    const cyclePage = resolveLocalFolderOverview({
+      workspaceId: "ws-1",
+      folderId: "cycle-1",
+      rows,
+      rootOverviewDocId: null,
+      docs,
+      canEditOverview: true,
+    });
+    expect(cyclePage).not.toBeNull();
+    expect(cyclePage!.breadcrumbs.map((b) => b.id)).toEqual([
+      "cycle-2",
+      "cycle-1",
+    ]);
+
+    // Missing folder returns null.
+    expect(
+      resolveLocalFolderOverview({
+        workspaceId: "ws-1",
+        folderId: "non-existent",
+        rows,
+        rootOverviewDocId: null,
+        docs,
+        canEditOverview: true,
+      }),
+    ).toBeNull();
+
+    // Overview route lookup redirects folder vs root overview doc IDs.
+    expect(resolveOverviewRouteForDocId("ovw-a", rows)).toBe(
+      "/overview?folder=folder-a",
+    );
+    expect(resolveOverviewRouteForDocId("ovw-root", rows)).toBe("/overview");
+
+    // Local rootOverviewDocId read/write roundtrip on rootYDoc.meta.
+    const ydoc = new Doc();
+    expect(readRootOverviewDocId(ydoc)).toBeNull();
+    writeLocalRootOverviewDocId(ydoc, "local-root-ovw");
+    expect(readRootOverviewDocId(ydoc)).toBe("local-root-ovw");
+    writeLocalRootOverviewDocId(ydoc, null);
+    expect(readRootOverviewDocId(ydoc)).toBeNull();
+    ydoc.destroy();
+  });
 });

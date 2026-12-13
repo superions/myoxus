@@ -1,12 +1,13 @@
 //! `workspaces` subcommand — workspace management via the application service layer.
 
+use chrono::{DateTime, Utc};
 use clap::{Args, Subcommand};
 use myoxus_application::public::PublicRepository;
 use myoxus_application::workspace::{UpdateWorkspace, WorkspaceName, WorkspaceOwnerTarget};
 use myoxus_domain::entities::WorkspaceRole;
 use myoxus_infrastructure::public::PgPublicRepository;
 use serde::Serialize;
-use sqlx::PgPool;
+use sqlx::{PgPool, Row};
 use tabled::Tabled;
 use uuid::Uuid;
 
@@ -559,16 +560,40 @@ async fn get(args: WorkspaceGetArgs, svc: &Services, json: bool) -> anyhow::Resu
     .parse::<Uuid>()
     .map_err(|_| anyhow::anyhow!("Invalid workspace UUID: {}", args.id))?;
 
-  // AdminService.get_workspace returns the workspace even if soft-deleted
-  // (the store query doesn't filter by deleted_at).
-  let workspace = svc
-    .admin
-    .get_workspace(id)
-    .await
-    .map_err(|e| anyhow::anyhow!("{e}"))?
-    .ok_or_else(|| anyhow::anyhow!("Workspace not found: {}", args.id))?;
+  // Operator CLI inspection deliberately includes soft-deleted workspaces (so
+  // `deleted_at` can be verified before `workspaces undelete`), whereas
+  // `AdminService::get_workspace` excludes soft-deleted workspaces for Admin API.
+  let row = sqlx::query(
+    r#"SELECT id, name, owner_user_id, public, enable_ai, enable_sharing,
+              created_at, updated_at, deleted_at
+         FROM workspaces
+        WHERE id = $1 AND lifecycle_state = 'active'"#,
+  )
+  .bind(id)
+  .fetch_optional(&svc.pool)
+  .await
+  .map_err(|e| anyhow::anyhow!("{e}"))?
+  .ok_or_else(|| anyhow::anyhow!("Workspace not found: {}", args.id))?;
 
-  print_single(&workspace_detail(workspace), json);
+  let detail = WorkspaceDetail {
+    id: row.get::<Uuid, _>("id").to_string(),
+    name: row.get("name"),
+    owner_user_id: row
+      .get::<Option<Uuid>, _>("owner_user_id")
+      .map(|owner| owner.to_string())
+      .unwrap_or_else(|| "orphaned".to_string()),
+    public: row.get("public"),
+    enable_ai: row.get("enable_ai"),
+    enable_sharing: row.get("enable_sharing"),
+    created_at: row.get::<DateTime<Utc>, _>("created_at").to_rfc3339(),
+    updated_at: row.get::<DateTime<Utc>, _>("updated_at").to_rfc3339(),
+    deleted_at: row
+      .get::<Option<DateTime<Utc>>, _>("deleted_at")
+      .map(|time| time.to_rfc3339())
+      .unwrap_or_default(),
+  };
+
+  print_single(&detail, json);
   Ok(())
 }
 

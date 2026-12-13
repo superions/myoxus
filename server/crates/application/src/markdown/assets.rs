@@ -227,6 +227,55 @@ fn markdown_image_occurrences(markdown: &str) -> Vec<MarkdownImageOccurrence> {
   occurrences
 }
 
+/// Admitted non-Markdown workspace blob metadata available for resolving
+/// standalone Markdown attachment links into native `myoxus:attachment` blocks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdmittedMarkdownAttachment {
+  pub blob_key: String,
+  pub mime_type: String,
+  pub file_size: i64,
+}
+
+/// Resolve a standalone CommonMark link destination against admitted
+/// non-Markdown workspace assets in the same batch.
+///
+/// Rejects URI schemes, fragments, queries, and `.md` document targets so
+/// external URLs and document references always stay on their existing paths.
+pub fn resolve_markdown_attachment_link(
+  references: &super::MarkdownBatchReferenceLookup,
+  admitted_by_path: &HashMap<String, AdmittedMarkdownAttachment>,
+  dest_url: &str,
+  link_title: &str,
+) -> Option<yjs::MarkdownResolvedAttachment> {
+  let dest = dest_url.trim();
+  if dest.is_empty() || dest.contains('#') || dest.contains('?') {
+    return None;
+  }
+  if !link_title.is_empty() && link_title != "myoxus-attachment" {
+    return None;
+  }
+  if url::Url::parse(dest).is_ok() {
+    return None;
+  }
+  let repo_path = references.resolve_import_asset_path(dest)?;
+  if repo_path.to_ascii_lowercase().ends_with(".md") {
+    return None;
+  }
+  let asset = admitted_by_path.get(&repo_path)?;
+  let name = repo_path
+    .rsplit('/')
+    .next()
+    .filter(|segment| !segment.is_empty())
+    .unwrap_or(&repo_path)
+    .to_string();
+  Some(yjs::MarkdownResolvedAttachment {
+    source_id: asset.blob_key.clone(),
+    name,
+    mime: asset.mime_type.clone(),
+    size: asset.file_size,
+  })
+}
+
 /// Collect parser-recognized image destinations without matching code literals
 /// or ordinary links that happen to contain image-like text.
 pub fn markdown_image_sources(markdown: &str) -> Vec<String> {
@@ -237,6 +286,57 @@ pub fn markdown_image_sources(markdown: &str) -> Vec<String> {
   sources.sort();
   sources.dedup();
   sources
+}
+
+/// Collect all parser-recognized relative non-Markdown asset destinations
+/// referenced by image embeds or attachment-eligible links in `markdown`.
+///
+/// Ignores code spans, fenced code blocks, literal `%%...%%` annotations,
+/// URI schemes (`http:`, `https:`, `data:`, `mailto:`, etc.), fragments/queries,
+/// and `.md` document links.
+pub fn markdown_relative_asset_destinations(markdown: &str) -> Vec<String> {
+  let options =
+    Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_FOOTNOTES;
+  let literal_annotations = yjs::markdown::markdown_annotation_ranges(markdown);
+  let mut annotation_index = 0;
+  let mut destinations = Vec::new();
+
+  for (event, range) in Parser::new_ext(markdown, options).into_offset_iter() {
+    while literal_annotations
+      .get(annotation_index)
+      .is_some_and(|span| span.end <= range.start)
+    {
+      annotation_index += 1;
+    }
+    if literal_annotations
+      .get(annotation_index)
+      .is_some_and(|span| range.start < span.end && range.end > span.start)
+    {
+      continue;
+    }
+    let dest = match event {
+      Event::Start(Tag::Image { dest_url, .. }) => Some(dest_url.into_string()),
+      Event::Start(Tag::Link { dest_url, title, .. }) if title.is_empty() || title.as_ref() == "myoxus-attachment" => {
+        Some(dest_url.into_string())
+      }
+      _ => None,
+    };
+    let Some(raw) = dest else { continue };
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+      || trimmed.contains('#')
+      || trimmed.contains('?')
+      || url::Url::parse(trimmed).is_ok()
+      || trimmed.to_ascii_lowercase().ends_with(".md")
+    {
+      continue;
+    }
+    destinations.push(trimmed.to_string());
+  }
+
+  destinations.sort();
+  destinations.dedup();
+  destinations
 }
 
 /// Rewrite only complete parser-recognized image occurrences. Reference-style

@@ -105,7 +105,7 @@ class TrayState implements Disposable {
       key: "primary",
       getConfig: () => [
         {
-          label: "Open Journal",
+          label: I18n["com.myoxus.desktop.menu.journal"](),
           icon: icons.journal,
           click: () => {
             logger.info("User action: Open Journal");
@@ -114,7 +114,7 @@ class TrayState implements Disposable {
           },
         },
         {
-          label: "New Page",
+          label: I18n["com.myoxus.new.page-mode"](),
           icon: icons.page,
           click: () => {
             logger.info("User action: New Page");
@@ -123,10 +123,10 @@ class TrayState implements Disposable {
           },
         },
         {
-          label: "New Edgeless",
+          label: I18n["com.myoxus.new_edgeless"](),
           icon: icons.edgeless,
           click: () => {
-            logger.info("User action: New Edgeless");
+            logger.info("User action: New Canvas");
             showMainWindow();
             applicationMenuSubjects.newPageAction$.next("edgeless");
           },
@@ -224,7 +224,7 @@ class TrayState implements Disposable {
       key: "secondary",
       getConfig: () => [
         {
-          label: "Open Myoxus",
+          label: I18n["com.myoxus.auth.open.myoxus"](),
           click: () => {
             logger.info("User action: Open Myoxus");
             showDesktopMainWindow().catch((err) => {
@@ -233,7 +233,7 @@ class TrayState implements Disposable {
           },
         },
         {
-          label: "Menubar settings...",
+          label: I18n["com.myoxus.desktop.menu.settings"](),
           click: () => {
             showMainWindow();
             applicationMenuSubjects.openInSettingModal$.next({
@@ -243,7 +243,7 @@ class TrayState implements Disposable {
           },
         },
         {
-          label: `About ${app.getName()}`,
+          label: I18n["com.myoxus.aboutMyoxus.title"](),
           click: () => {
             showMainWindow();
             applicationMenuSubjects.openInSettingModal$.next({
@@ -253,7 +253,7 @@ class TrayState implements Disposable {
         },
         "separator",
         {
-          label: "Quit Myoxus Completely...",
+          label: I18n["com.myoxus.desktop.menu.quit"](),
           click: () => {
             logger.info("User action: Quit Myoxus Completely");
             app.quit();

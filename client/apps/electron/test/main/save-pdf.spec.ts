@@ -67,7 +67,7 @@ test("atomically publishes complete bytes without staging residue", async () => 
   expect(mocks.dialog).toHaveBeenCalledWith(
     mocks.windows[0],
     expect.objectContaining({
-      defaultPath: "/downloads/Bericht.odt",
+      defaultPath: join("/downloads", "Bericht.odt"),
       filters: [{ name: "OpenDocument (.odt)", extensions: ["odt"] }],
     }),
   );
@@ -105,6 +105,9 @@ test("invalid packages and open-ended formats never reach the chooser", async ()
   await expect(
     saveExportFile(sender, "odt", "bad.odt", invalid),
   ).rejects.toThrow("Invalid ODT");
+  await expect(
+    saveExportFile(sender, "xlsx", "bad.xlsx", invalid),
+  ).rejects.toThrow("Invalid XLSX");
   await expect(
     saveExportFile(sender, "exe" as "docx", "bad.exe", invalid),
   ).rejects.toThrow("Unsupported");
@@ -162,4 +165,33 @@ test("nativeExportFilename strips bidi format controls and saveExportFile saniti
   await expect(
     publishExport(directory, Buffer.from("%PDF-1.7"), () => true),
   ).rejects.toThrow("Could not save exported file");
+});
+
+test("Excel cancellation and incompatible targets preserve the file until a successful retry", async () => {
+  directory = await mkdtemp(join(tmpdir(), "myoxus-xlsx-"));
+  const target = join(directory, "book.xlsx");
+  await writeFile(target, "previous");
+  const sender = { isDestroyed: () => false } as Electron.WebContents;
+  mocks.windows = [{ webContents: sender, isDestroyed: () => false }];
+  const bytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0, 0xff]);
+  const save = () => saveExportFile(sender, "xlsx", "CON.XLSX", bytes.buffer);
+  mocks.dialog
+    .mockResolvedValueOnce({ canceled: true, filePath: target })
+    .mockResolvedValueOnce({ canceled: false, filePath: target + ".exe" })
+    .mockResolvedValueOnce({
+      canceled: false,
+      filePath: join(target, "book.xlsx"),
+    })
+    .mockResolvedValueOnce({ canceled: false, filePath: target });
+  expect(await save()).toEqual({ status: "cancelled" });
+  expect(mocks.dialog).toHaveBeenCalledWith(mocks.windows[0], {
+    defaultPath: join("/downloads", "_CON.xlsx"),
+    filters: [{ name: "Excel (.xlsx)", extensions: ["xlsx"] }],
+  });
+  await expect(save()).rejects.toThrow("extension");
+  await expect(save()).rejects.toThrow("Could not save");
+  expect(await readFile(target, "utf8")).toBe("previous");
+  expect(await save()).toEqual({ status: "saved" });
+  expect(await readFile(target)).toEqual(Buffer.from(bytes));
+  expect(await readdir(directory)).toEqual(["book.xlsx"]);
 });

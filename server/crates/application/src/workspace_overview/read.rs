@@ -26,8 +26,8 @@ use crate::workspace::WorkspaceService;
 use crate::workspace_tags::WorkspaceTagService;
 
 use super::{
-  OverviewDocument, OverviewPage, OverviewRegisterFacts, compose_workspace_overview_with_inconsistencies,
-  is_overview_document_key, ordinary_page,
+  OverviewDocument, OverviewPage, OverviewRegisterFacts, WorkspaceOverviewStore,
+  compose_workspace_overview_with_inconsistencies, is_overview_document_key, ordinary_page,
 };
 
 /// Not a transport payload: adapters project the workspace identity and admitted
@@ -48,6 +48,9 @@ pub struct WorkspaceOverviewSource {
   pub workspace: Workspace,
   pub organizer: OrganizerSnapshot,
   pub documents: Vec<OverviewDocument>,
+  /// Dedicated channel for live `doc_kind = 'overview'` documents keyed by
+  /// `None` (workspace root) or `Some(folder_id)`.
+  pub overviews: BTreeMap<Option<String>, OverviewDocument>,
   pub organizer_inconsistencies: Vec<OrganizerInconsistency>,
 }
 
@@ -71,6 +74,7 @@ pub struct WorkspaceOverviewService {
   pub(super) metadata: DocumentMetadataPolicyService,
   pub(super) tags: Arc<WorkspaceTagService>,
   auth: AuthService,
+  overview_store: Arc<dyn WorkspaceOverviewStore>,
   pub(super) html_catalog: Option<Arc<dyn myoxus_public_render::HtmlRendererProvider>>,
 }
 
@@ -81,6 +85,7 @@ impl WorkspaceOverviewService {
     metadata: DocumentMetadataPolicyService,
     tags: Arc<WorkspaceTagService>,
     auth: AuthService,
+    overview_store: Arc<dyn WorkspaceOverviewStore>,
     html_catalog: Option<Arc<dyn myoxus_public_render::HtmlRendererProvider>>,
   ) -> Self {
     Self {
@@ -89,6 +94,7 @@ impl WorkspaceOverviewService {
       metadata,
       tags,
       auth,
+      overview_store,
       html_catalog,
     }
   }
@@ -103,11 +109,12 @@ impl WorkspaceOverviewService {
     page_request: PageRequest,
     presentation: Option<myoxus_domain::workspace_overview::OverviewRegisterPresentation>,
   ) -> AuthResult<WorkspaceOverviewRead> {
-    let (workspace, tolerant, facts) = self.authenticated_source(user_id, permission, workspace_id).await?;
+    let (workspace, tolerant, facts, overviews) = self.authenticated_source(user_id, permission, workspace_id).await?;
     let mut page = select_overview_page(
       &tolerant.snapshot,
       &workspace.overview_settings,
       facts,
+      &overviews,
       folder_id,
       presentation,
       false,
@@ -145,10 +152,16 @@ impl WorkspaceOverviewService {
     user_id: Uuid,
     permission: &PermissionService,
     workspace_id: Uuid,
-  ) -> AuthResult<(Workspace, TolerantOrganizerSnapshot, Vec<OverviewDocument>)> {
-    permission
-      .assert(&WorkspaceResource { user_id, workspace_id }, WorkspaceAction::Read)
-      .await?;
+  ) -> AuthResult<(
+    Workspace,
+    TolerantOrganizerSnapshot,
+    Vec<OverviewDocument>,
+    BTreeMap<Option<String>, OverviewDocument>,
+  )> {
+    let access = permission.resolve_workspace_access(user_id, workspace_id).await?;
+    if !access.can(WorkspaceAction::Read) {
+      return Err(AuthError::ActionForbidden);
+    }
     let (workspace, tolerant) = self.load(workspace_id).await?;
     let sources = document_sources(&tolerant.snapshot);
     let mut facts = Vec::new();
@@ -163,17 +176,24 @@ impl WorkspaceOverviewService {
           &self.tags,
           Some((permission, user_id)),
           source_id,
-          false,
         )
         .await?,
       );
     }
 
+    let overviews = read_authorized_overviews(
+      self.overview_store.as_ref(),
+      &self.documents,
+      Some((permission, user_id, access)),
+      workspace_id,
+    )
+    .await?;
+
     hydrate_overview_identities(self.auth.store.as_ref(), &mut facts).await?;
     permission
       .assert(&WorkspaceResource { user_id, workspace_id }, WorkspaceAction::Read)
       .await?;
-    Ok((workspace, tolerant, facts))
+    Ok((workspace, tolerant, facts, overviews))
   }
 
   /// Git retains the caller's exact Organizer capture and its private read
@@ -202,7 +222,6 @@ impl WorkspaceOverviewService {
       &self.tags,
       Some((permission, user_id)),
       workspace_id,
-      true,
     )
     .await?;
     facts.retain(|document| !deleted.contains(&document.doc_id));
@@ -247,13 +266,26 @@ impl WorkspaceOverviewService {
     }
     hydrate_overview_identities(self.auth.store.as_ref(), &mut facts).await?;
     hydrate_overview_register_display(&self.metadata, &self.tags, &mut facts).await?;
+    let access = permission.resolve_workspace_access(user_id, workspace_id).await?;
+    let overviews = read_authorized_overviews(
+      self.overview_store.as_ref(),
+      &self.documents,
+      Some((permission, user_id, access)),
+      workspace_id,
+    )
+    .await?;
     let definitions = self
       .metadata
       .field_definitions()
       .await
       .map_err(|_| AuthError::Storage("Git metadata definitions could not be loaded".into()))?;
-    let mut overview =
-      super::compose_git_workspace_overview(snapshot, &workspace.overview_settings, facts.clone(), &definitions)?;
+    let mut overview = super::compose_git_workspace_overview(
+      snapshot,
+      &workspace.overview_settings,
+      facts.clone(),
+      &overviews,
+      &definitions,
+    )?;
     for page in std::iter::once(&mut overview.root).chain(overview.folders.iter_mut()) {
       page.documents.retain(|document| emitted.contains(&document.doc_id));
     }
@@ -265,6 +297,7 @@ impl WorkspaceOverviewService {
         workspace,
         organizer: snapshot.clone(),
         documents: facts,
+        overviews,
         organizer_inconsistencies: Vec::new(),
       },
       overview,
@@ -283,13 +316,13 @@ impl WorkspaceOverviewService {
       .get_workspace(snapshot.workspace_id)
       .await?
       .ok_or_else(|| AuthError::NotFound("workspace".into()))?;
-    let mut facts = read_authorized_overview_facts(
+    let mut facts =
+      read_authorized_overview_facts(&self.documents, &self.metadata, &self.tags, None, snapshot.workspace_id).await?;
+    let overviews = read_authorized_overviews(
+      self.overview_store.as_ref(),
       &self.documents,
-      &self.metadata,
-      &self.tags,
       None,
       snapshot.workspace_id,
-      true,
     )
     .await?;
     hydrate_overview_identities(self.auth.store.as_ref(), &mut facts).await?;
@@ -299,13 +332,19 @@ impl WorkspaceOverviewService {
       .field_definitions()
       .await
       .map_err(|_| AuthError::Storage("Git metadata definitions could not be loaded".into()))?;
-    let overview =
-      super::compose_git_workspace_overview(snapshot, &workspace.overview_settings, facts.clone(), &definitions)?;
+    let overview = super::compose_git_workspace_overview(
+      snapshot,
+      &workspace.overview_settings,
+      facts.clone(),
+      &overviews,
+      &definitions,
+    )?;
     Ok((
       WorkspaceOverviewSource {
         workspace,
         organizer: snapshot.clone(),
         documents: facts,
+        overviews,
         organizer_inconsistencies: Vec::new(),
       },
       overview,
@@ -325,6 +364,7 @@ impl WorkspaceOverviewService {
       &source.organizer,
       &source.workspace.overview_settings,
       source.documents,
+      &source.overviews,
       true,
       &source.organizer_inconsistencies,
     )?;
@@ -444,6 +484,26 @@ impl WorkspaceOverviewService {
         });
       }
     }
+    let public_overviews = public
+      .list_public_workspace_overviews(workspace_id)
+      .await
+      .map_err(public_error)?;
+    let mut overviews = BTreeMap::new();
+    for overview in public_overviews {
+      overviews.insert(
+        overview.folder_id,
+        OverviewDocument {
+          reference: document_reference(workspace_id, &overview.route_key)?,
+          doc_id: overview.doc_id,
+          title: overview.title,
+          updated_at: overview.updated_at,
+          public_mode: Some(overview.public_mode),
+          is_page: true,
+          can_edit: false,
+          register: None,
+        },
+      );
+    }
     if public
       .decide_workspace(workspace_id)
       .await
@@ -458,6 +518,7 @@ impl WorkspaceOverviewService {
       workspace,
       organizer: tolerant.snapshot,
       documents: facts,
+      overviews,
       organizer_inconsistencies: tolerant.inconsistencies,
     })
   }
@@ -490,38 +551,22 @@ impl WorkspaceOverviewService {
 
 /// Reuse the authenticated register admission over one source workspace. Callers
 /// own workspace read admission and the Organizer capture; no bodies are read.
-/// Git retains its ordinary authorized export set, including template documents;
-/// normal browse admission continues excluding those templates.
+/// Both browse and Git modes use `DocumentInventoryScope::OrdinaryContent`
+/// (`doc_kind = 'content'`), excluding templates, guides, overview intros, and
+/// database rows from the document table; overview introductions are loaded
+/// separately via `read_authorized_overviews`.
 async fn read_authorized_overview_facts(
   documents_service: &DocService,
   metadata_service: &DocumentMetadataPolicyService,
   tags: &WorkspaceTagService,
   authority: Option<(&PermissionService, Uuid)>,
   source_id: Uuid,
-  include_templates: bool,
 ) -> AuthResult<Vec<OverviewDocument>> {
   let mut facts = Vec::new();
   let metadata = metadata_index(metadata_service, source_id).await?;
-  // Existing browse inventory excludes unmaterialized pages. Read live
-  // lifecycle facts and effective roles after the actor-independent cache.
-  // Until the single-wave Git-Sync cutover (DKO-08), Git overviews retain
-  // templates via `include_templates = true`, while normal browse uses
-  // `OrdinaryContent` (`list_workspace_docs`).
-  let documents = if include_templates {
-    documents_service
-      .list_sync_workspace_docs(source_id)
-      .await?
-      .into_iter()
-      .filter(|document| {
-        matches!(
-          document.doc_kind,
-          myoxus_domain::entities::DocKind::Content | myoxus_domain::entities::DocKind::Template
-        )
-      })
-      .collect()
-  } else {
-    documents_service.list_workspace_docs(source_id, i64::MAX, 0).await?
-  };
+  // Existing browse and Git inventory excludes unmaterialized pages and
+  // non-content doc kinds (`list_workspace_docs` uses `OrdinaryContent`).
+  let documents = documents_service.list_workspace_docs(source_id, i64::MAX, 0).await?;
   let ids = documents.iter().map(|document| document.id).collect::<Vec<_>>();
   let roles = match authority {
     Some((permission, user_id)) => Some(permission.effective_doc_roles(user_id, source_id, &ids).await?),
@@ -540,7 +585,7 @@ async fn read_authorized_overview_facts(
         || document.deleted_at.is_some()
         || document.is_workspace_root
         || !is_overview_document_key(&document.external_id)
-        || (row.is_template && !include_templates)
+        || row.is_template
         || role.is_some_and(|role| !role.can(DocAction::Read))
       {
         return None;
@@ -707,6 +752,73 @@ fn visit_document_rows(nodes: &[OrganizerSnapshotNode], visit: &mut impl FnMut(&
   }
 }
 
+/// Load live `doc_kind = 'overview'` bindings for one workspace through the
+/// dedicated overview channel, honoring document read ACLs and scope-aligned
+/// edit permissions (`SettingsUpdate` for root, `OrganizeUpdate` for folders).
+async fn read_authorized_overviews(
+  overview_store: &dyn WorkspaceOverviewStore,
+  documents_service: &DocService,
+  authority: Option<(&PermissionService, Uuid, crate::permission::WorkspaceAccess)>,
+  workspace_id: Uuid,
+) -> AuthResult<BTreeMap<Option<String>, OverviewDocument>> {
+  let bindings = overview_store.list_live_overviews(workspace_id).await?;
+  if bindings.is_empty() {
+    return Ok(BTreeMap::new());
+  }
+  let doc_ids = bindings.iter().map(|binding| binding.doc_id).collect::<Vec<_>>();
+  let roles = match authority {
+    Some((permission, user_id, access)) => Some((
+      access,
+      permission
+        .effective_doc_roles_with_access(user_id, access, &doc_ids)
+        .await?,
+    )),
+    None => None,
+  };
+  let mut overviews = BTreeMap::new();
+  for binding in bindings {
+    let Some(doc) = documents_service.get_metadata(binding.doc_id).await?.filter(|doc| {
+      doc.workspace_id == Some(workspace_id)
+        && doc.doc_kind == myoxus_domain::entities::DocKind::Overview
+        && !doc.blocked
+        && doc.deleted_at.is_none()
+    }) else {
+      continue;
+    };
+    let can_edit = match &roles {
+      Some((access, doc_roles)) => {
+        let Some(role) = doc_roles.get(&doc.id) else {
+          continue;
+        };
+        if !role.can(DocAction::Read) {
+          continue;
+        }
+        let scope_can_write = if binding.folder_id.is_some() {
+          access.can(WorkspaceAction::OrganizeUpdate)
+        } else {
+          access.can(WorkspaceAction::SettingsUpdate)
+        };
+        scope_can_write && role.can(DocAction::Update)
+      }
+      None => false,
+    };
+    overviews.insert(
+      binding.folder_id,
+      OverviewDocument {
+        reference: document_reference(workspace_id, &doc.external_id)?,
+        doc_id: doc.id,
+        title: doc.title,
+        updated_at: doc.updated_at,
+        public_mode: doc.public_mode,
+        is_page: true,
+        can_edit,
+        register: None,
+      },
+    );
+  }
+  Ok(overviews)
+}
+
 /// Narrow one already-authorized inventory; every consumer shares these rules.
 /// Both routed overviews and embeddings project the same captured inventory.
 /// Overrides are operation-local; rendering never writes workspace settings.
@@ -714,6 +826,7 @@ pub(super) fn select_overview_page(
   snapshot: &OrganizerSnapshot,
   settings: &myoxus_domain::workspace_overview::WorkspaceOverviewSettings,
   facts: Vec<OverviewDocument>,
+  overviews: &BTreeMap<Option<String>, OverviewDocument>,
   folder_id: Option<&str>,
   presentation: Option<myoxus_domain::workspace_overview::OverviewRegisterPresentation>,
   public: bool,
@@ -734,6 +847,7 @@ pub(super) fn select_overview_page(
       settings.register_presentation = Some(presentation);
     }
   }
-  let overview = compose_workspace_overview_with_inconsistencies(snapshot, &settings, facts, public, inconsistencies)?;
+  let overview =
+    compose_workspace_overview_with_inconsistencies(snapshot, &settings, facts, overviews, public, inconsistencies)?;
   Ok(overview.page(snapshot, folder_id)?.clone())
 }

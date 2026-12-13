@@ -242,12 +242,40 @@ impl From<DocumentWorkspaceSettings> for WorkspaceDocumentSettingsType {
   }
 }
 
+/// Technical ownership classification projected from `docs.doc_kind`.
+#[derive(async_graphql::Enum, Copy, Clone, Eq, PartialEq, Debug)]
+#[graphql(name = "DocumentKind")]
+pub enum DocumentKindType {
+  Content,
+  Overview,
+  DatabaseRow,
+  Template,
+  Guide,
+  System,
+  Internal,
+}
+
+impl From<myoxus_domain::entities::DocKind> for DocumentKindType {
+  fn from(value: myoxus_domain::entities::DocKind) -> Self {
+    match value {
+      myoxus_domain::entities::DocKind::Content => Self::Content,
+      myoxus_domain::entities::DocKind::Overview => Self::Overview,
+      myoxus_domain::entities::DocKind::DatabaseRow => Self::DatabaseRow,
+      myoxus_domain::entities::DocKind::Template => Self::Template,
+      myoxus_domain::entities::DocKind::Guide => Self::Guide,
+      myoxus_domain::entities::DocKind::System => Self::System,
+      myoxus_domain::entities::DocKind::Internal => Self::Internal,
+    }
+  }
+}
+
 #[derive(SimpleObject, Clone)]
 pub struct DocumentMetadataIndexRowType {
   pub responsible_user_id: Option<ID>,
   pub responsible_name: Option<String>,
   pub doc_id: ID,
   pub external_id: Option<ID>,
+  pub doc_kind: DocumentKindType,
   pub created_by: Option<ID>,
   pub updated_by: Option<ID>,
   pub journal_date: Option<NaiveDate>,
@@ -274,15 +302,17 @@ pub struct DocumentMetadataIndexRowType {
 
 impl DocumentMetadataIndexRowType {
   pub(crate) fn from_row(value: DocumentMetadataIndexRow, can_publish: bool) -> Self {
+    let doc_kind = value.doc_kind;
     Self {
       responsible_user_id: value.responsible_user_id.map(|id| ID(id.to_string())),
       responsible_name: None,
       doc_id: ID(value.doc_id.to_string()),
       external_id: Some(ID(value.external_id.clone())),
+      doc_kind: doc_kind.into(),
       created_by: value.created_by.map(|id| ID(id.to_string())),
       updated_by: value.updated_by.map(|id| ID(id.to_string())),
       journal_date: value.journal_date,
-      is_template: value.is_template,
+      is_template: doc_kind == myoxus_domain::entities::DocKind::Template,
       template_state: value.template_state,
       template_origin: value.template_origin,
       template_category: value.template_category,
@@ -585,7 +615,9 @@ impl DocumentMetadataPolicyMutationRoot {
       )
     } else {
       DocumentStatusTransitionService::new(repo.clone(), metadata_service.clone())
-    };
+    }
+    .with_audit_recorder(state.audit_recorder().clone());
+    let audit_actor = crate::graphql::admin::resolve_audit_actor(ctx).await;
     let validation = service
       .transition_with_request(DocumentStatusTransitionRequest {
         doc_id,
@@ -595,6 +627,7 @@ impl DocumentMetadataPolicyMutationRoot {
         actor_id: Some(actor_id),
         actor_roles: Vec::new(),
         create_version: input.create_version.unwrap_or(false),
+        audit_actor: Some(audit_actor),
       })
       .await
       .map_err(service_error)?;
@@ -602,20 +635,6 @@ impl DocumentMetadataPolicyMutationRoot {
       .get_projection(doc_id, workspace_id, DocumentMetadataProjectionMode::MyoxusNative)
       .await
       .map_err(|error| async_graphql::Error::new(error.to_string()))?;
-    if validation.valid() {
-      record_document_metadata_audit(
-        ctx,
-        &state,
-        "document_metadata.transition_status",
-        doc_id,
-        Some(serde_json::json!({
-          "fromStatusId": from_status_id.to_string(),
-          "toStatusId": to_status_id.to_string(),
-          "createVersion": input.create_version.unwrap_or(false)
-        })),
-      )
-      .await;
-    }
     Ok(TransitionDocumentStatusPayload {
       metadata: super::document_metadata::map_metadata_projection(
         metadata_projection,
@@ -840,27 +859,6 @@ fn service_error(error: DocumentMetadataPolicyServiceError) -> async_graphql::Er
     DocumentMetadataPolicyServiceError::VersionCreate(message)
     | DocumentMetadataPolicyServiceError::Metadata(message) => async_graphql::Error::new(message),
   }
-}
-
-async fn record_document_metadata_audit(
-  ctx: &Context<'_>,
-  state: &Arc<ApiState>,
-  event_key: &'static str,
-  doc_id: Uuid,
-  new_value: Option<serde_json::Value>,
-) {
-  let actor = crate::graphql::admin::resolve_audit_actor(ctx).await;
-  state
-    .audit_recorder()
-    .record(AuditEvent::mutation(
-      event_key,
-      AuditCategory::DocumentVersion,
-      Some(AuditTarget::entity("document", doc_id, None)),
-      actor,
-      None,
-      new_value,
-    ))
-    .await;
 }
 
 async fn record_workspace_settings_audit(

@@ -9,6 +9,15 @@ import { getRendererAdditionalArguments } from "../renderer-arguments";
 import { buildWebPreferences } from "../web-preferences";
 import { fullscreenAndCenter, getScreenSize } from "./utils";
 
+const pendingLayouts = new WeakMap<Electron.WebContents, () => void>();
+
+export function markOnboardingReady(sender: Electron.WebContents) {
+  const ready = pendingLayouts.get(sender);
+  if (!ready) return false;
+  ready();
+  return true;
+}
+
 async function createOnboardingWindow(additionalArguments: string[]) {
   logger.info("creating onboarding window");
 
@@ -48,15 +57,11 @@ async function createOnboardingWindow(additionalArguments: string[]) {
     browserWindow.setBackgroundColor("#00000000");
   });
 
-  browserWindow.on("ready-to-show", () => {
-    // forcing zoom factor to 1 to avoid onboarding display issues
-    browserWindow.webContents.setZoomFactor(1);
-    fullscreenAndCenter(browserWindow);
-    // TODO(@catsjuice): add a timeout to avoid flickering, window is ready, but dom is not ready
-    setTimeout(() => {
-      browserWindow.show();
-    }, 300);
-  });
+  const layout = Promise.withResolvers<void>();
+  pendingLayouts.set(browserWindow.webContents, layout.resolve);
+  browserWindow.once("closed", () => layout.resolve());
+  browserWindow.webContents.setZoomFactor(1);
+  fullscreenAndCenter(browserWindow);
 
   // When moved to another screen, resize to fit the screen
   browserWindow.on("moved", () => {
@@ -68,6 +73,16 @@ async function createOnboardingWindow(additionalArguments: string[]) {
   }
 
   await browserWindow.loadURL(onboardingViewUrl);
+  // The launcher alone shows the window, after React mounted its controls.
+  const deadline = setTimeout(
+    () => layout.reject(new Error("Onboarding layout unavailable")),
+    30000,
+  );
+  try {
+    await layout.promise;
+  } finally {
+    clearTimeout(deadline);
+  }
 
   return browserWindow;
 }

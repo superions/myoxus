@@ -7,12 +7,14 @@
   "labels": ["dependencies"],
   "schedule": ["before 6am"],
   "osvVulnerabilityAlerts": true,
-  "dependencyDashboardOSVVulnerabilitySummary": "all",
+  "dependencyDashboard": {
+    "enabled": true,
+    "osvVulnerabilitySummary": "all"
+  },
   "prHourlyLimit": 4,
   "prConcurrentLimit": 10,
   "pinDigests": false,
   "rangeStrategy": "update-lockfile",
-  "dependencyDashboard": true,
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": ["before 6am on the first day of the month"]
@@ -79,8 +81,14 @@
     },
     {
       "description": "Group Capacitor mobile bridge packages",
-      "matchPackageNames": ["@capacitor/*"],
+      "matchPackageNames": [
+        "@capacitor/*",
+        "capacitor-plugin-app-tracking-transparency"
+      ],
       "groupName": "Capacitor packages",
+      "prBodyNotes": [
+        "Review the changed podspecs before running CocoaPods. In a trusted checkout, run `yarn install --immutable` and `node build/scripts/ci/verify-native-dependency-locks.mjs --write`. Include the generated `client/apps/ios/App/Podfile.lock` if changed. The read-only source check rejects stale locks."
+      ],
       "automerge": false
     },
     {

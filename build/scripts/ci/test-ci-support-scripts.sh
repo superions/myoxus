@@ -2490,6 +2490,7 @@ expect_failure wrong-version-no-compile \
 
 section "auto-generated provenance inventories"
 node --input-type=module <<'NODE'
+import {execFileSync} from "node:child_process";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -2509,7 +2510,8 @@ try {
   };
   write("client/provenance/LICENSE-UPSTREAM-MIT.txt", upstreamMit);
   write("client/libs/graphql/package.json", JSON.stringify({ name: "@myoxus/graphql", license: "AGPL-3.0-or-later" }) + "\n");
-  write("client/libs/graphql/src/new-query.gql", "query AutoClassified { ok }\n");
+  const own = (marker,source) => marker+" SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors\n"+marker+" SPDX-License-Identifier: AGPL-3.0-or-later\n"+source;
+  write("client/libs/graphql/src/new-query.gql", own("#","query AutoClassified { ok }\n"));
   write("client/apps/electron/src/new-helper.ts", "export const autoClassified = true;\n");
   const initialFiles = [
     "client/apps/electron/src/new-helper.ts",
@@ -2534,6 +2536,7 @@ try {
       },
       bundledAssets: { extensions: ["png"], pathCount: 0, contentSha256: "0".repeat(64) },
       packageLicenses: {},
+      reviewedMyoxusFiles: ["client/libs/graphql/package.json"],
       sourceLicensing: {
         unit: "file",
         retainedMitFileLicense: "MIT",
@@ -2563,7 +2566,9 @@ try {
   }, null, 2) + "\n");
   write("client/REUSE.toml", 'version = 1\n\n[[annotations]]\npath = []\nSPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"\nSPDX-License-Identifier = "AGPL-3.0-or-later"\nX-Myoxus-Origin = "M0"\n');
 
-  // New unannotated .gql and Electron .ts files must auto-classify without aborting.
+  // Unknown paths stay unclassified until a declaration supplies ownership.
+  assert.throws(() => refreshClientInventories(root), /Missing explicit Myoxus ownership/);
+  write("client/apps/electron/src/new-helper.ts", own("//","export const autoClassified = true;\n"));
   refreshClientInventories(root);
   assert.deepEqual(validateProvenance(root), []);
 
@@ -2572,14 +2577,14 @@ try {
   assert.throws(() => refreshClientInventories(root), /Non-AGPL SPDX license needs explicit review/);
   fs.rmSync(path.join(root, "client/libs/graphql/src/third-party.ts"));
 
-  // Virgultum new unannotated files must also auto-classify into M0/AGPL during refreshSourceInventories.
+  // The same boundary applies to the editor. Its metadata has explicit path grants.
   const { refreshSourceInventories } = await import("./build/scripts/release/refresh-source-inventories.mjs");
   const { generateVirgultumProvenance } = await import("./build/scripts/ci/generate-virgultum-source-provenance.mjs");
   write("virgultum/provenance/LICENSE-MPL-2.0.txt", fs.readFileSync("virgultum/provenance/LICENSE-MPL-2.0.txt"));
   write("virgultum/scripts/vitest-global.js", "export {};\n");
   write("virgultum/tsconfig.json", "{}\n");
   write("virgultum/example/package.json", JSON.stringify({ name: "@virgultum/example", license: "AGPL-3.0-or-later" }) + "\n");
-  write("virgultum/example/src/new-feature.ts", "export const feature = 1;\n");
+  write("virgultum/example/src/new-feature.ts", own("//","export const feature = 1;\n"));
   write("virgultum/provenance/sources.json", JSON.stringify({
     schemaVersion: 1,
     policy: { newMyoxusLicense: "AGPL-3.0-or-later", retainedMitFileLicense: "MIT" },
@@ -2588,7 +2593,7 @@ try {
         origin: "M0",
         licenseExpression: "AGPL-3.0-or-later",
         copyrightNotices: ["2026-present Daniel Scharf and Myoxus contributors"],
-        files: [],
+        files: ["virgultum/scripts/vitest-global.js", "virgultum/tsconfig.json", "virgultum/example/package.json"].map(path => ({path})),
       },
     ],
   }, null, 2) + "\n");
@@ -2596,6 +2601,26 @@ try {
   const virgultumReport = generateVirgultumProvenance(root);
   assert.equal(virgultumReport.generatedFrom.trackedPathCount, 4);
   assert.equal(virgultumReport.packages[0].origin, "M0");
+  // Check the candidate tree. A stale staged edit remains invalid even if
+  // the developer has already restored the working copy.
+  const gate = path.resolve("build/scripts/ci/check-source-inventories.mjs");
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+  const run = (command, ...args) => execFileSync(command, args, {cwd: root, env, stdio: "pipe"});
+  run("git", "init", "-q");
+  run("git", "config", "core.autocrlf", "false");
+  run("git", "add", "-f", ".");
+  run(process.execPath, gate, "--staged");
+  const source = "virgultum/example/src/new-feature.ts";
+  const original = fs.readFileSync(path.join(root, source));
+  write(source, "export const change = 1;\n");
+  run("git", "add", source);
+  write(source, original);
+  assert.throws(() => run(process.execPath, gate, "--staged"), /source changed/);
+  run("git", "add", source);
+  run("git", "rm", "--cached", "-f", "client/libs/graphql/src/new-query.gql");
+  assert.throws(() => run(process.execPath, gate, "--staged"), /stale REUSE annotation/);
+  fs.rmSync(path.join(root, ".git"), {recursive: true, force: true});
+
   // Third-party copyright inside virgultum still fails closed.
   write("virgultum/example/src/foreign.ts", "// Copyright (c) 2024 Foreign Author\nexport const x = 2;\n");
   await assert.rejects(() => refreshSourceInventories(root), /Third-party copyright line needs explicit review/);

@@ -35,8 +35,10 @@ mod permissions;
 pub(crate) mod reference_lineage;
 mod registration;
 mod snapshots;
+pub(crate) use snapshots::ReplaceDocumentSnapshot;
 mod updates;
 mod views;
+mod workbook;
 
 use crate::document_version::edit_capture_state::{self, lock_key as workspace_document_lock_key};
 
@@ -338,6 +340,7 @@ impl SqlxDocStore {
     .await
     .map_err(Self::map_db_err)?;
 
+    let workbook = Self::is_workbook_in_tx(&mut tx, doc_id).await?;
     // Delete the workspace-scoped identity last; its foreign-key cascades then
     // remove every remaining relational dependent.
     let deleted = sqlx::query("DELETE FROM docs WHERE id = $1 AND workspace_id = $2")
@@ -349,7 +352,16 @@ impl SqlxDocStore {
       .rows_affected()
       > 0;
 
+    if deleted && workbook {
+      Self::recompute_workspace_snapshot_storage_stats_in_tx(&mut tx, workspace_id).await?;
+    }
     tx.commit().await.map_err(Self::map_db_err)?;
+    if deleted
+      && workbook
+      && let Some(cache) = &self.quota_cache
+    {
+      cache.invalidate_usage(workspace_id).await;
+    }
     info!(%workspace_id, %doc_id, outcome = "deleted", "document_delete.committed");
     Ok(deleted)
   }
@@ -413,7 +425,7 @@ impl SqlxDocStore {
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     workspace_id: Uuid,
     doc_id: Uuid,
-    snapshot: &[u8],
+    content_hash: &[u8],
   ) -> Result<(), myoxus_application::doc::history::HistoryCaptureError> {
     let revision: i64 = sqlx::query_scalar(
       "SELECT GREATEST(
@@ -430,7 +442,7 @@ impl SqlxDocStore {
       workspace_id,
       doc_id,
       revision,
-      &Sha256::digest(snapshot),
+      content_hash,
       None,
       chrono::Utc::now(),
     )
@@ -467,26 +479,37 @@ impl SqlxDocStore {
     .ok_or_else(|| AuthError::NotFound("document".into()))?;
 
     let snapshot = Self::load_full_doc_in_tx(tx, workspace_id, doc_id).await?;
-    let field_capture = crate::document_field_capture::FieldCapture::load(
-      tx,
-      workspace_id,
-      doc_id,
-      provenance.actor_id,
-      &self.field_capture_default_locale,
-      &snapshot,
-    )
-    .await?;
+    let workbook = Self::workbook_capture_in_tx(tx, doc_id)
+      .await
+      .map_err(history_capture_lock_error)?;
+    let content_hash = workbook
+      .as_ref()
+      .map(|(_, hash)| hash.clone())
+      .unwrap_or_else(|| Sha256::digest(&snapshot).to_vec());
+    let field_capture = if workbook.is_some() {
+      None
+    } else {
+      crate::document_field_capture::FieldCapture::load(
+        tx,
+        workspace_id,
+        doc_id,
+        provenance.actor_id,
+        &self.field_capture_default_locale,
+        &snapshot,
+      )
+      .await?
+    };
     let comparison = field_capture.as_ref().map(|capture| capture.comparison()).transpose()?;
     if named.as_ref().is_some_and(|request| request.skip_unchanged) {
-      let latest: Option<(Vec<u8>, serde_json::Value, Uuid)> = sqlx::query_as(
-        "SELECT h.snapshot,v.metadata,v.id FROM document_version v JOIN doc_histories h ON h.id = v.doc_history_id
+      let latest: Option<(Vec<u8>, serde_json::Value, Uuid,Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT h.snapshot,v.metadata,v.id,workbook_content_hash(h.doc_id,h.workbook_revision_id) FROM document_version v JOIN doc_histories h ON h.id = v.doc_history_id
          WHERE v.doc_id = $1 ORDER BY v.created_at DESC, h.id DESC LIMIT 1",
       )
       .bind(doc_id)
       .fetch_optional(&mut **tx)
       .await
       .map_err(Self::map_db_err)?;
-      let unchanged = if let Some((latest, metadata, version_id)) = latest {
+      let unchanged = if let Some((latest, metadata, version_id, previous_hash)) = latest {
         match (&comparison, &field_capture) {
           (Some(comparison), Some(fields)) => {
             metadata
@@ -495,13 +518,14 @@ impl SqlxDocStore {
               == Some(comparison.as_str())
               && fields.version_matches_frozen(&latest, version_id)?
           }
-          _ => Sha256::digest(&latest) == Sha256::digest(&snapshot),
+          _ if workbook.is_some() => previous_hash.as_ref() == Some(&content_hash),
+          _ => Sha256::digest(&latest)[..] == content_hash,
         }
       } else {
         false
       };
       if unchanged {
-        Self::acknowledge_edit_capture_in_tx(tx, workspace_id, doc_id, &snapshot).await?;
+        Self::acknowledge_edit_capture_in_tx(tx, workspace_id, doc_id, &content_hash).await?;
         return Ok(HistoryCapture::Unchanged);
       }
     }
@@ -553,8 +577,8 @@ impl SqlxDocStore {
       None => snapshot.clone(),
     };
     let history_id: i64 = sqlx::query_scalar(
-      "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, created_at, origin, actor_id, reference_workspace_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $2) RETURNING id",
+      "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, created_at, origin, actor_id, reference_workspace_id,workbook_revision_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $2,$7) RETURNING id",
     )
     .bind(doc_id)
     .bind(workspace_id)
@@ -562,6 +586,7 @@ impl SqlxDocStore {
     .bind(captured_at)
     .bind(provenance.origin.as_str())
     .bind(provenance.actor_id)
+    .bind(workbook.map(|(revision,_)|revision))
     .fetch_one(&mut **tx)
     .await
     .map_err(history_capture_lock_error)?;
@@ -570,11 +595,15 @@ impl SqlxDocStore {
       .await
       .map_err(history_capture_lock_error)?;
 
-    Self::acknowledge_edit_capture_in_tx(tx, workspace_id, doc_id, &snapshot).await?;
+    Self::acknowledge_edit_capture_in_tx(tx, workspace_id, doc_id, &content_hash).await?;
 
     let result = if let Some(mut version) = pending_version.take() {
       version.doc_history_id = history_id;
-      version.content_hash = Some(hex::encode(Sha256::digest(&frozen)));
+      version.content_hash = Some(hex::encode(if field_capture.is_some() {
+        Sha256::digest(&frozen).to_vec()
+      } else {
+        content_hash
+      }));
       let version = PgDocumentVersionRepository::create_in_tx(tx, &version).await?;
       PgDocumentMetadataRepository::mark_current_version_in_tx(tx, doc_id, version.id, captured_at, version.created_by)
         .await?;
@@ -690,6 +719,7 @@ impl SqlxDocStore {
     let Some(doc_kind) = doc_kind else {
       return Err(AuthError::NotFound("document".to_string()).into());
     };
+    Self::require_generic_leaf_in_tx(tx, doc_id).await?;
     // Semantic edits and user-initiated restores never target `system` docs
     // (workspace roots, Organizer `db$*`, `userdata$*`). System-actor snapshot
     // rollback (`rollback_to_history`) remains permitted for workspace roots.
@@ -1248,7 +1278,7 @@ impl SqlxDocStore {
 
   /// Append the initial leaf delta inside `PageLifecycleCommand::Create`, where
   /// a newly inserted `doc_kind = 'guide'` row does not yet have content.
-  async fn append_initial_lifecycle_delta(
+  pub(crate) async fn append_initial_lifecycle_delta(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     workspace_id: Uuid,
     doc_id: Uuid,
@@ -1302,7 +1332,7 @@ impl SqlxDocStore {
   /// Native content publication must be searchable without a later client push.
   /// This intent shares the content transaction; delivery retries may enqueue
   /// the same canonical full-document projection more than once.
-  async fn append_doc_updated_outbox(
+  pub(crate) async fn append_doc_updated_outbox(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     doc_id: Uuid,
     workspace_id: Uuid,
@@ -1454,6 +1484,296 @@ impl SqlxDocStore {
     Ok(())
   }
 
+  /// Permanently delete owned `doc_kind = 'database_row'` documents after their
+  /// owning rows/database have already been cleared or deleted inside `tx`.
+  ///
+  /// Acquires canonical ascending document locks (`workspace_root` + sorted
+  /// `leaf` IDs), removes their `meta.pages` entries in one batched root delta,
+  /// records `'deleted'` registration evidence, and removes leaf payloads and
+  /// `docs` rows.
+  pub(crate) async fn hard_delete_owned_database_row_docs_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    workspace_id: Uuid,
+    owned_docs: &[(Uuid, String)],
+    actor_user_id: Option<Uuid>,
+  ) -> AuthResult<()> {
+    if owned_docs.is_empty() {
+      return Ok(());
+    }
+    let mut lock_ids = Vec::with_capacity(owned_docs.len() + 1);
+    lock_ids.push(workspace_id);
+    lock_ids.extend(owned_docs.iter().map(|(doc_id, _)| *doc_id));
+    Self::lock_page_lifecycle_document_set(tx, workspace_id, &lock_ids).await?;
+
+    let mut page_keys = Vec::with_capacity(owned_docs.len());
+    let mut doc_ids = Vec::with_capacity(owned_docs.len());
+    let mut all_doc_keys = Vec::with_capacity(owned_docs.len() * 2);
+    for (doc_id, external_id) in owned_docs {
+      doc_ids.push(*doc_id);
+      page_keys.push(external_id.clone());
+      all_doc_keys.push(doc_id.to_string());
+      if external_id != &doc_id.to_string() {
+        all_doc_keys.push(external_id.clone());
+      }
+      if registration::normal_page(workspace_id, external_id) {
+        sqlx::query(
+          "INSERT INTO page_registration_evidence (workspace_id, external_id, doc_id, state)
+           VALUES ($1, $2, $3, 'deleted')
+           ON CONFLICT (workspace_id, external_id) DO UPDATE SET state = 'deleted'",
+        )
+        .bind(workspace_id)
+        .bind(external_id)
+        .bind(*doc_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(Self::map_db_err)?;
+      }
+    }
+
+    let root = Self::load_full_doc_in_tx(tx, workspace_id, workspace_id).await?;
+    if !root.is_empty() {
+      let removal = yjs::remove_pages_from_root_doc(&root, &page_keys).map_err(AuthError::Storage)?;
+      if removal.removed_entries > 0 {
+        let delta = Self::append_lifecycle_delta(tx, workspace_id, workspace_id, removal.update).await?;
+        Self::append_workspace_doc_broadcast_outbox(
+          tx,
+          workspace_id,
+          workspace_id,
+          actor_user_id,
+          "database_row_doc_delete",
+          &[delta],
+        )
+        .await?;
+      }
+    }
+
+    sqlx::query("DELETE FROM doc_updates WHERE workspace_id = $1 AND doc_id = ANY($2)")
+      .bind(workspace_id)
+      .bind(&doc_ids)
+      .execute(&mut **tx)
+      .await
+      .map_err(Self::map_db_err)?;
+    sqlx::query("DELETE FROM doc_snapshots WHERE workspace_id = $1 AND doc_id = ANY($2)")
+      .bind(workspace_id)
+      .bind(&doc_ids)
+      .execute(&mut **tx)
+      .await
+      .map_err(Self::map_db_err)?;
+    sqlx::query(
+      "DELETE FROM copilot_embeddings WHERE workspace_id = $1 AND source_type = 'doc' AND source_id = ANY($2)",
+    )
+    .bind(workspace_id)
+    .bind(&all_doc_keys)
+    .execute(&mut **tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    sqlx::query(
+      "DELETE FROM copilot_context_items
+       WHERE item_type = 'doc'
+         AND item_ref = ANY($1)
+         AND context_id IN (SELECT id FROM copilot_contexts WHERE workspace_id = $2)",
+    )
+    .bind(&all_doc_keys)
+    .bind(workspace_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    sqlx::query("DELETE FROM docs WHERE workspace_id = $1 AND id = ANY($2) AND doc_kind = 'database_row'")
+      .bind(workspace_id)
+      .bind(&doc_ids)
+      .execute(&mut **tx)
+      .await
+      .map_err(Self::map_db_err)?;
+    Ok(())
+  }
+
+  /// Synchronously couple a single-row soft-delete or restore with its owned
+  /// `database_row` document (`docs.deleted_at` + `rootYDoc` `meta.pages[].trash`)
+  /// inside the caller's transaction following `database -> row -> root -> leaf`.
+  pub(crate) async fn sync_database_row_doc_trash_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    external_id: &str,
+    is_trashed: bool,
+    actor_user_id: Option<Uuid>,
+  ) -> AuthResult<()> {
+    Self::lock_page_lifecycle_documents(tx, workspace_id, doc_id).await?;
+    let committed_at = chrono::Utc::now();
+    sqlx::query(
+      "UPDATE docs
+       SET deleted_at = CASE WHEN $3 THEN COALESCE(deleted_at, $5) ELSE NULL END,
+           public_mode = CASE WHEN $3 THEN NULL ELSE public_mode END,
+           updated_by = COALESCE($4, updated_by),
+           updated_at = $5
+       WHERE workspace_id = $1 AND id = $2 AND doc_kind = 'database_row'",
+    )
+    .bind(workspace_id)
+    .bind(doc_id)
+    .bind(is_trashed)
+    .bind(actor_user_id)
+    .bind(committed_at)
+    .execute(&mut **tx)
+    .await
+    .map_err(Self::map_db_err)?;
+
+    let root_state = Self::load_full_doc_in_tx(tx, workspace_id, workspace_id).await?;
+    if !root_state.is_empty() {
+      let mutation = yjs::update_root_page_metadata(
+        &root_state,
+        external_id,
+        None,
+        Some(is_trashed),
+        None,
+        committed_at.timestamp_millis(),
+      )
+      .map_err(AuthError::Storage)?;
+      if mutation.matched_entries > 0 {
+        let delta = Self::append_lifecycle_delta(tx, workspace_id, workspace_id, mutation.update).await?;
+        Self::append_workspace_doc_broadcast_outbox(
+          tx,
+          doc_id,
+          workspace_id,
+          actor_user_id,
+          if is_trashed {
+            "database_row_trash"
+          } else {
+            "database_row_restore"
+          },
+          &[delta],
+        )
+        .await?;
+      }
+    }
+    Self::append_doc_updated_outbox(tx, doc_id, workspace_id).await?;
+    Ok(())
+  }
+
+  /// Enqueue one batched asynchronous `meta.pages[].trash` synchronization
+  /// event on the existing `workspace_doc_broadcast` outbox (plus `doc_updated`
+  /// search reindex rows) so bulk-row and whole-database trash/restore never
+  /// contend on the workspace-root document lock.
+  pub(crate) async fn enqueue_root_meta_pages_trash_sync_outbox(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    workspace_id: Uuid,
+    doc_ids: &[Uuid],
+    actor_user_id: Option<Uuid>,
+  ) -> AuthResult<()> {
+    if doc_ids.is_empty() {
+      return Ok(());
+    }
+    let payload = serde_json::json!({
+      "workspaceId": workspace_id,
+      "actorUserId": actor_user_id,
+      "lifecycleOperation": "database_row_trash_sync",
+      "rootMetaPagesTrashSync": {
+        "docIds": doc_ids,
+      },
+    });
+    sqlx::query(
+      "INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload)
+       VALUES ($1, 'workspace', $2, 'workspace_doc_broadcast', $3)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(workspace_id.to_string())
+    .bind(payload)
+    .execute(&mut **tx)
+    .await
+    .map_err(Self::map_db_err)?;
+
+    for doc_id in doc_ids {
+      Self::append_doc_updated_outbox(tx, *doc_id, workspace_id).await?;
+    }
+    Ok(())
+  }
+
+  /// Atomically promote a live `doc_kind = 'database_row'` document to an
+  /// ordinary `doc_kind = 'content'` document inside the caller's transaction:
+  /// runs `document_metadata_initial_defaults`, clears `meta.pages[].systemDocKind`
+  /// in `rootYDoc`, and enqueues broadcast and search-reindex outbox events.
+  pub(crate) async fn promote_database_row_doc_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    actor_user_id: Uuid,
+  ) -> AuthResult<()> {
+    Self::lock_page_lifecycle_documents(tx, workspace_id, doc_id).await?;
+    let external_id: Option<String> = sqlx::query_scalar(
+      r#"
+      WITH current_doc AS (
+        SELECT d.*
+        FROM docs d
+        WHERE d.id = $1 AND d.workspace_id = $2 AND d.doc_kind = 'database_row' AND d.deleted_at IS NULL
+        FOR UPDATE
+      ),
+      candidate AS (
+        SELECT (jsonb_populate_record(
+          NULL::public.docs,
+          to_jsonb(current_doc) || jsonb_build_object(
+            'doc_kind', 'content',
+            'updated_by', $3::uuid,
+            'updated_at', now()
+          )
+        )) AS doc
+        FROM current_doc
+      ),
+      materialized AS (
+        SELECT (document_metadata_initial_defaults(candidate.doc)).*
+        FROM candidate
+      )
+      UPDATE docs d
+      SET doc_kind = 'content',
+          status_id = m.status_id,
+          status_source = m.status_source,
+          document_type_id = m.document_type_id,
+          document_type_source = m.document_type_source,
+          classification_id = m.classification_id,
+          classification_source = m.classification_source,
+          retention_policy_id = m.retention_policy_id,
+          retention_policy_source = m.retention_policy_source,
+          language_id = m.language_id,
+          language_source = m.language_source,
+          responsible_user_id = m.responsible_user_id,
+          responsible_source = m.responsible_source,
+          metadata_materialized_at = m.metadata_materialized_at,
+          metadata_updated_at = m.metadata_updated_at,
+          metadata_updated_by = m.metadata_updated_by,
+          updated_by = $3,
+          updated_at = now()
+      FROM materialized m
+      WHERE d.id = $1 AND d.workspace_id = $2 AND d.doc_kind = 'database_row' AND d.deleted_at IS NULL
+      RETURNING d.external_id
+      "#,
+    )
+    .bind(doc_id)
+    .bind(workspace_id)
+    .bind(actor_user_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(Self::map_db_err)?;
+
+    let external_id = external_id.ok_or_else(|| AuthError::NotFound("database row content document".into()))?;
+    let root_state = Self::load_full_doc_in_tx(tx, workspace_id, workspace_id).await?;
+    if !root_state.is_empty() {
+      let delta =
+        yjs::reconcile_root_pages_system_doc_kind(&root_state, &[(external_id, None)]).map_err(AuthError::Storage)?;
+      if !delta.is_empty() {
+        let root = Self::append_lifecycle_delta(tx, workspace_id, workspace_id, delta).await?;
+        Self::append_workspace_doc_broadcast_outbox(
+          tx,
+          doc_id,
+          workspace_id,
+          Some(actor_user_id),
+          "database_row_promote",
+          &[root],
+        )
+        .await?;
+      }
+    }
+    Self::append_doc_updated_outbox(tx, doc_id, workspace_id).await?;
+    Ok(())
+  }
+
   /// Register an actual, trusted server create through the native page lifecycle.
   /// The caller holds the native root/leaf locks and commits the
   /// returned root delta's broadcast with the leaf. Retired evidence fails closed.
@@ -1561,7 +1881,20 @@ impl SqlxDocStore {
     let Ok(state) = Self::merge_doc_parts(parts) else {
       return Ok(None);
     };
-    Ok(Self::extract_leaf_title(&state).unwrap_or(None))
+    if let Some(title) = Self::extract_leaf_title(&state).unwrap_or(None) {
+      return Ok(Some(title));
+    }
+    // A client root update cannot rename a workbook. Its authoritative
+    // title is in SQL because the server-only signal has no Page block.
+    sqlx::query_scalar(
+      "SELECT d.title FROM docs d JOIN document_workbooks w ON w.doc_id=d.id
+      WHERE d.workspace_id=$1 AND d.id=$2",
+    )
+    .bind(workspace_id)
+    .bind(doc_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(Self::map_db_err)
   }
 
   async fn current_doc_revision_in_tx(
@@ -1792,13 +2125,34 @@ impl SqlxDocStore {
       Some(state) => state,
       None => Self::load_full_doc_in_tx(tx, workspace_id, workspace_id).await?,
     };
-    let entries = yjs::extract_page_trash_state(&root_state)
+    let projection = yjs::extract_root_metadata_projection(&root_state)
       .map_err(|error| AuthError::Storage(format!("root page metadata is invalid: {error}")))?;
-    // Diff trash state and read-only `systemDocKind` in one bulk read, locking
-    // only rows whose trash status actually changed and emitting a root delta
-    // only when `systemDocKind` actually drifted or was spoofed. Honest pushes
-    // perform zero extra parses, zero extra queries, and zero extra writes.
+    let entries = projection.pages;
+    // Diff trash state, read-only `systemDocKind`, and read-only
+    // `rootOverviewDocId` in one decode pass, locking only rows whose trash
+    // status actually changed and emitting root deltas only when projections
+    // actually drifted or were spoofed. Honest pushes perform zero extra
+    // parses and zero extra writes.
     let mut deltas = Vec::new();
+    let expected_root_overview =
+      crate::workspace_overview::query_live_root_overview_external_id_in_tx(tx, workspace_id).await?;
+    if !projection.has_doc_kind_projection_version_v1
+      || projection.has_root_overview_doc_id_conflict
+      || projection.root_overview_doc_id.as_deref() != expected_root_overview.as_deref()
+    {
+      let empty_kinds = std::collections::HashMap::new();
+      let reconcile_update = yjs::reconcile_root_doc_kind_and_overview_projection(
+        &root_state,
+        &empty_kinds,
+        expected_root_overview.as_deref(),
+      )
+      .map_err(AuthError::Storage)?;
+      if !reconcile_update.is_empty() {
+        let delta = Self::append_lifecycle_delta(tx, workspace_id, workspace_id, reconcile_update).await?;
+        root_state = yjs::merge_updates(vec![root_state, delta.delta.clone()]).map_err(AuthError::Storage)?;
+        deltas.push(delta);
+      }
+    }
     if !entries.is_empty() {
       let external_ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
       let current_rows = sqlx::query_as::<_, (String, bool, String)>(

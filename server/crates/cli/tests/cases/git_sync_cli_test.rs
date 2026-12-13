@@ -209,6 +209,7 @@ fn write_reconciliation_remote(
       repo_path: (*repo_path).to_string(),
       title: (*title).to_string(),
       content_hash: content_hash(body),
+      source_format: None,
     });
   }
   let control = work.path().join(".myoxus");
@@ -345,7 +346,14 @@ async fn inv_cli_gitsync_bootstrap_is_guarded_complete_and_converges_to_no_op() 
     .expect("bind bootstrap credential");
   let store = myoxus_infrastructure::git_sync::SqlxGitSyncStore::new(pool.clone());
   store
-    .add_scope_exclusion(profile_id, "content/child", true, None, Uuid::new_v4(), 0)
+    .add_scope_exclusion(myoxus_infrastructure::git_sync::NewScopeExclusion {
+      profile_id,
+      repo_path: "content/child",
+      is_directory: true,
+      destination_profile_id: None,
+      originating_operation_id: Uuid::new_v4(),
+      expected_scope_revision: 0,
+    })
     .await
     .expect("keep the detached child's ownership fence");
 
@@ -1660,6 +1668,858 @@ async fn git_sync_cli_repair_bindings_reassigns_aligns_and_detaches_while_preser
     .execute(&pool)
     .await
     .expect("cleanup workspaces");
+  sqlx::query("DELETE FROM users WHERE id = $1")
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup user");
+}
+
+#[tokio::test]
+async fn dko08_cli_cutover_excluded_bindings_and_export_docs_content_only() {
+  use myoxus_application::markdown::markdown_to_yjs;
+  use myoxus_infrastructure::git_sync::SqlxGitSyncStore;
+
+  let pool = setup_pool().await;
+  let user_id = Uuid::new_v4();
+  let outbound_ws = Uuid::new_v4();
+  let pull_ws = Uuid::new_v4();
+  sqlx::query("INSERT INTO users (id, email, name, email_verified_at) VALUES ($1, $2, $3, now())")
+    .bind(user_id)
+    .bind(format!("git-cutover-{user_id}@test.local"))
+    .bind("Git cutover fixture")
+    .execute(&pool)
+    .await
+    .expect("insert user");
+  for (ws, name) in [(outbound_ws, "Cutover-Out"), (pull_ws, "Cutover-Pull")] {
+    sqlx::query(
+      "INSERT INTO workspaces (id, owner_user_id, name, public, enable_ai, enable_sharing, enable_url_preview, enable_doc_embedding)
+       VALUES ($1, $2, $3, false, true, true, true, true)",
+    )
+    .bind(ws)
+    .bind(user_id)
+    .bind(format!("{name}-{ws}"))
+    .execute(&pool)
+    .await
+    .expect("insert workspace");
+    sqlx::query(
+      "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, joined_at)
+       VALUES ($1, $2, 'Owner', 'Accepted', now())",
+    )
+    .bind(ws)
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("insert membership");
+    // Root workspace doc for Organizer snapshot during export-docs.
+    let root_payload = yjs::create_initial_workspace_doc(name);
+    sqlx::query(
+      "INSERT INTO docs (id, workspace_id, external_id, title, is_workspace_root, doc_kind, created_by, updated_by)
+       VALUES ($1, $1, $2, $3, true, 'system', $4, $4)",
+    )
+    .bind(ws)
+    .bind(ws.to_string())
+    .bind(name)
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("insert root doc");
+    sqlx::query(
+      "INSERT INTO doc_snapshots (doc_id, workspace_id, payload, last_sequence, updated_at)
+       VALUES ($1, $1, $2, 1, now())",
+    )
+    .bind(ws)
+    .bind(root_payload)
+    .execute(&pool)
+    .await
+    .expect("insert root snapshot");
+  }
+
+  let outbound_profile_id = Uuid::new_v4();
+  let pull_profile_id = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO git_sync_profiles
+       (id, workspace_id, owner_id, repo_url, branch, root_path, sync_direction, trigger_mode, auth_method, enabled)
+     VALUES ($1, $2, $3, $4, 'main', 'content/', 'Bidirectional', 'Manual', 'HttpsToken', false),
+            ($5, $6, $3, $7, 'main', 'content/', 'GitToMyoxus', 'Manual', 'HttpsToken', false)",
+  )
+  .bind(outbound_profile_id)
+  .bind(outbound_ws)
+  .bind(user_id)
+  .bind(format!("https://git.example.test/myoxus/cutover-out-{outbound_ws}.git"))
+  .bind(pull_profile_id)
+  .bind(pull_ws)
+  .bind(format!("https://git.example.test/myoxus/cutover-pull-{pull_ws}.git"))
+  .execute(&pool)
+  .await
+  .expect("insert profiles");
+
+  let content_doc = Uuid::new_v4();
+  let tmpl_doc = Uuid::new_v4();
+  let guide_doc = Uuid::new_v4();
+  let overview_doc = Uuid::new_v4();
+  let row_doc = Uuid::new_v4();
+  let pull_tmpl_doc = Uuid::new_v4();
+  for (id, ws, ext, title, kind, body) in [
+    (
+      content_doc,
+      outbound_ws,
+      "co-content",
+      "Ordinary Page",
+      "content",
+      "Content body",
+    ),
+    (
+      tmpl_doc,
+      outbound_ws,
+      "co-tmpl",
+      "Template Page",
+      "template",
+      "Template body",
+    ),
+    (guide_doc, outbound_ws, "co-guide", "Guide Page", "guide", "Guide body"),
+    (
+      overview_doc,
+      outbound_ws,
+      "co-overview",
+      "Overview Page",
+      "overview",
+      "CLI Overview Intro Prose",
+    ),
+    (row_doc, outbound_ws, "co-row", "Row Page", "database_row", "Row body"),
+    (
+      pull_tmpl_doc,
+      pull_ws,
+      "co-pull-tmpl",
+      "Pull Template",
+      "template",
+      "Pull template body",
+    ),
+  ] {
+    let mut tx = pool.begin().await.expect("begin doc seed tx");
+    sqlx::query(
+      "INSERT INTO docs (id, workspace_id, external_id, title, doc_kind, created_by, updated_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $6)",
+    )
+    .bind(id)
+    .bind(ws)
+    .bind(ext)
+    .bind(title)
+    .bind(kind)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .expect("insert doc");
+    if kind == "template" {
+      sqlx::query("INSERT INTO document_template_state (doc_id, state, source) VALUES ($1, 'managed', 'document')")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .expect("insert template state");
+    }
+    sqlx::query(
+      "INSERT INTO doc_snapshots (doc_id, workspace_id, payload, last_sequence, updated_at)
+       VALUES ($1, $2, $3, 1, now())",
+    )
+    .bind(id)
+    .bind(ws)
+    .bind(markdown_to_yjs(title, body).expect("yjs"))
+    .execute(&mut *tx)
+    .await
+    .expect("insert snapshot");
+    tx.commit().await.expect("commit doc seed tx");
+  }
+  sqlx::query(
+    "INSERT INTO workspace_overview_documents (workspace_id, folder_id, doc_id)
+     VALUES ($1, NULL, $2)",
+  )
+  .bind(outbound_ws)
+  .bind(overview_doc)
+  .execute(&pool)
+  .await
+  .expect("bind root overview");
+
+  for (profile_id, ws, doc_id, repo_path) in [
+    (
+      outbound_profile_id,
+      outbound_ws,
+      content_doc,
+      "content/ordinary-page.md",
+    ),
+    (outbound_profile_id, outbound_ws, tmpl_doc, "content/template-page.md"),
+    (
+      outbound_profile_id,
+      outbound_ws,
+      overview_doc,
+      "content/overview-page.md",
+    ),
+    (pull_profile_id, pull_ws, pull_tmpl_doc, "content/pull-template.md"),
+  ] {
+    sqlx::query(
+      "INSERT INTO git_sync_document_bindings
+         (id, profile_id, workspace_id, doc_id, sync_id, repo_path, tombstone)
+       VALUES ($1, $2, $3, $4, $5, $6, false)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(profile_id)
+    .bind(ws)
+    .bind(doc_id)
+    .bind(Uuid::new_v4())
+    .bind(repo_path)
+    .execute(&pool)
+    .await
+    .expect("seed binding");
+  }
+
+  let out_str = outbound_profile_id.to_string();
+  let pull_str = pull_profile_id.to_string();
+
+  // 1. Outbound preview lists the 2 excluded bindings with delete_in_git_on_sync.
+  let out_preview = run_cli(&["git-sync", "cutover-excluded-bindings", &out_str]);
+  assert_eq!(out_preview["status"], "dry_run");
+  assert_eq!(out_preview["preview"]["excludedBindings"].as_array().unwrap().len(), 2);
+  assert_eq!(
+    out_preview["preview"]["excludedBindings"][0]["plannedAction"],
+    "delete_in_git_on_sync"
+  );
+  // 2. --apply without revision fence is rejected.
+  let missing_rev_stderr = run_cli_failure(&["git-sync", "cutover-excluded-bindings", &out_str, "--apply"]);
+  assert!(
+    missing_rev_stderr.contains("MIX_GIT_SYNC_CUTOVER_REVISION_REQUIRED"),
+    "stderr={missing_rev_stderr}"
+  );
+  // 3. Outbound --apply arms force_full_projection while keeping bindings active for DeleteInGit.
+  let out_ts = out_preview["preview"]["profileUpdatedAt"].as_str().unwrap().to_string();
+  let out_applied = run_cli(&[
+    "git-sync",
+    "cutover-excluded-bindings",
+    &out_str,
+    "--expected-profile-updated-at",
+    &out_ts,
+    "--apply",
+  ]);
+  assert_eq!(out_applied["status"], "applied");
+  assert_eq!(out_applied["report"]["forceFullProjectionArmed"], true);
+  assert_eq!(out_applied["report"]["remainingExcludedBindings"], 2);
+
+  // 4. Pull-only preview + --apply detaches and inserts file-level scope exclusion.
+  let pull_preview = run_cli(&["git-sync", "cutover-excluded-bindings", &pull_str]);
+  assert_eq!(pull_preview["preview"]["excludedBindings"].as_array().unwrap().len(), 1);
+  assert_eq!(
+    pull_preview["preview"]["excludedBindings"][0]["plannedAction"],
+    "detach_and_exclude"
+  );
+  let pull_ts = pull_preview["preview"]["profileUpdatedAt"]
+    .as_str()
+    .unwrap()
+    .to_string();
+  let pull_applied = run_cli(&[
+    "git-sync",
+    "cutover-excluded-bindings",
+    &pull_str,
+    "--expected-profile-updated-at",
+    &pull_ts,
+    "--apply",
+  ]);
+  assert_eq!(pull_applied["status"], "applied");
+  assert_eq!(pull_applied["report"]["remainingExcludedBindings"], 0);
+  assert_eq!(
+    pull_applied["report"]["excludedPaths"],
+    serde_json::json!(["content/pull-template.md"])
+  );
+  let store = SqlxGitSyncStore::new(pool.clone());
+  let exclusions = store.scope_exclusions(pull_profile_id).await.expect("exclusions");
+  assert_eq!(exclusions.len(), 1);
+  assert_eq!(exclusions[0].repo_path.as_str(), "content/pull-template.md");
+  let pull_preview_after = run_cli(&["git-sync", "cutover-excluded-bindings", &pull_str]);
+  assert_eq!(
+    pull_preview_after["preview"]["excludedBindings"]
+      .as_array()
+      .unwrap()
+      .len(),
+    0
+  );
+
+  // 5. CLI export-docs exports ONLY doc_kind='content' as standalone files while README retains overview intro.
+  let export_dir = tempfile::tempdir().expect("export tempdir");
+  let outbound_ws_str = outbound_ws.to_string();
+  let export_out = cli_output(&[
+    "export-docs",
+    "--workspace",
+    &outbound_ws_str,
+    "--output",
+    export_dir.path().to_str().unwrap(),
+  ]);
+  assert_success(&export_out);
+  assert!(export_dir.path().join("content/ordinary-page.md").exists());
+  for excluded in [
+    "content/template-page.md",
+    "content/guide-page.md",
+    "content/overview-page.md",
+    "content/row-page.md",
+  ] {
+    assert!(
+      !export_dir.path().join(excluded).exists(),
+      "export-docs must not materialize excluded doc {excluded}"
+    );
+  }
+  let readme = std::fs::read_to_string(export_dir.path().join("content/README.md")).expect("read README.md");
+  assert!(
+    readme.contains("CLI Overview Intro Prose"),
+    "README must retain intro: {readme}"
+  );
+  assert!(
+    readme.contains("Ordinary Page"),
+    "README must list content doc: {readme}"
+  );
+  for excluded_title in ["Template Page", "Guide Page", "Overview Page", "Row Page"] {
+    assert!(
+      !readme.contains(excluded_title),
+      "README table must exclude `{excluded_title}`: {readme}"
+    );
+  }
+
+  sqlx::query("DELETE FROM workspaces WHERE id = ANY($1)")
+    .bind([outbound_ws, pull_ws])
+    .execute(&pool)
+    .await
+    .expect("cleanup workspaces");
+  sqlx::query("DELETE FROM users WHERE id = $1")
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup user");
+}
+
+#[tokio::test]
+async fn inv_cli_gitsync_preserves_non_markdown_bindings_and_supports_file_handling_flags() {
+  use sha2::{Digest, Sha256};
+
+  let pool = setup_pool().await;
+  let user_id = Uuid::new_v4();
+  let workspace_id = Uuid::new_v4();
+  let (bare, work, remote_url) = init_reconciliation_remote();
+  let _keep_bare = bare;
+
+  sqlx::query("INSERT INTO users (id, email, name, email_verified_at) VALUES ($1, $2, 'CLI Formats', now())")
+    .bind(user_id)
+    .bind(format!("cli-formats-{user_id}@test.local"))
+    .execute(&pool)
+    .await
+    .expect("insert user");
+  sqlx::query("INSERT INTO workspaces (id, owner_user_id, name, public) VALUES ($1, $2, 'CLI Formats', false)")
+    .bind(workspace_id)
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("insert workspace");
+
+  let ws_str = workspace_id.to_string();
+  let user_str = user_id.to_string();
+
+  // Seed initial commit on remote.
+  std::fs::create_dir_all(work.path().join("content")).expect("create content dir");
+  std::fs::write(work.path().join("README.txt"), "seed\n").expect("seed file");
+  git(work.path(), &["add", "."]);
+  git(work.path(), &["commit", "-m", "init"]);
+  git(work.path(), &["push", "-u", "origin", "main"]);
+
+  let token_file = tempfile::NamedTempFile::new().expect("token file");
+  std::fs::write(token_file.path(), r#"{"token":"dummy-token"}"#).expect("write token");
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(token_file.path(), std::fs::Permissions::from_mode(0o600)).expect("chmod 0600");
+  }
+
+  // 1. CLI `create` / `update` validate `--office-sync-mode` and `--standalone-file-mode`
+  // flags and enforce `git_sync.allow_workspace_file_handling_override = false` before probing.
+  let bad_mode_err = run_cli_failure(&[
+    "git-sync",
+    "create",
+    "--workspace",
+    &ws_str,
+    "--owner",
+    &user_str,
+    "--repo-url",
+    "https://127.0.0.1:1/acme/repo.git",
+    "--branch",
+    "main",
+    "--auth-method",
+    "HttpsToken",
+    "--credential-file",
+    token_file.path().to_str().unwrap(),
+    "--office-sync-mode",
+    "bogus_mode",
+  ]);
+  assert!(
+    bad_mode_err.to_lowercase().contains("office") || bad_mode_err.to_lowercase().contains("invalid"),
+    "invalid --office-sync-mode must fail cleanly: {bad_mode_err}"
+  );
+
+  sqlx::query(
+    "INSERT INTO app_configs (id, value) VALUES ('git_sync.allow_workspace_file_handling_override', 'false'::jsonb)
+     ON CONFLICT (id) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+  )
+  .execute(&pool)
+  .await
+  .expect("lock overrides");
+
+  let create_locked_err = run_cli_failure(&[
+    "git-sync",
+    "create",
+    "--workspace",
+    &ws_str,
+    "--owner",
+    &user_str,
+    "--repo-url",
+    "https://127.0.0.1:1/acme/repo.git",
+    "--branch",
+    "main",
+    "--auth-method",
+    "HttpsToken",
+    "--credential-file",
+    token_file.path().to_str().unwrap(),
+    "--office-sync-mode",
+    "convert_all",
+    "--standalone-file-mode",
+    "documents_only",
+  ]);
+  assert!(
+    create_locked_err.contains("overrides are disabled by administrator policy"),
+    "locked create with non-inherit override must fail at policy check: {create_locked_err}"
+  );
+
+  // `create` with `--office-sync-mode inherit --standalone-file-mode inherit` passes
+  // file-handling policy and proceeds to remote probe (failing only on unreachable 127.0.0.1:1).
+  let create_inherit_err = run_cli_failure(&[
+    "git-sync",
+    "create",
+    "--workspace",
+    &ws_str,
+    "--owner",
+    &user_str,
+    "--repo-url",
+    "https://127.0.0.1:1/acme/repo.git",
+    "--branch",
+    "main",
+    "--auth-method",
+    "HttpsToken",
+    "--credential-file",
+    token_file.path().to_str().unwrap(),
+    "--office-sync-mode",
+    "inherit",
+    "--standalone-file-mode",
+    "inherit",
+  ]);
+  assert!(
+    !create_inherit_err.contains("overrides are disabled by administrator policy"),
+    "create with `inherit` must pass override lock check: {create_inherit_err}"
+  );
+
+  // Seed a disabled local-remote profile for `update` lock verification, `reconcile`, and `bootstrap`.
+  let profile_id = Uuid::new_v4();
+  let profile_str = profile_id.to_string();
+  sqlx::query(
+    "INSERT INTO git_sync_profiles
+       (id, workspace_id, owner_id, repo_url, branch, root_path, sync_direction,
+        trigger_mode, auth_method, enabled, office_sync_mode, standalone_file_mode)
+     VALUES ($1, $2, $3, $4, 'main', 'content/', 'Bidirectional',
+             'Manual', 'HttpsToken', false, NULL, 'raw_files')",
+  )
+  .bind(profile_id)
+  .bind(workspace_id)
+  .bind(user_id)
+  .bind(&remote_url)
+  .execute(&pool)
+  .await
+  .expect("insert disabled profile");
+  let credential_id = Uuid::new_v4();
+  let encrypted_cred = myoxus_infrastructure::crypto::encrypt(TEST_CRYPTO_PRIVATE_KEY, br#"{"token":"local-fixture"}"#)
+    .expect("encrypt fixture credential");
+  sqlx::query(
+    "INSERT INTO git_sync_credentials (id, profile_id, auth_method, label, encrypted_data)
+     VALUES ($1, $2, 'HttpsToken', 'CLI fixture', $3)",
+  )
+  .bind(credential_id)
+  .bind(profile_id)
+  .bind(encrypted_cred)
+  .execute(&pool)
+  .await
+  .expect("insert credential");
+  sqlx::query("UPDATE git_sync_profiles SET credential_id = $2 WHERE id = $1")
+    .bind(profile_id)
+    .bind(credential_id)
+    .execute(&pool)
+    .await
+    .expect("attach credential");
+
+  let update_locked_err = run_cli_failure(&[
+    "git-sync",
+    "update",
+    &profile_str,
+    "--office-sync-mode",
+    "attachment_page",
+  ]);
+  assert!(
+    update_locked_err.contains("overrides are disabled by administrator policy"),
+    "locked update with non-inherit override must fail at policy check: {update_locked_err}"
+  );
+  sqlx::query("DELETE FROM app_configs WHERE id = 'git_sync.allow_workspace_file_handling_override'")
+    .execute(&pool)
+    .await
+    .expect("unlock overrides");
+
+  // 3. Seed active `docx`, `pptx`, and `binary_document` (`.pdf`) bindings + matching
+  // remote tree & manifest, then verify CLI `reconcile` AND `bootstrap` preserve them!
+  let docx_doc_id = Uuid::new_v4();
+  let pptx_doc_id = Uuid::new_v4();
+  let pdf_doc_id = Uuid::new_v4();
+  let docx_sync_id = Uuid::new_v4();
+  let pptx_sync_id = Uuid::new_v4();
+  let pdf_sync_id = Uuid::new_v4();
+
+  let docx_yjs = yjs::markdown_to_yjs("Spec Doc", "Spec body text").expect("docx yjs");
+  let pptx_yjs = {
+    let mut builder = yjs::edgeless::EdgelessDocumentBuilder::new("Deck Doc");
+    let frame_id = builder.add_frame(yjs::edgeless::EdgelessFrameSpec {
+      id: None,
+      title: "Slide 1".to_string(),
+      bound: yjs::edgeless::EdgelessBound::new(0.0, 0.0, 960.0, 540.0),
+      background: "#ffffff".to_string(),
+      notes: None,
+      hidden: false,
+      slide_layout: None,
+      transition: None,
+      locked_by_self: false,
+      deck_role: None,
+      morph_key: None,
+    });
+    builder.add_edgeless_text(
+      Some(&frame_id),
+      yjs::edgeless::EdgelessTextSpec {
+        id: None,
+        bound: yjs::edgeless::EdgelessBound::new(40.0, 40.0, 600.0, 100.0),
+        blocks: vec![yjs::edgeless::EdgelessRichBlock::Paragraph {
+          kind: "text".to_string(),
+          segments: vec![yjs::YjsTextSegment::plain("CLI Slide")],
+          text_align: None,
+        }],
+        ..yjs::edgeless::EdgelessTextSpec::default()
+      },
+    );
+    builder.encode_update_v1()
+  };
+
+  let pdf_bytes = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n".to_vec();
+  let pdf_hash = hex::encode(Sha256::digest(&pdf_bytes));
+  let pdf_blob_key = format!("git-sync/{profile_id}/objects/{pdf_hash}");
+  let pdf_yjs = yjs::attachment_page::build_attachment_page_yjs(
+    "Manual",
+    &yjs::attachment_page::AttachmentBlockSpec {
+      source_id: &pdf_blob_key,
+      name: "manual.pdf",
+      mime: "application/pdf",
+      size: pdf_bytes.len() as i64,
+      embed: true,
+      style: Some("pdf"),
+    },
+  );
+
+  // Materialize matching valid `.docx` and `.pptx` bytes via application codecs.
+  let docx_bytes = {
+    let captured =
+      myoxus_application::docx::capture_export_source_from_payload(workspace_id, docx_doc_id, "Spec Doc", &docx_yjs)
+        .expect("capture docx");
+    let blob_store = myoxus_infrastructure::blob::SqlxBlobStore::new(pool.clone());
+    let storage = myoxus_application::ports::NullBlobStorage;
+    let resolved = myoxus_application::docx::resolve_export_assets_with_ports(
+      captured,
+      &blob_store,
+      &storage,
+      true,
+      myoxus_application::docx::ExportReferencePresentation::default(),
+    )
+    .await
+    .expect("resolve docx assets");
+    let fonts = myoxus_application::docx::ExportFonts {
+      assets: Vec::new(),
+      body: "Inter".to_string(),
+      heading: "Inter".to_string(),
+      mono: "JetBrains Mono".to_string(),
+      visuals: None,
+      typography: std::collections::BTreeMap::new(),
+      table_fill: None,
+      table_ink: None,
+      table_rule: None,
+      colors: std::collections::BTreeMap::new(),
+    };
+    myoxus_application::docx::encode_export(resolved, fonts)
+      .expect("encode docx")
+      .bytes
+  };
+  let pptx_bytes = {
+    let deck = yjs::edgeless::read_edgeless_deck(&pptx_yjs).expect("read deck");
+    let captured = myoxus_application::pptx::CapturedPptx {
+      title: "Deck Doc".to_string(),
+      deck,
+    };
+    myoxus_application::pptx::encode_export_with_fonts_and_limits(
+      &captured,
+      &std::collections::BTreeMap::new(),
+      &myoxus_application::pptx::PptxExportFonts::default(),
+      &[],
+      None,
+      None,
+    )
+    .expect("encode pptx")
+    .bytes
+  };
+
+  let docx_hash = hex::encode(Sha256::digest(&docx_bytes));
+  let pptx_hash = hex::encode(Sha256::digest(&pptx_bytes));
+  let docx_ml_hash = myoxus_application::git_sync::format_codec::canonical_doc_ir_hash(
+    &docx_yjs,
+    "Spec Doc",
+    &std::collections::BTreeMap::new(),
+  )
+  .expect("docx ml hash");
+  let pptx_ml_hash = myoxus_application::git_sync::format_codec::canonical_edgeless_deck_hash(
+    &pptx_yjs,
+    &std::collections::BTreeMap::new(),
+  )
+  .expect("pptx ml hash");
+
+  for (doc_id, title, payload) in [
+    (docx_doc_id, "Spec Doc", &docx_yjs),
+    (pptx_doc_id, "Deck Doc", &pptx_yjs),
+    (pdf_doc_id, "Manual", &pdf_yjs),
+  ] {
+    sqlx::query("INSERT INTO docs (id, external_id, workspace_id, title) VALUES ($1, $2, $3, $4)")
+      .bind(doc_id)
+      .bind(doc_id.to_string())
+      .bind(workspace_id)
+      .bind(title)
+      .execute(&pool)
+      .await
+      .expect("insert doc");
+    sqlx::query(
+      "INSERT INTO doc_snapshots (doc_id, workspace_id, payload, last_sequence, updated_at)
+       VALUES ($1, $2, $3, 1, now())",
+    )
+    .bind(doc_id)
+    .bind(workspace_id)
+    .bind(payload)
+    .execute(&pool)
+    .await
+    .expect("insert snapshot");
+  }
+
+  // Persist PDF blob to the configured CLI local blob storage + `blobs` table.
+  let blob_storage_dir = tempfile::tempdir().expect("blob storage dir");
+  let storage_rel = myoxus_application::ports::blob::BlobKey::parse(&pdf_blob_key)
+    .expect("parse blob key")
+    .storage_key(workspace_id);
+  let blob_disk_path = blob_storage_dir.path().join(&storage_rel);
+  std::fs::create_dir_all(blob_disk_path.parent().unwrap()).expect("create blob parent");
+  std::fs::write(&blob_disk_path, &pdf_bytes).expect("write pdf blob to local storage");
+  sqlx::query(
+    "INSERT INTO blobs (workspace_id, key, mime, size, checksum, status)
+     VALUES ($1, $2, 'application/pdf', $3, $4, 'completed')",
+  )
+  .bind(workspace_id)
+  .bind(&pdf_blob_key)
+  .bind(pdf_bytes.len() as i64)
+  .bind(&pdf_hash)
+  .execute(&pool)
+  .await
+  .expect("insert pdf blob row");
+
+  // Write remote files + manifest and push.
+  std::fs::write(work.path().join("content/spec-doc.docx"), &docx_bytes).expect("write remote docx");
+  std::fs::write(work.path().join("content/deck-doc.pptx"), &pptx_bytes).expect("write remote pptx");
+  std::fs::write(work.path().join("content/manual.pdf"), &pdf_bytes).expect("write remote pdf");
+  std::fs::create_dir_all(work.path().join(".myoxus")).expect("create .myoxus");
+  let manifest = GitSyncManifest::new(
+    workspace_id,
+    "cli-non-md-rev".to_string(),
+    Vec::new(),
+    vec![
+      GitSyncManifestDocument {
+        doc_id: docx_doc_id,
+        organizer_entry_id: None,
+        organizer_folder_ids: Vec::new(),
+        repo_path: "content/spec-doc.docx".to_string(),
+        title: "Spec Doc".to_string(),
+        content_hash: docx_hash.clone(),
+        source_format: Some(myoxus_domain::git_sync::GitSyncSourceFormat::Docx),
+      },
+      GitSyncManifestDocument {
+        doc_id: pptx_doc_id,
+        organizer_entry_id: None,
+        organizer_folder_ids: Vec::new(),
+        repo_path: "content/deck-doc.pptx".to_string(),
+        title: "Deck Doc".to_string(),
+        content_hash: pptx_hash.clone(),
+        source_format: Some(myoxus_domain::git_sync::GitSyncSourceFormat::Pptx),
+      },
+      GitSyncManifestDocument {
+        doc_id: pdf_doc_id,
+        organizer_entry_id: None,
+        organizer_folder_ids: Vec::new(),
+        repo_path: "content/manual.pdf".to_string(),
+        title: "Manual".to_string(),
+        content_hash: pdf_hash.clone(),
+        source_format: Some(myoxus_domain::git_sync::GitSyncSourceFormat::BinaryDocument),
+      },
+    ],
+  );
+  std::fs::write(
+    work.path().join(".myoxus/git-sync-manifest.json"),
+    manifest.to_json().expect("manifest json"),
+  )
+  .expect("write manifest");
+  git(work.path(), &["add", "."]);
+  git(work.path(), &["commit", "-m", "add non-markdown docs"]);
+  git(work.path(), &["push", "origin", "main"]);
+  let remote_oid = git(work.path(), &["rev-parse", "HEAD"]);
+
+  // Seed matching active DB bindings (with stale commit OID so reconcile performs an update).
+  for (doc_id, sync_id, repo_path, fmt, blob_key, git_hash, ml_hash) in [
+    (
+      docx_doc_id,
+      docx_sync_id,
+      "content/spec-doc.docx",
+      "docx",
+      None,
+      &docx_hash,
+      &docx_ml_hash,
+    ),
+    (
+      pptx_doc_id,
+      pptx_sync_id,
+      "content/deck-doc.pptx",
+      "pptx",
+      None,
+      &pptx_hash,
+      &pptx_ml_hash,
+    ),
+    (
+      pdf_doc_id,
+      pdf_sync_id,
+      "content/manual.pdf",
+      "binary_document",
+      Some(pdf_blob_key.as_str()),
+      &pdf_hash,
+      &pdf_hash,
+    ),
+  ] {
+    sqlx::query(
+      "INSERT INTO git_sync_document_bindings
+         (id, profile_id, workspace_id, doc_id, sync_id, repo_path, last_commit_oid,
+          content_hash, baseline_content_hash, baseline_commit_oid,
+          baseline_myoxus_updated_at, baseline_captured_at,
+          baseline_repo_path, baseline_myoxus_path, source_format, source_blob_key, tombstone)
+       VALUES ($1, $2, $3, $4, $5, $6, 'stale-oid', $7, $8, 'stale-oid', now(), now(), $6, $6, $9, $10, false)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(profile_id)
+    .bind(workspace_id)
+    .bind(doc_id)
+    .bind(sync_id)
+    .bind(repo_path)
+    .bind(git_hash)
+    .bind(ml_hash)
+    .bind(fmt)
+    .bind(blob_key)
+    .execute(&pool)
+    .await
+    .expect("seed non-markdown doc binding");
+  }
+
+  // 3a. CLI `reconcile --apply` verifies raw SHA-256 of non-Markdown manifest docs
+  // and preserves `source_format`, `source_blob_key`, and asymmetric `M_L` baselines.
+  let reconcile_report = run_cli(&[
+    "git-sync",
+    "reconcile",
+    &profile_str,
+    "--apply",
+    "--expected-remote-oid",
+    &remote_oid,
+  ]);
+  assert_eq!(reconcile_report["manifestDocuments"], 3);
+  assert_eq!(
+    reconcile_report["unresolvedRemoteDocuments"].as_array().unwrap().len(),
+    0
+  );
+
+  let after_reconcile: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+    "SELECT repo_path, source_format, source_blob_key, baseline_content_hash
+     FROM git_sync_document_bindings
+     WHERE profile_id = $1 AND tombstone = false
+     ORDER BY repo_path",
+  )
+  .bind(profile_id)
+  .fetch_all(&pool)
+  .await
+  .expect("bindings after reconcile");
+  assert_eq!(after_reconcile.len(), 3);
+  assert_eq!(after_reconcile[0].0, "content/deck-doc.pptx");
+  assert_eq!(after_reconcile[0].1, "pptx");
+  assert_eq!(after_reconcile[0].3.as_deref(), Some(pptx_ml_hash.as_str()));
+  assert_eq!(after_reconcile[1].0, "content/manual.pdf");
+  assert_eq!(after_reconcile[1].1, "binary_document");
+  assert_eq!(after_reconcile[1].2.as_deref(), Some(pdf_blob_key.as_str()));
+  assert_eq!(after_reconcile[2].0, "content/spec-doc.docx");
+  assert_eq!(after_reconcile[2].1, "docx");
+  assert_eq!(after_reconcile[2].3.as_deref(), Some(docx_ml_hash.as_str()));
+
+  // 3b. CLI `bootstrap --apply` preserves `.docx`, `.pptx`, `.pdf` bindings without
+  // UnknownManagedContent or `.md` clobbering and converges to exact no-op.
+  let bootstrap_out = cli_command(&[
+    "git-sync",
+    "bootstrap",
+    &profile_str,
+    "--apply",
+    "--expected-remote-oid",
+    &remote_oid,
+  ])
+  .env("MYOXUS__STORAGE__ROOT", blob_storage_dir.path())
+  .output()
+  .expect("run bootstrap cli");
+  assert_success(&bootstrap_out);
+  let bootstrap_json: serde_json::Value = serde_json::from_slice(&bootstrap_out.stdout).expect("parse bootstrap json");
+  assert_eq!(bootstrap_json["report"]["noOp"], true);
+  assert_eq!(bootstrap_json["report"]["documents"], 3);
+
+  let after_bootstrap: Vec<(String, String, Option<String>)> = sqlx::query_as(
+    "SELECT repo_path, source_format, source_blob_key
+     FROM git_sync_document_bindings
+     WHERE profile_id = $1 AND tombstone = false
+     ORDER BY repo_path",
+  )
+  .bind(profile_id)
+  .fetch_all(&pool)
+  .await
+  .expect("bindings after bootstrap");
+  assert_eq!(
+    after_bootstrap,
+    vec![
+      ("content/deck-doc.pptx".to_string(), "pptx".to_string(), None),
+      (
+        "content/manual.pdf".to_string(),
+        "binary_document".to_string(),
+        Some(pdf_blob_key),
+      ),
+      ("content/spec-doc.docx".to_string(), "docx".to_string(), None),
+    ]
+  );
+
+  sqlx::query("DELETE FROM workspaces WHERE id = $1")
+    .bind(workspace_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup workspace");
   sqlx::query("DELETE FROM users WHERE id = $1")
     .bind(user_id)
     .execute(&pool)

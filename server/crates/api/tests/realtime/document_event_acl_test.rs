@@ -330,10 +330,15 @@ fn commenter_cannot_push_yjs() {
 /// A missing workspace document has no document ACL yet. Loading must expose
 /// only DOC_NOT_FOUND, while its first push is authorized by CreateDoc. Once
 /// materialized, the normal per-document ACL applies to every later event.
-#[test]
-fn first_push_materialization_requires_workspace_create_doc() {
-  helpers::block_on_large_stack("p002-first-push-socket", || async {
-    let (app, pool, auth_store) = helpers::setup_app_with_socket_io_handle().await;
+#[sqlx::test(migrations = false)]
+async fn first_push_materialization_requires_workspace_create_doc(pool: PgPool) {
+  // A push wakes one bounded pass over the global outbox. Older pending
+  // messages in a shared database must not displace this fixture's broadcast.
+  myoxus_infrastructure::migrations::run(&pool)
+    .await
+    .expect("owned outbox database migrations");
+  timeout(Duration::from_secs(60), async {
+    let (app, pool, auth_store) = helpers::setup_app_with_socket_io_handle_and_pool(pool).await;
     let (owner_id, owner_session) = helpers::seed_user(&pool, &auth_store, "p002_first_push_owner").await;
     let (collaborator_id, collaborator_session) =
       helpers::seed_user(&pool, &auth_store, "p002_first_push_collaborator").await;
@@ -540,7 +545,9 @@ fn first_push_materialization_requires_workspace_create_doc() {
 
     helpers::cleanup_workspaces(&pool, &[workspace_id]).await;
     helpers::cleanup_users(&pool, &[owner_id, collaborator_id, reader_id, commenter_id]).await;
-  });
+  })
+  .await
+  .expect("first push and observer delivery must complete");
 }
 
 /// Revoking the workspace's effective document-writing role takes effect on

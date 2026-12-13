@@ -320,14 +320,17 @@ impl DocMetadataStore for SqlxDocStore {
     )
   }
 
-  async fn commit_page_lifecycle(&self, command: PageLifecycleCommand) -> AuthResult<PageLifecycleCommit> {
-    self.commit_lifecycle_with_project_ack(command, None).await
+  async fn commit_page_lifecycle(
+    &self,
+    command: PageLifecycleCommand,
+  ) -> AuthResult<myoxus_application::doc::PageLifecycleResult> {
+    self.commit_lifecycle_with_native_ack(command, None, None).await
   }
   async fn commit_automation_page_lifecycle(
     &self,
     command: PageLifecycleCommand,
     fence: myoxus_domain::workspace_automation::AutomationEffectFence,
-  ) -> AuthResult<myoxus_application::doc::AutomationPageLifecycleResult> {
+  ) -> AuthResult<myoxus_application::doc::PageLifecycleResult> {
     self.commit_lifecycle_with_native_ack(command, None, Some(fence)).await
   }
   async fn commit_project_page_lifecycle(
@@ -335,7 +338,10 @@ impl DocMetadataStore for SqlxDocStore {
     command: PageLifecycleCommand,
     ack: myoxus_application::workspace::ProjectDocumentAck,
   ) -> AuthResult<PageLifecycleCommit> {
-    self.commit_lifecycle_with_project_ack(command, Some(ack)).await
+    self
+      .commit_lifecycle_with_native_ack(command, Some(ack), None)
+      .await?
+      .into_commit()
   }
 
   async fn page_projection_root_sequence(&self, workspace_id: Uuid) -> AuthResult<i64> {
@@ -490,6 +496,7 @@ impl DocMetadataStore for SqlxDocStore {
   ) -> AuthResult<PageLifecycleRepairCommit> {
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
     Self::lock_page_lifecycle_documents(&mut tx, command.workspace_id, command.doc_id).await?;
+    Self::require_generic_leaf_in_tx(&mut tx, command.doc_id).await?;
     let current =
       Self::read_page_audit_state_in_tx(&mut tx, command.workspace_id, command.doc_id, &command.external_doc_id)
         .await?;
@@ -596,14 +603,31 @@ impl DocMetadataStore for SqlxDocStore {
       .execute(&mut *tx)
       .await
       .map_err(Self::map_db_err)?;
-    } else if current.sql_title.as_deref() != Some(command.title.as_str())
-      || current.sql_trashed != Some(command.is_trashed)
+    }
+
+    let effective_is_trashed = if !command.ensure_sql_metadata
+      && (current.sql_title.as_deref() != Some(command.title.as_str())
+        || current.sql_trashed != Some(command.is_trashed))
     {
-      sqlx::query(
+      // Never resurrect a folder-deleted `overview` document via generic page
+      // lifecycle repair while its `workspace_overview_documents.folder_deleted_at`
+      // binding is still soft-deleted (OverviewReconcilerService owns its lifecycle).
+      sqlx::query_scalar::<_, bool>(
         "UPDATE docs
-         SET title = $3, deleted_at = CASE WHEN $4 THEN $6 ELSE NULL END,
+         SET title = $3,
+             deleted_at = CASE
+               WHEN $4 THEN COALESCE(deleted_at, $6)
+               WHEN doc_kind = 'overview' AND EXISTS (
+                 SELECT 1 FROM workspace_overview_documents wod
+                  WHERE wod.workspace_id = docs.workspace_id
+                    AND wod.doc_id = docs.id
+                    AND wod.folder_deleted_at IS NOT NULL
+               ) THEN deleted_at
+               ELSE NULL
+             END,
              updated_by = $5, updated_at = $6
-         WHERE workspace_id = $1 AND id = $2 AND NOT is_workspace_root",
+         WHERE workspace_id = $1 AND id = $2 AND NOT is_workspace_root
+         RETURNING deleted_at IS NOT NULL",
       )
       .bind(command.workspace_id)
       .bind(command.doc_id)
@@ -611,10 +635,13 @@ impl DocMetadataStore for SqlxDocStore {
       .bind(command.is_trashed)
       .bind(command.actor_user_id)
       .bind(committed_at)
-      .execute(&mut *tx)
+      .fetch_optional(&mut *tx)
       .await
-      .map_err(Self::map_db_err)?;
-    }
+      .map_err(Self::map_db_err)?
+      .unwrap_or(command.is_trashed)
+    } else {
+      command.is_trashed
+    };
 
     let leaf_needs_update = command.ensure_leaf || current.leaf_title.as_deref() != Some(command.title.as_str());
     let leaf = if leaf_needs_update {
@@ -647,7 +674,7 @@ impl DocMetadataStore for SqlxDocStore {
         repaired_doc_kind,
         committed_at,
       )?;
-      if command.is_trashed {
+      if effective_is_trashed {
         let merged = if root_state.is_empty() {
           create.clone()
         } else {
@@ -669,7 +696,7 @@ impl DocMetadataStore for SqlxDocStore {
         &root_state,
         &command.external_doc_id,
         Some(&command.title),
-        Some(command.is_trashed),
+        Some(effective_is_trashed),
         committed_at,
       )?
     };
@@ -817,21 +844,22 @@ impl DocMetadataStore for SqlxDocStore {
     Ok(self.map_doc_row(row))
   }
 
-  #[instrument(skip(self), fields(%workspace_id, %doc_id, %created_by))]
-  async fn create_imported_doc_metadata(
+  #[instrument(skip(self), fields(%workspace_id, %doc_id, %created_by, doc_kind = doc_kind.as_str()))]
+  async fn create_imported_doc_metadata_with_kind(
     &self,
     workspace_id: Uuid,
     doc_id: Uuid,
     title: String,
     created_by: Uuid,
+    doc_kind: myoxus_domain::entities::DocKind,
   ) -> AuthResult<DocModel> {
     let row = sqlx::query(
       r#"
       INSERT INTO docs (
-        id, external_id, workspace_id, title, is_workspace_root,
+        id, external_id, workspace_id, title, is_workspace_root, doc_kind,
         created_by, updated_by
       )
-      SELECT $1, $1::text, $2, $3, false, $4, $4
+      SELECT $1, $1::text, $2, $3, false, $5, $4, $4
       FROM workspaces
       WHERE id = $2 AND lifecycle_state = 'importing' AND deleted_at IS NULL
       ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, updated_by = EXCLUDED.updated_by
@@ -852,6 +880,7 @@ impl DocMetadataStore for SqlxDocStore {
     .bind(workspace_id)
     .bind(title)
     .bind(created_by)
+    .bind(doc_kind.as_str())
     .fetch_optional(&self.pool)
     .await
     .map_err(Self::map_db_err)?
@@ -1088,7 +1117,7 @@ impl DocMetadataStore for SqlxDocStore {
          FROM docs
          WHERE workspace_id = $1 AND public_mode IS NOT NULL
            AND deleted_at IS NULL AND blocked = FALSE
-           AND doc_kind NOT IN ('system', 'internal')
+           AND doc_kind = 'content'
          ORDER BY updated_at DESC"#,
     )
     .bind(workspace_id)

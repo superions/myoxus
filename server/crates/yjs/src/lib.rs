@@ -35,6 +35,7 @@ use std::sync::Arc;
 
 pub mod adapter;
 pub mod annotation;
+pub mod attachment_page;
 pub mod awareness;
 pub mod codec;
 pub mod document_embed;
@@ -54,11 +55,13 @@ pub use native_snapshot::document_to_snapshot;
 pub mod order_key;
 pub use document_restore::{DocumentRestoreError, restore_document_snapshot};
 pub use markdown::{
-  MarkdownDiagnostic, MarkdownDiagnosticCode, MarkdownDocumentReference, MarkdownImportResult, MarkdownLinkResolution,
-  MarkdownLinkTarget, MarkdownResolvedReference, YjsExtractResult, extract_text_from_yjs,
-  extract_text_from_yjs_with_image_filter, extract_text_from_yjs_with_references,
-  extract_text_from_yjs_with_references_and_images, markdown_to_yjs, markdown_to_yjs_with_link_resolver,
-  markdown_to_yjs_with_references,
+  MarkdownDiagnostic, MarkdownDiagnosticCode, MarkdownDocumentReference, MarkdownFootnotePolicy, MarkdownImportResult,
+  MarkdownLinkResolution, MarkdownLinkTarget, MarkdownResolvedAttachment, MarkdownResolvedReference, YjsExtractResult,
+  extract_text_from_yjs, extract_text_from_yjs_with_image_filter, extract_text_from_yjs_with_options,
+  extract_text_from_yjs_with_references, extract_text_from_yjs_with_references_and_images, markdown_to_yjs,
+  markdown_to_yjs_with_link_and_attachment_resolver, markdown_to_yjs_with_link_resolver,
+  markdown_to_yjs_with_references, markdown_to_yjs_with_reserved_blocks,
+  markdown_to_yjs_with_reserved_blocks_and_attachments,
 };
 pub use page_registration::extract_page_title as extract_structural_document_title;
 mod native_document_comparison;
@@ -115,7 +118,8 @@ pub use references::{
   DocumentReferenceExtraction, DocumentReferenceLinkKind, DocumentReferenceOccurrence, NativeReferencePosition,
   NativeReferenceReplacement, NativeReferenceRewrite, NativeReferenceRewriteResult, YjsBlockExtractResult,
   YjsBlockInfo, document_blob_keys, document_blob_keys_from_doc, extract_blocks_from_yjs,
-  extract_document_references_from_yjs, extract_portable_asset_references, resolve_flavour, rewrite_native_references,
+  extract_document_references_from_yjs, extract_portable_asset_references, extract_portable_attachment_names,
+  resolve_flavour, rewrite_native_references,
 };
 pub use resource_rewrite::{
   ImportedAttachment, append_imported_attachments, collect_yjs_resource_values, extract_workspace_collections,
@@ -126,10 +130,12 @@ pub use template_instantiation::{
   NativeTemplateVariable, inspect_native_template, instantiate_native_template,
 };
 pub use workspace_root::{
-  ImportedWorkspacePage, RootLabelReconciliation, RootPageMetadataMutation, RootPageRemoval, RootTagRemoval,
-  TrashEntry, WorkspaceRootMetadata, WorkspaceRootPage, add_pages_to_root_doc, add_pages_to_root_doc_with_kinds,
-  create_imported_workspace_doc, create_initial_workspace_doc, extract_page_trash_state,
-  extract_page_trash_state_from_updates, extract_workspace_root_metadata, project_workspace_tags_in_root_doc,
+  ImportedWorkspacePage, RootLabelReconciliation, RootMetadataProjectionState, RootPageMetadataMutation,
+  RootPageRemoval, RootTagRemoval, TrashEntry, WorkspaceRootMetadata, WorkspaceRootPage, add_pages_to_root_doc,
+  add_pages_to_root_doc_with_kinds, add_pages_to_root_doc_with_kinds_and_overview, create_imported_workspace_doc,
+  create_imported_workspace_doc_with_overview, create_initial_workspace_doc, extract_page_trash_state,
+  extract_page_trash_state_from_updates, extract_root_metadata_projection, extract_workspace_root_metadata,
+  project_workspace_tags_in_root_doc, reconcile_root_doc_kind_and_overview_projection, reconcile_root_overview_doc_id,
   reconcile_root_pages_system_doc_kind, reconcile_workspace_labels_in_root_doc, remove_pages_from_root_doc,
   remove_workspace_tags_from_root_doc, update_document_title, update_root_page_metadata,
 };

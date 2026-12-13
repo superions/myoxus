@@ -101,19 +101,249 @@ impl fmt::Display for MimeValidationMode {
 
 const FALLBACK_MIME: &str = "application/octet-stream";
 
+/// Refine generic container magic-byte detections (`application/zip` and
+/// `text/xml`) into specific Office/ODF/SVG MIME types using bounded
+/// content-only structural inspection.
+///
+/// - Preflights ZIP central-directory entry count via `craft_odf::zip_guard`
+///   before `ZipArchive::new` allocates its index map.
+/// - Requires the exact OOXML main part (`word/document.xml`,
+///   `ppt/presentation.xml`, `xl/workbook.xml`) and separates macro-bearing
+///   archives (`*vbaProject.bin`) into `*.macroEnabled.12` MIME types so
+///   plain ZIPs or macro-enabled `.docm`/`.xlsm`/`.pptm` never masquerade as
+///   macro-free Office documents.
+/// - Never trusts filename extensions to override magic-byte detections.
+fn refine_container_mime(bytes: &[u8], detected: &str) -> String {
+  match detected {
+    "application/zip"
+    | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    | "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    | "application/vnd.oasis.opendocument.text"
+    | "application/vnd.oasis.opendocument.spreadsheet"
+    | "application/vnd.oasis.opendocument.presentation" => {
+      if craft_odf::zip_guard::check(bytes, 20_000).is_err() {
+        return "application/zip".to_string();
+      }
+      if let Ok(mut archive) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) {
+        let mut has_content_types = false;
+        let mut has_word_doc = false;
+        let mut has_ppt_pres = false;
+        let mut has_xl_workbook = false;
+        let mut has_vba_macro = false;
+        let mut has_odf_mimetype = false;
+        for name in archive.file_names().take(20_000).flatten() {
+          let lower = name.as_ref().replace('\\', "/").to_ascii_lowercase();
+          if lower == "[content_types].xml" {
+            has_content_types = true;
+          } else if lower == "word/document.xml" {
+            has_word_doc = true;
+          } else if lower == "ppt/presentation.xml" {
+            has_ppt_pres = true;
+          } else if lower == "xl/workbook.xml" {
+            has_xl_workbook = true;
+          } else if lower == "mimetype" {
+            has_odf_mimetype = true;
+          } else if lower.ends_with("/vbaproject.bin") || lower == "vbaproject.bin" {
+            has_vba_macro = true;
+          }
+        }
+        if has_content_types {
+          if has_word_doc {
+            return if has_vba_macro {
+              "application/vnd.ms-word.document.macroEnabled.12"
+            } else {
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            }
+            .to_string();
+          }
+          if has_ppt_pres {
+            return if has_vba_macro {
+              "application/vnd.ms-powerpoint.presentation.macroEnabled.12"
+            } else {
+              "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            }
+            .to_string();
+          }
+          if has_xl_workbook {
+            return if has_vba_macro {
+              "application/vnd.ms-excel.sheet.macroEnabled.12"
+            } else {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            }
+            .to_string();
+          }
+        }
+        if has_odf_mimetype
+          && let Ok(mut entry) = archive.by_name("mimetype")
+          && entry.size() <= 256
+          && entry.compressed_size() <= 1024
+        {
+          let mut buf = Vec::with_capacity(entry.size() as usize);
+          if std::io::Read::read_to_end(&mut std::io::Read::take(&mut entry, 256), &mut buf).is_ok()
+            && let Ok(text) = std::str::from_utf8(&buf)
+          {
+            match text.trim() {
+              "application/vnd.oasis.opendocument.text" => {
+                return "application/vnd.oasis.opendocument.text".to_string();
+              }
+              "application/vnd.oasis.opendocument.spreadsheet" => {
+                return "application/vnd.oasis.opendocument.spreadsheet".to_string();
+              }
+              "application/vnd.oasis.opendocument.presentation" => {
+                return "application/vnd.oasis.opendocument.presentation".to_string();
+              }
+              _ => {}
+            }
+          }
+        }
+        return "application/zip".to_string();
+      }
+      "application/zip".to_string()
+    }
+    "application/x-ole-storage" | "application/msword" => "application/x-ole-storage".to_string(),
+    "text/xml" => {
+      let prefix_len = bytes.len().min(4096);
+      let prefix = String::from_utf8_lossy(&bytes[..prefix_len]).to_ascii_lowercase();
+      if prefix.contains("<office:document") && prefix.contains("application/vnd.oasis.opendocument.text") {
+        "application/vnd.oasis.opendocument.text-flat-xml".to_string()
+      } else if prefix.contains("<svg") || prefix.contains("http://www.w3.org/2000/svg") {
+        "image/svg+xml".to_string()
+      } else {
+        detected.to_string()
+      }
+    }
+    _ => detected.to_string(),
+  }
+}
+
+/// OLE Compound File Binary (MS-CFB) 8-byte signature.
+const OLE_CFB_MAGIC: &[u8; 8] = &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+
+/// Maximum `EncryptionInfo` header prefix read during MIME classification.
+const MAX_ENCRYPTION_INFO_INSPECT_BYTES: u64 = 64 * 1024;
+
+/// Verify that an OLE CFB container carries both a non-empty `EncryptedPackage`
+/// stream and a structurally valid MS-OFFCRYPTO `EncryptionInfo` stream header
+/// (Standard 2.2/3.2/4.2, Extensible 3.3/4.3, or Agile 4.4 with `<encryption`).
+///
+/// This blocks arbitrary OLE containers that merely add a dummy empty
+/// `EncryptedPackage` stream from spoofing an allowed OOXML MIME type.
+pub fn is_valid_encrypted_ooxml_cfb(bytes: &[u8]) -> bool {
+  if !bytes.starts_with(OLE_CFB_MAGIC) || wordcraft_doc::cfb_guard::check(bytes).is_err() {
+    return false;
+  }
+  let Ok(cfb) = craft_cfb::CompoundFile::open(bytes) else {
+    return false;
+  };
+  is_valid_encrypted_ooxml_in_cfb(&cfb)
+}
+
+fn is_valid_encrypted_ooxml_in_cfb(cfb: &craft_cfb::CompoundFile<'_>) -> bool {
+  if !cfb.has_stream("EncryptedPackage") || !cfb.has_stream("EncryptionInfo") {
+    return false;
+  }
+  // MS-OFFCRYPTO §2.3.4.15: EncryptedPackage begins with an 8-byte unencrypted size.
+  let has_valid_package_size = cfb
+    .find("EncryptedPackage")
+    .ok()
+    .and_then(|id| cfb.entry(id))
+    .is_some_and(|entry| entry.size >= 8);
+  if !has_valid_package_size {
+    return false;
+  }
+  let Ok(info) = cfb.read_path_capped("EncryptionInfo", MAX_ENCRYPTION_INFO_INSPECT_BYTES) else {
+    return false;
+  };
+  if info.len() < 12 {
+    return false;
+  }
+  let version_major = u16::from_le_bytes([info[0], info[1]]);
+  let version_minor = u16::from_le_bytes([info[2], info[3]]);
+  match (version_major, version_minor) {
+    // Agile Encryption (MS-OFFCRYPTO §2.3.4.10): 4.4, flags=0x40, XML `<encryption ...>`
+    (4, 4) => {
+      let flags = u32::from_le_bytes([info[4], info[5], info[6], info[7]]);
+      flags == 0x40
+        && std::str::from_utf8(&info[8..])
+          .ok()
+          .is_some_and(|xml| xml.contains("<encryption"))
+    }
+    // Standard Encryption (§2.3.4.5): 2.2 / 3.2 / 4.2
+    (2..=4, 2) => true,
+    // Extensible Encryption (§2.3.4.7): 3.3 / 4.3
+    (3..=4, 3) => true,
+    _ => false,
+  }
+}
+
+/// Bounded OLE CFB container MIME detection executed *before* `infer::get` so
+/// untrusted CFB files never invoke `infer`'s unbounded `cfb` parser and cannot
+/// spoof MIME types via Root Entry CLSIDs alone.
+fn refine_ole_cfb_mime(bytes: &[u8], file_name: &str) -> String {
+  if wordcraft_doc::cfb_guard::check(bytes).is_err() {
+    return "application/x-ole-storage".to_string();
+  }
+  let Ok(cfb) = craft_cfb::CompoundFile::open(bytes) else {
+    return "application/x-ole-storage".to_string();
+  };
+  if is_valid_encrypted_ooxml_in_cfb(&cfb) {
+    let ext = Path::new(file_name)
+      .extension()
+      .and_then(|e| e.to_str())
+      .map(str::to_ascii_lowercase);
+    return match ext.as_deref() {
+      Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      Some("pptx") => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      _ => "application/x-ole-storage",
+    }
+    .to_string();
+  }
+  if cfb.has_stream("WordDocument") {
+    return "application/msword".to_string();
+  }
+  if cfb.has_stream("Workbook") || cfb.has_stream("Book") {
+    return "application/vnd.ms-excel".to_string();
+  }
+  if cfb.has_stream("PowerPoint Document") {
+    return "application/vnd.ms-powerpoint".to_string();
+  }
+  "application/x-ole-storage".to_string()
+}
+
 /// Detect the MIME type of file content using multiple strategies.
 ///
 /// Strategy priority:
-/// 1. Magic bytes analysis via `infer` (examines file header)
+/// 1. Bounded OLE CFB inspection (prior to `infer` to avoid unbounded CFB FAT parsing
+///    and Root CLSID spoofing) and magic bytes analysis via `infer`
 /// 2. Extension-based guess via `mime_guess`
 /// 3. Declared MIME from the caller
 /// 4. Fallback to `application/octet-stream`
 ///
 /// The `effective_mime` field contains the best available type for policy evaluation.
 pub fn detect_mime(bytes: &[u8], file_name: &str, declared_mime: &str) -> MimeDetectionResult {
-  // Strategy 1: magic bytes
+  // Strategy 1a: bounded OLE CFB detection before `infer::get`
+  if bytes.starts_with(OLE_CFB_MAGIC) {
+    let detected = refine_ole_cfb_mime(bytes, file_name);
+    tracing::trace!(
+      file_name = file_name,
+      detected_mime = %detected,
+      declared_mime = declared_mime,
+      confidence = "magic_bytes",
+      "MIME detected via bounded OLE CFB inspection"
+    );
+    return MimeDetectionResult {
+      declared_mime: declared_mime.to_string(),
+      detected_mime: detected.clone(),
+      effective_mime: detected,
+      confidence: MimeConfidence::MagicBytes,
+    };
+  }
+
+  // Strategy 1b: magic bytes (with bounded content-only container refinement)
   if let Some(kind) = infer::get(bytes) {
-    let detected = kind.mime_type().to_string();
+    let detected = refine_container_mime(bytes, kind.mime_type());
     tracing::trace!(
       file_name = file_name,
       detected_mime = %detected,
@@ -466,5 +696,219 @@ mod tests {
     );
     assert_eq!(MimeValidationMode::parse_mode("warn"), Some(MimeValidationMode::Warn));
     assert_eq!(MimeValidationMode::parse_mode("invalid"), None);
+  }
+
+  #[test]
+  fn detect_refines_ooxml_and_odf_zip_containers_without_extension_spoofing() {
+    use std::io::Write;
+    let build_zip = |entries: &[(&str, &[u8])]| {
+      let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+      let opts = zip::write::SimpleFileOptions::default();
+      for (name, body) in entries {
+        zip.start_file(*name, opts).unwrap();
+        zip.write_all(body).unwrap();
+      }
+      zip.finish().unwrap().into_inner()
+    };
+    let docx = build_zip(&[
+      ("[Content_Types].xml", b"<Types/>"),
+      ("word/document.xml", b"<w:document/>"),
+    ]);
+    assert_eq!(
+      detect_mime(&docx, "spec.docx", "").effective_mime,
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+    let pptx = build_zip(&[
+      ("[Content_Types].xml", b"<Types/>"),
+      ("ppt/presentation.xml", b"<p:presentation/>"),
+    ]);
+    assert_eq!(
+      detect_mime(&pptx, "deck.pptx", "").effective_mime,
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    );
+    let odt = build_zip(&[("mimetype", b"application/vnd.oasis.opendocument.text")]);
+    assert_eq!(
+      detect_mime(&odt, "doc.odt", "").effective_mime,
+      "application/vnd.oasis.opendocument.text"
+    );
+    // Plain ZIP renamed to `.docx` or lacking `word/document.xml` must stay `application/zip`.
+    let fake_docx = build_zip(&[("readme.txt", b"not an office file")]);
+    assert_eq!(
+      detect_mime(&fake_docx, "fake.docx", "").effective_mime,
+      "application/zip"
+    );
+    let loose_word_zip = build_zip(&[("[Content_Types].xml", b"<Types/>"), ("word/other.xml", b"<x/>")]);
+    assert_eq!(
+      detect_mime(&loose_word_zip, "loose.docx", "").effective_mime,
+      "application/zip"
+    );
+    // Macro-enabled `.docm` (both 3-entry and real 4+-entry archives where
+    // `infer::get` returns `.docx` directly) must never classify as macro-free `.docx`.
+    let docm = build_zip(&[
+      ("[Content_Types].xml", b"<Types/>"),
+      ("_rels/.rels", b"<Relationships/>"),
+      ("word/document.xml", b"<w:document/>"),
+      ("word/vbaProject.bin", b"VBA"),
+    ]);
+    assert_eq!(
+      detect_mime(&docm, "macro.docx", "").effective_mime,
+      "application/vnd.ms-word.document.macroEnabled.12"
+    );
+    // Backslash-separated `word\vbaProject.bin` must also classify as macro-enabled.
+    let backslash_docm = build_zip(&[
+      ("[Content_Types].xml", b"<Types/>"),
+      ("word/document.xml", b"<w:document/>"),
+      ("word\\vbaProject.bin", b"VBA"),
+    ]);
+    assert_eq!(
+      detect_mime(&backslash_docm, "macro-bs.docx", "").effective_mime,
+      "application/vnd.ms-word.document.macroEnabled.12"
+    );
+    // Truncated/malformed ZIP with 35-byte `PK\x03\x04...word/` prefix must fail
+    // closed to `application/zip`, never macro-free `.docx`.
+    let mut forged_prefix = b"PK\x03\x04".to_vec();
+    forged_prefix.extend_from_slice(&[0u8; 26]);
+    forged_prefix.extend_from_slice(b"word/document.xml");
+    assert_eq!(
+      detect_mime(&forged_prefix, "forged.docx", "").effective_mime,
+      "application/zip"
+    );
+    // Stored-mimetype ODF container (where `infer::get` returns ODT directly),
+    // forged 77-byte ODF prefix, and stored-mimetype + OOXML vbaProject.bin polyglot:
+    let build_stored_zip = |entries: &[(&str, &[u8])]| {
+      let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+      let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+      for (name, body) in entries {
+        zip.start_file(*name, opts).unwrap();
+        zip.write_all(body).unwrap();
+      }
+      zip.finish().unwrap().into_inner()
+    };
+    let stored_odt = build_stored_zip(&[
+      ("mimetype", b"application/vnd.oasis.opendocument.text"),
+      ("content.xml", b"<office:document-content/>"),
+    ]);
+    assert_eq!(
+      detect_mime(&stored_odt, "real.odt", "").effective_mime,
+      "application/vnd.oasis.opendocument.text"
+    );
+    let mut forged_odf_prefix = vec![0u8; 0x32];
+    forged_odf_prefix[..4].copy_from_slice(b"PK\x03\x04");
+    forged_odf_prefix[0x1E..0x26].copy_from_slice(b"mimetype");
+    forged_odf_prefix.extend_from_slice(b"vnd.oasis.opendocument.text");
+    assert_eq!(
+      detect_mime(&forged_odf_prefix, "forged.odt", "").effective_mime,
+      "application/zip"
+    );
+    let polyglot_docm = build_stored_zip(&[
+      ("mimetype", b"application/vnd.oasis.opendocument.text"),
+      ("[Content_Types].xml", b"<Types/>"),
+      ("word/document.xml", b"<w:document/>"),
+      ("word/vbaProject.bin", b"VBA"),
+    ]);
+    assert_eq!(
+      detect_mime(&polyglot_docm, "polyglot.odt", "").effective_mime,
+      "application/vnd.ms-word.document.macroEnabled.12"
+    );
+    // 4+-entry loose ZIP with `word/` prefix but no `word/document.xml` must stay `application/zip`.
+    let loose_four = build_zip(&[
+      ("[Content_Types].xml", b"<Types/>"),
+      ("_rels/.rels", b"<Relationships/>"),
+      ("word/a.xml", b"<a/>"),
+      ("word/b.xml", b"<b/>"),
+    ]);
+    assert_eq!(
+      detect_mime(&loose_four, "loose4.docx", "").effective_mime,
+      "application/zip"
+    );
+    // XML detection is content-only: arbitrary XML renamed `.svg` stays `text/xml`,
+    // while real SVG XML renamed `.xml` classifies as `image/svg+xml`.
+    assert_eq!(
+      detect_mime(b"<?xml version=\"1.0\"?><root/>", "spoof.svg", "").effective_mime,
+      "text/xml"
+    );
+    assert_eq!(
+      detect_mime(
+        b"<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+        "icon.xml",
+        ""
+      )
+      .effective_mime,
+      "image/svg+xml"
+    );
+    assert_eq!(
+      detect_mime(
+        b"<?xml version=\"1.0\"?><office:document office:mimetype=\"application/vnd.oasis.opendocument.text\"/>",
+        "flat.xml",
+        ""
+      )
+      .effective_mime,
+      "application/vnd.oasis.opendocument.text-flat-xml"
+    );
+  }
+
+  #[test]
+  fn detect_ole_cfb_blocks_spoofed_clsid_and_dummy_encrypted_package_and_scopes_ooxml_extensions() {
+    // 1. Arbitrary OLE CFB container with only an empty `EncryptedPackage` stream
+    //    and no `EncryptionInfo` must stay `application/x-ole-storage`.
+    let dummy_enc = craft_cfb::write_streams(craft_cfb::Version::V3, &[("EncryptedPackage", &[])]).unwrap();
+    assert_eq!(
+      detect_mime(&dummy_enc, "sneaky.docx", "").effective_mime,
+      "application/x-ole-storage"
+    );
+
+    // 2. Spoofed Root Entry Word CLSID without a real `WordDocument` stream must
+    //    stay `application/x-ole-storage` (never trusted via `infer::get`).
+    let mut spoof_builder = craft_cfb::Writer::new(craft_cfb::Version::V3);
+    let word_clsid: [u8; 16] = [
+      0x06, 0x09, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46,
+    ];
+    spoof_builder.set_clsid(craft_cfb::Writer::ROOT, word_clsid);
+    spoof_builder
+      .stream(craft_cfb::Writer::ROOT, "Payload", b"not-word".to_vec())
+      .unwrap();
+    let spoofed_clsid = spoof_builder.finish();
+    assert_eq!(
+      detect_mime(&spoofed_clsid, "spoof.doc", "").effective_mime,
+      "application/x-ole-storage"
+    );
+
+    // 3. Genuine `WordDocument` stream classifies as `application/msword`.
+    let real_doc = craft_cfb::write_streams(craft_cfb::Version::V3, &[("WordDocument", b"word-stream")]).unwrap();
+    assert_eq!(
+      detect_mime(&real_doc, "legacy.doc", "").effective_mime,
+      "application/msword"
+    );
+
+    // 4. Structurally valid Agile encrypted OOXML maps strictly by matching OOXML extension.
+    let mut agile_info = Vec::new();
+    agile_info.extend_from_slice(&4u16.to_le_bytes());
+    agile_info.extend_from_slice(&4u16.to_le_bytes());
+    agile_info.extend_from_slice(&0x40u32.to_le_bytes());
+    agile_info.extend_from_slice(b"<encryption xmlns=\"http://schemas.microsoft.com/office/2006/encryption\"/>");
+    let valid_enc = craft_cfb::write_streams(
+      craft_cfb::Version::V3,
+      &[
+        ("EncryptionInfo", agile_info.as_slice()),
+        ("EncryptedPackage", &[0u8; 24]),
+      ],
+    )
+    .unwrap();
+    assert_eq!(
+      detect_mime(&valid_enc, "secret.docx", "").effective_mime,
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+    assert_eq!(
+      detect_mime(&valid_enc, "secret.pptx", "").effective_mime,
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    );
+    assert_eq!(
+      detect_mime(&valid_enc, "secret.xlsx", "").effective_mime,
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    assert_eq!(
+      detect_mime(&valid_enc, "secret.bin", "").effective_mime,
+      "application/x-ole-storage"
+    );
   }
 }

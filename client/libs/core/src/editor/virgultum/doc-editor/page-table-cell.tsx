@@ -17,7 +17,7 @@ import {
 import { createPortal } from "react-dom";
 import * as Y from "yjs";
 
-import { isSupportedOfficeFile } from "./office-block-insert";
+import { isSupportedSmartDropOfficeFile } from "./office-block-insert";
 import {
   isPairedSpreadsheetPreviewPaste,
   pasteAfterPageBlock,
@@ -794,7 +794,7 @@ export function PageTableCell({
         e.stopPropagation();
         if (
           files.length === 1 &&
-          isSupportedOfficeFile(files[0]) &&
+          isSupportedSmartDropOfficeFile(files[0]) &&
           callbacksRef.current.onSingleOfficeFile?.(files[0], model)
         ) {
           return;

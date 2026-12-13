@@ -487,6 +487,38 @@ impl SqlxGitSyncStore {
             )));
           }
 
+          let source_blob_key: Option<String> = sqlx::query_scalar(
+            "SELECT source_blob_key
+             FROM git_sync_document_bindings
+             WHERE id = $1 AND profile_id = $2 AND NOT tombstone
+             FOR UPDATE",
+          )
+          .bind(binding.binding_id)
+          .bind(source.id)
+          .fetch_optional(&mut *tx)
+          .await
+          .map_err(Self::map_db_err)?
+          .flatten();
+          if let Some(ref key) = source_blob_key {
+            let blob_present: bool = sqlx::query_scalar(
+              "SELECT EXISTS(
+                 SELECT 1 FROM blobs
+                 WHERE workspace_id = $1 AND key = $2 AND deleted_at IS NULL
+               )",
+            )
+            .bind(target.workspace_id)
+            .bind(key)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(Self::map_db_err)?;
+            if !blob_present {
+              return Err(GitSyncStoreError::Validation(format!(
+                "binding {} references source_blob_key '{}' missing from target workspace {}; use detach mode",
+                binding.binding_id, key, target.workspace_id
+              )));
+            }
+          }
+
           let updated = sqlx::query(
             "UPDATE git_sync_document_bindings
              SET profile_id = $2,
@@ -568,6 +600,37 @@ impl SqlxGitSyncStore {
               "binding {} document {} currently belongs to workspace {:?}, not source profile workspace {}; use --mode reassign or --mode detach",
               binding.binding_id, binding.doc_id, binding.document_workspace_id, source.workspace_id
             )));
+          }
+          let source_blob_key: Option<String> = sqlx::query_scalar(
+            "SELECT source_blob_key
+             FROM git_sync_document_bindings
+             WHERE id = $1 AND profile_id = $2 AND NOT tombstone
+             FOR UPDATE",
+          )
+          .bind(binding.binding_id)
+          .bind(source.id)
+          .fetch_optional(&mut *tx)
+          .await
+          .map_err(Self::map_db_err)?
+          .flatten();
+          if let Some(ref key) = source_blob_key {
+            let blob_present: bool = sqlx::query_scalar(
+              "SELECT EXISTS(
+                 SELECT 1 FROM blobs
+                 WHERE workspace_id = $1 AND key = $2 AND deleted_at IS NULL
+               )",
+            )
+            .bind(source.workspace_id)
+            .bind(key)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(Self::map_db_err)?;
+            if !blob_present {
+              return Err(GitSyncStoreError::Validation(format!(
+                "binding {} references source_blob_key '{}' missing from source workspace {}; use detach mode",
+                binding.binding_id, key, source.workspace_id
+              )));
+            }
           }
           let updated = sqlx::query(
             "UPDATE git_sync_document_bindings
@@ -813,7 +876,7 @@ impl SqlxGitSyncStore {
     )
   }
 
-  async fn load_scope_exclusions_in_tx(
+  pub(super) async fn load_scope_exclusions_in_tx(
     conn: &mut PgConnection,
     profile_id: Uuid,
   ) -> GitSyncResult<Vec<GitSyncScopeExclusion>> {
@@ -845,7 +908,7 @@ impl SqlxGitSyncStore {
       .collect()
   }
 
-  async fn assert_profiles_idle_in_tx(conn: &mut PgConnection, profile_ids: &[Uuid]) -> GitSyncResult<()> {
+  pub(super) async fn assert_profiles_idle_in_tx(conn: &mut PgConnection, profile_ids: &[Uuid]) -> GitSyncResult<()> {
     let busy: bool = sqlx::query_scalar(
       "SELECT EXISTS(
          SELECT 1 FROM git_sync_runs
@@ -886,7 +949,7 @@ impl SqlxGitSyncStore {
     Ok(())
   }
 
-  async fn insert_file_scope_exclusion_in_tx(
+  pub(super) async fn insert_file_scope_exclusion_in_tx(
     conn: &mut PgConnection,
     source: &GitSyncProfile,
     repo_path: &RepoPath,

@@ -129,6 +129,7 @@ vi.mock("../../../../desktop/pages/workspace/overview/introduction", () => ({
   WorkspaceIntroduction: () => null,
 }));
 vi.mock("swr", () => ({
+  useSWRConfig: () => ({ mutate: vi.fn() }),
   default: () => ({
     data: {
       workspace: {
@@ -229,7 +230,14 @@ beforeEach(() => {
           moveHere: mocks.moveHere,
           createFolder: mocks.createFolder,
         },
+        allFolderRows$: new LiveData([]),
         isLoading$: new LiveData(false),
+      },
+    },
+    docsService: {
+      docKinds$: () => new LiveData(new Map()),
+      list: {
+        docs$: new LiveData([]),
       },
     },
   };

@@ -27,7 +27,10 @@ pub use ssh_host_keys::{
 };
 pub use store::{
   GitSyncBindingRepairMode, GitSyncBindingRepairPreview, GitSyncBindingRepairReport, GitSyncBindingRepairRequest,
-  GitSyncCandidateProfile, GitSyncMismatchedDocumentBinding, GitSyncMismatchedFileBinding,
-  GitSyncRepairedBindingSummary, GitSyncResult, GitSyncStoreError, PendingGitSyncDispatch, SqlxGitSyncStore,
+  GitSyncCandidateProfile, GitSyncCutoverAction, GitSyncCutoverPreview, GitSyncCutoverReport, GitSyncExcludedBinding,
+  GitSyncMismatchedDocumentBinding, GitSyncMismatchedFileBinding, GitSyncRepairedBindingSummary, GitSyncResult,
+  GitSyncStoreError, NewScopeExclusion, PendingGitSyncDispatch, ResolvedDocumentBindingPatch,
+  ResolvedDocumentBlobWrite, ResolvedDocumentConflictCommit, ResolvedDocumentSnapshotWrite, ResolvedFileConflictCommit,
+  SqlxGitSyncStore,
 };
 pub use token_rotation::GitSyncTokenCredentialCodec;

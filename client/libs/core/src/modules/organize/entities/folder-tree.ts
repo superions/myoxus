@@ -86,6 +86,10 @@ export class FolderTree extends Entity {
     this.folderStore.removeLinksForTarget(type, targetId, targetWorkspaceId);
   }
 
+  setFolderOverviewDocId(folderId: string, overviewDocId: string | null) {
+    this.folderStore.setFolderOverviewDocId(folderId, overviewDocId);
+  }
+
   // get folder by id
   folderNode$(id: string) {
     return LiveData.from(

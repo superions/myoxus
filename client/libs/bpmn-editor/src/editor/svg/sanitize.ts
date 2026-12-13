@@ -92,7 +92,7 @@ function sanitizedSvg(source: string) {
     ],
     RETURN_DOM_FRAGMENT: true,
   });
-  const svg = sanitized.firstElementChild;
+  const svg = sanitized?.firstElementChild;
   if (
     !(svg instanceof SVGElement) ||
     svg.namespaceURI !== "http://www.w3.org/2000/svg" ||

@@ -28,7 +28,10 @@ async fn main() -> Result<(), std::io::Error> {
 
   get_migrator().run(&pool).await.unwrap();
 
-  println!("cargo::rustc-env=DATABASE_URL=sqlite://{db_path}");
+  // SQLx parses the URL scheme before SQLite reads the filename. An
+  // authority ("//") would turn a Windows drive letter into a host and port.
+  let filename = db_path.replace('%', "%25").replace('?', "%3F").replace('#', "%23");
+  println!("cargo::rustc-env=DATABASE_URL=sqlite:{filename}");
 
   Ok(())
 }

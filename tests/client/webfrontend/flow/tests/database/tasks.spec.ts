@@ -630,11 +630,15 @@ test("creates the original Task, edits it across two Projects and preserves clos
         name: blockerField.name,
         exact: true,
       });
+      await expect(picker).toHaveAttribute("aria-busy", "false");
       await picker.click();
       await picker.fill(`${title} · confirmed`);
-      await page
-        .getByRole("option", { name: `${title} · confirmed`, exact: true })
-        .click();
+      const blockerOption = page.getByRole("option", {
+        name: `${title} · confirmed`,
+        exact: true,
+      });
+      await expect(blockerOption).toBeVisible();
+      await blockerOption.click();
       await expect
         .poll(
           async () =>
@@ -2412,14 +2416,20 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
       name: blockerName,
       exact: true,
     });
+    await expect(blocker).toHaveAttribute("aria-busy", "false");
     await blocker.click();
     await blocker.fill(childTitle);
+    const childOption = page.getByRole("option", {
+      name: childTitle,
+      exact: true,
+    });
+    await expect(childOption).toBeVisible();
     const blockedSave = page.waitForResponse(
       (response) =>
         response.request().headers()["x-operation-name"] ===
         "updateDatabaseCellValue",
     );
-    await page.getByRole("option", { name: childTitle, exact: true }).click();
+    await childOption.click();
     expect((await (await blockedSave).json()).errors).toBeUndefined();
     await page.keyboard.press("Escape");
     await expect

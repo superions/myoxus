@@ -11,6 +11,7 @@ const runtime = vi.hoisted(() => {
     initMain: vi.fn(async () => undefined),
     createOnboarding: vi.fn(async () => ({
       isVisible: () => false,
+      isDestroyed: () => false,
       show: runtime.show,
     })),
   };

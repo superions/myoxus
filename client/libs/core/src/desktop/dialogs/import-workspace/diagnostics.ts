@@ -89,6 +89,7 @@ const FORMAT_KEYS: Record<string, I18nKey> = {
   sqlite_doc_storage: "com.myoxus.workspace-import.format.sqlite-doc-storage",
   snapshot_zip: "com.myoxus.workspace-import.format.snapshot-zip",
   obsidian_zip: "com.myoxus.workspace-import.format.obsidian-zip",
+  okf_bundle: "com.myoxus.workspace-import.format.okf-bundle",
 };
 
 const CONFIRMATION_DIAGNOSTIC_CODES = new Set([

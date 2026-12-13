@@ -488,7 +488,18 @@ pub fn markdown_to_yjs_with_link_resolver(
   markdown: &str,
   resolve_link: &dyn Fn(super::MarkdownLinkTarget<'_>) -> super::MarkdownLinkResolution,
 ) -> Result<super::MarkdownImportResult, String> {
-  import_with_reserved_blocks(title, markdown, resolve_link, None)
+  import_with_reserved_blocks(title, markdown, resolve_link, &|_, _| None, None)
+}
+
+/// Convert Markdown with link and standalone-attachment resolvers.
+#[instrument(skip(markdown, title, resolve_link, resolve_attachment))]
+pub fn markdown_to_yjs_with_link_and_attachment_resolver(
+  title: &str,
+  markdown: &str,
+  resolve_link: &dyn Fn(super::MarkdownLinkTarget<'_>) -> super::MarkdownLinkResolution,
+  resolve_attachment: &dyn Fn(&str, &str) -> Option<super::MarkdownResolvedAttachment>,
+) -> Result<super::MarkdownImportResult, String> {
+  import_with_reserved_blocks(title, markdown, resolve_link, resolve_attachment, None)
 }
 
 /// Reuse an operation-reserved body-block namespace in preflight and final import.
@@ -501,13 +512,27 @@ pub fn markdown_to_yjs_with_reserved_blocks(
   import_id: uuid::Uuid,
   resolve_link: &dyn Fn(super::MarkdownLinkTarget<'_>) -> super::MarkdownLinkResolution,
 ) -> Result<super::MarkdownImportResult, String> {
-  import_with_reserved_blocks(title, markdown, resolve_link, Some(import_id))
+  import_with_reserved_blocks(title, markdown, resolve_link, &|_, _| None, Some(import_id))
+}
+
+/// Reuse an operation-reserved body-block namespace while resolving standalone
+/// attachment links to native `myoxus:attachment` blocks.
+#[instrument(skip_all, fields(markdown_bytes = markdown.len()))]
+pub fn markdown_to_yjs_with_reserved_blocks_and_attachments(
+  title: &str,
+  markdown: &str,
+  import_id: uuid::Uuid,
+  resolve_link: &dyn Fn(super::MarkdownLinkTarget<'_>) -> super::MarkdownLinkResolution,
+  resolve_attachment: &dyn Fn(&str, &str) -> Option<super::MarkdownResolvedAttachment>,
+) -> Result<super::MarkdownImportResult, String> {
+  import_with_reserved_blocks(title, markdown, resolve_link, resolve_attachment, Some(import_id))
 }
 
 fn import_with_reserved_blocks(
   title: &str,
   markdown: &str,
   resolve_link: &dyn Fn(super::MarkdownLinkTarget<'_>) -> super::MarkdownLinkResolution,
+  resolve_attachment: &dyn Fn(&str, &str) -> Option<super::MarkdownResolvedAttachment>,
   import_id: Option<uuid::Uuid>,
 ) -> Result<super::MarkdownImportResult, String> {
   use std::borrow::Cow;
@@ -765,6 +790,35 @@ fn import_with_reserved_blocks(
     Some((segment.image_caption.clone().unwrap_or_default(), source.clone()))
   }
 
+  fn parse_standalone_link_segments(segments: &[TextSegment]) -> Option<(String, String)> {
+    let dest_url = segments.first()?.link.as_deref()?;
+    if dest_url.trim().is_empty() {
+      return None;
+    }
+    let mut label = String::new();
+    for segment in segments {
+      if segment.bold
+        || segment.italic
+        || segment.strike
+        || segment.code
+        || segment.background.is_some()
+        || segment.reference.is_some()
+        || segment.annotation.is_some()
+        || segment.latex.is_some()
+        || segment.footnote.is_some()
+        || segment.image_source.is_some()
+        || segment.link.as_deref() != Some(dest_url)
+      {
+        return None;
+      }
+      label.push_str(&segment.text);
+    }
+    if label.trim().is_empty() {
+      return None;
+    }
+    Some((label, dest_url.to_string()))
+  }
+
   let mut builder = YjsDocumentBuilder::new(title);
   if let Some(import_id) = import_id {
     builder.import_id = import_id.simple().to_string();
@@ -833,6 +887,9 @@ fn import_with_reserved_blocks(
   let mut highlight_active = false;
   let mut link_url: Option<String> = None;
   let mut link_reference: Option<super::MarkdownDocumentReference> = None;
+  let mut paragraph_link_count: usize = 0;
+  let mut paragraph_link_title: Option<String> = None;
+  let mut paragraph_had_embed = false;
   let mut image_capture: Option<ImageCapture> = None;
   let mut native_math_count = 0;
   let mut diagnostics: Vec<_> = annotation_source
@@ -1106,6 +1163,9 @@ fn import_with_reserved_blocks(
       }
       Event::Start(Tag::Paragraph) => {
         pending_source_anchor = None;
+        paragraph_link_count = 0;
+        paragraph_link_title = None;
+        paragraph_had_embed = false;
         segments.clear();
       }
       Event::End(TagEnd::Paragraph) => {
@@ -1115,6 +1175,30 @@ fn import_with_reserved_blocks(
             quote.has_own_body = true;
           }
           builder.push_annotation_under(body, parent.as_deref());
+          paragraph_link_count = 0;
+          paragraph_link_title = None;
+          paragraph_had_embed = false;
+          segments.clear();
+          continue;
+        }
+        if quotes.is_empty()
+          && lists.is_empty()
+          && active_definition.is_none()
+          && !paragraph_had_embed
+          && paragraph_link_count == 1
+          && let Some((label, dest_url)) = parse_standalone_link_segments(&segments)
+          && let Some(attachment) = resolve_attachment(&dest_url, paragraph_link_title.as_deref().unwrap_or_default())
+        {
+          let name = if !label.trim().is_empty() {
+            label.trim()
+          } else {
+            attachment.name.as_str()
+          };
+          builder.push_file(&attachment.source_id, name, &attachment.mime, attachment.size);
+          pending_source_anchor = None;
+          paragraph_link_count = 0;
+          paragraph_link_title = None;
+          paragraph_had_embed = false;
           segments.clear();
           continue;
         }
@@ -1127,6 +1211,9 @@ fn import_with_reserved_blocks(
           pending_source_anchor.as_deref(),
         );
         pending_source_anchor = None;
+        paragraph_link_count = 0;
+        paragraph_link_title = None;
+        paragraph_had_embed = false;
         segments.clear();
       }
       Event::Start(Tag::BlockQuote(_)) => {
@@ -1297,7 +1384,13 @@ fn import_with_reserved_blocks(
       Event::End(TagEnd::Emphasis) => italic_active = false,
       Event::Start(Tag::Strikethrough) => strike_active = true,
       Event::End(TagEnd::Strikethrough) => strike_active = false,
-      Event::Start(Tag::Link { dest_url, .. }) => {
+      Event::Start(Tag::Link { dest_url, title, .. }) => {
+        paragraph_link_count += 1;
+        if paragraph_link_count == 1 {
+          paragraph_link_title = Some(title.to_string());
+        } else {
+          paragraph_link_title = None;
+        }
         let destination = dest_url.to_string();
         match resolve_link(super::MarkdownLinkTarget::Url(&destination)) {
           super::MarkdownLinkResolution::Reference(reference) => link_reference = Some(reference),
@@ -1497,6 +1590,7 @@ fn import_with_reserved_blocks(
                 emit_paragraph(&segments, &mut builder, &mut lists, &mut items, &mut quotes, None);
                 // A trailing caret belongs to the final prose fragment, not
                 // the prefix flushed before this native embed.
+                paragraph_had_embed = true;
                 segments.clear();
                 let parent = if let Some(quote) = quotes.last_mut().filter(|quote| quote.item_depth == items.len()) {
                   if quote.last_quote_id.is_none() {

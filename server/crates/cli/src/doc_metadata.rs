@@ -255,6 +255,7 @@ async fn transition(args: TransitionArgs, svc: &Services, json: bool) -> anyhow:
       actor_id: Some(actor_id),
       actor_roles: Vec::new(),
       create_version: args.create_version,
+      audit_actor: None,
     })
     .await
     .map_err(|err| anyhow::anyhow!("transition document status: {err}"))?;

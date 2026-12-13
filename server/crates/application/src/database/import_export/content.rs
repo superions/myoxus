@@ -3,7 +3,6 @@ use super::json::DatabaseSnapshotImportBundle;
 use crate::database::{
   DatabaseImportExportService, DatabaseResult, DatabaseServiceError, ERR_JSON_INVALID, ERR_JSON_MISSING_FILE,
 };
-use crate::doc::DocSpaceKind;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use myoxus_domain::database::*;
 use myoxus_domain::ids::*;
@@ -146,35 +145,27 @@ impl DatabaseImportExportService {
 
     let mut created = Vec::with_capacity(prepared.len());
     for (pending, document_id, rewritten) in prepared {
+      let clean_title = crate::database::editing::rules::clean_title(Some(pending.content.title.clone()));
       if let Err(error) = self
         .doc_service
-        .create_doc(
+        .create_page_from_snapshot_with_doc_kind_at(
           workspace_id,
           document_id,
-          crate::database::editing::rules::clean_title(Some(pending.content.title.clone())),
-          false,
-          actor,
+          Some(actor),
+          myoxus_domain::entities::DocKind::DatabaseRow,
+          Some(clean_title),
+          rewritten,
+          chrono::Utc::now(),
         )
         .await
       {
         self.compensate_snapshot_content_documents(workspace_id, &created).await;
         return Err(DatabaseServiceError::new(
           ERR_JSON_INVALID,
-          format!("failed to create imported content document: {error}"),
+          format!("failed to materialize imported row content document: {error}"),
         ));
       }
       created.push(document_id);
-      if let Err(error) = self
-        .doc_service
-        .push_update_raw(workspace_id, document_id, rewritten, DocSpaceKind::Workspace)
-        .await
-      {
-        self.compensate_snapshot_content_documents(workspace_id, &created).await;
-        return Err(DatabaseServiceError::new(
-          ERR_JSON_INVALID,
-          format!("failed to persist imported content document: {error}"),
-        ));
-      }
       let row = bundle
         .rows
         .iter_mut()
@@ -182,6 +173,7 @@ impl DatabaseImportExportService {
         .find(|row| row.row.id == pending.row_id)
         .expect("pending snapshot content targets an imported Row");
       row.row.content_document_id = Some(document_id);
+      row.row.owns_content_doc = true;
     }
     Ok(created)
   }

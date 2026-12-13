@@ -1,3 +1,5 @@
+import { useState } from "react";
+import type { WorkbookDownload } from "../../../modules/file-export/run-server-xlsx-export";
 import type { RefObject } from "react";
 import { EditorService } from "@myoxus/core/modules/editor";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
@@ -283,3 +285,49 @@ export const useExportPage = (
 
   return onClickHandler;
 };
+
+/** Standalone workbooks have a document identity but no Page editor scope. */
+export function useExportWorkbook(docId: string) {
+  const workspaceId = useService(WorkspaceService).workspace.id;
+  const server = useService(WorkspaceServerService).server;
+  const t = useI18n();
+  const [busy, setBusy] = useState(false);
+  async function download(source: WorkbookDownload) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { runServerXlsxExport } =
+        await import("../../../modules/file-export/run-server-xlsx-export");
+      if (!server) throw new Error("Workbook server unavailable");
+      const { outcome, filename } = await runServerXlsxExport(
+        server.scope.get(FetchService),
+        workspaceId,
+        docId,
+        source,
+      );
+      if (outcome !== "cancelled") {
+        notify.success({
+          title:
+            outcome === "saved"
+              ? t["com.myoxus.workbook.saved"]()
+              : t["com.myoxus.export.word.provided"](),
+          message: filename,
+        });
+      }
+    } catch (error) {
+      const diagnostics =
+        await import("../../../modules/file-export/conversion-diagnostics").catch(
+          () => undefined,
+        );
+      notify.error({
+        title: t["com.myoxus.editor.resource.download-failed"](),
+        message:
+          diagnostics?.workbookDownloadError(error, t) ??
+          t["com.myoxus.workbook.download-error"](),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, download };
+}

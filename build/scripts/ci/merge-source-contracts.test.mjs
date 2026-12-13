@@ -2,7 +2,13 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -40,6 +46,14 @@ function fixture(callback) {
         dependencies: { declared: "1.0.0", "@myoxus/shared": "workspace:*" },
       }),
     );
+    // Manifest edits exercise the same pin check as real source merges.
+    for (const path of [
+      "yarn.lock",
+      "build/scripts/ci/release-dependency-pins.json",
+      "build/scripts/ci/verify-release-dependency-policy.mjs",
+    ]) {
+      write(path, readFileSync(new URL("../../../" + path, import.meta.url)));
+    }
     callback({ root, git, write, commit });
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -204,7 +218,14 @@ test("sparse source checks tolerate documentation moves without fetching omitted
         encoding: "utf8",
         timeout: 5_000,
       });
-    sparseGit(["sparse-checkout", "set", "--no-cone", "*.ts", "*.json"]);
+    sparseGit([
+      "sparse-checkout",
+      "set",
+      "--no-cone",
+      "*.ts",
+      "*.mjs",
+      "*.json",
+    ]);
     sparseGit(["checkout", "--quiet", "--detach", base]);
     sparseGit(["checkout", "--quiet", "--detach", head]);
     sparseGit(["config", "diff.renames", "true"]);

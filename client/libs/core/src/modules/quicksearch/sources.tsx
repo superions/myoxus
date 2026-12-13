@@ -3,6 +3,7 @@
 
 import { i18nTime } from "@myoxus/i18n";
 import {
+  DatabaseTableViewIcon,
   DateTimeIcon,
   EdgelessIcon,
   LinkIcon,
@@ -29,10 +30,13 @@ import {
 } from "../../commands";
 import type { CollectionService } from "../collection";
 import type { WorkspaceDialogService } from "../dialogs";
-import type { DocsService } from "../doc";
+import type { DocsService, ResolvedDocKind } from "../doc";
 import type { DocDisplayMetaService } from "../doc-display-meta";
 import { DocumentCustomPropertiesService } from "../document-custom-properties";
-import type { DocsSearchService } from "../docs-search";
+import type {
+  DocsSearchService,
+  SearchDocDatabaseContext,
+} from "../docs-search";
 import type { GlobalContextService } from "../global-context";
 import { type JournalService, suggestJournalDate } from "../journal";
 import { isLink, resolveLinkToDoc } from "../navigation/utils";
@@ -45,6 +49,7 @@ import {
   type QuickSearchItem,
   type QuickSearchSession,
 } from "./contracts";
+import { databaseRowRoute } from "./impls/database-discovery";
 import { matchQuickSearchText, QuickSearchTagIcon } from "./highlight";
 import type { RecentWorkspaceItemsService } from "./services/recent-workspace-items";
 
@@ -108,6 +113,7 @@ export interface DocSearchHitPayload {
   readonly blockId?: string;
   readonly blockContent?: string;
   readonly query?: string;
+  readonly route?: string;
 }
 export interface WorkspaceLinkQuickSearchPayload {
   readonly docId: string;
@@ -121,11 +127,22 @@ export interface JournalDateQuickSearchPayload {
 }
 interface RawDocHit {
   readonly docId: string;
+  readonly docKind?: ResolvedDocKind;
   readonly title: string;
   readonly score: number;
   readonly blockId?: string;
   readonly blockContent?: string;
   readonly updatedAt?: string;
+  readonly databaseContexts?: SearchDocDatabaseContext[];
+}
+
+function formatDatabaseRowContext(ctx: SearchDocDatabaseContext): string {
+  const dbTitle = ctx.databaseTitle.trim();
+  const rowTitle = ctx.rowTitle.trim();
+  if (dbTitle && rowTitle && rowTitle !== dbTitle) {
+    return `${dbTitle} · ${rowTitle}`;
+  }
+  return dbTitle || rowTitle;
 }
 
 export function isCommandAvailable(
@@ -341,6 +358,9 @@ export class DocsQuickSearchSession
   private readonly instantQuery$ = new LiveData("");
   private readonly activeQuery$ = new LiveData("");
   private readonly hits$ = new LiveData<RawDocHit[]>([]);
+  private readonly docKinds$: LiveData<
+    ReadonlyMap<string, ResolvedDocKind> | undefined
+  > | null;
   private readonly templateStates$: LiveData<
     ReadonlyMap<string, string | undefined> | undefined
   > | null;
@@ -374,8 +394,15 @@ export class DocsQuickSearchSession
     private readonly docDisplayMetaService: DocDisplayMetaService,
   ) {
     super();
+    this.docKinds$ =
+      typeof this.docsService.docKinds$ === "function"
+        ? LiveData.from<ReadonlyMap<string, ResolvedDocKind> | undefined>(
+            this.docsService.docKinds$(),
+            undefined,
+          )
+        : null;
     this.templateStates$ =
-      typeof this.docsService.propertyValues$ === "function"
+      !this.docKinds$ && typeof this.docsService.propertyValues$ === "function"
         ? LiveData.from<ReadonlyMap<string, string | undefined> | undefined>(
             this.docsService.propertyValues$("isTemplate"),
             undefined,
@@ -458,37 +485,68 @@ export class DocsQuickSearchSession
         QuickSearchItem<"docs", DocSearchHitPayload>
       >();
 
+      const docKinds = this.docKinds$ ? get(this.docKinds$) : null;
       const templateStates = this.templateStates$
         ? get(this.templateStates$)
         : null;
-      const isTemplateDoc = (
+      const isAllowedContentDoc = (
         docId: string,
-        doc?: { isTemplate$?: LiveData<boolean> } | null,
+        doc?: {
+          docKind$?: LiveData<ResolvedDocKind>;
+          isTemplate$?: LiveData<boolean>;
+        } | null,
+        allowRemoteUnindexedHit = false,
       ) => {
+        if (this.docKinds$) {
+          if (docKinds === undefined) return false;
+          const kind =
+            docKinds?.get(docId) ??
+            (typeof this.docsService.resolveDocKind === "function"
+              ? this.docsService.resolveDocKind(docId)
+              : undefined);
+          if (kind === "content") return true;
+          if (
+            allowRemoteUnindexedHit &&
+            !doc &&
+            kind === "unknown" &&
+            !useLocalLabel
+          ) {
+            return true;
+          }
+          return false;
+        }
+        if (doc?.docKind$) {
+          return get(doc.docKind$) === "content";
+        }
         if (templateStates) {
-          return (
+          return !(
             templateStates.get(docId) === "true" ||
             doc?.isTemplate$?.value === true
           );
         }
-        return Boolean(doc?.isTemplate$ && get(doc.isTemplate$));
+        return !(doc?.isTemplate$ && get(doc.isTemplate$));
       };
 
       // Instant local fuzzy title & alias matching over workspace docs (0ms latency).
-      // Wait for confirmed template metadata on cloud workspaces so templates,
-      // building blocks, and guides never flash into instant search results.
+      // Enforce the fail-closed `docKind === "content"` allowlist so templates,
+      // guides, overviews, database rows, and system docs never flash into search.
       const customProperties = this.customPropertiesService;
       const aliasesMap = customProperties
         ? get(customProperties.workspaceAliases$)
         : null;
-      const allDocs =
-        this.templateStates$ && templateStates === undefined
-          ? []
-          : this.docsService.list.docs$
-            ? get(this.docsService.list.docs$)
-            : [];
+      const awaitingClassification =
+        (this.docKinds$ && docKinds === undefined) ||
+        (this.templateStates$ && templateStates === undefined);
+      const allDocs = awaitingClassification
+        ? []
+        : this.docsService.list.docs$
+          ? get(this.docsService.list.docs$)
+          : [];
       for (const doc of allDocs) {
-        if ((doc.trash$ && get(doc.trash$)) || isTemplateDoc(doc.id, doc))
+        if (
+          (doc.trash$ && get(doc.trash$)) ||
+          !isAllowedContentDoc(doc.id, doc)
+        )
           continue;
         const meta = this.docDisplayMetaService.getDocDisplayMeta(doc);
         const rawTitle = typeof meta.title === "string" ? meta.title : "";
@@ -540,14 +598,45 @@ export class DocsQuickSearchSession
       for (const hit of hits) {
         const localDoc = get(this.docsService.list.doc$(hit.docId));
         if (localDoc?.trash$ && get(localDoc.trash$)) continue;
-        if (isTemplateDoc(hit.docId, localDoc)) continue;
+        const localResolvedKind = this.docKinds$
+          ? (docKinds?.get(hit.docId) ??
+            (typeof this.docsService.resolveDocKind === "function"
+              ? this.docsService.resolveDocKind(hit.docId)
+              : undefined))
+          : localDoc?.docKind$
+            ? get(localDoc.docKind$)
+            : undefined;
+        const effectiveDocKind = hit.docKind ?? localResolvedKind;
+        const rowContentContext = hit.databaseContexts?.find(
+          (ctx) => ctx.referenceKind === "RowContentDocument",
+        );
+        const isDatabaseRowHit =
+          effectiveDocKind === "database_row" && Boolean(rowContentContext);
+        if (
+          !isDatabaseRowHit &&
+          (effectiveDocKind === "database_row" ||
+            !isAllowedContentDoc(hit.docId, localDoc, true))
+        ) {
+          continue;
+        }
         const meta = localDoc
           ? this.docDisplayMetaService.getDocDisplayMeta(localDoc)
           : null;
         const parsedTime =
           !meta && hit.updatedAt ? Date.parse(hit.updatedAt) : undefined;
         const existing = byDocId.get(hit.docId);
-        const folderPath = folderSubtitleFor(hit.docId);
+        const folderPath = isDatabaseRowHit
+          ? undefined
+          : folderSubtitleFor(hit.docId);
+        const dbContextLabel =
+          isDatabaseRowHit && rowContentContext
+            ? formatDatabaseRowContext(rowContentContext)
+            : undefined;
+        const subTitle = dbContextLabel
+          ? hit.blockContent
+            ? `${dbContextLabel} · ${hit.blockContent}`
+            : dbContextLabel
+          : hit.blockContent || folderPath;
         const title =
           existing &&
           typeof existing.label !== "string" &&
@@ -562,9 +651,11 @@ export class DocsQuickSearchSession
           group: searchGroup,
           label: {
             title,
-            subTitle: hit.blockContent || folderPath,
+            subTitle,
           },
-          icon: meta?.icon ?? PageIcon,
+          icon: isDatabaseRowHit
+            ? DatabaseTableViewIcon
+            : (meta?.icon ?? PageIcon),
           score: existing
             ? Math.max(existing.score ?? 0, hit.score)
             : hit.score,
@@ -578,6 +669,14 @@ export class DocsQuickSearchSession
             blockId: hit.blockId,
             blockContent: hit.blockContent,
             query: activeQuery || effectiveQuery,
+            ...(isDatabaseRowHit && rowContentContext
+              ? {
+                  route: databaseRowRoute(
+                    rowContentContext.databaseId,
+                    rowContentContext.rowId,
+                  ),
+                }
+              : {}),
           },
         });
       }
@@ -633,10 +732,11 @@ export class RecentDocsQuickSearchSession extends QueryBackedQuickSearchSession<
       if (get(this.query$).trim()) return [];
       return this.recentWorkspaceItemsService
         .getRecentDocs()
-        .filter(
-          (doc) =>
-            !get(doc.trash$) && !(doc.isTemplate$ && get(doc.isTemplate$)),
-        )
+        .filter((doc) => {
+          if (get(doc.trash$)) return false;
+          if (doc.docKind$) return get(doc.docKind$) === "content";
+          return !(doc.isTemplate$ && get(doc.isTemplate$));
+        })
         .map((doc) => {
           const meta = this.docDisplayMetaService.getDocDisplayMeta(doc);
           return {
@@ -750,6 +850,14 @@ export class LinksQuickSearchSession extends QueryBackedQuickSearchSession<
         return [];
       const doc = get(this.docsService.list.doc$(resolved.docId));
       if (!doc || get(doc.trash$)) return [];
+      const docKind = doc.docKind$
+        ? get(doc.docKind$)
+        : typeof this.docsService.resolveDocKind === "function"
+          ? this.docsService.resolveDocKind(resolved.docId)
+          : doc.isTemplate$ && get(doc.isTemplate$)
+            ? "template"
+            : "content";
+      if (docKind !== "content") return [];
       const meta = this.docDisplayMetaService.getDocDisplayMeta(doc);
       return [
         {

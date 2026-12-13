@@ -205,31 +205,42 @@ async fn search_docs_are_workspace_scoped_and_ranked() {
   .await
   .expect("seed legacy internal search_content row");
 
-  repo
-    .upsert_search_doc(&SearchDocument {
-      workspace_id: workspace_a,
-      doc_id: doc_template,
-      title: "Rust Vorlage".to_string(),
-      plain_text: "rust template boilerplate signals".to_string(),
-      workspace_tags: Vec::new(),
-      search_vector: None,
-      updated_at: Utc::now(),
-    })
+  for (doc_id, title, body) in [
+    (doc_template, "Rust Vorlage", "rust template boilerplate signals"),
+    (
+      doc_building_block,
+      "Rust Baustein",
+      "rust building block reusable snippet",
+    ),
+  ] {
+    assert!(
+      repo
+        .upsert_search_doc(&SearchDocument {
+          workspace_id: workspace_a,
+          doc_id,
+          title: title.to_string(),
+          plain_text: body.to_string(),
+          workspace_tags: Vec::new(),
+          search_vector: None,
+          updated_at: Utc::now(),
+        })
+        .await
+        .is_err(),
+      "write_search_doc must reject non-searchable template docs"
+    );
+    // Seed a pre-existing stale search_content row to prove read-side search excludes it too.
+    sqlx::query(
+      "INSERT INTO search_content (workspace_id, doc_id, title, plain_text, workspace_tags, search_vector, updated_at)
+       VALUES ($1, $2, $3, $4, '[]'::jsonb, to_tsvector('simple', $3 || ' ' || $4), now())",
+    )
+    .bind(workspace_a)
+    .bind(doc_id)
+    .bind(title)
+    .bind(body)
+    .execute(&pool)
     .await
-    .expect("upsert template doc");
-
-  repo
-    .upsert_search_doc(&SearchDocument {
-      workspace_id: workspace_a,
-      doc_id: doc_building_block,
-      title: "Rust Baustein".to_string(),
-      plain_text: "rust building block reusable snippet".to_string(),
-      workspace_tags: Vec::new(),
-      search_vector: None,
-      updated_at: Utc::now(),
-    })
-    .await
-    .expect("upsert building block doc");
+    .expect("seed stale template search_content row");
+  }
 
   repo
     .upsert_search_doc(&SearchDocument {
@@ -430,7 +441,6 @@ async fn hybrid_search_fuses_fts_only_embedding_only_and_combined_results() {
     (fts_only, "Orchid handbook", "orchid lexical signal"),
     (embedding_only, "Vector handbook", "semantic-only body"),
     (combined, "Orchid vector handbook", "orchid combined signal"),
-    (template_block, "Orchid Baustein", "orchid reusable building block"),
   ] {
     repo
       .upsert_search_doc(&SearchDocument {
@@ -445,6 +455,32 @@ async fn hybrid_search_fuses_fts_only_embedding_only_and_combined_results() {
       .await
       .expect("upsert hybrid search content");
   }
+  assert!(
+    repo
+      .upsert_search_doc(&SearchDocument {
+        workspace_id,
+        doc_id: template_block,
+        title: "Orchid Baustein".to_string(),
+        plain_text: "orchid reusable building block".to_string(),
+        workspace_tags: Vec::new(),
+        search_vector: None,
+        updated_at: Utc::now(),
+      })
+      .await
+      .is_err(),
+    "write_search_doc must reject template_block"
+  );
+  // Seed a stale search_content row directly to prove hybrid search excludes templates at read time.
+  sqlx::query(
+    "INSERT INTO search_content (workspace_id, doc_id, title, plain_text, workspace_tags, search_vector, updated_at)
+     VALUES ($1, $2, 'Orchid Baustein', 'orchid reusable building block', '[]'::jsonb,
+             to_tsvector('simple', 'Orchid Baustein orchid reusable building block'), now())",
+  )
+  .bind(workspace_id)
+  .bind(template_block)
+  .execute(&pool)
+  .await
+  .expect("seed stale template_block search_content row");
 
   let query_embedding = {
     let mut values = vec![0.0_f32; 768];

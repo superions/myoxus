@@ -1,6 +1,10 @@
 fragment WorkspaceImportProjection on WorkspaceImportType {
   id
   status
+  selectedFormat
+  targetMode
+  targetFolderId
+  placementMode
   queuedOperation
   progressStage
   progressCurrent
@@ -27,6 +31,7 @@ fragment WorkspaceImportProjection on WorkspaceImportType {
       databaseIds
       tagIds
       vault
+      okf
     }
     diagnostics {
       code
@@ -58,12 +63,20 @@ mutation createWorkspaceImportUpload(
   $sourceHash: String!
   $parts: [WorkspaceImportPartManifestInput!]!
   $sourceFormat: WorkspaceImportSourceFormatInput
+  $targetMode: WorkspaceImportTargetModeInput
+  $targetWorkspaceId: ID
+  $targetFolderId: String
+  $placementMode: WorkspaceImportPlacementModeInput
 ) {
   createWorkspaceImportUpload(
     sourceSizeBytes: $sourceSizeBytes
     sourceHash: $sourceHash
     parts: $parts
     sourceFormat: $sourceFormat
+    targetMode: $targetMode
+    targetWorkspaceId: $targetWorkspaceId
+    targetFolderId: $targetFolderId
+    placementMode: $placementMode
   ) {
     workspaceImportId
     partSizeBytes

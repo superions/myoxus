@@ -153,7 +153,7 @@ test.describe("Workspace Home dashboard arrangement", () => {
         .getByRole("menuitem", { name, exact: true });
 
     await expect(grid).toBeVisible();
-    await expect(dashlets).toHaveCount(6);
+    await expect(dashlets).toHaveCount(7);
     await expect(
       grid
         .locator('[data-myoxus-ui-role="workspace-home-tasks"]')
@@ -162,9 +162,10 @@ test.describe("Workspace Home dashboard arrangement", () => {
     expect(await order()).toEqual([
       "today",
       "tasks",
+      "favorites",
+      "recently-edited",
       "new-documents",
       "reminders",
-      "recently-edited",
       "activity",
     ]);
     await expect(
@@ -174,16 +175,16 @@ test.describe("Workspace Home dashboard arrangement", () => {
     await page.getByRole("button", { name: /Customi[sz]e/ }).click();
     await expect(
       grid.locator('[data-myoxus-ui-role="drag-handle"]:visible'),
-    ).toHaveCount(6);
+    ).toHaveCount(7);
 
     const activity = grid.locator('[data-dashlet-id="activity"]');
     const activityHandle = activity.locator(
       '[data-myoxus-ui-role="drag-handle"]:visible',
     );
-    const recentlyEdited = grid.locator('[data-dashlet-id="recently-edited"]');
+    const reminders = grid.locator('[data-dashlet-id="reminders"]');
     await activityHandle.scrollIntoViewIfNeeded();
     const sourceBox = await activityHandle.boundingBox();
-    const targetBox = await recentlyEdited.boundingBox();
+    const targetBox = await reminders.boundingBox();
     expect(sourceBox).not.toBeNull();
     expect(targetBox).not.toBeNull();
     await page.mouse.move(
@@ -203,10 +204,11 @@ test.describe("Workspace Home dashboard arrangement", () => {
       .toEqual([
         "today",
         "tasks",
-        "new-documents",
-        "reminders",
-        "activity",
+        "favorites",
         "recently-edited",
+        "new-documents",
+        "activity",
+        "reminders",
       ]);
 
     await activityHandle.focus();
@@ -218,10 +220,11 @@ test.describe("Workspace Home dashboard arrangement", () => {
       .toEqual([
         "today",
         "tasks",
-        "new-documents",
-        "activity",
-        "reminders",
+        "favorites",
         "recently-edited",
+        "activity",
+        "new-documents",
+        "reminders",
       ]);
 
     await activityHandle.focus();
@@ -233,10 +236,11 @@ test.describe("Workspace Home dashboard arrangement", () => {
       .toEqual([
         "today",
         "tasks",
-        "new-documents",
-        "activity",
-        "reminders",
+        "favorites",
         "recently-edited",
+        "activity",
+        "new-documents",
+        "reminders",
       ]);
 
     await activityHandle.press("Enter");
@@ -271,10 +275,11 @@ test.describe("Workspace Home dashboard arrangement", () => {
         orderedDashletIds: [
           "Today",
           "Tasks",
-          "NewDocuments",
-          "Activity",
-          "Reminders",
+          "Favorites",
           "RecentlyEdited",
+          "Activity",
+          "NewDocuments",
+          "Reminders",
         ],
         dashletSizes: expect.arrayContaining([
           { dashletId: "Activity", size: "Wide" },
@@ -289,10 +294,11 @@ test.describe("Workspace Home dashboard arrangement", () => {
       .toEqual([
         "today",
         "tasks",
-        "new-documents",
-        "activity",
-        "reminders",
+        "favorites",
         "recently-edited",
+        "activity",
+        "new-documents",
+        "reminders",
       ]);
     await expect(newDocuments).toHaveAttribute("data-dashlet-size", "compact");
 
@@ -304,9 +310,10 @@ test.describe("Workspace Home dashboard arrangement", () => {
       .toEqual([
         "today",
         "tasks",
+        "favorites",
+        "recently-edited",
         "new-documents",
         "reminders",
-        "recently-edited",
         "activity",
       ]);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
@@ -315,10 +322,11 @@ test.describe("Workspace Home dashboard arrangement", () => {
       .toEqual([
         "today",
         "tasks",
-        "new-documents",
-        "activity",
-        "reminders",
+        "favorites",
         "recently-edited",
+        "activity",
+        "new-documents",
+        "reminders",
       ]);
 
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -493,9 +501,12 @@ test.describe("Workspace Home dashboard arrangement", () => {
     await page.getByTestId("slider-bar-quick-search-button").click();
     const commandInput = page.getByTestId("cmdk-quick-search").locator("input");
     await expect(commandInput).toBeFocused();
-    await commandInput.fill("New page");
+    await commandInput.fill("New doc");
     await expect(
-      page.getByText("New page", { exact: true }).first(),
+      page
+        .getByTestId("cmdk-quick-search")
+        .getByText("New doc", { exact: true })
+        .first(),
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(commandInput).toBeHidden();
@@ -889,6 +900,7 @@ test.describe("Workspace Home dashboard arrangement", () => {
           .toEqual((await canonical()).rows.map((row) => row.rowId));
         for (const role of [
           "workspace-home-today",
+          "workspace-home-favorites",
           "workspace-home-new-documents",
           "workspace-home-reminders",
           "workspace-home-recent-documents",

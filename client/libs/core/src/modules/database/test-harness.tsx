@@ -6,6 +6,7 @@
 import "./test-editor-boundary";
 
 import { SWRConfigProvider } from "@myoxus/core/components/providers/swr-config-provider";
+import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { GuardService } from "@myoxus/core/modules/permissions";
 import { GlobalState } from "@myoxus/core/modules/storage";
@@ -417,6 +418,9 @@ export function renderDatabaseViewHost(
       attempts.set(key, value);
     },
   });
+  const metadataCache = {
+    invalidateIndex: vi.fn() as Mock,
+  };
   const framework = {
     get(token: unknown) {
       if (token === GlobalState) return globalState;
@@ -442,7 +446,8 @@ export function renderDatabaseViewHost(
       if (token === WorkbenchService) return { workbench };
       throw new Error(`Unexpected framework token: ${String(token)}`);
     },
-    getOptional() {
+    getOptional(token: unknown) {
+      if (token === DocumentMetadataCacheService) return metadataCache;
       return undefined;
     },
   } as unknown as FrameworkProvider;
@@ -519,6 +524,7 @@ export function renderDatabaseViewHost(
 
   return {
     gql,
+    metadataCache,
     personalStateAcknowledgements,
     server,
     onActiveViewChange,

@@ -9,6 +9,7 @@ use std::collections::HashSet;
 
 use crate::config::GitSyncPolicyConfig;
 use myoxus_application::git_sync::{HttpsCertificatePolicy, SshHostKeyPolicy};
+use myoxus_domain::git_sync::{GitSyncProfile, OfficeSyncMode, StandaloneFileMode};
 
 /// Effective Git-Sync policy after YAML/ENV defaults and DB overrides.
 #[derive(Debug, Clone)]
@@ -23,9 +24,37 @@ pub struct EffectiveGitSyncPolicy {
   pub ssh_host_key_policy: SshHostKeyPolicy,
   pub https_certificate_policy: HttpsCertificatePolicy,
   pub max_mirror_storage_mb: u64,
+  pub default_office_sync_mode: OfficeSyncMode,
+  pub default_standalone_file_mode: StandaloneFileMode,
+  pub allow_workspace_file_handling_override: bool,
 }
 
 impl EffectiveGitSyncPolicy {
+  /// Resolve the effective Office sync mode for `profile` under the live Admin
+  /// policy. When workspace overrides are locked by Admin policy, the Admin
+  /// default always wins gracefully without invalidating existing profiles.
+  pub fn effective_office_sync_mode(&self, profile: &GitSyncProfile) -> OfficeSyncMode {
+    if self.allow_workspace_file_handling_override {
+      profile.office_sync_mode.unwrap_or(self.default_office_sync_mode)
+    } else {
+      self.default_office_sync_mode
+    }
+  }
+
+  /// Resolve the effective standalone non-Markdown file handling mode for
+  /// `profile` under the live Admin policy. When workspace overrides are locked
+  /// by Admin policy, the Admin default always wins gracefully without
+  /// invalidating existing profiles.
+  pub fn effective_standalone_file_mode(&self, profile: &GitSyncProfile) -> StandaloneFileMode {
+    if self.allow_workspace_file_handling_override {
+      profile
+        .standalone_file_mode
+        .unwrap_or(self.default_standalone_file_mode)
+    } else {
+      self.default_standalone_file_mode
+    }
+  }
+
   pub fn lifecycle_policy(&self) -> myoxus_application::git_sync::GitSyncLifecyclePolicy {
     use myoxus_domain::git_sync::{AuthMethod, SyncDirection};
 
@@ -53,6 +82,7 @@ impl EffectiveGitSyncPolicy {
       allowed_hosts: self.allowed_hosts.clone(),
       auto_sync_allowed: self.auto_sync_allowed,
       webhook_allowed: self.webhook_allowed,
+      allow_workspace_file_handling_override: self.allow_workspace_file_handling_override,
     }
   }
 
@@ -71,6 +101,13 @@ impl EffectiveGitSyncPolicy {
         .is_some_and(|host| self.allowed_hosts.contains(host))
   }
 
+  /// Check whether `profile` violates a blocking Admin policy restriction.
+  ///
+  /// Note: `allow_workspace_file_handling_override = false` is intentionally
+  /// NOT treated as a run-blocking violation — stored workspace overrides
+  /// remain intact in PostgreSQL while [`Self::effective_office_sync_mode`] and
+  /// [`Self::effective_standalone_file_mode`] gracefully enforce the live Admin
+  /// defaults on every sync run.
   pub fn profile_violation(&self, profile: &myoxus_domain::git_sync::GitSyncProfile) -> Option<String> {
     if !self.enabled {
       return Some("Git Sync is disabled by administrator policy".to_string());
@@ -149,6 +186,14 @@ pub fn resolve_git_sync_policy(
   let https_certificate_policy = string("git_sync.https_certificate_policy")
     .and_then(HttpsCertificatePolicy::parse)
     .unwrap_or(static_policy.https_certificate_policy);
+  let default_office_sync_mode = string("git_sync.default_office_sync_mode")
+    .and_then(OfficeSyncMode::from_storage)
+    .unwrap_or(static_policy.default_office_sync_mode);
+  let default_standalone_file_mode = string("git_sync.default_standalone_file_mode")
+    .and_then(StandaloneFileMode::from_storage)
+    .unwrap_or(static_policy.default_standalone_file_mode);
+  let allow_workspace_file_handling_override = bool_value("git_sync.allow_workspace_file_handling_override")
+    .unwrap_or(static_policy.allow_workspace_file_handling_override);
   Ok(EffectiveGitSyncPolicy {
     enabled: bool_value("git_sync.enabled").unwrap_or(static_policy.enabled),
     allowed_directions: list("git_sync.allowed_directions", &static_policy.allowed_directions)
@@ -172,6 +217,9 @@ pub fn resolve_git_sync_policy(
       .get("git_sync.max_mirror_storage_mb")
       .and_then(|value| value.as_u64())
       .unwrap_or(static_policy.max_mirror_storage_mb),
+    default_office_sync_mode,
+    default_standalone_file_mode,
+    allow_workspace_file_handling_override,
   })
 }
 
@@ -205,4 +253,108 @@ pub fn extract_git_repo_host(repo_url: &str) -> Option<String> {
   }
 
   None
+}
+
+#[cfg(test)]
+mod tests {
+  use std::collections::HashMap;
+
+  use chrono::Utc;
+  use myoxus_domain::git_sync::{AuthMethod, SyncDirection, TriggerMode};
+  use uuid::Uuid;
+
+  use super::*;
+
+  fn sample_profile(
+    office_sync_mode: Option<OfficeSyncMode>,
+    standalone_file_mode: Option<StandaloneFileMode>,
+  ) -> GitSyncProfile {
+    let now = Utc::now();
+    GitSyncProfile {
+      id: Uuid::new_v4(),
+      workspace_id: Uuid::new_v4(),
+      owner_id: Uuid::new_v4(),
+      repo_url: "https://git.example.test/team/repo.git".to_string(),
+      branch: "main".to_string(),
+      root_path: "content/".to_string(),
+      manifest_path: ".myoxus-git-sync-manifest.json".to_string(),
+      scope_revision: 0,
+      force_full_projection: false,
+      sync_direction: SyncDirection::Bidirectional,
+      trigger_mode: TriggerMode::Manual,
+      polling_interval_secs: None,
+      cron_expression: None,
+      cron_timezone: None,
+      cron_misfire_policy: None,
+      cron_next_scheduled_at: None,
+      cron_pending_misfire_scheduled_for: None,
+      auth_method: AuthMethod::HttpsToken,
+      credential_id: None,
+      enabled: true,
+      max_mirror_storage_mb: None,
+      office_sync_mode,
+      standalone_file_mode,
+      created_at: now,
+      updated_at: now,
+    }
+  }
+
+  #[test]
+  fn effective_modes_inherit_live_admin_defaults_and_respect_override_lock() {
+    let static_policy = GitSyncPolicyConfig::default();
+    let overrides = HashMap::from([
+      (
+        "git_sync.default_office_sync_mode".to_string(),
+        serde_json::json!("convert_all"),
+      ),
+      (
+        "git_sync.default_standalone_file_mode".to_string(),
+        serde_json::json!("documents_only"),
+      ),
+      (
+        "git_sync.allow_workspace_file_handling_override".to_string(),
+        serde_json::json!(true),
+      ),
+    ]);
+    let policy = resolve_git_sync_policy(&static_policy, &overrides).expect("resolve policy");
+    assert!(policy.lifecycle_policy().allow_workspace_file_handling_override);
+
+    let inheriting = sample_profile(None, None);
+    assert_eq!(
+      policy.effective_office_sync_mode(&inheriting),
+      OfficeSyncMode::ConvertAll
+    );
+    assert_eq!(
+      policy.effective_standalone_file_mode(&inheriting),
+      StandaloneFileMode::DocumentsOnly
+    );
+
+    let overridden = sample_profile(Some(OfficeSyncMode::AttachmentPage), Some(StandaloneFileMode::RawFiles));
+    assert_eq!(
+      policy.effective_office_sync_mode(&overridden),
+      OfficeSyncMode::AttachmentPage
+    );
+    assert_eq!(
+      policy.effective_standalone_file_mode(&overridden),
+      StandaloneFileMode::RawFiles
+    );
+
+    // Flipping override lock off enforces Admin defaults gracefully without failing existing profiles.
+    let mut locked_overrides = overrides;
+    locked_overrides.insert(
+      "git_sync.allow_workspace_file_handling_override".to_string(),
+      serde_json::json!(false),
+    );
+    let locked_policy = resolve_git_sync_policy(&static_policy, &locked_overrides).expect("resolve locked policy");
+    assert!(!locked_policy.lifecycle_policy().allow_workspace_file_handling_override);
+    assert_eq!(locked_policy.profile_violation(&overridden), None);
+    assert_eq!(
+      locked_policy.effective_office_sync_mode(&overridden),
+      OfficeSyncMode::ConvertAll
+    );
+    assert_eq!(
+      locked_policy.effective_standalone_file_mode(&overridden),
+      StandaloneFileMode::DocumentsOnly
+    );
+  }
 }

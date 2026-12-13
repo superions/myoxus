@@ -675,6 +675,7 @@ fn build_database_bundle(
         id: row.target_id,
         database_id: plan.target_id,
         content_document_id: None,
+        owns_content_doc: false,
         row_kind: DatabaseRowKind::Record,
         title: crate::database::definition::rules::validate_title(&row.title)?,
         position: position as i32,

@@ -87,6 +87,32 @@ independently of package labels. Unclassified or changed source requires review;
 regeneration alone does not classify it. Package declarations describe the
 resulting distribution and never choose a file's license.
 
+### Keeping client and editor inventories current
+
+The commit check reads the staged Git blobs. Push, PR and merge checks can
+inspect a different candidate index against a specified base. They verify
+the complete path assignments and recheck source bytes when the file or
+its declaration changes. The public export still verifies every exported
+file independently.
+
+1. Review the origin of added or moved files. Carry retained notices and
+   original blob evidence across renames. For independent Myoxus source,
+   an explicit `SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors`
+   and `SPDX-License-Identifier: AGPL-3.0-or-later` in the header allow
+   the refresh script to record the declaration. For other cases, review
+   the exact entry in `client/REUSE.toml` or `virgultum/provenance/sources.json`
+   and the owning component. An unmarked file needs explicit evidence.
+2. Format the source, stage additions, moves and removals, and run
+   `node build/scripts/release/refresh-source-inventories.mjs` from the root.
+   The refresher reads working files at tracked paths. Finish partial edits
+   to affected inputs first. It also recognizes previously reviewed client
+   grants and outputs of the declared document bundle generator.
+3. Review and stage the resulting changes to `client/REUSE.toml`,
+   `client/provenance/components.json` and
+   `virgultum/provenance/{sources,licenses}.json`. Run
+   `node build/scripts/ci/check-source-inventories.mjs --staged`.
+   A formatting change to an input can invalidate its byte fingerprint.
+
 Client/editor inventory checkpoint: **30 November 2026** — 5,068 exact client paths,
 3,063 Virgultum paths (3,052 in the public projection), 10 editor packages and
 eight embedded editor components. The Server inventory retains the reviewed

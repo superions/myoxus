@@ -15,6 +15,7 @@ query workspaceOverview($id: String!, $folderId: String, $first: Int = 50, $offs
         title
         updatedAt
         canEdit
+        published
       }
       introductionUnavailable
       incomplete
@@ -25,12 +26,10 @@ query workspaceOverview($id: String!, $folderId: String, $first: Int = 50, $offs
 
 fragment workspaceOverviewSettingsFields on WorkspaceOverviewSettingsType {
   revision
-  introduction { workspaceId kind id }
   folderIds
   registerPresentation { ...workspaceOverviewRegisterPresentationFields }
   folders {
     folderId
-    introduction { workspaceId kind id }
     registerPresentation { ...workspaceOverviewRegisterPresentationFields }
   }
 }
@@ -52,6 +51,52 @@ mutation updateWorkspaceOverview($input: UpdateWorkspaceInput!) {
   updateWorkspace(input: $input) {
     id
     overviewSettings { ...workspaceOverviewSettingsFields }
+  }
+}
+
+mutation createOverviewDocument($workspaceId: String!, $folderId: String) {
+  createOverviewDocument(workspaceId: $workspaceId, folderId: $folderId) {
+    overview {
+      resource { workspaceId kind id }
+      title
+      updatedAt
+      canEdit
+      published
+    }
+    published
+    overviewRevision
+  }
+}
+
+mutation deleteOverviewDocument($workspaceId: String!, $folderId: String) {
+  deleteOverviewDocument(workspaceId: $workspaceId, folderId: $folderId) {
+    deleted
+    deletedDocId
+    deletedExternalId
+    overviewRevision
+  }
+}
+
+mutation setOverviewPublication($workspaceId: String!, $folderId: String, $published: Boolean!) {
+  setOverviewPublication(workspaceId: $workspaceId, folderId: $folderId, published: $published) {
+    overview {
+      resource { workspaceId kind id }
+      title
+      updatedAt
+      canEdit
+      published
+    }
+    published
+    overviewRevision
+  }
+}
+
+mutation deleteFolder($workspaceId: String!, $folderId: String!) {
+  deleteFolder(workspaceId: $workspaceId, folderId: $folderId) {
+    deletedIds
+    deletedFolderIds
+    softDeletedOverviewDocIds
+    overviewRevision
   }
 }
 

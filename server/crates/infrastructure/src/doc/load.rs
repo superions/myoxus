@@ -14,6 +14,96 @@ use super::SqlxDocStore;
 
 #[async_trait]
 impl DocLoadStore for SqlxDocStore {
+  #[instrument(skip_all)]
+  async fn workbook_pointer(
+    &self,
+    workspace: Uuid,
+    doc: Uuid,
+    history: Option<i64>,
+  ) -> AuthResult<Option<myoxus_application::xlsx::WorkbookPointer>> {
+    let (head, selected): (Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+      "SELECT w.head_revision_id,CASE WHEN $3::bigint IS NULL THEN w.head_revision_id
+        ELSE h.workbook_revision_id END
+       FROM docs d LEFT JOIN document_workbooks w ON w.doc_id=d.id
+       LEFT JOIN doc_histories h ON h.doc_id=d.id AND h.workspace_id=d.workspace_id AND h.id=$3
+       WHERE d.workspace_id=$1 AND d.id=$2 AND NOT d.blocked AND d.deleted_at IS NULL",
+    )
+    .bind(workspace)
+    .bind(doc)
+    .bind(history)
+    .fetch_optional(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?
+    .ok_or_else(|| AuthError::NotFound("document".into()))?;
+    match (head, selected) {
+      (Some(head_id), Some(revision_id)) => {
+        Ok(Some(myoxus_application::xlsx::WorkbookPointer { head_id, revision_id }))
+      }
+      (None, None) if history.is_none() => Ok(None),
+      _ => Err(AuthError::NotFound("workbook revision".into())),
+    }
+  }
+
+  #[instrument(skip_all)]
+  async fn workbook_import_receipt(
+    &self,
+    workspace: Uuid,
+    actor: Uuid,
+    request: &myoxus_application::xlsx::ImportReceipt,
+  ) -> AuthResult<Option<myoxus_domain::entities::Doc>> {
+    self.import_receipt(&self.pool, workspace, actor, request).await
+  }
+
+  #[instrument(skip_all)]
+  async fn workbook_revision(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    selection: myoxus_application::xlsx::WorkbookSelection,
+  ) -> AuthResult<Option<myoxus_application::xlsx::WorkbookRevision>> {
+    use myoxus_application::xlsx::{MAX_XLSX_BYTES, WorkbookRevision, WorkbookSelection};
+    let history = match selection {
+      WorkbookSelection::History(id) => Some(id),
+      _ => None,
+    };
+    let row = sqlx::query(
+      "SELECT d.title,w.head_revision_id,r.revision_id,r.package,r.package_sha256,r.sheets,r.calculation,r.signed,
+        GREATEST(COALESCE((SELECT last_sequence FROM doc_snapshots WHERE doc_id=d.id),0),
+                 COALESCE((SELECT MAX(sequence) FROM doc_updates WHERE doc_id=d.id),0)) AS sequence
+       FROM docs d JOIN document_workbooks w ON w.doc_id=d.id
+       JOIN workbook_revisions r ON r.doc_id=d.id AND r.revision_id=CASE
+         WHEN $3::bigint IS NOT NULL THEN (SELECT workbook_revision_id FROM doc_histories WHERE id=$3 AND doc_id=d.id AND workspace_id=d.workspace_id)
+         WHEN $4 THEN w.original_revision_id ELSE w.head_revision_id END
+       WHERE d.workspace_id=$1 AND d.id=$2 AND d.deleted_at IS NULL AND NOT d.blocked AND d.doc_kind='content'
+       AND octet_length(r.package) <= $5",
+    )
+    .bind(workspace_id)
+    .bind(doc_id)
+    .bind(history)
+    .bind(matches!(selection, WorkbookSelection::Original))
+    .bind(MAX_XLSX_BYTES as i32)
+    .fetch_optional(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+    let Some(row) = row else { return Ok(None) };
+    let sqlx::types::Json(sheets) = row.try_get("sheets").map_err(Self::map_db_err)?;
+    let sqlx::types::Json(calculation) = row.try_get("calculation").map_err(Self::map_db_err)?;
+    Ok(Some(WorkbookRevision {
+      head_id: row.get("head_revision_id"),
+      revision_id: row.get("revision_id"),
+      sequence: row.get("sequence"),
+      title: row.get("title"),
+      package: row.get::<Vec<u8>, _>("package").into(),
+      sha256: row
+        .get::<Vec<u8>, _>("package_sha256")
+        .try_into()
+        .map_err(|_| AuthError::Storage("invalid workbook digest".into()))?,
+      sheets,
+      calculation,
+      signed: row.get("signed"),
+    }))
+  }
+
   /// Stream snapshot and tail from one repeatable-read database view.
   ///
   /// Compaction replaces the snapshot and deletes covered updates in one

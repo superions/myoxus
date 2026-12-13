@@ -16,7 +16,7 @@
 
 services:
   postgres-test:
-    image: pgvector/pgvector:0.8.7-pg18-trixie
+    image: pgvector/pgvector:pg18
     container_name: myoxus-test-postgres
     command: ["postgres", "-c", "max_connections=500"]
     environment:

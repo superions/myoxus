@@ -18,7 +18,7 @@
     "@virgultum/content": "workspace:*",
     "@virgultum/core": "workspace:*",
     "dayjs": "^1.11.23",
-    "dompurify": "3.5.0",
+    "dompurify": "3.5.1",
     "marked": "^16.3.0",
     "mermaid": "patch:mermaid@npm%3A12.4.0#~/.yarn/patches/mermaid-npm-12.4.0-myoxus.patch",
     "react": "19.3.1",

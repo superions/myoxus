@@ -198,10 +198,15 @@ pub enum PageLifecycleCommand {
   Create {
     workspace_id: Uuid,
     doc_id: Uuid,
-    actor_user_id: Uuid,
+    /// Creator/updater user ID; `None` is permitted only for system-owned
+    /// operations (such as Stage-2 cutover cloning on OU-owned workspaces).
+    actor_user_id: Option<Uuid>,
     title: String,
-    initial_leaf_update: Vec<u8>,
+    initial: super::lifecycle::InitialDocument,
     row_content: Option<RowContentTarget>,
+    /// Explicit technical document kind; when `None`, derived from
+    /// `source_purpose` (`template`/`guide`) or defaults to `content`.
+    doc_kind: Option<DocKind>,
     /// Registry source classification is committed before the page is discoverable.
     source_purpose: Option<crate::template_registry::bundle::TemplatePurpose>,
     committed_at: DateTime<Utc>,
@@ -250,6 +255,7 @@ pub struct PageLifecycleCommit {
   pub attached_row: Option<myoxus_domain::database::DatabaseRowRecord>,
   pub document: Doc,
   pub leaf: Option<PageLifecycleDelta>,
+  pub organizer: Option<PageLifecycleDelta>,
   pub workspace_root: PageLifecycleDelta,
   pub committed_at: DateTime<Utc>,
 }
@@ -270,9 +276,19 @@ pub(crate) struct AutomationPageContent {
 
 /// Replay returns current authorized metadata without fabricated CRDT deltas.
 #[derive(Debug, Clone)]
-pub enum AutomationPageLifecycleResult {
+pub enum PageLifecycleResult {
   Committed(PageLifecycleCommit),
   Replay(Doc),
+}
+
+impl PageLifecycleResult {
+  /// Only operation-aware callers can accept a replay without live deltas.
+  pub fn into_commit(self) -> AuthResult<PageLifecycleCommit> {
+    match self {
+      Self::Committed(commit) => Ok(commit),
+      Self::Replay(_) => Err(AuthError::Storage("unexpected lifecycle replay".into())),
+    }
+  }
 }
 
 /// Raw SQL/leaf/root projection for one page identity.
@@ -568,6 +584,36 @@ pub trait DocUpdateStore: Send + Sync {
 /// Port for a consistent, bounded snapshot plus update-tail read.
 #[async_trait]
 pub trait DocLoadStore: Send + Sync {
+  /// Lightweight editor discovery and revision fencing. Never fetch package bytes here.
+  async fn workbook_pointer(
+    &self,
+    _workspace: Uuid,
+    _doc: Uuid,
+    _history: Option<i64>,
+  ) -> AuthResult<Option<crate::xlsx::WorkbookPointer>> {
+    Err(AuthError::Storage("workbook discovery unavailable".into()))
+  }
+
+  /// Resolve only live workbook identities. A purged or trashed receipt stays occupied.
+  async fn workbook_import_receipt(
+    &self,
+    _workspace: Uuid,
+    _actor: Uuid,
+    _request: &crate::xlsx::ImportReceipt,
+  ) -> AuthResult<Option<Doc>> {
+    Err(AuthError::Storage("workbook receipts unavailable".into()))
+  }
+
+  /// Only the exact selection is readable. Never fall back to another package or a Page snapshot.
+  async fn workbook_revision(
+    &self,
+    _workspace_id: Uuid,
+    _doc_id: Uuid,
+    _selection: crate::xlsx::WorkbookSelection,
+  ) -> AuthResult<Option<crate::xlsx::WorkbookRevision>> {
+    Err(AuthError::Storage("workbook storage unavailable".into()))
+  }
+
   /// Stream one document state in snapshot-then-sequence order.
   ///
   /// Production implementations must hold one consistent database snapshot
@@ -688,7 +734,7 @@ pub trait DocMetadataStore: Send + Sync {
     &self,
     _command: PageLifecycleCommand,
     _fence: myoxus_domain::workspace_automation::AutomationEffectFence,
-  ) -> AuthResult<AutomationPageLifecycleResult> {
+  ) -> AuthResult<PageLifecycleResult> {
     Err(AuthError::Storage("native automation lifecycle unavailable".into()))
   }
   /// Commit one page lifecycle command atomically.
@@ -696,7 +742,7 @@ pub trait DocMetadataStore: Send + Sync {
   /// Implementations lock the workspace root and leaf in deterministic order,
   /// derive deltas from the locked current state and commit metadata plus every
   /// update in one transaction. Reduced test stores fail closed by default.
-  async fn commit_page_lifecycle(&self, _command: PageLifecycleCommand) -> AuthResult<PageLifecycleCommit> {
+  async fn commit_page_lifecycle(&self, _command: PageLifecycleCommand) -> AuthResult<PageLifecycleResult> {
     Err(AuthError::Storage("page lifecycle is not configured".to_string()))
   }
 
@@ -826,6 +872,21 @@ pub trait DocMetadataStore: Send + Sync {
     doc_id: Uuid,
     title: String,
     created_by: Uuid,
+  ) -> AuthResult<Doc> {
+    self
+      .create_imported_doc_metadata_with_kind(workspace_id, doc_id, title, created_by, DocKind::Content)
+      .await
+  }
+
+  /// Idempotently create a page row inside a hidden importing workspace with an
+  /// explicit technical `DocKind` (`Content` or `Overview`).
+  async fn create_imported_doc_metadata_with_kind(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    title: String,
+    created_by: Uuid,
+    _doc_kind: DocKind,
   ) -> AuthResult<Doc> {
     self
       .create_doc_metadata(workspace_id, doc_id, title, false, created_by)

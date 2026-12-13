@@ -31,9 +31,15 @@ pub(super) async fn document(
   let mut insert_id = conflict.id;
   if conflict.resolution == ConflictResolution::Open {
     let existing = sqlx::query(
-      "SELECT *,ROW(binding_id,repo_path,conflict_type,base_content,myoxus_content,git_content)
-      IS NOT DISTINCT FROM ROW($3::uuid,$4::text,$5::text,$6::text,$7::text,$8::text) AS identical
-      FROM git_sync_conflicts WHERE profile_id=$1 AND doc_id=$2 AND resolution='Open' FOR UPDATE",
+      "SELECT c.*,
+              COALESCE((SELECT b.source_format FROM git_sync_document_bindings b WHERE b.id = c.binding_id), 'markdown') AS source_format,
+              ROW(c.binding_id,c.repo_path,c.conflict_type,c.base_content,c.myoxus_content,c.git_content,
+                  c.myoxus_repo_path,c.git_repo_path,c.baseline_repo_path,c.myoxus_hash,c.git_hash)
+              IS NOT DISTINCT FROM
+              ROW($3::uuid,$4::text,$5::text,$6::text,$7::text,$8::text,$9::text,$10::text,$11::text,$12::text,$13::text) AS identical
+       FROM git_sync_conflicts c
+       WHERE c.profile_id=$1 AND c.doc_id=$2 AND c.resolution='Open'
+       FOR UPDATE OF c",
     )
     .bind(conflict.profile_id)
     .bind(conflict.doc_id)
@@ -43,6 +49,11 @@ pub(super) async fn document(
     .bind(&conflict.base_content)
     .bind(&conflict.myoxus_content)
     .bind(&conflict.git_content)
+    .bind(&conflict.myoxus_repo_path)
+    .bind(&conflict.git_repo_path)
+    .bind(&conflict.baseline_repo_path)
+    .bind(&conflict.myoxus_hash)
+    .bind(&conflict.git_hash)
     .fetch_optional(&mut **tx)
     .await
     .map_err(SqlxGitSyncStore::map_db_err)?;
@@ -57,8 +68,12 @@ pub(super) async fn document(
   }
   let row = sqlx::query(
     "INSERT INTO git_sync_conflicts
-    (id,profile_id,binding_id,doc_id,repo_path,conflict_type,resolution,base_content,myoxus_content,git_content)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *",
+     (id,profile_id,binding_id,doc_id,repo_path,conflict_type,resolution,
+      base_content,myoxus_content,git_content,
+      myoxus_repo_path,git_repo_path,baseline_repo_path,myoxus_hash,git_hash)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+     RETURNING *,
+               COALESCE((SELECT b.source_format FROM git_sync_document_bindings b WHERE b.id = git_sync_conflicts.binding_id), 'markdown') AS source_format",
   )
   .bind(insert_id)
   .bind(conflict.profile_id)
@@ -70,6 +85,11 @@ pub(super) async fn document(
   .bind(&conflict.base_content)
   .bind(&conflict.myoxus_content)
   .bind(&conflict.git_content)
+  .bind(&conflict.myoxus_repo_path)
+  .bind(&conflict.git_repo_path)
+  .bind(&conflict.baseline_repo_path)
+  .bind(&conflict.myoxus_hash)
+  .bind(&conflict.git_hash)
   .fetch_one(&mut **tx)
   .await
   .map_err(SqlxGitSyncStore::map_db_err)?;

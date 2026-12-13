@@ -42,7 +42,6 @@ fn build_tool_state(pool: &sqlx::PgPool) -> McpToolState {
     Arc::new(NoopSettingsInvalidation),
     public_repository.clone(),
     doc_service.clone(),
-    None,
   ));
   let document_publication_service = Arc::new(DocumentPublicationService::new(
     permission.clone(),
@@ -58,6 +57,7 @@ fn build_tool_state(pool: &sqlx::PgPool) -> McpToolState {
     )),
     workspace_service,
     workspace_settings_service: Some(workspace_settings_service),
+    workspace_overview_lifecycle: None,
     public_repository: Some(public_repository),
     public_delivery_enabled: true,
     document_publication_service: Some(document_publication_service),

@@ -26,6 +26,7 @@ by editing product tables manually.
 - [Typed copy identities and attachments](#typed-copy-identities-and-attachments)
 - [Contained reference omission](#contained-reference-omission)
 - [Optional Project setup recovery](#optional-project-setup-recovery)
+- [Existing-workspace OKF bundle import recovery](#existing-workspace-okf-bundle-import-recovery)
 
 </details>
 
@@ -561,3 +562,29 @@ receipt JSON. Stop requests preserve the Workspace, its protected Tasks and
 partial results. Wait for terminal Stopped before deliberately starting a new
 setup. A deleted result remains unavailable under the original key and is never
 silently recreated. Completed copies retain subsequent edits.
+
+## Existing-workspace OKF bundle import recovery
+
+Mode (a) OKF v0.3 bundle imports (`target_mode = 'existing_workspace'`,
+`selected_format = 'okf_bundle'`) target an already active workspace or folder
+subtree without altering `workspaces.lifecycle_state` or
+`workspace_memberships`. Live imports are bounded to 2,000 documents and 512 MiB
+of payload so all SQL writes, root `meta.pages` updates, and batched Organizer
+updates execute inside one single PostgreSQL transaction under global lock order
+(`workspace_imports` -> `workspaces`/`workspace_storage_stats` ->
+`workspace_document_first_create_lock_key` if Organizer is missing ->
+`{root, organizer}` ascending UUID).
+
+Deduplicated assets are uploaded off-TX under fresh import-scoped keys before
+the transaction begins and remain absent from the `blobs` catalog until the
+commit succeeds. Every staged blob key is recorded as a durable `asset`
+compensation before writing bytes: if permission re-checks,
+`verify_operation_blob_quota`, or the in-TX non-overwrite overview guard fail,
+PostgreSQL rolls back all product rows atomically and the workspace-import
+compensator deletes only those uncommitted import-scoped objects.
+
+If an import enters `cleanup_required` after an object-storage outage during
+rollback, inspect it with `myoxus-cli workspace import status --import-id <id>`
+and complete cleanup with `myoxus-cli workspace import cleanup --import-id <id>`.
+Never delete live workspace blobs or edit `workspace_overview_documents`
+manually.

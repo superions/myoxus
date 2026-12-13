@@ -925,26 +925,59 @@ impl DatabaseDefinitionRepository for PgDatabaseRepository {
       Self::lock_entity_edit_revision(&mut tx, "workspace_databases", database_id, "database").await?;
     Self::assert_edit_precondition(actual_revision, precondition, "database edit revision")?;
     Self::assert_root_management_admitted(&mut tx, database_id).await?;
-    let result = sqlx::query(
+    let workspace_id: WorkspaceId = sqlx::query_scalar(
       r#"
         UPDATE workspace_databases
         SET deleted_at = now(), deleted_by = $2, updated_by = $2,
             edit_revision = edit_revision + 1, updated_at = now()
         WHERE id = $1 AND deleted_at IS NULL
+        RETURNING workspace_id
       "#,
     )
     .bind(database_id)
     .bind(deleted_by)
-    .execute(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await
-    .map_err(Self::map_sqlx_error)?;
-    if result.rows_affected() != 1 {
-      return Err(RepositoryError::NotFound("active database"));
-    }
+    .map_err(Self::map_sqlx_error)?
+    .ok_or(RepositoryError::NotFound("active database"))?;
     // Whole-Database Trash must invalidate queued Task generations too;
     // restoring the root never resurrects a personal reminder.
     Self::cancel_database_task_reminders(&mut tx, database_id).await?;
     Self::assert_database_workspace(&mut tx, database_id, precondition).await?;
+    // Couple live rows' owned `database_row` documents to the database trash
+    // without acquiring the workspace-root lock; batch `meta.pages[].trash`
+    // asynchronously via outbox.
+    let owned_doc_ids: Vec<Uuid> = sqlx::query_scalar(
+      r#"
+        UPDATE docs d
+        SET deleted_at = COALESCE(d.deleted_at, now()),
+            public_mode = NULL,
+            updated_by = $2,
+            updated_at = now()
+        FROM workspace_database_rows r
+        WHERE r.database_id = $1
+          AND r.deleted_at IS NULL
+          AND r.owns_content_doc
+          AND d.id = r.doc_id
+          AND d.workspace_id = $3
+          AND d.doc_kind = 'database_row'
+        RETURNING d.id
+      "#,
+    )
+    .bind(database_id)
+    .bind(deleted_by)
+    .bind(workspace_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(Self::map_sqlx_error)?;
+    crate::doc::SqlxDocStore::enqueue_root_meta_pages_trash_sync_outbox(
+      &mut tx,
+      workspace_id,
+      &owned_doc_ids,
+      Some(deleted_by),
+    )
+    .await
+    .map_err(|error| RepositoryError::Storage(error.to_string()))?;
     tx.commit().await.map_err(Self::map_sqlx_error)?;
     self
       .get_record_with_lifecycle(database_id, DatabaseLifecycleFilter::Trashed)
@@ -964,23 +997,54 @@ impl DatabaseDefinitionRepository for PgDatabaseRepository {
       Self::lock_entity_edit_revision(&mut tx, "workspace_databases", database_id, "database").await?;
     Self::assert_edit_precondition(actual_revision, precondition, "database edit revision")?;
     Self::assert_root_management_admitted(&mut tx, database_id).await?;
-    let result = sqlx::query(
+    let workspace_id: WorkspaceId = sqlx::query_scalar(
       r#"
         UPDATE workspace_databases
         SET deleted_at = NULL, deleted_by = NULL, updated_by = $2,
             edit_revision = edit_revision + 1, updated_at = now()
         WHERE id = $1 AND deleted_at IS NOT NULL
+        RETURNING workspace_id
       "#,
     )
     .bind(database_id)
     .bind(restored_by)
-    .execute(&mut *tx)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::map_sqlx_error)?
+    .ok_or(RepositoryError::NotFound("trashed database"))?;
+    Self::assert_database_workspace(&mut tx, database_id, precondition).await?;
+    // Restore only owned `database_row` documents whose owning row itself is
+    // not individually trashed (`r.deleted_at IS NULL`).
+    let owned_doc_ids: Vec<Uuid> = sqlx::query_scalar(
+      r#"
+        UPDATE docs d
+        SET deleted_at = NULL,
+            updated_by = $2,
+            updated_at = now()
+        FROM workspace_database_rows r
+        WHERE r.database_id = $1
+          AND r.deleted_at IS NULL
+          AND r.owns_content_doc
+          AND d.id = r.doc_id
+          AND d.workspace_id = $3
+          AND d.doc_kind = 'database_row'
+        RETURNING d.id
+      "#,
+    )
+    .bind(database_id)
+    .bind(restored_by)
+    .bind(workspace_id)
+    .fetch_all(&mut *tx)
     .await
     .map_err(Self::map_sqlx_error)?;
-    if result.rows_affected() != 1 {
-      return Err(RepositoryError::NotFound("trashed database"));
-    }
-    Self::assert_database_workspace(&mut tx, database_id, precondition).await?;
+    crate::doc::SqlxDocStore::enqueue_root_meta_pages_trash_sync_outbox(
+      &mut tx,
+      workspace_id,
+      &owned_doc_ids,
+      Some(restored_by),
+    )
+    .await
+    .map_err(|error| RepositoryError::Storage(error.to_string()))?;
     tx.commit().await.map_err(Self::map_sqlx_error)?;
     self
       .get_record(database_id)
@@ -999,8 +1063,8 @@ impl DatabaseDefinitionRepository for PgDatabaseRepository {
     // Revalidate it before deletion; checking after the DELETE would turn every
     // authorized purge into a false NotFound and roll the transaction back.
     Self::assert_database_workspace(&mut tx, database_id, precondition).await?;
-    let (system_role, trashed): (Option<String>, bool) =
-      sqlx::query_as("SELECT system_role,deleted_at IS NOT NULL FROM workspace_databases WHERE id=$1")
+    let (workspace_id, system_role, trashed): (WorkspaceId, Option<String>, bool) =
+      sqlx::query_as("SELECT workspace_id, system_role, deleted_at IS NOT NULL FROM workspace_databases WHERE id=$1")
         .bind(database_id)
         .fetch_one(&mut *tx)
         .await
@@ -1013,6 +1077,26 @@ impl DatabaseDefinitionRepository for PgDatabaseRepository {
     if !trashed {
       return Err(RepositoryError::NotFound("trashed database"));
     }
+    // Capture exclusively owned `database_row` documents before cascading row
+    // deletion; delete the database/rows FIRST (satisfying deferred FKs and
+    // `myoxus_database_content_guard`), then permanently remove the captured docs.
+    let owned_docs: Vec<(Uuid, String)> = sqlx::query_as(
+      r#"
+        SELECT d.id, d.external_id
+        FROM workspace_database_rows r
+        JOIN docs d ON d.id = r.doc_id
+        WHERE r.database_id = $1
+          AND r.owns_content_doc
+          AND d.workspace_id = $2
+          AND d.doc_kind = 'database_row'
+        ORDER BY d.id
+      "#,
+    )
+    .bind(database_id)
+    .bind(workspace_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(Self::map_sqlx_error)?;
     // This bounded capability cannot authorize isolated schema edits or another
     // aggregate. The locked, already-trashed ordinary root owns its cascade.
     sqlx::query("SELECT set_config('myoxus.database_cleanup_id',$1,true)")
@@ -1036,6 +1120,9 @@ impl DatabaseDefinitionRepository for PgDatabaseRepository {
     if result.rows_affected() == 0 {
       return Err(RepositoryError::NotFound("trashed database"));
     }
+    crate::doc::SqlxDocStore::hard_delete_owned_database_row_docs_in_tx(&mut tx, workspace_id, &owned_docs, None)
+      .await
+      .map_err(|error| RepositoryError::Storage(error.to_string()))?;
     tx.commit().await.map_err(Self::map_sqlx_error)?;
     Ok(())
   }

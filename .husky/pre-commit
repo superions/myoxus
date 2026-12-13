@@ -4,3 +4,14 @@ set -e
 
 # Run patterns sequentially; hide unfinished edits from tasks with whole-file side effects.
 yarn exec lint-staged --concurrent false --hide-unstaged
+
+# Validate the bytes selected for this commit, after formatting has finished.
+# The public source archive omits the private native inputs and .forgejo.
+git cat-file -e HEAD:.forgejo 2>/dev/null || exit 0
+if ! git diff --cached --quiet -- yarn.lock ':(glob)**/package.json' build/scripts/ci/verify-release-dependency-policy.mjs build/scripts/ci/release-dependency-pins.json; then
+  node build/scripts/ci/verify-release-dependency-policy.mjs --check-versions
+fi
+if ! git diff --cached --quiet -- client virgultum yarn.lock server/templates build/scripts/templates/generate-document-bundles.mjs; then
+  node build/scripts/ci/verify-native-dependency-locks.mjs --staged
+  node build/scripts/ci/check-source-inventories.mjs --staged
+fi

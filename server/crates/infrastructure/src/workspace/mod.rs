@@ -381,8 +381,8 @@ impl SqlxWorkspaceStore {
 
     sqlx::query(
       r#"
-      INSERT INTO docs (id, workspace_id, title, is_workspace_root, created_by, updated_by)
-      VALUES ($1, $1, $2, true, $3, $3)
+      INSERT INTO docs (id, workspace_id, title, is_workspace_root, meta, created_by, updated_by)
+      VALUES ($1, $1, $2, true, '{"docKindStage2CutoverVersion": "1"}'::jsonb, $3, $3)
       "#,
     )
     .bind(workspace_id)
@@ -1050,8 +1050,8 @@ impl WorkspaceStore for SqlxWorkspaceStore {
 
     sqlx::query(
       r#"
-      INSERT INTO docs (id, workspace_id, title, is_workspace_root, created_by, updated_by)
-      VALUES ($1, $1, $2, true, $3, $3)
+      INSERT INTO docs (id, workspace_id, title, is_workspace_root, meta, created_by, updated_by)
+      VALUES ($1, $1, $2, true, '{"docKindStage2CutoverVersion": "1"}'::jsonb, $3, $3)
       "#,
     )
     .bind(workspace_id)
@@ -1143,8 +1143,8 @@ impl WorkspaceStore for SqlxWorkspaceStore {
     .ok_or_else(|| AuthError::InvalidInput("workspace import target identity conflicts".to_string()))?;
     sqlx::query(
       r#"
-      INSERT INTO docs (id, workspace_id, title, is_workspace_root, created_by, updated_by)
-      VALUES ($1, $1, $2, true, $3, $3)
+      INSERT INTO docs (id, workspace_id, title, is_workspace_root, meta, created_by, updated_by)
+      VALUES ($1, $1, $2, true, '{"docKindStage2CutoverVersion": "1"}'::jsonb, $3, $3)
       ON CONFLICT (id) DO NOTHING
       "#,
     )
@@ -2285,8 +2285,8 @@ impl WorkspaceStore for SqlxWorkspaceStore {
   async fn init_workspace_root_doc(&self, workspace_id: WorkspaceId, user_id: UserId, data: Vec<u8>) -> AuthResult<()> {
     sqlx::query(
       r#"
-            INSERT INTO docs (id, workspace_id, is_workspace_root, created_by, updated_by)
-            VALUES ($1, $1, true, $2, $2)
+            INSERT INTO docs (id, workspace_id, is_workspace_root, meta, created_by, updated_by)
+            VALUES ($1, $1, true, '{"docKindStage2CutoverVersion": "1"}'::jsonb, $2, $2)
             ON CONFLICT (id) DO NOTHING
             "#,
     )
@@ -2318,6 +2318,12 @@ impl WorkspaceStore for SqlxWorkspaceStore {
         return Ok(());
       }
 
+      let empty_kinds = std::collections::HashMap::new();
+      let stamped = match yjs::reconcile_root_doc_kind_and_overview_projection(&data, &empty_kinds, None) {
+        Ok(delta) if !delta.is_empty() => yjs::merge_updates(vec![data, delta]).map_err(AuthError::Storage)?,
+        _ => data,
+      };
+
       sqlx::query(
         r#"
               INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence)
@@ -2325,7 +2331,7 @@ impl WorkspaceStore for SqlxWorkspaceStore {
               "#,
       )
       .bind(workspace_id)
-      .bind(data)
+      .bind(stamped)
       .execute(&self.pool)
       .await
       .map_err(Self::map_db_err)?;

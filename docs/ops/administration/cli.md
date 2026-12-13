@@ -15,12 +15,13 @@ Use `myoxus-cli <command> --help` for the exhaustive argument reference.
 <details>
 <summary>On this page</summary>
 
+- [Audit log](#audit-log)
 - [Connection](#connection)
 - [Outgoing TLS and backups](#outgoing-tls-and-backups)
 - [Configuration YAML](#configuration-yaml)
 - [Global flags](#global-flags)
-- [Audit log](#audit-log)
 - [User operations](#user-operations)
+- [Sessions](#sessions)
 - [Workspace lifecycle](#workspace-lifecycle)
 - [Doc versions](#doc-versions)
 - [Storage](#storage)
@@ -28,6 +29,7 @@ Use `myoxus-cli <command> --help` for the exhaustive argument reference.
 - [Git-sync](#git-sync)
 - [Organization operations](#organization-operations)
 - [Workspace import and document operations](#workspace-import-and-document-operations)
+- [File-authored Project creation](#file-authored-project-creation)
 - [Automation and queued work](#automation-and-queued-work)
 - [JSON output](#json-output)
 
@@ -521,8 +523,32 @@ myoxus-cli git-sync conflicts <profile-uuid>
 myoxus-cli git-sync conflicts <profile-uuid> --all
 
 # Create or reuse one unfinished Pending/Running run.
-# Valid directions: Bidirectional, MyoxusToGit, GitToMyoxus.
+# --direction is optional and may only repeat the profile's configured direction.
+myoxus-cli git-sync trigger <profile-uuid> --wait --timeout 300
 myoxus-cli git-sync trigger <profile-uuid> --direction MyoxusToGit
+
+# Create or update a profile with file-handling inheritance or explicit overrides
+# (--office-sync-mode: inherit|convert_documents_only|convert_all|attachment_page;
+#  --standalone-file-mode: inherit|attachment_pages|documents_only|raw_files)
+myoxus-cli git-sync create \
+  --workspace <workspace-uuid> \
+  --repo-url https://git.example.test/team/repository.git \
+  --branch main --auth-method HttpsToken \
+  --credential-file /run/secrets/git-sync-credential.json \
+  --office-sync-mode inherit --standalone-file-mode inherit
+myoxus-cli git-sync update <profile-uuid> --office-sync-mode convert_all
+myoxus-cli git-sync update <profile-uuid> --office-sync-mode inherit --standalone-file-mode inherit
+
+# Lifecycle, credentials, schedules, and recovery subcommands
+myoxus-cli git-sync set-credential <profile-uuid> --auth-method HttpsToken --credential-stdin
+myoxus-cli git-sync token-rotation status <profile-uuid>
+myoxus-cli git-sync test --repo-url https://git.example.test/team/repository.git --branch main --auth-method HttpsToken --credential-file /run/secrets/git-sync-credential.json
+myoxus-cli git-sync delete <profile-uuid>              # preview; add --apply after review
+myoxus-cli git-sync schedule-preview --cron "0 2 * * *" --cron-timezone UTC
+myoxus-cli git-sync reconcile <profile-uuid>           # dry-run; add --apply --expected-remote-oid <oid>
+myoxus-cli git-sync bootstrap <profile-uuid>           # dry-run; add --apply --expected-remote-oid <oid> or --resume <attempt-id>
+myoxus-cli git-sync repair-bindings <profile-uuid>     # dry-run; add --apply --mode <reassign|align-workspace|detach> --expected-profile-updated-at <rfc3339> (plus --target-profile <uuid> for reassign)
+myoxus-cli git-sync cutover-excluded-bindings <profile-uuid>
 ```
 
 `git-sync trigger` connects directly to PostgreSQL like the rest of the CLI. It
@@ -534,7 +560,8 @@ responsible for Redis queueing and execution.
 (`partial_session_id`, `partial_status`, `partial_has_more`,
 `partial_total_items`, `partial_processed_items`, `partial_failed_items`) so
 large workspaces limited by `max_docs_per_sync` can be operated without a
-separate Admin UI.
+separate Admin UI. For full lifecycle, credential-file, schedule, and recovery
+procedures, see [Git Sync CLI operations](../integrations/git-sync.md#cli-operations).
 
 ## Organization operations
 
@@ -559,6 +586,12 @@ changes preserve independent global grants. Removal from an inactive OU remains
 supported. Committed capability transitions invalidate the configured cache-role
 Redis namespace and notify API instances through their existing cache bus;
 domain audit uses the trusted system actor.
+
+MCP exposes the same explicit membership operations as
+`organization_unit_member_add`, `organization_unit_member_set_role` and
+`organization_unit_member_remove` with UUID targets, exact `write:organization`,
+current global-Admin authorization and a mandatory replay key. No ingress writes
+a second capability projection.
 
 ## Workspace import and document operations
 
@@ -692,6 +725,23 @@ scan, exact inspection, and one-target repair are grouped under
 PDF, publishing, and backup operations keep their own command groups rather than
 being folded into workspace CRUD.
 
+Document Markdown import/export uses the shared Rust table codec. Exactly one
+header row remains GFM; zero, multiple and absent counts use bounded standard
+HTML table blocks. Headerless tables retain all body rows, basic cell marks,
+links, empty cells, breaks, escaped literal tags and bounded column alignment.
+Fresh import may materialize an absent count as zero. This does not mutate the
+original snapshot or change untouched Public HTML/PDF legacy fallback.
+Complete tables remain successful imports and exports;
+unrelated HTML, active attributes, spans, nested tables and arbitrary CSS fail
+before document writes. For example:
+
+```markdown
+<table><tbody><tr><td><strong>Label</strong></td><td></td></tr><tr><td>first<br>second</td><td>&lt;literal&gt;</td></tr></tbody></table>
+```
+
+Use the existing import/export commands and inspect the native table after
+re-import; no fake header row or proprietary marker is needed.
+
 ## File-authored Project creation
 
 `database assistants --actor-user-id <user> --workspace-id <workspace>` lists
@@ -785,26 +835,3 @@ myoxus-cli --json users list | jq '.[] | .email'
 myoxus-cli --json storage top --n 5
 myoxus-cli --json system status
 ```
-
-MCP exposes the same explicit membership operations as
-`organization_unit_member_add`, `organization_unit_member_set_role` and
-`organization_unit_member_remove` with UUID targets, exact `write:organization`,
-current global-Admin authorization and a mandatory replay key. No ingress writes
-a second capability projection.
-
-Document Markdown import/export uses the shared Rust table codec. Exactly one
-header row remains GFM; zero, multiple and absent counts use bounded standard
-HTML table blocks. Headerless tables retain all body rows, basic cell marks,
-links, empty cells, breaks, escaped literal tags and bounded column alignment.
-Fresh import may materialize an absent count as zero. This does not mutate the
-original snapshot or change untouched Public HTML/PDF legacy fallback.
-Complete tables remain successful imports and exports;
-unrelated HTML, active attributes, spans, nested tables and arbitrary CSS fail
-before document writes. For example:
-
-```markdown
-<table><tbody><tr><td><strong>Label</strong></td><td></td></tr><tr><td>first<br>second</td><td>&lt;literal&gt;</td></tr></tbody></table>
-```
-
-Use the existing import/export commands and inspect the native table after
-re-import; no fake header row or proprietary marker is needed.

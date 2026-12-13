@@ -902,7 +902,7 @@ impl DatabaseViewRepository for PgDatabaseRepository {
   async fn list_rows(&self, database_id: DatabaseId, page: PageRequest) -> RepoResult<Vec<DatabaseRowRecord>> {
     let rows = sqlx::query(
       r#"
-        SELECT r.id, r.database_id, r.doc_id, r.title, r.position,
+        SELECT r.id, r.database_id, r.doc_id, r.owns_content_doc, r.title, r.position,
                r.row_kind, r.created_by, r.updated_by, r.edit_revision, r.created_at, r.updated_at,
                r.deleted_at AS deleted_at
         FROM workspace_database_rows r

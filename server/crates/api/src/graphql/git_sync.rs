@@ -63,6 +63,16 @@ pub struct GitSyncProfileInput {
   /// If null, the global `max_mirror_storage_mb` from server config is used.
   #[graphql(name = "maxMirrorStorageMb")]
   pub max_mirror_storage_mb: Option<i64>,
+  /// Optional workspace override for newly discovered standalone Office files
+  /// (`.docx`, `.odt`, `.pptx`). Omitting or passing `null` inherits the live
+  /// Admin policy default.
+  #[graphql(name = "officeSyncMode")]
+  pub office_sync_mode: Option<GitSyncOfficeSyncModeType>,
+  /// Optional workspace override for newly discovered standalone non-Markdown
+  /// files outside `assets/`. Omitting or passing `null` inherits the live
+  /// Admin policy default.
+  #[graphql(name = "standaloneFileMode")]
+  pub standalone_file_mode: Option<GitSyncStandaloneFileModeType>,
 }
 
 /// Replacement credential used by partial profile updates.
@@ -125,7 +135,8 @@ pub struct GitTokenRotationStatusType {
 }
 
 /// Patch semantics for an existing profile. Omitted fields preserve persisted
-/// values; `null` clears nullable polling/storage limits.
+/// values; `null` clears nullable polling, storage, and file-handling overrides
+/// back to the inherited Admin default.
 #[derive(InputObject)]
 #[graphql(name = "UpdateGitSyncProfileInput")]
 pub struct UpdateGitSyncProfileInput {
@@ -149,6 +160,14 @@ pub struct UpdateGitSyncProfileInput {
   pub enabled: Option<bool>,
   #[graphql(name = "maxMirrorStorageMb")]
   pub max_mirror_storage_mb: MaybeUndefined<i64>,
+  /// `Undefined` preserves the current override, `Null` resets to inherit the
+  /// live Admin default, and `Value(mode)` stores an explicit workspace override.
+  #[graphql(name = "officeSyncMode")]
+  pub office_sync_mode: MaybeUndefined<GitSyncOfficeSyncModeType>,
+  /// `Undefined` preserves the current override, `Null` resets to inherit the
+  /// live Admin default, and `Value(mode)` stores an explicit workspace override.
+  #[graphql(name = "standaloneFileMode")]
+  pub standalone_file_mode: MaybeUndefined<GitSyncStandaloneFileModeType>,
   pub credential: Option<GitSyncCredentialInput>,
 }
 
@@ -301,6 +320,76 @@ pub enum GitSyncConflictResolutionType {
   Dismissed,
 }
 
+/// Strategy governing how newly discovered standalone Office files (`.docx`,
+/// `.odt`, `.pptx`) are imported into Myoxus.
+///
+/// Maps to [`myoxus_domain::git_sync::OfficeSyncMode`].
+#[derive(Enum, Copy, Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[graphql(name = "GitSyncOfficeSyncMode", rename_items = "PascalCase")]
+pub enum GitSyncOfficeSyncModeType {
+  /// Convert `.docx` and `.odt` into editable Myoxus pages; route `.pptx` via standalone file mode.
+  ConvertDocumentsOnly,
+  /// Convert `.docx`, `.odt`, and `.pptx` into editable Myoxus pages and Edgeless presentations.
+  ConvertAll,
+  /// Route all standalone Office files via standalone file mode without converting them.
+  AttachmentPage,
+}
+
+/// Strategy governing how newly discovered standalone non-Markdown files
+/// outside `<root_path>/assets/**` are materialized in Myoxus.
+///
+/// Maps to [`myoxus_domain::git_sync::StandaloneFileMode`].
+#[derive(Enum, Copy, Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[graphql(name = "GitSyncStandaloneFileMode", rename_items = "PascalCase")]
+pub enum GitSyncStandaloneFileModeType {
+  /// Import remaining standalone MIME-admitted files as lossless Attachment Pages.
+  AttachmentPages,
+  /// Import only PDF, Office, spreadsheet, and legacy slide files as Attachment Pages; keep others as raw files.
+  DocumentsOnly,
+  /// Keep all non-converted standalone files in the raw file binding pipeline.
+  RawFiles,
+}
+
+/// Persisted source format of a Git Sync document binding.
+///
+/// Maps to [`myoxus_domain::git_sync::GitSyncSourceFormat`].
+#[derive(Enum, Copy, Clone, Debug, Eq, PartialEq)]
+#[graphql(name = "GitSyncSourceFormat", rename_items = "PascalCase")]
+pub enum GitSyncSourceFormatType {
+  Markdown,
+  Docx,
+  Odt,
+  Pptx,
+  BinaryDocument,
+}
+
+/// Structured diagnostic category recorded per quarantined or warned file item
+/// during a Git Sync run.
+///
+/// Maps to [`myoxus_domain::git_sync::GitSyncFileDiagnosticKind`].
+#[derive(Enum, Copy, Clone, Debug, Eq, PartialEq)]
+#[graphql(name = "GitSyncFileDiagnosticKind", rename_items = "PascalCase")]
+pub enum GitSyncFileDiagnosticKindType {
+  MimeDenied,
+  MimeWarned,
+  PasswordProtected,
+  ConversionFailed,
+  SizeLimitExceeded,
+  AmbiguousFolder,
+}
+
+/// Scrubbed, operator-visible per-file diagnostic recorded on a Git Sync run.
+#[derive(SimpleObject, Clone)]
+#[graphql(name = "GitSyncFileDiagnosticType")]
+pub struct GitSyncFileDiagnosticType {
+  #[graphql(name = "repoPath")]
+  pub repo_path: String,
+  pub kind: GitSyncFileDiagnosticKindType,
+  #[graphql(name = "detectedMime")]
+  pub detected_mime: Option<String>,
+  pub message: String,
+}
+
 // ── Output types ─────────────────────────────────────────────────────────────
 
 /// Git Sync profile configuration for a workspace.
@@ -341,6 +430,18 @@ pub struct GitSyncProfileType {
   /// Per-workspace mirror storage limit in MB (null = use global limit).
   #[graphql(name = "maxMirrorStorageMb")]
   pub max_mirror_storage_mb: Option<i64>,
+  /// Stored workspace override for standalone Office files (`null` = inherit live Admin default).
+  #[graphql(name = "officeSyncMode")]
+  pub office_sync_mode: Option<GitSyncOfficeSyncModeType>,
+  /// Stored workspace override for standalone non-Markdown files (`null` = inherit live Admin default).
+  #[graphql(name = "standaloneFileMode")]
+  pub standalone_file_mode: Option<GitSyncStandaloneFileModeType>,
+  /// Server-resolved effective Office sync mode after live Admin policy inheritance and override locks.
+  #[graphql(name = "effectiveOfficeSyncMode")]
+  pub effective_office_sync_mode: GitSyncOfficeSyncModeType,
+  /// Server-resolved effective standalone file mode after live Admin policy inheritance and override locks.
+  #[graphql(name = "effectiveStandaloneFileMode")]
+  pub effective_standalone_file_mode: GitSyncStandaloneFileModeType,
   #[graphql(name = "createdAt")]
   pub created_at: DateTime<Utc>,
   #[graphql(name = "updatedAt")]
@@ -423,6 +524,20 @@ pub struct GitSyncRunType {
   pub docs_deleted: i32,
   #[graphql(name = "conflictsFound")]
   pub conflicts_found: i32,
+  #[graphql(name = "filesPulled")]
+  pub files_pulled: i32,
+  #[graphql(name = "filesPushed")]
+  pub files_pushed: i32,
+  #[graphql(name = "filesDeleted")]
+  pub files_deleted: i32,
+  #[graphql(name = "filesDenied")]
+  pub files_denied: i32,
+  #[graphql(name = "filesWarned")]
+  pub files_warned: i32,
+  #[graphql(name = "foldersSynced")]
+  pub folders_synced: i32,
+  #[graphql(name = "fileDiagnostics")]
+  pub file_diagnostics: Vec<GitSyncFileDiagnosticType>,
   #[graphql(name = "errorMessage")]
   pub error_message: Option<String>,
   #[graphql(name = "errorClass")]
@@ -457,6 +572,17 @@ pub struct GitSyncConflictObjectType {
   pub myoxus_content: Option<String>,
   #[graphql(name = "gitContent")]
   pub git_content: Option<String>,
+  #[graphql(name = "myoxusRepoPath")]
+  pub myoxus_repo_path: Option<String>,
+  #[graphql(name = "gitRepoPath")]
+  pub git_repo_path: Option<String>,
+  #[graphql(name = "baselineRepoPath")]
+  pub baseline_repo_path: Option<String>,
+  #[graphql(name = "sourceFormat")]
+  pub source_format: GitSyncSourceFormatType,
+  /// Server-authoritative resolution actions allowed for this conflict.
+  #[graphql(name = "allowedResolutions")]
+  pub allowed_resolutions: Vec<GitSyncConflictResolutionType>,
   #[graphql(name = "createdAt")]
   pub created_at: DateTime<Utc>,
 }
@@ -476,6 +602,10 @@ pub struct GitSyncBindingType {
   pub sync_id: String,
   #[graphql(name = "repoPath")]
   pub repo_path: String,
+  #[graphql(name = "sourceFormat")]
+  pub source_format: GitSyncSourceFormatType,
+  #[graphql(name = "baselineRepoPath")]
+  pub baseline_repo_path: Option<String>,
   pub tombstone: bool,
 }
 
@@ -504,6 +634,9 @@ pub struct GitSyncFileConflictType {
   pub myoxus_hash: Option<String>,
   #[graphql(name = "baselineHash")]
   pub baseline_hash: Option<String>,
+  /// Server-authoritative resolution actions allowed for this file conflict.
+  #[graphql(name = "allowedResolutions")]
+  pub allowed_resolutions: Vec<GitSyncConflictResolutionType>,
   #[graphql(name = "createdAt")]
   pub created_at: DateTime<Utc>,
   #[graphql(name = "resolvedAt")]
@@ -780,9 +913,84 @@ pub fn map_resolution_to_domain(r: GitSyncConflictResolutionType) -> domain::Con
   }
 }
 
-/// Convert a domain `GitSyncProfile` to the GraphQL output type.
-pub fn map_profile(p: domain::GitSyncProfile) -> GitSyncProfileType {
-  map_profile_with_expiry(p, None)
+/// Convert a domain `ConflictResolution` into its GraphQL action target (`Open` maps to `None`).
+pub fn map_resolution(r: domain::ConflictResolution) -> Option<GitSyncConflictResolutionType> {
+  match r {
+    domain::ConflictResolution::Open => None,
+    domain::ConflictResolution::MyoxusWins => Some(GitSyncConflictResolutionType::MyoxusWins),
+    domain::ConflictResolution::GitWins => Some(GitSyncConflictResolutionType::GitWins),
+    domain::ConflictResolution::ManualMerge => Some(GitSyncConflictResolutionType::ManualMerge),
+    domain::ConflictResolution::Dismissed => Some(GitSyncConflictResolutionType::Dismissed),
+  }
+}
+
+/// Convert a domain `OfficeSyncMode` to the GraphQL enum.
+pub fn map_office_sync_mode(mode: domain::OfficeSyncMode) -> GitSyncOfficeSyncModeType {
+  match mode {
+    domain::OfficeSyncMode::ConvertDocumentsOnly => GitSyncOfficeSyncModeType::ConvertDocumentsOnly,
+    domain::OfficeSyncMode::ConvertAll => GitSyncOfficeSyncModeType::ConvertAll,
+    domain::OfficeSyncMode::AttachmentPage => GitSyncOfficeSyncModeType::AttachmentPage,
+  }
+}
+
+/// Convert a GraphQL `GitSyncOfficeSyncModeType` to the domain enum.
+pub fn map_office_sync_mode_to_domain(mode: GitSyncOfficeSyncModeType) -> domain::OfficeSyncMode {
+  match mode {
+    GitSyncOfficeSyncModeType::ConvertDocumentsOnly => domain::OfficeSyncMode::ConvertDocumentsOnly,
+    GitSyncOfficeSyncModeType::ConvertAll => domain::OfficeSyncMode::ConvertAll,
+    GitSyncOfficeSyncModeType::AttachmentPage => domain::OfficeSyncMode::AttachmentPage,
+  }
+}
+
+/// Convert a domain `StandaloneFileMode` to the GraphQL enum.
+pub fn map_standalone_file_mode(mode: domain::StandaloneFileMode) -> GitSyncStandaloneFileModeType {
+  match mode {
+    domain::StandaloneFileMode::AttachmentPages => GitSyncStandaloneFileModeType::AttachmentPages,
+    domain::StandaloneFileMode::DocumentsOnly => GitSyncStandaloneFileModeType::DocumentsOnly,
+    domain::StandaloneFileMode::RawFiles => GitSyncStandaloneFileModeType::RawFiles,
+  }
+}
+
+/// Convert a GraphQL `GitSyncStandaloneFileModeType` to the domain enum.
+pub fn map_standalone_file_mode_to_domain(mode: GitSyncStandaloneFileModeType) -> domain::StandaloneFileMode {
+  match mode {
+    GitSyncStandaloneFileModeType::AttachmentPages => domain::StandaloneFileMode::AttachmentPages,
+    GitSyncStandaloneFileModeType::DocumentsOnly => domain::StandaloneFileMode::DocumentsOnly,
+    GitSyncStandaloneFileModeType::RawFiles => domain::StandaloneFileMode::RawFiles,
+  }
+}
+
+/// Convert a domain `GitSyncSourceFormat` to the GraphQL enum.
+pub fn map_source_format(format: domain::GitSyncSourceFormat) -> GitSyncSourceFormatType {
+  match format {
+    domain::GitSyncSourceFormat::Markdown => GitSyncSourceFormatType::Markdown,
+    domain::GitSyncSourceFormat::Docx => GitSyncSourceFormatType::Docx,
+    domain::GitSyncSourceFormat::Odt => GitSyncSourceFormatType::Odt,
+    domain::GitSyncSourceFormat::Pptx => GitSyncSourceFormatType::Pptx,
+    domain::GitSyncSourceFormat::BinaryDocument => GitSyncSourceFormatType::BinaryDocument,
+  }
+}
+
+/// Convert a domain `GitSyncFileDiagnosticKind` to the GraphQL enum.
+pub fn map_file_diagnostic_kind(kind: domain::GitSyncFileDiagnosticKind) -> GitSyncFileDiagnosticKindType {
+  match kind {
+    domain::GitSyncFileDiagnosticKind::MimeDenied => GitSyncFileDiagnosticKindType::MimeDenied,
+    domain::GitSyncFileDiagnosticKind::MimeWarned => GitSyncFileDiagnosticKindType::MimeWarned,
+    domain::GitSyncFileDiagnosticKind::PasswordProtected => GitSyncFileDiagnosticKindType::PasswordProtected,
+    domain::GitSyncFileDiagnosticKind::ConversionFailed => GitSyncFileDiagnosticKindType::ConversionFailed,
+    domain::GitSyncFileDiagnosticKind::SizeLimitExceeded => GitSyncFileDiagnosticKindType::SizeLimitExceeded,
+    domain::GitSyncFileDiagnosticKind::AmbiguousFolder => GitSyncFileDiagnosticKindType::AmbiguousFolder,
+  }
+}
+
+/// Convert a domain `GitSyncFileDiagnostic` to the GraphQL output object.
+pub fn map_file_diagnostic(diag: domain::GitSyncFileDiagnostic) -> GitSyncFileDiagnosticType {
+  GitSyncFileDiagnosticType {
+    repo_path: diag.repo_path,
+    kind: map_file_diagnostic_kind(diag.kind),
+    detected_mime: diag.detected_mime,
+    message: diag.message,
+  }
 }
 
 pub fn map_delete_impact(impact: myoxus_application::git_sync::GitSyncDeleteImpact) -> GitSyncDeleteImpactType {
@@ -796,12 +1004,17 @@ pub fn map_delete_impact(impact: myoxus_application::git_sync::GitSyncDeleteImpa
   }
 }
 
-/// Convert a domain `GitSyncProfile` to the GraphQL output type,
-/// with an optional credential expiry timestamp.
-pub fn map_profile_with_expiry(
+/// Convert a domain `GitSyncProfile` to the GraphQL output type using the live
+/// server [`EffectiveGitSyncPolicy`](crate::git_sync_engine::policy::EffectiveGitSyncPolicy)
+/// so effective file-handling modes stay server-authoritative across Workspace
+/// and Admin reads/mutations.
+pub fn map_profile_with_policy(
   p: domain::GitSyncProfile,
   credential_expires_at: Option<DateTime<Utc>>,
+  policy: &crate::git_sync_engine::policy::EffectiveGitSyncPolicy,
 ) -> GitSyncProfileType {
+  let effective_office_sync_mode = map_office_sync_mode(policy.effective_office_sync_mode(&p));
+  let effective_standalone_file_mode = map_standalone_file_mode(policy.effective_standalone_file_mode(&p));
   GitSyncProfileType {
     id: ID(p.id.to_string()),
     repo_url: p.repo_url,
@@ -820,6 +1033,10 @@ pub fn map_profile_with_expiry(
     auth_method: map_auth_method(p.auth_method),
     enabled: p.enabled,
     max_mirror_storage_mb: p.max_mirror_storage_mb,
+    office_sync_mode: p.office_sync_mode.map(map_office_sync_mode),
+    standalone_file_mode: p.standalone_file_mode.map(map_standalone_file_mode),
+    effective_office_sync_mode,
+    effective_standalone_file_mode,
     created_at: p.created_at,
     updated_at: p.updated_at,
     credential_expires_at,
@@ -846,6 +1063,13 @@ pub fn map_run(r: domain::GitSyncRun) -> GitSyncRunType {
     docs_updated: r.docs_updated,
     docs_deleted: r.docs_deleted,
     conflicts_found: r.conflicts_found,
+    files_pulled: r.files_pulled,
+    files_pushed: r.files_pushed,
+    files_deleted: r.files_deleted,
+    files_denied: r.files_denied,
+    files_warned: r.files_warned,
+    folders_synced: r.folders_synced,
+    file_diagnostics: r.file_diagnostics.into_iter().map(map_file_diagnostic).collect(),
     error_message: r.error_message,
     error_class: r.error_class.map(|value| value.to_string()),
   }
@@ -853,6 +1077,14 @@ pub fn map_run(r: domain::GitSyncRun) -> GitSyncRunType {
 
 /// Convert a domain `GitSyncConflict` to the GraphQL output type.
 pub fn map_conflict(c: domain::GitSyncConflict) -> GitSyncConflictObjectType {
+  let allowed_resolutions = if c.resolution.is_resolved() {
+    Vec::new()
+  } else {
+    domain::allowed_resolutions_for_conflict(c.source_format, c.conflict_type)
+      .into_iter()
+      .filter_map(map_resolution)
+      .collect()
+  };
   GitSyncConflictObjectType {
     id: ID(c.id.to_string()),
     repo_path: c.repo_path,
@@ -860,6 +1092,11 @@ pub fn map_conflict(c: domain::GitSyncConflict) -> GitSyncConflictObjectType {
     resolution: c.resolution.to_string(),
     myoxus_content: c.myoxus_content,
     git_content: c.git_content,
+    myoxus_repo_path: c.myoxus_repo_path,
+    git_repo_path: c.git_repo_path,
+    baseline_repo_path: c.baseline_repo_path,
+    source_format: map_source_format(c.source_format),
+    allowed_resolutions,
     created_at: c.created_at,
   }
 }
@@ -871,12 +1108,22 @@ pub fn map_binding(b: domain::GitSyncBinding) -> GitSyncBindingType {
     doc_id: b.doc_id.to_string(),
     sync_id: b.sync_id.to_string(),
     repo_path: b.repo_path,
+    source_format: map_source_format(b.source_format),
+    baseline_repo_path: b.baseline_repo_path,
     tombstone: b.tombstone,
   }
 }
 
 /// Convert a domain `GitSyncFileConflict` to the GraphQL output type.
 pub fn map_file_conflict(c: domain::GitSyncFileConflict) -> GitSyncFileConflictType {
+  let allowed_resolutions = if c.resolution.is_resolved() {
+    Vec::new()
+  } else {
+    domain::allowed_file_conflict_resolutions()
+      .into_iter()
+      .filter_map(map_resolution)
+      .collect()
+  };
   GitSyncFileConflictType {
     id: ID(c.id.to_string()),
     run_id: ID(c.run_id.to_string()),
@@ -888,6 +1135,7 @@ pub fn map_file_conflict(c: domain::GitSyncFileConflict) -> GitSyncFileConflictT
     git_hash: c.git_hash,
     myoxus_hash: c.myoxus_hash,
     baseline_hash: c.baseline_hash,
+    allowed_resolutions,
     created_at: c.created_at,
     resolved_at: c.resolved_at,
     resolved_by: c.resolved_by.map(|id| id.to_string()),

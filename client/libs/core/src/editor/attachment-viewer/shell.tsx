@@ -4,6 +4,7 @@
 import { NavigateContext } from "@myoxus/core/components/hooks/use-navigate-helper";
 import { useSystemOnline } from "@myoxus/core/components/hooks/use-system-online";
 import { showDocxImportNotification } from "@myoxus/core/desktop/dialogs/import/docx-result";
+import { showPptxImportNotification } from "@myoxus/core/desktop/dialogs/import/pptx-result";
 import { DocsService } from "@myoxus/core/modules/doc/services/docs";
 import { PeekViewService } from "@myoxus/core/modules/peek-view";
 import { GuardService } from "@myoxus/core/modules/permissions";
@@ -52,7 +53,9 @@ import {
 
 import {
   normalizeOfficeFilename,
+  normalizePresentationFilename,
   officeFileFormatBadge,
+  presentationFileFormatBadge,
 } from "../virgultum/doc-editor/office-block-insert";
 import {
   classifyAttachment,
@@ -62,6 +65,7 @@ import {
 } from "./attachment-actions";
 import type { AttachmentViewerProps } from "./contracts";
 import { OfficeAttachmentPreview } from "./office/office-preview";
+import { PresentationAttachmentPreview } from "./office/presentation-preview";
 import { PDFViewer } from "./pdf/viewer";
 import {
   AttachmentPreviewErrorBoundary,
@@ -82,12 +86,21 @@ export interface AttachmentHeaderProps {
   readonly unlockedPasswordRef?: MutableRefObject<UnlockedOfficePassword | null>;
 }
 
+/**
+ * One-click server conversion CTA for Office documents (`convertBlobToDoc`) and
+ * PowerPoint decks (`convertPptxBlobToDoc`). Fails closed while offline,
+ * uploading, missing `Workspace_CreateDoc` permission, or lacking a server blob
+ * ID, and consumes/clears `unlockedPasswordRef` on conversion dispatch (while
+ * `useAttachmentHeaderState` clears it on close, unmount, or attachment change).
+ */
 function useOfficeConvertAction(
   model: AttachmentBlockModel,
   unlockedPasswordRef?: MutableRefObject<UnlockedOfficePassword | null>,
 ) {
   const t = useI18n();
-  const isOffice = classifyAttachment(model) === "office";
+  const kind = classifyAttachment(model);
+  const isPresentation = kind === "presentation";
+  const isConvertible = kind === "office" || isPresentation;
   const workspace = useServiceOptional(WorkspaceService)?.workspace;
   const workspaceServer = useServiceOptional(WorkspaceServerService);
   const server = useLiveData(workspaceServer?.server$);
@@ -112,12 +125,12 @@ function useOfficeConvertAction(
   );
   const canCreateDoc = useLiveData(canCreateDoc$);
   useEffect(() => {
-    if (isOffice && online && guardService) {
+    if (isConvertible && online && guardService) {
       guardService.revalidateWorkspacePermissionIfMissing?.(
         "Workspace_CreateDoc",
       );
     }
-  }, [guardService, isOffice, online]);
+  }, [guardService, isConvertible, online]);
 
   const sourceId$ = useMemo(
     () =>
@@ -134,9 +147,11 @@ function useOfficeConvertAction(
   const liveName = useLiveData(name$);
   const sourceId = liveSourceId ?? model.props?.sourceId;
   const filename = liveName ?? model.props?.name ?? "";
-  const formatBadge = isOffice
-    ? officeFileFormatBadge(filename, model.props?.type)
-    : null;
+  const formatBadge = isPresentation
+    ? presentationFileFormatBadge(filename, model.props?.type)
+    : kind === "office"
+      ? officeFileFormatBadge(filename, model.props?.type)
+      : null;
 
   const [blobSync, setBlobSync] = useState<{
     readonly model: AttachmentBlockModel;
@@ -197,12 +212,14 @@ function useOfficeConvertAction(
   }, [model, sourceId]);
 
   const disabledReason = useMemo(() => {
-    if (!isOffice) return null;
+    if (!isConvertible) return null;
     if (!sourceId || !blobStateReady || blobUploading) {
       return t["com.myoxus.office.convert-to-page.uploading"]();
     }
     if (!online || workspace?.flavour === "local" || !server) {
-      return t["com.myoxus.import.word.unavailable"]();
+      return isPresentation
+        ? t["com.myoxus.import.pptx.unavailable"]()
+        : t["com.myoxus.import.word.unavailable"]();
     }
     if (!docsService || canCreateDoc === false) {
       return t["com.myoxus.import.word.permission"]();
@@ -216,7 +233,8 @@ function useOfficeConvertAction(
     blobUploading,
     canCreateDoc,
     docsService,
-    isOffice,
+    isConvertible,
+    isPresentation,
     online,
     server,
     sourceId,
@@ -226,7 +244,7 @@ function useOfficeConvertAction(
 
   const handleConvert = useCallback(() => {
     if (
-      !isOffice ||
+      !isConvertible ||
       disabledReason ||
       !docsService ||
       !sourceId ||
@@ -244,6 +262,51 @@ function useOfficeConvertAction(
         workbench?.open(`/${docId}`);
       }
     };
+
+    if (isPresentation) {
+      const existingAttempt = docsService.pptxImport$?.value ?? null;
+      if (
+        existingAttempt?.status === "selecting" ||
+        existingAttempt?.status === "importing" ||
+        (existingAttempt?.status === "error" &&
+          existingAttempt.reason === "unknown")
+      ) {
+        if (docsService.pptxImport$) {
+          showPptxImportNotification(docsService, jump);
+        }
+        return;
+      }
+      setConverting(true);
+      const priorAttemptId = existingAttempt?.attemptId;
+      const request = docsService.convertPptxBlobToDoc({
+        blobKey: sourceId,
+        filename: normalizePresentationFilename(filename, model.props?.type),
+        origin,
+      });
+      if (docsService.pptxImport$) {
+        showPptxImportNotification(docsService, jump);
+      }
+      void request
+        .then((result) => {
+          if (
+            mountedRef.current &&
+            result &&
+            result.attemptId !== priorAttemptId &&
+            result.status === "complete" &&
+            result.ready &&
+            !result.detached &&
+            workbench?.activeView$?.value === originView &&
+            (workbench?.location$?.value?.pathname ?? "/") === origin
+          ) {
+            jump(result.workspaceId, result.id);
+          }
+        })
+        .finally(() => {
+          if (mountedRef.current) setConverting(false);
+        });
+      return;
+    }
+
     // If another import is already running or awaiting confirmation, surface
     // its notification without wiping this preview's unlocked password.
     const existingAttempt = docsService.docxImport$?.value ?? null;
@@ -303,7 +366,8 @@ function useOfficeConvertAction(
     disabledReason,
     docsService,
     filename,
-    isOffice,
+    isConvertible,
+    isPresentation,
     model.id,
     model.props?.type,
     navigate,
@@ -314,12 +378,16 @@ function useOfficeConvertAction(
   ]);
 
   return {
-    isOffice,
+    isOffice: isConvertible,
     formatBadge,
     converting,
     disabled: Boolean(disabledReason) || converting,
     disabledReason,
-    label: isOffice ? t["com.myoxus.office.preview.edit-as-page"]() : "",
+    label: isPresentation
+      ? t["com.myoxus.pptx.preview.edit-as-presentation"]()
+      : isConvertible
+        ? t["com.myoxus.office.preview.edit-as-page"]()
+        : "",
     handleConvert,
   };
 }
@@ -495,6 +563,10 @@ export function Titlebar({
   );
 }
 
+/**
+ * Dispatches Peek attachment inspection to the matching inline viewer (`pdf`,
+ * `office`, `presentation`, or fallback card) inside an error boundary.
+ */
 function AttachmentViewerBody({
   model,
   onUnlockedPassword,
@@ -511,6 +583,8 @@ function AttachmentViewerBody({
           model={model}
           onUnlockedPassword={onUnlockedPassword}
         />
+      ) : kind === "presentation" ? (
+        <PresentationAttachmentPreview model={model} />
       ) : (
         <UnsupportedAttachmentPreview model={model} />
       )}

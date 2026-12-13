@@ -274,6 +274,24 @@ async fn render_public_document(
   route_doc_id: &str,
 ) -> Result<Response, StatusCode> {
   let service = public_service(state)?;
+  let allow = service
+    .decide_document(workspace_id, doc_id)
+    .await
+    .map_err(|err| {
+      warn!(%workspace_id, %doc_id, error = %err, outcome = "error", "public doc ACL failed");
+      StatusCode::INTERNAL_SERVER_ERROR
+    })?
+    .allowed()
+    .ok_or(StatusCode::NOT_FOUND)?;
+  // Overview documents are published exclusively inside `/public/{ws}` and
+  // `/public/{ws}?folder={id}` — never as standalone document URLs; owned
+  // `database_row` documents are never directly publicly addressable.
+  if matches!(
+    allow.doc_kind,
+    Some(myoxus_domain::entities::DocKind::Overview | myoxus_domain::entities::DocKind::DatabaseRow)
+  ) {
+    return Err(StatusCode::NOT_FOUND);
+  }
   let LoadedPublicDocument { ir, allow } = load_public_document(state, &service, workspace_id, doc_id).await?;
   let public_mode = allow.public_mode.as_deref().unwrap_or("Page");
   let path = public_document_path(workspace_id, route_doc_id);
@@ -576,6 +594,12 @@ pub(crate) async fn legacy_share_redirect_handler(
     .map_err(|_| StatusCode::NOT_FOUND)?
     .allowed()
     .ok_or(StatusCode::NOT_FOUND)?;
+  if matches!(
+    allow.doc_kind,
+    Some(myoxus_domain::entities::DocKind::Overview | myoxus_domain::entities::DocKind::DatabaseRow)
+  ) {
+    return Err(StatusCode::NOT_FOUND);
+  }
   debug!(
     %workspace_id,
     %doc_id,

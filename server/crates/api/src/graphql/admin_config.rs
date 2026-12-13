@@ -1081,6 +1081,24 @@ mod tests {
       find_descriptor("git_sync.mime_validation_mode").unwrap().enum_values,
       &["strict", "warn"]
     );
+    assert_eq!(
+      find_descriptor("git_sync.default_office_sync_mode")
+        .unwrap()
+        .enum_values,
+      &["convert_documents_only", "convert_all", "attachment_page"]
+    );
+    assert_eq!(
+      find_descriptor("git_sync.default_standalone_file_mode")
+        .unwrap()
+        .enum_values,
+      &["attachment_pages", "documents_only", "raw_files"]
+    );
+    assert_eq!(
+      find_descriptor("git_sync.allow_workspace_file_handling_override")
+        .unwrap()
+        .value_type,
+      myoxus_contracts::effective_config::ConfigValueType::Boolean
+    );
   }
 
   #[test]

@@ -991,6 +991,57 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "doc kind and template cutover",
       sha384(include_bytes!("../migrations/1126_doc_kind_and_template_cutover.sql")),
     ),
+    (
+      1127,
+      "overview and database row ownership",
+      sha384(include_bytes!(
+        "../migrations/1127_overview_and_database_row_ownership.sql"
+      )),
+    ),
+    (
+      1128,
+      "workspace import okf bundle",
+      sha384(include_bytes!("../migrations/1128_workspace_import_okf_bundle.sql")),
+    ),
+    (
+      1129,
+      "doc kind and okf hardening",
+      sha384(include_bytes!("../migrations/1129_doc_kind_and_okf_hardening.sql")),
+    ),
+    (
+      1130,
+      "workspace import cleanup guard",
+      sha384(include_bytes!("../migrations/1130_workspace_import_cleanup_guard.sql")),
+    ),
+    (
+      1131,
+      "git sync hierarchy and file sync",
+      sha384(include_bytes!(
+        "../migrations/1131_git_sync_hierarchy_and_file_sync.sql"
+      )),
+    ),
+    (
+      1132,
+      "git sync file handling inheritance",
+      sha384(include_bytes!(
+        "../migrations/1132_git_sync_file_handling_inheritance.sql"
+      )),
+    ),
+    (
+      1133,
+      "document workbooks",
+      sha384(include_bytes!("../migrations/1133_document_workbooks.sql")),
+    ),
+    (
+      1134,
+      "workbook history",
+      sha384(include_bytes!("../migrations/1134_workbook_history.sql")),
+    ),
+    (
+      1135,
+      "workbook import receipts",
+      sha384(include_bytes!("../migrations/1135_workbook_import_receipts.sql")),
+    ),
   ]
 }
 
@@ -1194,6 +1245,74 @@ async fn assert_forward_schema(pool: &PgPool) {
   .await
   .expect("read migration 1126 doc_kind and template cutover contract");
   assert_eq!(doc_kind_contract, (true, true, true, true, true, true, true, true));
+  let overview_and_row_contract: (bool, bool, bool, bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+    "SELECT to_regclass('public.workspace_overview_documents') IS NOT NULL,
+            to_regclass('public.legacy_overview_migration_queue') IS NOT NULL,
+            EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.workspace_overview_documents'::regclass AND conname='workspace_overview_documents_doc_fk' AND condeferrable AND condeferred AND confdeltype='a' AND convalidated),
+            to_regclass('public.uq_workspace_overview_documents_root_live') IS NOT NULL
+              AND to_regclass('public.uq_workspace_overview_documents_folder_live') IS NOT NULL,
+            EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='workspace_database_rows' AND column_name='owns_content_doc' AND is_nullable='NO')
+              AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='workspace_database_rows' AND column_name='owned_doc_kind' AND is_generated='ALWAYS'),
+            EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.workspace_database_rows'::regclass AND conname='workspace_database_rows_doc_id_fkey' AND condeferrable AND condeferred AND confdeltype='a' AND convalidated)
+              AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.workspace_database_rows'::regclass AND conname='workspace_database_rows_owned_doc_fkey' AND condeferrable AND condeferred AND confdeltype='a' AND convalidated),
+            to_regclass('public.uq_workspace_database_rows_owned_doc') IS NOT NULL,
+            EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.docs'::regclass AND tgname='trg_docs_clear_attached_database_rows_on_delete'),
+            EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='git_sync_profiles' AND column_name='force_full_projection' AND is_nullable='NO')",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("read migration 1127 overview and database row ownership contract");
+  assert_eq!(
+    overview_and_row_contract,
+    (true, true, true, true, true, true, true, true, true)
+  );
+  let okf_import_contract: (bool, bool, bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+    "SELECT
+       EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='workspace_imports' AND column_name='target_mode' AND is_nullable='NO'),
+       EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='workspace_imports' AND column_name='target_folder_id' AND is_nullable='YES'),
+       EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='workspace_imports' AND column_name='placement_mode' AND is_nullable='NO'),
+       EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.workspace_imports'::regclass AND conname='workspace_imports_selected_format_check' AND pg_get_constraintdef(oid) LIKE '%okf_bundle%' AND convalidated),
+       EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.workspace_imports'::regclass AND conname='workspace_imports_existing_target_guard' AND convalidated),
+       EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.workspace_imports'::regclass AND conname='workspace_imports_existing_format_guard' AND convalidated),
+       EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.workspace_imports'::regclass AND conname='workspace_imports_new_workspace_folder_guard' AND convalidated),
+       EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.workspaces'::regclass AND tgname='trg_workspaces_cancel_existing_imports_on_delete')",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("read migration 1128 workspace import okf bundle contract");
+  assert_eq!(okf_import_contract, (true, true, true, true, true, true, true, true));
+  let hardening_contract: (bool, bool, bool, bool) = sqlx::query_as(
+    "SELECT
+       EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.docs'::regclass AND conname='chk_docs_public_mode_non_sentinel' AND convalidated),
+       EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.docs'::regclass AND tgname='trg_docs_clear_attached_database_rows_on_delete' AND pg_get_triggerdef(oid) LIKE '%<> ''database_row''%'),
+       EXISTS(SELECT 1 FROM pg_proc WHERE proname='document_metadata_rematerialize_workspace_defaults' AND pg_get_functiondef(oid) LIKE '%doc_kind IN (''content'', ''template'')%'),
+       EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.workspace_imports'::regclass AND conname='workspace_imports_existing_target_guard' AND pg_get_constraintdef(oid) LIKE '%cleanup_required%' AND convalidated)",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("read migration 1129 doc_kind and okf hardening contract");
+  assert_eq!(hardening_contract, (true, true, true, true));
+  let git_sync_hierarchy_contract: (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+    "SELECT
+       EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.git_sync_bindings'::regclass AND conname='git_sync_binding_shape' AND pg_get_constraintdef(oid) LIKE '%binary_document%' AND convalidated),
+       EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='git_sync_document_bindings' AND column_name='source_format' AND column_default LIKE '%markdown%'),
+       EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='git_sync_document_bindings' AND column_name='baseline_myoxus_path'),
+       EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.blobs'::regclass AND conname='chk_blobs_extracted_search_text_size' AND convalidated),
+       EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.git_sync_profiles'::regclass AND conname='chk_git_sync_profiles_office_sync_mode' AND pg_get_constraintdef(oid) LIKE '%convert_documents_only%' AND convalidated),
+       EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='git_sync_profiles' AND column_name='office_sync_mode' AND is_nullable='YES'),
+       EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='git_sync_profiles' AND column_name='standalone_file_mode' AND is_nullable='YES'),
+       EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.git_sync_profiles'::regclass AND conname='chk_git_sync_profiles_standalone_file_mode' AND convalidated),
+       EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='git_sync_runs' AND column_name='file_diagnostics_json' AND is_nullable='NO'),
+       EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='git_sync_conflicts' AND column_name='myoxus_repo_path'),
+       EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname='public' AND tablename='git_sync_bindings' AND indexname='idx_git_sync_bindings_source_blob_key')",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("read migration 1131/1132 git sync hierarchy and file handling inheritance contract");
+  assert_eq!(
+    git_sync_hierarchy_contract,
+    (true, true, true, true, true, true, true, true, true, true, true)
+  );
   let guide_contract: Vec<(String, i32, String)> = sqlx::query_as(
     "SELECT e.slug, e.builder_version, e.provisioning_mode FROM template_catalog_entries e WHERE e.source = 'builtin' AND e.apply_to_new_workspaces IS NOT NULL AND e.slug IN ('agile-retro', 'agile-standup', 'databases-guide-myoxus', 'getting-started-myoxus', 'meeting-notes', 'meeting-templates-myoxus', 'using-folders-myoxus', 'welcome-myoxus') ORDER BY e.slug",
   )
@@ -1486,14 +1605,24 @@ async fn baseline_1000_advances_through_regular_forward_migrations() {
     sqlx::query("INSERT INTO workspaces(id,name) VALUES($1,'Guide classification fixture')").bind(guide_workspace).execute(&pool).await?;
     // Document and file bindings had independent primary keys before consolidation.
     let binding = Uuid::new_v4();
+    let unbaselined_binding = Uuid::new_v4();
+    let tombstoned_binding = Uuid::new_v4();
     let profile = Uuid::new_v4();
     sqlx::query("INSERT INTO git_sync_profiles(id,workspace_id,owner_id,repo_url) VALUES($1,$2,$3,'https://example.test/upgrade.git')")
       .bind(profile).bind(guide_workspace).bind(legacy_user).execute(&pool).await?;
     sqlx::query("INSERT INTO git_sync_bindings(id,profile_id,workspace_id,doc_id,sync_id,repo_path,content_hash,updated_at)
       VALUES($1,$2,$3,gen_random_uuid(),gen_random_uuid(),'doc.md','git bytes','2024-03-01')")
       .bind(binding).bind(profile).bind(guide_workspace).execute(&pool).await?;
+    sqlx::query("INSERT INTO git_sync_bindings(id,profile_id,workspace_id,doc_id,sync_id,repo_path,content_hash,updated_at)
+      VALUES($1,$2,$3,gen_random_uuid(),gen_random_uuid(),'unbaselined.md','git bytes','2024-03-01')")
+      .bind(unbaselined_binding).bind(profile).bind(guide_workspace).execute(&pool).await?;
+    sqlx::query("INSERT INTO git_sync_bindings(id,profile_id,workspace_id,doc_id,sync_id,repo_path,content_hash,tombstone,updated_at)
+      VALUES($1,$2,$3,gen_random_uuid(),gen_random_uuid(),'retired.md','git bytes',true,'2024-03-01')")
+      .bind(tombstoned_binding).bind(profile).bind(guide_workspace).execute(&pool).await?;
     sqlx::query("INSERT INTO git_sync_baselines(binding_id,content_hash,commit_oid,myoxus_updated_at,captured_at)
-      VALUES($1,'normalized body','old-commit','2024-01-01','2024-02-01')").bind(binding).execute(&pool).await?;
+      VALUES($1,'normalized body','old-commit','2024-01-01','2024-02-01'),
+            ($2,'retired body','old-commit','2024-01-01','2024-02-01')")
+      .bind(binding).bind(tombstoned_binding).execute(&pool).await?;
     sqlx::query("INSERT INTO git_sync_file_bindings(id,profile_id,workspace_id,blob_key,repo_path,content_hash,file_size,tombstoned)
       VALUES($1,$2,$3,'blob','doc.md','file bytes',12,true)")
       .bind(binding).bind(profile).bind(guide_workspace).execute(&pool).await?;
@@ -1600,10 +1729,22 @@ async fn baseline_1000_advances_through_regular_forward_migrations() {
     let doc_preserved: bool = sqlx::query_scalar("SELECT content_hash='git bytes' AND baseline_content_hash='normalized body'
       AND baseline_commit_oid='old-commit' AND baseline_myoxus_updated_at='2024-01-01'::timestamptz
       AND baseline_captured_at='2024-02-01'::timestamptz AND updated_at='2024-03-01'::timestamptz AND NOT tombstone
+      AND source_format='markdown' AND baseline_repo_path='doc.md' AND baseline_myoxus_path IS NULL AND source_blob_key IS NULL
       FROM git_sync_document_bindings WHERE id=$1").bind(binding).fetch_one(&pool).await?;
     assert!(doc_preserved);
-    let file_preserved: bool = sqlx::query_scalar("SELECT tombstoned AND file_size=12 AND blob_key='blob' AND content_hash='file bytes'
-      AND repo_path='doc.md' FROM git_sync_file_bindings WHERE id=$1").bind(binding).fetch_one(&pool).await?;
+    let unbaselined_preserved: bool = sqlx::query_scalar("SELECT source_format='markdown'
+      AND baseline_repo_path IS NULL AND baseline_myoxus_path IS NULL AND source_blob_key IS NULL AND NOT tombstone
+      FROM git_sync_document_bindings WHERE id=$1").bind(unbaselined_binding).fetch_one(&pool).await?;
+    assert!(unbaselined_preserved);
+    let tombstoned_preserved: bool = sqlx::query_scalar("SELECT source_format='markdown'
+      AND baseline_repo_path IS NULL AND baseline_myoxus_path IS NULL AND source_blob_key IS NULL AND tombstone
+      FROM git_sync_document_bindings WHERE id=$1").bind(tombstoned_binding).fetch_one(&pool).await?;
+    assert!(tombstoned_preserved);
+    let file_preserved: bool = sqlx::query_scalar("SELECT b.tombstone AND b.file_size=12 AND b.blob_key='blob'
+      AND b.content_hash='file bytes' AND b.repo_path='doc.md'
+      AND b.baseline_repo_path IS NULL AND b.baseline_myoxus_path IS NULL
+      AND b.source_format IS NULL AND b.source_blob_key IS NULL
+      FROM git_sync_bindings b WHERE b.id=$1 AND b.binding_kind='file'").bind(binding).fetch_one(&pool).await?;
     assert!(file_preserved);
     sqlx::query("DELETE FROM git_sync_document_bindings WHERE id=$1").bind(binding).execute(&pool).await?;
     let document_conflicts: i64 = sqlx::query_scalar("SELECT count(*) FROM git_sync_conflicts WHERE profile_id=$1")
@@ -2333,6 +2474,499 @@ async fn mcp_oauth_grant_owner_migration_transactions_and_retention() {
   cleanup.expect("remove isolated mcp_oauth migration database");
   match result {
     Ok(result) => result.expect("verify mcp_oauth grant owner transactions and retention"),
+    Err(panic) => std::panic::resume_unwind(panic),
+  }
+}
+
+#[tokio::test]
+async fn dko04_two_stage_overview_and_database_row_cutover_and_workspace_delete() {
+  let mut harness = DatabaseHarness::new().await.expect("connect migration harness");
+  let mut pools = Vec::new();
+  let result = std::panic::AssertUnwindSafe(async {
+    let pool = harness.create("dko04").await?;
+    pools.push(pool.clone());
+
+    // Apply baseline 1000 + forward migrations 1001..=1126 so we test the real
+    // Stage-1 SQL upgrade (1127) and Stage-2 Rust cutover on populated pre-1127 data.
+    install_baseline_1000(&pool).await?;
+    let expected = expected_ledger();
+    for path in sql_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations")) {
+      let version = migration_version(&path);
+      if !(1001..=1126).contains(&version) {
+        continue;
+      }
+      let source = std::fs::read_to_string(&path).expect("read pre-1127 migration");
+      sqlx::raw_sql(sqlx::AssertSqlSafe(source.as_str())).execute(&pool).await?;
+      let (_, description, checksum) = expected
+        .iter()
+        .find(|entry| entry.0 == version)
+        .expect("ledger entry");
+      sqlx::query(
+        "INSERT INTO _sqlx_migrations(version,description,success,checksum,execution_time) VALUES($1,$2,true,$3,0)",
+      )
+      .bind(version)
+      .bind(description)
+      .bind(checksum)
+      .execute(&pool)
+      .await?;
+    }
+
+    let user = Uuid::new_v4();
+    let ws = Uuid::new_v4();
+    let other_ws = Uuid::new_v4();
+    sqlx::query("INSERT INTO users(id, email, name) VALUES ($1, $2, 'DKO4')")
+      .bind(user)
+      .bind(format!("dko4-{user}@test.invalid"))
+      .execute(&pool)
+      .await?;
+    sqlx::query("INSERT INTO workspaces(id, owner_user_id, name) VALUES ($1, $2, 'DKO4 WS'), ($3, $2, 'Other WS')")
+      .bind(ws)
+      .bind(user)
+      .bind(other_ws)
+      .execute(&pool)
+      .await?;
+
+    // Seed workspace root doc (pre-cutover: missing docKindProjectionVersion)
+    // and organizer doc (`db$<ws>$folders`).
+    let root_doc_yjs = {
+      use yrs::{Any, Doc, Map, ReadTxn, Transact};
+      let doc = Doc::new();
+      let meta = doc.get_or_insert_map("meta");
+      let mut txn = doc.transact_mut();
+      meta.insert(&mut txn, "name", "DKO4 WS");
+      meta.insert(&mut txn, "pages", yrs::ArrayPrelim::default());
+      txn.encode_update_v1()
+    };
+    sqlx::query("INSERT INTO docs(id, workspace_id, title, is_workspace_root, created_by) VALUES ($1, $1, 'Root', true, $2), ($3, $3, 'Other Root', true, $2)")
+      .bind(ws)
+      .bind(user)
+      .bind(other_ws)
+      .execute(&pool)
+      .await?;
+
+    // Create documents:
+    // 1. 1:1 root overview content doc (migrated in place in Stage-1)
+    // 2. Shared 1:N content doc referenced by folder-a and folder-b (queued -> cloned in Stage-2)
+    // 3. Guide doc referenced by folder-c (queued -> cloned in Stage-2)
+    // 4. Database row doc eligible for conservative backfill (on a managed Project DB!)
+    // 5. Database row doc referenced in Organizer (must remain `content`, `owns_content_doc = FALSE`)
+    // 6. Database row doc with public_mode = 'page' (must remain `content`, `owns_content_doc = FALSE`)
+    let doc_root_intro = Uuid::new_v4();
+    let doc_shared_intro = Uuid::new_v4();
+    let doc_guide_intro = Uuid::new_v4();
+    let doc_owned_row = Uuid::new_v4();
+    let doc_organizer_row = Uuid::new_v4();
+    let doc_public_row = Uuid::new_v4();
+
+    for (doc_id, ext_id, title, kind, public_mode) in [
+      (doc_root_intro, "ext-root-intro", "Root Intro", "content", None),
+      (doc_shared_intro, "ext-shared-intro", "Shared Intro", "content", None),
+      (doc_guide_intro, "ext-guide-intro", "Guide Intro", "guide", None),
+      (doc_owned_row, "ext-owned-row", "Owned Row Doc", "content", None),
+      (doc_organizer_row, "ext-org-row", "Organizer Row Doc", "content", None),
+      (doc_public_row, "ext-pub-row", "Public Row Doc", "content", Some("page")),
+    ] {
+      sqlx::query(
+        "INSERT INTO docs(id, external_id, workspace_id, title, is_workspace_root, doc_kind, public_mode, created_by)
+         VALUES ($1, $2, $3, $4, false, $5, $6, $7)",
+      )
+      .bind(doc_id)
+      .bind(ext_id)
+      .bind(ws)
+      .bind(title)
+      .bind(kind)
+      .bind(public_mode)
+      .bind(user)
+      .execute(&pool)
+      .await?;
+      let leaf = myoxus_application::markdown::empty_page_to_yjs(title);
+      sqlx::query("INSERT INTO doc_updates(doc_id, workspace_id, payload, sequence) VALUES ($1, $2, $3, 1)")
+        .bind(doc_id)
+        .bind(ws)
+        .bind(leaf)
+        .execute(&pool)
+        .await?;
+    }
+
+    // Populate rootYDoc meta.pages for all 6 docs (without systemDocKind yet).
+    let root_with_pages = yjs::merge_updates(vec![
+      root_doc_yjs.clone(),
+      yjs::add_pages_to_root_doc(
+        &[root_doc_yjs],
+        &[
+          ("ext-root-intro".into(), "Root Intro".into()),
+          ("ext-shared-intro".into(), "Shared Intro".into()),
+          ("ext-guide-intro".into(), "Guide Intro".into()),
+          ("ext-owned-row".into(), "Owned Row Doc".into()),
+          ("ext-org-row".into(), "Organizer Row Doc".into()),
+          ("ext-pub-row".into(), "Public Row Doc".into()),
+        ],
+      )
+      .unwrap(),
+    ])
+    .unwrap();
+    sqlx::query("INSERT INTO doc_updates(doc_id, workspace_id, payload, sequence) VALUES ($1, $1, $2, 1)")
+      .bind(ws)
+      .bind(root_with_pages)
+      .execute(&pool)
+      .await?;
+
+    // Seed Organizer (`db$<ws>$folders`) with folders (folder-a, folder-b, folder-c),
+    // a redundant local doc link for `ext-root-intro`, a doc link for `ext-org-row`,
+    // and a foreign doc link with the same key `ext-root-intro` targeting `other_ws`.
+    let organizer_id = Uuid::new_v4();
+    let organizer_yjs = {
+      use yrs::{Doc, Map, ReadTxn, Transact};
+      let doc = Doc::new();
+      let index = doc.get_or_insert_map("myoxus$mcp_folder_index");
+      for (id, row_type, data, parent, target_ws) in [
+        ("folder-a", "folder", "Folder A", None, None),
+        ("folder-b", "folder", "Folder B", None, None),
+        ("folder-c", "folder", "Folder C", None, None),
+        ("entry-root-intro", "doc", "ext-root-intro", Some("folder-a"), None),
+        ("entry-foreign-intro", "doc", "ext-root-intro", Some("folder-a"), Some(other_ws)),
+        ("entry-org-row", "doc", "ext-org-row", Some("folder-b"), None),
+      ] {
+        let row = doc.get_or_insert_map(id);
+        let mut txn = doc.transact_mut();
+        row.insert(&mut txn, "id", id);
+        row.insert(&mut txn, "type", row_type);
+        row.insert(&mut txn, "data", data);
+        row.insert(&mut txn, "index", "a0");
+        if let Some(parent) = parent {
+          row.insert(&mut txn, "parentId", parent);
+        }
+        if let Some(target_ws) = target_ws {
+          row.insert(&mut txn, "targetWorkspaceId", target_ws.to_string());
+        }
+        index.insert(&mut txn, id, true);
+      }
+      doc.transact().encode_state_as_update_v1(&Default::default())
+    };
+    sqlx::query("INSERT INTO docs(id, external_id, workspace_id, title, is_workspace_root, created_by) VALUES ($1, $2, $3, '', false, $4)")
+      .bind(organizer_id)
+      .bind(format!("db${ws}$folders"))
+      .bind(ws)
+      .bind(user)
+      .execute(&pool)
+      .await?;
+    sqlx::query("INSERT INTO doc_updates(doc_id, workspace_id, payload, sequence) VALUES ($1, $2, $3, 1)")
+      .bind(organizer_id)
+      .bind(ws)
+      .bind(organizer_yjs)
+      .execute(&pool)
+      .await?;
+
+    // Seed legacy `workspaces.overview_settings` with root 1:1 intro, 1:N shared intro, and guide intro.
+    let legacy_overview_json = serde_json::json!({
+      "introduction": { "workspaceId": ws, "kind": "document", "resourceId": "ext-root-intro" },
+      "folderIds": ["folder-a", "folder-b"],
+      "folders": {
+        "folder-a": {
+          "introduction": { "workspaceId": ws, "kind": "document", "resourceId": "ext-shared-intro" },
+          "registerPresentation": { "columns": [] }
+        },
+        "folder-b": {
+          "introduction": { "workspaceId": ws, "kind": "document", "resourceId": doc_shared_intro.to_string() }
+        },
+        "folder-c": {
+          "introduction": { "workspaceId": ws, "kind": "document", "resourceId": "ext-guide-intro" }
+        }
+      }
+    });
+    sqlx::query("UPDATE workspaces SET overview_settings = $2 WHERE id = $1")
+      .bind(ws)
+      .bind(&legacy_overview_json)
+      .execute(&pool)
+      .await?;
+
+    // Seed a managed database (with `database_profiles` so `myoxus_database_content_guard`
+    // is active!) and three rows referencing `doc_owned_row`, `doc_organizer_row`, `doc_public_row`.
+    let db_id = Uuid::new_v4();
+    let row_owned = Uuid::new_v4();
+    let row_org = Uuid::new_v4();
+    let row_pub = Uuid::new_v4();
+    sqlx::query("INSERT INTO workspace_databases(id, workspace_id, title, created_by) VALUES ($1, $2, 'Managed DB', $3)")
+      .bind(db_id)
+      .bind(ws)
+      .bind(user)
+      .execute(&pool)
+      .await?;
+    let mut seed_tx = pool.begin().await?;
+    sqlx::query("SELECT set_config('myoxus.managed_schema_write', 'on', true)")
+      .execute(&mut *seed_tx)
+      .await?;
+    sqlx::query(
+      "INSERT INTO database_profiles(database_id, profile_kind, profile_version, structure_preset)
+       VALUES ($1, 'project', 1, 'tasks_only')",
+    )
+    .bind(db_id)
+    .execute(&mut *seed_tx)
+    .await?;
+    for (row_id, doc_id, title, pos) in [
+      (row_owned, doc_owned_row, "Owned Task", 0_i32),
+      (row_org, doc_organizer_row, "Organizer Task", 1_i32),
+      (row_pub, doc_public_row, "Public Task", 2_i32),
+    ] {
+      sqlx::query(
+        "INSERT INTO workspace_database_rows(id, database_id, doc_id, title, row_kind, position, created_by)
+         VALUES ($1, $2, $3, $4, 'task', $5, $6)",
+      )
+      .bind(row_id)
+      .bind(db_id)
+      .bind(doc_id)
+      .bind(title)
+      .bind(pos)
+      .bind(user)
+      .execute(&mut *seed_tx)
+      .await?;
+    }
+    seed_tx.commit().await?;
+
+    // Apply migration 1127 via the official runner (Stage-1 SQL).
+    myoxus_infrastructure::migrations::run(&pool).await.unwrap();
+    assert_current_ledger(&pool).await;
+    assert_forward_schema(&pool).await;
+
+    // Verify Stage-1 SQL effects before Stage-2:
+    // - `doc_root_intro` migrated 1:1 in place to `overview` + `workspace_overview_documents`
+    // - `folder-a`, `folder-b`, `folder-c` queued in `legacy_overview_migration_queue`
+    // - All `introduction` keys stripped from `workspaces.overview_settings` JSONB
+    // - `assert_stage2_cutover_complete` fails closed before Stage-2 runs.
+    let root_intro_kind: String = sqlx::query_scalar("SELECT doc_kind FROM docs WHERE id = $1")
+      .bind(doc_root_intro)
+      .fetch_one(&pool)
+      .await?;
+    assert_eq!(root_intro_kind, "overview");
+    let stripped_settings: serde_json::Value =
+      sqlx::query_scalar("SELECT overview_settings FROM workspaces WHERE id = $1")
+        .bind(ws)
+        .fetch_one(&pool)
+        .await?;
+    assert!(stripped_settings.get("introduction").is_none());
+    assert!(stripped_settings["folders"]["folder-a"].get("introduction").is_none());
+    assert!(stripped_settings["folders"].get("folder-b").is_none());
+    assert!(stripped_settings["folders"].get("folder-c").is_none());
+    let pending_queue_count: i64 =
+      sqlx::query_scalar("SELECT COUNT(*) FROM legacy_overview_migration_queue WHERE processed_at IS NULL")
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(pending_queue_count, 3);
+    assert!(
+      myoxus_infrastructure::doc_kind_cutover::assert_stage2_cutover_complete(&pool)
+        .await
+        .is_err(),
+      "fail-closed guard must reject incomplete Stage-2 cutover"
+    );
+
+    // Run Stage-2 Rust cutover.
+    let first = myoxus_infrastructure::doc_kind_cutover::run_stage2_cutover(&pool)
+      .await
+      .expect("Stage-2 cutover must succeed");
+    assert_eq!(first.cloned_overviews, 3);
+    assert_eq!(first.database_rows_backfilled, 1);
+    assert_eq!(first.workspaces_stamped, 2);
+    assert_eq!(first.root_projections_updated, 1);
+    assert_eq!(first.organizer_projections_updated, 1);
+
+    // Fail-closed guard now passes, and `legacy_overview_migration_queue` still exists (never dropped).
+    myoxus_infrastructure::doc_kind_cutover::assert_stage2_cutover_complete(&pool)
+      .await
+      .expect("Stage-2 cutover complete");
+    let queue_table_exists: bool =
+      sqlx::query_scalar("SELECT to_regclass('public.legacy_overview_migration_queue') IS NOT NULL")
+        .fetch_one(&pool)
+        .await?;
+    assert!(queue_table_exists);
+
+    // Verify conservative database_row backfill: only `row_owned` flipped to owned `database_row`.
+    let row_states: Vec<(Uuid, bool, String)> = sqlx::query_as(
+      "SELECT r.id, r.owns_content_doc, d.doc_kind
+       FROM workspace_database_rows r
+       JOIN docs d ON d.id = r.doc_id
+       WHERE r.database_id = $1
+       ORDER BY r.position",
+    )
+    .bind(db_id)
+    .fetch_all(&pool)
+    .await?;
+    assert_eq!(
+      row_states,
+      vec![
+        (row_owned, true, "database_row".to_string()),
+        (row_org, false, "content".to_string()),
+        (row_pub, false, "content".to_string()),
+      ]
+    );
+
+    // Verify `rootYDoc` received `docKindProjectionVersion = 1`, `rootOverviewDocId`, and `systemDocKind`.
+    let root_bytes = {
+      let mut tx = pool.begin().await?;
+      let updates: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT payload FROM doc_updates WHERE workspace_id = $1 AND doc_id = $1 ORDER BY sequence",
+      )
+      .bind(ws)
+      .fetch_all(&mut *tx)
+      .await?;
+      tx.rollback().await?;
+      yjs::merge_updates(updates).unwrap()
+    };
+    {
+      use yrs::{Any, Doc, Map, ReadTxn, Transact, Update, updates::decoder::Decode};
+      let doc = Doc::new();
+      let meta = doc.get_or_insert_map("meta");
+      doc
+        .transact_mut()
+        .apply_update(Update::decode_v1(&root_bytes).unwrap())
+        .unwrap();
+      let txn = doc.transact();
+      assert_eq!(
+        meta.get(&txn, "docKindProjectionVersion"),
+        Some(yrs::Out::Any(Any::from(1.0_f64)))
+      );
+      assert_eq!(
+        meta.get(&txn, "rootOverviewDocId"),
+        Some(yrs::Out::Any(Any::String("ext-root-intro".into())))
+      );
+    }
+    let page_entries: std::collections::HashMap<_, _> = yjs::extract_page_trash_state(&root_bytes)
+      .unwrap()
+      .into_iter()
+      .map(|entry| (entry.id.clone(), entry.system_doc_kind))
+      .collect();
+    assert_eq!(page_entries["ext-root-intro"].as_deref(), Some("overview"));
+    assert_eq!(page_entries["ext-guide-intro"].as_deref(), Some("guide"));
+    assert_eq!(page_entries["ext-owned-row"].as_deref(), Some("database_row"));
+    assert_eq!(page_entries["ext-org-row"], None);
+
+    // Verify Organizer removed local `entry-root-intro`, preserved foreign link, and wrote `overviewDocId` on folders.
+    let org_bytes = {
+      let updates: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT payload FROM doc_updates WHERE workspace_id = $1 AND doc_id = $2 ORDER BY sequence",
+      )
+      .bind(ws)
+      .bind(organizer_id)
+      .fetch_all(&pool)
+      .await?;
+      yjs::merge_updates(updates).unwrap()
+    };
+    {
+      use yrs::{Any, Doc, Map, Out, ReadTxn, Transact, Update, updates::decoder::Decode};
+      let doc = Doc::new();
+      doc
+        .transact_mut()
+        .apply_update(Update::decode_v1(&org_bytes).unwrap())
+        .unwrap();
+      let txn = doc.transact();
+      assert!(matches!(
+        txn.get_map("entry-root-intro").unwrap().get(&txn, "$$DELETED"),
+        Some(Out::Any(Any::Bool(true)))
+      ));
+      assert!(txn.get_map("entry-foreign-intro").unwrap().get(&txn, "data").is_some());
+      for folder_id in ["folder-a", "folder-b", "folder-c"] {
+        let projected = txn.get_map(folder_id).unwrap().get(&txn, "overviewDocId");
+        assert!(
+          matches!(projected, Some(Out::Any(Any::String(_)))),
+          "{folder_id} must receive overviewDocId projection"
+        );
+      }
+    }
+
+    // Attach a new standalone `content` doc to a new row AFTER cutover, then rerun Stage-2:
+    // restart must be a complete zero-write no-op and must NOT reclassify the post-cutover doc.
+    let post_cutover_doc = Uuid::new_v4();
+    let post_cutover_row = Uuid::new_v4();
+    sqlx::query(
+      "INSERT INTO docs(id, workspace_id, title, is_workspace_root, doc_kind, created_by)
+       VALUES ($1, $2, 'Post Cutover Standalone', false, 'content', $3)",
+    )
+    .bind(post_cutover_doc)
+    .bind(ws)
+    .bind(user)
+    .execute(&pool)
+    .await?;
+    let mut post_tx = pool.begin().await?;
+    sqlx::query("SELECT set_config('myoxus.managed_schema_write', 'on', true)")
+      .execute(&mut *post_tx)
+      .await?;
+    sqlx::query(
+      "INSERT INTO workspace_database_rows(id, database_id, doc_id, title, row_kind, position, created_by)
+       VALUES ($1, $2, $3, 'Post Cutover Row', 'task', 3, $4)",
+    )
+    .bind(post_cutover_row)
+    .bind(db_id)
+    .bind(post_cutover_doc)
+    .bind(user)
+    .execute(&mut *post_tx)
+    .await?;
+    post_tx.commit().await?;
+
+    let second = myoxus_infrastructure::doc_kind_cutover::run_stage2_cutover(&pool)
+      .await
+      .expect("second Stage-2 cutover run must be idempotent");
+    assert_eq!(second, myoxus_infrastructure::doc_kind_cutover::Stage2CutoverSummary::default());
+    let (post_owns, post_kind): (bool, String) = sqlx::query_as(
+      "SELECT r.owns_content_doc, d.doc_kind
+       FROM workspace_database_rows r
+       JOIN docs d ON d.id = r.doc_id
+       WHERE r.id = $1",
+    )
+    .bind(post_cutover_row)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!((post_owns, post_kind.as_str()), (false, "content"));
+
+    // Direct `DELETE FROM docs` on an overview doc or owned database_row doc must fail at commit.
+    assert!(
+      sqlx::query("DELETE FROM docs WHERE id = $1")
+        .bind(doc_root_intro)
+        .execute(&pool)
+        .await
+        .is_err(),
+      "direct DELETE FROM docs on a bound overview doc must fail"
+    );
+    assert!(
+      sqlx::query("DELETE FROM docs WHERE id = $1")
+        .bind(doc_owned_row)
+        .execute(&pool)
+        .await
+        .is_err(),
+      "direct DELETE FROM docs on an owned database_row doc must fail"
+    );
+
+    // Direct `DELETE FROM docs` on an attached non-owned `content` doc must succeed even on
+    // a managed Project DB and clear `workspace_database_rows.doc_id = NULL` via AFTER DELETE trigger.
+    sqlx::query("DELETE FROM docs WHERE id = $1")
+      .bind(post_cutover_doc)
+      .execute(&pool)
+      .await?;
+    let cleared_doc_id: Option<Uuid> =
+      sqlx::query_scalar("SELECT doc_id FROM workspace_database_rows WHERE id = $1")
+        .bind(post_cutover_row)
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(cleared_doc_id, None);
+
+    // Whole-workspace `DELETE FROM workspaces` must succeed with populated overviews AND owned database rows.
+    sqlx::query("DELETE FROM workspaces WHERE id = $1")
+      .bind(ws)
+      .execute(&pool)
+      .await?;
+    let remaining_overviews: i64 =
+      sqlx::query_scalar("SELECT COUNT(*) FROM workspace_overview_documents WHERE workspace_id = $1")
+        .bind(ws)
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(remaining_overviews, 0);
+
+    Ok::<(), sqlx::Error>(())
+  })
+  .catch_unwind()
+  .await;
+  let cleanup = harness.cleanup(pools).await;
+  cleanup.expect("remove isolated dko04 migration database");
+  match result {
+    Ok(result) => result.expect("verify DKO-04 two-stage cutover and workspace cascade"),
     Err(panic) => std::panic::resume_unwind(panic),
   }
 }

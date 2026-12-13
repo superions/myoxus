@@ -47,7 +47,8 @@ import { AttachmentEmbedProvider, turnIntoImageBlock } from "./embed";
 import { styles } from "./styles";
 import { downloadAttachmentBlob, getFileType, refreshData } from "./utils";
 
-const PEEKABLE_OFFICE_EXTENSIONS = /\.(docx|doc|odt|fodt|rtf)$/i;
+const PEEKABLE_OFFICE_EXTENSIONS =
+  /\.(docx|doc|odt|fodt|rtf|pptx|potx|ppsx|ppt|pot|pps)$/i;
 const PEEKABLE_OFFICE_MIMES = new Set([
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "application/msword",
@@ -55,6 +56,10 @@ const PEEKABLE_OFFICE_MIMES = new Set([
   "application/vnd.oasis.opendocument.text-flat-xml",
   "application/rtf",
   "text/rtf",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.openxmlformats-officedocument.presentationml.template",
+  "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+  "application/vnd.ms-powerpoint",
 ]);
 
 function isPeekableAttachment(name: string, type: string): boolean {

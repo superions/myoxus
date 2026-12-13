@@ -5,7 +5,7 @@
 //!
 //! Also covers P101-CODE-REVIEW-3: configurable batch_size for embedding jobs.
 //!
-//! Requires: pgvector extension in test DB (pgvector/pgvector:pg16 image).
+//! Requires: pgvector extension in test DB (pgvector/pgvector:pg18 image).
 
 use crate::helpers;
 

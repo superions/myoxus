@@ -18,6 +18,8 @@ craft-metafile.workspace = true
 craft-odf.workspace = true
 craft-rtf.workspace = true
 craft-wordmodel.workspace = true
+craft-xml.workspace = true
+craft-zip.workspace = true
 cron.workspace = true
 csv.workspace = true
 dashmap.workspace = true
@@ -27,16 +29,18 @@ deckcraft-geom.workspace = true
 deckcraft-model.workspace = true
 deckcraft-pptx.workspace = true
 deckcraft-render.workspace = true
-fixed_decimal = "=0.7.2"
+fixed_decimal = "=0.7.3"
 futures-util.workspace = true
+gridcraft-engine.workspace = true
+gridcraft-xlsx.workspace = true
 hex.workspace = true
 hickory-resolver.workspace = true
 hmac.workspace = true
-icu_datetime = { version = "=2.2.0", default-features = false, features = [
+icu_datetime = { version = "=2.4.0", default-features = false, features = [
   "compiled_data",
 ] }
-icu_decimal = "=2.2.0"
-icu_locale = "=2.2.0"
+icu_decimal = "=2.4.0"
+icu_locale = "=2.4.0"
 image.workspace = true
 oxide-auth.workspace = true
 oxide-auth-async.workspace = true
@@ -89,14 +93,17 @@ moxcms = "0.8"
 # Uploaded WOFF2 fonts are rejected rather than decompressed by this validator.
 ttf-parser.workspace = true
 
-# P-PDF-TPL-09-08: SVG sanitization for brand-logo uploads.
-usvg.workspace = true
+# P-PDF-TPL-09-08: SVG sanitization for brand-logo uploads and PPTX paired asvg:svgBlip export.
+resvg.workspace     = true
+tiny-skia.workspace = true
+usvg.workspace      = true
 
 myoxus-contracts = { path = "../contracts" }
 myoxus-doc-pipeline = { path = "../doc_pipeline", default-features = false, features = [
   "splitting",
 ] }
 myoxus-domain = { path = "../domain" }
+myoxus-okf = { path = "../okf" }
 myoxus-pdf-export = { path = "../pdf_export" }
 myoxus-public-render = { path = "../public_render" }
 myoxus-workspace-import = { path = "../workspace_import" }

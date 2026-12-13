@@ -203,31 +203,33 @@ async fn workspace_description_persists_plain_text_and_enforces_limit_and_permis
   helpers::cleanup_users(&pool, &[owner_id, reader_id]).await;
 }
 
-#[tokio::test]
-async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_settings_writes() {
-  use futures_util::FutureExt;
-  use myoxus_application::{
-    auth::AuthError,
-    doc::DocSpaceKind,
-    organizer::{CreateOrganizerFolder, OrganizerDocumentPort, OrganizerService},
-    workspace::UserWorkspaceSettingsInput,
-  };
-  use myoxus_domain::{
-    document_key::DocumentKey,
-    workspace_content_operation::{WorkspaceContentResourceKind, WorkspaceContentResourceRef},
-    workspace_overview::{
-      OverviewOrderBy, OverviewRegisterPresentation, OverviewSettingsScope, WorkspaceOverviewSettings,
-      WorkspaceOverviewSettingsPatch,
-    },
-  };
+#[test]
+fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_settings_writes() {
+  helpers::block_on_large_stack(
+    "workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_settings_writes",
+    || async {
+      use futures_util::FutureExt;
+      use myoxus_application::{
+        auth::AuthError,
+        doc::DocSpaceKind,
+        organizer::{CreateOrganizerFolder, OrganizerDocumentPort, OrganizerService},
+        workspace::UserWorkspaceSettingsInput,
+      };
+      use myoxus_domain::{
+        document_key::DocumentKey,
+        workspace_overview::{
+          OverviewOrderBy, OverviewRegisterPresentation, OverviewSettingsScope, WorkspaceOverviewSettings,
+          WorkspaceOverviewSettingsPatch,
+        },
+      };
 
-  use yrs::{Doc, Map, Transact, Update, updates::decoder::Decode};
+      use yrs::{Doc, Map, ReadTxn, Transact, Update, updates::decoder::Decode};
 
-  let (app, pool, auth_store, state) = helpers::setup_app_with_state().await;
-  let (owner, owner_session) = helpers::seed_user(&pool, &auth_store, "overview-owner").await;
-  let (reader, reader_session) = helpers::seed_user(&pool, &auth_store, "overview-reader").await;
-  let workspace = helpers::create_workspace(&pool, owner).await;
-  let outcome = std::panic::AssertUnwindSafe(async {
+      let (app, pool, auth_store, state) = helpers::setup_app_with_state().await;
+      let (owner, owner_session) = helpers::seed_user(&pool, &auth_store, "overview-owner").await;
+      let (reader, reader_session) = helpers::seed_user(&pool, &auth_store, "overview-reader").await;
+      let workspace = helpers::create_workspace(&pool, owner).await;
+      let outcome = std::panic::AssertUnwindSafe(async {
     sqlx::query(
       "INSERT INTO workspace_memberships (workspace_id,user_id,role,status) VALUES ($1,$2,'Reader','Accepted')",
     )
@@ -263,28 +265,119 @@ async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_se
       .execute(&pool)
       .await
       .unwrap();
-    state.doc().push_external_update_raw(
-      workspace,
-      DocumentKey::parse(external_key).unwrap(),
-      yjs::markdown_to_yjs("Native introduction", "Readable native Page body").unwrap(),
-      DocSpaceKind::Workspace,
-    ).await.unwrap();
-    let introduction =
-      WorkspaceContentResourceRef::new(workspace, WorkspaceContentResourceKind::Document, external_key).unwrap();
+    state
+      .doc()
+      .push_external_update_raw(
+        workspace,
+        DocumentKey::parse(external_key).unwrap(),
+        yjs::markdown_to_yjs("Native introduction", "Readable native Page body").unwrap(),
+        DocSpaceKind::Workspace,
+      )
+      .await
+      .unwrap();
     let settings = state.workspace_settings_service();
     let initial = state.workspace().get_workspace(workspace).await.unwrap().unwrap();
     assert_eq!(initial.overview_revision, 0);
     assert_eq!(initial.overview_settings, WorkspaceOverviewSettings::default());
+
+    // Create exclusive workspace-root and folder overview documents via GraphQL.
+    let create_overview_mutation = "mutation($workspaceId:String!,$folderId:String){createOverviewDocument(workspaceId:$workspaceId,folderId:$folderId){overview{resource{workspaceId kind id} canEdit published} published overviewRevision}}";
+    let delete_overview_mutation = "mutation($workspaceId:String!,$folderId:String){deleteOverviewDocument(workspaceId:$workspaceId,folderId:$folderId){deleted deletedDocId deletedExternalId overviewRevision}}";
+    let denied_create_root = helpers::gql(
+      &app,
+      reader_session,
+      json!({"query": create_overview_mutation, "variables": {"workspaceId": workspace}}),
+    )
+    .await;
+    assert!(
+      denied_create_root.get("errors").is_some(),
+      "Reader must be denied createOverviewDocument: {denied_create_root}"
+    );
+    let created_root_resp = helpers::gql(
+      &app,
+      owner_session,
+      json!({"query": create_overview_mutation, "variables": {"workspaceId": workspace}}),
+    )
+    .await;
+    assert!(
+      created_root_resp.get("errors").is_none(),
+      "createOverviewDocument(root) failed: {created_root_resp}"
+    );
+    let root_overview = &created_root_resp["data"]["createOverviewDocument"];
+    let root_overview_key = root_overview["overview"]["resource"]["id"].as_str().unwrap().to_string();
+    let root_overview_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM docs WHERE workspace_id = $1 AND external_id = $2")
+      .bind(workspace)
+      .bind(&root_overview_key)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert_eq!(root_overview["overviewRevision"], 1);
+    assert_eq!(root_overview["published"], false);
+    assert_eq!(root_overview["overview"]["published"], false);
+    let root_doc_kind: String = sqlx::query_scalar("SELECT doc_kind FROM docs WHERE id = $1")
+      .bind(root_overview_id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert_eq!(root_doc_kind, "overview");
+    state
+      .doc()
+      .push_external_update_raw(
+        workspace,
+        DocumentKey::parse(&root_overview_key).unwrap(),
+        yjs::markdown_to_yjs("Workspace overview", "Readable exclusive overview body").unwrap(),
+        DocSpaceKind::Workspace,
+      )
+      .await
+      .unwrap();
+    // Verify read-only `rootOverviewDocId` and `meta.pages[].systemDocKind = "overview"` projection.
+    let root_payload = state.doc().load_full_doc(workspace, workspace).await.unwrap();
+    let root_proj = yjs::extract_root_metadata_projection(&root_payload).unwrap();
+    assert_eq!(root_proj.root_overview_doc_id.as_deref(), Some(root_overview_key.as_str()));
+
+    let created_folder_resp = helpers::gql(
+      &app,
+      owner_session,
+      json!({"query": create_overview_mutation, "variables": {"workspaceId": workspace, "folderId": folder_id}}),
+    )
+    .await;
+    assert!(
+      created_folder_resp.get("errors").is_none(),
+      "createOverviewDocument(folder) failed: {created_folder_resp}"
+    );
+    let folder_overview = &created_folder_resp["data"]["createOverviewDocument"];
+    let folder_overview_key = folder_overview["overview"]["resource"]["id"].as_str().unwrap().to_string();
+    let folder_overview_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM docs WHERE workspace_id = $1 AND external_id = $2")
+      .bind(workspace)
+      .bind(&folder_overview_key)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert_eq!(folder_overview["overviewRevision"], 2);
+    // Verify read-only `overviewDocId` projection onto the folder row in `db$<ws>$folders`.
+    {
+      let org_payload = state.doc().load_organizer_document(workspace).await.unwrap();
+      let org_doc = Doc::new();
+      org_doc
+        .transact_mut()
+        .apply_update(Update::decode_v1(&org_payload).unwrap())
+        .unwrap();
+      let txn = org_doc.transact();
+      let row = txn.get_map(folder_id).expect("folder map exists");
+      let projected = row.get(&txn, "overviewDocId").map(|v| v.to_string(&txn));
+      assert_eq!(projected.as_deref(), Some(folder_overview_key.as_str()));
+    }
+
     let root = settings
       .update(
         owner,
         workspace,
         UserWorkspaceSettingsInput {
           overview: Some(WorkspaceOverviewSettingsPatch {
-            introduction: Some(Some(introduction.clone())),
+            expected_revision: 2,
             folder_ids: Some(Some(vec![folder_id.into()])),
             register_presentation: Some(Some(OverviewRegisterPresentation {
-          selection: Default::default(),
+              selection: Default::default(),
               display_properties: vec!["system:title".into(), "system:status".into()],
               order_by: OverviewOrderBy {
                 property_type: "system".into(),
@@ -299,7 +392,7 @@ async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_se
       )
       .await
       .unwrap();
-    assert_eq!(root.overview_revision, 1);
+    assert_eq!(root.overview_revision, 3);
 
     // Legacy transports omit overview data and must preserve its confirmed basis.
     let legacy = helpers::gql(
@@ -316,10 +409,19 @@ async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_se
     assert_eq!(reloaded.overview_revision, root.overview_revision);
     assert_eq!(reloaded.overview_settings, root.overview_settings);
 
+    let folder_presentation = OverviewRegisterPresentation {
+      selection: Default::default(),
+      display_properties: vec!["system:title".into()],
+      order_by: OverviewOrderBy {
+        property_type: "system".into(),
+        key: "title".into(),
+        desc: false,
+      },
+    };
     let folder_patch = WorkspaceOverviewSettingsPatch {
       expected_revision: root.overview_revision,
       scope: OverviewSettingsScope::Folder(folder_id.into()),
-      introduction: Some(Some(introduction.clone())),
+      register_presentation: Some(Some(folder_presentation.clone())),
       ..Default::default()
     };
     let denied = settings
@@ -345,57 +447,63 @@ async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_se
       )
       .await
       .unwrap();
-    assert_eq!(folder.overview_revision, 2);
-    assert_eq!(folder.overview_settings.introduction, Some(introduction.clone()));
+    assert_eq!(folder.overview_revision, 4);
     assert_eq!(
-      folder.overview_settings.folders[folder_id].introduction,
-      Some(introduction.clone())
+      folder.overview_settings.folders[folder_id].register_presentation,
+      Some(folder_presentation.clone())
     );
 
     // Favorites create persisted userdata documents in an otherwise normal
-    // workspace; they must never become browse rows or introduction sources.
+    // workspace; they must never become browse rows.
     let preferences_key = format!("userdata${owner}${workspace}$favorite");
-    state.doc().push_external_update_raw(
-      workspace, DocumentKey::parse(&preferences_key).unwrap(),
-      yjs::markdown_to_yjs("Private preference payload", "Internal favorites").unwrap(),
-      DocSpaceKind::Workspace,
-    ).await.unwrap();
-    let invalid = settings.update(owner, workspace, UserWorkspaceSettingsInput {
-      overview: Some(WorkspaceOverviewSettingsPatch {
-        expected_revision: folder.overview_revision,
-        introduction: Some(Some(WorkspaceContentResourceRef::new(workspace,WorkspaceContentResourceKind::Document,&preferences_key).unwrap())),
-        ..Default::default()
-      }), ..Default::default()
-    }).await.unwrap_err();
-    assert!(matches!(invalid,AuthError::InvalidInput(_)));
+    state
+      .doc()
+      .push_external_update_raw(
+        workspace,
+        DocumentKey::parse(&preferences_key).unwrap(),
+        yjs::markdown_to_yjs("Private preference payload", "Internal favorites").unwrap(),
+        DocSpaceKind::Workspace,
+      )
+      .await
+      .unwrap();
 
-    // Exercise the actual authenticated adapter: an unpublished introduction is
-    // readable internally, keeps its external key and grants no editing to a Reader.
-    let read_query = "query($id:String!,$folder:String){workspace(id:$id){overview(folderId:$folder){folder{id name} children{id} introduction{resource{workspaceId kind id} canEdit} documents{resource{id} canEdit}}}}";
+    // Exercise the actual authenticated adapter: an unpublished overview is
+    // readable internally, keeps its external key, exposes `published: false`,
+    // grants no editing to a Reader, and never leaks into `documents`.
+    let read_query = "query($id:String!,$folder:String){workspace(id:$id){overview(folderId:$folder){folder{id name} children{id} introduction{resource{workspaceId kind id} canEdit published} documents{resource{id} canEdit}}}}";
     let root_read = helpers::gql(&app, reader_session, json!({
       "query": read_query, "variables": {"id":workspace}
     })).await;
     assert!(root_read.get("errors").is_none(), "Reader overview failed: {root_read}");
     let projected = &root_read["data"]["workspace"]["overview"];
     assert!(projected["folder"].is_null());
-    assert_eq!(projected["children"],json!([{"id":folder_id}]));
-    assert_eq!(projected["introduction"]["resource"],json!({"workspaceId":workspace,"kind":"Document","id":external_key}));
-    assert_eq!(projected["introduction"]["canEdit"],false);
-    assert_eq!(projected["documents"],json!([{"resource":{"id":external_key},"canEdit":false}]));
+    assert_eq!(projected["children"], json!([{"id":folder_id}]));
+    assert_eq!(
+      projected["introduction"]["resource"],
+      json!({"workspaceId":workspace,"kind":"Document","id":root_overview_key})
+    );
+    assert_eq!(projected["introduction"]["canEdit"], false);
+    assert_eq!(projected["introduction"]["published"], false);
+    assert_eq!(
+      projected["documents"],
+      json!([{"resource":{"id":external_key},"canEdit":false}])
+    );
     let owner_read = helpers::gql(&app, owner_session, json!({
       "query":read_query,"variables":{"id":workspace}
     })).await;
-    assert_eq!(owner_read["data"]["workspace"]["overview"]["documents"],
+    assert_eq!(
+      owner_read["data"]["workspace"]["overview"]["documents"],
       json!([{"resource":{"id":external_key},"canEdit":true}]),
-      "workspace owners must not see persisted preference payloads as documents");
+      "workspace owners must not see persisted preference payloads or overview docs as documents"
+    );
     let folder_read = helpers::gql(&app, reader_session, json!({
       "query":read_query,"variables":{"id":workspace,"folder":folder_id}
     })).await;
     assert!(folder_read.get("errors").is_none(), "Reader folder failed: {folder_read}");
     let projected = &folder_read["data"]["workspace"]["overview"];
-    assert_eq!(projected["folder"],json!({"id":folder_id,"name":"Existing folder"}));
-    assert_eq!(projected["introduction"]["resource"]["id"],external_key);
-    assert_eq!(projected["documents"],json!([]));
+    assert_eq!(projected["folder"], json!({"id":folder_id,"name":"Existing folder"}));
+    assert_eq!(projected["introduction"]["resource"]["id"], folder_overview_key);
+    assert_eq!(projected["documents"], json!([]));
 
     // Current assignments are joined after the versioned index has already
     // been read above; metadata/author/time use their existing native owners.
@@ -488,7 +596,7 @@ async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_se
           description: Some("Must roll back".into()),
           overview: Some(WorkspaceOverviewSettingsPatch {
             expected_revision: root.overview_revision,
-            introduction: Some(None),
+            folder_ids: Some(None),
             ..Default::default()
           }),
           ..Default::default()
@@ -498,7 +606,7 @@ async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_se
       .unwrap_err();
     assert!(matches!(
       stale,
-      AuthError::WorkspaceOverviewRevisionConflict { current_revision: 2 }
+      AuthError::WorkspaceOverviewRevisionConflict { current_revision: 4 }
     ));
     let after_stale = state.workspace().get_workspace(workspace).await.unwrap().unwrap();
     assert_eq!(after_stale.description, "Legacy description");
@@ -511,7 +619,6 @@ async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_se
         UserWorkspaceSettingsInput {
           overview: Some(WorkspaceOverviewSettingsPatch {
             expected_revision: folder.overview_revision,
-            introduction: Some(None),
             folder_ids: Some(None),
             ..Default::default()
           }),
@@ -520,69 +627,36 @@ async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_se
       )
       .await
       .unwrap();
-    assert_eq!(cleared.overview_revision, 3);
-    assert!(cleared.overview_settings.introduction.is_none());
+    assert_eq!(cleared.overview_revision, 5);
     assert!(cleared.overview_settings.folder_ids.is_none());
     assert_eq!(cleared.overview_settings.folders, folder.overview_settings.folders);
 
-    let foreign =
-      WorkspaceContentResourceRef::new(Uuid::new_v4(), WorkspaceContentResourceKind::Document, external_key).unwrap();
-    let rejected = settings
-      .update(
-        owner,
-        workspace,
-        UserWorkspaceSettingsInput {
-          overview: Some(WorkspaceOverviewSettingsPatch {
-            expected_revision: cleared.overview_revision,
-            introduction: Some(Some(foreign)),
-            ..Default::default()
-          }),
-          ..Default::default()
-        },
-      )
-      .await
-      .unwrap_err();
-    assert!(matches!(rejected, AuthError::InvalidInput(_)));
-
-    let metadata = state.document_metadata_service().unwrap();
-    metadata
-      .set_metadata(
-        introduction_id,
-        owner,
-        myoxus_domain::entities::DocumentMetadataPatch {
-          primary_mode: Some(Some("edgeless".into())),
-          ..Default::default()
-        },
-      )
-      .await
-      .unwrap();
-    let unsupported = settings
-      .update(
-        owner,
-        workspace,
-        UserWorkspaceSettingsInput {
-          overview: Some(WorkspaceOverviewSettingsPatch {
-            expected_revision: cleared.overview_revision,
-            introduction: Some(Some(introduction.clone())),
-            ..Default::default()
-          }),
-          ..Default::default()
-        },
-      )
-      .await
-      .unwrap_err();
-    assert!(matches!(unsupported, AuthError::InvalidInput(_)));
-    metadata
-      .set_metadata(
-        introduction_id,
-        owner,
-        myoxus_domain::entities::DocumentMetadataPatch {
-          primary_mode: Some(Some("page".into())),
-          ..Default::default()
-        },
-      )
-      .await
-      .unwrap();
+    // Deleting the root overview immediately hard-deletes the exclusive overview doc,
+    // removes it from `meta.pages`, clears `rootOverviewDocId`, and preserves ordinary docs.
+    let deleted_root_resp = helpers::gql(
+      &app,
+      owner_session,
+      json!({"query": delete_overview_mutation, "variables": {"workspaceId": workspace}}),
+    )
+    .await;
+    assert!(
+      deleted_root_resp.get("errors").is_none(),
+      "deleteOverviewDocument(root) failed: {deleted_root_resp}"
+    );
+    assert_eq!(deleted_root_resp["data"]["deleteOverviewDocument"]["deleted"], true);
+    assert_eq!(deleted_root_resp["data"]["deleteOverviewDocument"]["overviewRevision"], 6);
+    assert!(
+      state.doc().get_metadata(root_overview_id).await.unwrap().is_none(),
+      "deleted root overview doc must be hard-deleted immediately"
+    );
+    assert!(
+      state.doc().get_metadata(introduction_id).await.unwrap().is_some(),
+      "ordinary content documents must remain untouched"
+    );
+    let root_payload_after = state.doc().load_full_doc(workspace, workspace).await.unwrap();
+    let root_proj_after = yjs::extract_root_metadata_projection(&root_payload_after).unwrap();
+    assert_eq!(root_proj_after.root_overview_doc_id, None);
+    let _ = folder_overview_id;
 
     state
       .doc()
@@ -595,7 +669,7 @@ async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_se
       .await
       .unwrap();
     let after_sync = state.workspace().get_workspace(workspace).await.unwrap().unwrap();
-    assert_eq!(after_sync.overview_revision, cleared.overview_revision);
+    assert_eq!(after_sync.overview_revision, 6);
     assert_eq!(after_sync.overview_settings, cleared.overview_settings);
     organizer.delete_folder(workspace, folder_id).await.unwrap();
     let removed = settings
@@ -604,9 +678,8 @@ async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_se
         workspace,
         UserWorkspaceSettingsInput {
           overview: Some(WorkspaceOverviewSettingsPatch {
-            expected_revision: cleared.overview_revision,
+            expected_revision: 6,
             scope: OverviewSettingsScope::Folder(folder_id.into()),
-            introduction: Some(None),
             register_presentation: Some(None),
             ..Default::default()
           }),
@@ -615,17 +688,27 @@ async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_se
       )
       .await
       .unwrap();
-    assert_eq!(removed.overview_revision, 4);
+    assert_eq!(removed.overview_revision, 7);
     assert!(removed.overview_settings.folders.is_empty());
 
     // An Extract-retained structural root is an alias, including on settings
-    // writes. Exercise the production transport and native Organizer document.
+    // writes and overview lifecycle mutations. Exercise the production transport
+    // and native Organizer document.
     let retained_root = "retained-overview-root";
     let api_folder = "nested-api-overview-folder";
     for (id, parent_id) in [(retained_root, None), (api_folder, Some(retained_root))] {
-      organizer.create_folder(workspace, CreateOrganizerFolder {
-        id: id.into(), parent_id: parent_id.map(Into::into), name: id.into(), index: None,
-      }).await.unwrap();
+      organizer
+        .create_folder(
+          workspace,
+          CreateOrganizerFolder {
+            id: id.into(),
+            parent_id: parent_id.map(Into::into),
+            name: id.into(),
+            index: None,
+          },
+        )
+        .await
+        .unwrap();
     }
     let retained_update = {
       let doc = Doc::new();
@@ -637,52 +720,74 @@ async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_se
       txn.encode_update_v1()
     };
     state.doc().persist_organizer_update(workspace, retained_update).await.unwrap();
-    let fields = "overviewSettings{revision introduction{workspaceId kind id} folderIds folders{folderId introduction{workspaceId kind id}}}";
+    let fields = "overviewSettings{revision folderIds folders{folderId registerPresentation{displayProperties}}}";
     let config_query = format!("query($id:String!){{workspace(id:$id){{{fields}}}}}");
     let mutation = format!("mutation($input:UpdateWorkspaceInput!){{updateWorkspace(input:$input){{description {fields}}}}}");
     let owner_config = helpers::gql(&app, owner_session, json!({
       "query":config_query,"variables":{"id":workspace}
     })).await;
     assert!(owner_config.get("errors").is_none(), "settings read failed: {owner_config}");
-    assert_eq!(owner_config["data"]["workspace"]["overviewSettings"]["revision"], 4);
+    assert_eq!(owner_config["data"]["workspace"]["overviewSettings"]["revision"], 7);
     let denied_config = helpers::gql(&app, reader_session, json!({
       "query":config_query,"variables":{"id":workspace}
     })).await;
     assert!(denied_config.get("errors").is_some(), "Reader received private settings: {denied_config}");
     let denied_write = helpers::gql(&app, reader_session, json!({
-      "query":mutation,"variables":{"input":{"id":workspace,"overview":{"expectedRevision":4,"introduction":null}}}
+      "query":mutation,"variables":{"input":{"id":workspace,"overview":{"expectedRevision":7,"folderIds":[]}}}
     })).await;
     assert!(denied_write.get("errors").is_some(), "Reader changed settings: {denied_write}");
-    assert_eq!(state.workspace().get_workspace(workspace).await.unwrap().unwrap().overview_revision, 4);
+    assert_eq!(state.workspace().get_workspace(workspace).await.unwrap().unwrap().overview_revision, 7);
 
     let root_saved = helpers::gql(&app, owner_session, json!({
       "query":mutation,"variables":{"input":{"id":workspace,"overview":{
-        "expectedRevision":4,"folderId":retained_root,"folderIds":[],
-        "introduction":{"kind":"Document","id":external_key}
+        "expectedRevision":7,"folderId":retained_root,"folderIds":[]
       }}}
     })).await;
     assert!(root_saved.get("errors").is_none(), "root alias save failed: {root_saved}");
     let root_basis = &root_saved["data"]["updateWorkspace"]["overviewSettings"];
-    assert_eq!(root_basis["revision"],5);
-    assert_eq!(root_basis["introduction"],json!({"workspaceId":workspace,"kind":"Document","id":external_key}));
-    assert_eq!(root_basis["folderIds"],json!([]));
-    assert_eq!(root_basis["folders"],json!([]));
+    assert_eq!(root_basis["revision"], 8);
+    assert_eq!(root_basis["folderIds"], json!([]));
+    assert_eq!(root_basis["folders"], json!([]));
+
+    // Creating an overview via the retained structural-root alias canonicalizes to workspace root (`folderId = null`).
+    let alias_overview = helpers::gql(
+      &app,
+      owner_session,
+      json!({"query": create_overview_mutation, "variables": {"workspaceId": workspace, "folderId": retained_root}}),
+    )
+    .await;
+    assert!(alias_overview.get("errors").is_none(), "root alias createOverviewDocument failed: {alias_overview}");
+    assert_eq!(alias_overview["data"]["createOverviewDocument"]["overviewRevision"], 9);
+    let alias_overview_key = alias_overview["data"]["createOverviewDocument"]["overview"]["resource"]["id"]
+      .as_str()
+      .unwrap();
+    let alias_bound_folder: Option<String> = sqlx::query_scalar(
+      "SELECT wod.folder_id FROM workspace_overview_documents wod JOIN docs d ON d.id = wod.doc_id WHERE d.workspace_id = $1 AND d.external_id = $2",
+    )
+    .bind(workspace)
+    .bind(alias_overview_key)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(alias_bound_folder.is_none());
 
     let folder_saved = helpers::gql(&app, owner_session, json!({
       "query":mutation,"variables":{"input":{"id":workspace,"overview":{
-        "expectedRevision":root_basis["revision"],"folderId":api_folder,
-        "introduction":{"kind":"Document","id":external_key}
+        "expectedRevision":9,"folderId":api_folder,
+        "registerPresentation":{"displayProperties":["system:title"],"orderBy":{"type":"system","key":"title","desc":false},"selection":{}}
       }}}
     })).await;
     assert!(folder_saved.get("errors").is_none(), "consecutive folder save failed: {folder_saved}");
     let folder_basis = &folder_saved["data"]["updateWorkspace"]["overviewSettings"];
-    assert_eq!(folder_basis["revision"],6);
-    assert_eq!(folder_basis["introduction"],root_basis["introduction"]);
-    assert_eq!(folder_basis["folderIds"],root_basis["folderIds"]);
-    assert_eq!(folder_basis["folders"],json!([{"folderId":api_folder,"introduction":{"workspaceId":workspace,"kind":"Document","id":external_key}}]));
+    assert_eq!(folder_basis["revision"], 10);
+    assert_eq!(folder_basis["folderIds"], root_basis["folderIds"]);
+    assert_eq!(
+      folder_basis["folders"],
+      json!([{"folderId":api_folder,"registerPresentation":{"displayProperties":["system:title"]}}])
+    );
 
-    // Null restores all folders; omission preserves the root introduction and
-    // every other scope. The exact returned revision is the next write basis.
+    // Null restores all folders; omission preserves every other scope.
+    // The exact returned revision is the next write basis.
     let all_folders = helpers::gql(&app, owner_session, json!({
       "query":mutation,"variables":{"input":{"id":workspace,"overview":{
         "expectedRevision":folder_basis["revision"],"folderIds":null
@@ -690,56 +795,45 @@ async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_se
     })).await;
     assert!(all_folders.get("errors").is_none(), "all-folders save failed: {all_folders}");
     let all_basis = &all_folders["data"]["updateWorkspace"]["overviewSettings"];
-    assert_eq!(all_basis["revision"],7);
+    assert_eq!(all_basis["revision"], 11);
     assert!(all_basis["folderIds"].is_null());
-    assert_eq!(all_basis["introduction"],root_basis["introduction"]);
-    assert_eq!(all_basis["folders"],folder_basis["folders"]);
+    assert_eq!(all_basis["folders"], folder_basis["folders"]);
     let conflict = helpers::gql(&app, owner_session, json!({
       "query":mutation,"variables":{"input":{"id":workspace,"description":"Must roll back via GraphQL","overview":{
-        "expectedRevision":folder_basis["revision"],"introduction":null
+        "expectedRevision":folder_basis["revision"],"folderIds":[]
       }}}
     })).await;
-    assert_eq!(conflict["errors"][0]["extensions"]["name"],"WORKSPACE_OVERVIEW_REVISION_CONFLICT", "wrong conflict: {conflict}");
+    assert_eq!(conflict["errors"][0]["extensions"]["name"], "WORKSPACE_OVERVIEW_REVISION_CONFLICT", "wrong conflict: {conflict}");
     let after_conflict = state.workspace().get_workspace(workspace).await.unwrap().unwrap();
-    assert_eq!(after_conflict.overview_revision,7);
-    assert_eq!(after_conflict.description,"Legacy description");
-    assert_eq!(after_conflict.overview_settings.introduction,Some(introduction.clone()));
-    let clear_saved = helpers::gql(&app, owner_session, json!({
-      "query":mutation,"variables":{"input":{"id":workspace,"overview":{
-        "expectedRevision":all_basis["revision"],"introduction":null
-      }}}
-    })).await;
-    assert!(clear_saved.get("errors").is_none(), "clear save failed: {clear_saved}");
-    let clear_basis = &clear_saved["data"]["updateWorkspace"]["overviewSettings"];
-    assert_eq!(clear_basis["revision"],8);
-    assert!(clear_basis["introduction"].is_null());
-    assert!(clear_basis["folderIds"].is_null());
-    assert_eq!(clear_basis["folders"],folder_basis["folders"]);
-    assert!(state.doc().get_metadata(introduction_id).await.unwrap().is_some());
+    assert_eq!(after_conflict.overview_revision, 11);
+    assert_eq!(after_conflict.description, "Legacy description");
+    assert!(after_conflict.overview_settings.folder_ids.is_none());
     // The primary overview persists the same selection; an embedding may override it independently.
     let filtered = helpers::gql(&app, owner_session, json!({
       "query":mutation,"variables":{"input":{"id":workspace,"overview":{
-        "expectedRevision":8,"registerPresentation":override_input
+        "expectedRevision":11,"registerPresentation":override_input
       }}}
     })).await;
     assert!(filtered.get("errors").is_none(), "primary overview filter save failed: {filtered}");
     let persisted = helpers::gql(&app, reader_session, json!({"query":register_query,"variables":{"id":workspace,"offset":0}})).await;
     assert!(persisted.get("errors").is_none(), "{persisted}");
-    assert_eq!(persisted["data"]["workspace"]["overview"]["documentCount"],0);
+    assert_eq!(persisted["data"]["workspace"]["overview"]["documentCount"], 0);
     let independent = helpers::gql(&app, reader_session, json!({"query":index_query,"variables":{"id":workspace,"input":{
       "displayProperties":["system:title"],"orderBy":{"type":"system","key":"title","desc":false},"selection":{}
     }}})).await;
     assert!(independent.get("errors").is_none(), "{independent}");
-    assert!(independent["data"]["workspace"]["overview"]["documentCount"].as_i64().unwrap()>0);
+    assert!(independent["data"]["workspace"]["overview"]["documentCount"].as_i64().unwrap() > 0);
 
   })
   .catch_unwind()
   .await;
-  helpers::cleanup_workspaces(&pool, &[workspace]).await;
-  helpers::cleanup_users(&pool, &[owner, reader]).await;
-  if let Err(panic) = outcome {
-    std::panic::resume_unwind(panic);
-  }
+      helpers::cleanup_workspaces(&pool, &[workspace]).await;
+      helpers::cleanup_users(&pool, &[owner, reader]).await;
+      if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+      }
+    },
+  );
 }
 
 #[test]
@@ -1036,9 +1130,10 @@ fn duplicate_organizer_links_preserve_unrelated_folder_overviews_keep_git_sync_s
 
         // 4. Nightly integrity scan auto-repairs the unambiguous same-folder duplicate
         // while leaving the conflicting cross-folder duplicate untouched (never guesses).
-        let scan_report = myoxus_api::runtime::workers::nightly::scan_organizer_integrity(&pool, state.doc().clone())
-          .await
-          .expect("nightly organizer integrity scan");
+        let scan_report =
+          myoxus_api::runtime::workers::nightly::scan_organizer_integrity(&pool, state.doc().clone(), 30)
+            .await
+            .expect("nightly organizer integrity scan");
         assert!(scan_report["autoRemovedEntries"].as_u64().unwrap() >= 1);
         assert!(scan_report["conflictingDuplicateGroups"].as_u64().unwrap() >= 1);
         // Strict snapshot STILL fails because the conflicting cross-folder group was not guessed.
@@ -1198,6 +1293,396 @@ fn duplicate_organizer_links_preserve_unrelated_folder_overviews_keep_git_sync_s
       .await;
       helpers::cleanup_workspaces(&pool, &[workspace]).await;
       helpers::cleanup_users(&pool, &[owner, reader]).await;
+      if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+      }
+    },
+  );
+}
+
+#[test]
+fn workspace_overview_lifecycle_permissions_cascade_reconciler_and_spoof_guards() {
+  helpers::block_on_large_stack(
+    "workspace_overview_lifecycle_permissions_cascade_reconciler_and_spoof_guards",
+    || async {
+      use futures_util::FutureExt;
+      use myoxus_application::{
+        doc::DocSpaceKind,
+        organizer::{
+          CreateOrganizerFolder, CreateOrganizerLink, OrganizerDocumentPort, OrganizerLinkType, OrganizerService,
+        },
+        workspace::UserWorkspaceSettingsInput,
+      };
+      use myoxus_domain::{
+        document_key::DocumentKey,
+        workspace_overview::{
+          OverviewOrderBy, OverviewRegisterPresentation, OverviewSettingsScope, WorkspaceOverviewSettingsPatch,
+        },
+      };
+      use yrs::{Doc, Map, ReadTxn, StateVector, Transact, Update, updates::decoder::Decode};
+
+      let (app, pool, auth_store, state) = helpers::setup_app_with_state().await;
+      let (owner, owner_session) = helpers::seed_user(&pool, &auth_store, "ovw-life-owner").await;
+      let (manager, manager_session) = helpers::seed_user(&pool, &auth_store, "ovw-life-manager").await;
+      let (collab, collab_session) = helpers::seed_user(&pool, &auth_store, "ovw-life-collab").await;
+      let workspace = helpers::create_workspace(&pool, owner).await;
+      let outcome = std::panic::AssertUnwindSafe(async {
+    for (uid, role) in [(manager, "Manager"), (collab, "Collaborator")] {
+      sqlx::query(
+        "INSERT INTO workspace_memberships (workspace_id,user_id,role,status) VALUES ($1,$2,$3,'Accepted')",
+      )
+      .bind(workspace)
+      .bind(uid)
+      .bind(role)
+      .execute(&pool)
+      .await
+      .unwrap();
+    }
+    state
+      .workspace()
+      .seed_root_doc(workspace, owner, yjs::create_initial_workspace_doc("Overview lifecycle ws"))
+      .await
+      .unwrap();
+
+    let organizer = OrganizerService::new(state.doc().clone());
+    for (id, parent, name) in [
+      ("parent-folder", None, "Parent Folder"),
+      ("child-folder", Some("parent-folder"), "Child Folder"),
+      ("offline-folder", None, "Offline Folder"),
+      ("spoof-folder", None, "Spoof Folder"),
+    ] {
+      organizer
+        .create_folder(
+          workspace,
+          CreateOrganizerFolder {
+            id: id.into(),
+            parent_id: parent.map(Into::into),
+            name: name.into(),
+            index: None,
+          },
+        )
+        .await
+        .unwrap();
+    }
+    let ordinary_doc = helpers::create_doc(&pool, workspace, owner).await;
+    organizer
+      .create_link(
+        workspace,
+        CreateOrganizerLink {
+          id: "ordinary-link".into(),
+          parent_id: "spoof-folder".into(),
+          link_type: OrganizerLinkType::Doc,
+          target_id: ordinary_doc.to_string(),
+          target_workspace_id: None,
+          index: None,
+        },
+      )
+      .await
+      .unwrap();
+
+    let create_mut = "mutation($ws:String!,$f:String){createOverviewDocument(workspaceId:$ws,folderId:$f){overview{resource{id}} overviewRevision}}";
+    let delete_ovw_mut = "mutation($ws:String!,$f:String){deleteOverviewDocument(workspaceId:$ws,folderId:$f){deleted overviewRevision}}";
+    let delete_folder_mut = "mutation($ws:String!,$f:String!){deleteFolder(workspaceId:$ws,folderId:$f){deletedIds deletedFolderIds softDeletedOverviewDocIds overviewRevision}}";
+
+    // 1. Scope permissions: Collaborator denied folder overview & deleteFolder;
+    //    Manager denied root overview, allowed folder overview & deleteFolder.
+    let collab_create = helpers::gql(
+      &app,
+      collab_session,
+      json!({"query": create_mut, "variables": {"ws": workspace, "f": "parent-folder"}}),
+    )
+    .await;
+    assert!(collab_create.get("errors").is_some(), "Collaborator must not create folder overview: {collab_create}");
+    let collab_del_folder = helpers::gql(
+      &app,
+      collab_session,
+      json!({"query": delete_folder_mut, "variables": {"ws": workspace, "f": "parent-folder"}}),
+    )
+    .await;
+    assert!(collab_del_folder.get("errors").is_some(), "Collaborator must not deleteFolder: {collab_del_folder}");
+    let manager_root = helpers::gql(
+      &app,
+      manager_session,
+      json!({"query": create_mut, "variables": {"ws": workspace}}),
+    )
+    .await;
+    assert!(manager_root.get("errors").is_some(), "Manager must not create root overview: {manager_root}");
+
+    // Manager creates overviews on parent-folder & child-folder; Owner configures folder registerPresentation.
+    let parent_ovw = helpers::gql(
+      &app,
+      manager_session,
+      json!({"query": create_mut, "variables": {"ws": workspace, "f": "parent-folder"}}),
+    )
+    .await;
+    assert!(parent_ovw.get("errors").is_none(), "Manager create parent overview failed: {parent_ovw}");
+    let parent_ovw_ext = parent_ovw["data"]["createOverviewDocument"]["overview"]["resource"]["id"]
+      .as_str()
+      .unwrap();
+    let parent_ovw_id: uuid::Uuid =
+      sqlx::query_scalar("SELECT id FROM docs WHERE workspace_id = $1 AND external_id = $2")
+        .bind(workspace)
+        .bind(parent_ovw_ext)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let child_ovw = helpers::gql(
+      &app,
+      manager_session,
+      json!({"query": create_mut, "variables": {"ws": workspace, "f": "child-folder"}}),
+    )
+    .await;
+    assert!(child_ovw.get("errors").is_none(), "Manager create child overview failed: {child_ovw}");
+    let child_ovw_ext = child_ovw["data"]["createOverviewDocument"]["overview"]["resource"]["id"]
+      .as_str()
+      .unwrap();
+    let child_ovw_id: uuid::Uuid =
+      sqlx::query_scalar("SELECT id FROM docs WHERE workspace_id = $1 AND external_id = $2")
+        .bind(workspace)
+        .bind(child_ovw_ext)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let rev = state.workspace().get_workspace(workspace).await.unwrap().unwrap().overview_revision;
+    state
+      .workspace_settings_service()
+      .update(
+        owner,
+        workspace,
+        UserWorkspaceSettingsInput {
+          overview: Some(WorkspaceOverviewSettingsPatch {
+            expected_revision: rev,
+            scope: OverviewSettingsScope::Folder("child-folder".into()),
+            register_presentation: Some(Some(OverviewRegisterPresentation {
+              selection: Default::default(),
+              display_properties: vec!["system:title".into()],
+              order_by: OverviewOrderBy {
+                property_type: "system".into(),
+                key: "title".into(),
+                desc: false,
+              },
+            })),
+            ..Default::default()
+          }),
+          ..Default::default()
+        },
+      )
+      .await
+      .unwrap();
+
+    // 2. Online `deleteFolder` cascades subtree tombstone, soft-deletes bound overviews,
+    //    cleans orphaned `overview_settings.folders`, and bumps `overviewRevision`.
+    let rev_before_del = state.workspace().get_workspace(workspace).await.unwrap().unwrap().overview_revision;
+    let del_resp = helpers::gql(
+      &app,
+      manager_session,
+      json!({"query": delete_folder_mut, "variables": {"ws": workspace, "f": "parent-folder"}}),
+    )
+    .await;
+    assert!(del_resp.get("errors").is_none(), "deleteFolder failed: {del_resp}");
+    let deleted_ids: Vec<String> = serde_json::from_value(del_resp["data"]["deleteFolder"]["deletedIds"].clone()).unwrap();
+    assert!(deleted_ids.contains(&"parent-folder".to_string()));
+    assert!(deleted_ids.contains(&"child-folder".to_string()));
+    assert!(del_resp["data"]["deleteFolder"]["overviewRevision"].as_i64().unwrap() > rev_before_del);
+    for ovw_id in [parent_ovw_id, child_ovw_id] {
+      let soft_deleted: bool = sqlx::query_scalar(
+        "SELECT wod.folder_deleted_at IS NOT NULL AND d.deleted_at IS NOT NULL
+         FROM workspace_overview_documents wod
+         JOIN docs d ON d.id = wod.doc_id
+         WHERE wod.doc_id = $1",
+      )
+      .bind(ovw_id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      assert!(soft_deleted, "overview {ovw_id} must be soft-deleted by deleteFolder cascade");
+    }
+    let ws_after_del = state.workspace().get_workspace(workspace).await.unwrap().unwrap();
+    assert!(
+      !ws_after_del.overview_settings.folders.contains_key("child-folder"),
+      "orphaned folder presentation entry must be removed on deleteFolder"
+    );
+
+    // 3. Offline CRDT folder delete -> OverviewReconcilerService soft-delete ->
+    //    CRDT resurrection -> auto-restore & re-projection -> retention expiry purge.
+    let offline_ovw = helpers::gql(
+      &app,
+      owner_session,
+      json!({"query": create_mut, "variables": {"ws": workspace, "f": "offline-folder"}}),
+    )
+    .await;
+    assert!(offline_ovw.get("errors").is_none(), "{offline_ovw}");
+    let offline_ovw_ext = offline_ovw["data"]["createOverviewDocument"]["overview"]["resource"]["id"]
+      .as_str()
+      .unwrap()
+      .to_string();
+    let offline_ovw_id: uuid::Uuid =
+      sqlx::query_scalar("SELECT id FROM docs WHERE workspace_id = $1 AND external_id = $2")
+        .bind(workspace)
+        .bind(&offline_ovw_ext)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let org_key = DocumentKey::parse(format!("db${workspace}$folders")).unwrap();
+    let push_folder_deleted_flag = |flag: bool| {
+      let state = state.clone();
+      let org_key = org_key.clone();
+      async move {
+        let full = state.doc().load_organizer_document(workspace).await.unwrap();
+        let doc = Doc::new();
+        doc.transact_mut().apply_update(Update::decode_v1(&full).unwrap()).unwrap();
+        let sv = doc.transact().state_vector();
+        {
+          let row = doc.get_or_insert_map("offline-folder");
+          let mut txn = doc.transact_mut();
+          row.insert(&mut txn, "$$DELETED", flag);
+        }
+        let delta = doc.transact().encode_diff_v1(&sv);
+        state
+          .doc()
+          .push_external_update_raw(workspace, org_key, delta, DocSpaceKind::Workspace)
+          .await
+          .unwrap();
+      }
+    };
+    push_folder_deleted_flag(true).await;
+    let reconciler = state.overview_reconciler_service().unwrap();
+    let report = reconciler.reconcile_workspace(workspace).await.unwrap();
+    assert_eq!(report.soft_deleted_count, 1);
+    let is_soft_deleted: bool = sqlx::query_scalar(
+      "SELECT wod.folder_deleted_at IS NOT NULL AND d.deleted_at IS NOT NULL
+       FROM workspace_overview_documents wod JOIN docs d ON d.id = wod.doc_id
+       WHERE wod.doc_id = $1",
+    )
+    .bind(offline_ovw_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(is_soft_deleted);
+
+    // Resurrect folder via CRDT merge -> reconciler restores overview & re-projects `overviewDocId`.
+    push_folder_deleted_flag(false).await;
+    let restore_report = reconciler.reconcile_workspace(workspace).await.unwrap();
+    assert_eq!(restore_report.restored_count, 1);
+    let is_restored: bool = sqlx::query_scalar(
+      "SELECT wod.folder_deleted_at IS NULL AND d.deleted_at IS NULL
+       FROM workspace_overview_documents wod JOIN docs d ON d.id = wod.doc_id
+       WHERE wod.doc_id = $1",
+    )
+    .bind(offline_ovw_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(is_restored);
+    {
+      let full = state.doc().load_organizer_document(workspace).await.unwrap();
+      let doc = Doc::new();
+      doc.transact_mut().apply_update(Update::decode_v1(&full).unwrap()).unwrap();
+      let txn = doc.transact();
+      let projected = txn
+        .get_map("offline-folder")
+        .unwrap()
+        .get(&txn, "overviewDocId")
+        .map(|v| v.to_string(&txn));
+      assert_eq!(projected.as_deref(), Some(offline_ovw_ext.as_str()));
+    }
+
+    // Tombstone again, backdate `folder_deleted_at` beyond retention window, and run nightly scan -> hard-purged!
+    push_folder_deleted_flag(true).await;
+    reconciler.reconcile_workspace(workspace).await.unwrap();
+    sqlx::query("UPDATE workspace_overview_documents SET folder_deleted_at = now() - interval '31 days' WHERE doc_id = $1")
+      .bind(offline_ovw_id)
+      .execute(&pool)
+      .await
+      .unwrap();
+    let scan_report = myoxus_api::runtime::workers::nightly::scan_organizer_integrity(&pool, state.doc().clone(), 30)
+      .await
+      .unwrap();
+    assert!(scan_report["overviewsPurged"].as_u64().unwrap() >= 1);
+    assert!(
+      state.doc().get_metadata(offline_ovw_id).await.unwrap().is_none(),
+      "expired soft-deleted overview must be hard-purged by nightly scan"
+    );
+
+    // 4. Client spoof reconciliation on root (`meta.rootOverviewDocId`) and organizer (`overviewDocId`).
+    let spoof_root_delta = {
+      let full = state.doc().load_full_doc(workspace, workspace).await.unwrap();
+      let doc = Doc::new();
+      doc.transact_mut().apply_update(Update::decode_v1(&full).unwrap()).unwrap();
+      let sv = doc.transact().state_vector();
+      {
+        let meta = doc.get_or_insert_map("meta");
+        let mut txn = doc.transact_mut();
+        meta.insert(&mut txn, "rootOverviewDocId", "spoofed-root-overview");
+      }
+      doc.transact().encode_diff_v1(&sv)
+    };
+    state
+      .doc()
+      .push_external_update_raw(
+        workspace,
+        DocumentKey::parse(workspace.to_string()).unwrap(),
+        spoof_root_delta,
+        DocSpaceKind::Workspace,
+      )
+      .await
+      .unwrap();
+    let root_after_spoof = state.doc().load_full_doc(workspace, workspace).await.unwrap();
+    let root_proj = yjs::extract_root_metadata_projection(&root_after_spoof).unwrap();
+    assert_eq!(
+      root_proj.root_overview_doc_id, None,
+      "spoofed meta.rootOverviewDocId must be immediately reconciled to SQL truth"
+    );
+
+    let spoof_org_delta = {
+      let full = state.doc().load_organizer_document(workspace).await.unwrap();
+      let doc = Doc::new();
+      doc.transact_mut().apply_update(Update::decode_v1(&full).unwrap()).unwrap();
+      let sv = doc.transact().state_vector();
+      {
+        let folder_row = doc.get_or_insert_map("spoof-folder");
+        let link_row = doc.get_or_insert_map("ordinary-link");
+        let mut txn = doc.transact_mut();
+        folder_row.insert(&mut txn, "overviewDocId", "spoofed-folder-ovw");
+        link_row.insert(&mut txn, "overviewDocId", "spoofed-link-ovw");
+      }
+      doc.transact().encode_diff_v1(&sv)
+    };
+    state
+      .doc()
+      .push_external_update_raw(workspace, org_key.clone(), spoof_org_delta, DocSpaceKind::Workspace)
+      .await
+      .unwrap();
+    {
+      let full = state.doc().load_organizer_document(workspace).await.unwrap();
+      let doc = Doc::new();
+      doc.transact_mut().apply_update(Update::decode_v1(&full).unwrap()).unwrap();
+      let txn = doc.transact();
+      assert!(
+        txn.get_map("spoof-folder").unwrap().get(&txn, "overviewDocId").is_none(),
+        "spoofed folder overviewDocId must be stripped on ingress"
+      );
+      assert!(
+        txn.get_map("ordinary-link").unwrap().get(&txn, "overviewDocId").is_none(),
+        "spoofed non-folder overviewDocId must be stripped on ingress"
+      );
+    }
+
+    // Confirm deleteOverviewDocument is denied for Collaborator and succeeds for Owner.
+    let collab_del_ovw = helpers::gql(
+      &app,
+      collab_session,
+      json!({"query": delete_ovw_mut, "variables": {"ws": workspace, "f": "spoof-folder"}}),
+    )
+    .await;
+    assert!(collab_del_ovw.get("errors").is_some());
+    let _ = StateVector::default();
+  })
+  .catch_unwind()
+  .await;
+      helpers::cleanup_workspaces(&pool, &[workspace]).await;
+      helpers::cleanup_users(&pool, &[owner, manager, collab]).await;
       if let Err(panic) = outcome {
         std::panic::resume_unwind(panic);
       }

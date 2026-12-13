@@ -2,7 +2,7 @@
 
 [Documentation](../../README.md) / [Operations](../README.md) / [Integrations](./README.md)
 
-Git Sync enables bidirectional synchronisation between Myoxus workspace documents and a remote Git repository. Documents are exported as Markdown files with YAML frontmatter containing identity metadata.
+Git Sync enables bidirectional synchronization between a Myoxus workspace and a remote Git repository: nested Organizer folder hierarchies, Markdown (`.md`) documents with YAML frontmatter, editable standalone Office documents (`.docx`/`.odt`, and `.pptx` presentations when enabled), lossless Attachment Pages (`binary_document`) for standalone non-Markdown files, and managed or Markdown-referenced assets (`assets/**`).
 
 ![The Myoxus Admin Git Sync policy page showing directions, authentication methods, and transport security](../assets/screenshots/admin-git-sync.webp)
 
@@ -21,12 +21,12 @@ Git Sync enables bidirectional synchronisation between Myoxus workspace document
 - [Database tables](#database-tables)
 - [CLI operations](#cli-operations)
 - [MIME policy configuration](#mime-policy-configuration)
-- [File sync (non-Markdown)](#file-sync-non-markdown)
+- [File sync & Office / standalone-file handling (non-Markdown)](#file-sync--office--standalone-file-handling-non-markdown)
 - [Version links / provenance](#version-links--provenance)
 - [Schema ownership](#schema-ownership)
 - [Security notes](#security-notes)
-- [Related documents](#related-documents)
 - [File synchronization incidents](#file-synchronization-incidents)
+- [Related documents](#related-documents)
 
 </details>
 
@@ -82,6 +82,24 @@ still detected against that side's own last observed hash. An authorized
 Myoxus-to-Git export may replace a legacy two-space hard break with the
 canonical backslash-LF spelling once; subsequent unchanged exports are stable.
 
+Document Markdown import/export uses the shared Rust table codec. Exactly one
+header row remains GFM; zero, multiple and absent counts use bounded standard
+HTML table blocks. Headerless tables retain all body rows, basic cell marks,
+links, empty cells, breaks, escaped literal tags and bounded column alignment.
+Fresh import may materialize an absent count as zero. This does not mutate the
+original snapshot or change untouched Public HTML/PDF legacy fallback.
+Complete tables remain successful projections and baseline/file updates;
+unrelated HTML, active attributes, spans, nested tables and arbitrary CSS fail
+before document writes. For example:
+
+```markdown
+<table><tbody><tr><td><strong>Label</strong></td><td></td></tr><tr><td>first<br>second</td><td>&lt;literal&gt;</td></tr></tbody></table>
+```
+
+Git Sync imports and exports this subset through its existing shared Markdown
+projection. A headerless table updates the file and document baseline normally;
+no fake header row or proprietary marker is needed.
+
 ## Prerequisites
 
 - Myoxus server running with PostgreSQL
@@ -131,20 +149,24 @@ the general document-history policy.
 
 Git Sync is configured per workspace via a **profile**. A profile contains:
 
-| Field                   | Description                                              | Default           |
-| ----------------------- | -------------------------------------------------------- | ----------------- |
-| `repo_url`              | HTTPS or SSH URL of the Git remote                       | required          |
-| `branch`                | Branch to sync with                                      | `main`            |
-| `root_path`             | Subdirectory in repo for content                         | `content/`        |
-| `sync_direction`        | `Bidirectional`, `MyoxusToGit`, `GitToMyoxus`            | `Bidirectional`   |
-| `trigger_mode`          | `Manual`, `Polling`, `Webhook`, `Cron`, `HistoryCapture` | `Manual`          |
-| `polling_interval_secs` | Seconds between auto-sync (polling mode)                 | `300`             |
-| `cron_expression`       | Canonical five-field schedule                            | required for Cron |
-| `cron_timezone`         | IANA timezone used for local occurrences                 | required for Cron |
-| `cron_misfire_policy`   | `Skip` or `RunOnce`                                      | required for Cron |
-| `auth_method`           | `HttpsToken`, `HttpsPassword`, `SshKey`                  | required          |
+| Field                   | Description                                                                   | Default                                          |
+| ----------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------ |
+| `repo_url`              | HTTPS or SSH URL of the Git remote                                            | required                                         |
+| `branch`                | Branch to sync with                                                           | `main`                                           |
+| `root_path`             | Subdirectory in repo for content                                              | `content/`                                       |
+| `sync_direction`        | `Bidirectional`, `MyoxusToGit`, `GitToMyoxus`                                 | `Bidirectional`                                  |
+| `trigger_mode`          | `Manual`, `Polling`, `Webhook`, `Cron`, `HistoryCapture`                      | `Manual`                                         |
+| `polling_interval_secs` | Seconds between auto-sync (polling mode)                                      | `300`                                            |
+| `cron_expression`       | Canonical five-field schedule                                                 | required for Cron                                |
+| `cron_timezone`         | IANA timezone used for local occurrences                                      | required for Cron                                |
+| `cron_misfire_policy`   | `Skip` or `RunOnce`                                                           | required for Cron                                |
+| `office_sync_mode`      | Optional override: `convert_documents_only`, `convert_all`, `attachment_page` | `null` (inherits `default_office_sync_mode`)     |
+| `standalone_file_mode`  | Optional override: `attachment_pages`, `documents_only`, `raw_files`          | `null` (inherits `default_standalone_file_mode`) |
+| `max_mirror_storage_mb` | Optional per-profile mirror storage cap in MB                                 | `null` (uses global `max_mirror_storage_mb`)     |
+| `enabled`               | Enables or pauses synchronization for this profile                            | `true`                                           |
+| `auth_method`           | `HttpsToken`, `HttpsPassword`, `SshKey`                                       | required                                         |
 
-In Admin, open **Git Sync -> Profiles**. Search and the **all/active** selector
+In Admin, open **Git Sync → Profiles**. Search and the **all/active** selector
 filter the loaded inventory independently of the selected profile. The inventory
 loads at most the first 100 workspaces and displays ten per page; it is not a
 global server-side workspace search. Select a workspace row to inspect its
@@ -210,8 +232,9 @@ using the existing profile credential replacement (`updateGitSyncProfile` or
 logs, shell arguments, evidence, or rotation status fields.
 
 The REST adapter uses supported system trust roots plus the same validated
-`git_sync.https_ca_bundle_path` material as Git transport. Unlike libgit2's
-explicit diagnostic exception, token rotation has no
+global TLS trust snapshot (`tls.additional_ca_bundle_path`, or the deprecated
+`git_sync.https_ca_bundle_path` migration alias) as Git transport. Unlike
+libgit2's explicit diagnostic exception, token rotation has no
 `insecure_no_verify` mode. Repository URLs must be credential-free HTTPS URLs.
 
 Automatic rotation uses a shared expiry-derived one-shot, not the retired
@@ -267,11 +290,14 @@ myoxus-cli git-sync set-credential <profile-uuid> \
 
 - `git_sync.https_certificate_policy=strict` is the default and keeps libgit2 X509
   verification enabled.
-- For a private PKI, place a PEM bundle below the existing writable
-  runtime-config mount (for example
-  `runtime-config/git-sync/company-ca.pem`) and set
-  `git_sync.https_ca_bundle_path=git-sync/company-ca.pem` in Admin → Git Sync →
-  Policy. Restart the server after changing the path or file.
+- For a private PKI, configure global additional CA trust under
+  **Security → Authentication → Global TLS trust** (`/adminfrontend/security?tab=auth#global-tls`,
+  also linked directly from **Git Sync → Policy**) or set
+  `tls.additional_ca_bundle_path` in YAML/ENV to a PEM bundle path below the
+  runtime-config directory. Restart the affected server processes after changing
+  the path or bundle. Legacy deployments still referencing deprecated
+  `git_sync.https_ca_bundle_path` should follow
+  [Additional CA migration](#additional-ca-migration).
 - The bundle may contain one or more currently valid CA certificates and must
   include the issuer chain required by the Git server. It must not contain leaf
   certificates, private keys, unrelated PEM blocks, expired/not-yet-valid CAs,
@@ -286,11 +312,58 @@ myoxus-cli git-sync set-credential <profile-uuid> \
   accepts a failed X509 check when libgit2 reports one of those exact hosts.
   Redirected or otherwise unlisted hosts remain under strict verification.
 
-### Create a profile in Admin
+### Create or edit a profile in Admin
 
 Open **Git Sync → Profiles**, select the workspace and configure its repository,
-branch, root path, direction and authentication. Save the profile and inspect
-the connection result. For automation, use [Git Sync via API](../../api/server/git-sync.md).
+branch, root path, direction, trigger mode, file-handling overrides, and
+authentication. Save the profile and inspect the connection result. For
+automation, use [Git Sync via API](../../api/server/git-sync.md).
+
+- **File handling defaults & overrides:** Under **Git Sync → Policy**, the
+  **File handling defaults** section configures **Default Office file handling**
+  (`git_sync.default_office_sync_mode`), **Default standalone file handling**
+  (`git_sync.default_standalone_file_mode`), and **Allow workspace file handling
+  overrides** (`git_sync.allow_workspace_file_handling_override`), alongside
+  **MIME Policy** (including its shared Git Sync and workspace-upload scope
+  notice) and **SSH Host Keys**. In **Git Sync → Profiles**, the read-only view
+  displays effective modes with **Inherited** / **Workspace override** badges.
+  When overrides are allowed, workspace overrides can be selected per profile
+  and cleared at any time with **Use server defaults** (`officeSyncMode: null`,
+  `standaloneFileMode: null`). When the server administrator disables overrides,
+  the read-only profile view and edit form display a locked-policy notice,
+  enforce the server defaults on every run, keep unrelated profile edits working
+  via patch semantics, and keep **Use server defaults** enabled whenever stored
+  overrides exist so operators can clear them back to `null`. Saving policy
+  changes in **Git Sync → Policy** immediately revalidates cached policy and
+  profile queries across open tabs.
+
+### Configure Git Sync in Workspace Settings (Web)
+
+Workspace administrators manage their repository under **Workspace Settings →
+Integrations → Git Sync**:
+
+- **Profile & file handling:** The **Profile** card displays the effective
+  Office and standalone-file modes with **Inherited** / **Workspace override**
+  badges. Non-Cron profiles expose inline trigger editing, **Edit file
+  handling** (hidden when locked by Admin policy) with **"Server default
+  (...)"** as the first option and explicit override options when allowed, plus
+  **Use server defaults** (remains available whenever stored overrides exist,
+  even while overrides are locked, so stored overrides can be cleared back to
+  `null`). Cron profiles remain read-only in Workspace Settings (manual **Sync
+  Now** stays available without mutating or deleting the schedule).
+- **Sync status, runs & diagnostics:** The **Sync Status** section (**Sync Now**
+  plus latest run summary) and **Run History** accordion display document, file,
+  and folder counters (`filesPulled`, `filesPushed`, `filesDeleted`,
+  `foldersSynced`, `filesDenied`, `filesWarned`) plus expandable scrubbed **File
+  diagnostics** (`PasswordProtected`, `MimeDenied`, `MimeWarned`,
+  `ConversionFailed`, `SizeLimitExceeded`, `AmbiguousFolder`).
+- **Conflicts & bindings:** The **Conflicts** accordion lists both document /
+  structural conflicts (with `sourceFormat` badges, `myoxusRepoPath` /
+  `gitRepoPath` paths, and bounded content snippets) and non-Markdown file
+  conflicts, rendering only the server-authoritative `allowedResolutions`
+  actions. The **Document Bindings** accordion displays active document bindings
+  with `sourceFormat` badges alongside tracked `gitSyncFileBindings` rows (path,
+  MIME type, size, and tombstoned status).
 
 Enter credentials through the authenticated configuration form. Keep them out
 of diagnostic records and screenshots.
@@ -677,14 +750,26 @@ hash and header; ordinary user README files keep their normal import behavior.
 
 Conflicts occur when both sides (Myoxus and Git) modify the same document between sync runs.
 
-### Viewing conflicts
+### Viewing conflicts, runs, and bindings in Admin Activity
 
-Open **Git Sync → Activity** and select the workspace. Expand document or file
-conflicts to inspect the repository path, current values and resolution state.
+Open **Git Sync → Activity** and select the workspace:
+
+- **Recent runs:** Expand **Technical details** on any run to inspect document
+  counters, file/folder counters, commit/remote OIDs, and scrubbed per-file
+  `fileDiagnostics` notices.
+- **Document & file conflicts:** Expand document conflicts to view the
+  `sourceFormat` badge, structural paths (`myoxusRepoPath`, `gitRepoPath`, and
+  `baselineRepoPath` when changed), and bounded content snippets. Resolution
+  controls (including the manual-merge editor for Markdown content conflicts)
+  are rendered strictly from the server-authoritative `allowedResolutions` list
+  — structural and binary/Office conflicts never offer `ManualMerge`.
+- **Bindings:** Review both the document-bindings table (path, `sourceFormat`,
+  baseline path, active/tombstoned status) and the file-bindings table (path,
+  MIME type, formatted size, active/tombstoned status).
 
 ### Resolving conflicts
 
-In **Git Sync -> Activity**, select a workspace with the search control. Reset
+In **Git Sync → Activity**, select a workspace with the search control. Reset
 clears both the selected workspace and the search draft. Document/file conflicts
 use expandable rows; run commit/job details and recovery diagnosis IDs are shown
 under **Technical details**. Reconciliation warnings remain visible even when
@@ -720,6 +805,14 @@ client action and is not silently overwritten.
 | `ModifyVsDelete` | Modified in Git, deleted in Myoxus         |
 | `RenameVsRename` | Both sides renamed (different targets)     |
 | `RenameVsModify` | One side renamed, other modified           |
+
+**Server-authoritative `allowedResolutions`:** The server computes allowed
+resolutions for every conflict record and clients render controls directly from
+that list. `ManualMerge` is permitted **only** for `Markdown` document conflicts
+whose `conflictType` is not `RenameVsRename`. Structural `RenameVsRename`
+conflicts, all non-Markdown document formats (`docx`, `odt`, `pptx`,
+`binary_document`), and all raw file conflicts (`git_sync_file_conflicts`) allow
+only `MyoxusWins`, `GitWins`, and `Dismissed`.
 
 ## Troubleshooting
 
@@ -771,7 +864,7 @@ then reload the server snapshot.
 **Log messages to look for** (at WARN level):
 
 ```text
-WARN git_sync::git2_adapter: Authentication failed for ...
+WARN myoxus_infrastructure::git_sync::git2_adapter: Authentication failed for ...
 ```
 
 **Resolution**:
@@ -899,8 +992,8 @@ only, emits an explicit warning, and must be removed after diagnosis.
 **Log messages**:
 
 ```text
-WARN git_sync::git2_adapter: unable to access ...
-WARN git_sync::git2_adapter: could not resolve host ...
+WARN myoxus_infrastructure::git_sync::git2_adapter: unable to access ...
+WARN myoxus_infrastructure::git_sync::git2_adapter: could not resolve host ...
 ```
 
 **Resolution**:
@@ -916,7 +1009,7 @@ WARN git_sync::git2_adapter: could not resolve host ...
 **Log messages** (at WARN level):
 
 ```text
-WARN git_sync::import: malformed frontmatter — quarantining
+WARN myoxus_application::git_sync::import: malformed frontmatter — quarantining
 ```
 
 **Resolution**:
@@ -982,7 +1075,7 @@ If a run stays in `Running` status:
 
 ```bash
 # All git sync activity
-RUST_LOG=myoxus_application::git_sync=debug,myoxus_infrastructure::git_sync=debug
+RUST_LOG=myoxus_api::git_sync_engine=debug,myoxus_application::git_sync=debug,myoxus_infrastructure::git_sync=debug
 
 # Troubleshoot auth/network
 RUST_LOG=myoxus_infrastructure::git_sync::git2_adapter=trace
@@ -993,20 +1086,25 @@ RUST_LOG=myoxus_application::git_sync::reconcile=debug,myoxus_application::git_s
 
 ## Database tables
 
-| Table                         | Purpose                                                 | Key queries                             |
-| ----------------------------- | ------------------------------------------------------- | --------------------------------------- |
-| `git_sync_profiles`           | Workspace config                                        | By workspace_id                         |
-| `git_sync_bindings`           | Document and file paths, document baselines             | By profile_id, filter tombstone=false   |
-| `git_sync_runs`               | Execution history                                       | By profile_id, ORDER BY started_at DESC |
-| `git_sync_conflicts`          | Conflict records                                        | By profile_id, filter resolution='Open' |
-| `git_sync_credentials`        | Encrypted secrets                                       | By id (never expose encrypted_data)     |
-| `git_sync_file_baselines`     | Last synced file state                                  | By profile_id + blob_key                |
-| `git_sync_file_conflicts`     | File conflict records                                   | By profile_id, filter resolution='Open' |
-| `git_sync_partial_sessions`   | Durable batch/session state for `max_docs_per_sync`     | By profile_id + status                  |
-| `git_sync_partial_items`      | Claimed/pending/failed items in one partial session     | By session_id + status + sort_key       |
-| `git_sync_webhook_deliveries` | Durable webhook idempotency and branch rejection ledger | By profile_id + dedupe_key              |
-| `git_sync_ssh_host_keys`      | SSH host-key pins for Git transports                    | By host + port + key_type               |
-| `git_sync_version_links`      | Run↔commit provenance                                   | By run_id, by commit_sha                |
+| Table / view                  | Purpose                                                                                                                                                                                      | Key queries                             |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `git_sync_profiles`           | Workspace config, including nullable `office_sync_mode` and `standalone_file_mode` overrides                                                                                                 | By workspace_id                         |
+| `git_sync_bindings`           | Unified document and file bindings (`source_format`, `source_blob_key`, `baseline_repo_path`, `baseline_myoxus_path`); views `git_sync_document_bindings` and `git_sync_file_bindings`       | By profile_id, filter tombstone=false   |
+| `git_sync_runs`               | Execution history, doc/file/folder counters (`files_warned`, `folders_synced`), and bounded scrubbed `file_diagnostics_json`                                                                 | By profile_id, ORDER BY started_at DESC |
+| `git_sync_conflicts`          | Document and structural conflict records (`myoxus_repo_path`, `git_repo_path`, `baseline_repo_path`, `myoxus_hash`, `git_hash`; `source_format` is joined from `git_sync_document_bindings`) | By profile_id, filter resolution='Open' |
+| `git_sync_credentials`        | Encrypted secrets                                                                                                                                                                            | By id (never expose encrypted_data)     |
+| `git_sync_file_baselines`     | Last synced file state                                                                                                                                                                       | By profile_id + blob_key                |
+| `git_sync_file_conflicts`     | File conflict records                                                                                                                                                                        | By profile_id, filter resolution='Open' |
+| `git_sync_partial_sessions`   | Durable batch/session state for `max_docs_per_sync`                                                                                                                                          | By profile_id + status                  |
+| `git_sync_partial_items`      | Claimed/pending/failed items in one partial session                                                                                                                                          | By session_id + status + sort_key       |
+| `git_sync_webhook_deliveries` | Durable webhook idempotency and branch rejection ledger                                                                                                                                      | By profile_id + dedupe_key              |
+| `git_sync_ssh_host_keys`      | SSH host-key pins for Git transports                                                                                                                                                         | By host + port + key_type               |
+| `git_sync_version_links`      | Run↔commit provenance                                                                                                                                                                        | By run_id, by commit_sha                |
+
+Attachment-page full-text search extracts bounded text (at most 64 KiB, enforced
+by a table check constraint) into `blobs.extracted_search_text` independently of
+`git_sync_bindings`, so workspace search continues working even after a profile
+is removed or disabled.
 
 ## CLI operations
 
@@ -1031,9 +1129,17 @@ myoxus-cli git-sync create \
   --repo-url https://git.example.test/team/repository.git \
   --branch main \
   --auth-method HttpsToken \
-  --credential-file /run/secrets/git-sync-credential.json
+  --credential-file /run/secrets/git-sync-credential.json \
+  --office-sync-mode inherit \
+  --standalone-file-mode inherit
 
-myoxus-cli git-sync update <profile-uuid> --root-path content/
+myoxus-cli git-sync update <profile-uuid> \
+  --root-path content/ \
+  --office-sync-mode convert_all \
+  --standalone-file-mode attachment_pages
+myoxus-cli git-sync update <profile-uuid> \
+  --office-sync-mode inherit \
+  --standalone-file-mode inherit
 myoxus-cli git-sync set-credential <profile-uuid> \
   --auth-method HttpsToken \
   --credential-stdin < /run/secrets/git-sync-credential.json
@@ -1042,8 +1148,20 @@ myoxus-cli git-sync test \
   --branch main \
   --auth-method HttpsToken \
   --credential-file /run/secrets/git-sync-credential.json
-
+myoxus-cli git-sync repair-bindings <profile-uuid>
 ```
+
+`--office-sync-mode` accepts `inherit`, `convert_documents_only`, `convert_all`,
+or `attachment_page`; `--standalone-file-mode` accepts `inherit`,
+`attachment_pages`, `documents_only`, or `raw_files` (hyphenated aliases such as
+`convert-all` and `attachment-pages` are also accepted). Passing `inherit` clears
+a stored profile override back to `NULL` even when
+`git_sync.allow_workspace_file_handling_override = false`, whereas non-`inherit`
+values are rejected while overrides are locked. `repair-bindings` inspects and
+repairs workspace document binding consistency against current workspace state
+(pass `--apply --mode <reassign|align-workspace|detach> --expected-profile-updated-at <rfc3339>`,
+plus `--target-profile <uuid>` when using `--mode reassign`, to persist changes
+after reviewing the dry-run output).
 
 Credential JSON is accepted only from a regular file without group/other
 permissions or from stdin. It is never accepted as an argument. Do not redirect
@@ -1086,6 +1204,37 @@ legacy aggregate run field `conflicts_found` remains the run-level value, while
 `total_file_bindings` reflect the current profile state. `conflicts` returns
 both document and file conflicts; file rows include `run_id`, `blob_key` and
 `binding_id` when available.
+
+### Content-only cutover for excluded document kinds
+
+Git Sync exports only ordinary workspace documents (`doc_kind = 'content'`);
+templates, guides, standalone overview files, and database row documents are
+excluded from Git files and manifest document tables, while overview
+introductions (`doc_kind = 'overview'`) continue to render inside `README.md`
+without duplicating them as table rows.
+
+Existing profiles that still have active bindings for non-`content` documents
+cut over automatically on their next sync run, and operators can inspect or
+prepare the cutover explicitly with the CLI:
+
+```bash
+# Dry-run inspection (shows bound non-content documents and planned action)
+myoxus-cli --json git-sync cutover-excluded-bindings <profile-uuid>
+
+# Apply against an idle profile using the exact profileUpdatedAt from dry-run
+myoxus-cli --json git-sync cutover-excluded-bindings <profile-uuid> \
+  --apply --expected-profile-updated-at <rfc3339-timestamp>
+```
+
+- On outbound-capable profiles (`Bidirectional`, `MyoxusToGit`), `--apply` (and
+  the runner) arms `force_full_projection = true`; the next outbound sync run
+  removes the bound non-`content` files from Git via `DeleteInGit`, tombstones
+  their bindings, drops their manifest entries, re-projects surviving referrers
+  so no stale relative links remain, and clears `force_full_projection`
+  atomically once no open partial session remains.
+- On pull-only profiles (`GitToMyoxus`), `--apply` (and the runner) tombstones
+  the excluded bindings and inserts file-level scope exclusions so those paths
+  neither loop on `SkippedByPolicy` nor re-import as duplicates.
 
 ### Reconciliation procedure
 
@@ -1218,21 +1367,34 @@ no hidden reverse mutation.
 
 ## MIME policy configuration
 
-Git Sync enforces a MIME policy on file uploads to control which file types are allowed to sync.
+Myoxus enforces this shared MIME policy across **both** Git Sync non-Markdown
+files and workspace direct uploads to control which file types are accepted.
 
 ### Configuration fields
 
-| Canonical path                  | Type                   | Default    |
-| ------------------------------- | ---------------------- | ---------- |
-| `git_sync.mime_allowlist_admin` | `string[]`             | See below  |
-| `git_sync.mime_blocklist_admin` | `string[]`             | `[]`       |
-| `git_sync.mime_validation_mode` | `"strict"` or `"warn"` | `"strict"` |
+| Canonical path                  | Type                   | Default   |
+| ------------------------------- | ---------------------- | --------- |
+| `git_sync.mime_allowlist_admin` | `string[]`             | See below |
+| `git_sync.mime_blocklist_admin` | `string[]`             | `[]`      |
+| `git_sync.mime_validation_mode` | `"strict"` or `"warn"` | `"warn"`  |
 
-### Default allowlist (10 types)
+### Default allowlist (32 types)
 
 ```text
-text/markdown, text/plain, image/png, image/jpeg, image/gif, image/svg+xml,
-application/pdf, application/json, text/csv, image/webp
+image/png, image/jpeg, image/webp, image/svg+xml,
+application/pdf,
+application/vnd.openxmlformats-officedocument.wordprocessingml.document,
+application/vnd.openxmlformats-officedocument.presentationml.presentation,
+application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,
+application/vnd.oasis.opendocument.text,
+application/vnd.oasis.opendocument.text-flat-xml,
+application/vnd.oasis.opendocument.spreadsheet,
+application/vnd.oasis.opendocument.presentation,
+application/msword, application/vnd.ms-excel, application/vnd.ms-powerpoint,
+application/rtf, text/rtf,
+text/plain, text/markdown, text/csv, text/html, text/xml,
+application/xml, application/json, application/yaml, application/zip,
+audio/mpeg, audio/wav, audio/ogg, audio/mp4, audio/flac, audio/webm
 ```
 
 ### Blocklist priority
@@ -1241,22 +1403,26 @@ The blocklist is evaluated **before** the allowlist. If a MIME type appears in b
 
 ### Validation modes
 
-| Mode     | Behaviour                                                                                                                        |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `strict` | Files with disallowed MIME types are **rejected** (HTTP 415). They appear in run summary as `filesDenied`.                       |
-| `warn`   | Files with disallowed MIME types are **synced** but logged at WARN level. `filesDenied` counter still increments for visibility. |
+| Mode     | Behaviour                                                                                                                                                                                                                           |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `strict` | Disallowed files are **quarantined** (HTTP 415 on direct uploads; skipped per-file in Git Sync without aborting sibling files). Increments `filesDenied` and records a scrubbed `MimeDenied` diagnostic in `file_diagnostics_json`. |
+| `warn`   | Disallowed files are **synced** and logged at WARN level. Increments `filesWarned` (not `filesDenied`) and records a scrubbed `MimeWarned` diagnostic.                                                                              |
 
 ### Configure via Admin GUI
 
 1. Navigate to **Git Sync → Policy tab → MIME Policy** section
-2. Edit the allowlist/blocklist (comma-separated MIME types)
+2. Edit the allowlist and blocklist using the tag/chip input (`TagsInput`) with built-in Office, document, structured-text, and audio autocomplete suggestions (conflicting entries present in both lists display a warning)
 3. Select validation mode (`strict` / `warn`)
-4. Save — changes take effect on the next sync run
+4. Save — changes take effect on the next sync run and for subsequent workspace uploads
 
 ### Configure via Admin GraphQL
 
-Pass three updates with `module: "git_sync"` and keys
-`mime_allowlist_admin`, `mime_blocklist_admin` and `mime_validation_mode`.
+Call `admin { adminUpdateConfig(updates: [...]) }` (see
+[Configure via Admin GraphQL](../../api/server/git-sync.md#configure-via-admin-graphql))
+with `module: "git_sync"` and keys `mime_allowlist_admin`,
+`mime_blocklist_admin`, and `mime_validation_mode`. The three file-handling
+policy keys (`default_office_sync_mode`, `default_standalone_file_mode`,
+`allow_workspace_file_handling_override`) use the same mutation and module.
 
 ### Troubleshooting: upload rejected with 415
 
@@ -1271,20 +1437,42 @@ Pass three updates with `module: "git_sync"` and keys
 
 ---
 
-## File sync (non-Markdown)
+## File sync & Office / standalone-file handling (non-Markdown)
 
-Non-Markdown files (images, PDFs, attachments) are now synced as blobs alongside document Markdown.
+Non-Markdown files are classified in one pass per run according to the live inherited Admin → Workspace policy (`git_sync.default_office_sync_mode`, `git_sync.default_standalone_file_mode`, and `git_sync.allow_workspace_file_handling_override`):
+
+- **Managed assets (`<root_path>/assets/**`) and files referenced by `.md` images/attachments** always stay in the Blob/File pipeline (`git_sync_file_bindings`).
+- **Standalone `.docx` and `.odt`** convert bidirectionally to editable Myoxus pages by default (`convert_documents_only`); **`.pptx`** converts to Edgeless slide decks under `convert_all` or syncs losslessly as an Attachment Page by default. Setting `attachment_page` routes all three Office formats through `standalone_file_mode` without conversion.
+- **Other standalone non-Markdown files** (`.pdf`, legacy `.doc`/`.rtf`/`.fodt`, spreadsheets, audio, video, structured text, standalone images, binaries) create lossless `binary_document` Attachment Pages in the matching Organizer folder under the default `attachment_pages` mode (with native inline preview and bounded full-text search indexing on `blobs.extracted_search_text` for searchable formats). `documents_only` limits Attachment Pages to PDF, Office, spreadsheet, and legacy slide files; `raw_files` keeps all remaining standalone files in `git_sync_file_bindings`.
+- **Workspace overrides:** Each profile stores optional `office_sync_mode` and `standalone_file_mode` overrides (`NULL` inherits live Admin defaults). Disabling `git_sync.allow_workspace_file_handling_override` enforces Admin defaults on every run and rejects new explicit overrides while allowing existing overrides to be cleared back to inherit. Already-bound documents preserve their established `source_format` even when modes change later.
+- **Format preservation & legacy cutover:** Existing document bindings preserve their established `source_format` across later policy changes and across 1-to-1 content-hash moves/renames. When a standalone file previously tracked in `git_sync_file_bindings` is promoted to a document binding (for example `binary_document` or `docx`), `commit_post_push` atomically tombstones the legacy file row inside the same transaction so `git_sync_active_path` stays unique.
+- **Per-file diagnostics:** Password-protected Office containers (`PasswordProtected`), oversized or ZIP-bomb archives (`SizeLimitExceeded`), MIME denials/warnings (`MimeDenied`/`MimeWarned`), conversion failures (`ConversionFailed`), and ambiguous folder slugs (`AmbiguousFolder`) are recorded in `git_sync_runs.file_diagnostics_json` (capped at 200 entries per run and scrubbed to at most 256 bytes per message) without aborting sibling files or deleting already-bound documents.
+
+### File-type treatment matrix
+
+| File class                                                                         | `office_sync_mode` / `standalone_file_mode` behavior                                                                                                                                                                                                                                                                              | Web preview & search indexing                                                                                                               | Outbound export                                                                             |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Markdown (`.md`)                                                                   | Always `markdown` document binding (YAML frontmatter, relative links, nested Organizer folders)                                                                                                                                                                                                                                   | Native Myoxus page, full workspace search                                                                                                   | Canonical Markdown + frontmatter                                                            |
+| `<root_path>/assets/**` and files referenced by `.md`                              | Always `FilePipeline` (`git_sync_file_bindings`), never Organizer pages                                                                                                                                                                                                                                                           | Referenced inside parent `.md` pages                                                                                                        | Raw blob bytes under `assets/` or referenced path                                           |
+| Standalone `.docx`, `.odt`                                                         | `convert_documents_only` (default) & `convert_all` → editable document (`docx`/`odt`); `attachment_page` → delegated to `standalone_file_mode` (`attachment_pages`/`documents_only` → `binary_document`, `raw_files` → `FilePipeline`)                                                                                            | Editable page (or inline Office preview + 64 KiB `SubprocessContextParser` search text when `binary_document`)                              | Bidirectional `.docx`/`.odt` export with approved fonts (or raw bytes if `binary_document`) |
+| Standalone `.pptx`                                                                 | `convert_all` → editable Edgeless presentation (`pptx`, `primary_mode = 'edgeless'`); `convert_documents_only` (default) & `attachment_page` → delegated to `standalone_file_mode` (`attachment_pages`/`documents_only` → `binary_document`, `raw_files` → `FilePipeline`). Macro-enabled `.pptm`/VBA archives are not converted. | Edgeless slide deck (`convert_all`) or lossless attachment card (`embed: false`) with Peek preview and **Convert to editable presentation** | Bidirectional `.pptx` export (`convert_all`) or lossless raw `.pptx` bytes                  |
+| Standalone `.pdf`, `.doc`, `.rtf`, `.fodt`                                         | `attachment_pages` (default) & `documents_only` → `binary_document`; `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Inline viewer (`embed: true`, `style: "pdf"` for PDF), companion notes preserved, 64 KiB subprocess search text                             | Lossless raw blob bytes                                                                     |
+| Standalone audio (`.mp3`, `.wav`, `.ogg`, `.flac`, `.m4a`, `.aac`, `.opus`)        | `attachment_pages` (default) → `binary_document`; `documents_only` & `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Embedded native audio player (`AudioBlockEmbedded`, `embed: true`)                                                                          | Lossless raw blob bytes                                                                     |
+| Standalone video (`.mp4`, `.webm`, `.mov`, `.ogv`)                                 | `attachment_pages` (default) → `binary_document`; `documents_only` & `raw_files` → `FilePipeline`. Video MIME types are outside the 32-type default allowlist, so `strict` requires allowlisting.                                                                                                                                 | Native `<video controls>` (`embed: true`, `style: "video"`)                                                                                 | Lossless raw blob bytes                                                                     |
+| Standalone `.txt`, `.csv`, `.json`, `.yaml`/`.yml`, `.xml`, `.html`/`.htm`         | `attachment_pages` (default) → `binary_document`; `documents_only` & `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Inert inline `TextAttachmentPreview` (`embed: true`) + 64 KiB search text (UTF-8 in-memory; `.html`/`.htm` via `SubprocessContextParser`)   | Lossless raw blob bytes                                                                     |
+| Standalone spreadsheets (`.xlsx`, `.xls`, `.ods`) & legacy slides (`.ppt`, `.odp`) | `attachment_pages` (default) & `documents_only` → `binary_document`; `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Attachment card (`embed: false`, no search extraction)                                                                                      | Lossless raw blob bytes                                                                     |
+| Standalone images (unreferenced, outside `assets/`), `.zip`, other binaries        | `attachment_pages` (default) → `binary_document`; `documents_only` & `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Attachment card (`embed: false`; standalone image pages also accept `myoxus:image` fallback on outbound export)                             | Lossless raw blob bytes                                                                     |
 
 ### Pipeline
 
 ```text
-Loader (classify + MIME check) → Reconcile (3-way) → Executor (blob↔git) → Persist bindings
+Single-pass scan (MIME + ZIP preflight + classification) → Reconcile (document codecs + file 3-way) → Execute (Yjs/Office/blob↔git) → Atomic post-push commit
 ```
 
-1. **Loader** classifies each file by MIME type. The MIME policy is applied here — denied files are skipped before reconciliation.
-2. **Reconcile** performs 3-way merge logic using stored baselines, identical to document reconciliation.
-3. **Executor** transfers blob data between Myoxus storage and the Git working tree.
-4. **Persist** writes/updates binding and baseline records.
+1. **Scanner** evaluates MIME policy and bounded Office ZIP preflight once per file; denied or quarantined files are recorded in `file_diagnostics_json` and skipped safely.
+2. **Reconcile** runs 3-way reconciliation across document bindings (`markdown`, `docx`, `odt`, `pptx`, `binary_document`) and `FilePipeline` bindings.
+3. **Executor** converts editable Office files, promotes binary attachment blobs (with bounded subprocess search-text extraction), and syncs referenced assets between object storage and Git.
+4. **Persist** commits bindings, baselines, `blobs.extracted_search_text`, run counters, and diagnostics in one PostgreSQL transaction after remote push verification.
 
 ### Database tables
 
@@ -1308,30 +1496,37 @@ Note: `ManualMerge` is not available for binary files.
 
 ### Inspect file synchronization
 
-Use **Git Sync → Activity** for file conflicts and run counters, or the
-[API inspection examples](../../api/server/git-sync.md) for automation.
-
-Use the explicit file fields when diagnosing non-Markdown sync state:
-
-Resolve a file conflict through the server mutation; clients must not mark file
-conflicts locally:
+Use **Git Sync → Activity** for file conflicts, file bindings, and run counters,
+or see the [API inspection examples](../../api/server/git-sync.md) for
+automation. Query the explicit file and binding fields (`gitSyncStatus`,
+`gitSyncFileBindings`, `gitSyncFileConflicts`, and `gitSyncRuns`) when
+diagnosing non-Markdown sync state, and resolve file conflicts exclusively
+through the server `resolveGitSyncFileConflict` mutation so clients never mark
+file conflicts locally.
 
 Valid file resolutions are `MyoxusWins`, `GitWins` and `Dismissed`.
 `ManualMerge` returns a validation error for file conflicts.
 
 ### Run summary counters
 
-Sync run summaries now include file-specific counters:
+`GitSyncRunType` exposes document, file, folder, and diagnostic fields per run:
 
-| Counter           | Meaning                           |
-| ----------------- | --------------------------------- |
-| `filesPulled`     | Files pulled from Git into Myoxus |
-| `filesPushed`     | Files pushed from Myoxus to Git   |
-| `filesDeleted`    | Files deleted (either side)       |
-| `filesConflicted` | Files with unresolved conflicts   |
-| `filesDenied`     | Files rejected by MIME policy     |
+| Field             | Meaning                                                                             |
+| ----------------- | ----------------------------------------------------------------------------------- |
+| `docsCreated`     | Documents created during the run                                                    |
+| `docsUpdated`     | Documents updated during the run                                                    |
+| `docsDeleted`     | Documents deleted or tombstoned during the run                                      |
+| `conflictsFound`  | Total document and structural conflicts detected during the run                     |
+| `filesPulled`     | Files pulled from Git into Myoxus                                                   |
+| `filesPushed`     | Files pushed from Myoxus to Git                                                     |
+| `filesDeleted`    | Files deleted (either side)                                                         |
+| `filesDenied`     | Files rejected by MIME policy (`strict`), size/ZIP limits, or encryption quarantine |
+| `filesWarned`     | Files admitted with a MIME warning under `warn` mode                                |
+| `foldersSynced`   | Organizer folders created, moved, or synchronized during the run                    |
+| `fileDiagnostics` | Bounded, scrubbed per-file diagnostic records (`GitSyncFileDiagnosticType[]`)       |
 
-These appear alongside the existing document counters (`docsPulled`, `docsPushed`, etc.).
+Open file conflicts are tracked on `gitSyncStatus.openFileConflicts` (and
+returned by `gitSyncFileConflicts`) rather than as a column on `git_sync_runs`.
 
 ---
 
@@ -1347,9 +1542,11 @@ Commits created by Git Sync include trailers for auditability:
 Myoxus-Workspace: <workspace_id>
 Myoxus-Run: <run_id>
 Myoxus-Profile: <profile_id>
-Myoxus-Direction: Push | Pull
+Myoxus-Direction: Bidirectional | MyoxusToGit | GitToMyoxus | Bootstrap
 Myoxus-Docs-Pushed: 3
+Myoxus-Docs-Pulled: 2
 Myoxus-Files-Pushed: 7
+Myoxus-Files-Pulled: 4
 ```
 
 ### Database table
@@ -1394,12 +1591,23 @@ ledger manually.
 
 ---
 
-## Related documents
-
-- [Configuration Reference](../configuration/reference.md) -- `git_sync.*` config fields
-- [Troubleshooting](../runbooks/README.md) -- Git Sync file sync, MIME policy, and conflict diagnosis
-
 ## File synchronization incidents
+
+### Per-file diagnostics (`fileDiagnostics`)
+
+Each run persists up to 200 scrubbed entries (each message capped at 256 bytes,
+with credential and host path scrubbing) in `git_sync_runs.file_diagnostics_json`
+and exposes them in **Workspace Settings → Integrations → Git Sync → Run
+History** and **Admin → Git Sync → Activity → Runs**:
+
+| GraphQL kind (`JSON` value)                 | Typical cause                                                                                   | Operator action                                                                                                                                          |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MimeDenied` (`mime_denied`)                | Detected MIME type is blocked or not on allowlist under `mime_validation_mode = "strict"`       | Allowlist the intended MIME type in **Git Sync → Policy → MIME Policy**, remove from blocklist, or intentionally exclude the file from `root_path`.      |
+| `MimeWarned` (`mime_warned`)                | Detected MIME type is outside the allowlist under `mime_validation_mode = "warn"` (file synced) | Review whether the type should be added to `git_sync.mime_allowlist_admin` before switching to `strict`.                                                 |
+| `PasswordProtected` (`password_protected`)  | Encrypted `.docx`, `.odt`, or `.pptx` container encountered during Git Sync                     | Remove password protection before committing to Git (Git Sync never stores or prompts for document passwords) or use manual interactive import.          |
+| `ConversionFailed` (`conversion_failed`)    | Malformed, corrupt, macro-enabled, or unsupported Office file failed conversion/export          | Inspect the source file in Git or Myoxus; fix formatting/container corruption or switch the profile to `attachment_page` if lossless storage is desired. |
+| `SizeLimitExceeded` (`size_limit_exceeded`) | File exceeds the 100 MiB size ceiling or fails bounded OOXML/ODF ZIP-bomb preflight             | Reduce file/archive size or remove oversized/deeply-compressed entries from the repository.                                                              |
+| `AmbiguousFolder` (`ambiguous_folder`)      | Duplicate sibling folder names or invalid/colliding Organizer folder path segments              | Deduplicate sibling folder names in the Organizer or rename colliding repository directories, then re-run sync.                                          |
 
 ### Non-markdown files not syncing
 
@@ -1407,9 +1615,9 @@ ledger manually.
 
 **Diagnosis:**
 
-1. Check the sync run summary for `filesPulled` / `filesPushed` counters. If they are zero, the file pipeline did not find eligible files.
+1. Check the sync run summary for `filesPulled` / `filesPushed` counters and `fileDiagnostics`. If counters are zero, the file pipeline did not find eligible files.
 
-2. Check whether the MIME policy is blocking the file types. Look for `filesDenied > 0` in the run summary or WARN-level log entries:
+2. Check whether the MIME policy is blocking the file types. Look for `filesDenied > 0` or `MimeDenied` entries in `fileDiagnostics` or WARN-level log entries:
 
    ```bash
    docker compose -f build/server/docker-compose.selfhost.yml logs api | grep -i "mime.*denied\|filesDenied"
@@ -1426,7 +1634,7 @@ ledger manually.
 
 **Resolution:**
 
-- Add the required MIME types to the allowlist (see MIME Policy section below)
+- Add the required MIME types to the allowlist (see [MIME policy configuration](#mime-policy-configuration))
 - Verify the files exist under the profile's `root_path` in the git repo
 - Check that the blob store is writable (same storage backend as regular uploads)
 
@@ -1434,7 +1642,7 @@ ledger manually.
 
 ### File conflicts
 
-**Symptoms:** Sync run reports `filesConflicted > 0`. File conflicts occur when both Myoxus and Git modify the same file between sync runs.
+**Symptoms:** `gitSyncStatus.openFileConflicts > 0` (visible in **Admin → Git Sync → Activity → File conflicts**, **Workspace Settings → Integrations → Git Sync → Conflicts**, or `myoxus-cli git-sync conflicts <profile-uuid>`). File conflicts occur when both Myoxus and Git modify the same file between sync runs.
 
 **Viewing conflicts:**
 
@@ -1460,20 +1668,7 @@ After resolution, trigger a new sync run to apply the resolved state.
 
 ---
 
-Document Markdown import/export uses the shared Rust table codec. Exactly one
-header row remains GFM; zero, multiple and absent counts use bounded standard
-HTML table blocks. Headerless tables retain all body rows, basic cell marks,
-links, empty cells, breaks, escaped literal tags and bounded column alignment.
-Fresh import may materialize an absent count as zero. This does not mutate the
-original snapshot or change untouched Public HTML/PDF legacy fallback.
-Complete tables remain successful projections and baseline/file updates;
-unrelated HTML, active attributes, spans, nested tables and arbitrary CSS fail
-before document writes. For example:
+## Related documents
 
-```markdown
-<table><tbody><tr><td><strong>Label</strong></td><td></td></tr><tr><td>first<br>second</td><td>&lt;literal&gt;</td></tr></tbody></table>
-```
-
-Git Sync imports and exports this subset through its existing shared Markdown
-projection. A headerless table updates the file and document baseline normally;
-no fake header row or proprietary marker is needed.
+- [Configuration Reference](../configuration/reference.md) -- `git_sync.*` config fields
+- [Troubleshooting](../runbooks/README.md) -- Git Sync file sync, MIME policy, and conflict diagnosis

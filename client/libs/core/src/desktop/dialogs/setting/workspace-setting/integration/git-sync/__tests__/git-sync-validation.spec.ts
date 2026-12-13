@@ -3,16 +3,21 @@ import {
   deleteGitSyncProfileMutation,
   getGitSyncBindingsQuery,
   getGitSyncConflictsQuery,
+  getGitSyncFileBindingsQuery,
+  getGitSyncFileConflictsQuery,
+  getGitSyncPoliciesQuery,
   getGitSyncProfileQuery,
   getGitSyncRunsQuery,
   getGitSyncStatusQuery,
   resolveGitSyncConflictMutation,
+  resolveGitSyncFileConflictMutation,
   testGitConnectionMutation,
   triggerGitSyncMutation,
   updateGitSyncProfileMutation,
 } from "@myoxus/graphql";
 import { describe, expect, test } from "vitest";
 
+import { formatFileSize } from "../types";
 import { isValidGitSyncBranch, isValidGitSyncRepoUrl } from "../validation";
 
 describe("git-sync URL validation", () => {
@@ -60,11 +65,14 @@ describe("git-sync branch validation", () => {
 describe("git-sync GQL operations are exported", () => {
   test("queries have correct structure", () => {
     for (const query of [
+      getGitSyncPoliciesQuery,
       getGitSyncProfileQuery,
       getGitSyncStatusQuery,
       getGitSyncRunsQuery,
       getGitSyncConflictsQuery,
+      getGitSyncFileConflictsQuery,
       getGitSyncBindingsQuery,
+      getGitSyncFileBindingsQuery,
     ]) {
       expect(query).toHaveProperty("id");
       expect(query).toHaveProperty("op");
@@ -82,6 +90,7 @@ describe("git-sync GQL operations are exported", () => {
       testGitConnectionMutation,
       updateGitSyncProfileMutation,
       resolveGitSyncConflictMutation,
+      resolveGitSyncFileConflictMutation,
     ]) {
       expect(mutation).toHaveProperty("id");
       expect(mutation).toHaveProperty("op");
@@ -93,17 +102,21 @@ describe("git-sync GQL operations are exported", () => {
 
   test("operation IDs are unique", () => {
     const allOps = [
+      getGitSyncPoliciesQuery,
       getGitSyncProfileQuery,
       getGitSyncStatusQuery,
       getGitSyncRunsQuery,
       getGitSyncConflictsQuery,
+      getGitSyncFileConflictsQuery,
       getGitSyncBindingsQuery,
+      getGitSyncFileBindingsQuery,
       createGitSyncProfileMutation,
       deleteGitSyncProfileMutation,
       triggerGitSyncMutation,
       testGitConnectionMutation,
       updateGitSyncProfileMutation,
       resolveGitSyncConflictMutation,
+      resolveGitSyncFileConflictMutation,
     ];
     const ids = allOps.map((op) => op.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -117,5 +130,15 @@ describe("git-sync GQL operations are exported", () => {
       "createGitSyncProfile",
     );
     expect(testGitConnectionMutation.query).toContain("branch: $branch");
+    expect(getGitSyncPoliciesQuery.query).toContain(
+      "allowWorkspaceFileHandlingOverride",
+    );
+    expect(getGitSyncProfileQuery.query).toContain("effectiveOfficeSyncMode");
+    expect(getGitSyncConflictsQuery.query).toContain("allowedResolutions");
+    expect(getGitSyncFileConflictsQuery.query).toContain("allowedResolutions");
+    expect(getGitSyncRunsQuery.query).toContain("fileDiagnostics");
+    expect(getGitSyncBindingsQuery.query).toContain("sourceFormat");
+    expect(formatFileSize(512)).toBe("512 B");
+    expect(formatFileSize(2048)).toBe("2.0 KB");
   });
 });

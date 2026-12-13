@@ -56,18 +56,22 @@ export const HistoryTimeline = ({
   namedVersions: DocumentVersion[];
   onLoadMore: (() => void) | false;
   loadingMore: boolean;
-  canName: boolean;
-  onName: (
-    snapshotId: string,
-    versionIds: string[],
-    opener?: HTMLElement | null,
-  ) => void;
-  onEdit: (version: DocumentVersion, opener?: HTMLElement | null) => void;
-  onTogglePin: (version: DocumentVersion) => void;
   versionActionBusy: string | null;
   namedOnly: boolean;
   onNamedOnlyChange: (namedOnly: boolean) => void;
-}) => {
+} & (
+  | { canName: false; onName?: never; onEdit?: never; onTogglePin?: never }
+  | {
+      canName: boolean;
+      onName: (
+        snapshotId: string,
+        versionIds: string[],
+        opener?: HTMLElement | null,
+      ) => void;
+      onEdit: (version: DocumentVersion, opener?: HTMLElement | null) => void;
+      onTogglePin: (version: DocumentVersion) => void;
+    }
+)) => {
   const t = useI18n();
   const { formatDate, formatTime } = useRegionalFormatters();
   // Menu items unmount on selection; their persistent row trigger owns return focus.

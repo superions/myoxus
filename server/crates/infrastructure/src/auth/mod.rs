@@ -1765,6 +1765,7 @@ impl AuthStore for SqlxAuthStore {
     let row = sqlx::query(
       "SELECT r.direct_role, r.role, r.owner_ou_manager FROM workspace_effective_roles r
        JOIN workspaces w ON w.id = r.workspace_id AND w.lifecycle_state = 'active' AND w.deleted_at IS NULL
+       JOIN users u ON u.id = r.user_id AND u.status = 'active'
        WHERE r.workspace_id = $1 AND r.user_id = $2",
     )
     .bind(workspace_id)

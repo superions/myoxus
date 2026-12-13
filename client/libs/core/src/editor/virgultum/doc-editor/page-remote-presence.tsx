@@ -7,7 +7,13 @@ import {
   type OverlayRect,
 } from "@virgultum/core/services";
 import type { Store } from "@virgultum/core/store";
-import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { readPageRange, resolveDomPoint } from "./plain-page-input";
 import type { PageLine } from "./plain-page-model";
 
@@ -264,6 +270,7 @@ export function PageRemotePresence({
   lines: PageLine[];
   epoch: number;
 }) {
+  const instanceId = useId();
   const overlayRef = useRef<HTMLDivElement>(null);
   const latestRef = useRef({ lines, readonly });
   latestRef.current = { lines, readonly };
@@ -276,7 +283,7 @@ export function PageRemotePresence({
 
     const doc = overlayEl.ownerDocument;
     const awarenessStore = page.awarenessStore;
-    const selectionKey = `${page.id}:native-page`;
+    const selectionKey = `${page.id}:native-page:${instanceId}`;
     let currentHostRect = new DOMRect();
 
     const handle = mountDocRemotePresenceOverlay(overlayEl, page, {
@@ -436,14 +443,17 @@ export function PageRemotePresence({
       awarenessStore.setLocalSelection(selectionKey, []);
       handle.dispose();
     };
-  }, [page, bodyRef]);
+  }, [page, bodyRef, instanceId]);
 
   useLayoutEffect(() => {
     if (readonly) {
-      page.awarenessStore.setLocalSelection(`${page.id}:native-page`, []);
+      page.awarenessStore.setLocalSelection(
+        `${page.id}:native-page:${instanceId}`,
+        [],
+      );
     }
     repaintRef.current();
-  }, [page, readonly, lines, epoch]);
+  }, [page, readonly, lines, epoch, instanceId]);
 
   return (
     <div ref={overlayRef} data-plain-remote-overlay="" aria-hidden="true" />

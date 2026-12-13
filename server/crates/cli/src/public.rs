@@ -227,28 +227,6 @@ async fn export_public_into_staging(
 
   let (workspaces, documents) = load_public_projection(services).await?;
   let public = PublicService::new(PgPublicRepository::new(services.pool.clone()));
-  let introduction_ids = workspaces
-    .iter()
-    .flat_map(|source| {
-      let settings = &source.workspace.overview_settings;
-      settings
-        .introduction
-        .iter()
-        .chain(
-          settings
-            .folders
-            .values()
-            .filter_map(|folder| folder.introduction.as_ref()),
-        )
-        .filter_map(|reference| {
-          source
-            .documents
-            .iter()
-            .find(|document| document.is_page && document.reference == *reference)
-            .map(|document| document.doc_id)
-        })
-    })
-    .collect::<BTreeSet<_>>();
   let mut introductions = SnapshotIntroductions::new();
   let export_branding = load_public_export_branding(&services.pool, !args.skip_social_cards).await?;
   let default_locale = services.default_locale();
@@ -263,6 +241,54 @@ async fn export_public_into_staging(
   };
 
   let blob_service = export_blob_service(&services.pool, &args.storage_root)?;
+  // Materialize published `doc_kind = 'overview'` documents exclusively into
+  // `introductions` (rendered inside workspace/folder index pages, never as
+  // standalone `/public/{ws}/{overview_id}/index.html` routes).
+  for source in &workspaces {
+    let workspace_id = source.workspace.id;
+    for overview_doc in source.overviews.values() {
+      let loaded = services
+        .doc
+        .load_full_doc_with_meta(workspace_id, overview_doc.doc_id)
+        .await
+        .with_context(|| {
+          format!(
+            "load public overview {} in workspace {}",
+            overview_doc.doc_id, workspace_id
+          )
+        })?;
+      if !loaded.exists {
+        bail!(
+          "public overview {} in workspace {} disappeared during snapshot export",
+          overview_doc.doc_id,
+          workspace_id
+        );
+      }
+      if public
+        .decide_document(workspace_id, overview_doc.doc_id)
+        .await?
+        .allowed()
+        .is_none()
+      {
+        bail!(
+          "overview {} in workspace {} is no longer public",
+          overview_doc.doc_id,
+          workspace_id
+        );
+      }
+      myoxus_application::document_fields::validate_snapshot(&loaded.payload)?;
+      let mut ir = document_from_yjs(
+        workspace_id,
+        overview_doc.doc_id,
+        &overview_doc.title,
+        overview_doc.public_mode.as_deref().unwrap_or("Page"),
+        &loaded.payload,
+      )
+      .map_err(|err| anyhow!("extract public overview IR for {}: {err}", overview_doc.doc_id))?;
+      let assets = write_public_assets(staging_dir, &blob_service, workspace_id, overview_doc.doc_id, &mut ir).await?;
+      introductions.insert(overview_doc.doc_id, (ir, assets));
+    }
+  }
   for doc in documents.iter() {
     let loaded = services
       .doc
@@ -298,9 +324,6 @@ async fn export_public_into_staging(
     )
     .map_err(|err| anyhow!("extract public IR for {}: {err}", doc.doc_id))?;
     let assets = write_public_assets(staging_dir, &blob_service, doc.workspace_id, doc.doc_id, &mut ir).await?;
-    if introduction_ids.contains(&doc.doc_id) {
-      introductions.insert(doc.doc_id, (ir.clone(), assets.clone()));
-    }
     let route = format!(
       "/public/{}/{}",
       doc.workspace_id,
@@ -581,6 +604,7 @@ async fn validate_release_public_acl(services: &Services, manifest: &PublicExpor
       &source.organizer,
       &source.workspace.overview_settings,
       source.documents,
+      &source.overviews,
       true,
     )?;
     for route in manifest

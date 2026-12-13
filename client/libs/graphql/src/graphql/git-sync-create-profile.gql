@@ -3,5 +3,9 @@ mutation createGitSyncProfile($workspaceId: String!, $input: GitSyncProfileInput
     id
     repoUrl
     branch
+    officeSyncMode
+    standaloneFileMode
+    effectiveOfficeSyncMode
+    effectiveStandaloneFileMode
   }
 }

@@ -39,6 +39,7 @@ pub mod scheduling;
 pub mod telemetry;
 pub mod template_registry;
 pub mod transcription;
+pub mod workbook;
 pub mod workspace_automation;
 pub mod workspace_content_operation;
 pub mod workspace_import;

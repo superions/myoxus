@@ -1161,6 +1161,12 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
           current_doc_kind.as_str()
         )));
       }
+      if crate::doc::SqlxDocStore::is_workbook_in_tx(&mut tx, doc_id)
+        .await
+        .map_err(|error| RepositoryError::Storage(error.to_string()))?
+      {
+        return Err(RepositoryError::Validation("MIX_WORKBOOK_COMMAND_REQUIRED".into()));
+      }
       let explicit_delete = matches!(patch.template_state, Some(None));
       if explicit_delete {
         Self::clear_template_state_in_tx(&mut tx, doc_id).await?;

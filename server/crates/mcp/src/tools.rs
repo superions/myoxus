@@ -122,9 +122,10 @@ use doc_version::{doc_version_create, doc_version_list};
 pub(super) use pages::map_page_lifecycle_error;
 use pages::{
   create_page, delete_page, document_graph_read, folder_create, folder_delete, folder_entry_create,
-  folder_entry_delete, folder_entry_list, folder_entry_update, folder_list, folder_update, list_pages, list_workspaces,
-  map_organizer_error, map_workspace_content_link_error, organizer_service, page_projection_inspect,
-  page_projection_repair, page_projection_scan, restore_page, search_docs, search_docs_for_user,
+  folder_entry_delete, folder_entry_list, folder_entry_update, folder_list, folder_overview_create,
+  folder_overview_delete, folder_overview_get, folder_update, list_pages, list_workspaces, map_organizer_error,
+  map_workspace_content_link_error, organizer_service, page_projection_inspect, page_projection_repair,
+  page_projection_scan, restore_page, search_docs, search_docs_for_user,
 };
 pub(crate) use pages::{readable_document_page, workspace_content_link_service};
 pub(crate) use shared::document_replay_response;
@@ -216,6 +217,9 @@ pub struct McpToolState {
   /// Shared authorized workspace-settings operation. Production always wires
   /// it; reduced tests that never expose workspace mutations may omit it.
   pub workspace_settings_service: Option<Arc<myoxus_application::workspace::WorkspaceSettingsService>>,
+  /// Shared authorized overview lifecycle and cascading folder-delete owner.
+  pub workspace_overview_lifecycle:
+    Option<Arc<myoxus_application::workspace_overview::WorkspaceOverviewLifecycleService>>,
   /// Anonymous-publication state reader used for effective availability.
   pub public_repository: Option<Arc<dyn PublicRepository>>,
   /// Existing global publication and dynamic-route switches combined.
@@ -299,6 +303,7 @@ impl McpToolState {
       comments: self.comment_service.is_some(),
       workspace_publication: self.public_repository.is_some(),
       workspace_settings: self.workspace_settings_service.is_some(),
+      workspace_overview: self.workspace_overview_lifecycle.is_some(),
       document_publication: self.document_publication_service.is_some(),
       workspace_tags: self.workspace_tag_service.is_some(),
       document_graph: self.document_graph_service.is_some(),
@@ -660,6 +665,9 @@ pub(crate) fn handler_bindings() -> HashMap<&'static str, ToolHandlerBinding> {
   bind!("folder_create", folder_create);
   bind!("folder_update", folder_update);
   bind!("folder_delete", folder_delete);
+  bind!("folder_overview_get", folder_overview_get);
+  bind!("folder_overview_create", folder_overview_create);
+  bind!("folder_overview_delete", folder_overview_delete);
   bind!("folder_entry_list", folder_entry_list);
   bind!("folder_entry_create", folder_entry_create);
   bind!("folder_entry_update", folder_entry_update);

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Authenticated PowerPoint (`.pptx`/`.potx`) import and export handlers using workspace page
+//! Authenticated PowerPoint (`.pptx`/`.potx`/`.ppsx`/`.ppt`/`.pot`/`.pps`) import,
+//! blob conversion, read-only preview, and `.pptx` export handlers using workspace page
 //! lifecycle, document ACL, and approved server typography owners.
 
 use std::sync::{Arc, OnceLock};
@@ -14,6 +15,7 @@ use axum::{
   response::{IntoResponse, Response},
 };
 use myoxus_application::doc::DocSpaceKind;
+use myoxus_application::ports::blob::{BlobKey, BlobStatus};
 use myoxus_application::{
   docx::ConversionWarning,
   permission::{AccessController, WorkspaceResource},
@@ -31,7 +33,15 @@ const MULTIPART_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_se
 const PPTX_MIME: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 static UPLOAD_PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
 static IMPORT_PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
+static PREVIEW_PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
 static EXPORT_PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PptxFromBlobRequest {
+  pub blob_key: String,
+  pub filename: String,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,13 +76,21 @@ fn error(status: StatusCode, code: &'static str, message: &'static str) -> Respo
 
 pub(crate) fn is_supported_pptx_filename(filename: &str) -> bool {
   let lower = filename.trim().to_ascii_lowercase();
-  lower.ends_with(".pptx") || lower.ends_with(".potx")
+  lower.ends_with(".pptx")
+    || lower.ends_with(".potx")
+    || lower.ends_with(".ppsx")
+    || lower.ends_with(".ppt")
+    || lower.ends_with(".pot")
+    || lower.ends_with(".pps")
 }
 
 pub(crate) fn pptx_content_disposition(title: &str) -> String {
   let trimmed = title.trim();
-  let stem = if trimmed.to_ascii_lowercase().ends_with(".pptx") || trimmed.to_ascii_lowercase().ends_with(".potx") {
+  let lower = trimmed.to_ascii_lowercase();
+  let stem = if lower.ends_with(".pptx") || lower.ends_with(".potx") || lower.ends_with(".ppsx") {
     &trimmed[..trimmed.len().saturating_sub(5)]
+  } else if lower.ends_with(".ppt") || lower.ends_with(".pot") || lower.ends_with(".pps") {
+    &trimmed[..trimmed.len().saturating_sub(4)]
   } else {
     trimmed
   };
@@ -415,7 +433,7 @@ async fn publish_created_presentation(
   .await?;
 
   // Publish persisted leaf before workspace root so subscribed clients observe
-  // document bytes before workspace membership (`LRN-20261101`).
+  // document bytes before workspace membership (LRN-20260430-PDF-V2-PERMISSION-FIRST).
   for (key, delta) in [
     (result.doc.external_id.clone(), &result.sync_updates.document),
     (workspace.to_string(), &result.sync_updates.workspace_root),
@@ -521,7 +539,7 @@ pub async fn import_pptx_handler(
         return Err(error(
           StatusCode::UNPROCESSABLE_ENTITY,
           "invalid_format",
-          "Select a .pptx or .potx PowerPoint file.",
+          "Select a PowerPoint file (.pptx, .potx, .ppsx, .ppt, .pot, or .pps).",
         ));
       }
       let mut bytes = Vec::new();
@@ -584,8 +602,13 @@ pub async fn import_pptx_handler(
   let task = tokio::spawn(async move {
     let _permit = permit;
     let (font_profile, approved_fonts) = super::docx::load_approved_pptx_font_profile(&state, workspace).await;
+    let visuals = state
+      .preview_runtime
+      .document_figure_context(&state, workspace)
+      .await
+      .ok();
     let parsed = tokio::task::spawn_blocking(move || {
-      pptx::prepare_pptx_with_fonts(&bytes, &filename, &font_profile, &approved_fonts)
+      pptx::prepare_pptx_with_fonts_and_visuals(&bytes, &filename, &font_profile, &approved_fonts, visuals.as_ref())
     })
     .await
     .map_err(|_| PptxImportError::Conversion)??;
@@ -614,6 +637,272 @@ pub async fn import_pptx_handler(
       StatusCode::GATEWAY_TIMEOUT,
       "import_outcome_unknown",
       "The import is still finishing. Check your workspace documents before trying again.",
+    ),
+  }
+}
+
+/// Converts an existing workspace PowerPoint attachment blob (`.pptx`, `.potx`, `.ppsx`,
+/// `.ppt`, `.pot`, `.pps`) into a new editable Edgeless presentation without modifying the blob.
+#[tracing::instrument(skip_all)]
+pub async fn import_pptx_from_blob_handler(
+  State(state): State<ApiState>,
+  Path(workspace): Path<String>,
+  headers: HeaderMap,
+  Json(req): Json<PptxFromBlobRequest>,
+) -> Response {
+  let Ok(workspace) = Uuid::parse_str(&workspace) else {
+    return error(
+      StatusCode::BAD_REQUEST,
+      "invalid_workspace",
+      "The workspace identifier is invalid.",
+    );
+  };
+  let actor = match crate::require_workspace_read_user(&state, &headers, workspace).await {
+    Ok(actor) => actor,
+    Err(status) => return error(status, "access_denied", "Access to this workspace is denied."),
+  };
+  for action in [WorkspaceAction::BlobsRead, WorkspaceAction::CreateDoc] {
+    if let Err(cause) = state
+      .permission_service()
+      .assert(
+        &WorkspaceResource {
+          user_id: actor,
+          workspace_id: workspace,
+        },
+        action,
+      )
+      .await
+    {
+      let status = crate::document_access::status_from_auth_error(cause);
+      return if status == StatusCode::FORBIDDEN {
+        error(
+          status,
+          "create_denied",
+          "You do not have permission to convert attachments into presentations in this workspace.",
+        )
+      } else {
+        error(status, "import_failed", "Workspace permissions could not be checked.")
+      };
+    }
+  }
+  let Ok(blob_key) = BlobKey::parse(&req.blob_key) else {
+    return error(
+      StatusCode::BAD_REQUEST,
+      "invalid_blob_key",
+      "The attachment blob key is invalid.",
+    );
+  };
+  if super::docx::is_disallowed_office_blob_key(&blob_key) {
+    return error(
+      StatusCode::BAD_REQUEST,
+      "invalid_blob_key",
+      "The attachment blob key is invalid.",
+    );
+  }
+  let filename = req.filename.trim().to_string();
+  if !is_supported_pptx_filename(&filename) {
+    return error(
+      StatusCode::UNPROCESSABLE_ENTITY,
+      "invalid_format",
+      "Select a PowerPoint file (.pptx, .potx, .ppsx, .ppt, .pot, or .pps).",
+    );
+  }
+
+  let permits = IMPORT_PERMITS.get_or_init(|| Arc::new(Semaphore::new(2)));
+  let Ok(permit) = permits.clone().try_acquire_owned() else {
+    return error(
+      StatusCode::TOO_MANY_REQUESTS,
+      "import_busy",
+      "Presentation conversion is busy. Try again shortly.",
+    );
+  };
+
+  let blob_key_str = blob_key.as_str().to_string();
+  let task = tokio::spawn(async move {
+    let _permit = permit;
+    let Some(metadata) = state
+      .blob()
+      .get_blob_metadata(workspace, &blob_key_str)
+      .await
+      .map_err(PptxImportError::Storage)?
+      .filter(|m| m.status == BlobStatus::Completed && m.deleted_at.is_none())
+    else {
+      return Err(PptxImportError::Storage(myoxus_application::auth::AuthError::NotFound(
+        "blob".into(),
+      )));
+    };
+    if metadata.size > MAX_UPLOAD as u64 {
+      return Err(PptxImportError::TooLarge);
+    }
+    let blob = state
+      .blob()
+      .get_blob(workspace, &blob_key_str)
+      .await
+      .map_err(PptxImportError::Storage)?;
+    if blob.data.len() > MAX_UPLOAD {
+      return Err(PptxImportError::TooLarge);
+    }
+    let (font_profile, approved_fonts) = super::docx::load_approved_pptx_font_profile(&state, workspace).await;
+    let visuals = state
+      .preview_runtime
+      .document_figure_context(&state, workspace)
+      .await
+      .ok();
+    let bytes = blob.data;
+    let parsed = tokio::task::spawn_blocking(move || {
+      pptx::prepare_pptx_with_fonts_and_visuals(&bytes, &filename, &font_profile, &approved_fonts, visuals.as_ref())
+    })
+    .await
+    .map_err(|_| PptxImportError::Conversion)??;
+    publish_created_presentation(&state, workspace, actor, parsed).await
+  });
+
+  match tokio::time::timeout(std::time::Duration::from_secs(120), task).await {
+    Ok(Ok(Ok(result))) => (
+      StatusCode::CREATED,
+      Json(PptxImportResponse {
+        id: result.doc.external_id,
+        title: result.doc.title,
+        slide_count: result.slide_count,
+        warnings: result.warnings,
+        best_effort: true,
+      }),
+    )
+      .into_response(),
+    Ok(Ok(Err(error_value))) => map_import_error(error_value),
+    Ok(Err(_)) => error(
+      StatusCode::INTERNAL_SERVER_ERROR,
+      "import_failed",
+      "The presentation document could not be created.",
+    ),
+    Err(_) => error(
+      StatusCode::GATEWAY_TIMEOUT,
+      "import_outcome_unknown",
+      "The import is still finishing. Check your workspace documents before trying again.",
+    ),
+  }
+}
+
+/// Bounded, zero-mutation read-only preview for a stored PowerPoint attachment blob.
+/// Authorizes `WorkspaceAction::BlobsRead` only so read-only viewers can inspect
+/// `.pptx`, `.potx`, `.ppsx`, `.ppt`, `.pot`, and `.pps` attachments safely.
+#[tracing::instrument(skip_all)]
+pub async fn pptx_preview_handler(
+  State(state): State<ApiState>,
+  Path(workspace): Path<String>,
+  headers: HeaderMap,
+  Json(req): Json<PptxFromBlobRequest>,
+) -> Response {
+  let Ok(workspace) = Uuid::parse_str(&workspace) else {
+    return error(
+      StatusCode::BAD_REQUEST,
+      "invalid_workspace",
+      "The workspace identifier is invalid.",
+    );
+  };
+  let actor = match crate::require_workspace_read_user(&state, &headers, workspace).await {
+    Ok(actor) => actor,
+    Err(status) => return error(status, "access_denied", "Access to this workspace is denied."),
+  };
+  if let Err(cause) = state
+    .permission_service()
+    .assert(
+      &WorkspaceResource {
+        user_id: actor,
+        workspace_id: workspace,
+      },
+      WorkspaceAction::BlobsRead,
+    )
+    .await
+  {
+    let status = crate::document_access::status_from_auth_error(cause);
+    return error(
+      status,
+      "access_denied",
+      "You do not have permission to read attachments in this workspace.",
+    );
+  }
+  let Ok(blob_key) = BlobKey::parse(&req.blob_key) else {
+    return error(
+      StatusCode::BAD_REQUEST,
+      "invalid_blob_key",
+      "The attachment blob key is invalid.",
+    );
+  };
+  if super::docx::is_disallowed_office_blob_key(&blob_key) {
+    return error(
+      StatusCode::BAD_REQUEST,
+      "invalid_blob_key",
+      "The attachment blob key is invalid.",
+    );
+  }
+  let filename = req.filename.trim().to_string();
+  if !is_supported_pptx_filename(&filename) {
+    return error(
+      StatusCode::UNPROCESSABLE_ENTITY,
+      "invalid_format",
+      "Select a PowerPoint file (.pptx, .potx, .ppsx, .ppt, .pot, or .pps).",
+    );
+  }
+
+  let permits = PREVIEW_PERMITS.get_or_init(|| Arc::new(Semaphore::new(4)));
+  let Ok(permit) = permits.clone().try_acquire_owned() else {
+    return error(
+      StatusCode::TOO_MANY_REQUESTS,
+      "preview_busy",
+      "Presentation preview is busy. Try again shortly.",
+    );
+  };
+
+  let blob_key_str = blob_key.as_str().to_string();
+  let task = tokio::spawn(async move {
+    let _permit = permit;
+    let Some(metadata) = state
+      .blob()
+      .get_blob_metadata(workspace, &blob_key_str)
+      .await
+      .map_err(PptxImportError::Storage)?
+      .filter(|m| m.status == BlobStatus::Completed && m.deleted_at.is_none())
+    else {
+      return Err(PptxImportError::Storage(myoxus_application::auth::AuthError::NotFound(
+        "blob".into(),
+      )));
+    };
+    if metadata.size > MAX_UPLOAD as u64 {
+      return Err(PptxImportError::TooLarge);
+    }
+    let blob = state
+      .blob()
+      .get_blob(workspace, &blob_key_str)
+      .await
+      .map_err(PptxImportError::Storage)?;
+    if blob.data.len() > MAX_UPLOAD {
+      return Err(PptxImportError::TooLarge);
+    }
+    let (_, approved_fonts) = super::docx::load_approved_pptx_font_profile(&state, workspace).await;
+    let bytes = blob.data;
+    tokio::task::spawn_blocking(move || pptx::prepare_pptx_preview(&bytes, &filename, &approved_fonts))
+      .await
+      .map_err(|_| PptxImportError::Conversion)?
+  });
+
+  match tokio::time::timeout(std::time::Duration::from_secs(30), task).await {
+    Ok(Ok(Ok(preview))) => (
+      StatusCode::OK,
+      [(axum::http::header::CACHE_CONTROL, "no-store")],
+      Json(preview),
+    )
+      .into_response(),
+    Ok(Ok(Err(error_value))) => map_import_error(error_value),
+    Err(_) => error(
+      StatusCode::GATEWAY_TIMEOUT,
+      "preview_timeout",
+      "Presentation preview timed out.",
+    ),
+    _ => error(
+      StatusCode::INTERNAL_SERVER_ERROR,
+      "preview_failed",
+      "The presentation could not be previewed.",
     ),
   }
 }
@@ -791,9 +1080,17 @@ mod tests {
   use super::*;
 
   #[test]
-  fn supported_pptx_filename_accepts_pptx_and_potx_only() {
-    assert!(is_supported_pptx_filename("deck.pptx"));
-    assert!(is_supported_pptx_filename("CORPORATE.POTX"));
+  fn supported_pptx_filename_accepts_modern_and_legacy_powerpoint_formats() {
+    for valid in [
+      "deck.pptx",
+      "CORPORATE.POTX",
+      "kiosk.ppsx",
+      "legacy.ppt",
+      "MASTER.POT",
+      "old-talk.pps",
+    ] {
+      assert!(is_supported_pptx_filename(valid), "expected {valid} to be supported");
+    }
     assert!(!is_supported_pptx_filename("notes.docx"));
     assert!(!is_supported_pptx_filename("archive.zip"));
     assert!(!is_supported_pptx_filename(""));

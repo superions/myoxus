@@ -1,5 +1,7 @@
 import { useAsyncCallback } from "../../hooks/myoxus-async-hooks";
-import { DocService } from "@myoxus/core/modules/doc";
+import { useGuard } from "@myoxus/core/components/guard";
+import type { DocRecord } from "@myoxus/core/modules/doc";
+import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import { ArchiveRestoreIcon, DeleteIcon } from "@myoxus/icons/react";
 import { useService } from "@myoxus/infra";
@@ -15,13 +17,18 @@ import { useCallback, useState } from "react";
 import { useDocumentOperations } from "../../../components/hooks/myoxus/use-document-operations";
 import { useNavigateHelper } from "../../../components/hooks/use-navigate-helper";
 
-export const TrashPageFooter = () => {
-  const doc = useService(DocService).doc;
-  const workspace = doc.workspace;
+export const TrashPageFooter = ({
+  doc,
+}: {
+  doc: Pick<DocRecord, "id" | "meta$">;
+}) => {
+  const workspace = useService(WorkspaceService).workspace;
   const t = useI18n();
   const { jumpToPage } = useNavigateHelper();
   const { permanentlyDeletePage, restoreFromTrash } = useDocumentOperations();
   const [open, setOpen] = useState(false);
+  const canRestore = useGuard("Doc_Restore", doc.id);
+  const canDelete = useGuard("Doc_Delete", doc.id);
   const hintText = t["com.myoxus.cmdk.editor.trash-footer-hint"]();
 
   const onRestore = useAsyncCallback(async () => {
@@ -76,12 +83,14 @@ export const TrashPageFooter = () => {
           tooltip={t["com.myoxus.trashOperation.restoreIt"]()}
           data-testid="page-restore-button"
           variant="primary"
+          disabled={!canRestore}
           onClick={onRestore}
           icon={<ArchiveRestoreIcon />}
         />
         <IconButton
           tooltip={t["com.myoxus.trashOperation.deletePermanently"]()}
           variant="error"
+          disabled={!canDelete}
           onClick={onDelete}
           icon={<DeleteIcon />}
         />

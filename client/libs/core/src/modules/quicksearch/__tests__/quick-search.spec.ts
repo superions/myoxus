@@ -769,6 +769,60 @@ describe("DocsQuickSearchSession", () => {
     }
   });
 
+  test("surfaces database_row hits with database context and routes to the owning row", async () => {
+    vi.useFakeTimers();
+    try {
+      const search$ = vi.fn(() =>
+        of([
+          {
+            docId: "row-doc-1",
+            docKind: "database_row" as const,
+            title: "Rollout notes",
+            score: 5,
+            blockContent: "Verify canary metrics",
+            databaseContexts: [
+              {
+                databaseId: "db-release",
+                databaseTitle: "Release Tracker",
+                rowId: "row-42",
+                rowTitle: "Ship v2",
+                referenceKind: "RowContentDocument",
+              },
+            ],
+          },
+          {
+            docId: "orphan-row-doc",
+            docKind: "database_row" as const,
+            title: "Orphaned row doc",
+            score: 4,
+            blockContent: "Should stay hidden without row context",
+          },
+        ]),
+      );
+      const session = createDocsSession(search$, { hasLocalDoc: false });
+
+      session.query("canary");
+      await vi.advanceTimersByTimeAsync(600);
+
+      expect(session.items$.value).toEqual([
+        expect.objectContaining({
+          id: "doc:row-doc-1",
+          source: "docs",
+          label: {
+            title: "Rollout notes",
+            subTitle: "Release Tracker · Ship v2 · Verify canary metrics",
+          },
+          payload: expect.objectContaining({
+            docId: "row-doc-1",
+            route: "/databases/db-release?rowId=row-42",
+          }),
+        }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("keeps body-only server hits scannable with the localized untitled fallback", async () => {
     vi.useFakeTimers();
     try {

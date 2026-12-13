@@ -193,6 +193,7 @@ test("actual merge bootstrap checks a source combination using trusted helpers a
       "yarn.lock",
       ...[
         "source-tools.mjs",
+        "ci-lane-plan.mjs",
         "source-imports.mjs",
         "verify-workspace-dependency-boundaries.mjs",
         "verify-merge-source-contracts.mjs",
@@ -272,6 +273,22 @@ test("actual merge bootstrap checks a source combination using trusted helpers a
 });
 
 test("source checks retain Facade and test-quality boundaries without product suites", () => {
+  for (const path of [
+    "yarn.lock",
+    "client/web/package.json",
+    "build/scripts/ci/release-dependency-pins.json",
+  ]) {
+    assert.ok(
+      prChecks([path], "base").some(
+        (check) => check.id === "release-dependency-pins",
+      ),
+    );
+    assert.ok(
+      prChecks([], "base", [path]).some(
+        (check) => check.id === "release-dependency-pins",
+      ),
+    );
+  }
   assert.deepEqual(prChecks([], "base")[0].args, [
     "--no-pager",
     "diff",

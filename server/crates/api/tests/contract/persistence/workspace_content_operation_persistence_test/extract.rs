@@ -347,6 +347,18 @@ fn exercise_extract_publication(
       )
       .await
       .expect("create Extract source folder");
+    let overview_lifecycle = api_state.workspace_overview_lifecycle_service().unwrap();
+    let (folder_overview, _) = overview_lifecycle
+      .create_overview_document(actor_id, source_workspace_id, Some(&folder_id))
+      .await
+      .expect("create folder overview bound to extracted folder");
+    let folder_overview_ext = folder_overview.reference.resource_id().to_string();
+    sqlx::query("INSERT INTO doc_user_permissions (user_id, doc_id, role) VALUES ($2, $1, 'Owner') ON CONFLICT DO NOTHING")
+      .bind(folder_overview.doc_id)
+      .bind(actor_id)
+      .execute(&pool)
+      .await
+      .expect("seed Extract folder overview permission");
     let document_id = Uuid::new_v4();
     let document_key = Uuid::new_v4().to_string();
     let blob_key = "extract-attachment.bin";
@@ -473,6 +485,21 @@ fn exercise_extract_publication(
             schema_revision:None,persistence_relations:vec!["blobs".into()],publicly_shared:false,tag_archived:false,
           },
           WorkspaceContentGraphResource {
+            database_system_role: None,
+            resource: resource(
+              source_workspace_id,
+              WorkspaceContentResourceKind::Document,
+              folder_overview_ext.clone(),
+            ),
+            permission_resource_id: Some(folder_overview.doc_id),
+            revision: "extract-overview-revision".to_string(),
+            display_name: Some("Extracted Folder".to_string()),
+            schema_revision: None,
+            persistence_relations: vec!["docs".to_string(), "workspace_overview_documents".to_string()],
+            publicly_shared: false,
+            tag_archived: false,
+          },
+          WorkspaceContentGraphResource {
         database_system_role: None,
             resource: resource(
               source_workspace_id,
@@ -489,6 +516,21 @@ fn exercise_extract_publication(
           },
         ],
         references: vec![
+          WorkspaceContentGraphReference {
+            relation: "workspace_overview_documents".to_string(),
+            source: resource(
+              source_workspace_id,
+              WorkspaceContentResourceKind::Folder,
+              folder_id.clone(),
+            ),
+            target: resource(
+              source_workspace_id,
+              WorkspaceContentResourceKind::Document,
+              folder_overview_ext.clone(),
+            ),
+            purpose: WorkspaceContentReferencePurpose::OwnedDependency,
+            target_exists: true,
+          },
           WorkspaceContentGraphReference {
             relation: "blobs".to_string(),
             source: resource(
@@ -542,18 +584,17 @@ fn exercise_extract_publication(
       folder_ids: Some(Some(vec![folder_id.clone()])),
       register_presentation: Some(Some(overview_columns("status"))), ..Default::default()
     }).await;
-    let overview_before = configure_overview(&pool, source_workspace_id, WorkspaceOverviewSettingsPatch {
-      scope: OverviewSettingsScope::Folder(folder_id.clone()),
-      introduction: Some(Some(resource(source_workspace_id, WorkspaceContentResourceKind::Document, &document_key))),
-      ..Default::default()
-    }).await;
+    let overview_before = root_configuration.clone();
     let workspace_store = SqlxWorkspaceStore::new(pool.clone(), crate::helpers::database_starter_catalog());
     let options = WorkspaceContentAuthorizationOptions {
       overview: Some(WorkspaceContentOverviewSnapshot {
-        source: WorkspaceContentOverviewState {
-          workspace_id: source_workspace_id, revision: overview_before.overview_revision,
-          settings: overview_before.overview_settings.clone(),
-        }, target: None, extracted_folder_id: Some(folder_id.clone()),
+        source: WorkspaceContentOverviewState::from_workspace(
+          source_workspace_id,
+          overview_before.overview_revision,
+          overview_before.overview_settings.clone(),
+        ),
+        target: None,
+        extracted_folder_id: Some(folder_id.clone()),
       }),
       copy_document_acl: false,
       extract_target_principal: Some(owner.clone()),
@@ -864,7 +905,17 @@ fn exercise_extract_publication(
         sqlx::query("INSERT INTO git_sync_profiles (id,workspace_id,owner_id,repo_url,branch,root_path,manifest_path,sync_direction,trigger_mode,auth_method,enabled)
           VALUES ($1,$2,$3,$4,'main','content/extracted-folder/delegated','content/extracted-folder/delegated/.myoxus/git-sync-manifest.json','GitToMyoxus','Manual','HttpsToken',false)")
           .bind(child).bind(workspace).bind(actor_id).bind(format!("file://{}",git_directory.path().join("remote.git").display())).execute(&pool).await.unwrap();
-        let fence=git_store.add_scope_exclusion(profile_id,"content/extracted-folder/delegated",true,Some(child),Uuid::new_v4(),0).await.unwrap();
+        let fence = git_store
+          .add_scope_exclusion(myoxus_infrastructure::git_sync::NewScopeExclusion {
+            profile_id,
+            repo_path: "content/extracted-folder/delegated",
+            is_directory: true,
+            destination_profile_id: Some(child),
+            originating_operation_id: Uuid::new_v4(),
+            expected_scope_revision: 0,
+          })
+          .await
+          .unwrap();
         git_descendant=Some((child,fence));
       }
       let source = git_store.get_profile(profile_id).await.unwrap();
@@ -897,15 +948,15 @@ fn exercise_extract_publication(
       let target_overview=format!("{marker}\n\n# Extracted Folder\n\n[Extract source](../README.md) / [Extracted Folder](README.md)\n\n## Documents\n\n| Title |\n| --- |\n| [Extracted document](doc.md) |\n");
       let mut manifest=GitSyncManifest::new(source_workspace_id,"captured".into(),vec![GitSyncManifestFolder {
         organizer_id:folder_id.clone(),parent_organizer_id:None,name:"Extracted Folder".into(),
-        organizer_path:vec![folder_id.clone()],path:vec!["Extracted Folder".into()],
+        organizer_path:vec![folder_id.clone()],path:vec!["Extracted Folder".into()],repo_dir:None,
         overview:Some(GitSyncManifestOverview {repo_path:"content/extracted-folder/README.md".into(),content_hash:hex::encode(Sha256::digest(target_overview.as_bytes()))}),
       }],vec![GitSyncManifestDocument {doc_id:document_id,organizer_entry_id:None,organizer_folder_ids:vec![folder_id.clone()],
-        repo_path:path.into(),title:"Extracted document".into(),content_hash:hex::encode(Sha256::digest(body.as_bytes()))}]);
+        repo_path:path.into(),title:"Extracted document".into(),content_hash:hex::encode(Sha256::digest(body.as_bytes())),source_format:None}]);
       manifest.overview=Some(GitSyncManifestOverview {repo_path:"content/README.md".into(),content_hash:hex::encode(Sha256::digest(source_overview.as_bytes()))});
       if disconnect && !undo {
         for child in ["edited","delegated"] {
           manifest.folders.push(GitSyncManifestFolder {organizer_id:child.into(),parent_organizer_id:Some(folder_id.clone()),
-            organizer_path:vec![folder_id.clone(),child.into()],path:vec!["Extracted Folder".into(),child.into()],name:child.into(),
+            organizer_path:vec![folder_id.clone(),child.into()],path:vec!["Extracted Folder".into(),child.into()],name:child.into(),repo_dir:None,
             overview:Some(GitSyncManifestOverview {repo_path:format!("content/extracted-folder/{child}/README.md"),
               content_hash:hex::encode(Sha256::digest(b"generated child"))})});
         }
@@ -988,7 +1039,8 @@ fn exercise_extract_publication(
         remote_oid: Some(oid.to_string()), observed_hashes: files.iter().map(|(path,bytes)|(path.clone(),hex::encode(Sha256::digest(bytes)))).collect(), manifest_inventory: Some(serde_json::to_value(manifest).unwrap()),
         documents: vec![myoxus_application::workspace_content_operation::WorkspaceContentGitSyncDocument {
           binding_id, doc_id: document_id, sync_id, repo_path: path.into(), content_hash: None,
-          baseline_hash: Some(baseline_hash),
+          baseline_hash: Some(baseline_hash), baseline_repo_path: Some(path.into()), baseline_myoxus_path: Some(path.into()),
+          source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
         }], files: vec![myoxus_application::workspace_content_operation::WorkspaceContentGitSyncFile {
           binding_id: file_id, blob_key: blob_key.into(), repo_path: "content/extracted-folder/attachment.bin".into(), content_hash: file_hash,
         }], shared_files: vec![myoxus_application::workspace_content_operation::WorkspaceContentGitSyncSharedFile {
@@ -1140,9 +1192,6 @@ fn exercise_extract_publication(
     );
     assert_eq!(published.status, WorkspaceContentOperationStatus::Succeeded);
     let target_overview = workspace_store.get_workspace(target_workspace_id).await.unwrap().unwrap();
-    assert_eq!(target_overview.overview_settings.introduction,
-      Some(resource(target_workspace_id, WorkspaceContentResourceKind::Document, &document_key)),
-      "Extract promotes the mapped external key, never the internal database UUID");
     assert_eq!(target_overview.overview_settings.register_presentation, root_configuration.overview_settings.register_presentation,
       "the selected folder inherits its original workspace default before becoming a root");
     assert_eq!(target_overview.overview_settings.folder_ids, None);
@@ -1151,6 +1200,42 @@ fn exercise_extract_publication(
     source_expected.folders.remove(&folder_id);
     assert_eq!(workspace_store.get_workspace(source_workspace_id).await.unwrap().unwrap().overview_settings, source_expected,
       "Extract removes only the selected folder binding from the source");
+    // Verify the extracted folder overview was promoted to the target workspace root (`folder_id IS NULL`),
+    // `rootOverviewDocId` was projected on the target root YDoc, and `overviewDocId` was stripped from the source placeholder.
+    let promoted_ovw = sqlx::query(
+      "SELECT wod.workspace_id, wod.folder_id, d.doc_kind
+       FROM workspace_overview_documents wod
+       JOIN docs d ON d.id = wod.doc_id
+       WHERE wod.doc_id = $1 AND wod.folder_deleted_at IS NULL",
+    )
+    .bind(folder_overview.doc_id)
+    .fetch_one(&pool)
+    .await
+    .expect("extracted folder overview must remain bound in target workspace");
+    assert_eq!(promoted_ovw.get::<Uuid, _>("workspace_id"), target_workspace_id);
+    assert_eq!(promoted_ovw.get::<Option<String>, _>("folder_id"), None);
+    assert_eq!(promoted_ovw.get::<String, _>("doc_kind"), "overview");
+    let target_root_payload = doc_service.load_full_doc(target_workspace_id, target_workspace_id).await.unwrap();
+    let target_root_proj = yjs::extract_root_metadata_projection(&target_root_payload).unwrap();
+    assert_eq!(
+      target_root_proj.root_overview_doc_id.as_deref(),
+      Some(folder_overview_ext.as_str()),
+      "Extract must project promoted rootOverviewDocId onto target root YDoc"
+    );
+    {
+      use myoxus_application::organizer::OrganizerDocumentPort;
+      use yrs::{Map, ReadTxn, Transact, Update, updates::decoder::Decode};
+      let source_org = doc_service.load_organizer_document(source_workspace_id).await.unwrap();
+      let org_doc = yrs::Doc::new();
+      org_doc.transact_mut().apply_update(Update::decode_v1(&source_org).unwrap()).unwrap();
+      let txn = org_doc.transact();
+      if let Some(placeholder) = txn.get_map(folder_id.as_str()) {
+        assert!(
+          placeholder.get(&txn, "overviewDocId").is_none(),
+          "Extract workspace placeholder row in source Organizer must not retain stale overviewDocId"
+        );
+      }
+    }
 
     let staged = repository.list_staging_entries(draft.id).await.unwrap();
     assert_eq!(staged.len(),2);
@@ -1485,7 +1570,7 @@ fn exercise_extract_publication(
       let retained_id=Uuid::new_v4();
       let mut evolved=source_manifest.clone();
       evolved.documents.push(GitSyncManifestDocument {doc_id:retained_id,organizer_entry_id:None,organizer_folder_ids:vec![],
-        repo_path:"content/retained.md".into(),title:"New retained sibling".into(),content_hash:hex::encode(Sha256::digest(b"new sibling body"))});
+        repo_path:"content/retained.md".into(),title:"New retained sibling".into(),content_hash:hex::encode(Sha256::digest(b"new sibling body")),source_format:None});
       std::fs::write(sibling.workdir().unwrap().join(&source.manifest_path),evolved.to_json().unwrap()).unwrap();
       std::fs::write(sibling.workdir().unwrap().join("content/retained.md"),b"new sibling body").unwrap();
       let mut index=sibling.index().unwrap();index.add_all(["*"],git2::IndexAddOption::DEFAULT,None).unwrap();index.write().unwrap();
@@ -1626,19 +1711,18 @@ fn exercise_extract_publication(
       // Return current destination authority before admitting a normal Undo Move.
       sqlx::query("UPDATE workspace_memberships SET role='Owner' WHERE workspace_id=$1 AND user_id=$2")
         .bind(source_workspace_id).bind(actor_id).execute(&pool).await.unwrap();
-      let independent_doc = doc_service.create_page_lifecycle(source_workspace_id, actor_id, Some("Independent source work".into()), None)
+      let _independent_doc = doc_service.create_page_lifecycle(source_workspace_id, actor_id, Some("Independent source work".into()), None)
         .await.unwrap().document;
       let independent_folder = Uuid::new_v4().to_string();
       organizer_service.create_folder(source_workspace_id, CreateOrganizerFolder {
         id: independent_folder.clone(), parent_id: None, name: "Independent source folder".into(), index: None,
       }).await.unwrap();
       configure_overview(&pool, source_workspace_id, WorkspaceOverviewSettingsPatch {
-        introduction: Some(Some(resource(source_workspace_id, WorkspaceContentResourceKind::Document, &independent_doc.external_id))),
         register_presentation: Some(Some(overview_columns("version"))), ..Default::default()
       }).await;
       let source_before_undo = configure_overview(&pool, source_workspace_id, WorkspaceOverviewSettingsPatch {
         scope: OverviewSettingsScope::Folder(independent_folder.clone()),
-        introduction: Some(Some(resource(source_workspace_id, WorkspaceContentResourceKind::Document, &independent_doc.external_id))),
+        register_presentation: Some(Some(overview_columns("status"))),
         ..Default::default()
       }).await;
       configure_overview(&pool, target_workspace_id, WorkspaceOverviewSettingsPatch {
@@ -1652,6 +1736,34 @@ fn exercise_extract_publication(
         scope: OverviewSettingsScope::Folder(added_child.clone()),
         register_presentation: Some(Some(overview_columns("classification"))), ..Default::default()
       }).await;
+      // Verify `PgWorkspaceContentGraphSource::prepare` discovers the extracted workspace's
+      // root overview (`folder_id IS NULL`) as an OwnedDependency of the structural workspace-root folder.
+      let undo_graph_source = PgWorkspaceContentGraphSource::new(pool.clone(), doc_service.clone());
+      let undo_probe_req = WorkspaceContentOperationRequest {
+        kind: WorkspaceContentOperationKind::Move,
+        source_workspace_id: target_workspace_id,
+        target_workspace_id: source_workspace_id,
+        selection: WorkspaceContentOperationSelection::FolderSubtree { folder_id: folder_id.clone() },
+        copy_document_acl: false,
+        extract_workspace_name: None,
+        git_sync_choice: None,
+        link_entry_id: None,
+        link_parent_id: None,
+        link_index: None,
+      };
+      let undo_prepared = undo_graph_source
+        .prepare(actor_id, Uuid::new_v4(), &undo_probe_req, Vec::new())
+        .await
+        .expect("prepare Undo graph");
+      assert!(
+        undo_prepared.input.references.iter().any(|r| {
+          r.relation == "workspace_overview_documents"
+            && r.source.resource_id() == folder_id
+            && r.target.resource_id() == folder_overview_ext
+        }),
+        "Undo graph source must discover target root overview via structural workspace-root folder"
+      );
+
       let mut inverse = mappings.iter().map(|mapping| WorkspaceContentIdMapping::new(mapping.target.clone(), mapping.source.clone()).unwrap()).collect::<Vec<_>>();
       inverse.push(WorkspaceContentIdMapping::new(
         resource(target_workspace_id, WorkspaceContentResourceKind::Folder, &added_child),
@@ -1665,16 +1777,49 @@ fn exercise_extract_publication(
       assert_eq!(restored.overview_settings.folders.get(&folder_id), overview_before.overview_settings.folders.get(&folder_id),
         "Undo restores the exact folder override/None state, not the promoted effective default");
       assert_eq!(restored.overview_settings.register_presentation, source_before_undo.overview_settings.register_presentation);
-      assert_eq!(restored.overview_settings.introduction, source_before_undo.overview_settings.introduction);
       assert_eq!(restored.overview_settings.folders.get(&independent_folder), source_before_undo.overview_settings.folders.get(&independent_folder));
       assert_eq!(restored.overview_settings.folders.get(&added_child), target_before_undo.overview_settings.folders.get(&added_child),
         "settings of newly added descendant identities follow the existing counter-Move");
-      assert_eq!(remaining.overview_settings.introduction, None);
       assert_eq!(remaining.overview_settings.register_presentation, None);
       assert_eq!(remaining.overview_settings.folder_ids, Some(vec![]), "independent target root preferences survive Undo");
       assert!(remaining.overview_settings.folders.is_empty());
       assert!(restored.overview_revision > source_before_undo.overview_revision);
       assert!(remaining.overview_revision > target_before_undo.overview_revision);
+      // Verify Extract Undo restored the overview binding to `source_workspace_id` / `Some(folder_id)`,
+      // re-projected `overviewDocId` on the source folder row, and cleared `rootOverviewDocId` on the target root.
+      let restored_ovw = sqlx::query(
+        "SELECT workspace_id, folder_id FROM workspace_overview_documents WHERE doc_id = $1 AND folder_deleted_at IS NULL",
+      )
+      .bind(folder_overview.doc_id)
+      .fetch_one(&pool)
+      .await
+      .expect("restored overview binding in source workspace");
+      assert_eq!(restored_ovw.get::<Uuid, _>("workspace_id"), source_workspace_id);
+      assert_eq!(restored_ovw.get::<Option<String>, _>("folder_id").as_deref(), Some(folder_id.as_str()));
+      let target_root_after = doc_service.load_full_doc(target_workspace_id, target_workspace_id).await.unwrap();
+      assert_eq!(
+        yjs::extract_root_metadata_projection(&target_root_after).unwrap().root_overview_doc_id,
+        None,
+        "Extract Undo must clear rootOverviewDocId on target workspace"
+      );
+      {
+        use myoxus_application::organizer::OrganizerDocumentPort;
+        use yrs::{Map, ReadTxn, Transact, Update, updates::decoder::Decode};
+        let source_org = doc_service.load_organizer_document(source_workspace_id).await.unwrap();
+        let org_doc = yrs::Doc::new();
+        org_doc.transact_mut().apply_update(Update::decode_v1(&source_org).unwrap()).unwrap();
+        let txn = org_doc.transact();
+        let restored_proj = txn
+          .get_map(folder_id.as_str())
+          .expect("restored source folder row")
+          .get(&txn, "overviewDocId")
+          .map(|v| v.to_string(&txn));
+        assert_eq!(
+          restored_proj.as_deref(),
+          Some(folder_overview_ext.as_str()),
+          "Extract Undo must restore overviewDocId projection on source folder row"
+        );
+      }
       let restored_tree = organizer_service.snapshot(source_workspace_id).await.unwrap();
       assert!(restored_tree.roots.iter().any(|node| node.row.id == folder_id && node.row.is_folder()),
         "the original folder identity returns without another root wrapper");

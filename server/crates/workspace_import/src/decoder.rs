@@ -5,13 +5,16 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 
+use sha2::{Digest, Sha256};
+
 use crate::{
-  DecodedWorkspace, PortableArchiveKind, WorkspaceImportDiagnostic, WorkspaceImportDiagnosticCode,
-  WorkspaceImportFormat, WorkspaceImportLimits, detect_portable_archive_kind,
+  DecodedWorkspace, ExtractedArchiveAsset, PortableArchiveKind, WorkspaceImportDiagnostic,
+  WorkspaceImportDiagnosticCode, WorkspaceImportFormat, WorkspaceImportLimits, detect_portable_archive_kind,
 };
 
 const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 const ZIP_MAGIC: &[u8; 4] = b"PK\x03\x04";
+const GZIP_MAGIC: &[u8; 2] = b"\x1f\x8b";
 
 pub fn detect_workspace_format(path: &Path) -> Result<WorkspaceImportFormat, WorkspaceImportDiagnostic> {
   detect_workspace_format_with_limits(path, WorkspaceImportLimits::default())
@@ -140,6 +143,26 @@ impl WorkspaceDecoder {
         }
         WorkspaceImportFormat::ObsidianZip
       }
+      Some(WorkspaceImportFormat::OkfBundle) => {
+        let mut header = [0_u8; 4];
+        let read = File::open(path)
+          .and_then(|mut file| file.read(&mut header))
+          .map_err(|_| {
+            WorkspaceImportDiagnostic::blocking(
+              WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveInvalid,
+              "OKF bundle source cannot be inspected as a ZIP or TAR.GZ archive",
+            )
+          })?;
+        let is_zip = read >= ZIP_MAGIC.len() && &header[..ZIP_MAGIC.len()] == ZIP_MAGIC;
+        let is_gzip = read >= GZIP_MAGIC.len() && &header[..GZIP_MAGIC.len()] == GZIP_MAGIC;
+        if !is_zip && !is_gzip {
+          return Err(WorkspaceImportDiagnostic::blocking(
+            WorkspaceImportDiagnosticCode::MixWorkspaceImportFormatUnsupported,
+            "selected OKF bundle source is neither a ZIP nor a gzip-compressed TAR archive",
+          ));
+        }
+        WorkspaceImportFormat::OkfBundle
+      }
       Some(_) => {
         return Err(WorkspaceImportDiagnostic::blocking(
           WorkspaceImportDiagnosticCode::MixWorkspaceImportFormatUnsupported,
@@ -160,6 +183,7 @@ impl WorkspaceDecoder {
       }
       WorkspaceImportFormat::SnapshotZip => crate::snapshot::decode_snapshot(path, self.limits),
       WorkspaceImportFormat::ObsidianZip => crate::obsidian::decode_vault(path, self.limits),
+      WorkspaceImportFormat::OkfBundle => crate::okf_archive::decode_bundle(path, self.limits),
     }?;
     validate_document_index(&decoded)?;
     Ok(decoded)
@@ -180,7 +204,9 @@ impl WorkspaceDecoder {
         crate::sqlite::copy_asset_to(path, source_key, writer)
       }
       WorkspaceImportFormat::SnapshotZip => crate::snapshot::copy_asset_to(path, source_key, writer, self.limits),
-      WorkspaceImportFormat::ObsidianZip => unreachable!("automatic detection never selects Obsidian ZIP"),
+      WorkspaceImportFormat::ObsidianZip | WorkspaceImportFormat::OkfBundle => {
+        unreachable!("automatic detection never selects explicit archive formats")
+      }
     }
   }
 
@@ -194,7 +220,129 @@ impl WorkspaceDecoder {
     if selected_format == Some(WorkspaceImportFormat::ObsidianZip) {
       return crate::obsidian::copy_asset_to(path.as_ref(), source_key, writer, self.limits);
     }
+    if selected_format == Some(WorkspaceImportFormat::OkfBundle) {
+      let temp_dir = tempfile::tempdir().map_err(|_| {
+        WorkspaceImportDiagnostic::blocking(
+          WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveInvalid,
+          "OKF bundle asset staging directory cannot be created",
+        )
+      })?;
+      let requested = HashSet::from([source_key.to_string()]);
+      let extracted =
+        crate::okf_archive::extract_validated_assets(path.as_ref(), temp_dir.path(), &requested, self.limits)?;
+      let asset = extracted.into_iter().next().ok_or_else(|| {
+        WorkspaceImportDiagnostic::blocking(
+          WorkspaceImportDiagnosticCode::MixWorkspaceImportAssetMissing,
+          "OKF bundle asset is missing from the validated archive",
+        )
+      })?;
+      let mut file = File::open(&asset.path).map_err(|_| {
+        WorkspaceImportDiagnostic::blocking(
+          WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveInvalid,
+          "OKF bundle asset cannot be read",
+        )
+      })?;
+      return std::io::copy(&mut file, writer).map_err(|_| {
+        WorkspaceImportDiagnostic::blocking(
+          WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveInvalid,
+          "OKF bundle asset cannot be copied",
+        )
+      });
+    }
     self.copy_asset_to(path, source_key, writer)
+  }
+
+  /// Extract all requested assets in **one single streaming pass** into
+  /// `dest_dir`, avoiding O(N²) re-decompression on `.tar.gz` archives.
+  pub fn extract_validated_assets_as(
+    &self,
+    path: impl AsRef<Path>,
+    selected_format: Option<WorkspaceImportFormat>,
+    dest_dir: &Path,
+    requested_keys: &HashSet<String>,
+  ) -> Result<Vec<ExtractedArchiveAsset>, WorkspaceImportDiagnostic> {
+    if requested_keys.is_empty() {
+      return Ok(Vec::new());
+    }
+    let path = path.as_ref();
+    match selected_format {
+      Some(WorkspaceImportFormat::OkfBundle) => {
+        crate::okf_archive::extract_validated_assets(path, dest_dir, requested_keys, self.limits)
+      }
+      Some(WorkspaceImportFormat::ObsidianZip) => crate::archive::extract_validated_assets_from_archive(
+        path,
+        dest_dir,
+        requested_keys,
+        false,
+        self.limits.archive(),
+      )
+      .map_err(|error| error.diagnostic()),
+      Some(_) => Err(WorkspaceImportDiagnostic::blocking(
+        WorkspaceImportDiagnosticCode::MixWorkspaceImportFormatUnsupported,
+        "explicit source selection is not supported for this workspace format",
+      )),
+      None => match detect_workspace_format_with_limits(path, self.limits)? {
+        WorkspaceImportFormat::SnapshotZip => crate::archive::extract_validated_assets_from_archive(
+          path,
+          dest_dir,
+          requested_keys,
+          false,
+          self.limits.archive(),
+        )
+        .map_err(|error| error.diagnostic()),
+        WorkspaceImportFormat::SqliteV1 | WorkspaceImportFormat::SqliteDocStorage => {
+          let mut sorted_keys: Vec<&String> = requested_keys.iter().collect();
+          sorted_keys.sort();
+          let mut extracted = Vec::with_capacity(sorted_keys.len());
+          for (idx, source_key) in sorted_keys.into_iter().enumerate() {
+            let out_path = dest_dir.join(format!("sqlite-asset-{idx:06}.bin"));
+            let mut out = File::create(&out_path).map_err(|_| {
+              WorkspaceImportDiagnostic::blocking(
+                WorkspaceImportDiagnosticCode::MixWorkspaceImportSqliteInvalid,
+                "workspace SQLite asset temp file cannot be created",
+              )
+            })?;
+            let size_bytes = crate::sqlite::copy_asset_to(path, source_key, &mut out)?;
+            out.flush().map_err(|_| {
+              WorkspaceImportDiagnostic::blocking(
+                WorkspaceImportDiagnosticCode::MixWorkspaceImportSqliteInvalid,
+                "workspace SQLite asset temp file cannot be flushed",
+              )
+            })?;
+            let mut file = File::open(&out_path).map_err(|_| {
+              WorkspaceImportDiagnostic::blocking(
+                WorkspaceImportDiagnosticCode::MixWorkspaceImportSqliteInvalid,
+                "workspace SQLite asset temp file cannot be hashed",
+              )
+            })?;
+            let mut hasher = Sha256::new();
+            let mut buf = [0_u8; 64 * 1024];
+            loop {
+              let read = file.read(&mut buf).map_err(|_| {
+                WorkspaceImportDiagnostic::blocking(
+                  WorkspaceImportDiagnosticCode::MixWorkspaceImportSqliteInvalid,
+                  "workspace SQLite asset temp file cannot be hashed",
+                )
+              })?;
+              if read == 0 {
+                break;
+              }
+              hasher.update(&buf[..read]);
+            }
+            extracted.push(ExtractedArchiveAsset {
+              source_key: source_key.clone(),
+              path: out_path,
+              size_bytes,
+              content_hash: hex::encode(hasher.finalize()),
+            });
+          }
+          Ok(extracted)
+        }
+        WorkspaceImportFormat::ObsidianZip | WorkspaceImportFormat::OkfBundle => {
+          unreachable!("automatic detection never selects explicit archive formats")
+        }
+      },
+    }
   }
 }
 

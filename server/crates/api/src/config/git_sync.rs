@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use myoxus_application::git_sync::{HttpsCertificatePolicy, SshHostKeyPolicy};
 use myoxus_contracts::runtime_config::resolve_server_config_paths;
+use myoxus_domain::git_sync::{OfficeSyncMode, StandaloneFileMode};
 
 use super::AppConfig;
 
@@ -107,6 +108,19 @@ pub struct GitSyncPolicyConfig {
   /// 99th-percentile sync wall-clock time. ROB-26.
   #[serde(default = "default_git_lock_ttl_seconds")]
   pub lock_ttl_seconds: u64,
+  /// Default Office sync mode inherited by workspace profiles whose
+  /// `office_sync_mode` is `None`.
+  #[serde(default)]
+  pub default_office_sync_mode: OfficeSyncMode,
+  /// Default standalone non-Markdown file handling mode inherited by workspace
+  /// profiles whose `standalone_file_mode` is `None`.
+  #[serde(default)]
+  pub default_standalone_file_mode: StandaloneFileMode,
+  /// Whether workspace owners may set explicit per-profile `office_sync_mode`
+  /// or `standalone_file_mode` overrides. When `false`, the server enforces the
+  /// live Admin defaults on every sync run and rejects new explicit overrides.
+  #[serde(default = "default_git_allow_workspace_file_handling_override")]
+  pub allow_workspace_file_handling_override: bool,
   /// Admin-managed MIME type allowlist for git-sync file uploads.
   /// Files with MIME types not on this list are subject to the validation mode.
   /// Supports wildcards (e.g. "image/*").
@@ -166,6 +180,10 @@ pub(super) fn default_git_lock_ttl_seconds() -> u64 {
   300
 }
 
+pub(super) fn default_git_allow_workspace_file_handling_override() -> bool {
+  true
+}
+
 pub(super) fn default_git_mime_allowlist_admin() -> Vec<String> {
   vec![
     "image/png".to_string(),
@@ -173,11 +191,33 @@ pub(super) fn default_git_mime_allowlist_admin() -> Vec<String> {
     "image/webp".to_string(),
     "image/svg+xml".to_string(),
     "application/pdf".to_string(),
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document".to_string(),
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation".to_string(),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
+    "application/vnd.oasis.opendocument.text".to_string(),
+    "application/vnd.oasis.opendocument.text-flat-xml".to_string(),
+    "application/vnd.oasis.opendocument.spreadsheet".to_string(),
+    "application/vnd.oasis.opendocument.presentation".to_string(),
+    "application/msword".to_string(),
+    "application/vnd.ms-excel".to_string(),
+    "application/vnd.ms-powerpoint".to_string(),
+    "application/rtf".to_string(),
+    "text/rtf".to_string(),
     "text/plain".to_string(),
     "text/markdown".to_string(),
+    "text/csv".to_string(),
+    "text/html".to_string(),
+    "text/xml".to_string(),
+    "application/xml".to_string(),
     "application/json".to_string(),
     "application/yaml".to_string(),
     "application/zip".to_string(),
+    "audio/mpeg".to_string(),
+    "audio/wav".to_string(),
+    "audio/ogg".to_string(),
+    "audio/mp4".to_string(),
+    "audio/flac".to_string(),
+    "audio/webm".to_string(),
   ]
 }
 
@@ -228,6 +268,9 @@ impl Default for GitSyncPolicyConfig {
       max_mirror_storage_mb: default_git_max_mirror_storage_mb(),
       min_free_disk_mb: default_git_min_free_disk_mb(),
       lock_ttl_seconds: default_git_lock_ttl_seconds(),
+      default_office_sync_mode: OfficeSyncMode::default(),
+      default_standalone_file_mode: StandaloneFileMode::default(),
+      allow_workspace_file_handling_override: default_git_allow_workspace_file_handling_override(),
       mime_allowlist_admin: default_git_mime_allowlist_admin(),
       mime_blocklist_admin: vec![],
       mime_validation_mode: default_git_mime_validation_mode(),

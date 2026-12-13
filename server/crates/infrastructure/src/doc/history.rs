@@ -199,22 +199,28 @@ impl DocHistoryStore for SqlxDocStore {
     } else {
       serde_json::json!({"docHistoryId": request.history_id, "docId": request.doc_id, "workspaceId": request.workspace_id})
     };
-    let applied = self
-      .mutate_content_in_tx(
-        &mut tx,
-        request.workspace_id,
-        request.doc_id,
-        request.actor.user_id,
-        ContentChange::Snapshot(&snapshot),
-        true,
-        request.expected_sequence,
-        true,
-      )
-      .await
-      .map_err(AuthError::from)?;
-    let recovery_history_id = applied
-      .recovery_history_id
-      .ok_or_else(|| AuthError::Storage("restore recovery snapshot missing".into()))?;
+    let workbook = Self::is_workbook_in_tx(&mut tx, request.doc_id).await?;
+    let (sequence, recovery_history_id) = if workbook {
+      self.restore_workbook_in_tx(&mut tx, &request).await?
+    } else {
+      let applied = self
+        .mutate_content_in_tx(
+          &mut tx,
+          request.workspace_id,
+          request.doc_id,
+          request.actor.user_id,
+          ContentChange::Snapshot(&snapshot),
+          true,
+          request.expected_sequence,
+          true,
+        )
+        .await
+        .map_err(AuthError::from)?;
+      let recovery_history_id = applied
+        .recovery_history_id
+        .ok_or_else(|| AuthError::Storage("restore recovery snapshot missing".into()))?;
+      (applied.sequence, recovery_history_id)
+    };
     let committed_at = chrono::Utc::now();
     let source_version_id = request.named.as_ref().map(|(id, _)| *id);
     let source_label = source_audit.get("label").and_then(serde_json::Value::as_str);
@@ -272,7 +278,7 @@ impl DocHistoryStore for SqlxDocStore {
       Some(
         serde_json::json!({"docId": request.doc_id, "workspaceId": request.workspace_id,
         "sourceHistoryId": request.history_id, "sourceVersionId": source_version_id, "sourceLabel": source_label,
-        "versionId": version.as_ref().map(|v| v.id), "sequence": applied.sequence,
+        "versionId": version.as_ref().map(|v| v.id), "sequence": sequence,
         "recoveryHistoryId": recovery_history_id,
         "id": version.as_ref().map(|v| v.id), "label": version.as_ref().map(|v| &v.label),
         "description": version.as_ref().and_then(|v| v.description.as_ref()),
@@ -286,7 +292,7 @@ impl DocHistoryStore for SqlxDocStore {
       .await
       .map_err(|error| AuthError::Storage(error.to_string()))?;
     let committed = HistoryRestoreCommit {
-      sequence: applied.sequence,
+      sequence,
       recovery_history_id,
       version,
       committed_at,
@@ -298,6 +304,9 @@ impl DocHistoryStore for SqlxDocStore {
     .await
     .map_err(AuthError::from)?;
     tx.commit().await.map_err(Self::map_db_err)?;
+    if workbook && let Some(cache) = &self.quota_cache {
+      cache.invalidate_usage(request.workspace_id).await;
+    }
     Ok(committed)
   }
   #[instrument(skip(self, request), fields(workspace_id = %request.workspace_id, doc_id = %request.doc_id, request_key = %request.idempotency.request_key))]
@@ -462,8 +471,8 @@ impl DocHistoryStore for SqlxDocStore {
     .await
     .map_err(Self::map_db_err)?
     .ok_or_else(|| AuthError::NotFound("document".into()))?;
-    let snapshot: Vec<u8> = sqlx::query_scalar(
-      "SELECT snapshot FROM doc_histories
+    let (snapshot, workbook_hash): (Vec<u8>, Option<Vec<u8>>) = sqlx::query_as(
+      "SELECT snapshot,workbook_content_hash(doc_id,workbook_revision_id) FROM doc_histories
        WHERE id = $1 AND workspace_id = $2 AND doc_id = $3 FOR UPDATE",
     )
     .bind(request.history_id)
@@ -541,7 +550,9 @@ impl DocHistoryStore for SqlxDocStore {
       is_protected: false,
       policy_id: label.policy_id,
       policy_snapshot: serde_json::json!({}),
-      content_hash: Some(hex::encode(Sha256::digest(&snapshot))),
+      content_hash: Some(hex::encode(
+        workbook_hash.unwrap_or_else(|| Sha256::digest(&snapshot).to_vec()),
+      )),
       metadata: serde_json::json!({}),
     });
     if label.counter_key.as_deref() == Some("seq") {
@@ -649,6 +660,8 @@ impl DocHistoryStore for SqlxDocStore {
   #[instrument(skip(self, snapshot))]
   async fn create_history_entry(&self, doc_id: Uuid, workspace_id: Uuid, snapshot: Vec<u8>) -> AuthResult<i64> {
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+    Self::lock_page_lifecycle_document_set(&mut tx, workspace_id, &[doc_id]).await?;
+    Self::require_generic_leaf_in_tx(&mut tx, doc_id).await?;
     let row = sqlx::query(
       r#"
             INSERT INTO doc_histories (doc_id, workspace_id, snapshot, reference_workspace_id)
@@ -781,11 +794,19 @@ impl DocHistoryStore for SqlxDocStore {
 
   #[instrument(skip(self))]
   async fn delete_history_entry(&self, history_id: i64) -> AuthResult<bool> {
-    let result = sqlx::query("DELETE FROM doc_histories WHERE id = $1")
-      .bind(history_id)
-      .execute(&self.pool)
-      .await
-      .map_err(Self::map_db_err)?;
-    Ok(result.rows_affected() > 0)
+    let removed = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
+      "DELETE FROM doc_histories WHERE id=$1 RETURNING workspace_id,workbook_revision_id",
+    )
+    .bind(history_id)
+    .fetch_optional(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+    // Releasing the last pin may have refunded package bytes in this statement.
+    if let Some((workspace_id, Some(_))) = removed
+      && let Some(cache) = &self.quota_cache
+    {
+      cache.invalidate_usage(workspace_id).await;
+    }
+    Ok(removed.is_some())
   }
 }

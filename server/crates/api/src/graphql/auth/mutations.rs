@@ -102,6 +102,7 @@ impl MutationRoot {
     database::apply_legacy_database_migration(ctx, input).await
   }
 
+  #[allow(clippy::too_many_arguments)]
   pub(crate) async fn create_workspace_import_upload(
     &self,
     ctx: &Context<'_>,
@@ -109,8 +110,23 @@ impl MutationRoot {
     source_hash: String,
     parts: Vec<super::WorkspaceImportPartManifestInput>,
     source_format: Option<super::WorkspaceImportSourceFormatInput>,
+    target_mode: Option<super::WorkspaceImportTargetModeInput>,
+    target_workspace_id: Option<ID>,
+    target_folder_id: Option<String>,
+    placement_mode: Option<super::WorkspaceImportPlacementModeInput>,
   ) -> Result<super::WorkspaceImportUploadType> {
-    workspace::create_workspace_import_upload(ctx, source_size_bytes, source_hash, parts, source_format).await
+    workspace::create_workspace_import_upload(
+      ctx,
+      source_size_bytes,
+      source_hash,
+      parts,
+      source_format,
+      target_mode,
+      target_workspace_id,
+      target_folder_id,
+      placement_mode,
+    )
+    .await
   }
 
   pub(crate) async fn complete_workspace_import_upload(
@@ -368,6 +384,51 @@ impl MutationRoot {
 
   pub(crate) async fn update_workspace(&self, ctx: &Context<'_>, input: UpdateWorkspaceInput) -> Result<WorkspaceType> {
     workspace::update_workspace(ctx, input).await
+  }
+
+  /// Create an exclusive `doc_kind = 'overview'` document bound to the workspace
+  /// root (`folderId = null`, requires `SettingsUpdate`) or an Organizer folder
+  /// (`folderId != null`, requires `OrganizeUpdate`).
+  pub(crate) async fn create_overview_document(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+    folder_id: Option<String>,
+  ) -> Result<super::WorkspaceOverviewMutationResult> {
+    workspace::create_overview_document(ctx, workspace_id, folder_id).await
+  }
+
+  /// Remove the scope binding and immediately hard-delete the bound
+  /// `doc_kind = 'overview'` document and its `meta.pages` entry.
+  pub(crate) async fn delete_overview_document(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+    folder_id: Option<String>,
+  ) -> Result<super::DeleteOverviewDocumentResult> {
+    workspace::delete_overview_document(ctx, workspace_id, folder_id).await
+  }
+
+  /// Toggle overview-only publication for a live workspace or folder overview.
+  pub(crate) async fn set_overview_publication(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+    folder_id: Option<String>,
+    published: bool,
+  ) -> Result<super::WorkspaceOverviewMutationResult> {
+    workspace::set_overview_publication(ctx, workspace_id, folder_id, published).await
+  }
+
+  /// Delete an Organizer folder subtree in a single Yjs transaction, cascading
+  /// soft-deletion onto bound subtree overviews and cleaning orphaned folder settings.
+  pub(crate) async fn delete_folder(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+    folder_id: String,
+  ) -> Result<super::DeleteFolderResult> {
+    workspace::delete_folder(ctx, workspace_id, folder_id).await
   }
 
   pub(crate) async fn delete_workspace(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
@@ -1755,5 +1816,23 @@ impl MutationRoot {
     input: database::DetachDatabaseRowContentDocumentInput,
   ) -> Result<database::DatabaseRowRecordObjectType> {
     database::detach_database_row_content_document(ctx, input).await
+  }
+
+  /// Atomically unlink and permanently delete an owned `database_row` content document.
+  pub(crate) async fn delete_database_row_content_document(
+    &self,
+    ctx: &Context<'_>,
+    input: database::DeleteDatabaseRowContentDocumentInput,
+  ) -> Result<database::DatabaseRowRecordObjectType> {
+    database::delete_database_row_content_document(ctx, input).await
+  }
+
+  /// Atomically promote an owned `database_row` content document into a standalone `content` document.
+  pub(crate) async fn promote_database_row_content_document(
+    &self,
+    ctx: &Context<'_>,
+    input: database::PromoteDatabaseRowContentDocumentInput,
+  ) -> Result<database::DatabaseRowRecordObjectType> {
+    database::promote_database_row_content_document(ctx, input).await
   }
 }

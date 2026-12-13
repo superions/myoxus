@@ -700,6 +700,25 @@ pub(crate) fn validate_config_value_shape(module: &str, key: &str, value: &serde
       }
       None
     }
+    ("git_sync", "default_office_sync_mode") => match value.as_str() {
+      Some(s) if myoxus_domain::git_sync::OfficeSyncMode::from_storage(s).is_some() => None,
+      _ => Some(
+        "git_sync.default_office_sync_mode must be one of: convert_documents_only, convert_all, attachment_page"
+          .to_string(),
+      ),
+    },
+    ("git_sync", "default_standalone_file_mode") => match value.as_str() {
+      Some(s) if myoxus_domain::git_sync::StandaloneFileMode::from_storage(s).is_some() => None,
+      _ => Some(
+        "git_sync.default_standalone_file_mode must be one of: attachment_pages, documents_only, raw_files".to_string(),
+      ),
+    },
+    ("git_sync", "allow_workspace_file_handling_override") => {
+      if !value.is_boolean() {
+        return Some("git_sync.allow_workspace_file_handling_override must be a boolean".to_string());
+      }
+      None
+    }
     ("git_sync", "ssh_host_key_policy") => {
       if let Some(s) = value.as_str()
         && myoxus_application::git_sync::SshHostKeyPolicy::parse(s).is_none()
@@ -1165,6 +1184,7 @@ pub(crate) fn validate_config_value_shape(module: &str, key: &str, value: &serde
     ("git_sync", "retention_days") => validate_number_bounds(module, key, value, 1, 30),
 
     // Cleanup retention numbers
+    ("cleanup", "deleted_overview_retention_days") => validate_number_bounds(module, key, value, 1, 3650),
     ("cleanup", "history_retention_days") => validate_number_bounds(module, key, value, 1, 3650),
     ("cleanup", "notification_retention_days") => validate_number_bounds(module, key, value, 1, 3650),
     ("cleanup", "pending_blob_retention_hours") => validate_number_bounds(module, key, value, 1, 8760),

@@ -10,11 +10,24 @@ use std::collections::HashMap;
 use tracing::{debug, info, instrument, warn};
 use uuid::Uuid;
 
+use super::hierarchy::has_parent_subfolder;
 use super::import::{ImportClassification, parse_imported_file};
 use super::reconcile::{
-  BaselineState, ReconcileAction, SideState, reconcile_binding, reconcile_binding_with_git_baseline,
+  BaselineState, ReconcileAction, SideState, StructuralContext, reconcile_binding, reconcile_binding_full,
 };
 use myoxus_domain::git_sync::*;
+
+/// Structural baseline seed emitted for a `NoChange` binding whose
+/// `baseline_myoxus_path` was `NULL` (pre-`1131` upgrade) or whose bilateral
+/// moves converged to the same canonical path. Persisted in PostgreSQL with
+/// zero Git writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BaselinePathSeed {
+  pub binding_id: Uuid,
+  pub repo_path: String,
+  pub baseline_repo_path: String,
+  pub baseline_myoxus_path: String,
+}
 
 /// Output of pure document reconciliation planning.
 #[derive(Debug)]
@@ -31,6 +44,21 @@ pub struct DocReconcilePlan {
   /// The full list of reconciled actions. The API git-sync engine executes
   /// these actions and records only successfully applied side effects.
   pub actions: Vec<SyncAction>,
+  /// Structural baseline seeds for `NoChange` bindings that require DB-only
+  /// `baseline_myoxus_path`/`baseline_repo_path` seeding.
+  pub baseline_path_seeds: Vec<BaselinePathSeed>,
+}
+
+/// A standalone non-Markdown document observed in the Git working tree
+/// (`.docx`, `.odt`, `.pptx`, or `binary_document`).
+#[derive(Debug, Clone)]
+pub struct GitBinaryDocInput {
+  pub repo_path: String,
+  pub source_format: GitSyncSourceFormat,
+  /// Raw Git file SHA-256 hex digest (`M_G`).
+  pub content_hash: String,
+  /// Legacy active `git_sync_file_bindings.id` promoted to this document binding.
+  pub supersedes_file_binding_id: Option<Uuid>,
 }
 
 /// A single document action to be executed by the API git-sync engine.
@@ -44,8 +72,31 @@ pub struct SyncAction {
   pub sync_id: Uuid,
   /// What to do.
   pub action: ReconcileAction,
-  /// Repo path of the source git file (set for CreateInMyoxus/PullToMyoxus).
+  /// Repo path of the target/observed git file:
+  /// - inbound actions (`CreateInMyoxus`, `PullToMyoxus`, `MoveInMyoxus`,
+  ///   `PullAndMoveInMyoxus`) & conflicts: observed Git path
+  /// - outbound `PushToGit`: effective target Git path (`binding.repo_path`
+  ///   when content-only; `planned_repo_path` when `myoxus_moved == true`).
   pub repo_path: Option<String>,
+  /// `true` when `PushToGit` moves/renames an existing binding away from its
+  /// previous `binding.repo_path`.
+  pub myoxus_moved: bool,
+  /// Planned Myoxus path at conflict/reconcile observation time.
+  pub myoxus_repo_path: Option<String>,
+  /// Observed Git path at conflict/reconcile observation time.
+  pub git_repo_path: Option<String>,
+  /// Baseline Git path (`binding.baseline_repo_path` or `binding.repo_path`).
+  pub baseline_repo_path: Option<String>,
+  /// Observed Myoxus content hash (populated for conflicts).
+  pub myoxus_hash: Option<String>,
+  /// Observed Git content hash (populated for conflicts).
+  pub git_hash: Option<String>,
+  /// Document codec format owning this action (`Markdown`, `Docx`, `Odt`,
+  /// `Pptx`, or `BinaryDocument`).
+  pub source_format: GitSyncSourceFormat,
+  /// Legacy active `git_sync_file_bindings.id` to tombstone atomically before
+  /// upserting this document binding (set on legacy upgrade cutover).
+  pub supersedes_file_binding_id: Option<Uuid>,
 }
 
 /// Represents a document's state on the Myoxus side.
@@ -144,6 +195,79 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
   baselines: &[(BindingId, BaselineState)],
   git_files: &[(String, String)],
 ) -> DocReconcilePlan {
+  plan_doc_sync_full(
+    profile,
+    direction,
+    myoxus_docs,
+    all_workspace_doc_ids,
+    existing_bindings,
+    baselines,
+    git_files,
+    &[],
+  )
+}
+
+#[derive(Clone, Copy)]
+enum MatchedGitDoc<'a> {
+  Markdown(&'a super::import::ImportedDoc),
+  Binary(&'a GitBinaryDocInput),
+}
+
+impl<'a> MatchedGitDoc<'a> {
+  fn repo_path(&self) -> &'a str {
+    match self {
+      Self::Markdown(doc) => doc.repo_path.as_str(),
+      Self::Binary(doc) => doc.repo_path.as_str(),
+    }
+  }
+
+  fn content_hash(&self) -> &'a str {
+    match self {
+      Self::Markdown(doc) => doc.content_hash.as_str(),
+      Self::Binary(doc) => doc.content_hash.as_str(),
+    }
+  }
+
+  fn markdown(&self) -> Option<&'a str> {
+    match self {
+      Self::Markdown(doc) => Some(doc.markdown.as_str()),
+      Self::Binary(_) => None,
+    }
+  }
+
+  fn supersedes_file_binding_id(&self) -> Option<Uuid> {
+    match self {
+      Self::Markdown(_) => None,
+      Self::Binary(doc) => doc.supersedes_file_binding_id,
+    }
+  }
+}
+
+/// Full pure document reconciliation planner unifying Markdown and standalone
+/// non-Markdown documents (`.docx`, `.odt`, `.pptx`, `binary_document`) through
+/// one dual-baseline 3-way reconciliation pass.
+#[expect(
+  clippy::too_many_arguments,
+  reason = "pure planner entrypoint preserves exact caller symmetry with plan_doc_sync_for_direction_with_workspace_docs"
+)]
+#[instrument(skip(
+  myoxus_docs,
+  all_workspace_doc_ids,
+  existing_bindings,
+  baselines,
+  git_files,
+  git_binary_docs
+))]
+pub fn plan_doc_sync_full(
+  profile: &GitSyncProfile,
+  direction: SyncDirection,
+  myoxus_docs: &[MyoxusDocState],
+  all_workspace_doc_ids: &std::collections::HashSet<Uuid>,
+  existing_bindings: &[GitSyncBinding],
+  baselines: &[(BindingId, BaselineState)],
+  git_files: &[(String, String)],
+  git_binary_docs: &[GitBinaryDocInput],
+) -> DocReconcilePlan {
   let mut result = DocReconcilePlan {
     run_id: Uuid::new_v4(),
     status: RunStatus::Running,
@@ -155,6 +279,7 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
     error_class: None,
     commit_oid: None,
     actions: Vec::new(),
+    baseline_path_seeds: Vec::new(),
   };
 
   info!(
@@ -163,6 +288,7 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
       myoxus_docs = myoxus_docs.len(),
       all_workspace_docs = all_workspace_doc_ids.len(),
       git_files = git_files.len(),
+      git_binary_docs = git_binary_docs.len(),
       bindings = existing_bindings.len(),
       "planning document sync"
   );
@@ -207,6 +333,10 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
     .collect::<HashMap<_, _>>();
   let git_by_doc_id: HashMap<Uuid, &super::import::ImportedDoc> =
     git_parsed.iter().filter_map(|g| g.doc_id.map(|did| (did, g))).collect();
+  let binary_by_path: HashMap<&str, &GitBinaryDocInput> = git_binary_docs
+    .iter()
+    .map(|doc| (doc.repo_path.as_str(), doc))
+    .collect();
   let active_binding_by_doc_id: HashMap<Uuid, &GitSyncBinding> = existing_bindings
     .iter()
     .filter(|b| !b.tombstone)
@@ -231,17 +361,135 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
   let myoxus_doc_ids: std::collections::HashSet<Uuid> = myoxus_docs.iter().map(|d| d.doc_id).collect();
 
   // Match bindings and reconcile
-  let mut actions = Vec::new();
+  let mut actions: Vec<SyncAction> = Vec::new();
+  let mut baseline_path_seeds: Vec<BaselinePathSeed> = Vec::new();
   let mut matched_binding_paths = std::collections::HashSet::new();
+  let mut matched_binary_paths = std::collections::HashSet::new();
 
-  // For each existing binding, find both sides
+  // Pass 1: Match active bindings by frontmatter `sync_id`, else exact `repo_path`
+  // for plain Markdown or standalone non-Markdown documents.
+  let mut matched_git_by_binding: HashMap<Uuid, MatchedGitDoc<'_>> = HashMap::new();
+  let mut unmatched_active_bindings: Vec<&GitSyncBinding> = Vec::new();
+  for binding in existing_bindings {
+    if binding.tombstone {
+      continue;
+    }
+    let matched_git = if binding.source_format.is_markdown() {
+      git_by_sync_id
+        .get(&binding.sync_id)
+        .copied()
+        .or_else(|| {
+          git_by_path
+            .get(binding.repo_path.as_str())
+            .copied()
+            .filter(|document| document.classification == ImportClassification::NewDoc)
+        })
+        .map(MatchedGitDoc::Markdown)
+    } else {
+      binary_by_path
+        .get(binding.repo_path.as_str())
+        .copied()
+        .map(MatchedGitDoc::Binary)
+    };
+    if let Some(document) = matched_git {
+      match document {
+        MatchedGitDoc::Markdown(doc) => {
+          matched_binding_paths.insert(doc.repo_path.as_str());
+        }
+        MatchedGitDoc::Binary(doc) => {
+          matched_binary_paths.insert(doc.repo_path.as_str());
+        }
+      }
+      matched_git_by_binding.insert(binding.id, document);
+    } else {
+      unmatched_active_bindings.push(binding);
+    }
+  }
+
+  // Pass 1b: Plain-Markdown and non-Markdown rename detection by unique `content_hash`.
+  if !unmatched_active_bindings.is_empty() {
+    let mut git_hash_counts: HashMap<&str, usize> = HashMap::new();
+    for doc in &git_parsed {
+      *git_hash_counts.entry(doc.content_hash.as_str()).or_insert(0) += 1;
+    }
+    let mut unmatched_new_docs_by_hash: HashMap<&str, Vec<&super::import::ImportedDoc>> = HashMap::new();
+    for doc in &git_parsed {
+      if doc.classification == ImportClassification::NewDoc && !matched_binding_paths.contains(doc.repo_path.as_str()) {
+        unmatched_new_docs_by_hash
+          .entry(doc.content_hash.as_str())
+          .or_default()
+          .push(doc);
+      }
+    }
+    let mut unmatched_bindings_by_hash: HashMap<&str, Vec<&GitSyncBinding>> = HashMap::new();
+    for binding in &unmatched_active_bindings {
+      if binding.source_format == GitSyncSourceFormat::Markdown
+        && !git_by_path.contains_key(binding.repo_path.as_str())
+        && let Some(hash) = binding.content_hash.as_deref()
+      {
+        unmatched_bindings_by_hash.entry(hash).or_default().push(binding);
+      }
+    }
+    for (hash, bindings_for_hash) in unmatched_bindings_by_hash {
+      if bindings_for_hash.len() == 1
+        && git_hash_counts.get(hash).copied() == Some(1)
+        && let Some(candidates) = unmatched_new_docs_by_hash.get(hash)
+        && candidates.len() == 1
+      {
+        let binding = bindings_for_hash[0];
+        let moved_doc = candidates[0];
+        matched_binding_paths.insert(moved_doc.repo_path.as_str());
+        matched_git_by_binding.insert(binding.id, MatchedGitDoc::Markdown(moved_doc));
+      }
+    }
+
+    // Non-Markdown (Office / BinaryDocument) rename detection by unique SHA-256 `content_hash`.
+    let mut binary_hash_counts: HashMap<&str, usize> = HashMap::new();
+    for doc in git_binary_docs {
+      *binary_hash_counts.entry(doc.content_hash.as_str()).or_insert(0) += 1;
+    }
+    let mut unmatched_binaries_by_hash: HashMap<&str, Vec<&GitBinaryDocInput>> = HashMap::new();
+    for doc in git_binary_docs {
+      if !matched_binary_paths.contains(doc.repo_path.as_str()) && doc.supersedes_file_binding_id.is_none() {
+        unmatched_binaries_by_hash
+          .entry(doc.content_hash.as_str())
+          .or_default()
+          .push(doc);
+      }
+    }
+    let mut unmatched_non_md_bindings_by_hash: HashMap<&str, Vec<&GitSyncBinding>> = HashMap::new();
+    for binding in &unmatched_active_bindings {
+      if !binding.source_format.is_markdown()
+        && !binary_by_path.contains_key(binding.repo_path.as_str())
+        && let Some(hash) = binding.content_hash.as_deref()
+      {
+        unmatched_non_md_bindings_by_hash.entry(hash).or_default().push(binding);
+      }
+    }
+    for (hash, bindings_for_hash) in unmatched_non_md_bindings_by_hash {
+      if bindings_for_hash.len() == 1
+        && binary_hash_counts.get(hash).copied() == Some(1)
+        && let Some(candidates) = unmatched_binaries_by_hash.get(hash)
+        && candidates.len() == 1
+      {
+        let binding = bindings_for_hash[0];
+        let moved_doc = candidates[0];
+        if moved_doc.source_format == binding.source_format {
+          matched_binary_paths.insert(moved_doc.repo_path.as_str());
+          matched_git_by_binding.insert(binding.id, MatchedGitDoc::Binary(moved_doc));
+        }
+      }
+    }
+  }
+
+  // Pass 2: Unified content x structure 3-way reconciliation for every active binding.
   for binding in existing_bindings {
     if binding.tombstone {
       continue;
     }
 
-    let myoxus_state = myoxus_by_doc_id
-      .get(&binding.doc_id)
+    let myoxus_doc = myoxus_by_doc_id.get(&binding.doc_id).copied();
+    let myoxus_state = myoxus_doc
       .map(|d| SideState {
         exists: true,
         content_hash: d.content_hash.clone(),
@@ -253,23 +501,12 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
         content: None,
       });
 
-    // A plain Markdown file does not gain frontmatter merely by being pulled.
-    // Its existing authorized binding owns this path on subsequent reads.
-    // Never use this fallback for a file claiming a different sync identity.
-    let matched_git = git_by_sync_id.get(&binding.sync_id).copied().or_else(|| {
-      git_by_path
-        .get(binding.repo_path.as_str())
-        .copied()
-        .filter(|document| document.classification == ImportClassification::NewDoc)
-    });
-    if let Some(document) = matched_git {
-      matched_binding_paths.insert(document.repo_path.as_str());
-    }
+    let matched_git = matched_git_by_binding.get(&binding.id).copied();
     let git_state = matched_git
       .map(|g| SideState {
         exists: true,
-        content_hash: Some(g.content_hash.clone()),
-        content: Some(g.markdown.clone()),
+        content_hash: Some(g.content_hash().to_string()),
+        content: g.markdown().map(ToOwned::to_owned),
       })
       .unwrap_or(SideState {
         exists: false,
@@ -278,18 +515,81 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
       });
 
     let baseline = baseline_map.get(&binding.id).copied();
-    let action = reconcile_binding_with_git_baseline(
+    let baseline_git_path = binding
+      .baseline_repo_path
+      .as_deref()
+      .unwrap_or(binding.repo_path.as_str());
+    let needs_legacy_subfolder_heal = binding.baseline_myoxus_path.is_none()
+      && myoxus_doc.is_some_and(|doc| doc.folder_path.is_empty())
+      && has_parent_subfolder(&profile.root_path, &binding.repo_path);
+    let structural_ctx = StructuralContext {
+      myoxus_path: myoxus_doc.and_then(|d| d.planned_repo_path.as_deref()),
+      git_path: matched_git.map(|g| g.repo_path()),
+      baseline_myoxus_path: binding.baseline_myoxus_path.as_deref(),
+      baseline_git_path: Some(baseline_git_path),
+      needs_legacy_subfolder_heal,
+    };
+
+    let outcome = reconcile_binding_full(
       &myoxus_state,
       &git_state,
       baseline,
       binding.content_hash.as_deref(),
+      Some(&structural_ctx),
       direction,
     );
 
-    let inbound_path = matches!(action, ReconcileAction::PullToMyoxus)
-      .then(|| matched_git.map(|document| document.repo_path.clone()))
-      .flatten();
-    actions.push((binding.id, binding.doc_id, binding.sync_id, action, inbound_path));
+    if outcome.seed_structural_baseline
+      && outcome.action == ReconcileAction::NoChange
+      && let Some(myoxus_path) = myoxus_doc.and_then(|d| d.planned_repo_path.as_deref())
+    {
+      let observed_git_path = matched_git.map(|g| g.repo_path()).unwrap_or(binding.repo_path.as_str());
+      baseline_path_seeds.push(BaselinePathSeed {
+        binding_id: binding.id,
+        repo_path: observed_git_path.to_string(),
+        baseline_repo_path: observed_git_path.to_string(),
+        baseline_myoxus_path: myoxus_path.to_string(),
+      });
+    }
+
+    let action_repo_path = match &outcome.action {
+      ReconcileAction::PullToMyoxus | ReconcileAction::MoveInMyoxus | ReconcileAction::PullAndMoveInMyoxus => {
+        matched_git.map(|document| document.repo_path().to_string())
+      }
+      ReconcileAction::PushToGit => {
+        if outcome.myoxus_moved {
+          myoxus_doc
+            .and_then(|d| d.planned_repo_path.clone())
+            .or_else(|| Some(binding.repo_path.clone()))
+        } else {
+          // Content-only edit (or bilateral converged move + Myoxus edit)
+          // preserves exact Git casing/path.
+          matched_git
+            .map(|document| document.repo_path().to_string())
+            .or_else(|| Some(binding.repo_path.clone()))
+        }
+      }
+      ReconcileAction::Conflict(_) | ReconcileAction::DeleteConflict(_) => matched_git
+        .map(|document| document.repo_path().to_string())
+        .or_else(|| Some(binding.repo_path.clone())),
+      _ => None,
+    };
+
+    actions.push(SyncAction {
+      binding_id: binding.id,
+      doc_id: binding.doc_id,
+      sync_id: binding.sync_id,
+      action: outcome.action,
+      repo_path: action_repo_path,
+      myoxus_moved: outcome.myoxus_moved,
+      myoxus_repo_path: myoxus_doc.and_then(|d| d.planned_repo_path.clone()),
+      git_repo_path: matched_git.map(|g| g.repo_path().to_string()),
+      baseline_repo_path: Some(baseline_git_path.to_string()),
+      myoxus_hash: myoxus_state.content_hash,
+      git_hash: git_state.content_hash,
+      source_format: binding.source_format,
+      supersedes_file_binding_id: matched_git.and_then(|g| g.supersedes_file_binding_id()),
+    });
   }
 
   // Direction policy checks
@@ -311,8 +611,6 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
         .sync_id
         .is_none_or(|sid| !tombstoned_binding_by_sync_id.contains_key(&sid))
     {
-      // File already exists in git for this doc — reconcile content instead
-      // of blindly creating a new file.
       let myoxus_state = SideState {
         exists: true,
         content_hash: doc.content_hash.clone(),
@@ -331,13 +629,21 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
         ?action,
         "Myoxus doc matched git file by doc_id (no binding) — reconciling"
       );
-      actions.push((
-        Uuid::nil(),
-        doc.doc_id,
+      actions.push(SyncAction {
+        binding_id: Uuid::nil(),
+        doc_id: doc.doc_id,
         sync_id,
         action,
-        Some(matched_git.repo_path.clone()),
-      ));
+        repo_path: Some(matched_git.repo_path.clone()),
+        myoxus_moved: false,
+        myoxus_repo_path: doc.planned_repo_path.clone(),
+        git_repo_path: Some(matched_git.repo_path.clone()),
+        baseline_repo_path: None,
+        myoxus_hash: myoxus_state.content_hash,
+        git_hash: git_state.content_hash,
+        source_format: GitSyncSourceFormat::Markdown,
+        supersedes_file_binding_id: None,
+      });
       continue;
     }
 
@@ -347,7 +653,21 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
       debug!(doc_id = %doc.doc_id, "new Myoxus doc skipped by direction policy");
       ReconcileAction::SkippedByPolicy
     };
-    actions.push((Uuid::nil(), doc.doc_id, Uuid::new_v4(), action, None));
+    actions.push(SyncAction {
+      binding_id: Uuid::nil(),
+      doc_id: doc.doc_id,
+      sync_id: Uuid::new_v4(),
+      action,
+      repo_path: None,
+      myoxus_moved: false,
+      myoxus_repo_path: doc.planned_repo_path.clone(),
+      git_repo_path: None,
+      baseline_repo_path: None,
+      myoxus_hash: doc.content_hash.clone(),
+      git_hash: None,
+      source_format: GitSyncSourceFormat::Markdown,
+      supersedes_file_binding_id: None,
+    });
   }
 
   // Handle new files in Git (no matching binding)
@@ -355,13 +675,8 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
     if matched_binding_paths.contains(parsed.repo_path.as_str()) {
       continue;
     }
-    // P53-A: ExistingDoc files whose sync_id has no matching binding may create
-    // a new doc ONLY when their doc_id/sync_id does not collide with an existing
-    // workspace document (any doc_kind/deleted/blocked) or a tombstoned/active binding.
     let has_binding = parsed.sync_id.is_some_and(|sid| active_binding_sync_ids.contains(&sid));
 
-    // Check tombstoned bindings first so deleted/retired bindings are never
-    // silently resurrected or overwritten via CreateInMyoxus.
     if parsed.classification == ImportClassification::ExistingDoc && !has_binding {
       let tombstoned = parsed
         .sync_id
@@ -379,13 +694,24 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
             binding_id = %binding.id,
             "Git file references tombstoned binding — emitting DeleteConflict instead of CreateInMyoxus"
           );
-          actions.push((
-            binding.id,
-            binding.doc_id,
-            binding.sync_id,
-            ReconcileAction::DeleteConflict(myoxus_domain::git_sync::ConflictType::DeleteVsModify),
-            Some(parsed.repo_path.clone()),
-          ));
+          actions.push(SyncAction {
+            binding_id: binding.id,
+            doc_id: binding.doc_id,
+            sync_id: binding.sync_id,
+            action: ReconcileAction::DeleteConflict(ConflictType::DeleteVsModify),
+            repo_path: Some(parsed.repo_path.clone()),
+            myoxus_moved: false,
+            myoxus_repo_path: None,
+            git_repo_path: Some(parsed.repo_path.clone()),
+            baseline_repo_path: binding
+              .baseline_repo_path
+              .clone()
+              .or_else(|| Some(binding.repo_path.clone())),
+            myoxus_hash: None,
+            git_hash: Some(parsed.content_hash.clone()),
+            source_format: binding.source_format,
+            supersedes_file_binding_id: None,
+          });
         } else {
           warn!(
             repo_path = %parsed.repo_path,
@@ -405,13 +731,24 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
             binding_id = %active.id,
             "Git file claims doc_id of an active binding under a different sync_id — emitting Conflict"
           );
-          actions.push((
-            active.id,
-            active.doc_id,
-            active.sync_id,
-            ReconcileAction::Conflict(myoxus_domain::git_sync::ConflictType::BothModified),
-            Some(parsed.repo_path.clone()),
-          ));
+          actions.push(SyncAction {
+            binding_id: active.id,
+            doc_id: active.doc_id,
+            sync_id: active.sync_id,
+            action: ReconcileAction::Conflict(ConflictType::BothModified),
+            repo_path: Some(parsed.repo_path.clone()),
+            myoxus_moved: false,
+            myoxus_repo_path: myoxus_by_doc_id.get(&did).and_then(|d| d.planned_repo_path.clone()),
+            git_repo_path: Some(parsed.repo_path.clone()),
+            baseline_repo_path: active
+              .baseline_repo_path
+              .clone()
+              .or_else(|| Some(active.repo_path.clone())),
+            myoxus_hash: myoxus_by_doc_id.get(&did).and_then(|d| d.content_hash.clone()),
+            git_hash: Some(parsed.content_hash.clone()),
+            source_format: active.source_format,
+            supersedes_file_binding_id: None,
+          });
           continue;
         }
         if !myoxus_doc_ids.contains(&did) && all_workspace_doc_ids.contains(&did) {
@@ -420,19 +757,26 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
             doc_id = %did,
             "Git file claims existing workspace doc_id outside export inventory — emitting Conflict instead of CreateInMyoxus"
           );
-          actions.push((
-            Uuid::nil(),
-            did,
-            parsed.sync_id.unwrap_or_else(Uuid::new_v4),
-            ReconcileAction::Conflict(myoxus_domain::git_sync::ConflictType::BothModified),
-            Some(parsed.repo_path.clone()),
-          ));
+          actions.push(SyncAction {
+            binding_id: Uuid::nil(),
+            doc_id: did,
+            sync_id: parsed.sync_id.unwrap_or_else(Uuid::new_v4),
+            action: ReconcileAction::Conflict(ConflictType::BothModified),
+            repo_path: Some(parsed.repo_path.clone()),
+            myoxus_moved: false,
+            myoxus_repo_path: None,
+            git_repo_path: Some(parsed.repo_path.clone()),
+            baseline_repo_path: None,
+            myoxus_hash: None,
+            git_hash: Some(parsed.content_hash.clone()),
+            source_format: GitSyncSourceFormat::Markdown,
+            supersedes_file_binding_id: None,
+          });
           continue;
         }
       }
     }
 
-    // P53-C: Skip git files already matched by doc_id in the Myoxus docs loop above
     let already_matched_by_doc_id = parsed.doc_id.is_some_and(|did| myoxus_doc_ids.contains(&did));
     if already_matched_by_doc_id {
       continue;
@@ -452,26 +796,66 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
           "ExistingDoc with no binding — treating as CreateInMyoxus"
         );
       }
-      // For ExistingDoc without binding, preserve the sync_id from frontmatter
       let sync_id = parsed.sync_id.unwrap_or_else(Uuid::new_v4);
       let doc_id = parsed.doc_id.unwrap_or_else(Uuid::new_v4);
-      actions.push((
-        Uuid::nil(),
+      actions.push(SyncAction {
+        binding_id: Uuid::nil(),
         doc_id,
         sync_id,
-        ReconcileAction::CreateInMyoxus,
-        Some(parsed.repo_path.clone()),
-      ));
+        action: ReconcileAction::CreateInMyoxus,
+        repo_path: Some(parsed.repo_path.clone()),
+        myoxus_moved: false,
+        myoxus_repo_path: None,
+        git_repo_path: Some(parsed.repo_path.clone()),
+        baseline_repo_path: None,
+        myoxus_hash: None,
+        git_hash: Some(parsed.content_hash.clone()),
+        source_format: GitSyncSourceFormat::Markdown,
+        supersedes_file_binding_id: None,
+      });
     }
   }
 
+  // Handle new standalone non-Markdown files in Git (no matching binding)
+  for binary in git_binary_docs {
+    if matched_binary_paths.contains(binary.repo_path.as_str()) {
+      continue;
+    }
+    if !can_pull {
+      debug!(
+        repo_path = %binary.repo_path,
+        source_format = binary.source_format.as_str(),
+        "new non-Markdown Git document skipped by direction policy"
+      );
+      continue;
+    }
+    actions.push(SyncAction {
+      binding_id: Uuid::nil(),
+      doc_id: Uuid::new_v4(),
+      sync_id: Uuid::new_v4(),
+      action: ReconcileAction::CreateInMyoxus,
+      repo_path: Some(binary.repo_path.clone()),
+      myoxus_moved: false,
+      myoxus_repo_path: None,
+      git_repo_path: Some(binary.repo_path.clone()),
+      baseline_repo_path: None,
+      myoxus_hash: None,
+      git_hash: Some(binary.content_hash.clone()),
+      source_format: binary.source_format,
+      supersedes_file_binding_id: binary.supersedes_file_binding_id,
+    });
+  }
+
   // Count results
-  for (_, _, _, action, _) in &actions {
-    match action {
+  for item in &actions {
+    match item.action {
       ReconcileAction::CreateInGit | ReconcileAction::CreateInMyoxus => {
         result.docs_created += 1;
       }
-      ReconcileAction::PushToGit | ReconcileAction::PullToMyoxus => {
+      ReconcileAction::PushToGit
+      | ReconcileAction::PullToMyoxus
+      | ReconcileAction::MoveInMyoxus
+      | ReconcileAction::PullAndMoveInMyoxus => {
         result.docs_updated += 1;
       }
       ReconcileAction::DeleteInGit | ReconcileAction::DeleteInMyoxus => {
@@ -484,16 +868,8 @@ pub fn plan_doc_sync_for_direction_with_workspace_docs(
     }
   }
 
-  result.actions = actions
-    .into_iter()
-    .map(|(binding_id, doc_id, sync_id, action, repo_path)| SyncAction {
-      binding_id,
-      doc_id,
-      sync_id,
-      action,
-      repo_path,
-    })
-    .collect();
+  result.actions = actions;
+  result.baseline_path_seeds = baseline_path_seeds;
   result.status = RunStatus::Completed;
   info!(
     created = result.docs_created,
@@ -525,6 +901,7 @@ mod tests {
       root_path: "content/".into(),
       manifest_path: crate::git_sync::export::GIT_SYNC_MANIFEST_PATH.into(),
       scope_revision: 0,
+      force_full_projection: false,
       sync_direction: direction,
       trigger_mode: TriggerMode::Manual,
       polling_interval_secs: None,
@@ -537,6 +914,8 @@ mod tests {
       credential_id: None,
       enabled: true,
       max_mirror_storage_mb: None,
+      office_sync_mode: None,
+      standalone_file_mode: None,
       created_at: now,
       updated_at: now,
     }
@@ -554,6 +933,10 @@ mod tests {
       last_commit_oid: None,
       content_hash: Some("oldhash".into()),
       structure_hash: None,
+      baseline_repo_path: None,
+      baseline_myoxus_path: None,
+      source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+      source_blob_key: None,
       tombstone: false,
       created_at: now,
       updated_at: now,
@@ -742,6 +1125,7 @@ mod tests {
       planned_repo_path: None,
     };
     let mut binding = make_binding(profile.id, doc_id, sync_id);
+    binding.repo_path = "content/existing.md".into();
     binding.content_hash = Some(hash.clone());
     let baseline = (
       binding.id,
@@ -818,6 +1202,7 @@ mod tests {
     let hash = crate::markdown::content_hash("# Bound\n\nContent\n");
 
     let mut binding = make_binding(profile.id, doc_id, sync_id);
+    binding.repo_path = "content/bound.md".into();
     binding.content_hash = Some(hash.clone());
     let baseline = (
       binding.id,
@@ -985,6 +1370,7 @@ mod tests {
 
     // Binding exists (was created during first sync)
     let mut binding = make_binding(profile.id, doc_id, sync_id);
+    binding.repo_path = "content/doc.md".into();
     binding.content_hash = Some(hash.clone());
     let baseline = (
       binding.id,
@@ -1056,7 +1442,8 @@ mod tests {
     let git_files = vec![("content/doc.md".to_string(), frontmatter)];
 
     // Binding exists with baseline pointing to original content
-    let binding = make_binding(profile.id, doc_id, sync_id);
+    let mut binding = make_binding(profile.id, doc_id, sync_id);
+    binding.repo_path = "content/doc.md".into();
     let baseline = (
       binding.id,
       BaselineState {
@@ -1203,5 +1590,184 @@ mod tests {
     assert_eq!(without_doc.docs_created, 0);
     assert_eq!(without_doc.conflicts_found, 0);
     assert!(without_doc.actions.is_empty());
+  }
+
+  #[test]
+  fn plain_markdown_move_detected_uniquely_and_fails_closed_when_ambiguous() {
+    let profile = make_profile(SyncDirection::Bidirectional);
+    let doc_id = Uuid::new_v4();
+    let sync_id = Uuid::new_v4();
+    let body = "# Unique Note\n\nBody text\n";
+    let body_hash = crate::markdown::content_hash(body);
+
+    let mut binding = make_binding(profile.id, doc_id, sync_id);
+    binding.workspace_id = profile.workspace_id;
+    binding.repo_path = "content/Team/Old.md".into();
+    binding.baseline_repo_path = Some("content/Team/Old.md".into());
+    binding.baseline_myoxus_path = Some("content/team/old.md".into());
+    binding.content_hash = Some(body_hash.clone());
+
+    let myoxus_doc = MyoxusDocState {
+      doc_id,
+      title: "Unique Note".into(),
+      markdown: Some(body.into()),
+      content_hash: Some(body_hash.clone()),
+      folder_path: vec!["Team".into()],
+      organizer_folder_ids: vec!["f-team".into()],
+      organizer_entry_id: Some("e-1".into()),
+      planned_repo_path: Some("content/team/old.md".into()),
+    };
+    let baselines = vec![(
+      binding.id,
+      BaselineState {
+        content_hash: body_hash.clone(),
+      },
+    )];
+
+    // Unique move -> MoveInMyoxus without delete+create.
+    let unique = plan_doc_sync(
+      &profile,
+      std::slice::from_ref(&myoxus_doc),
+      std::slice::from_ref(&binding),
+      &baselines,
+      &[("content/Archive/Moved.md".into(), body.into())],
+    );
+    assert_eq!(unique.actions.len(), 1);
+    assert_eq!(unique.actions[0].action, ReconcileAction::MoveInMyoxus);
+    assert_eq!(unique.actions[0].repo_path.as_deref(), Some("content/Archive/Moved.md"));
+    assert_eq!(unique.docs_updated, 1);
+
+    // Ambiguous duplicate content in two new paths -> fails closed (delete + 2 creates).
+    let ambiguous = plan_doc_sync(
+      &profile,
+      std::slice::from_ref(&myoxus_doc),
+      std::slice::from_ref(&binding),
+      &baselines,
+      &[
+        ("content/Archive/CopyA.md".into(), body.into()),
+        ("content/Archive/CopyB.md".into(), body.into()),
+      ],
+    );
+    assert!(
+      ambiguous
+        .actions
+        .iter()
+        .all(|a| !matches!(a.action, ReconcileAction::MoveInMyoxus))
+    );
+    assert!(
+      ambiguous
+        .actions
+        .iter()
+        .any(|a| matches!(a.action, ReconcileAction::DeleteInMyoxus))
+    );
+  }
+
+  #[test]
+  fn dual_baseline_detects_rename_vs_rename_and_pre1131_heal_and_seed() {
+    let profile = make_profile(SyncDirection::Bidirectional);
+    let doc_id = Uuid::new_v4();
+    let sync_id = Uuid::new_v4();
+    let ws = profile.workspace_id;
+    let body = "Stable body";
+    let body_hash = crate::markdown::content_hash(body);
+    let fm = format!("---\nsync_id: {sync_id}\ndoc_id: {doc_id}\nworkspace_id: {ws}\ntitle: \"Alpha\"\n---\n{body}");
+    let git_hash = crate::markdown::content_hash(body);
+
+    // 1. Bilateral move -> RenameVsRename with both paths & baseline path populated.
+    let mut binding = make_binding(profile.id, doc_id, sync_id);
+    binding.workspace_id = ws;
+    binding.repo_path = "content/Team/Alpha.md".into();
+    binding.baseline_repo_path = Some("content/Team/Alpha.md".into());
+    binding.baseline_myoxus_path = Some("content/team/alpha.md".into());
+    binding.content_hash = Some(git_hash.clone());
+    let doc_moved = MyoxusDocState {
+      doc_id,
+      title: "Alpha".into(),
+      markdown: Some(body.into()),
+      content_hash: Some(body_hash.clone()),
+      folder_path: vec!["Engineering".into()],
+      organizer_folder_ids: vec!["f-eng".into()],
+      organizer_entry_id: Some("e-1".into()),
+      planned_repo_path: Some("content/engineering/alpha.md".into()),
+    };
+    let baselines = vec![(
+      binding.id,
+      BaselineState {
+        content_hash: body_hash.clone(),
+      },
+    )];
+    let rvr = plan_doc_sync(
+      &profile,
+      &[doc_moved],
+      &[binding.clone()],
+      &baselines,
+      &[("content/Archive/Alpha.md".into(), fm.clone())],
+    );
+    assert_eq!(rvr.conflicts_found, 1);
+    assert_eq!(
+      rvr.actions[0].action,
+      ReconcileAction::Conflict(ConflictType::RenameVsRename)
+    );
+    assert_eq!(
+      rvr.actions[0].myoxus_repo_path.as_deref(),
+      Some("content/engineering/alpha.md")
+    );
+    assert_eq!(
+      rvr.actions[0].git_repo_path.as_deref(),
+      Some("content/Archive/Alpha.md")
+    );
+    assert_eq!(
+      rvr.actions[0].baseline_repo_path.as_deref(),
+      Some("content/Team/Alpha.md")
+    );
+
+    // 2. Upgraded pre-1131 row at Organizer root while Git lives in subfolder -> MoveInMyoxus heal.
+    let mut legacy = binding.clone();
+    legacy.baseline_myoxus_path = None;
+    let root_doc = MyoxusDocState {
+      doc_id,
+      title: "Alpha".into(),
+      markdown: Some(body.into()),
+      content_hash: Some(body_hash.clone()),
+      folder_path: vec![],
+      organizer_folder_ids: vec![],
+      organizer_entry_id: None,
+      planned_repo_path: Some("content/alpha.md".into()),
+    };
+    let healed = plan_doc_sync(
+      &profile,
+      &[root_doc],
+      &[legacy],
+      &baselines,
+      &[("content/Team/Alpha.md".into(), fm.clone())],
+    );
+    assert_eq!(healed.actions[0].action, ReconcileAction::MoveInMyoxus);
+    assert_eq!(healed.actions[0].repo_path.as_deref(), Some("content/Team/Alpha.md"));
+
+    // 3. Upgraded pre-1131 row at root with mixed-case root file -> NoChange + baseline_path_seeds.
+    let mut legacy_root = binding;
+    legacy_root.repo_path = "content/Alpha.md".into();
+    legacy_root.baseline_repo_path = Some("content/Alpha.md".into());
+    legacy_root.baseline_myoxus_path = None;
+    let root_doc_2 = MyoxusDocState {
+      doc_id,
+      title: "Alpha".into(),
+      markdown: Some(body.into()),
+      content_hash: Some(body_hash),
+      folder_path: vec![],
+      organizer_folder_ids: vec![],
+      organizer_entry_id: None,
+      planned_repo_path: Some("content/alpha.md".into()),
+    };
+    let seeded = plan_doc_sync(
+      &profile,
+      &[root_doc_2],
+      &[legacy_root],
+      &baselines,
+      &[("content/Alpha.md".into(), fm)],
+    );
+    assert_eq!(seeded.actions[0].action, ReconcileAction::NoChange);
+    assert_eq!(seeded.baseline_path_seeds.len(), 1);
+    assert_eq!(seeded.baseline_path_seeds[0].baseline_myoxus_path, "content/alpha.md");
   }
 }

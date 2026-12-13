@@ -59,6 +59,8 @@ myoxus-application = { path = "../application" }
 myoxus-contracts = { path = "../contracts" }
 myoxus-doc-pipeline = { path = "../doc_pipeline", default-features = false, features = [
   "pdf",
+  "docx",
+  "html",
   "splitting",
 ] }
 myoxus-domain = { path = "../domain" }
@@ -83,6 +85,7 @@ deckcraft-pptx.workspace   = true
 http-body-util.workspace   = true
 lopdf                      = "0.42.0"
 moxcms                     = "0.8"
+myoxus-okf                 = { path = "../okf" }
 myoxus-tests               = { path = "../tests" }
 openssl.workspace          = true
 pdf-extract                = "0.12.1"

@@ -9,14 +9,15 @@ import { classifyAttachment } from "./attachment-actions";
 import { AudioBlockEmbedded } from "./audio/audio-player-block";
 import type { AttachmentEmbedPreviewProps } from "./contracts";
 import { OfficeAttachmentEmbedded } from "./office/office-preview";
+import { PresentationAttachmentEmbedded } from "./office/presentation-preview";
 import { PDFViewerEmbedded } from "./pdf/viewer";
 import { AttachmentPreviewErrorBoundary } from "./unsupported-preview";
 
 /**
  * Dispatches embedded attachment blocks inside page or edgeless views to the
- * matching AGPL inline preview (PDF, Office, or Audio), isolated inside an
- * error and suspense boundary so attachment failures never crash the document
- * view.
+ * matching AGPL inline preview (PDF, Office, Presentation, or Audio), isolated
+ * inside an error and suspense boundary so attachment failures never crash the
+ * document view.
  */
 export function AttachmentEmbedPreview({ model }: AttachmentEmbedPreviewProps) {
   const peekView = useServiceOptional(PeekViewService)?.peekView;
@@ -40,6 +41,16 @@ export function AttachmentEmbedPreview({ model }: AttachmentEmbedPreviewProps) {
     return (
       <AttachmentPreviewErrorBoundary>
         <OfficeAttachmentEmbedded
+          model={model}
+          onOpenPeek={peekView ? openInPeek : undefined}
+        />
+      </AttachmentPreviewErrorBoundary>
+    );
+  }
+  if (kind === "presentation") {
+    return (
+      <AttachmentPreviewErrorBoundary>
+        <PresentationAttachmentEmbedded
           model={model}
           onOpenPeek={peekView ? openInPeek : undefined}
         />

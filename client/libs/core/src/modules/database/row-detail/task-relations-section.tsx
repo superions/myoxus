@@ -114,6 +114,7 @@ function TaskRelationsSession({
     if (!editorIntent || consumedIntent.current === editorIntent.sequence)
       return;
     consumedIntent.current = editorIntent.sequence;
+    if (editorIntent.kind !== "create") setCreatedFocus(undefined);
     setActiveEditor(
       editorIntent.kind === "create" || editorIntent.kind === "parent"
         ? editorIntent.kind
@@ -204,6 +205,19 @@ function TaskRelationsSession({
     )
       return;
     if (intent.controlId === "parent" && !parentCapability) return;
+    // Never steal focus back to the newly created subtask row if the operator
+    // already moved focus into another section (for example, the Blocked-by
+    // combobox) while the post-create refresh was in flight.
+    const active = document.activeElement;
+    if (
+      intent.token.startsWith("created:") &&
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      !root.current?.contains(active)
+    ) {
+      focused.current = intent.token;
+      return;
+    }
     const target = [
       ...(root.current?.querySelectorAll<HTMLElement>(
         "[data-task-detail-control]",
@@ -247,13 +261,15 @@ function TaskRelationsSession({
     if (children.isCurrent()) setRefreshFailed(failed);
   };
   const created = (task: CreatedTask) => {
+    const createSequence = consumedIntent.current;
     setActiveEditor(null);
     setPinnedRowId(task.rowId);
     setConfirmedRowId(task.rowId);
     setCreatedFocus(undefined);
     setRefreshFailed(false);
     void refreshCreated(task.rowId).then(() => {
-      if (children.isCurrent()) setCreatedFocus(task.rowId);
+      if (children.isCurrent() && consumedIntent.current === createSequence)
+        setCreatedFocus(task.rowId);
     });
   };
   const fieldId = children.data?.fieldId;

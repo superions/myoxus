@@ -61,7 +61,7 @@ const _f_DatabaseManagedSchema = `fragment DatabaseManagedSchema on DatabaseMana
 const _f_DatabasePageIdentity = `fragment DatabasePageIdentity on DatabasePageIdentity { id systemRole profileKind title description deletedAt editRevision createdAt updatedAt }`;
 const _f_DatabaseRecord = `fragment DatabaseRecord on DatabaseRecord { managedSchema { ...DatabaseManagedSchema } database { ...Database } fields { ...DatabaseField } views { ...DatabaseView } fieldRoles { ...DatabaseFieldRole } viewRoles { ...DatabaseViewRole } rowCount }`;
 const _f_DatabaseRollupScalarValue = `fragment DatabaseRollupScalarValue on DatabaseRollupScalarValueType { kind number text currency { amount currencyCode } duration { minutes } checkbox date { start end } }`;
-const _f_DatabaseRow = `fragment DatabaseRow on DatabaseRowType { id databaseId contentDocument { documentId externalId workspaceId state title } rowKind title position createdBy updatedBy editRevision createdAt updatedAt deletedAt }`;
+const _f_DatabaseRow = `fragment DatabaseRow on DatabaseRowType { id databaseId contentDocument { documentId externalId workspaceId state title owned } rowKind title position createdBy updatedBy editRevision createdAt updatedAt deletedAt }`;
 const _f_DatabaseRowGroupSummary = `fragment DatabaseRowGroupSummary on DatabaseRowGroupSummary { key label rowCount groups { key label rowCount groups { key label rowCount } } }`;
 const _f_DatabaseRowRecord = `fragment DatabaseRowRecord on DatabaseRowRecord { row { ...DatabaseRow } cells { ...DatabaseCellValue } cellRevisions { rowId fieldId editRevision hasValue } redacted groupKeys }`;
 const _f_DatabaseRowTemplate = `fragment DatabaseRowTemplate on DatabaseRowTemplate { editRevision id workspaceId databaseId templateId rowKind name description position enabled isDefault initialCellValues { ...DatabaseRowTemplateCellValue } createdBy updatedBy createdAt updatedAt }`;
@@ -93,7 +93,7 @@ const _f_DocumentMetadataAudienceFields = `fragment DocumentMetadataAudienceFiel
 const _f_DocumentMetadataFieldDefinitionFields = `fragment DocumentMetadataFieldDefinitionFields on DocumentMetadataFieldDefinitionType { key label enabled requiredMode editableBy visibleInHeader visibleInProperties visibleInLists exportMode validationConfig metadata updatedBy updatedAt }`;
 const _f_DocumentMetadataFields = `fragment DocumentMetadataFields on DocumentMetadataType { docId workspaceId projectionMode projectionVersion metadataRevision metadataUpdatedAt metadataUpdatedBy system { createdAt updatedAt createdBy updatedBy metadataUpdatedAt metadataUpdatedBy } fields { ...DocumentMetadataFieldValueFields } audience { ...DocumentMetadataAudienceFields } template { state origin category tags templateId revisionId instanceId } journal { journalDate } presentation { primaryMode pageWidth edgelessColorTheme } integration { integrationType } policy { locks { key inheritanceMode editable reason } } legacy }`;
 const _f_DocumentMetadataFieldValueFields = `fragment DocumentMetadataFieldValueFields on DocumentMetadataFieldValueType { key source reference { ...DocumentMetadataReferenceValueFields } textValue timestampValue dateValue userId }`;
-const _f_DocumentMetadataIndexFields = `fragment DocumentMetadataIndexFields on DocumentMetadataIndexRowType { responsibleUserId responsibleName docId externalId createdBy updatedBy journalDate isTemplate templateState templateOrigin templateCategory templateTags primaryMode pageWidth edgelessColorTheme integrationType canPublish statusId documentTypeId currentVersionId dirtySinceCurrentVersion reviewDueAt validUntil classificationId tagIds }`;
+const _f_DocumentMetadataIndexFields = `fragment DocumentMetadataIndexFields on DocumentMetadataIndexRowType { responsibleUserId responsibleName docId externalId docKind createdBy updatedBy journalDate isTemplate templateState templateOrigin templateCategory templateTags primaryMode pageWidth edgelessColorTheme integrationType canPublish statusId documentTypeId currentVersionId dirtySinceCurrentVersion reviewDueAt validUntil classificationId tagIds }`;
 const _f_DocumentMetadataReferenceValueFields = `fragment DocumentMetadataReferenceValueFields on DocumentMetadataReferenceValueType { id key label isActive }`;
 const _f_DocumentMetadataValidationFields = `fragment DocumentMetadataValidationFields on DocumentMetadataValidationType { valid missingRequiredMetadataFields blockedActions errors { ...DocumentMetadataValidationIssueFields } warnings { ...DocumentMetadataValidationIssueFields } }`;
 const _f_DocumentMetadataValidationIssueFields = `fragment DocumentMetadataValidationIssueFields on DocumentMetadataValidationIssueType { code key message severity blockedActions details }`;
@@ -128,6 +128,7 @@ const _f_TaskPreparationSourceFragment = `fragment TaskPreparationSourceFragment
 const _f_TaskRecurrenceFields = `fragment TaskRecurrenceFields on TaskRecurrence { id workspaceId actorId currentMemberId revision generation lifecycle rule { ...RecurrenceRuleFields } recipe { databaseId title description { plainText document } assignees priority } pausedAt blockedReason next { ...RecurrenceOccurrenceFields } pending { ...RecurrenceOccurrenceFields } preservedNext { ...TaskRecurrenceMemberFields } effectiveAfter { ...TaskRecurrenceMemberFields } members { ...TaskRecurrenceMemberFields } }`;
 const _f_TaskRecurrenceMemberFields = `fragment TaskRecurrenceMemberFields on TaskRecurrenceMember { id occurrenceId rowId capturedDatabaseId slot { ...RecurrenceOccurrenceFields } advancedAt advanceKind successorOccurrenceId }`;
 const _f_TemplateSuggestionItemFields = `fragment TemplateSuggestionItemFields on TemplateSuggestionItem { templateId templateDocId slug title description source updatedAt category titlePolicy sourceRevisionId tags score reasons instanceState available protectedSource }`;
+const _f_WorkbookCellFields = `fragment WorkbookCellFields on WorkbookCell { row column kind number text boolean error display styleId hasFormula result preservedOnly spill }`;
 const _f_WorkspaceAutomation = `fragment WorkspaceAutomation on WorkspaceAutomationType { id workspaceId name description status trigger { ...WorkspaceAutomationTrigger } actions { ...WorkspaceAutomationAction } createdAt updatedAt }`;
 const _f_WorkspaceAutomationAction = `fragment WorkspaceAutomationAction on WorkspaceAutomationActionType { position actionType config }`;
 const _f_WorkspaceAutomationRun = `fragment WorkspaceAutomationRun on WorkspaceAutomationRunType { id automationId origin requestId workspaceId triggerType triggerEvent idempotencyKey status attemptCount errorCode errorMessage deadLetter queuedAt startedAt finishedAt }`;
@@ -137,9 +138,9 @@ const _f_WorkspaceContentOperationProjection = `fragment WorkspaceContentOperati
 const _f_WorkspaceContentPreflightProjection = `fragment WorkspaceContentPreflightProjection on WorkspaceContentPreflightType { operation { ...WorkspaceContentOperationProjection } revision blockers gitSync { ...WorkspaceContentGitSyncProjection } missingResources { workspaceId kind id } requiredConfirmations { kind userId role resource { workspaceId kind id } } membershipImpacts { userId currentRole requiredRole requiredCapability } conflicts { kind resource { workspaceId kind id } suggestedName } resourceCounts { kind count } resourceCount membershipImpactCount }`;
 const _f_WorkspaceCreationPlanFragment = `fragment WorkspaceCreationPlanFragment on PreparedWorkspaceAssistant { package { ...AssistantPackageIdentityFragment } planDigest answers { input value { ...AssistantValueFragment } } name initialContent assistanceMode project { ...PreparedProjectAssistantFragment } }`;
 const _f_WorkspaceCreationResultFragment = `fragment WorkspaceCreationResultFragment on WorkspaceCreationResultType { workspaceId requestId status rootReady tasksReady tasksDatabaseId assistanceSaved retryRequired reasonCode acceptedPlan { ...WorkspaceCreationPlanFragment } projectSetup { ...ProjectSetupFragment } setup { ...WorkspaceSetupFragment } }`;
-const _f_WorkspaceImportProjection = `fragment WorkspaceImportProjection on WorkspaceImportType { id status queuedOperation progressStage progressCurrent progressTotal cancelRequested preview { detectedFormat sourceRoot proposedWorkspaceTitle counts { documents assets databases fields rows cells views } omittedCounts targetPlan { workspaceId documentIds assetIds databaseIds tagIds vault } diagnostics { code severity message context } sourceHash configFingerprint planFingerprint applyAllowed } targetWorkspaceId errorCode errorMessage createdAt updatedAt expiresAt }`;
+const _f_WorkspaceImportProjection = `fragment WorkspaceImportProjection on WorkspaceImportType { id status selectedFormat targetMode targetFolderId placementMode queuedOperation progressStage progressCurrent progressTotal cancelRequested preview { detectedFormat sourceRoot proposedWorkspaceTitle counts { documents assets databases fields rows cells views } omittedCounts targetPlan { workspaceId documentIds assetIds databaseIds tagIds vault okf } diagnostics { code severity message context } sourceHash configFingerprint planFingerprint applyAllowed } targetWorkspaceId errorCode errorMessage createdAt updatedAt expiresAt }`;
 const _f_workspaceOverviewRegisterPresentationFields = `fragment workspaceOverviewRegisterPresentationFields on WorkspaceOverviewRegisterPresentationType { displayProperties orderBy { type key desc } selection { subtree tagIds matchAllTags filters { key method value } } }`;
-const _f_workspaceOverviewSettingsFields = `fragment workspaceOverviewSettingsFields on WorkspaceOverviewSettingsType { revision introduction { workspaceId kind id } folderIds registerPresentation { ...workspaceOverviewRegisterPresentationFields } folders { folderId introduction { workspaceId kind id } registerPresentation { ...workspaceOverviewRegisterPresentationFields } } }`;
+const _f_workspaceOverviewSettingsFields = `fragment workspaceOverviewSettingsFields on WorkspaceOverviewSettingsType { revision folderIds registerPresentation { ...workspaceOverviewRegisterPresentationFields } folders { folderId registerPresentation { ...workspaceOverviewRegisterPresentationFields } } }`;
 const _f_WorkspaceRegisterDocumentFields = `fragment WorkspaceRegisterDocumentFields on WorkspaceOverviewDocumentType { metadata { ...DocumentMetadataIndexFields } metadataLabels { statusLabel documentTypeLabel versionLabel classificationLabel } createdAt createdByName tags { ...WorkspaceTagFields } resource { workspaceId kind id } title updatedAt canEdit }`;
 const _f_WorkspaceSetupFragment = `fragment WorkspaceSetupFragment on WorkspaceSetup { requestId status canRetry canStop reasonCode acceptedPlan { ...PreparedWorkspaceSetupFragment } currentReview { ...PreparedWorkspaceSetupFragment } run { id status } components { componentId reservedId documentExternalId available result { kind databaseId documentId entryId } } }`;
 const _f_WorkspaceTagFields = `fragment WorkspaceTagFields on WorkspaceTag { id workspaceId name slug colorRole description archived archivedAt createdAt updatedAt }`;
@@ -2878,6 +2879,38 @@ ${_f_DatabaseRollupScalarValue}
 ${_f_DatabaseFormulaScalarValue}`,
 };
 
+export const deleteDatabaseRowContentDocumentMutation: GraphQLQuery<
+  Ops.DeleteDatabaseRowContentDocumentMutation,
+  Ops.DeleteDatabaseRowContentDocumentMutationVariables
+> = {
+  id: "deleteDatabaseRowContentDocumentMutation",
+  op: "deleteDatabaseRowContentDocument",
+  kind: "mutation",
+  query: `mutation deleteDatabaseRowContentDocument($input: DeleteDatabaseRowContentDocumentInput!) { deleteDatabaseRowContentDocument(input: $input) { ...DatabaseRowRecord } }
+${_f_DatabaseRowRecord}
+${_f_DatabaseRow}
+${_f_DatabaseCellValue}
+${_f_DatabaseCellValueData}
+${_f_DatabaseRollupScalarValue}
+${_f_DatabaseFormulaScalarValue}`,
+};
+
+export const promoteDatabaseRowContentDocumentMutation: GraphQLQuery<
+  Ops.PromoteDatabaseRowContentDocumentMutation,
+  Ops.PromoteDatabaseRowContentDocumentMutationVariables
+> = {
+  id: "promoteDatabaseRowContentDocumentMutation",
+  op: "promoteDatabaseRowContentDocument",
+  kind: "mutation",
+  query: `mutation promoteDatabaseRowContentDocument($input: PromoteDatabaseRowContentDocumentInput!) { promoteDatabaseRowContentDocument(input: $input) { ...DatabaseRowRecord } }
+${_f_DatabaseRowRecord}
+${_f_DatabaseRow}
+${_f_DatabaseCellValue}
+${_f_DatabaseCellValueData}
+${_f_DatabaseRollupScalarValue}
+${_f_DatabaseFormulaScalarValue}`,
+};
+
 export const createDatabaseRowTemplateMutation: GraphQLQuery<
   Ops.CreateDatabaseRowTemplateMutation,
   Ops.CreateDatabaseRowTemplateMutationVariables
@@ -3678,6 +3711,16 @@ ${_f_DocumentMetadataIndexFields}
 ${_f_WorkspaceTagFields}`,
 };
 
+export const workspaceUserTrashDocIdsQuery: GraphQLQuery<
+  Ops.WorkspaceUserTrashDocIdsQuery,
+  Ops.WorkspaceUserTrashDocIdsQueryVariables
+> = {
+  id: "workspaceUserTrashDocIdsQuery",
+  op: "workspaceUserTrashDocIds",
+  kind: "query",
+  query: `query workspaceUserTrashDocIds($workspaceId: String!) { workspace(id: $workspaceId) { id userTrashDocIds } }`,
+};
+
 export const documentMetadataFieldDefinitionsQuery: GraphQLQuery<
   Ops.DocumentMetadataFieldDefinitionsQuery,
   Ops.DocumentMetadataFieldDefinitionsQueryVariables
@@ -4240,7 +4283,7 @@ export const getGitSyncBindingsQuery: GraphQLQuery<
   id: "getGitSyncBindingsQuery",
   op: "getGitSyncBindings",
   kind: "query",
-  query: `query getGitSyncBindings($workspaceId: String!) { workspace(id: $workspaceId) { gitSyncBindings { id docId syncId repoPath tombstone } } }`,
+  query: `query getGitSyncBindings($workspaceId: String!) { workspace(id: $workspaceId) { gitSyncBindings { id docId syncId repoPath sourceFormat baselineRepoPath tombstone } } }`,
 };
 
 export const getGitSyncConflictsQuery: GraphQLQuery<
@@ -4250,7 +4293,7 @@ export const getGitSyncConflictsQuery: GraphQLQuery<
   id: "getGitSyncConflictsQuery",
   op: "getGitSyncConflicts",
   kind: "query",
-  query: `query getGitSyncConflicts($workspaceId: String!) { workspace(id: $workspaceId) { gitSyncConflicts { id repoPath conflictType resolution myoxusContent gitContent createdAt } } }`,
+  query: `query getGitSyncConflicts($workspaceId: String!) { workspace(id: $workspaceId) { gitSyncConflicts { id repoPath conflictType resolution myoxusContent gitContent myoxusRepoPath gitRepoPath baselineRepoPath sourceFormat allowedResolutions createdAt } } }`,
 };
 
 export const createGitSyncProfileMutation: GraphQLQuery<
@@ -4260,7 +4303,7 @@ export const createGitSyncProfileMutation: GraphQLQuery<
   id: "createGitSyncProfileMutation",
   op: "createGitSyncProfile",
   kind: "mutation",
-  query: `mutation createGitSyncProfile($workspaceId: String!, $input: GitSyncProfileInput!) { createGitSyncProfile(workspaceId: $workspaceId, input: $input) { id repoUrl branch } }`,
+  query: `mutation createGitSyncProfile($workspaceId: String!, $input: GitSyncProfileInput!) { createGitSyncProfile(workspaceId: $workspaceId, input: $input) { id repoUrl branch officeSyncMode standaloneFileMode effectiveOfficeSyncMode effectiveStandaloneFileMode } }`,
 };
 
 export const deleteGitSyncProfileMutation: GraphQLQuery<
@@ -4310,7 +4353,7 @@ export const getGitSyncFileConflictsQuery: GraphQLQuery<
   id: "getGitSyncFileConflictsQuery",
   op: "getGitSyncFileConflicts",
   kind: "query",
-  query: `query getGitSyncFileConflicts($workspaceId: String!, $resolved: Boolean) { workspace(id: $workspaceId) { gitSyncFileConflicts(resolved: $resolved) { id runId bindingId blobKey repoPath conflictType resolution gitHash myoxusHash baselineHash createdAt resolvedAt resolvedBy } } }`,
+  query: `query getGitSyncFileConflicts($workspaceId: String!, $resolved: Boolean) { workspace(id: $workspaceId) { gitSyncFileConflicts(resolved: $resolved) { id runId bindingId blobKey repoPath conflictType resolution gitHash myoxusHash baselineHash allowedResolutions createdAt resolvedAt resolvedBy } } }`,
 };
 
 export const getGitSyncPoliciesQuery: GraphQLQuery<
@@ -4320,7 +4363,7 @@ export const getGitSyncPoliciesQuery: GraphQLQuery<
   id: "getGitSyncPoliciesQuery",
   op: "getGitSyncPolicies",
   kind: "query",
-  query: `query getGitSyncPolicies { serverConfig { gitSync { allowedAuthMethods allowedDirections autoSyncAllowed defaultBranch enabled maxMirrorStorageMb sshHostKeyPolicy webhookAllowed } } }`,
+  query: `query getGitSyncPolicies { serverConfig { gitSync { allowWorkspaceFileHandlingOverride allowedAuthMethods allowedDirections autoSyncAllowed defaultBranch defaultOfficeSyncMode defaultStandaloneFileMode enabled maxMirrorStorageMb sshHostKeyPolicy webhookAllowed } } }`,
 };
 
 export const getGitSyncProfileQuery: GraphQLQuery<
@@ -4330,7 +4373,7 @@ export const getGitSyncProfileQuery: GraphQLQuery<
   id: "getGitSyncProfileQuery",
   op: "getGitSyncProfile",
   kind: "query",
-  query: `query getGitSyncProfile($workspaceId: String!) { workspace(id: $workspaceId) { gitSyncProfile { id repoUrl branch rootPath manifestPath credentialInherited syncDirection triggerMode pollingIntervalSecs cronExpression cronTimezone cronMisfirePolicy cronNextScheduledAt cronPendingMisfireScheduledFor authMethod enabled createdAt updatedAt credentialExpiresAt } } }`,
+  query: `query getGitSyncProfile($workspaceId: String!) { workspace(id: $workspaceId) { gitSyncProfile { id repoUrl branch rootPath manifestPath credentialInherited syncDirection triggerMode pollingIntervalSecs cronExpression cronTimezone cronMisfirePolicy cronNextScheduledAt cronPendingMisfireScheduledFor authMethod enabled maxMirrorStorageMb officeSyncMode standaloneFileMode effectiveOfficeSyncMode effectiveStandaloneFileMode createdAt updatedAt credentialExpiresAt } } }`,
 };
 
 export const resolveGitSyncConflictMutation: GraphQLQuery<
@@ -4360,7 +4403,7 @@ export const getGitSyncRunsQuery: GraphQLQuery<
   id: "getGitSyncRunsQuery",
   op: "getGitSyncRuns",
   kind: "query",
-  query: `query getGitSyncRuns($workspaceId: String!, $take: Int) { workspace(id: $workspaceId) { gitSyncRuns(take: $take) { id direction triggerSource scheduledFor status startedAt finishedAt jobId commitBefore commitAfter observedRemoteOid reconciliationRequired reconciliationReason docsCreated docsUpdated docsDeleted conflictsFound errorMessage errorClass } } }`,
+  query: `query getGitSyncRuns($workspaceId: String!, $take: Int) { workspace(id: $workspaceId) { gitSyncRuns(take: $take) { id direction triggerSource scheduledFor status startedAt finishedAt jobId commitBefore commitAfter observedRemoteOid reconciliationRequired reconciliationReason docsCreated docsUpdated docsDeleted conflictsFound filesPulled filesPushed filesDeleted filesDenied filesWarned foldersSynced fileDiagnostics { repoPath kind detectedMime message } errorMessage errorClass } } }`,
 };
 
 export const gitSyncSchedulePreviewQuery: GraphQLQuery<
@@ -4390,7 +4433,7 @@ export const getGitSyncStatusQuery: GraphQLQuery<
   id: "getGitSyncStatusQuery",
   op: "getGitSyncStatus",
   kind: "query",
-  query: `query getGitSyncStatus($workspaceId: String!) { workspace(id: $workspaceId) { pendingGitContentOperations { ...WorkspaceContentOperationProjection } gitSyncStatus { profile { id repoUrl branch syncDirection triggerMode cronExpression cronTimezone cronMisfirePolicy cronNextScheduledAt cronPendingMisfireScheduledFor enabled } lastRun { id direction triggerSource scheduledFor status startedAt finishedAt jobId commitBefore commitAfter observedRemoteOid reconciliationRequired reconciliationReason docsCreated docsUpdated docsDeleted conflictsFound errorMessage errorClass } openConflicts totalBindings openDocConflicts openFileConflicts totalDocBindings totalFileBindings partialSessionId partialStatus partialHasMore partialTotalItems partialProcessedItems partialFailedItems } } }
+  query: `query getGitSyncStatus($workspaceId: String!) { workspace(id: $workspaceId) { pendingGitContentOperations { ...WorkspaceContentOperationProjection } gitSyncStatus { profile { id repoUrl branch syncDirection triggerMode cronExpression cronTimezone cronMisfirePolicy cronNextScheduledAt cronPendingMisfireScheduledFor enabled officeSyncMode standaloneFileMode effectiveOfficeSyncMode effectiveStandaloneFileMode } lastRun { id direction triggerSource scheduledFor status startedAt finishedAt jobId commitBefore commitAfter observedRemoteOid reconciliationRequired reconciliationReason docsCreated docsUpdated docsDeleted conflictsFound filesPulled filesPushed filesDeleted filesDenied filesWarned foldersSynced fileDiagnostics { repoPath kind detectedMime message } errorMessage errorClass } openConflicts totalBindings openDocConflicts openFileConflicts totalDocBindings totalFileBindings partialSessionId partialStatus partialHasMore partialTotalItems partialProcessedItems partialFailedItems } } }
 ${_f_WorkspaceContentOperationProjection}
 ${_f_WorkspaceContentGitSyncProjection}`,
 };
@@ -4432,7 +4475,7 @@ export const updateGitSyncProfileMutation: GraphQLQuery<
   id: "updateGitSyncProfileMutation",
   op: "updateGitSyncProfile",
   kind: "mutation",
-  query: `mutation updateGitSyncProfile($profileId: String!, $input: UpdateGitSyncProfileInput!) { updateGitSyncProfile(profileId: $profileId, input: $input) { id repoUrl branch rootPath syncDirection triggerMode pollingIntervalSecs cronExpression cronTimezone cronMisfirePolicy cronNextScheduledAt cronPendingMisfireScheduledFor authMethod enabled createdAt updatedAt credentialExpiresAt } }`,
+  query: `mutation updateGitSyncProfile($profileId: String!, $input: UpdateGitSyncProfileInput!) { updateGitSyncProfile(profileId: $profileId, input: $input) { id repoUrl branch rootPath syncDirection triggerMode pollingIntervalSecs cronExpression cronTimezone cronMisfirePolicy cronNextScheduledAt cronPendingMisfireScheduledFor authMethod enabled maxMirrorStorageMb officeSyncMode standaloneFileMode effectiveOfficeSyncMode effectiveStandaloneFileMode createdAt updatedAt credentialExpiresAt } }`,
 };
 
 export const inviteServerUserByIdMutation: GraphQLQuery<
@@ -5857,7 +5900,7 @@ export const indexerSearchDocsQuery: GraphQLQuery<
   id: "indexerSearchDocsQuery",
   op: "indexerSearchDocs",
   kind: "query",
-  query: `query indexerSearchDocs($id: String!, $input: SearchDocsInput!) { workspace(id: $id) { searchDocs(input: $input) { docId externalId title blockId highlight createdAt updatedAt databaseContexts { ...DatabaseDocumentReferenceFields } createdByUser { id name avatarUrl } updatedByUser { id name avatarUrl } } } }
+  query: `query indexerSearchDocs($id: String!, $input: SearchDocsInput!) { workspace(id: $id) { searchDocs(input: $input) { docId externalId docKind title blockId highlight createdAt updatedAt databaseContexts { ...DatabaseDocumentReferenceFields } createdByUser { id name avatarUrl } updatedByUser { id name avatarUrl } } } }
 ${_f_DatabaseDocumentReferenceFields}`,
   deprecations: [
     "'token' is deprecated: use [/api/auth/sign-in?native=true] instead",
@@ -5913,6 +5956,48 @@ export const readNotificationMutation: GraphQLQuery<
   op: "readNotification",
   kind: "mutation",
   query: `mutation readNotification($id: String!) { readNotification(id: $id) }`,
+};
+
+export const getDocumentEditorKindQuery: GraphQLQuery<
+  Ops.GetDocumentEditorKindQuery,
+  Ops.GetDocumentEditorKindQueryVariables
+> = {
+  id: "getDocumentEditorKindQuery",
+  op: "getDocumentEditorKind",
+  kind: "query",
+  query: `query getDocumentEditorKind($workspaceId: String!, $docId: String!) { workspace(id: $workspaceId) { doc(docId: $docId) { id editorKind } } }`,
+};
+
+export const getWorkbookQuery: GraphQLQuery<
+  Ops.GetWorkbookQuery,
+  Ops.GetWorkbookQueryVariables
+> = {
+  id: "getWorkbookQuery",
+  op: "getWorkbook",
+  kind: "query",
+  query: `query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String) { workspace(id: $workspaceId) { doc(docId: $docId) { workbook(historyId: $historyId) { headId revisionId signed uses1904Dates calculation actions unsupportedFeatures sheets { id name visibility active rowCount columnCount defaultRowHeight defaultColumnWidth frozenRows frozenColumns gridlines protected objectCount } } } } }`,
+};
+
+export const getWorkbookRangeQuery: GraphQLQuery<
+  Ops.GetWorkbookRangeQuery,
+  Ops.GetWorkbookRangeQueryVariables
+> = {
+  id: "getWorkbookRangeQuery",
+  op: "getWorkbookRange",
+  kind: "query",
+  query: `query getWorkbookRange($workspaceId: String!, $docId: String!, $position: WorkbookPositionInput!, $rows: Int!, $columns: Int!) { workspace(id: $workspaceId) { doc(docId: $docId) { workbookRange(position: $position, rows: $rows, columns: $columns) { revisionId sheetId rows { index offset size } columns { index offset size } cells { ...WorkbookCellFields } styles { id font fontSize foreground background bold italic underline strike wrap horizontal vertical format borders { edge width color pattern } } merges { row column rows columns } objects { kind row column dx dy width height } } } } }
+${_f_WorkbookCellFields}`,
+};
+
+export const getWorkbookFormulaQuery: GraphQLQuery<
+  Ops.GetWorkbookFormulaQuery,
+  Ops.GetWorkbookFormulaQueryVariables
+> = {
+  id: "getWorkbookFormulaQuery",
+  op: "getWorkbookFormula",
+  kind: "query",
+  query: `query getWorkbookFormula($workspaceId: String!, $docId: String!, $position: WorkbookPositionInput!) { workspace(id: $workspaceId) { doc(docId: $docId) { workbookFormula(position: $position) { revisionId sheetId cell { ...WorkbookCellFields } formula hidden anchor } } } }
+${_f_WorkbookCellFields}`,
 };
 
 export const createWorkspaceMutation: GraphQLQuery<
@@ -7139,7 +7224,7 @@ export const createWorkspaceImportUploadMutation: GraphQLQuery<
   id: "createWorkspaceImportUploadMutation",
   op: "createWorkspaceImportUpload",
   kind: "mutation",
-  query: `mutation createWorkspaceImportUpload($sourceSizeBytes: Int!, $sourceHash: String!, $parts: [WorkspaceImportPartManifestInput!]!, $sourceFormat: WorkspaceImportSourceFormatInput) { createWorkspaceImportUpload( sourceSizeBytes: $sourceSizeBytes sourceHash: $sourceHash parts: $parts sourceFormat: $sourceFormat ) { workspaceImportId partSizeBytes expiresAt parts { partNumber sizeBytes contentHash uploadUrl } } }`,
+  query: `mutation createWorkspaceImportUpload($sourceSizeBytes: Int!, $sourceHash: String!, $parts: [WorkspaceImportPartManifestInput!]!, $sourceFormat: WorkspaceImportSourceFormatInput, $targetMode: WorkspaceImportTargetModeInput, $targetWorkspaceId: ID, $targetFolderId: String, $placementMode: WorkspaceImportPlacementModeInput) { createWorkspaceImportUpload( sourceSizeBytes: $sourceSizeBytes sourceHash: $sourceHash parts: $parts sourceFormat: $sourceFormat targetMode: $targetMode targetWorkspaceId: $targetWorkspaceId targetFolderId: $targetFolderId placementMode: $placementMode ) { workspaceImportId partSizeBytes expiresAt parts { partNumber sizeBytes contentHash uploadUrl } } }`,
 };
 
 export const completeWorkspaceImportUploadMutation: GraphQLQuery<
@@ -7193,7 +7278,7 @@ export const workspaceOverviewQuery: GraphQLQuery<
   id: "workspaceOverviewQuery",
   op: "workspaceOverview",
   kind: "query",
-  query: `query workspaceOverview($id: String!, $folderId: String, $first: Int = 50, $offset: Int = 0, $registerPresentation: WorkspaceOverviewRegisterPresentationInput) { workspace(id: $id) { id overview( folderId: $folderId first: $first offset: $offset registerPresentation: $registerPresentation ) { registerPresentation { ...workspaceOverviewRegisterPresentationFields } documentCount limit offset hasMore folder { id name } breadcrumbs { id name } children { id name } introduction { resource { workspaceId kind id } title updatedAt canEdit } introductionUnavailable incomplete documents { ...WorkspaceRegisterDocumentFields } } } }
+  query: `query workspaceOverview($id: String!, $folderId: String, $first: Int = 50, $offset: Int = 0, $registerPresentation: WorkspaceOverviewRegisterPresentationInput) { workspace(id: $id) { id overview( folderId: $folderId first: $first offset: $offset registerPresentation: $registerPresentation ) { registerPresentation { ...workspaceOverviewRegisterPresentationFields } documentCount limit offset hasMore folder { id name } breadcrumbs { id name } children { id name } introduction { resource { workspaceId kind id } title updatedAt canEdit published } introductionUnavailable incomplete documents { ...WorkspaceRegisterDocumentFields } } } }
 ${_f_workspaceOverviewRegisterPresentationFields}
 ${_f_WorkspaceRegisterDocumentFields}
 ${_f_DocumentMetadataIndexFields}
@@ -7222,6 +7307,46 @@ export const updateWorkspaceOverviewMutation: GraphQLQuery<
   query: `mutation updateWorkspaceOverview($input: UpdateWorkspaceInput!) { updateWorkspace(input: $input) { id overviewSettings { ...workspaceOverviewSettingsFields } } }
 ${_f_workspaceOverviewSettingsFields}
 ${_f_workspaceOverviewRegisterPresentationFields}`,
+};
+
+export const createOverviewDocumentMutation: GraphQLQuery<
+  Ops.CreateOverviewDocumentMutation,
+  Ops.CreateOverviewDocumentMutationVariables
+> = {
+  id: "createOverviewDocumentMutation",
+  op: "createOverviewDocument",
+  kind: "mutation",
+  query: `mutation createOverviewDocument($workspaceId: String!, $folderId: String) { createOverviewDocument(workspaceId: $workspaceId, folderId: $folderId) { overview { resource { workspaceId kind id } title updatedAt canEdit published } published overviewRevision } }`,
+};
+
+export const deleteOverviewDocumentMutation: GraphQLQuery<
+  Ops.DeleteOverviewDocumentMutation,
+  Ops.DeleteOverviewDocumentMutationVariables
+> = {
+  id: "deleteOverviewDocumentMutation",
+  op: "deleteOverviewDocument",
+  kind: "mutation",
+  query: `mutation deleteOverviewDocument($workspaceId: String!, $folderId: String) { deleteOverviewDocument(workspaceId: $workspaceId, folderId: $folderId) { deleted deletedDocId deletedExternalId overviewRevision } }`,
+};
+
+export const setOverviewPublicationMutation: GraphQLQuery<
+  Ops.SetOverviewPublicationMutation,
+  Ops.SetOverviewPublicationMutationVariables
+> = {
+  id: "setOverviewPublicationMutation",
+  op: "setOverviewPublication",
+  kind: "mutation",
+  query: `mutation setOverviewPublication($workspaceId: String!, $folderId: String, $published: Boolean!) { setOverviewPublication( workspaceId: $workspaceId folderId: $folderId published: $published ) { overview { resource { workspaceId kind id } title updatedAt canEdit published } published overviewRevision } }`,
+};
+
+export const deleteFolderMutation: GraphQLQuery<
+  Ops.DeleteFolderMutation,
+  Ops.DeleteFolderMutationVariables
+> = {
+  id: "deleteFolderMutation",
+  op: "deleteFolder",
+  kind: "mutation",
+  query: `mutation deleteFolder($workspaceId: String!, $folderId: String!) { deleteFolder(workspaceId: $workspaceId, folderId: $folderId) { deletedIds deletedFolderIds softDeletedOverviewDocIds overviewRevision } }`,
 };
 
 export const workspacePresentationTemplatesQuery: GraphQLQuery<

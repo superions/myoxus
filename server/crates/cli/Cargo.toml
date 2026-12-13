@@ -42,7 +42,9 @@ myoxus-workspace-import = { path = "../workspace_import" }
 yjs                     = { path = "../yjs" }
 
 [dev-dependencies]
-yrs = { workspace = true }
+myoxus-okf = { path = "../okf" }
+yrs        = { workspace = true }
+zip        = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

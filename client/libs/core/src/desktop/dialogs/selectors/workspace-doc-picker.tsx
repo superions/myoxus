@@ -31,6 +31,13 @@ const NON_EMPTY_JOURNAL_FILTER: FilterParams = {
   value: "false",
 };
 
+const CONTENT_DOC_KIND_FILTER: FilterParams = {
+  type: "system",
+  key: "docKind",
+  method: "is",
+  value: "content",
+};
+
 const MAX_INLINE_TAGS = 4;
 
 function DocTagChip({ tag }: { tag: Tag }) {
@@ -168,6 +175,7 @@ export function WorkspaceDocPicker(p: WorkspaceDocPickerProps) {
       ...(p.requiredFilters ?? []),
       ACTIVE_FILTER,
       NON_EMPTY_JOURNAL_FILTER,
+      CONTENT_DOC_KIND_FILTER,
     ];
     const sub = rulesSvc
       .watch({

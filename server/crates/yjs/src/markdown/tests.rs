@@ -3406,3 +3406,289 @@ fn legacy_hierarchical_headerless_cells_use_native_attributes_and_literal_escapi
     exported.markdown.trim()
   );
 }
+
+#[test]
+fn attachment_blocks_roundtrip_as_standalone_links_without_affecting_prose_or_citations() {
+  use yrs::Map;
+
+  let mut builder = YjsDocumentBuilder::new("Attachments");
+  builder.push_paragraph(&[YjsTextSegment {
+    text: "Intro text".to_string(),
+    ..Default::default()
+  }]);
+  builder.push_file("blob-pdf", "Quarterly Report [2026].pdf", "application/pdf", 2048);
+  builder.push_file(
+    "blob-docx",
+    "Design_Spec *v2*.docx",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    4096,
+  );
+  let snapshot = builder.encode();
+
+  let exported = extract_text_from_yjs_with_options(
+    &snapshot,
+    &|_| true,
+    &|_| None,
+    &|source| Some(source.to_string()),
+    Some(&|key| match key {
+      "blob-pdf" => Some("../assets/quarterly-report-2026.pdf".to_string()),
+      "blob-docx" => Some("../assets/design-spec-v2.docx".to_string()),
+      _ => None,
+    }),
+    MarkdownFootnotePolicy::Standard,
+  )
+  .expect("export with resolved attachments");
+  assert!(!exported.extraction_partial);
+  assert!(
+    exported.diagnostics.is_empty(),
+    "diagnostics: {:?}",
+    exported.diagnostics
+  );
+  assert!(
+    exported
+      .markdown
+      .contains(r#"[Quarterly Report \[2026\].pdf](../assets/quarterly-report-2026.pdf "myoxus-attachment")"#),
+    "exported markdown: {}",
+    exported.markdown
+  );
+  assert!(
+    exported
+      .markdown
+      .contains(r#"[Design\_Spec \*v2\*.docx](../assets/design-spec-v2.docx "myoxus-attachment")"#),
+    "exported markdown: {}",
+    exported.markdown
+  );
+
+  // Default unmapped `extract_text_from_yjs` (`resolve_attachment = None`) omits raw blob keys
+  // and keeps `UnsupportedNativeContent` compatibility for non-attachment-aware consumers.
+  let unmapped_default = extract_text_from_yjs(&snapshot).expect("default extract");
+  assert!(unmapped_default.extraction_partial);
+  assert!(!unmapped_default.markdown.contains("blob-pdf"));
+  assert!(!unmapped_default.markdown.contains("\"myoxus-attachment\""));
+  assert_eq!(
+    unmapped_default
+      .diagnostics
+      .iter()
+      .filter(|d| d.code == MarkdownDiagnosticCode::UnsupportedNativeContent)
+      .count(),
+    2
+  );
+
+  // Missing attachment mapping with `Some(resolver)` omits raw blob key and reports MissingNativeSource.
+  let missing = extract_text_from_yjs_with_options(
+    &snapshot,
+    &|_| true,
+    &|_| None,
+    &|source| Some(source.to_string()),
+    Some(&|_| None),
+    MarkdownFootnotePolicy::Standard,
+  )
+  .expect("export with unmapped attachments");
+  assert!(missing.extraction_partial);
+  assert!(!missing.markdown.contains("blob-pdf"));
+  assert!(
+    missing
+      .diagnostics
+      .iter()
+      .all(|d| d.code == MarkdownDiagnosticCode::MissingNativeSource)
+      && missing.diagnostics.len() == 2
+  );
+
+  // Leading-`/` `prop:sourceId` normalizes to match admitted blob keys.
+  let mut padded_builder = YjsDocumentBuilder::new("Padded");
+  padded_builder.push_file("/blob-pdf", "Padded.pdf", "application/pdf", 128);
+  let padded_exported = extract_text_from_yjs_with_options(
+    &padded_builder.encode(),
+    &|_| true,
+    &|_| None,
+    &|source| Some(source.to_string()),
+    Some(&|key| (key == "blob-pdf").then(|| "assets/padded.pdf".to_string())),
+    MarkdownFootnotePolicy::Standard,
+  )
+  .expect("export padded attachment");
+  assert!(!padded_exported.extraction_partial);
+  assert!(
+    padded_exported
+      .markdown
+      .contains(r#"[Padded.pdf](assets/padded.pdf "myoxus-attachment")"#)
+  );
+
+  // Import roundtrip: standalone attachment links (with or without "myoxus-attachment" title)
+  // materialize native `myoxus:attachment` blocks, while prose inline links, external URLs,
+  // quote/list links, whitespace-only labels, embed-adjacent links, and `.md` document
+  // references remain ordinary links/references.
+  let mixed = format!(
+    "{}\n\nSee [inline pdf](../assets/quarterly-report-2026.pdf) in prose.\n\n[Bare Attachment](../assets/design-spec-v2.docx)\n\n[   ](../assets/quarterly-report-2026.pdf)\n\n![[sibling]][After Embed](../assets/quarterly-report-2026.pdf)\n\n[External](https://example.com/file.pdf)\n\n> [Quoted](../assets/quarterly-report-2026.pdf \"myoxus-attachment\")\n\n[Sibling](./sibling.md)\n",
+    exported.markdown
+  );
+  let imported = markdown_to_yjs_with_link_and_attachment_resolver(
+    "Attachments",
+    &mixed,
+    &|target| match target {
+      MarkdownLinkTarget::Url("./sibling.md") | MarkdownLinkTarget::Wiki("sibling") => {
+        MarkdownLinkResolution::Reference(MarkdownDocumentReference {
+          page_id: "sibling-doc".to_string(),
+          title: Some("Sibling".to_string()),
+          description: None,
+          params: None,
+        })
+      }
+      _ => MarkdownLinkResolution::Ordinary,
+    },
+    &|url, title| {
+      if !title.is_empty() && title != "myoxus-attachment" {
+        return None;
+      }
+      match url {
+        "../assets/quarterly-report-2026.pdf" => Some(MarkdownResolvedAttachment {
+          source_id: "blob-pdf".to_string(),
+          name: "quarterly-report-2026.pdf".to_string(),
+          mime: "application/pdf".to_string(),
+          size: 2048,
+        }),
+        "../assets/design-spec-v2.docx" => Some(MarkdownResolvedAttachment {
+          source_id: "blob-docx".to_string(),
+          name: "design-spec-v2.docx".to_string(),
+          mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document".to_string(),
+          size: 4096,
+        }),
+        _ => None,
+      }
+    },
+  )
+  .expect("import mixed attachment markdown");
+
+  let doc = Doc::new();
+  let blocks = doc.get_or_insert_map("blocks");
+  {
+    let mut txn = doc.transact_mut();
+    txn
+      .apply_update(Update::decode_v1(&imported.yjs_binary).unwrap())
+      .unwrap();
+  }
+  let txn = doc.transact();
+  let mut attachments: Vec<(String, String, String, i64, bool)> = Vec::new();
+  for (_, value) in blocks.iter(&txn) {
+    let yrs::Out::YMap(block) = value else { continue };
+    let get_str = |k: &str| match block.get(&txn, k) {
+      Some(yrs::Out::Any(yrs::Any::String(s))) => Some(s.to_string()),
+      _ => None,
+    };
+    if get_str("sys:flavour").as_deref() == Some("myoxus:attachment") {
+      let source_id = get_str("prop:sourceId").unwrap_or_default();
+      let name = get_str("prop:name").unwrap_or_default();
+      let mime = get_str("prop:type").unwrap_or_default();
+      let size = match block.get(&txn, "prop:size") {
+        Some(yrs::Out::Any(yrs::Any::Number(v))) => v.as_f64().map(|n| n as i64).unwrap_or(-1),
+        Some(yrs::Out::Any(yrs::Any::BigInt(v))) => v,
+        _ => -1,
+      };
+      let embed = match block.get(&txn, "prop:embed") {
+        Some(yrs::Out::Any(yrs::Any::Bool(v))) => v,
+        _ => true,
+      };
+      attachments.push((source_id, name, mime, size, embed));
+    }
+  }
+  attachments.sort();
+  assert_eq!(
+    attachments,
+    vec![
+      (
+        "blob-docx".to_string(),
+        "Bare Attachment".to_string(),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document".to_string(),
+        4096,
+        false,
+      ),
+      (
+        "blob-docx".to_string(),
+        "Design_Spec *v2*.docx".to_string(),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document".to_string(),
+        4096,
+        false,
+      ),
+      (
+        "blob-pdf".to_string(),
+        "Quarterly Report [2026].pdf".to_string(),
+        "application/pdf".to_string(),
+        2048,
+        false,
+      ),
+    ]
+  );
+
+  // Prose link, quoted link, external URL, and sibling doc reference stay preserved.
+  let reexported = extract_text_from_yjs_with_options(
+    &imported.yjs_binary,
+    &|_| true,
+    &|r| {
+      (r.page_id == "sibling-doc").then(|| MarkdownResolvedReference {
+        url: "./sibling.md".to_string(),
+        title: "Sibling".to_string(),
+      })
+    },
+    &|source| Some(source.to_string()),
+    Some(&|key| match key {
+      "blob-pdf" => Some("../assets/quarterly-report-2026.pdf".to_string()),
+      "blob-docx" => Some("../assets/design-spec-v2.docx".to_string()),
+      _ => None,
+    }),
+    MarkdownFootnotePolicy::Standard,
+  )
+  .expect("reexport mixed markdown");
+  assert!(
+    reexported
+      .markdown
+      .contains("See [inline pdf](../assets/quarterly-report-2026.pdf) in prose.")
+  );
+  assert!(reexported.markdown.contains("[External](https://example.com/file.pdf)"));
+  assert!(
+    reexported
+      .markdown
+      .contains("> [Quoted](../assets/quarterly-report-2026.pdf)")
+  );
+  assert!(reexported.markdown.contains("[Sibling](./sibling.md)"));
+
+  // Citation-style `myoxus:attachment` keeps its citation definition path, and a malformed
+  // citation missing `footnoteIdentifier` must never serialize as an inline attachment.
+  let cit_doc = Doc::new();
+  let cit_blocks = cit_doc.get_or_insert_map("blocks");
+  let cit_snapshot = {
+    let mut txn = cit_doc.transact_mut();
+    insert_page_with_note(&mut txn, &cit_blocks, &["cit-att", "malformed-cit"]);
+    let card = cit_blocks.insert(&mut txn, "cit-att", yrs::MapPrelim::default());
+    card.insert(&mut txn, "sys:flavour", "myoxus:attachment");
+    card.insert(&mut txn, "sys:children", yrs::ArrayPrelim::default());
+    card.insert(&mut txn, "prop:style", "citation");
+    card.insert(&mut txn, "prop:footnoteIdentifier", "1");
+    card.insert(&mut txn, "prop:sourceId", "blob-pdf");
+    card.insert(&mut txn, "prop:name", "Cited.pdf");
+    card.insert(&mut txn, "prop:type", "application/pdf");
+    let malformed = cit_blocks.insert(&mut txn, "malformed-cit", yrs::MapPrelim::default());
+    malformed.insert(&mut txn, "sys:flavour", "myoxus:attachment");
+    malformed.insert(&mut txn, "sys:children", yrs::ArrayPrelim::default());
+    malformed.insert(&mut txn, "prop:style", "citation");
+    malformed.insert(&mut txn, "prop:sourceId", "blob-pdf");
+    malformed.insert(&mut txn, "prop:name", "Malformed.pdf");
+    txn.encode_state_as_update_v1(&StateVector::default())
+  };
+  let cit_exported = extract_text_from_yjs_with_options(
+    &cit_snapshot,
+    &|_| true,
+    &|_| None,
+    &|source| Some(source.to_string()),
+    Some(&|_| Some("assets/should-not-emit-inline.pdf".to_string())),
+    MarkdownFootnotePolicy::Standard,
+  )
+  .expect("export citation attachment");
+  assert!(!cit_exported.markdown.contains("\"myoxus-attachment\""));
+  assert!(cit_exported.markdown.contains("[^1]:"));
+  assert!(cit_exported.extraction_partial);
+  assert!(
+    cit_exported
+      .diagnostics
+      .iter()
+      .any(|d| d.code == MarkdownDiagnosticCode::UnsupportedNativeContent)
+  );
+}

@@ -182,7 +182,7 @@ test("speech transcription stays enabled even when useEnableAI() is false", asyn
     expect(transcribeBtn.hasAttribute("disabled")).toBe(false),
   );
   // File size is shown in player description.
-  expect(screen.getByText(/1000\s*B|1(\.0)?\s*KB/i)).toBeTruthy();
+  screen.getByText(/1000\s*B|1(\.0)?\s*KB/i);
 });
 
 test.each([false, true])(
@@ -278,17 +278,16 @@ test("renders optional AI summary and action-items enrichment and isolates enric
   const generateSummary = await screen.findByRole("button", {
     name: "Generate summary",
   });
-  expect(
-    screen.getByRole("button", { name: "Generate action items" }),
-  ).toBeTruthy();
+  const generateActions = screen.getByRole("button", {
+    name: "Generate action items",
+  });
+  expect(generateActions.hasAttribute("disabled")).toBe(false);
 
   fireEvent.click(generateSummary);
   expect(h.editorClick).not.toHaveBeenCalled();
 
-  await waitFor(() =>
-    expect(screen.getByText("Kickoff summary line")).toBeTruthy(),
-  );
-  expect(screen.getByText("- Ship audio parity")).toBeTruthy();
+  await screen.findByText("Kickoff summary line");
+  screen.getByText("- Ship audio parity");
 });
 
 test("displays audio buffer loadError with a reload recovery button", async () => {
@@ -296,7 +295,7 @@ test("displays audio buffer loadError with a reload recovery button", async () =
   h.block.audioMedia.loadError$.next(new Error("Decode failed"));
   h.view();
 
-  expect(screen.getByText("Decode failed")).toBeTruthy();
+  screen.getByText("Decode failed");
   const reloadBtn = screen.getByRole("button", { name: "Reload" });
   fireEvent.click(reloadBtn);
   expect(h.block.audioMedia.revalidateBuffer).toHaveBeenCalledTimes(1);

@@ -64,6 +64,34 @@ const NATIVE_METADATA_PROPERTY_KEYS = [
   "integrationType",
 ] as const;
 
+export type ResolvedDocKind =
+  | "content"
+  | "overview"
+  | "database_row"
+  | "template"
+  | "guide"
+  | "system"
+  | "internal"
+  | "unknown";
+
+const KNOWN_DOC_KINDS: ReadonlySet<string> = new Set([
+  "content",
+  "overview",
+  "database_row",
+  "template",
+  "guide",
+  "system",
+  "internal",
+]);
+
+export function normalizeDocKind(value: unknown): ResolvedDocKind | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toLowerCase();
+  return KNOWN_DOC_KINDS.has(normalized)
+    ? (normalized as ResolvedDocKind)
+    : null;
+}
+
 const logger = new DebugLogger("DocsStore");
 
 export type NativeMetadataPropertyKey =
@@ -92,10 +120,12 @@ function nativeMetadataPropertyValue(
       return metadata.system.updatedBy ?? undefined;
     case "journal":
       return metadata.journal.journalDate ?? undefined;
-    case "isTemplate":
-      return metadata.template?.state && metadata.template.state !== "none"
+    case "isTemplate": {
+      const state = metadata.template?.state;
+      return state && state !== "none" && state !== "guide"
         ? "true"
         : undefined;
+    }
     case "primaryMode":
       return metadata.presentation?.primaryMode ?? undefined;
     case "pageWidth":
@@ -119,8 +149,10 @@ function nativeMetadataIndexValue(
       return row.updatedBy ?? undefined;
     case "journal":
       return typeof row.journalDate === "string" ? row.journalDate : undefined;
-    case "isTemplate":
-      return row.isTemplate ? "true" : undefined;
+    case "isTemplate": {
+      const kind = normalizeDocKind(row.docKind);
+      return (kind ? kind === "template" : row.isTemplate) ? "true" : undefined;
+    }
     case "primaryMode":
       return row.primaryMode ?? undefined;
     case "pageWidth":
@@ -139,6 +171,8 @@ function hasOwn<T extends object>(target: T, key: keyof T) {
 export class DocsStore extends Store {
   private readonly abort = new AbortController();
   private readonly pendingServerCreateIds = new Set<string>();
+  private readonly locallyCreatedContentIds = new Set<string>();
+  private readonly localCreateRevision$ = new BehaviorSubject(0);
   private readonly pendingServerCreates = new Map<
     string,
     { dispose: () => void; initialLeafAck: Promise<void> }
@@ -185,8 +219,10 @@ export class DocsStore extends Store {
               this.remoteMembershipSubscriptions.delete(docId);
               // Remote membership loss ends the same request generation as a
               // direct permanent delete, including retained comment consumers.
+              this.locallyCreatedContentIds.delete(docId);
               this.documentLifecycle.markNotFound(docId);
               this.clearDocTitleIntent(docId);
+              this.bumpLocalCreateRevision();
             }
           }
         }
@@ -204,6 +240,8 @@ export class DocsStore extends Store {
       pending.dispose();
     }
     this.pendingServerCreateIds.clear();
+    this.locallyCreatedContentIds.clear();
+    this.localCreateRevision$.complete();
     this.pendingServerCreates.clear();
     for (const subscription of this.remoteMembershipSubscriptions.values()) {
       subscription.unsubscribe();
@@ -284,7 +322,7 @@ export class DocsStore extends Store {
     return this.workspaceService.workspace.docCollection;
   }
 
-  createDoc(docId?: string, title = "") {
+  createDoc(docId?: string, title = "", systemDocKind?: "overview") {
     const id = docId ?? nanoid();
     const docs = this.workspaceService.workspace.rootYDoc
       .getMap("meta")
@@ -294,13 +332,20 @@ export class DocsStore extends Store {
     }
 
     const serverBacked = this.workspaceService.workspace.flavour !== "local";
+    if (systemDocKind && serverBacked) {
+      throw new Error(
+        `Server-backed workspaces must create systemDocKind=${systemDocKind} through their server mutation.`,
+      );
+    }
     const creationIntent = nanoid();
     if (serverBacked) {
       // Root Yjs observers run synchronously inside the transaction below. Lock
       // the ID first so the membership observer cannot mistake local create
       // intent for confirmation that the server has materialized the leaf.
       this.pendingServerCreateIds.add(id);
+      this.locallyCreatedContentIds.add(id);
       this.documentLifecycle.beginCreating(id);
+      this.bumpLocalCreateRevision();
     }
 
     const now = Date.now();
@@ -314,6 +359,9 @@ export class DocsStore extends Store {
           ["updatedDate", now],
           ["creationIntent", creationIntent],
         ]);
+        if (systemDocKind) {
+          meta.set("systemDocKind", systemDocKind);
+        }
         // Remote labels are confirmed through SQL reads, never a live Yjs
         // field. Local-only native workspaces retain their local array.
         if (!serverBacked) meta.set("tags", new YArray());
@@ -391,29 +439,41 @@ export class DocsStore extends Store {
     } finally {
       leaf.destroy();
     }
+    this.pendingServerCreateIds.add(id);
+    this.locallyCreatedContentIds.add(id);
     this.documentLifecycle.beginCreating(id);
-    await workspace.engine.doc.saveDetachedUpdateAndWaitForSynced(
-      id,
-      update,
-      signal,
-    );
-    await firstValueFrom(
-      workspace.engine.doc.docState$(id).pipe(
-        filter(
-          (state) => state.synced && state.pageRegistration === "registered",
+    this.bumpLocalCreateRevision();
+    try {
+      await workspace.engine.doc.saveDetachedUpdateAndWaitForSynced(
+        id,
+        update,
+        signal,
+      );
+      await firstValueFrom(
+        workspace.engine.doc.docState$(id).pipe(
+          filter(
+            (state) => state.synced && state.pageRegistration === "registered",
+          ),
+          takeUntil(fromEvent(signal, "abort")),
+          first(),
         ),
-        takeUntil(fromEvent(signal, "abort")),
-        first(),
-      ),
-    );
-    await firstValueFrom(
-      this.watchDocIds().pipe(
-        filter((ids) => ids.includes(id)),
-        takeUntil(fromEvent(signal, "abort")),
-        first(),
-      ),
-    );
-    this.documentLifecycle.beginAvailableLifecycle(id, "created");
+      );
+      await firstValueFrom(
+        this.watchDocIds().pipe(
+          filter((ids) => ids.includes(id)),
+          takeUntil(fromEvent(signal, "abort")),
+          first(),
+        ),
+      );
+      this.documentLifecycle.beginAvailableLifecycle(id, "created");
+      this.documentMetadataCache.invalidateIndex("document-recovered");
+    } catch (error) {
+      this.locallyCreatedContentIds.delete(id);
+      this.bumpLocalCreateRevision();
+      throw error;
+    } finally {
+      this.pendingServerCreateIds.delete(id);
+    }
   }
 
   watchAllDocUpdatedDate() {
@@ -854,9 +914,200 @@ export class DocsStore extends Store {
       (properties) => properties.isTemplate ?? false,
       (model) => {
         const state = model?.metadata.template?.state;
-        return state != null && state !== "none";
+        return state != null && state !== "none" && state !== "guide";
       },
-      (row) => row?.isTemplate ?? false,
+      (row) => {
+        const kind = normalizeDocKind(row?.docKind);
+        return kind ? kind === "template" : (row?.isTemplate ?? false);
+      },
+    );
+  }
+
+  private bumpLocalCreateRevision() {
+    if (!this.abort.signal.aborted) {
+      this.localCreateRevision$.next(this.localCreateRevision$.value + 1);
+    }
+  }
+
+  private getRootDocKindProjectionVersion(): number {
+    const raw = this.workspaceService.workspace.rootYDoc
+      ?.getMap("meta")
+      ?.get("docKindProjectionVersion");
+    return typeof raw === "number" && Number.isFinite(raw) ? raw : 0;
+  }
+
+  private watchRootDocKindProjectionVersion() {
+    const rootYDoc = this.workspaceService.workspace.rootYDoc;
+    if (!rootYDoc) {
+      return of(0);
+    }
+    return yjsGetPath(rootYDoc.getMap("meta"), "docKindProjectionVersion").pipe(
+      map((raw) => (typeof raw === "number" && Number.isFinite(raw) ? raw : 0)),
+      distinctUntilChanged(),
+    );
+  }
+
+  private watchRootSystemDocKindSnapshots() {
+    const rootYDoc = this.workspaceService.workspace.rootYDoc;
+    if (!rootYDoc) {
+      return of([] as string[]);
+    }
+    return yjsGetPath(rootYDoc.getMap("meta"), "pages").pipe(
+      switchMap((pages) => yjsObservePath(pages, "*.systemDocKind")),
+      map((pages) => {
+        if (pages instanceof YArray) {
+          return pages.map((v) => v.get("id") as string);
+        }
+        return [];
+      }),
+    );
+  }
+
+  private getRootDocMeta(docId: string): Partial<DocMeta> | undefined {
+    try {
+      return this.workspaceService.workspace.docCollection?.meta?.getDocMeta(
+        docId,
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Unified fail-closed technical document-kind resolver across Local, online
+   * Cloud, and cold-start Cloud-Offline states.
+   *
+   * Never gates on `docsService.list.isReady$` (which stays `false` offline).
+   * - Local workspaces derive locally (`systemDocKind ?? (isTemplate ? "template" : "content")`).
+   * - Pending local Cloud creates (`DocumentLifecycleStore.isLocalCreatePending`)
+   *   and locally created IDs awaiting the first index refresh return `"content"`.
+   * - Confirmed server index / acknowledged mutation overrides return authoritative `docKind`.
+   * - Cold-start Cloud-Offline falls back to `rootYDoc` `meta.pages[].systemDocKind`
+   *   and defaults to `"content"` ONLY when `rootYDoc.meta.docKindProjectionVersion >= 1`.
+   * - Unclassified remote arrivals return `"unknown"` (fail-closed).
+   */
+  resolveDocKind(docId: string): ResolvedDocKind {
+    if (this.workspaceService.workspace.flavour === "local") {
+      const meta = this.getRootDocMeta(docId);
+      const projected = normalizeDocKind(meta?.systemDocKind);
+      if (projected) return projected;
+      const isTemplate =
+        this.docPropertiesStore.getDocProperties(docId)?.isTemplate === true;
+      return isTemplate ? "template" : "content";
+    }
+
+    if (this.documentLifecycle.isLocalCreatePending(docId)) {
+      return "content";
+    }
+
+    const acknowledgedWrite =
+      this.documentMetadataCache.getListModelOverride(docId);
+    const row =
+      this.documentMetadataCache.getIndexRowByExternalId(docId) ??
+      this.documentMetadataCache.getIndexRowByCanonicalId(docId);
+
+    if (acknowledgedWrite) {
+      this.locallyCreatedContentIds.delete(docId);
+      const templateState = acknowledgedWrite.metadata.template?.state;
+      if (templateState === "guide") {
+        return "guide";
+      }
+      if (templateState && templateState !== "none") {
+        return "template";
+      }
+      const rowKind = normalizeDocKind(row?.docKind);
+      if (rowKind && rowKind !== "template" && rowKind !== "guide") {
+        return rowKind;
+      }
+      return "content";
+    }
+
+    if (row) {
+      this.locallyCreatedContentIds.delete(docId);
+      const rowKind = normalizeDocKind(row.docKind);
+      if (rowKind) return rowKind;
+      if (row.templateState === "guide") return "guide";
+      if (row.isTemplate) return "template";
+      return "content";
+    }
+
+    if (this.locallyCreatedContentIds.has(docId)) {
+      return "content";
+    }
+
+    const indexState = this.documentMetadataCache.getIndexState();
+    const hasConfirmedIndex =
+      indexState.rows.length > 0 ||
+      indexState.phase === "ready" ||
+      indexState.phase === "refreshing";
+
+    if (!hasConfirmedIndex) {
+      const meta = this.getRootDocMeta(docId);
+      const projected = normalizeDocKind(meta?.systemDocKind);
+      if (projected) return projected;
+      if (meta && this.getRootDocKindProjectionVersion() >= 1) {
+        return "content";
+      }
+      return "unknown";
+    }
+
+    return "unknown";
+  }
+
+  watchDocKind(docId: string) {
+    if (this.workspaceService.workspace.flavour === "local") {
+      return combineLatest([
+        this.watchDocMeta(docId),
+        this.docPropertiesStore.watchDocProperties(docId),
+      ]).pipe(
+        map(() => this.resolveDocKind(docId)),
+        distinctUntilChanged(),
+      );
+    }
+
+    void this.documentMetadataCache.hydrateIndex().catch(() => undefined);
+    return combineLatest([
+      this.watchDocMeta(docId),
+      this.watchRootDocKindProjectionVersion(),
+      this.documentMetadataCache.watchIndexState(),
+      this.documentMetadataCache.watchListModelOverrides(),
+      this.documentLifecycle.state$(docId),
+      this.localCreateRevision$,
+    ]).pipe(
+      map(() => this.resolveDocKind(docId)),
+      distinctUntilChanged(),
+    );
+  }
+
+  watchDocKinds() {
+    if (this.workspaceService.workspace.flavour === "local") {
+      return combineLatest([
+        this.watchRootSystemDocKindSnapshots(),
+        this.docPropertiesStore.watchPropertyAllValues("isTemplate"),
+      ]).pipe(
+        map(
+          ([docIds]) =>
+            new Map<string, ResolvedDocKind>(
+              docIds.map((docId) => [docId, this.resolveDocKind(docId)]),
+            ),
+        ),
+      );
+    }
+
+    void this.documentMetadataCache.hydrateIndex().catch(() => undefined);
+    return combineLatest([
+      this.watchRootSystemDocKindSnapshots(),
+      this.watchRootDocKindProjectionVersion(),
+      this.documentMetadataCache.watchIndexState(),
+      this.documentMetadataCache.watchListModelOverrides(),
+      this.localCreateRevision$,
+    ]).pipe(
+      map(
+        ([docIds]) =>
+          new Map<string, ResolvedDocKind>(
+            docIds.map((docId) => [docId, this.resolveDocKind(docId)]),
+          ),
+      ),
     );
   }
 
@@ -1229,7 +1480,9 @@ export class DocsStore extends Store {
           docId: id,
           error,
         });
+        this.locallyCreatedContentIds.delete(id);
         this.documentLifecycle.markNotFound(id);
+        this.bumpLocalCreateRevision();
       }
     } finally {
       pending?.dispose();

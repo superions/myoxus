@@ -81,16 +81,19 @@ pub struct SmtpFixture {
 
 impl SmtpFixture {
   pub async fn start(options: SmtpFixtureOptions) -> Self {
-    // The server standardises TLS consumers on Ring. Installing the provider
-    // explicitly keeps this standalone fixture deterministic even when no API
-    // bootstrap has run in the test process. A prior Ring installation by
-    // another fixture in the same process is an expected no-op.
-    drop(rustls::crypto::ring::default_provider().install_default());
+    // The server standardises TLS consumers on AWS-LC (preferring hybrid
+    // post-quantum X25519MLKEM768). Installing the provider explicitly keeps
+    // this standalone fixture deterministic even when no API bootstrap has run
+    // in the test process. A prior installation in the same process is a no-op.
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    drop(rustls::crypto::aws_lc_rs::default_provider().install_default());
     let certified =
       generate_simple_self_signed(vec!["localhost".to_string()]).expect("generate local SMTP fixture certificate");
     let certificate_der = certified.cert.der().to_vec();
     let private_key_der = certified.signing_key.serialize_der();
-    let tls_config = ServerConfig::builder()
+    let tls_config = ServerConfig::builder_with_provider(provider)
+      .with_safe_default_protocol_versions()
+      .expect("configure SMTP fixture TLS protocol versions")
       .with_no_client_auth()
       .with_single_cert(
         vec![CertificateDer::from(certificate_der.clone())],

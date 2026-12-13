@@ -72,7 +72,20 @@ fn build_tool_state(pool: &sqlx::PgPool) -> McpToolState {
     crate::helpers::database_starter_catalog(),
   ));
   let doc_store = Arc::new(SqlxDocStore::new(pool.clone()));
+  let doc_service = DocService::new(doc_store);
   let auth_store = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
+  let permission_service = Arc::new(PermissionService::new(auth_store));
+  let overview_store =
+    Arc::new(myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(pool.clone()));
+  let workspace_overview_lifecycle = Arc::new(
+    myoxus_application::workspace_overview::WorkspaceOverviewLifecycleService::new(
+      permission_service.clone(),
+      doc_service.clone(),
+      overview_store,
+      None,
+      false,
+    ),
+  );
   McpToolState {
     html_catalog: Some(Arc::new(
       myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(
@@ -81,13 +94,14 @@ fn build_tool_state(pool: &sqlx::PgPool) -> McpToolState {
     )),
     workspace_service: WorkspaceService::new(workspace_store),
     workspace_settings_service: None,
+    workspace_overview_lifecycle: Some(workspace_overview_lifecycle),
     public_repository: None,
     public_delivery_enabled: false,
     document_publication_service: None,
-    doc_service: DocService::new(doc_store),
+    doc_service,
     comment_service: None,
     server_origin: Arc::from("https://myoxus.test"),
-    permission_service: Arc::new(PermissionService::new(auth_store)),
+    permission_service,
     search_indexer: None,
     search_repository: None,
     assistant_packages: None,
@@ -1660,6 +1674,204 @@ async fn inv_mcp_document_import_existing_folder_is_compact_replay_safe_and_comp
   .catch_unwind()
   .await;
   helpers::cleanup_users(&pool, &[owner_id, editor_id, reader_id]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}
+
+#[tokio::test]
+async fn inv_mcp_folder_overview_lifecycle_permissions_and_delete_cascade() {
+  let pool = helpers::setup_pool().await;
+  let auth_store = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
+  let (owner_id, _) = helpers::seed_user(&pool, &auth_store, "mcp-ovw-owner").await;
+  let (manager_id, _) = helpers::seed_user(&pool, &auth_store, "mcp-ovw-manager").await;
+  let (collab_id, _) = helpers::seed_user(&pool, &auth_store, "mcp-ovw-collab").await;
+  let workspace_id = helpers::create_workspace(&pool, owner_id).await;
+  for (uid, role) in [(manager_id, "Manager"), (collab_id, "Collaborator")] {
+    sqlx::query(
+      "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, joined_at)
+       VALUES ($1, $2, $3, 'Accepted', now())",
+    )
+    .bind(workspace_id)
+    .bind(uid)
+    .bind(role)
+    .execute(&pool)
+    .await
+    .expect("seed membership");
+  }
+  let outcome = std::panic::AssertUnwindSafe(async {
+    let mut state = build_tool_state(&pool);
+    state.idempotency =
+      Arc::new(myoxus_infrastructure::mcp_idempotency::SqlxMcpIdempotencyRepository::new(pool.clone()));
+    state
+      .workspace_service
+      .seed_root_doc(
+        workspace_id,
+        owner_id,
+        yjs::create_initial_workspace_doc("MCP overview ws"),
+      )
+      .await
+      .expect("seed root doc");
+
+    let owner_auth = auth_with_scopes(owner_id, &["read:docs", "write:docs"]);
+    let manager_auth = auth_with_scopes(manager_id, &["read:docs", "write:docs"]);
+    let collab_auth = auth_with_scopes(collab_id, &["read:docs", "write:docs"]);
+    for auth in [&owner_auth, &manager_auth, &collab_auth] {
+      persist_auth_key(&pool, auth).await;
+    }
+
+    let created_folder = inner_json(
+      dispatch_tool(
+        "folder_create",
+        &json!({ "workspace_id": workspace_id, "name": "Operations" }),
+        &owner_auth,
+        &state,
+      )
+      .await
+      .expect("owner creates folder"),
+    );
+    let fid = folder_id(&created_folder);
+
+    // Collaborator cannot create/delete folder overviews or delete folders (OrganizeUpdate).
+    let collab_create = dispatch_tool(
+      "folder_overview_create",
+      &json!({ "workspace_id": workspace_id, "folder_id": fid }),
+      &collab_auth,
+      &state,
+    )
+    .await
+    .expect_err("Collaborator must be denied folder_overview_create");
+    assert_eq!(collab_create.0, -32003);
+    let collab_delete_folder = dispatch_tool(
+      "folder_delete",
+      &json!({ "workspace_id": workspace_id, "folder_id": fid }),
+      &collab_auth,
+      &state,
+    )
+    .await
+    .expect_err("Collaborator must be denied folder_delete (OrganizeUpdate)");
+    assert_eq!(collab_delete_folder.0, -32003);
+
+    // Manager is denied workspace-root overview creation (SettingsUpdate),
+    // but allowed folder overview creation, inspection, and deletion (OrganizeUpdate).
+    let manager_root = dispatch_tool(
+      "folder_overview_create",
+      &json!({ "workspace_id": workspace_id }),
+      &manager_auth,
+      &state,
+    )
+    .await
+    .expect_err("Manager must be denied workspace-root folder_overview_create");
+    assert_eq!(manager_root.0, -32003);
+
+    let folder_create_params = json!({
+      "workspace_id": workspace_id,
+      "folder_id": fid,
+      "idempotency_key": "mcp-folder-ovw-create-1",
+    });
+    let created_folder_ovw_raw = dispatch_tool("folder_overview_create", &folder_create_params, &manager_auth, &state)
+      .await
+      .expect("Manager creates folder overview");
+    assert_eq!(
+      dispatch_tool("folder_overview_create", &folder_create_params, &manager_auth, &state)
+        .await
+        .expect("idempotent replay of folder_overview_create"),
+      created_folder_ovw_raw
+    );
+    let created_folder_ovw = inner_json(created_folder_ovw_raw);
+    let folder_ovw_doc_id = Uuid::parse_str(created_folder_ovw["overview"]["docId"].as_str().unwrap()).unwrap();
+    let folder_ovw_ext_id = created_folder_ovw["overview"]["externalId"]
+      .as_str()
+      .unwrap()
+      .to_string();
+
+    // Collaborator can read folder_overview_get (Read).
+    let got_folder_ovw = inner_json(
+      dispatch_tool(
+        "folder_overview_get",
+        &json!({ "workspace_id": workspace_id, "folder_id": fid }),
+        &collab_auth,
+        &state,
+      )
+      .await
+      .expect("Collaborator can inspect folder overview"),
+    );
+    assert_eq!(got_folder_ovw["overview"]["docId"], folder_ovw_doc_id.to_string());
+    assert_eq!(got_folder_ovw["overview"]["externalId"], folder_ovw_ext_id);
+
+    // Owner creates and deletes workspace-root overview.
+    let root_ovw = inner_json(
+      dispatch_tool(
+        "folder_overview_create",
+        &json!({ "workspace_id": workspace_id }),
+        &owner_auth,
+        &state,
+      )
+      .await
+      .expect("Owner creates root overview"),
+    );
+    let root_ovw_doc_id = Uuid::parse_str(root_ovw["overview"]["docId"].as_str().unwrap()).unwrap();
+    assert!(root_ovw["overview"]["folderId"].is_null());
+    let got_root = inner_json(
+      dispatch_tool(
+        "folder_overview_get",
+        &json!({ "workspace_id": workspace_id }),
+        &collab_auth,
+        &state,
+      )
+      .await
+      .expect("Collaborator inspects root overview"),
+    );
+    assert_eq!(got_root["overview"]["docId"], root_ovw_doc_id.to_string());
+
+    let deleted_root = inner_json(
+      dispatch_tool(
+        "folder_overview_delete",
+        &json!({ "workspace_id": workspace_id }),
+        &owner_auth,
+        &state,
+      )
+      .await
+      .expect("Owner deletes root overview"),
+    );
+    assert_eq!(deleted_root["deleted"], true);
+    let root_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM docs WHERE id = $1)")
+      .bind(root_ovw_doc_id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert!(!root_exists, "deleted root overview must be hard-deleted");
+
+    // Manager deletes folder -> cascades soft-deletion onto bound folder overview.
+    let del_folder = inner_json(
+      dispatch_tool(
+        "folder_delete",
+        &json!({ "workspace_id": workspace_id, "folder_id": fid }),
+        &manager_auth,
+        &state,
+      )
+      .await
+      .expect("Manager deletes folder"),
+    );
+    assert_eq!(del_folder["deletedIds"].as_array().unwrap().len(), 1);
+    let cascade_row = sqlx::query(
+      "SELECT wod.folder_deleted_at IS NOT NULL AS binding_soft_deleted,
+              d.deleted_at IS NOT NULL AS doc_soft_deleted
+       FROM workspace_overview_documents wod
+       JOIN docs d ON d.id = wod.doc_id
+       WHERE wod.doc_id = $1",
+    )
+    .bind(folder_ovw_doc_id)
+    .fetch_one(&pool)
+    .await
+    .expect("soft-deleted overview binding remains for retention/undo window");
+    assert!(cascade_row.get::<bool, _>("binding_soft_deleted"));
+    assert!(cascade_row.get::<bool, _>("doc_soft_deleted"));
+  })
+  .catch_unwind()
+  .await;
+  helpers::cleanup_workspaces(&pool, &[workspace_id]).await;
+  helpers::cleanup_users(&pool, &[owner_id, manager_id, collab_id]).await;
   if let Err(panic) = outcome {
     std::panic::resume_unwind(panic);
   }

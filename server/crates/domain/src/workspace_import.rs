@@ -174,6 +174,40 @@ impl WorkspaceImportCompensationKind {
   }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceImportTargetMode {
+  #[default]
+  NewWorkspace,
+  ExistingWorkspace,
+}
+
+impl WorkspaceImportTargetMode {
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::NewWorkspace => "new_workspace",
+      Self::ExistingWorkspace => "existing_workspace",
+    }
+  }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceImportPlacementMode {
+  #[default]
+  NewSubfolder,
+  Direct,
+}
+
+impl WorkspaceImportPlacementMode {
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::NewSubfolder => "new_subfolder",
+      Self::Direct => "direct",
+    }
+  }
+}
+
 /// Durable staging identity. Source bytes remain in the account-owned staging
 /// namespace; neither this record nor a Redis envelope carries raw content.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -185,6 +219,12 @@ pub struct WorkspaceImportRecord {
   /// Explicit source kind selected before upload. `auto` preserves legacy
   /// content detection; structurally overlapping ZIP formats use a named kind.
   pub selected_format: String,
+  #[serde(default)]
+  pub target_mode: WorkspaceImportTargetMode,
+  #[serde(default)]
+  pub target_folder_id: Option<String>,
+  #[serde(default)]
+  pub placement_mode: WorkspaceImportPlacementMode,
   pub staging_object_key: String,
   pub source_hash: String,
   pub source_size_bytes: i64,

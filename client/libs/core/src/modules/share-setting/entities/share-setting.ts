@@ -43,11 +43,16 @@ export class WorkspaceShareSetting extends Entity {
     private readonly store: WorkspaceShareSettingStore,
   ) {
     super();
-    this.revalidate();
+    if (this.workspaceService.workspace.flavour !== "local") {
+      this.revalidate();
+    }
   }
 
   revalidate = effect(
     exhaustMap(() => {
+      if (this.workspaceService.workspace.flavour === "local") {
+        return fromPromise(async () => null);
+      }
       return fromPromise((signal) =>
         this.store.fetchWorkspaceConfig(
           this.workspaceService.workspace.id,

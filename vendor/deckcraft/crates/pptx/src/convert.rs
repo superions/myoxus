@@ -181,7 +181,7 @@ fn picture_adjust_from(a: cd_style::PictureAdjust) -> dm_style::PictureAdjust {
 fn picture_fill_to(p: &dm_style::PictureFill) -> cd_style::PictureFill {
     cd_style::PictureFill {
         media: media_id_to(p.media),
-        svg: None,
+        svg: p.svg.map(media_id_to),
         crop: p.crop,
         mode: picture_mode_to(&p.mode),
         alpha: p.alpha,
@@ -194,6 +194,7 @@ fn picture_fill_to(p: &dm_style::PictureFill) -> cd_style::PictureFill {
 fn picture_fill_from(p: cd_style::PictureFill) -> dm_style::PictureFill {
     dm_style::PictureFill {
         media: media_id_from(p.media),
+        svg: p.svg.map(media_id_from),
         crop: p.crop,
         mode: picture_mode_from(p.mode),
         alpha: p.alpha,
@@ -747,6 +748,7 @@ fn run_props_to(r: &dm_text::RunProps) -> cd_text::RunProps {
         glow: r.glow.as_ref().map(glow_to),
         reflection: r.reflection.as_ref().map(reflection_to),
         soft_edge: r.soft_edge,
+        own_effects: r.own_effects,
         no_proof: r.no_proof,
         normalize_height: r.normalize_height,
     }
@@ -788,6 +790,7 @@ fn run_props_from(r: cd_text::RunProps) -> dm_text::RunProps {
         glow: r.glow.map(glow_from),
         reflection: r.reflection.map(reflection_from),
         soft_edge: r.soft_edge,
+        own_effects: r.own_effects,
         no_proof: r.no_proof,
         normalize_height: r.normalize_height,
     }

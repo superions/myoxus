@@ -16,4 +16,5 @@ export interface PdfTextMatch {
   readonly itemIndex: number;
 }
 
-export type AttachmentPreviewKind = "pdf" | "audio" | "office" | "unsupported";
+export type AttachmentPreviewKind =
+  "pdf" | "audio" | "office" | "presentation" | "unsupported";

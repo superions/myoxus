@@ -10,6 +10,7 @@ WITH coverage AS (
     AND NOT EXISTS(SELECT FROM document_blob_usage u WHERE cardinality(u.keys)>0 AND u.keys @> ARRAY[$1::uuid::text || '/' || b.key])
     AND NOT EXISTS(SELECT FROM public_asset_manifest a WHERE a.workspace_id=$1 AND a.blob_key=b.key)
     AND NOT EXISTS(SELECT FROM git_sync_file_bindings g WHERE g.workspace_id=$1 AND NOT g.tombstoned AND g.blob_key=b.key)
+    AND NOT EXISTS(SELECT FROM git_sync_document_bindings g WHERE g.workspace_id=$1 AND NOT g.tombstone AND g.source_blob_key=b.key)
     AND NOT EXISTS(SELECT FROM comment_attachments a WHERE a.workspace_id=$1 AND a.storage_key=b.key)
     AND NOT EXISTS(SELECT FROM copilot_messages m JOIN copilot_sessions s ON s.id=m.session_id
       WHERE s.workspace_id=$1 AND m.content->'__attachmentRefs' @> jsonb_build_array(jsonb_build_object('blobKey',b.key)))

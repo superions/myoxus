@@ -18,6 +18,18 @@ query getGitSyncRuns($workspaceId: String!, $take: Int) {
       docsUpdated
       docsDeleted
       conflictsFound
+      filesPulled
+      filesPushed
+      filesDeleted
+      filesDenied
+      filesWarned
+      foldersSynced
+      fileDiagnostics {
+        repoPath
+        kind
+        detectedMime
+        message
+      }
       errorMessage
       errorClass
     }

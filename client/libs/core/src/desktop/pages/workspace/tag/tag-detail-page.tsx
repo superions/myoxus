@@ -44,9 +44,15 @@ import { useParams } from "react-router";
 import { WorkbenchRouteNotFound } from "../../404";
 
 const SKIP_ONBOARDING: TemplateCategoryFilter = { exclude: ["onboarding"] };
-const TAG_SCOPE_FILTERS: FilterParams[] = (
-  ["empty-journal", "trash"] as const
-).map((key) => ({ key, method: "is", type: "system", value: "false" }));
+const TAG_SCOPE_FILTERS: FilterParams[] = [
+  ...(["empty-journal", "trash"] as const).map((key) => ({
+    key,
+    method: "is",
+    type: "system",
+    value: "false",
+  })),
+  { key: "docKind", method: "is", type: "system", value: "content" },
+];
 
 type UsageKind = "documents" | "rows";
 type DocGroup = { items: string[]; key: string };

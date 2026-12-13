@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use std::collections::{HashMap, HashSet};
-use std::io::{Cursor, Read, Seek};
-use std::path::{Component, Path};
+use std::fs::File;
+use std::io::{self, BufReader, Cursor, Read, Seek, Write};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
+use flate2::bufread::GzDecoder;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use tar::EntryType;
 use thiserror::Error;
 use zip::ZipArchive;
 
@@ -13,6 +18,26 @@ use crate::{DecodedAsset, WorkspaceImportDiagnostic, WorkspaceImportDiagnosticCo
 
 const ZIP_UNIX_FILE_TYPE_MASK: u32 = 0o170000;
 const ZIP_UNIX_SYMLINK: u32 = 0o120000;
+const ZIP_MAGIC: &[u8; 4] = b"PK\x03\x04";
+const GZIP_MAGIC: &[u8; 2] = b"\x1f\x8b";
+/// Small grace window so legitimate tiny `.tar.gz` archives (whose mandatory
+/// 512-byte tar header + 1024-byte zero EOF blocks expand to ~2–4 KiB) never
+/// trip strict compression-ratio caps, while actual bombs abort immediately.
+const TAR_RATIO_MIN_EXPANDED_BYTES: u64 = 8 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArchiveContainerKind {
+  Zip,
+  TarGz,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtractedArchiveAsset {
+  pub source_key: String,
+  pub path: PathBuf,
+  pub size_bytes: u64,
+  pub content_hash: String,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArchiveLimits {
@@ -114,10 +139,23 @@ fn open_zip(bytes: &[u8]) -> Result<ZipArchive<Cursor<&[u8]>>, ArchiveError> {
     .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: invalid ZIP archive for workspace import".to_string()))
 }
 
-fn canonical_entry_name(name: &str, max_path_bytes: usize) -> Result<String, ArchiveError> {
+/// Normalize one archive entry path with strict UTF-8 / non-NUL / byte-length /
+/// anti-traversal checks. When `allow_root_dot` is true (directory entries such
+/// as `./` or `.` produced by `tar -czf bundle.tar.gz .`), returns `Ok(None)`
+/// so callers skip the synthetic archive-root marker cleanly.
+pub(crate) fn canonical_entry_name_with_root_dot(
+  name: &str,
+  allow_root_dot: bool,
+  max_path_bytes: usize,
+) -> Result<Option<String>, ArchiveError> {
   if name.len() > max_path_bytes {
     return Err(ArchiveError::Limit(
       "ZIP_LIMIT_PATH_LENGTH: workspace archive entry path exceeds the configured byte limit".to_string(),
+    ));
+  }
+  if name.as_bytes().contains(&0) {
+    return Err(ArchiveError::Invalid(
+      "ARCHIVE_INVALID_PATH: workspace archive entry path contains a NUL byte".to_string(),
     ));
   }
   if name.is_empty() || name.starts_with('/') || name.starts_with('\\') {
@@ -156,11 +194,14 @@ fn canonical_entry_name(name: &str, max_path_bytes: usize) -> Result<String, Arc
     }
   }
   if segments.is_empty() {
+    if allow_root_dot && (name == "." || name == "./") {
+      return Ok(None);
+    }
     return Err(ArchiveError::Invalid(
       "ZIP_SLIP_PATH: workspace archive contains an empty canonical path".to_string(),
     ));
   }
-  Ok(segments.join("/"))
+  Ok(Some(segments.join("/")))
 }
 
 pub fn is_ignored_archive_entry(name: &str) -> bool {
@@ -172,6 +213,635 @@ pub fn is_ignored_archive_entry(name: &str) -> bool {
       .next()
       .map(|segment| segment == ".DS_Store" || segment.starts_with("._"))
       .unwrap_or(false)
+}
+
+/// Returns true for OS metadata entries (`__MACOSX`, `.DS_Store`, `._*`) and
+/// hidden dot-paths (any segment starting with `.`, e.g. `.git`, `.obsidian`,
+/// `.env`). Stripped before single-wrapper directory detection so dotfiles at
+/// archive root never disable wrapper unwrapping.
+pub fn is_dot_or_ignored_archive_entry(name: &str) -> bool {
+  is_ignored_archive_entry(name)
+    || name
+      .trim_end_matches('/')
+      .split('/')
+      .any(|segment| segment == "__MACOSX" || segment.starts_with('.'))
+}
+
+/// Detect whether a staged file begins with ZIP or GZIP magic bytes.
+/// File extensions are deliberately ignored.
+pub fn detect_archive_container(path: &Path) -> Result<ArchiveContainerKind, ArchiveError> {
+  let mut file =
+    File::open(path).map_err(|_| ArchiveError::Invalid("workspace archive cannot be opened".to_string()))?;
+  let mut header = [0_u8; 4];
+  let read = file
+    .read(&mut header)
+    .map_err(|_| ArchiveError::Invalid("workspace archive header cannot be read".to_string()))?;
+  if read >= ZIP_MAGIC.len() && &header[..ZIP_MAGIC.len()] == ZIP_MAGIC {
+    return Ok(ArchiveContainerKind::Zip);
+  }
+  if read >= GZIP_MAGIC.len() && &header[..GZIP_MAGIC.len()] == GZIP_MAGIC {
+    return Ok(ArchiveContainerKind::TarGz);
+  }
+  Err(ArchiveError::Invalid(
+    "ARCHIVE_FORMAT_UNSUPPORTED: workspace archive must be a ZIP or gzip-compressed TAR archive".to_string(),
+  ))
+}
+
+/// Strip dot-paths/OS metadata first, unwrap a single common top-level wrapper
+/// directory when present, and enforce post-unwrap case-folded uniqueness.
+pub(crate) fn normalize_bundle_entries(
+  entries: Vec<ArchiveEntry>,
+) -> Result<(Vec<ArchiveEntry>, Option<String>, usize), ArchiveError> {
+  let mut excluded_entries = 0_usize;
+  let mut kept = Vec::with_capacity(entries.len());
+  for entry in entries {
+    if entry.ignored || is_dot_or_ignored_archive_entry(&entry.name) {
+      excluded_entries += 1;
+      continue;
+    }
+    kept.push(entry);
+  }
+
+  let wrapper = detect_single_wrapper_dir(&kept);
+  let mut unwrapped = Vec::with_capacity(kept.len());
+  let mut seen_lower = HashSet::with_capacity(kept.len());
+  for mut entry in kept {
+    if let Some(ref prefix) = wrapper {
+      if entry.name == *prefix && entry.directory {
+        continue;
+      }
+      let stripped = entry
+        .name
+        .strip_prefix(prefix)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .ok_or_else(|| {
+          ArchiveError::Invalid("ARCHIVE_WRAPPER_INVALID: failed to unwrap single root directory".to_string())
+        })?;
+      if stripped.is_empty() {
+        continue;
+      }
+      entry.name = stripped.to_string();
+    }
+    let lower = entry.name.to_ascii_lowercase();
+    if !seen_lower.insert(lower) {
+      return Err(ArchiveError::Invalid(
+        "ARCHIVE_DUPLICATE_ENTRY: workspace archive contains duplicate canonical entries after root normalization"
+          .to_string(),
+      ));
+    }
+    unwrapped.push(entry);
+  }
+  unwrapped.sort_by(|left, right| left.name.cmp(&right.name));
+  Ok((unwrapped, wrapper, excluded_entries))
+}
+
+fn detect_single_wrapper_dir(entries: &[ArchiveEntry]) -> Option<String> {
+  let mut common_first: Option<&str> = None;
+  let mut has_nested = false;
+  for entry in entries {
+    let first = entry.name.split('/').next()?;
+    if entry.name.contains('/') {
+      has_nested = true;
+    } else if !entry.directory {
+      // A top-level file (e.g. root `index.md`) means the archive is already rooted.
+      return None;
+    }
+    match common_first {
+      None => common_first = Some(first),
+      Some(existing) if existing == first => {}
+      Some(_) => return None,
+    }
+  }
+  has_nested.then(|| common_first.map(str::to_owned)).flatten()
+}
+
+/// Counts compressed bytes pulled from the underlying reader so
+/// [`BoundedCountingReader`] can enforce streaming compression-ratio caps.
+struct CountingSource<R> {
+  inner: R,
+  compressed_bytes: Arc<AtomicU64>,
+}
+
+impl<R> CountingSource<R> {
+  fn new(inner: R, compressed_bytes: Arc<AtomicU64>) -> Self {
+    Self {
+      inner,
+      compressed_bytes,
+    }
+  }
+}
+
+impl<R: Read> Read for CountingSource<R> {
+  fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+    let read = self.inner.read(buf)?;
+    self.compressed_bytes.fetch_add(read as u64, Ordering::Relaxed);
+    Ok(read)
+  }
+}
+
+/// Streaming reader wrapping a gzip decoder that enforces `max_expanded_bytes`
+/// and `max_compression_ratio` incrementally during decompression.
+pub(crate) struct BoundedCountingReader<R> {
+  inner: R,
+  compressed_bytes: Arc<AtomicU64>,
+  expanded_bytes: u64,
+  limits: ArchiveLimits,
+  limit_error: Arc<Mutex<Option<ArchiveError>>>,
+}
+
+impl<R: Read> BoundedCountingReader<R> {
+  fn new(
+    inner: R,
+    compressed_bytes: Arc<AtomicU64>,
+    limits: ArchiveLimits,
+    limit_error: Arc<Mutex<Option<ArchiveError>>>,
+  ) -> Self {
+    Self {
+      inner,
+      compressed_bytes,
+      expanded_bytes: 0,
+      limits,
+      limit_error,
+    }
+  }
+
+  fn into_inner(self) -> R {
+    self.inner
+  }
+
+  fn expanded_bytes(&self) -> u64 {
+    self.expanded_bytes
+  }
+
+  fn record_error(&self, error: ArchiveError) -> io::Error {
+    if let Ok(mut slot) = self.limit_error.lock()
+      && slot.is_none()
+    {
+      *slot = Some(error);
+    }
+    io::Error::other("archive streaming limit exceeded")
+  }
+}
+
+impl<R: Read> Read for BoundedCountingReader<R> {
+  fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+    let read = self.inner.read(buf)?;
+    if read == 0 {
+      return Ok(0);
+    }
+    self.expanded_bytes = match self.expanded_bytes.checked_add(read as u64) {
+      Some(total) => total,
+      None => {
+        return Err(self.record_error(ArchiveError::Limit(
+          "TAR_LIMIT_TOTAL_SIZE: workspace archive expanded size overflow".to_string(),
+        )));
+      }
+    };
+    if self.expanded_bytes > self.limits.max_expanded_bytes {
+      return Err(self.record_error(ArchiveError::Limit(
+        "TAR_LIMIT_TOTAL_SIZE: workspace archive exceeds the configured expanded byte limit".to_string(),
+      )));
+    }
+    let compressed = self.compressed_bytes.load(Ordering::Relaxed);
+    if self.expanded_bytes > TAR_RATIO_MIN_EXPANDED_BYTES
+      && self.expanded_bytes > compressed.max(1).saturating_mul(self.limits.max_compression_ratio)
+    {
+      return Err(self.record_error(ArchiveError::Limit(
+        "TAR_LIMIT_COMPRESSION_RATIO: workspace archive exceeds the configured compression ratio".to_string(),
+      )));
+    }
+    Ok(read)
+  }
+}
+
+fn take_streaming_error(slot: &Arc<Mutex<Option<ArchiveError>>>, fallback: ArchiveError) -> ArchiveError {
+  slot.lock().ok().and_then(|mut guard| guard.take()).unwrap_or(fallback)
+}
+
+/// Validate a tar entry's type, PAX sparse headers, raw path (UTF-8, non-NUL,
+/// max 1024 B), and header size before reading any bytes from it.
+fn validate_tar_entry_header<R: Read>(
+  entry: &mut tar::Entry<'_, R>,
+  limits: ArchiveLimits,
+) -> Result<Option<(String, bool, u64)>, ArchiveError> {
+  let entry_type = entry.header().entry_type();
+  let is_dir = match entry_type {
+    EntryType::Regular => false,
+    EntryType::Directory => true,
+    EntryType::Symlink | EntryType::Link => {
+      return Err(ArchiveError::Invalid(
+        "TAR_LINK_ENTRY: workspace archive contains a symlink or hardlink entry".to_string(),
+      ));
+    }
+    EntryType::Char | EntryType::Block | EntryType::Fifo => {
+      return Err(ArchiveError::Invalid(
+        "TAR_SPECIAL_ENTRY: workspace archive contains a device or FIFO entry".to_string(),
+      ));
+    }
+    EntryType::GNUSparse => {
+      return Err(ArchiveError::Invalid(
+        "TAR_SPARSE_ENTRY: workspace archive contains a GNU sparse entry".to_string(),
+      ));
+    }
+    _ => {
+      return Err(ArchiveError::Invalid(
+        "TAR_ENTRY_UNSUPPORTED: workspace archive contains an unsupported tar entry type".to_string(),
+      ));
+    }
+  };
+
+  if let Some(extensions) = entry
+    .pax_extensions()
+    .map_err(|_| ArchiveError::Invalid("TAR_PAX_INVALID: workspace archive PAX headers are invalid".to_string()))?
+  {
+    for ext in extensions {
+      let ext = ext.map_err(|_| {
+        ArchiveError::Invalid("TAR_PAX_INVALID: workspace archive PAX header entry is invalid".to_string())
+      })?;
+      if ext.key_bytes().starts_with(b"GNU.sparse.") {
+        return Err(ArchiveError::Invalid(
+          "TAR_SPARSE_ENTRY: workspace archive contains a PAX GNU.sparse entry".to_string(),
+        ));
+      }
+    }
+  }
+
+  let raw_path = entry.path_bytes();
+  if raw_path.len() > limits.max_path_bytes {
+    return Err(ArchiveError::Limit(
+      "TAR_LIMIT_PATH_LENGTH: workspace archive entry path exceeds the configured byte limit".to_string(),
+    ));
+  }
+  if raw_path.contains(&0) {
+    return Err(ArchiveError::Invalid(
+      "TAR_INVALID_PATH: workspace archive entry path contains a NUL byte".to_string(),
+    ));
+  }
+  let raw_str = std::str::from_utf8(&raw_path).map_err(|_| {
+    ArchiveError::Invalid("TAR_INVALID_PATH: workspace archive entry path is not valid UTF-8".to_string())
+  })?;
+  let Some(canonical) = canonical_entry_name_with_root_dot(raw_str, is_dir, limits.max_path_bytes)? else {
+    return Ok(None);
+  };
+
+  let size_bytes = entry.size();
+  if !is_dir && size_bytes > limits.max_entry_bytes {
+    return Err(ArchiveError::Limit(
+      "TAR_LIMIT_FILE_SIZE: workspace archive entry exceeds the configured byte limit".to_string(),
+    ));
+  }
+  Ok(Some((canonical, is_dir, size_bytes)))
+}
+
+/// Stream a `.tar.gz` reader in one single pass, enforcing every tar/gzip
+/// hardening invariant and verifying single-member gzip EOF at stream end.
+pub(crate) fn stream_tar_gz<R: Read, F>(reader: R, limits: ArchiveLimits, mut on_entry: F) -> Result<u64, ArchiveError>
+where
+  F: FnMut(&str, bool, u64, &mut dyn Read) -> Result<(), ArchiveError>,
+{
+  let compressed_bytes = Arc::new(AtomicU64::new(0));
+  let limit_error = Arc::new(Mutex::new(None));
+  let counting = CountingSource::new(reader, compressed_bytes.clone());
+  let buf_reader = BufReader::new(counting);
+  let gz = GzDecoder::new(buf_reader);
+  let bounded = BoundedCountingReader::new(gz, compressed_bytes, limits, limit_error.clone());
+  let mut archive = tar::Archive::new(bounded);
+
+  let mut entry_count = 0_usize;
+  let mut seen_names = HashSet::new();
+  let mut declared_expanded = 0_u64;
+
+  {
+    let entries = archive.entries().map_err(|_| {
+      take_streaming_error(
+        &limit_error,
+        ArchiveError::Invalid("TAR_INVALID: workspace archive is not a valid gzip-compressed TAR".to_string()),
+      )
+    })?;
+    for entry_result in entries {
+      let mut entry = entry_result.map_err(|_| {
+        take_streaming_error(
+          &limit_error,
+          ArchiveError::Invalid("TAR_ENTRY_INVALID: workspace archive entry cannot be read".to_string()),
+        )
+      })?;
+      entry_count += 1;
+      if entry_count > limits.max_entries {
+        return Err(ArchiveError::Limit(
+          "TAR_LIMIT_ENTRIES: workspace archive contains too many entries".to_string(),
+        ));
+      }
+      let Some((canonical, is_dir, size_bytes)) = validate_tar_entry_header(&mut entry, limits)? else {
+        continue;
+      };
+      if !seen_names.insert(canonical.to_ascii_lowercase()) {
+        return Err(ArchiveError::Invalid(
+          "TAR_DUPLICATE_ENTRY: workspace archive contains duplicate canonical entries".to_string(),
+        ));
+      }
+      if !is_dir {
+        declared_expanded = declared_expanded.checked_add(size_bytes).ok_or_else(|| {
+          ArchiveError::Limit("TAR_LIMIT_TOTAL_SIZE: workspace archive expanded size overflow".to_string())
+        })?;
+        if declared_expanded > limits.max_expanded_bytes {
+          return Err(ArchiveError::Limit(
+            "TAR_LIMIT_TOTAL_SIZE: workspace archive exceeds the configured expanded byte limit".to_string(),
+          ));
+        }
+      }
+      let cap = limits.max_entry_bytes.saturating_add(1);
+      let mut limited_entry = (&mut entry).take(cap);
+      let result = on_entry(&canonical, is_dir, size_bytes, &mut limited_entry);
+      if let Err(err) = result {
+        return Err(take_streaming_error(&limit_error, err));
+      }
+      // Drain any unread bytes within this entry if the callback skipped it,
+      // while enforcing the per-entry and overall streaming limits.
+      if !is_dir {
+        let mut sink = [0_u8; 8 * 1024];
+        loop {
+          let read = limited_entry.read(&mut sink).map_err(|_| {
+            take_streaming_error(
+              &limit_error,
+              ArchiveError::Invalid("TAR_ENTRY_INVALID: workspace archive entry payload is corrupted".to_string()),
+            )
+          })?;
+          if read == 0 {
+            break;
+          }
+        }
+        if limited_entry.limit() == 0 {
+          return Err(ArchiveError::Limit(
+            "TAR_LIMIT_FILE_SIZE: workspace archive entry exceeds the configured byte limit".to_string(),
+          ));
+        }
+      }
+    }
+  }
+
+  // Drain any trailing zero EOF blocks belonging to the first gzip member while
+  // keeping `BoundedCountingReader` active, then verify single-member gzip EOF
+  // (no concatenated second gzip member or trailing garbage bytes).
+  let mut bounded = archive.into_inner();
+  let mut tail_buf = [0_u8; 8 * 1024];
+  loop {
+    let read = bounded.read(&mut tail_buf).map_err(|_| {
+      take_streaming_error(
+        &limit_error,
+        ArchiveError::Invalid("TAR_GZIP_CORRUPT: workspace gzip stream is corrupted".to_string()),
+      )
+    })?;
+    if read == 0 {
+      break;
+    }
+  }
+  let expanded_bytes = bounded.expanded_bytes();
+  let mut buf_reader = bounded.into_inner().into_inner();
+  let mut trailing = [0_u8; 1];
+  let trailing_read = buf_reader.read(&mut trailing).map_err(|_| {
+    ArchiveError::Invalid("TAR_GZIP_CORRUPT: workspace gzip stream cannot be verified at EOF".to_string())
+  })?;
+  if trailing_read > 0 {
+    return Err(ArchiveError::Invalid(
+      "TAR_GZIP_TRAILING_DATA: workspace archive contains concatenated gzip members or trailing data".to_string(),
+    ));
+  }
+  Ok(expanded_bytes)
+}
+
+/// Inspect a `.tar.gz`/`.tgz` archive from disk with all hardening guards.
+pub fn inspect_tar_gz_path(path: &Path, limits: ArchiveLimits) -> Result<ArchiveIndex, ArchiveError> {
+  let file = File::open(path)
+    .map_err(|_| ArchiveError::Invalid("TAR_INVALID: workspace archive cannot be opened".to_string()))?;
+  inspect_tar_gz_reader(file, limits)
+}
+
+/// Inspect a `.tar.gz`/`.tgz` archive from an in-memory byte slice.
+pub fn inspect_tar_gz_bytes(bytes: &[u8], limits: ArchiveLimits) -> Result<ArchiveIndex, ArchiveError> {
+  inspect_tar_gz_reader(Cursor::new(bytes), limits)
+}
+
+fn inspect_tar_gz_reader<R: Read>(reader: R, limits: ArchiveLimits) -> Result<ArchiveIndex, ArchiveError> {
+  let mut entries = Vec::new();
+  let mut total_payload = 0_u64;
+  stream_tar_gz(reader, limits, |canonical, is_dir, size_bytes, entry_reader| {
+    let mut actual_size = 0_u64;
+    if !is_dir {
+      let mut buf = [0_u8; 16 * 1024];
+      loop {
+        let read = entry_reader.read(&mut buf).map_err(|_| {
+          ArchiveError::Invalid("TAR_ENTRY_INVALID: workspace archive entry cannot be read".to_string())
+        })?;
+        if read == 0 {
+          break;
+        }
+        actual_size = actual_size.saturating_add(read as u64);
+        if actual_size > limits.max_entry_bytes {
+          return Err(ArchiveError::Limit(
+            "TAR_LIMIT_FILE_SIZE: workspace archive entry exceeds the configured byte limit".to_string(),
+          ));
+        }
+      }
+      total_payload = total_payload.saturating_add(actual_size);
+    }
+    entries.push(ArchiveEntry {
+      ignored: is_ignored_archive_entry(canonical),
+      name: canonical.to_string(),
+      size_bytes: if is_dir { size_bytes } else { actual_size },
+      compressed_size_bytes: 0,
+      directory: is_dir,
+      archive_name: canonical.to_string(),
+    });
+    Ok(())
+  })?;
+  entries.sort_by(|left, right| left.name.cmp(&right.name));
+  Ok(ArchiveIndex {
+    entries,
+    expanded_bytes: total_payload,
+  })
+}
+
+/// Extract all requested asset keys from a ZIP or `.tar.gz` archive into
+/// `dest_dir` in **one single streaming pass**, eliminating O(N²) archive
+/// decompression. Every written file is hashed with SHA-256 while streaming and
+/// capped at `limits.max_entry_bytes`.
+pub fn extract_validated_assets_from_archive(
+  path: &Path,
+  dest_dir: &Path,
+  requested_keys: &HashSet<String>,
+  unwrap_single_root: bool,
+  limits: ArchiveLimits,
+) -> Result<Vec<ExtractedArchiveAsset>, ArchiveError> {
+  if requested_keys.is_empty() {
+    return Ok(Vec::new());
+  }
+  match detect_archive_container(path)? {
+    ArchiveContainerKind::Zip => {
+      let file = File::open(path)
+        .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: workspace archive cannot be opened".to_string()))?;
+      let mut archive = ZipArchive::new(file)
+        .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: invalid ZIP archive for workspace import".to_string()))?;
+      let index = inspect_zip_archive(&mut archive, limits)?;
+      let entries = if unwrap_single_root {
+        normalize_bundle_entries(index.entries)?.0
+      } else {
+        index.entries
+      };
+      let mut extracted = Vec::with_capacity(requested_keys.len());
+      let mut found_keys = HashSet::with_capacity(requested_keys.len());
+      for (idx, entry) in entries.iter().enumerate() {
+        if entry.directory || entry.ignored || !requested_keys.contains(&entry.name) {
+          continue;
+        }
+        let mut source = archive
+          .by_name(&entry.archive_name)
+          .map_err(|_| ArchiveError::Invalid("workspace archive entry cannot be opened".to_string()))?;
+        let out_path = dest_dir.join(format!("asset-{idx:06}.bin"));
+        let (size_bytes, content_hash) = stream_reader_to_file(
+          (&mut source).take(limits.max_entry_bytes.saturating_add(1)),
+          &out_path,
+          limits.max_entry_bytes,
+        )?;
+        found_keys.insert(entry.name.clone());
+        extracted.push(ExtractedArchiveAsset {
+          source_key: entry.name.clone(),
+          path: out_path,
+          size_bytes,
+          content_hash,
+        });
+      }
+      if found_keys.len() != requested_keys.len() {
+        return Err(ArchiveError::MissingAsset(
+          "ARCHIVE_ASSET_MISSING: requested archive asset is missing".to_string(),
+        ));
+      }
+      Ok(extracted)
+    }
+    ArchiveContainerKind::TarGz => {
+      // For single-pass extraction on `.tar.gz`, when `unwrap_single_root` is
+      // requested, we may not know whether a wrapper exists until the archive
+      // ends if we only checked at the end; however, we know the expected
+      // normalized `requested_keys` up front, so we first check whether the
+      // archive has a wrapper by tracking candidate prefix or extracting any
+      // entry whose normalized name OR single-segment-stripped name is in
+      // `requested_keys`, then verifying the final wrapper and dropping any
+      // false-positive temp file! That guarantees strictly ONE single gzip pass!
+      let mut all_entries = Vec::new();
+      let mut extracted_candidates: Vec<(String, PathBuf, u64, String)> = Vec::new();
+      let mut file_counter = 0_usize;
+
+      let file = File::open(path)
+        .map_err(|_| ArchiveError::Invalid("TAR_INVALID: workspace archive cannot be opened".to_string()))?;
+      stream_tar_gz(file, limits, |canonical, is_dir, size_bytes, entry_reader| {
+        let ignored = is_ignored_archive_entry(canonical);
+        all_entries.push(ArchiveEntry {
+          ignored,
+          name: canonical.to_string(),
+          size_bytes,
+          compressed_size_bytes: 0,
+          directory: is_dir,
+          archive_name: canonical.to_string(),
+        });
+        if is_dir || ignored || (unwrap_single_root && is_dot_or_ignored_archive_entry(canonical)) {
+          return Ok(());
+        }
+        let matches_direct = requested_keys.contains(canonical);
+        let matches_unwrapped = unwrap_single_root
+          && canonical
+            .split_once('/')
+            .is_some_and(|(_, rest)| requested_keys.contains(rest));
+        if matches_direct || matches_unwrapped {
+          let out_path = dest_dir.join(format!("tar-asset-{file_counter:06}.bin"));
+          file_counter += 1;
+          let (actual_size, content_hash) = stream_reader_to_file(entry_reader, &out_path, limits.max_entry_bytes)?;
+          extracted_candidates.push((canonical.to_string(), out_path, actual_size, content_hash));
+        }
+        Ok(())
+      })?;
+
+      let (normalized_entries, wrapper, _) = if unwrap_single_root {
+        normalize_bundle_entries(all_entries)?
+      } else {
+        (all_entries, None, 0)
+      };
+      let valid_raw_to_normalized: HashMap<String, String> = normalized_entries
+        .into_iter()
+        .filter(|entry| !entry.directory && !entry.ignored)
+        .map(|entry| (entry.archive_name, entry.name))
+        .collect();
+
+      let mut extracted = Vec::with_capacity(requested_keys.len());
+      let mut found_keys = HashSet::with_capacity(requested_keys.len());
+      for (raw_name, out_path, size_bytes, content_hash) in extracted_candidates {
+        let normalized_name = valid_raw_to_normalized.get(&raw_name).cloned().or_else(|| {
+          wrapper
+            .as_deref()
+            .and_then(|prefix| raw_name.strip_prefix(prefix))
+            .and_then(|rest| rest.strip_prefix('/'))
+            .map(str::to_owned)
+        });
+        match normalized_name {
+          Some(source_key) if requested_keys.contains(&source_key) => {
+            found_keys.insert(source_key.clone());
+            extracted.push(ExtractedArchiveAsset {
+              source_key,
+              path: out_path,
+              size_bytes,
+              content_hash,
+            });
+          }
+          _ => {
+            let _ = std::fs::remove_file(&out_path);
+          }
+        }
+      }
+      if found_keys.len() != requested_keys.len() {
+        for asset in &extracted {
+          let _ = std::fs::remove_file(&asset.path);
+        }
+        return Err(ArchiveError::MissingAsset(
+          "ARCHIVE_ASSET_MISSING: requested archive asset is missing".to_string(),
+        ));
+      }
+      extracted.sort_by(|left, right| left.source_key.cmp(&right.source_key));
+      Ok(extracted)
+    }
+  }
+}
+
+fn stream_reader_to_file<R: Read>(
+  mut reader: R,
+  out_path: &Path,
+  max_entry_bytes: u64,
+) -> Result<(u64, String), ArchiveError> {
+  let mut out = File::create(out_path)
+    .map_err(|_| ArchiveError::Invalid("workspace archive asset temp file cannot be created".to_string()))?;
+  let mut hasher = Sha256::new();
+  let mut total = 0_u64;
+  let mut buffer = [0_u8; 64 * 1024];
+  loop {
+    let read = reader
+      .read(&mut buffer)
+      .map_err(|_| ArchiveError::Invalid("workspace archive entry cannot be read".to_string()))?;
+    if read == 0 {
+      break;
+    }
+    total = total.saturating_add(read as u64);
+    if total > max_entry_bytes {
+      let _ = std::fs::remove_file(out_path);
+      return Err(ArchiveError::Limit(
+        "ARCHIVE_LIMIT_FILE_SIZE: workspace archive entry exceeds the configured byte limit".to_string(),
+      ));
+    }
+    hasher.update(&buffer[..read]);
+    out
+      .write_all(&buffer[..read])
+      .map_err(|_| ArchiveError::Invalid("workspace archive asset temp file cannot be written".to_string()))?;
+  }
+  out
+    .flush()
+    .map_err(|_| ArchiveError::Invalid("workspace archive asset temp file cannot be flushed".to_string()))?;
+  Ok((total, hex::encode(hasher.finalize())))
 }
 
 pub fn is_snapshot_json_path(name: &str) -> bool {
@@ -231,7 +901,9 @@ pub(crate) fn inspect_zip_archive<R: Read + Seek>(
     let name = file.name().map_err(|_| {
       ArchiveError::Invalid("ZIP_ENTRY_INVALID: workspace archive entry name cannot be decoded".to_string())
     })?;
-    let canonical = canonical_entry_name(&name, limits.max_path_bytes)?;
+    let Some(canonical) = canonical_entry_name_with_root_dot(&name, directory, limits.max_path_bytes)? else {
+      continue;
+    };
     let duplicate_key = canonical.to_ascii_lowercase();
     if !names.insert(duplicate_key) {
       return Err(ArchiveError::Invalid(

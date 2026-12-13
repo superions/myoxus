@@ -13,11 +13,13 @@ import {
 } from "@myoxus/core/components/hooks/use-mutation";
 import { CollectionRulesService } from "@myoxus/core/modules/collection-rules";
 import { getDatabaseWorkspaceAvailability } from "@myoxus/core/modules/database/availability";
-import { DocsService } from "@myoxus/core/modules/doc";
+import { DocsService, type ResolvedDocKind } from "@myoxus/core/modules/doc";
+import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
 import { FavoriteService } from "@myoxus/core/modules/favorite";
 import { GlobalContextService } from "@myoxus/core/modules/global-context";
 import { OrganizeService } from "@myoxus/core/modules/organize";
 import { WorkspacePermissionService } from "@myoxus/core/modules/permissions";
+import { WorkspaceServerService } from "@myoxus/core/modules/server";
 import * as WB from "@myoxus/core/modules/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import {
@@ -29,6 +31,7 @@ import {
   databasesQuery,
   deleteDatabasePermanentlyMutation,
   trashedDatabasesQuery,
+  workspaceUserTrashDocIdsQuery,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { DeleteIcon, DeletePermanentlyIcon } from "@myoxus/icons/react";
@@ -166,13 +169,16 @@ export function TrashPage() {
     CollectionRulesService,
     DatabasePagesService,
     DocsService,
+    DocumentMetadataCacheService,
     FavoriteService,
     GlobalContextService,
     OrganizeService,
     WorkspacePermissionService,
+    WorkspaceServerService,
     WorkspaceService,
   });
   const perm = svc.workspacePermissionService.permission;
+  const isCloudWorkspace = svc.workspaceService.workspace.flavour !== "local";
   const serverWsId = getDatabaseWorkspaceAvailability(
     svc.workspaceService.workspace,
   ).serverWorkspaceId;
@@ -188,6 +194,87 @@ export function TrashPage() {
   const isOwner = useLiveData(perm.isOwner$);
   const canManage = Boolean(isAdmin || isOwner);
   const trashRecords = useLiveData(svc.docsService.list.trashDocs$);
+  const docKinds = useLiveData(
+    useMemo(
+      () =>
+        LiveData.from<ReadonlyMap<string, ResolvedDocKind>>(
+          svc.docsService.docKinds$(),
+          new Map(),
+        ),
+      [svc.docsService],
+    ),
+  );
+  const metadataIndexState = useLiveData(
+    useMemo(
+      () => svc.documentMetadataCacheService.watchIndexState(),
+      [svc.documentMetadataCacheService],
+    ),
+  );
+  const [serverTrashRefreshTick, setServerTrashRefreshTick] = useState(0);
+  const [serverTrashState, setServerTrashState] = useState<{
+    ids: ReadonlySet<string> | null;
+    status: "idle" | "loading" | "ready" | "error";
+  }>({
+    ids: null,
+    status: isCloudWorkspace ? "loading" : "ready",
+  });
+  const trashRecordIdsKey = useMemo(
+    () =>
+      [...new Set(trashRecords.map((record) => record.id))].sort().join(","),
+    [trashRecords],
+  );
+  // In Cloud workspaces `documentMetadataIndex` omits trashed rows (`deleted_at IS NOT NULL`),
+  // so `/trash` queries the server-authoritative `userTrashDocIds` allowlist
+  // (`doc_kind IN ('content', 'template')`) and falls back to resolved local/offline
+  // `docKind` only when the server is unreachable or before SQL trash projection catches up.
+  useEffect(() => {
+    if (!isCloudWorkspace) {
+      setServerTrashState({ ids: null, status: "ready" });
+      return;
+    }
+    const server = svc.workspaceServerService.server;
+    const workspaceId = serverWsId ?? svc.workspaceService.workspace.id;
+    if (!server || !workspaceId) {
+      setServerTrashState({ ids: null, status: "error" });
+      return;
+    }
+    const controller = new AbortController();
+    setServerTrashState((previous) =>
+      previous.status === "ready"
+        ? previous
+        : { ids: previous.ids, status: "loading" },
+    );
+    void server
+      .gql({
+        query: workspaceUserTrashDocIdsQuery,
+        variables: { workspaceId },
+        context: { signal: controller.signal },
+      })
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        setServerTrashState({
+          ids: new Set(response.workspace?.userTrashDocIds ?? []),
+          status: "ready",
+        });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setServerTrashState((previous) => ({
+          ids: previous.ids,
+          status: "error",
+        }));
+      });
+    return () => controller.abort();
+  }, [
+    isCloudWorkspace,
+    metadataIndexState.generation,
+    routeActive,
+    serverTrashRefreshTick,
+    serverWsId,
+    svc.workspaceServerService.server,
+    svc.workspaceService.workspace.id,
+    trashRecordIdsKey,
+  ]);
   const docTitles = useLiveData(
     useMemo(
       () =>
@@ -205,13 +292,54 @@ export function TrashPage() {
   const [rawGroups, setRawGroups] = useState<
     Array<{ items: string[]; key: string }>
   >([]);
+  const isUserTrashDoc = useMemo(() => {
+    const isContentOrTemplate = (docId: string) => {
+      const kind = docKinds.get(docId) ?? svc.docsService.resolveDocKind(docId);
+      return kind === "content" || kind === "template";
+    };
+    return (docId: string): boolean => {
+      if (!isCloudWorkspace) {
+        return isContentOrTemplate(docId);
+      }
+      if (serverTrashState.status === "ready" && serverTrashState.ids) {
+        return serverTrashState.ids.has(docId) || isContentOrTemplate(docId);
+      }
+      if (serverTrashState.status === "error") {
+        return isContentOrTemplate(docId);
+      }
+      // Fail closed while the initial server-authoritative trash list is still loading.
+      return false;
+    };
+  }, [docKinds, isCloudWorkspace, serverTrashState, svc.docsService]);
   const docIds = useMemo(
-    () => [...new Set(trashRecords.map((r) => r.id))],
-    [trashRecords],
+    () => [
+      ...new Set(
+        trashRecords
+          .map((record) => record.id)
+          .filter((docId) => isUserTrashDoc(docId)),
+      ),
+    ],
+    [isUserTrashDoc, trashRecords],
+  );
+  const allowedDocGroups = useMemo(
+    () =>
+      rawGroups
+        .map((group) => ({
+          ...group,
+          items: group.items.filter((docId) => isUserTrashDoc(docId)),
+        }))
+        .filter((group) => group.items.length > 0),
+    [isUserTrashDoc, rawGroups],
   );
   const totalCount = docIds.length + trashedDbs.records.length;
+  const trashDocCheckReady =
+    !isCloudWorkspace ||
+    trashRecords.length === 0 ||
+    serverTrashState.status === "ready" ||
+    serverTrashState.status === "error";
   const isEmpty =
     totalCount === 0 &&
+    trashDocCheckReady &&
     (trashedDbs.status === "ready" || trashedDbs.status === "refreshing");
   useEffect(() => perm.revalidate(), [perm]);
   useEffect(() => {
@@ -230,8 +358,8 @@ export function TrashPage() {
   const needle = searchQuery.trim().toLocaleLowerCase();
 
   const filteredDocGroups = useMemo(() => {
-    if (!needle) return rawGroups;
-    return rawGroups
+    if (!needle) return allowedDocGroups;
+    return allowedDocGroups
       .map((group) => ({
         ...group,
         items: group.items.filter((docId) =>
@@ -241,7 +369,7 @@ export function TrashPage() {
         ),
       }))
       .filter((group) => group.items.length > 0);
-  }, [docTitles, needle, rawGroups, untitled]);
+  }, [allowedDocGroups, docTitles, needle, untitled]);
 
   const filteredDocCount = useMemo(
     () => filteredDocGroups.reduce((sum, group) => sum + group.items.length, 0),
@@ -289,6 +417,7 @@ export function TrashPage() {
     });
   const onRestore = (ids: string[]) => {
     ids.forEach((id) => ops.restoreFromTrash(id));
+    setServerTrashRefreshTick((tick) => tick + 1);
     UI.notify({
       title: t["com.myoxus.toastMessage.restored"]({
         title: ids.length > 1 ? "docs" : "doc",
@@ -299,7 +428,7 @@ export function TrashPage() {
     ids: string[],
     hooks?: { onAbort?: () => void; onFinished?: () => void },
   ) => {
-    const targets = [...new Set(ids)];
+    const targets = [...new Set(ids)].filter((id) => isUserTrashDoc(id));
     if (targets.length === 0) return;
     askDanger(
       `${t["com.myoxus.trashOperation.deletePermanently"]()}?`,
@@ -307,6 +436,7 @@ export function TrashPage() {
       t["com.myoxus.trashOperation.delete"](),
       async () => {
         await ops.permanentlyDeletePages(targets);
+        setServerTrashRefreshTick((tick) => tick + 1);
         UI.notify({ title: t["com.myoxus.toastMessage.permanentlyDeleted"]() });
         hooks?.onFinished?.();
         modal.closeConfirmModal();
@@ -335,6 +465,7 @@ export function TrashPage() {
           emptyDocs: ops.emptyTrash,
           purgeDatabase: purgeDb.trigger,
         });
+        setServerTrashRefreshTick((tick) => tick + 1);
         if (serverWsId) {
           await Promise.all(
             [databasesQuery, trashedDatabasesQuery].map((q) =>

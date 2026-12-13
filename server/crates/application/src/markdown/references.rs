@@ -31,6 +31,17 @@ pub struct AuthorizedMarkdownBatchDocument {
   pub path: String,
 }
 
+/// Policy controlling how authorized document references outside the current
+/// batch are serialized on export and recognized on import.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExternalLinkPolicy {
+  /// Standard workspace HTTP(S) base URL (`https://.../workspace/<id>/<key>`).
+  WorkspaceUrl(Url),
+  /// Portable internal `myoxus://{workspace_id}/{percent_encoded_external_id}`
+  /// URIs requiring no HTTP origin (used by OKF v0.3 bundles).
+  MyoxusUri { workspace_id: uuid::Uuid },
+}
+
 /// Bounded reference lookup shared by single-document and batch conversions.
 ///
 /// Callers must populate this value only after normal workspace/document read
@@ -38,7 +49,7 @@ pub struct AuthorizedMarkdownBatchDocument {
 /// indistinguishable from an inaccessible or deleted target.
 #[derive(Debug, Clone)]
 pub struct MarkdownReferenceLookup {
-  document_base_url: Url,
+  policy: ExternalLinkPolicy,
   documents: Arc<HashMap<String, String>>,
 }
 
@@ -129,6 +140,30 @@ impl MarkdownBatchReferenceInventory {
     authorized_documents: impl IntoIterator<Item = AuthorizedMarkdownDocument>,
     documents: impl IntoIterator<Item = AuthorizedMarkdownBatchDocument>,
   ) -> Result<Self, ConversionError> {
+    let url = parse_workspace_base_url(document_base_url)?;
+    Self::new_with_external_policy(ExternalLinkPolicy::WorkspaceUrl(url), authorized_documents, documents)
+  }
+
+  /// Build a batch inventory whose authorized out-of-scope links serialize as
+  /// `myoxus://{workspace_id}/{percent_encoded_external_id}` and resolve back
+  /// on same-workspace import without needing an HTTP base URL.
+  pub fn new_myoxus_uri(
+    workspace_id: uuid::Uuid,
+    authorized_documents: impl IntoIterator<Item = AuthorizedMarkdownDocument>,
+    documents: impl IntoIterator<Item = AuthorizedMarkdownBatchDocument>,
+  ) -> Result<Self, ConversionError> {
+    Self::new_with_external_policy(
+      ExternalLinkPolicy::MyoxusUri { workspace_id },
+      authorized_documents,
+      documents,
+    )
+  }
+
+  pub fn new_with_external_policy(
+    policy: ExternalLinkPolicy,
+    authorized_documents: impl IntoIterator<Item = AuthorizedMarkdownDocument>,
+    documents: impl IntoIterator<Item = AuthorizedMarkdownBatchDocument>,
+  ) -> Result<Self, ConversionError> {
     let documents = documents.into_iter().collect::<Vec<_>>();
     if documents.len() > MAX_REFERENCE_TARGETS {
       return Err(ConversionError::Conversion(
@@ -170,8 +205,8 @@ impl MarkdownBatchReferenceInventory {
       }
     }
     Ok(Self {
-      canonical: MarkdownReferenceLookup::new(
-        document_base_url,
+      canonical: MarkdownReferenceLookup::new_with_policy(
+        policy,
         authorized
           .into_iter()
           .map(|(external_id, title)| AuthorizedMarkdownDocument { external_id, title }),
@@ -181,6 +216,51 @@ impl MarkdownBatchReferenceInventory {
       paths_by_external_id: Arc::new(paths_by_external_id),
       native_targets: Arc::new(HashMap::new()),
       imports: Arc::new(HashMap::new()),
+    })
+  }
+
+  /// Clone this inventory with a replacement `(external_id, repo_path)` map
+  /// while reusing the already-authorized lookup and extracted native targets.
+  ///
+  /// Used by Git Sync when projecting `git_moved && !myoxus_moved` documents
+  /// against baseline repository coordinates so intra-folder and self-links
+  /// compare accurately against `baseline.content_hash`.
+  pub fn with_remapped_paths(
+    &self,
+    entries: impl IntoIterator<Item = (String, String)>,
+  ) -> Result<Self, ConversionError> {
+    let entries = entries.into_iter().collect::<Vec<_>>();
+    if entries.len() > MAX_REFERENCE_TARGETS {
+      return Err(ConversionError::Conversion(
+        "Markdown reference lookup exceeds operation limit".to_string(),
+      ));
+    }
+    let mut by_path = HashMap::with_capacity(entries.len());
+    let mut by_unique_basename = HashMap::with_capacity(entries.len());
+    let mut paths_by_external_id = HashMap::with_capacity(entries.len());
+    for (external_id, raw_path) in entries {
+      let path = normalize_root_relative_path(&raw_path)
+        .ok_or_else(|| ConversionError::Conversion("invalid Markdown batch document path".to_string()))?;
+      if by_path.insert(path.clone(), external_id.clone()).is_some() {
+        return Err(ConversionError::Conversion(
+          "duplicate Markdown batch document path".to_string(),
+        ));
+      }
+      if let Some(basename) = path.rsplit('/').next() {
+        by_unique_basename
+          .entry(basename.to_string())
+          .and_modify(|target| *target = None)
+          .or_insert_with(|| Some(external_id.clone()));
+      }
+      paths_by_external_id.insert(external_id, path);
+    }
+    Ok(Self {
+      canonical: self.canonical.clone(),
+      by_path: Arc::new(by_path),
+      by_unique_basename: Arc::new(by_unique_basename),
+      paths_by_external_id: Arc::new(paths_by_external_id),
+      native_targets: self.native_targets.clone(),
+      imports: self.imports.clone(),
     })
   }
 
@@ -459,6 +539,21 @@ impl MarkdownBatchReferenceInventory {
   }
 }
 
+/// Resolve a relative Markdown asset path against a source document's
+/// repository path (e.g. `content/Team/Note.md` + `../assets/logo.png` ->
+/// `content/assets/logo.png`). Returns `None` if traversal escapes root or the
+/// destination cannot be decoded.
+pub fn resolve_relative_markdown_asset_path(source_repo_path: &str, candidate: &str) -> Option<String> {
+  let decoded = decode_reference_path(candidate)?;
+  let parent = source_repo_path.rsplit_once('/').map_or("", |(parent, _)| parent);
+  let joined = if parent.is_empty() {
+    decoded
+  } else {
+    format!("{parent}/{decoded}")
+  };
+  normalize_root_relative_path(&joined)
+}
+
 impl MarkdownBatchReferenceLookup {
   pub(super) fn reserved_import_id(&self) -> Option<uuid::Uuid> {
     let id = self.inventory.by_path.get(&self.source_path)?;
@@ -614,14 +709,7 @@ impl MarkdownBatchReferenceLookup {
   /// Resolve an image destination against this source's normal batch path.
   /// Callers must still find it in their authorized asset inventory.
   pub fn resolve_import_asset_path(&self, candidate: &str) -> Option<String> {
-    let decoded = decode_reference_path(candidate)?;
-    let parent = self.source_path.rsplit_once('/').map_or("", |(parent, _)| parent);
-    let joined = if parent.is_empty() {
-      decoded
-    } else {
-      format!("{parent}/{decoded}")
-    };
-    normalize_root_relative_path(&joined)
+    resolve_relative_markdown_asset_path(&self.source_path, candidate)
   }
 
   fn resolve_batch_path(&self, candidate: &str) -> Option<&str> {
@@ -839,14 +927,42 @@ fn relative_markdown_path(source: &str, target: &str) -> String {
   parts.join("/")
 }
 
+fn parse_workspace_base_url(document_base_url: &str) -> Result<Url, ConversionError> {
+  let url = Url::parse(document_base_url)
+    .map_err(|_| ConversionError::Conversion("invalid Markdown document base URL".to_string()))?;
+  if !matches!(url.scheme(), "http" | "https") || url.cannot_be_a_base() {
+    return Err(ConversionError::Conversion(
+      "invalid Markdown document base URL".to_string(),
+    ));
+  }
+  Ok(url)
+}
+
 impl MarkdownReferenceLookup {
   pub fn new(
     document_base_url: &str,
     documents: impl IntoIterator<Item = AuthorizedMarkdownDocument>,
   ) -> Result<Self, ConversionError> {
-    let document_base_url = Url::parse(document_base_url)
-      .map_err(|_| ConversionError::Conversion("invalid Markdown document base URL".to_string()))?;
-    if !matches!(document_base_url.scheme(), "http" | "https") || document_base_url.cannot_be_a_base() {
+    let url = parse_workspace_base_url(document_base_url)?;
+    Self::new_with_policy(ExternalLinkPolicy::WorkspaceUrl(url), documents)
+  }
+
+  /// Build a single-document reference lookup using portable
+  /// `myoxus://{workspace_id}/{percent_encoded_external_id}` URIs.
+  pub fn new_myoxus_uri(
+    workspace_id: uuid::Uuid,
+    documents: impl IntoIterator<Item = AuthorizedMarkdownDocument>,
+  ) -> Result<Self, ConversionError> {
+    Self::new_with_policy(ExternalLinkPolicy::MyoxusUri { workspace_id }, documents)
+  }
+
+  pub fn new_with_policy(
+    policy: ExternalLinkPolicy,
+    documents: impl IntoIterator<Item = AuthorizedMarkdownDocument>,
+  ) -> Result<Self, ConversionError> {
+    if let ExternalLinkPolicy::WorkspaceUrl(ref url) = policy
+      && (!matches!(url.scheme(), "http" | "https") || url.cannot_be_a_base())
+    {
       return Err(ConversionError::Conversion(
         "invalid Markdown document base URL".to_string(),
       ));
@@ -862,7 +978,7 @@ impl MarkdownReferenceLookup {
       ));
     }
     Ok(Self {
-      document_base_url,
+      policy,
       documents: Arc::new(documents),
     })
   }
@@ -936,10 +1052,15 @@ impl MarkdownReferenceLookup {
 
   /// Preserve only an authored selection in output; this is not target admission
   /// and must never feed native target discovery or metadata resolution.
+  /// Under `ExternalLinkPolicy::MyoxusUri`, unavailable/unauthorized targets
+  /// must never serialize a `myoxus://` URI.
   pub(super) fn preserve_unavailable_selection(
     &self,
     reference: &MarkdownDocumentReference,
   ) -> Option<MarkdownResolvedReference> {
+    if matches!(self.policy, ExternalLinkPolicy::MyoxusUri { .. }) {
+      return None;
+    }
     reference.params.as_ref()?.get("blockSelection")?;
     Some(MarkdownResolvedReference {
       url: self.reference_url(reference)?,
@@ -948,31 +1069,59 @@ impl MarkdownReferenceLookup {
   }
 
   fn reference_url(&self, reference: &MarkdownDocumentReference) -> Option<String> {
-    let mut url = self.document_base_url.clone();
-    {
-      let mut segments = url.path_segments_mut().ok()?;
-      segments.pop_if_empty();
-      segments.push(&reference.page_id);
+    match &self.policy {
+      ExternalLinkPolicy::WorkspaceUrl(base) => {
+        let mut url = base.clone();
+        {
+          let mut segments = url.path_segments_mut().ok()?;
+          segments.pop_if_empty();
+          segments.push(&reference.page_id);
+        }
+        append_navigation_params(&mut url, reference.params.as_ref());
+        Some(url.into())
+      }
+      ExternalLinkPolicy::MyoxusUri { workspace_id } => {
+        let encoded_id = urlencoding::encode(&reference.page_id);
+        let mut url = Url::parse(&format!("myoxus://{workspace_id}/{encoded_id}")).ok()?;
+        append_navigation_params(&mut url, reference.params.as_ref());
+        Some(url.into())
+      }
     }
-    append_navigation_params(&mut url, reference.params.as_ref());
-    Some(url.into())
   }
 
   fn own_external_id(&self, candidate: &Url) -> Option<String> {
-    if candidate.origin() != self.document_base_url.origin()
-      || candidate.fragment().is_some()
-      || !candidate.username().is_empty()
-      || candidate.password().is_some()
-    {
+    if candidate.fragment().is_some() || !candidate.username().is_empty() || candidate.password().is_some() {
       return None;
     }
-    let base_path = self.document_base_url.path().trim_end_matches('/');
-    let suffix = candidate.path().strip_prefix(base_path)?.strip_prefix('/')?;
-    if suffix.is_empty() || suffix.contains('/') {
-      return None;
+    match &self.policy {
+      ExternalLinkPolicy::WorkspaceUrl(base) => {
+        if candidate.origin() != base.origin() {
+          return None;
+        }
+        let base_path = base.path().trim_end_matches('/');
+        let suffix = candidate.path().strip_prefix(base_path)?.strip_prefix('/')?;
+        if suffix.is_empty() || suffix.contains('/') {
+          return None;
+        }
+        let external_id = urlencoding::decode(suffix).ok()?.into_owned();
+        (!external_id.is_empty() && !external_id.contains('/')).then_some(external_id)
+      }
+      ExternalLinkPolicy::MyoxusUri { workspace_id } => {
+        if candidate.scheme() != "myoxus" || candidate.port().is_some() {
+          return None;
+        }
+        let host_workspace = candidate.host_str().and_then(|host| uuid::Uuid::parse_str(host).ok())?;
+        if host_workspace != *workspace_id {
+          return None;
+        }
+        let suffix = candidate.path().strip_prefix('/')?;
+        if suffix.is_empty() || suffix.contains('/') {
+          return None;
+        }
+        let external_id = urlencoding::decode(suffix).ok()?.into_owned();
+        (!external_id.is_empty() && !external_id.contains('\0')).then_some(external_id)
+      }
     }
-    let external_id = urlencoding::decode(suffix).ok()?.into_owned();
-    (!external_id.is_empty() && !external_id.contains('/')).then_some(external_id)
   }
 }
 
@@ -2148,6 +2297,86 @@ mod tests {
     assert_eq!(
       lookup.resolve_link(MarkdownLinkTarget::Wiki("shared")),
       MarkdownLinkResolution::Unresolved
+    );
+  }
+
+  #[test]
+  fn myoxus_uri_external_link_policy_emits_authorized_only_and_resolves_same_workspace_on_import() {
+    let ws = uuid::Uuid::new_v4();
+    let other_ws = uuid::Uuid::new_v4();
+    let inventory = MarkdownBatchReferenceInventory::new_myoxus_uri(
+      ws,
+      [AuthorizedMarkdownDocument {
+        external_id: "out of scope/ä".into(),
+        title: "Out of Scope".into(),
+      }],
+      [
+        AuthorizedMarkdownBatchDocument {
+          external_id: "in-scope".into(),
+          title: "In Scope".into(),
+          path: "guides/in-scope.md".into(),
+        },
+        AuthorizedMarkdownBatchDocument {
+          external_id: "peer".into(),
+          title: "Peer".into(),
+          path: "peer.md".into(),
+        },
+      ],
+    )
+    .expect("myoxus uri inventory");
+    let lookup = inventory.for_source("guides/in-scope.md").expect("source lookup");
+
+    // In-scope doc resolves as bundle-relative path.
+    let in_scope = lookup
+      .resolve_export_reference(&MarkdownDocumentReference {
+        page_id: "peer".into(),
+        title: None,
+        description: None,
+        params: None,
+      })
+      .expect("peer resolves");
+    assert_eq!(in_scope.url, "../peer.md");
+
+    // Authorized out-of-scope doc resolves as percent-encoded `myoxus://` URI (never workspace.invalid).
+    let external = lookup
+      .resolve_export_reference(&MarkdownDocumentReference {
+        page_id: "out of scope/ä".into(),
+        title: None,
+        description: None,
+        params: None,
+      })
+      .expect("authorized external doc resolves");
+    assert_eq!(external.url, format!("myoxus://{ws}/out%20of%20scope%2F%C3%A4"));
+    assert!(!external.url.contains("workspace.invalid"));
+
+    // Unauthorized doc returns None even with blockSelection.
+    assert!(
+      lookup
+        .resolve_export_reference(&MarkdownDocumentReference {
+          page_id: "secret-doc".into(),
+          title: Some("Secret".into()),
+          description: None,
+          params: Some(serde_json::json!({"mode": "page", "blockIds": ["b1"], "blockSelection": "section"})),
+        })
+        .is_none(),
+      "unauthorized out-of-scope doc must never emit a myoxus:// URI"
+    );
+
+    // Import resolves same-workspace `myoxus://` back to native reference.
+    let resolved = lookup.resolve_link(MarkdownLinkTarget::Url(&external.url));
+    assert!(
+      matches!(resolved, MarkdownLinkResolution::Reference(ref r) if r.page_id == "out of scope/ä"),
+      "expected same-workspace myoxus:// resolution, got {resolved:?}"
+    );
+
+    // Unauthorized target in same workspace is Unresolved; other workspace stays Ordinary.
+    assert_eq!(
+      lookup.resolve_link(MarkdownLinkTarget::Url(&format!("myoxus://{ws}/secret-doc"))),
+      MarkdownLinkResolution::Unresolved
+    );
+    assert_eq!(
+      lookup.resolve_link(MarkdownLinkTarget::Url(&format!("myoxus://{other_ws}/peer"))),
+      MarkdownLinkResolution::Ordinary
     );
   }
 }

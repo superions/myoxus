@@ -2,11 +2,7 @@
 
 import { OverviewRegisterConfiguration } from "./register-configuration";
 
-import type { FilterParams } from "@myoxus/core/modules/collection-rules";
-import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
-import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { OrganizeService } from "@myoxus/core/modules/organize";
-import { GuardService } from "@myoxus/core/modules/permissions";
 import { WorkspaceServerService } from "@myoxus/core/modules/server";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { collectWorkspaceFolderOptions } from "@myoxus/core/modules/workspace-pages/organizer";
@@ -14,17 +10,15 @@ import { UserFriendlyError } from "@myoxus/error";
 import {
   workspaceOverviewSettingsQuery,
   updateWorkspaceOverviewMutation,
-  WorkspaceContentResourceKindType,
   type WorkspaceOverviewSettingsQuery,
   type WorkspaceOverviewSettingsInput,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { LiveData, useLiveData, useServices } from "@myoxus/infra";
+import { useLiveData, useServices } from "@myoxus/infra";
 import {
   Button,
   DialogFooter,
   DialogFooterActions,
-  Group,
   Loading,
   Modal,
   MyoxusMultiSelect,
@@ -53,13 +47,6 @@ import {
 type Configuration = NonNullable<
   WorkspaceOverviewSettingsQuery["workspace"]
 >["overviewSettings"];
-type Introduction = NonNullable<Configuration["introduction"]>;
-const introductionFilters: readonly FilterParams[] = [
-  { type: "system", key: "docPrimaryMode", method: "is", value: "page" },
-  { type: "system", key: "template", method: "is", value: "false" },
-];
-const bindingKey = (ref: Introduction | null | undefined) =>
-  ref ? JSON.stringify([ref.workspaceId, ref.kind, ref.id]) : "";
 const folderKey = (ids: readonly string[] | null | undefined) =>
   ids == null ? "all" : JSON.stringify([...new Set(ids)].sort());
 
@@ -82,21 +69,12 @@ export function WorkspaceOverviewConfiguration({
   returnFocusRef: RefObject<HTMLButtonElement | null>;
 }) {
   const t = useI18n();
-  const {
-    workspaceService,
-    workspaceServerService,
-    workspaceDialogService,
-    organizeService,
-    docDisplayMetaService,
-    guardService,
-  } = useServices({
-    WorkspaceService,
-    WorkspaceServerService,
-    WorkspaceDialogService,
-    OrganizeService,
-    DocDisplayMetaService,
-    GuardService,
-  });
+  const { workspaceService, workspaceServerService, organizeService } =
+    useServices({
+      WorkspaceService,
+      WorkspaceServerService,
+      OrganizeService,
+    });
   const workspace = workspaceService.workspace;
   const server = useLiveData(workspaceServerService.server$);
   const account = useLiveData(server?.account$);
@@ -131,7 +109,6 @@ export function WorkspaceOverviewConfiguration({
     },
   );
   const [basis, setBasis] = useState<Configuration>();
-  const [introduction, setIntroduction] = useState<Introduction | null>(null);
   const [allFolders, setAllFolders] = useState(true);
   const [folders, setFolders] = useState<string[]>([]);
   // Null retains inheritance; only an explicit edit creates a local override.
@@ -140,7 +117,6 @@ export function WorkspaceOverviewConfiguration({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<"conflict" | "save" | null>(null);
   const [reloadFailed, setReloadFailed] = useState(false);
-  const sourceButton = useRef<HTMLButtonElement>(null);
   const alive = useRef(true);
   const busy = useRef(false);
   useEffect(() => {
@@ -152,12 +128,6 @@ export function WorkspaceOverviewConfiguration({
   const initialize = useCallback(
     (value: Configuration) => {
       setBasis(value);
-      setIntroduction(
-        (folderId
-          ? value.folders.find((folder) => folder.folderId === folderId)
-              ?.introduction
-          : value.introduction) ?? null,
-      );
       setAllFolders(value.folderIds == null);
       setFolders(value.folderIds ?? []);
       setPresentation(
@@ -177,55 +147,7 @@ export function WorkspaceOverviewConfiguration({
       initialize(value);
     }
   }, [open, basis, initialize, read.data, read.error, read.isValidating]);
-  const localId =
-    introduction?.workspaceId === workspace.id &&
-    introduction.kind === WorkspaceContentResourceKindType.Document
-      ? introduction.id
-      : undefined;
-  const observedRead = useLiveData(
-    useMemo(
-      () =>
-        localId ? guardService.can$("Doc_Read", localId) : new LiveData(false),
-      [guardService, localId],
-    ),
-  );
-  const [sourceRead, setSourceRead] = useState<{
-    id: string;
-    allowed: boolean;
-  }>();
-  useEffect(() => {
-    if (!localId) return;
-    let current = true;
-    const settle = (allowed: boolean) => {
-      if (current) setSourceRead({ id: localId, allowed });
-    };
-    // can$ only observes. Load the selected source, retain native revocations
-    // and settle failures as unavailable instead of leaving a missing ID loading.
-    void guardService
-      .can("Doc_Read", localId)
-      .then(settle, () => settle(false));
-    return () => {
-      current = false;
-    };
-  }, [guardService, localId]);
-  const sourceReady = sourceRead?.id === localId;
-  const readable = sourceReady && sourceRead?.allowed && observedRead === true;
-  const sourceTitle = useLiveData(
-    useMemo(
-      () =>
-        localId && readable
-          ? docDisplayMetaService.title$(localId)
-          : new LiveData<string | undefined>(undefined),
-      [docDisplayMetaService, localId, readable],
-    ),
-  );
-  const oldIntroduction = folderId
-    ? basis?.folders.find((folder) => folder.folderId === folderId)
-        ?.introduction
-    : basis?.introduction;
   const selectedFolders = allFolders ? null : folders;
-  const introductionChanged =
-    bindingKey(oldIntroduction) !== bindingKey(introduction);
   const foldersChanged =
     !folderId && folderKey(basis?.folderIds) !== folderKey(selectedFolders);
   const previousPresentation = folderId
@@ -239,8 +161,7 @@ export function WorkspaceOverviewConfiguration({
   const presentationChanged =
     overviewPresentationKey(previousPresentation) !==
     overviewPresentationKey(presentation);
-  const dirty =
-    !!basis && (introductionChanged || foldersChanged || presentationChanged);
+  const dirty = !!basis && (foldersChanged || presentationChanged);
   const presentationDisabled = saving || (!!folderId && presentation === null);
   const options = [
     ...folderOptions,
@@ -253,30 +174,6 @@ export function WorkspaceOverviewConfiguration({
           t["com.myoxus.workspace-overview.configuration.missing-folder"](),
       })),
   ];
-  const choose = () => {
-    // The host id is returned immediately; selection arrives on dialog close.
-    workspaceDialogService.open(
-      "doc-selector",
-      {
-        init: localId && readable ? [localId] : [],
-        multiple: false,
-        extraFilters: introductionFilters,
-        returnFocusRef: sourceButton,
-      },
-      (ids) => {
-        if (!alive.current || ids === undefined) return;
-        setIntroduction(
-          ids[0]
-            ? {
-                workspaceId: workspace.id,
-                kind: WorkspaceContentResourceKindType.Document,
-                id: ids[0],
-              }
-            : null,
-        );
-      },
-    );
-  };
   const reload = async () => {
     if (busy.current || !server) return;
     busy.current = true;
@@ -321,15 +218,6 @@ export function WorkspaceOverviewConfiguration({
       expectedRevision: basis.revision,
       folderId,
     };
-    // Omit unchanged fields: an old unavailable binding must not block an
-    // unrelated change, and another scope is never copied back by this form.
-    if (introductionChanged)
-      patch.introduction = introduction
-        ? {
-            kind: WorkspaceContentResourceKindType.Document,
-            id: introduction.id,
-          }
-        : null;
     if (foldersChanged) patch.folderIds = selectedFolders;
     if (presentationChanged)
       patch.registerPresentation = presentation
@@ -393,56 +281,13 @@ export function WorkspaceOverviewConfiguration({
           )
         ) : (
           <>
-            <Stack>
-              <MyoxusTitle order={3}>
-                {t["com.myoxus.workspace-overview.introduction.heading"]()}
-              </MyoxusTitle>
-              {introduction && localId && !sourceReady ? (
-                <Loading />
-              ) : (
-                <MyoxusText>
-                  {introduction
-                    ? readable && localId
-                      ? sourceTitle || t["Untitled"]()
-                      : t[
-                          "com.myoxus.workspace-overview.introduction.unavailable"
-                        ]()
-                    : t[
-                        "com.myoxus.workspace-overview.configuration.no-introduction"
-                      ]()}
-                </MyoxusText>
-              )}
-              <Group>
-                <Button
-                  data-autofocus
-                  ref={sourceButton}
-                  variant="secondary"
-                  disabled={saving}
-                  onClick={choose}
-                >
-                  {t[
-                    "com.myoxus.workspace-overview.configuration.choose-document"
-                  ]()}
-                </Button>
-                {introduction ? (
-                  <Button
-                    variant="plain"
-                    disabled={saving}
-                    onClick={() => setIntroduction(null)}
-                  >
-                    {t[
-                      "com.myoxus.workspace-overview.configuration.clear-introduction"
-                    ]()}
-                  </Button>
-                ) : null}
-              </Group>
-            </Stack>
             {!folderId ? (
               <Stack>
                 <MyoxusTitle order={3}>
                   {t["com.myoxus.sidebar.hierarchy.folders"]()}
                 </MyoxusTitle>
                 <Switch
+                  data-autofocus
                   checked={allFolders}
                   disabled={saving}
                   onChange={setAllFolders}
@@ -470,6 +315,7 @@ export function WorkspaceOverviewConfiguration({
               <MyoxusTitle order={3}>{t["Documents"]()}</MyoxusTitle>
               {folderId ? (
                 <Switch
+                  data-autofocus
                   checked={presentation === null}
                   disabled={saving}
                   onChange={(inherit) =>
@@ -529,11 +375,13 @@ export function WorkspaceOverviewConfiguration({
             </Button>
             <Button
               disabled={
+                !basis ||
                 !dirty ||
                 saving ||
                 error === "conflict" ||
                 overviewPresentationIncomplete(effectivePresentation)
               }
+              loading={saving}
               onClick={() => void save()}
             >
               {t["Save"]()}

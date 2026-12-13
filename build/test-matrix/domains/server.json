@@ -410,7 +410,8 @@
         "server.domain.unit",
         "server.infrastructure.unit",
         "server.mcp.unit",
-        "server.document.unit"
+        "server.document.unit",
+        "server.okf.unit"
       ]
     },
     {
@@ -601,6 +602,35 @@
       },
       "documentation_output_target": "docs/dev/server/testing.md",
       "replacement_notes": "Replaces whole-workspace unit selection for document/Yjs source paths. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "server.okf.unit",
+      "tier": "fast",
+      "owner_domain": "server",
+      "command": "bash build/scripts/ci/verify-rust-owner-unit.sh myoxus-okf",
+      "cwd": ".",
+      "current_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Pure zero-I/O OKF v0.3 crate changes require deterministic frontmatter, path, index, log, and validator invariants.",
+      "estimated_cost_center": "myoxus-okf lib-test compile and unit execution",
+      "cheaper_layer_candidate": "focused cargo diagnostic while debugging",
+      "removal_or_quarantine_candidate": "keep owner-domain gate",
+      "changed_path_selectors": ["server/crates/okf/**/*.rs"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "CPU-heavy and serial; shared Cargo profile and eight-job default",
+      "cleanup_isolation_rule": "service-free non-incremental Cargo target writes only",
+      "quality_budget": {
+        "new_skip": 0,
+        "rust_cleanup_ok_new": 0
+      },
+      "documentation_output_target": "docs/dev/server/okf-bundles.md",
+      "replacement_notes": "Owner-domain unit gate for the zero-I/O myoxus-okf leaf crate. Changed-path and explicit --suite only; excluded from generic --tier fast."
     },
     {
       "id": "server.fast",
@@ -798,6 +828,12 @@
       ],
       "select_suites": ["server.document.unit"],
       "reason": "Document pipeline, Yjs and shared server-test support changes execute their bounded service-free owner suite."
+    },
+    {
+      "id": "server-okf-rust-unit",
+      "paths": ["server/crates/okf/**/*.rs"],
+      "select_suites": ["server.okf.unit"],
+      "reason": "Pure zero-I/O myoxus-okf leaf crate changes execute its dedicated OKF v0.3 unit suite."
     },
     {
       "id": "server-rust-workspace-contract",

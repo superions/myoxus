@@ -11,7 +11,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use myoxus_domain::git_sync::{AuthMethod, GitSyncProfile, ProfileId, SyncDirection, TriggerMode};
+use myoxus_domain::git_sync::{
+  AuthMethod, GitSyncProfile, OfficeSyncMode, ProfileId, StandaloneFileMode, SyncDirection, TriggerMode,
+};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracing::{info, instrument};
@@ -79,6 +81,7 @@ pub struct GitSyncLifecyclePolicy {
   pub allowed_hosts: HashSet<String>,
   pub auto_sync_allowed: bool,
   pub webhook_allowed: bool,
+  pub allow_workspace_file_handling_override: bool,
 }
 
 impl GitSyncLifecyclePolicy {
@@ -227,6 +230,8 @@ pub struct GitSyncProfilePatch {
   pub auth_method: Option<AuthMethod>,
   pub enabled: Option<bool>,
   pub max_mirror_storage_mb: Option<Option<i64>>,
+  pub office_sync_mode: Option<Option<OfficeSyncMode>>,
+  pub standalone_file_mode: Option<Option<StandaloneFileMode>>,
 }
 
 impl GitSyncProfilePatch {
@@ -266,6 +271,12 @@ impl GitSyncProfilePatch {
     }
     if let Some(value) = self.max_mirror_storage_mb {
       profile.max_mirror_storage_mb = value;
+    }
+    if let Some(value) = self.office_sync_mode {
+      profile.office_sync_mode = value;
+    }
+    if let Some(value) = self.standalone_file_mode {
+      profile.standalone_file_mode = value;
     }
   }
 }
@@ -333,6 +344,8 @@ pub struct CreateGitSyncProfile {
   pub auth_method: AuthMethod,
   pub enabled: bool,
   pub max_mirror_storage_mb: Option<i64>,
+  pub office_sync_mode: Option<OfficeSyncMode>,
+  pub standalone_file_mode: Option<StandaloneFileMode>,
   pub credential: EncryptedGitCredential,
   pub remote_auth: GitAuth,
 }
@@ -356,12 +369,29 @@ impl GitSyncLifecycleService {
     Self { store, repository }
   }
 
-  #[instrument(skip(self, policy, command), fields(workspace_id = %command.workspace_id), err)]
+  /// Validate policy, probe the exact remote branch with the supplied
+  /// credentials, and persist a new Git-Sync profile.
+  ///
+  /// Rejects explicit `office_sync_mode` or `standalone_file_mode` overrides
+  /// with `PolicyDenied` whenever `policy.allow_workspace_file_handling_override`
+  /// is `false`.
+  #[instrument(skip_all, fields(workspace_id = %command.workspace_id), err)]
   pub async fn create(
     &self,
     policy: &GitSyncLifecyclePolicy,
     command: CreateGitSyncProfile,
   ) -> Result<GitSyncProfile, GitSyncLifecycleError> {
+    if !policy.allow_workspace_file_handling_override
+      && (command.office_sync_mode.is_some() || command.standalone_file_mode.is_some())
+    {
+      return Err(
+        GitConnectionFailure::new(
+          GitConnectionErrorClass::PolicyDenied,
+          "workspace file handling overrides are disabled by administrator policy",
+        )
+        .into(),
+      );
+    }
     let now = Utc::now();
     let mut profile = GitSyncProfile {
       id: Uuid::new_v4(),
@@ -372,6 +402,7 @@ impl GitSyncLifecycleService {
       root_path: command.root_path,
       manifest_path: super::export::GIT_SYNC_MANIFEST_PATH.to_string(),
       scope_revision: 0,
+      force_full_projection: false,
       sync_direction: command.sync_direction,
       trigger_mode: command.trigger_mode,
       polling_interval_secs: command.polling_interval_secs,
@@ -384,6 +415,8 @@ impl GitSyncLifecycleService {
       credential_id: None,
       enabled: command.enabled,
       max_mirror_storage_mb: command.max_mirror_storage_mb,
+      office_sync_mode: command.office_sync_mode,
+      standalone_file_mode: command.standalone_file_mode,
       created_at: now,
       updated_at: now,
     };
@@ -396,12 +429,31 @@ impl GitSyncLifecycleService {
     Ok(stored)
   }
 
-  #[instrument(skip(self, policy, command), fields(profile_id = %command.profile_id), err)]
+  /// Apply a patch to an existing profile after validating policy and probing
+  /// the exact target remote branch.
+  ///
+  /// When `policy.allow_workspace_file_handling_override` is `false`, setting a
+  /// new explicit override (`Some(Some(_))`) is rejected with `PolicyDenied`,
+  /// while leaving fields untouched (`None`) or resetting stored overrides back
+  /// to server inheritance (`Some(None)`) remains permitted.
+  #[instrument(skip_all, fields(profile_id = %command.profile_id), err)]
   pub async fn update(
     &self,
     policy: &GitSyncLifecyclePolicy,
     command: UpdateGitSyncProfile,
   ) -> Result<GitSyncProfile, GitSyncLifecycleError> {
+    if !policy.allow_workspace_file_handling_override
+      && (matches!(command.patch.office_sync_mode, Some(Some(_)))
+        || matches!(command.patch.standalone_file_mode, Some(Some(_))))
+    {
+      return Err(
+        GitConnectionFailure::new(
+          GitConnectionErrorClass::PolicyDenied,
+          "workspace file handling overrides are disabled by administrator policy",
+        )
+        .into(),
+      );
+    }
     let mut profile = self.store.profile(command.profile_id).await?;
     let previous = profile.clone();
     let previous_auth_method = profile.auth_method;
@@ -425,7 +477,12 @@ impl GitSyncLifecycleService {
     Ok(stored)
   }
 
-  #[instrument(skip(self, policy, auth), fields(branch), err)]
+  /// Run an authenticated read-only branch probe against `repo_url` without
+  /// persisting any profile or credential state.
+  ///
+  /// Uses `skip_all` because caller-supplied `repo_url` may contain embedded
+  /// credentials before `validate_connection` rejects them.
+  #[instrument(skip_all, fields(branch), err)]
   pub async fn test_connection(
     &self,
     policy: &GitSyncLifecyclePolicy,
@@ -444,6 +501,7 @@ impl GitSyncLifecycleService {
       root_path: "content/".to_string(),
       manifest_path: super::export::GIT_SYNC_MANIFEST_PATH.to_string(),
       scope_revision: 0,
+      force_full_projection: false,
       sync_direction: SyncDirection::Bidirectional,
       trigger_mode: TriggerMode::Manual,
       polling_interval_secs: None,
@@ -456,6 +514,8 @@ impl GitSyncLifecycleService {
       credential_id: None,
       enabled: true,
       max_mirror_storage_mb: None,
+      office_sync_mode: None,
+      standalone_file_mode: None,
       created_at: now,
       updated_at: now,
     };
@@ -840,6 +900,7 @@ mod tests {
       allowed_hosts: HashSet::from(["git.example.test".to_string()]),
       auto_sync_allowed: true,
       webhook_allowed: true,
+      allow_workspace_file_handling_override: true,
     }
   }
 
@@ -859,6 +920,8 @@ mod tests {
       auth_method: AuthMethod::HttpsToken,
       enabled: true,
       max_mirror_storage_mb: None,
+      office_sync_mode: None,
+      standalone_file_mode: None,
       credential: EncryptedGitCredential {
         label: "default".into(),
         ciphertext: vec![1, 2, 3],
@@ -976,6 +1039,8 @@ mod tests {
             auth_method: None,
             enabled: None,
             max_mirror_storage_mb: Some(Some(2048)),
+            office_sync_mode: Some(Some(OfficeSyncMode::AttachmentPage)),
+            standalone_file_mode: Some(Some(StandaloneFileMode::DocumentsOnly)),
           },
           credential: None,
           remote_auth: GitAuth::HttpsToken {
@@ -988,6 +1053,8 @@ mod tests {
       .unwrap();
     assert_eq!(unchanged.cron_next_scheduled_at, Some(original_next));
     assert_eq!(unchanged.cron_pending_misfire_scheduled_for, Some(pending));
+    assert_eq!(unchanged.office_sync_mode, Some(OfficeSyncMode::AttachmentPage));
+    assert_eq!(unchanged.standalone_file_mode, Some(StandaloneFileMode::DocumentsOnly));
 
     let changed = service
       .update(
@@ -1007,6 +1074,8 @@ mod tests {
             auth_method: None,
             enabled: None,
             max_mirror_storage_mb: None,
+            office_sync_mode: None,
+            standalone_file_mode: None,
           },
           credential: None,
           remote_auth: GitAuth::HttpsToken {
@@ -1019,6 +1088,104 @@ mod tests {
       .unwrap();
     assert_ne!(changed.cron_next_scheduled_at, Some(original_next));
     assert!(changed.cron_pending_misfire_scheduled_for.is_none());
+  }
+
+  #[tokio::test]
+  async fn locked_file_handling_policy_rejects_new_overrides_but_allows_reset_and_unrelated_edits() {
+    let store = Arc::new(FakeStore::default());
+    let repository = Arc::new(FakeRepository::default());
+    let service = GitSyncLifecycleService::new(store.clone(), repository);
+
+    let mut cmd = create_command();
+    cmd.office_sync_mode = Some(OfficeSyncMode::AttachmentPage);
+    cmd.standalone_file_mode = Some(StandaloneFileMode::RawFiles);
+    let created = service.create(&policy(), cmd).await.unwrap();
+
+    let mut locked = policy();
+    locked.allow_workspace_file_handling_override = false;
+
+    // Creating a new profile with an explicit override must be rejected.
+    let mut blocked_create = create_command();
+    blocked_create.office_sync_mode = Some(OfficeSyncMode::ConvertAll);
+    let err = service.create(&locked, blocked_create).await.unwrap_err();
+    assert!(matches!(
+      err,
+      GitSyncLifecycleError::Connection(GitConnectionFailure {
+        class: GitConnectionErrorClass::PolicyDenied,
+        ..
+      })
+    ));
+
+    // Unrelated update on an existing profile with stored overrides succeeds.
+    let updated_unrelated = service
+      .update(
+        &locked,
+        UpdateGitSyncProfile {
+          profile_id: created.id,
+          patch: GitSyncProfilePatch {
+            max_mirror_storage_mb: Some(Some(512)),
+            ..GitSyncProfilePatch::default()
+          },
+          credential: None,
+          remote_auth: GitAuth::HttpsToken {
+            username: "operator".into(),
+            token: "secret".into(),
+          },
+        },
+      )
+      .await
+      .unwrap();
+    assert_eq!(updated_unrelated.max_mirror_storage_mb, Some(512));
+
+    // Explicit non-null override update is rejected while locked.
+    let err = service
+      .update(
+        &locked,
+        UpdateGitSyncProfile {
+          profile_id: created.id,
+          patch: GitSyncProfilePatch {
+            standalone_file_mode: Some(Some(StandaloneFileMode::DocumentsOnly)),
+            ..GitSyncProfilePatch::default()
+          },
+          credential: None,
+          remote_auth: GitAuth::HttpsToken {
+            username: "operator".into(),
+            token: "secret".into(),
+          },
+        },
+      )
+      .await
+      .unwrap_err();
+    assert!(matches!(
+      err,
+      GitSyncLifecycleError::Connection(GitConnectionFailure {
+        class: GitConnectionErrorClass::PolicyDenied,
+        ..
+      })
+    ));
+
+    // Explicit reset to inherit (`Some(None)`) is allowed even while locked.
+    let reset = service
+      .update(
+        &locked,
+        UpdateGitSyncProfile {
+          profile_id: created.id,
+          patch: GitSyncProfilePatch {
+            office_sync_mode: Some(None),
+            standalone_file_mode: Some(None),
+            ..GitSyncProfilePatch::default()
+          },
+          credential: None,
+          remote_auth: GitAuth::HttpsToken {
+            username: "operator".into(),
+            token: "secret".into(),
+          },
+        },
+      )
+      .await
+      .unwrap();
+    assert_eq!(reset.office_sync_mode, None);
+    assert_eq!(reset.standalone_file_mode, None);
   }
 
   #[test]

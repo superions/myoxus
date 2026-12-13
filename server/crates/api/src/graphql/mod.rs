@@ -1200,6 +1200,7 @@ impl ApiMutationRoot {
     api_key::ApiKeyMutationRoot.revoke_api_key(ctx, id).await
   }
 
+  #[allow(clippy::too_many_arguments)]
   async fn create_workspace_import_upload(
     &self,
     ctx: &Context<'_>,
@@ -1207,9 +1208,23 @@ impl ApiMutationRoot {
     source_hash: String,
     parts: Vec<auth::WorkspaceImportPartManifestInput>,
     source_format: Option<auth::WorkspaceImportSourceFormatInput>,
+    target_mode: Option<auth::WorkspaceImportTargetModeInput>,
+    target_workspace_id: Option<ID>,
+    target_folder_id: Option<String>,
+    placement_mode: Option<auth::WorkspaceImportPlacementModeInput>,
   ) -> Result<auth::WorkspaceImportUploadType> {
     auth::MutationRoot
-      .create_workspace_import_upload(ctx, source_size_bytes, source_hash, parts, source_format)
+      .create_workspace_import_upload(
+        ctx,
+        source_size_bytes,
+        source_hash,
+        parts,
+        source_format,
+        target_mode,
+        target_workspace_id,
+        target_folder_id,
+        placement_mode,
+      )
       .await
   }
 
@@ -2098,6 +2113,26 @@ impl ApiMutationRoot {
       .await
   }
 
+  async fn delete_database_row_content_document(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::DeleteDatabaseRowContentDocumentInput,
+  ) -> Result<auth::DatabaseRowRecordObjectType> {
+    auth::MutationRoot
+      .delete_database_row_content_document(ctx, input)
+      .await
+  }
+
+  async fn promote_database_row_content_document(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::PromoteDatabaseRowContentDocumentInput,
+  ) -> Result<auth::DatabaseRowRecordObjectType> {
+    auth::MutationRoot
+      .promote_database_row_content_document(ctx, input)
+      .await
+  }
+
   async fn preview_database_csv_import(
     &self,
     ctx: &Context<'_>,
@@ -2268,6 +2303,49 @@ impl ApiMutationRoot {
     input: auth::UpdateWorkspaceInput,
   ) -> Result<auth::WorkspaceType> {
     auth::MutationRoot.update_workspace(ctx, input).await
+  }
+
+  async fn create_overview_document(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+    folder_id: Option<String>,
+  ) -> Result<auth::WorkspaceOverviewMutationResult> {
+    auth::MutationRoot
+      .create_overview_document(ctx, workspace_id, folder_id)
+      .await
+  }
+
+  async fn delete_overview_document(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+    folder_id: Option<String>,
+  ) -> Result<auth::DeleteOverviewDocumentResult> {
+    auth::MutationRoot
+      .delete_overview_document(ctx, workspace_id, folder_id)
+      .await
+  }
+
+  async fn set_overview_publication(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+    folder_id: Option<String>,
+    published: bool,
+  ) -> Result<auth::WorkspaceOverviewMutationResult> {
+    auth::MutationRoot
+      .set_overview_publication(ctx, workspace_id, folder_id, published)
+      .await
+  }
+
+  async fn delete_folder(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+    folder_id: String,
+  ) -> Result<auth::DeleteFolderResult> {
+    auth::MutationRoot.delete_folder(ctx, workspace_id, folder_id).await
   }
 
   async fn delete_workspace(&self, ctx: &Context<'_>, id: String) -> Result<bool> {

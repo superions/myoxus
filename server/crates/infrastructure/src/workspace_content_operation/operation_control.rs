@@ -1590,11 +1590,11 @@ pub(super) fn workspace_overview_state(
   workspace_id: Uuid,
 ) -> AuthResult<WorkspaceContentOverviewState> {
   let (settings, revision) = crate::workspace::SqlxWorkspaceStore::overview_from_row(row)?;
-  Ok(WorkspaceContentOverviewState {
+  Ok(WorkspaceContentOverviewState::from_workspace(
     workspace_id,
     revision,
     settings,
-  })
+  ))
 }
 
 /// Apply configuration in the same transaction as Organizer/document ownership.
@@ -1621,11 +1621,7 @@ pub(super) async fn publish_operation_overviews(
       let (settings, revision) = crate::workspace::SqlxWorkspaceStore::lock_overview_in_transaction(tx, id).await?;
       states.insert(
         id,
-        WorkspaceContentOverviewState {
-          workspace_id: id,
-          revision,
-          settings,
-        },
+        WorkspaceContentOverviewState::from_workspace(id, revision, settings),
       );
     }
     WorkspaceContentOverviewSnapshot {
@@ -1739,7 +1735,7 @@ pub(super) async fn publish_operation_overviews(
     current.project(operation.kind, mappings)?
   };
   for (state, settings) in [(&current.source, &source_settings), (target, &target_settings)] {
-    if state.settings != *settings {
+    if state.overview_settings() != *settings {
       crate::workspace::SqlxWorkspaceStore::write_overview_in_transaction(
         tx,
         state.workspace_id,
@@ -1897,7 +1893,7 @@ pub(super) async fn verify_publication_manifest(
   Ok(())
 }
 
-pub(super) async fn publish_operation_blob_catalog(
+pub(crate) async fn publish_operation_blob_catalog(
   tx: &mut Transaction<'_, Postgres>,
   target_workspace_id: Uuid,
   objects: &[OperationBlobMaterialization],
@@ -1972,10 +1968,20 @@ pub(super) async fn publish_operation_blob_catalog(
   Ok(())
 }
 
-pub(super) async fn verify_operation_blob_quota(
+pub(crate) async fn verify_operation_blob_quota(
   tx: &mut Transaction<'_, Postgres>,
   workspace_id: Uuid,
   objects: &[OperationBlobMaterialization],
+  default_workspace_quota_mb: u64,
+) -> AuthResult<()> {
+  verify_operation_blob_and_doc_quota(tx, workspace_id, objects, 0, default_workspace_quota_mb).await
+}
+
+pub(crate) async fn verify_operation_blob_and_doc_quota(
+  tx: &mut Transaction<'_, Postgres>,
+  workspace_id: Uuid,
+  objects: &[OperationBlobMaterialization],
+  extra_doc_bytes: u64,
   default_workspace_quota_mb: u64,
 ) -> AuthResult<()> {
   sqlx::query(
@@ -2011,7 +2017,7 @@ pub(super) async fn verify_operation_blob_quota(
     .get::<i64, _>("snapshot_bytes")
     .saturating_add(workspace_policy.get::<i64, _>("blob_bytes"))
     .max(0) as u64;
-  let mut write_bytes = 0_u64;
+  let mut write_bytes = extra_doc_bytes;
   for object in objects {
     let resource = &object.resource;
     let content_type = &object.content_type;

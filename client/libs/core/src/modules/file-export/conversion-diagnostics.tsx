@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import {
+  ExportDownloadError,
+  NativeFileExportUnavailable,
+} from "./deliver-file";
+import { WorkbookSaveError } from "./run-server-xlsx-export";
 import { useI18n } from "@myoxus/i18n";
 import {
   Accordion,
@@ -107,4 +112,23 @@ export function ConversionDiagnostics({
       )}
     </Stack>
   );
+}
+
+/** Workbook downloads deliver the stored package verbatim. Report delivery
+ * failures independently from any limitations of the grid preview. */
+export function workbookDownloadError(
+  error: unknown,
+  t: ReturnType<typeof useI18n>,
+) {
+  if (error instanceof ExportDownloadError) {
+    if (error.status === 409)
+      return t["com.myoxus.workbook.revision-changed"]();
+    if ([401, 403, 404].includes(error.status))
+      return t["com.myoxus.no-permission"]();
+  }
+  if (error instanceof NativeFileExportUnavailable)
+    return t["com.myoxus.workbook.download-update"]();
+  if (error instanceof WorkbookSaveError)
+    return t["com.myoxus.export.word.save-failed"]();
+  return t["com.myoxus.workbook.download-error"]();
 }

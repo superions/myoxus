@@ -10,15 +10,15 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { builtinModules, createRequire } from "node:module";
+import { builtinModules } from "node:module";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { loadSourceTool } from "./source-tools.mjs";
 import { collectModuleReferences } from "./source-imports.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const require = createRequire(join(repoRoot, "package.json"));
-const { parse: parseYaml } = require("yaml");
+const { parse: parseYaml } = loadSourceTool("yaml");
 const sourceExtensions = new Set([
   ".cjs",
   ".js",
@@ -50,30 +50,53 @@ const prohibitedPolicyKeys = new Set([
   "auditIgnoreAdvisories",
   "ignoredAdvisories",
 ]);
-const exactDependencyVersions = new Map([
-  ["@graphql-codegen/core", "6.2.2"],
-  ["@sentry/electron", "8.5.0"],
-  ["@sentry/react", "11.16.0"],
-  ["dompurify", "3.5.0"],
-  ["file-type", "22.3.0"],
-  ["happy-dom", "21.0.4"],
-  ["http-proxy-middleware", "3.0.7"],
-  ["katex", "0.19.1"],
-  ["mermaid", "12.4.0"],
-  ["path-to-regexp", "8.4.2"],
-  ["react-router", "7.18.4"],
-  ["uuid", "13.0.1"],
-  ["yaml", "2.9.1"],
-]);
+// The trusted merge checker reads version data from the proposed Git tree.
+// A version update must never silently remove a reviewed package.
+const pinsPath = "build/scripts/ci/release-dependency-pins.json";
+const checkingIndex =
+  process.argv.length === 3 && process.argv[2] === "--check-versions";
+const candidate = checkingIndex
+  ? (await import("./check-source-inventories.mjs")).indexSnapshot([])
+  : null;
+const pins = candidate
+  ? JSON.parse(candidate.read(pinsPath))
+  : readJson(pinsPath);
+const exactDependencyVersions = new Map(Object.entries(pins));
+for (const name of [
+  "@graphql-codegen/core",
+  "@sentry/electron",
+  "@sentry/react",
+  "dompurify",
+  "file-type",
+  "happy-dom",
+  "http-proxy-middleware",
+  "katex",
+  "mermaid",
+  "path-to-regexp",
+  "react-router",
+  "uuid",
+  "yaml",
+]) {
+  if (!exactDependencyVersions.has(name))
+    throw new Error("Missing reviewed dependency pin: " + name);
+}
+for (const [name, version] of exactDependencyVersions) {
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version))
+    throw new Error("Expected an exact version for " + name);
+}
+// Keep reviewed pins independent of the candidate manifests and lockfile.
+// Each package below also requires every transitive resolution to match.
 const exactResolvedVersions = new Map([
-  ["@sentry/bundler-plugins", "11.16.0"],
-  ["@sentry/core", "11.16.0"],
-  ["@sentry/electron", "8.5.0"],
-  ["@sentry/react", "11.16.0"],
-  ["dompurify", "3.5.0"],
-  ["katex", "0.19.1"],
-  ["mermaid", "12.4.0"],
-  ["react-router", "7.18.4"],
+  ["@sentry/bundler-plugins", exactDependencyVersions.get("@sentry/react")],
+  ["@sentry/core", exactDependencyVersions.get("@sentry/react")],
+  ...[
+    "@sentry/electron",
+    "@sentry/react",
+    "dompurify",
+    "katex",
+    "mermaid",
+    "react-router",
+  ].map((name) => [name, exactDependencyVersions.get(name)]),
 ]);
 const resolvedVersionPolicies = [
   ["@graphql-tools/utils", 12, "12.0.3"],
@@ -183,8 +206,8 @@ function sourceImports(files) {
   return { imports: [...imports].sort(), specifiers };
 }
 
-function lockGraph() {
-  const lock = parseYaml(readFileSync(join(repoRoot, "yarn.lock"), "utf8"));
+function lockGraph(source = readFileSync(join(repoRoot, "yarn.lock"), "utf8")) {
+  const lock = parseYaml(source);
   const descriptorIndex = new Map();
   const entries = [];
   for (const [descriptors, value] of Object.entries(lock)) {
@@ -449,13 +472,18 @@ function matchesExactVersion(name, expected, actual, graph) {
   );
 }
 
-function verifyVersionContract(graph) {
+function verifyVersionContract(graph, index) {
   const occurrences = Object.fromEntries(
     [...exactDependencyVersions].map(([name]) => [name, []]),
   );
   const findings = [];
-  for (const path of walkFiles(".", (file) => file.endsWith("package.json"))) {
-    const manifest = JSON.parse(readFileSync(path, "utf8"));
+  const manifestFile = (file) => file.endsWith("package.json");
+  const paths = index
+    ? [...index.files].filter(manifestFile)
+    : walkFiles(".", manifestFile).map((path) => relative(repoRoot, path));
+  index?.preload(paths);
+  for (const path of paths) {
+    const manifest = index ? JSON.parse(index.read(path)) : readJson(path);
     for (const section of [
       "dependencies",
       "devDependencies",
@@ -465,7 +493,7 @@ function verifyVersionContract(graph) {
       for (const [name, expected] of exactDependencyVersions) {
         const actual = manifest[section]?.[name];
         if (actual === undefined) continue;
-        const location = `${relative(repoRoot, path)}#${section}.${name}`;
+        const location = `${path}#${section}.${name}`;
         occurrences[name].push({ actual, location });
         if (
           !matchesExactVersion(name, expected, actual, graph) &&
@@ -479,7 +507,7 @@ function verifyVersionContract(graph) {
     }
     for (const prohibited of findProhibitedKeys(manifest)) {
       findings.push(
-        `${relative(repoRoot, path)} contains prohibited advisory bypass ${prohibited}`,
+        `${path} contains prohibited advisory bypass ${prohibited}`,
       );
     }
   }
@@ -742,15 +770,19 @@ function runSelfTests() {
     throw new Error("unmapped-locator negative fixture did not fail causally");
   }
   passed.push("unmapped-locator");
+  const routerVersion = exactDependencyVersions.get("react-router");
   const rscEvent = {
     value: "react-router",
     children: {
       Issue: "React Router: RSC Mode synthetic advisory",
       Severity: "high",
-      "Tree Versions": ["7.18.4"],
+      "Tree Versions": [routerVersion],
     },
   };
-  const rscEntry = { resolution: "react-router@npm:7.18.4", version: "7.18.4" };
+  const rscEntry = {
+    resolution: `react-router@npm:${routerVersion}`,
+    version: routerVersion,
+  };
   const rscCategories = new Map([
     [rscEntry.resolution, new Set(["browser-runtime"])],
   ]);
@@ -797,6 +829,24 @@ function runSelfTests() {
   }
   passed.push("prohibited-allowlist");
   return passed;
+}
+
+// Commit and push hooks inspect the candidate index only. No bundles or audit
+// inputs are required for pin consistency. The full policy still checks both.
+if (candidate) {
+  const index = candidate;
+  const policyPath = "build/scripts/ci/verify-release-dependency-policy.mjs";
+  if (!index.read(policyPath).equals(readFileSync(import.meta.filename)))
+    throw new Error(
+      "The working release policy differs from the candidate. Verify the exact policy revision before committing or pushing.",
+    );
+  const graph = lockGraph(index.read("yarn.lock").toString("utf8"));
+  const { findings } = verifyVersionContract(graph, index);
+  for (const finding of findings)
+    console.error(`release-dependency-policy: ${finding}`);
+  if (findings.length) process.exit(1);
+  console.log("Release dependency pins match the manifests and Yarn lock.");
+  process.exit(0);
 }
 
 const selfTests = runSelfTests();

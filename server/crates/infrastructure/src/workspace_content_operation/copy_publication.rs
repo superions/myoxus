@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use tracing::{Instrument, error, instrument, warn};
 use uuid::Uuid;
 
@@ -341,6 +341,48 @@ envelope, bundle, .. } = object
 
       publish_operation_overviews(&mut tx, &batch.operation, &batch.mappings, None, None).await?;
       publish_operation_blob_catalog(&mut tx, target_workspace_id, &blob_proofs).await?;
+
+      // Materialize copied folder overview bindings and emit read-only
+      // `overviewDocId` / `rootOverviewDocId` projection deltas BEFORE the
+      // `workspace_doc_broadcast` outbox loop below.
+      let copied_overviews = publish_copied_overview_bindings(
+        &mut tx,
+        batch.operation.source_workspace_id,
+        target_workspace_id,
+        &batch.mappings,
+      )
+      .await?;
+      if copied_overviews > 0 {
+        if let Some(org_id) = sqlx::query_scalar::<_, Uuid>(
+          "SELECT id FROM docs WHERE workspace_id = $1 AND external_id = $2 AND deleted_at IS NULL",
+        )
+        .bind(target_workspace_id)
+        .bind(format!("db${target_workspace_id}$folders"))
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(PgWorkspaceContentOperationRepository::storage)?
+          && let Some(delta) = crate::workspace_overview::reconcile_organizer_overview_projection_in_tx(
+            &mut tx,
+            target_workspace_id,
+            org_id,
+            None,
+          )
+          .await?
+        {
+          doc_updates.push((delta.doc_id, delta.sequence));
+        }
+        if let Some(delta) =
+          crate::workspace_overview::reconcile_root_overview_projection_in_tx(&mut tx, target_workspace_id, None)
+            .await?
+        {
+          doc_updates.push((delta.doc_id, delta.sequence));
+        }
+        sqlx::query("UPDATE workspaces SET overview_revision = overview_revision + 1, updated_at = now() WHERE id = $1")
+          .bind(target_workspace_id)
+          .execute(&mut *tx)
+          .await
+          .map_err(PgWorkspaceContentOperationRepository::storage)?;
+      }
 
       for (doc_id, sequence) in &doc_updates {
         sqlx::query(
@@ -818,4 +860,110 @@ pub(super) fn publication_resources(batch: &WorkspaceContentCopyPublicationBatch
     resources.insert(mapping.target.clone());
   }
   resources.into_iter().collect()
+}
+
+/// Bind copied folder overview documents (`doc_kind = 'overview'`) to their
+/// target folders inside the Copy publication transaction.
+async fn publish_copied_overview_bindings(
+  tx: &mut Transaction<'_, Postgres>,
+  source_workspace_id: Uuid,
+  target_workspace_id: Uuid,
+  mappings: &[myoxus_domain::workspace_content_operation::WorkspaceContentIdMapping],
+) -> AuthResult<usize> {
+  let folder_map: std::collections::HashMap<&str, &str> = mappings
+    .iter()
+    .filter(|mapping| {
+      mapping.source.kind() == WorkspaceContentResourceKind::Folder
+        && mapping.source.workspace_id() == source_workspace_id
+        && mapping.target.workspace_id() == target_workspace_id
+    })
+    .map(|mapping| (mapping.source.resource_id(), mapping.target.resource_id()))
+    .collect();
+  if folder_map.is_empty() {
+    return Ok(0);
+  }
+  let doc_map: std::collections::HashMap<&str, &str> = mappings
+    .iter()
+    .filter(|mapping| {
+      mapping.source.kind() == WorkspaceContentResourceKind::Document
+        && mapping.source.workspace_id() == source_workspace_id
+        && mapping.target.workspace_id() == target_workspace_id
+    })
+    .map(|mapping| (mapping.source.resource_id(), mapping.target.resource_id()))
+    .collect();
+  if doc_map.is_empty() {
+    return Ok(0);
+  }
+
+  let source_folder_ids: Vec<&str> = folder_map.keys().copied().collect();
+  let source_overviews = sqlx::query(
+    "SELECT wod.folder_id, d.external_id
+     FROM workspace_overview_documents wod
+     JOIN docs d ON d.id = wod.doc_id AND d.workspace_id = wod.workspace_id
+     WHERE wod.workspace_id = $1
+       AND wod.folder_id = ANY($2)
+       AND wod.folder_deleted_at IS NULL
+       AND d.doc_kind = 'overview'
+       AND d.deleted_at IS NULL",
+  )
+  .bind(source_workspace_id)
+  .bind(&source_folder_ids)
+  .fetch_all(&mut **tx)
+  .await
+  .map_err(PgWorkspaceContentOperationRepository::storage)?;
+
+  let mut inserted = 0usize;
+  for row in source_overviews {
+    let Some(source_folder_id) = row.get::<Option<String>, _>("folder_id") else {
+      continue;
+    };
+    let source_doc_ext: String = row.get("external_id");
+    let Some(&target_folder_id) = folder_map.get(source_folder_id.as_str()) else {
+      continue;
+    };
+    let Some(&target_doc_ext) = doc_map.get(source_doc_ext.as_str()) else {
+      continue;
+    };
+    let Some(target_doc_id) = sqlx::query_scalar::<_, Uuid>(
+      "SELECT id FROM docs
+       WHERE workspace_id = $1 AND external_id = $2 AND doc_kind = 'overview' AND deleted_at IS NULL",
+    )
+    .bind(target_workspace_id)
+    .bind(target_doc_ext)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(PgWorkspaceContentOperationRepository::storage)?
+    else {
+      return Err(publication_failure(WorkspaceContentErrorCode::PreflightStale));
+    };
+
+    let target_occupied: bool = sqlx::query_scalar(
+      "SELECT EXISTS(
+         SELECT 1 FROM workspace_overview_documents
+         WHERE workspace_id = $1 AND folder_id = $2 AND folder_deleted_at IS NULL
+       )",
+    )
+    .bind(target_workspace_id)
+    .bind(target_folder_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(PgWorkspaceContentOperationRepository::storage)?;
+    if target_occupied {
+      return Err(publication_failure(WorkspaceContentErrorCode::PreflightStale));
+    }
+
+    sqlx::query(
+      "INSERT INTO workspace_overview_documents (workspace_id, folder_id, doc_id, doc_kind)
+       VALUES ($1, $2, $3, 'overview')",
+    )
+    .bind(target_workspace_id)
+    .bind(target_folder_id)
+    .bind(target_doc_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(PgWorkspaceContentOperationRepository::storage)?;
+    inserted += 1;
+  }
+
+  Ok(inserted)
 }

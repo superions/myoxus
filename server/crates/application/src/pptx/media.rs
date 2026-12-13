@@ -177,7 +177,7 @@ pub fn prepare_picture_media(
   })
 }
 
-fn has_active_crop(crop: [f64; 4]) -> bool {
+pub fn has_active_crop(crop: [f64; 4]) -> bool {
   crop.iter().any(|v| v.is_finite() && *v > 1e-4)
 }
 

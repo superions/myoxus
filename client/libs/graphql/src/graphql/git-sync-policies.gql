@@ -1,10 +1,13 @@
 query getGitSyncPolicies {
   serverConfig {
     gitSync {
+      allowWorkspaceFileHandlingOverride
       allowedAuthMethods
       allowedDirections
       autoSyncAllowed
       defaultBranch
+      defaultOfficeSyncMode
+      defaultStandaloneFileMode
       enabled
       maxMirrorStorageMb
       sshHostKeyPolicy

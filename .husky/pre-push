@@ -1,0 +1,24 @@
+#!/usr/bin/env sh
+# Rebases and merges can produce a different tree after the commit hook ran.
+# Read the exact wip tip without touching the developer's checkout or index.
+set -eu
+
+while read -r local_ref tip remote_ref previous; do
+  [ "$remote_ref" = refs/heads/wip ] || continue
+  [ "$local_ref" != "(delete)" ] || continue
+  if ! git cat-file -e "$previous^{commit}" 2>/dev/null; then
+    echo "Fetch the remote wip branch before validating its update." >&2
+    exit 1
+  fi
+  (
+    scratch=$(mktemp -d)
+    trap 'rm -rf -- "$scratch"' EXIT
+    export GIT_INDEX_FILE="$scratch/index"
+    git read-tree "$tip"
+    node build/scripts/ci/check-source-inventories.mjs --base "$previous"
+    node build/scripts/ci/verify-native-dependency-locks.mjs --check-index "$previous"
+    if ! git diff --cached --quiet "$previous" -- yarn.lock ':(glob)**/package.json' build/scripts/ci/verify-release-dependency-policy.mjs build/scripts/ci/release-dependency-pins.json; then
+      node build/scripts/ci/verify-release-dependency-policy.mjs --check-versions
+    fi
+  ) </dev/null
+done

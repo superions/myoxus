@@ -112,6 +112,14 @@ impl BlobService {
     }
   }
 
+  pub(crate) fn store_ref(&self) -> &dyn BlobStore {
+    self.store.as_ref()
+  }
+
+  pub(crate) fn storage_ref(&self) -> &dyn BlobStoragePort {
+    self.storage.as_ref()
+  }
+
   fn parse_key(&self, key: &str) -> AuthResult<BlobKey> {
     BlobKey::parse(key).map_err(|msg| {
       warn!(key, error = %msg, "blob key validation failed");
@@ -700,6 +708,37 @@ impl BlobService {
     })
   }
 
+  /// Write raw blob bytes from a validated local file to object storage under
+  /// `{workspace_id}/{key}` **without** creating a `blobs` catalog row yet.
+  ///
+  /// Used by Mode (a) existing-workspace OKF imports so pre-uploaded bytes stay
+  /// invisible until `publish_operation_blob_catalog` commits atomically inside
+  /// the single PostgreSQL transaction (and are cleanly deleted on rollback via
+  /// [`Self::delete_imported_blob`]).
+  #[instrument(skip(self, path))]
+  pub async fn stage_uncommitted_blob_from_path(
+    &self,
+    workspace_id: Uuid,
+    key: &str,
+    path: std::path::PathBuf,
+    size: u64,
+    mime: &str,
+  ) -> AuthResult<String> {
+    let parsed_key = self.parse_key(key)?;
+    let storage_key = format!("{workspace_id}/{}", parsed_key.as_str());
+    self
+      .storage
+      .write_blob_from_path(BlobPathWriteRequest {
+        key: storage_key.clone(),
+        content_type: Some(mime.to_string()),
+        path,
+        expected_size: size,
+      })
+      .await
+      .map_err(|error| AuthError::Storage(error.to_string()))?;
+    Ok(storage_key)
+  }
+
   /// Idempotently remove a blob created for an unpublished import target.
   pub async fn delete_imported_blob(&self, workspace_id: Uuid, key: &str) -> AuthResult<()> {
     let parsed_key = self.parse_key(key)?;
@@ -846,18 +885,6 @@ impl BlobService {
     let mut purged = 0u64;
 
     for candidate in candidates {
-      let storage_key = format!("{}/{}", candidate.workspace_id, candidate.key);
-      if let Err(err) = self.storage.delete_blob(&storage_key).await {
-        warn!(
-            workspace_id = %candidate.workspace_id,
-            key = %candidate.key,
-            deleted_at = %candidate.deleted_at,
-            error = %err,
-            "failed to delete blob content during GC, skipping metadata purge"
-        );
-        continue;
-      }
-
       let parsed_key = match BlobKey::parse(&candidate.key) {
         Ok(v) => v,
         Err(err) => {
@@ -870,18 +897,30 @@ impl BlobService {
           continue;
         }
       };
-      let deleted = self
+      match self
         .store
-        .hard_delete_blob_metadata(candidate.workspace_id, &parsed_key)
-        .await?;
-      if deleted {
-        purged += 1;
-      } else {
-        debug!(
-            workspace_id = %candidate.workspace_id,
-            key = %candidate.key,
-            "blob metadata already purged by concurrent worker"
-        );
+        .purge_deleted_blob_atomically(self.storage.as_ref(), candidate.workspace_id, &parsed_key)
+        .await
+      {
+        Ok(true) => {
+          purged += 1;
+        }
+        Ok(false) => {
+          debug!(
+              workspace_id = %candidate.workspace_id,
+              key = %candidate.key,
+              "blob metadata already purged, revived, or actively referenced by concurrent worker"
+          );
+        }
+        Err(err) => {
+          warn!(
+              workspace_id = %candidate.workspace_id,
+              key = %candidate.key,
+              deleted_at = %candidate.deleted_at,
+              error = %err,
+              "failed to purge blob during GC, skipping"
+          );
+        }
       }
     }
 
@@ -1001,13 +1040,14 @@ impl BlobService {
       .await?;
     let mut purged = 0_u64;
     for candidate in candidates {
-      let storage_key = format!("{}/{}", candidate.workspace_id, candidate.key);
-      if self.storage.delete_blob(&storage_key).await.is_ok() {
-        let parsed_key = BlobKey::parse(&candidate.key)
-          .map_err(|e| AuthError::Storage(format!("invalid blob key in release flow: {e}")))?;
-        if self.store.hard_delete_blob(candidate.workspace_id, &parsed_key).await? {
-          purged += 1;
-        }
+      let parsed_key = BlobKey::parse(&candidate.key)
+        .map_err(|e| AuthError::Storage(format!("invalid blob key in release flow: {e}")))?;
+      if self
+        .store
+        .purge_deleted_blob_atomically(self.storage.as_ref(), candidate.workspace_id, &parsed_key)
+        .await?
+      {
+        purged += 1;
       }
     }
     Ok(purged)

@@ -505,7 +505,7 @@ pub(super) fn raw_tool_definitions() -> Value {
       },
       {
         "name": "folder_delete",
-        "description": "Deletes a workspace folder and all nested folder entries without deleting their linked resources. Requires `write:docs` scope and workspace CreateDoc permission.",
+        "description": "Deletes a workspace folder subtree and atomically soft-deletes bound subtree overview documents without deleting linked regular documents. Requires `write:docs` scope and workspace OrganizeUpdate permission (Manager/Admin/Owner).",
         "inputSchema": {
           "type": "object",
           "required": ["workspace_id", "folder_id"],
@@ -1175,6 +1175,15 @@ pub(super) fn raw_tool_definitions() -> Value {
     .expect("folder_tree registry anchor")
     + 1;
   tools.splice(insert_at..insert_at, folder_workflow_tool_definitions());
+  let folder_overview_at = tools
+    .iter()
+    .position(|tool| tool["name"] == "folder_delete")
+    .expect("folder_delete registry anchor")
+    + 1;
+  tools.splice(
+    folder_overview_at..folder_overview_at,
+    folder_overview_tool_definitions(),
+  );
   let tag_at = tools
     .iter()
     .position(|tool| tool["name"] == "folder_entry_place")
@@ -1446,4 +1455,45 @@ pub(super) fn organization_read_output_schema(name: &str) -> Value {
     return item;
   }
   json!({"type":"object","additionalProperties":false,"required":["items","offset","limit","next_offset"],"properties":{"items":{"type":"array","maxItems":100,"items":item},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":100},"next_offset":{"type":["integer","null"],"minimum":0}}})
+}
+
+fn folder_overview_tool_definitions() -> Vec<Value> {
+  vec![
+    json!({
+      "name": "folder_overview_get",
+      "description": "Returns the exclusive overview document bound to the workspace root (when `folder_id` is omitted) or a workspace folder. Once discovered, read or patch its content via `read_doc` / `doc_patch`. Requires `read:docs` scope and workspace membership.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["workspace_id"],
+        "properties": {
+          "workspace_id": { "type": "string", "format": "uuid" },
+          "folder_id": { "type": ["string", "null"], "minLength": 1, "description": "Optional workspace folder id. Omit or pass null for the workspace root overview." }
+        }
+      }
+    }),
+    json!({
+      "name": "folder_overview_create",
+      "description": "Creates an exclusive overview document bound to the workspace root (requires SettingsUpdate) or a workspace folder (requires OrganizeUpdate). Requires `write:docs` scope.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["workspace_id"],
+        "properties": {
+          "workspace_id": { "type": "string", "format": "uuid" },
+          "folder_id": { "type": ["string", "null"], "minLength": 1, "description": "Optional workspace folder id. Omit or pass null for the workspace root overview." }
+        }
+      }
+    }),
+    json!({
+      "name": "folder_overview_delete",
+      "description": "Removes the overview binding and immediately hard-deletes the bound overview document for the workspace root (requires SettingsUpdate) or a workspace folder (requires OrganizeUpdate). Requires `write:docs` scope.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["workspace_id"],
+        "properties": {
+          "workspace_id": { "type": "string", "format": "uuid" },
+          "folder_id": { "type": ["string", "null"], "minLength": 1, "description": "Optional workspace folder id. Omit or pass null for the workspace root overview." }
+        }
+      }
+    }),
+  ]
 }

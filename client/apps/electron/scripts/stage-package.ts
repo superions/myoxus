@@ -11,6 +11,7 @@ import {
 import {
   assertStageIconLayout,
   assertStageLayout,
+  materializeThirdPartyNotices,
   replaceDirectoryAtomically,
   writeRendererAssetInventory,
 } from "./lib/package-layout";
@@ -52,40 +53,6 @@ async function copyRenderer(source: string, target: string): Promise<void> {
     }
   }
   await writeRendererAssetInventory(source, target);
-}
-
-async function materializeThirdPartyNotices(stageRoot: string): Promise<void> {
-  const packageRoot = path.join(context.repoRoot, "node_modules", "mediabunny");
-  const manifest = JSON.parse(
-    await fs.readFile(path.join(packageRoot, "package.json"), "utf8"),
-  ) as {
-    name?: string;
-    version?: string;
-    license?: string;
-    repository?: { url?: string };
-  };
-  if (
-    manifest.name !== "mediabunny" ||
-    manifest.version !== "1.50.9" ||
-    manifest.license !== "MPL-2.0"
-  ) {
-    throw new Error(
-      "Resolved Mediabunny provenance differs from the release contract",
-    );
-  }
-
-  const source = manifest.repository?.url?.replace(/^git\+/, "");
-  if (!source) throw new Error("Resolved Mediabunny source URL is missing");
-  const licenseDirectory = path.join(stageRoot, "THIRD_PARTY_LICENSES");
-  await fs.mkdir(licenseDirectory, { recursive: true });
-  await fs.copyFile(
-    path.join(packageRoot, "LICENSE"),
-    path.join(licenseDirectory, "mediabunny-MPL-2.0.txt"),
-  );
-  await fs.writeFile(
-    path.join(stageRoot, "THIRD_PARTY_NOTICES.md"),
-    `# Third-Party Notices\n\nThe release CycloneDX SBOM inventories the complete resolved dependency graph. Electron and Chromium retain their notices in the Electron distribution.\n\n## Mediabunny\n\n- Version: ${manifest.version}\n- Source: ${source}\n- License: MPL-2.0\n- License text: \`THIRD_PARTY_LICENSES/mediabunny-MPL-2.0.txt\`\n`,
-  );
 }
 
 async function buildInputs(): Promise<void> {
@@ -173,7 +140,7 @@ async function createStage(): Promise<void> {
       path.join(context.repoRoot, "LICENSE"),
       path.join(temporary, "LICENSE"),
     );
-    await materializeThirdPartyNotices(temporary);
+    await materializeThirdPartyNotices(temporary, context.repoRoot);
 
     const packageJson = JSON.parse(
       await fs.readFile(path.join(context.electronDir, "package.json"), "utf8"),

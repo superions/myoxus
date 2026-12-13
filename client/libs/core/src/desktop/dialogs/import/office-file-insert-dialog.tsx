@@ -9,6 +9,7 @@ import {
 import {
   DocsService,
   type DocxImportErrorReason,
+  type PptxImportErrorReason,
 } from "@myoxus/core/modules/doc/services/docs";
 import { ConversionDiagnostics } from "@myoxus/core/modules/file-export/conversion-diagnostics";
 import { WorkbenchService } from "@myoxus/core/modules/workbench/services/workbench";
@@ -31,8 +32,13 @@ import {
 } from "@myoxus/ui-facade";
 import { useEffect, useRef, useState } from "react";
 
-import { officeFileFormatBadge } from "../../../editor/virgultum/doc-editor/office-block-insert";
+import {
+  isSupportedPresentationFile,
+  officeFileFormatBadge,
+  presentationFileFormatBadge,
+} from "../../../editor/virgultum/doc-editor/office-block-insert";
 import { showDocxImportNotification } from "./docx-result";
+import { pptxImportErrorText, showPptxImportNotification } from "./pptx-result";
 
 type InsertChoice = "insert" | "subpage" | "attachment";
 
@@ -55,9 +61,14 @@ const insertErrorKeys = {
 } as const satisfies Record<DocxImportErrorReason, string>;
 
 /**
- * Workspace-lifecycle dialog shown when a single Office file is dropped or
- * pasted onto a writable online cloud Page. Offers direct editable block
- * insertion, linked sub-page creation, or keeping the original file attachment.
+ * Workspace-lifecycle dialog shown when a single Office document or PowerPoint
+ * presentation is dropped or pasted onto a writable online cloud Page.
+ *
+ * - Word/ODT/RTF documents offer direct editable block insertion, linked
+ *   sub-page creation, or keeping the original file attachment.
+ * - PowerPoint presentations (`.pptx`, `.potx`, `.ppsx`, `.ppt`, `.pot`, `.pps`)
+ *   offer importing as a linked editable presentation (Edgeless deck) or
+ *   keeping the original file attachment.
  */
 export function OfficeFileInsertDialog({
   file,
@@ -71,18 +82,26 @@ export function OfficeFileInsertDialog({
   const docs = useService(DocsService);
   const workbench = useService(WorkbenchService).workbench;
   const { jumpToPage } = useNavigateHelper();
-  const [selected, setSelected] = useState<InsertChoice>("insert");
+  const isPresentation = isSupportedPresentationFile(file);
+  const [selected, setSelected] = useState<InsertChoice>(
+    isPresentation ? "subpage" : "insert",
+  );
   const [busy, setBusy] = useState(false);
   const [password, setPassword] = useState("");
   const [errorReason, setErrorReason] = useState<DocxImportErrorReason | null>(
     null,
   );
+  const [pptxErrorReason, setPptxErrorReason] =
+    useState<PptxImportErrorReason | null>(null);
   const busyRef = useRef(false);
   const mountedRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
-  const formatBadge = officeFileFormatBadge(file.name, file.type);
+  const formatBadge = isPresentation
+    ? presentationFileFormatBadge(file.name, file.type)
+    : officeFileFormatBadge(file.name, file.type);
   const needsPassword =
-    errorReason === "password_required" || errorReason === "invalid_password";
+    !isPresentation &&
+    (errorReason === "password_required" || errorReason === "invalid_password");
 
   useEffect(() => {
     mountedRef.current = true;
@@ -107,10 +126,11 @@ export function OfficeFileInsertDialog({
     busyRef.current = true;
     setSelected(choice);
     setErrorReason(null);
+    setPptxErrorReason(null);
     setPassword("");
     setBusy(true);
     try {
-      if (choice === "insert") {
+      if (choice === "insert" && !isPresentation) {
         abortRef.current?.abort();
         const controller = new AbortController();
         abortRef.current = controller;
@@ -148,6 +168,54 @@ export function OfficeFileInsertDialog({
         }
         busyRef.current = false;
         close();
+        return;
+      }
+      if (choice === "subpage" && isPresentation) {
+        const existingAttempt = docs.pptxImport$?.value ?? null;
+        if (
+          existingAttempt?.status === "selecting" ||
+          existingAttempt?.status === "importing"
+        ) {
+          setPptxErrorReason("unavailable");
+          finishBusy();
+          return;
+        }
+        if (
+          existingAttempt?.status === "error" &&
+          existingAttempt.reason === "unknown"
+        ) {
+          setPptxErrorReason("unknown");
+          finishBusy();
+          return;
+        }
+        const priorAttemptId = existingAttempt?.attemptId;
+        const originPath = workbench.location$.value.pathname;
+        const result = await docs.importPptx(async () => file, originPath);
+        if (!result || result.attemptId === priorAttemptId) {
+          finishBusy();
+          return;
+        }
+        if (!mountedRef.current) {
+          if (result.status === "complete" || result.status === "error") {
+            showPptxImportNotification(docs, jumpToPage);
+          }
+          finishBusy();
+          return;
+        }
+        if (result.status === "error") {
+          setPptxErrorReason(result.reason);
+          showPptxImportNotification(docs, jumpToPage);
+          finishBusy();
+          return;
+        }
+        if (result.status === "complete") {
+          showPptxImportNotification(docs, jumpToPage);
+          onInsertLinkedSubPage(result.id);
+          busyRef.current = false;
+          close();
+          return;
+        }
+        finishBusy();
         return;
       }
       if (choice === "subpage") {
@@ -226,20 +294,27 @@ export function OfficeFileInsertDialog({
       busyRef.current = false;
       close();
     } catch {
-      if (mountedRef.current) setErrorReason("unknown");
+      if (mountedRef.current) {
+        if (isPresentation) setPptxErrorReason("unknown");
+        else setErrorReason("unknown");
+      }
       finishBusy();
     }
   };
 
+  const dialogTitle = isPresentation
+    ? t["com.myoxus.pptx.insert-dialog.title"]()
+    : t["com.myoxus.office.insert-dialog.title"]();
+
   return (
     <Modal
       open
-      title={t["com.myoxus.office.insert-dialog.title"]()}
+      title={dialogTitle}
       withoutCloseButton={busy}
       persistent={busy}
       contentOptions={{
         ["data-testid" as string]: "office-file-insert-dialog",
-        "aria-label": t["com.myoxus.office.insert-dialog.title"](),
+        "aria-label": dialogTitle,
       }}
       onOpenChange={(open: boolean) => {
         if (!open && !busy) {
@@ -263,28 +338,30 @@ export function OfficeFileInsertDialog({
           </Group>
         ) : (
           <Stack>
-            <SelectableCardRow
-              type="button"
-              data-testid="office-insert-choice-blocks"
-              selected={selected === "insert"}
-              onClick={() => void runChoice("insert")}
-            >
-              <Stack>
-                <Group justify="space-between" wrap="nowrap">
-                  <Title order={6}>
-                    {t["com.myoxus.office.insert-dialog.insert-here.title"]()}
-                  </Title>
-                  <Badge>
-                    {t["com.myoxus.office.insert-dialog.recommended"]()}
-                  </Badge>
-                </Group>
-                <MyoxusText tone="secondary" typographySlot="body-small">
-                  {t[
-                    "com.myoxus.office.insert-dialog.insert-here.description"
-                  ]()}
-                </MyoxusText>
-              </Stack>
-            </SelectableCardRow>
+            {!isPresentation ? (
+              <SelectableCardRow
+                type="button"
+                data-testid="office-insert-choice-blocks"
+                selected={selected === "insert"}
+                onClick={() => void runChoice("insert")}
+              >
+                <Stack>
+                  <Group justify="space-between" wrap="nowrap">
+                    <Title order={6}>
+                      {t["com.myoxus.office.insert-dialog.insert-here.title"]()}
+                    </Title>
+                    <Badge>
+                      {t["com.myoxus.office.insert-dialog.recommended"]()}
+                    </Badge>
+                  </Group>
+                  <MyoxusText tone="secondary" typographySlot="body-small">
+                    {t[
+                      "com.myoxus.office.insert-dialog.insert-here.description"
+                    ]()}
+                  </MyoxusText>
+                </Stack>
+              </SelectableCardRow>
+            ) : null}
 
             <SelectableCardRow
               type="button"
@@ -293,11 +370,28 @@ export function OfficeFileInsertDialog({
               onClick={() => void runChoice("subpage")}
             >
               <Stack>
-                <Title order={6}>
-                  {t["com.myoxus.office.insert-dialog.sub-page.title"]()}
-                </Title>
+                <Group justify="space-between" wrap="nowrap">
+                  <Title order={6}>
+                    {isPresentation
+                      ? t[
+                          "com.myoxus.pptx.insert-dialog.linked-presentation.title"
+                        ]()
+                      : t["com.myoxus.office.insert-dialog.sub-page.title"]()}
+                  </Title>
+                  {isPresentation ? (
+                    <Badge>
+                      {t["com.myoxus.office.insert-dialog.recommended"]()}
+                    </Badge>
+                  ) : null}
+                </Group>
                 <MyoxusText tone="secondary" typographySlot="body-small">
-                  {t["com.myoxus.office.insert-dialog.sub-page.description"]()}
+                  {isPresentation
+                    ? t[
+                        "com.myoxus.pptx.insert-dialog.linked-presentation.description"
+                      ]()
+                    : t[
+                        "com.myoxus.office.insert-dialog.sub-page.description"
+                      ]()}
                 </MyoxusText>
               </Stack>
             </SelectableCardRow>
@@ -321,6 +415,19 @@ export function OfficeFileInsertDialog({
             </SelectableCardRow>
           </Stack>
         )}
+
+        {pptxErrorReason ? (
+          <Notice
+            tone={pptxErrorReason === "unknown" ? "warning" : "error"}
+            title={
+              pptxErrorReason === "unknown"
+                ? t["com.myoxus.import.word.unknown-title"]()
+                : t["com.myoxus.import.status.failed.title"]()
+            }
+          >
+            {pptxImportErrorText(t, pptxErrorReason)}
+          </Notice>
+        ) : null}
 
         {errorReason ? (
           <Stack>

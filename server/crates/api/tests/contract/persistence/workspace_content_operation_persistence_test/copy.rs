@@ -162,18 +162,16 @@ fn copy_publication_is_atomic_private_and_idempotent() {
         "Zero rows".into(), None, InitialDatabaseViewKind::Table).await.expect("create real zero-row Database");
       let database_before = databases.import_export.export_workspace_content_snapshot(actor_id, empty_database.database.id)
         .await.expect("read original Database definition");
-      let introduction = doc.create_page_lifecycle(source_workspace_id, actor_id, Some("Unmapped introduction".into()), None)
-        .await.expect("native introduction outside copied folders").document;
       let root_presentation = overview_columns("status");
       configure_overview(&pool, source_workspace_id, WorkspaceOverviewSettingsPatch {
-        introduction: Some(Some(resource(source_workspace_id, WorkspaceContentResourceKind::Document, &introduction.external_id))),
         folder_ids: Some(Some(vec![folder_id.clone()])),
-        register_presentation: Some(Some(root_presentation)), ..Default::default()
+        register_presentation: Some(Some(root_presentation)),
+        ..Default::default()
       }).await;
-      let source_configured = configure_overview(&pool, source_workspace_id, WorkspaceOverviewSettingsPatch {
+      let mut source_configured = configure_overview(&pool, source_workspace_id, WorkspaceOverviewSettingsPatch {
         scope: OverviewSettingsScope::Folder(folder_id.clone()),
-        introduction: Some(Some(resource(source_workspace_id, WorkspaceContentResourceKind::Document, &introduction.external_id))),
-        register_presentation: Some(Some(overview_columns("version"))), ..Default::default()
+        register_presentation: Some(Some(overview_columns("version"))),
+        ..Default::default()
       }).await;
       let target_configured = configure_overview(&pool, target_workspace_id, WorkspaceOverviewSettingsPatch {
         folder_ids: Some(Some(vec![])), register_presentation: Some(Some(overview_columns("updatedAt"))), ..Default::default()
@@ -572,9 +570,9 @@ fn copy_publication_is_atomic_private_and_idempotent() {
           stale.preview_revision = Some(authorized.revision.clone());
           let (stale, _) = running_copy(&repository, stale, mappings.clone(), false).await;
           reconcile.reconcile(&stale).await.expect("stage currently accepted overview");
-          configure_overview(&pool, source_workspace_id, WorkspaceOverviewSettingsPatch {
+          source_configured = configure_overview(&pool, source_workspace_id, WorkspaceOverviewSettingsPatch {
             scope: OverviewSettingsScope::Folder(folder_id.clone()),
-            introduction: Some(source_configured.overview_settings.folders[&folder_id].introduction.clone()),
+            register_presentation: Some(Some(overview_columns("classification"))),
             ..Default::default()
           }).await;
           let rejected = service.publish(&stale, "copy-overview-stale").await.expect_err("a queue delay cannot absorb a later settings revision");
@@ -606,9 +604,7 @@ fn copy_publication_is_atomic_private_and_idempotent() {
           assert!(copied_child.children.is_empty());
           let target_workspace = workspace_store.get_workspace(target_workspace_id).await.unwrap().unwrap();
           let copied = target_workspace.overview_settings.folders.get(target.resource_id()).expect("copied folder settings");
-          assert_eq!(copied, source_configured.overview_settings.folders.get(&folder_id).unwrap(),
-            "an unmapped introduction keeps its real source address, without copying another document");
-          assert_eq!(target_workspace.overview_settings.introduction, target_configured.overview_settings.introduction);
+          assert_eq!(copied, source_configured.overview_settings.folders.get(&folder_id).unwrap());
           assert_eq!(target_workspace.overview_settings.folder_ids, target_configured.overview_settings.folder_ids);
           assert_eq!(target_workspace.overview_settings.register_presentation, target_configured.overview_settings.register_presentation,
             "Copy cannot overwrite the existing workspace defaults");
@@ -1439,6 +1435,306 @@ fn copy_publication_uses_confirmed_staging_after_source_changes() {
         .expect("delete Copy snapshot operation");
       helpers::cleanup_workspaces(&pool, &[source_workspace_id, target_workspace_id]).await;
       helpers::cleanup_users(&pool, &[actor_id]).await;
+    },
+  );
+}
+
+#[test]
+fn copy_folder_clones_bound_overview_document_and_projects_overview_doc_id() {
+  helpers::block_on_large_stack(
+    "copy_folder_clones_bound_overview_document_and_projects_overview_doc_id",
+    || async {
+      let (_app, pool, auth, api_state) = helpers::setup_app_with_state().await;
+      let (actor_id, _session) = helpers::seed_user(&pool, &auth, "xws_copy_ovw_actor").await;
+      let source_workspace_id = helpers::create_workspace(&pool, actor_id).await;
+      let target_workspace_id = helpers::create_workspace(&pool, actor_id).await;
+      use futures_util::FutureExt;
+      let outcome = std::panic::AssertUnwindSafe(async {
+        seed_organizer_root(&pool, source_workspace_id, actor_id).await;
+        seed_organizer_root(&pool, target_workspace_id, actor_id).await;
+
+        let doc = api_state.doc().clone();
+        let organizer = OrganizerService::new(doc.clone());
+        let folder_id = Uuid::new_v4().to_string();
+        organizer
+          .create_folder(
+            source_workspace_id,
+            CreateOrganizerFolder {
+              id: folder_id.clone(),
+              parent_id: None,
+              name: "Folder With Overview".into(),
+              index: None,
+            },
+          )
+          .await
+          .expect("create source folder");
+
+        let overview_lifecycle = api_state.workspace_overview_lifecycle_service().unwrap();
+        let (source_overview, _) = overview_lifecycle
+          .create_overview_document(actor_id, source_workspace_id, Some(&folder_id))
+          .await
+          .expect("create folder overview");
+        let source_overview_ext = source_overview.reference.resource_id().to_string();
+        let overview_yjs = yjs::markdown_to_yjs("Folder Overview", "Copied overview body").unwrap();
+        doc
+          .push_external_update_raw(
+            source_workspace_id,
+            myoxus_domain::document_key::DocumentKey::parse(&source_overview_ext).unwrap(),
+            overview_yjs.clone(),
+            myoxus_application::doc::DocSpaceKind::Workspace,
+          )
+          .await
+          .expect("write overview body");
+
+        let repository = Arc::new(PgWorkspaceContentOperationRepository::new(
+          pool.clone(),
+          crate::helpers::database_starter_catalog(),
+        ));
+        let storage_root = tempfile::tempdir().expect("temp storage");
+        let storage = Arc::new(StorageAdapter::new_fs(storage_root.path().to_str().unwrap()).expect("storage adapter"));
+        let publisher = Arc::new(PgWorkspaceContentCopyPublicationRepository::new(
+          pool.clone(),
+          storage.clone(),
+          crate::helpers::database_starter_catalog(),
+        ));
+        let permissions = Arc::new(PermissionService::new(auth.clone()));
+        let graph_source = PgWorkspaceContentGraphSource::new(pool.clone(), doc.clone());
+        let request = WorkspaceContentOperationRequest {
+          kind: WorkspaceContentOperationKind::Copy,
+          source_workspace_id,
+          target_workspace_id,
+          selection: WorkspaceContentOperationSelection::Resources {
+            resources: vec![resource(
+              source_workspace_id,
+              WorkspaceContentResourceKind::Folder,
+              &folder_id,
+            )],
+          },
+          copy_document_acl: false,
+          extract_workspace_name: None,
+          git_sync_choice: None,
+          link_entry_id: None,
+          link_parent_id: None,
+          link_index: None,
+        };
+        let draft_id = Uuid::new_v4();
+        let prepared = graph_source
+          .prepare(actor_id, draft_id, &request, Vec::new())
+          .await
+          .expect("prepare copy graph with folder overview");
+        let graph = WorkspaceContentGraphBuilder
+          .build(prepared.input)
+          .expect("build copy graph");
+        assert!(graph.blockers.is_empty(), "unexpected blockers: {:?}", graph.blockers);
+        let mappings: Vec<WorkspaceContentIdMapping> = graph.mappings.iter().map(|m| m.mapping.clone()).collect();
+        let overview_mapping = mappings
+          .iter()
+          .find(|m| {
+            m.source.kind() == WorkspaceContentResourceKind::Document && m.source.resource_id() == source_overview_ext
+          })
+          .expect("graph_source must discover folder overview as an OwnedDependency")
+          .clone();
+        let folder_mapping = mappings
+          .iter()
+          .find(|m| m.source.kind() == WorkspaceContentResourceKind::Folder && m.source.resource_id() == folder_id)
+          .expect("folder mapping")
+          .clone();
+
+        let authorized = WorkspaceContentAuthorizer::new(
+          permissions.clone(),
+          PgWorkspaceContentAuthorizationSource::new(pool.clone()),
+        )
+        .preflight(actor_id, graph, prepared.authorization_options)
+        .await
+        .expect("authorize copy");
+
+        let mut record = operation(
+          draft_id,
+          Uuid::new_v4(),
+          actor_id,
+          source_workspace_id,
+          target_workspace_id,
+          &"a".repeat(64),
+        );
+        record.preview_revision = Some(authorized.revision);
+        repository.create_or_get(record.clone()).await.unwrap();
+        store_operation_request(&repository, &record, &mappings, None).await;
+        let target_internal_id = Uuid::new_v5(
+          &record.id,
+          format!(
+            "document:{}:{}",
+            target_workspace_id,
+            overview_mapping.target.resource_id()
+          )
+          .as_bytes(),
+        );
+        let source_projection = api_state
+          .document_metadata_service()
+          .unwrap()
+          .get_projection_uncached(source_overview.doc_id, source_workspace_id)
+          .await
+          .unwrap();
+        let mut metadata_json = serde_json::to_value(source_projection).unwrap();
+        metadata_json["doc_id"] = serde_json::json!(target_internal_id);
+        metadata_json["workspace_id"] = serde_json::json!(target_workspace_id);
+        let plan = myoxus_application::workspace_content_operation::copy::prepare_native_reference_plan_with_resolver(
+          &overview_mapping.source,
+          &overview_yjs,
+          &mappings,
+          false,
+          |addr| async move { Ok(Some(addr)) },
+        )
+        .await
+        .unwrap();
+        let body = serde_json::to_vec(&serde_json::json!({
+          "schemaVersion": 3,
+          "referencePlan": plan,
+          "sourceHash": hex::encode(Sha256::digest(&overview_yjs)),
+          "sourceDocId": source_overview.doc_id,
+          "targetDocId": target_internal_id,
+          "title": "Folder Overview",
+          "yjsUpdateBase64": STANDARD.encode(&overview_yjs),
+          "metadata": metadata_json,
+          "tagIds": [],
+        }))
+        .unwrap();
+        let hash = hex::encode(Sha256::digest(&body));
+        let key = format!("workspace-content/{}/objects/{hash}", record.id);
+        storage
+          .write_blob(BlobWriteRequest {
+            key: key.clone(),
+            content_type: Some("application/json".into()),
+            body: Bytes::from(body.clone()),
+          })
+          .await
+          .unwrap();
+        let entry = WorkspaceContentStagingEntry::new(
+          record.id,
+          0,
+          overview_mapping.target.clone(),
+          key,
+          hash,
+          body.len() as i64,
+        )
+        .unwrap();
+        repository
+          .store_manifest(record.id, &record.manifest_hash, &mappings, &[entry])
+          .await
+          .unwrap();
+        for (from, to, owner_tag) in [
+          (
+            WorkspaceContentOperationStatus::Draft,
+            WorkspaceContentOperationStatus::Previewed,
+            None,
+          ),
+          (
+            WorkspaceContentOperationStatus::Previewed,
+            WorkspaceContentOperationStatus::Queued,
+            None,
+          ),
+          (
+            WorkspaceContentOperationStatus::Queued,
+            WorkspaceContentOperationStatus::Running,
+            Some("copy-ovw-test"),
+          ),
+        ] {
+          if from == WorkspaceContentOperationStatus::Previewed {
+            repository.store_execution_memberships(record.id, &[]).await.unwrap();
+          }
+          record = repository
+            .transition(record.id, from, to, None, owner_tag)
+            .await
+            .unwrap();
+        }
+
+        let reconcile_source = Arc::new(
+          myoxus_application::workspace_content_operation::reconcile::WorkspaceContentReconcileSourceService::new(
+            None, None, None,
+          ),
+        );
+        let service = WorkspaceContentCopyPublicationService::new(
+        repository.clone(),
+        repository.clone(),
+        reconcile_source,
+        storage.clone(),
+        publisher.clone(),
+      )
+      .with_organizer(
+        Arc::new(
+          myoxus_application::workspace_content_operation::organizer_stage::WorkspaceContentOrganizerStageExecutor::new(
+            repository.clone(),
+            repository.clone(),
+            doc.clone(),
+            permissions,
+            storage.clone(),
+            Arc::new(PgWorkspaceContentRedirectRepository::new(pool.clone(), doc.clone())),
+          ),
+        ),
+        Arc::new(
+          myoxus_application::workspace_content_operation::publication::WorkspaceContentOrganizerRevisionService::new(
+            doc.clone(),
+          ),
+        ),
+      );
+        let published = service
+          .publish(&record, "copy-ovw-test")
+          .await
+          .expect("publish copy with folder overview");
+        assert_eq!(published.status, WorkspaceContentOperationStatus::Succeeded);
+
+        // Verify target overview binding, doc_kind='overview', read-only `overviewDocId` projection, and no Organizer link.
+        let target_folder_id = folder_mapping.target.resource_id();
+        let target_overview_ext = overview_mapping.target.resource_id();
+        let copied_row = sqlx::query(
+          "SELECT d.id, d.doc_kind, d.external_id, wod.folder_id
+         FROM workspace_overview_documents wod
+         JOIN docs d ON d.id = wod.doc_id
+         WHERE wod.workspace_id = $1 AND wod.folder_id = $2 AND wod.folder_deleted_at IS NULL",
+        )
+        .bind(target_workspace_id)
+        .bind(target_folder_id)
+        .fetch_one(&pool)
+        .await
+        .expect("copied folder overview binding must exist in target workspace");
+        assert_eq!(copied_row.get::<String, _>("doc_kind"), "overview");
+        assert_eq!(copied_row.get::<String, _>("external_id"), target_overview_ext);
+
+        {
+          use myoxus_application::organizer::OrganizerDocumentPort;
+          use yrs::{Map, ReadTxn, Transact, Update, updates::decoder::Decode};
+          let target_org = doc.load_organizer_document(target_workspace_id).await.unwrap();
+          let org_doc = yrs::Doc::new();
+          org_doc
+            .transact_mut()
+            .apply_update(Update::decode_v1(&target_org).unwrap())
+            .unwrap();
+          let txn = org_doc.transact();
+          let projected_ovw = txn
+            .get_map(target_folder_id)
+            .expect("copied target folder row")
+            .get(&txn, "overviewDocId")
+            .map(|v| v.to_string(&txn));
+          assert_eq!(projected_ovw.as_deref(), Some(target_overview_ext));
+        }
+        let snapshot = organizer.snapshot(target_workspace_id).await.unwrap();
+        assert!(
+          snapshot.roots.iter().all(|n| n.children.is_empty()),
+          "copied overview document must never be linked as an Organizer entry"
+        );
+
+        sqlx::query("DELETE FROM workspace_content_operations WHERE id = $1")
+          .bind(record.id)
+          .execute(&pool)
+          .await
+          .unwrap();
+      })
+      .catch_unwind()
+      .await;
+      helpers::cleanup_workspaces(&pool, &[source_workspace_id, target_workspace_id]).await;
+      helpers::cleanup_users(&pool, &[actor_id]).await;
+      if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+      }
     },
   );
 }

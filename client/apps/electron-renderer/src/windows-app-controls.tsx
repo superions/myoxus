@@ -8,12 +8,12 @@ import {
   MinusIcon,
   SquareIcon,
 } from "@myoxus/icons/react";
-import { useService } from "@myoxus/infra";
+import { useLiveData, useService } from "@myoxus/infra";
 import {
   AppWindowControlButton,
   AppWindowControlsRoot,
 } from "@myoxus/ui-facade";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 
 export const WindowsAppControls = () => {
   const desktopApi = useService(DesktopApiService);
@@ -35,17 +35,8 @@ export const WindowsAppControls = () => {
     });
   }, [desktopApi.handler.ui]);
 
-  const [maximized, setMaximized] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
-
-  useEffect(() => {
-    return desktopApi.events.ui.onMaximized(setMaximized);
-  }, [desktopApi.events.ui]);
-
-  useEffect(() => {
-    return desktopApi.events.ui.onFullScreen(setFullscreen);
-  }, [desktopApi.events.ui]);
-
+  const maximized = useLiveData(desktopApi.maximized$);
+  const fullscreen = useLiveData(desktopApi.fullscreen$);
   const isExpanded = maximized || fullscreen;
 
   return (

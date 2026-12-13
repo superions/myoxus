@@ -24,6 +24,7 @@ craft-drawingml = { path = "../craft-libs/crates/drawingml" }
 craft-font-catalog = { path = "../craft-libs/crates/font-catalog", default-features = false }
 craft-metafile = { path = "../craft-libs/crates/metafile" }
 craft-opc = { path = "../craft-libs/crates/opc" }
+craft-ppt-binary = { path = "../craft-libs/crates/ppt-binary" }
 craft-pptx = { path = "../craft-libs/crates/pptx" }
 craft-text = { path = "../craft-libs/crates/text", default-features = false }
 craft-xml = { path = "../craft-libs/crates/xml" }

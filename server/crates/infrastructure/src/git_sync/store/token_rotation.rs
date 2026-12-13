@@ -12,7 +12,7 @@ use myoxus_application::git_sync::{
 };
 
 use super::SqlxGitSyncStore;
-use super::profiles::lock_credential_dependents;
+use super::credentials::lock_credential_dependents;
 use super::types::{is_https_repository, parse_token_rotation_provider, parse_token_rotation_state};
 
 pub(super) fn scrubbed_rotation_diagnosis(value: &str) -> String {

@@ -1,0 +1,24 @@
+[package]
+name = "gridcraft-xlsx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "GridCraft file formats: XLSX (SpreadsheetML) import/export"
+
+[lints]
+workspace = true
+
+[dependencies]
+gridcraft-core = { workspace = true }
+gridcraft-formula = { workspace = true }
+gridcraft-math = { workspace = true }
+gridcraft-model = { workspace = true }
+craft-drawingml = { workspace = true }
+craft-math = { workspace = true }
+craft-opc = { workspace = true }
+craft-xml = { workspace = true }
+craft-xlsx = { workspace = true }
+thiserror = { workspace = true }
+quick-xml = { workspace = true }
+zip = { workspace = true }
+sha2 = { workspace = true }

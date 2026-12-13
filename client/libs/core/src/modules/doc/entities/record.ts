@@ -5,7 +5,7 @@ import type { DocMeta } from "@virgultum/editor/store";
 import type { TagStore } from "../../tag/stores/tag";
 import type { DocProperties } from "../../db";
 import type { DocPropertiesStore } from "../stores/doc-properties";
-import type { DocsStore } from "../stores/docs";
+import type { DocsStore, ResolvedDocKind } from "../stores/docs";
 
 /**
  * # DocRecord
@@ -145,6 +145,11 @@ export class DocRecord extends Entity<{ id: string }> {
   journalDate$ = LiveData.from(
     this.docsStore.watchDocJournalDateSetting(this.id),
     undefined,
+  );
+
+  docKind$: LiveData<ResolvedDocKind> = LiveData.from(
+    this.docsStore.watchDocKind(this.id),
+    this.docsStore.resolveDocKind(this.id),
   );
 
   isTemplate$ = LiveData.from(

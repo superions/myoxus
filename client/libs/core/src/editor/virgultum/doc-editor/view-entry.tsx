@@ -181,6 +181,7 @@ function EditablePage(props: EditorProps) {
       page={page}
       readonly={Boolean(props.readonly || page.readonly || props.shared)}
       shared={props.shared}
+      contentOnly={props.contentOnly}
       content={content}
       refresh={refresh}
       journalDate={props.journalDate}
@@ -255,7 +256,7 @@ export function VirgultumEditor(props: EditorProps) {
   return (
     <Suspense fallback={<EditorLoading />}>
       {props.mode === "page" ? (
-        props.snapshot || props.contentOnly ? (
+        props.snapshot || (props.contentOnly && props.readonly) ? (
           <ReadonlyPage {...props} />
         ) : (
           <EditablePage key={props.page.id} {...props} />

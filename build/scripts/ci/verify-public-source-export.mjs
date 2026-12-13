@@ -866,13 +866,21 @@ function assertSelfTest() {
     buildCleanFixture();
     const thirdPartyReusePath = join(extractDir, "client", "REUSE.toml");
     const thirdPartyReuse = readFileSync(thirdPartyReusePath, "utf8");
-    const falseMyoxusReuse = thirdPartyReuse.replace(
-      /SPDX-FileCopyrightText\s*=\s*"2018 Google LLC"/,
-      'SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"',
+    // Third-party components change with the dependency graph. Mutate a
+    // current assignment without tying this fixture to a particular vendor.
+    const thirdParty = thirdPartyReuse
+      .split(/(?=^\[\[annotations\]\])/m)
+      .find((block) => /^X-Myoxus-Origin\s*=\s*"T1"/m.test(block));
+    if (!thirdParty) throw new Error("Missing third-party REUSE fixture");
+    const falseMyoxusReuse = thirdPartyReuse.replace(thirdParty, () =>
+      thirdParty.replace(
+        /^SPDX-FileCopyrightText\s*=\s*(?:\[[^\]]*\]|"[^"]*")/m,
+        'SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"',
+      ),
     );
     if (falseMyoxusReuse === thirdPartyReuse) {
       throw new Error(
-        "false-Myoxus-attribution fixture could not find Google copyright evidence",
+        "false-Myoxus-attribution fixture could not find third-party copyright evidence",
       );
     }
     writeFileSync(thirdPartyReusePath, falseMyoxusReuse);

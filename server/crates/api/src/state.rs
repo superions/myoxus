@@ -49,7 +49,7 @@ use myoxus_application::template_registry::TemplateRegistryService;
 use myoxus_application::workspace::{WorkspaceService, WorkspaceSettingsInvalidation, WorkspaceSettingsService};
 use myoxus_application::workspace_automation::WorkspaceAutomationService;
 use myoxus_application::workspace_content_operation::coordination::WorkspaceContentClusterCoordinator;
-use myoxus_application::workspace_export::ObsidianVaultExportService;
+use myoxus_application::workspace_export::{ObsidianVaultExportService, OkfBundleExportService};
 use myoxus_application::workspace_import::WorkspaceImportService;
 use myoxus_application::workspace_tags::WorkspaceTagService;
 use myoxus_domain::repositories::{CopilotEmbeddingRepository, SearchRepository};
@@ -253,6 +253,8 @@ pub struct ServiceRegistry {
   pub(crate) workspace_import_service: Option<Arc<WorkspaceImportService>>,
   /// Server-owned Obsidian vault projection used by every download caller.
   pub(crate) workspace_export_service: Option<Arc<ObsidianVaultExportService>>,
+  /// Server-owned OKF v0.3 bundle export & preview service.
+  pub(crate) okf_bundle_export_service: Option<Arc<OkfBundleExportService>>,
   /// Server-authoritative workspace tag catalog shared by document metadata
   /// and Database tag cells.
   pub(crate) workspace_tag_service: Option<Arc<WorkspaceTagService>>,
@@ -534,6 +536,13 @@ impl PublicRepository for PanicPublicRepository {
     panic!("PanicPublicRepository: list_public_workspace_docs called without a configured publication repository")
   }
 
+  async fn list_public_workspace_overviews(
+    &self,
+    _workspace_id: uuid::Uuid,
+  ) -> myoxus_application::public::PublicResult<Vec<myoxus_application::public::PublicWorkspaceOverview>> {
+    panic!("PanicPublicRepository: list_public_workspace_overviews called without a configured publication repository")
+  }
+
   async fn invalidate_document(
     &self,
     _workspace_id: uuid::Uuid,
@@ -722,6 +731,7 @@ impl ApiState {
         database_activity_recorder: None,
         workspace_import_service: None,
         workspace_export_service: None,
+        okf_bundle_export_service: None,
         workspace_tag_service: None,
         workspace_automation_service: None,
         document_graph_service: None,
@@ -937,6 +947,7 @@ impl ApiState {
         database_activity_recorder: None,
         workspace_import_service: None,
         workspace_export_service: None,
+        okf_bundle_export_service: None,
         workspace_tag_service: None,
         workspace_automation_service: None,
         document_graph_service: None,
@@ -1294,19 +1305,48 @@ impl ApiState {
       Arc::new(self.clone()),
       self.public_repository(),
       self.doc().clone(),
-      self.document_metadata_policy_service(),
     )
   }
 
   /// Public and authenticated adapters share the native operation-local reader.
   pub fn workspace_overview_service(&self) -> Option<myoxus_application::workspace_overview::WorkspaceOverviewService> {
+    let pool = self.metrics_pool()?;
     Some(myoxus_application::workspace_overview::WorkspaceOverviewService::new(
       self.workspace().clone(),
       self.doc().clone(),
       self.document_metadata_policy_service()?,
       self.workspace_tag_service()?,
       self.auth().clone(),
+      Arc::new(myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(pool)),
       self.html_catalog(),
+    ))
+  }
+
+  /// Authoritative lifecycle owner for exclusive `doc_kind = 'overview'`
+  /// documents and atomic cascading folder deletion.
+  pub fn workspace_overview_lifecycle_service(
+    &self,
+  ) -> Option<myoxus_application::workspace_overview::WorkspaceOverviewLifecycleService> {
+    let pool = self.metrics_pool()?;
+    Some(
+      myoxus_application::workspace_overview::WorkspaceOverviewLifecycleService::new(
+        self.permission_service(),
+        self.doc().clone(),
+        Arc::new(myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(pool)),
+        Some(self.public_repository()),
+        self.config.public_publishing.enabled && self.config.public_publishing.dynamic_routes_enabled,
+      ),
+    )
+  }
+
+  /// Idempotent background reconciler for offline/CRDT folder deletions,
+  /// resurrections, and retention-expired overview purges.
+  pub fn overview_reconciler_service(
+    &self,
+  ) -> Option<myoxus_application::workspace_overview::OverviewReconcilerService> {
+    let pool = self.metrics_pool()?;
+    Some(myoxus_application::workspace_overview::OverviewReconcilerService::new(
+      Arc::new(myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(pool)),
     ))
   }
 
@@ -1994,6 +2034,15 @@ impl ApiState {
 
   pub fn workspace_export_service(&self) -> Option<Arc<ObsidianVaultExportService>> {
     self.services.workspace_export_service.clone()
+  }
+
+  pub fn with_okf_bundle_export_service(mut self, service: Arc<OkfBundleExportService>) -> Self {
+    self.services.okf_bundle_export_service = Some(service);
+    self
+  }
+
+  pub fn okf_bundle_export_service(&self) -> Option<Arc<OkfBundleExportService>> {
+    self.services.okf_bundle_export_service.clone()
   }
 
   pub fn with_workspace_tag_service(mut self, service: Arc<WorkspaceTagService>) -> Self {

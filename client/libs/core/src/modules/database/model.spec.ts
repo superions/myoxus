@@ -751,6 +751,7 @@ function row(
       contentDocument: {
         documentId: `doc-${id}`,
         externalId: `doc-${id}`,
+        owned: false,
         workspaceId: null,
         state: DatabaseRowContentDocumentState.Available,
         title: `${title} content`,

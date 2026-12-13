@@ -47,6 +47,22 @@ async function openMenuLink(url: string) {
 const MENUITEM_NEW_PAGE = "myoxus:new-page";
 
 export function createApplicationMenu() {
+  let menu = buildApplicationMenu();
+  const refreshLanguage = () => {
+    menu = buildApplicationMenu();
+  };
+  I18n.on("languageChanged", refreshLanguage);
+  const unsubscribe = onTabViewsMetaChanged(() =>
+    refreshDocumentVersionMenuState(menu),
+  );
+  beforeAppQuit(() => {
+    unsubscribe();
+    I18n.off("languageChanged", refreshLanguage);
+  });
+  return menu;
+}
+
+function buildApplicationMenu() {
   const isMac = isMacOS();
   const availability = getUpdaterState().availability;
   const externalMacosInstall =
@@ -75,7 +91,7 @@ export function createApplicationMenu() {
             label: app.name,
             submenu: [
               {
-                label: `About ${app.getName()}`,
+                label: I18n["com.myoxus.aboutMyoxus.title"](),
                 click: async () => {
                   await showMainWindow();
                   applicationMenuSubjects.openInSettingModal$.next({
@@ -97,11 +113,11 @@ export function createApplicationMenu() {
       : []),
     // { role: 'fileMenu' }
     {
-      label: "File",
+      label: I18n["com.myoxus.desktop.menu.file"](),
       submenu: [
         {
           id: MENUITEM_NEW_PAGE,
-          label: "New Doc",
+          label: I18n["com.myoxus.new.page-mode"](),
           accelerator: isMac ? "Cmd+N" : "Ctrl+N",
           click: async () => {
             await initAndShowMainWindow();
@@ -114,7 +130,7 @@ export function createApplicationMenu() {
     },
     // { role: 'editMenu' }
     {
-      label: "Edit",
+      label: I18n["Edit"](),
       submenu: [
         ...(["undo", "redo"] as const).map((action) => ({
           label:
@@ -151,7 +167,7 @@ export function createApplicationMenu() {
               { role: "selectAll" },
               { type: "separator" },
               {
-                label: "Speech",
+                label: I18n["com.myoxus.desktop.menu.speech"](),
                 submenu: [{ role: "startSpeaking" }, { role: "stopSpeaking" }],
               },
             ]
@@ -160,10 +176,10 @@ export function createApplicationMenu() {
     },
     // { role: 'viewMenu' }
     {
-      label: "View",
+      label: I18n["com.myoxus.desktop.menu.view"](),
       submenu: [
         {
-          label: "Reload",
+          label: I18n["com.myoxus.editor.toolbar.reload"](),
           accelerator: "CommandOrControl+R",
           click() {
             reloadView().catch(console.error);
@@ -173,7 +189,7 @@ export function createApplicationMenu() {
           role: "windowMenu",
         },
         {
-          label: "Open devtools",
+          label: I18n["com.myoxus.desktop.menu.devtools"](),
           accelerator: isMac ? "Cmd+Option+I" : "Ctrl+Shift+I",
           click: () => {
             const workerContents = Array.from(
@@ -190,7 +206,10 @@ export function createApplicationMenu() {
                 view[0],
               );
               return [
-                view[0] + (isActive ? " (active)" : ""),
+                view[0] +
+                  (isActive
+                    ? " (" + I18n["com.myoxus.common.active"]() + ")"
+                    : ""),
                 view[1].webContents,
               ] as const;
             });
@@ -203,9 +222,9 @@ export function createApplicationMenu() {
               });
 
             const allWebContents = [
-              ["tabs", tabs],
-              ["workers", workerContents],
-              ["popups", popups],
+              [I18n["com.myoxus.desktop.menu.tabs"](), tabs],
+              [I18n["com.myoxus.desktop.menu.workers"](), workerContents],
+              [I18n["com.myoxus.desktop.menu.popups"](), popups],
             ] as const;
 
             Menu.buildFromTemplate(
@@ -240,7 +259,7 @@ export function createApplicationMenu() {
         { role: "togglefullscreen" },
         { type: "separator" },
         {
-          label: "New tab",
+          label: I18n["com.myoxus.multi-tab.new-tab"](),
           accelerator: "CommandOrControl+T",
           click() {
             logger.info("New tab with shortcut");
@@ -248,7 +267,7 @@ export function createApplicationMenu() {
           },
         },
         {
-          label: "Close view",
+          label: I18n["com.myoxus.multi-tab.close-view"](),
           accelerator: "CommandOrControl+W",
           click() {
             logger.info("Close view with shortcut");
@@ -257,7 +276,7 @@ export function createApplicationMenu() {
           },
         },
         {
-          label: "Undo close tab",
+          label: I18n["com.myoxus.multi-tab.reopen"](),
           accelerator: "CommandOrControl+Shift+T",
           click() {
             logger.info("Undo close tab with shortcut");
@@ -271,28 +290,30 @@ export function createApplicationMenu() {
           };
           return {
             acceleratorWorksWhenHidden: true,
-            label: `Switch to tab ${n}`,
+            label: I18n["com.myoxus.multi-tab.switch-to"]({
+              number: String(n),
+            }),
             accelerator: shortcut,
             click: listener,
             visible: false,
           };
         }),
         {
-          label: "Switch to next tab",
+          label: I18n["com.myoxus.multi-tab.next"](),
           accelerator: "Control+Tab",
           click: () => {
             switchToNextTab();
           },
         },
         {
-          label: "Switch to previous tab",
+          label: I18n["com.myoxus.multi-tab.previous"](),
           accelerator: "Control+Shift+Tab",
           click: () => {
             switchToPreviousTab();
           },
         },
         {
-          label: "Switch to next tab (mac 2)",
+          label: I18n["com.myoxus.multi-tab.next"](),
           accelerator: "Alt+Command+]",
           visible: false,
           click: () => {
@@ -300,7 +321,7 @@ export function createApplicationMenu() {
           },
         },
         {
-          label: "Switch to previous tab (mac 2)",
+          label: I18n["com.myoxus.multi-tab.previous"](),
           accelerator: "Alt+Command+[",
           visible: false,
           click: () => {
@@ -313,13 +334,14 @@ export function createApplicationMenu() {
       role: "help",
       submenu: [
         {
-          label: "Learn More",
+          label:
+            I18n["com.myoxus.integration.calendar.caldav.hint.learn-more"](),
           click: async () => {
             await openMenuLink(PUBLIC_PROJECT_URLS.repository);
           },
         },
         {
-          label: "Open log file",
+          label: I18n["com.myoxus.desktop.menu.log"](),
           click: async () => {
             await revealLogFile();
           },
@@ -338,7 +360,7 @@ export function createApplicationMenu() {
           },
         },
         {
-          label: "Documentation",
+          label: I18n["com.myoxus.editor.bpmn.documentation"](),
           click: async () => {
             await openMenuLink(PUBLIC_PROJECT_URLS.documentation);
           },
@@ -353,10 +375,6 @@ export function createApplicationMenu() {
   const menu = Menu.buildFromTemplate(template);
   Menu.setApplicationMenu(menu);
   refreshDocumentVersionMenuState(menu);
-  const unsubscribeDocumentVersionMenu = onTabViewsMetaChanged(() => {
-    refreshDocumentVersionMenuState(menu);
-  });
-  beforeAppQuit(unsubscribeDocumentVersionMenu);
 
   return menu;
 }

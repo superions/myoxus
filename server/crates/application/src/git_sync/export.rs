@@ -8,12 +8,13 @@
 use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 use thiserror::Error;
 use tracing::{instrument, trace};
 use uuid::Uuid;
 
 pub use myoxus_domain::git_sync::LEGACY_GIT_SYNC_MANIFEST_PATH as GIT_SYNC_MANIFEST_PATH;
-use myoxus_domain::git_sync::{GitSyncProfile, GitSyncScopeExclusion, RepoPath};
+use myoxus_domain::git_sync::{GitSyncProfile, GitSyncScopeExclusion, GitSyncSourceFormat, RepoPath};
 
 use crate::workspace_path::{PathPlanItem, WorkspacePathPlanError, plan_workspace_paths};
 
@@ -305,8 +306,37 @@ pub fn title_to_slug(title: &str) -> String {
 pub struct PathPlanDocument {
   pub doc_id: Uuid,
   pub title: String,
+  pub folder_ids: Vec<String>,
   pub folder_names: Vec<String>,
   pub existing_repo_path: Option<String>,
+  /// Document codec format controlling the planned filename extension
+  /// (`.md`, `.docx`, `.odt`, `.pptx`, or preserved original extension for
+  /// `BinaryDocument`).
+  pub source_format: GitSyncSourceFormat,
+}
+
+/// Resolve the planned lowercase filename extension for a document binding.
+///
+/// - `Markdown`, `Docx`, `Odt`, and `Pptx` always use their canonical extension.
+/// - `BinaryDocument` preserves the sanitized original extension from
+///   `existing_repo_path` (or `None` when the original file had no extension).
+pub fn target_extension_for_document(
+  source_format: GitSyncSourceFormat,
+  existing_repo_path: Option<&str>,
+) -> Option<String> {
+  if let Some(fixed) = super::format_codec::default_extension_for_source_format(source_format) {
+    return Some(fixed.to_string());
+  }
+  let basename = existing_repo_path?.rsplit('/').next()?.trim();
+  let (stem, ext) = basename.rsplit_once('.')?;
+  if stem.is_empty()
+    || ext.is_empty()
+    || ext.len() > 24
+    || !ext.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+  {
+    return None;
+  }
+  Some(ext.to_ascii_lowercase())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -345,13 +375,116 @@ pub fn asset_repo_path(root_path: &str, key: &str, mime: &str) -> Result<String,
   })
 }
 
-fn candidate_path(root: &str, folder_names: &[String], title: &str) -> String {
-  let mut segments = Vec::with_capacity(folder_names.len() + 1);
+/// Allocate an outbound `assets/` path for a newly admitted referenced asset,
+/// preserving a readable, collision-safe deterministic slug when the asset
+/// carries an attachment filename (`prop:name`) and falling back to a safe
+/// non-`.md` asset path otherwise.
+///
+/// Extensions parsed from `prop:name` are accepted ONLY when they match a
+/// non-`.md` extension known for `mime` (preventing MIME policy bypasses from
+/// crafted attachment names and Run-2 extension loss on version-dotted names
+/// such as `"Budget 2026.04"`). Never allocates a `.md` path.
+pub fn attachment_asset_repo_path(
+  root_path: &str,
+  key: &str,
+  mime: &str,
+  preferred_name: Option<&str>,
+  occupied_folded: &std::collections::HashSet<String>,
+) -> Result<String, PathPlanError> {
+  let root = normalized_root(root_path)?;
+  let allowed_exts: Vec<&str> = mime_guess::get_mime_extensions_str(mime)
+    .map(|exts| {
+      exts
+        .iter()
+        .copied()
+        .filter(|ext| !ext.eq_ignore_ascii_case("md"))
+        .collect()
+    })
+    .unwrap_or_default();
+  let default_ext = allowed_exts.first().copied().unwrap_or("bin").to_ascii_lowercase();
+  let safe_fallback = || -> Result<String, PathPlanError> {
+    let base = asset_repo_path(root_path, key, mime)?;
+    if base.to_ascii_lowercase().ends_with(".md") {
+      let without_ext = &base[..base.len() - 3];
+      let replaced = format!("{without_ext}.{default_ext}");
+      RepoPath::new(replaced.clone()).map_err(PathPlanError::InvalidRoot)?;
+      return Ok(replaced);
+    }
+    Ok(base)
+  };
+  let Some(raw_name) = preferred_name.map(str::trim).filter(|name| !name.is_empty()) else {
+    return safe_fallback();
+  };
+  let basename = raw_name.rsplit(['/', '\\']).next().map(str::trim).unwrap_or_default();
+  if basename.is_empty() {
+    return safe_fallback();
+  }
+  let (raw_stem, ext) = match basename.rsplit_once('.') {
+    Some((stem, candidate_ext))
+      if !stem.trim().is_empty()
+        && allowed_exts
+          .iter()
+          .any(|allowed| allowed.eq_ignore_ascii_case(candidate_ext)) =>
+    {
+      (stem, candidate_ext.to_ascii_lowercase())
+    }
+    _ => (basename, default_ext.clone()),
+  };
+  let mut slug = title_to_slug(raw_stem);
+  if slug.len() > 80 {
+    let mut end = 80;
+    while end > 0 && !slug.is_char_boundary(end) {
+      end -= 1;
+    }
+    slug.truncate(end);
+    slug = slug.trim_end_matches('-').to_string();
+    if slug.is_empty() {
+      slug = "attachment".to_string();
+    }
+  }
+  let format_path = |stem: &str| {
+    let rel = format!("assets/{stem}.{ext}");
+    if root.is_empty() { rel } else { format!("{root}/{rel}") }
+  };
+  let collides = |candidate: &str| {
+    let folded = candidate.to_lowercase();
+    occupied_folded.iter().any(|other| {
+      *other == folded || other.starts_with(&format!("{folded}/")) || folded.starts_with(&format!("{other}/"))
+    })
+  };
+  let primary = format_path(&slug);
+  if !collides(&primary) && RepoPath::new(primary.clone()).is_ok() {
+    return Ok(primary);
+  }
+  let key_hash = hex::encode(sha2::Sha256::digest(key.as_bytes()));
+  let suffixed = format_path(&format!("{slug}-{}", &key_hash[..8]));
+  if !collides(&suffixed) && RepoPath::new(suffixed.clone()).is_ok() {
+    return Ok(suffixed);
+  }
+  safe_fallback()
+}
+
+fn candidate_path(
+  root: &str,
+  folder_ids: &[String],
+  folder_names: &[String],
+  folder_repo_dirs: &HashMap<String, String>,
+  title: &str,
+  source_format: GitSyncSourceFormat,
+  existing_repo_path: Option<&str>,
+) -> String {
+  let dir_segments = super::hierarchy::resolve_folder_directory_segments(folder_ids, folder_names, folder_repo_dirs);
+  let mut segments = Vec::with_capacity(dir_segments.len() + 2);
   if !root.is_empty() {
     segments.push(root.to_string());
   }
-  segments.extend(folder_names.iter().map(|name| title_to_slug(name)));
-  segments.push(format!("{}.md", title_to_slug(title)));
+  segments.extend(dir_segments);
+  let slug = title_to_slug(title);
+  let filename = match target_extension_for_document(source_format, existing_repo_path) {
+    Some(ext) if !ext.is_empty() => format!("{slug}.{ext}"),
+    _ => slug,
+  };
+  segments.push(filename);
   segments.join("/")
 }
 
@@ -365,12 +498,31 @@ pub fn plan_document_paths(
   documents: &[PathPlanDocument],
   occupied_paths: &BTreeMap<String, String>,
 ) -> Result<Vec<PlannedDocumentPath>, PathPlanError> {
+  plan_document_paths_with_folder_dirs(root_path, documents, &HashMap::new(), occupied_paths)
+}
+
+/// Plan every outbound document path while preserving established Git directory
+/// spellings (`GitSyncManifestFolder.repo_dir`) for imported Organizer folders.
+pub fn plan_document_paths_with_folder_dirs(
+  root_path: &str,
+  documents: &[PathPlanDocument],
+  folder_repo_dirs: &HashMap<String, String>,
+  occupied_paths: &BTreeMap<String, String>,
+) -> Result<Vec<PlannedDocumentPath>, PathPlanError> {
   let root = normalized_root(root_path)?;
   let items = documents
     .iter()
     .map(|document| PathPlanItem {
       id: document.doc_id,
-      preferred_path: candidate_path(&root, &document.folder_names, &document.title),
+      preferred_path: candidate_path(
+        &root,
+        &document.folder_ids,
+        &document.folder_names,
+        folder_repo_dirs,
+        &document.title,
+        document.source_format,
+        document.existing_repo_path.as_deref(),
+      ),
       existing_path: document.existing_repo_path.clone(),
     })
     .collect::<Vec<_>>();
@@ -411,6 +563,10 @@ pub struct GitSyncManifestFolder {
   pub name: String,
   pub organizer_path: Vec<String>,
   pub path: Vec<String>,
+  /// Preserved Git directory spelling relative to `profile.root_path`
+  /// (e.g. `"Team/Backend"`), preventing mixed-case folder splits on outbound sync.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub repo_dir: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub overview: Option<GitSyncManifestOverview>,
 }
@@ -433,6 +589,11 @@ pub struct GitSyncManifestDocument {
   pub repo_path: String,
   pub title: String,
   pub content_hash: String,
+  /// Persisted non-Markdown source format (`docx`, `odt`, `pptx`,
+  /// `binary_document`). Omitted for ordinary Markdown documents to preserve
+  /// backward-compatible manifest JSON.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub source_format: Option<GitSyncSourceFormat>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -722,14 +883,18 @@ mod tests {
       PathPlanDocument {
         doc_id: second_id,
         title: "Runbook".into(),
+        folder_ids: vec![],
         folder_names: vec!["One".into(), "Two".into(), "Three".into(), "Four".into(), "Five".into()],
         existing_repo_path: None,
+        source_format: GitSyncSourceFormat::Markdown,
       },
       PathPlanDocument {
         doc_id: first_id,
         title: "Runbook".into(),
+        folder_ids: vec![],
         folder_names: vec!["One".into(), "Two".into(), "Three".into(), "Four".into(), "Five".into()],
         existing_repo_path: None,
+        source_format: GitSyncSourceFormat::Markdown,
       },
     ];
     let first = plan_document_paths("content/", &documents, &BTreeMap::new()).unwrap();
@@ -757,14 +922,18 @@ mod tests {
         PathPlanDocument {
           doc_id: newcomer_id,
           title: "Same".into(),
+          folder_ids: vec![],
           folder_names: vec![],
           existing_repo_path: None,
+          source_format: GitSyncSourceFormat::Markdown,
         },
         PathPlanDocument {
           doc_id: established_id,
           title: "Same".into(),
+          folder_ids: vec![],
           folder_names: vec![],
           existing_repo_path: Some("content/same.md".into()),
+          source_format: GitSyncSourceFormat::Markdown,
         },
       ],
       &BTreeMap::new(),
@@ -787,8 +956,10 @@ mod tests {
       &[PathPlanDocument {
         doc_id,
         title: "Test".into(),
+        folder_ids: vec![],
         folder_names: vec![],
         existing_repo_path: None,
+        source_format: GitSyncSourceFormat::Markdown,
       }],
       &occupied,
     )
@@ -802,6 +973,7 @@ mod tests {
       name: name.into(),
       organizer_path: vec![id.into()],
       path: vec![name.into()],
+      repo_dir: None,
       overview: None,
     };
     let projection = OrganizerProjection {
@@ -999,6 +1171,7 @@ mod tests {
         name: "Folder".into(),
         organizer_path: vec!["folder".into()],
         path: vec!["Folder".into()],
+        repo_dir: None,
         overview: None,
       }],
       vec![GitSyncManifestDocument {
@@ -1008,6 +1181,7 @@ mod tests {
         repo_path: "content/doc.md".into(),
         title: "Private admitted document".into(),
         content_hash: "body-hash".into(),
+        source_format: None,
       }],
     );
     let original = manifest.to_json().unwrap();
@@ -1067,5 +1241,108 @@ mod tests {
     let yaml = fm.to_yaml();
     let parsed = ExportFrontmatter::from_yaml(&yaml).expect("should parse title with backslash");
     assert_eq!(parsed.title, fm.title, "backslash in title must roundtrip");
+  }
+
+  #[test]
+  fn path_plan_preserves_imported_mixed_case_repo_dir_until_folder_renamed() {
+    let doc_id = Uuid::new_v4();
+    let stored = HashMap::from([
+      ("f-team".to_string(), "Team".to_string()),
+      ("f-sub".to_string(), "Team/Backend".to_string()),
+    ]);
+    let planned = plan_document_paths_with_folder_dirs(
+      "content",
+      &[PathPlanDocument {
+        doc_id,
+        title: "Notes".into(),
+        folder_ids: vec!["f-team".into(), "f-sub".into()],
+        folder_names: vec!["Team".into(), "Backend".into()],
+        existing_repo_path: None,
+        source_format: GitSyncSourceFormat::Markdown,
+      }],
+      &stored,
+      &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(planned[0].repo_path.as_str(), "content/Team/Backend/notes.md");
+
+    // Renaming Organizer folder "Team" -> "Platform" retires the stale repo_dir segment.
+    let renamed = plan_document_paths_with_folder_dirs(
+      "content",
+      &[PathPlanDocument {
+        doc_id,
+        title: "Notes".into(),
+        folder_ids: vec!["f-team".into(), "f-sub".into()],
+        folder_names: vec!["Platform".into(), "Backend".into()],
+        existing_repo_path: None,
+        source_format: GitSyncSourceFormat::Markdown,
+      }],
+      &stored,
+      &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(renamed[0].repo_path.as_str(), "content/platform/Backend/notes.md");
+  }
+
+  #[test]
+  fn attachment_asset_repo_path_preserves_readable_slug_and_rejects_md_or_traversal() {
+    let mut occupied = std::collections::HashSet::new();
+    let first = attachment_asset_repo_path(
+      "content",
+      "blob-key-1",
+      "application/pdf",
+      Some("Quarterly Report 2026.PDF"),
+      &occupied,
+    )
+    .unwrap();
+    assert_eq!(first, "content/assets/quarterly-report-2026.pdf");
+
+    occupied.insert(first.to_lowercase());
+    let second = attachment_asset_repo_path(
+      "content",
+      "blob-key-2",
+      "application/pdf",
+      Some("Quarterly Report 2026.pdf"),
+      &occupied,
+    )
+    .unwrap();
+    assert!(second.starts_with("content/assets/quarterly-report-2026-"));
+    assert!(second.ends_with(".pdf"));
+    assert_ne!(second, first);
+
+    let sanitized = attachment_asset_repo_path(
+      "content",
+      "blob-key-3",
+      "application/pdf",
+      Some("../../evil.md"),
+      &occupied,
+    )
+    .unwrap();
+    assert!(sanitized.starts_with("content/assets/"));
+    assert!(sanitized.ends_with(".pdf"));
+    assert!(!sanitized.contains(".."));
+
+    // Crafted extension cannot override MIME (no MIME policy bypass).
+    let html_as_txt =
+      attachment_asset_repo_path("content", "blob-key-4", "text/html", Some("notes.txt"), &occupied).unwrap();
+    assert!(
+      html_as_txt.ends_with(".html") || html_as_txt.ends_with(".htm"),
+      "text/html named notes.txt must retain HTML extension: {html_as_txt}"
+    );
+
+    // Version-dotted name keeps MIME-derived `.csv` extension (no Run-2 loss).
+    let versioned_csv =
+      attachment_asset_repo_path("content", "blob-key-5", "text/csv", Some("Budget 2026.04"), &occupied).unwrap();
+    assert!(
+      versioned_csv.ends_with(".csv"),
+      "text/csv named Budget 2026.04 must retain .csv: {versioned_csv}"
+    );
+
+    // `text/markdown` fallback must never emit `.md`.
+    let md_fallback = attachment_asset_repo_path("content", "blob-key-6", "text/markdown", None, &occupied).unwrap();
+    assert!(
+      !md_fallback.to_ascii_lowercase().ends_with(".md"),
+      "fallback must never emit .md: {md_fallback}"
+    );
   }
 }

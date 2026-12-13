@@ -4,11 +4,13 @@
 use myoxus_application::git_sync::backend::GitAuth;
 use myoxus_domain::git_sync::AuthMethod;
 use myoxus_infrastructure::crypto;
+use tracing::instrument;
 use uuid::Uuid;
 
 use super::error::SyncError;
 
 /// Decrypt credential data and parse the JSON payload.
+#[instrument(skip_all)]
 pub fn decrypt(crypto_key: &str, encrypted: &[u8]) -> Result<serde_json::Value, SyncError> {
   let plaintext = crypto::decrypt(crypto_key, encrypted).map_err(|e| SyncError::Permanent {
     message: format!("credential decryption failed: {e}"),
@@ -24,18 +26,16 @@ pub fn decrypt(crypto_key: &str, encrypted: &[u8]) -> Result<serde_json::Value, 
 
 /// Build a `GitAuth` from a profile's auth method and decrypted credential JSON.
 ///
-/// ROB-25: Returns `Permanent { phase: "build_auth" }` when a required
-/// credential field is missing or empty, instead of silently building a
-/// `GitAuth` with empty credentials and letting the push fail with a
-/// generic auth error far downstream. This surfaces misconfigured
-/// profiles at sync-start time with a precise message ("missing field
-/// `token` for HttpsToken auth") rather than as a confusing `git fetch:
-/// authentication required` later in the pipeline.
+/// Returns `Permanent { phase: "build_auth" }` when a required credential
+/// field is missing or empty, instead of silently building a `GitAuth` with
+/// empty credentials and letting the push fail with a generic auth error far
+/// downstream.
 ///
 /// Username defaulting:
 /// * `HttpsToken` defaults `username` to `"x-access-token"` when absent
 ///   (GitHub convention; GitLab accepts it too via OAuth bridge).
 /// * `HttpsPassword` requires both `username` and `password`.
+#[instrument(skip_all, fields(profile_id = %profile_id, auth_method = ?auth_method))]
 pub fn build_auth(profile_id: Uuid, auth_method: AuthMethod, cred: &serde_json::Value) -> Result<GitAuth, SyncError> {
   fn required_str<'a>(
     cred: &'a serde_json::Value,
@@ -129,7 +129,7 @@ mod tests {
 
   #[test]
   fn https_token_defaults_username_when_empty_string() {
-    // ROB-25: explicit empty string for username should still trigger
+    // Explicit empty string for username should still trigger
     // the GitHub default — a bot username of "" is never useful.
     let cred = json!({ "username": "", "token": "ghp_xxx" });
     let auth = build_auth(pid(), AuthMethod::HttpsToken, &cred).unwrap();

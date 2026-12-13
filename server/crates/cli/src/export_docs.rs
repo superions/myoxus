@@ -8,12 +8,12 @@ use anyhow::Context;
 use clap::{Args, ValueEnum};
 use myoxus_application::git_sync::export::{
   ExportFrontmatter, GIT_SYNC_MANIFEST_PATH, GitSyncManifest, GitSyncManifestDocument, PathPlanDocument,
-  compose_markdown_file, paths_by_document, plan_document_paths,
+  compose_markdown_file, paths_by_document,
 };
 use myoxus_application::git_sync::projection;
 use myoxus_application::markdown::{
   AuthorizedMarkdownBatchDocument, AuthorizedMarkdownDocument, MarkdownBatchReferenceInventory,
-  MarkdownProjectionPolicy, project_document_in_batch_with_images,
+  MarkdownProjectionPolicy, project_document_in_batch_with_assets,
 };
 use myoxus_application::organizer::OrganizerService;
 use serde::Serialize;
@@ -37,15 +37,24 @@ pub struct ExportDocsArgs {
   #[arg(long, value_enum, default_value_t = ExportDocsFormat::Git)]
   pub format: ExportDocsFormat,
 
-  /// Authorized workspace reader. Required only for `--format obsidian`.
+  /// Authorized workspace reader. Required for `--format obsidian` and `--format okf`.
   #[arg(long)]
   pub actor_id: Option<Uuid>,
+
+  /// Restrict `--format okf` export to a single Organizer folder subtree.
+  #[arg(long)]
+  pub folder_id: Option<String>,
+
+  /// Include an OKF v0.3 `log.md` change log when exporting with `--format okf`.
+  #[arg(long, default_value_t = false)]
+  pub include_log: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ExportDocsFormat {
   Git,
   Obsidian,
+  Okf,
 }
 
 #[derive(Debug, Serialize)]
@@ -81,6 +90,7 @@ struct ConvertedDocument {
   sync_id: Uuid,
   title: String,
   payload: Vec<u8>,
+  source_format: myoxus_domain::git_sync::GitSyncSourceFormat,
   organizer_entry_id: Option<String>,
   organizer_folder_ids: Vec<String>,
   folder_names: Vec<String>,
@@ -90,6 +100,10 @@ struct ConvertedDocument {
 struct ExistingDocumentBinding {
   sync_id: Uuid,
   repo_path: String,
+  source_format: myoxus_domain::git_sync::GitSyncSourceFormat,
+  source_blob_key: Option<String>,
+  content_hash: Option<String>,
+  baseline_content_hash: Option<String>,
 }
 
 pub async fn run(args: ExportDocsArgs, svc: &Services, json: bool) -> anyhow::Result<()> {
@@ -112,6 +126,60 @@ pub async fn run(args: ExportDocsArgs, svc: &Services, json: bool) -> anyhow::Re
       );
     } else {
       println!("Exported Obsidian vault to {}", output.display());
+    }
+    return Ok(());
+  }
+  if args.format == ExportDocsFormat::Okf {
+    let actor_id = args.actor_id.context("--actor-id is required for --format okf")?;
+    let scope = match args.folder_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+      Some(folder_id) => myoxus_application::workspace_export::ExportScope::Folder {
+        folder_id: folder_id.to_string(),
+      },
+      None => myoxus_application::workspace_export::ExportScope::Workspace,
+    };
+    let mut artifact = svc
+      .okf_bundle_export()?
+      .export(
+        actor_id,
+        workspace_id,
+        myoxus_application::workspace_export::OkfBundleExportRequest {
+          scope,
+          include_log: args.include_log,
+          include_lifecycle_fallback: true,
+          license: None,
+          description: None,
+        },
+      )
+      .await?;
+    let output = args.output.unwrap_or_else(|| PathBuf::from(&artifact.filename));
+    if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
+      std::fs::create_dir_all(parent)
+        .with_context(|| format!("create output parent directory {}", parent.display()))?;
+    }
+    let mut dest =
+      std::fs::File::create(&output).with_context(|| format!("create OKF bundle export {}", output.display()))?;
+    std::io::copy(artifact.archive.file.as_file_mut(), &mut dest)
+      .with_context(|| format!("write OKF bundle export {}", output.display()))?;
+    if json {
+      println!(
+        "{}",
+        serde_json::json!({
+          "workspaceId": workspace_id,
+          "output": output,
+          "sizeBytes": artifact.archive.size_bytes,
+          "summary": artifact.summary,
+        })
+      );
+    } else {
+      println!(
+        "Exported OKF v0.3 bundle ({} docs, {} overviews, {} assets; {} errors, {} warnings) to {}",
+        artifact.summary.document_count,
+        artifact.summary.overview_count,
+        artifact.summary.asset_count,
+        artifact.summary.validation.error_count,
+        artifact.summary.validation.warning_count,
+        output.display()
+      );
     }
     return Ok(());
   }
@@ -249,8 +317,13 @@ pub(crate) async fn prepare_git_export(
     .map_err(|error| anyhow::anyhow!("load Organizer snapshot: {error}"))?;
   let workspace_name = get_workspace_name(&svc.pool, workspace_id).await?;
   let rows = load_exportable_document_rows(&svc.pool, workspace_id).await?;
+  // Overview introductions are loaded separately solely for README.md
+  // introductions and authorized reference resolution; they are never
+  // exported as standalone files or manifest document entries.
+  let overview_rows = load_overview_intro_document_rows(&svc.pool, workspace_id).await?;
   let authorized_documents = rows
     .iter()
+    .chain(overview_rows.iter())
     .map(|(_, external_id, title, _)| AuthorizedMarkdownDocument {
       external_id: external_id.clone(),
       title: title.clone(),
@@ -260,7 +333,7 @@ pub(crate) async fn prepare_git_export(
     .iter()
     .map(|(doc_id, external_id, _, _)| (external_id.clone(), *doc_id))
     .collect();
-  let organizer_projection = projection::project_organizer(&organizer, &document_ids_by_external_key);
+  let mut organizer_projection = projection::project_organizer(&organizer, &document_ids_by_external_key);
   let existing_bindings = load_existing_document_bindings(&svc.pool, profile_id).await?;
   let mut occupied_paths = load_file_path_owners(&svc.pool, profile_id).await?;
   let previous = observed
@@ -269,6 +342,12 @@ pub(crate) async fn prepare_git_export(
     .transpose()?
     .map(|manifest| scope.owned_manifest(&manifest))
     .transpose()?;
+  let stored_folder_repo_dirs =
+    myoxus_application::git_sync::hierarchy::folder_repo_dir_map_from_manifest(previous.as_ref());
+  myoxus_application::git_sync::hierarchy::populate_manifest_folder_repo_dirs(
+    &mut organizer_projection.folders,
+    &stored_folder_repo_dirs,
+  );
   let owned_observed = observed
     .iter()
     .filter_map(|(path, bytes)| match scope.excludes(path) {
@@ -277,12 +356,18 @@ pub(crate) async fn prepare_git_export(
       Err(error) => Some(Err(error)),
     })
     .collect::<Result<BTreeMap<_, _>, _>>()?;
-  myoxus_application::git_sync::overview::occupy_git_export_files(
+  let bound_non_markdown_paths: BTreeSet<String> = existing_bindings
+    .values()
+    .filter(|binding| !binding.source_format.is_markdown())
+    .map(|binding| binding.repo_path.clone())
+    .collect();
+  myoxus_application::git_sync::overview::occupy_git_export_files_with_bindings(
     workspace_id,
     &document_ids_by_external_key.values().copied().collect(),
     &mut occupied_paths,
     &owned_observed,
     previous.as_ref(),
+    &bound_non_markdown_paths,
   )
   .map_err(anyhow::Error::msg)?;
   // Reserve the fence itself, not every child control file: the portable
@@ -297,6 +382,7 @@ pub(crate) async fn prepare_git_export(
 
   let mut converted = Vec::with_capacity(rows.len());
   let mut exported_asset_keys = std::collections::BTreeSet::new();
+  let mut exported_attachment_names = HashMap::<String, String>::new();
   let mut failed = Vec::new();
   for (doc_id, external_id, database_title, updated_at) in rows {
     let placement = organizer_projection.documents.get(&doc_id).cloned().unwrap_or_default();
@@ -311,19 +397,46 @@ pub(crate) async fn prepare_git_export(
         continue;
       }
     };
-    match yjs::extract_portable_asset_references(&payload) {
-      Ok(assets) => exported_asset_keys.extend(assets.into_iter().map(|asset| asset.source_key)),
-      Err(error) => {
-        failed.push(ExportIssue {
-          object_id: doc_id,
-          reason_code: "YJS_TO_MARKDOWN_FAILED",
-          detail: error,
-        });
-        continue;
+    let existing = existing_bindings.get(&doc_id);
+    let source_format = existing
+      .map(|binding| binding.source_format)
+      .unwrap_or(myoxus_domain::git_sync::GitSyncSourceFormat::Markdown);
+    if source_format.is_markdown() {
+      match yjs::extract_portable_asset_references(&payload) {
+        Ok(assets) => exported_asset_keys.extend(assets.into_iter().map(|asset| asset.source_key)),
+        Err(error) => {
+          failed.push(ExportIssue {
+            object_id: doc_id,
+            reason_code: "YJS_TO_MARKDOWN_FAILED",
+            detail: error,
+          });
+          continue;
+        }
+      }
+      match yjs::extract_portable_attachment_names(&payload) {
+        Ok(names) => {
+          for (source_key, name) in names {
+            exported_attachment_names
+              .entry(source_key)
+              .and_modify(|existing_name| {
+                if name < *existing_name {
+                  *existing_name = name.clone();
+                }
+              })
+              .or_insert(name);
+          }
+        }
+        Err(error) => {
+          failed.push(ExportIssue {
+            object_id: doc_id,
+            reason_code: "YJS_TO_MARKDOWN_FAILED",
+            detail: error,
+          });
+          continue;
+        }
       }
     }
-    let sync_id = existing_bindings
-      .get(&doc_id)
+    let sync_id = existing
       .map(|binding| binding.sync_id)
       .unwrap_or_else(|| Uuid::new_v5(&workspace_id, format!("git-sync-export:{doc_id}").as_bytes()));
     converted.push(ConvertedDocument {
@@ -332,6 +445,7 @@ pub(crate) async fn prepare_git_export(
       sync_id,
       title: database_title,
       payload,
+      source_format,
       organizer_entry_id: placement.organizer_entry_id,
       organizer_folder_ids: placement.folder_ids,
       folder_names: placement.folder_names,
@@ -369,26 +483,12 @@ pub(crate) async fn prepare_git_export(
       }
       metadata.push((key, asset));
     }
+    let active_bound_non_markdown_paths: BTreeSet<&str> = converted
+      .iter()
+      .filter(|doc| !doc.source_format.is_markdown())
+      .filter_map(|doc| existing_bindings.get(&doc.doc_id).map(|b| b.repo_path.as_str()))
+      .collect();
     for (key, asset) in metadata {
-      let path = bound_asset_paths
-        .get(&key)
-        .cloned()
-        .map(Ok)
-        .unwrap_or_else(|| myoxus_application::git_sync::export::asset_repo_path(root_path, &key, &asset.mime))?;
-      myoxus_domain::git_sync::RepoPath::new(path.clone()).map_err(anyhow::Error::msg)?;
-      if scope.excludes(&path)? {
-        anyhow::bail!("Markdown export asset enters a delegated repository scope");
-      }
-      if observed
-        .get(&path)
-        .is_some_and(|existing| !bound_asset_paths.contains_key(&key) && existing.len() as u64 != asset.size)
-      {
-        anyhow::bail!("Markdown export asset destination is occupied: {path}");
-      }
-      occupied_paths.insert(path.clone(), format!("asset:{key}"));
-      if !asset_path_owners.insert(path.clone()) {
-        anyhow::bail!("Markdown export asset path collision");
-      }
       let body = blobs.get_blob(workspace_id, &key).await?.data;
       use sha2::Digest;
       if body.len() as u64 != asset.size
@@ -399,11 +499,60 @@ pub(crate) async fn prepare_git_export(
       {
         anyhow::bail!("Markdown export asset bytes changed");
       }
+      // Treat an existing `"existing output"` file under `<root>/assets/<name>`
+      // with canonical lowercase spelling and identical bytes as an idempotent
+      // self-match rather than a collision (required for `bootstrap --apply`
+      // Pass-2 verification and idempotent repeated `export-docs`).
+      let path = if let Some(existing_path) = bound_asset_paths.get(&key) {
+        existing_path.clone()
+      } else if let Some(attachment_name) = exported_attachment_names.get(&key) {
+        let normalized_root = root_path.trim().trim_matches('/');
+        let assets_prefix = if normalized_root.is_empty() {
+          "assets/".to_string()
+        } else {
+          format!("{normalized_root}/assets/")
+        };
+        let is_idempotent_self_match = |p: &str| {
+          occupied_paths.get(p).map(String::as_str) == Some("existing output")
+            && p
+              .strip_prefix(&assets_prefix)
+              .is_some_and(|tail| !tail.is_empty() && !tail.contains('/') && tail == tail.to_lowercase())
+            && observed
+              .get(p)
+              .is_some_and(|existing| existing.as_slice() == body.as_ref())
+        };
+        let occupied_folded: std::collections::HashSet<String> = occupied_paths
+          .keys()
+          .chain(observed.keys())
+          .filter(|p| !is_idempotent_self_match(p.as_str()))
+          .chain(asset_path_owners.iter())
+          .map(String::as_str)
+          .chain(active_bound_non_markdown_paths.iter().copied())
+          .map(str::to_lowercase)
+          .collect();
+        myoxus_application::git_sync::export::attachment_asset_repo_path(
+          root_path,
+          &key,
+          &asset.mime,
+          Some(attachment_name.as_str()),
+          &occupied_folded,
+        )?
+      } else {
+        myoxus_application::git_sync::export::asset_repo_path(root_path, &key, &asset.mime)?
+      };
+      myoxus_domain::git_sync::RepoPath::new(path.clone()).map_err(anyhow::Error::msg)?;
+      if scope.excludes(&path)? {
+        anyhow::bail!("Markdown export asset enters a delegated repository scope");
+      }
       if observed
         .get(&path)
         .is_some_and(|existing| !bound_asset_paths.contains_key(&key) && *existing != body)
       {
         anyhow::bail!("Markdown export asset destination is occupied: {path}");
+      }
+      occupied_paths.insert(path.clone(), format!("asset:{key}"));
+      if !asset_path_owners.insert(path.clone()) {
+        anyhow::bail!("Markdown export asset path collision");
       }
       export_assets.insert(key, (path, body));
     }
@@ -411,16 +560,26 @@ pub(crate) async fn prepare_git_export(
 
   let path_inputs: Vec<PathPlanDocument> = converted
     .iter()
-    .map(|document| PathPlanDocument {
-      doc_id: document.doc_id,
-      title: document.title.clone(),
-      folder_names: document.folder_names.clone(),
-      existing_repo_path: existing_bindings
-        .get(&document.doc_id)
-        .map(|binding| binding.repo_path.clone()),
+    .map(|document| {
+      let existing = existing_bindings.get(&document.doc_id);
+      PathPlanDocument {
+        doc_id: document.doc_id,
+        title: document.title.clone(),
+        folder_ids: document.organizer_folder_ids.clone(),
+        folder_names: document.folder_names.clone(),
+        existing_repo_path: existing.map(|binding| binding.repo_path.clone()),
+        source_format: document.source_format,
+      }
     })
     .collect();
-  let paths = paths_by_document(&plan_document_paths(root_path, &path_inputs, &occupied_paths)?);
+  let paths = paths_by_document(
+    &myoxus_application::git_sync::export::plan_document_paths_with_folder_dirs(
+      root_path,
+      &path_inputs,
+      &stored_folder_repo_dirs,
+      &occupied_paths,
+    )?,
+  );
   for path in paths.values() {
     if scope.excludes(path)? {
       anyhow::bail!("Git-Sync export document enters a delegated repository scope");
@@ -448,16 +607,17 @@ pub(crate) async fn prepare_git_export(
   .prepare_export_snapshots(
     converted
       .iter_mut()
+      .filter(|document| document.source_format.is_markdown())
       .map(|document| (document.external_id.clone(), std::mem::take(&mut document.payload)))
       .collect(),
   )?;
 
   // Resolve all body projections and validate normal asset bytes before delivery.
   let mut projected = std::collections::HashMap::new();
-  for document in &converted {
+  for document in converted.iter().filter(|document| document.source_format.is_markdown()) {
     let repo_path = &paths[&document.doc_id];
     let references = prepared.references.for_source(repo_path)?;
-    let projection = project_document_in_batch_with_images(
+    let projection = project_document_in_batch_with_assets(
       &prepared.snapshots[&document.external_id],
       &document.title,
       MarkdownProjectionPolicy::default(),
@@ -470,6 +630,11 @@ pub(crate) async fn prepare_git_export(
           None => Some(source.to_owned()),
         }
       },
+      &|source| {
+        export_assets
+          .get(source)
+          .and_then(|(path, _)| references.resolve_export_asset_path(path))
+      },
     )?;
     projected.insert(document.doc_id, projection);
   }
@@ -481,38 +646,73 @@ pub(crate) async fn prepare_git_export(
   let mut documents = Vec::new();
   for document in converted {
     let path = &paths[&document.doc_id];
-    let materialized = &projected[&document.doc_id];
-    files.insert(
-      path.clone(),
-      compose_markdown_file(
-        &ExportFrontmatter {
-          sync_id: document.sync_id,
-          doc_id: document.doc_id,
-          workspace_id,
-          title: document.title.clone(),
-        },
-        &materialized.markdown,
-      )
-      .into_bytes(),
-    );
-    manifest_documents.push(GitSyncManifestDocument {
-      doc_id: document.doc_id,
-      organizer_entry_id: document.organizer_entry_id.clone(),
-      organizer_folder_ids: document.organizer_folder_ids.clone(),
-      repo_path: path.clone(),
-      title: document.title.clone(),
-      content_hash: materialized.content_hash.clone(),
-    });
-    documents.push(myoxus_application::git_sync::bootstrap::BootstrapDocument {
-      doc_id: document.doc_id,
-      title: document.title,
-      markdown: materialized.markdown.clone(),
-      content_hash: materialized.content_hash.clone(),
-      updated_at: document.updated_at,
-      folder_names: document.folder_names,
-      organizer_folder_ids: document.organizer_folder_ids,
-      organizer_entry_id: document.organizer_entry_id,
-    });
+    if document.source_format.is_markdown() {
+      let materialized = &projected[&document.doc_id];
+      files.insert(
+        path.clone(),
+        compose_markdown_file(
+          &ExportFrontmatter {
+            sync_id: document.sync_id,
+            doc_id: document.doc_id,
+            workspace_id,
+            title: document.title.clone(),
+          },
+          &materialized.markdown,
+        )
+        .into_bytes(),
+      );
+      manifest_documents.push(GitSyncManifestDocument {
+        doc_id: document.doc_id,
+        organizer_entry_id: document.organizer_entry_id.clone(),
+        organizer_folder_ids: document.organizer_folder_ids.clone(),
+        repo_path: path.clone(),
+        title: document.title.clone(),
+        content_hash: materialized.content_hash.clone(),
+        source_format: None,
+      });
+      documents.push(myoxus_application::git_sync::bootstrap::BootstrapDocument {
+        doc_id: document.doc_id,
+        title: document.title,
+        markdown: materialized.markdown.clone(),
+        content_hash: materialized.content_hash.clone(),
+        updated_at: document.updated_at,
+        folder_names: document.folder_names,
+        organizer_folder_ids: document.organizer_folder_ids,
+        organizer_entry_id: document.organizer_entry_id,
+        source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+        source_blob_key: None,
+        raw_bytes: None,
+        baseline_content_hash: None,
+      });
+    } else {
+      let existing = existing_bindings.get(&document.doc_id);
+      let materialized =
+        materialize_non_markdown_export_document(svc, workspace_id, &document, path, existing, observed).await?;
+      files.insert(path.clone(), materialized.bytes.clone());
+      manifest_documents.push(GitSyncManifestDocument {
+        doc_id: document.doc_id,
+        organizer_entry_id: document.organizer_entry_id.clone(),
+        organizer_folder_ids: document.organizer_folder_ids.clone(),
+        repo_path: path.clone(),
+        title: document.title.clone(),
+        content_hash: materialized.git_hash.clone(),
+        source_format: Some(document.source_format),
+      });
+      documents.push(myoxus_application::git_sync::bootstrap::BootstrapDocument {
+        doc_id: document.doc_id,
+        title: document.title,
+        markdown: String::new(),
+        content_hash: materialized.git_hash,
+        updated_at: document.updated_at,
+        folder_names: document.folder_names,
+        organizer_folder_ids: document.organizer_folder_ids,
+        organizer_entry_id: document.organizer_entry_id,
+        source_format: document.source_format,
+        source_blob_key: materialized.source_blob_key,
+        raw_bytes: Some(materialized.bytes),
+        baseline_content_hash: Some(materialized.baseline_ml_hash),
+      });
+    }
   }
   let mut manifest = GitSyncManifest::new(
     workspace_id,
@@ -542,6 +742,7 @@ pub(crate) async fn prepare_git_export(
   )?;
   let bodies = documents
     .iter()
+    .filter(|doc| doc.source_format.is_markdown())
     .filter_map(|doc| {
       source
         .documents
@@ -647,7 +848,7 @@ async fn load_existing_document_bindings(
     return Ok(BTreeMap::new());
   };
   let rows = sqlx::query(
-    "SELECT doc_id, sync_id, repo_path
+    "SELECT doc_id, sync_id, repo_path, source_format, source_blob_key, content_hash, baseline_content_hash
      FROM git_sync_document_bindings
      WHERE profile_id = $1 AND tombstone = false",
   )
@@ -658,16 +859,251 @@ async fn load_existing_document_bindings(
     rows
       .into_iter()
       .map(|row| {
+        let format_raw: String = row.get("source_format");
         (
           row.get("doc_id"),
           ExistingDocumentBinding {
             sync_id: row.get("sync_id"),
             repo_path: row.get("repo_path"),
+            source_format: myoxus_domain::git_sync::GitSyncSourceFormat::from_storage(&format_raw)
+              .unwrap_or(myoxus_domain::git_sync::GitSyncSourceFormat::Markdown),
+            source_blob_key: row.get("source_blob_key"),
+            content_hash: row.get("content_hash"),
+            baseline_content_hash: row.get("baseline_content_hash"),
           },
         )
       })
       .collect(),
   )
+}
+
+struct MaterializedNonMarkdownExport {
+  bytes: Vec<u8>,
+  git_hash: String,
+  baseline_ml_hash: String,
+  source_blob_key: Option<String>,
+}
+
+async fn load_workspace_blob_checksums(
+  pool: &PgPool,
+  workspace_id: Uuid,
+  keys: &[String],
+) -> anyhow::Result<BTreeMap<String, String>> {
+  if keys.is_empty() {
+    return Ok(BTreeMap::new());
+  }
+  let rows: Vec<(String, String)> = sqlx::query_as(
+    "SELECT key, checksum FROM blobs
+     WHERE workspace_id = $1 AND key = ANY($2)
+       AND status = 'completed' AND deleted_at IS NULL AND checksum IS NOT NULL",
+  )
+  .bind(workspace_id)
+  .bind(keys)
+  .fetch_all(pool)
+  .await?;
+  Ok(rows.into_iter().collect())
+}
+
+async fn materialize_non_markdown_export_document(
+  svc: &Services,
+  workspace_id: Uuid,
+  document: &ConvertedDocument,
+  target_path: &str,
+  existing: Option<&ExistingDocumentBinding>,
+  observed: &BTreeMap<String, Vec<u8>>,
+) -> anyhow::Result<MaterializedNonMarkdownExport> {
+  use myoxus_domain::git_sync::GitSyncSourceFormat;
+  use sha2::{Digest, Sha256};
+
+  let storage = svc.blob_storage()?;
+  match document.source_format {
+    GitSyncSourceFormat::BinaryDocument => {
+      let allow_image = matches!(
+        std::path::Path::new(target_path)
+          .extension()
+          .and_then(|ext| ext.to_str())
+          .map(str::to_ascii_lowercase)
+          .as_deref(),
+        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "avif" | "ico" | "tif" | "tiff")
+      );
+      let expected_key = existing.and_then(|binding| binding.source_blob_key.as_deref());
+      let resolved_key =
+        yjs::attachment_page::resolve_bound_attachment_source_id(&document.payload, expected_key, allow_image)
+          .map_err(|error| {
+            anyhow::anyhow!(
+              "binary_document {} has no canonical bound attachment blob: {error}",
+              document.doc_id
+            )
+          })?;
+      let storage_key = myoxus_application::ports::blob::BlobKey::parse(&resolved_key)
+        .map_err(anyhow::Error::msg)?
+        .storage_key(workspace_id);
+      let completed_in_workspace: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+           SELECT 1 FROM blobs
+           WHERE workspace_id = $1 AND key = $2
+             AND status = 'completed' AND deleted_at IS NULL
+         )",
+      )
+      .bind(workspace_id)
+      .bind(&resolved_key)
+      .fetch_one(&svc.pool)
+      .await?;
+      if !completed_in_workspace {
+        anyhow::bail!(
+          "binary_document {} references missing or incomplete workspace blob",
+          document.doc_id
+        );
+      }
+      let blob = storage.read_blob_bounded(&storage_key, 100 * 1024 * 1024).await?;
+      let bytes = blob.data.to_vec();
+      let hash = hex::encode(Sha256::digest(&bytes));
+      Ok(MaterializedNonMarkdownExport {
+        bytes,
+        git_hash: hash.clone(),
+        baseline_ml_hash: hash,
+        source_blob_key: Some(resolved_key),
+      })
+    }
+    GitSyncSourceFormat::Docx | GitSyncSourceFormat::Odt => {
+      let mut asset_keys = BTreeSet::new();
+      if let Ok(refs) = yjs::extract_portable_asset_references(&document.payload) {
+        asset_keys.extend(refs.into_iter().map(|r| r.source_key));
+      }
+      if let Ok(ir) = myoxus_public_render::document_from_yjs_for_editing(
+        Uuid::nil(),
+        Uuid::nil(),
+        &document.title,
+        "",
+        &document.payload,
+      ) {
+        for candidate in myoxus_public_render::resolve_asset_candidates(&ir) {
+          asset_keys.insert(candidate.blob_key);
+        }
+      }
+      let keys_vec: Vec<String> = asset_keys.into_iter().collect();
+      let checksums = load_workspace_blob_checksums(&svc.pool, workspace_id, &keys_vec).await?;
+      let ml_hash = myoxus_application::git_sync::format_codec::canonical_doc_ir_hash(
+        &document.payload,
+        &document.title,
+        &checksums,
+      )
+      .map_err(anyhow::Error::msg)?;
+      if let Some(existing_bytes) = observed.get(target_path) {
+        let observed_hash = hex::encode(Sha256::digest(existing_bytes));
+        if existing.and_then(|b| b.content_hash.as_deref()) == Some(observed_hash.as_str())
+          && existing.and_then(|b| b.baseline_content_hash.as_deref()) == Some(ml_hash.as_str())
+        {
+          return Ok(MaterializedNonMarkdownExport {
+            bytes: existing_bytes.clone(),
+            git_hash: observed_hash,
+            baseline_ml_hash: ml_hash,
+            source_blob_key: None,
+          });
+        }
+      }
+      let captured = myoxus_application::docx::capture_export_source_from_payload(
+        workspace_id,
+        document.doc_id,
+        &document.title,
+        &document.payload,
+      )
+      .map_err(|error| anyhow::anyhow!("capture Office export source {}: {error:?}", document.doc_id))?;
+      let blob_store = myoxus_infrastructure::blob::SqlxBlobStore::new(svc.pool.clone());
+      let export_source = myoxus_application::docx::resolve_export_assets_with_ports(
+        captured,
+        &blob_store,
+        storage.as_ref(),
+        true,
+        myoxus_application::docx::ExportReferencePresentation::default(),
+      )
+      .await
+      .map_err(|error| anyhow::anyhow!("resolve Office export assets {}: {error:?}", document.doc_id))?;
+      let fonts = myoxus_application::docx::ExportFonts {
+        assets: Vec::new(),
+        body: "Inter".to_string(),
+        heading: "Inter".to_string(),
+        mono: "JetBrains Mono".to_string(),
+        visuals: None,
+        typography: BTreeMap::new(),
+        table_fill: None,
+        table_ink: None,
+        table_rule: None,
+        colors: BTreeMap::new(),
+      };
+      let bytes = match document.source_format {
+        GitSyncSourceFormat::Docx => {
+          myoxus_application::docx::encode_export(export_source, fonts).map(|exported| exported.bytes)
+        }
+        GitSyncSourceFormat::Odt => {
+          myoxus_application::docx::encode_odt_export(export_source, fonts).map(|exported| exported.bytes)
+        }
+        _ => unreachable!(),
+      }
+      .map_err(|error| anyhow::anyhow!("render Office export {}: {error:?}", document.doc_id))?;
+      let git_hash = hex::encode(Sha256::digest(&bytes));
+      Ok(MaterializedNonMarkdownExport {
+        bytes,
+        git_hash,
+        baseline_ml_hash: ml_hash,
+        source_blob_key: None,
+      })
+    }
+    GitSyncSourceFormat::Pptx => {
+      let deck = yjs::edgeless::read_edgeless_deck(&document.payload).map_err(anyhow::Error::msg)?;
+      let keys = myoxus_application::pptx::collect_referenced_blob_keys(&deck);
+      let keys_vec: Vec<String> = keys.iter().cloned().collect();
+      let checksums = load_workspace_blob_checksums(&svc.pool, workspace_id, &keys_vec).await?;
+      let ml_hash =
+        myoxus_application::git_sync::format_codec::canonical_edgeless_deck_hash(&document.payload, &checksums)
+          .map_err(anyhow::Error::msg)?;
+      if let Some(existing_bytes) = observed.get(target_path) {
+        let observed_hash = hex::encode(Sha256::digest(existing_bytes));
+        if existing.and_then(|b| b.content_hash.as_deref()) == Some(observed_hash.as_str())
+          && existing.and_then(|b| b.baseline_content_hash.as_deref()) == Some(ml_hash.as_str())
+        {
+          return Ok(MaterializedNonMarkdownExport {
+            bytes: existing_bytes.clone(),
+            git_hash: observed_hash,
+            baseline_ml_hash: ml_hash,
+            source_blob_key: None,
+          });
+        }
+      }
+      let blob_store = myoxus_infrastructure::blob::SqlxBlobStore::new(svc.pool.clone());
+      let resolved_blobs = myoxus_application::pptx::resolve_export_blobs_with_ports(
+        workspace_id,
+        &keys,
+        &blob_store,
+        storage.as_ref(),
+        true,
+      )
+      .await
+      .map_err(|error| anyhow::anyhow!("resolve PPTX export blobs {}: {error:?}", document.doc_id))?;
+      let captured = myoxus_application::pptx::CapturedPptx {
+        title: document.title.clone(),
+        deck,
+      };
+      let bytes = myoxus_application::pptx::encode_export_with_fonts_and_limits(
+        &captured,
+        &resolved_blobs,
+        &myoxus_application::pptx::PptxExportFonts::default(),
+        &[],
+        None,
+        None,
+      )
+      .map(|exported| exported.bytes)
+      .map_err(|error| anyhow::anyhow!("render PPTX export {}: {error}", document.doc_id))?;
+      let git_hash = hex::encode(Sha256::digest(&bytes));
+      Ok(MaterializedNonMarkdownExport {
+        bytes,
+        git_hash,
+        baseline_ml_hash: ml_hash,
+        source_blob_key: None,
+      })
+    }
+    GitSyncSourceFormat::Markdown => unreachable!("Markdown handled separately"),
+  }
 }
 
 async fn load_file_path_owners(pool: &PgPool, profile_id: Option<Uuid>) -> anyhow::Result<BTreeMap<String, String>> {
@@ -697,22 +1133,45 @@ async fn load_exportable_document_rows(
   pool: &PgPool,
   workspace_id: Uuid,
 ) -> anyhow::Result<Vec<(Uuid, String, String, chrono::DateTime<chrono::Utc>)>> {
-  let rows = sqlx::query(
+  load_scoped_document_rows(
+    pool,
+    workspace_id,
+    myoxus_domain::entities::DocumentInventoryScope::OrdinaryContent,
+  )
+  .await
+}
+
+async fn load_overview_intro_document_rows(
+  pool: &PgPool,
+  workspace_id: Uuid,
+) -> anyhow::Result<Vec<(Uuid, String, String, chrono::DateTime<chrono::Utc>)>> {
+  load_scoped_document_rows(
+    pool,
+    workspace_id,
+    myoxus_domain::entities::DocumentInventoryScope::OverviewIntro,
+  )
+  .await
+}
+
+async fn load_scoped_document_rows(
+  pool: &PgPool,
+  workspace_id: Uuid,
+  scope: myoxus_domain::entities::DocumentInventoryScope,
+) -> anyhow::Result<Vec<(Uuid, String, String, chrono::DateTime<chrono::Utc>)>> {
+  let predicate = myoxus_infrastructure::doc::inventory::doc_scope_predicate(scope);
+  let query = format!(
     "SELECT id, external_id, COALESCE(title, '') AS title,
        GREATEST(updated_at, COALESCE((SELECT updated_at FROM doc_snapshots WHERE doc_id = docs.id), updated_at),
        COALESCE((SELECT MAX(server_timestamp) FROM doc_updates WHERE doc_id = docs.id), updated_at)) AS effective_updated_at
      FROM docs
      WHERE workspace_id = $1
-       AND deleted_at IS NULL
-       AND is_workspace_root = false
-       AND blocked = false
-       AND external_id NOT LIKE 'userdata$%'
-       AND (external_id IS NULL OR external_id NOT LIKE 'db$%')
-     ORDER BY id",
-  )
-  .bind(workspace_id)
-  .fetch_all(pool)
-  .await?;
+       AND {predicate}
+     ORDER BY id"
+  );
+  let rows = sqlx::query(sqlx::AssertSqlSafe(query))
+    .bind(workspace_id)
+    .fetch_all(pool)
+    .await?;
   Ok(
     rows
       .into_iter()

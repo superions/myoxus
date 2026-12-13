@@ -1706,6 +1706,15 @@ Quote strategy applied to CSV export. \`MINIMAL\` (default) only quotes fields t
 | `fieldId` | `ID`! |  |  |
 | `force` | `Boolean` |  |  |
 
+## DeleteDatabaseRowContentDocumentInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `databaseId` | `ID`! |  |  |
+| `expectedEditRevision` | `Int`! |  |  |
+| `rowId` | `ID`! |  |  |
+
 ## DeleteDatabaseRowInput
 
 <!-- prettier-ignore -->
@@ -1943,12 +1952,14 @@ Input for creating or updating a Git Sync profile. Contains the repository URL, 
 | `cronMisfirePolicy` | [GitSyncCronMisfirePolicy](./enums.md#gitsynccronmisfirepolicy) |  |  |
 | `cronTimezone` | `String` |  |  |
 | `maxMirrorStorageMb` | `Int` |  | Per-workspace mirror storage limit in MB. If null, the global \`max\_mirror\_storage\_mb\` from server config is used. |
+| `officeSyncMode` | [GitSyncOfficeSyncMode](./enums.md#gitsyncofficesyncmode) |  | Optional workspace override for newly discovered standalone Office files (\`.docx\`, \`.odt\`, \`.pptx\`). Omitting or passing \`null\` inherits the live Admin policy default. |
 | `password` | `String` |  | Password (for \`HttpsPassword\` auth). |
 | `pollingIntervalSecs` | `Int` |  | Seconds between automatic sync runs (only used with \`Polling\` trigger mode). |
 | `repoUrl` | `String`! |  | HTTPS or SSH URL of the remote Git repository. |
 | `rootPath` | `String` |  | Subdirectory inside the repo for managed content (default: \`content/\`). |
 | `sshPassphrase` | `String` |  | Passphrase for the SSH private key (optional). |
 | `sshPrivateKey` | `String` |  | PEM-encoded SSH private key (for \`SshKey\` auth). |
+| `standaloneFileMode` | [GitSyncStandaloneFileMode](./enums.md#gitsyncstandalonefilemode) |  | Optional workspace override for newly discovered standalone non-Markdown files outside \`assets/\`. Omitting or passing \`null\` inherits the live Admin policy default. |
 | `syncDirection` | [GitSyncDirection](./enums.md#gitsyncdirection) |  | Synchronisation direction (default: \`Bidirectional\`). |
 | `token` | `String` |  | Personal access token (for \`HttpsToken\` auth). |
 | `triggerMode` | [GitSyncTriggerMode](./enums.md#gitsynctriggermode) |  | How sync runs are triggered (default: \`Manual\`). |
@@ -2321,6 +2332,15 @@ Cursor-based pagination input compatible with the Relay connection spec.
 | `locale` | `String` |  |  |
 | `planDigest` | `String`! |  |  |
 | `requestId` | `ID` |  |  |
+
+## PromoteDatabaseRowContentDocumentInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `databaseId` | `ID`! |  |  |
+| `expectedEditRevision` | `Int`! |  |  |
+| `rowId` | `ID`! |  |  |
 
 ## QueryChatHistoriesInput
 
@@ -3128,7 +3148,7 @@ Input for updating an existing workspace event tag.
 
 ## UpdateGitSyncProfileInput
 
-Patch semantics for an existing profile. Omitted fields preserve persisted values; \`null\` clears nullable polling/storage limits.
+Patch semantics for an existing profile. Omitted fields preserve persisted values; \`null\` clears nullable polling, storage, and file-handling overrides back to the inherited Admin default.
 
 <!-- prettier-ignore -->
 | Field | Type | Default | Description |
@@ -3140,9 +3160,11 @@ Patch semantics for an existing profile. Omitted fields preserve persisted value
 | `cronTimezone` | `String` |  |  |
 | `enabled` | `Boolean` |  |  |
 | `maxMirrorStorageMb` | `Int` |  |  |
+| `officeSyncMode` | [GitSyncOfficeSyncMode](./enums.md#gitsyncofficesyncmode) |  | \`Undefined\` preserves the current override, \`Null\` resets to inherit the live Admin default, and \`Value(mode)\` stores an explicit workspace override. |
 | `pollingIntervalSecs` | `Int` |  |  |
 | `repoUrl` | `String` |  |  |
 | `rootPath` | `String` |  |  |
+| `standaloneFileMode` | [GitSyncStandaloneFileMode](./enums.md#gitsyncstandalonefilemode) |  | \`Undefined\` preserves the current override, \`Null\` resets to inherit the live Admin default, and \`Value(mode)\` stores an explicit workspace override. |
 | `syncDirection` | [GitSyncDirection](./enums.md#gitsyncdirection) |  |  |
 | `triggerMode` | [GitSyncTriggerMode](./enums.md#gitsynctriggermode) |  |  |
 
@@ -3416,6 +3438,17 @@ Input for the \`updateWorkspace\` mutation.
 | `visibleToolIds` | \[[WorkbenchToolId](./enums.md#workbenchtoolid)!\]! |  |  |
 | `workspaceId` | `ID`! |  |  |
 
+## WorkbookPositionInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `column` | `Int`! |  |  |
+| `historyId` | `String` |  |  |
+| `revisionId` | `String`! |  |  |
+| `row` | `Int`! |  |  |
+| `sheetId` | `String`! |  |  |
+
 ## WorkspaceAssistanceOverrideInput
 
 <!-- prettier-ignore -->
@@ -3648,7 +3681,6 @@ Existing workspace settings update, scoped to its root or one Organizer folder.
 | `expectedRevision` | `Int`! |  |  |
 | `folderId` | `String` |  |  |
 | `folderIds` | \[`String`!\] |  | Omission preserves selection; null admits all branches; \[\] hides navigation. |
-| `introduction` | [WorkspaceContentResourceInput](./inputs.md#workspacecontentresourceinput) |  | Omission preserves the binding; null clears it without deleting its Page. |
 | `registerPresentation` | [WorkspaceOverviewRegisterPresentationInput](./inputs.md#workspaceoverviewregisterpresentationinput) |  | Omission preserves presentation; null clears this scope's override. |
 
 ## WorkspaceProjectSetupInput

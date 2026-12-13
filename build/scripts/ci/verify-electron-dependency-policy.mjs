@@ -33,7 +33,7 @@ const builtins = new Set([
   "fs/promises",
 ]);
 const exactVersions = new Map([
-  ["electron", "45.5.0"],
+  ["electron", "45.7.0"],
   ["@electron/packager", "20.3.1"],
   ["@sentry/electron", "8.5.0"],
   ["@sentry/bundler-plugins", "11.16.0"],
@@ -41,7 +41,7 @@ const exactVersions = new Map([
   ["@vitest/browser-playwright", "5.1.2"],
   ["@vitest/coverage-istanbul", "5.1.2"],
   ["@vitest/ui", "5.1.2"],
-  ["vite", "8.4.1"],
+  ["vite", "8.4.2"],
   ["vite-plugin-wasm", "3.6.0"],
   ["typescript", "7.0.2"],
   ["lodash-es", "4.18.1"],
@@ -58,9 +58,9 @@ const prohibitedDirectDependencies = new Set([
   "@vitest/browser",
 ]);
 const exactRootResolutions = new Map([
-  ["dompurify@npm:^3.3.3", "npm:3.5.0"],
-  ["js-yaml@npm:^4.1.0", "npm:4.3.2"],
-  ["vite@npm:^6.0.0 || ^7.0.0 || ^8.0.0", "npm:8.4.1"],
+  ["dompurify@npm:^3.3.3", "npm:3.5.1"],
+  ["js-yaml@npm:^4.1.0", "npm:4.3.3"],
+  ["vite@npm:^6.0.0 || ^7.0.0 || ^8.0.0", "npm:8.4.2"],
 ]);
 const prohibitedPolicyKeys = new Set([
   "advisoryAllowlist",
@@ -456,9 +456,9 @@ function verifyManifests() {
     electronManifest.dependencies?.nanoid ??
     electronManifest.devDependencies?.nanoid ??
     null;
-  if (electronNanoid !== "6.0.1") {
+  if (electronNanoid !== "6.0.2") {
     findings.push(
-      `client/apps/electron/package.json must own nanoid exactly at 6.0.1, found ${electronNanoid ?? "<missing>"}`,
+      `client/apps/electron/package.json must own nanoid exactly at 6.0.2, found ${electronNanoid ?? "<missing>"}`,
     );
   }
   return { findings, occurrences };
@@ -471,7 +471,7 @@ function verifyToolchainLock(graph) {
     ["@vitest/coverage-istanbul", "5.1.2"],
     ["@vitest/ui", "5.1.2"],
     ["typescript", "7.0.2"],
-    ["vite", "8.4.1"],
+    ["vite", "8.4.2"],
     ["vitest", "5.1.2"],
   ]);
   const findings = [];
@@ -517,12 +517,12 @@ function verifyExactLockVersions(graph) {
       entry.version.startsWith("6."),
   );
   if (!nanoid6.length) {
-    findings.push("nanoid@6.0.1 is absent from yarn.lock");
+    findings.push("nanoid@6.0.2 is absent from yarn.lock");
   }
   for (const entry of nanoid6) {
-    if (entry.version !== "6.0.1") {
+    if (entry.version !== "6.0.2") {
       findings.push(
-        `${entry.resolution} must resolve Nanoid 6 exactly to 6.0.1`,
+        `${entry.resolution} must resolve Nanoid 6 exactly to 6.0.2`,
       );
     }
   }
@@ -663,7 +663,7 @@ function verifyRenovateContract() {
     "RENOVATE_PLATFORM=forgejo",
     "RENOVATE_REPOSITORIES=myoxus/myoxus",
     "RENOVATE_CONFIG_VALIDATION_ERROR=true",
-    "docker.io/renovate/renovate:43.278.3@sha256:7ceed8dcc6321f2c1e4a0740f077e44868b3c50eee50720f685284e709f61033",
+    "docker.io/renovate/renovate:45.32.1@sha256:6206ab2067630d1fbdc74234b56835fe22d95b1dd59383eced8bfd4e7b218516",
   ]) {
     if (!workflow.includes(required)) {
       findings.push(`${workflowPath} is missing required contract ${required}`);
@@ -780,7 +780,7 @@ function runSelfTests() {
     expectManifestFixtureFailure(
       "vite-7",
       { vite: "7.3.6" },
-      /vite.*must be exactly 8\.4\.1/,
+      /vite.*must be exactly 8\.4\.2/,
     ),
     expectManifestFixtureFailure(
       "vitest-3",

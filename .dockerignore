@@ -8,6 +8,7 @@
 /server/target
 /vendor/craft-libs/target
 /vendor/deckcraft/target
+/vendor/gridcraft/target
 /vendor/wordcraft/target
 /server/runtime
 /dist

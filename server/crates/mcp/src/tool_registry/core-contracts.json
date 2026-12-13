@@ -99,6 +99,114 @@
         }
       }
     },
+    "folder_overview_get": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workspaceId", "folderId", "hasOverview", "overview"],
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "folderId": {
+          "type": ["string", "null"]
+        },
+        "hasOverview": {
+          "type": "boolean"
+        },
+        "overview": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": [
+            "docId",
+            "externalId",
+            "title",
+            "published",
+            "canEdit",
+            "updatedAt"
+          ],
+          "properties": {
+            "docId": { "type": "string", "format": "uuid" },
+            "externalId": { "type": "string" },
+            "title": { "type": "string" },
+            "published": { "type": "boolean" },
+            "canEdit": { "type": "boolean" },
+            "updatedAt": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    },
+    "folder_overview_create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workspaceId", "folderId", "overview", "overviewRevision"],
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "folderId": {
+          "type": ["string", "null"]
+        },
+        "overview": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "docId",
+            "externalId",
+            "title",
+            "published",
+            "canEdit",
+            "updatedAt"
+          ],
+          "properties": {
+            "docId": { "type": "string", "format": "uuid" },
+            "externalId": { "type": "string" },
+            "title": { "type": "string" },
+            "published": { "type": "boolean" },
+            "canEdit": { "type": "boolean" },
+            "updatedAt": { "type": "string", "format": "date-time" }
+          }
+        },
+        "overviewRevision": {
+          "type": "integer"
+        }
+      }
+    },
+    "folder_overview_delete": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workspaceId",
+        "folderId",
+        "deleted",
+        "deletedDocId",
+        "deletedExternalId",
+        "overviewRevision"
+      ],
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "folderId": {
+          "type": ["string", "null"]
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "deletedDocId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "deletedExternalId": {
+          "type": "string"
+        },
+        "overviewRevision": {
+          "type": "integer"
+        }
+      }
+    },
     "folder_entry_list": {
       "type": "object",
       "additionalProperties": false,

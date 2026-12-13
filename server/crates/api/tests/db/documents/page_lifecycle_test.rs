@@ -1949,3 +1949,353 @@ async fn projection_exact_repair_handles_all_safe_drift_and_second_apply_writes_
 
   helpers::cleanup_users(&pool, &[user_id]).await;
 }
+
+#[tokio::test]
+async fn workbook_creation_is_atomic_private_and_counted_once() {
+  use myoxus_application::{
+    auth::AuthError,
+    doc::DocSnapshotStore,
+    organizer::{CreateOrganizerFolder, OrganizerService},
+    xlsx::{blank_workbook, prepare_xlsx},
+  };
+  use myoxus_infrastructure::blob::SqlxBlobStore;
+  use sha2::{Digest, Sha256};
+  use std::io::{Cursor, Write};
+
+  let (pool, user, ws, service) = setup_lifecycle("workbook-life").await;
+  let organizer = OrganizerService::new(service.clone());
+  let folder = "finance".to_string();
+  organizer
+    .create_folder(
+      ws,
+      CreateOrganizerFolder {
+        id: folder.clone(),
+        parent_id: None,
+        name: "Finance".into(),
+        index: None,
+      },
+    )
+    .await
+    .unwrap();
+  let doc = Uuid::new_v4();
+  let mut package = zip::ZipWriter::new_append(Cursor::new(blank_workbook().unwrap())).unwrap();
+  package
+    .start_file("customXml/private.xml", zip::write::SimpleFileOptions::default())
+    .unwrap();
+  package.write_all(b"<original>unknown</original>").unwrap();
+  let original = package.finish().unwrap().into_inner();
+  let size = original.len() as i64;
+  let prepare = || prepare_xlsx(original.clone().into(), "Forecast.xlsx", None);
+  let create = |prepared| {
+    service
+      .page_lifecycle
+      .create_workbook(ws, doc, user, "Forecast", Some(folder.clone()), prepared)
+  };
+  let usage = || {
+    sqlx::query_scalar::<_, i64>(
+      "SELECT COALESCE((SELECT snapshot_size FROM workspace_storage_stats WHERE workspace_id=$1),0)",
+    )
+    .bind(ws)
+    .fetch_one(&pool)
+  };
+  let before = usage().await.unwrap();
+  sqlx::query("UPDATE workspaces SET storage_quota_bytes=$2 WHERE id=$1")
+    .bind(ws)
+    .bind(before + size - 1)
+    .execute(&pool)
+    .await
+    .unwrap();
+  assert!(
+    matches!(create(prepare().await.unwrap()).await,Err(AuthError::StorageQuotaExceeded{write_bytes,..}) if write_bytes==size as u64)
+  );
+  sqlx::query("UPDATE workspaces SET storage_quota_bytes=NULL WHERE id=$1")
+    .bind(ws)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+  // Force the last root write to fail after creating both the package and folder link.
+  let (trigger, function) = install_insert_failure(&pool, ws).await;
+  let refused = create(prepare().await.unwrap()).await;
+  remove_insert_failure(&pool, &trigger, &function).await;
+  assert!(refused.is_err());
+  assert_eq!(usage().await.unwrap(), before);
+  let leftovers:i64=sqlx::query_scalar(
+    "SELECT (SELECT count(*) FROM docs WHERE id=$1)+(SELECT count(*) FROM workbook_revisions WHERE doc_id=$1)
+      +(SELECT count(*) FROM outbox_events WHERE aggregate_id=$1::text)+(SELECT count(*) FROM doc_updates WHERE doc_id=$1)")
+    .bind(doc).fetch_one(&pool).await.unwrap();
+  assert_eq!(leftovers, 0);
+  assert!(
+    organizer
+      .snapshot(ws)
+      .await
+      .unwrap()
+      .folder(&folder)
+      .unwrap()
+      .children
+      .is_empty()
+  );
+
+  let created = create(prepare().await.unwrap()).await.unwrap();
+  assert_eq!(created.document.id, doc);
+  assert_eq!(created.document.external_id, doc.to_string());
+  assert_eq!(created.document.doc_kind, myoxus_domain::entities::DocKind::Content);
+  assert_eq!(usage().await.unwrap(), before + size);
+  let links = organizer.snapshot(ws).await.unwrap();
+  let children = &links.folder(&folder).unwrap().children;
+  assert_eq!(children.len(), 1);
+  assert_eq!(children[0].row.data, doc.to_string());
+  let updates: serde_json::Value = sqlx::query_scalar(
+    "SELECT payload->'updates' FROM outbox_events
+    WHERE aggregate_id=$1::text AND event_type='workspace_doc_broadcast'",
+  )
+  .bind(doc)
+  .fetch_one(&pool)
+  .await
+  .unwrap();
+  assert_eq!(updates[0]["docId"], doc.to_string());
+  assert_eq!(updates[1]["docId"], ws.to_string());
+  assert_eq!(updates[2]["docId"], created.organizer.unwrap().doc_id.to_string());
+
+  let store = SqlxDocStore::new(pool.clone());
+  let signal = service.load_full_doc(ws, doc).await.unwrap();
+  assert_eq!(yjs::extract_structural_document_title(&signal).unwrap(), None);
+  assert_eq!(created.document.created_by, Some(user));
+  assert_eq!(
+    created.document.default_role,
+    myoxus_domain::entities::DocDefaultRole::Viewer
+  );
+  let foreign = myoxus_application::markdown::empty_page_to_yjs("Injected");
+  let guarded = |result: AuthError| {
+    assert!(
+      matches!(result,AuthError::InvalidInput(ref reason) if reason=="MIX_WORKBOOK_COMMAND_REQUIRED"),
+      "{result}"
+    )
+  };
+  guarded(
+    try_push_registration_update(&pool, ws, user, &doc.to_string(), foreign.clone())
+      .await
+      .unwrap_err(),
+  );
+  guarded(store.save_snapshot(doc, ws, foreign.clone(), 1).await.unwrap_err());
+  let revision = myoxus_application::doc::canonical_yjs_revision(&signal).unwrap();
+  guarded(
+    store
+      .push_revision_checked_update(ws, doc, &revision, foreign.clone())
+      .await
+      .unwrap_err(),
+  );
+  let conversion = service
+    .content_mutation
+    .mutate(
+      ws,
+      doc,
+      Some(user),
+      myoxus_application::doc::content_mutation::DocumentMutation::ReplaceAll {
+        fragment: paragraph_fragment("Convert to Page"),
+      },
+      true,
+      None,
+    )
+    .await;
+  assert!(conversion.is_err());
+  assert_eq!(
+    root_page_projection(&service.load_full_doc(ws, ws).await.unwrap(), doc).0,
+    "Forecast"
+  );
+  service.rename_page(ws, doc, user, "Budget".into(), None).await.unwrap();
+  service.trash_page(ws, doc, user).await.unwrap();
+  let root = service.load_full_doc(ws, ws).await.unwrap();
+  let (title, trashed, ..) = root_page_projection(&root, doc);
+  assert!(trashed);
+  assert_eq!(title, "Budget");
+  service.page_lifecycle.restore(ws, doc, user).await.unwrap();
+  assert_eq!(service.load_full_doc(ws, doc).await.unwrap(), signal);
+
+  let page = service.create_page(ws, user, Some("Unrelated".into())).await.unwrap();
+  let state = service.load_full_doc(ws, page.id).await.unwrap();
+  let expected = before + size + state.len() as i64;
+  store
+    .save_snapshot(page.id, ws, state, sequence(&pool, ws, page.id).await)
+    .await
+    .unwrap();
+  assert_eq!(usage().await.unwrap(), expected);
+  SqlxBlobStore::new(pool.clone())
+    .reconcile_workspace_storage_stats(chrono::Utc::now().date_naive())
+    .await
+    .unwrap();
+  assert_eq!(usage().await.unwrap(), expected);
+  let (bytes, digest, sheets): (Vec<u8>, Vec<u8>, serde_json::Value) = sqlx::query_as(
+    "SELECT r.package,r.package_sha256,r.sheets FROM document_workbooks w JOIN workbook_revisions r
+     ON r.doc_id=w.doc_id AND r.revision_id=w.head_revision_id
+     WHERE w.doc_id=$1 AND w.head_revision_id=w.original_revision_id
+     AND NOT EXISTS(SELECT 1 FROM blobs WHERE workspace_id=$2)",
+  )
+  .bind(doc)
+  .bind(ws)
+  .fetch_one(&pool)
+  .await
+  .unwrap();
+  assert_eq!(digest, Sha256::digest(&original).to_vec());
+  assert_eq!(bytes, original);
+  assert!(Uuid::parse_str(sheets[0]["id"].as_str().unwrap()).is_ok());
+  assert_eq!(sheets[0]["name"], "Sheet1");
+  helpers::cleanup_users(&pool, &[user]).await;
+}
+
+#[tokio::test]
+async fn workbook_history_obeys_live_access_and_copies_only_the_selected_package() {
+  use myoxus_application::{
+    permission::{DocResource, PermissionService},
+    xlsx::{WorkbookSelection::*, WorkbookService, blank_workbook, prepare_xlsx},
+  };
+  use std::io::{Cursor, Write};
+
+  let (pool, user, ws, service) = setup_lifecycle("book-history").await;
+  let auth = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
+  let (reader_id, _) = helpers::seed_user(&pool, &auth, "book-reader").await;
+  let permission = PermissionService::new(auth);
+  let books = WorkbookService {
+    documents: &service,
+    permission: &permission,
+  };
+  let doc = Uuid::new_v4();
+  let owner = DocResource {
+    workspace_id: ws,
+    doc_id: doc,
+    user_id: user,
+  };
+  let reader = DocResource {
+    user_id: reader_id,
+    ..owner
+  };
+  let public = blank_workbook().unwrap();
+  let prepared = prepare_xlsx(public.clone().into(), "Forecast.xlsx", None)
+    .await
+    .unwrap();
+  service
+    .page_lifecycle
+    .create_workbook(ws, doc, user, "Forecast", None, prepared)
+    .await
+    .unwrap();
+  let head = books.read(&owner, Current, None).await.unwrap();
+  // Model an earlier import with confidential content absent from the live package.
+  let mut package = zip::ZipWriter::new_append(Cursor::new(public.clone())).unwrap();
+  package
+    .start_file("customXml/private.xml", zip::write::SimpleFileOptions::default())
+    .unwrap();
+  package.write_all(b"<original>confidential</original>").unwrap();
+  let private = package.finish().unwrap().into_inner();
+  let original_id = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO workbook_revisions(doc_id,revision_id,package,sheets,calculation,signed,created_at)
+      SELECT doc_id,$2,$3,sheets,calculation,signed,created_at FROM workbook_revisions WHERE doc_id=$1",
+  )
+  .bind(doc)
+  .bind(original_id)
+  .bind(&private)
+  .execute(&pool)
+  .await
+  .unwrap();
+  sqlx::query("UPDATE document_workbooks SET original_revision_id=$2 WHERE doc_id=$1")
+    .bind(doc)
+    .bind(original_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+  sqlx::query("UPDATE workspace_storage_stats SET snapshot_size=workspace_snapshot_bytes($1) WHERE workspace_id=$1")
+    .bind(ws)
+    .execute(&pool)
+    .await
+    .unwrap();
+  let history = service.capture_history_snapshot(doc).await.unwrap();
+  sqlx::query("INSERT INTO workspace_memberships(workspace_id,user_id,role,status,joined_at) VALUES($1,$2,'Reader','Accepted',now())")
+    .bind(ws).bind(reader_id).execute(&pool).await.unwrap();
+  assert_eq!(books.read(&reader, Original, None).await.unwrap().package, private);
+  assert_eq!(
+    books.read(&reader, History(history), None).await.unwrap().package,
+    public
+  );
+  assert!(
+    books
+      .duplicate(&reader, Current, head.head_id, "Forbidden", None)
+      .await
+      .is_err()
+  );
+  sqlx::query("DELETE FROM workspace_memberships WHERE workspace_id=$1 AND user_id=$2")
+    .bind(ws)
+    .bind(reader_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+  for selection in [Current, Original, History(history)] {
+    assert!(books.read(&reader, selection, None).await.is_err());
+  }
+
+  let first = books.restore(&owner, history, head.head_id).await.unwrap();
+  assert!(first.version.is_none());
+  let restored = books.read(&owner, Current, None).await.unwrap();
+  assert_ne!(restored.head_id, head.head_id);
+  assert_eq!(restored.sequence, first.sequence);
+  assert_eq!(
+    books
+      .read(&owner, History(first.recovery_history_id), None)
+      .await
+      .unwrap()
+      .revision_id,
+    head.head_id
+  );
+  assert!(books.restore(&owner, history, head.head_id).await.is_err());
+  let copy = books
+    .duplicate(&owner, History(history), restored.head_id, "Copy", None)
+    .await
+    .unwrap();
+  let dest = DocResource {
+    doc_id: copy.document.id,
+    ..owner
+  };
+  assert!(books.read(&dest, History(history), None).await.is_err());
+  let second = books.restore(&owner, history, restored.head_id).await.unwrap();
+  assert!(service.delete_history_entry(second.recovery_history_id).await.unwrap());
+  let released: bool = sqlx::query_scalar(
+    "SELECT NOT EXISTS(SELECT FROM workbook_revisions WHERE doc_id=$1 AND revision_id=$2)
+    AND snapshot_size=workspace_snapshot_bytes(workspace_id) FROM workspace_storage_stats WHERE workspace_id=$3",
+  )
+  .bind(doc)
+  .bind(restored.head_id)
+  .bind(ws)
+  .fetch_one(&pool)
+  .await
+  .unwrap();
+  assert!(released);
+
+  service.trash_page(ws, doc, user).await.unwrap();
+  assert!(books.read(&owner, Original, None).await.is_err());
+  assert!(books.read(&owner, History(history), None).await.is_err());
+  service
+    .permanently_delete_documents(PermanentDeleteRequest {
+      workspace_id: ws,
+      actor_user_id: Some(user),
+      mode: PermanentDeleteMode::SelectedDocs,
+      doc_ids: vec![doc.to_string()],
+    })
+    .await
+    .unwrap();
+  let remaining: (i64, bool) = sqlx::query_as(
+    "SELECT (SELECT count(*) FROM workbook_revisions WHERE doc_id IN ($1,$2)),
+      snapshot_size=workspace_snapshot_bytes(workspace_id) FROM workspace_storage_stats WHERE workspace_id=$3",
+  )
+  .bind(doc)
+  .bind(dest.doc_id)
+  .bind(ws)
+  .fetch_one(&pool)
+  .await
+  .unwrap();
+  assert_eq!(remaining, (1, true));
+  let independent = books.read(&dest, Original, None).await.unwrap();
+  assert_ne!(independent.sheets[0].id, head.sheets[0].id);
+  assert_ne!(independent.head_id, head.head_id);
+  assert_eq!(independent.revision_id, independent.head_id);
+  assert_eq!(independent.package, public);
+  helpers::cleanup_users(&pool, &[user, reader_id]).await;
+}

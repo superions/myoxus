@@ -141,6 +141,7 @@ pub(super) async fn undo_workspace_content_operation(
     .map_err(super::super::workspace_content_operation::map_workspace_content_error)
 }
 
+#[allow(clippy::too_many_arguments)]
 #[instrument(skip_all)]
 pub(super) async fn create_workspace_import_upload(
   ctx: &Context<'_>,
@@ -148,6 +149,10 @@ pub(super) async fn create_workspace_import_upload(
   source_hash: String,
   parts: Vec<super::super::WorkspaceImportPartManifestInput>,
   source_format: Option<super::super::WorkspaceImportSourceFormatInput>,
+  target_mode: Option<super::super::WorkspaceImportTargetModeInput>,
+  target_workspace_id: Option<ID>,
+  target_folder_id: Option<String>,
+  placement_mode: Option<super::super::WorkspaceImportPlacementModeInput>,
 ) -> Result<super::super::WorkspaceImportUploadType> {
   let (state, snapshot) = require_session(ctx).await?;
   let service = state
@@ -156,8 +161,23 @@ pub(super) async fn create_workspace_import_upload(
   let policy = service.current_policy().await;
   validate_workspace_import_manifest(source_size_bytes, &source_hash, &parts, policy.limits.max_upload_bytes)
     .map_err(map_gql_error)?;
+  let parsed_target_workspace_id = target_workspace_id
+    .map(|id| {
+      Uuid::parse_str(id.as_str())
+        .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid targetWorkspaceId".into())))
+    })
+    .transpose()?;
   let upload = service
-    .create_upload_as(snapshot.user.id, source_format.map(Into::into))
+    .create_upload_with_options(
+      snapshot.user.id,
+      myoxus_application::workspace_import::CreateWorkspaceImportUploadOptions {
+        selected_format: source_format.map(Into::into),
+        target_mode: target_mode.map(Into::into).unwrap_or_default(),
+        target_workspace_id: parsed_target_workspace_id,
+        target_folder_id,
+        placement_mode: placement_mode.map(Into::into).unwrap_or_default(),
+      },
+    )
     .await
     .map_err(map_gql_error)?;
   let ttl = (upload.expires_at - Utc::now()).num_seconds().clamp(1, 3_600) as u64;
@@ -532,6 +552,109 @@ pub(super) async fn update_workspace(ctx: &Context<'_>, input: UpdateWorkspaceIn
     .metrics()
     .record(MetricsCategory::Workspace, "workspace_updated", &[]);
   Ok(w.into())
+}
+
+#[instrument(skip_all)]
+pub(super) async fn create_overview_document(
+  ctx: &Context<'_>,
+  workspace_id: String,
+  folder_id: Option<String>,
+) -> Result<super::super::WorkspaceOverviewMutationResult> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let workspace_id = Uuid::parse_str(&workspace_id).map_err(|_| "Invalid workspaceId")?;
+  let lifecycle = state
+    .workspace_overview_lifecycle_service()
+    .ok_or_else(|| map_gql_error(AuthError::Storage("workspace overview lifecycle unavailable".into())))?;
+  let (overview, overview_revision) = lifecycle
+    .create_overview_document(snapshot.user.id, workspace_id, folder_id.as_deref())
+    .await
+    .map_err(map_gql_error)?;
+  state.resource_updates.wake(workspace_id);
+  crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
+  let published = overview.public_mode.is_some();
+  Ok(super::super::WorkspaceOverviewMutationResult {
+    overview: overview.into(),
+    published,
+    overview_revision,
+  })
+}
+
+#[instrument(skip_all)]
+pub(super) async fn delete_overview_document(
+  ctx: &Context<'_>,
+  workspace_id: String,
+  folder_id: Option<String>,
+) -> Result<super::super::DeleteOverviewDocumentResult> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let workspace_id = Uuid::parse_str(&workspace_id).map_err(|_| "Invalid workspaceId")?;
+  let lifecycle = state
+    .workspace_overview_lifecycle_service()
+    .ok_or_else(|| map_gql_error(AuthError::Storage("workspace overview lifecycle unavailable".into())))?;
+  let result = lifecycle
+    .delete_overview_document(snapshot.user.id, workspace_id, folder_id.as_deref())
+    .await
+    .map_err(map_gql_error)?;
+  state.resource_updates.wake(workspace_id);
+  crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
+  Ok(super::super::DeleteOverviewDocumentResult {
+    deleted: true,
+    deleted_doc_id: result.deleted_doc_id.to_string(),
+    deleted_external_id: result.deleted_doc_external_id,
+    overview_revision: result.overview_revision,
+  })
+}
+
+#[instrument(skip_all)]
+pub(super) async fn set_overview_publication(
+  ctx: &Context<'_>,
+  workspace_id: String,
+  folder_id: Option<String>,
+  published: bool,
+) -> Result<super::super::WorkspaceOverviewMutationResult> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let workspace_id = Uuid::parse_str(&workspace_id).map_err(|_| "Invalid workspaceId")?;
+  let lifecycle = state
+    .workspace_overview_lifecycle_service()
+    .ok_or_else(|| map_gql_error(AuthError::Storage("workspace overview lifecycle unavailable".into())))?;
+  let (overview, overview_revision) = lifecycle
+    .set_overview_publication(snapshot.user.id, workspace_id, folder_id.as_deref(), published)
+    .await
+    .map_err(map_gql_error)?;
+  let is_published = overview.public_mode.is_some();
+  Ok(super::super::WorkspaceOverviewMutationResult {
+    overview: overview.into(),
+    published: is_published,
+    overview_revision,
+  })
+}
+
+#[instrument(skip_all)]
+pub(super) async fn delete_folder(
+  ctx: &Context<'_>,
+  workspace_id: String,
+  folder_id: String,
+) -> Result<super::super::DeleteFolderResult> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let workspace_id = Uuid::parse_str(&workspace_id).map_err(|_| "Invalid workspaceId")?;
+  let lifecycle = state
+    .workspace_overview_lifecycle_service()
+    .ok_or_else(|| map_gql_error(AuthError::Storage("workspace overview lifecycle unavailable".into())))?;
+  let result = lifecycle
+    .delete_folder(snapshot.user.id, workspace_id, &folder_id)
+    .await
+    .map_err(map_gql_error)?;
+  state.resource_updates.wake(workspace_id);
+  crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
+  Ok(super::super::DeleteFolderResult {
+    deleted_ids: result.deleted_ids,
+    deleted_folder_ids: result.deleted_folder_ids,
+    soft_deleted_overview_doc_ids: result
+      .soft_deleted_overview_doc_ids
+      .into_iter()
+      .map(|id| id.to_string())
+      .collect(),
+    overview_revision: result.overview_revision,
+  })
 }
 
 #[instrument(skip_all)]

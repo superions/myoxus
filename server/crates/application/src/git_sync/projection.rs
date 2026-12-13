@@ -91,6 +91,7 @@ fn project_node(
       name: node.row.data.clone(),
       organizer_path: child_ids.clone(),
       path: child_names.clone(),
+      repo_dir: None,
       overview: None,
     });
     for child in &node.children {
@@ -268,8 +269,10 @@ mod tests {
         &[super::super::export::PathPlanDocument {
           doc_id,
           title: "Runbook".into(),
+          folder_ids: projected.documents[&doc_id].folder_ids.clone(),
           folder_names: projected.documents[&doc_id].folder_names.clone(),
           existing_repo_path: None,
+          source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
         }],
         &Default::default(),
       )

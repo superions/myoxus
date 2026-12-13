@@ -37,6 +37,8 @@ pub(super) const ORGANIZATION_WRITE: &[ToolService] = &[ToolService::Organizatio
 
 pub(super) const WORKSPACE_PUBLICATION: &[ToolService] = &[ToolService::WorkspacePublication];
 
+pub(super) const WORKSPACE_OVERVIEW: &[ToolService] = &[ToolService::WorkspaceOverview];
+
 pub(super) const WORKSPACE_SETTINGS_WRITE: &[ToolService] = &[
   ToolService::WorkspacePublication,
   ToolService::WorkspaceSettings,
@@ -99,6 +101,8 @@ pub(super) const OPTIONAL_IDEMPOTENCY_TOOLS: &[&str] = &[
   "folder_create",
   "folder_update",
   "folder_delete",
+  "folder_overview_create",
+  "folder_overview_delete",
   "folder_entry_create",
   "folder_entry_update",
   "folder_entry_delete",
@@ -481,6 +485,23 @@ pub(super) fn policy(name: &str) -> Option<ToolPolicy> {
     "folder_create" => write("write:docs", &[], "folder", Some("mcp.folder.create"), false, false),
     "folder_update" => write("write:docs", &[], "folder", Some("mcp.folder.update"), true, false),
     "folder_delete" => write("write:docs", &[], "folder", Some("mcp.folder.delete"), true, false),
+    "folder_overview_get" => read("read:docs", WORKSPACE_OVERVIEW, "folder_overview"),
+    "folder_overview_create" => write(
+      "write:docs",
+      WORKSPACE_OVERVIEW,
+      "folder_overview",
+      Some("mcp.folder_overview.create"),
+      false,
+      false,
+    ),
+    "folder_overview_delete" => write(
+      "write:docs",
+      WORKSPACE_OVERVIEW,
+      "folder_overview",
+      Some("mcp.folder_overview.delete"),
+      true,
+      false,
+    ),
     "folder_entry_list" => read("read:docs", &[], "folder_entry"),
     "folder_entry_create" => write(
       "write:docs",

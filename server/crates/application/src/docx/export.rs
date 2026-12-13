@@ -20,7 +20,8 @@ use yjs::native_text::{NativeTextField, NativeTextSpan};
 
 use super::{ConversionWarning, ImportError};
 use crate::ports::{
-  blob::{BlobKey, BlobStatus},
+  BlobStoragePort,
+  blob::{BlobKey, BlobStatus, BlobStore},
   blob_service::BlobService,
 };
 
@@ -94,6 +95,25 @@ pub async fn resolve_export_assets(
   can_read_blobs: bool,
   references: super::ExportReferencePresentation,
 ) -> Result<ExportSource, ImportError> {
+  resolve_export_assets_with_ports(
+    captured,
+    blobs.store_ref(),
+    blobs.storage_ref(),
+    can_read_blobs,
+    references,
+  )
+  .await
+}
+
+/// Port-based variant of [`resolve_export_assets`] for background workers and
+/// Git Sync codecs that hold `BlobStore` + `BlobStoragePort` directly.
+pub async fn resolve_export_assets_with_ports(
+  captured: super::CapturedDocx,
+  blob_store: &dyn BlobStore,
+  blob_storage: &dyn BlobStoragePort,
+  can_read_blobs: bool,
+  references: super::ExportReferencePresentation,
+) -> Result<ExportSource, ImportError> {
   let ir = captured.ir;
   let mut images = BTreeMap::new();
   let warnings = BTreeMap::new();
@@ -112,10 +132,16 @@ pub async fn resolve_export_assets(
     if images.contains_key(&key) {
       continue;
     }
-    if BlobKey::parse(&key).is_err() || url::Url::parse(&key).is_ok() {
+    let Ok(parsed_key) = BlobKey::parse(&key) else {
+      continue;
+    };
+    if url::Url::parse(&key).is_ok() {
       continue;
     }
-    let metadata = blobs.get_blob_metadata(ir.document.workspace_id, &key).await?;
+    let metadata = blob_store
+      .get_blob_metadata(ir.document.workspace_id, &parsed_key)
+      .await
+      .map_err(|error| ImportError::Storage(crate::auth::AuthError::Storage(error.to_string())))?;
     let Some(metadata) = metadata.filter(|m| m.status == BlobStatus::Completed && m.deleted_at.is_none()) else {
       continue;
     };
@@ -129,7 +155,8 @@ pub async fn resolve_export_assets(
     if total > limit {
       return Err(ImportError::TooLarge);
     }
-    match blobs.get_blob(ir.document.workspace_id, &key).await {
+    let storage_key = parsed_key.storage_key(ir.document.workspace_id);
+    match blob_storage.read_blob(&storage_key).await {
       Ok(blob) if blob.data.len() as u64 == metadata.size => {
         images.insert(key, blob.data.to_vec());
       }

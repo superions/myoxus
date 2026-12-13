@@ -17,6 +17,7 @@ import {
 import { openFilesWith } from "@virgultum/editor/shared/utils";
 import { useCallback, useEffect } from "react";
 
+import { presentationFileFormatBadge } from "../../../editor/virgultum/doc-editor/office-block-insert";
 import { useNavigateHelper } from "../../../components/hooks/use-navigate-helper";
 import {
   DocsService,
@@ -26,7 +27,7 @@ import {
 import { ConversionDiagnostics } from "../../../modules/file-export/conversion-diagnostics";
 import { WorkbenchService } from "../../../modules/workbench/services/workbench";
 
-function pptxImportErrorText(
+export function pptxImportErrorText(
   t: ReturnType<typeof useI18n>,
   reason: PptxImportErrorReason,
 ): string {
@@ -50,14 +51,6 @@ function pptxImportErrorText(
   }
 }
 
-function pptxFormatBadge(filename?: string): string | null {
-  if (!filename) return null;
-  const lower = filename.toLowerCase();
-  if (lower.endsWith(".potx")) return "POTX";
-  if (lower.endsWith(".pptx")) return "PPTX";
-  return null;
-}
-
 export function PptxImportStatus({
   attempt,
   onOpen,
@@ -72,7 +65,7 @@ export function PptxImportStatus({
   const t = useI18n();
   const pending =
     attempt.status === "selecting" || attempt.status === "importing";
-  const formatBadge = pptxFormatBadge(attempt.filename);
+  const formatBadge = presentationFileFormatBadge(attempt.filename);
 
   return (
     <Stack data-testid="pptx-import-result" role="status" aria-live="polite">

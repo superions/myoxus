@@ -6,8 +6,9 @@
 use async_trait::async_trait;
 use myoxus_application::public::{
   PUBLIC_ASSET_CACHE_CONTROL, PublicAclDecision, PublicAllow, PublicAssetManifestEntry, PublicDenyReason, PublicError,
-  PublicRepository, PublicResult, PublicWorkspaceDoc, PublicWorkspaceProjection,
+  PublicRepository, PublicResult, PublicWorkspaceDoc, PublicWorkspaceOverview, PublicWorkspaceProjection,
 };
+use myoxus_domain::entities::DocKind;
 use sqlx::{PgPool, Row};
 use tracing::instrument;
 use uuid::Uuid;
@@ -87,6 +88,7 @@ impl PublicRepository for PgPublicRepository {
     Ok(PublicAclDecision::Allow(PublicAllow {
       workspace_id,
       doc_id: None,
+      doc_kind: None,
       public_mode: None,
       workspace_public: true,
       noindex: false,
@@ -102,7 +104,14 @@ impl PublicRepository for PgPublicRepository {
       r#"
       SELECT d.title, d.public_mode, d.blocked, d.deleted_at, d.doc_kind,
              w.name AS workspace_title, w.description AS workspace_description,
-             w.public AS workspace_public, w.enable_sharing, w.deleted_at AS workspace_deleted_at
+             w.public AS workspace_public, w.enable_sharing, w.deleted_at AS workspace_deleted_at,
+             EXISTS (
+               SELECT 1
+               FROM workspace_overview_documents wod
+               WHERE wod.workspace_id = d.workspace_id
+                 AND wod.doc_id = d.id
+                 AND wod.folder_deleted_at IS NULL
+             ) AS has_live_overview_binding
       FROM docs d
       JOIN workspaces w ON w.id = d.workspace_id
       WHERE d.workspace_id = $1 AND d.id = $2
@@ -117,10 +126,8 @@ impl PublicRepository for PgPublicRepository {
     let Some(row) = row else {
       return Ok(PublicAclDecision::DenyNotFound(PublicDenyReason::Missing));
     };
-    if matches!(
-      myoxus_domain::entities::DocKind::from_storage(row.get::<String, _>("doc_kind").as_str()),
-      myoxus_domain::entities::DocKind::System | myoxus_domain::entities::DocKind::Internal
-    ) {
+    let doc_kind = DocKind::from_storage(row.get::<String, _>("doc_kind").as_str());
+    if matches!(doc_kind, DocKind::System | DocKind::Internal | DocKind::DatabaseRow) {
       return Ok(PublicAclDecision::DenyNotFound(PublicDenyReason::Missing));
     }
     if row
@@ -130,6 +137,9 @@ impl PublicRepository for PgPublicRepository {
         .get::<Option<chrono::DateTime<chrono::Utc>>, _>("deleted_at")
         .is_some()
     {
+      return Ok(PublicAclDecision::DenyNotFound(PublicDenyReason::Deleted));
+    }
+    if doc_kind == DocKind::Overview && !row.get::<bool, _>("has_live_overview_binding") {
       return Ok(PublicAclDecision::DenyNotFound(PublicDenyReason::Deleted));
     }
     if row.get::<bool, _>("blocked") {
@@ -148,6 +158,7 @@ impl PublicRepository for PgPublicRepository {
     Ok(PublicAclDecision::Allow(PublicAllow {
       workspace_id,
       doc_id: Some(doc_id),
+      doc_kind: Some(doc_kind),
       public_mode: Some(public_mode),
       workspace_public: row.get("workspace_public"),
       noindex: false,
@@ -167,7 +178,7 @@ impl PublicRepository for PgPublicRepository {
         AND d.public_mode IS NOT NULL
         AND d.deleted_at IS NULL
         AND d.blocked = false
-        AND d.doc_kind NOT IN ('system', 'internal')
+        AND d.doc_kind = 'content'
         AND w.lifecycle_state = 'active'
         AND w.deleted_at IS NULL
         AND w.enable_sharing = true
@@ -183,6 +194,46 @@ impl PublicRepository for PgPublicRepository {
       rows
         .into_iter()
         .map(|row| PublicWorkspaceDoc {
+          doc_id: row.get("id"),
+          route_key: row.get("external_id"),
+          title: row.get("title"),
+          public_mode: row.get("public_mode"),
+          created_at: row.get("created_at"),
+          updated_at: row.get("updated_at"),
+        })
+        .collect(),
+    )
+  }
+
+  async fn list_public_workspace_overviews(&self, workspace_id: Uuid) -> PublicResult<Vec<PublicWorkspaceOverview>> {
+    let rows = sqlx::query(
+      r#"
+      SELECT wod.folder_id, d.id, d.external_id, d.title, d.public_mode, d.created_at, d.updated_at
+      FROM workspace_overview_documents wod
+      JOIN docs d ON d.id = wod.doc_id AND d.workspace_id = wod.workspace_id
+      JOIN workspaces w ON w.id = d.workspace_id
+      WHERE wod.workspace_id = $1
+        AND wod.folder_deleted_at IS NULL
+        AND d.doc_kind = 'overview'
+        AND d.public_mode IS NOT NULL
+        AND d.deleted_at IS NULL
+        AND d.blocked = false
+        AND w.lifecycle_state = 'active'
+        AND w.deleted_at IS NULL
+        AND w.enable_sharing = true
+        AND w.public = true
+      ORDER BY wod.folder_id NULLS FIRST, d.id ASC
+      "#,
+    )
+    .bind(workspace_id)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_err)?;
+    Ok(
+      rows
+        .into_iter()
+        .map(|row| PublicWorkspaceOverview {
+          folder_id: row.get("folder_id"),
           doc_id: row.get("id"),
           route_key: row.get("external_id"),
           title: row.get("title"),

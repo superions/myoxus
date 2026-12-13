@@ -387,6 +387,9 @@ pub(super) fn mcp_audit_target_id(tool_name: &str, params: &Value, result: &Valu
     "doc_version_create" => mcp_result_nested_string(result, &["version", "id"]),
     "pdf_export_create" | "pdf_export_get" => mcp_result_string(result, "jobId"),
     "folder_update" | "folder_delete" => mcp_param_string(params, "folder_id"),
+    "folder_overview_get" | "folder_overview_create" | "folder_overview_delete" => {
+      mcp_param_string(params, "folder_id").or_else(|| Some("workspace_root".to_string()))
+    }
     "folder_entry_update" | "folder_entry_delete" => mcp_param_string(params, "entry_id"),
     "blob_upload" => mcp_result_nested_string(result, &["blob", "id"]),
     "document_asset_upload_prepare" => mcp_result_string(result, "assetRef"),

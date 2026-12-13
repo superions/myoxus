@@ -15,12 +15,15 @@ mod diagnostic;
 mod limits;
 mod model;
 mod obsidian;
+mod okf_archive;
 mod snapshot;
 mod sqlite;
 
 pub use archive::{
-  ArchiveEntry, ArchiveError, ArchiveIndex, ArchiveLimits, PortableArchiveKind, SnapshotArchive, SnapshotDocument,
-  asset_aliases, detect_portable_archive_kind, inspect_zip_bytes, is_ignored_archive_entry, is_snapshot_json_path,
+  ArchiveContainerKind, ArchiveEntry, ArchiveError, ArchiveIndex, ArchiveLimits, ExtractedArchiveAsset,
+  PortableArchiveKind, SnapshotArchive, SnapshotDocument, asset_aliases, detect_archive_container,
+  detect_portable_archive_kind, extract_validated_assets_from_archive, inspect_tar_gz_bytes, inspect_tar_gz_path,
+  inspect_zip_bytes, is_dot_or_ignored_archive_entry, is_ignored_archive_entry, is_snapshot_json_path,
   open_inspected_zip, validate_snapshot_archive, validate_snapshot_archive_reader,
 };
 pub use config::WorkspaceImportConfig;

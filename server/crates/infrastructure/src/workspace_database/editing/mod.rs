@@ -215,6 +215,28 @@ impl DatabaseEditingRepository for PgDatabaseRepository {
       .await
   }
 
+  async fn delete_row_content_document(
+    &self,
+    row_id: DatabaseRowId,
+    updated_by: UserId,
+    precondition: DatabaseEditPrecondition,
+  ) -> RepoResult<DatabaseRowRecord> {
+    self
+      .persist_delete_row_content_document(row_id, updated_by, precondition)
+      .await
+  }
+
+  async fn promote_row_content_document(
+    &self,
+    row_id: DatabaseRowId,
+    updated_by: UserId,
+    precondition: DatabaseEditPrecondition,
+  ) -> RepoResult<DatabaseRowRecord> {
+    self
+      .persist_promote_row_content_document(row_id, updated_by, precondition)
+      .await
+  }
+
   async fn get_task_capture_receipt(
     &self,
     actor: UserId,

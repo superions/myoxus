@@ -6,19 +6,53 @@ use chrono::{DateTime, Utc};
 use myoxus_application::workspace_import::{
   WorkspaceImportObjectCounts, WorkspaceImportPreview, WorkspaceImportTargetPlan,
 };
-use myoxus_domain::workspace_import::WorkspaceImportRecord;
+use myoxus_domain::workspace_import::{WorkspaceImportPlacementMode, WorkspaceImportRecord, WorkspaceImportTargetMode};
 use myoxus_workspace_import::WorkspaceImportDiagnostic;
 
 #[derive(Enum, Clone, Copy, Debug, PartialEq, Eq)]
 #[graphql(rename_items = "PascalCase")]
 pub enum WorkspaceImportSourceFormatInput {
   ObsidianZip,
+  OkfBundle,
 }
 
 impl From<WorkspaceImportSourceFormatInput> for myoxus_workspace_import::WorkspaceImportFormat {
   fn from(value: WorkspaceImportSourceFormatInput) -> Self {
     match value {
       WorkspaceImportSourceFormatInput::ObsidianZip => Self::ObsidianZip,
+      WorkspaceImportSourceFormatInput::OkfBundle => Self::OkfBundle,
+    }
+  }
+}
+
+#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq)]
+#[graphql(rename_items = "PascalCase")]
+pub enum WorkspaceImportTargetModeInput {
+  NewWorkspace,
+  ExistingWorkspace,
+}
+
+impl From<WorkspaceImportTargetModeInput> for WorkspaceImportTargetMode {
+  fn from(value: WorkspaceImportTargetModeInput) -> Self {
+    match value {
+      WorkspaceImportTargetModeInput::NewWorkspace => Self::NewWorkspace,
+      WorkspaceImportTargetModeInput::ExistingWorkspace => Self::ExistingWorkspace,
+    }
+  }
+}
+
+#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq)]
+#[graphql(rename_items = "PascalCase")]
+pub enum WorkspaceImportPlacementModeInput {
+  NewSubfolder,
+  Direct,
+}
+
+impl From<WorkspaceImportPlacementModeInput> for WorkspaceImportPlacementMode {
+  fn from(value: WorkspaceImportPlacementModeInput) -> Self {
+    match value {
+      WorkspaceImportPlacementModeInput::NewSubfolder => Self::NewSubfolder,
+      WorkspaceImportPlacementModeInput::Direct => Self::Direct,
     }
   }
 }
@@ -65,6 +99,7 @@ pub struct WorkspaceImportTargetPlanType {
   pub database_ids: Vec<ID>,
   pub tag_ids: Vec<ID>,
   pub vault: Option<Json<myoxus_application::workspace_import::ObsidianVaultPlan>>,
+  pub okf: Option<Json<myoxus_application::workspace_import::OkfBundlePlan>>,
 }
 
 #[derive(SimpleObject, Clone)]
@@ -94,6 +129,10 @@ pub struct WorkspaceImportPreviewType {
 pub struct WorkspaceImportType {
   pub id: ID,
   pub status: String,
+  pub selected_format: String,
+  pub target_mode: String,
+  pub target_folder_id: Option<String>,
+  pub placement_mode: String,
   pub queued_operation: Option<String>,
   pub progress_stage: Option<String>,
   pub progress_current: i64,
@@ -117,6 +156,10 @@ pub fn map_workspace_import(record: WorkspaceImportRecord) -> Result<WorkspaceIm
   Ok(WorkspaceImportType {
     id: ID(record.id.to_string()),
     status: record.status.as_str().to_string(),
+    selected_format: record.selected_format,
+    target_mode: record.target_mode.as_str().to_string(),
+    target_folder_id: record.target_folder_id,
+    placement_mode: record.placement_mode.as_str().to_string(),
     queued_operation: record.queued_operation.map(|operation| operation.as_str().to_string()),
     progress_stage: record.progress_stage.map(|stage| stage.as_str().to_string()),
     progress_current: record.progress_current,
@@ -172,6 +215,7 @@ fn map_target_plan(plan: WorkspaceImportTargetPlan) -> WorkspaceImportTargetPlan
     database_ids: plan.database_ids.into_iter().map(|id| ID(id.to_string())).collect(),
     tag_ids: plan.tag_ids.into_iter().map(|id| ID(id.to_string())).collect(),
     vault: plan.vault.map(Json),
+    okf: plan.okf.map(Json),
   }
 }
 
@@ -197,5 +241,6 @@ fn format_name(format: myoxus_workspace_import::WorkspaceImportFormat) -> &'stat
     myoxus_workspace_import::WorkspaceImportFormat::SqliteDocStorage => "sqlite_doc_storage",
     myoxus_workspace_import::WorkspaceImportFormat::SnapshotZip => "snapshot_zip",
     myoxus_workspace_import::WorkspaceImportFormat::ObsidianZip => "obsidian_zip",
+    myoxus_workspace_import::WorkspaceImportFormat::OkfBundle => "okf_bundle",
   }
 }

@@ -4,11 +4,26 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
 use crate::workspace_content_operation::{WorkspaceContentResourceKind, WorkspaceContentResourceRef};
+
+/// Exclusive 1:1 relational binding between a workspace root (`folder_id = None`)
+/// or an Organizer folder (`folder_id = Some(id)`) and its `doc_kind = 'overview'`
+/// document (`workspace_overview_documents`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceOverviewBinding {
+  pub workspace_id: Uuid,
+  pub folder_id: Option<String>,
+  pub doc_id: Uuid,
+  pub doc_external_id: String,
+  pub folder_deleted_at: Option<DateTime<Utc>>,
+  pub created_at: DateTime<Utc>,
+  pub updated_at: DateTime<Utc>,
+}
 
 pub const OVERVIEW_PROPERTY_KEYS: [&str; 12] = [
   "title",
@@ -25,11 +40,11 @@ pub const OVERVIEW_PROPERTY_KEYS: [&str; 12] = [
   "validUntil",
 ];
 
-/// Configuration only: membership, ordering and ancestry remain Organizer data.
+/// Configuration only: membership, ordering and ancestry remain Organizer data,
+/// while overview documents live exclusively in `workspace_overview_documents`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkspaceOverviewSettings {
-  pub introduction: Option<WorkspaceContentResourceRef>,
   /// `None` admits all root branches; `Some([])` hides root folder navigation.
   pub folder_ids: Option<Vec<String>>,
   pub register_presentation: Option<OverviewRegisterPresentation>,
@@ -39,7 +54,6 @@ pub struct WorkspaceOverviewSettings {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct FolderOverviewSettings {
-  pub introduction: Option<WorkspaceContentResourceRef>,
   /// Absence inherits the workspace's presentation.
   pub register_presentation: Option<OverviewRegisterPresentation>,
 }
@@ -105,7 +119,6 @@ pub enum OverviewSettingsScope {
 pub struct WorkspaceOverviewSettingsPatch {
   pub expected_revision: i64,
   pub scope: OverviewSettingsScope,
-  pub introduction: Option<Option<WorkspaceContentResourceRef>>,
   pub folder_ids: Option<Option<Vec<String>>>,
   pub register_presentation: Option<Option<OverviewRegisterPresentation>>,
 }
@@ -133,15 +146,6 @@ impl WorkspaceOverviewSettingsPatch {
         ));
       }
     }
-    if let Some(Some(reference)) = &self.introduction {
-      if reference.workspace_id() != workspace_id || reference.kind() != WorkspaceContentResourceKind::Document {
-        return Err(OverviewSettingsError::InvalidInput(
-          "introduction must be a local document",
-        ));
-      }
-      WorkspaceContentResourceRef::new(workspace_id, reference.kind(), reference.resource_id())
-        .map_err(|_| OverviewSettingsError::InvalidInput("invalid introduction identity"))?;
-    }
     if let Some(Some(ids)) = &self.folder_ids {
       for id in ids {
         validate_folder_id(workspace_id, id)?;
@@ -156,7 +160,6 @@ impl WorkspaceOverviewSettingsPatch {
   /// A deleted folder's obsolete configuration may still be cleared.
   pub fn clears_folder_scope(&self) -> bool {
     matches!(self.scope, OverviewSettingsScope::Folder(_))
-      && self.introduction == Some(None)
       && self.register_presentation == Some(None)
       && self.folder_ids.is_none()
   }
@@ -179,9 +182,6 @@ impl WorkspaceOverviewSettingsPatch {
     let mut settings = current.clone();
     match &self.scope {
       OverviewSettingsScope::Workspace => {
-        if let Some(value) = &self.introduction {
-          settings.introduction = value.clone();
-        }
         if let Some(value) = &self.folder_ids {
           settings.folder_ids = value.clone().map(|ids| {
             let mut seen = BTreeSet::new();
@@ -194,9 +194,6 @@ impl WorkspaceOverviewSettingsPatch {
       }
       OverviewSettingsScope::Folder(id) => {
         let folder = settings.folders.entry(id.clone()).or_default();
-        if let Some(value) = &self.introduction {
-          folder.introduction = value.clone();
-        }
         if let Some(value) = &self.register_presentation {
           folder.register_presentation = value.clone();
         }

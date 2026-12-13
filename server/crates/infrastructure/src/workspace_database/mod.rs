@@ -144,9 +144,9 @@ impl PgDatabaseRepository {
       let insert_row_sql = format!(
         r#"
           INSERT INTO {DATABASE_ROWS_TABLE}
-            (id, database_id, doc_id, row_kind, title, position, created_by,
+            (id, database_id, doc_id, owns_content_doc, row_kind, title, position, created_by,
              updated_by, edit_revision, created_at, updated_at, created_by_job_id)
-          VALUES ($1, $2, $12, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          VALUES ($1, $2, $12, $13, $3, $4, $5, $6, $7, $8, $9, $10, $11)
         "#,
       );
       sqlx::query(sqlx::AssertSqlSafe(insert_row_sql.as_str()))
@@ -162,6 +162,7 @@ impl PgDatabaseRepository {
         .bind(row_record.row.updated_at)
         .bind(import_job_id)
         .bind(row_record.row.content_document_id)
+        .bind(row_record.row.owns_content_doc)
         .execute(&mut **tx)
         .await
         .map_err(Self::map_snapshot_sqlx_error)?;
@@ -359,9 +360,34 @@ impl PgDatabaseRepository {
     rows: &[DatabaseRowRecord],
     fallback_actor: UserId,
   ) -> RepoResult<()> {
+    let mut replaced_owned_docs: Vec<(WorkspaceId, Uuid, String)> = Vec::new();
     for row_record in rows {
+      if let Some(new_doc_id) = row_record.row.content_document_id {
+        if let Some((ws_id, old_doc_id, old_ext_id)) = sqlx::query_as::<_, (WorkspaceId, Uuid, String)>(
+          r#"
+            SELECT d.workspace_id, d.id, d.external_id
+            FROM workspace_database_rows r
+            JOIN docs d ON d.id = r.doc_id
+            WHERE r.id = $1
+              AND r.database_id = $2
+              AND r.deleted_at IS NULL
+              AND r.owns_content_doc
+              AND r.doc_id IS DISTINCT FROM $3
+              AND d.doc_kind = 'database_row'
+          "#,
+        )
+        .bind(row_record.row.id)
+        .bind(row_record.row.database_id)
+        .bind(new_doc_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(Self::map_sqlx_error)?
+        {
+          replaced_owned_docs.push((ws_id, old_doc_id, old_ext_id));
+        }
+      }
       let update_row_sql = format!(
-        "UPDATE {DATABASE_ROWS_TABLE}\n            SET title = $2,\n                doc_id = COALESCE($3, doc_id),\n                updated_by = $4,\n                edit_revision = edit_revision + 1,\n                updated_at = $5\n          WHERE id = $1 AND database_id = $6 AND deleted_at IS NULL",
+        "UPDATE {DATABASE_ROWS_TABLE}\n            SET title = $2,\n                doc_id = COALESCE($3, doc_id),\n                owns_content_doc = CASE WHEN $3 IS NOT NULL THEN $7 ELSE owns_content_doc END,\n                updated_by = $4,\n                edit_revision = edit_revision + 1,\n                updated_at = $5\n          WHERE id = $1 AND database_id = $6 AND deleted_at IS NULL",
       );
       let result = sqlx::query(sqlx::AssertSqlSafe(update_row_sql.as_str()))
         .bind(row_record.row.id)
@@ -373,6 +399,7 @@ impl PgDatabaseRepository {
         .bind(row_record.row.updated_by.or(Some(fallback_actor)))
         .bind(row_record.row.updated_at)
         .bind(row_record.row.database_id)
+        .bind(row_record.row.owns_content_doc)
         .execute(&mut **tx)
         .await
         .map_err(Self::map_sqlx_error)?;
@@ -415,6 +442,17 @@ impl PgDatabaseRepository {
         }
         Self::mark_rollups_stale_for_target_cell_change(tx, row_record.row.id, cell.field_id).await?;
         Self::mark_formulas_stale_for_cell_change(tx, row_record.row.id, cell.field_id).await?;
+      }
+    }
+    if !replaced_owned_docs.is_empty() {
+      let mut by_ws: HashMap<WorkspaceId, Vec<(Uuid, String)>> = HashMap::new();
+      for (ws_id, doc_id, ext_id) in replaced_owned_docs {
+        by_ws.entry(ws_id).or_default().push((doc_id, ext_id));
+      }
+      for (ws_id, docs) in by_ws {
+        crate::doc::SqlxDocStore::hard_delete_owned_database_row_docs_in_tx(tx, ws_id, &docs, Some(fallback_actor))
+          .await
+          .map_err(|error| RepositoryError::Storage(error.to_string()))?;
       }
     }
     Ok(())

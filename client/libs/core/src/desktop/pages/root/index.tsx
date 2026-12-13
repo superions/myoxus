@@ -18,15 +18,18 @@ export function RootWrapper() {
   const desktopApi = useServiceOptional(DesktopApiService);
   const location = useLocation();
 
+  const tour =
+    desktopApi?.appInfo.windowName === "onboarding" &&
+    location.pathname === "/onboarding";
   useEffect(() => {
-    if (!server) {
-      desktopApi?.handler.ui.pingAppLayoutReady().catch(console.error);
-      return;
-    }
+    // The destination header signals readiness after the sign-in redirect.
+    if (tour || !server) return;
     const controller = new AbortController();
     server.waitForConfigRevalidation(controller.signal).catch(console.error);
     return () => controller.abort();
-  }, [desktopApi, server]);
+  }, [server, tour]);
+
+  if (tour) return <Outlet />;
 
   if (!server) {
     return location.pathname.toLowerCase() === "/sign-in" ? (

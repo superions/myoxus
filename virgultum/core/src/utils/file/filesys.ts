@@ -130,6 +130,9 @@ const FileTypes: NonNullable<OpenFilePickerOptions["types"]> = [
       "application/vnd.openxmlformats-officedocument.presentationml.template": [
         ".potx",
       ],
+      "application/vnd.openxmlformats-officedocument.presentationml.slideshow":
+        [".ppsx"],
+      "application/vnd.ms-powerpoint": [".ppt", ".pot", ".pps"],
     },
   },
   {

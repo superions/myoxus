@@ -1,11 +1,34 @@
 /* The native window owns geometry; only its title surface is draggable. */
 .myoxus-electron-recording-root {
+  box-sizing: border-box;
+  padding: var(--mantine-spacing-sm);
+  overflow: auto;
   width: 100%;
   height: 100%;
   -webkit-app-region: drag;
 }
 
+.myoxus-electron-recording-details {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-app-region: no-drag;
+}
+.myoxus-electron-recording-details > * {
+  flex-shrink: 0;
+}
+.myoxus-electron-recording-timer {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.myoxus-electron-recording-deletion {
+  margin-inline-start: auto;
+}
 /* Interactive controls must remain outside the native drag region. */
 .myoxus-electron-recording-controls {
+  flex-shrink: 0;
   -webkit-app-region: no-drag;
 }

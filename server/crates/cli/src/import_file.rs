@@ -1486,6 +1486,11 @@ fn main() {}
       .execute(pool)
       .await
       .expect("cleanup doc snapshots");
+    sqlx::query("DELETE FROM workspace_overview_documents WHERE workspace_id = $1")
+      .bind(ws_id)
+      .execute(pool)
+      .await
+      .expect("cleanup workspace overview documents");
     sqlx::query("DELETE FROM docs WHERE workspace_id = $1")
       .bind(ws_id)
       .execute(pool)

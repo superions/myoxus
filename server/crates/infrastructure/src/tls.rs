@@ -6,12 +6,13 @@ pub mod http_error;
 pub mod postgres;
 pub mod redis;
 
-/// Install the server's Ring provider before constructing any TLS consumer.
+/// Install the server's AWS-LC provider (preferring hybrid post-quantum
+/// `X25519MLKEM768`) before constructing any TLS consumer.
 /// Reqwest's `rustls-no-provider` feature does not infer Rustls Cargo features;
 /// repeated calls preserve the process provider already selected at startup.
 pub fn initialize_crypto_provider() {
   if rustls::crypto::CryptoProvider::get_default().is_none() {
-    drop(rustls::crypto::ring::default_provider().install_default());
+    drop(rustls::crypto::aws_lc_rs::default_provider().install_default());
   }
 }
 
@@ -228,4 +229,118 @@ pub fn build_http_client_with_resolver<R: reqwest::dns::Resolve + 'static>(
   builder
     .build()
     .map_err(|_| "TLS HTTP client initialization failed".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use rustls::{
+    ClientConfig, ClientConnection, NamedGroup, ProtocolVersion, RootCertStore, ServerConfig, ServerConnection,
+    pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName},
+  };
+
+  fn complete_in_memory_handshake(client: &mut ClientConnection, server: &mut ServerConnection) {
+    let mut buf = Vec::new();
+    for _ in 0..16 {
+      if !client.is_handshaking() && !server.is_handshaking() {
+        break;
+      }
+      buf.clear();
+      if client.wants_write() {
+        client.write_tls(&mut buf).expect("client write_tls");
+        if !buf.is_empty() {
+          server.read_tls(&mut &buf[..]).expect("server read_tls");
+          server.process_new_packets().expect("server process_new_packets");
+        }
+      }
+      buf.clear();
+      if server.wants_write() {
+        server.write_tls(&mut buf).expect("server write_tls");
+        if !buf.is_empty() {
+          client.read_tls(&mut &buf[..]).expect("client read_tls");
+          client.process_new_packets().expect("client process_new_packets");
+        }
+      }
+    }
+    assert!(!client.is_handshaking(), "client handshake did not complete");
+    assert!(!server.is_handshaking(), "server handshake did not complete");
+  }
+
+  fn self_signed_localhost_tls() -> (CertificateDer<'static>, PrivateKeyDer<'static>) {
+    let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).expect("generate localhost cert");
+    let cert_der = CertificateDer::from(certified.cert.der().to_vec());
+    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(certified.signing_key.serialize_der()));
+    (cert_der, key_der)
+  }
+
+  fn build_default_client(cert_der: CertificateDer<'static>) -> ClientConnection {
+    initialize_crypto_provider();
+    let provider = rustls::crypto::CryptoProvider::get_default()
+      .expect("default crypto provider installed")
+      .clone();
+    let mut roots = RootCertStore::empty();
+    roots.add(cert_der).expect("add localhost root");
+    let config = ClientConfig::builder_with_provider(provider)
+      .with_safe_default_protocol_versions()
+      .expect("client protocol versions")
+      .with_root_certificates(roots)
+      .with_no_client_auth();
+    let server_name = ServerName::try_from("localhost").expect("localhost server name");
+    ClientConnection::new(Arc::new(config), server_name).expect("create client connection")
+  }
+
+  #[test]
+  fn initialize_crypto_provider_negotiates_hybrid_post_quantum_x25519mlkem768() {
+    initialize_crypto_provider();
+    let (cert_der, key_der) = self_signed_localhost_tls();
+    let provider = rustls::crypto::CryptoProvider::get_default()
+      .expect("default crypto provider installed")
+      .clone();
+    let server_config = ServerConfig::builder_with_provider(provider)
+      .with_safe_default_protocol_versions()
+      .expect("server protocol versions")
+      .with_no_client_auth()
+      .with_single_cert(vec![cert_der.clone()], key_der)
+      .expect("build PQ server config");
+    let mut server = ServerConnection::new(Arc::new(server_config)).expect("create server connection");
+    let mut client = build_default_client(cert_der);
+
+    complete_in_memory_handshake(&mut client, &mut server);
+
+    assert_eq!(client.protocol_version(), Some(ProtocolVersion::TLSv1_3));
+    assert_eq!(
+      client.negotiated_key_exchange_group().map(|group| group.name()),
+      Some(NamedGroup::X25519MLKEM768),
+      "default AWS-LC provider must negotiate hybrid post-quantum X25519MLKEM768"
+    );
+    assert_eq!(
+      server.negotiated_key_exchange_group().map(|group| group.name()),
+      Some(NamedGroup::X25519MLKEM768)
+    );
+  }
+
+  #[test]
+  fn initialize_crypto_provider_falls_back_to_classical_x25519_for_non_pq_peer() {
+    initialize_crypto_provider();
+    let (cert_der, key_der) = self_signed_localhost_tls();
+    let mut classical_provider = rustls::crypto::aws_lc_rs::default_provider();
+    classical_provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519];
+    let server_config = ServerConfig::builder_with_provider(Arc::new(classical_provider))
+      .with_safe_default_protocol_versions()
+      .expect("server protocol versions")
+      .with_no_client_auth()
+      .with_single_cert(vec![cert_der.clone()], key_der)
+      .expect("build classical server config");
+    let mut server = ServerConnection::new(Arc::new(server_config)).expect("create server connection");
+    let mut client = build_default_client(cert_der);
+
+    complete_in_memory_handshake(&mut client, &mut server);
+
+    assert_eq!(client.protocol_version(), Some(ProtocolVersion::TLSv1_3));
+    assert_eq!(
+      client.negotiated_key_exchange_group().map(|group| group.name()),
+      Some(NamedGroup::X25519),
+      "default AWS-LC provider must fall back cleanly to X25519 against classical-only peers"
+    );
+  }
 }

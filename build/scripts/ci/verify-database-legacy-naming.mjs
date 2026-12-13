@@ -263,6 +263,14 @@ const allowedStorageSnakeSymbols = new Map([
     ]),
   ],
   [
+    "server/crates/infrastructure/src/doc_kind_cutover.rs",
+    new Set([
+      "workspace_database_row_templates",
+      "workspace_database_rows",
+      "workspace_databases",
+    ]),
+  ],
+  [
     "server/crates/infrastructure/src/workspace_database/editing/batches.rs",
     new Set([
       "workspace_database",
@@ -270,6 +278,7 @@ const allowedStorageSnakeSymbols = new Map([
       "workspace_database_fields",
       "workspace_database_row_search",
       "workspace_database_rows",
+      "workspace_databases",
     ]),
   ],
   [

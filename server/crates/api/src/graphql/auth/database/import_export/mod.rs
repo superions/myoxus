@@ -1159,6 +1159,7 @@ pub(crate) async fn import_database_json(
     .import_json_with_options(snapshot.user.id, workspace_id, content.as_slice(), options, None)
     .await
     .map_err(map_database_error)?;
+  crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
   Ok(map_json_import_result(result))
 }
 
@@ -1212,6 +1213,7 @@ pub(crate) async fn import_database_notion(
     .import_notion(snapshot.user.id, workspace_id, content.as_slice(), options)
     .await
     .map_err(map_database_error)?;
+  crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
   Ok(map_json_import_result(result))
 }
 

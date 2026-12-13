@@ -568,10 +568,12 @@ export function OtherPageHeroProductMark({
 }
 
 export function MyoxusOtherPageLayout({
+  desktopHeader,
   children,
   downloadUrl,
   showDownloadAction = true,
 }: PropsWithChildren<{
+  desktopHeader?: ReactNode;
   downloadUrl?: string;
   showDownloadAction?: boolean;
 }>) {
@@ -590,11 +592,13 @@ export function MyoxusOtherPageLayout({
       data-myoxus-ui-role="other-page-layout"
     >
       {BUILD_CONFIG.isElectron ? (
-        <Box
-          data-testid="draggable-header"
-          h={"calc(var(--mantine-spacing-lg) + var(--mantine-spacing-xs))"}
-          style={{ WebkitAppRegion: "drag" } as CSSProperties}
-        />
+        (desktopHeader ?? (
+          <Box
+            data-testid="draggable-header"
+            h={"calc(var(--mantine-spacing-lg) + var(--mantine-spacing-xs))"}
+            style={{ WebkitAppRegion: "drag" } as CSSProperties}
+          />
+        ))
       ) : (
         <Group
           component="header"

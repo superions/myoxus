@@ -4337,6 +4337,7 @@ export type DatabaseRowFragment = {
     workspaceId: string | null;
     state: Types.DatabaseRowContentDocumentState;
     title: string | null;
+    owned: boolean;
   } | null;
 };
 
@@ -5085,6 +5086,22 @@ export type DetachDatabaseRowContentDocumentMutationVariables = Exact<{
 
 export interface DetachDatabaseRowContentDocumentMutation {
   detachDatabaseRowContentDocument: DatabaseRowRecordFragment;
+}
+
+export type DeleteDatabaseRowContentDocumentMutationVariables = Exact<{
+  input: Types.DeleteDatabaseRowContentDocumentInput;
+}>;
+
+export interface DeleteDatabaseRowContentDocumentMutation {
+  deleteDatabaseRowContentDocument: DatabaseRowRecordFragment;
+}
+
+export type PromoteDatabaseRowContentDocumentMutationVariables = Exact<{
+  input: Types.PromoteDatabaseRowContentDocumentInput;
+}>;
+
+export interface PromoteDatabaseRowContentDocumentMutation {
+  promoteDatabaseRowContentDocument: DatabaseRowRecordFragment;
 }
 
 export type CreateDatabaseRowTemplateMutationVariables = Exact<{
@@ -6325,6 +6342,14 @@ export interface DocumentMetadataIndexQuery {
   } | null;
 }
 
+export type WorkspaceUserTrashDocIdsQueryVariables = Exact<{
+  workspaceId: string;
+}>;
+
+export interface WorkspaceUserTrashDocIdsQuery {
+  workspace: { id: string; userTrashDocIds: Array<string> } | null;
+}
+
 export type DocumentMetadataFieldDefinitionsQueryVariables = Exact<{
   [key: string]: never;
 }>;
@@ -6522,6 +6547,7 @@ export type DocumentMetadataIndexFieldsFragment = {
   responsibleName: string | null;
   docId: string;
   externalId: string | null;
+  docKind: Types.DocumentKind;
   createdBy: string | null;
   updatedBy: string | null;
   journalDate: unknown;
@@ -7195,6 +7221,8 @@ export interface GetGitSyncBindingsQuery {
       docId: string;
       syncId: string;
       repoPath: string;
+      sourceFormat: Types.GitSyncSourceFormat;
+      baselineRepoPath: string | null;
       tombstone: boolean;
     }>;
   } | null;
@@ -7213,6 +7241,11 @@ export interface GetGitSyncConflictsQuery {
       resolution: string;
       myoxusContent: string | null;
       gitContent: string | null;
+      myoxusRepoPath: string | null;
+      gitRepoPath: string | null;
+      baselineRepoPath: string | null;
+      sourceFormat: Types.GitSyncSourceFormat;
+      allowedResolutions: Array<Types.GitSyncConflictResolution>;
       createdAt: string;
     }>;
   } | null;
@@ -7224,7 +7257,15 @@ export type CreateGitSyncProfileMutationVariables = Exact<{
 }>;
 
 export interface CreateGitSyncProfileMutation {
-  createGitSyncProfile: { id: string; repoUrl: string; branch: string };
+  createGitSyncProfile: {
+    id: string;
+    repoUrl: string;
+    branch: string;
+    officeSyncMode: Types.GitSyncOfficeSyncMode | null;
+    standaloneFileMode: Types.GitSyncStandaloneFileMode | null;
+    effectiveOfficeSyncMode: Types.GitSyncOfficeSyncMode;
+    effectiveStandaloneFileMode: Types.GitSyncStandaloneFileMode;
+  };
 }
 
 export type DeleteGitSyncProfileMutationVariables = Exact<{
@@ -7294,6 +7335,7 @@ export interface GetGitSyncFileConflictsQuery {
       gitHash: string | null;
       myoxusHash: string | null;
       baselineHash: string | null;
+      allowedResolutions: Array<Types.GitSyncConflictResolution>;
       createdAt: string;
       resolvedAt: string | null;
       resolvedBy: string | null;
@@ -7306,10 +7348,13 @@ export type GetGitSyncPoliciesQueryVariables = Exact<{ [key: string]: never }>;
 export interface GetGitSyncPoliciesQuery {
   serverConfig: {
     gitSync: {
+      allowWorkspaceFileHandlingOverride: boolean;
       allowedAuthMethods: Array<string>;
       allowedDirections: Array<string>;
       autoSyncAllowed: boolean;
       defaultBranch: string;
+      defaultOfficeSyncMode: Types.GitSyncOfficeSyncMode;
+      defaultStandaloneFileMode: Types.GitSyncStandaloneFileMode;
       enabled: boolean;
       maxMirrorStorageMb: number;
       sshHostKeyPolicy: string;
@@ -7341,6 +7386,11 @@ export interface GetGitSyncProfileQuery {
       cronPendingMisfireScheduledFor: string | null;
       authMethod: Types.GitSyncAuthMethod;
       enabled: boolean;
+      maxMirrorStorageMb: number | null;
+      officeSyncMode: Types.GitSyncOfficeSyncMode | null;
+      standaloneFileMode: Types.GitSyncStandaloneFileMode | null;
+      effectiveOfficeSyncMode: Types.GitSyncOfficeSyncMode;
+      effectiveStandaloneFileMode: Types.GitSyncStandaloneFileMode;
       createdAt: string;
       updatedAt: string;
       credentialExpiresAt: string | null;
@@ -7389,8 +7439,20 @@ export interface GetGitSyncRunsQuery {
       docsUpdated: number;
       docsDeleted: number;
       conflictsFound: number;
+      filesPulled: number;
+      filesPushed: number;
+      filesDeleted: number;
+      filesDenied: number;
+      filesWarned: number;
+      foldersSynced: number;
       errorMessage: string | null;
       errorClass: string | null;
+      fileDiagnostics: Array<{
+        repoPath: string;
+        kind: Types.GitSyncFileDiagnosticKind;
+        detectedMime: string | null;
+        message: string;
+      }>;
     }>;
   } | null;
 }
@@ -7459,6 +7521,10 @@ export interface GetGitSyncStatusQuery {
         cronNextScheduledAt: string | null;
         cronPendingMisfireScheduledFor: string | null;
         enabled: boolean;
+        officeSyncMode: Types.GitSyncOfficeSyncMode | null;
+        standaloneFileMode: Types.GitSyncStandaloneFileMode | null;
+        effectiveOfficeSyncMode: Types.GitSyncOfficeSyncMode;
+        effectiveStandaloneFileMode: Types.GitSyncStandaloneFileMode;
       } | null;
       lastRun: {
         id: string;
@@ -7478,8 +7544,20 @@ export interface GetGitSyncStatusQuery {
         docsUpdated: number;
         docsDeleted: number;
         conflictsFound: number;
+        filesPulled: number;
+        filesPushed: number;
+        filesDeleted: number;
+        filesDenied: number;
+        filesWarned: number;
+        foldersSynced: number;
         errorMessage: string | null;
         errorClass: string | null;
+        fileDiagnostics: Array<{
+          repoPath: string;
+          kind: Types.GitSyncFileDiagnosticKind;
+          detectedMime: string | null;
+          message: string;
+        }>;
       } | null;
     };
   } | null;
@@ -7540,6 +7618,11 @@ export interface UpdateGitSyncProfileMutation {
     cronPendingMisfireScheduledFor: string | null;
     authMethod: Types.GitSyncAuthMethod;
     enabled: boolean;
+    maxMirrorStorageMb: number | null;
+    officeSyncMode: Types.GitSyncOfficeSyncMode | null;
+    standaloneFileMode: Types.GitSyncStandaloneFileMode | null;
+    effectiveOfficeSyncMode: Types.GitSyncOfficeSyncMode;
+    effectiveStandaloneFileMode: Types.GitSyncStandaloneFileMode;
     createdAt: string;
     updatedAt: string;
     credentialExpiresAt: string | null;
@@ -9833,6 +9916,7 @@ export interface IndexerSearchDocsQuery {
     searchDocs: Array<{
       docId: string;
       externalId: string;
+      docKind: Types.DocumentKind;
       title: string;
       blockId: string;
       highlight: string;
@@ -9927,6 +10011,149 @@ export type ReadNotificationMutationVariables = Exact<{
 
 export interface ReadNotificationMutation {
   readNotification: boolean;
+}
+
+export type GetDocumentEditorKindQueryVariables = Exact<{
+  workspaceId: string;
+  docId: string;
+}>;
+
+export interface GetDocumentEditorKindQuery {
+  workspace: {
+    doc: { id: string; editorKind: Types.DocumentEditorKind } | null;
+  } | null;
+}
+
+export type GetWorkbookQueryVariables = Exact<{
+  workspaceId: string;
+  docId: string;
+  historyId?: string | null | undefined;
+}>;
+
+export interface GetWorkbookQuery {
+  workspace: {
+    doc: {
+      workbook: {
+        headId: string;
+        revisionId: string;
+        signed: boolean;
+        uses1904Dates: boolean;
+        calculation: Types.WorkbookCalculation;
+        actions: Array<Types.WorkbookAction>;
+        unsupportedFeatures: boolean;
+        sheets: Array<{
+          id: string;
+          name: string;
+          visibility: Types.WorkbookVisibility;
+          active: boolean;
+          rowCount: number;
+          columnCount: number;
+          defaultRowHeight: number;
+          defaultColumnWidth: number;
+          frozenRows: number;
+          frozenColumns: number;
+          gridlines: boolean;
+          protected: boolean;
+          objectCount: number;
+        }>;
+      };
+    } | null;
+  } | null;
+}
+
+export type WorkbookCellFieldsFragment = {
+  row: number;
+  column: number;
+  kind: Types.WorkbookValueKind;
+  number: number | null;
+  text: string | null;
+  boolean: boolean | null;
+  error: string | null;
+  display: string;
+  styleId: number;
+  hasFormula: boolean;
+  result: Types.WorkbookResultOrigin;
+  preservedOnly: boolean;
+  spill: boolean;
+};
+
+export type GetWorkbookRangeQueryVariables = Exact<{
+  workspaceId: string;
+  docId: string;
+  position: Types.WorkbookPositionInput;
+  rows: number;
+  columns: number;
+}>;
+
+export interface GetWorkbookRangeQuery {
+  workspace: {
+    doc: {
+      workbookRange: {
+        revisionId: string;
+        sheetId: string;
+        rows: Array<{ index: number; offset: number; size: number }>;
+        columns: Array<{ index: number; offset: number; size: number }>;
+        cells: Array<WorkbookCellFieldsFragment>;
+        styles: Array<{
+          id: number;
+          font: string | null;
+          fontSize: number | null;
+          foreground: string | null;
+          background: string | null;
+          bold: boolean;
+          italic: boolean;
+          underline: boolean;
+          strike: boolean;
+          wrap: boolean;
+          horizontal: Types.WorkbookHorizontal;
+          vertical: Types.WorkbookVertical;
+          format: string;
+          borders: Array<{
+            edge: string;
+            width: number;
+            color: string | null;
+            pattern: string;
+          }>;
+        }>;
+        merges: Array<{
+          row: number;
+          column: number;
+          rows: number;
+          columns: number;
+        }>;
+        objects: Array<{
+          kind: Types.WorkbookDrawingKind;
+          row: number;
+          column: number;
+          dx: number;
+          dy: number;
+          width: number;
+          height: number;
+        }>;
+      };
+    } | null;
+  } | null;
+}
+
+export type GetWorkbookFormulaQueryVariables = Exact<{
+  workspaceId: string;
+  docId: string;
+  position: Types.WorkbookPositionInput;
+}>;
+
+export interface GetWorkbookFormulaQuery {
+  workspace: {
+    doc: {
+      workbookFormula: {
+        revisionId: string;
+        sheetId: string;
+        formula: string | null;
+        hidden: boolean;
+        anchor: string | null;
+        cell: WorkbookCellFieldsFragment;
+      };
+    } | null;
+  } | null;
 }
 
 export type CreateWorkspaceMutationVariables = Exact<{
@@ -11491,6 +11718,10 @@ export interface WorkspaceLinkedFolderQuery {
 export type WorkspaceImportProjectionFragment = {
   id: string;
   status: string;
+  selectedFormat: string;
+  targetMode: string;
+  targetFolderId: string | null;
+  placementMode: string;
   queuedOperation: string | null;
   progressStage: string | null;
   progressCurrent: number;
@@ -11527,6 +11758,7 @@ export type WorkspaceImportProjectionFragment = {
       databaseIds: Array<string>;
       tagIds: Array<string>;
       vault: any;
+      okf: any;
     };
     diagnostics: Array<{
       code: string;
@@ -11552,6 +11784,10 @@ export type CreateWorkspaceImportUploadMutationVariables = Exact<{
     | Array<Types.WorkspaceImportPartManifestInput>
     | Types.WorkspaceImportPartManifestInput;
   sourceFormat?: Types.WorkspaceImportSourceFormatInput | null | undefined;
+  targetMode?: Types.WorkspaceImportTargetModeInput | null | undefined;
+  targetWorkspaceId?: string | null | undefined;
+  targetFolderId?: string | null | undefined;
+  placementMode?: Types.WorkspaceImportPlacementModeInput | null | undefined;
 }>;
 
 export interface CreateWorkspaceImportUploadMutation {
@@ -11629,6 +11865,7 @@ export interface WorkspaceOverviewQuery {
         title: string;
         updatedAt: string;
         canEdit: boolean;
+        published: boolean;
         resource: {
           workspaceId: string;
           kind: Types.WorkspaceContentResourceKindType;
@@ -11643,19 +11880,9 @@ export interface WorkspaceOverviewQuery {
 export type WorkspaceOverviewSettingsFieldsFragment = {
   revision: number;
   folderIds: Array<string> | null;
-  introduction: {
-    workspaceId: string;
-    kind: Types.WorkspaceContentResourceKindType;
-    id: string;
-  } | null;
   registerPresentation: WorkspaceOverviewRegisterPresentationFieldsFragment | null;
   folders: Array<{
     folderId: string;
-    introduction: {
-      workspaceId: string;
-      kind: Types.WorkspaceContentResourceKindType;
-      id: string;
-    } | null;
     registerPresentation: WorkspaceOverviewRegisterPresentationFieldsFragment | null;
   }>;
 };
@@ -11690,6 +11917,81 @@ export interface UpdateWorkspaceOverviewMutation {
   updateWorkspace: {
     id: string;
     overviewSettings: WorkspaceOverviewSettingsFieldsFragment;
+  };
+}
+
+export type CreateOverviewDocumentMutationVariables = Exact<{
+  workspaceId: string;
+  folderId?: string | null | undefined;
+}>;
+
+export interface CreateOverviewDocumentMutation {
+  createOverviewDocument: {
+    published: boolean;
+    overviewRevision: number;
+    overview: {
+      title: string;
+      updatedAt: string;
+      canEdit: boolean;
+      published: boolean;
+      resource: {
+        workspaceId: string;
+        kind: Types.WorkspaceContentResourceKindType;
+        id: string;
+      };
+    };
+  };
+}
+
+export type DeleteOverviewDocumentMutationVariables = Exact<{
+  workspaceId: string;
+  folderId?: string | null | undefined;
+}>;
+
+export interface DeleteOverviewDocumentMutation {
+  deleteOverviewDocument: {
+    deleted: boolean;
+    deletedDocId: string;
+    deletedExternalId: string;
+    overviewRevision: number;
+  };
+}
+
+export type SetOverviewPublicationMutationVariables = Exact<{
+  workspaceId: string;
+  folderId?: string | null | undefined;
+  published: boolean;
+}>;
+
+export interface SetOverviewPublicationMutation {
+  setOverviewPublication: {
+    published: boolean;
+    overviewRevision: number;
+    overview: {
+      title: string;
+      updatedAt: string;
+      canEdit: boolean;
+      published: boolean;
+      resource: {
+        workspaceId: string;
+        kind: Types.WorkspaceContentResourceKindType;
+        id: string;
+      };
+    };
+  };
+}
+
+export type DeleteFolderMutationVariables = Exact<{
+  workspaceId: string;
+  folderId: string;
+}>;
+
+export interface DeleteFolderMutation {
+  deleteFolder: {
+    deletedIds: Array<string>;
+    deletedFolderIds: Array<string>;
+    softDeletedOverviewDocIds: Array<string>;
+    overviewRevision: number;
   };
 }
 

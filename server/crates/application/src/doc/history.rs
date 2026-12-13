@@ -330,6 +330,26 @@ impl DocHistoryService {
     Ok(committed)
   }
 
+  /// The sequence and head UUID were selected together. All head changes
+  /// append a new server signal, so the existing locked sequence check fences both.
+  pub(crate) async fn restore_workbook(
+    &self,
+    source: &crate::permission::DocResource,
+    history_id: i64,
+    expected_sequence: i64,
+  ) -> Result<HistoryRestoreCommit, HistoryCaptureError> {
+    self
+      .restore(HistoryRestoreRequest {
+        workspace_id: source.workspace_id,
+        doc_id: source.doc_id,
+        history_id,
+        expected_sequence: Some(expected_sequence),
+        actor: myoxus_domain::audit::AuditActor::user(source.user_id, None),
+        named: None,
+      })
+      .await
+  }
+
   /// Explicitly captures a history snapshot for a document.
   #[instrument(skip(self))]
   pub async fn capture_history_snapshot(&self, doc_id: Uuid) -> AuthResult<i64> {

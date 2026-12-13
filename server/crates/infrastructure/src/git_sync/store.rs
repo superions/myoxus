@@ -7,8 +7,13 @@
 use sqlx::PgPool;
 
 mod binding_repair;
+mod bindings;
+mod blob_promotions;
 mod bootstrap;
 mod conflict_observation;
+mod conflicts;
+mod credentials;
+mod cutover;
 mod lifecycle;
 mod partial_sessions;
 mod post_push;
@@ -17,17 +22,25 @@ mod reconciliation;
 mod retention;
 mod rotation_admission;
 mod runs;
+mod scope;
 mod token_rotation;
 mod types;
 mod webhooks;
+mod workspace_reads;
 
 pub use binding_repair::{
   GitSyncBindingRepairMode, GitSyncBindingRepairPreview, GitSyncBindingRepairReport, GitSyncBindingRepairRequest,
   GitSyncCandidateProfile, GitSyncMismatchedDocumentBinding, GitSyncMismatchedFileBinding,
   GitSyncRepairedBindingSummary,
 };
-pub(crate) use profiles::rehome_credentials_before_profile_deletion;
+pub use conflicts::{
+  ResolvedDocumentBindingPatch, ResolvedDocumentBlobWrite, ResolvedDocumentConflictCommit,
+  ResolvedDocumentSnapshotWrite, ResolvedFileConflictCommit,
+};
+pub(crate) use credentials::rehome_credentials_before_profile_deletion;
+pub use cutover::{GitSyncCutoverAction, GitSyncCutoverPreview, GitSyncCutoverReport, GitSyncExcludedBinding};
 pub use retention::GitSyncHistoryCleanupBatch;
+pub use scope::NewScopeExclusion;
 pub use types::{
   GitSyncBlobPromotion, GitSyncCronAdmission, GitSyncDocumentProjection, GitSyncPostPushCommit,
   GitSyncProfileCleanupState, GitSyncResult, GitSyncStoreError, PendingGitSyncDispatch,

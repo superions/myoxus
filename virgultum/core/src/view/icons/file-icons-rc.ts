@@ -93,9 +93,15 @@ export function getAttachmentFileIconRC(filetype: string) {
     case "application/vnd.ms-powerpoint":
     case "application/x-iwork-keynote-sffkeynote":
     case "ppt":
+    case "pot":
+    case "pps":
       return FileIconPptIcon;
     case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+    case "application/vnd.openxmlformats-officedocument.presentationml.template":
+    case "application/vnd.openxmlformats-officedocument.presentationml.slideshow":
     case "pptx":
+    case "potx":
+    case "ppsx":
       return FileIconPptxIcon;
     case "application/illustrator":
     case "fig":

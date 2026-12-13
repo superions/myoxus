@@ -19,17 +19,28 @@ For validation, state transitions and recovery, use the
 - [Resolving Conflicts](#resolving-conflicts)
 - [Configure via Admin GraphQL](#configure-via-admin-graphql)
 - [GraphQL Inspection](#graphql-inspection)
-- [Git Sync File Conflicts](#git-sync-file-conflicts)
 
 </details>
 
 ## Create a Profile (via GraphQL)
+
+`officeSyncMode` and `standaloneFileMode` on `GitSyncProfileInput` are optional
+(`null` or omitted inherits the live Admin defaults from
+`serverConfig.gitSync`: `defaultOfficeSyncMode`, `defaultStandaloneFileMode`,
+and `allowWorkspaceFileHandlingOverride`). On `updateGitSyncProfile`, omitting
+either field keeps the current value, passing `null` resets to live server
+inheritance (even while overrides are locked), and passing an explicit enum
+sets a workspace override when `allowWorkspaceFileHandlingOverride` is `true`.
 
 ```graphql
 mutation CreateGitSyncProfile($workspaceId: String!, $input: GitSyncProfileInput!) {
   createGitSyncProfile(workspaceId: $workspaceId, input: $input) {
     id
     enabled
+    officeSyncMode
+    standaloneFileMode
+    effectiveOfficeSyncMode
+    effectiveStandaloneFileMode
   }
 }
 ```
@@ -37,8 +48,9 @@ mutation CreateGitSyncProfile($workspaceId: String!, $input: GitSyncProfileInput
 ## Repository manifest contract
 
 The existing schema-1 `.myoxus/git-sync-manifest.json` retains its document and
-folder identities. Its workspace record and each folder record may additionally
-contain `overview: { repoPath, contentHash }`. Output paths and hashes describe the
+folder identities. Each folder record carries `repoDir` to preserve original Git
+directory casing across bidirectional moves. Its workspace record and each
+folder record may additionally contain `overview: { repoPath, contentHash }`. Output paths and hashes describe the
 materialized Git result, including verified retained paths in partial runs.
 Overview-only changes participate in the same guarded commit without adding
 document counts, bindings or SQL path-ledger entries. Missing values are omitted,
@@ -60,16 +72,28 @@ mutation {
 
 ## Viewing Conflicts
 
+Conflict records include structural path fields (`myoxusRepoPath`,
+`gitRepoPath`, `baselineRepoPath`), `sourceFormat`, and server-authoritative
+`allowedResolutions`. `conflictType` covers `BothModified`, `DeleteVsModify`,
+`ModifyVsDelete`, `RenameVsRename`, and `RenameVsModify`.
+
 ```graphql
 query {
   workspace(id: "...") {
     gitSyncStatus {
       openConflicts
+      openDocConflicts
+      openFileConflicts
     }
     gitSyncConflicts {
       id
       repoPath
+      baselineRepoPath
+      myoxusRepoPath
+      gitRepoPath
+      sourceFormat
       conflictType
+      allowedResolutions
       myoxusContent
       gitContent
     }
@@ -79,13 +103,19 @@ query {
 
 ## Resolving Conflicts
 
+Clients must render only the actions returned in `allowedResolutions`.
+`ManualMerge` is valid only for non-`RenameVsRename` `Markdown` document
+conflicts; structural `RenameVsRename`, non-Markdown document bindings
+(`Docx`, `Odt`, `Pptx`, `BinaryDocument`), and file conflicts reject
+`ManualMerge`.
+
 ```graphql
 mutation {
   resolveGitSyncConflict(
     input: {
       conflictId: "..."
       resolution: MyoxusWins # or GitWins, ManualMerge, Dismissed
-      mergedContent: "..." # only for ManualMerge
+      mergedContent: "..." # only for allowed Markdown ManualMerge
     }
   )
 }
@@ -93,8 +123,14 @@ mutation {
 
 ## Configure via Admin GraphQL
 
+Use `adminUpdateConfig` with `module: "git_sync"` to update runtime policy keys
+including MIME policy (`mime_allowlist_admin`, `mime_blocklist_admin`,
+`mime_validation_mode`) and inheritable file-handling defaults
+(`default_office_sync_mode`, `default_standalone_file_mode`,
+`allow_workspace_file_handling_override`):
+
 ```graphql
-mutation UpdateGitSyncMimePolicy($updates: [UpdateAppConfigInput!]!) {
+mutation UpdateGitSyncPolicy($updates: [UpdateAppConfigInput!]!) {
   admin {
     adminUpdateConfig(updates: $updates) {
       applied
@@ -110,7 +146,14 @@ mutation UpdateGitSyncMimePolicy($updates: [UpdateAppConfigInput!]!) {
 ## GraphQL Inspection
 
 ```graphql
-query GitSyncFileState($workspaceId: String!) {
+query GitSyncState($workspaceId: String!) {
+  serverConfig {
+    gitSync {
+      defaultOfficeSyncMode
+      defaultStandaloneFileMode
+      allowWorkspaceFileHandlingOverride
+    }
+  }
   workspace(id: $workspaceId) {
     gitSyncStatus {
       openConflicts
@@ -120,13 +163,41 @@ query GitSyncFileState($workspaceId: String!) {
       totalDocBindings
       totalFileBindings
     }
-    gitSyncFileConflicts {
+    gitSyncRuns(take: 10) {
+      id
+      status
+      docsCreated
+      docsUpdated
+      docsDeleted
+      conflictsFound
+      filesPulled
+      filesPushed
+      filesDeleted
+      filesDenied
+      filesWarned
+      foldersSynced
+      fileDiagnostics {
+        repoPath
+        kind
+        detectedMime
+        message
+      }
+    }
+    gitSyncBindings {
+      id
+      repoPath
+      baselineRepoPath
+      sourceFormat
+      tombstone
+    }
+    gitSyncFileConflicts(resolved: false) {
       id
       bindingId
       blobKey
       repoPath
       conflictType
       resolution
+      allowedResolutions
       gitHash
       myoxusHash
       baselineHash
@@ -147,26 +218,5 @@ query GitSyncFileState($workspaceId: String!) {
 ```graphql
 mutation ResolveFileConflict($input: ResolveFileConflictInput!) {
   resolveGitSyncFileConflict(input: $input)
-}
-```
-
-## Git Sync File Conflicts
-
-```graphql
-query {
-  workspace(id: "...") {
-    gitSyncFileConflicts(resolved: false) {
-      id
-      repoPath
-      conflictType
-      resolution
-    }
-  }
-}
-```
-
-```graphql
-mutation {
-  resolveGitSyncFileConflict(input: { conflictId: "...", resolution: MyoxusWins })
 }
 ```

@@ -207,6 +207,7 @@ logging:
   max_history: 20
 
 cleanup:
+  deleted_overview_retention_days: 30
   history_retention_days: 30
   notification_retention_days: 90
   pending_blob_retention_hours: 24
@@ -664,17 +665,42 @@ git_sync:
   max_docs_per_sync: 0
   max_mirror_storage_mb: 1024
   min_free_disk_mb: 500
+  default_office_sync_mode: "convert_documents_only"
+  default_standalone_file_mode: "attachment_pages"
+  allow_workspace_file_handling_override: true
   mime_allowlist_admin:
     - "image/png"
     - "image/jpeg"
     - "image/webp"
     - "image/svg+xml"
     - "application/pdf"
+    - "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    - "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    - "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    - "application/vnd.oasis.opendocument.text"
+    - "application/vnd.oasis.opendocument.text-flat-xml"
+    - "application/vnd.oasis.opendocument.spreadsheet"
+    - "application/vnd.oasis.opendocument.presentation"
+    - "application/msword"
+    - "application/vnd.ms-excel"
+    - "application/vnd.ms-powerpoint"
+    - "application/rtf"
+    - "text/rtf"
     - "text/plain"
     - "text/markdown"
+    - "text/csv"
+    - "text/html"
+    - "text/xml"
+    - "application/xml"
     - "application/json"
     - "application/yaml"
     - "application/zip"
+    - "audio/mpeg"
+    - "audio/wav"
+    - "audio/ogg"
+    - "audio/mp4"
+    - "audio/flac"
+    - "audio/webm"
   mime_blocklist_admin: []
   mime_validation_mode: "warn"
 

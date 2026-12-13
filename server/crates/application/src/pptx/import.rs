@@ -32,11 +32,12 @@ use crate::auth::AuthError;
 use crate::doc::DocService;
 use crate::document_metadata::DocumentMetadataService;
 use crate::docx::ConversionWarning;
+use crate::docx::vector_media::{MediaLimits as VectorMediaLimits, PreviewVisuals, normalize_imported_media};
 use crate::ports::blob::BlobStatus;
 use crate::ports::blob_service::BlobService;
 use crate::pptx::export::PptxExportFonts;
 use crate::pptx::media::{
-  MediaReject, PptxAsset, is_vector_or_metafile_media, prepare_picture_media, safe_hyperlink_url,
+  MediaReject, PptxAsset, has_active_crop, is_vector_or_metafile_media, prepare_picture_media, safe_hyperlink_url,
 };
 use crate::pptx::raster::{
   DEFAULT_FALLBACK_SCALE, register_approved_fonts, render_slide_fit_webp, render_standalone_shape_webp,
@@ -130,16 +131,9 @@ pub fn prepare_pptx(bytes: &[u8], filename: &str, approved_fonts: &[Vec<u8>]) ->
   prepare_pptx_with_fonts(bytes, filename, &PptxExportFonts::default(), approved_fonts)
 }
 
-/// Parses and converts a `.pptx`/`.potx` package into an Edgeless Yjs snapshot using the
-/// workspace's approved server font profile so imported text resolves directly to projected
-/// server font families without invalid font-token fallbacks.
-#[instrument(skip(bytes, font_profile, approved_fonts), fields(filename, byte_len = bytes.len()))]
-pub fn prepare_pptx_with_fonts(
-  bytes: &[u8],
-  filename: &str,
-  font_profile: &PptxExportFonts,
-  approved_fonts: &[Vec<u8>],
-) -> Result<PreparedPptx, PptxImportError> {
+/// Parses an OOXML (`.pptx`/`.potx`/`.ppsx`) or legacy binary PowerPoint 95/97–2003
+/// (`.ppt`/`.pot`/`.pps`) presentation with strict server preflight and resource limits.
+pub(crate) fn parse_presentation_bytes(bytes: &[u8]) -> Result<Presentation, PptxImportError> {
   let limits = single_deck_import_limits();
   if bytes.is_empty() {
     return Err(PptxImportError::Invalid);
@@ -150,16 +144,30 @@ pub fn prepare_pptx_with_fonts(
   if deckcraft_pptx::is_encrypted(bytes) {
     return Err(PptxImportError::Encrypted);
   }
-  if !deckcraft_pptx::sniff(bytes) {
+  let pres = if deckcraft_pptx::sniff_legacy_ppt(bytes) {
+    let (pres, _lost) =
+      deckcraft_pptx::import_legacy_ppt_report_with_limits(bytes, &deckcraft_pptx::PptLimits::server()).map_err(
+        |err| match err {
+          deckcraft_pptx::PptxError::Encrypted => PptxImportError::Encrypted,
+          deckcraft_pptx::PptxError::TooLarge(_) => PptxImportError::TooLarge,
+          _ => PptxImportError::Invalid,
+        },
+      )?;
+    pres
+  } else if deckcraft_pptx::sniff(bytes) {
+    crate::pptx::preflight_ooxml_zip(bytes).map_err(|err| match err {
+      myoxus_workspace_import::ArchiveError::Limit(_) => PptxImportError::TooLarge,
+      _ => PptxImportError::Invalid,
+    })?;
+    let (pres, _codec_warnings, _unsupported) = deckcraft_pptx::import_report(bytes).map_err(|err| match err {
+      deckcraft_pptx::PptxError::Encrypted => PptxImportError::Encrypted,
+      deckcraft_pptx::PptxError::TooLarge(_) => PptxImportError::TooLarge,
+      _ => PptxImportError::Invalid,
+    })?;
+    pres
+  } else {
     return Err(PptxImportError::Invalid);
-  }
-  crate::pptx::preflight_ooxml_zip(bytes).map_err(|err| match err {
-    myoxus_workspace_import::ArchiveError::Limit(_) => PptxImportError::TooLarge,
-    _ => PptxImportError::Invalid,
-  })?;
-
-  let (pres, _codec_warnings, _unsupported) =
-    deckcraft_pptx::import_report(bytes).map_err(|_| PptxImportError::Invalid)?;
+  };
 
   if pres.slides.is_empty() {
     return Err(PptxImportError::Empty);
@@ -167,13 +175,51 @@ pub fn prepare_pptx_with_fonts(
   if pres.slides.len() > MAX_IMPORT_SLIDES {
     return Err(PptxImportError::TooLarge);
   }
+  Ok(pres)
+}
+
+/// Parses and converts a PowerPoint presentation (`.pptx`, `.potx`, `.ppsx`, `.ppt`, `.pot`, `.pps`)
+/// into an Edgeless Yjs snapshot using the workspace's approved server font profile.
+#[instrument(skip(bytes, font_profile, approved_fonts), fields(filename, byte_len = bytes.len()))]
+pub fn prepare_pptx_with_fonts(
+  bytes: &[u8],
+  filename: &str,
+  font_profile: &PptxExportFonts,
+  approved_fonts: &[Vec<u8>],
+) -> Result<PreparedPptx, PptxImportError> {
+  prepare_pptx_with_fonts_and_visuals(bytes, filename, font_profile, approved_fonts, None)
+}
+
+/// Parses and converts a PowerPoint presentation (`.pptx`, `.potx`, `.ppsx`, `.ppt`, `.pot`, `.pps`)
+/// into an Edgeless Yjs snapshot using the workspace's approved server font profile and optional
+/// SVG figure-outlining context so embedded SVG/WMF/EMF/PICT artwork stays vector-first SVG.
+#[instrument(skip(bytes, font_profile, approved_fonts, visuals), fields(filename, byte_len = bytes.len()))]
+pub fn prepare_pptx_with_fonts_and_visuals(
+  bytes: &[u8],
+  filename: &str,
+  font_profile: &PptxExportFonts,
+  approved_fonts: &[Vec<u8>],
+  visuals: Option<&PreviewVisuals>,
+) -> Result<PreparedPptx, PptxImportError> {
+  let limits = single_deck_import_limits();
+  let pres = parse_presentation_bytes(bytes)?;
 
   if !approved_fonts.is_empty() {
     register_approved_fonts(approved_fonts);
   }
 
   let title = derive_presentation_title(&pres, filename);
-  prepare_presentation_slides_with_fonts(&pres, &title, None, None, None, &limits, false, font_profile)
+  prepare_presentation_slides_with_fonts_and_visuals(
+    &pres,
+    &title,
+    None,
+    None,
+    None,
+    &limits,
+    false,
+    font_profile,
+    visuals,
+  )
 }
 
 /// Converts an already-parsed DeckCraft `Presentation` into a `PreparedPptx` Edgeless snapshot.
@@ -212,6 +258,31 @@ pub(crate) fn prepare_presentation_slides_with_fonts(
   deterministic_ids: bool,
   fonts: &PptxExportFonts,
 ) -> Result<PreparedPptx, PptxImportError> {
+  prepare_presentation_slides_with_fonts_and_visuals(
+    pres,
+    title,
+    slide_layout_overrides,
+    template_binding,
+    default_transition_override,
+    limits,
+    deterministic_ids,
+    fonts,
+    None,
+  )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prepare_presentation_slides_with_fonts_and_visuals(
+  pres: &Presentation,
+  title: &str,
+  slide_layout_overrides: Option<&[String]>,
+  template_binding: Option<(String, String)>,
+  default_transition_override: Option<SlideTransition>,
+  limits: &WorkspaceImportLimits,
+  deterministic_ids: bool,
+  fonts: &PptxExportFonts,
+  visuals: Option<&PreviewVisuals>,
+) -> Result<PreparedPptx, PptxImportError> {
   if pres.slides.is_empty() {
     return Err(PptxImportError::Empty);
   }
@@ -219,7 +290,7 @@ pub(crate) fn prepare_presentation_slides_with_fonts(
     return Err(PptxImportError::TooLarge);
   }
 
-  let mut importer = PptxImporter::new(pres, title, limits, deterministic_ids, fonts);
+  let mut importer = PptxImporter::new(pres, title, limits, deterministic_ids, fonts, visuals);
   importer.convert_presentation(slide_layout_overrides, template_binding, default_transition_override)?;
 
   if importer.created_nodes > limits.max_blocks {
@@ -320,7 +391,7 @@ async fn materialize_pptx_assets(
   Ok(())
 }
 
-fn derive_presentation_title(pres: &Presentation, filename: &str) -> String {
+pub(crate) fn derive_presentation_title(pres: &Presentation, filename: &str) -> String {
   let clean = |raw: &str| -> String {
     raw
       .chars()
@@ -342,8 +413,10 @@ fn derive_presentation_title(pres: &Presentation, filename: &str) -> String {
     .unwrap_or(filename)
     .trim_end_matches([' ', '.']);
   let lower = file_base.to_ascii_lowercase();
-  let stripped = if lower.ends_with(".pptx") || lower.ends_with(".potx") {
+  let stripped = if lower.ends_with(".pptx") || lower.ends_with(".potx") || lower.ends_with(".ppsx") {
     file_base.get(..file_base.len().saturating_sub(5)).unwrap_or(file_base)
+  } else if lower.ends_with(".ppt") || lower.ends_with(".pot") || lower.ends_with(".pps") {
+    file_base.get(..file_base.len().saturating_sub(4)).unwrap_or(file_base)
   } else {
     file_base
   };
@@ -869,6 +942,7 @@ impl<'s> PartConversionState<'s> {
 struct PptxImporter<'a> {
   pres: &'a Presentation,
   fonts: &'a PptxExportFonts,
+  visuals: Option<&'a PreviewVisuals>,
   builder: EdgelessDocumentBuilder,
   assets: BTreeMap<String, PptxAsset>,
   media_cache: HashMap<(u32, [i32; 4]), (String, u32, u32)>,
@@ -890,6 +964,7 @@ impl<'a> PptxImporter<'a> {
     limits: &WorkspaceImportLimits,
     deterministic_ids: bool,
     fonts: &'a PptxExportFonts,
+    visuals: Option<&'a PreviewVisuals>,
   ) -> Self {
     let builder = if deterministic_ids {
       EdgelessDocumentBuilder::new_deterministic(title)
@@ -899,6 +974,7 @@ impl<'a> PptxImporter<'a> {
     Self {
       pres,
       fonts,
+      visuals,
       builder,
       assets: BTreeMap::new(),
       media_cache: HashMap::new(),
@@ -1501,40 +1577,78 @@ impl<'a> PptxImporter<'a> {
         )?
         .map(|id| (id, world_bound)),
       ShapeKind::Picture { fill } => {
-        let use_raster_fallback = self.pres.media(fill.media).is_some_and(|media| {
-          !media.data.is_empty()
-            && (is_vector_or_metafile_media(&media.name, &media.content_type, &media.data)
-              || fill.artistic.is_some()
-              || fill.adjust.grayscale
-              || fill.adjust.duotone.is_some())
+        let has_vector_source = self.pres.media(fill.media).is_some_and(|media| {
+          (!media.data.is_empty() && is_vector_or_metafile_media(&media.name, &media.content_type, &media.data))
+            || fill
+              .svg
+              .and_then(|svg_id| self.pres.media(svg_id))
+              .is_some_and(|svg| !svg.data.is_empty())
         });
-        if use_raster_fallback {
-          self.rasterize_shape_as_image(
+        let has_complex_picture_effects = fill.artistic.is_some()
+          || fill.adjust.grayscale
+          || fill.adjust.duotone.is_some()
+          || has_active_crop(fill.crop)
+          || xfrm.flip_h
+          || xfrm.flip_v
+          || !matches!(&shape.geom, Geom::Preset { name, .. } if name.is_empty() || name == "rect")
+          || needs_complex_shape_fallback(shape, &None, &shape.effects);
+
+        // Vector-first SVG invariant: preserve plain uncropped SVG/WMF/EMF/PICT and
+        // `asvg:svgBlip` artwork as sanitized `image/svg+xml` instead of pixel rasterization.
+        let vector_imported = if has_vector_source && !has_complex_picture_effects {
+          self.try_import_vector_media_as_image(
             target_frame,
-            slide,
-            ctx.owner,
-            shape,
-            xfrm,
-            frame_x,
-            frame_y,
+            fill.media,
+            fill.svg,
+            world_bound,
+            xfrm.rot,
+            shape.descr.clone(),
             deck_role,
             locked_by_self,
-            morph_key,
+            morph_key.clone(),
           )?
         } else {
-          self
-            .import_media_as_image(
+          None
+        };
+
+        if let Some(image_id) = vector_imported {
+          Some((image_id, world_bound))
+        } else {
+          let use_raster_fallback = self.pres.media(fill.media).is_some_and(|media| {
+            !media.data.is_empty()
+              && (is_vector_or_metafile_media(&media.name, &media.content_type, &media.data)
+                || fill.artistic.is_some()
+                || fill.adjust.grayscale
+                || fill.adjust.duotone.is_some())
+          });
+          if use_raster_fallback {
+            self.rasterize_shape_as_image(
               target_frame,
-              fill.media,
-              fill.crop,
-              world_bound,
-              xfrm.rot,
-              shape.descr.clone(),
+              slide,
+              ctx.owner,
+              shape,
+              xfrm,
+              frame_x,
+              frame_y,
               deck_role,
               locked_by_self,
               morph_key,
             )?
-            .map(|id| (id, world_bound))
+          } else {
+            self
+              .import_media_as_image(
+                target_frame,
+                fill.media,
+                fill.crop,
+                world_bound,
+                xfrm.rot,
+                shape.descr.clone(),
+                deck_role,
+                locked_by_self,
+                morph_key,
+              )?
+              .map(|id| (id, world_bound))
+          }
         }
       }
       ShapeKind::Connector { .. } => {
@@ -1745,6 +1859,76 @@ impl<'a> PptxImporter<'a> {
     );
     self.bump_nodes(1)?;
     Ok(Some((id, raster_bound)))
+  }
+
+  /// Vector-first normalization for uncropped SVG/WMF/EMF/PICT and `asvg:svgBlip` pictures.
+  /// Returns `Ok(Some(id))` when preserved as sanitized `image/svg+xml` (or unwrapped bitmap),
+  /// or `Ok(None)` so the caller can fall back to `vello_cpu` WebP rasterization.
+  #[allow(clippy::too_many_arguments)]
+  fn try_import_vector_media_as_image(
+    &mut self,
+    frame_id: Option<&str>,
+    media_id: deckcraft_model::MediaId,
+    svg_media_id: Option<deckcraft_model::MediaId>,
+    world_bound: EdgelessBound,
+    rotate: f64,
+    caption: String,
+    deck_role: Option<DeckRole>,
+    locked_by_self: bool,
+    morph_key: Option<String>,
+  ) -> Result<Option<String>, PptxImportError> {
+    let Some(primary) = self.pres.media(media_id) else {
+      return Ok(None);
+    };
+    let paired_svg = svg_media_id
+      .and_then(|id| self.pres.media(id))
+      .map(|m| m.data.as_slice())
+      .filter(|b| !b.is_empty());
+    if primary.data.is_empty() && paired_svg.is_none() {
+      return Ok(None);
+    }
+
+    // Distinct cache key (`i32::MIN` sentinel in crop[0]) for vector-first normalized assets.
+    let cache_key = (
+      svg_media_id.map_or(media_id.0, |id| id.0),
+      [i32::MIN, if paired_svg.is_some() { 1 } else { 0 }, 0, 0],
+    );
+    let (source_id, size) = if let Some((cached_key, _, _)) = self.media_cache.get(&cache_key) {
+      let cached_size = self.assets.get(cached_key).map_or(-1, |a| a.bytes.len() as i64);
+      (cached_key.clone(), cached_size)
+    } else {
+      let limits = VectorMediaLimits::from_max_asset_bytes(self.max_asset_bytes);
+      let Ok(normalized) = normalize_imported_media(&primary.data, paired_svg, self.visuals, &limits) else {
+        return Ok(None);
+      };
+      for warning in normalized.warnings {
+        self.warn(warning);
+      }
+      let size = normalized.bytes.len() as i64;
+      let asset = PptxAsset::from_bytes(normalized.bytes, normalized.mime, normalized.ext);
+      let key = self.register_asset(asset)?;
+      self.media_cache.insert(cache_key, (key.clone(), 0, 0));
+      (key, size)
+    };
+
+    let id = self.builder.add_image(
+      frame_id,
+      EdgelessImageSpec {
+        bound: world_bound,
+        source_id,
+        caption,
+        width: world_bound.w,
+        height: world_bound.h,
+        size,
+        rotate,
+        locked_by_self,
+        deck_role,
+        morph_key,
+        ..Default::default()
+      },
+    );
+    self.bump_nodes(1)?;
+    Ok(Some(id))
   }
 
   #[allow(clippy::too_many_arguments)]

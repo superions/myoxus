@@ -5,6 +5,8 @@ import {
   GitSyncAuthMethod,
   GitSyncCronMisfirePolicy,
   GitSyncDirection,
+  GitSyncOfficeSyncMode,
+  GitSyncStandaloneFileMode,
   GitSyncTriggerMode,
 } from "@myoxus/graphql";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
@@ -20,6 +22,7 @@ import { Activity, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import enJson from "../../../../../../libs/i18n/src/resources/en.json";
+import { selectMantineOption } from "../../__tests__/test-utils";
 
 const en: Record<string, string> = enJson;
 const mutationTriggers: Record<string, ReturnType<typeof vi.fn>> = {};
@@ -29,6 +32,12 @@ const rotationMutate = vi.fn().mockResolvedValue(undefined);
 let profile: Record<string, unknown> | null;
 let rotationStatus: Record<string, unknown> | null;
 let previewError: false | "cronExpression" | "cronTimezone" = false;
+let gitSyncPolicies: {
+  defaultBranch: string;
+  defaultOfficeSyncMode: GitSyncOfficeSyncMode;
+  defaultStandaloneFileMode: GitSyncStandaloneFileMode;
+  allowWorkspaceFileHandlingOverride: boolean;
+};
 
 function translate(key: string, options?: Record<string, unknown>) {
   let text = en[key] ?? key;
@@ -85,9 +94,7 @@ vi.mock("../../use-query", () => ({
         return {
           data: {
             serverConfig: {
-              gitSync: {
-                defaultBranch: "main",
-              },
+              gitSync: gitSyncPolicies,
             },
           },
           isLoading: false,
@@ -161,8 +168,7 @@ async function selectFacadeOption(
   label: string | RegExp,
   option: string | RegExp,
 ) {
-  fireEvent.click(screen.getByRole("combobox", { name: label }));
-  fireEvent.click(await screen.findByRole("option", { name: option }));
+  selectMantineOption(screen.getByRole("combobox", { name: label }), option);
 }
 
 function cronProfile(overrides: Record<string, unknown> = {}) {
@@ -180,6 +186,10 @@ function cronProfile(overrides: Record<string, unknown> = {}) {
     cronNextScheduledAt: "2026-10-25T00:30:00Z",
     cronPendingMisfireScheduledFor: "2026-10-25T01:30:00Z",
     authMethod: GitSyncAuthMethod.HttpsToken,
+    officeSyncMode: null,
+    standaloneFileMode: null,
+    effectiveOfficeSyncMode: GitSyncOfficeSyncMode.ConvertDocumentsOnly,
+    effectiveStandaloneFileMode: GitSyncStandaloneFileMode.AttachmentPages,
     enabled: true,
     updatedAt: "2026-10-24T10:00:00Z",
     ...overrides,
@@ -192,6 +202,12 @@ describe("GitSyncProfileEditor Cron workflow", () => {
     profile = null;
     rotationStatus = null;
     previewError = false;
+    gitSyncPolicies = {
+      defaultBranch: "main",
+      defaultOfficeSyncMode: GitSyncOfficeSyncMode.ConvertDocumentsOnly,
+      defaultStandaloneFileMode: GitSyncStandaloneFileMode.AttachmentPages,
+      allowWorkspaceFileHandlingOverride: true,
+    };
     profileMutate.mockClear();
     statusMutate.mockClear();
     rotationMutate.mockClear();
@@ -549,5 +565,148 @@ describe("GitSyncProfileEditor Cron workflow", () => {
       (screen.getByLabelText("Renew before expiry (days)") as HTMLInputElement)
         .value,
     ).toBe("15");
+  });
+
+  test("renders server-resolved effective file-handling modes and inheritance badges", () => {
+    profile = cronProfile({
+      officeSyncMode: GitSyncOfficeSyncMode.ConvertAll,
+      standaloneFileMode: null,
+      effectiveOfficeSyncMode: GitSyncOfficeSyncMode.ConvertAll,
+      effectiveStandaloneFileMode: GitSyncStandaloneFileMode.AttachmentPages,
+    });
+    renderWithProvider(
+      <GitSyncProfileEditor workspaceId="workspace-1" onChanged={vi.fn()} />,
+    );
+
+    expect(
+      screen.getByText("Convert all (.docx, .odt, .pptx)").textContent,
+    ).toBe("Convert all (.docx, .odt, .pptx)");
+    expect(screen.getByText("Workspace override").textContent).toBe(
+      "Workspace override",
+    );
+    expect(
+      screen.getByText("Attachment Pages for all admitted files").textContent,
+    ).toBe("Attachment Pages for all admitted files");
+    expect(screen.getByText("Inherited").textContent).toBe("Inherited");
+  });
+
+  test("sets workspace file-handling overrides and resets them back to server defaults", async () => {
+    profile = cronProfile();
+    renderWithProvider(
+      <GitSyncProfileEditor workspaceId="workspace-1" onChanged={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+    await selectFacadeOption(
+      "Office files (.docx, .odt, .pptx)",
+      "Convert all (.docx, .odt, .pptx)",
+    );
+    await selectFacadeOption(
+      "Standalone files (outside assets/)",
+      "Attachment Pages for documents & PDFs only",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(
+        mutationTriggers.updateGitSyncProfileMutation,
+      ).toHaveBeenCalledOnce(),
+    );
+    expect(
+      mutationTriggers.updateGitSyncProfileMutation.mock.calls[0][0].input,
+    ).toMatchObject({
+      officeSyncMode: GitSyncOfficeSyncMode.ConvertAll,
+      standaloneFileMode: GitSyncStandaloneFileMode.DocumentsOnly,
+    });
+
+    cleanup();
+    mutationTriggers.updateGitSyncProfileMutation.mockClear();
+    profile = cronProfile({
+      officeSyncMode: GitSyncOfficeSyncMode.ConvertAll,
+      standaloneFileMode: GitSyncStandaloneFileMode.DocumentsOnly,
+      effectiveOfficeSyncMode: GitSyncOfficeSyncMode.ConvertAll,
+      effectiveStandaloneFileMode: GitSyncStandaloneFileMode.DocumentsOnly,
+    });
+    renderWithProvider(
+      <GitSyncProfileEditor workspaceId="workspace-1" onChanged={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByTestId("admin-profile-file-handling-reset"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(
+        mutationTriggers.updateGitSyncProfileMutation,
+      ).toHaveBeenCalledOnce(),
+    );
+    expect(
+      mutationTriggers.updateGitSyncProfileMutation.mock.calls[0][0].input,
+    ).toMatchObject({
+      officeSyncMode: null,
+      standaloneFileMode: null,
+    });
+  });
+
+  test("respects locked Admin override policy while keeping unrelated edits and reset working", async () => {
+    gitSyncPolicies.allowWorkspaceFileHandlingOverride = false;
+    profile = cronProfile({
+      officeSyncMode: GitSyncOfficeSyncMode.ConvertAll,
+      standaloneFileMode: null,
+      effectiveOfficeSyncMode: GitSyncOfficeSyncMode.ConvertDocumentsOnly,
+      effectiveStandaloneFileMode: GitSyncStandaloneFileMode.AttachmentPages,
+    });
+    renderWithProvider(
+      <GitSyncProfileEditor workspaceId="workspace-1" onChanged={vi.fn()} />,
+    );
+
+    expect(
+      screen.getByTestId("admin-profile-file-handling-locked").textContent,
+    ).toContain("server administrator");
+    expect(screen.getAllByText("Inherited")).toHaveLength(2);
+    expect(screen.queryByText("Workspace override")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(
+      screen
+        .getByRole("combobox", { name: "Office files (.docx, .odt, .pptx)" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(
+      screen
+        .getByRole("combobox", { name: "Standalone files (outside assets/)" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+
+    // Unrelated edit while locked must omit unchanged officeSyncMode override
+    fireEvent.change(screen.getByLabelText("Branch"), {
+      target: { value: "release" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(
+        mutationTriggers.updateGitSyncProfileMutation,
+      ).toHaveBeenCalledOnce(),
+    );
+    const firstInput =
+      mutationTriggers.updateGitSyncProfileMutation.mock.calls[0][0].input;
+    expect(firstInput.branch).toBe("release");
+    expect(firstInput).not.toHaveProperty("officeSyncMode");
+    expect(firstInput).not.toHaveProperty("standaloneFileMode");
+
+    // Resetting a stored override to null stays permitted even while locked
+    mutationTriggers.updateGitSyncProfileMutation.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByTestId("admin-profile-file-handling-reset"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(
+        mutationTriggers.updateGitSyncProfileMutation,
+      ).toHaveBeenCalledOnce(),
+    );
+    expect(
+      mutationTriggers.updateGitSyncProfileMutation.mock.calls[0][0].input,
+    ).toMatchObject({
+      officeSyncMode: null,
+    });
   });
 });

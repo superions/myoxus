@@ -321,13 +321,17 @@ async fn delete(args: SharedWorkspaceDeleteArgs, svc: &Services) -> anyhow::Resu
 
 async fn undelete(args: SharedWorkspaceUndeleteArgs, svc: &Services, json: bool) -> anyhow::Result<()> {
   let workspace_id = parse_workspace_id(&args.workspace_id)?;
-  let details = svc
-    .admin
-    .workspace_details(workspace_id)
-    .await
-    .map_err(|error| anyhow::anyhow!(error.to_string()))?
-    .ok_or_else(|| anyhow::anyhow!("Shared workspace not found: {workspace_id}"))?;
-  if details.owner_principal_type != "ou" {
+  // Inspect owner principal type including soft-deleted rows so a user-owned
+  // workspace is rejected before restoration while AdminService keeps hiding
+  // soft-deleted workspaces from the Admin API.
+  let owner_principal_type: String = sqlx::query_scalar(
+    "SELECT owner_principal_type::text FROM workspaces WHERE id = $1 AND lifecycle_state = 'active'",
+  )
+  .bind(workspace_id)
+  .fetch_optional(&svc.pool)
+  .await?
+  .ok_or_else(|| anyhow::anyhow!("Shared workspace not found: {workspace_id}"))?;
+  if owner_principal_type != "ou" {
     anyhow::bail!("Workspace {workspace_id} is not an OU-owned shared workspace");
   }
   svc

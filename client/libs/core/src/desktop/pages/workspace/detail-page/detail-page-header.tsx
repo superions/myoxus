@@ -6,7 +6,6 @@ import { PublicStatusButton } from "@myoxus/core/editor/virgultum/doc-header/pub
 import { EditorModeSwitch } from "@myoxus/core/editor/virgultum/mode-switch";
 import { DocService } from "@myoxus/core/modules/doc";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
-import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
 import { EditorService } from "@myoxus/core/modules/editor";
 import {
   JOURNAL_DATE_FORMAT,
@@ -56,15 +55,14 @@ export interface PageHeaderProps {
 }
 
 const TemplateBadge = memo(function TemplateBadge({
-  docId,
   className,
   ...props
-}: HTMLAttributes<HTMLDivElement> & { docId: string }) {
+}: HTMLAttributes<HTMLDivElement>) {
   const t = useI18n();
-  const metadata = useService(DocumentMetadataCacheService);
-  const rows = useLiveData(metadata.watchIndexRows());
+  const doc = useService(DocService).doc;
+  const docKind = useLiveData(doc.record.docKind$);
 
-  if (rows.find((row) => row.externalId === docId)?.templateState === "guide") {
+  if (docKind === "guide") {
     return null;
   }
 
@@ -93,7 +91,7 @@ const TemplateMark = memo(function TemplateMark(
     return null;
   }
 
-  return <TemplateBadge docId={doc.id} {...props} />;
+  return <TemplateBadge {...props} />;
 });
 
 export function JournalPageHeader({ page }: PageHeaderProps) {
@@ -129,30 +127,23 @@ export function JournalPageHeader({ page }: PageHeaderProps) {
   );
 }
 
-export function NormalPageHeader({
-  page,
-  permissionReadonly = false,
-}: PageHeaderProps) {
-  const editor = useService(EditorService).editor;
-  const currentMode = useLiveData(editor.mode$);
-  const readingMode = useLiveData(editor.readingMode$);
+export function useDocumentBreadcrumb(pageId: string) {
   const docDisplayMetaService = useService(DocDisplayMetaService);
   const organizeService = useService(OrganizeService);
-  const workbench = useService(WorkbenchService).workbench;
   const i18n = useI18n();
 
-  const title = i18n.t(useLiveData(docDisplayMetaService.title$(page.id)));
+  const title = i18n.t(useLiveData(docDisplayMetaService.title$(pageId)));
   const folderPath$ = useMemo(
-    () => organizeService.folderTree.folderPathNamesForLinkedDoc$(page.id),
-    [organizeService, page.id],
+    () => organizeService.folderTree.folderPathNamesForLinkedDoc$(pageId),
+    [organizeService, pageId],
   );
   const folderPath = useLiveData(folderPath$);
   const folderIds = useMemo(
     () =>
       folderPath.length > 0
-        ? organizeService.folderTree.folderPathForLinkedDoc(page.id)
+        ? organizeService.folderTree.folderPathForLinkedDoc(pageId)
         : [],
-    [folderPath, organizeService, page.id],
+    [folderPath, organizeService, pageId],
   );
   const breadcrumbParents = useMemo(
     () => [
@@ -185,6 +176,19 @@ export function NormalPageHeader({
     [folderIds, folderPath, i18n],
   );
 
+  return { title, breadcrumbParents };
+}
+
+export function NormalPageHeader({
+  page,
+  permissionReadonly = false,
+}: PageHeaderProps) {
+  const editor = useService(EditorService).editor;
+  const currentMode = useLiveData(editor.mode$);
+  const readingMode = useLiveData(editor.readingMode$);
+  const workbench = useService(WorkbenchService).workbench;
+  const i18n = useI18n();
+  const { title, breadcrumbParents } = useDocumentBreadcrumb(page.id);
   const handleOpenSplit = useCallback(() => {
     workbench.openDoc(page.id, { at: "beside" });
   }, [page.id, workbench]);

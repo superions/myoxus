@@ -11,7 +11,7 @@ import { WorkbenchService } from "@myoxus/core/modules/workbench";
 import { WorkspacesService } from "@myoxus/core/modules/workspace";
 import { LiveData } from "@myoxus/infra";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -265,9 +265,7 @@ describe("PublicShareView / SharePage parity (FIX-A1)", () => {
       </MyoxusUIProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByTestId("mock-page-detail-editor")).toBeTruthy();
-    });
+    const editor = await screen.findByTestId("mock-page-detail-editor");
 
     // HEAD probe with throwOnHttpError=false prevents duplicate binary fetch
     expect(fetchMock).toHaveBeenCalledWith(
@@ -310,13 +308,13 @@ describe("PublicShareView / SharePage parity (FIX-A1)", () => {
     const main = container.querySelector(
       '[data-myoxus-ui-role="public-share-page-main"]',
     );
-    expect(main).toBeTruthy();
-    expect(
-      main?.querySelector('[data-testid="mock-outline-viewer"]'),
-    ).toBeTruthy();
-    expect(
-      main?.querySelector('[data-testid="mock-branding-footer"]'),
-    ).toBeTruthy();
+    expect(main?.contains(editor)).toBe(true);
+    expect(main?.contains(screen.getByTestId("mock-outline-viewer"))).toBe(
+      true,
+    );
+    expect(main?.contains(screen.getByTestId("mock-branding-footer"))).toBe(
+      true,
+    );
 
     // Workbench basename synced
     expect(updateBasenameMock).toHaveBeenCalledWith("/workspace/ws-1");
@@ -337,9 +335,8 @@ describe("PublicShareView / SharePage parity (FIX-A1)", () => {
       </MyoxusUIProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByTestId("mock-404")).toBeTruthy();
-    });
+    const notFound = await screen.findByTestId("mock-404");
+    expect(notFound.dataset.noPermission).toBe("true");
     expect(createEditorMock).not.toHaveBeenCalled();
   });
 
@@ -358,9 +355,8 @@ describe("PublicShareView / SharePage parity (FIX-A1)", () => {
       </MyoxusUIProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByTestId("mock-404")).toBeTruthy();
-    });
+    const notFound = await screen.findByTestId("mock-404");
+    expect(notFound.dataset.noPermission).toBe("true");
     expect(releaseMock).toHaveBeenCalled();
     expect(disposeWorkspaceMock).toHaveBeenCalled();
     expect(createEditorMock).not.toHaveBeenCalled();

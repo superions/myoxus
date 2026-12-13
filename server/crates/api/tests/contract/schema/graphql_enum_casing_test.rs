@@ -5,8 +5,7 @@
 //! is SCREAMING_SNAKE_CASE, so forgetting `#[graphql(rename_items = "PascalCase")]`
 //! on a new enum introduces silent drift vs. the TypeScript client.
 //!
-//! See learnings/graphql-api.md (LRN-20260409-DT1) — PascalCase is the canonical
-//! GraphQL enum wire format for this project.
+//! PascalCase is the canonical GraphQL enum wire format (LRN-20260409-DT1).
 //!
 //! The test introspects the live schema and flags any enum value that either
 //! (a) contains `_` (SCREAMING_SNAKE_CASE), or

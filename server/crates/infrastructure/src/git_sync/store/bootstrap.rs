@@ -225,14 +225,19 @@ impl SqlxGitSyncStore {
       let result = sqlx::query(
         "INSERT INTO git_sync_document_bindings
            (id, profile_id, workspace_id, doc_id, sync_id, repo_path,
-            last_commit_oid, content_hash, structure_hash, tombstone,
+            last_commit_oid, content_hash, structure_hash, baseline_repo_path,
+            baseline_myoxus_path, source_format, source_blob_key, tombstone,
             created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,false,$10,now())
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,false,$14,now())
          ON CONFLICT (id, binding_kind) DO UPDATE SET
            repo_path = EXCLUDED.repo_path,
            last_commit_oid = EXCLUDED.last_commit_oid,
            content_hash = EXCLUDED.content_hash,
            structure_hash = EXCLUDED.structure_hash,
+           baseline_repo_path = EXCLUDED.baseline_repo_path,
+           baseline_myoxus_path = EXCLUDED.baseline_myoxus_path,
+           source_format = EXCLUDED.source_format,
+           source_blob_key = EXCLUDED.source_blob_key,
            tombstone = false,
            updated_at = now()
          WHERE git_sync_document_bindings.profile_id = EXCLUDED.profile_id
@@ -249,6 +254,10 @@ impl SqlxGitSyncStore {
       .bind(remote_oid)
       .bind(&binding.content_hash)
       .bind(&binding.structure_hash)
+      .bind(&binding.baseline_repo_path)
+      .bind(&binding.baseline_myoxus_path)
+      .bind(binding.source_format.as_str())
+      .bind(&binding.source_blob_key)
       .bind(binding.created_at)
       .execute(&mut *tx)
       .await
@@ -336,6 +345,16 @@ impl SqlxGitSyncStore {
       .await
       .map_err(Self::map_db_err)?;
     }
+
+    sqlx::query(
+      "UPDATE git_sync_profiles
+       SET force_full_projection = FALSE, updated_at = now()
+       WHERE id = $1 AND force_full_projection = TRUE",
+    )
+    .bind(profile_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
 
     let result = sqlx::query(
       "UPDATE git_sync_bootstrap_attempts

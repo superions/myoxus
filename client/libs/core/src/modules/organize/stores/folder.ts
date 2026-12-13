@@ -286,27 +286,70 @@ export class FolderStore extends Store {
     );
   }
 
-  /** Reactive snapshot of all folder and entry rows for tree filtering. */
+  /** Reactive snapshot of all folder and entry rows for tree filtering and local overview resolution. */
   watchAllFolderRows(): Observable<
     Array<{
       id: string;
       parentId: string | null;
       type: string;
       data: string;
+      index?: string;
       targetWorkspaceId?: string | null;
+      overviewDocId?: string | null;
     }>
   > {
-    return this.dbService.db.folders.find$({}).pipe(
+    return this.dbService.db.folders.find$().pipe(
       map((rows) =>
         rows.map((row) => ({
           id: row.id,
           parentId: row.parentId ?? null,
           type: row.type,
           data: row.data,
+          index: row.index,
           targetWorkspaceId: row.targetWorkspaceId,
+          overviewDocId: row.overviewDocId ?? null,
         })),
       ),
     );
+  }
+
+  /** Local-workspace write for binding or clearing a folder's exclusive overview doc. */
+  setFolderOverviewDocId(folderId: string, overviewDocId: string | null) {
+    const node = this.dbService.db.folders.get(folderId);
+    if (node === null || node.type !== "folder") {
+      throw new Error("Folder not found");
+    }
+    this.dbService.db.folders.update(folderId, {
+      overviewDocId: overviewDocId ?? null,
+    });
+  }
+
+  /** Collect every `overviewDocId` bound within `folderId`'s subtree (inclusive). */
+  subtreeOverviewDocIds(folderId: string): string[] {
+    const root = this.dbService.db.folders.get(folderId);
+    if (!root || root.type !== "folder") {
+      return [];
+    }
+    const stack = [root];
+    const visited = new Set<string>();
+    const overviewIds: string[] = [];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (!current || visited.has(current.id)) {
+        continue;
+      }
+      visited.add(current.id);
+      if (current.type === "folder") {
+        if (current.overviewDocId) {
+          overviewIds.push(current.overviewDocId);
+        }
+        const children = this.dbService.db.folders.find({
+          parentId: current.id,
+        });
+        stack.push(...children);
+      }
+    }
+    return overviewIds;
   }
 
   /** Returns the ancestor ID path for every folder in the workspace tree. */

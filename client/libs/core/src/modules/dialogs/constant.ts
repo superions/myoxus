@@ -202,4 +202,16 @@ export type WORKSPACE_DIALOG_SCHEMA = {
   "workspace-content-operation": (
     props: WorkspaceContentOperationDialogProps,
   ) => void;
+  "okf-bundle-export": (props?: {
+    folderId?: string | null;
+    allowScopeSelection?: boolean;
+    returnFocusRef?: RefObject<HTMLElement | null>;
+  }) => void;
+  "okf-bundle-import": (props?: {
+    targetFolderId?: string | null;
+    returnFocusRef?: RefObject<HTMLElement | null>;
+  }) => {
+    imported?: boolean;
+    targetFolderId?: string | null;
+  };
 };

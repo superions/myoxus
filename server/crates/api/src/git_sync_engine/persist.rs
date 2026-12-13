@@ -1,16 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Post-sync persistence: update bindings, baselines, and run status in DB.
+//! Post-sync persistence draft assembly and run finalization helpers.
+//!
+//! Converts planned and executed sync actions into a validated
+//! [`GitSyncPersistenceDraft`] before remote push, preserving dual structural
+//! baselines (`baseline_repo_path` / `baseline_myoxus_path`), pre-1131 legacy
+//! subfolder upgrade healing (`defer_legacy_subfolder_heal`), DB-only
+//! `baseline_path_seeds`, content-addressed file baseline deduplication, and
+//! run-to-commit version links.
 
 use std::collections::HashMap;
 
 use tracing::{info, instrument, trace};
 use uuid::Uuid;
 
-use myoxus_application::git_sync::doc_reconcile_plan::{MyoxusDocState, SyncAction};
+use myoxus_application::git_sync::doc_reconcile_plan::{BaselinePathSeed, MyoxusDocState, SyncAction};
 use myoxus_application::git_sync::file_reconcile::{FileReconcileAction, blob_key_for_content, blob_key_for_repo_path};
 use myoxus_application::git_sync::finalization::{
   DocumentBaselineDraft, GitSyncPersistenceDraft, PreparedDocumentUpsert,
 };
+use myoxus_application::git_sync::hierarchy::has_parent_subfolder;
 use myoxus_application::git_sync::projection;
 use myoxus_application::git_sync::reconcile::ReconcileAction;
 use myoxus_domain::git_sync::{
@@ -19,21 +27,67 @@ use myoxus_domain::git_sync::{
 };
 use myoxus_infrastructure::git_sync::SqlxGitSyncStore;
 
-#[allow(clippy::too_many_arguments)]
-pub fn build_persistence_draft(
-  actions: &[SyncAction],
-  myoxus_docs: &[MyoxusDocState],
-  existing_bindings: &[GitSyncBinding],
-  git_files: &[(String, String)],
-  written_paths: &HashMap<Uuid, String>,
-  file_actions: &[FileReconcileAction],
-  existing_file_bindings: &[GitSyncFileBinding],
-  prepared_documents: &[PreparedDocumentUpsert],
-  imported_hashes: &HashMap<Uuid, (String, String)>,
-  profile: &GitSyncProfile,
-  run_id: Uuid,
-) -> Result<GitSyncPersistenceDraft, String> {
-  let mut facts = GitSyncPersistenceDraft::default();
+/// Typed input for assembling atomic post-push bindings, baselines, conflicts,
+/// and version links before the remote moves.
+pub struct PersistenceDraftInput<'a> {
+  pub actions: &'a [SyncAction],
+  pub baseline_path_seeds: &'a [BaselinePathSeed],
+  pub post_run_planned_paths: &'a HashMap<Uuid, String>,
+  pub myoxus_docs: &'a [MyoxusDocState],
+  pub existing_bindings: &'a [GitSyncBinding],
+  pub git_files: &'a [(String, String)],
+  pub written_paths: &'a HashMap<Uuid, String>,
+  /// Exact observed Git-side hash (`M_G`) for each written outbound document.
+  pub written_git_hashes: &'a HashMap<Uuid, String>,
+  /// Updated `source_blob_key` per `doc_id` from outbound `binary_document` writes.
+  pub updated_source_blob_keys: &'a HashMap<Uuid, String>,
+  pub file_actions: &'a [FileReconcileAction],
+  pub existing_file_bindings: &'a [GitSyncFileBinding],
+  pub prepared_documents: &'a [PreparedDocumentUpsert],
+  pub imported_hashes: &'a HashMap<Uuid, (String, String)>,
+  /// Updated `source_blob_key` per `doc_id` from inbound `binary_document` imports.
+  pub prepared_source_blob_keys: &'a HashMap<Uuid, String>,
+  pub document_asset_writes: Vec<myoxus_application::markdown::PreparedMarkdownAssetWrite>,
+  pub blob_extracted_search_text: Vec<(String, String)>,
+  pub primary_mode_updates: Vec<(Uuid, String)>,
+  pub profile: &'a GitSyncProfile,
+  pub run_id: Uuid,
+}
+
+/// Assemble the pre-commit [`GitSyncPersistenceDraft`] covering document and
+/// file bindings, dual structural baselines (keeping `baseline_myoxus_path`
+/// `None` when pre-1131 legacy subfolder healing is deferred), DB-only
+/// `baseline_path_seeds`, conflicts, deduplicated content-addressed file
+/// baselines, asset writes, `blobs.extracted_search_text`, and primary-mode
+/// updates.
+pub fn build_persistence_draft(input: PersistenceDraftInput<'_>) -> Result<GitSyncPersistenceDraft, String> {
+  let PersistenceDraftInput {
+    actions,
+    baseline_path_seeds,
+    post_run_planned_paths,
+    myoxus_docs,
+    existing_bindings,
+    git_files,
+    written_paths,
+    written_git_hashes,
+    updated_source_blob_keys,
+    file_actions,
+    existing_file_bindings,
+    prepared_documents,
+    imported_hashes,
+    prepared_source_blob_keys,
+    document_asset_writes,
+    blob_extracted_search_text,
+    primary_mode_updates,
+    profile,
+    run_id,
+  } = input;
+  let mut facts = GitSyncPersistenceDraft {
+    document_asset_writes,
+    blob_extracted_search_text,
+    primary_mode_updates,
+    ..GitSyncPersistenceDraft::default()
+  };
   let now = chrono::Utc::now();
   let docs_by_id: HashMap<Uuid, &MyoxusDocState> = myoxus_docs.iter().map(|doc| (doc.doc_id, doc)).collect();
   let prepared_titles: HashMap<Uuid, &str> = prepared_documents
@@ -52,7 +106,9 @@ pub fn build_persistence_draft(
       ReconcileAction::CreateInGit
       | ReconcileAction::PushToGit
       | ReconcileAction::CreateInMyoxus
-      | ReconcileAction::PullToMyoxus => {
+      | ReconcileAction::PullToMyoxus
+      | ReconcileAction::MoveInMyoxus
+      | ReconcileAction::PullAndMoveInMyoxus => {
         let repo_path = written_paths
           .get(&action.doc_id)
           .cloned()
@@ -65,7 +121,7 @@ pub fn build_persistence_draft(
           .ok_or_else(|| format!("successful document action {} has no repository path", action.doc_id))?;
         let (baseline_hash, git_source_hash) = match action.action {
           ReconcileAction::CreateInGit | ReconcileAction::PushToGit => {
-            let hash = docs_by_id
+            let baseline_hash = docs_by_id
               .get(&action.doc_id)
               .and_then(|doc| doc.content_hash.clone())
               .ok_or_else(|| {
@@ -74,7 +130,33 @@ pub fn build_persistence_draft(
                   action.doc_id
                 )
               })?;
-            (hash.clone(), hash)
+            let git_source_hash = written_git_hashes
+              .get(&action.doc_id)
+              .cloned()
+              .unwrap_or_else(|| baseline_hash.clone());
+            (baseline_hash, git_source_hash)
+          }
+          ReconcileAction::MoveInMyoxus => {
+            let myoxus_hash = action
+              .myoxus_hash
+              .clone()
+              .or_else(|| docs_by_id.get(&action.doc_id).and_then(|doc| doc.content_hash.clone()))
+              .or_else(|| {
+                bindings_by_id
+                  .get(&action.binding_id)
+                  .and_then(|binding| binding.content_hash.clone())
+              })
+              .ok_or_else(|| format!("successful MoveInMyoxus action {} has no content hash", action.doc_id))?;
+            let git_hash = action
+              .git_hash
+              .clone()
+              .or_else(|| {
+                bindings_by_id
+                  .get(&action.binding_id)
+                  .and_then(|binding| binding.content_hash.clone())
+              })
+              .unwrap_or_else(|| myoxus_hash.clone());
+            (myoxus_hash, git_hash)
           }
           _ => imported_hashes.get(&action.doc_id).cloned().ok_or_else(|| {
             format!(
@@ -83,6 +165,21 @@ pub fn build_persistence_draft(
             )
           })?,
         };
+        let resolved_baseline_myoxus_path = post_run_planned_paths
+          .get(&action.doc_id)
+          .cloned()
+          .or_else(|| action.myoxus_repo_path.clone())
+          .or_else(|| Some(repo_path.clone()));
+        let resolved_source_blob_key = prepared_source_blob_keys
+          .get(&action.doc_id)
+          .or_else(|| updated_source_blob_keys.get(&action.doc_id))
+          .cloned();
+        if matches!(action.action, ReconcileAction::CreateInMyoxus)
+          && let Some(superseded_id) = action.supersedes_file_binding_id
+          && !facts.superseded_file_binding_ids.contains(&superseded_id)
+        {
+          facts.superseded_file_binding_ids.push(superseded_id);
+        }
         let mut binding = if action.binding_id.is_nil() {
           GitSyncBinding {
             id: Uuid::new_v4(),
@@ -98,6 +195,10 @@ pub fn build_persistence_draft(
               .copied()
               .or_else(|| docs_by_id.get(&action.doc_id).map(|doc| doc.title.as_str()))
               .map(|title| projection::structure_hash(&repo_path, title)),
+            baseline_repo_path: Some(repo_path.clone()),
+            baseline_myoxus_path: resolved_baseline_myoxus_path,
+            source_format: super::codecs::source_format_for_action(action, &bindings_by_id),
+            source_blob_key: resolved_source_blob_key,
             tombstone: false,
             created_at: now,
             updated_at: now,
@@ -107,9 +208,26 @@ pub fn build_persistence_draft(
             .get(&action.binding_id)
             .ok_or_else(|| format!("binding {} missing from current state", action.binding_id))?)
           .clone();
+          // Preserve `baseline_myoxus_path = None` when an upgraded pre-1131
+          // subfolder binding pushed a content-only edit while still at Organizer
+          // root so the subsequent run heals its Organizer placement cleanly.
+          let defer_legacy_subfolder_heal = matches!(action.action, ReconcileAction::PushToGit)
+            && !action.myoxus_moved
+            && binding.baseline_myoxus_path.is_none()
+            && docs_by_id
+              .get(&action.doc_id)
+              .is_some_and(|doc| doc.folder_path.is_empty())
+            && has_parent_subfolder(&profile.root_path, &repo_path);
           binding.repo_path = repo_path.clone();
+          binding.baseline_repo_path = Some(repo_path.clone());
+          if !defer_legacy_subfolder_heal {
+            binding.baseline_myoxus_path = resolved_baseline_myoxus_path;
+          }
           binding.last_commit_oid = None;
           binding.content_hash = Some(git_source_hash.clone());
+          if let Some(blob_key) = resolved_source_blob_key {
+            binding.source_blob_key = Some(blob_key);
+          }
           binding.structure_hash = prepared_titles
             .get(&action.doc_id)
             .copied()
@@ -139,6 +257,7 @@ pub fn build_persistence_draft(
           .or_else(|| action.repo_path.clone())
           .filter(|path| !path.trim().is_empty())
           .ok_or_else(|| format!("document conflict {} has no repository path", action.doc_id))?;
+        let git_lookup_path = action.git_repo_path.as_deref().unwrap_or(&repo_path);
         // Candidate identity only: the SQL observation rule may reuse an older
         // open decision. Only committed insert counts are reported as created.
         facts.document_conflicts.push(GitSyncConflict {
@@ -153,8 +272,25 @@ pub fn build_persistence_draft(
           myoxus_content: docs_by_id.get(&action.doc_id).and_then(|doc| doc.markdown.clone()),
           git_content: git_files
             .iter()
-            .find(|(path, _)| path == &repo_path)
+            .find(|(path, _)| path == git_lookup_path)
             .map(|(_, content)| content.clone()),
+          myoxus_repo_path: action.myoxus_repo_path.clone().or_else(|| {
+            docs_by_id
+              .get(&action.doc_id)
+              .and_then(|doc| doc.planned_repo_path.clone())
+          }),
+          git_repo_path: action.git_repo_path.clone().or_else(|| Some(repo_path.clone())),
+          baseline_repo_path: action
+            .baseline_repo_path
+            .clone()
+            .or_else(|| binding.and_then(|value| value.baseline_repo_path.clone()))
+            .or_else(|| binding.map(|value| value.repo_path.clone())),
+          myoxus_hash: action
+            .myoxus_hash
+            .clone()
+            .or_else(|| docs_by_id.get(&action.doc_id).and_then(|doc| doc.content_hash.clone())),
+          git_hash: action.git_hash.clone(),
+          source_format: binding.map(|value| value.source_format).unwrap_or(action.source_format),
           created_at: now,
           resolved_at: None,
           resolved_by: None,
@@ -162,6 +298,38 @@ pub fn build_persistence_draft(
       }
       ReconcileAction::NoChange | ReconcileAction::SkippedByPolicy => {}
     }
+  }
+
+  // Persist DB-only structural baseline seeds (pre-1131 mixed-case root bindings
+  // or converged bilateral moves) with zero Git commits.
+  let emitted_binding_ids: std::collections::HashSet<Uuid> = facts
+    .document_bindings
+    .iter()
+    .map(|binding| binding.id)
+    .chain(facts.document_tombstone_ids.iter().copied())
+    .collect();
+  for seed in baseline_path_seeds {
+    if emitted_binding_ids.contains(&seed.binding_id) {
+      continue;
+    }
+    let Some(existing) = bindings_by_id.get(&seed.binding_id) else {
+      continue;
+    };
+    let mut binding = (*existing).clone();
+    binding.repo_path = seed.repo_path.clone();
+    binding.last_commit_oid = None;
+    binding.baseline_repo_path = Some(seed.baseline_repo_path.clone());
+    binding.baseline_myoxus_path = Some(
+      post_run_planned_paths
+        .get(&binding.doc_id)
+        .cloned()
+        .unwrap_or_else(|| seed.baseline_myoxus_path.clone()),
+    );
+    if let Some(doc) = docs_by_id.get(&binding.doc_id) {
+      binding.structure_hash = Some(projection::structure_hash(&seed.repo_path, &doc.title));
+    }
+    binding.tombstone = false;
+    facts.document_bindings.push(binding);
   }
 
   for action in file_actions {
@@ -277,30 +445,44 @@ pub fn build_persistence_draft(
   }
   facts.file_baselines = normalized_baselines;
 
-  facts.version_links = build_version_links(
-    profile.id,
+  facts.version_links = build_version_links(&VersionLinksInput {
+    profile_id: profile.id,
     run_id,
-    None,
-    actions,
+    commit_oid: None,
+    doc_actions: actions,
     myoxus_docs,
     existing_bindings,
     written_paths,
     file_actions,
-  )?;
+  })?;
   Ok(facts)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn build_version_links(
-  profile_id: Uuid,
-  run_id: Uuid,
-  commit_oid: Option<&str>,
-  doc_actions: &[SyncAction],
-  myoxus_docs: &[MyoxusDocState],
-  existing_bindings: &[GitSyncBinding],
-  written_paths: &HashMap<Uuid, String>,
-  file_actions: &[FileReconcileAction],
-) -> Result<Vec<GitSyncVersionLink>, String> {
+/// Typed input for building commit/version traceability links.
+pub struct VersionLinksInput<'a> {
+  pub profile_id: Uuid,
+  pub run_id: Uuid,
+  pub commit_oid: Option<&'a str>,
+  pub doc_actions: &'a [SyncAction],
+  pub myoxus_docs: &'a [MyoxusDocState],
+  pub existing_bindings: &'a [GitSyncBinding],
+  pub written_paths: &'a HashMap<Uuid, String>,
+  pub file_actions: &'a [FileReconcileAction],
+}
+
+/// Build run-to-commit [`GitSyncVersionLink`] provenance rows for every
+/// document and file mutation executed in the sync run.
+pub fn build_version_links(input: &VersionLinksInput<'_>) -> Result<Vec<GitSyncVersionLink>, String> {
+  let VersionLinksInput {
+    profile_id,
+    run_id,
+    commit_oid,
+    doc_actions,
+    myoxus_docs,
+    existing_bindings,
+    written_paths,
+    file_actions,
+  } = *input;
   let doc_map: HashMap<Uuid, &MyoxusDocState> = myoxus_docs.iter().map(|d| (d.doc_id, d)).collect();
   let binding_paths: HashMap<Uuid, &str> = existing_bindings
     .iter()
@@ -314,7 +496,10 @@ pub fn build_version_links(
   for action in doc_actions {
     let direction = match action.action {
       ReconcileAction::PushToGit | ReconcileAction::CreateInGit => "push",
-      ReconcileAction::PullToMyoxus | ReconcileAction::CreateInMyoxus => "pull",
+      ReconcileAction::PullToMyoxus
+      | ReconcileAction::CreateInMyoxus
+      | ReconcileAction::MoveInMyoxus
+      | ReconcileAction::PullAndMoveInMyoxus => "pull",
       _ => continue, // NoChange, Delete*, Conflict — no version link
     };
 
@@ -400,19 +585,49 @@ pub fn build_version_links(
   Ok(links)
 }
 
+/// Terminal counters and error payload recorded when finalizing a run outside
+/// `commit_post_push` (e.g. pre-push admission/validation/execution failure).
+pub struct RunFinalizationOutcome {
+  pub docs_created: i32,
+  pub docs_updated: i32,
+  pub docs_deleted: i32,
+  pub conflicts_found: i32,
+  pub commit_oid: Option<String>,
+  pub error: Option<(String, myoxus_domain::git_sync::ErrorClass)>,
+}
+
+impl RunFinalizationOutcome {
+  pub fn failed(
+    conflicts_found: i32,
+    message: impl Into<String>,
+    error_class: myoxus_domain::git_sync::ErrorClass,
+  ) -> Self {
+    Self {
+      docs_created: 0,
+      docs_updated: 0,
+      docs_deleted: 0,
+      conflicts_found,
+      commit_oid: None,
+      error: Some((message.into(), error_class)),
+    }
+  }
+}
+
 /// Finalize the run record: set status to Completed or Failed, record counts and commit OID.
 #[instrument(skip_all)]
-#[allow(clippy::too_many_arguments)]
 pub async fn finalize_run(
   store: &SqlxGitSyncStore,
   run: &mut GitSyncRun,
-  docs_created: i32,
-  docs_updated: i32,
-  docs_deleted: i32,
-  conflicts_found: i32,
-  commit_oid: Option<String>,
-  error: Option<(String, myoxus_domain::git_sync::ErrorClass)>,
+  outcome: RunFinalizationOutcome,
 ) -> Result<(), super::error::SyncError> {
+  let RunFinalizationOutcome {
+    docs_created,
+    docs_updated,
+    docs_deleted,
+    conflicts_found,
+    commit_oid,
+    error,
+  } = outcome;
   run.docs_created = docs_created;
   run.docs_updated = docs_updated;
   run.docs_deleted = docs_deleted;

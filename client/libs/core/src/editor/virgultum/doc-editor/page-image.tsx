@@ -28,7 +28,7 @@ import {
   pasteAfterPageBlock,
 } from "./page-block-actions";
 import { usePageFloatingAnchor } from "./page-floating-anchor";
-import { isSupportedOfficeFile } from "./office-block-insert";
+import { isSupportedSmartDropOfficeFile } from "./office-block-insert";
 
 export function imageDownloadFilename(
   blockId: string,
@@ -293,7 +293,7 @@ export default function PageImage({
         const files = e.clipboardData?.files;
         if (
           files?.length === 1 &&
-          isSupportedOfficeFile(files[0]) &&
+          isSupportedSmartDropOfficeFile(files[0]) &&
           onSingleOfficeFile?.(files[0], model)
         ) {
           return;

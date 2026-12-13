@@ -5,7 +5,10 @@ import { downloadBlob } from "@myoxus/core/utils/resource";
 import { formatSize } from "@virgultum/editor/shared/utils";
 import type { AttachmentBlockModel } from "@virgultum/editor/model";
 
-import { isSupportedOfficeFile } from "../virgultum/doc-editor/office-block-insert";
+import {
+  isSupportedOfficeFile,
+  isSupportedPresentationFile,
+} from "../virgultum/doc-editor/office-block-insert";
 import type { AttachmentPreviewKind } from "./contracts";
 
 export interface AttachmentNameParts {
@@ -64,6 +67,14 @@ export function classifyAttachment(
     })
   ) {
     return "office";
+  }
+  if (
+    isSupportedPresentationFile({
+      name: model.props?.name,
+      type: model.props?.type,
+    })
+  ) {
+    return "presentation";
   }
   return "unsupported";
 }

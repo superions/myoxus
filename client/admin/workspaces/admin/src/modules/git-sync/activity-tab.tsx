@@ -1,10 +1,12 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 /**
- * Git Sync — Activity tab.
+ * Git Sync — Activity tab coordinator.
  *
- * Workspace-scoped runtime inspection for status, runs, conflicts and bindings.
- * The tab deliberately calls the server conflict-resolution mutations instead
- * of treating conflicts as local UI state; otherwise operators would see a
- * resolved row without the corresponding snapshot/blob/baseline side effect.
+ * Workspace-scoped runtime inspection for status, runs, conflicts, and
+ * bindings. Conflict actions call the authoritative server mutations and
+ * refresh the runtime state rather than maintaining client-side conflict state.
  */
 import {
   getGitSyncBindingsQuery,
@@ -18,31 +20,21 @@ import {
   resolveGitSyncFileConflictMutation,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { CopyIcon, ResetIcon } from "@myoxus/icons/react";
+import { ResetIcon } from "@myoxus/icons/react";
 import {
-  Accordion,
-  AccordionControl,
-  AccordionItem,
-  AccordionPanel,
-  Badge,
   Button,
-  Group,
   IconButton,
   notify,
   SettingsCollectionToolbar,
   SettingsDefinitionItem,
   SettingsDefinitionList,
   SettingsEmptyState,
-  SettingsListItemMeta,
   SettingsNotice,
   SettingsSectionHeading,
   SettingsStatusText,
   SettingsSummaryGrid,
-  SettingsToolbar,
   Stack,
   StatCell,
-  StatusDot,
-  Textarea,
 } from "@myoxus/ui-facade";
 import { useMemo, useRef, useState } from "react";
 
@@ -50,19 +42,10 @@ import { WorkspacePicker } from "../../components/domain-pickers";
 import { AdminConfirmModal } from "../../components/shared/admin-confirm-modal";
 import { useMutateQueryResource, useMutation } from "../../use-mutation";
 import { useQuery } from "../../use-query";
-import { formatAdminDateTime } from "../../utils/locale-format";
-import {
-  GIT_SYNC_DIRECTION_LABELS,
-  GIT_SYNC_RUN_SOURCE_LABELS,
-} from "./git-sync-labels";
+import { BindingsSection } from "./bindings-section";
+import { ConflictsSection, resolveLabel } from "./conflicts-section";
 import { GitSyncQueryFailure } from "./git-sync-recovery";
-
-const DOC_RESOLUTIONS = [
-  GitSyncConflictResolution.MyoxusWins,
-  GitSyncConflictResolution.GitWins,
-  GitSyncConflictResolution.Dismissed,
-] as const;
-const FILE_RESOLUTIONS = DOC_RESOLUTIONS;
+import { RunsSection } from "./runs-section";
 
 function formatLabel(value: string): string {
   return value
@@ -71,45 +54,24 @@ function formatLabel(value: string): string {
     .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
-type FileResolution = (typeof FILE_RESOLUTIONS)[number];
-type Resolution = FileResolution | GitSyncConflictResolution.ManualMerge;
 type PendingResolution = {
   workspaceId: string;
   conflictId: string;
   repoPath: string;
   kind: "document" | "file";
-  resolution: Resolution;
+  resolution: GitSyncConflictResolution;
   mergedContent?: string;
 };
 
-function statusTone(
-  status?: string | null,
-): "success" | "warning" | "error" | "neutral" {
-  const normalized = status?.toLowerCase();
-  if (normalized === "completed" || normalized === "success") return "success";
-  if (normalized === "failed" || normalized === "error") return "error";
-  if (normalized === "running" || normalized === "pending") return "warning";
-  return "neutral";
-}
-
-function resolveLabel(
-  i18n: ReturnType<typeof useI18n>,
-  resolution: Resolution,
-) {
-  const labels = {
-    MyoxusWins: "admin.git-sync.activity.resolve.MyoxusWins",
-    GitWins: "admin.git-sync.activity.resolve.GitWins",
-    Dismissed: "admin.git-sync.activity.resolve.Dismissed",
-    ManualMerge: "admin.git-sync.activity.resolve.ManualMerge",
-  } as const;
-  return i18n.t(labels[resolution]);
-}
-
 const RESOLUTION_CONFIRM_KEYS = {
-  MyoxusWins: "admin.git-sync.activity.confirm.MyoxusWins",
-  GitWins: "admin.git-sync.activity.confirm.GitWins",
-  Dismissed: "admin.git-sync.activity.confirm.Dismissed",
-  ManualMerge: "admin.git-sync.activity.confirm.ManualMerge",
+  [GitSyncConflictResolution.MyoxusWins]:
+    "admin.git-sync.activity.confirm.MyoxusWins",
+  [GitSyncConflictResolution.GitWins]:
+    "admin.git-sync.activity.confirm.GitWins",
+  [GitSyncConflictResolution.Dismissed]:
+    "admin.git-sync.activity.confirm.Dismissed",
+  [GitSyncConflictResolution.ManualMerge]:
+    "admin.git-sync.activity.confirm.ManualMerge",
 } as const;
 
 export function ActivityTab() {
@@ -228,37 +190,6 @@ export function ActivityTab() {
     ],
   );
 
-  async function copyRunValue(value: string) {
-    try {
-      if (!navigator.clipboard) throw new Error("Clipboard API unavailable");
-      await navigator.clipboard.writeText(value);
-      notify.success({
-        title: i18n.t("admin.actions.copy"),
-      });
-    } catch {
-      notify.error({
-        title: i18n.t("admin.git-sync.activity.copy-failed"),
-      });
-    }
-  }
-
-  function runValue(label: string, value?: string | null) {
-    return (
-      <SettingsDefinitionItem label={label} mono={Boolean(value)}>
-        {value ?? i18n.t("admin.common.none")}
-        {value ? (
-          <IconButton
-            type="button"
-            size="small"
-            icon={<CopyIcon aria-hidden="true" />}
-            tooltip={`${i18n.t("admin.actions.copy")}: ${label}`}
-            onClick={() => void copyRunValue(value)}
-          />
-        ) : null}
-      </SettingsDefinitionItem>
-    );
-  }
-
   async function refreshWorkspaceRuntime(workspaceId: string) {
     const onlySelectedWorkspace = (
       vars: { workspaceId?: string } | undefined,
@@ -275,7 +206,7 @@ export function ActivityTab() {
 
   function requestResolution(
     conflictId: string,
-    resolution: Resolution,
+    resolution: GitSyncConflictResolution,
     kind: "document" | "file",
     repoPath: string,
   ) {
@@ -317,8 +248,6 @@ export function ActivityTab() {
       setResolutionError(i18n.t("admin.git-sync.activity.conflict-changed"));
       return;
     }
-    // Keep ownership locked through mutation AND readback; a successful write
-    // must never refresh another workspace or invite a duplicate submission.
     resolvingRef.current = true;
     setResolving(true);
     let applied = false;
@@ -331,17 +260,19 @@ export function ActivityTab() {
             mergedContent: pending.mergedContent,
           },
         });
-        if (result?.resolveGitSyncConflict !== true)
+        if (result?.resolveGitSyncConflict !== true) {
           throw new Error("Conflict action not acknowledged");
+        }
       } else {
         const result = await resolveFileConflict({
           input: {
             conflictId: pending.conflictId,
-            resolution: pending.resolution as FileResolution,
+            resolution: pending.resolution,
           },
         });
-        if (result?.resolveGitSyncFileConflict !== true)
+        if (result?.resolveGitSyncFileConflict !== true) {
           throw new Error("Conflict action not acknowledged");
+        }
       }
       applied = true;
       setReadbackRequired(true);
@@ -357,7 +288,6 @@ export function ActivityTab() {
         title: i18n.t("admin.git-sync.activity.resolve-success"),
       });
     } catch {
-      // Raw conflict/error payloads can contain document content or credentials.
       setResolutionError(
         i18n.t(
           applied
@@ -521,325 +451,29 @@ export function ActivityTab() {
             </SettingsNotice>
           ) : null}
 
-          <Stack>
-            <SettingsSectionHeading level={2}>
-              {i18n.t("admin.git-sync.activity.doc-conflicts.title")}
-            </SettingsSectionHeading>
-            {docConflicts.length === 0 ? (
-              <SettingsEmptyState
-                title={i18n.t("admin.git-sync.activity.no-doc-conflicts")}
-              />
-            ) : (
-              <Accordion
-                multiple
-                keepMounted={false}
-                aria-label={i18n.t(
-                  "admin.git-sync.activity.doc-conflicts.aria",
-                )}
-              >
-                {docConflicts.map((conflict) => (
-                  <AccordionItem key={conflict.id} value={conflict.id}>
-                    <AccordionControl>
-                      <Group>
-                        <SettingsStatusText mono>
-                          {conflict.repoPath}
-                        </SettingsStatusText>
-                        <Badge tone="warning">
-                          {formatLabel(conflict.conflictType)}
-                        </Badge>
-                      </Group>
-                    </AccordionControl>
-                    <AccordionPanel>
-                      <Stack>
-                        <SettingsDefinitionList>
-                          <SettingsDefinitionItem
-                            label={i18n.t(
-                              "admin.git-sync.activity.myoxus-content",
-                            )}
-                            mono
-                          >
-                            {conflict.myoxusContent?.slice(0, 240) || "—"}
-                          </SettingsDefinitionItem>
-                          <SettingsDefinitionItem
-                            label={i18n.t(
-                              "admin.git-sync.activity.git-content",
-                            )}
-                            mono
-                          >
-                            {conflict.gitContent?.slice(0, 240) || "—"}
-                          </SettingsDefinitionItem>
-                        </SettingsDefinitionList>
-                        <Textarea
-                          label={i18n.t(
-                            "admin.git-sync.activity.manual-merge.label",
-                          )}
-                          placeholder={i18n.t(
-                            "admin.git-sync.activity.manual-merge.placeholder",
-                          )}
-                          minRows={3}
-                          mono
-                          disabled={busy || Boolean(pendingResolution)}
-                          value={manualMergeByConflict[conflict.id] ?? ""}
-                          onChange={(value) =>
-                            setManualMergeByConflict((prev) => ({
-                              ...prev,
-                              [conflict.id]: value,
-                            }))
-                          }
-                        />
-                        <SettingsToolbar justify="flex-start">
-                          {DOC_RESOLUTIONS.map((resolution) => (
-                            <Button
-                              key={resolution}
-                              type="button"
-                              variant="ghost"
-                              disabled={busy || Boolean(pendingResolution)}
-                              onClick={() =>
-                                requestResolution(
-                                  conflict.id,
-                                  resolution,
-                                  "document",
-                                  conflict.repoPath,
-                                )
-                              }
-                            >
-                              {resolveLabel(i18n, resolution)}
-                            </Button>
-                          ))}
-                          <Button
-                            type="button"
-                            disabled={
-                              busy ||
-                              Boolean(pendingResolution) ||
-                              !manualMergeByConflict[conflict.id]?.trim()
-                            }
-                            onClick={() =>
-                              requestResolution(
-                                conflict.id,
-                                GitSyncConflictResolution.ManualMerge,
-                                "document",
-                                conflict.repoPath,
-                              )
-                            }
-                          >
-                            {resolveLabel(
-                              i18n,
-                              GitSyncConflictResolution.ManualMerge,
-                            )}
-                          </Button>
-                        </SettingsToolbar>
-                      </Stack>
-                    </AccordionPanel>
-                  </AccordionItem>
-                ))}
-              </Accordion>
-            )}
-          </Stack>
+          <ConflictsSection
+            docConflicts={docConflicts}
+            fileConflicts={fileConflicts}
+            manualMergeByConflict={manualMergeByConflict}
+            onManualMergeChange={(conflictId, value) =>
+              setManualMergeByConflict((prev) => ({
+                ...prev,
+                [conflictId]: value,
+              }))
+            }
+            disabled={busy || Boolean(pendingResolution)}
+            onRequestResolution={requestResolution}
+          />
 
-          <Stack>
-            <SettingsSectionHeading level={2}>
-              {i18n.t("admin.git-sync.activity.file-conflicts.title")}
-            </SettingsSectionHeading>
-            {fileConflicts.length === 0 ? (
-              <SettingsEmptyState
-                title={i18n.t("admin.git-sync.activity.no-file-conflicts")}
-              />
-            ) : (
-              <Accordion
-                multiple
-                keepMounted={false}
-                aria-label={i18n.t(
-                  "admin.git-sync.activity.file-conflicts.aria",
-                )}
-              >
-                {fileConflicts.map((conflict) => (
-                  <AccordionItem key={conflict.id} value={conflict.id}>
-                    <AccordionControl>
-                      <Group>
-                        <SettingsStatusText mono>
-                          {conflict.repoPath}
-                        </SettingsStatusText>
-                        <Badge tone="warning">
-                          {formatLabel(conflict.conflictType)}
-                        </Badge>
-                      </Group>
-                    </AccordionControl>
-                    <AccordionPanel>
-                      <Stack>
-                        <SettingsListItemMeta>
-                          {i18n.t(
-                            "admin.git-sync.activity.file-conflict-hashes",
-                            {
-                              git: conflict.gitHash ?? "—",
-                              myoxus: conflict.myoxusHash ?? "—",
-                            },
-                          )}
-                        </SettingsListItemMeta>
-                        <SettingsToolbar justify="flex-start">
-                          {FILE_RESOLUTIONS.map((resolution) => (
-                            <Button
-                              key={resolution}
-                              type="button"
-                              variant="ghost"
-                              disabled={busy || Boolean(pendingResolution)}
-                              onClick={() =>
-                                requestResolution(
-                                  conflict.id,
-                                  resolution,
-                                  "file",
-                                  conflict.repoPath,
-                                )
-                              }
-                            >
-                              {resolveLabel(i18n, resolution)}
-                            </Button>
-                          ))}
-                        </SettingsToolbar>
-                      </Stack>
-                    </AccordionPanel>
-                  </AccordionItem>
-                ))}
-              </Accordion>
-            )}
-          </Stack>
+          <RunsSection runs={runs} />
 
-          <Stack>
-            <SettingsSectionHeading level={2}>
-              {i18n.t("admin.git-sync.activity.runs.title")}
-            </SettingsSectionHeading>
-            {runs.length === 0 ? (
-              <SettingsEmptyState
-                title={i18n.t("admin.git-sync.activity.no-runs")}
-              />
-            ) : (
-              <Stack aria-label={i18n.t("admin.git-sync.activity.runs.aria")}>
-                {runs.map((run) => (
-                  <Stack key={run.id}>
-                    <Group justify="space-between">
-                      <Group>
-                        <Badge tone={statusTone(run.status)}>
-                          {formatLabel(run.status)}
-                        </Badge>
-                        <SettingsStatusText>
-                          {i18n.t(GIT_SYNC_DIRECTION_LABELS[run.direction])} ·{" "}
-                          {i18n.t(
-                            GIT_SYNC_RUN_SOURCE_LABELS[run.triggerSource],
-                          )}
-                        </SettingsStatusText>
-                      </Group>
-                      <SettingsListItemMeta>
-                        {i18n.t("admin.git-sync.activity.started")}{" "}
-                        {formatAdminDateTime(i18n.language, run.startedAt)}
-                      </SettingsListItemMeta>
-                      {run.scheduledFor ? (
-                        <SettingsListItemMeta>
-                          {i18n.t(
-                            "com.myoxus.integration.git-sync.scheduled-for",
-                            {
-                              date: formatAdminDateTime(
-                                i18n.language,
-                                run.scheduledFor,
-                              ),
-                            },
-                          )}
-                        </SettingsListItemMeta>
-                      ) : null}
-                    </Group>
-
-                    {run.reconciliationRequired ? (
-                      <SettingsNotice
-                        tone="warning"
-                        title={i18n.t(
-                          "admin.git-sync.activity.reconciliation.title",
-                        )}
-                      >
-                        {i18n.t(
-                          "admin.git-sync.activity.reconciliation.description",
-                        )}{" "}
-                        {run.reconciliationReason}
-                      </SettingsNotice>
-                    ) : null}
-
-                    <Accordion keepMounted={false}>
-                      <AccordionItem value={run.id}>
-                        <AccordionControl>
-                          {i18n.t("com.myoxus.common.technical-details")}
-                        </AccordionControl>
-                        <AccordionPanel>
-                          <SettingsDefinitionList>
-                            <SettingsDefinitionItem
-                              label={i18n.t(
-                                "admin.git-sync.activity.materialized-actions",
-                              )}
-                            >
-                              {i18n.t(
-                                "admin.git-sync.activity.run-docs-summary",
-                                {
-                                  created: String(run.docsCreated),
-                                  updated: String(run.docsUpdated),
-                                  deleted: String(run.docsDeleted),
-                                  conflicts: String(run.conflictsFound),
-                                },
-                              )}
-                            </SettingsDefinitionItem>
-                            <SettingsDefinitionItem
-                              label={i18n.t(
-                                "admin.git-sync.activity.error-class",
-                              )}
-                            >
-                              {run.errorClass
-                                ? formatLabel(run.errorClass)
-                                : i18n.t("admin.common.none")}
-                            </SettingsDefinitionItem>
-                            {runValue(
-                              i18n.t("admin.git-sync.activity.job-id"),
-                              run.jobId,
-                            )}
-                            {runValue(
-                              i18n.t("admin.git-sync.activity.commit-before"),
-                              run.commitBefore,
-                            )}
-                            {runValue(
-                              i18n.t("admin.git-sync.activity.commit-after"),
-                              run.commitAfter,
-                            )}
-                            {runValue(
-                              i18n.t(
-                                "admin.git-sync.activity.observed-remote-oid",
-                              ),
-                              run.observedRemoteOid,
-                            )}
-                          </SettingsDefinitionList>
-                        </AccordionPanel>
-                      </AccordionItem>
-                    </Accordion>
-                  </Stack>
-                ))}
-              </Stack>
-            )}
-          </Stack>
-
-          <Stack>
-            <SettingsSectionHeading level={2}>
-              {i18n.t("admin.git-sync.activity.bindings.title")}
-            </SettingsSectionHeading>
-            <SettingsToolbar justify="space-between">
-              <SettingsStatusText>
-                {i18n.t("admin.git-sync.activity.bindings.summary", {
-                  docs: String(docBindings.length),
-                  files: String(fileBindings.length),
-                })}
-              </SettingsStatusText>
-              <StatusDot
-                tone="info"
-                label={i18n.t(
-                  "admin.git-sync.activity.bindings.includes-tombstones",
-                )}
-              />
-            </SettingsToolbar>
-          </Stack>
+          <BindingsSection
+            docBindings={docBindings}
+            fileBindings={fileBindings}
+          />
         </>
       ) : null}
+
       <AdminConfirmModal
         open={Boolean(pendingResolution)}
         autoFocusConfirm={false}

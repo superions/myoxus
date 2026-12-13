@@ -9,7 +9,7 @@ pub use wordcraft_docx::FontToEmbed;
 mod export;
 pub use export::{
   ExportFonts, ExportTypography, ExportedDocx, ExportedOfficeFile, OfficeExportFormat, encode_export,
-  encode_odt_export, resolve_export_assets,
+  encode_odt_export, resolve_export_assets, resolve_export_assets_with_ports,
 };
 pub mod preview;
 pub use preview::{
@@ -478,6 +478,39 @@ pub struct PreparedDocx {
   pub warnings: Vec<ConversionWarning>,
 }
 
+impl PreparedDocx {
+  pub fn format(&self) -> OfficeImportFormat {
+    self.format
+  }
+
+  pub fn title(&self) -> &str {
+    &self.title
+  }
+
+  pub fn snapshot(&self) -> &[u8] {
+    &self.snapshot
+  }
+
+  /// Export extracted Office media assets as normalized workspace blob writes
+  /// for callers that materialize blobs through an external saga (e.g. Git Sync).
+  pub fn assets_as_prepared_writes(&self) -> Vec<crate::markdown::PreparedMarkdownAssetWrite> {
+    self
+      .assets
+      .iter()
+      .map(|asset| crate::markdown::PreparedMarkdownAssetWrite {
+        metadata: crate::markdown::MaterializedMarkdownAsset {
+          original_source: asset.key.clone(),
+          blob_key: asset.key.clone(),
+          mime: asset.mime.to_string(),
+          size: asset.bytes.len(),
+          checksum: asset.checksum.clone(),
+        },
+        bytes: asset.bytes.clone(),
+      })
+      .collect()
+  }
+}
+
 /// Dedicated per-document resource caps so single-file Office imports and
 /// read-only previews never inherit multi-gigabyte workspace-archive limits.
 #[derive(Debug, Clone, Copy)]
@@ -541,6 +574,22 @@ pub struct MaterializedOfficeBlocks {
   pub warnings: Vec<ConversionWarning>,
 }
 
+/// Capture export source directly from an already-loaded frozen Yjs snapshot
+/// payload (used by Git Sync outbound `.docx`/`.odt` encoding to avoid TOCTOU
+/// divergence from the snapshot hashed during planning).
+pub fn capture_export_source_from_payload(
+  workspace: Uuid,
+  id: Uuid,
+  title: &str,
+  payload: &[u8],
+) -> Result<CapturedDocx, ImportError> {
+  let mut ir = crate::doc::content_projection::project_snapshot_for_export(workspace, id, title, payload)
+    .map_err(|_| ImportError::Conversion)?;
+  let native_snapshot = yjs::native_snapshot::document_to_export_snapshot(payload, &id.to_string(), title).ok();
+  export::enrich_presentation(&mut ir, native_snapshot.as_ref());
+  Ok(CapturedDocx { ir, native_snapshot })
+}
+
 /// Capture the committed head once and keep the native editing projection
 /// attached to that same state. The DOCX encoder must not reload independently
 /// or use the paginated structured response as its source of truth.
@@ -562,16 +611,9 @@ pub async fn capture_export_source(
   }
   let id = document.id;
   let title = document.title.clone();
-  tokio::task::spawn_blocking(move || {
-    let mut ir = crate::doc::content_projection::project_snapshot_for_export(workspace, id, &title, &captured.payload)
-      .map_err(|_| ImportError::Conversion)?;
-    let native_snapshot =
-      yjs::native_snapshot::document_to_export_snapshot(&captured.payload, &id.to_string(), &title).ok();
-    export::enrich_presentation(&mut ir, native_snapshot.as_ref());
-    Ok(CapturedDocx { ir, native_snapshot })
-  })
-  .await
-  .map_err(|_| ImportError::Conversion)?
+  tokio::task::spawn_blocking(move || capture_export_source_from_payload(workspace, id, &title, &captured.payload))
+    .await
+    .map_err(|_| ImportError::Conversion)?
 }
 
 /// Parse completely before publishing a page. WordCraft may silently ignore

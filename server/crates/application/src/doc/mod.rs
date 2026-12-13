@@ -222,11 +222,11 @@ pub trait DocCachePort: Send + Sync {
 }
 
 pub use traits::{
-  AutomationPageLifecycleResult, DocContentMutationCommit, DocDeleteCandidate, DocHistoryStore, DocLoadStore,
-  DocMetadataStore, DocPermissionStore, DocRevisionCheckedUpdateOutcome, DocSnapshotStore, DocTitleBackfillCandidate,
-  DocUpdatePersistenceOutcome, DocUpdatePersistenceResult, DocUpdateStore, DocViewStore, PageLifecycleAuditState,
-  PageLifecycleCommand, PageLifecycleCommit, PageLifecycleDelta, PageLifecycleKind, PageLifecycleRepairCommand,
-  PageLifecycleRepairCommit, PageProjectionSqlRow, PageRegistrationState, PanicDocHistoryStore, PanicDocLoadStore,
+  DocContentMutationCommit, DocDeleteCandidate, DocHistoryStore, DocLoadStore, DocMetadataStore, DocPermissionStore,
+  DocRevisionCheckedUpdateOutcome, DocSnapshotStore, DocTitleBackfillCandidate, DocUpdatePersistenceOutcome,
+  DocUpdatePersistenceResult, DocUpdateStore, DocViewStore, PageLifecycleAuditState, PageLifecycleCommand,
+  PageLifecycleCommit, PageLifecycleDelta, PageLifecycleKind, PageLifecycleRepairCommand, PageLifecycleRepairCommit,
+  PageLifecycleResult, PageProjectionSqlRow, PageRegistrationState, PanicDocHistoryStore, PanicDocLoadStore,
   PanicDocMetadataStore, PanicDocPermissionStore, PanicDocSnapshotStore, PanicDocUpdateStore, PanicDocViewStore,
   RowContentTarget,
 };
@@ -1581,6 +1581,51 @@ impl DocService {
     Ok((doc, sync_updates))
   }
 
+  /// Publish already prepared content under a preallocated document UUID with an
+  /// explicit non-system [`DocKind`] (such as `database_row`), atomically
+  /// registering `meta.pages` without running ordinary business-metadata defaults.
+  #[instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
+  pub(crate) async fn create_page_from_snapshot_with_doc_kind_at(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    created_by: Option<Uuid>,
+    doc_kind: myoxus_domain::entities::DocKind,
+    title: Option<String>,
+    source_snapshot: Vec<u8>,
+    committed_at: chrono::DateTime<chrono::Utc>,
+  ) -> AuthResult<(Doc, CreatedPageSyncUpdates)> {
+    let source_snapshot = self.prepare_editable_document_copy(source_snapshot).await?;
+    let committed = self
+      .page_lifecycle
+      .create_from_snapshot_with_doc_kind(
+        workspace_id,
+        doc_id,
+        created_by,
+        doc_kind,
+        title,
+        source_snapshot,
+        committed_at,
+      )
+      .await?;
+    let leaf = committed
+      .leaf
+      .as_ref()
+      .ok_or_else(|| AuthError::Storage("created page commit omitted its leaf delta".to_string()))?;
+    let sync_updates = CreatedPageSyncUpdates {
+      document: leaf.delta.clone(),
+      document_sequence: leaf.sequence,
+      workspace_root: committed.workspace_root.delta.clone(),
+      workspace_root_sequence: committed.workspace_root.sequence,
+    };
+    let doc = committed.document;
+    self
+      .notify_document_graph_reindex(workspace_id, doc.id, true, DocumentGraphReindexReason::DocUpdated)
+      .await;
+    Ok((doc, sync_updates))
+  }
+
   /// Reserved setup copies use the same validated page lifecycle and native
   /// document-graph notification as ordinary template-created pages. Search
   /// refresh intent is persisted by the common lifecycle transaction.
@@ -1631,7 +1676,7 @@ impl DocService {
       .create_automation(workspace, actor, reserved, title, content, fence)
       .await?
     {
-      AutomationPageLifecycleResult::Committed(commit) => {
+      PageLifecycleResult::Committed(commit) => {
         self
           .notify_document_graph_reindex(
             workspace,
@@ -1642,7 +1687,7 @@ impl DocService {
           .await;
         Ok(commit.document)
       }
-      AutomationPageLifecycleResult::Replay(doc) => Ok(doc),
+      PageLifecycleResult::Replay(doc) => Ok(doc),
     }
   }
 
@@ -2173,6 +2218,16 @@ impl DocService {
     self.store.count_workspace_documents(workspace_id).await
   }
 
+  /// List soft-deleted documents eligible for the workspace `/trash` surface
+  /// (`DocumentInventoryScope::UserTrash`).
+  pub async fn list_trashed_delete_candidates(
+    &self,
+    workspace_id: Uuid,
+    limit: i64,
+  ) -> AuthResult<Vec<DocDeleteCandidate>> {
+    self.store.list_trashed_delete_candidates(workspace_id, limit).await
+  }
+
   /// Create a document with a pre-specified doc_id (for MCP use).
   #[instrument(skip(self))]
   pub async fn create_doc(
@@ -2198,8 +2253,29 @@ impl DocService {
     created_by: Uuid,
   ) -> AuthResult<Doc> {
     self
+      .create_imported_doc_with_kind(
+        workspace_id,
+        doc_id,
+        title,
+        created_by,
+        myoxus_domain::entities::DocKind::Content,
+      )
+      .await
+  }
+
+  /// Idempotently create a page with explicit `DocKind` (`Content` or `Overview`)
+  /// in an unpublished workspace import target.
+  pub async fn create_imported_doc_with_kind(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    title: String,
+    created_by: Uuid,
+    doc_kind: myoxus_domain::entities::DocKind,
+  ) -> AuthResult<Doc> {
+    self
       .store
-      .create_imported_doc_metadata(workspace_id, doc_id, title, created_by)
+      .create_imported_doc_metadata_with_kind(workspace_id, doc_id, title, created_by, doc_kind)
       .await
   }
 
@@ -2392,7 +2468,7 @@ impl DocService {
     Ok(merged)
   }
 
-  async fn notify_document_graph_reindex(
+  pub(crate) async fn notify_document_graph_reindex(
     &self,
     workspace_id: Uuid,
     doc_id: Uuid,
@@ -2419,7 +2495,7 @@ impl DocService {
     }
   }
 
-  async fn notify_document_graph_deleted(&self, workspace_id: Uuid, doc_id: Uuid) {
+  pub(crate) async fn notify_document_graph_deleted(&self, workspace_id: Uuid, doc_id: Uuid) {
     let Some(hook) = self.document_graph_index_hook.read().await.clone() else {
       return;
     };

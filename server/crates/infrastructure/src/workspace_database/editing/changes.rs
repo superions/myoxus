@@ -260,6 +260,7 @@ impl PgDatabaseRepository {
       // `doc_id` is the stable physical column; the handwritten domain name
       // states that this is optional page content, not Row identity.
       content_document_id: row.try_get("doc_id").map_err(Self::map_sqlx_error)?,
+      owns_content_doc: row.try_get::<bool, _>("owns_content_doc").unwrap_or(false),
       row_kind,
       title: row.try_get("title").map_err(Self::map_sqlx_error)?,
       position: row.try_get("position").map_err(Self::map_sqlx_error)?,
@@ -449,12 +450,13 @@ impl PgDatabaseRepository {
     .map_err(Self::map_sqlx_error)?
     .unwrap_or(0);
 
+    let mut owns_content_doc = false;
     if let Some(doc_id) = content_document_id {
       // The prepared body is unpublished as a Row until this transaction. Hold
       // its current workspace/lifecycle through Row+Cell+intent publication.
-      sqlx::query_scalar::<_, DocId>(
+      let doc_kind = sqlx::query_scalar::<_, String>(
         r#"
-        SELECT doc.id FROM docs doc JOIN workspace_databases database
+        SELECT doc.doc_kind FROM docs doc JOIN workspace_databases database
           ON database.workspace_id=doc.workspace_id AND database.id=$2
         WHERE doc.id=$1 AND doc.deleted_at IS NULL AND NOT doc.blocked AND database.deleted_at IS NULL
         FOR NO KEY UPDATE OF doc
@@ -466,6 +468,7 @@ impl PgDatabaseRepository {
       .await
       .map_err(Self::map_sqlx_error)?
       .ok_or(RepositoryError::NotFound("live Row content document"))?;
+      owns_content_doc = doc_kind == "database_row";
       let owned: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workspace_database_rows WHERE doc_id=$1)")
         .bind(doc_id)
         .fetch_one(&mut *tx)
@@ -478,9 +481,9 @@ impl PgDatabaseRepository {
     let row = sqlx::query(
         r#"
         INSERT INTO workspace_database_rows
-          (id, database_id, row_kind, title, position, created_by, updated_by, created_by_job_id, doc_id)
-        VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)
-        RETURNING id, database_id, doc_id, row_kind, title, position, created_by, updated_by, edit_revision, created_at, updated_at, deleted_at, created_by_job_id
+          (id, database_id, row_kind, title, position, created_by, updated_by, created_by_job_id, doc_id, owns_content_doc)
+        VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9)
+        RETURNING id, database_id, doc_id, owns_content_doc, row_kind, title, position, created_by, updated_by, edit_revision, created_at, updated_at, deleted_at, created_by_job_id
       "#,
     )
     .bind(row_id)
@@ -491,6 +494,7 @@ impl PgDatabaseRepository {
     .bind(created_by)
     .bind(created_by_job_id)
     .bind(content_document_id)
+    .bind(owns_content_doc)
     .fetch_one(&mut *tx)
     .await
     .map_err(Self::map_sqlx_error)?;
@@ -770,7 +774,7 @@ impl PgDatabaseRepository {
   ) -> RepoResult<Option<DatabaseRowRecord>> {
     let Some(row) = sqlx::query(
       r#"
-        SELECT r.id, r.database_id, r.doc_id, r.title, r.position,
+        SELECT r.id, r.database_id, r.doc_id, r.owns_content_doc, r.title, r.position,
                r.row_kind, r.created_by, r.updated_by, r.edit_revision, r.created_at, r.updated_at,
                r.deleted_at AS deleted_at
         FROM workspace_database_rows r
@@ -1303,9 +1307,9 @@ impl PgDatabaseRepository {
             edit_revision = edit_revision + 1,
             updated_at = now()
         WHERE r.id = $1
-        RETURNING r.id, r.database_id, r.doc_id, r.title, r.position,
+        RETURNING r.id, r.database_id, r.doc_id, r.owns_content_doc, r.title, r.position,
           r.row_kind, r.created_by, r.updated_by, r.edit_revision, r.created_at, r.updated_at,
-          (SELECT d.deleted_at FROM docs d WHERE d.id = r.doc_id) AS deleted_at
+          r.deleted_at
       "#,
     )
     .bind(row_id)
@@ -1365,16 +1369,37 @@ impl PgDatabaseRepository {
   ) -> RepoResult<()> {
     let mut tx = self.begin_write().await?;
     PgWorkspaceAutomationRepository::lock_document_review_tasks(&mut tx, &[row_id]).await?;
-    let database_id =
-      sqlx::query_scalar::<_, DatabaseId>("SELECT database_id FROM workspace_database_rows WHERE id = $1")
-        .bind(row_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(Self::map_sqlx_error)?;
+    let (database_id, workspace_id): (DatabaseId, WorkspaceId) = sqlx::query_as(
+      r#"
+        SELECT r.database_id, d.workspace_id
+        FROM workspace_database_rows r
+        JOIN workspace_databases d ON d.id = r.database_id
+        WHERE r.id = $1 AND d.deleted_at IS NULL
+        FOR SHARE OF d
+      "#,
+    )
+    .bind(row_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::map_sqlx_error)?
+    .ok_or(RepositoryError::NotFound("database row"))?;
     let _parent_policy = Self::prepare_task_graph_mutation(&mut tx, database_id).await?;
     let actual_revision =
       Self::lock_entity_edit_revision(&mut tx, "workspace_database_rows", row_id, "database row").await?;
     Self::assert_edit_precondition(actual_revision, precondition, "database row edit revision")?;
+    let owned_doc: Option<(Uuid, String)> = sqlx::query_as(
+      r#"
+        SELECT d.id, d.external_id
+        FROM workspace_database_rows r
+        JOIN docs d ON d.id = r.doc_id
+        WHERE r.id = $1 AND r.owns_content_doc AND d.workspace_id = $2 AND d.doc_kind = 'database_row'
+      "#,
+    )
+    .bind(row_id)
+    .bind(workspace_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::map_sqlx_error)?;
     let incoming_relation_cells = sqlx::query(
       r#"
         SELECT DISTINCT source_row_id, source_field_id
@@ -1500,6 +1525,18 @@ impl PgDatabaseRepository {
       .map_err(Self::map_sqlx_error)?;
     Self::cancel_rows_reminders(&mut tx, &[row_id]).await?;
     Self::assert_database_workspace(&mut tx, database_id, precondition).await?;
+    if let Some((owned_doc_id, owned_external_id)) = owned_doc {
+      crate::doc::SqlxDocStore::sync_database_row_doc_trash_in_tx(
+        &mut tx,
+        workspace_id,
+        owned_doc_id,
+        &owned_external_id,
+        true,
+        None,
+      )
+      .await
+      .map_err(|error| RepositoryError::Storage(error.to_string()))?;
+    }
     PgWorkspaceAutomationRepository::invalidate_document_review_tasks(&mut tx, &[row_id]).await?;
     tx.commit().await.map_err(Self::map_sqlx_error)?;
     Ok(())

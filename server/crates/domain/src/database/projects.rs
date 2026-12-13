@@ -1182,6 +1182,7 @@ fn validate_task_relation_rows(
         id,
         database_id,
         content_document_id: None,
+        owns_content_doc: false,
         row_kind: template.row_kind,
         title: String::new(),
         position: 0,

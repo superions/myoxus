@@ -207,16 +207,16 @@ describe("DocsSearchService remote workspace search", () => {
       } as any)
       .service(WorkspaceServerService, { server: null } as any)
       .service(DocsService, {
-        propertyValues$: (key: string) =>
+        docKinds$: () =>
           of(
-            key === "isTemplate"
-              ? new Map<string, string | undefined>([
-                  ["doc-ordinary", undefined],
-                  ["doc-template", "true"],
-                  ["doc-block", "true"],
-                ])
-              : new Map<string, string | undefined>(),
+            new Map<string, any>([
+              ["doc-ordinary", "content"],
+              ["doc-template", "template"],
+              ["doc-block", "guide"],
+            ]),
           ),
+        resolveDocKind: (id: string) =>
+          id === "doc-ordinary" ? "content" : "unknown",
       } as any)
       .service(DocsSearchService, [
         WorkspaceService,
@@ -230,5 +230,68 @@ describe("DocsSearchService remote workspace search", () => {
 
     const titleHits = await firstValueFrom(service.searchTitle$("Meeting"));
     expect(titleHits).toEqual(["doc-ordinary"]);
+  });
+
+  test("preserves server docKind and databaseContexts on remote search hits", async () => {
+    const gql = vi.fn(async () => ({
+      workspace: {
+        searchDocs: [
+          {
+            docId: "doc-row-1",
+            externalId: "ext-row-1",
+            docKind: "DATABASE_ROW",
+            title: "Launch checklist",
+            blockId: "doc-row-1",
+            highlight: "Check telemetry before rollout",
+            databaseContexts: [
+              {
+                databaseId: "db-1",
+                databaseTitle: "Release Tracker",
+                rowId: "row-1",
+                rowTitle: "Launch checklist",
+                referenceKind: "RowContentDocument",
+              },
+            ],
+          },
+        ],
+      },
+    }));
+    const framework = new Framework();
+    framework
+      .service(WorkspaceService, {
+        workspace: {
+          id: "workspace-1",
+          engine: { indexer: { state$: of({ completed: true }) } },
+        },
+      } as any)
+      .service(WorkspaceServerService, { server: { gql } } as any)
+      .service(DocsService, {} as any)
+      .service(DocsSearchService, [
+        WorkspaceService,
+        WorkspaceServerService,
+        DocsService,
+      ]);
+    const service = framework.provider().get(DocsSearchService);
+
+    const hits = await firstValueFrom(service.search$("telemetry", "remote"));
+    expect(hits).toEqual([
+      {
+        docId: "ext-row-1",
+        docKind: "database_row",
+        title: "Launch checklist",
+        score: 1,
+        blockId: undefined,
+        blockContent: "Check telemetry before rollout",
+        databaseContexts: [
+          {
+            databaseId: "db-1",
+            databaseTitle: "Release Tracker",
+            rowId: "row-1",
+            rowTitle: "Launch checklist",
+            referenceKind: "RowContentDocument",
+          },
+        ],
+      },
+    ]);
   });
 });

@@ -608,11 +608,13 @@ impl ExtractGitMetadata {
     let mut bodies = BTreeMap::new();
     for document in &work.plan.documents {
       let bytes = repo.read_file(&document.repo_path).await.map_err(git_failure)?;
-      let text = std::str::from_utf8(&bytes).map_err(|_| conflict())?;
-      bodies.insert(
-        document.doc_id,
-        myoxus_application::markdown::content_hash(&myoxus_application::git_sync::export::split_markdown_file(text).1),
-      );
+      let emitted = if document.source_format.is_markdown() {
+        let text = std::str::from_utf8(&bytes).map_err(|_| conflict())?;
+        myoxus_application::markdown::content_hash(&myoxus_application::git_sync::export::split_markdown_file(text).1)
+      } else {
+        hash(&bytes)
+      };
+      bodies.insert(document.doc_id, emitted);
     }
     Ok(bodies)
   }

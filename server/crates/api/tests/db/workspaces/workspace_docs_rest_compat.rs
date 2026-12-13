@@ -988,3 +988,431 @@ fn inv_p101_root_doc_returned_even_when_child_has_snapshot() {
     assert_ne!(body.to_vec(), child_payload, "must return root doc, not child doc");
   });
 }
+
+#[test]
+fn dko11_okf_bundle_http_preview_and_export_support_workspace_and_folder_subtrees() {
+  helpers::block_on_large_stack("dko11-okf-bundle-http-export", || async {
+    use myoxus_application::organizer::{
+      CreateOrganizerFolder, CreateOrganizerLink, OrganizerLinkType, OrganizerService,
+    };
+    use myoxus_application::workspace_export::OkfBundleExportService;
+    use myoxus_application::workspace_overview::WorkspaceOverviewStore;
+    use std::io::{Cursor, Read};
+
+    let (_, pool, auth_store, state) = helpers::setup_app_with_state().await;
+    let starter_catalog = helpers::database_starter_catalog();
+    let workspace_store: Arc<dyn myoxus_application::workspace::WorkspaceStore> = Arc::new(
+      myoxus_infrastructure::workspace::SqlxWorkspaceStore::new(pool.clone(), starter_catalog.clone()),
+    );
+    let metadata_service = Arc::new(myoxus_application::document_metadata::DocumentMetadataService::new(
+      Arc::new(myoxus_infrastructure::document_metadata::PgDocumentMetadataRepository::new(pool.clone())),
+    ));
+    let tag_repo: Arc<dyn myoxus_domain::workspace_tags::WorkspaceTagRepository> = Arc::new(
+      myoxus_infrastructure::workspace_tags::PgWorkspaceTagRepository::new(pool.clone(), starter_catalog),
+    );
+    let overview_store: Arc<dyn WorkspaceOverviewStore> =
+      Arc::new(myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(pool.clone()));
+    let version_repo: Arc<dyn myoxus_domain::repositories::DocumentVersionRepository> =
+      Arc::new(myoxus_infrastructure::document_version::PgDocumentVersionRepository::new(pool.clone()));
+
+    let okf_service = Arc::new(
+      OkfBundleExportService::new(
+        state.permission_service(),
+        workspace_store,
+        state.doc().clone(),
+        metadata_service,
+        tag_repo,
+        state.blob_service(),
+        overview_store.clone(),
+      )
+      .with_version_repo(version_repo)
+      .with_auth_store(auth_store.clone()),
+    );
+    let state = state.with_okf_bundle_export_service(okf_service);
+    let app = myoxus_api::build_router_for_integration_tests(state.clone());
+
+    let (owner_cookie, owner_id) = bootstrap_admin_session(&pool, &auth_store).await;
+    let (external_id, external_session) = helpers::seed_user(&pool, &auth_store, "okf-ext").await;
+    let external_cookie = format!("affine_session={external_session}");
+    let workspace_id = helpers::create_workspace(&pool, owner_id).await;
+    helpers::create_workspace_root_doc(&pool, workspace_id, owner_id).await;
+
+    sqlx::query(
+      "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, created_at, updated_at)
+       VALUES ($1, $2, 'External', 'Accepted', now(), now())",
+    )
+    .bind(workspace_id)
+    .bind(external_id)
+    .execute(&pool)
+    .await
+    .expect("seed external member");
+
+    // Seed workspace blob referenced by concept doc.
+    let blob_key = "okf-diagram-blob";
+    let png_bytes: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
+    state
+      .blob_service()
+      .upload_single_part_blob(
+        workspace_id,
+        blob_key,
+        bytes::Bytes::from(png_bytes.clone()),
+        "image/png",
+        Some("image/png".to_string()),
+        None,
+      )
+      .await
+      .expect("upload referenced blob");
+
+    // Seed two content docs: one outside the Guides folder and one inside Guides
+    // linking to the outside doc, referencing the image blob, a native citation,
+    // and a non-source local footnote.
+    let outside_yjs = yjs::markdown_to_yjs("Root Reference", "Root reference note.").expect("outside yjs");
+    let (outside_doc, _) = state
+      .doc()
+      .create_page_from_snapshot_with_sync_updates(workspace_id, owner_id, Some("Root Reference".into()), outside_yjs)
+      .await
+      .expect("create outside doc");
+
+    let guide_ref_lookup = myoxus_application::markdown::MarkdownReferenceLookup::new_myoxus_uri(
+      workspace_id,
+      [myoxus_application::markdown::AuthorizedMarkdownDocument {
+        external_id: outside_doc.external_id.clone(),
+        title: "Root Reference".into(),
+      }],
+    )
+    .expect("ref lookup");
+    let inside_md = format!(
+      "See [Root Reference](myoxus://{workspace_id}/{}).\n\n![Diagram](diagram.png)\n\nCited spec[^s1] and aside[^n1].\n\n[^s1]: {{\"type\":\"url\",\"url\":\"https%3A%2F%2Fexample.com%2Fspec\",\"title\":\"OKF Spec\"}}\n\n[^n1]: Local editorial note without link.\n",
+      outside_doc.external_id
+    );
+    let inside_yjs = yjs::markdown_to_yjs_with_link_resolver("Deployment Guide", &inside_md, &|target| {
+      guide_ref_lookup.resolve_link(target)
+    })
+    .expect("inside yjs");
+    let inside_yjs = yjs::rewrite_snapshot_resource_uris(
+      &inside_yjs.yjs_binary,
+      &std::collections::HashMap::from([("diagram.png".to_string(), blob_key.to_string())]),
+    )
+    .expect("rewrite image uri");
+    let (inside_doc, _) = state
+      .doc()
+      .create_page_from_snapshot_with_sync_updates(workspace_id, owner_id, Some("Deployment Guide".into()), inside_yjs)
+      .await
+      .expect("create inside doc");
+
+    // Seed a template doc and a guide doc — neither must appear in OKF export.
+    let tpl_yjs = yjs::markdown_to_yjs("Excluded Template", "Template body").expect("tpl yjs");
+    let (tpl_doc, _) = state
+      .doc()
+      .create_page_from_snapshot_with_sync_updates(workspace_id, owner_id, Some("Excluded Template".into()), tpl_yjs)
+      .await
+      .expect("create template doc");
+    {
+      let mut tx = pool.begin().await.expect("begin tx");
+      sqlx::query("UPDATE docs SET doc_kind = 'template' WHERE id = $1")
+        .bind(tpl_doc.id)
+        .execute(&mut *tx)
+        .await
+        .expect("mark template kind");
+      sqlx::query("INSERT INTO document_template_state (doc_id, state, source) VALUES ($1, 'managed', 'document')")
+        .bind(tpl_doc.id)
+        .execute(&mut *tx)
+        .await
+        .expect("insert template state");
+      tx.commit().await.expect("commit template");
+    }
+
+    // Seed Organizer hierarchy: Guides -> Deploy, with inside_doc filed inside Guides.
+    let organizer = OrganizerService::new(state.doc().clone());
+    organizer
+      .create_folder(
+        workspace_id,
+        CreateOrganizerFolder {
+          id: "folder-guides".into(),
+          parent_id: None,
+          name: "Guides".into(),
+          index: Some("a0".into()),
+        },
+      )
+      .await
+      .expect("create Guides folder");
+    organizer
+      .create_folder(
+        workspace_id,
+        CreateOrganizerFolder {
+          id: "folder-deploy".into(),
+          parent_id: Some("folder-guides".into()),
+          name: "Deploy".into(),
+          index: Some("a0".into()),
+        },
+      )
+      .await
+      .expect("create Deploy folder");
+    organizer
+      .create_link(
+        workspace_id,
+        CreateOrganizerLink {
+          id: "entry-inside".into(),
+          parent_id: "folder-guides".into(),
+          link_type: OrganizerLinkType::Doc,
+          target_id: inside_doc.external_id.clone(),
+          target_workspace_id: None,
+          index: Some("a1".into()),
+        },
+      )
+      .await
+      .expect("link inside doc into Guides");
+
+    // Create root overview & Guides folder overview (`doc_kind = 'overview'`).
+    let root_overview_yjs =
+      yjs::markdown_to_yjs("Workspace Intro", "Welcome to the knowledge base.").expect("root ov yjs");
+    overview_store
+      .create_overview_document_atomic(workspace_id, None, owner_id, "Workspace Intro", root_overview_yjs)
+      .await
+      .expect("create root overview");
+    let folder_overview_yjs =
+      yjs::markdown_to_yjs("Guides Intro", "Operational guides overview prose.").expect("folder ov yjs");
+    overview_store
+      .create_overview_document_atomic(
+        workspace_id,
+        Some("folder-guides"),
+        owner_id,
+        "Guides Intro",
+        folder_overview_yjs,
+      )
+      .await
+      .expect("create guides overview");
+
+    // 1. CSRF guard rejects cross-site Sec-Fetch-Site.
+    let csrf_resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace_id}/export/okf-bundle/preview"))
+          .header(COOKIE, &owner_cookie)
+          .header("content-type", "application/json")
+          .header("sec-fetch-site", "cross-site")
+          .body(Body::from(r#"{"includeLog":true}"#))
+          .expect("csrf request"),
+      )
+      .await
+      .expect("csrf response");
+    assert_eq!(csrf_resp.status(), StatusCode::FORBIDDEN);
+
+    // 2. External member is denied fail-closed (403).
+    let ext_resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace_id}/export/okf-bundle/preview"))
+          .header(COOKIE, &external_cookie)
+          .header("content-type", "application/json")
+          .body(Body::from(r#"{"includeLog":true}"#))
+          .expect("external request"),
+      )
+      .await
+      .expect("external response");
+    assert_eq!(ext_resp.status(), StatusCode::FORBIDDEN);
+
+    // 3. Unknown folderId returns 404.
+    let missing_folder_resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace_id}/export/okf-bundle/preview"))
+          .header(COOKIE, &owner_cookie)
+          .header("content-type", "application/json")
+          .body(Body::from(r#"{"folderId":"does-not-exist"}"#))
+          .expect("missing folder req"),
+      )
+      .await
+      .expect("missing folder resp");
+    assert_eq!(missing_folder_resp.status(), StatusCode::NOT_FOUND);
+
+    // 4. Workspace preview returns accurate counts and zero errors/warnings.
+    let preview_resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace_id}/export/okf-bundle/preview"))
+          .header(COOKIE, &owner_cookie)
+          .header("content-type", "application/json")
+          .body(Body::from(r#"{"includeLog":true}"#))
+          .expect("preview req"),
+      )
+      .await
+      .expect("preview resp");
+    assert_eq!(preview_resp.status(), StatusCode::OK);
+    let preview_json: Value = serde_json::from_slice(
+      &preview_resp
+        .into_body()
+        .collect()
+        .await
+        .expect("collect preview")
+        .to_bytes(),
+    )
+    .expect("parse preview");
+    assert_eq!(preview_json["documentCount"], 2, "only OrdinaryContent docs exported");
+    assert_eq!(preview_json["overviewCount"], 2);
+    assert_eq!(preview_json["assetCount"], 1);
+    assert_eq!(preview_json["validation"]["errorCount"], 0);
+    assert_eq!(preview_json["validation"]["warningCount"], 0);
+
+    // Helper: unzip and run myoxus_okf::validate_bundle on downloaded ZIP bytes.
+    let validate_okf_zip = |zip_bytes: &[u8]| -> (std::collections::BTreeMap<String, String>, Vec<String>) {
+      let mut archive = zip::ZipArchive::new(Cursor::new(zip_bytes)).expect("open okf zip");
+      let mut md_files = std::collections::BTreeMap::new();
+      let mut assets = Vec::new();
+      for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).expect("zip entry");
+        let name = entry.name().expect("entry name").into_owned();
+        assert!(
+          !name.eq_ignore_ascii_case("myoxus-export-report.json"),
+          "pure OKF bundle must not contain myoxus-export-report.json"
+        );
+        if name.ends_with(".md") {
+          let mut text = String::new();
+          entry.read_to_string(&mut text).expect("read md");
+          md_files.insert(name, text);
+        } else if !entry.is_dir() {
+          assets.push(name);
+        }
+      }
+      let report = myoxus_okf::validate_bundle(&myoxus_okf::OkfBundleInput {
+        markdown_files: md_files
+          .iter()
+          .map(|(path, content)| myoxus_okf::OkfBundleFile {
+            path: path.clone(),
+            content: content.clone(),
+          })
+          .collect(),
+        asset_paths: assets.clone(),
+      });
+      assert!(
+        report.is_clean(),
+        "exported OKF bundle must pass myoxus_okf::validate_bundle cleanly, got: {:?}",
+        report.findings
+      );
+      (md_files, assets)
+    };
+
+    // 5. Full workspace `.okf.zip` export streams cleanly without double compression.
+    let ws_export_resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace_id}/export/okf-bundle"))
+          .header(COOKIE, &owner_cookie)
+          .header("content-type", "application/json")
+          .header("accept-encoding", "gzip")
+          .body(Body::from(r#"{"includeLog":true}"#))
+          .expect("ws export req"),
+      )
+      .await
+      .expect("ws export resp");
+    assert_eq!(ws_export_resp.status(), StatusCode::OK);
+    assert_eq!(
+      ws_export_resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok()),
+      Some("application/zip")
+    );
+    assert!(
+      ws_export_resp.headers().get("content-encoding").is_none(),
+      "application/zip must not be double-compressed by CompressionLayer"
+    );
+    assert_eq!(
+      ws_export_resp
+        .headers()
+        .get("x-myoxus-okf-documents")
+        .and_then(|v| v.to_str().ok()),
+      Some("2")
+    );
+    assert_eq!(
+      ws_export_resp
+        .headers()
+        .get("x-myoxus-okf-errors")
+        .and_then(|v| v.to_str().ok()),
+      Some("0")
+    );
+    assert_eq!(
+      ws_export_resp
+        .headers()
+        .get("x-myoxus-okf-warnings")
+        .and_then(|v| v.to_str().ok()),
+      Some("0")
+    );
+    let ws_zip_bytes = ws_export_resp
+      .into_body()
+      .collect()
+      .await
+      .expect("collect ws zip")
+      .to_bytes();
+    let (ws_md, ws_assets) = validate_okf_zip(&ws_zip_bytes);
+    assert!(ws_md["index.md"].contains("okf_version: \"0.3\""));
+    assert!(ws_md["index.md"].contains("Welcome to the knowledge base."));
+    assert!(!ws_md["guides/index.md"].starts_with("---"));
+    assert!(ws_md["guides/index.md"].contains("Operational guides overview prose."));
+    assert!(ws_md.contains_key("guides/deploy/index.md"));
+    assert!(ws_md.contains_key("log.md"));
+    assert!(!ws_md["log.md"].starts_with("---"));
+    assert_eq!(ws_assets.len(), 1);
+    assert!(
+      !ws_md.values().any(|content| content.contains("Excluded Template")),
+      "template doc must not leak into OKF export"
+    );
+
+    // 6. Folder-subtree `.okf.zip` export puts Guides overview at root `index.md`
+    //    and serializes authorized out-of-scope links as `myoxus://` (never workspace.invalid).
+    let folder_export_resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace_id}/export/okf-bundle"))
+          .header(COOKIE, &owner_cookie)
+          .header("content-type", "application/json")
+          .body(Body::from(r#"{"folderId":"folder-guides","includeLog":true}"#))
+          .expect("folder export req"),
+      )
+      .await
+      .expect("folder export resp");
+    assert_eq!(folder_export_resp.status(), StatusCode::OK);
+    assert_eq!(
+      folder_export_resp
+        .headers()
+        .get("x-myoxus-okf-documents")
+        .and_then(|v| v.to_str().ok()),
+      Some("1")
+    );
+    let folder_zip_bytes = folder_export_resp
+      .into_body()
+      .collect()
+      .await
+      .expect("collect folder zip")
+      .to_bytes();
+    let (folder_md, folder_assets) = validate_okf_zip(&folder_zip_bytes);
+    assert!(folder_md["index.md"].contains("okf_version: \"0.3\""));
+    assert!(folder_md["index.md"].contains("Operational guides overview prose."));
+    assert!(folder_md.contains_key("deploy/index.md"));
+    assert!(!folder_md["deploy/index.md"].starts_with("---"));
+    let deploy_guide = &folder_md["deployment-guide.md"];
+    assert!(
+      deploy_guide.contains(&format!("myoxus://{workspace_id}/{}", outside_doc.external_id)),
+      "out-of-scope authorized link must use myoxus:// URI, got:\n{deploy_guide}"
+    );
+    assert!(!deploy_guide.contains("workspace.invalid"));
+    assert!(deploy_guide.contains("x-myoxus-doc-id:"));
+    assert!(deploy_guide.contains("x-myoxus-workspace-id:"));
+    assert_eq!(folder_assets.len(), 1);
+
+    helpers::cleanup_workspaces(&pool, &[workspace_id]).await;
+    helpers::cleanup_users(&pool, &[owner_id, external_id]).await;
+  });
+}

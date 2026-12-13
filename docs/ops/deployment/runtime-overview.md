@@ -19,7 +19,7 @@ flowchart TB
   Client[Browser or desktop client] --> Edge[Frontend and reverse proxy\nport 3010 or public origin]
   Edge --> API1[Myoxus API 1\nHTTP, GraphQL, Socket.IO, workers]
   Edge --> APIN[Myoxus API N]
-  API1 --> PG[(PostgreSQL 16 and pgvector)]
+  API1 --> PG[(PostgreSQL 18 and pgvector)]
   APIN --> PG
   API1 --> Redis[(Valkey 9 / Redis 8+\nsessions, queues, locks, cache, sockets)]
   APIN --> Redis

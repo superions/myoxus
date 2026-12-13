@@ -23,11 +23,14 @@ craft-metafile = { path = "crates/metafile" }
 craft-odf = { path = "crates/odf" }
 craft-offcrypto = { path = "crates/offcrypto" }
 craft-opc = { path = "crates/opc" }
+craft-ppt-binary = { path = "crates/ppt-binary" }
 craft-pptx = { path = "crates/pptx" }
 craft-rtf = { path = "crates/rtf" }
+craft-sheet = { path = "crates/sheet" }
 craft-testkit = { path = "crates/testkit" }
 craft-text = { path = "crates/text", default-features = false }
 craft-wordmodel = { path = "crates/wordmodel" }
+craft-xlsx = { path = "crates/xlsx" }
 craft-xml = { path = "crates/xml" }
 craft-zip = { path = "crates/zip" }
 

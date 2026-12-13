@@ -25,10 +25,12 @@ function readSnapshot(repoRoot = REPO_ROOT) {
 
 export function verifyVirgultumProvenance(
   repoRoot = REPO_ROOT,
-  { publicExport = false } = {},
+  { publicExport = false, index } = {},
 ) {
-  const expected = readSnapshot(repoRoot);
-  const actual = generateVirgultumProvenance(repoRoot);
+  const expected = index
+    ? JSON.parse(index.read(MANIFEST))
+    : readSnapshot(repoRoot);
+  const actual = generateVirgultumProvenance(repoRoot, index);
   if (publicExport) {
     expected.generatedFrom.trackedPathCount =
       expected.generatedFrom.publicExport.trackedPathCount;

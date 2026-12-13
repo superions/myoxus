@@ -1018,7 +1018,7 @@ fn database_repository_persists_profile_and_field_roles_transactionally() {
       .execute(&mut *native_writer)
       .await
       .unwrap();
-    let cross_database_role = sqlx::query(
+    let insert_result = sqlx::query(
       r#"
         INSERT INTO database_field_roles
           (database_id, profile_kind, role_key, row_kind_scope, field_id, required, config_json, created_at, updated_at)
@@ -1030,13 +1030,23 @@ fn database_repository_persists_profile_and_field_roles_transactionally() {
     .bind(now)
     .bind(now)
     .execute(&mut *native_writer)
-    .await
-    .expect_err("native composite FK rejects another Database field even inside the definition writer");
+    .await;
+    // `database_field_roles_field_database_fk` is `DEFERRABLE INITIALLY DEFERRED`
+    // (migration 1126) so cross-database role inserts fail with SQLSTATE 23503 at commit.
+    let cross_database_role = match insert_result {
+      Err(err) => {
+        native_writer.rollback().await.unwrap();
+        err
+      }
+      Ok(_) => native_writer
+        .commit()
+        .await
+        .expect_err("native composite FK rejects another Database field even inside the definition writer"),
+    };
     assert_eq!(
       cross_database_role.as_database_error().unwrap().code().as_deref(),
       Some("23503")
     );
-    native_writer.rollback().await.unwrap();
 
     helpers::cleanup_users(&pool, &[owner_id]).await;
   });
@@ -4380,6 +4390,7 @@ fn pdb23_database_snapshot_rolls_back_invalid_field_view_row_and_role_failures()
         id: duplicate_row_id,
         database_id: duplicate_row_database_id,
         content_document_id: None,
+        owns_content_doc: false,
         row_kind: DatabaseRowKind::Record,
         title: "Duplicate row".to_string(),
         position: 0,
@@ -6090,7 +6101,7 @@ fn pdb24_database_activity_records_row_cell_and_link_events() {
 #[test]
 fn pdb38a_row_content_attach_detach_and_create_are_revision_safe() {
   helpers::block_on_large_stack("pdb38a-row-content-lifecycle", || async {
-    let (app, pool, auth_store) = helpers::setup_app().await;
+    let (app, pool, auth_store) = helpers::setup_app_with_search_repository().await;
     let (owner_id, owner_session) = helpers::seed_user(&pool, &auth_store, "pdb24-link-owner").await;
     let workspace_id = helpers::create_workspace(&pool, owner_id).await;
     helpers::create_workspace_root_doc(&pool, workspace_id, owner_id).await;
@@ -6166,7 +6177,7 @@ fn pdb38a_row_content_attach_detach_and_create_are_revision_safe() {
         "query": r#"
         mutation AttachContent($input: AttachDatabaseRowContentDocumentInput!) {
           attachDatabaseRowContentDocument(input: $input) {
-            row { id editRevision contentDocument { documentId externalId state title } }
+            row { id editRevision contentDocument { documentId externalId state title owned } }
           }
         }
       "#,
@@ -6195,6 +6206,7 @@ fn pdb38a_row_content_attach_detach_and_create_are_revision_safe() {
     assert_eq!(attached["contentDocument"]["state"], "Available");
     assert_eq!(attached["contentDocument"]["externalId"], external_doc_id);
     assert_eq!(attached["contentDocument"]["title"], "Linked doc");
+    assert_eq!(attached["contentDocument"]["owned"], false);
     let attached_revision = attached["editRevision"].as_i64().expect("attached revision");
 
     let doc_after_link: i64 = sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM docs WHERE id = $1")
@@ -6276,7 +6288,7 @@ fn pdb38a_row_content_attach_detach_and_create_are_revision_safe() {
         "query": r#"
         mutation CreateContent($input: CreateDatabaseRowContentDocumentInput!) {
           createDatabaseRowContentDocument(input: $input) {
-            row { id editRevision contentDocument { documentId externalId state title } }
+            row { id editRevision contentDocument { documentId externalId state title owned } }
           }
         }
       "#,
@@ -6294,9 +6306,12 @@ fn pdb38a_row_content_attach_detach_and_create_are_revision_safe() {
       create_resp.get("errors").is_none(),
       "create content must succeed: {create_resp:#}"
     );
-    let created_content = &gql_data(&create_resp, &["createDatabaseRowContentDocument"])["row"]["contentDocument"];
+    let created_row = &gql_data(&create_resp, &["createDatabaseRowContentDocument"])["row"];
+    let created_revision = created_row["editRevision"].as_i64().expect("created revision");
+    let created_content = &created_row["contentDocument"];
     assert_eq!(created_content["state"], "Available");
     assert_eq!(created_content["title"], "Linkable row");
+    assert_eq!(created_content["owned"], true);
     let created_document_id = Uuid::parse_str(created_content["documentId"].as_str().expect("created document id"))
       .expect("created document UUID");
     assert_eq!(
@@ -6305,12 +6320,15 @@ fn pdb38a_row_content_attach_detach_and_create_are_revision_safe() {
       "server-created pages must project their workspace route key"
     );
     assert_ne!(created_document_id, doc_id);
-    let created_doc_count: i64 = sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM docs WHERE id = $1")
-      .bind(created_document_id)
-      .fetch_one(&pool)
-      .await
-      .expect("created content document count");
-    assert_eq!(created_doc_count, 1);
+    let (created_doc_kind, row_owns_content): (String, bool) = sqlx::query_as(
+      "SELECT d.doc_kind, r.owns_content_doc FROM docs d JOIN workspace_database_rows r ON r.doc_id = d.id WHERE d.id = $1",
+    )
+    .bind(created_document_id)
+    .fetch_one(&pool)
+    .await
+    .expect("created content doc_kind and ownership");
+    assert_eq!(created_doc_kind, "database_row");
+    assert!(row_owns_content);
 
     sqlx::query("UPDATE docs SET deleted_at = now() WHERE id = $1")
       .bind(created_document_id)
@@ -6427,6 +6445,386 @@ fn pdb38a_row_content_attach_detach_and_create_are_revision_safe() {
     assert_eq!(
       after, before,
       "a stale row must roll back the leaf and its workspace-root registration"
+    );
+
+    // DKO-07: Owned `database_row` content cannot be detached or replaced via attach.
+    let reject_detach = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"
+        mutation RejectDetach($input: DetachDatabaseRowContentDocumentInput!) {
+          detachDatabaseRowContentDocument(input: $input) { row { id } }
+        }
+      "#,
+        "variables": { "input": { "databaseId": database_id, "rowId": row_id, "expectedEditRevision": created_revision } }
+      }),
+    )
+    .await;
+    assert_eq!(
+      reject_detach["errors"][0]["extensions"]["code"],
+      "MIX_DATABASE_ROW_INVALID"
+    );
+
+    let reject_replace = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"
+        mutation RejectReplace($input: AttachDatabaseRowContentDocumentInput!) {
+          attachDatabaseRowContentDocument(input: $input) { row { id } }
+        }
+      "#,
+        "variables": {
+          "input": {
+            "databaseId": database_id,
+            "rowId": row_id,
+            "documentId": doc_id.to_string(),
+            "expectedEditRevision": created_revision
+          }
+        }
+      }),
+    )
+    .await;
+    assert_eq!(
+      reject_replace["errors"][0]["extensions"]["code"],
+      "MIX_DATABASE_ROW_INVALID"
+    );
+
+    // DKO-07: searchDocs exposes `database_row` hits with `docKind` and `databaseContexts`.
+    let search_resp = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"
+        query SearchRowDoc($id: String!, $input: SearchDocsInput!) {
+          workspace(id: $id) {
+            searchDocs(input: $input) {
+              docId
+              docKind
+              databaseContexts { databaseId rowId referenceKind }
+            }
+          }
+        }
+      "#,
+        "variables": { "id": workspace_id.to_string(), "input": { "keyword": "Linkable row", "limit": 10 } }
+      }),
+    )
+    .await;
+    assert!(
+      search_resp.get("errors").is_none(),
+      "searchDocs must succeed: {search_resp:#}"
+    );
+    let search_hits = gql_data(&search_resp, &["workspace", "searchDocs"])
+      .as_array()
+      .expect("searchDocs array");
+    let created_document_id_str = created_document_id.to_string();
+    let row_hit = search_hits
+      .iter()
+      .find(|hit| hit["docId"].as_str() == Some(created_document_id_str.as_str()))
+      .expect("database_row document must appear in searchDocs");
+    assert_eq!(row_hit["docKind"], "DATABASE_ROW");
+    assert_eq!(row_hit["databaseContexts"][0]["databaseId"], database_id);
+    assert_eq!(row_hit["databaseContexts"][0]["rowId"], row_id);
+    assert_eq!(row_hit["databaseContexts"][0]["referenceKind"], "RowContentDocument");
+
+    // DKO-07: Another row cannot attach a `database_row` document.
+    let second_row_resp = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"
+        mutation CreateSecondRow($input: CreateDatabaseRowInput!) {
+          createDatabaseRow(input: $input) { row { id editRevision } }
+        }
+      "#,
+        "variables": { "input": { "databaseId": database_id, "title": "Second row" } }
+      }),
+    )
+    .await;
+    let second_row_id = gql_data(&second_row_resp, &["createDatabaseRow", "row"])["id"]
+      .as_str()
+      .expect("second row id")
+      .to_string();
+    let second_row_rev = gql_data(&second_row_resp, &["createDatabaseRow", "row"])["editRevision"]
+      .as_i64()
+      .expect("second row rev");
+    let reject_non_content_attach = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"
+        mutation AttachNonContent($input: AttachDatabaseRowContentDocumentInput!) {
+          attachDatabaseRowContentDocument(input: $input) { row { id } }
+        }
+      "#,
+        "variables": {
+          "input": {
+            "databaseId": database_id,
+            "rowId": second_row_id,
+            "documentId": created_document_id.to_string(),
+            "expectedEditRevision": second_row_rev
+          }
+        }
+      }),
+    )
+    .await;
+    assert_eq!(
+      reject_non_content_attach["errors"][0]["extensions"]["code"],
+      "MIX_DATABASE_ROW_INVALID"
+    );
+
+    // DKO-07: Promote converts owned `database_row` -> standalone `content` (detachable thereafter).
+    let promote_resp = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"
+        mutation PromoteContent($input: PromoteDatabaseRowContentDocumentInput!) {
+          promoteDatabaseRowContentDocument(input: $input) {
+            row { id editRevision contentDocument { documentId state owned } }
+          }
+        }
+      "#,
+        "variables": { "input": { "databaseId": database_id, "rowId": row_id, "expectedEditRevision": created_revision } }
+      }),
+    )
+    .await;
+    assert!(
+      promote_resp.get("errors").is_none(),
+      "promote must succeed: {promote_resp:#}"
+    );
+    let promoted_row = &gql_data(&promote_resp, &["promoteDatabaseRowContentDocument", "row"]);
+    assert_eq!(promoted_row["contentDocument"]["owned"], false);
+    let promoted_rev = promoted_row["editRevision"].as_i64().expect("promoted rev");
+    let promoted_doc_kind: String = sqlx::query_scalar("SELECT doc_kind FROM docs WHERE id = $1")
+      .bind(created_document_id)
+      .fetch_one(&pool)
+      .await
+      .expect("promoted doc_kind");
+    assert_eq!(promoted_doc_kind, "content");
+    let detach_after_promote = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"
+        mutation DetachPromoted($input: DetachDatabaseRowContentDocumentInput!) {
+          detachDatabaseRowContentDocument(input: $input) {
+            row { id editRevision contentDocument { documentId } }
+          }
+        }
+      "#,
+        "variables": { "input": { "databaseId": database_id, "rowId": row_id, "expectedEditRevision": promoted_rev } }
+      }),
+    )
+    .await;
+    assert!(
+      detach_after_promote.get("errors").is_none(),
+      "detach after promote must succeed"
+    );
+    let after_detach_rev =
+      gql_data(&detach_after_promote, &["detachDatabaseRowContentDocument", "row"])["editRevision"]
+        .as_i64()
+        .expect("rev after detach");
+
+    // DKO-07: Delete owned row content clears binding and hard-deletes the `database_row` doc.
+    let recreate_resp = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"
+        mutation RecreateContent($input: CreateDatabaseRowContentDocumentInput!) {
+          createDatabaseRowContentDocument(input: $input) {
+            row { id editRevision contentDocument { documentId owned } }
+          }
+        }
+      "#,
+        "variables": { "input": { "databaseId": database_id, "rowId": row_id, "expectedEditRevision": after_detach_rev } }
+      }),
+    )
+    .await;
+    let recreated_row = &gql_data(&recreate_resp, &["createDatabaseRowContentDocument", "row"]);
+    let recreated_doc_id = Uuid::parse_str(recreated_row["contentDocument"]["documentId"].as_str().unwrap()).unwrap();
+    let recreated_rev = recreated_row["editRevision"].as_i64().unwrap();
+    let delete_content_resp = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"
+        mutation DeleteContent($input: DeleteDatabaseRowContentDocumentInput!) {
+          deleteDatabaseRowContentDocument(input: $input) {
+            row { id editRevision contentDocument { documentId } }
+          }
+        }
+      "#,
+        "variables": { "input": { "databaseId": database_id, "rowId": row_id, "expectedEditRevision": recreated_rev } }
+      }),
+    )
+    .await;
+    assert!(
+      delete_content_resp.get("errors").is_none(),
+      "delete owned content must succeed: {delete_content_resp:#}"
+    );
+    assert!(gql_data(&delete_content_resp, &["deleteDatabaseRowContentDocument", "row"])["contentDocument"].is_null());
+    let deleted_doc_exists: i64 = sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM docs WHERE id = $1")
+      .bind(recreated_doc_id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert_eq!(
+      deleted_doc_exists, 0,
+      "deleteDatabaseRowContentDocument must hard-delete owned doc"
+    );
+
+    // DKO-07: Row & DB trash/restore/purge couple owned `database_row` docs and preserve promoted `content` docs.
+    let create_coupled_resp = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"
+        mutation CreateCoupled($input: CreateDatabaseRowContentDocumentInput!) {
+          createDatabaseRowContentDocument(input: $input) {
+            row { id editRevision contentDocument { documentId owned } }
+          }
+        }
+      "#,
+        "variables": { "input": { "databaseId": database_id, "rowId": second_row_id, "expectedEditRevision": second_row_rev } }
+      }),
+    )
+    .await;
+    let coupled_row = &gql_data(&create_coupled_resp, &["createDatabaseRowContentDocument", "row"]);
+    let coupled_doc_id = Uuid::parse_str(coupled_row["contentDocument"]["documentId"].as_str().unwrap()).unwrap();
+    let coupled_rev = coupled_row["editRevision"].as_i64().unwrap();
+
+    // Single-row soft-delete couples `docs.deleted_at`.
+    let del_row = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"mutation DelRow($input: DeleteDatabaseRowInput!) { deleteDatabaseRow(input: $input) }"#,
+        "variables": { "input": { "databaseId": database_id, "rowId": second_row_id, "expectedEditRevision": coupled_rev } }
+      }),
+    )
+    .await;
+    assert!(
+      del_row.get("errors").is_none(),
+      "deleteDatabaseRow must succeed: {del_row:#}"
+    );
+    let doc_trashed: bool = sqlx::query_scalar("SELECT deleted_at IS NOT NULL FROM docs WHERE id = $1")
+      .bind(coupled_doc_id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert!(doc_trashed, "single-row delete must soft-delete owned database_row doc");
+
+    // Restore row restores `docs.deleted_at`.
+    let restore_row = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"
+        mutation RestoreRow($input: BulkRestoreDatabaseRowsInput!) {
+          bulkRestoreDatabaseRows(input: $input) { successCount }
+        }
+      "#,
+        "variables": {
+          "input": {
+            "databaseId": database_id,
+            "rowIds": [second_row_id],
+            "expectedEditRevisions": [{ "rowId": second_row_id, "expectedEditRevision": coupled_rev + 1 }]
+          }
+        }
+      }),
+    )
+    .await;
+    assert!(
+      restore_row.get("errors").is_none(),
+      "bulkRestoreDatabaseRows must succeed: {restore_row:#}"
+    );
+    let doc_restored: bool = sqlx::query_scalar("SELECT deleted_at IS NULL FROM docs WHERE id = $1")
+      .bind(coupled_doc_id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert!(doc_restored, "row restore must restore owned database_row doc");
+
+    // DB trash couples owned doc and rejects row delete on trashed DB.
+    let db_rev: i64 = sqlx::query_scalar("SELECT edit_revision FROM workspace_databases WHERE id = $1")
+      .bind(Uuid::parse_str(&database_id).unwrap())
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    let trash_db = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"mutation TrashDb($input: DatabaseLifecycleInput!) { trashDatabase(input: $input) { database { editRevision } } }"#,
+        "variables": { "input": { "databaseId": database_id, "expectedEditRevision": db_rev } }
+      }),
+    )
+    .await;
+    assert!(
+      trash_db.get("errors").is_none(),
+      "trashDatabase must succeed: {trash_db:#}"
+    );
+    let trashed_db_rev = gql_data(&trash_db, &["trashDatabase", "database"])["editRevision"]
+      .as_i64()
+      .unwrap();
+    let doc_trashed_with_db: bool = sqlx::query_scalar("SELECT deleted_at IS NOT NULL FROM docs WHERE id = $1")
+      .bind(coupled_doc_id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert!(
+      doc_trashed_with_db,
+      "trashDatabase must soft-delete owned database_row docs"
+    );
+
+    let reject_row_delete_on_trashed_db = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"mutation DelRowTrashed($input: DeleteDatabaseRowInput!) { deleteDatabaseRow(input: $input) }"#,
+        "variables": { "input": { "databaseId": database_id, "rowId": second_row_id, "expectedEditRevision": coupled_rev + 2 } }
+      }),
+    )
+    .await;
+    assert!(
+      reject_row_delete_on_trashed_db.get("errors").is_some(),
+      "row delete on trashed database must be rejected"
+    );
+
+    // Permanent DB purge hard-deletes owned `database_row` doc while preserving promoted `content` doc.
+    let purge_db = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"mutation PurgeDb($input: DatabaseLifecycleInput!) { deleteDatabasePermanently(input: $input) }"#,
+        "variables": { "input": { "databaseId": database_id, "expectedEditRevision": trashed_db_rev } }
+      }),
+    )
+    .await;
+    assert!(
+      purge_db.get("errors").is_none(),
+      "deleteDatabasePermanently must succeed: {purge_db:#}"
+    );
+    let coupled_exists_after_purge: i64 = sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM docs WHERE id = $1")
+      .bind(coupled_doc_id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert_eq!(
+      coupled_exists_after_purge, 0,
+      "purge must hard-delete owned database_row doc"
+    );
+    let promoted_exists_after_purge: i64 = sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM docs WHERE id = $1")
+      .bind(created_document_id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert_eq!(
+      promoted_exists_after_purge, 1,
+      "purge must preserve promoted standalone content doc"
     );
 
     helpers::cleanup_users(&pool, &[owner_id]).await;

@@ -179,7 +179,13 @@ impl PgDocumentEditCaptureRepository {
     }
 
     let (snapshot, revision) = Self::materialize(&mut tx, workspace_id, doc_id).await?;
-    let hash = Sha256::digest(&snapshot).to_vec();
+    let workbook = crate::doc::SqlxDocStore::workbook_capture_in_tx(&mut tx, doc_id)
+      .await
+      .map_err(Self::storage)?;
+    let hash = workbook
+      .as_ref()
+      .map(|(_, hash)| hash.clone())
+      .unwrap_or_else(|| Sha256::digest(&snapshot).to_vec());
     let prior_hash = state.get::<Option<Vec<u8>>, _>("last_captured_content_hash");
     let changed = prior_hash.as_deref() != Some(hash.as_slice());
     if changed {
@@ -200,13 +206,14 @@ impl PgDocumentEditCaptureRepository {
         None => snapshot.clone(),
       };
       let history_id = sqlx::query_scalar::<_, i64>(
-        "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, created_at, origin, actor_id, reference_workspace_id)
-         VALUES ($1, $2, $3, $4, 'automatic', NULL, $2) RETURNING id",
+        "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, created_at, origin, actor_id, reference_workspace_id,workbook_revision_id)
+         VALUES ($1, $2, $3, $4, 'automatic', NULL, $2,$5) RETURNING id",
       )
       .bind(doc_id)
       .bind(workspace_id)
       .bind(&frozen)
       .bind(now)
+      .bind(workbook.map(|(id,_)|id))
       .fetch_one(&mut *tx)
       .await
       .map_err(Self::storage)?;

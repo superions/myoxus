@@ -25,7 +25,7 @@ provision CPU, RAM and disk using [Sizing](../deployment/sizing.md).
 
 For a server installation, provide:
 
-- PostgreSQL 16 with pgvector available; the database owner must be permitted
+- PostgreSQL 18 (or 16+) with pgvector available; the database owner must be permitted
   to create the `vector` extension and apply migrations;
 - Valkey 8+ (container default: Valkey 9) or compatible Redis 8+ and private
   network access from the API;
@@ -76,7 +76,7 @@ sudo zypper install ./myoxus-server-VERSION-1.x86_64.rpm
 ```
 
 Packages provide the API, CLI, PDF compiler and server runtime assets. Supply
-PostgreSQL 16 with pgvector, Valkey 8+ (or Redis 8+), matching Web/Admin
+PostgreSQL 18 (or 16+) with pgvector, Valkey 8+ (or Redis 8+), matching Web/Admin
 delivery and TLS separately. Installation creates the service account and directories; it does
 not start the server or run migrations.
 

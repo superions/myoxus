@@ -55,6 +55,30 @@ pub enum DocumentMetadataServiceError {
   Repository(#[from] RepositoryError),
 }
 
+/// Minimal read-only port for loading one document's canonical metadata
+/// projection without depending on the full MCP operations surface.
+#[async_trait::async_trait]
+pub trait DocumentMetadataProjectionReader: Send + Sync {
+  async fn projection(
+    &self,
+    doc_id: Uuid,
+    workspace_id: Uuid,
+  ) -> Result<DocumentMetadataProjection, DocumentMetadataServiceError>;
+}
+
+#[async_trait::async_trait]
+impl DocumentMetadataProjectionReader for DocumentMetadataService {
+  async fn projection(
+    &self,
+    doc_id: Uuid,
+    workspace_id: Uuid,
+  ) -> Result<DocumentMetadataProjection, DocumentMetadataServiceError> {
+    self
+      .get_projection(doc_id, workspace_id, DocumentMetadataProjectionMode::MyoxusNative)
+      .await
+  }
+}
+
 #[derive(Clone)]
 pub struct DocumentMetadataService {
   reviews: Option<Arc<review::ReviewPlanningCapabilities>>,

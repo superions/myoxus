@@ -221,10 +221,12 @@ impl DocService {
       .collect();
 
     let mut missing_selected_ids = Vec::new();
+    let allow_internal_compensation =
+      matches!(request.mode, PermanentDeleteMode::SelectedDocs) && request.actor_user_id.is_none();
     if matches!(request.mode, PermanentDeleteMode::SelectedDocs) {
       for document_key in normalized_selected_ids(&request.doc_ids)? {
         if let Some(candidate) = candidate_by_id.remove(document_key.as_str()) {
-          if is_protected_delete_candidate(request.workspace_id, &candidate) {
+          if is_protected_delete_candidate(request.workspace_id, &candidate, allow_internal_compensation) {
             summary.push(PermanentDeleteDocumentResult {
               client_doc_id: candidate.client_doc_id,
               resolved_doc_id: Some(candidate.doc_id),
@@ -243,7 +245,7 @@ impl DocService {
       let protected: Vec<String> = candidate_by_id
         .iter()
         .filter_map(|(id, candidate)| {
-          is_protected_delete_candidate(request.workspace_id, candidate).then_some(id.clone())
+          is_protected_delete_candidate(request.workspace_id, candidate, false).then_some(id.clone())
         })
         .collect();
       for id in protected {
@@ -427,6 +429,8 @@ impl DocService {
       let database_reference_refreshes = self
         .database_reference_refreshes_before_delete(request.workspace_id, candidate.doc_id)
         .await;
+      // Workbook packages and history pins cascade under this same document
+      // lock. A separate blob cleanup would race restores and double-charge quota.
       let deleted = match source_revision {
         Some((expected_id, revision, ownership)) if expected_id == candidate.doc_id => {
           self
@@ -577,11 +581,19 @@ fn dedupe_strings(values: &[String]) -> Vec<String> {
   deduped
 }
 
-fn is_protected_delete_candidate(workspace_id: Uuid, candidate: &DocDeleteCandidate) -> bool {
+fn is_protected_delete_candidate(
+  workspace_id: Uuid,
+  candidate: &DocDeleteCandidate,
+  allow_internal_non_system_compensation: bool,
+) -> bool {
   candidate.is_workspace_root
     || candidate.doc_id == workspace_id
     || candidate.client_doc_id.starts_with("db$")
-    || !candidate.doc_kind.allows_user_trash()
+    || if allow_internal_non_system_compensation {
+      candidate.doc_kind == myoxus_domain::entities::DocKind::System
+    } else {
+      !candidate.doc_kind.allows_user_trash()
+    }
 }
 
 fn trashed_root_page_ids(
@@ -647,8 +659,8 @@ mod tests {
       doc_kind,
       deleted_at: Some(chrono::Utc::now()),
     };
-    assert!(!is_protected_delete_candidate(ws, &candidate(DocKind::Content)));
-    assert!(!is_protected_delete_candidate(ws, &candidate(DocKind::Template)));
+    assert!(!is_protected_delete_candidate(ws, &candidate(DocKind::Content), false));
+    assert!(!is_protected_delete_candidate(ws, &candidate(DocKind::Template), false));
     for kind in [
       DocKind::Overview,
       DocKind::DatabaseRow,
@@ -657,10 +669,16 @@ mod tests {
       DocKind::Internal,
     ] {
       assert!(
-        is_protected_delete_candidate(ws, &candidate(kind)),
+        is_protected_delete_candidate(ws, &candidate(kind), false),
         "{kind:?} must be protected from user Trash deletion"
       );
     }
+    assert!(!is_protected_delete_candidate(
+      ws,
+      &candidate(DocKind::DatabaseRow),
+      true
+    ));
+    assert!(is_protected_delete_candidate(ws, &candidate(DocKind::System), true));
   }
 
   #[test]

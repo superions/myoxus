@@ -1290,6 +1290,11 @@ impl QueryRoot {
           webhook_allowed: policy.webhook_allowed,
           ssh_host_key_policy: policy.ssh_host_key_policy.as_str().to_string(),
           max_mirror_storage_mb: policy.max_mirror_storage_mb,
+          default_office_sync_mode: crate::graphql::git_sync::map_office_sync_mode(policy.default_office_sync_mode),
+          default_standalone_file_mode: crate::graphql::git_sync::map_standalone_file_mode(
+            policy.default_standalone_file_mode,
+          ),
+          allow_workspace_file_handling_override: policy.allow_workspace_file_handling_override,
         }
       },
       journal: {

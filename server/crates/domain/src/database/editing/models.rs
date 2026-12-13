@@ -9,6 +9,10 @@ pub struct DatabaseRow {
   /// Optional free-form page body. The physical SQL column remains `doc_id`;
   /// Row identity, title and typed Cells stay authoritative without it.
   pub content_document_id: Option<DocId>,
+  /// True when this Row exclusively owns a `doc_kind = 'database_row'`
+  /// document whose lifecycle is coupled to the Row and Database.
+  #[serde(default)]
+  pub owns_content_doc: bool,
   #[serde(default)]
   pub row_kind: DatabaseRowKind,
   pub title: String,

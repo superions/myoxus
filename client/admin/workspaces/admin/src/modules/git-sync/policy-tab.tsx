@@ -1,57 +1,37 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 /**
  * Git Sync — Policy tab.
  *
- * Manages two groups of admin-configurable settings for the Git Sync feature:
+ * Manages three admin-configurable groups for Git Sync:
  *
- * 1. **Sync Policy**: enabled flag, allowed directions (bidirectional, export-only,
- *    import-only), allowed auth methods, host restrictions, default branch, and
- *    auto-sync/webhook toggles.
+ * 1. **Sync & Remote Policy**: enabled switch, allowed directions, allowed
+ *    auth methods, host restrictions, default branch, SSH host-key policy, and
+ *    HTTPS verification policy.
  *
- * 2. **MIME Policy**: allowlist/blocklist for file types synced through the file
- *    pipeline, plus the validation mode (strict = reject, warn = allow with log).
+ * 2. **File Handling Defaults**: inheritable server-wide defaults for
+ *    standalone Office and binary files, plus the workspace override lock.
  *
- * Both groups share the same save/reset/dirty-tracking mechanism provided by
- * the parent `GitSyncTabProps` interface (backed by `useAppConfig`). Changes
- * are saved as a single `gitSync` module group via `onSaveGroup('gitSync')`.
- *
- * Field definitions are either looked up from `ALL_CONFIG_DESCRIPTORS` (for
- * simple string/boolean fields) or overridden inline (for CheckboxGroup/Enum
- * fields that need custom options and labels).
+ * 3. **MIME Policy**: allowlist/blocklist and `strict`/`warn` enforcement
+ *    shared across Git Sync files and workspace uploads.
  */
-import {
-  deleteGitSyncSshHostKeyMutation,
-  disableGitSyncSshHostKeyMutation,
-  getGitSyncSshHostKeysQuery,
-} from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { ROUTES } from "@myoxus/routes";
 import {
-  Badge,
-  Button,
   InlineLink,
   notify,
-  SimpleGrid,
-  SettingsNotice,
-  TagsInput,
-  Stack,
   SettingsHeadingGroup,
-  SettingsSectionHeading,
+  SettingsNotice,
   SettingsSectionDescription,
+  SettingsSectionHeading,
   SettingsStatusText,
-  SettingsToolbar,
-  Table,
-  TableScrollContainer,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
+  SimpleGrid,
+  Stack,
+  TagsInput,
 } from "@myoxus/ui-facade";
 import { useCallback, useMemo, useState } from "react";
 
-import { useMutateQueryResource, useMutation } from "../../use-mutation";
-import { useQuery } from "../../use-query";
-import { formatAdminDateTime } from "../../utils/locale-format";
 import { ALL_CONFIG_DESCRIPTORS } from "../settings/config";
 import {
   ConfigBooleanField,
@@ -64,12 +44,13 @@ import { buildSchemaFieldMap } from "../settings/schema-utils";
 import { isFieldSetDirty } from "../settings/utils";
 import { POLICY_FIELD_KEYS } from "./field-keys";
 import type { GitSyncTabProps } from "./index";
+import { SshHostKeysSection } from "./ssh-host-keys-section";
 
 // ---------------------------------------------------------------------------
 // Common MIME type suggestions
 // ---------------------------------------------------------------------------
 
-const MIME_ALLOWLIST_SUGGESTIONS = [
+export const MIME_ALLOWLIST_SUGGESTIONS = [
   "image/png",
   "image/svg+xml",
   "image/jpeg",
@@ -78,11 +59,33 @@ const MIME_ALLOWLIST_SUGGESTIONS = [
   "application/pdf",
   "text/markdown",
   "text/plain",
+  "text/csv",
   "application/json",
+  "application/yaml",
+  "text/yaml",
+  "application/xml",
+  "text/xml",
   "text/html",
   "text/css",
   "application/javascript",
   "application/typescript",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+  "application/vnd.oasis.opendocument.text",
+  "application/vnd.oasis.opendocument.text-flat-xml",
+  "application/vnd.oasis.opendocument.spreadsheet",
+  "application/vnd.oasis.opendocument.presentation",
+  "application/msword",
+  "application/vnd.ms-powerpoint",
+  "application/rtf",
+  "audio/mpeg",
+  "audio/wav",
+  "audio/ogg",
+  "audio/mp4",
+  "audio/flac",
+  "audio/webm",
 ];
 
 const MIME_BLOCKLIST_SUGGESTIONS = [
@@ -95,16 +98,14 @@ const MIME_BLOCKLIST_SUGGESTIONS = [
   "application/x-msdos-program",
 ];
 
-// Loose MIME-type pattern: type/subtype, subtype may include + and -
 const MIME_PATTERN =
   /^[a-zA-Z0-9][a-zA-Z0-9!#$&\-^_]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-+.^_]*$/;
 
 // ---------------------------------------------------------------------------
-// StringArrayField
+// Chip input helpers
 // ---------------------------------------------------------------------------
 
 interface StringArrayFieldProps {
-  /** Full dotted field path for onChange, e.g. "gitSync/allowed_hosts" */
   fieldPath: string;
   label: string;
   desc: string;
@@ -152,19 +153,13 @@ function StringArrayField({
   );
 }
 
-// ---------------------------------------------------------------------------
-// MimePolicyField
-// ---------------------------------------------------------------------------
-
 interface MimePolicyFieldProps {
-  /** Full dotted field path for onChange, e.g. "gitSync/mime_allowlist_admin" */
   fieldPath: string;
   label: string;
   desc: string;
   value: string[];
   onChange: (path: string, newValue: string[]) => void;
   suggestions: string[];
-  /** Items from the other list that conflict with this one */
   conflictItems?: string[];
   placeholder: string;
   invalidMessage: string;
@@ -239,16 +234,22 @@ function MimePolicyField({
 }
 
 // ---------------------------------------------------------------------------
-// Field Definitions
+// Field definitions
 // ---------------------------------------------------------------------------
 
 type PolicyField =
   | string
   | {
       key: string;
-      type?: string;
+      type?: "Boolean" | "CheckboxGroup" | "ChipInput" | "Enum";
       options?: string[];
-      labelGroup?: "direction" | "auth" | "ssh" | "https";
+      labelGroup?:
+        | "direction"
+        | "auth"
+        | "ssh"
+        | "https"
+        | "officeMode"
+        | "standaloneMode";
       sub?: string;
     };
 
@@ -290,166 +291,35 @@ const POLICY_REMOTE_FIELDS: PolicyField[] = [
   },
 ];
 
-// mime_allowlist_admin and mime_blocklist_admin are rendered via MimePolicyField, not config form field.
-// Only mime_validation_mode goes through the generic config form field path.
+const POLICY_FILE_HANDLING_FIELDS: PolicyField[] = [
+  {
+    key: "default_office_sync_mode",
+    type: "Enum",
+    options: ["convert_documents_only", "convert_all", "attachment_page"],
+    labelGroup: "officeMode",
+  },
+  {
+    key: "default_standalone_file_mode",
+    type: "Enum",
+    options: ["attachment_pages", "documents_only", "raw_files"],
+    labelGroup: "standaloneMode",
+  },
+  {
+    key: "allow_workspace_file_handling_override",
+    type: "Boolean",
+  },
+];
+
 const MIME_VALIDATION_FIELD = {
   key: "mime_validation_mode",
-  type: "Enum",
+  type: "Enum" as const,
   options: ["strict", "warn"] as string[],
 };
-
-function SshHostKeysSection() {
-  const i18n = useI18n();
-  const revalidate = useMutateQueryResource();
-  const { data, isLoading, error } = useQuery({
-    query: getGitSyncSshHostKeysQuery,
-  });
-  const { trigger: disableHostKey, isMutating: disabling } = useMutation({
-    mutation: disableGitSyncSshHostKeyMutation,
-  });
-  const { trigger: deleteHostKey, isMutating: deleting } = useMutation({
-    mutation: deleteGitSyncSshHostKeyMutation,
-  });
-  const keys = data?.gitSyncSshHostKeys ?? [];
-
-  async function mutateHostKey(
-    action: "disable" | "delete",
-    key: { host: string; port: number; keyType: string },
-  ) {
-    try {
-      const variables = {
-        host: key.host,
-        port: key.port,
-        keyType: key.keyType,
-      };
-      if (action === "disable") {
-        await disableHostKey(variables);
-      } else {
-        await deleteHostKey(variables);
-      }
-      await revalidate(getGitSyncSshHostKeysQuery);
-      notify.success({
-        title:
-          action === "disable"
-            ? i18n.t("admin.git-sync.ssh-host-keys.disable-success")
-            : i18n.t("admin.git-sync.ssh-host-keys.delete-success"),
-      });
-    } catch (err) {
-      notify.error({
-        title: i18n.t("admin.git-sync.ssh-host-keys.action-failed", {
-          message: err instanceof Error ? err.message : String(err),
-        }),
-      });
-    }
-  }
-
-  return (
-    <Stack component="section">
-      <SettingsHeadingGroup>
-        <SettingsSectionHeading level={3}>
-          {i18n.t("admin.git-sync.ssh-host-keys.title")}
-        </SettingsSectionHeading>
-        <SettingsSectionDescription>
-          {i18n.t("admin.git-sync.ssh-host-keys.description")}
-        </SettingsSectionDescription>
-      </SettingsHeadingGroup>
-      {isLoading ? (
-        <SettingsNotice tone="info">
-          {i18n.t("admin.common.loading")}
-        </SettingsNotice>
-      ) : error ? (
-        <SettingsNotice tone="error">
-          {i18n.t("admin.git-sync.ssh-host-keys.load-failed")}
-        </SettingsNotice>
-      ) : keys.length === 0 ? (
-        <SettingsNotice tone="info">
-          {i18n.t("admin.git-sync.ssh-host-keys.empty")}
-        </SettingsNotice>
-      ) : (
-        <TableScrollContainer>
-          <Table aria-label={i18n.t("admin.git-sync.ssh-host-keys.table-aria")}>
-            <TableHeader>
-              <TableRow>
-                <TableHead>
-                  {i18n.t("admin.git-sync.ssh-host-keys.host")}
-                </TableHead>
-                <TableHead>
-                  {i18n.t("admin.git-sync.ssh-host-keys.fingerprint")}
-                </TableHead>
-                <TableHead>
-                  {i18n.t("admin.git-sync.ssh-host-keys.last-seen")}
-                </TableHead>
-                <TableHead>
-                  {i18n.t("admin.git-sync.ssh-host-keys.source")}
-                </TableHead>
-                <TableHead>
-                  {i18n.t("admin.git-sync.ssh-host-keys.status")}
-                </TableHead>
-                <TableHead>
-                  {i18n.t("admin.git-sync.ssh-host-keys.actions")}
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {keys.map((key) => (
-                <TableRow key={`${key.host}:${key.port}:${key.keyType}`}>
-                  <TableCell mono>{`${key.host}:${key.port}`}</TableCell>
-                  <TableCell mono truncate>
-                    {key.fingerprintSha256}
-                  </TableCell>
-                  <TableCell>
-                    {formatAdminDateTime(i18n.language, key.lastSeenAt)}
-                  </TableCell>
-                  <TableCell>{key.source}</TableCell>
-                  <TableCell>
-                    <Badge tone={key.enabled ? "success" : "neutral"}>
-                      {key.enabled
-                        ? i18n.t("admin.git-sync.ssh-host-keys.enabled")
-                        : i18n.t("admin.git-sync.ssh-host-keys.disabled")}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <SettingsToolbar justify="flex-start">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={!key.enabled || disabling || deleting}
-                        onClick={() => mutateHostKey("disable", key)}
-                      >
-                        {i18n.t("admin.git-sync.ssh-host-keys.disable")}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={disabling || deleting}
-                        onClick={() => mutateHostKey("delete", key)}
-                      >
-                        {i18n.t("admin.git-sync.ssh-host-keys.delete")}
-                      </Button>
-                    </SettingsToolbar>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableScrollContainer>
-      )}
-    </Stack>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
-/**
- * Renders the policy settings card for Git Sync.
- *
- * Consumes `GitSyncTabProps` from the parent tab container to integrate with
- * the shared dirty-tracking and save infrastructure. Field-level validation
- * errors (e.g. invalid JSON in allowed_hosts) are tracked locally and block
- * the Save button when present.
- */
 export function PolicyTab({
   appConfig,
   patchedAppConfig,
@@ -528,6 +398,28 @@ export function PolicyTab({
           "admin.git-sync.policy.https-certificate-policy.insecure_no_verify",
         ),
       },
+      officeMode: {
+        convert_documents_only: i18n.t(
+          "com.myoxus.integration.git-sync.office-mode.convert-documents-only",
+        ),
+        convert_all: i18n.t(
+          "com.myoxus.integration.git-sync.office-mode.convert-all",
+        ),
+        attachment_page: i18n.t(
+          "com.myoxus.integration.git-sync.office-mode.attachment-page",
+        ),
+      },
+      standaloneMode: {
+        attachment_pages: i18n.t(
+          "com.myoxus.integration.git-sync.standalone-mode.attachment-pages",
+        ),
+        documents_only: i18n.t(
+          "com.myoxus.integration.git-sync.standalone-mode.documents-only",
+        ),
+        raw_files: i18n.t(
+          "com.myoxus.integration.git-sync.standalone-mode.raw-files",
+        ),
+      },
       mimeValidation: {
         strict: i18n.t("admin.git-sync.mime-validation-mode.strict"),
         warn: i18n.t("admin.git-sync.mime-validation-mode.warn"),
@@ -555,6 +447,15 @@ export function PolicyTab({
       https_certificate_policy: i18n.t(
         "admin.git-sync.policy.https-certificate-policy.label",
       ),
+      default_office_sync_mode: i18n.t(
+        "admin.git-sync.policy.default-office-sync-mode.label",
+      ),
+      default_standalone_file_mode: i18n.t(
+        "admin.git-sync.policy.default-standalone-file-mode.label",
+      ),
+      allow_workspace_file_handling_override: i18n.t(
+        "admin.git-sync.policy.allow-workspace-file-handling-override.label",
+      ),
     }),
     [i18n],
   );
@@ -575,6 +476,15 @@ export function PolicyTab({
       ),
       https_certificate_policy: i18n.t(
         "admin.git-sync.policy.https-certificate-policy.desc",
+      ),
+      default_office_sync_mode: i18n.t(
+        "admin.config.gitSync.defaultOfficeSyncMode.desc",
+      ),
+      default_standalone_file_mode: i18n.t(
+        "admin.config.gitSync.defaultStandaloneFileMode.desc",
+      ),
+      allow_workspace_file_handling_override: i18n.t(
+        "admin.config.gitSync.allowWorkspaceFileHandlingOverride.desc",
       ),
     }),
     [i18n],
@@ -649,18 +559,21 @@ export function PolicyTab({
         fieldState?.requiresRestart || schemaField?.restart_required,
       ),
     };
+    if (
+      (typeof field !== "string" && field.type === "Boolean") ||
+      (typeof field === "string" && schemaField?.valueType === "Boolean")
+    ) {
+      const isImmediate = Boolean(schemaField?.immediate_apply);
+      return (
+        <ConfigBooleanField
+          key={fieldPath}
+          {...commonProps}
+          immediateApply={isImmediate}
+          onSave={isImmediate ? onSaveField : undefined}
+        />
+      );
+    }
     if (typeof field === "string") {
-      if (schemaField?.valueType === "Boolean") {
-        const isImmediate = Boolean(schemaField?.immediate_apply);
-        return (
-          <ConfigBooleanField
-            key={fieldPath}
-            {...commonProps}
-            immediateApply={isImmediate}
-            onSave={isImmediate ? onSaveField : undefined}
-          />
-        );
-      }
       return (
         <ConfigTextField
           key={fieldPath}
@@ -761,14 +674,30 @@ export function PolicyTab({
       <Stack component="section">
         <SettingsHeadingGroup>
           <SettingsSectionHeading level={3}>
+            {i18n.t("admin.git-sync.policy.file-handling.title")}
+          </SettingsSectionHeading>
+          <SettingsSectionDescription>
+            {i18n.t("admin.git-sync.policy.file-handling.description")}
+          </SettingsSectionDescription>
+        </SettingsHeadingGroup>
+        <SimpleGrid cols={2} key={`${module}-file-handling-${version}`}>
+          {POLICY_FILE_HANDLING_FIELDS.map(renderPolicyField)}
+        </SimpleGrid>
+      </Stack>
+
+      <Stack component="section">
+        <SettingsHeadingGroup>
+          <SettingsSectionHeading level={3}>
             {i18n.t("admin.git-sync.mime-policy")}
           </SettingsSectionHeading>
           <SettingsSectionDescription>
             {i18n.t("admin.git-sync.mime-policy.desc")}
           </SettingsSectionDescription>
         </SettingsHeadingGroup>
+        <SettingsNotice tone="info" data-testid="git-sync-mime-scope-notice">
+          {i18n.t("admin.git-sync.mime-policy.scope-notice")}
+        </SettingsNotice>
         <SimpleGrid cols={2}>
-          {/* P80-FE-01: Allowlist chip input */}
           {(() => {
             const allowlist: string[] = Array.isArray(
               sourceConfig?.mime_allowlist_admin,
@@ -812,7 +741,6 @@ export function PolicyTab({
                   disabled={!allowState?.editable}
                   provenance={allowState?.winningSource}
                 />
-                {/* P80-FE-02: Blocklist chip input */}
                 <MimePolicyField
                   fieldPath={`${module}/mime_blocklist_admin`}
                   label={i18n.t("admin.git-sync.mime-blocklist")}
@@ -833,7 +761,6 @@ export function PolicyTab({
                   disabled={!blockState?.editable}
                   provenance={blockState?.winningSource}
                 />
-                {/* Validation mode: explicit enum selector. */}
                 {(() => {
                   const descriptor =
                     ALL_CONFIG_DESCRIPTORS[module]?.["mime_validation_mode"];

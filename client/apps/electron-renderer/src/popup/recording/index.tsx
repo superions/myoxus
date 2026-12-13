@@ -18,6 +18,7 @@ import {
   MyoxusText,
   Menu,
   MenuItem,
+  MenuInlineText,
   MenuTrigger,
 } from "@myoxus/ui-facade";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -203,6 +204,13 @@ export function Recording() {
           : status.status === "create-block-failed"
             ? t["com.myoxus.recording.failed.prompt"]()
             : t["com.myoxus.recording.state.finalizing"]();
+  const selected = destinations.find(
+    (candidate) => candidate.viewId === selectedView,
+  )?.destination;
+  const selectedName =
+    selected?.workspaceName ??
+    selected?.workspaceId ??
+    t["com.myoxus.recording.destination.select"]();
   const openRecording = async () => {
     const destination = status.destination;
     const delivery = status.delivery;
@@ -222,7 +230,7 @@ export function Recording() {
   };
   return (
     <Stack className={styles.root} data-myoxus-ui-role="recording-popup">
-      <Group>
+      <Group wrap="nowrap">
         <Avatar
           url={productMark}
           name="Myoxus"
@@ -230,30 +238,57 @@ export function Recording() {
         >
           <VoiceIcon />
         </Avatar>
+        <MyoxusText role="status" aria-live="polite">
+          {label}
+        </MyoxusText>
+        {active && (
+          <MyoxusText className={styles.timer} role="timer" aria-live="off">
+            {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
+          </MyoxusText>
+        )}
+      </Group>
+      <Stack className={styles.details} gap="xs">
         <MyoxusText>
           {status.appName ??
             (environment.isWindows
               ? t["com.myoxus.recording.source.microphone-system"]()
               : t["com.myoxus.recording.source.system"]())}
         </MyoxusText>
-        <MyoxusText role="status" aria-live="polite">
-          {label}
+        <MyoxusText>
+          {status.destination
+            ? `${status.destination.workspaceName ?? status.destination.workspaceId} · ${status.destination.savingMode === "new-doc" ? t["com.myoxus.empty.docs.action.new-doc"]() : t["com.myoxus.command-center.today-journal"]()}`
+            : t["com.myoxus.recording.destination.none"]()}
         </MyoxusText>
-        {active && (
-          <MyoxusText role="timer" aria-live="off">
-            {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
-          </MyoxusText>
+        {(actionError || status.error) && (
+          <MyoxusText tone="danger">{actionError ?? status.error}</MyoxusText>
         )}
-      </Group>
-      <MyoxusText>
-        {status.destination
-          ? `${status.destination.workspaceName ?? status.destination.workspaceId} · ${status.destination.savingMode === "new-doc" ? t["com.myoxus.empty.docs.action.new-doc"]() : t["com.myoxus.command-center.today-journal"]()}`
-          : t["com.myoxus.recording.destination.none"]()}
-      </MyoxusText>
-      {(actionError || status.error) && (
-        <MyoxusText tone="danger">{actionError ?? status.error}</MyoxusText>
-      )}
-      <Group className={styles.controls}>
+      </Stack>
+      <Group className={styles.controls} gap="xs">
+        {status.status === "create-block-failed" && !status.destination && (
+          <Menu
+            contentOptions={{ panelWidth: "large" }}
+            items={destinations.map((candidate) => (
+              <MenuItem
+                key={candidate.viewId}
+                onSelect={() => setSelectedView(candidate.viewId)}
+              >
+                <MenuInlineText
+                  title={
+                    candidate.destination.workspaceName ??
+                    candidate.destination.workspaceId
+                  }
+                >
+                  {candidate.destination.workspaceName ??
+                    candidate.destination.workspaceId}
+                </MenuInlineText>
+              </MenuItem>
+            ))}
+          >
+            <MenuTrigger block title={selectedName}>
+              <MenuInlineText>{selectedName}</MenuInlineText>
+            </MenuTrigger>
+          </Menu>
+        )}
         {status.status === "new" && (
           <Button
             variant="primary"
@@ -297,43 +332,18 @@ export function Recording() {
           </Button>
         )}
         {status.status === "create-block-failed" && (
-          <>
-            {!status.destination && (
-              <Menu
-                items={destinations.map((candidate) => (
-                  <MenuItem
-                    key={candidate.viewId}
-                    onSelect={() => setSelectedView(candidate.viewId)}
-                  >
-                    {candidate.destination.workspaceName ??
-                      candidate.destination.workspaceId}
-                  </MenuItem>
-                ))}
-              >
-                <MenuTrigger>
-                  {destinations.find(
-                    (candidate) => candidate.viewId === selectedView,
-                  )?.destination.workspaceName ??
-                    destinations.find(
-                      (candidate) => candidate.viewId === selectedView,
-                    )?.destination.workspaceId ??
-                    t["com.myoxus.recording.destination.select"]()}
-                </MenuTrigger>
-              </Menu>
-            )}
-            <Button
-              variant="primary"
-              disabled={busy || (!status.destination && !selectedView)}
-              loading={busy}
-              onClick={() =>
-                void perform(() =>
-                  apis.recording.retryRecording(status.id, selectedView),
-                )
-              }
-            >
-              {t["com.myoxus.recording.retry-save"]()}
-            </Button>
-          </>
+          <Button
+            variant="primary"
+            disabled={busy || (!status.destination && !selectedView)}
+            loading={busy}
+            onClick={() =>
+              void perform(() =>
+                apis.recording.retryRecording(status.id, selectedView),
+              )
+            }
+          >
+            {t["com.myoxus.recording.retry-save"]()}
+          </Button>
         )}
         {(status.status === "create-block-failed" ||
           status.status === "create-block-success") && (
@@ -350,6 +360,7 @@ export function Recording() {
         )}
         {!active && !processing && status.status !== "new" && (
           <Button
+            className={styles.deletion}
             variant="error"
             disabled={busy}
             onClick={() =>

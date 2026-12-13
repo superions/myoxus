@@ -12,6 +12,7 @@ import { CheckboxPropertyFilterProvider } from "./impls/filters/checkbox";
 import { CreatedAtFilterProvider } from "./impls/filters/created-at";
 import { CreatedByFilterProvider } from "./impls/filters/created-by";
 import { DatePropertyFilterProvider } from "./impls/filters/date";
+import { DocKindFilterProvider } from "./impls/filters/doc-kind";
 import { DocPrimaryModeFilterProvider } from "./impls/filters/doc-primary-mode";
 import {
   DocumentMetadataFilterProvider,
@@ -116,6 +117,9 @@ export function configureCollectionRulesModule(framework: Framework) {
       [DocsService],
     )
     .impl(FilterProvider("system:trash"), TrashFilterProvider, [DocsService])
+    .impl(FilterProvider("system:docKind"), DocKindFilterProvider, [
+      DocsService,
+    ])
     .impl(FilterProvider("property:date"), DatePropertyFilterProvider, [
       DocsService,
     ])

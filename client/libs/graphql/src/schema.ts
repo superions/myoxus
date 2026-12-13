@@ -2434,6 +2434,12 @@ export interface DeleteDatabaseFieldInput {
   force?: InputMaybe<Scalars["Boolean"]["input"]>;
 }
 
+export interface DeleteDatabaseRowContentDocumentInput {
+  databaseId: Scalars["ID"]["input"];
+  expectedEditRevision: Scalars["Int"]["input"];
+  rowId: Scalars["ID"]["input"];
+}
+
 export interface DeleteDatabaseRowInput {
   databaseId: Scalars["ID"]["input"];
   expectedEditRevision?: InputMaybe<Scalars["Int"]["input"]>;
@@ -2559,6 +2565,11 @@ export enum DocumentCustomPropertyValueType {
   Text = "Text",
 }
 
+export enum DocumentEditorKind {
+  STANDARD = "STANDARD",
+  WORKBOOK = "WORKBOOK",
+}
+
 export enum DocumentFieldPresentationState {
   UNAVAILABLE = "UNAVAILABLE",
   UNSET = "UNSET",
@@ -2611,6 +2622,16 @@ export enum DocumentGraphTargetState {
   Missing = "Missing",
   Redacted = "Redacted",
   Unresolved = "Unresolved",
+}
+
+export enum DocumentKind {
+  CONTENT = "CONTENT",
+  DATABASE_ROW = "DATABASE_ROW",
+  GUIDE = "GUIDE",
+  INTERNAL = "INTERNAL",
+  OVERVIEW = "OVERVIEW",
+  SYSTEM = "SYSTEM",
+  TEMPLATE = "TEMPLATE",
 }
 
 export interface DocumentLinksInput {
@@ -2919,6 +2940,21 @@ export enum GitSyncDirection {
   MyoxusToGit = "MyoxusToGit",
 }
 
+export enum GitSyncFileDiagnosticKind {
+  AmbiguousFolder = "AmbiguousFolder",
+  ConversionFailed = "ConversionFailed",
+  MimeDenied = "MimeDenied",
+  MimeWarned = "MimeWarned",
+  PasswordProtected = "PasswordProtected",
+  SizeLimitExceeded = "SizeLimitExceeded",
+}
+
+export enum GitSyncOfficeSyncMode {
+  AttachmentPage = "AttachmentPage",
+  ConvertAll = "ConvertAll",
+  ConvertDocumentsOnly = "ConvertDocumentsOnly",
+}
+
 export interface GitSyncProfileInput {
   authMethod: GitSyncAuthMethod;
   branch?: InputMaybe<Scalars["String"]["input"]>;
@@ -2927,12 +2963,14 @@ export interface GitSyncProfileInput {
   cronMisfirePolicy?: InputMaybe<GitSyncCronMisfirePolicy>;
   cronTimezone?: InputMaybe<Scalars["String"]["input"]>;
   maxMirrorStorageMb?: InputMaybe<Scalars["Int"]["input"]>;
+  officeSyncMode?: InputMaybe<GitSyncOfficeSyncMode>;
   password?: InputMaybe<Scalars["String"]["input"]>;
   pollingIntervalSecs?: InputMaybe<Scalars["Int"]["input"]>;
   repoUrl: Scalars["String"]["input"];
   rootPath?: InputMaybe<Scalars["String"]["input"]>;
   sshPassphrase?: InputMaybe<Scalars["String"]["input"]>;
   sshPrivateKey?: InputMaybe<Scalars["String"]["input"]>;
+  standaloneFileMode?: InputMaybe<GitSyncStandaloneFileMode>;
   syncDirection?: InputMaybe<GitSyncDirection>;
   token?: InputMaybe<Scalars["String"]["input"]>;
   triggerMode?: InputMaybe<GitSyncTriggerMode>;
@@ -2953,6 +2991,20 @@ export enum GitSyncRunStatus {
   Failed = "Failed",
   Pending = "Pending",
   Running = "Running",
+}
+
+export enum GitSyncSourceFormat {
+  BinaryDocument = "BinaryDocument",
+  Docx = "Docx",
+  Markdown = "Markdown",
+  Odt = "Odt",
+  Pptx = "Pptx",
+}
+
+export enum GitSyncStandaloneFileMode {
+  AttachmentPages = "AttachmentPages",
+  DocumentsOnly = "DocumentsOnly",
+  RawFiles = "RawFiles",
 }
 
 export enum GitSyncTriggerMode {
@@ -3410,6 +3462,12 @@ export enum ProjectStructurePreset {
   Phases = "Phases",
   PhasesAndMilestones = "PhasesAndMilestones",
   TasksOnly = "TasksOnly",
+}
+
+export interface PromoteDatabaseRowContentDocumentInput {
+  databaseId: Scalars["ID"]["input"];
+  expectedEditRevision: Scalars["Int"]["input"];
+  rowId: Scalars["ID"]["input"];
 }
 
 export enum ProvisioningModeType {
@@ -4200,9 +4258,11 @@ export interface UpdateGitSyncProfileInput {
   cronTimezone?: InputMaybe<Scalars["String"]["input"]>;
   enabled?: InputMaybe<Scalars["Boolean"]["input"]>;
   maxMirrorStorageMb?: InputMaybe<Scalars["Int"]["input"]>;
+  officeSyncMode?: InputMaybe<GitSyncOfficeSyncMode>;
   pollingIntervalSecs?: InputMaybe<Scalars["Int"]["input"]>;
   repoUrl?: InputMaybe<Scalars["String"]["input"]>;
   rootPath?: InputMaybe<Scalars["String"]["input"]>;
+  standaloneFileMode?: InputMaybe<GitSyncStandaloneFileMode>;
   syncDirection?: InputMaybe<GitSyncDirection>;
   triggerMode?: InputMaybe<GitSyncTriggerMode>;
 }
@@ -4448,6 +4508,71 @@ export enum WorkbenchViewFamily {
   DocumentPage = "DocumentPage",
   Graph = "Graph",
   Journal = "Journal",
+}
+
+export enum WorkbookAction {
+  DOWNLOAD = "DOWNLOAD",
+  INSPECT = "INSPECT",
+  INSPECT_FORMULA = "INSPECT_FORMULA",
+}
+
+export enum WorkbookCalculation {
+  IMPORTED = "IMPORTED",
+}
+
+export enum WorkbookDrawingKind {
+  CHART = "CHART",
+  CONTROL = "CONTROL",
+  IMAGE = "IMAGE",
+  SHAPE = "SHAPE",
+  SLICER = "SLICER",
+}
+
+export enum WorkbookHorizontal {
+  CENTER = "CENTER",
+  CENTER_ACROSS = "CENTER_ACROSS",
+  DISTRIBUTED = "DISTRIBUTED",
+  FILL = "FILL",
+  GENERAL = "GENERAL",
+  JUSTIFY = "JUSTIFY",
+  LEFT = "LEFT",
+  RIGHT = "RIGHT",
+}
+
+export interface WorkbookPositionInput {
+  column: Scalars["Int"]["input"];
+  historyId?: InputMaybe<Scalars["String"]["input"]>;
+  revisionId: Scalars["String"]["input"];
+  row: Scalars["Int"]["input"];
+  sheetId: Scalars["String"]["input"];
+}
+
+export enum WorkbookResultOrigin {
+  IMPORTED = "IMPORTED",
+  LITERAL = "LITERAL",
+  MISSING = "MISSING",
+}
+
+export enum WorkbookValueKind {
+  BOOLEAN = "BOOLEAN",
+  EMPTY = "EMPTY",
+  ERROR = "ERROR",
+  NUMBER = "NUMBER",
+  TEXT = "TEXT",
+}
+
+export enum WorkbookVertical {
+  BOTTOM = "BOTTOM",
+  CENTER = "CENTER",
+  DISTRIBUTED = "DISTRIBUTED",
+  JUSTIFY = "JUSTIFY",
+  TOP = "TOP",
+}
+
+export enum WorkbookVisibility {
+  HIDDEN = "HIDDEN",
+  VERY_HIDDEN = "VERY_HIDDEN",
+  VISIBLE = "VISIBLE",
 }
 
 export interface WorkspaceAssistanceOverrideInput {
@@ -4899,8 +5024,19 @@ export interface WorkspaceImportPartManifestInput {
   sizeBytes: Scalars["Int"]["input"];
 }
 
+export enum WorkspaceImportPlacementModeInput {
+  Direct = "Direct",
+  NewSubfolder = "NewSubfolder",
+}
+
 export enum WorkspaceImportSourceFormatInput {
   ObsidianZip = "ObsidianZip",
+  OkfBundle = "OkfBundle",
+}
+
+export enum WorkspaceImportTargetModeInput {
+  ExistingWorkspace = "ExistingWorkspace",
+  NewWorkspace = "NewWorkspace",
 }
 
 export enum WorkspaceInitialContent {
@@ -4957,7 +5093,6 @@ export interface WorkspaceOverviewSettingsInput {
   expectedRevision: Scalars["Int"]["input"];
   folderId?: InputMaybe<Scalars["String"]["input"]>;
   folderIds?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  introduction?: InputMaybe<WorkspaceContentResourceInput>;
   registerPresentation?: InputMaybe<WorkspaceOverviewRegisterPresentationInput>;
 }
 

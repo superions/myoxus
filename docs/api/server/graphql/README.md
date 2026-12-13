@@ -16,9 +16,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 671 |
-| [Input objects](./inputs.md) | 330 |
-| [Enums](./enums.md) | 210 |
+| [Objects](./objects.md) | 685 |
+| [Input objects](./inputs.md) | 333 |
+| [Enums](./enums.md) | 226 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
 | [Scalars](./scalars.md) | 5 |
@@ -568,6 +568,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [DeleteAccount](./objects.md#deleteaccount) | Objects |
 | [DeleteDatabaseCsvMappingTemplateInput](./inputs.md#deletedatabasecsvmappingtemplateinput) | Input objects |
 | [DeleteDatabaseFieldInput](./inputs.md#deletedatabasefieldinput) | Input objects |
+| [DeleteDatabaseRowContentDocumentInput](./inputs.md#deletedatabaserowcontentdocumentinput) | Input objects |
 | [DeleteDatabaseRowInput](./inputs.md#deletedatabaserowinput) | Input objects |
 | [DeleteDatabaseRowReminderInput](./inputs.md#deletedatabaserowreminderinput) | Input objects |
 | [DeleteDatabaseRowTemplateInput](./inputs.md#deletedatabaserowtemplateinput) | Input objects |
@@ -577,6 +578,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [DeleteDocumentPermanentlyStatus](./enums.md#deletedocumentpermanentlystatus) | Enums |
 | [DeleteDocumentsPermanentlyInput](./inputs.md#deletedocumentspermanentlyinput) | Input objects |
 | [DeleteDocumentsPermanentlyPayload](./objects.md#deletedocumentspermanentlypayload) | Objects |
+| [DeleteFolderResult](./objects.md#deletefolderresult) | Objects |
+| [DeleteOverviewDocumentResult](./objects.md#deleteoverviewdocumentresult) | Objects |
 | [DeleteSessionInput](./inputs.md#deletesessioninput) | Input objects |
 | [DetachDatabaseRowContentDocumentInput](./inputs.md#detachdatabaserowcontentdocumentinput) | Input objects |
 | [DisableWorkspaceAutomationInput](./inputs.md#disableworkspaceautomationinput) | Input objects |
@@ -609,6 +612,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [DocumentCustomProperty](./objects.md#documentcustomproperty) | Objects |
 | [DocumentCustomPropertyInput](./inputs.md#documentcustompropertyinput) | Input objects |
 | [DocumentCustomPropertyValueType](./enums.md#documentcustompropertyvaluetype) | Enums |
+| [DocumentEditorKind](./enums.md#documenteditorkind) | Enums |
 | [DocumentFieldCatalogType](./objects.md#documentfieldcatalogtype) | Objects |
 | [DocumentFieldInputDescriptorType](./objects.md#documentfieldinputdescriptortype) | Objects |
 | [DocumentFieldMetadataDescriptorType](./objects.md#documentfieldmetadatadescriptortype) | Objects |
@@ -627,6 +631,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [DocumentGraphTargetState](./enums.md#documentgraphtargetstate) | Enums |
 | [DocumentHistoryCaptureType](./objects.md#documenthistorycapturetype) | Objects |
 | [DocumentHistoryDiffType](./objects.md#documenthistorydifftype) | Objects |
+| [DocumentKind](./enums.md#documentkind) | Enums |
 | [DocumentLinksInput](./inputs.md#documentlinksinput) | Input objects |
 | [DocumentLinksResult](./objects.md#documentlinksresult) | Objects |
 | [DocumentMetadataAudienceType](./objects.md#documentmetadataaudiencetype) | Objects |
@@ -699,13 +704,18 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [GitSyncDirection](./enums.md#gitsyncdirection) | Enums |
 | [GitSyncFileBindingType](./objects.md#gitsyncfilebindingtype) | Objects |
 | [GitSyncFileConflictType](./objects.md#gitsyncfileconflicttype) | Objects |
+| [GitSyncFileDiagnosticKind](./enums.md#gitsyncfilediagnostickind) | Enums |
+| [GitSyncFileDiagnosticType](./objects.md#gitsyncfilediagnostictype) | Objects |
+| [GitSyncOfficeSyncMode](./enums.md#gitsyncofficesyncmode) | Enums |
 | [GitSyncProfileInput](./inputs.md#gitsyncprofileinput) | Input objects |
 | [GitSyncProfileType](./objects.md#gitsyncprofiletype) | Objects |
 | [GitSyncRunSource](./enums.md#gitsyncrunsource) | Enums |
 | [GitSyncRunStatus](./enums.md#gitsyncrunstatus) | Enums |
 | [GitSyncRunType](./objects.md#gitsyncruntype) | Objects |
 | [GitSyncScheduleOccurrence](./objects.md#gitsyncscheduleoccurrence) | Objects |
+| [GitSyncSourceFormat](./enums.md#gitsyncsourceformat) | Enums |
 | [GitSyncSshHostKeyType](./objects.md#gitsyncsshhostkeytype) | Objects |
+| [GitSyncStandaloneFileMode](./enums.md#gitsyncstandalonefilemode) | Enums |
 | [GitSyncStatusType](./objects.md#gitsyncstatustype) | Objects |
 | [GitSyncStorageUsageType](./objects.md#gitsyncstorageusagetype) | Objects |
 | [GitSyncTriggerMode](./enums.md#gitsynctriggermode) | Enums |
@@ -873,6 +883,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [ProjectSetupDocument](./objects.md#projectsetupdocument) | Objects |
 | [ProjectSetupStatus](./enums.md#projectsetupstatus) | Enums |
 | [ProjectStructurePreset](./enums.md#projectstructurepreset) | Enums |
+| [PromoteDatabaseRowContentDocumentInput](./inputs.md#promotedatabaserowcontentdocumentinput) | Input objects |
 | [ProvisioningModeType](./enums.md#provisioningmodetype) | Enums |
 | [PublicDocMode](./enums.md#publicdocmode) | Enums |
 | [PublicUserType](./objects.md#publicusertype) | Objects |
@@ -1117,6 +1128,25 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [WorkbenchToolLayoutInput](./inputs.md#workbenchtoollayoutinput) | Input objects |
 | [WorkbenchToolLayoutType](./objects.md#workbenchtoollayouttype) | Objects |
 | [WorkbenchViewFamily](./enums.md#workbenchviewfamily) | Enums |
+| [WorkbookAction](./enums.md#workbookaction) | Enums |
+| [WorkbookBorder](./objects.md#workbookborder) | Objects |
+| [WorkbookCalculation](./enums.md#workbookcalculation) | Enums |
+| [WorkbookCell](./objects.md#workbookcell) | Objects |
+| [WorkbookCellStyle](./objects.md#workbookcellstyle) | Objects |
+| [WorkbookDrawing](./objects.md#workbookdrawing) | Objects |
+| [WorkbookDrawingKind](./enums.md#workbookdrawingkind) | Enums |
+| [WorkbookFormula](./objects.md#workbookformula) | Objects |
+| [WorkbookHorizontal](./enums.md#workbookhorizontal) | Enums |
+| [WorkbookInfo](./objects.md#workbookinfo) | Objects |
+| [WorkbookLine](./objects.md#workbookline) | Objects |
+| [WorkbookMerge](./objects.md#workbookmerge) | Objects |
+| [WorkbookPositionInput](./inputs.md#workbookpositioninput) | Input objects |
+| [WorkbookResultOrigin](./enums.md#workbookresultorigin) | Enums |
+| [WorkbookSheet](./objects.md#workbooksheet) | Objects |
+| [WorkbookTile](./objects.md#workbooktile) | Objects |
+| [WorkbookValueKind](./enums.md#workbookvaluekind) | Enums |
+| [WorkbookVertical](./enums.md#workbookvertical) | Enums |
+| [WorkbookVisibility](./enums.md#workbookvisibility) | Enums |
 | [WorkspaceAssistanceOverrideInput](./inputs.md#workspaceassistanceoverrideinput) | Input objects |
 | [WorkspaceAssistanceOverrideType](./objects.md#workspaceassistanceoverridetype) | Objects |
 | [WorkspaceAssistantConfirmationInput](./inputs.md#workspaceassistantconfirmationinput) | Input objects |
@@ -1188,8 +1218,10 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [WorkspaceImportDiagnosticType](./objects.md#workspaceimportdiagnostictype) | Objects |
 | [WorkspaceImportPartManifestInput](./inputs.md#workspaceimportpartmanifestinput) | Input objects |
 | [WorkspaceImportPartUploadType](./objects.md#workspaceimportpartuploadtype) | Objects |
+| [WorkspaceImportPlacementModeInput](./enums.md#workspaceimportplacementmodeinput) | Enums |
 | [WorkspaceImportPreviewType](./objects.md#workspaceimportpreviewtype) | Objects |
 | [WorkspaceImportSourceFormatInput](./enums.md#workspaceimportsourceformatinput) | Enums |
+| [WorkspaceImportTargetModeInput](./enums.md#workspaceimporttargetmodeinput) | Enums |
 | [WorkspaceImportTargetPlanType](./objects.md#workspaceimporttargetplantype) | Objects |
 | [WorkspaceImportType](./objects.md#workspaceimporttype) | Objects |
 | [WorkspaceImportUploadType](./objects.md#workspaceimportuploadtype) | Objects |
@@ -1204,6 +1236,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [WorkspaceOverviewFolderSettingsType](./objects.md#workspaceoverviewfoldersettingstype) | Objects |
 | [WorkspaceOverviewFolderType](./objects.md#workspaceoverviewfoldertype) | Objects |
 | [WorkspaceOverviewMetadataLabelsType](./objects.md#workspaceoverviewmetadatalabelstype) | Objects |
+| [WorkspaceOverviewMutationResult](./objects.md#workspaceoverviewmutationresult) | Objects |
 | [WorkspaceOverviewOrderByInput](./inputs.md#workspaceovervieworderbyinput) | Input objects |
 | [WorkspaceOverviewOrderByType](./objects.md#workspaceovervieworderbytype) | Objects |
 | [WorkspaceOverviewPageType](./objects.md#workspaceoverviewpagetype) | Objects |

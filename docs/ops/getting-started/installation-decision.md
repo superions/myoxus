@@ -209,7 +209,7 @@ alongside native packages.
 
 1. Choose CPU, RAM and disk using the [sizing estimates](../deployment/sizing.md).
 2. Set the public DNS name and arrange TLS certificates and renewal.
-3. Provision PostgreSQL 16 with pgvector, Valkey 8+ (container default: Valkey 9; or Redis 8+) and persistent file storage.
+3. Provision PostgreSQL 18 (or 16+) with pgvector, Valkey 8+ (container default: Valkey 9; or Redis 8+) and persistent file storage.
 4. Generate and protect the database and application-encryption secrets.
 5. Select server and frontend versions, and record their immutable digests.
 6. Decide how much data loss and downtime are acceptable. Size backup storage

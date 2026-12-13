@@ -24,6 +24,7 @@ import {
   type DropTargetDropEvent,
   type DropTargetOptions,
   Loading,
+  Tooltip,
   useDraggable,
   useDropTarget,
 } from "@myoxus/ui-facade";
@@ -34,13 +35,13 @@ import {
   type ReactNode,
   useEffect,
   useMemo,
-  useState,
 } from "react";
 
 import { AppSidebarService } from "../../app-sidebar";
 import { DesktopApiService } from "../../desktop-api";
 import { resolveLinkToDoc } from "../../navigation";
 import { iconNameToIcon } from "../../workbench/constants";
+import { WorkbenchService } from "../../workbench/services/workbench";
 import { DesktopStateSynchronizer } from "../../workbench/services/desktop-state-synchronizer";
 import {
   AppTabsHeaderService,
@@ -52,11 +53,8 @@ const TabSupportType = new Set(["collection", "tag", "doc"]);
 const tabCanDrop =
   (tab?: TabStatus): NonNullable<DropTargetOptions<MyoxusDNDData>["canDrop"]> =>
   (ctx) => {
-    if (
-      ctx.source.data.from?.at === "app-header:tabs" &&
-      ctx.source.data.from.tabId !== tab?.id
-    ) {
-      return true;
+    if (ctx.source.data.from?.at === "app-header:tabs") {
+      return ctx.source.data.from.tabId !== tab?.id;
     }
 
     if (
@@ -84,6 +82,8 @@ const WorkbenchView = ({
   dnd?: boolean;
 }) => {
   const tabsHeaderService = useService(AppTabsHeaderService);
+  const t = useI18n();
+  const title = view.title?.trim() || t.Untitled();
 
   const onActivateView = useAsyncCallback(
     async (viewIdx: number) => {
@@ -189,24 +189,32 @@ const WorkbenchView = ({
             <Loading />
           )}
         </AppTabStripViewIcon>
-        {!view.title ? null : (
-          <AppTabStripViewLabel title={view.title}>
-            {view.title}
-          </AppTabStripViewLabel>
+        {!workbench.pinned && (
+          <AppTabStripViewLabel>{title}</AppTabStripViewLabel>
         )}
       </>
     );
-  }, [workbench, view]);
+  }, [workbench, view, title]);
   return (
-    <AppTabStripViewButton
-      data-testid="split-view-label"
-      active={activeViewIndex === viewIdx && tabActive}
-      onContextMenu={onContextMenu}
-      onAuxClick={handleAuxClick}
-      onClick={handleClick}
+    <Tooltip
+      content={title}
+      side="bottom"
+      events={{ hover: true, focus: true, touch: false }}
     >
-      {contentNode}
-    </AppTabStripViewButton>
+      <AppTabStripViewButton
+        aria-label={title}
+        aria-current={
+          activeViewIndex === viewIdx && tabActive ? "page" : undefined
+        }
+        data-testid="split-view-label"
+        active={activeViewIndex === viewIdx && tabActive}
+        onContextMenu={onContextMenu}
+        onAuxClick={handleAuxClick}
+        onClick={handleClick}
+      >
+        {contentNode}
+      </AppTabStripViewButton>
+    </Tooltip>
   );
 };
 
@@ -228,13 +236,31 @@ const WorkbenchTab = ({
   const tabsHeaderService = useService(AppTabsHeaderService);
   const activeViewIndex = workbench.activeViewIndex ?? 0;
 
-  const handleCloseTab = useCatchEventCallback(async () => {
-    await tabsHeaderService.closeTab?.(workbench.id);
-    track.$.appTabsHeader.$.tabAction({
-      control: "xButton",
-      action: "close",
-    });
-  }, [tabsHeaderService, workbench.id]);
+  const handleCloseTab = useCatchEventCallback(
+    async (event: React.MouseEvent<HTMLButtonElement>) => {
+      const button = event.currentTarget;
+      const strip = button.closest('[data-myoxus-ui-role="app-tab-strip"]');
+      const hadFocus = document.activeElement === button;
+      await tabsHeaderService.closeTab?.(workbench.id);
+      // Only replace focus lost with this button. A veto or an editor receiving
+      // focus during the native handoff owns its own focus restoration.
+      if (hadFocus)
+        requestAnimationFrame(() => {
+          if (
+            !button.isConnected &&
+            strip?.isConnected &&
+            document.activeElement === document.body
+          ) {
+            strip.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+          }
+        });
+      track.$.appTabsHeader.$.tabAction({
+        control: "xButton",
+        action: "close",
+      });
+    },
+    [tabsHeaderService, workbench.id],
+  );
 
   const { dropTargetRef, closestEdge } = useDropTarget<MyoxusDNDData>(
     () => ({
@@ -252,10 +278,12 @@ const WorkbenchTab = ({
 
   const { dragRef } = useDraggable<MyoxusDNDData>(() => {
     const urls = workbench.views.map((view) => {
-      const url = new URL(
-        workbench.basename + (view.path?.pathname ?? ""),
-        location.origin,
-      );
+      // Assign the path separately so a root basename never creates a //host URL.
+      const url = new URL(location.href);
+      url.pathname = [workbench.basename, view.path?.pathname ?? ""]
+        .join("/")
+        .replace(/\/{2,}/g, "/");
+      url.hash = view.path?.hash ?? "";
       url.search = view.path?.search ?? "";
       return url.toString();
     });
@@ -273,7 +301,12 @@ const WorkbenchTab = ({
     }
 
     return {
-      canDrag: dnd,
+      canDrag:
+        dnd &&
+        (({ input }) =>
+          !document
+            .elementFromPoint(input.clientX, input.clientY)
+            ?.closest('[data-myoxus-ui-role="app-tab-strip-close-slot"]')),
       data: {
         from: {
           at: "app-header:tabs",
@@ -327,37 +360,26 @@ const WorkbenchTab = ({
             </Fragment>
           );
         })}
-        <AppTabStripCloseSlot>
-          {tabsLength > 1 && !workbench.pinned ? (
+        {tabsLength > 1 && !workbench.pinned && (
+          <AppTabStripCloseSlot>
             <AppTabStripCloseButton
               data-testid="close-tab-button"
-              aria-label={t["com.myoxus.workbench.split-view-menu.close"]()}
+              aria-label={[
+                t["com.myoxus.multi-tab.close"](),
+                ...workbench.views.map(
+                  (view) => view.title?.trim() || t.Untitled(),
+                ),
+              ].join(" · ")}
               onClick={handleCloseTab}
             >
               <CloseIcon />
             </AppTabStripCloseButton>
-          ) : null}
-        </AppTabStripCloseSlot>
+          </AppTabStripCloseSlot>
+        )}
       </AppTabStripTab>
       <AppTabStripDropIndicator edge={closestEdge} />
     </AppTabStripTabSlot>
   );
-};
-
-const useIsFullScreen = () => {
-  const desktopApi = useServiceOptional(DesktopApiService);
-  const [fullScreen, setFullScreen] = useState(false);
-
-  useEffect(() => {
-    desktopApi?.handler.ui
-      .isFullScreen()
-      .then((value) => setFullScreen(value ?? false))
-      .then(() => {
-        desktopApi?.events.ui.onFullScreen(setFullScreen);
-      })
-      .catch(console.error);
-  }, [desktopApi?.events.ui, desktopApi?.handler.ui]);
-  return fullScreen;
 };
 
 export const AppTabsHeader = ({
@@ -375,13 +397,14 @@ export const AppTabsHeader = ({
   const appSidebarService = useService(AppSidebarService).sidebar;
   const sidebarWidth = useLiveData(appSidebarService.width$);
   const sidebarOpen = useLiveData(appSidebarService.open$);
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
+  const toolsOpen = useLiveData(workbench?.contextPanelOpen$);
   const sidebarResizing = useLiveData(appSidebarService.resizing$);
 
   const isMacosDesktop = BUILD_CONFIG.isElectron && environment.isMacOs;
   const isWindowsDesktop = BUILD_CONFIG.isElectron && environment.isWindows;
-  const fullScreen = useIsFullScreen();
-
   const desktopApi = useService(DesktopApiService);
+  const fullScreen = useLiveData(desktopApi.fullscreen$);
 
   const tabsHeaderService = useService(AppTabsHeaderService);
   const tabs = useLiveData(tabsHeaderService.tabsStatus$);
@@ -477,9 +500,9 @@ export const AppTabsHeader = ({
       () => ({
         onDrop,
         dropEffect: "move",
-        canDrop: tabCanDrop(),
+        canDrop: mode === "app" ? tabCanDrop(tabs.at(-1)) : false,
       }),
-      [onDrop],
+      [mode, tabs, onDrop],
     );
 
   return (
@@ -538,7 +561,9 @@ export const AppTabsHeader = ({
       </AppTabStripSpacer>
       <AppTabStripActionButton
         onClick={onToggleRightSidebar}
-        tooltip={t["com.myoxus.keyboardShortcuts.expandOrCollapseSidebar"]()}
+        aria-expanded={toolsOpen}
+        disabled={!workbench}
+        tooltip={t["com.myoxus.workbench.contextPanel.title"]()}
       >
         <RightSidebarIcon />
       </AppTabStripActionButton>

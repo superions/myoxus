@@ -89,6 +89,19 @@ async function waitForNativeSourceSync(page: Page, docId: string) {
   }, docId);
 }
 
+async function clickTemplatesSidebarLink(page: Page, workspaceId: string) {
+  const libraryToggle = page
+    .getByTestId("sidebar-library-section")
+    .locator('[data-myoxus-ui-role="sidebar-nav-section-heading"]')
+    .getByRole("button");
+  if ((await libraryToggle.getAttribute("aria-expanded")) !== "true") {
+    await libraryToggle.click();
+  }
+  const templatesLink = page.locator(`a[href$="/${workspaceId}/templates"]`);
+  await expect(templatesLink).toBeVisible();
+  await templatesLink.click();
+}
+
 let workspaceId = "";
 let originalLocale: string | null | undefined;
 const guideSlugs = [
@@ -98,6 +111,8 @@ const guideSlugs = [
   "meeting-templates-myoxus",
   "databases-guide-myoxus",
 ];
+const defaultMeetingSlug = "meeting-agenda";
+const defaultSlugs = [...guideSlugs, defaultMeetingSlug];
 type DefaultPolicy = {
   templateId: string;
   applyToNewWorkspaces: boolean;
@@ -134,9 +149,9 @@ test.describe("Custom template lifecycle", () => {
       `{admin{templateCatalog(status:Active,take:200){id slug} templateDefaultPolicies{templateId applyToNewWorkspaces selectionMode provisioningMode}}}`,
     );
     const ids = defaults.admin.templateCatalog
-      .filter((entry) => guideSlugs.includes(entry.slug))
+      .filter((entry) => defaultSlugs.includes(entry.slug))
       .map((entry) => entry.id);
-    expect(ids).toHaveLength(5);
+    expect(ids).toHaveLength(defaultSlugs.length);
     changedDefaults = defaults.admin.templateDefaultPolicies.filter(
       (policy) =>
         ids.includes(policy.templateId) && !policy.applyToNewWorkspaces,
@@ -149,9 +164,13 @@ test.describe("Custom template lifecycle", () => {
         `mutation($input:SetTemplateDefaultPolicyInput!){admin{setTemplateDefaultPolicy(input:$input)}}`,
         { input: { ...policy, applyToNewWorkspaces: true } },
       );
-    const ownerUnit = (await fetchOrganizationUnits(request)).find(
-      (unit) => unit.parentUnitId === null,
+    const rootUnits = (await fetchOrganizationUnits(request)).filter(
+      (unit) => unit.parentUnitId === null && unit.status === "Active",
     );
+    const ownerUnit =
+      rootUnits.find((unit) => unit.slug === "myoxus-organisation") ??
+      rootUnits.find((unit) => unit.memberCount > 0) ??
+      rootUnits[0];
     if (ownerUnit) {
       const created = await gqlRequest<{
         createWorkspaceInOrganizationUnit: { id: string; initialized: boolean };
@@ -251,7 +270,7 @@ test.describe("Custom template lifecycle", () => {
       .poll(
         async () => {
           const current = (await inventory()).admin;
-          return [...slugs, "agile-standup"].every((slug) => {
+          return [...slugs, defaultMeetingSlug].every((slug) => {
             const entry = current.templateCatalog.find(
               (entry) => entry.slug === slug,
             );
@@ -284,23 +303,23 @@ test.describe("Custom template lifecycle", () => {
       await expect(
         page.getByTestId(`template-catalog-row-document:${guide.id}`),
       ).toHaveCount(0);
-    const dailyTemplateId = current.templateCatalog.find(
-      (entry) => entry.slug === "agile-standup",
+    const meetingTemplateId = current.templateCatalog.find(
+      (entry) => entry.slug === defaultMeetingSlug,
     )?.id;
-    const dailyDocId = current.workspaceTemplateInstances.find(
-      (instance) => instance.templateId === dailyTemplateId,
+    const meetingDocId = current.workspaceTemplateInstances.find(
+      (instance) => instance.templateId === meetingTemplateId,
     )?.workspaceDocId;
     // Catalog metadata can replace the native source title after first render.
-    const daily = page
+    const meeting = page
       .locator('[data-testid^="template-catalog-row-"]')
-      .filter({ has: page.locator(`a[href$="/${dailyDocId}"]`) });
-    await expect(daily).toHaveCount(1);
-    const sourceHref = await daily.getByRole("link").getAttribute("href");
-    expect(sourceHref).toBe(`/workspace/${workspaceId}/${dailyDocId}`);
+      .filter({ has: page.locator(`a[href$="/${meetingDocId}"]`) });
+    await expect(meeting).toHaveCount(1);
+    const sourceHref = await meeting.getByRole("link").getAttribute("href");
+    expect(sourceHref).toBe(`/workspace/${workspaceId}/${meetingDocId}`);
     expect(sourceHref).toMatch(/^\/workspace\/[^/]+\/[^/]+$/);
-    await daily.getByRole("link").click();
+    await meeting.getByRole("link").click();
     const sourceId = new URL(page.url()).pathname.split("/").at(-1)!;
-    expect(sourceId).toBe(dailyDocId);
+    expect(sourceId).toBe(meetingDocId);
     const sourceEditor = page.getByTestId(`editor-${sourceId}`);
     const sourceContent = sourceEditor.locator("[data-page-body]");
     await expect(
@@ -314,7 +333,7 @@ test.describe("Custom template lifecycle", () => {
     ).toHaveCount(0);
     const sourceBody = await sourceContent.innerText();
     await page.goto(`${frontend}/workspace/${workspaceId}/templates`);
-    await daily.getByRole("button", { name: "Use", exact: true }).click();
+    await meeting.getByRole("button", { name: "Use", exact: true }).click();
     await page.waitForURL((url) => !url.pathname.endsWith("/templates"));
     const workingId = new URL(page.url()).pathname.split("/").at(-1)!;
     expect(workingId).not.toBe(sourceId);
@@ -361,7 +380,7 @@ test.describe("Custom template lifecycle", () => {
     await page.goto(`${frontend}/workspace/${workspaceId}/all`);
     await waitForWorkspaceReady(page, { allDocs: true });
 
-    await page.locator(`a[href$="/${workspaceId}/templates"]`).click();
+    await clickTemplatesSidebarLink(page, workspaceId);
     await page.getByTestId("template-catalog-create").click();
     await page.waitForURL(
       (url) => !url.pathname.endsWith(`/${workspaceId}/templates`),
@@ -385,7 +404,7 @@ test.describe("Custom template lifecycle", () => {
       timeout: 20_000,
     });
 
-    await page.locator(`a[href$="/${workspaceId}/templates"]`).click();
+    await clickTemplatesSidebarLink(page, workspaceId);
     const sourceRow = page.getByTestId(
       `template-catalog-row-document:${sourceDocId}`,
     );
@@ -397,7 +416,7 @@ test.describe("Custom template lifecycle", () => {
         origin: "custom",
       });
 
-    await page.locator(`a[href$="/${workspaceId}/all"]`).click();
+    await page.getByTestId("all-docs-sidebar-filter-all").click();
     await waitForWorkspaceReady(page, { allDocs: true });
     await expect(page.locator(`a[href$="/${sourceDocId}"]`)).toHaveCount(0);
 
@@ -427,7 +446,7 @@ test.describe("Custom template lifecycle", () => {
       .poll(() => readTemplateState(page, workspaceId, targetDocId))
       .toBeNull();
 
-    await page.locator(`a[href$="/${workspaceId}/templates"]`).click();
+    await clickTemplatesSidebarLink(page, workspaceId);
     await sourceRow.getByRole("link").click();
     const changedSourceTitle = `${sourceTitle} changed`;
     await page.locator("[data-page-title]").first().click();
@@ -473,7 +492,7 @@ test.describe("Custom template lifecycle", () => {
     await expect(page.locator("[data-page-title]").first()).toHaveText(
       changedSourceTitle,
     );
-    await page.locator(`a[href$="/${workspaceId}/all"]`).click();
+    await page.getByTestId("all-docs-sidebar-filter-all").click();
     await waitForWorkspaceReady(page, { allDocs: true });
     await expect(page.locator(`a[href$="/${sourceDocId}"]`)).toHaveCount(0);
     await expect(page.locator(`a[href$="/${targetDocId}"]`)).toHaveCount(1);
@@ -501,12 +520,16 @@ test.describe("Custom template lifecycle", () => {
     const body = page.locator("[data-page-body] [data-page-text]").first();
     await body.click();
     await page.keyboard.insertText("Project ");
+    await expect(body).toHaveText("Project ");
     await page.keyboard.press(
       `${process.platform === "darwin" ? "Meta" : "Control"}+a`,
     );
     await page
       .getByTestId("selection-toolbar")
-      .getByRole("button", { name: "Document fields", exact: true })
+      .getByTestId("selection-more")
+      .click();
+    await page
+      .getByRole("menuitem", { name: "Document fields", exact: true })
       .click();
     const picker = page.getByTestId("template-variable-menu");
     await picker.getByRole("textbox").fill("input.project_name");
@@ -646,10 +669,14 @@ test.describe("Custom template lifecycle", () => {
     const paragraph = page.locator("[data-page-body] [data-page-text]").first();
     await paragraph.click();
     await page.keyboard.insertText("Body");
+    await expect(paragraph).toHaveText("Body");
     await page.keyboard.press(`${modifier}+a`);
     await page
       .getByTestId("selection-toolbar")
-      .getByRole("button", { name: /^(Document fields|Dokumentfelder)$/ })
+      .getByTestId("selection-more")
+      .click();
+    await page
+      .getByRole("menuitem", { name: /^(Document fields|Dokumentfelder)$/ })
       .click();
     const paragraphCount = await page
       .locator("[data-page-body] [data-page-text]")
@@ -949,7 +976,7 @@ test.describe("Custom template lifecycle", () => {
     expect(await readTemplateState(page, workspaceId, sourceDocId)).toEqual(
       before,
     );
-    await page.locator(`a[href$="/${workspaceId}/templates"]`).click();
+    await clickTemplatesSidebarLink(page, workspaceId);
     const row = page.getByTestId(
       `template-catalog-row-document:${sourceDocId}`,
     );

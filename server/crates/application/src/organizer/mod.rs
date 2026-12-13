@@ -34,14 +34,19 @@ use myoxus_domain::workspace_content_operation::{
   WorkspaceContentIdMapping, WorkspaceContentResourceKind, WorkspaceContentResourceRef,
 };
 
-use self::order_key::{OrderKeyError, generate_order_key_between, is_valid_order_key, validate_order_key};
+use self::order_key::{
+  OrderKeyError, generate_base_key_between, generate_order_key_between, is_valid_order_key, validate_order_key,
+};
 
 pub use self::reindex::{OrganizerReindexGroup, OrganizerReindexPlan, OrganizerReindexRowChange};
 pub use self::repair::{
   OrganizerDuplicateClassification, OrganizerDuplicateEntry, OrganizerDuplicateEntryAction, OrganizerDuplicateGroup,
   OrganizerDuplicateRepairPlan, OrganizerDuplicateRepairSelection, OrganizerDuplicateResolution,
 };
-pub use self::retirement::{OrganizerDocumentLinkRemoval, remove_document_links};
+pub use self::retirement::{
+  OrganizerDocumentLinkRemoval, OrganizerOverviewReconciliation, list_live_folder_ids, list_organizer_doc_targets,
+  reconcile_organizer_overview_projections, remove_document_links,
+};
 
 /// Stable error code emitted when CRDT ingress rejects a newly introduced duplicate link.
 pub const ORGANIZER_DUPLICATE_INGRESS_CODE: &str = "ORGANIZER_DUPLICATE_RESOURCE";
@@ -985,8 +990,21 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
 
   #[tracing::instrument(skip(self), fields(%workspace_id))]
   pub async fn snapshot(&self, workspace_id: Uuid) -> Result<OrganizerSnapshot, OrganizerError> {
-    let document = self.load_document(workspace_id).await?;
-    document.snapshot(workspace_id).inspect_err(|error| {
+    let (snapshot, _) = self.snapshot_with_payload(workspace_id).await?;
+    Ok(snapshot)
+  }
+
+  /// Load and validate the Organizer snapshot alongside its raw Yjs payload so
+  /// callers (e.g. Git Sync planning) can project deterministic deltas without
+  /// issuing a second document read.
+  #[tracing::instrument(skip(self), fields(%workspace_id))]
+  pub async fn snapshot_with_payload(
+    &self,
+    workspace_id: Uuid,
+  ) -> Result<(OrganizerSnapshot, Vec<u8>), OrganizerError> {
+    let payload = self.port.load_organizer_document(workspace_id).await?;
+    let document = OrganizerDocument::decode(payload.clone())?;
+    let snapshot = document.snapshot(workspace_id).inspect_err(|error| {
       tracing::warn!(
         %workspace_id,
         revision = %document.revision,
@@ -995,7 +1013,8 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
         diagnostic = %error.diagnostic_summary(workspace_id),
         "organizer.snapshot.validation_failed"
       );
-    })
+    })?;
+    Ok((snapshot, payload))
   }
 
   /// Tolerant read projection for overview displays. Preserves valid folders
@@ -1727,6 +1746,22 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
     let update = document.delete_rows(&deleted_ids);
     self.port.persist_organizer_update(workspace_id, update).await?;
     Ok(deleted_ids)
+  }
+
+  /// Atomically tombstone `folder_id` and its entire Organizer subtree in one
+  /// Yjs transaction, soft-delete any bound `doc_kind = 'overview'` documents
+  /// (`folder_deleted_at = now()`, `docs.deleted_at = now()`), and remove
+  /// orphaned `overview_settings.folders.<id>` presentation entries.
+  pub async fn delete_folder_with_cascade(
+    &self,
+    workspace_id: Uuid,
+    folder_id: &str,
+    actor_id: Uuid,
+    overview_store: &dyn crate::workspace_overview::WorkspaceOverviewStore,
+  ) -> Result<crate::workspace_overview::FolderDeleteCascadeResult, OrganizerError> {
+    overview_store
+      .delete_folder_with_cascade_atomic(workspace_id, folder_id, actor_id)
+      .await
   }
 
   #[tracing::instrument(skip(self, request), fields(%workspace_id, entry_id = %request.id, parent_id = %request.parent_id, link_type = request.link_type.as_str()))]
@@ -2541,6 +2576,30 @@ impl OrganizerDocument {
     Ok(())
   }
 
+  /// Deterministic append key without random jitter, used by Git Sync so
+  /// planning-time and commit-time projections produce identical Organizer
+  /// updates and revisions.
+  fn resolve_deterministic_append_index(
+    &self,
+    parent_id: Option<&str>,
+    ignored_id: Option<&str>,
+  ) -> Result<String, OrganizerError> {
+    let mut max_index: Option<&str> = None;
+    for row in self
+      .rows
+      .iter()
+      .filter(|row| row.parent_id.as_deref() == parent_id && Some(row.id.as_str()) != ignored_id)
+    {
+      if !is_valid_order_key(&row.index) {
+        return Err(OrganizerError::ReindexRequired);
+      }
+      if max_index.is_none_or(|current| row.index.as_str() > current) {
+        max_index = Some(row.index.as_str());
+      }
+    }
+    Ok(generate_base_key_between(max_index, None)?)
+  }
+
   /// New top-level placements belong to the destination's structural root,
   /// whether they come from Copy, Move or normal folder creation.
   fn workspace_root_id(&self) -> Option<String> {
@@ -2780,6 +2839,11 @@ impl OrganizerDocument {
         row.insert(&mut txn, "type", record.row_type.clone());
         row.insert(&mut txn, "index", record.index.clone());
         insert_optional_uuid(&row, &mut txn, "targetWorkspaceId", record.target_workspace_id);
+        if record.row_type != "folder" {
+          // Non-folder rows (e.g. Extract `workspace` placeholders) must never
+          // retain a stale read-only `overviewDocId` projection.
+          row.remove(&mut txn, "overviewDocId");
+        }
       }
       for (id, row) in deleted_rows {
         tombstone_organizer_row(&row, &mut txn, id);
@@ -2967,10 +3031,634 @@ fn tombstone_organizer_row(row: &MapRef, txn: &mut TransactionMut, id: &str) {
   // Browser ORM observers key rows by `id`, including tombstones. Both normal
   // deletion and Move must retain it to withdraw subscribed source rows.
   row.insert(txn, "id", id);
-  for field in ["parentId", "data", "type", "index", "targetWorkspaceId"] {
+  for field in [
+    "parentId",
+    "data",
+    "type",
+    "index",
+    "targetWorkspaceId",
+    "overviewDocId",
+  ] {
     row.remove(txn, field);
   }
   row.insert(txn, DELETED_FLAG, true);
+}
+
+/// Folder to create during a batched workspace/OKF bundle import.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportOrganizerFolderSpec {
+  pub id: String,
+  pub parent_id: Option<String>,
+  pub name: String,
+  pub overview_doc_external_id: Option<String>,
+}
+
+/// Document link to create during a batched workspace/OKF bundle import.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportOrganizerDocLinkSpec {
+  pub entry_id: String,
+  pub folder_id: String,
+  pub doc_external_id: String,
+}
+
+/// Batched Organizer placement input for Mode (a) existing-workspace and Mode (c)
+/// new-workspace OKF bundle imports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportOrganizerPlacementInput {
+  pub target_folder_id: Option<String>,
+  pub folders: Vec<ImportOrganizerFolderSpec>,
+  pub links: Vec<ImportOrganizerDocLinkSpec>,
+  /// Optional `(existing_folder_id, overview_doc_external_id)` bound when
+  /// importing directly into an existing folder without an existing overview.
+  pub existing_folder_overview: Option<(String, String)>,
+}
+
+/// Compute **one single batched Yjs update** placing all imported folders,
+/// document links, and read-only folder `overviewDocId` projections on top of
+/// the current Organizer document state (`payload`, empty when initializing a
+/// fresh Organizer doc).
+pub fn project_import_placement(
+  payload: &[u8],
+  workspace_id: Uuid,
+  input: &ImportOrganizerPlacementInput,
+) -> Result<Vec<u8>, OrganizerError> {
+  if input.folders.is_empty() && input.links.is_empty() && input.existing_folder_overview.is_none() {
+    if let Some(target_folder_id) = input.target_folder_id.as_deref() {
+      let document = OrganizerDocument::decode(payload.to_vec())?;
+      document.validate(workspace_id)?;
+      document.assert_folder(target_folder_id)?;
+    }
+    return Ok(Vec::new());
+  }
+
+  let mut document = OrganizerDocument::decode(payload.to_vec())?;
+  if !payload.is_empty() {
+    document.validate(workspace_id)?;
+  }
+  if let Some(target_folder_id) = input.target_folder_id.as_deref() {
+    document.assert_folder(target_folder_id)?;
+  }
+  if let Some((existing_folder_id, _)) = &input.existing_folder_overview {
+    document.assert_folder(existing_folder_id)?;
+  }
+
+  let before = document.doc.transact().state_vector();
+  let default_parent = input.target_folder_id.clone().or_else(|| document.workspace_root_id());
+
+  let mut new_rows: Vec<(OrganizerRow, Option<String>)> = Vec::with_capacity(input.folders.len() + input.links.len());
+
+  for folder in &input.folders {
+    validate_folder_name(&folder.name)?;
+    if document.rows.iter().any(|row| row.id == folder.id) {
+      return Err(OrganizerError::duplicate_resource(
+        workspace_id,
+        None,
+        None,
+        None,
+        vec![folder.id.clone()],
+      ));
+    }
+    let parent_id = folder.parent_id.clone().or_else(|| default_parent.clone());
+    if let Some(parent_id) = parent_id.as_deref() {
+      document.assert_folder(parent_id)?;
+    }
+    let index = document.resolve_placement_index(parent_id.as_deref(), None, None)?;
+    let row = OrganizerRow {
+      id: folder.id.clone(),
+      parent_id,
+      data: folder.name.clone(),
+      row_type: "folder".to_string(),
+      index,
+      target_workspace_id: None,
+    };
+    document.rows.push(row.clone());
+    new_rows.push((row, folder.overview_doc_external_id.clone()));
+  }
+
+  for link in &input.links {
+    validate_link_target(OrganizerLinkType::Doc, &link.doc_external_id, None)?;
+    if document.rows.iter().any(|row| row.id == link.entry_id) {
+      return Err(OrganizerError::duplicate_resource(
+        workspace_id,
+        Some(OrganizerLinkType::Doc),
+        Some(workspace_id),
+        Some(link.doc_external_id.clone()),
+        vec![link.entry_id.clone()],
+      ));
+    }
+    document.assert_folder(&link.folder_id)?;
+    let index = document.resolve_placement_index(Some(&link.folder_id), None, None)?;
+    let row = OrganizerRow {
+      id: link.entry_id.clone(),
+      parent_id: Some(link.folder_id.clone()),
+      data: link.doc_external_id.clone(),
+      row_type: OrganizerLinkType::Doc.as_str().to_string(),
+      index,
+      target_workspace_id: None,
+    };
+    document.assert_unique_link(&row, None, workspace_id)?;
+    document.rows.push(row.clone());
+    new_rows.push((row, None));
+  }
+
+  let index_map = document.doc.get_or_insert_map(FOLDER_INDEX_MAP);
+  let row_maps = new_rows
+    .iter()
+    .map(|(record, overview_ext_id)| {
+      (
+        record,
+        overview_ext_id.as_deref(),
+        document.doc.get_or_insert_map(record.id.as_str()),
+      )
+    })
+    .collect::<Vec<_>>();
+  let existing_folder_map = input
+    .existing_folder_overview
+    .as_ref()
+    .map(|(folder_id, overview_ext_id)| {
+      (
+        document.doc.get_or_insert_map(folder_id.as_str()),
+        overview_ext_id.as_str(),
+      )
+    });
+
+  {
+    let mut txn = document.doc.transact_mut();
+    for (record, overview_ext_id, row) in &row_maps {
+      row.remove(&mut txn, DELETED_FLAG);
+      row.insert(&mut txn, "id", record.id.clone());
+      insert_optional_string(row, &mut txn, "parentId", record.parent_id.clone());
+      row.insert(&mut txn, "data", record.data.clone());
+      row.insert(&mut txn, "type", record.row_type.clone());
+      row.insert(&mut txn, "index", record.index.clone());
+      insert_optional_uuid(row, &mut txn, "targetWorkspaceId", record.target_workspace_id);
+      if let Some(overview_ext_id) = overview_ext_id.filter(|id| !id.is_empty()) {
+        row.insert(&mut txn, "overviewDocId", overview_ext_id.to_string());
+      }
+      index_map.insert(&mut txn, DELETED_FLAG, true);
+      index_map.insert(&mut txn, record.id.clone(), true);
+    }
+    if let Some((folder_map, overview_ext_id)) = &existing_folder_map
+      && !overview_ext_id.is_empty()
+    {
+      folder_map.insert(&mut txn, "overviewDocId", (*overview_ext_id).to_string());
+    }
+  }
+
+  document.validate(workspace_id)?;
+  Ok(document.doc.transact().encode_state_as_update_v1(&before))
+}
+
+/// Deterministic batched Yjs update and post-plan snapshot computed from a
+/// [`crate::git_sync::hierarchy::PreparedOrganizerPlan`].
+#[derive(Debug, Clone)]
+pub struct GitSyncOrganizerDelta {
+  /// Single idempotent Yjs v1 update ready to append to `db$<ws>$folders`.
+  /// Empty when the locked Organizer state already satisfies the plan.
+  pub update: Vec<u8>,
+  /// Validated post-mutation Organizer snapshot (with exact post-update revision).
+  pub snapshot: OrganizerSnapshot,
+  /// Actual count of folders created or pruned by this delta.
+  pub folders_synced: i32,
+}
+
+fn deterministic_git_sync_client_id(
+  workspace_id: Uuid,
+  plan: &crate::git_sync::hierarchy::PreparedOrganizerPlan,
+  existing_state_vector: &StateVector,
+) -> yrs::block::ClientID {
+  const MASK_53: u64 = (1u64 << 53) - 1;
+  let mut hasher = Sha256::new();
+  hasher.update(b"myoxus:git-sync:organizer:v1:");
+  hasher.update(workspace_id.as_bytes());
+  hasher.update(b":");
+  hasher.update(plan.expected_organizer_revision.as_bytes());
+  for create in &plan.folder_creates {
+    hasher.update(b"\n+F:");
+    hasher.update(create.folder_id.as_bytes());
+    hasher.update(b":");
+    hasher.update(create.parent_folder_id.as_deref().unwrap_or("").as_bytes());
+    hasher.update(b":");
+    hasher.update(create.name.as_bytes());
+  }
+  for mutation in &plan.doc_link_mutations {
+    match mutation {
+      crate::git_sync::hierarchy::PreparedOrganizerDocLinkMutation::Create {
+        entry_id,
+        external_id,
+        parent_folder_id,
+        ..
+      } => {
+        hasher.update(b"\n+L:");
+        hasher.update(entry_id.as_bytes());
+        hasher.update(b":");
+        hasher.update(external_id.as_bytes());
+        hasher.update(b":");
+        hasher.update(parent_folder_id.as_bytes());
+      }
+      crate::git_sync::hierarchy::PreparedOrganizerDocLinkMutation::Move {
+        existing_entry_id,
+        external_id,
+        target_parent_folder_id,
+        ..
+      } => {
+        hasher.update(b"\n~L:");
+        hasher.update(existing_entry_id.as_bytes());
+        hasher.update(b":");
+        hasher.update(external_id.as_bytes());
+        hasher.update(b":");
+        hasher.update(target_parent_folder_id.as_bytes());
+      }
+      crate::git_sync::hierarchy::PreparedOrganizerDocLinkMutation::Delete { external_id, .. } => {
+        hasher.update(b"\n-L:");
+        hasher.update(external_id.as_bytes());
+      }
+    }
+  }
+  for delete in &plan.folder_deletes {
+    hasher.update(b"\n-F:");
+    hasher.update(delete.folder_id.as_bytes());
+  }
+  let digest = hasher.finalize();
+  let mut raw = u64::from_le_bytes(digest[..8].try_into().expect("sha256 has >= 8 bytes")) & MASK_53;
+  if raw == 0 {
+    raw = 1;
+  }
+  let mut client_id = yrs::block::ClientID::new(raw);
+  while existing_state_vector.contains_client(&client_id) {
+    raw = raw.wrapping_add(1) & MASK_53;
+    if raw == 0 {
+      raw = 1;
+    }
+    client_id = yrs::block::ClientID::new(raw);
+  }
+  client_id
+}
+
+/// Pure, deterministic sync batch-delta helper encoding one idempotent Yjs
+/// update for `db$<workspace_id>$folders` from a locked Organizer payload and
+/// [`crate::git_sync::hierarchy::PreparedOrganizerPlan`].
+///
+/// Reuses the batched encoding and validation contract of
+/// [`project_import_placement`] while tolerating non-conflicting concurrent
+/// Organizer edits (skipping folder prunes that concurrently acquired children
+/// and failing closed when a required parent folder disappeared).
+pub fn project_git_sync_organizer_plan(
+  payload: &[u8],
+  workspace_id: Uuid,
+  plan: &crate::git_sync::hierarchy::PreparedOrganizerPlan,
+) -> Result<GitSyncOrganizerDelta, OrganizerError> {
+  plan.validate().map_err(|_| OrganizerError::InvalidTarget)?;
+
+  // Inspect existing state vector first so our deterministic client_id never
+  // collides with any existing clock in the collaborative Yjs document.
+  let (probe_doc, initial_revision) = decode_yjs_document(payload)?;
+  let before_sv = probe_doc.transact().state_vector();
+  drop(probe_doc);
+
+  let client_id = deterministic_git_sync_client_id(workspace_id, plan, &before_sv);
+  let doc = Doc::with_options(yrs::Options {
+    client_id,
+    ..yrs::Options::default()
+  });
+  if !payload.is_empty() {
+    let update = Update::decode_v1(payload).map_err(|_| OrganizerError::Decode)?;
+    doc
+      .transact_mut()
+      .apply_update(update)
+      .map_err(|_| OrganizerError::Decode)?;
+  }
+  let rows = decode_rows(&doc)?;
+  let mut document = OrganizerDocument {
+    doc,
+    rows,
+    revision: initial_revision,
+    source: payload.to_vec(),
+  };
+  if !payload.is_empty() {
+    document.validate(workspace_id)?;
+  }
+  if plan.is_empty() {
+    let snapshot = document.snapshot(workspace_id)?;
+    return Ok(GitSyncOrganizerDelta {
+      update: Vec::new(),
+      snapshot,
+      folders_synced: 0,
+    });
+  }
+
+  let before = document.doc.transact().state_vector();
+  let default_parent = document.workspace_root_id();
+  let mut upsert_rows: Vec<OrganizerRow> = Vec::new();
+  let mut delete_row_ids: Vec<String> = Vec::new();
+  let mut folders_created = 0i32;
+  let mut folders_deleted = 0i32;
+
+  // 1. Folder creates (parent-before-child).
+  for create in &plan.folder_creates {
+    validate_folder_name(&create.name)?;
+    let effective_parent = create.parent_folder_id.clone().or_else(|| default_parent.clone());
+    if let Some(existing) = document.rows.iter().find(|row| row.id == create.folder_id) {
+      if existing.is_folder() && existing.parent_id == effective_parent {
+        continue;
+      }
+      return Err(OrganizerError::duplicate_resource(
+        workspace_id,
+        None,
+        None,
+        None,
+        vec![create.folder_id.clone()],
+      ));
+    }
+    if let Some(parent_id) = effective_parent.as_deref() {
+      document.assert_folder(parent_id)?;
+    }
+    let create_name_lower = create.name.to_lowercase();
+    let create_slug = crate::git_sync::export::title_to_slug(&create.name);
+    if let Some(sibling_collision) = document.rows.iter().find(|row| {
+      row.is_folder()
+        && row.id != create.folder_id
+        && row.parent_id == effective_parent
+        && (row.data.to_lowercase() == create_name_lower
+          || crate::git_sync::export::title_to_slug(&row.data) == create_slug)
+    }) {
+      return Err(OrganizerError::duplicate_resource(
+        workspace_id,
+        None,
+        None,
+        None,
+        vec![sibling_collision.id.clone(), create.folder_id.clone()],
+      ));
+    }
+    let index = document.resolve_deterministic_append_index(effective_parent.as_deref(), None)?;
+    let row = OrganizerRow {
+      id: create.folder_id.clone(),
+      parent_id: effective_parent,
+      data: create.name.clone(),
+      row_type: "folder".to_string(),
+      index,
+      target_workspace_id: None,
+    };
+    document.rows.push(row.clone());
+    upsert_rows.push(row);
+    folders_created += 1;
+  }
+
+  // 2. Document link creates, reparents, and removals.
+  for mutation in &plan.doc_link_mutations {
+    match mutation {
+      crate::git_sync::hierarchy::PreparedOrganizerDocLinkMutation::Create {
+        entry_id,
+        external_id,
+        parent_folder_id,
+        ..
+      } => {
+        validate_link_target(OrganizerLinkType::Doc, external_id, None)?;
+        document.assert_folder(parent_folder_id)?;
+        let existing_pos = document.rows.iter().position(|row| {
+          !row.is_folder()
+            && row.link_type().ok() == Some(OrganizerLinkType::Doc)
+            && row.effective_target_workspace_id(workspace_id) == workspace_id
+            && row.data == *external_id
+        });
+        if let Some(pos) = existing_pos {
+          if document.rows[pos].parent_id.as_deref() == Some(parent_folder_id.as_str()) {
+            continue;
+          }
+          let existing_id = document.rows[pos].id.clone();
+          let index = document.resolve_deterministic_append_index(Some(parent_folder_id), Some(&existing_id))?;
+          document.rows[pos].parent_id = Some(parent_folder_id.clone());
+          document.rows[pos].index = index;
+          let updated = document.rows[pos].clone();
+          upsert_rows.retain(|row| row.id != updated.id);
+          upsert_rows.push(updated);
+          continue;
+        }
+        if document.rows.iter().any(|row| row.id == *entry_id) {
+          return Err(OrganizerError::duplicate_resource(
+            workspace_id,
+            Some(OrganizerLinkType::Doc),
+            Some(workspace_id),
+            Some(external_id.clone()),
+            vec![entry_id.clone()],
+          ));
+        }
+        let index = document.resolve_deterministic_append_index(Some(parent_folder_id), None)?;
+        let row = OrganizerRow {
+          id: entry_id.clone(),
+          parent_id: Some(parent_folder_id.clone()),
+          data: external_id.clone(),
+          row_type: OrganizerLinkType::Doc.as_str().to_string(),
+          index,
+          target_workspace_id: None,
+        };
+        document.assert_unique_link(&row, None, workspace_id)?;
+        document.rows.push(row.clone());
+        upsert_rows.push(row);
+      }
+      crate::git_sync::hierarchy::PreparedOrganizerDocLinkMutation::Move {
+        existing_entry_id,
+        external_id,
+        target_parent_folder_id,
+        ..
+      } => {
+        validate_link_target(OrganizerLinkType::Doc, external_id, None)?;
+        document.assert_folder(target_parent_folder_id)?;
+        let existing_pos = document
+          .rows
+          .iter()
+          .position(|row| row.id == *existing_entry_id && !row.is_folder())
+          .or_else(|| {
+            document.rows.iter().position(|row| {
+              !row.is_folder()
+                && row.link_type().ok() == Some(OrganizerLinkType::Doc)
+                && row.effective_target_workspace_id(workspace_id) == workspace_id
+                && row.data == *external_id
+            })
+          });
+        if let Some(pos) = existing_pos {
+          if document.rows[pos].parent_id.as_deref() == Some(target_parent_folder_id.as_str()) {
+            continue;
+          }
+          let row_id = document.rows[pos].id.clone();
+          let index = document.resolve_deterministic_append_index(Some(target_parent_folder_id), Some(&row_id))?;
+          document.rows[pos].parent_id = Some(target_parent_folder_id.clone());
+          document.rows[pos].index = index;
+          let updated = document.rows[pos].clone();
+          upsert_rows.retain(|row| row.id != updated.id);
+          upsert_rows.push(updated);
+        } else {
+          // Concurrent edit deleted the old link; recreate under target folder so
+          // the Git-moved document still lands in its planned Organizer folder.
+          let entry_id = if document.rows.iter().any(|row| row.id == *existing_entry_id) {
+            return Err(OrganizerError::duplicate_resource(
+              workspace_id,
+              Some(OrganizerLinkType::Doc),
+              Some(workspace_id),
+              Some(external_id.clone()),
+              vec![existing_entry_id.clone()],
+            ));
+          } else {
+            existing_entry_id.clone()
+          };
+          let index = document.resolve_deterministic_append_index(Some(target_parent_folder_id), None)?;
+          let row = OrganizerRow {
+            id: entry_id,
+            parent_id: Some(target_parent_folder_id.clone()),
+            data: external_id.clone(),
+            row_type: OrganizerLinkType::Doc.as_str().to_string(),
+            index,
+            target_workspace_id: None,
+          };
+          document.assert_unique_link(&row, None, workspace_id)?;
+          document.rows.push(row.clone());
+          upsert_rows.push(row);
+        }
+      }
+      crate::git_sync::hierarchy::PreparedOrganizerDocLinkMutation::Delete { external_id, .. } => {
+        let matching_ids: Vec<String> = document
+          .rows
+          .iter()
+          .filter(|row| {
+            !row.is_folder()
+              && row.link_type().ok() == Some(OrganizerLinkType::Doc)
+              && row.effective_target_workspace_id(workspace_id) == workspace_id
+              && row.data == *external_id
+          })
+          .map(|row| row.id.clone())
+          .collect();
+        if !matching_ids.is_empty() {
+          document.rows.retain(|row| !matching_ids.contains(&row.id));
+          upsert_rows.retain(|row| !matching_ids.contains(&row.id));
+          delete_row_ids.extend(matching_ids);
+        }
+      }
+    }
+  }
+
+  // 3. Guarded empty-folder prunes (child-before-parent). Re-verify under the
+  // locked current state that every folder still has zero live children so
+  // concurrent browser edits inside a folder are never clobbered.
+  for delete in &plan.folder_deletes {
+    let Some(folder_pos) = document
+      .rows
+      .iter()
+      .position(|row| row.id == delete.folder_id && row.is_folder() && !row.is_workspace_root())
+    else {
+      continue;
+    };
+    let has_live_children = document
+      .rows
+      .iter()
+      .any(|row| row.parent_id.as_deref() == Some(delete.folder_id.as_str()));
+    if has_live_children {
+      continue;
+    }
+    document.rows.remove(folder_pos);
+    upsert_rows.retain(|row| row.id != delete.folder_id);
+    delete_row_ids.push(delete.folder_id.clone());
+    folders_deleted += 1;
+  }
+
+  if upsert_rows.is_empty() && delete_row_ids.is_empty() {
+    let snapshot = document.snapshot(workspace_id)?;
+    return Ok(GitSyncOrganizerDelta {
+      update: Vec::new(),
+      snapshot,
+      folders_synced: 0,
+    });
+  }
+
+  // Deduplicate delete_row_ids while preserving order.
+  let mut seen_deletes = HashSet::new();
+  delete_row_ids.retain(|id| seen_deletes.insert(id.clone()));
+
+  // Encode all creates, reparents, and tombstones in one Yjs transaction.
+  let index_map = document.doc.get_or_insert_map(FOLDER_INDEX_MAP);
+  let upsert_maps = upsert_rows
+    .iter()
+    .map(|record| (record, document.doc.get_or_insert_map(record.id.as_str())))
+    .collect::<Vec<_>>();
+  let delete_maps = delete_row_ids
+    .iter()
+    .map(|id| (id, document.doc.get_or_insert_map(id.as_str())))
+    .collect::<Vec<_>>();
+  {
+    let mut txn = document.doc.transact_mut();
+    index_map.insert(&mut txn, DELETED_FLAG, true);
+    for (record, row) in &upsert_maps {
+      row.remove(&mut txn, DELETED_FLAG);
+      row.insert(&mut txn, "id", record.id.clone());
+      insert_optional_string(row, &mut txn, "parentId", record.parent_id.clone());
+      row.insert(&mut txn, "data", record.data.clone());
+      row.insert(&mut txn, "type", record.row_type.clone());
+      row.insert(&mut txn, "index", record.index.clone());
+      insert_optional_uuid(row, &mut txn, "targetWorkspaceId", record.target_workspace_id);
+      index_map.insert(&mut txn, record.id.clone(), true);
+    }
+    for (id, row) in &delete_maps {
+      tombstone_organizer_row(row, &mut txn, id);
+      index_map.remove(&mut txn, id.as_str());
+    }
+  }
+
+  document.validate(workspace_id)?;
+  let update = document.doc.transact().encode_state_as_update_v1(&before);
+  let full_state = document
+    .doc
+    .transact()
+    .encode_state_as_update_v1(&StateVector::default());
+  document.revision = canonical_yjs_revision(&full_state).map_err(|_| OrganizerError::Decode)?;
+  let snapshot = document.snapshot(workspace_id)?;
+  Ok(GitSyncOrganizerDelta {
+    update,
+    snapshot,
+    folders_synced: folders_created + folders_deleted,
+  })
+}
+
+/// Pure single-transaction subtree tombstone plan used by transactional
+/// cascading folder deletion (`delete_folder_with_cascade_atomic`).
+#[derive(Debug, Clone)]
+pub struct FolderSubtreeDeletePlan {
+  pub deleted_ids: Vec<String>,
+  pub deleted_folder_ids: Vec<String>,
+  pub update: Vec<u8>,
+}
+
+/// Validate `folder_id` in the Organizer payload and compute one atomic Yjs
+/// tombstone delta covering the entire folder subtree without mutating storage.
+pub fn compute_folder_subtree_delete_update(
+  payload: &[u8],
+  workspace_id: Uuid,
+  folder_id: &str,
+) -> Result<FolderSubtreeDeletePlan, OrganizerError> {
+  let mut document = OrganizerDocument::decode(payload.to_vec())?;
+  document.validate(workspace_id)?;
+  if !document.rows.iter().any(|row| row.id == folder_id && row.is_folder()) {
+    return Err(OrganizerError::FolderNotFound(folder_id.to_string()));
+  }
+  if document
+    .rows
+    .iter()
+    .any(|row| row.id == folder_id && row.is_workspace_root())
+  {
+    return Err(OrganizerError::InvalidTarget);
+  }
+  let deleted_ids = document.subtree_ids(folder_id)?;
+  let deleted_set: HashSet<&str> = deleted_ids.iter().map(String::as_str).collect();
+  let deleted_folder_ids = document
+    .rows
+    .iter()
+    .filter(|row| row.row_type == "folder" && deleted_set.contains(row.id.as_str()))
+    .map(|row| row.id.clone())
+    .collect::<Vec<_>>();
+  let update = document.delete_rows(&deleted_ids);
+  Ok(FolderSubtreeDeletePlan {
+    deleted_ids,
+    deleted_folder_ids,
+    update,
+  })
 }
 
 fn insert_optional_uuid(map: &MapRef, txn: &mut TransactionMut, key: &str, value: Option<Uuid>) {
@@ -4387,7 +5075,7 @@ mod tests {
   #[tokio::test]
   async fn overview_projects_native_folders_without_losing_unplaced_or_disclosing_private_branches() {
     use crate::workspace_overview::{OverviewDocument, compose_git_workspace_overview, compose_workspace_overview};
-    use myoxus_domain::workspace_overview::{FolderOverviewSettings, WorkspaceOverviewSettings};
+    use myoxus_domain::workspace_overview::WorkspaceOverviewSettings;
     let workspace_id = Uuid::new_v4();
     let foreign_workspace = Uuid::new_v4();
     let port = MemoryPort::default();
@@ -4463,16 +5151,10 @@ mod tests {
       fact(workspace_id, "unplaced"),
       fact(workspace_id, "introduction"),
     ];
+    let overviews = BTreeMap::from([(Some("intro-only".to_string()), fact(workspace_id, "overview-intro"))]);
     let mut settings = WorkspaceOverviewSettings::default();
-    settings.folders.insert(
-      "intro-only".into(),
-      FolderOverviewSettings {
-        introduction: Some(reference(workspace_id, "introduction")),
-        ..Default::default()
-      },
-    );
     let snapshot = organizer.snapshot(workspace_id).await.unwrap();
-    let public = compose_workspace_overview(&snapshot, &settings, published.clone(), true).unwrap();
+    let public = compose_workspace_overview(&snapshot, &settings, published.clone(), &overviews, true).unwrap();
     assert_eq!(
       public
         .root
@@ -4601,7 +5283,8 @@ mod tests {
           desc,
         },
       });
-      let sorted = compose_workspace_overview(&snapshot, &sorted_settings, sortable.clone(), false).unwrap();
+      let sorted =
+        compose_workspace_overview(&snapshot, &sorted_settings, sortable.clone(), &overviews, false).unwrap();
       assert_eq!(
         sorted
           .root
@@ -4629,7 +5312,7 @@ mod tests {
     private_fact.public_mode = None;
     internal_facts.push(private_fact);
     settings.folder_ids = Some(vec!["chapter".into()]);
-    let git = compose_git_workspace_overview(&snapshot, &settings, internal_facts.clone(), &[]).unwrap();
+    let git = compose_git_workspace_overview(&snapshot, &settings, internal_facts.clone(), &overviews, &[]).unwrap();
     assert!(
       git
         .root
@@ -4638,21 +5321,24 @@ mod tests {
         .any(|document| document.reference.resource_id() == "private doc")
     );
     assert!(git.page(&snapshot, Some("empty")).is_ok());
-    let internal = compose_workspace_overview(&snapshot, &settings, internal_facts, false).unwrap();
+    let internal = compose_workspace_overview(&snapshot, &settings, internal_facts, &overviews, false).unwrap();
     assert_eq!(internal.root.children[0].id, "ancestor");
     assert!(
       internal.page(&snapshot, Some("empty")).is_ok(),
       "root selection never removes internally readable folders"
     );
-    let selected_public = compose_workspace_overview(&snapshot, &settings, published.clone(), true).unwrap();
+    let selected_public =
+      compose_workspace_overview(&snapshot, &settings, published.clone(), &overviews, true).unwrap();
     assert_eq!(selected_public.root.children.len(), 1);
     assert!(selected_public.page(&snapshot, Some("intro-only")).is_err());
     settings.folder_ids = Some(Vec::new());
-    let hidden_navigation = compose_workspace_overview(&snapshot, &settings, published.clone(), true).unwrap();
+    let hidden_navigation =
+      compose_workspace_overview(&snapshot, &settings, published.clone(), &overviews, true).unwrap();
     assert!(hidden_navigation.root.children.is_empty());
     assert_eq!(hidden_navigation.root.documents.len(), public.root.documents.len());
 
     settings.folder_ids = None;
+    let empty_overviews = BTreeMap::new();
     let revoked = compose_workspace_overview(
       &snapshot,
       &settings,
@@ -4660,6 +5346,7 @@ mod tests {
         .into_iter()
         .filter(|doc| doc.reference.resource_id() == "unplaced")
         .collect(),
+      &empty_overviews,
       true,
     )
     .unwrap();
@@ -4680,7 +5367,8 @@ mod tests {
       root.insert(txn, "type", "workspace-root");
     });
     let retained_snapshot = OrganizerSnapshot::from_update(workspace_id, &update).unwrap();
-    let overview = compose_workspace_overview(&retained_snapshot, &settings, Vec::new(), false).unwrap();
+    let overview =
+      compose_workspace_overview(&retained_snapshot, &settings, Vec::new(), &empty_overviews, false).unwrap();
     assert!(
       overview
         .page(&retained_snapshot, Some("ancestor"))
@@ -4910,7 +5598,6 @@ mod tests {
     settings.folders.insert(
       "parent-of-projekte".into(),
       FolderOverviewSettings {
-        introduction: None,
         register_presentation: Some(OverviewRegisterPresentation {
           selection: OverviewRegisterSelection {
             subtree: true,
@@ -4929,6 +5616,7 @@ mod tests {
         make_doc("doc-safe"),
         make_doc("doc-sub"),
       ],
+      &BTreeMap::new(),
       false,
       &tolerant.inconsistencies,
     )
@@ -5210,5 +5898,149 @@ mod tests {
         vec!["entry-a".to_string(), "entry-b".to_string()],
       )
     );
+  }
+
+  #[test]
+  fn project_git_sync_organizer_plan_is_deterministic_idempotent_and_concurrent_safe() {
+    use crate::git_sync::hierarchy::{
+      PreparedOrganizerDocLinkMutation, PreparedOrganizerFolderCreate, PreparedOrganizerFolderDelete,
+      PreparedOrganizerPlan,
+    };
+
+    let workspace_id = Uuid::new_v4();
+    let doc_a = Uuid::new_v4();
+    let doc_b = Uuid::new_v4();
+
+    // 1. Create nested folders + link from empty payload.
+    let plan1 = PreparedOrganizerPlan {
+      expected_organizer_revision: canonical_yjs_revision(&[]).expect("empty rev"),
+      folder_creates: vec![
+        PreparedOrganizerFolderCreate {
+          folder_id: "f-team".into(),
+          parent_folder_id: None,
+          name: "Team".into(),
+          repo_dir: "Team".into(),
+        },
+        PreparedOrganizerFolderCreate {
+          folder_id: "f-sub".into(),
+          parent_folder_id: Some("f-team".into()),
+          name: "Sub".into(),
+          repo_dir: "Team/Sub".into(),
+        },
+      ],
+      doc_link_mutations: vec![PreparedOrganizerDocLinkMutation::Create {
+        entry_id: "e-doc-a".into(),
+        doc_id: doc_a,
+        external_id: doc_a.to_string(),
+        parent_folder_id: "f-sub".into(),
+      }],
+      folder_deletes: vec![],
+      folder_repo_dirs: BTreeMap::new(),
+      folders_synced: 2,
+    };
+    let delta1 = project_git_sync_organizer_plan(&[], workspace_id, &plan1).expect("delta1");
+    assert!(!delta1.update.is_empty());
+    assert_eq!(delta1.folders_synced, 2);
+
+    // Replaying delta1 into a fresh Doc must yield the exact same snapshot & revision.
+    let replayed1 = OrganizerDocument::decode(delta1.update.clone())
+      .expect("decode delta1")
+      .snapshot(workspace_id)
+      .expect("snapshot1");
+    assert_eq!(replayed1, delta1.snapshot);
+
+    // Calling project_git_sync_organizer_plan again on the same payload yields byte-identical update.
+    let delta1_repeat = project_git_sync_organizer_plan(&[], workspace_id, &plan1).expect("repeat");
+    assert_eq!(delta1_repeat.update, delta1.update);
+    assert_eq!(delta1_repeat.snapshot.revision, delta1.snapshot.revision);
+
+    // Re-applying plan1 onto already-committed state is an idempotent no-op.
+    let noop = project_git_sync_organizer_plan(&delta1.update, workspace_id, &plan1).expect("noop");
+    assert!(noop.update.is_empty());
+    assert_eq!(noop.folders_synced, 0);
+
+    // 2. Move doc_a to a new Archive folder and prune empty f-sub; verify replay matches.
+    let plan2 = PreparedOrganizerPlan {
+      expected_organizer_revision: delta1.snapshot.revision.clone(),
+      folder_creates: vec![PreparedOrganizerFolderCreate {
+        folder_id: "f-archive".into(),
+        parent_folder_id: None,
+        name: "Archive".into(),
+        repo_dir: "Archive".into(),
+      }],
+      doc_link_mutations: vec![PreparedOrganizerDocLinkMutation::Move {
+        existing_entry_id: "e-doc-a".into(),
+        doc_id: doc_a,
+        external_id: doc_a.to_string(),
+        target_parent_folder_id: "f-archive".into(),
+      }],
+      folder_deletes: vec![PreparedOrganizerFolderDelete {
+        folder_id: "f-sub".into(),
+      }],
+      folder_repo_dirs: BTreeMap::new(),
+      folders_synced: 2,
+    };
+    let delta2 = project_git_sync_organizer_plan(&delta1.update, workspace_id, &plan2).expect("delta2");
+    assert!(!delta2.update.is_empty());
+    assert_eq!(delta2.folders_synced, 2);
+
+    let merged_doc = Doc::new();
+    {
+      let mut txn = merged_doc.transact_mut();
+      txn.apply_update(Update::decode_v1(&delta1.update).unwrap()).unwrap();
+      txn.apply_update(Update::decode_v1(&delta2.update).unwrap()).unwrap();
+    }
+    let merged_bytes = merged_doc.transact().encode_state_as_update_v1(&StateVector::default());
+    let replayed2 = OrganizerDocument::decode(merged_bytes.clone())
+      .expect("decode merged2")
+      .snapshot(workspace_id)
+      .expect("snapshot2");
+    assert_eq!(replayed2, delta2.snapshot);
+    assert!(replayed2.folder("f-sub").is_none());
+    assert!(replayed2.folder("f-archive").is_some());
+
+    // 3. Concurrent browser edit inserts doc_b into f-team; a plan trying to prune
+    // f-team must preserve f-team instead of clobbering the concurrent child.
+    let concurrent_add = PreparedOrganizerPlan {
+      expected_organizer_revision: delta2.snapshot.revision.clone(),
+      folder_creates: vec![],
+      doc_link_mutations: vec![PreparedOrganizerDocLinkMutation::Create {
+        entry_id: "e-doc-b".into(),
+        doc_id: doc_b,
+        external_id: doc_b.to_string(),
+        parent_folder_id: "f-team".into(),
+      }],
+      folder_deletes: vec![],
+      folder_repo_dirs: BTreeMap::new(),
+      folders_synced: 0,
+    };
+    let concurrent_delta =
+      project_git_sync_organizer_plan(&merged_bytes, workspace_id, &concurrent_add).expect("concurrent add");
+    let concurrent_doc = Doc::new();
+    {
+      let mut txn = concurrent_doc.transact_mut();
+      txn.apply_update(Update::decode_v1(&merged_bytes).unwrap()).unwrap();
+      txn
+        .apply_update(Update::decode_v1(&concurrent_delta.update).unwrap())
+        .unwrap();
+    }
+    let concurrent_bytes = concurrent_doc
+      .transact()
+      .encode_state_as_update_v1(&StateVector::default());
+
+    let stale_prune = PreparedOrganizerPlan {
+      expected_organizer_revision: delta2.snapshot.revision,
+      folder_creates: vec![],
+      doc_link_mutations: vec![],
+      folder_deletes: vec![PreparedOrganizerFolderDelete {
+        folder_id: "f-team".into(),
+      }],
+      folder_repo_dirs: BTreeMap::new(),
+      folders_synced: 1,
+    };
+    let preserved = project_git_sync_organizer_plan(&concurrent_bytes, workspace_id, &stale_prune)
+      .expect("must skip prune when folder concurrently gained a child");
+    assert!(preserved.update.is_empty());
+    assert!(preserved.snapshot.folder("f-team").is_some());
   }
 }

@@ -41,7 +41,13 @@ import {
 import { WorkspaceContentOperationService } from "@myoxus/core/modules/workspace-content-operation";
 import type { MyoxusDNDData } from "@myoxus/core/types/dnd";
 import { UserFriendlyError } from "@myoxus/error";
-import { WorkspaceContentResourceKindType } from "@myoxus/graphql";
+import {
+  deleteFolderMutation,
+  WorkspaceContentResourceKindType,
+  workspaceOverviewSettingsQuery,
+  type WorkspaceOverviewSettingsQuery,
+} from "@myoxus/graphql";
+import { useSWRConfig } from "swr";
 import { useI18n } from "@myoxus/i18n";
 import {
   ArchiveIcon,
@@ -52,6 +58,7 @@ import {
   DeleteIcon,
   DuplicateIcon,
   EditIcon,
+  ExportIcon,
   FavoritedIcon,
   FavoriteIcon,
   FilterIcon,
@@ -60,6 +67,7 @@ import {
   FolderOpenIcon,
   GlobeIcon,
   HomeIcon,
+  ImportIcon,
   InformationIcon,
   LinkIcon,
   LocateIcon,
@@ -555,6 +563,7 @@ function LinkedSimpleDocRow({
     });
   const docRecord = useLiveData(docsService.list.doc$(docId));
   const trashed = useLiveData(docRecord?.trash$);
+  const docKind = useLiveData(docRecord?.docKind$);
   const title = useLiveData(docDisplayMetaService.title$(docId));
   const DocIcon = useLiveData(docDisplayMetaService.icon$(docId));
   const RenderedDocIcon = useMemo<StructureTreeNodeIcon>(
@@ -567,7 +576,8 @@ function LinkedSimpleDocRow({
   const active =
     useLiveData(globalContextService.globalContext.docId.$) === docId;
 
-  if (!docRecord || trashed) return null;
+  if (!docRecord || trashed || (docKind !== undefined && docKind !== "content"))
+    return null;
 
   return (
     <StructureTreeNode
@@ -627,6 +637,7 @@ function OrganizeDocRow({
   const { openConfirmModal } = useConfirmModal();
   const docRecord = useLiveData(docsService.list.doc$(docId));
   const trashed = useLiveData(docRecord?.trash$);
+  const docKind = useLiveData(docRecord?.docKind$);
   const title = useLiveData(docDisplayMetaService.title$(docId));
   const DocIcon = useLiveData(docDisplayMetaService.icon$(docId));
   const RenderedDocIcon = useMemo<StructureTreeNodeIcon>(
@@ -841,7 +852,8 @@ function OrganizeDocRow({
     workspaceDialogService,
   ]);
 
-  if (!docRecord || trashed) return null;
+  if (!docRecord || trashed || (docKind !== undefined && docKind !== "content"))
+    return null;
 
   return (
     <StructureTreeNode
@@ -1450,8 +1462,19 @@ function OrganizeFolderBranch({
 }) {
   const t = useI18n();
   const { favoriteService } = useServices({ FavoriteService });
+  const docsService = useServiceOptional(DocsService);
   const workbenchService = useServiceOptional(WorkbenchService);
   const workspaceDialogService = useServiceOptional(WorkspaceDialogService);
+  const workspaceService = useServiceOptional(WorkspaceService);
+  const workspaceServerService = useServiceOptional(WorkspaceServerService);
+  const server = useLiveData(workspaceServerService?.server$);
+  const account = useLiveData(server?.account$);
+  const canCreateDoc = useGuard("Workspace_CreateDoc");
+  const isCloudWorkspace = Boolean(
+    workspaceService?.workspace &&
+    workspaceService.workspace.flavour !== "local",
+  );
+  const { mutate } = useSWRConfig();
   const createPageInFolder = useCreatePageInFolder();
   const folderId = folder.id ?? "";
   const path = useMemo(
@@ -1513,7 +1536,17 @@ function OrganizeFolderBranch({
       const existingIds = children
         .filter((child) => child.type$.value === kind)
         .map((child) => child.data$.value)
-        .filter((id): id is string => Boolean(id));
+        .filter((id): id is string => {
+          if (!id) return false;
+          if (
+            kind === "doc" &&
+            docsService &&
+            typeof docsService.resolveDocKind === "function"
+          ) {
+            return docsService.resolveDocKind(id) === "content";
+          }
+          return true;
+        });
       const selector =
         kind === "doc"
           ? "doc-selector"
@@ -1539,6 +1572,7 @@ function OrganizeFolderBranch({
             if (
               child.type$.value === kind &&
               childId &&
+              prevSet.has(childId) &&
               !nextSet.has(childId)
             ) {
               child.delete();
@@ -1551,7 +1585,14 @@ function OrganizeFolderBranch({
         },
       );
     },
-    [canOrganize, children, folder, setCollapsed, workspaceDialogService],
+    [
+      canOrganize,
+      children,
+      docsService,
+      folder,
+      setCollapsed,
+      workspaceDialogService,
+    ],
   );
 
   const dndData = useMemo<MyoxusDNDData>(
@@ -1657,18 +1698,91 @@ function OrganizeFolderBranch({
           favoriteService.favoriteList.toggle("folder", folderId),
         onDelete: canOrganize
           ? () => {
+              const notifyDeleted = () => {
+                notify({
+                  title: t[
+                    "com.myoxus.rootAppSidebar.organize.delete.notify-title"
+                  ]({
+                    name,
+                  }),
+                  message:
+                    t[
+                      "com.myoxus.rootAppSidebar.organize.delete.notify-message"
+                    ](),
+                });
+              };
+              const workspace = workspaceService?.workspace;
+              const isLocal = !workspace || workspace.flavour === "local";
+              if (isLocal) {
+                const boundOverviewIds =
+                  folder.store.subtreeOverviewDocIds(folderId);
+                folder.delete();
+                if (boundOverviewIds.length > 0 && docsService) {
+                  docsService.deleteLocalOverviewDocs(boundOverviewIds);
+                }
+                if (active) {
+                  workbenchService?.workbench.open("/overview", {
+                    at: "active",
+                  });
+                }
+                notifyDeleted();
+                return;
+              }
+              if (navigator.onLine && server) {
+                void server
+                  .gql({
+                    query: deleteFolderMutation,
+                    variables: { workspaceId: workspace.id, folderId },
+                  })
+                  .then(async (result) => {
+                    if (account) {
+                      await mutate<WorkspaceOverviewSettingsQuery>(
+                        [
+                          workspaceOverviewSettingsQuery.id,
+                          server.id,
+                          server.baseUrl,
+                          account.id,
+                          workspace.id,
+                        ],
+                        (cached) =>
+                          cached?.workspace?.overviewSettings
+                            ? {
+                                workspace: {
+                                  ...cached.workspace,
+                                  overviewSettings: {
+                                    ...cached.workspace.overviewSettings,
+                                    revision:
+                                      result.deleteFolder.overviewRevision,
+                                  },
+                                },
+                              }
+                            : cached,
+                        { revalidate: false },
+                      );
+                    }
+                    if (active) {
+                      workbenchService?.workbench.open("/overview", {
+                        at: "active",
+                      });
+                    }
+                    notifyDeleted();
+                  })
+                  .catch(() => {
+                    notify.error({
+                      title: t["com.myoxus.common.operation-failed"](),
+                    });
+                  });
+                return;
+              }
+              // Cloud-Offline: tombstone locally; server OverviewReconcilerService
+              // cascades soft-deletion onto bound overviews upon CRDT sync.
               folder.delete();
-              notify({
-                title: t[
-                  "com.myoxus.rootAppSidebar.organize.delete.notify-title"
-                ]({
-                  name,
-                }),
-                message:
-                  t[
-                    "com.myoxus.rootAppSidebar.organize.delete.notify-message"
-                  ](),
-              });
+              if (active) {
+                workbenchService?.workbench.open("/overview", {
+                  at: "active",
+                });
+              }
+              notifyDeleted();
             }
           : undefined,
       },
@@ -1704,25 +1818,67 @@ function OrganizeFolderBranch({
         index: 0,
         view: renderGroupedActionMenu(
           items,
-          <WorkspaceContentOperationMenuItems
-            selection={{ type: "folder", folderId, label: name }}
-          />,
+          <>
+            <WorkspaceContentOperationMenuItems
+              selection={{ type: "folder", folderId, label: name }}
+            />
+            {isCloudWorkspace && workspaceDialogService ? (
+              <>
+                <MenuSeparator />
+                <MenuItem
+                  data-testid={`organize-folder-export-okf-${folderId}`}
+                  prefixIcon={<ExportIcon />}
+                  disabled={!server}
+                  onSelect={() =>
+                    workspaceDialogService.open("okf-bundle-export", {
+                      folderId,
+                    })
+                  }
+                >
+                  {t["com.myoxus.okf-bundle.export.action"]()}
+                </MenuItem>
+                {canOrganize && canCreateDoc ? (
+                  <MenuItem
+                    data-testid={`organize-folder-import-okf-${folderId}`}
+                    prefixIcon={<ImportIcon />}
+                    disabled={!server}
+                    onSelect={() =>
+                      workspaceDialogService.open("okf-bundle-import", {
+                        targetFolderId: folderId,
+                      })
+                    }
+                  >
+                    {t["com.myoxus.okf-bundle.import.action"]()}
+                  </MenuItem>
+                ) : null}
+              </>
+            ) : null}
+          </>,
           addOthersMenu,
         ),
       },
     ];
   }, [
+    account,
+    active,
+    canCreateDoc,
     canOrganize,
     createPageInFolder,
+    docsService,
     favoriteService,
     folder,
     folderId,
     handleSyncFolderLinks,
+    isCloudWorkspace,
     isFavorite,
+    mutate,
     name,
+    server,
     setCollapsed,
     t,
+    workbenchService,
     workspaceDialogService,
+    workspaceService,
   ]);
 
   const hasChildren = children.length > 0;
@@ -2031,6 +2187,7 @@ function UnfiledDocRow({ docId }: { docId: string }) {
   const workbenchService = useServiceOptional(WorkbenchService);
   const docRecord = useLiveData(docsService.list.doc$(docId));
   const trashed = useLiveData(docRecord?.trash$);
+  const docKind = useLiveData(docRecord?.docKind$);
   const isTemplate = useLiveData(docRecord?.isTemplate$);
   const title = useLiveData(docDisplayMetaService.title$(docId));
   const DocIcon = useLiveData(docDisplayMetaService.icon$(docId));
@@ -2106,7 +2263,12 @@ function UnfiledDocRow({ docId }: { docId: string }) {
     workbenchService,
   ]);
 
-  if (!docRecord || trashed || isTemplate) return null;
+  if (
+    !docRecord ||
+    trashed ||
+    (docKind !== undefined ? docKind !== "content" : isTemplate)
+  )
+    return null;
 
   return (
     <StructureTreeNode
@@ -2140,15 +2302,28 @@ function UnfiledDocsBranch({
   const journalService = useServiceOptional(JournalService);
   const [collapsed, setCollapsed] = useTreeCollapsed(UNFILED_TREE_PATH);
   const docs = useLiveData(docsService?.list.docs$);
+  const docKinds$ = useMemo(
+    () =>
+      docsService && typeof docsService.docKinds$ === "function"
+        ? LiveData.from<ReadonlyMap<string, string> | undefined>(
+            docsService.docKinds$(),
+            undefined,
+          )
+        : undefined,
+    [docsService],
+  );
+  const docKinds = useLiveData(docKinds$);
   const templateStates$ = useMemo(
     () =>
-      docsService && typeof docsService.propertyValues$ === "function"
+      !docKinds$ &&
+      docsService &&
+      typeof docsService.propertyValues$ === "function"
         ? LiveData.from<ReadonlyMap<string, string | undefined> | undefined>(
             docsService.propertyValues$("isTemplate"),
             undefined,
           )
         : undefined,
-    [docsService],
+    [docKinds$, docsService],
   );
   const templateStates = useLiveData(templateStates$);
   const journalDates$ = useMemo(
@@ -2165,16 +2340,19 @@ function UnfiledDocsBranch({
 
   const unfiledDocs = useMemo(() => {
     if (!docs) return [];
-    // Wait for confirmed workspace template/journal metadata before rendering
-    // unfiled documents so templates, building blocks, guides, and journals
+    // Wait for resolved document kind / journal metadata so templates, guides,
+    // overviews, database rows, unclassified remote arrivals, and journals
     // never flash into the unfiled section during initial cloud hydration.
+    if (docKinds$ && docKinds === undefined) return [];
     if (templateStates$ && templateStates === undefined) return [];
     if (journalDates$ && journalDates === undefined) return [];
     const trimmedFilter = filterQuery.trim();
     const candidates = docs.filter((doc) => {
       if (doc.trash$.value) return false;
       if (linkedDocIds.has(doc.id)) return false;
-      if (
+      if (docKinds) {
+        if (docKinds.get(doc.id) !== "content") return false;
+      } else if (
         templateStates?.get(doc.id) === "true" ||
         doc.isTemplate$?.value === true
       ) {
@@ -2200,6 +2378,8 @@ function UnfiledDocsBranch({
       createdAt: doc.meta$.value.createDate ?? 0,
     }));
   }, [
+    docKinds,
+    docKinds$,
     docs,
     filterQuery,
     journalDates,
@@ -2409,7 +2589,10 @@ export function StructureTreeOrganizeTree({
     if (!trimmed || !allFolderRows) return null;
     return computeTreeFilterVisibility(allFolderRows, trimmed, (row) => {
       if (row.type === "doc") {
-        return docsById.get(row.data)?.title$.value || "";
+        const doc = docsById.get(row.data);
+        if (!doc || doc.trash$.value) return "";
+        if (doc.docKind$ && doc.docKind$.value !== "content") return "";
+        return doc.title$.value || "";
       }
       if (row.type === "collection") {
         return collectionsById.get(row.data)?.name || "";

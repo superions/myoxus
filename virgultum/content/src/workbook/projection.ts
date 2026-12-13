@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type {
+  Address,
+  Cell,
+  CellStyle,
+  Drawing,
+  Line,
+  Rectangle,
+  Sheet,
+  Tile,
+} from "./contract";
+import { Axis, contains } from "./geometry";
+
+export const ROWS = 64,
+  COLUMNS = 32;
+const block = (index: number, size: number) => index - (index % size);
+const key = (row: number, column: number) => row * 16384 + column;
+export const tileKey = (a: Address) =>
+  key(block(a.row, ROWS), block(a.column, COLUMNS));
+
+export class SheetView {
+  readonly rows: Axis;
+  readonly columns: Axis;
+  active: Address = { row: 0, column: 0 };
+  left = 0;
+  top = 0;
+  constructor(readonly sheet: Sheet) {
+    this.rows = new Axis(
+      Math.min(1048576, Math.max(128, sheet.rowCount + 32, sheet.frozenRows)),
+      sheet.defaultRowHeight,
+    );
+    this.columns = new Axis(
+      Math.min(16384, Math.max(32, sheet.columnCount + 8, sheet.frozenColumns)),
+      sheet.defaultColumnWidth,
+    );
+  }
+}
+
+export interface PaintedCell extends Address {
+  width: number;
+  height: number;
+  left: number;
+  top: number;
+  cell?: Cell;
+  style?: CellStyle;
+  merge?: Rectangle;
+  textWidth?: number;
+}
+export interface Viewport {
+  rows: Line[];
+  columns: Line[];
+  cells: PaintedCell[];
+  objects: Drawing[];
+  pending: boolean;
+}
+
+// Project the scrolling area and both frozen axes from the same measurements.
+// Merges intersecting a tile may have an origin outside that tile or the DOM.
+export function project(
+  view: SheetView,
+  width: number,
+  height: number,
+  tiles: ReadonlyMap<number, Tile>,
+) {
+  const { sheet } = view;
+  const rows = view.rows.window(view.top, height, 256, sheet.frozenRows);
+  const columns = view.columns.window(
+    view.left,
+    width,
+    128,
+    sheet.frozenColumns,
+  );
+  const needed = new Map<number, Address>();
+  const styles = new Map<number, CellStyle>();
+  const values = new Map<number, Cell>();
+  const merges = new Map<number, Rectangle>();
+  const objects: Drawing[] = [];
+  const request = (at: Address) => {
+    const row = block(at.row, ROWS),
+      column = block(at.column, COLUMNS);
+    needed.set(key(row, column), { row, column });
+  };
+  for (const row of rows)
+    for (const col of columns) request({ row: row.index, column: col.index });
+  for (const id of needed.keys()) {
+    const tile = tiles.get(id);
+    if (!tile) continue;
+    for (const style of tile.styles) styles.set(style.id, style);
+    for (const cell of tile.cells) values.set(key(cell.row, cell.column), cell);
+    for (const m of tile.merges) {
+      if (
+        !rows.some((r) => r.index >= m.row && r.index < m.row + m.rows) ||
+        !columns.some(
+          (c) => c.index >= m.column && c.index < m.column + m.columns,
+        )
+      )
+        continue;
+      merges.set(key(m.row, m.column), m);
+      request(m);
+    }
+    objects.push(...tile.objects);
+  }
+
+  const cells: PaintedCell[] = [];
+  const emitted = new Set<number>();
+  // Index only visible merge intersections, never an entire merged rectangle.
+  for (const row of rows) {
+    const across = Array.from(merges.values()).filter(
+      (m) => row.index >= m.row && row.index < m.row + m.rows,
+    );
+    for (const col of columns) {
+      const slot = { row: row.index, column: col.index };
+      const merge = across.find((m) => contains(m, slot));
+      const { row: r, column: c } = merge ?? slot;
+      const id = key(r, c);
+      if (emitted.has(id)) continue;
+      emitted.add(id);
+      const cell = values.get(id);
+      const left = view.columns.offset(c),
+        top = view.rows.offset(r);
+      cells.push({
+        row: r,
+        column: c,
+        cell,
+        style: cell && styles.get(cell.styleId),
+        merge,
+        top,
+        left,
+        width: merge ? view.columns.offset(c + merge.columns) - left : col.size,
+        height: merge ? view.rows.offset(r + merge.rows) - top : row.size,
+      });
+    }
+  }
+  allowTextOverflow(cells, sheet.frozenColumns);
+  const missing = Array.from(needed).find(([id]) => !tiles.has(id));
+  return {
+    viewport: { rows, columns, cells, objects, pending: !!missing },
+    needed,
+    missing,
+  };
+}
+
+function allowTextOverflow(cells: PaintedCell[], frozenColumns: number) {
+  // A non-wrapped text cell may paint through adjacent empty cells.
+  // Keep their hit targets and each cell's authored fill independent.
+  let room = 0;
+  for (let i = cells.length - 1; i >= 0; i--) {
+    const current = cells[i],
+      next = cells[i + 1];
+    if (
+      !next ||
+      current.row !== next.row ||
+      current.column + 1 !== next.column ||
+      next.column === frozenColumns ||
+      current.merge ||
+      current.style?.borders.some((b) => b.edge === "right")
+    )
+      room = 0;
+    const { cell, style } = current;
+    if (
+      cell?.kind === "TEXT" &&
+      !style?.wrap &&
+      room > 0 &&
+      (!style || style.horizontal === "LEFT" || style.horizontal === "GENERAL")
+    ) {
+      current.textWidth = current.width + room;
+    }
+    room =
+      current.merge ||
+      cell?.hasFormula ||
+      cell?.display ||
+      style?.borders.some((b) => b.edge === "left")
+        ? 0
+        : room + current.width;
+  }
+}

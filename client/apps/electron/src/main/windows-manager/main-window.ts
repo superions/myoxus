@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { BrowserWindow, nativeTheme, screen, WebContentsView } from "electron";
+import { BrowserWindow, screen, WebContentsView } from "electron";
 import { BehaviorSubject, map, shareReplay } from "rxjs";
 
 import { isLinux, isMacOS, isWindows, resourcesPath } from "../../shared/utils";
@@ -131,6 +131,7 @@ export class MainWindowManager {
       autoHideMenuBar: isLinux(),
       minWidth: 640,
       minHeight: 480,
+      backgroundColor: "transparent",
       visualEffectState: "active",
       vibrancy: "under-window",
       // backgroundMaterial: 'mica',
@@ -146,7 +147,6 @@ export class MainWindowManager {
       browserWindow.setIcon(join(resourcesPath, "icons/app-icon.png"));
     }
 
-    nativeTheme.themeSource = "light";
     this.windowStateController?.dispose();
     this.windowStateController = bindMainWindowState(
       browserWindow,
@@ -222,24 +222,6 @@ export class MainWindowManager {
       });
     });
 
-    const refreshBound = (timeout = 0) => {
-      setTimeout(() => {
-        if (mainWindow.isDestroyed()) return;
-        // FIXME: workaround for theme bug in full screen mode
-        const size = mainWindow.getSize();
-        mainWindow.setSize(size[0] + 1, size[1] + 1);
-        mainWindow.setSize(size[0], size[1]);
-      }, timeout);
-    };
-
-    mainWindow.on("leave-full-screen", () => {
-      // seems call this too soon may cause the app to crash
-      refreshBound();
-      refreshBound(1000);
-      uiSubjects.onMaximized$.next(false);
-      uiSubjects.onFullScreen$.next(false);
-    });
-
     mainWindow.on("maximize", () => {
       uiSubjects.onMaximized$.next(true);
     });
@@ -254,6 +236,7 @@ export class MainWindowManager {
     });
 
     mainWindow.on("leave-full-screen", () => {
+      uiSubjects.onMaximized$.next(mainWindow.isMaximized());
       uiSubjects.onFullScreen$.next(false);
     });
   }
@@ -264,7 +247,10 @@ export class MainWindowManager {
       !this.mainWindowReady ||
       (await this.mainWindowReady.then((w) => w.isDestroyed()))
     ) {
-      this.mainWindowReady = this.createMainWindow();
+      this.mainWindowReady = this.createMainWindow().catch((error) => {
+        this.mainWindowReady = undefined;
+        throw error;
+      });
       this.mainWindow$.next(await this.mainWindowReady);
       this.preventMacAppQuit();
     }

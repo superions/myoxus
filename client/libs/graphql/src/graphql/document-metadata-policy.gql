@@ -52,6 +52,13 @@ query documentMetadataIndex($workspaceId: ID!, $tagWorkspaceId: String!) {
   }
 }
 
+query workspaceUserTrashDocIds($workspaceId: String!) {
+  workspace(id: $workspaceId) {
+    id
+    userTrashDocIds
+  }
+}
+
 query documentMetadataFieldDefinitions {
   documentMetadataFieldDefinitions {
     ...DocumentMetadataFieldDefinitionFields
@@ -216,6 +223,7 @@ fragment DocumentMetadataIndexFields on DocumentMetadataIndexRowType {
     responsibleName
     docId
     externalId
+    docKind
     createdBy
     updatedBy
     journalDate

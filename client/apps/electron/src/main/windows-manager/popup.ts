@@ -129,9 +129,15 @@ abstract class PopupWindow {
     }
     const browserWindow = this.browserWindow;
     const workArea = getCurrentDisplay(browserWindow).workArea;
-    const popupSize = browserWindow.getSize();
-
     await this.ready.promise;
+    // Use the preferred dimensions again after moving to a larger display.
+    const [width, height] = browserWindow.getSize();
+    const popupSize = [
+      Math.min(this.windowOptions.width ?? width, workArea.width),
+      Math.min(this.windowOptions.height ?? height, workArea.height),
+    ];
+    if (width !== popupSize[0] || height !== popupSize[1])
+      browserWindow.setSize(popupSize[0], popupSize[1]);
 
     this.showing$.next(true);
 
@@ -140,8 +146,10 @@ abstract class PopupWindow {
 
     // Calculate start and end positions for x coordinate
     const startX = workArea.x + workArea.width + popupSize[0] + POPUP_PADDING;
-    const endX = workArea.x + workArea.width - popupSize[0] - POPUP_PADDING;
-    const y = workArea.y + POPUP_PADDING;
+    const endX =
+      workArea.x + Math.max(0, workArea.width - popupSize[0] - POPUP_PADDING);
+    const y =
+      workArea.y + Math.min(POPUP_PADDING, workArea.height - popupSize[1]);
 
     // Set initial position
     browserWindow.setPosition(startX, y);

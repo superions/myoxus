@@ -23,5 +23,5 @@ export async function launch() {
   }
 
   const onboarding = await getOrCreateOnboardingWindow();
-  if (!onboarding.isVisible()) onboarding.show();
+  if (!onboarding.isDestroyed() && !onboarding.isVisible()) onboarding.show();
 }

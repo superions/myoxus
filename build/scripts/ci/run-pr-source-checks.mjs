@@ -10,14 +10,19 @@ const base = process.argv[2];
 if (!base || !/^[a-f0-9]{40,64}$/.test(base))
   throw new Error("A verified base commit SHA is required");
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const files = execFileSync(
+const changes = execFileSync(
   "git",
-  ["diff", "--name-only", "--diff-filter=ACMR", "-z", base, "HEAD"],
+  ["diff", "--name-status", "--no-renames", "-z", base, "HEAD"],
   { cwd: root, encoding: "utf8", timeout: 5_000 },
 )
   .split("\0")
   .filter(Boolean);
-const checks = prChecks(files, base);
+const files = [],
+  deleted = [];
+for (let i = 0; i < changes.length; i += 2) {
+  (changes[i] === "D" ? deleted : files).push(changes[i + 1]);
+}
+const checks = prChecks(files, base, deleted);
 for (const file of files) {
   if (/^(?:client|server|virgultum)\/(?:.*\/)?readme(?:[.-]|$)/i.test(file))
     throw new Error(`${file}: source-tree README is forbidden`);
@@ -44,5 +49,5 @@ for (const check of checks) {
   });
 }
 console.log(
-  `PR source checks passed for ${files.length} changed files. No build, dependency install or product test was run.`,
+  `PR source checks passed for ${files.length + deleted.length} changed files. No build, dependency install or product test was run.`,
 );

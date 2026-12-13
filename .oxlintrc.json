@@ -47,6 +47,8 @@
     "build/fixtures/markdown/roundtrip-line-breaks.md",
     "vendor/yrs",
     "vendor/cargo",
+    "vendor/craft-libs/crates",
+    "vendor/gridcraft/ATTRIBUTION.md",
     "client/branding/artwork/*.svg",
     "assets/branding/artwork/lettering/*.svg",
     "server/crates/infrastructure/src/database_templates_original.json",

@@ -198,9 +198,9 @@ impl WorkspaceContentGitSyncCapturePort for ExtractGitCapture {
       }
       match repo.read_file(path).await {
         Ok(bytes) => {
-          if document_paths.contains(path) {
-            let markdown = std::str::from_utf8(&bytes)
-              .map_err(|_| AuthError::InvalidInput("Git-Sync document is invalid".into()))?;
+          if document_paths.contains(path)
+            && let Ok(markdown) = std::str::from_utf8(&bytes)
+          {
             document_body_hashes.insert(
               path.to_owned(),
               myoxus_application::markdown::content_hash(

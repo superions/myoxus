@@ -157,6 +157,7 @@ fn make_profile(repo_url: &str) -> GitSyncProfile {
     root_path: ".".to_string(),
     manifest_path: myoxus_application::git_sync::export::GIT_SYNC_MANIFEST_PATH.to_string(),
     scope_revision: 0,
+    force_full_projection: false,
     sync_direction: SyncDirection::Bidirectional,
     trigger_mode: TriggerMode::Manual,
     polling_interval_secs: None,
@@ -169,6 +170,8 @@ fn make_profile(repo_url: &str) -> GitSyncProfile {
     credential_id: None,
     enabled: true,
     max_mirror_storage_mb: None,
+    office_sync_mode: None,
+    standalone_file_mode: None,
     created_at: Utc::now(),
     updated_at: Utc::now(),
   }
@@ -313,6 +316,16 @@ impl BlobStoragePort for MemoryBlobStorage {
       data,
       last_modified: None,
     })
+  }
+
+  async fn read_blob_bounded(&self, key: &str, max_bytes: u64) -> PortResult<BlobReadResponse> {
+    let response = self.read_blob(key).await?;
+    if response.data.len() as u64 > max_bytes {
+      return Err(PortError::InvalidInput(format!(
+        "blob '{key}' exceeds bounded limit {max_bytes}"
+      )));
+    }
+    Ok(response)
   }
 
   async fn delete_blob(&self, _key: &str) -> PortResult<()> {

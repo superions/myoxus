@@ -169,6 +169,7 @@ pub struct WorkspaceOverviewDocumentType {
   title: String,
   updated_at: DateTime<Utc>,
   can_edit: bool,
+  published: bool,
   created_at: Option<DateTime<Utc>>,
   created_by_name: Option<String>,
   tags: Vec<super::workspace_tags::WorkspaceTagObjectType>,
@@ -213,6 +214,7 @@ impl From<myoxus_application::workspace_overview::OverviewDocument> for Workspac
       title: document.title,
       updated_at: document.updated_at,
       can_edit: document.can_edit,
+      published: document.public_mode.is_some(),
       created_at,
       created_by_name,
       tags,
@@ -260,11 +262,36 @@ impl From<myoxus_application::workspace_overview::WorkspaceOverviewRead> for Wor
   }
 }
 
+/// Result returned by `createOverviewDocument` and `setOverviewPublication`.
+#[derive(SimpleObject)]
+pub struct WorkspaceOverviewMutationResult {
+  pub overview: WorkspaceOverviewDocumentType,
+  pub published: bool,
+  pub overview_revision: i64,
+}
+
+/// Result returned by `deleteOverviewDocument`.
+#[derive(SimpleObject)]
+pub struct DeleteOverviewDocumentResult {
+  pub deleted: bool,
+  pub deleted_doc_id: String,
+  pub deleted_external_id: String,
+  pub overview_revision: i64,
+}
+
+/// Result returned by `deleteFolder` (cascading subtree tombstone + overview soft-delete).
+#[derive(SimpleObject)]
+pub struct DeleteFolderResult {
+  pub deleted_ids: Vec<String>,
+  pub deleted_folder_ids: Vec<String>,
+  pub soft_deleted_overview_doc_ids: Vec<String>,
+  pub overview_revision: i64,
+}
+
 /// Private presentation bindings, readable only by workspace settings editors.
 #[derive(SimpleObject)]
 pub struct WorkspaceOverviewSettingsType {
   revision: i64,
-  introduction: Option<WorkspaceContentResourceType>,
   folder_ids: Option<Vec<String>>,
   folders: Vec<WorkspaceOverviewFolderSettingsType>,
   register_presentation: Option<WorkspaceOverviewRegisterPresentationType>,
@@ -273,7 +300,6 @@ pub struct WorkspaceOverviewSettingsType {
 #[derive(SimpleObject)]
 pub struct WorkspaceOverviewFolderSettingsType {
   folder_id: String,
-  introduction: Option<WorkspaceContentResourceType>,
   register_presentation: Option<WorkspaceOverviewRegisterPresentationType>,
 }
 
@@ -312,7 +338,6 @@ impl From<(myoxus_domain::workspace_overview::WorkspaceOverviewSettings, i64)> f
   fn from((settings, revision): (myoxus_domain::workspace_overview::WorkspaceOverviewSettings, i64)) -> Self {
     Self {
       revision,
-      introduction: settings.introduction.as_ref().map(Into::into),
       folder_ids: settings.folder_ids,
       register_presentation: settings.register_presentation.map(Into::into),
       folders: settings
@@ -320,7 +345,6 @@ impl From<(myoxus_domain::workspace_overview::WorkspaceOverviewSettings, i64)> f
         .into_iter()
         .map(|(folder_id, folder)| WorkspaceOverviewFolderSettingsType {
           folder_id,
-          introduction: folder.introduction.as_ref().map(Into::into),
           register_presentation: folder.register_presentation.map(Into::into),
         })
         .collect(),
@@ -2509,6 +2533,48 @@ impl WorkspaceType {
     })
   }
 
+  /// External IDs of soft-deleted documents eligible for the user `/trash` surface
+  /// (`DocumentInventoryScope::UserTrash`: `doc_kind IN ('content', 'template')`,
+  /// non-blocked, and readable by the authenticated user).
+  #[instrument(skip(self, ctx))]
+  #[graphql(name = "userTrashDocIds")]
+  async fn user_trash_doc_ids(&self, ctx: &Context<'_>) -> Result<Vec<String>> {
+    let (state, snapshot) = require_session(ctx).await?;
+    let access = state
+      .permission_service()
+      .resolve_workspace_access(snapshot.user.id, self.id)
+      .await
+      .map_err(map_gql_error)?;
+    if !access.can(WorkspaceAction::Read) {
+      return Err(map_gql_error(AuthError::ActionForbidden));
+    }
+    let candidates = state
+      .doc()
+      .list_trashed_delete_candidates(self.id, i64::MAX)
+      .await
+      .map_err(map_gql_error)?;
+    if candidates.is_empty() {
+      return Ok(Vec::new());
+    }
+    let candidate_ids: Vec<Uuid> = candidates.iter().map(|candidate| candidate.doc_id).collect();
+    let roles = state
+      .permission_service()
+      .effective_doc_roles_with_access(snapshot.user.id, access, &candidate_ids)
+      .await
+      .map_err(map_gql_error)?;
+    Ok(
+      candidates
+        .into_iter()
+        .filter(|candidate| {
+          roles
+            .get(&candidate.doc_id)
+            .is_some_and(|role| role.can(DocAction::Read))
+        })
+        .map(|candidate| candidate.client_doc_id)
+        .collect(),
+    )
+  }
+
   // ─── P24: pageMeta, histories, recentlyUpdatedDocs ─────────────────────────
 
   /// Cloud page metadata — author and timestamp information for a single doc.
@@ -2812,15 +2878,20 @@ impl WorkspaceType {
     let store = myoxus_infrastructure::git_sync::SqlxGitSyncStore::new(pool);
     match store.get_configured_profile_by_workspace(self.id).await {
       Ok(Some(profile)) => {
+        let policy = state
+          .effective_git_sync_policy()
+          .await
+          .map_err(async_graphql::Error::new)?;
         // Look up credential expiry if the profile has a credential
         let credential_expires_at = if let Some(cred_id) = profile.credential_id {
           store.get_credential(cred_id).await.ok().and_then(|c| c.expires_at)
         } else {
           None
         };
-        Ok(Some(crate::graphql::git_sync::map_profile_with_expiry(
+        Ok(Some(crate::graphql::git_sync::map_profile_with_policy(
           profile,
           credential_expires_at,
+          &policy,
         )))
       }
       Ok(None) => Ok(None),
@@ -2989,6 +3060,11 @@ impl WorkspaceType {
       fresh
     };
 
+    let policy = state
+      .effective_git_sync_policy()
+      .await
+      .map_err(async_graphql::Error::new)?;
+
     // Look up credential expiry
     let credential_expires_at = if let Some(cred_id) = profile.credential_id {
       store.get_credential(cred_id).await.ok().and_then(|c| c.expires_at)
@@ -2997,9 +3073,10 @@ impl WorkspaceType {
     };
 
     Ok(crate::graphql::git_sync::GitSyncStatusType {
-      profile: Some(crate::graphql::git_sync::map_profile_with_expiry(
+      profile: Some(crate::graphql::git_sync::map_profile_with_policy(
         profile,
         credential_expires_at,
+        &policy,
       )),
       last_run,
       open_conflicts: status_counts.open_conflicts,

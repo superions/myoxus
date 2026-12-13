@@ -11,9 +11,13 @@ use anyhow::{Context, bail};
 use bytes::Bytes;
 use clap::{Args, Subcommand, ValueEnum};
 use myoxus_application::audit::{AuditActor, AuditCategory, AuditEvent, AuditRecorder, AuditTarget};
-use myoxus_application::workspace_import::{WORKSPACE_IMPORT_PART_BYTES, WorkspaceImportService};
-use myoxus_domain::ids::{UserId, WorkspaceImportId};
-use myoxus_domain::workspace_import::{WorkspaceImportRecord, WorkspaceImportStatus};
+use myoxus_application::workspace_import::{
+  CreateWorkspaceImportUploadOptions, WORKSPACE_IMPORT_PART_BYTES, WorkspaceImportService,
+};
+use myoxus_domain::ids::{UserId, WorkspaceId, WorkspaceImportId};
+use myoxus_domain::workspace_import::{
+  WorkspaceImportPlacementMode, WorkspaceImportRecord, WorkspaceImportStatus, WorkspaceImportTargetMode,
+};
 use myoxus_infrastructure::audit::PgAuditLogStore;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
@@ -41,15 +45,24 @@ pub enum WorkspaceImportCommand {
 
 #[derive(Args)]
 pub struct FileImportArgs {
-  /// Local legacy workspace file. Format is detected from content, not suffix.
+  /// Local workspace archive or SQLite file. Format is detected from content, not suffix.
   #[arg(long)]
   file: PathBuf,
-  /// Existing account that will own the fresh imported workspace.
+  /// Existing account that will own the imported workspace or imported OKF documents.
   #[arg(long)]
   actor_id: UserId,
-  /// Select Obsidian for a vault ZIP; legacy sources remain content-detected.
+  /// Select `obsidian` for a vault ZIP or `okf` for an OKF v0.3 `.zip`/`.tar.gz` bundle; legacy sources remain content-detected.
   #[arg(long, value_enum, default_value_t = WorkspaceImportSourceFormat::Auto)]
   format: WorkspaceImportSourceFormat,
+  /// Existing active workspace ID to import an OKF v0.3 bundle into (Mode a). Omit to create a new workspace (Mode c).
+  #[arg(long)]
+  target_workspace_id: Option<WorkspaceId>,
+  /// Optional target Organizer folder ID inside `--target-workspace-id` (Mode a only).
+  #[arg(long)]
+  target_folder_id: Option<String>,
+  /// Placement inside `--target-workspace-id` (Mode a only): create a new subfolder (default) or place directly.
+  #[arg(long, value_enum, default_value_t = WorkspaceImportPlacementArg::NewSubfolder)]
+  placement: WorkspaceImportPlacementArg,
   /// Maximum time to wait for each worker operation.
   #[arg(long, default_value_t = 7_200)]
   wait_seconds: u64,
@@ -59,6 +72,13 @@ pub struct FileImportArgs {
 enum WorkspaceImportSourceFormat {
   Auto,
   Obsidian,
+  Okf,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum WorkspaceImportPlacementArg {
+  NewSubfolder,
+  Direct,
 }
 
 #[derive(Args)]
@@ -74,7 +94,7 @@ pub async fn run(command: WorkspaceCommand, services: &Services, json: bool) -> 
   let service = services.workspace_import().await?;
   match command {
     WorkspaceCommand::Import(WorkspaceImportCommand::Preview(args)) => {
-      let import_id = stage_file(service.as_ref(), args.actor_id, &args.file, args.format).await?;
+      let import_id = stage_file(service.as_ref(), &args).await?;
       service.queue_preview(args.actor_id, import_id).await?;
       let record = wait_for(service.as_ref(), import_id, args.wait_seconds, |status| {
         status == WorkspaceImportStatus::Previewed
@@ -83,7 +103,7 @@ pub async fn run(command: WorkspaceCommand, services: &Services, json: bool) -> 
       print_record(&record, json)?;
     }
     WorkspaceCommand::Import(WorkspaceImportCommand::Apply(args)) => {
-      let import_id = stage_file(service.as_ref(), args.actor_id, &args.file, args.format).await?;
+      let import_id = stage_file(service.as_ref(), &args).await?;
       service.queue_preview(args.actor_id, import_id).await?;
       wait_for(service.as_ref(), import_id, args.wait_seconds, |status| {
         status == WorkspaceImportStatus::Previewed
@@ -112,12 +132,9 @@ pub async fn run(command: WorkspaceCommand, services: &Services, json: bool) -> 
   Ok(())
 }
 
-async fn stage_file(
-  service: &WorkspaceImportService,
-  actor_id: UserId,
-  path: &Path,
-  format: WorkspaceImportSourceFormat,
-) -> anyhow::Result<WorkspaceImportId> {
+async fn stage_file(service: &WorkspaceImportService, args: &FileImportArgs) -> anyhow::Result<WorkspaceImportId> {
+  let actor_id = args.actor_id;
+  let path: &Path = &args.file;
   let mut file = tokio::fs::File::open(path)
     .await
     .with_context(|| format!("open workspace import source {}", path.display()))?;
@@ -126,11 +143,32 @@ async fn stage_file(
     bail!("workspace import source must be a non-empty regular file");
   }
 
-  let selected_format = match format {
+  let selected_format = match args.format {
     WorkspaceImportSourceFormat::Auto => None,
     WorkspaceImportSourceFormat::Obsidian => Some(myoxus_workspace_import::WorkspaceImportFormat::ObsidianZip),
+    WorkspaceImportSourceFormat::Okf => Some(myoxus_workspace_import::WorkspaceImportFormat::OkfBundle),
   };
-  let upload = service.create_upload_as(actor_id, selected_format).await?;
+  let target_mode = if args.target_workspace_id.is_some() {
+    WorkspaceImportTargetMode::ExistingWorkspace
+  } else {
+    WorkspaceImportTargetMode::NewWorkspace
+  };
+  let placement_mode = match args.placement {
+    WorkspaceImportPlacementArg::NewSubfolder => WorkspaceImportPlacementMode::NewSubfolder,
+    WorkspaceImportPlacementArg::Direct => WorkspaceImportPlacementMode::Direct,
+  };
+  let upload = service
+    .create_upload_with_options(
+      actor_id,
+      CreateWorkspaceImportUploadOptions {
+        selected_format,
+        target_mode,
+        target_workspace_id: args.target_workspace_id,
+        target_folder_id: args.target_folder_id.clone(),
+        placement_mode,
+      },
+    )
+    .await?;
   let mut whole_hash = Sha256::new();
   let mut whole_size = 0_i64;
   let mut part_number = 1_i32;

@@ -366,8 +366,45 @@ pub fn extract_custom_properties_from_meta(meta: &Value) -> (Vec<String>, Vec<Do
   (aliases, Vec::new())
 }
 
+/// Read structured imported OKF frontmatter declarations from `docs.meta`.
+///
+/// Prefers the dedicated `docs.meta.okf` namespace (strictly isolated from flat
+/// `docs.meta.customProperties`) and falls back to legacy
+/// `docs.meta.obsidian.properties` when `docs.meta.okf` is absent.
+pub fn read_imported_okf_declarations(meta: &Value) -> Map<String, Value> {
+  meta
+    .get("okf")
+    .and_then(Value::as_object)
+    .or_else(|| meta.pointer("/obsidian/properties").and_then(Value::as_object))
+    .cloned()
+    .unwrap_or_default()
+}
+
+/// Convert one typed custom property into its flat JSON representation for
+/// Obsidian frontmatter projection.
+pub fn custom_property_to_json_value(prop: &DocumentCustomProperty) -> Value {
+  match prop.value_type {
+    DocumentCustomPropertyValueType::Text => Value::String(prop.text_value.clone().unwrap_or_default()),
+    DocumentCustomPropertyValueType::Number => prop
+      .number_value
+      .and_then(serde_json::Number::from_f64)
+      .map(Value::Number)
+      .unwrap_or(Value::Null),
+    DocumentCustomPropertyValueType::Checkbox => Value::Bool(prop.bool_value.unwrap_or(false)),
+    DocumentCustomPropertyValueType::Date => prop.date_value.clone().map(Value::String).unwrap_or(Value::Null),
+    DocumentCustomPropertyValueType::List => {
+      Value::Array(prop.list_values.iter().cloned().map(Value::String).collect())
+    }
+  }
+}
+
 /// Merge validated aliases and custom properties into `docs.meta` without
-/// clobbering unrelated keys such as `headerImage` or `obsidian.sourcePath`.
+/// clobbering unrelated keys such as `headerImage`, `okf`, or
+/// `obsidian.properties`.
+///
+/// Structured OKF declarations live strictly under `docs.meta.okf` (or legacy
+/// `docs.meta.obsidian.properties`); flat custom-property edits must never
+/// overwrite or flatten them.
 pub fn apply_custom_properties_to_meta(
   existing_meta: &Value,
   aliases: &[String],
@@ -382,34 +419,6 @@ pub fn apply_custom_properties_to_meta(
     "customProperties".to_string(),
     serde_json::to_value(properties).unwrap_or_else(|_| Value::Array(Vec::new())),
   );
-
-  // Keep imported obsidian metadata synchronized when already present so
-  // search enrichment and export stay consistent.
-  if let Some(Value::Object(obsidian)) = root.get_mut("obsidian") {
-    obsidian.insert(
-      "aliases".to_string(),
-      Value::Array(aliases.iter().cloned().map(Value::String).collect()),
-    );
-    let mut flat = Map::new();
-    for prop in properties {
-      let json_val = match prop.value_type {
-        DocumentCustomPropertyValueType::Text => Value::String(prop.text_value.clone().unwrap_or_default()),
-        DocumentCustomPropertyValueType::Number => prop
-          .number_value
-          .and_then(serde_json::Number::from_f64)
-          .map(Value::Number)
-          .unwrap_or(Value::Null),
-        DocumentCustomPropertyValueType::Checkbox => Value::Bool(prop.bool_value.unwrap_or(false)),
-        DocumentCustomPropertyValueType::Date => prop.date_value.clone().map(Value::String).unwrap_or(Value::Null),
-        DocumentCustomPropertyValueType::List => {
-          Value::Array(prop.list_values.iter().cloned().map(Value::String).collect())
-        }
-      };
-      flat.insert(prop.key.clone(), json_val);
-    }
-    obsidian.insert("properties".to_string(), Value::Object(flat));
-  }
-
   Value::Object(root)
 }
 
@@ -532,5 +541,52 @@ mod tests {
       list_values: vec![],
     }];
     assert!(validate_and_normalize_custom_properties(&[], &bad_date).is_err());
+  }
+
+  #[test]
+  fn saving_custom_properties_preserves_structured_okf_and_obsidian_declarations() {
+    let existing = json!({
+      "okf": {
+        "type": "Architecture",
+        "stale_after": "2026-06-30",
+        "generated": { "by": "system:myoxus", "at": "2026-06-01T10:00:00Z" },
+        "sources": [{ "id": "s1", "resource": "guides/deploy.md" }]
+      },
+      "obsidian": {
+        "sourcePath": "Notes/Alpha.md",
+        "properties": {
+          "nested": { "keep": true },
+          "priority": 1
+        }
+      }
+    });
+    let props = vec![DocumentCustomProperty {
+      key: "owner".into(),
+      value_type: DocumentCustomPropertyValueType::Text,
+      text_value: Some("Alice".into()),
+      number_value: None,
+      bool_value: None,
+      date_value: None,
+      list_values: vec![],
+    }];
+
+    let updated = apply_custom_properties_to_meta(&existing, &["Alpha".into()], &props);
+    assert_eq!(updated["okf"], existing["okf"], "meta.okf must stay intact");
+    assert_eq!(
+      updated["obsidian"], existing["obsidian"],
+      "meta.obsidian.properties must not be overwritten with flat primitives"
+    );
+
+    let okf_decl = read_imported_okf_declarations(&updated);
+    assert_eq!(okf_decl["type"], "Architecture");
+    assert_eq!(okf_decl["sources"][0]["id"], "s1");
+
+    // Without meta.okf, reader falls back cleanly to meta.obsidian.properties.
+    let legacy_only = json!({
+      "obsidian": { "properties": { "type": "Runbook", "nested": { "keep": true } } }
+    });
+    let fallback = read_imported_okf_declarations(&legacy_only);
+    assert_eq!(fallback["type"], "Runbook");
+    assert_eq!(fallback["nested"]["keep"], true);
   }
 }

@@ -228,7 +228,8 @@ pub struct WorkspaceContentGitSyncPlan {
 pub fn extract_git_profile_configuration(profile: &myoxus_domain::git_sync::GitSyncProfile) -> serde_json::Value {
   serde_json::json!({"direction":profile.sync_direction,"trigger":profile.trigger_mode,
     "polling":profile.polling_interval_secs,"cron":profile.cron_expression,"timezone":profile.cron_timezone,
-    "misfire":profile.cron_misfire_policy,"auth":profile.auth_method,"enabled":profile.enabled,"mirror":profile.max_mirror_storage_mb})
+    "misfire":profile.cron_misfire_policy,"auth":profile.auth_method,"enabled":profile.enabled,"mirror":profile.max_mirror_storage_mb,
+    "officeSyncMode":profile.office_sync_mode,"standaloneFileMode":profile.standalone_file_mode})
 }
 
 /// Inverse metadata authority is captured from the original receipt and current
@@ -271,6 +272,12 @@ pub struct WorkspaceContentGitSyncDocument {
   pub repo_path: String,
   pub content_hash: Option<String>,
   pub baseline_hash: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub baseline_repo_path: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub baseline_myoxus_path: Option<String>,
+  #[serde(default)]
+  pub source_format: myoxus_domain::git_sync::GitSyncSourceFormat,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

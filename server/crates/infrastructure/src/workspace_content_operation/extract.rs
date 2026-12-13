@@ -228,8 +228,8 @@ impl WorkspaceContentExtractTargetPort for PgWorkspaceContentOperationRepository
     .await
     .map_err(|error| AuthError::Storage(error.to_string()))?;
     sqlx::query(
-      "INSERT INTO docs (id, workspace_id, title, is_workspace_root, created_by, updated_by)
-       VALUES ($1, $1, $2, true, $3, $3)",
+      "INSERT INTO docs (id, workspace_id, title, is_workspace_root, meta, created_by, updated_by)
+       VALUES ($1, $1, $2, true, '{\"docKindStage2CutoverVersion\": \"1\"}'::jsonb, $3, $3)",
     )
     .bind(target_workspace_id)
     .bind(request.name.display())

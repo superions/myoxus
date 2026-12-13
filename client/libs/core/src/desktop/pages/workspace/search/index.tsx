@@ -5,6 +5,7 @@ import { useRegionalFormatters } from "@myoxus/core/components/hooks/myoxus/use-
 import { getSearchResultsPath } from "@myoxus/core/desktop/route-paths";
 import { CollectionRulesService } from "@myoxus/core/modules/collection-rules";
 import type { FilterParams } from "@myoxus/core/modules/collection-rules/types";
+import { DocsService } from "@myoxus/core/modules/doc";
 import { HighlightText } from "@myoxus/core/modules/quicksearch";
 import {
   databaseRoute,
@@ -179,6 +180,7 @@ export const Component = () => {
   const { formatDateTime } = useRegionalFormatters();
   const workbench = useService(WorkbenchService).workbench;
   const collectionRules = useService(CollectionRulesService);
+  const docsService = useService(DocsService);
   const [params] = useSearchParams();
   const query = params.get("q") ?? "";
   const trimmedQuery = query.trim();
@@ -245,20 +247,56 @@ export const Component = () => {
     return () => sub.unsubscribe();
   }, [collectionRules, pref.groupBy, pref.orderBy, useExplorerRules]);
 
-  const documentHits = sources.documents.items;
-  const searchContext = useMemo(() => {
-    if (!trimmedQuery) return null;
+  const rawDocumentHits = sources.documents.items;
+  const { documentHits, searchContext } = useMemo(() => {
+    const visibleHits: typeof rawDocumentHits = [];
     const hitsByDocId = new Map<string, EXP.ExplorerSearchHitContext>();
-    for (const hit of documentHits) {
-      hitsByDocId.set(hit.docId, {
-        blockId: hit.blockId,
-        excerpt: documentExcerpt(hit.blockContent, highlightQuery) || undefined,
-        title: hit.title,
-        updatedAt: hit.updatedAt,
-      });
+    for (const hit of rawDocumentHits) {
+      const effectiveKind =
+        hit.docKind ??
+        (typeof docsService.resolveDocKind === "function"
+          ? docsService.resolveDocKind(hit.docId)
+          : undefined);
+      const isDatabaseRow = effectiveKind === "database_row";
+      const rowContext = isDatabaseRow
+        ? hit.databaseContexts?.find(
+            (ctx) => ctx.referenceKind === "RowContentDocument",
+          )
+        : undefined;
+      // Match QuickSearch (`DocsQuickSearchSession`): never expose orphan or
+      // detached `database_row` hits lacking an owning row route.
+      if (isDatabaseRow && !rowContext) {
+        continue;
+      }
+      visibleHits.push(hit);
+      if (trimmedQuery) {
+        const contextLabel = rowContext
+          ? rowContext.rowTitle &&
+            rowContext.rowTitle !== rowContext.databaseTitle
+            ? `${rowContext.databaseTitle} · ${rowContext.rowTitle}`
+            : rowContext.databaseTitle || rowContext.rowTitle
+          : undefined;
+        hitsByDocId.set(hit.docId, {
+          blockId: hit.blockId,
+          contextLabel,
+          excerpt:
+            documentExcerpt(hit.blockContent, highlightQuery) || undefined,
+          isDatabaseRow,
+          route: rowContext
+            ? databaseRowRoute(rowContext.databaseId, rowContext.rowId)
+            : undefined,
+          title: hit.title,
+          updatedAt: hit.updatedAt,
+        });
+      }
     }
-    return { hitsByDocId, query: highlightQuery };
-  }, [documentHits, highlightQuery, trimmedQuery]);
+    return {
+      documentHits: visibleHits,
+      searchContext: trimmedQuery
+        ? { hitsByDocId, query: highlightQuery }
+        : null,
+    };
+  }, [docsService, highlightQuery, rawDocumentHits, trimmedQuery]);
 
   useEffect(() => {
     ctx.searchContext$?.next(searchContext);

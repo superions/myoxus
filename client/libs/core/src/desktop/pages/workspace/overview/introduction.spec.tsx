@@ -38,22 +38,37 @@ import { WorkspaceIntroduction } from "./introduction";
 
 const fixtures = vi.hoisted(() => ({
   can: vi.fn(),
+  revalidateCan: vi.fn(),
+  revalidateDocPermissionIfMissing: vi.fn(),
   page: undefined as Store | undefined,
+  readonly: undefined as boolean | undefined,
+  contentOnly: undefined as boolean | undefined,
   contextDoc: undefined as unknown,
   contextEditor: undefined as unknown,
 }));
 const read$ = new LiveData<boolean | undefined>(true);
+const update$ = new LiveData<boolean | undefined>(false);
 vi.mock("@myoxus/i18n", async () =>
   (
     await import("../../../../modules/database/test-i18n-mock")
   ).createDatabaseTestI18nModule(),
 );
 vi.mock("@myoxus/core/editor/virgultum/doc-editor", () => ({
-  VirgultumEditor: ({ page }: { page: Store }) => {
+  VirgultumEditor: ({
+    page,
+    readonly,
+    contentOnly,
+  }: {
+    page: Store;
+    readonly?: boolean;
+    contentOnly?: boolean;
+  }) => {
     // Resolve the real native service chain; a missing host scope fails here.
     fixtures.contextDoc = useService(DocService).doc;
     fixtures.contextEditor = useService(EditorService).editor;
     fixtures.page = page;
+    fixtures.readonly = readonly;
+    fixtures.contentOnly = contentOnly;
     return (
       <div data-testid="native-introduction">
         {page
@@ -71,7 +86,11 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   vi.useRealTimers();
+  read$.next(true);
+  update$.next(false);
   fixtures.page = undefined;
+  fixtures.readonly = undefined;
+  fixtures.contentOnly = undefined;
   fixtures.contextDoc = undefined;
   fixtures.contextEditor = undefined;
 });
@@ -159,7 +178,10 @@ test("reading a sparse native introduction preserves source content, metadata an
     } as unknown as DocumentMetadataCacheService)
     .service(GuardService, {
       can: fixtures.can,
-      can$: () => read$,
+      can$: (action: string) => (action === "Doc_Update" ? update$ : read$),
+      revalidateCan: fixtures.revalidateCan,
+      revalidateDocPermissionIfMissing:
+        fixtures.revalidateDocPermissionIfMissing,
     } as unknown as GuardService)
     .scope(DocScope)
     .entity(Doc, [
@@ -213,6 +235,8 @@ test("reading a sparse native introduction preserves source content, metadata an
     expect(fixtures.contextEditor).toBe(editor);
     expect(fixtures.page?.doc).toBe(leaf);
     expect(fixtures.page?.readonly).toBe(true);
+    expect(fixtures.readonly).toBe(true);
+    expect(fixtures.contentOnly).toBe(true);
     expect(readingPage).not.toBe(siblingView);
     expect(writes).not.toHaveBeenCalled();
     expect(rootWrites).not.toHaveBeenCalled();

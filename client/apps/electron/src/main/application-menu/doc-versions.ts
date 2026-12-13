@@ -1,3 +1,4 @@
+import { I18n } from "@myoxus/i18n";
 import { Menu, type MenuItemConstructorOptions } from "electron";
 
 import type { TabViewsMetaSchema } from "../shared-state-schema";
@@ -70,17 +71,17 @@ function dispatchDocumentVersionAction(action: DocumentVersionMenuAction) {
 export function createDocumentVersionSubmenu(): MenuItemConstructorOptions {
   const enabled = getActiveDocumentVersionMenuContext() !== null;
   return {
-    label: "Versions",
+    label: I18n["com.myoxus.sidebar.document-versions.title"](),
     submenu: [
       {
         id: DOCUMENT_VERSION_MENU_ITEM_IDS[0],
-        label: "New Version",
+        label: I18n["com.myoxus.sidebar.document-versions.action.new"](),
         enabled,
         click: () => dispatchDocumentVersionAction("new-version"),
       },
       {
         id: DOCUMENT_VERSION_MENU_ITEM_IDS[1],
-        label: "Show Versions Sidebar",
+        label: I18n["com.myoxus.sidebar.document-versions.show"](),
         accelerator: "CommandOrControl+Alt+V",
         enabled,
         click: () => dispatchDocumentVersionAction("show-sidebar"),
@@ -88,13 +89,13 @@ export function createDocumentVersionSubmenu(): MenuItemConstructorOptions {
       { type: "separator" },
       {
         id: DOCUMENT_VERSION_MENU_ITEM_IDS[2],
-        label: "Compare Versions",
+        label: I18n["com.myoxus.sidebar.document-versions.diff.aria-label"](),
         enabled,
         click: () => dispatchDocumentVersionAction("compare-versions"),
       },
       {
         id: DOCUMENT_VERSION_MENU_ITEM_IDS[3],
-        label: "Restore Version",
+        label: I18n["com.myoxus.sidebar.document-versions.restore.confirm"](),
         enabled,
         click: () => dispatchDocumentVersionAction("restore-version"),
       },

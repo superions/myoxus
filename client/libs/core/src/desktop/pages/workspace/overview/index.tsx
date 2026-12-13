@@ -2,7 +2,10 @@
 
 import { useGuard } from "@myoxus/core/components/guard";
 import { WorkspaceDBService } from "@myoxus/core/modules/db";
+import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
+import { DocsService } from "@myoxus/core/modules/doc";
 import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
+import { OrganizeService } from "@myoxus/core/modules/organize";
 import { TagService } from "@myoxus/core/modules/tag";
 import { WorkspaceServerService } from "@myoxus/core/modules/server";
 import {
@@ -15,19 +18,33 @@ import {
   ViewIcon,
   ViewTitle,
   WorkbenchLink,
-  WorkbenchService,
 } from "@myoxus/core/modules/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import {
+  createOverviewDocumentMutation,
+  deleteOverviewDocumentMutation,
+  setOverviewPublicationMutation,
+  workspaceOverviewSettingsQuery,
+  type WorkspaceOverviewSettingsQuery,
+} from "@myoxus/graphql";
+import {
   ChevronRightIcon,
+  DeleteIcon,
   EditIcon,
+  ExportIcon,
   FolderIcon,
   GlobeIcon,
-  OpenInNewIcon,
+  ImportIcon,
+  PlusIcon,
   SettingsIcon,
 } from "@myoxus/icons/react";
 import { useI18n } from "@myoxus/i18n";
-import { useLiveData, useServices } from "@myoxus/infra";
+import {
+  LiveData,
+  useLiveData,
+  useServiceOptional,
+  useServices,
+} from "@myoxus/infra";
 import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
   Badge,
@@ -47,20 +64,28 @@ import {
   PageContentRail,
   Stack,
   SettingsNotice,
+  Switch,
   Text,
   Textarea,
   ThemedImg,
+  useConfirmModal,
   WorkbenchHeaderContextPath,
   WorkbenchHeaderFrame,
 } from "@myoxus/ui-facade";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
+import { useSWRConfig } from "swr";
 
 import { WorkspaceOverviewRegister } from "./register";
 import { WorkspaceIntroduction } from "./introduction";
 import { useWorkspaceOverviewRead } from "./read";
 import { WorkspaceOverviewConfiguration } from "./configuration";
-
+import {
+  readRootOverviewDocId,
+  resolveLocalFolderOverview,
+  writeLocalRootOverviewDocId,
+  type LocalOverviewDocMeta,
+} from "./local-resolver";
 import {
   countWorkspaceDescriptionCodepoints,
   MAX_WORKSPACE_DESCRIPTION_CODEPOINTS,
@@ -74,22 +99,26 @@ function openInNewTab(url: string) {
 
 export const WorkspaceOverview = () => {
   const t = useI18n();
+  const { openConfirmModal } = useConfirmModal();
+  const { mutate } = useSWRConfig();
   const {
     workspaceService,
     workspaceServerService,
     workspaceShareSettingService,
-    workbenchService,
     workspaceDBService,
     documentMetadataCacheService,
     tagService,
+    organizeService,
+    docsService,
   } = useServices({
     WorkspaceService,
     WorkspaceServerService,
     WorkspaceShareSettingService,
-    WorkbenchService,
     WorkspaceDBService,
     DocumentMetadataCacheService,
     TagService,
+    OrganizeService,
+    DocsService,
   });
   const [params, setParams] = useSearchParams();
   const requestedOffset = Number(params.get("offset") ?? 0);
@@ -98,9 +127,12 @@ export const WorkspaceOverview = () => {
       ? requestedOffset
       : 0;
   const folderId = params.get("folder");
+  const workspace = workspaceService.workspace;
+  const isLocalWorkspace = workspace.flavour === "local";
+  const workspaceDialogService = useServiceOptional(WorkspaceDialogService);
+  const canCreateDoc = useGuard("Workspace_CreateDoc");
   const server = useLiveData(workspaceServerService.server$);
   const account = useLiveData(server?.account$);
-  const workspace = workspaceService.workspace;
   const metadataState = useLiveData(
     documentMetadataCacheService.watchIndexState(),
   );
@@ -109,6 +141,33 @@ export const WorkspaceOverview = () => {
   const setting = workspaceShareSettingService.sharePreview;
   const publicAccess = useLiveData(setting.public$);
   const enableSharing = useLiveData(setting.enableSharing$);
+  const name = useLiveData(setting.name$);
+  const description = useLiveData(setting.description$);
+  const publiclyAccessible = useLiveData(setting.publiclyAccessible$);
+  const settingLoading = useLiveData(setting.isLoading$);
+  const settingError = useLiveData(setting.error$);
+
+  const foldersLoading = useLiveData(organizeService.folderTree.isLoading$);
+  const folderRows = useLiveData(organizeService.folderTree.allFolderRows$);
+  const allDocRecords = useLiveData(docsService.list.docs$);
+  const docKinds$ = useMemo(
+    () => LiveData.from(docsService.docKinds$(), new Map()),
+    [docsService],
+  );
+  const docKinds = useLiveData(docKinds$);
+  const [rootOverviewDocId, setRootOverviewDocId] = useState<string | null>(
+    () => readRootOverviewDocId(workspace.rootYDoc),
+  );
+  useEffect(() => {
+    const sync = () =>
+      setRootOverviewDocId(readRootOverviewDocId(workspace.rootYDoc));
+    sync();
+    workspace.rootYDoc.on("update", sync);
+    return () => {
+      workspace.rootYDoc.off("update", sync);
+    };
+  }, [workspace.rootYDoc]);
+
   const resetPage = useCallback(() => {
     setParams((current) => {
       const next = new URLSearchParams(current);
@@ -116,6 +175,7 @@ export const WorkspaceOverview = () => {
       return next;
     });
   }, [setParams]);
+
   const read = useWorkspaceOverviewRead({
     server,
     accountId: account?.id,
@@ -136,18 +196,90 @@ export const WorkspaceOverview = () => {
       ]),
     ]),
     onResetPage: resetPage,
+    enabled: !isLocalWorkspace,
   });
-  const page = read.error ? undefined : read.data?.workspace?.overview;
-  const reading = read.isLoading || read.isValidating;
+
+  const canEditRootSettings = useGuard("Workspace_Settings_Update", undefined, {
+    enabled: !isLocalWorkspace,
+  });
+  const canOrganize = useGuard("Workspace_Properties_Update", undefined, {
+    enabled: !isLocalWorkspace,
+  });
+
+  const localDocs = useMemo<LocalOverviewDocMeta[]>(() => {
+    if (!isLocalWorkspace && !read.offline) {
+      return [];
+    }
+    return allDocRecords.map((record) => {
+      const meta = record.meta$.value;
+      return {
+        id: record.id,
+        title: meta.title ?? "",
+        createdAt: meta.createDate,
+        updatedAt: meta.updatedDate ?? meta.createDate,
+        trash: Boolean(meta.trash),
+        docKind:
+          docKinds.get(record.id) ?? docsService.resolveDocKind(record.id),
+      };
+    });
+  }, [allDocRecords, docKinds, docsService, isLocalWorkspace, read.offline]);
+
+  const useLocalFallback = isLocalWorkspace || read.offline;
+  const localPage = useMemo(() => {
+    if (!useLocalFallback || foldersLoading) {
+      return undefined;
+    }
+    return resolveLocalFolderOverview({
+      workspaceId: workspace.id,
+      folderId,
+      rows: folderRows,
+      rootOverviewDocId,
+      docs: localDocs,
+      canEditOverview: isLocalWorkspace
+        ? true
+        : folderId
+          ? Boolean(canOrganize)
+          : Boolean(canEditRootSettings),
+      offset,
+    });
+  }, [
+    useLocalFallback,
+    foldersLoading,
+    workspace.id,
+    folderId,
+    folderRows,
+    rootOverviewDocId,
+    localDocs,
+    isLocalWorkspace,
+    canOrganize,
+    canEditRootSettings,
+    offset,
+  ]);
+
+  const page = useLocalFallback
+    ? (localPage ?? undefined)
+    : read.error
+      ? undefined
+      : read.data?.workspace?.overview;
+  const reading = useLocalFallback
+    ? Boolean(foldersLoading)
+    : !page && (read.isLoading || read.isValidating);
+  const loadFailed = useLocalFallback
+    ? !foldersLoading && localPage === null
+    : Boolean(read.error);
+
+  const effectiveFolderId = page?.folder?.id ?? null;
+  const canEditOverview = isLocalWorkspace
+    ? true
+    : effectiveFolderId
+      ? Boolean(canOrganize)
+      : Boolean(canEditRootSettings);
+  const isCloudOffline = !isLocalWorkspace && read.offline;
+
   const number = useMemo(() => new Intl.NumberFormat(t.language), [t.language]);
   const overviewPath = (id?: string) =>
     id ? `/overview?${new URLSearchParams({ folder: id })}` : "/overview";
-  const name = useLiveData(setting.name$);
-  const description = useLiveData(setting.description$);
-  const publiclyAccessible = useLiveData(setting.publiclyAccessible$);
-  const loading = useLiveData(setting.isLoading$);
-  const error = useLiveData(setting.error$);
-  const canEdit = useGuard("Workspace_Settings_Update");
+
   const configureButton = useRef<HTMLButtonElement>(null);
   const configurationId = useRef(0);
   const routeKey = JSON.stringify([
@@ -168,20 +300,260 @@ export const WorkspaceOverview = () => {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
+  const [mutatingOverview, setMutatingOverview] = useState(false);
+  const [pendingFocusDocId, setPendingFocusDocId] = useState<string | null>(
+    null,
+  );
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const workspaceId = workspaceService.workspace.id;
+
+  const settingsCacheKey = useMemo(
+    () =>
+      !isLocalWorkspace && server && account
+        ? [
+            workspaceOverviewSettingsQuery.id,
+            server.id,
+            server.baseUrl,
+            account.id,
+            workspace.id,
+          ]
+        : null,
+    [account, isLocalWorkspace, server, workspace.id],
+  );
+
+  const syncOverviewRevision = useCallback(
+    async (overviewRevision: number) => {
+      if (settingsCacheKey) {
+        await mutate<WorkspaceOverviewSettingsQuery>(
+          settingsCacheKey,
+          (cached) =>
+            cached?.workspace?.overviewSettings
+              ? {
+                  workspace: {
+                    ...cached.workspace,
+                    overviewSettings: {
+                      ...cached.workspace.overviewSettings,
+                      revision: overviewRevision,
+                    },
+                  },
+                }
+              : cached,
+          { revalidate: false },
+        );
+      }
+      await read.refresh();
+    },
+    [mutate, read, settingsCacheKey],
+  );
+
+  const handleCreateOverview = useCallback(async () => {
+    if (mutatingOverview || isCloudOffline || !canEditOverview) {
+      return;
+    }
+    if (isLocalWorkspace) {
+      try {
+        const title =
+          page?.folder?.name || workspace.meta.name || t["Untitled"]();
+        const docId = docsService.createLocalOverviewDoc(title);
+        if (effectiveFolderId) {
+          organizeService.folderTree.setFolderOverviewDocId(
+            effectiveFolderId,
+            docId,
+          );
+        } else {
+          writeLocalRootOverviewDocId(workspace.rootYDoc, docId);
+        }
+        setPendingFocusDocId(docId);
+      } catch {
+        notify.error({
+          title:
+            t["com.myoxus.workspace-overview.introduction.mutation-error"](),
+        });
+      }
+      return;
+    }
+    if (!server) {
+      return;
+    }
+    setMutatingOverview(true);
+    try {
+      const result = await server.gql({
+        query: createOverviewDocumentMutation,
+        variables: {
+          workspaceId: workspace.id,
+          folderId: effectiveFolderId,
+        },
+      });
+      const createdId = result.createOverviewDocument.overview.resource.id;
+      setPendingFocusDocId(createdId);
+      await syncOverviewRevision(
+        result.createOverviewDocument.overviewRevision,
+      );
+    } catch {
+      notify.error({
+        title: t["com.myoxus.workspace-overview.introduction.mutation-error"](),
+      });
+    } finally {
+      setMutatingOverview(false);
+    }
+  }, [
+    canEditOverview,
+    docsService,
+    effectiveFolderId,
+    isCloudOffline,
+    isLocalWorkspace,
+    mutatingOverview,
+    organizeService,
+    page?.folder?.name,
+    server,
+    syncOverviewRevision,
+    t,
+    workspace.id,
+    workspace.meta.name,
+    workspace.rootYDoc,
+  ]);
+
+  const handleDeleteOverview = useCallback(() => {
+    if (
+      mutatingOverview ||
+      isCloudOffline ||
+      !canEditOverview ||
+      !page?.introduction
+    ) {
+      return;
+    }
+    const targetDocId = page.introduction.resource.id;
+    openConfirmModal({
+      title:
+        t["com.myoxus.workspace-overview.introduction.delete-confirm-title"](),
+      description:
+        t[
+          "com.myoxus.workspace-overview.introduction.delete-confirm-description"
+        ](),
+      confirmText: t["Delete"](),
+      cancelText: t["Cancel"](),
+      confirmButtonOptions: { variant: "error" },
+      onConfirm: async () => {
+        if (isLocalWorkspace) {
+          if (effectiveFolderId) {
+            organizeService.folderTree.setFolderOverviewDocId(
+              effectiveFolderId,
+              null,
+            );
+          } else {
+            writeLocalRootOverviewDocId(workspace.rootYDoc, null);
+          }
+          docsService.deleteLocalOverviewDocs([targetDocId]);
+          return;
+        }
+        if (!server) {
+          return;
+        }
+        setMutatingOverview(true);
+        try {
+          const result = await server.gql({
+            query: deleteOverviewDocumentMutation,
+            variables: {
+              workspaceId: workspace.id,
+              folderId: effectiveFolderId,
+            },
+          });
+          await syncOverviewRevision(
+            result.deleteOverviewDocument.overviewRevision,
+          );
+        } catch {
+          notify.error({
+            title:
+              t["com.myoxus.workspace-overview.introduction.mutation-error"](),
+          });
+        } finally {
+          setMutatingOverview(false);
+        }
+      },
+    });
+  }, [
+    canEditOverview,
+    docsService,
+    effectiveFolderId,
+    isCloudOffline,
+    isLocalWorkspace,
+    mutatingOverview,
+    openConfirmModal,
+    organizeService,
+    page?.introduction,
+    server,
+    syncOverviewRevision,
+    t,
+    workspace.id,
+    workspace.rootYDoc,
+  ]);
+
+  const handleTogglePublication = useCallback(
+    async (nextPublished: boolean) => {
+      if (
+        mutatingOverview ||
+        isCloudOffline ||
+        isLocalWorkspace ||
+        !canEditOverview ||
+        !server
+      ) {
+        return;
+      }
+      setMutatingOverview(true);
+      try {
+        const result = await server.gql({
+          query: setOverviewPublicationMutation,
+          variables: {
+            workspaceId: workspace.id,
+            folderId: effectiveFolderId,
+            published: nextPublished,
+          },
+        });
+        await syncOverviewRevision(
+          result.setOverviewPublication.overviewRevision,
+        );
+      } catch {
+        notify.error({
+          title:
+            t["com.myoxus.workspace-overview.introduction.mutation-error"](),
+        });
+      } finally {
+        setMutatingOverview(false);
+      }
+    },
+    [
+      canEditOverview,
+      effectiveFolderId,
+      isCloudOffline,
+      isLocalWorkspace,
+      mutatingOverview,
+      server,
+      syncOverviewRevision,
+      t,
+      workspace.id,
+    ],
+  );
+
   const publicUrl = useMemo(() => {
+    if (isLocalWorkspace) return null;
     const baseUrl = workspaceServerService.server?.baseUrl;
     if (!baseUrl) return null;
     const url = new URL(canonicalPublicWorkspaceUrl({ baseUrl, workspaceId }));
     if (page?.folder) url.searchParams.set("folder", page.folder.id);
     return url.toString();
-  }, [workspaceId, workspaceServerService.server?.baseUrl, page?.folder]);
+  }, [
+    isLocalWorkspace,
+    workspaceId,
+    workspaceServerService.server?.baseUrl,
+    page?.folder,
+  ]);
   const publicAvailable =
+    !isLocalWorkspace &&
+    !isCloudOffline &&
     !reading &&
     !!page &&
-    !loading &&
-    error === null &&
+    !settingLoading &&
+    settingError === null &&
     publiclyAccessible === true &&
     publicUrl;
   const count = countWorkspaceDescriptionCodepoints(draft);
@@ -215,11 +587,18 @@ export const WorkspaceOverview = () => {
   }, [draft, saving, setting, t]);
 
   const status =
-    loading || error !== null || publiclyAccessible === null
+    settingLoading || settingError !== null || publiclyAccessible === null
       ? t["com.myoxus.workspace-overview.public-status.unavailable"]()
       : publiclyAccessible
         ? t["com.myoxus.workspace-overview.public-status.public"]()
         : t["com.myoxus.workspace-overview.public-status.private"]();
+
+  const hasIntroductionSection = Boolean(
+    page &&
+    (page.introduction ||
+      (page.introductionUnavailable && canEditRootSettings) ||
+      canEditOverview),
+  );
 
   return (
     <>
@@ -230,48 +609,91 @@ export const WorkspaceOverview = () => {
       <ViewHeader>
         <WorkbenchHeaderFrame
           right={
-            <Group wrap="nowrap">
-              <IconButton
-                aria-label={t[
-                  "com.myoxus.workspace-overview.public-status.open"
-                ]()}
-                tooltip={
-                  publicAvailable
-                    ? t["com.myoxus.workspace-overview.public-status.open"]()
-                    : status
-                }
-                disabled={!publicAvailable}
-                variant={publicAvailable ? "primary" : "plain"}
-                onClick={() => {
-                  if (publicAvailable) openInNewTab(publicAvailable);
-                }}
-              >
-                <GlobeIcon aria-hidden="true" />
-              </IconButton>
-              {canEdit ? (
-                <Button
-                  ref={configureButton}
-                  prefix={<SettingsIcon aria-hidden="true" />}
-                  disabled={!page}
+            !isLocalWorkspace ? (
+              <Group wrap="nowrap">
+                {workspaceDialogService ? (
+                  <>
+                    <Button
+                      variant="secondary"
+                      data-testid="workspace-overview-export-okf"
+                      prefix={<ExportIcon aria-hidden="true" />}
+                      disabled={!page || isCloudOffline}
+                      onClick={() => {
+                        if (!page || isCloudOffline) return;
+                        workspaceDialogService.open("okf-bundle-export", {
+                          folderId: page.folder?.id ?? null,
+                          allowScopeSelection: !page.folder,
+                        });
+                      }}
+                    >
+                      {t["com.myoxus.okf-bundle.export.action"]()}
+                    </Button>
+                    {canCreateDoc && canOrganize ? (
+                      <Button
+                        variant="secondary"
+                        data-testid="workspace-overview-import-okf"
+                        prefix={<ImportIcon aria-hidden="true" />}
+                        disabled={!page || isCloudOffline}
+                        onClick={() => {
+                          if (!page || isCloudOffline) return;
+                          workspaceDialogService.open(
+                            "okf-bundle-import",
+                            { targetFolderId: page.folder?.id ?? null },
+                            (result) => {
+                              if (result?.imported) {
+                                void read.refresh();
+                              }
+                            },
+                          );
+                        }}
+                      >
+                        {t["com.myoxus.okf-bundle.import.action"]()}
+                      </Button>
+                    ) : null}
+                  </>
+                ) : null}
+                <IconButton
+                  aria-label={t[
+                    "com.myoxus.workspace-overview.public-status.open"
+                  ]()}
+                  tooltip={
+                    publicAvailable
+                      ? t["com.myoxus.workspace-overview.public-status.open"]()
+                      : status
+                  }
+                  disabled={!publicAvailable}
+                  variant={publicAvailable ? "primary" : "plain"}
                   onClick={() => {
-                    if (!page) return;
-                    setConfiguration({
-                      id: ++configurationId.current,
-                      routeKey,
-                      folderId: page.folder?.id,
-                      title:
-                        page.folder?.name ||
-                        name ||
-                        workspace.meta.name ||
-                        t["Untitled"](),
-                      open: true,
-                    });
+                    if (publicAvailable) openInNewTab(publicAvailable);
                   }}
                 >
-                  {t["com.myoxus.workspace-overview.configuration.open"]()}
-                </Button>
-              ) : null}
-            </Group>
+                  <GlobeIcon aria-hidden="true" />
+                </IconButton>
+                {canEditRootSettings ? (
+                  <Button
+                    ref={configureButton}
+                    prefix={<SettingsIcon aria-hidden="true" />}
+                    disabled={!page || isCloudOffline}
+                    onClick={() => {
+                      if (!page || isCloudOffline) return;
+                      setConfiguration({
+                        id: ++configurationId.current,
+                        routeKey,
+                        folderId: page.folder?.id,
+                        title:
+                          page.folder?.name ||
+                          name ||
+                          workspace.meta.name ||
+                          t["Untitled"](),
+                        open: true,
+                      });
+                    }}
+                  >
+                    {t["com.myoxus.workspace-overview.configuration.open"]()}
+                  </Button>
+                ) : null}
+              </Group>
+            ) : null
           }
           title={
             <WorkbenchHeaderContextPath
@@ -306,7 +728,7 @@ export const WorkspaceOverview = () => {
           }
         />
       </ViewHeader>
-      {activeConfiguration && canEdit ? (
+      {!isLocalWorkspace && activeConfiguration && canEditRootSettings ? (
         <WorkspaceOverviewConfiguration
           key={`${routeKey}:${activeConfiguration.id}`}
           open={activeConfiguration.open}
@@ -342,26 +764,30 @@ export const WorkspaceOverview = () => {
                     ? t["com.myoxus.sidebar.hierarchy.folders"]()
                     : t["com.myoxus.settings.workspace"]()}
                 </MyoxusText>
-                <Badge
-                  tone={
-                    publiclyAccessible === true && !loading && error === null
-                      ? "success"
-                      : "neutral"
-                  }
-                >
-                  {status}
-                </Badge>
+                {!isLocalWorkspace ? (
+                  <Badge
+                    tone={
+                      publiclyAccessible === true &&
+                      !settingLoading &&
+                      settingError === null
+                        ? "success"
+                        : "neutral"
+                    }
+                  >
+                    {status}
+                  </Badge>
+                ) : null}
               </Group>
               <MyoxusTitle order={1}>
                 {page?.folder?.name || name || workspace.meta.name}
               </MyoxusTitle>
-              {!folderId || (page && !page.folder) ? (
+              {!isLocalWorkspace && (!folderId || (page && !page.folder)) ? (
                 <Group align="flex-start" wrap="nowrap">
                   <MyoxusText component="p" preserveWhitespace tone="secondary">
                     {description ||
                       t["com.myoxus.workspace-overview.description.empty"]()}
                   </MyoxusText>
-                  {canEdit ? (
+                  {canEditRootSettings ? (
                     <IconButton
                       ref={editButtonRef}
                       aria-label={t[
@@ -370,6 +796,7 @@ export const WorkspaceOverview = () => {
                       tooltip={t[
                         "com.myoxus.workspace-overview.description.edit"
                       ]()}
+                      disabled={isCloudOffline}
                       onClick={openEditor}
                     >
                       <EditIcon aria-hidden="true" />
@@ -379,7 +806,7 @@ export const WorkspaceOverview = () => {
               ) : null}
             </Stack>
             <Divider />
-            {read.error || (!server && workspace.flavour === "local") ? (
+            {loadFailed ? (
               <EmptyState
                 role="alert"
                 media={
@@ -391,19 +818,31 @@ export const WorkspaceOverview = () => {
                 }
                 title={t["com.myoxus.workspace-overview.load-error"]()}
                 cta={
-                  <Button
-                    onClick={() => {
-                      void read.refresh();
-                    }}
-                  >
-                    {t["Retry"]()}
-                  </Button>
+                  !isLocalWorkspace ? (
+                    <Button
+                      onClick={() => {
+                        void read.refresh();
+                      }}
+                    >
+                      {t["Retry"]()}
+                    </Button>
+                  ) : undefined
                 }
               />
             ) : reading || !page ? (
               <Loading />
             ) : (
               <>
+                {isCloudOffline ? (
+                  <SettingsNotice
+                    role="status"
+                    data-testid="workspace-overview-offline-notice"
+                  >
+                    {t[
+                      "com.myoxus.workspace-overview.introduction.offline-hint"
+                    ]()}
+                  </SettingsNotice>
+                ) : null}
                 {page.incomplete ? (
                   <SettingsNotice
                     tone="warning"
@@ -413,63 +852,139 @@ export const WorkspaceOverview = () => {
                     {t["com.myoxus.workspace-overview.incomplete-warning"]()}
                   </SettingsNotice>
                 ) : null}
-                {page.introduction ||
-                (page.introductionUnavailable && canEdit) ||
-                page.children.length ? (
+                {hasIntroductionSection || page.children.length ? (
                   <Grid>
-                    {page.introduction ||
-                    (page.introductionUnavailable && canEdit) ? (
+                    {hasIntroductionSection ? (
                       <Grid.Col span={page.children.length ? 8 : 12}>
                         <Stack>
-                          <Group justify="space-between" align="baseline">
-                            <MyoxusTitle
-                              order={2}
-                              typographySlot="caption"
-                              tone="secondary"
-                            >
-                              {t[
-                                "com.myoxus.workspace-overview.introduction.heading"
-                              ]()}
-                            </MyoxusTitle>
-                            {page.introduction?.canEdit ? (
-                              <Button
-                                variant="plain"
-                                suffix={<OpenInNewIcon aria-hidden="true" />}
-                                onClick={() =>
-                                  workbenchService.workbench.open(
-                                    `/${encodeURIComponent(page.introduction!.resource.id)}`,
-                                    { at: "active" },
-                                  )
-                                }
-                              >
-                                {t["Edit"]()}
-                              </Button>
-                            ) : null}
-                          </Group>
                           {page.introduction ? (
-                            <WorkspaceIntroduction
-                              key={`${page.introduction.resource.workspaceId}:${page.introduction.resource.id}`}
-                              docId={page.introduction.resource.id}
-                            />
-                          ) : (
-                            <SettingsNotice>
-                              {t[
-                                "com.myoxus.workspace-overview.introduction.unavailable"
-                              ]()}
-                            </SettingsNotice>
-                          )}
+                            <>
+                              <Group
+                                justify="space-between"
+                                align="center"
+                                wrap="wrap"
+                              >
+                                <MyoxusTitle
+                                  order={2}
+                                  typographySlot="caption"
+                                  tone="secondary"
+                                >
+                                  {t[
+                                    "com.myoxus.workspace-overview.introduction.heading"
+                                  ]()}
+                                </MyoxusTitle>
+                                {canEditOverview ? (
+                                  <Group align="center" wrap="nowrap">
+                                    {!isLocalWorkspace ? (
+                                      <Switch
+                                        data-testid="workspace-overview-publish-switch"
+                                        checked={Boolean(
+                                          page.introduction.published,
+                                        )}
+                                        disabled={
+                                          mutatingOverview ||
+                                          isCloudOffline ||
+                                          (!page.introduction.published &&
+                                            publiclyAccessible !== true)
+                                        }
+                                        onChange={(checked) => {
+                                          void handleTogglePublication(checked);
+                                        }}
+                                      >
+                                        {t[
+                                          "com.myoxus.workspace-overview.introduction.publish"
+                                        ]()}
+                                      </Switch>
+                                    ) : null}
+                                    <IconButton
+                                      data-testid="workspace-overview-delete-button"
+                                      aria-label={t[
+                                        "com.myoxus.workspace-overview.introduction.delete"
+                                      ]()}
+                                      tooltip={
+                                        isCloudOffline
+                                          ? t[
+                                              "com.myoxus.workspace-overview.introduction.offline-hint"
+                                            ]()
+                                          : t[
+                                              "com.myoxus.workspace-overview.introduction.delete"
+                                            ]()
+                                      }
+                                      disabled={
+                                        mutatingOverview || isCloudOffline
+                                      }
+                                      onClick={handleDeleteOverview}
+                                    >
+                                      <DeleteIcon aria-hidden="true" />
+                                    </IconButton>
+                                  </Group>
+                                ) : null}
+                              </Group>
+                              {!isLocalWorkspace &&
+                              canEditOverview &&
+                              !isCloudOffline &&
+                              !page.introduction.published &&
+                              publiclyAccessible === false ? (
+                                <MyoxusText
+                                  typographySlot="caption"
+                                  tone="secondary"
+                                >
+                                  {t[
+                                    "com.myoxus.workspace-overview.introduction.publish-requires-public-workspace"
+                                  ]()}
+                                </MyoxusText>
+                              ) : null}
+                              <WorkspaceIntroduction
+                                key={`${page.introduction.resource.workspaceId}:${page.introduction.resource.id}`}
+                                docId={page.introduction.resource.id}
+                                autoFocus={
+                                  pendingFocusDocId ===
+                                  page.introduction.resource.id
+                                }
+                                onAutoFocused={() => setPendingFocusDocId(null)}
+                              />
+                            </>
+                          ) : page.introductionUnavailable &&
+                            canEditRootSettings ? (
+                            <>
+                              <MyoxusTitle
+                                order={2}
+                                typographySlot="caption"
+                                tone="secondary"
+                              >
+                                {t[
+                                  "com.myoxus.workspace-overview.introduction.heading"
+                                ]()}
+                              </MyoxusTitle>
+                              <SettingsNotice>
+                                {t[
+                                  "com.myoxus.workspace-overview.introduction.unavailable"
+                                ]()}
+                              </SettingsNotice>
+                            </>
+                          ) : canEditOverview ? (
+                            <Group align="center">
+                              <Button
+                                data-testid="workspace-overview-create-button"
+                                variant="secondary"
+                                prefix={<PlusIcon aria-hidden="true" />}
+                                disabled={mutatingOverview || isCloudOffline}
+                                loading={mutatingOverview}
+                                onClick={() => {
+                                  void handleCreateOverview();
+                                }}
+                              >
+                                {t[
+                                  "com.myoxus.workspace-overview.introduction.create"
+                                ]()}
+                              </Button>
+                            </Group>
+                          ) : null}
                         </Stack>
                       </Grid.Col>
                     ) : null}
                     {page.children.length ? (
-                      <Grid.Col
-                        span={
-                          page.introduction ||
-                          (page.introductionUnavailable && canEdit)
-                            ? 4
-                            : 12
-                        }
-                      >
+                      <Grid.Col span={hasIntroductionSection ? 4 : 12}>
                         <Stack
                           component="nav"
                           aria-label={t[
@@ -551,61 +1066,65 @@ export const WorkspaceOverview = () => {
           </Stack>
         </PageContentRail>
       </ViewBody>
-      <Modal
-        open={editing}
-        onOpenChange={setEditing}
-        returnFocusRef={editButtonRef}
-        title={t["com.myoxus.workspace-overview.modal.title"]()}
-      >
-        <Stack>
-          <Textarea
-            autoFocus
-            data-autofocus
-            aria-label={t[
-              "com.myoxus.workspace-overview.description.heading"
-            ]()}
-            description={t["com.myoxus.workspace-overview.modal.consequence"]()}
-            inputWrapperOrder={["description", "input", "error"]}
-            error={
-              overLimit
-                ? t["com.myoxus.workspace-overview.modal.limit"]({
-                    max: MAX_WORKSPACE_DESCRIPTION_CODEPOINTS.toString(),
-                  })
-                : undefined
-            }
-            disabled={saving}
-            minRows={8}
-            value={draft}
-            onChange={setDraft}
-          />
-          <MyoxusText
-            aria-live="polite"
-            typographySlot="caption"
-            tone="secondary"
-          >
-            {t["com.myoxus.workspace-overview.modal.counter"]({
-              count: count.toString(),
-              max: MAX_WORKSPACE_DESCRIPTION_CODEPOINTS.toString(),
-            })}
-          </MyoxusText>
-          <Group justify="flex-end">
-            <Button
+      {!isLocalWorkspace ? (
+        <Modal
+          open={editing}
+          onOpenChange={setEditing}
+          returnFocusRef={editButtonRef}
+          title={t["com.myoxus.workspace-overview.modal.title"]()}
+        >
+          <Stack>
+            <Textarea
+              autoFocus
+              data-autofocus
+              aria-label={t[
+                "com.myoxus.workspace-overview.description.heading"
+              ]()}
+              description={t[
+                "com.myoxus.workspace-overview.modal.consequence"
+              ]()}
+              inputWrapperOrder={["description", "input", "error"]}
+              error={
+                overLimit
+                  ? t["com.myoxus.workspace-overview.modal.limit"]({
+                      max: MAX_WORKSPACE_DESCRIPTION_CODEPOINTS.toString(),
+                    })
+                  : undefined
+              }
               disabled={saving}
-              variant="secondary"
-              onClick={() => setEditing(false)}
+              minRows={8}
+              value={draft}
+              onChange={setDraft}
+            />
+            <MyoxusText
+              aria-live="polite"
+              typographySlot="caption"
+              tone="secondary"
             >
-              {t["Cancel"]()}
-            </Button>
-            <Button
-              disabled={overLimit || saving}
-              loading={saving}
-              onClick={save}
-            >
-              {t["Save"]()}
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
+              {t["com.myoxus.workspace-overview.modal.counter"]({
+                count: count.toString(),
+                max: MAX_WORKSPACE_DESCRIPTION_CODEPOINTS.toString(),
+              })}
+            </MyoxusText>
+            <Group justify="flex-end">
+              <Button
+                disabled={saving}
+                variant="secondary"
+                onClick={() => setEditing(false)}
+              >
+                {t["Cancel"]()}
+              </Button>
+              <Button
+                disabled={overLimit || saving}
+                loading={saving}
+                onClick={save}
+              >
+                {t["Save"]()}
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
+      ) : null}
     </>
   );
 };

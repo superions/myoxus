@@ -1684,6 +1684,7 @@ pub(crate) async fn trash_database(
     )
     .await
     .map_err(map_database_error)?;
+  crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
   Ok(map_record(record))
 }
 
@@ -1702,6 +1703,7 @@ pub(crate) async fn restore_database(
     )
     .await
     .map_err(map_database_error)?;
+  crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
   Ok(map_record(record))
 }
 
@@ -1717,6 +1719,7 @@ pub(crate) async fn delete_database_permanently(ctx: &Context<'_>, input: Databa
     )
     .await
     .map_err(map_database_error)?;
+  crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
   Ok(true)
 }
 

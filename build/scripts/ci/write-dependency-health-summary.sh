@@ -47,11 +47,17 @@ count_matches() {
   echo "- Yarn: $yarn_version"
   echo "- Rust: $rust_version"
   echo
+  if (( $# > 2 )); then
+    echo "## Blocking checks that failed before report assembly"
+    echo
+    printf -- '- %s\n' "${@:3}"
+    echo
+  fi
   echo "## Dependency Inputs"
   echo
   echo "| Path | SHA-256 |"
   echo "| --- | --- |"
-  for relative_path in yarn.lock Cargo.lock server/Cargo.lock; do
+  for relative_path in yarn.lock Cargo.lock server/Cargo.lock client/apps/ios/App/Podfile.lock; do
     printf '| `%s` | `%s` |\n' "$relative_path" "$(lock_digest "$relative_path")"
   done
   echo

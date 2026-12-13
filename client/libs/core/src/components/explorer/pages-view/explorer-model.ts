@@ -71,7 +71,10 @@ export type ExplorerPropertyEntry = {
 
 export interface ExplorerSearchHitContext {
   readonly blockId?: string;
+  readonly contextLabel?: string;
   readonly excerpt?: string;
+  readonly isDatabaseRow?: boolean;
+  readonly route?: string;
   readonly title?: string;
   readonly updatedAt?: string;
 }

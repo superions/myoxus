@@ -89,6 +89,7 @@ impl DocUpdateStore for SqlxDocStore {
     .map_err(Self::map_db_err)?
     .ok_or_else(|| AuthError::NotFound("document".to_string()))?;
 
+    Self::require_generic_leaf_in_tx(&mut tx, doc_id).await?;
     let post_lock_revision = Self::current_doc_revision_in_tx(&mut tx, workspace_id, doc_id).await?;
     let required = if pre_lock.revision == post_lock_revision {
       match pre_lock.yjs_summary.as_ref() {
@@ -111,22 +112,26 @@ impl DocUpdateStore for SqlxDocStore {
       tx.rollback().await.map_err(Self::map_db_err)?;
       return Ok(DocRevisionCheckedUpdateOutcome::Stale { current_revision });
     }
-    if is_organizer {
-      Self::check_organizer_duplicates_in_tx(
-        &mut tx,
-        workspace_id,
-        doc_id,
-        &current,
-        &payload,
-        OrganizerIngressContext {
-          write_source: "revision_checked",
-          actor_user_id: None,
-          sync_operation_id: None,
-          client_kind: None,
-        },
+    let organizer_after_payload = if is_organizer {
+      Some(
+        Self::check_organizer_duplicates_in_tx(
+          &mut tx,
+          workspace_id,
+          doc_id,
+          &current,
+          &payload,
+          OrganizerIngressContext {
+            write_source: "revision_checked",
+            actor_user_id: None,
+            sync_operation_id: None,
+            client_kind: None,
+          },
+        )
+        .await?,
       )
-      .await?;
-    }
+    } else {
+      None
+    };
 
     let sequence: i64 = sqlx::query_scalar(
       "INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence)
@@ -158,6 +163,17 @@ impl DocUpdateStore for SqlxDocStore {
       delta: payload.clone(),
     };
     let mut updates = vec![accepted];
+    if let Some(after_payload) = organizer_after_payload
+      && let Some(overview_delta) = crate::workspace_overview::reconcile_organizer_overview_projection_in_tx(
+        &mut tx,
+        workspace_id,
+        doc_id,
+        Some(after_payload),
+      )
+      .await?
+    {
+      updates.push(overview_delta);
+    }
     if let Some(root) = Self::project_leaf_title_in_tx(
       &mut tx,
       workspace_id,
@@ -332,6 +348,9 @@ impl SqlxDocStore {
   /// Enforce canonical Organizer link uniqueness under the document transaction
   /// lock so Browser CRDT sync, MCP, imports, and concurrent server mutations
   /// cannot introduce same-folder or cross-folder duplicates.
+  ///
+  /// Returns the merged post-update Organizer bytes so callers can piggyback
+  /// read-only `overviewDocId` spoof reconciliation without reloading from SQL.
   async fn check_organizer_duplicates_in_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     workspace_id: Uuid,
@@ -339,7 +358,7 @@ impl SqlxDocStore {
     before_payload: &[u8],
     incoming_payload: &[u8],
     context: OrganizerIngressContext,
-  ) -> AuthResult<()> {
+  ) -> AuthResult<Vec<u8>> {
     let mut after_payload = if before_payload.is_empty() {
       incoming_payload.to_vec()
     } else {
@@ -393,7 +412,7 @@ impl SqlxDocStore {
     }
     match myoxus_application::organizer::detect_introduced_duplicate_links(workspace_id, before_payload, &after_payload)
     {
-      Ok(None) => Ok(()),
+      Ok(None) => Ok(after_payload),
       Ok(Some(duplicate)) => {
         tracing::warn!(
           %workspace_id,
@@ -770,6 +789,7 @@ impl SqlxDocStore {
       .map_err(Self::map_db_err)?
       .ok_or_else(|| AuthError::NotFound("document".to_string()))?;
 
+      Self::require_generic_leaf_in_tx(&mut tx, doc_id).await?;
       // State may have advanced between the unlocked candidate read and the
       // canonical locks. Check the target document's sequence first: if Yjs
       // state is unchanged, revalidate against fresh SQL rows using the
@@ -946,31 +966,35 @@ impl SqlxDocStore {
       None
     };
 
-    if is_organizer && matches!(update.space_kind, DocSpaceKind::Workspace) {
+    let organizer_after_payload = if is_organizer && matches!(update.space_kind, DocSpaceKind::Workspace) {
       let before_payload = match preloaded_organizer_before {
         Some(before) => before,
         None if auto_created_doc => Vec::new(),
         None => Self::load_full_doc_in_tx(&mut tx, ws_id, doc_id).await?,
       };
-      Self::check_organizer_duplicates_in_tx(
-        &mut tx,
-        ws_id,
-        doc_id,
-        &before_payload,
-        &update.payload,
-        OrganizerIngressContext {
-          write_source: if is_external_write {
-            "external_crdt"
-          } else {
-            "internal_server"
+      Some(
+        Self::check_organizer_duplicates_in_tx(
+          &mut tx,
+          ws_id,
+          doc_id,
+          &before_payload,
+          &update.payload,
+          OrganizerIngressContext {
+            write_source: if is_external_write {
+              "external_crdt"
+            } else {
+              "internal_server"
+            },
+            actor_user_id: update.actor_user_id,
+            sync_operation_id: update.sync_operation_id,
+            client_kind: update.connection_context.as_ref().map(|ctx| ctx.client_kind.as_str()),
           },
-          actor_user_id: update.actor_user_id,
-          sync_operation_id: update.sync_operation_id,
-          client_kind: update.connection_context.as_ref().map(|ctx| ctx.client_kind.as_str()),
-        },
+        )
+        .await?,
       )
-      .await?;
-    }
+    } else {
+      None
+    };
 
     let received_at_server = chrono::Utc::now();
     let (effective_client_format, effective_client_capabilities, effective_initial_provenance) = match update.space_kind
@@ -1212,8 +1236,22 @@ impl SqlxDocStore {
         // Offline deliveries can introduce previously unseen links after a
         // permanent delete. Normalize them against durable deletion evidence
         // in this same commit; absence, trash or Move are not deletion proof.
+        let mut organizer_state = organizer_after_payload;
         if let Some(delta) = Self::retire_deleted_organizer_links_in_tx(&mut tx, ws_id, doc_id).await? {
+          organizer_state = None;
           broadcast_updates.push(delta);
+        }
+        // Piggyback read-only `overviewDocId` spoof reconciliation and local
+        // overview doc-link stripping onto Organizer ingress in the same commit.
+        if let Some(overview_delta) = crate::workspace_overview::reconcile_organizer_overview_projection_in_tx(
+          &mut tx,
+          ws_id,
+          doc_id,
+          organizer_state,
+        )
+        .await?
+        {
+          broadcast_updates.push(overview_delta);
         }
       }
       let committed_at = chrono::Utc::now();

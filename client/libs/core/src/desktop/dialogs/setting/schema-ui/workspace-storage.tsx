@@ -4,6 +4,7 @@
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
 import { BlobManagementService } from "@myoxus/core/modules/blob-management/services";
 import { DesktopApiService } from "@myoxus/core/modules/desktop-api";
+import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { exportWorkspaceLabels } from "@myoxus/core/modules/tag/export";
 import {
   type Workspace,
@@ -390,6 +391,7 @@ export function BlobManagementPanel() {
 export function DesktopExportPanel({ workspace }: { workspace: Workspace }) {
   const i18n = useI18n();
   const desktopApi = useServiceOptional(DesktopApiService);
+  const workspaceDialogs = useServiceOptional(WorkspaceDialogService);
   const [vaultBusy, setVaultBusy] = useState(false);
   const [fullSyncing, setFullSyncing] = useState(false);
   const [fullSynced, setFullSynced] = useState(workspace.flavour === "local");
@@ -472,6 +474,30 @@ export function DesktopExportPanel({ workspace }: { workspace: Workspace }) {
   const fields: SettingFieldDescriptor[] = [
     ...(workspace.flavour !== "local"
       ? [
+          ...(workspaceDialogs
+            ? [
+                {
+                  kind: "action" as const,
+                  id: "export-okf-bundle",
+                  label: i18n["com.myoxus.okf-bundle.export.title"](),
+                  description:
+                    i18n["com.myoxus.okf-bundle.export.description"](),
+                  control: (
+                    <Button
+                      data-testid="export-okf-bundle"
+                      prefix={<ExportIcon />}
+                      onClick={() =>
+                        workspaceDialogs.open("okf-bundle-export", {
+                          allowScopeSelection: true,
+                        })
+                      }
+                    >
+                      {i18n["com.myoxus.okf-bundle.export.action"]()}
+                    </Button>
+                  ),
+                },
+              ]
+            : []),
           {
             kind: "action" as const,
             id: "export-obsidian",

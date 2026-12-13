@@ -3,7 +3,10 @@
 /** @vitest-environment happy-dom */
 
 import type { BpmnImportResult } from "@myoxus/core/modules/mermaid-diagrams/services/bpmn-import";
-import type { DocxImportAttempt } from "@myoxus/core/modules/doc/services/docs";
+import type {
+  DocxImportAttempt,
+  PptxImportAttempt,
+} from "@myoxus/core/modules/doc/services/docs";
 import { LiveData } from "@myoxus/infra";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import {
@@ -17,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   services: new Map<unknown, unknown>(),
+  guardOverrides: new Map<string, boolean | undefined>(),
   jumpToPage: vi.fn(),
   runBpmnImport: vi.fn(),
   showDocxImportNotification: vi.fn(),
@@ -27,6 +31,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@myoxus/infra", async (original) => ({
   ...(await original<typeof import("@myoxus/infra")>()),
   useService: (token: unknown) => state.services.get(token),
+  useServiceOptional: (token: unknown) => state.services.get(token) ?? null,
 }));
 
 vi.mock("@myoxus/i18n", () => ({
@@ -43,7 +48,10 @@ vi.mock("@myoxus/i18n", () => ({
 }));
 
 vi.mock("@myoxus/core/components/guard/use-guard", () => ({
-  useGuard: () => true,
+  useGuard: (permission: string) =>
+    state.guardOverrides.has(permission)
+      ? state.guardOverrides.get(permission)
+      : true,
 }));
 
 vi.mock("@myoxus/core/components/hooks/use-system-online", () => ({
@@ -87,7 +95,10 @@ vi.mock("./docx-result", async (original) => {
   };
 });
 
-import { GlobalDialogService } from "@myoxus/core/modules/dialogs";
+import {
+  GlobalDialogService,
+  WorkspaceDialogService,
+} from "@myoxus/core/modules/dialogs";
 import { DocsService } from "@myoxus/core/modules/doc/services/docs";
 import { MermaidDiagramsService } from "@myoxus/core/modules/mermaid-diagrams";
 import { GuardService } from "@myoxus/core/modules/permissions";
@@ -102,9 +113,9 @@ import { OfficeFileInsertDialog } from "./office-file-insert-dialog";
 
 function setupServices(initialDocx: DocxImportAttempt | null = null) {
   const docxImport$ = new LiveData<DocxImportAttempt | null>(initialDocx);
-  const pptxImport$ = new LiveData(null);
+  const pptxImport$ = new LiveData<PptxImportAttempt | null>(null);
   const importDocx = vi.fn(async () => null);
-  const importPptx = vi.fn(async () => null);
+  const importPptx = vi.fn(async (): Promise<PptxImportAttempt | null> => null);
   const creation$ = new LiveData(null);
   state.services.clear();
   state.services.set(WorkspaceService, {
@@ -130,10 +141,11 @@ function setupServices(initialDocx: DocxImportAttempt | null = null) {
       location$: new LiveData({ pathname: "/all" }),
     },
   });
-  return { docxImport$, importDocx, creation$ };
+  return { docxImport$, pptxImport$, importDocx, importPptx, creation$ };
 }
 
 beforeEach(() => {
+  state.guardOverrides.clear();
   state.jumpToPage.mockReset();
   state.runBpmnImport.mockReset();
   state.showDocxImportNotification.mockReset();
@@ -569,5 +581,156 @@ describe("ImportDialog", () => {
       () => Promise<File | undefined>,
     ];
     expect(await selectPotx()).toBe(potxFile);
+  });
+
+  test("delegates OKF bundle import to the server modal in Cloud mode and disables it for local workspaces", async () => {
+    setupServices();
+    const openWorkspaceDialog = vi.fn();
+    state.services.set(WorkspaceDialogService, { open: openWorkspaceDialog });
+    const close = vi.fn();
+
+    render(
+      <MyoxusUIProvider>
+        <ImportDialog close={close} />
+      </MyoxusUIProvider>,
+    );
+
+    const cloudOption = screen.getByTestId(
+      "editor-option-menu-import-okf-bundle",
+    );
+    expect(cloudOption.getAttribute("aria-disabled")).toBeNull();
+    fireEvent.click(cloudOption);
+    await waitFor(() =>
+      expect(openWorkspaceDialog).toHaveBeenCalledWith(
+        "okf-bundle-import",
+        expect.any(Object),
+        expect.any(Function),
+      ),
+    );
+    expect(close).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    setupServices();
+    state.services.set(WorkspaceService, {
+      workspace: { id: "ws-local", flavour: "local", docCollection: {} },
+    });
+    const localOpen = vi.fn();
+    state.services.set(WorkspaceDialogService, { open: localOpen });
+
+    render(
+      <MyoxusUIProvider>
+        <ImportDialog close={vi.fn()} />
+      </MyoxusUIProvider>,
+    );
+
+    const localOption = screen.getByTestId(
+      "editor-option-menu-import-okf-bundle",
+    );
+    expect(localOption.getAttribute("aria-disabled")).toBe("true");
+    expect(localOption.getAttribute("aria-description")).toBe(
+      "com.myoxus.import.okf-bundle.unavailable",
+    );
+    fireEvent.click(localOption);
+    expect(localOpen).not.toHaveBeenCalled();
+
+    // Collaborator without Workspace_Properties_Update sees OKF import disabled
+    // with permission explanation instead of hitting a 403 after file upload.
+    cleanup();
+    setupServices();
+    state.guardOverrides.set("Workspace_Properties_Update", false);
+    const collabOpen = vi.fn();
+    state.services.set(WorkspaceDialogService, { open: collabOpen });
+
+    render(
+      <MyoxusUIProvider>
+        <ImportDialog close={vi.fn()} />
+      </MyoxusUIProvider>,
+    );
+
+    const collabOption = screen.getByTestId(
+      "editor-option-menu-import-okf-bundle",
+    );
+    expect(collabOption.getAttribute("aria-disabled")).toBe("true");
+    expect(collabOption.getAttribute("aria-description")).toBe(
+      "com.myoxus.import.word.permission",
+    );
+    fireEvent.click(collabOption);
+    expect(collabOpen).not.toHaveBeenCalled();
+  });
+
+  test("OfficeFileInsertDialog handles PowerPoint (.ppt/.pptx) Smart-Drop with linked presentation and attachment choices", async () => {
+    const { importPptx } = setupServices();
+    const pptFile = new File(["legacy-ppt"], "board-deck.ppt", {
+      type: "application/vnd.ms-powerpoint",
+    });
+    importPptx.mockResolvedValueOnce({
+      attemptId: "ppt-1",
+      workspaceId: "ws-1",
+      workspaceName: "Workspace",
+      origin: "/doc-1",
+      filename: "board-deck.ppt",
+      status: "complete",
+      id: "deck-42",
+      title: "Board Deck",
+      slideCount: 4,
+      warnings: [],
+      bestEffort: true,
+      ready: true,
+      detached: false,
+    });
+    const onInsertBlocks = vi.fn();
+    const onInsertLinkedSubPage = vi.fn();
+    const onKeepAttachment = vi.fn().mockResolvedValue(undefined);
+    const close = vi.fn();
+
+    render(
+      <MyoxusUIProvider>
+        <OfficeFileInsertDialog
+          file={pptFile}
+          targetDocId="doc-1"
+          onInsertBlocks={onInsertBlocks}
+          onInsertLinkedSubPage={onInsertLinkedSubPage}
+          onKeepAttachment={onKeepAttachment}
+          close={close}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    expect(screen.getByText("PPT").textContent).toBe("PPT");
+    expect(screen.queryByTestId("office-insert-choice-blocks")).toBeNull();
+    expect(screen.getByTestId("office-insert-choice-subpage")).toBeInstanceOf(
+      HTMLElement,
+    );
+    expect(
+      screen.getByTestId("office-insert-choice-attachment"),
+    ).toBeInstanceOf(HTMLElement);
+
+    fireEvent.click(screen.getByTestId("office-insert-choice-subpage"));
+    await waitFor(() =>
+      expect(onInsertLinkedSubPage).toHaveBeenCalledWith("deck-42"),
+    );
+    expect(importPptx).toHaveBeenCalledTimes(1);
+    expect(onInsertBlocks).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+
+    // Keeping as file attachment leaves the original .ppt file attached unchanged.
+    cleanup();
+    setupServices();
+    const close2 = vi.fn();
+    render(
+      <MyoxusUIProvider>
+        <OfficeFileInsertDialog
+          file={pptFile}
+          targetDocId="doc-1"
+          onInsertBlocks={vi.fn()}
+          onInsertLinkedSubPage={vi.fn()}
+          onKeepAttachment={onKeepAttachment}
+          close={close2}
+        />
+      </MyoxusUIProvider>,
+    );
+    fireEvent.click(screen.getByTestId("office-insert-choice-attachment"));
+    await waitFor(() => expect(onKeepAttachment).toHaveBeenCalledTimes(1));
+    expect(close2).toHaveBeenCalledTimes(1);
   });
 });

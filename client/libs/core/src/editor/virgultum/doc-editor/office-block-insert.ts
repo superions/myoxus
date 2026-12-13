@@ -84,6 +84,118 @@ export function normalizeOfficeFilename(
   return `${base}${inferredExt}`;
 }
 
+const SUPPORTED_PRESENTATION_EXTENSIONS = [
+  ".pptx",
+  ".potx",
+  ".ppsx",
+  ".ppt",
+  ".pot",
+  ".pps",
+] as const;
+const SUPPORTED_PRESENTATION_MIMES = new Set([
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.openxmlformats-officedocument.presentationml.template",
+  "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+  "application/vnd.ms-powerpoint",
+  "application/mspowerpoint",
+  "application/powerpoint",
+  "application/x-mspowerpoint",
+]);
+
+/** Returns true when a dropped/pasted/attached file is a supported PowerPoint presentation. */
+export function isSupportedPresentationFile(file: {
+  name?: string | null;
+  type?: string | null;
+}): boolean {
+  const name = (file.name ?? "").trim().toLowerCase();
+  if (SUPPORTED_PRESENTATION_EXTENSIONS.some((ext) => name.endsWith(ext))) {
+    return true;
+  }
+  const mime = (file.type ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  return SUPPORTED_PRESENTATION_MIMES.has(mime);
+}
+
+/** Returns true when a dropped/pasted file should open the Office Smart-Drop modal. */
+export function isSupportedSmartDropOfficeFile(file: {
+  name?: string | null;
+  type?: string | null;
+}): boolean {
+  return isSupportedOfficeFile(file) || isSupportedPresentationFile(file);
+}
+
+/**
+ * Ensures a PowerPoint filename always carries a supported presentation
+ * extension for server routes, inferring from MIME when omitted.
+ */
+export function normalizePresentationFilename(
+  name?: string | null,
+  mime?: string | null,
+): string {
+  const trimmed = (name ?? "").trim();
+  const lower = trimmed.toLowerCase();
+  if (SUPPORTED_PRESENTATION_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
+    return trimmed;
+  }
+  const normalizedMime = (mime ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  const inferredExt =
+    normalizedMime ===
+    "application/vnd.openxmlformats-officedocument.presentationml.template"
+      ? ".potx"
+      : normalizedMime ===
+          "application/vnd.openxmlformats-officedocument.presentationml.slideshow"
+        ? ".ppsx"
+        : normalizedMime === "application/vnd.ms-powerpoint" ||
+            normalizedMime === "application/mspowerpoint" ||
+            normalizedMime === "application/powerpoint" ||
+            normalizedMime === "application/x-mspowerpoint"
+          ? ".ppt"
+          : ".pptx";
+  const base = trimmed.replace(/\.+$/, "") || "presentation";
+  return `${base}${inferredExt}`;
+}
+
+/** Short uppercase format badge (`PPTX`, `POTX`, `PPSX`, `PPT`, `POT`, `PPS`). */
+export function presentationFileFormatBadge(
+  filename?: string | null,
+  mime?: string | null,
+): "PPTX" | "POTX" | "PPSX" | "PPT" | "POT" | "PPS" | null {
+  const lower = (filename ?? "").trim().toLowerCase();
+  if (lower.endsWith(".pptx")) return "PPTX";
+  if (lower.endsWith(".potx")) return "POTX";
+  if (lower.endsWith(".ppsx")) return "PPSX";
+  if (lower.endsWith(".ppt")) return "PPT";
+  if (lower.endsWith(".pot")) return "POT";
+  if (lower.endsWith(".pps")) return "PPS";
+  const normalizedMime = (mime ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  if (
+    normalizedMime ===
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+  ) {
+    return "PPTX";
+  }
+  if (
+    normalizedMime ===
+    "application/vnd.openxmlformats-officedocument.presentationml.template"
+  ) {
+    return "POTX";
+  }
+  if (
+    normalizedMime ===
+    "application/vnd.openxmlformats-officedocument.presentationml.slideshow"
+  ) {
+    return "PPSX";
+  }
+  if (
+    normalizedMime === "application/vnd.ms-powerpoint" ||
+    normalizedMime === "application/mspowerpoint" ||
+    normalizedMime === "application/powerpoint" ||
+    normalizedMime === "application/x-mspowerpoint"
+  ) {
+    return "PPT";
+  }
+  return null;
+}
+
 /** Short uppercase format badge label (`DOCX`, `DOC`, `ODT`, `RTF`) derived from filename or MIME. */
 export function officeFileFormatBadge(
   filename?: string | null,

@@ -10,11 +10,8 @@ use myoxus_application::{
   organizer::{CreateOrganizerFolder, CreateOrganizerLink, OrganizerLinkType, OrganizerService},
   workspace::WorkspaceService,
 };
-use myoxus_domain::{
-  workspace_content_operation::{WorkspaceContentResourceKind, WorkspaceContentResourceRef},
-  workspace_overview::{
-    FolderOverviewSettings, OverviewOrderBy, OverviewRegisterPresentation, WorkspaceOverviewSettings,
-  },
+use myoxus_domain::workspace_overview::{
+  FolderOverviewSettings, OverviewOrderBy, OverviewRegisterPresentation, WorkspaceOverviewSettings,
 };
 use myoxus_infrastructure::{doc::SqlxDocStore, workspace::SqlxWorkspaceStore};
 use sha2::{Digest, Sha256};
@@ -111,15 +108,21 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
         "Private selected document",
       ),
     ] {
+      let public_mode = if doc_id == system_doc || doc_id == local_private {
+        None
+      } else {
+        Some("Page")
+      };
       sqlx::query(
         "INSERT INTO docs (id, external_id, workspace_id, title, created_by, updated_by, public_mode)
-       VALUES ($1, $2, $3, $4, $5, $5, 'Page')",
+       VALUES ($1, $2, $3, $4, $5, $5, $6)",
       )
       .bind(doc_id)
       .bind(external_id)
       .bind(workspace_id)
       .bind(title)
       .bind(user_id)
+      .bind(public_mode)
       .execute(&pool)
       .await
       .expect("insert snapshot document");
@@ -258,10 +261,67 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
         .await
         .expect("create existing resource placement");
     }
-    let introduction =
-      WorkspaceContentResourceRef::new(public_workspace, WorkspaceContentResourceKind::Document, &public_key).unwrap();
+    let root_overview_doc = Uuid::new_v4();
+    let nested_overview_doc = Uuid::new_v4();
+    let intro_only_overview_doc = Uuid::new_v4();
+    let root_overview_key = format!("snapshot-overview-root-{}", root_overview_doc.simple());
+    let nested_overview_key = format!("snapshot-overview-nested-{}", nested_overview_doc.simple());
+    let intro_only_overview_key = format!("snapshot-overview-intro-{}", intro_only_overview_doc.simple());
+    for (doc_id, external_id, folder_id, title) in [
+      (root_overview_doc, root_overview_key.as_str(), None, "Offline document"),
+      (
+        nested_overview_doc,
+        nested_overview_key.as_str(),
+        Some("monitoring / nested"),
+        "Offline document",
+      ),
+      (
+        intro_only_overview_doc,
+        intro_only_overview_key.as_str(),
+        Some("intro-only"),
+        "Offline document",
+      ),
+    ] {
+      sqlx::query(
+        "INSERT INTO docs (id, external_id, workspace_id, title, doc_kind, created_by, updated_by, public_mode)
+         VALUES ($1, $2, $3, $4, 'overview', $5, $5, 'Page')",
+      )
+      .bind(doc_id)
+      .bind(external_id)
+      .bind(public_workspace)
+      .bind(title)
+      .bind(user_id)
+      .execute(&pool)
+      .await
+      .expect("insert snapshot overview document");
+      sqlx::query(
+        "INSERT INTO doc_snapshots (workspace_id, doc_id, payload, last_sequence, updated_at)
+         VALUES ($1, $2, $3, 0, now())",
+      )
+      .bind(public_workspace)
+      .bind(doc_id)
+      .bind(
+        yjs::markdown_to_yjs(
+          title,
+          "# Offline document\n\nOffline body.\n\n![Overview image](overview.png)",
+        )
+        .unwrap(),
+      )
+      .execute(&pool)
+      .await
+      .expect("insert snapshot overview payload");
+      sqlx::query(
+        "INSERT INTO workspace_overview_documents (workspace_id, folder_id, doc_id, doc_kind)
+         VALUES ($1, $2, $3, 'overview')",
+      )
+      .bind(public_workspace)
+      .bind(folder_id)
+      .bind(doc_id)
+      .execute(&pool)
+      .await
+      .expect("bind snapshot overview document");
+    }
     let settings = WorkspaceOverviewSettings {
-      introduction: Some(introduction.clone()),
       register_presentation: Some(OverviewRegisterPresentation {
         selection: Default::default(),
         display_properties: ["tags", "title", "createdAt", "createdBy"]
@@ -273,26 +333,15 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
           desc: false,
         },
       }),
-      folders: BTreeMap::from([
-        (
-          "monitoring / nested".into(),
-          FolderOverviewSettings {
-            introduction: Some(introduction.clone()),
-            register_presentation: Some(OverviewRegisterPresentation {
-              display_properties: vec!["system:title".into(), "system:createdAt".into()],
-              ..Default::default()
-            }),
+      folders: BTreeMap::from([(
+        "monitoring / nested".into(),
+        FolderOverviewSettings {
+          register_presentation: Some(OverviewRegisterPresentation {
+            display_properties: vec!["system:title".into(), "system:createdAt".into()],
             ..Default::default()
-          },
-        ),
-        (
-          "intro-only".into(),
-          FolderOverviewSettings {
-            introduction: Some(introduction),
-            ..Default::default()
-          },
-        ),
-      ]),
+          }),
+        },
+      )]),
       ..Default::default()
     };
     sqlx::query("UPDATE workspaces SET overview_settings = $2, overview_revision = 1 WHERE id = $1")
@@ -473,16 +522,26 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
       nested_html.contains(">Offline document</h1>"),
       "introduction uses native structured document IR"
     );
-    let asset = format!(
-      "public-assets/{public_workspace}/{public_doc}/{}/overview.png",
+    let root_asset = format!(
+      "public-assets/{public_workspace}/{root_overview_doc}/{}/overview.png",
       hex::encode(Sha256::digest(b"overview.png"))
     );
-    assert!(public_urls.contains(&format!("src=\"../../{asset}\"")));
-    assert!(nested_urls.contains(&format!("src=\"../../../../{asset}\"")));
+    let nested_asset = format!(
+      "public-assets/{public_workspace}/{nested_overview_doc}/{}/overview.png",
+      hex::encode(Sha256::digest(b"overview.png"))
+    );
+    assert!(public_urls.contains(&format!("src=\"../../{root_asset}\"")));
+    assert!(nested_urls.contains(&format!("src=\"../../../../{nested_asset}\"")));
     assert_eq!(
-      fs::read(nested_dir.join(format!("../../../../{asset}"))).unwrap(),
+      fs::read(nested_dir.join(format!("../../../../{nested_asset}"))).unwrap(),
       image
     );
+    for overview_key in [&root_overview_key, &nested_overview_key, &intro_only_overview_key] {
+      assert!(
+        !root_dir.join(overview_key).exists(),
+        "overview document {overview_key} must never be emitted as a standalone public document route"
+      );
+    }
     let unsafe_segment = format!("~doc-{}", hex::encode(Sha256::digest(b"../escape")));
     assert!(public_urls.contains(&format!("href=\"{unsafe_segment}/index.html\"")));
     assert!(root_dir.join(&unsafe_segment).join("index.html").is_file());
@@ -543,11 +602,11 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
     assert!(release.join("favicon.ico").is_file());
 
     let release_id = release.file_name().unwrap().to_str().unwrap();
-    sqlx::query("UPDATE workspaces SET overview_settings = overview_settings #- '{folders,intro-only}' WHERE id = $1")
-      .bind(public_workspace)
+    sqlx::query("UPDATE docs SET public_mode = NULL WHERE id = $1")
+      .bind(intro_only_overview_doc)
       .execute(&pool)
       .await
-      .expect("remove last qualifying introduction binding");
+      .expect("unpublish last qualifying overview document");
     let activation = support::cli_command()
       .env("RUN_MODE", "development")
       .env("MYOXUS__DATABASE__URL", database_url())

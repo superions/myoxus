@@ -113,6 +113,7 @@ query indexerSearchDocs($id: String!, $input: SearchDocsInput!) {
     searchDocs(input: $input) {
       docId
       externalId
+      docKind
       title
       blockId
       highlight

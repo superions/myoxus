@@ -20,7 +20,7 @@ pub struct NativeMemberMention {
 }
 
 /// One attributed text run accepted by [`YjsDocumentBuilder`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub struct YjsTextSegment {
   pub text: String,
   pub bold: bool,
@@ -778,6 +778,23 @@ impl YjsDocumentBuilder {
   }
 
   pub fn push_file(&mut self, source_id: &str, name: &str, mime: &str, size: i64) {
+    self.push_file_with_embed(source_id, name, mime, size, false, None);
+  }
+
+  /// Insert a `myoxus:attachment` block with explicit inline-embed and viewer
+  /// style properties matching Virgultum & `attachment-viewer`.
+  ///
+  /// Invariant: `prop:size` MUST be encoded as `Any::from(size as f64)` (JS
+  /// `number`) rather than `Any::BigInt` to match the Virgultum client schema.
+  pub fn push_file_with_embed(
+    &mut self,
+    source_id: &str,
+    name: &str,
+    mime: &str,
+    size: i64,
+    embed: bool,
+    style: Option<&str>,
+  ) {
     let id = self.next_id();
     {
       let mut txn = self.doc.transact_mut();
@@ -785,8 +802,11 @@ impl YjsDocumentBuilder {
       block.insert(&mut txn, "prop:sourceId", source_id);
       block.insert(&mut txn, "prop:name", name);
       block.insert(&mut txn, "prop:type", mime);
-      block.insert(&mut txn, "prop:size", Any::BigInt(size));
-      block.insert(&mut txn, "prop:embed", false);
+      block.insert(&mut txn, "prop:size", Any::from(size as f64));
+      block.insert(&mut txn, "prop:embed", embed);
+      if let Some(style) = style {
+        block.insert(&mut txn, "prop:style", style);
+      }
       Self::attach_block(
         &self.blocks,
         &self.note_children,

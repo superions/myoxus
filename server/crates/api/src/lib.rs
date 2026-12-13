@@ -142,6 +142,7 @@ use axum::{
 use futures_util::io::Cursor;
 use myoxus_domain::permission::WorkspaceAction;
 use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
@@ -172,7 +173,9 @@ impl Default for RouterRuntimeOptions {
 }
 
 // Re-export handler functions for the router.
-use crate::handlers::pptx::{export_pptx_handler, import_pptx_handler};
+use crate::handlers::pptx::{
+  export_pptx_handler, import_pptx_from_blob_handler, import_pptx_handler, pptx_preview_handler,
+};
 use handlers::blob::{
   blob_upload_part_handler, comment_attachment_handler, download_blob_handler, storage_multipart_part_handler,
   storage_upload_handler,
@@ -225,7 +228,9 @@ use handlers::workspace_doc::{
   workspace_doc_preview_excerpts_handler, workspace_doc_preview_handler, workspace_renderer_handler,
   workspace_renderer_root_handler,
 };
-use handlers::workspace_export::obsidian_vault_export_handler;
+use handlers::workspace_export::{
+  OKF_BUNDLE_REQUEST_LIMIT_BYTES, obsidian_vault_export_handler, okf_bundle_export_handler, okf_bundle_preview_handler,
+};
 use handlers::workspace_import::workspace_import_part_upload_handler;
 use myoxus_application::{
   mcp::{InMemoryMcpIdempotencyRepository, UnavailableMcpDocumentOperations},
@@ -330,7 +335,8 @@ fn production_mcp_capabilities(state: &ApiState) -> RequiredMcpCapabilities {
         .expect("MCP router requires the canonical document version repository"),
       Arc::new(state.doc().clone()),
     )
-    .with_field_context_source(Arc::new(state.clone())),
+    .with_field_context_source(Arc::new(state.clone()))
+    .with_audit_recorder(state.audit_recorder().clone()),
   );
   let pool = state
     .metrics_pool()
@@ -451,6 +457,7 @@ fn build_router_with_options(
       html_catalog: state.html_catalog(),
       workspace_service: state.workspace().clone(),
       workspace_settings_service: Some(Arc::new(state.workspace_settings_service())),
+      workspace_overview_lifecycle: state.workspace_overview_lifecycle_service().map(Arc::new),
       public_repository: Some(state.public_repository()),
       public_delivery_enabled: state.config.public_publishing.enabled
         && state.config.public_publishing.dynamic_routes_enabled,
@@ -617,6 +624,14 @@ fn build_router_with_options(
       "/api/workspaces/{workspace_id}/export/obsidian-vault",
       get(obsidian_vault_export_handler),
     )
+    .route(
+      "/api/workspaces/{workspace_id}/export/okf-bundle",
+      post(okf_bundle_export_handler).layer(DefaultBodyLimit::max(OKF_BUNDLE_REQUEST_LIMIT_BYTES)),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/export/okf-bundle/preview",
+      post(okf_bundle_preview_handler).layer(DefaultBodyLimit::max(OKF_BUNDLE_REQUEST_LIMIT_BYTES)),
+    )
     .route("/api/storage/upload", put(storage_upload_handler))
     .route("/api/storage/multipart", put(storage_multipart_part_handler))
     .route(
@@ -657,8 +672,34 @@ fn build_router_with_options(
       post(import_pptx_handler).layer(DefaultBodyLimit::max(104_858_624)),
     )
     .route(
+      "/api/workspaces/{workspace_id}/docs/import/pptx/from-blob",
+      post(import_pptx_from_blob_handler),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/pptx-preview",
+      post(pptx_preview_handler),
+    )
+    .route(
       "/api/workspaces/{workspace_id}/docs/{guid}/export/pptx",
       post(export_pptx_handler),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/import/xlsx",
+      post(handlers::xlsx::upload).layer(DefaultBodyLimit::max(
+        myoxus_application::xlsx::MAX_XLSX_BYTES + 16 * 1024,
+      )),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/import/xlsx/from-blob",
+      post(handlers::xlsx::from_blob).layer(DefaultBodyLimit::max(16 * 1024)),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/xlsx-preview",
+      post(handlers::xlsx::preview).layer(DefaultBodyLimit::max(16 * 1024)),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/{guid}/export/xlsx",
+      post(handlers::xlsx::export).layer(DefaultBodyLimit::max(4096)),
     )
     .route(
       "/api/workspaces/{workspace_id}/docs/preview-excerpts",
@@ -820,7 +861,11 @@ fn build_router_with_options(
     .layer(middleware::from_fn_with_state(state_arc.clone(), throttle_middleware))
     .layer(middleware::from_fn_with_state(state_arc, logger_middleware))
     .layer(middleware::from_fn(request_id::attach_request_id))
-    .layer(CompressionLayer::new().quality(tower_http::CompressionLevel::Default))
+    .layer(
+      CompressionLayer::new()
+        .quality(tower_http::CompressionLevel::Default)
+        .compress_when(DefaultPredicate::new().and(NotForContentType::new("application/zip"))),
+    )
     .layer(build_cors_layer(&state))
     .with_state(state);
 
@@ -938,6 +983,12 @@ fn build_cors_layer(state: &ApiState) -> CorsLayer {
       axum::http::HeaderName::from_static("x-preview-partial"),
       axum::http::HeaderName::from_static("x-preview-truncated"),
       axum::http::HeaderName::from_static("x-preview-cache"),
+      axum::http::HeaderName::from_static("x-myoxus-okf-documents"),
+      axum::http::HeaderName::from_static("x-myoxus-okf-overviews"),
+      axum::http::HeaderName::from_static("x-myoxus-okf-assets"),
+      axum::http::HeaderName::from_static("x-myoxus-okf-errors"),
+      axum::http::HeaderName::from_static("x-myoxus-okf-warnings"),
+      axum::http::HeaderName::from_static("x-myoxus-okf-info"),
     ])
     .max_age(std::time::Duration::from_secs(max_age_secs))
 }

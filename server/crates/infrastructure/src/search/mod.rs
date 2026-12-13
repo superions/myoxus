@@ -155,8 +155,7 @@ impl SqlxSearchRepository {
       "UPDATE docs SET meta=COALESCE(meta,'{}'::jsonb)||jsonb_build_object('plain_text',$3::text)
        WHERE workspace_id=$1 AND id=$2 AND deleted_at IS NULL
          AND NOT blocked AND NOT is_workspace_root
-         AND COALESCE(external_id, '') NOT LIKE 'db$%'
-         AND COALESCE(external_id, '') NOT LIKE 'userdata$%'",
+         AND doc_kind IN ('content', 'database_row')",
     )
     .bind(doc.workspace_id)
     .bind(doc.doc_id)
@@ -589,15 +588,7 @@ impl SearchRepository for SqlxSearchRepository {
         AND d.id <> $2
         AND d.deleted_at IS NULL
         AND NOT d.blocked
-        AND NOT d.is_workspace_root
-        AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
-        AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
-        AND NOT EXISTS (
-          SELECT 1
-          FROM document_template_state dts
-          WHERE dts.doc_id = d.id
-            AND dts.state <> 'none'
-        )
+        AND d.doc_kind = 'content'
         AND EXISTS (
           SELECT 1
           FROM unnest($3::text[]) AS pat
@@ -646,6 +637,42 @@ impl ApplicationSearchStore for SqlxSearchRepository {
     sqlx::query("UPDATE document_blob_usage SET keys=$4,dirty=false WHERE workspace_id=$1 AND doc_id=$2 AND generation=$3 AND dirty")
       .bind(workspace).bind(doc).bind(generation).bind(keys).execute(&self.pool).await.map_err(Self::map_db_err_auth)?;
     Ok(())
+  }
+
+  /// Load bounded `blobs.extracted_search_text` payloads for every active
+  /// completed blob referenced by `doc_id` via `document_blob_usage`.
+  ///
+  /// Joining through `document_blob_usage -> blobs` keeps attachment-page
+  /// full-text search decoupled from `git_sync_bindings` so search continues to
+  /// work even after a Git-Sync profile or binding is removed or tombstoned.
+  #[instrument(skip(self))]
+  async fn list_document_blob_extracted_search_text(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+  ) -> AuthResult<Vec<String>> {
+    sqlx::query_scalar(
+      r#"
+      SELECT b.extracted_search_text
+      FROM document_blob_usage u
+      CROSS JOIN LATERAL unnest(u.keys) WITH ORDINALITY AS k(qualified_key, ord)
+      JOIN blobs b
+        ON b.workspace_id = u.workspace_id
+       AND (u.workspace_id::text || '/' || b.key) = k.qualified_key
+      WHERE u.workspace_id = $1
+        AND u.doc_id = $2
+        AND b.deleted_at IS NULL
+        AND b.status = 'completed'
+        AND b.extracted_search_text IS NOT NULL
+        AND b.extracted_search_text <> ''
+      ORDER BY k.ord ASC
+      "#,
+    )
+    .bind(workspace_id)
+    .bind(doc_id)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err_auth)
   }
   /// Fetch a single search document by workspace + document ID, returning
   /// `None` when not found.
@@ -769,9 +796,7 @@ impl ApplicationSearchStore for SqlxSearchRepository {
             AND d.workspace_id = sc.workspace_id
             AND d.deleted_at IS NULL
             AND NOT d.blocked
-            AND NOT d.is_workspace_root
-            AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
-            AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+            AND d.doc_kind IN ('content', 'database_row')
         )
       "#,
     )
@@ -801,9 +826,7 @@ impl ApplicationSearchStore for SqlxSearchRepository {
         FROM docs d
         WHERE d.deleted_at IS NOT NULL
            OR d.blocked
-           OR d.is_workspace_root
-           OR COALESCE(d.external_id, '') LIKE 'db$%'
-           OR COALESCE(d.external_id, '') LIKE 'userdata$%'
+           OR d.doc_kind NOT IN ('content', 'database_row')
         UNION
         SELECT e.doc_id
         FROM page_registration_evidence e
@@ -817,9 +840,7 @@ impl ApplicationSearchStore for SqlxSearchRepository {
          OR d.workspace_id IS DISTINCT FROM sc.workspace_id
          OR d.deleted_at IS NOT NULL
          OR d.blocked
-         OR d.is_workspace_root
-         OR COALESCE(d.external_id, '') LIKE 'db$%'
-         OR COALESCE(d.external_id, '') LIKE 'userdata$%'
+         OR d.doc_kind NOT IN ('content', 'database_row')
       ORDER BY sc.workspace_id, sc.doc_id
       LIMIT $1
       FOR UPDATE OF sc SKIP LOCKED
@@ -855,9 +876,7 @@ impl ApplicationSearchStore for SqlxSearchRepository {
             AND d.workspace_id = sc.workspace_id
             AND d.deleted_at IS NULL
             AND NOT d.blocked
-            AND NOT d.is_workspace_root
-            AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
-            AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+            AND d.doc_kind IN ('content', 'database_row')
         )
       "#,
     )

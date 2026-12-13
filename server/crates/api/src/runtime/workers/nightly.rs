@@ -492,7 +492,15 @@ impl myoxus_worker::JobHandler for NightlyQueueHandler {
         Ok(Some(serde_json::json!({ "imports_purged": purged })))
       }
       "nightly.scanOrganizerIntegrity" => {
-        let report = scan_organizer_integrity(&self.pool, (*self.doc_service).clone()).await?;
+        let overrides = self.config_overrides.read().await;
+        let retention_days = overrides
+          .overrides
+          .get("cleanup.deleted_overview_retention_days")
+          .and_then(serde_json::Value::as_i64)
+          .unwrap_or(self.config.cleanup.deleted_overview_retention_days)
+          .clamp(1, 3650);
+        drop(overrides);
+        let report = scan_organizer_integrity(&self.pool, (*self.doc_service).clone(), retention_days).await?;
         Ok(Some(report))
       }
       _ => {
@@ -512,11 +520,15 @@ impl myoxus_worker::JobHandler for NightlyQueueHandler {
 pub async fn scan_organizer_integrity(
   pool: &sqlx::PgPool,
   doc_service: DocService,
+  deleted_overview_retention_days: i64,
 ) -> Result<serde_json::Value, myoxus_worker::JobError> {
   use myoxus_application::organizer::{OrganizerDuplicateRepairSelection, OrganizerError, OrganizerService};
+  use myoxus_application::workspace_overview::OverviewReconcilerService;
+  use myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore;
   use myoxus_worker::JobError;
 
   let organizer = OrganizerService::new(doc_service);
+  let overview_reconciler = OverviewReconcilerService::new(Arc::new(SqlxWorkspaceOverviewStore::new(pool.clone())));
   let safe_selection = OrganizerDuplicateRepairSelection {
     safe_only: true,
     ..Default::default()
@@ -531,6 +543,8 @@ pub async fn scan_organizer_integrity(
   let mut other_inconsistency_count = 0usize;
   let mut skipped_stale_revisions = 0usize;
   let mut failed_workspaces = 0usize;
+  let mut overviews_soft_deleted = 0usize;
+  let mut overviews_restored = 0usize;
 
   loop {
     let workspaces: Vec<uuid::Uuid> = sqlx::query_scalar(
@@ -642,8 +656,33 @@ pub async fn scan_organizer_integrity(
           "organizer.integrity_scan.inconsistency_detected"
         );
       }
+
+      match overview_reconciler.reconcile_workspace(workspace_id).await {
+        Ok(report) => {
+          overviews_soft_deleted += report.soft_deleted_count;
+          overviews_restored += report.restored_count;
+        }
+        Err(error) => {
+          tracing::warn!(
+            %workspace_id,
+            error = %error,
+            "organizer.integrity_scan.overview_reconcile_failed"
+          );
+        }
+      }
     }
   }
+
+  let overviews_purged = match overview_reconciler
+    .purge_expired_deleted_overviews(deleted_overview_retention_days, 500)
+    .await
+  {
+    Ok(report) => report.purged_count,
+    Err(error) => {
+      tracing::warn!(error = %error, "organizer.integrity_scan.overview_purge_failed");
+      0
+    }
+  };
 
   tracing::info!(
     scanned_workspaces,
@@ -654,6 +693,9 @@ pub async fn scan_organizer_integrity(
     other_inconsistency_count,
     skipped_stale_revisions,
     failed_workspaces,
+    overviews_soft_deleted,
+    overviews_restored,
+    overviews_purged,
     "organizer integrity scan completed"
   );
 
@@ -666,5 +708,8 @@ pub async fn scan_organizer_integrity(
     "otherInconsistencies": other_inconsistency_count,
     "skippedStaleRevisions": skipped_stale_revisions,
     "failedWorkspaces": failed_workspaces,
+    "overviewsSoftDeleted": overviews_soft_deleted,
+    "overviewsRestored": overviews_restored,
+    "overviewsPurged": overviews_purged,
   }))
 }

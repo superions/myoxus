@@ -114,6 +114,16 @@ const WORKSPACE_DIALOGS = {
       await import("../../components/workspace-content-operation/dialog");
     return { default: WorkspaceContentOperationDialog };
   }),
+  "okf-bundle-export": lazy(async () => {
+    const { OkfBundleExportModal } =
+      await import("./okf-bundle/okf-bundle-export-modal");
+    return { default: OkfBundleExportModal };
+  }),
+  "okf-bundle-import": lazy(async () => {
+    const { OkfBundleImportModal } =
+      await import("./okf-bundle/okf-bundle-import-modal");
+    return { default: OkfBundleImportModal };
+  }),
 } satisfies Partial<
   Record<keyof WORKSPACE_DIALOG_SCHEMA, LazyExoticComponent<ComponentType<any>>>
 >;

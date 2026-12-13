@@ -19,7 +19,10 @@ use myoxus_application::git_sync::{
   GitTokenRotationStore, GitTokenRotationStoreError,
 };
 use myoxus_application::workspace_content_operation::WorkspaceContentOperationRepository;
-use myoxus_domain::git_sync::{GitSyncBaseline, GitSyncBinding, GitSyncRunSource, RunStatus, SyncDirection};
+use myoxus_domain::git_sync::{
+  ConflictResolution, ConflictType, GitSyncBaseline, GitSyncBinding, GitSyncConflict, GitSyncRunSource,
+  GitSyncSourceFormat, RunStatus, SyncDirection,
+};
 use myoxus_domain::workspace_content_operation::{
   WorkspaceContentOperationKind, WorkspaceContentOperationRecord, WorkspaceContentOperationStatus,
 };
@@ -190,14 +193,14 @@ async fn extracted_credential_survives_source_profile_and_workspace_deletion() {
       .expect("configure disabled child scope");
     assert!(store.inherit_extracted_credential(source_id, target_id).await.is_err());
     store
-      .add_scope_exclusion(
-        source_id,
-        "content/projects/manual",
-        true,
-        Some(target_id),
-        Uuid::new_v4(),
-        0,
-      )
+      .add_scope_exclusion(myoxus_infrastructure::git_sync::NewScopeExclusion {
+        profile_id: source_id,
+        repo_path: "content/projects/manual",
+        is_directory: true,
+        destination_profile_id: Some(target_id),
+        originating_operation_id: Uuid::new_v4(),
+        expected_scope_revision: 0,
+      })
       .await
       .expect("register Extract lineage");
     for profile_id in [source_id, target_id] {
@@ -276,7 +279,14 @@ async fn extracted_credential_survives_source_profile_and_workspace_deletion() {
         .await
         .expect("configure grandchild scope");
       store
-        .add_scope_exclusion(target_id, root, true, Some(profile_id), Uuid::new_v4(), 0)
+        .add_scope_exclusion(myoxus_infrastructure::git_sync::NewScopeExclusion {
+          profile_id: target_id,
+          repo_path: root,
+          is_directory: true,
+          destination_profile_id: Some(profile_id),
+          originating_operation_id: Uuid::new_v4(),
+          expected_scope_revision: 0,
+        })
         .await
         .expect("register descendant fence");
       for candidate in [source_id, target_id, profile_id] {
@@ -410,7 +420,14 @@ async fn shared_token_rotation_elects_an_accessible_steward_and_replaces_every_p
       .await
       .expect("set child scope");
     store
-      .add_scope_exclusion(source_id, root, true, Some(target_id), Uuid::new_v4(), 0)
+      .add_scope_exclusion(myoxus_infrastructure::git_sync::NewScopeExclusion {
+        profile_id: source_id,
+        repo_path: root,
+        is_directory: true,
+        destination_profile_id: Some(target_id),
+        originating_operation_id: Uuid::new_v4(),
+        expected_scope_revision: 0,
+      })
       .await
       .expect("register child lineage");
     GitTokenRotationStore::configure(&store, source_id, rotation_configuration(true))
@@ -1072,6 +1089,10 @@ async fn reconciliation_adoption_is_atomic_and_idempotent() {
     doc_id,
     sync_id,
     repo_path: repo_path.clone(),
+    baseline_repo_path: Some(repo_path.clone()),
+    baseline_myoxus_path: Some(repo_path.clone()),
+    source_format: GitSyncSourceFormat::Markdown,
+    source_blob_key: None,
     last_commit_oid: Some(remote_oid.clone()),
     content_hash: Some("d".repeat(64)),
     structure_hash: Some("e".repeat(64)),
@@ -1348,6 +1369,7 @@ async fn post_push_constraint_failure_rolls_back_normal_state_and_records_reconc
       title: "Transactional import".to_string(),
       actor_user_id: admin_id,
       payload: vec![0, 0],
+      organizer_folder_ids: vec![],
       provenance: InitialDocumentProvenance {
         idempotency_key: Some(format!("git-sync-test-{run_id}")),
         client_family: Some("git-sync-test".to_string()),
@@ -1370,6 +1392,10 @@ async fn post_push_constraint_failure_rolls_back_normal_state_and_records_reconc
       doc_id,
       sync_id: Uuid::new_v4(),
       repo_path: "content/transactional-import.md".to_string(),
+      baseline_repo_path: Some("content/transactional-import.md".to_string()),
+      baseline_myoxus_path: Some("content/transactional-import.md".to_string()),
+      source_format: GitSyncSourceFormat::Markdown,
+      source_blob_key: None,
       last_commit_oid: Some("a".repeat(40)),
       content_hash: Some("b".repeat(64)),
       structure_hash: Some("c".repeat(64)),
@@ -1386,8 +1412,13 @@ async fn post_push_constraint_failure_rolls_back_normal_state_and_records_reconc
     file_baseline_deletes: vec![],
     file_conflicts: vec![],
     version_links: vec![],
+    document_asset_writes: vec![],
+    blob_extracted_search_text: vec![],
+    primary_mode_updates: vec![],
+    superseded_file_binding_ids: vec![],
     blob_promotion_ids: vec![promotion_id],
     partial: None,
+    organizer_plan: None,
   };
   store
     .commit_post_push(&plan)
@@ -1517,6 +1548,7 @@ async fn post_push_import_cannot_overwrite_a_document_snapshot_from_another_work
       title: "Cross-workspace overwrite".to_string(),
       actor_user_id: admin_id,
       payload: vec![9, 9, 9],
+      organizer_folder_ids: vec![],
       provenance: InitialDocumentProvenance {
         idempotency_key: Some(format!("cross-workspace-{run_id}")),
         client_family: Some("git-sync-test".to_string()),
@@ -1542,8 +1574,13 @@ async fn post_push_import_cannot_overwrite_a_document_snapshot_from_another_work
     file_baseline_deletes: vec![],
     file_conflicts: vec![],
     version_links: vec![],
+    document_asset_writes: vec![],
+    blob_extracted_search_text: vec![],
+    primary_mode_updates: vec![],
+    superseded_file_binding_ids: vec![],
     blob_promotion_ids: vec![],
     partial: None,
+    organizer_plan: None,
   };
   let error = store
     .commit_post_push(&plan)
@@ -1630,14 +1667,14 @@ async fn profile_delete_cascades_bindings_and_conflicts() {
   assert!(store.assert_profile_scope_unambiguous(&source).await.is_err());
   assert!(store.assert_profile_scope_unambiguous(&target).await.is_err());
   let fence = store
-    .add_scope_exclusion(
+    .add_scope_exclusion(myoxus_infrastructure::git_sync::NewScopeExclusion {
       profile_id,
-      "content/projects/manual",
-      true,
-      Some(target_profile_id),
-      Uuid::new_v4(),
-      0,
-    )
+      repo_path: "content/projects/manual",
+      is_directory: true,
+      destination_profile_id: Some(target_profile_id),
+      originating_operation_id: Uuid::new_v4(),
+      expected_scope_revision: 0,
+    })
     .await
     .expect("publish source-owned scope fence");
   sqlx::query("DELETE FROM git_sync_profiles WHERE id = $1")
@@ -2155,6 +2192,401 @@ async fn active_repo_path_is_unique_across_document_and_file_bindings() {
   assert_eq!(
     error.as_database_error().and_then(|e| e.constraint()),
     Some("git_sync_active_path")
+  );
+
+  cleanup(&pool, ws_id, admin_id).await;
+  helpers::cleanup_users(&pool, &[admin_id]).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn binding_shape_source_blob_gc_protection_and_conflict_supersession_invariants(pool: sqlx::PgPool) {
+  use myoxus_application::ports::blob::BlobStore;
+  use myoxus_infrastructure::blob::SqlxBlobStore;
+
+  // Unused-blob readiness covers all workspaces, including unrelated dirty projections.
+  myoxus_infrastructure::migrations::run(&pool)
+    .await
+    .expect("owned blob GC database migrations");
+  let (_, pool, auth_store) = helpers::setup_app_with_pool(pool).await;
+  let (admin_id, _) = helpers::seed_admin(&pool, &auth_store).await;
+  let (ws_id, profile_id) = seed_profile(&pool, admin_id).await;
+  let store = SqlxGitSyncStore::new(pool.clone());
+  let blob_store = SqlxBlobStore::new(pool.clone());
+
+  // 1. `git_sync_binding_shape`: markdown document cannot carry source_blob_key.
+  let bad_doc_blob = sqlx::query(
+    "INSERT INTO git_sync_document_bindings
+       (id, profile_id, workspace_id, doc_id, sync_id, repo_path, source_format, source_blob_key)
+     VALUES ($1, $2, $3, $4, $5, 'content/bad-md.md', 'markdown', 'blob-should-fail')",
+  )
+  .bind(Uuid::new_v4())
+  .bind(profile_id)
+  .bind(ws_id)
+  .bind(Uuid::new_v4())
+  .bind(Uuid::new_v4())
+  .execute(&pool)
+  .await
+  .expect_err("markdown document binding must reject source_blob_key");
+  assert_eq!(
+    bad_doc_blob.as_database_error().and_then(|e| e.constraint()),
+    Some("git_sync_binding_shape")
+  );
+
+  // 2. `git_sync_binding_shape`: invalid or NULL source_format is rejected.
+  let null_format = sqlx::query(
+    "INSERT INTO git_sync_bindings
+       (id, profile_id, workspace_id, doc_id, sync_id, repo_path, source_format)
+     VALUES ($1, $2, $3, $4, $5, 'content/null-fmt.md', NULL)",
+  )
+  .bind(Uuid::new_v4())
+  .bind(profile_id)
+  .bind(ws_id)
+  .bind(Uuid::new_v4())
+  .bind(Uuid::new_v4())
+  .execute(&pool)
+  .await
+  .expect_err("NULL source_format on document binding must fail git_sync_binding_shape");
+  assert_eq!(
+    null_format.as_database_error().and_then(|e| e.constraint()),
+    Some("git_sync_binding_shape")
+  );
+
+  let bad_format = sqlx::query(
+    "INSERT INTO git_sync_document_bindings
+       (id, profile_id, workspace_id, doc_id, sync_id, repo_path, source_format)
+     VALUES ($1, $2, $3, $4, $5, 'content/bad-fmt.md', 'unknown_format')",
+  )
+  .bind(Uuid::new_v4())
+  .bind(profile_id)
+  .bind(ws_id)
+  .bind(Uuid::new_v4())
+  .bind(Uuid::new_v4())
+  .execute(&pool)
+  .await
+  .expect_err("unknown source_format must fail git_sync_binding_shape");
+  assert_eq!(
+    bad_format.as_database_error().and_then(|e| e.constraint()),
+    Some("git_sync_binding_shape")
+  );
+
+  // 2b. `git_sync_binding_shape`: blank `source_blob_key` on binary_document is rejected.
+  let blank_blob_key = sqlx::query(
+    "INSERT INTO git_sync_document_bindings
+       (id, profile_id, workspace_id, doc_id, sync_id, repo_path, source_format, source_blob_key)
+     VALUES ($1, $2, $3, $4, $5, 'content/blank-blob.pdf', 'binary_document', '   ')",
+  )
+  .bind(Uuid::new_v4())
+  .bind(profile_id)
+  .bind(ws_id)
+  .bind(Uuid::new_v4())
+  .bind(Uuid::new_v4())
+  .execute(&pool)
+  .await
+  .expect_err("blank source_blob_key must fail git_sync_binding_shape");
+  assert_eq!(
+    blank_blob_key.as_database_error().and_then(|e| e.constraint()),
+    Some("git_sync_binding_shape")
+  );
+
+  // 2c. `git_sync_runs.file_diagnostics_json` must be a JSON array.
+  let bad_diagnostics = sqlx::query(
+    "INSERT INTO git_sync_runs (profile_id, direction, file_diagnostics_json)
+     VALUES ($1, 'Bidirectional', '{}'::jsonb)",
+  )
+  .bind(profile_id)
+  .execute(&pool)
+  .await
+  .expect_err("non-array file_diagnostics_json must fail check constraint");
+  assert_eq!(
+    bad_diagnostics.as_database_error().and_then(|e| e.constraint()),
+    Some("chk_git_sync_runs_file_diagnostics_array")
+  );
+
+  // 2d. `git_sync_profiles.{office_sync_mode, standalone_file_mode}` default to NULL
+  //     (inherit live Admin default) and reject invalid enum strings including the retired
+  //     `'convert_bidirectional'` value from pre-1132.
+  let inherited_modes: (Option<String>, Option<String>) =
+    sqlx::query_as("SELECT office_sync_mode, standalone_file_mode FROM git_sync_profiles WHERE id = $1")
+      .bind(profile_id)
+      .fetch_one(&pool)
+      .await
+      .expect("read inherited modes");
+  assert_eq!(inherited_modes, (None, None));
+
+  let bad_office_mode =
+    sqlx::query("UPDATE git_sync_profiles SET office_sync_mode = 'convert_bidirectional' WHERE id = $1")
+      .bind(profile_id)
+      .execute(&pool)
+      .await
+      .expect_err("retired convert_bidirectional must fail check constraint");
+  assert_eq!(
+    bad_office_mode.as_database_error().and_then(|e| e.constraint()),
+    Some("chk_git_sync_profiles_office_sync_mode")
+  );
+
+  let bad_standalone_mode = sqlx::query("UPDATE git_sync_profiles SET standalone_file_mode = 'invalid' WHERE id = $1")
+    .bind(profile_id)
+    .execute(&pool)
+    .await
+    .expect_err("invalid standalone_file_mode must fail check constraint");
+  assert_eq!(
+    bad_standalone_mode.as_database_error().and_then(|e| e.constraint()),
+    Some("chk_git_sync_profiles_standalone_file_mode")
+  );
+
+  // 3. `git_sync_binding_shape`: file rows cannot carry document-only hierarchy/format columns.
+  let bad_file_format = sqlx::query(
+    "INSERT INTO git_sync_bindings
+       (id, profile_id, workspace_id, blob_key, repo_path, content_hash, mime_type, file_size, source_format)
+     VALUES ($1, $2, $3, 'file-blob', 'content/bad-file.bin', 'h', 'application/octet-stream', 1, 'markdown')",
+  )
+  .bind(Uuid::new_v4())
+  .bind(profile_id)
+  .bind(ws_id)
+  .execute(&pool)
+  .await
+  .expect_err("file binding must reject source_format");
+  assert_eq!(
+    bad_file_format.as_database_error().and_then(|e| e.constraint()),
+    Some("git_sync_binding_shape")
+  );
+
+  let bad_file_baseline = sqlx::query(
+    "INSERT INTO git_sync_bindings
+       (id, profile_id, workspace_id, blob_key, repo_path, content_hash, mime_type, file_size, baseline_repo_path)
+     VALUES ($1, $2, $3, 'file-blob-2', 'content/bad-file-2.bin', 'h', 'application/octet-stream', 1, 'content/bad-file-2.bin')",
+  )
+  .bind(Uuid::new_v4())
+  .bind(profile_id)
+  .bind(ws_id)
+  .execute(&pool)
+  .await
+  .expect_err("file binding must reject baseline_repo_path");
+  assert_eq!(
+    bad_file_baseline.as_database_error().and_then(|e| e.constraint()),
+    Some("git_sync_binding_shape")
+  );
+
+  // 4. `blobs.extracted_search_text` enforces the 64 KiB bound, and active
+  //    `binary_document.source_blob_key` protects the blob from `unused.sql` GC
+  //    and `blob_key_is_referenced`.
+  let pdf_blob_key = format!("git-sync-pdf-{}", Uuid::new_v4().simple());
+  let max_text = "a".repeat(65_536);
+  let over_limit_text = "a".repeat(65_537);
+  sqlx::query(
+    "INSERT INTO blobs (workspace_id, key, mime, size, status, extracted_search_text)
+     VALUES ($1, $2, 'application/pdf', 128, 'completed', $3)",
+  )
+  .bind(ws_id)
+  .bind(&pdf_blob_key)
+  .bind(&max_text)
+  .execute(&pool)
+  .await
+  .expect("64 KiB extracted_search_text must succeed");
+
+  let over_err = sqlx::query("UPDATE blobs SET extracted_search_text = $3 WHERE workspace_id = $1 AND key = $2")
+    .bind(ws_id)
+    .bind(&pdf_blob_key)
+    .bind(&over_limit_text)
+    .execute(&pool)
+    .await
+    .expect_err("65537-byte extracted_search_text must fail check constraint");
+  assert_eq!(
+    over_err.as_database_error().and_then(|e| e.constraint()),
+    Some("chk_blobs_extracted_search_text_size")
+  );
+
+  let pdf_binding_id = Uuid::new_v4();
+  let pdf_doc_id = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO git_sync_document_bindings
+       (id, profile_id, workspace_id, doc_id, sync_id, repo_path, baseline_repo_path,
+        baseline_myoxus_path, source_format, source_blob_key)
+     VALUES ($1, $2, $3, $4, $5, 'content/spec.pdf', 'content/spec.pdf',
+             'content/spec.pdf', 'binary_document', $6)",
+  )
+  .bind(pdf_binding_id)
+  .bind(profile_id)
+  .bind(ws_id)
+  .bind(pdf_doc_id)
+  .bind(Uuid::new_v4())
+  .bind(&pdf_blob_key)
+  .execute(&pool)
+  .await
+  .expect("binary_document binding with source_blob_key must succeed");
+
+  assert!(
+    store
+      .blob_key_is_referenced(ws_id, &pdf_blob_key)
+      .await
+      .expect("blob_key_is_referenced check"),
+    "active binary_document source_blob_key must be treated as referenced"
+  );
+
+  let key_filter = vec![pdf_blob_key.clone()];
+  let (active_total, active_unused) = blob_store
+    .unused_blob_page(ws_id, 0, 10, Some(&key_filter))
+    .await
+    .expect("unused_blob_page while active")
+    .expect("unused_blob_page must be ready on clean serial DB");
+  assert_eq!(
+    active_total, 0,
+    "active source_blob_key must be excluded from unused.sql"
+  );
+  assert!(active_unused.is_empty());
+
+  // Separate uncataloged object key proves `lock_unreferenced_import_object_cleanup_in_tx`
+  // protects active `git_sync_document_bindings.source_blob_key` independently of `blobs`.
+  let staged_key = format!("git-sync-staged-{}", Uuid::new_v4().simple());
+  let staged_storage_key = format!("{ws_id}/{staged_key}");
+  let staged_binding_id = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO git_sync_document_bindings
+       (id, profile_id, workspace_id, doc_id, sync_id, repo_path, source_format, source_blob_key)
+     VALUES ($1, $2, $3, $4, $5, 'content/staged.pdf', 'binary_document', $6)",
+  )
+  .bind(staged_binding_id)
+  .bind(profile_id)
+  .bind(ws_id)
+  .bind(Uuid::new_v4())
+  .bind(Uuid::new_v4())
+  .bind(&staged_key)
+  .execute(&pool)
+  .await
+  .expect("insert staged binary_document binding");
+  let mut cleanup_tx = pool.begin().await.expect("begin cleanup tx");
+  assert!(
+    !SqlxBlobStore::lock_unreferenced_import_object_cleanup_in_tx(&mut cleanup_tx, &staged_storage_key)
+      .await
+      .expect("cleanup lock while active"),
+    "active source_blob_key must block import-object cleanup"
+  );
+  cleanup_tx.rollback().await.expect("rollback cleanup tx");
+
+  // Tombstoning the bindings releases both blobs back to unreferenced cleanup.
+  sqlx::query("UPDATE git_sync_document_bindings SET tombstone = true WHERE id = ANY($1)")
+    .bind([pdf_binding_id, staged_binding_id].as_slice())
+    .execute(&pool)
+    .await
+    .expect("tombstone binary_document bindings");
+  assert!(
+    !store
+      .blob_key_is_referenced(ws_id, &pdf_blob_key)
+      .await
+      .expect("blob_key_is_referenced after tombstone"),
+    "tombstoned binary_document binding must release source_blob_key"
+  );
+  let (retired_total, retired_unused) = blob_store
+    .unused_blob_page(ws_id, 0, 10, Some(&key_filter))
+    .await
+    .expect("unused_blob_page after tombstone")
+    .expect("unused_blob_page must be ready after tombstone");
+  assert_eq!(
+    retired_total, 1,
+    "tombstoned source_blob_key must reappear as unused in unused.sql"
+  );
+  assert_eq!(retired_unused.len(), 1);
+  assert_eq!(retired_unused[0].key.as_str(), pdf_blob_key);
+
+  let mut cleanup_tx = pool.begin().await.expect("begin post-tombstone cleanup tx");
+  assert!(
+    SqlxBlobStore::lock_unreferenced_import_object_cleanup_in_tx(&mut cleanup_tx, &staged_storage_key)
+      .await
+      .expect("cleanup lock after tombstone"),
+    "tombstoned source_blob_key must allow import-object cleanup"
+  );
+  cleanup_tx.rollback().await.expect("rollback post-tombstone cleanup tx");
+
+  // Revive the binding so the conflict tests below observe source_format = BinaryDocument.
+  sqlx::query("UPDATE git_sync_document_bindings SET tombstone = false WHERE id = $1")
+    .bind(pdf_binding_id)
+    .execute(&pool)
+    .await
+    .expect("revive binary_document binding");
+
+  // 5. Conflict observation: identical path/hash payload reuses the open row,
+  //    changing path or hash supersedes it with a fresh ID, and reads join source_format.
+  let first_conflict = GitSyncConflict {
+    id: Uuid::new_v4(),
+    profile_id,
+    binding_id: Some(pdf_binding_id),
+    doc_id: pdf_doc_id,
+    repo_path: "content/spec.pdf".to_string(),
+    conflict_type: ConflictType::RenameVsRename,
+    resolution: ConflictResolution::Open,
+    base_content: None,
+    myoxus_content: None,
+    git_content: None,
+    myoxus_repo_path: Some("content/team/spec.pdf".to_string()),
+    git_repo_path: Some("content/archive/spec.pdf".to_string()),
+    baseline_repo_path: Some("content/spec.pdf".to_string()),
+    myoxus_hash: Some("1".repeat(64)),
+    git_hash: Some("2".repeat(64)),
+    source_format: GitSyncSourceFormat::BinaryDocument,
+    created_at: Utc::now(),
+    resolved_at: None,
+    resolved_by: None,
+  };
+  let observed_1 = store
+    .create_conflict(&first_conflict)
+    .await
+    .expect("observe first conflict");
+  assert_eq!(observed_1.id, first_conflict.id);
+  assert_eq!(observed_1.source_format, GitSyncSourceFormat::BinaryDocument);
+
+  let mut identical_retry = first_conflict.clone();
+  identical_retry.id = Uuid::new_v4();
+  let observed_retry = store
+    .create_conflict(&identical_retry)
+    .await
+    .expect("re-observe identical conflict");
+  assert_eq!(
+    observed_retry.id, observed_1.id,
+    "identical path/hash payload must reuse the open conflict"
+  );
+
+  let mut path_changed = first_conflict.clone();
+  path_changed.id = Uuid::new_v4();
+  path_changed.git_repo_path = Some("content/archive-v2/spec.pdf".to_string());
+  let observed_2 = store
+    .create_conflict(&path_changed)
+    .await
+    .expect("supersede on git_repo_path change");
+  assert_ne!(
+    observed_2.id, observed_1.id,
+    "changed git_repo_path must supersede the previous open conflict"
+  );
+  assert_eq!(observed_2.git_repo_path.as_deref(), Some("content/archive-v2/spec.pdf"));
+
+  let old_conflict = store
+    .get_conflict(observed_1.id)
+    .await
+    .expect("fetch superseded conflict");
+  assert_eq!(old_conflict.resolution, ConflictResolution::Dismissed);
+
+  let mut hash_changed = observed_2.clone();
+  hash_changed.id = Uuid::new_v4();
+  hash_changed.git_hash = Some("3".repeat(64));
+  let observed_3 = store
+    .create_conflict(&hash_changed)
+    .await
+    .expect("supersede on git_hash change");
+  assert_ne!(
+    observed_3.id, observed_2.id,
+    "changed git_hash must supersede the previous open conflict"
+  );
+  assert_eq!(observed_3.git_hash.as_deref(), Some("3".repeat(64).as_str()));
+
+  let open_conflicts = store
+    .get_conflicts_by_profile(profile_id, false)
+    .await
+    .expect("list open conflicts");
+  assert_eq!(open_conflicts.len(), 1);
+  assert_eq!(open_conflicts[0].id, observed_3.id);
+  assert_eq!(open_conflicts[0].source_format, GitSyncSourceFormat::BinaryDocument);
+  assert_eq!(
+    open_conflicts[0].myoxus_repo_path.as_deref(),
+    Some("content/team/spec.pdf")
   );
 
   cleanup(&pool, ws_id, admin_id).await;

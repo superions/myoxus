@@ -14,7 +14,11 @@ import {
 import type { AttachmentBlockModel } from "@virgultum/editor/model";
 import { afterEach, expect, test, vi } from "vitest";
 import { MarkdownPreview } from "./markdown-preview";
-import { decodeAttachmentText, TextAttachmentPreview } from "./text-preview";
+import {
+  decodeAttachmentText,
+  textAttachmentFormat,
+  TextAttachmentPreview,
+} from "./text-preview";
 
 afterEach(() => {
   cleanup();
@@ -92,4 +96,41 @@ test("a changed blob cancels its predecessor, and an explicit retry recovers a f
   expect(screen.queryByText("Veralteter Inhalt")).toBeNull();
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
   expect(await screen.findByText("Neuer Inhalt")).toBeTruthy();
+});
+
+test("structured text formats (.csv, .json, .yaml, .yml, .xml, .html) classify as inert text previews", async () => {
+  for (const [name, mime] of [
+    ["notes.csv", "text/csv"],
+    ["config.json", "application/json"],
+    ["deploy.yaml", "application/yaml"],
+    ["pipeline.yml", "text/yaml"],
+    ["schema.xml", "application/xml"],
+    ["snippet.html", "text/html; charset=utf-8"],
+    ["page.htm", ""],
+    ["plain.txt", "text/plain"],
+  ]) {
+    expect(textAttachmentFormat(name, mime)).toBe("text");
+  }
+  expect(textAttachmentFormat("guide.md", "text/markdown")).toBe("markdown");
+  expect(
+    textAttachmentFormat(
+      "budget.xlsx",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ),
+  ).toBeNull();
+  expect(textAttachmentFormat("contract.pdf", "application/pdf")).toBeNull();
+
+  const htmlPayload =
+    "<h1>Hello</h1><script>window.__xss = 1;</script><img src=x onerror=alert(1)>";
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(htmlPayload)));
+  const model = {
+    props: { name$: signal("snippet.html"), type: "text/html" },
+  } as unknown as AttachmentBlockModel;
+  const { container } = render(
+    <MyoxusUIProvider>
+      <TextAttachmentPreview model={model} blobUrl="blob:html-inert" />
+    </MyoxusUIProvider>,
+  );
+  expect((await screen.findByText(htmlPayload)).textContent).toBe(htmlPayload);
+  expect(container.querySelector("script, img, h1")).toBeNull();
 });

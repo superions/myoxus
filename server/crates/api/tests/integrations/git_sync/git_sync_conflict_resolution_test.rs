@@ -48,6 +48,7 @@ async fn seed_conflict_fixture(
     root_path: "content/".to_string(),
     manifest_path: myoxus_application::git_sync::export::GIT_SYNC_MANIFEST_PATH.to_string(),
     scope_revision: 0,
+    force_full_projection: false,
     sync_direction: SyncDirection::Bidirectional,
     trigger_mode: TriggerMode::Manual,
     polling_interval_secs: None,
@@ -60,6 +61,8 @@ async fn seed_conflict_fixture(
     credential_id: None,
     enabled: true,
     max_mirror_storage_mb: None,
+    office_sync_mode: None,
+    standalone_file_mode: None,
     created_at: now,
     updated_at: now,
   };
@@ -74,6 +77,10 @@ async fn seed_conflict_fixture(
     last_commit_oid: Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string()),
     content_hash: Some(content_hash("# Conflict\n\nMyoxus version\n")),
     structure_hash: None,
+    baseline_repo_path: Some("content/conflicted.md".to_string()),
+    baseline_myoxus_path: Some("content/conflicted.md".to_string()),
+    source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+    source_blob_key: None,
     tombstone: false,
     created_at: now,
     updated_at: now,
@@ -120,6 +127,12 @@ async fn seed_conflict_fixture(
     base_content: Some("# Conflict\n\nBase version\n".to_string()),
     myoxus_content: Some("# Conflict\n\nMyoxus version\n".to_string()),
     git_content: Some(git_file),
+    myoxus_repo_path: None,
+    git_repo_path: None,
+    baseline_repo_path: None,
+    myoxus_hash: None,
+    git_hash: None,
+    source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
     created_at: now,
     resolved_at: None,
     resolved_by: None,
@@ -449,4 +462,235 @@ async fn loader_exports_pending_updates_after_the_compacted_snapshot() {
   );
 
   helpers::cleanup_users(&pool, &[user_id]).await;
+}
+
+#[tokio::test]
+async fn conflict_commit_cannot_overwrite_protected_documents() {
+  use myoxus_application::xlsx::{blank_workbook, prepare_xlsx};
+  use myoxus_infrastructure::git_sync::GitSyncStoreError;
+
+  let (_, pool, auth_store) = helpers::setup_app().await;
+  let (user_id, _) = helpers::seed_admin(&pool, &auth_store).await;
+  let workspace_id = helpers::create_workspace(&pool, user_id).await;
+  helpers::create_workspace_root_doc(&pool, workspace_id, user_id).await;
+  let store = SqlxGitSyncStore::new(pool.clone());
+  let now = Utc::now();
+  let guard_profile = store
+    .create_profile(&GitSyncProfile {
+      id: Uuid::new_v4(),
+      workspace_id,
+      owner_id: user_id,
+      repo_url: "https://example.test/guard/repo.git".to_string(),
+      branch: "main".to_string(),
+      root_path: "content/".to_string(),
+      manifest_path: export::GIT_SYNC_MANIFEST_PATH.to_string(),
+      scope_revision: 0,
+      force_full_projection: false,
+      sync_direction: SyncDirection::Bidirectional,
+      trigger_mode: TriggerMode::Manual,
+      polling_interval_secs: None,
+      cron_expression: None,
+      cron_timezone: None,
+      cron_misfire_policy: None,
+      cron_next_scheduled_at: None,
+      cron_pending_misfire_scheduled_for: None,
+      auth_method: AuthMethod::HttpsToken,
+      credential_id: None,
+      enabled: true,
+      max_mirror_storage_mb: None,
+      office_sync_mode: None,
+      standalone_file_mode: None,
+      created_at: now,
+      updated_at: now,
+    })
+    .await
+    .expect("create guard profile");
+
+  let blocked_doc_id = helpers::create_doc(&pool, workspace_id, user_id).await;
+  sqlx::query("UPDATE docs SET blocked = true WHERE id = $1")
+    .bind(blocked_doc_id)
+    .execute(&pool)
+    .await
+    .expect("mark doc as blocked");
+  let overview_doc_id = helpers::create_doc(&pool, workspace_id, user_id).await;
+  sqlx::query("UPDATE docs SET doc_kind = 'overview' WHERE id = $1")
+    .bind(overview_doc_id)
+    .execute(&pool)
+    .await
+    .expect("mark doc as overview");
+
+  let documents = myoxus_application::doc::DocService::new(std::sync::Arc::new(
+    myoxus_infrastructure::doc::SqlxDocStore::new(pool.clone()),
+  ));
+  let workbook_id = Uuid::new_v4();
+  let prepared = prepare_xlsx(blank_workbook().unwrap().into(), "Forecast.xlsx", None)
+    .await
+    .unwrap();
+  documents
+    .page_lifecycle
+    .create_workbook(workspace_id, workbook_id, user_id, "Forecast", None, prepared)
+    .await
+    .unwrap();
+  let signal = documents.load_full_doc(workspace_id, workbook_id).await.unwrap();
+  let payload = myoxus_application::markdown::empty_page_to_yjs("Spoofed");
+
+  for (kind, doc_id) in [
+    ("blocked", blocked_doc_id),
+    ("overview", overview_doc_id),
+    ("workbook", workbook_id),
+  ] {
+    let conflict = store
+      .create_conflict(&GitSyncConflict {
+        id: Uuid::new_v4(),
+        profile_id: guard_profile.id,
+        binding_id: None,
+        doc_id,
+        repo_path: format!("content/{kind}.md"),
+        conflict_type: ConflictType::BothModified,
+        resolution: ConflictResolution::Open,
+        base_content: None,
+        myoxus_content: None,
+        git_content: None,
+        myoxus_repo_path: None,
+        git_repo_path: None,
+        baseline_repo_path: None,
+        myoxus_hash: None,
+        git_hash: None,
+        source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+        created_at: now,
+        resolved_at: None,
+        resolved_by: None,
+      })
+      .await
+      .expect("seed conflict");
+    let result = store
+      .commit_resolved_document_conflict(myoxus_infrastructure::git_sync::ResolvedDocumentConflictCommit {
+        workspace_id,
+        profile_id: guard_profile.id,
+        conflict_id: conflict.id,
+        doc_id,
+        resolution: ConflictResolution::GitWins,
+        resolved_by: user_id,
+        snapshot: Some(myoxus_infrastructure::git_sync::ResolvedDocumentSnapshotWrite {
+          title: "Spoofed",
+          payload: &payload,
+          primary_mode: None,
+        }),
+        blobs: Vec::new(),
+        organizer_plan: None,
+        binding_patch: None,
+      })
+      .await;
+
+    let Err(GitSyncStoreError::Validation(reason)) = result else {
+      panic!("{kind} doc must be rejected: {result:?}");
+    };
+    if doc_id == workbook_id {
+      assert!(reason.contains("MIX_WORKBOOK_COMMAND_REQUIRED"), "{reason}");
+      let title: String = sqlx::query_scalar("SELECT title FROM docs WHERE id=$1")
+        .bind(doc_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+      assert_eq!(title, "Forecast");
+      assert_eq!(documents.load_full_doc(workspace_id, doc_id).await.unwrap(), signal);
+    }
+    assert_eq!(
+      store
+        .get_conflict(conflict.id)
+        .await
+        .expect("reload conflict")
+        .resolution,
+      ConflictResolution::Open,
+      "rejected commit must roll back conflict resolution"
+    );
+  }
+  helpers::cleanup_users(&pool, &[user_id]).await;
+}
+
+#[tokio::test]
+async fn graphql_structural_conflict_rejects_manual_merge_and_moves_organizer_on_git_wins() {
+  let (app, pool, auth_store) = helpers::setup_app().await;
+  let fx = seed_conflict_fixture(&pool, &auth_store).await;
+  let store = SqlxGitSyncStore::new(pool.clone());
+
+  // Replace the seeded BothModified conflict with a RenameVsRename conflict.
+  let structural_conflict = GitSyncConflict {
+    id: Uuid::new_v4(),
+    profile_id: fx.profile.id,
+    binding_id: Some(fx.binding.id),
+    doc_id: fx.binding.doc_id,
+    repo_path: fx.binding.repo_path.clone(),
+    conflict_type: ConflictType::RenameVsRename,
+    resolution: ConflictResolution::Open,
+    base_content: None,
+    myoxus_content: None,
+    git_content: None,
+    myoxus_repo_path: Some("content/MyoxusMoved/conflicted.md".to_string()),
+    git_repo_path: Some("content/GitMoved/conflicted.md".to_string()),
+    baseline_repo_path: Some("content/conflicted.md".to_string()),
+    myoxus_hash: fx.binding.content_hash.clone(),
+    git_hash: fx.binding.content_hash.clone(),
+    source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+    created_at: Utc::now(),
+    resolved_at: None,
+    resolved_by: None,
+  };
+  let structural_conflict = store
+    .create_conflict(&structural_conflict)
+    .await
+    .expect("create structural conflict");
+
+  // ManualMerge must be rejected for pure RenameVsRename.
+  let manual_resp = resolve(
+    &app,
+    fx.session_id,
+    structural_conflict.id,
+    "ManualMerge",
+    Some("# Merged\n"),
+  )
+  .await;
+  assert!(
+    manual_resp.get("errors").is_some(),
+    "ManualMerge must fail on RenameVsRename: {manual_resp}"
+  );
+
+  // GitWins must atomically move the document into GitMoved in Organizer and advance binding paths.
+  let git_wins_resp = resolve(&app, fx.session_id, structural_conflict.id, "GitWins", None).await;
+  assert!(
+    git_wins_resp.get("errors").is_none(),
+    "GitWins must succeed on RenameVsRename: {git_wins_resp}"
+  );
+  assert_eq!(git_wins_resp["data"]["resolveGitSyncConflict"], true);
+
+  let updated_binding = store.get_binding(fx.binding.id).await.expect("reload binding");
+  assert_eq!(updated_binding.repo_path, "content/GitMoved/conflicted.md");
+  assert_eq!(
+    updated_binding.baseline_repo_path.as_deref(),
+    Some("content/GitMoved/conflicted.md")
+  );
+  assert!(updated_binding.baseline_myoxus_path.is_some());
+
+  let organizer = myoxus_application::organizer::OrganizerService::new(myoxus_application::doc::DocService::new(
+    std::sync::Arc::new(myoxus_infrastructure::doc::SqlxDocStore::new(pool.clone())),
+  ));
+  let snap = organizer.snapshot(fx.workspace_id).await.expect("organizer snapshot");
+  let folder = snap
+    .roots
+    .iter()
+    .find(|n| n.row.is_folder() && n.row.data == "GitMoved")
+    .expect("GitMoved folder created");
+  let external_id: String = sqlx::query_scalar("SELECT external_id FROM docs WHERE id = $1")
+    .bind(fx.binding.doc_id)
+    .fetch_one(&pool)
+    .await
+    .expect("external_id");
+  assert!(
+    folder.children.iter().any(|n| !n.row.is_folder()
+      && n.row.data == external_id
+      && n.row.parent_id.as_deref() == Some(folder.row.id.as_str())),
+    "document must be linked inside GitMoved after GitWins"
+  );
+
+  helpers::cleanup_users(&pool, &[fx.user_id]).await;
 }

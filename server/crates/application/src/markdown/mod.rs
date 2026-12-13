@@ -37,17 +37,22 @@ mod references;
 pub(crate) use assets::image_extension_for_mime;
 
 pub use assets::{
+  AdmittedMarkdownAttachment, markdown_image_sources, markdown_relative_asset_destinations,
+  resolve_markdown_attachment_link, rewrite_markdown_image_sources,
+};
+pub use assets::{
   DataImage, MaterializedMarkdown, MaterializedMarkdownAsset, PreparedMarkdownAssetWrite, PreparedMarkdownAssets,
   decode_data_image, materialize_markdown_data_images, prepare_markdown_data_images,
 };
-pub use assets::{markdown_image_sources, rewrite_markdown_image_sources};
 pub use projection::{
   MarkdownDocumentProjection, MarkdownProjectionPolicy, content_hash, project_document, project_document_in_batch,
-  project_document_in_batch_with_images, project_document_with_policy, project_document_with_references,
+  project_document_in_batch_with_assets, project_document_in_batch_with_images, project_document_with_policy,
+  project_document_with_references,
 };
 pub use references::{
-  AuthorizedMarkdownBatchDocument, AuthorizedMarkdownDocument, MarkdownBatchReferenceInventory,
+  AuthorizedMarkdownBatchDocument, AuthorizedMarkdownDocument, ExternalLinkPolicy, MarkdownBatchReferenceInventory,
   MarkdownBatchReferenceLookup, MarkdownReferenceLookup, PreparedMarkdownBatchExport, portable_markdown_block_id,
+  resolve_relative_markdown_asset_path,
 };
 
 /// Result of converting a Yjs binary to Markdown.
@@ -203,14 +208,25 @@ pub fn prepare_markdown_batch_import(
   markdown: &str,
   references: &MarkdownBatchReferenceLookup,
 ) -> Result<PreparedMarkdownImport, ConversionError> {
+  prepare_markdown_batch_import_with_attachments(title, markdown, references, &|_, _| None)
+}
+
+/// Prepare one member of a pre-reserved file batch while resolving standalone
+/// links to admitted workspace attachments as native `myoxus:attachment` blocks.
+pub fn prepare_markdown_batch_import_with_attachments(
+  title: &str,
+  markdown: &str,
+  references: &MarkdownBatchReferenceLookup,
+  resolve_attachment: &dyn Fn(&str, &str) -> Option<yjs::MarkdownResolvedAttachment>,
+) -> Result<PreparedMarkdownImport, ConversionError> {
   if let Some(failure) = references.preflight_failure() {
     return Err(ConversionError::Conversion(failure.to_string()));
   }
   let resolve = |target: yjs::MarkdownLinkTarget<'_>| references.resolve_link(target);
   let imported = if let Some(import_id) = references.reserved_import_id() {
-    yjs::markdown::markdown_to_yjs_with_reserved_blocks(title, markdown, import_id, &resolve)
+    yjs::markdown_to_yjs_with_reserved_blocks_and_attachments(title, markdown, import_id, &resolve, resolve_attachment)
   } else {
-    yjs::markdown_to_yjs_with_link_resolver(title, markdown, &resolve)
+    yjs::markdown_to_yjs_with_link_and_attachment_resolver(title, markdown, &resolve, resolve_attachment)
   }
   .map_err(ConversionError::Conversion)?;
   Ok(PreparedMarkdownImport {

@@ -13,10 +13,12 @@ use crate::auth::{AuthError, AuthResult};
 use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{Duration, Utc};
-use myoxus_domain::ids::{UserId, WorkspaceImportId};
+use myoxus_domain::entities::DocKind;
+use myoxus_domain::ids::{UserId, WorkspaceId, WorkspaceImportId};
 use myoxus_domain::workspace_import::{
   WorkspaceImportCompensation, WorkspaceImportCompensationKind, WorkspaceImportIdMapping, WorkspaceImportOperation,
-  WorkspaceImportPart, WorkspaceImportProgressStage, WorkspaceImportRecord, WorkspaceImportStatus,
+  WorkspaceImportPart, WorkspaceImportPlacementMode, WorkspaceImportProgressStage, WorkspaceImportRecord,
+  WorkspaceImportStatus, WorkspaceImportTargetMode,
 };
 use myoxus_workspace_import::{
   DecodedOmittedObjectCounts, WorkspaceDecoder, WorkspaceImportDiagnostic, WorkspaceImportDiagnosticCode,
@@ -34,16 +36,46 @@ use crate::database::{
 use crate::doc::{DocService, DocSpaceKind};
 use crate::mime_policy::detect_mime;
 use crate::organizer::{CreateOrganizerFolder, CreateOrganizerLink, OrganizerLinkType, OrganizerService};
+use crate::permission::{AccessController, PermissionService, WorkspaceResource};
 use crate::ports::blob_service::BlobService;
 use crate::ports::{BlobStoragePort, BlobWriteRequest};
 use crate::worker::WorkQueuePort;
 use crate::workspace::WorkspaceStore;
+use crate::workspace_tags::WorkspaceTagService;
 use crate::{metrics::MetricsCategory, metrics::MetricsService};
 
+mod existing_workspace;
 mod obsidian;
+mod okf;
+pub use existing_workspace::{
+  ExistingWorkspaceImportCommitBatch, ExistingWorkspaceImportCommitResult, ExistingWorkspaceImportDoc,
+  ExistingWorkspaceOverviewBinding, ExistingWorkspaceTagMergeSpec,
+};
 pub use obsidian::{
   ObsidianVaultPlan, VaultAssetPlan, VaultClassification, VaultDocumentPlan, VaultFolderPlan, VaultPreservation,
 };
+pub use okf::{
+  MAX_EXISTING_WORKSPACE_IMPORT_BYTES, MAX_EXISTING_WORKSPACE_IMPORT_DOCS, OkfAssetPlan, OkfBundlePlan,
+  OkfDocumentPlan, OkfFolderPlan, OkfNativeMetadataHints, OkfPlanningContext,
+};
+
+/// Post-commit quota cache invalidation port (implemented by `QuotaCache` in
+/// infrastructure/API).
+#[async_trait]
+pub trait WorkspaceQuotaInvalidator: Send + Sync {
+  async fn invalidate_usage(&self, workspace_id: WorkspaceId);
+}
+
+/// Optional target and format configuration when initiating a workspace import
+/// upload session.
+#[derive(Debug, Clone, Default)]
+pub struct CreateWorkspaceImportUploadOptions {
+  pub selected_format: Option<WorkspaceImportFormat>,
+  pub target_mode: WorkspaceImportTargetMode,
+  pub target_workspace_id: Option<WorkspaceId>,
+  pub target_folder_id: Option<String>,
+  pub placement_mode: WorkspaceImportPlacementMode,
+}
 
 pub const WORKSPACE_IMPORT_QUEUE: &str = "workspace-import";
 pub const WORKSPACE_IMPORT_JOB: &str = "workspaceImport.execute";
@@ -197,6 +229,35 @@ pub trait WorkspaceImportRepository: Send + Sync {
   ) -> AuthResult<Vec<WorkspaceImportRecord>>;
   /// Remove import-only artifacts after protected object deletion succeeds.
   async fn purge_retained_artifacts(&self, import_id: WorkspaceImportId) -> AuthResult<()>;
+  /// Check whether the workspace root (`folder_id = None`) or a specific
+  /// Organizer folder (`folder_id = Some(id)`) currently has a live overview
+  /// document (`workspace_overview_documents WHERE folder_deleted_at IS NULL`).
+  async fn has_live_overview_for_slot(&self, _workspace_id: WorkspaceId, _folder_id: Option<&str>) -> AuthResult<bool> {
+    Ok(false)
+  }
+  /// Apply best-effort native OKF metadata and `workspace_overview_documents`
+  /// bindings inside a hidden (`lifecycle_state = 'importing'`) Mode (c)
+  /// workspace immediately before publication.
+  async fn apply_new_workspace_okf_artifacts(
+    &self,
+    _workspace_id: WorkspaceId,
+    _actor_id: UserId,
+    _docs: &[(Uuid, OkfNativeMetadataHints)],
+    _overviews: &[ExistingWorkspaceOverviewBinding],
+  ) -> AuthResult<()> {
+    Ok(())
+  }
+  /// Commit a Mode (a) OKF bundle import into an active existing workspace in
+  /// **one single PostgreSQL transaction** under canonical lock order, never
+  /// modifying `workspaces.lifecycle_state` or `workspace_memberships`.
+  async fn commit_existing_workspace_import(
+    &self,
+    _batch: ExistingWorkspaceImportCommitBatch,
+  ) -> AuthResult<ExistingWorkspaceImportCommitResult> {
+    Err(AuthError::Storage(
+      "existing-workspace OKF import commit repository is not configured".to_string(),
+    ))
+  }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,6 +283,8 @@ pub struct WorkspaceImportTargetPlan {
   pub tag_ids: Vec<Uuid>,
   #[serde(default)]
   pub vault: Option<ObsidianVaultPlan>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub okf: Option<OkfBundlePlan>,
 }
 
 /// Redacted preview projection. Raw document updates, archive names, SQLite
@@ -265,6 +328,18 @@ impl WorkspaceImportPreviewService {
     actor: UserId,
     record: &WorkspaceImportRecord,
     staged_path: impl AsRef<Path>,
+  ) -> Result<WorkspaceImportPreview, WorkspaceImportDiagnostic> {
+    self.preview_staged_with_context(actor, record, staged_path, &OkfPlanningContext::default())
+  }
+
+  /// Decode and plan one staged import with live-workspace context (used for
+  /// Mode (a) existing-workspace OKF bundle imports).
+  pub fn preview_staged_with_context(
+    &self,
+    actor: UserId,
+    record: &WorkspaceImportRecord,
+    staged_path: impl AsRef<Path>,
+    okf_context: &OkfPlanningContext,
   ) -> Result<WorkspaceImportPreview, WorkspaceImportDiagnostic> {
     if record.actor_id != actor {
       return Err(blocking(
@@ -312,7 +387,7 @@ impl WorkspaceImportPreviewService {
       })
       .collect::<Result<Vec<_>, _>>()?;
     let database_plan = plan_fresh_workspace_legacy_database_migration(record.id, &database_sources, self.limits);
-    Ok(build_preview(record, decoded, database_plan))
+    Ok(build_preview_with_context(record, decoded, database_plan, okf_context))
   }
 }
 
@@ -344,6 +419,9 @@ pub struct WorkspaceImportService {
   databases: Arc<DatabaseImportExportService>,
   queue: Arc<dyn WorkQueuePort>,
   policy: Arc<dyn WorkspaceImportPolicyProvider>,
+  permissions: Option<Arc<PermissionService>>,
+  tags: Option<Arc<WorkspaceTagService>>,
+  quota_invalidator: Option<Arc<dyn WorkspaceQuotaInvalidator>>,
   metrics: Arc<std::sync::RwLock<Option<Arc<MetricsService>>>>,
 }
 
@@ -368,8 +446,26 @@ impl WorkspaceImportService {
       databases,
       queue,
       policy,
+      permissions: None,
+      tags: None,
+      quota_invalidator: None,
       metrics: Arc::new(std::sync::RwLock::new(None)),
     }
+  }
+
+  pub fn with_permissions(mut self, permissions: Arc<PermissionService>) -> Self {
+    self.permissions = Some(permissions);
+    self
+  }
+
+  pub fn with_tags(mut self, tags: Arc<WorkspaceTagService>) -> Self {
+    self.tags = Some(tags);
+    self
+  }
+
+  pub fn with_quota_invalidator(mut self, invalidator: Arc<dyn WorkspaceQuotaInvalidator>) -> Self {
+    self.quota_invalidator = Some(invalidator);
+    self
   }
 
   pub fn set_metrics_service(&self, metrics: Arc<MetricsService>) {
@@ -459,11 +555,91 @@ impl WorkspaceImportService {
     actor_id: UserId,
     selected_format: Option<WorkspaceImportFormat>,
   ) -> AuthResult<WorkspaceImportUpload> {
-    if selected_format.is_some_and(|format| format != WorkspaceImportFormat::ObsidianZip) {
+    self
+      .create_upload_with_options(
+        actor_id,
+        CreateWorkspaceImportUploadOptions {
+          selected_format,
+          ..CreateWorkspaceImportUploadOptions::default()
+        },
+      )
+      .await
+  }
+
+  #[tracing::instrument(skip(self, options), fields(%actor_id, target_mode = options.target_mode.as_str()))]
+  pub async fn create_upload_with_options(
+    &self,
+    actor_id: UserId,
+    options: CreateWorkspaceImportUploadOptions,
+  ) -> AuthResult<WorkspaceImportUpload> {
+    if options.selected_format.is_some_and(|format| {
+      !matches!(
+        format,
+        WorkspaceImportFormat::ObsidianZip | WorkspaceImportFormat::OkfBundle
+      )
+    }) {
       return Err(AuthError::InvalidInput(
         "explicit workspace import format is unsupported".to_string(),
       ));
     }
+    let normalized_folder_id = options
+      .target_folder_id
+      .as_deref()
+      .map(str::trim)
+      .filter(|value| !value.is_empty())
+      .map(str::to_owned);
+    match options.target_mode {
+      WorkspaceImportTargetMode::NewWorkspace => {
+        if options.target_workspace_id.is_some() || normalized_folder_id.is_some() {
+          return Err(AuthError::InvalidInput(
+            "targetWorkspaceId and targetFolderId are only allowed when targetMode is existing_workspace".to_string(),
+          ));
+        }
+      }
+      WorkspaceImportTargetMode::ExistingWorkspace => {
+        if options.selected_format != Some(WorkspaceImportFormat::OkfBundle) {
+          return Err(AuthError::InvalidInput(
+            "existing_workspace targetMode is only supported for okf_bundle imports".to_string(),
+          ));
+        }
+        let target_workspace_id = options.target_workspace_id.ok_or_else(|| {
+          AuthError::InvalidInput("existing_workspace targetMode requires targetWorkspaceId".to_string())
+        })?;
+        let workspace = self
+          .workspaces
+          .get_workspace(target_workspace_id)
+          .await?
+          .ok_or_else(|| AuthError::NotFound("workspace".to_string()))?;
+        if workspace.deleted_at.is_some() {
+          return Err(AuthError::NotFound("workspace".to_string()));
+        }
+        if let Some(permissions) = &self.permissions {
+          let resource = WorkspaceResource {
+            user_id: actor_id,
+            workspace_id: target_workspace_id,
+          };
+          permissions
+            .assert(&resource, myoxus_domain::permission::WorkspaceAction::CreateDoc)
+            .await?;
+          if options.placement_mode == WorkspaceImportPlacementMode::NewSubfolder || normalized_folder_id.is_some() {
+            permissions
+              .assert(&resource, myoxus_domain::permission::WorkspaceAction::OrganizeUpdate)
+              .await?;
+          }
+        }
+        if let Some(folder_id) = normalized_folder_id.as_deref() {
+          let organizer = OrganizerService::new(self.documents.clone());
+          let snapshot = organizer
+            .snapshot(target_workspace_id)
+            .await
+            .map_err(|error| AuthError::InvalidInput(format!("target folder cannot be verified: {error}")))?;
+          if snapshot.folder(folder_id).is_none() {
+            return Err(AuthError::NotFound("target folder".to_string()));
+          }
+        }
+      }
+    }
+
     let now = Utc::now();
     let policy = self.current_policy().await;
     let import_id = Uuid::new_v4();
@@ -475,13 +651,16 @@ impl WorkspaceImportService {
         id: import_id,
         actor_id,
         status: WorkspaceImportStatus::Staged,
-        selected_format: selected_format.map(format_name).unwrap_or("auto").to_string(),
+        selected_format: options.selected_format.map(format_name).unwrap_or("auto").to_string(),
+        target_mode: options.target_mode,
+        target_folder_id: normalized_folder_id,
+        placement_mode: options.placement_mode,
         staging_object_key: format!("workspace-import/{actor_id}/{import_id}"),
         source_hash: String::new(),
         source_size_bytes: 0,
         config_fingerprint: policy.fingerprint(),
         preview: None,
-        target_workspace_id: None,
+        target_workspace_id: options.target_workspace_id,
         queued_operation: None,
         progress_stage: None,
         progress_current: 0,
@@ -853,17 +1032,22 @@ impl WorkspaceImportService {
       .repository
       .update_progress(record.id, WorkspaceImportProgressStage::Validation, 0, 1)
       .await?;
+    let okf_context = self.load_existing_workspace_context(&record).await?;
     let staged = self.materialize_staged_file(record.id).await?;
-    let preview =
-      match WorkspaceImportPreviewService::new(policy.limits).preview_staged(record.actor_id, &record, staged.path()) {
-        Ok(preview) => preview,
-        Err(diagnostic) => {
-          return self
-            .repository
-            .mark_failed(record.id, diagnostic.code.as_str(), &diagnostic.message, false)
-            .await;
-        }
-      };
+    let preview = match WorkspaceImportPreviewService::new(policy.limits).preview_staged_with_context(
+      record.actor_id,
+      &record,
+      staged.path(),
+      &okf_context,
+    ) {
+      Ok(preview) => preview,
+      Err(diagnostic) => {
+        return self
+          .repository
+          .mark_failed(record.id, diagnostic.code.as_str(), &diagnostic.message, false)
+          .await;
+      }
+    };
     let blocking = preview
       .diagnostics
       .iter()
@@ -893,6 +1077,11 @@ impl WorkspaceImportService {
       .repository
       .update_progress(record.id, WorkspaceImportProgressStage::Validation, 1, 1)
       .await?;
+    if record.target_mode == WorkspaceImportTargetMode::ExistingWorkspace {
+      return self
+        .run_existing_workspace_okf_apply(record, staged.path(), policy)
+        .await;
+    }
     let decoder = WorkspaceDecoder::new(policy.limits);
     self
       .repository
@@ -981,41 +1170,67 @@ impl WorkspaceImportService {
     self.repository.upsert_id_mappings(&mappings).await?;
     let workspace_id = preview.target_plan.workspace_id;
     let vault_plan = preview.target_plan.vault.as_ref();
+    let okf_plan = preview.target_plan.okf.as_ref();
     let label_plan = crate::workspace_tags::transfer::plan_import(
       record.id,
       workspace_id,
       record.actor_id,
-      vault_plan.map_or(decoded.workspace_tags.as_slice(), |plan| plan.labels.as_slice()),
-      vault_plan.map_or_else(
-        || {
-          decoded
-            .documents
-            .iter()
-            .map(|document| &document.tags)
-            .collect::<Vec<_>>()
-        },
-        |plan| plan.documents.iter().map(|document| &document.tags).collect(),
-      ),
+      if let Some(plan) = okf_plan {
+        plan.labels.as_slice()
+      } else if let Some(plan) = vault_plan {
+        plan.labels.as_slice()
+      } else {
+        decoded.workspace_tags.as_slice()
+      },
+      if let Some(plan) = okf_plan {
+        plan.documents.iter().map(|document| &document.tags).collect::<Vec<_>>()
+      } else if let Some(plan) = vault_plan {
+        plan.documents.iter().map(|document| &document.tags).collect::<Vec<_>>()
+      } else {
+        decoded
+          .documents
+          .iter()
+          .map(|document| &document.tags)
+          .collect::<Vec<_>>()
+      },
     )
     .map_err(diagnostic_error)?;
-    let label_assignments = decoded
-      .documents
-      .iter()
-      .map(|document| {
-        let tags = vault_plan
-          .and_then(|plan| {
-            plan
-              .documents
+    let label_assignments = if let Some(plan) = okf_plan {
+      plan
+        .documents
+        .iter()
+        .filter(|document| document.doc_kind == DocKind::Content)
+        .map(|document| {
+          (
+            document.target_document_id,
+            document
+              .tags
               .iter()
-              .find(|planned| planned.source_path == document.source_id)
-          })
-          .map_or(document.tags.as_slice(), |planned| planned.tags.as_slice());
-        (
-          target_id(record.id, "document", &document.source_id),
-          tags.iter().map(|id| label_plan.mappings[id]).collect::<Vec<_>>(),
-        )
-      })
-      .collect::<Vec<_>>();
+              .map(|id| label_plan.mappings[id])
+              .collect::<Vec<_>>(),
+          )
+        })
+        .collect::<Vec<_>>()
+    } else {
+      decoded
+        .documents
+        .iter()
+        .map(|document| {
+          let tags = vault_plan
+            .and_then(|plan| {
+              plan
+                .documents
+                .iter()
+                .find(|planned| planned.source_path == document.source_id)
+            })
+            .map_or(document.tags.as_slice(), |planned| planned.tags.as_slice());
+          (
+            target_id(record.id, "document", &document.source_id),
+            tags.iter().map(|id| label_plan.mappings[id]).collect::<Vec<_>>(),
+          )
+        })
+        .collect::<Vec<_>>()
+    };
     self
       .repository
       .append_compensation(
@@ -1078,71 +1293,170 @@ impl WorkspaceImportService {
     let mut asset_keys = HashMap::new();
     let mut uploaded_asset_keys = HashSet::new();
     let mut created_assets = 0_i64;
-    for (index, asset) in decoded.assets.iter().enumerate() {
-      let target_asset_id = vault_plan
-        .and_then(|plan| {
-          plan
-            .assets
-            .iter()
-            .find(|planned| planned.source_path == asset.source_key)
-        })
-        .map_or_else(
-          || target_id(record.id, "asset", &asset.source_key),
-          |planned| planned.target_asset_id,
-        );
-      let blob_key = target_asset_id.to_string();
-      let mut temp = tempfile::NamedTempFile::new().map_err(|error| AuthError::Storage(error.to_string()))?;
-      let copied = decoder
-        .copy_asset_to_as(staged.path(), &asset.source_key, selected_format(&record)?, &mut temp)
-        .map_err(diagnostic_error)?;
-      temp.flush().map_err(|error| AuthError::Storage(error.to_string()))?;
-      let copied_hash = hash_file(temp.path())?;
-      if copied != asset.size_bytes || copied_hash != asset.content_hash {
-        return Err(AuthError::InvalidInput(
-          "workspace import asset fingerprint changed after preview".to_string(),
+    if let Some(plan) = okf_plan {
+      // Single-pass streaming extraction avoids O(N²) re-decompression on `.tar.gz`.
+      let mut representative_by_asset_id: HashMap<Uuid, (&str, u64, &str)> = HashMap::new();
+      for asset in &plan.assets {
+        representative_by_asset_id.entry(asset.target_asset_id).or_insert((
+          asset.source_path.as_str(),
+          asset.size_bytes,
+          asset.content_hash.as_str(),
         ));
       }
-      if uploaded_asset_keys.insert(blob_key.clone()) {
+      if !representative_by_asset_id.is_empty() {
+        let requested_keys: HashSet<String> = representative_by_asset_id
+          .values()
+          .map(|(path, _, _)| (*path).to_string())
+          .collect();
+        let temp_dir = tempfile::tempdir().map_err(|error| AuthError::Storage(error.to_string()))?;
+        let extracted = decoder
+          .extract_validated_assets_as(
+            staged.path(),
+            selected_format(&record)?,
+            temp_dir.path(),
+            &requested_keys,
+          )
+          .map_err(diagnostic_error)?;
+        let extracted_by_key: HashMap<&str, &myoxus_workspace_import::ExtractedArchiveAsset> =
+          extracted.iter().map(|item| (item.source_key.as_str(), item)).collect();
+        let mut sorted_unique: Vec<(Uuid, &str, u64, &str)> = representative_by_asset_id
+          .into_iter()
+          .map(|(id, (path, size, hash))| (id, path, size, hash))
+          .collect();
+        sorted_unique.sort_by(|left, right| left.1.cmp(right.1));
+        for (index, (target_asset_id, source_path, expected_size, expected_hash)) in
+          sorted_unique.into_iter().enumerate()
+        {
+          let Some(item) = extracted_by_key.get(source_path) else {
+            return Err(AuthError::InvalidInput(
+              "OKF bundle asset missing during extraction".to_string(),
+            ));
+          };
+          if item.size_bytes != expected_size || item.content_hash != expected_hash {
+            return Err(AuthError::InvalidInput(
+              "workspace import asset fingerprint changed after preview".to_string(),
+            ));
+          }
+          let blob_key = target_asset_id.to_string();
+          self
+            .repository
+            .append_compensation(
+              record.id,
+              1_000 + index as i64,
+              WorkspaceImportCompensationKind::Asset,
+              &format!("{workspace_id}:{blob_key}"),
+            )
+            .await?;
+          let mut header = [0_u8; 8 * 1024];
+          let header_size = std::fs::File::open(&item.path)
+            .and_then(|mut file| file.read(&mut header))
+            .map_err(|error| AuthError::Storage(error.to_string()))?;
+          let mime = detect_mime(&header[..header_size], source_path, "").effective_mime;
+          self
+            .blobs
+            .upload_blob_from_path(
+              workspace_id,
+              &blob_key,
+              item.path.clone(),
+              item.size_bytes,
+              &mime,
+              Some(&item.content_hash),
+            )
+            .await?;
+          created_assets += 1;
+          self
+            .repository
+            .update_progress(
+              record.id,
+              WorkspaceImportProgressStage::TargetCreation,
+              created_assets + 1,
+              target_creation_total,
+            )
+            .await?;
+          self.ensure_not_cancelled(record.id).await?;
+        }
+      }
+      for asset in &plan.assets {
+        let blob_key = asset.target_asset_id.to_string();
+        asset_keys.insert(asset.source_path.clone(), blob_key.clone());
+        let encoded = asset
+          .source_path
+          .split('/')
+          .map(|segment| urlencoding::encode(segment).into_owned())
+          .collect::<Vec<_>>()
+          .join("/");
+        asset_keys.insert(encoded, blob_key.clone());
+        for alias in myoxus_workspace_import::asset_aliases(&asset.source_path) {
+          asset_keys.insert(alias, blob_key.clone());
+        }
+      }
+    } else {
+      for (index, asset) in decoded.assets.iter().enumerate() {
+        let target_asset_id = vault_plan
+          .and_then(|plan| {
+            plan
+              .assets
+              .iter()
+              .find(|planned| planned.source_path == asset.source_key)
+          })
+          .map_or_else(
+            || target_id(record.id, "asset", &asset.source_key),
+            |planned| planned.target_asset_id,
+          );
+        let blob_key = target_asset_id.to_string();
+        let mut temp = tempfile::NamedTempFile::new().map_err(|error| AuthError::Storage(error.to_string()))?;
+        let copied = decoder
+          .copy_asset_to_as(staged.path(), &asset.source_key, selected_format(&record)?, &mut temp)
+          .map_err(diagnostic_error)?;
+        temp.flush().map_err(|error| AuthError::Storage(error.to_string()))?;
+        let copied_hash = hash_file(temp.path())?;
+        if copied != asset.size_bytes || copied_hash != asset.content_hash {
+          return Err(AuthError::InvalidInput(
+            "workspace import asset fingerprint changed after preview".to_string(),
+          ));
+        }
+        if uploaded_asset_keys.insert(blob_key.clone()) {
+          self
+            .repository
+            .append_compensation(
+              record.id,
+              1_000 + index as i64,
+              WorkspaceImportCompensationKind::Asset,
+              &format!("{workspace_id}:{blob_key}"),
+            )
+            .await?;
+          let mut header = [0_u8; 8 * 1024];
+          let header_size = std::fs::File::open(temp.path())
+            .and_then(|mut file| file.read(&mut header))
+            .map_err(|error| AuthError::Storage(error.to_string()))?;
+          let mime = detect_mime(&header[..header_size], &asset.source_key, "").effective_mime;
+          self
+            .blobs
+            .upload_blob_from_path(
+              workspace_id,
+              &blob_key,
+              temp.path().to_path_buf(),
+              copied,
+              &mime,
+              Some(&copied_hash),
+            )
+            .await?;
+          created_assets += 1;
+        }
+        for alias in myoxus_workspace_import::asset_aliases(&asset.source_key) {
+          asset_keys.insert(alias, blob_key.clone());
+        }
         self
           .repository
-          .append_compensation(
+          .update_progress(
             record.id,
-            1_000 + index as i64,
-            WorkspaceImportCompensationKind::Asset,
-            &format!("{workspace_id}:{blob_key}"),
+            WorkspaceImportProgressStage::TargetCreation,
+            created_assets + 1,
+            target_creation_total,
           )
           .await?;
-        let mut header = [0_u8; 8 * 1024];
-        let header_size = std::fs::File::open(temp.path())
-          .and_then(|mut file| file.read(&mut header))
-          .map_err(|error| AuthError::Storage(error.to_string()))?;
-        let mime = detect_mime(&header[..header_size], &asset.source_key, "").effective_mime;
-        self
-          .blobs
-          .upload_blob_from_path(
-            workspace_id,
-            &blob_key,
-            temp.path().to_path_buf(),
-            copied,
-            &mime,
-            Some(&copied_hash),
-          )
-          .await?;
-        created_assets += 1;
+        self.ensure_not_cancelled(record.id).await?;
       }
-      for alias in myoxus_workspace_import::asset_aliases(&asset.source_key) {
-        asset_keys.insert(alias, blob_key.clone());
-      }
-      self
-        .repository
-        .update_progress(
-          record.id,
-          WorkspaceImportProgressStage::TargetCreation,
-          created_assets + 1,
-          target_creation_total,
-        )
-        .await?;
-      self.ensure_not_cancelled(record.id).await?;
     }
     if let Some(plan) = vault_plan {
       for (index, document) in decoded.documents.iter().enumerate() {
@@ -1202,195 +1516,315 @@ impl WorkspaceImportService {
       }
     }
 
-    let document_ids = decoded
-      .documents
-      .iter()
-      .map(|document| {
-        (
-          document.source_id.clone(),
-          target_id(record.id, "document", &document.source_id),
-        )
-      })
-      .collect::<HashMap<_, _>>();
-    let mut replacements = document_ids
-      .iter()
-      .map(|(source, target)| (source.clone(), target.to_string()))
-      .collect::<HashMap<_, _>>();
-    replacements.extend(asset_keys.clone());
-    self
-      .repository
-      .update_progress(
-        record.id,
-        WorkspaceImportProgressStage::DocumentMaterialization,
-        0,
-        decoded.documents.len() as i64,
-      )
-      .await?;
-    let mut imported_pages = Vec::with_capacity(decoded.documents.len());
+    let mut imported_pages = Vec::new();
     let import_timestamp_ms = record.created_at.timestamp_millis();
-    for (index, document) in decoded.documents.iter().enumerate() {
-      let document_id = document_ids[&document.source_id];
-      let planned_vault_document = vault_plan.and_then(|plan| {
-        plan
-          .documents
-          .iter()
-          .find(|planned| planned.source_path == document.source_id)
-      });
-      let document_title =
-        planned_vault_document.map_or_else(|| document.title.clone(), |planned| planned.display_title.clone());
-      self
-        .repository
-        .append_compensation(
-          record.id,
-          200_000 + index as i64,
-          WorkspaceImportCompensationKind::Document,
-          &format!("{workspace_id}:{document_id}"),
-        )
-        .await?;
-      let initial = match &document.content {
-        myoxus_workspace_import::DecodedDocumentContent::YjsV1(update) => update.clone(),
-        myoxus_workspace_import::DecodedDocumentContent::SnapshotBlocks(blocks) => {
-          yjs::snapshot_blocks_to_yjs(blocks).map_err(AuthError::InvalidInput)?
-        }
-        myoxus_workspace_import::DecodedDocumentContent::MarkdownUtf8(_) => planned_vault_document
-          .filter(|planned| !planned.prepared_yjs.is_empty())
-          .map(|planned| planned.prepared_yjs.clone())
-          .ok_or_else(|| AuthError::Storage("Obsidian document preparation is missing".to_string()))?,
-      };
-      let initial = yjs::rewrite_snapshot_resource_uris(&initial, &replacements).map_err(AuthError::InvalidInput)?;
-      let references = database_plan
-        .block_references
-        .iter()
-        .filter(|reference| reference.source_document_id == document.source_id && !reference.already_migrated)
-        .map(|reference| yjs::LegacyDatabaseReferenceRewrite {
-          block_id: reference.block_id.clone(),
-          server_database_id: reference.target_database_id,
-          server_view_id: reference.target_view_id,
-        })
-        .collect::<Vec<_>>();
-      let rewritten =
-        yjs::rewrite_legacy_database_references(&initial, &references).map_err(AuthError::InvalidInput)?;
-      if yjs::extract_legacy_database_blocks(&rewritten.full_state)
-        .map_err(AuthError::InvalidInput)?
-        .iter()
-        .any(|block| !block.is_reference_only())
-      {
-        return Err(AuthError::InvalidInput(
-          "workspace import retained an editor-local Database payload".to_string(),
-        ));
-      }
-      let initial = self
-        .documents
-        .prepare_editable_document_copy(rewritten.full_state)
-        .await?;
-      self
-        .documents
-        .create_imported_doc(workspace_id, document_id, document_title.clone(), record.actor_id)
-        .await?;
-      self
-        .documents
-        .push_update_raw(workspace_id, document_id, initial, DocSpaceKind::Workspace)
-        .await?;
-      let metadata = planned_vault_document.map_or_else(
-        || {
-          serde_json::json!({
-            "mode": document.mode,
-            "parentId": document.parent_source_id.as_ref().and_then(|source| document_ids.get(source)).map(Uuid::to_string),
-            "order": document.order,
-            "createdAt": document.created_at_ms,
-          })
-        },
-        |planned| {
-          serde_json::json!({
-            "mode": document.mode,
-            "order": document.order,
-            "obsidian": {
-              "sourcePath": planned.source_path,
-              "aliases": planned.aliases,
-              "properties": planned.properties,
-              "recoverySourceKey": planned.recovery_source_asset_id.map(|id| id.to_string()),
-            },
-          })
-        },
-      );
-      self
-        .documents
-        .apply_imported_doc_metadata(
-          workspace_id,
-          document_id,
-          document_title.clone(),
-          metadata,
-          document.created_at_ms,
-          document.is_trashed,
-        )
-        .await?;
-      let source_timestamp_ms = document.created_at_ms.unwrap_or(import_timestamp_ms);
-      imported_pages.push(yjs::ImportedWorkspacePage {
-        id: document_id.to_string(),
-        title: document_title,
-        mode: document.mode.clone(),
-        parent_id: document
-          .parent_source_id
-          .as_ref()
-          .and_then(|source| document_ids.get(source))
-          .map(Uuid::to_string),
-        order: document.order.clone(),
-        created_at_ms: source_timestamp_ms,
-        updated_at_ms: source_timestamp_ms,
-        is_trashed: document.is_trashed,
-      });
-      tracing::debug!(
-        import_id = %record.id,
-        workspace_id = %workspace_id,
-        document_id = %document_id,
-        position = index,
-        "workspace import document materialized"
-      );
+    if let Some(plan) = okf_plan {
+      let doc_total = plan.documents.len().max(1) as i64;
       self
         .repository
         .update_progress(
           record.id,
           WorkspaceImportProgressStage::DocumentMaterialization,
-          index as i64 + 1,
+          0,
+          doc_total,
+        )
+        .await?;
+      let mut native_metadata_docs = Vec::new();
+      let mut overview_bindings = Vec::new();
+      for (index, planned) in plan.documents.iter().enumerate() {
+        let document_id = planned.target_document_id;
+        self
+          .repository
+          .append_compensation(
+            record.id,
+            200_000 + index as i64,
+            WorkspaceImportCompensationKind::Document,
+            &format!("{workspace_id}:{document_id}"),
+          )
+          .await?;
+        if planned.prepared_yjs.is_empty() {
+          return Err(AuthError::Storage(
+            "OKF bundle document preparation is missing".to_string(),
+          ));
+        }
+        let rewritten =
+          yjs::rewrite_snapshot_resource_uris(&planned.prepared_yjs, &asset_keys).map_err(AuthError::InvalidInput)?;
+        let initial = self.documents.prepare_editable_document_copy(rewritten).await?;
+        self
+          .documents
+          .create_imported_doc_with_kind(
+            workspace_id,
+            document_id,
+            planned.display_title.clone(),
+            record.actor_id,
+            planned.doc_kind,
+          )
+          .await?;
+        self
+          .documents
+          .push_update_raw(workspace_id, document_id, initial, DocSpaceKind::Workspace)
+          .await?;
+        let metadata = match (&planned.doc_kind, &planned.okf_meta) {
+          (DocKind::Content, Some(okf_value)) => serde_json::json!({
+            "mode": "page",
+            "okf": okf_value,
+          }),
+          _ => serde_json::json!({
+            "mode": "page",
+          }),
+        };
+        self
+          .documents
+          .apply_imported_doc_metadata(
+            workspace_id,
+            document_id,
+            planned.display_title.clone(),
+            metadata,
+            None,
+            false,
+          )
+          .await?;
+        if planned.doc_kind == DocKind::Content {
+          native_metadata_docs.push((document_id, planned.native_metadata.clone()));
+        } else if planned.doc_kind == DocKind::Overview {
+          overview_bindings.push(ExistingWorkspaceOverviewBinding {
+            folder_id: planned.overview_folder_id.clone(),
+            doc_id: document_id,
+          });
+        }
+        imported_pages.push(yjs::ImportedWorkspacePage {
+          id: document_id.to_string(),
+          title: planned.display_title.clone(),
+          mode: "page".to_string(),
+          parent_id: None,
+          order: planned.source_path.clone(),
+          created_at_ms: import_timestamp_ms,
+          updated_at_ms: import_timestamp_ms,
+          is_trashed: false,
+          system_doc_kind: planned.doc_kind.root_projection_kind().map(str::to_owned),
+        });
+        self
+          .repository
+          .update_progress(
+            record.id,
+            WorkspaceImportProgressStage::DocumentMaterialization,
+            index as i64 + 1,
+            doc_total,
+          )
+          .await?;
+        self.ensure_not_cancelled(record.id).await?;
+      }
+
+      // Apply native OKF metadata and `workspace_overview_documents` BEFORE
+      // pushing Organizer and root CRDT updates so ingress projection guards
+      // observe the authoritative overview bindings.
+      self
+        .repository
+        .apply_new_workspace_okf_artifacts(workspace_id, record.actor_id, &native_metadata_docs, &overview_bindings)
+        .await?;
+
+      let organizer_input = existing_workspace::build_organizer_placement_input(record.id, plan);
+      let organizer_update = crate::organizer::project_import_placement(&[], workspace_id, &organizer_input)
+        .map_err(|error| AuthError::InvalidInput(error.to_string()))?;
+      if !organizer_update.is_empty() {
+        let organizer_key = myoxus_domain::document_key::DocumentKey::parse(format!("db${workspace_id}$folders"))
+          .map_err(AuthError::InvalidInput)?;
+        self
+          .documents
+          .push_external_update_raw(workspace_id, organizer_key, organizer_update, DocSpaceKind::Workspace)
+          .await?;
+      }
+    } else {
+      let document_ids = decoded
+        .documents
+        .iter()
+        .map(|document| {
+          (
+            document.source_id.clone(),
+            target_id(record.id, "document", &document.source_id),
+          )
+        })
+        .collect::<HashMap<_, _>>();
+      let mut replacements = document_ids
+        .iter()
+        .map(|(source, target)| (source.clone(), target.to_string()))
+        .collect::<HashMap<_, _>>();
+      replacements.extend(asset_keys.clone());
+      self
+        .repository
+        .update_progress(
+          record.id,
+          WorkspaceImportProgressStage::DocumentMaterialization,
+          0,
           decoded.documents.len() as i64,
         )
         .await?;
-      self.ensure_not_cancelled(record.id).await?;
-    }
-    if let Some(plan) = vault_plan {
-      let organizer = OrganizerService::new(self.documents.clone());
-      for folder in &plan.folders {
-        organizer
-          .create_folder(
-            workspace_id,
-            CreateOrganizerFolder {
-              id: folder.target_folder_id.to_string(),
-              parent_id: folder.parent_folder_id.map(|id| id.to_string()),
-              name: folder.name.clone(),
-              index: None,
-            },
+      imported_pages.reserve(decoded.documents.len());
+      for (index, document) in decoded.documents.iter().enumerate() {
+        let document_id = document_ids[&document.source_id];
+        let planned_vault_document = vault_plan.and_then(|plan| {
+          plan
+            .documents
+            .iter()
+            .find(|planned| planned.source_path == document.source_id)
+        });
+        let document_title =
+          planned_vault_document.map_or_else(|| document.title.clone(), |planned| planned.display_title.clone());
+        self
+          .repository
+          .append_compensation(
+            record.id,
+            200_000 + index as i64,
+            WorkspaceImportCompensationKind::Document,
+            &format!("{workspace_id}:{document_id}"),
           )
-          .await
-          .map_err(|error| AuthError::InvalidInput(error.to_string()))?;
-      }
-      for document in &plan.documents {
-        let Some(parent_id) = document.organizer_folder_ids.last() else {
-          continue;
+          .await?;
+        let initial = match &document.content {
+          myoxus_workspace_import::DecodedDocumentContent::YjsV1(update) => update.clone(),
+          myoxus_workspace_import::DecodedDocumentContent::SnapshotBlocks(blocks) => {
+            yjs::snapshot_blocks_to_yjs(blocks).map_err(AuthError::InvalidInput)?
+          }
+          myoxus_workspace_import::DecodedDocumentContent::MarkdownUtf8(_) => planned_vault_document
+            .filter(|planned| !planned.prepared_yjs.is_empty())
+            .map(|planned| planned.prepared_yjs.clone())
+            .ok_or_else(|| AuthError::Storage("Obsidian document preparation is missing".to_string()))?,
         };
-        organizer
-          .create_link(
+        let initial = yjs::rewrite_snapshot_resource_uris(&initial, &replacements).map_err(AuthError::InvalidInput)?;
+        let references = database_plan
+          .block_references
+          .iter()
+          .filter(|reference| reference.source_document_id == document.source_id && !reference.already_migrated)
+          .map(|reference| yjs::LegacyDatabaseReferenceRewrite {
+            block_id: reference.block_id.clone(),
+            server_database_id: reference.target_database_id,
+            server_view_id: reference.target_view_id,
+          })
+          .collect::<Vec<_>>();
+        let rewritten =
+          yjs::rewrite_legacy_database_references(&initial, &references).map_err(AuthError::InvalidInput)?;
+        if yjs::extract_legacy_database_blocks(&rewritten.full_state)
+          .map_err(AuthError::InvalidInput)?
+          .iter()
+          .any(|block| !block.is_reference_only())
+        {
+          return Err(AuthError::InvalidInput(
+            "workspace import retained an editor-local Database payload".to_string(),
+          ));
+        }
+        let initial = self
+          .documents
+          .prepare_editable_document_copy(rewritten.full_state)
+          .await?;
+        self
+          .documents
+          .create_imported_doc(workspace_id, document_id, document_title.clone(), record.actor_id)
+          .await?;
+        self
+          .documents
+          .push_update_raw(workspace_id, document_id, initial, DocSpaceKind::Workspace)
+          .await?;
+        let metadata = planned_vault_document.map_or_else(
+          || {
+            serde_json::json!({
+              "mode": document.mode,
+              "parentId": document.parent_source_id.as_ref().and_then(|source| document_ids.get(source)).map(Uuid::to_string),
+              "order": document.order,
+              "createdAt": document.created_at_ms,
+            })
+          },
+          |planned| {
+            serde_json::json!({
+              "mode": document.mode,
+              "order": document.order,
+              "obsidian": {
+                "sourcePath": planned.source_path,
+                "aliases": planned.aliases,
+                "properties": planned.properties,
+                "recoverySourceKey": planned.recovery_source_asset_id.map(|id| id.to_string()),
+              },
+            })
+          },
+        );
+        self
+          .documents
+          .apply_imported_doc_metadata(
             workspace_id,
-            CreateOrganizerLink {
-              id: target_id(record.id, "organizer-link", &document.source_path).to_string(),
-              parent_id: parent_id.to_string(),
-              link_type: OrganizerLinkType::Doc,
-              target_id: document.target_document_id.to_string(),
-              target_workspace_id: None,
-              index: None,
-            },
+            document_id,
+            document_title.clone(),
+            metadata,
+            document.created_at_ms,
+            document.is_trashed,
           )
-          .await
-          .map_err(|error| AuthError::InvalidInput(error.to_string()))?;
+          .await?;
+        let source_timestamp_ms = document.created_at_ms.unwrap_or(import_timestamp_ms);
+        imported_pages.push(yjs::ImportedWorkspacePage {
+          id: document_id.to_string(),
+          title: document_title,
+          mode: document.mode.clone(),
+          parent_id: document
+            .parent_source_id
+            .as_ref()
+            .and_then(|source| document_ids.get(source))
+            .map(Uuid::to_string),
+          order: document.order.clone(),
+          created_at_ms: source_timestamp_ms,
+          updated_at_ms: source_timestamp_ms,
+          is_trashed: document.is_trashed,
+          system_doc_kind: None,
+        });
+        tracing::debug!(
+          import_id = %record.id,
+          workspace_id = %workspace_id,
+          document_id = %document_id,
+          position = index,
+          "workspace import document materialized"
+        );
+        self
+          .repository
+          .update_progress(
+            record.id,
+            WorkspaceImportProgressStage::DocumentMaterialization,
+            index as i64 + 1,
+            decoded.documents.len() as i64,
+          )
+          .await?;
+        self.ensure_not_cancelled(record.id).await?;
+      }
+      if let Some(plan) = vault_plan {
+        let organizer = OrganizerService::new(self.documents.clone());
+        for folder in &plan.folders {
+          organizer
+            .create_folder(
+              workspace_id,
+              CreateOrganizerFolder {
+                id: folder.target_folder_id.to_string(),
+                parent_id: folder.parent_folder_id.map(|id| id.to_string()),
+                name: folder.name.clone(),
+                index: None,
+              },
+            )
+            .await
+            .map_err(|error| AuthError::InvalidInput(error.to_string()))?;
+        }
+        for document in &plan.documents {
+          let Some(parent_id) = document.organizer_folder_ids.last() else {
+            continue;
+          };
+          organizer
+            .create_link(
+              workspace_id,
+              CreateOrganizerLink {
+                id: target_id(record.id, "organizer-link", &document.source_path).to_string(),
+                parent_id: parent_id.to_string(),
+                link_type: OrganizerLinkType::Doc,
+                target_id: document.target_document_id.to_string(),
+                target_workspace_id: None,
+                index: None,
+              },
+            )
+            .await
+            .map_err(|error| AuthError::InvalidInput(error.to_string()))?;
+        }
       }
     }
     self
@@ -1432,7 +1866,14 @@ impl WorkspaceImportService {
       .repository
       .update_progress(record.id, WorkspaceImportProgressStage::ReferenceRewrite, 1, 1)
       .await?;
-    let root = yjs::create_imported_workspace_doc(workspace_name.display(), &imported_pages);
+    let root_overview_ext_id = okf_plan
+      .and_then(|plan| plan.root_overview_doc_id)
+      .map(|id| id.to_string());
+    let root = yjs::create_imported_workspace_doc_with_overview(
+      workspace_name.display(),
+      &imported_pages,
+      root_overview_ext_id.as_deref(),
+    );
     self
       .documents
       .push_update_raw(workspace_id, workspace_id, root, DocSpaceKind::Workspace)
@@ -1693,28 +2134,45 @@ fn build_id_mappings(
     target_id: target_plan.workspace_id,
     created_at: now,
   }];
-  mappings.extend(decoded.documents.iter().map(|document| WorkspaceImportIdMapping {
-    import_id,
-    kind: myoxus_domain::workspace_import::WorkspaceImportMappingKind::Document,
-    source_id: document.source_id.clone(),
-    target_id: target_id(import_id, "document", &document.source_id),
-    created_at: now,
-  }));
+  if let Some(okf_plan) = &target_plan.okf {
+    mappings.extend(okf_plan.documents.iter().map(|document| WorkspaceImportIdMapping {
+      import_id,
+      kind: myoxus_domain::workspace_import::WorkspaceImportMappingKind::Document,
+      source_id: document.source_path.clone(),
+      target_id: document.target_document_id,
+      created_at: now,
+    }));
+  } else {
+    mappings.extend(decoded.documents.iter().map(|document| WorkspaceImportIdMapping {
+      import_id,
+      kind: myoxus_domain::workspace_import::WorkspaceImportMappingKind::Document,
+      source_id: document.source_id.clone(),
+      target_id: target_id(import_id, "document", &document.source_id),
+      created_at: now,
+    }));
+  }
   let mut mapped_asset_targets = HashSet::new();
   for asset in &decoded.assets {
     let target_id = target_plan
-      .vault
+      .okf
       .as_ref()
       .and_then(|plan| {
         plan
           .assets
           .iter()
           .find(|planned| planned.source_path == asset.source_key)
+          .map(|planned| planned.target_asset_id)
       })
-      .map_or_else(
-        || target_id(import_id, "asset", &asset.source_key),
-        |planned| planned.target_asset_id,
-      );
+      .or_else(|| {
+        target_plan.vault.as_ref().and_then(|plan| {
+          plan
+            .assets
+            .iter()
+            .find(|planned| planned.source_path == asset.source_key)
+            .map(|planned| planned.target_asset_id)
+        })
+      })
+      .unwrap_or_else(|| target_id(import_id, "asset", &asset.source_key));
     // The ledger owns one row per materialized target. Vault path aliases stay
     // in the accepted plan and in the operation-local resource rewrite map.
     if mapped_asset_targets.insert(target_id) {
@@ -1780,6 +2238,7 @@ fn format_name(format: WorkspaceImportFormat) -> &'static str {
     WorkspaceImportFormat::SqliteDocStorage => "sqlite_doc_storage",
     WorkspaceImportFormat::SnapshotZip => "snapshot_zip",
     WorkspaceImportFormat::ObsidianZip => "obsidian_zip",
+    WorkspaceImportFormat::OkfBundle => "okf_bundle",
   }
 }
 
@@ -1787,6 +2246,7 @@ fn selected_format(record: &WorkspaceImportRecord) -> AuthResult<Option<Workspac
   match record.selected_format.as_str() {
     "auto" => Ok(None),
     "obsidian_zip" => Ok(Some(WorkspaceImportFormat::ObsidianZip)),
+    "okf_bundle" => Ok(Some(WorkspaceImportFormat::OkfBundle)),
     _ => Err(AuthError::Storage(
       "workspace import contains an invalid selected format".to_string(),
     )),
@@ -1814,29 +2274,64 @@ fn build_preview(
   decoded: myoxus_workspace_import::DecodedWorkspace,
   database_plan: LegacyDatabaseMigrationPlan,
 ) -> WorkspaceImportPreview {
+  build_preview_with_context(record, decoded, database_plan, &OkfPlanningContext::default())
+}
+
+pub(super) fn build_preview_with_context(
+  record: &WorkspaceImportRecord,
+  decoded: myoxus_workspace_import::DecodedWorkspace,
+  database_plan: LegacyDatabaseMigrationPlan,
+  okf_context: &OkfPlanningContext,
+) -> WorkspaceImportPreview {
   let vault_plan = (decoded.format == WorkspaceImportFormat::ObsidianZip)
     .then(|| obsidian::plan_vault(record, &decoded))
     .transpose();
-  let vault_tags = vault_plan
+  let okf_plan = (decoded.format == WorkspaceImportFormat::OkfBundle)
+    .then(|| okf::plan_okf_bundle(record, &decoded, okf_context))
+    .transpose();
+
+  let target_workspace_id = okf_plan
     .as_ref()
     .ok()
     .and_then(Option::as_ref)
-    .map(|plan| plan.documents.iter().map(|document| &document.tags).collect::<Vec<_>>());
+    .map(|plan| plan.target_workspace_id)
+    .or(if record.target_mode == WorkspaceImportTargetMode::ExistingWorkspace {
+      record.target_workspace_id
+    } else {
+      None
+    })
+    .unwrap_or_else(|| target_id(record.id, "workspace", "target"));
+
+  let planned_tags = if let Ok(Some(plan)) = &okf_plan {
+    Some(plan.documents.iter().map(|document| &document.tags).collect::<Vec<_>>())
+  } else if let Ok(Some(plan)) = &vault_plan {
+    Some(plan.documents.iter().map(|document| &document.tags).collect::<Vec<_>>())
+  } else {
+    None
+  };
+  let label_source = if let Ok(Some(plan)) = &okf_plan {
+    plan.labels.as_slice()
+  } else if let Ok(Some(plan)) = &vault_plan {
+    plan.labels.as_slice()
+  } else {
+    decoded.workspace_tags.as_slice()
+  };
   let label_plan = crate::workspace_tags::transfer::plan_import(
     record.id,
-    target_id(record.id, "workspace", "target"),
+    target_workspace_id,
     record.actor_id,
-    vault_plan
-      .as_ref()
-      .ok()
-      .and_then(Option::as_ref)
-      .map_or(decoded.workspace_tags.as_slice(), |plan| plan.labels.as_slice()),
-    vault_tags.unwrap_or_else(|| decoded.documents.iter().map(|document| &document.tags).collect()),
+    label_source,
+    planned_tags.unwrap_or_else(|| decoded.documents.iter().map(|document| &document.tags).collect()),
   );
   let mut diagnostics = decoded.diagnostics;
   if let Ok(Some(plan)) = &vault_plan {
     diagnostics.extend(plan.diagnostics.clone());
   } else if let Err(diagnostic) = &vault_plan {
+    diagnostics.push(diagnostic.clone());
+  }
+  if let Ok(Some(plan)) = &okf_plan {
+    diagnostics.extend(plan.diagnostics.clone());
+  } else if let Err(diagnostic) = &okf_plan {
     diagnostics.push(diagnostic.clone());
   }
   if decoded.format == WorkspaceImportFormat::ObsidianZip {
@@ -1853,6 +2348,14 @@ fn build_preview(
         ),
       ));
     }
+  } else if decoded.format == WorkspaceImportFormat::OkfBundle && decoded.omitted_counts.excluded_entries > 0 {
+    diagnostics.push(WorkspaceImportDiagnostic::informational(
+      WorkspaceImportDiagnosticCode::MixWorkspaceImportVaultEntriesExcluded,
+      format!(
+        "{} dot-path or operating-system metadata entries are excluded from the OKF bundle",
+        decoded.omitted_counts.excluded_entries
+      ),
+    ));
   }
   match &label_plan {
     Ok(plan) => diagnostics.extend(plan.diagnostics.clone()),
@@ -1860,44 +2363,77 @@ fn build_preview(
   }
   diagnostics.extend(database_plan.diagnostics.clone());
   diagnostics.extend(omitted_diagnostics());
-  let omitted_counts = decoded.omitted_counts.clone();
-  let asset_ids = vault_plan
+  let mut omitted_counts = decoded.omitted_counts.clone();
+  if let Ok(Some(plan)) = &okf_plan {
+    omitted_counts.activity_and_history = omitted_counts
+      .activity_and_history
+      .saturating_add(plan.skipped_log_count);
+  }
+  let asset_ids = if let Ok(Some(plan)) = &okf_plan {
+    plan
+      .assets
+      .iter()
+      .map(|asset| asset.target_asset_id)
+      .collect::<std::collections::BTreeSet<_>>()
+      .into_iter()
+      .collect::<Vec<_>>()
+  } else if let Ok(Some(plan)) = &vault_plan {
+    plan
+      .assets
+      .iter()
+      .map(|asset| asset.target_asset_id)
+      .chain(
+        plan
+          .documents
+          .iter()
+          .filter_map(|document| document.recovery_source_asset_id),
+      )
+      .collect::<std::collections::BTreeSet<_>>()
+      .into_iter()
+      .collect::<Vec<_>>()
+  } else {
+    decoded
+      .assets
+      .iter()
+      .map(|asset| target_id(record.id, "asset", &asset.source_key))
+      .collect()
+  };
+  let document_ids = if let Ok(Some(plan)) = &okf_plan {
+    plan
+      .documents
+      .iter()
+      .map(|document| document.target_document_id)
+      .collect()
+  } else {
+    decoded
+      .documents
+      .iter()
+      .map(|document| target_id(record.id, "document", &document.source_id))
+      .collect()
+  };
+  let proposed_workspace_title = okf_plan
     .as_ref()
     .ok()
     .and_then(Option::as_ref)
-    .map(|plan| {
-      plan
-        .assets
-        .iter()
-        .map(|asset| asset.target_asset_id)
-        .chain(
-          plan
-            .documents
-            .iter()
-            .filter_map(|document| document.recovery_source_asset_id),
-        )
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>()
-    })
-    .unwrap_or_else(|| {
-      decoded
-        .assets
-        .iter()
-        .map(|asset| target_id(record.id, "asset", &asset.source_key))
-        .collect()
-    });
+    .map(|plan| sanitize_title(&plan.bundle_title))
+    .unwrap_or_else(|| sanitize_title(&decoded.title));
+  let document_count = okf_plan
+    .as_ref()
+    .ok()
+    .and_then(Option::as_ref)
+    .map_or(decoded.documents.len(), |plan| plan.documents.len());
+  let asset_count = okf_plan
+    .as_ref()
+    .ok()
+    .and_then(Option::as_ref)
+    .map_or(decoded.assets.len(), |plan| plan.assets.len());
   let target_plan = WorkspaceImportTargetPlan {
     tag_ids: label_plan
       .as_ref()
       .map(|plan| plan.tags.iter().map(|tag| tag.id).collect())
       .unwrap_or_default(),
-    workspace_id: target_id(record.id, "workspace", "target"),
-    document_ids: decoded
-      .documents
-      .iter()
-      .map(|document| target_id(record.id, "document", &document.source_id))
-      .collect(),
+    workspace_id: target_workspace_id,
+    document_ids,
     asset_ids,
     database_ids: database_plan
       .databases
@@ -1905,8 +2441,8 @@ fn build_preview(
       .map(|database| database.target_id)
       .collect(),
     vault: vault_plan.ok().flatten(),
+    okf: okf_plan.ok().flatten(),
   };
-  let proposed_workspace_title = sanitize_title(&decoded.title);
   let apply_allowed = database_plan.apply_allowed
     && diagnostics
       .iter()
@@ -1917,18 +2453,25 @@ fn build_preview(
     &record.config_fingerprint,
     &target_plan,
   );
+  let source_root = match decoded.format {
+    WorkspaceImportFormat::ObsidianZip => "archive_root".to_string(),
+    WorkspaceImportFormat::OkfBundle => {
+      if decoded.unwrapped_root_dir.is_some() {
+        "single_top_level_directory".to_string()
+      } else {
+        "archive_root".to_string()
+      }
+    }
+    _ => "source_root".to_string(),
+  };
   WorkspaceImportPreview {
     import_id: record.id,
     detected_format: decoded.format,
-    source_root: if decoded.format == WorkspaceImportFormat::ObsidianZip {
-      "archive_root".to_string()
-    } else {
-      "source_root".to_string()
-    },
+    source_root,
     proposed_workspace_title,
     counts: WorkspaceImportObjectCounts {
-      documents: decoded.documents.len(),
-      assets: decoded.assets.len(),
+      documents: document_count,
+      assets: asset_count,
       databases: database_plan.databases.len(),
       fields: database_plan.field_count,
       rows: database_plan.row_count,
@@ -2056,6 +2599,7 @@ mod tests {
       }],
       assets: Vec::new(),
       directories: vec!["Empty folder".to_string()],
+      unwrapped_root_dir: None,
       omitted_counts: DecodedOmittedObjectCounts {
         excluded_entries: 2,
         ..DecodedOmittedObjectCounts::default()
@@ -2154,6 +2698,7 @@ mod tests {
       ],
       assets: Vec::new(),
       directories: Vec::new(),
+      unwrapped_root_dir: None,
       omitted_counts: DecodedOmittedObjectCounts::default(),
       diagnostics: Vec::new(),
     };
@@ -2278,6 +2823,7 @@ mod tests {
       }],
       assets: Vec::new(),
       directories: Vec::new(),
+      unwrapped_root_dir: None,
       omitted_counts: DecodedOmittedObjectCounts::default(),
       diagnostics: Vec::new(),
     };
@@ -2327,6 +2873,7 @@ mod tests {
         content_hash: "00a99eded544426817c9effcd5d844d93a44f2a4506308fb92aad960cd5d603f".into(),
       }],
       directories: Vec::new(),
+      unwrapped_root_dir: None,
       omitted_counts: DecodedOmittedObjectCounts::default(),
       diagnostics: Vec::new(),
     };
@@ -2385,6 +2932,9 @@ mod tests {
       actor_id,
       status: WorkspaceImportStatus::Staged,
       selected_format: "auto".to_string(),
+      target_mode: WorkspaceImportTargetMode::NewWorkspace,
+      target_folder_id: None,
+      placement_mode: WorkspaceImportPlacementMode::NewSubfolder,
       staging_object_key: "workspace-import/test/source".to_string(),
       source_hash: "fixture-source-hash".to_string(),
       source_size_bytes: 1,

@@ -1057,6 +1057,7 @@ async fn active_import_blocks_move_and_terminal_cleanup_cannot_delete_moved_prov
         id,
         database_id: source.database.id,
         content_document_id: None,
+        owns_content_doc: false,
         row_kind: DatabaseRowKind::Task,
         title: "Imported provenance".into(),
         position: 0,

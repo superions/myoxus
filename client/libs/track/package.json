@@ -8,7 +8,7 @@
   "dependencies": {
     "@myoxus/debug": "workspace:*",
     "@sentry/react": "11.16.0",
-    "nanoid": "6.0.1",
+    "nanoid": "6.0.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-router": "7.18.7"

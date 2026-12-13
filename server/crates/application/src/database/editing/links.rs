@@ -11,7 +11,21 @@ impl DatabaseEditingService {
     content_document_id: Option<DocId>,
   ) -> DatabaseResult<Option<DatabaseRowContentDocument>> {
     self
-      .resolve_document_target(actor, workspace_id, content_document_id, false)
+      .resolve_document_target(actor, workspace_id, content_document_id, false, false)
+      .await
+  }
+
+  /// Resolve optional Row content together with whether the Row exclusively
+  /// owns the target `doc_kind = 'database_row'` document.
+  pub async fn resolve_row_content_document(
+    &self,
+    actor: UserId,
+    workspace_id: WorkspaceId,
+    content_document_id: Option<DocId>,
+    owned: bool,
+  ) -> DatabaseResult<Option<DatabaseRowContentDocument>> {
+    self
+      .resolve_document_target(actor, workspace_id, content_document_id, false, owned)
       .await
   }
 
@@ -25,7 +39,7 @@ impl DatabaseEditingService {
     document_id: DocId,
   ) -> DatabaseResult<Option<DatabaseRowContentDocument>> {
     self
-      .resolve_document_target(actor, workspace_id, Some(document_id), true)
+      .resolve_document_target(actor, workspace_id, Some(document_id), true, false)
       .await
   }
 
@@ -35,6 +49,7 @@ impl DatabaseEditingService {
     workspace_id: WorkspaceId,
     content_document_id: Option<DocId>,
     follow_transfer: bool,
+    owned: bool,
   ) -> DatabaseResult<Option<DatabaseRowContentDocument>> {
     let Some(document_id) = content_document_id else {
       return Ok(None);
@@ -51,6 +66,7 @@ impl DatabaseEditingService {
         workspace_id: None,
         state: DatabaseRowContentDocumentState::Missing,
         title: None,
+        owned,
       }));
     };
     let origin_proved = document.workspace_id == Some(workspace_id)
@@ -84,6 +100,7 @@ impl DatabaseEditingService {
         workspace_id: None,
         state: DatabaseRowContentDocumentState::Redacted,
         title: None,
+        owned,
       }));
     }
     if document.deleted_at.is_some() {
@@ -93,6 +110,7 @@ impl DatabaseEditingService {
         workspace_id: None,
         state: DatabaseRowContentDocumentState::Deleted,
         title: None,
+        owned,
       }));
     }
     Ok(Some(DatabaseRowContentDocument {
@@ -101,6 +119,7 @@ impl DatabaseEditingService {
       workspace_id: Some(actual_workspace_id),
       state: DatabaseRowContentDocumentState::Available,
       title: Some(document.title),
+      owned,
     }))
   }
 
@@ -115,7 +134,21 @@ impl DatabaseEditingService {
       .await?
       .expect("a supplied content document id always resolves to a state");
     match projection.state {
-      DatabaseRowContentDocumentState::Available => Ok(()),
+      DatabaseRowContentDocumentState::Available => {
+        let document = self
+          .doc_service
+          .get_metadata_including_deleted(content_document_id)
+          .await
+          .map_err(|error| DatabaseServiceError::new(ERR_STORAGE, format!("document metadata lookup failed: {error}")))?
+          .ok_or_else(|| DatabaseServiceError::new(ERR_NOT_FOUND, "content document not found"))?;
+        if document.doc_kind != myoxus_domain::entities::DocKind::Content {
+          return Err(DatabaseServiceError::new(
+            ERR_ROW_INVALID,
+            "only ordinary content documents can be attached as Row content",
+          ));
+        }
+        Ok(())
+      }
       DatabaseRowContentDocumentState::Missing => {
         Err(DatabaseServiceError::new(ERR_NOT_FOUND, "content document not found"))
       }
@@ -252,6 +285,12 @@ impl DatabaseEditingService {
       WorkspaceAction::CreateDoc,
     )
     .await?;
+    if row.row.owns_content_doc {
+      return Err(DatabaseServiceError::new(
+        ERR_ROW_INVALID,
+        "cannot replace an owned database row content document",
+      ));
+    }
     self
       .assert_attachable_content_document(actor, database.database.workspace_id, content_document_id)
       .await?;
@@ -368,6 +407,12 @@ impl DatabaseEditingService {
       WorkspaceAction::CreateDoc,
     )
     .await?;
+    if row.row.owns_content_doc {
+      return Err(DatabaseServiceError::new(
+        ERR_ROW_INVALID,
+        "owned database row content document cannot be detached; delete or promote it instead",
+      ));
+    }
     let previous_content_document_id = row.row.content_document_id;
     let updated = self
       .row_repo
@@ -407,6 +452,221 @@ impl DatabaseEditingService {
     tracing::Span::current().record(
       "previous_content_document_id",
       tracing::field::debug(previous_content_document_id),
+    );
+    self
+      .effects
+      .emit_change(
+        database.database.workspace_id,
+        database_id,
+        DatabaseChangeKind::CellUpdated,
+        actor,
+        DatabaseChangeTarget {
+          row_id: Some(row_id),
+          field_id: None,
+          view_id: None,
+        },
+      )
+      .await;
+    Ok(updated)
+  }
+
+  /// Atomically clears an owned `database_row` content binding and permanently
+  /// deletes the exclusive document and its `meta.pages` root entry.
+  #[instrument(
+    skip(self),
+    fields(actor_id = %actor, database_id = %database_id, row_id = %row_id, deleted_content_document_id = tracing::field::Empty)
+  )]
+  pub async fn delete_row_content_document(
+    &self,
+    actor: UserId,
+    database_id: DatabaseId,
+    row_id: DatabaseRowId,
+    expected_edit_revision: i64,
+  ) -> DatabaseResult<DatabaseRowRecord> {
+    let database = access::get_database(&self.permission, &self.schema_repo, actor, database_id).await?;
+    let row = self
+      .row_repo
+      .get_row(row_id)
+      .await?
+      .ok_or_else(|| DatabaseServiceError::new(ERR_NOT_FOUND, "database row not found"))?;
+    if row.row.database_id != database_id {
+      return Err(DatabaseServiceError::new(
+        ERR_ROW_INVALID,
+        "row does not belong to database",
+      ));
+    }
+    access::assert_workspace(
+      &self.permission,
+      actor,
+      database.database.workspace_id,
+      WorkspaceAction::CreateDoc,
+    )
+    .await?;
+    if !row.row.owns_content_doc || row.row.content_document_id.is_none() {
+      return Err(DatabaseServiceError::new(
+        ERR_ROW_INVALID,
+        "only an owned database row content document can be deleted from the row",
+      ));
+    }
+    let deleted_content_document_id = row.row.content_document_id;
+    let updated = self
+      .row_repo
+      .delete_row_content_document(
+        row_id,
+        actor,
+        DatabaseEditPrecondition::new(Some(expected_edit_revision), false)
+          .in_workspace(database.database.workspace_id)
+          .in_database(database_id),
+      )
+      .await
+      .map_err(DatabaseServiceError::from)?;
+    if let Some(doc_id) = deleted_content_document_id {
+      self
+        .doc_service
+        .notify_document_graph_deleted(database.database.workspace_id, doc_id)
+        .await;
+    }
+    self
+      .effects
+      .record_activity(
+        database.database.workspace_id,
+        database.database.id,
+        Some(row_id),
+        DatabaseActivityEventType::RowContentDocumentDetached,
+        actor,
+        serde_json::json!({
+          "deletedContentDocumentId": deleted_content_document_id,
+        }),
+      )
+      .await;
+    self
+      .effects
+      .record_audit(
+        "database.row.content_document.delete",
+        AuditCategory::Database,
+        Some(AuditTarget::entity("database_row", row_id, None::<String>)),
+        actor,
+        deleted_content_document_id.map(|value| serde_json::json!({ "contentDocumentId": value })),
+        None,
+      )
+      .await;
+    self
+      .projection
+      .enqueue_index_row(database.database.workspace_id, database_id, row_id, 0)
+      .await;
+    tracing::Span::current().record(
+      "deleted_content_document_id",
+      tracing::field::debug(deleted_content_document_id),
+    );
+    self
+      .effects
+      .emit_change(
+        database.database.workspace_id,
+        database_id,
+        DatabaseChangeKind::CellUpdated,
+        actor,
+        DatabaseChangeTarget {
+          row_id: Some(row_id),
+          field_id: None,
+          view_id: None,
+        },
+      )
+      .await;
+    Ok(updated)
+  }
+
+  /// Atomically promotes an owned `database_row` content document to a
+  /// standalone ordinary `content` document while retaining its row attachment.
+  #[instrument(
+    skip(self),
+    fields(actor_id = %actor, database_id = %database_id, row_id = %row_id, promoted_content_document_id = tracing::field::Empty)
+  )]
+  pub async fn promote_row_content_document(
+    &self,
+    actor: UserId,
+    database_id: DatabaseId,
+    row_id: DatabaseRowId,
+    expected_edit_revision: i64,
+  ) -> DatabaseResult<DatabaseRowRecord> {
+    let database = access::get_database(&self.permission, &self.schema_repo, actor, database_id).await?;
+    let row = self
+      .row_repo
+      .get_row(row_id)
+      .await?
+      .ok_or_else(|| DatabaseServiceError::new(ERR_NOT_FOUND, "database row not found"))?;
+    if row.row.database_id != database_id {
+      return Err(DatabaseServiceError::new(
+        ERR_ROW_INVALID,
+        "row does not belong to database",
+      ));
+    }
+    access::assert_workspace(
+      &self.permission,
+      actor,
+      database.database.workspace_id,
+      WorkspaceAction::CreateDoc,
+    )
+    .await?;
+    if !row.row.owns_content_doc || row.row.content_document_id.is_none() {
+      return Err(DatabaseServiceError::new(
+        ERR_ROW_INVALID,
+        "only an owned database row content document can be promoted to standalone",
+      ));
+    }
+    let promoted_content_document_id = row.row.content_document_id;
+    let updated = self
+      .row_repo
+      .promote_row_content_document(
+        row_id,
+        actor,
+        DatabaseEditPrecondition::new(Some(expected_edit_revision), false)
+          .in_workspace(database.database.workspace_id)
+          .in_database(database_id),
+      )
+      .await
+      .map_err(DatabaseServiceError::from)?;
+    if let Some(doc_id) = promoted_content_document_id {
+      self
+        .doc_service
+        .notify_document_graph_reindex(
+          database.database.workspace_id,
+          doc_id,
+          true,
+          myoxus_domain::document_graph::DocumentGraphReindexReason::DocUpdated,
+        )
+        .await;
+    }
+    self
+      .effects
+      .record_activity(
+        database.database.workspace_id,
+        database.database.id,
+        Some(row_id),
+        DatabaseActivityEventType::RowContentDocumentAttached,
+        actor,
+        serde_json::json!({
+          "promotedContentDocumentId": promoted_content_document_id,
+        }),
+      )
+      .await;
+    self
+      .effects
+      .record_audit(
+        "database.row.content_document.promote",
+        AuditCategory::Database,
+        Some(AuditTarget::entity("database_row", row_id, None::<String>)),
+        actor,
+        promoted_content_document_id.map(|value| serde_json::json!({ "contentDocumentId": value, "owned": true })),
+        promoted_content_document_id.map(|value| serde_json::json!({ "contentDocumentId": value, "owned": false })),
+      )
+      .await;
+    self
+      .projection
+      .enqueue_index_row(database.database.workspace_id, database_id, row_id, 0)
+      .await;
+    tracing::Span::current().record(
+      "promoted_content_document_id",
+      tracing::field::debug(promoted_content_document_id),
     );
     self
       .effects

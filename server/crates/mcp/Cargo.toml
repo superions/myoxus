@@ -25,6 +25,7 @@ uuid.workspace             = true
 
 myoxus-application   = { path = "../application" }
 myoxus-domain        = { path = "../domain" }
+myoxus-okf           = { path = "../okf" }
 myoxus-public-render = { path = "../public_render" }
 yjs                  = { path = "../yjs" }
 

@@ -670,6 +670,7 @@ pub(crate) async fn search_docs_with_operators(
           SearchDocObjectType {
             doc_id,
             external_id: meta.external_id,
+            doc_kind: meta.doc_kind.into(),
             title: doc.title,
             block_id: doc_id.to_string(),
             highlight,
@@ -980,6 +981,7 @@ pub(crate) async fn search_docs_with_operators(
         SearchDocObjectType {
           doc_id,
           external_id: meta.external_id,
+          doc_kind: meta.doc_kind.into(),
           title: meta.title,
           block_id: doc_id.to_string(),
           highlight,

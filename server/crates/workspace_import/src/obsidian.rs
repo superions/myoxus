@@ -113,6 +113,7 @@ pub(crate) fn decode_vault(
     documents,
     assets,
     directories,
+    unwrapped_root_dir: None,
     omitted_counts: DecodedOmittedObjectCounts {
       excluded_entries,
       ..DecodedOmittedObjectCounts::default()

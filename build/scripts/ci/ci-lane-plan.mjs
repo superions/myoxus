@@ -3,7 +3,56 @@
 const frontend = /^(?:client|virgultum)\/|^(?:package\.json|yarn\.lock)$/;
 const testSource = /(?:\.(?:spec|test)\.[cm]?[jt]sx?$|^tests\/)/;
 
-export function prChecks(files, base) {
+// Inspect the candidate index, including removals and both sides of moves.
+// The merge lane resolves these filenames inside the trusted target helpers.
+export function inventoryChecks(files, base) {
+  const checks = [];
+  if (
+    files.some(
+      (file) =>
+        /^(?:client|virgultum|server\/templates)\//.test(file) ||
+        file === "build/scripts/templates/generate-document-bundles.mjs",
+    )
+  ) {
+    checks.push({
+      id: "source-inventories",
+      script: "check-source-inventories.mjs",
+      args: ["--base", base],
+    });
+  }
+  if (
+    files.some(
+      (file) =>
+        file === "yarn.lock" ||
+        /^client\/apps\/(?:ios|android)\/(?:package\.json|App\/(?:Podfile(?:\.lock)?|.*\.lockfile))$/.test(
+          file,
+        ),
+    )
+  ) {
+    checks.push({
+      id: "native-dependency-locks",
+      script: "verify-native-dependency-locks.mjs",
+      args: ["--check-index", base],
+    });
+  }
+  if (
+    files.some(
+      (file) =>
+        file === "yarn.lock" ||
+        /(^|\/)package\.json$/.test(file) ||
+        file === "build/scripts/ci/release-dependency-pins.json",
+    )
+  ) {
+    checks.push({
+      id: "release-dependency-pins",
+      script: "verify-release-dependency-policy.mjs",
+      args: ["--check-versions"],
+    });
+  }
+  return checks;
+}
+
+export function prChecks(files, base, deleted = []) {
   const checks = [
     {
       id: "diff",
@@ -16,6 +65,16 @@ export function prChecks(files, base) {
       args: ["build/scripts/ci/verify-workflow-lanes.mjs"],
     },
   ];
+  for (const { id, script, args } of inventoryChecks(
+    [...files, ...deleted],
+    base,
+  )) {
+    checks.push({
+      id,
+      command: "node",
+      args: [`build/scripts/ci/${script}`, ...args],
+    });
+  }
   if (files.some((file) => /\.[cm]?[jt]sx?$/.test(file))) {
     checks.push({
       id: "lint.oxlint.changed",

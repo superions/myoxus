@@ -44,3 +44,8 @@ Retained local Myoxus patches:
    `read_shared_with_limits` running `cfb_guard::check` and delegating to
    `craft_docx::read_with_limits` so Myoxus enforces per-part, total-package,
    XML-element, and block-count caps before running `from_shared_model`.
+4. **Targeted upstream fidelity & diagnostic backports** (`crates/doc/src/styles.rs`,
+   `crates/docx/Cargo.toml`, `crates/docx/src/lib.rs`): backports `storytold/wordcraft`
+   `#6030` (`4cd731e69d`, `Normal Table` / `Table Grid` table style inheritance) and
+   `a176c9c6b4` (logging `altChunk`, chart, and SmartArt conversion errors instead of
+   silently dropping them).

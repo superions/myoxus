@@ -29,6 +29,31 @@ pub struct RenderedMail {
   pub text: String,
 }
 
+/// Tera reports include failures as formatted messages containing source lines.
+/// Only expose the reference and the catalog name, never the source excerpt.
+fn missing_include(report: &str) -> Option<(&str, &str)> {
+  let mut lines = report.lines();
+  let target = lines
+    .next()?
+    .strip_prefix("error: Unknown template `")?
+    .strip_suffix('`')?;
+  let (file, _) = lines.next()?.trim_start().strip_prefix("--> ")?.split_once(':')?;
+  let safe_name =
+    |s: &str| !s.is_empty() && s.len() <= 256 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b));
+  (safe_name(file) && safe_name(target)).then_some((file, target))
+}
+
+fn catalog_error(error: tera::Error) -> PortError {
+  let detail = match error.kind() {
+    tera::ErrorKind::SyntaxError(report) => format!("Mail file {}: invalid Tera syntax", report.filename()),
+    tera::ErrorKind::Msg(report) if let Some((file, target)) = missing_include(report) => {
+      format!("Mail file {file}: missing required include {target}")
+    }
+    _ => "Mail catalog has missing files or invalid Tera syntax".into(),
+  };
+  PortError::InvalidInput(detail)
+}
+
 impl MailTemplateRenderer {
   /// Resolved catalog path captured together with the immutable template bytes.
   pub fn directory(&self) -> &str {
@@ -111,9 +136,7 @@ impl MailTemplateRenderer {
     }
     let mut tera = Tera::default();
     // Tera 2 validates syntax, inheritance, blocks, and include references when finalizing templates.
-    tera
-      .add_template_files(files)
-      .map_err(|_| PortError::InvalidInput("Mail catalog has missing files or invalid Tera syntax".into()))?;
+    tera.add_template_files(files).map_err(catalog_error)?;
     let mut assets = Vec::new();
     for (name, id, content_type) in [
       ("product-mark.png", "myoxus-mark", "image/png"),

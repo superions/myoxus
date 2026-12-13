@@ -1,6 +1,6 @@
 import { DesktopApiService } from "@myoxus/core/modules/desktop-api";
 import { useServiceOptional } from "@myoxus/infra";
-import { useCallback } from "react";
+import { useEffect } from "react";
 import { redirect } from "react-router";
 
 import { appConfigStorage } from "../../../components/hooks/use-app-config-storage";
@@ -15,11 +15,14 @@ export function loader() {
 
 export function Component() {
   const desktopApi = useServiceOptional(DesktopApiService);
-  const handleOpenApp = useCallback(() => {
-    desktopApi?.handler.ui.handleOpenMainApp().catch((error) => {
-      console.error("Failed to open main app", error);
-    });
+  useEffect(() => {
+    desktopApi?.handler.ui.pingAppLayoutReady().catch(console.error);
   }, [desktopApi]);
-
-  return <Onboarding onOpenApp={handleOpenApp} />;
+  return (
+    <Onboarding
+      onOpenApp={
+        desktopApi ? () => desktopApi.handler.ui.handleOpenMainApp() : undefined
+      }
+    />
+  );
 }

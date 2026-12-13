@@ -8,7 +8,7 @@ x-logging: &default-logging
 
 services:
   postgres:
-    image: ${POSTGRES_IMAGE:-pgvector/pgvector:${POSTGRES_IMAGE_TAG:-pg16}}
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:${POSTGRES_IMAGE_TAG:-pg18}}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-myoxus}
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
@@ -26,7 +26,7 @@ services:
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - ${POSTGRES_DATA_VOLUME:-myoxus-postgres-data}:${POSTGRES_DATA_MOUNT:-/var/lib/postgresql/data}
+      - ${POSTGRES_DATA_VOLUME:-myoxus-postgres-data}:${POSTGRES_DATA_MOUNT:-/var/lib/postgresql}
     secrets:
       - postgres_password
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-4g}

@@ -194,6 +194,23 @@ impl DatabaseImportExportRepository for PgDatabaseRepository {
               .await
               .map_err(Self::map_sqlx_error)?;
           }
+          let owned_docs: Vec<(Uuid, String)> = sqlx::query_as(
+            r#"
+              SELECT d.id, d.external_id
+              FROM workspace_database_rows r
+              JOIN docs d ON d.id = r.doc_id
+              WHERE r.database_id = $1
+                AND r.owns_content_doc
+                AND d.workspace_id = $2
+                AND d.doc_kind = 'database_row'
+              ORDER BY d.id
+            "#,
+          )
+          .bind(target_id)
+          .bind(database.workspace_id)
+          .fetch_all(&mut *tx)
+          .await
+          .map_err(Self::map_sqlx_error)?;
           sqlx::query("DELETE FROM workspace_database_rows WHERE database_id=$1")
             .bind(target_id)
             .execute(&mut *tx)
@@ -204,6 +221,14 @@ impl DatabaseImportExportRepository for PgDatabaseRepository {
             .execute(&mut *tx)
             .await
             .map_err(Self::map_sqlx_error)?;
+          crate::doc::SqlxDocStore::hard_delete_owned_database_row_docs_in_tx(
+            &mut tx,
+            database.workspace_id,
+            &owned_docs,
+            Some(fallback_actor),
+          )
+          .await
+          .map_err(|error| RepositoryError::Storage(error.to_string()))?;
           Self::insert_snapshot_rows_and_templates(
             &mut tx,
             target_id,
@@ -215,6 +240,23 @@ impl DatabaseImportExportRepository for PgDatabaseRepository {
           .await?;
           target_id
         } else {
+          let owned_docs: Vec<(Uuid, String)> = sqlx::query_as(
+            r#"
+              SELECT d.id, d.external_id
+              FROM workspace_database_rows r
+              JOIN docs d ON d.id = r.doc_id
+              WHERE r.database_id = $1
+                AND r.owns_content_doc
+                AND d.workspace_id = $2
+                AND d.doc_kind = 'database_row'
+              ORDER BY d.id
+            "#,
+          )
+          .bind(target_id)
+          .bind(database.workspace_id)
+          .fetch_all(&mut *tx)
+          .await
+          .map_err(Self::map_sqlx_error)?;
           let deleted = sqlx::query("DELETE FROM workspace_databases WHERE id = $1")
             .bind(target_id)
             .execute(&mut *tx)
@@ -223,6 +265,14 @@ impl DatabaseImportExportRepository for PgDatabaseRepository {
           if deleted.rows_affected() != 1 {
             return Err(RepositoryError::NotFound("database"));
           }
+          crate::doc::SqlxDocStore::hard_delete_owned_database_row_docs_in_tx(
+            &mut tx,
+            database.workspace_id,
+            &owned_docs,
+            Some(fallback_actor),
+          )
+          .await
+          .map_err(|error| RepositoryError::Storage(error.to_string()))?;
           let database_id = database.id;
           Self::insert_initial_state_in_tx(
             &mut tx,
@@ -789,6 +839,27 @@ impl DatabaseImportExportRepository for PgDatabaseRepository {
         "managed schema unavailable during import cleanup".into(),
       ));
     }
+    // Capture owned `database_row` docs before removing the rows so the rows
+    // are deleted first (respecting deferred FKs and `myoxus_database_content_guard`).
+    let owned_docs: Vec<(Uuid, String)> = sqlx::query_as(
+      r#"
+        SELECT d.id, d.external_id
+        FROM workspace_database_rows r
+        JOIN docs d ON d.id = r.doc_id
+        WHERE r.created_by_job_id = $1
+          AND r.database_id = $2
+          AND r.owns_content_doc
+          AND d.workspace_id = $3
+          AND d.doc_kind = 'database_row'
+        ORDER BY d.id
+      "#,
+    )
+    .bind(job_id)
+    .bind(database_id)
+    .bind(workspace_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(Self::map_sqlx_error)?;
     // Provenance survives a native move, but is never authority to delete a Row
     // from a different current owner than the job's admitted container.
     sqlx::query("DELETE FROM workspace_database_row_search WHERE row_id IN (SELECT id FROM workspace_database_rows WHERE created_by_job_id=$1 AND database_id=$2)")
@@ -799,6 +870,9 @@ impl DatabaseImportExportRepository for PgDatabaseRepository {
       .execute(&mut *tx)
       .await
       .map_err(Self::map_sqlx_error)?;
+    crate::doc::SqlxDocStore::hard_delete_owned_database_row_docs_in_tx(&mut tx, workspace_id, &owned_docs, None)
+      .await
+      .map_err(|error| RepositoryError::Storage(error.to_string()))?;
     tx.commit().await.map_err(Self::map_sqlx_error)?;
     Ok(result.rows_affected() as usize)
   }

@@ -259,6 +259,9 @@ async fn extract_git_scope_plan(
         repo_path: binding.repo_path.clone(),
         content_hash: binding.content_hash.clone(),
         baseline_hash: baseline_by_binding.get(&binding.id).cloned(),
+        baseline_repo_path: binding.baseline_repo_path.clone(),
+        baseline_myoxus_path: binding.baseline_myoxus_path.clone(),
+        source_format: binding.source_format,
       });
     }
   }
@@ -350,10 +353,17 @@ async fn extract_git_scope_plan(
         .iter()
         .filter(|document| document.repo_path.starts_with(&prefix))
         .any(|document| {
-          captured.document_body_hashes.get(&document.repo_path) != Some(&document.content_hash)
-            || !documents
-              .iter()
-              .any(|binding| binding.doc_id == document.doc_id && binding.repo_path == document.repo_path)
+          let Some(binding) = documents
+            .iter()
+            .find(|binding| binding.doc_id == document.doc_id && binding.repo_path == document.repo_path)
+          else {
+            return true;
+          };
+          if binding.source_format.is_markdown() {
+            captured.document_body_hashes.get(&document.repo_path) != Some(&document.content_hash)
+          } else {
+            captured.path_hashes.get(&document.repo_path) != Some(&document.content_hash)
+          }
         })
       || documents.iter().any(|binding| {
         !captured
@@ -878,7 +888,15 @@ async fn load_graph_closure(
 ) -> AuthResult<(Vec<WorkspaceContentGraphResource>, Vec<WorkspaceContentGraphReference>)> {
   let organizer_reference_count = organizer_references.len();
   let mut references = organizer_references;
-  references.extend(load_relational_graph_references(pool, workspace_id, portable_tags).await?);
+  let workspace_root_folder_id = organizer.and_then(|snapshot| {
+    snapshot
+      .roots
+      .iter()
+      .find(|node| node.row.is_workspace_root())
+      .map(|node| node.row.id.as_str())
+  });
+  references
+    .extend(load_relational_graph_references(pool, workspace_id, portable_tags, workspace_root_folder_id).await?);
   let mut resources = BTreeMap::new();
   let mut queue = VecDeque::from(selected);
   while let Some(resource) = queue.pop_front() {
@@ -1159,13 +1177,14 @@ async fn load_relational_graph_references(
   pool: &PgPool,
   workspace_id: Uuid,
   portable_tags: bool,
+  workspace_root_folder_id: Option<&str>,
 ) -> AuthResult<Vec<WorkspaceContentGraphReference>> {
   // Task sources retain internal Doc UUIDs; only a matching canonical source
   // association may project an editor key. Other reference kinds keep their contract.
   let rows = sqlx::query(
     "SELECT 'workspace_database_rows' AS relation, 'database' AS source_kind,
             database.id::text AS source_id, 'document' AS target_kind,
-            document.external_id AS target_id, true AS target_exists, true AS owned, database.workspace_id AS target_workspace_id
+            document.external_id AS target_id, true AS target_exists, (document.doc_kind = 'database_row') AS owned, database.workspace_id AS target_workspace_id
        FROM workspace_database_rows row_data
        JOIN workspace_databases database ON database.id = row_data.database_id
        JOIN docs document ON document.id = row_data.doc_id
@@ -1180,6 +1199,16 @@ async fn load_relational_graph_references(
          AND instance.template_id=template.template_id
        JOIN docs document ON document.id=COALESCE(template.content_document_id, instance.workspace_doc_id)
       WHERE database.workspace_id=$1 AND database.deleted_at IS NULL AND document.deleted_at IS NULL
+     UNION ALL
+     SELECT 'workspace_overview_documents', 'folder', COALESCE(wod.folder_id, $3), 'document',
+            document.external_id, true, true, wod.workspace_id
+       FROM workspace_overview_documents wod
+       JOIN docs document ON document.id = wod.doc_id AND document.workspace_id = wod.workspace_id
+      WHERE wod.workspace_id = $1
+        AND wod.folder_deleted_at IS NULL
+        AND document.doc_kind = 'overview'
+        AND document.deleted_at IS NULL
+        AND (wod.folder_id IS NOT NULL OR $3::text IS NOT NULL)
      UNION ALL
      SELECT 'workspace_tag_document_assignments', 'document', document.external_id,
             'tag', assignment.tag_id::text, true, true, assignment.workspace_id
@@ -1226,6 +1255,7 @@ async fn load_relational_graph_references(
   )
   .bind(workspace_id)
   .bind(portable_tags)
+  .bind(workspace_root_folder_id)
   .fetch_all(pool)
   .await
   .map_err(PgWorkspaceContentOperationRepository::storage)?;
@@ -1451,6 +1481,7 @@ async fn load_graph_resource(
       WorkspaceContentResourceKind::Document => {
         let row = sqlx::query(
           "SELECT id, title, public_mode, updated_at,
+                  EXISTS(SELECT 1 FROM document_workbooks w WHERE w.doc_id=docs.id) AS workbook,
                   GREATEST(
                     COALESCE((SELECT last_sequence FROM doc_snapshots WHERE doc_id = docs.id), 0),
                     COALESCE((SELECT max(sequence) FROM doc_updates WHERE doc_id = docs.id), 0)
@@ -1466,6 +1497,13 @@ async fn load_graph_resource(
         let Some(row) = row else {
           return Ok(None);
         };
+        // A Yjs-only copy or move would strand the private package. Reject
+        // direct and transitive selections while building the preflight graph.
+        if row.get::<bool, _>("workbook") {
+          return Err(AuthError::InvalidInput(
+            WorkspaceContentErrorCode::SelectedResourceUnsupported.as_str().into(),
+          ));
+        }
         (
           Some(row.get("id")),
           format!(

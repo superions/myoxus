@@ -19,6 +19,7 @@ type MetaState = {
   properties?: DocsPropertiesMeta;
   name?: string;
   avatar?: string;
+  docKindProjectionVersion?: number;
 };
 
 export class WorkspaceMetaImpl implements WorkspaceMeta {
@@ -38,8 +39,14 @@ export class WorkspaceMetaImpl implements WorkspaceMeta {
       const hasKey = (k: string) =>
         e.target === this._yMap && e.changes.keys.has(k);
 
-      if (hasKey("pages") || e.target === pages) {
-        membershipChanged = true;
+      if (
+        hasKey("pages") ||
+        hasKey("docKindProjectionVersion") ||
+        e.target === pages
+      ) {
+        if (hasKey("pages") || e.target === pages) {
+          membershipChanged = true;
+        }
         docMetaChanged = true;
       } else if (e.target.parent === pages) {
         docMetaChanged = true;
@@ -103,6 +110,11 @@ export class WorkspaceMetaImpl implements WorkspaceMeta {
   setProperties(meta: DocsPropertiesMeta) {
     this._proxy.properties = meta;
     this.docMetaUpdated.next();
+  }
+
+  get docKindProjectionVersion(): number {
+    const raw = this._yMap.get("docKindProjectionVersion");
+    return typeof raw === "number" && Number.isFinite(raw) ? raw : 0;
   }
 
   get docMetas() {

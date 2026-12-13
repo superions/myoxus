@@ -110,22 +110,48 @@ impl SqlxBlobStore {
       .fetch_one(&mut **tx)
       .await
       .map_err(Self::map_db_err)?;
-      if current.0 != size
-        || current.1 != metadata.mime
-        || current.2.as_deref() != Some(metadata.checksum.as_str())
-        || current.3 != "completed"
-        || current.4.is_some()
-      {
-        return Err(AuthError::InvalidInput(
-          "Markdown asset metadata conflicts with existing blob".into(),
-        ));
-      }
-      if inserted == 0 {
-        existing.insert(metadata.blob_key.clone());
+      let is_content_addressed_git_sync = metadata.blob_key.starts_with("git-sync/");
+      let core_matches = current.0 == size && current.2.as_deref() == Some(metadata.checksum.as_str());
+      if is_content_addressed_git_sync {
+        if !core_matches || current.3 != "completed" {
+          return Err(AuthError::InvalidInput(
+            "Markdown asset metadata conflicts with existing blob".into(),
+          ));
+        }
+        if inserted == 0 {
+          if current.4.is_some() {
+            // Revive soft-deleted content-addressed Git-Sync blob row and
+            // re-account its size (`soft_delete` decremented `blob_size`).
+            sqlx::query("UPDATE blobs SET deleted_at = NULL, updated_at = now() WHERE workspace_id = $1 AND key = $2")
+              .bind(workspace_id)
+              .bind(&metadata.blob_key)
+              .execute(&mut **tx)
+              .await
+              .map_err(Self::map_db_err)?;
+            added = added
+              .checked_add(metadata.size as u64)
+              .ok_or_else(|| AuthError::InvalidInput("Markdown asset aggregate size overflow".into()))?;
+          } else {
+            existing.insert(metadata.blob_key.clone());
+          }
+        } else {
+          added = added
+            .checked_add(metadata.size as u64)
+            .ok_or_else(|| AuthError::InvalidInput("Markdown asset aggregate size overflow".into()))?;
+        }
       } else {
-        added = added
-          .checked_add(metadata.size as u64)
-          .ok_or_else(|| AuthError::InvalidInput("Markdown asset aggregate size overflow".into()))?;
+        if !core_matches || current.1 != metadata.mime || current.3 != "completed" || current.4.is_some() {
+          return Err(AuthError::InvalidInput(
+            "Markdown asset metadata conflicts with existing blob".into(),
+          ));
+        }
+        if inserted == 0 {
+          existing.insert(metadata.blob_key.clone());
+        } else {
+          added = added
+            .checked_add(metadata.size as u64)
+            .ok_or_else(|| AuthError::InvalidInput("Markdown asset aggregate size overflow".into()))?;
+        }
       }
     }
     if quota > 0 && (usage.max(0) as u64).saturating_add(added) > quota {
@@ -164,9 +190,63 @@ impl SqlxBlobStore {
         .await
         .map_err(Self::map_db_err)?;
     }
-    let referenced:bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM git_sync_file_bindings WHERE tombstoned=false AND (blob_key=$1 OR workspace_id::text || '/' || blob_key=$1)) OR EXISTS(SELECT 1 FROM blobs WHERE workspace_id::text || '/' || key=$1)")
-      .bind(storage_key).fetch_one(&mut **tx).await.map_err(Self::map_db_err)?;
+    let referenced: bool = sqlx::query_scalar(
+      "SELECT EXISTS(
+         SELECT 1 FROM git_sync_file_bindings
+         WHERE tombstoned = false
+           AND (blob_key = $1 OR workspace_id::text || '/' || blob_key = $1)
+       ) OR EXISTS(
+         SELECT 1 FROM git_sync_document_bindings
+         WHERE tombstone = false
+           AND source_blob_key IS NOT NULL
+           AND (source_blob_key = $1 OR workspace_id::text || '/' || source_blob_key = $1)
+       ) OR EXISTS(
+         SELECT 1 FROM blobs WHERE workspace_id::text || '/' || key = $1
+       )",
+    )
+    .bind(storage_key)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(Self::map_db_err)?;
     Ok(!referenced)
+  }
+
+  /// Persist bounded extracted plain text (`<= 65536` UTF-8 bytes) on a
+  /// content-addressed `blobs` row inside the caller's transaction so
+  /// `SearchService::current_text_projection` can index binary attachment text
+  /// via `document_blob_usage` without depending on `git_sync_bindings`.
+  pub async fn set_blob_extracted_search_text_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    workspace_id: Uuid,
+    blob_key: &str,
+    extracted_search_text: Option<&str>,
+  ) -> AuthResult<()> {
+    let bounded = extracted_search_text.map(|raw| {
+      let trimmed = raw.trim();
+      if trimmed.len() <= 65_536 {
+        trimmed
+      } else {
+        let mut end = 65_536;
+        while end > 0 && !trimmed.is_char_boundary(end) {
+          end -= 1;
+        }
+        &trimmed[..end]
+      }
+    });
+    let value = bounded.filter(|text| !text.is_empty());
+    sqlx::query(
+      "UPDATE blobs
+       SET extracted_search_text = COALESCE($3, extracted_search_text),
+           updated_at = now()
+       WHERE workspace_id = $1 AND key = $2 AND deleted_at IS NULL",
+    )
+    .bind(workspace_id)
+    .bind(blob_key)
+    .bind(value)
+    .execute(&mut **tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    Ok(())
   }
 
   fn map_db_err(err: sqlx::Error) -> AuthError {
@@ -297,11 +377,24 @@ impl SqlxBlobStore {
   /// Recompute current workspace usage and persist today's trend snapshot.
   pub async fn reconcile_workspace_storage_stats(&self, day: chrono::NaiveDate) -> AuthResult<u64> {
     let mut transaction = self.pool.begin().await.map_err(Self::map_db_err)?;
+    // Take locks before reading totals so a concurrent reservation cannot be
+    // overwritten by an older statement snapshot after waiting on its row.
+    sqlx::query(
+      "INSERT INTO workspace_storage_stats(workspace_id,snapshot_size,blob_size)
+      SELECT id,0,0 FROM workspaces WHERE deleted_at IS NULL ORDER BY id ON CONFLICT(workspace_id) DO NOTHING",
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(Self::map_db_err)?;
+    sqlx::query("SELECT workspace_id FROM workspace_storage_stats ORDER BY workspace_id FOR UPDATE")
+      .execute(&mut *transaction)
+      .await
+      .map_err(Self::map_db_err)?;
     let reconciled = sqlx::query(
       r#"
       INSERT INTO workspace_storage_stats (workspace_id, snapshot_size, blob_size, updated_at)
       SELECT w.id,
-        COALESCE((SELECT SUM(length(payload))::bigint FROM doc_snapshots ds WHERE ds.workspace_id = w.id), 0),
+        workspace_snapshot_bytes(w.id),
         COALESCE((SELECT SUM(size)::bigint FROM blobs b WHERE b.workspace_id = w.id), 0), now()
       FROM workspaces w WHERE w.deleted_at IS NULL
       ON CONFLICT (workspace_id) DO UPDATE SET
@@ -465,6 +558,25 @@ impl BlobStore for SqlxBlobStore {
         });
       }
     }
+
+    // Canonical lock order (`workspace_storage_stats -> blobs`): acquire the
+    // workspace stats row lock unconditionally before touching `blobs` so
+    // concurrent `purge_deleted_blob_atomically` and `reserve_markdown_import_assets_in_tx`
+    // can never deadlock (AB-BA) with `create_blob_metadata`.
+    sqlx::query(
+      "INSERT INTO workspace_storage_stats (workspace_id, snapshot_size, blob_size)
+       SELECT id, 0, 0 FROM workspaces WHERE id = $1
+       ON CONFLICT (workspace_id) DO NOTHING",
+    )
+    .bind(workspace_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    sqlx::query("SELECT workspace_id FROM workspace_storage_stats WHERE workspace_id = $1 FOR UPDATE")
+      .bind(workspace_id)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
 
     let row = sqlx::query(
             r#"
@@ -864,6 +976,24 @@ impl BlobStore for SqlxBlobStore {
       );
     }
 
+    // Canonical lock order (`workspace_storage_stats -> blobs`): acquire the
+    // workspace stats row lock before mutating `blobs` to prevent AB-BA
+    // deadlocks with `purge_deleted_blob_atomically` and `reserve_markdown_import_assets_in_tx`.
+    sqlx::query(
+      "INSERT INTO workspace_storage_stats (workspace_id, snapshot_size, blob_size)
+       SELECT id, 0, 0 FROM workspaces WHERE id = $1
+       ON CONFLICT (workspace_id) DO NOTHING",
+    )
+    .bind(workspace_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    sqlx::query("SELECT workspace_id FROM workspace_storage_stats WHERE workspace_id = $1 FOR UPDATE")
+      .bind(workspace_id)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
+
     let result = sqlx::query(
             "UPDATE blobs SET deleted_at = COALESCE(deleted_at, $3), status = CASE WHEN status = 'completed' THEN status ELSE 'failed' END, upload_id = NULL, updated_at = now() WHERE workspace_id = $1 AND key = $2"
         )
@@ -922,6 +1052,98 @@ impl BlobStore for SqlxBlobStore {
     let deleted = result.rows_affected() > 0;
     info!(%workspace_id, key = %key.as_str(), deleted, "hard-delete blob metadata request completed");
     Ok(deleted)
+  }
+
+  /// Atomically purge one soft-deleted blob under the workspace storage stats
+  /// row lock (`FOR UPDATE`), fencing concurrent Git-Sync promotions and
+  /// soft-deleted `git-sync/` blob revivals before touching object storage.
+  #[instrument(skip(self, storage))]
+  async fn purge_deleted_blob_atomically(
+    &self,
+    storage: &dyn myoxus_application::ports::BlobStoragePort,
+    workspace_id: Uuid,
+    key: &BlobKey,
+  ) -> AuthResult<bool> {
+    let storage_key = key.storage_key(workspace_id);
+    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+    sqlx::query(
+      "INSERT INTO workspace_storage_stats (workspace_id, snapshot_size, blob_size)
+       SELECT id, 0, 0 FROM workspaces WHERE id = $1
+       ON CONFLICT (workspace_id) DO NOTHING",
+    )
+    .bind(workspace_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    sqlx::query("SELECT workspace_id FROM workspace_storage_stats WHERE workspace_id = $1 FOR UPDATE")
+      .bind(workspace_id)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
+
+    let is_soft_deleted: Option<bool> =
+      sqlx::query_scalar("SELECT deleted_at IS NOT NULL FROM blobs WHERE workspace_id = $1 AND key = $2 FOR UPDATE")
+        .bind(workspace_id)
+        .bind(key.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?;
+    if is_soft_deleted != Some(true) {
+      tx.rollback().await.map_err(Self::map_db_err)?;
+      return Ok(false);
+    }
+
+    let git_sync_referenced: bool = sqlx::query_scalar(
+      "SELECT EXISTS(
+         SELECT 1 FROM git_sync_blob_promotions
+         WHERE final_key = $1
+       ) OR EXISTS(
+         SELECT 1 FROM git_sync_file_bindings
+         WHERE workspace_id = $2 AND tombstoned = false
+           AND (blob_key = $3 OR workspace_id::text || '/' || blob_key = $1)
+       ) OR EXISTS(
+         SELECT 1 FROM git_sync_document_bindings
+         WHERE workspace_id = $2 AND tombstone = false
+           AND source_blob_key IS NOT NULL
+           AND (source_blob_key = $3 OR workspace_id::text || '/' || source_blob_key = $1)
+       )",
+    )
+    .bind(&storage_key)
+    .bind(workspace_id)
+    .bind(key.as_str())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    if git_sync_referenced {
+      tx.rollback().await.map_err(Self::map_db_err)?;
+      return Ok(false);
+    }
+
+    let result = sqlx::query("DELETE FROM blobs WHERE workspace_id = $1 AND key = $2 AND deleted_at IS NOT NULL")
+      .bind(workspace_id)
+      .bind(key.as_str())
+      .execute(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
+    if result.rows_affected() == 0 {
+      tx.rollback().await.map_err(Self::map_db_err)?;
+      return Ok(false);
+    }
+
+    if let Err(err) = storage.delete_blob(&storage_key).await {
+      let _ = tx.rollback().await;
+      tracing::warn!(
+        %workspace_id,
+        key = %key.as_str(),
+        error = %err,
+        "failed to delete blob object during atomic purge; rolled back metadata delete"
+      );
+      return Ok(false);
+    }
+
+    tx.commit().await.map_err(Self::map_db_err)?;
+    info!(%workspace_id, key = %key.as_str(), "atomically purged soft-deleted blob");
+    Ok(true)
   }
 
   /// List soft-deleted blobs whose `deleted_at` is at or before

@@ -53,7 +53,7 @@ impl WorkspaceOverviewService {
           self.authenticated_source(actor, permission, source_id).await?,
         );
       }
-      let (workspace_record, tolerant, facts) = &sources[&source_id];
+      let (workspace_record, tolerant, facts, overviews) = &sources[&source_id];
       query.validate(source_id).map_err(|_| unavailable())?;
       let presentation = query.presentation(
         definition
@@ -65,6 +65,7 @@ impl WorkspaceOverviewService {
         &tolerant.snapshot,
         &workspace_record.overview_settings,
         facts.clone(),
+        overviews,
         query.folder_id.as_deref(),
         Some(presentation),
         false,
@@ -143,6 +144,7 @@ impl WorkspaceOverviewService {
         &source.organizer,
         &settings,
         source.documents.clone(),
+        &source.overviews,
         query.folder_id.as_deref(),
         None,
         // Facts already passed anonymous admission. An embedding emits only

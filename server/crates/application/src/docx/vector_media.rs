@@ -358,7 +358,7 @@ fn normalize_primary_media(
 /// approved fontdb and strict path/size caps. Without `visuals` (isolated unit tests
 /// or font-load fallback), falls back to `crate::pdf_export::svg_sanitizer::sanitize_svg`.
 /// Both paths explicitly disable `usvg::ImageHrefResolver::resolve_string` (`None`),
-/// blocking local filesystem and external URL reads (`LRN-20261011`).
+/// blocking local filesystem and external URL reads (LRN-20261011-SVG-RESOURCE-DIRECTORY-IS-NOT-A-SANDBOX).
 fn sanitize_vector_svg(
   svg_bytes: &[u8],
   visuals: Option<&PreviewVisuals>,

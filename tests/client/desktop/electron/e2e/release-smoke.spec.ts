@@ -11,6 +11,8 @@ import { chromium } from "playwright";
 import * as Y from "yjs";
 
 import {
+  assertBundledLogo,
+  isInitialLogoAbort,
   assertPackagedElectronClassification,
   classifyRuntimeEvents,
   closeElectron,
@@ -219,34 +221,6 @@ async function deleteNativeWorkspace(
     if (!api) throw new Error("Packaged desktop IPC is unavailable");
     await api.workspace.delete(universalId);
   }, universalId);
-}
-
-async function assertBundledLogo(page: PackagedRenderer): Promise<string> {
-  const logoUrl = await page.evaluate(async () => {
-    const response = await fetch("/style/brand-identity-fallback.json");
-    if (!response.ok)
-      throw new Error("Packaged branding identity is unavailable");
-    const identity = await response.json();
-    return new URL(identity.appServerBranding.logo.publicUrl, location.href)
-      .href;
-  });
-  expect(logoUrl).toMatch(/^assets:\/\/\.\/style\/logo\.svg\?v=[\da-f]+$/);
-  await expect
-    .poll(() =>
-      page.evaluate(
-        (url) =>
-          [...document.images].some(
-            (image) =>
-              image.currentSrc === url &&
-              image.complete &&
-              image.naturalWidth > 0 &&
-              image.naturalHeight > 0,
-          ),
-        logoUrl,
-      ),
-    )
-    .toBe(true);
-  return logoUrl;
 }
 
 async function assertCspAndOfflineFonts(page: PackagedRenderer): Promise<{
@@ -1288,13 +1262,8 @@ test.describe("P-ELECTRON-BUILD-12 packaged release runtime", () => {
       const classifiedEvents = classifyRuntimeEvents(evidence.rendererEvents);
       // Both launches decoded the manifest-selected logo. Chromium may cancel
       // the initial unversioned image when branding resolves to that asset.
-      const expectedBrandingAborts = classifiedEvents.unexpected.filter(
-        (event) =>
-          event.source === "requestfailed" &&
-          event.method === "GET" &&
-          event.text === "net::ERR_ABORTED" &&
-          event.url === "assets://./style/logo.svg",
-      );
+      const expectedBrandingAborts =
+        classifiedEvents.unexpected.filter(isInitialLogoAbort);
       evidence.expectedBrandingAborts = expectedBrandingAborts;
       expect(
         classifiedEvents.unexpected.filter(

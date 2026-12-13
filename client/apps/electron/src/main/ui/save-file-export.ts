@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import { open, rename, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { app, BrowserWindow, dialog, WebContentsView } from "electron";
-import type { ExportFileFormat } from "@myoxus/desktop-api-contract";
+import {
+  safeExportFilename as nativeExportFilename,
+  type ExportFileFormat,
+} from "@myoxus/desktop-api-contract";
 
 /** The chooser belongs to the requesting view, never the currently active window. */
 export function exportSaveWindow(
@@ -21,39 +24,16 @@ export function exportSaveWindow(
 }
 
 const MAX_EXPORT_BYTES = 256 * 1024 * 1024;
-const MAX_FILENAME_INPUT_CHARS = 1024;
+const filters = {
+  pdf: "PDF",
+  docx: "Word (.docx)",
+  odt: "OpenDocument (.odt)",
+  pptx: "PowerPoint (.pptx)",
+  xlsx: "Excel (.xlsx)",
+  zip: "ZIP Archive (.zip)",
+} satisfies Record<ExportFileFormat, string>;
 
-export function nativeExportFilename(
-  filename: string,
-  format: ExportFileFormat,
-): string {
-  const input =
-    typeof filename === "string"
-      ? filename.slice(0, MAX_FILENAME_INPUT_CHARS)
-      : "";
-  const base = input
-    .replace(
-      format === "pdf"
-        ? /\.pdf$/i
-        : format === "pptx"
-          ? /\.pptx$/i
-          : format === "odt"
-            ? /\.odt$/i
-            : /\.docx$/i,
-      "",
-    )
-    .replace(/[\p{Cc}\p{Cf}/\\?%*:|"<>]/gu, "-")
-    .replace(/[. ]+$/g, "");
-  const safe = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(base)
-    ? `_${base}`
-    : base;
-  let bounded = "";
-  for (const character of safe) {
-    if (Buffer.byteLength(bounded + character) > 240) break;
-    bounded += character;
-  }
-  return `${bounded || "export"}.${format}`;
-}
+export { nativeExportFilename };
 
 /** A failed write/closed owner leaves the previous target intact and removes staging bytes. */
 export async function publishExport(
@@ -91,12 +71,7 @@ export async function saveExportFile(
   filename: string,
   bytes: ArrayBuffer,
 ): Promise<{ status: "saved" } | { status: "cancelled" }> {
-  if (
-    format !== "pdf" &&
-    format !== "docx" &&
-    format !== "odt" &&
-    format !== "pptx"
-  )
+  if (typeof format !== "string" || !Object.hasOwn(filters, format))
     throw new Error("Unsupported file export format");
   if (typeof filename !== "string") throw new Error("Invalid export filename");
   const window = exportSaveWindow(sender);
@@ -109,16 +84,10 @@ export async function saveExportFile(
   if (format === "pdf" && !buffer.subarray(0, 5).equals(Buffer.from("%PDF-")))
     throw new Error("Invalid PDF download");
   if (
-    (format === "docx" || format === "odt" || format === "pptx") &&
+    format !== "pdf" &&
     !buffer.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))
   )
-    throw new Error(
-      format === "pptx"
-        ? "Invalid PPTX download"
-        : format === "odt"
-          ? "Invalid ODT download"
-          : "Invalid DOCX download",
-    );
+    throw new Error(`Invalid ${format.toUpperCase()} download`);
   const isAlive = () =>
     !sender.isDestroyed() &&
     !window.isDestroyed() &&
@@ -128,23 +97,13 @@ export async function saveExportFile(
       app.getPath("downloads"),
       nativeExportFilename(filename, format),
     ),
-    filters: [
-      {
-        name:
-          format === "pdf"
-            ? "PDF"
-            : format === "pptx"
-              ? "PowerPoint (.pptx)"
-              : format === "odt"
-                ? "OpenDocument (.odt)"
-                : "Word (.docx)",
-        extensions: [format],
-      },
-    ],
+    filters: [{ name: filters[format], extensions: [format] }],
   });
   if (result.canceled) return { status: "cancelled" };
   if (!result.filePath || !isAlive())
     throw new Error("File save window closed");
+  if (format === "xlsx" && !result.filePath.toLowerCase().endsWith(".xlsx"))
+    throw new Error("Invalid workbook file extension");
   await publishExport(result.filePath, buffer, isAlive);
   return { status: "saved" };
 }

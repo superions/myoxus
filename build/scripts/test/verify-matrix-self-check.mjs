@@ -607,6 +607,7 @@ function verifyRustChangedPathSelection() {
     ["server/crates/mcp/src/lib.rs", "server.mcp.unit"],
     ["server/crates/pdf_export/src/lib.rs", "server.rendering.unit"],
     ["server/crates/doc_pipeline/src/lib.rs", "server.document.unit"],
+    ["server/crates/okf/src/lib.rs", "server.okf.unit"],
     [
       "server/crates/workspace_import/src/lib.rs",
       "server.workspace-import.unit",
@@ -863,6 +864,7 @@ function verifyFastTierSelection() {
     "server.mcp.unit",
     "server.rendering.unit",
     "server.document.unit",
+    "server.okf.unit",
     "electron.vitest",
   ];
   const leaked = pathOwnedSuites.filter((id) => selected.has(id));

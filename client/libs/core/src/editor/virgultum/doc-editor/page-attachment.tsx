@@ -9,6 +9,7 @@ import {
 import { NavigateContext } from "../../../components/hooks/use-navigate-helper";
 import { useSystemOnline } from "../../../components/hooks/use-system-online";
 import { showDocxImportNotification } from "../../../desktop/dialogs/import/docx-result";
+import { showPptxImportNotification } from "../../../desktop/dialogs/import/pptx-result";
 import { DocsService } from "../../../modules/doc/services/docs";
 import { PeekViewService } from "../../../modules/peek-view";
 import { GuardService } from "../../../modules/permissions";
@@ -17,7 +18,10 @@ import { WorkbenchService } from "../../../modules/workbench/services/workbench"
 import { WorkspaceService } from "../../../modules/workspace";
 import {
   isSupportedOfficeFile,
+  isSupportedPresentationFile,
+  isSupportedSmartDropOfficeFile,
   normalizeOfficeFilename,
+  normalizePresentationFilename,
 } from "./office-block-insert";
 import {
   defaultAttachmentProps,
@@ -99,8 +103,8 @@ export function officeAttachmentConvertState({
   uploading: boolean;
   enabled: boolean;
 } {
-  const isOffice = isSupportedOfficeFile({ name, type });
-  if (!isOffice || readonly) {
+  const isConvertible = isSupportedSmartDropOfficeFile({ name, type });
+  if (!isConvertible || readonly) {
     return { visible: false, uploading: false, enabled: false };
   }
   const uploading = !sourceId || needUpload || loading;
@@ -180,7 +184,7 @@ export default function PageAttachment({
     if (
       online &&
       guardService &&
-      isSupportedOfficeFile({
+      isSupportedSmartDropOfficeFile({
         name: model.props.name,
         type: model.props.type,
       })
@@ -197,20 +201,23 @@ export default function PageAttachment({
   const [floating, setFloating] = useState<HTMLElement | null>(null);
   const { sourceId, type, embed, name, size, style, footnoteIdentifier } =
     model.props;
+  const isPresentation = isSupportedPresentationFile({ name, type });
   const media =
     type === "application/pdf"
       ? "pdf"
       : isSupportedOfficeFile({ name, type })
         ? "office"
-        : type.startsWith("video/")
-          ? "video"
-          : type.startsWith("audio/")
-            ? "audio"
-            : type.startsWith("image/")
-              ? "image"
-              : textAttachmentFormat(name, type)
-                ? "text"
-                : undefined;
+        : isPresentation
+          ? "presentation"
+          : type.startsWith("video/")
+            ? "video"
+            : type.startsWith("audio/")
+              ? "audio"
+              : type.startsWith("image/")
+                ? "image"
+                : textAttachmentFormat(name, type)
+                  ? "text"
+                  : undefined;
   const { state, resource, refresh } = usePageResource(model, type);
   usePageFloatingAnchor({
     active: selected || renaming,
@@ -230,7 +237,7 @@ export default function PageAttachment({
   const peek = () => {
     if (
       model.store.getModelById(model.id) !== model ||
-      (media !== "pdf" && media !== "office") ||
+      (media !== "pdf" && media !== "office" && media !== "presentation") ||
       !peekView
     ) {
       return;
@@ -373,7 +380,7 @@ export default function PageAttachment({
               disabled:
                 !!embed ||
                 !media ||
-                (media === "office"
+                (media === "office" || media === "presentation"
                   ? !sourceId ||
                     state.needUpload ||
                     state.loading ||
@@ -387,7 +394,7 @@ export default function PageAttachment({
             if (
               value === "embed" &&
               (!media ||
-                (media === "office"
+                (media === "office" || media === "presentation"
                   ? !model.props.sourceId ||
                     state.needUpload ||
                     state.loading ||
@@ -399,9 +406,13 @@ export default function PageAttachment({
             model.store.captureSync();
             if (
               value === "embed" &&
-              (media === "pdf" || media === "video" || media === "office")
+              (media === "pdf" ||
+                media === "video" ||
+                media === "office" ||
+                media === "presentation")
             ) {
-              const style = media === "office" ? "pdf" : media;
+              const style =
+                media === "office" || media === "presentation" ? "pdf" : media;
               const bounds = Bound.deserialize(model.xywh);
               bounds.w = EMBED_CARD_WIDTH[style];
               bounds.h = EMBED_CARD_HEIGHT[style];
@@ -434,7 +445,9 @@ export default function PageAttachment({
               id: "b.convert",
               label: convertUploading
                 ? t["com.myoxus.office.convert-to-page.uploading"]()
-                : t["com.myoxus.office.convert-to-page"](),
+                : isPresentation
+                  ? t["com.myoxus.pptx.convert-to-presentation"]()
+                  : t["com.myoxus.office.convert-to-page"](),
               icon: "FileTextIcon" as const,
               disabled: !convertAllowed,
               run: () => {
@@ -447,12 +460,24 @@ export default function PageAttachment({
                     workbench?.open(`/${docId}`);
                   }
                 };
-                void docsService.convertBlobToDoc({
-                  blobKey: sourceId,
-                  filename: normalizeOfficeFilename(name, model.props.type),
-                  origin,
-                });
-                showDocxImportNotification(docsService, jump);
+                if (isPresentation) {
+                  void docsService.convertPptxBlobToDoc({
+                    blobKey: sourceId,
+                    filename: normalizePresentationFilename(
+                      name,
+                      model.props.type,
+                    ),
+                    origin,
+                  });
+                  showPptxImportNotification(docsService, jump);
+                } else {
+                  void docsService.convertBlobToDoc({
+                    blobKey: sourceId,
+                    filename: normalizeOfficeFilename(name, model.props.type),
+                    origin,
+                  });
+                  showDocxImportNotification(docsService, jump);
+                }
                 select(false);
               },
             },
@@ -497,7 +522,7 @@ export default function PageAttachment({
         const files = e.clipboardData?.files;
         if (
           files?.length === 1 &&
-          isSupportedOfficeFile(files[0]) &&
+          isSupportedSmartDropOfficeFile(files[0]) &&
           onSingleOfficeFile?.(files[0], model)
         ) {
           return;
@@ -577,10 +602,10 @@ export default function PageAttachment({
       media &&
       size <= attachmentFileLimit.maxFileSize &&
       !state.error &&
-      (media === "office"
+      (media === "office" || media === "presentation"
         ? Boolean(sourceId) && !state.needUpload
         : Boolean(state.url)) ? (
-        media === "office" ? (
+        media === "office" || media === "presentation" ? (
           <Suspense fallback={null}>
             <MediaPreview key={sourceId} model={model} />
           </Suspense>

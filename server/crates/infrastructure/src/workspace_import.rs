@@ -1,18 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! SQLx persistence for the durable workspace-import aggregate.
 
+use std::collections::{BTreeSet, HashMap};
+use std::str::FromStr;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use myoxus_application::auth::{AuthError, AuthResult};
+use myoxus_application::doc::PageLifecycleDelta;
 use myoxus_application::workspace_export::{WorkspaceExportProvenance, WorkspaceExportProvenancePort};
-use myoxus_application::workspace_import::WorkspaceImportRepository;
+use myoxus_application::workspace_import::{
+  ExistingWorkspaceImportCommitBatch, ExistingWorkspaceImportCommitResult, ExistingWorkspaceOverviewBinding,
+  OkfNativeMetadataHints, WorkspaceImportRepository,
+};
+use myoxus_domain::entities::{DocKind, WorkspaceRole};
 use myoxus_domain::ids::{UserId, WorkspaceId, WorkspaceImportId};
+use myoxus_domain::permission::WorkspaceAction;
 use myoxus_domain::workspace_import::{
   WorkspaceImportCompensation, WorkspaceImportCompensationKind, WorkspaceImportIdMapping, WorkspaceImportMappingKind,
-  WorkspaceImportOperation, WorkspaceImportPart, WorkspaceImportProgressStage, WorkspaceImportRecord,
-  WorkspaceImportStatus,
+  WorkspaceImportOperation, WorkspaceImportPart, WorkspaceImportPlacementMode, WorkspaceImportProgressStage,
+  WorkspaceImportRecord, WorkspaceImportStatus, WorkspaceImportTargetMode,
 };
+use myoxus_domain::workspace_tags::{WorkspaceTag, WorkspaceTagColorRole};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use tracing::instrument;
 use uuid::Uuid;
@@ -20,11 +31,20 @@ use uuid::Uuid;
 #[derive(Clone, Debug)]
 pub struct PgWorkspaceImportRepository {
   pool: PgPool,
+  default_workspace_quota_mb: u64,
 }
 
 impl PgWorkspaceImportRepository {
   pub fn new(pool: PgPool) -> Self {
-    Self { pool }
+    Self {
+      pool,
+      default_workspace_quota_mb: 0,
+    }
+  }
+
+  pub fn with_quota_config(mut self, default_workspace_quota_mb: u64) -> Self {
+    self.default_workspace_quota_mb = default_workspace_quota_mb;
+    self
   }
 
   fn storage(error: sqlx::Error) -> AuthError {
@@ -103,7 +123,8 @@ impl WorkspaceExportProvenancePort for PgWorkspaceImportRepository {
 }
 
 const RECORD_SELECT: &str = r#"
-  SELECT id, actor_id, status, selected_format, staging_object_key, source_hash,
+  SELECT id, actor_id, status, selected_format, target_mode, target_folder_id,
+         placement_mode, staging_object_key, source_hash,
          source_size_bytes, config_fingerprint, preview, target_workspace_id,
          queued_operation, progress_stage, progress_current, progress_total,
          cancel_requested, error_code, error_message, created_at, updated_at,
@@ -111,11 +132,32 @@ const RECORD_SELECT: &str = r#"
   FROM workspace_imports
 "#;
 
-const RECORD_COLUMNS: &str = r#"id, actor_id, status, selected_format, staging_object_key, source_hash,
+const RECORD_COLUMNS: &str = r#"id, actor_id, status, selected_format, target_mode, target_folder_id,
+         placement_mode, staging_object_key, source_hash,
          source_size_bytes, config_fingerprint, preview, target_workspace_id,
          queued_operation, progress_stage, progress_current, progress_total,
          cancel_requested, error_code, error_message, created_at, updated_at,
          expires_at"#;
+
+fn target_mode(value: &str) -> AuthResult<WorkspaceImportTargetMode> {
+  match value {
+    "new_workspace" => Ok(WorkspaceImportTargetMode::NewWorkspace),
+    "existing_workspace" => Ok(WorkspaceImportTargetMode::ExistingWorkspace),
+    _ => Err(AuthError::Storage(
+      "workspace import contains an invalid target_mode".to_string(),
+    )),
+  }
+}
+
+fn placement_mode(value: &str) -> AuthResult<WorkspaceImportPlacementMode> {
+  match value {
+    "new_subfolder" => Ok(WorkspaceImportPlacementMode::NewSubfolder),
+    "direct" => Ok(WorkspaceImportPlacementMode::Direct),
+    _ => Err(AuthError::Storage(
+      "workspace import contains an invalid placement_mode".to_string(),
+    )),
+  }
+}
 
 fn status(value: &str) -> AuthResult<WorkspaceImportStatus> {
   match value {
@@ -174,6 +216,9 @@ fn map_record(row: &sqlx::postgres::PgRow) -> AuthResult<WorkspaceImportRecord> 
     actor_id: row.get("actor_id"),
     status: status(row.get::<String, _>("status").as_str())?,
     selected_format: row.get("selected_format"),
+    target_mode: target_mode(row.get::<String, _>("target_mode").as_str())?,
+    target_folder_id: row.get("target_folder_id"),
+    placement_mode: placement_mode(row.get::<String, _>("placement_mode").as_str())?,
     staging_object_key: row.get("staging_object_key"),
     source_hash: row.get("source_hash"),
     source_size_bytes: row.get("source_size_bytes"),
@@ -251,14 +296,15 @@ impl WorkspaceImportRepository for PgWorkspaceImportRepository {
     sqlx::query(
       r#"
       INSERT INTO workspace_imports (
-        id, actor_id, status, selected_format, staging_object_key, source_hash,
+        id, actor_id, status, selected_format, target_mode, target_folder_id,
+        placement_mode, staging_object_key, source_hash,
         source_size_bytes, config_fingerprint, preview, target_workspace_id,
         queued_operation, progress_stage, progress_current, progress_total,
         cancel_requested, error_code, error_message, created_at, updated_at,
         expires_at
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-        $15, $16, $17, $18, $19, $20
+        $15, $16, $17, $18, $19, $20, $21, $22, $23
       )
       "#,
     )
@@ -266,6 +312,9 @@ impl WorkspaceImportRepository for PgWorkspaceImportRepository {
     .bind(record.actor_id)
     .bind(record.status.as_str())
     .bind(&record.selected_format)
+    .bind(record.target_mode.as_str())
+    .bind(&record.target_folder_id)
+    .bind(record.placement_mode.as_str())
     .bind(&record.staging_object_key)
     .bind(&record.source_hash)
     .bind(record.source_size_bytes)
@@ -993,4 +1042,800 @@ impl WorkspaceImportRepository for PgWorkspaceImportRepository {
       .map_err(Self::storage)?;
     tx.commit().await.map_err(Self::storage)
   }
+
+  async fn has_live_overview_for_slot(&self, workspace_id: WorkspaceId, folder_id: Option<&str>) -> AuthResult<bool> {
+    sqlx::query_scalar(
+      r#"
+      SELECT EXISTS(
+        SELECT 1
+        FROM workspace_overview_documents wod
+        JOIN docs d ON d.id = wod.doc_id AND d.workspace_id = wod.workspace_id
+        WHERE wod.workspace_id = $1
+          AND wod.folder_id IS NOT DISTINCT FROM $2
+          AND wod.folder_deleted_at IS NULL
+          AND d.doc_kind = 'overview'
+          AND d.deleted_at IS NULL
+      )
+      "#,
+    )
+    .bind(workspace_id)
+    .bind(folder_id)
+    .fetch_one(&self.pool)
+    .await
+    .map_err(Self::storage)
+  }
+
+  #[instrument(skip(self, docs, overviews), fields(%workspace_id, %actor_id, doc_count = docs.len(), overview_count = overviews.len()))]
+  async fn apply_new_workspace_okf_artifacts(
+    &self,
+    workspace_id: WorkspaceId,
+    actor_id: UserId,
+    docs: &[(Uuid, OkfNativeMetadataHints)],
+    overviews: &[ExistingWorkspaceOverviewBinding],
+  ) -> AuthResult<()> {
+    if docs.is_empty() && overviews.is_empty() {
+      return Ok(());
+    }
+    let mut tx = self.pool.begin().await.map_err(Self::storage)?;
+    let importing: bool = sqlx::query_scalar(
+      "SELECT EXISTS(
+         SELECT 1 FROM workspaces
+         WHERE id = $1 AND lifecycle_state = 'importing' AND deleted_at IS NULL
+       )",
+    )
+    .bind(workspace_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Self::storage)?;
+    if !importing {
+      return Err(AuthError::InvalidInput(
+        "workspace import target is no longer in importing state".to_string(),
+      ));
+    }
+    for (doc_id, hints) in docs {
+      apply_okf_native_metadata_in_tx(&mut tx, workspace_id, *doc_id, actor_id, hints).await?;
+    }
+    for overview in overviews {
+      sqlx::query(
+        r#"
+        INSERT INTO workspace_overview_documents (workspace_id, folder_id, doc_id, doc_kind)
+        VALUES ($1, $2, $3, 'overview')
+        ON CONFLICT (doc_id) DO NOTHING
+        "#,
+      )
+      .bind(workspace_id)
+      .bind(&overview.folder_id)
+      .bind(overview.doc_id)
+      .execute(&mut *tx)
+      .await
+      .map_err(Self::storage)?;
+    }
+    if !overviews.is_empty() {
+      sqlx::query("UPDATE workspaces SET overview_revision = overview_revision + 1, updated_at = now() WHERE id = $1")
+        .bind(workspace_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::storage)?;
+    }
+    tx.commit().await.map_err(Self::storage)
+  }
+
+  /// Atomic single-transaction commit for Mode (a) OKF bundle imports into an
+  /// active workspace.
+  ///
+  /// Global lock order:
+  /// 1. `workspace_imports` (`FOR UPDATE`)
+  /// 2. `workspaces` + `workspace_storage_stats` (`FOR UPDATE` via
+  ///    `verify_operation_blob_quota`) + `workspace_effective_roles` (`FOR SHARE`)
+  /// 3. `workspace_document_first_create_lock_key` if Organizer doc does not
+  ///    yet exist
+  /// 4. `{root, organizer}` advisory locks in ascending UUID order
+  ///
+  /// Never modifies `workspaces.lifecycle_state` or `workspace_memberships`.
+  #[instrument(skip(self, batch), fields(import_id = %batch.import_id, target_workspace_id = %batch.target_workspace_id, actor_id = %batch.actor_id))]
+  async fn commit_existing_workspace_import(
+    &self,
+    batch: ExistingWorkspaceImportCommitBatch,
+  ) -> AuthResult<ExistingWorkspaceImportCommitResult> {
+    let target_ws = batch.target_workspace_id;
+    let mut tx = self.pool.begin().await.map_err(Self::storage)?;
+
+    // 1. Lock `workspace_imports` aggregate row.
+    let import = Self::locked_record(&mut tx, batch.import_id).await?;
+    if import.status != WorkspaceImportStatus::Running
+      || import.queued_operation != Some(WorkspaceImportOperation::Apply)
+      || import.target_mode != WorkspaceImportTargetMode::ExistingWorkspace
+      || import.target_workspace_id != Some(target_ws)
+      || import.actor_id != batch.actor_id
+      || import.cancel_requested
+    {
+      return Err(AuthError::InvalidInput(
+        "existing-workspace OKF import transition state is invalid".to_string(),
+      ));
+    }
+
+    // 2. Locate or create the Organizer system document under
+    //    `workspace_document_first_create_lock_key` if missing, then acquire
+    //    `{root, organizer}` advisory locks in ascending UUID order BEFORE
+    //    locking `workspaces` / `workspace_storage_stats` (canonical lock order
+    //    matching `SqlxDocStore::save_snapshot` and `move_publication`).
+    // 2. Determine the Organizer document ID BEFORE locking `{root, organizer}`
+    //    and `workspaces`. Defer any cold-start `INSERT INTO docs` until Step 4
+    //    has locked `{root, organizer}` and `workspaces FOR UPDATE` so we never
+    //    acquire `workspaces FOR KEY SHARE` ahead of the canonical lock order.
+    let organizer_key = format!("db${target_ws}$folders");
+    let (organizer_doc_id, organizer_needs_insert) = match sqlx::query_scalar::<_, Uuid>(
+      "SELECT id FROM docs
+       WHERE workspace_id = $1 AND external_id = $2 AND deleted_at IS NULL",
+    )
+    .bind(target_ws)
+    .bind(&organizer_key)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::storage)?
+    {
+      Some(existing) => (existing, false),
+      None => {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
+          .bind(
+            crate::document_metadata::initial_sync_audit::workspace_document_first_create_lock_key(
+              target_ws,
+              &organizer_key,
+            ),
+          )
+          .execute(&mut *tx)
+          .await
+          .map_err(Self::storage)?;
+        match sqlx::query_scalar::<_, Uuid>(
+          "SELECT id FROM docs
+           WHERE workspace_id = $1 AND external_id = $2 AND deleted_at IS NULL",
+        )
+        .bind(target_ws)
+        .bind(&organizer_key)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::storage)?
+        {
+          Some(existing) => (existing, false),
+          None => (Uuid::new_v4(), true),
+        }
+      }
+    };
+
+    // 3. Lock `{root, organizer}` in ascending UUID order.
+    let lock_ids = BTreeSet::from([target_ws, organizer_doc_id]);
+    for locked_doc_id in lock_ids {
+      sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
+        .bind(crate::document_version::edit_capture_state::lock_key(
+          target_ws,
+          locked_doc_id,
+        ))
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::storage)?;
+    }
+
+    // 4. Lock `workspaces` + `workspace_storage_stats` and verify combined
+    //    blob + Yjs document payload quota, active lifecycle, and active actor
+    //    permissions (`users.status = 'active'`).
+    let doc_payload_bytes: u64 = batch
+      .documents
+      .iter()
+      .fold(0_u64, |acc, doc| acc.saturating_add(doc.yjs_update.len() as u64));
+    crate::workspace_content_operation::operation_control::verify_operation_blob_and_doc_quota(
+      &mut tx,
+      target_ws,
+      &batch.blob_proofs,
+      doc_payload_bytes,
+      self.default_workspace_quota_mb,
+    )
+    .await?;
+
+    let is_active: bool = sqlx::query_scalar(
+      "SELECT lifecycle_state = 'active' AND deleted_at IS NULL
+       FROM workspaces WHERE id = $1",
+    )
+    .bind(target_ws)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::storage)?
+    .unwrap_or(false);
+    if !is_active {
+      return Err(AuthError::NotFound("workspace".to_string()));
+    }
+
+    let role_str: Option<String> = sqlx::query_scalar(
+      "SELECT r.role
+       FROM workspace_effective_roles r
+       JOIN users u ON u.id = r.user_id AND u.status = 'active'
+       WHERE r.workspace_id = $1 AND r.user_id = $2
+       FOR SHARE OF r, u",
+    )
+    .bind(target_ws)
+    .bind(batch.actor_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::storage)?;
+    let role = role_str
+      .as_deref()
+      .and_then(parse_workspace_role)
+      .ok_or(AuthError::ActionForbidden)?;
+    if !role.can(WorkspaceAction::CreateDoc)
+      || (batch.requires_organize_update && !role.can(WorkspaceAction::OrganizeUpdate))
+      || (batch.requires_blobs_write && !role.can(WorkspaceAction::BlobsWrite))
+      || (batch.requires_settings_update && !role.can(WorkspaceAction::SettingsUpdate))
+    {
+      return Err(AuthError::ActionForbidden);
+    }
+
+    if organizer_needs_insert {
+      sqlx::query(
+        r#"
+        INSERT INTO docs (
+          id, external_id, workspace_id, title, is_workspace_root, doc_kind,
+          default_role, created_by, updated_by
+        )
+        VALUES ($1, $2, $3, '', false, 'system', 'viewer', $4, $4)
+        "#,
+      )
+      .bind(organizer_doc_id)
+      .bind(&organizer_key)
+      .bind(target_ws)
+      .bind(batch.actor_id)
+      .execute(&mut *tx)
+      .await
+      .map_err(Self::storage)?;
+    }
+
+    // 5. Load live Organizer state and compute one single batched delta
+    //    (verifying target_folder_id still exists and projecting folder
+    //    `overviewDocId` atomically).
+    let organizer_state = crate::doc::SqlxDocStore::load_full_doc_in_tx(&mut tx, target_ws, organizer_doc_id).await?;
+    let organizer_delta =
+      myoxus_application::organizer::project_import_placement(&organizer_state, target_ws, &batch.organizer_placement)
+        .map_err(|error| AuthError::InvalidInput(format!("organizer import placement failed: {error}")))?;
+
+    // 6. Write docs (`content` + `overview`), `doc_user_permissions` (`Owner`),
+    //    `doc_updates`, `page_registration_evidence` (`'registered'`), native
+    //    metadata, and `document_graph_index_state` (`'stale'` for content).
+    let mut broadcast_deltas: Vec<PageLifecycleDelta> = Vec::with_capacity(batch.documents.len() + 2);
+    let mut root_pages: Vec<(String, String, Option<&'static str>)> = Vec::with_capacity(batch.documents.len());
+    for doc in &batch.documents {
+      let ext_id = doc.doc_id.to_string();
+      sqlx::query(
+        r#"
+        INSERT INTO docs (
+          id, external_id, workspace_id, title, meta, is_workspace_root, doc_kind,
+          default_role, created_by, updated_by
+        )
+        VALUES ($1, $2, $3, $4, $5, false, $6, 'viewer', $7, $7)
+        "#,
+      )
+      .bind(doc.doc_id)
+      .bind(&ext_id)
+      .bind(target_ws)
+      .bind(&doc.title)
+      .bind(&doc.meta)
+      .bind(doc.doc_kind.as_str())
+      .bind(batch.actor_id)
+      .execute(&mut *tx)
+      .await
+      .map_err(Self::storage)?;
+
+      sqlx::query("INSERT INTO doc_user_permissions (user_id, doc_id, role) VALUES ($1, $2, 'Owner')")
+        .bind(batch.actor_id)
+        .bind(doc.doc_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::storage)?;
+
+      let payload_hash = Sha256::digest(&doc.yjs_update).to_vec();
+      sqlx::query(
+        "INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence, payload_sha256)
+         VALUES ($1, $2, $3, 1, $4)",
+      )
+      .bind(doc.doc_id)
+      .bind(target_ws)
+      .bind(&doc.yjs_update)
+      .bind(payload_hash)
+      .execute(&mut *tx)
+      .await
+      .map_err(Self::storage)?;
+
+      sqlx::query(
+        r#"
+        INSERT INTO page_registration_evidence (workspace_id, external_id, doc_id, state)
+        VALUES ($1, $2, $3, 'registered')
+        ON CONFLICT (workspace_id, external_id) DO UPDATE
+          SET doc_id = EXCLUDED.doc_id, state = 'registered'
+        "#,
+      )
+      .bind(target_ws)
+      .bind(&ext_id)
+      .bind(doc.doc_id)
+      .execute(&mut *tx)
+      .await
+      .map_err(Self::storage)?;
+
+      if doc.doc_kind == DocKind::Content {
+        apply_okf_native_metadata_in_tx(&mut tx, target_ws, doc.doc_id, batch.actor_id, &doc.native_metadata).await?;
+        sqlx::query(
+          r#"
+          INSERT INTO document_graph_index_state
+            (workspace_id, doc_id, stale_state, queued_at, started_at, failed_at, error_code, error_message)
+          VALUES ($1, $2, 'stale', NULL, NULL, NULL, NULL, NULL)
+          ON CONFLICT (workspace_id, doc_id) DO UPDATE
+            SET stale_state = 'stale', failed_at = NULL, error_code = NULL, error_message = NULL
+          "#,
+        )
+        .bind(target_ws)
+        .bind(doc.doc_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::storage)?;
+        crate::doc::SqlxDocStore::append_doc_updated_outbox(&mut tx, doc.doc_id, target_ws).await?;
+      }
+
+      root_pages.push((ext_id, doc.title.clone(), doc.doc_kind.root_projection_kind()));
+      broadcast_deltas.push(PageLifecycleDelta {
+        doc_id: doc.doc_id,
+        sequence: 1,
+        delta: doc.yjs_update.clone(),
+      });
+    }
+
+    // 7. Publish `blobs` catalog rows and update `workspace_storage_stats`.
+    crate::workspace_content_operation::operation_control::publish_operation_blob_catalog(
+      &mut tx,
+      target_ws,
+      &batch.blob_proofs,
+    )
+    .await?;
+
+    // 8. Bind `workspace_overview_documents` (enforcing non-overwrite guard
+    //    under lock) and bump `workspaces.overview_revision`.
+    for ov in &batch.overviews {
+      let occupied: bool = sqlx::query_scalar(
+        r#"
+        SELECT EXISTS(
+          SELECT 1 FROM workspace_overview_documents
+          WHERE workspace_id = $1
+            AND folder_id IS NOT DISTINCT FROM $2
+            AND folder_deleted_at IS NULL
+        )
+        "#,
+      )
+      .bind(target_ws)
+      .bind(&ov.folder_id)
+      .fetch_one(&mut *tx)
+      .await
+      .map_err(Self::storage)?;
+      if occupied {
+        return Err(AuthError::InvalidInput(
+          "MIX_WORKSPACE_IMPORT_APPLY_BLOCKED: target overview slot is already occupied".to_string(),
+        ));
+      }
+      sqlx::query(
+        "INSERT INTO workspace_overview_documents (workspace_id, folder_id, doc_id, doc_kind)
+         VALUES ($1, $2, $3, 'overview')",
+      )
+      .bind(target_ws)
+      .bind(&ov.folder_id)
+      .bind(ov.doc_id)
+      .execute(&mut *tx)
+      .await
+      .map_err(Self::storage)?;
+    }
+    if !batch.overviews.is_empty() {
+      sqlx::query("UPDATE workspaces SET overview_revision = overview_revision + 1, updated_at = now() WHERE id = $1")
+        .bind(target_ws)
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::storage)?;
+    }
+
+    // 9. Merge `workspace_tags` by `lower(name)` and insert assignments.
+    let mut tag_id_by_lower_name: HashMap<String, Uuid> = HashMap::new();
+    let mut touched_tag_ids: BTreeSet<Uuid> = BTreeSet::new();
+    let now = Utc::now();
+    for spec in &batch.tag_specs {
+      let lower_key = spec.name.to_lowercase();
+      if tag_id_by_lower_name.contains_key(&lower_key) {
+        continue;
+      }
+      let existing: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM workspace_tags
+         WHERE workspace_id = $1 AND archived_at IS NULL AND lower(name) = lower($2)
+         ORDER BY id LIMIT 1
+         FOR SHARE",
+      )
+      .bind(target_ws)
+      .bind(&spec.name)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::storage)?;
+      let tag_id = if let Some(existing_id) = existing {
+        existing_id
+      } else {
+        let mut candidate_id = spec.fallback_id;
+        let retired = crate::workspace_tags::PgWorkspaceTagRepository::is_retired_id_in_tx(
+          &mut tx,
+          target_ws,
+          &candidate_id.to_string(),
+        )
+        .await
+        .map_err(|error| AuthError::Storage(error.to_string()))?;
+        let id_taken: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workspace_tags WHERE id = $1)")
+          .bind(candidate_id)
+          .fetch_one(&mut *tx)
+          .await
+          .map_err(Self::storage)?;
+        if retired || id_taken {
+          candidate_id = Uuid::new_v4();
+        }
+        let slug_base = WorkspaceTag::slug_base(&spec.name).unwrap_or_else(|_| "tag".to_string());
+        let slug =
+          crate::workspace_tags::PgWorkspaceTagRepository::available_slug_in_tx(&mut tx, target_ws, &slug_base)
+            .await
+            .map_err(|error| AuthError::Storage(error.to_string()))?;
+        let color_role = WorkspaceTagColorRole::from_str(&spec.color_role).unwrap_or(WorkspaceTagColorRole::Grey);
+        let new_tag = WorkspaceTag {
+          id: candidate_id,
+          workspace_id: target_ws,
+          name: spec.name.clone(),
+          slug,
+          color_role,
+          description: None,
+          archived_at: None,
+          created_at: now,
+          updated_at: now,
+          created_by: Some(batch.actor_id),
+          updated_by: Some(batch.actor_id),
+        };
+        crate::workspace_tags::PgWorkspaceTagRepository::insert_tag_in_tx(&mut tx, &new_tag)
+          .await
+          .map_err(Self::storage)?;
+        candidate_id
+      };
+      tag_id_by_lower_name.insert(lower_key, tag_id);
+      touched_tag_ids.insert(tag_id);
+    }
+    let mut doc_tag_rows: Vec<(Uuid, Vec<Uuid>)> = batch
+      .documents
+      .iter()
+      .filter(|doc| doc.doc_kind == DocKind::Content && !doc.tag_names.is_empty())
+      .map(|doc| {
+        let mut seen = BTreeSet::new();
+        let ids: Vec<Uuid> = doc
+          .tag_names
+          .iter()
+          .filter_map(|name| tag_id_by_lower_name.get(&name.to_lowercase()).copied())
+          .filter(|id| seen.insert(*id))
+          .collect();
+        (doc.doc_id, ids)
+      })
+      .collect();
+    doc_tag_rows.sort_by_key(|(doc_id, _)| *doc_id);
+    for (doc_id, tag_ids) in doc_tag_rows {
+      for (position, tag_id) in tag_ids.into_iter().enumerate() {
+        crate::workspace_tags::PgWorkspaceTagRepository::insert_document_assignment_in_tx(
+          &mut tx,
+          target_ws,
+          doc_id,
+          tag_id,
+          i32::try_from(position).unwrap_or(i32::MAX),
+          Some(batch.actor_id),
+        )
+        .await
+        .map_err(Self::storage)?;
+      }
+    }
+
+    // 10. Append ONE root `meta.pages` update (including `systemDocKind = "overview"`
+    //     and `rootOverviewDocId` when applicable).
+    let root_state = crate::doc::SqlxDocStore::load_full_doc_in_tx(&mut tx, target_ws, target_ws).await?;
+    let root_delta = yjs::add_pages_to_root_doc_with_kinds_and_overview(
+      &[root_state],
+      &root_pages,
+      batch.root_overview_doc_id.as_deref(),
+    )
+    .map_err(|error| AuthError::Storage(format!("root meta.pages import update failed: {error}")))?;
+    if !root_delta.is_empty() {
+      let persisted =
+        crate::doc::SqlxDocStore::append_lifecycle_delta(&mut tx, target_ws, target_ws, root_delta).await?;
+      broadcast_deltas.push(persisted);
+    }
+
+    // 11. Append ONE batched Organizer update.
+    if !organizer_delta.is_empty() {
+      let persisted =
+        crate::doc::SqlxDocStore::append_lifecycle_delta(&mut tx, target_ws, organizer_doc_id, organizer_delta).await?;
+      broadcast_deltas.push(persisted);
+    }
+
+    // 12. Emit `workspace_doc_broadcast` outbox event covering all CRDT deltas.
+    if !broadcast_deltas.is_empty() {
+      crate::doc::SqlxDocStore::append_workspace_doc_broadcast_outbox(
+        &mut tx,
+        batch.import_id,
+        target_ws,
+        Some(batch.actor_id),
+        "okf_bundle_import",
+        &broadcast_deltas,
+      )
+      .await
+      .map_err(|error| AuthError::Storage(error.to_string()))?;
+    }
+
+    // 13. Transition `workspace_imports` to `succeeded` without ever touching
+    //     `workspaces.lifecycle_state` or `workspace_memberships`.
+    let record = mark_existing_workspace_import_succeeded(&mut tx, batch.import_id).await?;
+    tx.commit().await.map_err(Self::storage)?;
+
+    Ok(ExistingWorkspaceImportCommitResult {
+      record,
+      touched_tag_ids: touched_tag_ids.into_iter().collect(),
+      imported_doc_count: batch.documents.len(),
+      imported_asset_count: batch.blob_proofs.len(),
+    })
+  }
+}
+
+async fn mark_existing_workspace_import_succeeded(
+  tx: &mut Transaction<'_, Postgres>,
+  import_id: WorkspaceImportId,
+) -> AuthResult<WorkspaceImportRecord> {
+  let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+    r#"
+    UPDATE workspace_imports
+       SET status = 'succeeded',
+           queued_operation = NULL,
+           progress_stage = 'publication',
+           progress_current = GREATEST(progress_total, 1),
+           progress_total = GREATEST(progress_total, 1),
+           updated_at = now()
+     WHERE id = $1
+       AND status = 'running'
+       AND queued_operation = 'apply'
+       AND target_mode = 'existing_workspace'
+    RETURNING {}
+    "#,
+    RECORD_COLUMNS
+  )))
+  .bind(import_id)
+  .fetch_optional(&mut **tx)
+  .await
+  .map_err(PgWorkspaceImportRepository::storage)?
+  .ok_or_else(|| AuthError::InvalidInput("existing-workspace OKF import success transition failed".to_string()))?;
+  map_record(&row)
+}
+
+fn parse_workspace_role(value: &str) -> Option<WorkspaceRole> {
+  match value {
+    "External" => Some(WorkspaceRole::External),
+    "Reader" => Some(WorkspaceRole::Reader),
+    "Commenter" => Some(WorkspaceRole::Commenter),
+    "Collaborator" => Some(WorkspaceRole::Collaborator),
+    "Manager" => Some(WorkspaceRole::Manager),
+    "Admin" => Some(WorkspaceRole::Admin),
+    "Owner" => Some(WorkspaceRole::Owner),
+    _ => None,
+  }
+}
+
+/// Apply best-effort native Myoxus document metadata extracted from OKF v0.3
+/// standard fields (`type`, `status`, `stale_after`) and `x-myoxus-*` vendor
+/// keys (`x-myoxus-document-number`, `x-myoxus-classification`,
+/// `x-myoxus-retention-policy`, `x-myoxus-language`, `x-myoxus-audience`,
+/// `x-myoxus-native-status`, `x-myoxus-journal-date`).
+///
+/// Unrecognized or inactive keys are safely skipped so workspace/org defaults
+/// materialized on insert remain intact.
+async fn apply_okf_native_metadata_in_tx(
+  tx: &mut Transaction<'_, Postgres>,
+  workspace_id: WorkspaceId,
+  doc_id: Uuid,
+  actor_id: UserId,
+  hints: &OkfNativeMetadataHints,
+) -> AuthResult<()> {
+  let document_type_id: Option<Uuid> = match hints.document_type_key.as_deref() {
+    Some(key) => sqlx::query_scalar(
+      "SELECT id FROM document_type_definition
+       WHERE is_active AND (lower(key) = lower($1) OR lower(label) = lower($1))
+       ORDER BY CASE WHEN lower(key) = lower($1) THEN 0 ELSE 1 END, id
+       LIMIT 1",
+    )
+    .bind(key)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(PgWorkspaceImportRepository::storage)?,
+    None => None,
+  };
+
+  let classification_id: Option<Uuid> = match hints.classification_key.as_deref() {
+    Some(key) => sqlx::query_scalar(
+      "SELECT id FROM document_classification_definition
+       WHERE is_active AND lower(key) = lower($1)
+       LIMIT 1",
+    )
+    .bind(key)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(PgWorkspaceImportRepository::storage)?,
+    None => None,
+  };
+
+  let retention_policy_id: Option<Uuid> = match hints.retention_policy_key.as_deref() {
+    Some(key) => sqlx::query_scalar(
+      "SELECT id FROM document_retention_policy_definition
+       WHERE is_active AND lower(key) = lower($1)
+       LIMIT 1",
+    )
+    .bind(key)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(PgWorkspaceImportRepository::storage)?,
+    None => None,
+  };
+
+  let language_id: Option<Uuid> = match hints.language_key.as_deref() {
+    Some(key) => sqlx::query_scalar(
+      "SELECT id FROM language_definition
+       WHERE is_active AND lower(key) = lower($1)
+       LIMIT 1",
+    )
+    .bind(key)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(PgWorkspaceImportRepository::storage)?,
+    None => None,
+  };
+
+  // Prefer the workspace's (or organization's) active status schema when
+  // resolving native or OKF status keys; fall back to the simple schema.
+  let preferred_schema_id: Option<Uuid> = sqlx::query_scalar(
+    r#"
+    SELECT COALESCE(
+      (SELECT status_schema_id FROM document_workspace_settings WHERE workspace_id = $1),
+      (SELECT status_schema_id FROM organization_document_settings
+        WHERE organization_id = document_metadata_effective_organization_id($1)
+        LIMIT 1),
+      (SELECT id FROM document_status_schema WHERE key = 'simple' AND is_active LIMIT 1)
+    )
+    "#,
+  )
+  .bind(workspace_id)
+  .fetch_optional(&mut **tx)
+  .await
+  .map_err(PgWorkspaceImportRepository::storage)?
+  .flatten();
+
+  let mut status_id: Option<Uuid> = None;
+  if let Some(native_status_key) = hints.native_status_key.as_deref() {
+    status_id = sqlx::query_scalar(
+      r#"
+      SELECT v.id
+      FROM document_status_value v
+      WHERE v.is_active
+        AND lower(v.key) = lower($1)
+      ORDER BY CASE WHEN v.schema_id IS NOT DISTINCT FROM $2 THEN 0 ELSE 1 END,
+               v.sort_order,
+               v.id
+      LIMIT 1
+      "#,
+    )
+    .bind(native_status_key)
+    .bind(preferred_schema_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(PgWorkspaceImportRepository::storage)?;
+  }
+  if status_id.is_none()
+    && let Some(okf_status) = hints.okf_status.as_deref()
+  {
+    status_id = sqlx::query_scalar(
+      r#"
+      SELECT v.id
+      FROM document_status_value v
+      WHERE v.is_active
+        AND v.okf_status = $1
+      ORDER BY CASE WHEN v.schema_id IS NOT DISTINCT FROM $2 THEN 0 ELSE 1 END,
+               v.sort_order,
+               v.id
+      LIMIT 1
+      "#,
+    )
+    .bind(okf_status)
+    .bind(preferred_schema_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(PgWorkspaceImportRepository::storage)?;
+  }
+
+  let has_doc_column_updates = document_type_id.is_some()
+    || status_id.is_some()
+    || classification_id.is_some()
+    || retention_policy_id.is_some()
+    || language_id.is_some()
+    || hints.document_number.is_some()
+    || hints.review_due_at.is_some()
+    || hints.journal_date.is_some();
+
+  if has_doc_column_updates {
+    sqlx::query(
+      r#"
+      UPDATE docs
+         SET document_type_id = COALESCE($3, document_type_id),
+             document_type_source = CASE WHEN $3 IS NOT NULL THEN 'document' ELSE document_type_source END,
+             status_id = COALESCE($4, status_id),
+             status_source = CASE WHEN $4 IS NOT NULL THEN 'document' ELSE status_source END,
+             classification_id = COALESCE($5, classification_id),
+             classification_source = CASE WHEN $5 IS NOT NULL THEN 'document' ELSE classification_source END,
+             retention_policy_id = COALESCE($6, retention_policy_id),
+             retention_policy_source = CASE WHEN $6 IS NOT NULL THEN 'document' ELSE retention_policy_source END,
+             language_id = COALESCE($7, language_id),
+             language_source = CASE WHEN $7 IS NOT NULL THEN 'document' ELSE language_source END,
+             document_number = COALESCE($8, document_number),
+             review_due_at = COALESCE($9, review_due_at),
+             journal_date = COALESCE($10, journal_date),
+             metadata_updated_at = now(),
+             metadata_updated_by = $11
+       WHERE workspace_id = $1 AND id = $2 AND doc_kind = 'content'
+      "#,
+    )
+    .bind(workspace_id)
+    .bind(doc_id)
+    .bind(document_type_id)
+    .bind(status_id)
+    .bind(classification_id)
+    .bind(retention_policy_id)
+    .bind(language_id)
+    .bind(&hints.document_number)
+    .bind(hints.review_due_at)
+    .bind(hints.journal_date)
+    .bind(actor_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(PgWorkspaceImportRepository::storage)?;
+  }
+
+  if !hints.audience_keys.is_empty() {
+    let lower_keys: Vec<String> = hints.audience_keys.iter().map(|k| k.to_lowercase()).collect();
+    let audience_ids: Vec<Uuid> = sqlx::query_scalar(
+      "SELECT id FROM document_audience_definition
+       WHERE is_active AND lower(key) = ANY($1)
+       ORDER BY sort_order, id",
+    )
+    .bind(&lower_keys)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(PgWorkspaceImportRepository::storage)?;
+    if !audience_ids.is_empty() {
+      sqlx::query("DELETE FROM doc_audience_assignment WHERE doc_id = $1")
+        .bind(doc_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(PgWorkspaceImportRepository::storage)?;
+      for audience_id in audience_ids {
+        sqlx::query(
+          "INSERT INTO doc_audience_assignment (doc_id, audience_id, source, assigned_by)
+           VALUES ($1, $2, 'document', $3)
+           ON CONFLICT (doc_id, audience_id) DO NOTHING",
+        )
+        .bind(doc_id)
+        .bind(audience_id)
+        .bind(actor_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(PgWorkspaceImportRepository::storage)?;
+      }
+      sqlx::query("UPDATE docs SET audience_source = 'document' WHERE workspace_id = $1 AND id = $2")
+        .bind(workspace_id)
+        .bind(doc_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(PgWorkspaceImportRepository::storage)?;
+    }
+  }
+  Ok(())
 }

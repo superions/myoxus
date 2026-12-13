@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { dirname, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  collectModuleReferences,
-  parseSource,
-  walkAst,
-} from "./source-imports.mjs";
+import { collectModuleReferences } from "./source-imports.mjs";
 import { findUndeclaredReferences } from "./verify-workspace-dependency-boundaries.mjs";
 import { verifySourceTools } from "./source-tools.mjs";
+import { inventoryChecks } from "./ci-lane-plan.mjs";
 
 const sourcePattern = /\.[cm]?[jt]sx?$/;
 const migrations = "server/crates/infrastructure/migrations/";
@@ -24,7 +20,7 @@ function git(root, args) {
   });
 }
 
-function tree(root, revision) {
+function tree(root, revision, blobs, modules) {
   const files = new Map(
     git(root, ["ls-tree", "-rz", revision])
       .split("\0")
@@ -34,27 +30,25 @@ function tree(root, revision) {
         return [path, metadata.split(" ")[2]];
       }),
   );
-  const content = new Map();
-  // Read target source blobs in one Git process; one `git show` per consumer
-  // would turn this static check into thousands of subprocesses.
-  if (revision !== "HEAD") {
-    const hashes = [
-      ...new Set(
-        [...files]
-          .filter(
-            ([path]) =>
-              sourcePattern.test(path) || path.endsWith("package.json"),
-          )
-          .map(([, hash]) => hash),
-      ),
-    ];
+  // Both immutable trees share most object IDs. Read each source blob once.
+  const hashes = [
+    ...new Set(
+      [...files]
+        .filter(
+          ([path, hash]) =>
+            (sourcePattern.test(path) || path.endsWith("package.json")) &&
+            !blobs.has(hash),
+        )
+        .map(([, hash]) => hash),
+    ),
+  ];
+  if (hashes.length) {
     const output = execFileSync("git", ["cat-file", "--batch"], {
       cwd: root,
       input: hashes.join("\n") + "\n",
       timeout: 10_000,
       maxBuffer: 256 * 1024 * 1024,
     });
-    const blobs = new Map();
     let offset = 0;
     for (const hash of hashes) {
       const end = output.indexOf(10, offset);
@@ -69,20 +63,10 @@ function tree(root, revision) {
       );
       offset = end + 1 + size + 1;
     }
-    for (const [path, hash] of files)
-      if (blobs.has(hash)) content.set(path, blobs.get(hash));
   }
   const manifests = new Map();
   function read(path) {
-    if (!files.has(path)) return null;
-    if (!content.has(path))
-      content.set(
-        path,
-        revision === "HEAD"
-          ? readFileSync(resolve(root, path), "utf8")
-          : git(root, ["show", `${revision}:${path}`]),
-      );
-    return content.get(path);
+    return blobs.get(files.get(path));
   }
   for (const path of files.keys()) {
     if (path.endsWith("package.json"))
@@ -184,42 +168,58 @@ function tree(root, revision) {
           .find(Boolean) ?? null,
     };
   }
+  // Reuse the parser pass for exports and imports. Only cache syntax,
+  // since identical source can resolve to different targets in the two trees.
+  function moduleInfo(path) {
+    const key = files.get(path) + ":" + path;
+    if (modules.has(key)) return modules.get(key);
+    const names = new Set(),
+      stars = [];
+    let unknown = false;
+    const references = collectModuleReferences(path, read(path), {
+      includeExportNames: true,
+      onNode(node, parent) {
+        if (
+          node.type === "MemberExpression" &&
+          ["module", "exports"].includes(node.object?.value)
+        )
+          unknown = true;
+        if (parent?.type !== "Module" && parent?.type !== "Script") return;
+        if (node.type === "ExportDeclaration") {
+          const declaration = node.declaration;
+          const name = declaration.identifier?.value ?? declaration.id?.value;
+          if (name) names.add(name);
+          for (const binding of declaration.declarations ?? []) {
+            if (binding.id.type === "Identifier") names.add(binding.id.value);
+            else unknown = true;
+          }
+        } else if (node.type === "ExportNamedDeclaration") {
+          for (const item of node.specifiers)
+            names.add((item.exported ?? item.orig ?? item.name)?.value);
+        } else if (node.type === "ExportAllDeclaration") {
+          stars.push(node.source.value);
+        } else if (node.type.startsWith("ExportDefault")) names.add("default");
+      },
+    });
+    const info = { references, names, stars, unknown };
+    modules.set(key, info);
+    return info;
+  }
   const symbols = new Map();
   function exportedNames(path, visited = new Set()) {
     if (!sourcePattern.test(path)) return null;
     if (symbols.has(path)) return symbols.get(path);
     if (visited.has(path)) return new Set();
     visited = new Set([...visited, path]);
-    const names = new Set();
-    const ast = parseSource(path, read(path));
-    let unknown = false;
-    walkAst(ast, (node) => {
-      if (
-        node.type === "MemberExpression" &&
-        ["module", "exports"].includes(node.object?.value)
-      )
-        unknown = true;
-    });
-    for (const node of ast.body) {
-      if (node.type === "ExportDeclaration") {
-        const declaration = node.declaration;
-        const name = declaration.identifier?.value ?? declaration.id?.value;
-        if (name) names.add(name);
-        for (const binding of declaration.declarations ?? []) {
-          if (binding.id.type === "Identifier") names.add(binding.id.value);
-          else unknown = true;
-        }
-      } else if (node.type === "ExportNamedDeclaration") {
-        for (const item of node.specifiers)
-          names.add((item.exported ?? item.orig ?? item.name)?.value);
-      } else if (node.type === "ExportAllDeclaration") {
-        const target = resolveReference(path, node.source.value).path;
-        if (target)
-          for (const name of exportedNames(target, visited) ?? [])
-            if (name !== "default") names.add(name);
-      } else if (node.type.startsWith("ExportDefault")) names.add("default");
+    const info = moduleInfo(path);
+    const names = new Set(info.names);
+    for (const source of info.stars) {
+      const target = resolveReference(path, source).path;
+      if (target)
+        for (const name of exportedNames(target, visited) ?? [])
+          if (name !== "default") names.add(name);
     }
-    const result = unknown ? null : names;
+    const result = info.unknown ? null : names;
     if (visited.size === 1) symbols.set(path, result);
     return result;
   }
@@ -244,7 +244,7 @@ function tree(root, revision) {
     }
     return errors;
   }
-  return { files, read, failures, resolveReference, owner, manifests };
+  return { files, moduleInfo, failures, resolveReference, owner, manifests };
 }
 
 export function verifyMergeSourceContracts(root, base) {
@@ -261,6 +261,17 @@ export function verifyMergeSourceContracts(root, base) {
     .split("\0")
     .filter(Boolean);
   const findings = [];
+  for (const { script, args } of inventoryChecks(changed, base)) {
+    execFileSync(
+      process.execPath,
+      [resolve(import.meta.dirname, script), ...args],
+      {
+        cwd: root,
+        stdio: "inherit",
+        timeout: 15_000,
+      },
+    );
+  }
   if (changed.some((path) => path.startsWith(migrations))) {
     const versions = new Map();
     const current = git(root, [
@@ -290,8 +301,10 @@ export function verifyMergeSourceContracts(root, base) {
     )
   )
     return findings;
-  const current = tree(root, "HEAD");
-  const target = tree(root, base);
+  const blobs = new Map(),
+    modules = new Map();
+  const current = tree(root, "HEAD", blobs, modules);
+  const target = tree(root, base, blobs, modules);
   const changedSet = new Set(changed);
   const affectedModules = new Set(changed);
   const changedPackages = new Set(
@@ -314,9 +327,7 @@ export function verifyMergeSourceContracts(root, base) {
       /(?:\.d\.[cm]?ts$|\.gen\.[cm]?ts$)/.test(file)
     )
       continue;
-    const references = collectModuleReferences(file, current.read(file), {
-      includeExportNames: true,
-    });
+    const references = current.moduleInfo(file).references;
     referencesByFile.set(file, references);
     for (const reference of references) {
       if (reference.kind !== "export") continue;
@@ -360,9 +371,7 @@ export function verifyMergeSourceContracts(root, base) {
       const failures = current.failures(file, reference);
       if (!failures.length) continue;
       oldReferences ??= target.files.has(file)
-        ? collectModuleReferences(file, target.read(file), {
-            includeExportNames: true,
-          })
+        ? target.moduleInfo(file).references
         : [];
       const previous = oldReferences.find(
         (item) =>

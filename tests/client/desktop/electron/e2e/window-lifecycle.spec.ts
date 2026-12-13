@@ -5,9 +5,12 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import type { ClientHandler } from "@myoxus/desktop-api-contract";
 import { expect, test, type TestInfo } from "@playwright/test";
 
 import {
+  assertBundledLogo,
+  isInitialLogoAbort,
   assertPackagedElectronClassification,
   classifyRuntimeEvents,
   closeElectron,
@@ -104,6 +107,24 @@ async function seedMainWindowState(
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   const viewport = state === "normal" ? MAIN_VIEWPORT : MAXIMIZED_VIEWPORT;
+  persisted.tabViewsMetaSchema = {
+    activeWorkbenchId: "app-strip-0",
+    workbenches: Array.from({ length: 9 }, (_, i) => ({
+      id: "app-strip-" + i,
+      basename: "/",
+      pinned: i < 2,
+      activeViewIndex: 0,
+      views: Array.from({ length: i === 1 ? 2 : i === 4 ? 4 : 1 }, (_, j) => ({
+        id: "view-" + i + "-" + j,
+        iconName: j % 2 ? "edgeless" : "page",
+        title:
+          i === 3
+            ? undefined
+            : "Projektplanung für das nächste Geschäftsjahr – " + i + " / " + j,
+        path: { pathname: "/sign-in" },
+      })),
+    })),
+  };
   persisted.mainWindowState = {
     bounds: {
       height: viewport.height,
@@ -117,6 +138,130 @@ async function seedMainWindowState(
   await writeFile(file, `${JSON.stringify(persisted, null, 2)}\n`, {
     mode: 0o600,
   });
+}
+
+// Restore real sign-in surfaces without a server or a second profile owner.
+// CDP input exercises the packaged renderer, not OS-level non-client hit tests.
+async function exerciseTabStrip(runtime: PackagedElectronRuntime) {
+  const page = runtime.page;
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.querySelectorAll('[data-testid="workbench-tab"]').length,
+      ),
+    )
+    .toBe(9);
+  await assertBundledLogo(page);
+  const target = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const pins = document.querySelectorAll(
+      '[data-testid="workbench-tab"][data-pinned="true"]',
+    );
+    const panes = [...pins].flatMap((pin) => [
+      ...pin.querySelectorAll('[data-testid="split-view-label"]'),
+    ]);
+    const points = panes.map((button) => {
+      const hit = button.getBoundingClientRect();
+      const icon = button
+        .querySelector('[data-myoxus-ui-role="app-tab-strip-view-icon"]')
+        ?.getBoundingClientRect();
+      if (
+        !icon ||
+        icon.width <= 0 ||
+        icon.height <= 0 ||
+        icon.left < hit.left ||
+        icon.right > hit.right ||
+        Math.abs(icon.left + icon.right - hit.left - hit.right) > 1
+      )
+        throw new Error("Pinned icon outside its centered target");
+      const x = icon.right - 1,
+        y = icon.top + icon.height / 2;
+      if (
+        !button.contains(document.elementFromPoint(x, y)) ||
+        !button.contains(document.elementFromPoint(x, hit.bottom - 1))
+      )
+        throw new Error("Pinned tab hit intercepted");
+      return { x, y };
+    });
+    if (
+      points.length !== 3 ||
+      [...pins].some((pin) =>
+        pin.querySelector('[data-myoxus-ui-role="app-tab-strip-close-slot"]'),
+      )
+    )
+      throw new Error("Invalid pinned split layout");
+    return points[2];
+  });
+  await page.movePointer(target.x, target.y);
+  await page.clickAt(target.x, target.y);
+  const split = await runtime.findRenderer(
+    (id) => id.active && id.viewId === "app-strip-1",
+    "selected second pin",
+  );
+  await expect
+    .poll(() =>
+      split.evaluate(async () => {
+        const { ui } = (window as unknown as Window & { __apis: ClientHandler })
+          .__apis;
+        const active = (await ui.getTabsStatus()).find((tab) => tab.active);
+        return [active?.id, active?.activeViewIndex, active?.ready];
+      }),
+    )
+    .toEqual(["app-strip-1", 1, true]);
+  await assertBundledLogo(split);
+  await split.evaluate(() =>
+    (window as unknown as Window & { __apis: ClientHandler }).__apis.ui.showTab(
+      "app-strip-8",
+    ),
+  );
+  const last = await runtime.findRenderer(
+    (id) => id.active && id.viewId === "app-strip-8",
+    "selected last tab",
+  );
+  async function expectVisible(index: number) {
+    await expect
+      .poll(() =>
+        last.evaluate((index) => {
+          const rail = document
+            .querySelector('[data-myoxus-ui-role="app-tab-strip-list"]')
+            ?.getBoundingClientRect();
+          const tab = document.querySelectorAll(
+            '[data-testid="workbench-tab"]',
+          )[index];
+          const selected = tab?.querySelector('[aria-current="page"]');
+          const close = tab?.querySelector('[data-testid="close-tab-button"]');
+          if (!rail || !selected || !close) return false;
+          const bounds = tab.getBoundingClientRect();
+          const button = close.getBoundingClientRect();
+          return (
+            bounds.left >= rail.left - 0.5 &&
+            bounds.right <= rail.right + 0.5 &&
+            button.width > 0 &&
+            button.right <= bounds.right + 0.5 &&
+            selected.getBoundingClientRect().right <= button.left + 0.5
+          );
+        }, index),
+      )
+      .toBe(true);
+  }
+  await assertBundledLogo(last);
+  await expectVisible(8);
+  await last.evaluate(() =>
+    (window as unknown as Window & { __apis: ClientHandler }).__apis.ui.moveTab(
+      "app-strip-8",
+      "app-strip-2",
+      "left",
+    ),
+  );
+  await expectVisible(2);
+  expect(
+    await last.evaluate(async () => {
+      const { ui } = (window as unknown as Window & { __apis: ClientHandler })
+        .__apis;
+      const tabs = await ui.getTabsStatus();
+      return [tabs[2].id, tabs.find((t) => t.active)?.id];
+    }),
+  ).toEqual(["app-strip-8", "app-strip-8"]);
 }
 
 async function setTheme(
@@ -155,6 +300,10 @@ async function setTheme(
 }
 
 async function stabilizeRenderer(page: PackagedRenderer): Promise<void> {
+  // A headless macOS child view can remain hidden until the compositor
+  // is first asked for its surface. Hidden documents suspend animation frames.
+  if (await page.evaluate(() => document.hidden))
+    await page.captureScreenshot();
   await page.evaluate(async () => {
     const style = document.createElement("style");
     style.dataset.releaseSmoke = "stability";
@@ -189,12 +338,13 @@ async function captureWindow(
     const isMaximized = (await api.isMaximized()) === true;
     return {
       bounds: {
-        height: outerHeight,
+        height: outerHeight || innerHeight,
         left: screenX,
         top: screenY,
-        width: outerWidth,
+        width: outerWidth || innerWidth,
         windowState: isMaximized ? "maximized" : "normal",
       },
+      boundsSource: outerWidth && outerHeight ? "window" : "content",
       isMaximized,
       maximizationMode:
         requestedState === "maximized" && !isMaximized
@@ -209,6 +359,8 @@ async function captureWindow(
     expect(
       window.isMaximized || window.maximizationMode === "work-area-fallback",
     ).toBe(true);
+    if (window.boundsSource === "content")
+      expect(window.isMaximized).toBe(true);
     expect(window.bounds.width).toBeGreaterThanOrEqual(1200);
     expect(window.bounds.height).toBeGreaterThanOrEqual(700);
   }
@@ -330,6 +482,7 @@ test.describe("packaged Electron 44 window lifecycle", () => {
           captures.push(
             await captureWindow(runtime, theme, effectiveTheme, state),
           );
+          await exerciseTabStrip(runtime);
           events.push(...runtime.events);
           stderr.push(...runtime.stderr);
           stdout.push(...runtime.stdout);
@@ -340,9 +493,14 @@ test.describe("packaged Electron 44 window lifecycle", () => {
         evidence.launches = launches;
         const classified = classifyRuntimeEvents(events);
         evidence.expectedOffline = classified.expectedOffline;
-        evidence.unexpected = classified.unexpected;
+        evidence.expectedBrandingAborts =
+          classified.unexpected.filter(isInitialLogoAbort);
+        const unexpected = classified.unexpected.filter(
+          (event) => !isInitialLogoAbort(event),
+        );
+        evidence.unexpected = unexpected;
         expect(
-          classified.unexpected,
+          unexpected,
           "packaged Electron window emitted unexpected renderer errors",
         ).toEqual([]);
       } finally {

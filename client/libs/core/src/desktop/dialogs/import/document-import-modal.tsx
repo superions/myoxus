@@ -10,6 +10,7 @@ import {
   type DialogComponentProps,
   GlobalDialogService,
   type WORKSPACE_DIALOG_SCHEMA,
+  WorkspaceDialogService,
 } from "@myoxus/core/modules/dialogs";
 import { CoreDocEmbedProvider } from "@myoxus/core/modules/doc";
 import {
@@ -39,7 +40,7 @@ import {
 } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import * as Icons from "@myoxus/icons/react";
-import { useLiveData, useService } from "@myoxus/infra";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import { track } from "@myoxus/track";
 import * as UI from "@myoxus/ui-facade";
 import {
@@ -61,7 +62,10 @@ import {
   useState,
 } from "react";
 
-import { isSupportedOfficeFile } from "../../../editor/virgultum/doc-editor/office-block-insert";
+import {
+  isSupportedOfficeFile,
+  isSupportedPresentationFile,
+} from "../../../editor/virgultum/doc-editor/office-block-insert";
 import {
   DocxImportStatus,
   showDocxImportNotification,
@@ -79,6 +83,7 @@ export type ImportType =
   | "mermaid"
   | "bpmn"
   | "markdownZip"
+  | "okfBundle"
   | "snapshot"
   | "html"
   | "docx"
@@ -130,6 +135,12 @@ function getFormats(t: ReturnType<typeof useI18n>): FormatDef[] {
       icon: <Icons.FileIconZipIcon />,
     },
     {
+      key: "okfBundle",
+      label: t["com.myoxus.import.okf-bundle"](),
+      testId: "editor-option-menu-import-okf-bundle",
+      icon: <Icons.FileIconZipIcon />,
+    },
+    {
       key: "html",
       label: t["com.myoxus.import.html-files"](),
       testId: "editor-option-menu-import-html",
@@ -170,7 +181,7 @@ function inferDroppedImportType(files: readonly File[]): ImportType | null {
   if (first.endsWith(".mmd") || first.endsWith(".mermaid")) return "mermaid";
   if (first.endsWith(".bpmn")) return "bpmn";
   if (first.endsWith(".html") || first.endsWith(".htm")) return "html";
-  if (first.endsWith(".pptx") || first.endsWith(".potx")) return "pptx";
+  if (isSupportedPresentationFile(firstFile)) return "pptx";
   if (isSupportedOfficeFile(firstFile)) return "docx";
   return null;
 }
@@ -188,6 +199,8 @@ export function ImportMenuItems({
   const server = useLiveData(useService(WorkspaceServerService).server$);
   const online = useSystemOnline();
   const canCreate = useGuard("Workspace_CreateDoc") as boolean | undefined;
+  const canOrganize = useGuard("Workspace_Properties_Update") as
+    boolean | undefined;
 
   const wordUnavailable =
     workspace.flavour === "local" || !server || !online
@@ -205,6 +218,14 @@ export function ImportMenuItems({
         : canCreate === undefined
           ? t["Loading"]()
           : undefined;
+  const okfUnavailable =
+    workspace.flavour === "local" || !server || !online
+      ? t["com.myoxus.import.okf-bundle.unavailable"]()
+      : canCreate === false || canOrganize === false
+        ? t["com.myoxus.import.word.permission"]()
+        : canCreate === undefined || canOrganize === undefined
+          ? t["Loading"]()
+          : undefined;
 
   return (
     <>
@@ -214,7 +235,9 @@ export function ImportMenuItems({
             ? wordUnavailable
             : opt.key === "pptx"
               ? pptxUnavailable
-              : undefined;
+              : opt.key === "okfBundle"
+                ? okfUnavailable
+                : undefined;
         const item = (
           <UI.MenuItem
             key={opt.key}
@@ -466,6 +489,7 @@ export function useWorkspaceImport({
   const workspaceServer = useService(WorkspaceServerService);
   const defaultServer = useService(DefaultServerService);
   const globalDialogs = useService(GlobalDialogService);
+  const workspaceDialogs = useServiceOptional(WorkspaceDialogService);
   const { jumpToPage } = useNavigateHelper();
   const runDocx = useOwnedDocxImport({
     onComplete,
@@ -481,6 +505,14 @@ export function useWorkspaceImport({
       type: ImportType,
       droppedFiles?: File[],
     ): Promise<ImportResult | undefined> => {
+      if (type === "okfBundle") {
+        if (!workspaceDialogs) return undefined;
+        return new Promise((resolve) =>
+          workspaceDialogs.open("okf-bundle-import", { returnFocusRef }, () => {
+            resolve(undefined);
+          }),
+        );
+      }
       if (type === "workspace") {
         track.$.navigationPanel.workspaceList.createWorkspace({
           control: "import",
@@ -519,7 +551,7 @@ export function useWorkspaceImport({
         const extensions = getStoreManager().config.init().value.get("store");
 
         const specs: Record<
-          Exclude<ImportType, "docx" | "pptx" | "workspace">,
+          Exclude<ImportType, "docx" | "pptx" | "workspace" | "okfBundle">,
           [
             Parameters<typeof openFilesWith>[0],
             boolean,
@@ -699,6 +731,7 @@ export function useWorkspaceImport({
       runDocx,
       runPptx,
       workspace,
+      workspaceDialogs,
       workspaceServer,
     ],
   );
@@ -758,6 +791,11 @@ export function ImportDialog({
   });
 
   const handleSelectOption = (type: ImportType, droppedFiles?: File[]) => {
+    if (type === "okfBundle") {
+      close();
+      void runImport(type, droppedFiles);
+      return;
+    }
     setWordActive(type === "docx");
     setPptxActive(type === "pptx");
     void runImport(type, droppedFiles);

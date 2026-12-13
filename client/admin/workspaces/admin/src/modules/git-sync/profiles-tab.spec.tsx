@@ -103,54 +103,22 @@ vi.mock("@myoxus/i18n", () => ({
   }),
 }));
 
-vi.mock("@myoxus/graphql", () => ({
-  adminWorkspacesQuery: "mock-query",
-  createGitSyncProfileMutation: { id: "createGitSyncProfileMutation" },
-  getGitSyncPoliciesQuery: { id: "getGitSyncPoliciesQuery" },
-  getGitSyncProfileQuery: { id: "getGitSyncProfileQuery" },
-  getGitSyncStatusQuery: { id: "getGitSyncStatusQuery" },
-  gitSyncSchedulePreviewQuery: { id: "gitSyncSchedulePreviewQuery" },
-  gitSyncTimezonesQuery: { id: "gitSyncTimezonesQuery" },
-  testGitConnectionMutation: { id: "testGitConnectionMutation" },
-  triggerGitSyncMutation: { id: "triggerGitSyncMutation" },
-  updateGitSyncProfileMutation: { id: "updateGitSyncProfileMutation" },
-  GitSyncAuthMethod: {
-    HttpsToken: "HttpsToken",
-    HttpsPassword: "HttpsPassword",
-    SshKey: "SshKey",
-  },
-  GitSyncCronMisfirePolicy: {
-    Skip: "Skip",
-    RunOnce: "RunOnce",
-  },
-  GitSyncDirection: {
-    Bidirectional: "Bidirectional",
-    MyoxusToGit: "MyoxusToGit",
-    GitToMyoxus: "GitToMyoxus",
-  },
-  GitSyncRunSource: {
-    Manual: "Manual",
-    Polling: "Polling",
-    Webhook: "Webhook",
-    Cron: "Cron",
-  },
-  GitSyncTriggerMode: {
-    Manual: "Manual",
-    Polling: "Polling",
-    Webhook: "Webhook",
-    Cron: "Cron",
-  },
-  GitTokenRotationProvider: {
-    GitLab: "GitLab",
-  },
-  GitTokenRotationState: {
-    Configured: "Configured",
-    Rotating: "Rotating",
-    Completed: "Completed",
-    Failed: "Failed",
-    ManualIntervention: "ManualIntervention",
-  },
-}));
+vi.mock("@myoxus/graphql", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@myoxus/graphql")>();
+  return {
+    ...actual,
+    adminWorkspacesQuery: "mock-query",
+    createGitSyncProfileMutation: { id: "createGitSyncProfileMutation" },
+    getGitSyncPoliciesQuery: { id: "getGitSyncPoliciesQuery" },
+    getGitSyncProfileQuery: { id: "getGitSyncProfileQuery" },
+    getGitSyncStatusQuery: { id: "getGitSyncStatusQuery" },
+    gitSyncSchedulePreviewQuery: { id: "gitSyncSchedulePreviewQuery" },
+    gitSyncTimezonesQuery: { id: "gitSyncTimezonesQuery" },
+    testGitConnectionMutation: { id: "testGitConnectionMutation" },
+    triggerGitSyncMutation: { id: "triggerGitSyncMutation" },
+    updateGitSyncProfileMutation: { id: "updateGitSyncProfileMutation" },
+  };
+});
 
 vi.mock("../../components/domain-pickers", () => ({
   WorkspacePicker: ({
@@ -226,7 +194,7 @@ describe("ProfilesTab", () => {
     mockQueryError = new Error("raw GraphQL response");
     renderWithProvider(<ProfilesTab />);
 
-    expect(screen.getByText("Configuration needs attention")).toBeTruthy();
+    screen.getByText("Configuration needs attention");
     expect(screen.queryByText("raw GraphQL response")).toBeNull();
     expect(screen.queryByText(/Diagnosis: GITSYNC-QUERY_FAILED-/)).toBeNull();
     fireEvent.click(
@@ -234,9 +202,7 @@ describe("ProfilesTab", () => {
         name: "com.myoxus.common.technical-details",
       }),
     );
-    expect(
-      await screen.findByText(/Diagnosis: GITSYNC-QUERY_FAILED-/),
-    ).toBeTruthy();
+    await screen.findByText(/Diagnosis: GITSYNC-QUERY_FAILED-/);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Reload server values" }),
@@ -269,7 +235,7 @@ describe("ProfilesTab", () => {
     // Click again to return to the full profile overview.
     fireEvent.click(status);
     fireEvent.click(screen.getByRole("option", { name: "Show All" }));
-    expect(screen.getByText("Disabled WS")).toBeTruthy();
+    screen.getByText("Disabled WS");
   });
 
   test("workspace picker narrows visible sync profiles without changing the adminWorkspaces source", () => {
@@ -282,13 +248,13 @@ describe("ProfilesTab", () => {
       },
     };
     renderWithProvider(<ProfilesTab />);
-    expect(screen.getByText("Alpha")).toBeTruthy();
-    expect(screen.getByText("Beta")).toBeTruthy();
+    screen.getByText("Alpha");
+    screen.getByText("Beta");
 
     fireEvent.click(screen.getByText("pick ws-2"));
 
     expect(screen.queryByText("Alpha")).toBeNull();
-    expect(screen.getByText("Beta")).toBeTruthy();
+    screen.getByText("Beta");
     expect(screen.queryByTestId("git-sync-profile-detail")).toBeNull();
     expect(mutationMock).not.toHaveBeenCalled();
   });
@@ -311,7 +277,7 @@ describe("ProfilesTab", () => {
     });
     fireEvent.click(screen.getByText("pick ws-2"));
     const detail = screen.getByTestId("git-sync-profile-detail");
-    expect(within(detail).getByRole("heading", { name: "Alpha" })).toBeTruthy();
+    within(detail).getByRole("heading", { name: "Alpha" });
     expect(
       (screen.getByLabelText("Repository URL") as HTMLInputElement).value,
     ).toBe("https://example.invalid/draft.git");
@@ -320,7 +286,7 @@ describe("ProfilesTab", () => {
     );
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(within(detail).getByRole("heading", { name: "Alpha" })).toBeTruthy();
+    within(detail).getByRole("heading", { name: "Alpha" });
     fireEvent.click(screen.getByRole("button", { name: "Close profile" }));
     fireEvent.click(
       within(await screen.findByRole("dialog")).getByRole("button", {

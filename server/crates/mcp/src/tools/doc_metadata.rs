@@ -130,6 +130,10 @@ pub(super) async fn doc_metadata_transition(
         actor_id: Some(auth.user_id),
         actor_roles: Vec::new(),
         create_version,
+        audit_actor: Some(myoxus_application::audit::AuditActor::api_key(
+          auth.user_id,
+          auth.key_id,
+        )),
       })
       .await
       .map_err(|e| (-32002, format!("doc_metadata_transition failed: {e}")))?;

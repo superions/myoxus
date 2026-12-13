@@ -6,32 +6,18 @@ use tracing::instrument;
 use uuid::Uuid;
 
 use myoxus_application::auth::{AuthError, AuthResult};
-use myoxus_application::doc::{PageLifecycleCommand, PageLifecycleCommit};
+use myoxus_application::doc::{PageLifecycleCommand, PageLifecycleCommit, lifecycle::InitialDocument};
 
 use super::SqlxDocStore;
 
 impl SqlxDocStore {
-  #[instrument(skip_all)]
-  pub(super) async fn commit_lifecycle_with_project_ack(
-    &self,
-    command: PageLifecycleCommand,
-    ack: Option<myoxus_application::workspace::ProjectDocumentAck>,
-  ) -> AuthResult<PageLifecycleCommit> {
-    match self.commit_lifecycle_with_native_ack(command, ack, None).await? {
-      myoxus_application::doc::AutomationPageLifecycleResult::Committed(commit) => Ok(commit),
-      myoxus_application::doc::AutomationPageLifecycleResult::Replay(_) => {
-        Err(AuthError::Storage("unexpected automation lifecycle replay".into()))
-      }
-    }
-  }
-
   #[instrument(skip_all)]
   pub(super) async fn commit_lifecycle_with_native_ack(
     &self,
     command: PageLifecycleCommand,
     ack: Option<myoxus_application::workspace::ProjectDocumentAck>,
     automation: Option<myoxus_domain::workspace_automation::AutomationEffectFence>,
-  ) -> AuthResult<myoxus_application::doc::AutomationPageLifecycleResult> {
+  ) -> AuthResult<myoxus_application::doc::PageLifecycleResult> {
     let kind = command.kind();
     let (workspace_id, doc_id, actor_user_id, committed_at) = match &command {
       PageLifecycleCommand::Create {
@@ -40,8 +26,8 @@ impl SqlxDocStore {
         actor_user_id,
         committed_at,
         ..
-      }
-      | PageLifecycleCommand::Rename {
+      } => (*workspace_id, *doc_id, *actor_user_id, *committed_at),
+      PageLifecycleCommand::Rename {
         workspace_id,
         doc_id,
         actor_user_id,
@@ -54,7 +40,7 @@ impl SqlxDocStore {
         actor_user_id,
         committed_at,
         ..
-      } => (*workspace_id, *doc_id, *actor_user_id, *committed_at),
+      } => (*workspace_id, *doc_id, Some(*actor_user_id), *committed_at),
     };
     if doc_id == workspace_id {
       return Err(AuthError::InvalidInput(
@@ -114,7 +100,8 @@ impl SqlxDocStore {
             }
           )
       });
-      if accepted.actor_id != Some(actor_user_id)
+      if actor_user_id.is_none()
+        || accepted.actor_id != actor_user_id
         || accepted.workspace_id != workspace_id
         || reserved != doc_id
         || !native_document_action
@@ -170,7 +157,7 @@ impl SqlxDocStore {
           }
         }
         tx.commit().await.map_err(Self::map_db_err)?;
-        return Ok(myoxus_application::doc::AutomationPageLifecycleResult::Replay(document));
+        return Ok(myoxus_application::doc::PageLifecycleResult::Replay(document));
       }
     }
 
@@ -185,7 +172,7 @@ impl SqlxDocStore {
           "context document requires its native execution fence".into(),
         ));
       }
-      if ack.actor_id != actor_user_id
+      if Some(ack.actor_id) != actor_user_id
         || ack.workspace_id != workspace_id
         || kind != myoxus_application::doc::PageLifecycleKind::Create
       {
@@ -227,12 +214,17 @@ impl SqlxDocStore {
           .ok_or_else(||AuthError::NotFound("context document".into()))?;
         let document = self.map_doc_row(row);
         tx.commit().await.map_err(Self::map_db_err)?;
-        return Ok(myoxus_application::doc::AutomationPageLifecycleResult::Replay(document));
+        return Ok(myoxus_application::doc::PageLifecycleResult::Replay(document));
       }
     }
     let mut project = if let Some(ack) = &ack {
       use myoxus_application::workspace::*;
-      if ack.actor_id != actor_user_id
+      let Some(project_actor_id) = actor_user_id else {
+        return Err(AuthError::InvalidInput(
+          "invalid Project component acknowledgement".into(),
+        ));
+      };
+      if ack.actor_id != project_actor_id
         || ack.workspace_id != workspace_id
         || kind != myoxus_application::doc::PageLifecycleKind::Create
       {
@@ -242,7 +234,7 @@ impl SqlxDocStore {
       }
       crate::workspace::SqlxWorkspaceStore::project_authority(
         &mut tx,
-        actor_user_id,
+        project_actor_id,
         workspace_id,
         myoxus_domain::permission::WorkspaceAction::CreateDoc,
       )
@@ -250,7 +242,7 @@ impl SqlxDocStore {
       if ack.automation_effect.is_none() {
         crate::workspace::SqlxWorkspaceStore::project_request_lock(
           &mut tx,
-          actor_user_id,
+          project_actor_id,
           ack.operation,
           ack.request_id,
         )
@@ -258,7 +250,7 @@ impl SqlxDocStore {
       }
       let receipt = crate::workspace::SqlxWorkspaceStore::document_receipt(
         &mut tx,
-        actor_user_id,
+        project_actor_id,
         ack.operation,
         workspace_id,
         ack.request_id,
@@ -312,22 +304,60 @@ impl SqlxDocStore {
         return Err(AuthError::InvalidInput("Task content target changed".into()));
       }
     }
-    crate::mcp_idempotency::lock_document_write(&mut tx, Some(actor_user_id)).await?;
-    if let Some(receipt) = &project {
+    crate::mcp_idempotency::lock_document_write(&mut tx, actor_user_id).await?;
+    let workbook = match &command {
+      PageLifecycleCommand::Create {
+        initial: InitialDocument::Workbook(seed),
+        ..
+      } => Some(seed),
+      _ => None,
+    };
+    // The unique operation key serializes competing imports before either can
+    // reserve quota or publish a leaf. A rollback lets the next caller proceed.
+    if let Some(request) = workbook.and_then(|seed| seed.receipt.as_ref()) {
+      let actor = actor_user_id.ok_or(AuthError::ActionForbidden)?;
+      let inserted = sqlx::query(
+        "INSERT INTO workbook_import_receipts(workspace_id,actor_id,operation_id,request_sha256,doc_id)
+         VALUES($1,$2,$3,$4,$5) ON CONFLICT(workspace_id,actor_id,operation_id) DO NOTHING",
+      )
+      .bind(workspace_id)
+      .bind(actor)
+      .bind(request.operation_id)
+      .bind(request.request_sha256.as_slice())
+      .bind(doc_id)
+      .execute(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?
+      .rows_affected();
+      if inserted == 0 {
+        let doc = self
+          .import_receipt(&mut *tx, workspace_id, actor, request)
+          .await?
+          .ok_or_else(|| AuthError::NotFound("workbook".into()))?;
+        tx.commit().await.map_err(Self::map_db_err)?;
+        return Ok(myoxus_application::doc::PageLifecycleResult::Replay(doc));
+      }
+    }
+    let creating_workbook = workbook.is_some();
+    let mut organizer_id = None;
+    if project.is_some() || workbook.is_some_and(|seed| seed.folder_id.is_some()) {
       // Folder readiness is an ACK, not permission to use a later deleted
       // destination. Lock its native Organizer together with root/leaf IDs.
-      let organizer_id: Uuid =
+      let destination: Uuid =
         sqlx::query_scalar("SELECT id FROM docs WHERE workspace_id=$1 AND external_id=$2 AND deleted_at IS NULL")
           .bind(workspace_id)
           .bind(format!("db${workspace_id}$folders"))
           .fetch_optional(&mut *tx)
           .await
           .map_err(Self::map_db_err)?
-          .ok_or_else(|| AuthError::NotFound("Project destination".into()))?;
-      Self::lock_page_lifecycle_document_set(&mut tx, workspace_id, &[workspace_id, doc_id, organizer_id]).await?;
-      let payload = Self::load_full_doc_in_tx(&mut tx, workspace_id, organizer_id).await?;
-      myoxus_application::organizer::verify_document_starter_destination(&payload, receipt)
-        .map_err(|_| AuthError::InvalidInput("Project destination unavailable".into()))?;
+          .ok_or_else(|| AuthError::NotFound("Organizer destination".into()))?;
+      Self::lock_page_lifecycle_document_set(&mut tx, workspace_id, &[workspace_id, doc_id, destination]).await?;
+      organizer_id = Some(destination);
+      if let Some(receipt) = &project {
+        let payload = Self::load_full_doc_in_tx(&mut tx, workspace_id, destination).await?;
+        myoxus_application::organizer::verify_document_starter_destination(&payload, receipt)
+          .map_err(|_| AuthError::InvalidInput("Project destination unavailable".into()))?;
+      }
     } else {
       Self::lock_page_lifecycle_documents(&mut tx, workspace_id, doc_id).await?;
     }
@@ -346,20 +376,59 @@ impl SqlxDocStore {
     }
     let root_state = Self::load_full_doc_in_tx(&mut tx, workspace_id, workspace_id).await?;
 
+    let mut organizer = None;
     let (document, leaf, workspace_root) = match command {
       PageLifecycleCommand::Create {
-        title: _,
-        initial_leaf_update,
+        title,
+        initial,
+        doc_kind,
         source_purpose,
         ..
       } => {
-        let derived_title = Self::extract_leaf_title(&initial_leaf_update)?
-          .ok_or_else(|| AuthError::Storage("created page leaf has no unambiguous structural title".to_string()))?;
-        let initial_doc_kind = match source_purpose {
-          Some(myoxus_application::template_registry::bundle::TemplatePurpose::Template) => "template",
-          Some(myoxus_application::template_registry::bundle::TemplatePurpose::Guide) => "guide",
-          None => "content",
+        let (derived_title, initial_leaf_update, seed) = match initial {
+          InitialDocument::Page(update) => {
+            let title = Self::extract_leaf_title(&update)?
+              .ok_or_else(|| AuthError::Storage("created page leaf has no unambiguous structural title".to_string()))?;
+            (title, update, None)
+          }
+          InitialDocument::Workbook(seed) => {
+            if row_content.is_some()
+              || source_purpose.is_some()
+              || doc_kind != Some(myoxus_domain::entities::DocKind::Content)
+              || actor_user_id.is_none()
+              || project.is_some()
+              || automation.is_some()
+            {
+              return Err(AuthError::InvalidInput("invalid workbook lifecycle target".into()));
+            }
+            (title, seed.initial_signal(doc_id), Some(seed))
+          }
         };
+        let purpose_doc_kind = match source_purpose {
+          Some(myoxus_application::template_registry::bundle::TemplatePurpose::Template) => {
+            Some(myoxus_domain::entities::DocKind::Template)
+          }
+          Some(myoxus_application::template_registry::bundle::TemplatePurpose::Guide) => {
+            Some(myoxus_domain::entities::DocKind::Guide)
+          }
+          None => None,
+        };
+        let resolved_doc_kind = match (doc_kind, purpose_doc_kind) {
+          (Some(myoxus_domain::entities::DocKind::System), _) => {
+            return Err(AuthError::InvalidInput(
+              "system documents cannot be created through page lifecycle".to_string(),
+            ));
+          }
+          (Some(explicit), Some(from_purpose)) if explicit != from_purpose => {
+            return Err(AuthError::InvalidInput(
+              "explicit doc_kind conflicts with template source purpose".to_string(),
+            ));
+          }
+          (Some(explicit), _) => explicit,
+          (None, Some(from_purpose)) => from_purpose,
+          (None, None) => myoxus_domain::entities::DocKind::Content,
+        };
+        let initial_doc_kind = resolved_doc_kind.as_str();
         let row = sqlx::query(
           r#"
           WITH requested_language AS (
@@ -417,11 +486,17 @@ impl SqlxDocStore {
         .await
         .map_err(Self::map_db_err)?;
         let external_id: String = row.get("external_id");
+        if let Some(seed) = seed {
+          self
+            .insert_workbook_in_tx(&mut tx, workspace_id, doc_id, &seed, committed_at)
+            .await?;
+          if let (Some(destination), Some(folder)) = (organizer_id, seed.folder_id.as_deref()) {
+            organizer =
+              Some(Self::place_workbook_in_tx(&mut tx, workspace_id, destination, folder, &external_id).await?);
+          }
+        }
         let leaf = Self::append_initial_lifecycle_delta(&mut tx, workspace_id, doc_id, initial_leaf_update).await?;
-        if matches!(
-          source_purpose,
-          Some(myoxus_application::template_registry::bundle::TemplatePurpose::Template)
-        ) {
+        if resolved_doc_kind == myoxus_domain::entities::DocKind::Template {
           // Template docs require a matching `document_template_state` row in the
           // same transaction to satisfy the deferred 1:1 bijection invariant.
           // Guide introductions live solely on `docs.doc_kind = 'guide'`.
@@ -437,7 +512,7 @@ impl SqlxDocStore {
           doc_id,
           &external_id,
           &derived_title,
-          myoxus_domain::entities::DocKind::from_storage(initial_doc_kind),
+          resolved_doc_kind,
           committed_at,
           &root_state,
         )
@@ -445,6 +520,7 @@ impl SqlxDocStore {
         (self.map_doc_row(row), Some(leaf), root)
       }
       PageLifecycleCommand::Rename {
+        actor_user_id: rename_actor_id,
         title,
         expected_sequence,
         ..
@@ -472,15 +548,22 @@ impl SqlxDocStore {
         let external_id: String = previous.get("external_id");
         let previous_title: String = previous.get("title");
         Self::check_content_revision_in_tx(&mut tx, workspace_id, doc_id, expected_sequence).await?;
-        let leaf_state = Self::load_full_doc_in_tx(&mut tx, workspace_id, doc_id).await?;
-        let leaf_delta = yjs::update_document_title(&leaf_state, &title).map_err(AuthError::Storage)?;
-        let projected_leaf = yjs::merge_updates(vec![leaf_state, leaf_delta.clone()])
-          .map_err(|_| AuthError::Storage("renamed page leaf state is invalid".to_string()))?;
-        let derived_title = Self::extract_leaf_title(&projected_leaf)?
-          .ok_or_else(|| AuthError::Storage("renamed page leaf has no unambiguous structural title".to_string()))?;
+        // A workbook title belongs to SQL and the workspace root. Its leaf
+        // signal changes only when the selected package revision changes.
+        let (derived_title, leaf) = if Self::is_workbook_in_tx(&mut tx, doc_id).await? {
+          (title, None)
+        } else {
+          let leaf_state = Self::load_full_doc_in_tx(&mut tx, workspace_id, doc_id).await?;
+          let leaf_delta = yjs::update_document_title(&leaf_state, &title).map_err(AuthError::Storage)?;
+          let projected_leaf = yjs::merge_updates(vec![leaf_state, leaf_delta.clone()])
+            .map_err(|_| AuthError::Storage("renamed page leaf state is invalid".to_string()))?;
+          let derived_title = Self::extract_leaf_title(&projected_leaf)?
+            .ok_or_else(|| AuthError::Storage("renamed page leaf has no unambiguous structural title".to_string()))?;
+          let leaf = Self::append_lifecycle_delta(&mut tx, workspace_id, doc_id, leaf_delta).await?;
+          (derived_title, Some(leaf))
+        };
         let root_delta =
           Self::update_root_page_delta(&root_state, &external_id, Some(&derived_title), None, committed_at)?;
-        let leaf = Self::append_lifecycle_delta(&mut tx, workspace_id, doc_id, leaf_delta).await?;
         let root = Self::append_lifecycle_delta(&mut tx, workspace_id, workspace_id, root_delta).await?;
         let row = sqlx::query(
           "UPDATE docs SET title = $3, updated_by = $4, updated_at = $5
@@ -492,7 +575,7 @@ impl SqlxDocStore {
         .bind(workspace_id)
         .bind(doc_id)
         .bind(&derived_title)
-        .bind(actor_user_id)
+        .bind(rename_actor_id)
         .bind(committed_at)
         .fetch_one(&mut *tx)
         .await
@@ -501,20 +584,32 @@ impl SqlxDocStore {
         if previous_title != derived_title
           && Self::normal_document_eligible_in_tx(&mut tx, workspace_id, doc_id).await?
         {
+          let sequence = if let Some(delta) = &leaf {
+            delta.sequence
+          } else {
+            let (snapshot, tail) = Self::current_doc_revision_in_tx(&mut tx, workspace_id, doc_id).await?;
+            snapshot
+              .max(tail)
+              .ok_or_else(|| AuthError::Storage("workbook signal missing".into()))?
+          };
           crate::notification::document_change::accumulate_in_tx(
             &mut tx,
             workspace_id,
             doc_id,
-            actor_user_id,
-            leaf.sequence,
+            rename_actor_id,
+            sequence,
             committed_at,
           )
           .await
           .map_err(Self::map_db_err)?;
         }
-        (self.map_doc_row(row), Some(leaf), root)
+        (self.map_doc_row(row), leaf, root)
       }
-      PageLifecycleCommand::SetTrash { is_trashed, .. } => {
+      PageLifecycleCommand::SetTrash {
+        actor_user_id: trash_actor_id,
+        is_trashed,
+        ..
+      } => {
         let target = sqlx::query(
           "SELECT external_id, doc_kind
            FROM docs
@@ -553,7 +648,7 @@ impl SqlxDocStore {
         .bind(workspace_id)
         .bind(doc_id)
         .bind(is_trashed)
-        .bind(actor_user_id)
+        .bind(trash_actor_id)
         .bind(committed_at)
         .fetch_one(&mut *tx)
         .await
@@ -571,25 +666,21 @@ impl SqlxDocStore {
       updates.push(leaf.clone());
     }
     updates.push(workspace_root.clone());
-    Self::append_workspace_doc_broadcast_outbox(
-      &mut tx,
-      doc_id,
-      workspace_id,
-      Some(actor_user_id),
-      kind.as_str(),
-      &updates,
-    )
-    .await?;
+    updates.extend(organizer.iter().cloned());
+    Self::append_workspace_doc_broadcast_outbox(&mut tx, doc_id, workspace_id, actor_user_id, kind.as_str(), &updates)
+      .await?;
 
     Self::append_doc_updated_outbox(&mut tx, doc_id, workspace_id).await?;
 
     let attached_row = if let Some(target) = &row_content {
+      let row_actor_id =
+        actor_user_id.ok_or_else(|| AuthError::InvalidInput("row content creation requires an actor".into()))?;
       Some(
-        crate::workspace_database::PgDatabaseRepository::attach_row_content_document_in_tx(
+        crate::workspace_database::PgDatabaseRepository::attach_owned_row_content_document_in_tx(
           &mut tx,
           target.row_id,
           doc_id,
-          actor_user_id,
+          row_actor_id,
           myoxus_domain::database::DatabaseEditPrecondition::new(Some(target.expected_edit_revision), false)
             .in_workspace(workspace_id)
             .in_database(target.database_id),
@@ -605,6 +696,7 @@ impl SqlxDocStore {
       kind,
       document,
       leaf,
+      organizer,
       workspace_root,
       committed_at,
     };
@@ -632,7 +724,7 @@ impl SqlxDocStore {
         },
       );
       let result = sqlx::query("UPDATE workspace_starter_applications SET project_progress=$3 WHERE actor_id=$1 AND operation=$4 AND request_id=$2 AND project_state='accepted'")
-        .bind(actor_user_id).bind(ack.request_id)
+        .bind(ack.actor_id).bind(ack.request_id)
         .bind(serde_json::to_value(&receipt.progress).map_err(|error| AuthError::Storage(error.to_string()))?).bind(ack.operation.as_str())
         .execute(&mut *tx).await.map_err(Self::map_db_err)?;
       if result.rows_affected() != 1 {
@@ -672,8 +764,9 @@ impl SqlxDocStore {
       .map_err(|error| AuthError::Storage(error.to_string()))?;
     }
     tx.commit().await.map_err(Self::map_db_err)?;
-    Ok(myoxus_application::doc::AutomationPageLifecycleResult::Committed(
-      committed,
-    ))
+    if creating_workbook && let Some(cache) = &self.quota_cache {
+      cache.invalidate_usage(workspace_id).await;
+    }
+    Ok(myoxus_application::doc::PageLifecycleResult::Committed(committed))
   }
 }

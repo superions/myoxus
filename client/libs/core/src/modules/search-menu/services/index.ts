@@ -17,7 +17,7 @@ import { catchError, combineLatest, map, of } from "rxjs";
 import { fuzzyMatchText, markFuzzyRanges } from "../../../utils/fuzzy-match";
 import { normalizeSearchText } from "../../../utils/normalize-search-text";
 import type { CollectionMeta, CollectionService } from "../../collection";
-import { DocsService } from "../../doc";
+import { DocsService, normalizeDocKind, type ResolvedDocKind } from "../../doc";
 import type { DocDisplayMetaService } from "../../doc-display-meta";
 import { DocumentCustomPropertiesService } from "../../document-custom-properties";
 import {
@@ -94,11 +94,31 @@ export class SearchMenuService extends Service {
     const currentWorkspace = this.workspaceService.workspace;
     const rawMetas = currentWorkspace.docCollection.meta.docMetas;
     const recentDocs = this.recentItemsService.getRecentDocs();
+    const isLocallyAllowedContent = (doc: (typeof recentDocs)[number]) => {
+      if (doc.docKind$) {
+        return doc.docKind$.value === "content";
+      }
+      if (
+        this.docsService &&
+        typeof this.docsService.resolveDocKind === "function"
+      ) {
+        return this.docsService.resolveDocKind(doc.id) === "content";
+      }
+      return !doc.isTemplate$?.value;
+    };
     const recent = (allowed?: Set<string>) =>
       recentDocs
-        .filter(
-          (doc) => (!allowed || allowed.has(doc.id)) && !doc.isTemplate$?.value,
-        )
+        .filter((doc) => {
+          if (allowed) {
+            return (
+              allowed.has(doc.id) ||
+              (this.docsService &&
+                typeof this.docsService.resolveDocKind === "function" &&
+                this.docsService.resolveDocKind(doc.id) === "content")
+            );
+          }
+          return isLocallyAllowedContent(doc);
+        })
         .map((doc) => {
           const meta = rawMetas.find((meta) => meta.id === doc.id);
           if (!meta) {
@@ -110,14 +130,19 @@ export class SearchMenuService extends Service {
     const name = I18n.t("com.myoxus.editor.at-menu.recent-docs");
     if (!BUILD_CONFIG.isWeb) return { name, items: recent() };
     // Recency is a preference, not a grant: apply the same confirmed readable
-    // catalogue before exposing a recently visited document on an empty query.
+    // `docKind === "content"` catalogue before exposing a recently visited document.
     const { signal: items, cleanup } = createSignalFromObservable(
       observeConfirmedDocumentMetadataIndex(this.metadata).pipe(
         map(({ rows }) =>
           recent(
             new Set(
               rows
-                .filter((row) => !row.isTemplate)
+                .filter((row) => {
+                  const kind = normalizeDocKind(row.docKind);
+                  return kind
+                    ? kind === "content"
+                    : !row.isTemplate && row.templateState !== "guide";
+                })
                 .map((row) => row.externalId ?? row.docId),
             ),
           ),
@@ -222,12 +247,22 @@ export class SearchMenuService extends Service {
         map(([{ rows }, aliasesMap]) => {
           const allowed = new Set(
             rows
-              .filter((row) => !row.isTemplate)
+              .filter((row) => {
+                const kind = normalizeDocKind(row.docKind);
+                return kind
+                  ? kind === "content"
+                  : !row.isTemplate && row.templateState !== "guide";
+              })
               .map((row) => row.externalId ?? row.docId),
           );
           return this.workspaceService.workspace.docCollection.meta.docMetas
             .flatMap((doc) => {
-              if (doc.trash || !allowed.has(doc.id)) return [];
+              const isAllowed =
+                allowed.has(doc.id) ||
+                (this.docsService &&
+                  typeof this.docsService.resolveDocKind === "function" &&
+                  this.docsService.resolveDocKind(doc.id) === "content");
+              if (doc.trash || !isAllowed) return [];
               const title = doc.title || "";
               const aliases = aliasesMap.get(doc.id) ?? [];
               const matchAlias = () => {
@@ -312,8 +347,14 @@ export class SearchMenuService extends Service {
         }),
       );
     }
+    const docKinds$ =
+      this.docsService && typeof this.docsService.docKinds$ === "function"
+        ? this.docsService.docKinds$()
+        : of<ReadonlyMap<string, ResolvedDocKind> | null>(null);
     const templateStates$ =
-      this.docsService && typeof this.docsService.propertyValues$ === "function"
+      this.docsService &&
+      typeof this.docsService.docKinds$ !== "function" &&
+      typeof this.docsService.propertyValues$ === "function"
         ? this.docsService.propertyValues$("isTemplate")
         : of<ReadonlyMap<string, string | undefined> | null>(null);
     return combineLatest([
@@ -335,15 +376,26 @@ export class SearchMenuService extends Service {
           ],
         },
       ),
+      docKinds$,
       templateStates$,
     ]).pipe(
-      map(([{ nodes }, templateStates]) =>
+      map(([{ nodes }, docKinds, templateStates]) =>
         nodes.flatMap((node) => {
           const id =
             typeof node.fields.docId === "string"
               ? node.fields.docId
               : node.fields.docId[0];
-          if (templateStates?.get(id) === "true") {
+          if (docKinds) {
+            const kind =
+              docKinds.get(id) ??
+              (this.docsService &&
+              typeof this.docsService.resolveDocKind === "function"
+                ? this.docsService.resolveDocKind(id)
+                : undefined);
+            if (kind !== "content") {
+              return [];
+            }
+          } else if (templateStates?.get(id) === "true") {
             return [];
           }
           const title = normalizeSearchText(

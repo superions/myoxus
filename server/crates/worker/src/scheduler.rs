@@ -2,19 +2,42 @@
 //! Native delayed promotion and stalled-delivery recovery. Recurring timing
 //! belongs to shared SQL scheduling, not another Redis registration/leader loop.
 use crate::{JobConfigSnapshot, queue::RedisQueue};
+use async_trait::async_trait;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
-use tracing::{debug, info, warn};
+use tracing::{debug, error, info, warn};
+
+/// Fail-closed readiness gate ensuring the synchronous Stage-2 `doc_kind`
+/// cutover has completed before background worker scheduling or delayed
+/// promotion begins.
+#[async_trait]
+pub trait SchedulerCutoverGuard: Send + Sync {
+  async fn verify_cutover_ready(&self) -> Result<(), String>;
+}
 
 /// Promote delayed jobs and recover stalled native deliveries independently of
 /// recurring admission. Heartbeat, retention and retry semantics stay native.
+///
+/// When `cutover_guard` is supplied, delayed promotion fails closed and exits
+/// immediately if the Stage-2 `doc_kind` cutover has not completed.
 pub async fn run_delayed_promotion(
   queue: RedisQueue,
   queues: Vec<String>,
   check_interval: Duration,
   mut shutdown: watch::Receiver<bool>,
   config_watch: Option<watch::Receiver<JobConfigSnapshot>>,
+  cutover_guard: Option<Arc<dyn SchedulerCutoverGuard>>,
 ) {
+  if let Some(guard) = &cutover_guard
+    && let Err(reason) = guard.verify_cutover_ready().await
+  {
+    error!(
+      reason = %reason,
+      "doc_kind Stage-2 cutover incomplete; refusing to start delayed-job scheduler (fail-closed)"
+    );
+    return;
+  }
   info!(
     queue_count = queues.len(),
     check_interval_ms = check_interval.as_millis(),
@@ -185,6 +208,36 @@ mod tests {
       queue_cleanup.expect("cleanup native worker jobs");
       database_cleanup.expect("drop isolated scheduler DB");
     }
+  }
+
+  #[tokio::test]
+  async fn delayed_promotion_fails_closed_when_cutover_guard_rejects() {
+    struct BlockingGuard;
+    #[async_trait]
+    impl SchedulerCutoverGuard for BlockingGuard {
+      async fn verify_cutover_ready(&self) -> Result<(), String> {
+        Err("stage2 pending".to_string())
+      }
+    }
+
+    let redis_url = std::env::var("REDIS_URL").expect("isolated worker Redis");
+    let queue =
+      RedisQueue::new(&redis_url, format!("cutover-guard-{}", Uuid::new_v4().simple())).expect("isolated native queue");
+    let (_tx, rx) = watch::channel(false);
+    // Must exit immediately without entering the loop even though shutdown is false.
+    tokio::time::timeout(
+      Duration::from_secs(2),
+      run_delayed_promotion(
+        queue,
+        vec!["doc".to_string()],
+        Duration::from_secs(60),
+        rx,
+        None,
+        Some(Arc::new(BlockingGuard)),
+      ),
+    )
+    .await
+    .expect("fail-closed scheduler must return immediately when Stage-2 cutover is incomplete");
   }
 
   #[tokio::test]

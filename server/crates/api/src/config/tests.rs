@@ -1872,6 +1872,67 @@ fn database_overrides_preserve_yaml_only_git_sync_webhook_secret() {
 }
 
 #[test]
+fn git_sync_file_handling_policy_defaults_and_mime_allowlist_expansion() {
+  let cfg = minimal_cfg_with_captcha(CaptchaConfig::default());
+  assert_eq!(
+    cfg.git_sync.default_office_sync_mode,
+    myoxus_domain::git_sync::OfficeSyncMode::ConvertDocumentsOnly
+  );
+  assert_eq!(
+    cfg.git_sync.default_standalone_file_mode,
+    myoxus_domain::git_sync::StandaloneFileMode::AttachmentPages
+  );
+  assert!(cfg.git_sync.allow_workspace_file_handling_override);
+  for required in [
+    "application/vnd.ms-excel",
+    "application/vnd.oasis.opendocument.text-flat-xml",
+    "application/vnd.oasis.opendocument.spreadsheet",
+    "application/vnd.oasis.opendocument.presentation",
+    "application/vnd.ms-powerpoint",
+    "text/csv",
+    "application/xml",
+    "text/xml",
+    "text/html",
+    "audio/mpeg",
+    "audio/wav",
+    "audio/ogg",
+    "audio/mp4",
+    "audio/flac",
+    "audio/webm",
+  ] {
+    assert!(
+      cfg.git_sync.mime_allowlist_admin.iter().any(|item| item == required),
+      "expected expanded default MIME allowlist to contain {required}"
+    );
+  }
+  let projected = cfg
+    .with_database_overrides(&HashMap::from([
+      (
+        "git_sync.default_office_sync_mode".to_string(),
+        serde_json::json!("convert_all"),
+      ),
+      (
+        "git_sync.default_standalone_file_mode".to_string(),
+        serde_json::json!("documents_only"),
+      ),
+      (
+        "git_sync.allow_workspace_file_handling_override".to_string(),
+        serde_json::json!(false),
+      ),
+    ]))
+    .expect("database overrides apply to git_sync file handling policy");
+  assert_eq!(
+    projected.git_sync.default_office_sync_mode,
+    myoxus_domain::git_sync::OfficeSyncMode::ConvertAll
+  );
+  assert_eq!(
+    projected.git_sync.default_standalone_file_mode,
+    myoxus_domain::git_sync::StandaloneFileMode::DocumentsOnly
+  );
+  assert!(!projected.git_sync.allow_workspace_file_handling_override);
+}
+
+#[test]
 fn captcha_enabled_without_hmac_key_fails() {
   let cfg = minimal_cfg_with_captcha(CaptchaConfig {
     enabled: true,

@@ -223,7 +223,7 @@ pub struct PresentationDeckMeta {
   pub default_transition: Option<SlideTransition>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct EdgelessTableCellSpec {
   pub segments: Vec<YjsTextSegment>,
   pub background_color: Option<String>,
@@ -231,7 +231,7 @@ pub struct EdgelessTableCellSpec {
   pub rowspan: Option<u32>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct EdgelessTableSpec {
   pub rows: Vec<Vec<EdgelessTableCellSpec>>,
   pub row_backgrounds: Vec<Option<String>>,
@@ -245,7 +245,7 @@ pub struct EdgelessTableSpec {
 }
 
 /// Content blocks nested inside `myoxus:edgeless-text`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum EdgelessRichBlock {
   Paragraph {
     kind: String,
@@ -468,7 +468,7 @@ impl Default for EdgelessSurfaceTextSpec {
   }
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct EdgelessConnectorEndpoint {
   pub id: Option<String>,
   pub position: Option<[f64; 2]>,
@@ -1138,7 +1138,7 @@ fn write_table_block(
 // ---------------------------------------------------------------------------
 
 /// Decoded Edgeless slide element (either a surface primitive or a canvas block).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum EdgelessSlideElement {
   EdgelessText(EdgelessTextElement),
   Image(EdgelessImageElement),
@@ -1211,7 +1211,7 @@ impl EdgelessSlideElement {
   }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EdgelessTextElement {
   pub id: String,
   pub index: String,
@@ -1230,7 +1230,7 @@ pub struct EdgelessTextElement {
   pub morph_key: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EdgelessImageElement {
   pub id: String,
   pub index: String,
@@ -1246,7 +1246,7 @@ pub struct EdgelessImageElement {
   pub morph_key: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EdgelessNoteElement {
   pub id: String,
   pub index: String,
@@ -1258,7 +1258,7 @@ pub struct EdgelessNoteElement {
   pub morph_key: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EdgelessShapeElement {
   pub id: String,
   pub index: String,
@@ -1288,7 +1288,7 @@ pub struct EdgelessShapeElement {
   pub morph_key: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EdgelessSurfaceTextElement {
   pub id: String,
   pub index: String,
@@ -1307,7 +1307,7 @@ pub struct EdgelessSurfaceTextElement {
   pub morph_key: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EdgelessConnectorElement {
   pub id: String,
   pub index: String,
@@ -1326,7 +1326,7 @@ pub struct EdgelessConnectorElement {
   pub morph_key: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EdgelessGroupElement {
   pub id: String,
   pub index: String,
@@ -1339,7 +1339,7 @@ pub struct EdgelessGroupElement {
 }
 
 /// Decoded presentation slide (`myoxus:frame`) with its resolved members.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EdgelessFrameSnapshot {
   pub id: String,
   pub title: String,
@@ -1360,7 +1360,7 @@ pub struct EdgelessFrameSnapshot {
 }
 
 /// Typed representation of a decoded Edgeless presentation document.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EdgelessDeckSnapshot {
   pub page_title: String,
   pub surface_id: Option<String>,

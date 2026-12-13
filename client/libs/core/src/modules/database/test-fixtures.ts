@@ -756,6 +756,7 @@ export const rows: DatabaseRowRecord[] = [
       contentDocument: {
         documentId: "doc-1",
         externalId: "doc-1",
+        owned: false,
         workspaceId: null,
         state: DatabaseRowContentDocumentState.Available,
         title: "Initial task content",
@@ -862,6 +863,7 @@ export const p9gRows: DatabaseRowRecord[] = [
       contentDocument: {
         documentId: "doc-redacted",
         externalId: null,
+        owned: false,
         workspaceId: null,
         state: DatabaseRowContentDocumentState.Redacted,
         title: null,
@@ -1088,6 +1090,7 @@ export function kanbanRow(
       contentDocument: {
         documentId: `doc-${id}`,
         externalId: `doc-${id}`,
+        owned: false,
         workspaceId: null,
         state: DatabaseRowContentDocumentState.Available,
         title: `${title} content`,

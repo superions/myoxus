@@ -289,6 +289,8 @@ pub struct DatabaseRowContentDocumentObjectType {
   pub workspace_id: Option<ID>,
   pub state: DatabaseRowContentDocumentStateType,
   pub title: Option<String>,
+  /// True when the owning Row exclusively owns this `database_row` document.
+  pub owned: bool,
 }
 
 #[derive(SimpleObject, Clone)]
@@ -1250,6 +1252,7 @@ fn map_content_document(document: domain::DatabaseRowContentDocument) -> Databas
     workspace_id: document.workspace_id.map(ID::from),
     state: document.state.into(),
     title: document.title,
+    owned: document.owned,
   }
 }
 
@@ -1622,6 +1625,22 @@ pub struct AttachDatabaseRowContentDocumentInput {
 #[derive(Debug, InputObject)]
 #[graphql(name = "DetachDatabaseRowContentDocumentInput")]
 pub struct DetachDatabaseRowContentDocumentInput {
+  pub database_id: ID,
+  pub row_id: ID,
+  pub expected_edit_revision: i64,
+}
+
+#[derive(Debug, InputObject)]
+#[graphql(name = "DeleteDatabaseRowContentDocumentInput")]
+pub struct DeleteDatabaseRowContentDocumentInput {
+  pub database_id: ID,
+  pub row_id: ID,
+  pub expected_edit_revision: i64,
+}
+
+#[derive(Debug, InputObject)]
+#[graphql(name = "PromoteDatabaseRowContentDocumentInput")]
+pub struct PromoteDatabaseRowContentDocumentInput {
   pub database_id: ID,
   pub row_id: ID,
   pub expected_edit_revision: i64,
@@ -2075,6 +2094,7 @@ pub(crate) async fn delete_database_row(ctx: &Context<'_>, input: DeleteDatabase
     )
     .await
     .map_err(map_database_error)?;
+  crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
   Ok(true)
 }
 
@@ -2223,6 +2243,7 @@ pub(crate) async fn bulk_delete_database_rows(
     )
     .await
     .map_err(map_database_error)?;
+  crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
   Ok(DatabaseBulkOperationResultObjectType::from_domain(result))
 }
 
@@ -2249,6 +2270,7 @@ pub(crate) async fn bulk_restore_database_rows(
     )
     .await
     .map_err(map_database_error)?;
+  crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
   Ok(DatabaseBulkOperationResultObjectType::from_domain(result))
 }
 
@@ -2291,7 +2313,7 @@ pub(super) async fn map_row_for_read(
   row: domain::DatabaseRow,
 ) -> Result<DatabaseRowObjectType> {
   let content_document = editing
-    .resolve_content_document(actor, workspace_id, row.content_document_id)
+    .resolve_row_content_document(actor, workspace_id, row.content_document_id, row.owns_content_doc)
     .await
     .map_err(map_database_error)?;
   Ok(map_row(row, content_document))
@@ -2472,6 +2494,64 @@ pub(crate) async fn detach_database_row_content_document(
     .detach_row_content_document(snapshot.user.id, database_id, row_id, input.expected_edit_revision)
     .await
     .map_err(map_database_error)?;
+  map_row_record_for_read(
+    &database_service.editing,
+    &database_service.views,
+    snapshot.user.id,
+    database.database.workspace_id,
+    record,
+  )
+  .await
+}
+
+pub(crate) async fn delete_database_row_content_document(
+  ctx: &Context<'_>,
+  input: DeleteDatabaseRowContentDocumentInput,
+) -> Result<DatabaseRowRecordObjectType> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let database_id = parse_uuid_id(&input.database_id, "databaseId")?;
+  let row_id = parse_uuid_id(&input.row_id, "rowId")?;
+  let database_service = service(&state)?;
+  let database = database_service
+    .definition
+    .get_database(snapshot.user.id, database_id)
+    .await
+    .map_err(map_database_error)?;
+  let record = database_service
+    .editing
+    .delete_row_content_document(snapshot.user.id, database_id, row_id, input.expected_edit_revision)
+    .await
+    .map_err(map_database_error)?;
+  crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
+  map_row_record_for_read(
+    &database_service.editing,
+    &database_service.views,
+    snapshot.user.id,
+    database.database.workspace_id,
+    record,
+  )
+  .await
+}
+
+pub(crate) async fn promote_database_row_content_document(
+  ctx: &Context<'_>,
+  input: PromoteDatabaseRowContentDocumentInput,
+) -> Result<DatabaseRowRecordObjectType> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let database_id = parse_uuid_id(&input.database_id, "databaseId")?;
+  let row_id = parse_uuid_id(&input.row_id, "rowId")?;
+  let database_service = service(&state)?;
+  let database = database_service
+    .definition
+    .get_database(snapshot.user.id, database_id)
+    .await
+    .map_err(map_database_error)?;
+  let record = database_service
+    .editing
+    .promote_row_content_document(snapshot.user.id, database_id, row_id, input.expected_edit_revision)
+    .await
+    .map_err(map_database_error)?;
+  crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
   map_row_record_for_read(
     &database_service.editing,
     &database_service.views,

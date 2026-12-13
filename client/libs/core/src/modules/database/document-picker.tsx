@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { GraphQLService } from "@myoxus/core/modules/server/services/graphql";
-import { indexerSearchDocsQuery } from "@myoxus/graphql";
+import { DocumentKind, indexerSearchDocsQuery } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { useService } from "@myoxus/infra";
 import {
@@ -87,11 +87,17 @@ export function DatabaseDocumentPicker({
         .then((response) => {
           if (requestId.current !== currentRequestId) return;
           setDocuments(
-            (response.workspace?.searchDocs ?? []).map((document) => ({
-              id: document.docId,
-              externalId: document.externalId,
-              title: document.title,
-            })),
+            (response.workspace?.searchDocs ?? [])
+              .filter(
+                (document) =>
+                  !document.docKind ||
+                  document.docKind === DocumentKind.CONTENT,
+              )
+              .map((document) => ({
+                id: document.docId,
+                externalId: document.externalId,
+                title: document.title,
+              })),
           );
         })
         .catch(() => {

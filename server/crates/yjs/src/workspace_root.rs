@@ -43,17 +43,34 @@ pub struct ImportedWorkspacePage {
   pub created_at_ms: i64,
   pub updated_at_ms: i64,
   pub is_trashed: bool,
+  /// Optional read-only `systemDocKind` (`None` for ordinary `"content"` docs).
+  pub system_doc_kind: Option<String>,
 }
 
 /// Build the complete root metadata state for a hidden workspace import.
 /// Page ordering is supplied by the validated decoder; hierarchy and trash
 /// flags remain portable metadata rather than client-side reconstruction.
 pub fn create_imported_workspace_doc(name: &str, pages: &[ImportedWorkspacePage]) -> Vec<u8> {
+  create_imported_workspace_doc_with_overview(name, pages, None)
+}
+
+/// Build the complete root metadata state for a hidden workspace import,
+/// optionally projecting `rootOverviewDocId` and per-page `systemDocKind`
+/// alongside `docKindProjectionVersion = 1`.
+pub fn create_imported_workspace_doc_with_overview(
+  name: &str,
+  pages: &[ImportedWorkspacePage],
+  root_overview_doc_id: Option<&str>,
+) -> Vec<u8> {
   let doc = Doc::new();
   let meta = doc.get_or_insert_map("meta");
   {
     let mut txn = doc.transact_mut();
     meta.insert(&mut txn, "name", name);
+    meta.insert(&mut txn, "docKindProjectionVersion", Any::from(1_f64));
+    if let Some(root_overview_id) = root_overview_doc_id.filter(|id| !id.trim().is_empty()) {
+      meta.insert(&mut txn, "rootOverviewDocId", Any::String(root_overview_id.into()));
+    }
     let target_pages = meta.insert(&mut txn, "pages", yrs::ArrayPrelim::default());
     for page in pages {
       let mut values = HashMap::from([
@@ -69,6 +86,13 @@ pub fn create_imported_workspace_doc(name: &str, pages: &[ImportedWorkspacePage]
       }
       if page.is_trashed {
         values.insert("trash".to_string(), Any::Bool(true));
+      }
+      if let Some(kind) = page
+        .system_doc_kind
+        .as_deref()
+        .filter(|kind| !kind.is_empty() && *kind != "content")
+      {
+        values.insert("systemDocKind".to_string(), Any::String(kind.into()));
       }
       target_pages.push_back(&mut txn, values.into_iter().collect::<yrs::MapPrelim>());
     }
@@ -153,7 +177,19 @@ pub fn add_pages_to_root_doc_with_kinds(
   existing_updates: &[Vec<u8>],
   pages: &[(String, String, Option<&str>)],
 ) -> Result<Vec<u8>, String> {
-  if pages.is_empty() {
+  add_pages_to_root_doc_with_kinds_and_overview(existing_updates, pages, None)
+}
+
+/// Adds page entries (with optional `systemDocKind`) and optionally sets
+/// `meta.rootOverviewDocId` + `meta.docKindProjectionVersion = 1` in **one
+/// single incremental root Yjs update**.
+#[instrument(skip(existing_updates, pages))]
+pub fn add_pages_to_root_doc_with_kinds_and_overview(
+  existing_updates: &[Vec<u8>],
+  pages: &[(String, String, Option<&str>)],
+  root_overview_doc_id: Option<&str>,
+) -> Result<Vec<u8>, String> {
+  if pages.is_empty() && root_overview_doc_id.is_none() {
     return Ok(Vec::new());
   }
 
@@ -184,6 +220,19 @@ pub fn add_pages_to_root_doc_with_kinds(
   // Append new pages to the pages array, or repair existing hidden entries.
   {
     let mut txn = doc.transact_mut();
+    let version_matches = matches!(
+      meta.get(&txn, "docKindProjectionVersion"),
+      Some(yrs::Out::Any(Any::Number(n))) if n.as_f64() == Some(1.0)
+    ) || matches!(
+      meta.get(&txn, "docKindProjectionVersion"),
+      Some(yrs::Out::Any(Any::BigInt(1)))
+    );
+    if !version_matches {
+      meta.insert(&mut txn, "docKindProjectionVersion", Any::from(1_f64));
+    }
+    if let Some(root_overview_id) = root_overview_doc_id.filter(|id| !id.trim().is_empty()) {
+      meta.insert(&mut txn, "rootOverviewDocId", Any::String(root_overview_id.into()));
+    }
     let pages_array = match meta.get(&txn, "pages") {
       Some(yrs::Out::YArray(arr)) => arr,
       _ => {
@@ -324,6 +373,178 @@ pub fn reconcile_root_pages_system_doc_kind(
             page.remove(&mut txn, "systemDocKind");
             changed = true;
           }
+        }
+      }
+    }
+  }
+
+  if !changed {
+    return Ok(Vec::new());
+  }
+  let diff = doc.transact().encode_diff_v1(&state_before);
+  Ok(diff)
+}
+
+/// Reconcile `meta.docKindProjectionVersion = 1`, `meta.rootOverviewDocId`, and
+/// `meta.pages[].systemDocKind` across the workspace root document in a single
+/// idempotent delta.
+///
+/// - Every `meta.pages` entry whose `id` appears in `expected_page_kinds` gets
+///   `systemDocKind` set for non-`"content"` kinds and removed for `"content"`
+///   (`None`), without ever touching Mermaid/BPMN's `docKind` key.
+/// - `meta.docKindProjectionVersion` is ensured to be `1`.
+/// - `meta.rootOverviewDocId` is set to `Some(id)` or removed when `None`.
+/// - Returns an empty `Vec` when the root document is already converged.
+#[instrument(skip(root_doc_update, expected_page_kinds), fields(page_count = expected_page_kinds.len(), root_size = root_doc_update.len()))]
+pub fn reconcile_root_doc_kind_and_overview_projection(
+  root_doc_update: &[u8],
+  expected_page_kinds: &HashMap<String, Option<String>>,
+  root_overview_doc_id: Option<&str>,
+) -> Result<Vec<u8>, String> {
+  if root_doc_update.is_empty() {
+    return Ok(Vec::new());
+  }
+
+  let doc = Doc::new();
+  let meta = doc.get_or_insert_map("meta");
+  let update = Update::decode_v1(root_doc_update)
+    .map_err(|error| format!("reconcile_root_doc_kind_and_overview_projection: decode failed: {error}"))?;
+  doc
+    .transact_mut()
+    .apply_update(update)
+    .map_err(|error| format!("reconcile_root_doc_kind_and_overview_projection: apply failed: {error}"))?;
+
+  let state_before = doc.transact().state_vector();
+  let mut changed = false;
+
+  {
+    let mut txn = doc.transact_mut();
+
+    let version_matches = matches!(
+      meta.get(&txn, "docKindProjectionVersion"),
+      Some(yrs::Out::Any(Any::Number(n))) if n.as_f64() == Some(1.0)
+    ) || matches!(
+      meta.get(&txn, "docKindProjectionVersion"),
+      Some(yrs::Out::Any(Any::BigInt(1)))
+    );
+    if !version_matches {
+      meta.insert(&mut txn, "docKindProjectionVersion", Any::from(1_f64));
+      changed = true;
+    }
+
+    match root_overview_doc_id.filter(|id| !id.is_empty()) {
+      Some(expected_id) => {
+        let matches_current = matches!(
+          meta.get(&txn, "rootOverviewDocId"),
+          Some(yrs::Out::Any(Any::String(current))) if current.as_ref() == expected_id
+        );
+        if !matches_current {
+          meta.insert(&mut txn, "rootOverviewDocId", Any::String(expected_id.into()));
+          changed = true;
+        }
+      }
+      None => {
+        if meta.get(&txn, "rootOverviewDocId").is_some() {
+          meta.remove(&mut txn, "rootOverviewDocId");
+          changed = true;
+        }
+      }
+    }
+
+    if let Some(yrs::Out::YArray(pages)) = meta.get(&txn, "pages") {
+      let matching: Vec<(yrs::MapRef, Option<&str>)> = pages
+        .iter(&txn)
+        .filter_map(|item| {
+          let yrs::Out::YMap(page) = item else {
+            return None;
+          };
+          let Some(yrs::Out::Any(Any::String(id))) = page.get(&txn, "id") else {
+            return None;
+          };
+          expected_page_kinds.get(id.as_ref()).map(|expected| {
+            (
+              page,
+              expected
+                .as_deref()
+                .filter(|kind| !kind.is_empty() && *kind != "content"),
+            )
+          })
+        })
+        .collect();
+
+      for (page, expected) in matching {
+        match expected {
+          Some(kind) => {
+            let matches_current = matches!(
+              page.get(&txn, "systemDocKind"),
+              Some(yrs::Out::Any(Any::String(current))) if current.as_ref() == kind
+            );
+            if !matches_current {
+              page.insert(&mut txn, "systemDocKind", Any::String(kind.into()));
+              changed = true;
+            }
+          }
+          None => {
+            if page.get(&txn, "systemDocKind").is_some() {
+              page.remove(&mut txn, "systemDocKind");
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if !changed {
+    return Ok(Vec::new());
+  }
+  let diff = doc.transact().encode_diff_v1(&state_before);
+  Ok(diff)
+}
+
+/// Reconcile `meta.rootOverviewDocId` on the workspace root document in one
+/// idempotent delta.
+///
+/// Sets `meta.rootOverviewDocId` to `expected` when `Some(id)` (non-empty), or
+/// removes it when `None`. Returns an empty `Vec` when already converged.
+#[instrument(skip(root_doc_update), fields(root_size = root_doc_update.len()))]
+pub fn reconcile_root_overview_doc_id(
+  root_doc_update: &[u8],
+  root_overview_doc_id: Option<&str>,
+) -> Result<Vec<u8>, String> {
+  if root_doc_update.is_empty() {
+    return Ok(Vec::new());
+  }
+
+  let doc = Doc::new();
+  let meta = doc.get_or_insert_map("meta");
+  let update = Update::decode_v1(root_doc_update)
+    .map_err(|error| format!("reconcile_root_overview_doc_id: decode failed: {error}"))?;
+  doc
+    .transact_mut()
+    .apply_update(update)
+    .map_err(|error| format!("reconcile_root_overview_doc_id: apply failed: {error}"))?;
+
+  let state_before = doc.transact().state_vector();
+  let mut changed = false;
+
+  {
+    let mut txn = doc.transact_mut();
+    match root_overview_doc_id.filter(|id| !id.is_empty()) {
+      Some(expected_id) => {
+        let matches_current = matches!(
+          meta.get(&txn, "rootOverviewDocId"),
+          Some(yrs::Out::Any(Any::String(current))) if current.as_ref() == expected_id
+        );
+        if !matches_current {
+          meta.insert(&mut txn, "rootOverviewDocId", Any::String(expected_id.into()));
+          changed = true;
+        }
+      }
+      None => {
+        if meta.get(&txn, "rootOverviewDocId").is_some() {
+          meta.remove(&mut txn, "rootOverviewDocId");
+          changed = true;
         }
       }
     }
@@ -1311,4 +1532,60 @@ pub fn extract_page_trash_state(data: &[u8]) -> Result<Vec<TrashEntry>, String> 
   }
 
   Ok(extract_page_trash_state_from_doc(&doc, &meta))
+}
+
+/// Combined read-only projection snapshot extracted in a single decode of the
+/// workspace root document (`meta.pages` + `meta.rootOverviewDocId`).
+#[derive(Debug, Clone, Default)]
+pub struct RootMetadataProjectionState {
+  pub pages: Vec<TrashEntry>,
+  pub root_overview_doc_id: Option<String>,
+  /// `true` when `meta.rootOverviewDocId` exists with a non-string or empty
+  /// value so spoofed/corrupted client writes are stripped even when SQL expects `None`.
+  pub has_root_overview_doc_id_conflict: bool,
+  /// `true` when `meta.docKindProjectionVersion` is already stamped to `1`.
+  pub has_doc_kind_projection_version_v1: bool,
+}
+
+/// Extract `meta.pages` trash/`systemDocKind` entries together with
+/// `meta.rootOverviewDocId` and `meta.docKindProjectionVersion` in a single Yjs decode pass.
+#[instrument(skip(data), fields(data_size = data.len()))]
+pub fn extract_root_metadata_projection(data: &[u8]) -> Result<RootMetadataProjectionState, String> {
+  if data.is_empty() {
+    return Ok(RootMetadataProjectionState::default());
+  }
+
+  let doc = Doc::new();
+  let meta = doc.get_or_insert_map("meta");
+
+  {
+    let mut txn = doc.transact_mut();
+    let update =
+      Update::decode_v1(data).map_err(|e| format!("extract_root_metadata_projection: decode_v1 failed: {e}"))?;
+    txn
+      .apply_update(update)
+      .map_err(|e| format!("extract_root_metadata_projection: apply_update failed: {e}"))?;
+  }
+
+  let pages = extract_page_trash_state_from_doc(&doc, &meta);
+  let txn = doc.transact();
+  let (root_overview_doc_id, has_root_overview_doc_id_conflict) = match meta.get(&txn, "rootOverviewDocId") {
+    None => (None, false),
+    Some(yrs::Out::Any(Any::String(value))) if !value.is_empty() => (Some(value.to_string()), false),
+    Some(_) => (None, true),
+  };
+  let has_doc_kind_projection_version_v1 = matches!(
+    meta.get(&txn, "docKindProjectionVersion"),
+    Some(yrs::Out::Any(Any::Number(n))) if n.as_f64() == Some(1.0)
+  ) || matches!(
+    meta.get(&txn, "docKindProjectionVersion"),
+    Some(yrs::Out::Any(Any::BigInt(1)))
+  );
+
+  Ok(RootMetadataProjectionState {
+    pages,
+    root_overview_doc_id,
+    has_root_overview_doc_id_conflict,
+    has_doc_kind_projection_version_v1,
+  })
 }

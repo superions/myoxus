@@ -869,7 +869,7 @@ async fn resolve_export_target(
   }
 }
 
-fn office_content_disposition(title: &str, ext: &str) -> String {
+pub(super) fn office_content_disposition(title: &str, ext: &str) -> String {
   let stem = title.trim();
   let suffix = format!(".{ext}");
   let stem = if stem.to_ascii_lowercase().ends_with(&suffix) {
@@ -1032,7 +1032,7 @@ async fn read_capped_multipart_password(
   }
 }
 
-fn is_disallowed_office_blob_key(key: &BlobKey) -> bool {
+pub(crate) fn is_disallowed_office_blob_key(key: &BlobKey) -> bool {
   key.as_str().starts_with("pdf-export/")
 }
 
@@ -1055,7 +1055,7 @@ async fn publish_created_office_page(
     .map_err(ImportError::Storage)?;
   let result = docx::publish_docx(parsed, workspace, actor, state.blob(), state.doc()).await?;
   // Publish persisted leaf before workspace root so subscribed clients observe
-  // document bytes before workspace membership (`LRN-20261101`).
+  // document bytes before workspace membership (LRN-20260430-PDF-V2-PERMISSION-FIRST).
   for (key, delta) in [
     (result.doc.external_id.clone(), &result.sync_updates.document),
     (workspace.to_string(), &result.sync_updates.workspace_root),

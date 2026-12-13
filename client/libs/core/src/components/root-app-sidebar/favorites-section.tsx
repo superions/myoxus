@@ -59,6 +59,7 @@ function FavoriteDocRow({ docId }: { docId: string }) {
 
   const doc = useLiveData(docsService?.list.doc$(docId));
   const trashed = useLiveData(doc?.trash$);
+  const docKind = useLiveData(doc?.docKind$);
   const title = useLiveData(docDisplayMetaService?.title$(docId)) ?? "";
   const DocIcon = useLiveData(docDisplayMetaService?.icon$(docId));
   const active =
@@ -105,7 +106,8 @@ function FavoriteDocRow({ docId }: { docId: string }) {
     [docId, favoriteService, t, workbenchService],
   );
 
-  if (!doc || trashed) return null;
+  if (!doc || trashed || (docKind !== undefined && docKind !== "content"))
+    return null;
 
   return (
     <StructureTreeNode

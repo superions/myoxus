@@ -6,13 +6,15 @@ import { useEffect } from "react";
 export const DesktopLanguageSync = () => {
   const i18nService = useService(I18nService);
   const currentLanguage = useLiveData(i18nService.i18n.currentLanguageKey$);
-  const handler = useService(DesktopApiService).api.handler;
+  const desktop = useService(DesktopApiService);
+  const active = useLiveData(desktop.activeTab$);
 
   useEffect(() => {
-    handler.i18n.changeLanguage(currentLanguage ?? "en").catch((err) => {
+    if (!active || !currentLanguage) return;
+    desktop.handler.i18n.changeLanguage(currentLanguage).catch((err) => {
       console.error(err);
     });
-  }, [currentLanguage, handler]);
+  }, [active, currentLanguage, desktop]);
 
   return null;
 };

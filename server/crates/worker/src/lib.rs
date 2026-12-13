@@ -45,3 +45,4 @@ pub use pdf_export_metrics::{NoopPdfExportMetrics, PdfExportMetrics, PdfExportOu
 pub use pdf_pipeline::{SyncRenderInputs, SyncRenderOutcome, try_sync_render};
 pub use queue::{QueueError, QueueResult, RedisQueue};
 pub use runtime::{JobHandler, WorkerRuntime};
+pub use scheduler::SchedulerCutoverGuard;

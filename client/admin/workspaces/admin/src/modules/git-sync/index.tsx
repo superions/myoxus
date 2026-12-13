@@ -2,12 +2,18 @@
  * Git Sync administration page.
  *
  * Provides a dedicated top-level admin page for managing Git Sync policy,
- * operations configuration, storage monitoring, and workspace sync profiles.
+ * activity (runs, bindings, conflicts), operations configuration, storage
+ * monitoring, and workspace sync profiles.
  *
  * Uses the same `useAppConfig` hook and `config form field` components as the Settings
  * page to manage `gitSync` config. The page intentionally keeps the existing
  * admin config APIs; the skin must not introduce a separate API root.
  */
+import {
+  getGitSyncPoliciesQuery,
+  getGitSyncProfileQuery,
+  getGitSyncStatusQuery,
+} from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import {
   Badge,
@@ -19,6 +25,7 @@ import {
 } from "@myoxus/ui-facade";
 import { type ReactNode, useCallback, useEffect, useMemo } from "react";
 
+import { useMutateQueryResource } from "../../use-mutation";
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
 import { useUrlSyncedAdminTab } from "../admin-tabs";
 import { useRevalidateServerConfig } from "../common";
@@ -117,23 +124,34 @@ export function GitSyncPage() {
     discardLocalChanges,
   } = useAppConfig();
   const revalidateServerConfig = useRevalidateServerConfig();
+  const revalidateQuery = useMutateQueryResource();
+  const revalidateGitSyncQueries = useCallback(async () => {
+    await Promise.all([
+      revalidateServerConfig(),
+      revalidateQuery(getGitSyncPoliciesQuery, () => true, {
+        clearCachedData: true,
+      }),
+      revalidateQuery(getGitSyncProfileQuery),
+      revalidateQuery(getGitSyncStatusQuery),
+    ]);
+  }, [revalidateQuery, revalidateServerConfig]);
   const actionableNormalizationIssues =
     isLoading || schemaError || valuesError ? [] : normalizationIssues;
 
   const handleSaveGroup = useCallback(
     async (module: string) => {
       await saveGroup(module);
-      await revalidateServerConfig();
+      await revalidateGitSyncQueries();
     },
-    [saveGroup, revalidateServerConfig],
+    [saveGroup, revalidateGitSyncQueries],
   );
 
   const handleSaveField = useCallback(
     async (field: string, value: unknown) => {
       await saveField?.(field, value);
-      await revalidateServerConfig();
+      await revalidateGitSyncQueries();
     },
-    [saveField, revalidateServerConfig],
+    [saveField, revalidateGitSyncQueries],
   );
   const gitSyncIssueDiagnoses = useMemo(
     () =>

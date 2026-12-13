@@ -272,6 +272,7 @@ export const AppSidebarToggle = () => {
           ? copy["com.myoxus.sidebarSwitch.collapse"]()
           : copy["com.myoxus.sidebarSwitch.expand"]()
       }
+      aria-expanded={expanded}
       collapsed={!expanded}
       data-myoxus-ui-role="button:icon-only:app-sidebar-collapse"
       data-testid="app-sidebar-collapse-button"

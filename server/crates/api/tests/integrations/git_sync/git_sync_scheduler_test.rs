@@ -180,6 +180,7 @@ fn history_capture_policy() -> myoxus_application::git_sync::GitSyncLifecyclePol
     allowed_hosts: std::collections::HashSet::from(["history-capture.test".to_string()]),
     auto_sync_allowed: true,
     webhook_allowed: true,
+    allow_workspace_file_handling_override: true,
   }
 }
 
@@ -347,6 +348,7 @@ fn cron_lifecycle_policy() -> myoxus_application::git_sync::GitSyncLifecyclePoli
     allowed_hosts: std::collections::HashSet::from(["scheduler-cron.test".to_string()]),
     auto_sync_allowed: true,
     webhook_allowed: true,
+    allow_workspace_file_handling_override: true,
   }
 }
 

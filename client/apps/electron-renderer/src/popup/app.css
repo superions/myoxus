@@ -5,7 +5,7 @@
   background-color: transparent;
 }
 
-.myoxus-electron-popup-root[data-is-windows] {
+.myoxus-electron-popup-root[data-is-windows="true"] {
   background-color: var(--myoxus-background-primary-color);
 }
 

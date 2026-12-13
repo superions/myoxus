@@ -712,6 +712,7 @@ impl DocumentContentProjectionService {
       DocumentRepresentation::Markdown => {
         let policy = crate::markdown::MarkdownProjectionPolicy {
           omit_insecure_external_images: true,
+          ..Default::default()
         };
         let projected = match &self.markdown_references {
           Some(references) => {

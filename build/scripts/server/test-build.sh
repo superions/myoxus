@@ -59,7 +59,7 @@ cleanup() {
     wait "$SMTP_PID" 2>/dev/null || true
   fi
   local postgres_test_volume
-  postgres_test_volume="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$POSTGRES_CONTAINER" 2>/dev/null || true)"
+  postgres_test_volume="$(docker inspect --format '{{range .Mounts}}{{if or (eq .Destination "/var/lib/postgresql") (eq .Destination "/var/lib/postgresql/data")}}{{.Name}}{{end}}{{end}}' "$POSTGRES_CONTAINER" 2>/dev/null || true)"
   # The PostgreSQL image declares an anonymous data volume. Remove it with
   # its owned test container so repeated fixtures leave no database behind.
   docker rm -fv "$API_CONTAINER" "$POSTGRES_CONTAINER" "$VALKEY_CONTAINER" >/dev/null 2>&1 || true
@@ -218,7 +218,8 @@ NODE
 
 cmp "$REPO_ROOT/server/templates/mail/en/change-email.html" \
   "$FIXTURE_ROOT/templates/mail/en/change-email.html"
-printf '\n<!-- operator customization -->\n' >>"$FIXTURE_ROOT/templates/mail/en/verify-email.html"
+# Tera child templates reject top-level HTML outside their blocks.
+printf '\n{# operator customization #}\n' >>"$FIXTURE_ROOT/templates/mail/en/verify-email.html"
 cp "$FIXTURE_ROOT/templates/mail/en/verify-email.html" "$FIXTURE_ROOT/custom-verify.html"
 rm "$FIXTURE_ROOT/templates/mail/en/change-email.html"
 bash "$SCRIPT_DIR/prepare-templates.sh" \
@@ -331,7 +332,7 @@ docker run -d --name "$POSTGRES_CONTAINER" --network "$NETWORK" --network-alias 
   -e POSTGRES_DB=myoxus \
   -e POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password \
   -v "$FIXTURE_ROOT/secrets/postgres_password:/run/secrets/postgres_password:ro" \
-  pgvector/pgvector:0.8.7-pg18-trixie >/dev/null
+  pgvector/pgvector:pg18 >/dev/null
 docker run -d --name "$VALKEY_CONTAINER" --network "$NETWORK" --network-alias valkey valkey/valkey:9 >/dev/null
 
 # The image's temporary init server accepts Unix sockets before restarting.

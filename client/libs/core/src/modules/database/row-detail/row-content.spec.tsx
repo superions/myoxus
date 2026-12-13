@@ -6,8 +6,10 @@ import {
   createDatabaseRowContentDocumentMutation,
   databaseRowActivityQuery,
   DatabaseRowContentDocumentState,
+  deleteDatabaseRowContentDocumentMutation,
   detachDatabaseRowContentDocumentMutation,
   indexerSearchDocsQuery,
+  promoteDatabaseRowContentDocumentMutation,
 } from "@myoxus/graphql";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
@@ -29,6 +31,7 @@ vi.mock("@myoxus/core/modules/peek-view/view/doc-preview", () => ({
 
 function contentRow(
   state: DatabaseRowContentDocumentState | null,
+  owned = false,
 ): DatabaseRowRecord {
   return {
     ...rows[0]!,
@@ -42,6 +45,7 @@ function contentRow(
               state === DatabaseRowContentDocumentState.Available
                 ? `doc-${state.toLowerCase()}`
                 : null,
+            owned,
             state,
             title:
               state === DatabaseRowContentDocumentState.Available
@@ -365,5 +369,79 @@ describe("Database Row Content", () => {
     } else {
       expect(detach).not.toBeNull();
     }
+  });
+
+  test("replaces Detach with Convert to standalone document and Delete page content for owned row documents", async () => {
+    const gql = vi.fn(({ query }) => {
+      if (query === promoteDatabaseRowContentDocumentMutation) {
+        return {
+          promoteDatabaseRowContentDocument: contentRow(
+            DatabaseRowContentDocumentState.Available,
+            false,
+          ),
+        };
+      }
+      if (query === deleteDatabaseRowContentDocumentMutation) {
+        return { deleteDatabaseRowContentDocument: contentRow(null) };
+      }
+      return {};
+    });
+    const { metadataCache } = renderDatabaseViewHost({
+      activeViewId: "view-list",
+      gql,
+      record: p9gRecord,
+      rows: [contentRow(DatabaseRowContentDocumentState.Available, true)],
+    });
+
+    const peek = await openListRow();
+    const content = await openPageContent(peek);
+    expect(content.queryByRole("button", { name: "Detach" })).toBeNull();
+
+    fireEvent.click(
+      content.getByRole("button", { name: "Convert to standalone document" }),
+    );
+    await waitFor(() =>
+      expect(gql).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: promoteDatabaseRowContentDocumentMutation,
+          variables: {
+            input: {
+              databaseId: "database-1",
+              expectedEditRevision: 1,
+              rowId: "row-1",
+            },
+          },
+        }),
+      ),
+    );
+    expect(metadataCache.invalidateIndex).toHaveBeenCalledWith(
+      "database-row-promote",
+    );
+
+    fireEvent.click(
+      content.getByRole("button", { name: "Delete page content" }),
+    );
+    const confirmDialog = await screen.findByRole("dialog", {
+      name: "Delete page content?",
+    });
+    fireEvent.click(
+      within(confirmDialog).getByRole("button", {
+        name: "Delete page content",
+      }),
+    );
+    await waitFor(() =>
+      expect(gql).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: deleteDatabaseRowContentDocumentMutation,
+          variables: {
+            input: {
+              databaseId: "database-1",
+              expectedEditRevision: 1,
+              rowId: "row-1",
+            },
+          },
+        }),
+      ),
+    );
   });
 });

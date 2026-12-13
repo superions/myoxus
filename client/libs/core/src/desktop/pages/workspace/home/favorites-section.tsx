@@ -193,6 +193,7 @@ export const DashboardFavoritesSection = ({
         const records = get(docsService.list.docsMap$);
         const map = new Map<string, DashboardFavoriteDocSource>();
         for (const record of records.values()) {
+          if (record.docKind$ && get(record.docKind$) !== "content") continue;
           const meta = get(record.meta$);
           map.set(record.id, {
             createDate: meta.createDate,

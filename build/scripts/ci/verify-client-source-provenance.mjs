@@ -3,11 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Explicit client provenance audit.
- *
- * This verifier is intentionally not wired into normal build, typecheck,
- * changed-path test selection, or container release. It is run only when a
- * provenance audit or source-release review is explicitly requested.
+ * The full audit checks an exported source tree. Commit, push, PR and merge
+ * checks reuse the same validation against a candidate Git index.
  */
 
 import { execFileSync } from "node:child_process";
@@ -156,10 +153,14 @@ export function loadReuseAnnotations(repoRoot) {
   if (!existsSync(absolute)) {
     throw new Error(`${REUSE_TOML_PATH} is missing`);
   }
+  return parseReuseAnnotations(readFileSync(absolute, "utf8"));
+}
+
+function parseReuseAnnotations(text) {
   const annotations = [];
   let annotation = null;
   let arrayKey = null;
-  for (const raw of readFileSync(absolute, "utf8").split(/\r?\n/)) {
+  for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
     if (line === "[[annotations]]") {
@@ -203,15 +204,23 @@ function annotationPaths(annotation) {
   return Array.isArray(value) ? value : [];
 }
 
-function matchingAnnotations(annotations, repoRelativePath) {
-  const clientRelative = repoRelativePath.startsWith("client/")
-    ? repoRelativePath.slice("client/".length)
-    : repoRelativePath;
-  return annotations.filter((annotation) =>
-    annotationPaths(annotation).some((pattern) =>
-      pathMatches(clientRelative, pattern),
-    ),
-  );
+// REUSE assignments are exact. A path index also catches duplicate names
+// within a single annotation, which a glob search would count only once.
+function assignments(annotations, findings) {
+  const result = new Map();
+  for (const annotation of annotations) {
+    for (const path of annotationPaths(annotation)) {
+      if (typeof path !== "string" || path.includes("*")) {
+        findings.push("REUSE association is not path-exact: " + path);
+        continue;
+      }
+      const file = "client/" + path;
+      if (result.has(file))
+        findings.push(file + ": duplicate REUSE annotation");
+      result.set(file, annotation);
+    }
+  }
+  return result;
 }
 
 function normalizeStrings(value) {
@@ -221,8 +230,11 @@ function normalizeStrings(value) {
     : [];
 }
 
-export function parseTopOfFileSpdxLicenses(repoRoot, file) {
-  const buffer = readFileSync(join(repoRoot, file));
+export function parseTopOfFileSpdxLicenses(
+  repoRoot,
+  file,
+  buffer = readFileSync(join(repoRoot, file)),
+) {
   if (buffer.includes(0)) return [];
   const licenses = new Set();
   let closing = null;
@@ -246,8 +258,11 @@ export function parseTopOfFileSpdxLicenses(repoRoot, file) {
   return [...licenses];
 }
 
-export function parseFileSpdx(repoRoot, file) {
-  const buffer = readFileSync(join(repoRoot, file));
+export function parseFileSpdx(
+  repoRoot,
+  file,
+  buffer = readFileSync(join(repoRoot, file)),
+) {
   if (buffer.includes(0)) return { copyright: [], licenses: [] };
   const text = buffer.toString("utf8");
   const copyright = [];
@@ -390,15 +405,17 @@ function validateOriginEvidence(file, annotation, evidence, findings) {
   }
 }
 
-export function deterministicAssetHash(repoRoot, files) {
+export function deterministicAssetHash(
+  repoRoot,
+  files,
+  read = (file) => readFileSync(join(repoRoot, file)),
+) {
   return sha256(
-    files
-      .map((file) => `${file}\0${sha256(readFileSync(join(repoRoot, file)))}\n`)
-      .join(""),
+    files.map((file) => `${file}\0${sha256(read(file))}\n`).join(""),
   );
 }
 
-function hasGeneratedSource(repoRoot, files, pattern) {
+function hasGeneratedSource(repoRoot, files, pattern, index) {
   if (typeof pattern !== "string") return false;
   if (files.some((file) => pathMatches(file, pattern))) return true;
   // Native document bundles are materialized from Server-owned inputs. Outside
@@ -410,11 +427,15 @@ function hasGeneratedSource(repoRoot, files, pattern) {
   ) {
     return false;
   }
+  if (index) return index.files.has(pattern);
   const source = join(repoRoot, pattern);
   return existsSync(source) && lstatSync(source).isFile();
 }
 
-function validateManifest(repoRoot, manifest, files, findings) {
+function validateManifest(repoRoot, manifest, files, findings, index) {
+  const exists = index
+    ? (file) => index.files.has(file)
+    : (file) => existsSync(join(repoRoot, file));
   if (manifest.schemaVersion !== SUPPORTED_SCHEMA) {
     findings.push(
       `${MANIFEST_PATH}: schemaVersion must be ${SUPPORTED_SCHEMA}`,
@@ -509,7 +530,7 @@ function validateManifest(repoRoot, manifest, files, findings) {
       findings.push(`component ${component.id}: wrong upstreamCutoff`);
     }
     for (const noticePath of component.noticePaths ?? []) {
-      if (!existsSync(join(repoRoot, noticePath))) {
+      if (!exists(noticePath)) {
         findings.push(
           `component ${component.id}: noticePath ${noticePath} is missing`,
         );
@@ -519,7 +540,7 @@ function validateManifest(repoRoot, manifest, files, findings) {
       const generated = component.generatedFrom;
       if (
         typeof generated.generator !== "string" ||
-        !existsSync(join(repoRoot, generated.generator))
+        !exists(generated.generator)
       ) {
         findings.push(
           `component ${component.id}: generatedFrom.generator is missing`,
@@ -529,7 +550,7 @@ function validateManifest(repoRoot, manifest, files, findings) {
         !Array.isArray(generated.sources) ||
         generated.sources.length === 0 ||
         generated.sources.some(
-          (pattern) => !hasGeneratedSource(repoRoot, files, pattern),
+          (pattern) => !hasGeneratedSource(repoRoot, files, pattern, index),
         )
       ) {
         findings.push(
@@ -556,9 +577,14 @@ function validateManifest(repoRoot, manifest, files, findings) {
 
   const packageFiles = files.filter((file) => file.endsWith("/package.json"));
   const expectedPackageLicenses = policy.packageLicenses ?? {};
+  index?.preload(packageFiles);
   for (const packageFile of packageFiles) {
     const expected = expectedPackageLicenses[packageFile];
-    const actual = readJson(join(repoRoot, packageFile)).license;
+    const actual = (
+      index
+        ? JSON.parse(index.read(packageFile))
+        : readJson(join(repoRoot, packageFile))
+    ).license;
     if (!expected) {
       findings.push(`${packageFile}: package license is not classified`);
     } else if (actual !== expected) {
@@ -581,7 +607,26 @@ function validateManifest(repoRoot, manifest, files, findings) {
   const assets = files.filter((file) =>
     assetExtensions.has(extname(file).toLowerCase()),
   );
-  const assetHash = deterministicAssetHash(repoRoot, assets);
+  // A verified, unchanged asset aggregate can be reused for a source-only
+  // commit. Any asset change, including an addition/deletion, or a change to
+  // the declared digest requires checking the complete set of asset bytes.
+  const old = index?.previous(MANIFEST_PATH);
+  const oldPolicy = old && JSON.parse(old).policy;
+  const reuseAssets =
+    oldPolicy &&
+    JSON.stringify(oldPolicy.scopedFiles.roots) ===
+      JSON.stringify(policy.scopedFiles.roots) &&
+    JSON.stringify(oldPolicy.bundledAssets) ===
+      JSON.stringify(policy.bundledAssets) &&
+    ![...index.changed].some(
+      (file) =>
+        assetExtensions.has(extname(file).toLowerCase()) &&
+        policy.scopedFiles.roots.some((root) => file.startsWith(root + "/")),
+    );
+  if (!reuseAssets) index?.preload(assets);
+  const assetHash = reuseAssets
+    ? policy.bundledAssets.contentSha256
+    : deterministicAssetHash(repoRoot, assets, index?.read);
   if (
     policy.bundledAssets?.pathCount !== assets.length ||
     policy.bundledAssets?.contentSha256 !== assetHash
@@ -603,15 +648,17 @@ function validateManifest(repoRoot, manifest, files, findings) {
   }
 }
 
-function validateBaseline(repoRoot, manifest, findings) {
+function validateBaseline(repoRoot, manifest, findings, index) {
   const absolute = join(repoRoot, UPSTREAM_LICENSE_PATH);
-  if (!existsSync(absolute)) {
+  if (!index && !existsSync(absolute)) {
     findings.push(
       `${UPSTREAM_LICENSE_PATH}: exact upstream baseline is missing`,
     );
     return;
   }
-  const actualHash = sha256(readFileSync(absolute));
+  const actualHash = sha256(
+    index ? index.read(UPSTREAM_LICENSE_PATH) : readFileSync(absolute),
+  );
   if (
     actualHash !== UPSTREAM_LICENSE_SHA256 ||
     manifest.policy?.upstreamMitLicense?.sha256 !== actualHash
@@ -622,15 +669,17 @@ function validateBaseline(repoRoot, manifest, findings) {
   }
 }
 
-export function validateProvenance(repoRoot) {
+export function validateProvenance(repoRoot, index) {
   const findings = [];
   const manifestAbsolute = join(repoRoot, MANIFEST_PATH);
-  if (!existsSync(manifestAbsolute)) {
+  if (!index && !existsSync(manifestAbsolute)) {
     return [`${MANIFEST_PATH}: required provenance manifest is missing`];
   }
   let manifest;
   try {
-    manifest = readJson(manifestAbsolute);
+    manifest = index
+      ? JSON.parse(index.read(MANIFEST_PATH))
+      : readJson(manifestAbsolute);
   } catch (error) {
     return [`${MANIFEST_PATH}: invalid JSON: ${String(error)}`];
   }
@@ -638,21 +687,40 @@ export function validateProvenance(repoRoot) {
   if (!Array.isArray(roots) || roots.length === 0) {
     return [`${MANIFEST_PATH}: policy.scopedFiles.roots is required`];
   }
-  const files = collectScopedFiles(repoRoot, roots);
-  validateManifest(repoRoot, manifest, files, findings);
-  validateBaseline(repoRoot, manifest, findings);
+  if (index && index.changed.has(MANIFEST_PATH)) {
+    const old = index.previous(MANIFEST_PATH);
+    const previousRoots = old ? JSON.parse(old).policy.scopedFiles.roots : [];
+    for (const root of previousRoots) {
+      if (!roots.includes(root))
+        findings.push(
+          MANIFEST_PATH + ": cannot silently drop inventory root " + root,
+        );
+    }
+  }
+  const files = index
+    ? [...index.files]
+        .filter((file) => roots.some((root) => file.startsWith(root + "/")))
+        .sort()
+    : collectScopedFiles(repoRoot, roots);
+  validateManifest(repoRoot, manifest, files, findings, index);
+  validateBaseline(repoRoot, manifest, findings, index);
 
   for (const restricted of RESTRICTED_PATHS) {
-    if (existsSync(join(repoRoot, restricted))) {
+    if (
+      index
+        ? [...index.files].some((file) => file.startsWith(restricted + "/"))
+        : existsSync(join(repoRoot, restricted))
+    ) {
       findings.push(`${restricted}: removed restricted source path returned`);
     }
   }
-  const metadataText = [
-    readFileSync(manifestAbsolute, "utf8"),
-    existsSync(join(repoRoot, REUSE_TOML_PATH))
-      ? readFileSync(join(repoRoot, REUSE_TOML_PATH), "utf8")
-      : "",
-  ].join("\n");
+  const reusePath = join(repoRoot, REUSE_TOML_PATH);
+  if (!index && !existsSync(reusePath))
+    return [...findings, REUSE_TOML_PATH + " is missing"];
+  const reuseText = index
+    ? index.read(REUSE_TOML_PATH).toString()
+    : readFileSync(reusePath, "utf8");
+  const metadataText = [JSON.stringify(manifest), reuseText].join("\n");
   for (const restricted of RESTRICTED_PATHS) {
     if (metadataText.includes(restricted)) {
       findings.push(
@@ -663,7 +731,7 @@ export function validateProvenance(repoRoot) {
 
   let annotations;
   try {
-    annotations = loadReuseAnnotations(repoRoot);
+    annotations = parseReuseAnnotations(reuseText);
   } catch (error) {
     findings.push(String(error));
     return findings;
@@ -673,7 +741,11 @@ export function validateProvenance(repoRoot) {
     if (paths.length === 0) {
       findings.push(`${REUSE_TOML_PATH}: annotation has no paths`);
     }
-    if (paths.some((path) => path.startsWith("client/"))) {
+    if (
+      paths.some(
+        (path) => typeof path !== "string" || path.startsWith("client/"),
+      )
+    ) {
       findings.push(
         `${REUSE_TOML_PATH}: paths are relative to client/ and must not start with client/`,
       );
@@ -683,23 +755,52 @@ export function validateProvenance(repoRoot) {
     }
   }
 
+  const byFile = assignments(annotations, findings);
+  const tracked = new Set(files);
+  for (const path of byFile.keys()) {
+    if (!tracked.has(path)) findings.push(path + ": stale REUSE annotation");
+  }
+  const inspect = new Set(index?.changed ?? files);
+  if (index?.changed.has(REUSE_TOML_PATH)) {
+    const old = index.previous(REUSE_TOML_PATH);
+    const previous = assignments(
+      old ? parseReuseAnnotations(old.toString()) : [],
+      [],
+    );
+    const declaration = (item) => JSON.stringify({ ...item, path: undefined });
+    for (const [file, item] of byFile) {
+      if (declaration(item) !== declaration(previous.get(file)))
+        inspect.add(file);
+    }
+  }
+  index?.preload(files.filter((file) => inspect.has(file)));
   for (const file of files) {
-    const matches = matchingAnnotations(annotations, file);
-    if (matches.length !== 1) {
+    const annotation = byFile.get(file);
+    if (!annotation) {
       findings.push(
-        `${file}: expected exactly one path-exact REUSE annotation, found ${matches.length}`,
+        file + ": expected exactly one path-exact REUSE annotation, found 0",
       );
       continue;
     }
-    const annotation = matches[0];
-    if (!annotationPaths(annotation).includes(file.slice("client/".length))) {
-      findings.push(`${file}: REUSE association is not path-exact`);
-    }
-    const evidence = resolveEvidence(annotation, parseFileSpdx(repoRoot, file));
+    const bytes = index
+      ? inspect.has(file)
+        ? index.read(file)
+        : null
+      : readFileSync(join(repoRoot, file));
+    const evidence = resolveEvidence(
+      annotation,
+      bytes
+        ? parseFileSpdx(repoRoot, file, bytes)
+        : { copyright: [], licenses: [] },
+    );
     if (evidence.error) findings.push(`${file}: ${evidence.error}`);
     const expectedLicense = evidence.licenses.join(" AND ");
-    if (expectedLicense) {
-      for (const headerLicense of parseTopOfFileSpdxLicenses(repoRoot, file)) {
+    if (bytes && expectedLicense) {
+      for (const headerLicense of parseTopOfFileSpdxLicenses(
+        repoRoot,
+        file,
+        bytes,
+      )) {
         if (headerLicense !== expectedLicense) {
           findings.push(
             `${file}: SPDX header '${headerLicense}' contradicts REUSE license '${expectedLicense}'`,

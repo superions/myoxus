@@ -39,7 +39,7 @@ export const showTabContextMenu = async (
     {
       label: I18n.t("com.myoxus.multi-tab.refresh"),
       click: () => {
-        reloadView().catch((err) => logger.error(err));
+        reloadView(tabId).catch((err) => logger.error(err));
       },
     },
     {
@@ -81,15 +81,9 @@ export const showTabContextMenu = async (
           {
             label: I18n.t("com.myoxus.multi-tab.close-others"),
             click: () => {
-              const tabsToRetain =
-                WebContentViewsManager.instance.tabViewsMeta.workbenches.filter(
-                  (w) => w.id === tabId || w.pinned,
-                );
-
-              WebContentViewsManager.instance.patchTabViewsMeta({
-                workbenches: tabsToRetain,
-                activeWorkbenchId: tabId,
-              });
+              WebContentViewsManager.instance
+                .closeOtherTabs(tabId)
+                .catch((err) => logger.error(err));
             },
           },
         ] as const)

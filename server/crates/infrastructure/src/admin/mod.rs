@@ -318,6 +318,7 @@ impl AdminStore for SqlxAdminStore {
       FROM docs
       WHERE public_mode IS NOT NULL
         AND deleted_at IS NULL
+        AND doc_kind = 'content'
         AND ($1::uuid IS NULL OR workspace_id = $1)
         AND ($2::text IS NULL OR title ILIKE $2 ESCAPE '\')
       "#,
@@ -360,6 +361,7 @@ impl AdminStore for SqlxAdminStore {
       ) views ON true
       WHERE d.public_mode IS NOT NULL
         AND d.deleted_at IS NULL
+        AND d.doc_kind = 'content'
         AND ($1::uuid IS NULL OR d.workspace_id = $1)
         AND ($2::text IS NULL OR d.title ILIKE $2 ESCAPE '\')
       ORDER BY d.updated_at DESC
@@ -444,7 +446,9 @@ impl AdminStore for SqlxAdminStore {
           AND doc_id = d.id::text
           AND date >= CURRENT_DATE - INTERVAL '28 days'
       ) views ON true
-      WHERE d.public_mode IS NOT NULL AND d.deleted_at IS NULL
+      WHERE d.public_mode IS NOT NULL
+        AND d.deleted_at IS NULL
+        AND d.doc_kind = 'content'
       ORDER BY COALESCE(views.total_views, 0) DESC, d.updated_at DESC
       LIMIT 20
       "#,

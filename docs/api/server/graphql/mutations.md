@@ -81,13 +81,14 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `createGitSyncProfile`<br>[GitSyncProfileType](./objects.md#gitsyncprofiletype)! | `input`: [GitSyncProfileInput](./inputs.md#gitsyncprofileinput)!<br>`workspaceId`: `String`!<br><br>Create a Git Sync profile for a workspace. Requires workspace admin/owner permission. Existing profiles are changed only through the partial-update mutation so their identity and history cannot be replaced accidentally. |
 | `createInviteLink`<br>[InviteLink](./objects.md#invitelink)! | `expireTime`: [WorkspaceInviteLinkExpireTime](./enums.md#workspaceinvitelinkexpiretime)!<br>`workspaceId`: `String`! |
 | `createOrganizationProject`<br>[OrganizationProjectCreationResult](./objects.md#organizationprojectcreationresult)! | `input`: [CreateOrganizationProjectInput](./inputs.md#createorganizationprojectinput)!<br><br>Manager-scoped project creation. Routes through the policy gate; see \`OrganizationManagerMutationRoot\` for the three-state outcome. |
+| `createOverviewDocument`<br>[WorkspaceOverviewMutationResult](./objects.md#workspaceoverviewmutationresult)! | `folderId`: `String`<br>`workspaceId`: `String`! |
 | `createProject`<br>[DatabaseRecord](./objects.md#databaserecord)! | `input`: [CreateProjectInput](./inputs.md#createprojectinput)! |
 | `createReply`<br>[ReplyObjectType](./objects.md#replyobjecttype)! | `input`: [ReplyCreateInput](./inputs.md#replycreateinput)! |
 | `createSelfhostWorkspaceCustomerPortal`<br>`String`! | `workspaceId`: `String`! |
 | `createWorkspace`<br>[WorkspaceType](./objects.md#workspacetype)! | `init`: [Upload](./scalars.md#upload)<br>`input`: [CreateWorkspaceInput](./inputs.md#createworkspaceinput) |
 | `createWorkspaceAutomation`<br>[WorkspaceAutomationType](./objects.md#workspaceautomationtype)! | `input`: [CreateWorkspaceAutomationInput](./inputs.md#createworkspaceautomationinput)! |
 | `createWorkspaceEvent`<br>[CalendarEventType](./objects.md#calendareventtype)! | `input`: [CreateWorkspaceEventInput](./inputs.md#createworkspaceeventinput)!<br><br>Create a workspace-native calendar event (INV-CAL-NATIVE-03). |
-| `createWorkspaceImportUpload`<br>[WorkspaceImportUploadType](./objects.md#workspaceimportuploadtype)! | `parts`: \[[WorkspaceImportPartManifestInput](./inputs.md#workspaceimportpartmanifestinput)!\]!<br>`sourceFormat`: [WorkspaceImportSourceFormatInput](./enums.md#workspaceimportsourceformatinput)<br>`sourceHash`: `String`!<br>`sourceSizeBytes`: `Int`! |
+| `createWorkspaceImportUpload`<br>[WorkspaceImportUploadType](./objects.md#workspaceimportuploadtype)! | `parts`: \[[WorkspaceImportPartManifestInput](./inputs.md#workspaceimportpartmanifestinput)!\]!<br>`placementMode`: [WorkspaceImportPlacementModeInput](./enums.md#workspaceimportplacementmodeinput)<br>`sourceFormat`: [WorkspaceImportSourceFormatInput](./enums.md#workspaceimportsourceformatinput)<br>`sourceHash`: `String`!<br>`sourceSizeBytes`: `Int`!<br>`targetFolderId`: `String`<br>`targetMode`: [WorkspaceImportTargetModeInput](./enums.md#workspaceimporttargetmodeinput)<br>`targetWorkspaceId`: `ID` |
 | `createWorkspaceInOrganizationUnit`<br>[WorkspaceType](./objects.md#workspacetype)! | `input`: [CreateWorkspaceInOrganizationUnitInput](./inputs.md#createworkspaceinorganizationunitinput)!<br><br>Manager-scoped workspace creation inside a specific OU. Combines the workspace-creation flow with an \`owner\` link in the OU. |
 | `createWorkspaceInviteLink`<br>[WorkspaceInviteLinkType](./objects.md#workspaceinvitelinktype)! | `expireTime`: `Float`!<br>`workspaceId`: `String`! |
 | `createWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [CreateWorkspaceTagInput](./inputs.md#createworkspacetaginput)! |
@@ -103,6 +104,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `deleteDatabaseField`<br>`Boolean`! | `input`: [DeleteDatabaseFieldInput](./inputs.md#deletedatabasefieldinput)! |
 | `deleteDatabasePermanently`<br>`Boolean`! | `input`: [DatabaseLifecycleInput](./inputs.md#databaselifecycleinput)! |
 | `deleteDatabaseRow`<br>`Boolean`! | `input`: [DeleteDatabaseRowInput](./inputs.md#deletedatabaserowinput)! |
+| `deleteDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [DeleteDatabaseRowContentDocumentInput](./inputs.md#deletedatabaserowcontentdocumentinput)! |
 | `deleteDatabaseRowReminder`<br>`Boolean`! | `input`: [DeleteDatabaseRowReminderInput](./inputs.md#deletedatabaserowreminderinput)! |
 | `deleteDatabaseRowTemplate`<br>`Boolean`! | `input`: [DeleteDatabaseRowTemplateInput](./inputs.md#deletedatabaserowtemplateinput)! |
 | `deleteDatabaseView`<br>`Boolean`! | `input`: [DeleteDatabaseViewInput](./inputs.md#deletedatabaseviewinput)! |
@@ -110,8 +112,10 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `deleteDocumentVersion`<br>`Boolean`! | `id`: `ID`!<br><br>Delete a non-pinned named document version. |
 | `deleteDocumentsPermanently`<br>[DeleteDocumentsPermanentlyPayload](./objects.md#deletedocumentspermanentlypayload)! | `input`: [DeleteDocumentsPermanentlyInput](./inputs.md#deletedocumentspermanentlyinput)! |
 | `deleteEventTag`<br>`Boolean`! | `tagId`: `String`!<br>`workspaceId`: `String`!<br><br>Delete a workspace event tag (events lose their tag via FK SET NULL). |
+| `deleteFolder`<br>[DeleteFolderResult](./objects.md#deletefolderresult)! | `folderId`: `String`!<br>`workspaceId`: `String`! |
 | `deleteGitSyncProfile`<br>`Boolean`! | `profileId`: `String`!<br><br>Delete a Git Sync profile. Cascades to all bindings, runs, conflicts, credentials, and baselines. Requires workspace admin/owner permission. |
 | `deleteGitSyncSshHostKey`<br>`Boolean`! | `host`: `String`!<br>`keyType`: `String`!<br>`port`: `Int`!<br><br>Admin-only: delete a persisted Git-Sync SSH host key pin. |
+| `deleteOverviewDocument`<br>[DeleteOverviewDocumentResult](./objects.md#deleteoverviewdocumentresult)! | `folderId`: `String`<br>`workspaceId`: `String`! |
 | `deleteReply`<br>`Boolean`! | `id`: `String`! |
 | `deleteWorkspace`<br>`Boolean`! | `id`: `String`! |
 | `deleteWorkspaceEvent`<br>`Boolean`! | `eventId`: `String`!<br>`instanceStart`: [DateTime](./scalars.md#datetime)<br>`scope`: [NativeEventScope](./enums.md#nativeeventscope)!<br>`workspaceId`: `String`!<br><br>Delete a workspace-native calendar event (INV-CAL-NATIVE-02). |
@@ -156,6 +160,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `previewDatabaseJsonImport`<br>[DatabaseJsonPreview](./objects.md#databasejsonpreview)! | `file`: [Upload](./scalars.md#upload)!<br>`input`: [PreviewDatabaseJsonImportInput](./inputs.md#previewdatabasejsonimportinput)! |
 | `previewDatabaseNotionImport`<br>[DatabaseJsonPreview](./objects.md#databasejsonpreview)! | `file`: [Upload](./scalars.md#upload)!<br>`input`: [PreviewDatabaseJsonImportInput](./inputs.md#previewdatabasejsonimportinput)! |
 | `previewWorkspaceImport`<br>[WorkspaceImportType](./objects.md#workspaceimporttype)! | `workspaceImportId`: `ID`! |
+| `promoteDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [PromoteDatabaseRowContentDocumentInput](./inputs.md#promotedatabaserowcontentdocumentinput)! |
 | `publishDoc`<br>[DocType](./objects.md#doctype)! | `docId`: `String`!<br>`mode`: [PublicDocMode](./enums.md#publicdocmode)<br>`workspaceId`: `String`! |
 | `queueWorkspaceEmbedding`<br>`Boolean`! | `docId`: \[`String`!\]!<br>`workspaceId`: `String`! |
 | `readAllNotifications`<br>`Boolean`! |  |
@@ -218,6 +223,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `setDatabaseRowReminder`<br>[DatabaseRowReminder](./objects.md#databaserowreminder)! | `input`: [SetDatabaseRowReminderInput](./inputs.md#setdatabaserowreminderinput)! |
 | `setDocumentMetadata`<br>[SetDocumentMetadataPayload](./objects.md#setdocumentmetadatapayload)! | `docId`: `ID`!<br>`input`: [SetDocumentMetadataInput](./inputs.md#setdocumentmetadatainput)!<br>`workspaceId`: `ID`! |
 | `setDocumentWorkspaceTags`<br>\[`ID`!\]! | `input`: [SetDocumentWorkspaceTagsInput](./inputs.md#setdocumentworkspacetagsinput)! |
+| `setOverviewPublication`<br>[WorkspaceOverviewMutationResult](./objects.md#workspaceoverviewmutationresult)! | `folderId`: `String`<br>`published`: `Boolean`!<br>`workspaceId`: `String`! |
 | `setPersonalWorkspaceTheme`<br>[PersonalWorkspaceThemeSelectionType](./objects.md#personalworkspacethemeselectiontype)! | `input`: [SetPersonalWorkspaceThemeInput](./inputs.md#setpersonalworkspacethemeinput)!<br><br>Select an existing server-owned theme for the canonical personal workspace. |
 | `skipTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [SkipTaskRecurrenceInput](./inputs.md#skiptaskrecurrenceinput)! |
 | `startDocumentReview`<br>[DocumentReview](./objects.md#documentreview)! | `input`: [StartDocumentReviewInput](./inputs.md#startdocumentreviewinput)! |

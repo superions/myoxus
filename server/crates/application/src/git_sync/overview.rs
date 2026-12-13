@@ -158,7 +158,16 @@ pub fn plan_git_overview_paths(
     if !root.is_empty() {
       parts.push(root.clone());
     }
-    parts.extend(folder.path.iter().map(|name| title_to_slug(name)));
+    if let Some(repo_dir) = folder
+      .repo_dir
+      .as_deref()
+      .map(|dir| dir.trim().trim_matches('/'))
+      .filter(|dir| !dir.is_empty())
+    {
+      parts.push(repo_dir.to_string());
+    } else {
+      parts.extend(folder.path.iter().map(|name| title_to_slug(name)));
+    }
     let old = previous
       .and_then(|manifest| {
         manifest
@@ -377,6 +386,27 @@ pub fn occupy_git_export_files(
   observed: &BTreeMap<String, Vec<u8>>,
   previous: Option<&GitSyncManifest>,
 ) -> Result<(), String> {
+  occupy_git_export_files_with_bindings(
+    workspace_id,
+    document_ids,
+    occupied,
+    observed,
+    previous,
+    &BTreeSet::new(),
+  )
+}
+
+/// Variant of [`occupy_git_export_files`] that also recognizes active bound
+/// non-Markdown document paths (`.docx`, `.odt`, `.pptx`, `binary_document`) as
+/// owned even when no prior manifest exists (e.g. after `GitToMyoxus` runs).
+pub fn occupy_git_export_files_with_bindings(
+  workspace_id: Uuid,
+  document_ids: &BTreeSet<Uuid>,
+  occupied: &mut BTreeMap<String, String>,
+  observed: &BTreeMap<String, Vec<u8>>,
+  previous: Option<&GitSyncManifest>,
+  bound_non_markdown_paths: &BTreeSet<String>,
+) -> Result<(), String> {
   let derived = classify_git_overview_paths(
     workspace_id,
     previous,
@@ -387,14 +417,22 @@ pub fn occupy_git_export_files(
     if is_git_sync_control_path(path) || derived.contains(path) || occupied.contains_key(path) {
       continue;
     }
-    let owned = std::str::from_utf8(bytes)
+    let owned_markdown = std::str::from_utf8(bytes)
       .ok()
       .and_then(|text| {
         let (yaml, _) = super::export::split_markdown_file(text);
         yaml.and_then(|yaml| super::export::ExportFrontmatter::from_yaml(&yaml))
       })
       .is_some_and(|header| header.workspace_id == workspace_id && document_ids.contains(&header.doc_id));
-    if !owned {
+    let owned_non_markdown = bound_non_markdown_paths.contains(path)
+      || previous.is_some_and(|manifest| {
+        manifest.workspace_id == workspace_id
+          && manifest
+            .documents
+            .iter()
+            .any(|doc| doc.repo_path == *path && document_ids.contains(&doc.doc_id))
+      });
+    if !owned_markdown && !owned_non_markdown {
       occupied.insert(path.clone(), "existing output".into());
     }
   }

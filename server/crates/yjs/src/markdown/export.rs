@@ -3,7 +3,8 @@
 
 use super::super::*;
 use super::{
-  MarkdownDiagnostic, MarkdownDiagnosticCode, MarkdownDocumentReference, MarkdownResolvedReference, YjsExtractResult,
+  MarkdownDiagnostic, MarkdownDiagnosticCode, MarkdownDocumentReference, MarkdownFootnotePolicy,
+  MarkdownResolvedReference, YjsExtractResult,
 };
 
 // ─── Attributed text projection ──────────────────────────────────────────────
@@ -101,6 +102,7 @@ fn extract_text_with_formatting<T: ReadTxn>(
   txn: &T,
   escape_markdown_literals: bool,
   normalized_highlights: &mut usize,
+  demoted_local_footnotes: Option<&std::collections::HashSet<String>>,
 ) -> String {
   let diffs = logical_text_diffs(text_ref, txn);
   let mut formatted = String::new();
@@ -119,9 +121,18 @@ fn extract_text_with_formatting<T: ReadTxn>(
     if escape_markdown_literals && let Some(footnote) = attrs.and_then(|attrs| attrs.get("footnote")) {
       let footnote = yjs_any_to_json(footnote);
       if let Some(label) = footnote["label"].as_str() {
+        let demoted = demoted_local_footnotes.is_some_and(|set| {
+          footnote["definitionId"]
+            .as_str()
+            .is_some_and(|definition_id| set.contains(definition_id))
+        });
         // Adjacent identical native markers can coalesce into one Yjs diff.
         for _ in chunk_text.chars() {
-          formatted.push_str(&format!("[^{}]", escape_markdown_label(label)));
+          if demoted {
+            formatted.push_str(&format!(" *(Note {})*", escape_markdown_literal_text(label)));
+          } else {
+            formatted.push_str(&format!("[^{}]", escape_markdown_label(label)));
+          }
         }
       }
       continue;
@@ -251,12 +262,16 @@ fn extract_text_with_formatting<T: ReadTxn>(
 }
 
 pub(crate) fn extract_formatted_text<T: ReadTxn>(text_ref: &yrs::TextRef, txn: &T) -> String {
-  extract_text_with_formatting(text_ref, txn, false, &mut 0)
+  extract_text_with_formatting(text_ref, txn, false, &mut 0, None)
 }
 
-fn extract_markdown_text_with_normalizations<T: ReadTxn>(text_ref: &yrs::TextRef, txn: &T) -> (String, usize) {
+fn extract_markdown_text_with_normalizations<T: ReadTxn>(
+  text_ref: &yrs::TextRef,
+  txn: &T,
+  demoted_local_footnotes: Option<&std::collections::HashSet<String>>,
+) -> (String, usize) {
   let mut normalized_highlights = 0;
-  let markdown = extract_text_with_formatting(text_ref, txn, true, &mut normalized_highlights);
+  let markdown = extract_text_with_formatting(text_ref, txn, true, &mut normalized_highlights, demoted_local_footnotes);
   (markdown, normalized_highlights)
 }
 
@@ -298,7 +313,7 @@ fn extract_markdown_text_with_references<T: ReadTxn>(
   resolve_reference: &dyn Fn(&MarkdownDocumentReference) -> Option<MarkdownResolvedReference>,
   resolve_image: &dyn Fn(&str) -> Option<String>,
 ) -> (String, usize, usize, usize, usize) {
-  extract_text_with_references(text_ref, txn, resolve_reference, resolve_image, false)
+  extract_text_with_references(text_ref, txn, resolve_reference, resolve_image, false, None)
 }
 
 /// Emit admitted inline HTML from native attributes, never formatted Markdown.
@@ -351,6 +366,7 @@ fn extract_text_with_references<T: ReadTxn>(
   resolve_reference: &dyn Fn(&MarkdownDocumentReference) -> Option<MarkdownResolvedReference>,
   resolve_image: &dyn Fn(&str) -> Option<String>,
   html: bool,
+  demoted_local_footnotes: Option<&std::collections::HashSet<String>>,
 ) -> (String, usize, usize, usize, usize) {
   let mut markdown = String::new();
   let mut unresolved = 0;
@@ -388,7 +404,8 @@ fn extract_text_with_references<T: ReadTxn>(
         markdown.push_str(&formatted);
         unsupported += skipped;
       } else {
-        let (formatted, normalized) = extract_markdown_text_with_normalizations(&text, &temporary.transact());
+        let (formatted, normalized) =
+          extract_markdown_text_with_normalizations(&text, &temporary.transact(), demoted_local_footnotes);
         markdown.push_str(&formatted);
         normalized_highlights += normalized;
       }
@@ -651,9 +668,14 @@ pub fn extract_text_from_yjs_with_references(
   image_allowed: &dyn Fn(&str) -> bool,
   resolve_reference: &dyn Fn(&MarkdownDocumentReference) -> Option<MarkdownResolvedReference>,
 ) -> Result<YjsExtractResult, String> {
-  extract_text_from_yjs_with_references_and_images(data, image_allowed, resolve_reference, &|source| {
-    Some(source.to_string())
-  })
+  extract_text_from_yjs_with_options(
+    data,
+    image_allowed,
+    resolve_reference,
+    &|source| Some(source.to_string()),
+    None,
+    MarkdownFootnotePolicy::Standard,
+  )
 }
 
 /// Extract Markdown while resolving native blocks and attributed inline image
@@ -665,6 +687,38 @@ pub fn extract_text_from_yjs_with_references_and_images(
   image_allowed: &dyn Fn(&str) -> bool,
   resolve_reference: &dyn Fn(&MarkdownDocumentReference) -> Option<MarkdownResolvedReference>,
   resolve_image: &dyn Fn(&str) -> Option<String>,
+) -> Result<YjsExtractResult, String> {
+  extract_text_from_yjs_with_options(
+    data,
+    image_allowed,
+    resolve_reference,
+    resolve_image,
+    None,
+    MarkdownFootnotePolicy::Standard,
+  )
+}
+
+/// Extract Markdown with explicit reference, image, optional attachment, and
+/// footnote export policies.
+///
+/// When `resolve_attachment` is `None`, non-citation `myoxus:attachment` blocks
+/// are omitted with `UnsupportedNativeContent` so callers without an asset
+/// publication target never leak raw workspace blob keys. When `Some`, resolved
+/// targets serialize as `[label](path "myoxus-attachment")` and missing targets
+/// report `MissingNativeSource`.
+///
+/// Under [`MarkdownFootnotePolicy::Okf`], native citations serialize as
+/// human-readable `[^id]: <title>` definitions (never raw Virgultum JSON) and
+/// non-source local footnotes are demoted to inline note markers plus
+/// blockquote notes so OKF v0.3 bundles never emit `W108`.
+#[instrument(skip(data, image_allowed, resolve_reference, resolve_image, resolve_attachment))]
+pub fn extract_text_from_yjs_with_options(
+  data: &[u8],
+  image_allowed: &dyn Fn(&str) -> bool,
+  resolve_reference: &dyn Fn(&MarkdownDocumentReference) -> Option<MarkdownResolvedReference>,
+  resolve_image: &dyn Fn(&str) -> Option<String>,
+  resolve_attachment: Option<&dyn Fn(&str) -> Option<String>>,
+  footnote_policy: MarkdownFootnotePolicy,
 ) -> Result<YjsExtractResult, String> {
   if data.is_empty() {
     return Ok(YjsExtractResult {
@@ -857,6 +911,7 @@ pub fn extract_text_from_yjs_with_references_and_images(
     normalized_highlights: &mut usize,
     missing_image_sources: &mut usize,
     html: bool,
+    demoted_local_footnotes: Option<&std::collections::HashSet<String>>,
   ) -> Option<String> {
     match value {
       yrs::Out::Any(yrs::Any::String(s)) => Some(if html {
@@ -867,8 +922,14 @@ pub fn extract_text_from_yjs_with_references_and_images(
       yrs::Out::Any(yrs::Any::Number(n)) => Some(n.to_string()),
       yrs::Out::Any(yrs::Any::BigInt(n)) => Some(n.to_string()),
       yrs::Out::YText(text) => {
-        let (markdown, count, skipped, normalized, missing_sources) =
-          extract_text_with_references(text, txn, resolve_reference, resolve_image, html);
+        let (markdown, count, skipped, normalized, missing_sources) = extract_text_with_references(
+          text,
+          txn,
+          resolve_reference,
+          resolve_image,
+          html,
+          demoted_local_footnotes,
+        );
         *unresolved += count;
         *unsupported += skipped;
         *normalized_highlights += normalized;
@@ -889,6 +950,7 @@ pub fn extract_text_from_yjs_with_references_and_images(
     normalized_highlights: &mut usize,
     missing_image_sources: &mut usize,
     html: bool,
+    demoted_local_footnotes: Option<&std::collections::HashSet<String>>,
   ) -> (Vec<Vec<String>>, Vec<Option<String>>) {
     let mut rows: std::collections::HashMap<String, OrderedTableEntry> = std::collections::HashMap::new();
     let mut columns: std::collections::HashMap<String, OrderedTableEntry> = std::collections::HashMap::new();
@@ -913,6 +975,7 @@ pub fn extract_text_from_yjs_with_references_and_images(
               normalized_highlights,
               missing_image_sources,
               false,
+              None,
             ) {
               entry.id = value;
             }
@@ -928,6 +991,7 @@ pub fn extract_text_from_yjs_with_references_and_images(
               normalized_highlights,
               missing_image_sources,
               false,
+              None,
             ) {
               entry.order = value;
             }
@@ -954,6 +1018,7 @@ pub fn extract_text_from_yjs_with_references_and_images(
               normalized_highlights,
               missing_image_sources,
               false,
+              None,
             ) {
               entry.id = value;
             }
@@ -969,6 +1034,7 @@ pub fn extract_text_from_yjs_with_references_and_images(
               normalized_highlights,
               missing_image_sources,
               false,
+              None,
             ) {
               entry.order = value;
             }
@@ -984,6 +1050,7 @@ pub fn extract_text_from_yjs_with_references_and_images(
               normalized_highlights,
               missing_image_sources,
               false,
+              None,
             )
             .filter(|value| matches!(value.as_str(), "left" | "center" | "right"));
           }
@@ -1026,6 +1093,7 @@ pub fn extract_text_from_yjs_with_references_and_images(
                   normalized_highlights,
                   missing_image_sources,
                   html,
+                  demoted_local_footnotes,
                 )
               })
               .unwrap_or_default()
@@ -1157,6 +1225,60 @@ pub fn extract_text_from_yjs_with_references_and_images(
     }
   }
 
+  // Under OKF footnote policy, identify non-source local footnote definitions
+  // (those whose rendered children do not contain exactly one link) before
+  // formatting inline text so both their inline markers and definition blocks
+  // are demoted consistently without triggering OKF W108.
+  let demoted_local_footnotes = if footnote_policy == MarkdownFootnotePolicy::Okf {
+    let mut demoted = std::collections::HashSet::new();
+    for (key, value) in blocks_map.iter(&txn) {
+      if opaque_descendants.contains(key) || reachable.as_ref().is_some_and(|ids| !ids.contains(key)) {
+        continue;
+      }
+      let yrs::Out::YMap(block_map) = value else { continue };
+      if get_block_string(&block_map, &txn, "flavour")
+        .is_none_or(|flavour| resolve_flavour(&flavour) != "myoxus:footnote-definition")
+      {
+        continue;
+      }
+      let mut link_count = 0usize;
+      let mut pending: Vec<(String, usize)> = block_children(&block_map, &txn)
+        .into_iter()
+        .map(|child| (child, 0usize))
+        .collect();
+      let mut seen = std::collections::HashSet::new();
+      while let Some((child_id, depth)) = pending.pop() {
+        if depth > super::MAX_BLOCK_DEPTH || !seen.insert(child_id.clone()) {
+          continue;
+        }
+        let Some(yrs::Out::YMap(child_map)) = blocks_map.get(&txn, &child_id) else {
+          continue;
+        };
+        let child_flavour = get_block_string(&child_map, &txn, "flavour").unwrap_or_default();
+        let canonical = resolve_flavour(&child_flavour);
+        if canonical != "myoxus:code"
+          && let Some(yrs::Out::YText(text)) = child_map.get(&txn, "prop:text").or_else(|| child_map.get(&txn, "text"))
+        {
+          let (rendered, _, _, _, _) =
+            extract_text_with_references(&text, &txn, resolve_reference, resolve_image, false, None);
+          link_count += pulldown_cmark::Parser::new(&rendered)
+            .filter(|event| matches!(event, pulldown_cmark::Event::Start(pulldown_cmark::Tag::Link { .. })))
+            .count();
+        }
+        for nested in block_children(&child_map, &txn) {
+          pending.push((nested, depth + 1));
+        }
+      }
+      if link_count != 1 {
+        demoted.insert(key.to_string());
+      }
+    }
+    Some(demoted)
+  } else {
+    None
+  };
+  let demoted_ref = demoted_local_footnotes.as_ref();
+
   for (key, value) in blocks_map.iter(&txn) {
     if opaque_descendants.contains(key) {
       continue;
@@ -1264,6 +1386,7 @@ pub fn extract_text_from_yjs_with_references_and_images(
                 resolve_reference,
                 resolve_image,
                 html_table_cells.contains(key),
+                demoted_ref,
               );
               unresolved_references += count;
               unsupported_native_content += skipped;
@@ -1305,6 +1428,11 @@ pub fn extract_text_from_yjs_with_references_and_images(
         .unwrap_or_default();
       let image_caption = get_prop_string(&block_map, &txn, "caption").unwrap_or_default();
 
+      // Attachment properties (non-citation `myoxus:attachment` blocks)
+      let attachment_source = get_prop_string(&block_map, &txn, "sourceId").unwrap_or_default();
+      let attachment_name = get_prop_string(&block_map, &txn, "name").unwrap_or_default();
+      let attachment_is_citation = get_prop_string(&block_map, &txn, "style").as_deref() == Some("citation");
+
       // Latex property
       let latex = get_prop_string(&block_map, &txn, "latex").unwrap_or_default();
       if canonical_flavour == "myoxus:latex"
@@ -1340,6 +1468,7 @@ pub fn extract_text_from_yjs_with_references_and_images(
           &mut normalized_highlights,
           &mut missing_native_sources,
           table_header_rows != Some(1),
+          demoted_ref,
         )
       } else {
         (Vec::new(), Vec::new())
@@ -1444,6 +1573,9 @@ pub fn extract_text_from_yjs_with_references_and_images(
           bookmark_title,
           image_source,
           image_caption,
+          attachment_source,
+          attachment_name,
+          attachment_is_citation,
           latex,
           mermaid_source,
           diagram_title,
@@ -1690,11 +1822,13 @@ pub fn extract_text_from_yjs_with_references_and_images(
     visited: &'a mut std::collections::HashSet<String>,
     image_allowed: &'a dyn Fn(&str) -> bool,
     resolve_image: &'a dyn Fn(&str) -> Option<String>,
+    resolve_attachment: Option<&'a dyn Fn(&str) -> Option<String>>,
     omitted_native_metadata: &'a mut usize,
     missing_native_sources: &'a mut usize,
     unsupported_native_content: &'a mut usize,
     missing_child_blocks: &'a mut usize,
     local_citations: &'a mut Vec<(String, serde_json::Value)>,
+    demoted_local_footnotes: Option<&'a std::collections::HashSet<String>>,
   }
 
   fn push_html_table(
@@ -1828,6 +1962,21 @@ pub fn extract_text_from_yjs_with_references_and_images(
             block.footnote_label.clone().unwrap_or_default(),
             serde_json::json!({"type":"url", "url":links[0]}),
           ));
+        }
+
+        if ctx.demoted_local_footnotes.is_some_and(|set| set.contains(id)) {
+          let label = escape_markdown_literal_text(block.footnote_label.as_deref().unwrap_or_default());
+          let first = body.first().map(String::as_str).unwrap_or_default();
+          ctx.lines.push(format!("{prefix}> **Note ({label}):** {first}"));
+          for line in body.iter().skip(1) {
+            ctx.lines.push(if line.is_empty() {
+              format!("{prefix}>")
+            } else {
+              format!("{prefix}> {line}")
+            });
+          }
+          ctx.lines.push(String::new());
+          return;
         }
 
         ctx.lines.push(format!(
@@ -1990,6 +2139,41 @@ pub fn extract_text_from_yjs_with_references_and_images(
           ));
           ctx.lines.push(String::new());
         }
+      }
+      "myoxus:attachment" => {
+        if block.attachment_is_citation {
+          *ctx.partial = true;
+          *ctx.unsupported_native_content += 1;
+          return;
+        }
+        let Some(resolve_attachment) = ctx.resolve_attachment else {
+          *ctx.partial = true;
+          *ctx.unsupported_native_content += 1;
+          return;
+        };
+        let normalized_source = block.attachment_source.trim().trim_start_matches('/');
+        if normalized_source.is_empty() {
+          *ctx.partial = true;
+          *ctx.missing_native_sources += 1;
+          return;
+        }
+        let Some(attachment_source) = resolve_attachment(normalized_source) else {
+          *ctx.partial = true;
+          *ctx.missing_native_sources += 1;
+          return;
+        };
+        let raw_label = if block.attachment_name.trim().is_empty() {
+          attachment_source.rsplit('/').next().unwrap_or(&attachment_source)
+        } else {
+          block.attachment_name.trim()
+        };
+        let clean_label = raw_label.replace(['\r', '\n'], " ");
+        ctx.lines.push(format!(
+          "{prefix}[{}]({} \"myoxus-attachment\")",
+          escape_markdown_literal_text(&clean_label),
+          escape_markdown_destination(&attachment_source)
+        ));
+        ctx.lines.push(String::new());
       }
       "myoxus:latex" => {
         if !block.latex.is_empty() {
@@ -2291,11 +2475,13 @@ pub fn extract_text_from_yjs_with_references_and_images(
     visited: &mut visited,
     image_allowed,
     resolve_image,
+    resolve_attachment,
     omitted_native_metadata: &mut omitted_native_metadata,
     missing_native_sources: &mut missing_native_sources,
     unsupported_native_content: &mut unsupported_native_content,
     missing_child_blocks: &mut missing_child_blocks,
     local_citations: &mut local_citations,
+    demoted_local_footnotes: demoted_ref,
   };
   if let Some(root) = root_id {
     render_block(&root, 0, "", &mut render_ctx);
@@ -2324,24 +2510,33 @@ pub fn extract_text_from_yjs_with_references_and_images(
 
   let citations = citation_definitions.values().cloned().chain(local_citations).collect();
   for (_, (label, mut reference)) in citation_definitions {
-    // Match the deployed client writer's encodeURIComponent escaping exactly.
-    for key in ["url", "favicon"] {
-      if let Some(source) = reference[key].as_str() {
-        let mut encoded = String::new();
-        for byte in source.bytes() {
-          if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
-            encoded.push(char::from(byte));
-          } else {
-            use std::fmt::Write;
-            write!(&mut encoded, "%{byte:02X}").expect("writing to a string cannot fail");
+    match footnote_policy {
+      MarkdownFootnotePolicy::Standard => {
+        // Match the deployed client writer's encodeURIComponent escaping exactly.
+        for key in ["url", "favicon"] {
+          if let Some(source) = reference[key].as_str() {
+            let mut encoded = String::new();
+            for byte in source.bytes() {
+              if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+                encoded.push(char::from(byte));
+              } else {
+                use std::fmt::Write;
+                write!(&mut encoded, "%{byte:02X}").expect("writing to a string cannot fail");
+              }
+            }
+            reference[key] = encoded.into();
           }
         }
-        reference[key] = encoded.into();
+        let body = serde_json::to_string(&reference).map_err(|_| format!("Invalid citation definition: {label}"))?;
+        lines.push(format!("[^{}]: {body}", escape_markdown_label(&label)));
+        lines.push(String::new());
+      }
+      MarkdownFootnotePolicy::Okf => {
+        let display = citation_display_title(&label, &reference);
+        lines.push(format!("[^{}]: {display}", escape_markdown_label(&label)));
+        lines.push(String::new());
       }
     }
-    let body = serde_json::to_string(&reference).map_err(|_| format!("Invalid citation definition: {label}"))?;
-    lines.push(format!("[^{}]: {body}", escape_markdown_label(&label)));
-    lines.push(String::new());
   }
   // Remove trailing empty lines
   while lines.last().map(|l: &String| l.is_empty()).unwrap_or(false) {
@@ -2439,6 +2634,13 @@ struct BlockInfo {
   image_source: String,
   /// For image blocks: caption
   image_caption: String,
+  /// For attachment blocks: sourceId
+  attachment_source: String,
+  /// For attachment blocks: visible filename (`prop:name`)
+  attachment_name: String,
+  /// True when `prop:style == "citation"` (malformed citations without
+  /// `footnoteIdentifier` must not serialize as standalone inline attachments).
+  attachment_is_citation: bool,
   /// For latex blocks: the formula
   latex: String,
   /// Native Mermaid source, stored as rich text by the editor.
@@ -2462,4 +2664,27 @@ struct BlockInfo {
   toc_max_level: u8,
   /// Whether a `myoxus:note` is visible in Page reading order (not hidden, not `edgeless` only).
   note_readable: bool,
+}
+
+/// Produce a single-line human-readable display label for a native citation
+/// under [`MarkdownFootnotePolicy::Okf`], never emitting raw Virgultum JSON.
+fn citation_display_title(label: &str, reference: &serde_json::Value) -> String {
+  let candidate = ["title", "fileName", "url", "docId"]
+    .into_iter()
+    .find_map(|key| {
+      reference
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    })
+    .unwrap_or(label);
+  let flattened: String = candidate.split_whitespace().collect::<Vec<_>>().join(" ");
+  if flattened.is_empty() {
+    escape_markdown_literal_text(label)
+  } else if flattened.starts_with('{') && flattened.contains("\"type\"") {
+    escape_markdown_literal_text(&flattened)
+  } else {
+    flattened
+  }
 }

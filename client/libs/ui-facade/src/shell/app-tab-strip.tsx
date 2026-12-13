@@ -8,7 +8,7 @@ import {
   type ButtonHTMLAttributes,
   type Ref,
   type CSSProperties,
-  useEffect,
+  useLayoutEffect,
   useRef,
 } from "react";
 import { joinClassName } from "../helpers/class-name";
@@ -25,7 +25,8 @@ import { type IconButtonProps, IconButton } from "../button";
 // Electron exposes no theme token for macOS traffic-light hit targets. Keep the
 // native window chrome reserve isolated here instead of leaking it into product
 // layout code.
-const MACOS_TRAFFIC_LIGHT_INLINE_RESERVE = "70px";
+const MACOS_TRAFFIC_LIGHT_INLINE_RESERVE =
+  "var(--myoxus-traffic-light-reserve, 70px)";
 
 const APP_TAB_STRIP_CLASS_NAMES = {
   root: "myoxus-app-tab-strip",
@@ -96,17 +97,14 @@ export const AppWindowControlButton = forwardRef<
 });
 
 function appTabStripMaxInlineSize(viewCount: number, pinned: boolean): string {
-  const splitViewInlineSize = repeatCssLength(
-    `calc(calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm)) + calc(var(--mantine-spacing-2xs) + var(--mantine-spacing-xs)))`,
-    viewCount,
+  const unit = "calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm))";
+  const panes = repeatCssLength(
+    unit,
+    pinned ? viewCount : Math.max(5, viewCount * 3),
   );
-  const minimumInlineSize = pinned
-    ? "var(--mantine-spacing-2xl)"
-    : repeatCssLength(
-        "calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm))",
-        5,
-      );
-  return `max(${splitViewInlineSize}, ${minimumInlineSize})`;
+  if (viewCount <= 1) return panes;
+  // Separators must not consume the icon or the pane's text allowance.
+  return `calc(${panes} + ${repeatCssLength("var(--mantine-spacing-2xs)", viewCount - 1)})`;
 }
 
 export const AppTabStripRoot = forwardRef(function AppTabStripRoot(
@@ -189,6 +187,7 @@ export const AppTabStripList = forwardRef(function AppTabStripList(
   }: PropsWithChildren<HTMLAttributes<HTMLDivElement>>,
   ref: Ref<HTMLDivElement>,
 ) {
+  const viewport = useRef<HTMLDivElement>(null);
   return (
     <ScrollArea
       {...props}
@@ -198,7 +197,19 @@ export const AppTabStripList = forwardRef(function AppTabStripList(
       flex="0 1 auto"
       h="100%"
       miw={0}
+      viewportRef={viewport}
+      onDragOver={(event) => {
+        const node = viewport.current;
+        if (!node || node.scrollWidth <= node.clientWidth) return;
+        const bounds = node.getBoundingClientRect();
+        // One strip-height at either end is the drag-scroll zone. Native
+        // dragover repeats while stationary and stops on drop or cancellation.
+        const step = Math.min(bounds.height, bounds.width / 3);
+        if (event.clientX < bounds.left + step) node.scrollLeft -= step;
+        else if (event.clientX > bounds.right - step) node.scrollLeft += step;
+      }}
       scrollbars="x"
+      scrollbarSize="var(--mantine-spacing-sm)"
       type="auto"
       styles={{ content: { height: "100%" } }}
     >
@@ -270,21 +281,45 @@ export function AppTabStripTab({
   }
 >) {
   const tabRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const tab = tabRef.current;
     if (!active || !tab) return;
-    const reveal = () =>
-      tab.scrollIntoView({ block: "nearest", inline: "nearest" });
-    reveal();
-
-    // Sidebar transitions and native window resizing change the rail without
-    // changing tab selection. Observe its geometry to keep the whole active
-    // tab, including the close control and insertion gutter, in view.
     const rail = tab.closest('[data-myoxus-ui-role="app-tab-strip-list"]');
-    if (!rail) return;
-    const observer = new ResizeObserver(reveal);
-    observer.observe(rail);
-    return () => observer.disconnect();
+    const slots = tab.parentElement?.parentElement;
+    if (!rail || !slots) return;
+
+    // Reordering siblings can move the selection without resizing the rail.
+    // Leave deliberate scrolling alone until the layout or selection changes.
+    const reveal = () => {
+      const selected = tab.querySelector<HTMLElement>(
+        '[data-myoxus-ui-role="app-tab-strip-view-button"][data-active="true"]',
+      );
+      const target =
+        selected && tab.offsetWidth > rail.clientWidth ? selected : tab;
+      target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    const resize = new ResizeObserver(reveal);
+    const observeLayout = () => {
+      resize.disconnect();
+      resize.observe(rail);
+      for (const slot of slots.children) resize.observe(slot);
+    };
+    observeLayout();
+    reveal();
+    const changes = new MutationObserver((records) => {
+      if (records.some((record) => record.target === slots)) observeLayout();
+      reveal();
+    });
+    changes.observe(slots, { childList: true });
+    changes.observe(tab, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-active"],
+    });
+    return () => {
+      changes.disconnect();
+      resize.disconnect();
+    };
   }, [active, pinned, viewCount]);
 
   return (

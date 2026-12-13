@@ -60,18 +60,31 @@ impl PartialBatch {
   }
 }
 
-#[instrument(skip_all, fields(profile_id = %profile_id, run_id = %run_id, limit = max_items))]
-#[allow(clippy::too_many_arguments)]
+/// Typed input for claiming or starting a partial-sync document batch.
+pub struct PartialBatchRequest<'a> {
+  pub profile_id: Uuid,
+  pub direction: SyncDirection,
+  pub run_id: Uuid,
+  pub max_items: usize,
+  pub workspace_watermark: Option<DateTime<Utc>>,
+  pub git_commit_oid: Option<String>,
+  pub planned_actions: &'a [SyncAction],
+}
+
+#[instrument(skip_all, fields(profile_id = %request.profile_id, run_id = %request.run_id, limit = request.max_items))]
 pub async fn prepare_partial_batch(
   store: &SqlxGitSyncStore,
-  profile_id: Uuid,
-  direction: SyncDirection,
-  run_id: Uuid,
-  max_items: usize,
-  workspace_watermark: Option<DateTime<Utc>>,
-  git_commit_oid: Option<String>,
-  planned_actions: &[SyncAction],
+  request: PartialBatchRequest<'_>,
 ) -> Result<PartialBatch, SyncError> {
+  let PartialBatchRequest {
+    profile_id,
+    direction,
+    run_id,
+    max_items,
+    workspace_watermark,
+    git_commit_oid,
+    planned_actions,
+  } = request;
   let limit = if max_items == 0 { usize::MAX } else { max_items };
   let new_session_id = Uuid::new_v4();
   let actionable_items = build_session_items(new_session_id, profile_id, run_id, planned_actions);
@@ -160,6 +173,7 @@ pub fn build_partial_finalization(
   run_id: Uuid,
   selected_actions: &[SyncAction],
   failed_doc_ids: &[Uuid],
+  failed_action_keys: &[PartialActionKey],
 ) -> Option<PartialItemFinalization> {
   let session = batch.session.as_ref()?;
   let item_by_key = batch
@@ -168,6 +182,7 @@ pub fn build_partial_finalization(
     .map(|item| (PartialActionKey::from_item(item), item.id))
     .collect::<HashMap<_, _>>();
   let failed_doc_ids = failed_doc_ids.iter().copied().collect::<HashSet<_>>();
+  let failed_action_keys = failed_action_keys.iter().cloned().collect::<HashSet<_>>();
   let mut completed_item_ids = Vec::new();
   let mut failed_item_ids = Vec::new();
   let mut conflicted_item_ids = Vec::new();
@@ -183,13 +198,20 @@ pub fn build_partial_finalization(
     observed.insert(item_id);
     match action.action {
       ReconcileAction::Conflict(_) | ReconcileAction::DeleteConflict(_) => conflicted_item_ids.push(item_id),
-      _ if failed_doc_ids.contains(&action.doc_id) => failed_item_ids.push(item_id),
+      _ if failed_doc_ids.contains(&action.doc_id) || failed_action_keys.contains(&key) => {
+        failed_item_ids.push(item_id);
+      }
       _ => completed_item_ids.push(item_id),
     }
   }
   for item in &batch.selected_items {
     if !observed.contains(&item.id) {
-      completed_item_ids.push(item.id);
+      let key = PartialActionKey::from_item(item);
+      if failed_action_keys.contains(&key) || item.doc_id.is_some_and(|doc_id| failed_doc_ids.contains(&doc_id)) {
+        failed_item_ids.push(item.id);
+      } else {
+        completed_item_ids.push(item.id);
+      }
     }
   }
   Some(PartialItemFinalization {
@@ -209,7 +231,10 @@ pub fn count_selected_actions(actions: &[SyncAction]) -> (i32, i32, i32, i32) {
   for action in actions {
     match action.action {
       ReconcileAction::CreateInGit | ReconcileAction::CreateInMyoxus => created += 1,
-      ReconcileAction::PushToGit | ReconcileAction::PullToMyoxus => updated += 1,
+      ReconcileAction::PushToGit
+      | ReconcileAction::PullToMyoxus
+      | ReconcileAction::MoveInMyoxus
+      | ReconcileAction::PullAndMoveInMyoxus => updated += 1,
       ReconcileAction::DeleteInGit | ReconcileAction::DeleteInMyoxus => deleted += 1,
       ReconcileAction::Conflict(_) | ReconcileAction::DeleteConflict(_) => conflicts += 1,
       _ => {}
@@ -273,6 +298,13 @@ fn item_identity(action: &SyncAction) -> Option<PartialItemIdentity> {
         Some(repo_path),
       ))
     }
+    ReconcileAction::MoveInMyoxus | ReconcileAction::PullAndMoveInMyoxus => Some((
+      PartialItemKind::Doc,
+      action.doc_id.to_string(),
+      format!("doc:{}", action.doc_id),
+      Some(action.doc_id),
+      action.repo_path.clone(),
+    )),
     _ => Some((
       PartialItemKind::Doc,
       action.doc_id.to_string(),
@@ -283,7 +315,7 @@ fn item_identity(action: &SyncAction) -> Option<PartialItemIdentity> {
   }
 }
 
-fn action_key(action: &SyncAction) -> Option<PartialActionKey> {
+pub(crate) fn action_key(action: &SyncAction) -> Option<PartialActionKey> {
   item_identity(action).map(|(kind, item_key, _sort_key, _doc_id, _repo_path)| PartialActionKey { kind, item_key })
 }
 
@@ -305,14 +337,30 @@ mod tests {
       sync_id: Uuid::new_v4(),
       action,
       repo_path: repo_path.map(str::to_string),
+      myoxus_moved: false,
+      myoxus_repo_path: None,
+      git_repo_path: repo_path.map(str::to_string),
+      baseline_repo_path: None,
+      myoxus_hash: None,
+      git_hash: None,
+      source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+      supersedes_file_binding_id: None,
     }
   }
 
   #[test]
   fn count_selected_actions_ignores_nochange_and_policy_skips() {
+    let moved_doc = Uuid::new_v4();
+    let pull_moved_doc = Uuid::new_v4();
     let actions = vec![
       action(Uuid::new_v4(), None, ReconcileAction::CreateInGit),
       action(Uuid::new_v4(), None, ReconcileAction::PushToGit),
+      action(moved_doc, Some("content/Archive/A.md"), ReconcileAction::MoveInMyoxus),
+      action(
+        pull_moved_doc,
+        Some("content/Archive/B.md"),
+        ReconcileAction::PullAndMoveInMyoxus,
+      ),
       action(Uuid::new_v4(), None, ReconcileAction::DeleteInGit),
       action(
         Uuid::new_v4(),
@@ -323,6 +371,12 @@ mod tests {
       action(Uuid::new_v4(), None, ReconcileAction::SkippedByPolicy),
     ];
 
-    assert_eq!(count_selected_actions(&actions), (1, 1, 1, 1));
+    assert_eq!(count_selected_actions(&actions), (1, 3, 1, 1));
+    let move_id = item_identity(&actions[2]).expect("MoveInMyoxus identity");
+    assert_eq!(move_id.0, PartialItemKind::Doc);
+    assert_eq!(move_id.1, moved_doc.to_string());
+    let pull_move_id = item_identity(&actions[3]).expect("PullAndMoveInMyoxus identity");
+    assert_eq!(pull_move_id.0, PartialItemKind::Doc);
+    assert_eq!(pull_move_id.1, pull_moved_doc.to_string());
   }
 }

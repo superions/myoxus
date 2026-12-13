@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1
 
 # Optional caller-supplied verified binaries context (--build-context prebuilt-binaries=...).
 # Default SERVER_BINARIES_SOURCE=server-binaries preserves standalone docker build.
@@ -128,6 +128,7 @@ COPY server/Cargo.toml server/Cargo.lock ./server/
 COPY vendor/cargo ./vendor/cargo
 COPY vendor/craft-libs ./vendor/craft-libs
 COPY vendor/deckcraft ./vendor/deckcraft
+COPY vendor/gridcraft ./vendor/gridcraft
 COPY vendor/wordcraft ./vendor/wordcraft
 COPY server/crates ./server/crates
 # Additive label defaults compile from their sole authored locale sources.
@@ -202,6 +203,7 @@ COPY server/Cargo.toml server/Cargo.lock ./server/
 COPY vendor/cargo ./vendor/cargo
 COPY vendor/craft-libs ./vendor/craft-libs
 COPY vendor/deckcraft ./vendor/deckcraft
+COPY vendor/gridcraft ./vendor/gridcraft
 COPY vendor/wordcraft ./vendor/wordcraft
 COPY server/crates ./server/crates
 

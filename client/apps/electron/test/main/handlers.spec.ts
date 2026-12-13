@@ -17,6 +17,9 @@ vi.mock("../../src/main/recording", () => ({ recordingHandlers: {} }));
 vi.mock("../../src/main/shared-storage", () => ({ sharedStorageHandlers: {} }));
 vi.mock("../../src/main/ui/handlers", () => ({ uiHandlers: {} }));
 vi.mock("../../src/main/updater", () => ({ updaterHandlers: {} }));
+vi.mock("../../src/main/windows-manager/tab-views", () => ({
+  isActiveTab: (sender: { id: number }) => sender.id === 1,
+}));
 vi.mock("../../src/main/windows-manager/popup", () => ({ popupHandlers: {} }));
 vi.mock("../../src/main/worker/handlers", () => ({ workerHandlers: {} }));
 
@@ -30,7 +33,12 @@ describe("main IPC handlers", () => {
     changeLanguage.mockResolvedValue(translationFunction);
     const { i18nHandlers } = await import("../../src/main/handlers");
 
-    const result = await i18nHandlers.changeLanguage({} as never, "de");
+    const result = await i18nHandlers.changeLanguage(
+      { sender: { id: 1 } } as never,
+      "de",
+    );
+    await i18nHandlers.changeLanguage({ sender: { id: 2 } } as never, "fr");
+    expect(changeLanguage).toHaveBeenCalledTimes(1);
 
     expect(changeLanguage).toHaveBeenCalledWith("de");
     expect(result).toBeUndefined();

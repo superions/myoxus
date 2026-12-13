@@ -20,12 +20,14 @@ export class FolderNode extends Entity<{
     id: string;
     parentId?: string | null;
     targetWorkspaceId?: string | null;
+    overviewDocId?: string | null;
   } | null>(this.store.watchNodeInfo(this.id ?? ""), null);
   type$ = this.info$.map((info) =>
     this.id === null ? "folder" : (info?.type ?? ""),
   );
   data$ = this.info$.map((info) => info?.data);
   targetWorkspaceId$ = this.info$.map((info) => info?.targetWorkspaceId);
+  overviewDocId$ = this.info$.map((info) => info?.overviewDocId ?? null);
   name$ = this.info$.map((info) => (info?.type === "folder" ? info.data : ""));
   children$ = LiveData.from<FolderNode[]>(
     // watch children if this is a folder, otherwise return empty array

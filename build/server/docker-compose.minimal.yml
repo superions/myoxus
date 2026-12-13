@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg18
     container_name: myoxus-postgres
     environment:
       POSTGRES_USER: myoxus
@@ -14,7 +14,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - myoxus-postgres-data:/var/lib/postgresql/data
+      - myoxus-postgres-data:/var/lib/postgresql
 
   valkey:
     image: valkey/valkey:9

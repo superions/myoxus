@@ -66,7 +66,7 @@ vi.mock("../../use-mutation", () => ({
 // Import after mocks
 
 import type { GitSyncTabProps } from "./index";
-import { PolicyTab } from "./policy-tab";
+import { MIME_ALLOWLIST_SUGGESTIONS, PolicyTab } from "./policy-tab";
 
 function renderWithProvider(node: ReactElement) {
   return render(<MyoxusUIProvider>{node}</MyoxusUIProvider>);
@@ -96,6 +96,9 @@ function makeProps(overrides?: Partial<GitSyncTabProps>): GitSyncTabProps {
         mime_blocklist_admin: ["application/x-executable"],
         mime_validation_mode: "strict",
         ssh_host_key_policy: "accept_new",
+        default_office_sync_mode: "convert_documents_only",
+        default_standalone_file_mode: "attachment_pages",
+        allow_workspace_file_handling_override: true,
       },
     },
     patchedAppConfig: {
@@ -108,6 +111,9 @@ function makeProps(overrides?: Partial<GitSyncTabProps>): GitSyncTabProps {
         https_certificate_policy: "strict",
         https_ca_bundle_path: "",
         allowed_hosts: [],
+        default_office_sync_mode: "convert_documents_only",
+        default_standalone_file_mode: "attachment_pages",
+        allow_workspace_file_handling_override: true,
       },
     },
     schema: null,
@@ -184,19 +190,17 @@ describe("PolicyTab — MIME Policy fields (M1-D1)", () => {
   test("renders ssh_host_key_policy as an enum field with safe options", () => {
     renderWithProvider(<PolicyTab {...makeProps()} />);
     expect(
-      screen.getByTestId("field-git_sync/ssh_host_key_policy"),
-    ).toBeTruthy();
+      screen.getByTestId("field-git_sync/ssh_host_key_policy").dataset.type,
+    ).toBe("Enum");
     const policyCall = configFieldCalls.find(
       (c) => c.field === "git_sync/ssh_host_key_policy",
     );
-    expect(policyCall).toBeTruthy();
-    expect(policyCall!.type).toBe("Enum");
-    expect(policyCall!.options).toEqual([
+    expect(policyCall?.options).toEqual([
       "accept_new",
       "strict",
       "insecure_no_verify",
     ]);
-    expect(policyCall!.labels).toEqual({
+    expect(policyCall?.labels).toEqual({
       accept_new: "Accept new and pin",
       strict: "Strict pins only",
       insecure_no_verify: "Insecure: no verification",
@@ -308,11 +312,9 @@ describe("PolicyTab — MIME Policy fields (M1-D1)", () => {
         })}
       />,
     );
-    expect(
-      screen.getByText(
-        "SSH host-key verification is disabled. Use only for short diagnostics and return to Accept new and pin or Strict afterwards.",
-      ),
-    ).toBeTruthy();
+    screen.getByText(
+      "SSH host-key verification is disabled. Use only for short diagnostics and return to Accept new and pin or Strict afterwards.",
+    );
   });
 
   test("known host key actions call server mutations and revalidate", async () => {
@@ -377,12 +379,10 @@ describe("PolicyTab — MIME Policy fields (M1-D1)", () => {
       },
     });
     renderWithProvider(<PolicyTab {...conflictProps} />);
-    expect(
-      screen.getByTestId("conflict-warning-git_sync/mime_allowlist_admin"),
-    ).toBeTruthy();
-    expect(
-      screen.getByTestId("conflict-warning-git_sync/mime_blocklist_admin"),
-    ).toBeTruthy();
+    for (const field of ["mime_allowlist_admin", "mime_blocklist_admin"]) {
+      const warning = screen.getByTestId(`conflict-warning-git_sync/${field}`);
+      expect(warning.textContent).toContain("text/plain");
+    }
   });
 
   test("wires immediate_apply enabled switch to onSaveField and scopes dirty bar to policy fields", () => {
@@ -430,6 +430,67 @@ describe("PolicyTab — MIME Policy fields (M1-D1)", () => {
       immediateApply: true,
       onSave: onSaveField,
     });
+  });
+
+  test("renders inheritable file handling defaults and override lock fields", () => {
+    renderWithProvider(<PolicyTab {...makeProps()} />);
+
+    const officeCall = configFieldCalls.find(
+      (call) => call.field === "git_sync/default_office_sync_mode",
+    );
+    expect(officeCall).toMatchObject({
+      type: "Enum",
+      options: ["convert_documents_only", "convert_all", "attachment_page"],
+      defaultValue: "convert_documents_only",
+    });
+
+    const standaloneCall = configFieldCalls.find(
+      (call) => call.field === "git_sync/default_standalone_file_mode",
+    );
+    expect(standaloneCall).toMatchObject({
+      type: "Enum",
+      options: ["attachment_pages", "documents_only", "raw_files"],
+      defaultValue: "attachment_pages",
+    });
+
+    const overrideCall = configFieldCalls.find(
+      (call) =>
+        call.field === "git_sync/allow_workspace_file_handling_override",
+    );
+    expect(overrideCall).toMatchObject({
+      type: "Boolean",
+      defaultValue: true,
+    });
+  });
+
+  test("shows shared MIME policy scope notice and Office/audio allowlist suggestions", () => {
+    renderWithProvider(<PolicyTab {...makeProps()} />);
+    const notice = screen.getByTestId("git-sync-mime-scope-notice");
+    expect(notice.textContent).toContain("workspace uploads");
+    expect(notice.textContent).toContain("Strict");
+    expect(notice.textContent).toContain("Warn");
+
+    for (const mime of [
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.oasis.opendocument.text",
+      "application/vnd.oasis.opendocument.spreadsheet",
+      "application/vnd.oasis.opendocument.presentation",
+      "application/msword",
+      "application/rtf",
+      "text/csv",
+      "application/xml",
+      "text/html",
+      "audio/mpeg",
+      "audio/wav",
+      "audio/ogg",
+      "audio/mp4",
+      "audio/flac",
+      "audio/webm",
+    ]) {
+      expect(MIME_ALLOWLIST_SUGGESTIONS).toContain(mime);
+    }
   });
 });
 

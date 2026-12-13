@@ -130,7 +130,7 @@ if (!report.metadata?.tools?.components?.some(
   component =>
     component.group === "@cyclonedx" &&
     component.name === "yarn-plugin-cyclonedx" &&
-    component.version === "3.3.2",
+    component.version === "3.4.0",
 )) {
   fail("desktop SBOM does not identify the pinned CycloneDX Yarn generator");
 }

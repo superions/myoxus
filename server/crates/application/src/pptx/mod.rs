@@ -8,20 +8,22 @@ pub use deckcraft_pptx as codec;
 pub mod export;
 pub mod import;
 pub mod media;
+pub mod preview;
 pub mod raster;
 pub mod template_bundle;
 
 pub use export::{
   CapturedPptx, ExportedPptx, PptxExportBlob, PptxExportError, PptxExportFonts, capture_export_source,
   collect_referenced_blob_keys, collect_referenced_font_families, encode_export, encode_export_with_fonts_and_limits,
-  encode_export_with_limits, resolve_export_blobs,
+  encode_export_with_limits, resolve_export_blobs, resolve_export_blobs_with_ports,
 };
 
 pub use import::{
   ImportedPptx, MAX_IMPORT_SLIDES, PptxImportError, PreparedPptx, SLIDE_FRAME_GAP_X, prepare_pptx,
-  prepare_pptx_with_fonts, publish_pptx,
+  prepare_pptx_with_fonts, prepare_pptx_with_fonts_and_visuals, publish_pptx,
 };
 pub use media::{MediaReject, PptxAsset, PreparedMedia, prepare_picture_media, safe_hyperlink_url};
+pub use preview::{PptxPreview, PptxPreviewSlide, prepare_pptx_preview, presentation_format_label};
 pub use raster::{
   DEFAULT_FALLBACK_SCALE, DEFAULT_PREVIEW_WIDTH, MAX_RASTER_HEIGHT, MAX_RASTER_PIXELS, MAX_RASTER_WIDTH, RasterError,
   RasterizedShapeWebp, RasterizedWebp, encode_deckcraft_image_to_webp, register_approved_fonts, render_layout_fit_webp,
@@ -59,6 +61,8 @@ pub(crate) fn preflight_ooxml_zip_with_limits(
       max_path_bytes: 512,
     },
   };
+  craft_odf::zip_guard::check(bytes, limits.max_entries as u64)
+    .map_err(|error| myoxus_workspace_import::ArchiveError::Limit(error.to_string()))?;
   myoxus_workspace_import::open_inspected_zip(bytes, limits).map(|_| ())
 }
 
@@ -2226,5 +2230,104 @@ mod tests {
       has_roman_num,
       "exported PPTX must retain romanUcPeriod numbering scheme"
     );
+  }
+
+  #[test]
+  fn legacy_ppt_fixture_imports_to_edgeless_and_builds_bounded_preview() {
+    let fixture = include_bytes!("../../../../../vendor/craft-libs/crates/ppt-binary/tests/fixtures/old-talk.pps");
+    let prepared = prepare_pptx(fixture, "old-talk.pps", &[]).expect("legacy .pps must import cleanly");
+    assert_eq!(prepared.title(), "old-talk");
+    assert!(prepared.slide_count() >= 1);
+
+    let deck = read_edgeless_deck(prepared.snapshot()).expect("legacy .pps snapshot must decode");
+    assert_eq!(deck.frames.len(), prepared.slide_count());
+
+    let preview = prepare_pptx_preview(fixture, "old-talk.pps", &[]).expect("legacy .pps preview must succeed");
+    assert_eq!(preview.format, "PPS");
+    assert_eq!(preview.slide_count, prepared.slide_count());
+    assert!(!preview.slides.is_empty());
+    assert!(
+      preview.slides[0]
+        .thumbnail_data_uri
+        .as_deref()
+        .is_some_and(|uri| uri.starts_with("data:image/webp;base64,")),
+      "preview slide must carry a base64 WebP thumbnail"
+    );
+  }
+
+  #[test]
+  fn vector_svg_picture_imports_as_sanitized_svg_and_exports_with_paired_svg_blip() {
+    let mut pres = Presentation::default();
+    pres.props.title = "Vector Deck".into();
+    let svg_raw = br##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80"><rect x="4" y="4" width="112" height="72" rx="8" fill="#2563eb"/><script>alert(1)</script></svg>"##;
+    let png_raw = make_rgba_png(40, 30);
+    let png_id = pres.add_media("fallback.png", "image/png", png_raw).expect("add png");
+    let svg_id = pres
+      .add_media("diagram.svg", "image/svg+xml", svg_raw.to_vec())
+      .expect("add svg");
+    {
+      let slide = Arc::make_mut(&mut pres.slides[0]);
+      slide.shapes.clear();
+      slide.shapes.push(Shape {
+        id: ShapeId(42),
+        name: "Vector Diagram".into(),
+        xfrm: Some(Xfrm::new(80.0, 80.0, 240.0, 160.0)),
+        kind: ShapeKind::Picture {
+          fill: PictureFill {
+            media: png_id,
+            svg: Some(svg_id),
+            ..Default::default()
+          },
+        },
+        descr: "Crisp Vector".into(),
+        ..Default::default()
+      });
+    }
+    let pptx_bytes = deckcraft_pptx::export(&pres).expect("export pptx with paired svgBlip");
+    let imported = prepare_pptx(&pptx_bytes, "vector.pptx", &[]).expect("import vector pptx");
+
+    let svg_asset = imported
+      .assets()
+      .iter()
+      .find(|a| a.mime == "image/svg+xml")
+      .expect("uncropped SVG picture must be preserved as image/svg+xml, not rasterized to WebP");
+    let svg_text = std::str::from_utf8(&svg_asset.bytes).expect("utf-8 svg");
+    assert!(svg_text.contains("viewBox="), "sanitized SVG must preserve viewBox");
+    assert!(!svg_text.contains("<script"), "sanitized SVG must strip scripts");
+
+    // Re-exporting back to PPTX must emit BOTH a PNG fallback and paired asvg:svgBlip SVG.
+    let deck = read_edgeless_deck(imported.snapshot()).expect("decode deck");
+    let mut blobs = std::collections::BTreeMap::new();
+    for asset in imported.assets() {
+      blobs.insert(
+        asset.key.clone(),
+        PptxExportBlob {
+          bytes: asset.bytes.to_vec(),
+          mime: asset.mime.to_string(),
+        },
+      );
+    }
+    let re_exported = encode_export(
+      &CapturedPptx {
+        title: "Vector Deck".into(),
+        deck,
+      },
+      &blobs,
+      &PptxExportFonts::default(),
+      None,
+    )
+    .expect("re-export vector deck");
+    let reparsed = deckcraft_pptx::import(&re_exported.bytes).expect("reparse exported vector deck");
+    let pic_fill = reparsed.slides[0]
+      .shapes
+      .iter()
+      .find_map(|s| match &s.kind {
+        ShapeKind::Picture { fill } => Some(fill),
+        _ => None,
+      })
+      .expect("picture shape must roundtrip");
+    let paired_svg_id = pic_fill.svg.expect("exported PPTX must retain paired asvg:svgBlip");
+    let paired_svg = reparsed.media(paired_svg_id).expect("svg media part must exist");
+    assert_eq!(paired_svg.content_type, "image/svg+xml");
   }
 }

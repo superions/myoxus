@@ -1,0 +1,444 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Transport types for the revision-scoped workbook fields on WorkspaceDocType.
+use async_graphql::{Context, Enum, Error, ErrorExtensions, InputObject, Result, SimpleObject};
+use myoxus_application::{
+  auth::AuthError,
+  permission::DocResource,
+  xlsx::{SheetVisibility, WorkbookService, view as v},
+};
+use myoxus_domain::workbook::{CalculationState, CellRange};
+use std::sync::Arc;
+use uuid::Uuid;
+
+use super::WorkspaceDocType;
+use crate::{
+  graphql::utils::{map_gql_error, require_session},
+  state::ApiState,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Enum)]
+pub enum DocumentEditorKind {
+  Standard,
+  Workbook,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Enum)]
+enum WorkbookCalculation {
+  Imported,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Enum)]
+enum WorkbookValueKind {
+  Empty,
+  Number,
+  Text,
+  Boolean,
+  Error,
+}
+
+// Exhaustive conversion keeps the GraphQL vocabulary independent of vendor models.
+macro_rules! projection_enum {
+ ($name:ident,$source:ty,$($variant:ident),+) => {
+  #[derive(Clone,Copy,PartialEq,Eq,Enum)]
+  enum $name{$($variant),+}
+  impl From<$source> for $name{
+   fn from(value:$source)->Self{match value{$(<$source>::$variant=>Self::$variant),+}}
+  }
+ }
+}
+projection_enum!(WorkbookVisibility, SheetVisibility, Visible, Hidden, VeryHidden);
+projection_enum!(WorkbookAction, v::ReadAction, Inspect, Download, InspectFormula);
+projection_enum!(WorkbookResultOrigin, v::ResultOrigin, Literal, Imported, Missing);
+projection_enum!(
+  WorkbookHorizontal,
+  v::Horizontal,
+  General,
+  Left,
+  Center,
+  Right,
+  Fill,
+  Justify,
+  CenterAcross,
+  Distributed
+);
+projection_enum!(WorkbookVertical, v::Vertical, Top, Center, Bottom, Justify, Distributed);
+projection_enum!(
+  WorkbookDrawingKind,
+  v::DrawingKind,
+  Chart,
+  Control,
+  Image,
+  Shape,
+  Slicer
+);
+
+#[derive(SimpleObject)]
+pub struct WorkbookInfo {
+  head_id: String,
+  revision_id: String,
+  sheets: Vec<WorkbookSheet>,
+  signed: bool,
+  uses_1904_dates: bool,
+  calculation: WorkbookCalculation,
+  actions: Vec<WorkbookAction>,
+  unsupported_features: bool,
+}
+#[derive(SimpleObject)]
+struct WorkbookSheet {
+  id: String,
+  name: String,
+  visibility: WorkbookVisibility,
+  active: bool,
+  row_count: u32,
+  column_count: u32,
+  default_row_height: f32,
+  default_column_width: f32,
+  frozen_rows: u32,
+  frozen_columns: u32,
+  gridlines: bool,
+  protected: bool,
+  object_count: usize,
+}
+
+#[derive(InputObject)]
+pub struct WorkbookPositionInput {
+  revision_id: String,
+  history_id: Option<String>,
+  sheet_id: String,
+  row: u32,
+  column: u32,
+}
+#[derive(SimpleObject)]
+pub struct WorkbookTile {
+  revision_id: String,
+  sheet_id: String,
+  rows: Vec<WorkbookLine>,
+  columns: Vec<WorkbookLine>,
+  cells: Vec<WorkbookCell>,
+  styles: Vec<WorkbookCellStyle>,
+  merges: Vec<WorkbookMerge>,
+  objects: Vec<WorkbookDrawing>,
+}
+#[derive(SimpleObject)]
+struct WorkbookLine {
+  index: u32,
+  offset: f64,
+  size: f32,
+}
+#[derive(SimpleObject)]
+struct WorkbookMerge {
+  row: u32,
+  column: u32,
+  rows: u32,
+  columns: u32,
+}
+#[derive(SimpleObject)]
+struct WorkbookDrawing {
+  kind: WorkbookDrawingKind,
+  row: u32,
+  column: u32,
+  dx: f32,
+  dy: f32,
+  width: f32,
+  height: f32,
+}
+
+#[derive(SimpleObject)]
+struct WorkbookCell {
+  row: u32,
+  column: u32,
+  kind: WorkbookValueKind,
+  number: Option<f64>,
+  text: Option<String>,
+  boolean: Option<bool>,
+  error: Option<String>,
+  display: String,
+  style_id: u32,
+  has_formula: bool,
+  result: WorkbookResultOrigin,
+  preserved_only: bool,
+  spill: bool,
+}
+#[derive(SimpleObject)]
+struct WorkbookCellStyle {
+  id: u32,
+  font: Option<String>,
+  font_size: Option<f32>,
+  foreground: Option<String>,
+  background: Option<String>,
+  bold: bool,
+  italic: bool,
+  underline: bool,
+  strike: bool,
+  wrap: bool,
+  horizontal: WorkbookHorizontal,
+  vertical: WorkbookVertical,
+  format: String,
+  borders: Vec<WorkbookBorder>,
+}
+#[derive(SimpleObject)]
+struct WorkbookBorder {
+  edge: String,
+  color: Option<String>,
+  width: u8,
+  pattern: String,
+}
+
+#[derive(SimpleObject)]
+pub struct WorkbookFormula {
+  revision_id: String,
+  sheet_id: String,
+  cell: WorkbookCell,
+  formula: Option<String>,
+  hidden: bool,
+  anchor: Option<String>,
+}
+
+impl From<v::Cell> for WorkbookCell {
+  fn from(c: v::Cell) -> Self {
+    use v::CellValue::*;
+    let (kind, number, text, boolean, error) = match c.value {
+      Empty => (WorkbookValueKind::Empty, None, None, None, None),
+      Number(n) => (WorkbookValueKind::Number, Some(n), None, None, None),
+      Text(t) => (WorkbookValueKind::Text, None, Some(t), None, None),
+      Boolean(b) => (WorkbookValueKind::Boolean, None, None, Some(b), None),
+      Error(e) => (WorkbookValueKind::Error, None, None, None, Some(e)),
+    };
+    Self {
+      row: c.row,
+      column: c.column,
+      kind,
+      number,
+      text,
+      boolean,
+      error,
+      display: c.display,
+      style_id: c.style_id,
+      has_formula: c.has_formula,
+      result: c.result.into(),
+      preserved_only: c.preserved_only,
+      spill: c.spill,
+    }
+  }
+}
+impl From<v::Tile> for WorkbookTile {
+  fn from(t: v::Tile) -> Self {
+    let line = |l: v::Line| WorkbookLine {
+      index: l.index,
+      offset: l.offset,
+      size: l.size,
+    };
+    Self {
+      revision_id: t.revision_id.to_string(),
+      sheet_id: t.sheet_id.to_string(),
+      rows: t.rows.into_iter().map(line).collect(),
+      columns: t.columns.into_iter().map(line).collect(),
+      cells: t.cells.into_iter().map(Into::into).collect(),
+      merges: t
+        .merges
+        .into_iter()
+        .map(|m| WorkbookMerge {
+          row: m.row,
+          column: m.column,
+          rows: m.rows,
+          columns: m.columns,
+        })
+        .collect(),
+      objects: t
+        .objects
+        .into_iter()
+        .map(|o| WorkbookDrawing {
+          kind: o.kind.into(),
+          row: o.row,
+          column: o.column,
+          dx: o.dx,
+          dy: o.dy,
+          width: o.width,
+          height: o.height,
+        })
+        .collect(),
+      styles: t
+        .styles
+        .into_iter()
+        .map(|s| WorkbookCellStyle {
+          id: s.id,
+          font: s.font,
+          font_size: s.font_size,
+          foreground: s.foreground,
+          background: s.background,
+          bold: s.bold,
+          italic: s.italic,
+          underline: s.underline,
+          strike: s.strike,
+          wrap: s.wrap,
+          horizontal: s.horizontal.into(),
+          vertical: s.vertical.into(),
+          format: s.format,
+          borders: s
+            .borders
+            .into_iter()
+            .map(|b| WorkbookBorder {
+              edge: b.edge.into(),
+              color: b.color,
+              width: b.width,
+              pattern: b.pattern.into(),
+            })
+            .collect(),
+        })
+        .collect(),
+    }
+  }
+}
+
+fn projection_error(error: AuthError) -> Error {
+  match error {
+    AuthError::InvalidInput(code) if code.starts_with("MIX_WORKBOOK_") => {
+      Error::new(&code).extend_with(|_, ext| ext.set("code", code))
+    }
+    AuthError::Storage(_) => Error::new("Workbook unavailable"),
+    other => map_gql_error(other),
+  }
+}
+fn uuid(id: &str) -> Result<Uuid> {
+  Uuid::parse_str(id).map_err(|_| Error::new("Invalid workbook identifier"))
+}
+fn history(value: Option<String>) -> Result<Option<i64>> {
+  value
+    .map(|s| {
+      s.parse()
+        .ok()
+        .filter(|id| *id > 0)
+        .ok_or_else(|| Error::new("Invalid history identifier"))
+    })
+    .transpose()
+}
+impl WorkbookPositionInput {
+  fn target(&self) -> Result<(v::ViewRevision, Uuid)> {
+    Ok((
+      v::ViewRevision {
+        history_id: history(self.history_id.clone())?,
+        revision_id: uuid(&self.revision_id)?,
+      },
+      uuid(&self.sheet_id)?,
+    ))
+  }
+}
+
+pub struct Read {
+  state: Arc<ApiState>,
+  source: DocResource,
+}
+impl Read {
+  pub async fn new(ctx: &Context<'_>, doc: &WorkspaceDocType) -> Result<Self> {
+    let (state, snapshot) = require_session(ctx).await?;
+    Ok(Self {
+      state,
+      source: DocResource {
+        user_id: snapshot.user.id,
+        workspace_id: uuid(&doc.workspace_id)?,
+        doc_id: doc.doc_uuid,
+      },
+    })
+  }
+  pub async fn kind(&self) -> Result<DocumentEditorKind> {
+    let service = WorkbookService {
+      documents: self.state.doc(),
+      permission: &self.state.permission_service(),
+    };
+    Ok(
+      if service
+        .pointer(&self.source, None)
+        .await
+        .map_err(projection_error)?
+        .is_some()
+      {
+        DocumentEditorKind::Workbook
+      } else {
+        DocumentEditorKind::Standard
+      },
+    )
+  }
+
+  pub async fn info(&self, history_id: Option<String>) -> Result<WorkbookInfo> {
+    let service = WorkbookService {
+      documents: self.state.doc(),
+      permission: &self.state.permission_service(),
+    };
+    let info = service
+      .info(&self.source, history(history_id)?)
+      .await
+      .map_err(projection_error)?;
+    Ok(WorkbookInfo {
+      head_id: info.pointer.head_id.to_string(),
+      revision_id: info.pointer.revision_id.to_string(),
+      signed: info.signed,
+      uses_1904_dates: info.uses_1904_dates,
+      unsupported_features: info.unsupported_features,
+      calculation: match info.calculation {
+        CalculationState::Imported => WorkbookCalculation::Imported,
+      },
+      actions: info.actions.into_iter().map(Into::into).collect(),
+      sheets: info
+        .sheets
+        .into_iter()
+        .map(|s| WorkbookSheet {
+          id: s.id.to_string(),
+          name: s.name,
+          visibility: s.visibility.into(),
+          active: s.active,
+          row_count: s.row_count,
+          column_count: s.column_count,
+          default_row_height: s.default_row_height,
+          default_column_width: s.default_column_width,
+          frozen_rows: s.frozen_rows,
+          frozen_columns: s.frozen_columns,
+          gridlines: s.gridlines,
+          protected: s.protected,
+          object_count: s.object_count,
+        })
+        .collect(),
+    })
+  }
+
+  pub async fn tile(&self, input: WorkbookPositionInput, rows: u32, columns: u32) -> Result<WorkbookTile> {
+    let (revision, sheet_id) = input.target()?;
+    let service = WorkbookService {
+      documents: self.state.doc(),
+      permission: &self.state.permission_service(),
+    };
+    service
+      .tile(
+        &self.source,
+        revision,
+        CellRange {
+          sheet_id,
+          row: input.row,
+          column: input.column,
+          rows,
+          columns,
+        },
+      )
+      .await
+      .map(Into::into)
+      .map_err(projection_error)
+  }
+
+  pub async fn formula(&self, input: WorkbookPositionInput) -> Result<WorkbookFormula> {
+    let (revision, sheet_id) = input.target()?;
+    let service = WorkbookService {
+      documents: self.state.doc(),
+      permission: &self.state.permission_service(),
+    };
+    let f = service
+      .formula(&self.source, revision, sheet_id, input.row, input.column)
+      .await
+      .map_err(projection_error)?;
+    Ok(WorkbookFormula {
+      revision_id: f.revision_id.to_string(),
+      sheet_id: f.sheet_id.to_string(),
+      cell: f.cell.into(),
+      formula: f.formula,
+      hidden: f.hidden,
+      anchor: f.anchor,
+    })
+  }
+}

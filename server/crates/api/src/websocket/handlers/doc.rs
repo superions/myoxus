@@ -1061,6 +1061,39 @@ pub(in crate::websocket) async fn handle_push_update(
   // remains the crash/retry fallback. Userspace has no workspace outbox event
   // and retains the direct room path.
   if data.space_type == SpaceType::Workspace {
+    // Non-XWS Organizer (`db$<ws>$folders`) updates may tombstone or resurrect
+    // folders via offline CRDT sync. Enqueue idempotent overview reconciliation
+    // after commit (nightly `scanOrganizerIntegrity` remains the fallback).
+    if data.doc_id == format!("db${space_uuid}$folders") {
+      if let Some(queue) = state.redis_queue() {
+        let opts = myoxus_worker::JobOptions::default();
+        if let Err(error) = queue
+          .enqueue(
+            "doc",
+            "doc.reconcileWorkspaceOverviews",
+            json!({ "workspaceId": space_uuid.to_string() }),
+            opts,
+          )
+          .await
+        {
+          warn!(%space_uuid, error = %error, "failed to enqueue doc.reconcileWorkspaceOverviews");
+        }
+      } else if let Some(reconciler) = state.overview_reconciler_service() {
+        let state_for_wake = state.clone();
+        tokio::spawn(async move {
+          match reconciler.reconcile_workspace(space_uuid).await {
+            Ok(report) if report.organizer_projected || report.root_projected => {
+              state_for_wake.resource_updates.wake(space_uuid);
+              crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state_for_wake);
+            }
+            Ok(_) => {}
+            Err(error) => {
+              warn!(%space_uuid, error = %error, "inline overview reconciliation after Organizer push failed");
+            }
+          }
+        });
+      }
+    }
     state.resource_updates.wake(space_uuid);
     crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
     ack

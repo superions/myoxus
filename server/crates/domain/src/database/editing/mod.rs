@@ -192,10 +192,32 @@ pub trait DatabaseEditingRepository: Send + Sync {
     precondition: DatabaseEditPrecondition,
   ) -> RepoResult<DatabaseRowRecord>;
 
-  /// Detach the optional content document without deleting it.
+  /// Detach an attached non-owned `content` document without deleting it.
   ///
-  /// Implementations MUST NOT delete the previously attached content document.
+  /// Implementations MUST reject rows with `owns_content_doc = true` and MUST
+  /// NOT delete the previously attached content document.
   async fn detach_row_content_document(
+    &self,
+    row_id: DatabaseRowId,
+    updated_by: UserId,
+    precondition: DatabaseEditPrecondition,
+  ) -> RepoResult<DatabaseRowRecord>;
+
+  /// Atomically clear `owns_content_doc`/`doc_id` on an owned `database_row`
+  /// binding and permanently delete that document along with its `meta.pages`
+  /// root entry.
+  async fn delete_row_content_document(
+    &self,
+    row_id: DatabaseRowId,
+    updated_by: UserId,
+    precondition: DatabaseEditPrecondition,
+  ) -> RepoResult<DatabaseRowRecord>;
+
+  /// Atomically promote an owned `database_row` content document to a
+  /// standalone `content` document (`owns_content_doc = false`,
+  /// `docs.doc_kind = 'content'`, workspace metadata defaults applied, and
+  /// `meta.pages[].systemDocKind` cleared) while keeping it attached to the Row.
+  async fn promote_row_content_document(
     &self,
     row_id: DatabaseRowId,
     updated_by: UserId,

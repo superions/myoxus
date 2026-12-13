@@ -244,7 +244,13 @@ impl DatabaseEditingService {
     source: &DatabaseTaskSource,
   ) -> DatabaseResult<()> {
     let projection = self
-      .resolve_document_target(actor, source.source_workspace_id, Some(source.document_id), false)
+      .resolve_document_target(
+        actor,
+        source.source_workspace_id,
+        Some(source.document_id),
+        false,
+        false,
+      )
       .await?;
     let readable = projection.is_some_and(|p| {
       p.state == DatabaseRowContentDocumentState::Available
@@ -311,7 +317,13 @@ impl DatabaseEditingService {
     source: &DatabaseTaskSource,
   ) -> DatabaseResult<Option<DatabaseRowContentDocument>> {
     let p = self
-      .resolve_document_target(actor, source.source_workspace_id, Some(source.document_id), false)
+      .resolve_document_target(
+        actor,
+        source.source_workspace_id,
+        Some(source.document_id),
+        false,
+        false,
+      )
       .await?;
     Ok(p.filter(|p| {
       p.state == DatabaseRowContentDocumentState::Available

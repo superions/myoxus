@@ -218,7 +218,9 @@ pub async fn commit_git_sync_import(
   git_files: &[(String, String)],
 ) -> Result<(), String> {
   use chrono::Utc;
-  use myoxus_api::git_sync_engine::executor::prepare_myoxus_document_actions;
+  use myoxus_api::git_sync_engine::executor::{
+    PrepareMyoxusDocumentsInput, prepare_myoxus_document_actions_with_placements,
+  };
   use myoxus_application::git_sync::finalization::GitSyncPostPushPlan;
   use myoxus_domain::git_sync::{GitSyncRun, GitSyncRunSource, RunStatus};
   use myoxus_infrastructure::git_sync::SqlxGitSyncStore;
@@ -229,17 +231,29 @@ pub async fn commit_git_sync_import(
     .create_profile(profile)
     .await
     .map_err(|error| format!("create Git-Sync test profile: {error}"))?;
-  let prepared = prepare_myoxus_document_actions(
+  let empty_external = std::collections::HashMap::new();
+  let empty_planned = std::collections::HashMap::new();
+  let empty_assets = std::collections::HashMap::new();
+  let empty_attachments = std::collections::HashMap::new();
+  let empty_placements = std::collections::HashMap::new();
+  let prepared = prepare_myoxus_document_actions_with_placements(
     pool,
-    actions,
-    git_files,
-    profile,
-    "https://myoxus.test",
-    &[],
-    &std::collections::HashMap::new(),
-    &[],
-    &std::collections::HashMap::new(),
-    &std::collections::HashMap::new(),
+    PrepareMyoxusDocumentsInput {
+      actions,
+      git_files,
+      non_markdown_docs: &[],
+      blob_storage: None,
+      profile,
+      server_origin: "https://myoxus.test",
+      authorized_documents: &[],
+      external_ids_by_doc: &empty_external,
+      bindings: &[],
+      planned_paths: &empty_planned,
+      effective_export_paths: &empty_planned,
+      asset_keys_by_path: &empty_assets,
+      admitted_assets_by_path: &empty_attachments,
+      resolved_placements: &empty_placements,
+    },
   )
   .await?;
   let run_id = Uuid::new_v4();
@@ -262,6 +276,13 @@ pub async fn commit_git_sync_import(
     docs_updated: 0,
     docs_deleted: prepared.deletes.len() as i32,
     conflicts_found: 0,
+    files_pulled: 0,
+    files_pushed: 0,
+    files_deleted: 0,
+    files_denied: 0,
+    files_warned: 0,
+    folders_synced: 0,
+    file_diagnostics: Vec::new(),
     error_message: None,
     error_class: None,
     job_id: Some(job_id.clone()),
@@ -290,8 +311,13 @@ pub async fn commit_git_sync_import(
       file_baseline_deletes: vec![],
       file_conflicts: vec![],
       version_links: vec![],
+      document_asset_writes: vec![],
+      blob_extracted_search_text: vec![],
+      primary_mode_updates: vec![],
+      superseded_file_binding_ids: vec![],
       blob_promotion_ids: vec![],
       partial: None,
+      organizer_plan: None,
     })
     .await
     .map_err(|error| format!("commit Git-Sync import: {error}"))?;
@@ -2113,6 +2139,11 @@ pub async fn cleanup_users(pool: &PgPool, user_ids: &[Uuid]) {
       .await
       .ok();
     cleanup_document_outbox(pool, &workspace_ids).await;
+    sqlx::query("DELETE FROM workspace_overview_documents WHERE workspace_id = ANY($1)")
+      .bind(&workspace_ids)
+      .execute(pool)
+      .await
+      .ok();
     sqlx::query("DELETE FROM docs WHERE workspace_id = ANY($1)")
       .bind(&workspace_ids)
       .execute(pool)
@@ -2607,6 +2638,11 @@ pub async fn cleanup_workspaces(pool: &PgPool, workspace_ids: &[Uuid]) {
     .await
     .ok();
   sqlx::query("DELETE FROM doc_user_permissions WHERE doc_id IN (SELECT id FROM docs WHERE workspace_id = ANY($1))")
+    .bind(workspace_ids)
+    .execute(pool)
+    .await
+    .ok();
+  sqlx::query("DELETE FROM workspace_overview_documents WHERE workspace_id = ANY($1)")
     .bind(workspace_ids)
     .execute(pool)
     .await

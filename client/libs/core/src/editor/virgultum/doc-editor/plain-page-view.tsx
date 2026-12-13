@@ -96,7 +96,7 @@ import { PageInteraction, type PickerStart } from "./page-interaction";
 import { insertFilesAfterPageBlock } from "./page-block-actions";
 import {
   insertOfficeBlocksIntoPage,
-  isSupportedOfficeFile,
+  isSupportedSmartDropOfficeFile,
 } from "./office-block-insert";
 import {
   readPageRange,
@@ -511,6 +511,7 @@ export function VirgultumPageEditor(props: PageViewProps) {
   const serverConfig = useLiveData(server.config$);
   const canComment =
     !shared &&
+    !props.contentOnly &&
     workspace.flavour !== "local" &&
     serverConfig.features.includes(ServerFeature.Comment);
   const isMyoxusAdmin = useLiveData(userFeatureService?.userFeature.isAdmin$);
@@ -543,12 +544,12 @@ export function VirgultumPageEditor(props: PageViewProps) {
 
   useEffect(
     () =>
-      readonly || shared
+      readonly || shared || props.contentOnly
         ? undefined
         : bindDocumentTitleSync(page.id, title.text, docs, (e) =>
             console.error("Title update failed", e),
           ),
-    [page, readonly, shared, title.text, docs],
+    [page, readonly, shared, props.contentOnly, title.text, docs],
   );
 
   // Preserve dedicated Mermaid/BPMN initial diagram bootstrap and editBpmn=1
@@ -898,6 +899,7 @@ export function VirgultumPageEditor(props: PageViewProps) {
       dir={rtl ? "rtl" : "ltr"}
       openThread={canComment ? openCommentThread : undefined}
       metadata={
+        !props.contentOnly &&
         shouldShowDocumentMetadata({
           shared,
           isJournal: !!props.journalDate,
@@ -1091,8 +1093,9 @@ function PageView({
       line.model.children.forEach(hide);
     }
   }
-  // A journal date is document chrome and can never be a text selection endpoint.
-  if (journalDate) hiddenIds.add(lines[0].model.id);
+  // A journal date or inline contentOnly surface hides the title row so it can
+  // never become a text selection endpoint.
+  if (journalDate || contentOnly) hiddenIds.add(lines[0].model.id);
   const visibleLines = hiddenIds.size
     ? lines.filter((l) => !hiddenIds.has(l.model.id))
     : lines;
@@ -1107,14 +1110,14 @@ function PageView({
   const readonlyRef = useRef(readonly);
   readonlyRef.current = readonly;
   useLayoutEffect(() => {
-    if (!editor) return;
+    if (!editor || contentOnly) return;
     return editor.bindPageOrigin(
       root.current!,
       viewport?.current ?? null,
       () => controller.current?.selectedBlocks() ?? [],
       { readonly: readonlyRef.current },
     );
-  }, [editor, controller, viewport]);
+  }, [editor, contentOnly, controller, viewport]);
   const props = useRef({ lines: visibleLines, readonly });
   useLayoutEffect(() => {
     props.current = { lines: visibleLines, readonly };
@@ -1237,7 +1240,7 @@ function PageView({
   handleSingleOfficeFileRef.current = handleSingleOfficeFile;
   useEffect(() => {
     const el = root.current;
-    if (!el || readonly || page.readonly || contentOnly || embedded) return;
+    if (!el || readonly || page.readonly || embedded) return;
     const onDragOver = (event: DragEvent) => {
       if (props.current.readonly || page.readonly) return;
       if (event.dataTransfer?.types?.includes("Files")) {
@@ -1262,7 +1265,7 @@ function PageView({
       if (!anchor) return;
       if (
         files.length === 1 &&
-        isSupportedOfficeFile(files[0]) &&
+        isSupportedSmartDropOfficeFile(files[0]) &&
         handleSingleOfficeFileRef.current(files[0], anchor)
       ) {
         return;
@@ -1275,7 +1278,7 @@ function PageView({
       el.removeEventListener("dragover", onDragOver);
       el.removeEventListener("drop", onDrop);
     };
-  }, [page, readonly, contentOnly, embedded]);
+  }, [page, readonly, embedded]);
   const { openTemplateVariablePicker, templateVariablePicker } =
     useTemplateVariablePicker();
   const {
@@ -1299,7 +1302,7 @@ function PageView({
   const dismissSlash = useCallback(() => setSlash(null), []);
   const [epoch, repaint] = useReducer((n) => n + 1, 0);
   useLayoutEffect(() => {
-    if (!editor && (readonly || contentOnly || embedded)) return;
+    if (!editor && (readonly || embedded)) return;
     const el = root.current!;
     const owner = new PageInteraction(
       page,
@@ -1354,6 +1357,7 @@ function PageView({
       editor.pageSelection = null;
     } else if (
       !props.current.readonly &&
+      !contentOnly &&
       !editor?.selector$.value?.blockIds?.length &&
       (editor?.scrollPosition.page ?? null) === null
     ) {
@@ -2001,7 +2005,7 @@ function PageView({
             />
           </div>
         )}
-        {!readonly && !journalDate && <StarterBar doc={page} />}
+        {!readonly && !journalDate && !contentOnly && <StarterBar doc={page} />}
         {link && (
           <Suspense fallback={null}>
             <LinkMenu

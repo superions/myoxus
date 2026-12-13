@@ -6,9 +6,7 @@
 //! and `OrganizationProjectRequestRepository` traits with permission-aware
 //! services that the GraphQL layer (Paket D) consumes.
 //!
-//! Konzept: `todo/organization-management-concept.md`
-//! Vertrag: `docs/dev/server/organization-management.md`
-//! Learnings: `learnings/organization-management.md`
+//! See `docs/dev/server/organization-management.md` for the membership contract.
 //!
 //! Manager authority comes from a Manager membership in an active OU. The
 //! account-level Manager badge reflects those memberships. Workspace actions

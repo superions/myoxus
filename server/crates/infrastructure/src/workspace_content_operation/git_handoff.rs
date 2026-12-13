@@ -117,10 +117,10 @@ pub(super) async fn publish(
     (id, workspace_id, owner_id, repo_url, branch, root_path, manifest_path,
       scope_revision, sync_direction, trigger_mode, polling_interval_secs,
       cron_expression, cron_timezone, cron_misfire_policy,
-      auth_method, credential_id, enabled, max_mirror_storage_mb)
+      auth_method, credential_id, enabled, max_mirror_storage_mb, office_sync_mode, standalone_file_mode)
     SELECT $2, $3, owner_id, repo_url, branch, $4, $5, 1, sync_direction, trigger_mode,
       polling_interval_secs, cron_expression, cron_timezone, cron_misfire_policy,
-      auth_method, credential_id, false, max_mirror_storage_mb
+      auth_method, credential_id, false, max_mirror_storage_mb, office_sync_mode, standalone_file_mode
     FROM git_sync_profiles WHERE id = $1",
   )
   .bind(plan.source_profile_id)
@@ -171,8 +171,40 @@ pub(super) async fn publish(
     .await
     .map_err(|_| stale())?;
   for document in &plan.documents {
+    let current_source_blob_key: Option<String> = sqlx::query_scalar(
+      "SELECT source_blob_key FROM git_sync_document_bindings
+       WHERE id = $1 AND profile_id = $2 AND workspace_id = $3 AND doc_id = $4 AND sync_id = $5
+         AND repo_path = $6 AND NOT tombstone AND content_hash IS NOT DISTINCT FROM $7
+         AND baseline_content_hash IS NOT DISTINCT FROM $8
+       FOR UPDATE",
+    )
+    .bind(document.binding_id)
+    .bind(plan.source_profile_id)
+    .bind(target_workspace)
+    .bind(document.doc_id)
+    .bind(document.sync_id)
+    .bind(&document.repo_path)
+    .bind(&document.content_hash)
+    .bind(&document.baseline_hash)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(PgWorkspaceContentOperationRepository::storage)?
+    .ok_or_else(stale)?;
+    let remapped_source_blob_key = match current_source_blob_key {
+      Some(old_key) => Some(
+        mappings
+          .iter()
+          .find(|mapping| {
+            mapping.source.kind() == WorkspaceContentResourceKind::Blob && mapping.source.resource_id() == old_key
+          })
+          .map(|mapping| mapping.target.resource_id().to_string())
+          .ok_or_else(stale)?,
+      ),
+      None => None,
+    };
     let changed = sqlx::query(
-      "UPDATE git_sync_document_bindings SET profile_id = $2, workspace_id = $3, updated_at = now()
+      "UPDATE git_sync_document_bindings
+       SET profile_id = $2, workspace_id = $3, source_blob_key = $11, updated_at = now()
       WHERE id = $1 AND profile_id = $4 AND workspace_id = $5 AND doc_id = $6 AND sync_id = $7
         AND repo_path = $8 AND NOT tombstone AND content_hash IS NOT DISTINCT FROM $9
         AND baseline_content_hash IS NOT DISTINCT FROM $10",
@@ -187,6 +219,7 @@ pub(super) async fn publish(
     .bind(&document.repo_path)
     .bind(&document.content_hash)
     .bind(&document.baseline_hash)
+    .bind(&remapped_source_blob_key)
     .execute(&mut **tx)
     .await
     .map_err(PgWorkspaceContentOperationRepository::storage)?
@@ -310,7 +343,8 @@ async fn disconnect(
   for document in &plan.documents {
     let changed = sqlx::query(
       "UPDATE git_sync_document_bindings SET tombstone=true,updated_at=now(),
-        baseline_content_hash=NULL,baseline_commit_oid=NULL,baseline_myoxus_updated_at=NULL,baseline_captured_at=NULL
+        baseline_content_hash=NULL,baseline_commit_oid=NULL,baseline_myoxus_updated_at=NULL,
+        baseline_captured_at=NULL,baseline_repo_path=NULL,baseline_myoxus_path=NULL
       WHERE id=$1 AND profile_id=$2 AND doc_id=$3 AND sync_id=$4 AND repo_path=$5 AND NOT tombstone",
     )
     .bind(document.binding_id)

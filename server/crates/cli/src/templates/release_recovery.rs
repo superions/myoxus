@@ -59,6 +59,7 @@ struct ReleaseSource {
   version: Option<String>,
   default: bool,
   guide: bool,
+  presentation: bool,
   revisions: BTreeMap<String, Arc<ParsedBundle>>,
 }
 
@@ -253,6 +254,8 @@ fn release_sources(
       let source = release.entry(identity.id.clone()).or_default();
       let parsed = bundle::parse_bundle(&bundle.files[&component.path])?;
       source.guide |= parsed.manifest.purpose == Some(bundle::TemplatePurpose::Guide);
+      source.presentation |= component.kind == FeatureComponentKind::PresentationTemplate
+        || parsed.manifest.kind.as_deref() == Some("presentation");
       source.revisions.insert(identity.version.clone(), Arc::new(parsed));
       if active {
         for export in bundle
@@ -338,7 +341,10 @@ async fn inspect(
       .split_once('=')
       .context("source overrides require SLUG=EXTERNAL_KEY")?;
     ensure!(
-      release.get(slug).is_some_and(|source| !source.guide) && !key.is_empty(),
+      release
+        .get(slug)
+        .is_some_and(|source| !source.guide && !source.presentation)
+        && !key.is_empty(),
       "unknown orphan source identity"
     );
     ensure!(
@@ -635,7 +641,11 @@ async fn inspect(
     } else if preserved {
       "preserve-explicit-policy"
     } else if let Some(assignment) = assignment {
-      if current && assignment.state.is_none() {
+      if current && source.presentation {
+        // Presentation templates are catalog/revision-only and never
+        // materialize a workspace document or instance row during reconcile.
+        "current"
+      } else if current && assignment.state.is_none() {
         "install"
       } else if current && (assignment.guide_copy || source.guide) {
         "preserve-reader-copy"
@@ -919,7 +929,17 @@ async fn run_workspace(
     .reconcile_workspace_templates(workspace)
     .await
     .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+  let presentation_ids: BTreeSet<Uuid> = catalog
+    .iter()
+    .filter(|entry| documents.get(&entry.slug).is_some_and(|source| source.presentation))
+    .map(|entry| entry.id)
+    .collect();
   for id in desired {
+    if presentation_ids.contains(&id) {
+      // Presentation templates are consumed directly from their published
+      // catalog revision; reconcile intentionally skips document materialization.
+      continue;
+    }
     ensure!(
       instances.iter().any(|instance| instance.template_id == id
         && instance.workspace_doc_key.is_some()

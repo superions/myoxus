@@ -13,11 +13,12 @@
       "blocking_mode": "blocking",
       "default_gate": false,
       "default_inclusion_reason": "Protect unfinished edits and rollback when changing the actual pre-commit hook or its task runner.",
-      "estimated_cost_center": "Four temporary Git repositories running the installed lint-staged CLI with deterministic task side effects.",
+      "estimated_cost_center": "Temporary Git repositories exercising staging isolation and exact push inputs.",
       "cheaper_layer_candidate": "none; source assertions cannot prove index/worktree preservation",
       "removal_or_quarantine_candidate": "keep focused staging contracts",
       "changed_path_selectors": [
         ".husky/pre-commit",
+        ".husky/pre-push",
         "package.json",
         "yarn.lock",
         "build/scripts/ci/lint-staged.test.mjs"
@@ -51,6 +52,8 @@
       "changed_path_selectors": [
         ".forgejo/workflows/**",
         "build/scripts/ci/ci-lane-plan.mjs",
+        "build/scripts/ci/check-source-inventories.mjs",
+        "build/scripts/ci/verify-native-dependency-locks.mjs",
         "build/scripts/ci/ci-pr-lanes.test.mjs",
         "build/scripts/ci/run-pr-source-checks.mjs",
         "build/scripts/ci/source-tools.mjs",
@@ -1104,6 +1107,7 @@
         "build/scripts/ci/verify-dependency-health-artifacts.sh",
         "build/scripts/ci/verify-electron-cargo-audit.mjs",
         "build/scripts/ci/verify-electron-dependency-policy.mjs",
+        "build/scripts/ci/release-dependency-pins.json",
         "build/scripts/ci/verify-release-dependency-policy.mjs",
         "build/scripts/ci/verify-merman-cgmath-reachability.mjs",
         "build/scripts/ci/verify-native-dependency-locks.mjs",
@@ -1201,18 +1205,21 @@
       "id": "pre-commit-staging",
       "paths": [
         ".husky/pre-commit",
+        ".husky/pre-push",
         "package.json",
         "yarn.lock",
         "build/scripts/ci/lint-staged.test.mjs"
       ],
       "select_suites": ["tooling.lint-staged"],
-      "reason": "Verify repository hook arguments, glob matching, partial staging, side-effect protection, rollback and linked-worktree isolation."
+      "reason": "Verify repository hook arguments, glob matching, partial staging, side-effect protection, rollback, linked-worktree isolation and the pushed wip tree."
     },
     {
       "id": "ci-pr-event-lanes",
       "paths": [
         ".forgejo/workflows/**",
         "build/scripts/ci/ci-lane-plan.mjs",
+        "build/scripts/ci/check-source-inventories.mjs",
+        "build/scripts/ci/verify-native-dependency-locks.mjs",
         "build/scripts/ci/ci-pr-lanes.test.mjs",
         "build/scripts/ci/run-pr-source-checks.mjs",
         "build/scripts/ci/source-tools.mjs",

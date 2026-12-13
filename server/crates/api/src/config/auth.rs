@@ -996,6 +996,7 @@ pub struct FlagsConfig {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct CleanupConfig {
+  pub deleted_overview_retention_days: i64,
   pub history_retention_days: i64,
   pub notification_retention_days: i64,
   pub pending_blob_retention_hours: i64,
@@ -1005,6 +1006,7 @@ pub struct CleanupConfig {
 impl Default for CleanupConfig {
   fn default() -> Self {
     Self {
+      deleted_overview_retention_days: 30,
       history_retention_days: 30,
       notification_retention_days: 90,
       pending_blob_retention_hours: 24,

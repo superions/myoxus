@@ -166,7 +166,6 @@ The key is file/environment-owned and restart-bound. The Admin configuration
 wizard therefore explains this deployment boundary but never generates, reads,
 or writes `crypto.private_key` through the database configuration mutation.
 See the configuration reference in this section for the public contract.
-for the resolver and lifecycle contract.
 
 `myoxus-cli config import` and the REST import endpoint use `null` to release a
 database override. The underlying YAML/environment/default value then wins.

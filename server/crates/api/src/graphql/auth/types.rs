@@ -24,12 +24,9 @@ use myoxus_domain::entities::{
   MembershipStatus as MembershipStatusModel, User, Workspace, WorkspaceMember, WorkspaceRole as WorkspaceRoleModel,
 };
 use myoxus_domain::permission::WorkspaceAction;
-use myoxus_domain::workspace_content_operation::WorkspaceContentResourceRef;
 use myoxus_domain::workspace_overview::{
   OverviewSettingsScope, WorkspaceOverviewSettings, WorkspaceOverviewSettingsPatch,
 };
-
-use super::workspace_content_operation::WorkspaceContentResourceInput;
 
 #[derive(Debug, Enum, Copy, Clone, Eq, PartialEq)]
 #[graphql(name = "ClientUpdatePhase", rename_items = "snake_case")]
@@ -1651,8 +1648,6 @@ pub struct WorkspaceOverviewSettingsInput {
   pub expected_revision: i64,
   #[graphql(validator(max_length = 512))]
   pub folder_id: Option<String>,
-  /// Omission preserves the binding; null clears it without deleting its Page.
-  pub introduction: MaybeUndefined<Option<WorkspaceContentResourceInput>>,
   /// Omission preserves selection; null admits all branches; [] hides navigation.
   pub folder_ids: MaybeUndefined<Option<Vec<String>>>,
   /// Omission preserves presentation; null clears this scope's override.
@@ -1677,17 +1672,8 @@ pub struct WorkspaceOverviewOrderByInput {
 impl WorkspaceOverviewSettingsInput {
   pub(super) fn into_patch(
     self,
-    workspace_id: Uuid,
+    _workspace_id: Uuid,
   ) -> myoxus_application::auth::AuthResult<WorkspaceOverviewSettingsPatch> {
-    use myoxus_application::auth::AuthError;
-    let introduction = match self.introduction {
-      MaybeUndefined::Undefined => None,
-      MaybeUndefined::Null | MaybeUndefined::Value(None) => Some(None),
-      MaybeUndefined::Value(Some(value)) => Some(Some(
-        WorkspaceContentResourceRef::new(workspace_id, value.kind.into(), value.id)
-          .map_err(|error| AuthError::InvalidInput(error.to_string()))?,
-      )),
-    };
     let folder_ids = match self.folder_ids {
       MaybeUndefined::Undefined => None,
       MaybeUndefined::Null => Some(None),
@@ -1698,7 +1684,6 @@ impl WorkspaceOverviewSettingsInput {
       scope: self
         .folder_id
         .map_or(OverviewSettingsScope::Workspace, OverviewSettingsScope::Folder),
-      introduction,
       folder_ids,
       register_presentation: match self.register_presentation {
         MaybeUndefined::Undefined => None,
@@ -2244,6 +2229,15 @@ pub struct ServerGitSyncConfigType {
   /// Maximum total disk space (MB) for git mirror repositories (global setting).
   #[graphql(name = "maxMirrorStorageMb")]
   pub max_mirror_storage_mb: u64,
+  /// Server-wide default strategy for newly discovered standalone Office files.
+  #[graphql(name = "defaultOfficeSyncMode")]
+  pub default_office_sync_mode: crate::graphql::git_sync::GitSyncOfficeSyncModeType,
+  /// Server-wide default strategy for newly discovered standalone non-Markdown files outside `assets/`.
+  #[graphql(name = "defaultStandaloneFileMode")]
+  pub default_standalone_file_mode: crate::graphql::git_sync::GitSyncStandaloneFileModeType,
+  /// Whether workspace profiles may override the Admin file-handling defaults.
+  #[graphql(name = "allowWorkspaceFileHandlingOverride")]
+  pub allow_workspace_file_handling_override: bool,
 }
 
 /// An available server upgrade with version string and download URL.
@@ -3045,6 +3039,8 @@ pub struct AggregateResultObjectType {
 pub struct SearchDocObjectType {
   pub doc_id: Uuid,
   pub external_id: String,
+  /// Authoritative technical ownership classification (`content`, `database_row`, etc.).
+  pub doc_kind: crate::graphql::document_metadata_policy::DocumentKindType,
   pub title: String,
   pub block_id: String,
   pub highlight: String,

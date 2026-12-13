@@ -6,20 +6,25 @@ if ($env:OS -ne "Windows_NT") {
   throw "Windows runner required"
 }
 
-$nodeVersion = "26.10.0"
+$nodeVersion = "26.15.0"
 $nodeArchiveSha256 =
-  "9fef7eca6743a6b910989cd8e78712376b394fcb9b6e1e9c44a0799a287f90c5"
+  "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53"
 $corepackVersion = "0.36.0"
-$yarnVersion = "4.19.0"
+$packageManager = (Get-Content -Raw -LiteralPath "package.json" | ConvertFrom-Json).packageManager
+if ($packageManager -notmatch '^yarn@(\d+\.\d+\.\d+)$') {
+  throw "Expected an exact Yarn pin in package.json"
+}
+$yarnVersion = $Matches[1]
 $myoxusTools = Join-Path $env:LOCALAPPDATA "Myoxus"
 $nodeRoot = Join-Path $myoxusTools "Node"
 $nodeCurrent = Join-Path $nodeRoot "current"
-$nodeTools = Join-Path $nodeRoot "tools"
-$corepackHome = Join-Path $myoxusTools "Corepack"
+# Parallel matrix jobs share the Windows account. npm supplies all shims, so
+# keep them and the activated Yarn version inside this job's temporary root.
+$nodeTools = Join-Path $env:RUNNER_TEMP ("corepack-" + [IO.Path]::GetRandomFileName())
+$corepackHome = Join-Path $nodeTools "cache"
 $nodeExecutable = Join-Path $nodeCurrent "node.exe"
 $npmExecutable = Join-Path $nodeCurrent "npm.cmd"
 $corepackExecutable = Join-Path $nodeTools "corepack.cmd"
-$yarnExecutable = Join-Path $nodeTools "yarn.cmd"
 
 $currentNodeVersion = if (Test-Path -LiteralPath $nodeExecutable -PathType Leaf) {
   (& $nodeExecutable --version).Trim()
@@ -74,45 +79,21 @@ if ($currentNodeVersion -ne "v$nodeVersion") {
 }
 
 New-Item -ItemType Directory -Force -Path $nodeTools,$corepackHome | Out-Null
-$env:Path = "$nodeCurrent;$nodeTools;$env:Path"
+$env:Path = "$nodeTools;$nodeCurrent;$env:Path"
 & $nodeExecutable build/scripts/ci/verify-electron-updater-source.mjs --prepare
 if ($LASTEXITCODE -ne 0) { throw "Reviewed updater snapshot preparation failed" }
 $env:COREPACK_HOME = $corepackHome
-$currentCorepackVersion = if (
-  Test-Path -LiteralPath $corepackExecutable -PathType Leaf
-) {
-  (& $corepackExecutable --version).Trim()
-}
-else {
-  "missing"
-}
-if ($currentCorepackVersion -ne $corepackVersion) {
-  & $npmExecutable install --global --prefix $nodeTools "corepack@$corepackVersion"
-  if ($LASTEXITCODE -ne 0) {
-    throw "Corepack $corepackVersion installation failed"
-  }
-}
-& $corepackExecutable enable --install-directory $nodeTools
+& $npmExecutable install --global --prefix $nodeTools "corepack@$corepackVersion"
 if ($LASTEXITCODE -ne 0) {
-  throw "Corepack enable failed"
+  throw "Corepack $corepackVersion installation failed"
 }
-& $corepackExecutable prepare "yarn@$yarnVersion" --activate
+if (-not (Test-Path -LiteralPath (Join-Path $nodeTools "yarn.cmd") -PathType Leaf)) {
+  throw "Missing job-local Yarn shim"
+}
+& $corepackExecutable prepare $packageManager --activate
 if ($LASTEXITCODE -ne 0) {
   throw "Yarn $yarnVersion activation failed"
 }
-
-$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-$retainedUserPath = @($userPath -split ";" | Where-Object {
-  -not [string]::IsNullOrWhiteSpace($_) -and
-  $_ -ne $nodeCurrent -and
-  $_ -ne $nodeTools
-})
-[Environment]::SetEnvironmentVariable(
-  "Path",
-  (@($nodeCurrent,$nodeTools) + $retainedUserPath -join ";"),
-  "User"
-)
-[Environment]::SetEnvironmentVariable("COREPACK_HOME", $corepackHome, "User")
 
 $cargoHome = if ([string]::IsNullOrWhiteSpace($env:CARGO_HOME)) {
   Join-Path $env:USERPROFILE ".cargo"

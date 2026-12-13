@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+//! Shared Markdown import/export interchange types (document references,
+//! caller-resolved attachment metadata, footnotes, and diagnostic notices).
 
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +25,16 @@ pub struct MarkdownDocumentReference {
 pub struct MarkdownResolvedReference {
   pub url: String,
   pub title: String,
+}
+
+/// Caller-admitted workspace attachment metadata resolved for a standalone
+/// Markdown link during import into a native `myoxus:attachment` block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkdownResolvedAttachment {
+  pub source_id: String,
+  pub name: String,
+  pub mime: String,
+  pub size: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +89,20 @@ pub struct MarkdownImportResult {
   pub native_math_count: usize,
   /// Actual parent-local definition containers emitted by the canonical codec.
   pub native_footnote_count: usize,
+}
+
+/// Controls how native citations and local footnotes serialize to Markdown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MarkdownFootnotePolicy {
+  /// Default Virgultum/Obsidian/Git-Sync serialization: native citations emit
+  /// canonical JSON definitions and local footnotes emit `[^label]: ...`.
+  #[default]
+  Standard,
+  /// OKF v0.3 serialization: native citations emit human-readable
+  /// `[^id]: <title>` definitions (never raw Virgultum JSON) and non-source
+  /// local footnotes are demoted to inline note markers + blockquote notes so
+  /// exported OKF bundles never trigger `W108`.
+  Okf,
 }
 
 /// Result of extracting human-readable content from a Yjs binary snapshot.

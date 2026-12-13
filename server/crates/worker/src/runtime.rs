@@ -60,6 +60,9 @@ pub struct WorkerRuntime {
   /// Optional config watch channel for runtime-reloadable settings.
   /// When `None`, the worker uses static config from registration time.
   config_watch: Option<watch::Receiver<JobConfigSnapshot>>,
+  /// Optional fail-closed cutover readiness guard checked before launching
+  /// delayed promotion and worker loops.
+  cutover_guard: Option<Arc<dyn crate::scheduler::SchedulerCutoverGuard>>,
 }
 
 impl WorkerRuntime {
@@ -72,7 +75,23 @@ impl WorkerRuntime {
       global,
       shutdown,
       config_watch: None,
+      cutover_guard: None,
     }
+  }
+
+  /// Attach a fail-closed cutover readiness guard (e.g. verifying Stage-2
+  /// `doc_kind` cutover completion before worker scheduling starts).
+  pub fn with_cutover_guard(mut self, guard: Arc<dyn crate::scheduler::SchedulerCutoverGuard>) -> Self {
+    self.cutover_guard = Some(guard);
+    self
+  }
+
+  /// Verify the attached cutover guard (if any) before spawning worker tasks.
+  pub async fn verify_cutover_ready(&self) -> Result<(), String> {
+    if let Some(guard) = &self.cutover_guard {
+      guard.verify_cutover_ready().await?;
+    }
+    Ok(())
   }
 
   /// Attach a config watch channel for runtime-reloadable job settings.
@@ -151,6 +170,7 @@ impl WorkerRuntime {
       Duration::from_millis(global.stall_check_interval_ms),
       shutdown.clone(),
       self.config_watch.clone(),
+      self.cutover_guard.clone(),
     )));
 
     for (handler, config) in self.handlers {

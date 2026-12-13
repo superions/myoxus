@@ -455,6 +455,7 @@ mod tests {
       root_path: ".".to_string(),
       manifest_path: myoxus_application::git_sync::export::GIT_SYNC_MANIFEST_PATH.to_string(),
       scope_revision: 0,
+      force_full_projection: false,
       sync_direction: SyncDirection::Bidirectional,
       trigger_mode: TriggerMode::Manual,
       polling_interval_secs: None,
@@ -467,6 +468,8 @@ mod tests {
       credential_id: None,
       enabled: true,
       max_mirror_storage_mb: None,
+      office_sync_mode: None,
+      standalone_file_mode: None,
       created_at: Utc::now(),
       updated_at: Utc::now(),
     }

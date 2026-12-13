@@ -12,7 +12,9 @@ use myoxus_application::doc::DocService;
 /// - `"doc.recordPendingDocUpdatesCount"` — logs pending update counts for monitoring
 /// - `"doc.findEmptySummaryDocs"` — finds docs without titles and enqueues fix jobs
 /// - `"doc.autoFixedDocSummary"` — attempts to fill in a missing doc title
+/// - `"doc.reconcileWorkspaceOverviews"` — reconciles folder overviews after Organizer CRDT updates
 pub struct DocQueueHandler {
+  pub pool: sqlx::PgPool,
   pub doc_service: Arc<DocService>,
   pub queue: myoxus_worker::RedisQueue,
   pub edit_capture_service: myoxus_application::document_version::DocumentEditCaptureService,
@@ -176,6 +178,31 @@ impl myoxus_worker::JobHandler for DocQueueHandler {
           tracing::debug!(job_id = %job.id, %doc_id, "autoFixedDocSummary: doc not found, skipping");
         }
         Ok(None)
+      }
+
+      "doc.reconcileWorkspaceOverviews" => {
+        let workspace_id: uuid::Uuid = job.data["workspaceId"]
+          .as_str()
+          .ok_or_else(|| JobError::Permanent("doc.reconcileWorkspaceOverviews missing workspaceId".to_string()))
+          .and_then(|s| {
+            s.parse()
+              .map_err(|_| JobError::Permanent(format!("invalid workspaceId: {s}")))
+          })?;
+        let reconciler = myoxus_application::workspace_overview::OverviewReconcilerService::new(Arc::new(
+          myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(self.pool.clone()),
+        ));
+        let report = reconciler
+          .reconcile_workspace(workspace_id)
+          .await
+          .map_err(|error| JobError::Retryable(format!("reconcileWorkspaceOverviews: {error}")))?;
+        Ok(Some(serde_json::json!({
+          "workspaceId": workspace_id.to_string(),
+          "softDeleted": report.soft_deleted_count,
+          "restored": report.restored_count,
+          "cleanedFolderSettings": report.cleaned_folder_settings_count,
+          "organizerProjected": report.organizer_projected,
+          "rootProjected": report.root_projected,
+        })))
       }
 
       _ => {

@@ -22,6 +22,7 @@ pub struct MarkdownDocumentProjection {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MarkdownProjectionPolicy {
   pub omit_insecure_external_images: bool,
+  pub footnote_policy: yjs::MarkdownFootnotePolicy,
 }
 
 /// Project one loaded document without confusing an empty body with absence.
@@ -53,9 +54,14 @@ pub fn project_document_with_policy(
       diagnostics: Vec::new(),
     });
   }
-  let converted = yjs::extract_text_from_yjs_with_image_filter(yjs_binary, &|source| {
-    !policy.omit_insecure_external_images || !source.starts_with("http://")
-  })
+  let converted = yjs::extract_text_from_yjs_with_options(
+    yjs_binary,
+    &|source| !policy.omit_insecure_external_images || !source.starts_with("http://"),
+    &|_| None,
+    &|source| Some(source.to_string()),
+    None,
+    policy.footnote_policy,
+  )
   .map_err(ConversionError::YjsDecode)?;
   let title = converted
     .title
@@ -92,10 +98,13 @@ pub fn project_document_with_references(
       diagnostics: Vec::new(),
     });
   }
-  let converted = yjs::extract_text_from_yjs_with_references(
+  let converted = yjs::extract_text_from_yjs_with_options(
     yjs_binary,
     &|source| !policy.omit_insecure_external_images || !source.starts_with("http://"),
     &|reference| references.resolve_export_reference(reference),
+    &|source| Some(source.to_string()),
+    None,
+    policy.footnote_policy,
   )
   .map_err(ConversionError::YjsDecode)?;
   let title = converted
@@ -131,10 +140,13 @@ pub fn project_document_in_batch(
       diagnostics: Vec::new(),
     });
   }
-  let converted = yjs::extract_text_from_yjs_with_references(
+  let converted = yjs::extract_text_from_yjs_with_options(
     yjs_binary,
     &|source| !policy.omit_insecure_external_images || !source.starts_with("http://"),
     &|reference| references.resolve_export_reference(reference),
+    &|source| Some(source.to_string()),
+    None,
+    policy.footnote_policy,
   )
   .map_err(ConversionError::YjsDecode)?;
   let title = converted
@@ -161,6 +173,44 @@ pub fn project_document_in_batch_with_images(
   references: &MarkdownBatchReferenceLookup,
   resolve_image: &dyn Fn(&str) -> Option<String>,
 ) -> Result<MarkdownDocumentProjection, ConversionError> {
+  project_document_in_batch_with_optional_attachments(
+    yjs_binary,
+    database_title,
+    policy,
+    references,
+    resolve_image,
+    None,
+  )
+}
+
+/// Project one batch member while rewriting both image and non-citation
+/// `myoxus:attachment` sources to final repository-relative asset paths.
+pub fn project_document_in_batch_with_assets(
+  yjs_binary: &[u8],
+  database_title: impl Into<String>,
+  policy: MarkdownProjectionPolicy,
+  references: &MarkdownBatchReferenceLookup,
+  resolve_image: &dyn Fn(&str) -> Option<String>,
+  resolve_attachment: &dyn Fn(&str) -> Option<String>,
+) -> Result<MarkdownDocumentProjection, ConversionError> {
+  project_document_in_batch_with_optional_attachments(
+    yjs_binary,
+    database_title,
+    policy,
+    references,
+    resolve_image,
+    Some(resolve_attachment),
+  )
+}
+
+fn project_document_in_batch_with_optional_attachments(
+  yjs_binary: &[u8],
+  database_title: impl Into<String>,
+  policy: MarkdownProjectionPolicy,
+  references: &MarkdownBatchReferenceLookup,
+  resolve_image: &dyn Fn(&str) -> Option<String>,
+  resolve_attachment: Option<&dyn Fn(&str) -> Option<String>>,
+) -> Result<MarkdownDocumentProjection, ConversionError> {
   let database_title = database_title.into();
   if yjs_binary.is_empty() || yjs_binary == [0, 0] {
     return Ok(MarkdownDocumentProjection {
@@ -172,11 +222,13 @@ pub fn project_document_in_batch_with_images(
       diagnostics: Vec::new(),
     });
   }
-  let converted = yjs::extract_text_from_yjs_with_references_and_images(
+  let converted = yjs::extract_text_from_yjs_with_options(
     yjs_binary,
     &|source| !policy.omit_insecure_external_images || !source.starts_with("http://"),
     &|reference| references.resolve_export_reference(reference),
     resolve_image,
+    resolve_attachment,
+    policy.footnote_policy,
   )
   .map_err(ConversionError::YjsDecode)?;
   let title = converted

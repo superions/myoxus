@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -351,6 +351,18 @@ function verifyPackageExports(files) {
 function verifyActivePaths() {
   const files = trackedFiles();
   const findings = verifyPackageExports(files);
+
+  // Bare runners and container builds invoke the committed CLI without Corepack.
+  const { packageManager } = JSON.parse(
+    readFileSync(join(repoRoot, "package.json"), "utf8"),
+  );
+  const yarnPath = `.yarn/releases/${packageManager.replace("@", "-")}.cjs`;
+  if (!files.includes(yarnPath) || !existsSync(join(repoRoot, yarnPath)))
+    findings.push(`package.json: missing committed Yarn binary ${yarnPath}`);
+  const config = readFileSync(join(repoRoot, ".yarnrc.yml"), "utf8");
+  if (!config.split(/\r?\n/).includes(`yarnPath: ${yarnPath}`))
+    findings.push(`.yarnrc.yml: yarnPath must match ${packageManager}`);
+
   for (const path of files) {
     if (!isScannedContractPath(path)) continue;
     const absolutePath = join(repoRoot, path);
@@ -361,6 +373,14 @@ function verifyActivePaths() {
       continue;
     }
     if (source.includes("\0")) continue;
+    if (path.startsWith(".forgejo/") || path.startsWith("build/")) {
+      for (const [binary] of source.matchAll(
+        /\.yarn\/releases\/yarn-\d+\.\d+\.\d+\.cjs/g,
+      )) {
+        if (binary !== yarnPath)
+          findings.push(`${path}: ${binary} does not match ${packageManager}`);
+      }
+    }
     findings.push(...findObsoletePathReferences(path, source));
     findings.push(...findClientIdentityViolations(path, source));
   }

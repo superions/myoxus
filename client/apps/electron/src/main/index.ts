@@ -113,6 +113,9 @@ app
   .then(registerUpdater)
   .then(registerHandlers)
   .then(registerEvents)
+  .then(async () => {
+    await I18n.changeLanguage(app.getLocale());
+  })
   .then(launch)
   .then(createApplicationMenu)
   .then(() => setupRecordingFeature())

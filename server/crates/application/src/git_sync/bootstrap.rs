@@ -14,12 +14,12 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use myoxus_domain::git_sync::{
-  GitSyncBaseline, GitSyncBinding, GitSyncFileBaseline, GitSyncFileBinding, GitSyncProfile,
+  GitSyncBaseline, GitSyncBinding, GitSyncFileBaseline, GitSyncFileBinding, GitSyncProfile, GitSyncSourceFormat,
 };
 
 use super::export::{
   ExportFrontmatter, GitSyncManifest, GitSyncManifestDocument, GitSyncManifestFolder, PathPlanDocument,
-  compose_markdown_file, paths_by_document, plan_document_paths,
+  compose_markdown_file, paths_by_document,
 };
 
 #[derive(Debug, Clone)]
@@ -32,6 +32,13 @@ pub struct BootstrapDocument {
   pub folder_names: Vec<String>,
   pub organizer_folder_ids: Vec<String>,
   pub organizer_entry_id: Option<String>,
+  pub source_format: GitSyncSourceFormat,
+  pub source_blob_key: Option<String>,
+  /// Raw serialized file bytes for non-Markdown bindings (`docx`, `odt`,
+  /// `pptx`, `binary_document`). `None` renders Markdown + YAML frontmatter.
+  pub raw_bytes: Option<Vec<u8>>,
+  /// Canonical Myoxus-side baseline hash (`M_L`) when distinct from `content_hash` (`M_G`).
+  pub baseline_content_hash: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -288,28 +295,62 @@ pub fn plan_bootstrap(
   for binding in active_files_by_path.values() {
     occupied.insert(binding.repo_path.clone(), format!("file binding {}", binding.id));
   }
-  super::overview::occupy_git_export_files(
+  let bound_non_markdown_paths: BTreeSet<String> = bindings_by_doc
+    .values()
+    .flatten()
+    .filter(|binding| !binding.tombstone && !binding.source_format.is_markdown())
+    .map(|binding| binding.repo_path.clone())
+    .collect();
+  let mut previously_owned_non_markdown_paths = bound_non_markdown_paths.clone();
+  if let Some(prev) = previous.as_ref().filter(|m| m.workspace_id == profile.workspace_id) {
+    for doc in &prev.documents {
+      if doc.source_format.is_some_and(|fmt| !fmt.is_markdown()) || !doc.repo_path.to_ascii_lowercase().ends_with(".md")
+      {
+        previously_owned_non_markdown_paths.insert(doc.repo_path.clone());
+      }
+    }
+  }
+  super::overview::occupy_git_export_files_with_bindings(
     profile.workspace_id,
     &document_ids,
     &mut occupied,
     &owned_remote_files,
     previous.as_ref(),
+    &bound_non_markdown_paths,
   )
   .map_err(BootstrapPlanError::Manifest)?;
+  let stored_folder_repo_dirs = super::hierarchy::folder_repo_dir_map_from_manifest(previous.as_ref());
+  let mut organizer_folders = organizer_folders;
+  super::hierarchy::populate_manifest_folder_repo_dirs(&mut organizer_folders, &stored_folder_repo_dirs);
   let path_inputs = documents
     .iter()
-    .map(|document| PathPlanDocument {
-      doc_id: document.doc_id,
-      title: document.title.clone(),
-      folder_names: document.folder_names.clone(),
-      existing_repo_path: bindings_by_doc
+    .map(|document| {
+      let existing = bindings_by_doc
         .get(&document.doc_id)
-        .and_then(|bindings| bindings.first())
-        .map(|binding| binding.repo_path.clone()),
+        .and_then(|bindings| bindings.first());
+      PathPlanDocument {
+        doc_id: document.doc_id,
+        title: document.title.clone(),
+        folder_ids: document.organizer_folder_ids.clone(),
+        folder_names: document.folder_names.clone(),
+        existing_repo_path: existing.map(|binding| binding.repo_path.clone()),
+        source_format: if !document.source_format.is_markdown() {
+          document.source_format
+        } else {
+          existing
+            .map(|binding| binding.source_format)
+            .unwrap_or(GitSyncSourceFormat::Markdown)
+        },
+      }
     })
     .collect::<Vec<_>>();
-  let planned_paths = plan_document_paths(&profile.root_path, &path_inputs, &occupied)
-    .map_err(|error| BootstrapPlanError::PathPlanning(error.to_string()))?;
+  let planned_paths = super::export::plan_document_paths_with_folder_dirs(
+    &profile.root_path,
+    &path_inputs,
+    &stored_folder_repo_dirs,
+    &occupied,
+  )
+  .map_err(|error| BootstrapPlanError::PathPlanning(error.to_string()))?;
   for entry in &planned_paths {
     if scope
       .excludes(entry.repo_path.as_str())
@@ -348,9 +389,21 @@ pub fn plan_bootstrap(
       |binding| binding.sync_id,
     );
     let created_at = existing.as_ref().map_or(now, |binding| binding.created_at);
-    desired_files.insert(
-      repo_path.clone(),
-      compose_markdown_file(
+    let source_format = if !document.source_format.is_markdown() {
+      document.source_format
+    } else {
+      existing
+        .as_ref()
+        .map(|binding| binding.source_format)
+        .unwrap_or(GitSyncSourceFormat::Markdown)
+    };
+    let source_blob_key = document
+      .source_blob_key
+      .clone()
+      .or_else(|| existing.as_ref().and_then(|binding| binding.source_blob_key.clone()));
+    let file_bytes = match &document.raw_bytes {
+      Some(bytes) => bytes.clone(),
+      None => compose_markdown_file(
         &ExportFrontmatter {
           sync_id,
           doc_id: document.doc_id,
@@ -360,7 +413,8 @@ pub fn plan_bootstrap(
         &document.markdown,
       )
       .into_bytes(),
-    );
+    };
+    desired_files.insert(repo_path.clone(), file_bytes);
     desired_bindings.push(GitSyncBinding {
       id: binding_id,
       profile_id: profile.id,
@@ -370,14 +424,21 @@ pub fn plan_bootstrap(
       repo_path: repo_path.clone(),
       last_commit_oid: None,
       content_hash: Some(document.content_hash.clone()),
-      structure_hash: None,
+      structure_hash: Some(super::projection::structure_hash(&repo_path, &document.title)),
+      baseline_repo_path: Some(repo_path.clone()),
+      baseline_myoxus_path: Some(repo_path.clone()),
+      source_format,
+      source_blob_key,
       tombstone: false,
       created_at,
       updated_at: now,
     });
     desired_baselines.push(GitSyncBaseline {
       binding_id,
-      content_hash: document.content_hash.clone(),
+      content_hash: document
+        .baseline_content_hash
+        .clone()
+        .unwrap_or_else(|| document.content_hash.clone()),
       commit_oid: String::new(),
       myoxus_updated_at: document.updated_at,
       captured_at: now,
@@ -389,6 +450,7 @@ pub fn plan_bootstrap(
       repo_path,
       title: document.title.clone(),
       content_hash: document.content_hash.clone(),
+      source_format: (!source_format.is_markdown()).then_some(source_format),
     });
   }
   let tombstone_document_binding_ids = bindings_by_doc
@@ -485,7 +547,10 @@ pub fn plan_bootstrap(
     if super::export::is_git_sync_control_path(path) && path != &profile.manifest_path && below_root(path) {
       unexpected_control.push(path.clone());
     } else if below_root(path) && !desired_paths.contains(path.as_str()) {
-      if deletes.contains(path) || path.to_ascii_lowercase().ends_with(".md") {
+      if deletes.contains(path)
+        || path.to_ascii_lowercase().ends_with(".md")
+        || previously_owned_non_markdown_paths.contains(path)
+      {
         if !deletes.contains(path) {
           deletes.push(path.clone());
         }
@@ -566,6 +631,7 @@ mod tests {
       root_path: "content/".into(),
       manifest_path: crate::git_sync::export::GIT_SYNC_MANIFEST_PATH.into(),
       scope_revision: 0,
+      force_full_projection: false,
       sync_direction: SyncDirection::Bidirectional,
       trigger_mode: TriggerMode::Manual,
       polling_interval_secs: None,
@@ -578,6 +644,8 @@ mod tests {
       credential_id: Some(Uuid::new_v4()),
       enabled: false,
       max_mirror_storage_mb: None,
+      office_sync_mode: None,
+      standalone_file_mode: None,
       created_at: now,
       updated_at: now,
     }
@@ -624,6 +692,10 @@ mod tests {
         folder_names: vec![],
         organizer_folder_ids: vec![],
         organizer_entry_id: None,
+        source_format: GitSyncSourceFormat::Markdown,
+        source_blob_key: None,
+        raw_bytes: None,
+        baseline_content_hash: None,
       }],
       "revision".into(),
       vec![],

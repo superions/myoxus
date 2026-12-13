@@ -1058,6 +1058,7 @@ fn build_tool_state_with_observability(
     )),
     workspace_service: WorkspaceService::new(workspace_store),
     workspace_settings_service: None,
+    workspace_overview_lifecycle: None,
     public_repository: Some(Arc::new(PgPublicRepository::new(pool.clone()))),
     public_delivery_enabled: false,
     document_publication_service: None,

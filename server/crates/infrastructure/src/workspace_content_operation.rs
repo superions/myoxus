@@ -13,7 +13,7 @@ mod git_undo;
 mod graph_source;
 mod link_publication;
 mod move_publication;
-mod operation_control;
+pub(crate) mod operation_control;
 mod redirect;
 
 pub use authorization::PgWorkspaceContentAuthorizationSource;

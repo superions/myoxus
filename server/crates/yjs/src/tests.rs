@@ -1819,6 +1819,27 @@ fn test_system_doc_kind_projection_and_duplicate_reconciliation() {
   assert_eq!(by_id["page-overview"].system_doc_kind.as_deref(), Some("overview"));
   assert!(!by_id["page-template"].has_system_doc_kind_conflict);
 
+  // Batched Stage-2 root projection reconciles version, rootOverviewDocId, and systemDocKind idempotently.
+  let expected_kinds = HashMap::from([
+    ("page-content".to_string(), None),
+    ("page-template".to_string(), Some("template".to_string())),
+    ("page-overview".to_string(), Some("overview".to_string())),
+  ]);
+  let batched = reconcile_root_doc_kind_and_overview_projection(&merged, &expected_kinds, Some("page-overview"))
+    .expect("batched root projection");
+  assert!(!batched.is_empty());
+  let with_root_overview = merge_updates(vec![merged.clone(), batched]).expect("merge root overview");
+  let batched_noop =
+    reconcile_root_doc_kind_and_overview_projection(&with_root_overview, &expected_kinds, Some("page-overview"))
+      .expect("batched root projection noop");
+  assert!(
+    batched_noop.is_empty(),
+    "converged root projection must emit empty diff"
+  );
+  let cleared = reconcile_root_doc_kind_and_overview_projection(&with_root_overview, &expected_kinds, None)
+    .expect("clear rootOverviewDocId");
+  assert!(!cleared.is_empty());
+
   // Honest state produces an empty reconciliation diff (zero writes).
   let noop = reconcile_root_pages_system_doc_kind(
     &merged,
@@ -2717,6 +2738,7 @@ fn imported_workspace_page_preserves_source_timestamps() {
       created_at_ms: timestamp,
       updated_at_ms: timestamp,
       is_trashed: false,
+      system_doc_kind: None,
     }],
   );
   let doc = Doc::new();

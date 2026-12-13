@@ -76,6 +76,10 @@ const CANONICAL_TRANSFER: &[&str] = &[
   "document_version_label_counter",
   "document_version_relation",
   "document_versioning_settings",
+  "document_workbooks",
+  "workbook_revisions",
+  "workbook_undo_revisions",
+  "workspace_overview_documents",
 ];
 
 const WORKSPACE_RECONCILE: &[&str] = &[
@@ -177,6 +181,8 @@ const SOURCE_OWNED: &[&str] = &[
   "git_sync_version_links",
   "git_sync_webhook_deliveries",
   "git_token_rotation",
+  // Persistent Stage-2 cutover queue belongs solely to the originating workspace.
+  "legacy_overview_migration_queue",
   "multipart_blob_parts",
   "notifications",
   "organization_unit_workspace",
@@ -210,6 +216,8 @@ const SOURCE_OWNED: &[&str] = &[
   "template_registry_audit_events",
   "template_revisions",
   "theme_profiles",
+  // Retried imports remain scoped to the admitting actor and workspace.
+  "workbook_import_receipts",
   "workspace_automation_actions",
   "workspace_automation_runs",
   "workspace_automations",

@@ -58,6 +58,35 @@ pub struct DocLoadService {
 }
 
 impl DocLoadService {
+  pub(crate) async fn workbook_pointer(
+    &self,
+    workspace: Uuid,
+    doc: Uuid,
+    history: Option<i64>,
+  ) -> AuthResult<Option<crate::xlsx::WorkbookPointer>> {
+    self.store.workbook_pointer(workspace, doc, history).await
+  }
+
+  /// Read through the private document port. No workbook bytes enter the Yjs cache.
+  pub(crate) async fn workbook_revision(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    selection: crate::xlsx::WorkbookSelection,
+  ) -> AuthResult<crate::xlsx::WorkbookRevision> {
+    use sha2::{Digest, Sha256};
+    let revision = self
+      .store
+      .workbook_revision(workspace_id, doc_id, selection)
+      .await?
+      .ok_or_else(|| AuthError::NotFound("workbook revision".into()))?;
+    if revision.package.len() > crate::xlsx::MAX_XLSX_BYTES || Sha256::digest(&revision.package)[..] != revision.sha256
+    {
+      return Err(AuthError::Storage("invalid stored workbook package".into()));
+    }
+    Ok(revision)
+  }
+
   pub fn new(store: Arc<dyn DocStore>) -> Self {
     Self::new_with_decoder_gate(
       store,

@@ -253,7 +253,11 @@ export class CMDKQuickSearchService extends Service {
     const openOpts =
       openTarget === "split" ? ({ at: "beside" } as const) : undefined;
 
-    if (result.source === "docs" && payload.docId) {
+    if (result.source === "docs" && payload.route) {
+      openOpts
+        ? workbench.open(payload.route, openOpts)
+        : workbench.open(payload.route);
+    } else if (result.source === "docs" && payload.docId) {
       const hasBodyHit = Boolean(payload.blockId || payload.blockContent);
       const find = hasBodyHit
         ? normalizeSearchHandoffQuery(String(payload.query ?? ""))

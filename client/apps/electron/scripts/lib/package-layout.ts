@@ -8,6 +8,7 @@ import path from "node:path";
 import { extractFile, listPackage, uncache } from "@electron/asar";
 import type { Metafile } from "esbuild";
 
+import coreManifest from "../../../../libs/core/package.json" with { type: "json" };
 import type { ElectronTargetPlatform } from "./build-context";
 import { materializeLinuxAppArmor } from "./packaging-config";
 
@@ -528,6 +529,47 @@ export async function assertPackagedLayout({
   }
 }
 
+// Core owns the exact renderer dependency. The installed package, staging
+// notice and final ASAR must all agree with that independent version pin.
+const mediabunnyVersion = coreManifest.dependencies.mediabunny;
+
+export async function materializeThirdPartyNotices(
+  stageRoot: string,
+  repoRoot: string,
+): Promise<void> {
+  const packageRoot = path.join(repoRoot, "node_modules", "mediabunny");
+  const manifest = JSON.parse(
+    await fs.readFile(path.join(packageRoot, "package.json"), "utf8"),
+  ) as {
+    name?: string;
+    version?: string;
+    license?: string;
+    repository?: { url?: string };
+  };
+  if (
+    manifest.name !== "mediabunny" ||
+    manifest.version !== mediabunnyVersion ||
+    manifest.license !== "MPL-2.0"
+  ) {
+    throw new Error(
+      "Resolved Mediabunny provenance differs from the release contract",
+    );
+  }
+
+  const source = manifest.repository?.url?.replace(/^git\+/, "");
+  if (!source) throw new Error("Resolved Mediabunny source URL is missing");
+  const licenseDirectory = path.join(stageRoot, "THIRD_PARTY_LICENSES");
+  await fs.mkdir(licenseDirectory, { recursive: true });
+  await fs.copyFile(
+    path.join(packageRoot, "LICENSE"),
+    path.join(licenseDirectory, "mediabunny-MPL-2.0.txt"),
+  );
+  await fs.writeFile(
+    path.join(stageRoot, "THIRD_PARTY_NOTICES.md"),
+    `# Third-Party Notices\n\nThe release CycloneDX SBOM inventories the complete resolved dependency graph. Electron and Chromium retain their notices in the Electron distribution.\n\n## Mediabunny\n\n- Version: ${manifest.version}\n- Source: ${source}\n- License: MPL-2.0\n- License text: \`THIRD_PARTY_LICENSES/mediabunny-MPL-2.0.txt\`\n`,
+  );
+}
+
 async function assertMediabunnyNotices(
   root: string,
   read: (file: string) => Promise<Buffer | string>,
@@ -544,7 +586,7 @@ async function assertMediabunnyNotices(
   ]);
   if (
     !notice.includes("Mediabunny") ||
-    !notice.includes("Version: 1.50.9") ||
+    !notice.split(/\r?\n/).includes(`- Version: ${mediabunnyVersion}`) ||
     !notice.includes("License: MPL-2.0") ||
     !license.startsWith("Mozilla Public License Version 2.0")
   ) {

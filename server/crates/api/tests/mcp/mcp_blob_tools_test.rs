@@ -82,6 +82,7 @@ fn build_tool_state_with_upload_cap(
     )),
     workspace_service: WorkspaceService::new(workspace_store),
     workspace_settings_service: None,
+    workspace_overview_lifecycle: None,
     public_repository: None,
     public_delivery_enabled: false,
     document_publication_service: None,

@@ -21,6 +21,7 @@ printf '%s\n' \
   electron-packaging.yml \
   frontend-quality.yml \
   graphql-codegen.yml \
+  learnings-health.yml \
   merge-check.yml \
   policy-docs.yml \
   pr-check.yml \

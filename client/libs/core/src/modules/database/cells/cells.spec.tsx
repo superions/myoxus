@@ -1354,6 +1354,7 @@ describe("Database Cells", () => {
         contentDocument: {
           documentId: "doc-3",
           externalId: "doc-3",
+          owned: false,
           workspaceId: null,
           state: DatabaseRowContentDocumentState.Available,
           title: "Backlog task content",

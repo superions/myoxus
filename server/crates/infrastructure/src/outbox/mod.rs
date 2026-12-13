@@ -163,7 +163,7 @@ impl SqlxOutboxRepository {
                  OR d.workspace_id IS DISTINCT FROM sc.workspace_id
                  OR d.deleted_at IS NOT NULL
                  OR d.blocked
-                 OR d.doc_kind NOT IN ('content', 'overview', 'database_row')
+                 OR d.doc_kind NOT IN ('content', 'database_row')
                )
            )",
         )
@@ -210,7 +210,6 @@ impl SqlxOutboxRepository {
     let event_id: Uuid = row.get("id");
     let payload: serde_json::Value = row.get("payload");
     let workspace_id = required_uuid(&payload, "workspaceId")?;
-    let updates = broadcast_update_references(&payload)?;
     let actor_user_id = payload
       .get("actorUserId")
       .and_then(serde_json::Value::as_str)
@@ -222,6 +221,93 @@ impl SqlxOutboxRepository {
       .get("deliveryAttempts")
       .and_then(serde_json::Value::as_u64)
       .unwrap_or(0);
+
+    // Async batched `meta.pages[].trash` synchronization for bulk-row and
+    // whole-database trash/restore: reads the authoritative current `deleted_at`
+    // for every doc ID in SQL so out-of-order replays always converge.
+    if let Some(trash_sync) = payload.get("rootMetaPagesTrashSync") {
+      let doc_ids: Vec<Uuid> = trash_sync
+        .get("docIds")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| invalid_broadcast_payload("rootMetaPagesTrashSync.docIds"))?
+        .iter()
+        .filter_map(|v| v.as_str().and_then(|s| s.parse::<Uuid>().ok()))
+        .collect();
+      if !doc_ids.is_empty() {
+        crate::doc::SqlxDocStore::lock_workspace_root_in_tx(&mut transaction, workspace_id)
+          .await
+          .map_err(|error| std::io::Error::other(error.to_string()))?;
+        let root_state = crate::doc::SqlxDocStore::load_full_doc_in_tx(&mut transaction, workspace_id, workspace_id)
+          .await
+          .map_err(|error| std::io::Error::other(error.to_string()))?;
+        if !root_state.is_empty() {
+          let doc_states: Vec<(String, bool)> = sqlx::query_as(
+            "SELECT external_id, deleted_at IS NOT NULL
+             FROM docs
+             WHERE workspace_id = $1 AND id = ANY($2) AND doc_kind = 'database_row'
+             ORDER BY id",
+          )
+          .bind(workspace_id)
+          .bind(&doc_ids)
+          .fetch_all(&mut *transaction)
+          .await?;
+          let committed_ms = Utc::now().timestamp_millis();
+          let mut working_state = root_state;
+          let mut deltas = Vec::new();
+          for (external_id, is_trashed) in doc_states {
+            let mutation =
+              yjs::update_root_page_metadata(&working_state, &external_id, None, Some(is_trashed), None, committed_ms)
+                .map_err(std::io::Error::other)?;
+            if mutation.matched_entries > 0 && !mutation.update.is_empty() {
+              working_state =
+                yjs::merge_updates(vec![working_state, mutation.update.clone()]).map_err(std::io::Error::other)?;
+              deltas.push(mutation.update);
+            }
+          }
+          if !deltas.is_empty() {
+            let merged_delta = if deltas.len() == 1 {
+              deltas.remove(0)
+            } else {
+              yjs::merge_updates(deltas).map_err(std::io::Error::other)?
+            };
+            let root = crate::doc::SqlxDocStore::append_lifecycle_delta(
+              &mut transaction,
+              workspace_id,
+              workspace_id,
+              merged_delta,
+            )
+            .await
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
+            if let Err(error) = publisher
+              .publish(workspace_id, &workspace_id.to_string(), &root.delta, actor_user_id)
+              .await
+            {
+              transaction.rollback().await?;
+              sqlx::query(
+                "UPDATE outbox_events SET payload = jsonb_set(payload, '{deliveryAttempts}', \
+                 to_jsonb(COALESCE((payload->>'deliveryAttempts')::bigint, 0) + 1), true) \
+                 WHERE id = $1 AND processed_at IS NULL",
+              )
+              .bind(event_id)
+              .execute(&self.pool)
+              .await?;
+              publisher.record_outcome("failed");
+              return Err(std::io::Error::other(error).into());
+            }
+          }
+        }
+      }
+      sqlx::query("UPDATE outbox_events SET processed_at = now() WHERE id = $1")
+        .bind(event_id)
+        .execute(&mut *transaction)
+        .await?;
+      transaction.commit().await?;
+      let outcome = if prior_attempts > 0 { "replayed" } else { "published" };
+      publisher.record_outcome(outcome);
+      return Ok(true);
+    }
+
+    let updates = broadcast_update_references(&payload)?;
 
     let mut resolved_updates = Vec::with_capacity(updates.len());
     for reference in &updates {

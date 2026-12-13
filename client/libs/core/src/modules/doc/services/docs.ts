@@ -33,6 +33,7 @@ import {
 } from "yjs";
 
 import { initDocFromProps } from "../../../editor/initialization";
+import { isSupportedPresentationFile } from "../../../editor/virgultum/doc-editor/office-block-insert";
 import { getMyoxusWorkspaceSchema } from "../../workspace/global-schema";
 import type { NativeTemplateContent } from "../../template-doc/services/native-bundle";
 import { captureTemplateSource } from "../../template-doc/services/template-source-capture";
@@ -69,6 +70,7 @@ import { DocService } from "./doc";
 import { getDuplicatedDocTitle } from "./duplicate-title";
 import { WorkspaceService } from "../../workspace/services/workspace";
 import { WorkspaceServerService } from "../../server/services/workspace-server";
+import { WorkbookReader } from "../../workbook/reader";
 import { FetchService } from "../../server/services/fetch";
 import { GuardService } from "../../permissions/services/guard";
 import {
@@ -321,6 +323,26 @@ export class DocsService extends Service {
 
   allTrashDocIds$() {
     return this.store.watchTrashDocIds();
+  }
+
+  /** Resolve the native editor before opening a Page store. Local documents have no server reader. */
+  workbookReader(docId: string, historyId?: string) {
+    const server = this.framework.get(WorkspaceServerService).server;
+    if (!server) return null;
+    const { id } = this.framework.get(WorkspaceService).workspace;
+    return new WorkbookReader(server, id, docId, historyId);
+  }
+
+  resolveDocKind(id: string) {
+    return this.store.resolveDocKind(id);
+  }
+
+  docKind$(id: string) {
+    return this.store.watchDocKind(id);
+  }
+
+  docKinds$() {
+    return this.store.watchDocKinds();
   }
 
   allDocTitle$() {
@@ -866,9 +888,10 @@ export class DocsService extends Service {
       this.docxImport$.next(null);
   }
 
-  /** One workspace-owned picker/request lifetime for `.pptx`/`.potx` imports.
-   * Mirrors `importDocx`, commits to `/docs/import/pptx`, and marks the created
-   * document's primary mode as `edgeless`. */
+  /** One workspace-owned picker/request lifetime for PowerPoint imports
+   * (`.pptx`, `.potx`, `.ppsx`, `.ppt`, `.pot`, `.pps`). Mirrors `importDocx`,
+   * commits to `/docs/import/pptx`, and marks the created document's primary
+   * mode as `edgeless`. */
   importPptx(select: () => Promise<File | undefined>, origin: string) {
     if (this.pptxRequest) return this.pptxRequest;
     const previous = this.pptxImport$.value;
@@ -918,7 +941,8 @@ export class DocsService extends Service {
           return null;
         }
         filename = file.name;
-        if (!/\.(pptx|potx)$/i.test(file.name)) return fail("format");
+        if (!isSupportedPresentationFile({ name: file.name, type: file.type }))
+          return fail("format");
         if (
           !(await this.framework.get(GuardService).can("Workspace_CreateDoc"))
         )
@@ -951,78 +975,13 @@ export class DocsService extends Service {
         if (!response.ok) {
           return fail(this.mapPptxImportError(response.status, value.code));
         }
-        if (
-          response.status !== 201 ||
-          typeof value.id !== "string" ||
-          !value.id ||
-          typeof value.title !== "string" ||
-          !Array.isArray(value.warnings)
-        ) {
-          return fail("unknown");
-        }
-        const slideCount =
-          typeof value.slideCount === "number" &&
-          Number.isSafeInteger(value.slideCount) &&
-          value.slideCount >= 0
-            ? value.slideCount
-            : 0;
-        const bestEffort =
-          typeof value.bestEffort === "boolean" ? value.bestEffort : true;
-        const warnings = value.warnings.filter(
-          (warning): warning is ConversionWarning =>
-            Boolean(warning) &&
-            typeof warning === "object" &&
-            typeof (warning as { code?: unknown }).code === "string" &&
-            Number.isSafeInteger((warning as { count?: unknown }).count) &&
-            (warning as { count: number }).count > 0,
-        );
-        let ready = false;
-        if (!this.docxDisposed) {
-          const release = this.store.addPriorityLoad(value.id, 10);
-          let ref: ReturnType<DocsService["open"]> = null;
-          let stage = "membership";
-          try {
-            const signal = AbortSignal.any([
-              this.templateAbort.signal,
-              AbortSignal.timeout(30_000),
-            ]);
-            const record = await this.list
-              .doc$(value.id)
-              .waitFor((r) => Boolean(r), signal);
-            if (this.docxDisposed) throw new Error("Disposed");
-            ref = this.open(value.id, { readonly: true });
-            if (!ref) throw new Error("Imported presentation is not available");
-            stage = "leaf";
-            await ref.doc.waitForSyncReady(signal);
-            stage = "lifecycle";
-            await this.store.waitForCreateAcknowledgement(value.id, signal);
-            if (this.docxDisposed) throw new Error("Disposed");
-            void record?.setPrimaryMode("edgeless");
-            ready = true;
-          } catch {
-            logger.warn(
-              "Presentation committed but client synchronization is incomplete",
-              { stage },
-            );
-          } finally {
-            ref?.release();
-            release();
-          }
-        }
-        const result: PptxImportAttempt = {
-          ...context,
+        return await this.finalizeCreatedPptx(
+          context,
           filename,
-          status: "complete",
-          id: value.id,
-          title: value.title,
-          slideCount,
-          warnings,
-          bestEffort,
-          ready,
-          detached: this.docxDisposed,
-        };
-        this.pptxImport$.next(result);
-        return result;
+          value,
+          response.status,
+          fail,
+        );
       } catch {
         return fail(sent ? "unknown" : "unavailable");
       }
@@ -1032,6 +991,179 @@ export class DocsService extends Service {
       if (this.pptxRequest === request) this.pptxRequest = null;
     });
     return request;
+  }
+
+  /** Convert an already-stored workspace PowerPoint attachment blob into a new
+   * editable Edgeless presentation without modifying the attachment blob. */
+  convertPptxBlobToDoc({
+    blobKey,
+    filename,
+    origin,
+  }: {
+    blobKey: string;
+    filename: string;
+    origin: string;
+  }) {
+    if (this.pptxRequest) return this.pptxRequest;
+    const previous = this.pptxImport$.value;
+    if (previous?.status === "error" && previous.reason === "unknown")
+      return Promise.resolve(previous);
+    const workspace = this.framework.get(WorkspaceService).workspace;
+    const server = this.framework.get(WorkspaceServerService).server;
+    const context = {
+      attemptId: nanoid(),
+      workspaceId: workspace.id,
+      workspaceName: workspace.name$.value ?? "",
+      origin,
+    };
+    this.pptxImport$.next({ ...context, filename, status: "importing" });
+    const request = (async (): Promise<PptxImportAttempt | null> => {
+      let sent = false;
+      const fail = (reason: PptxImportErrorReason) => {
+        const result: PptxImportAttempt = {
+          ...context,
+          filename,
+          status: "error",
+          reason,
+        };
+        this.pptxImport$.next(result);
+        return result;
+      };
+      try {
+        if (workspace.flavour === "local" || !server || !navigator.onLine)
+          return fail("unavailable");
+        if (
+          !(await this.framework.get(GuardService).can("Workspace_CreateDoc"))
+        )
+          return fail("permission");
+        if (this.docxDisposed) {
+          this.pptxImport$.next(null);
+          return null;
+        }
+        sent = true;
+        const response = await server.scope
+          .get(FetchService)
+          .fetch(
+            `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/pptx/from-blob`,
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ blobKey, filename }),
+              credentials: "include",
+              timeout: 130_000,
+              throwOnHttpError: false,
+            },
+          );
+        const payload: unknown = await response.json().catch(() => ({}));
+        const value =
+          payload && typeof payload === "object"
+            ? (payload as Record<string, unknown>)
+            : {};
+        if (!response.ok) {
+          return fail(this.mapPptxImportError(response.status, value.code));
+        }
+        return await this.finalizeCreatedPptx(
+          context,
+          filename,
+          value,
+          response.status,
+          fail,
+        );
+      } catch {
+        return fail(sent ? "unknown" : "unavailable");
+      }
+    })();
+    this.pptxRequest = request;
+    void request.finally(() => {
+      if (this.pptxRequest === request) this.pptxRequest = null;
+    });
+    return request;
+  }
+
+  private async finalizeCreatedPptx(
+    context: {
+      attemptId: string;
+      workspaceId: string;
+      workspaceName: string;
+      origin: string;
+    },
+    filename: string,
+    value: Record<string, unknown>,
+    status: number,
+    fail: (reason: PptxImportErrorReason) => PptxImportAttempt,
+  ): Promise<PptxImportAttempt> {
+    if (
+      status !== 201 ||
+      typeof value.id !== "string" ||
+      !value.id ||
+      typeof value.title !== "string" ||
+      !Array.isArray(value.warnings)
+    ) {
+      return fail("unknown");
+    }
+    const slideCount =
+      typeof value.slideCount === "number" &&
+      Number.isSafeInteger(value.slideCount) &&
+      value.slideCount >= 0
+        ? value.slideCount
+        : 0;
+    const bestEffort =
+      typeof value.bestEffort === "boolean" ? value.bestEffort : true;
+    const warnings = value.warnings.filter(
+      (warning): warning is ConversionWarning =>
+        Boolean(warning) &&
+        typeof warning === "object" &&
+        typeof (warning as { code?: unknown }).code === "string" &&
+        Number.isSafeInteger((warning as { count?: unknown }).count) &&
+        (warning as { count: number }).count > 0,
+    );
+    let ready = false;
+    if (!this.docxDisposed) {
+      const release = this.store.addPriorityLoad(value.id, 10);
+      let ref: ReturnType<DocsService["open"]> = null;
+      let stage = "membership";
+      try {
+        const signal = AbortSignal.any([
+          this.templateAbort.signal,
+          AbortSignal.timeout(30_000),
+        ]);
+        const record = await this.list
+          .doc$(value.id)
+          .waitFor((r) => Boolean(r), signal);
+        if (this.docxDisposed) throw new Error("Disposed");
+        ref = this.open(value.id, { readonly: true });
+        if (!ref) throw new Error("Imported presentation is not available");
+        stage = "leaf";
+        await ref.doc.waitForSyncReady(signal);
+        stage = "lifecycle";
+        await this.store.waitForCreateAcknowledgement(value.id, signal);
+        if (this.docxDisposed) throw new Error("Disposed");
+        void record?.setPrimaryMode("edgeless");
+        ready = true;
+      } catch {
+        logger.warn(
+          "Presentation committed but client synchronization is incomplete",
+          { stage },
+        );
+      } finally {
+        ref?.release();
+        release();
+      }
+    }
+    const result: PptxImportAttempt = {
+      ...context,
+      filename,
+      status: "complete",
+      id: value.id,
+      title: value.title,
+      slideCount,
+      warnings,
+      bestEffort,
+      ready,
+      detached: this.docxDisposed,
+    };
+    this.pptxImport$.next(result);
+    return result;
   }
 
   private mapPptxImportError(
@@ -1138,10 +1270,20 @@ export class DocsService extends Service {
   }
 
   createDoc(options: DocCreateOptions = {}) {
+    if (options.isTemplate && this.store.isServerBackedWorkspace()) {
+      throw new Error(
+        "Cloud templates cannot be created synchronously via createDoc({ isTemplate: true }); use createTemplateDoc() instead.",
+      );
+    }
     for (const middleware of this.docCreateMiddlewares) {
       options = middleware.beforeCreate
         ? middleware.beforeCreate(options)
         : options;
+    }
+    if (options.isTemplate && this.store.isServerBackedWorkspace()) {
+      throw new Error(
+        "Cloud templates cannot be created synchronously via createDoc({ isTemplate: true }); use createTemplateDoc() instead.",
+      );
     }
     // Root metadata and the leaf page block must start with the same title.
     // Creating the root entry with an empty title would miss the initial leaf
@@ -1183,6 +1325,50 @@ export class DocsService extends Service {
 
   recoverDocRegistration(id: string) {
     return this.store.recoverDocRegistration(id);
+  }
+
+  /**
+   * Create an exclusive `systemDocKind = "overview"` document inside a
+   * local-only Electron workspace (`flavour === "local"`).
+   */
+  createLocalOverviewDoc(title = ""): string {
+    if (this.store.isServerBackedWorkspace()) {
+      throw new Error(
+        "Server-backed workspaces must create overview documents via createOverviewDocument mutation.",
+      );
+    }
+    const id = this.store.createDoc(undefined, title, "overview");
+    const docStore = this.store.getVirgultumDoc(id);
+    if (!docStore) {
+      throw new Error("Failed to create local overview doc");
+    }
+    initDocFromProps(docStore, undefined, { title });
+    return id;
+  }
+
+  /**
+   * Permanently remove local-only `overview` documents from a Local Electron
+   * workspace (`flavour === "local"`).
+   */
+  deleteLocalOverviewDocs(docIds: readonly string[]): void {
+    if (this.store.isServerBackedWorkspace()) {
+      throw new Error(
+        "Server-backed workspaces must delete overview documents via server mutations.",
+      );
+    }
+    const unique = Array.from(new Set(docIds.filter(Boolean)));
+    if (unique.length === 0) {
+      return;
+    }
+    this.store.removeManyDocMeta(unique);
+    const collection = this.store.getVirgultumCollection();
+    for (const id of unique) {
+      try {
+        collection.removeDoc(id);
+      } catch {
+        // Ignore already-absent local doc storage.
+      }
+    }
   }
 
   /**

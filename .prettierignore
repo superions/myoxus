@@ -39,6 +39,8 @@ build/fixtures/markdown/roundtrip-line-breaks.md
 # Keep published third-party source and provenance byte-stable.
 vendor/yrs
 vendor/cargo
+vendor/craft-libs/crates
+vendor/gridcraft/ATTRIBUTION.md
 
 # Generated vector paths feed content-addressed artwork; preserve their bytes.
 client/branding/artwork/*.svg

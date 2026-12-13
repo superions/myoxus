@@ -10,7 +10,7 @@ use myoxus_application::git_sync::{
 use myoxus_domain::git_sync::{AuthMethod, GitSyncProfile, TriggerMode};
 
 use super::SqlxGitSyncStore;
-use super::profiles::{lock_credential_dependents, rehome_credentials_before_profile_deletion};
+use super::credentials::{lock_credential_dependents, rehome_credentials_before_profile_deletion};
 use super::token_rotation::rotation_steward_in_transaction;
 use super::types::{GitSyncStoreError, is_https_repository};
 
@@ -71,8 +71,9 @@ impl GitSyncLifecycleStore for SqlxGitSyncStore {
         (id, workspace_id, owner_id, repo_url, branch, root_path,
          sync_direction, trigger_mode, polling_interval_secs, auth_method,
          cron_expression, cron_timezone, cron_misfire_policy,
-           credential_id, enabled, max_mirror_storage_mb, manifest_path)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULL,$14,$15,$16)
+           credential_id, enabled, max_mirror_storage_mb, manifest_path,
+           office_sync_mode, standalone_file_mode)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULL,$14,$15,$16,$17,$18)
       "#,
     )
     .bind(profile.id)
@@ -91,6 +92,16 @@ impl GitSyncLifecycleStore for SqlxGitSyncStore {
     .bind(profile.enabled)
     .bind(profile.max_mirror_storage_mb)
     .bind(&profile.manifest_path)
+    .bind(
+      profile
+        .office_sync_mode
+        .map(myoxus_domain::git_sync::OfficeSyncMode::as_str),
+    )
+    .bind(
+      profile
+        .standalone_file_mode
+        .map(myoxus_domain::git_sync::StandaloneFileMode::as_str),
+    )
     .execute(&mut *tx)
     .await
     .map_err(|error| GitSyncLifecycleStoreError::Storage(error.to_string()))?;
@@ -289,7 +300,8 @@ impl GitSyncLifecycleStore for SqlxGitSyncStore {
           polling_interval_secs = $7, cron_expression = $8,
           cron_timezone = $9, cron_misfire_policy = $10,
           auth_method = $11, credential_id = $12, enabled = $13,
-          max_mirror_storage_mb = $14,
+          max_mirror_storage_mb = $14, office_sync_mode = $16,
+          standalone_file_mode = $17,
           activation_generation = activation_generation + CASE WHEN $15 THEN 1 ELSE 0 END,
           updated_at = now()
       WHERE id = $1
@@ -310,6 +322,16 @@ impl GitSyncLifecycleStore for SqlxGitSyncStore {
     .bind(profile.enabled)
     .bind(profile.max_mirror_storage_mb)
     .bind(history_activation_changed)
+    .bind(
+      profile
+        .office_sync_mode
+        .map(myoxus_domain::git_sync::OfficeSyncMode::as_str),
+    )
+    .bind(
+      profile
+        .standalone_file_mode
+        .map(myoxus_domain::git_sync::StandaloneFileMode::as_str),
+    )
     .execute(&mut *tx)
     .await
     .map_err(|error| GitSyncLifecycleStoreError::Storage(error.to_string()))?;

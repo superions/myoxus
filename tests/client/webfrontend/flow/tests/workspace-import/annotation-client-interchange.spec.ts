@@ -108,36 +108,36 @@ async function focusPasteBoundary(page: Page) {
     .locator("[data-page-body][contenteditable=true] [data-page-text]")
     .last();
   await expect(target).toBeVisible();
+  const isCaretAtStartOfLine = (el: Element) => {
+    const native = document.getSelection();
+    const anchor = native?.anchorNode;
+    const caretElement =
+      anchor instanceof Element ? anchor : anchor?.parentElement;
+    const line = el.closest(".plain-page-line") ?? el;
+    if (
+      !native?.isCollapsed ||
+      !anchor ||
+      !caretElement ||
+      !line.contains(caretElement)
+    ) {
+      return false;
+    }
+    if (native.anchorOffset === 0) return true;
+    // Chromium 1254 places the caret after a sole trailing `<br>` sentinel
+    // (`anchor === el && anchorOffset === 1`); logical offset before caret is 0.
+    if (el.contains(anchor)) {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      range.setEnd(anchor, native.anchorOffset);
+      return range.toString().length === 0;
+    }
+    return false;
+  };
   await expect
     .poll(async () => {
-      const ready = await target.evaluate((el) => {
-        const native = document.getSelection();
-        const anchor = native?.anchorNode;
-        const caretElement =
-          anchor instanceof Element ? anchor : anchor?.parentElement;
-        const line = el.closest(".plain-page-line") ?? el;
-        return (
-          Boolean(native?.isCollapsed) &&
-          Boolean(caretElement) &&
-          line.contains(caretElement!) &&
-          native!.anchorOffset === 0
-        );
-      });
-      if (ready) return true;
+      if (await target.evaluate(isCaretAtStartOfLine)) return true;
       await target.click();
-      return target.evaluate((el) => {
-        const native = document.getSelection();
-        const anchor = native?.anchorNode;
-        const caretElement =
-          anchor instanceof Element ? anchor : anchor?.parentElement;
-        const line = el.closest(".plain-page-line") ?? el;
-        return (
-          Boolean(native?.isCollapsed) &&
-          Boolean(caretElement) &&
-          line.contains(caretElement!) &&
-          native!.anchorOffset === 0
-        );
-      });
+      return target.evaluate(isCaretAtStartOfLine);
     })
     .toBe(true);
 }

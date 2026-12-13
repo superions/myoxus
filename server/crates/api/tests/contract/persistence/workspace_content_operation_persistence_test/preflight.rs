@@ -316,13 +316,13 @@ pub(super) fn run_folder_preflight_reconciles_organizer_targets_for_move_and_ext
         vec![GitSyncManifestFolder {
           organizer_id: root_folder_id.clone(), parent_organizer_id: None,
           name: "Folder preflight root".into(), organizer_path: vec![root_folder_id.clone()],
-          path: vec!["Folder preflight root".into()],
+          path: vec!["Folder preflight root".into()], repo_dir: None,
           overview: Some(GitSyncManifestOverview { repo_path: overview_path.clone(), content_hash: overview_hash.clone() }),
         }],
         vec![GitSyncManifestDocument {
           doc_id: document_id, organizer_entry_id: None,
           organizer_folder_ids: vec![root_folder_id.clone()], repo_path: bound_path.into(),
-          title: "".into(), content_hash: body_hash.clone(),
+          title: "".into(), content_hash: body_hash.clone(), source_format: None,
         }],
       );
       let captured = WorkspaceContentGitSyncCapture {
@@ -369,7 +369,7 @@ pub(super) fn run_folder_preflight_reconciles_organizer_targets_for_move_and_ext
       empty_capture.manifest.folders.push(GitSyncManifestFolder {
         organizer_id: empty_folder_id.clone(), parent_organizer_id: Some(root_folder_id.clone()),
         name: "Empty".into(), organizer_path: vec![root_folder_id, empty_folder_id.clone()],
-        path: vec!["Folder preflight root".into(), "Empty".into()],
+        path: vec!["Folder preflight root".into(), "Empty".into()], repo_dir: None,
         overview: Some(GitSyncManifestOverview { repo_path: empty_overview.clone(), content_hash: hex::encode(Sha256::digest(b"empty overview")) }),
       });
       empty_capture.observed_paths.insert(empty_overview.clone());

@@ -16,16 +16,17 @@ cd "$REPO_ROOT"
 bash build/scripts/ci/verify-runner-toolchain.sh --node --rust
 bash build/scripts/ci/prepare-artifact-dir.sh "$REPORT_DIR"
 
+# Only prerequisite and artifact-directory failures stop the run early. Keep
+# the status of each blocking check while independent reports finish.
+failures=()
 run_report_step() {
   local label="$1"
   shift
   echo "==> $label"
-  set +e
-  "$@"
-  local status=$?
-  set -e
-  if [[ $status -ne 0 ]]; then
-    echo "dependency-health: $label reported status $status; preserving report-only step semantics" >&2
+  if "$@"; then
+    return 0
+  else
+    echo "dependency-health: $label reported status $? (advisory)" >&2
   fi
 }
 
@@ -33,7 +34,13 @@ run_policy_step() {
   local label="$1"
   shift
   echo "==> $label"
-  "$@"
+  if "$@"; then
+    return 0
+  else
+    local status=$?
+    failures+=("$label (exit $status)")
+    echo "dependency-health: $label failed (exit $status). Continuing independent checks." >&2
+  fi
 }
 
 run_report_step "Yarn audit report" \
@@ -41,21 +48,20 @@ run_report_step "Yarn audit report" \
   AUDIT_OUTPUT="$REPORT_DIR/yarn-audit.json" \
   bash build/scripts/ci/yarn-audit-local.sh
 
-node build/scripts/ci/verify-native-dependency-locks.mjs
-"${PYTHON:-python3}" build/scripts/dependencies/materialize-electron-updater.py --check
-node build/scripts/ci/verify-electron-updater-source.mjs
-"${PYTHON:-python3}" build/scripts/dependencies/materialize-paste-consumers.py --check
-node build/scripts/ci/verify-paste-consumers.mjs
-node --test build/scripts/ci/test-client-render-dependencies.mjs
-GRADLE_OSV_OUTPUT="$REPORT_DIR/android-gradle-osv.json" \
+run_policy_step "Native dependency locks" node build/scripts/ci/verify-native-dependency-locks.mjs
+run_policy_step "Electron updater materialization" "${PYTHON:-python3}" build/scripts/dependencies/materialize-electron-updater.py --check
+run_policy_step "Electron updater source" node build/scripts/ci/verify-electron-updater-source.mjs
+run_policy_step "Paste consumer materialization" "${PYTHON:-python3}" build/scripts/dependencies/materialize-paste-consumers.py --check
+run_policy_step "Paste consumers" node build/scripts/ci/verify-paste-consumers.mjs
+run_policy_step "Client render dependencies" node --test build/scripts/ci/test-client-render-dependencies.mjs
+run_policy_step "Android Gradle OSV" env GRADLE_OSV_OUTPUT="$REPORT_DIR/android-gradle-osv.json" \
   node build/scripts/ci/audit-gradle-locks-osv.mjs
 
 # The React Router 7 advisory is limited to its unstable RSC mode. Build every
 # shipping client target so the general policy can prove that the mode is also
 # absent from emitted code rather than trusting source declarations alone.
 for package in @myoxus/web @myoxus/admin @myoxus/electron-renderer; do
-  echo "==> Build dependency-policy artifact: $package"
-  yarn myoxus bundle -p "$package"
+  run_policy_step "Build dependency-policy artifact: $package" yarn myoxus bundle -p "$package"
 done
 
 run_policy_step "General release dependency policy" \
@@ -73,11 +79,11 @@ run_policy_step "Electron dependency policy" \
 # RUSTSEC-2026-0197 is currently unpatched upstream. Its only accepted
 # classification is a reproducible non-callability proof; unlike broad audit
 # reporting, this source guard is therefore blocking.
-node build/scripts/ci/verify-merman-cgmath-reachability.mjs
+run_policy_step "Merman dependency reachability" node build/scripts/ci/verify-merman-cgmath-reachability.mjs
 
 run_report_step "Duplicate dependency report" \
   bash build/scripts/ci/detect-dep-duplicates.sh --report
-cp -v docs/dev/dep-duplicates-report.md "$REPORT_DIR/dep-duplicates-report.md"
+run_policy_step "Stage duplicate report" cp -v docs/dev/dep-duplicates-report.md "$REPORT_DIR/dep-duplicates-report.md"
 
 run_report_step "Yjs compatibility report" \
   bash -c 'bash build/scripts/ci/yjs-compat-local.sh 2>&1 | tee "$1/yjs-compat.log"' bash "$REPORT_DIR"
@@ -88,12 +94,16 @@ run_report_step "Cargo audit report" \
 # The root Cargo workspace is client-native code. Its release decision uses
 # only dependencies reachable from the three Electron N-API roots per target;
 # server Cargo audit remains a separate report above.
-bash build/scripts/ci/audit-electron-cargo-targets.sh "$REPORT_DIR/electron-cargo"
-cp "$REPORT_DIR/electron-cargo/summary.json" "$REPORT_DIR/electron-cargo-audit.json"
+run_policy_step "Electron Cargo audit" bash build/scripts/ci/audit-electron-cargo-targets.sh "$REPORT_DIR/electron-cargo"
+run_policy_step "Stage Electron Cargo report" cp "$REPORT_DIR/electron-cargo/summary.json" "$REPORT_DIR/electron-cargo-audit.json"
 
-cp -v docs/provenance-inventory.md "$REPORT_DIR/provenance-inventory.md"
-bash build/scripts/ci/write-dependency-health-summary.sh \
+run_policy_step "Stage provenance inventory" cp -v docs/provenance-inventory.md "$REPORT_DIR/provenance-inventory.md"
+run_policy_step "Write dependency summary" bash build/scripts/ci/write-dependency-health-summary.sh \
   "$REPORT_DIR" \
-  docs/provenance-inventory.md
-bash build/scripts/ci/write-artifact-manifest.sh "$REPORT_DIR"
-bash build/scripts/ci/verify-dependency-health-artifacts.sh "$REPORT_DIR"
+  docs/provenance-inventory.md "${failures[@]}"
+run_policy_step "Write report manifest" bash build/scripts/ci/write-artifact-manifest.sh "$REPORT_DIR"
+run_policy_step "Verify report artifacts" bash build/scripts/ci/verify-dependency-health-artifacts.sh "$REPORT_DIR"
+if (( ${#failures[@]} )); then
+  printf 'dependency-health: blocking failure: %s\n' "${failures[@]}" >&2
+  exit 1
+fi

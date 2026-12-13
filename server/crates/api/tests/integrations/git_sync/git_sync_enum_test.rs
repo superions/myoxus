@@ -75,6 +75,52 @@ fn git_sync_conflict_resolution_uses_pascal_case() {
 }
 
 #[test]
+fn git_sync_file_handling_and_diagnostic_enums_use_pascal_case() {
+  use myoxus_api::graphql::git_sync::{
+    GitSyncFileDiagnosticKindType, GitSyncOfficeSyncModeType, GitSyncSourceFormatType, GitSyncStandaloneFileModeType,
+  };
+
+  assert_eq!(
+    enum_name(GitSyncOfficeSyncModeType::ConvertDocumentsOnly),
+    "ConvertDocumentsOnly"
+  );
+  assert_eq!(enum_name(GitSyncOfficeSyncModeType::ConvertAll), "ConvertAll");
+  assert_eq!(enum_name(GitSyncOfficeSyncModeType::AttachmentPage), "AttachmentPage");
+
+  assert_eq!(
+    enum_name(GitSyncStandaloneFileModeType::AttachmentPages),
+    "AttachmentPages"
+  );
+  assert_eq!(enum_name(GitSyncStandaloneFileModeType::DocumentsOnly), "DocumentsOnly");
+  assert_eq!(enum_name(GitSyncStandaloneFileModeType::RawFiles), "RawFiles");
+
+  assert_eq!(enum_name(GitSyncSourceFormatType::Markdown), "Markdown");
+  assert_eq!(enum_name(GitSyncSourceFormatType::Docx), "Docx");
+  assert_eq!(enum_name(GitSyncSourceFormatType::Odt), "Odt");
+  assert_eq!(enum_name(GitSyncSourceFormatType::Pptx), "Pptx");
+  assert_eq!(enum_name(GitSyncSourceFormatType::BinaryDocument), "BinaryDocument");
+
+  assert_eq!(enum_name(GitSyncFileDiagnosticKindType::MimeDenied), "MimeDenied");
+  assert_eq!(enum_name(GitSyncFileDiagnosticKindType::MimeWarned), "MimeWarned");
+  assert_eq!(
+    enum_name(GitSyncFileDiagnosticKindType::PasswordProtected),
+    "PasswordProtected"
+  );
+  assert_eq!(
+    enum_name(GitSyncFileDiagnosticKindType::ConversionFailed),
+    "ConversionFailed"
+  );
+  assert_eq!(
+    enum_name(GitSyncFileDiagnosticKindType::SizeLimitExceeded),
+    "SizeLimitExceeded"
+  );
+  assert_eq!(
+    enum_name(GitSyncFileDiagnosticKindType::AmbiguousFolder),
+    "AmbiguousFolder"
+  );
+}
+
+#[test]
 fn admin_workspace_sort_uses_pascal_case() {
   use myoxus_api::graphql::AdminWorkspaceSort;
 

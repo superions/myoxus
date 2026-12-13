@@ -100,7 +100,7 @@ export function AppContainerDesktopTabsHeader({
       {...props}
       data-myoxus-ui-role={uiRole}
       display="flex"
-      h={"calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm))"}
+      h="var(--myoxus-app-tab-strip-height)"
       w="100%"
       style={{
         flexDirection: "row",
@@ -124,7 +124,7 @@ export function AppContainerDesktopMain({
       {...props}
       data-myoxus-ui-role={uiRole}
       display="flex"
-      h={`calc(100% - calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm)))`}
+      h="calc(100% - var(--myoxus-app-tab-strip-height))"
       mih={0}
       miw={0}
       pos="relative"

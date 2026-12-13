@@ -1,0 +1,408 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Read the immutable GridCraft model without executing formulas or external links.
+use std::{collections::BTreeSet, sync::OnceLock};
+
+use gridcraft_engine::{
+  calc::is_known_function,
+  core::{CellRef, DateSystem, RangeRef, Value},
+  display::value_text,
+  formula::Expr,
+  model::{
+    Anchor, BorderStyle, Formula, HAlign, LineIndex, PatternType, Sheet, ShowObjects, StyleId, Underline, VAlign,
+    Visibility, Workbook,
+  },
+};
+use myoxus_domain::workbook::{CalculationState, CellRange, SheetIdentity};
+use uuid::Uuid;
+
+use crate::{
+  auth::{AuthError, AuthResult},
+  xlsx::{SheetVisibility, WorkbookError, WorkbookRevision, view::*},
+};
+
+// Prefix sums belong to the immutable revision. Build them only for visited
+// sheets so a scroll never rebuilds an index over every customized line.
+struct Layout {
+  unsupported: bool,
+  lines: OnceLock<(LineIndex, LineIndex)>,
+}
+
+pub(in crate::xlsx) struct Decoded {
+  layouts: Vec<Layout>,
+  book: Workbook,
+  sheets: Vec<SheetIdentity>,
+  signed: bool,
+  calculation: CalculationState,
+  unsupported: bool,
+}
+
+fn view_limit() -> AuthError {
+  AuthError::InvalidInput("MIX_WORKBOOK_VIEW_LIMIT".into())
+}
+
+impl Decoded {
+  pub(in crate::xlsx) fn open(revision: WorkbookRevision) -> Result<Self, WorkbookError> {
+    let super::Opened {
+      book,
+      inspection,
+      report,
+    } = super::read(&revision.package)?;
+    if book.sheets.len() != revision.sheets.len()
+      || book
+        .sheets
+        .iter()
+        .zip(&revision.sheets)
+        .any(|(s, id)| s.name != id.name || s.file_id != id.file_id)
+      || revision.signed != inspection.signed
+    {
+      return Err(WorkbookError::InvalidPackage);
+    }
+    let layouts = book
+      .sheets
+      .iter()
+      .map(|sheet| Layout {
+        // The reader does not distinguish an explicitly visible row from an
+        // unspecified row under zeroHeight. Do not expose default-hidden values.
+        unsupported: inspection.omit_previews.contains(&sheet.name),
+        lines: OnceLock::new(),
+      })
+      .collect();
+    Ok(Self {
+      layouts,
+      book,
+      sheets: revision.sheets,
+      signed: revision.signed,
+      calculation: revision.calculation,
+      unsupported: inspection.unsupported
+        || inspection.embedded
+        || inspection.external != 0
+        || !report.warnings.is_empty()
+        || !inspection.omit_previews.is_empty(),
+    })
+  }
+
+  pub(in crate::xlsx) fn info(&self, pointer: WorkbookPointer) -> WorkbookInfo {
+    let sheets = self
+      .book
+      .sheets
+      .iter()
+      .zip(&self.sheets)
+      .enumerate()
+      .map(|(index, (sheet, id))| {
+        let extent = sheet
+          .merges
+          .iter()
+          .fold(sheet.used_range(), |r, m| Some(r.map_or(*m, |prior| prior.union(m))));
+        let (frozen_rows, frozen_columns) = sheet.freeze.unwrap_or_default();
+        SheetInfo {
+          id: id.id,
+          name: id.name.clone(),
+          visibility: match sheet.visibility {
+            Visibility::Visible => SheetVisibility::Visible,
+            Visibility::Hidden => SheetVisibility::Hidden,
+            Visibility::VeryHidden => SheetVisibility::VeryHidden,
+          },
+          active: index == self.book.active_sheet(),
+          row_count: extent.map_or(0, |r| r.end.row + 1),
+          column_count: extent.map_or(0, |r| r.end.col + 1),
+          default_row_height: sheet.default_row_height,
+          default_column_width: sheet.default_col_width,
+          frozen_rows,
+          frozen_columns,
+          gridlines: sheet.show_gridlines,
+          protected: sheet.is_protected(),
+          object_count: sheet.charts.len()
+            + sheet.images.len()
+            + sheet.controls.len()
+            + sheet.shapes.len()
+            + sheet.slicers.len()
+            + sheet.cell_pictures.len(),
+        }
+      })
+      .collect();
+    WorkbookInfo {
+      pointer,
+      sheets,
+      signed: self.signed,
+      uses_1904_dates: self.book.date_system == DateSystem::D1904,
+      calculation: self.calculation.clone(),
+      actions: vec![ReadAction::Inspect, ReadAction::Download, ReadAction::InspectFormula],
+      unsupported_features: self.unsupported,
+    }
+  }
+
+  fn sheet(&self, id: Uuid) -> AuthResult<(&Sheet, &Layout)> {
+    let missing = || AuthError::NotFound("worksheet".into());
+    let index = self.sheets.iter().position(|s| s.id == id).ok_or_else(missing)?;
+    let sheet = self
+      .book
+      .sheet(index)
+      .filter(|s| s.visibility == Visibility::Visible)
+      .ok_or_else(missing)?;
+    let layout = &self.layouts[index];
+    if layout.unsupported {
+      return Err(AuthError::InvalidInput("MIX_WORKBOOK_SHEET_LAYOUT_UNSUPPORTED".into()));
+    }
+    Ok((sheet, layout))
+  }
+
+  pub(in crate::xlsx) fn tile(&self, revision_id: Uuid, target: CellRange) -> AuthResult<Tile> {
+    let sheet_id = target.sheet_id;
+    let (sheet, layout) = self.sheet(sheet_id)?;
+    let range = RangeRef::new(
+      CellRef::new(target.row, target.column),
+      CellRef::new(target.row + target.rows - 1, target.column + target.columns - 1),
+    );
+    let (rows, columns) = layout.lines.get_or_init(|| {
+      (
+        LineIndex::new(&sheet.rows, sheet.default_row_height, CellRange::MAX_ROWS),
+        LineIndex::new(&sheet.cols, sheet.default_col_width, CellRange::MAX_COLUMNS),
+      )
+    });
+    let mut tile = Tile {
+      revision_id,
+      sheet_id,
+      rows: (target.row..target.row + target.rows)
+        .map(|index| Line {
+          index,
+          offset: rows.start(index),
+          size: sheet.row_height(index).max(0.),
+        })
+        .collect(),
+      columns: (target.column..target.column + target.columns)
+        .map(|index| Line {
+          index,
+          offset: columns.start(index),
+          size: sheet.col_width(index).max(0.),
+        })
+        .collect(),
+      cells: Vec::new(),
+      styles: Vec::new(),
+      merges: Vec::new(),
+      objects: Vec::new(),
+    };
+    let mut ids = BTreeSet::new();
+    let mut text_bytes = 0usize;
+    for pos in range.iter() {
+      if sheet.row_height(pos.row) <= 0. || sheet.col_width(pos.col) <= 0. {
+        continue;
+      }
+      let style_id = sheet.style_id(pos);
+      if style_id.0 == 0 && sheet.cell(pos).is_none() && !sheet.spill.contains_key(&pos) {
+        continue;
+      }
+      if ids.insert(style_id.0) {
+        let style = style(&self.book, style_id);
+        text_bytes += style.format.len() + style.font.as_ref().map_or(0, String::len);
+        tile.styles.push(style);
+      }
+      let cell = cell(&self.book, sheet, pos)?;
+      text_bytes += cell.display.len()
+        + match &cell.value {
+          CellValue::Text(t) => t.len(),
+          _ => 0,
+        };
+      if text_bytes > 1 << 20 {
+        return Err(view_limit());
+      }
+      tile.cells.push(cell);
+    }
+    // Intersect geometries rather than expanding potentially sheet-sized merges.
+    for m in sheet.merges.iter().filter(|m| m.intersects(&range)) {
+      if tile.merges.len() >= 4096 {
+        return Err(view_limit());
+      }
+      tile.merges.push(CellRange {
+        sheet_id,
+        row: m.start.row,
+        column: m.start.col,
+        rows: m.height(),
+        columns: m.width(),
+      });
+    }
+    if self.book.show_objects != ShowObjects::None {
+      let mut add = |anchor: &Anchor, kind| -> AuthResult<()> {
+        if range.contains(anchor.cell) {
+          if tile.objects.len() >= 256 {
+            return Err(view_limit());
+          }
+          tile.objects.push(Drawing {
+            kind,
+            row: anchor.cell.row,
+            column: anchor.cell.col,
+            dx: anchor.dx,
+            dy: anchor.dy,
+            width: anchor.width,
+            height: anchor.height,
+          });
+        }
+        Ok(())
+      };
+      for c in &sheet.charts {
+        add(&c.anchor, DrawingKind::Chart)?;
+      }
+      for c in &sheet.shapes {
+        add(&c.anchor, DrawingKind::Shape)?;
+      }
+      for c in &sheet.controls {
+        add(&c.anchor, DrawingKind::Control)?;
+      }
+      for c in &sheet.slicers {
+        add(&c.anchor, DrawingKind::Slicer)?;
+      }
+      for c in &sheet.images {
+        add(&c.anchor, DrawingKind::Image)?;
+      }
+    }
+    Ok(tile)
+  }
+
+  pub(in crate::xlsx) fn formula(
+    &self,
+    revision_id: Uuid,
+    sheet_id: Uuid,
+    row: u32,
+    column: u32,
+  ) -> AuthResult<FormulaDetail> {
+    let (sheet, _) = self.sheet(sheet_id)?;
+    let pos = CellRef::new(row, column);
+    if sheet.row_height(row) <= 0. || sheet.col_width(column) <= 0. {
+      return Err(invalid_range());
+    }
+    let anchor = sheet.spill_anchor(pos);
+    let at = anchor.unwrap_or(pos);
+    let hidden = sheet.row_height(at.row) <= 0.
+      || sheet.col_width(at.col) <= 0.
+      || (sheet.is_protected() && self.book.styles.get(sheet.style_id(at)).protection.hidden);
+    let formula = if hidden {
+      None
+    } else {
+      sheet.cell(at).and_then(|c| c.formula.as_ref()).map(|f| f.text.clone())
+    };
+    Ok(FormulaDetail {
+      revision_id,
+      sheet_id,
+      cell: cell(&self.book, sheet, pos)?,
+      formula,
+      hidden,
+      anchor: anchor.map(|c| c.a1()),
+    })
+  }
+}
+
+fn preserved_only(formula: &Formula) -> bool {
+  let Some(expr) = &formula.expr else { return true };
+  let mut unsupported = false;
+  expr.walk(&mut |node| {
+    if let Expr::Call(name, _) = node {
+      unsupported |= !is_known_function(name)
+        || matches!(
+          name.to_ascii_uppercase().as_str(),
+          "WEBSERVICE" | "IMAGE" | "RTD" | "STOCKHISTORY"
+        );
+    }
+  });
+  unsupported
+}
+
+fn cell(book: &Workbook, sheet: &Sheet, pos: CellRef) -> AuthResult<Cell> {
+  let formula = sheet.cell(pos).and_then(|c| c.formula.as_deref());
+  let spill = sheet.spill.contains_key(&pos);
+  let value = match sheet.value(pos).scalar() {
+    Value::Empty => CellValue::Empty,
+    Value::Number(n) if n.is_finite() => CellValue::Number(n),
+    Value::Text(t) => CellValue::Text(t.to_string()),
+    Value::Bool(b) => CellValue::Boolean(b),
+    Value::Error(e) => CellValue::Error(e.as_str().into()),
+    _ => return Err(view_limit()),
+  };
+  let result = if formula.is_none() && !spill {
+    ResultOrigin::Literal
+  } else if matches!(value, CellValue::Empty) {
+    ResultOrigin::Missing
+  } else {
+    ResultOrigin::Imported
+  };
+  let display = if !sheet.show_zeros && matches!(value, CellValue::Number(0.)) {
+    String::new()
+  } else {
+    value_text(book, sheet, pos)
+  };
+  Ok(Cell {
+    row: pos.row,
+    column: pos.col,
+    value,
+    display,
+    style_id: sheet.style_id(pos).0,
+    has_formula: formula.is_some(),
+    result,
+    preserved_only: formula.is_some_and(preserved_only),
+    spill,
+  })
+}
+
+fn style(book: &Workbook, id: StyleId) -> CellStyle {
+  let s = book.styles.get(id);
+  let base = book.styles.get(StyleId(0));
+  let b = &s.borders;
+  let borders = [
+    ("top", &b.top),
+    ("right", &b.right),
+    ("bottom", &b.bottom),
+    ("left", &b.left),
+  ]
+  .into_iter()
+  .filter(|(_, l)| l.style != BorderStyle::None)
+  .map(|(edge, line)| Border {
+    edge,
+    width: line.style.width() as u8,
+    color: line.color.hex(&book.theme),
+    pattern: match line.style {
+      BorderStyle::Double => "double",
+      BorderStyle::Dotted => "dotted",
+      BorderStyle::Hair | BorderStyle::Thin | BorderStyle::Medium | BorderStyle::Thick => "solid",
+      _ => "dashed",
+    },
+  })
+  .collect();
+  CellStyle {
+    id: id.0,
+    font: (s.font.name != base.font.name).then(|| s.font.name.clone()),
+    font_size: (s.font.size != base.font.size).then_some(s.font.size),
+    foreground: if s.font.color == base.font.color && s.fill.pattern == PatternType::None {
+      None
+    } else {
+      s.font.color.hex(&book.theme)
+    },
+    background: if s.fill.pattern == PatternType::None {
+      None
+    } else {
+      s.fill.fg.hex(&book.theme)
+    },
+    bold: s.font.bold,
+    italic: s.font.italic,
+    underline: s.font.underline != Underline::None,
+    strike: s.font.strike,
+    wrap: s.align.wrap,
+    horizontal: match s.align.h {
+      HAlign::General => Horizontal::General,
+      HAlign::Left => Horizontal::Left,
+      HAlign::Center => Horizontal::Center,
+      HAlign::Right => Horizontal::Right,
+      HAlign::Fill => Horizontal::Fill,
+      HAlign::Justify => Horizontal::Justify,
+      HAlign::CenterAcross => Horizontal::CenterAcross,
+      HAlign::Distributed => Horizontal::Distributed,
+    },
+    vertical: match s.align.v {
+      VAlign::Top => Vertical::Top,
+      VAlign::Center => Vertical::Center,
+      VAlign::Bottom => Vertical::Bottom,
+      VAlign::Justify => Vertical::Justify,
+      VAlign::Distributed => Vertical::Distributed,
+    },
+    format: s.num_fmt.as_str().into(),
+    borders,
+  }
+}

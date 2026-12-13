@@ -104,6 +104,9 @@ pub struct DatabaseRowContentDocument {
   pub state: DatabaseRowContentDocumentState,
   /// Present only for [`DatabaseRowContentDocumentState::Available`].
   pub title: Option<String>,
+  /// True when the owning Row exclusively owns this `database_row` content document.
+  #[serde(default)]
+  pub owned: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

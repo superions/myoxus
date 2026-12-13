@@ -445,6 +445,7 @@ async fn inv_docmeta_initial_sync07_git_sync_import_uses_provenance_audit_for_do
     root_path: "content/".to_string(),
     manifest_path: myoxus_application::git_sync::export::GIT_SYNC_MANIFEST_PATH.to_string(),
     scope_revision: 0,
+    force_full_projection: false,
     sync_direction: SyncDirection::GitToMyoxus,
     trigger_mode: TriggerMode::Manual,
     polling_interval_secs: None,
@@ -457,6 +458,8 @@ async fn inv_docmeta_initial_sync07_git_sync_import_uses_provenance_audit_for_do
     credential_id: None,
     enabled: true,
     max_mirror_storage_mb: None,
+    office_sync_mode: None,
+    standalone_file_mode: None,
     created_at: now,
     updated_at: now,
   };
@@ -466,6 +469,14 @@ async fn inv_docmeta_initial_sync07_git_sync_import_uses_provenance_audit_for_do
     sync_id,
     action: ReconcileAction::CreateInMyoxus,
     repo_path: Some("content/imported.md".to_string()),
+    myoxus_moved: false,
+    myoxus_repo_path: None,
+    git_repo_path: Some("content/imported.md".to_string()),
+    baseline_repo_path: None,
+    myoxus_hash: None,
+    git_hash: None,
+    source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+    supersedes_file_binding_id: None,
   };
   let git_files = vec![(
     "content/imported.md".to_string(),

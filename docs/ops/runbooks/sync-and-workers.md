@@ -2,7 +2,21 @@
 
 [Documentation](../../README.md) / [Operations](../README.md) / [Operations runbooks](./README.md)
 
-Diagnose collaboration delivery and background jobs using the owning queue, worker and connection state.
+Diagnose collaboration delivery and background jobs using the owning queue, worker and connection state. For Git Sync run counters, file diagnostics, MIME policy, and recovery procedures, see the [Git Sync operations runbook](../integrations/git-sync.md).
+
+<details>
+<summary>On this page</summary>
+
+- [Calendar reminder scheduling cutover](#calendar-reminder-scheduling-cutover)
+- [Database reminder scheduling cutover](#database-reminder-scheduling-cutover)
+- [Git Cron scheduling cutover](#git-cron-scheduling-cutover)
+- [Git polling scheduling cutover](#git-polling-scheduling-cutover)
+- [Git rotation and tick retirement](#git-rotation-and-tick-retirement)
+- [Registered-worker timing cutover](#registered-worker-timing-cutover)
+- [WebSocket / sync issues — connection drops](#websocket--sync-issues--connection-drops)
+- [Redis WebSocket cross-instance issues](#redis-websocket-cross-instance-issues)
+
+</details>
 
 ## Calendar reminder scheduling cutover
 
@@ -47,7 +61,7 @@ still has the usual at-least-once transport window.
 Use an operator-authorized all-instance stop: no old API/worker may continue
 admitting or editing reminders when the new binary starts. Remove
 `worker.polling.database_reminder_interval_ms` and `databases.reminder_batch_size`
-from operator YAML/ENV. Migration1091 removes their persisted overrides.
+from operator YAML/ENV. Migration 1091 removes their persisted overrides.
 
 Normal startup migrates each native reminder's trigger/revision into its shared
 one-shot with the same ID and owner. Pending `scheduled`/legacy `claimed` rows
@@ -84,7 +98,7 @@ cancel or rewrite their intent as if this were permanent target deletion.
 ## Git Cron scheduling cutover
 
 Use an operator-authorized all-instance stop; no old API or worker may continue
-selecting native Cron cursors. Normal startup migration1092 transfers each
+selecting native Cron cursors. Normal startup migration 1092 transfers each
 profile's next/pending UTC slots into the shared `GitCron` owner, preserving
 profile IDs and both fall-back UTC instants. It also links existing accepted
 Cron Runs to shared occurrences and emits handoffs for existing Pending Runs.
@@ -115,8 +129,8 @@ current locked cursor. Native Run/profile lifecycle fences stale queue deliverie
 
 ## Git polling scheduling cutover
 
-Use an operator-authorized all-instance stop before migration1093: no old API
-may run the former30-second polling selector. Normal startup transfers every
+Use an operator-authorized all-instance stop before migration 1093: no old API
+may run the former 30-second polling selector. Normal startup transfers every
 native Polling profile's latest Run activity into one shared interval target.
 The anchor is the latest start **or finish** across all sources and statuses,
 including manual/failed Runs. A never-run source starts immediately due; disabled
@@ -146,7 +160,7 @@ Migration and ledger update are atomic; an interrupted startup retries normally.
 
 ## Git rotation and tick retirement
 
-Use an operator-authorized all-instance stop before migration1094. No old API
+Use an operator-authorized all-instance stop before migration 1094. No old API
 or worker may admit rotations while the new binary starts. Normal migration
 creates credential-identity `GitRotation` one-shots from native expiry,
 renew-before configuration, state and UTC-day retry facts; it never copies a
@@ -187,8 +201,8 @@ durable data-driven intent rather than calculating another clock rule.
 ## Registered-worker timing cutover
 
 Use an operator-authorized all-instance stop before the registered Cron/interval
-cutover. Do not leave old schedulers running. Normal SQL startup applies1095/1096;
-then the bounded importer reads only the35registered destinations, including
+cutover. Do not leave old schedulers running. Normal SQL startup applies 1095/1096;
+then the bounded importer reads only the 35 registered destinations, including
 disabled metrics definitions. It inspects matching pending repeat identities
 and exact unprefixed `cron:{queue}:{job_name}` timestamps, never unrelated Redis
 keys. No CLI, backup, flush or separate migration container is required.

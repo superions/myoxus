@@ -264,6 +264,224 @@ impl fmt::Display for ConflictResolution {
   }
 }
 
+/// Strategy governing how newly discovered standalone Office files (`.docx`,
+/// `.odt`, `.pptx`) are imported into Myoxus.
+///
+/// Toggling this mode affects only newly discovered standalone Office files;
+/// already bound documents retain their established [`GitSyncSourceFormat`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OfficeSyncMode {
+  /// Convert standalone `.docx` and `.odt` files into editable Myoxus pages
+  /// while delegating `.pptx` files to the effective [`StandaloneFileMode`].
+  #[default]
+  ConvertDocumentsOnly,
+  /// Convert standalone `.docx`, `.odt`, and `.pptx` into editable Myoxus pages
+  /// / Edgeless presentations and export edits back to Git.
+  ConvertAll,
+  /// Delegate all standalone Office files (`.docx`, `.odt`, `.pptx`) to the
+  /// effective [`StandaloneFileMode`] without converting them.
+  AttachmentPage,
+}
+
+impl OfficeSyncMode {
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::ConvertDocumentsOnly => "convert_documents_only",
+      Self::ConvertAll => "convert_all",
+      Self::AttachmentPage => "attachment_page",
+    }
+  }
+
+  pub fn from_storage(value: &str) -> Option<Self> {
+    match value {
+      "convert_documents_only" => Some(Self::ConvertDocumentsOnly),
+      "convert_all" => Some(Self::ConvertAll),
+      "attachment_page" => Some(Self::AttachmentPage),
+      _ => None,
+    }
+  }
+}
+
+impl fmt::Display for OfficeSyncMode {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.as_str())
+  }
+}
+
+/// Strategy governing how newly discovered standalone non-Markdown files
+/// outside `<root_path>/assets/**` (that are not converted by [`OfficeSyncMode`])
+/// are materialized in Myoxus.
+///
+/// Toggling this mode affects only newly discovered standalone files; already
+/// bound documents retain their established [`GitSyncSourceFormat`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StandaloneFileMode {
+  /// Import all remaining standalone MIME-admitted files outside `assets/` as
+  /// lossless [`GitSyncSourceFormat::BinaryDocument`] Attachment Pages.
+  #[default]
+  AttachmentPages,
+  /// Import only standalone `.pdf`, Office, spreadsheet, and legacy-slide files
+  /// as lossless Attachment Pages; leave other standalone files in the raw file
+  /// pipeline (`git_sync_file_bindings`).
+  DocumentsOnly,
+  /// Keep all non-converted standalone files in the raw file pipeline
+  /// (`git_sync_file_bindings`).
+  RawFiles,
+}
+
+impl StandaloneFileMode {
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::AttachmentPages => "attachment_pages",
+      Self::DocumentsOnly => "documents_only",
+      Self::RawFiles => "raw_files",
+    }
+  }
+
+  pub fn from_storage(value: &str) -> Option<Self> {
+    match value {
+      "attachment_pages" => Some(Self::AttachmentPages),
+      "documents_only" => Some(Self::DocumentsOnly),
+      "raw_files" => Some(Self::RawFiles),
+      _ => None,
+    }
+  }
+}
+
+impl fmt::Display for StandaloneFileMode {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.as_str())
+  }
+}
+
+/// Persisted source format of a document binding (`git_sync_document_bindings.source_format`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitSyncSourceFormat {
+  #[default]
+  Markdown,
+  Docx,
+  Odt,
+  Pptx,
+  BinaryDocument,
+}
+
+impl GitSyncSourceFormat {
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Markdown => "markdown",
+      Self::Docx => "docx",
+      Self::Odt => "odt",
+      Self::Pptx => "pptx",
+      Self::BinaryDocument => "binary_document",
+    }
+  }
+
+  pub fn from_storage(value: &str) -> Option<Self> {
+    match value {
+      "markdown" => Some(Self::Markdown),
+      "docx" => Some(Self::Docx),
+      "odt" => Some(Self::Odt),
+      "pptx" => Some(Self::Pptx),
+      "binary_document" => Some(Self::BinaryDocument),
+      _ => None,
+    }
+  }
+
+  pub const fn is_markdown(self) -> bool {
+    matches!(self, Self::Markdown)
+  }
+}
+
+impl fmt::Display for GitSyncSourceFormat {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.as_str())
+  }
+}
+
+/// Structured diagnostic category recorded per quarantined or warned file item
+/// in `git_sync_runs.file_diagnostics_json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitSyncFileDiagnosticKind {
+  MimeDenied,
+  MimeWarned,
+  PasswordProtected,
+  ConversionFailed,
+  SizeLimitExceeded,
+  AmbiguousFolder,
+}
+
+impl GitSyncFileDiagnosticKind {
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::MimeDenied => "mime_denied",
+      Self::MimeWarned => "mime_warned",
+      Self::PasswordProtected => "password_protected",
+      Self::ConversionFailed => "conversion_failed",
+      Self::SizeLimitExceeded => "size_limit_exceeded",
+      Self::AmbiguousFolder => "ambiguous_folder",
+    }
+  }
+}
+
+impl fmt::Display for GitSyncFileDiagnosticKind {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.as_str())
+  }
+}
+
+/// Scrubbed, operator-visible per-file diagnostic persisted on [`GitSyncRun`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitSyncFileDiagnostic {
+  pub repo_path: String,
+  pub kind: GitSyncFileDiagnosticKind,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub detected_mime: Option<String>,
+  pub message: String,
+}
+
+/// Authoritative conflict resolution actions allowed for a document conflict.
+///
+/// Shared between server-side resolution validation and GraphQL
+/// `GitSyncConflictObjectType.allowedResolutions` so frontend surfaces never
+/// duplicate capability logic:
+/// - `ManualMerge` is allowed only for [`GitSyncSourceFormat::Markdown`]
+///   conflicts that are not pure structural [`ConflictType::RenameVsRename`].
+/// - `MyoxusWins`, `GitWins`, and `Dismissed` remain allowed for all open
+///   document conflicts.
+pub fn allowed_resolutions_for_conflict(
+  source_format: GitSyncSourceFormat,
+  conflict_type: ConflictType,
+) -> Vec<ConflictResolution> {
+  if source_format == GitSyncSourceFormat::Markdown && conflict_type != ConflictType::RenameVsRename {
+    vec![
+      ConflictResolution::MyoxusWins,
+      ConflictResolution::GitWins,
+      ConflictResolution::ManualMerge,
+      ConflictResolution::Dismissed,
+    ]
+  } else {
+    vec![
+      ConflictResolution::MyoxusWins,
+      ConflictResolution::GitWins,
+      ConflictResolution::Dismissed,
+    ]
+  }
+}
+
+/// Authoritative resolution actions allowed for raw file conflicts.
+pub fn allowed_file_conflict_resolutions() -> Vec<ConflictResolution> {
+  vec![
+    ConflictResolution::MyoxusWins,
+    ConflictResolution::GitWins,
+    ConflictResolution::Dismissed,
+  ]
+}
+
 // ─── Value Objects ───────────────────────────────────────────────────────────
 
 /// Validated relative path inside a Git repository.
@@ -361,6 +579,12 @@ pub struct GitSyncProfile {
   /// Incremented with each scope-fence publication, including Undo.
   #[serde(default)]
   pub scope_revision: i64,
+  /// Forces the next outbound sync run to re-project every active `content`
+  /// document (ignoring delta watermarks) so relative links cannot keep stale
+  /// targets after excluded `doc_kind` cutover; cleared atomically in
+  /// `commit_post_push` once no open partial session remains.
+  #[serde(default)]
+  pub force_full_projection: bool,
   pub sync_direction: SyncDirection,
   pub trigger_mode: TriggerMode,
   pub polling_interval_secs: Option<i64>,
@@ -377,6 +601,14 @@ pub struct GitSyncProfile {
   /// Per-workspace mirror storage limit in MB. `None` means use the global
   /// `max_mirror_storage_mb` limit from server config.
   pub max_mirror_storage_mb: Option<i64>,
+  /// Optional workspace override for newly discovered standalone Office files
+  /// (`.docx`/`.odt`/`.pptx`). `None` inherits the live Admin default.
+  #[serde(default)]
+  pub office_sync_mode: Option<OfficeSyncMode>,
+  /// Optional workspace override for newly discovered standalone non-Markdown
+  /// files outside `assets/`. `None` inherits the live Admin default.
+  #[serde(default)]
+  pub standalone_file_mode: Option<StandaloneFileMode>,
   pub created_at: DateTime<Utc>,
   pub updated_at: DateTime<Utc>,
 }
@@ -423,6 +655,19 @@ pub struct GitSyncBinding {
   /// normalized Myoxus baseline without indicating a content change.
   pub content_hash: Option<String>,
   pub structure_hash: Option<String>,
+  /// Last observed Git repository path synchronized with this binding (`M_G_path`).
+  #[serde(default)]
+  pub baseline_repo_path: Option<String>,
+  /// Last synchronized normalized Myoxus structural path (`M_L_path`).
+  /// Intentionally `None` for pre-1131 rows until first post-upgrade observation.
+  #[serde(default)]
+  pub baseline_myoxus_path: Option<String>,
+  /// Authoritative document format bound to this repository path.
+  #[serde(default)]
+  pub source_format: GitSyncSourceFormat,
+  /// Bound workspace blob key when `source_format == BinaryDocument`.
+  #[serde(default)]
+  pub source_blob_key: Option<String>,
   pub tombstone: bool,
   pub created_at: DateTime<Utc>,
   pub updated_at: DateTime<Utc>,
@@ -474,6 +719,20 @@ pub struct GitSyncRun {
   pub docs_updated: i32,
   pub docs_deleted: i32,
   pub conflicts_found: i32,
+  #[serde(default)]
+  pub files_pulled: i32,
+  #[serde(default)]
+  pub files_pushed: i32,
+  #[serde(default)]
+  pub files_deleted: i32,
+  #[serde(default)]
+  pub files_denied: i32,
+  #[serde(default)]
+  pub files_warned: i32,
+  #[serde(default)]
+  pub folders_synced: i32,
+  #[serde(default)]
+  pub file_diagnostics: Vec<GitSyncFileDiagnostic>,
   pub error_message: Option<String>,
   pub error_class: Option<ErrorClass>,
   pub job_id: Option<String>,
@@ -620,6 +879,24 @@ pub struct GitSyncConflict {
   pub base_content: Option<String>,
   pub myoxus_content: Option<String>,
   pub git_content: Option<String>,
+  /// Planned Myoxus repository path for structural (`RenameVsRename`/`RenameVsModify`) conflicts.
+  #[serde(default)]
+  pub myoxus_repo_path: Option<String>,
+  /// Observed Git repository path for structural conflicts.
+  #[serde(default)]
+  pub git_repo_path: Option<String>,
+  /// Common baseline repository path before divergence.
+  #[serde(default)]
+  pub baseline_repo_path: Option<String>,
+  /// Content hash on the Myoxus side (useful for binary/Office conflicts without UTF-8 bodies).
+  #[serde(default)]
+  pub myoxus_hash: Option<String>,
+  /// Content hash on the Git side (useful for binary/Office conflicts without UTF-8 bodies).
+  #[serde(default)]
+  pub git_hash: Option<String>,
+  /// Binding format projected via `LEFT JOIN git_sync_document_bindings` (defaults to `Markdown`).
+  #[serde(default)]
+  pub source_format: GitSyncSourceFormat,
   pub created_at: DateTime<Utc>,
   pub resolved_at: Option<DateTime<Utc>>,
   pub resolved_by: Option<UserId>,
@@ -809,6 +1086,12 @@ mod tests {
       base_content: None,
       myoxus_content: None,
       git_content: None,
+      myoxus_repo_path: None,
+      git_repo_path: None,
+      baseline_repo_path: None,
+      myoxus_hash: None,
+      git_hash: None,
+      source_format: GitSyncSourceFormat::Markdown,
       created_at: now,
       resolved_at: None,
       resolved_by: None,
@@ -827,6 +1110,10 @@ mod tests {
       last_commit_oid: None,
       content_hash: None,
       structure_hash: None,
+      baseline_repo_path: None,
+      baseline_myoxus_path: None,
+      source_format: GitSyncSourceFormat::Markdown,
+      source_blob_key: None,
       tombstone: false,
       created_at: now,
       updated_at: now,
@@ -853,10 +1140,69 @@ mod tests {
       docs_updated: 0,
       docs_deleted: 0,
       conflicts_found: 0,
+      files_pulled: 0,
+      files_pushed: 0,
+      files_deleted: 0,
+      files_denied: 0,
+      files_warned: 0,
+      folders_synced: 0,
+      file_diagnostics: Vec::new(),
       error_message: None,
       error_class: None,
       job_id: None,
     }
+  }
+
+  #[test]
+  fn allowed_resolutions_enforce_markdown_and_non_pure_rename_manual_merge() {
+    assert!(
+      allowed_resolutions_for_conflict(GitSyncSourceFormat::Markdown, ConflictType::BothModified)
+        .contains(&ConflictResolution::ManualMerge)
+    );
+    assert!(
+      allowed_resolutions_for_conflict(GitSyncSourceFormat::Markdown, ConflictType::RenameVsModify)
+        .contains(&ConflictResolution::ManualMerge)
+    );
+    assert!(
+      !allowed_resolutions_for_conflict(GitSyncSourceFormat::Markdown, ConflictType::RenameVsRename)
+        .contains(&ConflictResolution::ManualMerge)
+    );
+    for format in [
+      GitSyncSourceFormat::Docx,
+      GitSyncSourceFormat::Odt,
+      GitSyncSourceFormat::Pptx,
+      GitSyncSourceFormat::BinaryDocument,
+    ] {
+      for kind in [
+        ConflictType::BothModified,
+        ConflictType::DeleteVsModify,
+        ConflictType::ModifyVsDelete,
+        ConflictType::RenameVsRename,
+        ConflictType::RenameVsModify,
+      ] {
+        let allowed = allowed_resolutions_for_conflict(format, kind);
+        assert!(
+          !allowed.contains(&ConflictResolution::ManualMerge),
+          "{format:?}/{kind:?} must reject ManualMerge"
+        );
+        assert_eq!(
+          allowed,
+          vec![
+            ConflictResolution::MyoxusWins,
+            ConflictResolution::GitWins,
+            ConflictResolution::Dismissed,
+          ]
+        );
+      }
+    }
+    assert_eq!(
+      allowed_file_conflict_resolutions(),
+      vec![
+        ConflictResolution::MyoxusWins,
+        ConflictResolution::GitWins,
+        ConflictResolution::Dismissed,
+      ]
+    );
   }
 
   // ── Conflict resolution transitions ─────────────────────────────────

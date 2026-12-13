@@ -324,6 +324,13 @@ impl GitSyncStatusCached {
   }
 }
 
+#[async_trait::async_trait]
+impl myoxus_application::workspace_import::WorkspaceQuotaInvalidator for QuotaCache {
+  async fn invalidate_usage(&self, workspace_id: Uuid) {
+    QuotaCache::invalidate_usage(self, workspace_id).await;
+  }
+}
+
 impl std::fmt::Debug for QuotaCache {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     f.debug_struct("QuotaCache")

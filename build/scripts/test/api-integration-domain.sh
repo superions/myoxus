@@ -51,6 +51,13 @@ fi
 
 cd "$SERVER_DIR"
 
+# Cargo may place integration binaries under build/<crate>/<hash>/out rather
+# than deps/. Use the server built by this test profile for document parsing.
+if [ "$filter_group" = server.git-sync.integration ] && [ -z "${MYOXUS_CONTEXT_PARSER_EXE:-}" ]; then
+  target_dir="$(cargo metadata --no-deps --format-version 1 | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).target_directory')"
+  export MYOXUS_CONTEXT_PARSER_EXE="$target_dir/${CARGO_BUILD_TARGET:+$CARGO_BUILD_TARGET/}debug/server"
+fi
+
 echo "==> API integration capability: $filter_group"
 echo "    target: cargo test -p myoxus-api --test integration <filter>"
 echo "    db:     $TEST_DATABASE_URL"

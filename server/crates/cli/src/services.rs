@@ -17,7 +17,7 @@ use myoxus_application::{
   doc::DocService,
   worker::WorkQueuePort,
   workspace::WorkspaceService,
-  workspace_export::ObsidianVaultExportService,
+  workspace_export::{ObsidianVaultExportService, OkfBundleExportService},
   workspace_import::{WorkspaceImportPolicyProvider, WorkspaceImportRepository, WorkspaceImportService},
 };
 use myoxus_application::{
@@ -156,6 +156,9 @@ struct CliGitSyncConfig {
   default_branch: String,
   auto_sync_allowed: bool,
   webhook_allowed: bool,
+  default_office_sync_mode: myoxus_domain::git_sync::OfficeSyncMode,
+  default_standalone_file_mode: myoxus_domain::git_sync::StandaloneFileMode,
+  allow_workspace_file_handling_override: bool,
   ssh_host_key_policy: SshHostKeyPolicy,
   https_certificate_policy: HttpsCertificatePolicy,
   network_timeout_secs: u64,
@@ -181,6 +184,9 @@ impl Default for CliGitSyncConfig {
       default_branch: "main".to_string(),
       auto_sync_allowed: true,
       webhook_allowed: false,
+      default_office_sync_mode: myoxus_domain::git_sync::OfficeSyncMode::default(),
+      default_standalone_file_mode: myoxus_domain::git_sync::StandaloneFileMode::default(),
+      allow_workspace_file_handling_override: true,
       ssh_host_key_policy: SshHostKeyPolicy::AcceptNew,
       https_certificate_policy: HttpsCertificatePolicy::Strict,
       network_timeout_secs: 120,
@@ -533,6 +539,7 @@ impl Services {
       )),
       self.workspace_tags(),
       self.auth.clone(),
+      Arc::new(myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(self.pool.clone())),
       Some(self.html_catalog.clone()),
     )
   }
@@ -1125,6 +1132,9 @@ impl Services {
       webhook_allowed: value("git_sync.webhook_allowed")
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(self.runtime.git_sync.webhook_allowed),
+      allow_workspace_file_handling_override: value("git_sync.allow_workspace_file_handling_override")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(self.runtime.git_sync.allow_workspace_file_handling_override),
     };
     let default_branch = value("git_sync.default_branch")
       .and_then(serde_json::Value::as_str)
@@ -1205,18 +1215,27 @@ impl Services {
       myoxus_infrastructure::tls::redis::client(&queue_url, self.additional_ca.as_ref()).map_err(anyhow::Error::msg)?;
     let queue = myoxus_worker::RedisQueue::from_client(client, redis_queue_prefix(&queue_namespace));
     let queue: Arc<dyn WorkQueuePort> = Arc::new(CliRedisQueueAdapter { queue });
-    let repository: Arc<dyn WorkspaceImportRepository> = Arc::new(PgWorkspaceImportRepository::new(self.pool.clone()));
+    let repository: Arc<dyn WorkspaceImportRepository> = Arc::new(
+      PgWorkspaceImportRepository::new(self.pool.clone())
+        .with_quota_config(self.runtime.storage.default_workspace_quota_mb),
+    );
+    let permissions = Arc::new(PermissionService::new(Arc::new(SqlxAuthStore::from_pool(
+      self.pool.clone(),
+    ))));
 
-    Ok(Arc::new(WorkspaceImportService::new(
-      repository,
-      storage,
-      blobs,
-      self.workspace_store.clone(),
-      self.doc.clone(),
-      self.databases.import_export.clone(),
-      queue,
-      policy,
-    )))
+    Ok(Arc::new(
+      WorkspaceImportService::new(
+        repository,
+        storage,
+        blobs,
+        self.workspace_store.clone(),
+        self.doc.clone(),
+        self.databases.import_export.clone(),
+        queue,
+        policy,
+      )
+      .with_permissions(permissions),
+    ))
   }
 
   /// Build the same server-owned vault projection used by the authenticated API.
@@ -1242,6 +1261,37 @@ impl Services {
       blobs,
       Arc::new(PgWorkspaceImportRepository::new(self.pool.clone())),
     )))
+  }
+
+  /// Build the server-owned OKF v0.3 bundle export service with overview,
+  /// version-history, and display-name lookups.
+  pub fn okf_bundle_export(&self) -> anyhow::Result<Arc<OkfBundleExportService>> {
+    let storage = self.blob_storage()?;
+    let blob_store = Arc::new(
+      myoxus_infrastructure::blob::SqlxBlobStore::new(self.pool.clone())
+        .with_quota_config(self.runtime.storage.default_workspace_quota_mb),
+    );
+    let blobs = Arc::new(myoxus_application::ports::blob_service::BlobService::new(
+      blob_store,
+      storage,
+      self.runtime.server.origin.clone(),
+    ));
+    let auth_store = Arc::new(SqlxAuthStore::from_pool(self.pool.clone()));
+    Ok(Arc::new(
+      OkfBundleExportService::new(
+        Arc::new(PermissionService::new(auth_store.clone())),
+        self.workspace_store.clone(),
+        self.doc.clone(),
+        self.document_metadata.clone(),
+        self.workspace_tag_repository.clone(),
+        blobs,
+        Arc::new(myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(self.pool.clone())),
+      )
+      .with_version_repo(Arc::new(
+        myoxus_infrastructure::document_version::PgDocumentVersionRepository::new(self.pool.clone()),
+      ))
+      .with_auth_store(auth_store),
+    ))
   }
 }
 

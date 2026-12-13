@@ -371,6 +371,7 @@ async fn initial_state_late_row_failure_rolls_back_the_root_and_prior_rows() {
       id: row_id,
       database_id,
       content_document_id: None,
+      owns_content_doc: false,
       row_kind: DatabaseRowKind::Record,
       title: "First row".into(),
       position: 0,

@@ -13,6 +13,7 @@ use myoxus_application::auth::AuthError;
 use myoxus_application::permission::{AccessController, WorkspaceResource};
 use myoxus_domain::permission::WorkspaceAction;
 
+use super::workbook;
 use super::{
   DocPermissionsType, EditorType, PageInfoType, PaginatedDocGrantedUserType, PaginationInputType, WorkspaceDocType,
   doc_permissions_for_role,
@@ -97,6 +98,43 @@ pub struct PaginatedDocMemberLastAccess {
 
 #[Object]
 impl WorkspaceDocType {
+  /// Native editor identity independent of user classifications and Page modes.
+  #[graphql(complexity = 20)]
+  async fn editor_kind(&self, ctx: &Context<'_>) -> Result<workbook::DocumentEditorKind> {
+    workbook::Read::new(ctx, self).await?.kind().await
+  }
+
+  /// Workbook metadata only. Omit historyId for the active revision.
+  #[graphql(complexity = 300)]
+  async fn workbook(&self, ctx: &Context<'_>, history_id: Option<String>) -> Result<workbook::WorkbookInfo> {
+    workbook::Read::new(ctx, self).await?.info(history_id).await
+  }
+
+  /// Zero-based viewport of at most 256 rows, 128 columns and 4096 cells.
+  #[graphql(complexity = 600)]
+  async fn workbook_range(
+    &self,
+    ctx: &Context<'_>,
+    position: workbook::WorkbookPositionInput,
+    rows: u32,
+    columns: u32,
+  ) -> Result<workbook::WorkbookTile> {
+    workbook::Read::new(ctx, self)
+      .await?
+      .tile(position, rows, columns)
+      .await
+  }
+
+  /// Single-cell formula source and cached result, fenced by revisionId.
+  #[graphql(complexity = 300)]
+  async fn workbook_formula(
+    &self,
+    ctx: &Context<'_>,
+    position: workbook::WorkbookPositionInput,
+  ) -> Result<workbook::WorkbookFormula> {
+    workbook::Read::new(ctx, self).await?.formula(position).await
+  }
+
   async fn id(&self) -> &str {
     &self.id
   }

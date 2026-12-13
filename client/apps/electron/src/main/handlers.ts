@@ -10,6 +10,7 @@ import { sharedStorageHandlers } from "./shared-storage";
 import type { MainHandlerImplementations } from "./type";
 import { uiHandlers } from "./ui/handlers";
 import { updaterHandlers } from "./updater";
+import { isActiveTab } from "./windows-manager/tab-views";
 import { popupHandlers } from "./windows-manager/popup";
 import { workerHandlers } from "./worker/handlers";
 
@@ -23,7 +24,11 @@ export const debugHandlers = {
 };
 
 export const i18nHandlers = {
-  changeLanguage: async (_: Electron.IpcMainInvokeEvent, language: string) => {
+  changeLanguage: async (
+    event: Electron.IpcMainInvokeEvent,
+    language: string,
+  ) => {
+    if (!isActiveTab(event.sender) || language === I18n.language) return;
     // i18next resolves with its translation function, which Electron cannot
     // structured-clone across IPC. Language synchronization is a command, so
     // await completion without exposing that implementation-only value.

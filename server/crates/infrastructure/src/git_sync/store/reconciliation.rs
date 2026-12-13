@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! [`GitSyncReconciliationStore`] implementation for [`SqlxGitSyncStore`].
 
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
 use sqlx::Row;
 use uuid::Uuid;
 
+use myoxus_application::doc::DocService;
 use myoxus_application::git_sync::{
   GitSyncReconciliationInventory, GitSyncReconciliationPlan, GitSyncReconciliationStore,
-  GitSyncReconciliationStoreError, ReconciliationDocument,
+  GitSyncReconciliationStoreError, ReconciledNonMarkdownState, ReconciliationDocument,
 };
-use myoxus_domain::git_sync::GitSyncVersionLink;
+use myoxus_domain::git_sync::{GitSyncSourceFormat, GitSyncVersionLink};
 
 use super::SqlxGitSyncStore;
 use super::types::{GitSyncResult, GitSyncStoreError};
+use crate::doc::SqlxDocStore;
 
 #[async_trait::async_trait]
 impl GitSyncReconciliationStore for SqlxGitSyncStore {
@@ -76,20 +81,15 @@ impl GitSyncReconciliationStore for SqlxGitSyncStore {
         ));
       }
     }
-    let tombstoned_binding_rows = sqlx::query(
-      r#"
-      SELECT id, profile_id, workspace_id, doc_id, sync_id, repo_path,
-             last_commit_oid, content_hash, structure_hash, tombstone,
-             created_at, updated_at
-      FROM git_sync_document_bindings
-      WHERE profile_id = $1 AND tombstone = true
-      ORDER BY created_at, id
-      "#,
-    )
-    .bind(profile_id)
-    .fetch_all(&self.pool)
-    .await
-    .map_err(|error| GitSyncReconciliationStoreError::Storage(error.to_string()))?;
+    let tombstoned_sql = format!(
+      "SELECT {} FROM git_sync_document_bindings WHERE profile_id = $1 AND tombstone = true ORDER BY created_at, id",
+      super::bindings::DOCUMENT_BINDING_COLUMNS
+    );
+    let tombstoned_binding_rows = sqlx::query(sqlx::AssertSqlSafe(tombstoned_sql))
+      .bind(profile_id)
+      .fetch_all(&self.pool)
+      .await
+      .map_err(|error| GitSyncReconciliationStoreError::Storage(error.to_string()))?;
     let tombstoned_bindings = tombstoned_binding_rows
       .into_iter()
       .map(Self::map_binding_row)
@@ -134,20 +134,15 @@ impl GitSyncReconciliationStore for SqlxGitSyncStore {
       .get_file_baselines_by_profile(profile_id)
       .await
       .map_err(map_reconciliation_store_error)?;
-    let run_rows = sqlx::query(
-      r#"
-      SELECT id, profile_id, direction, trigger_source, scheduled_for, status, started_at, finished_at,
-             commit_before, commit_after, observed_remote_oid,
-             reconciliation_required, reconciliation_reason,
-             docs_created, docs_updated, docs_deleted, conflicts_found,
-             error_message, error_class, job_id
-      FROM git_sync_runs WHERE profile_id = $1 ORDER BY started_at, id
-      "#,
-    )
-    .bind(profile_id)
-    .fetch_all(&self.pool)
-    .await
-    .map_err(|error| GitSyncReconciliationStoreError::Storage(error.to_string()))?;
+    let runs_sql = format!(
+      "SELECT {} FROM git_sync_runs WHERE profile_id = $1 ORDER BY started_at, id",
+      super::types::RUN_COLUMNS
+    );
+    let run_rows = sqlx::query(sqlx::AssertSqlSafe(runs_sql))
+      .bind(profile_id)
+      .fetch_all(&self.pool)
+      .await
+      .map_err(|error| GitSyncReconciliationStoreError::Storage(error.to_string()))?;
     let runs = run_rows
       .into_iter()
       .map(Self::map_run_row)
@@ -203,6 +198,144 @@ impl GitSyncReconciliationStore for SqlxGitSyncStore {
     })
   }
 
+  async fn resolve_non_markdown_document_state(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    repo_path: &str,
+    declared_source_format: Option<GitSyncSourceFormat>,
+    remote_content_hash: &str,
+    expected_source_blob_key: Option<&str>,
+  ) -> Result<ReconciledNonMarkdownState, GitSyncReconciliationStoreError> {
+    let title = self
+      .get_active_document_title(workspace_id, doc_id)
+      .await
+      .map_err(map_reconciliation_store_error)?
+      .unwrap_or_default();
+    let doc_service = DocService::new(Arc::new(SqlxDocStore::new(self.pool.clone())));
+    let payload = match doc_service.load_full_doc(workspace_id, doc_id).await {
+      Ok(bytes) => bytes,
+      Err(_) => return Ok(ReconciledNonMarkdownState::default()),
+    };
+
+    let allow_image = matches!(
+      std::path::Path::new(repo_path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref(),
+      Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "avif" | "ico" | "tif" | "tiff")
+    );
+
+    // When neither an existing binding nor the manifest declared `sourceFormat`
+    // (legacy manifest adoption), inspect the local Yjs document to distinguish
+    // an Attachment Page (`binary_document`) from an editable Office document.
+    let resolved_attachment_key =
+      yjs::attachment_page::resolve_bound_attachment_source_id(&payload, expected_source_blob_key, allow_image).ok();
+    let attachment_matches_remote = if let Some(ref key) = resolved_attachment_key {
+      self
+        .get_completed_blob_checksum(workspace_id, key)
+        .await
+        .map_err(map_reconciliation_store_error)?
+        .flatten()
+        .as_deref()
+        == Some(remote_content_hash)
+    } else {
+      false
+    };
+
+    let effective_format = declared_source_format.unwrap_or_else(|| {
+      if attachment_matches_remote {
+        GitSyncSourceFormat::BinaryDocument
+      } else {
+        match std::path::Path::new(repo_path)
+          .extension()
+          .and_then(|ext| ext.to_str())
+          .map(str::to_ascii_lowercase)
+          .as_deref()
+        {
+          Some("docx") => GitSyncSourceFormat::Docx,
+          Some("odt") => GitSyncSourceFormat::Odt,
+          Some("pptx") => GitSyncSourceFormat::Pptx,
+          _ => GitSyncSourceFormat::BinaryDocument,
+        }
+      }
+    });
+
+    match effective_format {
+      GitSyncSourceFormat::BinaryDocument => {
+        let blob_key = if attachment_matches_remote {
+          resolved_attachment_key
+        } else {
+          // Fall back to resolving an active completed blob by verified SHA-256
+          // when the page was edited or expected_source_blob_key was absent.
+          resolved_attachment_key.or({
+            sqlx::query_scalar::<_, String>(
+              "SELECT key FROM blobs
+               WHERE workspace_id = $1 AND checksum = $2
+                 AND status = 'completed' AND deleted_at IS NULL
+               ORDER BY created_at DESC LIMIT 1",
+            )
+            .bind(workspace_id)
+            .bind(remote_content_hash)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|error| GitSyncReconciliationStoreError::Storage(error.to_string()))?
+          })
+        };
+        Ok(ReconciledNonMarkdownState {
+          source_format: Some(GitSyncSourceFormat::BinaryDocument),
+          baseline_content_hash: Some(remote_content_hash.to_string()),
+          source_blob_key: blob_key,
+        })
+      }
+      GitSyncSourceFormat::Docx | GitSyncSourceFormat::Odt => {
+        let mut keys = BTreeSet::new();
+        if let Ok(refs) = yjs::extract_portable_asset_references(&payload) {
+          keys.extend(refs.into_iter().map(|r| r.source_key));
+        }
+        if let Ok(ir) =
+          myoxus_public_render::document_from_yjs_for_editing(Uuid::nil(), Uuid::nil(), &title, "", &payload)
+        {
+          for candidate in myoxus_public_render::resolve_asset_candidates(&ir) {
+            keys.insert(candidate.blob_key);
+          }
+        }
+        let keys_vec: Vec<String> = keys.into_iter().collect();
+        let checksums = self
+          .load_completed_blob_checksums(workspace_id, &keys_vec)
+          .await
+          .map_err(map_reconciliation_store_error)?;
+        let baseline_ml =
+          myoxus_application::git_sync::format_codec::canonical_doc_ir_hash(&payload, &title, &checksums).ok();
+        Ok(ReconciledNonMarkdownState {
+          source_format: Some(effective_format),
+          baseline_content_hash: baseline_ml,
+          source_blob_key: None,
+        })
+      }
+      GitSyncSourceFormat::Pptx => {
+        let mut keys = BTreeSet::new();
+        if let Ok(deck) = yjs::edgeless::read_edgeless_deck(&payload) {
+          keys.extend(myoxus_application::pptx::collect_referenced_blob_keys(&deck));
+        }
+        let keys_vec: Vec<String> = keys.into_iter().collect();
+        let checksums = self
+          .load_completed_blob_checksums(workspace_id, &keys_vec)
+          .await
+          .map_err(map_reconciliation_store_error)?;
+        let baseline_ml =
+          myoxus_application::git_sync::format_codec::canonical_edgeless_deck_hash(&payload, &checksums).ok();
+        Ok(ReconciledNonMarkdownState {
+          source_format: Some(GitSyncSourceFormat::Pptx),
+          baseline_content_hash: baseline_ml,
+          source_blob_key: None,
+        })
+      }
+      GitSyncSourceFormat::Markdown => Ok(ReconciledNonMarkdownState::default()),
+    }
+  }
+
   async fn apply(&self, plan: GitSyncReconciliationPlan) -> Result<(), GitSyncReconciliationStoreError> {
     if !plan.unresolved_remote_documents.is_empty() {
       return Err(GitSyncReconciliationStoreError::Conflict(format!(
@@ -253,13 +386,22 @@ impl GitSyncReconciliationStore for SqlxGitSyncStore {
     let mut actual_changes = 0_u64;
     for adoption in &plan.binding_adoptions {
       let binding = &adoption.binding;
+      let symmetric_format = matches!(
+        binding.source_format,
+        GitSyncSourceFormat::Markdown | GitSyncSourceFormat::BinaryDocument
+      );
+      let hash_inconsistent = if symmetric_format {
+        binding.content_hash.as_deref() != Some(adoption.baseline.content_hash.as_str())
+      } else {
+        binding.content_hash.as_deref().is_none_or(str::is_empty) || adoption.baseline.content_hash.is_empty()
+      };
       if binding.profile_id != plan.profile_id
         || binding.workspace_id != workspace_id
         || binding.tombstone
         || adoption.baseline.binding_id != binding.id
         || binding.last_commit_oid.as_deref() != Some(plan.expected_remote_oid.as_str())
         || adoption.baseline.commit_oid != plan.expected_remote_oid
-        || binding.content_hash.as_deref() != Some(adoption.baseline.content_hash.as_str())
+        || hash_inconsistent
       {
         return Err(GitSyncReconciliationStoreError::Conflict(format!(
           "binding adoption {} has inconsistent ownership or revision",
@@ -269,7 +411,8 @@ impl GitSyncReconciliationStore for SqlxGitSyncStore {
       let existing = sqlx::query(
         r#"
         SELECT id, workspace_id, doc_id, sync_id, repo_path, last_commit_oid,
-               content_hash, structure_hash, tombstone
+               content_hash, structure_hash, baseline_repo_path, baseline_myoxus_path,
+               source_format, source_blob_key, tombstone
         FROM git_sync_document_bindings
         WHERE profile_id = $1
           AND (id = $2 OR doc_id = $3 OR sync_id = $4 OR repo_path = $5)
@@ -289,8 +432,9 @@ impl GitSyncReconciliationStore for SqlxGitSyncStore {
           r#"
           INSERT INTO git_sync_document_bindings
             (id, profile_id, workspace_id, doc_id, sync_id, repo_path,
-             last_commit_oid, content_hash, structure_hash, tombstone)
-          SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, false
+             last_commit_oid, content_hash, structure_hash, baseline_repo_path,
+             baseline_myoxus_path, source_format, source_blob_key, tombstone)
+          SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, false
           WHERE EXISTS (
             SELECT 1 FROM docs
             WHERE id = $4 AND workspace_id = $3 AND deleted_at IS NULL
@@ -307,6 +451,10 @@ impl GitSyncReconciliationStore for SqlxGitSyncStore {
         .bind(&binding.last_commit_oid)
         .bind(&binding.content_hash)
         .bind(&binding.structure_hash)
+        .bind(&binding.baseline_repo_path)
+        .bind(&binding.baseline_myoxus_path)
+        .bind(binding.source_format.as_str())
+        .bind(&binding.source_blob_key)
         .execute(&mut *tx)
         .await
         .map_err(|error| {
@@ -328,6 +476,10 @@ impl GitSyncReconciliationStore for SqlxGitSyncStore {
         || existing[0].get::<Option<String>, _>("last_commit_oid") != binding.last_commit_oid
         || existing[0].get::<Option<String>, _>("content_hash") != binding.content_hash
         || existing[0].get::<Option<String>, _>("structure_hash") != binding.structure_hash
+        || existing[0].get::<Option<String>, _>("baseline_repo_path") != binding.baseline_repo_path
+        || existing[0].get::<Option<String>, _>("baseline_myoxus_path") != binding.baseline_myoxus_path
+        || existing[0].get::<String, _>("source_format") != binding.source_format.as_str()
+        || existing[0].get::<Option<String>, _>("source_blob_key") != binding.source_blob_key
         || existing[0].get::<bool, _>("tombstone")
       {
         return Err(GitSyncReconciliationStoreError::Conflict(format!(
@@ -358,7 +510,8 @@ impl GitSyncReconciliationStore for SqlxGitSyncStore {
     let mut effective_binding_updates = Vec::new();
     for binding in &plan.binding_updates {
       let current = sqlx::query(
-        "SELECT repo_path, last_commit_oid, content_hash, structure_hash
+        "SELECT repo_path, last_commit_oid, content_hash, structure_hash,
+                baseline_repo_path, baseline_myoxus_path, source_format, source_blob_key
          FROM git_sync_document_bindings WHERE id = $1 AND profile_id = $2",
       )
       .bind(binding.id)
@@ -373,6 +526,10 @@ impl GitSyncReconciliationStore for SqlxGitSyncStore {
         || current.get::<Option<String>, _>("last_commit_oid") != binding.last_commit_oid
         || current.get::<Option<String>, _>("content_hash") != binding.content_hash
         || current.get::<Option<String>, _>("structure_hash") != binding.structure_hash
+        || current.get::<Option<String>, _>("baseline_repo_path") != binding.baseline_repo_path
+        || current.get::<Option<String>, _>("baseline_myoxus_path") != binding.baseline_myoxus_path
+        || current.get::<String, _>("source_format") != binding.source_format.as_str()
+        || current.get::<Option<String>, _>("source_blob_key") != binding.source_blob_key
       {
         effective_binding_updates.push(binding);
       }
@@ -404,7 +561,8 @@ impl GitSyncReconciliationStore for SqlxGitSyncStore {
       let changed = sqlx::query(
         "UPDATE git_sync_document_bindings
          SET repo_path = $3, last_commit_oid = $4, content_hash = $5,
-             structure_hash = $6, updated_at = now()
+             structure_hash = $6, baseline_repo_path = $7, baseline_myoxus_path = $8,
+             source_format = $9, source_blob_key = $10, updated_at = now()
          WHERE id = $1 AND profile_id = $2",
       )
       .bind(binding.id)
@@ -413,6 +571,10 @@ impl GitSyncReconciliationStore for SqlxGitSyncStore {
       .bind(&binding.last_commit_oid)
       .bind(&binding.content_hash)
       .bind(&binding.structure_hash)
+      .bind(&binding.baseline_repo_path)
+      .bind(&binding.baseline_myoxus_path)
+      .bind(binding.source_format.as_str())
+      .bind(&binding.source_blob_key)
       .execute(&mut *tx)
       .await
       .map_err(|error| GitSyncReconciliationStoreError::Storage(error.to_string()))?;
@@ -421,8 +583,11 @@ impl GitSyncReconciliationStore for SqlxGitSyncStore {
     for binding_id in &plan.baseline_deletes {
       let changed = sqlx::query(
         "UPDATE git_sync_document_bindings
-         SET (baseline_content_hash, baseline_commit_oid, baseline_myoxus_updated_at, baseline_captured_at) = (NULL, NULL, NULL, NULL)
-         WHERE id = $1 AND profile_id = $2 AND baseline_content_hash IS NOT NULL",
+         SET (baseline_content_hash, baseline_commit_oid, baseline_myoxus_updated_at,
+              baseline_captured_at, baseline_repo_path, baseline_myoxus_path) =
+             (NULL, NULL, NULL, NULL, NULL, NULL)
+         WHERE id = $1 AND profile_id = $2
+           AND (baseline_content_hash IS NOT NULL OR baseline_repo_path IS NOT NULL OR baseline_myoxus_path IS NOT NULL)",
       )
       .bind(binding_id)
       .bind(plan.profile_id)

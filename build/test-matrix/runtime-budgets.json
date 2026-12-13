@@ -159,6 +159,16 @@
       "notes": "First successful no-debug owner run. It executes only myoxus-domain, myoxus-application and myoxus-contracts; the former 309237 ms whole-workspace baseline remains explicit-only."
     },
     {
+      "suite_id": "server.okf.unit",
+      "baseline_ms": 8000,
+      "warn_budget_ms": 30000,
+      "strict_budget_ms": 60000,
+      "cost_center": "Service-free pure myoxus-okf leaf crate lib-test compile and unit execution",
+      "decision": "select dedicated zero-I/O OKF v0.3 unit suite for server/crates/okf source changes",
+      "source_artifact": "output/test-runs/matrix-run-2026-12-11-server-okf-unit.json",
+      "notes": "Pure zero-I/O leaf crate with zero internal crate dependencies."
+    },
+    {
       "suite_id": "server.api.unit",
       "baseline_ms": 91799,
       "warn_budget_ms": 180000,

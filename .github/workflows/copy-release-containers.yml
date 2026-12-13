@@ -67,7 +67,7 @@ jobs:
             "https://raw.githubusercontent.com/superions/myoxus/$GITHUB_SHA/build/scripts/release/github-container-registry.mjs" \
             -o "$RUNNER_TEMP/github-container-registry.mjs"
           GOBIN="$RUNNER_TEMP/myoxus-release-tools" GOTOOLCHAIN=local \
-            go install github.com/google/go-containerregistry/cmd/crane@v0.20.6
+            go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
           echo "$RUNNER_TEMP/myoxus-release-tools" >> "$GITHUB_PATH"
 
       - name: Copy the accepted manifests and layers

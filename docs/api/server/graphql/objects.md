@@ -3123,6 +3123,7 @@ Permission-safe metadata for an optional Row content document or a DocumentLink 
 | --- | --- |
 | `documentId`<br>`ID`! | Internal UUID retained for Database mutations and reference joins. |
 | `externalId`<br>`ID` | Workspace-local route key, exposed only for an available readable target. |
+| `owned`<br>`Boolean`! | True when the owning Row exclusively owns this \`database\_row\` document. |
 | `state`<br>[DatabaseRowContentDocumentState](./enums.md#databaserowcontentdocumentstate)! |  |
 | `title`<br>`String` |  |
 | `workspaceId`<br>`ID` |  |
@@ -3839,6 +3840,30 @@ Result of a \`deleteAccount\` mutation.
 | `requested`<br>`Int`! |  |
 | `rootMetaRemoved`<br>`Int`! |  |
 
+## DeleteFolderResult
+
+Result returned by \`deleteFolder\` (cascading subtree tombstone + overview soft-delete).
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `deletedFolderIds`<br>\[`String`!\]! |  |
+| `deletedIds`<br>\[`String`!\]! |  |
+| `overviewRevision`<br>`Int`! |  |
+| `softDeletedOverviewDocIds`<br>\[`String`!\]! |  |
+
+## DeleteOverviewDocumentResult
+
+Result returned by \`deleteOverviewDocument\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `deleted`<br>`Boolean`! |  |
+| `deletedDocId`<br>`String`! |  |
+| `deletedExternalId`<br>`String`! |  |
+| `overviewRevision`<br>`Int`! |  |
+
 ## DocActionDeniedDataType
 
 <!-- prettier-ignore -->
@@ -4316,6 +4341,7 @@ Persisted overrides. Nullable fields intentionally inherit defaults.
 | `currentVersionId`<br>`ID` |  |
 | `dirtySinceCurrentVersion`<br>`Boolean`! |  |
 | `docId`<br>`ID`! |  |
+| `docKind`<br>[DocumentKind](./enums.md#documentkind)! |  |
 | `documentTypeId`<br>`ID` |  |
 | `edgelessColorTheme`<br>`String` |  |
 | `externalId`<br>`ID` |  |
@@ -4806,9 +4832,11 @@ Stable mapping between a Myoxus document and a Git file. Identity is maintained 
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
 | --- | --- |
+| `baselineRepoPath`<br>`String` |  |
 | `docId`<br>`String`! |  |
 | `id`<br>`ID`! |  |
 | `repoPath`<br>`String`! |  |
+| `sourceFormat`<br>[GitSyncSourceFormat](./enums.md#gitsyncsourceformat)! |  |
 | `syncId`<br>`String`! |  |
 | `tombstone`<br>`Boolean`! |  |
 
@@ -4819,13 +4847,18 @@ A persisted conflict between Myoxus and Git states. Surfaces the conflicting con
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
 | --- | --- |
+| `allowedResolutions`<br>\[[GitSyncConflictResolution](./enums.md#gitsyncconflictresolution)!\]! | Server-authoritative resolution actions allowed for this conflict. |
+| `baselineRepoPath`<br>`String` |  |
 | `conflictType`<br>[GitSyncConflictKind](./enums.md#gitsyncconflictkind)! |  |
 | `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `gitContent`<br>`String` |  |
+| `gitRepoPath`<br>`String` |  |
 | `id`<br>`ID`! |  |
 | `myoxusContent`<br>`String` |  |
+| `myoxusRepoPath`<br>`String` |  |
 | `repoPath`<br>`String`! |  |
 | `resolution`<br>`String`! |  |
+| `sourceFormat`<br>[GitSyncSourceFormat](./enums.md#gitsyncsourceformat)! |  |
 
 ## GitSyncDeleteImpactType
 
@@ -4863,6 +4896,7 @@ Persisted conflict for a non-Markdown file. File conflicts are separate from doc
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
 | --- | --- |
+| `allowedResolutions`<br>\[[GitSyncConflictResolution](./enums.md#gitsyncconflictresolution)!\]! | Server-authoritative resolution actions allowed for this file conflict. |
 | `baselineHash`<br>`String` |  |
 | `bindingId`<br>`ID` |  |
 | `blobKey`<br>`String` |  |
@@ -4876,6 +4910,18 @@ Persisted conflict for a non-Markdown file. File conflicts are separate from doc
 | `resolvedAt`<br>[DateTime](./scalars.md#datetime) |  |
 | `resolvedBy`<br>`String` |  |
 | `runId`<br>`ID`! |  |
+
+## GitSyncFileDiagnosticType
+
+Scrubbed, operator-visible per-file diagnostic recorded on a Git Sync run.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `detectedMime`<br>`String` |  |
+| `kind`<br>[GitSyncFileDiagnosticKind](./enums.md#gitsyncfilediagnostickind)! |  |
+| `message`<br>`String`! |  |
+| `repoPath`<br>`String`! |  |
 
 ## GitSyncProfileType
 
@@ -4894,13 +4940,17 @@ Git Sync profile configuration for a workspace. Represents the persistent config
 | `cronNextScheduledAt`<br>[DateTime](./scalars.md#datetime) |  |
 | `cronPendingMisfireScheduledFor`<br>[DateTime](./scalars.md#datetime) |  |
 | `cronTimezone`<br>`String` |  |
+| `effectiveOfficeSyncMode`<br>[GitSyncOfficeSyncMode](./enums.md#gitsyncofficesyncmode)! | Server-resolved effective Office sync mode after live Admin policy inheritance and override locks. |
+| `effectiveStandaloneFileMode`<br>[GitSyncStandaloneFileMode](./enums.md#gitsyncstandalonefilemode)! | Server-resolved effective standalone file mode after live Admin policy inheritance and override locks. |
 | `enabled`<br>`Boolean`! |  |
 | `id`<br>`ID`! |  |
 | `manifestPath`<br>`String`! |  |
 | `maxMirrorStorageMb`<br>`Int` | Per-workspace mirror storage limit in MB (null = use global limit). |
+| `officeSyncMode`<br>[GitSyncOfficeSyncMode](./enums.md#gitsyncofficesyncmode) | Stored workspace override for standalone Office files (\`null\` = inherit live Admin default). |
 | `pollingIntervalSecs`<br>`Int` |  |
 | `repoUrl`<br>`String`! |  |
 | `rootPath`<br>`String`! |  |
+| `standaloneFileMode`<br>[GitSyncStandaloneFileMode](./enums.md#gitsyncstandalonefilemode) | Stored workspace override for standalone non-Markdown files (\`null\` = inherit live Admin default). |
 | `syncDirection`<br>[GitSyncDirection](./enums.md#gitsyncdirection)! |  |
 | `triggerMode`<br>[GitSyncTriggerMode](./enums.md#gitsynctriggermode)! |  |
 | `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
@@ -4921,7 +4971,14 @@ A concrete synchronisation execution record. Contains direction, lifecycle statu
 | `docsUpdated`<br>`Int`! |  |
 | `errorClass`<br>`String` |  |
 | `errorMessage`<br>`String` |  |
+| `fileDiagnostics`<br>\[[GitSyncFileDiagnosticType](./objects.md#gitsyncfilediagnostictype)!\]! |  |
+| `filesDeleted`<br>`Int`! |  |
+| `filesDenied`<br>`Int`! |  |
+| `filesPulled`<br>`Int`! |  |
+| `filesPushed`<br>`Int`! |  |
+| `filesWarned`<br>`Int`! |  |
 | `finishedAt`<br>[DateTime](./scalars.md#datetime) |  |
+| `foldersSynced`<br>`Int`! |  |
 | `id`<br>`ID`! |  |
 | `jobId`<br>`String` |  |
 | `observedRemoteOid`<br>`String` |  |
@@ -5391,12 +5448,13 @@ Reduced user view shown to callers who are not permitted to see full profile det
 | `createDatabaseView`<br>[DatabaseViewType](./objects.md#databaseviewtype)! | `input`: [CreateDatabaseViewInput](./inputs.md#createdatabaseviewinput)! |
 | `createEventTag`<br>[CalendarEventTagType](./objects.md#calendareventtagtype)! | `input`: [CreateEventTagInput](./inputs.md#createeventtaginput)!<br><br>Create a workspace event tag. Enforces workspace write permission (INV-CAL-TAG-01). |
 | `createInviteLink`<br>[InviteLink](./objects.md#invitelink)! | `expireTime`: [WorkspaceInviteLinkExpireTime](./enums.md#workspaceinvitelinkexpiretime)!<br>`workspaceId`: `String`! |
+| `createOverviewDocument`<br>[WorkspaceOverviewMutationResult](./objects.md#workspaceoverviewmutationresult)! | `folderId`: `String`<br>`workspaceId`: `String`!<br><br>Create an exclusive \`doc\_kind = 'overview'\` document bound to the workspace root (\`folderId = null\`, requires \`SettingsUpdate\`) or an Organizer folder (\`folderId != null\`, requires \`OrganizeUpdate\`). |
 | `createProject`<br>[DatabaseRecord](./objects.md#databaserecord)! | `input`: [CreateProjectInput](./inputs.md#createprojectinput)! |
 | `createReply`<br>[ReplyObjectType](./objects.md#replyobjecttype)! | `input`: [ReplyCreateInput](./inputs.md#replycreateinput)! |
 | `createWorkspace`<br>[WorkspaceType](./objects.md#workspacetype)! | `init`: [Upload](./scalars.md#upload)<br>`input`: [CreateWorkspaceInput](./inputs.md#createworkspaceinput) |
 | `createWorkspaceAutomation`<br>[WorkspaceAutomationType](./objects.md#workspaceautomationtype)! | `input`: [CreateWorkspaceAutomationInput](./inputs.md#createworkspaceautomationinput)! |
 | `createWorkspaceEvent`<br>[CalendarEventType](./objects.md#calendareventtype)! | `input`: [CreateWorkspaceEventInput](./inputs.md#createworkspaceeventinput)!<br><br>Create a workspace-native calendar event. Enforces INV-CAL-NATIVE-03 (workspace write permission). |
-| `createWorkspaceImportUpload`<br>[WorkspaceImportUploadType](./objects.md#workspaceimportuploadtype)! | `parts`: \[[WorkspaceImportPartManifestInput](./inputs.md#workspaceimportpartmanifestinput)!\]!<br>`sourceFormat`: [WorkspaceImportSourceFormatInput](./enums.md#workspaceimportsourceformatinput)<br>`sourceHash`: `String`!<br>`sourceSizeBytes`: `Int`! |
+| `createWorkspaceImportUpload`<br>[WorkspaceImportUploadType](./objects.md#workspaceimportuploadtype)! | `parts`: \[[WorkspaceImportPartManifestInput](./inputs.md#workspaceimportpartmanifestinput)!\]!<br>`placementMode`: [WorkspaceImportPlacementModeInput](./enums.md#workspaceimportplacementmodeinput)<br>`sourceFormat`: [WorkspaceImportSourceFormatInput](./enums.md#workspaceimportsourceformatinput)<br>`sourceHash`: `String`!<br>`sourceSizeBytes`: `Int`!<br>`targetFolderId`: `String`<br>`targetMode`: [WorkspaceImportTargetModeInput](./enums.md#workspaceimporttargetmodeinput)<br>`targetWorkspaceId`: `ID` |
 | `createWorkspaceInviteLink`<br>[WorkspaceInviteLinkType](./objects.md#workspaceinvitelinktype)! | `expireTime`: `Float`!<br>`workspaceId`: `String`! |
 | `createWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [CreateWorkspaceTagInput](./inputs.md#createworkspacetaginput)! |
 | `decideDocumentReview`<br>[DocumentReview](./objects.md#documentreview)! | `input`: [DecideDocumentReviewInput](./inputs.md#decidedocumentreviewinput)! |
@@ -5410,12 +5468,15 @@ Reduced user view shown to callers who are not permitted to see full profile det
 | `deleteDatabaseField`<br>`Boolean`! | `input`: [DeleteDatabaseFieldInput](./inputs.md#deletedatabasefieldinput)! |
 | `deleteDatabasePermanently`<br>`Boolean`! | `input`: [DatabaseLifecycleInput](./inputs.md#databaselifecycleinput)! |
 | `deleteDatabaseRow`<br>`Boolean`! | `input`: [DeleteDatabaseRowInput](./inputs.md#deletedatabaserowinput)! |
+| `deleteDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [DeleteDatabaseRowContentDocumentInput](./inputs.md#deletedatabaserowcontentdocumentinput)!<br><br>Atomically unlink and permanently delete an owned \`database\_row\` content document. |
 | `deleteDatabaseRowReminder`<br>`Boolean`! | `input`: [DeleteDatabaseRowReminderInput](./inputs.md#deletedatabaserowreminderinput)! |
 | `deleteDatabaseRowTemplate`<br>`Boolean`! | `input`: [DeleteDatabaseRowTemplateInput](./inputs.md#deletedatabaserowtemplateinput)! |
 | `deleteDatabaseView`<br>`Boolean`! | `input`: [DeleteDatabaseViewInput](./inputs.md#deletedatabaseviewinput)! |
 | `deleteDocumentPermanently`<br>[DeleteDocumentsPermanentlyPayload](./objects.md#deletedocumentspermanentlypayload)! | `input`: [DeleteDocumentPermanentlyInput](./inputs.md#deletedocumentpermanentlyinput)! |
 | `deleteDocumentsPermanently`<br>[DeleteDocumentsPermanentlyPayload](./objects.md#deletedocumentspermanentlypayload)! | `input`: [DeleteDocumentsPermanentlyInput](./inputs.md#deletedocumentspermanentlyinput)! |
 | `deleteEventTag`<br>`Boolean`! | `tagId`: `String`!<br>`workspaceId`: `String`!<br><br>Delete a workspace event tag. Events referencing the tag will have their \`tag\_id\` set to NULL (FK SET NULL). |
+| `deleteFolder`<br>[DeleteFolderResult](./objects.md#deletefolderresult)! | `folderId`: `String`!<br>`workspaceId`: `String`!<br><br>Delete an Organizer folder subtree in a single Yjs transaction, cascading soft-deletion onto bound subtree overviews and cleaning orphaned folder settings. |
+| `deleteOverviewDocument`<br>[DeleteOverviewDocumentResult](./objects.md#deleteoverviewdocumentresult)! | `folderId`: `String`<br>`workspaceId`: `String`!<br><br>Remove the scope binding and immediately hard-delete the bound \`doc\_kind = 'overview'\` document and its \`meta.pages\` entry. |
 | `deleteReply`<br>`Boolean`! | `id`: `String`! |
 | `deleteWorkspace`<br>`Boolean`! | `id`: `String`! |
 | `deleteWorkspaceEvent`<br>`Boolean`! | `eventId`: `String`!<br>`instanceStart`: [DateTime](./scalars.md#datetime)<br>`scope`: [NativeEventScope](./enums.md#nativeeventscope)!<br>`workspaceId`: `String`!<br><br>Delete a workspace-native calendar event. scope=All removes the master (FK cascade removes overrides). scope=This adds an EXDATE, hiding the single occurrence. Returns \`FORBIDDEN\` for external events (INV-CAL-NATIVE-02). |
@@ -5450,6 +5511,7 @@ Reduced user view shown to callers who are not permitted to see full profile det
 | `previewDatabaseJsonImport`<br>[DatabaseJsonPreview](./objects.md#databasejsonpreview)! | `file`: [Upload](./scalars.md#upload)!<br>`input`: [PreviewDatabaseJsonImportInput](./inputs.md#previewdatabasejsonimportinput)! |
 | `previewDatabaseNotionImport`<br>[DatabaseJsonPreview](./objects.md#databasejsonpreview)! | `file`: [Upload](./scalars.md#upload)!<br>`input`: [PreviewDatabaseJsonImportInput](./inputs.md#previewdatabasejsonimportinput)! |
 | `previewWorkspaceImport`<br>[WorkspaceImportType](./objects.md#workspaceimporttype)! | `workspaceImportId`: `ID`! |
+| `promoteDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [PromoteDatabaseRowContentDocumentInput](./inputs.md#promotedatabaserowcontentdocumentinput)!<br><br>Atomically promote an owned \`database\_row\` content document into a standalone \`content\` document. |
 | `readAllNotifications`<br>`Boolean`! |  |
 | `readNotification`<br>`Boolean`! | `id`: `String`! |
 | `recolorWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [RecolorWorkspaceTagInput](./inputs.md#recolorworkspacetaginput)! |
@@ -5489,6 +5551,7 @@ Reduced user view shown to callers who are not permitted to see full profile det
 | `setBlob`<br>`String`! | `blob`: [Upload](./scalars.md#upload)!<br>`workspaceId`: `String`! |
 | `setDatabaseRowReminder`<br>[DatabaseRowReminder](./objects.md#databaserowreminder)! | `input`: [SetDatabaseRowReminderInput](./inputs.md#setdatabaserowreminderinput)! |
 | `setDocumentWorkspaceTags`<br>\[`ID`!\]! | `input`: [SetDocumentWorkspaceTagsInput](./inputs.md#setdocumentworkspacetagsinput)! |
+| `setOverviewPublication`<br>[WorkspaceOverviewMutationResult](./objects.md#workspaceoverviewmutationresult)! | `folderId`: `String`<br>`published`: `Boolean`!<br>`workspaceId`: `String`!<br><br>Toggle overview-only publication for a live workspace or folder overview. |
 | `setWorkspaceTemplateOverride`<br>`Boolean`! | `input`: [SetWorkspaceTemplateOverrideInput](./inputs.md#setworkspacetemplateoverrideinput)!<br><br>Set per-workspace template override (enable/disable, provisioning\_mode). |
 | `skipTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [SkipTaskRecurrenceInput](./inputs.md#skiptaskrecurrenceinput)! |
 | `startDocumentReview`<br>[DocumentReview](./objects.md#documentreview)! | `input`: [StartDocumentReviewInput](./inputs.md#startdocumentreviewinput)! |
@@ -6718,6 +6781,7 @@ An API / personal access token including the plaintext secret (shown once on cre
 | `createdByUser`<br>[PublicUserType](./objects.md#publicusertype) |  |
 | `databaseContexts`<br>\[[DatabaseDocumentReferenceType](./objects.md#databasedocumentreferencetype)!\]! |  |
 | `docId`<br>[UUID](./scalars.md#uuid)! |  |
+| `docKind`<br>[DocumentKind](./enums.md#documentkind)! | Authoritative technical ownership classification (\`content\`, \`database\_row\`, etc.). |
 | `externalId`<br>`String`! |  |
 | `highlight`<br>`String`! |  |
 | `title`<br>`String`! |  |
@@ -6821,10 +6885,13 @@ Git Sync policy configuration exposed in serverConfig. All fields are read-only 
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
 | --- | --- |
+| `allowWorkspaceFileHandlingOverride`<br>`Boolean`! | Whether workspace profiles may override the Admin file-handling defaults. |
 | `allowedAuthMethods`<br>\[`String`!\]! | Which auth methods users can choose. |
 | `allowedDirections`<br>\[`String`!\]! | Which sync directions are available to users. |
 | `autoSyncAllowed`<br>`Boolean`! | Whether automatic sync (polling/on-change) is available. |
 | `defaultBranch`<br>`String`! | Default branch pre-filled in profile forms. |
+| `defaultOfficeSyncMode`<br>[GitSyncOfficeSyncMode](./enums.md#gitsyncofficesyncmode)! | Server-wide default strategy for newly discovered standalone Office files. |
+| `defaultStandaloneFileMode`<br>[GitSyncStandaloneFileMode](./enums.md#gitsyncstandalonefilemode)! | Server-wide default strategy for newly discovered standalone non-Markdown files outside \`assets/\`. |
 | `enabled`<br>`Boolean`! | Master switch: when false, Git Sync UI is hidden from all users. |
 | `maxMirrorStorageMb`<br>`Int`! | Maximum total disk space (MB) for git mirror repositories (global setting). |
 | `sshHostKeyPolicy`<br>`String`! | SSH host-key verification policy used by server-side Git transports. |
@@ -7778,6 +7845,146 @@ A validation error/warning from bundle import.
 | `visibleToolIds`<br>\[[WorkbenchToolId](./enums.md#workbenchtoolid)!\]! |  |
 | `workspaceId`<br>`ID`! |  |
 
+## WorkbookBorder
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `color`<br>`String` |  |
+| `edge`<br>`String`! |  |
+| `pattern`<br>`String`! |  |
+| `width`<br>`Int`! |  |
+
+## WorkbookCell
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `boolean`<br>`Boolean` |  |
+| `column`<br>`Int`! |  |
+| `display`<br>`String`! |  |
+| `error`<br>`String` |  |
+| `hasFormula`<br>`Boolean`! |  |
+| `kind`<br>[WorkbookValueKind](./enums.md#workbookvaluekind)! |  |
+| `number`<br>`Float` |  |
+| `preservedOnly`<br>`Boolean`! |  |
+| `result`<br>[WorkbookResultOrigin](./enums.md#workbookresultorigin)! |  |
+| `row`<br>`Int`! |  |
+| `spill`<br>`Boolean`! |  |
+| `styleId`<br>`Int`! |  |
+| `text`<br>`String` |  |
+
+## WorkbookCellStyle
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `background`<br>`String` |  |
+| `bold`<br>`Boolean`! |  |
+| `borders`<br>\[[WorkbookBorder](./objects.md#workbookborder)!\]! |  |
+| `font`<br>`String` |  |
+| `fontSize`<br>`Float` |  |
+| `foreground`<br>`String` |  |
+| `format`<br>`String`! |  |
+| `horizontal`<br>[WorkbookHorizontal](./enums.md#workbookhorizontal)! |  |
+| `id`<br>`Int`! |  |
+| `italic`<br>`Boolean`! |  |
+| `strike`<br>`Boolean`! |  |
+| `underline`<br>`Boolean`! |  |
+| `vertical`<br>[WorkbookVertical](./enums.md#workbookvertical)! |  |
+| `wrap`<br>`Boolean`! |  |
+
+## WorkbookDrawing
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `column`<br>`Int`! |  |
+| `dx`<br>`Float`! |  |
+| `dy`<br>`Float`! |  |
+| `height`<br>`Float`! |  |
+| `kind`<br>[WorkbookDrawingKind](./enums.md#workbookdrawingkind)! |  |
+| `row`<br>`Int`! |  |
+| `width`<br>`Float`! |  |
+
+## WorkbookFormula
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `anchor`<br>`String` |  |
+| `cell`<br>[WorkbookCell](./objects.md#workbookcell)! |  |
+| `formula`<br>`String` |  |
+| `hidden`<br>`Boolean`! |  |
+| `revisionId`<br>`String`! |  |
+| `sheetId`<br>`String`! |  |
+
+## WorkbookInfo
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `actions`<br>\[[WorkbookAction](./enums.md#workbookaction)!\]! |  |
+| `calculation`<br>[WorkbookCalculation](./enums.md#workbookcalculation)! |  |
+| `headId`<br>`String`! |  |
+| `revisionId`<br>`String`! |  |
+| `sheets`<br>\[[WorkbookSheet](./objects.md#workbooksheet)!\]! |  |
+| `signed`<br>`Boolean`! |  |
+| `unsupportedFeatures`<br>`Boolean`! |  |
+| `uses1904Dates`<br>`Boolean`! |  |
+
+## WorkbookLine
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `index`<br>`Int`! |  |
+| `offset`<br>`Float`! |  |
+| `size`<br>`Float`! |  |
+
+## WorkbookMerge
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `column`<br>`Int`! |  |
+| `columns`<br>`Int`! |  |
+| `row`<br>`Int`! |  |
+| `rows`<br>`Int`! |  |
+
+## WorkbookSheet
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `active`<br>`Boolean`! |  |
+| `columnCount`<br>`Int`! |  |
+| `defaultColumnWidth`<br>`Float`! |  |
+| `defaultRowHeight`<br>`Float`! |  |
+| `frozenColumns`<br>`Int`! |  |
+| `frozenRows`<br>`Int`! |  |
+| `gridlines`<br>`Boolean`! |  |
+| `id`<br>`String`! |  |
+| `name`<br>`String`! |  |
+| `objectCount`<br>`Int`! |  |
+| `protected`<br>`Boolean`! |  |
+| `rowCount`<br>`Int`! |  |
+| `visibility`<br>[WorkbookVisibility](./enums.md#workbookvisibility)! |  |
+
+## WorkbookTile
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `cells`<br>\[[WorkbookCell](./objects.md#workbookcell)!\]! |  |
+| `columns`<br>\[[WorkbookLine](./objects.md#workbookline)!\]! |  |
+| `merges`<br>\[[WorkbookMerge](./objects.md#workbookmerge)!\]! |  |
+| `objects`<br>\[[WorkbookDrawing](./objects.md#workbookdrawing)!\]! |  |
+| `revisionId`<br>`String`! |  |
+| `rows`<br>\[[WorkbookLine](./objects.md#workbookline)!\]! |  |
+| `sheetId`<br>`String`! |  |
+| `styles`<br>\[[WorkbookCellStyle](./objects.md#workbookcellstyle)!\]! |  |
+
 ## WorkspaceAssistanceOverrideType
 
 <!-- prettier-ignore -->
@@ -8054,6 +8261,7 @@ Cloud page metadata: author and timestamp information.
 | `analytics`<br>[DocPageAnalytics](./objects.md#docpageanalytics)! | `input`: [DocPageAnalyticsInput](./inputs.md#docpageanalyticsinput)<br><br>Doc page analytics — daily view counts in a time window. |
 | `createdAt`<br>[DateTime](./scalars.md#datetime) |  |
 | `defaultRole`<br>[DocRole](./enums.md#docrole)! |  |
+| `editorKind`<br>[DocumentEditorKind](./enums.md#documenteditorkind)! | Native editor identity independent of user classifications and Page modes. |
 | `grantedUsersList`<br>[PaginatedDocGrantedUserType](./objects.md#paginateddocgrantedusertype)! | `pagination`: [PaginationInput](./inputs.md#paginationinput) |
 | `id`<br>`String`! |  |
 | `lastAccessedMembers`<br>[PaginatedDocMemberLastAccess](./objects.md#paginateddocmemberlastaccess)! | `includeTotal`: `Boolean`! = false<br>`pagination`: [PaginationInput](./inputs.md#paginationinput)!<br>`query`: `String`<br><br>Paginated last-accessed members for this doc. |
@@ -8063,6 +8271,9 @@ Cloud page metadata: author and timestamp information.
 | `summary`<br>`String` |  |
 | `title`<br>`String` |  |
 | `updatedAt`<br>[DateTime](./scalars.md#datetime) |  |
+| `workbook`<br>[WorkbookInfo](./objects.md#workbookinfo)! | `historyId`: `String`<br><br>Workbook metadata only. Omit historyId for the active revision. |
+| `workbookFormula`<br>[WorkbookFormula](./objects.md#workbookformula)! | `position`: [WorkbookPositionInput](./inputs.md#workbookpositioninput)!<br><br>Single-cell formula source and cached result, fenced by revisionId. |
+| `workbookRange`<br>[WorkbookTile](./objects.md#workbooktile)! | `columns`: `Int`!<br>`position`: [WorkbookPositionInput](./inputs.md#workbookpositioninput)!<br>`rows`: `Int`!<br><br>Zero-based viewport of at most 256 rows, 128 columns and 4096 cells. |
 | `workspaceId`<br>`String`! |  |
 
 ## WorkspaceDocumentAliases
@@ -8200,6 +8411,7 @@ Authorized list snippet backed only by the asynchronous search projection.
 | `assetIds`<br>\[`ID`!\]! |  |
 | `databaseIds`<br>\[`ID`!\]! |  |
 | `documentIds`<br>\[`ID`!\]! |  |
+| `okf`<br>[JSON](./scalars.md#json) |  |
 | `tagIds`<br>\[`ID`!\]! |  |
 | `vault`<br>[JSON](./scalars.md#json) |  |
 | `workspaceId`<br>`ID`! |  |
@@ -8215,12 +8427,16 @@ Authorized list snippet backed only by the asynchronous search projection.
 | `errorMessage`<br>`String` |  |
 | `expiresAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `id`<br>`ID`! |  |
+| `placementMode`<br>`String`! |  |
 | `preview`<br>[WorkspaceImportPreviewType](./objects.md#workspaceimportpreviewtype) |  |
 | `progressCurrent`<br>`Int`! |  |
 | `progressStage`<br>`String` |  |
 | `progressTotal`<br>`Int`! |  |
 | `queuedOperation`<br>`String` |  |
+| `selectedFormat`<br>`String`! |  |
 | `status`<br>`String`! |  |
+| `targetFolderId`<br>`String` |  |
+| `targetMode`<br>`String`! |  |
 | `targetWorkspaceId`<br>`ID` |  |
 | `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
 
@@ -8273,6 +8489,7 @@ Workspace invite link details returned after link creation.
 | `createdByName`<br>`String` |  |
 | `metadata`<br>[DocumentMetadataIndexRowType](./objects.md#documentmetadataindexrowtype) |  |
 | `metadataLabels`<br>[WorkspaceOverviewMetadataLabelsType](./objects.md#workspaceoverviewmetadatalabelstype) |  |
+| `published`<br>`Boolean`! |  |
 | `resource`<br>[WorkspaceContentResourceType](./objects.md#workspacecontentresourcetype)! |  |
 | `tags`<br>\[[WorkspaceTag](./objects.md#workspacetag)!\]! |  |
 | `title`<br>`String`! |  |
@@ -8284,7 +8501,6 @@ Workspace invite link details returned after link creation.
 | Field and return type | Arguments and description |
 | --- | --- |
 | `folderId`<br>`String`! |  |
-| `introduction`<br>[WorkspaceContentResourceType](./objects.md#workspacecontentresourcetype) |  |
 | `registerPresentation`<br>[WorkspaceOverviewRegisterPresentationType](./objects.md#workspaceoverviewregisterpresentationtype) |  |
 
 ## WorkspaceOverviewFolderType
@@ -8304,6 +8520,17 @@ Workspace invite link details returned after link creation.
 | `documentTypeLabel`<br>`String` |  |
 | `statusLabel`<br>`String` |  |
 | `versionLabel`<br>`String` |  |
+
+## WorkspaceOverviewMutationResult
+
+Result returned by \`createOverviewDocument\` and \`setOverviewPublication\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `overview`<br>[WorkspaceOverviewDocumentType](./objects.md#workspaceoverviewdocumenttype)! |  |
+| `overviewRevision`<br>`Int`! |  |
+| `published`<br>`Boolean`! |  |
 
 ## WorkspaceOverviewOrderByType
 
@@ -8369,7 +8596,6 @@ Private presentation bindings, readable only by workspace settings editors.
 | --- | --- |
 | `folderIds`<br>\[`String`!\] |  |
 | `folders`<br>\[[WorkspaceOverviewFolderSettingsType](./objects.md#workspaceoverviewfoldersettingstype)!\]! |  |
-| `introduction`<br>[WorkspaceContentResourceType](./objects.md#workspacecontentresourcetype) |  |
 | `registerPresentation`<br>[WorkspaceOverviewRegisterPresentationType](./objects.md#workspaceoverviewregisterpresentationtype) |  |
 | `revision`<br>`Int`! |  |
 
@@ -8824,6 +9050,7 @@ A workspace template policy as exposed via GraphQL.
 | `trashedDatabasePageIdentities`<br>\[[DatabasePageIdentity](./objects.md#databasepageidentity)!\]! | `first`: `Int`<br>`offset`: `Int`<br><br>Count-free trashed Database identities for the workspace trash list. |
 | `trashedDatabases`<br>\[[DatabaseSummary](./objects.md#databasesummary)!\]! | `first`: `Int`<br>`offset`: `Int`<br><br>Recoverable Database roots in this workspace's trash. Child schema, views, rows and cells stay intact until permanent deletion. |
 | `unusedBlobs`<br>[UnusedBlobPage](./objects.md#unusedblobpage)! | `first`: `Int`!<br>`offset`: `Int`! |
+| `userTrashDocIds`<br>\[`String`!\]! | External IDs of soft-deleted documents eligible for the user \`/trash\` surface (\`DocumentInventoryScope::UserTrash\`: \`doc\_kind IN ('content', 'template')\`, non-blocked, and readable by the authenticated user). |
 | `workspaceDocumentAliases`<br>\[[WorkspaceDocumentAliases](./objects.md#workspacedocumentaliases)!\]! | ACL-filtered aliases across active workspace documents (for Quick Switcher &amp; wikilinks). |
 | `workspaceSetupAssistance`<br>[WorkspaceSetupAssistance](./objects.md#workspacesetupassistance) | Guided help projects authored public source choices, never the creator's answers or personal preferences. Native admission reads current scope. |
 | `workspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag) | `tagId`: `ID`! |

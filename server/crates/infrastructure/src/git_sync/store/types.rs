@@ -8,8 +8,9 @@ use uuid::Uuid;
 use myoxus_application::git_sync::{GitTokenRotationProviderKind, GitTokenRotationState, GitTokenRotationStoreError};
 use myoxus_domain::git_sync::{
   AuthMethod, ConflictResolution, ConflictType, ErrorClass, GitSyncBinding, GitSyncConflict, GitSyncFileBaseline,
-  GitSyncFileBinding, GitSyncFileConflict, GitSyncPartialItem, GitSyncPartialSession, GitSyncProfile, GitSyncRun,
-  GitSyncRunSource, PartialItemKind, PartialItemStatus, PartialSessionStatus, RunStatus, SyncDirection, TriggerMode,
+  GitSyncFileBinding, GitSyncFileConflict, GitSyncFileDiagnostic, GitSyncPartialItem, GitSyncPartialSession,
+  GitSyncProfile, GitSyncRun, GitSyncRunSource, GitSyncSourceFormat, OfficeSyncMode, PartialItemKind,
+  PartialItemStatus, PartialSessionStatus, RunStatus, StandaloneFileMode, SyncDirection, TriggerMode,
 };
 use myoxus_domain::scheduling::CronMisfirePolicy;
 
@@ -18,7 +19,18 @@ use super::SqlxGitSyncStore;
 
 // Profile timing projections retain their existing public names, not a second
 // native cursor or a compatibility view over the removed columns.
-pub(super) const PROFILE_SELECT: &str = "SELECT p.id,p.workspace_id,p.owner_id,p.repo_url,p.branch,p.root_path,p.manifest_path,p.scope_revision,p.sync_direction,p.trigger_mode,p.polling_interval_secs,p.cron_expression,p.cron_timezone,p.cron_misfire_policy,cron.next_due_at AS cron_next_scheduled_at,cron.pending_due_at AS cron_pending_misfire_scheduled_for,p.auth_method,p.credential_id,p.enabled,p.max_mirror_storage_mb,p.created_at,p.updated_at FROM git_sync_profiles p LEFT JOIN scheduling_schedules cron ON cron.id=p.id AND cron.target_json->>'kind'='git_cron'";
+pub(super) const PROFILE_SELECT: &str = "SELECT p.id,p.workspace_id,p.owner_id,p.repo_url,p.branch,p.root_path,p.manifest_path,p.scope_revision,p.force_full_projection,p.sync_direction,p.trigger_mode,p.polling_interval_secs,p.cron_expression,p.cron_timezone,p.cron_misfire_policy,cron.next_due_at AS cron_next_scheduled_at,cron.pending_due_at AS cron_pending_misfire_scheduled_for,p.auth_method,p.credential_id,p.enabled,p.max_mirror_storage_mb,p.office_sync_mode,p.standalone_file_mode,p.created_at,p.updated_at FROM git_sync_profiles p LEFT JOIN scheduling_schedules cron ON cron.id=p.id AND cron.target_json->>'kind'='git_cron'";
+
+pub(super) const RUN_COLUMNS: &str = "id, profile_id, direction, trigger_source, scheduled_for, status, started_at, \
+  finished_at, commit_before, commit_after, observed_remote_oid, reconciliation_required, reconciliation_reason, \
+  docs_created, docs_updated, docs_deleted, conflicts_found, files_pulled, files_pushed, files_deleted, files_denied, \
+  files_warned, folders_synced, file_diagnostics_json, error_message, error_class, job_id";
+
+pub(super) const RUN_COLUMNS_R: &str = "r.id, r.profile_id, r.direction, r.trigger_source, r.scheduled_for, r.status, \
+  r.started_at, r.finished_at, r.commit_before, r.commit_after, r.observed_remote_oid, r.reconciliation_required, \
+  r.reconciliation_reason, r.docs_created, r.docs_updated, r.docs_deleted, r.conflicts_found, r.files_pulled, \
+  r.files_pushed, r.files_deleted, r.files_denied, r.files_warned, r.folders_synced, r.file_diagnostics_json, \
+  r.error_message, r.error_class, r.job_id";
 
 // ─── Error Handling ──────────────────────────────────────────────────────────
 
@@ -264,6 +276,27 @@ pub(super) fn parse_conflict_resolution(s: &str) -> Result<ConflictResolution, G
   }
 }
 
+pub(super) fn parse_office_sync_mode(s: &str) -> Result<OfficeSyncMode, GitSyncStoreError> {
+  OfficeSyncMode::from_storage(s).ok_or_else(|| GitSyncStoreError::InvalidEnum {
+    field: "office_sync_mode".into(),
+    value: s.into(),
+  })
+}
+
+pub(super) fn parse_standalone_file_mode(s: &str) -> Result<StandaloneFileMode, GitSyncStoreError> {
+  StandaloneFileMode::from_storage(s).ok_or_else(|| GitSyncStoreError::InvalidEnum {
+    field: "standalone_file_mode".into(),
+    value: s.into(),
+  })
+}
+
+pub(super) fn parse_source_format(s: &str) -> Result<GitSyncSourceFormat, GitSyncStoreError> {
+  GitSyncSourceFormat::from_storage(s).ok_or_else(|| GitSyncStoreError::InvalidEnum {
+    field: "source_format".into(),
+    value: s.into(),
+  })
+}
+
 pub(super) fn parse_partial_session_status(s: &str) -> Result<PartialSessionStatus, GitSyncStoreError> {
   match s {
     "Open" => Ok(PartialSessionStatus::Open),
@@ -323,6 +356,7 @@ impl SqlxGitSyncStore {
       root_path: row.get("root_path"),
       manifest_path: row.get("manifest_path"),
       scope_revision: row.get("scope_revision"),
+      force_full_projection: row.get("force_full_projection"),
       sync_direction: parse_sync_direction(&row.get::<String, _>("sync_direction"))?,
       trigger_mode: parse_trigger_mode(&row.get::<String, _>("trigger_mode"))?,
       polling_interval_secs: row.get("polling_interval_secs"),
@@ -339,6 +373,16 @@ impl SqlxGitSyncStore {
       credential_id: row.get("credential_id"),
       enabled: row.get("enabled"),
       max_mirror_storage_mb: row.get("max_mirror_storage_mb"),
+      office_sync_mode: row
+        .get::<Option<String>, _>("office_sync_mode")
+        .as_deref()
+        .map(parse_office_sync_mode)
+        .transpose()?,
+      standalone_file_mode: row
+        .get::<Option<String>, _>("standalone_file_mode")
+        .as_deref()
+        .map(parse_standalone_file_mode)
+        .transpose()?,
       created_at: row.get("created_at"),
       updated_at: row.get("updated_at"),
     })
@@ -380,6 +424,7 @@ impl SqlxGitSyncStore {
   }
 
   pub(super) fn map_binding_row(row: sqlx::postgres::PgRow) -> GitSyncResult<GitSyncBinding> {
+    let source_format: String = row.get("source_format");
     Ok(GitSyncBinding {
       id: row.get("id"),
       profile_id: row.get("profile_id"),
@@ -390,6 +435,10 @@ impl SqlxGitSyncStore {
       last_commit_oid: row.get("last_commit_oid"),
       content_hash: row.get("content_hash"),
       structure_hash: row.get("structure_hash"),
+      baseline_repo_path: row.get("baseline_repo_path"),
+      baseline_myoxus_path: row.get("baseline_myoxus_path"),
+      source_format: parse_source_format(&source_format)?,
+      source_blob_key: row.get("source_blob_key"),
       tombstone: row.get("tombstone"),
       created_at: row.get("created_at"),
       updated_at: row.get("updated_at"),
@@ -399,6 +448,9 @@ impl SqlxGitSyncStore {
   pub(super) fn map_run_row(row: sqlx::postgres::PgRow) -> GitSyncResult<GitSyncRun> {
     let error_class_str: Option<String> = row.get("error_class");
     let error_class = error_class_str.as_deref().map(parse_error_class).transpose()?;
+    let diagnostics_json: serde_json::Value = row.get("file_diagnostics_json");
+    let file_diagnostics: Vec<GitSyncFileDiagnostic> = serde_json::from_value(diagnostics_json)
+      .map_err(|error| GitSyncStoreError::Validation(format!("invalid file_diagnostics_json: {error}")))?;
 
     Ok(GitSyncRun {
       id: row.get("id"),
@@ -418,6 +470,13 @@ impl SqlxGitSyncStore {
       docs_updated: row.get("docs_updated"),
       docs_deleted: row.get("docs_deleted"),
       conflicts_found: row.get("conflicts_found"),
+      files_pulled: row.get("files_pulled"),
+      files_pushed: row.get("files_pushed"),
+      files_deleted: row.get("files_deleted"),
+      files_denied: row.get("files_denied"),
+      files_warned: row.get("files_warned"),
+      folders_synced: row.get("folders_synced"),
+      file_diagnostics,
       error_message: row.get("error_message"),
       error_class,
       job_id: row.get("job_id"),
@@ -425,6 +484,11 @@ impl SqlxGitSyncStore {
   }
 
   pub(super) fn map_conflict_row(row: sqlx::postgres::PgRow) -> GitSyncResult<GitSyncConflict> {
+    let source_format_str: Option<String> = row.try_get("source_format").map_err(Self::map_db_err)?;
+    let source_format = match source_format_str.as_deref() {
+      Some(value) => parse_source_format(value)?,
+      None => GitSyncSourceFormat::Markdown,
+    };
     Ok(GitSyncConflict {
       id: row.get("id"),
       profile_id: row.get("profile_id"),
@@ -436,6 +500,12 @@ impl SqlxGitSyncStore {
       base_content: row.get("base_content"),
       myoxus_content: row.get("myoxus_content"),
       git_content: row.get("git_content"),
+      myoxus_repo_path: row.get("myoxus_repo_path"),
+      git_repo_path: row.get("git_repo_path"),
+      baseline_repo_path: row.get("baseline_repo_path"),
+      myoxus_hash: row.get("myoxus_hash"),
+      git_hash: row.get("git_hash"),
+      source_format,
       created_at: row.get("created_at"),
       resolved_at: row.get("resolved_at"),
       resolved_by: row.get("resolved_by"),

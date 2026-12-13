@@ -21,6 +21,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
   waitFor,
 } from "@testing-library/react";
 import type { AttachmentBlockModel } from "@virgultum/editor/model";
@@ -158,7 +159,7 @@ describe("attachment viewer header actions", () => {
 
     const overflow = screen.getByRole("button", { name: "Menü öffnen" });
     expect(overflow.dataset.myoxusUiRole).not.toBe("workbench-header-menu");
-    expect(screen.getByRole("button", { name: "Herunterladen" })).toBeTruthy();
+    screen.getByRole("button", { name: "Herunterladen" });
 
     fireEvent.click(overflow);
     fireEvent.click(
@@ -319,7 +320,7 @@ describe("attachment classification, PDF viewer parity & error boundary (FIX-B3)
 
     // Must NOT eagerly acquire PDF worker while offscreen!
     expect(getPdf).not.toHaveBeenCalled();
-    expect(screen.getByText("handbook.pdf")).toBeTruthy();
+    screen.getByText("handbook.pdf");
 
     // Trigger IntersectionObserver entry -> debounced acquire fires (~377ms).
     act(() => {
@@ -331,8 +332,12 @@ describe("attachment classification, PDF viewer parity & error boundary (FIX-B3)
     await waitFor(() => expect(getPdf).toHaveBeenCalledWith("blob-pdf-1"), {
       timeout: 2000,
     });
-    expect(screen.getByRole("button", { name: "Prev" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Next" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Prev" }).hasAttribute("disabled"),
+    ).toBe(true);
+    expect(
+      screen.getByRole("button", { name: "Next" }).hasAttribute("disabled"),
+    ).toBe(false);
   });
 
   test("AttachmentPreviewErrorBoundary isolates child render errors without crashing host", () => {
@@ -351,9 +356,9 @@ describe("attachment classification, PDF viewer parity & error boundary (FIX-B3)
           </AttachmentPreviewErrorBoundary>
         </div>,
       );
-      expect(screen.getByTestId("host-shell")).toBeTruthy();
-      expect(screen.getByTestId("attachment-viewer-error")).toBeTruthy();
-      expect(screen.getByText("Corrupted attachment payload")).toBeTruthy();
+      const host = within(screen.getByTestId("host-shell"));
+      const error = host.getByTestId("attachment-viewer-error");
+      expect(error.textContent).toContain("Corrupted attachment payload");
     } finally {
       consoleErrorSpy.mockRestore();
     }
@@ -376,6 +381,7 @@ function createOfficeFramework({
     warnings: [],
     ready: true,
   }),
+  convertPptxBlobToDoc = vi.fn().mockResolvedValue(null),
   peekClose = vi.fn(),
   peekOpen = vi.fn().mockResolvedValue(undefined),
 }: {
@@ -383,6 +389,7 @@ function createOfficeFramework({
   fetchMock?: ReturnType<typeof vi.fn>;
   canCreateDoc?: boolean;
   convertBlobToDoc?: ReturnType<typeof vi.fn>;
+  convertPptxBlobToDoc?: ReturnType<typeof vi.fn>;
   peekClose?: ReturnType<typeof vi.fn>;
   peekOpen?: ReturnType<typeof vi.fn>;
 }) {
@@ -416,7 +423,9 @@ function createOfficeFramework({
       DocsService,
       {
         convertBlobToDoc,
+        convertPptxBlobToDoc,
         docxImport$: new LiveData(null),
+        pptxImport$: new LiveData(null),
       },
     ],
     [PeekViewService, { peekView: { close: peekClose, open: peekOpen } }],
@@ -579,19 +588,20 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
       }),
     );
 
-    expect(screen.getByText("Quarterly Architecture")).toBeTruthy();
-    expect(screen.getByText("Overview")).toBeTruthy();
-    expect(screen.getByText("Metric")).toBeTruthy();
-    expect(screen.getByText("Preserved")).toBeTruthy();
-    expect(screen.getByText("Footnote detail")).toBeTruthy();
-    expect(screen.getByTestId("office-preview-truncated")).toBeTruthy();
-    expect(screen.getByTestId("office-preview-warnings")).toBeTruthy();
+    const preview = within(screen.getByTestId("office-preview-content"));
+    preview.getByRole("heading", { name: "Quarterly Architecture", level: 1 });
+    preview.getByRole("heading", { name: "Overview", level: 2 });
+    preview.getByRole("columnheader", { name: "Metric" });
+    preview.getByRole("cell", { name: "Preserved" });
+    preview.getByText("Footnote detail");
+    preview.getByTestId("office-preview-truncated");
+    preview.getByTestId("office-preview-warnings");
 
     const safeLink = screen.getByRole("link", { name: "docs" });
     expect(safeLink.getAttribute("href")).toBe("https://example.org/docs");
     // Unsafe javascript: links must be rendered as inert text, never <a>.
     expect(screen.queryByRole("link", { name: "ignored-script" })).toBeNull();
-    expect(screen.getByText(/ignored-script/)).toBeTruthy();
+    expect(preview.getByText(/ignored-script/).closest("a")).toBeNull();
 
     // Vector SVG renders strictly via browser-isolated <img> with data:image/svg+xml
     // and never stretches small figures to full column width.
@@ -620,7 +630,7 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
     expect(
       screen.queryByRole("img", { name: "Blocked image fallback" }),
     ).toBeNull();
-    expect(screen.getByText("Blocked image fallback")).toBeTruthy();
+    preview.getByText("Blocked image fallback");
   });
 
   test("unlocks password-protected preview and forwards ephemeral password on one-click conversion", async () => {
@@ -727,7 +737,7 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
         <OfficeAttachmentPreview model={uploadingModel} />
       </FrameworkRoot>,
     );
-    expect(screen.getByTestId("office-preview-loading")).toBeTruthy();
+    screen.getByTestId("office-preview-loading");
     expect(fetchMock).not.toHaveBeenCalled();
     unmount();
 
@@ -741,8 +751,9 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
         <OfficeAttachmentPreview model={localModel} />
       </FrameworkRoot>,
     );
-    expect(screen.getByTestId("office-preview-offline")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Herunterladen" })).toBeTruthy();
+    const offline = within(screen.getByTestId("office-preview-offline"));
+    offline.getByText("Preview failed");
+    offline.getByRole("button", { name: "Herunterladen" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -813,8 +824,8 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
       </FrameworkRoot>,
     );
 
-    expect(screen.getByTestId("office-attachment-embedded")).toBeTruthy();
-    await screen.findByText("Inline memo text");
+    const embed = within(screen.getByTestId("office-attachment-embedded"));
+    await embed.findByText("Inline memo text");
 
     fireEvent.click(screen.getByRole("button", { name: "Open preview" }));
     expect(peekOpen).toHaveBeenCalledWith({ element: rtfModel });
@@ -920,7 +931,7 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
       </FrameworkRoot>,
     );
 
-    expect(screen.getByTestId("office-preview-loading")).toBeTruthy();
+    screen.getByTestId("office-preview-loading");
     expect(
       (
         screen.getByTestId(
@@ -929,5 +940,153 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
       ).disabled,
     ).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("classifies, previews, embeds, and converts PowerPoint (.ppt/.pptx) attachments", async () => {
+    for (const [name, type] of [
+      [
+        "roadmap.pptx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      ],
+      ["template.potx", ""],
+      ["kiosk.ppsx", ""],
+      ["legacy.ppt", "application/vnd.ms-powerpoint"],
+      ["old.pot", ""],
+      ["talk.pps", ""],
+    ]) {
+      expect(
+        classifyAttachment({
+          props: { name, type },
+        } as unknown as AttachmentBlockModel),
+      ).toBe("presentation");
+    }
+
+    const thumbUri = `data:image/webp;base64,${btoa("RIFF0000WEBP")}`;
+    const previewDoc = {
+      title: "Board Update",
+      format: "PPT",
+      slideCount: 2,
+      truncated: false,
+      bestEffort: true,
+      warnings: [],
+      slides: [
+        {
+          index: 1,
+          title: "Q4 Highlights",
+          hidden: false,
+          thumbnailDataUri: thumbUri,
+          notes: "Mention EMEA expansion.",
+          textExcerpt: ["Revenue up 18%"],
+        },
+        {
+          index: 2,
+          title: "Appendix",
+          hidden: true,
+          thumbnailDataUri: thumbUri,
+          textExcerpt: [],
+        },
+      ],
+    };
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify(previewDoc), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    const convertPptxBlobToDoc = vi.fn().mockResolvedValue({
+      attemptId: "ppt-att-1",
+      workspaceId: "ws-1",
+      workspaceName: "Workspace",
+      origin: "/doc-1",
+      filename: "legacy.ppt",
+      status: "complete",
+      id: "deck-new-1",
+      title: "Board Update",
+      slideCount: 2,
+      warnings: [],
+      bestEffort: true,
+      ready: true,
+      detached: false,
+    });
+    const peekOpen = vi.fn().mockResolvedValue(undefined);
+    const provider = createOfficeFramework({
+      fetchMock,
+      convertPptxBlobToDoc,
+      peekOpen,
+    });
+    const pptModel = createOfficeAttachmentModel({
+      id: "att-ppt-1",
+      name: "legacy.ppt",
+      type: "application/vnd.ms-powerpoint",
+      sourceId: "blob-ppt-1",
+    });
+
+    // 1. Peek / full-page viewer renders slides, notes, PPT badge, and 1-click conversion.
+    renderWithProvider(
+      <FrameworkRoot framework={provider as never}>
+        <AttachmentViewer model={pptModel} />
+      </FrameworkRoot>,
+    );
+
+    expect(
+      screen.getByTestId("office-attachment-format-badge").textContent,
+    ).toBe("PPT");
+    await screen.findByText("Q4 Highlights");
+    expect(screen.getByText("Revenue up 18%").textContent).toBe(
+      "Revenue up 18%",
+    );
+    expect(screen.getByText("Mention EMEA expansion.").textContent).toBe(
+      "Mention EMEA expansion.",
+    );
+    expect(screen.getAllByTestId("presentation-preview-slide")).toHaveLength(2);
+
+    fireEvent.click(screen.getByTestId("office-attachment-edit-as-page"));
+    await waitFor(() => expect(convertPptxBlobToDoc).toHaveBeenCalledTimes(1));
+    expect(convertPptxBlobToDoc).toHaveBeenCalledWith({
+      blobKey: "blob-ppt-1",
+      filename: "legacy.ppt",
+      origin: "/doc-1",
+    });
+
+    // 2. Inline embed dispatches to PresentationAttachmentEmbedded with Peek action.
+    cleanup();
+    renderWithProvider(
+      <FrameworkRoot framework={provider as never}>
+        <AttachmentEmbedPreview model={pptModel} />
+      </FrameworkRoot>,
+    );
+    expect(
+      screen.getByTestId("presentation-attachment-embedded"),
+    ).toBeInstanceOf(HTMLElement);
+    await screen.findByText("Q4 Highlights");
+    fireEvent.click(screen.getByRole("button", { name: "Open preview" }));
+    expect(peekOpen).toHaveBeenCalledWith({ element: pptModel });
+
+    // 3. Modern .pptx attachments (Git Sync default ConvertDocumentsOnly / AttachmentPage) convert via DocsService.
+    cleanup();
+    convertPptxBlobToDoc.mockClear();
+    const pptxModel = createOfficeAttachmentModel({
+      id: "att-pptx-1",
+      name: "Roadmap.pptx",
+      type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      sourceId: "blob-pptx-1",
+    });
+    renderWithProvider(
+      <FrameworkRoot framework={provider as never}>
+        <AttachmentViewer model={pptxModel} />
+      </FrameworkRoot>,
+    );
+    expect(
+      screen.getByTestId("office-attachment-format-badge").textContent,
+    ).toBe("PPTX");
+    fireEvent.click(screen.getByTestId("office-attachment-edit-as-page"));
+    await waitFor(() => expect(convertPptxBlobToDoc).toHaveBeenCalledTimes(1));
+    expect(convertPptxBlobToDoc).toHaveBeenCalledWith({
+      blobKey: "blob-pptx-1",
+      filename: "Roadmap.pptx",
+      origin: "/doc-1",
+    });
   });
 });

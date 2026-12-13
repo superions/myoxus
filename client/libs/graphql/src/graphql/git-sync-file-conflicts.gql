@@ -11,6 +11,7 @@ query getGitSyncFileConflicts($workspaceId: String!, $resolved: Boolean) {
       gitHash
       myoxusHash
       baselineHash
+      allowedResolutions
       createdAt
       resolvedAt
       resolvedBy

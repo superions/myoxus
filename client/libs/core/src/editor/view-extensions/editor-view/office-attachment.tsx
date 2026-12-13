@@ -3,7 +3,7 @@
 
 import { AttachmentEmbedPreview } from "@myoxus/core/editor/attachment-viewer";
 import type { MountReactPortal } from "@myoxus/core/editor/portal";
-import { isSupportedOfficeFile } from "@myoxus/core/editor/virgultum/doc-editor/office-block-insert";
+import { isSupportedSmartDropOfficeFile } from "@myoxus/core/editor/virgultum/doc-editor/office-block-insert";
 import { AttachmentEmbedConfigIdentifier } from "@virgultum/editor/blocks/attachment";
 import { Bound } from "@virgultum/editor/global/gfx";
 import {
@@ -21,7 +21,7 @@ export function patchOfficeAttachmentPreview(
         name: "office",
         shouldShowStatus: true,
         check: (model, maxFileSize) =>
-          isSupportedOfficeFile({
+          isSupportedSmartDropOfficeFile({
             name: model.props.name,
             type: model.props.type,
           }) && model.props.size <= maxFileSize,

@@ -189,6 +189,9 @@
     "allowed_hosts": {
       "desc": "admin.config.gitSync.allowedHosts.desc"
     },
+    "allow_workspace_file_handling_override": {
+      "desc": "admin.config.gitSync.allowWorkspaceFileHandlingOverride.desc"
+    },
     "auto_sync_allowed": {
       "desc": "admin.config.gitSync.autoSyncAllowed.desc"
     },
@@ -203,6 +206,12 @@
     },
     "default_branch": {
       "desc": "admin.config.gitSync.defaultBranch.desc"
+    },
+    "default_office_sync_mode": {
+      "desc": "admin.config.gitSync.defaultOfficeSyncMode.desc"
+    },
+    "default_standalone_file_mode": {
+      "desc": "admin.config.gitSync.defaultStandaloneFileMode.desc"
     },
     "enabled": {
       "desc": "admin.config.gitSync.enabled.desc"

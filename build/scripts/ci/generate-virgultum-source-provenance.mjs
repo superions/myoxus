@@ -69,11 +69,11 @@ function trackedFiles(repoRoot) {
   return files.sort();
 }
 
-function licenseNotice(repoRoot, path, { paths, upstreamUrl } = {}) {
+function licenseNotice(read, path, { paths, upstreamUrl } = {}) {
   const licenseExpression = EMBEDDED_LICENSES.get(path);
   if (!licenseExpression)
     throw new Error(`${path}: unclassified embedded license`);
-  const content = readFileSync(join(repoRoot, path), "utf8");
+  const content = read(path).toString();
   const copyrights = content
     .split(/\r?\n/)
     .filter((line) => line.startsWith("Copyright "));
@@ -93,8 +93,7 @@ function licenseNotice(repoRoot, path, { paths, upstreamUrl } = {}) {
   };
 }
 
-function sourceHeaderLicenses(repoRoot, path) {
-  const bytes = readFileSync(join(repoRoot, path));
+function sourceHeaderLicenses(bytes) {
   if (bytes.includes(0)) return [];
   const licenses = new Set();
   let closing = null;
@@ -118,8 +117,17 @@ function sourceHeaderLicenses(repoRoot, path) {
   return [...licenses];
 }
 
-export function generateVirgultumProvenance(repoRoot = REPO_ROOT) {
-  const files = trackedFiles(repoRoot);
+export function generateVirgultumProvenance(repoRoot = REPO_ROOT, index) {
+  const read = index?.read ?? ((path) => readFileSync(join(repoRoot, path)));
+  const files = index
+    ? [...index.files]
+        .filter(
+          (path) =>
+            path.startsWith("virgultum/") &&
+            !path.startsWith("virgultum/provenance/"),
+        )
+        .sort()
+    : trackedFiles(repoRoot);
   const publicExportFiles = files.filter(
     (path) => !isPublicExportExcluded(path),
   );
@@ -131,6 +139,10 @@ export function generateVirgultumProvenance(repoRoot = REPO_ROOT) {
     .sort((a, b) => b.length - a.length);
   const packageOwner = (path) =>
     packageRoots.find((root) => path.startsWith(`${root}/`));
+  index?.preload([
+    ...packageManifests,
+    ...files.filter((path) => EMBEDDED_LICENSES.has(path)),
+  ]);
   const embeddedComponents = files
     .filter(
       (path) =>
@@ -139,7 +151,7 @@ export function generateVirgultumProvenance(repoRoot = REPO_ROOT) {
     )
     .map((path) =>
       licenseNotice(
-        repoRoot,
+        read,
         path,
         path === "virgultum/icons/THIRD_PARTY_LICENSES.md"
           ? { paths: [path] }
@@ -165,13 +177,13 @@ export function generateVirgultumProvenance(repoRoot = REPO_ROOT) {
     const paths = entry.paths.filter((path) => files.includes(path));
     if (paths.length)
       embeddedComponents.push(
-        licenseNotice(repoRoot, entry.license, {
+        licenseNotice(read, entry.license, {
           paths,
           upstreamUrl: entry.upstreamUrl,
         }),
       );
   }
-  const sourceInventoryBytes = readFileSync(join(repoRoot, SOURCES));
+  const sourceInventoryBytes = read(SOURCES);
   const sourceInventory = JSON.parse(sourceInventoryBytes);
   if (sourceInventory.policy.newMyoxusLicense !== "AGPL-3.0-or-later") {
     throw new Error(`${SOURCES}: new Myoxus work must be AGPL`);
@@ -181,6 +193,23 @@ export function generateVirgultumProvenance(repoRoot = REPO_ROOT) {
       `${SOURCES}: retained MIT files, including modifications, must remain MIT`,
     );
   }
+  // A changed source entry can carry an incorrect digest even if the source
+  // itself is unchanged. Check bytes on either side of that dependency.
+  const inspect = new Set(index?.changed ?? files);
+  if (index?.changed.has(SOURCES)) {
+    const old = index.previous(SOURCES);
+    const previous = new Map();
+    const signature = (a, f) => JSON.stringify([a.licenseExpression, f.sha256]);
+    if (old)
+      for (const a of JSON.parse(old).annotations) {
+        for (const f of a.files) previous.set(f.path, signature(a, f));
+      }
+    for (const a of sourceInventory.annotations) {
+      for (const f of a.files)
+        if (previous.get(f.path) !== signature(a, f)) inspect.add(f.path);
+    }
+  }
+  index?.preload(files.filter((file) => inspect.has(file)));
   const sourceByPath = new Map();
   for (const annotation of sourceInventory.annotations) {
     const { origin, licenseExpression, copyrightNotices } = annotation;
@@ -220,7 +249,8 @@ export function generateVirgultumProvenance(repoRoot = REPO_ROOT) {
           `${entry.path}: retained source lacks pinned original evidence`,
         );
       }
-      if (sha256(readFileSync(join(repoRoot, entry.path))) !== entry.sha256) {
+      const bytes = inspect.has(entry.path) ? read(entry.path) : null;
+      if (bytes && sha256(bytes) !== entry.sha256) {
         throw new Error(
           `${entry.path}: source changed; review origin/license before updating its fingerprint`,
         );
@@ -238,7 +268,7 @@ export function generateVirgultumProvenance(repoRoot = REPO_ROOT) {
           );
         }
       }
-      const headers = sourceHeaderLicenses(repoRoot, entry.path);
+      const headers = bytes ? sourceHeaderLicenses(bytes) : [];
       const grants = licenseExpression.split(" AND ");
       if (
         headers.some((header) =>
@@ -279,9 +309,7 @@ export function generateVirgultumProvenance(repoRoot = REPO_ROOT) {
     };
   };
   const packages = packageManifests.map((manifestPath) => {
-    const manifest = JSON.parse(
-      readFileSync(join(repoRoot, manifestPath), "utf8"),
-    );
+    const manifest = JSON.parse(read(manifestPath));
     if (!manifest.name || !manifest.license) {
       throw new Error(
         `${manifestPath}: name and license metadata are required`,
@@ -351,11 +379,7 @@ export function generateVirgultumProvenance(repoRoot = REPO_ROOT) {
       upstreamMitLicense: "client/provenance/LICENSE-UPSTREAM-MIT.txt",
       mplLicense: {
         path: "virgultum/provenance/LICENSE-MPL-2.0.txt",
-        sha256: sha256(
-          readFileSync(
-            join(repoRoot, "virgultum/provenance/LICENSE-MPL-2.0.txt"),
-          ),
-        ),
+        sha256: sha256(read("virgultum/provenance/LICENSE-MPL-2.0.txt")),
       },
       myoxusLicense: "LICENSE",
       unresolvedOriginAllowed: false,

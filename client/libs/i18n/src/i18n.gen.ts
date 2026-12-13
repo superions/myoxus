@@ -1217,6 +1217,8 @@ export interface MyoxusI18nFunctions {
   ["admin.config.error.load-failed-desc"](): string;
   /** Allow guest users to create temporary demo workspaces without signing in. */
   ["admin.config.flags.allowGuestDemoWorkspace.desc"](): string;
+  /** Allow workspace profiles to override the server-wide Office and standalone file handling defaults. */
+  ["admin.config.gitSync.allowWorkspaceFileHandlingOverride.desc"](): string;
   /** Allowed authentication methods: https_token, https_password, ssh_key */
   ["admin.config.gitSync.allowedAuthMethods.desc"](): string;
   /** Allowed sync directions users can select: bidirectional, myoxus_to_git, git_to_myoxus */
@@ -1233,6 +1235,10 @@ export interface MyoxusI18nFunctions {
   ["admin.config.gitSync.commitAuthorName.desc"](): string;
   /** Default branch name pre-filled in user profile forms. */
   ["admin.config.gitSync.defaultBranch.desc"](): string;
+  /** Server-wide default handling for newly discovered standalone Office files (.docx, .odt, .pptx). */
+  ["admin.config.gitSync.defaultOfficeSyncMode.desc"](): string;
+  /** Server-wide default handling for newly discovered standalone non-Markdown files outside assets/. */
+  ["admin.config.gitSync.defaultStandaloneFileMode.desc"](): string;
   /** Timeout in seconds for DNS resolution of Git remote hosts. */
   ["admin.config.gitSync.dnsTimeoutSeconds.desc"](): string;
   /** Master switch: enable Git Sync for all workspace users. When disabled, Git Sync is completely hidden. */
@@ -3117,6 +3123,8 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.mime-policy"](): string;
   /** Control which file types are allowed or blocked during Git Sync operations. */
   ["admin.git-sync.mime-policy.desc"](): string;
+  /** MIME policy governs both Git Sync files and workspace uploads. In Warn mode, unlisted types are synced with a run diagnostic; in Strict mode, unlisted or blocked types are quarantined without blocking other files. */
+  ["admin.git-sync.mime-policy.scope-notice"](): string;
   /** Validation Mode */
   ["admin.git-sync.mime-validation-mode"](): string;
   /** How to handle files matching the blocklist or not in the allowlist. */
@@ -3177,6 +3185,8 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.operations.repository.title"](): string;
   /** Runtime limits */
   ["admin.git-sync.operations.title"](): string;
+  /** Allow workspace file handling overrides */
+  ["admin.git-sync.policy.allow-workspace-file-handling-override.label"](): string;
   /** Allowed authentication methods for workspace Git remotes. */
   ["admin.git-sync.policy.allowed-auth-methods.desc"](): string;
   /** Allowed authentication methods */
@@ -3205,6 +3215,10 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.policy.default-branch.desc"](): string;
   /** Default Git branch */
   ["admin.git-sync.policy.default-branch.label"](): string;
+  /** Default Office file handling */
+  ["admin.git-sync.policy.default-office-sync-mode.label"](): string;
+  /** Default standalone file handling */
+  ["admin.git-sync.policy.default-standalone-file-mode.label"](): string;
   /** Control which Git Sync capabilities are available to workspace users. New sync operations pick up changes immediately. */
   ["admin.git-sync.policy.description"](): string;
   /** Bidirectional (recommended) */
@@ -3217,6 +3231,10 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.policy.enabled.desc"](): string;
   /** Enable Git Sync */
   ["admin.git-sync.policy.enabled.label"](): string;
+  /** Define server-wide defaults for standalone Office and binary files. Profiles without explicit overrides inherit these settings live. */
+  ["admin.git-sync.policy.file-handling.description"](): string;
+  /** File handling defaults */
+  ["admin.git-sync.policy.file-handling.title"](): string;
   /** Optional PEM CA bundle path relative to the runtime-config directory. Place the file on the existing writable config mount; a server restart is required. */
   ["admin.git-sync.policy.https-ca-bundle-path.desc"](): string;
   /** Strict verification uses the configured trust roots; disabling verification is limited to explicitly allowed hosts. */
@@ -11281,6 +11299,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.row_content.create"](): string;
   /** Creating page content... */
   ["com.myoxus.database.row_content.creating"](): string;
+  /** Delete page content */
+  ["com.myoxus.database.row_content.delete"](): string;
+  /** This permanently deletes the page content owned by this row. The row and its fields remain intact. */
+  ["com.myoxus.database.row_content.delete-confirm-description"](): string;
+  /** Delete page content? */
+  ["com.myoxus.database.row_content.delete-confirm-title"](): string;
   /** The attached document is in the trash. Restore it to continue editing its content. */
   ["com.myoxus.database.row_content.deleted-description"](): string;
   /** Detach */
@@ -11293,6 +11317,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.row_content.missing-description"](): string;
   /** Open full page */
   ["com.myoxus.database.row_content.open-full"](): string;
+  /** Convert to standalone document */
+  ["com.myoxus.database.row_content.promote"](): string;
   /** You do not have permission to view this document. */
   ["com.myoxus.database.row_content.redacted-description"](): string;
   /** Page content is restricted */
@@ -11989,6 +12015,28 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.deleteLeaveWorkspace.leave"](): string;
   /** After you leave, you will not be able to access content within this workspace. */
   ["com.myoxus.deleteLeaveWorkspace.leaveDescription"](): string;
+  /** Open developer tools */
+  ["com.myoxus.desktop.menu.devtools"](): string;
+  /** File */
+  ["com.myoxus.desktop.menu.file"](): string;
+  /** Open journal */
+  ["com.myoxus.desktop.menu.journal"](): string;
+  /** Open log file */
+  ["com.myoxus.desktop.menu.log"](): string;
+  /** Pop-up windows */
+  ["com.myoxus.desktop.menu.popups"](): string;
+  /** Quit Myoxus */
+  ["com.myoxus.desktop.menu.quit"](): string;
+  /** Menu bar settings… */
+  ["com.myoxus.desktop.menu.settings"](): string;
+  /** Speech */
+  ["com.myoxus.desktop.menu.speech"](): string;
+  /** Tabs */
+  ["com.myoxus.desktop.menu.tabs"](): string;
+  /** View */
+  ["com.myoxus.desktop.menu.view"](): string;
+  /** Background processes */
+  ["com.myoxus.desktop.menu.workers"](): string;
   /** Myoxus cannot read {{storage}} in {{path}}. The original file was preserved. Check its permissions or restore it from a backup, then restart Myoxus. */
   ["com.myoxus.desktop.state-load-error.description"](options: { readonly ["storage"]: string; readonly ["path"]: string; }): string;
   /** Desktop state could not be loaded */
@@ -17479,7 +17527,11 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.import.myoxus-workspace-data"](): string;
   /** Word & Office (.docx, .doc, .odt, .rtf) */
   ["com.myoxus.import.office"](): string;
-  /** PowerPoint (.pptx) */
+  /** OKF bundle (.zip / .tar.gz) */
+  ["com.myoxus.import.okf-bundle"](): string;
+  /** OKF bundle import requires an online Cloud workspace. */
+  ["com.myoxus.import.okf-bundle.unavailable"](): string;
+  /** PowerPoint (.pptx, .ppt) */
   ["com.myoxus.import.pptx"](): string;
   /** The PowerPoint presentation could not be converted. Choose another file or check its contents. */
   ["com.myoxus.import.pptx.conversion"](): string;
@@ -17487,9 +17539,9 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.import.pptx.empty"](): string;
   /** Password-protected PowerPoint files are not supported. Remove the password and try again. */
   ["com.myoxus.import.pptx.encrypted"](): string;
-  /** Select one readable PowerPoint file (.pptx or .potx). The selected file could not be imported. */
+  /** Select one readable PowerPoint file (.pptx, .potx, .ppsx, .ppt, .pot, or .pps). The selected file could not be imported. */
   ["com.myoxus.import.pptx.format"](): string;
-  /** Select one PowerPoint file (.pptx or .potx). */
+  /** Select one PowerPoint file (.pptx, .potx, .ppsx, .ppt, .pot, or .pps). */
   ["com.myoxus.import.pptx.selecting"](): string;
   /** Imported slides: {{count}} */
   ["com.myoxus.import.pptx.slides-count"](options: { readonly ["count"]: string; }): string;
@@ -17817,8 +17869,40 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.auth.ssh-key"](): string;
   /** Personal Access Token */
   ["com.myoxus.integration.git-sync.auth.token"](): string;
+  /** File Bindings */
+  ["com.myoxus.integration.git-sync.bindings.files"](): string;
+  /** MIME type */
+  ["com.myoxus.integration.git-sync.bindings.mime-type"](): string;
+  /** No file bindings yet */
+  ["com.myoxus.integration.git-sync.bindings.no-file-bindings"](): string;
+  /** Tombstoned */
+  ["com.myoxus.integration.git-sync.bindings.tombstoned"](): string;
   /** Conflict resolved */
   ["com.myoxus.integration.git-sync.conflict-resolved"](): string;
+  /** Baseline path */
+  ["com.myoxus.integration.git-sync.conflict.baseline-path"](): string;
+  /** Document conflicts */
+  ["com.myoxus.integration.git-sync.conflict.doc-conflicts-title"](): string;
+  /** Git {{git}} · Myoxus {{myoxus}} */
+  ["com.myoxus.integration.git-sync.conflict.file-conflict-hashes"](options: { readonly ["git"]: string; readonly ["myoxus"]: string; }): string;
+  /** File conflicts */
+  ["com.myoxus.integration.git-sync.conflict.file-conflicts-title"](): string;
+  /** Git content */
+  ["com.myoxus.integration.git-sync.conflict.git-content"](): string;
+  /** Git path */
+  ["com.myoxus.integration.git-sync.conflict.git-path"](): string;
+  /** Manual merge content */
+  ["com.myoxus.integration.git-sync.conflict.manual-merge-label"](): string;
+  /** Paste the merged Markdown content before resolving manually. */
+  ["com.myoxus.integration.git-sync.conflict.manual-merge-placeholder"](): string;
+  /** Manual merge requires merged content. */
+  ["com.myoxus.integration.git-sync.conflict.manual-merge-required"](): string;
+  /** Myoxus content */
+  ["com.myoxus.integration.git-sync.conflict.myoxus-content"](): string;
+  /** Myoxus path */
+  ["com.myoxus.integration.git-sync.conflict.myoxus-path"](): string;
+  /** Apply manual merge */
+  ["com.myoxus.integration.git-sync.conflict.resolve.manual-merge"](): string;
   /** conflicts */
   ["com.myoxus.integration.git-sync.conflicts-label"](): string;
   /** Connection failed. Check the URL and credentials. */
@@ -17835,6 +17919,20 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.delete-profile"](): string;
   /** Synchronize workspace documents with a Git repository as Markdown files */
   ["com.myoxus.integration.git-sync.desc"](): string;
+  /** Ambiguous folder */
+  ["com.myoxus.integration.git-sync.diagnostic.ambiguous-folder"](): string;
+  /** Conversion failed */
+  ["com.myoxus.integration.git-sync.diagnostic.conversion-failed"](): string;
+  /** MIME denied */
+  ["com.myoxus.integration.git-sync.diagnostic.mime-denied"](): string;
+  /** MIME warning */
+  ["com.myoxus.integration.git-sync.diagnostic.mime-warned"](): string;
+  /** Password protected */
+  ["com.myoxus.integration.git-sync.diagnostic.password-protected"](): string;
+  /** Size limit exceeded */
+  ["com.myoxus.integration.git-sync.diagnostic.size-limit-exceeded"](): string;
+  /** File diagnostics ({{count}}) */
+  ["com.myoxus.integration.git-sync.diagnostics.title"](options: { readonly ["count"]: string; }): string;
   /** Bidirectional */
   ["com.myoxus.integration.git-sync.direction.bidirectional"](): string;
   /** Pull (Git to Myoxus) */
@@ -17861,6 +17959,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.field.misfire-policy"](): string;
   /** Next scheduled run */
   ["com.myoxus.integration.git-sync.field.next-run"](): string;
+  /** Office files (.docx, .odt, .pptx) */
+  ["com.myoxus.integration.git-sync.field.office-sync-mode"](): string;
   /** Password */
   ["com.myoxus.integration.git-sync.field.password"](): string;
   /** Pending catch-up */
@@ -17871,6 +17971,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.field.root-path"](): string;
   /** SSH Private Key */
   ["com.myoxus.integration.git-sync.field.ssh-private-key"](): string;
+  /** Standalone files (outside assets/) */
+  ["com.myoxus.integration.git-sync.field.standalone-file-mode"](): string;
   /** Token / Key */
   ["com.myoxus.integration.git-sync.field.token"](): string;
   /** Paste your personal access token */
@@ -17881,6 +17983,16 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.field.trigger"](): string;
   /** Username */
   ["com.myoxus.integration.git-sync.field.username"](): string;
+  /** Edit file handling */
+  ["com.myoxus.integration.git-sync.file-handling.edit"](): string;
+  /** Inherited */
+  ["com.myoxus.integration.git-sync.file-handling.inherited"](): string;
+  /** File handling defaults are enforced by the server administrator. Existing workspace overrides remain stored, but the server defaults apply. */
+  ["com.myoxus.integration.git-sync.file-handling.locked-notice"](): string;
+  /** Workspace override */
+  ["com.myoxus.integration.git-sync.file-handling.overridden"](): string;
+  /** File handling settings updated */
+  ["com.myoxus.integration.git-sync.file-handling.updated"](): string;
   /** Last run */
   ["com.myoxus.integration.git-sync.last-run"](): string;
   /** Run the most recent missed occurrence once */
@@ -17901,6 +18013,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.no-runs"](): string;
   /** Not scheduled */
   ["com.myoxus.integration.git-sync.not-scheduled"](): string;
+  /** Keep as Attachment Pages */
+  ["com.myoxus.integration.git-sync.office-mode.attachment-page"](): string;
+  /** Convert all (.docx, .odt, .pptx) */
+  ["com.myoxus.integration.git-sync.office-mode.convert-all"](): string;
+  /** Convert .docx & .odt (keep .pptx as attachment) */
+  ["com.myoxus.integration.git-sync.office-mode.convert-documents-only"](): string;
   /** open conflicts */
   ["com.myoxus.integration.git-sync.open-conflicts"](): string;
   /** Git Sync paused */
@@ -17913,6 +18031,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.resolve.keep-git"](): string;
   /** Keep Myoxus */
   ["com.myoxus.integration.git-sync.resolve.keep-myoxus"](): string;
+  /** {{denied}} denied · {{warned}} warned */
+  ["com.myoxus.integration.git-sync.run.file-policy-counts"](options: { readonly ["denied"]: string; readonly ["warned"]: string; }): string;
+  /** Files: +{{pulled}} pulled, {{pushed}} pushed, -{{deleted}} deleted · Folders: {{folders}} */
+  ["com.myoxus.integration.git-sync.run.file-summary"](options: { readonly ["pulled"]: string; readonly ["pushed"]: string; readonly ["deleted"]: string; readonly ["folders"]: string; }): string;
   /** Scheduled for {{date}} */
   ["com.myoxus.integration.git-sync.scheduled-for"](options: { readonly ["date"]: string; }): string;
   /** Document Bindings */
@@ -17927,6 +18049,22 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.section.status"](): string;
   /** Set up Git Sync */
   ["com.myoxus.integration.git-sync.setup-title"](): string;
+  /** Attachment Page */
+  ["com.myoxus.integration.git-sync.source-format.binary-document"](): string;
+  /** DOCX */
+  ["com.myoxus.integration.git-sync.source-format.docx"](): string;
+  /** Markdown */
+  ["com.myoxus.integration.git-sync.source-format.markdown"](): string;
+  /** ODT */
+  ["com.myoxus.integration.git-sync.source-format.odt"](): string;
+  /** PPTX */
+  ["com.myoxus.integration.git-sync.source-format.pptx"](): string;
+  /** Attachment Pages for all admitted files */
+  ["com.myoxus.integration.git-sync.standalone-mode.attachment-pages"](): string;
+  /** Attachment Pages for documents & PDFs only */
+  ["com.myoxus.integration.git-sync.standalone-mode.documents-only"](): string;
+  /** Raw file bindings only */
+  ["com.myoxus.integration.git-sync.standalone-mode.raw-files"](): string;
   /** Sync triggered */
   ["com.myoxus.integration.git-sync.sync-triggered"](): string;
   /** Test Connection */
@@ -18769,16 +18907,26 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.multi-tab.close"](): string;
   /** Close other tabs */
   ["com.myoxus.multi-tab.close-others"](): string;
+  /** Close view */
+  ["com.myoxus.multi-tab.close-view"](): string;
   /** Duplicate tab */
   ["com.myoxus.multi-tab.duplicate"](): string;
   /** New tab */
   ["com.myoxus.multi-tab.new-tab"](): string;
+  /** Next tab */
+  ["com.myoxus.multi-tab.next"](): string;
   /** Pin tab */
   ["com.myoxus.multi-tab.pin"](): string;
+  /** Previous tab */
+  ["com.myoxus.multi-tab.previous"](): string;
   /** Refresh tab */
   ["com.myoxus.multi-tab.refresh"](): string;
+  /** Reopen closed tab */
+  ["com.myoxus.multi-tab.reopen"](): string;
   /** Separate tabs */
   ["com.myoxus.multi-tab.separate"](): string;
+  /** Switch to tab {{number}} */
+  ["com.myoxus.multi-tab.switch-to"](options: { readonly ["number"]: string; }): string;
   /** Unpin tab */
   ["com.myoxus.multi-tab.unpin"](): string;
   /** Cancel */
@@ -18803,7 +18951,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.nameWorkspace.title"](): string;
   /** New page */
   ["com.myoxus.new.page-mode"](): string;
-  /** New edgeless */
+  /** New canvas */
   ["com.myoxus.new_edgeless"](): string;
   /** Import */
   ["com.myoxus.new_import"](): string;
@@ -18921,6 +19069,64 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.office.preview.unreadable"](): string;
   /** Waiting for upload to finish before loading preview… */
   ["com.myoxus.office.preview.uploading"](): string;
+  /** Concepts */
+  ["com.myoxus.okf-bundle.count.concepts"](): string;
+  /** External links */
+  ["com.myoxus.okf-bundle.count.external-links"](): string;
+  /** Overviews */
+  ["com.myoxus.okf-bundle.count.overviews"](): string;
+  /** Skipped logs */
+  ["com.myoxus.okf-bundle.count.skipped-logs"](): string;
+  /** Export OKF bundle… */
+  ["com.myoxus.okf-bundle.export.action"](): string;
+  /** Download current documents, folder overviews, metadata, and referenced assets as a portable OKF v0.3 bundle (.okf.zip). */
+  ["com.myoxus.okf-bundle.export.description"](): string;
+  /** Estimated uncompressed size: {{size}} */
+  ["com.myoxus.okf-bundle.export.estimated-size"](options: { readonly ["size"]: string; }): string;
+  /** Include created/updated fallback for unversioned documents */
+  ["com.myoxus.okf-bundle.export.include-lifecycle-fallback"](): string;
+  /** Include changelog (log.md) */
+  ["com.myoxus.okf-bundle.export.include-log"](): string;
+  /** SPDX license (optional) */
+  ["com.myoxus.okf-bundle.export.license-label"](): string;
+  /** e.g. CC-BY-4.0 or MIT */
+  ["com.myoxus.okf-bundle.export.license-placeholder"](): string;
+  /** Could not generate the OKF bundle preview. */
+  ["com.myoxus.okf-bundle.export.preview-error"](): string;
+  /** Export scope */
+  ["com.myoxus.okf-bundle.export.scope-label"](): string;
+  /** Entire workspace */
+  ["com.myoxus.okf-bundle.export.scope-workspace"](): string;
+  /** Export OKF bundle */
+  ["com.myoxus.okf-bundle.export.title"](): string;
+  /** Import OKF bundle… */
+  ["com.myoxus.okf-bundle.import.action"](): string;
+  /** Importing OKF bundle… */
+  ["com.myoxus.okf-bundle.import.applying"](): string;
+  /** The target already has an overview document; the bundle root index.md prose will be skipped to preserve it. */
+  ["com.myoxus.okf-bundle.import.overview-preserved"](): string;
+  /** Import directly into target (preserve existing overview) */
+  ["com.myoxus.okf-bundle.import.placement.direct"](): string;
+  /** Create a new subfolder */
+  ["com.myoxus.okf-bundle.import.placement.new-subfolder"](): string;
+  /** All documents, overviews, metadata, tags, and assets have been added to this workspace. */
+  ["com.myoxus.okf-bundle.import.succeeded-description"](): string;
+  /** OKF bundle imported */
+  ["com.myoxus.okf-bundle.import.succeeded-title"](): string;
+  /** Target folder */
+  ["com.myoxus.okf-bundle.import.target-folder"](): string;
+  /** Workspace root */
+  ["com.myoxus.okf-bundle.import.target-root"](): string;
+  /** Import OKF bundle */
+  ["com.myoxus.okf-bundle.import.title"](): string;
+  /** Supports OKF v0.3 .okf.zip, .zip, .tar.gz, and .tgz archives. Validated on the server before import. */
+  ["com.myoxus.okf-bundle.import.upload-description"](): string;
+  /** Drop an OKF bundle (.zip or .tar.gz) here */
+  ["com.myoxus.okf-bundle.import.upload-title"](): string;
+  /** OKF v0.3 valid */
+  ["com.myoxus.okf-bundle.validation.clean"](): string;
+  /** OKF v0.3 validation findings ({{count}}) */
+  ["com.myoxus.okf-bundle.validation.findings"](options: { readonly ["count"]: string; }): string;
   /** Safe to reorganize */
   ["com.myoxus.onboarding.folders.closing.title"](): string;
   /** Workspace guides */
@@ -19517,6 +19723,24 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.peek-view-controls.open-doc-in-split-view"](): string;
   /** Open doc info */
   ["com.myoxus.peek-view-controls.open-info"](): string;
+  /** Convert to editable presentation */
+  ["com.myoxus.pptx.convert-to-presentation"](): string;
+  /** Create a new editable Myoxus presentation and insert a link card here. */
+  ["com.myoxus.pptx.insert-dialog.linked-presentation.description"](): string;
+  /** Import as linked presentation */
+  ["com.myoxus.pptx.insert-dialog.linked-presentation.title"](): string;
+  /** How would you like to add this presentation? */
+  ["com.myoxus.pptx.insert-dialog.title"](): string;
+  /** Edit as Myoxus presentation */
+  ["com.myoxus.pptx.preview.edit-as-presentation"](): string;
+  /** Hidden slide */
+  ["com.myoxus.pptx.preview.hidden-slide"](): string;
+  /** Slides: {{count}} */
+  ["com.myoxus.pptx.preview.slides-count"](options: { readonly ["count"]: string; }): string;
+  /** Speaker notes */
+  ["com.myoxus.pptx.preview.speaker-notes"](): string;
+  /** Preview shortened to keep loading fast. Download the file or edit it as a Myoxus presentation to view all slides. */
+  ["com.myoxus.pptx.preview.truncated"](): string;
   /** Only you are here */
   ["com.myoxus.presence.only-you"](): string;
   /** Active people */
@@ -21393,6 +21617,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.sidebar.document-versions.restore.refresh-warning.title"](): string;
   /** Restore {{label}}? */
   ["com.myoxus.sidebar.document-versions.restore.title"](options: { readonly ["label"]: string; }): string;
+  /** Show versions in sidebar */
+  ["com.myoxus.sidebar.document-versions.show"](): string;
   /** Document versions */
   ["com.myoxus.sidebar.document-versions.title"](): string;
   /** Add 16:9 slide */
@@ -22255,6 +22481,66 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbench.tab.page-menu-open"](): string;
   /** Remove {{tool}} */
   ["com.myoxus.workbench.tool.remove"](options: { readonly ["tool"]: string; }): string;
+  /** Cell address */
+  ["com.myoxus.workbook.address"](): string;
+  /** Enter a visible cell address, for example B12. */
+  ["com.myoxus.workbook.address-invalid"](): string;
+  /** Chart */
+  ["com.myoxus.workbook.chart"](): string;
+  /** Collapse formula */
+  ["com.myoxus.workbook.collapse"](): string;
+  /** Control */
+  ["com.myoxus.workbook.control"](): string;
+  /** Download XLSX */
+  ["com.myoxus.workbook.download"](): string;
+  /** Current version */
+  ["com.myoxus.workbook.download-current"](): string;
+  /** Could not download the workbook. Check your connection and try again. */
+  ["com.myoxus.workbook.download-error"](): string;
+  /** Imported original */
+  ["com.myoxus.workbook.download-original"](): string;
+  /** Update the desktop app to save XLSX files. */
+  ["com.myoxus.workbook.download-update"](): string;
+  /** Download this version as XLSX */
+  ["com.myoxus.workbook.download-version"](): string;
+  /** Expand formula */
+  ["com.myoxus.workbook.expand"](): string;
+  /** Formula or value */
+  ["com.myoxus.workbook.formula"](): string;
+  /** Protected formula */
+  ["com.myoxus.workbook.formula-hidden"](): string;
+  /** Go to cell */
+  ["com.myoxus.workbook.go"](): string;
+  /** Image */
+  ["com.myoxus.workbook.image"](): string;
+  /** Imported results */
+  ["com.myoxus.workbook.imported"](): string;
+  /** This sheet has a layout that Myoxus cannot display. */
+  ["com.myoxus.workbook.layout-unsupported"](): string;
+  /** Some content is preserved in the file but cannot be displayed or recalculated here. */
+  ["com.myoxus.workbook.limited"](): string;
+  /** No saved result */
+  ["com.myoxus.workbook.missing"](): string;
+  /** More sheets */
+  ["com.myoxus.workbook.more-sheets"](): string;
+  /** Preserved only */
+  ["com.myoxus.workbook.preserved"](): string;
+  /** Limited preview */
+  ["com.myoxus.workbook.preview"](): string;
+  /** Read-only */
+  ["com.myoxus.workbook.read-only"](): string;
+  /** The workbook has changed. Reload to see the latest version. */
+  ["com.myoxus.workbook.revision-changed"](): string;
+  /** Workbook saved */
+  ["com.myoxus.workbook.saved"](): string;
+  /** Shape */
+  ["com.myoxus.workbook.shape"](): string;
+  /** Slicer */
+  ["com.myoxus.workbook.slicer"](): string;
+  /** Could not load this workbook. */
+  ["com.myoxus.workbook.unavailable"](): string;
+  /** This editor is unavailable in this version of Myoxus. */
+  ["com.myoxus.workbook.unsupported"](): string;
   /** Back */
   ["com.myoxus.workspace-content-operation.action.back"](): string;
   /** Cancel operation */
@@ -23025,6 +23311,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-import.error.generic"](): string;
   /** Obsidian vault ZIP */
   ["com.myoxus.workspace-import.format.obsidian-zip"](): string;
+  /** OKF v0.3 bundle */
+  ["com.myoxus.workspace-import.format.okf-bundle"](): string;
   /** Snapshot ZIP */
   ["com.myoxus.workspace-import.format.snapshot-zip"](): string;
   /** Myoxus SQLite backup */
@@ -23055,6 +23343,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-import.resume-title"](): string;
   /** Obsidian vault */
   ["com.myoxus.workspace-import.source.obsidian-vault"](): string;
+  /** OKF bundle as new workspace */
+  ["com.myoxus.workspace-import.source.okf-bundle"](): string;
   /** Workspace backup */
   ["com.myoxus.workspace-import.source.workspace-backup"](): string;
   /** Start over */
@@ -23075,10 +23365,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-import.uploading"](): string;
   /** Show all folders */
   ["com.myoxus.workspace-overview.configuration.all-folders"](): string;
-  /** Choose document */
-  ["com.myoxus.workspace-overview.configuration.choose-document"](): string;
-  /** Clear introduction */
-  ["com.myoxus.workspace-overview.configuration.clear-introduction"](): string;
   /** These settings changed elsewhere. Your draft is preserved. Reloading discards it and loads the current settings. */
   ["com.myoxus.workspace-overview.configuration.conflict"](): string;
   /** Select the folders shown on this workspace page. Subfolders and their order follow the existing folder structure. */
@@ -23087,11 +23373,9 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-overview.configuration.inherit-presentation"](): string;
   /** Unavailable folder */
   ["com.myoxus.workspace-overview.configuration.missing-folder"](): string;
-  /** No introduction selected */
-  ["com.myoxus.workspace-overview.configuration.no-introduction"](): string;
   /** Configure */
   ["com.myoxus.workspace-overview.configuration.open"](): string;
-  /** Public folders appear automatically when they contain visible published documents or introductions. */
+  /** Public folders appear automatically when they contain visible published documents or overviews. */
   ["com.myoxus.workspace-overview.configuration.public-visibility"](): string;
   /** Reload settings */
   ["com.myoxus.workspace-overview.configuration.reload"](): string;
@@ -23109,8 +23393,24 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-overview.documents.empty"](): string;
   /** Some folder entries in this overview could not be resolved because the folder structure is inconsistent. Shown results may be incomplete until the folder structure is repaired. */
   ["com.myoxus.workspace-overview.incomplete-warning"](): string;
+  /** Create overview */
+  ["com.myoxus.workspace-overview.introduction.create"](): string;
+  /** Delete overview */
+  ["com.myoxus.workspace-overview.introduction.delete"](): string;
+  /** This permanently deletes the overview document for this scope. Your folders and documents remain untouched. */
+  ["com.myoxus.workspace-overview.introduction.delete-confirm-description"](): string;
+  /** Delete overview document? */
+  ["com.myoxus.workspace-overview.introduction.delete-confirm-title"](): string;
   /** Introduction */
   ["com.myoxus.workspace-overview.introduction.heading"](): string;
+  /** The overview could not be updated. Please try again. */
+  ["com.myoxus.workspace-overview.introduction.mutation-error"](): string;
+  /** You are offline. Creating, deleting, and publishing overviews require a connection. */
+  ["com.myoxus.workspace-overview.introduction.offline-hint"](): string;
+  /** Publish overview */
+  ["com.myoxus.workspace-overview.introduction.publish"](): string;
+  /** Enable public workspace access before publishing an overview. */
+  ["com.myoxus.workspace-overview.introduction.publish-requires-public-workspace"](): string;
   /** The introduction is currently unavailable. */
   ["com.myoxus.workspace-overview.introduction.unavailable"](): string;
   /** The overview could not be loaded. */

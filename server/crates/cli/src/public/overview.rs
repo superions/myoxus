@@ -36,6 +36,7 @@ pub(super) fn overview_reader(services: &Services) -> WorkspaceOverviewService {
     DocumentMetadataPolicyService::new(Arc::new(PgDocumentMetadataPolicyRepository::new(services.pool.clone()))),
     services.workspace_tags(),
     services.auth.clone(),
+    Arc::new(myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(services.pool.clone())),
     Some(services.html_catalog.clone()),
   )
 }
@@ -86,12 +87,16 @@ impl SnapshotOverviewWriter<'_> {
         .emitted
         .contains(&(document.reference.workspace_id(), document.doc_id))
     });
+    source
+      .overviews
+      .retain(|_, overview| self.introductions.contains_key(&overview.doc_id));
     // Reuse the captured versioned metadata and presentation for every page;
     // the live reader’s PageRequest must never truncate a retained snapshot.
     let overview = compose_workspace_overview(
       &source.organizer,
       &source.workspace.overview_settings,
       source.documents,
+      &source.overviews,
       true,
     )?;
     std::iter::once(&overview.root)

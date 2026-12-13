@@ -269,6 +269,24 @@ impl ApplicationMcpDocumentOperations {
     self.field_context = Some(source);
     self
   }
+
+  pub fn with_audit_recorder(mut self, audit: crate::audit::AuditRecorder) -> Self {
+    self.transition = self.transition.with_audit_recorder(audit);
+    self
+  }
+}
+
+#[async_trait]
+impl crate::document_metadata::DocumentMetadataProjectionReader for Arc<dyn McpDocumentOperations> {
+  async fn projection(
+    &self,
+    doc_id: Uuid,
+    workspace_id: Uuid,
+  ) -> Result<DocumentMetadataProjection, crate::document_metadata::DocumentMetadataServiceError> {
+    McpDocumentOperations::projection(self.as_ref(), doc_id, workspace_id)
+      .await
+      .map_err(|err| myoxus_domain::repositories::RepositoryError::Storage(err.to_string()).into())
+  }
 }
 
 #[async_trait]

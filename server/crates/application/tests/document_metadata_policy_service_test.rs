@@ -905,12 +905,51 @@ async fn document_status_transition_requires_atomic_capture_with_its_configured_
   let version_repo = Arc::new(MockVersionRepo::new());
   let metadata_repo = Arc::new(MockMetadataRepo::default());
   let metadata_service = DocumentMetadataService::new(metadata_repo.clone());
+
+  #[derive(Default)]
+  struct RecordingAuditStore {
+    events: Mutex<Vec<myoxus_application::audit::AuditEvent>>,
+  }
+
+  #[async_trait]
+  impl myoxus_application::audit::AuditLogStore for RecordingAuditStore {
+    async fn record(
+      &self,
+      event: myoxus_application::audit::AuditEvent,
+    ) -> Result<(), myoxus_application::audit::AuditError> {
+      self.events.lock().expect("audit lock").push(event);
+      Ok(())
+    }
+    async fn list(
+      &self,
+      _filter: myoxus_application::audit::AuditFilter,
+      _skip: i64,
+      _take: i64,
+    ) -> Result<Vec<myoxus_application::audit::AuditEntry>, myoxus_application::audit::AuditError> {
+      Ok(Vec::new())
+    }
+    async fn count(
+      &self,
+      _filter: myoxus_application::audit::AuditFilter,
+    ) -> Result<i64, myoxus_application::audit::AuditError> {
+      Ok(0)
+    }
+    async fn get_by_id(
+      &self,
+      _id: Uuid,
+    ) -> Result<Option<myoxus_application::audit::AuditEntry>, myoxus_application::audit::AuditError> {
+      Ok(None)
+    }
+  }
+
+  let audit_store = Arc::new(RecordingAuditStore::default());
   let service = DocumentStatusTransitionService::with_versioning(
     attr_repo.clone(),
     history.clone(),
     version_repo.clone(),
     metadata_service,
-  );
+  )
+  .with_audit_recorder(myoxus_application::audit::AuditRecorder::new(audit_store.clone()));
 
   let validation = service
     .transition_with_request(DocumentStatusTransitionRequest {
@@ -921,11 +960,20 @@ async fn document_status_transition_requires_atomic_capture_with_its_configured_
       actor_id: Some(actor_id),
       actor_roles: Vec::new(),
       create_version: false,
+      audit_actor: None,
     })
     .await
     .expect("transition succeeds");
 
   assert!(validation.valid());
+  let recorded = audit_store.events.lock().expect("audit lock");
+  assert_eq!(recorded.len(), 1, "service must record transition_status audit event");
+  assert_eq!(recorded[0].event_key, "document_metadata.transition_status");
+  assert_eq!(
+    recorded[0].category,
+    myoxus_application::audit::AuditCategory::DocumentVersion
+  );
+  drop(recorded);
   let state = attr_repo.state().expect("updated state");
   let created = history.captured.lock().expect("captured lock");
   assert_eq!(created.len(), 1);

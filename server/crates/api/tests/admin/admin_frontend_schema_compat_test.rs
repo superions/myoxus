@@ -527,4 +527,68 @@ async fn inv_admin_schema_query_argument_types_correct() {
   assert!(args.contains(&"take".to_string()), "orphanedWorkspaces needs take arg");
 }
 
+#[tokio::test]
+async fn inv_admin_schema_git_sync_policy_and_capability_fields_present() {
+  let app = build_app().await;
+
+  let checks: &[(&str, &[&str])] = &[
+    (
+      "ServerGitSyncConfig",
+      &[
+        "defaultOfficeSyncMode",
+        "defaultStandaloneFileMode",
+        "allowWorkspaceFileHandlingOverride",
+      ],
+    ),
+    (
+      "GitSyncProfileType",
+      &[
+        "officeSyncMode",
+        "standaloneFileMode",
+        "effectiveOfficeSyncMode",
+        "effectiveStandaloneFileMode",
+      ],
+    ),
+    (
+      "GitSyncRunType",
+      &[
+        "filesPulled",
+        "filesPushed",
+        "filesDeleted",
+        "filesDenied",
+        "filesWarned",
+        "foldersSynced",
+        "fileDiagnostics",
+      ],
+    ),
+    ("GitSyncBindingType", &["sourceFormat", "baselineRepoPath"]),
+    (
+      "GitSyncConflictType",
+      &[
+        "myoxusRepoPath",
+        "gitRepoPath",
+        "baselineRepoPath",
+        "sourceFormat",
+        "allowedResolutions",
+      ],
+    ),
+    ("GitSyncFileConflictType", &["allowedResolutions"]),
+  ];
+
+  for (type_name, required) in checks {
+    let result = introspect(
+      &app,
+      &format!("{{ __type(name: \"{type_name}\") {{ fields {{ name }} }} }}"),
+    )
+    .await;
+    let fields = field_names(&result["data"]["__type"]);
+    for field in *required {
+      assert!(
+        fields.contains(&(*field).to_string()),
+        "{type_name} missing field '{field}' required by Admin Git Sync module. Has: {fields:?}"
+      );
+    }
+  }
+}
+
 // Functional dashboard smoke test is in websocket_protocol_test.rs (needs real DB)

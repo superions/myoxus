@@ -15,7 +15,7 @@ use axum::body::Body;
 use axum::http::Request;
 use bytes::Bytes;
 use http_body_util::BodyExt;
-use myoxus_api::git_sync_engine::conflicts::resolve_file_conflict_with_prepared_git_repo;
+use myoxus_api::git_sync_engine::conflicts::{ConflictResolutionContext, resolve_file_conflict_with_prepared_git_repo};
 use myoxus_api::git_sync_engine::executor::{cleanup_file_promotions, execute_file_myoxus_actions_durable};
 use myoxus_application::git_sync::backend::{
   ChangedFile, GitAuth, GitError, GitPushReceipt, GitRemoteRefStatus, GitRepositoryPort,
@@ -1237,16 +1237,21 @@ async fn file_conflict_git_wins_materializes_git_bytes_into_blob_binding_and_bas
       replacement.id, conflict.id,
       "changed null/non-null input is a new decision"
     );
+    let resolution_ctx = ConflictResolutionContext {
+      store: &store,
+      profile: &profile,
+      resolved_by: admin_id,
+      blob_storage: Some(&blob_storage),
+      config: None,
+      policy: None,
+    };
     assert!(
       resolve_file_conflict_with_prepared_git_repo(
-        &store,
+        &resolution_ctx,
         &conflict,
-        &profile,
         ConflictResolution::GitWins,
-        admin_id,
-        &blob_storage,
         Some(&git_repo),
-        Some("abcdef")
+        Some("abcdef"),
       )
       .await
       .is_err()
@@ -1258,12 +1263,9 @@ async fn file_conflict_git_wins_materializes_git_bytes_into_blob_binding_and_bas
     let conflict = replacement;
 
     resolve_file_conflict_with_prepared_git_repo(
-      &store,
+      &resolution_ctx,
       &conflict,
-      &profile,
       ConflictResolution::GitWins,
-      admin_id,
-      &blob_storage,
       Some(&git_repo),
       Some("abcdef"),
     )

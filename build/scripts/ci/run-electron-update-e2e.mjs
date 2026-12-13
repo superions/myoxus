@@ -37,8 +37,6 @@ const cleanupOnly = args.has("--cleanup-only");
 // Linux /tmp may be a small tmpfs. Cold dependency/native/package closures
 // belong on the runner's existing disk-backed scratch volume.
 const temporaryBase = process.env.RUNNER_TEMP?.trim() || tmpdir();
-const buildTemporaryEnvironment =
-  process.platform === "win32" ? {} : { TMPDIR: temporaryBase };
 
 const required = (name) => {
   const value = process.env[name]?.trim();
@@ -1540,6 +1538,12 @@ const runtimeEnvironment = {
   XDG_CONFIG_HOME: path.join(temporaryRoot, "xdg-config"),
   XDG_DATA_HOME: path.join(temporaryRoot, "xdg-data"),
 };
+// Packager clears <os.tmpdir()>/electron-packager before extracting Electron.
+// Scope Windows build children to this fixture, keeping host locks shared.
+const buildTemporaryEnvironment =
+  process.platform === "win32"
+    ? { TEMP: runtimeEnvironment.TEMP, TMP: runtimeEnvironment.TMP }
+    : { TMPDIR: temporaryBase };
 await Promise.all(
   [
     runtimeEnvironment.APPDATA,

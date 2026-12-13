@@ -22,6 +22,7 @@ import {
   assertPackagedLayout,
   assertStageIconLayout,
   assertStageLayout,
+  materializeThirdPartyNotices,
   normalizeAsarEntryPath,
   replaceDirectoryAtomically,
   writeRendererAssetInventory,
@@ -408,14 +409,9 @@ describe("Electron package layout", () => {
       path.join(stage, "package.json"),
       JSON.stringify(manifest),
     );
-    await fs.mkdir(path.join(stage, "THIRD_PARTY_LICENSES"));
-    await fs.writeFile(
-      path.join(stage, "THIRD_PARTY_NOTICES.md"),
-      "Mediabunny\nVersion: 1.50.9\nLicense: MPL-2.0\n",
-    );
-    await fs.writeFile(
-      path.join(stage, "THIRD_PARTY_LICENSES/mediabunny-MPL-2.0.txt"),
-      "Mozilla Public License Version 2.0\n",
+    await materializeThirdPartyNotices(
+      stage,
+      createBuildContext({}, []).repoRoot,
     );
     await fs.writeFile(
       path.join(stage, "BUILD-PROVENANCE.txt"),
@@ -458,6 +454,14 @@ describe("Electron package layout", () => {
         productName: "Myoxus",
         targetPlatform: "darwin",
       });
+    await createPackageWithOptions(stage, asar, { unpack: "**/*.node" });
+    await expect(verify()).resolves.toBeUndefined();
+    const notices = path.join(stage, "THIRD_PARTY_NOTICES.md");
+    const original = await fs.readFile(notices, "utf8");
+    await fs.writeFile(notices, original.replace(/- Version: .+/, "$&0"));
+    await createPackageWithOptions(stage, asar, { unpack: "**/*.node" });
+    await expect(verify()).rejects.toThrow("Mediabunny provenance");
+    await fs.writeFile(notices, original);
     await createPackageWithOptions(stage, asar, { unpack: "**/*.node" });
     await expect(verify()).resolves.toBeUndefined();
     const unpacked = path.join(resources, "app.asar.unpacked/dist");

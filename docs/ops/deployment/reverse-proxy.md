@@ -76,6 +76,24 @@ server {
 }
 ```
 
+### Post-quantum TLS (`X25519MLKEM768`)
+
+Outgoing server TLS connections (`rustls` + `aws-lc-rs`) and HTTPS Git-Sync
+(`libgit2` on Debian 13 OpenSSL 3.5) negotiate hybrid post-quantum
+`X25519MLKEM768` key exchange automatically with automatic fallback to `X25519`.
+SSH Git-Sync (`libssh2`) remains classical-only; prefer HTTPS Git-Sync where
+post-quantum transport confidentiality is required.
+
+For end-to-end post-quantum protection of browser and Electron client traffic,
+the external TLS edge in front of port `3010` must also offer
+`X25519MLKEM768`:
+
+- **Nginx (OpenSSL 3.5+):** enable TLS 1.3 and list `X25519MLKEM768` first:
+  `ssl_protocols TLSv1.2 TLSv1.3;` and
+  `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;`.
+- **Caddy (built with Go 1.24+) / Traefik (built with Go 1.24+):** hybrid
+  `X25519MLKEM768` is enabled automatically for TLS 1.3 listeners.
+
 ### Caddy edge example
 
 ```Caddyfile

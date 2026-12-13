@@ -8,6 +8,7 @@ export { DocService } from "./services/doc";
 export { DocsService, DocProvisioningError } from "./services/docs";
 export { CoreDocEmbedProvider } from "./services/doc-embed";
 export { DocumentLifecycleStore } from "./stores/document-lifecycle";
+export { normalizeDocKind, type ResolvedDocKind } from "./stores/docs";
 
 import type { Framework } from "@myoxus/infra";
 

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { DebugLogger } from "@myoxus/debug";
+import { UserFriendlyError } from "@myoxus/error";
 import type { WorkspaceServerService } from "@myoxus/core/modules/server";
 import type { Workspace } from "@myoxus/core/modules/workspace";
 import {
   workspaceOverviewQuery,
   workspaceOverviewSettingsQuery,
+  type WorkspaceOverviewQuery,
   type WorkspaceOverviewSettingsQuery,
 } from "@myoxus/graphql";
 import { useEffect, useReducer, useRef, useState } from "react";
@@ -50,8 +52,9 @@ export function useWorkspaceOverviewRead({
     subscribe: (callback: () => void) => { unsubscribe: () => void };
   };
 }) {
+  const isLocal = workspace.flavour === "local";
   const identity =
-    server && accountId
+    !isLocal && server && accountId
       ? [server.id, server.baseUrl, accountId, sourceWorkspaceId]
       : null;
   const options = {
@@ -80,16 +83,20 @@ export function useWorkspaceOverviewRead({
     folders.on("update", refresh);
     workspace.rootYDoc.on("update", refresh);
     const subscription = permissionChanges?.subscribe(refresh);
-    const network = () => {
-      setOnline(navigator.onLine);
+    const onOnline = () => {
+      setOnline(true);
       refresh();
     };
-    window.addEventListener("online", network);
-    window.addEventListener("offline", network);
+    const onOffline = () => {
+      setOnline(false);
+      refresh();
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
     return () => {
       subscription?.unsubscribe();
-      window.removeEventListener("online", network);
-      window.removeEventListener("offline", network);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
       folders.off("update", refresh);
       workspace.rootYDoc.off("update", refresh);
     };
@@ -112,12 +119,17 @@ export function useWorkspaceOverviewRead({
     previousScope.current !== undefined && previousScope.current !== scope;
   const effectiveOffset = changed ? 0 : offset;
   useEffect(() => {
-    if (!server || !accountId) return;
+    if (isLocal || !server || !accountId) return;
     const changed =
       previousScope.current !== undefined && previousScope.current !== scope;
     previousScope.current = scope;
     if (changed && offset) onResetPage();
-  }, [scope, offset, onResetPage, server, accountId]);
+  }, [scope, offset, onResetPage, server, accountId, isLocal]);
+  const routeIdentity = JSON.stringify([identity, folderId]);
+  const retainedRef = useRef<{
+    route: string;
+    data: WorkspaceOverviewQuery;
+  } | null>(null);
   const read = useSWR(
     identity && online && enabled
       ? [workspaceOverviewQuery.id, scope, effectiveOffset]
@@ -169,17 +181,41 @@ export function useWorkspaceOverviewRead({
     },
     options,
   );
+  if (read.error) {
+    retainedRef.current = null;
+  } else if (read.data !== undefined) {
+    retainedRef.current = { route: routeIdentity, data: read.data };
+  }
+  // Retain the latest confirmed payload for the current (workspace, folder)
+  // across background organizer/rootYDoc revalidations so inline overview
+  // editors do not unmount and lose focus on the first keystroke, while
+  // clearing immediately when switching folders or encountering an error.
+  const effectiveData =
+    read.data !== undefined
+      ? read.data
+      : !read.error && retainedRef.current?.route === routeIdentity
+        ? retainedRef.current.data
+        : undefined;
+  const networkFailed =
+    !isLocal &&
+    Boolean(
+      read.error && UserFriendlyError.fromAny(read.error).isNetworkError(),
+    );
   return {
     ...read,
-    error: !online
-      ? unavailableOverview
-      : (read.error ??
-        (read.data && !read.data.workspace?.overview
-          ? unavailableOverview
-          : undefined)),
-    isLoading: read.isLoading,
-    offline: !online,
-    isValidating: read.isValidating,
+    data: effectiveData,
+    error: isLocal
+      ? undefined
+      : !online
+        ? unavailableOverview
+        : (read.error ??
+          (effectiveData && !effectiveData.workspace?.overview
+            ? unavailableOverview
+            : undefined)),
+    isLoading: isLocal ? false : read.isLoading,
+    offline: !isLocal && (!online || networkFailed),
+    isLocal,
+    isValidating: isLocal ? false : read.isValidating,
     refresh: () => read.mutate(),
   };
 }

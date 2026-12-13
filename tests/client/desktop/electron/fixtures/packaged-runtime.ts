@@ -266,6 +266,10 @@ export class PackagedRenderer {
     return Buffer.from(response.data, "base64");
   }
 
+  async movePointer(x: number, y: number): Promise<void> {
+    await this.#send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  }
+
   async clickAt(x: number, y: number): Promise<void> {
     for (const type of ["mousePressed", "mouseReleased"] as const) {
       await this.#send("Input.dispatchMouseEvent", {
@@ -646,6 +650,47 @@ async function rendererAttestation(
       userAgent: navigator.userAgent,
     };
   });
+}
+
+/** Only classify this superseded request after checking that the manifest
+ * selected image decoded on every participating sign-in surface. */
+export function isInitialLogoAbort(event: RuntimeEvent) {
+  return (
+    event.source === "requestfailed" &&
+    event.method === "GET" &&
+    event.text === "net::ERR_ABORTED" &&
+    event.url === "assets://./style/logo.svg"
+  );
+}
+
+export async function assertBundledLogo(
+  page: PackagedRenderer,
+): Promise<string> {
+  const logoUrl = await page.evaluate(async () => {
+    const response = await fetch("/style/brand-identity-fallback.json");
+    if (!response.ok)
+      throw new Error("Packaged branding identity is unavailable");
+    const identity = await response.json();
+    return new URL(identity.appServerBranding.logo.publicUrl, location.href)
+      .href;
+  });
+  expect(logoUrl).toMatch(/^assets:\/\/\.\/style\/logo\.svg\?v=[\da-f]+$/);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (url) =>
+          [...document.images].some(
+            (image) =>
+              image.currentSrc === url &&
+              image.complete &&
+              image.naturalWidth > 0 &&
+              image.naturalHeight > 0,
+          ),
+        logoUrl,
+      ),
+    )
+    .toBe(true);
+  return logoUrl;
 }
 
 const expectedOfflinePaths = new Set([

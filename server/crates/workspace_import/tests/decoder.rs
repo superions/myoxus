@@ -722,3 +722,364 @@ fn every_decoder_resource_limit_is_enforced_at_its_consuming_boundary() {
     );
   }
 }
+
+fn write_tar_gz_raw(build: impl FnOnce(&mut tar::Builder<flate2::write::GzEncoder<Vec<u8>>>)) -> Vec<u8> {
+  let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+  let mut builder = tar::Builder::new(encoder);
+  build(&mut builder);
+  let encoder = builder.into_inner().expect("finish tar");
+  encoder.finish().expect("finish gzip")
+}
+
+fn append_tar_file(builder: &mut tar::Builder<flate2::write::GzEncoder<Vec<u8>>>, path: &str, data: &[u8]) {
+  let mut header = tar::Header::new_gnu();
+  header.set_entry_type(tar::EntryType::Regular);
+  header.set_size(data.len() as u64);
+  header.set_mode(0o644);
+  header.set_cksum();
+  builder
+    .append_data(&mut header, path, Cursor::new(data))
+    .expect("append tar regular file");
+}
+
+fn append_tar_dir(builder: &mut tar::Builder<flate2::write::GzEncoder<Vec<u8>>>, path: &str) {
+  let mut header = tar::Header::new_gnu();
+  header.set_entry_type(tar::EntryType::Directory);
+  header.set_size(0);
+  header.set_mode(0o755);
+  header.set_cksum();
+  builder
+    .append_data(&mut header, path, Cursor::new(&[][..]))
+    .expect("append tar directory");
+}
+
+fn append_tar_raw_header(
+  builder: &mut tar::Builder<flate2::write::GzEncoder<Vec<u8>>>,
+  raw_name: &[u8],
+  entry_type: tar::EntryType,
+  data: &[u8],
+) {
+  let mut header = tar::Header::new_gnu();
+  header.set_entry_type(entry_type);
+  header.set_size(data.len() as u64);
+  header.set_mode(0o644);
+  let raw = header.as_mut_bytes();
+  assert!(raw_name.len() <= 100, "raw_name must fit standard tar header");
+  raw[..raw_name.len()].copy_from_slice(raw_name);
+  header.set_cksum();
+  builder
+    .append(&header, Cursor::new(data))
+    .expect("append raw tar header");
+}
+
+#[test]
+fn okf_tar_gz_and_zip_archive_security_and_single_pass_extraction() {
+  // 1. Valid `.tar.gz` with `./` explicit root dir, dot/OS metadata noise stripped
+  //    BEFORE single top-level wrapper unwrapping, and single-pass asset extraction.
+  let png_bytes = b"\x89PNG\r\n\x1a\nfake-png-payload";
+  let valid_tgz = write_tar_gz_raw(|builder| {
+    append_tar_raw_header(builder, b"./", tar::EntryType::Directory, &[]);
+    append_tar_file(builder, ".DS_Store", b"finder noise");
+    append_tar_file(builder, "__MACOSX/my-bundle/._index.md", b"mac noise");
+    append_tar_file(builder, ".git/config", b"[core]");
+    append_tar_dir(builder, "my-bundle");
+    append_tar_file(
+      builder,
+      "my-bundle/index.md",
+      b"---\nokf_version: \"0.3\"\ntitle: Wrapped Bundle\n---\n# Wrapped Bundle\n",
+    );
+    append_tar_file(
+      builder,
+      "my-bundle/guide.md",
+      b"---\ntitle: Guide\n---\n![img](assets/pic.png)\n",
+    );
+    append_tar_file(builder, "my-bundle/assets/pic.png", png_bytes);
+  });
+
+  let temp = tempfile::NamedTempFile::new().expect("temp tgz");
+  fs::write(temp.path(), &valid_tgz).expect("write valid tgz");
+  let decoder = WorkspaceDecoder::new(WorkspaceImportLimits::default());
+  let decoded = decoder
+    .decode_path_as(temp.path(), Some(WorkspaceImportFormat::OkfBundle))
+    .expect("valid wrapped tar.gz decodes cleanly");
+  assert_eq!(decoded.format, WorkspaceImportFormat::OkfBundle);
+  assert_eq!(decoded.unwrapped_root_dir.as_deref(), Some("my-bundle"));
+  assert_eq!(decoded.documents.len(), 2);
+  assert!(decoded.documents.iter().any(|doc| doc.source_id == "index.md"));
+  assert!(decoded.documents.iter().any(|doc| doc.source_id == "guide.md"));
+  assert_eq!(decoded.assets.len(), 1);
+  assert_eq!(decoded.assets[0].source_key, "assets/pic.png");
+
+  let extract_dir = tempfile::tempdir().expect("extract dir");
+  let wanted = std::collections::HashSet::from(["assets/pic.png".to_string()]);
+  let extracted = decoder
+    .extract_validated_assets_as(
+      temp.path(),
+      Some(WorkspaceImportFormat::OkfBundle),
+      extract_dir.path(),
+      &wanted,
+    )
+    .expect("single-pass tar.gz asset extraction");
+  assert_eq!(extracted.len(), 1);
+  assert_eq!(extracted[0].source_key, "assets/pic.png");
+  assert_eq!(extracted[0].size_bytes, png_bytes.len() as u64);
+  assert_eq!(extracted[0].content_hash, decoded.assets[0].content_hash);
+  assert_eq!(fs::read(&extracted[0].path).expect("read extracted asset"), png_bytes);
+
+  // 2. Symlink, hardlink, FIFO, and GNUSparse tar entries must be rejected.
+  for (label, entry_type) in [
+    ("symlink", tar::EntryType::Symlink),
+    ("hardlink", tar::EntryType::Link),
+    ("fifo", tar::EntryType::Fifo),
+    ("gnu-sparse", tar::EntryType::GNUSparse),
+  ] {
+    let bad = write_tar_gz_raw(|builder| {
+      append_tar_file(builder, "index.md", b"---\nokf_version: \"0.3\"\ntitle: Bad\n---\n");
+      let mut header = tar::Header::new_gnu();
+      header.set_entry_type(entry_type);
+      header.set_size(0);
+      header.set_mode(0o644);
+      let _ = header.set_path("evil");
+      if matches!(entry_type, tar::EntryType::Symlink | tar::EntryType::Link) {
+        let _ = header.set_link_name("index.md");
+      }
+      header.set_cksum();
+      builder
+        .append(&header, Cursor::new(&[][..]))
+        .expect("append forbidden tar entry");
+    });
+    fs::write(temp.path(), &bad).expect("write forbidden tgz");
+    let err = decoder
+      .decode_path_as(temp.path(), Some(WorkspaceImportFormat::OkfBundle))
+      .expect_err(&format!("{label} tar entry must be rejected"));
+    assert_eq!(
+      err.code,
+      WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveInvalid,
+      "{label}: {err:?}"
+    );
+  }
+
+  // 3. PAX `GNU.sparse.*` extension must be rejected even when outer entry is Regular.
+  let pax_sparse = write_tar_gz_raw(|builder| {
+    let pax_record = b"20 GNU.sparse.major=1\n";
+    let mut pax = tar::Header::new_ustar();
+    pax.set_entry_type(tar::EntryType::XHeader);
+    pax.set_size(pax_record.len() as u64);
+    pax.set_mode(0o644);
+    let _ = pax.set_path("PaxHeaders/sparse.md");
+    pax.set_cksum();
+    builder
+      .append(&pax, Cursor::new(&pax_record[..]))
+      .expect("append PAX header");
+    append_tar_file(builder, "sparse.md", b"hello");
+  });
+  fs::write(temp.path(), &pax_sparse).expect("write pax sparse tgz");
+  let err = decoder
+    .decode_path_as(temp.path(), Some(WorkspaceImportFormat::OkfBundle))
+    .expect_err("PAX GNU.sparse.* must be rejected");
+  assert_eq!(
+    err.code,
+    WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveInvalid
+  );
+
+  // 4. Multi-member concatenated gzip and trailing garbage after gzip EOF must be rejected.
+  let mut multi_member = valid_tgz.clone();
+  multi_member.extend_from_slice(&valid_tgz);
+  fs::write(temp.path(), &multi_member).expect("write multi-member tgz");
+  let err = decoder
+    .decode_path_as(temp.path(), Some(WorkspaceImportFormat::OkfBundle))
+    .expect_err("concatenated multi-member gzip must be rejected");
+  assert_eq!(
+    err.code,
+    WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveInvalid
+  );
+
+  let mut trailing_junk = valid_tgz.clone();
+  trailing_junk.extend_from_slice(b"TRAILING");
+  fs::write(temp.path(), &trailing_junk).expect("write trailing junk tgz");
+  let err = decoder
+    .decode_path_as(temp.path(), Some(WorkspaceImportFormat::OkfBundle))
+    .expect_err("trailing garbage after gzip EOF must be rejected");
+  assert_eq!(
+    err.code,
+    WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveInvalid
+  );
+
+  // 5. Tar bomb (expanded bytes + compression ratio) & per-entry limit.
+  let zeros = vec![b'A'; 128 * 1024];
+  let bomb = write_tar_gz_raw(|builder| {
+    append_tar_file(builder, "index.md", &zeros);
+  });
+  fs::write(temp.path(), &bomb).expect("write bomb tgz");
+  for tight_limits in [
+    WorkspaceImportLimits {
+      max_compression_ratio: 5,
+      ..WorkspaceImportLimits::default()
+    },
+    WorkspaceImportLimits {
+      max_expanded_bytes: 16 * 1024,
+      ..WorkspaceImportLimits::default()
+    },
+    WorkspaceImportLimits {
+      max_entry_bytes: 16 * 1024,
+      ..WorkspaceImportLimits::default()
+    },
+  ] {
+    let err = WorkspaceDecoder::new(tight_limits)
+      .decode_path_as(temp.path(), Some(WorkspaceImportFormat::OkfBundle))
+      .expect_err("tar bomb/entry limit must be rejected");
+    assert_eq!(err.code, WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveLimit);
+  }
+
+  // 6. Path traversal (`../`), absolute `/`, backslash `\`, and >1024 B path rejected.
+  for raw_path in [
+    b"../evil.md".as_slice(),
+    b"/etc/passwd".as_slice(),
+    b"a\\b.md".as_slice(),
+  ] {
+    let traversal = write_tar_gz_raw(|builder| {
+      append_tar_raw_header(builder, raw_path, tar::EntryType::Regular, b"x");
+    });
+    fs::write(temp.path(), &traversal).expect("write traversal tgz");
+    let err = decoder
+      .decode_path_as(temp.path(), Some(WorkspaceImportFormat::OkfBundle))
+      .expect_err("unsafe tar path must be rejected");
+    assert_eq!(
+      err.code,
+      WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveInvalid
+    );
+  }
+  let overlong_path = format!("{}.md", "a".repeat(1030));
+  let overlong = write_tar_gz_raw(|builder| {
+    append_tar_file(builder, &overlong_path, b"x");
+  });
+  fs::write(temp.path(), &overlong).expect("write overlong path tgz");
+  let err = decoder
+    .decode_path_as(temp.path(), Some(WorkspaceImportFormat::OkfBundle))
+    .expect_err("path > 1024 bytes must be rejected");
+  assert_eq!(err.code, WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveLimit);
+
+  // 7. Post-unwrap case-fold duplicate paths rejected.
+  let dup_case = write_tar_gz_raw(|builder| {
+    append_tar_file(
+      builder,
+      "wrap/index.md",
+      b"---\nokf_version: \"0.3\"\ntitle: Dup\n---\n",
+    );
+    append_tar_file(builder, "wrap/Guide.md", b"# Guide 1");
+    append_tar_file(builder, "wrap/guide.md", b"# Guide 2");
+  });
+  fs::write(temp.path(), &dup_case).expect("write duplicate case tgz");
+  let err = decoder
+    .decode_path_as(temp.path(), Some(WorkspaceImportFormat::OkfBundle))
+    .expect_err("case-folded duplicate path must be rejected");
+  assert_eq!(
+    err.code,
+    WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveInvalid
+  );
+}
+
+#[test]
+fn sqlite_decoder_handles_system_doc_kind_explicitly() {
+  fn build_sqlite_with_pages(pages: &[yjs::ImportedWorkspacePage]) -> tempfile::NamedTempFile {
+    let temp = tempfile::NamedTempFile::new().expect("sqlite temp");
+    let conn = Connection::open(temp.path()).expect("open sqlite");
+    conn
+      .execute_batch(
+        r#"
+        CREATE TABLE meta (space_id VARCHAR PRIMARY KEY NOT NULL);
+        CREATE TABLE snapshots (
+          doc_id VARCHAR PRIMARY KEY NOT NULL,
+          data BLOB NOT NULL,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+          updated_at TIMESTAMP NOT NULL
+        );
+        CREATE TABLE updates (
+          doc_id VARCHAR NOT NULL,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+          data BLOB NOT NULL,
+          PRIMARY KEY (doc_id, created_at)
+        );
+        CREATE TABLE blobs (
+          key VARCHAR PRIMARY KEY NOT NULL,
+          data BLOB NOT NULL,
+          mime VARCHAR NOT NULL,
+          size INTEGER NOT NULL,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+          deleted_at TIMESTAMP
+        );
+        "#,
+      )
+      .expect("create schema");
+    conn
+      .execute("INSERT INTO meta(space_id) VALUES ('root-doc')", [])
+      .expect("insert meta");
+    let root = yjs::create_imported_workspace_doc_with_overview("Kinded Workspace", pages, None);
+    conn
+      .execute(
+        "INSERT INTO snapshots(doc_id, data, updated_at) VALUES ('root-doc', ?1, CURRENT_TIMESTAMP)",
+        params![root],
+      )
+      .expect("insert root");
+    for page in pages {
+      let leaf = yjs::markdown::markdown_to_yjs(&page.title, "Body").expect("leaf page yjs");
+      conn
+        .execute(
+          "INSERT INTO snapshots(doc_id, data, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP)",
+          params![page.id, leaf],
+        )
+        .expect("insert page snapshot");
+    }
+    temp
+  }
+
+  let mk_page = |id: &str, title: &str, kind: Option<&str>| yjs::ImportedWorkspacePage {
+    id: id.to_string(),
+    title: title.to_string(),
+    mode: "page".to_string(),
+    parent_id: None,
+    order: id.to_string(),
+    created_at_ms: 1_700_000_000_000,
+    updated_at_ms: 1_700_000_000_000,
+    is_trashed: false,
+    system_doc_kind: kind.map(str::to_owned),
+  };
+
+  // Ordinary content is imported; overview / template / database_row are explicitly
+  // excluded rather than silently flattened into ordinary content documents.
+  let valid_sqlite = build_sqlite_with_pages(&[
+    mk_page("doc-content", "Normal Page", None),
+    mk_page("doc-overview", "Folder Overview", Some("overview")),
+    mk_page("doc-template", "Template Page", Some("template")),
+    mk_page("doc-row", "DB Row Page", Some("database_row")),
+  ]);
+  let decoded = WorkspaceDecoder::new(WorkspaceImportLimits::default())
+    .decode_path(valid_sqlite.path())
+    .expect("non-content kinds excluded cleanly");
+  assert_eq!(decoded.documents.len(), 1);
+  assert_eq!(decoded.documents[0].source_id, "doc-content");
+  assert_eq!(decoded.omitted_counts.excluded_entries, 3);
+  assert!(
+    decoded
+      .diagnostics
+      .iter()
+      .any(|diag| diag.code == WorkspaceImportDiagnosticCode::MixWorkspaceImportVaultEntriesExcluded),
+    "expected informational diagnostic for excluded systemDocKind pages: {:?}",
+    decoded.diagnostics
+  );
+
+  // `system` and unknown `systemDocKind` values must fail closed.
+  for forbidden in ["system", "bogus_kind"] {
+    let bad_sqlite = build_sqlite_with_pages(&[
+      mk_page("doc-content", "Normal Page", None),
+      mk_page("doc-bad", "Bad Kind", Some(forbidden)),
+    ]);
+    let err = WorkspaceDecoder::new(WorkspaceImportLimits::default())
+      .decode_path(bad_sqlite.path())
+      .expect_err(&format!("systemDocKind={forbidden} must be rejected"));
+    assert_eq!(
+      err.code,
+      WorkspaceImportDiagnosticCode::MixWorkspaceImportDocumentInvalid
+    );
+  }
+}

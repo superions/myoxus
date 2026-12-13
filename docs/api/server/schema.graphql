@@ -2224,6 +2224,10 @@ type ApiMutationRoot {
   createOrganizationProject(
     input: CreateOrganizationProjectInput!
   ): OrganizationProjectCreationResult!
+  createOverviewDocument(
+    folderId: String
+    workspaceId: String!
+  ): WorkspaceOverviewMutationResult!
   createProject(input: CreateProjectInput!): DatabaseRecord!
   createReply(input: ReplyCreateInput!): ReplyObjectType!
   createSelfhostWorkspaceCustomerPortal(workspaceId: String!): String!
@@ -2237,9 +2241,13 @@ type ApiMutationRoot {
   createWorkspaceEvent(input: CreateWorkspaceEventInput!): CalendarEventType!
   createWorkspaceImportUpload(
     parts: [WorkspaceImportPartManifestInput!]!
+    placementMode: WorkspaceImportPlacementModeInput
     sourceFormat: WorkspaceImportSourceFormatInput
     sourceHash: String!
     sourceSizeBytes: Int!
+    targetFolderId: String
+    targetMode: WorkspaceImportTargetModeInput
+    targetWorkspaceId: ID
   ): WorkspaceImportUploadType!
   """
   Manager-scoped workspace creation inside a specific OU. Combines
@@ -2277,6 +2285,9 @@ type ApiMutationRoot {
   deleteDatabaseField(input: DeleteDatabaseFieldInput!): Boolean!
   deleteDatabasePermanently(input: DatabaseLifecycleInput!): Boolean!
   deleteDatabaseRow(input: DeleteDatabaseRowInput!): Boolean!
+  deleteDatabaseRowContentDocument(
+    input: DeleteDatabaseRowContentDocumentInput!
+  ): DatabaseRowRecord!
   deleteDatabaseRowReminder(input: DeleteDatabaseRowReminderInput!): Boolean!
   deleteDatabaseRowTemplate(input: DeleteDatabaseRowTemplateInput!): Boolean!
   deleteDatabaseView(input: DeleteDatabaseViewInput!): Boolean!
@@ -2294,6 +2305,7 @@ type ApiMutationRoot {
   Delete a workspace event tag (events lose their tag via FK SET NULL).
   """
   deleteEventTag(tagId: String!, workspaceId: String!): Boolean!
+  deleteFolder(folderId: String!, workspaceId: String!): DeleteFolderResult!
   """
   Delete a Git Sync profile.
 
@@ -2305,6 +2317,10 @@ type ApiMutationRoot {
   Admin-only: delete a persisted Git-Sync SSH host key pin.
   """
   deleteGitSyncSshHostKey(host: String!, keyType: String!, port: Int!): Boolean!
+  deleteOverviewDocument(
+    folderId: String
+    workspaceId: String!
+  ): DeleteOverviewDocumentResult!
   deleteReply(id: String!): Boolean!
   deleteWorkspace(id: String!): Boolean!
   """
@@ -2443,6 +2459,9 @@ type ApiMutationRoot {
     input: PreviewDatabaseJsonImportInput!
   ): DatabaseJsonPreview!
   previewWorkspaceImport(workspaceImportId: ID!): WorkspaceImportType!
+  promoteDatabaseRowContentDocument(
+    input: PromoteDatabaseRowContentDocumentInput!
+  ): DatabaseRowRecord!
   publishDoc(
     docId: String!
     mode: PublicDocMode
@@ -2582,6 +2601,11 @@ type ApiMutationRoot {
     workspaceId: ID!
   ): SetDocumentMetadataPayload!
   setDocumentWorkspaceTags(input: SetDocumentWorkspaceTagsInput!): [ID!]!
+  setOverviewPublication(
+    folderId: String
+    published: Boolean!
+    workspaceId: String!
+  ): WorkspaceOverviewMutationResult!
   """
   Select an existing server-owned theme for the canonical personal workspace.
   """
@@ -6701,6 +6725,10 @@ type DatabaseRowContentDocument {
   Workspace-local route key, exposed only for an available readable target.
   """
   externalId: ID
+  """
+  True when the owning Row exclusively owns this `database_row` document.
+  """
+  owned: Boolean!
   state: DatabaseRowContentDocumentState!
   title: String
   workspaceId: ID
@@ -7596,6 +7624,12 @@ input DeleteDatabaseFieldInput {
   force: Boolean
 }
 
+input DeleteDatabaseRowContentDocumentInput {
+  databaseId: ID!
+  expectedEditRevision: Int!
+  rowId: ID!
+}
+
 input DeleteDatabaseRowInput {
   databaseId: ID!
   expectedEditRevision: Int
@@ -7658,6 +7692,26 @@ type DeleteDocumentsPermanentlyPayload {
   notTrashed: Int!
   requested: Int!
   rootMetaRemoved: Int!
+}
+
+"""
+Result returned by `deleteFolder` (cascading subtree tombstone + overview soft-delete).
+"""
+type DeleteFolderResult {
+  deletedFolderIds: [String!]!
+  deletedIds: [String!]!
+  overviewRevision: Int!
+  softDeletedOverviewDocIds: [String!]!
+}
+
+"""
+Result returned by `deleteOverviewDocument`.
+"""
+type DeleteOverviewDocumentResult {
+  deleted: Boolean!
+  deletedDocId: String!
+  deletedExternalId: String!
+  overviewRevision: Int!
 }
 
 """
@@ -7962,6 +8016,11 @@ enum DocumentCustomPropertyValueType {
   Text
 }
 
+enum DocumentEditorKind {
+  STANDARD
+  WORKBOOK
+}
+
 """
 Editor discovery only. Existing native fields can be filled without fetching
 this catalog; it contains no document values, identities or authored options.
@@ -8133,6 +8192,19 @@ type DocumentHistoryDiffType {
   snapshotId: ID!
 }
 
+"""
+Technical ownership classification projected from `docs.doc_kind`.
+"""
+enum DocumentKind {
+  CONTENT
+  DATABASE_ROW
+  GUIDE
+  INTERNAL
+  OVERVIEW
+  SYSTEM
+  TEMPLATE
+}
+
 input DocumentLinksInput {
   after: String
   direction: DocumentGraphDirection!
@@ -8215,6 +8287,7 @@ type DocumentMetadataIndexRowType {
   currentVersionId: ID
   dirtySinceCurrentVersion: Boolean!
   docId: ID!
+  docKind: DocumentKind!
   documentTypeId: ID
   edgelessColorTheme: String
   externalId: ID
@@ -8976,9 +9049,11 @@ Path changes do not alter the binding — only the `repoPath` field
 is updated.
 """
 type GitSyncBindingType {
+  baselineRepoPath: String
   docId: String!
   id: ID!
   repoPath: String!
+  sourceFormat: GitSyncSourceFormat!
   syncId: String!
   tombstone: Boolean!
 }
@@ -9042,13 +9117,21 @@ Surfaces the conflicting content so the user can choose a resolution
 strategy via `resolveGitSyncConflict`.
 """
 type GitSyncConflictType {
+  """
+  Server-authoritative resolution actions allowed for this conflict.
+  """
+  allowedResolutions: [GitSyncConflictResolution!]!
+  baselineRepoPath: String
   conflictType: GitSyncConflictKind!
   createdAt: DateTime!
   gitContent: String
+  gitRepoPath: String
   id: ID!
   myoxusContent: String
+  myoxusRepoPath: String
   repoPath: String!
   resolution: String!
+  sourceFormat: GitSyncSourceFormat!
 }
 
 """
@@ -9120,6 +9203,10 @@ File conflicts are separate from document conflicts because they identify
 blob/binding state and do not carry mergeable text bodies.
 """
 type GitSyncFileConflictType {
+  """
+  Server-authoritative resolution actions allowed for this file conflict.
+  """
+  allowedResolutions: [GitSyncConflictResolution!]!
   baselineHash: String
   bindingId: ID
   blobKey: String
@@ -9133,6 +9220,52 @@ type GitSyncFileConflictType {
   resolvedAt: DateTime
   resolvedBy: String
   runId: ID!
+}
+
+"""
+Structured diagnostic category recorded per quarantined or warned file item
+during a Git Sync run.
+
+Maps to [`myoxus_domain::git_sync::GitSyncFileDiagnosticKind`].
+"""
+enum GitSyncFileDiagnosticKind {
+  AmbiguousFolder
+  ConversionFailed
+  MimeDenied
+  MimeWarned
+  PasswordProtected
+  SizeLimitExceeded
+}
+
+"""
+Scrubbed, operator-visible per-file diagnostic recorded on a Git Sync run.
+"""
+type GitSyncFileDiagnosticType {
+  detectedMime: String
+  kind: GitSyncFileDiagnosticKind!
+  message: String!
+  repoPath: String!
+}
+
+"""
+Strategy governing how newly discovered standalone Office files (`.docx`,
+`.odt`, `.pptx`) are imported into Myoxus.
+
+Maps to [`myoxus_domain::git_sync::OfficeSyncMode`].
+"""
+enum GitSyncOfficeSyncMode {
+  """
+  Route all standalone Office files via standalone file mode without converting them.
+  """
+  AttachmentPage
+  """
+  Convert `.docx`, `.odt`, and `.pptx` into editable Myoxus pages and Edgeless presentations.
+  """
+  ConvertAll
+  """
+  Convert `.docx` and `.odt` into editable Myoxus pages; route `.pptx` via standalone file mode.
+  """
+  ConvertDocumentsOnly
 }
 
 """
@@ -9166,6 +9299,12 @@ input GitSyncProfileInput {
   """
   maxMirrorStorageMb: Int
   """
+  Optional workspace override for newly discovered standalone Office files
+  (`.docx`, `.odt`, `.pptx`). Omitting or passing `null` inherits the live
+  Admin policy default.
+  """
+  officeSyncMode: GitSyncOfficeSyncMode
+  """
   Password (for `HttpsPassword` auth).
   """
   password: String
@@ -9189,6 +9328,12 @@ input GitSyncProfileInput {
   PEM-encoded SSH private key (for `SshKey` auth).
   """
   sshPrivateKey: String
+  """
+  Optional workspace override for newly discovered standalone non-Markdown
+  files outside `assets/`. Omitting or passing `null` inherits the live
+  Admin policy default.
+  """
+  standaloneFileMode: GitSyncStandaloneFileMode
   """
   Synchronisation direction (default: `Bidirectional`).
   """
@@ -9231,6 +9376,14 @@ type GitSyncProfileType {
   cronNextScheduledAt: DateTime
   cronPendingMisfireScheduledFor: DateTime
   cronTimezone: String
+  """
+  Server-resolved effective Office sync mode after live Admin policy inheritance and override locks.
+  """
+  effectiveOfficeSyncMode: GitSyncOfficeSyncMode!
+  """
+  Server-resolved effective standalone file mode after live Admin policy inheritance and override locks.
+  """
+  effectiveStandaloneFileMode: GitSyncStandaloneFileMode!
   enabled: Boolean!
   id: ID!
   manifestPath: String!
@@ -9238,9 +9391,17 @@ type GitSyncProfileType {
   Per-workspace mirror storage limit in MB (null = use global limit).
   """
   maxMirrorStorageMb: Int
+  """
+  Stored workspace override for standalone Office files (`null` = inherit live Admin default).
+  """
+  officeSyncMode: GitSyncOfficeSyncMode
   pollingIntervalSecs: Int
   repoUrl: String!
   rootPath: String!
+  """
+  Stored workspace override for standalone non-Markdown files (`null` = inherit live Admin default).
+  """
+  standaloneFileMode: GitSyncStandaloneFileMode
   syncDirection: GitSyncDirection!
   triggerMode: GitSyncTriggerMode!
   updatedAt: DateTime!
@@ -9298,7 +9459,14 @@ type GitSyncRunType {
   docsUpdated: Int!
   errorClass: String
   errorMessage: String
+  fileDiagnostics: [GitSyncFileDiagnosticType!]!
+  filesDeleted: Int!
+  filesDenied: Int!
+  filesPulled: Int!
+  filesPushed: Int!
+  filesWarned: Int!
   finishedAt: DateTime
+  foldersSynced: Int!
   id: ID!
   jobId: String
   observedRemoteOid: String
@@ -9317,6 +9485,19 @@ type GitSyncScheduleOccurrence {
 }
 
 """
+Persisted source format of a Git Sync document binding.
+
+Maps to [`myoxus_domain::git_sync::GitSyncSourceFormat`].
+"""
+enum GitSyncSourceFormat {
+  BinaryDocument
+  Docx
+  Markdown
+  Odt
+  Pptx
+}
+
+"""
 Persisted SSH known-host pin used by Git-Sync SSH transports.
 """
 type GitSyncSshHostKeyType {
@@ -9329,6 +9510,27 @@ type GitSyncSshHostKeyType {
   lastSeenAt: DateTime!
   port: Int!
   source: String!
+}
+
+"""
+Strategy governing how newly discovered standalone non-Markdown files
+outside `<root_path>/assets/**` are materialized in Myoxus.
+
+Maps to [`myoxus_domain::git_sync::StandaloneFileMode`].
+"""
+enum GitSyncStandaloneFileMode {
+  """
+  Import remaining standalone MIME-admitted files as lossless Attachment Pages.
+  """
+  AttachmentPages
+  """
+  Import only PDF, Office, spreadsheet, and legacy slide files as Attachment Pages; keep others as raw files.
+  """
+  DocumentsOnly
+  """
+  Keep all non-converted standalone files in the raw file binding pipeline.
+  """
+  RawFiles
 }
 
 """
@@ -10101,6 +10303,15 @@ type MutationRoot {
     expireTime: WorkspaceInviteLinkExpireTime!
     workspaceId: String!
   ): InviteLink!
+  """
+  Create an exclusive `doc_kind = 'overview'` document bound to the workspace
+  root (`folderId = null`, requires `SettingsUpdate`) or an Organizer folder
+  (`folderId != null`, requires `OrganizeUpdate`).
+  """
+  createOverviewDocument(
+    folderId: String
+    workspaceId: String!
+  ): WorkspaceOverviewMutationResult!
   createProject(input: CreateProjectInput!): DatabaseRecord!
   createReply(input: ReplyCreateInput!): ReplyObjectType!
   createWorkspace(init: Upload, input: CreateWorkspaceInput): WorkspaceType!
@@ -10115,9 +10326,13 @@ type MutationRoot {
   createWorkspaceEvent(input: CreateWorkspaceEventInput!): CalendarEventType!
   createWorkspaceImportUpload(
     parts: [WorkspaceImportPartManifestInput!]!
+    placementMode: WorkspaceImportPlacementModeInput
     sourceFormat: WorkspaceImportSourceFormatInput
     sourceHash: String!
     sourceSizeBytes: Int!
+    targetFolderId: String
+    targetMode: WorkspaceImportTargetModeInput
+    targetWorkspaceId: ID
   ): WorkspaceImportUploadType!
   createWorkspaceInviteLink(
     expireTime: Float!
@@ -10147,6 +10362,12 @@ type MutationRoot {
   deleteDatabaseField(input: DeleteDatabaseFieldInput!): Boolean!
   deleteDatabasePermanently(input: DatabaseLifecycleInput!): Boolean!
   deleteDatabaseRow(input: DeleteDatabaseRowInput!): Boolean!
+  """
+  Atomically unlink and permanently delete an owned `database_row` content document.
+  """
+  deleteDatabaseRowContentDocument(
+    input: DeleteDatabaseRowContentDocumentInput!
+  ): DatabaseRowRecord!
   deleteDatabaseRowReminder(input: DeleteDatabaseRowReminderInput!): Boolean!
   deleteDatabaseRowTemplate(input: DeleteDatabaseRowTemplateInput!): Boolean!
   deleteDatabaseView(input: DeleteDatabaseViewInput!): Boolean!
@@ -10162,6 +10383,19 @@ type MutationRoot {
   Events referencing the tag will have their `tag_id` set to NULL (FK SET NULL).
   """
   deleteEventTag(tagId: String!, workspaceId: String!): Boolean!
+  """
+  Delete an Organizer folder subtree in a single Yjs transaction, cascading
+  soft-deletion onto bound subtree overviews and cleaning orphaned folder settings.
+  """
+  deleteFolder(folderId: String!, workspaceId: String!): DeleteFolderResult!
+  """
+  Remove the scope binding and immediately hard-delete the bound
+  `doc_kind = 'overview'` document and its `meta.pages` entry.
+  """
+  deleteOverviewDocument(
+    folderId: String
+    workspaceId: String!
+  ): DeleteOverviewDocumentResult!
   deleteReply(id: String!): Boolean!
   deleteWorkspace(id: String!): Boolean!
   """
@@ -10266,6 +10500,12 @@ type MutationRoot {
     input: PreviewDatabaseJsonImportInput!
   ): DatabaseJsonPreview!
   previewWorkspaceImport(workspaceImportId: ID!): WorkspaceImportType!
+  """
+  Atomically promote an owned `database_row` content document into a standalone `content` document.
+  """
+  promoteDatabaseRowContentDocument(
+    input: PromoteDatabaseRowContentDocumentInput!
+  ): DatabaseRowRecord!
   readAllNotifications: Boolean!
   readNotification(id: String!): Boolean!
   recolorWorkspaceTag(input: RecolorWorkspaceTagInput!): WorkspaceTag!
@@ -10341,6 +10581,14 @@ type MutationRoot {
     input: SetDatabaseRowReminderInput!
   ): DatabaseRowReminder!
   setDocumentWorkspaceTags(input: SetDocumentWorkspaceTagsInput!): [ID!]!
+  """
+  Toggle overview-only publication for a live workspace or folder overview.
+  """
+  setOverviewPublication(
+    folderId: String
+    published: Boolean!
+    workspaceId: String!
+  ): WorkspaceOverviewMutationResult!
   """
   Set per-workspace template override (enable/disable, provisioning_mode).
   """
@@ -11811,6 +12059,12 @@ enum ProjectStructurePreset {
   TasksOnly
 }
 
+input PromoteDatabaseRowContentDocumentInput {
+  databaseId: ID!
+  expectedEditRevision: Int!
+  rowId: ID!
+}
+
 """
 Provisioning mode for a workspace template policy.
 """
@@ -12453,6 +12707,10 @@ type SearchDocObjectType {
   createdByUser: PublicUserType
   databaseContexts: [DatabaseDocumentReferenceType!]!
   docId: UUID!
+  """
+  Authoritative technical ownership classification (`content`, `database_row`, etc.).
+  """
+  docKind: DocumentKind!
   externalId: String!
   highlight: String!
   title: String!
@@ -12765,6 +13023,10 @@ these values through the canonical Admin config mutation.
 """
 type ServerGitSyncConfig {
   """
+  Whether workspace profiles may override the Admin file-handling defaults.
+  """
+  allowWorkspaceFileHandlingOverride: Boolean!
+  """
   Which auth methods users can choose.
   """
   allowedAuthMethods: [String!]!
@@ -12780,6 +13042,14 @@ type ServerGitSyncConfig {
   Default branch pre-filled in profile forms.
   """
   defaultBranch: String!
+  """
+  Server-wide default strategy for newly discovered standalone Office files.
+  """
+  defaultOfficeSyncMode: GitSyncOfficeSyncMode!
+  """
+  Server-wide default strategy for newly discovered standalone non-Markdown files outside `assets/`.
+  """
+  defaultStandaloneFileMode: GitSyncStandaloneFileMode!
   """
   Master switch: when false, Git Sync UI is hidden from all users.
   """
@@ -13994,7 +14264,8 @@ input UpdateEventTagInput {
 
 """
 Patch semantics for an existing profile. Omitted fields preserve persisted
-values; `null` clears nullable polling/storage limits.
+values; `null` clears nullable polling, storage, and file-handling overrides
+back to the inherited Admin default.
 """
 input UpdateGitSyncProfileInput {
   branch: String
@@ -14004,9 +14275,19 @@ input UpdateGitSyncProfileInput {
   cronTimezone: String
   enabled: Boolean
   maxMirrorStorageMb: Int
+  """
+  `Undefined` preserves the current override, `Null` resets to inherit the
+  live Admin default, and `Value(mode)` stores an explicit workspace override.
+  """
+  officeSyncMode: GitSyncOfficeSyncMode
   pollingIntervalSecs: Int
   repoUrl: String
   rootPath: String
+  """
+  `Undefined` preserves the current override, `Null` resets to inherit the
+  live Admin default, and `Value(mode)` stores an explicit workspace override.
+  """
+  standaloneFileMode: GitSyncStandaloneFileMode
   syncDirection: GitSyncDirection
   triggerMode: GitSyncTriggerMode
 }
@@ -14605,6 +14886,181 @@ enum WorkbenchViewFamily {
   DocumentPage
   Graph
   Journal
+}
+
+enum WorkbookAction {
+  DOWNLOAD
+  INSPECT
+  INSPECT_FORMULA
+}
+
+type WorkbookBorder {
+  color: String
+  edge: String!
+  pattern: String!
+  width: Int!
+}
+
+enum WorkbookCalculation {
+  IMPORTED
+}
+
+type WorkbookCell {
+  boolean: Boolean
+  column: Int!
+  display: String!
+  error: String
+  hasFormula: Boolean!
+  kind: WorkbookValueKind!
+  number: Float
+  preservedOnly: Boolean!
+  result: WorkbookResultOrigin!
+  row: Int!
+  spill: Boolean!
+  styleId: Int!
+  text: String
+}
+
+type WorkbookCellStyle {
+  background: String
+  bold: Boolean!
+  borders: [WorkbookBorder!]!
+  font: String
+  fontSize: Float
+  foreground: String
+  format: String!
+  horizontal: WorkbookHorizontal!
+  id: Int!
+  italic: Boolean!
+  strike: Boolean!
+  underline: Boolean!
+  vertical: WorkbookVertical!
+  wrap: Boolean!
+}
+
+type WorkbookDrawing {
+  column: Int!
+  dx: Float!
+  dy: Float!
+  height: Float!
+  kind: WorkbookDrawingKind!
+  row: Int!
+  width: Float!
+}
+
+enum WorkbookDrawingKind {
+  CHART
+  CONTROL
+  IMAGE
+  SHAPE
+  SLICER
+}
+
+type WorkbookFormula {
+  anchor: String
+  cell: WorkbookCell!
+  formula: String
+  hidden: Boolean!
+  revisionId: String!
+  sheetId: String!
+}
+
+enum WorkbookHorizontal {
+  CENTER
+  CENTER_ACROSS
+  DISTRIBUTED
+  FILL
+  GENERAL
+  JUSTIFY
+  LEFT
+  RIGHT
+}
+
+type WorkbookInfo {
+  actions: [WorkbookAction!]!
+  calculation: WorkbookCalculation!
+  headId: String!
+  revisionId: String!
+  sheets: [WorkbookSheet!]!
+  signed: Boolean!
+  unsupportedFeatures: Boolean!
+  uses1904Dates: Boolean!
+}
+
+type WorkbookLine {
+  index: Int!
+  offset: Float!
+  size: Float!
+}
+
+type WorkbookMerge {
+  column: Int!
+  columns: Int!
+  row: Int!
+  rows: Int!
+}
+
+input WorkbookPositionInput {
+  column: Int!
+  historyId: String
+  revisionId: String!
+  row: Int!
+  sheetId: String!
+}
+
+enum WorkbookResultOrigin {
+  IMPORTED
+  LITERAL
+  MISSING
+}
+
+type WorkbookSheet {
+  active: Boolean!
+  columnCount: Int!
+  defaultColumnWidth: Float!
+  defaultRowHeight: Float!
+  frozenColumns: Int!
+  frozenRows: Int!
+  gridlines: Boolean!
+  id: String!
+  name: String!
+  objectCount: Int!
+  protected: Boolean!
+  rowCount: Int!
+  visibility: WorkbookVisibility!
+}
+
+type WorkbookTile {
+  cells: [WorkbookCell!]!
+  columns: [WorkbookLine!]!
+  merges: [WorkbookMerge!]!
+  objects: [WorkbookDrawing!]!
+  revisionId: String!
+  rows: [WorkbookLine!]!
+  sheetId: String!
+  styles: [WorkbookCellStyle!]!
+}
+
+enum WorkbookValueKind {
+  BOOLEAN
+  EMPTY
+  ERROR
+  NUMBER
+  TEXT
+}
+
+enum WorkbookVertical {
+  BOTTOM
+  CENTER
+  DISTRIBUTED
+  JUSTIFY
+  TOP
+}
+
+enum WorkbookVisibility {
+  HIDDEN
+  VERY_HIDDEN
+  VISIBLE
 }
 
 input WorkspaceAssistanceOverrideInput {
@@ -15267,6 +15723,10 @@ type WorkspaceDocType {
   analytics(input: DocPageAnalyticsInput): DocPageAnalytics!
   createdAt: DateTime
   defaultRole: DocRole!
+  """
+  Native editor identity independent of user classifications and Page modes.
+  """
+  editorKind: DocumentEditorKind!
   grantedUsersList(pagination: PaginationInput): PaginatedDocGrantedUserType!
   id: String!
   """
@@ -15283,6 +15743,22 @@ type WorkspaceDocType {
   summary: String
   title: String
   updatedAt: DateTime
+  """
+  Workbook metadata only. Omit historyId for the active revision.
+  """
+  workbook(historyId: String): WorkbookInfo!
+  """
+  Single-cell formula source and cached result, fenced by revisionId.
+  """
+  workbookFormula(position: WorkbookPositionInput!): WorkbookFormula!
+  """
+  Zero-based viewport of at most 256 rows, 128 columns and 4096 cells.
+  """
+  workbookRange(
+    columns: Int!
+    position: WorkbookPositionInput!
+    rows: Int!
+  ): WorkbookTile!
   workspaceId: String!
 }
 
@@ -15395,6 +15871,11 @@ type WorkspaceImportPartUploadType {
   uploadUrl: String!
 }
 
+enum WorkspaceImportPlacementModeInput {
+  Direct
+  NewSubfolder
+}
+
 type WorkspaceImportPreviewType {
   applyAllowed: Boolean!
   configFingerprint: String!
@@ -15411,12 +15892,19 @@ type WorkspaceImportPreviewType {
 
 enum WorkspaceImportSourceFormatInput {
   ObsidianZip
+  OkfBundle
+}
+
+enum WorkspaceImportTargetModeInput {
+  ExistingWorkspace
+  NewWorkspace
 }
 
 type WorkspaceImportTargetPlanType {
   assetIds: [ID!]!
   databaseIds: [ID!]!
   documentIds: [ID!]!
+  okf: JSON
   tagIds: [ID!]!
   vault: JSON
   workspaceId: ID!
@@ -15429,12 +15917,16 @@ type WorkspaceImportType {
   errorMessage: String
   expiresAt: DateTime!
   id: ID!
+  placementMode: String!
   preview: WorkspaceImportPreviewType
   progressCurrent: Int!
   progressStage: String
   progressTotal: Int!
   queuedOperation: String
+  selectedFormat: String!
   status: String!
+  targetFolderId: String
+  targetMode: String!
   targetWorkspaceId: ID
   updatedAt: DateTime!
 }
@@ -15531,6 +16023,7 @@ type WorkspaceOverviewDocumentType {
   createdByName: String
   metadata: DocumentMetadataIndexRowType
   metadataLabels: WorkspaceOverviewMetadataLabelsType
+  published: Boolean!
   resource: WorkspaceContentResourceType!
   tags: [WorkspaceTag!]!
   title: String!
@@ -15539,7 +16032,6 @@ type WorkspaceOverviewDocumentType {
 
 type WorkspaceOverviewFolderSettingsType {
   folderId: String!
-  introduction: WorkspaceContentResourceType
   registerPresentation: WorkspaceOverviewRegisterPresentationType
 }
 
@@ -15553,6 +16045,15 @@ type WorkspaceOverviewMetadataLabelsType {
   documentTypeLabel: String
   statusLabel: String
   versionLabel: String
+}
+
+"""
+Result returned by `createOverviewDocument` and `setOverviewPublication`.
+"""
+type WorkspaceOverviewMutationResult {
+  overview: WorkspaceOverviewDocumentType!
+  overviewRevision: Int!
+  published: Boolean!
 }
 
 input WorkspaceOverviewOrderByInput {
@@ -15631,10 +16132,6 @@ input WorkspaceOverviewSettingsInput {
   """
   folderIds: [String!]
   """
-  Omission preserves the binding; null clears it without deleting its Page.
-  """
-  introduction: WorkspaceContentResourceInput
-  """
   Omission preserves presentation; null clears this scope's override.
   """
   registerPresentation: WorkspaceOverviewRegisterPresentationInput
@@ -15646,7 +16143,6 @@ Private presentation bindings, readable only by workspace settings editors.
 type WorkspaceOverviewSettingsType {
   folderIds: [String!]
   folders: [WorkspaceOverviewFolderSettingsType!]!
-  introduction: WorkspaceContentResourceType
   registerPresentation: WorkspaceOverviewRegisterPresentationType
   revision: Int!
 }
@@ -16412,6 +16908,12 @@ type WorkspaceType {
   """
   trashedDatabases(first: Int, offset: Int): [DatabaseSummary!]!
   unusedBlobs(first: Int!, offset: Int!): UnusedBlobPage!
+  """
+  External IDs of soft-deleted documents eligible for the user `/trash` surface
+  (`DocumentInventoryScope::UserTrash`: `doc_kind IN ('content', 'template')`,
+  non-blocked, and readable by the authenticated user).
+  """
+  userTrashDocIds: [String!]!
   """
   ACL-filtered aliases across active workspace documents (for Quick Switcher & wikilinks).
   """

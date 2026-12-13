@@ -47,7 +47,7 @@ export function sanitizeTypstSvg(svg: string): string {
     FORBID_TAGS: ["script", "foreignObject"],
     RETURN_DOM_FRAGMENT: true,
   });
-  const sanitized = fragment.firstElementChild;
+  const sanitized = fragment?.firstElementChild;
   if (
     !(sanitized instanceof SVGElement) ||
     sanitized.namespaceURI !== "http://www.w3.org/2000/svg" ||

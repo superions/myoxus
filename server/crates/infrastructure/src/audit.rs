@@ -187,9 +187,11 @@ WITH document_audit AS (
       WHEN audit.event_key LIKE 'document_metadata.version_policy.%' THEN 'version_policy'
       WHEN audit.event_key LIKE 'document_metadata.workspace_settings.%' THEN 'workspace_settings'
       WHEN audit.event_key LIKE 'document_versioning.workspace_settings.%' THEN 'workspace_settings'
+      WHEN audit.event_key LIKE 'document_history.workspace_settings.%' THEN 'workspace_settings'
       WHEN audit.event_key LIKE 'document.%' THEN 'document_lifecycle'
       WHEN audit.event_key LIKE 'document_metadata.%' THEN 'document_metadata'
       WHEN audit.event_key LIKE 'document_version.%' THEN 'document_version'
+      WHEN audit.event_key LIKE 'document_history.%' THEN 'document_version'
       ELSE 'metadata_policy'
     END AS group_key,
     audit.event_key, audit.category AS source_category, audit.target_type, audit.target_id,
@@ -214,7 +216,7 @@ WITH document_audit AS (
   LEFT JOIN docs target_doc ON audit.target_type IN ('document', 'document_versioning_settings')
    AND target_doc.id = (CASE WHEN audit.target_id ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN audit.target_id ELSE NULL END)::uuid
   WHERE (audit.category = 'document_version' AND (
-      audit.event_key LIKE 'document_version.%' OR audit.event_key LIKE 'document_versioning.%' OR audit.event_key LIKE 'document_metadata.%'
+      audit.event_key LIKE 'document_version.%' OR audit.event_key LIKE 'document_versioning.%' OR audit.event_key LIKE 'document_history.%' OR audit.event_key LIKE 'document_metadata.%'
     )) OR (audit.category = 'config' AND audit.event_key LIKE 'document_metadata.%')
        OR (audit.category = 'document' AND audit.event_key LIKE 'document.%')
   UNION ALL

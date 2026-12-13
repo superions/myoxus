@@ -5,6 +5,8 @@ query getGitSyncBindings($workspaceId: String!) {
       docId
       syncId
       repoPath
+      sourceFormat
+      baselineRepoPath
       tombstone
     }
   }

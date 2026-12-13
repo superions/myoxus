@@ -370,6 +370,7 @@ async fn dispatch(
         "exact source replacement requires --confirm-unmodified-system-documents"
       );
       myoxus_infrastructure::migrations::run(&pool).await?;
+      myoxus_infrastructure::doc_kind_cutover::run_stage2_cutover(&pool).await?;
       let svc = services::Services::from_pool(pool, additional_ca, global_configured).await?;
       templates::run(templates::TemplatesCommand::RecoverRelease(args), &svc, json).await
     }
@@ -398,6 +399,9 @@ async fn dispatch(
     Commands::Telemetry(cmd) => telemetry::run(cmd, &pool, json).await,
     Commands::Metrics(cmd) => metrics::run(cmd, &pool, json).await,
     command => {
+      myoxus_infrastructure::doc_kind_cutover::run_stage2_cutover(&pool)
+        .await
+        .map_err(|error| anyhow::anyhow!("doc_kind Stage-2 cutover failed: {error:#}"))?;
       let svc = services::Services::from_pool(pool, additional_ca, global_configured)
         .await
         .map_err(|error| anyhow::anyhow!("could not initialize CLI services: {error:#}"))?;
@@ -526,6 +530,34 @@ mod tests {
         &actor,
         "--format",
         "obsidian",
+      ],
+      vec![
+        "myoxus-cli",
+        "workspace",
+        "import",
+        "preview",
+        "--file",
+        "bundle.okf.zip",
+        "--actor-id",
+        &actor,
+        "--format",
+        "okf",
+      ],
+      vec![
+        "myoxus-cli",
+        "workspace",
+        "import",
+        "apply",
+        "--file",
+        "bundle.tar.gz",
+        "--actor-id",
+        &actor,
+        "--format",
+        "okf",
+        "--target-workspace-id",
+        &import_id,
+        "--placement",
+        "direct",
       ],
       vec!["myoxus-cli", "workspace", "import", "status", "--import-id", &import_id],
       vec![

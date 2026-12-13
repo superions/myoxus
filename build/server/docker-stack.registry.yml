@@ -8,7 +8,7 @@ x-logging: &default-logging
 
 services:
   postgres:
-    image: pgvector/pgvector:${POSTGRES_IMAGE_TAG:-pg16}
+    image: pgvector/pgvector:${POSTGRES_IMAGE_TAG:-pg18}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-myoxus}
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
@@ -28,7 +28,7 @@ services:
     volumes:
       - type: bind
         source: ${MYOXUS_SWARM_STATE_ROOT:?Set MYOXUS_SWARM_STATE_ROOT to an absolute path on the labelled state node}/postgres
-        target: ${POSTGRES_DATA_MOUNT:-/var/lib/postgresql/data}
+        target: ${POSTGRES_DATA_MOUNT:-/var/lib/postgresql}
     networks:
       - internal
     stop_grace_period: 60s

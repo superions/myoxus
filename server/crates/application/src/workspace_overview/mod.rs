@@ -3,10 +3,15 @@
 //! callers supply document facts admitted by their existing access owner.
 
 pub mod document_index;
+pub mod lifecycle;
 pub mod markdown;
 mod public;
 mod read;
 mod register;
+pub use lifecycle::{
+  FolderDeleteCascadeResult, OverviewDeleteResult, OverviewMutationResult, OverviewPurgeReport,
+  OverviewReconcileReport, OverviewReconcilerService, WorkspaceOverviewLifecycleService, WorkspaceOverviewStore,
+};
 pub use public::{public_register_columns, public_register_values};
 pub use read::{
   WorkspaceOverviewRead, WorkspaceOverviewService, WorkspaceOverviewSource, hydrate_overview_identities,
@@ -116,13 +121,18 @@ impl WorkspaceOverview {
 /// real empty folders. Root selection affects navigation, never the root index.
 /// Public settings/facts must first be admitted by `read_public_source`, including
 /// metadata export visibility; the composer never invents a permission policy.
+///
+/// Overview introductions (`doc_kind = 'overview'`) arrive exclusively through
+/// the dedicated `overviews` channel keyed by `None` (workspace root) or
+/// `Some(folder_id)`, never through the ordinary `documents` register inventory.
 pub fn compose_workspace_overview(
   snapshot: &OrganizerSnapshot,
   settings: &WorkspaceOverviewSettings,
   documents: Vec<OverviewDocument>,
+  overviews: &BTreeMap<Option<String>, OverviewDocument>,
   public: bool,
 ) -> AuthResult<WorkspaceOverview> {
-  compose_workspace_overview_with_inconsistencies(snapshot, settings, documents, public, &[])
+  compose_workspace_overview_with_inconsistencies(snapshot, settings, documents, overviews, public, &[])
 }
 
 /// Compose an overview from a tolerant Organizer snapshot while marking only
@@ -131,6 +141,7 @@ pub fn compose_workspace_overview_with_inconsistencies(
   snapshot: &OrganizerSnapshot,
   settings: &WorkspaceOverviewSettings,
   documents: Vec<OverviewDocument>,
+  overviews: &BTreeMap<Option<String>, OverviewDocument>,
   public: bool,
   inconsistencies: &[OrganizerInconsistency],
 ) -> AuthResult<WorkspaceOverview> {
@@ -146,6 +157,7 @@ pub fn compose_workspace_overview_with_inconsistencies(
     workspace_id: snapshot.workspace_id,
     settings,
     facts: &facts,
+    overviews,
     selected: settings
       .folder_ids
       .as_ref()
@@ -155,7 +167,7 @@ pub fn compose_workspace_overview_with_inconsistencies(
     pages: Vec::new(),
   };
   let children = composer.folders(&snapshot.roots, &[], composer.selected.is_none());
-  let (introduction, introduction_unavailable) = composer.introduction(settings.introduction.as_ref());
+  let (introduction, introduction_unavailable) = composer.introduction(None);
   let mut documents = facts
     .values()
     .filter(|document| document.reference.workspace_id() == snapshot.workspace_id)
@@ -195,17 +207,19 @@ pub fn compose_git_workspace_overview(
   snapshot: &OrganizerSnapshot,
   settings: &WorkspaceOverviewSettings,
   authorized_documents: Vec<OverviewDocument>,
+  overviews: &BTreeMap<Option<String>, OverviewDocument>,
   definitions: &[myoxus_domain::entities::DocumentMetadataFieldDefinition],
 ) -> AuthResult<WorkspaceOverview> {
   let mut admitted_settings = settings.clone();
   public::admit_export_presentation(&mut admitted_settings, definitions, true)?;
-  compose_workspace_overview(snapshot, &admitted_settings, authorized_documents, false)
+  compose_workspace_overview(snapshot, &admitted_settings, authorized_documents, overviews, false)
 }
 
 struct Composer<'a> {
   workspace_id: Uuid,
   settings: &'a WorkspaceOverviewSettings,
   facts: &'a BTreeMap<WorkspaceContentResourceRef, OverviewDocument>,
+  overviews: &'a BTreeMap<Option<String>, OverviewDocument>,
   selected: Option<BTreeSet<&'a str>>,
   public: bool,
   inconsistencies: &'a [OrganizerInconsistency],
@@ -213,14 +227,14 @@ struct Composer<'a> {
 }
 
 impl Composer<'_> {
-  fn introduction(&self, reference: Option<&WorkspaceContentResourceRef>) -> (Option<OverviewDocument>, bool) {
-    let introduction = reference
-      .filter(|reference| reference.workspace_id() == self.workspace_id)
-      .and_then(|reference| self.facts.get(reference))
-      .filter(|document| document.is_page)
+  fn introduction(&self, folder_id: Option<&str>) -> (Option<OverviewDocument>, bool) {
+    let key = folder_id.map(str::to_owned);
+    let introduction = self
+      .overviews
+      .get(&key)
+      .filter(|document| document.reference.workspace_id() == self.workspace_id && document.is_page)
       .cloned();
-    let unavailable = !self.public && reference.is_some() && introduction.is_none();
-    (introduction, unavailable)
+    (introduction, false)
   }
 
   /// Walk the already validated, ordered snapshot. Structural workspace roots
@@ -264,8 +278,7 @@ impl Composer<'_> {
       register::select_documents(&mut documents, presentation);
       sort_overview_documents(&mut documents, presentation, &node.children, self.workspace_id);
       let config = self.settings.folders.get(&folder.id);
-      let (introduction, introduction_unavailable) =
-        self.introduction(config.and_then(|config| config.introduction.as_ref()));
+      let (introduction, introduction_unavailable) = self.introduction(Some(folder.id.as_str()));
       // A connector ancestor is public only while an admitted child is visible.
       // Its own unselected contents cannot reveal an otherwise private branch.
       let admitted = if self.public {

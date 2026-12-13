@@ -472,7 +472,7 @@ pub(super) async fn search_docs_for_user(
     workspace_id,
     &items,
     &state.doc_service,
-    state.document_services.as_ref(),
+    &state.document_services,
     state.workspace_tag_service.as_deref(),
   )
   .await
@@ -1094,19 +1094,165 @@ pub(super) async fn folder_delete(
   let workspace_id = parse_uuid(params, "workspace_id")?;
   let folder_id = required_string(params, "folder_id")?;
   check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
-  assert_workspace_permission(state, auth.user_id, workspace_id, WorkspaceAction::CreateDoc).await?;
+  assert_workspace_permission(state, auth.user_id, workspace_id, WorkspaceAction::OrganizeUpdate).await?;
 
   optional_mcp_write("folder_delete", params, auth, state, async {
-    let deleted_ids = organizer_service(state)
-      .delete_folder(workspace_id, &folder_id)
-      .await
-      .map_err(map_organizer_error)?;
+    let deleted_ids = if let Some(lifecycle) = &state.workspace_overview_lifecycle {
+      lifecycle
+        .delete_folder(auth.user_id, workspace_id, &folder_id)
+        .await
+        .map_err(map_overview_auth_error)?
+        .deleted_ids
+    } else {
+      organizer_service(state)
+        .delete_folder(workspace_id, &folder_id)
+        .await
+        .map_err(map_organizer_error)?
+    };
 
     Ok(json!({
       "content": [{"type": "text", "text": serde_json::to_string_pretty(&json!({
         "workspaceId": workspace_id.to_string(),
         "deletedFolderId": folder_id,
         "deletedIds": deleted_ids,
+      })).unwrap_or_default()}]
+    }))
+  })
+  .await
+}
+
+fn map_overview_auth_error(error: myoxus_application::auth::AuthError) -> (i32, String) {
+  match error {
+    myoxus_application::auth::AuthError::ActionForbidden => {
+      (-32003, "Forbidden: insufficient workspace permissions".to_string())
+    }
+    myoxus_application::auth::AuthError::NotFound(resource) => (-32004, format!("Not found: {resource}")),
+    myoxus_application::auth::AuthError::InvalidInput(msg) => (-32602, msg),
+    other => (-32002, other.to_string()),
+  }
+}
+
+fn overview_document_json(document: &myoxus_application::workspace_overview::OverviewDocument) -> Value {
+  json!({
+    "docId": document.doc_id.to_string(),
+    "externalId": document.reference.resource_id(),
+    "title": document.title,
+    "published": document.public_mode.is_some(),
+    "canEdit": document.can_edit,
+    "updatedAt": document.updated_at.to_rfc3339(),
+  })
+}
+
+pub(super) async fn folder_overview_get(
+  params: &Value,
+  auth: &McpAuthContext,
+  state: &McpToolState,
+) -> Result<Value, (i32, String)> {
+  if !auth.has_scope("read:docs") {
+    return Err((-32003, "Scope 'read:docs' required".to_string()));
+  }
+  let workspace_id = parse_uuid(params, "workspace_id")?;
+  let folder_id = parse_optional_string(params, "folder_id")?;
+  check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
+  assert_workspace_permission(state, auth.user_id, workspace_id, WorkspaceAction::Read).await?;
+
+  let lifecycle = state
+    .workspace_overview_lifecycle
+    .as_ref()
+    .ok_or_else(|| (-32002, "Workspace overview lifecycle service unavailable".to_string()))?;
+  let overview = lifecycle
+    .get_overview(auth.user_id, workspace_id, folder_id.as_deref())
+    .await
+    .map_err(map_overview_auth_error)?;
+
+  Ok(json!({
+    "content": [{"type": "text", "text": serde_json::to_string_pretty(&json!({
+      "workspaceId": workspace_id.to_string(),
+      "folderId": folder_id,
+      "hasOverview": overview.is_some(),
+      "overview": overview.as_ref().map(overview_document_json),
+    })).unwrap_or_default()}]
+  }))
+}
+
+pub(super) async fn folder_overview_create(
+  params: &Value,
+  auth: &McpAuthContext,
+  state: &McpToolState,
+) -> Result<Value, (i32, String)> {
+  if !auth.has_scope("write:docs") {
+    return Err((-32003, "Scope 'write:docs' required".to_string()));
+  }
+  let workspace_id = parse_uuid(params, "workspace_id")?;
+  let folder_id = parse_optional_string(params, "folder_id")?;
+  check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
+  let required_action = if folder_id.is_some() {
+    WorkspaceAction::OrganizeUpdate
+  } else {
+    WorkspaceAction::SettingsUpdate
+  };
+  assert_workspace_permission(state, auth.user_id, workspace_id, required_action).await?;
+
+  let lifecycle = state
+    .workspace_overview_lifecycle
+    .as_ref()
+    .ok_or_else(|| (-32002, "Workspace overview lifecycle service unavailable".to_string()))?;
+
+  optional_mcp_write("folder_overview_create", params, auth, state, async {
+    let (overview, overview_revision) = lifecycle
+      .create_overview_document(auth.user_id, workspace_id, folder_id.as_deref())
+      .await
+      .map_err(map_overview_auth_error)?;
+
+    Ok(json!({
+      "content": [{"type": "text", "text": serde_json::to_string_pretty(&json!({
+        "workspaceId": workspace_id.to_string(),
+        "folderId": folder_id,
+        "overview": overview_document_json(&overview),
+        "overviewRevision": overview_revision,
+      })).unwrap_or_default()}]
+    }))
+  })
+  .await
+}
+
+pub(super) async fn folder_overview_delete(
+  params: &Value,
+  auth: &McpAuthContext,
+  state: &McpToolState,
+) -> Result<Value, (i32, String)> {
+  if !auth.has_scope("write:docs") {
+    return Err((-32003, "Scope 'write:docs' required".to_string()));
+  }
+  let workspace_id = parse_uuid(params, "workspace_id")?;
+  let folder_id = parse_optional_string(params, "folder_id")?;
+  check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
+  let required_action = if folder_id.is_some() {
+    WorkspaceAction::OrganizeUpdate
+  } else {
+    WorkspaceAction::SettingsUpdate
+  };
+  assert_workspace_permission(state, auth.user_id, workspace_id, required_action).await?;
+
+  let lifecycle = state
+    .workspace_overview_lifecycle
+    .as_ref()
+    .ok_or_else(|| (-32002, "Workspace overview lifecycle service unavailable".to_string()))?;
+
+  optional_mcp_write("folder_overview_delete", params, auth, state, async {
+    let deleted = lifecycle
+      .delete_overview_document(auth.user_id, workspace_id, folder_id.as_deref())
+      .await
+      .map_err(map_overview_auth_error)?;
+
+    Ok(json!({
+      "content": [{"type": "text", "text": serde_json::to_string_pretty(&json!({
+        "workspaceId": workspace_id.to_string(),
+        "folderId": folder_id,
+        "deleted": true,
+        "deletedDocId": deleted.deleted_doc_id.to_string(),
+        "deletedExternalId": deleted.deleted_doc_external_id,
+        "overviewRevision": deleted.overview_revision,
       })).unwrap_or_default()}]
     }))
   })

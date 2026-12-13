@@ -33,6 +33,13 @@ impl PgDatabaseRepository {
         .ok_or(RepositoryError::NotFound("database row"))?
     };
     Self::lock_managed_admission(&mut tx, database_id).await?;
+    let workspace_id: WorkspaceId =
+      sqlx::query_scalar("SELECT workspace_id FROM workspace_databases WHERE id = $1 AND deleted_at IS NULL FOR SHARE")
+        .bind(database_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::map_sqlx_error)?
+        .ok_or(RepositoryError::NotFound("active database"))?;
     let _parent_policy = Self::prepare_task_graph_mutation(&mut tx, database_id).await?;
     // Lock the target rows in id order so concurrent reorders can't race
     // the batch.
@@ -106,6 +113,70 @@ impl PgDatabaseRepository {
     Self::cancel_rows_reminders(&mut tx, &scoped_row_ids).await?;
 
     Self::assert_database_workspace(&mut tx, database_id, precondition).await?;
+    let owned_docs: Vec<(Uuid, String)> = if scoped_row_ids.is_empty() {
+      Vec::new()
+    } else {
+      sqlx::query_as(
+        r#"
+          SELECT d.id, d.external_id
+          FROM workspace_database_rows r
+          JOIN docs d ON d.id = r.doc_id
+          WHERE r.id = ANY($1)
+            AND r.database_id = $2
+            AND r.owns_content_doc
+            AND d.workspace_id = $3
+            AND d.doc_kind = 'database_row'
+          ORDER BY d.id
+        "#,
+      )
+      .bind(&scoped_row_ids)
+      .bind(database_id)
+      .bind(workspace_id)
+      .fetch_all(&mut *tx)
+      .await
+      .map_err(Self::map_sqlx_error)?
+    };
+    if owned_docs.len() == 1 {
+      let (doc_id, external_id) = &owned_docs[0];
+      crate::doc::SqlxDocStore::sync_database_row_doc_trash_in_tx(
+        &mut tx,
+        workspace_id,
+        *doc_id,
+        external_id,
+        true,
+        Some(updated_by),
+      )
+      .await
+      .map_err(|error| RepositoryError::Storage(error.to_string()))?;
+    } else if owned_docs.len() > 1 {
+      let doc_ids: Vec<Uuid> = owned_docs.iter().map(|(id, _)| *id).collect();
+      sqlx::query(
+        r#"
+          UPDATE docs
+          SET deleted_at = COALESCE(deleted_at, now()),
+              public_mode = NULL,
+              updated_by = $2,
+              updated_at = now()
+          WHERE workspace_id = $3
+            AND id = ANY($1)
+            AND doc_kind = 'database_row'
+        "#,
+      )
+      .bind(&doc_ids)
+      .bind(updated_by)
+      .bind(workspace_id)
+      .execute(&mut *tx)
+      .await
+      .map_err(Self::map_sqlx_error)?;
+      crate::doc::SqlxDocStore::enqueue_root_meta_pages_trash_sync_outbox(
+        &mut tx,
+        workspace_id,
+        &doc_ids,
+        Some(updated_by),
+      )
+      .await
+      .map_err(|error| RepositoryError::Storage(error.to_string()))?;
+    }
     PgWorkspaceAutomationRepository::invalidate_document_review_tasks(&mut tx, row_ids).await?;
     tx.commit().await.map_err(Self::map_sqlx_error)?;
     let _ = updated;
@@ -149,6 +220,13 @@ impl PgDatabaseRepository {
         .ok_or(RepositoryError::NotFound("database row"))?
     };
     Self::lock_managed_admission(&mut tx, database_id).await?;
+    let workspace_id: WorkspaceId =
+      sqlx::query_scalar("SELECT workspace_id FROM workspace_databases WHERE id = $1 AND deleted_at IS NULL FOR SHARE")
+        .bind(database_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::map_sqlx_error)?
+        .ok_or(RepositoryError::NotFound("active database"))?;
     let parent_policy = Self::prepare_task_graph_mutation(&mut tx, database_id).await?;
     let locked = sqlx::query(
       r#"
@@ -223,6 +301,69 @@ impl PgDatabaseRepository {
       }
     }
     Self::assert_database_workspace(&mut tx, database_id, precondition).await?;
+    if !restored_ids.is_empty() {
+      let mut sorted_restored = restored_ids.iter().copied().collect::<Vec<_>>();
+      sorted_restored.sort_unstable();
+      let owned_docs: Vec<(Uuid, String)> = sqlx::query_as(
+        r#"
+          SELECT d.id, d.external_id
+          FROM workspace_database_rows r
+          JOIN docs d ON d.id = r.doc_id
+          WHERE r.id = ANY($1)
+            AND r.database_id = $2
+            AND r.owns_content_doc
+            AND d.workspace_id = $3
+            AND d.doc_kind = 'database_row'
+          ORDER BY d.id
+        "#,
+      )
+      .bind(&sorted_restored)
+      .bind(database_id)
+      .bind(workspace_id)
+      .fetch_all(&mut *tx)
+      .await
+      .map_err(Self::map_sqlx_error)?;
+      if owned_docs.len() == 1 {
+        let (doc_id, external_id) = &owned_docs[0];
+        crate::doc::SqlxDocStore::sync_database_row_doc_trash_in_tx(
+          &mut tx,
+          workspace_id,
+          *doc_id,
+          external_id,
+          false,
+          Some(updated_by),
+        )
+        .await
+        .map_err(|error| RepositoryError::Storage(error.to_string()))?;
+      } else if owned_docs.len() > 1 {
+        let doc_ids: Vec<Uuid> = owned_docs.iter().map(|(id, _)| *id).collect();
+        sqlx::query(
+          r#"
+            UPDATE docs
+            SET deleted_at = NULL,
+                updated_by = $2,
+                updated_at = now()
+            WHERE workspace_id = $3
+              AND id = ANY($1)
+              AND doc_kind = 'database_row'
+          "#,
+        )
+        .bind(&doc_ids)
+        .bind(updated_by)
+        .bind(workspace_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::map_sqlx_error)?;
+        crate::doc::SqlxDocStore::enqueue_root_meta_pages_trash_sync_outbox(
+          &mut tx,
+          workspace_id,
+          &doc_ids,
+          Some(updated_by),
+        )
+        .await
+        .map_err(|error| RepositoryError::Storage(error.to_string()))?;
+      }
+    }
     tx.commit().await.map_err(Self::map_sqlx_error)?;
 
     let mut outcomes = Vec::with_capacity(row_ids.len());
@@ -971,11 +1112,10 @@ impl PgDatabaseRepository {
     // `get_row`.
     let records = sqlx::query(
       r#"
-        SELECT r.id, r.database_id, r.doc_id, r.title, r.position,
+        SELECT r.id, r.database_id, r.doc_id, r.owns_content_doc, r.title, r.position,
                r.row_kind, r.created_by, r.updated_by, r.edit_revision, r.created_at, r.updated_at,
-               d.deleted_at AS deleted_at
+               r.deleted_at AS deleted_at
         FROM workspace_database_rows r
-        LEFT JOIN docs d ON d.id = r.doc_id
         WHERE r.database_id = $1 AND r.id = ANY($2)
         ORDER BY r.position ASC, r.id ASC
       "#,

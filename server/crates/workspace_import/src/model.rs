@@ -11,6 +11,7 @@ pub enum WorkspaceImportFormat {
   SqliteDocStorage,
   SnapshotZip,
   ObsidianZip,
+  OkfBundle,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -80,6 +81,10 @@ pub struct DecodedWorkspace {
   /// planning remains an Application responsibility.
   #[serde(default)]
   pub directories: Vec<String>,
+  /// Name of the single top-level wrapper directory stripped during archive
+  /// normalization, when all non-ignored archive entries lived under one root.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub unwrapped_root_dir: Option<String>,
   pub omitted_counts: DecodedOmittedObjectCounts,
   pub diagnostics: Vec<WorkspaceImportDiagnostic>,
 }

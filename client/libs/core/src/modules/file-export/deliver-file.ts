@@ -9,6 +9,16 @@ export const DOCX_MIME =
 export const ODT_MIME = "application/vnd.oasis.opendocument.text";
 export const PPTX_MIME =
   "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+export const XLSX_MIME =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export const ZIP_MIME = "application/zip";
+const packageMime = {
+  docx: DOCX_MIME,
+  odt: ODT_MIME,
+  pptx: PPTX_MIME,
+  xlsx: XLSX_MIME,
+  zip: ZIP_MIME,
+} satisfies Record<Exclude<ExportFileFormat, "pdf">, string>;
 export type FileDeliveryOutcome = "saved" | "provided" | "cancelled";
 
 export class NativeFileExportUnavailable extends Error {}
@@ -56,7 +66,7 @@ export async function fetchExportBlob(
 
 /** Browser delivery acknowledges provision of the download, not a disk write.
  * Main reports saved only after its atomic publication. PDF keeps its deployed
- * savePdf operation; DOCX, ODT, and PPTX must never be sent to an older client's PDF handler. */
+ * savePdf operation; package formats must never be sent to an older client's PDF handler. */
 export async function deliverExportBlob(
   blob: Blob,
   filename: string,
@@ -64,11 +74,9 @@ export async function deliverExportBlob(
   beforeNativeSave?: () => void,
 ): Promise<FileDeliveryOutcome> {
   let bytes: ArrayBuffer | undefined;
-  if (format === "docx" || format === "odt" || format === "pptx") {
-    const expectedMime =
-      format === "pptx" ? PPTX_MIME : format === "odt" ? ODT_MIME : DOCX_MIME;
-    const label =
-      format === "pptx" ? "PPTX" : format === "odt" ? "ODT" : "DOCX";
+  if (format !== "pdf") {
+    const expectedMime = packageMime[format];
+    const label = format.toUpperCase();
     if (blob.type.split(";", 1)[0].trim().toLowerCase() !== expectedMime) {
       throw new Error(`Invalid ${label} download MIME type`);
     }

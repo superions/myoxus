@@ -53,11 +53,11 @@ pub async fn enrich_search_page(
   workspace_id: Uuid,
   hits: &[(SearchDocument, String)],
   docs: &DocService,
-  metadata: &dyn crate::mcp::McpDocumentOperations,
+  metadata: &dyn crate::document_metadata::DocumentMetadataProjectionReader,
   tags: Option<&crate::workspace_tags::WorkspaceTagService>,
 ) -> AuthResult<Vec<SearchKnowledgeMetadata>> {
   use myoxus_domain::document_key::DocumentKey;
-  use serde_json::{Map, Value};
+  use serde_json::Value;
   use std::collections::{HashMap, HashSet};
   if hits.len() > 50 {
     return Err(AuthError::InvalidInput(
@@ -110,11 +110,9 @@ pub async fn enrich_search_page(
       .ok()
       .and_then(|rows| rows.get(&hit.doc_id))
       .filter(|doc| doc.workspace_id == Some(workspace_id) && !doc.blocked && doc.deleted_at.is_none());
-    let empty = Map::new();
     let properties = current
-      .and_then(|doc| doc.meta.pointer("/obsidian/properties"))
-      .and_then(Value::as_object)
-      .unwrap_or(&empty);
+      .map(|doc| crate::doc::custom_properties::read_imported_okf_declarations(&doc.meta))
+      .unwrap_or_default();
     if let Some(doc) = current {
       value.document_updated_at = Some(doc.updated_at);
     } else {
@@ -124,7 +122,7 @@ pub async fn enrich_search_page(
     match metadata.projection(hit.doc_id, workspace_id).await {
       Ok(projection) => {
         if current.is_some() {
-          value.okf_type = Some(crate::document_metadata::okf::projected_type(&projection, properties));
+          value.okf_type = Some(crate::document_metadata::okf::projected_type(&projection, &properties));
         }
         value.metadata_updated_at = projection.metadata_updated_at;
       }
@@ -397,6 +395,15 @@ pub trait SearchStore: Send + Sync {
   async fn pending_blob_usage(&self, workspace: Uuid, doc: Uuid) -> AuthResult<Option<i64>>;
   async fn claim_blob_usage_batch(&self, limit: i64) -> AuthResult<Vec<(Uuid, Uuid, i64)>>;
   async fn finish_blob_usage(&self, workspace: Uuid, doc: Uuid, generation: i64, keys: Vec<String>) -> AuthResult<()>;
+  /// Return bounded extracted search text stored on completed workspace blobs
+  /// referenced by `document_blob_usage` for `(workspace_id, doc_id)`.
+  async fn list_document_blob_extracted_search_text(
+    &self,
+    _workspace_id: Uuid,
+    _doc_id: Uuid,
+  ) -> AuthResult<Vec<String>> {
+    Ok(Vec::new())
+  }
   /// Fetch the current search index entry for a document.
   async fn get_search_doc(&self, workspace_id: Uuid, doc_id: Uuid) -> AuthResult<Option<SearchDocument>>;
   /// Fetch indexed projections for one bounded, already-authorized ID set.
@@ -710,7 +717,21 @@ impl SearchIndexerService {
           source.doc_id
         ))
       })?;
-    Ok((projected.title, projected.plain_text, has_fields, current.revision))
+    let mut plain_text = projected.plain_text;
+    let blob_texts = self
+      .store
+      .list_document_blob_extracted_search_text(source.workspace_id, source.doc_id)
+      .await?;
+    for blob_text in blob_texts {
+      let trimmed = blob_text.trim();
+      if !trimmed.is_empty() {
+        if !plain_text.is_empty() {
+          plain_text.push('\n');
+        }
+        plain_text.push_str(trimmed);
+      }
+    }
+    Ok((projected.title, plain_text, has_fields, current.revision))
   }
 
   async fn project_blob_usage(&self, workspace: Uuid, doc: Uuid, generation: i64, payload: &[u8]) -> AuthResult<()> {
@@ -960,8 +981,10 @@ impl SearchIndexerService {
             if meta.workspace_id != Some(workspace_id)
               || meta.blocked
               || meta.is_workspace_root
-              || meta.external_id.starts_with("db$")
-              || meta.external_id.starts_with("userdata$")
+              || !matches!(
+                meta.doc_kind,
+                myoxus_domain::entities::DocKind::Content | myoxus_domain::entities::DocKind::DatabaseRow
+              )
             {
               let removed = self.store.delete_search_doc_if_inactive(workspace_id, doc_id).await?;
               debug!(

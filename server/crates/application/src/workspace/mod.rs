@@ -272,7 +272,6 @@ pub struct WorkspaceSettingsService {
   invalidation: Arc<dyn WorkspaceSettingsInvalidation>,
   public_repository: Arc<dyn PublicRepository>,
   documents: crate::doc::DocService,
-  metadata: Option<crate::document_metadata_policy::DocumentMetadataPolicyService>,
 }
 
 impl WorkspaceSettingsService {
@@ -282,7 +281,6 @@ impl WorkspaceSettingsService {
     invalidation: Arc<dyn WorkspaceSettingsInvalidation>,
     public_repository: Arc<dyn PublicRepository>,
     documents: crate::doc::DocService,
-    metadata: Option<crate::document_metadata_policy::DocumentMetadataPolicyService>,
   ) -> Self {
     Self {
       workspace,
@@ -290,7 +288,6 @@ impl WorkspaceSettingsService {
       invalidation,
       public_repository,
       documents,
-      metadata,
     }
   }
 

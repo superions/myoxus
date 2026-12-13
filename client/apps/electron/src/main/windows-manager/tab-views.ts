@@ -43,7 +43,7 @@ import {
 } from "../shared-state-schema";
 import { globalStateStorage } from "../shared-storage/storage";
 import { buildWebPreferences } from "../web-preferences";
-import { getMainWindow, MainWindowManager } from "./main-window";
+import { MainWindowManager } from "./main-window";
 
 const TabViewsMetaState = {
   $: globalStateStorage.watch<TabViewsMetaSchema>(TabViewsMetaKey).pipe(
@@ -357,37 +357,52 @@ export class WebContentViewsManager {
   };
 
   closeTab = async (id?: string) => {
+    await this.closeOne(id);
+  };
+
+  /** Snapshot candidates only. Admission may reveal a different renderer and
+   * the user may pin or move tabs while answering an unsaved-changes prompt. */
+  closeOtherTabs = async (keep: string) => {
+    const candidates = this.tabViewsMeta.workbenches
+      .filter((tab) => tab.id !== keep && !tab.pinned)
+      .map((tab) => tab.id);
+    for (const id of candidates) {
+      if (!(await this.closeOne(id, keep))) return;
+    }
+  };
+
+  private async closeOne(id?: string, keep?: string): Promise<boolean> {
     if (!id && !this.activeWorkbenchMeta?.pinned) {
       id = this.activeWorkbenchId;
     }
 
-    if (!id) {
-      return;
-    }
-
-    let index = this.tabViewsMeta.workbenches.findIndex((w) => w.id === id);
-    if (index === -1 || this.tabViewsMeta.workbenches.length === 1) {
-      return;
-    }
-    const sender = this.tabViewsMap.get(id)?.webContents;
-    if (sender && !(await rendererCloseAdmission.request(sender.id))) return;
-    // The decision can outlive another tab close/reorder; never apply the old
-    // index or remove a replacement tab after the captured target disappears.
-    index = this.tabViewsMeta.workbenches.findIndex((w) => w.id === id);
-    if (index === -1 || this.tabViewsMeta.workbenches.length === 1) return;
+    if (!id) return false;
+    const eligible = () => {
+      const tabs = this.tabViewsMeta.workbenches;
+      const target = tabs.find((tab) => tab.id === id);
+      return (
+        tabs.length > 1 &&
+        target &&
+        (!keep || (!target.pinned && tabs.some((tab) => tab.id === keep)))
+      );
+    };
+    if (!eligible()) return true;
+    const view = this.tabViewsMap.get(id);
+    if (view && !(await rendererCloseAdmission.request(view.webContents.id)))
+      return false;
+    if (!eligible() || this.tabViewsMap.get(id) !== view) return true;
+    const index = this.tabViewsMeta.workbenches.findIndex((w) => w.id === id);
     const targetWorkbench = this.tabViewsMeta.workbenches[index];
     const workbenches = this.tabViewsMeta.workbenches.toSpliced(index, 1);
     // if the active view is closed, switch to the next view (index unchanged)
     // if the new index is out of bound, switch to the last view
-    let activeWorkbenchKey = this.activeWorkbenchId;
+    let activeWorkbenchKey = keep ?? this.activeWorkbenchId;
 
     if (id === activeWorkbenchKey) {
       activeWorkbenchKey = workbenches[index]?.id ?? workbenches.at(-1)?.id;
     }
 
-    if (!activeWorkbenchKey) {
-      return;
-    }
+    if (!activeWorkbenchKey) return false;
 
     this.showTab(activeWorkbenchKey).catch((error) => logger.error(error));
 
@@ -404,7 +419,7 @@ export class WebContentViewsManager {
     this.closedWorkbenches.push(targetWorkbench);
 
     setTimeout(() => {
-      const view = this.tabViewsMap.get(id);
+      if (this.tabViewsMap.get(id) !== view) return;
       this.tabViewsMap.delete(id);
 
       if (this.mainWindow && view) {
@@ -416,7 +431,8 @@ export class WebContentViewsManager {
     }, 500); // delay a bit to get rid of the flicker
 
     onTabClose(id);
-  };
+    return true;
+  }
 
   undoCloseTab = async () => {
     if (this.closedWorkbenches.length === 0) {
@@ -445,7 +461,10 @@ export class WebContentViewsManager {
           }
         : undefined,
     };
-    option.pinned ??= false;
+    // An explicit drop adopts its target group just like a moved tab.
+    option.pinned ??=
+      this.tabViewsMeta.workbenches.find((w) => w.id === option.target)
+        ?.pinned ?? false;
 
     const workbenches = this.tabViewsMeta.workbenches;
     const newKey = this.generateViewId("app");
@@ -670,6 +689,8 @@ export class WebContentViewsManager {
       // visible so background chrome cannot swallow foreground controls.
       const displayedView =
         activeView && isViewReady(activeView) ? activeView : this.shellView;
+      const switching = displayedView && !displayedView.getVisible();
+      if (displayedView) this.resizeView(displayedView);
       for (const view of this.tabViewsMap.values()) {
         view.setVisible(view === displayedView);
       }
@@ -713,7 +734,9 @@ export class WebContentViewsManager {
         this.mainWindow?.contentView.addChildView(view, idx);
       });
 
-      handleWebContentsResize(activeView?.webContents).catch((err) =>
+      if (switching && this.mainWindow.isFocused())
+        displayedView.webContents.focus();
+      handleWebContentsResize(displayedView?.webContents).catch((err) =>
         logger.error(err),
       );
     }
@@ -728,8 +751,19 @@ export class WebContentViewsManager {
     disposables.push(
       windowReadyToShow$.subscribe((w) => {
         handleWebContentsResize().catch((err) => logger.error(err));
-        const screenSizeChangeEvents = ["resize", "maximize", "unmaximize"];
+        const screenSizeChangeEvents = [
+          "resize",
+          "maximize",
+          "unmaximize",
+          "enter-full-screen",
+          "leave-full-screen",
+          "restore",
+          "show",
+        ];
+        let settle: ReturnType<typeof setTimeout> | undefined;
         const onResize = () => {
+          if (w.isDestroyed() || w !== this.mainWindow) return;
+          handleWebContentsResize().catch((err) => logger.error(err));
           if (this.activeWorkbenchView) {
             this.resizeView(this.activeWorkbenchView);
           }
@@ -737,14 +771,19 @@ export class WebContentViewsManager {
             this.resizeView(this.shellView);
           }
         };
-        screenSizeChangeEvents.forEach((event) => {
-          w.on(event as any, () => {
-            onResize();
-            // sometimes the resize event is too fast, the view is not ready for the new size (esp. on linux)
-            setTimeout(() => {
-              onResize();
-            }, 100);
-          });
+        const refresh = () => {
+          onResize();
+          // Linux decorations may settle after the initial resize event.
+          clearTimeout(settle);
+          settle = setTimeout(onResize, 100);
+        };
+        screenSizeChangeEvents.forEach((event) => w.on(event as any, refresh));
+        // A native menu can change the client area without resizing the frame.
+        const content = w.contentView;
+        content.on("bounds-changed", refresh);
+        w.once("closed", () => {
+          clearTimeout(settle);
+          content.off("bounds-changed", refresh);
         });
 
         // add shell view
@@ -770,6 +809,7 @@ export class WebContentViewsManager {
     const focusActiveView = () => {
       if (
         !this.activeWorkbenchView ||
+        !this.activeWorkbenchView.getVisible() ||
         this.activeWorkbenchView.webContents.isFocused() ||
         this.activeWorkbenchView.webContents.isDevToolsFocused()
       ) {
@@ -811,7 +851,7 @@ export class WebContentViewsManager {
 
   resizeView = (view: View) => {
     // app view will take full w/h of the main window
-    const bounds = this.mainWindow?.getContentBounds();
+    const bounds = this.mainWindow?.contentView.getBounds();
     if (!bounds || bounds.width <= 0 || bounds.height <= 0) return;
     view.setBounds({ x: 0, y: 0, width: bounds.width, height: bounds.height });
   };
@@ -922,7 +962,8 @@ export class WebContentViewsManager {
       view.webContents.on("focus", () => {
         globalThis.setTimeout(() => {
           // when shell is focused, focus the active app view instead (to make sure global keybindings work)
-          this.activeWorkbenchView?.webContents.focus();
+          if (this.activeWorkbenchView?.getVisible())
+            this.activeWorkbenchView.webContents.focus();
         });
       });
 
@@ -998,12 +1039,19 @@ export class WebContentViewsManager {
 // there is no proper way to listen to webContents resize event
 // we will rely on window.resize event in renderer instead
 export async function handleWebContentsResize(webContents?: WebContents) {
-  // right now when window is resized, we will relocate the traffic light positions
-  if (isMacOS()) {
-    const window = await getMainWindow();
-    const factor = webContents?.getZoomFactor() || 1;
-    window?.setWindowButtonPosition({ x: 14 * factor, y: 14 * factor - 2 });
-  }
+  if (!isMacOS()) return;
+  const manager = WebContentViewsManager.instance;
+  const window = manager.mainWindow;
+  if (!window || window.isDestroyed() || window.isFullScreen()) return;
+  const view = manager.activeWorkbenchView?.getVisible()
+    ? manager.activeWorkbenchView
+    : manager.shellView;
+  if (webContents && view?.webContents !== webContents) return;
+  const zoom = view?.webContents.getZoomFactor() ?? 1;
+  window.setWindowButtonPosition({
+    x: Math.round(14 * zoom),
+    y: Math.max(0, Math.round(20 * zoom) - 8),
+  });
 }
 
 export function onTabViewsMetaChanged(
@@ -1150,8 +1198,9 @@ export const activateView = WebContentViewsManager.instance.activateView;
 export const moveTab = WebContentViewsManager.instance.moveTab;
 export const openInSplitView = WebContentViewsManager.instance.openInSplitView;
 
-export const reloadView = async () => {
-  const id = WebContentViewsManager.instance.activeWorkbenchId;
+export const reloadView = async (
+  id = WebContentViewsManager.instance.activeWorkbenchId,
+) => {
   if (id) {
     await WebContentViewsManager.instance.loadTab(id);
   }

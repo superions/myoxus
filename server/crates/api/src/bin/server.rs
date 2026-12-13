@@ -262,6 +262,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   if std::env::args().nth(1).as_deref() == Some(myoxus_api::copilot_context_parser::PARSE_ARGUMENT) {
     return myoxus_api::copilot_context_parser::parse_child();
   }
+  if std::env::args().nth(1).as_deref() == Some(myoxus_api::copilot_context_parser::SEARCH_TEXT_PARSE_ARGUMENT) {
+    return myoxus_api::copilot_context_parser::parse_search_text_child();
+  }
   myoxus_infrastructure::tls::initialize_crypto_provider();
   let mut config = AppConfig::load()?;
   let additional_ca = myoxus_api::config::load_global_ca_bundle(&config)?;
@@ -342,6 +345,18 @@ async fn run(
     Box::new(e) as Box<dyn std::error::Error>
   })?;
   info!("database migrations applied successfully");
+
+  // Run synchronous, idempotent Stage-2 doc_kind/overview/database_row cutover
+  // under a global PostgreSQL advisory lock before startup checks, workers, or
+  // HTTP/WS ingress begin.
+  info!("running synchronous doc_kind Stage-2 cutover");
+  myoxus_infrastructure::doc_kind_cutover::run_stage2_cutover(&pool)
+    .await
+    .map_err(|e| {
+      error!(error = %e, "doc_kind Stage-2 cutover failed");
+      Box::new(e) as Box<dyn std::error::Error>
+    })?;
+  info!("doc_kind Stage-2 cutover verified complete");
   let reminder_roots = myoxus_infrastructure::scheduling::reminders::initialize(&pool).await?;
   info!(reminder_roots, "Calendar reminder timing initialized before workers");
 
@@ -1514,21 +1529,36 @@ async fn run(
     .with_task_recurrence_service(task_recurrence)
     .with_assistant_packages(assistant_packages);
 
-  let workspace_import_repository: Arc<dyn myoxus_application::workspace_import::WorkspaceImportRepository> =
-    Arc::new(myoxus_infrastructure::workspace_import::PgWorkspaceImportRepository::new(pool.clone()));
+  let workspace_import_repository: Arc<dyn myoxus_application::workspace_import::WorkspaceImportRepository> = Arc::new(
+    myoxus_infrastructure::workspace_import::PgWorkspaceImportRepository::new(pool.clone())
+      .with_quota_config(default_ws_quota_mb),
+  );
   let workspace_export_service = Arc::new(myoxus_application::workspace_export::ObsidianVaultExportService::new(
     state.permission_service(),
     workspace_store.clone(),
     state.doc().clone(),
     Arc::new(document_metadata_service.clone()),
-    workspace_tag_repo,
+    workspace_tag_repo.clone(),
     state.blob_service(),
     Arc::new(myoxus_infrastructure::workspace_import::PgWorkspaceImportRepository::new(pool.clone())),
   ));
+  let okf_bundle_export_service = Arc::new(
+    myoxus_application::workspace_export::OkfBundleExportService::new(
+      state.permission_service(),
+      workspace_store.clone(),
+      state.doc().clone(),
+      Arc::new(document_metadata_service.clone()),
+      workspace_tag_repo,
+      state.blob_service(),
+      Arc::new(myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(pool.clone())),
+    )
+    .with_version_repo(document_version_repo.clone())
+    .with_auth_store(Arc::new(SqlxAuthStore::from_pool(pool.clone()))),
+  );
   let workspace_import_policy: Arc<dyn myoxus_application::workspace_import::WorkspaceImportPolicyProvider> = Arc::new(
     myoxus_api::workspace_import::ApiWorkspaceImportPolicyProvider::new(config.clone(), state.config_overrides.clone()),
   );
-  let workspace_import_service = Arc::new(myoxus_application::workspace_import::WorkspaceImportService::new(
+  let mut workspace_import_service_inner = myoxus_application::workspace_import::WorkspaceImportService::new(
     workspace_import_repository,
     state.storage().clone(),
     state.blob_service(),
@@ -1537,7 +1567,16 @@ async fn run(
     database_services.import_export.clone(),
     redis_queue_adapter.clone(),
     workspace_import_policy,
-  ));
+  )
+  .with_permissions(state.permission_service())
+  .with_quota_invalidator(Arc::new(myoxus_infrastructure::quota_cache::QuotaCache::new(
+    state.redis_port(),
+    &state.config.redis.namespace,
+  )));
+  if let Some(tag_service) = state.workspace_tag_service() {
+    workspace_import_service_inner = workspace_import_service_inner.with_tags(tag_service);
+  }
+  let workspace_import_service = Arc::new(workspace_import_service_inner);
   workspace_import_service.set_metrics_service(state.metrics_arc());
 
   let state = state
@@ -1557,6 +1596,7 @@ async fn run(
     .with_workspace_automation_service(workspace_automation_service.clone())
     .with_workspace_import_service(workspace_import_service.clone())
     .with_workspace_export_service(workspace_export_service)
+    .with_okf_bundle_export_service(okf_bundle_export_service)
     .with_document_metadata_service(document_metadata_service);
 
   // Capture the fully wired field owners without an indexer self-reference.
@@ -1664,9 +1704,21 @@ async fn run(
     poll_timeout_seconds: config.job.worker.poll_timeout_seconds,
     ..RuntimeConfig::default()
   };
+  struct PgDocKindCutoverGuard(sqlx::PgPool);
+
+  #[async_trait::async_trait]
+  impl myoxus_worker::SchedulerCutoverGuard for PgDocKindCutoverGuard {
+    async fn verify_cutover_ready(&self) -> Result<(), String> {
+      myoxus_infrastructure::doc_kind_cutover::assert_stage2_cutover_complete(&self.0)
+        .await
+        .map_err(|error| error.to_string())
+    }
+  }
+
   let mut redis_worker_runtime =
     WorkerRuntime::new(redis_worker_queue.clone(), global_runtime_config, shutdown_rx.clone())
-      .with_config_watch(job_config_rx);
+      .with_config_watch(job_config_rx)
+      .with_cutover_guard(Arc::new(PgDocKindCutoverGuard(pool.clone())));
 
   // Notification queue: processes sendInvitation, sendComment, sendMail, etc.
   let notification_service_for_worker = Arc::new(state.notification().clone());
@@ -1689,10 +1741,11 @@ async fn run(
     },
   );
 
-  // Doc queue: mergePendingDocUpdates, findEmptySummaryDocs, etc.
+  // Doc queue: mergePendingDocUpdates, findEmptySummaryDocs, reconcileWorkspaceOverviews, etc.
   let doc_service_for_worker = state.doc().clone();
   redis_worker_runtime.register(
     DocQueueHandler {
+      pool: pool.clone(),
       doc_service: Arc::new(doc_service_for_worker),
       queue: redis_worker_queue.clone(),
       edit_capture_service: document_edit_capture_service.clone(),
@@ -2301,7 +2354,12 @@ async fn run(
   info!(count, "shared registered-worker schedules initialized");
 
   // No queue worker, delayed promotion or shared admission starts before the
-  // stopped-owner transfer and full registration have completed under one lock.
+  // stopped-owner transfer, Stage-2 cutover verification, and full registration
+  // have completed under one lock.
+  redis_worker_runtime
+    .verify_cutover_ready()
+    .await
+    .map_err(|reason| std::io::Error::other(format!("worker Stage-2 cutover guard failed: {reason}")))?;
   workspace_automation_runtime.start().await?;
   let mut redis_worker_handles = redis_worker_runtime.spawn();
   let mut automation_shutdown = shutdown_rx.clone();

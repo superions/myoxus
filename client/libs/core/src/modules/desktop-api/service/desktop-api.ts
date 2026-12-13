@@ -1,8 +1,8 @@
 import { I18n } from "@myoxus/i18n";
-import { OnEvent, Service } from "@myoxus/infra";
+import { LiveData, OnEvent, Service } from "@myoxus/infra";
 import { notify } from "@myoxus/ui-facade";
 import type { To } from "react-router";
-import { debounce } from "lodash-es";
+import { Observable } from "rxjs";
 
 import { ApplicationStarted } from "../../lifecycle";
 import {
@@ -11,6 +11,30 @@ import {
   ServersService,
 } from "../../server";
 import type { DesktopApi } from "../entities/desktop-api";
+
+/** Subscribe before requesting the snapshot. An event always supersedes a
+ * pending read, including when a restored view mounts late. */
+function windowFlag(
+  listen: (publish: (value: boolean) => void) => () => void,
+  read: () => Promise<boolean | undefined>,
+) {
+  return LiveData.from(
+    new Observable<boolean>((subscriber) => {
+      let observed = false;
+      const unsubscribe = listen((value) => {
+        observed = true;
+        subscriber.next(value);
+      });
+      read()
+        .then((value) => {
+          if (!observed && value !== undefined) subscriber.next(value);
+        })
+        .catch(console.error);
+      return unsubscribe;
+    }),
+    false,
+  );
+}
 
 @OnEvent(ApplicationStarted, (e) => e.setupStartListener)
 export class DesktopApiService extends Service {
@@ -61,60 +85,55 @@ export class DesktopApiService extends Service {
     this.setupAuthRequestEvent();
   }
 
+  readonly maximized$ = windowFlag(
+    (publish) => this.events.ui.onMaximized(publish),
+    () => this.handler.ui.isMaximized(),
+  );
+  readonly fullscreen$ = windowFlag(
+    (publish) => this.events.ui.onFullScreen(publish),
+    () => this.handler.ui.isFullScreen(),
+  );
+  readonly activeTab$ = windowFlag(
+    (publish) =>
+      this.events.ui.onActiveTabChanged((id) =>
+        publish(id === this.appInfo.viewId),
+      ),
+    () => this.handler.ui.isActiveTab(),
+  );
+
   private setupCommonUIEvents() {
     if (this.api.appInfo.windowName !== "main") {
       return;
     }
 
-    const handleMaximized = (maximized: boolean | undefined) => {
-      document.documentElement.dataset.maximized = String(maximized);
+    const { dataset } = document.documentElement;
+    const maximized = this.maximized$.subscribe((value) => {
+      dataset.maximized = String(value);
+    });
+    const fullscreen = this.fullscreen$.subscribe((value) => {
+      dataset.fullscreen = String(value);
+    });
+    this.disposables.push(
+      () => maximized.unsubscribe(),
+      () => fullscreen.unsubscribe(),
+    );
+    if (!this.appInfo.viewId) return;
+    const active = this.activeTab$.subscribe((value) => {
+      dataset.active = String(value);
+    });
+    this.disposables.push(() => active.unsubscribe());
+    const dragStart = () => {
+      dataset.dragging = "true";
     };
-    const handleFullscreen = (fullscreen: boolean | undefined) => {
-      document.documentElement.dataset.fullscreen = String(fullscreen);
+    const dragEnd = () => {
+      dataset.dragging = "false";
     };
-    this.api.handler.ui
-      .isMaximized()
-      .then(handleMaximized)
-      .catch(console.error);
-    this.api.handler.ui
-      .isFullScreen()
-      .then(handleFullscreen)
-      .catch(console.error);
-
-    this.api.events.ui.onMaximized(handleMaximized);
-    this.api.events.ui.onFullScreen(handleFullscreen);
-
-    const tabId = this.api.appInfo.viewId;
-
-    if (tabId) {
-      let isActive = false;
-      const handleActiveTabChange = (active: boolean) => {
-        isActive = active;
-        document.documentElement.dataset.active = String(active);
-      };
-      this.api.handler.ui
-        .isActiveTab()
-        .then((active) => {
-          handleActiveTabChange(active);
-          this.api.events.ui.onActiveTabChanged((id) => {
-            handleActiveTabChange(id === tabId);
-          });
-        })
-        .catch(console.error);
-
-      const handleResize = debounce(() => {
-        if (isActive) {
-          this.api.handler.ui.handleWindowResize().catch(console.error);
-        }
-      }, 50);
-      window.addEventListener("resize", handleResize);
-      window.addEventListener("dragstart", () => {
-        document.documentElement.dataset.dragging = "true";
-      });
-      window.addEventListener("dragend", () => {
-        document.documentElement.dataset.dragging = "false";
-      });
-    }
+    window.addEventListener("dragstart", dragStart);
+    window.addEventListener("dragend", dragEnd);
+    this.disposables.push(() => {
+      window.removeEventListener("dragstart", dragStart);
+      window.removeEventListener("dragend", dragEnd);
+    });
   }
 
   private setupAuthRequestEvent() {

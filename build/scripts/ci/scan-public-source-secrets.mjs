@@ -43,7 +43,7 @@ const SECRET_PATTERNS = [
     // @postgres:5432" (bare service name, no dot) do not match. Real secrets
     // pointing at an actual external host still trigger a manual review.
     name: "url-embedded-credential",
-    re: /\b[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^\s"'/:@]+):([^\s"'/@]+)@([a-zA-Z0-9.-]*\.[a-zA-Z]{2,})(?::\d+)?\b/,
+    re: /\b[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^\s"'/:@]+):([^\s"'/@]+)@([a-zA-Z0-9.-]*\.[a-zA-Z]{2,})(?::\d+)?\b/g,
   },
 ];
 
@@ -104,14 +104,17 @@ function isReviewedFixture(patternName, relativePath) {
 export function scanSecretContent(relativePath, content) {
   const findings = [];
   for (const pattern of SECRET_PATTERNS) {
-    const match = pattern.re.exec(content);
-    if (!match) continue;
-    if (
-      pattern.name === "url-embedded-credential" &&
-      isPlaceholderCredential(match[1], match[2], match[3])
-    )
-      continue;
     if (isReviewedFixture(pattern.name, relativePath)) continue;
+    if (pattern.name === "url-embedded-credential") {
+      let suspect = false;
+      for (const [, user, password, host] of content.matchAll(pattern.re)) {
+        if (!isPlaceholderCredential(user, password, host)) {
+          suspect = true;
+          break;
+        }
+      }
+      if (!suspect) continue;
+    } else if (!pattern.re.test(content)) continue;
     findings.push(`possible ${pattern.name} in ${relativePath}`);
   }
   return findings;
@@ -252,7 +255,10 @@ function assertSelfTest() {
     // self-detection reason as the private-key fixture above.
     writeFileSync(
       join(dir, "notes.md"),
-      "connect to postgres://svc_deploy:Xk29fQzL8m" + "@db.internal:5432/app\n",
+      "https://alice:super-secret" +
+        "@git.example.org/repo.git\n" +
+        "connect to postgres://svc_deploy:Xk29fQzL8m" +
+        "@db.internal:5432/app\n",
     );
     const urlFindings = scanForSecrets(dir);
     if (!urlFindings.some((f) => f.includes("url-embedded-credential"))) {
@@ -265,7 +271,9 @@ function assertSelfTest() {
     // Positive: placeholder test-fixture credentials must not be flagged.
     writeFileSync(
       join(dir, "fixture.spec.ts"),
-      'normalizeClientUpdateEndpoint("https://user:secret@example.com")\n',
+      'normalizeClientUpdateEndpoint("https://user:secret@example.com")\n' +
+        "https://alice:super-secret" +
+        "@git.example.org/repo.git\n",
     );
     const placeholderFindings = scanForSecrets(dir);
     if (

@@ -1,5 +1,5 @@
 import { app, nativeImage, nativeTheme, Notification } from "electron";
-import { map, shareReplay } from "rxjs";
+import { filter, firstValueFrom, map, shareReplay, timeout } from "rxjs";
 
 import { isMacOS } from "../../shared/utils";
 import { writePngToClipboard } from "../clipboard";
@@ -25,7 +25,8 @@ import {
   getTabViewsMeta,
   getWorkbenchMeta,
   handleWebContentsResize,
-  initAndShowMainWindow,
+  MainWindowManager,
+  markOnboardingReady,
   isActiveTab,
   moveTab,
   pingAppLayoutReady,
@@ -56,6 +57,33 @@ const TraySettingsState = {
   },
 };
 
+let openingMain: Promise<void> | undefined;
+
+async function openMainApp(sender: Electron.WebContents) {
+  const onboarding = await getOnboardingWindow();
+  const completing = onboarding?.webContents === sender;
+  const window = await MainWindowManager.instance.ensureMainWindow();
+  if (completing) {
+    // Keep the tour interactive on failure. A popup opening Myoxus cannot
+    // complete the tour on another window's behalf.
+    const tabs = WebContentViewsManager.instance;
+    await firstValueFrom(
+      tabs.appTabsUIReady$.pipe(
+        filter(
+          (ready) =>
+            !!tabs.activeWorkbenchId && ready.has(tabs.activeWorkbenchId),
+        ),
+        timeout(30000),
+      ),
+    );
+    await completeOnboarding(globalStateStorage);
+  }
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+  if (completing) onboarding.destroy();
+}
+
 export const uiHandlers = {
   invalidateBranding: async (event) => {
     // Main resolves the source tab; renderers cannot invalidate another server.
@@ -76,8 +104,13 @@ export const uiHandlers = {
     const window = await getMainWindow();
     return window?.isFullScreen();
   },
-  handleThemeChange: async (_, theme: (typeof nativeTheme)["themeSource"]) => {
-    nativeTheme.themeSource = theme;
+  handleThemeChange: async (
+    event,
+    theme: (typeof nativeTheme)["themeSource"],
+  ) => {
+    // An IPC write can arrive after the sending tab lost activation.
+    if (isActiveTab(event.sender) && nativeTheme.themeSource !== theme)
+      nativeTheme.themeSource = theme;
   },
   handleMinimizeApp: async () => {
     const window = await getMainWindow();
@@ -126,13 +159,11 @@ export const uiHandlers = {
   getChallengeResponse: async (_, challenge: string) => {
     return getChallengeResponse(challenge);
   },
-  handleOpenMainApp: async () => {
-    await completeOnboarding(globalStateStorage);
-    const onboarding = await getOnboardingWindow();
-    onboarding?.hide();
-    await initAndShowMainWindow();
-    // Destroy only after the durable state and main window are ready.
-    onboarding?.destroy();
+  handleOpenMainApp: (event) => {
+    openingMain ??= openMainApp(event.sender).finally(() => {
+      openingMain = undefined;
+    });
+    return openingMain;
   },
   getBookmarkDataByLink: (_, link: string) => getBookmarkDataByLink(link),
   openExternal(_, url: string) {
@@ -231,6 +262,7 @@ export const uiHandlers = {
     }
   },
   pingAppLayoutReady: async (e, ready = true) => {
+    if (ready && markOnboardingReady(e.sender)) return;
     pingAppLayoutReady(e.sender, ready);
   },
   showDevTools: async (_, ...args: Parameters<typeof showDevTools>) => {

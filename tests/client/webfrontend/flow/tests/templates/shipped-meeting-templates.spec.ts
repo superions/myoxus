@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { expect, request as requestFactory, test } from "@playwright/test";
+import {
+  expect,
+  type Page,
+  request as requestFactory,
+  test,
+} from "@playwright/test";
 
 import {
   ensureAdminUser,
@@ -46,6 +51,19 @@ type CatalogEntry = {
   status: string;
 };
 
+async function clickTemplatesSidebarLink(page: Page, workspaceId: string) {
+  const libraryToggle = page
+    .getByTestId("sidebar-library-section")
+    .locator('[data-myoxus-ui-role="sidebar-nav-section-heading"]')
+    .getByRole("button");
+  if ((await libraryToggle.getAttribute("aria-expanded")) !== "true") {
+    await libraryToggle.click();
+  }
+  const templatesLink = page.locator(`a[href$="/${workspaceId}/templates"]`);
+  await expect(templatesLink).toBeVisible();
+  await templatesLink.click();
+}
+
 let workspaceId = "";
 let catalog = new Map<string, CatalogEntry>();
 let sourceDocIds = new Map<string, string>();
@@ -66,9 +84,13 @@ test.describe("Shipped meeting templates", () => {
     };
     originalLocale = await getAccountLocale(preferenceTarget);
     await setAccountLocale(preferenceTarget, "en");
-    const ownerUnit = (await fetchOrganizationUnits(request)).find(
-      (unit) => unit.parentUnitId === null,
+    const rootUnits = (await fetchOrganizationUnits(request)).filter(
+      (unit) => unit.parentUnitId === null && unit.status === "Active",
     );
+    const ownerUnit =
+      rootUnits.find((unit) => unit.slug === "myoxus-organisation") ??
+      rootUnits.find((unit) => unit.memberCount > 0) ??
+      rootUnits[0];
     if (!ownerUnit) throw new Error("Organization root unit is missing");
     const workspace = await gqlRequest<{
       createWorkspaceInOrganizationUnit: { id: string; initialized: boolean };
@@ -213,7 +235,7 @@ test.describe("Shipped meeting templates", () => {
       await expect(page.locator(`a[href$="/${sourceDocId}"]`)).toHaveCount(0);
     }
 
-    await page.locator(`a[href$="/${workspaceId}/templates"]`).click();
+    await clickTemplatesSidebarLink(page, workspaceId);
     const focus = shippedTemplates.find(
       (template) => template.slug === "meeting-focus",
     )!;
@@ -257,7 +279,7 @@ test.describe("Shipped meeting templates", () => {
     await page.reload();
     await expect(page.getByText(decision, { exact: true })).toBeVisible();
 
-    await page.locator(`a[href$="/${workspaceId}/templates"]`).click();
+    await clickTemplatesSidebarLink(page, workspaceId);
     await focusRow.getByRole("button", { name: "Use", exact: true }).click();
     await page.waitForURL(
       (url) => !url.pathname.endsWith(`/${workspaceId}/templates`),

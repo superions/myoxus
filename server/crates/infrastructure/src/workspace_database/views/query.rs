@@ -142,7 +142,7 @@ impl DatabaseRowQueryPlan {
                  row_number() OVER (ORDER BY {order_by}) AS row_number
           FROM filtered r
         )
-        SELECT ranked.id, ranked.database_id, ranked.doc_id, ranked.title,
+        SELECT ranked.id, ranked.database_id, ranked.doc_id, ranked.owns_content_doc, ranked.title,
                ranked.position, ranked.row_kind, ranked.created_by,
                ranked.updated_by, ranked.edit_revision, ranked.created_at,
                ranked.updated_at, ranked.deleted_at

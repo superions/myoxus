@@ -213,15 +213,15 @@ See [PDF templates and fonts](../ops/data/pdf-export-templates.md) and
 
 ## Import and export: bring your knowledge along
 
-| Source or destination                                           | Myoxus route                                                                                                                                                                | What to inspect                                     |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Markdown                                                        | Document files and supported ZIP collections                                                                                                                                | Links, assets and syntax-specific conversions       |
-| HTML / Word & Office (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`) | Document import (including ephemeral password unlock and vector-preserving figures); Page export to Word (`.docx`) and OpenDocument Text (`.odt`), plus HTML reading export | Structural and formatting differences               |
-| Obsidian vault                                                  | Explicit vault ZIP import; compatible vault ZIP export                                                                                                                      | Preview diagnostics and `myoxus-export-report.json` |
-| Notion database export                                          | Supported CSV/HTML/ZIP database imports                                                                                                                                     | Field mapping, relations and unsupported content    |
-| Existing AFFiNE workspace export                                | Supported legacy SQLite / snapshot ZIP importer                                                                                                                             | Accepted format and conversion diagnostics          |
-| Tabular data                                                    | CSV and Myoxus database JSON                                                                                                                                                | CSV losses versus structured snapshot content       |
-| Mermaid source                                                  | `.mmd` diagram import                                                                                                                                                       | Family-specific maturity and destination rendering  |
+| Source or destination                                                    | Myoxus route                                                                                                                                                                                                                                                                | What to inspect                                     |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Markdown                                                                 | Document files and supported ZIP collections                                                                                                                                                                                                                                | Links, assets and syntax-specific conversions       |
+| HTML / Word & Office (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`, `.pptx`) | Document and presentation import (including ephemeral password unlock, vector-preserving figures, and PowerPoint slide decks); Page export to Word (`.docx`) and OpenDocument Text (`.odt`), Edgeless presentation export to PowerPoint (`.pptx`), plus HTML reading export | Structural and formatting differences               |
+| Obsidian vault                                                           | Explicit vault ZIP import; compatible vault ZIP export                                                                                                                                                                                                                      | Preview diagnostics and `myoxus-export-report.json` |
+| Notion database export                                                   | Supported CSV/HTML/ZIP database imports                                                                                                                                                                                                                                     | Field mapping, relations and unsupported content    |
+| Existing AFFiNE workspace export                                         | Supported legacy SQLite / snapshot ZIP importer                                                                                                                                                                                                                             | Accepted format and conversion diagnostics          |
+| Tabular data                                                             | CSV and Myoxus database JSON                                                                                                                                                                                                                                                | CSV losses versus structured snapshot content       |
+| Mermaid source                                                           | `.mmd` diagram import                                                                                                                                                                                                                                                       | Family-specific maturity and destination rendering  |
 
 ### Obsidian-compatible vault interchange
 
@@ -248,10 +248,15 @@ from its owner.
 
 ## Integrations and automation
 
-**Git Sync** connects documents with a Git repository in both directions. Its
-configured synchronization and conflict behavior matter when repository files
-and workspace documents both change. See
-[Git Sync](../ops/integrations/git-sync.md).
+**Git Sync** synchronizes workspace content with a Git repository in both
+directions, including nested Organizer folder hierarchies, Markdown documents
+with YAML frontmatter, editable Office documents (`.docx`/`.odt`, plus `.pptx`
+presentations when enabled), lossless Attachment Pages for standalone files
+(inline PDF viewer with full-text search, audio, video, inert text previews,
+and binary cards), and Markdown-referenced assets. Server-wide file-handling
+defaults and MIME policy can be inherited by workspaces with optional
+per-workspace overrides, and conflicts surface with clear server-guided
+resolution choices. See [Git Sync](../ops/integrations/git-sync.md).
 
 **Calendars** connect external CalDAV and Google calendars with configured
 synchronization and writeback. Operators manage providers, authentication and

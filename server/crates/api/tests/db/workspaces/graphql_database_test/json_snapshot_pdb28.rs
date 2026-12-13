@@ -1583,6 +1583,42 @@ fn pdb28_import_replace_with_confirm_destructive_rebuilds_target() {
       .as_str()
       .expect("target id")
       .to_string();
+    // Seed an owned `database_row` document on the target DB so we verify Replace
+    // hard-deletes old owned row docs after removing the target rows/database.
+    let target_row_resp = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"mutation CreateOldRow($input: CreateDatabaseRowInput!) { createDatabaseRow(input: $input) { row { id editRevision } } }"#,
+        "variables": { "input": { "databaseId": target_id, "title": "Old row before replace" } }
+      }),
+    )
+    .await;
+    let target_row_id = gql_data(&target_row_resp, &["createDatabaseRow", "row"])["id"]
+      .as_str()
+      .expect("target row id")
+      .to_string();
+    let target_row_rev = gql_data(&target_row_resp, &["createDatabaseRow", "row"])["editRevision"]
+      .as_i64()
+      .expect("target row rev");
+    let target_content_resp = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"mutation CreateOldContent($input: CreateDatabaseRowContentDocumentInput!) { createDatabaseRowContentDocument(input: $input) { row { contentDocument { documentId } } } }"#,
+        "variables": { "input": { "databaseId": target_id, "rowId": target_row_id, "expectedEditRevision": target_row_rev } }
+      }),
+    )
+    .await;
+    let old_owned_doc_id = Uuid::parse_str(
+      gql_data(
+        &target_content_resp,
+        &["createDatabaseRowContentDocument", "row", "contentDocument"],
+      )["documentId"]
+        .as_str()
+        .expect("old owned doc id"),
+    )
+    .expect("old owned doc uuid");
     let snapshot = json!({
       "schemaVersion": 3,
       "exportedAt": "2026-07-08T00:00:00Z",
@@ -1669,15 +1705,31 @@ fn pdb28_import_replace_with_confirm_destructive_rebuilds_target() {
         .expect("replaced Database id"),
     )
     .expect("replaced Database UUID");
-    let replacement_content_document: Option<Uuid> =
-      sqlx::query_scalar("SELECT doc_id FROM workspace_database_rows WHERE database_id = $1")
+    let (replacement_content_document, replacement_owns_content): (Option<Uuid>, bool) =
+      sqlx::query_as("SELECT doc_id, owns_content_doc FROM workspace_database_rows WHERE database_id = $1")
         .bind(replaced_database_id)
         .fetch_one(&pool)
         .await
         .expect("replacement Row content");
+    let replacement_doc_id = replacement_content_document.expect("Replace must materialize explicit portable content");
     assert!(
-      replacement_content_document.is_some(),
-      "Replace must materialize explicit portable content"
+      replacement_owns_content,
+      "Replace row content must be exclusively owned"
+    );
+    let replacement_doc_kind: String = sqlx::query_scalar("SELECT doc_kind FROM docs WHERE id = $1")
+      .bind(replacement_doc_id)
+      .fetch_one(&pool)
+      .await
+      .expect("replacement doc_kind");
+    assert_eq!(replacement_doc_kind, "database_row");
+    let old_owned_doc_count: i64 = sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM docs WHERE id = $1")
+      .bind(old_owned_doc_id)
+      .fetch_one(&pool)
+      .await
+      .expect("old owned doc count after replace");
+    assert_eq!(
+      old_owned_doc_count, 0,
+      "Replace must hard-delete replaced owned database_row docs"
     );
     assert!(
       result["warnings"]
@@ -1700,6 +1752,7 @@ fn pdb28_import_merge_strategies_apply_unique_id_conflicts_and_portable_content(
     let (app, pool, auth_store) = helpers::setup_app().await;
     let (owner_id, owner_session) = helpers::seed_user(&pool, &auth_store, "pdb28-merge-rename-owner").await;
     let workspace_id = helpers::create_workspace(&pool, owner_id).await;
+    helpers::create_workspace_root_doc(&pool, workspace_id, owner_id).await;
     // Set up target Database with a Title field and a UniqueId field,
     // plus one row carrying a stable UniqueId.
     let target_resp = helpers::gql(

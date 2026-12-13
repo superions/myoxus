@@ -16,6 +16,10 @@ query getGitSyncStatus($workspaceId: String!) {
         cronNextScheduledAt
         cronPendingMisfireScheduledFor
         enabled
+        officeSyncMode
+        standaloneFileMode
+        effectiveOfficeSyncMode
+        effectiveStandaloneFileMode
       }
       lastRun {
         id
@@ -35,6 +39,18 @@ query getGitSyncStatus($workspaceId: String!) {
         docsUpdated
         docsDeleted
         conflictsFound
+        filesPulled
+        filesPushed
+        filesDeleted
+        filesDenied
+        filesWarned
+        foldersSynced
+        fileDiagnostics {
+          repoPath
+          kind
+          detectedMime
+          message
+        }
         errorMessage
         errorClass
       }

@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Authorized read projections. The cache holds immutable decoded content only.
+//! A cache key never substitutes for the live owning document and its ACL.
+use std::{
+  sync::{Arc, LazyLock},
+  time::Duration,
+};
+
+use moka::future::Cache;
+use myoxus_domain::{
+  permission::DocAction,
+  workbook::{CalculationState, CellRange},
+};
+use tokio::sync::Semaphore;
+use uuid::Uuid;
+
+use super::{
+  SheetVisibility, WORKERS, WorkbookError, WorkbookSelection, WorkbookService, adapter::view::Decoded, run_worker,
+};
+use crate::{
+  auth::{AuthError, AuthResult},
+  permission::{AccessController, DocResource},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct WorkbookPointer {
+  pub head_id: Uuid,
+  pub revision_id: Uuid,
+}
+
+pub struct WorkbookInfo {
+  pub pointer: WorkbookPointer,
+  pub sheets: Vec<SheetInfo>,
+  pub signed: bool,
+  pub uses_1904_dates: bool,
+  pub calculation: CalculationState,
+  pub actions: Vec<ReadAction>,
+  pub unsupported_features: bool,
+}
+
+pub enum ReadAction {
+  Inspect,
+  Download,
+  InspectFormula,
+}
+
+pub struct SheetInfo {
+  pub id: Uuid,
+  pub name: String,
+  pub visibility: SheetVisibility,
+  pub active: bool,
+  pub row_count: u32,
+  pub column_count: u32,
+  pub default_row_height: f32,
+  pub default_column_width: f32,
+  pub frozen_rows: u32,
+  pub frozen_columns: u32,
+  pub gridlines: bool,
+  pub protected: bool,
+  pub object_count: usize,
+}
+
+pub struct Tile {
+  pub revision_id: Uuid,
+  pub sheet_id: Uuid,
+  pub rows: Vec<Line>,
+  pub columns: Vec<Line>,
+  pub cells: Vec<Cell>,
+  pub styles: Vec<CellStyle>,
+  pub merges: Vec<CellRange>,
+  pub objects: Vec<Drawing>,
+}
+
+pub struct Line {
+  pub index: u32,
+  pub offset: f64,
+  pub size: f32,
+}
+
+pub struct Drawing {
+  pub kind: DrawingKind,
+  pub row: u32,
+  pub column: u32,
+  pub dx: f32,
+  pub dy: f32,
+  pub width: f32,
+  pub height: f32,
+}
+pub enum DrawingKind {
+  Chart,
+  Control,
+  Image,
+  Shape,
+  Slicer,
+}
+
+pub struct Cell {
+  pub row: u32,
+  pub column: u32,
+  pub value: CellValue,
+  pub display: String,
+  pub style_id: u32,
+  pub has_formula: bool,
+  pub result: ResultOrigin,
+  pub preserved_only: bool,
+  pub spill: bool,
+}
+
+pub enum ResultOrigin {
+  Literal,
+  Imported,
+  Missing,
+}
+pub enum CellValue {
+  Empty,
+  Number(f64),
+  Text(String),
+  Boolean(bool),
+  Error(String),
+}
+
+pub struct CellStyle {
+  pub id: u32,
+  pub font: Option<String>,
+  pub font_size: Option<f32>,
+  pub foreground: Option<String>,
+  pub background: Option<String>,
+  pub bold: bool,
+  pub italic: bool,
+  pub underline: bool,
+  pub strike: bool,
+  pub wrap: bool,
+  pub horizontal: Horizontal,
+  pub vertical: Vertical,
+  pub format: String,
+  pub borders: Vec<Border>,
+}
+pub struct Border {
+  pub edge: &'static str,
+  pub color: Option<String>,
+  pub width: u8,
+  pub pattern: &'static str,
+}
+pub enum Horizontal {
+  General,
+  Left,
+  Center,
+  Right,
+  Fill,
+  Justify,
+  CenterAcross,
+  Distributed,
+}
+pub enum Vertical {
+  Top,
+  Center,
+  Bottom,
+  Justify,
+  Distributed,
+}
+
+pub struct FormulaDetail {
+  pub revision_id: Uuid,
+  pub sheet_id: Uuid,
+  pub cell: Cell,
+  pub formula: Option<String>,
+  pub hidden: bool,
+  pub anchor: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+pub struct ViewRevision {
+  pub history_id: Option<i64>,
+  pub revision_id: Uuid,
+}
+
+type Models = Cache<(Uuid, Uuid), Arc<Decoded>>;
+static MODELS: LazyLock<Models> = LazyLock::new(|| {
+  Cache::builder()
+    .max_capacity(2)
+    .time_to_idle(Duration::from_secs(60))
+    .build()
+});
+static READERS: Semaphore = Semaphore::const_new(4);
+
+fn changed() -> AuthError {
+  AuthError::InvalidInput("MIX_WORKBOOK_HEAD_CHANGED".into())
+}
+fn processing(error: WorkbookError) -> AuthError {
+  match error {
+    WorkbookError::Busy => AuthError::InvalidInput("MIX_WORKBOOK_BUSY".into()),
+    WorkbookError::TimedOut => AuthError::InvalidInput("MIX_WORKBOOK_TIMEOUT".into()),
+    WorkbookError::LimitExceeded => AuthError::InvalidInput("MIX_WORKBOOK_VIEW_LIMIT".into()),
+    _ => AuthError::Storage("workbook projection unavailable".into()),
+  }
+}
+pub(super) fn invalid_range() -> AuthError {
+  AuthError::InvalidInput("MIX_WORKBOOK_RANGE_INVALID".into())
+}
+
+impl WorkbookService<'_> {
+  /// Discovery distinguishes an ordinary document from failed or denied resolution.
+  pub async fn pointer(&self, source: &DocResource, history: Option<i64>) -> AuthResult<Option<WorkbookPointer>> {
+    self.permission.assert(source, DocAction::Read).await?;
+    self
+      .documents
+      .load
+      .workbook_pointer(source.workspace_id, source.doc_id, history)
+      .await
+  }
+
+  async fn project<T: Send + 'static>(
+    &self,
+    source: &DocResource,
+    history: Option<i64>,
+    expected: Option<Uuid>,
+    project: impl FnOnce(&Decoded, WorkbookPointer) -> AuthResult<T> + Send + 'static,
+  ) -> AuthResult<T> {
+    let _reader = READERS.try_acquire().map_err(|_| processing(WorkbookError::Busy))?;
+    let pointer = self
+      .pointer(source, history)
+      .await?
+      .ok_or_else(|| AuthError::NotFound("workbook".into()))?;
+    if expected.is_some_and(|id| id != pointer.revision_id) {
+      return Err(changed());
+    }
+    let key = (source.doc_id, pointer.revision_id);
+    let decoded = if let Some(current) = MODELS.get(&key).await {
+      current
+    } else {
+      let selection = history.map_or(WorkbookSelection::Current, WorkbookSelection::History);
+      let revision = self.read(source, selection, None).await?;
+      if revision.revision_id != pointer.revision_id {
+        return Err(changed());
+      }
+      let decoded = run_worker(&WORKERS, Duration::from_secs(30), move || {
+        Decoded::open(revision).map(Arc::new)
+      })
+      .await
+      .map_err(processing)?;
+      MODELS.insert(key, decoded.clone()).await;
+      decoded
+    };
+    let result = run_worker(&WORKERS, Duration::from_secs(10), move || {
+      Ok(project(&decoded, pointer))
+    })
+    .await
+    .map_err(processing)??;
+    if self.pointer(source, history).await? != Some(pointer) {
+      return Err(changed());
+    }
+    Ok(result)
+  }
+
+  #[tracing::instrument(skip_all)]
+  pub async fn info(&self, source: &DocResource, history: Option<i64>) -> AuthResult<WorkbookInfo> {
+    self
+      .project(source, history, None, |model, pointer| Ok(model.info(pointer)))
+      .await
+  }
+
+  #[tracing::instrument(skip_all)]
+  pub async fn tile(&self, source: &DocResource, revision: ViewRevision, range: CellRange) -> AuthResult<Tile> {
+    if !range.fits_viewport() {
+      return Err(invalid_range());
+    }
+    self
+      .project(
+        source,
+        revision.history_id,
+        Some(revision.revision_id),
+        move |model, pointer| model.tile(pointer.revision_id, range),
+      )
+      .await
+  }
+
+  #[tracing::instrument(skip_all)]
+  pub async fn formula(
+    &self,
+    source: &DocResource,
+    revision: ViewRevision,
+    sheet_id: Uuid,
+    row: u32,
+    column: u32,
+  ) -> AuthResult<FormulaDetail> {
+    if row >= CellRange::MAX_ROWS || column >= CellRange::MAX_COLUMNS {
+      return Err(invalid_range());
+    }
+    self
+      .project(
+        source,
+        revision.history_id,
+        Some(revision.revision_id),
+        move |model, pointer| model.formula(pointer.revision_id, sheet_id, row, column),
+      )
+      .await
+  }
+}

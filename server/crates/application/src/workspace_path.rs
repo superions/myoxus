@@ -69,6 +69,19 @@ pub fn plan_workspace_paths(
           .as_ref()
           .is_some_and(|path| path_key(path, case_fold) == base_key)
       })
+      .or_else(|| {
+        if !case_fold && !occupied.contains_key(&base_key) {
+          let folded_base = base_key.to_lowercase();
+          group.iter().find(|item| {
+            item
+              .existing_path
+              .as_ref()
+              .is_some_and(|path| path.to_lowercase() == folded_base)
+          })
+        } else {
+          None
+        }
+      })
       .map(|item| item.id);
     let group_len = group.len();
 

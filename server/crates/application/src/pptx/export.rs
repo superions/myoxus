@@ -33,7 +33,8 @@ use yjs::edgeless::{
 use crate::auth::AuthError;
 use crate::doc::DocService;
 use crate::docx::{ConversionWarning, FontToEmbed};
-use crate::ports::blob::{BlobKey, BlobStatus};
+use crate::ports::BlobStoragePort;
+use crate::ports::blob::{BlobKey, BlobStatus, BlobStore};
 use crate::ports::blob_service::BlobService;
 use crate::pptx::import::{canonical_layout_slug, master_layout_slugs};
 use crate::pptx::media::safe_hyperlink_url;
@@ -228,12 +229,40 @@ pub fn collect_referenced_blob_keys(deck: &EdgelessDeckSnapshot) -> BTreeSet<Str
   keys
 }
 
+fn is_exportable_pptx_image_mime(mime: &str) -> bool {
+  let base = mime.split(';').next().unwrap_or("").trim();
+  matches!(
+    base.to_ascii_lowercase().as_str(),
+    "image/png"
+      | "image/jpeg"
+      | "image/jpg"
+      | "image/webp"
+      | "image/gif"
+      | "image/bmp"
+      | "image/tiff"
+      | "image/svg+xml"
+  )
+}
+
 /// Loads authorized image blobs for export under the workspace's ACL and byte budget.
 #[instrument(skip(keys, blobs), fields(%workspace, key_count = keys.len(), can_read_blobs))]
 pub async fn resolve_export_blobs(
   workspace: Uuid,
   keys: &BTreeSet<String>,
   blobs: &BlobService,
+  can_read_blobs: bool,
+) -> Result<BTreeMap<String, PptxExportBlob>, PptxExportError> {
+  resolve_export_blobs_with_ports(workspace, keys, blobs.store_ref(), blobs.storage_ref(), can_read_blobs).await
+}
+
+/// Port-based variant of [`resolve_export_blobs`] for background workers and
+/// Git Sync codecs that hold `BlobStore` + `BlobStoragePort` directly.
+#[instrument(skip(keys, blob_store, blob_storage), fields(%workspace, key_count = keys.len(), can_read_blobs))]
+pub async fn resolve_export_blobs_with_ports(
+  workspace: Uuid,
+  keys: &BTreeSet<String>,
+  blob_store: &dyn BlobStore,
+  blob_storage: &dyn BlobStoragePort,
   can_read_blobs: bool,
 ) -> Result<BTreeMap<String, PptxExportBlob>, PptxExportError> {
   let mut resolved = BTreeMap::new();
@@ -248,24 +277,28 @@ pub async fn resolve_export_blobs(
   let mut total: u64 = 0;
 
   for key in keys {
-    if BlobKey::parse(key).is_err() || url::Url::parse(key).is_ok() {
+    let Ok(parsed_key) = BlobKey::parse(key) else {
+      continue;
+    };
+    if url::Url::parse(key).is_ok() {
       continue;
     }
-    let metadata = blobs.get_blob_metadata(workspace, key).await?;
+    let metadata = blob_store
+      .get_blob_metadata(workspace, &parsed_key)
+      .await
+      .map_err(|error| PptxExportError::Storage(AuthError::Storage(error.to_string())))?;
     let Some(metadata) = metadata.filter(|m| m.status == BlobStatus::Completed && m.deleted_at.is_none()) else {
       continue;
     };
-    if !matches!(
-      metadata.mime.as_str(),
-      "image/png" | "image/jpeg" | "image/jpg" | "image/webp" | "image/gif" | "image/bmp" | "image/tiff"
-    ) {
+    if !is_exportable_pptx_image_mime(&metadata.mime) {
       continue;
     }
     total = total.checked_add(metadata.size).ok_or(PptxExportError::TooLarge)?;
     if total > limit {
       return Err(PptxExportError::TooLarge);
     }
-    match blobs.get_blob(workspace, key).await {
+    let storage_key = parsed_key.storage_key(workspace);
+    match blob_storage.read_blob(&storage_key).await {
       Ok(blob) if blob.data.len() as u64 == metadata.size => {
         resolved.insert(
           key.clone(),
@@ -464,7 +497,7 @@ struct PptxEncoder<'a> {
   blobs: &'a BTreeMap<String, PptxExportBlob>,
   fonts: &'a PptxExportFonts,
   has_corporate_master: bool,
-  media_cache: HashMap<String, MediaId>,
+  media_cache: HashMap<String, (MediaId, Option<MediaId>)>,
   warnings: BTreeMap<&'static str, usize>,
   media_seq: usize,
   emitted_shapes: usize,
@@ -1138,33 +1171,49 @@ impl<'a> PptxEncoder<'a> {
     scale_x: f64,
     scale_y: f64,
   ) -> Result<Option<Shape>, PptxExportError> {
-    let media_id = if let Some(&cached) = self.media_cache.get(&el.source_id) {
+    let (media_id, svg_id) = if let Some(&cached) = self.media_cache.get(&el.source_id) {
       cached
     } else {
       let Some(blob) = self.blobs.get(&el.source_id) else {
         self.warn("media_reference_omitted");
         return Ok(None);
       };
-      let Some((bytes, mime, ext)) = transcode_blob_for_pptx(blob) else {
+      let Some(transcoded) = transcode_blob_for_pptx(blob) else {
         self.warn("media_reference_omitted");
         return Ok(None);
       };
+      let add_len = transcoded
+        .primary_bytes
+        .len()
+        .saturating_add(transcoded.svg_bytes.as_ref().map_or(0, Vec::len));
       let next_media_bytes = self
         .emitted_media_bytes
-        .checked_add(bytes.len() as u64)
+        .checked_add(add_len as u64)
         .ok_or(PptxExportError::TooLarge)?;
       if next_media_bytes > PPTX_EXPORT_MAX_MEDIA_BYTES {
         return Err(PptxExportError::TooLarge);
       }
       self.emitted_media_bytes = next_media_bytes;
-      let file_name = format!("image{}.{ext}", self.media_seq);
+      let file_name = format!("image{}.{}", self.media_seq, transcoded.primary_ext);
       self.media_seq += 1;
       let mid = self
         .pres
-        .add_media(&file_name, mime, bytes)
+        .add_media(&file_name, transcoded.primary_mime, transcoded.primary_bytes)
         .ok_or(PptxExportError::TooLarge)?;
-      self.media_cache.insert(el.source_id.clone(), mid);
-      mid
+      let sid = if let Some(svg_bytes) = transcoded.svg_bytes {
+        let svg_name = format!("image{}.svg", self.media_seq);
+        self.media_seq += 1;
+        Some(
+          self
+            .pres
+            .add_media(&svg_name, "image/svg+xml", svg_bytes)
+            .ok_or(PptxExportError::TooLarge)?,
+        )
+      } else {
+        None
+      };
+      self.media_cache.insert(el.source_id.clone(), (mid, sid));
+      (mid, sid)
     };
 
     let id = self.alloc_shape_id()?;
@@ -1178,6 +1227,7 @@ impl<'a> PptxEncoder<'a> {
       kind: ShapeKind::Picture {
         fill: PictureFill {
           media: media_id,
+          svg: svg_id,
           ..Default::default()
         },
       },
@@ -1386,18 +1436,87 @@ fn embed_used_fonts(pres: &mut Presentation, embedded_fonts: &[FontToEmbed]) {
 
 /// Transcodes `image/webp` (and GIF/BMP/TIFF) into lossless PNG for universal PowerPoint compatibility;
 /// preserves PNG and JPEG bytes verbatim.
-fn transcode_blob_for_pptx(blob: &PptxExportBlob) -> Option<(Vec<u8>, &'static str, &'static str)> {
+struct TranscodedPptxMedia {
+  primary_bytes: Vec<u8>,
+  primary_mime: &'static str,
+  primary_ext: &'static str,
+  svg_bytes: Option<Vec<u8>>,
+}
+
+/// Sanitizes an SVG blob and pairs it with a bounded PNG fallback so PPTX export emits
+/// standard OOXML `<a:blip>` (PNG fallback) + `<asvg:svgBlip>` (crisp vector SVG).
+fn transcode_svg_for_pptx(raw: &[u8]) -> Option<TranscodedPptxMedia> {
+  if raw.is_empty() || raw.len() > 4 * 1024 * 1024 {
+    return None;
+  }
+  let options = usvg::Options {
+    image_href_resolver: usvg::ImageHrefResolver {
+      resolve_string: Box::new(|_, _| None),
+      ..usvg::ImageHrefResolver::default()
+    },
+    ..usvg::Options::default()
+  };
+  let tree =
+    myoxus_public_render::preview::parse_bounded_svg_tree(raw, &options, 50_000, 50_000, 8 * 1024 * 1024).ok()?;
+  let size = tree.size();
+  let (src_w, src_h) = (size.width().max(1.0), size.height().max(1.0));
+  let max_side = 1600.0_f32;
+  let scale = (max_side / src_w.max(src_h)).clamp(0.1, 2.0);
+  let width = ((src_w * scale).round() as u32).clamp(1, 2048);
+  let height = ((src_h * scale).round() as u32).clamp(1, 2048);
+  validate_raster_dimensions(width, height).ok()?;
+
+  let sx = width as f32 / src_w;
+  let sy = height as f32 / src_h;
+  myoxus_public_render::preview::verify_bounded_usvg_tree_for_render(
+    &tree,
+    sx.max(sy),
+    width,
+    height,
+    50_000,
+    1_000_000,
+  )
+  .ok()?;
+  let sanitized_svg =
+    myoxus_public_render::preview::serialize_usvg_tree_with_viewbox(&tree, &usvg::WriteOptions::default());
+
+  let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
+  resvg::render(&tree, tiny_skia::Transform::from_scale(sx, sy), &mut pixmap.as_mut());
+  let png_bytes = pixmap.encode_png().ok()?;
+
+  Some(TranscodedPptxMedia {
+    primary_bytes: png_bytes,
+    primary_mime: "image/png",
+    primary_ext: "png",
+    svg_bytes: Some(sanitized_svg.into_bytes()),
+  })
+}
+
+fn transcode_blob_for_pptx(blob: &PptxExportBlob) -> Option<TranscodedPptxMedia> {
   if blob.bytes.is_empty() {
     return None;
   }
   let mime = blob.mime.to_ascii_lowercase();
+  if mime == "image/svg+xml" || crate::docx::vector_media::is_plain_utf8_svg(&blob.bytes) {
+    return transcode_svg_for_pptx(&blob.bytes);
+  }
   let is_webp_magic = blob.bytes.len() >= 12 && &blob.bytes[0..4] == b"RIFF" && &blob.bytes[8..12] == b"WEBP";
 
   if mime == "image/png" && !is_webp_magic {
-    return Some((blob.bytes.clone(), "image/png", "png"));
+    return Some(TranscodedPptxMedia {
+      primary_bytes: blob.bytes.clone(),
+      primary_mime: "image/png",
+      primary_ext: "png",
+      svg_bytes: None,
+    });
   }
   if matches!(mime.as_str(), "image/jpeg" | "image/jpg") && !is_webp_magic {
-    return Some((blob.bytes.clone(), "image/jpeg", "jpg"));
+    return Some(TranscodedPptxMedia {
+      primary_bytes: blob.bytes.clone(),
+      primary_mime: "image/jpeg",
+      primary_ext: "jpg",
+      svg_bytes: None,
+    });
   }
 
   let source_format = if is_webp_magic || mime == "image/webp" {
@@ -1427,7 +1546,12 @@ fn transcode_blob_for_pptx(blob: &PptxExportBlob) -> Option<(Vec<u8>, &'static s
     .to_rgba8()
     .write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
     .ok()?;
-  Some((out, "image/png", "png"))
+  Some(TranscodedPptxMedia {
+    primary_bytes: out,
+    primary_mime: "image/png",
+    primary_ext: "png",
+    svg_bytes: None,
+  })
 }
 
 fn select_blank_or_first_layout(master: &Master) -> LayoutId {
@@ -1970,6 +2094,11 @@ mod tests {
     assert_eq!(reparsed.media.len(), 1);
     assert_eq!(reparsed.media[0].content_type, "image/png");
     assert!(reparsed.media[0].name.ends_with(".png"));
+
+    assert!(is_exportable_pptx_image_mime("image/svg+xml"));
+    assert!(is_exportable_pptx_image_mime("image/svg+xml; charset=utf-8"));
+    assert!(is_exportable_pptx_image_mime("image/webp"));
+    assert!(!is_exportable_pptx_image_mime("application/pdf"));
     assert_eq!(&reparsed.media[0].data[0..4], b"\x89PNG");
 
     // Table and semi-transparent shape survived into OOXML

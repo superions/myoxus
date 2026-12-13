@@ -632,11 +632,146 @@ impl PgWorkspaceContentMovePublicationRepository {
           ).await?;
         }
 
+        // Relocate any soft-deleted owned `database_row` documents belonging to
+        // moved databases so row ownership and `docs.workspace_id` never split
+        // across workspaces (which would break restore/purge and source deletion).
+        let mut moved_trashed_row_pages: Vec<(String, String, String)> = Vec::new();
+        let moved_database_ids: Vec<Uuid> = batch
+          .mappings
+          .iter()
+          .filter(|mapping| mapping.source.kind() == WorkspaceContentResourceKind::Database)
+          .map(|mapping| parse_move_uuid(mapping.source.resource_id(), "Database"))
+          .collect::<AuthResult<Vec<_>>>()?;
+        if !moved_database_ids.is_empty() {
+          let trashed_owned_docs: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT d.id, d.external_id, COALESCE(d.title, '')
+               FROM workspace_database_rows r
+               JOIN docs d ON d.id = r.doc_id
+              WHERE r.database_id = ANY($1)
+                AND r.owns_content_doc
+                AND d.workspace_id = $2
+                AND d.doc_kind = 'database_row'
+                AND d.deleted_at IS NOT NULL
+              ORDER BY d.id ASC
+              FOR UPDATE OF d",
+          )
+          .bind(&moved_database_ids)
+          .bind(source_workspace_id)
+          .fetch_all(&mut *tx)
+          .await
+          .map_err(move_conflict)?;
+
+          for (doc_id, source_ext_id, title) in trashed_owned_docs {
+            let ext_conflict: bool = sqlx::query_scalar(
+              "SELECT EXISTS(
+                 SELECT 1 FROM docs
+                 WHERE workspace_id = $1 AND external_id = $2 AND id <> $3
+               )",
+            )
+            .bind(target_workspace_id)
+            .bind(&source_ext_id)
+            .bind(doc_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(move_conflict)?;
+            let target_ext_id = if ext_conflict {
+              doc_id.to_string()
+            } else {
+              source_ext_id.clone()
+            };
+
+            sqlx::query("DELETE FROM document_change_batches WHERE doc_id = $1")
+              .bind(doc_id)
+              .execute(&mut *tx)
+              .await
+              .map_err(move_conflict)?;
+            sqlx::query("DELETE FROM workspace_tag_document_assignments WHERE workspace_id = $1 AND doc_id = $2")
+              .bind(source_workspace_id)
+              .bind(doc_id)
+              .execute(&mut *tx)
+              .await
+              .map_err(move_conflict)?;
+            sqlx::query("DELETE FROM public_asset_manifest WHERE workspace_id = $1 AND doc_id = $2")
+              .bind(source_workspace_id)
+              .bind(doc_id)
+              .execute(&mut *tx)
+              .await
+              .map_err(move_conflict)?;
+            sqlx::query("DELETE FROM document_blob_usage WHERE workspace_id = $1 AND doc_id = $2")
+              .bind(source_workspace_id)
+              .bind(doc_id)
+              .execute(&mut *tx)
+              .await
+              .map_err(move_conflict)?;
+            sqlx::query("DELETE FROM doc_preview_excerpts WHERE workspace_id = $1 AND doc_id = $2")
+              .bind(source_workspace_id)
+              .bind(doc_id)
+              .execute(&mut *tx)
+              .await
+              .map_err(move_conflict)?;
+            sqlx::query(
+              "UPDATE docs
+                  SET workspace_id = $2,
+                      external_id = $3,
+                      public_mode = NULL,
+                      updated_at = now()
+                WHERE id = $1 AND workspace_id = $4 AND doc_kind = 'database_row'",
+            )
+            .bind(doc_id)
+            .bind(target_workspace_id)
+            .bind(&target_ext_id)
+            .bind(source_workspace_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(move_conflict)?;
+            for (table, column, text_id) in MOVE_DOCUMENT_OWNERSHIP_TABLES {
+              if *table == "workspace_tag_document_assignments" || *table == "public_asset_manifest" {
+                continue;
+              }
+              let cast = if *text_id { "::text" } else { "" };
+              sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE {table} SET workspace_id = $2
+                 WHERE workspace_id = $1 AND {column} = $3{cast}"
+              )))
+              .bind(source_workspace_id)
+              .bind(target_workspace_id)
+              .bind(doc_id)
+              .execute(&mut *tx)
+              .await
+              .map_err(move_conflict)?;
+            }
+            sqlx::query(
+              "DELETE FROM page_registration_evidence
+               WHERE (workspace_id = $1 AND doc_id = $3)
+                  OR (workspace_id = $2 AND doc_id = $3)",
+            )
+            .bind(source_workspace_id)
+            .bind(target_workspace_id)
+            .bind(doc_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(move_conflict)?;
+            sqlx::query(
+              "INSERT INTO page_registration_evidence (workspace_id, external_id, doc_id, state)
+               VALUES ($1, $2, $3, 'registered')
+               ON CONFLICT (workspace_id, external_id) DO UPDATE SET doc_id = EXCLUDED.doc_id, state = 'registered'",
+            )
+            .bind(target_workspace_id)
+            .bind(&target_ext_id)
+            .bind(doc_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(move_conflict)?;
+            moved_trashed_row_pages.push((source_ext_id, target_ext_id, title));
+          }
+        }
+
         let values=match &self.capture_config { Some(read)=>read().await, None=>HashMap::new() };
         let mut capture_policy=myoxus_application::document_version::GlobalEditCaptureSettings::default();
         capture_policy.enabled=values.get("doc.history.enabled").and_then(serde_json::Value::as_bool).unwrap_or(capture_policy.enabled);
         capture_policy.interval_ms=values.get("doc.history.interval").and_then(serde_json::Value::as_i64).unwrap_or(capture_policy.interval_ms);
         let mut moved_docs = Vec::new();
+        let mut moved_overview_docs = Vec::new();
         let mut moved_pages = Vec::new();
         let mut doc_updates = Vec::new();
           let mut row_reference_mappings = Vec::new();
@@ -821,6 +956,9 @@ impl PgWorkspaceContentMovePublicationRepository {
           crate::document_version::edit_capture_state::rebind(&mut tx,target_workspace_id,doc_id,&capture_policy,chrono::Utc::now())
             .await.map_err(move_conflict)?;
           moved_docs.push(doc_id);
+          if doc_kind == myoxus_domain::entities::DocKind::Overview {
+            moved_overview_docs.push(doc_id);
+          }
           moved_pages.push((
             mapping.source.resource_id().to_string(),
             mapping.target.resource_id().to_string(),
@@ -864,17 +1002,23 @@ impl PgWorkspaceContentMovePublicationRepository {
           ));
         }
 
-        if !moved_pages.is_empty() {
+        if !moved_pages.is_empty() || !moved_trashed_row_pages.is_empty() {
           let source_root = load_full_move_doc(&mut tx, source_workspace_id, source_workspace_id).await?;
-          let target_root = load_full_move_doc(&mut tx, target_workspace_id, target_workspace_id).await?;
-          let source_page_ids = moved_pages
+          let mut target_root = load_full_move_doc(&mut tx, target_workspace_id, target_workspace_id).await?;
+          let mut source_page_ids = moved_pages
             .iter()
             .map(|(source_id, _, _, _)| source_id.clone())
             .collect::<Vec<_>>();
-          let target_pages = moved_pages
+          source_page_ids.extend(moved_trashed_row_pages.iter().map(|(source_id, _, _)| source_id.clone()));
+          let mut target_pages = moved_pages
             .iter()
             .map(|(_, target_id, title, kind)| (target_id.clone(), title.clone(), *kind))
             .collect::<Vec<_>>();
+          target_pages.extend(
+            moved_trashed_row_pages
+              .iter()
+              .map(|(_, target_id, title)| (target_id.clone(), title.clone(), Some("database_row"))),
+          );
           let source_removal = yjs::remove_pages_from_root_doc(&source_root, &source_page_ids)
             .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::OrganizerDecode.as_str().to_string()))?;
           if !source_removal.update.is_empty() {
@@ -890,16 +1034,97 @@ impl PgWorkspaceContentMovePublicationRepository {
               .await?,
             ));
           }
-          let target_update = yjs::add_pages_to_root_doc_with_kinds(std::slice::from_ref(&target_root), &target_pages)
+          let mut target_update = yjs::add_pages_to_root_doc_with_kinds(std::slice::from_ref(&target_root), &target_pages)
             .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::OrganizerDecode.as_str().to_string()))?;
-          if target_update.is_empty() {
+          if !moved_pages.is_empty() && target_update.is_empty() {
             return Err(publication_failure(WorkspaceContentErrorCode::MoveTargetPageDirectoryChanged));
           }
-          doc_updates.push((
-            target_workspace_id,
-            target_workspace_id,
-            append_copy_update(&mut tx, target_workspace_id, target_workspace_id, &target_update).await?,
-          ));
+          if !moved_trashed_row_pages.is_empty() {
+            if !target_update.is_empty() {
+              target_root = yjs::merge_updates(vec![target_root, target_update.clone()])
+                .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::OrganizerDecode.as_str().to_string()))?;
+            }
+            let mut trash_updates = Vec::new();
+            if !target_update.is_empty() {
+              trash_updates.push(target_update);
+            }
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            for (_, target_id, _) in &moved_trashed_row_pages {
+              let trash_mutation = yjs::update_root_page_metadata(
+                &target_root,
+                target_id,
+                None,
+                Some(true),
+                None,
+                now_ms,
+              )
+              .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::OrganizerDecode.as_str().to_string()))?;
+              if !trash_mutation.update.is_empty() {
+                target_root = yjs::merge_updates(vec![target_root, trash_mutation.update.clone()])
+                  .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::OrganizerDecode.as_str().to_string()))?;
+                trash_updates.push(trash_mutation.update);
+              }
+            }
+            target_update = if trash_updates.is_empty() {
+              Vec::new()
+            } else if trash_updates.len() == 1 {
+              trash_updates.pop().unwrap_or_default()
+            } else {
+              yjs::merge_updates(trash_updates)
+                .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::OrganizerDecode.as_str().to_string()))?
+            };
+          }
+          if !target_update.is_empty() {
+            doc_updates.push((
+              target_workspace_id,
+              target_workspace_id,
+              append_copy_update(&mut tx, target_workspace_id, target_workspace_id, &target_update).await?,
+            ));
+          }
+        }
+        // Relocate/restore `workspace_overview_documents` bindings (promoting
+        // extracted folder overview to target root `folder_id = NULL` on
+        // Extract and restoring back to folder scope on Extract Undo) and emit
+        // read-only projection deltas BEFORE the broadcast outbox loop below.
+        let relocated_overviews = relocate_moved_overview_bindings(
+          &mut tx,
+          batch.operation.id,
+          source_workspace_id,
+          target_workspace_id,
+          is_extract,
+          batch.extract_source_folder_id.as_deref(),
+          &batch.mappings,
+          &moved_overview_docs,
+        )
+        .await?;
+        if relocated_overviews > 0
+          || myoxus_application::workspace_content_operation::overview::has_folder_mappings(&batch.mappings)
+        {
+          for ws_id in [source_workspace_id, target_workspace_id] {
+            if let Some(delta) =
+              crate::workspace_overview::reconcile_root_overview_projection_in_tx(&mut tx, ws_id, None).await?
+            {
+              doc_updates.push((ws_id, delta.doc_id, delta.sequence));
+            }
+            if let Some(org_id) = sqlx::query_scalar::<_, Uuid>(
+              "SELECT id FROM docs WHERE workspace_id = $1 AND external_id = $2 AND deleted_at IS NULL",
+            )
+            .bind(ws_id)
+            .bind(format!("db${ws_id}$folders"))
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(PgWorkspaceContentOperationRepository::storage)?
+              && let Some(delta) = crate::workspace_overview::reconcile_organizer_overview_projection_in_tx(
+                &mut tx,
+                ws_id,
+                org_id,
+                None,
+              )
+              .await?
+            {
+              doc_updates.push((ws_id, delta.doc_id, delta.sequence));
+            }
+          }
         }
         for (workspace_id, doc_id, sequence) in doc_updates {
           sqlx::query(
@@ -937,6 +1162,17 @@ impl PgWorkspaceContentMovePublicationRepository {
         }
         publish_operation_overviews(&mut tx, &batch.operation, &batch.mappings,
           batch.revision_manifest.overview.as_ref(), batch.extract_source_folder_id.as_deref()).await?;
+        if relocated_overviews > 0 {
+          for ws_id in [source_workspace_id, target_workspace_id] {
+            sqlx::query(
+              "UPDATE workspaces SET overview_revision = overview_revision + 1, updated_at = now() WHERE id = $1",
+            )
+            .bind(ws_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(PgWorkspaceContentOperationRepository::storage)?;
+          }
+        }
         if is_extract {
           let activated = sqlx::query(
             "UPDATE workspaces
@@ -1503,6 +1739,9 @@ pub(super) async fn verify_move_manifest(
 }
 
 /// A deployed manifest without overview facts cannot absorb later settings.
+/// Deployed V1 manifests without non-null `introduction` bindings also align
+/// cleanly against post-cutover V2 snapshots while preserving byte-identical V1
+/// hash verification on the stored receipt.
 pub(super) fn align_legacy_overview_manifest(
   current: &mut WorkspaceContentMoveRevisionManifest,
   stored: &WorkspaceContentMoveRevisionManifest,
@@ -1518,8 +1757,30 @@ pub(super) fn align_legacy_overview_manifest(
       return Err(publication_failure(WorkspaceContentErrorCode::PreflightStale));
     }
     current.overview = None;
+    return Ok(());
+  }
+  if let (Some(current_overview), Some(stored_overview)) = (current.overview.as_mut(), stored.overview.as_ref()) {
+    align_v1_v2_overview_settings(&mut current_overview.source.settings, &stored_overview.source.settings);
+    if let (Some(cur_target), Some(stored_target)) = (current_overview.target.as_mut(), stored_overview.target.as_ref())
+    {
+      align_v1_v2_overview_settings(&mut cur_target.settings, &stored_target.settings);
+    }
   }
   Ok(())
+}
+
+fn align_v1_v2_overview_settings(
+  current: &mut myoxus_application::workspace_content_operation::overview::PersistedMoveOverviewSettings,
+  stored: &myoxus_application::workspace_content_operation::overview::PersistedMoveOverviewSettings,
+) {
+  use myoxus_application::workspace_content_operation::overview::PersistedMoveOverviewSettings;
+  if matches!(stored, PersistedMoveOverviewSettings::V1(_))
+    && matches!(current, PersistedMoveOverviewSettings::V2(_))
+    && !stored.has_legacy_introduction()
+    && current.semantically_matches_v2(stored)
+  {
+    *current = stored.clone();
+  }
 }
 
 pub(super) fn normalized_move_manifests(
@@ -3090,4 +3351,143 @@ pub(super) async fn lock_reuse_target(
       WorkspaceContentErrorCode::TargetDefinitionMissing.as_str().to_string(),
     ))
   }
+}
+
+/// Relocate/restore `workspace_overview_documents` rows for moved `doc_kind = 'overview'`
+/// documents inside the Move/Extract/Undo publication transaction.
+///
+/// - ExtractFolder: promotes the extracted folder's overview to target workspace
+///   root (`folder_id = NULL`) and remaps descendant folder overviews.
+/// - Undo of ExtractFolder: restores the extracted workspace's root overview
+///   (`folder_id = NULL`) back to the original source folder (`Some(orig_folder_id)`).
+/// - Normal Move / Move Undo: remaps `folder_id` via the folder `mappings`.
+#[expect(
+  clippy::too_many_arguments,
+  reason = "transactional relocation keeps source/target workspace, extract scope, and moved overview identities explicit"
+)]
+async fn relocate_moved_overview_bindings(
+  tx: &mut Transaction<'_, Postgres>,
+  operation_id: Uuid,
+  source_workspace_id: Uuid,
+  target_workspace_id: Uuid,
+  is_extract: bool,
+  extract_source_folder_id: Option<&str>,
+  mappings: &[WorkspaceContentIdMapping],
+  moved_overview_docs: &[Uuid],
+) -> AuthResult<usize> {
+  if moved_overview_docs.is_empty() {
+    return Ok(0);
+  }
+
+  let folder_map: std::collections::HashMap<&str, &str> = mappings
+    .iter()
+    .filter(|mapping| {
+      mapping.source.kind() == WorkspaceContentResourceKind::Folder
+        && mapping.source.workspace_id() == source_workspace_id
+        && mapping.target.workspace_id() == target_workspace_id
+    })
+    .map(|mapping| (mapping.source.resource_id(), mapping.target.resource_id()))
+    .collect();
+
+  // When this Move is an Undo of an ExtractFolder, look up the original source
+  // folder ID so the extracted workspace's root overview (`folder_id IS NULL`)
+  // restores cleanly to that folder scope.
+  let undo_extract_target_folder_id: Option<String> = if !is_extract {
+    sqlx::query_scalar(
+      "SELECT e.source_folder_id
+       FROM workspace_content_operation_requests r
+       JOIN workspace_content_extract_targets e ON e.operation_id = r.origin_operation_id
+       WHERE r.operation_id = $1
+         AND e.source_workspace_id = $2
+         AND e.target_workspace_id = $3",
+    )
+    .bind(operation_id)
+    .bind(target_workspace_id)
+    .bind(source_workspace_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(PgWorkspaceContentOperationRepository::storage)?
+  } else {
+    None
+  };
+
+  let rows = sqlx::query(
+    "SELECT doc_id, folder_id
+     FROM workspace_overview_documents
+     WHERE workspace_id = $1
+       AND doc_id = ANY($2)
+       AND folder_deleted_at IS NULL
+     FOR UPDATE",
+  )
+  .bind(source_workspace_id)
+  .bind(moved_overview_docs)
+  .fetch_all(&mut **tx)
+  .await
+  .map_err(PgWorkspaceContentOperationRepository::storage)?;
+
+  if rows.len() != moved_overview_docs.len() {
+    return Err(publication_failure(WorkspaceContentErrorCode::PreflightStale));
+  }
+
+  let mut relocated = 0usize;
+  for row in rows {
+    let doc_id: Uuid = row.get("doc_id");
+    let old_folder_id: Option<String> = row.get("folder_id");
+    let new_folder_id: Option<String> = if is_extract && old_folder_id.as_deref() == extract_source_folder_id {
+      None
+    } else if old_folder_id.is_none() {
+      let restored = undo_extract_target_folder_id
+        .clone()
+        .ok_or_else(|| publication_failure(WorkspaceContentErrorCode::PreflightStale))?;
+      Some(restored)
+    } else if let Some(src_fid) = old_folder_id.as_deref() {
+      let target_fid = folder_map
+        .get(src_fid)
+        .copied()
+        .ok_or_else(|| publication_failure(WorkspaceContentErrorCode::PreflightStale))?;
+      Some(target_fid.to_string())
+    } else {
+      return Err(publication_failure(WorkspaceContentErrorCode::PreflightStale));
+    };
+
+    let target_occupied: bool = sqlx::query_scalar(
+      "SELECT EXISTS(
+         SELECT 1
+         FROM workspace_overview_documents
+         WHERE workspace_id = $1
+           AND folder_id IS NOT DISTINCT FROM $2
+           AND folder_deleted_at IS NULL
+       )",
+    )
+    .bind(target_workspace_id)
+    .bind(&new_folder_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(PgWorkspaceContentOperationRepository::storage)?;
+    if target_occupied {
+      return Err(publication_failure(WorkspaceContentErrorCode::PreflightStale));
+    }
+
+    let updated = sqlx::query(
+      "UPDATE workspace_overview_documents
+       SET workspace_id = $2, folder_id = $3, updated_at = now()
+       WHERE workspace_id = $1
+         AND doc_id = $4
+         AND folder_deleted_at IS NULL",
+    )
+    .bind(source_workspace_id)
+    .bind(target_workspace_id)
+    .bind(&new_folder_id)
+    .bind(doc_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(move_conflict)?
+    .rows_affected();
+    if updated != 1 {
+      return Err(publication_failure(WorkspaceContentErrorCode::PreflightStale));
+    }
+    relocated += 1;
+  }
+
+  Ok(relocated)
 }

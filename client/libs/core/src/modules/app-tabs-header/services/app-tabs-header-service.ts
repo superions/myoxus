@@ -14,20 +14,20 @@ export class AppTabsHeaderService extends Service {
 
   tabsStatus$ = LiveData.from<TabStatus[]>(
     new Observable((subscriber) => {
-      let unsub: (() => void) | undefined;
+      let observed = false;
+      const unsubscribe = this.desktopApi.events.ui.onTabsStatusChange(
+        (tabs) => {
+          observed = true;
+          subscriber.next(tabs);
+        },
+      );
       this.desktopApi.handler.ui
         .getTabsStatus()
         .then((tabs) => {
-          subscriber.next(tabs);
-          unsub = this.desktopApi.events.ui.onTabsStatusChange((tabs) => {
-            subscriber.next(tabs);
-          });
+          if (!observed) subscriber.next(tabs);
         })
         .catch(console.error);
-
-      return () => {
-        unsub?.();
-      };
+      return unsubscribe;
     }),
     [],
   );

@@ -187,6 +187,60 @@ pub fn extract_portable_asset_references(update: &[u8]) -> Result<Vec<PortableAs
   extract_asset_references(update)
 }
 
+/// Extract readable `prop:name` filenames for non-citation `myoxus:attachment`
+/// blocks keyed by normalized `prop:sourceId`, so outbound asset allocation can
+/// preserve human-readable filenames under `assets/`.
+#[instrument(skip(update))]
+pub fn extract_portable_attachment_names(update: &[u8]) -> Result<HashMap<String, String>, String> {
+  if update.is_empty() {
+    return Ok(HashMap::new());
+  }
+  let doc = Doc::new();
+  let blocks = doc.get_or_insert_map("blocks");
+  {
+    let mut txn = doc.transact_mut();
+    let update = Update::decode_v1(update).map_err(|error| format!("portable attachment decode failed: {error}"))?;
+    txn
+      .apply_update(update)
+      .map_err(|error| format!("portable attachment apply failed: {error}"))?;
+  }
+  let txn = doc.transact();
+  let mut names = HashMap::<String, String>::new();
+  for (_, value) in blocks.iter(&txn) {
+    let yrs::Out::YMap(block) = value else {
+      continue;
+    };
+    let raw_flavour = block_string(&block, &txn, "flavour").unwrap_or_default();
+    if resolve_flavour(&raw_flavour) != "myoxus:attachment" {
+      continue;
+    }
+    if block_prop_string(&block, &txn, "style").as_deref() == Some("citation") {
+      continue;
+    }
+    let Some(source_key) = block_prop_string(&block, &txn, "sourceId") else {
+      continue;
+    };
+    let normalized = source_key.trim().trim_start_matches('/').to_string();
+    if normalized.is_empty() {
+      continue;
+    }
+    if let Some(name) = block_prop_string(&block, &txn, "name") {
+      let trimmed = name.trim();
+      if !trimmed.is_empty() {
+        names
+          .entry(normalized)
+          .and_modify(|existing| {
+            if trimmed < existing.as_str() {
+              *existing = trimmed.to_string();
+            }
+          })
+          .or_insert_with(|| trimmed.to_string());
+      }
+    }
+  }
+  Ok(names)
+}
+
 /// Cleanup requires a complete materialization; unlike an import inventory,
 /// an unresolved CRDT dependency cannot be interpreted as an empty key set.
 pub fn document_blob_keys_from_doc(workspace: Uuid, doc: &Doc) -> Result<Vec<String>, String> {

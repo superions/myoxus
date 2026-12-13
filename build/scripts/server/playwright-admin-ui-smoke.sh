@@ -50,7 +50,8 @@ start_fresh_setup_instance() {
   local profile_project="server"
   local fresh_frontend_root="$REPO_ROOT/build/server/runtime-frontends/current"
   local fresh_template_dir="$REPO_ROOT/build/server/templates"
-  local fresh_postgres_image="${POSTGRES_IMAGE:-pgvector/pgvector:pg16}"
+  local fresh_postgres_image="${POSTGRES_IMAGE:-pgvector/pgvector:pg18}"
+  local fresh_postgres_data_mount="${POSTGRES_DATA_MOUNT:-}"
   local fresh_valkey_image="${VALKEY_IMAGE:-${REDIS_IMAGE:-valkey/valkey:9}}"
   local fresh_nginx_image="${MYOXUS_NGINX_IMAGE:-nginx:stable-alpine}"
 
@@ -63,6 +64,7 @@ start_fresh_setup_instance() {
         FRONTEND_ROOT) [ -n "$value" ] && fresh_frontend_root="$value" ;;
         TEMPLATE_DIR) [ -n "$value" ] && fresh_template_dir="$value" ;;
         POSTGRES_IMAGE) [ -n "$value" ] && fresh_postgres_image="$value" ;;
+        POSTGRES_DATA_MOUNT) [ -n "$value" ] && fresh_postgres_data_mount="$value" ;;
         VALKEY_IMAGE) [ -n "$value" ] && fresh_valkey_image="$value" ;;
         NGINX_IMAGE) [ -n "$value" ] && fresh_nginx_image="$value" ;;
       esac
@@ -76,6 +78,7 @@ start_fresh_setup_instance() {
         console.log("FRONTEND_ROOT=" + (env.MYOXUS_FRONTEND_ASSET_ROOT || ""));
         console.log("TEMPLATE_DIR=" + (env.MYOXUS_TEMPLATE_HOST_DIR || ""));
         console.log("POSTGRES_IMAGE=" + (env.POSTGRES_IMAGE || ""));
+        console.log("POSTGRES_DATA_MOUNT=" + (env.POSTGRES_DATA_MOUNT || ""));
         console.log("VALKEY_IMAGE=" + (env.VALKEY_IMAGE || env.REDIS_IMAGE || ""));
         console.log("NGINX_IMAGE=" + (env.MYOXUS_NGINX_IMAGE || ""));
       ' "$profile_path"
@@ -129,7 +132,15 @@ start_fresh_setup_instance() {
   umask 022
 
   echo "[INFO] starting ephemeral fresh setup instance (${FRESH_PROJECT}) on http://127.0.0.1:${fresh_frontend_port}" >&2
+  if [ -z "$fresh_postgres_data_mount" ]; then
+    case "$fresh_postgres_image" in
+      *pg16*|*pg17*|:16*|:17*) fresh_postgres_data_mount="/var/lib/postgresql/data" ;;
+      *) fresh_postgres_data_mount="/var/lib/postgresql" ;;
+    esac
+  fi
+
   POSTGRES_IMAGE="$fresh_postgres_image" \
+  POSTGRES_DATA_MOUNT="$fresh_postgres_data_mount" \
   VALKEY_IMAGE="$fresh_valkey_image" \
   REDIS_IMAGE="$fresh_valkey_image" \
   MYOXUS_NGINX_IMAGE="$fresh_nginx_image" \

@@ -1,37 +1,59 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { ErrorBoundary } from "@sentry/react";
+import { useGuard } from "@myoxus/core/components/guard";
 import { VirgultumEditor } from "@myoxus/core/editor/virgultum/doc-editor";
 import { type Doc, DocsService } from "@myoxus/core/modules/doc";
 import { type Editor, EditorsService } from "@myoxus/core/modules/editor";
-import { GuardService } from "@myoxus/core/modules/permissions";
 import { useI18n } from "@myoxus/i18n";
 import { FrameworkScope, useLiveData, useService } from "@myoxus/infra";
-import { Button, Loading, SettingsNotice } from "@myoxus/ui-facade";
+import { Box, Button, Loading, SettingsNotice } from "@myoxus/ui-facade";
 import { DisposableGroup } from "@virgultum/editor/global/disposable";
 import type { Store } from "@virgultum/editor/store";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-/** A mounted reading view over the real leaf. Its readonly Store owns no Y.Doc,
- * persistence or shared permission state; disposal releases only this host.
+/**
+ * Mounted inline view over an exclusive `doc_kind = 'overview'` document.
+ *
+ * Uses reactive `Doc_Read` / `Doc_Update` guards and keeps the `readonlyPool`
+ * (`docs.open(docId, { readonly: true })`) whenever `!canEdit || trash`,
+ * switching to a writable handle (`docs.open(docId)`) only when `canEdit === true
+ * && !trash`. Disposal releases only this host's editor and doc reference.
  */
-export function WorkspaceIntroduction({ docId }: { docId: string }) {
+export function WorkspaceIntroduction({
+  docId,
+  autoFocus = false,
+  onAutoFocused,
+}: {
+  docId: string;
+  autoFocus?: boolean;
+  onAutoFocused?: () => void;
+}) {
   const t = useI18n();
   const docs = useService(DocsService);
-  const guard = useService(GuardService);
-  const read$ = useMemo(() => guard.can$("Doc_Read", docId), [guard, docId]);
-  const canRead = useLiveData(read$);
+  const canRead = useGuard("Doc_Read", docId);
+  const canUpdate = useGuard("Doc_Update", docId, {
+    revalidate: "if-missing",
+  });
+  const docRecord = useLiveData(docs.list.doc$(docId));
+  const isTrash = Boolean(useLiveData(docRecord?.trash$));
+  const writable = canUpdate === true && !isTrash;
+
   const [attempt, setAttempt] = useState(0);
-  const key = `${docId}:${attempt}`;
+  const key = `${docId}:${writable ? "rw" : "ro"}:${attempt}`;
   const [state, setState] = useState<{
     key: string;
-    view?: { page: Store; doc: Doc; editor: Editor };
+    view?: { page: Store; doc: Doc; editor: Editor; writable: boolean };
     failed?: boolean;
   }>();
   const lifetime = useRef<{ key: string; group: DisposableGroup } | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
 
   useEffect(() => {
+    if (canRead !== true || isTrash) {
+      return;
+    }
     const group = new DisposableGroup();
     const abort = new AbortController();
     const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(30_000)]);
@@ -44,10 +66,9 @@ export function WorkspaceIntroduction({ docId }: { docId: string }) {
     };
     void (async () => {
       try {
-        if (!(await guard.can("Doc_Read", docId)))
-          throw new Error("Introduction read denied");
-        signal.throwIfAborted();
-        const reference = docs.open(docId, { readonly: true });
+        const reference = writable
+          ? docs.open(docId)
+          : docs.open(docId, { readonly: true });
         if (!reference || reference.doc.trash$.value) {
           reference?.release();
           throw new Error("Introduction source is unavailable");
@@ -58,28 +79,64 @@ export function WorkspaceIntroduction({ docId }: { docId: string }) {
           editor?.dispose();
           reference.release();
         });
-        await reference.doc.waitForSyncReady(signal);
-        if (!(await guard.can("Doc_Read", docId)))
-          throw new Error("Introduction read denied");
+        if (!reference.doc.virgultumDoc.root) {
+          await reference.doc.waitForSyncReady(signal);
+        }
         signal.throwIfAborted();
+        if (reference.doc.trash$.value) {
+          throw new Error("Introduction source is in trash");
+        }
         const page = reference.doc.virgultumDoc;
         if (!page.root) throw new Error("Introduction has no native root");
-        // Reuse the native Doc/Editor service chain without binding its commands,
-        // mode or selection to the overview Workbench view.
+        // Reuse the native Doc/Editor service chain without binding its
+        // workbench commands, mode, or selection to the overview route.
         editor = reference.doc.scope.get(EditorsService).createEditor();
         group.add(
-          read$.subscribe((value) => {
-            if (value === false) fail();
+          reference.doc.trash$.subscribe((trashed) => {
+            if (trashed) fail();
           }),
         );
-        if (!group.disposed)
-          setState({ key, view: { page, doc: reference.doc, editor } });
+        if (!group.disposed) {
+          setState({
+            key,
+            view: { page, doc: reference.doc, editor, writable },
+          });
+        }
       } catch {
         fail();
       }
     })();
     return () => group.dispose();
-  }, [docs, guard, docId, key, read$]);
+  }, [canRead, docs, docId, isTrash, key, writable]);
+
+  const current = state?.key === key ? state : undefined;
+
+  useEffect(() => {
+    if (!autoFocus || !current?.view?.writable) {
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const host = containerRef.current;
+      if (!host) return;
+      const body = host.querySelector<HTMLElement>("[data-page-body]");
+      const firstLine = host.querySelector<HTMLElement>("[data-page-text]");
+      if (body) {
+        body.focus({ preventScroll: true });
+      }
+      if (firstLine) {
+        const selection = host.ownerDocument.getSelection();
+        if (selection) {
+          const range = host.ownerDocument.createRange();
+          range.selectNodeContents(firstLine);
+          range.collapse(false);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+      }
+      onAutoFocused?.();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [autoFocus, current?.view?.writable, onAutoFocused]);
 
   const rendererFailed = useCallback(() => {
     if (lifetime.current?.key !== key || lifetime.current.group.disposed)
@@ -87,8 +144,8 @@ export function WorkspaceIntroduction({ docId }: { docId: string }) {
     lifetime.current.group.dispose();
     setState({ key, failed: true });
   }, [key]);
-  const current = state?.key === key ? state : undefined;
-  if (canRead === false || current?.failed) {
+
+  if (canRead === false || isTrash || current?.failed) {
     return (
       <SettingsNotice>
         {t["com.myoxus.workspace-overview.introduction.unavailable"]()}
@@ -96,21 +153,29 @@ export function WorkspaceIntroduction({ docId }: { docId: string }) {
       </SettingsNotice>
     );
   }
-  if (!current?.view) return <Loading />;
+  if (canRead !== true || !current?.view) return <Loading />;
+
+  const isReadonly = !current.view.writable;
   return (
-    <ErrorBoundary key={key} onError={rendererFailed}>
-      <FrameworkScope scope={current.view.doc.scope}>
-        <FrameworkScope scope={current.view.editor.scope}>
-          <VirgultumEditor
-            page={current.view.page}
-            mode="page"
-            readonly
-            shared
-            contentOnly
-            onEditorError={rendererFailed}
-          />
+    <Box
+      ref={containerRef}
+      data-testid="workspace-overview-introduction-editor"
+      data-readonly={isReadonly ? "true" : "false"}
+    >
+      <ErrorBoundary key={key} onError={rendererFailed}>
+        <FrameworkScope scope={current.view.doc.scope}>
+          <FrameworkScope scope={current.view.editor.scope}>
+            <VirgultumEditor
+              page={current.view.page}
+              mode="page"
+              readonly={isReadonly}
+              shared={isReadonly}
+              contentOnly
+              onEditorError={rendererFailed}
+            />
+          </FrameworkScope>
         </FrameworkScope>
-      </FrameworkScope>
-    </ErrorBoundary>
+      </ErrorBoundary>
+    </Box>
   );
 }

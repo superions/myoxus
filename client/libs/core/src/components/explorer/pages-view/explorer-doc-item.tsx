@@ -66,9 +66,26 @@ import {
   type DocListItemProps,
   EXPLORER_MORE_MENU_OFFSET,
   type ExplorerPropertyEntry,
+  type ExplorerSearchHitContext,
   generateExplorerPropertyList,
   MixId,
 } from "./explorer-model";
+
+function formatSearchHitSnippet(
+  searchHit: ExplorerSearchHitContext | undefined,
+): string | undefined {
+  if (!searchHit) return undefined;
+  if (searchHit.contextLabel && searchHit.excerpt) {
+    return `${searchHit.contextLabel} · ${searchHit.excerpt}`;
+  }
+  return searchHit.contextLabel || searchHit.excerpt;
+}
+
+function isDatabaseRowSearchHit(
+  searchHit: ExplorerSearchHitContext | undefined,
+): boolean {
+  return Boolean(searchHit?.isDatabaseRow || searchHit?.route);
+}
 
 export type DocListDensity = "compact" | "medium" | "regular";
 type DivAttrs = HTMLAttributes<HTMLDivElement>;
@@ -98,8 +115,14 @@ export const StackProperty = ({
 export const DocGroupSelection = ({ groupId }: { groupId: string }) => {
   const t = useI18n();
   const ctx = useContext(DocExplorerContext);
-  const items =
-    useLiveData(ctx.groups$).find((g) => g.key === groupId)?.items ?? [];
+  const searchCtx = useLiveData(ctx.searchContext$);
+  const groups = useLiveData(ctx.groups$);
+  const items = useMemo(() => {
+    const rawItems = groups.find((g) => g.key === groupId)?.items ?? [];
+    return rawItems.filter(
+      (id) => !isDatabaseRowSearchHit(searchCtx?.hitsByDocId.get(id)),
+    );
+  }, [groupId, groups, searchCtx]);
   const sel = useLiveData(ctx.selectedDocIds$);
   if (items.length === 0) return null;
   const hits = items.filter((id) => sel.includes(id)).length;
@@ -673,9 +696,10 @@ const DocPreview = memo(function DocPreview(p: DocPreviewProps) {
   const searchCtx = useLiveData(ctx.searchContext$);
   const isCloud = useService(WorkspaceService).workspace.flavour !== "local";
   if (!p.id || !show) return null;
-  const searchExcerpt = searchCtx?.query
-    ? searchCtx.hitsByDocId.get(p.id)?.excerpt
+  const searchHit = searchCtx?.query
+    ? searchCtx.hitsByDocId.get(p.id)
     : undefined;
+  const searchExcerpt = formatSearchHitSnippet(searchHit);
   if (searchCtx?.query && searchExcerpt) {
     return (
       <UI.SurfaceListText
@@ -737,16 +761,20 @@ const QuickActionBar = memo(function QuickActionBar({
 
 function DocRowMenuShell({
   children,
+  disableContextMenu,
   docId,
   ...itemProps
-}: ComponentProps<typeof UI.SurfaceListItem> & { docId: string }) {
+}: ComponentProps<typeof UI.SurfaceListItem> & {
+  disableContextMenu?: boolean;
+  docId: string;
+}) {
   const allowMore = useLiveData(
     useContext(DocExplorerContext).showMoreOperation$,
   );
   return (
     <UI.ContextMenu
       asChild
-      disabled={!allowMore}
+      disabled={disableContextMenu || !allowMore}
       items={<MoreMenuContent docId={docId} />}
     >
       <UI.SurfaceListItem {...BASE_ITEM} {...itemProps}>
@@ -772,6 +800,7 @@ const SearchHitFallbackListRow = memo(function SearchHitFallbackListRow({
   const searchHit = searchCtx?.hitsByDocId.get(docId);
   if (!searchHit) return null;
   const hitTitle = searchHit.title || t["Untitled"]();
+  const hitSnippet = formatSearchHitSnippet(searchHit);
   return (
     <UI.SurfaceListItem
       {...BASE_ITEM}
@@ -790,10 +819,10 @@ const SearchHitFallbackListRow = memo(function SearchHitFallbackListRow({
             truncate={false}
           />
         </UI.SurfaceListText>
-        {searchHit.excerpt ? (
+        {hitSnippet ? (
           <UI.SurfaceListText kind="description">
             <HighlightText
-              text={searchHit.excerpt}
+              text={hitSnippet}
               highlight={searchCtx?.query}
               truncate={false}
             />
@@ -832,6 +861,17 @@ const ListViewDocBody = memo(function ListViewDocBody({
 }) {
   const doc = useLiveData(useService(DocsService).list.doc$(docId));
   const ctx = useContext(DocExplorerContext);
+  const searchHit$ = useMemo(
+    () =>
+      ctx.searchContext$?.selector((search) =>
+        search?.hitsByDocId.get(docId),
+      ) ?? null,
+    [ctx.searchContext$, docId],
+  );
+  const searchHit = useLiveData(searchHit$);
+  const isDatabaseRowHit = Boolean(
+    searchHit?.isDatabaseRow || searchHit?.route,
+  );
   const sel$ = selectionKey ? ctx.selectedItemKeys$ : ctx.selectedDocIds$;
   const key = selectionKey ?? docId;
   const isSelected$ = useMemo(
@@ -847,18 +887,21 @@ const ListViewDocBody = memo(function ListViewDocBody({
       alignItems="center"
       data-list-density={density}
       density="compact"
+      disableContextMenu={isDatabaseRowHit}
       docId={docId}
       layout="row"
       ref={rowRef}
-      selected={isSelected}
+      selected={!isDatabaseRowHit && isSelected}
     >
-      <DocDragHandle id={docId} />
-      <DocSelectionCheckbox
-        groupId={groupId}
-        id={docId}
-        selectionKey={selectionKey}
-        visible
-      />
+      {isDatabaseRowHit ? null : <DocDragHandle id={docId} />}
+      {isDatabaseRowHit ? null : (
+        <DocSelectionCheckbox
+          groupId={groupId}
+          id={docId}
+          selectionKey={selectionKey}
+          visible
+        />
+      )}
       <DocIcon id={docId} size="md" />
       <UI.SurfaceListItemMain compact={density === "compact"} grow>
         <DocTitle
@@ -870,13 +913,17 @@ const ListViewDocBody = memo(function ListViewDocBody({
       </UI.SurfaceListItemMain>
       <UI.SurfaceListSpacer />
       <DocProperties density={density} docId={docId} view="list" />
-      <AllDocsPublicStatusAction docId={docId} />
-      <QuickActionBar actions={listQuickActions} doc={doc} size="small" />
-      <MoreMenuButton
-        contentOptions={EXPLORER_MORE_MENU_OFFSET}
-        docId={docId}
-        iconProps={{ size: "small" }}
-      />
+      {isDatabaseRowHit ? null : (
+        <>
+          <AllDocsPublicStatusAction docId={docId} />
+          <QuickActionBar actions={listQuickActions} doc={doc} size="small" />
+          <MoreMenuButton
+            contentOptions={EXPLORER_MORE_MENU_OFFSET}
+            docId={docId}
+            iconProps={{ size: "small" }}
+          />
+        </>
+      )}
     </DocRowMenuShell>
   );
 });
@@ -936,10 +983,14 @@ export const CardViewDoc = memo(function CardViewDoc({
     (docsSvc.list.getPrimaryMode(docId) ?? row?.primaryMode ?? "page") ===
       "page";
   const searchCtx = useLiveData(ctx.searchContext$);
+  const searchHit = searchCtx?.hitsByDocId.get(docId);
+  const isDatabaseRowHit = Boolean(
+    searchHit?.isDatabaseRow || searchHit?.route,
+  );
   if (!doc) {
-    const searchHit = searchCtx?.hitsByDocId.get(docId);
     if (!searchHit) return null;
     const hitTitle = searchHit.title || t["Untitled"]();
+    const hitSnippet = formatSearchHitSnippet(searchHit);
     return (
       <UI.SurfaceListItem
         {...BASE_ITEM}
@@ -959,10 +1010,10 @@ export const CardViewDoc = memo(function CardViewDoc({
             />
           </UI.SurfaceListText>
         </UI.SurfaceListCardHeader>
-        {searchHit.excerpt ? (
+        {hitSnippet ? (
           <UI.SurfaceListText kind="preview" lineClamp={6} truncate={false}>
             <HighlightText
-              text={searchHit.excerpt}
+              text={hitSnippet}
               highlight={searchCtx?.query}
               truncate={false}
             />
@@ -988,7 +1039,7 @@ export const CardViewDoc = memo(function CardViewDoc({
     onReading?.(ev.currentTarget);
   };
   const readTip = t["com.myoxus.editor.toolbar.preview"]();
-  const actionCluster = (
+  const actionCluster = isDatabaseRowHit ? null : (
     <>
       {inventoryPreview && canRead && !selecting && onReading ? (
         <UI.IconButton
@@ -1030,11 +1081,14 @@ export const CardViewDoc = memo(function CardViewDoc({
     <DocRowMenuShell
       appearance="card"
       density="card"
+      disableContextMenu={isDatabaseRowHit}
       docId={docId}
       layout="column"
-      selected={isSelected}
+      selected={!isDatabaseRowHit && isSelected}
     >
-      <DocDragHandle id={docId} placement="outside-left-top" />
+      {isDatabaseRowHit ? null : (
+        <DocDragHandle id={docId} placement="outside-left-top" />
+      )}
       {inventoryPreview ? (
         <>
           {previewBlock}
@@ -1113,19 +1167,44 @@ export const DocListItem = memo(function DocListItem(props: DocListItemProps) {
     [key, sel$],
   );
   const isSelected = useLiveData(isSelected$);
+  const searchHit$ = useMemo(
+    () =>
+      ctx.searchContext$?.selector((search) =>
+        search?.hitsByDocId.get(props.docId),
+      ) ?? null,
+    [ctx.searchContext$, props.docId],
+  );
+  const searchQuery$ = useMemo(
+    () => ctx.searchContext$?.selector((search) => search?.query ?? "") ?? null,
+    [ctx.searchContext$],
+  );
+  const searchHit = useLiveData(searchHit$);
+  const searchQuery = useLiveData(searchQuery$) ?? "";
+  const isDatabaseRowHit = Boolean(
+    searchHit?.isDatabaseRow || searchHit?.route,
+  );
   const onClick = (ev: MouseEvent<Element>) => {
+    if (isDatabaseRowHit) {
+      return;
+    }
     const cursor = MixId.create(props.groupId, key);
     if (selecting || ev.shiftKey) ev.preventDefault();
     if (selecting) {
       const anchor = ctx.prevCheckAnchorId$?.value;
+      const rangeGroups = (props.selectionGroups ?? ctx.groups$.value).map(
+        (group) => ({
+          ...group,
+          items: group.items.filter(
+            (id) =>
+              !isDatabaseRowSearchHit(
+                ctx.searchContext$?.value?.hitsByDocId.get(id),
+              ),
+          ),
+        }),
+      );
       sel$.next(
         ev.shiftKey && anchor
-          ? applySelectionRange(
-              props.selectionGroups ?? ctx.groups$.value,
-              sel$.value,
-              anchor,
-              cursor,
-            )
+          ? applySelectionRange(rangeGroups, sel$.value, anchor, cursor)
           : toggleItem(sel$.value, key),
       );
       return ctx.prevCheckAnchorId$?.next(cursor);
@@ -1143,7 +1222,7 @@ export const DocListItem = memo(function DocListItem(props: DocListItemProps) {
       .catch(console.error);
   const { CustomDragPreview, dragRef } = UI.useDraggable<MyoxusDNDData>(
     () => ({
-      canDrag: true,
+      canDrag: !isDatabaseRowHit,
       // Resolve multi-selection lazily on drag start so checking one row never
       // tears down and re-binds Pragmatic DnD across every visible row.
       data: () => {
@@ -1162,6 +1241,7 @@ export const DocListItem = memo(function DocListItem(props: DocListItemProps) {
       },
     }),
     [
+      isDatabaseRowHit,
       props.docId,
       props.dragSelectionDocIds,
       props.getDragSelectionDocIds,
@@ -1178,6 +1258,7 @@ export const DocListItem = memo(function DocListItem(props: DocListItemProps) {
       !ev.shiftKey;
     if (
       !plain ||
+      isDatabaseRowHit ||
       !props.inventoryPreview ||
       selecting ||
       ev.target !== ev.currentTarget ||
@@ -1189,20 +1270,10 @@ export const DocListItem = memo(function DocListItem(props: DocListItemProps) {
     ev.preventDefault();
     openReading(ev.currentTarget);
   };
-  const searchHit$ = useMemo(
-    () =>
-      ctx.searchContext$?.selector((search) =>
-        search?.hitsByDocId.get(props.docId),
-      ) ?? null,
-    [ctx.searchContext$, props.docId],
-  );
-  const searchQuery$ = useMemo(
-    () => ctx.searchContext$?.selector((search) => search?.query ?? "") ?? null,
-    [ctx.searchContext$],
-  );
-  const searchHit = useLiveData(searchHit$);
-  const searchQuery = useLiveData(searchQuery$) ?? "";
   const itemPath = useMemo(() => {
+    if (searchHit?.route) {
+      return searchHit.route;
+    }
     const params = searchHit?.blockId
       ? (toDocSearchParams({ blockIds: [searchHit.blockId] }) ??
         new URLSearchParams())
@@ -1225,7 +1296,7 @@ export const DocListItem = memo(function DocListItem(props: DocListItemProps) {
         data-doc-id={props.docId}
         data-item-key={props.selectionKey}
         data-myoxus-ui-role="doc-list-row-link"
-        data-selected={isSelected}
+        data-selected={!isDatabaseRowHit && isSelected}
         data-testid="doc-list-item"
         draggable={false}
         onClick={onClick}
@@ -1236,7 +1307,10 @@ export const DocListItem = memo(function DocListItem(props: DocListItemProps) {
         {view === "list" ? (
           <ListViewDoc {...props} />
         ) : (
-          <CardViewDoc {...props} onReading={openReading} />
+          <CardViewDoc
+            {...props}
+            onReading={isDatabaseRowHit ? undefined : openReading}
+          />
         )}
       </UI.SurfaceListItemFrame>
       <CustomDragPreview>
@@ -1296,20 +1370,38 @@ export const DocsExplorer = (
 ) => {
   const excludeTrashed = opts.excludeTrashedDocs ?? true;
   const ctx = useContext(DocExplorerContext);
+  const docsService = useService(DocsService);
   const shareService = useService(ShareDocsListService);
   const groupBy = useLiveData(ctx.groupBy$);
   const allGroups = useLiveData(ctx.groups$);
-  const liveIds = useLiveData(useService(DocsService).list.nonTrashDocsIds$);
+  const searchCtx = useLiveData(ctx.searchContext$);
+  const liveIds = useLiveData(docsService.list.nonTrashDocsIds$);
+  const trashDocs = useLiveData(docsService.list.trashDocs$ ?? null);
   const view = useLiveData(ctx.view$) ?? "list";
   const previewSize = useLiveData(ctx.previewSize$);
   const collapsed = useLiveData(ctx.collapsedGroups$);
   const visible = useMemo(() => {
     if (!excludeTrashed) return allGroups;
     const allowed = new Set(liveIds);
+    const trashed = new Set((trashDocs ?? []).map((doc) => doc.id));
     return allGroups
-      .map((g) => ({ ...g, items: g.items.filter((id) => allowed.has(id)) }))
+      .map((g) => ({
+        ...g,
+        items: g.items.filter(
+          (id) =>
+            allowed.has(id) ||
+            (Boolean(searchCtx?.hitsByDocId.has(id)) && !trashed.has(id)),
+        ),
+      }))
       .filter((g) => Boolean(opts.preserveEmptyGroups) || g.items.length > 0);
-  }, [allGroups, excludeTrashed, liveIds, opts.preserveEmptyGroups]);
+  }, [
+    allGroups,
+    excludeTrashed,
+    liveIds,
+    opts.preserveEmptyGroups,
+    searchCtx,
+    trashDocs,
+  ]);
   useEffect(() => shareService.shareDocs?.revalidate(), [shareService]);
   return (
     <ExplorerWorkspaceSettingsPermissionProvider>

@@ -18,6 +18,7 @@ import {
 } from "@myoxus/core/modules/doc-versioning/history-navigation";
 import { EditorService } from "@myoxus/core/modules/editor";
 import { JournalService } from "@myoxus/core/modules/journal";
+import { OrganizeService } from "@myoxus/core/modules/organize";
 import { RecentWorkspaceItemsService } from "@myoxus/core/modules/quicksearch";
 import {
   useIsActiveView,
@@ -32,7 +33,11 @@ import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { WorkspaceContentOperationService } from "@myoxus/core/modules/workspace-content-operation";
 import { WorkspaceContentResourceKindType } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { useLiveData, useService, useServices } from "@myoxus/infra";
+import { LiveData, useLiveData, useService, useServices } from "@myoxus/infra";
+import {
+  readRootOverviewDocId,
+  resolveOverviewRouteForDocId,
+} from "../overview/local-resolver";
 import {
   DetailPageEditorFrame,
   DetailPageEditorViewport,
@@ -65,6 +70,8 @@ import { DocumentSidecards } from "./sidecards/document-sidecards";
 import { FindReplaceSidecard } from "./sidecards/find-replace/sidecard";
 import { FramesSidecard } from "./sidecards/frames/sidecard";
 import { JournalConflictBlock } from "./sidecards/journal";
+
+const WorkbookDetail = lazy(() => import("./workbook-detail"));
 
 const HistoryView = lazy(async () => ({
   default: (await import("./history-view")).HistoryView,
@@ -300,7 +307,7 @@ function DocumentEditorView() {
       {isInTrash || mode === "page" ? (
         <ViewFooter>
           {isInTrash ? (
-            <TrashPageFooter />
+            <TrashPageFooter doc={doc} />
           ) : (
             <DocumentStatusBar permissionReadonly={Boolean(readonly)} />
           )}
@@ -369,6 +376,66 @@ function DocumentDetailView() {
   );
 }
 
+function OverviewDocumentRedirectGate({
+  pageId,
+  children,
+}: {
+  pageId: string;
+  children: React.ReactNode;
+}) {
+  const docsService = useService(DocsService);
+  const organizeService = useService(OrganizeService);
+  const workspace = useService(WorkspaceService).workspace;
+  const view = useService(ViewService).view;
+  const docKind$ = useMemo(
+    () =>
+      LiveData.from(
+        docsService.docKind$(pageId),
+        docsService.resolveDocKind(pageId),
+      ),
+    [docsService, pageId],
+  );
+  const docKind = useLiveData(docKind$);
+  const foldersLoading = useLiveData(organizeService.folderTree.isLoading$);
+  const folderRows = useLiveData(organizeService.folderTree.allFolderRows$);
+  const [rootOverviewDocId, setRootOverviewDocId] = useState<string | null>(
+    () => readRootOverviewDocId(workspace.rootYDoc),
+  );
+  useEffect(() => {
+    const sync = () =>
+      setRootOverviewDocId(readRootOverviewDocId(workspace.rootYDoc));
+    sync();
+    workspace.rootYDoc.on("update", sync);
+    return () => {
+      workspace.rootYDoc.off("update", sync);
+    };
+  }, [workspace.rootYDoc]);
+  const isOverviewDoc =
+    docKind === "overview" ||
+    rootOverviewDocId === pageId ||
+    folderRows.some(
+      (row) => row.type === "folder" && row.overviewDocId === pageId,
+    );
+
+  useEffect(() => {
+    if (!isOverviewDoc || foldersLoading) {
+      return;
+    }
+    const target = resolveOverviewRouteForDocId(pageId, folderRows);
+    // Defer to the next macrotask so parent `useBindWorkbenchToBrowserRouter`
+    // effects have attached `view.history.listen(...)` on cold direct loads.
+    const timer = window.setTimeout(() => {
+      view.replace(target);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [folderRows, foldersLoading, isOverviewDoc, pageId, view]);
+
+  if (isOverviewDoc) {
+    return <WorkbenchRouteLoading />;
+  }
+  return children;
+}
+
 /**
  * Lazy route entry point for the document detail page.
  *
@@ -383,12 +450,21 @@ export function Component() {
     return null;
   }
   return (
-    <DetailPageWrapper
-      pageId={pageId}
-      skeleton={<WorkbenchRouteLoading />}
-      notFound={<DocumentRouteFailure pageId={pageId} />}
-    >
-      <DocumentDetailView />
-    </DetailPageWrapper>
+    <OverviewDocumentRedirectGate pageId={pageId}>
+      <DetailPageWrapper
+        workbook={
+          <HistoryNavigationProvider>
+            <Suspense fallback={<WorkbenchRouteLoading />}>
+              <WorkbookDetail pageId={pageId} />
+            </Suspense>
+          </HistoryNavigationProvider>
+        }
+        pageId={pageId}
+        skeleton={<WorkbenchRouteLoading />}
+        notFound={<DocumentRouteFailure pageId={pageId} />}
+      >
+        <DocumentDetailView />
+      </DetailPageWrapper>
+    </OverviewDocumentRedirectGate>
   );
 }

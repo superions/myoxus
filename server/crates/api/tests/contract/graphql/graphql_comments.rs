@@ -368,8 +368,7 @@ async fn graphql_comment_acl_rejects_outsider_create() {
 /// `commentReplies` / `commentEditHistory` with a 21-char nanoid must succeed
 /// (empty results are fine — the error "invalid doc id" must not appear).
 ///
-/// Regression: 2026-04-24 — the journal-page blank-page bug. See
-/// `learnings/LRN-20260424-doc-id-parse-regression.md`.
+/// Resolving external keys as UUIDs left journal pages blank (LRN-20260424-DOCID-PARSE).
 #[tokio::test]
 async fn inv_doc_id_parse_comment_resolvers_accept_nanoid() {
   let (app, pool, auth_store) = setup_test_app().await;

@@ -88,11 +88,12 @@ function runtimeExport(node) {
 export function collectModuleReferences(
   path,
   source,
-  { includeExportNames = false } = {},
+  { includeExportNames = false, onNode } = {},
 ) {
   const ast = parseSource(path, source);
   const references = [];
-  walkAst(ast, (node) => {
+  walkAst(ast, (node, parent) => {
+    onNode?.(node, parent);
     if (node.type === "ImportDeclaration" && runtimeImport(node)) {
       references.push({
         importedNames: node.specifiers

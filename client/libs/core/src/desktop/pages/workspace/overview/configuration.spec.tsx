@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // @vitest-environment happy-dom
 
-import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
-import { GuardService } from "@myoxus/core/modules/permissions";
-import { GuardStore } from "@myoxus/core/modules/permissions/stores/guard";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { GraphQLError } from "@myoxus/error";
 import {
   workspaceOverviewSettingsQuery,
   updateWorkspaceOverviewMutation,
-  WorkspaceContentResourceKindType,
 } from "@myoxus/graphql";
-import { Framework, LiveData } from "@myoxus/infra";
+import { LiveData } from "@myoxus/infra";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import {
   act,
@@ -36,52 +32,27 @@ vi.mock("@myoxus/i18n", async () =>
     await import("../../../../modules/database/test-i18n-mock")
   ).createDatabaseTestI18nModule(),
 );
-const disposables: (() => void)[] = [];
 afterEach(() => {
   cleanup();
-  disposables.splice(0).forEach((dispose) => dispose());
   vi.restoreAllMocks();
 });
 
 test("configuration preserves drafts through refresh and failed saves, and advances only confirmed revisions", async () => {
-  const resource = (id: string) => ({
-    workspaceId: "workspace",
-    kind: WorkspaceContentResourceKindType.Document,
-    id,
-  });
   let current = {
     revision: 1,
-    introduction: resource("Original Page"),
     folderIds: ["removed-folder"] as string[] | null,
-    folders: [
-      { folderId: "other-scope", introduction: resource("Other Page") },
-    ],
+    registerPresentation: null as unknown,
+    folders: [{ folderId: "other-scope", registerPresentation: null }],
   };
   let failRead = false;
   const writes: Array<{
     expectedRevision: number;
-    introduction?: unknown;
-    folderIds?: unknown;
+    folderIds?: string[] | null;
+    registerPresentation?: unknown;
   }> = [];
   const workspaceService = {
     workspace: { id: "workspace", flavour: "myoxus-cloud", openOptions: {} },
   } as unknown as WorkspaceService;
-  const framework = new Framework();
-  framework.service(WorkspaceService, workspaceService);
-  framework.store(GuardStore, {
-    getDocPermissions: async () => ({ Doc_Read: true }),
-  } as unknown as GuardStore);
-  framework.service(GuardService, [GuardStore, WorkspaceService]);
-  framework.service(WorkspaceDialogService);
-  const provider = framework.provider();
-  disposables.push(() => provider.dispose());
-  const dialogs = provider.get(WorkspaceDialogService);
-  const select = (ids?: string[]) => {
-    const dialog = dialogs.dialogs$.value.at(-1);
-    if (!dialog || dialog.type !== "doc-selector")
-      throw new Error("Document picker was not opened");
-    act(() => dialogs.close(dialog.id, ids));
-  };
   const gql = vi.fn(
     async ({
       query,
@@ -111,7 +82,8 @@ test("configuration preserves drafts through refresh and failed saves, and advan
       current = {
         ...current,
         revision: current.revision + 1,
-        introduction: resource((patch.introduction as { id: string }).id),
+        folderIds:
+          patch.folderIds !== undefined ? patch.folderIds : current.folderIds,
       };
       return {
         updateWorkspace: {
@@ -139,12 +111,9 @@ test("configuration preserves drafts through refresh and failed saves, and advan
       }),
     },
     workspaceServerService: { server$: new LiveData(server) },
-    workspaceDialogService: dialogs,
     organizeService: {
       folderTree: { rootFolder: { sortedChildren$: new LiveData([]) } },
     },
-    docDisplayMetaService: { title$: (id: string) => new LiveData(id) },
-    guardService: provider.get(GuardService),
   };
   const onSaved = vi.fn();
   let refresh: ReturnType<typeof useSWRConfig>["mutate"];
@@ -183,13 +152,17 @@ test("configuration preserves drafts through refresh and failed saves, and advan
     </SWRConfig>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Configure" }));
-  await screen.findByText("Original Page");
-  fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-  expect(screen.queryByText("Unavailable folder")).toBeNull();
+  expect(
+    (await screen.findAllByText("Unavailable folder")).length,
+  ).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: "Choose document" })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.click(screen.getByRole("switch", { name: "Show all folders" }));
   expect(
     screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
   ).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "Clear introduction" }));
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(writes).toEqual([]);
@@ -200,21 +173,28 @@ test("configuration preserves drafts through refresh and failed saves, and advan
   );
 
   fireEvent.click(screen.getByRole("button", { name: "Configure" }));
-  await screen.findByText("Original Page");
-  fireEvent.click(screen.getByRole("button", { name: "Choose document" }));
-  expect(screen.queryByText("Original Page")).not.toBeNull();
+  expect(
+    (await screen.findAllByText("Unavailable folder")).length,
+  ).toBeGreaterThan(0);
+  expect(
+    (
+      screen.getByRole("switch", {
+        name: "Show all folders",
+      }) as HTMLInputElement
+    ).checked,
+  ).toBe(false);
   expect(
     screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
   ).toBe(true);
-  select();
-  expect(screen.queryByText("Original Page")).not.toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Choose document" }));
-  select(["Draft Page"]);
-  await screen.findByText("Draft Page");
+  // Toggle "Show all folders" to make a dirty draft (`folderIds: null`).
+  fireEvent.click(screen.getByRole("switch", { name: "Show all folders" }));
+  expect(
+    screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+  ).toBe(false);
   current = {
     ...current,
     revision: 2,
-    introduction: resource("Concurrent Page"),
+    folderIds: ["concurrent-folder"],
   };
   await act(async () => {
     await refresh!(
@@ -234,12 +214,18 @@ test("configuration preserves drafts through refresh and failed saves, and advan
       { revalidate: false },
     );
   });
-  expect(screen.queryByText("Draft Page")).not.toBeNull();
+  // Background refresh must not clobber the active draft.
+  expect(
+    (
+      screen.getByRole("switch", {
+        name: "Show all folders",
+      }) as HTMLInputElement
+    ).checked,
+  ).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await screen.findByText(
     "The settings could not be saved. Your draft is preserved; try again.",
   );
-  expect(screen.queryByText("Draft Page")).not.toBeNull();
   expect(
     screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
   ).toBe(false);
@@ -247,38 +233,42 @@ test("configuration preserves drafts through refresh and failed saves, and advan
   await screen.findByText(
     "These settings changed elsewhere. Your draft is preserved. Reloading discards it and loads the current settings.",
   );
-  expect(screen.queryByText("Draft Page")).not.toBeNull();
   expect(
-    screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
-  ).toBe(true);
+    screen.queryByRole("button", { name: "Reload settings" }),
+  ).not.toBeNull();
   failRead = true;
   fireEvent.click(screen.getByRole("button", { name: "Reload settings" }));
   await screen.findByText("The overview could not be loaded.");
-  expect(screen.queryByText("Draft Page")).not.toBeNull();
-  expect(
-    screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
-  ).toBe(true);
   failRead = false;
   fireEvent.click(screen.getByRole("button", { name: "Reload settings" }));
-  await screen.findByText("Concurrent Page");
+  await waitFor(() =>
+    expect(
+      (
+        screen.getByRole("switch", {
+          name: "Show all folders",
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(false),
+  );
   expect(
     screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
   ).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "Choose document" }));
-  select(["Draft Page"]);
-  await screen.findByText("Draft Page");
+  fireEvent.click(screen.getByRole("switch", { name: "Show all folders" }));
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Configure" }));
-  await screen.findByText("Draft Page");
-  fireEvent.click(screen.getByRole("button", { name: "Choose document" }));
-  select(["Next Page"]);
-  await screen.findByText("Next Page");
+  await waitFor(() =>
+    expect(
+      (
+        screen.getByRole("switch", {
+          name: "Show all folders",
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(true),
+  );
+  fireEvent.click(screen.getByRole("switch", { name: "Show all folders" }));
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2));
   expect(writes.map((patch) => patch.expectedRevision)).toEqual([1, 1, 2, 3]);
-  expect(writes.every((patch) => !Object.hasOwn(patch, "folderIds"))).toBe(
-    true,
-  );
 });

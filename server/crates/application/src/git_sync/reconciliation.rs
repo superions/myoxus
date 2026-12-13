@@ -11,9 +11,10 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use myoxus_domain::git_sync::{
   GitSyncBaseline, GitSyncBinding, GitSyncFileBaseline, GitSyncFileBinding, GitSyncProfile, GitSyncRun,
-  GitSyncVersionLink, ProfileId, RunStatus,
+  GitSyncSourceFormat, GitSyncVersionLink, ProfileId, RunStatus,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use thiserror::Error;
 use tracing::{info, instrument};
@@ -26,6 +27,29 @@ use super::export::{
 use super::projection::structure_hash;
 use super::{GitAuth, GitRepositoryPort};
 use crate::markdown::content_hash;
+
+#[derive(Debug, Clone)]
+struct VerifiedManifestDocument {
+  sync_id: Uuid,
+  source_format: GitSyncSourceFormat,
+  baseline_content_hash: Option<String>,
+  source_blob_key: Option<String>,
+  verify_sync_id: bool,
+}
+
+fn infer_non_markdown_source_format(repo_path: &str) -> GitSyncSourceFormat {
+  match std::path::Path::new(repo_path)
+    .extension()
+    .and_then(|ext| ext.to_str())
+    .map(str::to_ascii_lowercase)
+    .as_deref()
+  {
+    Some("docx") => GitSyncSourceFormat::Docx,
+    Some("odt") => GitSyncSourceFormat::Odt,
+    Some("pptx") => GitSyncSourceFormat::Pptx,
+    _ => GitSyncSourceFormat::BinaryDocument,
+  }
+}
 
 #[derive(Debug, Clone)]
 pub struct ReconciliationDocument {
@@ -146,12 +170,43 @@ pub enum GitSyncReconciliationStoreError {
   Storage(String),
 }
 
+/// Resolved non-Markdown local state computed by [`GitSyncReconciliationStore`]
+/// so CLI `reconcile` never misclassifies an Attachment Page as an editable
+/// Office document, never writes `M_G` into an Office canonical `M_L` baseline,
+/// and preserves `source_blob_key` for `binary_document` bindings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReconciledNonMarkdownState {
+  /// Refined source format derived from the local document snapshot when the
+  /// manifest omitted `sourceFormat` and no active binding existed.
+  pub source_format: Option<GitSyncSourceFormat>,
+  /// Canonical Myoxus-side baseline hash (`M_L`) for Office documents, or raw
+  /// blob SHA-256 for `binary_document`.
+  pub baseline_content_hash: Option<String>,
+  /// Resolved workspace blob key for `binary_document` bindings.
+  pub source_blob_key: Option<String>,
+}
+
 #[async_trait]
 pub trait GitSyncReconciliationStore: Send + Sync {
   async fn inventory(
     &self,
     profile_id: ProfileId,
   ) -> Result<GitSyncReconciliationInventory, GitSyncReconciliationStoreError>;
+
+  /// Lazily inspect local Myoxus persistence for a non-Markdown manifest
+  /// document during reconciliation planning (never invoked for ordinary
+  /// Markdown documents).
+  async fn resolve_non_markdown_document_state(
+    &self,
+    _workspace_id: Uuid,
+    _doc_id: Uuid,
+    _repo_path: &str,
+    _declared_source_format: Option<GitSyncSourceFormat>,
+    _remote_content_hash: &str,
+    _expected_source_blob_key: Option<&str>,
+  ) -> Result<ReconciledNonMarkdownState, GitSyncReconciliationStoreError> {
+    Ok(ReconciledNonMarkdownState::default())
+  }
 
   async fn apply(&self, plan: GitSyncReconciliationPlan) -> Result<(), GitSyncReconciliationStoreError>;
 }
@@ -260,7 +315,9 @@ impl GitSyncReconciliationService {
       super::overview::verify_git_overview_bytes(&bytes, &output.content_hash)
         .map_err(|reason| GitSyncReconciliationError::InvalidManifest(format!("{}: {reason}", output.repo_path)))?;
     }
-    let verified = self.verify_manifest_documents(&inventory.profile, &manifest).await?;
+    let verified = self
+      .verify_manifest_documents(&inventory.profile, &manifest, &inventory.bindings)
+      .await?;
     self.build_plan(inventory, manifest, verified, remote_oid).await
   }
 
@@ -305,7 +362,13 @@ impl GitSyncReconciliationService {
     &self,
     profile: &GitSyncProfile,
     manifest: &GitSyncManifest,
-  ) -> Result<HashMap<Uuid, (ExportFrontmatter, String)>, GitSyncReconciliationError> {
+    existing_bindings: &[GitSyncBinding],
+  ) -> Result<HashMap<Uuid, VerifiedManifestDocument>, GitSyncReconciliationError> {
+    let existing_by_doc: HashMap<Uuid, &GitSyncBinding> = existing_bindings
+      .iter()
+      .filter(|binding| !binding.tombstone)
+      .map(|binding| (binding.doc_id, binding))
+      .collect();
     let mut verified = HashMap::new();
     for document in &manifest.documents {
       let bytes = self
@@ -313,26 +376,83 @@ impl GitSyncReconciliationService {
         .read_file(&document.repo_path)
         .await
         .map_err(|error| GitSyncReconciliationError::InvalidManifest(error.to_string()))?;
-      let file = String::from_utf8(bytes)
-        .map_err(|_| GitSyncReconciliationError::InvalidManifest(format!("{} is not UTF-8", document.repo_path)))?;
-      let (yaml, markdown) = split_markdown_file(&file);
-      let frontmatter = yaml.as_deref().and_then(ExportFrontmatter::from_yaml).ok_or_else(|| {
-        GitSyncReconciliationError::InvalidManifest(format!("{} has no valid Myoxus frontmatter", document.repo_path))
-      })?;
-      if frontmatter.workspace_id != profile.workspace_id || frontmatter.doc_id != document.doc_id {
-        return Err(GitSyncReconciliationError::InvalidManifest(format!(
-          "{} identity does not match the profile/manifest",
-          document.repo_path
-        )));
+      let existing_binding = existing_by_doc.get(&document.doc_id).copied();
+      let existing_format = existing_binding.map(|binding| binding.source_format);
+      let declared_format = existing_format.or(document.source_format);
+      let is_markdown = match declared_format {
+        Some(format) => format.is_markdown(),
+        None => document.repo_path.to_ascii_lowercase().ends_with(".md"),
+      };
+      if is_markdown {
+        let file = String::from_utf8(bytes)
+          .map_err(|_| GitSyncReconciliationError::InvalidManifest(format!("{} is not UTF-8", document.repo_path)))?;
+        let (yaml, markdown) = split_markdown_file(&file);
+        let frontmatter = yaml.as_deref().and_then(ExportFrontmatter::from_yaml).ok_or_else(|| {
+          GitSyncReconciliationError::InvalidManifest(format!("{} has no valid Myoxus frontmatter", document.repo_path))
+        })?;
+        if frontmatter.workspace_id != profile.workspace_id || frontmatter.doc_id != document.doc_id {
+          return Err(GitSyncReconciliationError::InvalidManifest(format!(
+            "{} identity does not match the profile/manifest",
+            document.repo_path
+          )));
+        }
+        let actual_hash = content_hash(&markdown);
+        if actual_hash != document.content_hash {
+          return Err(GitSyncReconciliationError::InvalidManifest(format!(
+            "{} content hash does not match the manifest",
+            document.repo_path
+          )));
+        }
+        verified.insert(
+          document.doc_id,
+          VerifiedManifestDocument {
+            sync_id: frontmatter.sync_id,
+            source_format: GitSyncSourceFormat::Markdown,
+            baseline_content_hash: None,
+            source_blob_key: None,
+            verify_sync_id: true,
+          },
+        );
+      } else {
+        let actual_hash = hex::encode(Sha256::digest(&bytes));
+        if actual_hash != document.content_hash {
+          return Err(GitSyncReconciliationError::InvalidManifest(format!(
+            "{} raw binary hash does not match the manifest",
+            document.repo_path
+          )));
+        }
+        let expected_blob_key = existing_binding.and_then(|binding| binding.source_blob_key.as_deref());
+        let local_state = self
+          .store
+          .resolve_non_markdown_document_state(
+            profile.workspace_id,
+            document.doc_id,
+            &document.repo_path,
+            declared_format,
+            &document.content_hash,
+            expected_blob_key,
+          )
+          .await?;
+        let resolved_format = declared_format
+          .or(local_state.source_format)
+          .unwrap_or_else(|| infer_non_markdown_source_format(&document.repo_path));
+        let sync_id = existing_binding.map(|binding| binding.sync_id).unwrap_or_else(|| {
+          Uuid::new_v5(
+            &profile.workspace_id,
+            format!("git-sync-export:{}", document.doc_id).as_bytes(),
+          )
+        });
+        verified.insert(
+          document.doc_id,
+          VerifiedManifestDocument {
+            sync_id,
+            source_format: resolved_format,
+            baseline_content_hash: local_state.baseline_content_hash,
+            source_blob_key: local_state.source_blob_key,
+            verify_sync_id: false,
+          },
+        );
       }
-      let actual_hash = content_hash(&markdown);
-      if actual_hash != document.content_hash {
-        return Err(GitSyncReconciliationError::InvalidManifest(format!(
-          "{} content hash does not match the manifest",
-          document.repo_path
-        )));
-      }
-      verified.insert(document.doc_id, (frontmatter, markdown));
     }
     Ok(verified)
   }
@@ -341,7 +461,7 @@ impl GitSyncReconciliationService {
     &self,
     inventory: GitSyncReconciliationInventory,
     manifest: GitSyncManifest,
-    verified: HashMap<Uuid, (ExportFrontmatter, String)>,
+    verified: HashMap<Uuid, VerifiedManifestDocument>,
     remote_oid: String,
   ) -> Result<GitSyncReconciliationPlan, GitSyncReconciliationError> {
     let manifest_by_doc: HashMap<_, _> = manifest
@@ -393,15 +513,15 @@ impl GitSyncReconciliationService {
       .map(|binding| binding.repo_path.as_str())
       .collect::<HashSet<_>>();
     let mut remote_sync_counts = HashMap::<Uuid, usize>::new();
-    for (frontmatter, _) in verified.values() {
-      *remote_sync_counts.entry(frontmatter.sync_id).or_default() += 1;
+    for entry in verified.values() {
+      *remote_sync_counts.entry(entry.sync_id).or_default() += 1;
     }
 
     let mut binding_adoptions = Vec::new();
     let mut unresolved_remote_documents = Vec::new();
     let mut unresolved_doc_ids = HashSet::new();
     for remote in &manifest.documents {
-      let (frontmatter, _) = verified.get(&remote.doc_id).expect("verified manifest entry");
+      let entry = verified.get(&remote.doc_id).expect("verified manifest entry");
       let active_for_document = bindings_by_doc
         .get(&remote.doc_id)
         .map(Vec::as_slice)
@@ -410,22 +530,22 @@ impl GitSyncReconciliationService {
         unresolved_doc_ids.insert(remote.doc_id);
         unresolved_remote_documents.push(unresolved_remote(
           remote,
-          frontmatter.sync_id,
+          entry.sync_id,
           "ambiguous_active_document_binding",
         ));
         continue;
       }
       if let Some(binding) = active_for_document.first() {
-        if binding.sync_id != frontmatter.sync_id {
+        if entry.verify_sync_id && binding.sync_id != entry.sync_id {
           unresolved_doc_ids.insert(remote.doc_id);
           unresolved_remote_documents.push(unresolved_remote(
             remote,
-            frontmatter.sync_id,
+            entry.sync_id,
             "active_binding_sync_id_mismatch",
           ));
         } else if active_file_paths.contains(remote.repo_path.as_str()) {
           unresolved_doc_ids.insert(remote.doc_id);
-          unresolved_remote_documents.push(unresolved_remote(remote, frontmatter.sync_id, "file_path_conflict"));
+          unresolved_remote_documents.push(unresolved_remote(remote, entry.sync_id, "file_path_conflict"));
         }
         continue;
       }
@@ -438,19 +558,14 @@ impl GitSyncReconciliationService {
         Some("unknown_document_id")
       } else if local_documents.len() > 1 {
         Some("ambiguous_document_id")
-      } else if remote_sync_counts
-        .get(&frontmatter.sync_id)
-        .copied()
-        .unwrap_or_default()
-        > 1
-      {
+      } else if remote_sync_counts.get(&entry.sync_id).copied().unwrap_or_default() > 1 {
         Some("duplicate_remote_sync_id")
       } else if tombstoned_doc_ids.contains(&remote.doc_id)
-        || tombstoned_sync_ids.contains(&frontmatter.sync_id)
+        || tombstoned_sync_ids.contains(&entry.sync_id)
         || tombstoned_repo_paths.contains(remote.repo_path.as_str())
       {
         Some("tombstoned_binding_conflict")
-      } else if active_sync_ids.contains(&frontmatter.sync_id) {
+      } else if active_sync_ids.contains(&entry.sync_id) {
         Some("duplicate_sync_id")
       } else if active_repo_paths.contains(remote.repo_path.as_str()) {
         Some("document_path_conflict")
@@ -461,30 +576,38 @@ impl GitSyncReconciliationService {
       };
       if let Some(reason) = reason {
         unresolved_doc_ids.insert(remote.doc_id);
-        unresolved_remote_documents.push(unresolved_remote(remote, frontmatter.sync_id, reason));
+        unresolved_remote_documents.push(unresolved_remote(remote, entry.sync_id, reason));
         continue;
       }
 
       let local_document = local_documents[0];
       let binding_id = Uuid::new_v4();
+      let adopted_baseline_hash = entry
+        .baseline_content_hash
+        .clone()
+        .unwrap_or_else(|| remote.content_hash.clone());
       binding_adoptions.push(GitSyncBindingAdoption {
         binding: GitSyncBinding {
           id: binding_id,
           profile_id: inventory.profile.id,
           workspace_id: inventory.profile.workspace_id,
           doc_id: remote.doc_id,
-          sync_id: frontmatter.sync_id,
+          sync_id: entry.sync_id,
           repo_path: remote.repo_path.clone(),
           last_commit_oid: Some(remote_oid.clone()),
           content_hash: Some(remote.content_hash.clone()),
           structure_hash: Some(structure_hash(&remote.repo_path, &local_document.title)),
+          baseline_repo_path: Some(remote.repo_path.clone()),
+          baseline_myoxus_path: None,
+          source_format: entry.source_format,
+          source_blob_key: entry.source_blob_key.clone(),
           tombstone: false,
           created_at: Utc::now(),
           updated_at: Utc::now(),
         },
         baseline: GitSyncBaseline {
           binding_id,
-          content_hash: remote.content_hash.clone(),
+          content_hash: adopted_baseline_hash,
           commit_oid: remote_oid.clone(),
           myoxus_updated_at: local_document.updated_at,
           captured_at: Utc::now(),
@@ -517,8 +640,10 @@ impl GitSyncReconciliationService {
         PathPlanDocument {
           doc_id: binding.doc_id,
           title,
+          folder_ids: Vec::new(),
           folder_names: Vec::new(),
           existing_repo_path: Some(binding.repo_path.clone()),
+          source_format: binding.source_format,
         }
       })
       .collect();
@@ -538,19 +663,51 @@ impl GitSyncReconciliationService {
         if unresolved_doc_ids.contains(&binding.doc_id) {
           continue;
         }
-        let (frontmatter, _) = verified.get(&binding.doc_id).expect("verified manifest entry");
-        debug_assert_eq!(binding.sync_id, frontmatter.sync_id);
+        let entry = verified.get(&binding.doc_id).expect("verified manifest entry");
+        if entry.verify_sync_id {
+          debug_assert_eq!(binding.sync_id, entry.sync_id);
+        }
+        let path_changed = remote.repo_path != binding.repo_path;
         repaired.repo_path = remote.repo_path.clone();
+        repaired.baseline_repo_path = Some(remote.repo_path.clone());
+        if path_changed {
+          // Clear stale structural baseline when remote truth moved the path so
+          // the next sync heals/seeds cleanly against the reconciled path.
+          repaired.baseline_myoxus_path = None;
+        }
         repaired.last_commit_oid = Some(remote_oid.clone());
         repaired.content_hash = Some(remote.content_hash.clone());
+        repaired.structure_hash = Some(structure_hash(&remote.repo_path, &remote.title));
+        if entry.source_blob_key.is_some() {
+          repaired.source_blob_key = entry.source_blob_key.clone();
+        }
         let updated_at = documents_by_id
           .get(&binding.doc_id)
           .and_then(|documents| documents.first())
           .map(|document| document.updated_at)
           .unwrap_or(binding.updated_at);
+        // Preserve or recompute asymmetric canonical `M_L` baseline for Office
+        // formats (`.docx`/`.odt`/`.pptx`) so post-push crash recovery never
+        // overwrites `baseline.content_hash` with Git's raw SHA-256 (`M_G`).
+        let baseline_content_hash = if matches!(
+          binding.source_format,
+          GitSyncSourceFormat::Docx | GitSyncSourceFormat::Odt | GitSyncSourceFormat::Pptx
+        ) {
+          if let Some(canonical_ml) = entry.baseline_content_hash.as_ref() {
+            canonical_ml.clone()
+          } else if binding.content_hash.as_deref() == Some(remote.content_hash.as_str())
+            && let Some(existing_baseline) = baselines_by_binding.get(&binding.id)
+          {
+            existing_baseline.content_hash.clone()
+          } else {
+            remote.content_hash.clone()
+          }
+        } else {
+          remote.content_hash.clone()
+        };
         let baseline = GitSyncBaseline {
           binding_id: binding.id,
-          content_hash: remote.content_hash.clone(),
+          content_hash: baseline_content_hash,
           commit_oid: remote_oid.clone(),
           myoxus_updated_at: updated_at,
           captured_at: Utc::now(),
@@ -571,12 +728,18 @@ impl GitSyncReconciliationService {
           repaired.last_commit_oid = None;
         }
         if baselines_by_binding.contains_key(&binding.id) {
+          repaired.baseline_repo_path = None;
+          repaired.baseline_myoxus_path = None;
           baseline_deletes.push(binding.id);
         }
       }
       if repaired.repo_path != binding.repo_path
+        || repaired.baseline_repo_path != binding.baseline_repo_path
+        || repaired.baseline_myoxus_path != binding.baseline_myoxus_path
         || repaired.last_commit_oid != binding.last_commit_oid
         || repaired.content_hash != binding.content_hash
+        || repaired.structure_hash != binding.structure_hash
+        || repaired.source_blob_key != binding.source_blob_key
       {
         binding_updates.push(repaired);
       }
@@ -866,6 +1029,7 @@ mod tests {
         repo_path: remote_path.clone(),
         title: "Verified".to_string(),
         content_hash: content_hash(markdown),
+        source_format: None,
       }],
     )
     .to_json()
@@ -880,6 +1044,7 @@ mod tests {
       root_path: "content/".to_string(),
       manifest_path: crate::git_sync::export::GIT_SYNC_MANIFEST_PATH.to_string(),
       scope_revision: 0,
+      force_full_projection: false,
       sync_direction: SyncDirection::MyoxusToGit,
       trigger_mode: TriggerMode::Manual,
       polling_interval_secs: None,
@@ -892,6 +1057,8 @@ mod tests {
       credential_id: Some(Uuid::new_v4()),
       enabled: false,
       max_mirror_storage_mb: None,
+      office_sync_mode: None,
+      standalone_file_mode: None,
       created_at: now,
       updated_at: now,
     };
@@ -905,6 +1072,10 @@ mod tests {
       last_commit_oid: Some(stale_oid.clone()),
       content_hash: Some("stale".to_string()),
       structure_hash: None,
+      baseline_repo_path: Some(path.to_string()),
+      baseline_myoxus_path: None,
+      source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+      source_blob_key: None,
       tombstone: false,
       created_at: now,
       updated_at: now,
@@ -964,6 +1135,13 @@ mod tests {
         docs_updated: 1,
         docs_deleted: 0,
         conflicts_found: 0,
+        files_pulled: 0,
+        files_pushed: 0,
+        files_deleted: 0,
+        files_denied: 0,
+        files_warned: 0,
+        folders_synced: 0,
+        file_diagnostics: Vec::new(),
         error_message: Some("reconciliation required".to_string()),
         error_class: Some(ErrorClass::InternalError),
         job_id: Some("fixture-job".to_string()),

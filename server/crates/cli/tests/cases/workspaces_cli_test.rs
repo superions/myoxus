@@ -680,11 +680,11 @@ async fn workspace_labels_cli_reconciliation_is_explicit_atomic_revision_bound_a
       .bind(workspace).execute(&pool).await?;
     let mut pages = keys.iter().enumerate().map(|(index, key)| yjs::ImportedWorkspacePage {
       id: key.clone(), title: format!("Preserved title {index}"), mode: "page".into(), parent_id: None,
-      order: index.to_string(), created_at_ms: 1, updated_at_ms: 2, is_trashed: index == 3,
+      order: index.to_string(), created_at_ms: 1, updated_at_ms: 2, is_trashed: index == 3, system_doc_kind: None,
     }).collect::<Vec<_>>();
     pages.push(yjs::ImportedWorkspacePage {
       id: "missing-document".into(), title: "Unmapped root page".into(), mode: "page".into(),
-      parent_id: None, order: "4".into(), created_at_ms: 1, updated_at_ms: 2, is_trashed: false,
+      parent_id: None, order: "4".into(), created_at_ms: 1, updated_at_ms: 2, is_trashed: false, system_doc_kind: None,
     });
     let source = yjs::project_workspace_tags_in_root_doc(
       &yjs::create_imported_workspace_doc("Unrelated workspace name", &pages),

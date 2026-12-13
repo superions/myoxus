@@ -385,6 +385,7 @@ describe("Database Table view", () => {
         contentDocument: {
           documentId: "doc-2",
           externalId: "doc-2",
+          owned: false,
           workspaceId: null,
           state: DatabaseRowContentDocumentState.Available,
           title: "Second task content",
@@ -473,6 +474,7 @@ describe("Database Table view", () => {
         contentDocument: {
           documentId: "doc-2",
           externalId: "doc-2",
+          owned: false,
           workspaceId: null,
           state: DatabaseRowContentDocumentState.Available,
           title: "Second task content",

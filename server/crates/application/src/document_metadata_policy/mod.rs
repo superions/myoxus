@@ -516,6 +516,7 @@ pub struct DocumentStatusTransitionService {
   validation_service: DocumentMetadataValidationService,
   metadata_service: DocumentMetadataService,
   versioning: Option<TransitionVersioning>,
+  audit: Option<crate::audit::AuditRecorder>,
 }
 
 #[derive(Debug, Clone)]
@@ -527,6 +528,7 @@ pub struct DocumentStatusTransitionRequest {
   pub actor_id: Option<Uuid>,
   pub actor_roles: Vec<String>,
   pub create_version: bool,
+  pub audit_actor: Option<crate::audit::AuditActor>,
 }
 
 impl DocumentStatusTransitionService {
@@ -536,6 +538,7 @@ impl DocumentStatusTransitionService {
       validation_service: DocumentMetadataValidationService::new(),
       metadata_service,
       versioning: None,
+      audit: None,
     }
   }
 
@@ -552,7 +555,16 @@ impl DocumentStatusTransitionService {
       versioning: Some(TransitionVersioning {
         create_service: DocumentVersionCreateService::new(history, version_repo),
       }),
+      audit: None,
     }
+  }
+
+  /// Attach the application audit recorder so every successful status
+  /// transition (GraphQL, MCP, CLI) records `document_metadata.transition_status`
+  /// in one authoritative service path.
+  pub fn with_audit_recorder(mut self, audit: crate::audit::AuditRecorder) -> Self {
+    self.audit = Some(audit);
+    self
   }
 
   #[instrument(skip(self), err)]
@@ -586,6 +598,7 @@ impl DocumentStatusTransitionService {
         actor_id,
         actor_roles: actor_roles.to_vec(),
         create_version: false,
+        audit_actor: None,
       })
       .await
   }
@@ -649,6 +662,33 @@ impl DocumentStatusTransitionService {
         .transition_status(request.doc_id, request.to_status_id, actor_id)
         .await
         .map_err(|err| DocumentMetadataPolicyServiceError::Metadata(err.to_string()))?;
+      if let Some(audit) = &self.audit {
+        let audit_actor = request
+          .audit_actor
+          .clone()
+          .unwrap_or_else(|| crate::audit::AuditActor::user(actor_id, None));
+        let mut payload = serde_json::json!({
+          "fromStatusId": request.from_status_id.to_string(),
+          "toStatusId": request.to_status_id.to_string(),
+          "createVersion": request.create_version,
+        });
+        if !request.workspace_id.is_nil() {
+          payload["workspaceId"] = serde_json::json!(request.workspace_id.to_string());
+        }
+        if let Some(version) = &created_version {
+          payload["versionId"] = serde_json::json!(version.id.to_string());
+        }
+        audit
+          .record(crate::audit::AuditEvent::mutation(
+            "document_metadata.transition_status",
+            crate::audit::AuditCategory::DocumentVersion,
+            Some(crate::audit::AuditTarget::entity("document", request.doc_id, None)),
+            audit_actor,
+            None,
+            Some(payload),
+          ))
+          .await;
+      }
       info!(doc_id = %request.doc_id, from_status_id = %request.from_status_id, to_status_id = %request.to_status_id, version_id = ?created_version.as_ref().map(|version| version.id), "document status transitioned");
     } else {
       warn!(

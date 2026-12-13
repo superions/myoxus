@@ -330,6 +330,7 @@ impl PublicAclDecision {
 pub struct PublicAllow {
   pub workspace_id: Uuid,
   pub doc_id: Option<Uuid>,
+  pub doc_kind: Option<myoxus_domain::entities::DocKind>,
   pub public_mode: Option<String>,
   pub workspace_public: bool,
   pub noindex: bool,
@@ -362,6 +363,23 @@ pub struct PublicWorkspaceDoc {
   pub updated_at: DateTime<Utc>,
 }
 
+/// Published `doc_kind = 'overview'` document bound to the workspace root
+/// (`folder_id = None`) or a live Organizer folder (`folder_id = Some(id)`).
+///
+/// Overviews are delivered exclusively inside `/public/{workspace_id}` and
+/// `/public/{workspace_id}?folder={folder_id}` — never as standalone
+/// `/public/{workspace_id}/{doc_id}` document routes.
+#[derive(Debug, Clone)]
+pub struct PublicWorkspaceOverview {
+  pub folder_id: Option<String>,
+  pub doc_id: Uuid,
+  pub route_key: String,
+  pub title: String,
+  pub public_mode: String,
+  pub created_at: DateTime<Utc>,
+  pub updated_at: DateTime<Utc>,
+}
+
 /// Current anonymous workspace metadata shared by dynamic and snapshot delivery.
 #[derive(Debug, Clone)]
 pub struct PublicWorkspaceProjection {
@@ -376,6 +394,7 @@ pub trait PublicRepository: Send + Sync {
   async fn decide_workspace(&self, workspace_id: Uuid) -> PublicResult<PublicAclDecision>;
   async fn decide_document(&self, workspace_id: Uuid, doc_id: Uuid) -> PublicResult<PublicAclDecision>;
   async fn list_public_workspace_docs(&self, workspace_id: Uuid) -> PublicResult<Vec<PublicWorkspaceDoc>>;
+  async fn list_public_workspace_overviews(&self, workspace_id: Uuid) -> PublicResult<Vec<PublicWorkspaceOverview>>;
   async fn invalidate_document(&self, workspace_id: Uuid, doc_id: Uuid) -> PublicResult<()>;
   async fn invalidate_workspace(&self, workspace_id: Uuid) -> PublicResult<()>;
   async fn replace_asset_manifest(
@@ -422,6 +441,13 @@ where
 
   pub async fn list_public_workspace_docs(&self, workspace_id: Uuid) -> PublicResult<Vec<PublicWorkspaceDoc>> {
     self.repo.list_public_workspace_docs(workspace_id).await
+  }
+
+  pub async fn list_public_workspace_overviews(
+    &self,
+    workspace_id: Uuid,
+  ) -> PublicResult<Vec<PublicWorkspaceOverview>> {
+    self.repo.list_public_workspace_overviews(workspace_id).await
   }
 
   pub async fn invalidate_document(&self, workspace_id: Uuid, doc_id: Uuid) -> PublicResult<()> {

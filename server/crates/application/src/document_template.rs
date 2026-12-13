@@ -2398,7 +2398,15 @@ impl DocumentTemplateService {
       .await?;
     let (doc, _) = self
       .docs
-      .create_page_from_snapshot_at(workspace_id, actor_id, Some(title), snapshot, None, committed_at)
+      .create_page_from_snapshot_with_doc_kind_at(
+        workspace_id,
+        Uuid::new_v4(),
+        Some(actor_id),
+        myoxus_domain::entities::DocKind::DatabaseRow,
+        Some(title),
+        snapshot,
+        committed_at,
+      )
       .await
       .map_err(|_| DocumentTemplateError::Lifecycle)?;
     Ok(doc)

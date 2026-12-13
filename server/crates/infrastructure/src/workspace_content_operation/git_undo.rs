@@ -108,7 +108,7 @@ pub(super) async fn prepare(
     .collect::<Vec<_>>();
   let independent: bool = sqlx::query_scalar(
     "SELECT EXISTS(SELECT 1 FROM docs WHERE workspace_id=$1 AND NOT is_workspace_root
-    AND external_id NOT LIKE 'db$%' AND NOT external_id=ANY($2))",
+    AND doc_kind = 'content' AND external_id NOT LIKE 'db$%' AND NOT external_id=ANY($2))",
   )
   .bind(request.source_workspace_id)
   .bind(document_keys)
@@ -154,12 +154,18 @@ pub(super) async fn prepare(
     document.baseline_hash = binding.get("baseline_hash");
   }
   if moving {
-    let bindings: i64 =
-      sqlx::query_scalar("SELECT count(*) FROM git_sync_bindings WHERE profile_id=$1 AND NOT tombstone")
-        .bind(binding_profile)
-        .fetch_one(pool)
-        .await
-        .map_err(PgWorkspaceContentOperationRepository::storage)?;
+    let bindings: i64 = sqlx::query_scalar(
+      "SELECT count(*)
+       FROM git_sync_bindings b
+       LEFT JOIN docs d ON d.id = b.doc_id
+       WHERE b.profile_id = $1
+         AND NOT b.tombstone
+         AND (b.binding_kind <> 'document' OR d.doc_kind IS DISTINCT FROM 'overview')",
+    )
+    .bind(binding_profile)
+    .fetch_one(pool)
+    .await
+    .map_err(PgWorkspaceContentOperationRepository::storage)?;
     if bindings != (plan.documents.len() + plan.files.len() + plan.shared_files.len()) as i64 {
       return Err(ownership());
     }
@@ -326,9 +332,17 @@ pub(super) async fn validate_scopes(
     if published {
       profile.enabled = plan.intended_enabled;
     }
-    if plan.target_configuration.as_ref()
-      != Some(&myoxus_application::workspace_content_operation::extract_git_profile_configuration(&profile))
-    {
+    let expected_config = myoxus_application::workspace_content_operation::extract_git_profile_configuration(&profile);
+    let mut stored_config = plan.target_configuration.clone();
+    if let Some(serde_json::Value::Object(ref mut map)) = stored_config {
+      map
+        .entry("officeSyncMode".to_string())
+        .or_insert(serde_json::Value::Null);
+      map
+        .entry("standaloneFileMode".to_string())
+        .or_insert(serde_json::Value::Null);
+    }
+    if stored_config.as_ref() != Some(&expected_config) {
       return Err(ownership());
     }
   }
@@ -402,8 +416,62 @@ pub(super) async fn publish(
       .map_err(|_| AuthError::Storage("Git Cron target suspension unavailable".into()))?;
   }
   for document in &plan.documents {
+    let from_profile = if moving { child } else { plan.source_profile_id };
+    let current_source_blob_key: Option<String> = sqlx::query_scalar(
+      "SELECT source_blob_key FROM git_sync_document_bindings
+       WHERE id=$1 AND profile_id=$2 AND doc_id=$3 AND sync_id=$4 AND repo_path=$5 AND tombstone=$6
+         AND content_hash IS NOT DISTINCT FROM $7
+         AND baseline_content_hash IS NOT DISTINCT FROM $8
+       FOR UPDATE",
+    )
+    .bind(document.binding_id)
+    .bind(from_profile)
+    .bind(document.doc_id)
+    .bind(document.sync_id)
+    .bind(&document.repo_path)
+    .bind(!moving)
+    .bind(&document.content_hash)
+    .bind(&document.baseline_hash)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(PgWorkspaceContentOperationRepository::storage)?
+    .ok_or_else(ownership)?;
+    let remapped_source_blob_key = match current_source_blob_key {
+      Some(old_key) => {
+        // For Extract Move, `old_key` already lives in the extracted workspace.
+        // For Disconnect Undo, the tombstoned source binding holds `blob_src`,
+        // so hop `blob_src -> blob_tgt` through the origin operation mapping
+        // before resolving `blob_tgt -> blob_undo` in the undo mappings.
+        let extracted_blob_key = if moving {
+          old_key
+        } else {
+          sqlx::query_scalar::<_, String>(
+            "SELECT target_id FROM workspace_content_operation_mappings
+             WHERE operation_id = $1 AND source_kind = 'blob' AND source_id = $2",
+          )
+          .bind(undo.origin_operation_id)
+          .bind(&old_key)
+          .fetch_optional(&mut **tx)
+          .await
+          .map_err(PgWorkspaceContentOperationRepository::storage)?
+          .ok_or_else(ownership)?
+        };
+        Some(
+          mappings
+            .iter()
+            .find(|mapping| {
+              mapping.source.kind() == WorkspaceContentResourceKind::Blob
+                && mapping.source.resource_id() == extracted_blob_key
+            })
+            .map(|mapping| mapping.target.resource_id().to_string())
+            .ok_or_else(ownership)?,
+        )
+      }
+      None => None,
+    };
     let changed = sqlx::query(
-      "UPDATE git_sync_document_bindings SET profile_id=$2,workspace_id=$3,tombstone=false,updated_at=now()
+      "UPDATE git_sync_document_bindings
+       SET profile_id=$2,workspace_id=$3,tombstone=false,source_blob_key=$11,updated_at=now()
       WHERE id=$1 AND profile_id=$4 AND doc_id=$5 AND sync_id=$6 AND repo_path=$7 AND tombstone=$8
         AND content_hash IS NOT DISTINCT FROM $9
         AND baseline_content_hash IS NOT DISTINCT FROM $10",
@@ -411,13 +479,14 @@ pub(super) async fn publish(
     .bind(document.binding_id)
     .bind(plan.source_profile_id)
     .bind(original)
-    .bind(if moving { child } else { plan.source_profile_id })
+    .bind(from_profile)
     .bind(document.doc_id)
     .bind(document.sync_id)
     .bind(&document.repo_path)
     .bind(!moving)
     .bind(&document.content_hash)
     .bind(&document.baseline_hash)
+    .bind(&remapped_source_blob_key)
     .execute(&mut **tx)
     .await
     .map_err(PgWorkspaceContentOperationRepository::storage)?
@@ -527,15 +596,18 @@ pub(super) async fn complete(
     if plan.choice == WorkspaceContentGitSyncChoice::Disconnect
       && let Some(original) = undo.original_baselines.get(&document.binding_id)
     {
+      let restored_baseline_repo_path = document.baseline_repo_path.as_deref().unwrap_or(&document.repo_path);
       sqlx::query(
         "UPDATE git_sync_document_bindings
-         SET (baseline_content_hash, baseline_commit_oid, baseline_myoxus_updated_at, baseline_captured_at) = ($2,$3,$4,now())
+         SET (baseline_content_hash, baseline_commit_oid, baseline_myoxus_updated_at, baseline_captured_at, baseline_repo_path, baseline_myoxus_path) = ($2,$3,$4,now(),$5,$6)
          WHERE id = $1 AND baseline_content_hash IS NULL",
       )
       .bind(document.binding_id)
       .bind(original)
       .bind(oid)
       .bind(undo.baseline_observed_before)
+      .bind(restored_baseline_repo_path)
+      .bind(document.baseline_myoxus_path.as_deref())
       .execute(&mut **tx)
       .await
       .map_err(PgWorkspaceContentOperationRepository::storage)?;

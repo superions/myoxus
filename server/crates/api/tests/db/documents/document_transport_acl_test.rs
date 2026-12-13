@@ -1488,3 +1488,90 @@ fn office_export_odt_returns_strict_odt_for_reader_and_rejects_outsiders() {
     helpers::cleanup_users(&pool, &[owner, reader, outsider]).await;
   });
 }
+
+#[test]
+fn xlsx_import_retries_create_one_document_and_recheck_permissions() {
+  helpers::block_on_large_stack("xlsx-import-retry", || async {
+    use myoxus_application::xlsx::{XLSX_MIME, blank_workbook};
+    let (app, pool, auth, state) = helpers::setup_app_with_state().await;
+    let (owner, _) = helpers::seed_user(&pool, &auth, "xlsx-owner").await;
+    let (writer, session) = helpers::seed_user(&pool, &auth, "xlsx-writer").await;
+    let ws = helpers::create_workspace(&pool, owner).await;
+    helpers::create_workspace_root_doc(&pool, ws, owner).await;
+    add_workspace_role(&pool, ws, writer, "Collaborator").await;
+    let original = blank_workbook().unwrap();
+    let operation = Uuid::new_v4();
+    let import = |content: &[u8]| {
+      let mut body=format!("--book\r\nContent-Disposition: form-data; name=\"operationId\"\r\n\r\n{operation}\r\n--book\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Plan.xlsx\"\r\nContent-Type: {XLSX_MIME}\r\n\r\n").into_bytes();
+      body.extend_from_slice(content);
+      body.extend_from_slice(b"\r\n--book--\r\n");
+      app.clone().oneshot(
+        Request::post(format!("/api/workspaces/{ws}/docs/import/xlsx"))
+          .header("cookie", format!("affine_session={session}"))
+          .header("content-type", "multipart/form-data; boundary=book")
+          .body(Body::from(body))
+          .unwrap(),
+      )
+    };
+    let (a, b) = tokio::join!(import(&original), import(&original));
+    let mut ids = Vec::new();
+    let mut statuses = Vec::new();
+    for response in [a.unwrap(), b.unwrap(), import(&original).await.unwrap()] {
+      statuses.push(response.status().as_u16());
+      let body: serde_json::Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+      assert_eq!(body["title"], "Plan", "{body}");
+      ids.push(Uuid::parse_str(body["id"].as_str().unwrap()).unwrap());
+    }
+    statuses.sort();
+    assert_eq!(statuses, [200, 200, 201]);
+    let doc = ids[0];
+    assert_eq!(ids, [doc; 3]);
+    let count: i64 = sqlx::query_scalar(
+      "SELECT count(*) FROM document_workbooks w JOIN docs d ON w.doc_id=d.id WHERE d.workspace_id=$1",
+    )
+    .bind(ws)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(import(b"changed").await.unwrap().status(), StatusCode::CONFLICT);
+    let history = state.doc().capture_history_snapshot(doc).await.unwrap();
+    let download = |selection: serde_json::Value| {
+      app.clone().oneshot(
+        Request::post(format!("/api/workspaces/{ws}/docs/{doc}/export/xlsx"))
+          .header("cookie", format!("affine_session={session}"))
+          .header("content-type", "application/json")
+          .body(Body::from(selection.to_string()))
+          .unwrap(),
+      )
+    };
+    let capture = json!({"selection":"history","historyId":history.to_string()});
+    let selected = download(capture.clone()).await.unwrap();
+    assert_eq!(selected.status(), StatusCode::OK);
+    assert_eq!(selected.headers()["content-type"], XLSX_MIME);
+    assert_eq!(selected.headers()["cache-control"], "no-store");
+    assert_eq!(selected.into_body().collect().await.unwrap().to_bytes(), original);
+    assert_eq!(
+      download(json!({"expectedHead":Uuid::new_v4()})).await.unwrap().status(),
+      StatusCode::CONFLICT
+    );
+    sqlx::query("UPDATE workspace_memberships SET role='Reader' WHERE workspace_id=$1 AND user_id=$2")
+      .bind(ws)
+      .bind(writer)
+      .execute(&pool)
+      .await
+      .unwrap();
+    assert_eq!(import(&original).await.unwrap().status(), StatusCode::FORBIDDEN);
+    sqlx::query("DELETE FROM workspace_memberships WHERE workspace_id=$1 AND user_id=$2")
+      .bind(ws)
+      .bind(writer)
+      .execute(&pool)
+      .await
+      .unwrap();
+    for selection in [capture, json!({"selection":"original"})] {
+      assert_eq!(download(selection).await.unwrap().status(), StatusCode::FORBIDDEN);
+    }
+    helpers::cleanup_users(&pool, &[writer, owner]).await;
+  });
+}

@@ -1,5 +1,6 @@
 import { SignInPanel } from "@myoxus/core/components/sign-in";
 import { SignInBackgroundArts } from "@myoxus/core/components/sign-in/background-arts";
+import { AppTabsHeader } from "@myoxus/core/modules/app-tabs-header";
 import type { AuthSessionStatus } from "@myoxus/core/modules/server/entities/session";
 import { useI18n } from "@myoxus/i18n";
 import {
@@ -92,7 +93,9 @@ export function SignIn({
 
 export function Component() {
   return (
-    <MyoxusOtherPageLayout>
+    <MyoxusOtherPageLayout
+      desktopHeader={BUILD_CONFIG.isElectron ? <AppTabsHeader /> : undefined}
+    >
       <SignInBackgroundArts />
       <SignIn />
     </MyoxusOtherPageLayout>

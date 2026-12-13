@@ -332,6 +332,10 @@ pub(super) async fn create_git_sync_profile(
         auth_method,
         enabled: true,
         max_mirror_storage_mb: input.max_mirror_storage_mb,
+        office_sync_mode: input.office_sync_mode.map(git_sync::map_office_sync_mode_to_domain),
+        standalone_file_mode: input
+          .standalone_file_mode
+          .map(git_sync::map_standalone_file_mode_to_domain),
         credential: EncryptedGitCredential {
           label: "default".to_string(),
           ciphertext: credential_data,
@@ -342,7 +346,11 @@ pub(super) async fn create_git_sync_profile(
     )
     .await
     .map_err(map_git_sync_lifecycle_error)?;
-  Ok(git_sync::map_profile_with_expiry(created, credential_expires_at))
+  Ok(git_sync::map_profile_with_policy(
+    created,
+    credential_expires_at,
+    &policy,
+  ))
 }
 
 pub(super) async fn update_git_sync_profile(
@@ -441,6 +449,16 @@ pub(super) async fn update_git_sync_profile(
     auth_method,
     enabled: input.enabled,
     max_mirror_storage_mb: maybe_i64(input.max_mirror_storage_mb),
+    office_sync_mode: match input.office_sync_mode {
+      async_graphql::MaybeUndefined::Undefined => None,
+      async_graphql::MaybeUndefined::Null => Some(None),
+      async_graphql::MaybeUndefined::Value(value) => Some(Some(git_sync::map_office_sync_mode_to_domain(value))),
+    },
+    standalone_file_mode: match input.standalone_file_mode {
+      async_graphql::MaybeUndefined::Undefined => None,
+      async_graphql::MaybeUndefined::Null => Some(None),
+      async_graphql::MaybeUndefined::Value(value) => Some(Some(git_sync::map_standalone_file_mode_to_domain(value))),
+    },
   };
   let service = git_sync_lifecycle_service(&state, pool, &policy, "graphql_profile_update", Some(snapshot.user.id));
   let updated = service
@@ -464,7 +482,7 @@ pub(super) async fn update_git_sync_profile(
   } else {
     None
   };
-  Ok(git_sync::map_profile_with_expiry(updated, expires_at))
+  Ok(git_sync::map_profile_with_policy(updated, expires_at, &policy))
 }
 
 pub(super) async fn delete_git_sync_profile(ctx: &Context<'_>, profile_id: String) -> Result<bool> {
@@ -678,6 +696,23 @@ pub(super) async fn test_git_connection(
     .map_err(map_git_sync_lifecycle_error)
 }
 
+fn map_conflict_resolution_error(
+  error: crate::git_sync_engine::conflicts::ConflictResolutionError,
+) -> async_graphql::Error {
+  use crate::git_sync_engine::conflicts::ConflictResolutionError;
+  let code = match &error {
+    ConflictResolutionError::AlreadyResolved(_) => "GitSyncConflictAlreadyResolved",
+    ConflictResolutionError::InvalidResolution(_) => "GitSyncInvalidResolution",
+    ConflictResolutionError::Validation(_) => "GitSyncConflictValidation",
+    ConflictResolutionError::NotFound(_) => "GitSyncConflictNotFound",
+    ConflictResolutionError::Git(_) => "GitSyncGitError",
+    ConflictResolutionError::Storage(_) => "GitSyncStorageError",
+  };
+  async_graphql::Error::new(error.to_string()).extend_with(|_, extensions| {
+    extensions.set("code", code);
+  })
+}
+
 pub(super) async fn resolve_git_sync_conflict(
   ctx: &Context<'_>,
   input: git_sync::ResolveConflictInput,
@@ -710,15 +745,43 @@ pub(super) async fn resolve_git_sync_conflict(
     .await
     .map_err(crate::graphql::utils::map_gql_error)?;
   let resolution = git_sync::map_resolution_to_domain(input.resolution);
-  crate::git_sync_engine::conflicts::resolve_document_conflict(
-    &store,
+  if matches!(
+    resolution,
+    myoxus_domain::git_sync::ConflictResolution::GitWins | myoxus_domain::git_sync::ConflictResolution::ManualMerge
+  ) {
+    state
+      .permission_service()
+      .assert(
+        &myoxus_application::permission::DocResource {
+          user_id: snapshot.user.id,
+          workspace_id: profile.workspace_id,
+          doc_id: conflict.doc_id,
+        },
+        myoxus_domain::permission::DocAction::Update,
+      )
+      .await
+      .map_err(crate::graphql::utils::map_gql_error)?;
+  }
+  let policy = state
+    .effective_git_sync_policy()
+    .await
+    .map_err(async_graphql::Error::new)?;
+  let resolution_ctx = crate::git_sync_engine::conflicts::ConflictResolutionContext {
+    store: &store,
+    profile: &profile,
+    resolved_by: snapshot.user.id,
+    blob_storage: Some(state.storage().as_ref()),
+    config: Some(&state.config),
+    policy: Some(&policy),
+  };
+  Box::pin(crate::git_sync_engine::conflicts::resolve_document_conflict(
+    &resolution_ctx,
     &conflict,
-    &profile,
     resolution,
     input.merged_content,
-    snapshot.user.id,
-  )
-  .await?;
+  ))
+  .await
+  .map_err(map_conflict_resolution_error)?;
   myoxus_infrastructure::quota_cache::QuotaCache::with_all_ttls(
     state.redis_port(),
     &state.config.redis.namespace,
@@ -768,17 +831,21 @@ pub(super) async fn resolve_git_sync_file_conflict(
     .effective_git_sync_policy()
     .await
     .map_err(async_graphql::Error::new)?;
-  crate::git_sync_engine::conflicts::resolve_file_conflict(
-    &store,
+  let resolution_ctx = crate::git_sync_engine::conflicts::ConflictResolutionContext {
+    store: &store,
+    profile: &profile,
+    resolved_by: snapshot.user.id,
+    blob_storage: Some(state.storage().as_ref()),
+    config: Some(&state.config),
+    policy: Some(&policy),
+  };
+  Box::pin(crate::git_sync_engine::conflicts::resolve_file_conflict(
+    &resolution_ctx,
     &conflict,
-    &profile,
     resolution,
-    snapshot.user.id,
-    state.storage().as_ref(),
-    &state.config,
-    &policy,
-  )
-  .await?;
+  ))
+  .await
+  .map_err(map_conflict_resolution_error)?;
   myoxus_infrastructure::quota_cache::QuotaCache::with_all_ttls(
     state.redis_port(),
     &state.config.redis.namespace,

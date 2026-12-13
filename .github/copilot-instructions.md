@@ -40,7 +40,7 @@ speculative safeguards, broad refactors or style-only comments.
 
 ## Validation and contributions
 
-- The supported toolchain is Node 26 and repository-pinned Yarn 4.18.0. Use the
+- The supported toolchain is Node 26 and repository-pinned Yarn 4.19.0. Use the
   existing test matrix in `build/scripts/test/run.sh` for relevant checks.
   Prefer useful existing regression coverage over duplicate tests or new suites.
 - UI verification is desktop-only. Do not request mobile/compact viewport,

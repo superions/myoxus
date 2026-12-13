@@ -257,3 +257,50 @@ test("linked worktree hook leaves the other checkout index, edits and stash inta
   );
   assert.equal(f.git("stash", "list"), "");
 });
+
+test("wip push checks the outgoing commit even when HEAD and the index have moved on", (t) => {
+  const { cwd, env, git } = fixture(t);
+  const remote = git("rev-parse", "HEAD").trim();
+  const scripts = join(cwd, "build/scripts/ci");
+  mkdirSync(scripts, { recursive: true });
+  // Stand in for both consumers with small, independently failing index reads.
+  for (const [file, input] of [
+    ["check-source-inventories.mjs", "inventory"],
+    ["verify-native-dependency-locks.mjs", "lock"],
+  ]) {
+    writeFileSync(
+      join(scripts, file),
+      [
+        "import { execFileSync } from 'node:child_process';",
+        "const value = execFileSync('git',['show', ':" +
+          input +
+          "'],{encoding:'utf8'});",
+        "if(value.trim() !== 'current') throw Error('stale " + input + "');",
+      ].join("\n"),
+    );
+  }
+  const commit = (a, b) => {
+    writeFileSync(join(cwd, "inventory"), a);
+    writeFileSync(join(cwd, "lock"), b);
+    git("add", "inventory", "lock");
+    git("commit", "-qm", "fixture");
+    return git("rev-parse", "HEAD").trim();
+  };
+  const staleInventory = commit("stale", "current");
+  const staleLock = commit("current", "stale");
+  const current = commit("current", "current");
+  const push = (tip) =>
+    execFileSync("sh", [join(repo, ".husky/pre-push")], {
+      cwd,
+      env,
+      input: "refs/heads/topic " + tip + " refs/heads/wip " + remote + "\n",
+      stdio: "pipe",
+      timeout: 5000,
+    });
+  assert.throws(() => push(staleInventory), /stale inventory/);
+  assert.throws(() => push(staleLock), /stale lock/);
+  writeFileSync(join(cwd, "lock"), "unfinished");
+  git("add", "lock");
+  push(current);
+  assert.equal(git("show", ":lock"), "unfinished");
+});

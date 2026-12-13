@@ -468,6 +468,7 @@ impl DatabaseImportExportService {
           id: row_id,
           database_id,
           content_document_id: None,
+          owns_content_doc: false,
           row_kind: DatabaseRowKind::Record,
           title,
           position: row_records.len() as i32,

@@ -23,16 +23,17 @@ pub use targets::{
 pub(crate) use export::extract_formatted_text;
 pub use export::{
   escape_markdown_destination, escape_markdown_label, escape_markdown_literal_text, escape_markdown_table_cell,
-  extract_text_from_yjs, extract_text_from_yjs_with_image_filter, extract_text_from_yjs_with_references,
-  extract_text_from_yjs_with_references_and_images,
+  extract_text_from_yjs, extract_text_from_yjs_with_image_filter, extract_text_from_yjs_with_options,
+  extract_text_from_yjs_with_references, extract_text_from_yjs_with_references_and_images,
 };
 pub use import::{
-  markdown_to_yjs, markdown_to_yjs_with_link_resolver, markdown_to_yjs_with_references,
-  markdown_to_yjs_with_reserved_blocks,
+  markdown_to_yjs, markdown_to_yjs_with_link_and_attachment_resolver, markdown_to_yjs_with_link_resolver,
+  markdown_to_yjs_with_references, markdown_to_yjs_with_reserved_blocks,
+  markdown_to_yjs_with_reserved_blocks_and_attachments,
 };
 pub use types::{
-  MarkdownDiagnostic, MarkdownDiagnosticCode, MarkdownDocumentReference, MarkdownImportResult, MarkdownLinkResolution,
-  MarkdownLinkTarget, MarkdownResolvedReference, YjsExtractResult,
+  MarkdownDiagnostic, MarkdownDiagnosticCode, MarkdownDocumentReference, MarkdownFootnotePolicy, MarkdownImportResult,
+  MarkdownLinkResolution, MarkdownLinkTarget, MarkdownResolvedAttachment, MarkdownResolvedReference, YjsExtractResult,
 };
 
 #[cfg(test)]

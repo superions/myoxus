@@ -156,11 +156,15 @@ function BlockedBySession({
     candidates.current?.abort();
   }, []);
   const read = useCallback(
-    async (forConflict = false) => {
+    async (forConflict = false, background = false) => {
       if (!gql || !isCurrent()) return undefined;
+      if (background && writing.current) return undefined;
       // Hints/canonical refresh must not cancel an explicit conflict readback.
+      // Background freshness hints while the dropdown is actively open avoid
+      // slamming the combobox shut or flipping `diagnosing` mid-selection;
+      // fail-closed closure still happens if availability/field validity drops.
       const requestOwner = forConflict ? conflictReading : reading;
-      if (!forConflict) {
+      if (!forConflict && !background) {
         close();
         setCandidateFailed(false);
       }
@@ -171,7 +175,7 @@ function BlockedBySession({
         controller.signal,
         AbortSignal.timeout(15000),
       ]);
-      if (!forConflict) {
+      if (!forConflict && !background) {
         setLoading(true);
         setReadFailed(false);
       }
@@ -236,11 +240,19 @@ function BlockedBySession({
         )
           throw new Error("Incomplete blocker selection projection");
         if (isCurrent() && !signal.aborted) {
-          if (!forConflict) setCapability(projection);
+          if (!forConflict) {
+            setCapability(projection);
+            if (
+              background &&
+              (!projection?.available || projection.fieldId !== field.id)
+            )
+              close();
+          }
           return { capability: projection, signal };
         }
       } catch {
         if (!forConflict && isCurrent() && !controller.signal.aborted) {
+          if (background) close();
           setCapability(undefined);
           setReadFailed(true);
         }
@@ -257,6 +269,7 @@ function BlockedBySession({
       record.database.workspaceId,
       record.database.id,
       row.row.id,
+      field.id,
     ],
   );
   useEffect(() => {
@@ -280,7 +293,11 @@ function BlockedBySession({
     void read();
     return () => reading.current?.abort();
   }, [read, revision]);
-  useTaskFreshness(owner, read);
+  const refreshFromFreshness = useCallback(
+    () => read(false, visible.current && !diagnosing.current),
+    [read],
+  );
+  useTaskFreshness(owner, refreshFromFreshness);
   useEffect(() => {
     const offline = () => {
       reading.current?.abort();

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Git backend abstraction — port trait for Git repository operations.
 //!
 //! Single production implementation: git2/libgit2 in `myoxus-infrastructure`.
@@ -365,6 +366,18 @@ pub trait GitRepositoryPort: Send + Sync {
 
   /// Read a file's content from the working tree.
   async fn read_file(&self, path: &str) -> Result<Vec<u8>, GitError>;
+
+  /// Read a file's content from the working tree enforcing a hard upper byte
+  /// bound before full memory allocation.
+  async fn read_file_bounded(&self, path: &str, max_bytes: u64) -> Result<Vec<u8>, GitError> {
+    let bytes = self.read_file(path).await?;
+    if bytes.len() as u64 > max_bytes {
+      return Err(GitError::Internal(format!(
+        "file `{path}` exceeds maximum read limit of {max_bytes} bytes"
+      )));
+    }
+    Ok(bytes)
+  }
   /// Read immutable receipt-owned bytes without changing the checked-out tree.
   /// Full-history callers must still verify ancestry and current path ownership.
   async fn read_file_at_revision(&self, _oid: &str, _path: &str) -> Result<Vec<u8>, GitError> {

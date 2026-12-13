@@ -82,6 +82,8 @@ impl GitRepositoryBuilder for PolicyBoundGitRepositoryBuilder {
   }
 }
 
+mod authz;
+pub mod codecs;
 pub mod conflicts;
 pub mod credential;
 pub mod dispatch;

@@ -237,6 +237,21 @@ pub trait BlobStore: Send + Sync {
   /// the object-store object has been removed).  Returns `true` if a row was
   /// deleted.
   async fn hard_delete_blob_metadata(&self, workspace_id: Uuid, key: &BlobKey) -> AuthResult<bool>;
+  /// Atomically purge one soft-deleted blob (metadata + storage object),
+  /// serialized against concurrent workspace storage accounting and Git-Sync
+  /// blob revival / promotion so active or reviving objects are never deleted.
+  async fn purge_deleted_blob_atomically(
+    &self,
+    storage: &dyn super::BlobStoragePort,
+    workspace_id: Uuid,
+    key: &BlobKey,
+  ) -> AuthResult<bool> {
+    let storage_key = key.storage_key(workspace_id);
+    if storage.delete_blob(&storage_key).await.is_err() {
+      return Ok(false);
+    }
+    self.hard_delete_blob_metadata(workspace_id, key).await
+  }
   /// Return blobs whose `deleted_at` is older than `deleted_before`, up to
   /// `limit` results.  Used by the GC worker to find objects to purge.
   async fn list_retention_gc_candidates(

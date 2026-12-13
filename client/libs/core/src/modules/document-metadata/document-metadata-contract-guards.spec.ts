@@ -375,27 +375,6 @@ describe("document metadata contract guards", () => {
     expect(docPropertiesStore).toContain("applyOfflineSubsystemProjection");
   });
 
-  test("CUTOVER-09C-05: archive and learning record the no-second-system-facts boundary", () => {
-    const archive = read("todo/server-done.md");
-    const learning = read("learnings/doc-sync-consolidation.md");
-
-    expect(archive).toContain(
-      "Keine offenen Umsetzungspakete in diesem Track.",
-    );
-    expect(archive).toContain(
-      "`docProperties`, freie Workspace-Properties und lokale `db$...`-Shapes sind",
-    );
-    expect(archive).toContain(
-      "keine zweite Wahrheit fuer kanonische Dokumentmetadaten.",
-    );
-    expect(archive).toContain(
-      "Der historische Detailplan wurde am 2026-06-29 in",
-    );
-    expect(learning).toContain(
-      "LRN-20260527-CLIENT-DOC-PROPERTIES-MUST-NOT-AUTHOR-SYSTEM-FACTS",
-    );
-  });
-
   test("does not write canonical metadata through free workspace custom properties", () => {
     const forbidden =
       /\b(?:DocCustomPropertyInfo|WorkspacePropertiesTable|docCustomProperty|customProperties|onPropertyAdded|onDatabasePropertyChange)\b/g;

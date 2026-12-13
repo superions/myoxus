@@ -11,10 +11,13 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::doc::InitialDocumentProvenance;
+use crate::markdown::PreparedMarkdownAssetWrite;
 use myoxus_domain::git_sync::{
   GitSyncBaseline, GitSyncBinding, GitSyncConflict, GitSyncFileBaseline, GitSyncFileBinding, GitSyncFileConflict,
   GitSyncRun, GitSyncVersionLink,
 };
+
+use super::hierarchy::PreparedOrganizerPlan;
 
 #[derive(Debug, Clone)]
 pub struct PreparedDocumentUpsert {
@@ -30,6 +33,9 @@ pub struct PreparedDocumentUpsert {
   /// Microsecond precision matches PostgreSQL; never supplied by the Git payload.
   pub observed_at: DateTime<Utc>,
   pub provenance: InitialDocumentProvenance,
+  /// Resolved Organizer folder chain (`organizer_id` root-to-parent) planned for
+  /// this document in the current run.
+  pub organizer_folder_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -65,6 +71,22 @@ pub struct GitSyncPersistenceDraft {
   pub file_baseline_deletes: Vec<String>,
   pub file_conflicts: Vec<GitSyncFileConflict>,
   pub version_links: Vec<GitSyncVersionLink>,
+  /// Embedded Office media blobs and `binary_document` blobs already promoted
+  /// via `executor/blob_saga.rs` whose `blobs` metadata rows and
+  /// `workspace_storage_stats.blob_size` accounting commit inside
+  /// `commit_post_push`.
+  pub document_asset_writes: Vec<PreparedMarkdownAssetWrite>,
+  /// Optional bounded full-text search text (`(blob_key, text)`) persisted on
+  /// `blobs.extracted_search_text` inside `commit_post_push`.
+  pub blob_extracted_search_text: Vec<(String, String)>,
+  /// Document presentation mode updates (`(doc_id, primary_mode)`, e.g.
+  /// `"edgeless"` for `.pptx` imports) committed atomically alongside
+  /// `document_upserts`.
+  pub primary_mode_updates: Vec<(Uuid, String)>,
+  /// Legacy active `git_sync_file_bindings.id` rows promoted to document
+  /// bindings; tombstoned BEFORE document-binding upserts so
+  /// `git_sync_active_path` never collides.
+  pub superseded_file_binding_ids: Vec<Uuid>,
 }
 
 /// Complete deterministic finalization input owned by one running queue job.
@@ -83,9 +105,16 @@ pub struct GitSyncRunFinalizationDraft {
   pub persistence: GitSyncPersistenceDraft,
   pub blob_promotion_ids: Vec<Uuid>,
   pub partial: Option<PartialItemFinalization>,
+  /// Prepared transactional Organizer (`db$<workspace_id>$folders`) mutations,
+  /// expected snapshot revision, and `folders_synced` count.
+  pub organizer_plan: Option<PreparedOrganizerPlan>,
 }
 
 impl GitSyncRunFinalizationDraft {
+  /// Validate internal consistency of the pre-push finalization draft before
+  /// mutating the remote branch (non-empty matching `job_id`, `Running` run
+  /// status, no premature remote OID, non-negative counters, valid persistence
+  /// payloads, and matching `organizer_plan.folders_synced`).
   pub fn validate(&self) -> Result<(), String> {
     if self.expected_job_id.trim().is_empty() || self.run.job_id.as_deref() != Some(self.expected_job_id.as_str()) {
       return Err("finalization draft has inconsistent queue job identity".to_string());
@@ -104,6 +133,12 @@ impl GitSyncRunFinalizationDraft {
       self.run.docs_updated,
       self.run.docs_deleted,
       self.run.conflicts_found,
+      self.run.files_pulled,
+      self.run.files_pushed,
+      self.run.files_deleted,
+      self.run.files_denied,
+      self.run.files_warned,
+      self.run.folders_synced,
     ]
     .iter()
     .any(|counter| *counter < 0)
@@ -268,6 +303,39 @@ impl GitSyncRunFinalizationDraft {
     if unique_promotions.len() != self.blob_promotion_ids.len() {
       return Err("finalization draft contains duplicate blob promotion IDs".to_string());
     }
+    let superseded_file_ids = self
+      .persistence
+      .superseded_file_binding_ids
+      .iter()
+      .copied()
+      .collect::<HashSet<_>>();
+    if superseded_file_ids.len() != self.persistence.superseded_file_binding_ids.len()
+      || superseded_file_ids.iter().any(|id| file_binding_ids.contains(id))
+    {
+      return Err("superseded file binding draft contains duplicate or concurrently active IDs".to_string());
+    }
+    let mut primary_mode_docs = HashSet::new();
+    for (doc_id, mode) in &self.persistence.primary_mode_updates {
+      if !matches!(mode.as_str(), "page" | "edgeless") || deletes.contains(doc_id) || !primary_mode_docs.insert(*doc_id)
+      {
+        return Err(format!(
+          "primary mode update for document {doc_id} is invalid or duplicate"
+        ));
+      }
+    }
+    for asset in &self.persistence.document_asset_writes {
+      if asset.metadata.blob_key.trim().is_empty()
+        || asset.metadata.mime.trim().is_empty()
+        || asset.metadata.checksum.trim().is_empty()
+      {
+        return Err("document asset write has empty blob_key, mime, or checksum".to_string());
+      }
+    }
+    for (blob_key, _) in &self.persistence.blob_extracted_search_text {
+      if blob_key.trim().is_empty() {
+        return Err("blob extracted search text entry has empty blob_key".to_string());
+      }
+    }
     if let Some(partial) = &self.partial {
       if partial.run_id != self.run.id {
         return Err("partial finalization belongs to a different run".to_string());
@@ -285,9 +353,21 @@ impl GitSyncRunFinalizationDraft {
         return Err("partial finalization contains duplicate or contradictory item outcomes".to_string());
       }
     }
+    if let Some(organizer_plan) = &self.organizer_plan {
+      organizer_plan.validate()?;
+      if self.run.folders_synced != organizer_plan.folders_synced {
+        return Err(format!(
+          "run folders_synced ({}) does not match organizer plan ({})",
+          self.run.folders_synced, organizer_plan.folders_synced
+        ));
+      }
+    }
     Ok(())
   }
 
+  /// Bind the verified post-push `remote_oid` onto the run, bindings,
+  /// baselines, and version links, transitioning the draft into a validated
+  /// [`GitSyncPostPushPlan`] ready for single-transaction `commit_post_push`.
   pub fn bind_remote_oid(mut self, remote_oid: impl Into<String>) -> Result<GitSyncPostPushPlan, String> {
     self.validate()?;
     let remote_oid = remote_oid.into();
@@ -337,14 +417,21 @@ impl GitSyncRunFinalizationDraft {
       file_baseline_deletes: self.persistence.file_baseline_deletes,
       file_conflicts: self.persistence.file_conflicts,
       version_links: self.persistence.version_links,
+      document_asset_writes: self.persistence.document_asset_writes,
+      blob_extracted_search_text: self.persistence.blob_extracted_search_text,
+      primary_mode_updates: self.persistence.primary_mode_updates,
+      superseded_file_binding_ids: self.persistence.superseded_file_binding_ids,
       blob_promotion_ids: self.blob_promotion_ids,
       partial: self.partial,
+      organizer_plan: self.organizer_plan,
     };
     plan.validate()?;
     Ok(plan)
   }
 }
 
+/// Fully validated, remote-OID-bound persistence plan consumed by
+/// `SqlxGitSyncStore::commit_post_push` in one PostgreSQL transaction.
 #[derive(Debug, Clone)]
 pub struct GitSyncPostPushPlan {
   pub run: GitSyncRun,
@@ -362,8 +449,13 @@ pub struct GitSyncPostPushPlan {
   pub file_baseline_deletes: Vec<String>,
   pub file_conflicts: Vec<GitSyncFileConflict>,
   pub version_links: Vec<GitSyncVersionLink>,
+  pub document_asset_writes: Vec<PreparedMarkdownAssetWrite>,
+  pub blob_extracted_search_text: Vec<(String, String)>,
+  pub primary_mode_updates: Vec<(Uuid, String)>,
+  pub superseded_file_binding_ids: Vec<Uuid>,
   pub blob_promotion_ids: Vec<Uuid>,
   pub partial: Option<PartialItemFinalization>,
+  pub organizer_plan: Option<PreparedOrganizerPlan>,
 }
 
 impl GitSyncPostPushPlan {
@@ -459,10 +551,42 @@ impl GitSyncPostPushPlan {
     if unique_promotions.len() != self.blob_promotion_ids.len() {
       return Err("post-push plan contains duplicate blob promotion IDs".to_string());
     }
+    let active_file_ids: HashSet<Uuid> = self.file_bindings.iter().map(|b| b.id).collect();
+    let superseded_file_ids: HashSet<Uuid> = self.superseded_file_binding_ids.iter().copied().collect();
+    if superseded_file_ids.len() != self.superseded_file_binding_ids.len()
+      || superseded_file_ids.iter().any(|id| active_file_ids.contains(id))
+    {
+      return Err("post-push plan contains duplicate or active superseded file binding IDs".to_string());
+    }
+    let mut primary_mode_docs = HashSet::new();
+    for (doc_id, mode) in &self.primary_mode_updates {
+      if !matches!(mode.as_str(), "page" | "edgeless") || deletes.contains(doc_id) || !primary_mode_docs.insert(*doc_id)
+      {
+        return Err(format!(
+          "post-push plan primary mode update for {doc_id} is invalid or duplicate"
+        ));
+      }
+    }
+    for asset in &self.document_asset_writes {
+      if asset.metadata.blob_key.trim().is_empty()
+        || asset.metadata.mime.trim().is_empty()
+        || asset.metadata.checksum.trim().is_empty()
+      {
+        return Err("post-push plan document asset write has empty metadata".to_string());
+      }
+    }
+    for (blob_key, _) in &self.blob_extracted_search_text {
+      if blob_key.trim().is_empty() {
+        return Err("post-push plan extracted search text entry has empty blob_key".to_string());
+      }
+    }
     if let Some(partial) = &self.partial
       && partial.run_id != self.run.id
     {
       return Err("partial finalization belongs to a different run".to_string());
+    }
+    if let Some(organizer_plan) = &self.organizer_plan {
+      organizer_plan.validate()?;
     }
     Ok(())
   }
@@ -492,6 +616,13 @@ mod tests {
       docs_updated: 0,
       docs_deleted: 0,
       conflicts_found: 0,
+      files_pulled: 0,
+      files_pushed: 0,
+      files_deleted: 0,
+      files_denied: 0,
+      files_warned: 0,
+      folders_synced: 0,
+      file_diagnostics: Vec::new(),
       error_message: None,
       error_class: None,
       job_id: Some(job_id.to_string()),
@@ -520,6 +651,10 @@ mod tests {
           last_commit_oid: None,
           content_hash: Some("a".repeat(64)),
           structure_hash: Some("b".repeat(64)),
+          baseline_repo_path: None,
+          baseline_myoxus_path: None,
+          source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+          source_blob_key: None,
           tombstone: false,
           created_at: Utc::now(),
           updated_at: Utc::now(),
@@ -534,6 +669,7 @@ mod tests {
       },
       blob_promotion_ids: vec![],
       partial: None,
+      organizer_plan: None,
     }
   }
 

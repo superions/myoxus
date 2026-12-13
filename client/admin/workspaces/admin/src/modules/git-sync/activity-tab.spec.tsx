@@ -1,6 +1,11 @@
 /**
  * @vitest-environment happy-dom
  */
+import {
+  GitSyncConflictResolution,
+  GitSyncFileDiagnosticKind,
+  GitSyncSourceFormat,
+} from "@myoxus/graphql";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import { notify } from "@myoxus/ui-facade";
 import {
@@ -147,6 +152,27 @@ function queryResult(queryId?: string) {
                 docsUpdated: 2,
                 docsDeleted: 0,
                 conflictsFound: 1,
+                filesPulled: 3,
+                filesPushed: 1,
+                filesDeleted: 0,
+                filesDenied: 1,
+                filesWarned: 0,
+                foldersSynced: 4,
+                fileDiagnostics: [
+                  {
+                    repoPath: "Team/Q4/Locked.docx",
+                    kind: GitSyncFileDiagnosticKind.PasswordProtected,
+                    detectedMime:
+                      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    message: "Encrypted Office document skipped.",
+                  },
+                  {
+                    repoPath: "Team/Q4/payload.exe",
+                    kind: GitSyncFileDiagnosticKind.MimeDenied,
+                    detectedMime: "application/x-msdownload",
+                    message: "Disallowed MIME type in strict mode.",
+                  },
+                ],
                 errorMessage: null,
                 errorClass: null,
               },
@@ -167,6 +193,13 @@ function queryResult(queryId?: string) {
                 docsUpdated: 0,
                 docsDeleted: 0,
                 conflictsFound: 0,
+                filesPulled: 0,
+                filesPushed: 0,
+                filesDeleted: 0,
+                filesDenied: 0,
+                filesWarned: 0,
+                foldersSynced: 0,
+                fileDiagnostics: [],
                 errorMessage: "remote unavailable",
                 errorClass: "GitNetwork",
               },
@@ -188,6 +221,13 @@ function queryResult(queryId?: string) {
                 docsUpdated: 6,
                 docsDeleted: 7,
                 conflictsFound: 1,
+                filesPulled: 0,
+                filesPushed: 0,
+                filesDeleted: 0,
+                filesDenied: 0,
+                filesWarned: 0,
+                foldersSynced: 0,
+                fileDiagnostics: [],
                 errorMessage: "reconciliation required",
                 errorClass: "InternalError",
               },
@@ -206,6 +246,16 @@ function queryResult(queryId?: string) {
                 repoPath: "docs/handbook.md",
                 conflictType: "BothModified",
                 resolution: "Open",
+                sourceFormat: GitSyncSourceFormat.Markdown,
+                myoxusRepoPath: null,
+                gitRepoPath: null,
+                baselineRepoPath: "docs/handbook.md",
+                allowedResolutions: [
+                  GitSyncConflictResolution.MyoxusWins,
+                  GitSyncConflictResolution.GitWins,
+                  GitSyncConflictResolution.ManualMerge,
+                  GitSyncConflictResolution.Dismissed,
+                ],
                 myoxusContent: "Myoxus paragraph",
                 gitContent: "Git paragraph",
                 createdAt: "2026-06-05T09:00:00Z",
@@ -228,6 +278,11 @@ function queryResult(queryId?: string) {
                 repoPath: "assets/logo.png",
                 conflictType: "BothModified",
                 resolution: "Open",
+                allowedResolutions: [
+                  GitSyncConflictResolution.MyoxusWins,
+                  GitSyncConflictResolution.GitWins,
+                  GitSyncConflictResolution.Dismissed,
+                ],
                 gitHash: "git-sha",
                 myoxusHash: "myoxus-sha",
                 baselineHash: "base-sha",
@@ -250,13 +305,17 @@ function queryResult(queryId?: string) {
                 docId: "doc-1",
                 syncId: "sync-1",
                 repoPath: "docs/a.md",
+                sourceFormat: GitSyncSourceFormat.Markdown,
+                baselineRepoPath: "docs/a.md",
                 tombstone: false,
               },
               {
                 id: "binding-doc-2",
                 docId: "doc-2",
                 syncId: "sync-2",
-                repoPath: "docs/b.md",
+                repoPath: "docs/Briefing.docx",
+                sourceFormat: GitSyncSourceFormat.Docx,
+                baselineRepoPath: "docs/Briefing.docx",
                 tombstone: false,
               },
             ],
@@ -338,9 +397,7 @@ describe("ActivityTab", () => {
 
   test("starts with an explicit workspace-scoped empty state", () => {
     renderWithProvider(<ActivityTab />);
-    expect(
-      screen.getByText("Select a workspace to inspect Git Sync runtime state."),
-    ).toBeTruthy();
+    screen.getByText("Select a workspace to inspect Git Sync runtime state.");
     expect(useQueryMock).toHaveBeenCalledWith(undefined);
   });
 
@@ -353,42 +410,107 @@ describe("ActivityTab", () => {
       screen.getAllByRole("button", { name: "Technical details" })[0],
     );
 
-    expect(screen.getByText("docs/handbook.md")).toBeTruthy();
-    expect(screen.getByText("assets/logo.png")).toBeTruthy();
-    expect(screen.getByText("Myoxus paragraph")).toBeTruthy();
-    expect(screen.getByText("Git git-sha · Myoxus myoxus-sha")).toBeTruthy();
+    screen.getByText("docs/handbook.md");
     expect(
-      screen.getByText(
-        "Partial session Open: 4 / 10 processed, 1 failed. More items are pending.",
-      ),
-    ).toBeTruthy();
+      screen.getAllByText("assets/logo.png").length,
+    ).toBeGreaterThanOrEqual(2);
+    screen.getByText("Myoxus paragraph");
+    screen.getByText("Git git-sha · Myoxus myoxus-sha");
+    screen.getByText(
+      "Partial session Open: 4 / 10 processed, 1 failed. More items are pending.",
+    );
+    screen.getByText("2 document bindings · 3 file bindings");
+    await screen.findByText("+1 / ~2 / -0 / 1 conflicts");
+    screen.getByText("Files: +3 pulled, 1 pushed, -0 deleted · Folders: 4");
+    screen.getByText("1 denied · 0 warned");
+    const diagnosticsBlock = screen.getByTestId("admin-run-diagnostics-run-1");
+    expect(diagnosticsBlock.textContent).toContain("Team/Q4/Locked.docx");
+    expect(diagnosticsBlock.textContent).toContain("Team/Q4/payload.exe");
+
+    const tombstonedRow = screen.getByTestId(
+      "admin-file-binding-binding-file-2",
+    );
+    expect(tombstonedRow.textContent).toContain("assets/archive.zip");
+    expect(tombstonedRow.textContent).toContain("application/zip");
+    expect(tombstonedRow.textContent).toContain("84 B");
+    expect(tombstonedRow.textContent).toContain("Tombstoned");
+    expect(screen.getByText("DOCX").textContent).toBe("DOCX");
+  });
+
+  test("renders structural RenameVsRename / non-Markdown conflicts strictly from server allowedResolutions", async () => {
+    useQueryMock.mockImplementation((options?: { query?: { id: string } }) => ({
+      ...(options?.query?.id === "getGitSyncConflictsQuery"
+        ? {
+            data: {
+              workspace: {
+                gitSyncConflicts: [
+                  {
+                    id: "structural-conflict-1",
+                    repoPath: "Team/Q4/Briefing.docx",
+                    conflictType: "RenameVsRename",
+                    resolution: "Open",
+                    sourceFormat: GitSyncSourceFormat.Docx,
+                    myoxusRepoPath: "Archive/Briefing.docx",
+                    gitRepoPath: "Specs/Briefing.docx",
+                    baselineRepoPath: "Team/Q4/Briefing.docx",
+                    allowedResolutions: [
+                      GitSyncConflictResolution.MyoxusWins,
+                      GitSyncConflictResolution.GitWins,
+                      GitSyncConflictResolution.Dismissed,
+                    ],
+                    myoxusContent: null,
+                    gitContent: null,
+                    createdAt: "2026-06-05T09:30:00Z",
+                  },
+                ],
+              },
+            },
+            isLoading: false,
+          }
+        : queryResult(options?.query?.id)),
+      mutate: queryMutateMock,
+    }));
+
+    renderWithProvider(<ActivityTab />);
+    fireEvent.click(screen.getByRole("button", { name: "Select Alpha" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Team\/Q4\/Briefing\.docx/ }),
+    );
+
+    await screen.findByText("Archive/Briefing.docx");
+    screen.getByText("Specs/Briefing.docx");
+    expect(screen.queryByLabelText("Manual merge content")).toBeNull();
     expect(
-      screen.getByText("2 document bindings · 3 file bindings"),
-    ).toBeTruthy();
-    expect(await screen.findByText("+1 / ~2 / -0 / 1 conflicts")).toBeTruthy();
+      screen.queryByRole("button", { name: "Apply manual merge" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Myoxus wins" }).textContent,
+    ).toBe("Myoxus wins");
+    expect(screen.getByRole("button", { name: "Git wins" }).textContent).toBe(
+      "Git wins",
+    );
+    expect(screen.getByRole("button", { name: "Dismiss" }).textContent).toBe(
+      "Dismiss",
+    );
   });
 
   test("distinguishes finalized, pre-push and applied-but-unfinalized runs", async () => {
     renderWithProvider(<ActivityTab />);
     fireEvent.click(screen.getByRole("button", { name: "Select Alpha" }));
 
-    expect(screen.getByText("Bidirectional · Manual")).toBeTruthy();
-    expect(screen.getByText("Push (Myoxus to Git) · Polling")).toBeTruthy();
-    expect(screen.getByText("Pull (Git to Myoxus) · Webhook")).toBeTruthy();
-    expect(
-      screen.getByText("Remote change requires reconciliation"),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(
-        /The remote branch moved.*remote moved; database finalization rolled back/,
-      ),
-    ).toBeTruthy();
+    screen.getByText("Bidirectional · Manual");
+    screen.getByText("Push (Myoxus to Git) · Polling");
+    screen.getByText("Pull (Git to Myoxus) · Webhook");
+    screen.getByText("Remote change requires reconciliation");
+    screen.getByText(
+      /The remote branch moved.*remote moved; database finalization rolled back/,
+    );
     expect(screen.queryByText(/nothing changed/i)).toBeNull();
 
     fireEvent.click(
       screen.getAllByRole("button", { name: "Technical details" })[2],
     );
-    expect(await screen.findByText("+5 / ~6 / -7 / 1 conflicts")).toBeTruthy();
+    await screen.findByText("+5 / ~6 / -7 / 1 conflicts");
 
     fireEvent.click(
       screen.getByRole("button", { name: "Copy: Observed remote OID" }),
@@ -412,7 +534,7 @@ describe("ActivityTab", () => {
     renderWithProvider(<ActivityTab />);
     fireEvent.click(screen.getByRole("button", { name: "Select Alpha" }));
 
-    expect(screen.getByText("Configuration needs attention")).toBeTruthy();
+    screen.getByText("Configuration needs attention");
     expect(screen.queryByText("raw binding payload")).toBeNull();
     fireEvent.click(
       screen.getByRole("button", { name: "Reload server values" }),
@@ -590,9 +712,7 @@ describe("ActivityTab", () => {
         .value,
     ).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
-    expect(
-      screen.getByText("Select a workspace to inspect Git Sync runtime state."),
-    ).toBeTruthy();
+    screen.getByText("Select a workspace to inspect Git Sync runtime state.");
     expect(
       mutationTriggers.resolveGitSyncConflictMutation,
     ).not.toHaveBeenCalled();
@@ -710,9 +830,7 @@ describe("ActivityTab", () => {
     await openConflict("file");
     fireEvent.click(screen.getByRole("button", { name: "Myoxus wins" }));
     fireEvent.click(await screen.findByTestId("admin-confirm-modal-confirm"));
-    await waitFor(() =>
-      expect(screen.getByText(/The conflict action was applied/)).toBeTruthy(),
-    );
+    await screen.findByText(/The conflict action was applied/);
     expect(screen.queryByText("raw credential-like payload")).toBeNull();
     expect(
       (screen.getByRole("button", { name: "Myoxus wins" }) as HTMLButtonElement)

@@ -42,7 +42,7 @@ import {
   isPairedSpreadsheetPreviewPaste,
   pasteAfterPageBlock,
 } from "./page-block-actions";
-import { isSupportedOfficeFile } from "./office-block-insert";
+import { isSupportedSmartDropOfficeFile } from "./office-block-insert";
 import { sliceYTextDelta } from "./page-table-cell";
 
 export type PickerStart = { start: PageBookmark; trigger: string };
@@ -2375,7 +2375,7 @@ export class PageInteraction {
       if (!this.canWrite()) return;
       if (
         e.clipboardData.files.length === 1 &&
-        isSupportedOfficeFile(e.clipboardData.files[0]) &&
+        isSupportedSmartDropOfficeFile(e.clipboardData.files[0]) &&
         this.callbacks?.onSingleOfficeFile?.(e.clipboardData.files[0], block)
       ) {
         return;
@@ -2409,7 +2409,7 @@ export class PageInteraction {
     ) {
       if (
         data.files.length === 1 &&
-        isSupportedOfficeFile(data.files[0]) &&
+        isSupportedSmartDropOfficeFile(data.files[0]) &&
         this.callbacks?.onSingleOfficeFile?.(data.files[0], focusLine.model)
       ) {
         return;

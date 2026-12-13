@@ -20,7 +20,7 @@ cleanup() {
   rm -rf "$work_dir"
 }
 trap cleanup EXIT
-scanner_image=docker.io/anchore/grype:v0.118.0@sha256:8a93fc48da96bd6ec5981279d099b69de11541dc68fdf222fb9161f8ff284af7
+scanner_image=docker.io/anchore/grype:v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c
 prepare_scanner() {
   local cache_dir="${CI_RUNNER_CACHE:-/var/cache/ci-runner}/grype"
   mkdir -p "$cache_dir"

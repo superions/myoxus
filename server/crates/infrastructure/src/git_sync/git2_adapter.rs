@@ -1233,6 +1233,49 @@ impl GitRepositoryPort for Git2Adapter {
     .map_err(|e| GitError::Internal(format!("join error: {e}")))?
   }
 
+  #[instrument(skip(self))]
+  async fn read_file_bounded(&self, path: &str, max_bytes: u64) -> Result<Vec<u8>, GitError> {
+    let repo_path = self.repo_path().await?;
+    let requested_path = path.to_string();
+
+    tokio::task::spawn_blocking(move || {
+      use std::io::Read;
+      let full_path = safe_worktree_path(&repo_path, &requested_path)?;
+      let metadata = std::fs::metadata(&full_path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+          GitError::NotFound(format!("file not found: {}", full_path.display()))
+        } else {
+          GitError::Internal(format!("metadata failed: {e}"))
+        }
+      })?;
+      if metadata.len() > max_bytes {
+        return Err(GitError::Internal(format!(
+          "file `{requested_path}` exceeds maximum read limit of {max_bytes} bytes"
+        )));
+      }
+      let file = std::fs::File::open(&full_path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+          GitError::NotFound(format!("file not found: {}", full_path.display()))
+        } else {
+          GitError::Internal(format!("open failed: {e}"))
+        }
+      })?;
+      let mut buf = Vec::with_capacity(usize::try_from(metadata.len()).unwrap_or(0));
+      file
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| GitError::Internal(format!("read failed: {e}")))?;
+      if buf.len() as u64 > max_bytes {
+        return Err(GitError::Internal(format!(
+          "file `{requested_path}` exceeds maximum read limit of {max_bytes} bytes"
+        )));
+      }
+      Ok(buf)
+    })
+    .await
+    .map_err(|e| GitError::Internal(format!("join error: {e}")))?
+  }
+
   #[instrument(skip(self, content), fields(content_len = content.len()))]
   async fn write_file(&self, path: &str, content: &[u8]) -> Result<(), GitError> {
     let repo_path = self.repo_path().await?;
@@ -1694,7 +1737,7 @@ mod tests {
 
   #[test]
   fn scrub_password_in_url() {
-    let msg = "fatal: Authentication failed for 'https://alice:p4ssw0rd@gitlab.com/repo.git'";
+    let msg = "fatal: Authentication failed for 'https://alice:p4ssw0rd@git.example.org/repo.git'";
     let scrubbed = scrub_credentials(msg);
     assert!(!scrubbed.contains("p4ssw0rd"), "password should be scrubbed");
   }

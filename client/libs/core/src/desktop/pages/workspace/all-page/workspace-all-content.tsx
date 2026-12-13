@@ -66,9 +66,15 @@ const DocumentGraphWorkspaceView = lazy(async () => ({
 }));
 
 const SKIP_ONBOARDING: TemplateCategoryFilter = { exclude: ["onboarding"] };
-const SYSTEM_EXCLUSIONS: FilterParams[] = (
-  ["empty-journal", "trash", "template"] as const
-).map((key) => ({ key, method: "is", type: "system", value: "false" }));
+const SYSTEM_EXCLUSIONS: FilterParams[] = [
+  ...(["empty-journal", "trash", "template"] as const).map((key) => ({
+    key,
+    method: "is",
+    type: "system",
+    value: "false",
+  })),
+  { key: "docKind", method: "is", type: "system", value: "content" },
+];
 
 type DraftState = {
   filters: FilterParams[];

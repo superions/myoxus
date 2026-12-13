@@ -1394,7 +1394,6 @@ mod tests {
     use super::super::overview::{
       OVERVIEW_PREVIEW_PREFIX, WorkspaceContentOverviewSnapshot, WorkspaceContentOverviewState,
     };
-    use myoxus_domain::workspace_content_operation::WorkspaceContentResourceRef;
     use myoxus_domain::workspace_overview::{
       FolderOverviewSettings, OverviewOrderBy, OverviewRegisterPresentation, WorkspaceOverviewSettings,
     };
@@ -1440,16 +1439,9 @@ mod tests {
         .await
         .unwrap();
       options.overview = Some(WorkspaceContentOverviewSnapshot {
-        source: WorkspaceContentOverviewState {
-          workspace_id: source,
-          revision: 0,
-          settings: WorkspaceOverviewSettings::default(),
-        },
-        target: target_role.map(|_| WorkspaceContentOverviewState {
-          workspace_id: target,
-          revision: 0,
-          settings: WorkspaceOverviewSettings::default(),
-        }),
+        source: WorkspaceContentOverviewState::from_workspace(source, 0, WorkspaceOverviewSettings::default()),
+        target: target_role
+          .map(|_| WorkspaceContentOverviewState::from_workspace(target, 0, WorkspaceOverviewSettings::default())),
         extracted_folder_id: graph.selection_root_folder_id.clone(),
       });
       let aware = authorizer
@@ -1483,16 +1475,25 @@ mod tests {
           "current previews bind the target revision too"
         );
       }
-      options.overview.as_mut().unwrap().source.settings.folders.insert(
+      let mut source_settings = options.overview.as_ref().unwrap().source.overview_settings();
+      source_settings.folders.insert(
         folder,
         FolderOverviewSettings {
-          introduction: Some(
-            WorkspaceContentResourceRef::new(source, WorkspaceContentResourceKind::Document, "unmapped-introduction")
-              .unwrap(),
-          ),
-          register_presentation: None,
+          register_presentation: Some(OverviewRegisterPresentation {
+            selection: Default::default(),
+            display_properties: vec!["system:title".into()],
+            order_by: OverviewOrderBy {
+              property_type: "system".into(),
+              key: "title".into(),
+              desc: false,
+            },
+          }),
         },
       );
+      options.overview.as_mut().unwrap().source.settings =
+        crate::workspace_content_operation::overview::PersistedMoveOverviewSettings::from_workspace_settings(
+          &source_settings,
+        );
       let mut configured = authorizer
         .preflight(actor, graph.clone(), options.clone())
         .await
@@ -1503,8 +1504,9 @@ mod tests {
       );
       if kind == WorkspaceContentOperationKind::ExtractFolder {
         let source = &mut options.overview.as_mut().unwrap().source;
-        source.settings.folders.clear();
-        source.settings.register_presentation = Some(OverviewRegisterPresentation {
+        let mut updated = source.overview_settings();
+        updated.folders.clear();
+        updated.register_presentation = Some(OverviewRegisterPresentation {
           selection: Default::default(),
           display_properties: vec!["system:title".into()],
           order_by: OverviewOrderBy {
@@ -1513,6 +1515,10 @@ mod tests {
             desc: false,
           },
         });
+        source.settings =
+          crate::workspace_content_operation::overview::PersistedMoveOverviewSettings::from_workspace_settings(
+            &updated,
+          );
         let mut inherited = authorizer.preflight(actor, graph, options).await.unwrap();
         assert!(
           !inherited.bind_accepted_revision(&legacy.revision),

@@ -550,12 +550,7 @@ pub(crate) async fn project_document_for_user(
       workspace_id,
       external_id: resolved.external_id.clone(),
       title: doc_meta.title.clone(),
-      imported_properties: doc_meta
-        .meta
-        .pointer("/obsidian/properties")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default(),
+      imported_properties: myoxus_application::doc::custom_properties::read_imported_okf_declarations(&doc_meta.meta),
       metadata,
       status_mapping,
       tags,
@@ -580,17 +575,19 @@ pub(crate) async fn project_document_for_user(
   if let DocumentContentProjection::Export(export) = &mut projection
     && let Some(okf) = &mut export.okf
   {
-    let body = export
-      .data
-      .split_once("\n---\n")
-      .map(|(_, body)| body.to_owned())
+    // Use the column-0 frontmatter splitter from `myoxus-okf` so indented
+    // `---` lines inside YAML block scalars never truncate frontmatter.
+    let body = myoxus_okf::split_frontmatter(&export.data)
+      .ok()
+      .filter(|split| split.frontmatter_raw.is_some())
+      .map(|split| split.body.to_owned())
       .ok_or_else(|| (-32002, "Generated OKF frontmatter boundary unavailable".to_owned()))?;
     myoxus_application::document_metadata::okf::enrich_sources(
       okf,
       user_id,
       &state.doc_service,
       &state.permission_service,
-      state.document_services.as_ref(),
+      &state.document_services,
       source_references.as_ref().map(|lookup| (workspace_id, lookup)),
       state.blob_service.as_deref(),
     )

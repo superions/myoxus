@@ -1,3 +1,4 @@
+import { useI18n } from "@myoxus/i18n";
 import {
   BrandAssetImage,
   Button,
@@ -21,94 +22,69 @@ import {
   OnboardingStepHeader,
   OnboardingTitle,
 } from "@myoxus/ui-facade";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 
 interface OnboardingProps {
-  onOpenApp?: () => void;
+  onOpenApp?: () => Promise<void> | void;
 }
 
-const onboardingSteps = [
-  {
-    description:
-      "Collect notes, links and structured work in one workspace instead of scattering context across disconnected tools.",
-    detail:
-      "Myoxus pages can start as simple writing surfaces and grow into richer workspace material when the work demands it.",
-    kicker: "Capture",
-    progressLabel: "Capture knowledge in one place",
-    title: "Bring your workspace material together",
-  },
-  {
-    description:
-      "Use documents, whiteboards and databases as connected views of the same workspace knowledge.",
-    detail:
-      "The editor keeps the page at the center while surrounding project structure stays close enough to navigate without leaving flow.",
-    kicker: "Structure",
-    progressLabel: "Structure documents and workspace context",
-    title: "Move from writing to structure without switching products",
-  },
-  {
-    description:
-      "Review recent work, daily context and workspace changes with shared navigation and consistent controls.",
-    detail:
-      "The same Myoxus design system is used across onboarding, setup and workspace chrome so the first-run flow matches the application.",
-    kicker: "Review",
-    progressLabel: "Review work with consistent workspace chrome",
-    title: "Keep orientation as the workspace grows",
-  },
-  {
-    description:
-      "Open Myoxus and continue in the real workspace UI when the short tour is complete.",
-    detail:
-      "The onboarding screen intentionally uses existing Facade primitives rather than a custom local animation stack, so it follows theme, typography and responsive behavior automatically.",
-    kicker: "Start",
-    progressLabel: "Open the workspace",
-    title: "Start with the workspace itself",
-  },
-] as const;
-
 export const Onboarding = ({ onOpenApp }: OnboardingProps) => {
+  const t = useI18n();
   const [current, setCurrent] = useState(0);
+  const [opening, setOpening] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const onboardingSteps = [
+    {
+      title: t["com.myoxus.onboarding.getting-started.step2.title"](),
+      description: t["com.myoxus.onboarding.getting-started.step2.list-1"](),
+      detail: t["com.myoxus.onboarding.getting-started.step2.list-2"](),
+    },
+    {
+      title: t["com.myoxus.onboarding.getting-started.step3.title"](),
+      description: t["com.myoxus.onboarding.getting-started.step3.body"](),
+      detail: t["com.myoxus.onboarding.getting-started.step3.todo.browse"](),
+    },
+    {
+      title: t["com.myoxus.onboarding.getting-started.step5.title"](),
+      description: t["com.myoxus.onboarding.getting-started.step5.body"](),
+      detail: t["com.myoxus.onboarding.getting-started.step5.bullet.caldav"](),
+    },
+    {
+      title: t["com.myoxus.onboarding.getting-started.step1.title"](),
+      description: t["com.myoxus.onboarding.getting-started.step1.body"](),
+      detail: t["com.myoxus.onboarding.getting-started.step1.todo.language"](),
+    },
+  ];
   const step = onboardingSteps[current];
   const isFirst = current === 0;
   const isLast = current === onboardingSteps.length - 1;
-  const currentLabel = `Step ${current + 1} of ${onboardingSteps.length}`;
+  const currentLabel = t["com.myoxus.common.step-progress"]({
+    current: String(current + 1),
+    total: String(onboardingSteps.length),
+  });
 
   const handleBack = useCallback(() => {
+    setFailed(false);
     setCurrent((value) => Math.max(value - 1, 0));
   }, []);
 
   const handleNext = useCallback(() => {
     setCurrent((value) => Math.min(value + 1, onboardingSteps.length - 1));
-  }, []);
+  }, [onboardingSteps.length]);
 
-  const handleOpenApp = useCallback(() => {
-    if (onOpenApp) {
-      onOpenApp();
-      return;
+  const handleOpenApp = async () => {
+    if (opening) return;
+    setOpening(true);
+    setFailed(false);
+    try {
+      if (onOpenApp) await onOpenApp();
+      else globalThis.location.assign("/");
+    } catch {
+      setFailed(true);
+      setOpening(false);
     }
-    globalThis.location?.assign("/");
-  }, [onOpenApp]);
+  };
 
-  const sideProgress = useMemo(
-    () =>
-      onboardingSteps.map((item, index) => (
-        <OnboardingProgressItem
-          key={item.kicker}
-          marker={index + 1}
-          active={index === current}
-          complete={index < current}
-        >
-          {item.progressLabel}
-        </OnboardingProgressItem>
-      )),
-    [current],
-  );
-
-  /*
-   * This screen used to own a bespoke paper/canvas animation stack. Keep the
-   * first-run experience on existing onboarding Facade primitives so future
-   * product changes inherit Mantine theming instead of rebuilding local CSS.
-   */
   return (
     <OnboardingMain>
       <OnboardingShell>
@@ -116,27 +92,37 @@ export const Onboarding = ({ onOpenApp }: OnboardingProps) => {
           <OnboardingLogoSlot>
             <BrandAssetImage
               slot="productMark"
-              alt="Myoxus Product Mark"
+              alt="Myoxus"
               fallback={<OnboardingChip>Myoxus</OnboardingChip>}
             />
           </OnboardingLogoSlot>
           <OnboardingRule />
           <OnboardingSideCopy>
-            <OnboardingTitle>Workspace-first knowledge work</OnboardingTitle>
+            <OnboardingTitle>
+              {t["com.myoxus.onboarding.welcome.title"]()}
+            </OnboardingTitle>
             <OnboardingDescription>
-              A short first-run tour that uses the same Myoxus UI system as the
-              application itself.
+              {t["com.myoxus.onboarding.getting-started.subtitle"]()}
             </OnboardingDescription>
           </OnboardingSideCopy>
-          <OnboardingProgressList label="Onboarding progress">
-            {sideProgress}
+          <OnboardingProgressList label={currentLabel}>
+            {onboardingSteps.map((item, index) => (
+              <OnboardingProgressItem
+                key={index}
+                marker={index + 1}
+                active={index === current}
+                complete={index < current}
+              >
+                {item.title}
+              </OnboardingProgressItem>
+            ))}
           </OnboardingProgressList>
         </OnboardingSideCard>
 
         <OnboardingFormCard>
           <OnboardingFormBody>
             <OnboardingStep data-myoxus-ui-role="electron-onboarding-step">
-              <OnboardingChip>{step.kicker}</OnboardingChip>
+              <OnboardingChip>{currentLabel}</OnboardingChip>
               <OnboardingStepHeader>
                 <OnboardingTitle variant="hero">{step.title}</OnboardingTitle>
                 <OnboardingDescription variant="hero">
@@ -145,6 +131,11 @@ export const Onboarding = ({ onOpenApp }: OnboardingProps) => {
               </OnboardingStepHeader>
               <OnboardingStepContent>
                 <OnboardingDescription>{step.detail}</OnboardingDescription>
+                {failed && (
+                  <div role="alert">
+                    {t["com.myoxus.common.operation-failed"]()}
+                  </div>
+                )}
               </OnboardingStepContent>
             </OnboardingStep>
           </OnboardingFormBody>
@@ -157,16 +148,27 @@ export const Onboarding = ({ onOpenApp }: OnboardingProps) => {
             />
             <OnboardingActions data-myoxus-ui-role="electron-onboarding-actions">
               {!isFirst ? (
-                <Button type="button" variant="secondary" onClick={handleBack}>
-                  Back
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={opening}
+                  onClick={handleBack}
+                >
+                  {t["common.back"]()}
                 </Button>
               ) : null}
               <Button
                 type="button"
                 variant="primary"
+                disabled={opening}
+                loading={opening}
                 onClick={isLast ? handleOpenApp : handleNext}
               >
-                {isLast ? "Open Myoxus" : "Next"}
+                {failed
+                  ? t.Retry()
+                  : isLast
+                    ? t["com.myoxus.auth.open.myoxus"]()
+                    : t["common.next"]()}
               </Button>
             </OnboardingActions>
           </OnboardingFooter>

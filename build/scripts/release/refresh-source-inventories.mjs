@@ -10,6 +10,7 @@ import {
   deterministicAssetHash,
   loadReuseAnnotations,
   parseFileSpdx,
+  parseTopOfFileSpdxLicenses,
   pathMatches,
   validateProvenance,
 } from "../ci/verify-client-source-provenance.mjs";
@@ -58,7 +59,14 @@ async function writeJsonIfChanged(filePath, value) {
   return true;
 }
 
-function hasThirdPartyAttribution(root, relativeFile, canonicalNotice) {
+// Silence is not an origin decision. Only a reviewed grant or an explicit
+// Myoxus declaration may put an unlisted path into the M0 inventory.
+function classificationConflict(
+  root,
+  relativeFile,
+  canonicalNotice,
+  reviewed = false,
+) {
   const base = path.basename(relativeFile);
   if (LICENSE_FILE_NAMES.has(base)) {
     return `Embedded license/notice file needs explicit review: ${relativeFile}`;
@@ -86,7 +94,41 @@ function hasThirdPartyAttribution(root, relativeFile, canonicalNotice) {
       }
     }
   }
+  if (
+    !reviewed &&
+    !(
+      header.copyright.includes(canonicalNotice) &&
+      parseTopOfFileSpdxLicenses(root, relativeFile, buffer).includes(
+        "AGPL-3.0-or-later",
+      )
+    )
+  ) {
+    return (
+      "Missing explicit Myoxus ownership and license. Review and classify: " +
+      relativeFile
+    );
+  }
   return null;
+}
+
+function reviewedMyoxusFile({ policy, components }, file) {
+  if (policy.reviewedMyoxusFiles?.includes(file)) return true;
+  return components.some(
+    (c) =>
+      c.origin === "M0" &&
+      c.licenseExpression === "AGPL-3.0-or-later" &&
+      c.copyrightNotices?.length === 1 &&
+      c.copyrightNotices[0] === policy.canonicalMyoxusCopyright &&
+      (c.paths.includes(file) ||
+        (c.generatedFrom &&
+          c.paths.some((p) => pathMatches(file, p)) &&
+          policy.generatedSourceRoots?.some(
+            (r) =>
+              file.startsWith(r.path) &&
+              r.origin === c.origin &&
+              r.licenseExpression === c.licenseExpression,
+          ))),
+  );
 }
 
 function ensureMyoxusComponentCoverage(manifest, file, presentClientFiles) {
@@ -191,7 +233,7 @@ export function refreshClientInventories(root) {
   }
 
   const annotations = loadReuseAnnotations(root);
-  const originalAnnotationsJson = JSON.stringify(annotations);
+  const original = structuredClone(annotations);
   for (const annotation of annotations) {
     const paths = Array.isArray(annotation.path)
       ? annotation.path
@@ -203,7 +245,12 @@ export function refreshClientInventories(root) {
   const added = [];
   for (const scopedFile of files) {
     if (annotated.has(scopedFile.slice(7))) continue;
-    const conflict = hasThirdPartyAttribution(root, scopedFile, notice);
+    const conflict = classificationConflict(
+      root,
+      scopedFile,
+      notice,
+      reviewedMyoxusFile(manifest, scopedFile),
+    );
     if (conflict) throw new Error(conflict);
     ensureMyoxusComponentCoverage(manifest, scopedFile, presentFull);
     added.push(scopedFile.slice(7));
@@ -250,29 +297,41 @@ export function refreshClientInventories(root) {
     fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n");
   }
   const reuse = path.join(root, "client/REUSE.toml");
-  const nextAnnotations = annotations.filter((a) => a.path.length);
-  if (JSON.stringify(nextAnnotations) !== originalAnnotationsJson) {
-    const prefix = fs.readFileSync(reuse, "utf8").split("[[annotations]]")[0];
-    const render = (value) =>
-      Array.isArray(value)
-        ? "[\n" +
-          value.map((v) => "  " + JSON.stringify(v) + ",").join("\n") +
-          "\n]"
-        : JSON.stringify(value);
-    fs.writeFileSync(
-      reuse,
-      prefix +
-        nextAnnotations
-          .map(
-            (a) =>
-              "[[annotations]]\n" +
-              Object.entries(a)
-                .map(([k, v]) => `${k} = ${render(v)}`)
-                .join("\n"),
-          )
-          .join("\n\n") +
-        "\n",
-    );
+  if (JSON.stringify(annotations) !== JSON.stringify(original)) {
+    // Preserve reviewed notices, comments and formatting outside path lists.
+    const [prefix, ...blocks] = fs
+      .readFileSync(reuse, "utf8")
+      .split(/^\[\[annotations\]\][ \t]*\r?\n/m);
+    if (blocks.length !== original.length)
+      throw new Error("Cannot safely update client/REUSE.toml");
+    const updated = annotations.map((entry, i) => {
+      if (!entry.path.length) return "";
+      const start = "[[annotations]]\n";
+      if (JSON.stringify(original[i]?.path) === JSON.stringify(entry.path))
+        return start + blocks[i];
+      const paths =
+        "path = [\n" +
+        entry.path.map((p) => "  " + JSON.stringify(p) + ",\n").join("") +
+        "]";
+      if (!original[i])
+        return (
+          start +
+          Object.entries(entry)
+            .map(([k, v]) =>
+              k === "path" ? paths : k + " = " + JSON.stringify(v),
+            )
+            .join("\n") +
+          "\n"
+        );
+      return (
+        start +
+        blocks[i].replace(
+          /^path\s*=\s*(?:\[\r?\n[\s\S]*?^\]|\[.*\]|".*")/m,
+          () => paths,
+        )
+      );
+    });
+    fs.writeFileSync(reuse, prefix + updated.join(""));
   }
   const findings = validateProvenance(root);
   if (findings.length) throw new Error(findings.join("\n"));
@@ -406,7 +465,7 @@ export async function refreshSourceInventories(root) {
   const newVirgultumEntries = [];
   for (const relPath of trackedVirgultum) {
     if (classified.has(relPath)) continue;
-    const conflict = hasThirdPartyAttribution(root, relPath, canonicalNotice);
+    const conflict = classificationConflict(root, relPath, canonicalNotice);
     if (conflict) throw new Error(conflict);
     newVirgultumEntries.push({
       path: relPath,

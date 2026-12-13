@@ -1176,6 +1176,14 @@ A single history snapshot entry.
 | `Number` |  |
 | `Text` |  |
 
+## DocumentEditorKind
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `STANDARD` |  |
+| `WORKBOOK` |  |
+
 ## DocumentFieldPresentationState
 
 <!-- prettier-ignore -->
@@ -1227,6 +1235,21 @@ A single history snapshot entry.
 | `Missing` |  |
 | `Redacted` |  |
 | `Unresolved` |  |
+
+## DocumentKind
+
+Technical ownership classification projected from \`docs.doc\_kind\`.
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `CONTENT` |  |
+| `DATABASE_ROW` |  |
+| `GUIDE` |  |
+| `INTERNAL` |  |
+| `OVERVIEW` |  |
+| `SYSTEM` |  |
+| `TEMPLATE` |  |
 
 ## DocumentMetadataInheritanceModeType
 
@@ -1526,6 +1549,31 @@ Direction of synchronisation for a profile or a single run. Maps to \[\`myoxus\_
 | `GitToMyoxus` | Import only: Git changes pulled into Myoxus. |
 | `MyoxusToGit` | Export only: Myoxus changes pushed to Git. |
 
+## GitSyncFileDiagnosticKind
+
+Structured diagnostic category recorded per quarantined or warned file item during a Git Sync run. Maps to \[\`myoxus\_domain::git\_sync::GitSyncFileDiagnosticKind\`\].
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `AmbiguousFolder` |  |
+| `ConversionFailed` |  |
+| `MimeDenied` |  |
+| `MimeWarned` |  |
+| `PasswordProtected` |  |
+| `SizeLimitExceeded` |  |
+
+## GitSyncOfficeSyncMode
+
+Strategy governing how newly discovered standalone Office files (\`.docx\`, \`.odt\`, \`.pptx\`) are imported into Myoxus. Maps to \[\`myoxus\_domain::git\_sync::OfficeSyncMode\`\].
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `AttachmentPage` | Route all standalone Office files via standalone file mode without converting them. |
+| `ConvertAll` | Convert \`.docx\`, \`.odt\`, and \`.pptx\` into editable Myoxus pages and Edgeless presentations. |
+| `ConvertDocumentsOnly` | Convert \`.docx\` and \`.odt\` into editable Myoxus pages; route \`.pptx\` via standalone file mode. |
+
 ## GitSyncRunSource
 
 <!-- prettier-ignore -->
@@ -1549,6 +1597,30 @@ Lifecycle status of a sync run. Maps to \[\`myoxus\_domain::git\_sync::RunStatus
 | `Failed` | Run terminated with an error. |
 | `Pending` | Run is queued but not yet started. |
 | `Running` | Run is currently executing. |
+
+## GitSyncSourceFormat
+
+Persisted source format of a Git Sync document binding. Maps to \[\`myoxus\_domain::git\_sync::GitSyncSourceFormat\`\].
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `BinaryDocument` |  |
+| `Docx` |  |
+| `Markdown` |  |
+| `Odt` |  |
+| `Pptx` |  |
+
+## GitSyncStandaloneFileMode
+
+Strategy governing how newly discovered standalone non-Markdown files outside \`&lt;root\_path&gt;/assets/\*\*\` are materialized in Myoxus. Maps to \[\`myoxus\_domain::git\_sync::StandaloneFileMode\`\].
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `AttachmentPages` | Import remaining standalone MIME-admitted files as lossless Attachment Pages. |
+| `DocumentsOnly` | Import only PDF, Office, spreadsheet, and legacy slide files as Attachment Pages; keep others as raw files. |
+| `RawFiles` | Keep all non-converted standalone files in the raw file binding pipeline. |
 
 ## GitSyncTriggerMode
 
@@ -2256,6 +2328,87 @@ Stable Workbench route families accepted by the preference API.
 | `Graph` |  |
 | `Journal` |  |
 
+## WorkbookAction
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `DOWNLOAD` |  |
+| `INSPECT` |  |
+| `INSPECT_FORMULA` |  |
+
+## WorkbookCalculation
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `IMPORTED` |  |
+
+## WorkbookDrawingKind
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `CHART` |  |
+| `CONTROL` |  |
+| `IMAGE` |  |
+| `SHAPE` |  |
+| `SLICER` |  |
+
+## WorkbookHorizontal
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `CENTER` |  |
+| `CENTER_ACROSS` |  |
+| `DISTRIBUTED` |  |
+| `FILL` |  |
+| `GENERAL` |  |
+| `JUSTIFY` |  |
+| `LEFT` |  |
+| `RIGHT` |  |
+
+## WorkbookResultOrigin
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `IMPORTED` |  |
+| `LITERAL` |  |
+| `MISSING` |  |
+
+## WorkbookValueKind
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `BOOLEAN` |  |
+| `EMPTY` |  |
+| `ERROR` |  |
+| `NUMBER` |  |
+| `TEXT` |  |
+
+## WorkbookVertical
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `BOTTOM` |  |
+| `CENTER` |  |
+| `DISTRIBUTED` |  |
+| `JUSTIFY` |  |
+| `TOP` |  |
+
+## WorkbookVisibility
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `HIDDEN` |  |
+| `VERY_HIDDEN` |  |
+| `VISIBLE` |  |
+
 ## WorkspaceAutomationActionKind
 
 <!-- prettier-ignore -->
@@ -2639,12 +2792,29 @@ Product origin, without exposing accepted workflow inputs or private fingerprint
 | `server` |  |
 | `workspace` |  |
 
+## WorkspaceImportPlacementModeInput
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `Direct` |  |
+| `NewSubfolder` |  |
+
 ## WorkspaceImportSourceFormatInput
 
 <!-- prettier-ignore -->
 | Value | Description |
 | --- | --- |
 | `ObsidianZip` |  |
+| `OkfBundle` |  |
+
+## WorkspaceImportTargetModeInput
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `ExistingWorkspace` |  |
+| `NewWorkspace` |  |
 
 ## WorkspaceInitialContent
 

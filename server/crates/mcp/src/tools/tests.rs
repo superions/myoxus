@@ -20,6 +20,7 @@ fn p10_test_state() -> McpToolState {
     html_catalog: None,
     workspace_service: WorkspaceService::new(ws_store.clone()),
     workspace_settings_service: None,
+    workspace_overview_lifecycle: None,
     public_repository: None,
     public_delivery_enabled: false,
     document_publication_service: None,

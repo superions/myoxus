@@ -14,13 +14,18 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 // Mocks
 
 const useAppConfigMock = vi.fn();
+const revalidateQueryMock = vi.fn().mockResolvedValue(undefined);
 
 vi.mock("../settings/use-app-config", () => ({
   useAppConfig: () => useAppConfigMock(),
 }));
 
 vi.mock("../common", () => ({
-  useRevalidateServerConfig: () => vi.fn(),
+  useRevalidateServerConfig: () => vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock("../../use-mutation", () => ({
+  useMutateQueryResource: () => revalidateQueryMock,
 }));
 
 import enJson from "../../../../../../libs/i18n/src/resources/en.json";
@@ -86,8 +91,25 @@ vi.mock("../settings/sensitive", () => ({
 
 // Mock all sub-tab components to verify they render in the right tab
 vi.mock("./policy-tab", () => ({
-  PolicyTab: () => (
-    <div data-testid="policy-tab-content">PolicyTab Content</div>
+  PolicyTab: ({
+    onSaveGroup,
+    onSaveField,
+  }: {
+    onSaveGroup: (module: string) => Promise<void>;
+    onSaveField?: (field: string, value: unknown) => Promise<void>;
+  }) => (
+    <div data-testid="policy-tab-content">
+      PolicyTab Content
+      <button type="button" onClick={() => void onSaveGroup("git_sync")}>
+        Trigger Save Group
+      </button>
+      <button
+        type="button"
+        onClick={() => void onSaveField?.("git_sync/enabled", true)}
+      >
+        Trigger Save Field
+      </button>
+    </div>
   ),
 }));
 
@@ -142,12 +164,14 @@ describe("GitSyncPage", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/adminfrontend/git-sync");
     tMock.mockClear();
+    revalidateQueryMock.mockClear();
     useAppConfigMock.mockReset();
     useAppConfigMock.mockReturnValue({
       appConfig: MOCK_GIT_SYNC_CONFIG,
       patchedAppConfig: MOCK_GIT_SYNC_CONFIG,
       update: vi.fn(),
       saveGroup: vi.fn().mockResolvedValue(undefined),
+      saveField: vi.fn().mockResolvedValue(undefined),
       resetGroup: vi.fn(),
       isGroupDirty: vi.fn().mockReturnValue(false),
       isGroupSaving: vi.fn().mockReturnValue(false),
@@ -260,5 +284,27 @@ describe("GitSyncPage", () => {
     const loadingSummary = screen.getByTestId("git-sync-status-summary");
     expect(loadingSummary.textContent).toContain("Loading...");
     expect(loadingSummary.textContent).toContain("—");
+  });
+
+  test("revalidates cached Git Sync policy, profile, and status queries after saving policy changes", async () => {
+    renderWithProvider(<GitSyncPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Trigger Save Group" }));
+    await waitFor(() => expect(revalidateQueryMock).toHaveBeenCalledTimes(3));
+    expect(revalidateQueryMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "getGitSyncPoliciesQuery" }),
+      expect.any(Function),
+      { clearCachedData: true },
+    );
+    expect(revalidateQueryMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "getGitSyncProfileQuery" }),
+    );
+    expect(revalidateQueryMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "getGitSyncStatusQuery" }),
+    );
+
+    revalidateQueryMock.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Trigger Save Field" }));
+    await waitFor(() => expect(revalidateQueryMock).toHaveBeenCalledTimes(3));
   });
 });

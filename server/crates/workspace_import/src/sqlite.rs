@@ -40,6 +40,8 @@ struct LegacyDocumentMetadata {
   mode: String,
   #[serde(default, alias = "trash")]
   is_trashed: bool,
+  #[serde(default)]
+  system_doc_kind: Option<String>,
 }
 
 fn default_workspace_title() -> String {
@@ -200,15 +202,15 @@ pub(crate) fn decode_sqlite(
   let mut updates = match format {
     WorkspaceImportFormat::SqliteV1 => read_v1_updates(&connection)?,
     WorkspaceImportFormat::SqliteDocStorage => read_doc_storage_updates(&connection)?,
-    WorkspaceImportFormat::SnapshotZip | WorkspaceImportFormat::ObsidianZip => {
-      unreachable!("SQLite decoder received ZIP format")
+    WorkspaceImportFormat::SnapshotZip | WorkspaceImportFormat::ObsidianZip | WorkspaceImportFormat::OkfBundle => {
+      unreachable!("SQLite decoder received archive format")
     }
   };
   let metadata = match format {
     WorkspaceImportFormat::SqliteV1 => read_legacy_metadata(&connection, limits)?,
     WorkspaceImportFormat::SqliteDocStorage => read_doc_storage_metadata(&connection, &mut updates, limits)?,
-    WorkspaceImportFormat::SnapshotZip | WorkspaceImportFormat::ObsidianZip => {
-      unreachable!("SQLite decoder received ZIP format")
+    WorkspaceImportFormat::SnapshotZip | WorkspaceImportFormat::ObsidianZip | WorkspaceImportFormat::OkfBundle => {
+      unreachable!("SQLite decoder received archive format")
     }
   };
   if updates.len() > limits.max_documents {
@@ -241,6 +243,8 @@ pub(crate) fn decode_sqlite(
   }
   let mut block_count = 0_usize;
   let mut documents = Vec::with_capacity(updates.len());
+  let mut excluded_non_content_entries = 0_usize;
+  let mut diagnostics = Vec::new();
   for (source_id, document_updates) in updates {
     let source_bytes = document_updates
       .iter()
@@ -271,6 +275,33 @@ pub(crate) fn decode_sqlite(
         ));
       }
       continue;
+    }
+    // Inspect `meta.pages[].systemDocKind` explicitly so non-`content` system
+    // documents (`overview`, `database_row`, `template`, `guide`, `internal`)
+    // are never silently flattened into ordinary user content on SQLite import.
+    if let Some(kind) = metadata_by_id
+      .get(source_id.as_str())
+      .and_then(|meta| meta.system_doc_kind.as_deref())
+    {
+      match kind {
+        "content" => {}
+        "system" => {
+          return Err(diagnostic(
+            WorkspaceImportDiagnosticCode::MixWorkspaceImportDocumentInvalid,
+            "workspace page references a reserved system document kind",
+          ));
+        }
+        "overview" | "database_row" | "template" | "guide" | "internal" => {
+          excluded_non_content_entries += 1;
+          continue;
+        }
+        _ => {
+          return Err(diagnostic(
+            WorkspaceImportDiagnosticCode::MixWorkspaceImportDocumentInvalid,
+            "workspace SQLite metadata declares an unsupported systemDocKind",
+          ));
+        }
+      }
     }
     let source_id = if source_id.is_empty() {
       "workspace-root".to_string()
@@ -338,6 +369,14 @@ pub(crate) fn decode_sqlite(
   });
   let assets = read_assets(&connection, format, limits)?;
   validate_asset_references(&documents, &assets)?;
+  if excluded_non_content_entries > 0 {
+    diagnostics.push(WorkspaceImportDiagnostic::informational(
+      WorkspaceImportDiagnosticCode::MixWorkspaceImportVaultEntriesExcluded,
+      format!(
+        "{excluded_non_content_entries} non-content system documents declared via meta.pages[].systemDocKind were excluded from SQLite import"
+      ),
+    ));
+  }
   Ok(DecodedWorkspace {
     format,
     workspace_tags: metadata
@@ -350,8 +389,12 @@ pub(crate) fn decode_sqlite(
     documents,
     assets,
     directories: Vec::new(),
-    omitted_counts: DecodedOmittedObjectCounts::default(),
-    diagnostics: Vec::new(),
+    unwrapped_root_dir: None,
+    omitted_counts: DecodedOmittedObjectCounts {
+      excluded_entries: excluded_non_content_entries,
+      ..DecodedOmittedObjectCounts::default()
+    },
+    diagnostics,
   })
 }
 
@@ -454,6 +497,7 @@ fn read_doc_storage_metadata(
           order: format!("{:020}", page.order),
           mode: default_document_mode(),
           is_trashed: page.is_trashed,
+          system_doc_kind: page.system_doc_kind,
         })
       })
       .collect::<Result<Vec<_>, WorkspaceImportDiagnostic>>()?,
