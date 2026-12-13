@@ -2,6 +2,7 @@
 //! Workspace Task SQL read boundary. Only a bounded page is materialized.
 
 use super::*;
+use myoxus_domain::timezone::IanaZone;
 
 const PROJECTS: &str = r#"
   SELECT d.id, d.workspace_id, d.title, d.deleted_at
@@ -975,9 +976,7 @@ impl PgDatabaseRepository {
       if let Some(due) = value.get("due").filter(|due| !due.is_null()) {
         let valid = serde_json::from_value::<DatabaseDateTimeValue>(due.clone())
           .ok()
-          .is_some_and(|due| {
-            due.time_zone.parse::<chrono_tz::Tz>().is_ok() && due.end.is_none_or(|end| end >= due.start)
-          });
+          .is_some_and(|due| due.time_zone.parse::<IanaZone>().is_ok() && due.end.is_none_or(|end| end >= due.start));
         if !valid {
           value["due"] = Value::Null;
         }
@@ -1211,9 +1210,7 @@ impl PgDatabaseRepository {
         if let Some(due) = value.get("due").filter(|due| !due.is_null())
           && !serde_json::from_value::<DatabaseDateTimeValue>(due.clone())
             .ok()
-            .is_some_and(|due| {
-              due.time_zone.parse::<chrono_tz::Tz>().is_ok() && due.end.is_none_or(|end| end >= due.start)
-            })
+            .is_some_and(|due| due.time_zone.parse::<IanaZone>().is_ok() && due.end.is_none_or(|end| end >= due.start))
         {
           value["due"] = Value::Null;
         }

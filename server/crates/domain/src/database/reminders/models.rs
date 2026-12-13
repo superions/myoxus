@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Native reminder values and timezone-safe schedule semantics.
 use crate::database::*;
+use crate::timezone::IanaZone;
 
 /// Derive the established UTC trigger without changing all-day semantics:
 /// date-only reminders use 09:00 in the Cell's IANA timezone, timed values
@@ -15,7 +16,7 @@ pub fn database_row_reminder_trigger_at(
   let baseline = if value.all_day {
     let zone = value
       .time_zone
-      .parse::<chrono_tz::Tz>()
+      .parse::<IanaZone>()
       .map_err(|_| "database reminder timezone is invalid")?;
     database_row_reminder_all_day_baseline(value.start.with_timezone(&zone).date_naive(), zone)?
   } else {
@@ -26,10 +27,7 @@ pub fn database_row_reminder_trigger_at(
     .ok_or("database reminder trigger is out of range")
 }
 
-pub fn database_row_reminder_all_day_baseline(
-  date: NaiveDate,
-  zone: chrono_tz::Tz,
-) -> Result<DateTime<Utc>, &'static str> {
+pub fn database_row_reminder_all_day_baseline(date: NaiveDate, zone: IanaZone) -> Result<DateTime<Utc>, &'static str> {
   use chrono::TimeZone;
   let local = date.and_time(chrono::NaiveTime::from_hms_opt(9, 0, 0).expect("09:00 is a valid wall time"));
   match zone.from_local_datetime(&local) {

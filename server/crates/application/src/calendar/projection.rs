@@ -3,6 +3,7 @@
 //! writes remain in native event transactions, never the workflow engine.
 
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use myoxus_domain::timezone::IanaZone;
 use myoxus_domain::{
   entities::{CalendarEvent, CalendarEventInstance},
   scheduling::{calendar::*, *},
@@ -91,7 +92,7 @@ fn next_original_matching(
         .checked_add_signed(Duration::microseconds(1))
         .ok_or(CalculationError::DateOutOfRange)?,
       timing.ends_before,
-      if *all_day { chrono_tz::UTC } else { zone.timezone() },
+      if *all_day { IanaZone::UTC } else { zone.timezone() },
       CalculationBudget::default(),
       &accept,
     ),
@@ -287,7 +288,7 @@ pub fn occurrences(
       lower,
       to,
       &[],
-      if *all_day { chrono_tz::UTC } else { zone.timezone() },
+      if *all_day { IanaZone::UTC } else { zone.timezone() },
       CalculationBudget::default(),
     )?
     .into_iter()
@@ -592,11 +593,7 @@ pub fn export_projection(
   all_day: bool,
   timing: &CalendarTiming,
 ) -> Result<CalendarExportProjection, CalculationError> {
-  let zone = if all_day {
-    chrono_tz::UTC
-  } else {
-    timing.zone.timezone()
-  };
+  let zone = if all_day { IanaZone::UTC } else { timing.zone.timezone() };
   let (base, start) = match timing.rule.as_ref().ok_or(CalculationError::UnsupportedRule)? {
     CalendarTimingRule::Fixed { rule } => (
       crate::scheduling::rrule::project_native_rrule(rule)?,

@@ -67,6 +67,16 @@ count_matches() {
     | sort \
     | sed 's/^/- /'
   echo
+  echo "## Server Cargo audit"
+  echo
+  if ! jq -er '
+      "- Blocked: \(.blocked | length), monitored: \(.monitored | length), retired: \(.retired | length)",
+      (.blocked[] | "- BLOCK \(.id // .category) \(.package)@\(.version) — \(.error)"),
+      (.monitored[] | "- Review \(.id) \(.package)@\(.version) before \(.expires) UTC (\(.owner))")
+    ' "$REPORT_DIR/server-cargo-policy.json"; then
+    echo "- Audit unavailable, see scanner diagnostics."
+  fi
+  echo
   echo "## Provenance Counters"
   echo
   printf -- "- release-blocking markers: "

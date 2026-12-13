@@ -37,7 +37,7 @@ yrs = { workspace = true }
 # Native, pinned LaTeX math conversion; never expand author macros or run a TeX process.
 mitex          = "=0.2.4"
 mitex-parser   = "=0.2.4"
-mitex-spec-gen = { version = "=0.2.4", features = ["prebuilt"] }
+mitex-spec-gen = "=0.2.4"
 
 # Typst PDF rendering. The "fonts" feature on typst-assets embeds the
 # upstream baseline (Linux Libertine, NewCM, DejaVu Mono) so the

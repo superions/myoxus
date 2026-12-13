@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! One calculator for native preview and admission. Imported UTC rules are explicit in `rrule`.
 
-use chrono::{
-  DateTime, Datelike, Days, Duration, LocalResult, Months, NaiveDate, NaiveDateTime, SubsecRound, TimeZone, Utc,
-};
-use chrono_tz::{GapInfo, Tz};
+use chrono::{DateTime, Datelike, Days, LocalResult, Months, NaiveDate, NaiveDateTime, SubsecRound, TimeZone, Utc};
 use myoxus_domain::scheduling::{
   AdmissionZone, CalculationBudget, CalculationError, MonthDay, Occurrence, RecurrenceRule, RecurrenceSelector,
   RelativeInterval, RelativeUnit, ScheduleValue,
 };
+use myoxus_domain::timezone::IanaZone;
 
 use super::ScanBudget;
 
@@ -113,7 +111,7 @@ pub fn date_exclusions(
   budget: CalculationBudget,
 ) -> Result<Vec<DateTime<Utc>>, CalculationError> {
   rule.validate()?;
-  if !matches!(rule.start, ScheduleValue::Date(_)) || rule.zone.timezone() == chrono_tz::UTC {
+  if !matches!(rule.start, ScheduleValue::Date(_)) || rule.zone.timezone() == IanaZone::UTC {
     return Ok(vec![]);
   }
   let mut budget = ScanBudget::new(budget)?;
@@ -218,7 +216,7 @@ fn last_day(date: NaiveDate) -> Result<u32, CalculationError> {
   Err(CalculationError::DateOutOfRange)
 }
 
-fn earlier(local: NaiveDateTime, zone: Tz) -> Option<DateTime<Utc>> {
+fn earlier(local: NaiveDateTime, zone: IanaZone) -> Option<DateTime<Utc>> {
   match zone.from_local_datetime(&local) {
     LocalResult::Single(value) => Some(value.with_timezone(&Utc)),
     LocalResult::Ambiguous(first, second) => Some(first.min(second).with_timezone(&Utc)),
@@ -226,15 +224,15 @@ fn earlier(local: NaiveDateTime, zone: Tz) -> Option<DateTime<Utc>> {
   }
 }
 
-pub(crate) fn fixed_occurrence(nominal: ScheduleValue, zone: Tz) -> Result<Option<Occurrence>, CalculationError> {
+pub(crate) fn fixed_occurrence(nominal: ScheduleValue, zone: IanaZone) -> Result<Option<Occurrence>, CalculationError> {
   let local = nominal.local_datetime();
   let due_at = match earlier(local, zone) {
     Some(instant) => Some(instant),
     None if matches!(nominal, ScheduleValue::Date(_)) => {
       // A date does not prescribe midnight. Use the first valid instant of that
       // date; only a whole missing civil date is skipped (e.g. Pacific/Apia).
-      GapInfo::new(&local, &zone)
-        .and_then(|gap| gap.end)
+      zone
+        .gap_end(local)
         .filter(|end| end.date_naive() == nominal.date())
         .map(|end| end.with_timezone(&Utc))
     }
@@ -267,10 +265,7 @@ pub fn relative_after(
   let due_at = if let Some(instant) = earlier(local, timezone) {
     instant
   } else {
-    let gap = GapInfo::new(&local, &timezone).ok_or(CalculationError::DateOutOfRange)?;
-    let (begin, _) = gap.begin.ok_or(CalculationError::DateOutOfRange)?;
-    let end = gap.end.ok_or(CalculationError::DateOutOfRange)?;
-    let width: Duration = end.naive_local() - begin;
+    let width = timezone.gap_width(local).ok_or(CalculationError::DateOutOfRange)?;
     let shifted = local
       .checked_add_signed(width)
       .ok_or(CalculationError::DateOutOfRange)?;
@@ -289,6 +284,7 @@ pub fn relative_after(
 #[cfg(test)]
 mod tests {
   use super::*;
+  use chrono::Duration;
   use std::num::NonZeroU32;
 
   fn date(value: &str) -> ScheduleValue {

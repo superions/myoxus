@@ -98,15 +98,13 @@ fn date_time_field_config() -> serde_json::Value {
 async fn personal_reminders_are_idempotent_private_and_claimed_once() {
   use futures_util::FutureExt;
   let pool = setup_pool().await;
-  let repo = PgDatabaseRepository::new(
-    pool.clone(),
-    std::sync::Arc::new(
-      myoxus_infrastructure::database_templates::load_database_template_catalog(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/databases"),
-      )
-      .expect("database catalog fixture"),
-    ),
+  let templates = std::sync::Arc::new(
+    myoxus_infrastructure::database_templates::load_database_template_catalog(
+      &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/databases"),
+    )
+    .expect("database catalog fixture"),
   );
+  let repo = std::sync::Arc::new(PgDatabaseRepository::new(pool.clone(), templates.clone()));
   let owner_id = Uuid::new_v4();
   let second_user_id = Uuid::new_v4();
   let workspace_id = Uuid::new_v4();
@@ -391,39 +389,53 @@ async fn personal_reminders_are_idempotent_private_and_claimed_once() {
     "hard Database deletion must cascade the personal Reminder"
   );
 
-  let first_claimer = PgDatabaseRepository::new(
-    pool.clone(),
-    std::sync::Arc::new(
-      myoxus_infrastructure::database_templates::load_database_template_catalog(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/databases"),
-      )
-      .expect("database catalog fixture"),
-    ),
-  );
-  let second_claimer = PgDatabaseRepository::new(
-    pool.clone(),
-    std::sync::Arc::new(
-      myoxus_infrastructure::database_templates::load_database_template_catalog(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/databases"),
-      )
-      .expect("database catalog fixture"),
-    ),
-  );
+  // The scheduler reads the due revision on the main pool. Open the source
+  // reader lazily so the competing dispatcher commits between that read and
+  // preparation, without sleeps or changes to the production scheduler.
   let now = Utc::now();
-  let first_claimer=reminder_scheduler(&pool,std::sync::Arc::new(first_claimer));
-  let second_claimer=reminder_scheduler(&pool,std::sync::Arc::new(second_claimer));
-  let (left, right) = tokio::join!(
-    first_claimer.dispatch_due(now,10),
-    second_claimer.dispatch_due(now,10),
+  let winner = std::sync::Arc::new(reminder_scheduler(&pool, repo.clone()));
+  let source_pool = sqlx::postgres::PgPoolOptions::new()
+    .max_connections(1)
+    .after_connect(move |_, _| {
+      let winner = winner.clone();
+      Box::pin(async move {
+        winner.dispatch_due(now, 10).await.expect("competing admission");
+        Ok(())
+      })
+    })
+    .connect_lazy_with((*pool.connect_options()).clone());
+  let contender = reminder_scheduler(
+    &pool,
+    std::sync::Arc::new(PgDatabaseRepository::new(source_pool.clone(), templates)),
   );
-  let _=(left.expect("first shared admission"),right.expect("second shared admission"));
+  let outcome = contender.dispatch_due(now, 10).await.expect("stale admission");
+  source_pool.close().await;
+  assert_eq!(outcome.blocked, 0, "a completed admission must not block a stale contender");
   let accepted:(i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM scheduling_occurrences o JOIN database_row_reminders r ON r.id=o.schedule_id WHERE r.row_id=$1),(SELECT count(*) FROM outbox_events e JOIN database_row_reminders r ON r.id::text=e.aggregate_id WHERE r.row_id=$1 AND e.event_type='database_reminder_due')")
     .bind(row_id).fetch_one(&pool).await.expect("durable native slots and handoffs");
   assert_eq!(accepted,(2,2),"concurrent dispatch must commit exactly one slot/outbox per due reminder");
-  first_claimer.dispatch_due(now+Duration::seconds(31),10).await.expect("restart/ACK-loss replay");
-  let pending:i64=sqlx::query_scalar("SELECT count(*) FROM outbox_events e JOIN database_row_reminders r ON r.id::text=e.aggregate_id WHERE r.row_id=$1 AND e.event_type='database_reminder_due' AND e.processed_at IS NULL")
-    .bind(row_id).fetch_one(&pool).await.expect("handoffs survive before enqueue ACK");
-  assert_eq!(pending,2,"admission replay retains the two original handoffs without a claim expiry sweep");
+  reminder_scheduler(&pool, repo.clone()).dispatch_due(now + Duration::seconds(31), 10).await.expect("restart/ACK-loss replay");
+  let queued: Vec<myoxus_application::database::DatabaseRowReminderDispatchEnvelope> =
+    sqlx::query_scalar::<_, serde_json::Value>(
+      "SELECT e.payload->'dispatch' FROM outbox_events e
+       JOIN database_row_reminders r ON r.id::text=e.aggregate_id
+       WHERE r.row_id=$1 AND e.event_type='database_reminder_due' AND e.processed_at IS NULL",
+    )
+    .bind(row_id)
+    .fetch_all(&pool)
+    .await
+    .expect("handoffs survive before enqueue ACK")
+    .into_iter()
+    .map(|payload| serde_json::from_value(payload).expect("native delivery envelope"))
+    .collect();
+  assert_eq!(queued.len(), 2, "admission replay retains the two original handoffs");
+  for envelope in &queued {
+    assert!(
+      repo.get_database_row_reminder_dispatch(envelope.reminder_id, envelope.schedule_revision, envelope.trigger_at, envelope.user_id)
+        .await.expect("winning admission").is_some(),
+      "a losing dispatcher must leave the winning handoff deliverable"
+    );
+  }
 
   // A new explicit request after enqueue is separate native work. Keep the
   // existing pending-row cancellation journey below, without resurrecting the
@@ -466,11 +478,12 @@ async fn personal_reminders_are_idempotent_private_and_claimed_once() {
   assert_eq!(live_count, 0);
   assert_eq!(cancelled_count, 2, "Row deletion cancels every user's live reminder");
 
-  let queued:Vec<serde_json::Value>=sqlx::query_scalar("SELECT e.payload->'dispatch' FROM outbox_events e JOIN database_row_reminders r ON r.id::text=e.aggregate_id WHERE r.row_id=$1 AND e.event_type='database_reminder_due'")
-    .bind(row_id).fetch_all(&pool).await.expect("accepted queued envelopes");
-  for payload in queued{
-    let envelope:myoxus_application::database::DatabaseRowReminderDispatchEnvelope=serde_json::from_value(payload).expect("native delivery envelope");
-    assert!(repo.get_database_row_reminder_dispatch(envelope.reminder_id,envelope.schedule_revision,envelope.trigger_at,envelope.user_id).await.expect("queued deletion fence").is_none(),"an accepted but unstarted notification cannot expose a deleted row");
+  for envelope in queued {
+    assert!(
+      repo.get_database_row_reminder_dispatch(envelope.reminder_id, envelope.schedule_revision, envelope.trigger_at, envelope.user_id)
+        .await.expect("queued deletion fence").is_none(),
+      "an accepted but unstarted notification cannot expose a deleted row"
+    );
   }
   }).catch_unwind().await;
 

@@ -10,8 +10,9 @@ import { resolveDesktopUpdater } from "../../src/main/updater/desktop-updater-po
 import {
   findUpdateManifestAsset,
   FORGEJO_RELEASE_FEED,
+  GITHUB_RELEASE_FEED,
   parseUpdateManifest,
-  selectForgejoRelease,
+  selectDesktopRelease,
   UpdateContractError,
 } from "../../src/main/updater/update-manifest";
 
@@ -100,10 +101,10 @@ describe("Forgejo desktop release selection", () => {
       ],
     ]) {
       expect(
-        selectForgejoRelease(JSON.stringify(ordered), "stable").tag_name,
+        selectDesktopRelease(JSON.stringify(ordered), "stable").tag_name,
       ).toBe("desktop-v0.42.0");
       expect(
-        selectForgejoRelease(JSON.stringify(ordered), "beta").tag_name,
+        selectDesktopRelease(JSON.stringify(ordered), "beta").tag_name,
       ).toBe("desktop-v0.43.0-beta.1");
     }
   });
@@ -124,7 +125,7 @@ describe("Forgejo desktop release selection", () => {
     } as const;
 
     expect(
-      selectForgejoRelease(
+      selectDesktopRelease(
         JSON.stringify([desktop, linux]),
         "stable",
         new URL(FORGEJO_RELEASE_FEED),
@@ -132,7 +133,7 @@ describe("Forgejo desktop release selection", () => {
       ).tag_name,
     ).toBe("linux-client-v0.42.0");
     expect(
-      selectForgejoRelease(JSON.stringify([linux, desktop]), "stable").tag_name,
+      selectDesktopRelease(JSON.stringify([linux, desktop]), "stable").tag_name,
     ).toBe("desktop-v0.42.0");
   });
 
@@ -152,7 +153,7 @@ describe("Forgejo desktop release selection", () => {
     } as const;
 
     expect(
-      selectForgejoRelease(
+      selectDesktopRelease(
         JSON.stringify([desktop, windows]),
         "stable",
         new URL(FORGEJO_RELEASE_FEED),
@@ -160,7 +161,7 @@ describe("Forgejo desktop release selection", () => {
       ).tag_name,
     ).toBe("windows-client-v0.42.0");
     expect(
-      selectForgejoRelease(JSON.stringify([windows, desktop]), "stable")
+      selectDesktopRelease(JSON.stringify([windows, desktop]), "stable")
         .tag_name,
     ).toBe("desktop-v0.42.0");
   });
@@ -181,7 +182,7 @@ describe("Forgejo desktop release selection", () => {
         [macos, desktop],
       ]) {
         expect(
-          selectForgejoRelease(
+          selectDesktopRelease(
             JSON.stringify(rows),
             "stable",
             new URL(FORGEJO_RELEASE_FEED),
@@ -195,7 +196,7 @@ describe("Forgejo desktop release selection", () => {
       { platform: "win32", arch: "x64", backend: "nsis" },
     ] as const) {
       expect(
-        selectForgejoRelease(
+        selectDesktopRelease(
           JSON.stringify([macos, desktop]),
           "stable",
           new URL(FORGEJO_RELEASE_FEED),
@@ -208,14 +209,14 @@ describe("Forgejo desktop release selection", () => {
   it("rejects ambiguous versions and malformed Forgejo payloads", () => {
     expectContractError(
       () =>
-        selectForgejoRelease(
+        selectDesktopRelease(
           JSON.stringify([release("0.42.0"), release("0.42.0")]),
           "stable",
         ),
       "ERR_UPDATE_RELEASE_AMBIGUOUS",
     );
     expectContractError(
-      () => selectForgejoRelease(JSON.stringify({ releases: [] }), "stable"),
+      () => selectDesktopRelease(JSON.stringify({ releases: [] }), "stable"),
       "ERR_UPDATE_FEED_CONTRACT",
     );
   });
@@ -227,7 +228,7 @@ describe("Forgejo desktop release selection", () => {
     );
     expectContractError(
       () =>
-        selectForgejoRelease(
+        selectDesktopRelease(
           JSON.stringify([candidate]),
           "stable",
           new URL(
@@ -238,7 +239,7 @@ describe("Forgejo desktop release selection", () => {
     );
     expectContractError(
       () =>
-        selectForgejoRelease(
+        selectDesktopRelease(
           JSON.stringify([candidate]),
           "stable",
           new URL(`${FORGEJO_RELEASE_FEED}&channel=stable`),
@@ -382,7 +383,7 @@ describe("latest.yml contract", () => {
         files: [...files, { name: "latest.yml" }, { name }],
       });
       expectContractError(
-        () => selectForgejoRelease(JSON.stringify([poisoned]), "stable"),
+        () => selectDesktopRelease(JSON.stringify([poisoned]), "stable"),
         "ERR_UPDATE_ASSET_CONTRACT",
       );
     }
@@ -452,7 +453,7 @@ describe("public updater backend selection", () => {
   );
 });
 
-describe("complete paginated Forgejo inventory", () => {
+describe("complete paginated release inventory", () => {
   it("selects the highest release on a later page before requesting its manifest", async () => {
     const { MyoxusUpdateProvider } =
       await import("../../src/main/updater/myoxus-update-provider");
@@ -502,5 +503,115 @@ describe("complete paginated Forgejo inventory", () => {
       .mockResolvedValueOnce("invalid");
     await expect(provider.getLatestVersion()).rejects.toThrow();
     expect(request).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("public GitHub desktop copies", () => {
+  const target = { platform: "win32", arch: "x64", backend: "nsis" } as const;
+  const version = "0.99.0";
+  const tag = `windows-client-v${version}`;
+  const name = `myoxus-${version}-stable-windows-x64.exe`;
+  const copied = manifest(version, [{ name: assetUrl(tag, name) }]);
+  const feed = new URL(GITHUB_RELEASE_FEED);
+  const github = release(version, {
+    tag,
+    files: [{ name }, { name: "latest.yml", size: Buffer.byteLength(copied) }],
+  });
+  for (const asset of github.assets) {
+    asset.browser_download_url = `https://github.com/superions/myoxus/releases/download/${tag}/${asset.name}`;
+  }
+
+  it("uses only the selected public release after anonymous pagination and verifies the unchanged manifest", async () => {
+    const { MyoxusUpdateProvider } =
+      await import("../../src/main/updater/myoxus-update-provider");
+    const onBeforeRequest = vi.fn();
+    const updater = { netSession: { webRequest: { onBeforeRequest } } };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(
+        JSON.stringify(
+          Array.from({ length: 50 }, () => release("4.1.0", { tag: "v4.1.0" })),
+        ),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          release("1.0.0", { draft: true }),
+          release("2.0.0-beta.1"),
+          release("3.0.0", { tag: "linux-client-v3.0.0" }),
+          github,
+        ]),
+      )
+      .mockResolvedValueOnce(copied);
+    const provider = new MyoxusUpdateProvider(
+      MyoxusUpdateProvider.configFeed({
+        channel: "stable",
+        target,
+        feedUrl: feed.href,
+      }),
+      updater as unknown as AppUpdater,
+      { executor: { request } } as never,
+    );
+    provider.setRequestHeaders({
+      "x-user-staging-id": "private",
+      authorization: "private",
+    });
+    const result = await provider.getLatestVersion();
+    expect(request.mock.calls.map(([options]) => options.path)).toEqual([
+      "/repos/superions/myoxus/releases?page=1&per_page=50",
+      "/repos/superions/myoxus/releases?page=2&per_page=50",
+      new URL(github.assets[1].browser_download_url).pathname,
+    ]);
+    expect(JSON.stringify(request.mock.calls)).not.toContain("private");
+    const file = provider.resolveFiles(result)[0];
+    expect(file.url.href).toBe(github.assets[0].browser_download_url);
+    expect(file.info).toMatchObject({ sha512, size: 1024 });
+    const guard = onBeforeRequest.mock.calls[0][0];
+    for (const [url, cancel] of [
+      [file.url.href, false],
+      [
+        "https://release-assets.githubusercontent.com/github-production-release-asset/1339606307/abc?sig=test",
+        false,
+      ],
+      [
+        "https://release-assets.githubusercontent.com/github-production-release-asset/77/abc?sig=test",
+        true,
+      ],
+      [assetUrl(tag, name), true],
+      [file.url.href + "?other", true],
+    ]) {
+      const decision = vi.fn();
+      guard({ url }, decision);
+      expect(decision).toHaveBeenCalledWith({ cancel });
+    }
+    request
+      .mockResolvedValueOnce(JSON.stringify([github]))
+      .mockResolvedValueOnce(copied + " ");
+    await expect(provider.getLatestVersion()).rejects.toThrow(/size or digest/);
+  });
+
+  it("accepts plain names and rejects mismatched source, destination and size", () => {
+    const parse = (payload: string, candidate = github) =>
+      parseUpdateManifest(payload, candidate, "stable", target, feed);
+    expect(parse(manifest(version, [{ name }])).files).toEqual(
+      parse(copied).files,
+    );
+    for (const url of [
+      assetUrl("desktop-v" + version, name),
+      assetUrl(tag, name).replace("/myoxus/packages/", "/other/packages/"),
+      assetUrl(tag, name) + "?download=1",
+      assetUrl(tag, name).replace("https:", "http:"),
+      assetUrl(tag, name).replace(name, "../" + name),
+      github.assets[0].browser_download_url,
+    ])
+      expect(() => parse(manifest(version, [{ name: url }]))).toThrow(
+        UpdateContractError,
+      );
+    expect(() => parse(manifest(version, [{ name, size: 1025 }]))).toThrow(
+      UpdateContractError,
+    );
+    const foreign = structuredClone(github);
+    foreign.assets[0].browser_download_url =
+      foreign.assets[0].browser_download_url.replace("superions", "other");
+    expect(() => parse(copied, foreign)).toThrow(UpdateContractError);
   });
 });

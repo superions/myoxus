@@ -14,6 +14,11 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use image::ImageFormat;
 use myoxus_mermaid_render::{MermaidPreviewTheme, MermanSvgRenderer};
+use skrifa::{
+  FontRef, MetadataProvider,
+  instance::{LocationRef, Size},
+  raw::TableProvider,
+};
 use thiserror::Error;
 use tiny_skia::Pixmap;
 use usvg::fontdb::{Database, Family, Query, Stretch, Style, Weight};
@@ -230,17 +235,24 @@ impl PreparedPreviewContext {
     self
       .fontdb
       .with_face_data(id, |bytes, index| {
-        let Ok(face) = ttf_parser::Face::parse(bytes, index) else {
+        let Ok(face) = FontRef::from_index(bytes, index) else {
           return f32::INFINITY;
         };
-        let units = f32::from(face.units_per_em());
+        let Ok(head) = face.head() else {
+          return f32::INFINITY;
+        };
+        if !(16..=16384).contains(&head.units_per_em()) || face.hmtx().is_err() {
+          return f32::INFINITY;
+        }
+        let units = f32::from(head.units_per_em());
+        let charmap = face.charmap();
+        let metrics = face.glyph_metrics(Size::unscaled(), LocationRef::default());
         text
           .chars()
           .map(|character| {
-            face
-              .glyph_index(character)
-              .and_then(|glyph| face.glyph_hor_advance(glyph))
-              .map(f32::from)
+            charmap
+              .map(character)
+              .and_then(|glyph| metrics.advance_width(glyph))
               .unwrap_or(units * 0.6)
           })
           .sum::<f32>()

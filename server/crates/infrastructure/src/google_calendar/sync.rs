@@ -34,6 +34,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use myoxus_domain::timezone::IanaZone;
 use tracing::{debug, error, info, instrument, trace, warn};
 use uuid::Uuid;
 
@@ -100,7 +101,7 @@ fn recurrence_source(lines: &[String], default_zone: &str) -> (Option<String>, V
             local.and_utc()
           } else {
             zone
-              .parse::<chrono_tz::Tz>()
+              .parse::<IanaZone>()
               .ok()?
               .from_local_datetime(&local)
               .earliest()?

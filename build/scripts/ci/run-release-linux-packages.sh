@@ -20,7 +20,7 @@ unset GH_TOKEN GITHUB_TOKEN GITLAB_TOKEN KEYGEN_TOKEN BITBUCKET_TOKEN BT_TOKEN
 
 cd "$REPO_ROOT"
 
-bash build/scripts/ci/verify-runner-toolchain.sh --node
+. build/scripts/ci/verify-posix-electron-toolchain.sh
 bash build/scripts/ci/prepare-artifact-dir.sh "$RELEASE_DIR"
 
 unset ELECTRON_SKIP_BINARY_DOWNLOAD

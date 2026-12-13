@@ -11,6 +11,7 @@
 use std::sync::Arc;
 
 use chrono::Utc;
+use myoxus_domain::timezone::IanaZone;
 use uuid::Uuid;
 
 use myoxus_application::auth::{AuthError, AuthUser, InMemoryAuthStore};
@@ -418,7 +419,7 @@ async fn inv_calendar_lifecycle_preserves_base_echoes_and_intentional_pauses() {
   .execute(&pool)
   .await
   .unwrap();
-  let zone = chrono_tz::Europe::Berlin;
+  let zone = "Europe/Berlin".parse::<IanaZone>().unwrap();
   let today = Utc::now().with_timezone(&zone).date_naive();
   let civil = |date: chrono::NaiveDate| date.and_hms_opt(9, 0, 0).unwrap();
   let instant = |date: chrono::NaiveDate| {
@@ -713,7 +714,7 @@ async fn inv_calendar_lifecycle_preserves_base_echoes_and_intentional_pauses() {
   );
   let behind = chrono::Timelike::hour(&Utc::now()) < 12;
   let date_zone = if behind { "Etc/GMT+12" } else { "Pacific/Kiritimati" }
-    .parse::<chrono_tz::Tz>()
+    .parse::<IanaZone>()
     .unwrap();
   let date = Utc::now().with_timezone(&date_zone).date_naive() + Duration::days(if behind { 1 } else { 0 });
   let mut date_input = base_input(ws);

@@ -5,9 +5,9 @@
 
 use std::str::FromStr;
 
-use chrono::{DateTime, Duration, LocalResult, TimeZone, Utc};
-use chrono_tz::{OffsetComponents, Tz};
+use chrono::{DateTime, Duration, LocalResult, Offset, TimeZone, Utc};
 use cron::Schedule;
+use myoxus_domain::timezone::IanaZone;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -23,7 +23,7 @@ pub const ON_TIME_GRACE: Duration = Duration::seconds(90);
 pub struct CronSchedule {
   canonical_expression: String,
   timezone_name: String,
-  timezone: Tz,
+  timezone: IanaZone,
   schedule: Schedule,
 }
 
@@ -69,7 +69,8 @@ impl CronSchedule {
       return Err(CronScheduleError::FieldCount);
     }
     let timezone_name = timezone.trim().to_string();
-    let timezone = Tz::from_str(&timezone_name).map_err(|_| CronScheduleError::Timezone(timezone_name.clone()))?;
+    let timezone =
+      IanaZone::from_str(&timezone_name).map_err(|_| CronScheduleError::Timezone(timezone_name.clone()))?;
     // The Cron parser expects seconds as its first field. Product input deliberately
     // remains the conventional five-field form.
     let schedule = Schedule::from_str(&format!("0 {canonical_expression}"))
@@ -128,10 +129,7 @@ impl CronSchedule {
           occurrences.push(CronOccurrence {
             scheduled_at_utc,
             local_date_time: occurrence.format("%Y-%m-%dT%H:%M:%S").to_string(),
-            utc_offset_seconds: i32::try_from(
-              occurrence.offset().base_utc_offset().num_seconds() + occurrence.offset().dst_offset().num_seconds(),
-            )
-            .expect("IANA UTC offsets fit in i32 seconds"),
+            utc_offset_seconds: occurrence.offset().fix().local_minus_utc(),
           });
         }
       }

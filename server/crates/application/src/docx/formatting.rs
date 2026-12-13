@@ -2,6 +2,10 @@
 //! Native presentation projected into ordinary, editable Word formatting.
 
 use super::*;
+use skrifa::{
+  MetadataProvider,
+  instance::{LocationRef, Size},
+};
 use wordcraft_doc::props::{Align, LineSpacing};
 
 /// Reuse the already captured native snapshot for properties absent from the
@@ -257,19 +261,21 @@ impl Encoder {
       .assets
       .iter()
       .find(|font| font.name == self.fonts.body && font.bold == bold && !font.italic)
-      .and_then(|font| ttf_parser::Face::parse(&font.data, 0).ok())
+      .and_then(|font| checked_face(&font.data).ok())
       .and_then(|face| {
+        let charmap = face.charmap();
+        let metrics = face.glyph_metrics(Size::unscaled(), LocationRef::default());
         let bounds = text
           .lines()
           .next()
           .unwrap_or_default()
           .chars()
-          .filter_map(|c| face.glyph_index(c).and_then(|g| face.glyph_bounding_box(g)))
-          .fold(None::<(i16, i16)>, |bounds, r| {
-            let (lo, hi) = bounds.unwrap_or((r.y_min, r.y_max));
-            Some((lo.min(r.y_min), hi.max(r.y_max)))
-          })?;
-        Some((f32::from(bounds.0) + f32::from(bounds.1)) / 2.0 / f32::from(face.units_per_em()) * text_size)
+          .filter_map(|c| metrics.bounds(charmap.map(c)?))
+          // Skrifa returns a zero box for spaces and other empty glyphs.
+          .filter(|r| r.y_min < r.y_max)
+          .map(|r| (r.y_min, r.y_max))
+          .reduce(|(lo, hi), (min, max)| (lo.min(min), hi.max(max)))?;
+        Some((bounds.0 + bounds.1) / 2.0 / f32::from(face.head().ok()?.units_per_em()) * text_size)
       })
       .unwrap_or(text_size * 0.35);
     let icon_center = size * (1.0 - (asset.ink_bounds[1] + asset.ink_bounds[3]) / 192.0);

@@ -10,6 +10,9 @@ import { z } from "zod";
 export const FORGEJO_RELEASE_FEED =
   "https://git.blume29.de/api/v1/repos/myoxus/packages/releases?page=1&limit=50";
 
+export const GITHUB_RELEASE_FEED =
+  "https://api.github.com/repos/superions/myoxus/releases?page=1&per_page=50";
+
 export type DesktopReleaseChannel = "beta" | "internal" | "stable";
 export type DesktopUpdateTarget =
   | { platform: "darwin"; arch: "arm64" | "x64"; backend: "macos" }
@@ -24,19 +27,26 @@ const releaseAssetSchema = z.object({
   name: z.string().min(1),
   browser_download_url: z.string().url(),
   size: z.number().int().nonnegative(),
+  digest: z.string().nullish(),
 });
 
-const forgejoReleaseSchema = z.object({
+const releaseSchema = z.object({
   tag_name: z.string().min(1),
-  name: z.string(),
-  body: z.string(),
+  name: z
+    .string()
+    .nullable()
+    .transform((value) => value ?? ""),
+  body: z
+    .string()
+    .nullable()
+    .transform((value) => value ?? ""),
   draft: z.boolean(),
   prerelease: z.boolean(),
-  published_at: z.string().datetime(),
+  published_at: z.string().datetime().nullable(),
   assets: z.array(releaseAssetSchema),
 });
 
-const releaseListSchema = z.array(forgejoReleaseSchema);
+const releaseListSchema = z.array(releaseSchema);
 
 const updateFileSchema = z.object({
   url: z.string().min(1),
@@ -52,7 +62,7 @@ const updateManifestSchema = z.object({
   releaseDate: z.string().datetime().optional(),
 });
 
-export type ForgejoRelease = z.infer<typeof forgejoReleaseSchema>;
+export type DesktopRelease = z.infer<typeof releaseSchema>;
 type UpdateManifest = z.infer<typeof updateManifestSchema>;
 
 export class UpdateContractError extends Error {
@@ -104,41 +114,46 @@ function versionFromReleaseTag(
     : null;
 }
 
-function parseFeedRepository(feedUrl: URL) {
-  const match = feedUrl.pathname.match(
-    /^\/api\/v1\/repos\/([^/]+)\/([^/]+)\/releases$/,
-  );
-  if (!match || match[1] !== "myoxus" || match[2] !== "packages") {
-    fail(
-      "ERR_UPDATE_FEED_CONTRACT",
-      `Update feed must target /api/v1/repos/myoxus/packages/releases, received ${feedUrl.pathname}`,
-    );
+/** Validate the endpoint before issuing even the first anonymous request. */
+export function parseFeedRepository(feedUrl: URL) {
+  const github =
+    feedUrl.origin === "https://api.github.com" &&
+    feedUrl.pathname === "/repos/superions/myoxus/releases";
+  const forgejo =
+    (feedUrl.origin === "https://git.blume29.de" ||
+      (feedUrl.protocol === "https:" &&
+        feedUrl.hostname === "127.0.0.1" &&
+        feedUrl.port)) &&
+    feedUrl.pathname === "/api/v1/repos/myoxus/packages/releases";
+  const pageSize = github ? "per_page" : "limit";
+  if (
+    (!github && !forgejo) ||
+    feedUrl.username ||
+    feedUrl.password ||
+    feedUrl.hash ||
+    [...feedUrl.searchParams.keys()].some(
+      (key) => key !== "page" && key !== pageSize,
+    )
+  ) {
+    fail("ERR_UPDATE_FEED_CONTRACT", "Unknown desktop release feed");
   }
-  if (feedUrl.protocol !== "https:") {
-    fail(
-      "ERR_UPDATE_FEED_CONTRACT",
-      `Update feed must use HTTPS, received ${feedUrl.protocol}`,
-    );
-  }
-  for (const key of feedUrl.searchParams.keys()) {
-    if (key !== "page" && key !== "limit") {
-      fail(
-        "ERR_UPDATE_FEED_CONTRACT",
-        `Unsupported Forgejo release-feed parameter: ${key}`,
-      );
-    }
-  }
-  return { origin: feedUrl.origin, owner: match[1], repo: match[2] };
+  return {
+    github,
+    pageSize,
+    downloadRoot: github
+      ? "https://github.com/superions/myoxus/releases/download"
+      : `${feedUrl.origin}/myoxus/packages/releases/download`,
+  };
 }
 
-export function parseReleasePayload(payload: string): ForgejoRelease[] {
+export function parseReleasePayload(payload: string): DesktopRelease[] {
   let raw: unknown;
   try {
     raw = JSON.parse(payload);
   } catch (error) {
     fail(
       "ERR_UPDATE_FEED_CONTRACT",
-      `Forgejo release feed is not valid JSON: ${String(error)}`,
+      `Desktop release feed is not valid JSON: ${String(error)}`,
     );
   }
 
@@ -146,13 +161,13 @@ export function parseReleasePayload(payload: string): ForgejoRelease[] {
   if (!result.success) {
     fail(
       "ERR_UPDATE_FEED_CONTRACT",
-      `Forgejo release feed does not match its public schema: ${result.error.message}`,
+      `Desktop release feed does not match its public schema: ${result.error.message}`,
     );
   }
   return result.data;
 }
 
-function validateReleaseAssets(release: ForgejoRelease, feedUrl: URL): void {
+function validateReleaseAssets(release: DesktopRelease, feedUrl: URL): void {
   const repository = parseFeedRepository(feedUrl);
   const names = new Set<string>();
 
@@ -175,35 +190,32 @@ function validateReleaseAssets(release: ForgejoRelease, feedUrl: URL): void {
       );
     }
 
-    const url = new URL(asset.browser_download_url);
-    const expectedPath = `/${repository.owner}/${repository.repo}/releases/download/${release.tag_name}/${encodeURIComponent(asset.name)}`;
+    const expected = `${repository.downloadRoot}/${release.tag_name}/${encodeURIComponent(asset.name)}`;
     if (
-      url.protocol !== "https:" ||
-      url.origin !== repository.origin ||
-      url.pathname !== expectedPath ||
-      url.search ||
-      url.hash ||
-      url.username ||
-      url.password
+      asset.browser_download_url !== expected ||
+      /[/\\]/.test(asset.name) ||
+      /^\.{1,2}$/.test(asset.name)
     ) {
       fail(
         "ERR_UPDATE_ASSET_CONTRACT",
-        `Asset ${asset.name} is outside the canonical Forgejo release path`,
+        `Asset ${asset.name} is outside the canonical release path`,
       );
     }
   }
 }
 
-export function selectForgejoRelease(
-  payload: string,
+export function selectDesktopRelease(
+  payload: string | DesktopRelease[],
   channel: DesktopReleaseChannel,
   feedUrl = new URL(FORGEJO_RELEASE_FEED),
   target?: DesktopUpdateTarget,
-): ForgejoRelease {
+): DesktopRelease {
   parseFeedRepository(feedUrl);
-  const candidates = parseReleasePayload(payload)
+  const candidates = (
+    typeof payload === "string" ? parseReleasePayload(payload) : payload
+  )
     .flatMap((release) => {
-      if (release.draft) return [];
+      if (release.draft || !release.published_at) return [];
       const identity = versionFromReleaseTag(release.tag_name, target);
       if (!identity || channelOf(identity.version) !== channel) return [];
       if (release.prerelease !== (channel !== "stable")) return [];
@@ -217,7 +229,7 @@ export function selectForgejoRelease(
   if (candidates.length === 0) {
     fail(
       "ERR_UPDATE_RELEASE_NOT_FOUND",
-      `No valid ${channel} release exists in the Forgejo feed`,
+      `No valid ${channel} release exists in the desktop feed`,
     );
   }
 
@@ -228,7 +240,7 @@ export function selectForgejoRelease(
   ) {
     fail(
       "ERR_UPDATE_RELEASE_AMBIGUOUS",
-      `Multiple Forgejo releases claim update version ${candidates[0].version}`,
+      `Multiple desktop releases claim update version ${candidates[0].version}`,
     );
   }
 
@@ -237,8 +249,8 @@ export function selectForgejoRelease(
 }
 
 export function findUpdateManifestAsset(
-  release: ForgejoRelease,
-): ForgejoRelease["assets"][number] {
+  release: DesktopRelease,
+): DesktopRelease["assets"][number] {
   const matches = release.assets.filter((asset) => asset.name === "latest.yml");
   if (matches.length !== 1) {
     fail(
@@ -323,7 +335,7 @@ export type MyoxusUpdateInfo = UpdateInfo & { tag: string };
 
 export function parseUpdateManifest(
   payload: string,
-  release: ForgejoRelease,
+  release: DesktopRelease,
   channel: DesktopReleaseChannel,
   target: DesktopUpdateTarget,
   feedUrl = new URL(FORGEJO_RELEASE_FEED),
@@ -332,6 +344,9 @@ export function parseUpdateManifest(
   const version = versionFromReleaseTag(release.tag_name, target)?.version;
   const manifest = parseManifest(payload);
   if (
+    release.draft ||
+    !release.published_at ||
+    release.prerelease !== (channel !== "stable") ||
     !version ||
     manifest.version !== version ||
     channelOf(version) !== channel
@@ -344,7 +359,15 @@ export function parseUpdateManifest(
 
   const assets = new Map(release.assets.map((asset) => [asset.name, asset]));
   const names = new Set<string>();
-  const files = manifest.files.flatMap((file) => {
+  const { github } = parseFeedRepository(feedUrl);
+  const original = `https://git.blume29.de/myoxus/packages/releases/download/${release.tag_name}/`;
+  const files = manifest.files.flatMap((entry) => {
+    // Normalize only the original release's exact prefix. The remaining name
+    // must pass the same plain-name and package identity checks as a relative URL.
+    const file =
+      github && entry.url.startsWith(original)
+        ? { ...entry, url: entry.url.slice(original.length) }
+        : entry;
     if (names.has(file.url)) {
       fail(
         "ERR_UPDATE_MANIFEST_CONTRACT",
@@ -379,13 +402,17 @@ export function parseUpdateManifest(
     if (!asset) {
       fail(
         "ERR_UPDATE_ASSET_CONTRACT",
-        `latest.yml references missing Forgejo asset ${file.url}`,
+        `latest.yml references missing release asset ${file.url}`,
       );
     }
-    if (file.size !== undefined && file.size !== asset.size) {
+    if (
+      asset.size <= 0 ||
+      (github && file.size === undefined) ||
+      (file.size !== undefined && file.size !== asset.size)
+    ) {
       fail(
         "ERR_UPDATE_ASSET_CONTRACT",
-        `Size mismatch for Forgejo asset ${file.url}`,
+        `Size mismatch for release asset ${file.url}`,
       );
     }
     return targetMatches(artifact, target)

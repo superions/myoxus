@@ -22,6 +22,7 @@ pub use native::{
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
+use myoxus_domain::timezone::IanaZone;
 use tracing::{debug, info, instrument, warn};
 use uuid::Uuid;
 
@@ -1157,7 +1158,7 @@ impl CalendarService {
       split_at,
       original.all_day,
       if original.all_day {
-        chrono_tz::UTC
+        IanaZone::UTC
       } else {
         zone.timezone()
       },

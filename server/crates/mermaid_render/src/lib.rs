@@ -50,6 +50,14 @@ impl MermaidExportRenderer for MermanSvgRenderer {
 }
 
 impl MermanSvgRenderer {
+  /// Keep diagram geometry vector-based in PDF. Krilla rasterizes an entire
+  /// SVG group for Merman's default shadow filter. Source styling still wins.
+  pub fn render_svg_for_pdf(&self, source: &str, diagram_id: &str) -> Result<String, MermaidRenderError> {
+    let mut config = merman::MermaidConfig::default();
+    config.set_value("themeVariables.dropShadow", "none".into());
+    self.render_svg_with_site_config(source, diagram_id, config)
+  }
+
   /// Render a Page preview with explicit server-owned font and palette roles;
   /// the ordinary public/export renderer keeps its independent site defaults.
   pub fn render_svg_with_preview_theme(
@@ -95,6 +103,15 @@ impl MermanSvgRenderer {
         }
       }
     }
+    self.render_svg_with_site_config(source, diagram_id, config)
+  }
+
+  fn render_svg_with_site_config(
+    &self,
+    source: &str,
+    diagram_id: &str,
+    config: merman::MermaidConfig,
+  ) -> Result<String, MermaidRenderError> {
     let engine = merman::MermaidEngine::new().with_site_config(merman::SourcePresentationConfig::from_config(config));
     self.render_svg_with_renderer(
       source,

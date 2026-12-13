@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "serde_yaml"
+version = "0.9.34+myoxus.1"
+description = "Myoxus Typst/Hayagriva API subset backed exclusively by yaml_serde"
+publish = false
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+yaml_serde = "=0.10.7"

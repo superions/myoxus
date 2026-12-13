@@ -25,10 +25,8 @@ else
 fi
 brew_prefix="$($brew_bin --prefix)"
 node_prefix="$($brew_bin --prefix node)"
-corepack_bin="$brew_prefix/var/myoxus-ci-tools/node_modules/.bin"
 test -x "$node_prefix/bin/node"
-test -x "$corepack_bin/corepack"
-export PATH="$corepack_bin:$node_prefix/bin:$PATH"
+export PATH="$node_prefix/bin:$PATH"
 # Select the same Python for preflight and the isolated, hash-pinned DMG tools.
 dmg_python="${MYOXUS_DMG_PYTHON:-$brew_prefix/bin/python3}"
 if [[ -z "${MYOXUS_DMG_PYTHON:-}" ]]; then
@@ -46,16 +44,14 @@ if [[ -z "${MYOXUS_DMG_PYTHON:-}" ]]; then
 fi
 "$dmg_python" -c 'import sys; assert sys.version_info >= (3, 11), "DMG packaging requires Python 3.11+; set MYOXUS_DMG_PYTHON to an existing supported interpreter"'
 export MYOXUS_DMG_PYTHON="$dmg_python"
-export COREPACK_HOME="${HOME}/Library/Caches/node/corepack"
-export MYOXUS_SKIP_COREPACK_ENABLE=1
-mkdir -p "$COREPACK_HOME"
-test -w "$COREPACK_HOME"
 if test -n "${GITHUB_PATH:-}"; then
-  printf '%s\n%s\n' "$node_prefix/bin" "$corepack_bin" >> "$GITHUB_PATH"
+  printf '%s\n' "$node_prefix/bin" >> "$GITHUB_PATH"
 fi
+export RUSTUP_TOOLCHAIN=stable
 if test -n "${GITHUB_ENV:-}"; then
-  printf 'COREPACK_HOME=%s\nMYOXUS_SKIP_COREPACK_ENABLE=1\nMYOXUS_DMG_PYTHON=%s\n' "$COREPACK_HOME" "$MYOXUS_DMG_PYTHON" >> "$GITHUB_ENV"
+  printf 'RUSTUP_TOOLCHAIN=stable\nMYOXUS_DMG_PYTHON=%s\n' "$MYOXUS_DMG_PYTHON" >> "$GITHUB_ENV"
 fi
+. build/scripts/ci/verify-posix-electron-toolchain.sh
 
 sw_vers
 xcrun --find clang
@@ -63,8 +59,14 @@ xcrun --sdk macosx --show-sdk-path
 command -v codesign
 command -v hdiutil
 command -v lipo
-NODE_MAJOR=26 YARN_VERSION=4.19.0 bash build/scripts/ci/verify-runner-toolchain.sh --node --rust
-rustup target add "$target"
+if ! rustup toolchain list | grep -Eq '^stable(-| )'; then
+  rustup toolchain install stable --profile minimal
+fi
+if ! rustup target list --installed | grep -Fx "$target"; then
+  rustup target add "$target"
+fi
+rustc --version
+cargo --version
 
 # A private checkout umask must not change Yarn's reviewed file-package hash.
 node build/scripts/ci/verify-electron-updater-source.mjs --prepare

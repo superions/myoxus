@@ -239,6 +239,32 @@ mod tests {
   use tempfile::TempDir;
   use typst::text::FontVariant;
 
+  #[test]
+  fn bundle_yaml_and_bibliography_share_the_template_reader() {
+    let source = r#"
+      #let config = yaml("settings.yml")
+      #assert.eq(config.title, "Überblick")
+      #assert.eq(yaml(bytes(yaml.encode(config))), config)
+      #cite(<example>)
+      #bibliography("references.yaml")
+    "#;
+    let files = HashMap::from([
+      (
+        "settings.yml".into(),
+        "title: Überblick\nitems: [1, 2]".as_bytes().to_vec(),
+      ),
+      (
+        "references.yaml".into(),
+        b"example:\n  type: Book\n  title: Handbook\n  date: 2026\n".to_vec(),
+      ),
+    ]);
+    let world = TypstWorld::new(source.into(), HashMap::new(), &[])
+      .with_bundle_files(&files)
+      .unwrap();
+    let result = typst::compile::<typst_layout::PagedDocument>(&world);
+    result.output.expect("template settings and citation must resolve");
+  }
+
   fn count_baseline_fonts() -> usize {
     TypstWorld::new(String::new(), HashMap::new(), &[]).fonts.len()
   }

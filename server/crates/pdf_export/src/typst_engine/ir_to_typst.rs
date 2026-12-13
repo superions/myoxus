@@ -14,7 +14,7 @@ use crate::ir::{
   block::*,
   inline::{InlineSpan, TextMarks, inline_plain_text},
 };
-use crate::mermaid::{MermaidExportRenderer, MermanSvgRenderer, mermaid_svg_asset_key};
+use crate::mermaid::{MermanSvgRenderer, mermaid_svg_asset_key};
 
 use super::world::BLOB_PATH_PREFIX;
 
@@ -1624,7 +1624,7 @@ fn write_mermaid_diagram(state: &mut RenderState, diagram: &MermaidDiagram) {
 
   let key = mermaid_svg_asset_key(&diagram.source);
   let diagram_id = key.trim_end_matches(".svg");
-  match MermanSvgRenderer.render_svg(&diagram.source, diagram_id) {
+  match MermanSvgRenderer.render_svg_for_pdf(&diagram.source, diagram_id) {
     Ok(svg) => {
       state.inline_assets.insert(key.clone(), svg.into_bytes());
       let path = format!("{BLOB_PATH_PREFIX}{key}");

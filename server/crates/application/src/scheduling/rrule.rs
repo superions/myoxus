@@ -8,6 +8,7 @@
 
 use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, NaiveDateTime, TimeZone, Utc, Weekday};
 use myoxus_domain::scheduling::{CalculationBudget, CalculationError};
+use myoxus_domain::timezone::IanaZone;
 
 use super::ScanBudget;
 
@@ -23,7 +24,7 @@ pub fn expand_rrule(
   exdates: &[DateTime<Utc>],
   budget: CalculationBudget,
 ) -> Result<Vec<(DateTime<Utc>, DateTime<Utc>)>, CalculationError> {
-  expand_zoned_rrule(rrule, dtstart, duration, from, to, exdates, chrono_tz::UTC, budget)
+  expand_zoned_rrule(rrule, dtstart, duration, from, to, exdates, IanaZone::UTC, budget)
 }
 
 /// Expand imported civil time without losing COUNT/UNTIL. Gaps are omitted
@@ -36,7 +37,7 @@ pub fn expand_zoned_rrule(
   from: DateTime<Utc>,
   to: DateTime<Utc>,
   exdates: &[DateTime<Utc>],
-  zone: chrono_tz::Tz,
+  zone: IanaZone,
   budget: CalculationBudget,
 ) -> Result<Vec<(DateTime<Utc>, DateTime<Utc>)>, CalculationError> {
   Ok(scan_rrule(rrule, dtstart, duration, from, to, exdates, zone, budget, None)?.results)
@@ -50,7 +51,7 @@ pub fn next_zoned_rrule(
   dtstart: DateTime<Utc>,
   from: DateTime<Utc>,
   before: Option<DateTime<Utc>>,
-  zone: chrono_tz::Tz,
+  zone: IanaZone,
   budget: CalculationBudget,
   accept: &dyn Fn(DateTime<Utc>) -> bool,
 ) -> Result<Option<DateTime<Utc>>, CalculationError> {
@@ -92,7 +93,7 @@ fn scan_rrule(
   from: DateTime<Utc>,
   to: DateTime<Utc>,
   exdates: &[DateTime<Utc>],
-  zone: chrono_tz::Tz,
+  zone: IanaZone,
   budget: CalculationBudget,
   first_accept: Option<&dyn Fn(DateTime<Utc>) -> bool>,
 ) -> Result<Expansion, CalculationError> {
@@ -188,7 +189,7 @@ pub fn split_imported_rrule(
   dtstart: DateTime<Utc>,
   at: DateTime<Utc>,
   all_day: bool,
-  zone: chrono_tz::Tz,
+  zone: IanaZone,
 ) -> Result<SplitRRule, CalculationError> {
   let rule = parse_rrule(raw)?;
   let after = at
@@ -275,7 +276,7 @@ pub fn limit_export_rrule(
   start: DateTime<Utc>,
   cutoff: Option<DateTime<Utc>>,
   all_day: bool,
-  zone: chrono_tz::Tz,
+  zone: IanaZone,
 ) -> Result<String, CalculationError> {
   let Some(cutoff) = cutoff else {
     return Ok(raw.to_owned());
@@ -517,8 +518,8 @@ pub fn project_native_rrule(rule: &myoxus_domain::scheduling::RecurrenceRule) ->
           .earliest()
           .map(|value| value.with_timezone(&Utc))
           .or_else(|| {
-            chrono_tz::GapInfo::new(&local, &zone)
-              .and_then(|gap| gap.end)
+            zone
+              .gap_end(local)
               .map(|end| end.with_timezone(&Utc) - Duration::seconds(1))
           })
           .ok_or(CalculationError::DateOutOfRange)?;
@@ -855,7 +856,7 @@ mod tests {
           start,
           start + Duration::days(1095),
           None,
-          chrono_tz::UTC,
+          IanaZone::UTC,
           CalculationBudget::default(),
           &|_| true
         )
@@ -865,7 +866,7 @@ mod tests {
           start,
           start + Duration::days(1200),
           None,
-          chrono_tz::UTC,
+          IanaZone::UTC,
           CalculationBudget::default(),
           &|_| true
         )
@@ -880,7 +881,7 @@ mod tests {
         start,
         Some(start + Duration::days(1400)),
         false,
-        chrono_tz::UTC
+        IanaZone::UTC
       )
       .unwrap(),
       "FREQ=DAILY;COUNT=1200",
@@ -974,6 +975,7 @@ mod tests {
 
   #[test]
   fn rrule_timezone_aware() {
+    let berlin = "Europe/Berlin".parse::<IanaZone>().unwrap();
     let start = Utc.with_ymd_and_hms(2031, 3, 23, 8, 0, 0).unwrap();
     let instances = expand_zoned_rrule(
       "FREQ=WEEKLY;COUNT=3",
@@ -982,7 +984,7 @@ mod tests {
       start,
       start + Duration::weeks(4),
       &[],
-      chrono_tz::Europe::Berlin,
+      berlin,
       CalculationBudget::default(),
     )
     .unwrap();
@@ -992,10 +994,7 @@ mod tests {
       vec![8, 7, 7]
     );
     for (start, end) in instances {
-      assert_eq!(
-        (start.with_timezone(&chrono_tz::Europe::Berlin).hour(), start.minute()),
-        (9, 0)
-      );
+      assert_eq!((start.with_timezone(&berlin).hour(), start.minute()), (9, 0));
       assert_eq!(end - start, Duration::hours(2));
     }
   }

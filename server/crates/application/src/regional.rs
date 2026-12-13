@@ -12,6 +12,7 @@ use icu_datetime::{
 };
 use icu_decimal::{DecimalFormatter, options::GroupingStrategy};
 use icu_locale::Locale;
+use myoxus_domain::timezone::IanaZone;
 
 use crate::auth::EffectiveUserPreferences;
 
@@ -26,7 +27,7 @@ pub(crate) fn date_value(
   instant: DateTime<Utc>,
   preferences: &EffectiveUserPreferences,
 ) -> Result<String, RegionalFormatError> {
-  let zone = preferences.timezone.parse::<chrono_tz::Tz>().map_err(unavailable)?;
+  let zone = preferences.timezone.parse::<IanaZone>().map_err(unavailable)?;
   let local = instant.with_timezone(&zone);
   let date = Date::try_new_iso(local.year(), local.month() as u8, local.day() as u8).map_err(unavailable)?;
   let locale = preferences.locale.parse::<Locale>().map_err(unavailable)?;
@@ -58,7 +59,7 @@ pub(crate) fn time_value(
   instant: DateTime<Utc>,
   preferences: &EffectiveUserPreferences,
 ) -> Result<String, RegionalFormatError> {
-  let zone = preferences.timezone.parse::<chrono_tz::Tz>().map_err(unavailable)?;
+  let zone = preferences.timezone.parse::<IanaZone>().map_err(unavailable)?;
   let local = instant.with_timezone(&zone);
   let locale = preferences.locale.parse::<Locale>().map_err(unavailable)?;
   let mut prefs: DateTimeFormatterPreferences = locale.into();

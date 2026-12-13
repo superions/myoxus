@@ -3,8 +3,8 @@
 
 use std::num::NonZeroU32;
 
+use crate::timezone::IanaZone;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc, Weekday};
-use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -52,10 +52,10 @@ impl std::fmt::Display for CronMisfirePolicy {
 /// Pinned when a plan is confirmed, independently of later regional preferences.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct AdmissionZone(Tz);
+pub struct AdmissionZone(IanaZone);
 
 impl AdmissionZone {
-  pub fn timezone(self) -> Tz {
+  pub fn timezone(self) -> IanaZone {
     self.0
   }
 }

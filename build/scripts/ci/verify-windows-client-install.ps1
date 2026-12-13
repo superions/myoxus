@@ -5,11 +5,19 @@ param(
   [Parameter(Mandatory = $true)][ValidateSet('stable', 'beta', 'internal')][string]$Channel,
   [Parameter(Mandatory = $true)][string]$OwnedRoot,
   [Parameter(Mandatory = $true)][string]$EvidenceRoot,
+  [ValidateSet('regular', 'unsigned-test', 'signed')][string]$Runtime = 'regular',
   [switch]$PreflightOnly,
   [switch]$RemoveOwnedProtocol
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+# Only the full runtime suite may inherit test credentials. In particular
+# the installer, signature verifier and uninstaller must never see them.
+$runtimeEnvironment = @{}
+foreach ($key in @('E2E_USER_EMAIL', 'E2E_USER_PASSWORD', 'MYOXUS_API_URL', 'MYOXUS_FRONTEND_URL', 'MYOXUS_DESKTOP_TEST_ENVIRONMENT_ID')) {
+  $runtimeEnvironment[$key] = [Environment]::GetEnvironmentVariable($key)
+  [Environment]::SetEnvironmentVariable($key, $null)
+}
 if ($env:OS -ne 'Windows_NT') { throw 'Windows runner required' }
 if ($Version -notmatch '^\d+\.\d+\.\d+(?:-[\w.-]+)?$') { throw 'Invalid client version' }
 $ArtifactRoot = (Resolve-Path -LiteralPath $ArtifactRoot).Path
@@ -27,6 +35,12 @@ function Get-ProtocolTarget([string]$Command) {
   if ($match.Success) { return $match.Groups['exe'].Value }
   return $null
 }
+# Preflight and protocol cleanup are called inside the update harness lock.
+$installationLock = $null
+if (-not $PreflightOnly -and -not $RemoveOwnedProtocol) {
+  $installationLock = & "$PSScriptRoot/lock-windows-electron-install.ps1" -Channel $Channel
+}
+try {
 if ($RemoveOwnedProtocol) {
   # Only the current task's portable executable may own this cleanup. Never
   # restore guessed registrations or touch an installed application's key.
@@ -233,6 +247,24 @@ try {
     $env:MYOXUS_RELEASE_ARCH = 'x64'
     $env:MYOXUS_RELEASE_FORMAT = $format
     $env:MYOXUS_RELEASE_SOURCE_COMMIT = $env:GITHUB_SHA
+    if ($Runtime -eq 'signed') {
+      & signtool.exe verify /pa /all /v $executable
+      if ($LASTEXITCODE -ne 0) { throw "$format executable signature is invalid" }
+      if ((Get-AuthenticodeSignature -LiteralPath $executable).SignerCertificate.Thumbprint -ne $env:MYOXUS_WINDOWS_CERTIFICATE_THUMBPRINT) { throw "$format signer differs from the release certificate" }
+    }
+    if ($Runtime -ne 'regular') {
+      try {
+        foreach ($name in $runtimeEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name, $runtimeEnvironment[$name]) }
+        bash build/scripts/test/run.sh --suite desktop.electron.runtime --include-manual --strict
+        if ($LASTEXITCODE -ne 0) { throw "$format runtime suite failed" }
+      } finally {
+        foreach ($name in $runtimeEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name, $null) }
+      }
+      $windowEvidence = Join-Path $env:MYOXUS_ELECTRON_RELEASE_EVIDENCE 'window-lifecycle'
+      if (Test-Path -LiteralPath $windowEvidence) { throw "Stale window evidence for $format" }
+      Copy-Item -LiteralPath 'output/electron-build/P-ELECTRON-BUILD-04' -Destination $windowEvidence -Recurse
+      continue
+    }
     # Existing smoke owns native bindings, CSP and same-profile restart readback.
     $yarn = (Resolve-Path '.yarn/releases/yarn-4.19.0.cjs').Path
     Invoke-OwnedProcess "runtime-$format" (Get-Command node).Source @("`"$yarn`"", 'playwright', 'test', 'tests/client/desktop/electron/e2e/release-smoke.spec.ts', '--config', 'tests/client/desktop/electron/playwright.config.ts', '--grep', '"attests native runtime, CSP, offline fonts and restart persistence"', '--workers=1', '--reporter=list') 600000
@@ -257,4 +289,10 @@ finally {
   Remove-Item -LiteralPath $profileMarker
   if ($createdProfileRoot -and -not (Get-ChildItem -LiteralPath $profileRoot -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $profileRoot }
   if ($cleanupSafe) { Remove-Item -LiteralPath $OwnedRoot -Recurse -Force }
+}
+} finally {
+  if ($installationLock) {
+    $installationLock.ReleaseMutex()
+    $installationLock.Dispose()
+  }
 }

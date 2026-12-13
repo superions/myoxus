@@ -25,6 +25,7 @@ use myoxus_application::ports::blob_service::BlobService;
 use myoxus_application::ports::{BlobStoragePort, BlobWriteRequest};
 use myoxus_application::workspace::WorkspaceService;
 use myoxus_application::workspace_content_operation::link::WorkspaceContentLinkError;
+use myoxus_domain::timezone::IanaZone;
 use myoxus_infrastructure::auth::SqlxAuthStore;
 use myoxus_infrastructure::blob::SqlxBlobStore;
 use myoxus_infrastructure::doc::SqlxDocStore;
@@ -199,8 +200,9 @@ async fn inv_mcp_omitted_template_facts_use_committed_target_capture_and_stable_
     // the actual native body, not unescaped text against an export projection.
     let body = yjs::extract_blocks_from_yjs(&snapshot).unwrap().blocks.into_iter()
       .find(|block| block.id == "body").expect("preserved native body").text;
+    let zone = "Pacific/Kiritimati".parse::<IanaZone>().unwrap();
     assert!(body.contains(&format!("Applying actor | {email} | {}",
-      created_at.with_timezone(&chrono_tz::Pacific::Kiritimati).format("%Y-%m-%d %H:%M"))), "{body}");
+      created_at.with_timezone(&zone).format("%Y-%m-%d %H:%M"))), "{body}");
     let application_day = chrono::NaiveDate::parse_from_str(body.split(" | ").nth(4).expect("actual application date"), "%Y-%m-%d").unwrap();
     assert!(body.ends_with(&format!(" | Applying actor | {email} | Top/Facts | {}/{}", application_day.iso_week().week(), application_day.iso_week().year())), "{body}");
     assert_eq!(result["folderPath"], json!(["Top", "Facts"]));

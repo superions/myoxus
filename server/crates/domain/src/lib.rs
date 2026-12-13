@@ -11,9 +11,8 @@
 //! - **[`repositories`]** — `async_trait` repository port definitions that the
 //!   infrastructure layer must implement.
 //!
-//! This crate intentionally has **no runtime dependencies** beyond `uuid`,
-//! `chrono`, `serde`, and `async-trait`.  It must never import code from the
-//! `application` or `infrastructure` crates.
+//! Domain values, including bundled IANA rules, need no external services.
+//! This crate must never import code from `application` or `infrastructure`.
 
 pub mod assistant_package;
 pub mod audit;
@@ -38,6 +37,7 @@ pub mod repositories;
 pub mod scheduling;
 pub mod telemetry;
 pub mod template_registry;
+pub mod timezone;
 pub mod transcription;
 pub mod workbook;
 pub mod workspace_automation;

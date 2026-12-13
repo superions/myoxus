@@ -10,11 +10,6 @@ $nodeVersion = "26.15.0"
 $nodeArchiveSha256 =
   "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53"
 $corepackVersion = "0.36.0"
-$packageManager = (Get-Content -Raw -LiteralPath "package.json" | ConvertFrom-Json).packageManager
-if ($packageManager -notmatch '^yarn@(\d+\.\d+\.\d+)$') {
-  throw "Expected an exact Yarn pin in package.json"
-}
-$yarnVersion = $Matches[1]
 $myoxusTools = Join-Path $env:LOCALAPPDATA "Myoxus"
 $nodeRoot = Join-Path $myoxusTools "Node"
 $nodeCurrent = Join-Path $nodeRoot "current"
@@ -33,15 +28,14 @@ else {
   "missing"
 }
 if ($currentNodeVersion -ne "v$nodeVersion") {
-  $temporaryRoot = if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
-    $env:TEMP
-  }
-  else {
-    $env:RUNNER_TEMP
-  }
+  $temporaryRoot = $nodeTools
+  New-Item -ItemType Directory -Force -Path $temporaryRoot | Out-Null
   $archive = Join-Path $temporaryRoot "node-v$nodeVersion-win-x64.zip"
   $extractRoot = Join-Path $temporaryRoot "myoxus-node-$nodeVersion"
-  New-Item -ItemType Directory -Force -Path $nodeRoot | Out-Null
+  # Never replace the account-wide runtime beneath another active build.
+  $nodeCurrent = Join-Path $temporaryRoot "node"
+  $nodeExecutable = Join-Path $nodeCurrent "node.exe"
+  $npmExecutable = Join-Path $nodeCurrent "npm.cmd"
   $previousProgressPreference = $ProgressPreference
   try {
     $ProgressPreference = "SilentlyContinue"
@@ -60,9 +54,6 @@ if ($currentNodeVersion -ne "v$nodeVersion") {
     }
     New-Item -ItemType Directory -Force -Path $extractRoot | Out-Null
     Expand-Archive -LiteralPath $archive -DestinationPath $extractRoot -Force
-    if (Test-Path -LiteralPath $nodeCurrent) {
-      Remove-Item -LiteralPath $nodeCurrent -Recurse -Force
-    }
     Move-Item `
       -LiteralPath (Join-Path $extractRoot "node-v$nodeVersion-win-x64") `
       -Destination $nodeCurrent
@@ -78,6 +69,13 @@ if ($currentNodeVersion -ne "v$nodeVersion") {
   }
 }
 
+# Windows PowerShell treats the distinct "Myoxus" and "myoxus" script keys
+# as duplicates in ConvertFrom-Json. Read the manifest with the verified Node.
+$packageManager = & $nodeExecutable -p "require('./package.json').packageManager"
+if ($LASTEXITCODE -ne 0 -or $packageManager -notmatch '^yarn@(\d+\.\d+\.\d+)$') {
+  throw "Expected an exact Yarn pin in package.json"
+}
+$yarnVersion = $Matches[1]
 New-Item -ItemType Directory -Force -Path $nodeTools,$corepackHome | Out-Null
 $env:Path = "$nodeTools;$nodeCurrent;$env:Path"
 & $nodeExecutable build/scripts/ci/verify-electron-updater-source.mjs --prepare
@@ -114,12 +112,8 @@ if (-not (Get-Command rustup.exe -ErrorAction SilentlyContinue)) {
   $rustupVersion = "1.29.0"
   $rustupSha256 =
     "86478e53f769379d7f0ebfa7c9aa97cb76ca92233f79aa2cc0dbee2efaac73c7"
-  $temporaryRoot = if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
-    $env:TEMP
-  }
-  else {
-    $env:RUNNER_TEMP
-  }
+  $temporaryRoot = $nodeTools
+  New-Item -ItemType Directory -Force -Path $temporaryRoot | Out-Null
   $rustupInit = Join-Path $temporaryRoot "rustup-init-$rustupVersion.exe"
   $rustupUrl =
     "https://static.rust-lang.org/rustup/archive/$rustupVersion/x86_64-pc-windows-msvc/rustup-init.exe"
@@ -160,13 +154,15 @@ if ($activeYarnVersion -ne $yarnVersion) {
   throw "Yarn $yarnVersion is required, found $activeYarnVersion"
 }
 
-rustup toolchain install stable --profile minimal
-if ($LASTEXITCODE -ne 0) {
-  throw "Failed to install the stable Rust toolchain"
+if (-not (rustup toolchain list | Where-Object { $_ -match '^stable(-| )' })) {
+  rustup toolchain install stable --profile minimal
+  if ($LASTEXITCODE -ne 0) { throw "Failed to install the stable Rust toolchain" }
 }
-rustup default stable
-if ($LASTEXITCODE -ne 0) {
-  throw "Failed to select the stable Rust toolchain"
+$env:RUSTUP_TOOLCHAIN = "stable"
+if ($env:GITHUB_PATH -and $env:GITHUB_ENV) {
+  $utf8 = New-Object Text.UTF8Encoding($false)
+  [IO.File]::AppendAllText($env:GITHUB_PATH, "$cargoBin`n$nodeCurrent`n$nodeTools`n", $utf8)
+  [IO.File]::AppendAllText($env:GITHUB_ENV, "COREPACK_HOME=$corepackHome`nRUSTUP_TOOLCHAIN=stable`n", $utf8)
 }
 
 $rustVersionLine = rustc -Vv

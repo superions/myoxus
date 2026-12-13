@@ -205,7 +205,14 @@ function createForgejoFixture({
       );
     }
     if (url.pathname.startsWith(releaseRoot) && !authenticated) {
-      if (url.pathname !== releaseRoot || url.search !== "?page=1&limit=50") {
+      // A resumed release can be behind newer independent platform tags.
+      if (url.pathname === releaseRoot && url.search === "?page=1&limit=50")
+        return json(
+          Array.from({ length: 50 }, (_, i) => ({
+            tag_name: `server-v1.0.${i}`,
+          })),
+        );
+      if (url.pathname !== releaseRoot || url.search !== "?page=2&limit=50") {
         return new Response("unauthorized", { status: 401 });
       }
       return json(release && !release.draft ? [release] : []);
@@ -308,6 +315,19 @@ try {
     failUploadOnce: true,
     tag: bundle.tag,
   });
+  const recovery = { tag: bundle.tag, sourceCommit };
+  await expectFailure(
+    "recovery cannot create a new draft",
+    () =>
+      publishBundle({
+        bundle,
+        recovery,
+        fetchImpl: forgejo.fetchImpl,
+        origin,
+        token,
+      }),
+    /requires an existing release/,
+  );
   await expectFailure(
     "interrupted upload",
     () =>
@@ -315,8 +335,29 @@ try {
     /injected upload failure/,
   );
   const uploadCountBeforeRetry = forgejo.uploadCount;
+  const staged = readPublishableBundle(root);
+  for (const mismatch of [
+    { ...recovery, tag: "linux-client-v0.40.0" },
+    { ...recovery, sourceCommit: "b".repeat(40) },
+  ]) {
+    await expectFailure(
+      "refuse unrelated staged recovery",
+      () =>
+        publishBundle({
+          bundle: staged,
+          recovery: mismatch,
+          fetchImpl: forgejo.fetchImpl,
+          origin,
+          token,
+        }),
+      /Recovery tag or source differs/,
+    );
+  }
+  if (forgejo.uploadCount !== uploadCountBeforeRetry)
+    throw new Error("Rejected recovery performed an upload");
   const result = await publishBundle({
-    bundle,
+    bundle: staged,
+    recovery,
     fetchImpl: forgejo.fetchImpl,
     origin,
     token,

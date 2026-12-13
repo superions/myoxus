@@ -56,7 +56,6 @@ rustls-native-certs-redis = { package = "rustls-native-certs", version = "0.8" }
 
 async-stream.workspace  = true
 base64.workspace        = true
-chrono-tz.workspace     = true
 dashmap.workspace       = true
 futures-util.workspace  = true
 moka.workspace          = true

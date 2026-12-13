@@ -9,6 +9,7 @@ use std::str::FromStr;
 
 use crate::ids::{DatabaseFieldId, DatabaseId, DatabaseRowId, DatabaseViewId, DocId, UserId, WorkspaceId};
 use crate::template_registry::TemplateCatalogEntryId;
+use crate::timezone::IanaZone;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -1276,7 +1277,7 @@ fn schedule_boundary_instant(
         // client projection. Timeline retains its existing instant semantics.
         let zone = value
           .time_zone
-          .parse::<chrono_tz::Tz>()
+          .parse::<IanaZone>()
           .map_err(|_| "gantt all-day timezone must be a valid IANA identifier".to_string())?;
         instant
           .with_timezone(&zone)

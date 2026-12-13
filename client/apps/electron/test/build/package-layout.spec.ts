@@ -9,6 +9,7 @@ import path from "node:path";
 import { createPackageWithOptions } from "@electron/asar";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { ASAR_NATIVE_UNPACK } from "../../scripts/lib/application-packager";
 import {
   createBuildContext,
   nativeBuildEnvironment,
@@ -43,7 +44,7 @@ async function temporaryDirectory(): Promise<string> {
 }
 
 async function stageFixture(): Promise<string> {
-  const root = await temporaryDirectory();
+  const root = path.join(await temporaryDirectory(), ".package-stage");
   await fs.mkdir(path.join(root, "dist"), { recursive: true });
   await fs.writeFile(
     path.join(root, "dist", "main.js"),
@@ -454,15 +455,15 @@ describe("Electron package layout", () => {
         productName: "Myoxus",
         targetPlatform: "darwin",
       });
-    await createPackageWithOptions(stage, asar, { unpack: "**/*.node" });
+    await createPackageWithOptions(stage, asar, { unpack: ASAR_NATIVE_UNPACK });
     await expect(verify()).resolves.toBeUndefined();
     const notices = path.join(stage, "THIRD_PARTY_NOTICES.md");
     const original = await fs.readFile(notices, "utf8");
     await fs.writeFile(notices, original.replace(/- Version: .+/, "$&0"));
-    await createPackageWithOptions(stage, asar, { unpack: "**/*.node" });
+    await createPackageWithOptions(stage, asar, { unpack: ASAR_NATIVE_UNPACK });
     await expect(verify()).rejects.toThrow("Mediabunny provenance");
     await fs.writeFile(notices, original);
-    await createPackageWithOptions(stage, asar, { unpack: "**/*.node" });
+    await createPackageWithOptions(stage, asar, { unpack: ASAR_NATIVE_UNPACK });
     await expect(verify()).resolves.toBeUndefined();
     const unpacked = path.join(resources, "app.asar.unpacked/dist");
     await fs.rename(
@@ -475,7 +476,7 @@ describe("Electron package layout", () => {
       path.join(unpacked, "myoxus_media.node"),
     );
     await fs.rm(path.join(renderer, "bpmn-modeller.css"));
-    await createPackageWithOptions(stage, asar, { unpack: "**/*.node" });
+    await createPackageWithOptions(stage, asar, { unpack: ASAR_NATIVE_UNPACK });
     await expect(verify()).rejects.toThrow(
       "Missing renderer asset: bpmn-modeller.css",
     );
@@ -484,7 +485,7 @@ describe("Electron package layout", () => {
       ".react-flow {}",
     );
     await fs.rm(path.join(stage, "dist/preload.js"));
-    await createPackageWithOptions(stage, asar, { unpack: "**/*.node" });
+    await createPackageWithOptions(stage, asar, { unpack: ASAR_NATIVE_UNPACK });
     await expect(verify()).rejects.toThrow();
   });
 

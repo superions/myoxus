@@ -30,6 +30,24 @@ fi
 
 artifact_root="${artifact_root}/${run_id}-${sha}"
 
-mkdir -p "$artifact_root"
-cp -av "$source_dir"/. "$artifact_root"/
+case "$artifact_kind" in
+  desktop-release|linux-client-release|macos-client-release|windows-client-release)
+    # A retry has the same run number. Never mix a new build with the
+    # immutable bytes backing a potentially incomplete draft.
+    if [[ -e "$artifact_root" ]]; then
+      test ! -L "$artifact_root"
+      diff -qr "$source_dir" "$artifact_root"
+    else
+      mkdir -p "$(dirname "$artifact_root")"
+      stage="$(mktemp -d "$artifact_root.XXXXXX")"
+      trap 'rm -rf "$stage"' EXIT
+      cp -a "$source_dir"/. "$stage"/
+      node -e 'require("node:fs").renameSync(...process.argv.slice(1))' "$stage" "$artifact_root"
+    fi
+    ;;
+  *)
+    mkdir -p "$artifact_root"
+    cp -av "$source_dir"/. "$artifact_root"/
+    ;;
+esac
 find "$artifact_root" -maxdepth 3 -type f -print

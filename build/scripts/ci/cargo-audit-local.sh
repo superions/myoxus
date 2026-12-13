@@ -1,74 +1,27 @@
 #!/usr/bin/env bash
-# P-DEPS-ROOT-A-02-L — Local cargo security audit gate.
-# Mirrors the enforcement in the Forgejo cargo-audit CI job.
-# Usage:
-#   ./build/scripts/ci/cargo-audit-local.sh
-#
-# Exit codes:
-#   0  — no advisories
-#   1  — advisories found (or cargo-audit not installed / build failed)
-#
-# Install cargo-audit once:
-#   cargo install --locked cargo-audit
-
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The same server lock, raw scanner output and review policy are used locally and in CI.
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-SERVER_DIR="$REPO_ROOT/server"
-AUDIT_CONFIG="$SERVER_DIR/.cargo-audit.toml"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+cd "$repo_root"
 
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-NC='\033[0m'
+raw="${CARGO_AUDIT_JSON_OUTPUT:-}"
+if [[ -z "$raw" ]]; then
+  raw="$(mktemp)"
+  trap 'rm -f "$raw"' EXIT
+fi
+mkdir -p "$(dirname "$raw")"
+exec 3>"$raw"
 
-echo "=== Myoxus: cargo audit (deny warnings) ==="
-
-CARGO_AUDIT_JSON_OUTPUT="${CARGO_AUDIT_JSON_OUTPUT:-}"
-
-# Ensure cargo-audit is available.
-if ! command -v cargo-audit &>/dev/null; then
-  echo "cargo-audit not found. Installing (this may take a minute)..."
+if ! command -v cargo-audit >/dev/null; then
   cargo install --locked cargo-audit --version 0.22.1 --quiet
 fi
 
-cd "$SERVER_DIR"
-
-# cargo-audit 0.22 does not load a project configuration file itself. Keep the
-# reviewed exception list in the server tree and translate it into explicit CLI
-# arguments so local and Forgejo runs enforce the same policy.
-AUDIT_ARGS=(--deny warnings)
-while IFS= read -r advisory_id; do
-  AUDIT_ARGS+=(--ignore "$advisory_id")
-done < <(
-  grep -E '^[[:space:]]*ignore[[:space:]]*=' "$AUDIT_CONFIG" \
-    | grep -oE 'RUSTSEC-[0-9]{4}-[0-9]{4}' \
-    || true
-)
-
-set +e
-if [ -n "$CARGO_AUDIT_JSON_OUTPUT" ]; then
-  mkdir -p "$(dirname "$CARGO_AUDIT_JSON_OUTPUT")"
-  cargo audit "${AUDIT_ARGS[@]}" --json >"$CARGO_AUDIT_JSON_OUTPUT" 2>&1
-else
-  cargo audit "${AUDIT_ARGS[@]}" 2>&1
-fi
-AUDIT_EXIT=$?
-set -e
-
-echo ""
-if [ "$AUDIT_EXIT" -eq 0 ]; then
-  echo -e "${GREEN}✓ cargo audit: no advisories${NC}"
-  exit 0
-else
-  echo -e "${RED}✗ cargo audit: policy findings remain (see above)${NC}"
-  if [ -n "$CARGO_AUDIT_JSON_OUTPUT" ]; then
-    echo "Full report: $CARGO_AUDIT_JSON_OUTPUT"
-  fi
-  echo ""
-  echo "To suppress a confirmed false-positive, add to server/.cargo-audit.toml:"
-  echo '  [advisories]'
-  echo '  ignore = ["RUSTSEC-XXXX-XXXX"]  # reason: <justification>'
-  echo ""
-  echo "Document every suppression in docs/dev/dependency-audit.md."
-  exit 1
-fi
+# Leave findings unfiltered. Independently validate every warning in the JSON
+# so a scanner failure cannot be mistaken for a reviewed maintenance warning.
+status=0
+(cd server && cargo audit --file Cargo.lock --json) >&3 || status=$?
+exec 3>&-
+"${PYTHON:-python3}" build/scripts/ci/verify-server-cargo-audit.py \
+  "$raw" "$status" "${CARGO_AUDIT_POLICY_OUTPUT:-}"

@@ -3,7 +3,7 @@
 //!
 //! Sniffs the magic bytes of an uploaded font binary, rejects webfont
 //! containers (WOFF/WOFF2), parses the OS/2 + `name` tables via
-//! `ttf-parser`, and auto-detects the license from the `name` table (id 13
+//! Skrifa, and auto-detects the license from the `name` table (id 13
 //! "License Description" + id 14 "License URL").
 //!
 //! The output is a [`FontMetadata`] consumed by the `uploadPdfFont` GraphQL
@@ -11,7 +11,12 @@
 //! persist a `pdf_fonts` row.
 
 use myoxus_domain::entities::PdfFontLicense;
-use ttf_parser::name::name_id;
+use skrifa::FontRef;
+use skrifa::raw::{
+  ReadError, TableProvider,
+  tables::name::{Name, NameId},
+  types::Version16Dot16,
+};
 
 /// PDF-hotpath font container detected from the file's magic bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,7 +44,7 @@ pub struct FontMetadata {
   pub family_name: String,
   /// Typographic subfamily / style (`name` table id 17, falling back to id 2).
   pub style: String,
-  /// CSS-style weight in [100, 900], read from the OS/2 `usWeightClass` field.
+  /// CSS-style weight in [1, 1000], read from the OS/2 `usWeightClass` field.
   pub weight: u16,
   /// License auto-detected from the `name` table. `None` means no
   /// recognisable hint was found and the admin must pick one explicitly when
@@ -64,7 +69,7 @@ pub enum FontValidationError {
   /// Webfont containers are valid for browsers but forbidden in the PDF path.
   #[error("{0} is not supported for PDF export; upload TTF or OTF")]
   UnsupportedWebFont(&'static str),
-  /// `ttf-parser` could not parse the SFNT tables.
+  /// A required SFNT table is missing or malformed.
   #[error("invalid font binary: {0}")]
   InvalidSfnt(String),
   /// OS/2 weight class was outside the legal CSS range [1, 1000].
@@ -115,38 +120,53 @@ fn sniff_container(bytes: &[u8]) -> Result<FontContainer, FontValidationError> {
   }
 }
 
-/// Return raw SFNT bytes for the PDF hotpath.
-fn decode_to_sfnt(container: FontContainer, bytes: &[u8]) -> Result<Vec<u8>, FontValidationError> {
-  match container {
-    FontContainer::Sfnt => Ok(bytes.to_vec()),
+/// Skrifa reads tables lazily. Validate the required face data even when a
+/// consumer only needs the names or embedding permissions.
+pub(crate) fn checked_face(bytes: &[u8]) -> Result<FontRef<'_>, ReadError> {
+  let face = FontRef::new(bytes)?;
+  let head = face.head()?;
+  face.hhea()?;
+  let maxp = face.maxp()?;
+  if !(16..=16384).contains(&head.units_per_em())
+    || !matches!(head.index_to_loc_format(), 0 | 1)
+    || !matches!(
+      maxp.version(),
+      Version16Dot16::VERSION_0_5 | Version16Dot16::VERSION_1_0
+    )
+    || maxp.num_glyphs() == 0
+  {
+    return Err(ReadError::MalformedData("invalid head or maxp table"));
   }
+  Ok(face)
 }
 
-/// Pull a UTF-16BE name table entry, preferring the Windows platform.
-fn name_table_string(face: &ttf_parser::Face, target_id: u16) -> Option<String> {
-  let names = face.names();
-  // Pass 1: prefer Windows platform / Unicode encoding (en-US locale 0x0409
-  // when present, otherwise the first match of any locale).
-  let mut best_us: Option<String> = None;
-  let mut best_any: Option<String> = None;
-  for i in 0..names.len() {
-    let n = names.get(i)?;
-    if n.name_id != target_id {
+/// Prefer Windows en-US to the first Unicode or Windows symbol/BMP record.
+/// Decode strictly so malformed UTF-16 cannot contribute a license hint.
+fn name_table_string(names: &Name<'_>, target_id: NameId) -> Option<String> {
+  let data = names.string_data().as_bytes();
+  let mut fallback = None;
+  for record in names.name_record() {
+    if record.name_id() != target_id || !matches!((record.platform_id(), record.encoding_id()), (0, _) | (3, 0 | 1)) {
       continue;
     }
-    // ttf-parser only decodes Unicode-shaped name records via `to_string`.
-    let Some(text) = n.to_string() else { continue };
-    if text.is_empty() {
+    let english = record.platform_id() == 3 && record.language_id() == 0x0409;
+    if (!english && fallback.is_some()) || record.length() == 0 || !record.length().is_multiple_of(2) {
       continue;
     }
-    if n.platform_id == ttf_parser::PlatformId::Windows && n.language_id == 0x0409 && best_us.is_none() {
-      best_us = Some(text.clone());
+    let start = record.string_offset().to_u32() as usize;
+    let Some(bytes) = data.get(start..start + usize::from(record.length())) else {
+      continue;
+    };
+    let units = bytes.chunks_exact(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
+    let Ok(text) = char::decode_utf16(units).collect::<Result<String, _>>() else {
+      continue;
+    };
+    if english {
+      return Some(text);
     }
-    if best_any.is_none() {
-      best_any = Some(text);
-    }
+    fallback = Some(text);
   }
-  best_us.or(best_any)
+  fallback
 }
 
 /// Match license keywords with case-insensitive substring search. Order
@@ -178,7 +198,7 @@ fn detect_license_from_text(text: &str) -> Option<PdfFontLicense> {
 ///
 /// 1. Empty-input rejection.
 /// 2. Container sniffing (TTF/OTF only; WOFF/WOFF2 fail closed).
-/// 3. Parsing of OS/2 + `name` tables via `ttf-parser`.
+/// 3. Parsing of OS/2 + `name` tables via Skrifa.
 /// 4. License auto-detection from `name` table id 13/14.
 pub fn validate_font_bytes(bytes: &[u8]) -> Result<FontMetadata, FontValidationError> {
   if bytes.is_empty() {
@@ -186,32 +206,36 @@ pub fn validate_font_bytes(bytes: &[u8]) -> Result<FontMetadata, FontValidationE
   }
 
   let container = sniff_container(bytes)?;
-  let sfnt = decode_to_sfnt(container, bytes)?;
-
-  let face = ttf_parser::Face::parse(&sfnt, 0).map_err(|e| FontValidationError::InvalidSfnt(e.to_string()))?;
+  let face = checked_face(bytes).map_err(|e| FontValidationError::InvalidSfnt(e.to_string()))?;
+  let names = face
+    .name()
+    .map_err(|_| FontValidationError::MissingNameEntries("missing name table"))?;
+  // Version 1 inserts language tag records between the name records and their strings.
+  if names.version() > 1 || usize::from(names.storage_offset()) < names.lang_tag_record_byte_range().end {
+    return Err(FontValidationError::InvalidSfnt("invalid name table".to_owned()));
+  }
 
   // Family: prefer the typographic family name (id 16); fall back to the
   // legacy compatible-family (id 1). One of the two is always populated for
   // any conformant font.
-  let family_name = name_table_string(&face, name_id::TYPOGRAPHIC_FAMILY)
-    .or_else(|| name_table_string(&face, name_id::FAMILY))
+  let family_name = name_table_string(&names, NameId::TYPOGRAPHIC_FAMILY_NAME)
+    .or_else(|| name_table_string(&names, NameId::FAMILY_NAME))
     .ok_or(FontValidationError::MissingNameEntries(
       "missing family name (name table id 1 or 16)",
     ))?;
 
   // Style: prefer typographic subfamily (id 17), fall back to subfamily (id 2).
-  let style = name_table_string(&face, name_id::TYPOGRAPHIC_SUBFAMILY)
-    .or_else(|| name_table_string(&face, name_id::SUBFAMILY))
+  let style = name_table_string(&names, NameId::TYPOGRAPHIC_SUBFAMILY_NAME)
+    .or_else(|| name_table_string(&names, NameId::SUBFAMILY_NAME))
     .unwrap_or_else(|| "Regular".to_owned());
 
-  // Weight class: ttf-parser exposes the OS/2 `usWeightClass` via Face::weight().
-  let weight: u16 = face.weight().to_number();
+  let weight = face.os2().map_or(400, |os2| os2.us_weight_class());
   if !(1..=1000).contains(&weight) {
     return Err(FontValidationError::InvalidWeight(weight));
   }
 
-  let license_description = name_table_string(&face, name_id::LICENSE);
-  let license_url = name_table_string(&face, name_id::LICENSE_URL);
+  let license_description = name_table_string(&names, NameId::LICENSE_DESCRIPTION);
+  let license_url = name_table_string(&names, NameId::LICENSE_URL);
 
   let detected_license = license_description
     .as_deref()
@@ -287,10 +311,8 @@ mod tests {
   }
 
   #[test]
-  fn woff2_rejected_with_clear_message() {
-    let mut bytes = b"wOF2".to_vec();
-    bytes.extend_from_slice(&[0u8; 60]);
-    let err = validate_font_bytes(&bytes).unwrap_err();
+  fn real_inter_woff2_rejected_with_clear_message() {
+    let err = validate_font_bytes(include_bytes!("../../../../static/fonts/inter-regular-latin.woff2")).unwrap_err();
     match err {
       FontValidationError::UnsupportedWebFont(format) => {
         assert_eq!(format, "WOFF2");
@@ -324,19 +346,31 @@ mod tests {
   }
 
   #[test]
-  fn real_inter_woff2_fixture_is_rejected() {
-    // The fixture lives under `server/static/fonts/` at the workspace root.
-    // CARGO_MANIFEST_DIR points at `server/crates/application` for this crate.
-    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let fixture = manifest_dir.join("../../static/fonts/inter-regular-latin.woff2");
-    let Ok(bytes) = std::fs::read(&fixture) else {
-      eprintln!("skipping: {} not present in this checkout", fixture.display());
-      return;
-    };
-    let err = validate_font_bytes(&bytes).expect_err("real Inter WOFF2 must be rejected");
-    assert!(
-      matches!(err, FontValidationError::UnsupportedWebFont("WOFF2")),
-      "got: {err:?}"
-    );
+  fn typographic_names_weight_and_license_require_a_valid_face() {
+    let fixture =
+      std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../static/fonts/ibm-plex-mono-semibold-italic.ttf");
+    let mut bytes = std::fs::read(fixture).unwrap();
+    let metadata = validate_font_bytes(&bytes).unwrap();
+    // The legacy name records instead split the face at "SemiBold" / "Italic".
+    assert_eq!(metadata.family_name, "IBM Plex Mono");
+    assert_eq!(metadata.style, "SemiBold Italic");
+    assert_eq!(metadata.weight, 600);
+    assert_eq!(metadata.detected_license, Some(PdfFontLicense::Ofl11));
+    assert_eq!(metadata.license_url.as_deref(), Some("http://scripts.sil.org/OFL"));
+
+    // Preserve all metadata but corrupt unitsPerEm in the otherwise valid head.
+    let head = FontRef::new(&bytes)
+      .unwrap()
+      .table_directory()
+      .table_records()
+      .iter()
+      .find(|table| table.tag() == skrifa::Tag::new(b"head"))
+      .unwrap()
+      .offset() as usize;
+    bytes[head + 18..head + 20].fill(0);
+    assert!(matches!(
+      validate_font_bytes(&bytes),
+      Err(FontValidationError::InvalidSfnt(_))
+    ));
   }
 }

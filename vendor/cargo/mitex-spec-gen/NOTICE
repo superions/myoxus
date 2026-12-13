@@ -1,0 +1,10 @@
+MiTeX 0.2.4 (https://github.com/mitex-rs/mitex)
+Myriad-Dreamin, OrangeX4 and mgt. Apache License 2.0.
+Upstream revision f69eb43b52372e141b35661c049ce522567adbf0.
+Myoxus modifications: runtime sources only, rustc-hash in lexer and
+specification, no archive codec, bundled JSON replaces build-time generation.
+
+SHA-256 of the published crates.io archives:
+mitex-lexer     0fd0a245774eed6cbf0df25bc3a9c6cc64445a5ea2c3a241f1c9691d83ae214b
+mitex-spec      12ecaa5f36d60e2d64ea5508d1be44b1c19daa50518f5b8425f36697fdc60509
+mitex-spec-gen  a1e9ef918ec9c2a14e60ebb20275684b483d23afb5c3314127c9eb46ce74ae68

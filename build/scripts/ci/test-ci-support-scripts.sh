@@ -1010,7 +1010,7 @@ grep -q 'publish-distribution-overview.mjs' \
   build/scripts/ci/publish-electron-release.mjs
 grep -q 'const PLATFORMS = \["linux", "windows", "macos"\]' \
   build/scripts/release/forgejo-client-release.mjs
-grep -q '\["clients"\]' build/scripts/release/forgejo-client-release.mjs
+node --input-type=module -e 'import { planClientRuns, platformsForScope } from "./build/scripts/release/forgejo-client-release.mjs"; import assert from "node:assert/strict"; assert.deepEqual(planClientRuns(platformsForScope(), []), [{scope:"clients"}]);'
 ! grep -q 'release)' build/scripts/release/release.sh
 ! grep -Eq 'yarn (install|build)|docker (build|compose)|cargo (build|test|check)' \
   build/scripts/release/release.sh \
@@ -1312,6 +1312,12 @@ for (const artifactKind of [
 const desktopWorkflow = parse(
   readFileSync(".forgejo/workflows/release-desktop.yml", "utf8"),
 );
+for (const [name, job] of Object.entries(desktopWorkflow.jobs)) {
+  const publish = job.steps.findIndex(step => step.run?.includes("node build/scripts/ci/publish-electron-release.mjs"));
+  if (publish < 0) continue;
+  const stage = job.steps.findIndex(step => step.run?.includes("stage-runner-artifacts.sh"));
+  if (stage < 0 || stage >= publish) throw new Error(`${name} must stage original bytes before publication`);
+}
 const desktopPreflightRuns = desktopWorkflow.jobs["contract-preflight"].steps
   .map(step => String(step.run ?? ""))
   .join("\n");
@@ -1369,12 +1375,12 @@ if (
 }
 const scopeInput = desktopWorkflow.on?.workflow_dispatch?.inputs?.scope;
 if (
-  scopeInput?.default !== "full" ||
+  scopeInput?.default !== "clients" ||
   JSON.stringify(scopeInput.options) !==
     JSON.stringify(["full", "clients", "linux", "windows", "macos"])
 ) {
   throw new Error(
-    "Desktop release scope must be exactly full, clients, linux, windows, or macos",
+    "Desktop releases must default to clients and retain the exact five scopes",
   );
 }
 for (const job of [
@@ -1418,6 +1424,19 @@ if (
 }
 const windowsStep = name =>
   windowsJob.steps.find(candidate => candidate.name === name);
+const cellStage = windowsStep("Stage digest-bound Windows cell")?.run ?? "";
+if (!cellStage.includes('formats = @("nsis", "zip")') ||
+    !cellStage.includes('[Text.UTF8Encoding]::new($false)') ||
+    !cellStage.includes('[IO.File]::WriteAllText("$temporary/cell.json"')) {
+  throw new Error("Linux aggregation needs Windows NSIS/ZIP cell metadata in BOM-free UTF-8");
+}
+for (const mode of ["signed", "unsigned-test"]) {
+  const job = mode === "signed" ? windowsJob : desktopWorkflow.jobs["windows-unsigned-test"];
+  if (!job.steps.some(step => step.run?.includes("verify-windows-client-install.ps1") &&
+      step.run.includes("-Runtime " + mode))) {
+    throw new Error("All Windows runtime gates must use the installation owner");
+  }
+}
 for (const signedStep of [
   "Import the workflow-scoped signing certificate",
   "Build and Authenticode-sign NSIS, ZIP, and contained executables",
@@ -1510,6 +1529,12 @@ for (const workflow of [desktopWorkflow, packagingWorkflow]) {
       !linux.needs.includes("linux-update-fixtures")) {
     throw new Error("Native install owners must consume the shared built fixtures without installing the workspace");
   }
+  const windowsUpdate = windows.steps.find(step => step.env?.MYOXUS_UPDATE_E2E_BACKEND);
+  if (windowsUpdate?.shell !== windowsPowerShellShell ||
+      windowsUpdate.run !== "./build/scripts/ci/run-windows-electron-update.ps1" ||
+      windowsUpdate.env.CARGO_BUILD_JOBS !== "2") {
+    throw new Error("Windows N/N+1 needs the shared PowerShell owner and bounded native builds");
+  }
   const windowsChannels = workflow === packagingWorkflow
     ? "${{ (!inputs.update_channel || inputs.update_channel == 'all') && fromJSON('[\"stable\",\"beta\",\"internal\"]') || fromJSON(format('[\"{0}\"]', inputs.update_channel)) }}"
     : ["stable","beta","internal"];
@@ -1530,8 +1555,8 @@ if (packagingWorkflow.on.workflow_dispatch.inputs.windows_update_backend.default
 }
 const macLabels = ["self-hosted", "macos", "x64", "electron-macos-x64"];
 if (packagingWorkflow.concurrency?.["cancel-in-progress"] !== false ||
-    packagingWorkflow.concurrency?.group !== "${{ github.workflow }}-${{ github.ref }}") {
-  throw new Error("Packaging workflows must queue per branch without canceling active native builds");
+    packagingWorkflow.concurrency?.group !== "${{ github.workflow }}-${{ github.ref }}-${{ (inputs.verify_updates == true || inputs.verify_updates == 'true') && 'updates' || 'packages' }}") {
+  throw new Error("Queue packages and N/N+1 independently per branch without canceling native builds");
 }
 for (const filename of [".forgejo/workflows/electron-packaging.yml", ".forgejo/workflows/release-desktop.yml", ".forgejo/workflows/graphql-codegen.yml", "build/scripts/ci/verify-macos-electron-toolchain.sh"]) {
   const source = readFileSync(filename, "utf8");
@@ -1618,23 +1643,59 @@ const linuxInstall = desktopWorkflow.jobs["linux-install"];
 const linuxPublish = desktopWorkflow.jobs["linux-publish"];
 const linuxPublishRuns = linuxPublish?.steps.map(step => String(step.run ?? "")).join("\n") ?? "";
 const installRuns = linuxInstall?.steps.map(step => String(step.run ?? "")).join("\n") ?? "";
+const evidenceAssert = require("node:assert/strict");
+const {
+  requireRuntimeEvent, validateOfflineRoute, validateServerInfo, validatePackageName,
+} = require("./build/scripts/ci/verify-electron-product-flow-evidence.mjs");
+const pinnedServer = readFileSync("server/Cargo.toml", "utf8")
+  .split("[workspace.package]", 2)[1].match(/^\s*version\s*=\s*"([^"]+)"/m)[1];
+const info = { flavor: "myoxus-rust", initialized: true, version: pinnedServer };
+validateServerInfo(info, "production contract");
+evidenceAssert.throws(() => validateServerInfo({...info, version:pinnedServer + "-wrong"}, "drift"), /initialized Myoxus server/);
+validateOfflineRoute("assets://./workspace/ws/doc", "ws", "doc");
+for (const url of ["https://example.org/workspace/ws/doc", "assets://other/workspace/ws/doc", "assets://./workspace/ws/doc2"]) {
+  evidenceAssert.throws(() => validateOfflineRoute(url, "ws", "doc"), /offline route/);
+}
+const event = {level:"error", source:"requestfailed", text:"net::ERR_INTERNET_DISCONNECTED", url:"assets://./_server/test/graphql", method:"POST", operationType:"query"};
+requireRuntimeEvent(event, "CDP request");
+evidenceAssert.throws(() => requireRuntimeEvent({...event, operationType:"unknown"}, "CDP request"), /invalid operation/);
+evidenceAssert.throws(() => requireRuntimeEvent({...event, body:"unexpected"}, "CDP request"), /exactly/);
+const windowsCell = {platform:"windows", arch:"x64", channel:"stable"};
+validatePackageName("myoxus-1.2.3-stable-windows-x64.exe", windowsCell, "1.2.3", "nsis");
+evidenceAssert.throws(() => validatePackageName("myoxus-1.2.3-stable-windows-x64.zip", windowsCell, "1.2.3", "nsis"), /release tuple/);
+const aggregateSteps = desktopWorkflow.jobs["aggregate-release"].steps;
+const evidenceCommand = aggregateSteps.find(step => step.run?.includes("verify-electron-product-flow-evidence.mjs")).run;
+const evidenceInputs = evidenceCommand.split("verify-electron-product-flow-evidence.mjs")[1].match(/[^\s"]+\/(?:product-flow|build-only)\.json/g);
+if (new Set(evidenceInputs).size !== 9 ||
+    !linuxInstall.steps.some(step => step.run?.includes("run-linux-electron-product-flow.sh") &&
+      step.if === "${{ inputs.scope == 'full' }}")) {
+  throw new Error("Full desktop verification requires nine distinct inputs and installed Linux product flows");
+}
+for (const format of ["deb","rpm","flatpak"]) {
+  const receive = aggregateSteps.find(step => step.with?.name === "linux-install-" + format);
+  if (!receive || !evidenceInputs.includes(receive.with.path + "/runtime/product-flow.json")) {
+    throw new Error("Linux runtime evidence disconnected from aggregation: " + format);
+  }
+}
+const regularInstallRuns = linuxInstall.steps
+  .filter(step => step.if !== "${{ inputs.scope == 'full' }}")
+  .map(step => step.run ?? "").join("\n");
 const packageArtifact = "linux-client-packages";
 if (
   !linuxRuns.includes("--require-publishable") ||
   linuxRuns.includes("publish-electron-release.mjs") ||
   linuxInstall?.needs !== "linux-packages" ||
-  JSON.stringify(linuxInstall?.strategy?.matrix?.include) !== JSON.stringify([
-    { format: "deb", runner: "electron-ubuntu-24.04-x64" },
-    { format: "rpm", runner: "electron-fedora-44-x64" },
-  ]) ||
-  JSON.stringify(linuxInstall?.["runs-on"]) !== JSON.stringify(["self-hosted", "linux", "x64", "${{ matrix.runner }}"]) ||
+  linuxInstall.strategy.matrix.format !== `\${{ inputs.scope == 'full' && fromJSON('["deb","rpm","flatpak"]') || fromJSON('["deb","rpm"]') }}` ||
+  linuxInstall["runs-on"].at(-1) !== desktopWorkflow.jobs["linux-update-e2e"]["runs-on"].at(-1).replaceAll("matrix.backend", "matrix.format") ||
   JSON.stringify(linuxPublish?.needs) !== JSON.stringify(["linux-packages", "linux-install"]) ||
   !desktopWorkflow.jobs["aggregate-release"].needs.includes("linux-install") ||
   !installRuns.includes("flock -w 300 /var/lib/forgejo-runner/package-maintenance.lock") ||
   !installRuns.includes("verify-installed-linux-package.mjs") ||
   !linuxPublishRuns.includes("--require-publishable") ||
   !linuxPublishRuns.includes("publish-electron-release.mjs") ||
-  /yarn|release\.linux\.packages|run-release-linux-packages/.test(installRuns + linuxPublishRuns)
+  /yarn/.test(regularInstallRuns + linuxPublishRuns) ||
+  !installRuns.includes("yarn install --immutable --mode=skip-build") ||
+  /release\.linux\.packages|run-release-linux-packages|make-linux/.test(installRuns + linuxPublishRuns)
 ) throw new Error("Linux release must build once, install on both dedicated runners and gate publication/aggregation");
 if (String(linuxInstall.if) !== String(linuxJob.if) ||
     String(linuxPublish.if) !== "${{ inputs.scope == 'clients' || inputs.scope == 'linux' }}")
@@ -1786,6 +1847,15 @@ CI_RUNNER_CACHE="$tmpdir/cache" \
   GITHUB_SHA=abc \
   bash build/scripts/ci/stage-runner-artifacts.sh "$tmpdir/source" dependency-health >/dev/null
 test -f "$tmpdir/cache/artifacts/local/repo/dependency-health/7-abc/sub/report.txt"
+(
+  export CI_RUNNER_CACHE="$tmpdir/cache" GITHUB_REPOSITORY=local/repo GITHUB_RUN_NUMBER=8 GITHUB_SHA=abc
+  stage=(bash build/scripts/ci/stage-runner-artifacts.sh "$tmpdir/source" windows-client-release)
+  "${stage[@]}" >/dev/null
+  "${stage[@]}" >/dev/null
+  printf 'replacement' > "$tmpdir/source/sub/report.txt"
+  expect_failure conflicting-stage "${stage[@]}"
+  grep -qx report "$tmpdir/cache/artifacts/local/repo/windows-client-release/8-abc/sub/report.txt"
+)
 mkdir -p "$tmpdir/empty-source"
 expect_failure empty-stage bash build/scripts/ci/stage-runner-artifacts.sh "$tmpdir/empty-source"
 grep -q 'No artifact files found' "$tmpdir/empty-stage.log"
@@ -2392,6 +2462,7 @@ mkdir -p "$tmpdir/reports"
 printf '{}\n' >"$tmpdir/reports/android-gradle-osv.json"
 printf '{}\n' >"$tmpdir/reports/yarn-audit.json"
 printf '{}\n' >"$tmpdir/reports/cargo-audit.json"
+printf '{"blocked":[],"monitored":[],"retired":[]}\n' >"$tmpdir/reports/server-cargo-policy.json"
 printf '{}\n' >"$tmpdir/reports/electron-cargo-audit.json"
 printf '{}\n' >"$tmpdir/reports/electron-dependency-policy.json"
 printf '{}\n' >"$tmpdir/reports/release-dependency-policy.json"

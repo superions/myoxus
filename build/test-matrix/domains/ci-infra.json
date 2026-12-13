@@ -143,6 +143,48 @@
       "replacement_notes": "Live CI and local selection run this complete suite once. Other build/release entry jobs invoke the same guard directly for independent fail-fast protection; its fixtures are owned here."
     },
     {
+      "id": "lint.server-cargo-audit",
+      "tier": "fast",
+      "tier_default": false,
+      "owner_domain": "ci-infra",
+      "command": "\"${PYTHON:-python3}\" build/scripts/ci/test-server-cargo-audit.py && \"${PYTHON:-python3}\" build/scripts/dependencies/verify-renderer-sources.py && bash build/scripts/ci/cargo-audit-local.sh",
+      "cwd": ".",
+      "current_workflows": ["release-linux.yml", "server-build.yml"],
+      "replaces_scripts": ["build/scripts/ci/test-cargo-audit-fail.sh"],
+      "blocking_mode": "blocking",
+      "default_gate": false,
+      "default_inclusion_reason": "Block unreviewed server lock findings and changed renderer sources without a Rust build.",
+      "estimated_cost_center": "Cargo advisory database fetch and a single lock scan",
+      "cheaper_layer_candidate": "none, live advisories change independently of the lock",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [
+        "server/Cargo.toml",
+        "server/**/Cargo.toml",
+        "server/Cargo.lock",
+        "server/.cargo-audit.toml",
+        "build/scripts/ci/cargo-audit-local.sh",
+        "build/scripts/ci/verify-server-cargo-audit.py",
+        "build/scripts/ci/test-server-cargo-audit.py",
+        "build/scripts/dependencies/verify-renderer-sources.py",
+        "vendor/cargo/syntect/**",
+        "vendor/cargo/mitex-spec/**",
+        "vendor/cargo/mitex-lexer/**",
+        "vendor/cargo/mitex-spec-gen/**",
+        "vendor/cargo/typst-yaml/**"
+      ],
+      "required_services": ["Python 3.11+", "Cargo audit", "network"],
+      "expected_artifacts": [],
+      "timeout_seconds": 600,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial scanner and database update",
+      "cleanup_isolation_rule": "temporary raw report removed on exit",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/dev/dependency-audit.md",
+      "replacement_notes": "Skip broad --tier fast to avoid unrelated network scans. Dependency Health runs the same policy with raw and classified reports."
+    },
+    {
       "id": "matrix.self-check",
       "tier": "precommit",
       "owner_domain": "ci-infra",
@@ -1062,6 +1104,7 @@
     },
     {
       "id": "dependency.health",
+      "subsumes_suites": ["lint.server-cargo-audit"],
       "tier": "nightly",
       "owner_domain": "ci-infra",
       "command": "bash build/scripts/ci/run-dependency-health-report.sh",
@@ -1070,7 +1113,7 @@
       "replaces_scripts": [],
       "blocking_mode": "blocking",
       "default_gate": false,
-      "default_inclusion_reason": "The wrapper absorbs unrelated repository report debt internally, while general release and Electron closure advisories plus missing report contracts remain hard failures.",
+      "default_inclusion_reason": "The wrapper absorbs unrelated repository report debt internally, while the server RustSec policy, general release and Electron closure advisories plus missing report contracts remain hard failures.",
       "estimated_cost_center": "network/cache/audit tools plus one production bundle per shipping client target",
       "cheaper_layer_candidate": "path-specific dependency check on lockfile change",
       "removal_or_quarantine_candidate": "keep the reporting steps; do not weaken the Electron closure blocker",
@@ -1095,9 +1138,17 @@
         "server/**/Cargo.toml",
         "server/Cargo.lock",
         "server/.cargo-audit.toml",
+        "vendor/cargo/typst-yaml/**",
+        "vendor/cargo/mitex-spec-gen/**",
+        "vendor/cargo/mitex-lexer/**",
+        "vendor/cargo/syntect/**",
+        "vendor/cargo/mitex-spec/**",
+        "build/scripts/dependencies/verify-renderer-sources.py",
         "build/scripts/ci/audit-electron-cargo-targets.sh",
         "build/scripts/ci/audit-gradle-locks-osv.mjs",
         "build/scripts/ci/cargo-audit-local.sh",
+        "build/scripts/ci/test-server-cargo-audit.py",
+        "build/scripts/ci/verify-server-cargo-audit.py",
         "build/scripts/ci/detect-dep-duplicates.sh",
         "build/scripts/ci/prepare-artifact-dir.sh",
         "build/scripts/ci/run-dependency-health-report.sh",
@@ -1133,7 +1184,7 @@
         "new_skip": 0
       },
       "documentation_output_target": "build/scripts/ci/README.md",
-      "replacement_notes": "Blocking matrix wrapper: repository-wide report steps preserve their results without failing, while general release and stricter Electron closures propagate as hard failures."
+      "replacement_notes": "Blocking matrix wrapper: repository-wide report steps preserve their results without failing, while the server RustSec policy and general release and Electron closures propagate as hard failures."
     },
     {
       "id": "server.packages.install",
@@ -1273,6 +1324,26 @@
       ],
       "select_suites": ["lint.cargo-dependency-source"],
       "reason": "Validate real workspace consumers and resolved advisory targets before compilation."
+    },
+    {
+      "id": "server-cargo-audit",
+      "paths": [
+        "server/Cargo.toml",
+        "server/**/Cargo.toml",
+        "server/Cargo.lock",
+        "server/.cargo-audit.toml",
+        "build/scripts/ci/cargo-audit-local.sh",
+        "build/scripts/ci/verify-server-cargo-audit.py",
+        "build/scripts/ci/test-server-cargo-audit.py",
+        "build/scripts/dependencies/verify-renderer-sources.py",
+        "vendor/cargo/syntect/**",
+        "vendor/cargo/mitex-spec/**",
+        "vendor/cargo/mitex-lexer/**",
+        "vendor/cargo/mitex-spec-gen/**",
+        "vendor/cargo/typst-yaml/**"
+      ],
+      "select_suites": ["lint.server-cargo-audit"],
+      "reason": "Check server dependency changes without compiling product code or rebuilding client bundles."
     },
     {
       "id": "repository-skills",

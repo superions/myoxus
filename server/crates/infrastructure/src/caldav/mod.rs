@@ -31,6 +31,7 @@ pub use sync::{CalDavSyncResult, CalDavSyncService, CredentialDecryptor, Plainte
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use myoxus_domain::timezone::IanaZone;
 use reqwest::{
   Client, Method, RequestBuilder, Url,
   header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue},
@@ -1593,7 +1594,7 @@ fn build_event(fields: RawVEventFields) -> Result<ParsedVEvent, String> {
 ///
 /// Supported formats:
 /// - `19980119T070000Z` — UTC DATE-TIME (Z suffix).
-/// - `19980119T070000` with TZID — local time converted to UTC via `chrono-tz`.
+/// - `19980119T070000` with TZID — local time converted to UTC via the bundled IANA database.
 /// - `19980119T070000` without TZID — fallback to UTC with a warning.
 /// - `19980119` — DATE only (midnight UTC).
 fn parse_ical_datetime(value: &str, tzid: Option<&str>) -> Result<DateTime<Utc>, String> {
@@ -1613,8 +1614,7 @@ fn parse_ical_datetime(value: &str, tzid: Option<&str>) -> Result<DateTime<Utc>,
       .map_err(|e| format!("parse local datetime '{v}': {e}"))?;
 
     if let Some(tz_name) = tzid {
-      // Try to parse the TZID into a chrono_tz timezone.
-      match tz_name.parse::<chrono_tz::Tz>() {
+      match tz_name.parse::<IanaZone>() {
         Ok(tz) => {
           use chrono::TimeZone;
           match tz.from_local_datetime(&naive) {

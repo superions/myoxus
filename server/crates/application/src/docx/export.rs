@@ -10,6 +10,7 @@ use std::{
 };
 
 use myoxus_public_render::{Block, InlineText, PublicDocIr, PublicListKind};
+use skrifa::raw::TableProvider;
 use wordcraft_doc::{
   Cell, CharProps, Document, InlineObject, Paragraph, Row, Table,
   numbering::ListKind,
@@ -19,6 +20,7 @@ use wordcraft_doc::{
 use yjs::native_text::{NativeTextField, NativeTextSpan};
 
 use super::{ConversionWarning, ImportError};
+use crate::pdf_export::font_validator::checked_face;
 use crate::ports::{
   BlobStoragePort,
   blob::{BlobKey, BlobStatus, BlobStore},
@@ -493,15 +495,11 @@ fn embed_theme_fonts(document: &mut Document, assets: &[wordcraft_docx::FontToEm
     .cloned()
     .collect();
   for font in &fonts {
-    let face = ttf_parser::Face::parse(&font.data, 0).map_err(|_| ImportError::Conversion)?;
+    let face = checked_face(&font.data).map_err(|_| ImportError::Conversion)?;
     // Preview/print-only, restricted and bitmap-only fonts cannot be shipped as
     // editable outline fonts. Full faces respect the no-subsetting flag.
-    let os2 = face
-      .raw_face()
-      .table(ttf_parser::Tag::from_bytes(b"OS/2"))
-      .ok_or(ImportError::Conversion)?;
-    let flags = os2.get(8..10).ok_or(ImportError::Conversion)?;
-    if face.is_variable() || u16::from_be_bytes([flags[0], flags[1]]) & 0x0206 != 0 {
+    let flags = face.os2().map_err(|_| ImportError::Conversion)?.fs_type();
+    if face.table_data(skrifa::Tag::new(b"fvar")).is_some() || flags & 0x0206 != 0 {
       return Err(ImportError::Conversion);
     }
   }

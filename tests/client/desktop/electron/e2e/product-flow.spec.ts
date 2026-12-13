@@ -172,7 +172,7 @@ test.describe("D-ER-C-03/04/05 packaged server product flow", () => {
       await assertPackagedElectronClassification(first);
       (evidence.release as Record<string, unknown>).executable = {
         name: first.main.executableRealPath.split(/[\\/]/).at(-1),
-        sha256: await fileSha256(first.main.executableRealPath),
+        sha256: await fileSha256(first.main.processExecutablePath),
       };
       const login = await connectAndPasswordLogin(
         first.page,

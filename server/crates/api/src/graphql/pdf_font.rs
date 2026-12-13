@@ -21,7 +21,7 @@
 //! All upload, approve, reject and delete actions emit
 //! `pdf_export_config` events in the owning row transaction.
 
-use std::sync::Arc;
+use std::{io::Read, sync::Arc};
 
 use async_graphql::{Context, ID, Object, Result, SimpleObject, Upload};
 use chrono::{DateTime, Utc};
@@ -222,16 +222,17 @@ impl PdfFontMutationRoot {
     let upload = file
       .value(ctx)
       .map_err(|e| async_graphql::Error::new(format!("invalid upload: {e}")))?;
+    let max_font_bytes = state.config.pdf_export.max_font_bytes();
     let mut data = Vec::new();
-    use std::io::Read;
-    let mut reader = upload.content;
-    reader
+    // Read one byte past the cap so an oversized upload cannot pass as a valid prefix.
+    upload
+      .content
+      .take(max_font_bytes as u64 + 1)
       .read_to_end(&mut data)
       .map_err(|e| async_graphql::Error::new(format!("failed to read uploaded file: {e}")))?;
     if data.is_empty() {
       return Err(async_graphql::Error::new("font binary is empty"));
     }
-    let max_font_bytes = state.config.pdf_export.max_font_bytes();
     if data.len() > max_font_bytes {
       return Err(async_graphql::Error::new(format!(
         "font binary exceeds {} byte limit",

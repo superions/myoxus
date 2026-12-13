@@ -311,12 +311,7 @@ impl ApiQueryRoot {
   #[graphql(name = "gitSyncTimezones")]
   async fn git_sync_timezones(&self, ctx: &Context<'_>) -> Result<Vec<String>> {
     let _ = crate::graphql::utils::require_session(ctx).await?;
-    let mut values = chrono_tz::TZ_VARIANTS
-      .iter()
-      .map(ToString::to_string)
-      .collect::<Vec<_>>();
-    values.sort();
-    Ok(values)
+    Ok(myoxus_domain::timezone::IanaZone::names().map(str::to_owned).collect())
   }
 
   async fn auth(&self) -> auth::QueryRoot {

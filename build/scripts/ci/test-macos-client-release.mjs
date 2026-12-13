@@ -11,6 +11,7 @@ import { verifyReleaseMetadata } from "./verify-desktop-release-metadata.mjs";
 import { writeHomebrewCask } from "./write-homebrew-cask.mjs";
 import {
   expectedAssets,
+  planClientRuns,
   platformsForScope,
 } from "../release/forgejo-client-release.mjs";
 
@@ -168,6 +169,41 @@ test("client orchestration includes macOS by default and supports a bounded plat
   assert.equal(assets.filter((n) => /\.(dmg|zip)$/.test(n)).length, 4);
   assert.ok(assets.includes("latest.yml"));
   assert.ok(!assets.some((n) => n.endsWith(".exe")));
+  const ref = "clients-v1.2.3";
+  const revision = "a".repeat(40);
+  const run = {
+    id: 33,
+    workflow_id: "release-desktop.yml",
+    commit_sha: revision,
+    status: "running",
+    event_payload: {
+      ref: "refs/tags/" + ref,
+      inputs: { scope: "clients", channel: "stable", version: "1.2.3" },
+    },
+  };
+  const plan = (missing, candidate) =>
+    planClientRuns(missing, [candidate], "1.2.3", ref, revision);
+  assert.deepEqual(plan(["windows"], run), [{ scope: "clients", runId: 33 }]);
+  for (const mismatch of [
+    { status: "failure" },
+    { commit_sha: "b".repeat(40) },
+  ]) {
+    assert.deepEqual(plan(platformsForScope(), { ...run, ...mismatch }), [
+      { scope: "clients" },
+    ]);
+  }
+  run.event_payload.inputs.scope = "linux";
+  assert.deepEqual(
+    plan(platformsForScope(), {
+      ...run,
+      event_payload: JSON.stringify(run.event_payload),
+    }),
+    [
+      { scope: "linux", runId: 33 },
+      { scope: "windows", runId: undefined },
+      { scope: "macos", runId: undefined },
+    ],
+  );
 });
 
 test("normal macOS release owns build and publish without full-scope dependencies", () => {

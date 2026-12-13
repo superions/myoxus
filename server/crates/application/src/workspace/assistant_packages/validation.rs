@@ -7,6 +7,7 @@ use crate::workspace::WorkspaceInitialContent;
 use myoxus_domain::assistant_package::*;
 use myoxus_domain::database::*;
 use myoxus_domain::repositories::RepositoryError;
+use myoxus_domain::timezone::IanaZone;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn invalid(message: impl Into<String>) -> DatabaseServiceError {
@@ -150,7 +151,7 @@ fn validate_target(input: &AssistantInput) -> Result<(), String> {
     if let Some(AssistantValue::DateTime(value)) = &input.default {
       let zone = value
         .time_zone
-        .parse::<chrono_tz::Tz>()
+        .parse::<IanaZone>()
         .map_err(|_| "invalid native Due default timezone")?;
       if value.end.is_some() {
         return Err("native Due input cannot represent a range default".into());

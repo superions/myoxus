@@ -10,6 +10,7 @@ use icu_datetime::{
   input::Date,
 };
 use icu_locale::Locale;
+use myoxus_domain::timezone::IanaZone;
 
 use super::DocumentTemplateError;
 use crate::auth::EffectiveUserPreferences;
@@ -32,7 +33,7 @@ pub(super) fn application_value(
 ) -> Result<String, DocumentTemplateError> {
   let zone = preferences
     .timezone
-    .parse::<chrono_tz::Tz>()
+    .parse::<IanaZone>()
     .map_err(|_| DocumentTemplateError::CreationUnavailable)?;
   let local = instant.with_timezone(&zone);
   let date = Date::try_new_iso(local.year(), local.month() as u8, local.day() as u8)

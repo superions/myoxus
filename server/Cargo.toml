@@ -154,7 +154,12 @@ resolver = "2"
     "flac",
     "mp3",
   ] }
-  syntect = "5.3"
+  # Two-face supplies all grammars. Only themes come from Syntect.
+  syntect = { version = "5.3", default-features = false, features = [
+    "default-themes",
+    "html",
+    "regex-onig",
+  ] }
   tabled = "0.22"
   tar = { version = "0.4", default-features = false }
   tempfile = "3"
@@ -194,12 +199,15 @@ resolver = "2"
   # Yjs v1 codec dependencies
   async-stream = "0.3"
   byteorder = "1"
-  chrono-tz = "0.10"
   git2 = { version = "0.21.0", features = ["ssh", "https"] }
   hickory-resolver = { version = "0.26.4", default-features = false, features = [
     "tokio",
   ] }
   infer = "0.19"
+  jiff = { version = "1", default-features = false, features = [
+    "std",
+    "tzdb-bundle-always",
+  ] }
   jsonwebtoken = { version = "12.0.0", default-features = false, features = [
     "aws_lc_rs",
     "use_pem",
@@ -221,8 +229,8 @@ resolver = "2"
   nom = "7"
   ordered-float = "4"
   quick-xml = "0.41.0"
+  skrifa = { version = "0.47", default-features = false, features = ["std"] }
   subtle = "2"
-  ttf-parser = "0.25"
   # Share Typst/Krilla's SVG renderer family; keep resvg/usvg/tiny-skia aligned.
   # P-PDF-TPL-09-08: SVG sanitization uses the AST round-trip. Each untrusted
   # consumer must explicitly disable non-data image resolution.
@@ -266,9 +274,15 @@ resolver = "2"
 biblatex    = { path = "../vendor/cargo/biblatex" }
 hayagriva   = { path = "../vendor/cargo/hayagriva" }
 safer-bytes = { path = "../vendor/cargo/safer-bytes" }
-# The commit immediately after syntect 5.3.0 replaces its retired YAML parser.
-# Keep all consumers on this bounded upstream delta until a release includes it.
-syntect = { git = "https://github.com/trishume/syntect.git", rev = "af7d1a88cce6680ed99a2623197cc7fa779f30e4" }
+# Keep the published parser and converter. The reviewed 0.2.4 sources use
+# rustc-hash and the same prebuilt command data without an archive decoder.
+mitex-lexer    = { path = "../vendor/cargo/mitex-lexer" }
+mitex-spec     = { path = "../vendor/cargo/mitex-spec" }
+mitex-spec-gen = { path = "../vendor/cargo/mitex-spec-gen" }
+# Only Typst and Hayagriva need this shared Error type / four-item surface.
+serde_yaml = { path = "../vendor/cargo/typst-yaml" }
+# Backport upstream serde-wincode until Typst can consume boxed YAML errors.
+syntect = { path = "../vendor/cargo/syntect" }
 # Typst 0.15.1 still resolves citationberg 0.7.0, whose XML parser predates the
 # quick-xml security fix. Pin the reviewed upstream commit until a crates.io
 # release contains the same dependency floor.

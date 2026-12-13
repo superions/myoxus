@@ -252,16 +252,20 @@ describe("Electron application packager", () => {
     const packager = vi.fn(async (options) => {
       expect(options).toMatchObject({
         arch: process.arch,
-        asar: { unpack: "**/*.node" },
+        asar: { unpack: "*.node" },
         dir: stageAppDir,
         electronVersion: "44.2.0",
-        out: path.join(
-          outDir,
-          `.package-${process.platform}-${process.arch}-${process.pid}`,
-        ),
+        out: expect.any(String),
+        tmpdir: options.out,
         platform: process.platform,
         prune: false,
       });
+      expect(path.dirname(options.out)).toBe(outDir);
+      expect(path.basename(options.out)).toMatch(
+        new RegExp(
+          `^\\.package-${process.platform}-${process.arch}-[a-zA-Z0-9]+$`,
+        ),
+      );
       expect(options.afterCopy).toHaveLength(1);
       const mismatchedPlatform =
         process.platform === "linux" ? "win32" : "linux";

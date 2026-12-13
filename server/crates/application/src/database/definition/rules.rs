@@ -1,6 +1,6 @@
 use super::*;
 use crate::database::projections::formula::{FormulaAnalysis, analyze_formula};
-use chrono_tz::Tz;
+use myoxus_domain::timezone::IanaZone;
 
 pub fn validate_field_config(field_type: DatabaseFieldType, config: &DatabaseFieldConfig) -> DatabaseResult<()> {
   if !config.matches_field_type(field_type) {
@@ -241,7 +241,7 @@ pub fn validate_files_field_config(config: &DatabaseFilesFieldConfig) -> Databas
 
 pub fn validate_time_zone(time_zone: &str) -> DatabaseResult<()> {
   time_zone
-    .parse::<Tz>()
+    .parse::<IanaZone>()
     .map(|_| ())
     .map_err(|_| DatabaseServiceError::new(ERR_DATE_TIME_INVALID, "invalid IANA timezone identifier"))
 }

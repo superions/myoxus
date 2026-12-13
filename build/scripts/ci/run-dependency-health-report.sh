@@ -53,6 +53,7 @@ run_policy_step "Electron updater materialization" "${PYTHON:-python3}" build/sc
 run_policy_step "Electron updater source" node build/scripts/ci/verify-electron-updater-source.mjs
 run_policy_step "Paste consumer materialization" "${PYTHON:-python3}" build/scripts/dependencies/materialize-paste-consumers.py --check
 run_policy_step "Paste consumers" node build/scripts/ci/verify-paste-consumers.mjs
+run_policy_step "Renderer sources" "${PYTHON:-python3}" build/scripts/dependencies/verify-renderer-sources.py
 run_policy_step "Client render dependencies" node --test build/scripts/ci/test-client-render-dependencies.mjs
 run_policy_step "Android Gradle OSV" env GRADLE_OSV_OUTPUT="$REPORT_DIR/android-gradle-osv.json" \
   node build/scripts/ci/audit-gradle-locks-osv.mjs
@@ -88,12 +89,13 @@ run_policy_step "Stage duplicate report" cp -v docs/dev/dep-duplicates-report.md
 run_report_step "Yjs compatibility report" \
   bash -c 'bash build/scripts/ci/yjs-compat-local.sh 2>&1 | tee "$1/yjs-compat.log"' bash "$REPORT_DIR"
 
-run_report_step "Cargo audit report" \
-  bash -c 'cd server && CARGO_AUDIT_JSON_OUTPUT="../$1/cargo-audit.json" bash ../build/scripts/ci/cargo-audit-local.sh' bash "$REPORT_DIR"
+run_policy_step "Server Cargo policy fixtures" "${PYTHON:-python3}" build/scripts/ci/test-server-cargo-audit.py
+run_policy_step "Server Cargo audit" env \
+  CARGO_AUDIT_JSON_OUTPUT="$REPORT_DIR/cargo-audit.json" \
+  CARGO_AUDIT_POLICY_OUTPUT="$REPORT_DIR/server-cargo-policy.json" \
+  bash build/scripts/ci/cargo-audit-local.sh
 
-# The root Cargo workspace is client-native code. Its release decision uses
-# only dependencies reachable from the three Electron N-API roots per target;
-# server Cargo audit remains a separate report above.
+# The separate client-native lock is evaluated for the Electron N-API roots per target.
 run_policy_step "Electron Cargo audit" bash build/scripts/ci/audit-electron-cargo-targets.sh "$REPORT_DIR/electron-cargo"
 run_policy_step "Stage Electron Cargo report" cp "$REPORT_DIR/electron-cargo/summary.json" "$REPORT_DIR/electron-cargo-audit.json"
 

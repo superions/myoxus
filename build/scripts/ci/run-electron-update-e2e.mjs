@@ -13,6 +13,8 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
+  rmdir,
   rm,
   stat,
   symlink,
@@ -259,60 +261,90 @@ async function assertPortAvailable(port) {
   });
 }
 
+async function acquireWindowsRegistration(cleanup) {
+  // EOF on the parent-owned pipe releases the shared PowerShell mutex even
+  // if the harness dies. Never let a failed lock process pass as a clean run.
+  const child = spawn(
+    "powershell",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      path.join(repoRoot, "build/scripts/ci/lock-windows-electron-install.ps1"),
+      "-Channel",
+      channel,
+      "-HoldUntilEof",
+    ],
+    { stdio: ["pipe", "pipe", "inherit"] },
+  );
+  const closed = new Promise((resolve) => child.once("close", resolve));
+  cleanup.push(async () => {
+    const abandoned = child.exitCode !== null || child.signalCode !== null;
+    child.stdin.end();
+    if ((await closed) !== 0 || abandoned)
+      throw new Error("Lost Windows installation mutex");
+  });
+  await new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", () =>
+      reject(new Error("Cannot lock Windows registration")),
+    );
+    let response = "";
+    child.stdout.on("data", (chunk) => {
+      response += chunk;
+      if (response.includes("\n") && response.trim() === "locked") resolve();
+    });
+  });
+}
+
 async function acquireHostLock(lockDirectory) {
+  // Publish a populated directory atomically. A stale contender can unlink
+  // only the observed PID and rmdir can never remove a new live owner.
+  const claim = await mkdtemp(lockDirectory + "-");
+  const owner = String(process.pid);
+  await writeFile(path.join(claim, owner), cellId);
   const deadline = Date.now() + 3 * 60 * 60 * 1000;
-  while (true) {
-    try {
-      await mkdir(lockDirectory);
-      await writeFile(
-        path.join(lockDirectory, "owner.json"),
-        `${JSON.stringify({
-          cellId,
-          feedPort,
-          pid: process.pid,
-          startedAt: new Date().toISOString(),
-        })}\n`,
-      );
-      return;
-    } catch (error) {
-      if (error?.code !== "EEXIST") throw error;
-      let stale = false;
+  try {
+    while (true) {
       try {
-        const owner = JSON.parse(
-          await readFile(path.join(lockDirectory, "owner.json"), "utf8"),
-        );
-        if (!Number.isInteger(owner.pid)) {
-          stale = true;
-        } else {
+        await rename(claim, lockDirectory);
+        return;
+      } catch (error) {
+        if (!["EEXIST", "ENOTEMPTY"].includes(error.code)) throw error;
+      }
+      try {
+        const owners = await readdir(lockDirectory);
+        if (owners.length === 1 && /^[1-9]\d*$/.test(owners[0])) {
           try {
-            process.kill(owner.pid, 0);
-          } catch (processError) {
-            if (processError?.code === "ESRCH") stale = true;
-            else throw processError;
+            process.kill(Number(owners[0]), 0);
+          } catch (error) {
+            if (error.code !== "ESRCH") throw error;
+            await rm(path.join(lockDirectory, owners[0]));
+            await rmdir(lockDirectory);
+            continue;
           }
         }
-      } catch (ownerError) {
-        if (
-          ownerError?.code === "ENOENT" ||
-          ownerError instanceof SyntaxError
-        ) {
-          stale = true;
-        } else {
-          throw ownerError;
-        }
+      } catch (error) {
+        if (["ENOENT", "ENOTEMPTY"].includes(error.code)) continue;
+        throw error;
       }
-      if (stale) {
-        await rm(lockDirectory, { force: true, recursive: true });
-        continue;
-      }
-      if (Date.now() >= deadline) {
+      if (Date.now() >= deadline)
         throw new Error(
           `Timed out waiting for serialized update E2E host state (${lockDirectory})`,
         );
-      }
       await new Promise((resolve) => setTimeout(resolve, 5_000));
     }
+  } finally {
+    await rm(claim, { force: true, recursive: true });
   }
+}
+
+async function releaseHostLock(lockDirectory) {
+  const released = lockDirectory + "-released-" + process.pid;
+  await rename(lockDirectory, released);
+  await rm(released, { recursive: true });
 }
 
 async function setSyntheticVersion(sourceRoot, version) {
@@ -1064,6 +1096,10 @@ async function extractWindowsZip(artifact, temporaryRoot, cleanup) {
       "-RemoveOwnedProtocol",
     ]);
   });
+  return unpackPortable(artifact, installRoot);
+}
+
+async function unpackPortable(artifact, installRoot) {
   await mkdir(installRoot, { recursive: true });
   await run(
     "powershell",
@@ -1489,20 +1525,20 @@ const lockRoot = path.join(tmpdir(), "myoxus-electron-update-e2e-locks");
 // Shared OS-package locks protect installation, not isolated fixture builds.
 const lockKey = buildOnly
   ? `build-${cellId}`
-  : platform === "windows"
-    ? `windows-registration-${channel}`
-    : backend === "deb"
-      ? "debian-package-manager"
-      : backend === "rpm"
-        ? "rpm-package-manager"
-        : cellId;
+  : backend === "deb"
+    ? "debian-package-manager"
+    : backend === "rpm"
+      ? "rpm-package-manager"
+      : cellId;
 const lockDirectory = path.join(lockRoot, lockKey);
-await mkdir(lockRoot, { recursive: true });
-await acquireHostLock(lockDirectory);
+if (platform !== "windows") {
+  await mkdir(lockRoot, { recursive: true });
+  await acquireHostLock(lockDirectory);
+}
 let temporaryRoot;
 let runtimeTemporaryRoot;
 try {
-  await assertPortAvailable(feedPort);
+  if (platform !== "windows") await assertPortAvailable(feedPort);
   temporaryRoot = await mkdtemp(
     path.join(temporaryBase, "myoxus-electron-update-e2e-"),
   );
@@ -1517,7 +1553,7 @@ try {
   if (runtimeTemporaryRoot)
     await rm(runtimeTemporaryRoot, { recursive: true, force: true });
   if (temporaryRoot) await rm(temporaryRoot, { recursive: true, force: true });
-  await rm(lockDirectory, { force: true, recursive: true });
+  if (platform !== "windows") await releaseHostLock(lockDirectory);
   throw error;
 }
 const sourceRoot = path.join(temporaryRoot, "source");
@@ -1539,11 +1575,11 @@ const runtimeEnvironment = {
   XDG_DATA_HOME: path.join(temporaryRoot, "xdg-data"),
 };
 // Packager clears <os.tmpdir()>/electron-packager before extracting Electron.
-// Scope Windows build children to this fixture, keeping host locks shared.
+// Scope all build children to this fixture, keeping host locks shared.
 const buildTemporaryEnvironment =
   process.platform === "win32"
     ? { TEMP: runtimeEnvironment.TEMP, TMP: runtimeEnvironment.TMP }
-    : { TMPDIR: temporaryBase };
+    : { TMPDIR: temporaryRoot };
 await Promise.all(
   [
     runtimeEnvironment.APPDATA,
@@ -1571,7 +1607,7 @@ const cleanup = [
     }
   },
   async () => {
-    await rm(lockDirectory, { force: true, recursive: true });
+    if (platform !== "windows") await releaseHostLock(lockDirectory);
   },
   async () => {
     if (runtimeTemporaryRoot && !keepTemporary && !cleanupFailed) {
@@ -1599,10 +1635,6 @@ try {
     { cwd: repoRoot },
   );
   const sourceCommit = sourceCommitOutput.trim();
-  // Fail protected host conflicts before a cold two-version build, then check
-  // again immediately before installation in case another owner changed state.
-  if (platform === "windows")
-    await preflightWindowsFixture(repoRoot, temporaryRoot);
   const homebrewFixture =
     backend === "homebrew"
       ? await prepareHomebrew(temporaryRoot, runtimeEnvironment)
@@ -1744,6 +1776,10 @@ try {
   } else if (buildOnly) {
     await stageNativeFixtureRuntime(sourceCommit);
   } else {
+    if (platform === "windows") {
+      await acquireWindowsRegistration(cleanup);
+      await assertPortAvailable(feedPort);
+    }
     const profile = path.join(temporaryRoot, "profile");
     await mkdir(profile, { recursive: true });
     if (backend === "homebrew") {
@@ -1823,7 +1859,26 @@ try {
         profile,
         environment: runtimeEnvironment,
       });
-      if (backend !== "zip") {
+      if (backend === "zip") {
+        // An external owner replaces the complete portable tree. Keep N until
+        // N+1 has been checked and retain the same registered executable path.
+        const root = path.dirname(installed.executable);
+        if (root !== path.join(temporaryRoot, "portable"))
+          throw new Error("Unexpected portable installation layout");
+        await rename(root, path.join(temporaryRoot, "portable-previous"));
+        const replacement = await unpackPortable(targetArtifact, root);
+        if (
+          replacement.executable !== installed.executable ||
+          (await sha256(replacement.asar)) === originalAsar
+        )
+          throw new Error("Portable replacement did not activate new bytes");
+        await runSpec({
+          executable: replacement.executable,
+          phase: "external-after",
+          profile,
+          environment: runtimeEnvironment,
+        });
+      } else {
         await waitForAsarChange(installed.asar, originalAsar);
         const activatedAsar = await sha256(installed.asar);
         const activatedPackageIdentity = await packageManagerIdentity();

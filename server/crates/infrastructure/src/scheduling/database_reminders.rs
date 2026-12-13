@@ -84,17 +84,9 @@ impl PgSchedulingRepository {
       .bind(id).bind(generation).bind(revision).bind(now).fetch_optional(&self.pool).await.map_err(storage)?;
     let Some(observed) = observed else { return Ok(None) };
     let trigger: DateTime<Utc> = observed.get("next_due_at");
-    let Some(prepared) = repo
+    let prepared = repo
       .prepare_database_row_reminder_dispatch(id, generation, trigger, observed.get("user_id"))
-      .await?
-    else {
-      repo
-        .cancel_database_row_reminder_generation(id, generation, now)
-        .await?;
-      return Ok(Some(0));
-    };
-    let native = &prepared.reminder;
-    let payload = myoxus_application::database::reminders::database_row_reminder_delivery_payload(&prepared);
+      .await?;
     let mut tx = self.pool.begin().await.map_err(storage)?;
     // Native writers lock their reminder before the shared schedule. They own
     // all field/Task-state cancellation hooks, so this late compare fences the
@@ -106,6 +98,29 @@ impl PgSchedulingRepository {
         .await
         .map_err(storage)?;
     let Some(row) = row else { return Ok(None) };
+    let schedule=sqlx::query("SELECT target_json FROM scheduling_schedules WHERE id=$1 AND generation=$2 AND revision=$3 AND next_due_at=$4 AND next_admission_at<=$5 AND lifecycle='active' FOR UPDATE")
+      .bind(id).bind(generation).bind(revision).bind(trigger).bind(now).fetch_optional(&mut *tx).await.map_err(storage)?;
+    let Some(schedule) = schedule else { return Ok(None) };
+    let target: ScheduleTarget = serde_json::from_value(schedule.get("target_json")).map_err(storage)?;
+    if !matches!(target,ScheduleTarget::DatabaseReminder{reminder_id} if reminder_id==id) {
+      return Err(blocked("databaseReminderScheduleOwnerMismatch"));
+    }
+    // A competing dispatcher can fire the reminder between observation and
+    // preparation. Only cancel a denied target after both locks confirm that
+    // this same revision is still pending. Delivery may revoke a fired reminder
+    // separately, but a losing admission must never revoke the winner.
+    let Some(prepared) = prepared else {
+      sqlx::query("UPDATE database_row_reminders SET status='cancelled',cancelled_at=$2,updated_at=$2 WHERE id=$1")
+        .bind(id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
+      end_in(&mut tx, &[id], true).await?;
+      tx.commit().await.map_err(storage)?;
+      return Ok(Some(0));
+    };
+    let native = &prepared.reminder;
     if row.get::<Uuid, _>("workspace_id") != native.workspace_id
       || row.get::<Uuid, _>("database_id") != native.database_id
       || row.get::<Uuid, _>("row_id") != native.row_id
@@ -114,13 +129,7 @@ impl PgSchedulingRepository {
     {
       return Ok(None);
     }
-    let schedule=sqlx::query("SELECT target_json FROM scheduling_schedules WHERE id=$1 AND generation=$2 AND revision=$3 AND next_due_at=$4 AND next_admission_at<=$5 AND lifecycle='active' FOR UPDATE")
-      .bind(id).bind(generation).bind(revision).bind(trigger).bind(now).fetch_optional(&mut *tx).await.map_err(storage)?;
-    let Some(schedule) = schedule else { return Ok(None) };
-    let target: ScheduleTarget = serde_json::from_value(schedule.get("target_json")).map_err(storage)?;
-    if !matches!(target,ScheduleTarget::DatabaseReminder{reminder_id} if reminder_id==id) {
-      return Err(blocked("databaseReminderScheduleOwnerMismatch"));
-    }
+    let payload = myoxus_application::database::reminders::database_row_reminder_delivery_payload(&prepared);
     let nominal = ScheduleValue::LocalDateTime(trigger.naive_utc());
     let occurrence = occurrence_id(id, nominal);
     let dispatch = Uuid::new_v5(&occurrence, format!("database-reminder:{generation}").as_bytes());

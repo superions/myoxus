@@ -2,6 +2,7 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { pipeline } from "node:stream/promises";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -133,25 +134,35 @@ export function readPublishableBundle(releaseDirectory) {
   const checksumExpected = actualPaths.filter(
     (relative) => relative !== "SHA256SUMS",
   );
-  if (
-    checksums.size !== checksumExpected.length ||
-    checksumExpected.some((relative) => {
-      const contents = fs.readFileSync(path.join(releaseDir, relative));
-      return checksums.get(relative) !== sha256(contents);
-    })
-  ) {
+  // Keep the nine-package publication bounded. Hash one chunk at a time,
+  // then open only missing assets for upload, including on draft recovery.
+  if (checksums.size !== checksumExpected.length)
     throw new Error("SHA256SUMS does not bind the exact publishable bundle");
-  }
-
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
   const assets = actualPaths.map((relative) => {
     const file = path.join(releaseDir, relative);
-    const contents = fs.readFileSync(file);
+    const hash = crypto.createHash("sha256");
+    const fd = fs.openSync(file, "r");
+    let size = 0;
+    try {
+      for (;;) {
+        const bytes = fs.readSync(fd, buffer);
+        if (!bytes) break;
+        size += bytes;
+        hash.update(buffer.subarray(0, bytes));
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+    const digest = hash.digest("hex");
+    if (relative !== "SHA256SUMS" && checksums.get(relative) !== digest)
+      throw new Error("SHA256SUMS does not bind the exact publishable bundle");
     return {
       name: path.basename(relative),
       relative,
-      contents,
-      size: contents.length,
-      sha256: sha256(contents),
+      file,
+      size,
+      sha256: digest,
     };
   });
   const duplicateNames = assets.filter(
@@ -271,15 +282,19 @@ function assertReleaseShape(
   }
 }
 
-function expectedDownloadPath(bundle, name) {
-  return `/${OWNER}/${REPOSITORY}/releases/download/${bundle.tag}/${encodeURIComponent(name)}`;
-}
-
 function expectedDownloadPathForTag(tag, name) {
   return `/${OWNER}/${REPOSITORY}/releases/download/${tag}/${encodeURIComponent(name)}`;
 }
 
-async function downloadReleaseAsset({ fetchImpl, origin, remote, tag, token }) {
+async function downloadReleaseAsset({
+  fetchImpl,
+  origin,
+  remote,
+  tag,
+  token,
+  destination,
+  expectedDigest,
+}) {
   if (
     !remote ||
     typeof remote.name !== "string" ||
@@ -300,15 +315,38 @@ async function downloadReleaseAsset({ fetchImpl, origin, remote, tag, token }) {
   const response = await request(
     fetchImpl,
     downloadUrl,
-    { headers: authHeaders(token) },
+    token ? { headers: authHeaders(token) } : {},
     [200],
     15 * 60_000,
   );
-  const contents = Buffer.from(await response.arrayBuffer());
-  if (contents.length !== remote.size) {
-    throw new Error(`Forgejo asset size differs: ${remote.name}`);
+  const hash = crypto.createHash("sha256");
+  let size = 0;
+  const chunks = [];
+  async function* checkedBytes() {
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > remote.size)
+        throw new Error(`Forgejo asset size differs: ${remote.name}`);
+      hash.update(chunk);
+      yield chunk;
+    }
   }
-  return contents;
+  if (destination) {
+    await pipeline(
+      checkedBytes(),
+      fs.createWriteStream(destination, { flags: "wx" }),
+    );
+  } else {
+    for await (const chunk of checkedBytes()) {
+      // Only the checksum list needs to be parsed in memory.
+      if (expectedDigest === undefined) chunks.push(chunk);
+    }
+  }
+  if (size !== remote.size)
+    throw new Error(`Forgejo asset size differs: ${remote.name}`);
+  if (expectedDigest !== undefined && hash.digest("hex") !== expectedDigest)
+    throw new Error(`Forgejo asset bytes differ: ${remote.name}`);
+  if (expectedDigest === undefined) return Buffer.concat(chunks);
 }
 
 async function verifyRemoteAssets({
@@ -327,26 +365,14 @@ async function verifyRemoteAssets({
       throw new Error(`Forgejo asset inventory differs at ${remote.name}`);
     }
     names.add(remote.name);
-    const downloadUrl = new URL(remote.browser_download_url);
-    if (
-      downloadUrl.origin !== origin ||
-      downloadUrl.pathname !== expectedDownloadPath(bundle, remote.name) ||
-      downloadUrl.search ||
-      downloadUrl.hash
-    ) {
-      throw new Error(`Forgejo asset URL is non-canonical: ${remote.name}`);
-    }
-    const response = await request(
+    await downloadReleaseAsset({
       fetchImpl,
-      downloadUrl,
-      token ? { headers: authHeaders(token) } : {},
-      [200],
-      15 * 60_000,
-    );
-    const contents = Buffer.from(await response.arrayBuffer());
-    if (contents.length !== local.size || sha256(contents) !== local.sha256) {
-      throw new Error(`Forgejo asset bytes differ: ${remote.name}`);
-    }
+      origin,
+      remote,
+      tag: bundle.tag,
+      token,
+      expectedDigest: local.sha256,
+    });
   }
   if (requireComplete && names.size !== expected.size) {
     throw new Error("Forgejo release does not contain the complete asset set");
@@ -428,7 +454,7 @@ export async function recoverDraftBundle({
     remoteAssets.set(remote.name, remote);
   }
   const checksumRemote = remoteAssets.get("SHA256SUMS");
-  if (!checksumRemote) {
+  if (!checksumRemote || checksumRemote.size > 1024 * 1024) {
     throw new Error("Forgejo draft has no SHA256SUMS asset");
   }
   const checksumContents = await downloadReleaseAsset({
@@ -466,19 +492,17 @@ export async function recoverDraftBundle({
 
   fs.writeFileSync(path.join(releaseDir, "SHA256SUMS"), checksumContents);
   for (const [name, { digest, relative }] of pathsByName) {
-    const contents = await downloadReleaseAsset({
+    const destination = path.join(releaseDir, ...relative.split("/"));
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    await downloadReleaseAsset({
       fetchImpl,
       origin,
       remote: remoteAssets.get(name),
       tag,
       token,
+      destination,
+      expectedDigest: digest,
     });
-    if (sha256(contents) !== digest) {
-      throw new Error(`Forgejo draft checksum differs: ${name}`);
-    }
-    const destination = path.join(releaseDir, ...relative.split("/"));
-    fs.mkdirSync(path.dirname(destination), { recursive: true });
-    fs.writeFileSync(destination, contents);
   }
 
   const bundle = readPublishableBundle(releaseDir);
@@ -493,16 +517,23 @@ export async function recoverDraftBundle({
 }
 
 async function verifyPublicRelease({ bundle, fetchImpl, origin }) {
-  const response = await request(
-    fetchImpl,
-    `${origin}${RELEASE_API}?page=1&limit=50`,
-    { headers: { Accept: "application/json" } },
-    [200],
-  );
-  const releases = await response.json();
-  const matches = Array.isArray(releases)
-    ? releases.filter((release) => release.tag_name === bundle.tag)
-    : [];
+  const matches = [];
+  for (let page = 1; ; page++) {
+    if (page > 100) throw new Error("Desktop release feed exceeds 100 pages");
+    const response = await request(
+      fetchImpl,
+      `${origin}${RELEASE_API}?page=${page}&limit=50`,
+      { headers: { Accept: "application/json" } },
+      [200],
+    );
+    const releases = await response.json();
+    if (!Array.isArray(releases))
+      throw new Error("Malformed Forgejo release feed");
+    matches.push(
+      ...releases.filter((release) => release.tag_name === bundle.tag),
+    );
+    if (releases.length < 50) break;
+  }
   if (matches.length !== 1 || matches[0].draft) {
     throw new Error(
       "Published release is absent or ambiguous in the public feed",
@@ -598,6 +629,7 @@ async function publishHomebrewCask({ manifest, fetchImpl, token }) {
 
 export async function publishBundle({
   bundle,
+  recovery,
   fetchImpl = fetch,
   origin = API_ORIGIN,
   token,
@@ -611,7 +643,17 @@ export async function publishBundle({
     throw new Error("MYOXUS_RELEASE_TOKEN is required for desktop publication");
   }
 
+  if (
+    recovery &&
+    (bundle.tag !== recovery.tag ||
+      bundle.manifest.sourceCommit !== recovery.sourceCommit)
+  )
+    throw new Error("Recovery tag or source differs from the verified bundle");
   let release = await getRelease({ bundle, fetchImpl, origin, token });
+  // A deleted draft must never be recreated by a recovery request. Existing
+  // drafts bind even the as-yet missing files through the exact release body.
+  if (recovery && !release)
+    throw new Error("Recovery requires an existing release");
   if (release) {
     assertReleaseShape(release, bundle, { allowLegacyDraftTarget: true });
     const existingNames = await verifyRemoteAssets({
@@ -661,7 +703,14 @@ export async function publishBundle({
   for (const asset of bundle.assets) {
     if (release.existingNames.has(asset.name)) continue;
     const form = new FormData();
-    form.append("attachment", new Blob([asset.contents]), asset.name);
+    const blob = await fs.openAsBlob(asset.file);
+    const hash = crypto.createHash("sha256");
+    for await (const chunk of blob.stream()) hash.update(chunk);
+    if (blob.size !== asset.size || hash.digest("hex") !== asset.sha256)
+      throw new Error(
+        `Local release asset changed before upload: ${asset.name}`,
+      );
+    form.append("attachment", blob, asset.name);
     await request(
       fetchImpl,
       `${origin}${RELEASE_API}/${release.id}/assets?name=${encodeURIComponent(asset.name)}`,
@@ -723,25 +772,28 @@ async function main() {
   });
   const token = process.env.MYOXUS_RELEASE_TOKEN;
   const recoveryTag = values["recover-draft-tag"];
-  if (recoveryTag && values["release-dir"]) {
-    throw new Error("--recover-draft-tag and --release-dir are exclusive");
-  }
+  const recovery = recoveryTag
+    ? { tag: recoveryTag, sourceCommit: values["expected-source-commit"] }
+    : undefined;
+  if (recovery && !/^[0-9a-f]{40}$/.test(recovery.sourceCommit ?? ""))
+    throw new Error("Recovery requires an exact source commit");
   if (!recoveryTag && !values["release-dir"]) {
     throw new Error("--release-dir is required");
   }
   let temporaryDirectory;
   try {
-    const bundle = recoveryTag
-      ? await recoverDraftBundle({
-          expectedSourceCommit: values["expected-source-commit"],
-          releaseDirectory: (temporaryDirectory = fs.mkdtempSync(
-            path.join(os.tmpdir(), "myoxus-release-recovery-"),
-          )),
-          tag: recoveryTag,
-          token,
-        })
-      : readPublishableBundle(values["release-dir"]);
-    const result = await publishBundle({ bundle, token });
+    const bundle =
+      recoveryTag && !values["release-dir"]
+        ? await recoverDraftBundle({
+            expectedSourceCommit: values["expected-source-commit"],
+            releaseDirectory: (temporaryDirectory = fs.mkdtempSync(
+              path.join(os.tmpdir(), "myoxus-release-recovery-"),
+            )),
+            tag: recoveryTag,
+            token,
+          })
+        : readPublishableBundle(values["release-dir"]);
+    const result = await publishBundle({ bundle, token, recovery });
     const overview = await publishDesktopDistributionOverview({
       manifest: bundle.manifest,
       token,

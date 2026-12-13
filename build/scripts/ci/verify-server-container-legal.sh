@@ -44,6 +44,10 @@ for package in biblatex hayagriva; do
   cmp -s "vendor/cargo/$package/LICENSE-MIT" "$work_dir/legal/licenses/$package/LICENSE-MIT"
   cmp -s "vendor/cargo/$package/LICENSE-APACHE" "$work_dir/legal/licenses/$package/LICENSE-APACHE"
 done
+cmp -s server/crates/pdf_export/vendor/mitex/LICENSE "$work_dir/legal/licenses/mitex/LICENSE"
+cmp -s vendor/cargo/mitex-spec-gen/NOTICE "$work_dir/legal/licenses/mitex/NOTICE"
+cmp -s vendor/cargo/syntect/LICENSE.txt "$work_dir/legal/licenses/syntect/LICENSE"
+cmp -s vendor/cargo/syntect/NOTICE "$work_dir/legal/licenses/syntect/NOTICE"
 cmp -s vendor/cargo/hayagriva/NOTICE "$work_dir/legal/licenses/hayagriva/NOTICE"
 cmp -s build/dependencies/safer-bytes-license.txt "$work_dir/legal/licenses/safer-bytes/DECLARED-MIT.txt"
 grep -Fq "Git revision: \`$revision\`" "$work_dir/legal/SOURCE.md"

@@ -4,7 +4,7 @@
 use super::access;
 use super::*;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use chrono_tz::Tz;
+use myoxus_domain::timezone::IanaZone;
 
 #[derive(Serialize, Deserialize)]
 struct TaskChildrenCursor {
@@ -326,7 +326,7 @@ impl DatabaseViewService {
   ) -> DatabaseResult<DatabaseTasksPage> {
     access::assert_workspace(&self.permission, actor, workspace_id, WorkspaceAction::Read).await?;
     let invalid = || DatabaseServiceError::new(ERR_QUERY_INVALID, "invalid task query or continuation");
-    let zone = query.time_zone.parse::<Tz>().map_err(|_| invalid())?;
+    let zone = query.time_zone.parse::<IanaZone>().map_err(|_| invalid())?;
     query.project_ids.sort_unstable();
     query.project_ids.dedup();
     if query.project_ids.len() > 500 || query.search.as_ref().is_some_and(|s| s.chars().count() > 200) {
@@ -418,7 +418,7 @@ impl DatabaseViewService {
   }
 }
 
-fn task_day_boundary(zone: Tz, date: NaiveDate) -> DatabaseResult<DateTime<Utc>> {
+fn task_day_boundary(zone: IanaZone, date: NaiveDate) -> DatabaseResult<DateTime<Utc>> {
   // Some IANA zones advance at midnight. The first representable instant of
   // that local day, and the earlier instant on a fold, delimit calendar days.
   for minute in 0..1440 {
@@ -441,7 +441,7 @@ mod tests {
 
   #[test]
   pub(in crate::database) fn task_calendar_windows_follow_dst_and_midnight_gaps() {
-    let berlin: Tz = "Europe/Berlin".parse().expect("zone");
+    let berlin: IanaZone = "Europe/Berlin".parse().expect("zone");
     let spring = NaiveDate::from_ymd_opt(2026, 3, 29).expect("date");
     let start = task_day_boundary(berlin, spring).expect("start");
     let end = task_day_boundary(berlin, spring.succ_opt().expect("tomorrow")).expect("end");
@@ -453,7 +453,7 @@ mod tests {
       .num_hours(),
       25
     );
-    let sao_paulo: Tz = "America/Sao_Paulo".parse().expect("zone");
+    let sao_paulo: IanaZone = "America/Sao_Paulo".parse().expect("zone");
     let midnight_gap = NaiveDate::from_ymd_opt(2018, 11, 4).expect("date");
     assert_eq!(
       task_day_boundary(sao_paulo, midnight_gap)

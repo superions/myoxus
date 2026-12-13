@@ -9,6 +9,7 @@
 
 use chrono::Utc;
 use myoxus_domain::entities::{CalendarEvent, CalendarEventParticipant, CalendarReminder};
+use myoxus_domain::timezone::IanaZone;
 use tracing::trace;
 
 /// PRODID for generated iCalendar data.
@@ -171,7 +172,7 @@ fn serialize_event(event: &CalendarEvent, method: &str) -> String {
     lines.push(format!("DTSTART;VALUE=DATE:{dtstart}"));
     lines.push(format!("DTEND;VALUE=DATE:{dtend}"));
   } else if let Some(zone) = payload_str(&event.payload, "originalTimezone")
-    .and_then(|zone| zone.parse::<chrono_tz::Tz>().ok())
+    .and_then(|zone| zone.parse::<IanaZone>().ok())
     .filter(|_| payload_str(&event.payload, "rrule").is_some())
   {
     // A recurring civil time needs its pinned zone on DTSTART; UTC would turn

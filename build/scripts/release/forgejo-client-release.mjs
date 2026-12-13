@@ -69,6 +69,7 @@ async function requestJson(url, options = {}, expectedStatuses = [200]) {
   try {
     response = await fetch(url, {
       ...options,
+      redirect: "error",
       signal: AbortSignal.timeout(30_000),
     });
   } catch (error) {
@@ -143,7 +144,10 @@ async function verifyRelease(
   const url = apiUrl(RELEASE_REPOSITORY, `releases/tags/${tag}`);
   let response;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+    response = await fetch(url, {
+      redirect: "error",
+      signal: AbortSignal.timeout(30_000),
+    });
   } catch (error) {
     fail(`public ${label} release lookup failed: ${error.message}`);
   }
@@ -169,9 +173,9 @@ async function verifyRelease(
   return true;
 }
 
-async function missingPlatformReleases(scope, version) {
+async function missingPlatformReleases(platforms, version) {
   const missing = [];
-  for (const platform of platformsForScope(scope)) {
+  for (const platform of platforms) {
     if (!(await verifyRelease(platform, version, true, false))) {
       missing.push(platform);
     }
@@ -179,14 +183,16 @@ async function missingPlatformReleases(scope, version) {
   return missing;
 }
 
-async function activePlatformJobs(authorization, platforms) {
-  const url = apiUrl(SOURCE_REPOSITORY, "actions/runners/jobs");
+async function activePlatformJobs(authorization, runId, platforms) {
+  const url = apiUrl(SOURCE_REPOSITORY, `actions/runs/${runId}/jobs`);
   const jobs = await requestJson(url, {
     headers: { Accept: "application/json", Authorization: authorization },
   });
   const expected = new Set(
     platforms.map((platform) => PLATFORM_RELEASE_JOBS.get(platform)),
   );
+  if (platforms.includes("linux"))
+    expected.add("Publish verified Linux package set");
   return jobs.filter(
     (job) =>
       expected.has(job.name) &&
@@ -283,22 +289,52 @@ function matchesDependencyRefreshRun(run, ref, revision, notBefore = 0) {
   );
 }
 
-async function findWorkflowRun(
-  authorization,
-  workflow,
-  matches,
-  notBefore = 0,
-) {
+async function workflowRuns(authorization, workflow, ref) {
   const url = apiUrl(SOURCE_REPOSITORY, "actions/runs");
   url.searchParams.set("workflow_id", workflow);
-  url.searchParams.set("limit", "30");
-  const data = await requestJson(url, {
-    headers: { Accept: "application/json", Authorization: authorization },
-  });
-  const runs = data.workflow_runs ?? data.runs ?? [];
-  return runs
-    .filter((run) => matches(run, notBefore))
-    .sort((left, right) => Number(right.id) - Number(left.id))[0];
+  url.searchParams.set(
+    "ref",
+    workflow === WORKFLOW ? `refs/tags/${ref}` : `refs/heads/${ref}`,
+  );
+  const runs = [];
+  url.searchParams.set("limit", "50");
+  for (let page = 1; ; page++) {
+    if (page > 100) fail("workflow inventory exceeds 100 pages");
+    url.searchParams.set("page", String(page));
+    const data = await requestJson(url, {
+      headers: { Accept: "application/json", Authorization: authorization },
+    });
+    const batch = data.workflow_runs ?? data.runs;
+    if (!Array.isArray(batch)) fail("unexpected workflow run inventory");
+    runs.push(...batch);
+    // Refresh only needs the latest branch run. Release scopes can overlap
+    // and share an immutable tag, including earlier pages of failed attempts.
+    if (
+      workflow !== WORKFLOW ||
+      !batch.length ||
+      runs.length >= data.total_count
+    )
+      break;
+  }
+  return runs.sort((left, right) => Number(right.id) - Number(left.id));
+}
+
+// A partially completed clients run can still own the last missing platform.
+// Conversely, an individual run must not be duplicated by a clients dispatch.
+export function planClientRuns(missing, runs, version, ref, revision) {
+  const active = (scope) =>
+    runs.find(
+      (run) =>
+        matchesReleaseRun(run, scope, version, ref, revision) &&
+        reusableRun(run) &&
+        runState(run) !== "success",
+    );
+  const combined = active("clients");
+  if (combined) return [{ scope: "clients", runId: combined.id }];
+  const plan = missing.map((scope) => ({ scope, runId: active(scope)?.id }));
+  return plan.length === PLATFORMS.length && plan.every((entry) => !entry.runId)
+    ? [{ scope: "clients" }]
+    : plan;
 }
 
 function reusableRun(run) {
@@ -309,7 +345,9 @@ async function dispatchWorkflow(
   authorization,
   { workflow, ref, inputs, matches, label },
 ) {
-  let existing = await findWorkflowRun(authorization, workflow, matches);
+  let existing = (await workflowRuns(authorization, workflow, ref)).find(
+    (run) => matches(run, 0),
+  );
   if (existing && !reusableRun(existing)) existing = null;
   if (existing) return Number(existing.id);
 
@@ -337,11 +375,8 @@ async function dispatchWorkflow(
   );
   let runId = dispatch?.id ?? dispatch?.run_id ?? dispatch?.workflow_run?.id;
   for (let attempt = 0; !runId && attempt < 15; attempt += 1) {
-    const run = await findWorkflowRun(
-      authorization,
-      workflow,
-      matches,
-      dispatchedAt,
+    const run = (await workflowRuns(authorization, workflow, ref)).find((run) =>
+      matches(run, dispatchedAt),
     );
     runId = run?.id;
     if (!runId) await new Promise((resolve) => setTimeout(resolve, 2_000));
@@ -434,6 +469,7 @@ async function waitForScope(
   version,
   ref,
   revision,
+  requestedPlatforms,
 ) {
   const label = scopeLabel(scope);
   await waitForWorkflow(
@@ -442,9 +478,14 @@ async function waitForScope(
     `${label} release`,
     (run) => matchesReleaseRun(run, scope, version, ref, revision),
     async () => {
-      const missing = await missingPlatformReleases(scope, version);
+      const missing = await missingPlatformReleases(
+        platformsForScope(scope).filter((platform) =>
+          requestedPlatforms.includes(platform),
+        ),
+        version,
+      );
       if (!missing.length) return "success";
-      const active = await activePlatformJobs(authorization, missing);
+      const active = await activePlatformJobs(authorization, runId, missing);
       return active.length ? "wait" : "failure";
     },
   );
@@ -468,17 +509,33 @@ async function releaseClients(version, ref, revision, selectedScope) {
   }
 
   const authorization = releaseAuthorization();
-  const scopes = missing.length === PLATFORMS.length ? ["clients"] : missing;
-  const runs = [];
-  for (const scope of scopes) {
-    runs.push({
-      scope,
-      runId: await dispatchScope(authorization, scope, version, ref, revision),
-    });
+  const runs = planClientRuns(
+    missing,
+    await workflowRuns(authorization, WORKFLOW, ref),
+    version,
+    ref,
+    revision,
+  );
+  for (const run of runs) {
+    run.runId ??= await dispatchScope(
+      authorization,
+      run.scope,
+      version,
+      ref,
+      revision,
+    );
   }
   await Promise.all(
     runs.map(({ scope, runId }) =>
-      waitForScope(authorization, scope, runId, version, ref, revision),
+      waitForScope(
+        authorization,
+        scope,
+        runId,
+        version,
+        ref,
+        revision,
+        selectedPlatforms,
+      ),
     ),
   );
   await Promise.all(missing.map((scope) => verifyRelease(scope, version)));

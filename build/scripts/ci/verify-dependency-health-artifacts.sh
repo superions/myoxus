@@ -23,6 +23,7 @@ required_files=(
   electron-dependency-policy.json
   provenance-inventory.md
   release-dependency-policy.json
+  server-cargo-policy.json
   summary.md
   yarn-audit.json
   yjs-compat.log
@@ -42,7 +43,7 @@ for file in "${required_files[@]}"; do
   fi
 done
 
-for report in android-gradle-osv.json yarn-audit.json cargo-audit.json electron-cargo-audit.json electron-dependency-policy.json release-dependency-policy.json dep-duplicates-report.md yjs-compat.log provenance-inventory.md; do
+for report in android-gradle-osv.json yarn-audit.json cargo-audit.json server-cargo-policy.json electron-cargo-audit.json electron-dependency-policy.json release-dependency-policy.json dep-duplicates-report.md yjs-compat.log provenance-inventory.md; do
   if ! grep -q -- "- $report" "$report_dir/summary.md"; then
     echo "summary.md does not list dependency-health report: $report" >&2
     exit 1

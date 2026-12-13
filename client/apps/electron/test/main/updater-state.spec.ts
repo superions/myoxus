@@ -54,7 +54,7 @@ beforeEach(() => {
 });
 
 describe("normal released channel policy and truthful update state", () => {
-  it.each(["stable"])(
+  it.each(["stable", "beta", "internal"])(
     "enables ordinary %s without fixture feed",
     async (channel) => {
       process.env.BUILD_TYPE = channel;
@@ -78,6 +78,17 @@ describe("normal released channel policy and truthful update state", () => {
       expect(updater.getUpdaterState().phase).toBe("latest");
     },
   );
+  it("keeps development builds off the release feed", async () => {
+    process.env.NODE_ENV = "development";
+    const updater = await import("../../src/main/updater/electron-updater");
+    await updater.registerUpdater();
+    await expect(updater.checkForUpdates()).resolves.toEqual({
+      state: "unavailable",
+      reason: "development",
+    });
+    expect(runtime.updater.setFeedURL).not.toHaveBeenCalled();
+    expect(runtime.updater.checkForUpdates).not.toHaveBeenCalled();
+  });
   it("retains available state, clears failed progress and permits download retry", async () => {
     process.env.BUILD_TYPE = "stable";
     const updater = await import("../../src/main/updater/electron-updater");

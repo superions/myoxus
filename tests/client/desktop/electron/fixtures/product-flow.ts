@@ -1177,7 +1177,8 @@ export async function proveOfflineDocumentPersistence(
     fetchFailure,
     rendererStartedOffline: true,
     title,
-    url: renderer.url,
+    // CDP frame navigation can predate an in-document route restoration.
+    url: await renderer.evaluate(() => location.href),
     workspaceId,
   };
 }

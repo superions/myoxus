@@ -10,7 +10,6 @@ async-trait.workspace = true
 base64.workspace = true
 bytes.workspace = true
 chrono.workspace = true
-chrono-tz.workspace = true
 craft-cfb.workspace = true
 craft-doc-binary.workspace = true
 craft-flow.workspace = true
@@ -52,6 +51,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 similar.workspace = true
+skrifa.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
@@ -87,11 +87,6 @@ altcha-lib-rs = { version = "0.3.2", features = ["json"] }
 # but that crate is not available offline. moxcms is a pure-Rust ICC parser with
 # an equivalent API (ColorProfile::new_from_slice, DataColorSpace, ProfileClass).
 moxcms = "0.8"
-
-# P-PDF-TPL-FONT-01: server-side font validation + license auto-detection.
-# `ttf-parser` reads OS/2 + name tables from TTF/OTF SFNT bytes.
-# Uploaded WOFF2 fonts are rejected rather than decompressed by this validator.
-ttf-parser.workspace = true
 
 # P-PDF-TPL-09-08: SVG sanitization for brand-logo uploads and PPTX paired asvg:svgBlip export.
 resvg.workspace     = true

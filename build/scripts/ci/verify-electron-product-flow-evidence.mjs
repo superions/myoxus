@@ -177,12 +177,21 @@ function findReleaseCell(evidenceFile) {
   }
 }
 
-function requireRuntimeEvent(value, label) {
-  const event = requireExactKeys(
-    value,
-    ["level", "source", "text", "url"],
-    label,
-  );
+export function requireRuntimeEvent(value, label) {
+  const keys = ["level", "source", "text", "url"];
+  if (value?.source === "requestfailed") {
+    if (Object.hasOwn(value, "method")) {
+      if (!/^[A-Z]+$/.test(requireString(value.method, label + ".method")))
+        fail(label + " has an invalid method");
+      keys.push("method");
+    }
+    if (Object.hasOwn(value, "operationType")) {
+      if (!["query", "mutation", "subscription"].includes(value.operationType))
+        fail(label + " has an invalid operation");
+      keys.push("operationType");
+    }
+  }
+  const event = requireExactKeys(value, keys, label);
   requireString(event.level, `${label}.level`);
   if (!["console", "pageerror", "requestfailed"].includes(event.source)) {
     fail(`${label}.source is unsupported`);
@@ -425,6 +434,54 @@ function validateCell(cellInfo, evidenceFile, expectedVersion) {
   return { arch, channel, formats, platform, sourceCommit };
 }
 
+// The server and desktop have independent release trains. Resolve the same
+// immutable server version as preflight and the installed product journey.
+const expectedServerVersion = fs
+  .readFileSync(new URL("../../../server/Cargo.toml", import.meta.url), "utf8")
+  .split("[workspace.package]", 2)[1]
+  ?.match(/^\s*version\s*=\s*"([^"]+)"/m)?.[1];
+if (!VERSION_PATTERN.test(expectedServerVersion ?? ""))
+  fail("missing workspace server version");
+export function validateServerInfo(value, evidenceFile) {
+  const serverInfo = requireExactKeys(
+    value,
+    ["flavor", "initialized", "version"],
+    `${evidenceFile} serverInfo`,
+  );
+  if (
+    serverInfo.flavor !== "myoxus-rust" ||
+    serverInfo.initialized !== true ||
+    serverInfo.version !== expectedServerVersion
+  ) {
+    fail(
+      `${evidenceFile} was not executed against initialized Myoxus server ${expectedServerVersion}`,
+    );
+  }
+}
+
+export function validateOfflineRoute(value, workspaceId, docId) {
+  const url = new URL(requireString(value, "offline document URL"));
+  if (
+    url.protocol !== "assets:" ||
+    url.host !== "." ||
+    url.username ||
+    url.password ||
+    url.pathname !==
+      `/workspace/${encodeURIComponent(workspaceId)}/${encodeURIComponent(docId)}`
+  ) {
+    fail("offline route must identify the packaged workspace and document");
+  }
+}
+
+export function validatePackageName(name, cell, version, format) {
+  const extension = format === "nsis" ? "exe" : format;
+  if (
+    name !==
+    `myoxus-${version}-${cell.channel}-${cell.platform}-${cell.arch}.${extension}`
+  )
+    fail("package name differs from the release tuple");
+}
+
 function validateEvidence(evidence, evidenceFile, cellInfo, expectedVersion) {
   if (evidence.schema !== PRODUCT_FLOW_SCHEMA) {
     fail(`${evidenceFile} has the wrong schema`);
@@ -454,22 +511,7 @@ function validateEvidence(evidence, evidenceFile, cellInfo, expectedVersion) {
   }
 
   const cell = validateCell(cellInfo, evidenceFile, expectedVersion);
-  const serverInfo = requireExactKeys(
-    evidence.serverInfo,
-    ["flavor", "initialized", "version"],
-    `${evidenceFile} serverInfo`,
-  );
-  if (
-    serverInfo.flavor !== "myoxus-rust" ||
-    serverInfo.initialized !== true ||
-    serverInfo.version !== expectedVersion ||
-    serverInfo.version !== cellInfo.cell.version
-  ) {
-    fail(
-      `${evidenceFile} was not executed against initialized Myoxus ${expectedVersion}`,
-    );
-  }
-
+  validateServerInfo(evidence.serverInfo, evidenceFile);
   const workspace = requireObject(
     evidence.workspace,
     `${evidenceFile} workspace`,
@@ -602,9 +644,8 @@ function validateEvidence(evidence, evidenceFile, cellInfo, expectedVersion) {
     packageEvidence.name,
     `${evidenceFile} release.package.name`,
   );
-  if (path.basename(packageName) !== packageName) {
-    fail(`${evidenceFile} release.package.name must be a file name`);
-  }
+  const producerPath = release.platform === "windows" ? path.win32 : path.posix;
+  validatePackageName(packageName, cell, expectedVersion, format);
   const packagesDirectory = path.join(cellInfo.directory, "packages");
   let packagesStat;
   try {
@@ -640,7 +681,7 @@ function validateEvidence(evidence, evidenceFile, cellInfo, expectedVersion) {
     executable.name,
     `${evidenceFile} release.executable.name`,
   );
-  if (path.basename(executableName) !== executableName) {
+  if (producerPath.basename(executableName) !== executableName) {
     fail(`${evidenceFile} release.executable.name must be a file name`);
   }
   requireSha256(executable.sha256, `${evidenceFile} release.executable.sha256`);
@@ -750,26 +791,7 @@ function validateEvidence(evidence, evidenceFile, cellInfo, expectedVersion) {
       `${evidenceFile} restart persistence did not prove an offline fetch failure`,
     );
   }
-  const persistenceUrl = requireUrl(
-    persistence.url,
-    `${evidenceFile} restartPersistence.persistence.url`,
-  );
-  if (
-    persistenceUrl.protocol !== "https:" ||
-    persistenceUrl.origin !== frontendUrl.origin
-  ) {
-    fail(
-      `${evidenceFile} persistence URL is outside the release-test frontend`,
-    );
-  }
-  if (
-    !persistence.url.includes(encodeURIComponent(workspaceId)) ||
-    !persistence.url.includes(encodeURIComponent(docId))
-  ) {
-    fail(
-      `${evidenceFile} persistence URL does not identify the workspace and document`,
-    );
-  }
+  validateOfflineRoute(persistence.url, workspaceId, docId);
 
   const firstLaunch = requireObject(
     evidence.firstLaunch,
@@ -790,7 +812,8 @@ function validateEvidence(evidence, evidenceFile, cellInfo, expectedVersion) {
   }
   if (
     firstLaunch.main.appVersion !== expectedVersion ||
-    path.basename(firstLaunch.main.executableRealPath ?? "") !== executableName
+    producerPath.basename(firstLaunch.main.executableRealPath ?? "") !==
+      executableName
   ) {
     fail(`${evidenceFile} firstLaunch main identity differs from release`);
   }
@@ -808,77 +831,82 @@ function validateEvidence(evidence, evidenceFile, cellInfo, expectedVersion) {
   };
 }
 
-const [expectedVersion, ...files] = process.argv.slice(2);
-if (!VERSION_PATTERN.test(expectedVersion ?? "")) {
-  fail("usage: verify-electron-product-flow-evidence.mjs <version> <file>...");
-}
-if (files.length !== 9) {
-  fail(
-    `expected evidence for nine publishable package formats, got ${files.length}`,
-  );
-}
-
-const seenEvidencePaths = new Set();
-const seenFlowIds = new Set();
-const seenTuples = new Set();
-const identities = [];
-
-for (const file of files) {
-  const absolute = path.resolve(file);
-  requireRegularFile(absolute, "evidence file");
-  const realFile = fs.realpathSync(absolute);
-  if (seenEvidencePaths.has(realFile)) fail(`duplicate evidence path ${file}`);
-  seenEvidencePaths.add(realFile);
-
-  const evidence = requireObject(readJson(absolute, file), file);
-  const cellInfo = findReleaseCell(absolute);
-  if (evidence.schema === BUILD_ONLY_SCHEMA) {
-    const cell = validateCell(cellInfo, absolute, expectedVersion);
-    validateBuildOnlyEvidence(
-      evidence,
-      cellInfo.cell,
-      path.join(cellInfo.directory, "packages"),
+if (import.meta.main) {
+  const [expectedVersion, ...files] = process.argv.slice(2);
+  if (!VERSION_PATTERN.test(expectedVersion ?? "")) {
+    fail(
+      "usage: verify-electron-product-flow-evidence.mjs <version> <file>...",
     );
-    const tuple = `${cell.platform}/${cell.arch}/${evidence.format}`;
-    if (seenTuples.has(tuple))
-      fail(`duplicate platform/arch/format tuple ${tuple}`);
-    seenTuples.add(tuple);
-    identities.push({ ...cell, tuple, buildOnly: true });
-    continue;
   }
-  const identity = validateEvidence(
-    evidence,
-    absolute,
-    cellInfo,
-    expectedVersion,
+  if (files.length !== 9) {
+    fail(
+      `expected evidence for nine publishable package formats, got ${files.length}`,
+    );
+  }
+
+  const seenEvidencePaths = new Set();
+  const seenFlowIds = new Set();
+  const seenTuples = new Set();
+  const identities = [];
+
+  for (const file of files) {
+    const absolute = path.resolve(file);
+    requireRegularFile(absolute, "evidence file");
+    const realFile = fs.realpathSync(absolute);
+    if (seenEvidencePaths.has(realFile))
+      fail(`duplicate evidence path ${file}`);
+    seenEvidencePaths.add(realFile);
+
+    const evidence = requireObject(readJson(absolute, file), file);
+    const cellInfo = findReleaseCell(absolute);
+    if (evidence.schema === BUILD_ONLY_SCHEMA) {
+      const cell = validateCell(cellInfo, absolute, expectedVersion);
+      validateBuildOnlyEvidence(
+        evidence,
+        cellInfo.cell,
+        path.join(cellInfo.directory, "packages"),
+      );
+      const tuple = `${cell.platform}/${cell.arch}/${evidence.format}`;
+      if (seenTuples.has(tuple))
+        fail(`duplicate platform/arch/format tuple ${tuple}`);
+      seenTuples.add(tuple);
+      identities.push({ ...cell, tuple, buildOnly: true });
+      continue;
+    }
+    const identity = validateEvidence(
+      evidence,
+      absolute,
+      cellInfo,
+      expectedVersion,
+    );
+    if (seenFlowIds.has(identity.flowId)) {
+      fail(`duplicate flow ID ${identity.flowId}`);
+    }
+    seenFlowIds.add(identity.flowId);
+    if (seenTuples.has(identity.tuple)) {
+      fail(`duplicate platform/arch/format tuple ${identity.tuple}`);
+    }
+    seenTuples.add(identity.tuple);
+    identities.push(identity);
+  }
+
+  if (
+    seenTuples.size !== PUBLISHABLE_TUPLES.size ||
+    [...PUBLISHABLE_TUPLES].some((tuple) => !seenTuples.has(tuple))
+  ) {
+    fail("evidence does not cover the exact nine publishable release tuples");
+  }
+  for (const key of ["channel", "environmentId", "sourceCommit"]) {
+    const applicable =
+      key === "environmentId"
+        ? identities.filter((identity) => !identity.buildOnly)
+        : identities;
+    if (new Set(applicable.map((identity) => identity[key])).size !== 1) {
+      fail(`evidence files do not share one release ${key}`);
+    }
+  }
+
+  console.log(
+    `verified packaged product flow for ${identities.filter((identity) => !identity.buildOnly).length} package formats; ${identities.filter((identity) => identity.buildOnly).length} ARM64 formats are build-only, native runtime/update tests NOT RUN`,
   );
-  if (seenFlowIds.has(identity.flowId)) {
-    fail(`duplicate flow ID ${identity.flowId}`);
-  }
-  seenFlowIds.add(identity.flowId);
-  if (seenTuples.has(identity.tuple)) {
-    fail(`duplicate platform/arch/format tuple ${identity.tuple}`);
-  }
-  seenTuples.add(identity.tuple);
-  identities.push(identity);
 }
-
-if (
-  seenTuples.size !== PUBLISHABLE_TUPLES.size ||
-  [...PUBLISHABLE_TUPLES].some((tuple) => !seenTuples.has(tuple))
-) {
-  fail("evidence does not cover the exact nine publishable release tuples");
-}
-for (const key of ["channel", "environmentId", "sourceCommit"]) {
-  const applicable =
-    key === "environmentId"
-      ? identities.filter((identity) => !identity.buildOnly)
-      : identities;
-  if (new Set(applicable.map((identity) => identity[key])).size !== 1) {
-    fail(`evidence files do not share one release ${key}`);
-  }
-}
-
-console.log(
-  `verified packaged product flow for ${identities.filter((identity) => !identity.buildOnly).length} package formats; ${identities.filter((identity) => identity.buildOnly).length} ARM64 formats are build-only, native runtime/update tests NOT RUN`,
-);

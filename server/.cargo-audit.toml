@@ -1,9 +1,79 @@
-# cargo-audit policy for the Myoxus server wrapper
-# Run: build/scripts/ci/cargo-audit-local.sh
-# CI: .forgejo/workflows/dependency-health.yml
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Read by build/scripts/ci/cargo-audit-local.sh. Never suppress RustSec output.
+# Dates are UTC, expires is exclusive. New direct consumers require a fresh review.
 
-[advisories]
-ignore = []
+[[review]]
+action = "Track compatible parent releases and verify round trips and scheduling before replacing shared time types."
+category = "unmaintained"
+expires = 2027-03-12
+id = "RUSTSEC-2026-0543"
+owner = "server"
+package = "chrono"
+parents = [
+  "altcha-lib-rs",
+  "async-graphql",
+  "craft-doc-binary",
+  "craft-docx",
+  "craft-drawingml",
+  "craft-odf",
+  "cron",
+  "deckcraft-text",
+  "glirulus-core",
+  "glirulus-persistence",
+  "glirulus-postgres",
+  "glirulus-runtime",
+  "gridcraft-core",
+  "lopdf",
+  "myoxus-api",
+  "myoxus-application",
+  "myoxus-cli",
+  "myoxus-domain",
+  "myoxus-infrastructure",
+  "myoxus-mcp",
+  "myoxus-okf",
+  "myoxus-pdf-export",
+  "myoxus-public-render",
+  "myoxus-worker",
+  "oauth2",
+  "oxide-auth",
+  "oxide-auth-async",
+  "sqlx-core",
+  "sqlx-mysql",
+  "sqlx-postgres",
+  "sqlx-sqlite",
+]
+reason = "Shared timestamp types cross SQLx, GraphQL, cron and deployed storage and API contracts."
+reviewed = 2026-12-13
+version = "0.4.46"
 
-[output]
-deny = ["warnings"]
+[[review]]
+action = "Update the rendering cohort when it moves to maintained font readers and verify embedding and previews."
+category = "unmaintained"
+expires = 2027-03-12
+id = "RUSTSEC-2026-0192"
+owner = "server/pdf-export"
+package = "ttf-parser"
+parents = [
+  "fontdb",
+  "lopdf",
+  "rustybuzz",
+  "typst-layout",
+  "typst-library",
+  "typst-svg",
+  "usvg",
+]
+reason = "Transitive font parsing in PDF and SVG renderers remains reachable with installed fonts."
+reviewed = 2026-12-13
+version = "0.25.1"
+
+[[review]]
+action   = "Follow parent migrations to HarfRust and compare ligatures, RTL layout and rendered PDF output."
+category = "unmaintained"
+expires  = 2027-03-12
+id       = "RUSTSEC-2026-0206"
+owner    = "server/pdf-export"
+package  = "rustybuzz"
+parents  = ["krilla", "typst-layout", "typst-library", "usvg"]
+reason   = "The Typst and SVG renderers still use this shaper with document text."
+reviewed = 2026-12-13
+version  = "0.20.1"

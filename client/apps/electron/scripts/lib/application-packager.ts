@@ -24,6 +24,10 @@ import { runProcess } from "./process";
 
 type ElectronPackager = typeof runElectronPackager;
 
+// ASAR uses matchBase on absolute filenames. A recursive glob would silently
+// skip every binding below a hidden checkout or Packager scratch directory.
+export const ASAR_NATIVE_UNPACK = "*.node";
+
 export function assertPackagingHost(
   target: Pick<BuildContext, "platform" | "arch">,
   host: { platform: string; arch: string } = process,
@@ -145,12 +149,10 @@ export async function packageElectronApplication({
   }
   const appleOptions: Pick<ElectronPackagerOptions, "osxNotarize" | "osxSign"> =
     context.platform === "darwin" ? applePackagingOptions(environment) : {};
-  const temporaryOutput = path.join(
-    context.outDir,
-    `.package-${context.platform}-${context.arch}-${process.pid}`,
+  await fs.mkdir(context.outDir, { recursive: true });
+  const temporaryOutput = await fs.mkdtemp(
+    path.join(context.outDir, `.package-${context.platform}-${context.arch}-`),
   );
-  await fs.rm(temporaryOutput, { force: true, recursive: true });
-  await fs.mkdir(temporaryOutput, { recursive: true });
 
   try {
     const outputPaths = await packager({
@@ -173,7 +175,7 @@ export async function packageElectronApplication({
       appBundleId: values.appBundleId,
       appVersion,
       arch: context.arch,
-      asar: { unpack: "**/*.node" },
+      asar: { unpack: ASAR_NATIVE_UNPACK },
       dir: context.stageAppDir,
       electronVersion,
       electronZipDir: environment.ELECTRON_ZIP_DIR?.trim() || undefined,
@@ -191,6 +193,9 @@ export async function packageElectronApplication({
       ],
       name: values.productName,
       out: temporaryOutput,
+      // Packager recursively clears <tmpdir>/electron-packager. The same
+      // private root owns extraction and output even outside CI.
+      tmpdir: temporaryOutput,
       overwrite: false,
       platform: context.platform,
       protocols: [

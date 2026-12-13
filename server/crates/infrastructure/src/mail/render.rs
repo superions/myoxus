@@ -2,8 +2,8 @@
 //! Shared preparation of already projected mail; no identity or delivery policy.
 
 use chrono::DateTime;
-use chrono_tz::Tz;
 use myoxus_application::ports::{MailTemplate, PortError, PortResult, TemplateMail};
+use myoxus_domain::timezone::IanaZone;
 use serde_json::Value;
 
 use super::{MailTemplateRenderer, RenderedMail};
@@ -93,8 +93,8 @@ pub(super) fn format_mail_time(
     return value.into();
   };
   let zone = timezone
-    .and_then(|value| value.parse::<Tz>().ok())
-    .unwrap_or(chrono_tz::UTC);
+    .and_then(|value| value.parse::<IanaZone>().ok())
+    .unwrap_or(IanaZone::UTC);
   let date = match date_format {
     Some("day-month-year") => "%d.%m.%Y",
     Some("month-day-year") => "%m/%d/%Y",

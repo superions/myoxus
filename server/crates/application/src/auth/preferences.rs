@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
-use chrono_tz::Tz;
+use myoxus_domain::timezone::IanaZone;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -432,7 +432,7 @@ impl UserPreferences {
     validate_optional_text("defaultDocumentLanguage", self.default_document_language.as_deref(), 64)?;
     validate_optional_text("timezone", self.timezone.as_deref(), 128)?;
     if let Some(timezone) = self.timezone.as_deref()
-      && timezone.parse::<Tz>().is_err()
+      && timezone.parse::<IanaZone>().is_err()
     {
       return Err(AuthError::InvalidInput(
         "timezone must be a valid IANA timezone".to_string(),

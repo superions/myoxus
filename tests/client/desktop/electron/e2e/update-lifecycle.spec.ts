@@ -114,17 +114,10 @@ async function launch(
       process.stdout.write(`[electron ${backend}/${phase}] ${chunk}`),
     );
   }
-  const page = await app.firstWindow({ timeout: 60_000 });
-  const api = await page.evaluate(() => {
-    const desktopWindow = globalThis as typeof globalThis & {
-      __apis?: { updater?: UpdateApi };
-    };
-    if (!desktopWindow.__apis?.updater) {
-      throw new Error("Packaged Electron updater IPC is unavailable");
-    }
-    return true;
+  const page = await openWorkbench(app).catch(async (error) => {
+    await app.close();
+    throw error;
   });
-  expect(api).toBe(true);
   return {
     app,
     page,
@@ -226,6 +219,94 @@ async function launch(
   };
 }
 
+async function openWorkbench(app: ElectronApplication): Promise<Page> {
+  const first = await app.firstWindow({ timeout: 60_000 });
+  await first.waitForURL("assets://./onboarding");
+  // firstWindow resolves while onboarding can still be loading. Main shows
+  // the window after the layout handshake, so teardown must wait for it.
+  await expect
+    .poll(
+      () =>
+        app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().some(
+            (window) =>
+              window.isVisible() && !window.webContents.isLoadingMainFrame(),
+          ),
+        ),
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+  // Check the unfinished tour before opening the workbench, the only
+  // renderer that receives the helper MessagePort for native SQLite.
+  if (phase !== "update" && phase !== "external-before") {
+    expect(
+      await first.evaluate(async () => {
+        const { sharedStorage } = (
+          window as unknown as { __apis: ClientHandler }
+        ).__apis;
+        return (await sharedStorage.getAllGlobalState()).onboardingState;
+      }),
+    ).toEqual({ completed: false });
+  }
+  const closed = first.waitForEvent("close", { timeout: 30_000 });
+  await first.evaluate(() => {
+    void (
+      window as unknown as { __apis: ClientHandler }
+    ).__apis.ui.handleOpenMainApp();
+  });
+  await closed;
+  // The shell and app are separate WebContentsViews in one window.
+  async function workbench() {
+    for (const candidate of app.context().pages()) {
+      if (!candidate.url().startsWith("assets://./")) continue;
+      const ready = await candidate
+        .evaluate(() => {
+          const desktop = window as unknown as {
+            __appInfo?: { viewId?: string; windowName?: string };
+            __apis?: ClientHandler;
+          };
+          return (
+            desktop.__appInfo?.windowName === "main" &&
+            desktop.__appInfo.viewId?.startsWith("app-") &&
+            !!desktop.__apis?.updater &&
+            !!desktop.__apis.store
+          );
+        })
+        .catch(() => false);
+      if (ready) return candidate;
+    }
+  }
+  let page: Page | undefined;
+  await expect
+    .poll(
+      async () => {
+        page = await workbench();
+        return !!page;
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+  if (!page) throw new Error("Packaged Electron workbench IPC is unavailable");
+  if (
+    phase === "update" ||
+    phase === "external-before" ||
+    phase === "external-adopted"
+  ) {
+    // Keep this synthetic profile on the onboarding startup path across
+    // the real replacement. The regular runtime smoke covers completed tours.
+    await page.evaluate(async () =>
+      (
+        window as unknown as { __apis: ClientHandler }
+      ).__apis.sharedStorage.setGlobalState(
+        "onboardingState",
+        { completed: false },
+        "update-lifecycle",
+      ),
+    );
+  }
+  return page;
+}
+
 async function writeEvidence(value: unknown): Promise<void> {
   await mkdir(evidenceDirectory, { recursive: true });
   await writeFile(
@@ -234,26 +315,93 @@ async function writeEvidence(value: unknown): Promise<void> {
   );
 }
 
-async function assertProfileMarker(page: Page, initialize = false) {
+async function assertRetainedProfile(
+  app: ElectronApplication,
+  page: Page,
+  initialize = false,
+) {
   const marker = `${channel}:${sourceVersion}->${targetVersion}`;
+  // The installation guests carry only Playwright. This is the encoded Yjs
+  // update for text "content" = "N+1" (client 17), read back byte-for-byte.
+  const update = [
+    1, 1, 17, 0, 4, 1, 7, 99, 111, 110, 116, 101, 110, 116, 3, 78, 43, 49, 0,
+  ];
+  const workspaceId = createHash("sha256")
+    .update(profile)
+    .digest("hex")
+    .slice(0, 32);
   const actual = await page.evaluate(
-    async ({ marker, initialize }) => {
-      const api = (window as unknown as Window & { __apis: ClientHandler })
-        .__apis.sharedStorage;
-      if (initialize)
-        await api.setGlobalState(
-          "updateLifecycleProbe",
-          marker,
-          "update-lifecycle",
-        );
-      return (await api.getAllGlobalState()).updateLifecycleProbe;
+    async ({ marker, initialize, update, workspaceId }) => {
+      const { sharedStorage, store } = (
+        window as unknown as Window & { __apis: ClientHandler }
+      ).__apis;
+      const id = `@peer(local);@type(workspace);@id(${workspaceId});`;
+      await store.connect(id);
+      try {
+        if (initialize) {
+          await sharedStorage.setGlobalState(
+            "updateLifecycleProbe",
+            marker,
+            "update-lifecycle",
+          );
+          await sharedStorage.setGlobalState(
+            "spellCheckState",
+            { enabled: false },
+            "update-lifecycle",
+          );
+          await store.pushUpdate(
+            id,
+            "update-lifecycle",
+            new Uint8Array(update),
+          );
+        }
+        const state = await sharedStorage.getAllGlobalState();
+        const updates = await store.getDocUpdates(id, "update-lifecycle");
+        return {
+          marker: state.updateLifecycleProbe,
+          preference: state.spellCheckState,
+          updates: updates.map((entry) => Array.from(entry.bin)),
+        };
+      } finally {
+        await store.disconnect(id);
+      }
     },
-    { marker, initialize },
+    { marker, initialize, update, workspaceId },
   );
-  expect(
-    actual,
-    "Native upgrade/handover must retain the actual persisted profile",
-  ).toBe(marker);
+  expect(actual).toEqual({
+    marker,
+    preference: { enabled: false },
+    updates: [update],
+  });
+  // No real credentials or network. A persistent HTTP-only cookie must survive
+  // in the same partition without becoming visible to a second server.
+  const cookies = await app.evaluate(
+    async ({ session }, { initialize, marker }) => {
+      const url = "https://update.example.invalid/";
+      const name = "myoxus-update-session";
+      const jar = session.fromPartition("persist:myoxus-update-owner").cookies;
+      if (initialize) {
+        await jar.set({
+          url,
+          name,
+          value: marker,
+          secure: true,
+          httpOnly: true,
+          expirationDate: Math.floor(Date.now() / 1000) + 86400,
+        });
+        await jar.flushStore();
+      }
+      const other = session.fromPartition(
+        "persist:myoxus-update-other",
+      ).cookies;
+      return {
+        owned: (await jar.get({ url, name })).map((cookie) => cookie.value),
+        foreign: (await other.get({ url, name })).length,
+      };
+    },
+    { initialize, marker },
+  );
+  expect(cookies).toEqual({ owned: [marker], foreign: 0 });
 }
 
 test("real two-version desktop update lifecycle", async () => {
@@ -270,11 +418,26 @@ test("real two-version desktop update lifecycle", async () => {
       expect(version).toBe(
         phase === "external-adopted" ? sourceVersion : targetVersion,
       );
-      await assertProfileMarker(page);
-      if (backend === "homebrew")
+      await assertRetainedProfile(app, page);
+      if (
+        backend === "homebrew" ||
+        backend === "zip" ||
+        backend === "flatpak"
+      ) {
+        const reason =
+          backend === "homebrew"
+            ? "external-macos-install"
+            : backend === "zip"
+              ? "portable"
+              : "externally-managed";
         expect(await api.getState()).toMatchObject({
-          availability: { state: "disabled", reason: "external-macos-install" },
+          availability: { state: "disabled", reason },
         });
+        expect(await api.checkForUpdates()).toEqual({
+          state: "unavailable",
+          reason,
+        });
+      }
       const flatpak =
         backend === "flatpak" && phase === "external-after"
           ? await app.evaluate(() => {
@@ -312,7 +475,7 @@ test("real two-version desktop update lifecycle", async () => {
     const { app, api, page } = await launch();
     try {
       expect(await api.currentVersion()).toBe(sourceVersion);
-      await assertProfileMarker(page, true);
+      await assertRetainedProfile(app, page, true);
       const reason =
         backend === "homebrew"
           ? "external-macos-install"
@@ -371,7 +534,7 @@ test("real two-version desktop update lifecycle", async () => {
   const { app, api, page } = await launch(fixture.certificateSpkiSha256);
   try {
     expect(await api.currentVersion()).toBe(sourceVersion);
-    await assertProfileMarker(page, true);
+    await assertRetainedProfile(app, page, true);
 
     if (backend === "zip") {
       expect(await api.getState()).toMatchObject({

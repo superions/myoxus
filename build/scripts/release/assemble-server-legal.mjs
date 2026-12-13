@@ -226,6 +226,31 @@ for (const pkg of metadata.packages.filter((candidate) =>
   await writeFile(path.join(destination, "NOTICE"), notice);
 }
 
+// The MiTeX runtime patches share the Apache license of the Typst helpers.
+for (const [component, license, notice] of [
+  [
+    "mitex",
+    "server/crates/pdf_export/vendor/mitex/LICENSE",
+    "vendor/cargo/mitex-spec-gen/NOTICE",
+  ],
+  [
+    "syntect",
+    "vendor/cargo/syntect/LICENSE.txt",
+    "vendor/cargo/syntect/NOTICE",
+  ],
+]) {
+  const dir = path.join(output, "licenses", component);
+  await mkdir(dir, { recursive: true });
+  await writeFile(
+    path.join(dir, "LICENSE"),
+    await readFile(path.join(repoRoot, license)),
+  );
+  await writeFile(
+    path.join(dir, "NOTICE"),
+    await readFile(path.join(repoRoot, notice)),
+  );
+}
+
 const patchesSource = await readFile(
   path.join(repoRoot, "build/dependencies/paste-consumers-source.json"),
   "utf8",
