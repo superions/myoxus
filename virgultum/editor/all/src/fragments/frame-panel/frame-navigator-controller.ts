@@ -401,7 +401,15 @@ function unflattenTableProps(
     let cursor = root;
     for (let i = 0; i < parts.length - 1; i++) {
       const part = parts[i];
-      const existing = cursor[part];
+      if (
+        !part ||
+        part === "__proto__" ||
+        part === "constructor" ||
+        part === "prototype"
+      ) {
+        return;
+      }
+      const existing = Object.hasOwn(cursor, part) ? cursor[part] : undefined;
       if (
         !existing ||
         typeof existing !== "object" ||
@@ -411,10 +419,22 @@ function unflattenTableProps(
       }
       cursor = cursor[part] as Record<string, unknown>;
     }
-    cursor[parts[parts.length - 1]] = value;
+    const leaf = parts[parts.length - 1];
+    if (
+      !leaf ||
+      leaf === "__proto__" ||
+      leaf === "constructor" ||
+      leaf === "prototype"
+    ) {
+      return;
+    }
+    cursor[leaf] = value;
   };
 
   for (const [key, value] of Object.entries(flatProps)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      continue;
+    }
     if (key.includes(".")) {
       if (/^cells\.[^.]+\.text$/.test(key)) {
         const cellKey = key.slice("cells.".length, -".text".length);
@@ -432,6 +452,13 @@ function unflattenTableProps(
       for (const [cellKey, rawCell] of Object.entries(
         value as Record<string, unknown>,
       )) {
+        if (
+          cellKey === "__proto__" ||
+          cellKey === "constructor" ||
+          cellKey === "prototype"
+        ) {
+          continue;
+        }
         if (!rawCell || typeof rawCell !== "object") continue;
         const cellRecord = { ...(rawCell as Record<string, unknown>) };
         const delta = tableCellDeltas?.[cellKey];

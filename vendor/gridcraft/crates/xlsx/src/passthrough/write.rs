@@ -184,7 +184,7 @@ fn write_parts_named(out: &mut Out, parts: &[PreservedPart], mut names: NameMap)
         if !own.contains(&new) || !written.insert(new.clone()) {
             continue;
         }
-        out.part(&new, Some(&p.content_type), p.data.to_vec());
+        out.preserved_part(&new, Some(&p.content_type), p.data.to_vec());
         if !p.dxfs.is_empty() || !p.num_fmts.is_empty() {
             let dxfs = p.dxfs.iter().map(|(old, s)| (*old, crate::styles::dxf_id(&mut out.dxfs, s))).collect();
             out.kept.patches.list.push((new.clone(), p.data.clone(), dxfs, p.num_fmts.clone()));

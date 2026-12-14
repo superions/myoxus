@@ -888,7 +888,7 @@ fn pdb29r_notion_people_apply_resolves_matched_workspace_members() {
     expected.sort();
     assert_eq!(
       resolved, expected,
-      "matched People values must be persisted as Users cell ids; got {resolved:?}"
+      "matched People values must be persisted as Users cell ids"
     );
 
     helpers::cleanup_users(&pool, &[owner_id, alice_id, bob_id]).await;

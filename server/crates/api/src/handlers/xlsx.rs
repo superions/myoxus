@@ -408,6 +408,8 @@ enum Selection {
   History,
 }
 
+const MAX_EXPORT_REQUEST_BYTES: usize = 4096;
+
 #[tracing::instrument(skip_all)]
 pub(crate) async fn export(
   State(state): State<ApiState>,
@@ -416,10 +418,15 @@ pub(crate) async fn export(
   body: Bytes,
 ) -> Reply {
   let scope = workspace(&state, &headers, &id).await?;
+  if body.len() > MAX_EXPORT_REQUEST_BYTES {
+    return Err(INVALID);
+  }
   let input: Export = if body.is_empty() {
     Export::default()
   } else {
-    serde_json::from_slice(&body).map_err(|_| INVALID)?
+    Json::<Export>::from_bytes(&body)
+      .map(|Json(req)| req)
+      .map_err(|_| INVALID)?
   };
   let selection = match (input.selection, input.history_id) {
     (Selection::Current, None) => WorkbookSelection::Current,

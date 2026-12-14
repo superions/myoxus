@@ -9040,7 +9040,7 @@
         },
         {
           "path": "virgultum/editor/all/src/fragments/frame-panel/frame-navigator-controller.ts",
-          "sha256": "de763c7cbdf93f03833afcf152f46ff90b87e0d51f4957bd000a5466c22e6251"
+          "sha256": "e65da8f073d0bc13a0f07e19ac9e8289137ca7e5cf7d8690ee37398817cb51b9"
         },
         {
           "path": "virgultum/editor/all/src/fragments/frame-panel/index.ts",
@@ -10276,7 +10276,7 @@
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/engine/flowchart.ts",
-          "sha256": "9413ea82c24c5e6e5e5bd2446fc2811085010746a4398a7e63ab4a1f3d3f5632"
+          "sha256": "062ef8a0ede7a44909a91962eecc70d31d13af58f2e67e546279cd0eed86c7f8"
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/engine/gantt/__tests__/gantt-engine.unit.spec.ts",

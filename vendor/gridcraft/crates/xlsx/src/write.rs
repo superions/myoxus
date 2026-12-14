@@ -168,8 +168,18 @@ impl Out {
         if let Some(ct) = content_type {
             self.overrides.push((format!("/{name}"), ct.to_string()));
         }
-        // Every `xl/media/image*.ext` part is indexed as it is added, preserved ones included, so a
-        // later identical picture finds it instead of writing a second copy.
+        self.parts.push((name.to_string(), data));
+    }
+
+    /// Writes a preserved package part and indexes preserved `xl/media/image*.ext` binaries so a
+    /// later identical picture reuses the preserved entry instead of writing a second copy.
+    pub(crate) fn preserved_part(&mut self, name: &str, content_type: Option<&str>, data: Vec<u8>) {
+        if !self.reserve_part(data.len()) {
+            return;
+        }
+        if let Some(ct) = content_type {
+            self.overrides.push((format!("/{name}"), ct.to_string()));
+        }
         if let Some((ext, file)) = name.strip_prefix("xl/media/").filter(|f| f.starts_with("image")).and_then(|f| Some((f.rsplit_once('.')?.1, f))) {
             self.media.entry((ext.to_string(), sha2::Sha256::digest(&data).into())).or_insert_with(|| file.to_string());
         }

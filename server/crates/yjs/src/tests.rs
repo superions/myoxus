@@ -427,7 +427,7 @@ fn row_reference_copy_is_atomic_and_static_projection_is_opaque() {
   );
   let markdown = export.markdown;
   assert!(markdown.contains("Target unavailable"));
-  for secret in [
+  for redacted_marker in [
     "Private cached title",
     "Private table payload",
     "Private nested content",
@@ -435,7 +435,7 @@ fn row_reference_copy_is_atomic_and_static_projection_is_opaque() {
     "Private citation title",
     "private.invalid",
   ] {
-    assert!(!markdown.contains(secret), "{secret}");
+    assert!(!markdown.contains(redacted_marker), "{redacted_marker}");
   }
   blocks.remove(0);
   let rootless = with_private_citation(snapshot_blocks_to_yjs(&blocks).unwrap());

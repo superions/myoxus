@@ -32,6 +32,7 @@ use uuid::Uuid;
 use crate::state::ApiState;
 
 const MAX_UPLOAD: usize = 100 * 1024 * 1024;
+const MAX_EXPORT_REQUEST_BYTES: usize = 4096;
 const MULTIPART_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 const PPTX_MIME: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 static UPLOAD_PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
@@ -65,7 +66,7 @@ struct PptxImportResponse {
 
 /// Optional JSON body accepted by `POST /api/workspaces/{workspace_id}/docs/{guid}/export/pptx`.
 #[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ExportPptxRequest {
   #[serde(default)]
   pub template_id: Option<String>,
@@ -188,10 +189,15 @@ fn map_export_error(error_value: PptxExportError) -> Response {
 }
 
 fn parse_optional_export_request(body: &Bytes) -> Result<ExportPptxRequest, ()> {
+  if body.len() > MAX_EXPORT_REQUEST_BYTES {
+    return Err(());
+  }
   if body.is_empty() || body.iter().all(|b| b.is_ascii_whitespace()) {
     return Ok(ExportPptxRequest::default());
   }
-  serde_json::from_slice::<ExportPptxRequest>(body).map_err(|_| ())
+  Json::<ExportPptxRequest>::from_bytes(body)
+    .map(|Json(req)| req)
+    .map_err(|_| ())
 }
 
 async fn resolve_authorized_master_potx(
@@ -1120,6 +1126,15 @@ mod tests {
     assert_eq!(populated.template_revision_id.as_deref(), Some("rev-2"));
 
     assert!(parse_optional_export_request(&Bytes::from_static(b"{not-json")).is_err());
+    assert!(
+      parse_optional_export_request(&Bytes::from_static(br#"{"unknownField":true}"#)).is_err(),
+      "unknown export request fields must be rejected"
+    );
+    let oversized = Bytes::from(vec![b' '; MAX_EXPORT_REQUEST_BYTES + 1]);
+    assert!(
+      parse_optional_export_request(&oversized).is_err(),
+      "oversized export request payload must be rejected"
+    );
   }
 
   #[tokio::test]

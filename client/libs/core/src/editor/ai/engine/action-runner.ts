@@ -82,8 +82,15 @@ function extractHtmlAnswer(answer: string): string {
   if (answer.includes("<!DOCTYPE html>") && answer.includes("</html>")) {
     return preprocessHtml(answer);
   }
-  const fenced = answer.match(/```html\s*([\s\S]*?)```/i);
-  if (fenced?.[1]) return fenced[1].trim();
+  const openMatch = /```html/i.exec(answer);
+  if (openMatch) {
+    const bodyStart = openMatch.index + openMatch[0].length;
+    const fenceEnd = answer.indexOf("```", bodyStart);
+    if (fenceEnd !== -1) {
+      const body = answer.slice(bodyStart, fenceEnd).trim();
+      if (body) return body;
+    }
+  }
   return answer;
 }
 

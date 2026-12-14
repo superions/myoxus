@@ -77,3 +77,11 @@ benchmarks, standalone test targets and packaging are excluded.
 - The Myoxus adapter accepts no raw engine commands. The upstream engine
   includes automation code in its session implementation. Importing an
   XLSX never executes a command or starts a session.
+- In `crates/model/src/password.rs`, construct the derived salt array directly
+  via `std::array::from_fn` instead of mutating a zero-initialized buffer, and
+  separate inline `#[cfg(test)]` modules in `crates/model/src/password.rs` and
+  `crates/engine/src/cmd/review.rs` into sibling `*_test.rs` files via
+  `#[path = "..."]`. In `crates/xlsx/src/{write.rs,passthrough/write.rs}`,
+  index preserved `xl/media/image*` deduplication hashes in `Out::preserved_part`
+  so worksheet/workbook XML parts do not flow through the media deduplication
+  hasher.

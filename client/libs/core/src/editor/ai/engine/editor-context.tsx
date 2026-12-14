@@ -709,6 +709,52 @@ export interface MindmapOutlineNode {
   children: MindmapOutlineNode[];
 }
 
+function parseIndentedBulletLine(
+  rawLine: string,
+): { indent: number; label: string } | null {
+  let pos = 0;
+  let indent = 0;
+  while (pos < rawLine.length) {
+    const ch = rawLine[pos]!;
+    if (ch === "\t") {
+      indent += 2;
+      pos += 1;
+    } else if (/\s/.test(ch)) {
+      indent += 1;
+      pos += 1;
+    } else {
+      break;
+    }
+  }
+  if (pos >= rawLine.length) return null;
+
+  const marker = rawLine[pos]!;
+  if (marker === "-" || marker === "*" || marker === "+") {
+    pos += 1;
+  } else if (marker >= "0" && marker <= "9") {
+    while (
+      pos < rawLine.length &&
+      rawLine[pos]! >= "0" &&
+      rawLine[pos]! <= "9"
+    ) {
+      pos += 1;
+    }
+    if (rawLine[pos] !== ".") return null;
+    pos += 1;
+  } else {
+    return null;
+  }
+
+  const wsStart = pos;
+  while (pos < rawLine.length && /\s/.test(rawLine[pos]!)) {
+    pos += 1;
+  }
+  if (pos === wsStart) return null;
+
+  const label = rawLine.slice(pos).trim();
+  return label ? { indent, label } : null;
+}
+
 /** Parses an indented bullet markdown outline into a hierarchical mindmap tree. */
 export function parseMindmapOutline(markdown: string): MindmapOutlineNode {
   const root: MindmapOutlineNode = { text: "Mindmap", children: [] };
@@ -717,11 +763,9 @@ export function parseMindmapOutline(markdown: string): MindmapOutlineNode {
   ];
 
   for (const rawLine of markdown.split(/\r?\n/)) {
-    const match = rawLine.match(/^(\s*)(?:[-*+]|\d+\.)\s+(.+)$/);
-    if (!match) continue;
-    const indent = match[1]!.replace(/\t/g, "  ").length;
-    const label = match[2]!.trim();
-    if (!label) continue;
+    const parsed = parseIndentedBulletLine(rawLine);
+    if (!parsed) continue;
+    const { indent, label } = parsed;
     const item: MindmapOutlineNode = { text: label, children: [] };
     while (stack.length > 1 && stack.at(-1)!.indent >= indent) {
       stack.pop();

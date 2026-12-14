@@ -18,7 +18,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use myoxus_application::git_sync::{GitSyncWebhookDelivery, GitSyncWebhookDeliveryAdmission, GitSyncWebhookStore};
 use myoxus_domain::git_sync::{GitSyncRunSource, TriggerMode};
 use myoxus_infrastructure::git_sync::{GitSyncStoreError, SqlxGitSyncStore};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use subtle::ConstantTimeEq as _;
 use tracing::{debug, info, instrument, warn};
@@ -29,6 +29,13 @@ use crate::state::ApiState;
 type HmacSha256 = Hmac<Sha256>;
 
 const WEBHOOK_MAX_CLOCK_SKEW_SECS: i64 = 300;
+pub(crate) const MAX_WEBHOOK_BODY_BYTES: usize = 2 * 1024 * 1024;
+
+#[derive(Deserialize)]
+struct WebhookRefPayload {
+  #[serde(rename = "ref")]
+  ref_name: Option<String>,
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -396,10 +403,13 @@ fn payload_fingerprint(secret: &str, body: &[u8]) -> String {
 }
 
 fn extract_ref_name(body: &[u8]) -> Option<String> {
-  let value: serde_json::Value = serde_json::from_slice(body).ok()?;
-  value
-    .get("ref")
-    .and_then(|ref_value| ref_value.as_str())
+  if body.len() > MAX_WEBHOOK_BODY_BYTES {
+    return None;
+  }
+  let Json(payload) = Json::<WebhookRefPayload>::from_bytes(body).ok()?;
+  payload
+    .ref_name
+    .as_deref()
     .map(str::trim)
     .filter(|ref_name| !ref_name.is_empty())
     .map(str::to_string)
@@ -433,28 +443,5 @@ fn json_response(
 }
 
 #[cfg(test)]
-mod tests {
-  use super::*;
-
-  #[test]
-  fn webhook_signature_verifier_requires_timestamped_hmac() {
-    let secret = "test-secret";
-    let timestamp = 1_770_000_000;
-    let body = br#"{"ref":"refs/heads/main"}"#;
-    let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).unwrap();
-    mac.update(timestamp.to_string().as_bytes());
-    mac.update(b".");
-    mac.update(body);
-    let signature = format!("sha256={}", hex::encode(mac.finalize().into_bytes()));
-
-    assert!(verify_webhook_signature(secret, timestamp, body, &signature));
-    assert!(!verify_webhook_signature(secret, timestamp + 1, body, &signature));
-    assert!(!verify_webhook_signature(
-      secret,
-      timestamp,
-      br#"{"ref":"tampered"}"#,
-      &signature
-    ));
-    assert!(!verify_webhook_signature(secret, timestamp, body, "bad-format"));
-  }
-}
+#[path = "git_sync_test.rs"]
+mod tests;

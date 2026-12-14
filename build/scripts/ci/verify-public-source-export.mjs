@@ -90,7 +90,10 @@ const FORBIDDEN_DIRECTORY_ENTRIES = [
   "tests/client/shared/fixtures/alpha/",
   "virgultum/icons/dist/",
 ];
-const PUBLIC_GHCR_WORKFLOW = ".github/workflows/copy-release-containers.yml";
+const ALLOWED_PUBLIC_GITHUB_WORKFLOWS = new Set([
+  ".github/workflows/codeql.yml",
+  ".github/workflows/copy-release-containers.yml",
+]);
 
 function sha256OfFile(path) {
   const data = readFileSync(path);
@@ -175,7 +178,7 @@ function validateExport(
     }
   }
   for (const entry of fileEntries) {
-    if (entry === PUBLIC_GHCR_WORKFLOW) continue;
+    if (ALLOWED_PUBLIC_GITHUB_WORKFLOWS.has(entry)) continue;
     if (
       /^tests\/(?:.*\/)?readme[^/]*$/i.test(entry) ||
       entry === "build/test-matrix/README.md" ||

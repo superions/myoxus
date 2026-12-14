@@ -110,16 +110,60 @@ interface BulletNode {
   children: BulletNode[];
 }
 
+function parseMarkdownBulletLine(
+  rawLine: string,
+): { indent: number; text: string } | null {
+  let pos = 0;
+  let indent = 0;
+  while (pos < rawLine.length) {
+    const ch = rawLine[pos]!;
+    if (ch === "\t") {
+      indent += 2;
+      pos += 1;
+    } else if (/\s/.test(ch)) {
+      indent += 1;
+      pos += 1;
+    } else {
+      break;
+    }
+  }
+  if (pos >= rawLine.length) return null;
+
+  const marker = rawLine[pos]!;
+  if (marker === "-" || marker === "*" || marker === "+") {
+    pos += 1;
+  } else if (marker >= "0" && marker <= "9") {
+    while (
+      pos < rawLine.length &&
+      rawLine[pos]! >= "0" &&
+      rawLine[pos]! <= "9"
+    ) {
+      pos += 1;
+    }
+    if (rawLine[pos] !== ".") return null;
+    pos += 1;
+  } else {
+    return null;
+  }
+
+  const wsStart = pos;
+  while (pos < rawLine.length && /\s/.test(rawLine[pos]!)) {
+    pos += 1;
+  }
+  if (pos === wsStart) return null;
+
+  const text = rawLine.slice(pos).trim();
+  return text ? { indent, text } : null;
+}
+
 function parseMarkdownBulletFallback(cleaned: string): SlideSpec[] {
   const roots: BulletNode[] = [];
   const stack: Array<{ indent: number; node: BulletNode }> = [];
 
   for (const rawLine of cleaned.split(/\r?\n/)) {
-    const match = rawLine.match(/^(\s*)(?:[-*+]|\d+\.)\s+(.+)$/);
-    if (!match) continue;
-    const indent = match[1]!.replace(/\t/g, "  ").length;
-    const text = match[2]!.trim();
-    if (!text) continue;
+    const parsed = parseMarkdownBulletLine(rawLine);
+    if (!parsed) continue;
+    const { indent, text } = parsed;
 
     const node: BulletNode = { text, children: [] };
     while (stack.length > 0 && stack.at(-1)!.indent >= indent) {
@@ -301,6 +345,40 @@ function findBalancedSlideJsonDocument(text: string): SlideSpec[] | null {
   return null;
 }
 
+function extractFencedCodeBlockBodies(raw: string): string[] {
+  const bodies: string[] = [];
+  let cursor = 0;
+  while (cursor < raw.length) {
+    const open = raw.indexOf("```", cursor);
+    if (open === -1) break;
+    let pos = open + 3;
+    while (pos < raw.length && /[a-zA-Z0-9_-]/.test(raw[pos]!)) {
+      pos += 1;
+    }
+    while (
+      pos < raw.length &&
+      raw[pos] !== "\n" &&
+      raw[pos] !== "\r" &&
+      /\s/.test(raw[pos]!)
+    ) {
+      pos += 1;
+    }
+    if (raw[pos] === "\r" && raw[pos + 1] === "\n") {
+      pos += 2;
+    } else if (raw[pos] === "\n") {
+      pos += 1;
+    } else {
+      cursor = open + 3;
+      continue;
+    }
+    const close = raw.indexOf("```", pos);
+    if (close === -1) break;
+    bodies.push(raw.slice(pos, close));
+    cursor = close + 3;
+  }
+  return bodies;
+}
+
 /**
  * Parses streamed or completed presentation output into typed {@link SlideSpec}
  * items. Accepts whole-document JSON arrays / `{ slides: [...] }` envelopes
@@ -311,8 +389,7 @@ function findBalancedSlideJsonDocument(text: string): SlideSpec[] | null {
 export function parseSlideDeckOutline(raw: string): SlideSpec[] {
   // 1. Check fenced code block bodies first so prose preambles/postambles
   //    around fenced JSON arrays or `{ slides: [...] }` envelopes parse intact.
-  for (const match of raw.matchAll(/```[a-zA-Z0-9_-]*\s*\r?\n([\s\S]*?)```/g)) {
-    const body = match[1];
+  for (const body of extractFencedCodeBlockBodies(raw)) {
     if (!body) continue;
     const parsed = tryParseSlideJsonDocument(body);
     if (parsed && parsed.length > 0) {
@@ -770,7 +847,15 @@ function serializeTablePropsForTemplate(
     let cursor: Record<string, unknown> = root;
     for (let i = 0; i < parts.length - 1; i++) {
       const part = parts[i];
-      const existing = cursor[part];
+      if (
+        !part ||
+        part === "__proto__" ||
+        part === "constructor" ||
+        part === "prototype"
+      ) {
+        return;
+      }
+      const existing = Object.hasOwn(cursor, part) ? cursor[part] : undefined;
       if (
         !existing ||
         typeof existing !== "object" ||
@@ -780,9 +865,21 @@ function serializeTablePropsForTemplate(
       }
       cursor = cursor[part] as Record<string, unknown>;
     }
-    cursor[parts[parts.length - 1]] = value;
+    const leaf = parts[parts.length - 1];
+    if (
+      !leaf ||
+      leaf === "__proto__" ||
+      leaf === "constructor" ||
+      leaf === "prototype"
+    ) {
+      return;
+    }
+    cursor[leaf] = value;
   };
   for (const [key, value] of Object.entries(flatProps)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      continue;
+    }
     if (key.includes(".")) {
       setPath(nested, key, value);
     } else {

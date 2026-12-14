@@ -321,13 +321,27 @@ the download again. **Original XLSX** always refers to the imported file.
 
 Myoxus focuses on trustworthy XLSX preservation and everyday editing rather than
 universal Excel parity. Unmodified workbooks download byte-for-byte unchanged,
-and edits preserve existing formulas, structured tables, rich data and unknown
-package parts outside the changed cells. Specialist formulas (including
-blank-key `XLOOKUP` matches) remain preserved and are marked **Requires Excel to
-recalculate** when affected rather than guessing a value; structural inserts or
-deletes that would desynchronize linked form controls or dynamic spill ranges
-are refused unchanged. Macro execution (`.xlsm`), encrypted workbooks and legacy
-binary formats (`.xls`/`.xlsb`) are not supported.
+and edited exports preserve untouched formulas, structured tables, print areas,
+non-sequential sheet IDs, iteration settings, custom properties, rich data
+(`xl/richData/*`), workbook extension lists (`extLst`) and linked form-control
+parts (`xl/ctrlProps/*`) outside the changed cells. Specialist and engine-divergent
+formulas—including unknown add-in or web/external functions (`WEBSERVICE`,
+`IMAGE`, `RTD`, `STOCKHISTORY`), full-column blank-key `XLOOKUP` matches,
+negative-rate `XNPV` calls, and `WORKDAY`/`WORKDAY.INTL` with boolean cell
+references or negative fractional day offsets—keep their formulas intact,
+preserve imported cached values across unrelated edits, and are marked **Requires
+Excel to recalculate** when affected rather than guessing a value or presenting a
+stale cache as current. Legacy CSE array formulas (`{=...}` without dynamic-array
+metadata), dynamic spill follower cells, and structural row or column inserts or
+deletes that would desynchronize linked form controls or unsupported sheet objects
+are refused unchanged. Desktop roundtrip verification covers GridCraft Desktop
+(`0.20.0`), which shares the underlying spreadsheet engine; opening and saving a
+workbook in GridCraft Desktop can drop unmodeled `xl/richData/*` or `extLst`
+parts and automatically recalculates unknown Excel functions to `#NAME?` in
+Automatic mode, while proprietary Microsoft Excel repair prompts and Excel-only
+add-in evaluation are not covered by automated verification. Macro execution
+(`.xlsm`), encrypted workbooks and legacy binary formats (`.xls`/`.xlsb`) are not
+supported.
 
 ### Embed calculations on a Page (Calc Tables)
 

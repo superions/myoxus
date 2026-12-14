@@ -46,7 +46,8 @@ desired_settings() {
 {
   "repository": {"default_branch":"main","has_issues":true,"has_projects":false,"has_wiki":false,"has_discussions":false,"allow_merge_commit":true,"allow_squash_merge":true,"allow_rebase_merge":true,"delete_branch_on_merge":true},
   "branch_protection": {"required_status_checks":null,"enforce_admins":true,"required_pull_request_reviews":null,"restrictions":null,"required_linear_history":true,"allow_force_pushes":false,"allow_deletions":false,"block_creations":false,"required_conversation_resolution":true,"lock_branch":false,"allow_fork_syncing":true},
-  "actions_permissions": {"enabled":true,"allowed_actions":"local_only"},
+  "actions_permissions": {"enabled":true,"allowed_actions":"selected"},
+  "selected_actions_permissions": {"github_owned_allowed":true,"verified_allowed":false,"patterns_allowed":[]},
   "workflow_permissions": {"default_workflow_permissions":"read","can_approve_pull_request_reviews":false},
   "public_services": {"pull_requests":"enabled","security_reporting":"SECURITY.md","pages":"disabled","packages":"accepted OCI images published by the Forgejo release workflow","github_hosted_release_builds":"disabled"},
   "publication_credential": {"kind":"repository-scoped fine-grained token","repository":"superions/myoxus only","permissions":{"metadata":"read","contents":"write","administration":"write","actions":"write"}}
@@ -81,7 +82,7 @@ api_write() {
 
 apply_settings() {
   local body
-  for spec in 'PATCH repository ' 'PUT branch_protection /branches/main/protection' 'PUT actions_permissions /actions/permissions' 'PUT workflow_permissions /actions/permissions/workflow'; do
+  for spec in 'PATCH repository ' 'PUT branch_protection /branches/main/protection' 'PUT actions_permissions /actions/permissions' 'PUT selected_actions_permissions /actions/permissions/selected-actions' 'PUT workflow_permissions /actions/permissions/workflow'; do
     read -r method key suffix <<<"$spec"
     body="$(node -e 'const x=require(process.argv[1]);process.stdout.write(JSON.stringify(x[process.argv[2]]))' "$2" "$key")"
     api_write "$method" "$1$suffix" "$body" "$3"

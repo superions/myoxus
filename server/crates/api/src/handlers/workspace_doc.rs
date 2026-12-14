@@ -90,7 +90,8 @@ async fn workspace_doc_preview_excerpts(
   let request_started = std::time::Instant::now();
   let workspace_id =
     Uuid::parse_str(&workspace_id).map_err(|_| preview_http_error(StatusCode::BAD_REQUEST, "invalid_request", None))?;
-  if body.doc_ids.len() > MAX_PREVIEW_EXCERPT_BATCH_SIZE {
+  let batch_len = body.doc_ids.len();
+  if batch_len > MAX_PREVIEW_EXCERPT_BATCH_SIZE {
     return Err(preview_http_error(StatusCode::BAD_REQUEST, "invalid_request", None));
   }
   let (actor_id, access) = crate::require_workspace_read_access(&state, &headers, workspace_id)
@@ -101,9 +102,9 @@ async fn workspace_doc_preview_excerpts(
     .try_admit_request()
     .map_err(|_| preview_http_error(StatusCode::SERVICE_UNAVAILABLE, "preview_busy", Some(1)))?;
 
-  let mut items: HashMap<String, PreviewExcerptItemResponse> = HashMap::with_capacity(body.doc_ids.len());
-  let mut unique_valid_keys = Vec::with_capacity(body.doc_ids.len());
-  let mut seen_keys = HashSet::with_capacity(body.doc_ids.len());
+  let mut items: HashMap<String, PreviewExcerptItemResponse> = HashMap::with_capacity(batch_len);
+  let mut unique_valid_keys = Vec::with_capacity(batch_len);
+  let mut seen_keys = HashSet::with_capacity(batch_len);
   for raw_key in body.doc_ids {
     if !seen_keys.insert(raw_key.clone()) {
       continue;

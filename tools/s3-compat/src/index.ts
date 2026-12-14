@@ -155,10 +155,21 @@ function withoutXmlMarkup(xml: string) {
   return pieces.join("");
 }
 
+function hasXmlElementTag(text: string): boolean {
+  let open = text.indexOf("<");
+  while (open !== -1) {
+    const close = text.indexOf(">", open + 1);
+    if (close === -1) return false;
+    if (close > open + 1) return true;
+    open = text.indexOf("<", close + 1);
+  }
+  return false;
+}
+
 function decodeControlXmlText(value: string): string | undefined {
   const cdata = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(value)?.[1];
   const text = (cdata ?? value).trim();
-  if (cdata === undefined && /<[^>]+>/.test(text)) return undefined;
+  if (cdata === undefined && hasXmlElementTag(text)) return undefined;
   if (/&(?!(?:amp|apos|gt|lt|quot|#\d+|#x[\da-f]+);)/i.test(text)) {
     return undefined;
   }

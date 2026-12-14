@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: "Myoxus CodeQL Configuration"
+
+# Scan all product code — including vendored server codec production code under
+# `vendor/` — while excluding test suites, test fixtures, and test-runner scripts.
+paths-ignore:
+  - "tests/**"
+  - "**/tests/**"
+  - "**/tests_more/**"
+  - "**/tests.rs"
+  - "**/*_test.rs"
+  - "**/__tests__/**"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.test.mjs"
+  - "**/*.test.js"
+  - "build/scripts/test/**"
+  - "build/scripts/**/test-*.mjs"
+  - "build/scripts/**/test-*.py"
+  - "build/scripts/**/test-*.sh"

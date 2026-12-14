@@ -397,6 +397,15 @@ function canParseModeledFlowchartStatement(trimmed: string) {
   return true;
 }
 
+const FLOWCHART_EDGE_TOKENS = [
+  "-->",
+  "---",
+  "==>",
+  "-.->",
+  "--o",
+  "--x",
+] as const;
+
 function partiallyModeledFlowchartStatement(statement: string) {
   const trimmed = statement.trim().replace(/;$/, "").trim();
   if (/^[A-Za-z0-9_][\w-]*(?:[^\n]*?):::[A-Za-z0-9_-]+$/.test(trimmed)) {
@@ -407,7 +416,7 @@ function partiallyModeledFlowchartStatement(statement: string) {
   }
   if (
     trimmed.includes("&") &&
-    /(?:-->|---|==>|-\.->|--o|--x)/.test(trimmed) &&
+    FLOWCHART_EDGE_TOKENS.some((token) => trimmed.includes(token)) &&
     /[A-Za-z0-9_][\w-]*/.test(trimmed) &&
     !canParseModeledFlowchartStatement(trimmed)
   ) {

@@ -154,8 +154,16 @@ function isSavedChange(value: unknown): value is SavedChange {
   );
 }
 
-const stripComments = (source: string) =>
-  source.replace(/<!--[\s\S]*?-->/g, "");
+function stripComments(source: string): string {
+  let current = source;
+  for (;;) {
+    const start = current.indexOf("<!--");
+    if (start === -1) return current;
+    const end = current.indexOf("-->", start + 4);
+    if (end === -1) return current;
+    current = current.slice(0, start) + current.slice(end + 3);
+  }
+}
 
 function Changes({
   change,

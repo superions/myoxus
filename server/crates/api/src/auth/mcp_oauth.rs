@@ -1420,7 +1420,12 @@ pub async fn login_handler(
   match form.method.as_str() {
     "password" => {
       let email = form.email.as_deref().map(str::trim).unwrap_or("");
-      let password = form.password.as_deref().unwrap_or("");
+      let Some(password) = form.password.as_deref().filter(|password| !password.is_empty()) else {
+        return with_no_store(
+          crate::auth::base::map_auth_error(myoxus_application::auth::AuthError::WrongSignInCredentials)
+            .into_response(),
+        );
+      };
       match complete_password_sign_in(&state, &headers, email, password).await {
         Ok(completed) => {
           if let (Some(req_id), Some(store)) = (request_uuid, state.mcp_oauth_store())

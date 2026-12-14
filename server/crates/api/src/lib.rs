@@ -685,7 +685,7 @@ fn build_router_with_options(
     )
     .route(
       "/api/workspaces/{workspace_id}/docs/{guid}/export/pptx",
-      post(export_pptx_handler),
+      post(export_pptx_handler).layer(DefaultBodyLimit::max(4096)),
     )
     .route(
       "/api/workspaces/{workspace_id}/docs/import/xlsx",
@@ -787,7 +787,10 @@ fn build_router_with_options(
       get(copilot_chat_sse_handler).layer(axum::Extension(copilot_tools)),
     )
     .route("/api/calendar/webhook/google", post(calendar_google_webhook_handler))
-    .route("/api/git-sync/webhook/{profile_id}", post(git_sync_webhook_handler))
+    .route(
+      "/api/git-sync/webhook/{profile_id}",
+      post(git_sync_webhook_handler).layer(DefaultBodyLimit::max(handlers::git_sync::MAX_WEBHOOK_BODY_BYTES)),
+    )
     .route("/api/calendar/rsvp/{token}", get(calendar_rsvp_handler))
     .route("/api/admin/branding/upload", post(branding_upload_handler))
     .route("/api/admin/logs/download", get(logs_download_handler))
