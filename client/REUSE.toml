@@ -4572,6 +4572,7 @@ path = [
   "libs/core/src/editor/virgultum/workbook/results.tsx",
   "libs/core/src/editor/virgultum/workbook/calc-mount.tsx",
   "libs/core/src/editor/virgultum/workbook/calc-picker.tsx",
+  "libs/core/src/editor/virgultum/workbook/calc-state.ts",
   "libs/core/src/editor/virgultum/workbook/calc-table.tsx",
   "libs/core/src/editor/virgultum/workbook/entry.tsx",
   "libs/core/src/editor/virgultum/workbook/format.tsx",

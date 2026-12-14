@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Git Sync infrastructure — git2 (libgit2 bindings) adapter for
 //! [`GitRepositoryPort`](myoxus_application::git_sync::GitRepositoryPort)
 //! and SQLx-backed persistence store.

@@ -2528,6 +2528,12 @@ async fn workbook_paste_commits_once_with_its_signal_and_undo_pin() {
     history_id: None,
     language: Default::default(),
   };
+  // A second view on the same Page changes its sequence, not the first link.
+  let second = myoxus_application::xlsx::CalcLink {
+    block_id: "second".into(),
+    ..link.clone()
+  };
+  update_calc_link(&service, &pool, &host, &second, false).await;
   let tile = pending.tile(view, area).await.unwrap();
   assert!(matches!(tile.cells[0].value,CellValue::Number(n) if n==21.));
   assert!(pending.tile(view, CellRange { columns: 2, ..area }).await.is_err());

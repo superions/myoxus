@@ -510,15 +510,15 @@ myoxus-cli system health --url http://localhost:3001
 ## Git-sync
 
 ```bash
-# List profiles, optionally for one workspace
+# List profiles (with stored & live effective file-handling modes), optionally for one workspace UUID
 myoxus-cli git-sync profiles
 myoxus-cli git-sync profiles --workspace <workspace-uuid>
 
-# Show recent runs plus explicit doc/file conflict, binding and partial counters
+# Show recent runs (including file/folder counters & scrubbed file_diagnostics) plus explicit doc/file conflict, binding and partial counters
 myoxus-cli git-sync status <profile-uuid>
 myoxus-cli git-sync status <profile-uuid> --limit 20
 
-# Show document and file conflicts. File rows include run_id/blob_key/binding_id.
+# Show document and file conflicts (source_format, structural paths, server-computed allowed_resolutions; file rows include run_id/blob_key/binding_id)
 myoxus-cli git-sync conflicts <profile-uuid>
 myoxus-cli git-sync conflicts <profile-uuid> --all
 
@@ -556,11 +556,22 @@ uses the shared Git-Sync store to reuse an existing unfinished run instead of
 creating duplicate `Pending` rows. The running API/worker stack remains
 responsible for Redis queueing and execution.
 
-`git-sync status` includes the latest partial-sync session fields
-(`partial_session_id`, `partial_status`, `partial_has_more`,
-`partial_total_items`, `partial_processed_items`, `partial_failed_items`) so
-large workspaces limited by `max_docs_per_sync` can be operated without a
-separate Admin UI. For full lifecycle, credential-file, schedule, and recovery
+`git-sync profiles`, `create`, and `update` load live database overrides merged
+with static defaults and emit both stored overrides (`office_sync_mode`,
+`standalone_file_mode`) and live resolved effective modes
+(`effective_office_sync_mode`, `effective_standalone_file_mode`) in both table
+and `--json` output (`profiles --workspace` validates the UUID up front).
+
+`git-sync status` includes both the per-run file/folder counters
+(`files_pulled`, `files_pushed`, `files_deleted`, `files_denied`,
+`files_warned`, `folders_synced`), scrubbed `file_diagnostics`, and the latest
+partial-sync session fields (`partial_session_id`, `partial_status`,
+`partial_has_more`, `partial_total_items`, `partial_processed_items`,
+`partial_failed_items`) so large workspaces limited by `max_docs_per_sync` can
+be operated without a separate Admin UI. `git-sync conflicts` includes
+`source_format`, structural paths (`myoxus_repo_path`, `git_repo_path`,
+`baseline_repo_path`), and server-computed `allowed_resolutions` in both table
+and `--json` output. For full lifecycle, credential-file, schedule, and recovery
 procedures, see [Git Sync CLI operations](../integrations/git-sync.md#cli-operations).
 
 ## Organization operations

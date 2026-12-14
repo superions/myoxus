@@ -197,6 +197,7 @@ export class WorkbookSession {
     revisionId: string;
     sheetId: string;
     address?: string;
+    range?: Rectangle;
   }) {
     this.host.watch?.(
       () => {
@@ -242,7 +243,6 @@ export class WorkbookSession {
         return;
       }
       if (
-        this.edit.draft ||
         this.edit.problem === "uncertain" ||
         this.edit.problem === "confirm-excel" ||
         this.edit.problem === "confirm-structure"
@@ -250,6 +250,8 @@ export class WorkbookSession {
         this.edit.conflict();
         return;
       }
+      const hadDraft = !!this.edit.draft;
+      const savedExtent = this.extent;
       const previous = this.view;
       const selected = previous
         ? sheets.find((s) => s.id === (returnTo ?? previous.sheet.id))
@@ -287,10 +289,27 @@ export class WorkbookSession {
       this.view = undefined;
       this.info = { ...info, sheets };
       this.showSheet(sheet.id);
+      const currentView = this.view as SheetView | undefined;
+      if (
+        previous &&
+        savedExtent &&
+        currentView &&
+        currentView.sheet.id === previous.sheet.id &&
+        (!currentView.bounds || contains(currentView.bounds, savedExtent))
+      ) {
+        this.extent = savedExtent;
+        this.notify();
+      }
+      if (hadDraft) this.edit.conflict();
       if (previous) return;
       if (target && !selected) {
         this.addressError = "stale";
         this.notify();
+      } else if (target?.range) {
+        await this.jump(target.address ?? addressName(target.range));
+        const landed = this.view as SheetView | undefined;
+        if (landed?.sheet.id === target.sheetId && !this.addressError)
+          this.selectRange(target.range);
       } else if (target?.address) {
         await this.jump(target.address);
       }

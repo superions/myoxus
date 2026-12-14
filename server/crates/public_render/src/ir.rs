@@ -427,7 +427,7 @@ pub struct PreviewProjectionLimits {
 
 #[derive(Debug, Clone, Default)]
 struct BlockRecord {
-  opaque_database_reference: bool,
+  opaque_reference: bool,
   flavour: String,
   text: Vec<InlineText>,
   children_ids: Vec<String>,
@@ -980,9 +980,7 @@ fn project_preview_block(id: &str, depth: usize, ctx: &mut PreviewProjectionCont
       }
     }
     // A document/public grant does not grant private target metadata.
-    "myoxus:calc-table" | "myoxus:database"
-      if flavour == "myoxus:calc-table" || yjs::has_opaque_database_reference(&source.map, ctx.txn) =>
-    {
+    "myoxus:calc-table" | "myoxus:database" if yjs::is_opaque_reference(&source.map, ctx.txn) => {
       ctx.blocks.push(Block::Paragraph {
         block_id: id.to_string(),
         text: vec![InlineText::plain("Target unavailable")],
@@ -1243,7 +1241,7 @@ fn project_public_document_from_yjs(
     });
   }
 
-  let opaque_descendants = yjs::opaque_database_reference_descendants(&blocks_map, &txn);
+  let opaque_descendants = yjs::opaque_reference_descendants(&blocks_map, &txn);
   let mut block_data = std::collections::HashMap::new();
   for (id, value) in blocks_map.iter(&txn) {
     if opaque_descendants.contains(id) {
@@ -1253,15 +1251,12 @@ fn project_public_document_from_yjs(
       continue;
     };
     let raw_flavour = get_block_string(&block_map, &txn, "flavour").unwrap_or_default();
-    if raw_flavour == "myoxus:calc-table"
-      || (yjs::resolve_flavour(&raw_flavour) == "myoxus:database"
-        && yjs::has_opaque_database_reference(&block_map, &txn))
-    {
+    if yjs::is_opaque_reference(&block_map, &txn) {
       block_data.insert(
         id.to_string(),
         BlockRecord {
           flavour: raw_flavour,
-          opaque_database_reference: true,
+          opaque_reference: true,
           ..Default::default()
         },
       );
@@ -1283,7 +1278,7 @@ fn project_public_document_from_yjs(
     block_data.insert(
       id.to_string(),
       BlockRecord {
-        opaque_database_reference: yjs::has_opaque_database_reference(&block_map, &txn),
+        opaque_reference: false,
         flavour: raw_flavour,
         text: get_block_text(&block_map, &txn),
         children_ids: get_children_ids(&block_map, &txn),
@@ -1578,7 +1573,7 @@ fn render_block(id: &str, depth: usize, ctx: &mut RenderContext<'_>) {
       });
       return;
     }
-    "myoxus:database" | "myoxus:calc-table" if block.opaque_database_reference => {
+    "myoxus:database" | "myoxus:calc-table" if block.opaque_reference => {
       ctx.blocks.push(Block::Paragraph {
         block_id: id.to_string(),
         text: vec![InlineText::plain("Target unavailable")],

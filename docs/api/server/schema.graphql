@@ -9099,11 +9099,11 @@ enum GitSyncConflictKind {
   """
   BothModified
   """
-  Deleted in Git, modified in Myoxus.
+  Deleted in Myoxus, modified in Git.
   """
   DeleteVsModify
   """
-  Modified in Git, deleted in Myoxus.
+  Modified in Myoxus, deleted in Git.
   """
   ModifyVsDelete
   """

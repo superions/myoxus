@@ -98,7 +98,13 @@ function align(
   );
 }
 
-export function WorkbookGrid({ session }: { session: WorkbookSession }) {
+export function WorkbookGrid({
+  session,
+  onEscape,
+}: {
+  session: WorkbookSession;
+  onEscape?: () => void;
+}) {
   const t = useI18n();
   const labels = {
     CHART: t["com.myoxus.workbook.chart"](),
@@ -368,6 +374,12 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
             event.preventDefault();
             event.stopPropagation();
             if (event.key === "Escape") drag.cancel();
+            return;
+          }
+          if (event.key === "Escape" && onEscape) {
+            event.preventDefault();
+            event.stopPropagation();
+            onEscape();
             return;
           }
           if (

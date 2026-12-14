@@ -18,4 +18,4 @@ export { WorkbookSession };
 export type { PaintedCell, Viewport } from "../workbook/session";
 export type * from "../workbook/contract";
 export type { ClipboardData } from "../workbook/clipboard";
-export { addressName, columnName } from "../workbook/geometry";
+export { addressName, columnName, parseAddress } from "../workbook/geometry";

@@ -8260,7 +8260,7 @@
         },
         {
           "path": "virgultum/content/src/entries/workbook.ts",
-          "sha256": "dc3705fbc1b2262a3dd9f93793ff521659a0013058d157c5f992b1d2bd778110"
+          "sha256": "88de1cf34ddd4db40ce384f18b28ed160578e6708a32835863cebfc4e846ed0a"
         },
         {
           "path": "virgultum/content/src/index.ts",
@@ -8344,7 +8344,7 @@
         },
         {
           "path": "virgultum/content/src/workbook/clipboard.ts",
-          "sha256": "b8bc2e8e96678da7bd0473ea9afc373a9c265f0829902c5ec3f7fdf42d4ce564"
+          "sha256": "d5772c4c26df28de9f9c04b1304985a193a533a0c27ea55b376a0ee27ef7b498"
         },
         {
           "path": "virgultum/content/src/workbook/contract.ts",
@@ -8364,19 +8364,19 @@
         },
         {
           "path": "virgultum/content/src/workbook/formula-tools.ts",
-          "sha256": "5f6989679cf8be292791bfdf6be50e8df9abd359f0ad1ad4cfdfed317dc09449"
+          "sha256": "d321dc2ae2cb6b2136dc3d5dae9416c41dee5bcc2958965d87139084e611fde0"
         },
         {
           "path": "virgultum/content/src/workbook/geometry.ts",
-          "sha256": "d90f9bc969fa0a9ee23faa9729487ffdc5288fe54d35f000f9f4783c69315fc6"
+          "sha256": "90bfdc50bc82947300e79be2e03d9f029d2ed18a116bee2a4341ed520fa503aa"
         },
         {
           "path": "virgultum/content/src/workbook/projection.ts",
-          "sha256": "4dde3ebf485e362528ea46df0ce4f8e54fdc0f5459cb41c466ab011a02404f9a"
+          "sha256": "352125ca6bcf3c88bae065637abd9036b5d583e8476ca66763d1c1f91040adf3"
         },
         {
           "path": "virgultum/content/src/workbook/session.ts",
-          "sha256": "ae9697159bc29016633266afce3a24ff317006799b4b06b5b66136949059529e"
+          "sha256": "2f182838825805db4e6317dfcc939bebba5ed9921455ca1a2eb09e6ecfa9297b"
         },
         {
           "path": "virgultum/content/src/workbook/structure.ts",

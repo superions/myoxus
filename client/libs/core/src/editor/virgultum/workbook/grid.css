@@ -168,3 +168,24 @@
   top: calc(-1 * var(--column-gutter));
   width: 2px;
 }
+
+.calc-table-resize-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 10px;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+.calc-table-resize-handle::after {
+  content: "";
+  width: 32px;
+  height: 3px;
+  border-radius: var(--mantine-radius-xl);
+  background: var(--mantine-color-default-border);
+}
+.calc-table-resize-handle:hover::after,
+.calc-table-resize-handle:focus-visible::after {
+  background: var(--mantine-primary-color-filled);
+}

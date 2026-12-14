@@ -128,6 +128,8 @@ pub(super) async fn load_and_plan_sync(
   plan_sync_work(services, loaded).await
 }
 
+/// Stage 2a handoff: raw fail-closed DB inventory, bindings, baselines, live
+/// MIME policy, and single-pass Git working-tree scan before path coordination.
 pub(super) struct LoadedWorktreeAndBindings {
   pub(super) ctx: PreparedSyncContext,
   pub(super) open_partial_before_load: Option<myoxus_domain::git_sync::GitSyncPartialSession>,
@@ -150,6 +152,8 @@ pub(super) struct LoadedWorktreeAndBindings {
   pub(super) baselines: Vec<(BindingId, BaselineState)>,
 }
 
+/// Stage 2b handoff: resolved repository link coordinates, prefix-preserving
+/// folder directory casing, and detected Myoxus/Git path moves.
 pub(super) struct EffectivePathCoordinates {
   pub(super) planned_paths: HashMap<Uuid, String>,
   pub(super) stored_folder_repo_dirs: HashMap<String, String>,
@@ -161,6 +165,8 @@ pub(super) struct EffectivePathCoordinates {
   pub(super) baseline_myoxus_paths: HashMap<Uuid, String>,
 }
 
+/// Stage 2d-1 handoff: 3-way document actions after cutover/quarantine
+/// filtering and partial-sync batch admission.
 pub(super) struct PlannedDocBatch {
   pub(super) baseline_path_seeds: Vec<BaselinePathSeed>,
   pub(super) partial_batch: partial::PartialBatch,
@@ -169,6 +175,8 @@ pub(super) struct PlannedDocBatch {
   pub(super) failed_partial_action_keys: Vec<partial::PartialActionKey>,
 }
 
+/// Stage 2d-2 handoff: prepared inbound document snapshots, Organizer folder
+/// plan (with ambiguity quarantine applied), and run counters.
 pub(super) struct PreparedInboundMutations {
   pub(super) doc_actions: Vec<SyncAction>,
   pub(super) failed_partial_doc_ids: Vec<Uuid>,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Legacy database block extraction, database-row reference detection, and Yjs JSON/property readers.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use tracing::{instrument, warn};
 use uuid::Uuid;
@@ -45,33 +45,6 @@ pub fn has_opaque_database_reference<T: ReadTxn>(block: &yrs::MapRef, txn: &T) -
   has_database_row_reference(block, txn)
     || has_database_reference_property(block, txn, "serverReferencePresentation")
     || has_database_reference_property(block, txn, "templateReference")
-}
-
-/// Exclude opaque descendants before rich-text/footer materialization, including
-/// the rootless renderer fallback.
-pub fn opaque_database_reference_descendants<T: ReadTxn>(blocks: &yrs::MapRef, txn: &T) -> HashSet<String> {
-  let mut pending = blocks
-    .iter(txn)
-    .flat_map(|(_, value)| match value {
-      yrs::Out::YMap(block)
-        if resolve_flavour(&block_string(&block, txn, "flavour").unwrap_or_default()) == "myoxus:database"
-          && has_opaque_database_reference(&block, txn) =>
-      {
-        block_children(&block, txn)
-      }
-      _ => Vec::new(),
-    })
-    .collect::<Vec<_>>();
-  let mut hidden = HashSet::new();
-  while let Some(id) = pending.pop() {
-    if !hidden.insert(id.clone()) {
-      continue;
-    }
-    if let Some(yrs::Out::YMap(block)) = blocks.get(txn, &id) {
-      pending.extend(block_children(&block, txn));
-    }
-  }
-  hidden
 }
 
 /// A Row is addressed by the complete scoped tuple, never a View or bare Row ID.

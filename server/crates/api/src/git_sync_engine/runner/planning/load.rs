@@ -17,6 +17,8 @@ use crate::git_sync_engine::runner::admission::PreparedSyncContext;
 use crate::git_sync_engine::runner::{RunnerServices, persist_attempt_error};
 use crate::git_sync_engine::{error::SyncError, loader};
 
+/// Loads workspace inventory, bindings, baselines, live MIME policy, and the
+/// single-pass Git working-tree scan fail-closed before path planning.
 pub(super) async fn load_worktree_and_bindings(
   services: &RunnerServices<'_>,
   mut ctx: PreparedSyncContext,

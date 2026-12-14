@@ -1513,8 +1513,8 @@ Kind of conflict detected during reconciliation. Maps to \[\`myoxus\_domain::git
 | Value | Description |
 | --- | --- |
 | `BothModified` | Both Myoxus and Git modified the same document since last sync. |
-| `DeleteVsModify` | Deleted in Git, modified in Myoxus. |
-| `ModifyVsDelete` | Modified in Git, deleted in Myoxus. |
+| `DeleteVsModify` | Deleted in Myoxus, modified in Git. |
+| `ModifyVsDelete` | Modified in Myoxus, deleted in Git. |
 | `RenameVsModify` | One side renamed, the other modified. |
 | `RenameVsRename` | Both sides renamed the document to different targets. |
 

@@ -1,9 +1,15 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { useGuard } from "../../../components/guard";
 import { DocsService } from "../../../modules/doc";
+import { OrganizeService } from "../../../modules/organize";
+import { WorkbenchService } from "../../../modules/workbench";
+import { WorkspaceService } from "../../../modules/workspace";
 import type { WorkbookReader } from "../../../modules/workbook/reader";
-import { useService } from "@myoxus/infra";
+import { createOperationUuid } from "../../../utils/uuid";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import { useI18n } from "@myoxus/i18n";
+import { FolderIcon } from "@myoxus/icons/react";
 import {
   Button,
   FormSelect,
@@ -11,8 +17,13 @@ import {
   Loading,
   Modal,
   MyoxusText,
+  MyoxusTextInput,
   Stack,
+  Tabs,
+  TabsList,
+  TabsTrigger,
 } from "@myoxus/ui-facade";
+import type { CalcTableBlockModel } from "@virgultum/core/models";
 import type { BlockModel } from "@virgultum/core/store";
 import {
   addressName,
@@ -30,19 +41,96 @@ import {
 import { insertSiblingBlock } from "../doc-editor/page-slash-registry";
 import { useWorkbookSession } from "./index";
 import { WorkbookGrid } from "./grid";
-import { rangeLabel } from "./calc-table";
+import { rangeLabel, requestCalcTableFocus } from "./calc-state";
 
-type PickerProps = { model: BlockModel; close: () => void };
+export type CalcRebindTarget = {
+  block: CalcTableBlockModel;
+  workbookId: string;
+  selection?: CalcSelection;
+};
 
-export default function CalcPicker({ model, close }: PickerProps) {
+type PickerProps = {
+  model: BlockModel;
+  close: () => void;
+  rebind?: CalcRebindTarget;
+};
+
+const INITIAL_CALC_ROWS = 6;
+const INITIAL_CALC_COLUMNS = 4;
+
+function insertOrUpdateCalcBlock(
+  model: BlockModel,
+  workbookId: string,
+  anchorId: string,
+  rebind?: CalcRebindTarget,
+  allowNoteFallback = false,
+  focusFirstCell = false,
+): string {
+  const store = model.store;
+  if (store.readonly) throw new Error("Page is read-only");
+  if (rebind) {
+    if (store.getModelById(rebind.block.id) !== rebind.block)
+      throw new Error("Missing Calc Table block");
+    store.captureSync();
+    store.updateBlock(rebind.block, { workbookId, anchorId });
+    store.captureSync();
+    return rebind.block.id;
+  }
+  const liveAnchor =
+    store.getModelById(model.id) === model
+      ? model
+      : allowNoteFallback
+        ? (store.getBlocksByFlavour("myoxus:note")[0]?.model ?? null)
+        : null;
+  if (!liveAnchor) throw new Error("Missing insertion point");
+  store.captureSync();
+  let inserted: string | null = null;
+  store.transact(() => {
+    if (liveAnchor.flavour === "myoxus:note") {
+      inserted = store.addBlock(
+        "myoxus:calc-table",
+        { workbookId, anchorId },
+        liveAnchor,
+      );
+    } else {
+      inserted = insertSiblingBlock(store, liveAnchor, "myoxus:calc-table", {
+        workbookId,
+        anchorId,
+      });
+    }
+    if (inserted && focusFirstCell) requestCalcTableFocus(inserted);
+  });
+  store.captureSync();
+  if (!inserted) throw new Error("Missing insertion point");
+  return inserted;
+}
+
+export default function CalcPicker({ model, close, rebind }: PickerProps) {
   const t = useI18n();
   const docs = useService(DocsService);
+  const workspace = useServiceOptional(WorkspaceService)?.workspace;
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
+  const canCreateDoc = useGuard("Workspace_CreateDoc");
+  const canOrganize = useGuard("Workspace_Properties_Update");
+  const canCreate =
+    !rebind &&
+    canCreateDoc &&
+    !!workspace &&
+    workspace.flavour !== "local" &&
+    !model.store.readonly;
+
+  const [mode, setMode] = useState<"choose" | "new">("choose");
   const [choices, setChoices] =
     useState<Awaited<ReturnType<WorkbookReader["choices"]>>>();
-  const [workbookId, choose] = useState<string>();
+  const [workbookId, choose] = useState<string | undefined>(rebind?.workbookId);
+  const [resumedWorkbook, setResumedWorkbook] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [retry, reload] = useState(0);
+
   useEffect(() => {
     const c = new AbortController();
     const reader = docs.workbookReader(model.store.id);
@@ -53,12 +141,20 @@ export default function CalcPicker({ model, close }: PickerProps) {
     else setError(true);
     return () => c.abort();
   }, [docs, model, retry]);
+
+  const effectiveChoices = useMemo(() => {
+    if (!choices) return choices;
+    if (!resumedWorkbook) return choices;
+    if (choices.some((item) => item.id === resumedWorkbook.id)) return choices;
+    return [resumedWorkbook, ...choices];
+  }, [choices, resumedWorkbook]);
+
   const reader = useMemo(
     () =>
-      workbookId
+      mode === "choose" && workbookId
         ? docs.workbookReader(workbookId, undefined, t.language)
         : null,
-    [docs, workbookId, t.language],
+    [docs, mode, workbookId, t.language],
   );
   const host = useMemo(
     () =>
@@ -68,11 +164,18 @@ export default function CalcPicker({ model, close }: PickerProps) {
     [reader],
   );
   const session = useWorkbookSession(host, retry);
+  const initialSelection =
+    rebind && workbookId === rebind.workbookId ? rebind.selection : undefined;
+
   return (
     <Modal
       open
-      width={workbookId ? "64rem" : "md"}
-      title={t["com.myoxus.calc-table.title"]()}
+      width={mode === "choose" && workbookId ? "64rem" : "md"}
+      title={
+        rebind
+          ? t["com.myoxus.calc-table.change-range"]()
+          : t["com.myoxus.calc-table.title"]()
+      }
       persistent={busy}
       withoutCloseButton={busy}
       onOpenChange={(open) => {
@@ -84,51 +187,301 @@ export default function CalcPicker({ model, close }: PickerProps) {
       }}
     >
       <Stack gap="sm">
-        {error ? (
-          <Group>
-            <MyoxusText role="alert">
-              {t["com.myoxus.calc-table.failed"]()}
-            </MyoxusText>
-            <Button
-              onClick={() => {
-                setError(false);
-                reload((n) => n + 1);
-              }}
-            >
-              {t.Retry()}
-            </Button>
-          </Group>
-        ) : !choices ? (
-          <Loading />
-        ) : choices.length ? (
-          <FormSelect
-            searchable
-            label={t["com.myoxus.calc-table.choose"]()}
-            disabled={busy}
-            data={choices.map((c) => ({
-              value: c.id,
-              label: c.title || t.Untitled(),
-            }))}
-            value={workbookId ?? null}
-            allowDeselect={false}
-            onChange={choose}
-          />
-        ) : (
-          <MyoxusText>{t["com.myoxus.calc-table.empty"]()}</MyoxusText>
+        {canCreate && (
+          <Tabs
+            value={mode}
+            onChange={(next) => {
+              if (!busy && (next === "choose" || next === "new")) setMode(next);
+            }}
+          >
+            <TabsList>
+              <TabsTrigger value="choose">
+                {t["com.myoxus.calc-table.choose"]()}
+              </TabsTrigger>
+              <TabsTrigger value="new">
+                {t["com.myoxus.calc-table.new"]()}
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
         )}
-        {session && reader && workbookId ? (
-          <RangePicker
-            key={workbookId}
-            {...{ model, reader, session, close, busy, setBusy }}
-            retry={() => reload((n) => n + 1)}
+
+        {mode === "new" && canCreate ? (
+          <NewCalculationPanel
+            model={model}
+            canOrganize={canOrganize}
+            busy={busy}
+            setBusy={setBusy}
+            close={close}
+            onResumeWithWorkbook={(id, title) => {
+              setResumedWorkbook({ id, title });
+              choose(id);
+              setMode("choose");
+            }}
+            onOpenWorkbook={(id) => {
+              workbench?.openDoc(id, { at: "active" });
+              close();
+            }}
           />
         ) : (
-          <Group justify="end">
-            <Button onClick={close}>{t.Cancel()}</Button>
-          </Group>
+          <>
+            {error ? (
+              <Group>
+                <MyoxusText role="alert">
+                  {t["com.myoxus.calc-table.failed"]()}
+                </MyoxusText>
+                <Button
+                  onClick={() => {
+                    setError(false);
+                    reload((n) => n + 1);
+                  }}
+                >
+                  {t.Retry()}
+                </Button>
+              </Group>
+            ) : !effectiveChoices ? (
+              <Loading />
+            ) : effectiveChoices.length ? (
+              <FormSelect
+                searchable
+                label={t["com.myoxus.calc-table.choose"]()}
+                disabled={busy}
+                data={effectiveChoices.map((c) => ({
+                  value: c.id,
+                  label: c.title || t.Untitled(),
+                }))}
+                value={workbookId ?? null}
+                allowDeselect={false}
+                onChange={choose}
+              />
+            ) : (
+              <MyoxusText>{t["com.myoxus.calc-table.empty"]()}</MyoxusText>
+            )}
+            {session && reader && workbookId ? (
+              <RangePicker
+                key={workbookId}
+                model={model}
+                rebind={rebind}
+                initialSelection={initialSelection}
+                allowNoteFallback={resumedWorkbook?.id === workbookId}
+                reader={reader}
+                session={session}
+                close={close}
+                busy={busy}
+                setBusy={setBusy}
+                retry={() => reload((n) => n + 1)}
+              />
+            ) : (
+              <Group justify="end">
+                <Button onClick={close}>{t.Cancel()}</Button>
+              </Group>
+            )}
+          </>
         )}
       </Stack>
     </Modal>
+  );
+}
+
+function NewCalculationPanel({
+  model,
+  canOrganize,
+  busy,
+  setBusy,
+  close,
+  onResumeWithWorkbook,
+  onOpenWorkbook,
+}: {
+  model: BlockModel;
+  canOrganize: boolean;
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+  close: () => void;
+  onResumeWithWorkbook: (id: string, title: string) => void;
+  onOpenWorkbook: (id: string) => void;
+}) {
+  const t = useI18n();
+  const docs = useService(DocsService);
+  const organize = useServiceOptional(OrganizeService);
+  const pageId = model.store.id;
+  const folderPathNames$ = useMemo(
+    () => organize?.folderTree.folderPathNamesForLinkedDoc$(pageId),
+    [organize, pageId],
+  );
+  const folderPathNames = useLiveData(folderPathNames$) ?? [];
+  const folderIds = useMemo(
+    () => organize?.folderTree.folderPathForLinkedDoc(pageId) ?? [],
+    [organize, pageId, folderPathNames],
+  );
+  const targetFolderId = canOrganize ? folderIds.at(-1) : undefined;
+  const destinationLabel =
+    targetFolderId && folderPathNames.length > 0
+      ? folderPathNames.join(" / ")
+      : t["com.myoxus.calc-table.workspace-root"]();
+
+  const [title, setTitle] = useState(() => t["com.myoxus.calc-table.new"]());
+  const [created, setCreated] = useState<{ id: string; title: string } | null>(
+    null,
+  );
+  const [failure, setFailure] = useState<"create" | "insert" | null>(null);
+  // Keep one idempotent creation key across retries once a create request has been sent.
+  const receiptRef = useRef<{
+    key: string;
+    operationId: string;
+    sent: boolean;
+  } | null>(null);
+  const opRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      opRef.current?.abort();
+      opRef.current = null;
+    };
+  }, []);
+
+  const sanitizedTitle = title
+    .replace(/[/\\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const effectiveTitle = sanitizedTitle || t["com.myoxus.calc-table.new"]();
+  const lockedInput = busy || !!created || !!receiptRef.current?.sent;
+
+  async function bindAndInsert(
+    workbookId: string,
+    signal: AbortSignal,
+    allowNoteFallback: boolean,
+  ) {
+    const newReader = docs.workbookReader(workbookId, undefined, t.language);
+    if (!newReader) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
+    const info = await newReader.info(signal);
+    const sheet = info.sheets.find((s) => s.visibility === "VISIBLE");
+    if (!sheet) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
+    const anchorId = await newReader.bind(
+      {
+        pageId,
+        revisionId: info.revisionId,
+        area: {
+          sheetId: sheet.id,
+          row: 0,
+          column: 0,
+          rows: INITIAL_CALC_ROWS,
+          columns: INITIAL_CALC_COLUMNS,
+        },
+      },
+      signal,
+    );
+    if (signal.aborted) return;
+    insertOrUpdateCalcBlock(
+      model,
+      workbookId,
+      anchorId,
+      undefined,
+      allowNoteFallback,
+      true,
+    );
+    close();
+  }
+
+  async function confirmCreate() {
+    if (busy || opRef.current || model.store.readonly) return;
+    const controller = new AbortController();
+    opRef.current = controller;
+    setBusy(true);
+    setFailure(null);
+    try {
+      let workbookId = created?.id;
+      let committedTitle = created?.title ?? effectiveTitle;
+      if (!workbookId) {
+        const key = JSON.stringify([
+          pageId,
+          targetFolderId ?? null,
+          effectiveTitle,
+        ]);
+        const operationId =
+          receiptRef.current?.key === key
+            ? receiptRef.current.operationId
+            : createOperationUuid();
+        receiptRef.current = { key, operationId, sent: true };
+        workbookId = await docs.createWorkbook(
+          operationId,
+          effectiveTitle,
+          targetFolderId,
+        );
+        committedTitle = effectiveTitle;
+        if (controller.signal.aborted) return;
+        setCreated({ id: workbookId, title: committedTitle });
+      }
+      try {
+        await bindAndInsert(workbookId, controller.signal, !!created);
+      } catch {
+        if (!controller.signal.aborted) setFailure("insert");
+      }
+    } catch {
+      if (!controller.signal.aborted) setFailure("create");
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+      opRef.current = null;
+    }
+  }
+
+  return (
+    <Stack gap="sm">
+      <MyoxusTextInput
+        label={t.Title()}
+        value={title}
+        disabled={lockedInput}
+        maxLength={120}
+        onChange={setTitle}
+        onEnter={() => void confirmCreate()}
+      />
+      <Group gap="xs" wrap="nowrap">
+        <FolderIcon />
+        <MyoxusText tone="secondary" typographySlot="body-small">
+          {t["com.myoxus.m.selector.where-folder"]()}: {destinationLabel}
+        </MyoxusText>
+      </Group>
+      <MyoxusText tone="secondary">
+        {t["com.myoxus.calc-table.permissions"]()}
+      </MyoxusText>
+      {failure === "create" && (
+        <MyoxusText role="alert" tone="danger">
+          {t["com.myoxus.workbook.create-error"]()}
+        </MyoxusText>
+      )}
+      {failure === "insert" && created && (
+        <Stack gap="xs" role="alert">
+          <MyoxusText tone="danger">
+            {t["com.myoxus.calc-table.created-failed"]()}
+          </MyoxusText>
+          <Group justify="end">
+            <Button disabled={busy} onClick={() => onOpenWorkbook(created.id)}>
+              {t["com.myoxus.calc-table.open"]()}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() => onResumeWithWorkbook(created.id, created.title)}
+            >
+              {t["com.myoxus.calc-table.resume"]()}
+            </Button>
+          </Group>
+        </Stack>
+      )}
+      {!(failure === "insert" && created) && (
+        <Group justify="end">
+          <Button disabled={busy} onClick={close}>
+            {t.Cancel()}
+          </Button>
+          <Button
+            variant="primary"
+            loading={busy}
+            disabled={busy || model.store.readonly}
+            onClick={() => void confirmCreate()}
+          >
+            {failure === "create" ? t.Retry() : t.Create()}
+          </Button>
+        </Group>
+      )}
+    </Stack>
   );
 }
 
@@ -136,11 +489,16 @@ function RangePicker({
   session,
   reader,
   model,
+  rebind,
+  initialSelection,
+  allowNoteFallback = false,
   busy,
   setBusy,
   close,
   retry,
 }: PickerProps & {
+  initialSelection?: CalcSelection;
+  allowNoteFallback?: boolean;
   reader: WorkbookReader;
   session: WorkbookSession;
   busy: boolean;
@@ -152,13 +510,17 @@ function RangePicker({
   const { view, info } = session;
   const [ranges, setRanges] = useState<readonly CalcSelection[]>();
   const [picked, pick] = useState<CalcSelection>();
+  const [locating, setLocating] = useState(false);
   const [error, setError] = useState(false);
   const operation = useRef<AbortController | null>(null);
+  const appliedInitial = useRef(false);
+
   useLayoutEffect(() => {
     if (!info) return;
     setError(false);
     setRanges(undefined);
     pick(undefined);
+    appliedInitial.current = false;
     const c = new AbortController();
     void reader.ranges(info.revisionId, c.signal).then(setRanges, () => {
       if (!c.signal.aborted) setError(true);
@@ -169,6 +531,33 @@ function RangePicker({
       operation.current = null;
     };
   }, [reader, info]);
+
+  useEffect(() => {
+    if (!initialSelection || !info || !ranges || appliedInitial.current) return;
+    appliedInitial.current = true;
+    const targetSheet = info.sheets.find(
+      (s) => s.id === initialSelection.sheetId,
+    );
+    if (!targetSheet) return;
+    const matched = ranges.find(
+      (r) =>
+        r.sheetId === initialSelection.sheetId &&
+        r.name === initialSelection.name &&
+        r.scope === initialSelection.scope &&
+        r.tableId === initialSelection.tableId,
+    );
+    void (async () => {
+      session.switchSheet(targetSheet.id);
+      setLocating(true);
+      await session.jump(addressName(initialSelection));
+      setLocating(false);
+      if (session.view?.sheet.id !== targetSheet.id || session.addressError)
+        return;
+      session.selectRange(initialSelection);
+      if (matched) pick(matched);
+    })();
+  }, [initialSelection, info, ranges, session]);
+
   if (session.error || error)
     return (
       <Group justify="end">
@@ -187,8 +576,10 @@ function RangePicker({
     rangeLabel(picked) === rangeLabel(selection)
       ? picked
       : undefined;
+
   async function confirm() {
-    if (operation.current || !view || !info || model.store.readonly) return;
+    if (locating || operation.current || !view || !info || model.store.readonly)
+      return;
     const c = new AbortController();
     operation.current = c;
     setBusy(true);
@@ -207,19 +598,13 @@ function RangePicker({
       if (c.signal.aborted) return;
       // This is the only Page write. Re-resolve the insertion point after
       // the round trip, including concurrent edits or removal of the line.
-      const store = model.store;
-      if (store.readonly || store.getModelById(model.id) !== model)
-        throw new Error("Missing insertion point");
-      store.captureSync();
-      let inserted: string | null = null;
-      store.transact(() => {
-        inserted = insertSiblingBlock(store, model, "myoxus:calc-table", {
-          workbookId: reader.documentKey,
-          anchorId,
-        });
-      });
-      store.captureSync();
-      if (!inserted) throw new Error("Missing insertion point");
+      insertOrUpdateCalcBlock(
+        model,
+        reader.documentKey,
+        anchorId,
+        rebind,
+        allowNoteFallback,
+      );
       close();
     } catch {
       if (!c.signal.aborted) setError(true);
@@ -228,23 +613,27 @@ function RangePicker({
       operation.current = null;
     }
   }
+
   const onRange = async (value: string) => {
     const next = ranges[Number(value)];
     pick(undefined);
     if (!next) return;
     session.switchSheet(next.sheetId);
+    setLocating(true);
     await session.jump(addressName(next));
+    setLocating(false);
     if (session.view?.sheet.id !== next.sheetId || session.addressError) return;
     session.selectRange(next);
     pick(next);
   };
+
   return (
     <>
       <Group grow align="end">
         <FormSelect
           label={t["com.myoxus.calc-table.sheet"]()}
           data={info.sheets.map((s) => ({ value: s.id, label: s.name }))}
-          disabled={busy}
+          disabled={busy || locating}
           value={view.sheet.id}
           allowDeselect={false}
           onChange={(id) => {
@@ -257,7 +646,7 @@ function RangePicker({
             searchable
             label={t["com.myoxus.calc-table.range"]()}
             value={named ? String(ranges.indexOf(named)) : "manual"}
-            disabled={busy}
+            disabled={busy || locating}
             data={[
               { value: "manual", label: t["com.myoxus.calc-table.drag"]() },
               ...ranges.map((r, i) => ({
@@ -275,13 +664,15 @@ function RangePicker({
           />
         )}
         <MyoxusText role="status">
-          {t["com.myoxus.calc-table.range"]()} · {rangeLabel(selection)}
+          {view.sheet.name} ! {rangeLabel(selection)}
         </MyoxusText>
       </Group>
-      <MyoxusText tone="secondary">
-        {t["com.myoxus.calc-table.drag"]()}
-      </MyoxusText>
-      <Stack gap={0} h="min(42vh, 26rem)" miw={0} inert={busy}>
+      {(!ranges.length || named) && (
+        <MyoxusText tone="secondary">
+          {t["com.myoxus.calc-table.drag"]()}
+        </MyoxusText>
+      )}
+      <Stack gap={0} h="min(42vh, 26rem)" miw={0} inert={busy || locating}>
         <WorkbookGrid key={view.sheet.id} session={session} />
       </Stack>
       <MyoxusText tone="secondary">
@@ -294,10 +685,10 @@ function RangePicker({
         <Button
           variant="primary"
           loading={busy}
-          disabled={busy || session.viewport?.pending}
+          disabled={busy || locating || session.viewport?.pending}
           onClick={() => void confirm()}
         >
-          {t["com.myoxus.calc-table.insert"]()}
+          {rebind ? t.Save() : t["com.myoxus.calc-table.insert"]()}
         </Button>
       </Group>
     </>

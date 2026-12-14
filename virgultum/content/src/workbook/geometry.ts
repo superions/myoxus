@@ -31,6 +31,13 @@ export const contains = (r: Rectangle, a: Address) =>
 /** Sparse metric index. Interpolate unknown spans between server offsets.
  * Never allocate an array proportional to a sheet's used extent. */
 export class Axis {
+  private scale = 1;
+  // Share spare Page width proportionally. Wide ranges retain their sheet
+  // widths and scroll horizontally. No workbook dimension is changed.
+  fit(width: number) {
+    const natural = this.absolute(this.count) - this.absolute(this.first);
+    this.scale = natural > 0 ? Math.max(1, width / natural) : 1;
+  }
   private readonly measured = new Map<number, Line>();
   private sorted: Line[] = [];
   constructor(
@@ -63,7 +70,9 @@ export class Axis {
   // for embedded ranges. Frozen panes before the origin occupy no space.
   offset(index: number): number {
     if (index <= this.first) return 0;
-    return this.absolute(index) - (this.first ? this.absolute(this.first) : 0);
+    const px =
+      this.absolute(index) - (this.first ? this.absolute(this.first) : 0);
+    return this.scale === 1 ? px : Math.round(px * this.scale);
   }
   private absolute(index: number): number {
     const exact = this.measured.get(index);
@@ -99,10 +108,11 @@ export class Axis {
     return lo;
   }
   sizeAt(index: number) {
-    return (
-      this.measured.get(index)?.size ??
-      this.offset(index + 1) - this.offset(index)
-    );
+    if (this.scale === 1) {
+      const size = this.measured.get(index)?.size;
+      if (size !== undefined) return size;
+    }
+    return this.offset(index + 1) - this.offset(index);
   }
   window(scroll: number, space: number, limit: number, frozen: number) {
     const fixed = this.offset(frozen);

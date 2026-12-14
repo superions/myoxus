@@ -39,6 +39,7 @@ pub mod attachment_page;
 pub mod awareness;
 pub mod codec;
 pub mod document_embed;
+pub use document_embed::{is_opaque_reference, opaque_reference_descendants};
 pub mod document_field;
 pub mod document_index;
 pub mod document_mutation;
@@ -100,8 +101,7 @@ pub use builder::{NativeMemberMention, YjsContentContext, YjsDocumentBuilder, Yj
 pub use legacy_database::{
   DatabaseRowReference, LegacyDatabaseBlock, LegacyDatabaseReferenceRewrite, LegacyDatabaseRewriteResult,
   LegacyDatabaseRow, PortableAssetReference, extract_legacy_database_blocks, has_database_row_reference,
-  has_opaque_database_reference, opaque_database_reference_descendants, rewrite_database_row_references,
-  rewrite_legacy_database_references,
+  has_opaque_database_reference, rewrite_database_row_references, rewrite_legacy_database_references,
 };
 pub use materialization::{
   ClassifiedYjsCandidate, DecodedYjsUpdate, MaterializedYjsCandidate, MaterializedYjsDiff, MaterializedYjsDoc,

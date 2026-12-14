@@ -26,6 +26,10 @@ export interface EditorLifecycle {
   onBusyChange?: (busy: boolean) => void;
 }
 
+/**
+ * Formats a server-computed Cron preview occurrence as local wall time with
+ * UTC offset alongside the locale-formatted UTC timestamp.
+ */
 export function formatScheduleOccurrence(
   language: string | undefined,
   occurrence: AdminScheduleOccurrence,
@@ -44,6 +48,10 @@ export function formatScheduleOccurrence(
   return `${local} (UTC${sign}${offsetHours}:${offsetMinutes}) · ${utc}`;
 }
 
+/**
+ * Extracts a known schedule validation field target from GraphQL error
+ * extensions so server errors map inline to the matching form control.
+ */
 export function serverErrorField(error: unknown): ProfileErrorField | null {
   const extensions = (error as { extensions?: Record<string, unknown> })
     ?.extensions;
@@ -55,6 +63,10 @@ export function serverErrorField(error: unknown): ProfileErrorField | null {
     : null;
 }
 
+/**
+ * Returns a trimmed non-empty server error message or falls back to localized
+ * copy when an opaque/empty error is thrown.
+ */
 export function serverErrorMessage(error: unknown, fallback: string): string {
   const message = (error as { message?: unknown })?.message;
   return typeof message === "string" && message.trim().length > 0
@@ -62,6 +74,10 @@ export function serverErrorMessage(error: unknown, fallback: string): string {
     : fallback;
 }
 
+/**
+ * Formats an optional ISO-8601 profile timestamp for the active Admin locale,
+ * returning `fallback` when no timestamp is present.
+ */
 export function profileDate(
   language: string | undefined,
   value: string | null | undefined,

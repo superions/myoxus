@@ -210,8 +210,10 @@ export class FormulaTools {
     this.reset();
     const controller = (this.controller = new AbortController());
     try {
+      const bounds = this.session.view?.bounds;
+      const maxRow = bounds ? bounds.row + bounds.rows : 1048576;
       const help =
-        columns === 1 && row + rows < 1048576 && rows <= 16384
+        columns === 1 && row + rows < maxRow && rows <= 16384
           ? await this.host.assist(origin, "", 0, rows, controller.signal)
           : undefined;
       if (

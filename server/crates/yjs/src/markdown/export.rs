@@ -1107,7 +1107,7 @@ pub fn extract_text_from_yjs_with_options(
   // We need a mutable transaction for the helper functions (yrs API quirk)
   drop(txn);
   let txn = doc.transact_mut();
-  let opaque_descendants = crate::opaque_database_reference_descendants(&blocks_map, &txn);
+  let opaque_descendants = crate::opaque_reference_descendants(&blocks_map, &txn);
   let root_id = blocks_map.iter(&txn).find_map(|(id, value)| match value {
     yrs::Out::YMap(block)
       if get_block_string(&block, &txn, "flavour").is_some_and(|kind| resolve_flavour(&kind) == "myoxus:page") =>
@@ -1130,9 +1130,7 @@ pub fn extract_text_from_yjs_with_options(
       let Some(yrs::Out::YMap(block)) = blocks_map.get(&txn, &id) else {
         continue;
       };
-      if crate::has_opaque_database_reference(&block, &txn)
-        && get_block_string(&block, &txn, "flavour").is_some_and(|kind| resolve_flavour(&kind) == "myoxus:database")
-      {
+      if crate::is_opaque_reference(&block, &txn) {
         continue;
       }
       if let Some(yrs::Out::YArray(children)) = block.get(&txn, "sys:children").or_else(|| block.get(&txn, "children"))
@@ -1194,8 +1192,7 @@ pub fn extract_text_from_yjs_with_options(
     // This prepass also feeds citation footers, before ordinary block rendering.
     if opaque_descendants.contains(id)
       || matches!(&value, yrs::Out::YMap(block)
-      if get_block_string(block, &txn, "flavour").is_some_and(|kind| resolve_flavour(&kind) == "myoxus:database")
-        && crate::has_opaque_database_reference(block, &txn))
+      if crate::is_opaque_reference(block,&txn))
     {
       continue;
     }
@@ -1289,12 +1286,12 @@ pub fn extract_text_from_yjs_with_options(
     if let yrs::Out::YMap(block_map) = value {
       let flavour = get_block_string(&block_map, &txn, "flavour").unwrap_or_default();
       let canonical_flavour = resolve_flavour(flavour.as_str()).to_string();
-      if canonical_flavour == "myoxus:database" && crate::has_opaque_database_reference(&block_map, &txn) {
+      if crate::is_opaque_reference(&block_map, &txn) {
         block_data.insert(
           key.to_string(),
           BlockInfo {
             flavour,
-            database_row_reference: true,
+            opaque_reference: true,
             ..Default::default()
           },
         );
@@ -1560,7 +1557,7 @@ pub fn extract_text_from_yjs_with_options(
       block_data.insert(
         key.to_string(),
         BlockInfo {
-          database_row_reference: crate::has_opaque_database_reference(&block_map, &txn),
+          opaque_reference: false,
           footnote_label: get_prop_string(&block_map, &txn, "label"),
           citation: citation_definition.is_some(),
           citation_definition,
@@ -2264,8 +2261,8 @@ pub fn extract_text_from_yjs_with_options(
         }
         return;
       }
-      // A document export has no independent Task grant. Never trust cached titles.
-      "myoxus:database" if block.database_row_reference => {
+      // A document export has no independent source grant. Never trust cached titles.
+      "myoxus:database" | "myoxus:calc-table" if block.opaque_reference => {
         ctx.lines.push(format!("{prefix}Target unavailable"));
         ctx.lines.push(String::new());
         return;
@@ -2613,7 +2610,7 @@ pub fn extract_text_from_yjs_with_options(
 
 #[derive(Debug, Default)]
 struct BlockInfo {
-  database_row_reference: bool,
+  opaque_reference: bool,
   footnote_label: Option<String>,
   citation: bool,
   citation_definition: Option<(String, serde_json::Value)>,

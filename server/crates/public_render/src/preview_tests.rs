@@ -126,18 +126,24 @@ fn bpmn_public_and_bounded_preview_render_a_title_without_source_or_svg() {
 }
 
 #[test]
-fn database_references_static_public_and_preview_do_not_disclose_payload_or_descendants() {
+fn private_references_static_public_and_preview_do_not_disclose_payload_or_descendants() {
   let private_workspace = Uuid::new_v4();
   let private_database = Uuid::new_v4();
   let private_row = Uuid::new_v4();
-  for reference in [
+  for (flavour, reference) in [
     serde_json::json!({"serverRowId":private_row}),
     serde_json::json!({"serverReferencePresentation":"compact"}),
     serde_json::json!({"templateReference":{"key":"context.container","kind":"database","optional":true}}),
     serde_json::json!({"templateReference":{}}),
     serde_json::json!({"serverRowId":{}}),
     serde_json::json!({"serverReferencePresentation":{}}),
-  ] {
+  ]
+  .into_iter()
+  .map(|props| ("myoxus:database", props))
+  .chain([(
+    "myoxus:calc-table",
+    serde_json::json!({"workbookId":private_database,"anchorId":private_row}),
+  )]) {
     let mut private_props = serde_json::json!({"serverWorkspaceId":private_workspace,"serverDatabaseId":private_database,"title":"Private Task title","text":"Private Task body","cells":{"secret":"Private cell"}});
     private_props
       .as_object_mut()
@@ -146,7 +152,7 @@ fn database_references_static_public_and_preview_do_not_disclose_payload_or_desc
     let blocks = vec![
       ("page", "myoxus:page", serde_json::json!({}), vec!["note"]),
       ("note", "myoxus:note", serde_json::json!({}), vec!["task"]),
-      ("task", "myoxus:database", private_props, vec!["secret"]),
+      ("task", flavour, private_props, vec!["secret"]),
       (
         "secret",
         "myoxus:paragraph",

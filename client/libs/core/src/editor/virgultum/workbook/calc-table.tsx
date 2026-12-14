@@ -2,48 +2,95 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { DocsService } from "../../../modules/doc";
 import { WorkbenchService } from "../../../modules/workbench";
+import { useWorkbenchSurfaceScrollViewportOptional } from "../../../modules/workbench/view/workbench-surface-scroll";
 import type { WorkbookReader } from "../../../modules/workbook/reader";
-import { useService, useServiceOptional } from "@myoxus/infra";
+import { inferOpenMode } from "../../../utils";
+import { useFramework, useService, useServiceOptional } from "@myoxus/infra";
 import { useI18n } from "@myoxus/i18n";
-import { FileIconXlsxIcon } from "@myoxus/icons/react";
 import {
+  ArrowDownBigIcon,
+  ArrowUpBigIcon,
+  CopyIcon,
+  DeleteIcon,
+  DuplicateIcon,
+  EditIcon,
+  FileIconXlsxIcon,
+  MoreHorizontalIcon,
+} from "@myoxus/icons/react";
+import {
+  Badge,
   Button,
   Center,
+  Group,
+  IconButton,
   Loading,
+  Menu,
+  MenuItem,
+  MenuSeparator,
   MyoxusText,
   ReferenceCard,
   Stack,
+  ToolbarSurface,
+  notify,
 } from "@myoxus/ui-facade";
 import type { CalcTableBlockModel } from "@virgultum/core/models";
 import {
   addressName,
-  type Rectangle,
   type WorkbookHost,
   type WorkbookSession,
 } from "@virgultum/content/workbook";
-import { useMemo, useState, useSyncExternalStore } from "react";
-import { useWorkbookSession } from "./index";
+import {
+  lazy,
+  Suspense,
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
+  copyOrCutPageBlock,
+  deletePageBlock,
+  duplicatePageBlock,
+  leaveAtomicPageBlock,
+} from "../doc-editor/page-block-actions";
+import {
+  consumeCalcTableFocus,
+  consumePageReturnPosition,
+  hasCalcTableFocus,
+  rangeLabel,
+  savePageReturnPosition,
+} from "./calc-state";
+import {
+  EditActions,
+  EditProblem,
+  EntryField,
+  FormulaHelp,
+  RetainedDraft,
+} from "./entry";
 import { WorkbookGrid } from "./grid";
-import { Results } from "./results";
+import { useWorkbookSession } from "./index";
+import { Results, SavedResult } from "./results";
 
-export function rangeLabel(a: Rectangle) {
-  const start = addressName(a);
-  return a.rows === 1 && a.columns === 1
-    ? start
-    : start +
-        ":" +
-        addressName({
-          row: a.row + a.rows - 1,
-          column: a.column + a.columns - 1,
-        });
-}
+const CalcPicker = lazy(() => import("./calc-picker"));
+
+const PORTAL_SELECTOR =
+  '[role="menu"], [role="listbox"], [data-combobox-dropdown], [data-myoxus-ui-role="menu-content"], [role="dialog"]';
+const MIN_HEIGHT = 68;
+const MIN_RESIZE_HEIGHT = 96;
+const MAX_HEIGHT = 640;
+
+export { rangeLabel } from "./calc-state";
 
 /** One live reader per mounted block. A newly inserted block must reach
  * the server before it can be resolved. Never substitute unscoped reads. */
-function linkedHost(reader: WorkbookReader): WorkbookHost {
+function linkedHost(reader: WorkbookReader, readonly: boolean): WorkbookHost {
   let opened = false;
   return {
     linked: true,
+    writer: readonly ? undefined : reader.writer,
     watch(invalidate, signal, offline) {
       reader.watch(invalidate, signal, offline);
       // Membership changes can be silent on an otherwise idle document.
@@ -69,6 +116,9 @@ function linkedHost(reader: WorkbookReader): WorkbookHost {
       }
     },
     range: reader.range.bind(reader),
+    formula: reader.formula.bind(reader),
+    clipboard: reader.clipboard.bind(reader),
+    assist: readonly ? undefined : reader.assist.bind(reader),
   };
 }
 
@@ -80,6 +130,9 @@ export default function CalcTable({
   readonly: boolean;
 }) {
   const docs = useService(DocsService);
+  const framework = useFramework();
+  const scrollViewport = useWorkbenchSurfaceScrollViewportOptional();
+  const cardRef = useRef<HTMLDivElement>(null);
   const { workbookId$, anchorId$, height$ } = model.props;
   const workbookId = useSyncExternalStore(
     (cb) => workbookId$.subscribe(cb),
@@ -95,6 +148,21 @@ export default function CalcTable({
   );
   const [generation, reload] = useState(0);
   const t = useI18n();
+  const canMutatePage = !readonly && !model.store.readonly;
+
+  useEffect(() => {
+    const savedTop = consumePageReturnPosition(model.store.id, model.id);
+    if (savedTop === undefined) return;
+    const frame = requestAnimationFrame(() => {
+      if (scrollViewport?.current) {
+        scrollViewport.current.scrollTop = savedTop;
+      } else {
+        cardRef.current?.scrollIntoView({ block: "nearest" });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [model.id, model.store.id, scrollViewport]);
+
   const host = useMemo(() => {
     if (!workbookId || !anchorId) return null;
     const reader = docs.workbookReader(model.store.id, undefined, t.language, {
@@ -102,24 +170,101 @@ export default function CalcTable({
       anchorId,
       blockId: model.id,
     });
-    return reader ? linkedHost(reader) : null;
-  }, [model, workbookId, anchorId, docs, t.language]);
+    return reader ? linkedHost(reader, readonly || model.store.readonly) : null;
+  }, [model, workbookId, anchorId, docs, t.language, readonly]);
   const session = useWorkbookSession(host, generation);
+
+  const returnToPage = useCallback(
+    (direction: -1 | 1 = 1, remove = false, insertAfter = false) => {
+      leaveAtomicPageBlock(
+        cardRef.current?.closest<HTMLElement>("[data-page-renderer]") ?? null,
+        model,
+        direction,
+        remove,
+        insertAfter,
+      );
+    },
+    [model],
+  );
+
   return (
     <div
+      ref={cardRef}
       contentEditable={false}
       data-range-sync-exclude="true"
       tabIndex={-1}
       data-block-id={model.id}
       data-calc-table=""
+      onKeyDown={(event) => {
+        if (event.target !== cardRef.current) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          returnToPage(1, false, false);
+          return;
+        }
+        if (
+          canMutatePage &&
+          (event.ctrlKey || event.metaKey) &&
+          ["z", "y"].includes(event.key.toLowerCase())
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.key.toLowerCase() === "y" || event.shiftKey)
+            model.store.redo();
+          else model.store.undo();
+          return;
+        }
+        if (
+          ["Delete", "Backspace", "Enter", "ArrowDown", "ArrowUp"].includes(
+            event.key,
+          )
+        ) {
+          event.preventDefault();
+          const remove = event.key === "Delete" || event.key === "Backspace";
+          if ((remove || event.key === "Enter") && !canMutatePage) return;
+          returnToPage(
+            event.key === "ArrowUp" || event.key === "Backspace" ? -1 : 1,
+            remove,
+            event.key === "Enter",
+          );
+        }
+      }}
+      onCopy={(event) => {
+        if (event.target !== cardRef.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const abort = new AbortController();
+        void copyOrCutPageBlock(model, "copy", framework, abort.signal)
+          .then(() => notify({ title: t["Copied to clipboard"]() }))
+          .catch(console.error);
+      }}
+      onCut={(event) => {
+        if (event.target !== cardRef.current || !canMutatePage) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const abort = new AbortController();
+        void copyOrCutPageBlock(model, "cut", framework, abort.signal).catch(
+          console.error,
+        );
+      }}
     >
       {session ? (
         <RangeCard
+          cardRef={cardRef}
+          model={model}
           session={session}
           workbookId={workbookId}
           height={height}
+          canMutatePage={canMutatePage}
+          returnToPage={returnToPage}
+          saveReturnScroll={() => {
+            savePageReturnPosition(
+              model.store.id,
+              model.id,
+              scrollViewport?.current?.scrollTop ?? 0,
+            );
+          }}
           retry={() => reload((n) => n + 1)}
-          readonly={readonly}
         />
       ) : host ? (
         <Loading />
@@ -133,81 +278,456 @@ export default function CalcTable({
 }
 
 function RangeCard({
+  cardRef,
+  model,
   session,
   workbookId,
   height,
+  canMutatePage,
+  returnToPage,
+  saveReturnScroll,
   retry,
 }: {
+  cardRef: React.RefObject<HTMLDivElement | null>;
+  model: CalcTableBlockModel;
   session: WorkbookSession;
   workbookId: string;
   height?: number;
-  readonly: boolean;
+  canMutatePage: boolean;
+  returnToPage: (
+    direction?: -1 | 1,
+    remove?: boolean,
+    insertAfter?: boolean,
+  ) => void;
+  saveReturnScroll: () => void;
   retry: () => void;
 }) {
   useSyncExternalStore(session.subscribe, session.snapshot);
   const t = useI18n();
+  const framework = useFramework();
   const workbench = useServiceOptional(WorkbenchService)?.workbench;
-  const { info, view } = session;
+  const { info, view, edit } = session;
   const binding = info?.calcTable;
+  const [active, setActive] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [editingRange, setEditingRange] = useState(false);
+  const [dragHeight, setDragHeight] = useState<number | null>(null);
+  const resizeDrag = useRef<{
+    id: number;
+    startY: number;
+    startHeight: number;
+    currentHeight: number;
+  } | null>(null);
+
+  const showToolbar = active || edit.guarded || !!edit.problem;
+
+  useEffect(() => {
+    if (!active) return;
+    const isInside = (target: EventTarget | null) => {
+      if (!(target instanceof Element)) return false;
+      return Boolean(
+        cardRef.current?.contains(target) || target.closest(PORTAL_SELECTOR),
+      );
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!isInside(event.target)) setActive(false);
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      if (!isInside(event.target)) setActive(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("focusin", onFocusIn, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("focusin", onFocusIn, true);
+    };
+  }, [active, cardRef]);
+
+  useEffect(() => {
+    const cancelResize = () => {
+      if (!resizeDrag.current) return;
+      resizeDrag.current = null;
+      setDragHeight(null);
+    };
+    window.addEventListener("blur", cancelResize);
+    return () => window.removeEventListener("blur", cancelResize);
+  }, []);
+
+  useEffect(() => {
+    if (
+      !binding ||
+      !view ||
+      !session.viewport ||
+      session.viewport.pending ||
+      !edit.enabled ||
+      !hasCalcTableFocus(model.id)
+    )
+      return;
+    consumeCalcTableFocus(model.id);
+    // Wait two frames so the closing CalcPicker modal finishes its focus return
+    // before focusing the newly created grid at cell A1.
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => {
+        const grid =
+          cardRef.current?.querySelector<HTMLElement>('[role="grid"]');
+        if (!grid) return;
+        grid.focus({ preventScroll: true });
+        setActive(true);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(outer);
+      if (inner) cancelAnimationFrame(inner);
+    };
+  }, [model.id, binding, view, session.viewport, edit.enabled, cardRef]);
+
+  const moveBlock = useCallback(
+    (direction: -1 | 1) => {
+      const store = model.store;
+      if (!canMutatePage || store.getModelById(model.id) !== model) return;
+      const sibling =
+        direction < 0 ? store.getPrev(model) : store.getNext(model);
+      const parent = sibling && store.getParent(sibling);
+      if (!sibling || !parent) return;
+      store.captureSync();
+      store.moveBlocks([model], parent, sibling, direction < 0);
+      store.captureSync();
+    },
+    [canMutatePage, model],
+  );
+
+  const copyBlock = useCallback(() => {
+    const abort = new AbortController();
+    void copyOrCutPageBlock(model, "copy", framework, abort.signal)
+      .then(() => notify({ title: t["Copied to clipboard"]() }))
+      .catch(console.error);
+  }, [framework, model, t]);
+
+  const commitHeight = useCallback(
+    (nextHeight: number) => {
+      const store = model.store;
+      if (!canMutatePage || store.getModelById(model.id) !== model) return;
+      const clamped = Math.max(
+        MIN_RESIZE_HEIGHT,
+        Math.min(MAX_HEIGHT, Math.round(nextHeight)),
+      );
+      if (clamped === height) return;
+      store.captureSync();
+      store.updateBlock(model, { height: clamped });
+      store.captureSync();
+    },
+    [canMutatePage, height, model],
+  );
+
+  const canMoveUp = canMutatePage && Boolean(model.store.getPrev(model));
+  const canMoveDown = canMutatePage && Boolean(model.store.getNext(model));
+
+  const blockMenu = (
+    <Menu
+      rootOptions={{ onOpenChange: setMenuOpen }}
+      items={
+        <>
+          {canMutatePage && (
+            <MenuItem
+              prefix={<EditIcon />}
+              onSelect={() => setEditingRange(true)}
+            >
+              {t["com.myoxus.calc-table.change-range"]()}
+            </MenuItem>
+          )}
+          {canMoveUp && (
+            <MenuItem
+              prefix={<ArrowUpBigIcon />}
+              onSelect={() => moveBlock(-1)}
+            >
+              {t["com.myoxus.editor.slash.move-up"]()}
+            </MenuItem>
+          )}
+          {canMoveDown && (
+            <MenuItem
+              prefix={<ArrowDownBigIcon />}
+              onSelect={() => moveBlock(1)}
+            >
+              {t["com.myoxus.editor.slash.move-down"]()}
+            </MenuItem>
+          )}
+          {canMutatePage && <MenuSeparator />}
+          <MenuItem prefix={<CopyIcon />} onSelect={copyBlock}>
+            {t["Copy"]()}
+          </MenuItem>
+          {canMutatePage && (
+            <MenuItem
+              prefix={<DuplicateIcon />}
+              onSelect={() => {
+                duplicatePageBlock(model);
+              }}
+            >
+              {t["com.myoxus.editor.keyboard.duplicate"]()}
+            </MenuItem>
+          )}
+          {canMutatePage && (
+            <MenuItem
+              type="danger"
+              prefix={<DeleteIcon />}
+              onSelect={() => {
+                deletePageBlock(model);
+              }}
+            >
+              {t["Delete"]()}
+            </MenuItem>
+          )}
+        </>
+      }
+    >
+      <IconButton
+        variant="plain"
+        aria-label={t["com.myoxus.workbook.more"]()}
+        tooltip={t["com.myoxus.workbook.more"]()}
+        tooltipOptions={{ opened: menuOpen ? false : undefined }}
+      >
+        <MoreHorizontalIcon />
+      </IconButton>
+    </Menu>
+  );
+
+  const rebindModal = editingRange && (
+    <Suspense fallback={null}>
+      <CalcPicker
+        model={model}
+        close={() => setEditingRange(false)}
+        rebind={{
+          block: model,
+          workbookId,
+          selection: binding?.selection,
+        }}
+      />
+    </Suspense>
+  );
+
   if (session.error || session.stale)
     return (
-      <ReferenceCard
-        size="small"
-        title={t["com.myoxus.reference.target-unavailable"]()}
-        actions={<Button onClick={retry}>{t.Retry()}</Button>}
-      />
+      <>
+        <ReferenceCard
+          size="small"
+          title={t["com.myoxus.reference.target-unavailable"]()}
+          actions={
+            <Group gap="xs" wrap="nowrap">
+              <Button onClick={retry}>{t.Retry()}</Button>
+              {blockMenu}
+            </Group>
+          }
+        />
+        {rebindModal}
+      </>
     );
+
   if (!binding || !view || !session.viewport)
     return (
       <Center h={96}>
         <Loading aria-label={t.Loading()} />
       </Center>
     );
+
   const { selection } = binding;
   const area = [selection.name, view.sheet.name + "!" + rangeLabel(selection)]
     .filter(Boolean)
     .join(" · ");
-  const open = () => {
+
+  const open = (event: MouseEvent) => {
+    const at = inferOpenMode(event);
+    if (at === "active") saveReturnScroll();
     const search = new URLSearchParams({
       sheet: view.sheet.id,
       revision: info.revisionId,
       cell: addressName(view.active),
+      range: rangeLabel(selection),
     });
     workbench?.open(
-      {
-        pathname: "/" + encodeURIComponent(workbookId),
-        search: search.toString(),
-      },
-      { at: "new-tab", show: true },
+      "/" + encodeURIComponent(workbookId) + "?" + search.toString(),
+      { at, show: true },
     );
   };
+
+  const naturalHeight = Math.min(
+    320,
+    view.rows.length + (view.columns.length > session.viewportWidth ? 52 : 34),
+  );
+  const computedHeight =
+    dragHeight ??
+    Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, height ?? naturalHeight));
+
+  const exitToPage = () => {
+    setActive(false);
+    returnToPage(1, false, false);
+  };
+
   return (
-    <ReferenceCard
-      size="preview"
-      orientation="vertical"
-      contained
-      title={binding.title || t.Untitled()}
-      icon={<FileIconXlsxIcon />}
-      metadata={area}
-      status={<Results session={session} />}
-      actions={
-        workbench && (
-          <Button variant="plain" onClick={open}>
-            {t["com.myoxus.calc-table.open"]()}
-          </Button>
-        )
-      }
-    >
-      <Stack
-        gap={0}
-        h={Math.max(
-          108,
-          Math.min(640, height ?? Math.min(320, view.rows.length + 54)),
-        )}
-        miw={0}
+    <>
+      <div
+        data-calc-table-active={showToolbar ? "true" : "false"}
+        onFocus={(event) => {
+          const target = event.target;
+          if (
+            target instanceof Element &&
+            target.closest('[role="grid"], [data-calc-formula-bar]')
+          ) {
+            setActive(true);
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.defaultPrevented) return;
+          if (resizeDrag.current) {
+            event.preventDefault();
+            event.stopPropagation();
+            resizeDrag.current = null;
+            setDragHeight(null);
+            return;
+          }
+          if (
+            menuOpen ||
+            event.currentTarget.ownerDocument.querySelector(
+              '[role="menu"], [role="listbox"], [data-combobox-dropdown]',
+            )
+          )
+            return;
+          if (edit.pending || edit.retained || edit.problem) {
+            event.preventDefault();
+            event.stopPropagation();
+            edit.cancel();
+            return;
+          }
+          if (active) {
+            event.preventDefault();
+            event.stopPropagation();
+            exitToPage();
+          }
+        }}
       >
-        <WorkbookGrid session={session} />
-      </Stack>
-    </ReferenceCard>
+        <ReferenceCard
+          size="preview"
+          orientation="vertical"
+          contained
+          title={binding.title || t.Untitled()}
+          icon={<FileIconXlsxIcon />}
+          metadata={area}
+          status={<Results session={session} />}
+          actions={
+            <Group gap="xs" wrap="nowrap">
+              {workbench && (
+                <Button variant="plain" size="small" onClick={open}>
+                  {t["com.myoxus.calc-table.open"]()}
+                </Button>
+              )}
+              {blockMenu}
+            </Group>
+          }
+        >
+          <Stack gap={0} miw={0}>
+            <Stack gap={0} h={computedHeight} miw={0}>
+              <WorkbookGrid session={session} onEscape={exitToPage} />
+            </Stack>
+            {/* Place the active formula bar below the grid so first click and
+                double-click never shift cell coordinates under the pointer. */}
+            {showToolbar && (
+              <Stack gap={0} miw={0} data-calc-formula-bar="">
+                <ToolbarSurface
+                  justify="flex-start"
+                  data-myoxus-ui-role="workbook-formula-bar"
+                >
+                  <Badge>
+                    {addressName(edit.draft?.origin ?? view.active)}
+                  </Badge>
+                  <EditActions session={session} />
+                  <EntryField session={session} field="formula" />
+                  <SavedResult session={session} />
+                </ToolbarSurface>
+                <FormulaHelp session={session} />
+                <EditProblem session={session} />
+                <RetainedDraft session={session} />
+              </Stack>
+            )}
+            {canMutatePage && (
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label={t["com.myoxus.calc-table.resize"]()}
+                aria-valuemin={MIN_RESIZE_HEIGHT}
+                aria-valuemax={MAX_HEIGHT}
+                aria-valuenow={Math.round(computedHeight)}
+                tabIndex={0}
+                className="calc-table-resize-handle"
+                data-calc-table-resize=""
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  resizeDrag.current = {
+                    id: event.pointerId,
+                    startY: event.clientY,
+                    startHeight: computedHeight,
+                    currentHeight: computedHeight,
+                  };
+                  setDragHeight(computedHeight);
+                }}
+                onPointerMove={(event) => {
+                  const drag = resizeDrag.current;
+                  if (
+                    !drag ||
+                    drag.id !== event.pointerId ||
+                    !event.currentTarget.hasPointerCapture(event.pointerId)
+                  )
+                    return;
+                  const next = Math.max(
+                    MIN_RESIZE_HEIGHT,
+                    Math.min(
+                      MAX_HEIGHT,
+                      Math.round(
+                        drag.startHeight + event.clientY - drag.startY,
+                      ),
+                    ),
+                  );
+                  drag.currentHeight = next;
+                  setDragHeight(next);
+                }}
+                onPointerUp={(event) => {
+                  const drag = resizeDrag.current;
+                  if (
+                    !drag ||
+                    drag.id !== event.pointerId ||
+                    !event.currentTarget.hasPointerCapture(event.pointerId)
+                  )
+                    return;
+                  event.currentTarget.releasePointerCapture(event.pointerId);
+                  const finalHeight = drag.currentHeight;
+                  resizeDrag.current = null;
+                  setDragHeight(null);
+                  commitHeight(finalHeight);
+                }}
+                onPointerCancel={() => {
+                  resizeDrag.current = null;
+                  setDragHeight(null);
+                }}
+                onLostPointerCapture={() => {
+                  resizeDrag.current = null;
+                  setDragHeight(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    commitHeight(
+                      computedHeight + (event.key === "ArrowDown" ? 24 : -24),
+                    );
+                  }
+                }}
+              />
+            )}
+          </Stack>
+        </ReferenceCard>
+      </div>
+      {rebindModal}
+    </>
   );
 }

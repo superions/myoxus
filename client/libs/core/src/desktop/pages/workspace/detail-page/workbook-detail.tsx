@@ -38,7 +38,11 @@ import {
   WorkbenchHeaderContextPath,
   WorkbenchHeaderFrame,
 } from "@myoxus/ui-facade";
-import type { WorkbookInfo } from "@virgultum/content/workbook";
+import {
+  parseAddress,
+  type Rectangle,
+  type WorkbookInfo,
+} from "@virgultum/content/workbook";
 import { lazy, Suspense, useMemo, useCallback, useState } from "react";
 import {
   DocumentInfoToolBody,
@@ -95,8 +99,31 @@ function Reader({
     const params = new URLSearchParams(search);
     const sheetId = params.get("sheet");
     const revisionId = params.get("revision");
-    if (sheetId && revisionId)
-      return { sheetId, revisionId, address: params.get("cell") ?? undefined };
+    if (sheetId && revisionId) {
+      let range: Rectangle | undefined;
+      const rawRange = params.get("range");
+      if (rawRange) {
+        const [fromText, toText] = rawRange.split(":");
+        const from = fromText ? parseAddress(fromText) : undefined;
+        const to = toText ? parseAddress(toText) : from;
+        if (from && to) {
+          const row = Math.min(from.row, to.row);
+          const column = Math.min(from.column, to.column);
+          range = {
+            row,
+            column,
+            rows: Math.abs(to.row - from.row) + 1,
+            columns: Math.abs(to.column - from.column) + 1,
+          };
+        }
+      }
+      return {
+        sheetId,
+        revisionId,
+        address: params.get("cell") ?? undefined,
+        range,
+      };
+    }
     return undefined;
   }, [search, historyId]);
   const onInfo = useCallback(

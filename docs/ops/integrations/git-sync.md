@@ -140,7 +140,8 @@ delivery of a removed run ID is a no-op rather than new Git work.
 `git_sync.retention_days` is the server-wide terminal SQL-history window:
 omitted means 7 days; only integers 1..30 are accepted. There is no off/unlimited
 value or profile-specific override. It uses normal YAML/ENV/DB precedence and
-the existing Admin registry/writeback; removing a DB override restores the file
+is editable at runtime in Admin GUI (**Git Sync → Operations → History
+retention**), REST, or CLI; removing a DB override restores the file
 baseline. The existing nightly Git-Sync maintenance owns SQL cleanup,
 independently of mirror retention and
 the general document-history policy.
@@ -187,7 +188,7 @@ editing the profile or rotating its token.
 
 - Use a Personal Access Token (GitHub, GitLab, etc.)
 - Token is stored encrypted in `git_sync_credentials` table
-- Never appears in logs (all `#[instrument]` annotations skip auth fields)
+- Never appears in logs (all credential-adjacent paths use `#[instrument(skip_all)]`)
 
 A fenced Extract child can reuse its source's active encrypted credential
 without copying the secret. Its rotation status names the current steward;
@@ -790,19 +791,22 @@ resolution merely because its old row is still cached. A negative mutation
 acknowledgement is not treated as success.
 
 The mutation returns `true` after the resolution was applied server-side.
-`GitWins` updates the Myoxus document, `ManualMerge` requires `mergedContent`
-and prepares the next push to Git, `MyoxusWins` prepares that push without
-rewriting the snapshot, and `Dismissed` closes the conflict without preferring
-either baseline. Submitting an already resolved conflict is treated as a stale
-client action and is not silently overwritten.
+`GitWins` updates the Myoxus document (or trashes the document and tombstones
+its binding on `ModifyVsDelete`, and restores the document + Organizer
+placement on `DeleteVsModify`), `ManualMerge` requires `mergedContent` and
+prepares the next push to Git (even when the merged body matches the prior
+baseline), `MyoxusWins` prepares the next push or Git deletion (`DeleteVsModify`)
+without rewriting the Myoxus snapshot, and `Dismissed` closes the conflict
+without preferring either baseline. Submitting an already resolved conflict is
+treated as a stale client action and is not silently overwritten.
 
 ### Conflict types
 
 | Type             | Meaning                                    |
 | ---------------- | ------------------------------------------ |
 | `BothModified`   | Both sides changed content since last sync |
-| `DeleteVsModify` | Deleted in Git, modified in Myoxus         |
-| `ModifyVsDelete` | Modified in Git, deleted in Myoxus         |
+| `DeleteVsModify` | Deleted in Myoxus, modified in Git         |
+| `ModifyVsDelete` | Modified in Myoxus, deleted in Git         |
 | `RenameVsRename` | Both sides renamed (different targets)     |
 | `RenameVsModify` | One side renamed, other modified           |
 
@@ -1198,12 +1202,20 @@ Restore the PostgreSQL checkpoint if the wrong profile was removed. The command
 does not delete or rewrite the remote repository, so remote rollback is neither
 required nor performed.
 
-`status` includes explicit document/file conflict and binding counters. The
-legacy aggregate run field `conflicts_found` remains the run-level value, while
-`open_doc_conflicts`, `open_file_conflicts`, `total_doc_bindings` and
+`profiles`, `create`, and `update` report both stored nullable overrides and
+live server-resolved `effective_office_sync_mode` /
+`effective_standalone_file_mode` (and `profiles --workspace` validates the
+workspace UUID up front). `status` includes explicit document/file conflict and
+binding counters plus per-run file/folder counters (`files_pulled`,
+`files_pushed`, `files_deleted`, `files_denied`, `files_warned`,
+`folders_synced`) and scrubbed `file_diagnostics`. The legacy aggregate run
+field `conflicts_found` remains the run-level value, while
+`open_doc_conflicts`, `open_file_conflicts`, `total_doc_bindings`, and
 `total_file_bindings` reflect the current profile state. `conflicts` returns
-both document and file conflicts; file rows include `run_id`, `blob_key` and
-`binding_id` when available.
+both document and file conflicts with `source_format`, structural paths
+(`myoxus_repo_path`, `git_repo_path`, `baseline_repo_path`), and
+server-computed `allowed_resolutions`; file rows also include `run_id`,
+`blob_key`, and `binding_id` when available.
 
 ### Content-only cutover for excluded document kinds
 
@@ -1378,10 +1390,10 @@ files and workspace direct uploads to control which file types are accepted.
 | `git_sync.mime_blocklist_admin` | `string[]`             | `[]`      |
 | `git_sync.mime_validation_mode` | `"strict"` or `"warn"` | `"warn"`  |
 
-### Default allowlist (32 types)
+### Default allowlist (39 types)
 
 ```text
-image/png, image/jpeg, image/webp, image/svg+xml,
+image/png, image/jpeg, image/webp, image/gif, image/svg+xml,
 application/pdf,
 application/vnd.openxmlformats-officedocument.wordprocessingml.document,
 application/vnd.openxmlformats-officedocument.presentationml.presentation,
@@ -1394,7 +1406,9 @@ application/msword, application/vnd.ms-excel, application/vnd.ms-powerpoint,
 application/rtf, text/rtf,
 text/plain, text/markdown, text/csv, text/html, text/xml,
 application/xml, application/json, application/yaml, application/zip,
-audio/mpeg, audio/wav, audio/ogg, audio/mp4, audio/flac, audio/webm
+audio/mpeg, audio/wav, audio/ogg, audio/mp4, audio/flac, audio/webm,
+audio/aac, audio/opus,
+video/mp4, video/webm, video/quicktime, video/ogg
 ```
 
 ### Blocklist priority
@@ -1411,7 +1425,7 @@ The blocklist is evaluated **before** the allowlist. If a MIME type appears in b
 ### Configure via Admin GUI
 
 1. Navigate to **Git Sync → Policy tab → MIME Policy** section
-2. Edit the allowlist and blocklist using the tag/chip input (`TagsInput`) with built-in Office, document, structured-text, and audio autocomplete suggestions (conflicting entries present in both lists display a warning)
+2. Edit the allowlist and blocklist using the tag/chip input (`TagsInput`) with built-in Office, document, structured-text, image, audio, and video autocomplete suggestions (conflicting entries present in both lists or unsubmitted invalid drafts block saving and reset cleanly)
 3. Select validation mode (`strict` / `warn`)
 4. Save — changes take effect on the next sync run and for subsequent workspace uploads
 
@@ -1450,18 +1464,18 @@ Non-Markdown files are classified in one pass per run according to the live inhe
 
 ### File-type treatment matrix
 
-| File class                                                                         | `office_sync_mode` / `standalone_file_mode` behavior                                                                                                                                                                                                                                                                              | Web preview & search indexing                                                                                                               | Outbound export                                                                             |
-| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Markdown (`.md`)                                                                   | Always `markdown` document binding (YAML frontmatter, relative links, nested Organizer folders)                                                                                                                                                                                                                                   | Native Myoxus page, full workspace search                                                                                                   | Canonical Markdown + frontmatter                                                            |
-| `<root_path>/assets/**` and files referenced by `.md`                              | Always `FilePipeline` (`git_sync_file_bindings`), never Organizer pages                                                                                                                                                                                                                                                           | Referenced inside parent `.md` pages                                                                                                        | Raw blob bytes under `assets/` or referenced path                                           |
-| Standalone `.docx`, `.odt`                                                         | `convert_documents_only` (default) & `convert_all` → editable document (`docx`/`odt`); `attachment_page` → delegated to `standalone_file_mode` (`attachment_pages`/`documents_only` → `binary_document`, `raw_files` → `FilePipeline`)                                                                                            | Editable page (or inline Office preview + 64 KiB `SubprocessContextParser` search text when `binary_document`)                              | Bidirectional `.docx`/`.odt` export with approved fonts (or raw bytes if `binary_document`) |
-| Standalone `.pptx`                                                                 | `convert_all` → editable Edgeless presentation (`pptx`, `primary_mode = 'edgeless'`); `convert_documents_only` (default) & `attachment_page` → delegated to `standalone_file_mode` (`attachment_pages`/`documents_only` → `binary_document`, `raw_files` → `FilePipeline`). Macro-enabled `.pptm`/VBA archives are not converted. | Edgeless slide deck (`convert_all`) or lossless attachment card (`embed: false`) with Peek preview and **Convert to editable presentation** | Bidirectional `.pptx` export (`convert_all`) or lossless raw `.pptx` bytes                  |
-| Standalone `.pdf`, `.doc`, `.rtf`, `.fodt`                                         | `attachment_pages` (default) & `documents_only` → `binary_document`; `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Inline viewer (`embed: true`, `style: "pdf"` for PDF), companion notes preserved, 64 KiB subprocess search text                             | Lossless raw blob bytes                                                                     |
-| Standalone audio (`.mp3`, `.wav`, `.ogg`, `.flac`, `.m4a`, `.aac`, `.opus`)        | `attachment_pages` (default) → `binary_document`; `documents_only` & `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Embedded native audio player (`AudioBlockEmbedded`, `embed: true`)                                                                          | Lossless raw blob bytes                                                                     |
-| Standalone video (`.mp4`, `.webm`, `.mov`, `.ogv`)                                 | `attachment_pages` (default) → `binary_document`; `documents_only` & `raw_files` → `FilePipeline`. Video MIME types are outside the 32-type default allowlist, so `strict` requires allowlisting.                                                                                                                                 | Native `<video controls>` (`embed: true`, `style: "video"`)                                                                                 | Lossless raw blob bytes                                                                     |
-| Standalone `.txt`, `.csv`, `.json`, `.yaml`/`.yml`, `.xml`, `.html`/`.htm`         | `attachment_pages` (default) → `binary_document`; `documents_only` & `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Inert inline `TextAttachmentPreview` (`embed: true`) + 64 KiB search text (UTF-8 in-memory; `.html`/`.htm` via `SubprocessContextParser`)   | Lossless raw blob bytes                                                                     |
-| Standalone spreadsheets (`.xlsx`, `.xls`, `.ods`) & legacy slides (`.ppt`, `.odp`) | `attachment_pages` (default) & `documents_only` → `binary_document`; `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Attachment card (`embed: false`, no search extraction)                                                                                      | Lossless raw blob bytes                                                                     |
-| Standalone images (unreferenced, outside `assets/`), `.zip`, other binaries        | `attachment_pages` (default) → `binary_document`; `documents_only` & `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Attachment card (`embed: false`; standalone image pages also accept `myoxus:image` fallback on outbound export)                             | Lossless raw blob bytes                                                                     |
+| File class                                                                         | `office_sync_mode` / `standalone_file_mode` behavior                                                                                                                                                                                                                                                                              | Web preview & search indexing                                                                                                                                                                                        | Outbound export                                                                             |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Markdown (`.md`)                                                                   | Always `markdown` document binding (YAML frontmatter, relative links, nested Organizer folders)                                                                                                                                                                                                                                   | Native Myoxus page, full workspace search                                                                                                                                                                            | Canonical Markdown + frontmatter                                                            |
+| `<root_path>/assets/**` and files referenced by `.md`                              | Always `FilePipeline` (`git_sync_file_bindings`), never Organizer pages                                                                                                                                                                                                                                                           | Referenced inside parent `.md` pages                                                                                                                                                                                 | Raw blob bytes under `assets/` or referenced path                                           |
+| Standalone `.docx`, `.odt`                                                         | `convert_documents_only` (default) & `convert_all` → editable document (`docx`/`odt`); `attachment_page` → delegated to `standalone_file_mode` (`attachment_pages`/`documents_only` → `binary_document`, `raw_files` → `FilePipeline`)                                                                                            | Editable page (or inline Office preview + 64 KiB `SubprocessContextParser` search text when `binary_document`)                                                                                                       | Bidirectional `.docx`/`.odt` export with approved fonts (or raw bytes if `binary_document`) |
+| Standalone `.pptx`                                                                 | `convert_all` → editable Edgeless presentation (`pptx`, `primary_mode = 'edgeless'`); `convert_documents_only` (default) & `attachment_page` → delegated to `standalone_file_mode` (`attachment_pages`/`documents_only` → `binary_document`, `raw_files` → `FilePipeline`). Macro-enabled `.pptm`/VBA archives are not converted. | Edgeless slide deck (`convert_all`) or lossless attachment card (`embed: false`) with Peek preview (**Edit as Myoxus presentation** in Peek/Workbench header, **Convert to editable presentation** in block toolbar) | Bidirectional `.pptx` export (`convert_all`) or lossless raw `.pptx` bytes                  |
+| Standalone `.pdf`, `.doc`, `.rtf`, `.fodt`                                         | `attachment_pages` (default) & `documents_only` → `binary_document`; `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Inline viewer (`embed: true`, `style: "pdf"` for PDF), companion notes preserved, 64 KiB subprocess search text                                                                                                      | Lossless raw blob bytes                                                                     |
+| Standalone audio (`.mp3`, `.wav`, `.ogg`, `.flac`, `.m4a`, `.aac`, `.opus`)        | `attachment_pages` (default) → `binary_document`; `documents_only` & `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Embedded native audio player (`AudioBlockEmbedded`, `embed: true`)                                                                                                                                                   | Lossless raw blob bytes                                                                     |
+| Standalone video (`.mp4`, `.webm`, `.mov`, `.ogv`)                                 | `attachment_pages` (default) → `binary_document`; `documents_only` & `raw_files` → `FilePipeline` (`video/mp4`, `video/webm`, `video/quicktime`, and `video/ogg` are included in the 39-type default allowlist)                                                                                                                   | Native `<video controls>` (`embed: true`, `style: "video"`)                                                                                                                                                          | Lossless raw blob bytes                                                                     |
+| Standalone `.txt`, `.csv`, `.json`, `.yaml`/`.yml`, `.xml`, `.html`/`.htm`         | `attachment_pages` (default) → `binary_document`; `documents_only` & `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Inert inline `TextAttachmentPreview` (`embed: true`) + 64 KiB search text (UTF-8 in-memory; `.html`/`.htm` via `SubprocessContextParser`)                                                                            | Lossless raw blob bytes                                                                     |
+| Standalone spreadsheets (`.xlsx`, `.xls`, `.ods`) & legacy slides (`.ppt`, `.odp`) | `attachment_pages` (default) & `documents_only` → `binary_document`; `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Attachment card (`embed: false`, no search extraction)                                                                                                                                                               | Lossless raw blob bytes                                                                     |
+| Standalone images (unreferenced, outside `assets/`), `.zip`, other binaries        | `attachment_pages` (default) → `binary_document`; `documents_only` & `raw_files` → `FilePipeline`                                                                                                                                                                                                                                 | Attachment card (`embed: false`; standalone image pages also accept `myoxus:image` fallback on outbound export)                                                                                                      | Lossless raw blob bytes                                                                     |
 
 ### Pipeline
 
@@ -1585,9 +1599,9 @@ ledger manually.
 
 - Credentials are stored encrypted in `git_sync_credentials.encrypted_data`
 - The `GitCredentialRef` API type never exposes the encrypted data
-- All `#[instrument]` annotations on auth-related methods use `skip(auth)`
-- `RepoPath` validation rejects path traversal (`..`), absolute paths (`/`), and null bytes
-- Authed URLs used for fetch/push are restored to the original (clean) URL after the operation
+- All `#[instrument]` annotations on credential-adjacent methods use `#[instrument(skip_all)]`
+- `RepoPath` validation rejects empty paths, leading `/`, backslashes (`\`), path traversal (`..`), and null bytes; `root_path` validation (`validate_root_path` / `normalize_root_path`) additionally rejects dot segments (`.`) and empty segments
+- Credentials are supplied exclusively through libgit2 `RemoteCallbacks::credentials` with per-host redirect authorization (never embedded in remote URLs)
 
 ---
 
@@ -1658,11 +1672,11 @@ For automation, use the [file conflict query](../../api/server/git-sync.md).
 
 File conflicts support three resolutions (no `ManualMerge` for binary files):
 
-| Resolution   | Effect                                           |
-| ------------ | ------------------------------------------------ |
-| `MyoxusWins` | Myoxus blob overwrites the Git file on next push |
-| `GitWins`    | Git file overwrites the Myoxus blob on next pull |
-| `Dismissed`  | Conflict acknowledged, no action taken           |
+| Resolution   | Effect                                                                                                                                               |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MyoxusWins` | Myoxus blob stays authoritative and overwrites the Git file on the next push                                                                         |
+| `GitWins`    | Immediately materializes the Git file bytes into workspace-scoped Myoxus blob storage and updates the binding/baseline (cleaning obsolete baselines) |
+| `Dismissed`  | Conflict acknowledged, no action taken                                                                                                               |
 
 After resolution, trigger a new sync run to apply the resolved state.
 

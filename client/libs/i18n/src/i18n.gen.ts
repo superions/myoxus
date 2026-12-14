@@ -22725,6 +22725,18 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.calc-table.permissions"](): string;
   /** Could not link this range. Check access and select the range again. */
   ["com.myoxus.calc-table.failed"](): string;
+  /** New calculation */
+  ["com.myoxus.calc-table.new"](): string;
+  /** Change range */
+  ["com.myoxus.calc-table.change-range"](): string;
+  /** Resize Calc Table */
+  ["com.myoxus.calc-table.resize"](): string;
+  /** Resume with workbook */
+  ["com.myoxus.calc-table.resume"](): string;
+  /** The workbook was created, but it could not be inserted on this page. */
+  ["com.myoxus.calc-table.created-failed"](): string;
+  /** Workspace root */
+  ["com.myoxus.calc-table.workspace-root"](): string;
   /** Add sheet */
   ["com.myoxus.workbook.add-sheet"](): string;
   /** Rename sheet */

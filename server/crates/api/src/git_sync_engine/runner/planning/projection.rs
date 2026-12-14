@@ -44,6 +44,9 @@ fn sanitize_non_markdown_hash_diagnostic(format: GitSyncSourceFormat, reason: &s
   )
 }
 
+/// Projects changed Markdown documents, enforces the authoritative legacy
+/// file-binding promotion guard, computes canonical `M_L` hashes for bound
+/// non-Markdown documents, and reconciles the non-Markdown file pipeline.
 pub(super) async fn select_and_project_documents(
   services: &RunnerServices<'_>,
   raw: LoadedWorktreeAndBindings,

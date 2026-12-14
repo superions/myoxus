@@ -16,6 +16,8 @@ use super::{EffectivePathCoordinates, LoadedWorktreeAndBindings};
 use crate::git_sync_engine::runner::{RunnerServices, persist_attempt_error};
 use crate::git_sync_engine::{error::SyncError, loader};
 
+/// Computes effective repository paths, folder directory casing, and detected
+/// Myoxus/Git moves while rejecting duplicate active repository path claims.
 pub(super) async fn build_effective_path_coordinates(
   services: &RunnerServices<'_>,
   raw: &mut LoadedWorktreeAndBindings,

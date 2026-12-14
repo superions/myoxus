@@ -19,6 +19,8 @@ use crate::git_sync_engine::runner::admission::PreparedSyncContext;
 use crate::git_sync_engine::runner::{RunnerServices, persist_attempt_error};
 use crate::git_sync_engine::{error::SyncError, executor, loader, partial};
 
+/// Validates final outbound paths, computes post-run planned paths, and
+/// prepares overview and manifest writes/deletes using the single-pass scan.
 pub(super) async fn validate_final_paths_and_prepare_manifest(
   services: &RunnerServices<'_>,
   mut loaded: LoadedSyncState,

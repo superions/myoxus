@@ -151,6 +151,7 @@ export function EntryField({
         }
       }}
       onKeyDown={(event) => {
+        if (!draft && event.key === "Escape") return;
         event.stopPropagation();
         if (
           event.nativeEvent.isComposing ||

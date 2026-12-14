@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! GraphQL types, queries, and mutations for the Git Sync feature.
 //!
 //! Defines all input/output types, enums, and conversion functions for managing
@@ -294,9 +295,9 @@ pub enum GitSyncRunStatusType {
 pub enum GitSyncConflictTypeEnum {
   /// Both Myoxus and Git modified the same document since last sync.
   BothModified,
-  /// Deleted in Git, modified in Myoxus.
+  /// Deleted in Myoxus, modified in Git.
   DeleteVsModify,
-  /// Modified in Git, deleted in Myoxus.
+  /// Modified in Myoxus, deleted in Git.
   ModifyVsDelete,
   /// Both sides renamed the document to different targets.
   RenameVsRename,

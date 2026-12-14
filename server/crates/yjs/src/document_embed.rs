@@ -4,6 +4,40 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::PortableSnapshotBlock;
+use std::collections::HashSet;
+use yrs::{Map, ReadTxn};
+
+/// A containing document cannot grant access to data hidden in a reference.
+/// Even malformed Calc Tables are opaque leaves, independent of their props.
+pub fn is_opaque_reference<T: ReadTxn>(block: &yrs::MapRef, txn: &T) -> bool {
+  match crate::resolve_flavour(&crate::block_string(block, txn, "flavour").unwrap_or_default()) {
+    "myoxus:calc-table" => true,
+    "myoxus:database" => crate::has_opaque_database_reference(block, txn),
+    _ => false,
+  }
+}
+
+/// Exclude opaque descendants before rich-text/footer materialization, including
+/// the rootless renderer fallback.
+pub fn opaque_reference_descendants<T: ReadTxn>(blocks: &yrs::MapRef, txn: &T) -> HashSet<String> {
+  let mut pending = blocks
+    .iter(txn)
+    .flat_map(|(_, value)| match value {
+      yrs::Out::YMap(block) if is_opaque_reference(&block, txn) => crate::block_children(&block, txn),
+      _ => Vec::new(),
+    })
+    .collect::<Vec<_>>();
+  let mut hidden = HashSet::new();
+  while let Some(id) = pending.pop() {
+    if !hidden.insert(id.clone()) {
+      continue;
+    }
+    if let Some(yrs::Out::YMap(block)) = blocks.get(txn, &id) {
+      pending.extend(crate::block_children(&block, txn));
+    }
+  }
+  hidden
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,7 +51,7 @@ pub struct Definition {
 /// Only reachable native blocks in a single Page may authorize a live
 /// calculation. Detached CRDT residue is not a link.
 pub fn calc_tables(doc: &yrs::Doc) -> Vec<(String, String, uuid::Uuid)> {
-  use yrs::{Any, Map, Out, ReadTxn, Transact};
+  use yrs::{Any, Out, Transact};
   let txn = doc.transact();
   let Some(blocks) = txn.get_map("blocks") else {
     return vec![];

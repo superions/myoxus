@@ -81,6 +81,7 @@ export function project(
   tiles: ReadonlyMap<number, Tile>,
 ) {
   const { sheet } = view;
+  if (view.bounds) view.columns.fit(width);
   const rows = view.rows.window(view.top, height, 256, sheet.frozenRows);
   const columns = view.columns.window(
     view.left,

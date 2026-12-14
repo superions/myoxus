@@ -92,14 +92,34 @@ impl<'b> WorkbookService<'b> {
       .await
   }
 
+  /// A paragraph edit may race a tile or metadata read. Resolve the persisted
+  /// block once more on a changed Page, never widening a write's captured scope.
+  async fn read_binding(
+    &self,
+    page: &DocResource,
+    source: &DocResource,
+    sequence: i64,
+    link: &CalcLink,
+  ) -> AuthResult<(CalcBinding, i64)> {
+    let store = self.documents.store();
+    match store.calc_binding(source, page.doc_id, sequence, link).await {
+      Ok(binding) => Ok((binding, sequence)),
+      Err(AuthError::InvalidInput(reason)) if reason == "MIX_CALC_TABLE_UNAVAILABLE" => {
+        let (current, next) = calc_source(self.documents, self.permission, page, link).await?;
+        if current.doc_id != source.doc_id || next == sequence {
+          return Err(stale());
+        }
+        let binding = store.calc_binding(source, page.doc_id, next, link).await?;
+        Ok((binding, next))
+      }
+      Err(error) => Err(error),
+    }
+  }
+
   #[tracing::instrument(skip_all)]
   pub async fn calc_table<'a>(&'a self, page: &'a DocResource, link: CalcLink) -> AuthResult<CalcTable<'a, 'b>> {
     let (source, sequence) = calc_source(self.documents, self.permission, page, &link).await?;
-    let binding = self
-      .documents
-      .store()
-      .calc_binding(&source, page.doc_id, sequence, &link)
-      .await?;
+    let (binding, sequence) = self.read_binding(page, &source, sequence, &link).await?;
     let selection = binding.selection.clone();
     self
       .project(&source, None, Some(binding.revision_id), move |m, _| {
@@ -125,22 +145,20 @@ impl<'b> WorkbookService<'b> {
 }
 
 impl CalcTable<'_, '_> {
-  /// Revalidate both owners and the exact host sequence before delivery.
+  /// Revalidate both owners and the exact persisted link before delivery.
   /// Subscription ticks carry only invalidation, never cached values.
   #[tracing::instrument(skip_all)]
-  pub async fn check(&self) -> AuthResult<()> {
+  pub async fn check(&self) -> AuthResult<i64> {
     let s = self.service;
     s.permission.assert(self.page, DocAction::Read).await?;
     s.permission.assert(&self.source, DocAction::Read).await?;
-    let current = s
-      .documents
-      .store()
-      .calc_binding(&self.source, self.scope.page_id, self.scope.sequence, &self.scope.link)
+    let (current, sequence) = s
+      .read_binding(self.page, &self.source, self.scope.sequence, &self.scope.link)
       .await?;
     if current != self.binding {
       return Err(stale());
     }
-    Ok(())
+    Ok(sequence)
   }
 
   /// A one-shot subscription owns its binding. Subscribe before checking
@@ -161,7 +179,7 @@ impl CalcTable<'_, '_> {
           _=>{},
         }
       }
-      if self.check().await.is_err() {
+      if !matches!(self.check().await, Ok(sequence) if sequence == self.scope.sequence) {
         return;
       }
     }

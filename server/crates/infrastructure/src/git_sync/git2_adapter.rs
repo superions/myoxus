@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! [`GitRepositoryPort`] implementation backed by git2 (libgit2).
 //!
 //! git2 is a Rust binding to libgit2 — a portable, pure C implementation of

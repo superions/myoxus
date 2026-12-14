@@ -22,6 +22,8 @@ use super::{FileReconcileResult, LoadedSyncState, PlannedDocBatch, PreparedInbou
 use crate::git_sync_engine::runner::{RunnerServices, persist_attempt_error};
 use crate::git_sync_engine::{authz::DocumentAuthorizationGate, error::SyncError, executor, loader, partial};
 
+/// Runs 3-way document reconciliation, applies excluded-binding cutover and
+/// scan-quarantine filtering, and claims the bounded partial-sync batch.
 pub(super) async fn plan_documents_and_partial_batch(
   services: &RunnerServices<'_>,
   loaded: &mut LoadedSyncState,
@@ -128,6 +130,8 @@ pub(super) async fn plan_documents_and_partial_batch(
   })
 }
 
+/// Plans inbound Organizer folder mutations (quarantining ambiguous sibling
+/// folder matches at the stage boundary) and prepares inbound Myoxus snapshots.
 pub(super) async fn prepare_inbound_organizer_and_documents(
   services: &RunnerServices<'_>,
   loaded: &mut LoadedSyncState,

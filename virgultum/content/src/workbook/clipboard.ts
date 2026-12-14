@@ -279,13 +279,16 @@ export class WorkbookClipboard {
         }
         matrix = parse(data.text, values);
       }
+      const bounds = this.session.view?.bounds;
+      const maxRow = bounds ? bounds.row + bounds.rows : 1048576;
+      const maxCol = bounds ? bounds.column + bounds.columns : 16384;
       if (
         !matrix ||
         ((selection.rows !== 1 || selection.columns !== 1) &&
           (matrix.rows !== selection.rows ||
             matrix.columns !== selection.columns)) ||
-        selection.row + matrix.rows > 1048576 ||
-        selection.column + matrix.columns > 16384
+        selection.row + matrix.rows > maxRow ||
+        selection.column + matrix.columns > maxCol
       ) {
         this.edit.problem = "clipboard-shape";
         return;

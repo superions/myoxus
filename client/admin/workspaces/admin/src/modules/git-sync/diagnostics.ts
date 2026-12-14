@@ -50,6 +50,11 @@ function stableHash(value: string) {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
+/**
+ * Constructs a scrubbed, deterministically hashed Admin Git Sync diagnosis
+ * record containing only bounded structural tokens (no raw config values,
+ * exception text, or host paths).
+ */
 export function createGitSyncDiagnosis(
   diagnosis: Omit<GitSyncDiagnosis, "id">,
 ): GitSyncDiagnosis {

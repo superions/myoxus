@@ -1007,7 +1007,7 @@ impl<'a, R: AssetResolver> BuildContext<'a, R> {
   /// canonical snapshots both render correctly.
   async fn build_root_block(&mut self) -> Result<Block, IrBuildError> {
     // Collect all block IDs → block maps.
-    let opaque_descendants = yjs::opaque_database_reference_descendants(self.blocks_map, self.txn);
+    let opaque_descendants = yjs::opaque_reference_descendants(self.blocks_map, self.txn);
     let mut all_blocks: HashMap<String, yrs::MapRef> = HashMap::new();
     let mut page_id: Option<String> = None;
 
@@ -1146,9 +1146,7 @@ impl<'a, R: AssetResolver> BuildContext<'a, R> {
     trace!(flavour = %flavour, raw = %raw_flavour, "building block");
 
     // Private references are opaque; their cached children have no document grant.
-    if flavour == "myoxus:calc-table"
-      || (flavour == "myoxus:database" && yjs::has_opaque_database_reference(bmap, self.txn))
-    {
+    if yjs::is_opaque_reference(bmap, self.txn) {
       return Ok(Block::Paragraph {
         content: vec![InlineSpan::Text {
           text: "Target unavailable".into(),
