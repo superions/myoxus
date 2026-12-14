@@ -26,8 +26,11 @@ export class SheetView {
   top = 0;
   constructor(
     readonly sheet: Sheet,
-    bounded = false,
+    preview = false,
+    readonly bounds?: Rectangle,
   ) {
+    const bounded = preview || !!bounds;
+    if (bounds) this.active = { row: bounds.row, column: bounds.column };
     this.rows = new Axis(
       bounded
         ? sheet.rowCount
@@ -36,6 +39,7 @@ export class SheetView {
             Math.max(128, sheet.rowCount + 32, sheet.frozenRows),
           ),
       sheet.defaultRowHeight,
+      bounds?.row,
     );
     this.columns = new Axis(
       bounded
@@ -45,6 +49,7 @@ export class SheetView {
             Math.max(32, sheet.columnCount + 8, sheet.frozenColumns),
           ),
       sheet.defaultColumnWidth,
+      bounds?.column,
     );
   }
 }
@@ -135,7 +140,7 @@ export function project(
         row: r,
         column: c,
         cell,
-        style: cell && styles.get(cell.styleId),
+        style: styles.get(cell?.styleId ?? 0),
         merge,
         top,
         left,

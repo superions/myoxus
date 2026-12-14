@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 /**
  * Git Sync — Profiles tab.
  *
@@ -7,6 +10,7 @@
  * second Git-Sync-specific workspace API root.
  */
 import {
+  type AdminWorkspacesQuery,
   adminWorkspacesQuery,
   GitTokenRotationProvider,
   GitTokenRotationState,
@@ -37,25 +41,11 @@ import { WorkspacePicker } from "../../components/domain-pickers";
 import { AdminConfirmModal } from "../../components/shared/admin-confirm-modal";
 import { useQuery } from "../../use-query";
 import { formatAdminDateTime } from "../../utils/locale-format";
-import {
-  GIT_SYNC_TRIGGER_LABELS,
-  isGitSyncTriggerMode,
-} from "./git-sync-labels";
+import { runStatusLabel, triggerModeLabel } from "./git-sync-labels";
 import { GitSyncQueryFailure } from "./git-sync-recovery";
 import { GitSyncProfileEditor } from "./profile-editor";
 
-interface WorkspaceRow {
-  id: string;
-  name: string | null;
-  gitSyncEnabled: boolean;
-  gitSyncProfileId: string | null;
-  gitSyncLastStatus: string | null;
-  gitSyncTriggerMode: string | null;
-  gitSyncNextScheduledAt: string | null;
-  gitSyncTokenRotationProvider: GitTokenRotationProvider | null;
-  gitSyncTokenRotationEnabled: boolean | null;
-  gitSyncTokenRotationState: GitTokenRotationState | null;
-}
+type WorkspaceRow = AdminWorkspacesQuery["admin"]["adminWorkspaces"][number];
 
 const ROTATION_STATE_LABELS = {
   [GitTokenRotationState.Configured]:
@@ -93,19 +83,14 @@ function RotationStatusDot({
   return <StatusDot tone={tone} label={`${provider} · ${i18n.t(labelKey)}`} />;
 }
 
-function formatLabel(value: string): string {
-  return value
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (character) => character.toUpperCase());
-}
-
 function statusTone(
   status: string | null,
 ): "neutral" | "success" | "info" | "error" {
   if (!status) return "neutral";
   const lower = status.toLowerCase();
-  if (lower === "success" || lower === "ok") return "success";
+  if (lower === "completed" || lower === "success" || lower === "ok") {
+    return "success";
+  }
   if (lower === "running" || lower === "in_progress") return "info";
   if (lower === "error" || lower === "failed") return "error";
   return "neutral";
@@ -128,7 +113,7 @@ function SyncStatusDot({
   }
 
   const lower = status.toLowerCase();
-  if (lower === "success" || lower === "ok") {
+  if (lower === "completed" || lower === "success" || lower === "ok") {
     return (
       <StatusDot
         tone="success"
@@ -153,7 +138,9 @@ function SyncStatusDot({
     );
   }
 
-  return <StatusDot tone={statusTone(status)} label={status} />;
+  return (
+    <StatusDot tone={statusTone(status)} label={runStatusLabel(i18n, status)} />
+  );
 }
 
 export function ProfilesTab() {
@@ -187,11 +174,11 @@ export function ProfilesTab() {
     },
   });
 
-  const allWorkspaces: WorkspaceRow[] = useMemo(() => {
-    return (data?.admin?.adminWorkspaces ?? []) as WorkspaceRow[];
+  const allWorkspaces: readonly WorkspaceRow[] = useMemo(() => {
+    return data?.admin?.adminWorkspaces ?? [];
   }, [data]);
 
-  const workspaces: WorkspaceRow[] = useMemo(() => {
+  const workspaces: readonly WorkspaceRow[] = useMemo(() => {
     const scoped = showAll
       ? allWorkspaces
       : allWorkspaces.filter((ws) => ws.gitSyncEnabled);
@@ -357,13 +344,7 @@ export function ProfilesTab() {
                         </Group>
                         {ws.gitSyncTriggerMode ? (
                           <SettingsStatusText>
-                            {isGitSyncTriggerMode(ws.gitSyncTriggerMode)
-                              ? i18n.t(
-                                  GIT_SYNC_TRIGGER_LABELS[
-                                    ws.gitSyncTriggerMode
-                                  ],
-                                )
-                              : formatLabel(ws.gitSyncTriggerMode)}
+                            {triggerModeLabel(i18n, ws.gitSyncTriggerMode)}
                             {ws.gitSyncNextScheduledAt
                               ? ` · ${formatAdminDateTime(
                                   i18n.language,

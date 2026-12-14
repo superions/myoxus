@@ -4,6 +4,7 @@ use gridcraft_engine::{calc::is_known_function, io::XLSX_FUNCTIONS, model::Workb
 use gridcraft_xlsx::{IoError, ReadOptions, ReadReport, XlsxKind, read_xlsx_with, write_xlsx_named_with};
 
 use super::{PreparedWorkbook, WorkbookError};
+mod anchors;
 mod language;
 mod package;
 mod preview;
@@ -38,6 +39,9 @@ pub(super) fn prepare_revision(
       change,
       confirmation.as_deref(),
     ),
+    WorkbookMutation::Format { target, change } => {
+      revision::format::prepare(&current.package, &previous, &current.sheets, target, change)
+    }
     WorkbookMutation::Resize {
       sheet_id,
       axis,
@@ -328,6 +332,65 @@ mod tests {
     // Check both the saved address and the value after independent cold reads.
     use myoxus_domain::workbook::{CellRange, LineAction, LineAxis, LineEdit, RangeAnchor};
     let mut ids = identities(&initial);
+    // Two file xfs may intern to the same GridCraft ID. Preserve opaque
+    // xf flags and the formula/cache when deriving a style for one cell.
+    let styles = "xl/styles.xml";
+    let styled = patch_xml(&initial, styles, r#"<cellXfs count="1">"#, r#"<cellXfs count="2">"#);
+    let styled = patch_xml(
+      &styled,
+      styles,
+      "</cellXfs>",
+      r#"<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" pivotButton="1"/></cellXfs>"#,
+    );
+    let styled = patch_xml(
+      &styled,
+      "xl/worksheets/sheet1.xml",
+      r#"<c r="A1""#,
+      r#"<c r="A1" s="1""#,
+    );
+    let target = CellRange {
+      sheet_id: ids[0].id,
+      row: 0,
+      column: 0,
+      rows: 1,
+      columns: 1,
+    };
+    let formatted = revision::format::prepare(
+      &styled,
+      &Default::default(),
+      &ids,
+      target,
+      crate::xlsx::StyleChange::Bold(true),
+    )
+    .unwrap()
+    .unwrap();
+    let cold = read(&formatted.package).unwrap().book;
+    let sh = &cold.sheets[0];
+    assert!(cold.styles.get(sh.style_id(a1)).font.bold);
+    assert!(!cold.styles.get(sh.style_id(b1)).font.bold);
+    assert_eq!(
+      sh.cell(a1).unwrap().formula,
+      source.book.sheets[0].cell(a1).unwrap().formula
+    );
+    assert_eq!(sh.value(a1), Value::Number(38.));
+    let bytes = craft_zip::Archive::open(
+      &formatted.package,
+      craft_zip::Limits {
+        max_entries: 64,
+        max_total_bytes: gridcraft_xlsx::MAX_TOTAL,
+      },
+    )
+    .unwrap()
+    .read(styles, gridcraft_xlsx::MAX_PART)
+    .unwrap()
+    .unwrap();
+    let style_root = package::xml_options().parse(&bytes).unwrap();
+    let xfs = style_root.child(craft_xml::Local("cellXfs")).unwrap();
+    assert_eq!(
+      xfs.children(craft_xml::Local("xf")).last().unwrap().attr("pivotButton"),
+      Some("1")
+    );
+
     let sheet_id = ids[1].id;
     let area = CellRange {
       sheet_id,
@@ -337,6 +400,7 @@ mod tests {
       columns: 1,
     };
     ids[1].anchors.push(RangeAnchor {
+      kind: Default::default(),
       id: uuid::Uuid::new_v4(),
       area: Some(area),
     });

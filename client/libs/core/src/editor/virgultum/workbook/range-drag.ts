@@ -88,7 +88,11 @@ export function useRangeDrag(session: WorkbookSession) {
     if (event.button !== 0 || current.current) return;
     const node = event.currentTarget;
     const target = event.target as Element;
-    if (target.closest("textarea, input, button, [contenteditable=true]"))
+    if (
+      target.closest("textarea, input, button") ||
+      target.closest("[contenteditable]")?.getAttribute("contenteditable") ===
+        "true"
+    )
       return;
     const fill = !!target.closest("[data-workbook-fill]");
     const cell = target.closest<HTMLElement>('[role="gridcell"]');

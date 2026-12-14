@@ -21,6 +21,7 @@ export interface Sheet {
   frozenColumns: number;
   gridlines: boolean;
   protected: boolean;
+  formatCells?: boolean;
   resizeRows?: boolean;
   resizeColumns?: boolean;
   objectCount: number;
@@ -48,7 +49,14 @@ export interface Assistance {
   references: readonly (Rectangle & { sheetId: string; label: string })[];
   proposal: string | null;
 }
+export type CalcSelection = Rectangle & {
+  sheetId: string;
+  name: string | null;
+  scope: string | null;
+  tableId: number | null;
+};
 export interface WorkbookInfo {
+  calcTable?: { title: string; selection: CalcSelection } | null;
   language?: { separator: string; functions: readonly WorkbookFunction[] };
   /** A display-only attachment projection ends at its published dimensions. */
   preview?: boolean;
@@ -112,6 +120,7 @@ export interface CellStyle {
     | "JUSTIFY";
   vertical: "TOP" | "BOTTOM" | "CENTER" | "DISTRIBUTED" | "JUSTIFY";
   format: string;
+  preset?: NumberPreset | null;
   borders: readonly {
     edge: string;
     color: string | null;
@@ -191,7 +200,16 @@ export interface StructureImpact {
 export type LayoutOperation =
   | { structure: { change: StructureChange; confirmation?: string } }
   | { resize: LineTarget & { pixels: number } };
+export type NumberPreset =
+  "GENERAL" | "NUMBER" | "PERCENTAGE" | "DATE" | "EURO" | "DOLLAR" | "POUND";
+export type StyleChange =
+  | { number: NumberPreset }
+  | { horizontal: CellStyle["horizontal"] }
+  | { bold: boolean }
+  | { italic: boolean }
+  | { underline: boolean };
 export type WorkbookOperation =
+  | { format: { target: Target; change: StyleChange } }
   | LayoutOperation
   | { set: { target: Target; value: { entry: string } } }
   | { clear: Target }
@@ -212,6 +230,8 @@ export interface WorkbookReply {
 }
 /** Hosts supply live authorization and committed projections. No local evaluation or Page store. */
 export interface WorkbookHost {
+  /** A live Page link loses its whole lease on a failed authorization. */
+  linked?: boolean;
   writer?: {
     newId(): string;
     execute(

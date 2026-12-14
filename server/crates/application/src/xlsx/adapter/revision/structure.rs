@@ -357,6 +357,8 @@ pub(in crate::xlsx::adapter) fn prepare(
     }
   };
   validate_sheets(&after, &identities)?;
+  // Deleting a local scope can retire a name pointing at a different sheet.
+  super::super::anchors::reconcile(&after, &mut identities, &mut impact);
   let mut plan = Plan {
     index,
     action,
@@ -415,6 +417,7 @@ pub(in crate::xlsx::adapter) fn prepare(
   if destructive {
     let mut hash = Sha256::new();
     hash.update(revision_id.as_bytes());
+    hash.update(serde_json::to_vec(sheets).map_err(|_| EditError::Invalid)?);
     hash.update(serde_json::to_vec(&command).map_err(|_| EditError::Invalid)?);
     impact.confirmation = hex::encode(hash.finalize());
     if confirmation != Some(impact.confirmation.as_str()) {

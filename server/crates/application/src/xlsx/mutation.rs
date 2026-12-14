@@ -52,6 +52,10 @@ pub enum WorkbookMutation {
     change: StructureCommand,
     confirmation: Option<String>,
   },
+  Format {
+    target: myoxus_domain::workbook::CellRange,
+    change: super::StyleChange,
+  },
   Resize {
     sheet_id: Uuid,
     axis: myoxus_domain::workbook::LineAxis,
@@ -112,6 +116,9 @@ pub enum Publication {
 }
 
 pub struct WorkbookWrite {
+  pub inline: Option<super::InlineScope>,
+  pub target: Option<myoxus_domain::workbook::CellRange>,
+  pub anchor_epoch: Option<i64>,
   pub operation: WorkbookOperation,
   pub publication: Publication,
 }
@@ -123,6 +130,15 @@ fn invalid(code: &str) -> AuthError {
 impl WorkbookService<'_> {
   #[tracing::instrument(skip_all)]
   pub async fn execute(&self, source: &DocResource, request: WorkbookRequest) -> AuthResult<WorkbookOutcome> {
+    self.execute_scoped(source, request, None).await
+  }
+
+  pub(super) async fn execute_scoped(
+    &self,
+    source: &DocResource,
+    request: WorkbookRequest,
+    inline: Option<super::InlineScope>,
+  ) -> AuthResult<WorkbookOutcome> {
     self.permission.assert(source, DocAction::Update).await?;
     if request.operation_id.is_nil() || request.base_revision.is_nil() {
       return Err(invalid("MIX_WORKBOOK_INVALID_COMMAND"));
@@ -131,6 +147,16 @@ impl WorkbookService<'_> {
     digest.update(request.base_revision.as_bytes());
     digest.update([u8::from(request.accept_excel_calculation)]);
     digest.update(serde_json::to_vec(&request.command).map_err(|_| invalid("MIX_WORKBOOK_INVALID_COMMAND"))?);
+    if let Some(scope) = &inline {
+      digest.update(scope.page_id.as_bytes());
+      digest.update(serde_json::to_vec(&scope.link).map_err(|_| invalid("MIX_WORKBOOK_INVALID_COMMAND"))?);
+    }
+    let target = match &request.command {
+      WorkbookMutation::Edit(edit) => Some(edit.target),
+      WorkbookMutation::Format { target, .. } => Some(*target),
+      _ => None,
+    };
+    let mut anchor_epoch = None;
     let operation = WorkbookOperation {
       id: request.operation_id,
       base_revision: request.base_revision,
@@ -156,6 +182,7 @@ impl WorkbookService<'_> {
           }
           return Err(invalid("MIX_WORKBOOK_HEAD_CHANGED"));
         }
+        anchor_epoch = Some(current.anchor_epoch);
         if current.signed {
           return Err(invalid("MIX_WORKBOOK_SIGNED_READ_ONLY"));
         }
@@ -165,6 +192,23 @@ impl WorkbookService<'_> {
         .await
         .map_err(processing)?;
         self.permission.assert(source, DocAction::Update).await?;
+        if let Some(scope) = &inline {
+          self
+            .permission
+            .assert(
+              &DocResource {
+                doc_id: scope.page_id,
+                ..*source
+              },
+              DocAction::Update,
+            )
+            .await?;
+          self
+            .documents
+            .store()
+            .calc_binding(source, scope.page_id, scope.sequence, &scope.link)
+            .await?;
+        }
         match prepared? {
           adapter::Preparation::Blocked(reason) => return Ok(WorkbookOutcome::Blocked(reason)),
           adapter::Preparation::Confirm(impact) => return Ok(WorkbookOutcome::ConfirmStructure(impact)),
@@ -179,7 +223,16 @@ impl WorkbookService<'_> {
       }
     };
     let commit = store
-      .commit_workbook(source, WorkbookWrite { operation, publication })
+      .commit_workbook(
+        source,
+        WorkbookWrite {
+          operation,
+          publication,
+          inline,
+          target,
+          anchor_epoch,
+        },
+      )
       .await?;
     if commit.changed && !commit.replayed {
       if let Some(cache) = &self.documents.write.doc_cache {

@@ -87,8 +87,13 @@ pub struct GitWorkingTreeScan {
   pub file_items: Vec<LoadedFileItem>,
   /// Legacy active file bindings promoted to document bindings (`repo_path -> id`).
   pub superseded_file_bindings: BTreeMap<String, Uuid>,
-  /// Every regular file observed under `root_path` (including denied files).
+  /// Every regular file observed under `root_path` excluding owned overviews
+  /// and control files (including denied files).
   pub observed_paths: BTreeSet<String>,
+  /// Complete unfiltered regular-file inventory observed under `root_path` in
+  /// the single pass (including owned overviews and control files), reused by
+  /// asset admission and overview publication without re-walking disk.
+  pub all_worktree_paths: BTreeSet<String>,
   /// Non-Markdown paths observed on disk that were quarantined at scan time
   /// (size limit, unreadable, strict MIME denial, or Office ZIP preflight
   /// rejection) and must NEVER trigger `DeleteInMyoxus` or `DeleteFromMyoxus`.
@@ -169,6 +174,7 @@ pub async fn scan_git_working_tree(input: GitWorkingTreeScanInput<'_>) -> Result
       .map(|(path, content)| (path.as_str(), content.as_bytes())),
   )?;
 
+  let all_worktree_paths = walk.observed_paths.clone();
   let mut observed_paths = walk.observed_paths;
   observed_paths.retain(|path| !owned_overviews.contains(path) && !is_git_sync_control_path(path));
 
@@ -303,6 +309,7 @@ pub async fn scan_git_working_tree(input: GitWorkingTreeScanInput<'_>) -> Result
     file_items,
     superseded_file_bindings: classified.superseded_file_bindings,
     observed_paths,
+    all_worktree_paths,
     quarantined_git_paths,
     denied_count,
     warned_count,
@@ -311,17 +318,18 @@ pub async fn scan_git_working_tree(input: GitWorkingTreeScanInput<'_>) -> Result
   })
 }
 
-/// Allocation sees policy-denied and unrelated regular files as occupied too.
-pub async fn observed_output_paths(
+/// Extend the single-pass `all_worktree_paths` inventory with any previously
+/// tracked manifest overview paths outside `root_path` (e.g. repo-root
+/// `README.md`), verifying none of them is a symlink without re-walking the
+/// managed `root_path` subtree.
+pub async fn extend_observed_with_previous_overviews(
   repo_dir: &Path,
-  root: &str,
+  observed: &BTreeSet<String>,
   previous: Option<&GitSyncManifest>,
   scope: &GitSyncWriterScope,
 ) -> Result<BTreeSet<String>, String> {
-  let repo_dir = repo_dir.to_path_buf();
-  let root = root.to_string();
-  let scope = scope.clone();
-  let old = previous
+  let mut paths = observed.clone();
+  let extra_overviews: Vec<String> = previous
     .into_iter()
     .flat_map(|manifest| {
       manifest
@@ -330,15 +338,16 @@ pub async fn observed_output_paths(
         .chain(manifest.folders.iter().filter_map(|folder| folder.overview.as_ref()))
     })
     .map(|output| output.repo_path.clone())
-    .collect::<Vec<_>>();
-  tokio::task::spawn_blocking(move || {
-    let mut paths = BTreeSet::new();
-    let source = repo_dir.join(&root);
-    if source.try_exists().map_err(|error| error.to_string())? {
-      verify_managed_root_inside_repo(&repo_dir, &source)?;
-      paths.extend(scan_scoped_file_paths(&source, &root, &scope, true)?);
-    }
-    for path in old {
+    .filter(|path| !paths.contains(path))
+    .collect();
+  if extra_overviews.is_empty() {
+    return Ok(paths);
+  }
+  let repo_dir = repo_dir.to_path_buf();
+  let scope = scope.clone();
+  let extra_present = tokio::task::spawn_blocking(move || {
+    let mut found = Vec::new();
+    for path in extra_overviews {
       if scope.excludes(&path).map_err(|error| error.to_string())? {
         continue;
       }
@@ -347,13 +356,15 @@ pub async fn observed_output_paths(
         return Err("previous overview path is now a symlink".into());
       }
       if candidate.is_file() {
-        paths.insert(path);
+        found.push(path);
       }
     }
-    Ok(paths)
+    Ok::<_, String>(found)
   })
   .await
-  .map_err(|error| error.to_string())?
+  .map_err(|error| error.to_string())??;
+  paths.extend(extra_present);
+  Ok(paths)
 }
 
 fn verify_managed_root_inside_repo(repo_dir: &Path, scan_dir: &Path) -> Result<(), String> {
@@ -439,10 +450,22 @@ fn walk_dir_recursive(
       out.observed_paths.insert(rel_path.clone());
       let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
       if ext.eq_ignore_ascii_case("md") {
-        let size = entry
-          .metadata()
-          .map_err(|e| format!("stat markdown file `{rel_path}`: {e}"))?
-          .len();
+        let size = match entry.metadata() {
+          Ok(meta) => meta.len(),
+          Err(e) => {
+            warn!(path = %rel_path, error = %e, "skipping unreadable markdown file in working-tree scan");
+            out.md_denied_count += 1;
+            out.quarantined_md_paths.insert(rel_path.clone());
+            push_bounded_diagnostic(
+              &mut out.md_diagnostics,
+              rel_path,
+              GitSyncFileDiagnosticKind::ConversionFailed,
+              Some("text/markdown".to_string()),
+              "Markdown file metadata could not be read from working tree",
+            );
+            continue;
+          }
+        };
         if size > MAX_FILE_SIZE_BYTES {
           warn!(
             path = %rel_path,
@@ -460,8 +483,30 @@ fn walk_dir_recursive(
             format!("File exceeds maximum size limit ({MAX_FILE_SIZE_BYTES} bytes)"),
           );
         } else {
-          let content = std::fs::read_to_string(&path).map_err(|e| format!("read markdown file `{rel_path}`: {e}"))?;
-          out.markdown_files.push((rel_path, content));
+          match std::fs::read_to_string(&path) {
+            Ok(content) => out.markdown_files.push((rel_path, content)),
+            Err(e) => {
+              warn!(
+                path = %rel_path,
+                error = %e,
+                "quarantining unreadable or non-UTF-8 markdown file in working-tree scan"
+              );
+              let reason = if e.kind() == std::io::ErrorKind::InvalidData {
+                "Markdown file is not valid UTF-8"
+              } else {
+                "Markdown file could not be read from working tree"
+              };
+              out.md_denied_count += 1;
+              out.quarantined_md_paths.insert(rel_path.clone());
+              push_bounded_diagnostic(
+                &mut out.md_diagnostics,
+                rel_path,
+                GitSyncFileDiagnosticKind::ConversionFailed,
+                Some("text/markdown".to_string()),
+                reason,
+              );
+            }
+          }
         }
       } else {
         out.non_md_paths.push(rel_path);
@@ -500,6 +545,7 @@ fn scan_non_md_files_recursive(dir: &Path, prefix: &str) -> Result<Vec<String>, 
   scan_scoped_file_paths(dir, prefix, &GitSyncWriterScope::new(Vec::new()), false)
 }
 
+#[cfg(test)]
 fn scan_scoped_file_paths(
   dir: &Path,
   prefix: &str,
@@ -512,6 +558,7 @@ fn scan_scoped_file_paths(
   Ok(paths)
 }
 
+#[cfg(test)]
 fn scan_scoped_dir(
   dir: &Path,
   prefix: &str,
@@ -605,8 +652,16 @@ async fn evaluate_non_md_files(
         continue;
       }
       Err(e) => {
-        trace!(path = %rel_path, error = %e, "non-md file metadata not readable, skipping");
+        warn!(path = %rel_path, error = %e, "non-md file metadata not readable, quarantining");
+        denied_count += 1;
         quarantined_paths.insert(rel_path.clone());
+        push_bounded_diagnostic(
+          &mut diagnostics,
+          rel_path.clone(),
+          GitSyncFileDiagnosticKind::ConversionFailed,
+          None,
+          "File metadata could not be read from working tree",
+        );
         continue;
       }
       _ => {}
@@ -615,8 +670,16 @@ async fn evaluate_non_md_files(
     let bytes = match tokio::fs::read(&full_path).await {
       Ok(b) => b,
       Err(e) => {
-        trace!(path = %rel_path, error = %e, "non-md file not readable, skipping");
+        warn!(path = %rel_path, error = %e, "non-md file not readable, quarantining");
+        denied_count += 1;
         quarantined_paths.insert(rel_path.clone());
+        push_bounded_diagnostic(
+          &mut diagnostics,
+          rel_path.clone(),
+          GitSyncFileDiagnosticKind::ConversionFailed,
+          None,
+          "File could not be read from working tree",
+        );
         continue;
       }
     };

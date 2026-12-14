@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use super::SqlxDocStore;
 mod command;
+mod links;
 
 impl SqlxDocStore {
   /// Read committed metadata only. Never return the original deltas for a retry.
@@ -193,7 +194,7 @@ impl SqlxDocStore {
     doc_id: Uuid,
   ) -> Result<Option<(Uuid, Vec<u8>)>, sqlx::Error> {
     sqlx::query_as(
-      "SELECT head_revision_id,workbook_content_hash(doc_id,head_revision_id) FROM document_workbooks WHERE doc_id=$1",
+      "SELECT head_revision_id,workbook_content_hash(doc_id,head_revision_id,linked_sheets) FROM document_workbooks WHERE doc_id=$1",
     )
     .bind(doc_id)
     .fetch_optional(&mut **tx)
@@ -215,8 +216,8 @@ impl SqlxDocStore {
     if request.expected_sequence.is_none() {
       return Err(AuthError::InvalidInput("MIX_WORKBOOK_EXPECTED_HEAD_REQUIRED".into()).into());
     }
-    let (selected, size, signed): (Uuid, i32, bool) = sqlx::query_as(
-      "SELECT r.revision_id,octet_length(r.package),head.signed OR r.signed
+    let (selected, size, signed, links): (Uuid, i32, bool, Option<serde_json::Value>) = sqlx::query_as(
+      "SELECT r.revision_id,octet_length(r.package),head.signed OR r.signed,h.workbook_linked_sheets
        FROM docs d JOIN document_workbooks w ON w.doc_id=d.id
        JOIN workbook_revisions head ON head.doc_id=w.doc_id AND head.revision_id=w.head_revision_id
        JOIN doc_histories h ON h.doc_id=d.id AND h.workspace_id=d.workspace_id
@@ -268,7 +269,7 @@ impl SqlxDocStore {
       return Err(AuthError::Storage("workbook recovery capture missing".into()).into());
     };
     let revision = Uuid::new_v4();
-    Self::copy_workbook_revision(tx, doc_id, selected, revision).await?;
+    Self::copy_workbook_revision(tx, doc_id, selected, revision, links).await?;
     let sequence = Self::advance_workbook_in_tx(tx, workspace_id, doc_id, actor, revision, "restore_history").await?;
     Ok((sequence, recovery))
   }
@@ -278,11 +279,12 @@ impl SqlxDocStore {
     doc_id: Uuid,
     selected: Uuid,
     revision: Uuid,
+    links: Option<serde_json::Value>,
   ) -> AuthResult<i32> {
     sqlx::query_scalar("INSERT INTO workbook_revisions(doc_id,revision_id,package,sheets,calculation,signed,created_at)
-      SELECT doc_id,$3,package,sheets,calculation,signed,now() FROM workbook_revisions WHERE doc_id=$1 AND revision_id=$2
+      SELECT doc_id,$3,package,COALESCE($4,sheets),calculation,signed,now() FROM workbook_revisions WHERE doc_id=$1 AND revision_id=$2
       RETURNING octet_length(package)")
-      .bind(doc_id).bind(selected).bind(revision).fetch_one(&mut **tx).await.map_err(Self::map_db_err)
+      .bind(doc_id).bind(selected).bind(revision).bind(links).fetch_one(&mut **tx).await.map_err(Self::map_db_err)
   }
 
   async fn advance_workbook_in_tx(
@@ -295,7 +297,7 @@ impl SqlxDocStore {
   ) -> AuthResult<i64> {
     let state = Self::load_full_doc_in_tx(tx, workspace_id, doc_id).await?;
     let delta = myoxus_application::xlsx::advance_signal(&state, revision)?;
-    sqlx::query("UPDATE document_workbooks SET head_revision_id=$2 WHERE doc_id=$1")
+    sqlx::query("UPDATE document_workbooks SET head_revision_id=$2,linked_sheets=NULL,anchor_epoch=0 WHERE doc_id=$1")
       .bind(doc_id)
       .bind(revision)
       .execute(&mut **tx)

@@ -2472,6 +2472,40 @@ impl WorkspaceType {
       expires_at: Some(Utc::now() + chrono::Duration::seconds(ttl as i64)),
     })
   }
+  /// Workbook keys and titles share the batched document inventory ACL.
+  #[graphql(complexity = 300)]
+  async fn workbooks(&self, ctx: &Context<'_>) -> Result<Vec<super::workbook::WorkbookChoice>> {
+    let (state, snapshot) = require_session(ctx).await?;
+    let user_id = snapshot.user.id;
+    state
+      .permission_service()
+      .assert(
+        &WorkspaceResource {
+          user_id,
+          workspace_id: self.id,
+        },
+        WorkspaceAction::Read,
+      )
+      .await
+      .map_err(map_gql_error)?;
+    let docs = state
+      .doc()
+      .store()
+      .workbook_candidates(self.id)
+      .await
+      .map_err(map_gql_error)?;
+    Ok(
+      crate::document_access::filter_readable_workspace_documents(&state, user_id, self.id, docs)
+        .await
+        .map_err(map_gql_error)?
+        .into_iter()
+        .map(|doc| super::workbook::WorkbookChoice {
+          id: doc.external_id,
+          title: doc.title,
+        })
+        .collect(),
+    )
+  }
 
   /// Paginated list of docs in workspace, sorted by created_at ASC.
   /// Used by get-doc-created-by-updated-by-list.gql.
@@ -2876,30 +2910,33 @@ impl WorkspaceType {
       return Ok(None);
     };
     let store = myoxus_infrastructure::git_sync::SqlxGitSyncStore::new(pool);
-    match store.get_configured_profile_by_workspace(self.id).await {
-      Ok(Some(profile)) => {
-        let policy = state
-          .effective_git_sync_policy()
-          .await
-          .map_err(async_graphql::Error::new)?;
-        // Look up credential expiry if the profile has a credential
-        let credential_expires_at = if let Some(cred_id) = profile.credential_id {
-          store.get_credential(cred_id).await.ok().and_then(|c| c.expires_at)
-        } else {
-          None
-        };
-        Ok(Some(crate::graphql::git_sync::map_profile_with_policy(
-          profile,
-          credential_expires_at,
-          &policy,
-        )))
-      }
-      Ok(None) => Ok(None),
-      Err(e) => {
-        tracing::warn!(error = %e, "failed to fetch git sync profile");
-        Ok(None)
-      }
-    }
+    let Some(profile) = store
+      .get_configured_profile_by_workspace(self.id)
+      .await
+      .map_err(|error| {
+        warn!(workspace_id = %self.id, error = %error, "failed to load Git Sync profile");
+        async_graphql::Error::new("Failed to load Git Sync profile")
+          .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+      })?
+    else {
+      return Ok(None);
+    };
+    let policy = state.effective_git_sync_policy().await.map_err(|error| {
+      warn!(workspace_id = %self.id, error = %error, "failed to resolve effective Git Sync policy");
+      async_graphql::Error::new("Failed to load Git Sync profile")
+        .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+    })?;
+    // Look up credential expiry if the profile has a credential
+    let credential_expires_at = if let Some(cred_id) = profile.credential_id {
+      store.get_credential(cred_id).await.ok().and_then(|c| c.expires_at)
+    } else {
+      None
+    };
+    Ok(Some(crate::graphql::git_sync::map_profile_with_policy(
+      profile,
+      credential_expires_at,
+      &policy,
+    )))
   }
 
   /// Git Sync status overview for this workspace.
@@ -2940,28 +2977,18 @@ impl WorkspaceType {
       });
     };
     let store = myoxus_infrastructure::git_sync::SqlxGitSyncStore::new(pool);
-    let profile = match store.get_configured_profile_by_workspace(self.id).await {
-      Ok(p) => p,
-      Err(e) => {
-        tracing::warn!(error = %e, "failed to fetch git sync profile for status");
-        return Ok(crate::graphql::git_sync::GitSyncStatusType {
-          profile: None,
-          last_run: None,
-          open_conflicts: 0,
-          total_bindings: 0,
-          open_doc_conflicts: 0,
-          open_file_conflicts: 0,
-          total_doc_bindings: 0,
-          total_file_bindings: 0,
-          partial_session_id: None,
-          partial_status: None,
-          partial_has_more: false,
-          partial_total_items: 0,
-          partial_processed_items: 0,
-          partial_failed_items: 0,
-        });
-      }
-    };
+    let profile = store
+      .get_configured_profile_by_workspace(self.id)
+      .await
+      .map_err(|error| {
+        warn!(
+          workspace_id = %self.id,
+          error = %error,
+          "failed to fetch Git Sync profile for status"
+        );
+        async_graphql::Error::new("Failed to load Git Sync status")
+          .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+      })?;
     let Some(profile) = profile else {
       return Ok(crate::graphql::git_sync::GitSyncStatusType {
         profile: None,
@@ -2984,7 +3011,11 @@ impl WorkspaceType {
     let last_run = store
       .get_runs_by_profile(profile_id, 1)
       .await
-      .unwrap_or_default()
+      .map_err(|error| {
+        warn!(workspace_id = %self.id, %profile_id, error = %error, "failed to load latest Git Sync run for status");
+        async_graphql::Error::new("Failed to load Git Sync status")
+          .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+      })?
       .into_iter()
       .next()
       .map(crate::graphql::git_sync::map_run);
@@ -3006,24 +3037,44 @@ impl WorkspaceType {
       let open_doc_conflicts = store
         .get_conflicts_by_profile(profile_id, false)
         .await
-        .map(|c| c.len() as i32)
-        .unwrap_or(0);
+        .map_err(|error| {
+          warn!(workspace_id = %self.id, %profile_id, error = %error, "failed to count Git Sync conflicts for status");
+          async_graphql::Error::new("Failed to load Git Sync status")
+            .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+        })?
+        .len() as i32;
       let open_file_conflicts = store
         .get_file_conflicts_by_profile(profile_id, false)
         .await
-        .map(|c| c.len() as i32)
-        .unwrap_or(0);
+        .map_err(|error| {
+          warn!(workspace_id = %self.id, %profile_id, error = %error, "failed to count Git Sync file conflicts for status");
+          async_graphql::Error::new("Failed to load Git Sync status")
+            .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+        })?
+        .len() as i32;
       let total_doc_bindings = store
         .get_bindings_by_profile(profile_id)
         .await
-        .map(|b| b.len() as i32)
-        .unwrap_or(0);
+        .map_err(|error| {
+          warn!(workspace_id = %self.id, %profile_id, error = %error, "failed to count Git Sync bindings for status");
+          async_graphql::Error::new("Failed to load Git Sync status")
+            .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+        })?
+        .len() as i32;
       let total_file_bindings = store
         .get_file_bindings_by_profile(profile_id)
         .await
-        .map(|b| b.len() as i32)
-        .unwrap_or(0);
-      let partial_session = store.get_latest_partial_session(profile_id).await.ok().flatten();
+        .map_err(|error| {
+          warn!(workspace_id = %self.id, %profile_id, error = %error, "failed to count Git Sync file bindings for status");
+          async_graphql::Error::new("Failed to load Git Sync status")
+            .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+        })?
+        .len() as i32;
+      let partial_session = store.get_latest_partial_session(profile_id).await.map_err(|error| {
+        warn!(workspace_id = %self.id, %profile_id, error = %error, "failed to load Git Sync partial session for status");
+        async_graphql::Error::new("Failed to load Git Sync status")
+          .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+      })?;
       let (
         partial_session_id,
         partial_status,
@@ -3060,10 +3111,11 @@ impl WorkspaceType {
       fresh
     };
 
-    let policy = state
-      .effective_git_sync_policy()
-      .await
-      .map_err(async_graphql::Error::new)?;
+    let policy = state.effective_git_sync_policy().await.map_err(|error| {
+      tracing::warn!(workspace_id = %self.id, %error, "failed to resolve effective Git-Sync policy for status");
+      async_graphql::Error::new("Failed to load Git Sync status")
+        .extend_with(|_, e| e.set("code", "INTERNAL_SERVER_ERROR"))
+    })?;
 
     // Look up credential expiry
     let credential_expires_at = if let Some(cred_id) = profile.credential_id {
@@ -3183,14 +3235,25 @@ impl WorkspaceType {
       return Ok(vec![]);
     };
     let store = myoxus_infrastructure::git_sync::SqlxGitSyncStore::new(pool);
-    let profile = match store.get_configured_profile_by_workspace(self.id).await {
-      Ok(Some(p)) => p,
-      _ => return Ok(vec![]),
+    let Some(profile) = store
+      .get_configured_profile_by_workspace(self.id)
+      .await
+      .map_err(|error| {
+        warn!(workspace_id = %self.id, error = %error, "failed to load Git Sync profile for conflicts");
+        async_graphql::Error::new("Failed to load Git Sync conflicts")
+          .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+      })?
+    else {
+      return Ok(vec![]);
     };
     let conflicts = store
       .get_conflicts_by_profile(profile.id, false)
       .await
-      .unwrap_or_default()
+      .map_err(|error| {
+        warn!(workspace_id = %self.id, profile_id = %profile.id, error = %error, "failed to load Git Sync conflicts");
+        async_graphql::Error::new("Failed to load Git Sync conflicts")
+          .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+      })?
       .into_iter()
       .map(crate::graphql::git_sync::map_conflict)
       .collect();
@@ -3224,16 +3287,32 @@ impl WorkspaceType {
       return Ok(vec![]);
     };
     let store = myoxus_infrastructure::git_sync::SqlxGitSyncStore::new(pool);
-    let profile = match store.get_configured_profile_by_workspace(self.id).await {
-      Ok(Some(p)) => p,
-      _ => return Ok(vec![]),
+    let Some(profile) = store
+      .get_configured_profile_by_workspace(self.id)
+      .await
+      .map_err(|error| {
+        warn!(workspace_id = %self.id, error = %error, "failed to load Git Sync profile for file conflicts");
+        async_graphql::Error::new("Failed to load Git Sync file conflicts")
+          .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+      })?
+    else {
+      return Ok(vec![]);
     };
     let include_resolved = resolved.unwrap_or(false);
     Ok(
       store
         .get_file_conflicts_by_profile(profile.id, include_resolved)
         .await
-        .unwrap_or_default()
+        .map_err(|error| {
+          warn!(
+            workspace_id = %self.id,
+            profile_id = %profile.id,
+            error = %error,
+            "failed to load Git Sync file conflicts"
+          );
+          async_graphql::Error::new("Failed to load Git Sync file conflicts")
+            .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+        })?
         .into_iter()
         .map(crate::graphql::git_sync::map_file_conflict)
         .collect(),
@@ -3264,14 +3343,25 @@ impl WorkspaceType {
       return Ok(vec![]);
     };
     let store = myoxus_infrastructure::git_sync::SqlxGitSyncStore::new(pool);
-    let profile = match store.get_configured_profile_by_workspace(self.id).await {
-      Ok(Some(p)) => p,
-      _ => return Ok(vec![]),
+    let Some(profile) = store
+      .get_configured_profile_by_workspace(self.id)
+      .await
+      .map_err(|error| {
+        warn!(workspace_id = %self.id, error = %error, "failed to load Git Sync profile for bindings");
+        async_graphql::Error::new("Failed to load Git Sync bindings")
+          .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+      })?
+    else {
+      return Ok(vec![]);
     };
     let bindings = store
       .get_bindings_by_profile(profile.id)
       .await
-      .unwrap_or_default()
+      .map_err(|error| {
+        warn!(workspace_id = %self.id, profile_id = %profile.id, error = %error, "failed to load Git Sync bindings");
+        async_graphql::Error::new("Failed to load Git Sync bindings")
+          .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+      })?
       .into_iter()
       .map(crate::graphql::git_sync::map_binding)
       .collect();
@@ -3302,15 +3392,31 @@ impl WorkspaceType {
       return Ok(vec![]);
     };
     let store = myoxus_infrastructure::git_sync::SqlxGitSyncStore::new(pool);
-    let profile = match store.get_configured_profile_by_workspace(self.id).await {
-      Ok(Some(p)) => p,
-      _ => return Ok(vec![]),
+    let Some(profile) = store
+      .get_configured_profile_by_workspace(self.id)
+      .await
+      .map_err(|error| {
+        warn!(workspace_id = %self.id, error = %error, "failed to load Git Sync profile for file bindings");
+        async_graphql::Error::new("Failed to load Git Sync file bindings")
+          .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+      })?
+    else {
+      return Ok(vec![]);
     };
     Ok(
       store
         .get_file_bindings_by_profile_for_view(profile.id, include_tombstoned.unwrap_or(false))
         .await
-        .unwrap_or_default()
+        .map_err(|error| {
+          warn!(
+            workspace_id = %self.id,
+            profile_id = %profile.id,
+            error = %error,
+            "failed to load Git Sync file bindings"
+          );
+          async_graphql::Error::new("Failed to load Git Sync file bindings")
+            .extend_with(|_, extension| extension.set("code", "INTERNAL_SERVER_ERROR"))
+        })?
         .into_iter()
         .map(crate::graphql::git_sync::map_file_binding)
         .collect(),

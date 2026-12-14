@@ -9039,3 +9039,965 @@ async fn runner_quarantines_encrypted_docx_mime_denied_broken_attachment_and_upg
 
   helpers::cleanup_users(&pool, &[admin_id]).await;
 }
+
+// ─── GSH-06 Regression Tests 3, 4 & 5 ────────────────────────────────────────
+
+#[tokio::test]
+async fn runner_mixed_markdown_references_binary_bindings_and_null_external_id_converge() {
+  use futures_util::FutureExt;
+  use myoxus_domain::git_sync::GitSyncSourceFormat;
+
+  let _guard = helpers::GIT_SYNC_LOCK
+    .get_or_init(|| std::sync::Mutex::new(()))
+    .lock()
+    .unwrap_or_else(|e| e.into_inner());
+  let (_app, pool, auth_store, state) = helpers::setup_app_with_state().await;
+  cleanup_git_sync_policy(&pool).await;
+  upsert_app_config(&pool, "git_sync.enabled", json!(true)).await;
+  let (admin_id, _) = helpers::seed_admin(&pool, &auth_store).await;
+  let workspace_id = helpers::create_workspace(&pool, admin_id).await;
+
+  let outcome = std::panic::AssertUnwindSafe(async {
+    let app_config = AppConfig::load().expect("load app config");
+    let store = SqlxGitSyncStore::new(pool.clone());
+    let repo_dir = TempDir::new().expect("repo tempdir");
+    let repo = HarnessGitRepo::default();
+    let blob_storage = MemoryBlobStorage::default();
+    let locks = locking::new_locks();
+    let profile = create_test_profile(
+      &pool,
+      &store,
+      &app_config,
+      workspace_id,
+      admin_id,
+      &format!("https://example.test/myoxus/mixed-refs-binary-null-ext-{workspace_id}.git"),
+      None,
+    )
+    .await;
+    let runner_config = RunnerConfig {
+      overview_service: state.workspace_overview_service(),
+      repo_base_dir: repo_dir.path().join("repos"),
+      crypto_key: app_config.crypto.private_key.clone(),
+      min_free_disk_mb: 0,
+      max_mirror_storage_mb: 0,
+      mime_allowlist_admin: app_config.git_sync.mime_allowlist_admin.clone(),
+      mime_blocklist_admin: app_config.git_sync.mime_blocklist_admin.clone(),
+      mime_validation_mode: "strict".to_string(),
+      ..RunnerConfig::default()
+    };
+
+    // 1) Markdown docs with native block reference (triggers `needs_native_targets == true`).
+    let source_id = seed_myoxus_doc(&pool, workspace_id, admin_id, "Ref Source", "placeholder").await;
+    let target_id = seed_myoxus_doc(&pool, workspace_id, admin_id, "Ref Target", "# Ref Target\n\nBody.\n").await;
+    let unkeyed_id = seed_myoxus_doc(&pool, workspace_id, admin_id, "Unkeyed Note", "# Unkeyed Note\n\nNo ext id.\n").await;
+
+    let target_ext = "MixedRefTargetExt1";
+    sqlx::query("UPDATE docs SET external_id = $2 WHERE id = $1")
+      .bind(source_id)
+      .bind("MixedRefSourceExt1")
+      .execute(&pool)
+      .await
+      .expect("set source external_id");
+    sqlx::query("UPDATE docs SET external_id = $2 WHERE id = $1")
+      .bind(target_id)
+      .bind(target_ext)
+      .execute(&pool)
+      .await
+      .expect("set target external_id");
+
+    let mut target_builder = yjs::YjsDocumentBuilder::new("Ref Target");
+    let target_block_id = target_builder.push_paragraph_under(&[yjs::YjsTextSegment::plain("Anchored target block.")], None);
+    update_myoxus_payload(&pool, workspace_id, target_id, target_builder.encode()).await;
+
+    let mut source_builder = yjs::YjsDocumentBuilder::new("Ref Source");
+    let mut ref_seg = yjs::YjsTextSegment::plain(" ");
+    ref_seg.reference = Some(yjs::MarkdownDocumentReference {
+      page_id: target_ext.to_string(),
+      title: Some("Ref Target".to_string()),
+      description: None,
+      params: Some(json!({ "mode": "page", "blockIds": [target_block_id.clone()] })),
+    });
+    source_builder.push_paragraph(&[ref_seg]);
+    update_myoxus_payload(&pool, workspace_id, source_id, source_builder.encode()).await;
+
+    // 2) Seed a real `.docx` and a real `.pdf` in Git.
+    let docx_bytes = build_test_office_bytes(
+      &pool,
+      "Office Contract",
+      "Canonical Office body.",
+      myoxus_application::docx::OfficeExportFormat::Docx,
+    )
+    .await;
+    let pdf_bytes = build_searchable_test_pdf("MixedWorkspacePdf2026");
+    repo.set_remote_file("content/office-contract.docx", &docx_bytes);
+    repo.set_remote_file("content/spec.pdf", &pdf_bytes);
+
+    // Run 1: mixes Markdown references + external_id = NULL + .docx + .pdf without panic or asset duplication.
+    let run1_id = create_run(&store, &profile).await;
+    let run1 = run_sync_with_git_repo(&pool, &runner_config, &locks, &blob_storage, &repo, profile.id, run1_id)
+      .await
+      .expect("run 1 mixed workspace");
+    assert_eq!(run1["status"], "Completed");
+    assert_eq!(run1["docsCreated"], 5, "3 Myoxus md + 1 docx + 1 pdf");
+
+    let bindings = store.get_bindings_by_profile(profile.id).await.expect("doc bindings");
+    let docx_binding = bindings
+      .iter()
+      .find(|b| b.repo_path == "content/office-contract.docx" && !b.tombstone)
+      .expect("docx binding");
+    assert_eq!(docx_binding.source_format, GitSyncSourceFormat::Docx);
+    let pdf_binding = bindings
+      .iter()
+      .find(|b| b.repo_path == "content/spec.pdf" && !b.tombstone)
+      .expect("pdf binding");
+    assert_eq!(pdf_binding.source_format, GitSyncSourceFormat::BinaryDocument);
+    assert_eq!(pdf_binding.content_hash.as_deref(), Some(file_hash(&pdf_bytes).as_str()));
+    let docx_baseline_r1: String =
+      sqlx::query_scalar("SELECT baseline_content_hash FROM git_sync_document_bindings WHERE id = $1")
+        .bind(docx_binding.id)
+        .fetch_one(&pool)
+        .await
+        .expect("docx baseline r1");
+    let pdf_baseline_r1: String =
+      sqlx::query_scalar("SELECT baseline_content_hash FROM git_sync_document_bindings WHERE id = $1")
+        .bind(pdf_binding.id)
+        .fetch_one(&pool)
+        .await
+        .expect("pdf baseline r1");
+    let source_exported_r1 = repo
+      .remote_text("content/ref-source.md")
+      .expect("exported Ref Source markdown");
+    assert!(
+      source_exported_r1.contains("ref-target.md#"),
+      "block reference must resolve to target block fragment (proving needs_native_targets == true): {source_exported_r1}"
+    );
+    assert!(
+      bindings.iter().any(|b| b.doc_id == unkeyed_id && !b.tombstone),
+      "external_id = NULL document must still export cleanly"
+    );
+
+    // Zero assets/ duplication of the .pdf attachment blob.
+    let file_bindings = store
+      .get_file_bindings_by_profile(profile.id)
+      .await
+      .expect("file bindings");
+    assert!(
+      file_bindings.is_empty(),
+      "non-Markdown Attachment Page blobs must never be duplicated into assets/ file bindings: {file_bindings:?}"
+    );
+    let remote_paths: Vec<String> = repo.files.lock().expect("files").keys().cloned().collect();
+    assert!(
+      !remote_paths.iter().any(|p| p.contains("/assets/") && p.ends_with(".pdf")),
+      "PDF Attachment Page must not duplicate into assets/: {remote_paths:?}"
+    );
+
+    // Run 2 (unchanged): strictly 0 commits, 0 updates, 0 conflicts.
+    let commits_after_r1 = repo.commit_count();
+    let run2_id = create_run(&store, &profile).await;
+    let run2 = run_sync_with_git_repo(&pool, &runner_config, &locks, &blob_storage, &repo, profile.id, run2_id)
+      .await
+      .expect("run 2 convergence");
+    assert_eq!(run2["status"], "Completed");
+    assert_eq!(run2["docsCreated"], 0);
+    assert_eq!(run2["docsUpdated"], 0);
+    assert_eq!(run2["docsDeleted"], 0);
+    assert_eq!(run2["conflictsFound"], 0);
+    assert_eq!(
+      repo.commit_count(),
+      commits_after_r1,
+      "Run 2 must converge with 0 commits when mixed refs, binary bindings, and NULL external_id docs are unchanged"
+    );
+
+    // Run 3: edit ONLY the Markdown doc with references (re-triggers `needs_native_targets == true`
+    // while .docx and .pdf are unchanged) -> neither .docx nor .pdf hash or asset binding changes.
+    let mut source_v2 = yjs::YjsDocumentBuilder::new("Ref Source");
+    let mut ref_seg2 = yjs::YjsTextSegment::plain(" ");
+    ref_seg2.reference = Some(yjs::MarkdownDocumentReference {
+      page_id: target_ext.to_string(),
+      title: Some("Ref Target".to_string()),
+      description: None,
+      params: Some(json!({ "mode": "page", "blockIds": [target_block_id] })),
+    });
+    source_v2.push_paragraph(&[yjs::YjsTextSegment::plain("Updated link: "), ref_seg2]);
+    update_myoxus_payload(&pool, workspace_id, source_id, source_v2.encode()).await;
+
+    let run3_id = create_run(&store, &profile).await;
+    let run3 = run_sync_with_git_repo(&pool, &runner_config, &locks, &blob_storage, &repo, profile.id, run3_id)
+      .await
+      .expect("run 3 incremental ref edit");
+    assert_eq!(run3["status"], "Completed");
+    assert_eq!(run3["docsUpdated"], 1, "only Ref Source should update, never .docx or .pdf");
+    let docx_baseline_r3: String =
+      sqlx::query_scalar("SELECT baseline_content_hash FROM git_sync_document_bindings WHERE id = $1")
+        .bind(docx_binding.id)
+        .fetch_one(&pool)
+        .await
+        .expect("docx baseline r3");
+    let pdf_baseline_r3: String =
+      sqlx::query_scalar("SELECT baseline_content_hash FROM git_sync_document_bindings WHERE id = $1")
+        .bind(pdf_binding.id)
+        .fetch_one(&pool)
+        .await
+        .expect("pdf baseline r3");
+    assert_eq!(docx_baseline_r3, docx_baseline_r1, "docx baseline M_L hash must remain intact");
+    assert_eq!(pdf_baseline_r3, pdf_baseline_r1, "pdf baseline M_L hash must remain intact");
+    assert!(
+      store
+        .get_file_bindings_by_profile(profile.id)
+        .await
+        .expect("file bindings r3")
+        .is_empty(),
+      "incremental run with needs_native_targets must never duplicate binary blobs into assets/"
+    );
+    let commits_after_r3 = repo.commit_count();
+    let run4_id = create_run(&store, &profile).await;
+    let run4 = run_sync_with_git_repo(&pool, &runner_config, &locks, &blob_storage, &repo, profile.id, run4_id)
+      .await
+      .expect("run 4 post-edit convergence");
+    assert_eq!(run4["docsUpdated"], 0);
+    assert_eq!(repo.commit_count(), commits_after_r3);
+
+    // Explicitly verify `capture_myoxus_docs_with_effective_paths` handles a row absent
+    // from `external_ids` (legacy `external_id = NULL`) while `needs_native_targets == true`
+    // alongside non-Markdown `.docx`/`.pdf` docs without panicking or leaking binary blobs
+    // into `prepared.snapshots`.
+    let mut loaded_direct = loader::load_myoxus_docs(&pool, workspace_id)
+      .await
+      .expect("load docs for unkeyed capture check");
+    loaded_direct.reference_external_ids.remove(&unkeyed_id);
+    for doc in &mut loaded_direct.docs {
+      if doc.doc_id == source_id {
+        doc.planned_repo_path = Some("content/ref-source.md".to_string());
+      } else if doc.doc_id == target_id {
+        doc.planned_repo_path = Some("content/ref-target.md".to_string());
+      } else if doc.doc_id == unkeyed_id {
+        doc.planned_repo_path = Some("content/unkeyed-note.md".to_string());
+      } else if doc.doc_id == docx_binding.doc_id {
+        doc.planned_repo_path = Some("content/office-contract.docx".to_string());
+      } else if doc.doc_id == pdf_binding.doc_id {
+        doc.planned_repo_path = Some("content/spec.pdf".to_string());
+      }
+    }
+    let effective_paths: HashMap<Uuid, String> = loaded_direct
+      .docs
+      .iter()
+      .filter_map(|d| d.planned_repo_path.as_ref().map(|p| (d.doc_id, p.clone())))
+      .collect();
+    let md_projection_ids: std::collections::HashSet<Uuid> =
+      std::collections::HashSet::from([source_id, target_id, unkeyed_id]);
+    let non_md_ids: std::collections::HashSet<Uuid> =
+      std::collections::HashSet::from([docx_binding.doc_id, pdf_binding.doc_id]);
+    let direct_captured = loader::capture_myoxus_docs_with_effective_paths(
+      &pool,
+      loader::CaptureProjectionInput {
+        workspace_id,
+        server_origin: "https://myoxus.test",
+        docs: &loaded_direct.docs,
+        authorized_documents: &loaded_direct.reference_documents,
+        external_ids: &loaded_direct.reference_external_ids,
+        projection_doc_ids: &md_projection_ids,
+        non_markdown_doc_ids: &non_md_ids,
+        unchanged_git_only_moved_doc_ids: &std::collections::HashSet::new(),
+        effective_paths: &effective_paths,
+      },
+    )
+    .await
+    .expect("capture with unkeyed doc + needs_native_targets + non-markdown bindings");
+    assert!(
+      direct_captured
+        .capture
+        .snapshots
+        .contains_key(&unkeyed_id.to_string()),
+      "unkeyed doc must remain projectable via fallback UUID key"
+    );
+    for non_md_doc_id in [docx_binding.doc_id, pdf_binding.doc_id] {
+      let key = loaded_direct
+        .reference_external_ids
+        .get(&non_md_doc_id)
+        .cloned()
+        .unwrap_or_else(|| non_md_doc_id.to_string());
+      assert!(
+        !direct_captured.capture.snapshots.contains_key(&key),
+        "non-Markdown doc {non_md_doc_id} must be stripped from prepared.snapshots"
+      );
+    }
+    let (direct_failures, direct_failed_ids, _, _) = loader::project_myoxus_docs_with_effective_paths(
+      &mut loaded_direct.docs,
+      loader::ProjectDocsInput {
+        external_ids: &loaded_direct.reference_external_ids,
+        captured: direct_captured.capture,
+        selected: &direct_captured.selected,
+        parallel_threshold: 10,
+        asset_paths: &HashMap::new(),
+        effective_paths: &effective_paths,
+        baseline_paths: None,
+        git_only_moved_doc_ids: &std::collections::HashSet::new(),
+      },
+    )
+    .await
+    .expect("project unkeyed + ref docs");
+    assert_eq!((direct_failures, direct_failed_ids), (0, Vec::new()));
+    let unkeyed_md = loaded_direct
+      .docs
+      .iter()
+      .find(|d| d.doc_id == unkeyed_id)
+      .and_then(|d| d.markdown.as_deref())
+      .expect("projected markdown for unkeyed doc");
+    assert!(unkeyed_md.contains("No ext id."), "{unkeyed_md}");
+  })
+  .catch_unwind()
+  .await;
+
+  cleanup_git_sync_policy(&pool).await;
+  helpers::cleanup_users(&pool, &[admin_id]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}
+
+#[tokio::test]
+async fn runner_incremental_legacy_file_promotion_guard_and_pull_only_folder_casing() {
+  use futures_util::FutureExt;
+  use myoxus_domain::git_sync::{GitSyncSourceFormat, StandaloneFileMode};
+
+  let _guard = helpers::GIT_SYNC_LOCK
+    .get_or_init(|| std::sync::Mutex::new(()))
+    .lock()
+    .unwrap_or_else(|e| e.into_inner());
+  let (_app, pool, auth_store, state) = helpers::setup_app_with_state().await;
+  cleanup_git_sync_policy(&pool).await;
+  upsert_app_config(&pool, "git_sync.enabled", json!(true)).await;
+  let (admin_id, _) = helpers::seed_admin(&pool, &auth_store).await;
+  let workspace_id = helpers::create_workspace(&pool, admin_id).await;
+
+  let outcome = std::panic::AssertUnwindSafe(async {
+    let app_config = AppConfig::load().expect("load app config");
+    let store = SqlxGitSyncStore::new(pool.clone());
+    let repo_dir = TempDir::new().expect("repo tempdir");
+    let repo = HarnessGitRepo::default();
+    let blob_storage = MemoryBlobStorage::default();
+    let locks = locking::new_locks();
+    let mut profile = create_test_profile(
+      &pool,
+      &store,
+      &app_config,
+      workspace_id,
+      admin_id,
+      &format!("https://example.test/myoxus/legacy-guard-{workspace_id}.git"),
+      None,
+    )
+    .await;
+    // Start in GitToMyoxus + raw_files so Git `.md` files never contain Markdown links
+    // to `diagrams/*.png` — ensuring `worktree_scan.superseded_file_bindings` genuinely
+    // includes all 4 PNGs when we switch to `attachment_pages` for incremental Run 2.
+    sqlx::query(
+      "UPDATE git_sync_profiles
+       SET sync_direction = 'GitToMyoxus', standalone_file_mode = 'raw_files'
+       WHERE id = $1",
+    )
+    .bind(profile.id)
+    .execute(&pool)
+    .await
+    .expect("set GitToMyoxus raw_files mode");
+    profile.sync_direction = SyncDirection::GitToMyoxus;
+    profile.standalone_file_mode = Some(StandaloneFileMode::RawFiles);
+
+    let runner_config = RunnerConfig {
+      overview_service: state.workspace_overview_service(),
+      repo_base_dir: repo_dir.path().join("repos"),
+      crypto_key: app_config.crypto.private_key.clone(),
+      min_free_disk_mb: 0,
+      max_mirror_storage_mb: 0,
+      mime_allowlist_admin: app_config.git_sync.mime_allowlist_admin.clone(),
+      mime_blocklist_admin: app_config.git_sync.mime_blocklist_admin.clone(),
+      mime_validation_mode: "strict".to_string(),
+      ..RunnerConfig::default()
+    };
+
+    // Part A: 3 legacy non-assets/ PNG file bindings referenced ONLY on the Myoxus side
+    // (clean indexed, dirty=true, missing `document_blob_usage`), plus a 4th UNREFERENCED
+    // legacy PNG (`unreferenced.png`) that MUST promote to `BinaryDocument` — proving
+    // `superseded_file_bindings` actually fires in Run 2 and blocks only the 3 referenced ones.
+    let mut png_clean = PNG_BYTES.to_vec();
+    png_clean.extend_from_slice(b"CLEAN");
+    let mut png_dirty = PNG_BYTES.to_vec();
+    png_dirty.extend_from_slice(b"DIRTY");
+    let mut png_missing = PNG_BYTES.to_vec();
+    png_missing.extend_from_slice(b"MISSING");
+    let mut png_unreferenced = PNG_BYTES.to_vec();
+    png_unreferenced.extend_from_slice(b"UNREFERENCED");
+
+    let referenced_cases = [
+      (
+        "content/diagrams/clean.png",
+        "content/clean-ref.md",
+        "Clean Ref",
+        &png_clean,
+      ),
+      (
+        "content/diagrams/dirty.png",
+        "content/dirty-ref.md",
+        "Dirty Ref",
+        &png_dirty,
+      ),
+      (
+        "content/diagrams/missing.png",
+        "content/missing-ref.md",
+        "Missing Ref",
+        &png_missing,
+      ),
+    ];
+    let mut legacy_blob_keys = Vec::new();
+    let mut legacy_fb_ids = Vec::new();
+
+    for (png_path, md_path, title, bytes) in referenced_cases {
+      let hash = file_hash(bytes);
+      let blob_key = blob_key_for_content(profile.id, &hash);
+      blob_storage
+        .write_blob(BlobWriteRequest {
+          key: format!("{workspace_id}/{blob_key}"),
+          body: Bytes::from(bytes.clone()),
+          content_type: Some("image/png".to_string()),
+        })
+        .await
+        .expect("seed legacy blob");
+      sqlx::query(
+        "INSERT INTO blobs (workspace_id, key, mime, size, checksum, status, created_at)
+         VALUES ($1, $2, 'image/png', $3, $4, 'completed', now())",
+      )
+      .bind(workspace_id)
+      .bind(&blob_key)
+      .bind(bytes.len() as i64)
+      .bind(&hash)
+      .execute(&pool)
+      .await
+      .expect("register legacy blob");
+      let fb_id = seed_file_binding(&pool, &profile, &blob_key, png_path, bytes, false).await;
+      seed_file_baseline(&pool, &profile, &blob_key, bytes).await;
+      repo.set_remote_file(png_path, bytes);
+      repo.set_remote_file(
+        md_path,
+        format!("# {title}\n\nPlain Git markdown without image links.\n").as_bytes(),
+      );
+      legacy_blob_keys.push(blob_key);
+      legacy_fb_ids.push(fb_id);
+    }
+
+    // 4th unreferenced legacy PNG — must promote once switched to `attachment_pages`.
+    let unref_hash = file_hash(&png_unreferenced);
+    let unref_blob_key = blob_key_for_content(profile.id, &unref_hash);
+    blob_storage
+      .write_blob(BlobWriteRequest {
+        key: format!("{workspace_id}/{unref_blob_key}"),
+        body: Bytes::from(png_unreferenced.clone()),
+        content_type: Some("image/png".to_string()),
+      })
+      .await
+      .expect("seed unreferenced blob");
+    sqlx::query(
+      "INSERT INTO blobs (workspace_id, key, mime, size, checksum, status, created_at)
+       VALUES ($1, $2, 'image/png', $3, $4, 'completed', now())",
+    )
+    .bind(workspace_id)
+    .bind(&unref_blob_key)
+    .bind(png_unreferenced.len() as i64)
+    .bind(&unref_hash)
+    .execute(&pool)
+    .await
+    .expect("register unreferenced blob");
+    let unref_fb_id = seed_file_binding(
+      &pool,
+      &profile,
+      &unref_blob_key,
+      "content/diagrams/unreferenced.png",
+      &png_unreferenced,
+      false,
+    )
+    .await;
+    seed_file_baseline(&pool, &profile, &unref_blob_key, &png_unreferenced).await;
+    repo.set_remote_file("content/diagrams/unreferenced.png", &png_unreferenced);
+    repo.set_remote_file("content/trigger-doc.md", b"# Trigger Doc\n\nV1.\n");
+
+    // Run 1 (`GitToMyoxus`, `raw_files`): imports the 4 plain Git `.md` docs with baselines.
+    let run1_id = create_run(&store, &profile).await;
+    let run1 = Box::pin(run_sync_with_git_repo(
+      &pool,
+      &runner_config,
+      &locks,
+      &blob_storage,
+      &repo,
+      profile.id,
+      run1_id,
+    ))
+    .await
+    .expect("run 1 initial pull");
+    assert_eq!(run1["status"], "Completed");
+    assert_eq!(run1["docsCreated"], 4);
+
+    let bindings_r1 = store.get_bindings_by_profile(profile.id).await.expect("bindings r1");
+    let find_doc = |path: &str| {
+      bindings_r1
+        .iter()
+        .find(|b| b.repo_path == path && !b.tombstone)
+        .unwrap_or_else(|| panic!("binding for {path}"))
+        .doc_id
+    };
+    let ref_doc_ids = vec![
+      find_doc("content/clean-ref.md"),
+      find_doc("content/dirty-ref.md"),
+      find_doc("content/missing-ref.md"),
+    ];
+    let trigger_doc_id = find_doc("content/trigger-doc.md");
+
+    // Embed each legacy PNG blob key into its Myoxus Markdown document (Git `.md` stays plain!).
+    for ((_, _, title, _), (doc_id, blob_key)) in referenced_cases
+      .iter()
+      .zip(ref_doc_ids.iter().zip(legacy_blob_keys.iter()))
+    {
+      let mut builder = yjs::YjsDocumentBuilder::new(title);
+      builder.push_image(blob_key, "Diagram");
+      update_myoxus_payload(&pool, workspace_id, *doc_id, builder.encode()).await;
+    }
+
+    // Run 1b (`GitToMyoxus`, still `raw_files`): advances `last_sync` past the Myoxus image
+    // embeds so the 3 Markdown referrers are unchanged (`effective_updated_at <= last_sync`) on Run 2.
+    let run1b_id = create_run(&store, &profile).await;
+    let run1b = Box::pin(run_sync_with_git_repo(
+      &pool,
+      &runner_config,
+      &locks,
+      &blob_storage,
+      &repo,
+      profile.id,
+      run1b_id,
+    ))
+    .await
+    .expect("run 1b watermark advance");
+    assert_eq!(run1b["status"], "Completed");
+
+    // Switch to `attachment_pages` and edit ONLY `trigger_doc_id` on Myoxus, then seed fresh
+    // `document_graph_index_state` rows so Run 2 projects ONLY `trigger_doc_id` (`== 1`), leaving
+    // all 3 Markdown referrers unprojected while all 4 PNGs enter `superseded_file_bindings`.
+    sqlx::query("UPDATE git_sync_profiles SET standalone_file_mode = 'attachment_pages' WHERE id = $1")
+      .bind(profile.id)
+      .execute(&pool)
+      .await
+      .expect("switch to attachment_pages");
+    profile.standalone_file_mode = Some(StandaloneFileMode::AttachmentPages);
+
+    update_myoxus_doc(&pool, workspace_id, trigger_doc_id, "Trigger Doc", "# Trigger\n\nV2.\n").await;
+
+    let graph_inventory = loader::load_myoxus_docs(&pool, workspace_id)
+      .await
+      .expect("load graph freshness inventory");
+    for doc_id in ref_doc_ids.iter().copied().chain(std::iter::once(trigger_doc_id)) {
+      let updated_at = graph_inventory.effective_updated_at[&doc_id];
+      sqlx::query(
+        "INSERT INTO document_graph_index_state
+           (workspace_id, doc_id, source_updated_at, indexed_at, stale_state, occurrence_count)
+         VALUES ($1, $2, $3, now(), 'current', 0)
+         ON CONFLICT (workspace_id, doc_id) DO UPDATE
+           SET source_updated_at = EXCLUDED.source_updated_at,
+               indexed_at = EXCLUDED.indexed_at,
+               stale_state = 'current',
+               occurrence_count = 0",
+      )
+      .bind(workspace_id)
+      .bind(doc_id)
+      .bind(updated_at)
+      .execute(&pool)
+      .await
+      .expect("seed fresh document_graph_index_state");
+    }
+
+    // Prepare exact `document_blob_usage` states before incremental Run 2:
+    // - doc 0 (clean): indexed, dirty = false, keys = ["<workspace_id>/<blob_key>"]
+    // - doc 1 (dirty): dirty = true, keys = [] (must fall back to bounded Yjs scan)
+    // - doc 2 (missing): row deleted completely (must fall back to bounded Yjs scan)
+    sqlx::query(
+      "INSERT INTO document_blob_usage (workspace_id, doc_id, keys, dirty, available_at)
+       VALUES ($1, $2, $3, false, now())
+       ON CONFLICT (workspace_id, doc_id) DO UPDATE SET keys = EXCLUDED.keys, dirty = false, available_at = now()",
+    )
+    .bind(workspace_id)
+    .bind(ref_doc_ids[0])
+    .bind(&vec![format!("{workspace_id}/{}", legacy_blob_keys[0])])
+    .execute(&pool)
+    .await
+    .expect("seed clean document_blob_usage");
+
+    sqlx::query(
+      "INSERT INTO document_blob_usage (workspace_id, doc_id, keys, dirty, available_at)
+       VALUES ($1, $2, $3, true, now())
+       ON CONFLICT (workspace_id, doc_id) DO UPDATE SET keys = EXCLUDED.keys, dirty = true, available_at = now()",
+    )
+    .bind(workspace_id)
+    .bind(ref_doc_ids[1])
+    .bind(&Vec::<String>::new())
+    .execute(&pool)
+    .await
+    .expect("seed dirty document_blob_usage");
+
+    sqlx::query("DELETE FROM document_blob_usage WHERE workspace_id = $1 AND doc_id = $2")
+      .bind(workspace_id)
+      .bind(ref_doc_ids[2])
+      .execute(&pool)
+      .await
+      .expect("delete document_blob_usage row");
+
+    let run2_id = create_run(&store, &profile).await;
+    let run2 = Box::pin(run_sync_with_git_repo(
+      &pool,
+      &runner_config,
+      &locks,
+      &blob_storage,
+      &repo,
+      profile.id,
+      run2_id,
+    ))
+    .await
+    .expect("run 2 incremental legacy guard");
+    assert_eq!(run2["status"], "Completed");
+    assert_eq!(
+      run2["documentGraphDependenciesUsed"], true,
+      "Run 2 must use fresh document graph dependencies so the 3 referrers remain unprojected"
+    );
+    assert_eq!(
+      run2["projectedDocumentPayloads"], 1,
+      "Run 2 must project only Trigger Doc (proving unprojected referrers hit document_blob_usage + Yjs fallback)"
+    );
+
+    // Causal proof: `unreferenced.png` DID promote via `superseded_file_bindings`, while all 3
+    // referenced legacy PNGs (`clean`, `dirty`, `missing`) stayed blocked!
+    let unref_tombstoned: bool = sqlx::query_scalar("SELECT tombstoned FROM git_sync_file_bindings WHERE id = $1")
+      .bind(unref_fb_id)
+      .fetch_one(&pool)
+      .await
+      .expect("check unreferenced legacy binding promoted");
+    assert!(
+      unref_tombstoned,
+      "unreferenced legacy PNG must promote (proving superseded_file_bindings fired in Run 2)"
+    );
+    for (idx, fb_id) in legacy_fb_ids.iter().enumerate() {
+      let tombstoned: bool = sqlx::query_scalar("SELECT tombstoned FROM git_sync_file_bindings WHERE id = $1")
+        .bind(*fb_id)
+        .fetch_one(&pool)
+        .await
+        .expect("check legacy binding r2");
+      assert!(
+        !tombstoned,
+        "legacy referenced file binding #{idx} must stay blocked from promotion during incremental sync"
+      );
+    }
+    let doc_bindings = store.get_bindings_by_profile(profile.id).await.expect("doc bindings");
+    let promoted_paths: Vec<&str> = doc_bindings
+      .iter()
+      .filter(|b| b.source_format == GitSyncSourceFormat::BinaryDocument && !b.tombstone)
+      .map(|b| b.repo_path.as_str())
+      .collect();
+    assert_eq!(
+      promoted_paths,
+      vec!["content/diagrams/unreferenced.png"],
+      "ONLY unreferenced.png may promote to BinaryDocument; referenced legacy PNGs must stay blocked"
+    );
+
+    // Part B: GitToMyoxus pull-only multi-cycle mixed-case folder convergence with renamed leaf folder.
+    let pull_ws = helpers::create_workspace(&pool, admin_id).await;
+    let pull_repo = HarnessGitRepo::default();
+    let mut pull_profile = create_test_profile(
+      &pool,
+      &store,
+      &app_config,
+      pull_ws,
+      admin_id,
+      &format!("https://example.test/myoxus/pull-only-casing-{pull_ws}.git"),
+      None,
+    )
+    .await;
+    sqlx::query("UPDATE git_sync_profiles SET sync_direction = 'GitToMyoxus' WHERE id = $1")
+      .bind(pull_profile.id)
+      .execute(&pool)
+      .await
+      .expect("set GitToMyoxus");
+    pull_profile.sync_direction = SyncDirection::GitToMyoxus;
+
+    pull_repo.set_remote_file(
+      "content/Engineering/Platform/RunBooks/alpha.md",
+      b"# Alpha\n\nAlpha runbook.\n",
+    );
+    pull_repo.set_remote_file(
+      "content/Engineering/Platform/RunBooks/beta.md",
+      b"# Beta\n\nBeta runbook.\n",
+    );
+
+    // Pull cycle 1: initial import creates Engineering -> Platform -> RunBooks.
+    let p1_id = create_run(&store, &pull_profile).await;
+    let p1 = run_sync_with_git_repo(
+      &pool,
+      &runner_config,
+      &locks,
+      &blob_storage,
+      &pull_repo,
+      pull_profile.id,
+      p1_id,
+    )
+    .await
+    .expect("pull cycle 1");
+    assert_eq!(p1["status"], "Completed");
+    assert_eq!(p1["docsCreated"], 2);
+    assert_eq!(p1["conflictsFound"], 0);
+
+    // Pull cycle 2 (unchanged): converges cleanly with 0 updates / 0 conflicts.
+    let p2_id = create_run(&store, &pull_profile).await;
+    let p2 = run_sync_with_git_repo(
+      &pool,
+      &runner_config,
+      &locks,
+      &blob_storage,
+      &pull_repo,
+      pull_profile.id,
+      p2_id,
+    )
+    .await
+    .expect("pull cycle 2 unchanged");
+    assert_eq!(p2["docsCreated"], 0);
+    assert_eq!(p2["docsUpdated"], 0);
+    assert_eq!(p2["conflictsFound"], 0);
+
+    // Rename leaf folder in Git: RunBooks -> PlayBooks while keeping Engineering/Platform.
+    let alpha_bytes = pull_repo
+      .files
+      .lock()
+      .expect("files")
+      .remove("content/Engineering/Platform/RunBooks/alpha.md")
+      .expect("alpha bytes");
+    let beta_bytes = pull_repo
+      .files
+      .lock()
+      .expect("files")
+      .remove("content/Engineering/Platform/RunBooks/beta.md")
+      .expect("beta bytes");
+    pull_repo.set_remote_file("content/Engineering/Platform/PlayBooks/alpha.md", &alpha_bytes);
+    pull_repo.set_remote_file("content/Engineering/Platform/PlayBooks/beta.md", &beta_bytes);
+
+    let p3_id = create_run(&store, &pull_profile).await;
+    let p3 = run_sync_with_git_repo(
+      &pool,
+      &runner_config,
+      &locks,
+      &blob_storage,
+      &pull_repo,
+      pull_profile.id,
+      p3_id,
+    )
+    .await
+    .expect("pull cycle 3 leaf folder rename");
+    assert_eq!(p3["status"], "Completed");
+    assert_eq!(p3["conflictsFound"], 0);
+
+    let organizer = OrganizerService::new(DocService::new(Arc::new(SqlxDocStore::new(pool.clone()))));
+    let snap = organizer.snapshot(pull_ws).await.expect("pull organizer snapshot");
+    let eng = snap
+      .roots
+      .iter()
+      .find(|n| n.row.is_folder() && n.row.data == "Engineering")
+      .expect("Engineering root folder preserved");
+    let plat = eng
+      .children
+      .iter()
+      .find(|n| n.row.is_folder() && n.row.data == "Platform")
+      .expect("Platform ancestor folder preserved");
+    let playbooks = plat
+      .children
+      .iter()
+      .find(|n| n.row.is_folder() && n.row.data == "PlayBooks")
+      .expect("PlayBooks renamed leaf folder created");
+    assert_eq!(playbooks.children.len(), 2, "both docs moved into PlayBooks");
+
+    // Pull cycle 4 (unchanged after leaf rename): strictly 0 updates / 0 conflicts.
+    let p4_id = create_run(&store, &pull_profile).await;
+    let p4 = run_sync_with_git_repo(
+      &pool,
+      &runner_config,
+      &locks,
+      &blob_storage,
+      &pull_repo,
+      pull_profile.id,
+      p4_id,
+    )
+    .await
+    .expect("pull cycle 4 steady state");
+    assert_eq!(p4["docsCreated"], 0);
+    assert_eq!(p4["docsUpdated"], 0);
+    assert_eq!(p4["docsDeleted"], 0);
+    assert_eq!(p4["conflictsFound"], 0);
+  })
+  .catch_unwind()
+  .await;
+
+  cleanup_git_sync_policy(&pool).await;
+  helpers::cleanup_users(&pool, &[admin_id]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}
+
+#[tokio::test]
+async fn runner_non_utf8_md_quarantine_root_path_dot_rejection_and_symlink_redaction() {
+  use futures_util::FutureExt;
+  use myoxus_domain::git_sync::GitSyncFileDiagnosticKind;
+
+  let _guard = helpers::GIT_SYNC_LOCK
+    .get_or_init(|| std::sync::Mutex::new(()))
+    .lock()
+    .unwrap_or_else(|e| e.into_inner());
+  let (app, pool, auth_store, state) = helpers::setup_app_with_state().await;
+  cleanup_git_sync_policy(&pool).await;
+  upsert_app_config(&pool, "git_sync.enabled", json!(true)).await;
+  let (admin_id, session_id) = helpers::seed_admin(&pool, &auth_store).await;
+  let workspace_id = helpers::create_workspace(&pool, admin_id).await;
+
+  let outcome = std::panic::AssertUnwindSafe(async {
+    let app_config = AppConfig::load().expect("load app config");
+    let store = SqlxGitSyncStore::new(pool.clone());
+    let repo_dir = TempDir::new().expect("repo tempdir");
+    let repo = HarnessGitRepo::default();
+    let blob_storage = MemoryBlobStorage::default();
+    let locks = locking::new_locks();
+    let profile = create_test_profile(
+      &pool,
+      &store,
+      &app_config,
+      workspace_id,
+      admin_id,
+      &format!("https://example.test/myoxus/utf8-quarantine-{workspace_id}.git"),
+      None,
+    )
+    .await;
+    let runner_config = RunnerConfig {
+      overview_service: state.workspace_overview_service(),
+      repo_base_dir: repo_dir.path().join("repos"),
+      crypto_key: app_config.crypto.private_key.clone(),
+      min_free_disk_mb: 0,
+      max_mirror_storage_mb: 0,
+      mime_allowlist_admin: app_config.git_sync.mime_allowlist_admin.clone(),
+      mime_blocklist_admin: app_config.git_sync.mime_blocklist_admin.clone(),
+      mime_validation_mode: "strict".to_string(),
+      ..RunnerConfig::default()
+    };
+
+    // Part A: Non-UTF-8 `.md` file quarantines per file while sibling `.md` still syncs cleanly.
+    repo.set_remote_file("content/corrupt.md", b"\xff\xfe\x00not-utf8-markdown");
+    repo.set_remote_file("content/healthy.md", b"# Healthy\n\nValid UTF-8 sibling.\n");
+
+    let run_id = create_run(&store, &profile).await;
+    let run_result = Box::pin(run_sync_with_git_repo(
+      &pool,
+      &runner_config,
+      &locks,
+      &blob_storage,
+      &repo,
+      profile.id,
+      run_id,
+    ))
+    .await
+    .expect("non-UTF-8 .md must quarantine per file without aborting run");
+    assert_eq!(run_result["status"], "Completed");
+    assert_eq!(run_result["docsCreated"], 1, "healthy.md must sync cleanly");
+
+    let stored_run = store.get_run(run_id).await.expect("stored run");
+    assert!(
+      stored_run.files_denied >= 1,
+      "quarantined non-UTF-8 .md must increment files_denied"
+    );
+    let bad_diag = stored_run
+      .file_diagnostics
+      .iter()
+      .find(|d| d.repo_path == "content/corrupt.md" && d.kind == GitSyncFileDiagnosticKind::ConversionFailed)
+      .expect("ConversionFailed diagnostic for non-UTF-8 .md");
+    let repo_dir_str = repo_dir.path().display().to_string();
+    assert!(
+      !bad_diag.message.contains(&repo_dir_str),
+      "diagnostic must never leak host filesystem paths: {}",
+      bad_diag.message
+    );
+    let bindings = store.get_bindings_by_profile(profile.id).await.expect("bindings");
+    assert!(bindings.iter().any(|b| b.repo_path == "content/healthy.md" && !b.tombstone));
+    assert!(!bindings.iter().any(|b| b.repo_path == "content/corrupt.md"));
+
+    // Part B: root_path "." and "./content" are rejected by GraphQL mutation (which routes through
+    // both normalize_root_path and GitSyncLifecycleService::validate_root_path).
+    for invalid_root in [".", "./content"] {
+      let resp = Box::pin(helpers::gql(
+        &app,
+        session_id,
+        json!({
+          "query": "mutation($workspaceId: String!, $input: GitSyncProfileInput!) { createGitSyncProfile(workspaceId: $workspaceId, input: $input) { id } }",
+          "variables": {
+            "workspaceId": workspace_id.to_string(),
+            "input": {
+              "repoUrl": "https://example.test/myoxus/dot-root.git",
+              "branch": "main",
+              "rootPath": invalid_root,
+              "syncDirection": "Bidirectional",
+              "triggerMode": "Manual",
+              "authMethod": "HttpsToken",
+              "token": "test-token"
+            }
+          }
+        }),
+      ))
+      .await;
+      let err_msg = resp["errors"][0]["message"].as_str().unwrap_or("");
+      assert!(
+        err_msg.contains("rootPath must not contain empty, '.', or '..' path segments"),
+        "GraphQL createGitSyncProfile must reject rootPath `{invalid_root}` via normalize_root_path, got: {resp}"
+      );
+    }
+
+    // Part C: repo::check_for_symlinks rejects both subtree symlinks and intermediate root_path symlinks
+    // without leaking any host filesystem path.
+    #[cfg(unix)]
+    {
+      let outside = TempDir::new().expect("outside tempdir");
+      let secret_file = outside.path().join("secret.md");
+      std::fs::write(&secret_file, "# Secret").expect("write secret");
+      let outside_str = outside.path().display().to_string();
+
+      // Subtree symlink
+      let mirror1 = TempDir::new().expect("mirror1 tempdir");
+      let mirror1_str = mirror1.path().display().to_string();
+      std::fs::create_dir_all(mirror1.path().join("content/sub")).expect("mkdir sub");
+      std::os::unix::fs::symlink(&secret_file, mirror1.path().join("content/sub/escape.md"))
+        .expect("create subtree symlink");
+      let err1 = myoxus_api::git_sync_engine::repo::check_for_symlinks(mirror1.path(), "content/", profile.id)
+        .await
+        .expect_err("subtree symlink must be rejected")
+        .to_string();
+      assert!(err1.contains("content/sub/escape.md"), "expected repo-relative path: {err1}");
+      assert!(!err1.contains(&mirror1_str), "host mirror path leaked: {err1}");
+      assert!(!err1.contains(&outside_str), "host target path leaked: {err1}");
+
+      // Intermediate root_path component symlink
+      let mirror2 = TempDir::new().expect("mirror2 tempdir");
+      let mirror2_str = mirror2.path().display().to_string();
+      std::os::unix::fs::symlink(outside.path(), mirror2.path().join("content"))
+        .expect("create intermediate root_path symlink");
+      let err2 = myoxus_api::git_sync_engine::repo::check_for_symlinks(mirror2.path(), "content/nested/", profile.id)
+        .await
+        .expect_err("intermediate root_path symlink must be rejected")
+        .to_string();
+      assert!(err2.contains("content"), "expected repo-relative component: {err2}");
+      assert!(!err2.contains(&mirror2_str), "host mirror path leaked: {err2}");
+      assert!(!err2.contains(&outside_str), "host target path leaked: {err2}");
+    }
+  })
+  .catch_unwind()
+  .await;
+
+  cleanup_git_sync_policy(&pool).await;
+  helpers::cleanup_users(&pool, &[admin_id]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}

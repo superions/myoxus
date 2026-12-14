@@ -189,6 +189,7 @@ pub(super) fn default_git_mime_allowlist_admin() -> Vec<String> {
     "image/png".to_string(),
     "image/jpeg".to_string(),
     "image/webp".to_string(),
+    "image/gif".to_string(),
     "image/svg+xml".to_string(),
     "application/pdf".to_string(),
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document".to_string(),
@@ -218,6 +219,12 @@ pub(super) fn default_git_mime_allowlist_admin() -> Vec<String> {
     "audio/mp4".to_string(),
     "audio/flac".to_string(),
     "audio/webm".to_string(),
+    "audio/aac".to_string(),
+    "audio/opus".to_string(),
+    "video/mp4".to_string(),
+    "video/webm".to_string(),
+    "video/quicktime".to_string(),
+    "video/ogg".to_string(),
   ]
 }
 

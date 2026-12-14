@@ -2331,6 +2331,62 @@ async fn workbook_history_obeys_live_access_and_copies_only_the_selected_package
   helpers::cleanup_users(&pool, &[user, reader_id]).await;
 }
 
+async fn update_calc_link(
+  service: &DocService,
+  pool: &PgPool,
+  page: &myoxus_application::permission::DocResource,
+  link: &myoxus_application::xlsx::CalcLink,
+  remove: bool,
+) {
+  let bytes = service
+    .load_full_doc_consistent(page.workspace_id, page.doc_id)
+    .await
+    .unwrap();
+  let payload = {
+    let doc = yrs::Doc::new();
+    let blocks = doc.get_or_insert_map("blocks");
+    doc
+      .transact_mut()
+      .apply_update(Update::decode_v1(&bytes).unwrap())
+      .unwrap();
+    let mut tx = doc.transact_mut();
+    let note = blocks
+      .iter(&tx)
+      .find_map(|(_, node)| {
+        let yrs::Out::YMap(b) = node else { return None };
+        let flavour = b.get(&tx, "sys:flavour")?.to_string(&tx);
+        (yjs::resolve_flavour(&flavour) == "myoxus:note").then_some(b)
+      })
+      .unwrap();
+    let yrs::Out::YArray(children) = note.get(&tx, "sys:children").unwrap() else {
+      panic!("note children")
+    };
+    if remove {
+      let i = children
+        .iter(&tx)
+        .position(|v| v.to_string(&tx) == link.block_id)
+        .unwrap();
+      children.remove(&mut tx, i as u32);
+    } else {
+      let block = blocks.insert(&mut tx, link.block_id.as_str(), yrs::MapPrelim::default());
+      block.insert(&mut tx, "sys:id", link.block_id.as_str());
+      block.insert(&mut tx, "sys:flavour", "myoxus:calc-table");
+      block.insert(&mut tx, "sys:children", yrs::ArrayPrelim::default());
+      block.insert(&mut tx, "prop:workbookId", link.workbook_id.as_str());
+      block.insert(&mut tx, "prop:anchorId", link.anchor_id.to_string());
+      children.push_back(&mut tx, link.block_id.as_str());
+    }
+    tx.encode_update_v1()
+  };
+  let key = service
+    .get_doc_metadata(page.doc_id)
+    .await
+    .unwrap()
+    .unwrap()
+    .external_id;
+  push_registration_update(pool, page.workspace_id, page.user_id, &key, payload).await;
+}
+
 #[tokio::test]
 async fn workbook_paste_commits_once_with_its_signal_and_undo_pin() {
   use myoxus_application::{
@@ -2439,6 +2495,58 @@ async fn workbook_paste_commits_once_with_its_signal_and_undo_pin() {
   assert!(
     matches!(books.execute(&owner,noop).await.unwrap(),WorkbookOutcome::Committed(c) if c.revision_id==head && !c.changed)
   );
+  assert_eq!(counts().await.unwrap(), (2, 1, 2, 1));
+  // A Page link to A1 must not undo the prior A1:B1 paste. Detaching
+  // the block leaves its CRDT record behind but invalidates a pending read.
+  let page = service.create_page(ws, user, Some("Summary".into())).await.unwrap();
+  let host = DocResource {
+    doc_id: page.id,
+    ..owner
+  };
+  let area = CellRange {
+    sheet_id,
+    row: 0,
+    column: 0,
+    rows: 1,
+    columns: 1,
+  };
+  let selection = myoxus_application::xlsx::CalcRange {
+    area,
+    kind: Default::default(),
+  };
+  let anchor_id = books.bind_calc_range(&host, doc, head, selection).await.unwrap();
+  let link = myoxus_application::xlsx::CalcLink {
+    block_id: "summary".into(),
+    workbook_id: service.get_doc_metadata(doc).await.unwrap().unwrap().external_id,
+    anchor_id,
+  };
+  update_calc_link(&service, &pool, &host, &link, false).await;
+  let table = || books.calc_table(&host, link.clone());
+  let pending = table().await.unwrap();
+  let view = ViewRevision {
+    revision_id: head,
+    history_id: None,
+    language: Default::default(),
+  };
+  let tile = pending.tile(view, area).await.unwrap();
+  assert!(matches!(tile.cells[0].value,CellValue::Number(n) if n==21.));
+  assert!(pending.tile(view, CellRange { columns: 2, ..area }).await.is_err());
+  assert!(
+    table()
+      .await
+      .unwrap()
+      .execute(WorkbookRequest {
+        operation_id: Uuid::new_v4(),
+        base_revision: head,
+        command: WorkbookMutation::Undo,
+        accept_excel_calculation: false
+      })
+      .await
+      .is_err()
+  );
+  update_calc_link(&service, &pool, &host, &link, true).await;
+  assert!(pending.tile(view, area).await.is_err());
+  assert!(table().await.is_err());
   assert_eq!(counts().await.unwrap(), (2, 1, 2, 1));
   let undo = WorkbookRequest {
     operation_id: Uuid::new_v4(),

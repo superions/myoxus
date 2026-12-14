@@ -59,7 +59,7 @@ export function SettingsDefinitionList({
       data-testid={dataTestId}
       style={{
         display: "grid",
-        gridTemplateColumns: "max-content minmax(0, 1fr)",
+        gridTemplateColumns: "fit-content(40%) minmax(0, 1fr)",
         columnGap:
           "calc(var(--mantine-spacing-2xs) + var(--mantine-spacing-xs))",
         rowGap: "var(--mantine-spacing-xs)",
@@ -92,6 +92,8 @@ export function SettingsDefinitionItem({
       <Text
         component="dt"
         c="myoxus-text-secondary"
+        miw={0}
+        style={{ overflowWrap: "break-word" }}
         data-myoxus-ui-role="settings-definition-label"
       >
         {label}

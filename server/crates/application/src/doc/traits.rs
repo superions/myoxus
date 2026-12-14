@@ -438,6 +438,15 @@ pub trait DocSnapshotStore: Send + Sync {
 /// Port for appending and reading Yjs binary update log entries.
 #[async_trait]
 pub trait DocUpdateStore: Send + Sync {
+  async fn bind_calc_range(
+    &self,
+    _page: &crate::permission::DocResource,
+    _source: Uuid,
+    _revision: Uuid,
+    _range: crate::xlsx::CalcRange,
+  ) -> AuthResult<Uuid> {
+    Err(AuthError::Storage("workbook links unavailable".into()))
+  }
   async fn commit_workbook(
     &self,
     _source: &crate::permission::DocResource,
@@ -591,10 +600,25 @@ pub trait DocUpdateStore: Send + Sync {
 /// Port for a consistent, bounded snapshot plus update-tail read.
 #[async_trait]
 pub trait DocLoadStore: Send + Sync {
+  /// Candidate metadata for the authenticated workbook picker. Callers must
+  /// filter through the ordinary workspace document ACL before delivery.
+  async fn workbook_candidates(&self, _workspace: Uuid) -> AuthResult<Vec<Doc>> {
+    Err(AuthError::Storage("workbook discovery unavailable".into()))
+  }
+  async fn calc_binding(
+    &self,
+    _source: &crate::permission::DocResource,
+    _page: Uuid,
+    _sequence: i64,
+    _link: &crate::xlsx::CalcLink,
+  ) -> AuthResult<crate::xlsx::CalcBinding> {
+    Err(AuthError::Storage("workbook links unavailable".into()))
+  }
   async fn workbook_history_actions(
     &self,
     _source: &crate::permission::DocResource,
     _head: Uuid,
+    _bounds: Option<myoxus_domain::workbook::CellRange>,
   ) -> AuthResult<(bool, bool)> {
     Ok((false, false))
   }

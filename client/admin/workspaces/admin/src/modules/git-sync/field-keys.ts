@@ -36,6 +36,7 @@ export const OPERATIONS_FIELD_KEYS: readonly string[] = [
   "network_timeout_secs",
   "local_timeout_secs",
   "lock_ttl_seconds",
+  "retention_days",
   "clone_depth",
   "push_max_retries",
   "commit_author_name",

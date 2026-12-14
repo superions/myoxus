@@ -298,4 +298,26 @@ describe("ProfilesTab", () => {
     );
     expect(mutationMock).not.toHaveBeenCalled();
   });
+
+  test("renders Completed last sync status as green localized success", () => {
+    mockQueryData = {
+      admin: {
+        adminWorkspaces: [
+          makeWorkspace({
+            id: "ws-completed",
+            name: "Synced Workspace",
+            gitSyncEnabled: true,
+            gitSyncLastStatus: "Completed",
+          }),
+        ],
+      },
+    };
+    renderWithProvider(<ProfilesTab />);
+    const successLabel = screen.getByText("Success");
+    expect(successLabel).toBeInstanceOf(HTMLElement);
+    expect(screen.queryByText("Completed")).toBeNull();
+    expect(
+      successLabel.closest('[data-myoxus-ui-role="status-dot:success"]'),
+    ).toBeInstanceOf(HTMLElement);
+  });
 });

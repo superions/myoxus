@@ -7867,6 +7867,28 @@ A validation error/warning from bundle import.
 | `pattern`<br>`String`! |  |
 | `width`<br>`Int`! |  |
 
+## WorkbookCalcRange
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `column`<br>`Int`! |  |
+| `columns`<br>`Int`! |  |
+| `name`<br>`String` |  |
+| `row`<br>`Int`! |  |
+| `rows`<br>`Int`! |  |
+| `scope`<br>`String` |  |
+| `sheetId`<br>`String`! |  |
+| `tableId`<br>`Int` |  |
+
+## WorkbookCalcTable
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `selection`<br>[WorkbookCalcRange](./objects.md#workbookcalcrange)! |  |
+| `title`<br>`String`! |  |
+
 ## WorkbookCell
 
 <!-- prettier-ignore -->
@@ -7902,10 +7924,19 @@ A validation error/warning from bundle import.
 | `horizontal`<br>[WorkbookHorizontal](./enums.md#workbookhorizontal)! |  |
 | `id`<br>`Int`! |  |
 | `italic`<br>`Boolean`! |  |
+| `preset`<br>[WorkbookNumberPreset](./enums.md#workbooknumberpreset) |  |
 | `strike`<br>`Boolean`! |  |
 | `underline`<br>`Boolean`! |  |
 | `vertical`<br>[WorkbookVertical](./enums.md#workbookvertical)! |  |
 | `wrap`<br>`Boolean`! |  |
+
+## WorkbookChoice
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `id`<br>`String`! |  |
+| `title`<br>`String`! |  |
 
 ## WorkbookClipboardCell
 
@@ -7977,6 +8008,7 @@ A validation error/warning from bundle import.
 | Field and return type | Arguments and description |
 | --- | --- |
 | `actions`<br>\[[WorkbookAction](./enums.md#workbookaction)!\]! |  |
+| `calcTable`<br>[WorkbookCalcTable](./objects.md#workbookcalctable) |  |
 | `calculation`<br>[WorkbookCalculation](./enums.md#workbookcalculation)! |  |
 | `headId`<br>`String`! |  |
 | `language`<br>[WorkbookLanguage](./objects.md#workbooklanguage)! | `locale`: `String`! |
@@ -8036,6 +8068,7 @@ A validation error/warning from bundle import.
 | `defaultColumnWidth`<br>`Float`! |  |
 | `defaultRowHeight`<br>`Float`! |  |
 | `findings`<br>\[[WorkbookFinding](./objects.md#workbookfinding)!\]! |  |
+| `formatCells`<br>`Boolean`! |  |
 | `frozenColumns`<br>`Int`! |  |
 | `frozenRows`<br>`Int`! |  |
 | `gridlines`<br>`Boolean`! |  |
@@ -8363,8 +8396,9 @@ Cloud page metadata: author and timestamp information.
 | `summary`<br>`String` |  |
 | `title`<br>`String` |  |
 | `updatedAt`<br>[DateTime](./scalars.md#datetime) |  |
-| `workbook`<br>[WorkbookInfo](./objects.md#workbookinfo)! | `historyId`: `String`<br><br>Workbook metadata only. Omit historyId for the active revision. |
+| `workbook`<br>[WorkbookInfo](./objects.md#workbookinfo)! | `calcTable`: [CalcLinkInput](./inputs.md#calclinkinput)<br>`historyId`: `String`<br><br>Workbook metadata only. Omit historyId for the active revision. |
 | `workbookAssistance`<br>[WorkbookAssistance](./objects.md#workbookassistance)! | `caret`: `Int`!<br>`position`: [WorkbookPositionInput](./inputs.md#workbookpositioninput)!<br>`sumRows`: `Int`<br>`text`: `String`!<br><br>Lex an unfinished draft or propose a total below a numeric selection. |
+| `workbookCalcRanges`<br>\[[WorkbookCalcRange](./objects.md#workbookcalcrange)!\]! | `revisionId`: `String`!<br><br>Human-readable names and tables projected from one source revision. |
 | `workbookClipboard`<br>\[[WorkbookClipboardCell](./objects.md#workbookclipboardcell)!\]! | `columns`: `Int`!<br>`position`: [WorkbookPositionInput](./inputs.md#workbookpositioninput)!<br>`rows`: `Int`!<br><br>One revision-bound copy snapshot, in row-major order. |
 | `workbookFormula`<br>[WorkbookFormula](./objects.md#workbookformula)! | `position`: [WorkbookPositionInput](./inputs.md#workbookpositioninput)!<br><br>Single-cell formula source and cached result, fenced by revisionId. |
 | `workbookRange`<br>[WorkbookTile](./objects.md#workbooktile)! | `columns`: `Int`!<br>`position`: [WorkbookPositionInput](./inputs.md#workbookpositioninput)!<br>`rows`: `Int`!<br><br>Zero-based viewport of at most 256 rows, 128 columns and 4096 cells. |
@@ -9145,6 +9179,7 @@ A workspace template policy as exposed via GraphQL.
 | `trashedDatabases`<br>\[[DatabaseSummary](./objects.md#databasesummary)!\]! | `first`: `Int`<br>`offset`: `Int`<br><br>Recoverable Database roots in this workspace's trash. Child schema, views, rows and cells stay intact until permanent deletion. |
 | `unusedBlobs`<br>[UnusedBlobPage](./objects.md#unusedblobpage)! | `first`: `Int`!<br>`offset`: `Int`! |
 | `userTrashDocIds`<br>\[`String`!\]! | External IDs of soft-deleted documents eligible for the user \`/trash\` surface (\`DocumentInventoryScope::UserTrash\`: \`doc\_kind IN ('content', 'template')\`, non-blocked, and readable by the authenticated user). |
+| `workbooks`<br>\[[WorkbookChoice](./objects.md#workbookchoice)!\]! | Workbook keys and titles share the batched document inventory ACL. |
 | `workspaceDocumentAliases`<br>\[[WorkspaceDocumentAliases](./objects.md#workspacedocumentaliases)!\]! | ACL-filtered aliases across active workspace documents (for Quick Switcher &amp; wikilinks). |
 | `workspaceSetupAssistance`<br>[WorkspaceSetupAssistance](./objects.md#workspacesetupassistance) | Guided help projects authored public source choices, never the creator's answers or personal preferences. Native admission reads current scope. |
 | `workspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag) | `tagId`: `ID`! |

@@ -869,8 +869,18 @@ async fn load_approved_font_assets(
             if asset.asset_key.contains(['/', '\\']) || asset.asset_key.contains("..") {
               continue;
             }
-            let Ok(bytes) = tokio::fs::read(crate::handlers::fonts::bundled_fonts_dir().join(&asset.asset_key)).await
-            else {
+            let remaining = max_bytes.saturating_sub(total as u64);
+            if remaining == 0 {
+              return (fonts, aliases);
+            }
+            let font_path = crate::handlers::fonts::bundled_fonts_dir().join(&asset.asset_key);
+            let Ok(meta) = tokio::fs::metadata(&font_path).await else {
+              continue;
+            };
+            if meta.len() > remaining {
+              continue;
+            }
+            let Ok(bytes) = tokio::fs::read(&font_path).await else {
               continue;
             };
             bytes
@@ -887,6 +897,9 @@ async fn load_approved_font_assets(
             };
             blob.data.to_vec()
           };
+          if hex::encode(Sha256::digest(&bytes)) != asset.sha256 {
+            continue;
+          }
           let Some(next_total) = total.checked_add(bytes.len()) else {
             return (fonts, aliases);
           };
@@ -894,9 +907,6 @@ async fn load_approved_font_assets(
             return (fonts, aliases);
           }
           total = next_total;
-          if hex::encode(Sha256::digest(&bytes)) != asset.sha256 {
-            continue;
-          }
           let bytes = Arc::new(bytes);
           loaded.insert(asset.sha256.clone(), bytes.clone());
           bytes

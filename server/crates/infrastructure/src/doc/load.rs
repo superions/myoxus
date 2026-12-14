@@ -15,25 +15,62 @@ use super::SqlxDocStore;
 #[async_trait]
 impl DocLoadStore for SqlxDocStore {
   #[instrument(skip_all)]
+  async fn workbook_candidates(&self, workspace: Uuid) -> AuthResult<Vec<myoxus_domain::entities::Doc>> {
+    let rows = sqlx::query(
+      "SELECT d.id,d.external_id,d.workspace_id,d.userspace_owner_id,d.title,d.meta,d.blocked,
+       d.is_workspace_root,d.doc_kind,d.public_mode,d.default_role,d.created_by,d.updated_by,
+       d.created_at,d.updated_at,d.deleted_at FROM document_workbooks w JOIN docs d ON d.id=w.doc_id
+       WHERE d.workspace_id=$1 AND d.doc_kind='content' AND NOT d.blocked AND d.deleted_at IS NULL
+       ORDER BY d.updated_at DESC, d.id",
+    )
+    .bind(workspace)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+    Ok(rows.into_iter().map(|r| self.map_doc_row(r)).collect())
+  }
+  #[instrument(skip_all)]
+  async fn calc_binding(
+    &self,
+    source: &myoxus_application::permission::DocResource,
+    page: Uuid,
+    sequence: i64,
+    link: &myoxus_application::xlsx::CalcLink,
+  ) -> AuthResult<myoxus_application::xlsx::CalcBinding> {
+    self.live_binding(source, page, sequence, link).await
+  }
+  #[instrument(skip_all)]
   async fn workbook_history_actions(
     &self,
     source: &myoxus_application::permission::DocResource,
     head: Uuid,
+    bounds: Option<myoxus_domain::workbook::CellRange>,
   ) -> AuthResult<(bool, bool)> {
-    sqlx::query_as(
-      "SELECT EXISTS(SELECT 1 FROM workbook_undo_revisions u WHERE u.doc_id=w.doc_id AND u.actor_id=$3 AND NOT u.redo),
-      EXISTS(SELECT 1 FROM workbook_undo_revisions u WHERE u.doc_id=w.doc_id AND u.actor_id=$3 AND u.redo)
-      FROM document_workbooks w JOIN docs d ON d.id=w.doc_id WHERE d.id=$1 AND d.workspace_id=$2
-      AND NOT d.blocked AND d.deleted_at IS NULL AND w.head_revision_id=$4",
+    let rows = sqlx::query(
+      "SELECT u.redo,u.edit_target FROM document_workbooks w JOIN docs d ON d.id=w.doc_id
+       LEFT JOIN LATERAL (SELECT DISTINCT ON(redo) redo,edit_target FROM workbook_undo_revisions
+          WHERE doc_id=w.doc_id AND actor_id=$3 ORDER BY redo,position DESC) u ON true
+       WHERE d.id=$1 AND d.workspace_id=$2 AND NOT d.blocked AND d.deleted_at IS NULL AND w.head_revision_id=$4",
     )
     .bind(source.doc_id)
     .bind(source.workspace_id)
     .bind(source.user_id)
     .bind(head)
-    .fetch_optional(&self.pool)
+    .fetch_all(&self.pool)
     .await
-    .map_err(Self::map_db_err)?
-    .ok_or_else(|| AuthError::InvalidInput("MIX_WORKBOOK_HEAD_CHANGED".into()))
+    .map_err(Self::map_db_err)?;
+    if rows.is_empty() {
+      return Err(AuthError::InvalidInput("MIX_WORKBOOK_HEAD_CHANGED".into()));
+    }
+    let mut actions = [false, false];
+    for row in rows {
+      if let Some(redo) = row.get::<Option<bool>, _>("redo") {
+        let target: Option<sqlx::types::Json<myoxus_domain::workbook::CellRange>> =
+          row.try_get("edit_target").map_err(Self::map_db_err)?;
+        actions[usize::from(redo)] = bounds.is_none_or(|b| target.is_some_and(|t| b.contains(t.0)));
+      }
+    }
+    Ok((actions[0], actions[1]))
   }
 
   #[instrument(skip_all)]
@@ -97,7 +134,9 @@ impl DocLoadStore for SqlxDocStore {
       _ => None,
     };
     let row = sqlx::query(
-      "SELECT d.title,w.head_revision_id,r.revision_id,r.package,r.package_sha256,r.sheets,r.calculation,r.signed,
+      "SELECT d.title,w.head_revision_id,r.revision_id,r.package,r.package_sha256,
+        COALESCE(CASE WHEN $3::bigint IS NOT NULL THEN (SELECT workbook_linked_sheets FROM doc_histories WHERE id=$3 AND doc_id=d.id)
+          WHEN NOT $4 THEN w.linked_sheets END,r.sheets) AS sheets,w.anchor_epoch,r.calculation,r.signed,
         GREATEST(COALESCE((SELECT last_sequence FROM doc_snapshots WHERE doc_id=d.id),0),
                  COALESCE((SELECT MAX(sequence) FROM doc_updates WHERE doc_id=d.id),0)) AS sequence
        FROM docs d JOIN document_workbooks w ON w.doc_id=d.id
@@ -119,6 +158,7 @@ impl DocLoadStore for SqlxDocStore {
     let sqlx::types::Json(sheets) = row.try_get("sheets").map_err(Self::map_db_err)?;
     let sqlx::types::Json(calculation) = row.try_get("calculation").map_err(Self::map_db_err)?;
     Ok(Some(WorkbookRevision {
+      anchor_epoch: row.get("anchor_epoch"),
       head_id: row.get("head_revision_id"),
       revision_id: row.get("revision_id"),
       sequence: row.get("sequence"),

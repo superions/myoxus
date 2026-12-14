@@ -44,62 +44,13 @@ import { buildSchemaFieldMap } from "../settings/schema-utils";
 import { isFieldSetDirty } from "../settings/utils";
 import { POLICY_FIELD_KEYS } from "./field-keys";
 import type { GitSyncTabProps } from "./index";
+import {
+  MIME_ALLOWLIST_SUGGESTIONS,
+  MimePolicySection,
+} from "./mime-policy-section";
 import { SshHostKeysSection } from "./ssh-host-keys-section";
 
-// ---------------------------------------------------------------------------
-// Common MIME type suggestions
-// ---------------------------------------------------------------------------
-
-export const MIME_ALLOWLIST_SUGGESTIONS = [
-  "image/png",
-  "image/svg+xml",
-  "image/jpeg",
-  "image/gif",
-  "image/webp",
-  "application/pdf",
-  "text/markdown",
-  "text/plain",
-  "text/csv",
-  "application/json",
-  "application/yaml",
-  "text/yaml",
-  "application/xml",
-  "text/xml",
-  "text/html",
-  "text/css",
-  "application/javascript",
-  "application/typescript",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  "application/vnd.ms-excel",
-  "application/vnd.oasis.opendocument.text",
-  "application/vnd.oasis.opendocument.text-flat-xml",
-  "application/vnd.oasis.opendocument.spreadsheet",
-  "application/vnd.oasis.opendocument.presentation",
-  "application/msword",
-  "application/vnd.ms-powerpoint",
-  "application/rtf",
-  "audio/mpeg",
-  "audio/wav",
-  "audio/ogg",
-  "audio/mp4",
-  "audio/flac",
-  "audio/webm",
-];
-
-const MIME_BLOCKLIST_SUGGESTIONS = [
-  "application/x-executable",
-  "application/x-msdownload",
-  "application/x-shellscript",
-  "application/octet-stream",
-  "application/x-sh",
-  "application/x-bat",
-  "application/x-msdos-program",
-];
-
-const MIME_PATTERN =
-  /^[a-zA-Z0-9][a-zA-Z0-9!#$&\-^_]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-+.^_]*$/;
+export { MIME_ALLOWLIST_SUGGESTIONS };
 
 // ---------------------------------------------------------------------------
 // Chip input helpers
@@ -115,6 +66,7 @@ interface StringArrayFieldProps {
   removeLabel: (item: string) => string;
   disabled?: boolean;
   provenance?: string;
+  error?: string;
 }
 
 function StringArrayField({
@@ -127,6 +79,7 @@ function StringArrayField({
   removeLabel,
   disabled = false,
   provenance,
+  error,
 }: StringArrayFieldProps) {
   const i18n = useI18n();
   const chips = useMemo(() => (Array.isArray(value) ? value : []), [value]);
@@ -141,89 +94,10 @@ function StringArrayField({
         disabled={disabled}
         removeLabel={removeLabel}
         acceptValueOnBlur={false}
+        error={error}
         isDuplicate={(candidate, values) => values.includes(candidate)}
         onChange={(values) => onChange(fieldPath, values)}
       />
-      {disabled && provenance ? (
-        <SettingsStatusText>
-          {i18n.t("admin.config.provenance.read-only", { source: provenance })}
-        </SettingsStatusText>
-      ) : null}
-    </Stack>
-  );
-}
-
-interface MimePolicyFieldProps {
-  fieldPath: string;
-  label: string;
-  desc: string;
-  value: string[];
-  onChange: (path: string, newValue: string[]) => void;
-  suggestions: string[];
-  conflictItems?: string[];
-  placeholder: string;
-  invalidMessage: string;
-  conflictMessage: string;
-  removeLabel: (item: string) => string;
-  disabled?: boolean;
-  provenance?: string;
-}
-
-function MimePolicyField({
-  fieldPath,
-  label,
-  desc,
-  value,
-  onChange,
-  suggestions,
-  conflictItems = [],
-  placeholder,
-  invalidMessage,
-  conflictMessage,
-  removeLabel,
-  disabled = false,
-  provenance,
-}: MimePolicyFieldProps) {
-  const i18n = useI18n();
-  const chips = useMemo(() => (Array.isArray(value) ? value : []), [value]);
-  const [inputValue, setInputValue] = useState("");
-  const invalid =
-    inputValue.trim() !== "" && !MIME_PATTERN.test(inputValue.trim());
-  return (
-    <Stack data-testid={"mime-chip-input-" + fieldPath}>
-      <TagsInput
-        label={label}
-        description={desc}
-        value={chips}
-        data-testid={"input-" + fieldPath}
-        placeholder={placeholder}
-        disabled={disabled}
-        removeLabel={removeLabel}
-        acceptValueOnBlur={false}
-        data={suggestions}
-        searchValue={inputValue}
-        onSearchChange={setInputValue}
-        error={invalid ? invalidMessage : undefined}
-        isDuplicate={(candidate, values) =>
-          values.includes(candidate.trim().toLowerCase())
-        }
-        onChange={(values) =>
-          onChange(
-            fieldPath,
-            Array.from(
-              new Set(values.map((value) => value.trim().toLowerCase())),
-            ),
-          )
-        }
-      />
-      {conflictItems.length > 0 ? (
-        <SettingsNotice
-          tone="error"
-          data-testid={"conflict-warning-" + fieldPath}
-        >
-          {conflictMessage}
-        </SettingsNotice>
-      ) : null}
       {disabled && provenance ? (
         <SettingsStatusText>
           {i18n.t("admin.config.provenance.read-only", { source: provenance })}
@@ -310,12 +184,6 @@ const POLICY_FILE_HANDLING_FIELDS: PolicyField[] = [
   },
 ];
 
-const MIME_VALIDATION_FIELD = {
-  key: "mime_validation_mode",
-  type: "Enum" as const,
-  options: ["strict", "warn"] as string[],
-};
-
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -358,12 +226,27 @@ export function PolicyTab({
           typeof host === "string" && host.trim().length > 0,
       )
     : [];
+  const mimeAllowlist: string[] = Array.isArray(
+    sourceConfig?.mime_allowlist_admin,
+  )
+    ? (sourceConfig.mime_allowlist_admin as string[])
+    : [];
+  const mimeBlocklist: string[] = Array.isArray(
+    sourceConfig?.mime_blocklist_admin,
+  )
+    ? (sourceConfig.mime_blocklist_admin as string[])
+    : [];
+  const allowBlockConflict = mimeAllowlist.filter((mime) =>
+    mimeBlocklist.includes(mime),
+  );
   const httpsVerificationDisabled =
     sourceConfig?.https_certificate_policy === "insecure_no_verify";
   const httpsAllowedHostsMissing =
     httpsVerificationDisabled && allowed_hosts.length === 0;
   const hasErrors =
-    Object.keys(fieldErrors).length > 0 || httpsAllowedHostsMissing;
+    Object.keys(fieldErrors).length > 0 ||
+    httpsAllowedHostsMissing ||
+    allowBlockConflict.length > 0;
   const removeLabel = useCallback(
     (item: string) =>
       i18n.t("admin.git-sync.chip.remove", {
@@ -527,6 +410,7 @@ export function PolicyTab({
           removeLabel={removeLabel}
           disabled={!fieldState?.editable}
           provenance={fieldState?.winningSource}
+          error={fieldErrorsByPath[fieldPath]?.message}
         />
       );
     }
@@ -685,115 +569,18 @@ export function PolicyTab({
         </SimpleGrid>
       </Stack>
 
-      <Stack component="section">
-        <SettingsHeadingGroup>
-          <SettingsSectionHeading level={3}>
-            {i18n.t("admin.git-sync.mime-policy")}
-          </SettingsSectionHeading>
-          <SettingsSectionDescription>
-            {i18n.t("admin.git-sync.mime-policy.desc")}
-          </SettingsSectionDescription>
-        </SettingsHeadingGroup>
-        <SettingsNotice tone="info" data-testid="git-sync-mime-scope-notice">
-          {i18n.t("admin.git-sync.mime-policy.scope-notice")}
-        </SettingsNotice>
-        <SimpleGrid cols={2}>
-          {(() => {
-            const allowlist: string[] = Array.isArray(
-              sourceConfig?.mime_allowlist_admin,
-            )
-              ? (sourceConfig.mime_allowlist_admin as string[])
-              : [];
-            const blocklist: string[] = Array.isArray(
-              sourceConfig?.mime_blocklist_admin,
-            )
-              ? (sourceConfig.mime_blocklist_admin as string[])
-              : [];
-            const allowBlockConflict = allowlist.filter((m) =>
-              blocklist.includes(m),
-            );
-            const blockAllowConflict = blocklist.filter((m) =>
-              allowlist.includes(m),
-            );
-            const allowState =
-              configFieldStates[`${module}.mime_allowlist_admin`];
-            const blockState =
-              configFieldStates[`${module}.mime_blocklist_admin`];
-            return (
-              <>
-                <MimePolicyField
-                  fieldPath={`${module}/mime_allowlist_admin`}
-                  label={i18n.t("admin.git-sync.mime-allowlist")}
-                  desc={i18n.t("admin.git-sync.mime-allowlist.desc")}
-                  value={allowlist}
-                  onChange={onUpdate}
-                  suggestions={MIME_ALLOWLIST_SUGGESTIONS}
-                  conflictItems={allowBlockConflict}
-                  placeholder={i18n.t("admin.git-sync.mime-input.placeholder")}
-                  invalidMessage={i18n.t("admin.git-sync.mime-input.invalid")}
-                  conflictMessage={i18n.t(
-                    "admin.git-sync.mime-input.conflict",
-                    {
-                      items: allowBlockConflict.join(", "),
-                    },
-                  )}
-                  removeLabel={removeLabel}
-                  disabled={!allowState?.editable}
-                  provenance={allowState?.winningSource}
-                />
-                <MimePolicyField
-                  fieldPath={`${module}/mime_blocklist_admin`}
-                  label={i18n.t("admin.git-sync.mime-blocklist")}
-                  desc={i18n.t("admin.git-sync.mime-blocklist.desc")}
-                  value={blocklist}
-                  onChange={onUpdate}
-                  suggestions={MIME_BLOCKLIST_SUGGESTIONS}
-                  conflictItems={blockAllowConflict}
-                  placeholder={i18n.t("admin.git-sync.mime-input.placeholder")}
-                  invalidMessage={i18n.t("admin.git-sync.mime-input.invalid")}
-                  conflictMessage={i18n.t(
-                    "admin.git-sync.mime-input.conflict",
-                    {
-                      items: blockAllowConflict.join(", "),
-                    },
-                  )}
-                  removeLabel={removeLabel}
-                  disabled={!blockState?.editable}
-                  provenance={blockState?.winningSource}
-                />
-                {(() => {
-                  const descriptor =
-                    ALL_CONFIG_DESCRIPTORS[module]?.["mime_validation_mode"];
-                  if (!descriptor) return null;
-                  const fieldState =
-                    configFieldStates[`${module}.mime_validation_mode`];
-                  return (
-                    <ConfigSelectField
-                      key={`${module}/mime_validation_mode`}
-                      field={`${module}/mime_validation_mode`}
-                      label="admin.git-sync.mime-validation-mode.label"
-                      desc={i18n.t("admin.git-sync.mime-validation-mode.desc")}
-                      options={MIME_VALIDATION_FIELD.options}
-                      labels={optionLabels.mimeValidation}
-                      defaultValue={sourceConfig?.["mime_validation_mode"]}
-                      onChange={onUpdate}
-                      error={
-                        fieldErrorsByPath[`${module}/mime_validation_mode`]
-                          ?.message
-                      }
-                      onErrorChange={onFieldErrorChange}
-                      disabled={!fieldState?.editable}
-                      databaseWritable={fieldState?.databaseWritable}
-                      provenance={fieldState?.winningSource}
-                      restartRequired={fieldState?.requiresRestart}
-                    />
-                  );
-                })()}
-              </>
-            );
-          })()}
-        </SimpleGrid>
-      </Stack>
+      <MimePolicySection
+        module={module}
+        version={version}
+        sourceConfig={sourceConfig}
+        schemaFieldMap={schemaFieldMap}
+        configFieldStates={configFieldStates}
+        fieldErrorsByPath={fieldErrorsByPath}
+        mimeValidationLabels={optionLabels.mimeValidation}
+        removeLabel={removeLabel}
+        onUpdate={onUpdate}
+        onFieldErrorChange={onFieldErrorChange}
+      />
 
       <SshHostKeysSection />
 

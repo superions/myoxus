@@ -1,7 +1,10 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 /**
  * Git Sync — Operations tab.
  *
- * Tune timeouts, retry behaviour, and conversion thresholds for the Git Sync engine.
+ * Tune timeouts, retention, retry behaviour, and conversion thresholds for the Git Sync engine.
  */
 import { useI18n } from "@myoxus/i18n";
 import {
@@ -67,6 +70,13 @@ const OPERATION_GROUPS: OperationGroup[] = [
         labelKey: "admin.git-sync.operations.field.lock-ttl.label",
         descKey: "admin.git-sync.operations.field.lock-ttl.desc",
         suffix: "s",
+      },
+      {
+        key: "retention_days",
+        type: "Number",
+        labelKey: "admin.git-sync.operations.field.retention-days.label",
+        descKey: "admin.git-sync.operations.field.retention-days.desc",
+        suffix: "d",
       },
     ],
   },

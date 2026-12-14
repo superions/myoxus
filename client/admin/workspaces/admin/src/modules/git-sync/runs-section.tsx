@@ -27,21 +27,16 @@ import {
 import { formatAdminDateTime } from "../../utils/locale-format";
 import {
   diagnosticTone,
+  errorClassLabel,
   GIT_SYNC_DIAGNOSTIC_KIND_LABELS,
   GIT_SYNC_DIRECTION_LABELS,
   GIT_SYNC_RUN_SOURCE_LABELS,
+  runStatusLabel,
 } from "./git-sync-labels";
 
 export type AdminGitSyncRun = NonNullable<
   GetGitSyncRunsQuery["workspace"]
 >["gitSyncRuns"][number];
-
-function formatLabel(value: string): string {
-  return value
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (character) => character.toUpperCase());
-}
 
 function statusTone(
   status?: string | null,
@@ -115,7 +110,7 @@ export function RunsSection({ runs }: { runs: readonly AdminGitSyncRun[] }) {
                 <Group justify="space-between">
                   <Group>
                     <Badge tone={statusTone(run.status)}>
-                      {formatLabel(run.status)}
+                      {runStatusLabel(i18n, run.status)}
                     </Badge>
                     <SettingsStatusText>
                       {i18n.t(GIT_SYNC_DIRECTION_LABELS[run.direction])} ·{" "}
@@ -211,7 +206,7 @@ export function RunsSection({ runs }: { runs: readonly AdminGitSyncRun[] }) {
                             )}
                           >
                             {run.errorClass
-                              ? formatLabel(run.errorClass)
+                              ? errorClassLabel(i18n, run.errorClass)
                               : i18n.t("admin.common.none")}
                           </SettingsDefinitionItem>
                           {runValue(

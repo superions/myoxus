@@ -136,6 +136,14 @@ impl DocumentGraphRepository for CountingGraphRepository {
     unreachable!("workspace graph read must not load one index state")
   }
 
+  async fn list_index_states(
+    &self,
+    _workspace_id: Uuid,
+    _doc_ids: &[Uuid],
+  ) -> RepoResult<HashMap<Uuid, DocumentGraphIndexState>> {
+    unreachable!("workspace graph read must not batch-load index states")
+  }
+
   async fn get_document_node(&self, workspace_id: Uuid, doc_id: Uuid) -> RepoResult<Option<DocumentGraphNode>> {
     assert_eq!(
       self.nodes.get(&doc_id).map(|node| node.workspace_id),

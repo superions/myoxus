@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 /**
  * Git Sync administration page.
  *
@@ -6,13 +9,14 @@
  * monitoring, and workspace sync profiles.
  *
  * Uses the same `useAppConfig` hook and `config form field` components as the Settings
- * page to manage `gitSync` config. The page intentionally keeps the existing
+ * page to manage `git_sync` config. The page intentionally keeps the existing
  * admin config APIs; the skin must not introduce a separate API root.
  */
 import {
   getGitSyncPoliciesQuery,
   getGitSyncProfileQuery,
   getGitSyncStatusQuery,
+  getGitSyncStorageUsageQuery,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import {
@@ -133,6 +137,7 @@ export function GitSyncPage() {
       }),
       revalidateQuery(getGitSyncProfileQuery),
       revalidateQuery(getGitSyncStatusQuery),
+      revalidateQuery(getGitSyncStorageUsageQuery),
     ]);
   }, [revalidateQuery, revalidateServerConfig]);
   const actionableNormalizationIssues =

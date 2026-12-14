@@ -1267,6 +1267,8 @@ export interface MyoxusI18nFunctions {
   ["admin.config.gitSync.pushMaxRetries.desc"](): string;
   /** Local filesystem path where git-sync repository mirrors are stored. Must be writable. */
   ["admin.config.gitSync.repoBaseDir.desc"](): string;
+  /** Number of days to retain completed Git Sync runs, partial sessions, and resolved conflicts. Valid: 1..30 days. Default: 7. */
+  ["admin.config.gitSync.retentionDays.desc"](): string;
   /** Allow users to configure webhook-triggered sync from Git providers. */
   ["admin.config.gitSync.webhookAllowed.desc"](): string;
   /** Languages shown in the web frontend language selector. Leave empty to expose every supported web language. Available codes: en, ko, pt-BR, zh-Hans, zh-Hant, fr, es, es-AR, es-CL, pl, de, ru, ja, it, ca, sv-SE, ar, fa, uk, nb-NO, el-GR, nl, cs, hu, sk, ro, hr, sr. */
@@ -3019,6 +3021,18 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.activity.draft-workspace-lock"](): string;
   /** Error class */
   ["admin.git-sync.activity.error-class"](): string;
+  /** Export error */
+  ["admin.git-sync.activity.error-class.export-error"](): string;
+  /** Git authentication */
+  ["admin.git-sync.activity.error-class.git-auth"](): string;
+  /** Git conflict */
+  ["admin.git-sync.activity.error-class.git-conflict"](): string;
+  /** Git network */
+  ["admin.git-sync.activity.error-class.git-network"](): string;
+  /** Import error */
+  ["admin.git-sync.activity.error-class.import-error"](): string;
+  /** Internal error */
+  ["admin.git-sync.activity.error-class.internal-error"](): string;
   /** File bindings */
   ["admin.git-sync.activity.file-bindings"](): string;
   /** Git {{git}} · Myoxus {{myoxus}} */
@@ -3061,6 +3075,14 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.activity.open-file-conflicts"](): string;
   /** More items are pending. */
   ["admin.git-sync.activity.partial-has-more"](): string;
+  /** Cancelled */
+  ["admin.git-sync.activity.partial-status.cancelled"](): string;
+  /** Completed */
+  ["admin.git-sync.activity.partial-status.completed"](): string;
+  /** Completed with failures */
+  ["admin.git-sync.activity.partial-status.completed-with-failures"](): string;
+  /** Open */
+  ["admin.git-sync.activity.partial-status.open"](): string;
   /** Partial session {{status}}: {{processed}} / {{total}} processed, {{failed}} failed. */
   ["admin.git-sync.activity.partial-summary"](options: { readonly ["status"]: string; readonly ["processed"]: string; readonly ["total"]: string; readonly ["failed"]: string; }): string;
   /** The conflict action was applied, but the updated server state could not be loaded. Reload before taking further action. */
@@ -3179,6 +3201,10 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.operations.field.push-max-retries.desc"](): string;
   /** Push retry attempts */
   ["admin.git-sync.operations.field.push-max-retries.label"](): string;
+  /** Days to retain completed sync runs, partial sessions, and resolved conflicts before nightly cleanup. Valid: 1..30 days. Default: 7. */
+  ["admin.git-sync.operations.field.retention-days.desc"](): string;
+  /** History retention */
+  ["admin.git-sync.operations.field.retention-days.label"](): string;
   /** Control clone depth, push retries and generated commit identity. */
   ["admin.git-sync.operations.repository.description"](): string;
   /** Repository and commit defaults */
@@ -3441,6 +3467,8 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.storage.usage.title"](): string;
   /** {{usedMb}} MB / {{maxStorageMb}} MB used ({{usagePercent}}%) */
   ["admin.git-sync.storage.usage.used"](options: { readonly ["usedMb"]: string; readonly ["maxStorageMb"]: string; readonly ["usagePercent"]: string; }): string;
+  /** {{usedMb}} MB used (unlimited) */
+  ["admin.git-sync.storage.usage.used-unlimited"](options: { readonly ["usedMb"]: string; }): string;
   /** Automation */
   ["admin.git-sync.summary.automation"](): string;
   /** Auto-sync */
@@ -17969,6 +17997,24 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.conflict.myoxus-path"](): string;
   /** Apply manual merge */
   ["com.myoxus.integration.git-sync.conflict.resolve.manual-merge"](): string;
+  /** Both modified */
+  ["com.myoxus.integration.git-sync.conflict-type.both-modified"](): string;
+  /** Deleted in Myoxus, modified in Git */
+  ["com.myoxus.integration.git-sync.conflict-type.delete-vs-modify"](): string;
+  /** Modified in Myoxus, deleted in Git */
+  ["com.myoxus.integration.git-sync.conflict-type.modify-vs-delete"](): string;
+  /** Renamed on one side, modified on the other */
+  ["com.myoxus.integration.git-sync.conflict-type.rename-vs-modify"](): string;
+  /** Renamed on both sides */
+  ["com.myoxus.integration.git-sync.conflict-type.rename-vs-rename"](): string;
+  /** Copy Git into merge */
+  ["com.myoxus.integration.git-sync.conflict.copy-git-to-merge"](): string;
+  /** Copy Myoxus into merge */
+  ["com.myoxus.integration.git-sync.conflict.copy-myoxus-to-merge"](): string;
+  /** Hide full content */
+  ["com.myoxus.integration.git-sync.conflict.hide-full-content"](): string;
+  /** Show full content */
+  ["com.myoxus.integration.git-sync.conflict.show-full-content"](): string;
   /** conflicts */
   ["com.myoxus.integration.git-sync.conflicts-label"](): string;
   /** Connection failed. Check the URL and credentials. */
@@ -17983,6 +18029,20 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.cron-admin-managed"](): string;
   /** Delete Profile */
   ["com.myoxus.integration.git-sync.delete-profile"](): string;
+  /** Stored credentials */
+  ["com.myoxus.integration.git-sync.delete-confirm.credentials"](): string;
+  /** Deleting this profile stops synchronization and permanently removes its Git Sync metadata. Workspace documents remain unchanged. */
+  ["com.myoxus.integration.git-sync.delete-confirm.description"](): string;
+  /** Could not load deletion impact. Try again before deleting. */
+  ["com.myoxus.integration.git-sync.delete-confirm.impact-error"](): string;
+  /** Calculating deletion impact... */
+  ["com.myoxus.integration.git-sync.delete-confirm.loading"](): string;
+  /** Open conflicts */
+  ["com.myoxus.integration.git-sync.delete-confirm.open-conflicts"](): string;
+  /** Sync runs */
+  ["com.myoxus.integration.git-sync.delete-confirm.runs"](): string;
+  /** Delete Git Sync profile? */
+  ["com.myoxus.integration.git-sync.delete-confirm.title"](): string;
   /** Synchronize workspace documents with a Git repository as Markdown files */
   ["com.myoxus.integration.git-sync.desc"](): string;
   /** Ambiguous folder */
@@ -18093,6 +18153,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.profile-created"](): string;
   /** Git Sync profile deleted */
   ["com.myoxus.integration.git-sync.profile-deleted"](): string;
+  /** Git Sync profile saved */
+  ["com.myoxus.integration.git-sync.profile-updated"](): string;
   /** Keep Git */
   ["com.myoxus.integration.git-sync.resolve.keep-git"](): string;
   /** Keep Myoxus */
@@ -18101,6 +18163,16 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.run.file-policy-counts"](options: { readonly ["denied"]: string; readonly ["warned"]: string; }): string;
   /** Files: +{{pulled}} pulled, {{pushed}} pushed, -{{deleted}} deleted · Folders: {{folders}} */
   ["com.myoxus.integration.git-sync.run.file-summary"](options: { readonly ["pulled"]: string; readonly ["pushed"]: string; readonly ["deleted"]: string; readonly ["folders"]: string; }): string;
+  /** Cancelled */
+  ["com.myoxus.integration.git-sync.run-status.cancelled"](): string;
+  /** Completed */
+  ["com.myoxus.integration.git-sync.run-status.completed"](): string;
+  /** Failed */
+  ["com.myoxus.integration.git-sync.run-status.failed"](): string;
+  /** Pending */
+  ["com.myoxus.integration.git-sync.run-status.pending"](): string;
+  /** Running */
+  ["com.myoxus.integration.git-sync.run-status.running"](): string;
   /** Scheduled for {{date}} */
   ["com.myoxus.integration.git-sync.scheduled-for"](options: { readonly ["date"]: string; }): string;
   /** Document Bindings */
@@ -22557,6 +22629,30 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.redo"](): string;
   /** Clear contents */
   ["com.myoxus.workbook.clear"](): string;
+  /** Cell formatting */
+  ["com.myoxus.workbook.format"](): string;
+  /** Select a cell range of up to 16,384 cells. */
+  ["com.myoxus.workbook.format-range"](): string;
+  /** Number format */
+  ["com.myoxus.workbook.number-format"](): string;
+  /** Number */
+  ["com.myoxus.workbook.number"](): string;
+  /** General */
+  ["com.myoxus.workbook.general"](): string;
+  /** Percentage */
+  ["com.myoxus.workbook.percentage"](): string;
+  /** Currency */
+  ["com.myoxus.workbook.currency"](): string;
+  /** Custom */
+  ["com.myoxus.workbook.custom"](): string;
+  /** Mixed */
+  ["com.myoxus.workbook.mixed"](): string;
+  /** Alignment */
+  ["com.myoxus.workbook.alignment"](): string;
+  /** Automatic alignment */
+  ["com.myoxus.workbook.auto-align"](): string;
+  /** More actions */
+  ["com.myoxus.workbook.more"](): string;
   /** Sum */
   ["com.myoxus.workbook.sum"](): string;
   /** Select numbers in one column and leave the cell directly below empty. */
@@ -22607,6 +22703,28 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.editing"](): string;
   /** Saving… */
   ["com.myoxus.workbook.saving"](): string;
+  /** Calc Table */
+  ["com.myoxus.calc-table.title"](): string;
+  /** Choose workbook */
+  ["com.myoxus.calc-table.choose"](): string;
+  /** Open workbook */
+  ["com.myoxus.calc-table.open"](): string;
+  /** Show a live range from a workbook on this page. */
+  ["com.myoxus.calc-table.description"](): string;
+  /** Insert Calc Table */
+  ["com.myoxus.calc-table.insert"](): string;
+  /** Sheet */
+  ["com.myoxus.calc-table.sheet"](): string;
+  /** Range */
+  ["com.myoxus.calc-table.range"](): string;
+  /** Drag to select cells */
+  ["com.myoxus.calc-table.drag"](): string;
+  /** No workbooks available */
+  ["com.myoxus.calc-table.empty"](): string;
+  /** Readers need access to the workbook to see the cells. */
+  ["com.myoxus.calc-table.permissions"](): string;
+  /** Could not link this range. Check access and select the range again. */
+  ["com.myoxus.calc-table.failed"](): string;
   /** Add sheet */
   ["com.myoxus.workbook.add-sheet"](): string;
   /** Rename sheet */

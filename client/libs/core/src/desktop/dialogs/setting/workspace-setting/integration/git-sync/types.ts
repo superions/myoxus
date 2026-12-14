@@ -10,11 +10,16 @@ import {
   type GetGitSyncProfileQuery,
   type GetGitSyncRunsQuery,
   type GetGitSyncStatusQuery,
+  GitSyncAuthMethod,
+  GitSyncConflictKind,
   GitSyncConflictResolution,
+  GitSyncDirection,
   GitSyncFileDiagnosticKind,
   GitSyncOfficeSyncMode,
+  GitSyncRunStatus,
   GitSyncSourceFormat,
   GitSyncStandaloneFileMode,
+  GitSyncTriggerMode,
 } from "@myoxus/graphql";
 import type { useI18n } from "@myoxus/i18n";
 
@@ -57,6 +62,9 @@ export const STANDALONE_FILE_MODES: readonly GitSyncStandaloneFileMode[] = [
   GitSyncStandaloneFileMode.RawFiles,
 ];
 
+/**
+ * Formats an ISO-8601 timestamp for the active UI locale, returning `"--"` when absent.
+ */
 export function formatDate(
   language: string | undefined,
   iso: string | null | undefined,
@@ -72,6 +80,9 @@ export function formatDate(
   }
 }
 
+/**
+ * Formats a non-negative byte count as B / KB / MB, returning `"--"` for invalid values.
+ */
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return "--";
   if (bytes < 1024) return `${bytes} B`;
@@ -79,6 +90,118 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/**
+ * Returns the localized label for a Git Sync direction enum value.
+ */
+export function syncDirectionLabel(
+  t: ReturnType<typeof useI18n>,
+  direction: GitSyncDirection,
+): string {
+  switch (direction) {
+    case GitSyncDirection.Bidirectional:
+      return t["com.myoxus.integration.git-sync.direction.bidirectional"]();
+    case GitSyncDirection.MyoxusToGit:
+      return t["com.myoxus.integration.git-sync.direction.push"]();
+    case GitSyncDirection.GitToMyoxus:
+      return t["com.myoxus.integration.git-sync.direction.pull"]();
+  }
+}
+
+/**
+ * Returns the localized label for a Git Sync trigger mode enum value.
+ */
+export function triggerModeLabel(
+  t: ReturnType<typeof useI18n>,
+  mode: GitSyncTriggerMode,
+): string {
+  switch (mode) {
+    case GitSyncTriggerMode.Manual:
+      return t["com.myoxus.integration.git-sync.trigger.manual"]();
+    case GitSyncTriggerMode.Polling:
+      return t["com.myoxus.integration.git-sync.trigger.polling"]();
+    case GitSyncTriggerMode.Webhook:
+      return t["com.myoxus.integration.git-sync.trigger.webhook"]();
+    case GitSyncTriggerMode.Cron:
+      return t["com.myoxus.integration.git-sync.trigger.cron"]();
+    case GitSyncTriggerMode.HistoryCapture:
+      return t["com.myoxus.integration.git-sync.trigger.history-capture"]();
+  }
+}
+
+/**
+ * Returns the localized label for a Git Sync authentication method enum value.
+ */
+export function authMethodLabel(
+  t: ReturnType<typeof useI18n>,
+  method: GitSyncAuthMethod,
+): string {
+  switch (method) {
+    case GitSyncAuthMethod.HttpsToken:
+      return t["com.myoxus.integration.git-sync.auth.token"]();
+    case GitSyncAuthMethod.HttpsPassword:
+      return t["com.myoxus.integration.git-sync.auth.https-password"]();
+    case GitSyncAuthMethod.SshKey:
+      return t["com.myoxus.integration.git-sync.auth.ssh-key"]();
+  }
+}
+
+/**
+ * Returns the localized label for a Git Sync run lifecycle status.
+ */
+export function runStatusLabel(
+  t: ReturnType<typeof useI18n>,
+  status: GitSyncRunStatus | string,
+): string {
+  switch (status) {
+    case GitSyncRunStatus.Pending:
+      return t["com.myoxus.integration.git-sync.run-status.pending"]();
+    case GitSyncRunStatus.Running:
+      return t["com.myoxus.integration.git-sync.run-status.running"]();
+    case GitSyncRunStatus.Completed:
+      return t["com.myoxus.integration.git-sync.run-status.completed"]();
+    case GitSyncRunStatus.Failed:
+      return t["com.myoxus.integration.git-sync.run-status.failed"]();
+    case GitSyncRunStatus.Cancelled:
+      return t["com.myoxus.integration.git-sync.run-status.cancelled"]();
+    default:
+      return status;
+  }
+}
+
+/**
+ * Returns the localized label for a document or file conflict kind.
+ */
+export function conflictTypeLabel(
+  t: ReturnType<typeof useI18n>,
+  conflictType: GitSyncConflictKind | string,
+): string {
+  switch (conflictType) {
+    case GitSyncConflictKind.BothModified:
+      return t["com.myoxus.integration.git-sync.conflict-type.both-modified"]();
+    case GitSyncConflictKind.DeleteVsModify:
+      return t[
+        "com.myoxus.integration.git-sync.conflict-type.delete-vs-modify"
+      ]();
+    case GitSyncConflictKind.ModifyVsDelete:
+      return t[
+        "com.myoxus.integration.git-sync.conflict-type.modify-vs-delete"
+      ]();
+    case GitSyncConflictKind.RenameVsRename:
+      return t[
+        "com.myoxus.integration.git-sync.conflict-type.rename-vs-rename"
+      ]();
+    case GitSyncConflictKind.RenameVsModify:
+      return t[
+        "com.myoxus.integration.git-sync.conflict-type.rename-vs-modify"
+      ]();
+    default:
+      return conflictType;
+  }
+}
+
+/**
+ * Returns the localized label for an Office file handling mode.
+ */
 export function officeSyncModeLabel(
   t: ReturnType<typeof useI18n>,
   mode: GitSyncOfficeSyncMode,
@@ -95,6 +218,9 @@ export function officeSyncModeLabel(
   }
 }
 
+/**
+ * Returns the localized label for a standalone non-Markdown file handling mode.
+ */
 export function standaloneFileModeLabel(
   t: ReturnType<typeof useI18n>,
   mode: GitSyncStandaloneFileMode,
@@ -113,6 +239,9 @@ export function standaloneFileModeLabel(
   }
 }
 
+/**
+ * Returns the localized badge label for a synchronized document source format.
+ */
 export function sourceFormatLabel(
   t: ReturnType<typeof useI18n>,
   format: GitSyncSourceFormat,
@@ -133,6 +262,9 @@ export function sourceFormatLabel(
   }
 }
 
+/**
+ * Returns the localized label for a per-file sync diagnostic kind.
+ */
 export function diagnosticKindLabel(
   t: ReturnType<typeof useI18n>,
   kind: GitSyncFileDiagnosticKind,
@@ -159,6 +291,9 @@ export function diagnosticKindLabel(
   }
 }
 
+/**
+ * Maps a per-file diagnostic kind to its semantic notice/badge tone.
+ */
 export function diagnosticTone(
   kind: GitSyncFileDiagnosticKind,
 ): "error" | "warning" {
@@ -174,6 +309,9 @@ export function diagnosticTone(
   }
 }
 
+/**
+ * Returns the localized button label for a server-allowed conflict resolution action.
+ */
 export function resolutionLabel(
   t: ReturnType<typeof useI18n>,
   resolution: GitSyncConflictResolution,

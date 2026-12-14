@@ -6,9 +6,11 @@ import {
   getGitSyncFileBindingsQuery,
   getGitSyncFileConflictsQuery,
   getGitSyncPoliciesQuery,
+  getGitSyncProfileDeleteImpactMutation,
   getGitSyncProfileQuery,
   getGitSyncRunsQuery,
   getGitSyncStatusQuery,
+  getGitSyncStorageUsageQuery,
   resolveGitSyncConflictMutation,
   resolveGitSyncFileConflictMutation,
   testGitConnectionMutation,
@@ -73,6 +75,7 @@ describe("git-sync GQL operations are exported", () => {
       getGitSyncFileConflictsQuery,
       getGitSyncBindingsQuery,
       getGitSyncFileBindingsQuery,
+      getGitSyncStorageUsageQuery,
     ]) {
       expect(query).toHaveProperty("id");
       expect(query).toHaveProperty("op");
@@ -86,6 +89,7 @@ describe("git-sync GQL operations are exported", () => {
     for (const mutation of [
       createGitSyncProfileMutation,
       deleteGitSyncProfileMutation,
+      getGitSyncProfileDeleteImpactMutation,
       triggerGitSyncMutation,
       testGitConnectionMutation,
       updateGitSyncProfileMutation,
@@ -110,8 +114,10 @@ describe("git-sync GQL operations are exported", () => {
       getGitSyncFileConflictsQuery,
       getGitSyncBindingsQuery,
       getGitSyncFileBindingsQuery,
+      getGitSyncStorageUsageQuery,
       createGitSyncProfileMutation,
       deleteGitSyncProfileMutation,
+      getGitSyncProfileDeleteImpactMutation,
       triggerGitSyncMutation,
       testGitConnectionMutation,
       updateGitSyncProfileMutation,

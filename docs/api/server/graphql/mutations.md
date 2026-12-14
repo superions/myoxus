@@ -32,6 +32,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `archiveWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [WorkspaceTagLifecycleInput](./inputs.md#workspacetaglifecycleinput)! |
 | `attachDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [AttachDatabaseRowContentDocumentInput](./inputs.md#attachdatabaserowcontentdocumentinput)! |
 | `auth`<br>[MutationRoot](./objects.md#mutationroot)! |  |
+| `bindCalcRange`<br>`String`! | `input`: [BindCalcRangeInput](./inputs.md#bindcalcrangeinput)! |
 | `bootstrapWorkspaceTags`<br>[WorkspaceTagBootstrapResultObjectType](./objects.md#workspacetagbootstrapresultobjecttype)! | `input`: [BootstrapWorkspaceTagsInput](./inputs.md#bootstrapworkspacetagsinput)! |
 | `bulkApplyDatabaseCellPatches`<br>[DatabaseBulkOperationResult](./objects.md#databasebulkoperationresult)! | `input`: [BulkApplyDatabaseCellPatchesInput](./inputs.md#bulkapplydatabasecellpatchesinput)! |
 | `bulkClearDatabaseCellValue`<br>[DatabaseBulkOperationResult](./objects.md#databasebulkoperationresult)! | `input`: [BulkClearDatabaseCellValueInput](./inputs.md#bulkcleardatabasecellvalueinput)! |

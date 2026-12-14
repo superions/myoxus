@@ -2,7 +2,14 @@
 import { createOperationUuid } from "@myoxus/core/utils/uuid";
 import type { WorkbookWrite } from "@virgultum/content/workbook";
 import {
+  type CalcLinkInput,
+  type BindCalcRangeInput,
+  getWorkbookChoicesQuery,
+  getWorkbookCalcRangesQuery,
+  bindCalcRangeMutation,
   WorkbookAxis,
+  WorkbookNumberPreset,
+  WorkbookHorizontal,
   WorkbookCommandAction,
   executeWorkbookCommandMutation,
   getDocumentEditorKindQuery,
@@ -19,7 +26,10 @@ import {
 import type { Server } from "../server/entities/server";
 import type { WorkspaceEngine } from "../workspace/entities/engine";
 
-type Position = Omit<WorkbookPositionInput, "historyId" | "locale">;
+type Position = Omit<
+  WorkbookPositionInput,
+  "historyId" | "locale" | "calcTable"
+>;
 
 function encodeOperation(
   command: WorkbookWrite["command"],
@@ -30,6 +40,24 @@ function encodeOperation(
     return {
       resize: { ...command.resize, axis: WorkbookAxis[command.resize.axis] },
     };
+  if ("format" in command) {
+    const { target, change } = command.format;
+    if ("number" in change)
+      return {
+        format: {
+          target,
+          change: { number: WorkbookNumberPreset[change.number] },
+        },
+      };
+    if ("horizontal" in change)
+      return {
+        format: {
+          target,
+          change: { horizontal: WorkbookHorizontal[change.horizontal] },
+        },
+      };
+    return { format: { target, change } };
+  }
   if ("structure" in command) {
     const { change, confirmation } = command.structure;
     if ("insert" in change)
@@ -70,14 +98,58 @@ export class WorkbookReader {
     private readonly sync: WorkspaceEngine["doc"],
     private readonly historyId?: string,
     private readonly locale = "en",
+    private readonly calcTable?: CalcLinkInput,
   ) {}
 
+  get documentKey() {
+    return this.docId;
+  }
+  async choices(signal: AbortSignal) {
+    const { workspace } = await this.server.gql({
+      query: getWorkbookChoicesQuery,
+      variables: { workspaceId: this.workspaceId },
+      context: { signal },
+    });
+    signal.throwIfAborted();
+    if (!workspace) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
+    return workspace.workbooks;
+  }
+  async ranges(revisionId: string, signal: AbortSignal) {
+    const { workspaceId, docId } = this;
+    const { workspace } = await this.server.gql({
+      query: getWorkbookCalcRangesQuery,
+      variables: { workspaceId, docId, revisionId },
+      context: { signal },
+    });
+    signal.throwIfAborted();
+    if (!workspace?.doc) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
+    return workspace.doc.workbookCalcRanges;
+  }
+  async bind(
+    selection: Omit<BindCalcRangeInput, "workspaceId" | "workbookId">,
+    signal: AbortSignal,
+  ) {
+    const { bindCalcRange } = await this.server.gql({
+      query: bindCalcRangeMutation,
+      variables: {
+        input: {
+          ...selection,
+          workspaceId: this.workspaceId,
+          workbookId: this.docId,
+        },
+      },
+      context: { signal },
+    });
+    signal.throwIfAborted();
+    return bindCalcRange;
+  }
   /** A signal can be lost while disconnected. Neither the signal nor the
    * local replica can authoritatively select a package. */
   watch(invalidate: () => void, signal: AbortSignal, offline: () => void) {
-    const { sync, docId } = this;
+    const { sync, docId, calcTable } = this;
     const updated = sync.storage.subscribeDocUpdate((record) => {
-      if (record.docId === docId) invalidate();
+      if (record.docId === docId || record.docId === calcTable?.workbookId)
+        invalidate();
     });
     let pending = false;
     const connection = sync.docState$(docId).subscribe((state) => {
@@ -114,6 +186,7 @@ export class WorkbookReader {
       const variables: ExecuteWorkbookCommandMutationVariables = {
         input: {
           ...operation,
+          calcTable: this.calcTable,
           locale: this.locale,
           workspaceId,
           docId,
@@ -147,12 +220,20 @@ export class WorkbookReader {
     const { workspaceId, docId, historyId } = this;
     const { workspace } = await this.server.gql({
       query: getWorkbookQuery,
-      variables: { workspaceId, docId, historyId, locale: this.locale },
+      variables: {
+        workspaceId,
+        docId,
+        historyId,
+        locale: this.locale,
+        calcTable: this.calcTable,
+      },
       context: { signal },
     });
     signal.throwIfAborted();
     if (!workspace?.doc) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
     const book = workspace.doc.workbook;
+    if (this.calcTable && !book.calcTable)
+      throw new Error("MIX_CALC_TABLE_UNAVAILABLE");
     if (this.historyId === undefined && book.revisionId !== book.headId)
       throw new Error("MIX_WORKBOOK_HEAD_CHANGED");
     return book;
@@ -170,7 +251,12 @@ export class WorkbookReader {
       variables: {
         workspaceId,
         docId,
-        position: { ...position, historyId, locale: this.locale },
+        position: {
+          ...position,
+          historyId,
+          calcTable: this.calcTable,
+          locale: this.locale,
+        },
         rows,
         columns,
       },
@@ -191,7 +277,7 @@ export class WorkbookReader {
       variables: {
         workspaceId,
         docId,
-        position: { ...position, historyId, locale },
+        position: { ...position, historyId, calcTable: this.calcTable, locale },
         rows,
         columns,
       },
@@ -214,7 +300,12 @@ export class WorkbookReader {
       variables: {
         workspaceId,
         docId,
-        position: { ...position, historyId, locale: this.locale },
+        position: {
+          ...position,
+          historyId,
+          calcTable: this.calcTable,
+          locale: this.locale,
+        },
         text,
         caret,
         sumRows,
@@ -233,7 +324,12 @@ export class WorkbookReader {
       variables: {
         workspaceId,
         docId,
-        position: { ...position, historyId, locale: this.locale },
+        position: {
+          ...position,
+          historyId,
+          calcTable: this.calcTable,
+          locale: this.locale,
+        },
       },
       context: { signal },
     });

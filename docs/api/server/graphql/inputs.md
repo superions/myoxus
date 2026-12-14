@@ -358,6 +358,20 @@ Filter for \`adminAuditLog\` / \`adminAuditLogCount\` queries. All fields are op
 | `targetUnitId` | `ID` |  | Restrict to events tagged with a specific Organisationseinheit (\`target\_unit\_id\`). Set automatically by \`myOrganizationAuditLog\`. |
 | `to` | [DateTime](./scalars.md#datetime) |  | Upper bound (inclusive) on \`createdAt\`. |
 
+## BindCalcRangeInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `area` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
+| `name` | `String` |  |  |
+| `pageId` | `String`! |  |  |
+| `revisionId` | `String`! |  |  |
+| `scope` | `String` |  |  |
+| `tableId` | `Int` |  |  |
+| `workbookId` | `String`! |  |  |
+| `workspaceId` | `String`! |  |  |
+
 ## BlobUploadPartInput
 
 Acknowledgment of a completed part, used to finalize multipart uploads.
@@ -501,6 +515,15 @@ Bulk position rewrite — used by Kanban DnD and list reorder.
 | `expectedEditRevisions` | \[[BulkRowExpectedEditRevision](./inputs.md#bulkrowexpectededitrevision)!\] |  |  |
 | `force` | `Boolean` |  |  |
 | `updates` | \[[BulkDatabaseRowPositionInput](./inputs.md#bulkdatabaserowpositioninput)!\]! |  |  |
+
+## CalcLinkInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `anchorId` | `String`! |  |  |
+| `blockId` | `String`! |  |  |
+| `workbookId` | `String`! |  |  |
 
 ## CalendarEventInput
 
@@ -3469,6 +3492,7 @@ Input for the \`updateWorkspace\` mutation.
 | --- | --- | --- | --- |
 | `acceptExcelCalculation` | `Boolean`! |  = false |  |
 | `baseRevision` | `String`! |  |  |
+| `calcTable` | [CalcLinkInput](./inputs.md#calclinkinput) |  |  |
 | `command` | [WorkbookOperationInput](./inputs.md#workbookoperationinput)! |  |  |
 | `docId` | `String`! |  |  |
 | `locale` | `String` |  |  |
@@ -3481,6 +3505,14 @@ Input for the \`updateWorkspace\` mutation.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `source` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
+| `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
+
+## WorkbookFormatInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `change` | [WorkbookStyleChange](./inputs.md#workbookstylechange)! |  |  |
 | `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
 
 ## WorkbookLinesInput
@@ -3511,6 +3543,7 @@ Input for the \`updateWorkspace\` mutation.
 | `action` | [WorkbookCommandAction](./enums.md#workbookcommandaction) |  |  |
 | `clear` | [WorkbookRangeInput](./inputs.md#workbookrangeinput) |  |  |
 | `fill` | [WorkbookFillInput](./inputs.md#workbookfillinput) |  |  |
+| `format` | [WorkbookFormatInput](./inputs.md#workbookformatinput) |  |  |
 | `paste` | [WorkbookPasteInput](./inputs.md#workbookpasteinput) |  |  |
 | `resize` | [WorkbookResizeInput](./inputs.md#workbookresizeinput) |  |  |
 | `set` | [WorkbookSetInput](./inputs.md#workbooksetinput) |  |  |
@@ -3538,6 +3571,7 @@ Input for the \`updateWorkspace\` mutation.
 <!-- prettier-ignore -->
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `calcTable` | [CalcLinkInput](./inputs.md#calclinkinput) |  |  |
 | `column` | `Int`! |  |  |
 | `historyId` | `String` |  |  |
 | `locale` | `String` |  |  |
@@ -3603,6 +3637,19 @@ Input for the \`updateWorkspace\` mutation.
 | --- | --- | --- | --- |
 | `change` | [WorkbookStructureChange](./inputs.md#workbookstructurechange)! |  |  |
 | `confirmation` | `String` |  |  |
+
+## WorkbookStyleChange
+
+**OneOf input:** supply exactly one field with a non-null value.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `bold` | `Boolean` |  |  |
+| `horizontal` | [WorkbookHorizontal](./enums.md#workbookhorizontal) |  |  |
+| `italic` | `Boolean` |  |  |
+| `number` | [WorkbookNumberPreset](./enums.md#workbooknumberpreset) |  |  |
+| `underline` | `Boolean` |  |  |
 
 ## WorkspaceAssistanceOverrideInput
 

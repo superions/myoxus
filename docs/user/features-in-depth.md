@@ -284,6 +284,25 @@ Escape discards the draft. Outside editing, Tab
 leaves the grid. **Clear contents** affects the whole selection. Undo and redo
 apply to saved workbook changes. Resolve an outstanding edit before navigating.
 
+To change how a number is displayed, select the cells and open **Number
+format** in the formula bar. Choose a number, percentage, date or currency.
+For example, 0.19 displays as 19.00% with the percentage format. The saved
+number and any formula stay the same. A currency symbol does not convert
+the amount. Choose **General** to remove a number format.
+
+Use the alignment menu or select bold, italic or underline. With the grid
+focused, Ctrl+B, Ctrl+I and Ctrl+U also work (Command on macOS). In a
+narrow pane, open **Cell formatting** for the remaining controls.
+**Mixed** means the selection has different settings. Choosing one changes
+only that property across the selection. Other settings, including custom
+Excel formats, stay in place. Select a rectangle of up to 16,384 cells.
+Undo and redo also apply to formatting.
+
+Right-click a row or column header to insert or delete lines. Drag its edge
+to resize. Shift+F10 opens the grid menu at the active cell. Right-click a
+sheet tab to rename, move or delete it. Review affected sheets and broken
+references before confirming a deletion. Cancel keeps the selection.
+
 Open **Calculation and results** beside the sheet tabs. Pick a category
 to jump to an example and inspect its formula and last saved value. A saved
 value may be out of date. **Recalculate** updates supported results, including

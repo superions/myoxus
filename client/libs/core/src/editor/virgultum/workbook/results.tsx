@@ -43,7 +43,7 @@ export function SavedResult({ session }: { session: WorkbookSession }) {
       tone="secondary"
       typographySlot="body-small"
       truncate="end"
-      maw="30%"
+      maw={session.viewportWidth >= 1100 ? "25%" : "19%"}
       title={
         excel
           ? t["com.myoxus.workbook.requires-excel"]() + " · " + label
@@ -123,7 +123,8 @@ export function Results({ session }: { session: WorkbookSession }) {
         : saved
           ? t["com.myoxus.workbook.committed"]()
           : status;
-  const canCalculate = edit.enabled && !empty && !session.stale;
+  const canCalculate =
+    !info.calcTable && edit.enabled && !empty && !session.stale;
   if (!canCalculate && !findings.length)
     return (
       <Badge title={limited ? t["com.myoxus.workbook.limited"]() : label}>

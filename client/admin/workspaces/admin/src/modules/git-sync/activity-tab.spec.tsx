@@ -853,4 +853,88 @@ describe("ActivityTab", () => {
       mutationTriggers.resolveGitSyncFileConflictMutation,
     ).toHaveBeenCalledOnce();
   });
+
+  test("omits empty content rows on structural conflicts and expands long content for ManualMerge prefill", async () => {
+    const longMyoxus = `ADMIN_LOCAL_START ${"x".repeat(260)} ADMIN_LOCAL_END`;
+    const longGit = `ADMIN_REMOTE_START ${"y".repeat(260)} ADMIN_REMOTE_END`;
+    useQueryMock.mockImplementation((options?: { query?: { id: string } }) => {
+      if (options?.query?.id === "getGitSyncConflictsQuery") {
+        return {
+          data: {
+            workspace: {
+              gitSyncConflicts: [
+                {
+                  id: "struct-1",
+                  repoPath: "docs/moved.md",
+                  conflictType: "RenameVsRename",
+                  resolution: "Open",
+                  sourceFormat: GitSyncSourceFormat.Markdown,
+                  myoxusRepoPath: "docs/a/moved.md",
+                  gitRepoPath: "docs/b/moved.md",
+                  baselineRepoPath: "docs/orig.md",
+                  allowedResolutions: [
+                    GitSyncConflictResolution.MyoxusWins,
+                    GitSyncConflictResolution.GitWins,
+                  ],
+                  myoxusContent: null,
+                  gitContent: null,
+                  createdAt: "2026-06-05T09:00:00Z",
+                },
+                {
+                  id: "long-1",
+                  repoPath: "docs/long.md",
+                  conflictType: "BothModified",
+                  resolution: "Open",
+                  sourceFormat: GitSyncSourceFormat.Markdown,
+                  myoxusRepoPath: null,
+                  gitRepoPath: null,
+                  baselineRepoPath: "docs/long.md",
+                  allowedResolutions: [
+                    GitSyncConflictResolution.MyoxusWins,
+                    GitSyncConflictResolution.GitWins,
+                    GitSyncConflictResolution.ManualMerge,
+                  ],
+                  myoxusContent: longMyoxus,
+                  gitContent: longGit,
+                  createdAt: "2026-06-05T09:05:00Z",
+                },
+              ],
+            },
+          },
+          isLoading: false,
+          mutate: queryMutateMock,
+        };
+      }
+      return { ...queryResult(options?.query?.id), mutate: queryMutateMock };
+    });
+
+    renderWithProvider(<ActivityTab />);
+    fireEvent.click(screen.getByRole("button", { name: "Select Alpha" }));
+
+    // Structural conflict omits empty Myoxus/Git content rows.
+    const structBtn = screen.getByRole("button", { name: /docs\/moved.md/ });
+    expect(structBtn.textContent).toContain("Renamed on both sides");
+    fireEvent.click(structBtn);
+    expect(await screen.findByText("docs/a/moved.md")).toBeInstanceOf(
+      HTMLElement,
+    );
+    expect(screen.queryByText("Myoxus content")).toBeNull();
+    expect(screen.queryByText("Git content")).toBeNull();
+
+    // Long content conflict supports full expand and ManualMerge prefill.
+    const longBtn = screen.getByRole("button", { name: /docs\/long.md/ });
+    expect(longBtn.textContent).toContain("Both modified");
+    fireEvent.click(longBtn);
+    await screen.findByTestId("admin-conflict-toggle-content-long-1");
+    expect(screen.queryByText(/ADMIN_LOCAL_END/)).toBeNull();
+    fireEvent.click(screen.getByTestId("admin-conflict-toggle-content-long-1"));
+    expect(screen.getByText(/ADMIN_LOCAL_END/)).toBeInstanceOf(HTMLElement);
+    expect(screen.getByText(/ADMIN_REMOTE_END/)).toBeInstanceOf(HTMLElement);
+
+    fireEvent.click(screen.getByTestId("admin-conflict-copy-myoxus-long-1"));
+    const mergeBox = screen.getByLabelText(
+      "Manual merge content",
+    ) as HTMLTextAreaElement;
+    expect(mergeBox.value).toBe(longMyoxus);
+  });
 });

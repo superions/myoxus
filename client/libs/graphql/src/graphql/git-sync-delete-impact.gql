@@ -1,0 +1,10 @@
+mutation getGitSyncProfileDeleteImpact($profileId: String!) {
+  gitSyncProfileDeleteImpact(profileId: $profileId) {
+    profileId
+    runs
+    documentBindings
+    fileBindings
+    openConflicts
+    credentials
+  }
+}

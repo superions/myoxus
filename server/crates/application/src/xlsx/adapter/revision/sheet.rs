@@ -33,6 +33,7 @@ pub(super) struct Worksheet {
   dimension: Option<Span>,
   rows: BTreeMap<u32, Span>,
   cells: BTreeMap<CellRef, Span>,
+  column_styles: BTreeMap<u32, (u32, u32)>,
   restricted: Vec<(RangeRef, Block)>,
 }
 
@@ -50,6 +51,7 @@ impl Worksheet {
     let mut dimension = None;
     let mut rows = BTreeMap::new();
     let mut cells = BTreeMap::new();
+    let mut column_styles = BTreeMap::new();
     let mut restricted = Vec::new();
     let mut path = Vec::new();
     let mut starts = Vec::new();
@@ -61,7 +63,17 @@ impl Worksheet {
           starts.push(events.span());
           path.push(name);
           let attr = |k: &str| attrs.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
-          if path == ["s:worksheet", "s:sheetData", "s:row"] {
+          if path == ["s:worksheet", "s:cols", "s:col"] {
+            if let Some(style) = attr("style").and_then(|v| v.parse().ok()) {
+              let number = |key| {
+                attr(key)
+                  .and_then(|v| v.parse::<u32>().ok())
+                  .and_then(|n| n.checked_sub(1))
+                  .ok_or(InvalidPackage)
+              };
+              column_styles.insert(number("min")?, (number("max")?, style));
+            }
+          } else if path == ["s:worksheet", "s:sheetData", "s:row"] {
             let n = match attr("r") {
               Some(s) => s
                 .parse::<u32>()
@@ -124,6 +136,7 @@ impl Worksheet {
       dimension,
       rows,
       cells,
+      column_styles,
       restricted,
     })
   }
@@ -138,6 +151,47 @@ impl Worksheet {
         .first_start(&self.xml[span.open.clone()], Local(name))
         .ok_or(InvalidPackage)?,
     )
+  }
+
+  /// File xf indices are independent of interned model IDs. Inherit the
+  /// original row or column xf when materializing a previously empty cell.
+  pub fn style_index(&self, pos: CellRef, has_cell: bool) -> Result<u32> {
+    if let Some(span) = self.cells.get(&pos) {
+      let tag = self.tag(span, "c")?;
+      if has_cell || tag.has_attr("s") {
+        return Ok(tag.attr_u32("s").unwrap_or_default());
+      }
+    }
+    if let Some(span) = self.rows.get(&pos.row)
+      && let Some(s) = self.tag(span, "row")?.attr_u32("s")
+    {
+      return Ok(s);
+    }
+    Ok(
+      self
+        .column_styles
+        .range(..=pos.col)
+        .next_back()
+        .filter(|(_, (end, _))| pos.col <= *end)
+        .map_or(0, |(_, (_, s))| *s),
+    )
+  }
+
+  /// Replace only the cell opening tag. Even unsupported formula syntax,
+  /// rich text, caches and extensions stay byte-identical.
+  pub fn styled(&self, pos: CellRef, xf: usize) -> Result<Vec<u8>> {
+    if let Some(span) = self.cells.get(&pos) {
+      let mut tag = self.tag(span, "c")?;
+      tag.set_attr("s", xf);
+      if span.empty() {
+        return Ok(tag.to_xml().into_bytes());
+      }
+      let mut bytes = opening(&tag)?;
+      bytes.extend_from_slice(&self.xml[span.open.end..span.close.end]);
+      Ok(bytes)
+    } else {
+      Ok(self.new_cell(pos)?.with_attr("s", xf).to_xml().into_bytes())
+    }
   }
 
   pub fn cell(&self, pos: CellRef) -> Result<Option<El>> {

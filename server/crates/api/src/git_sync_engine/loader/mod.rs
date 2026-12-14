@@ -14,7 +14,7 @@ pub mod myoxus;
 
 pub use git_tree::{
   GitWorkingTreeScan, GitWorkingTreeScanInput, LoadedFileItem, LoadedGitDocument, MAX_FILE_SIZE_BYTES,
-  observed_output_paths, scan_git_working_tree,
+  extend_observed_with_previous_overviews, scan_git_working_tree,
 };
 pub use myoxus::{
   CaptureProjectionInput, CaptureProjectionResult, LoadResult, ProjectDocsInput, ProjectionMetrics,

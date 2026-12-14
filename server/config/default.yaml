@@ -654,7 +654,6 @@ git_sync:
   # webhook_allowed.
   webhook_secret: null
   network_timeout_secs: 120
-  dns_timeout_seconds: 5
   local_timeout_secs: 30
   repo_base_dir: "./storage/git-sync"
   clone_depth: 1
@@ -665,6 +664,8 @@ git_sync:
   max_docs_per_sync: 0
   max_mirror_storage_mb: 1024
   min_free_disk_mb: 500
+  # Per-profile distributed sync lock TTL in seconds (Redis SETNX).
+  lock_ttl_seconds: 300
   default_office_sync_mode: "convert_documents_only"
   default_standalone_file_mode: "attachment_pages"
   allow_workspace_file_handling_override: true
@@ -672,6 +673,7 @@ git_sync:
     - "image/png"
     - "image/jpeg"
     - "image/webp"
+    - "image/gif"
     - "image/svg+xml"
     - "application/pdf"
     - "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -701,6 +703,12 @@ git_sync:
     - "audio/mp4"
     - "audio/flac"
     - "audio/webm"
+    - "audio/aac"
+    - "audio/opus"
+    - "video/mp4"
+    - "video/webm"
+    - "video/quicktime"
+    - "video/ogg"
   mime_blocklist_admin: []
   mime_validation_mode: "warn"
 

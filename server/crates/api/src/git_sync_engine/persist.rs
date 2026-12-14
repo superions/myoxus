@@ -453,6 +453,7 @@ pub fn build_persistence_draft(input: PersistenceDraftInput<'_>) -> Result<GitSy
     myoxus_docs,
     existing_bindings,
     written_paths,
+    imported_hashes,
     file_actions,
   })?;
   Ok(facts)
@@ -467,6 +468,7 @@ pub struct VersionLinksInput<'a> {
   pub myoxus_docs: &'a [MyoxusDocState],
   pub existing_bindings: &'a [GitSyncBinding],
   pub written_paths: &'a HashMap<Uuid, String>,
+  pub imported_hashes: &'a HashMap<Uuid, (String, String)>,
   pub file_actions: &'a [FileReconcileAction],
 }
 
@@ -481,6 +483,7 @@ pub fn build_version_links(input: &VersionLinksInput<'_>) -> Result<Vec<GitSyncV
     myoxus_docs,
     existing_bindings,
     written_paths,
+    imported_hashes,
     file_actions,
   } = *input;
   let doc_map: HashMap<Uuid, &MyoxusDocState> = myoxus_docs.iter().map(|d| (d.doc_id, d)).collect();
@@ -519,7 +522,10 @@ pub fn build_version_links(input: &VersionLinksInput<'_>) -> Result<Vec<GitSyncV
       .filter(|path| !path.trim().is_empty())
       .ok_or_else(|| format!("version link for document {} has no repository path", action.doc_id))?;
 
-    let content_hash = doc_map.get(&action.doc_id).and_then(|d| d.content_hash.clone());
+    let content_hash = imported_hashes
+      .get(&action.doc_id)
+      .map(|(baseline_hash, _)| baseline_hash.clone())
+      .or_else(|| doc_map.get(&action.doc_id).and_then(|d| d.content_hash.clone()));
 
     links.push(GitSyncVersionLink {
       id: Uuid::new_v4(),

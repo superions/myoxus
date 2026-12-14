@@ -26,7 +26,21 @@ import {
   Textarea,
 } from "@myoxus/ui-facade";
 
-import { GIT_SYNC_SOURCE_FORMAT_LABELS } from "./git-sync-labels";
+import { useState } from "react";
+
+import {
+  conflictTypeLabel,
+  GIT_SYNC_SOURCE_FORMAT_LABELS,
+} from "./git-sync-labels";
+
+const CONTENT_PREVIEW_LIMIT = 240;
+
+function formatContentPreview(content: string, expanded: boolean): string {
+  if (expanded || content.length <= CONTENT_PREVIEW_LIMIT) {
+    return content;
+  }
+  return `${content.slice(0, CONTENT_PREVIEW_LIMIT)}…`;
+}
 
 export type AdminGitSyncDocConflict = NonNullable<
   GetGitSyncConflictsQuery["workspace"]
@@ -34,13 +48,6 @@ export type AdminGitSyncDocConflict = NonNullable<
 export type AdminGitSyncFileConflict = NonNullable<
   GetGitSyncFileConflictsQuery["workspace"]
 >["gitSyncFileConflicts"][number];
-
-function formatLabel(value: string): string {
-  return value
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (character) => character.toUpperCase());
-}
 
 export function resolveLabel(
   i18n: ReturnType<typeof useI18n>,
@@ -84,6 +91,7 @@ export function ConflictsSection({
   ) => void;
 }) {
   const i18n = useI18n();
+  const [expandedById, setExpandedById] = useState<Record<string, boolean>>({});
 
   return (
     <>
@@ -112,6 +120,13 @@ export function ConflictsSection({
                 (conflict.baselineRepoPath &&
                   conflict.baselineRepoPath !== conflict.repoPath),
               );
+              const hasContentSnippets = Boolean(
+                conflict.myoxusContent || conflict.gitContent,
+              );
+              const isExpanded = Boolean(expandedById[conflict.id]);
+              const hasLongContent =
+                (conflict.myoxusContent?.length ?? 0) > CONTENT_PREVIEW_LIMIT ||
+                (conflict.gitContent?.length ?? 0) > CONTENT_PREVIEW_LIMIT;
               return (
                 <AccordionItem key={conflict.id} value={conflict.id}>
                   <AccordionControl>
@@ -129,62 +144,136 @@ export function ConflictsSection({
                         </Badge>
                       ) : null}
                       <Badge tone="warning">
-                        {formatLabel(conflict.conflictType)}
+                        {conflictTypeLabel(i18n, conflict.conflictType)}
                       </Badge>
                     </Group>
                   </AccordionControl>
                   <AccordionPanel>
                     <Stack>
-                      <SettingsDefinitionList>
-                        {hasStructuralPaths ? (
-                          <>
-                            {conflict.myoxusRepoPath ? (
-                              <SettingsDefinitionItem
-                                label={i18n.t(
-                                  "com.myoxus.integration.git-sync.conflict.myoxus-path",
-                                )}
-                                mono
-                              >
-                                {conflict.myoxusRepoPath}
-                              </SettingsDefinitionItem>
-                            ) : null}
-                            {conflict.gitRepoPath ? (
-                              <SettingsDefinitionItem
-                                label={i18n.t(
-                                  "com.myoxus.integration.git-sync.conflict.git-path",
-                                )}
-                                mono
-                              >
-                                {conflict.gitRepoPath}
-                              </SettingsDefinitionItem>
-                            ) : null}
-                            {conflict.baselineRepoPath ? (
-                              <SettingsDefinitionItem
-                                label={i18n.t(
-                                  "com.myoxus.integration.git-sync.conflict.baseline-path",
-                                )}
-                                mono
-                              >
-                                {conflict.baselineRepoPath}
-                              </SettingsDefinitionItem>
-                            ) : null}
-                          </>
-                        ) : null}
-                        <SettingsDefinitionItem
-                          label={i18n.t(
-                            "admin.git-sync.activity.myoxus-content",
-                          )}
-                          mono
-                        >
-                          {conflict.myoxusContent?.slice(0, 240) || "—"}
-                        </SettingsDefinitionItem>
-                        <SettingsDefinitionItem
-                          label={i18n.t("admin.git-sync.activity.git-content")}
-                          mono
-                        >
-                          {conflict.gitContent?.slice(0, 240) || "—"}
-                        </SettingsDefinitionItem>
-                      </SettingsDefinitionList>
+                      {hasStructuralPaths || hasContentSnippets ? (
+                        <SettingsDefinitionList>
+                          {hasStructuralPaths ? (
+                            <>
+                              {conflict.myoxusRepoPath ? (
+                                <SettingsDefinitionItem
+                                  label={i18n.t(
+                                    "com.myoxus.integration.git-sync.conflict.myoxus-path",
+                                  )}
+                                  mono
+                                >
+                                  {conflict.myoxusRepoPath}
+                                </SettingsDefinitionItem>
+                              ) : null}
+                              {conflict.gitRepoPath ? (
+                                <SettingsDefinitionItem
+                                  label={i18n.t(
+                                    "com.myoxus.integration.git-sync.conflict.git-path",
+                                  )}
+                                  mono
+                                >
+                                  {conflict.gitRepoPath}
+                                </SettingsDefinitionItem>
+                              ) : null}
+                              {conflict.baselineRepoPath ? (
+                                <SettingsDefinitionItem
+                                  label={i18n.t(
+                                    "com.myoxus.integration.git-sync.conflict.baseline-path",
+                                  )}
+                                  mono
+                                >
+                                  {conflict.baselineRepoPath}
+                                </SettingsDefinitionItem>
+                              ) : null}
+                            </>
+                          ) : null}
+                          {conflict.myoxusContent ? (
+                            <SettingsDefinitionItem
+                              label={i18n.t(
+                                "admin.git-sync.activity.myoxus-content",
+                              )}
+                              mono
+                            >
+                              {formatContentPreview(
+                                conflict.myoxusContent,
+                                isExpanded,
+                              )}
+                            </SettingsDefinitionItem>
+                          ) : null}
+                          {conflict.gitContent ? (
+                            <SettingsDefinitionItem
+                              label={i18n.t(
+                                "admin.git-sync.activity.git-content",
+                              )}
+                              mono
+                            >
+                              {formatContentPreview(
+                                conflict.gitContent,
+                                isExpanded,
+                              )}
+                            </SettingsDefinitionItem>
+                          ) : null}
+                        </SettingsDefinitionList>
+                      ) : null}
+                      {hasLongContent ||
+                      (canManualMerge && hasContentSnippets) ? (
+                        <SettingsToolbar justify="flex-start">
+                          {hasLongContent ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              data-testid={`admin-conflict-toggle-content-${conflict.id}`}
+                              onClick={() =>
+                                setExpandedById((previous) => ({
+                                  ...previous,
+                                  [conflict.id]: !previous[conflict.id],
+                                }))
+                              }
+                            >
+                              {i18n.t(
+                                isExpanded
+                                  ? "com.myoxus.integration.git-sync.conflict.hide-full-content"
+                                  : "com.myoxus.integration.git-sync.conflict.show-full-content",
+                              )}
+                            </Button>
+                          ) : null}
+                          {canManualMerge && conflict.myoxusContent ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={disabled}
+                              data-testid={`admin-conflict-copy-myoxus-${conflict.id}`}
+                              onClick={() =>
+                                onManualMergeChange(
+                                  conflict.id,
+                                  conflict.myoxusContent ?? "",
+                                )
+                              }
+                            >
+                              {i18n.t(
+                                "com.myoxus.integration.git-sync.conflict.copy-myoxus-to-merge",
+                              )}
+                            </Button>
+                          ) : null}
+                          {canManualMerge && conflict.gitContent ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={disabled}
+                              data-testid={`admin-conflict-copy-git-${conflict.id}`}
+                              onClick={() =>
+                                onManualMergeChange(
+                                  conflict.id,
+                                  conflict.gitContent ?? "",
+                                )
+                              }
+                            >
+                              {i18n.t(
+                                "com.myoxus.integration.git-sync.conflict.copy-git-to-merge",
+                              )}
+                            </Button>
+                          ) : null}
+                        </SettingsToolbar>
+                      ) : null}
                       {canManualMerge ? (
                         <Textarea
                           label={i18n.t(
@@ -264,7 +353,7 @@ export function ConflictsSection({
                         {conflict.repoPath}
                       </SettingsStatusText>
                       <Badge tone="warning">
-                        {formatLabel(conflict.conflictType)}
+                        {conflictTypeLabel(i18n, conflict.conflictType)}
                       </Badge>
                     </Group>
                   </AccordionControl>

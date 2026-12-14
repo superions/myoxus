@@ -31,6 +31,16 @@ struct OrganizerIngressContext {
 #[async_trait]
 impl DocUpdateStore for SqlxDocStore {
   #[instrument(skip_all)]
+  async fn bind_calc_range(
+    &self,
+    page: &myoxus_application::permission::DocResource,
+    source: Uuid,
+    revision: Uuid,
+    selection: myoxus_application::xlsx::CalcRange,
+  ) -> AuthResult<Uuid> {
+    self.register_range(page, source, revision, selection).await
+  }
+  #[instrument(skip_all)]
   async fn commit_workbook(
     &self,
     source: &myoxus_application::permission::DocResource,

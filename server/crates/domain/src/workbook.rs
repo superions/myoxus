@@ -48,6 +48,16 @@ impl CellRange {
         .is_some_and(|end| end <= Self::MAX_COLUMNS)
   }
 
+  pub fn contains(self, inner: Self) -> bool {
+    self.is_valid()
+      && inner.is_valid()
+      && inner.sheet_id == self.sheet_id
+      && inner.row >= self.row
+      && inner.column >= self.column
+      && inner.row + inner.rows <= self.row + self.rows
+      && inner.column + inner.columns <= self.column + self.columns
+  }
+
   pub fn fits_viewport(self) -> bool {
     self.is_valid() && self.rows <= 256 && self.columns <= 128 && self.rows * self.columns <= 4096
   }
@@ -104,8 +114,27 @@ impl FormulaResults {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RangeAnchor {
+  #[serde(default)]
+  pub kind: AnchorKind,
   pub id: Uuid,
   pub area: Option<CellRange>,
+}
+
+/// Names are unique within their original scope, not across the workbook.
+/// The owning sheet UUID and the allocated anchor UUID are always required.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnchorKind {
+  #[default]
+  Rectangle,
+  Name {
+    scope: Option<Uuid>,
+    name: String,
+  },
+  Table {
+    file_id: u32,
+    name: String,
+  },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

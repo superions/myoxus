@@ -5,6 +5,7 @@
 mod calculation;
 mod cells;
 mod dependencies;
+pub(super) mod format;
 mod metadata;
 mod sheet;
 pub(super) mod structure;
@@ -361,7 +362,7 @@ fn save(
           Some(id) => id,
           None => {
             let path = revision.opened.inspection.styles.as_ref().ok_or(InvalidOutput)?;
-            let id = metadata::date_xf(&mut archive, &mut changes, path)?;
+            let id = format::date_xf(&mut archive, &mut changes, path)?;
             date_xf = Some(id);
             id
           }

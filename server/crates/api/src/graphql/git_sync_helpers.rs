@@ -38,7 +38,7 @@ pub(super) fn normalize_optional_credential_identity(value: Option<&str>) -> Opt
 }
 
 pub(super) fn normalize_root_path(root_path: &str) -> Result<String> {
-  let root_path = root_path.trim();
+  let root_path = root_path.trim().trim_end_matches('/');
   if root_path.is_empty() {
     return Err(async_graphql::Error::new("rootPath must not be empty"));
   }
@@ -53,17 +53,16 @@ pub(super) fn normalize_root_path(root_path: &str) -> Result<String> {
   if root_path.contains('\0') {
     return Err(async_graphql::Error::new("rootPath must not contain null bytes"));
   }
-  if root_path.split('/').any(|segment| segment == "..") {
+  if root_path
+    .split('/')
+    .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+  {
     return Err(async_graphql::Error::new(
-      "rootPath must not contain '..' path traversal segments",
+      "rootPath must not contain empty, '.', or '..' path segments",
     ));
   }
 
-  let mut normalized = root_path.to_string();
-  if !normalized.ends_with('/') {
-    normalized.push('/');
-  }
-  Ok(normalized)
+  Ok(format!("{root_path}/"))
 }
 
 pub(super) fn build_credential_payload(
@@ -238,6 +237,16 @@ pub(super) async fn git_sync_schedule_preview(
     .map_err(map_git_sync_schedule_error)
 }
 
+async fn resolve_policy_redacted(
+  state: &crate::state::ApiState,
+  context: &'static str,
+) -> Result<crate::git_sync_engine::policy::EffectiveGitSyncPolicy> {
+  state.effective_git_sync_policy().await.map_err(|error| {
+    tracing::warn!(context, %error, "failed to resolve effective Git-Sync policy");
+    async_graphql::Error::new("failed to resolve Git-Sync policy")
+  })
+}
+
 #[tracing::instrument(skip(ctx))]
 pub(super) async fn git_sync_storage_usage(ctx: &Context<'_>) -> Result<GitSyncStorageUsageType> {
   let state = ctx
@@ -246,7 +255,8 @@ pub(super) async fn git_sync_storage_usage(ctx: &Context<'_>) -> Result<GitSyncS
   ensure_admin(ctx, state).await?;
 
   let repo_base_dir = std::path::PathBuf::from(&state.config.git_sync.repo_base_dir);
-  let max_mirror_storage_mb = state.config.git_sync.max_mirror_storage_mb;
+  let policy = resolve_policy_redacted(state, "storage_usage").await?;
+  let max_mirror_storage_mb = policy.max_mirror_storage_mb;
 
   let usage = myoxus_infrastructure::disk::compute_usage(&repo_base_dir, max_mirror_storage_mb).await;
 
@@ -284,10 +294,7 @@ pub(super) async fn create_git_sync_profile(
   let Some(pool) = state.metrics_pool() else {
     return Err(async_graphql::Error::new("database not available"));
   };
-  let policy = state
-    .effective_git_sync_policy()
-    .await
-    .map_err(async_graphql::Error::new)?;
+  let policy = resolve_policy_redacted(&state, "create_profile").await?;
   let auth_method = git_sync::map_auth_method_to_domain(input.auth_method);
   let sync_direction = input
     .sync_direction
@@ -305,7 +312,10 @@ pub(super) async fn create_git_sync_profile(
   let root_path = normalize_root_path(input.root_path.as_deref().unwrap_or("content/"))?;
   let credential_plaintext = build_credential_payload(auth_method, &input)?;
   let credential_data = myoxus_infrastructure::crypto::encrypt(&state.config.crypto.private_key, &credential_plaintext)
-    .map_err(|e| async_graphql::Error::new(format!("credential encryption failed: {e}")))?;
+    .map_err(|error| {
+      tracing::error!(%error, "Git-Sync credential encryption failed");
+      async_graphql::Error::new("credential encryption failed")
+    })?;
   let credential_json: serde_json::Value = serde_json::from_slice(&credential_plaintext)
     .map_err(|_| async_graphql::Error::new("invalid credential payload"))?;
   let remote_auth = crate::git_sync_engine::credential::build_auth(uuid::Uuid::nil(), auth_method, &credential_json)
@@ -380,10 +390,7 @@ pub(super) async fn update_git_sync_profile(
     .await
     .map_err(crate::graphql::utils::map_gql_error)?;
 
-  let policy = state
-    .effective_git_sync_policy()
-    .await
-    .map_err(async_graphql::Error::new)?;
+  let policy = resolve_policy_redacted(&state, "update_profile").await?;
   let (auth_method, remote_auth, encrypted_credential) = if let Some(credential) = input.credential {
     let auth_method = git_sync::map_auth_method_to_domain(credential.auth_method);
     let plaintext = build_credential_payload_fields(
@@ -493,10 +500,12 @@ pub(super) async fn delete_git_sync_profile(ctx: &Context<'_>, profile_id: Strin
   };
   let store = myoxus_infrastructure::git_sync::SqlxGitSyncStore::new(pool.clone());
   // Fetch profile to check workspace ownership
-  let profile = store
-    .get_profile(profile_id)
-    .await
-    .map_err(|e| async_graphql::Error::new(format!("profile not found: {e}")))?;
+  let profile = store.get_profile(profile_id).await.map_err(|error| {
+    if !matches!(error, myoxus_infrastructure::git_sync::GitSyncStoreError::NotFound) {
+      tracing::warn!(%profile_id, %error, "failed to load Git-Sync profile for deletion");
+    }
+    async_graphql::Error::new("Git-Sync profile not found")
+  })?;
   state
     .permission_service()
     .assert(
@@ -584,10 +593,7 @@ pub(super) async fn trigger_git_sync(
     return Err(async_graphql::Error::new("database not available"));
   };
   let store = myoxus_infrastructure::git_sync::SqlxGitSyncStore::new(pool.clone());
-  let policy = state
-    .effective_git_sync_policy()
-    .await
-    .map_err(async_graphql::Error::new)?;
+  let policy = resolve_policy_redacted(&state, "trigger_sync").await?;
   if !policy.enabled {
     return Err(async_graphql::Error::new(
       "Git Sync is disabled by administrator policy",
@@ -596,7 +602,10 @@ pub(super) async fn trigger_git_sync(
   let profile = store
     .get_profile_by_workspace(workspace_id)
     .await
-    .map_err(|e| async_graphql::Error::new(format!("store error: {e}")))?
+    .map_err(|error| {
+      tracing::warn!(%workspace_id, %error, "failed to load Git-Sync profile for manual trigger");
+      async_graphql::Error::new("Git-Sync profile lookup failed")
+    })?
     .ok_or_else(|| async_graphql::Error::new("no git sync profile configured for this workspace"))?;
   if !profile.enabled {
     return Err(async_graphql::Error::new("Git Sync profile is disabled"));
@@ -621,7 +630,10 @@ pub(super) async fn trigger_git_sync(
       myoxus_domain::git_sync::GitSyncRunSource::Manual,
     )
     .await
-    .map_err(|e| async_graphql::Error::new(format!("failed to create or select run: {e}")))?;
+    .map_err(|error| {
+      tracing::warn!(profile_id = %profile.id, %error, "failed to create or select Git-Sync pending run");
+      async_graphql::Error::new("failed to schedule Git-Sync run")
+    })?;
   tracing::info!(run_id = %created.id, profile_id = %profile.id, inserted, "sync run triggered via GraphQL");
 
   let queue = state
@@ -635,9 +647,7 @@ pub(super) async fn trigger_git_sync(
   .await
   .map_err(|error| {
     tracing::error!(profile_id = %profile.id, %error, "Git-Sync manual dispatch failed");
-    async_graphql::Error::new(format!(
-      "Git Sync dispatcher failed; Pending run remains recoverable: {error}"
-    ))
+    async_graphql::Error::new("Git Sync dispatcher failed; Pending run remains recoverable")
   })?;
 
   Ok(git_sync::map_run(dispatched))
@@ -658,10 +668,7 @@ pub(super) async fn test_git_connection(
   let Some(pool) = state.metrics_pool() else {
     return Err(async_graphql::Error::new("database not available"));
   };
-  let policy = state
-    .effective_git_sync_policy()
-    .await
-    .map_err(async_graphql::Error::new)?;
+  let policy = resolve_policy_redacted(&state, "test_connection").await?;
   let auth_method_domain = git_sync::map_auth_method_to_domain(auth_method);
   let repo_url = normalize_required_input("repo_url", &repo_url)?;
   let branch = branch
@@ -700,16 +707,28 @@ fn map_conflict_resolution_error(
   error: crate::git_sync_engine::conflicts::ConflictResolutionError,
 ) -> async_graphql::Error {
   use crate::git_sync_engine::conflicts::ConflictResolutionError;
-  let code = match &error {
-    ConflictResolutionError::AlreadyResolved(_) => "GitSyncConflictAlreadyResolved",
-    ConflictResolutionError::InvalidResolution(_) => "GitSyncInvalidResolution",
-    ConflictResolutionError::Validation(_) => "GitSyncConflictValidation",
-    ConflictResolutionError::Busy(_) => "GitSyncConflictBusy",
-    ConflictResolutionError::NotFound(_) => "GitSyncConflictNotFound",
-    ConflictResolutionError::Git(_) => "GitSyncGitError",
-    ConflictResolutionError::Storage(_) => "GitSyncStorageError",
+  let (code, message) = match error {
+    ConflictResolutionError::AlreadyResolved(_) => ("GitSyncConflictAlreadyResolved", error.to_string()),
+    ConflictResolutionError::InvalidResolution(_) => ("GitSyncInvalidResolution", error.to_string()),
+    ConflictResolutionError::Validation(_) => ("GitSyncConflictValidation", error.to_string()),
+    ConflictResolutionError::Busy(_) => ("GitSyncConflictBusy", error.to_string()),
+    ConflictResolutionError::NotFound(_) => ("GitSyncConflictNotFound", error.to_string()),
+    ConflictResolutionError::Git(details) => {
+      tracing::warn!(error = %details, "Git-Sync conflict resolution Git operation failed");
+      (
+        "GitSyncGitError",
+        "Git operation failed while resolving conflict".to_string(),
+      )
+    }
+    ConflictResolutionError::Storage(details) => {
+      tracing::warn!(error = %details, "Git-Sync conflict resolution storage operation failed");
+      (
+        "GitSyncStorageError",
+        "Storage operation failed while resolving conflict".to_string(),
+      )
+    }
   };
-  async_graphql::Error::new(error.to_string()).extend_with(|_, extensions| {
+  async_graphql::Error::new(message).extend_with(|_, extensions| {
     extensions.set("code", code);
   })
 }
@@ -726,14 +745,18 @@ pub(super) async fn resolve_git_sync_conflict(
   };
   let store = myoxus_infrastructure::git_sync::SqlxGitSyncStore::new(pool.clone());
   // Fetch conflict first to get profile_id, then check permission BEFORE resolving
-  let conflict = store
-    .get_conflict(conflict_id)
-    .await
-    .map_err(|e| async_graphql::Error::new(format!("conflict not found: {e}")))?;
-  let profile = store
-    .get_profile(conflict.profile_id)
-    .await
-    .map_err(|e| async_graphql::Error::new(format!("profile not found: {e}")))?;
+  let conflict = store.get_conflict(conflict_id).await.map_err(|error| {
+    if !matches!(error, myoxus_infrastructure::git_sync::GitSyncStoreError::NotFound) {
+      tracing::warn!(%conflict_id, %error, "failed to load Git-Sync conflict");
+    }
+    async_graphql::Error::new("Git-Sync conflict not found")
+  })?;
+  let profile = store.get_profile(conflict.profile_id).await.map_err(|error| {
+    if !matches!(error, myoxus_infrastructure::git_sync::GitSyncStoreError::NotFound) {
+      tracing::warn!(profile_id = %conflict.profile_id, %error, "failed to load Git-Sync profile for conflict");
+    }
+    async_graphql::Error::new("Git-Sync profile not found")
+  })?;
   state
     .permission_service()
     .assert(
@@ -778,10 +801,7 @@ pub(super) async fn resolve_git_sync_conflict(
       .await
       .map_err(crate::graphql::utils::map_gql_error)?;
   }
-  let policy = state
-    .effective_git_sync_policy()
-    .await
-    .map_err(async_graphql::Error::new)?;
+  let policy = resolve_policy_redacted(&state, "resolve_document_conflict").await?;
   let resolution_ctx = crate::git_sync_engine::conflicts::ConflictResolutionContext {
     store: &store,
     profile: &profile,
@@ -824,14 +844,18 @@ pub(super) async fn resolve_git_sync_file_conflict(
     return Err(async_graphql::Error::new("database not available"));
   };
   let store = myoxus_infrastructure::git_sync::SqlxGitSyncStore::new(pool.clone());
-  let conflict = store
-    .get_file_conflict(conflict_id)
-    .await
-    .map_err(|e| async_graphql::Error::new(format!("file conflict not found: {e}")))?;
-  let profile = store
-    .get_profile(conflict.profile_id)
-    .await
-    .map_err(|e| async_graphql::Error::new(format!("profile not found: {e}")))?;
+  let conflict = store.get_file_conflict(conflict_id).await.map_err(|error| {
+    if !matches!(error, myoxus_infrastructure::git_sync::GitSyncStoreError::NotFound) {
+      tracing::warn!(%conflict_id, %error, "failed to load Git-Sync file conflict");
+    }
+    async_graphql::Error::new("Git-Sync file conflict not found")
+  })?;
+  let profile = store.get_profile(conflict.profile_id).await.map_err(|error| {
+    if !matches!(error, myoxus_infrastructure::git_sync::GitSyncStoreError::NotFound) {
+      tracing::warn!(profile_id = %conflict.profile_id, %error, "failed to load Git-Sync profile for file conflict");
+    }
+    async_graphql::Error::new("Git-Sync profile not found")
+  })?;
   state
     .permission_service()
     .assert(
@@ -845,10 +869,7 @@ pub(super) async fn resolve_git_sync_file_conflict(
     .map_err(crate::graphql::utils::map_gql_error)?;
 
   let resolution = git_sync::map_resolution_to_domain(input.resolution);
-  let policy = state
-    .effective_git_sync_policy()
-    .await
-    .map_err(async_graphql::Error::new)?;
+  let policy = resolve_policy_redacted(&state, "resolve_file_conflict").await?;
   let resolution_ctx = crate::git_sync_engine::conflicts::ConflictResolutionContext {
     store: &store,
     profile: &profile,

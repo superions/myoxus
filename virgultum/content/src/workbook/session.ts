@@ -67,6 +67,23 @@ export class WorkbookSession {
       },
     );
   }
+  get viewportWidth() {
+    return this.width;
+  }
+  /** A format change retains both corners and the existing scroll anchor. */
+  restoreSelection(area: Rectangle) {
+    const active = this.view!.active;
+    if (!contains(area, active)) return;
+    this.extent = {
+      row: active.row === area.row ? area.row + area.rows - 1 : area.row,
+      column:
+        active.column === area.column
+          ? area.column + area.columns - 1
+          : area.column,
+    };
+    this.revealVersion++;
+    this.paint();
+  }
   get selection(): Rectangle {
     const band = this.edit.structure.band;
     if (band)
@@ -85,7 +102,7 @@ export class WorkbookSession {
   /** Grow the virtual surface in tile increments, never the workbook. */
   extendViewport(right: boolean, down: boolean) {
     const view = this.view;
-    if (!view || this.info?.preview) return;
+    if (!view || view.bounds || this.info?.preview) return;
     const rows = Math.min(1048576, view.rows.count + (down ? ROWS : 0));
     const columns = Math.min(16384, view.columns.count + (right ? COLUMNS : 0));
     if (view.rows.count === rows && view.columns.count === columns) return;
@@ -99,6 +116,8 @@ export class WorkbookSession {
       row: area.row + area.rows - 1,
       column: area.column + area.columns - 1,
     };
+    if (v.bounds && (!contains(v.bounds, area) || !contains(v.bounds, last)))
+      return;
     v.rows.count = Math.max(v.rows.count, last.row + 1);
     v.columns.count = Math.max(v.columns.count, last.column + 1);
     // Keep the active corner in view after an autoscrolled fill.
@@ -118,7 +137,12 @@ export class WorkbookSession {
     this.paint();
   }
   extend(at: Address) {
-    if (!this.view || this.edit.pending) return;
+    if (
+      !this.view ||
+      this.edit.pending ||
+      (this.view.bounds && !contains(this.view.bounds, at))
+    )
+      return;
     if (this.extent?.row === at.row && this.extent.column === at.column) return;
     this.edit.resetSelection();
     this.extent = { row: at.row, column: at.column };
@@ -146,6 +170,16 @@ export class WorkbookSession {
     this.tiles.clear();
   }
   private fail(error: unknown) {
+    if (this.host.linked) {
+      // A detached or denied Page reference may not retain even an unsaved
+      // draft, source title or clipboard. A retry creates a new binding.
+      this.lifetime.abort();
+      this.refreshing?.abort();
+      this.info = undefined;
+      this.view = undefined;
+      this.views.clear();
+      this.tiles.clear();
+    }
     if (this.info && (this.edit.draft || this.edit.problem === "uncertain")) {
       this.edit.conflict();
       return;
@@ -171,6 +205,8 @@ export class WorkbookSession {
       },
       this.lifetime.signal,
       () => {
+        if (this.host.linked)
+          return this.fail(new Error("MIX_CALC_TABLE_UNAVAILABLE"));
         this.stale = true;
         this.refreshing?.abort();
         this.notify();
@@ -198,6 +234,7 @@ export class WorkbookSession {
         !this.error &&
         info.revisionId === this.info?.revisionId &&
         info.headId === this.info.headId &&
+        info.calcTable?.title === this.info.calcTable?.title &&
         info.actions.join() === this.info.actions.join()
       ) {
         if (returnTo) this.showSheet(returnTo);
@@ -228,7 +265,15 @@ export class WorkbookSession {
           this.views.delete(id);
           continue;
         }
-        const next = new SheetView(updated, info.preview);
+        const next = new SheetView(
+          updated,
+          info.preview,
+          info.calcTable?.selection,
+        );
+        if (next.bounds && !contains(next.bounds, old.active)) {
+          this.views.set(id, next);
+          continue;
+        }
         next.active = old.active;
         next.rows.count = Math.max(next.rows.count, old.active.row + 1);
         next.columns.count = Math.max(
@@ -253,7 +298,8 @@ export class WorkbookSession {
       if (!signal.aborted) {
         // A failed authorization refresh invalidates all prior cell data.
         // Keep only the local text available while access is retried.
-        if (this.edit.draft && !this.edit.saving) this.edit.retain();
+        if (!this.host.linked && this.edit.draft && !this.edit.saving)
+          this.edit.retain();
         this.info = undefined;
         this.view = undefined;
         this.views.clear();
@@ -288,7 +334,9 @@ export class WorkbookSession {
     this.selectedCell = undefined;
     this.detail = undefined;
     this.error = undefined;
-    this.view = this.views.get(id) ?? new SheetView(sheet, this.info?.preview);
+    this.view =
+      this.views.get(id) ??
+      new SheetView(sheet, this.info?.preview, this.info?.calcTable?.selection);
     this.views.set(id, this.view);
     this.paint();
   }
@@ -414,10 +462,16 @@ export class WorkbookSession {
     const view = this.view!;
     const row = at.row - (at.row % ROWS),
       column = at.column - (at.column % COLUMNS);
+    // Tile keys stay aligned to the source sheet. Never request a cell
+    // beyond the authorized intersection, including the first partial tile.
+    const startRow = Math.max(view.rows.first, row);
+    const startColumn = Math.max(view.columns.first, column);
     const tile = await this.host.range(
-      this.position({ row, column }),
-      ROWS,
-      COLUMNS,
+      this.position({ row: startRow, column: startColumn }),
+      view.bounds ? Math.min(row + ROWS, view.rows.count) - startRow : ROWS,
+      view.bounds
+        ? Math.min(column + COLUMNS, view.columns.count) - startColumn
+        : COLUMNS,
       signal,
     );
     signal.throwIfAborted();
@@ -458,6 +512,7 @@ export class WorkbookSession {
     const at = parseAddress(text);
     if (
       !at ||
+      (v.bounds && !contains(v.bounds, at)) ||
       (this.info?.preview &&
         (at.row >= v.rows.count || at.column >= v.columns.count))
     ) {
@@ -500,7 +555,8 @@ export class WorkbookSession {
 
   reveal(at: Address, merge?: Rectangle) {
     const v = this.view!;
-    if (!this.info?.preview) {
+    if (v.bounds && !contains(v.bounds, at)) return;
+    if (!this.info?.preview && !v.bounds) {
       v.rows.count = Math.max(v.rows.count, at.row + 1);
       v.columns.count = Math.max(v.columns.count, at.column + 1);
     }
@@ -529,7 +585,12 @@ export class WorkbookSession {
     const cell = this.viewport?.cells.find(
       (c) => c.row === at.row && c.column === at.column,
     );
-    if (!v || this.lifetime.signal.aborted) return;
+    if (
+      !v ||
+      this.lifetime.signal.aborted ||
+      (v.bounds && !contains(v.bounds, at))
+    )
+      return;
     this.addressError = false;
     this.extent = undefined;
     this.edit.resetSelection();
@@ -584,8 +645,8 @@ export class WorkbookSession {
     if (column < 0 && nextColumn >= 0)
       nextColumn = v.columns.at(v.columns.offset(nextColumn + 1) - 0.01);
     if (
-      nextRow < 0 ||
-      nextColumn < 0 ||
+      nextRow < v.rows.first ||
+      nextColumn < v.columns.first ||
       nextRow >= v.rows.count ||
       nextColumn >= v.columns.count
     )

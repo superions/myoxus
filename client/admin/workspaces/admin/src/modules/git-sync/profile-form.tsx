@@ -23,18 +23,11 @@ import {
   FormSelect,
   Input,
   notify,
-  NumberInput,
-  PasswordInput,
   SettingsControlList,
-  SettingsDefinitionItem,
-  SettingsDefinitionList,
   SettingsNotice,
   SettingsSectionHeading,
-  SettingsStatusText,
-  SettingsSwitchRow,
   SettingsToolbar,
   Stack,
-  Textarea,
 } from "@myoxus/ui-facade";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -43,21 +36,36 @@ import { useQuery } from "../../use-query";
 import {
   GIT_SYNC_AUTH_LABELS,
   GIT_SYNC_DIRECTION_LABELS,
-  GIT_SYNC_MISFIRE_LABELS,
   GIT_SYNC_OFFICE_MODE_LABELS,
   GIT_SYNC_STANDALONE_FILE_MODE_LABELS,
   GIT_SYNC_TRIGGER_LABELS,
   INHERIT_MODE_VALUE,
 } from "./git-sync-labels";
+import { ProfileCredentialSection } from "./profile-credential-section";
+import {
+  ProfileScheduleSection,
+  type SelectOption,
+} from "./profile-schedule-section";
 import {
   type AdminGitSyncProfile,
   type AdminScheduleOccurrence,
   type EditorLifecycle,
-  formatScheduleOccurrence,
   type ProfileErrorField,
   serverErrorField,
   serverErrorMessage,
 } from "./profile-types";
+
+const DIRECTION_POLICY_MAP: Record<string, GitSyncDirection> = {
+  bidirectional: GitSyncDirection.Bidirectional,
+  myoxus_to_git: GitSyncDirection.MyoxusToGit,
+  git_to_myoxus: GitSyncDirection.GitToMyoxus,
+};
+
+const AUTH_METHOD_POLICY_MAP: Record<string, GitSyncAuthMethod> = {
+  https_token: GitSyncAuthMethod.HttpsToken,
+  https_password: GitSyncAuthMethod.HttpsPassword,
+  ssh_key: GitSyncAuthMethod.SshKey,
+};
 
 function isValidRepoUrl(value: string) {
   const trimmed = value.trim();
@@ -205,52 +213,6 @@ export function ProfileForm({
     );
   }, [overrideLocked, profile?.officeSyncMode, profile?.standaloneFileMode]);
 
-  useEffect(() => {
-    if (!profile && !dirty && policies?.defaultBranch && branch === "main") {
-      baseline.current = JSON.stringify([
-        repoUrl,
-        policies.defaultBranch,
-        rootPath,
-        syncDirection,
-        triggerMode,
-        pollingInterval,
-        cronExpression,
-        cronTimezone,
-        cronMisfirePolicy,
-        officeSyncMode,
-        standaloneFileMode,
-        authMethod,
-        token,
-        username,
-        password,
-        sshPrivateKey,
-        enabled,
-      ]);
-      setBranch(policies.defaultBranch);
-    }
-  }, [
-    branch,
-    policies?.defaultBranch,
-    profile,
-    dirty,
-    repoUrl,
-    rootPath,
-    syncDirection,
-    triggerMode,
-    pollingInterval,
-    cronExpression,
-    cronTimezone,
-    cronMisfirePolicy,
-    officeSyncMode,
-    standaloneFileMode,
-    authMethod,
-    token,
-    username,
-    password,
-    sshPrivateKey,
-    enabled,
-  ]);
-
   const previewEnabled =
     triggerMode === GitSyncTriggerMode.Cron &&
     cronExpression.trim().length > 0 &&
@@ -313,14 +275,13 @@ export function ProfileForm({
   );
 
   const triggerOptions = useMemo(() => {
-    const available: Array<{
-      value: GitSyncTriggerMode;
-      label: string;
-      disabled?: boolean;
-    }> = Object.values(GitSyncTriggerMode)
+    const available: SelectOption<GitSyncTriggerMode>[] = Object.values(
+      GitSyncTriggerMode,
+    )
       .filter((value) => {
         if (
           value === GitSyncTriggerMode.Polling ||
+          value === GitSyncTriggerMode.Cron ||
           value === GitSyncTriggerMode.HistoryCapture
         ) {
           if (policies?.autoSyncAllowed === false) return false;
@@ -355,22 +316,136 @@ export function ProfileForm({
     profile,
     syncDirection,
   ]);
-  const directionOptions = useMemo(
-    () =>
-      Object.values(GitSyncDirection).map((value) => ({
-        value,
-        label: i18n.t(GIT_SYNC_DIRECTION_LABELS[value]),
-      })),
-    [i18n],
-  );
-  const authOptions = useMemo(
-    () =>
-      Object.values(GitSyncAuthMethod).map((value) => ({
-        value,
-        label: i18n.t(GIT_SYNC_AUTH_LABELS[value]),
-      })),
-    [i18n],
-  );
+  const directionOptions = useMemo(() => {
+    const allowedValues = (policies?.allowedDirections ?? [])
+      .map((entry) => DIRECTION_POLICY_MAP[entry])
+      .filter((entry): entry is GitSyncDirection => Boolean(entry));
+    const available: SelectOption<GitSyncDirection>[] = (
+      allowedValues.length > 0
+        ? Object.values(GitSyncDirection).filter((value) =>
+            allowedValues.includes(value),
+          )
+        : Object.values(GitSyncDirection)
+    ).map((value) => ({
+      value,
+      label: i18n.t(GIT_SYNC_DIRECTION_LABELS[value]),
+    }));
+    if (
+      profile &&
+      !available.some((option) => option.value === profile.syncDirection)
+    ) {
+      available.unshift({
+        value: profile.syncDirection,
+        label: i18n.t(GIT_SYNC_DIRECTION_LABELS[profile.syncDirection]),
+        disabled: true,
+      });
+    }
+    return available;
+  }, [i18n, policies?.allowedDirections, profile]);
+  const authOptions = useMemo(() => {
+    const allowedValues = (policies?.allowedAuthMethods ?? [])
+      .map((entry) => AUTH_METHOD_POLICY_MAP[entry])
+      .filter((entry): entry is GitSyncAuthMethod => Boolean(entry));
+    const available: SelectOption<GitSyncAuthMethod>[] = (
+      allowedValues.length > 0
+        ? Object.values(GitSyncAuthMethod).filter((value) =>
+            allowedValues.includes(value),
+          )
+        : Object.values(GitSyncAuthMethod)
+    ).map((value) => ({
+      value,
+      label: i18n.t(GIT_SYNC_AUTH_LABELS[value]),
+    }));
+    if (
+      profile &&
+      !available.some((option) => option.value === profile.authMethod)
+    ) {
+      available.unshift({
+        value: profile.authMethod,
+        label: i18n.t(GIT_SYNC_AUTH_LABELS[profile.authMethod]),
+        disabled: true,
+      });
+    }
+    return available;
+  }, [i18n, policies?.allowedAuthMethods, profile]);
+
+  useEffect(() => {
+    if (profile) return;
+    const nextBranch =
+      !dirty && policies?.defaultBranch && branch === "main"
+        ? policies.defaultBranch
+        : branch;
+    const nextDirection = directionOptions.some(
+      (option) => option.value === syncDirection,
+    )
+      ? syncDirection
+      : (directionOptions[0]?.value ?? GitSyncDirection.Bidirectional);
+    const nextAuth = authOptions.some((option) => option.value === authMethod)
+      ? authMethod
+      : (authOptions[0]?.value ?? GitSyncAuthMethod.HttpsToken);
+    const nextTrigger = triggerOptions.some(
+      (option) => option.value === triggerMode,
+    )
+      ? triggerMode
+      : (triggerOptions[0]?.value ?? GitSyncTriggerMode.Manual);
+    if (
+      nextBranch === branch &&
+      nextDirection === syncDirection &&
+      nextAuth === authMethod &&
+      nextTrigger === triggerMode
+    ) {
+      return;
+    }
+    if (!dirty) {
+      baseline.current = JSON.stringify([
+        repoUrl,
+        nextBranch,
+        rootPath,
+        nextDirection,
+        nextTrigger,
+        pollingInterval,
+        cronExpression,
+        cronTimezone,
+        cronMisfirePolicy,
+        officeSyncMode,
+        standaloneFileMode,
+        nextAuth,
+        token,
+        username,
+        password,
+        sshPrivateKey,
+        enabled,
+      ]);
+    }
+    if (nextBranch !== branch) setBranch(nextBranch);
+    if (nextDirection !== syncDirection) setSyncDirection(nextDirection);
+    if (nextAuth !== authMethod) setAuthMethod(nextAuth);
+    if (nextTrigger !== triggerMode) setTriggerMode(nextTrigger);
+  }, [
+    authMethod,
+    authOptions,
+    branch,
+    cronExpression,
+    cronMisfirePolicy,
+    cronTimezone,
+    directionOptions,
+    dirty,
+    enabled,
+    officeSyncMode,
+    password,
+    policies?.defaultBranch,
+    pollingInterval,
+    profile,
+    repoUrl,
+    rootPath,
+    sshPrivateKey,
+    standaloneFileMode,
+    syncDirection,
+    token,
+    triggerMode,
+    triggerOptions,
+    username,
+  ]);
   const timezoneOptions = useMemo(
     () =>
       (timezoneQuery.data?.gitSyncTimezones ?? []).map((value) => ({
@@ -535,7 +610,7 @@ export function ProfileForm({
       onDirtyChange?.(false);
       notify.success({
         title: profile
-          ? i18n.t("admin.actions.save")
+          ? i18n.t("com.myoxus.integration.git-sync.profile-updated")
           : i18n.t("com.myoxus.integration.git-sync.profile-created"),
       });
     } catch (error) {
@@ -622,132 +697,32 @@ export function ProfileForm({
               }
             }}
           />
-          <FormSelect
-            label={i18n.t("com.myoxus.integration.git-sync.field.trigger")}
-            value={triggerMode}
-            data={triggerOptions}
-            onChange={(value) => setTriggerMode(value as GitSyncTriggerMode)}
+          <ProfileScheduleSection
+            triggerMode={triggerMode}
+            triggerOptions={triggerOptions}
+            onTriggerModeChange={setTriggerMode}
+            pollingInterval={pollingInterval}
+            onPollingIntervalChange={setPollingInterval}
+            pollingIsValid={pollingIsValid}
+            cronExpression={cronExpression}
+            onCronExpressionChange={setCronExpression}
+            cronTimezone={cronTimezone}
+            onCronTimezoneChange={setCronTimezone}
+            cronMisfirePolicy={cronMisfirePolicy}
+            onCronMisfirePolicyChange={setCronMisfirePolicy}
+            timezoneOptions={timezoneOptions}
+            timezoneDisabled={
+              timezoneQuery.isLoading || Boolean(timezoneQuery.error)
+            }
+            previewLoading={previewQuery.isLoading}
+            previewError={previewQuery.error}
+            previewErrorField={previewErrorField}
+            previewErrorMessage={previewErrorMessage}
+            occurrences={occurrences}
+            submitted={submitted}
+            saveErrorField={saveErrorField}
+            saveErrorMessage={saveErrorMessage}
           />
-          {triggerMode === GitSyncTriggerMode.HistoryCapture ? (
-            <SettingsStatusText>
-              {i18n.t(
-                "com.myoxus.integration.git-sync.trigger.history-capture.description",
-              )}
-            </SettingsStatusText>
-          ) : null}
-          {triggerMode === GitSyncTriggerMode.Polling ? (
-            <FormRow
-              label={i18n.t("com.myoxus.integration.git-sync.trigger.polling")}
-              labelFor="git-sync-profile-polling"
-              error={
-                (submitted && !pollingIsValid) ||
-                saveErrorField === "pollingIntervalSecs"
-                  ? (saveErrorMessage ??
-                    i18n.t("admin.git-sync.recovery.title"))
-                  : undefined
-              }
-            >
-              <NumberInput
-                id="git-sync-profile-polling"
-                min={1}
-                value={pollingInterval}
-                onChange={(value) => setPollingInterval(String(value))}
-                suffix=" s"
-              />
-            </FormRow>
-          ) : null}
-          {triggerMode === GitSyncTriggerMode.Cron ? (
-            <>
-              <FormRow
-                label={i18n.t(
-                  "com.myoxus.integration.git-sync.field.cron-expression",
-                )}
-                labelFor="git-sync-profile-cron"
-                error={
-                  previewQuery.error &&
-                  (!previewErrorField || previewErrorField === "cronExpression")
-                    ? previewErrorMessage
-                    : saveErrorField === "cronExpression"
-                      ? (saveErrorMessage ??
-                        i18n.t("admin.git-sync.recovery.title"))
-                      : undefined
-                }
-              >
-                <Input
-                  id="git-sync-profile-cron"
-                  block
-                  mono
-                  value={cronExpression}
-                  onChange={setCronExpression}
-                  endFix={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => setCronExpression("0 * * * *")}
-                      aria-label={i18n.t("admin.logging.rotation.hourly")}
-                    >
-                      {i18n.t("admin.logging.rotation.hourly")}
-                    </Button>
-                  }
-                />
-              </FormRow>
-              <FormSelect
-                label={i18n.t("com.myoxus.common.timezone")}
-                value={cronTimezone}
-                searchable
-                data={timezoneOptions}
-                onChange={setCronTimezone}
-                disabled={
-                  timezoneQuery.isLoading || Boolean(timezoneQuery.error)
-                }
-                error={
-                  previewErrorField === "cronTimezone" ||
-                  saveErrorField === "cronTimezone"
-                    ? previewErrorField === "cronTimezone"
-                      ? previewErrorMessage
-                      : (saveErrorMessage ??
-                        i18n.t("admin.git-sync.recovery.title"))
-                    : undefined
-                }
-              />
-              <FormSelect
-                label={i18n.t(
-                  "com.myoxus.integration.git-sync.field.misfire-policy",
-                )}
-                value={cronMisfirePolicy}
-                data={Object.values(GitSyncCronMisfirePolicy).map((value) => ({
-                  value,
-                  label: i18n.t(GIT_SYNC_MISFIRE_LABELS[value]),
-                }))}
-                onChange={(value) =>
-                  setCronMisfirePolicy(value as GitSyncCronMisfirePolicy)
-                }
-              />
-              {previewQuery.isLoading ? (
-                <SettingsStatusText>
-                  {i18n.t("admin.common.loading")}
-                </SettingsStatusText>
-              ) : previewQuery.error && !previewErrorField ? (
-                <SettingsNotice tone="error">
-                  {previewErrorMessage}
-                </SettingsNotice>
-              ) : occurrences?.length ? (
-                <SettingsDefinitionList data-testid="git-sync-cron-preview">
-                  {occurrences.map((occurrence, index) => (
-                    <SettingsDefinitionItem
-                      key={occurrence.scheduledAtUtc}
-                      label={`${i18n.t(
-                        "com.myoxus.integration.git-sync.next-occurrence",
-                      )} ${index + 1}`}
-                      mono
-                    >
-                      {formatScheduleOccurrence(i18n.language, occurrence)}
-                    </SettingsDefinitionItem>
-                  ))}
-                </SettingsDefinitionList>
-              ) : null}
-            </>
-          ) : null}
           {policyQuery.error ? (
             <SettingsNotice tone="error">
               {i18n.t("admin.git-sync.recovery.description")}
@@ -798,60 +773,22 @@ export function ProfileForm({
               </Button>
             </SettingsToolbar>
           ) : null}
-          {profile ? (
-            <SettingsSwitchRow
-              label={i18n.t("admin.git-sync.profiles.status.enabled")}
-              checked={enabled}
-              onChange={setEnabled}
-            />
-          ) : (
-            <>
-              <FormSelect
-                label={i18n.t(
-                  "com.myoxus.integration.git-sync.field.auth-method",
-                )}
-                value={authMethod}
-                data={authOptions}
-                onChange={(value) => setAuthMethod(value as GitSyncAuthMethod)}
-              />
-              {authMethod === GitSyncAuthMethod.HttpsToken ? (
-                <PasswordInput
-                  label={i18n.t("com.myoxus.integration.git-sync.field.token")}
-                  value={token}
-                  onChange={setToken}
-                />
-              ) : null}
-              {authMethod === GitSyncAuthMethod.HttpsPassword ? (
-                <>
-                  <Input
-                    label={i18n.t(
-                      "com.myoxus.integration.git-sync.field.username",
-                    )}
-                    block
-                    value={username}
-                    onChange={setUsername}
-                  />
-                  <PasswordInput
-                    label={i18n.t(
-                      "com.myoxus.integration.git-sync.field.password",
-                    )}
-                    value={password}
-                    onChange={setPassword}
-                  />
-                </>
-              ) : null}
-              {authMethod === GitSyncAuthMethod.SshKey ? (
-                <Textarea
-                  label={i18n.t(
-                    "com.myoxus.integration.git-sync.field.ssh-private-key",
-                  )}
-                  value={sshPrivateKey}
-                  onChange={setSshPrivateKey}
-                  mono
-                />
-              ) : null}
-            </>
-          )}
+          <ProfileCredentialSection
+            isEditing={Boolean(profile)}
+            enabled={enabled}
+            onEnabledChange={setEnabled}
+            authMethod={authMethod}
+            authOptions={authOptions}
+            onAuthMethodChange={setAuthMethod}
+            token={token}
+            onTokenChange={setToken}
+            username={username}
+            onUsernameChange={setUsername}
+            password={password}
+            onPasswordChange={setPassword}
+            sshPrivateKey={sshPrivateKey}
+            onSshPrivateKeyChange={setSshPrivateKey}
+          />
           <SettingsToolbar justify="flex-end">
             {onCancel ? (
               <Button

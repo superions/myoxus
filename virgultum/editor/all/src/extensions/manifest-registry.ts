@@ -13,6 +13,7 @@ import { BookmarkViewExtension } from "@virgultum/embeds/view";
 import { BpmnViewExtension } from "@virgultum/block-bpmn/view";
 import { CalloutViewExtension } from "@virgultum/content/view";
 import { CodeBlockViewExtension } from "@virgultum/content/view";
+import { CalcTableViewExtension } from "@virgultum/embeds/view";
 import { DatabaseReferenceViewExtension } from "@virgultum/embeds/view";
 import { dividerManifest } from "@virgultum/content/manifests";
 import { EdgelessTextViewExtension } from "@virgultum/canvas/view";
@@ -120,6 +121,11 @@ const INTERNAL_MANIFESTS: ReadonlyArray<FeatureManifest> = [
   {
     id: featureManifestId("code"),
     view: [CodeBlockViewExtension],
+  },
+  {
+    id: featureManifestId("calc-table"),
+    scopes: ["page", "preview-page"] as const,
+    view: [CalcTableViewExtension],
   },
   {
     id: featureManifestId("database"),
@@ -319,6 +325,7 @@ const INTERNAL_VIEW_ORDER: ReadonlyArray<FeatureManifestId> = [
   featureManifestId("bookmark"),
   featureManifestId("callout"),
   featureManifestId("code"),
+  featureManifestId("calc-table"),
   featureManifestId("database"),
   featureManifestId("divider"),
   featureManifestId("edgeless-text"),

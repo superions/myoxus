@@ -225,9 +225,16 @@ pub fn resolve_git_sync_policy(
 
 pub fn extract_git_repo_host(repo_url: &str) -> Option<String> {
   fn host_from_authority(authority: &str) -> Option<String> {
-    let without_user = authority.rsplit('@').next().unwrap_or(authority);
-    let host = without_user.split(':').next().unwrap_or(without_user);
-    let host = host.trim().trim_matches('[').trim_matches(']');
+    let without_user = authority.rsplit('@').next().unwrap_or(authority).trim();
+    let host = if let Some(rest) = without_user.strip_prefix('[') {
+      let (ipv6, after) = rest.split_once(']')?;
+      if !after.is_empty() && !after.starts_with(':') {
+        return None;
+      }
+      ipv6.trim()
+    } else {
+      without_user.split(':').next().unwrap_or(without_user).trim()
+    };
     if host.is_empty() {
       None
     } else {
@@ -243,6 +250,14 @@ pub fn extract_git_repo_host(repo_url: &str) -> Option<String> {
   {
     let authority = rest.split('/').next().unwrap_or_default();
     return host_from_authority(authority);
+  }
+
+  // SCP-style SSH URL with bracketed IPv6 literal (`git@[::1]:org/repo.git`).
+  if let Some((authority_prefix, _path)) = repo_url.split_once("]:")
+    && authority_prefix.contains("@[")
+    && !authority_prefix.contains('/')
+  {
+    return host_from_authority(&format!("{authority_prefix}]"));
   }
 
   if let Some((authority, _)) = repo_url.split_once(':')
@@ -355,6 +370,32 @@ mod tests {
     assert_eq!(
       locked_policy.effective_standalone_file_mode(&overridden),
       StandaloneFileMode::DocumentsOnly
+    );
+  }
+
+  #[test]
+  fn extract_git_repo_host_handles_ipv6_bracketed_authorities() {
+    assert_eq!(
+      extract_git_repo_host("https://[::1]:8443/org/repo.git").as_deref(),
+      Some("::1")
+    );
+    assert_eq!(
+      extract_git_repo_host("https://[::1]/org/repo.git").as_deref(),
+      Some("::1")
+    );
+    assert_eq!(
+      extract_git_repo_host("ssh://git@[2001:DB8::1]:2222/org/repo.git").as_deref(),
+      Some("2001:db8::1")
+    );
+    assert_eq!(extract_git_repo_host("git@[::1]:org/repo.git").as_deref(), Some("::1"));
+    assert_eq!(extract_git_repo_host("https://[::1]evil/org/repo.git"), None);
+    assert_eq!(
+      extract_git_repo_host("https://user@Git.Example.DE:8443/team/repo.git").as_deref(),
+      Some("git.example.de")
+    );
+    assert_eq!(
+      extract_git_repo_host("git@git.example.de:team/repo.git").as_deref(),
+      Some("git.example.de")
     );
   }
 }

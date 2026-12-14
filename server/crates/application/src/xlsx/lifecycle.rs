@@ -55,6 +55,8 @@ impl WorkbookSeed {
     let mut sheets = selected.sheets;
     for sheet in &mut sheets {
       sheet.id = Uuid::new_v4();
+      // Incoming links belong exclusively to the original document.
+      sheet.anchors.clear();
     }
     Self {
       package: selected.package,

@@ -1,110 +1,36 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Transport-agnostic semantic Git-Sync conflict resolution.
-//!
-//! Resolving a conflict must change the next sync decision, not only the
-//! `git_sync_conflicts.resolution` marker. This module owns the server-side
-//! resolution logic without any GraphQL/HTTP transport dependency so GraphQL,
-//! Admin, and CLI callers share one authoritative contract:
-//! - Enforces server-authoritative [`allowed_resolutions_for_conflict`] /
-//!   [`allowed_file_conflict_resolutions`] (`ManualMerge` is limited to
-//!   non-`RenameVsRename` Markdown document conflicts).
-//! - Stages any inbound blob objects before opening the database transaction
-//!   and cleans up unreferenced newly staged objects if the DB commit fails.
-//! - Commits snapshot, Organizer, binding, baseline, blob accounting, search
-//!   text, and conflict resolution atomically in one PostgreSQL transaction via
-//!   `SqlxGitSyncStore::commit_resolved_document_conflict` or
-//!   `commit_resolved_file_conflict`, reusing the shared lock order
-//!   (`git_sync_profiles FOR UPDATE` -> `db$<ws>$folders` first-create lock ->
-//!   sorted `{workspace_root, organizer, leaf doc}` locks -> conflict row ->
-//!   `docs FOR UPDATE`).
+//! Document conflict resolution (`BothModified`, `RenameVsRename`,
+//! `RenameVsModify`, `DeleteVsModify`, `ModifyVsDelete`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fmt;
 use std::sync::Arc;
 
-use bytes::Bytes;
-use sha2::{Digest, Sha256};
-use thiserror::Error;
 use tracing::{info, instrument, warn};
 use uuid::Uuid;
 
 use myoxus_application::doc::DocService;
-use myoxus_application::git_sync::backend::{GitOperationGuard, GitRepositoryPort};
+use myoxus_application::git_sync::backend::GitRepositoryPort;
 use myoxus_application::git_sync::export::{self, GitSyncWriterScope, PathPlanDocument};
-use myoxus_application::git_sync::file_reconcile::blob_key_for_content;
 use myoxus_application::git_sync::hierarchy::{
   self, InboundOrganizerDocument, InboundOrganizerPlanInput, PreparedOrganizerPlan,
 };
 use myoxus_application::git_sync::projection;
 use myoxus_application::git_sync::reconcile::ReconcileAction;
-use myoxus_application::git_sync::{
-  GitSyncCoordinationError, GitSyncNativeOwnership, GitSyncRepositoryCoordination, GitSyncRepositoryScope,
-};
 use myoxus_application::markdown::content_hash;
 use myoxus_application::organizer::OrganizerService;
-use myoxus_application::ports::{BlobStoragePort, BlobWriteRequest, RedisPort};
+use myoxus_application::ports::BlobWriteRequest;
 use myoxus_domain::git_sync::{
-  ConflictResolution, ConflictType, GitSyncConflict, GitSyncFileBaseline, GitSyncFileBinding, GitSyncFileConflict,
-  GitSyncProfile, GitSyncSourceFormat, allowed_file_conflict_resolutions, allowed_resolutions_for_conflict,
+  ConflictResolution, ConflictType, GitSyncConflict, GitSyncProfile, GitSyncSourceFormat,
+  allowed_resolutions_for_conflict,
 };
 use myoxus_infrastructure::doc::SqlxDocStore;
 use myoxus_infrastructure::git_sync::{
-  Git2Adapter, GitSyncStoreError, MirrorDirectoryGuard, MirrorLockError, PgGitSyncRepositoryCoordination,
-  ResolvedDocumentBindingPatch, ResolvedDocumentBlobWrite, ResolvedDocumentConflictCommit,
-  ResolvedDocumentSnapshotWrite, ResolvedFileConflictCommit, SqlxGitSyncStore, acquire_profile_mirror,
+  GitSyncStoreError, ResolvedDocumentBindingPatch, ResolvedDocumentBlobWrite, ResolvedDocumentConflictCommit,
+  ResolvedDocumentSnapshotWrite, SqlxGitSyncStore,
 };
 
-use crate::config::AppConfig;
-
-use super::{codecs, credential, error::SyncError, locking, policy::EffectiveGitSyncPolicy, repo};
-
-/// Transport-agnostic error returned by Git-Sync conflict resolution.
-#[derive(Debug, Error)]
-pub enum ConflictResolutionError {
-  #[error("{0} is already resolved")]
-  AlreadyResolved(&'static str),
-  #[error("{0}")]
-  InvalidResolution(String),
-  #[error("{0}")]
-  Validation(String),
-  #[error("{0}")]
-  Busy(String),
-  #[error("{0}")]
-  NotFound(String),
-  #[error("{0}")]
-  Git(String),
-  #[error("{0}")]
-  Storage(String),
-}
-
-/// Shared dependency bundle passed into document and file conflict resolution.
-pub struct ConflictResolutionContext<'a> {
-  pub store: &'a SqlxGitSyncStore,
-  pub profile: &'a GitSyncProfile,
-  pub resolved_by: Uuid,
-  pub blob_storage: Option<&'a dyn BlobStoragePort>,
-  pub config: Option<&'a AppConfig>,
-  pub policy: Option<&'a EffectiveGitSyncPolicy>,
-  pub locks: Option<&'a locking::ProfileLocks>,
-  pub lock_redis: Option<&'a Arc<dyn RedisPort>>,
-}
-
-/// Retains the physical mirror, distributed profile, and repository locks for
-/// the exact lifetime of a prepared conflict-resolution [`Git2Adapter`].
-///
-/// Fields are ordered in reverse acquisition order (`_mirror`, `_profile`,
-/// `_repository`) so Rust drops them LIFO, mirroring `RunnerOperationOwnership`.
-struct ConflictOperationOwnership {
-  _mirror: Arc<MirrorDirectoryGuard>,
-  _profile: Arc<locking::ProfileLockGuard>,
-  _repository: Arc<GitSyncNativeOwnership>,
-}
-
-impl fmt::Debug for ConflictOperationOwnership {
-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.write_str("ConflictOperationOwnership")
-  }
-}
+use super::{ConflictResolutionContext, ConflictResolutionError, map_commit_error, prepare_git_repo_for_resolution};
+use crate::git_sync_engine::codecs;
 
 /// Apply a document conflict resolution and commit all side effects atomically
 /// in one PostgreSQL transaction.
@@ -436,22 +362,24 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
           if !seen_keys.insert(blob.blob_key.as_str()) {
             continue;
           }
-          match super::executor::blob_saga::promote_blob_durable(super::executor::blob_saga::BlobPromotionRequest {
-            blob_storage,
-            workspace_id: ctx.profile.workspace_id,
-            profile_id: ctx.profile.id,
-            repo_path: target_git_path,
-            content_hash: &blob.checksum,
-            bytes: &blob.bytes,
-            mime_type: &blob.mime,
-            blob_key_override: Some(&blob.blob_key),
-            promotion_context: None,
-          })
+          match crate::git_sync_engine::executor::blob_saga::promote_blob_durable(
+            crate::git_sync_engine::executor::blob_saga::BlobPromotionRequest {
+              blob_storage,
+              workspace_id: ctx.profile.workspace_id,
+              profile_id: ctx.profile.id,
+              repo_path: target_git_path,
+              content_hash: &blob.checksum,
+              bytes: &blob.bytes,
+              mime_type: &blob.mime,
+              blob_key_override: Some(&blob.blob_key),
+              promotion_context: None,
+            },
+          )
           .await
           {
             Ok(promoted) => promoted_conflict_blobs.push(promoted),
             Err(error) => {
-              if let Err(cleanup_err) = super::executor::blob_saga::cleanup_uncommitted_file_objects(
+              if let Err(cleanup_err) = crate::git_sync_engine::executor::blob_saga::cleanup_uncommitted_file_objects(
                 blob_storage,
                 &promoted_conflict_blobs,
                 Some(ctx.store),
@@ -518,7 +446,7 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
       {
         if let Some(blob_storage) = ctx.blob_storage
           && !promoted_conflict_blobs.is_empty()
-          && let Err(cleanup_err) = super::executor::blob_saga::cleanup_uncommitted_file_objects(
+          && let Err(cleanup_err) = crate::git_sync_engine::executor::blob_saga::cleanup_uncommitted_file_objects(
             blob_storage,
             &promoted_conflict_blobs,
             Some(ctx.store),
@@ -868,429 +796,6 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
   }
 }
 
-/// Apply a file conflict resolution and commit binding, baseline, and conflict
-/// marker atomically in one PostgreSQL transaction.
-#[instrument(skip(ctx, conflict), fields(conflict_id = %conflict.id, resolution = %resolution))]
-pub async fn resolve_file_conflict(
-  ctx: &ConflictResolutionContext<'_>,
-  conflict: &GitSyncFileConflict,
-  resolution: ConflictResolution,
-) -> Result<(), ConflictResolutionError> {
-  if conflict.resolution != ConflictResolution::Open
-    || !ctx
-      .store
-      .conflict_is_open(conflict.id, true)
-      .await
-      .map_err(|_| ConflictResolutionError::Storage("file conflict state is unavailable".into()))?
-  {
-    return Err(ConflictResolutionError::AlreadyResolved("file conflict"));
-  }
-  let mut git_repo = None;
-  let mut commit_oid = None;
-  if resolution == ConflictResolution::GitWins {
-    let config = ctx.config.ok_or_else(|| {
-      ConflictResolutionError::Validation("server config is required for GitWins file resolution".into())
-    })?;
-    let policy = ctx
-      .policy
-      .ok_or_else(|| ConflictResolutionError::Validation("effective Git Sync policy is required".into()))?;
-    let locks = ctx.locks.ok_or_else(|| {
-      ConflictResolutionError::Validation("Git Sync profile locks are required to prepare mirror".into())
-    })?;
-    let lock_redis = ctx.lock_redis.ok_or_else(|| {
-      ConflictResolutionError::Validation("Git Sync lock Redis adapter is required to prepare mirror".into())
-    })?;
-    let prepared = prepare_git_repo_for_resolution(ctx.store, ctx.profile, config, policy, locks, lock_redis).await?;
-    commit_oid = prepared.head_oid().await.ok();
-    git_repo = Some(prepared);
-  }
-
-  let repo_ref = git_repo.as_ref().map(|repo| repo as &dyn GitRepositoryPort);
-  resolve_file_conflict_with_prepared_git_repo(ctx, conflict, resolution, repo_ref, commit_oid.as_deref()).await
-}
-
-/// Testable core for file conflict resolution accepting an already prepared
-/// [`GitRepositoryPort`].
-#[instrument(skip(ctx, conflict, git_repo), fields(conflict_id = %conflict.id, resolution = %resolution))]
-pub async fn resolve_file_conflict_with_prepared_git_repo(
-  ctx: &ConflictResolutionContext<'_>,
-  conflict: &GitSyncFileConflict,
-  resolution: ConflictResolution,
-  git_repo: Option<&dyn GitRepositoryPort>,
-  commit_oid: Option<&str>,
-) -> Result<(), ConflictResolutionError> {
-  if conflict.resolution != ConflictResolution::Open
-    || !ctx
-      .store
-      .conflict_is_open(conflict.id, true)
-      .await
-      .map_err(|_| ConflictResolutionError::Storage("file conflict state is unavailable".into()))?
-  {
-    return Err(ConflictResolutionError::AlreadyResolved("file conflict"));
-  }
-
-  if resolution == ConflictResolution::Open {
-    return Err(ConflictResolutionError::InvalidResolution(
-      "Open is not a valid file resolution target".into(),
-    ));
-  }
-  if !allowed_file_conflict_resolutions().contains(&resolution) {
-    return Err(ConflictResolutionError::InvalidResolution(format!(
-      "{resolution} is not valid for file conflicts"
-    )));
-  }
-
-  match resolution {
-    ConflictResolution::Open | ConflictResolution::ManualMerge => unreachable!("rejected above"),
-    ConflictResolution::Dismissed => {
-      ctx
-        .store
-        .commit_resolved_file_conflict(ResolvedFileConflictCommit {
-          workspace_id: ctx.profile.workspace_id,
-          profile_id: ctx.profile.id,
-          conflict_id: conflict.id,
-          resolution,
-          resolved_by: ctx.resolved_by,
-          binding: None,
-          baseline: None,
-          register_blob_metadata: false,
-        })
-        .await
-        .map_err(map_commit_error)?;
-      info!(repo_path = %conflict.repo_path, "git-sync file conflict dismissed without side effects");
-      Ok(())
-    }
-    ConflictResolution::MyoxusWins => {
-      let mut binding = require_file_binding(ctx.store, conflict).await?;
-      let myoxus_hash = conflict
-        .myoxus_hash
-        .as_deref()
-        .filter(|hash| !hash.is_empty())
-        .ok_or_else(|| {
-          ConflictResolutionError::Validation("myoxus hash is required for MyoxusWins file resolution".into())
-        })?;
-      let git_hash = conflict
-        .git_hash
-        .as_deref()
-        .filter(|hash| !hash.is_empty())
-        .ok_or_else(|| {
-          ConflictResolutionError::Validation("git hash is required for MyoxusWins file resolution".into())
-        })?;
-
-      binding.content_hash = myoxus_hash.to_string();
-      binding.tombstoned = false;
-      let baseline = GitSyncFileBaseline {
-        id: Uuid::new_v4(),
-        profile_id: ctx.profile.id,
-        blob_key: binding.blob_key.clone(),
-        content_hash: git_hash.to_string(),
-        commit_oid: commit_oid.map(ToOwned::to_owned),
-        synced_at: chrono::Utc::now(),
-      };
-      ctx
-        .store
-        .commit_resolved_file_conflict(ResolvedFileConflictCommit {
-          workspace_id: ctx.profile.workspace_id,
-          profile_id: ctx.profile.id,
-          conflict_id: conflict.id,
-          resolution,
-          resolved_by: ctx.resolved_by,
-          binding: Some(binding.clone()),
-          baseline: Some(baseline),
-          register_blob_metadata: false,
-        })
-        .await
-        .map_err(map_commit_error)?;
-      info!(repo_path = %conflict.repo_path, blob_key = %binding.blob_key, "git-sync file conflict resolved atomically with Myoxus blob");
-      Ok(())
-    }
-    ConflictResolution::GitWins => {
-      let blob_storage = ctx.blob_storage.ok_or_else(|| {
-        ConflictResolutionError::Validation("blob storage is required for GitWins file resolution".into())
-      })?;
-      let git_repo = git_repo.ok_or_else(|| {
-        ConflictResolutionError::Validation("prepared git repository is required for GitWins file resolution".into())
-      })?;
-      let bytes = git_repo
-        .read_file_bounded(&conflict.repo_path, super::loader::MAX_FILE_SIZE_BYTES)
-        .await
-        .map_err(|e| ConflictResolutionError::Git(format!("failed to read Git file for resolution: {e}")))?;
-      // Always compute the authoritative hash directly from fetched Git bytes
-      // and derive a fresh content-addressed key rather than trusting a
-      // potentially stale conflict row or recycling the old Myoxus blob key.
-      let content_hash = sha256_hex(&bytes);
-      let blob_key = blob_key_for_content(ctx.profile.id, &content_hash);
-      let existing_binding = load_file_binding_for_conflict(ctx.store, conflict).await?;
-      let mime_type = existing_binding
-        .as_ref()
-        .map(|binding| binding.mime_type.clone())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| {
-          myoxus_application::mime_policy::detect_mime(&bytes, &conflict.repo_path, "application/octet-stream")
-            .effective_mime
-        });
-
-      let promoted =
-        super::executor::blob_saga::promote_blob_durable(super::executor::blob_saga::BlobPromotionRequest {
-          blob_storage,
-          workspace_id: ctx.profile.workspace_id,
-          profile_id: ctx.profile.id,
-          repo_path: &conflict.repo_path,
-          content_hash: &content_hash,
-          bytes: &bytes,
-          mime_type: &mime_type,
-          blob_key_override: Some(&blob_key),
-          promotion_context: None,
-        })
-        .await
-        .map_err(|error| {
-          ConflictResolutionError::Storage(format!(
-            "failed to stage and promote resolved Git file into blob storage: {error}"
-          ))
-        })?;
-
-      let binding = existing_binding
-        .map(|mut binding| {
-          binding.blob_key = promoted.blob_key.clone();
-          binding.content_hash = content_hash.clone();
-          binding.mime_type = mime_type.clone();
-          binding.file_size = bytes.len() as i64;
-          binding.tombstoned = false;
-          binding
-        })
-        .unwrap_or_else(|| GitSyncFileBinding {
-          id: Uuid::new_v4(),
-          profile_id: ctx.profile.id,
-          workspace_id: ctx.profile.workspace_id,
-          blob_key: promoted.blob_key.clone(),
-          repo_path: conflict.repo_path.clone(),
-          content_hash: content_hash.clone(),
-          mime_type: mime_type.clone(),
-          file_size: bytes.len() as i64,
-          tombstoned: false,
-          created_at: chrono::Utc::now(),
-          updated_at: chrono::Utc::now(),
-        });
-      let baseline = GitSyncFileBaseline {
-        id: Uuid::new_v4(),
-        profile_id: ctx.profile.id,
-        blob_key: promoted.blob_key.clone(),
-        content_hash: content_hash.clone(),
-        commit_oid: commit_oid.map(ToOwned::to_owned),
-        synced_at: chrono::Utc::now(),
-      };
-      if let Err(err) = ctx
-        .store
-        .commit_resolved_file_conflict(ResolvedFileConflictCommit {
-          workspace_id: ctx.profile.workspace_id,
-          profile_id: ctx.profile.id,
-          conflict_id: conflict.id,
-          resolution,
-          resolved_by: ctx.resolved_by,
-          binding: Some(binding),
-          baseline: Some(baseline),
-          register_blob_metadata: true,
-        })
-        .await
-      {
-        if let Err(cleanup_err) = super::executor::blob_saga::cleanup_uncommitted_file_objects(
-          blob_storage,
-          std::slice::from_ref(&promoted),
-          Some(ctx.store),
-        )
-        .await
-        {
-          warn!(
-            conflict_id = %conflict.id,
-            blob_key = %promoted.blob_key,
-            error = %cleanup_err,
-            "failed to roll back newly promoted blob after file conflict commit failure"
-          );
-        }
-        return Err(map_commit_error(err));
-      }
-      // Guard against the brief GC window where a previously soft-deleted
-      // content-addressed object could be purged before `blobs.deleted_at` was
-      // cleared by the committed SQL transaction.
-      if matches!(
-        blob_storage.read_blob_bounded(&promoted.storage_key, 1).await,
-        Err(myoxus_application::ports::PortError::NotFound(_))
-      ) && let Err(restore_err) = blob_storage
-        .write_blob(BlobWriteRequest {
-          key: promoted.storage_key.clone(),
-          content_type: Some(mime_type),
-          body: Bytes::copy_from_slice(&bytes),
-        })
-        .await
-      {
-        warn!(
-          conflict_id = %conflict.id,
-          storage_key = %promoted.storage_key,
-          error = %restore_err,
-          "failed to restore resolved file blob after post-commit GC race check"
-        );
-      }
-      info!(repo_path = %conflict.repo_path, blob_key = %promoted.blob_key, "git-sync file conflict resolved atomically with Git bytes");
-      Ok(())
-    }
-  }
-}
-
-/// Shared mirror preparation helper for both document and file conflict
-/// resolutions that must inspect raw Git bytes.
-///
-/// Acquires the same canonical ownership stack as `runner/admission.rs`
-/// (PostgreSQL repository coordination -> process-local & Redis lock-role
-/// profile lease -> physical mirror directory lock) and retains it on the
-/// returned [`Git2Adapter`] so conflict reads serialize cleanly against active
-/// sync runs and safely materialize cold mirrors via attempt-owned staging.
-#[instrument(skip_all, fields(profile_id = %profile.id))]
-pub(crate) async fn prepare_git_repo_for_resolution(
-  store: &SqlxGitSyncStore,
-  profile: &GitSyncProfile,
-  config: &AppConfig,
-  effective_policy: &EffectiveGitSyncPolicy,
-  locks: &locking::ProfileLocks,
-  lock_redis: &Arc<dyn RedisPort>,
-) -> Result<Git2Adapter, ConflictResolutionError> {
-  if !effective_policy.enabled {
-    return Err(ConflictResolutionError::Validation(
-      "Git Sync is disabled by administrator policy".into(),
-    ));
-  }
-  if !effective_policy.is_auth_method_allowed(profile.auth_method) {
-    return Err(ConflictResolutionError::Validation(
-      "authentication method is not allowed by administrator policy".into(),
-    ));
-  }
-  if !effective_policy.is_repo_host_allowed(&profile.repo_url) {
-    return Err(ConflictResolutionError::Validation(
-      "repository host is not allowed by administrator policy".into(),
-    ));
-  }
-  let credential_id = profile
-    .credential_id
-    .ok_or_else(|| ConflictResolutionError::Validation("git sync profile has no credential configured".into()))?;
-  let cred_ref = store
-    .get_credential(credential_id)
-    .await
-    .map_err(|e| ConflictResolutionError::Storage(format!("failed to load git sync credential: {e}")))?;
-  if cred_ref.is_expired() {
-    return Err(ConflictResolutionError::Validation(
-      "git sync credential has expired; rotate credentials before resolving conflicts from Git".into(),
-    ));
-  }
-
-  let scope = GitSyncRepositoryScope::new(&profile.repo_url, &profile.branch)
-    .map_err(|e| ConflictResolutionError::Validation(e.to_string()))?;
-  let repository_guard = GitSyncNativeOwnership::new(
-    PgGitSyncRepositoryCoordination::new(store.pool())
-      .acquire(&scope)
-      .await
-      .map_err(|error| match error {
-        GitSyncCoordinationError::Busy => ConflictResolutionError::Busy(
-          "Git repository is currently locked by another Git Sync operation; please retry".into(),
-        ),
-        GitSyncCoordinationError::InvalidScope => ConflictResolutionError::Validation(error.to_string()),
-        GitSyncCoordinationError::Unavailable | GitSyncCoordinationError::Lost => {
-          ConflictResolutionError::Storage(error.to_string())
-        }
-      })?,
-  );
-  let lock_guard = Arc::new(
-    locking::acquire(locks, profile.id, lock_redis, config.git_sync.lock_ttl_seconds)
-      .await
-      .map_err(|error| match error {
-        SyncError::AlreadySyncing(_) => {
-          ConflictResolutionError::Busy("Git Sync profile is currently busy; please retry".into())
-        }
-        other => ConflictResolutionError::Storage(other.to_string()),
-      })?,
-  );
-  let repo_base_dir = std::path::PathBuf::from(&config.git_sync.repo_base_dir);
-  let mirror_guard = Arc::new(acquire_profile_mirror(&repo_base_dir, profile.id).await.map_err(
-    |error| match error {
-      MirrorLockError::Busy => {
-        ConflictResolutionError::Busy("Git Sync local mirror is currently busy; please retry".into())
-      }
-      MirrorLockError::Unsafe(msg) => ConflictResolutionError::Validation(msg),
-      MirrorLockError::Filesystem(err) => {
-        ConflictResolutionError::Storage(format!("physical mirror lock unavailable: {err}"))
-      }
-    },
-  )?);
-
-  let encrypted = store
-    .get_credential_encrypted_data(credential_id)
-    .await
-    .map_err(|e| ConflictResolutionError::Storage(format!("failed to load git sync credential: {e}")))?;
-  let cred_json = credential::decrypt(&config.crypto.private_key, &encrypted)
-    .map_err(|e| ConflictResolutionError::Storage(e.to_string()))?;
-  let auth = credential::build_auth(profile.id, profile.auth_method, &cred_json)
-    .map_err(|e| ConflictResolutionError::Validation(e.to_string()))?;
-
-  let effective_mirror_limit_mb = match profile.max_mirror_storage_mb {
-    Some(limit) if limit >= 0 => limit as u64,
-    Some(limit) => {
-      return Err(ConflictResolutionError::Validation(format!(
-        "invalid max_mirror_storage_mb override: {limit}"
-      )));
-    }
-    None => effective_policy.max_mirror_storage_mb,
-  };
-  if let Err(msg) = myoxus_infrastructure::disk::preflight_check(
-    &repo_base_dir,
-    effective_mirror_limit_mb,
-    config.git_sync.min_free_disk_mb,
-  )
-  .await
-  {
-    return Err(ConflictResolutionError::Storage(msg));
-  }
-
-  let ssh_host_key_policy = effective_policy.ssh_host_key_policy;
-  let https_certificate_policy = effective_policy.https_certificate_policy;
-  let allowed_hosts = effective_policy.allowed_hosts.iter().cloned().collect::<Vec<_>>();
-  let git_repo = Git2Adapter::with_config(
-    config.git_sync.network_timeout_secs,
-    config.git_sync.local_timeout_secs,
-    config.git_sync.clone_depth,
-  )
-  .with_ssh_host_key_policy(store.pool(), ssh_host_key_policy, "conflict_resolution", None)
-  .with_https_certificate_policy(https_certificate_policy, allowed_hosts);
-
-  let operation_guard: Arc<dyn GitOperationGuard> = Arc::new(ConflictOperationOwnership {
-    _mirror: mirror_guard,
-    _profile: Arc::clone(&lock_guard),
-    _repository: Arc::clone(&repository_guard),
-  });
-  git_repo
-    .retain_operation_guard(operation_guard)
-    .await
-    .map_err(|e| ConflictResolutionError::Git(format!("retain conflict mirror ownership: {e}")))?;
-
-  repository_guard
-    .ensure_owned()
-    .await
-    .map_err(|e| ConflictResolutionError::Storage(e.to_string()))?;
-  let ensure_owned = |phase| lock_guard.ensure_owned(phase);
-  repo::prepare(
-    &git_repo,
-    profile,
-    &auth,
-    &repo_base_dir,
-    Some(repo::MirrorMaterializationContext {
-      attempt_id: Uuid::new_v4(),
-      max_storage_mb: effective_mirror_limit_mb,
-      min_free_disk_mb: config.git_sync.min_free_disk_mb,
-    }),
-    &ensure_owned,
-  )
-  .await
-  .map_err(|e| ConflictResolutionError::Git(e.to_string()))?;
-  Ok(git_repo)
-}
-
 async fn resolve_document_external_id_any_state(
   store: &SqlxGitSyncStore,
   workspace_id: Uuid,
@@ -1560,44 +1065,4 @@ async fn compute_conflict_baseline_myoxus_path(
       .map(|entry| entry.repo_path.into_inner())
       .unwrap_or_else(|| target_git_path.to_string()),
   )
-}
-
-async fn require_file_binding(
-  store: &SqlxGitSyncStore,
-  conflict: &GitSyncFileConflict,
-) -> Result<GitSyncFileBinding, ConflictResolutionError> {
-  load_file_binding_for_conflict(store, conflict)
-    .await?
-    .ok_or_else(|| ConflictResolutionError::NotFound("myoxus file binding is required for this file resolution".into()))
-}
-
-async fn load_file_binding_for_conflict(
-  store: &SqlxGitSyncStore,
-  conflict: &GitSyncFileConflict,
-) -> Result<Option<GitSyncFileBinding>, ConflictResolutionError> {
-  if let Some(binding_id) = conflict.binding_id {
-    return store
-      .get_file_binding(binding_id)
-      .await
-      .map(Some)
-      .map_err(|e| ConflictResolutionError::Storage(format!("failed to load file binding: {e}")));
-  }
-  store
-    .get_file_binding_by_profile_path(conflict.profile_id, &conflict.repo_path)
-    .await
-    .map_err(|e| ConflictResolutionError::Storage(format!("failed to load file binding: {e}")))
-}
-
-fn map_commit_error(error: GitSyncStoreError) -> ConflictResolutionError {
-  match error {
-    GitSyncStoreError::NotFound => ConflictResolutionError::AlreadyResolved("conflict"),
-    GitSyncStoreError::Validation(message) => ConflictResolutionError::Validation(message),
-    other => ConflictResolutionError::Storage(format!("failed to commit conflict resolution: {other}")),
-  }
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-  let mut hasher = Sha256::new();
-  hasher.update(bytes);
-  hex::encode(hasher.finalize())
 }

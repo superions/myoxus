@@ -144,6 +144,7 @@ const Callout = lazy(async () => ({
 const Footnote = lazy(() => import("./page-footnote"));
 const Bookmark = lazy(() => import("./page-bookmark"));
 const PageImage = lazy(() => import("./page-image"));
+const CalcTable = lazy(() => import("../workbook/calc-table"));
 const DocumentCard = lazy(() => import("./page-document-card"));
 const Player = lazy(() => import("./page-provider-player"));
 const Forge = lazy(async () => ({
@@ -996,6 +997,7 @@ function PageView({
   fullWidth,
   contentOnly,
   embedded,
+  shared,
   journalDate,
   editor,
   viewport,
@@ -1711,6 +1713,21 @@ function PageView({
                 readonly={readonly || page.readonly}
               />
             </Suspense>
+          ) : line.kind === "calc-table" ? (
+            !editor || shared ? (
+              <span key={line.model.id}>
+                {t["com.myoxus.reference.target-unavailable"]()}
+              </span>
+            ) : (
+              withBlockComment(
+                <Suspense key={line.model.id} fallback={null}>
+                  <CalcTable
+                    model={line.model}
+                    readonly={readonly || page.readonly}
+                  />
+                </Suspense>,
+              )
+            )
           ) : line.kind === "database" ? (
             line.model.props.serverDatabaseId?.trim() ? (
               <div

@@ -7,7 +7,7 @@
 //! current Git state, and the last-known baseline to determine the correct
 //! synchronisation action.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use myoxus_domain::git_sync::{GitSyncFileBaseline, GitSyncFileBinding, SyncDirection};
 use tracing::{debug, info, trace, warn};
@@ -99,6 +99,24 @@ pub fn reconcile_files(
   baselines: &[GitSyncFileBaseline],
   direction: SyncDirection,
 ) -> Vec<FileReconcileAction> {
+  let empty = HashSet::new();
+  reconcile_files_with_quarantine(git_files, myoxus_bindings, baselines, direction, &empty)
+}
+
+/// Reconcile file objects between Myoxus blob store and a Git repository while
+/// suppressing mutations/conflicts for any `repo_path` quarantined at scan time
+/// (size limit, strict MIME denial, unreadable file, or preflight rejection).
+///
+/// Quarantined paths emit [`FileReconcileAction::NoChange`] so an existing
+/// Myoxus binding is neither deleted nor conflicted until the violation is
+/// corrected.
+pub fn reconcile_files_with_quarantine(
+  git_files: &mut HashMap<String, GitFileEntry>,
+  myoxus_bindings: &[GitSyncFileBinding],
+  baselines: &[GitSyncFileBaseline],
+  direction: SyncDirection,
+  quarantined_git_paths: &HashSet<String>,
+) -> Vec<FileReconcileAction> {
   let can_push = matches!(direction, SyncDirection::Bidirectional | SyncDirection::MyoxusToGit);
   let can_pull = matches!(direction, SyncDirection::Bidirectional | SyncDirection::GitToMyoxus);
 
@@ -128,6 +146,13 @@ pub fn reconcile_files(
   let mut actions = Vec::with_capacity(all_paths.len());
 
   for path in &all_paths {
+    if quarantined_git_paths.contains(path.as_str()) {
+      trace!(repo_path = %path, "quarantined git file path — suppressing mutation");
+      actions.push(FileReconcileAction::NoChange {
+        repo_path: path.clone(),
+      });
+      continue;
+    }
     let git_entry = git_files.get_mut(path.as_str());
     let binding = binding_by_path.get(path.as_str()).copied();
     let baseline = binding.and_then(|b| baseline_by_blob_key.get(b.blob_key.as_str()).copied());

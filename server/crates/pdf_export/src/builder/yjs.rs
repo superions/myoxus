@@ -1146,7 +1146,9 @@ impl<'a, R: AssetResolver> BuildContext<'a, R> {
     trace!(flavour = %flavour, raw = %raw_flavour, "building block");
 
     // Private references are opaque; their cached children have no document grant.
-    if flavour == "myoxus:database" && yjs::has_opaque_database_reference(bmap, self.txn) {
+    if flavour == "myoxus:calc-table"
+      || (flavour == "myoxus:database" && yjs::has_opaque_database_reference(bmap, self.txn))
+    {
       return Ok(Block::Paragraph {
         content: vec![InlineSpan::Text {
           text: "Target unavailable".into(),

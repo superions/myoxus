@@ -6,6 +6,7 @@ import { BookmarkStoreExtension } from "@virgultum/embeds/store";
 import { BpmnStoreExtension } from "@virgultum/block-bpmn/store";
 import { CalloutStoreExtension } from "@virgultum/content/store";
 import { CodeStoreExtension } from "@virgultum/content/store";
+import { CalcTableStoreExtension } from "@virgultum/embeds/calc-table-data";
 import { DatabaseReferenceStoreExtension } from "@virgultum/embeds/data";
 import { DividerStoreExtension } from "@virgultum/content/store";
 import { EdgelessTextStoreExtension } from "@virgultum/canvas/store";
@@ -59,6 +60,7 @@ export const internalStoreExtensionsByFeature: ReadonlyMap<
   [featureManifestId("bookmark"), BookmarkStoreExtension],
   [featureManifestId("callout"), CalloutStoreExtension],
   [featureManifestId("code"), CodeStoreExtension],
+  [featureManifestId("calc-table"), CalcTableStoreExtension],
   [featureManifestId("database"), DatabaseReferenceStoreExtension],
   [featureManifestId("divider"), DividerStoreExtension],
   [featureManifestId("event"), EventStoreExtension],

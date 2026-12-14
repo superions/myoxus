@@ -8,6 +8,7 @@ import type {
   DocumentIndexBlockModel,
   TableOfContentsBlockModel,
   LatexBlockModel,
+  CalcTableBlockModel,
   DatabaseBlockModel,
   EventBlockModel,
   AttachmentBlockModel,
@@ -172,6 +173,7 @@ export function readPageContent(
     | { kind: "directory"; model: DocumentIndexBlockModel; depth: number }
     | { kind: "toc"; model: TableOfContentsBlockModel; depth: number }
     | { kind: "equation"; model: LatexBlockModel; depth: number }
+    | { kind: "calc-table"; model: CalcTableBlockModel; depth: number }
     | { kind: "database"; model: DatabaseBlockModel; depth: number }
     | { kind: "event"; model: EventBlockModel; depth: number }
     | { kind: "attachment"; model: AttachmentBlockModel; depth: number }
@@ -316,6 +318,18 @@ export function readPageContent(
         body.push({ kind: "equation", model, depth });
         ordinal = 0;
         if (child.children.length && !children(child, depth + 1)) return false;
+        continue;
+      }
+      if (
+        child.flavour === "myoxus:calc-table" &&
+        parent.flavour === "myoxus:note"
+      ) {
+        body.push({
+          kind: "calc-table",
+          model: child as CalcTableBlockModel,
+          depth,
+        });
+        ordinal = 0;
         continue;
       }
       if (child.flavour === "myoxus:database" && parent !== root) {

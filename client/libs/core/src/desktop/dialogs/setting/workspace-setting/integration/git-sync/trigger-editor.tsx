@@ -23,24 +23,30 @@ import {
   SettingsStatusText,
   Stack,
 } from "../../../primitives";
-import type { GitSyncProfile } from "./types";
+import {
+  type GitSyncPolicies,
+  type GitSyncProfile,
+  triggerModeLabel,
+} from "./types";
 
 /**
  * Inline trigger-mode editor for non-Cron workspace Git Sync profiles.
  */
 export function ProfileTriggerEditor({
   profile,
+  policies: policiesProp,
   onSaved,
 }: {
   profile: GitSyncProfile;
+  policies?: GitSyncPolicies;
   onSaved: () => Promise<unknown>;
 }) {
   const t = useI18n();
   const { data: policiesData } = useQuery(
-    { query: getGitSyncPoliciesQuery },
+    policiesProp !== undefined ? undefined : { query: getGitSyncPoliciesQuery },
     { suspense: false },
   );
-  const policies = policiesData?.serverConfig?.gitSync;
+  const policies = policiesProp ?? policiesData?.serverConfig?.gitSync;
   const { trigger: updateProfile, isMutating } = useMutation({
     mutation: updateGitSyncProfileMutation,
   });
@@ -98,10 +104,7 @@ export function ProfileTriggerEditor({
     : [
         {
           value: profile.triggerMode,
-          label:
-            profile.triggerMode === GitSyncTriggerMode.HistoryCapture
-              ? t["com.myoxus.integration.git-sync.trigger.history-capture"]()
-              : profile.triggerMode,
+          label: triggerModeLabel(t, profile.triggerMode),
           disabled: true,
         },
         ...availableOptions,
@@ -136,9 +139,7 @@ export function ProfileTriggerEditor({
   if (!editing) {
     const label =
       options.find((option) => option.value === profile.triggerMode)?.label ??
-      (profile.triggerMode === GitSyncTriggerMode.HistoryCapture
-        ? t["com.myoxus.integration.git-sync.trigger.history-capture"]()
-        : profile.triggerMode);
+      triggerModeLabel(t, profile.triggerMode);
     return (
       <Group justify="space-between" align="center">
         <span>{label}</span>
@@ -154,7 +155,10 @@ export function ProfileTriggerEditor({
       <FormSelect
         aria-label={t["com.myoxus.integration.git-sync.field.trigger"]()}
         value={triggerMode}
-        onChange={(value) => setTriggerMode(value as GitSyncTriggerMode)}
+        onChange={(value) => {
+          setTriggerMode(value as GitSyncTriggerMode);
+          setError(null);
+        }}
         data={options}
       />
       {triggerMode === GitSyncTriggerMode.Polling ? (
@@ -163,7 +167,10 @@ export function ProfileTriggerEditor({
           type="number"
           min={1}
           value={pollingInterval}
-          onChange={setPollingInterval}
+          onChange={(value) => {
+            setPollingInterval(value);
+            setError(null);
+          }}
         />
       ) : null}
       {triggerMode === GitSyncTriggerMode.HistoryCapture ? (

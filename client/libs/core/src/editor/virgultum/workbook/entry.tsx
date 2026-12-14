@@ -6,6 +6,7 @@ import {
   PasteIcon,
   CloseIcon,
   EraserIcon,
+  MoreHorizontalIcon,
   RedoIcon,
   UndoIcon,
 } from "@myoxus/icons/react";
@@ -23,6 +24,7 @@ import {
 } from "@myoxus/ui-facade";
 import { addressName, type WorkbookSession } from "@virgultum/content/workbook";
 import { useLayoutEffect, useRef, useState } from "react";
+import { FormatActions } from "./format";
 import { readCells, writeCells } from "./clipboard";
 
 type Props = { session: WorkbookSession };
@@ -211,13 +213,61 @@ export function EditActions({ session }: Props) {
       </>
     );
   const sum = t["com.myoxus.workbook.sum"]();
+  const narrow = session.viewportWidth < 700;
+  const canSum = info?.language?.functions.some((f) => f.canonical === "SUM");
+  const more = t["com.myoxus.workbook.more"]();
   const undo = t["Undo"](),
     redo = t["com.myoxus.workbook.redo"](),
     clear = t["com.myoxus.workbook.clear"]();
   return (
     <>
-      {edit.clipboard.enabled && <ClipboardActions session={session} />}
-      {info?.language?.functions.some((f) => f.canonical === "SUM") && (
+      {narrow ? (
+        <Menu
+          items={
+            <>
+              {edit.clipboard.enabled && (
+                <>
+                  <MenuItem
+                    prefix={<CopyIcon />}
+                    disabled={edit.clipboard.busy}
+                    onSelect={() => void edit.clipboard.copy(writeCells)}
+                  >
+                    {t["Copy"]()}
+                  </MenuItem>
+                  <MenuItem
+                    prefix={<PasteIcon />}
+                    disabled={edit.clipboard.busy}
+                    onSelect={() => void edit.clipboard.paste(readCells)}
+                  >
+                    {t["com.myoxus.context-menu.paste"]()}
+                  </MenuItem>
+                  <MenuItem
+                    disabled={edit.clipboard.busy}
+                    onSelect={() => void edit.clipboard.paste(readCells, true)}
+                  >
+                    {t["com.myoxus.workbook.paste-values"]()}
+                  </MenuItem>
+                </>
+              )}
+              {canSum && (
+                <MenuItem onSelect={() => void edit.formula.sum()}>
+                  {sum}
+                </MenuItem>
+              )}
+              <MenuItem prefix={<EraserIcon />} onSelect={() => edit.clear()}>
+                {clear}
+              </MenuItem>
+            </>
+          }
+        >
+          <IconButton aria-label={more} tooltip={more}>
+            <MoreHorizontalIcon />
+          </IconButton>
+        </Menu>
+      ) : (
+        edit.clipboard.enabled && <ClipboardActions session={session} />
+      )}
+      {!narrow && canSum && (
         <Button variant="plain" onClick={() => void edit.formula.sum()}>
           {sum}
         </Button>
@@ -240,14 +290,17 @@ export function EditActions({ session }: Props) {
       >
         <RedoIcon />
       </IconButton>
-      <IconButton
-        variant="plain"
-        tooltip={clear}
-        aria-label={clear}
-        onClick={() => edit.clear()}
-      >
-        <EraserIcon />
-      </IconButton>
+      {!narrow && (
+        <IconButton
+          variant="plain"
+          tooltip={clear}
+          aria-label={clear}
+          onClick={() => edit.clear()}
+        >
+          <EraserIcon />
+        </IconButton>
+      )}
+      <FormatActions session={session} />
     </>
   );
 }

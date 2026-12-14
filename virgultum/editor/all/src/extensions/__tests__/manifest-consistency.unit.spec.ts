@@ -38,7 +38,9 @@ import { CalloutStoreExtension } from "@virgultum/content/store";
 import { CalloutViewExtension } from "@virgultum/content/view";
 import { CodeStoreExtension } from "@virgultum/content/store";
 import { CodeBlockViewExtension } from "@virgultum/content/view";
+import { CalcTableStoreExtension } from "@virgultum/embeds/calc-table-data";
 import { DatabaseReferenceStoreExtension } from "@virgultum/embeds/data";
+import { CalcTableViewExtension } from "@virgultum/embeds/view";
 import { DatabaseReferenceViewExtension } from "@virgultum/embeds/view";
 import { DividerStoreExtension } from "@virgultum/content/store";
 import { DividerViewExtension } from "@virgultum/content/view";
@@ -145,6 +147,7 @@ const LEGACY_STORE = [
   BookmarkStoreExtension,
   CalloutStoreExtension,
   CodeStoreExtension,
+  CalcTableStoreExtension,
   DatabaseReferenceStoreExtension,
   DividerStoreExtension,
   EventStoreExtension,
@@ -194,6 +197,7 @@ const LEGACY_VIEW = [
   BookmarkViewExtension,
   CalloutViewExtension,
   CodeBlockViewExtension,
+  CalcTableViewExtension,
   DatabaseReferenceViewExtension,
   DividerViewExtension,
   EdgelessTextViewExtension,

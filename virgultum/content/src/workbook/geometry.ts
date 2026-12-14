@@ -36,6 +36,7 @@ export class Axis {
   constructor(
     public count: number,
     private readonly size: number,
+    readonly first = 0,
   ) {}
   measure(lines: readonly Line[]) {
     let changed = false;
@@ -58,7 +59,13 @@ export class Axis {
         (a, b) => a.index - b.index,
       );
   }
+  // Keep addresses absolute, but expose a local pixel coordinate system
+  // for embedded ranges. Frozen panes before the origin occupy no space.
   offset(index: number): number {
+    if (index <= this.first) return 0;
+    return this.absolute(index) - (this.first ? this.absolute(this.first) : 0);
+  }
+  private absolute(index: number): number {
     const exact = this.measured.get(index);
     if (exact) return exact.offset;
     let lo = 0,
@@ -82,7 +89,7 @@ export class Axis {
     return this.offset(this.count);
   }
   at(pixel: number) {
-    let lo = 0,
+    let lo = this.first,
       hi = this.count - 1;
     while (lo < hi) {
       const middle = (lo + hi + 1) >>> 1;

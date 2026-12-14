@@ -192,7 +192,9 @@ export function ProfileReadOnly({
           <SettingsDefinitionItem
             label={i18n.t("com.myoxus.integration.git-sync.trigger.polling")}
           >
-            {profile.pollingIntervalSecs ?? notScheduled} s
+            {profile.pollingIntervalSecs != null
+              ? `${profile.pollingIntervalSecs} s`
+              : notScheduled}
           </SettingsDefinitionItem>
         ) : null}
         {profile.triggerMode === GitSyncTriggerMode.Cron ? (

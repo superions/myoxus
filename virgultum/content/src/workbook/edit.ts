@@ -4,6 +4,7 @@ import type {
   Address,
   Position,
   Rectangle,
+  StyleChange,
   WorkbookHost,
   WorkbookOperation,
   WorkbookWrite,
@@ -11,6 +12,7 @@ import type {
 import type { WorkbookSession } from "./session";
 
 import { WorkbookClipboard } from "./clipboard";
+import { selectionFormat } from "./format";
 import { WorkbookStructure } from "./structure";
 import { FillGesture } from "./fill";
 import { FormulaTools } from "./formula-tools";
@@ -76,9 +78,18 @@ export class WorkbookEditor {
     );
     this.clipboard = new WorkbookClipboard(session, this, host, notify);
     this.fill = new FillGesture(session, this, notify);
-    signal.addEventListener("abort", () => this.resetSelection(), {
-      once: true,
-    });
+    signal.addEventListener(
+      "abort",
+      () => {
+        this.resetSelection();
+        this.reset();
+        this.retained = undefined;
+        this.destination = undefined;
+      },
+      {
+        once: true,
+      },
+    );
     this.formula = new FormulaTools(this, session, host, signal, notify);
   }
 
@@ -380,6 +391,31 @@ export class WorkbookEditor {
     if (!this.guarded) return revisionId;
     return undefined;
   }
+  get formatting() {
+    return selectionFormat(this.session);
+  }
+  format(change: StyleChange) {
+    const { view, selection, stale, error } = this.session;
+    if (
+      !view ||
+      stale ||
+      error ||
+      !this.enabled ||
+      this.pending ||
+      this.formatting.disabled
+    )
+      return;
+    this.start({
+      format: { target: { sheetId: view.sheet.id, ...selection }, change },
+    });
+  }
+  toggle(property: "bold" | "italic" | "underline") {
+    const state = this.formatting;
+    if (property === "bold") this.format({ bold: state.bold !== true });
+    if (property === "italic") this.format({ italic: state.italic !== true });
+    if (property === "underline")
+      this.format({ underline: state.underline !== true });
+  }
   history(action: "UNDO" | "REDO") {
     if (
       !this.enabled ||
@@ -491,6 +527,12 @@ export class WorkbookEditor {
             this.session.info?.revisionId === reply.revisionId
           ) {
             await this.session.revealCommitted(beforeAdd);
+          } else if (
+            "format" in command &&
+            this.session.info?.revisionId === reply.revisionId &&
+            this.session.view?.sheet.id === command.format.target.sheetId
+          ) {
+            this.session.restoreSelection(command.format.target);
           } else this.advance(next);
           return reply.revisionId;
         }
@@ -504,11 +546,11 @@ export class WorkbookEditor {
       )
         this.problem = "conflict";
       else if (
-        structural &&
+        (structural || "format" in command) &&
         (message.includes("MIX_WORKBOOK_UNSAFE_EDIT") ||
           message.includes("MIX_WORKBOOK_EDIT_LIMIT"))
       ) {
-        this.problem = "unsafe-structure";
+        this.problem = structural ? "unsafe-structure" : "blocked";
         this.request = undefined;
       } else if (message.includes("MIX_WORKBOOK_INVALID")) {
         this.problem = structural ? "invalid-sheet" : "invalid";

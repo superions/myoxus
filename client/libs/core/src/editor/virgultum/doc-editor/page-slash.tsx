@@ -41,6 +41,8 @@ import {
 } from "@virgultum/embeds/provider-data";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { WorkspaceServerService } from "../../../modules/server";
+import { CalcPicker } from "../workbook/calc-mount";
 import { canUseServerBackedDatabases } from "../../../modules/database/availability";
 import { getPrimaryView } from "../../../modules/database/model";
 import { WorkspaceDialogService } from "../../../modules/dialogs";
@@ -79,6 +81,7 @@ type SlashSubmenuFrame = {
 };
 
 type ActiveSlashModal =
+  | { kind: "calc-table"; model: BlockModel }
   | {
       kind: "embed";
       embedKind: PageSlashEmbedKind;
@@ -204,6 +207,7 @@ export default function PageSlash({
   const docsService = useService(DocsService);
   const featureFlags = useService(FeatureFlagService);
   const workspaceDialog = useService(WorkspaceDialogService);
+  const canLink = !!useService(WorkspaceServerService).server;
   const canUseServerDatabase = canUseServerBackedDatabases(workspace);
   const enableMermaid = Boolean(
     featureFlags.flags.enable_mermaid_block.value ?? true,
@@ -531,6 +535,13 @@ export default function PageSlash({
             });
           })().catch(console.error);
         },
+        openCalcTable:
+          canLink && !isTemplateDocument
+            ? () => {
+                hasModalRef.current = true;
+                setModal({ kind: "calc-table", model });
+              }
+            : undefined,
         openEmbedExistingDatabase: () => {
           const returnFocusRef = {
             current: root.querySelector<HTMLElement>("[data-page-body]"),
@@ -872,6 +883,7 @@ export default function PageSlash({
     t,
     framework,
     workspace,
+    canLink,
     canUseServerDatabase,
     enableMermaid,
     isTemplateDocument,
@@ -931,6 +943,9 @@ export default function PageSlash({
     <>
       {controls ? <EditorSlashMenu controls={controls} /> : null}
       {templateVariablePicker}
+      {modal?.kind === "calc-table" && (
+        <CalcPicker model={modal.model} close={finishAll} />
+      )}
       {modal?.kind === "embed" && embedMeta ? (
         <EditorEmbedCardCreate
           controls={{

@@ -363,11 +363,24 @@ export class DocsService extends Service {
   }
 
   /** Resolve the native editor before opening a Page store. Local documents have no server reader. */
-  workbookReader(docId: string, historyId?: string, locale?: string) {
+  workbookReader(
+    docId: string,
+    historyId?: string,
+    locale?: string,
+    calcTable?: import("@myoxus/graphql").CalcLinkInput,
+  ) {
     const server = this.framework.get(WorkspaceServerService).server;
     if (!server) return null;
     const { id, engine } = this.framework.get(WorkspaceService).workspace;
-    return new WorkbookReader(server, id, docId, engine.doc, historyId, locale);
+    return new WorkbookReader(
+      server,
+      id,
+      docId,
+      engine.doc,
+      historyId,
+      locale,
+      calcTable,
+    );
   }
 
   resolveDocKind(id: string) {

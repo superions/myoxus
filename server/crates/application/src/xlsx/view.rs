@@ -83,6 +83,7 @@ pub struct SheetInfo {
   pub frozen_columns: u32,
   pub gridlines: bool,
   pub protected: bool,
+  pub format_cells: bool,
   pub resize_rows: bool,
   pub resize_columns: bool,
   pub object_count: usize,
@@ -165,6 +166,7 @@ pub struct CellStyle {
   pub horizontal: Horizontal,
   pub vertical: Vertical,
   pub format: String,
+  pub preset: Option<super::NumberPreset>,
   pub borders: Vec<Border>,
 }
 pub struct Border {
@@ -173,6 +175,7 @@ pub struct Border {
   pub width: u8,
   pub pattern: &'static str,
 }
+#[derive(Debug, Clone, Copy, serde::Serialize)]
 pub enum Horizontal {
   General,
   Left,
@@ -263,7 +266,7 @@ impl WorkbookService<'_> {
       .await
   }
 
-  async fn project<T: Send + 'static>(
+  pub(super) async fn project<T: Send + 'static>(
     &self,
     source: &DocResource,
     history: Option<i64>,
@@ -316,7 +319,7 @@ impl WorkbookService<'_> {
       let (undo, redo) = self
         .documents
         .store()
-        .workbook_history_actions(source, info.pointer.head_id)
+        .workbook_history_actions(source, info.pointer.head_id, None)
         .await?;
       info.actions.push(WorkbookAction::Edit);
       if undo {

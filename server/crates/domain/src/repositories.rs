@@ -542,6 +542,14 @@ pub trait DocumentGraphRepository: Send + Sync {
     doc_id: DocId,
   ) -> RepoResult<Option<DocumentGraphIndexState>>;
 
+  /// Batch-load [`DocumentGraphIndexState`] rows for `doc_ids` in
+  /// `workspace_id` in a single query (`WHERE workspace_id = $1 AND doc_id = ANY($2)`).
+  async fn list_index_states(
+    &self,
+    workspace_id: WorkspaceId,
+    doc_ids: &[DocId],
+  ) -> RepoResult<std::collections::HashMap<DocId, DocumentGraphIndexState>>;
+
   /// Resolve a native address to its current owner without reading target
   /// metadata or granting access. Reduced repositories retain indexed identity;
   /// production repositories follow the canonical committed redirect chain.

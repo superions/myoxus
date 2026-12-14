@@ -1,0 +1,10 @@
+query getGitSyncStorageUsage {
+  gitSyncStorageUsage {
+    totalBytes
+    repoCount
+    freeBytes
+    capacityBytes
+    limitBytes
+    usagePercent
+  }
+}

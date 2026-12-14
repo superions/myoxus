@@ -488,9 +488,128 @@ describe("PolicyTab — MIME Policy fields (M1-D1)", () => {
       "audio/mp4",
       "audio/flac",
       "audio/webm",
+      "audio/aac",
+      "audio/opus",
+      "image/gif",
+      "video/mp4",
+      "video/webm",
+      "video/quicktime",
+      "video/ogg",
     ]) {
       expect(MIME_ALLOWLIST_SUGGESTIONS).toContain(mime);
     }
+  });
+
+  test("surfaces server errors on allowed_hosts and MIME fields, blocks save on conflicts/invalid draft, and clears draft on Reset", async () => {
+    const view = renderWithProvider(
+      <PolicyTab
+        {...makeProps({
+          isGroupDirty: () => true,
+          fieldErrorsByPath: {
+            "git_sync/allowed_hosts": { message: "Invalid host pattern" },
+            "git_sync/mime_allowlist_admin": {
+              message: "Invalid allowlist MIME",
+            },
+            "git_sync/mime_blocklist_admin": {
+              message: "Invalid blocklist MIME",
+            },
+          },
+          patchedAppConfig: {
+            git_sync: {
+              enabled: true,
+              allowed_hosts: ["bad host"],
+              mime_allowlist_admin: ["image/png", "text/plain"],
+              mime_blocklist_admin: ["text/plain"],
+              mime_validation_mode: "strict",
+            },
+          },
+          schema: {
+            modules: [
+              {
+                module: "git_sync",
+                groups: [
+                  {
+                    fields: [
+                      {
+                        path: "git_sync.mime_validation_mode",
+                        key: "mime_validation_mode",
+                        valueType: "Enum",
+                        databaseWritable: true,
+                        restart_required: true,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          } as never,
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Invalid host pattern")).toBeInstanceOf(
+      HTMLElement,
+    );
+    expect(screen.getByText("Invalid allowlist MIME")).toBeInstanceOf(
+      HTMLElement,
+    );
+    expect(screen.getByText("Invalid blocklist MIME")).toBeInstanceOf(
+      HTMLElement,
+    );
+    // Conflict between allowlist and blocklist disables Save.
+    expect(
+      (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    const mimeModeCall = configFieldCalls.find(
+      (call) => call.field === "git_sync/mime_validation_mode",
+    );
+    expect(mimeModeCall).toMatchObject({
+      databaseWritable: true,
+      restartRequired: true,
+    });
+
+    // Unsubmitted invalid MIME draft disables Save and clears when version increments on Reset.
+    view.rerender(
+      <MyoxusUIProvider>
+        <PolicyTab
+          {...makeProps({
+            isGroupDirty: () => true,
+            getGroupVersion: () => 1,
+          })}
+        />
+      </MyoxusUIProvider>,
+    );
+    const saveBtn = screen.getByRole("button", {
+      name: "Save",
+    }) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+    const allowInput = screen.getByTestId(
+      "input-git_sync/mime_allowlist_admin",
+    ) as HTMLInputElement;
+    await userEvent.setup().type(allowInput, "not-a-mime");
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    view.rerender(
+      <MyoxusUIProvider>
+        <PolicyTab
+          {...makeProps({
+            isGroupDirty: () => true,
+            getGroupVersion: () => 2,
+          })}
+        />
+      </MyoxusUIProvider>,
+    );
+    const resetInput = screen.getByTestId(
+      "input-git_sync/mime_allowlist_admin",
+    ) as HTMLInputElement;
+    expect(resetInput.value).toBe("");
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false),
+    );
   });
 });
 

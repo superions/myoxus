@@ -44,15 +44,9 @@ import { useMutateQueryResource, useMutation } from "../../use-mutation";
 import { useQuery } from "../../use-query";
 import { BindingsSection } from "./bindings-section";
 import { ConflictsSection, resolveLabel } from "./conflicts-section";
+import { partialStatusLabel } from "./git-sync-labels";
 import { GitSyncQueryFailure } from "./git-sync-recovery";
 import { RunsSection } from "./runs-section";
-
-function formatLabel(value: string): string {
-  return value
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (character) => character.toUpperCase());
-}
 
 type PendingResolution = {
   workspaceId: string;
@@ -440,7 +434,7 @@ export function ActivityTab() {
               tone={status.partialFailedItems ? "warning" : "info"}
             >
               {i18n.t("admin.git-sync.activity.partial-summary", {
-                status: formatLabel(status.partialStatus ?? ""),
+                status: partialStatusLabel(i18n, status.partialStatus ?? ""),
                 processed: String(status.partialProcessedItems ?? 0),
                 total: String(status.partialTotalItems ?? 0),
                 failed: String(status.partialFailedItems ?? 0),

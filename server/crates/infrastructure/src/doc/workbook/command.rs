@@ -6,7 +6,8 @@ use myoxus_application::{
   permission::DocResource,
   xlsx::{Publication, WorkbookCommit, WorkbookOperation, WorkbookWrite},
 };
-use myoxus_domain::permission::DocAction;
+use myoxus_domain::{permission::DocAction, workbook::CellRange};
+use sqlx::{Row, types::Json};
 
 const UNDO_BYTES: i32 = 64 << 20;
 
@@ -95,23 +96,45 @@ impl SqlxDocStore {
     source: &DocResource,
     write: WorkbookWrite,
   ) -> AuthResult<WorkbookCommit> {
-    let WorkbookWrite { operation, publication } = write;
+    let WorkbookWrite {
+      operation,
+      publication,
+      inline,
+      mut target,
+      anchor_epoch,
+    } = write;
     let DocResource {
       user_id: actor,
       workspace_id,
       doc_id,
     } = *source;
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
-    Self::lock_page_lifecycle_document_set(&mut tx, workspace_id, &[doc_id]).await?;
-    let (head, size, signed): (Uuid, i32, bool) = sqlx::query_as(
-      "SELECT w.head_revision_id,octet_length(r.package),r.signed FROM docs d
+    let mut locks = vec![doc_id];
+    if let Some(scope) = &inline {
+      locks.push(scope.page_id)
+    }
+    Self::lock_page_lifecycle_document_set(&mut tx, workspace_id, &locks).await?;
+    if let Some(scope) = &inline {
+      Self::lock_calc_page(
+        &mut tx,
+        &DocResource {
+          doc_id: scope.page_id,
+          ..*source
+        },
+        Some(scope.sequence),
+      )
+      .await?;
+    }
+    let (head, size, signed, epoch): (Uuid, i32, bool, i64) = sqlx::query_as(
+      "SELECT w.head_revision_id,octet_length(r.package),r.signed,w.anchor_epoch FROM docs d
        JOIN document_workbooks w ON w.doc_id=d.id
        JOIN workbook_revisions r ON r.doc_id=d.id AND r.revision_id=w.head_revision_id
        WHERE d.workspace_id=$1 AND d.id=$2 AND d.deleted_at IS NULL AND NOT d.blocked
-       AND d.doc_kind='content' FOR UPDATE OF d,w",
+       AND d.doc_kind='content' AND ($3::text IS NULL OR d.external_id=$3) FOR UPDATE OF d,w",
     )
     .bind(workspace_id)
     .bind(doc_id)
+    .bind(inline.as_ref().map(|s| &s.link.workbook_id))
     .fetch_optional(&mut *tx)
     .await
     .map_err(Self::map_db_err)?
@@ -121,7 +144,7 @@ impl SqlxDocStore {
       tx.commit().await.map_err(Self::map_db_err)?;
       return Ok(commit);
     }
-    if head != operation.base_revision {
+    if head != operation.base_revision || anchor_epoch.is_some_and(|e| e != epoch) {
       return Err(AuthError::InvalidInput("MIX_WORKBOOK_HEAD_CHANGED".into()));
     }
     if signed {
@@ -131,8 +154,24 @@ impl SqlxDocStore {
     let revision_id = if changed {
       Self::lock_storage_in_tx(&mut tx, workspace_id).await?;
       let revision = Uuid::new_v4();
-      let write_bytes = Self::stage_revision(&mut tx, source, &publication, revision).await?;
-      Self::pin_previous_head(&mut tx, source, head, size, matches!(publication, Publication::Undo)).await?;
+      let write_bytes = Self::stage_revision(
+        &mut tx,
+        source,
+        &publication,
+        revision,
+        inline.map(|s| s.area),
+        &mut target,
+      )
+      .await?;
+      Self::pin_previous_head(
+        &mut tx,
+        source,
+        head,
+        size,
+        matches!(publication, Publication::Undo),
+        target,
+      )
+      .await?;
       // Evictions have released only unreferenced packages. On refusal the
       // transaction also rolls back the evictions and any consumed undo slot.
       self.reserve_workbook_bytes(&mut tx, workspace_id, write_bytes).await?;
@@ -170,6 +209,8 @@ impl SqlxDocStore {
     source: &DocResource,
     publication: &Publication,
     revision: Uuid,
+    bounds: Option<CellRange>,
+    target: &mut Option<CellRange>,
   ) -> AuthResult<u64> {
     let (doc, actor) = (source.doc_id, source.user_id);
     match publication {
@@ -197,8 +238,8 @@ impl SqlxDocStore {
       Publication::Undo | Publication::Redo => {
         // Copy before consuming the pin. Its DELETE trigger may remove the
         // selected revision. A fresh identity prevents stale base reuse.
-        let (slot, selected): (i16, Uuid) = sqlx::query_as(
-          "SELECT slot,revision_id FROM workbook_undo_revisions WHERE doc_id=$1 AND actor_id=$2
+        let pin = sqlx::query(
+          "SELECT slot,revision_id,edit_target,linked_sheets FROM workbook_undo_revisions WHERE doc_id=$1 AND actor_id=$2
            AND redo=$3 ORDER BY position DESC LIMIT 1",
         )
         .bind(doc)
@@ -208,7 +249,31 @@ impl SqlxDocStore {
         .await
         .map_err(Self::map_db_err)?
         .ok_or_else(|| AuthError::InvalidInput("MIX_WORKBOOK_HISTORY_UNAVAILABLE".into()))?;
-        let size = Self::copy_workbook_revision(tx, doc, selected, revision).await?;
+        let slot: i16 = pin.get("slot");
+        *target = pin
+          .try_get::<Option<Json<CellRange>>, _>("edit_target")
+          .map_err(Self::map_db_err)?
+          .map(|t| t.0);
+        if bounds.is_some_and(|b| !target.is_some_and(|t| b.contains(t))) {
+          return Err(AuthError::InvalidInput("MIX_WORKBOOK_HISTORY_UNAVAILABLE".into()));
+        }
+        // A cell-only undo keeps links registered after the edit. Structural
+        // undo instead selects the original sheet identities and rectangles.
+        let links = if target.is_some() {
+          Some(
+            sqlx::query_scalar(
+              "SELECT COALESCE(w.linked_sheets,r.sheets) FROM document_workbooks w
+             JOIN workbook_revisions r ON w.doc_id=r.doc_id AND w.head_revision_id=r.revision_id WHERE w.doc_id=$1",
+            )
+            .bind(doc)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(Self::map_db_err)?,
+          )
+        } else {
+          pin.get("linked_sheets")
+        };
+        let size = Self::copy_workbook_revision(tx, doc, pin.get("revision_id"), revision, links).await?;
         sqlx::query("DELETE FROM workbook_undo_revisions WHERE doc_id=$1 AND slot=$2")
           .bind(doc)
           .bind(slot)
@@ -227,6 +292,7 @@ impl SqlxDocStore {
     head: Uuid,
     size: i32,
     redo: bool,
+    target: Option<CellRange>,
   ) -> AuthResult<()> {
     sqlx::query(
       "WITH ranked AS (
@@ -242,14 +308,15 @@ impl SqlxDocStore {
     .await
     .map_err(Self::map_db_err)?;
     sqlx::query(
-      "INSERT INTO workbook_undo_revisions(doc_id,slot,revision_id,actor_id,redo)
-      SELECT $1,min(k)::smallint,$2,$3,$4 FROM generate_series(0,49) k WHERE NOT EXISTS(
+      "INSERT INTO workbook_undo_revisions(doc_id,slot,revision_id,actor_id,redo,edit_target,linked_sheets)
+      SELECT $1,min(k)::smallint,$2,$3,$4,$5,(SELECT linked_sheets FROM document_workbooks WHERE doc_id=$1) FROM generate_series(0,49) k WHERE NOT EXISTS(
         SELECT 1 FROM workbook_undo_revisions WHERE doc_id=$1 AND slot=k)",
     )
     .bind(source.doc_id)
     .bind(head)
     .bind(source.user_id)
     .bind(redo)
+    .bind(target.map(Json))
     .execute(&mut **tx)
     .await
     .map_err(Self::map_db_err)?;

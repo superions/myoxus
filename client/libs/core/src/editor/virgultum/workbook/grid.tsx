@@ -148,7 +148,7 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
     };
   }, [session, view]);
   useLayoutEffect(() => {
-    if (session.edit.enabled && !session.edit.draft)
+    if (!session.view?.bounds && session.edit.enabled && !session.edit.draft)
       grid.current?.focus({ preventScroll: true });
   }, [session]);
   const reveal = session.revealVersion;
@@ -329,6 +329,7 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
           selected ? prefix + addressName(active) : undefined
         }
         aria-busy={viewport.pending}
+        data-embedded={!!view.bounds}
         data-gridlines={sheet.gridlines}
         {...drag.handlers}
         onCopy={(event) => {
@@ -401,6 +402,17 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
               return;
             }
             if (!edit.enabled) return;
+            if (
+              !event.shiftKey &&
+              (key === "b" || key === "i" || key === "u")
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              edit.toggle(
+                key === "b" ? "bold" : key === "i" ? "italic" : "underline",
+              );
+              return;
+            }
             if (
               key === "z" ||
               key === "y" ||

@@ -15,6 +15,9 @@
   padding-left: var(--row-gutter);
   padding-top: var(--column-gutter);
 }
+.workbook-grid[data-embedded="true"] {
+  overscroll-behavior: auto;
+}
 .workbook-plane {
   position: sticky;
   top: 0;

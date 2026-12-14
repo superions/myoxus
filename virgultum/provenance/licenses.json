@@ -4,14 +4,14 @@
     "generator": "build/scripts/ci/generate-virgultum-source-provenance.mjs",
     "sourceInventory": {
       "path": "virgultum/provenance/sources.json",
-      "sha256": "a152a8541f9602b3300b1c51ec8e2d3593c2cd5ac18fd473d52115048cc2f599"
+      "sha256": "85adc42bf6011e8ea79ba4c52ce53c5dcdca540fcc8afbd850aa3c742abc6ac8"
     },
-    "trackedPathCount": 3077,
-    "trackedPathSha256": "f10d515eb1714610c8277066c75f4bf090429860c9ca405bb3ee4aaad1ecf2b4",
+    "trackedPathCount": 3081,
+    "trackedPathSha256": "baa7ff8dfb1c3a4eb7809c9ba007b443295748b9085e48e263cd1ecd1d114956",
     "publicExport": {
       "excludedPaths": ["virgultum/icons/dist/**"],
-      "trackedPathCount": 3066,
-      "trackedPathSha256": "c2fd30c51ad7cf6bab657ae70c1fa722eec39d075a339d0e46b2b21e4c0ae4ae"
+      "trackedPathCount": 3070,
+      "trackedPathSha256": "779fbfb886a93fe622ce6e75cd912a699942dc43c01b7fed46aafb0b0276dc95"
     },
     "packageManifestCount": 10,
     "packageLicenseCounts": {

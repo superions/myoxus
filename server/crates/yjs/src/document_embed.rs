@@ -14,6 +14,58 @@ pub struct Definition {
   pub params: Value,
 }
 
+/// Only reachable native blocks in a single Page may authorize a live
+/// calculation. Detached CRDT residue is not a link.
+pub fn calc_tables(doc: &yrs::Doc) -> Vec<(String, String, uuid::Uuid)> {
+  use yrs::{Any, Map, Out, ReadTxn, Transact};
+  let txn = doc.transact();
+  let Some(blocks) = txn.get_map("blocks") else {
+    return vec![];
+  };
+  let string = |b: &yrs::MapRef, k: &str| match b.get(&txn, k) {
+    Some(Out::Any(Any::String(v))) => Some(v.to_string()),
+    _ => None,
+  };
+  let mut roots = blocks.iter(&txn).filter_map(|(id, v)| {
+    let Out::YMap(b) = v else { return None };
+    (crate::resolve_flavour(&string(&b, "sys:flavour")?) == "myoxus:page").then(|| id.to_owned())
+  });
+  let Some(root) = roots.next() else { return vec![] };
+  if roots.next().is_some() {
+    return vec![];
+  }
+  let mut todo = vec![root];
+  let mut visited = std::collections::HashSet::new();
+  let mut links = Vec::new();
+  while let Some(id) = todo.pop() {
+    if !visited.insert(id.clone()) {
+      return vec![];
+    }
+    let Some(Out::YMap(block)) = blocks.get(&txn, &id) else {
+      continue;
+    };
+    if string(&block, "sys:id").as_deref() != Some(&id) {
+      continue;
+    }
+    let Some(flavour) = string(&block, "sys:flavour") else {
+      continue;
+    };
+    match crate::resolve_flavour(&flavour) {
+      "myoxus:surface" => continue,
+      "myoxus:calc-table" => {
+        if let (Some(key), Some(anchor)) = (
+          string(&block, "prop:workbookId"),
+          string(&block, "prop:anchorId").and_then(|v| uuid::Uuid::parse_str(&v).ok()),
+        ) {
+          links.push((id, key, anchor));
+        }
+      }
+      _ => todo.extend(crate::legacy_database::block_children(&block, &txn)),
+    }
+  }
+  links
+}
+
 fn capture(snapshot: &[u8]) -> Result<Vec<PortableSnapshotBlock>, String> {
   let capture = crate::native_snapshot::document_to_export_snapshot(snapshot, "embed-output", "")?;
   serde_json::from_value(capture["blocks"].clone()).map_err(|_| "invalid embed capture".into())

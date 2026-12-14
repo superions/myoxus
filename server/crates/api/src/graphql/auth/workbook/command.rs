@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! One explicit operation per mutation. There is no arbitrary package,
 //! calculation cache or document update input.
-use super::{projection_error, uuid};
+use super::{WorkbookHorizontal, WorkbookNumberPreset, projection_error, uuid};
 use crate::graphql::utils::{require_session, resolve_doc_id};
 use async_graphql::{Context, Enum, InputObject, OneofObject, Result, SimpleObject};
 use myoxus_application::{
   auth::AuthError,
   permission::DocResource,
   xlsx::{
-    Block, CellCommand, CellInput, Language, SheetCommand, StructureCommand, WorkbookEdit, WorkbookMutation,
-    WorkbookOutcome, WorkbookRequest, WorkbookService,
+    Block, CellCommand, CellInput, Language, SheetCommand, StructureCommand, StyleChange, WorkbookEdit,
+    WorkbookMutation, WorkbookOutcome, WorkbookRequest, WorkbookService,
   },
 };
 use myoxus_domain::workbook::{CellRange, LineAction, LineAxis, LineEdit};
 
 #[derive(InputObject)]
 pub struct WorkbookCommandInput {
+  calc_table: Option<super::CalcLinkInput>,
   workspace_id: String,
   doc_id: String,
   operation_id: String,
@@ -35,6 +36,22 @@ enum WorkbookOperationInput {
   Action(WorkbookCommandAction),
   Structure(WorkbookStructureInput),
   Resize(WorkbookResizeInput),
+  Format(WorkbookFormatInput),
+}
+
+#[derive(InputObject)]
+struct WorkbookFormatInput {
+  target: WorkbookRangeInput,
+  change: WorkbookStyleChange,
+}
+
+#[derive(OneofObject)]
+enum WorkbookStyleChange {
+  Number(WorkbookNumberPreset),
+  Horizontal(WorkbookHorizontal),
+  Bold(bool),
+  Italic(bool),
+  Underline(bool),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Enum)]
@@ -151,7 +168,7 @@ struct WorkbookStructureImpact {
 }
 
 #[derive(InputObject)]
-struct WorkbookRangeInput {
+pub(super) struct WorkbookRangeInput {
   sheet_id: String,
   row: u32,
   column: u32,
@@ -160,7 +177,7 @@ struct WorkbookRangeInput {
 }
 
 impl WorkbookRangeInput {
-  fn range(self) -> Result<CellRange> {
+  pub(super) fn range(self) -> Result<CellRange> {
     Ok(CellRange {
       sheet_id: uuid(&self.sheet_id)?,
       row: self.row,
@@ -227,6 +244,19 @@ impl WorkbookOperationInput {
         return Ok(WorkbookMutation::Structure {
           change: v.change.change()?,
           confirmation: v.confirmation,
+        });
+      }
+      Self::Format(v) => {
+        use WorkbookStyleChange as C;
+        return Ok(WorkbookMutation::Format {
+          target: v.target.range()?,
+          change: match v.change {
+            C::Number(n) => StyleChange::Number(n.into()),
+            C::Horizontal(h) => StyleChange::Horizontal(h.into()),
+            C::Bold(value) => StyleChange::Bold(value),
+            C::Italic(value) => StyleChange::Italic(value),
+            C::Underline(value) => StyleChange::Underline(value),
+          },
         });
       }
       Self::Resize(v) => {
@@ -315,38 +345,47 @@ pub async fn execute(ctx: &Context<'_>, input: WorkbookCommandInput) -> Result<W
     command: input.command.mutation(Language::from_tag(input.locale.as_deref()))?,
     accept_excel_calculation: input.accept_excel_calculation,
   };
-  Ok(
-    match service.execute(&source, request).await.map_err(projection_error)? {
-      WorkbookOutcome::Committed(receipt) => WorkbookCommandResult {
-        revision_id: Some(receipt.revision_id.to_string()),
-        changed: receipt.changed,
-        replayed: receipt.replayed,
-        ..Default::default()
-      },
-      WorkbookOutcome::ConfirmStructure(v) => WorkbookCommandResult {
-        confirm_structure: Some(WorkbookStructureImpact {
-          confirmation: v.confirmation,
-          sheets: v.sheets,
-          references: v.references,
-          formulas: v.formulas,
-          affected_results: v.affected_results,
-          names: v.names,
-          broken: v.broken,
-          deleted_cells: v.deleted_cells,
-          deleted_anchors: v.deleted_anchors,
-        }),
-        ..Default::default()
-      },
-      WorkbookOutcome::ConfirmExcel(count) => WorkbookCommandResult {
-        confirm_excel: count,
-        ..Default::default()
-      },
-      WorkbookOutcome::Blocked(reason) => WorkbookCommandResult {
-        blocked: Some(reason.into()),
-        ..Default::default()
-      },
+  let outcome = match input.calc_table {
+    Some(link) => {
+      service
+        .calc_table(&source, link.parse()?)
+        .await
+        .map_err(projection_error)?
+        .execute(request)
+        .await
+    }
+    None => service.execute(&source, request).await,
+  };
+  Ok(match outcome.map_err(projection_error)? {
+    WorkbookOutcome::Committed(receipt) => WorkbookCommandResult {
+      revision_id: Some(receipt.revision_id.to_string()),
+      changed: receipt.changed,
+      replayed: receipt.replayed,
+      ..Default::default()
     },
-  )
+    WorkbookOutcome::ConfirmStructure(v) => WorkbookCommandResult {
+      confirm_structure: Some(WorkbookStructureImpact {
+        confirmation: v.confirmation,
+        sheets: v.sheets,
+        references: v.references,
+        formulas: v.formulas,
+        affected_results: v.affected_results,
+        names: v.names,
+        broken: v.broken,
+        deleted_cells: v.deleted_cells,
+        deleted_anchors: v.deleted_anchors,
+      }),
+      ..Default::default()
+    },
+    WorkbookOutcome::ConfirmExcel(count) => WorkbookCommandResult {
+      confirm_excel: count,
+      ..Default::default()
+    },
+    WorkbookOutcome::Blocked(reason) => WorkbookCommandResult {
+      blocked: Some(reason.into()),
+      ..Default::default()
+    },
+  })
 }
 
 #[derive(InputObject)]

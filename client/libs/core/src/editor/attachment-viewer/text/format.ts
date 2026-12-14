@@ -21,13 +21,16 @@ const INERT_TEXT_MIMES = new Set([
  */
 export function textAttachmentFormat(name: string, mime: string) {
   const normalizedMime = mime.toLowerCase().split(";", 1)[0]?.trim() ?? "";
+  if (/\.html?$/i.test(name) || normalizedMime === "text/html") {
+    return "text";
+  }
   if (
     /\.(md|markdown)$/i.test(name) ||
     /^text\/(markdown|x-markdown)$/i.test(normalizedMime)
   ) {
     return "markdown";
   }
-  return /\.(txt|csv|json|ya?ml|xml|html?)$/i.test(name) ||
+  return /\.(txt|csv|json|ya?ml|xml)$/i.test(name) ||
     INERT_TEXT_MIMES.has(normalizedMime)
     ? "text"
     : null;

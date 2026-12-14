@@ -980,7 +980,9 @@ fn project_preview_block(id: &str, depth: usize, ctx: &mut PreviewProjectionCont
       }
     }
     // A document/public grant does not grant private target metadata.
-    "myoxus:database" if yjs::has_opaque_database_reference(&source.map, ctx.txn) => {
+    "myoxus:calc-table" | "myoxus:database"
+      if flavour == "myoxus:calc-table" || yjs::has_opaque_database_reference(&source.map, ctx.txn) =>
+    {
       ctx.blocks.push(Block::Paragraph {
         block_id: id.to_string(),
         text: vec![InlineText::plain("Target unavailable")],
@@ -1251,7 +1253,10 @@ fn project_public_document_from_yjs(
       continue;
     };
     let raw_flavour = get_block_string(&block_map, &txn, "flavour").unwrap_or_default();
-    if yjs::resolve_flavour(&raw_flavour) == "myoxus:database" && yjs::has_opaque_database_reference(&block_map, &txn) {
+    if raw_flavour == "myoxus:calc-table"
+      || (yjs::resolve_flavour(&raw_flavour) == "myoxus:database"
+        && yjs::has_opaque_database_reference(&block_map, &txn))
+    {
       block_data.insert(
         id.to_string(),
         BlockRecord {
@@ -1573,7 +1578,7 @@ fn render_block(id: &str, depth: usize, ctx: &mut RenderContext<'_>) {
       });
       return;
     }
-    "myoxus:database" if block.opaque_database_reference => {
+    "myoxus:database" | "myoxus:calc-table" if block.opaque_database_reference => {
       ctx.blocks.push(Block::Paragraph {
         block_id: id.to_string(),
         text: vec![InlineText::plain("Target unavailable")],

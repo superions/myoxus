@@ -1150,6 +1150,10 @@ impl ApiMutationRoot {
     auth::workbook::command::create(ctx, input).await
   }
 
+  async fn bind_calc_range(&self, ctx: &Context<'_>, input: auth::workbook::BindCalcRangeInput) -> Result<String> {
+    auth::workbook::bind(ctx, input).await
+  }
+
   async fn execute_workbook_command(
     &self,
     ctx: &Context<'_>,

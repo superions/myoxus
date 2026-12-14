@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { calcTableOptions } from "../workbook/calc-mount";
 import "katex/dist/katex.min.css";
 
 import { useEditorCopilot } from "@myoxus/core/components/hooks/myoxus/use-enable-ai";
@@ -102,6 +103,7 @@ const usePatchCanvasSpecs = (shared?: boolean) => {
         mountPortal,
       })
       .database(framework)
+      .calcTable(shared ? undefined : calcTableOptions(framework, mountPortal))
       .linkedDoc(framework)
       .paragraph(enableAI)
       .mobile(framework)

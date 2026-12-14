@@ -4,7 +4,10 @@
 use std::time::Duration;
 
 use anyhow::Context;
-use myoxus_domain::git_sync::{GitSyncRun, RunStatus};
+use myoxus_domain::git_sync::{
+  ConflictType, GitSyncFileDiagnostic, GitSyncRun, GitSyncSourceFormat, OfficeSyncMode, RunStatus, StandaloneFileMode,
+  allowed_file_conflict_resolutions, allowed_resolutions_for_conflict,
+};
 use myoxus_infrastructure::git_sync::{GitSyncStoreError, SqlxGitSyncStore};
 use serde::Serialize;
 use sqlx::PgPool;
@@ -15,7 +18,7 @@ use crate::output::{print_json, print_output, print_table};
 use crate::services::Services;
 
 use super::args::{ConflictsArgs, ProfilesArgs, StatusArgs, TriggerArgs};
-use super::parse_direction;
+use super::{parse_direction, parse_uuid};
 
 // ---------------------------------------------------------------------------
 // Row types
@@ -36,6 +39,14 @@ pub struct ProfileRow {
   pub enabled: String,
   /// Trigger mode (Webhook / Polling / Cron / Manual).
   pub trigger_mode: String,
+  /// Stored Office sync mode override ("inherit" when using Admin default).
+  pub office_sync_mode: String,
+  /// Server-resolved effective Office sync mode under live Admin policy.
+  pub effective_office_sync_mode: String,
+  /// Stored standalone file mode override ("inherit" when using Admin default).
+  pub standalone_file_mode: String,
+  /// Server-resolved effective standalone file mode under live Admin policy.
+  pub effective_standalone_file_mode: String,
   /// Profile creation time.
   pub created_at: String,
   /// Last sync run status (or "-" if none).
@@ -66,6 +77,20 @@ pub struct RunRow {
   pub docs_deleted: i64,
   /// Number of conflicts found.
   pub conflicts_found: i64,
+  /// Number of file objects pulled from Git.
+  pub files_pulled: i64,
+  /// Number of file objects pushed to Git.
+  pub files_pushed: i64,
+  /// Number of file objects deleted.
+  pub files_deleted: i64,
+  /// Number of files denied by MIME/size/quarantine policy.
+  pub files_denied: i64,
+  /// Number of files warned by MIME policy.
+  pub files_warned: i64,
+  /// Number of Organizer folders created or pruned.
+  pub folders_synced: i64,
+  /// Bounded scrubbed per-file diagnostics persisted on this run.
+  pub file_diagnostics: Vec<GitSyncFileDiagnostic>,
   /// Open document conflicts visible through the final server status surface.
   pub open_doc_conflicts: i64,
   /// Open file conflicts visible through the final server status surface.
@@ -115,6 +140,13 @@ struct RunTableRow {
   #[tabled(rename = "materialized_deleted")]
   docs_deleted: i64,
   conflicts_found: i64,
+  files_pulled: i64,
+  files_pushed: i64,
+  files_deleted: i64,
+  files_denied: i64,
+  files_warned: i64,
+  folders_synced: i64,
+  file_diagnostics: String,
   open_doc_conflicts: i64,
   open_file_conflicts: i64,
   total_doc_bindings: i64,
@@ -135,8 +167,8 @@ struct RunTableRow {
   job_id: String,
 }
 
-/// Row shown by `git-sync conflicts`.
-#[derive(Tabled, Serialize)]
+/// JSON row shown by `git-sync conflicts`.
+#[derive(Serialize)]
 pub struct ConflictRow {
   /// Conflict object kind: document or file.
   pub object_kind: String,
@@ -152,14 +184,45 @@ pub struct ConflictRow {
   pub blob_key: String,
   /// Run ID for file conflicts; document conflicts historically do not store it.
   pub run_id: String,
-  /// Conflict type (Content / Delete / Binary etc.).
+  /// Document source format (`markdown`, `docx`, `odt`, `pptx`, `binary_document`), or `None` for file conflicts.
+  pub source_format: Option<String>,
+  /// Myoxus-side planned repository path for structural conflicts.
+  pub myoxus_repo_path: Option<String>,
+  /// Git-side observed repository path for structural conflicts.
+  pub git_repo_path: Option<String>,
+  /// Baseline repository path prior to divergence.
+  pub baseline_repo_path: Option<String>,
+  /// Conflict type (BothModified / RenameVsRename / RenameVsModify / DeleteVsModify / ModifyVsDelete / etc.).
   pub conflict_type: String,
+  /// Server-authoritative resolution actions allowed for this conflict.
+  pub allowed_resolutions: Vec<String>,
   /// Resolution status.
   pub resolution: String,
   /// When the conflict was created.
   pub created_at: String,
   /// When the conflict was resolved (empty if open).
   pub resolved_at: String,
+}
+
+/// Human-readable table projection for `git-sync conflicts`.
+#[derive(Tabled)]
+struct ConflictTableRow {
+  object_kind: String,
+  id: String,
+  repo_path: String,
+  doc_id: String,
+  binding_id: String,
+  blob_key: String,
+  run_id: String,
+  source_format: String,
+  myoxus_repo_path: String,
+  git_repo_path: String,
+  baseline_repo_path: String,
+  conflict_type: String,
+  allowed_resolutions: String,
+  resolution: String,
+  created_at: String,
+  resolved_at: String,
 }
 
 /// Row shown after `git-sync trigger`.
@@ -206,7 +269,9 @@ pub struct LifecycleProfileRow {
   pub trigger: String,
   pub enabled: bool,
   pub office_sync_mode: String,
+  pub effective_office_sync_mode: String,
   pub standalone_file_mode: String,
+  pub effective_standalone_file_mode: String,
   pub cron_expression: String,
   pub cron_timezone: String,
   pub cron_misfire_policy: String,
@@ -268,7 +333,13 @@ pub struct ReconcileRow {
   pub unresolved_remote_documents: usize,
 }
 
-pub(super) async fn profiles(args: ProfilesArgs, pool: &PgPool, json: bool) -> anyhow::Result<()> {
+pub(super) async fn profiles(args: ProfilesArgs, services: &Services, json: bool) -> anyhow::Result<()> {
+  let workspace_id = args
+    .workspace
+    .as_deref()
+    .map(|raw| parse_uuid(raw, "workspace"))
+    .transpose()?;
+  let runtime = services.git_sync_runtime().await?;
   let rows = sqlx::query(
     r#"
       SELECT
@@ -278,6 +349,8 @@ pub(super) async fn profiles(args: ProfilesArgs, pool: &PgPool, json: bool) -> a
         p.branch,
         p.enabled::text,
         p.trigger_mode,
+        p.office_sync_mode,
+        p.standalone_file_mode,
         p.created_at::text,
         COALESCE(r.status, '-') AS last_run_status
       FROM git_sync_profiles p
@@ -291,8 +364,8 @@ pub(super) async fn profiles(args: ProfilesArgs, pool: &PgPool, json: bool) -> a
       ORDER BY p.created_at DESC
     "#,
   )
-  .bind(args.workspace.as_deref())
-  .fetch_all(pool)
+  .bind(workspace_id)
+  .fetch_all(&services.pool)
   .await?;
 
   if rows.is_empty() {
@@ -308,6 +381,14 @@ pub(super) async fn profiles(args: ProfilesArgs, pool: &PgPool, json: bool) -> a
     .iter()
     .map(|row| {
       use sqlx::Row;
+      let stored_office_raw: Option<String> = row.get("office_sync_mode");
+      let stored_office = stored_office_raw.as_deref().and_then(OfficeSyncMode::from_storage);
+      let stored_standalone_raw: Option<String> = row.get("standalone_file_mode");
+      let stored_standalone = stored_standalone_raw
+        .as_deref()
+        .and_then(StandaloneFileMode::from_storage);
+      let effective_office = runtime.effective_office_sync_mode(stored_office);
+      let effective_standalone = runtime.effective_standalone_file_mode(stored_standalone);
       ProfileRow {
         id: row.get("id"),
         workspace_id: row.get("workspace_id"),
@@ -315,6 +396,14 @@ pub(super) async fn profiles(args: ProfilesArgs, pool: &PgPool, json: bool) -> a
         branch: row.get("branch"),
         enabled: row.get("enabled"),
         trigger_mode: row.get("trigger_mode"),
+        office_sync_mode: stored_office
+          .map(|value| value.as_str().to_string())
+          .unwrap_or_else(|| "inherit".to_string()),
+        effective_office_sync_mode: effective_office.as_str().to_string(),
+        standalone_file_mode: stored_standalone
+          .map(|value| value.as_str().to_string())
+          .unwrap_or_else(|| "inherit".to_string()),
+        effective_standalone_file_mode: effective_standalone.as_str().to_string(),
         created_at: row.get("created_at"),
         last_run_status: row.get("last_run_status"),
       }
@@ -366,6 +455,13 @@ pub(super) async fn status(args: StatusArgs, pool: &PgPool, json: bool) -> anyho
         COALESCE(r.docs_updated, 0)::bigint AS docs_updated,
         COALESCE(r.docs_deleted, 0)::bigint AS docs_deleted,
         COALESCE(r.conflicts_found, 0)::bigint AS conflicts_found,
+        COALESCE(r.files_pulled, 0)::bigint AS files_pulled,
+        COALESCE(r.files_pushed, 0)::bigint AS files_pushed,
+        COALESCE(r.files_deleted, 0)::bigint AS files_deleted,
+        COALESCE(r.files_denied, 0)::bigint AS files_denied,
+        COALESCE(r.files_warned, 0)::bigint AS files_warned,
+        COALESCE(r.folders_synced, 0)::bigint AS folders_synced,
+        COALESCE(r.file_diagnostics_json, '[]'::jsonb) AS file_diagnostics_json,
         counters.open_doc_conflicts::bigint AS open_doc_conflicts,
         counters.open_file_conflicts::bigint AS open_file_conflicts,
         counters.total_doc_bindings::bigint AS total_doc_bindings,
@@ -410,6 +506,9 @@ pub(super) async fn status(args: StatusArgs, pool: &PgPool, json: bool) -> anyho
     .iter()
     .map(|row| {
       use sqlx::Row;
+      let file_diagnostics_json: serde_json::Value = row.get("file_diagnostics_json");
+      let file_diagnostics: Vec<GitSyncFileDiagnostic> =
+        serde_json::from_value(file_diagnostics_json).unwrap_or_default();
       RunRow {
         id: row.get("id"),
         direction: row.get("direction"),
@@ -422,6 +521,13 @@ pub(super) async fn status(args: StatusArgs, pool: &PgPool, json: bool) -> anyho
         docs_updated: row.get("docs_updated"),
         docs_deleted: row.get("docs_deleted"),
         conflicts_found: row.get("conflicts_found"),
+        files_pulled: row.get("files_pulled"),
+        files_pushed: row.get("files_pushed"),
+        files_deleted: row.get("files_deleted"),
+        files_denied: row.get("files_denied"),
+        files_warned: row.get("files_warned"),
+        folders_synced: row.get("folders_synced"),
+        file_diagnostics,
         open_doc_conflicts: row.get("open_doc_conflicts"),
         open_file_conflicts: row.get("open_file_conflicts"),
         total_doc_bindings: row.get("total_doc_bindings"),
@@ -461,6 +567,13 @@ pub(super) async fn status(args: StatusArgs, pool: &PgPool, json: bool) -> anyho
         docs_updated: row.docs_updated,
         docs_deleted: row.docs_deleted,
         conflicts_found: row.conflicts_found,
+        files_pulled: row.files_pulled,
+        files_pushed: row.files_pushed,
+        files_deleted: row.files_deleted,
+        files_denied: row.files_denied,
+        files_warned: row.files_warned,
+        folders_synced: row.folders_synced,
+        file_diagnostics: format_file_diagnostics_summary(&row.file_diagnostics),
         open_doc_conflicts: row.open_doc_conflicts,
         open_file_conflicts: row.open_file_conflicts,
         total_doc_bindings: row.total_doc_bindings,
@@ -498,18 +611,23 @@ pub(super) async fn conflicts(args: ConflictsArgs, pool: &PgPool, json: bool) ->
       FROM (
         SELECT
           'document'::text AS object_kind,
-          id::text,
-          repo_path,
-          doc_id::text AS doc_id,
-          COALESCE(binding_id::text, '') AS binding_id,
+          c.id::text,
+          c.repo_path,
+          c.doc_id::text AS doc_id,
+          COALESCE(c.binding_id::text, '') AS binding_id,
           ''::text AS blob_key,
           ''::text AS run_id,
-          conflict_type,
-          resolution,
-          created_at::text AS created_at,
-          COALESCE(resolved_at::text, '') AS resolved_at
-        FROM git_sync_conflicts
-        WHERE profile_id = $1 AND ($2::bool OR resolution = 'Open')
+          COALESCE(b.source_format, 'markdown') AS source_format,
+          c.myoxus_repo_path,
+          c.git_repo_path,
+          c.baseline_repo_path,
+          c.conflict_type,
+          c.resolution,
+          c.created_at::text AS created_at,
+          COALESCE(c.resolved_at::text, '') AS resolved_at
+        FROM git_sync_conflicts c
+        LEFT JOIN git_sync_document_bindings b ON b.id = c.binding_id
+        WHERE c.profile_id = $1 AND ($2::bool OR c.resolution = 'Open')
         UNION ALL
         SELECT
           'file'::text AS object_kind,
@@ -519,6 +637,10 @@ pub(super) async fn conflicts(args: ConflictsArgs, pool: &PgPool, json: bool) ->
           COALESCE(binding_id::text, '') AS binding_id,
           COALESCE(blob_key, '') AS blob_key,
           run_id::text AS run_id,
+          NULL::text AS source_format,
+          NULL::text AS myoxus_repo_path,
+          NULL::text AS git_repo_path,
+          NULL::text AS baseline_repo_path,
           conflict_type,
           resolution,
           created_at::text AS created_at,
@@ -547,23 +669,75 @@ pub(super) async fn conflicts(args: ConflictsArgs, pool: &PgPool, json: bool) ->
     .iter()
     .map(|row| {
       use sqlx::Row;
+      let object_kind: String = row.get("object_kind");
+      let source_format_raw: Option<String> = row.get("source_format");
+      let conflict_type_raw: String = row.get("conflict_type");
+      let resolution: String = row.get("resolution");
+      let allowed_resolutions = if resolution != "Open" {
+        Vec::new()
+      } else if object_kind == "document" {
+        let format = source_format_raw
+          .as_deref()
+          .and_then(GitSyncSourceFormat::from_storage)
+          .unwrap_or(GitSyncSourceFormat::Markdown);
+        let conflict_type = parse_conflict_type(&conflict_type_raw);
+        allowed_resolutions_for_conflict(format, conflict_type)
+          .into_iter()
+          .map(|resolution| resolution.to_string())
+          .collect()
+      } else {
+        allowed_file_conflict_resolutions()
+          .into_iter()
+          .map(|resolution| resolution.to_string())
+          .collect()
+      };
       ConflictRow {
-        object_kind: row.get("object_kind"),
+        object_kind,
         id: row.get("id"),
         repo_path: row.get("repo_path"),
         doc_id: dash_if_empty(row.get("doc_id")),
         binding_id: dash_if_empty(row.get("binding_id")),
         blob_key: dash_if_empty(row.get("blob_key")),
         run_id: dash_if_empty(row.get("run_id")),
-        conflict_type: row.get("conflict_type"),
-        resolution: row.get("resolution"),
+        source_format: source_format_raw,
+        myoxus_repo_path: row.get("myoxus_repo_path"),
+        git_repo_path: row.get("git_repo_path"),
+        baseline_repo_path: row.get("baseline_repo_path"),
+        conflict_type: conflict_type_raw,
+        allowed_resolutions,
+        resolution,
         created_at: row.get("created_at"),
         resolved_at: row.get("resolved_at"),
       }
     })
     .collect();
 
-  print_output(&conflict_rows, json);
+  if json {
+    print_json(&conflict_rows);
+  } else {
+    let table_rows: Vec<ConflictTableRow> = conflict_rows
+      .into_iter()
+      .map(|row| ConflictTableRow {
+        object_kind: row.object_kind,
+        id: row.id,
+        repo_path: row.repo_path,
+        doc_id: row.doc_id,
+        binding_id: row.binding_id,
+        blob_key: row.blob_key,
+        run_id: row.run_id,
+        source_format: row.source_format.unwrap_or_else(|| "-".to_string()),
+        myoxus_repo_path: row.myoxus_repo_path.unwrap_or_else(|| "-".to_string()),
+        git_repo_path: row.git_repo_path.unwrap_or_else(|| "-".to_string()),
+        baseline_repo_path: row.baseline_repo_path.unwrap_or_else(|| "-".to_string()),
+        conflict_type: row.conflict_type,
+        allowed_resolutions: dash_if_empty(row.allowed_resolutions.join(", ")),
+        resolution: row.resolution,
+        created_at: row.created_at,
+        resolved_at: dash_if_empty(row.resolved_at),
+      })
+      .collect();
+    print_table(&table_rows);
+  }
   Ok(())
 }
 
@@ -676,6 +850,29 @@ async fn await_terminal_run(store: &SqlxGitSyncStore, run_id: Uuid, timeout: Dur
 
 fn dash_if_empty(value: String) -> String {
   if value.is_empty() { "-".to_string() } else { value }
+}
+
+fn parse_conflict_type(raw: &str) -> ConflictType {
+  match raw {
+    "BothModified" => ConflictType::BothModified,
+    "DeleteVsModify" => ConflictType::DeleteVsModify,
+    "ModifyVsDelete" => ConflictType::ModifyVsDelete,
+    "RenameVsRename" => ConflictType::RenameVsRename,
+    "RenameVsModify" => ConflictType::RenameVsModify,
+    _ => ConflictType::BothModified,
+  }
+}
+
+fn format_file_diagnostics_summary(diagnostics: &[GitSyncFileDiagnostic]) -> String {
+  if diagnostics.is_empty() {
+    return "-".to_string();
+  }
+  diagnostics
+    .iter()
+    .take(3)
+    .map(|diag| format!("{}: {}", diag.repo_path, diag.message))
+    .collect::<Vec<_>>()
+    .join("; ")
 }
 
 fn trigger_note(run: &GitSyncRun, inserted: bool) -> String {

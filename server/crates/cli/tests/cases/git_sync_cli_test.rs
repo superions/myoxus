@@ -2526,3 +2526,341 @@ async fn inv_cli_gitsync_preserves_non_markdown_bindings_and_supports_file_handl
     .await
     .expect("cleanup user");
 }
+
+#[tokio::test]
+async fn git_sync_cli_profiles_status_and_conflicts_expose_full_parity() {
+  let pool = setup_pool().await;
+  let seeded = seed_git_sync_surface(&pool, "gsh06-parity").await;
+  let storage_root = tempfile::TempDir::new().expect("temp storage root");
+
+  let prev_office = set_app_config(
+    &pool,
+    "git_sync.default_office_sync_mode",
+    serde_json::json!("convert_all"),
+  )
+  .await;
+  let prev_standalone = set_app_config(
+    &pool,
+    "git_sync.default_standalone_file_mode",
+    serde_json::json!("documents_only"),
+  )
+  .await;
+  let prev_allow_override = set_app_config(
+    &pool,
+    "git_sync.allow_workspace_file_handling_override",
+    serde_json::json!(true),
+  )
+  .await;
+
+  let pool_task = pool.clone();
+  let seeded_ws = seeded.workspace_id;
+  let seeded_profile = seeded.profile_id;
+  let seeded_user = seeded.user_id;
+  let storage_path = storage_root.path().to_path_buf();
+
+  let outcome = tokio::spawn(async move {
+    let pool = pool_task;
+    // 1. Invalid `--workspace` UUID fails cleanly before querying.
+    let bad_ws_err = run_cli_failure(&["git-sync", "profiles", "--workspace", "not-a-uuid"]);
+    assert!(
+      bad_ws_err.contains("workspace") || bad_ws_err.contains("UUID"),
+      "expected workspace UUID error, got: {bad_ws_err}"
+    );
+
+    // 2. `git-sync profiles` exposes stored and effective modes in JSON and table output.
+    let ws_str = seeded_ws.to_string();
+    let profiles_json = run_cli(&["git-sync", "profiles", "--workspace", &ws_str]);
+    let row = profiles_json
+      .as_array()
+      .and_then(|rows| rows.first())
+      .expect("profile row in JSON");
+    assert_eq!(row["office_sync_mode"], "inherit");
+    assert_eq!(row["effective_office_sync_mode"], "convert_all");
+    assert_eq!(row["standalone_file_mode"], "inherit");
+    assert_eq!(row["effective_standalone_file_mode"], "documents_only");
+
+    let profiles_table = support::cli_command()
+      .env("MYOXUS__DATABASE__URL", database_url())
+      .env("MYOXUS__CRYPTO__PRIVATE_KEY", TEST_CRYPTO_PRIVATE_KEY)
+      .env("MYOXUS__STORAGE__ROOT", &storage_path)
+      .args(["git-sync", "profiles", "--workspace", &ws_str])
+      .output()
+      .expect("run profiles table");
+    assert_success(&profiles_table);
+    let profiles_text = String::from_utf8_lossy(&profiles_table.stdout);
+    assert!(profiles_text.contains("convert_all"), "table: {profiles_text}");
+    assert!(profiles_text.contains("documents_only"), "table: {profiles_text}");
+
+    // 2b. Stored workspace override vs locked Admin policy (`allow_workspace_file_handling_override = false`).
+    sqlx::query(
+      "UPDATE git_sync_profiles
+       SET office_sync_mode = 'attachment_page', standalone_file_mode = 'raw_files'
+       WHERE id = $1",
+    )
+    .bind(seeded_profile)
+    .execute(&pool)
+    .await
+    .expect("set workspace overrides on profile");
+    let unlocked_profiles = run_cli(&["git-sync", "profiles", "--workspace", &ws_str]);
+    let unlocked_row = unlocked_profiles
+      .as_array()
+      .and_then(|rows| rows.first())
+      .expect("unlocked profile row");
+    assert_eq!(unlocked_row["office_sync_mode"], "attachment_page");
+    assert_eq!(unlocked_row["effective_office_sync_mode"], "attachment_page");
+    assert_eq!(unlocked_row["standalone_file_mode"], "raw_files");
+    assert_eq!(unlocked_row["effective_standalone_file_mode"], "raw_files");
+
+    let _ = set_app_config(
+      &pool,
+      "git_sync.allow_workspace_file_handling_override",
+      serde_json::json!(false),
+    )
+    .await;
+    let locked_profiles = run_cli(&["git-sync", "profiles", "--workspace", &ws_str]);
+    let locked_row = locked_profiles
+      .as_array()
+      .and_then(|rows| rows.first())
+      .expect("locked profile row");
+    assert_eq!(locked_row["office_sync_mode"], "attachment_page");
+    assert_eq!(
+      locked_row["effective_office_sync_mode"], "convert_all",
+      "locked Admin policy must override stored office_sync_mode"
+    );
+    assert_eq!(locked_row["standalone_file_mode"], "raw_files");
+    assert_eq!(
+      locked_row["effective_standalone_file_mode"], "documents_only",
+      "locked Admin policy must override stored standalone_file_mode"
+    );
+    let _ = set_app_config(
+      &pool,
+      "git_sync.allow_workspace_file_handling_override",
+      serde_json::json!(true),
+    )
+    .await;
+
+    // 3. `git-sync status` exposes file counters, folders_synced, and scrubbed file_diagnostics.
+    let run_id = Uuid::new_v4();
+    let diag_json = serde_json::json!([
+      {
+        "repoPath": "content/bad.exe",
+        "kind": "mime_denied",
+        "detectedMime": "application/x-msdownload",
+        "message": "Blocked by administrator MIME policy"
+      }
+    ]);
+    let run_oid = "c".repeat(40);
+    sqlx::query(
+      "INSERT INTO git_sync_runs
+         (id, profile_id, direction, trigger_source, status, started_at, finished_at,
+          commit_before, commit_after, observed_remote_oid, job_id,
+          docs_created, docs_updated, docs_deleted, conflicts_found,
+          files_pulled, files_pushed, files_deleted, files_denied, files_warned,
+          folders_synced, file_diagnostics_json)
+       VALUES
+         ($1, $2, 'Bidirectional', 'Manual', 'Completed', now() + interval '1 second', now() + interval '2 seconds',
+          $3, $3, $3, 'gsh06-status-job',
+          1, 2, 0, 1, 3, 4, 1, 1, 2, 5, $4)",
+    )
+    .bind(run_id)
+    .bind(seeded_profile)
+    .bind(&run_oid)
+    .bind(&diag_json)
+    .execute(&pool)
+    .await
+    .expect("seed status run with file counters and diagnostics");
+
+    let profile_str = seeded_profile.to_string();
+    let status_json = run_cli(&["git-sync", "status", &profile_str, "--limit", "1"]);
+    let status_row = status_json
+      .as_array()
+      .and_then(|rows| rows.first())
+      .expect("status row");
+    assert_eq!(status_row["files_pulled"], 3);
+    assert_eq!(status_row["files_pushed"], 4);
+    assert_eq!(status_row["files_deleted"], 1);
+    assert_eq!(status_row["files_denied"], 1);
+    assert_eq!(status_row["files_warned"], 2);
+    assert_eq!(status_row["folders_synced"], 5);
+    assert_eq!(status_row["file_diagnostics"][0]["repoPath"], "content/bad.exe");
+    assert_eq!(status_row["file_diagnostics"][0]["kind"], "mime_denied");
+
+    let status_table = support::cli_command()
+      .env("MYOXUS__DATABASE__URL", database_url())
+      .env("MYOXUS__CRYPTO__PRIVATE_KEY", TEST_CRYPTO_PRIVATE_KEY)
+      .env("MYOXUS__STORAGE__ROOT", &storage_path)
+      .args(["git-sync", "status", &profile_str, "--limit", "1"])
+      .output()
+      .expect("run status table");
+    assert_success(&status_table);
+    let status_text = String::from_utf8_lossy(&status_table.stdout);
+    assert!(status_text.contains("content/bad.exe"), "status table: {status_text}");
+
+    // 4. `git-sync conflicts` exposes source_format, structural paths, allowed_resolutions
+    //    (including empty allowed_resolutions on resolved conflicts via --all and binding_id IS NULL fallback).
+    let docx_doc_id = Uuid::new_v4();
+    sqlx::query(
+      "INSERT INTO docs (id, workspace_id, external_id, title, doc_kind, created_by, updated_by)
+       VALUES ($1, $2, $3, 'Spec', 'content', $4, $4)",
+    )
+    .bind(docx_doc_id)
+    .bind(seeded_ws)
+    .bind(format!("ext-{docx_doc_id}"))
+    .bind(seeded_user)
+    .execute(&pool)
+    .await
+    .expect("insert docx doc");
+
+    let docx_binding_id = Uuid::new_v4();
+    sqlx::query(
+      "INSERT INTO git_sync_document_bindings
+         (id, profile_id, workspace_id, doc_id, sync_id, repo_path, source_format, tombstone)
+       VALUES ($1, $2, $3, $4, $5, 'content/Team/Spec.docx', 'docx', false)",
+    )
+    .bind(docx_binding_id)
+    .bind(seeded_profile)
+    .bind(seeded_ws)
+    .bind(docx_doc_id)
+    .bind(Uuid::new_v4())
+    .execute(&pool)
+    .await
+    .expect("insert docx binding");
+
+    let docx_conflict_id = Uuid::new_v4();
+    sqlx::query(
+      "INSERT INTO git_sync_conflicts
+         (id, profile_id, binding_id, doc_id, repo_path, conflict_type, resolution,
+          myoxus_repo_path, git_repo_path, baseline_repo_path)
+       VALUES
+         ($1, $2, $3, $4, 'content/Team/Spec.docx', 'RenameVsModify', 'Open',
+          'content/MyoxusTeam/Spec.docx', 'content/GitTeam/Spec.docx', 'content/Team/Spec.docx')",
+    )
+    .bind(docx_conflict_id)
+    .bind(seeded_profile)
+    .bind(docx_binding_id)
+    .bind(docx_doc_id)
+    .execute(&pool)
+    .await
+    .expect("insert docx structural conflict");
+
+    // Unbound (binding_id IS NULL) Open conflict -> falls back to Markdown (`ManualMerge` allowed).
+    let unbound_doc_id = Uuid::new_v4();
+    sqlx::query(
+      "INSERT INTO docs (id, workspace_id, external_id, title, doc_kind, created_by, updated_by)
+       VALUES ($1, $2, $3, 'Unbound', 'content', $4, $4)",
+    )
+    .bind(unbound_doc_id)
+    .bind(seeded_ws)
+    .bind(format!("ext-{unbound_doc_id}"))
+    .bind(seeded_user)
+    .execute(&pool)
+    .await
+    .expect("insert unbound doc");
+    let unbound_conflict_id = Uuid::new_v4();
+    sqlx::query(
+      "INSERT INTO git_sync_conflicts
+         (id, profile_id, binding_id, doc_id, repo_path, conflict_type, resolution)
+       VALUES ($1, $2, NULL, $3, 'content/unbound.md', 'BothModified', 'Open')",
+    )
+    .bind(unbound_conflict_id)
+    .bind(seeded_profile)
+    .bind(unbound_doc_id)
+    .execute(&pool)
+    .await
+    .expect("insert unbound open conflict");
+
+    // Resolved conflict (`--all`) -> must report empty `allowed_resolutions`.
+    let resolved_conflict_id = Uuid::new_v4();
+    sqlx::query(
+      "INSERT INTO git_sync_conflicts
+         (id, profile_id, binding_id, doc_id, repo_path, conflict_type, resolution, resolved_at)
+       VALUES ($1, $2, $3, $4, 'content/Team/Spec.docx', 'BothModified', 'GitWins', now())",
+    )
+    .bind(resolved_conflict_id)
+    .bind(seeded_profile)
+    .bind(docx_binding_id)
+    .bind(docx_doc_id)
+    .execute(&pool)
+    .await
+    .expect("insert resolved conflict");
+
+    let conflicts_json = run_cli(&["git-sync", "conflicts", &profile_str, "--all"]);
+    let conflicts_arr = conflicts_json.as_array().expect("conflicts array");
+
+    let docx_conflict = conflicts_arr
+      .iter()
+      .find(|item| item["id"] == docx_conflict_id.to_string())
+      .expect("docx conflict row");
+    assert_eq!(docx_conflict["source_format"], "docx");
+    assert_eq!(docx_conflict["myoxus_repo_path"], "content/MyoxusTeam/Spec.docx");
+    assert_eq!(docx_conflict["git_repo_path"], "content/GitTeam/Spec.docx");
+    assert_eq!(docx_conflict["baseline_repo_path"], "content/Team/Spec.docx");
+    let allowed: Vec<&str> = docx_conflict["allowed_resolutions"]
+      .as_array()
+      .expect("allowed_resolutions array")
+      .iter()
+      .filter_map(Value::as_str)
+      .collect();
+    assert!(
+      !allowed.contains(&"ManualMerge") && allowed.contains(&"GitWins") && allowed.contains(&"MyoxusWins"),
+      "docx conflict must forbid ManualMerge in allowed_resolutions: {allowed:?}"
+    );
+
+    let unbound_conflict = conflicts_arr
+      .iter()
+      .find(|item| item["id"] == unbound_conflict_id.to_string())
+      .expect("unbound conflict row");
+    assert_eq!(unbound_conflict["source_format"], "markdown");
+    let unbound_allowed: Vec<&str> = unbound_conflict["allowed_resolutions"]
+      .as_array()
+      .expect("unbound allowed_resolutions")
+      .iter()
+      .filter_map(Value::as_str)
+      .collect();
+    assert!(
+      unbound_allowed.contains(&"ManualMerge"),
+      "binding_id IS NULL must fall back to markdown allowing ManualMerge: {unbound_allowed:?}"
+    );
+
+    let resolved_conflict = conflicts_arr
+      .iter()
+      .find(|item| item["id"] == resolved_conflict_id.to_string())
+      .expect("resolved conflict row");
+    assert_eq!(
+      resolved_conflict["allowed_resolutions"],
+      serde_json::json!([]),
+      "already-resolved conflicts must expose empty allowed_resolutions"
+    );
+
+    let conflicts_table = support::cli_command()
+      .env("MYOXUS__DATABASE__URL", database_url())
+      .env("MYOXUS__CRYPTO__PRIVATE_KEY", TEST_CRYPTO_PRIVATE_KEY)
+      .env("MYOXUS__STORAGE__ROOT", &storage_path)
+      .args(["git-sync", "conflicts", &profile_str, "--all"])
+      .output()
+      .expect("run conflicts table");
+    assert_success(&conflicts_table);
+    let conflicts_text = String::from_utf8_lossy(&conflicts_table.stdout);
+    assert!(
+      conflicts_text.contains("content/GitTeam/Spec.docx"),
+      "table: {conflicts_text}"
+    );
+  })
+  .await;
+
+  restore_app_config(&pool, "git_sync.default_office_sync_mode", prev_office).await;
+  restore_app_config(&pool, "git_sync.default_standalone_file_mode", prev_standalone).await;
+  restore_app_config(
+    &pool,
+    "git_sync.allow_workspace_file_handling_override",
+    prev_allow_override,
+  )
+  .await;
+  cleanup_seed(&pool, &seeded).await;
+  if let Err(join_err) = outcome {
+    if join_err.is_panic() {
+      std::panic::resume_unwind(join_err.into_panic());
+    }
+    panic!("parity task failed: {join_err}");
+  }
+}

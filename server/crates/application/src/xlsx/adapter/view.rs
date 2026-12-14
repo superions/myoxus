@@ -2,6 +2,7 @@
 
 //! Read the immutable GridCraft model without executing formulas or external links.
 mod help;
+mod links;
 use std::{
   collections::{BTreeMap, BTreeSet},
   sync::OnceLock,
@@ -127,6 +128,7 @@ impl Decoded {
           frozen_columns,
           gridlines: sheet.show_gridlines,
           protected: sheet.is_protected(),
+          format_cells: sheet.protection.as_ref().is_none_or(|p| p.format_cells),
           resize_rows: sheet.protection.as_ref().is_none_or(|p| p.format_rows),
           resize_columns: sheet.protection.as_ref().is_none_or(|p| p.format_columns),
           object_count: sheet.charts.len()
@@ -216,8 +218,11 @@ impl Decoded {
       merges: Vec::new(),
       objects: Vec::new(),
     };
-    let mut ids = BTreeSet::new();
-    let mut text_bytes = 0usize;
+    // Sparse cells without an explicit value still inherit the workbook's Normal xf.
+    let normal = style(&self.book, StyleId::DEFAULT);
+    let mut text_bytes = normal.format.len() + normal.font.as_ref().map_or(0, String::len);
+    tile.styles.push(normal);
+    let mut ids = BTreeSet::from([StyleId::DEFAULT.0]);
     for pos in range.iter() {
       if sheet.row_height(pos.row) <= 0. || sheet.col_width(pos.col) <= 0. {
         continue;
@@ -597,6 +602,7 @@ fn style(book: &Workbook, id: StyleId) -> CellStyle {
       VAlign::Distributed => Vertical::Distributed,
     },
     format: s.num_fmt.as_str().into(),
+    preset: super::revision::format::preset(s.num_fmt.as_str()),
     borders,
   }
 }

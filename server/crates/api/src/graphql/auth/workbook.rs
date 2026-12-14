@@ -36,12 +36,28 @@ macro_rules! projection_enum {
  ($name:ident,$source:ty,$($variant:ident),+) => {
   #[derive(Clone,Copy,PartialEq,Eq,Enum)]
   enum $name{$($variant),+}
+  impl From<$name> for $source{
+   fn from(value:$name)->Self{match value{$($name::$variant=><$source>::$variant),+}}
+  }
   impl From<$source> for $name{
    fn from(value:$source)->Self{match value{$(<$source>::$variant=>Self::$variant),+}}
   }
  }
 }
+mod calc;
 pub(crate) mod command;
+pub use calc::{BindCalcRangeInput, CalcLinkInput, WorkbookCalcRange, WorkbookChoice, bind};
+projection_enum!(
+  WorkbookNumberPreset,
+  myoxus_application::xlsx::NumberPreset,
+  General,
+  Number,
+  Date,
+  Percentage,
+  Euro,
+  Dollar,
+  Pound
+);
 projection_enum!(WorkbookVisibility, SheetVisibility, Visible, Hidden, VeryHidden);
 projection_enum!(
   WorkbookAction,
@@ -97,6 +113,7 @@ projection_enum!(
 #[derive(SimpleObject)]
 #[graphql(complex)]
 pub struct WorkbookInfo {
+  calc_table: Option<calc::WorkbookCalcTable>,
   head_id: String,
   revision_id: String,
   sheets: Vec<WorkbookSheet>,
@@ -168,6 +185,7 @@ struct WorkbookSheet {
   frozen_columns: u32,
   gridlines: bool,
   protected: bool,
+  format_cells: bool,
   resize_rows: bool,
   resize_columns: bool,
   object_count: usize,
@@ -175,6 +193,7 @@ struct WorkbookSheet {
 
 #[derive(InputObject)]
 pub struct WorkbookPositionInput {
+  calc_table: Option<CalcLinkInput>,
   locale: Option<String>,
   revision_id: String,
   history_id: Option<String>,
@@ -249,6 +268,7 @@ struct WorkbookCellStyle {
   horizontal: WorkbookHorizontal,
   vertical: WorkbookVertical,
   format: String,
+  preset: Option<WorkbookNumberPreset>,
   borders: Vec<WorkbookBorder>,
 }
 #[derive(SimpleObject)]
@@ -350,6 +370,7 @@ impl From<v::Tile> for WorkbookTile {
           horizontal: s.horizontal.into(),
           vertical: s.vertical.into(),
           format: s.format,
+          preset: s.preset.map(Into::into),
           borders: s
             .borders
             .into_iter()
@@ -462,16 +483,32 @@ impl Read {
     )
   }
 
-  pub async fn info(&self, history_id: Option<String>) -> Result<WorkbookInfo> {
+  pub async fn info(&self, history_id: Option<String>, calc_table: Option<CalcLinkInput>) -> Result<WorkbookInfo> {
     let service = WorkbookService {
       documents: self.state.doc(),
       permission: &self.state.permission_service(),
     };
-    let info = service
-      .info(&self.source, history(history_id)?)
-      .await
-      .map_err(projection_error)?;
+    let (info, calc_table) = if let Some(link) = calc_table {
+      if history_id.is_some() {
+        return Err(Error::new("Invalid Calc Table revision"));
+      }
+      let table = service
+        .calc_table(&self.source, link.parse()?)
+        .await
+        .map_err(projection_error)?;
+      let (binding, info) = table.info().await.map_err(projection_error)?;
+      (info, Some(binding.into()))
+    } else {
+      (
+        service
+          .info(&self.source, history(history_id)?)
+          .await
+          .map_err(projection_error)?,
+        None,
+      )
+    };
     Ok(WorkbookInfo {
+      calc_table,
       head_id: info.pointer.head_id.to_string(),
       revision_id: info.pointer.revision_id.to_string(),
       signed: info.signed,
@@ -496,6 +533,7 @@ impl Read {
           frozen_columns: s.frozen_columns,
           gridlines: s.gridlines,
           protected: s.protected,
+          format_cells: s.format_cells,
           resize_rows: s.resize_rows,
           resize_columns: s.resize_columns,
           object_count: s.object_count,
@@ -519,21 +557,26 @@ impl Read {
       documents: self.state.doc(),
       permission: &self.state.permission_service(),
     };
-    service
-      .tile(
-        &self.source,
-        revision,
-        CellRange {
-          sheet_id,
-          row: input.row,
-          column: input.column,
-          rows,
-          columns,
-        },
-      )
-      .await
-      .map(Into::into)
-      .map_err(projection_error)
+    let range = CellRange {
+      sheet_id,
+      row: input.row,
+      column: input.column,
+      rows,
+      columns,
+    };
+    match input.calc_table {
+      Some(link) => {
+        service
+          .calc_table(&self.source, link.parse()?)
+          .await
+          .map_err(projection_error)?
+          .tile(revision, range)
+          .await
+      }
+      None => service.tile(&self.source, revision, range).await,
+    }
+    .map(Into::into)
+    .map_err(projection_error)
   }
 
   pub async fn clipboard(
@@ -554,10 +597,18 @@ impl Read {
       rows,
       columns,
     };
-    let cells = service
-      .clipboard(&self.source, revision, range)
-      .await
-      .map_err(projection_error)?;
+    let cells = match input.calc_table {
+      Some(link) => {
+        service
+          .calc_table(&self.source, link.parse()?)
+          .await
+          .map_err(projection_error)?
+          .clipboard(revision, range)
+          .await
+      }
+      None => service.clipboard(&self.source, revision, range).await,
+    }
+    .map_err(projection_error)?;
     Ok(
       cells
         .into_iter()
@@ -589,10 +640,18 @@ impl Read {
       rows: sum_rows.unwrap_or_default(),
       columns: 1,
     };
-    let help = service
-      .assist(&self.source, revision, target, text, caret)
-      .await
-      .map_err(projection_error)?;
+    let help = match input.calc_table {
+      Some(link) => {
+        service
+          .calc_table(&self.source, link.parse()?)
+          .await
+          .map_err(projection_error)?
+          .assist(revision, target, text, caret)
+          .await
+      }
+      None => service.assist(&self.source, revision, target, text, caret).await,
+    }
+    .map_err(projection_error)?;
     Ok(WorkbookAssistance {
       references: help
         .references
@@ -619,10 +678,31 @@ impl Read {
       documents: self.state.doc(),
       permission: &self.state.permission_service(),
     };
-    let f = service
-      .formula(&self.source, revision, sheet_id, input.row, input.column)
-      .await
-      .map_err(projection_error)?;
+    let f = match input.calc_table {
+      Some(link) => {
+        service
+          .calc_table(&self.source, link.parse()?)
+          .await
+          .map_err(projection_error)?
+          .formula(
+            revision,
+            CellRange {
+              sheet_id,
+              row: input.row,
+              column: input.column,
+              rows: 1,
+              columns: 1,
+            },
+          )
+          .await
+      }
+      None => {
+        service
+          .formula(&self.source, revision, sheet_id, input.row, input.column)
+          .await
+      }
+    }
+    .map_err(projection_error)?;
     Ok(WorkbookFormula {
       revision_id: f.revision_id.to_string(),
       sheet_id: f.sheet_id.to_string(),

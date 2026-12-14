@@ -30,18 +30,23 @@ import {
   formatDate,
   type GitSyncFileDiagnostic,
   type GitSyncRun,
+  runStatusLabel,
+  syncDirectionLabel,
 } from "./types";
 
 export function StatusBadge({ status }: { status: string }) {
+  const t = useI18n();
   const tone =
     status === "Completed"
       ? "success"
       : status === "Failed"
         ? "error"
-        : "warning";
+        : status === "Cancelled"
+          ? "neutral"
+          : "warning";
   return (
     <Badge tone={tone} data-myoxus-ui-role="git-sync-status-badge">
-      {status}
+      {runStatusLabel(t, status)}
     </Badge>
   );
 }
@@ -219,7 +224,8 @@ export function RunHistory({ workspaceId }: { workspaceId: string }) {
             <Group justify="space-between" align="center">
               <SurfaceListItemMain compact>
                 <SettingsListItemTitle>
-                  {run.direction} - {formatDate(t.language, run.startedAt)}
+                  {syncDirectionLabel(t, run.direction)} -{" "}
+                  {formatDate(t.language, run.startedAt)}
                 </SettingsListItemTitle>
                 <RunCountersMeta run={run} />
               </SurfaceListItemMain>

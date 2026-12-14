@@ -3241,7 +3241,7 @@
         },
         {
           "path": "virgultum/core/src/models/blocks/index.ts",
-          "sha256": "e4725111194175b3e42ff72d926fd7aeab3c6bdf2b341dcf416bdd3c0108d231",
+          "sha256": "f7759d13f775a2ec8bae5488da242321edc1181d2948f5129e076a66fdebed5e",
           "originalPath": "blocksuite/affine/model/src/blocks/index.ts",
           "originalGitBlob": "0bc0e23afcaf82388ed1ec1cc58264de8545b72d"
         },
@@ -6007,7 +6007,7 @@
         },
         {
           "path": "virgultum/editor/all/src/extensions/store.ts",
-          "sha256": "fc139d535b47e6245a7759dbadd375a3359e9edc31df65c9b951d016719a82fa",
+          "sha256": "24952b6099896f324535f44ae1a8eecd7f02ccf3706a05242c158df89354093f",
           "originalPath": "blocksuite/affine/all/src/extensions/store.ts",
           "originalGitBlob": "6fa7e679aae28913f59cd5939eec5fad2c610297"
         },
@@ -6379,7 +6379,7 @@
         },
         {
           "path": "virgultum/editor/all/src/schemas.ts",
-          "sha256": "5df9c0bdcd09cd0f60a1763ee5db999ad9a65858ca018b2035cfdfa433b47fcd",
+          "sha256": "f97cfb3feca986cba604960530a9e4e2fd0a3aad63bcad50a652fafcfb37a008",
           "originalPath": "blocksuite/affine/all/src/schemas.ts",
           "originalGitBlob": "91dc3e33b663e18a97b1473ed006e23483e31e7a"
         },
@@ -8348,15 +8348,19 @@
         },
         {
           "path": "virgultum/content/src/workbook/contract.ts",
-          "sha256": "a6e08be564a12128114528b124edffa66a527ad0af97799249f9294392af83bc"
+          "sha256": "efc41d3fad2bda164110adebd6c755789ff6d89cf3ecddeec16eb6cfac6f16cd"
         },
         {
           "path": "virgultum/content/src/workbook/edit.ts",
-          "sha256": "438f0e9cae47fd1de82ea053a7df334951d2c2001734bdef9facb728adf56376"
+          "sha256": "4afd1450ceae04e8fb2d8b74455bfef71dbaec32680cf82bca3403ca06ccab58"
         },
         {
           "path": "virgultum/content/src/workbook/fill.ts",
           "sha256": "87a9c2242216bde65944bbc5f806a28aa588092d1edc7fdf7bceaa0254df9745"
+        },
+        {
+          "path": "virgultum/content/src/workbook/format.ts",
+          "sha256": "bedf97fec1922e20d14c289622559347f3a7c731905efd67e5cb7522d636d65d"
         },
         {
           "path": "virgultum/content/src/workbook/formula-tools.ts",
@@ -8364,19 +8368,19 @@
         },
         {
           "path": "virgultum/content/src/workbook/geometry.ts",
-          "sha256": "03da3babe2d3150199dce7eec15c8b1545a9ee90f6f02ed2536b4fcae90b8035"
+          "sha256": "d90f9bc969fa0a9ee23faa9729487ffdc5288fe54d35f000f9f4783c69315fc6"
         },
         {
           "path": "virgultum/content/src/workbook/projection.ts",
-          "sha256": "ed496c20596d3a5e5553fa6889ebfbac8b258bc140066029dc43ace0d3bf6121"
+          "sha256": "4dde3ebf485e362528ea46df0ce4f8e54fdc0f5459cb41c466ab011a02404f9a"
         },
         {
           "path": "virgultum/content/src/workbook/session.ts",
-          "sha256": "4ef12701e504a9e7065bdca9f98a60406f6346c387ffb320f55436fefa9d7791"
+          "sha256": "ae9697159bc29016633266afce3a24ff317006799b4b06b5b66136949059529e"
         },
         {
           "path": "virgultum/content/src/workbook/structure.ts",
-          "sha256": "5593e574d329a1b74d342739daade4e836250ec15f137f779512cde4bdaf19ed"
+          "sha256": "d11ab97ef916ee9fedb928653429f00684e4fe4ddde9eab2cdf1c9ccb5977ccf"
         },
         {
           "path": "virgultum/content/tests/syntax-highlighter.unit.spec.ts",
@@ -8541,6 +8545,10 @@
         {
           "path": "virgultum/core/src/models/blocks/bpmn/index.ts",
           "sha256": "3df31b5024c97fa77e5f7078b3069336a4c37b47cde0511a0d4d4e6908706735"
+        },
+        {
+          "path": "virgultum/core/src/models/blocks/calc-table/calc-table-model.ts",
+          "sha256": "cefda804a844e818a4bf9ffd5d5f6b003e04e54d5f29f5c88a64cf33c72b8740"
         },
         {
           "path": "virgultum/core/src/models/blocks/document-index.ts",
@@ -8984,7 +8992,7 @@
         },
         {
           "path": "virgultum/editor/all/src/extensions/__tests__/manifest-consistency.unit.spec.ts",
-          "sha256": "381b6bf6ffa45c20ce28c6ec84f267fd33044fa6cb8468ac68ce51f2b535f20f"
+          "sha256": "f6588c23e75c6896203569f126146f63566bfbc63febaa22daccbfed665c8a9e"
         },
         {
           "path": "virgultum/editor/all/src/extensions/__tests__/manifest-imports.unit.spec.ts",
@@ -9008,7 +9016,7 @@
         },
         {
           "path": "virgultum/editor/all/src/extensions/manifest-registry.ts",
-          "sha256": "4d806b387f7b201466b39bfdd7a783670cbe983fb8c234b20c9261f5a297a57f"
+          "sha256": "e3f3826f36bdad2c5d5ec6001998dd3f41ce1f018eea11c456750f8ee97f6918"
         },
         {
           "path": "virgultum/editor/all/src/extensions/manifest.ts",
@@ -12748,11 +12756,19 @@
         },
         {
           "path": "virgultum/embeds/package.json",
-          "sha256": "9bc064464e60606927cc52b0a6319795e5586aca9f471ec8f0d60751d3d0a47b"
+          "sha256": "6e63ca7c4390ec61bd570bb96d81aaccf81d71d695ffcf734faa1c49df845f19"
         },
         {
           "path": "virgultum/embeds/src/attachment/rename-session.ts",
           "sha256": "2ea6260067ee495a872fba51b0198b5755b68956a0fcdc80d9233e48c938732a"
+        },
+        {
+          "path": "virgultum/embeds/src/calc-table/store.ts",
+          "sha256": "7005379a92ded91b3baca061347cd457f8936ee5de2dd4adfa77dd0ab631c874"
+        },
+        {
+          "path": "virgultum/embeds/src/calc-table/view.ts",
+          "sha256": "6ba719c315434fedbcafa6c341833670ffc9cd84b1dfc2822c155bb2f8148402"
         },
         {
           "path": "virgultum/embeds/src/card-session/embed-card-create-session.ts",
@@ -12812,7 +12828,7 @@
         },
         {
           "path": "virgultum/embeds/src/entries/view.ts",
-          "sha256": "b0890697c3d1155775c8b945b1bedb77329621c517c0ba53a2f2d78bbab5435f"
+          "sha256": "f6ae3557327e57c49dff61806e6a338daf0efd9954ebc5d92b90257d0ca23953"
         },
         {
           "path": "virgultum/embeds/src/event/adapters/extension.ts",
@@ -12936,7 +12952,7 @@
         },
         {
           "path": "virgultum/embeds/tsconfig.data.json",
-          "sha256": "2bb35270900dcf9dd79038af38c77544dc48eae9583dbd311d3b3cc1ef9279ed"
+          "sha256": "c2a7b89283c5f64ed10874230a551aadb5013febf866c1321324173adc8a98fa"
         },
         {
           "path": "virgultum/embeds/tsconfig.json",

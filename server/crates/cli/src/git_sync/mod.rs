@@ -31,7 +31,7 @@ pub(crate) use bootstrap::read_worktree;
 /// Dispatch a `git-sync` subcommand.
 pub async fn run(cmd: GitSyncCommand, services: &Services, json: bool) -> anyhow::Result<()> {
   match cmd {
-    GitSyncCommand::Profiles(args) => inspect::profiles(args, &services.pool, json).await,
+    GitSyncCommand::Profiles(args) => inspect::profiles(args, services, json).await,
     GitSyncCommand::Status(args) => inspect::status(args, &services.pool, json).await,
     GitSyncCommand::Conflicts(args) => inspect::conflicts(args, &services.pool, json).await,
     GitSyncCommand::Create(args) => profiles::create(args, services, json).await,

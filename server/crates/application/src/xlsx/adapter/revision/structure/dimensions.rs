@@ -51,21 +51,7 @@ pub(in crate::xlsx::adapter) fn resize(
   if old == pixels as f32 {
     return Ok(None);
   }
-  // CELL("width",...) can observe a size change. A geometry-only patch
-  // cannot certify such a cache, including through a defined name.
-  if axis == LineAxis::Columns
-    && (book
-      .names
-      .iter()
-      .any(|n| n.formula.to_ascii_uppercase().contains("CELL("))
-      || book.sheets.iter().any(|s| {
-        s.cells.iter().any(|(_, c)| {
-          c.formula
-            .as_ref()
-            .is_some_and(|f| f.text.to_ascii_uppercase().contains("CELL("))
-        })
-      }))
-  {
+  if axis == LineAxis::Columns && super::super::format::observes_format(book) {
     return Err(blocked(sheet, cell, Block::Unsupported));
   }
   let mut session = Session::new();

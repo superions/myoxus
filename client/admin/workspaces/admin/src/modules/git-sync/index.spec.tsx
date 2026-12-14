@@ -290,7 +290,7 @@ describe("GitSyncPage", () => {
     renderWithProvider(<GitSyncPage />);
 
     fireEvent.click(screen.getByRole("button", { name: "Trigger Save Group" }));
-    await waitFor(() => expect(revalidateQueryMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(revalidateQueryMock).toHaveBeenCalledTimes(4));
     expect(revalidateQueryMock).toHaveBeenCalledWith(
       expect.objectContaining({ id: "getGitSyncPoliciesQuery" }),
       expect.any(Function),
@@ -302,9 +302,12 @@ describe("GitSyncPage", () => {
     expect(revalidateQueryMock).toHaveBeenCalledWith(
       expect.objectContaining({ id: "getGitSyncStatusQuery" }),
     );
+    expect(revalidateQueryMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "getGitSyncStorageUsageQuery" }),
+    );
 
     revalidateQueryMock.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Trigger Save Field" }));
-    await waitFor(() => expect(revalidateQueryMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(revalidateQueryMock).toHaveBeenCalledTimes(4));
   });
 });

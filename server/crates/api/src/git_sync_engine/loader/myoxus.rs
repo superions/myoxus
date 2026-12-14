@@ -33,7 +33,7 @@ use myoxus_infrastructure::doc::SqlxDocStore;
 use myoxus_infrastructure::document_graph::PgDocumentGraphRepository;
 use myoxus_infrastructure::git_sync::SqlxGitSyncStore;
 
-use super::git_tree::{MAX_FILE_SIZE_BYTES, observed_output_paths};
+use super::git_tree::MAX_FILE_SIZE_BYTES;
 use crate::git_sync_engine::error::SyncError;
 
 /// Result of loading Myoxus docs.
@@ -349,6 +349,11 @@ pub async fn select_projection_doc_ids_with_moves(
   }
 
   let graph = PgDocumentGraphRepository::new(pool.clone());
+  let all_doc_ids: Vec<Uuid> = docs.iter().map(|doc| doc.doc_id).collect();
+  let index_states = graph
+    .list_index_states(workspace_id, &all_doc_ids)
+    .await
+    .map_err(|error| SyncError::permanent(error.to_string(), workspace_id, "document_graph_freshness"))?;
   for doc in docs {
     let Some(expected_updated_at) = effective_updated_at.get(&doc.doc_id) else {
       return Ok(ProjectionSelection {
@@ -356,10 +361,7 @@ pub async fn select_projection_doc_ids_with_moves(
         used_fresh_document_graph: false,
       });
     };
-    let state = graph
-      .get_index_state(workspace_id, doc.doc_id)
-      .await
-      .map_err(|error| SyncError::permanent(error.to_string(), doc.doc_id, "document_graph_freshness"))?;
+    let state = index_states.get(&doc.doc_id);
     if state.is_none_or(|state| {
       state.stale_state != DocumentGraphStaleState::Current
         || state
@@ -868,10 +870,12 @@ pub async fn project_myoxus_docs_with_effective_paths(
   ))
 }
 
-/// Admit only referenced, completed workspace media into the native file plan.
+/// Admit only referenced, completed workspace media into the native file plan,
+/// reusing the single-pass `observed_worktree_paths` inventory instead of
+/// re-walking the repository tree.
 #[expect(
   clippy::too_many_arguments,
-  reason = "asset admission binds DB, blob storage, profile, capture, worktree, paths, bindings, MIME policy, and scope"
+  reason = "asset admission binds DB, blob storage, profile, capture, worktree, observed paths, doc paths, bindings, MIME policy, and scope"
 )]
 pub async fn admit_referenced_assets(
   pool: &PgPool,
@@ -879,6 +883,7 @@ pub async fn admit_referenced_assets(
   profile: &myoxus_domain::git_sync::GitSyncProfile,
   capture: &myoxus_application::markdown::PreparedMarkdownBatchExport,
   repo_dir: &Path,
+  observed_worktree_paths: &std::collections::BTreeSet<String>,
   document_paths: &HashMap<Uuid, String>,
   bindings: &mut Vec<myoxus_domain::git_sync::GitSyncFileBinding>,
   mime_config: &MimePolicyConfig,
@@ -911,15 +916,10 @@ pub async fn admit_referenced_assets(
   }
   let store = myoxus_infrastructure::blob::SqlxBlobStore::new(pool.clone());
   let mut total = 0u64;
-  let observed = if keys.is_empty() {
-    std::collections::BTreeSet::new()
-  } else {
-    observed_output_paths(repo_dir, &profile.root_path, None, scope).await?
-  };
   let mut occupied_folded: HashSet<String> = document_paths
     .values()
     .chain(bindings.iter().map(|binding| &binding.repo_path))
-    .chain(observed.iter())
+    .chain(observed_worktree_paths.iter())
     .map(|other| other.to_lowercase())
     .collect();
   for key in keys {

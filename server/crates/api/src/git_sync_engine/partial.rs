@@ -29,7 +29,7 @@ pub struct PartialActionKey {
 }
 
 impl PartialActionKey {
-  fn from_item(item: &GitSyncPartialItem) -> Self {
+  pub(crate) fn from_item(item: &GitSyncPartialItem) -> Self {
     Self {
       kind: item.item_kind,
       item_key: item.item_key.clone(),

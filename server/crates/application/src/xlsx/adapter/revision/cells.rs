@@ -27,7 +27,7 @@ pub(super) fn blocked(sh: &Sheet, cell: CellRef, reason: Block) -> EditError {
   }
 }
 
-fn rectangle(target: CellRange) -> Result<RangeRef> {
+pub(super) fn rectangle(target: CellRange) -> Result<RangeRef> {
   if !target.is_valid() {
     return Err(EditError::Invalid);
   }

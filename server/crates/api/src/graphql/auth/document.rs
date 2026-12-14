@@ -106,8 +106,23 @@ impl WorkspaceDocType {
 
   /// Workbook metadata only. Omit historyId for the active revision.
   #[graphql(complexity = 300)]
-  async fn workbook(&self, ctx: &Context<'_>, history_id: Option<String>) -> Result<workbook::WorkbookInfo> {
-    workbook::Read::new(ctx, self).await?.info(history_id).await
+  async fn workbook(
+    &self,
+    ctx: &Context<'_>,
+    history_id: Option<String>,
+    calc_table: Option<workbook::CalcLinkInput>,
+  ) -> Result<workbook::WorkbookInfo> {
+    workbook::Read::new(ctx, self).await?.info(history_id, calc_table).await
+  }
+
+  /// Human-readable names and tables projected from one source revision.
+  #[graphql(complexity = 300)]
+  async fn workbook_calc_ranges(
+    &self,
+    ctx: &Context<'_>,
+    revision_id: String,
+  ) -> Result<Vec<workbook::WorkbookCalcRange>> {
+    workbook::Read::new(ctx, self).await?.choices(revision_id).await
   }
 
   /// Zero-based viewport of at most 256 rows, 128 columns and 4096 cells.

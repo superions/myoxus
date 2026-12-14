@@ -40,6 +40,7 @@ export class WorkbookStructure {
     return (
       !!info &&
       !info.preview &&
+      !info.calcTable &&
       !stale &&
       !error &&
       edit.enabled &&

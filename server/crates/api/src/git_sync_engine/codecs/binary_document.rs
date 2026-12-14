@@ -294,8 +294,16 @@ pub async fn prepare_inbound_binary_documents(
         .await
         .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| default_title.clone());
-      let existing_snapshot = match doc_service.load_full_doc(profile.workspace_id, action.doc_id).await {
-        Ok(snapshot) => snapshot,
+      let existing_snapshot = match doc_service
+        .load
+        .load_full_doc_with_revision_bounded(
+          profile.workspace_id,
+          action.doc_id,
+          doc_service.snapshot_ingress_max_bytes(),
+        )
+        .await
+      {
+        Ok(state) => state.payload,
         Err(error) => {
           warn!(
             profile_id = %profile.id,
@@ -459,8 +467,14 @@ pub async fn encode_outbound_binary_document(
     None => {
       let doc_service = DocService::new(Arc::new(SqlxDocStore::new(ctx.pool.clone())));
       doc_service
-        .load_full_doc(profile.workspace_id, doc.doc_id)
+        .load
+        .load_full_doc_with_revision_bounded(
+          profile.workspace_id,
+          doc.doc_id,
+          doc_service.snapshot_ingress_max_bytes(),
+        )
         .await
+        .map(|state| state.payload)
         .map_err(|error| format!("load binary_document snapshot {}: {error}", doc.doc_id))?
     }
   };
@@ -580,11 +594,17 @@ pub async fn prepare_conflict_git_wins(
   };
 
   let doc_service = DocService::new(Arc::new(SqlxDocStore::new(pool.clone())));
-  let yjs_binary = match doc_service.load_full_doc(profile.workspace_id, conflict.doc_id).await {
-    Ok(existing_snapshot) => {
-      patch_bound_attachment_in_yjs(&existing_snapshot, expected_blob_key, allow_image, &title, &spec)
-        .map_err(|error| ConflictResolutionError::Storage(format!("patch attachment page on GitWins: {error}")))?
-    }
+  let yjs_binary = match doc_service
+    .load
+    .load_full_doc_with_revision_bounded(
+      profile.workspace_id,
+      conflict.doc_id,
+      doc_service.snapshot_ingress_max_bytes(),
+    )
+    .await
+  {
+    Ok(state) => patch_bound_attachment_in_yjs(&state.payload, expected_blob_key, allow_image, &title, &spec)
+      .map_err(|error| ConflictResolutionError::Storage(format!("patch attachment page on GitWins: {error}")))?,
     Err(_) => build_attachment_page_yjs(&title, &spec),
   };
 

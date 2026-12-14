@@ -28,7 +28,6 @@ import {
   Input,
   MyoxusTextarea,
   notify,
-  SettingsListItemMeta,
   SettingsNotice,
   SettingsStatusText,
   Stack,
@@ -114,7 +113,7 @@ export function ProfileForm({
   };
 
   const { data: policiesData } = useQuery(
-    { query: getGitSyncPoliciesQuery },
+    policiesProp !== undefined ? undefined : { query: getGitSyncPoliciesQuery },
     { suspense: false },
   );
   const policies = policiesProp ?? policiesData?.serverConfig?.gitSync;
@@ -152,6 +151,7 @@ export function ProfileForm({
 
   const [repoUrl, setRepoUrl] = useState("");
   const [branch, setBranch] = useState(defaultBranch);
+  const [branchTouched, setBranchTouched] = useState(false);
   const [rootPath, setRootPath] = useState("content/");
   const [syncDirection, setSyncDirection] = useState<GitSyncDirection>(
     directionOptions[0]?.value ?? GitSyncDirection.Bidirectional,
@@ -174,6 +174,7 @@ export function ProfileForm({
 
   const [urlError, setUrlError] = useState("");
   const [branchError, setBranchError] = useState("");
+  const [pollingError, setPollingError] = useState("");
   const [testingConnection, setTestingConnection] = useState(false);
   const [connectionResult, setConnectionResult] = useState<boolean | null>(
     null,
@@ -195,10 +196,10 @@ export function ProfileForm({
       sshPrivateKey.trim().length > 0);
 
   useEffect(() => {
-    if (!branch) {
+    if (!branchTouched) {
       setBranch(defaultBranch);
     }
-  }, [branch, defaultBranch]);
+  }, [branchTouched, defaultBranch]);
 
   useEffect(() => {
     if (!directionOptions.some((option) => option.value === syncDirection)) {
@@ -261,8 +262,20 @@ export function ProfileForm({
     } else {
       setBranchError("");
     }
+    const pollingIntervalSecs = Number(pollingInterval);
+    if (
+      triggerMode === GitSyncTriggerMode.Polling &&
+      (!Number.isInteger(pollingIntervalSecs) || pollingIntervalSecs <= 0)
+    ) {
+      setPollingError(
+        t["com.myoxus.integration.git-sync.trigger.polling.invalid"](),
+      );
+      valid = false;
+    } else {
+      setPollingError("");
+    }
     return valid;
-  }, [repoUrl, branch, t]);
+  }, [repoUrl, branch, pollingInterval, triggerMode, t]);
 
   const handleTestConnection = useAsyncCallback(async () => {
     if (!isValidGitSyncRepoUrl(repoUrl)) {
@@ -317,12 +330,6 @@ export function ProfileForm({
   const handleCreate = useAsyncCallback(async () => {
     if (!validateForm()) return;
     const pollingIntervalSecs = Number(pollingInterval);
-    if (
-      triggerMode === GitSyncTriggerMode.Polling &&
-      (!Number.isInteger(pollingIntervalSecs) || pollingIntervalSecs <= 0)
-    ) {
-      return;
-    }
     const officeOverride =
       allowFileHandlingOverride && officeSyncMode !== INHERIT_MODE_VALUE
         ? (officeSyncMode as GitSyncOfficeSyncMode)
@@ -395,12 +402,23 @@ export function ProfileForm({
       },
     [],
   );
+  const handleBranchChange = useCallback((value: string) => {
+    setBranchTouched(true);
+    setBranch(value);
+    setBranchError("");
+    setConnectionResult(null);
+  }, []);
+  const handlePollingIntervalChange = useCallback((value: string) => {
+    setPollingInterval(value);
+    setPollingError("");
+  }, []);
   const handleSyncDirectionChange = useCallback((value: string) => {
     setSyncDirection(value as GitSyncDirection);
     setConnectionResult(null);
   }, []);
   const handleTriggerModeChange = useCallback((value: string) => {
     setTriggerMode(value as GitSyncTriggerMode);
+    setPollingError("");
     setConnectionResult(null);
   }, []);
   const handleAuthMethodChange = useCallback((value: string) => {
@@ -433,8 +451,8 @@ export function ProfileForm({
           id="git-sync-branch"
           type="text"
           value={branch}
-          onChange={handleInputChange(setBranch, setBranchError)}
-          placeholder="main"
+          onChange={handleBranchChange}
+          placeholder={defaultBranch}
         />
       </FormRow>
 
@@ -517,20 +535,15 @@ export function ProfileForm({
         <FormRow
           label={t["com.myoxus.integration.git-sync.trigger.polling"]()}
           labelFor="git-sync-polling-interval"
+          error={pollingError || undefined}
         >
           <Input
             id="git-sync-polling-interval"
             type="number"
             min={1}
             value={pollingInterval}
-            onChange={setPollingInterval}
+            onChange={handlePollingIntervalChange}
           />
-          {!Number.isInteger(Number(pollingInterval)) ||
-          Number(pollingInterval) <= 0 ? (
-            <SettingsListItemMeta tone="error">
-              {t["com.myoxus.integration.git-sync.trigger.polling.invalid"]()}
-            </SettingsListItemMeta>
-          ) : null}
         </FormRow>
       ) : null}
       {triggerMode === GitSyncTriggerMode.HistoryCapture ? (

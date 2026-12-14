@@ -200,6 +200,8 @@ impl Default for CliGitSyncConfig {
 pub struct CliGitSyncRuntime {
   pub lifecycle_policy: GitSyncLifecyclePolicy,
   pub default_branch: String,
+  pub default_office_sync_mode: myoxus_domain::git_sync::OfficeSyncMode,
+  pub default_standalone_file_mode: myoxus_domain::git_sync::StandaloneFileMode,
   pub ssh_host_key_policy: SshHostKeyPolicy,
   pub https_certificate_policy: HttpsCertificatePolicy,
   pub network_timeout_secs: u64,
@@ -207,6 +209,32 @@ pub struct CliGitSyncRuntime {
   pub clone_depth: u32,
   pub crypto_private_key: String,
   pub https_ca_bundle: Option<myoxus_infrastructure::tls::ValidatedCaBundle>,
+}
+
+impl CliGitSyncRuntime {
+  /// Resolve the effective Office sync mode for a profile under live Admin policy.
+  pub fn effective_office_sync_mode(
+    &self,
+    stored: Option<myoxus_domain::git_sync::OfficeSyncMode>,
+  ) -> myoxus_domain::git_sync::OfficeSyncMode {
+    if self.lifecycle_policy.allow_workspace_file_handling_override {
+      stored.unwrap_or(self.default_office_sync_mode)
+    } else {
+      self.default_office_sync_mode
+    }
+  }
+
+  /// Resolve the effective standalone non-Markdown file handling mode under live Admin policy.
+  pub fn effective_standalone_file_mode(
+    &self,
+    stored: Option<myoxus_domain::git_sync::StandaloneFileMode>,
+  ) -> myoxus_domain::git_sync::StandaloneFileMode {
+    if self.lifecycle_policy.allow_workspace_file_handling_override {
+      stored.unwrap_or(self.default_standalone_file_mode)
+    } else {
+      self.default_standalone_file_mode
+    }
+  }
 }
 
 impl CliRuntimeConfig {
@@ -1142,6 +1170,14 @@ impl Services {
       .filter(|branch| !branch.is_empty())
       .unwrap_or(&self.runtime.git_sync.default_branch)
       .to_string();
+    let default_office_sync_mode = value("git_sync.default_office_sync_mode")
+      .and_then(serde_json::Value::as_str)
+      .and_then(myoxus_domain::git_sync::OfficeSyncMode::from_storage)
+      .unwrap_or(self.runtime.git_sync.default_office_sync_mode);
+    let default_standalone_file_mode = value("git_sync.default_standalone_file_mode")
+      .and_then(serde_json::Value::as_str)
+      .and_then(myoxus_domain::git_sync::StandaloneFileMode::from_storage)
+      .unwrap_or(self.runtime.git_sync.default_standalone_file_mode);
     let ssh_host_key_policy = value("git_sync.ssh_host_key_policy")
       .and_then(serde_json::Value::as_str)
       .and_then(SshHostKeyPolicy::parse)
@@ -1155,6 +1191,8 @@ impl Services {
     Ok(CliGitSyncRuntime {
       lifecycle_policy,
       default_branch,
+      default_office_sync_mode,
+      default_standalone_file_mode,
       ssh_host_key_policy,
       https_certificate_policy,
       network_timeout_secs: self.runtime.git_sync.network_timeout_secs,

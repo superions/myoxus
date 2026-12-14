@@ -16,6 +16,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -23,9 +24,16 @@ import enJson from "../../../../../../../../../i18n/src/resources/en.json";
 
 const en: Record<string, string> = enJson;
 const mutationTriggers: Record<string, ReturnType<typeof vi.fn>> = {};
+const revalidateQueryMock = vi.fn().mockResolvedValue(undefined);
+const policiesQueryCalls = vi.fn();
 const profileMutate = vi.fn().mockResolvedValue(undefined);
 const statusMutate = vi.fn().mockResolvedValue(undefined);
+const docConflictsMutate = vi.fn().mockResolvedValue(undefined);
+const fileConflictsMutate = vi.fn().mockResolvedValue(undefined);
 let configuredTrigger = GitSyncTriggerMode.Cron;
+let mockHasProfile = true;
+let mockDocConflictsError: Error | undefined;
+let mockFileConflictsError: Error | undefined;
 let mockPolicies: {
   enabled: boolean;
   autoSyncAllowed: boolean;
@@ -84,9 +92,13 @@ vi.mock("@myoxus/infra", async (importOriginal) => ({
 }));
 
 vi.mock("@myoxus/core/components/hooks/use-query", () => ({
-  useQuery: ({ query }: { query: { id: string } }) => {
-    switch (query.id) {
+  useQuery: (options?: { query: { id: string } }) => {
+    if (!options) {
+      return { data: undefined, mutate: vi.fn() };
+    }
+    switch (options.query.id) {
       case "getGitSyncPoliciesQuery":
+        policiesQueryCalls();
         return {
           data: {
             serverConfig: {
@@ -99,37 +111,39 @@ vi.mock("@myoxus/core/components/hooks/use-query", () => ({
         return {
           data: {
             workspace: {
-              gitSyncProfile: {
-                id: "profile-1",
-                repoUrl: "https://git.example.test/team/workspace.git",
-                branch: "main",
-                rootPath: "content/",
-                manifestPath: ".myoxus/git-sync-manifest.json",
-                credentialInherited: false,
-                syncDirection: "Bidirectional",
-                triggerMode: configuredTrigger,
-                pollingIntervalSecs: null,
-                cronExpression: "0 * * * *",
-                cronTimezone: "Europe/Berlin",
-                cronMisfirePolicy: "RunOnce",
-                cronNextScheduledAt: "2026-10-25T00:30:00Z",
-                cronPendingMisfireScheduledFor: "2026-10-25T01:30:00Z",
-                authMethod: "HttpsToken",
-                enabled: true,
-                maxMirrorStorageMb: null,
-                officeSyncMode: mockProfileOverride?.officeSyncMode ?? null,
-                standaloneFileMode:
-                  mockProfileOverride?.standaloneFileMode ?? null,
-                effectiveOfficeSyncMode:
-                  mockProfileOverride?.effectiveOfficeSyncMode ??
-                  mockPolicies.defaultOfficeSyncMode,
-                effectiveStandaloneFileMode:
-                  mockProfileOverride?.effectiveStandaloneFileMode ??
-                  mockPolicies.defaultStandaloneFileMode,
-                createdAt: "2026-01-01T00:00:00Z",
-                updatedAt: "2026-01-01T00:00:00Z",
-                credentialExpiresAt: null,
-              },
+              gitSyncProfile: mockHasProfile
+                ? {
+                    id: "profile-1",
+                    repoUrl: "https://git.example.test/team/workspace.git",
+                    branch: "main",
+                    rootPath: "content/",
+                    manifestPath: ".myoxus/git-sync-manifest.json",
+                    credentialInherited: false,
+                    syncDirection: "Bidirectional",
+                    triggerMode: configuredTrigger,
+                    pollingIntervalSecs: null,
+                    cronExpression: "0 * * * *",
+                    cronTimezone: "Europe/Berlin",
+                    cronMisfirePolicy: "RunOnce",
+                    cronNextScheduledAt: "2026-10-25T00:30:00Z",
+                    cronPendingMisfireScheduledFor: "2026-10-25T01:30:00Z",
+                    authMethod: "HttpsToken",
+                    enabled: true,
+                    maxMirrorStorageMb: null,
+                    officeSyncMode: mockProfileOverride?.officeSyncMode ?? null,
+                    standaloneFileMode:
+                      mockProfileOverride?.standaloneFileMode ?? null,
+                    effectiveOfficeSyncMode:
+                      mockProfileOverride?.effectiveOfficeSyncMode ??
+                      mockPolicies.defaultOfficeSyncMode,
+                    effectiveStandaloneFileMode:
+                      mockProfileOverride?.effectiveStandaloneFileMode ??
+                      mockPolicies.defaultStandaloneFileMode,
+                    createdAt: "2026-01-01T00:00:00Z",
+                    updatedAt: "2026-01-01T00:00:00Z",
+                    credentialExpiresAt: null,
+                  }
+                : null,
             },
           },
           mutate: profileMutate,
@@ -171,13 +185,19 @@ vi.mock("@myoxus/core/components/hooks/use-query", () => ({
         };
       case "getGitSyncConflictsQuery":
         return {
-          data: { workspace: { gitSyncConflicts: mockDocConflicts } },
-          mutate: vi.fn(),
+          data: mockDocConflictsError
+            ? undefined
+            : { workspace: { gitSyncConflicts: mockDocConflicts } },
+          error: mockDocConflictsError,
+          mutate: docConflictsMutate,
         };
       case "getGitSyncFileConflictsQuery":
         return {
-          data: { workspace: { gitSyncFileConflicts: mockFileConflicts } },
-          mutate: vi.fn(),
+          data: mockFileConflictsError
+            ? undefined
+            : { workspace: { gitSyncFileConflicts: mockFileConflicts } },
+          error: mockFileConflictsError,
+          mutate: fileConflictsMutate,
         };
       case "getGitSyncBindingsQuery":
         return {
@@ -197,9 +217,23 @@ vi.mock("@myoxus/core/components/hooks/use-query", () => ({
 
 vi.mock("@myoxus/core/components/hooks/use-mutation", () => ({
   useMutation: ({ mutation }: { mutation: { id: string } }) => {
-    mutationTriggers[mutation.id] ??= vi.fn().mockResolvedValue({});
+    mutationTriggers[mutation.id] ??= vi.fn().mockResolvedValue(
+      mutation.id === "getGitSyncProfileDeleteImpactMutation"
+        ? {
+            gitSyncProfileDeleteImpact: {
+              profileId: "profile-1",
+              runs: 4,
+              documentBindings: 12,
+              fileBindings: 3,
+              openConflicts: 1,
+              credentials: 1,
+            },
+          }
+        : {},
+    );
     return { trigger: mutationTriggers[mutation.id], isMutating: false };
   },
+  useMutateQueryResource: () => revalidateQueryMock,
 }));
 
 import { GitSyncSettingPanel } from "../setting-panel";
@@ -207,6 +241,13 @@ import { GitSyncSettingPanel } from "../setting-panel";
 describe("Core Git Sync Cron compatibility", () => {
   beforeEach(() => {
     configuredTrigger = GitSyncTriggerMode.Cron;
+    mockHasProfile = true;
+    mockDocConflictsError = undefined;
+    mockFileConflictsError = undefined;
+    policiesQueryCalls.mockClear();
+    revalidateQueryMock.mockClear();
+    docConflictsMutate.mockClear();
+    fileConflictsMutate.mockClear();
     mockPolicies = {
       enabled: true,
       autoSyncAllowed: true,
@@ -261,7 +302,14 @@ describe("Core Git Sync Cron compatibility", () => {
       }),
     );
     expect(mutationTriggers.deleteGitSyncProfileMutation).toBeUndefined();
+    expect(
+      mutationTriggers.getGitSyncProfileDeleteImpactMutation,
+    ).toBeUndefined();
     expect(mutationTriggers.updateGitSyncProfileMutation).toBeUndefined();
+    expect(screen.getByText("Personal Access Token")).toBeInstanceOf(
+      HTMLElement,
+    );
+    expect(screen.queryByText("HttpsToken")).toBeNull();
   });
 
   test("edits an existing trigger without credentials and retains a failed selection for retry", async () => {
@@ -568,5 +616,190 @@ describe("Core Git Sync Cron compatibility", () => {
     );
     expect(screen.getByText("DOCX").textContent).toBe("DOCX");
     expect(screen.getByText("image/png").textContent).toBe("image/png");
+  });
+
+  test("allows clearing and retyping Branch, surfaces polling validation error, and reuses policies prop", async () => {
+    mockHasProfile = false;
+    render(
+      <MyoxusUIProvider>
+        <GitSyncSettingPanel />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("git-sync-create-profile"));
+    // Only the parent panel should query getGitSyncPoliciesQuery, never ProfileForm.
+    expect(policiesQueryCalls).toHaveBeenCalledTimes(1);
+
+    const branchInput = screen.getByLabelText("Branch") as HTMLInputElement;
+    expect(branchInput.value).toBe("main");
+    fireEvent.change(branchInput, { target: { value: "" } });
+    expect(branchInput.value).toBe("");
+    fireEvent.change(branchInput, { target: { value: "release/v2" } });
+    expect(branchInput.value).toBe("release/v2");
+
+    fireEvent.change(screen.getByLabelText("Repository URL"), {
+      target: { value: "https://git.example.test/team/workspace.git" },
+    });
+    fireEvent.change(screen.getByLabelText("Token / Key"), {
+      target: { value: "secret-token" },
+    });
+    fireEvent.click(screen.getByRole("combobox", { name: "Trigger Mode" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Polling" }));
+    fireEvent.change(screen.getByLabelText("Polling"), {
+      target: { value: "0" },
+    });
+    expect(screen.queryByText("Enter a positive polling interval.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Create Profile" }));
+
+    expect(
+      screen.getByText("Enter a positive polling interval."),
+    ).toBeInstanceOf(HTMLElement);
+    expect(
+      mutationTriggers.createGitSyncProfileMutation,
+    ).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Polling"), {
+      target: { value: "60" },
+    });
+    expect(screen.queryByText("Enter a positive polling interval.")).toBeNull();
+  });
+
+  test("delete profile modal loads live cascade impact and cancels without deleting", async () => {
+    configuredTrigger = GitSyncTriggerMode.Manual;
+    render(
+      <MyoxusUIProvider>
+        <GitSyncSettingPanel />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Profile" }));
+    await waitFor(() =>
+      expect(
+        mutationTriggers.getGitSyncProfileDeleteImpactMutation,
+      ).toHaveBeenCalledWith({ profileId: "profile-1" }),
+    );
+    const impactList = await screen.findByTestId("git-sync-delete-impact");
+    expect(impactList.textContent).toContain("12");
+    expect(impactList.textContent).toContain("4");
+
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(
+      mutationTriggers.deleteGitSyncProfileMutation,
+    ).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Profile" }));
+    await screen.findByTestId("git-sync-delete-impact");
+    const confirmDialog = screen.getByRole("dialog");
+    fireEvent.click(
+      within(confirmDialog).getByRole("button", { name: "Delete Profile" }),
+    );
+    await waitFor(() =>
+      expect(
+        mutationTriggers.deleteGitSyncProfileMutation,
+      ).toHaveBeenCalledWith({ profileId: "profile-1" }),
+    );
+  });
+
+  test("renders independent conflict errors and expands long conflict content for ManualMerge prefill", async () => {
+    configuredTrigger = GitSyncTriggerMode.Manual;
+    const longMyoxus = `LOCAL_START ${"a".repeat(260)} LOCAL_END`;
+    const longGit = `REMOTE_START ${"b".repeat(260)} REMOTE_END`;
+    mockDocConflicts = [
+      {
+        id: "conf-long",
+        repoPath: "content/Long.md",
+        conflictType: "BothModified",
+        resolution: "Open",
+        myoxusContent: longMyoxus,
+        gitContent: longGit,
+        myoxusRepoPath: null,
+        gitRepoPath: null,
+        baselineRepoPath: "content/Long.md",
+        sourceFormat: GitSyncSourceFormat.Markdown,
+        allowedResolutions: [
+          GitSyncConflictResolution.MyoxusWins,
+          GitSyncConflictResolution.GitWins,
+          GitSyncConflictResolution.ManualMerge,
+        ],
+        createdAt: "2026-10-25T00:32:00Z",
+      },
+    ];
+    mockFileConflictsError = new Error("file conflicts unavailable");
+
+    render(
+      <MyoxusUIProvider>
+        <GitSyncSettingPanel />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Conflicts" }));
+    // File query failure must not hide working document conflicts.
+    expect(await screen.findByText("content/Long.md")).toBeInstanceOf(
+      HTMLElement,
+    );
+    expect(screen.getByText("Both modified")).toBeInstanceOf(HTMLElement);
+    expect(screen.queryByText("BothModified")).toBeNull();
+    expect(screen.getByTestId("git-sync-file-conflicts-error")).toBeInstanceOf(
+      HTMLElement,
+    );
+
+    expect(screen.queryByText(/LOCAL_END/)).toBeNull();
+    fireEvent.click(
+      screen.getByTestId("git-sync-conflict-toggle-content-conf-long"),
+    );
+    expect(screen.getByText(/LOCAL_END/)).toBeInstanceOf(HTMLElement);
+    expect(screen.getByText(/REMOTE_END/)).toBeInstanceOf(HTMLElement);
+
+    fireEvent.click(screen.getByTestId("git-sync-conflict-copy-git-conf-long"));
+    const textarea = screen.getByLabelText(
+      "Manual merge content",
+    ) as HTMLTextAreaElement;
+    expect(textarea.value).toBe(longGit);
+  });
+
+  test("revalidates status, runs, conflicts, and bindings after manual sync and cancels timer on unmount", async () => {
+    vi.useFakeTimers();
+    try {
+      configuredTrigger = GitSyncTriggerMode.Manual;
+      const view = render(
+        <MyoxusUIProvider>
+          <GitSyncSettingPanel />
+        </MyoxusUIProvider>,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Sync Now" }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mutationTriggers.triggerGitSyncMutation).toHaveBeenCalledWith({
+        workspaceId: "workspace-1",
+      });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(statusMutate).toHaveBeenCalled();
+      expect(revalidateQueryMock).toHaveBeenCalledTimes(5);
+      for (const [, filter] of revalidateQueryMock.mock.calls) {
+        expect(filter({ workspaceId: "workspace-1" })).toBe(true);
+        expect(filter({ workspaceId: "workspace-other" })).toBe(false);
+      }
+
+      // Unmounting while a triggerSync request is in flight must not schedule a post-unmount timer.
+      statusMutate.mockClear();
+      revalidateQueryMock.mockClear();
+      let resolvePendingSync!: (value: unknown) => void;
+      mutationTriggers.triggerGitSyncMutation.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePendingSync = resolve;
+          }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Sync Now" }));
+      view.unmount();
+      resolvePendingSync({});
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(statusMutate).not.toHaveBeenCalled();
+      expect(revalidateQueryMock).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

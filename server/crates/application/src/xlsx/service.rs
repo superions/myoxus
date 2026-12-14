@@ -26,6 +26,8 @@ pub enum WorkbookSelection {
 /// An immutable package and its metadata, selected in one database statement.
 /// The sequence belongs to the live head even when reading an older package.
 pub struct WorkbookRevision {
+  /// A link may be allocated without modifying the source XLSX.
+  pub anchor_epoch: i64,
   pub head_id: Uuid,
   pub revision_id: Uuid,
   pub sequence: i64,

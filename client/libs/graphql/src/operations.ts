@@ -7268,6 +7268,21 @@ export interface CreateGitSyncProfileMutation {
   };
 }
 
+export type GetGitSyncProfileDeleteImpactMutationVariables = Exact<{
+  profileId: string;
+}>;
+
+export interface GetGitSyncProfileDeleteImpactMutation {
+  gitSyncProfileDeleteImpact: {
+    profileId: string;
+    runs: number;
+    documentBindings: number;
+    fileBindings: number;
+    openConflicts: number;
+    credentials: number;
+  };
+}
+
 export type DeleteGitSyncProfileMutationVariables = Exact<{
   profileId: string;
 }>;
@@ -7561,6 +7576,21 @@ export interface GetGitSyncStatusQuery {
       } | null;
     };
   } | null;
+}
+
+export type GetGitSyncStorageUsageQueryVariables = Exact<{
+  [key: string]: never;
+}>;
+
+export interface GetGitSyncStorageUsageQuery {
+  gitSyncStorageUsage: {
+    totalBytes: number;
+    repoCount: number;
+    freeBytes: number;
+    capacityBytes: number;
+    limitBytes: number;
+    usagePercent: number;
+  };
 }
 
 export type TestGitConnectionMutationVariables = Exact<{
@@ -10029,6 +10059,7 @@ export type GetWorkbookQueryVariables = Exact<{
   docId: string;
   historyId?: string | null | undefined;
   locale: string;
+  calcTable?: Types.CalcLinkInput | null | undefined;
 }>;
 
 export interface GetWorkbookQuery {
@@ -10043,6 +10074,7 @@ export interface GetWorkbookQuery {
         calculation: Types.WorkbookCalculation;
         actions: Array<Types.WorkbookAction>;
         unsupportedFeatures: boolean;
+        calcTable: { title: string; selection: CalcRangeFieldsFragment } | null;
         language: {
           separator: string;
           functions: Array<{
@@ -10064,6 +10096,7 @@ export interface GetWorkbookQuery {
           frozenColumns: number;
           gridlines: boolean;
           protected: boolean;
+          formatCells: boolean;
           resizeRows: boolean;
           resizeColumns: boolean;
           objectCount: number;
@@ -10126,6 +10159,7 @@ export interface GetWorkbookRangeQuery {
           horizontal: Types.WorkbookHorizontal;
           vertical: Types.WorkbookVertical;
           format: string;
+          preset: Types.WorkbookNumberPreset | null;
           borders: Array<{
             edge: string;
             width: number;
@@ -10256,6 +10290,45 @@ export type CreateWorkbookMutationVariables = Exact<{
 
 export interface CreateWorkbookMutation {
   createWorkbook: string;
+}
+
+export type CalcRangeFieldsFragment = {
+  sheetId: string;
+  row: number;
+  column: number;
+  rows: number;
+  columns: number;
+  name: string | null;
+  scope: string | null;
+  tableId: number | null;
+};
+
+export type GetWorkbookChoicesQueryVariables = Exact<{
+  workspaceId: string;
+}>;
+
+export interface GetWorkbookChoicesQuery {
+  workspace: { workbooks: Array<{ id: string; title: string }> } | null;
+}
+
+export type GetWorkbookCalcRangesQueryVariables = Exact<{
+  workspaceId: string;
+  docId: string;
+  revisionId: string;
+}>;
+
+export interface GetWorkbookCalcRangesQuery {
+  workspace: {
+    doc: { workbookCalcRanges: Array<CalcRangeFieldsFragment> } | null;
+  } | null;
+}
+
+export type BindCalcRangeMutationVariables = Exact<{
+  input: Types.BindCalcRangeInput;
+}>;
+
+export interface BindCalcRangeMutation {
+  bindCalcRange: string;
 }
 
 export type CreateWorkspaceMutationVariables = Exact<{

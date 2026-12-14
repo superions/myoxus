@@ -522,6 +522,35 @@ impl DocumentGraphRepository for PgDocumentGraphRepository {
     row.map(Self::map_index_state).transpose()
   }
 
+  async fn list_index_states(
+    &self,
+    workspace_id: WorkspaceId,
+    doc_ids: &[DocId],
+  ) -> RepoResult<std::collections::HashMap<DocId, DocumentGraphIndexState>> {
+    if doc_ids.is_empty() {
+      return Ok(std::collections::HashMap::new());
+    }
+    let rows = sqlx::query(
+      r#"
+        SELECT workspace_id, doc_id, source_updated_at, indexed_at, queued_at, started_at,
+               failed_at, stale_state, error_code, error_message, attempt_count, occurrence_count
+        FROM document_graph_index_state
+        WHERE workspace_id = $1 AND doc_id = ANY($2)
+      "#,
+    )
+    .bind(workspace_id)
+    .bind(doc_ids)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_sqlx_error)?;
+    let mut states = std::collections::HashMap::with_capacity(rows.len());
+    for row in rows {
+      let state = Self::map_index_state(row)?;
+      states.insert(state.doc_id, state);
+    }
+    Ok(states)
+  }
+
   #[instrument(skip(self, external_id), fields(%workspace_id))]
   async fn resolve_reference_target(
     &self,

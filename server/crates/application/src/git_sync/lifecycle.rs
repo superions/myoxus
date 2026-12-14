@@ -711,7 +711,9 @@ fn validate_root_path(root_path: &str) -> Result<(), GitConnectionFailure> {
     || path.starts_with('/')
     || path.contains('\\')
     || path.contains('\0')
-    || path.split('/').any(|segment| segment.is_empty() || segment == "..")
+    || path
+      .split('/')
+      .any(|segment| segment.is_empty() || segment == "." || segment == "..")
   {
     return Err(invalid_repository_url(
       "root path must be a non-empty relative repository path",
@@ -1198,6 +1200,17 @@ mod tests {
     assert!(validate_repository_url("https://user:secret@git.example.test/team/repo.git").is_err());
     assert!(validate_branch("feature/good-name").is_ok());
     assert!(validate_branch("refs/heads/main..bad").is_err());
+  }
+
+  #[test]
+  fn rejects_dot_and_dotdot_root_paths() {
+    assert!(validate_root_path("content").is_ok());
+    assert!(validate_root_path("content/docs/").is_ok());
+    assert!(validate_root_path(".").is_err());
+    assert!(validate_root_path("./content").is_err());
+    assert!(validate_root_path("content/./docs").is_err());
+    assert!(validate_root_path("content/../escape").is_err());
+    assert!(validate_root_path("").is_err());
   }
 
   #[test]

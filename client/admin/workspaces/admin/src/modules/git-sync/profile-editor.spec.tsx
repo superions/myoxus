@@ -34,6 +34,10 @@ let rotationStatus: Record<string, unknown> | null;
 let previewError: false | "cronExpression" | "cronTimezone" = false;
 let gitSyncPolicies: {
   defaultBranch: string;
+  autoSyncAllowed?: boolean;
+  webhookAllowed?: boolean;
+  allowedDirections?: string[];
+  allowedAuthMethods?: string[];
   defaultOfficeSyncMode: GitSyncOfficeSyncMode;
   defaultStandaloneFileMode: GitSyncStandaloneFileMode;
   allowWorkspaceFileHandlingOverride: boolean;
@@ -708,5 +712,147 @@ describe("GitSyncProfileEditor Cron workflow", () => {
     ).toMatchObject({
       officeSyncMode: null,
     });
+  });
+
+  test("renders null polling interval without trailing unit in read-only view", () => {
+    profile = cronProfile({
+      triggerMode: GitSyncTriggerMode.Polling,
+      pollingIntervalSecs: null,
+    });
+    renderWithProvider(
+      <GitSyncProfileEditor workspaceId="workspace-1" onChanged={vi.fn()} />,
+    );
+    expect(screen.getByText("Not scheduled").textContent).toBe("Not scheduled");
+    expect(screen.queryByText(/Not scheduled s/)).toBeNull();
+  });
+
+  test("filters Cron, directions, and auth methods by live server policy and uses proper polling error & save toast", async () => {
+    gitSyncPolicies = {
+      defaultBranch: "main",
+      autoSyncAllowed: false,
+      webhookAllowed: false,
+      allowedDirections: ["myoxus_to_git"],
+      allowedAuthMethods: ["ssh_key"],
+      defaultOfficeSyncMode: GitSyncOfficeSyncMode.ConvertDocumentsOnly,
+      defaultStandaloneFileMode: GitSyncStandaloneFileMode.AttachmentPages,
+      allowWorkspaceFileHandlingOverride: true,
+    };
+
+    renderWithProvider(
+      <GitSyncProfileEditor workspaceId="workspace-1" onChanged={vi.fn()} />,
+    );
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Trigger Mode" }));
+    expect(screen.queryByRole("option", { name: "Cron" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "Polling" })).toBeNull();
+    expect(screen.getByRole("option", { name: "Manual" })).toBeInstanceOf(
+      HTMLElement,
+    );
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Direction" }));
+    expect(
+      screen.getByRole("option", { name: "Push (Myoxus to Git)" }),
+    ).toBeInstanceOf(HTMLElement);
+    expect(screen.queryByRole("option", { name: "Bidirectional" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Auth Method" }));
+    expect(screen.getByRole("option", { name: "SSH Key" })).toBeInstanceOf(
+      HTMLElement,
+    );
+    expect(
+      screen.queryByRole("option", { name: "Personal Access Token" }),
+    ).toBeNull();
+
+    // Edit form preserves a disallowed persisted value as disabled option,
+    // validates polling with the polling-specific message, and shows saved toast.
+    cleanup();
+    const notifySuccessSpy = vi.spyOn(notify, "success");
+    gitSyncPolicies = {
+      defaultBranch: "main",
+      autoSyncAllowed: true,
+      webhookAllowed: true,
+      allowedDirections: ["myoxus_to_git"],
+      allowedAuthMethods: ["ssh_key"],
+      defaultOfficeSyncMode: GitSyncOfficeSyncMode.ConvertDocumentsOnly,
+      defaultStandaloneFileMode: GitSyncStandaloneFileMode.AttachmentPages,
+      allowWorkspaceFileHandlingOverride: true,
+    };
+    profile = cronProfile({
+      triggerMode: GitSyncTriggerMode.Polling,
+      pollingIntervalSecs: 300,
+      syncDirection: GitSyncDirection.Bidirectional,
+    });
+    renderWithProvider(
+      <GitSyncProfileEditor workspaceId="workspace-1" onChanged={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Direction" }));
+    const preservedOption = screen.getByRole("option", {
+      name: "Bidirectional",
+    });
+    expect(
+      preservedOption.getAttribute("data-combobox-disabled") ??
+        preservedOption.getAttribute("aria-disabled"),
+    ).toBe("true");
+
+    fireEvent.change(screen.getByLabelText("Polling"), {
+      target: { value: "0" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText("Enter a positive polling interval."),
+    ).toBeInstanceOf(HTMLElement);
+    expect(screen.queryByText("Configuration needs attention")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Polling"), {
+      target: { value: "60" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(notifySuccessSpy).toHaveBeenCalledWith({
+        title: "Git Sync profile saved",
+      }),
+    );
+    notifySuccessSpy.mockRestore();
+  });
+
+  test("async policy resolution with custom defaultBranch and restricted direction/auth keeps untouched create form clean", () => {
+    const onDirtyChange = vi.fn();
+    gitSyncPolicies = {
+      defaultBranch: "main",
+      defaultOfficeSyncMode: GitSyncOfficeSyncMode.ConvertDocumentsOnly,
+      defaultStandaloneFileMode: GitSyncStandaloneFileMode.AttachmentPages,
+      allowWorkspaceFileHandlingOverride: true,
+    };
+    const view = renderWithProvider(
+      <GitSyncProfileEditor
+        workspaceId="workspace-1"
+        onChanged={vi.fn()}
+        onDirtyChange={onDirtyChange}
+      />,
+    );
+
+    gitSyncPolicies = {
+      defaultBranch: "trunk",
+      allowedDirections: ["myoxus_to_git"],
+      allowedAuthMethods: ["ssh_key"],
+      defaultOfficeSyncMode: GitSyncOfficeSyncMode.ConvertDocumentsOnly,
+      defaultStandaloneFileMode: GitSyncStandaloneFileMode.AttachmentPages,
+      allowWorkspaceFileHandlingOverride: true,
+    };
+    view.rerender(
+      <MyoxusUIProvider>
+        <GitSyncProfileEditor
+          workspaceId="workspace-1"
+          onChanged={vi.fn()}
+          onDirtyChange={onDirtyChange}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    expect((screen.getByLabelText("Branch") as HTMLInputElement).value).toBe(
+      "trunk",
+    );
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
   });
 });

@@ -2049,6 +2049,7 @@ type ApiMutationRoot {
     input: AttachDatabaseRowContentDocumentInput!
   ): DatabaseRowRecord!
   auth: MutationRoot!
+  bindCalcRange(input: BindCalcRangeInput!): String!
   bootstrapWorkspaceTags(
     input: BootstrapWorkspaceTagsInput!
   ): WorkspaceTagBootstrapResultObjectType!
@@ -3825,6 +3826,17 @@ enum AutoVersionTriggerType {
   on_publish
 }
 
+input BindCalcRangeInput {
+  area: WorkbookRangeInput!
+  name: String
+  pageId: String!
+  revisionId: String!
+  scope: String
+  tableId: Int
+  workbookId: String!
+  workspaceId: String!
+}
+
 type BlobNotFoundDataType {
   blobId: String!
   spaceId: String!
@@ -4170,6 +4182,12 @@ type CacheTuningStatusType {
   Cache name (e.g. `"app_config"`, `"user_features"`).
   """
   name: String!
+}
+
+input CalcLinkInput {
+  anchorId: String!
+  blockId: String!
+  workbookId: String!
 }
 
 type CalendarAccountObjectType {
@@ -14930,6 +14948,22 @@ type WorkbookBorder {
   width: Int!
 }
 
+type WorkbookCalcRange {
+  column: Int!
+  columns: Int!
+  name: String
+  row: Int!
+  rows: Int!
+  scope: String
+  sheetId: String!
+  tableId: Int
+}
+
+type WorkbookCalcTable {
+  selection: WorkbookCalcRange!
+  title: String!
+}
+
 enum WorkbookCalculation {
   IMPORTED
   PENDING
@@ -14974,10 +15008,16 @@ type WorkbookCellStyle {
   horizontal: WorkbookHorizontal!
   id: Int!
   italic: Boolean!
+  preset: WorkbookNumberPreset
   strike: Boolean!
   underline: Boolean!
   vertical: WorkbookVertical!
   wrap: Boolean!
+}
+
+type WorkbookChoice {
+  id: String!
+  title: String!
 }
 
 type WorkbookClipboardCell {
@@ -14995,6 +15035,7 @@ enum WorkbookCommandAction {
 input WorkbookCommandInput {
   acceptExcelCalculation: Boolean! = false
   baseRevision: String!
+  calcTable: CalcLinkInput
   command: WorkbookOperationInput!
   docId: String!
   locale: String
@@ -15064,6 +15105,11 @@ enum WorkbookFindingKind {
   PRESERVED_MISSING
 }
 
+input WorkbookFormatInput {
+  change: WorkbookStyleChange!
+  target: WorkbookRangeInput!
+}
+
 type WorkbookFormula {
   anchor: String
   cell: WorkbookCell!
@@ -15092,6 +15138,7 @@ enum WorkbookHorizontal {
 
 type WorkbookInfo {
   actions: [WorkbookAction!]!
+  calcTable: WorkbookCalcTable
   calculation: WorkbookCalculation!
   headId: String!
   language(locale: String!): WorkbookLanguage!
@@ -15136,10 +15183,21 @@ input WorkbookMoveSheetInput {
   to: String!
 }
 
+enum WorkbookNumberPreset {
+  DATE
+  DOLLAR
+  EURO
+  GENERAL
+  NUMBER
+  PERCENTAGE
+  POUND
+}
+
 input WorkbookOperationInput @oneOf {
   action: WorkbookCommandAction
   clear: WorkbookRangeInput
   fill: WorkbookFillInput
+  format: WorkbookFormatInput
   paste: WorkbookPasteInput
   resize: WorkbookResizeInput
   set: WorkbookSetInput
@@ -15158,6 +15216,7 @@ input WorkbookPasteOriginInput {
 }
 
 input WorkbookPositionInput {
+  calcTable: CalcLinkInput
   column: Int!
   historyId: String
   locale: String
@@ -15210,6 +15269,7 @@ type WorkbookSheet {
   defaultColumnWidth: Float!
   defaultRowHeight: Float!
   findings: [WorkbookFinding!]!
+  formatCells: Boolean!
   frozenColumns: Int!
   frozenRows: Int!
   gridlines: Boolean!
@@ -15255,6 +15315,14 @@ type WorkbookStructureImpact {
 input WorkbookStructureInput {
   change: WorkbookStructureChange!
   confirmation: String
+}
+
+input WorkbookStyleChange @oneOf {
+  bold: Boolean
+  horizontal: WorkbookHorizontal
+  italic: Boolean
+  number: WorkbookNumberPreset
+  underline: Boolean
 }
 
 type WorkbookTile {
@@ -15973,7 +16041,7 @@ type WorkspaceDocType {
   """
   Workbook metadata only. Omit historyId for the active revision.
   """
-  workbook(historyId: String): WorkbookInfo!
+  workbook(calcTable: CalcLinkInput, historyId: String): WorkbookInfo!
   """
   Lex an unfinished draft or propose a total below a numeric selection.
   """
@@ -15983,6 +16051,10 @@ type WorkspaceDocType {
     sumRows: Int
     text: String!
   ): WorkbookAssistance!
+  """
+  Human-readable names and tables projected from one source revision.
+  """
+  workbookCalcRanges(revisionId: String!): [WorkbookCalcRange!]!
   """
   One revision-bound copy snapshot, in row-major order.
   """
@@ -17158,6 +17230,10 @@ type WorkspaceType {
   non-blocked, and readable by the authenticated user).
   """
   userTrashDocIds: [String!]!
+  """
+  Workbook keys and titles share the batched document inventory ACL.
+  """
+  workbooks: [WorkbookChoice!]!
   """
   ACL-filtered aliases across active workspace documents (for Quick Switcher & wikilinks).
   """

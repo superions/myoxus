@@ -2,6 +2,30 @@
 
 use myoxus_domain::workbook::CellRange;
 
+/// Only the requested style property changes. Existing file-specific
+/// number formats remain opaque unless the user chooses a new preset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum NumberPreset {
+  General,
+  Number,
+  Date,
+  Percentage,
+  Euro,
+  Dollar,
+  Pound,
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub enum StyleChange {
+  Number(NumberPreset),
+  Horizontal(view::Horizontal),
+  Bold(bool),
+  Italic(bool),
+  Underline(bool),
+}
+
+use super::view;
+
 /// Explicit kinds keep text beginning with '=' and numbers stored as text literal.
 /// Dates are Excel serials in the workbook's own date system.
 #[derive(Debug, Clone, serde::Serialize)]

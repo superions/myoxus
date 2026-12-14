@@ -28,12 +28,227 @@ fn visit_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
   }
 }
 
+/// Strip `#[cfg(test)]` and `#[cfg(all(test, ...))]` items from Rust source by
+/// tracking balanced brace depth (ignoring comments and string literals) so
+/// production code appearing *after* an inline test block is never skipped.
+fn strip_cfg_test_items(source: &str) -> String {
+  let bytes = source.as_bytes();
+  let len = bytes.len();
+  let mut out = String::with_capacity(len);
+  let mut i = 0usize;
+
+  fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+  }
+
+  fn skip_comment_or_string(source: &str, bytes: &[u8], i: usize) -> Option<usize> {
+    let len = bytes.len();
+    if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+      let mut j = i + 2;
+      while j < len && bytes[j] != b'\n' {
+        j += 1;
+      }
+      return Some(j);
+    }
+    if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+      let mut j = i + 2;
+      let mut depth = 1usize;
+      while j + 1 < len && depth > 0 {
+        if bytes[j] == b'/' && bytes[j + 1] == b'*' {
+          depth += 1;
+          j += 2;
+        } else if bytes[j] == b'*' && bytes[j + 1] == b'/' {
+          depth -= 1;
+          j += 2;
+        } else {
+          j += 1;
+        }
+      }
+      return Some(j);
+    }
+    // Byte literal `b'...'` or char literal `'...'` (ignoring lifetimes like `'a` / `'static`).
+    let char_quote =
+      if bytes[i] == b'b' && i + 1 < len && bytes[i + 1] == b'\'' && (i == 0 || !is_ident_byte(bytes[i - 1])) {
+        Some(i + 1)
+      } else if bytes[i] == b'\'' {
+        Some(i)
+      } else {
+        None
+      };
+    if let Some(q) = char_quote
+      && q + 1 < len
+    {
+      if bytes[q + 1] == b'\\' {
+        let mut j = q + 2;
+        if j < len && bytes[j] != b'\n' {
+          j += 1;
+          let limit = (q + 16).min(len);
+          while j < limit && bytes[j] != b'\n' {
+            if bytes[j] == b'\'' {
+              return Some(j + 1);
+            }
+            j += 1;
+          }
+        }
+      } else if bytes[q + 1] != b'\'' && bytes[q + 1] != b'\n' {
+        if let Some(ch) = source[q + 1..].chars().next() {
+          let close = q + 1 + ch.len_utf8();
+          if bytes.get(close) == Some(&b'\'') {
+            return Some(close + 1);
+          }
+        }
+      }
+    }
+    if bytes[i] == b'"' {
+      let mut j = i + 1;
+      while j < len {
+        if bytes[j] == b'\\' {
+          j = (j + 2).min(len);
+        } else if bytes[j] == b'"' {
+          return Some(j + 1);
+        } else {
+          j += 1;
+        }
+      }
+      return Some(len);
+    }
+    // Raw string `r"..."`, `r#"..."#`, `br#"..."#`, `cr#"..."#`
+    let boundary_ok = i == 0 || !is_ident_byte(bytes[i - 1]);
+    let raw_start = if boundary_ok && bytes[i] == b'r' {
+      Some(i + 1)
+    } else if boundary_ok && i + 1 < len && (bytes[i] == b'b' || bytes[i] == b'c') && bytes[i + 1] == b'r' {
+      Some(i + 2)
+    } else {
+      None
+    };
+    if let Some(mut j) = raw_start {
+      let mut hashes = 0usize;
+      while j < len && bytes[j] == b'#' {
+        hashes += 1;
+        j += 1;
+      }
+      if j < len && bytes[j] == b'"' {
+        j += 1;
+        while j < len {
+          if bytes[j] == b'"' {
+            let mut k = j + 1;
+            let mut matched = 0usize;
+            while k < len && matched < hashes && bytes[k] == b'#' {
+              matched += 1;
+              k += 1;
+            }
+            if matched == hashes {
+              return Some(k);
+            }
+          }
+          j += 1;
+        }
+        return Some(len);
+      }
+    }
+    None
+  }
+
+  fn is_cfg_test_attribute(attr: &str) -> bool {
+    let compact: String = attr.chars().filter(|c| !c.is_whitespace()).collect();
+    if compact == "#[cfg(test)]" {
+      return true;
+    }
+    if let Some(inner) = compact.strip_prefix("#[cfg(all(").and_then(|s| s.strip_suffix("))]")) {
+      return inner.split(',').any(|part| part == "test");
+    }
+    false
+  }
+
+  while i < len {
+    if let Some(next) = skip_comment_or_string(source, bytes, i) {
+      out.push_str(&source[i..next]);
+      i = next;
+      continue;
+    }
+    if i + 1 < len && bytes[i] == b'#' && bytes[i + 1] == b'[' {
+      let attr_start = i;
+      let mut j = i + 2;
+      let mut bracket_depth = 1usize;
+      while j < len && bracket_depth > 0 {
+        if let Some(next) = skip_comment_or_string(source, bytes, j) {
+          j = next;
+          continue;
+        }
+        match bytes[j] {
+          b'[' => bracket_depth += 1,
+          b']' => bracket_depth -= 1,
+          _ => {}
+        }
+        j += 1;
+      }
+      if is_cfg_test_attribute(&source[attr_start..j]) {
+        // Advance past the annotated item (`;`-terminated or `{ ... }` block).
+        let mut k = j;
+        let mut brace_depth = 0usize;
+        let mut paren_depth = 0usize;
+        let mut bracket_depth = 0usize;
+        let mut saw_brace = false;
+        while k < len {
+          if let Some(next) = skip_comment_or_string(source, bytes, k) {
+            k = next;
+            continue;
+          }
+          match bytes[k] {
+            b'(' => {
+              paren_depth += 1;
+              k += 1;
+            }
+            b')' => {
+              paren_depth = paren_depth.saturating_sub(1);
+              k += 1;
+            }
+            b'[' => {
+              bracket_depth += 1;
+              k += 1;
+            }
+            b']' => {
+              bracket_depth = bracket_depth.saturating_sub(1);
+              k += 1;
+            }
+            b'{' => {
+              brace_depth += 1;
+              saw_brace = true;
+              k += 1;
+            }
+            b'}' => {
+              brace_depth = brace_depth.saturating_sub(1);
+              k += 1;
+              if saw_brace && brace_depth == 0 {
+                break;
+              }
+            }
+            b';' if !saw_brace && paren_depth == 0 && bracket_depth == 0 => {
+              k += 1;
+              break;
+            }
+            _ => k += 1,
+          }
+        }
+        out.push(' ');
+        i = k;
+        continue;
+      }
+    }
+    let ch = source[i..].chars().next().unwrap();
+    out.push(ch);
+    i += ch.len_utf8();
+  }
+  out
+}
+
 #[test]
 fn inv_gitsync_source_01_no_second_adapter_or_cli_git_path() {
   let root = repo_root();
   let source_roots = [
     root.join("server/crates/application/src/git_sync"),
     root.join("server/crates/api/src/git_sync_engine"),
+    root.join("server/crates/api/src/graphql"),
     root.join("server/crates/infrastructure/src/git_sync"),
     root.join("server/crates/cli/src/git_sync"),
   ];
@@ -42,12 +257,20 @@ fn inv_gitsync_source_01_no_second_adapter_or_cli_git_path() {
   for source_root in source_roots {
     visit_rs_files(&source_root, &mut files);
   }
+  let git_sync_worker = root.join("server/crates/api/src/runtime/workers/git_sync.rs");
+  assert!(
+    git_sync_worker.is_file(),
+    "expected Git-Sync worker file at {}",
+    git_sync_worker.display()
+  );
+  files.push(git_sync_worker);
 
   let mut findings = Vec::new();
   for path in files {
     let source = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let prod_part = strip_cfg_test_items(&source);
     for forbidden in ["gix_adapter", "GixAdapter", "Command::new(\"git\")"] {
-      if source.contains(forbidden) {
+      if prod_part.contains(forbidden) {
         findings.push(format!(
           "{} contains forbidden Git-Sync fallback marker {forbidden}",
           path.display()
@@ -71,7 +294,7 @@ fn inv_gitsync_source_01_no_second_adapter_or_cli_git_path() {
   let mut adapter_impls: Vec<(PathBuf, String)> = Vec::new();
   for path in crate_src_files {
     let source = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-    let prod_part = source.split("#[cfg(test)]").next().unwrap_or(&source);
+    let prod_part = strip_cfg_test_items(&source);
     let code_only: String = prod_part
       .lines()
       .map(|line| line.split("//").next().unwrap_or(""))
@@ -162,11 +385,13 @@ fn inv_gitsync_source_02_no_raw_sql_in_api_engine_or_direct_snapshot_dml_in_git_
   );
   for path in store_files {
     let source = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-    let normalized = source
+    let prod_part = strip_cfg_test_items(&source);
+    let normalized = prod_part
       .split_whitespace()
       .collect::<Vec<_>>()
       .join(" ")
       .to_ascii_uppercase();
+    let normalized_unquoted = normalized.replace('"', "");
     for forbidden in [
       "INSERT INTO DOC_SNAPSHOTS",
       "INSERT INTO PUBLIC.DOC_SNAPSHOTS",
@@ -185,7 +410,7 @@ fn inv_gitsync_source_02_no_raw_sql_in_api_engine_or_direct_snapshot_dml_in_git_
       "TRUNCATE PUBLIC.DOC_SNAPSHOTS",
       "TRUNCATE TABLE PUBLIC.DOC_SNAPSHOTS",
     ] {
-      if normalized.contains(forbidden) {
+      if normalized.contains(forbidden) || normalized_unquoted.contains(forbidden) {
         findings.push(format!(
           "{} contains direct doc_snapshots DML ({forbidden}); route snapshot mutations through SqlxDocStore",
           path.display()

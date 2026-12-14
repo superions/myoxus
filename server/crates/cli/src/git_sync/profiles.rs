@@ -95,7 +95,7 @@ pub(super) async fn create(args: CreateArgs, services: &Services, json: bool) ->
     )
     .await
     .map_err(lifecycle_error)?;
-  print_output(&[lifecycle_profile_row(created)], json);
+  print_output(&[lifecycle_profile_row(created, &context.runtime)], json);
   Ok(())
 }
 
@@ -201,7 +201,7 @@ pub(super) async fn update(args: UpdateArgs, services: &Services, json: bool) ->
     )
     .await
     .map_err(lifecycle_error)?;
-  print_output(&[lifecycle_profile_row(updated)], json);
+  print_output(&[lifecycle_profile_row(updated, &context.runtime)], json);
   Ok(())
 }
 
@@ -232,7 +232,7 @@ pub(super) async fn set_credential(args: SetCredentialArgs, services: &Services,
     )
     .await
     .map_err(lifecycle_error)?;
-  print_output(&[lifecycle_profile_row(updated)], json);
+  print_output(&[lifecycle_profile_row(updated, &context.runtime)], json);
   Ok(())
 }
 
@@ -458,7 +458,12 @@ fn validated_preview_count(count: usize) -> anyhow::Result<usize> {
   }
 }
 
-fn lifecycle_profile_row(profile: myoxus_domain::git_sync::GitSyncProfile) -> LifecycleProfileRow {
+fn lifecycle_profile_row(
+  profile: myoxus_domain::git_sync::GitSyncProfile,
+  runtime: &crate::services::CliGitSyncRuntime,
+) -> LifecycleProfileRow {
+  let effective_office = runtime.effective_office_sync_mode(profile.office_sync_mode);
+  let effective_standalone = runtime.effective_standalone_file_mode(profile.standalone_file_mode);
   LifecycleProfileRow {
     id: profile.id.to_string(),
     workspace_id: profile.workspace_id.to_string(),
@@ -472,10 +477,12 @@ fn lifecycle_profile_row(profile: myoxus_domain::git_sync::GitSyncProfile) -> Li
       .office_sync_mode
       .map(|value| value.as_str().to_string())
       .unwrap_or_else(|| "inherit".into()),
+    effective_office_sync_mode: effective_office.as_str().to_string(),
     standalone_file_mode: profile
       .standalone_file_mode
       .map(|value| value.as_str().to_string())
       .unwrap_or_else(|| "inherit".into()),
+    effective_standalone_file_mode: effective_standalone.as_str().to_string(),
     cron_expression: profile.cron_expression.unwrap_or_else(|| "-".into()),
     cron_timezone: profile.cron_timezone.unwrap_or_else(|| "-".into()),
     cron_misfire_policy: profile
@@ -495,4 +502,99 @@ fn lifecycle_profile_row(profile: myoxus_domain::git_sync::GitSyncProfile) -> Li
 
 fn lifecycle_error(error: GitSyncLifecycleError) -> anyhow::Error {
   anyhow::anyhow!(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use chrono::Utc;
+  use myoxus_application::git_sync::{GitSyncLifecyclePolicy, HttpsCertificatePolicy, SshHostKeyPolicy};
+  use myoxus_domain::git_sync::{
+    AuthMethod, GitSyncProfile, OfficeSyncMode, StandaloneFileMode, SyncDirection, TriggerMode,
+  };
+
+  fn sample_profile(
+    office_sync_mode: Option<OfficeSyncMode>,
+    standalone_file_mode: Option<StandaloneFileMode>,
+  ) -> GitSyncProfile {
+    let now = Utc::now();
+    GitSyncProfile {
+      id: Uuid::new_v4(),
+      workspace_id: Uuid::new_v4(),
+      owner_id: Uuid::new_v4(),
+      repo_url: "https://git.example.test/team/docs.git".to_string(),
+      branch: "main".to_string(),
+      root_path: "content/".to_string(),
+      manifest_path: myoxus_application::git_sync::export::GIT_SYNC_MANIFEST_PATH.to_string(),
+      scope_revision: 0,
+      force_full_projection: false,
+      sync_direction: SyncDirection::Bidirectional,
+      trigger_mode: TriggerMode::Manual,
+      polling_interval_secs: None,
+      cron_expression: None,
+      cron_timezone: None,
+      cron_misfire_policy: None,
+      cron_next_scheduled_at: None,
+      cron_pending_misfire_scheduled_for: None,
+      auth_method: AuthMethod::HttpsToken,
+      credential_id: None,
+      enabled: true,
+      max_mirror_storage_mb: None,
+      office_sync_mode,
+      standalone_file_mode,
+      created_at: now,
+      updated_at: now,
+    }
+  }
+
+  fn sample_runtime(allow_override: bool) -> crate::services::CliGitSyncRuntime {
+    crate::services::CliGitSyncRuntime {
+      lifecycle_policy: GitSyncLifecyclePolicy {
+        enabled: true,
+        allowed_directions: std::collections::HashSet::from([SyncDirection::Bidirectional]),
+        allowed_auth_methods: std::collections::HashSet::from([AuthMethod::HttpsToken]),
+        allowed_hosts: std::collections::HashSet::new(),
+        auto_sync_allowed: true,
+        webhook_allowed: false,
+        allow_workspace_file_handling_override: allow_override,
+      },
+      default_branch: "main".to_string(),
+      default_office_sync_mode: OfficeSyncMode::ConvertAll,
+      default_standalone_file_mode: StandaloneFileMode::DocumentsOnly,
+      ssh_host_key_policy: SshHostKeyPolicy::AcceptNew,
+      https_certificate_policy: HttpsCertificatePolicy::Strict,
+      network_timeout_secs: 60,
+      local_timeout_secs: 30,
+      clone_depth: 1,
+      crypto_private_key: "test-key".to_string(),
+      https_ca_bundle: None,
+    }
+  }
+
+  #[test]
+  fn lifecycle_profile_row_resolves_inherited_unlocked_and_locked_modes() {
+    let inherited = lifecycle_profile_row(sample_profile(None, None), &sample_runtime(true));
+    assert_eq!(inherited.office_sync_mode, "inherit");
+    assert_eq!(inherited.effective_office_sync_mode, "convert_all");
+    assert_eq!(inherited.standalone_file_mode, "inherit");
+    assert_eq!(inherited.effective_standalone_file_mode, "documents_only");
+
+    let unlocked = lifecycle_profile_row(
+      sample_profile(Some(OfficeSyncMode::AttachmentPage), Some(StandaloneFileMode::RawFiles)),
+      &sample_runtime(true),
+    );
+    assert_eq!(unlocked.office_sync_mode, "attachment_page");
+    assert_eq!(unlocked.effective_office_sync_mode, "attachment_page");
+    assert_eq!(unlocked.standalone_file_mode, "raw_files");
+    assert_eq!(unlocked.effective_standalone_file_mode, "raw_files");
+
+    let locked = lifecycle_profile_row(
+      sample_profile(Some(OfficeSyncMode::AttachmentPage), Some(StandaloneFileMode::RawFiles)),
+      &sample_runtime(false),
+    );
+    assert_eq!(locked.office_sync_mode, "attachment_page");
+    assert_eq!(locked.effective_office_sync_mode, "convert_all");
+    assert_eq!(locked.standalone_file_mode, "raw_files");
+    assert_eq!(locked.effective_standalone_file_mode, "documents_only");
+  }
 }

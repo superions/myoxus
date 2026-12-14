@@ -1047,6 +1047,11 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "workbook commands",
       sha384(include_bytes!("../migrations/1136_workbook_commands.sql")),
     ),
+    (
+      1137,
+      "calc table anchors",
+      sha384(include_bytes!("../migrations/1137_calc_table_anchors.sql")),
+    ),
   ]
 }
 

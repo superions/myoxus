@@ -598,6 +598,17 @@ export enum AutoVersionTriggerType {
   on_publish = "on_publish",
 }
 
+export interface BindCalcRangeInput {
+  area: WorkbookRangeInput;
+  name?: InputMaybe<Scalars["String"]["input"]>;
+  pageId: Scalars["String"]["input"];
+  revisionId: Scalars["String"]["input"];
+  scope?: InputMaybe<Scalars["String"]["input"]>;
+  tableId?: InputMaybe<Scalars["Int"]["input"]>;
+  workbookId: Scalars["String"]["input"];
+  workspaceId: Scalars["String"]["input"];
+}
+
 export enum BlobUploadMethod {
   Graphql = "Graphql",
   Multipart = "Multipart",
@@ -688,6 +699,12 @@ export interface BulkUpdateDatabaseRowPositionsInput {
   expectedEditRevisions?: InputMaybe<Array<BulkRowExpectedEditRevision>>;
   force?: InputMaybe<Scalars["Boolean"]["input"]>;
   updates: Array<BulkDatabaseRowPositionInput>;
+}
+
+export interface CalcLinkInput {
+  anchorId: Scalars["String"]["input"];
+  blockId: Scalars["String"]["input"];
+  workbookId: Scalars["String"]["input"];
 }
 
 export interface CalendarEventInput {
@@ -4597,6 +4614,7 @@ export enum WorkbookCommandAction {
 export interface WorkbookCommandInput {
   acceptExcelCalculation?: Scalars["Boolean"]["input"];
   baseRevision: Scalars["String"]["input"];
+  calcTable?: InputMaybe<CalcLinkInput>;
   command: WorkbookOperationInput;
   docId: Scalars["String"]["input"];
   locale?: InputMaybe<Scalars["String"]["input"]>;
@@ -4637,6 +4655,11 @@ export enum WorkbookFindingKind {
   PRESERVED_MISSING = "PRESERVED_MISSING",
 }
 
+export interface WorkbookFormatInput {
+  change: WorkbookStyleChange;
+  target: WorkbookRangeInput;
+}
+
 export enum WorkbookHorizontal {
   CENTER = "CENTER",
   CENTER_ACROSS = "CENTER_ACROSS",
@@ -4660,11 +4683,22 @@ export interface WorkbookMoveSheetInput {
   to: Scalars["String"]["input"];
 }
 
+export enum WorkbookNumberPreset {
+  DATE = "DATE",
+  DOLLAR = "DOLLAR",
+  EURO = "EURO",
+  GENERAL = "GENERAL",
+  NUMBER = "NUMBER",
+  PERCENTAGE = "PERCENTAGE",
+  POUND = "POUND",
+}
+
 export type WorkbookOperationInput =
   | {
       action: WorkbookCommandAction;
       clear?: never;
       fill?: never;
+      format?: never;
       paste?: never;
       resize?: never;
       set?: never;
@@ -4674,6 +4708,7 @@ export type WorkbookOperationInput =
       action?: never;
       clear: WorkbookRangeInput;
       fill?: never;
+      format?: never;
       paste?: never;
       resize?: never;
       set?: never;
@@ -4683,6 +4718,7 @@ export type WorkbookOperationInput =
       action?: never;
       clear?: never;
       fill: WorkbookFillInput;
+      format?: never;
       paste?: never;
       resize?: never;
       set?: never;
@@ -4692,6 +4728,17 @@ export type WorkbookOperationInput =
       action?: never;
       clear?: never;
       fill?: never;
+      format: WorkbookFormatInput;
+      paste?: never;
+      resize?: never;
+      set?: never;
+      structure?: never;
+    }
+  | {
+      action?: never;
+      clear?: never;
+      fill?: never;
+      format?: never;
       paste: WorkbookPasteInput;
       resize?: never;
       set?: never;
@@ -4701,6 +4748,7 @@ export type WorkbookOperationInput =
       action?: never;
       clear?: never;
       fill?: never;
+      format?: never;
       paste?: never;
       resize: WorkbookResizeInput;
       set?: never;
@@ -4710,6 +4758,7 @@ export type WorkbookOperationInput =
       action?: never;
       clear?: never;
       fill?: never;
+      format?: never;
       paste?: never;
       resize?: never;
       set: WorkbookSetInput;
@@ -4719,6 +4768,7 @@ export type WorkbookOperationInput =
       action?: never;
       clear?: never;
       fill?: never;
+      format?: never;
       paste?: never;
       resize?: never;
       set?: never;
@@ -4737,6 +4787,7 @@ export interface WorkbookPasteOriginInput {
 }
 
 export interface WorkbookPositionInput {
+  calcTable?: InputMaybe<CalcLinkInput>;
   column: Scalars["Int"]["input"];
   historyId?: InputMaybe<Scalars["String"]["input"]>;
   locale?: InputMaybe<Scalars["String"]["input"]>;
@@ -4833,6 +4884,43 @@ export interface WorkbookStructureInput {
   change: WorkbookStructureChange;
   confirmation?: InputMaybe<Scalars["String"]["input"]>;
 }
+
+export type WorkbookStyleChange =
+  | {
+      bold: Scalars["Boolean"]["input"];
+      horizontal?: never;
+      italic?: never;
+      number?: never;
+      underline?: never;
+    }
+  | {
+      bold?: never;
+      horizontal: WorkbookHorizontal;
+      italic?: never;
+      number?: never;
+      underline?: never;
+    }
+  | {
+      bold?: never;
+      horizontal?: never;
+      italic: Scalars["Boolean"]["input"];
+      number?: never;
+      underline?: never;
+    }
+  | {
+      bold?: never;
+      horizontal?: never;
+      italic?: never;
+      number: WorkbookNumberPreset;
+      underline?: never;
+    }
+  | {
+      bold?: never;
+      horizontal?: never;
+      italic?: never;
+      number?: never;
+      underline: Scalars["Boolean"]["input"];
+    };
 
 export enum WorkbookValueKind {
   BOOLEAN = "BOOLEAN",

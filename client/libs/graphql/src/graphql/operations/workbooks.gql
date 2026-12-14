@@ -9,10 +9,11 @@ query getDocumentEditorKind($workspaceId: String!, $docId: String!) {
   }
 }
 
-query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String, $locale: String!) {
+query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String, $locale: String!, $calcTable: CalcLinkInput) {
   workspace(id: $workspaceId) {
     doc(docId: $docId) {
-      workbook(historyId: $historyId) {
+      workbook(historyId: $historyId, calcTable: $calcTable) {
+        calcTable { title selection { ...CalcRangeFields } }
         headId
         revisionId
         signed
@@ -38,6 +39,7 @@ query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String, $l
           frozenColumns
           gridlines
           protected
+          formatCells
           resizeRows
           resizeColumns
           objectCount
@@ -108,6 +110,7 @@ query getWorkbookRange(
           horizontal
           vertical
           format
+          preset
           borders {
             edge
             width
@@ -215,4 +218,33 @@ mutation executeWorkbookCommand($input: WorkbookCommandInput!) {
 
 mutation createWorkbook($input: CreateWorkbookInput!) {
   createWorkbook(input: $input)
+}
+
+fragment CalcRangeFields on WorkbookCalcRange {
+  sheetId
+  row
+  column
+  rows
+  columns
+  name
+  scope
+  tableId
+}
+
+query getWorkbookChoices($workspaceId: String!) {
+  workspace(id: $workspaceId) {
+    workbooks { id title }
+  }
+}
+
+query getWorkbookCalcRanges($workspaceId: String!, $docId: String!, $revisionId: String!) {
+  workspace(id: $workspaceId) {
+    doc(docId: $docId) {
+      workbookCalcRanges(revisionId: $revisionId) { ...CalcRangeFields }
+    }
+  }
+}
+
+mutation bindCalcRange($input: BindCalcRangeInput!) {
+  bindCalcRange(input: $input)
 }

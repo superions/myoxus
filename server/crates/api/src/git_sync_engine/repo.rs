@@ -242,19 +242,27 @@ async fn verify_repository_identity(
     .await
     .map_err(|error| SyncError::from_git_error(error, "inspect managed repository identity", phase))?;
   let expected_workdir = tokio::fs::canonicalize(expected_workdir).await.map_err(|error| {
+    warn!(
+      profile_id = %profile.id,
+      expected = %expected_workdir.display(),
+      error = %error,
+      "canonicalize expected managed worktree failed"
+    );
     SyncError::permanent(
-      format!("canonicalize expected managed worktree: {error}"),
+      "managed repository worktree path could not be resolved",
       profile.id,
       phase,
     )
   })?;
   if identity.workdir != expected_workdir {
+    warn!(
+      profile_id = %profile.id,
+      expected = %expected_workdir.display(),
+      observed = %identity.workdir.display(),
+      "managed repository worktree mismatch"
+    );
     return Err(SyncError::permanent(
-      format!(
-        "managed repository worktree mismatch: expected {}, observed {}",
-        expected_workdir.display(),
-        identity.workdir.display()
-      ),
+      "managed repository worktree does not match the configured mirror",
       profile.id,
       phase,
     ));
@@ -287,82 +295,238 @@ async fn verify_repository_identity(
 }
 
 fn mirror_storage_error(error: MirrorStorageError, profile_id: Uuid, phase: &'static str) -> SyncError {
-  SyncError::permanent(error.to_string(), profile_id, phase)
+  warn!(
+    profile_id = %profile_id,
+    phase,
+    error = %error,
+    "managed mirror storage error"
+  );
+  let message = match error {
+    MirrorStorageError::Unsafe(_) => "managed mirror path failed safety validation",
+    MirrorStorageError::DestinationExists(_) => "managed mirror destination already exists",
+    MirrorStorageError::PublicationUnsupported => "atomic mirror publication is unsupported on this platform",
+    MirrorStorageError::Filesystem(_) => "managed mirror filesystem error",
+    MirrorStorageError::Metadata(_) => "invalid managed mirror staging metadata",
+  };
+  SyncError::permanent(message, profile_id, phase)
 }
 
-/// Scan the repo's `root_path` subtree for symlinks.
+/// Format a path inside `repo_path` as a safe repo-relative path for persisted
+/// diagnostics and errors so server host paths are never exposed.
+fn repo_relative_display(repo_path: &Path, path: &Path) -> String {
+  path
+    .strip_prefix(repo_path)
+    .ok()
+    .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+    .filter(|rel| !rel.is_empty())
+    .unwrap_or_else(|| "<root>".to_string())
+}
+
+/// Scan the repo's `root_path` component chain and subtree for symlinks.
 ///
-/// Returns `Err(path)` with the first offending symlink found, or `Ok(())`
-/// if the subtree is clean.  Hidden directories (e.g. `.git`) are skipped.
-/// Caller decides what to do with the offending path; in `prepare` it is
-/// surfaced as a permanent `SyncError`.
-async fn check_for_symlinks(repo_path: &Path, root_path: &str, profile_id: Uuid) -> Result<(), SyncError> {
-  let scan_dir = repo_path.join(root_path);
-  match tokio::fs::symlink_metadata(&scan_dir).await {
-    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-    Err(error) => {
-      return Err(SyncError::permanent(
-        format!("inspect configured root_path {}: {error}", scan_dir.display()),
-        profile_id,
-        "prepare_repo",
-      ));
-    }
-    Ok(metadata) if metadata.file_type().is_symlink() => {
-      return Err(SyncError::permanent(
-        format!("symlink in root_path subtree is not allowed: {}", scan_dir.display()),
-        profile_id,
-        "prepare_repo",
-      ));
-    }
-    Ok(metadata) if !metadata.is_dir() => {
-      return Err(SyncError::permanent(
-        format!("configured root_path is not a directory: {}", scan_dir.display()),
-        profile_id,
-        "prepare_repo",
-      ));
-    }
-    Ok(_) => {}
+/// Inspects every intermediate path component of `root_path` beneath `repo_path`
+/// via `symlink_metadata` before traversing the subtree, logging full server
+/// paths only via `warn!` and keeping persisted `SyncError` messages strictly
+/// repo-relative. Hidden directories (e.g. `.git`) are skipped.
+pub async fn check_for_symlinks(repo_path: &Path, root_path: &str, profile_id: Uuid) -> Result<(), SyncError> {
+  let trimmed = root_path.trim();
+  if trimmed.starts_with('/') || trimmed.contains('\\') || trimmed.contains('\0') {
+    warn!(
+      profile_id = %profile_id,
+      root_path,
+      "rejecting Git-Sync root_path containing leading slash, backslash, or NUL byte"
+    );
+    return Err(SyncError::permanent(
+      "configured root_path contains an invalid path segment",
+      profile_id,
+      "prepare_repo",
+    ));
   }
-  check_for_symlinks_recursive(&scan_dir, 0, profile_id).await
+  let segments: Vec<&str> = trimmed
+    .trim_end_matches('/')
+    .split('/')
+    .filter(|segment| !segment.is_empty())
+    .collect();
+  if segments.iter().any(|segment| *segment == "." || *segment == "..") {
+    warn!(
+      profile_id = %profile_id,
+      root_path,
+      "rejecting Git-Sync root_path containing invalid traversal or current-dir segment"
+    );
+    return Err(SyncError::permanent(
+      "configured root_path contains an invalid path segment",
+      profile_id,
+      "prepare_repo",
+    ));
+  }
+
+  let mut scan_dir = repo_path.to_path_buf();
+  let mut rel_parts = Vec::with_capacity(segments.len());
+  for segment in &segments {
+    scan_dir.push(segment);
+    rel_parts.push(*segment);
+    let rel_display = rel_parts.join("/");
+    match tokio::fs::symlink_metadata(&scan_dir).await {
+      Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+      Err(error) => {
+        warn!(
+          profile_id = %profile_id,
+          path = %scan_dir.display(),
+          error = %error,
+          "inspect configured Git-Sync root_path component failed"
+        );
+        return Err(SyncError::permanent(
+          format!("failed to inspect configured root_path `{rel_display}`"),
+          profile_id,
+          "prepare_repo",
+        ));
+      }
+      Ok(metadata) if metadata.file_type().is_symlink() => {
+        warn!(
+          profile_id = %profile_id,
+          path = %scan_dir.display(),
+          "rejecting symlink in Git-Sync root_path"
+        );
+        return Err(SyncError::permanent(
+          format!("symlink in root_path subtree is not allowed: `{rel_display}`"),
+          profile_id,
+          "prepare_repo",
+        ));
+      }
+      Ok(metadata) if !metadata.is_dir() => {
+        warn!(
+          profile_id = %profile_id,
+          path = %scan_dir.display(),
+          "configured Git-Sync root_path component is not a directory"
+        );
+        return Err(SyncError::permanent(
+          format!("configured root_path is not a directory: `{rel_display}`"),
+          profile_id,
+          "prepare_repo",
+        ));
+      }
+      Ok(_) => {}
+    }
+  }
+
+  if segments.is_empty() {
+    match tokio::fs::symlink_metadata(&scan_dir).await {
+      Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+      Err(error) => {
+        warn!(
+          profile_id = %profile_id,
+          path = %scan_dir.display(),
+          error = %error,
+          "inspect Git-Sync repository root failed"
+        );
+        return Err(SyncError::permanent(
+          "failed to inspect configured root_path",
+          profile_id,
+          "prepare_repo",
+        ));
+      }
+      Ok(metadata) if metadata.file_type().is_symlink() => {
+        warn!(
+          profile_id = %profile_id,
+          path = %scan_dir.display(),
+          "rejecting symlink Git-Sync repository root"
+        );
+        return Err(SyncError::permanent(
+          "symlink in root_path subtree is not allowed",
+          profile_id,
+          "prepare_repo",
+        ));
+      }
+      Ok(metadata) if !metadata.is_dir() => {
+        warn!(
+          profile_id = %profile_id,
+          path = %scan_dir.display(),
+          "Git-Sync repository root is not a directory"
+        );
+        return Err(SyncError::permanent(
+          "configured root_path is not a directory",
+          profile_id,
+          "prepare_repo",
+        ));
+      }
+      Ok(_) => {}
+    }
+  }
+
+  check_for_symlinks_recursive(repo_path, &scan_dir, 0, profile_id).await
 }
 
 /// Maximum depth for recursive symlink scanning to prevent unbounded traversal.
 const MAX_SYMLINK_SCAN_DEPTH: u32 = 20;
 
-async fn check_for_symlinks_recursive(dir: &Path, depth: u32, profile_id: Uuid) -> Result<(), SyncError> {
+async fn check_for_symlinks_recursive(
+  repo_path: &Path,
+  dir: &Path,
+  depth: u32,
+  profile_id: Uuid,
+) -> Result<(), SyncError> {
   if depth > MAX_SYMLINK_SCAN_DEPTH {
+    let rel = repo_relative_display(repo_path, dir);
+    warn!(
+      profile_id = %profile_id,
+      path = %dir.display(),
+      depth,
+      "root_path safety scan exceeded maximum depth"
+    );
     return Err(SyncError::permanent(
-      format!("root_path safety scan exceeded maximum depth at {}", dir.display()),
+      format!("root_path safety scan exceeded maximum depth at `{rel}`"),
       profile_id,
       "prepare_repo",
     ));
   }
   let mut entries = tokio::fs::read_dir(dir).await.map_err(|error| {
+    let rel = repo_relative_display(repo_path, dir);
+    warn!(
+      profile_id = %profile_id,
+      path = %dir.display(),
+      error = %error,
+      "read Git-Sync root_path directory failed"
+    );
     SyncError::permanent(
-      format!("read root_path directory {}: {error}", dir.display()),
+      format!("failed to read root_path directory `{rel}`"),
       profile_id,
       "prepare_repo",
     )
   })?;
   while let Some(entry) = entries.next_entry().await.map_err(|error| {
+    let rel = repo_relative_display(repo_path, dir);
+    warn!(
+      profile_id = %profile_id,
+      path = %dir.display(),
+      error = %error,
+      "enumerate Git-Sync root_path directory failed"
+    );
     SyncError::permanent(
-      format!("enumerate root_path directory {}: {error}", dir.display()),
+      format!("failed to enumerate root_path directory `{rel}`"),
       profile_id,
       "prepare_repo",
     )
   })? {
+    let entry_path = entry.path();
     let ft = entry.file_type().await.map_err(|error| {
+      let rel = repo_relative_display(repo_path, &entry_path);
+      warn!(
+        profile_id = %profile_id,
+        path = %entry_path.display(),
+        error = %error,
+        "inspect Git-Sync root_path entry failed"
+      );
       SyncError::permanent(
-        format!("inspect root_path entry {}: {error}", entry.path().display()),
+        format!("failed to inspect root_path entry `{rel}`"),
         profile_id,
         "prepare_repo",
       )
     })?;
     if ft.is_symlink() {
-      let offending = entry.path();
-      warn!(profile_id = %profile_id, path = %offending.display(), "rejecting Git-Sync root_path symlink");
+      let rel = repo_relative_display(repo_path, &entry_path);
+      warn!(profile_id = %profile_id, path = %entry_path.display(), "rejecting Git-Sync root_path symlink");
       return Err(SyncError::permanent(
-        format!("symlink in root_path subtree is not allowed: {}", offending.display()),
+        format!("symlink in root_path subtree is not allowed: `{rel}`"),
         profile_id,
         "prepare_repo",
       ));
@@ -370,7 +534,13 @@ async fn check_for_symlinks_recursive(dir: &Path, depth: u32, profile_id: Uuid) 
       // Skip hidden directories (e.g. .git)
       let name = entry.file_name();
       if !name.to_str().is_some_and(|n| n.starts_with('.')) {
-        Box::pin(check_for_symlinks_recursive(&entry.path(), depth + 1, profile_id)).await?;
+        Box::pin(check_for_symlinks_recursive(
+          repo_path,
+          &entry_path,
+          depth + 1,
+          profile_id,
+        ))
+        .await?;
       }
     }
   }
@@ -452,7 +622,7 @@ mod tests {
       owner_id: Uuid::new_v4(),
       repo_url,
       branch: branch.to_string(),
-      root_path: ".".to_string(),
+      root_path: "".to_string(),
       manifest_path: myoxus_application::git_sync::export::GIT_SYNC_MANIFEST_PATH.to_string(),
       scope_revision: 0,
       force_full_projection: false,
@@ -682,8 +852,12 @@ mod tests {
     let result = check_for_symlinks(dir.path(), "", Uuid::nil()).await;
     let offending = result.expect_err("symlink must be rejected").to_string();
     assert!(
-      offending.contains(&link.display().to_string()),
-      "rejection must report the symlink path"
+      offending.contains("link.md"),
+      "rejection must report the repo-relative symlink path: {offending}"
+    );
+    assert!(
+      !offending.contains(&dir.path().display().to_string()),
+      "rejection must not leak host filesystem paths: {offending}"
     );
   }
 
@@ -701,7 +875,14 @@ mod tests {
 
     let result = check_for_symlinks(dir.path(), "docs", Uuid::nil()).await;
     let offending = result.expect_err("nested symlink must be rejected").to_string();
-    assert!(offending.contains(&link.display().to_string()));
+    assert!(
+      offending.contains("docs/sub/escape.md"),
+      "rejection must report the repo-relative nested symlink path: {offending}"
+    );
+    assert!(
+      !offending.contains(&dir.path().display().to_string()),
+      "rejection must not leak host filesystem paths: {offending}"
+    );
   }
 
   /// ROB-27: hidden directories (e.g. `.git`) are skipped — we don't need

@@ -4,7 +4,7 @@
     "noUncheckedIndexedAccess": true,
     "tsBuildInfoFile": "./dist/tsconfig.data.tsbuildinfo"
   },
-  "include": ["./src/database"],
+  "include": ["./src/database", "./src/calc-table/store.ts"],
   "references": [
     {
       "path": "../core"

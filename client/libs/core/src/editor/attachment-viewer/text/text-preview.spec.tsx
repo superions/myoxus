@@ -106,6 +106,8 @@ test("structured text formats (.csv, .json, .yaml, .yml, .xml, .html) classify a
     ["pipeline.yml", "text/yaml"],
     ["schema.xml", "application/xml"],
     ["snippet.html", "text/html; charset=utf-8"],
+    ["sneaky.html", "text/markdown"],
+    ["readme.md", "text/html"],
     ["page.htm", ""],
     ["plain.txt", "text/plain"],
   ]) {

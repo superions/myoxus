@@ -502,7 +502,7 @@ impl SqlxDocStore {
     let comparison = field_capture.as_ref().map(|capture| capture.comparison()).transpose()?;
     if named.as_ref().is_some_and(|request| request.skip_unchanged) {
       let latest: Option<(Vec<u8>, serde_json::Value, Uuid,Option<Vec<u8>>)> = sqlx::query_as(
-        "SELECT h.snapshot,v.metadata,v.id,workbook_content_hash(h.doc_id,h.workbook_revision_id) FROM document_version v JOIN doc_histories h ON h.id = v.doc_history_id
+        "SELECT h.snapshot,v.metadata,v.id,workbook_content_hash(h.doc_id,h.workbook_revision_id,h.workbook_linked_sheets) FROM document_version v JOIN doc_histories h ON h.id = v.doc_history_id
          WHERE v.doc_id = $1 ORDER BY v.created_at DESC, h.id DESC LIMIT 1",
       )
       .bind(doc_id)
@@ -577,8 +577,8 @@ impl SqlxDocStore {
       None => snapshot.clone(),
     };
     let history_id: i64 = sqlx::query_scalar(
-      "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, created_at, origin, actor_id, reference_workspace_id,workbook_revision_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $2,$7) RETURNING id",
+      "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, created_at, origin, actor_id, reference_workspace_id,workbook_revision_id,workbook_linked_sheets)
+       VALUES ($1, $2, $3, $4, $5, $6, $2,$7,(SELECT linked_sheets FROM document_workbooks WHERE doc_id=$1 AND head_revision_id=$7)) RETURNING id",
     )
     .bind(doc_id)
     .bind(workspace_id)

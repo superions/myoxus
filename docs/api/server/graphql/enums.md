@@ -2418,6 +2418,19 @@ Stable Workbench route families accepted by the preference API.
 | `LEFT` |  |
 | `RIGHT` |  |
 
+## WorkbookNumberPreset
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `DATE` |  |
+| `DOLLAR` |  |
+| `EURO` |  |
+| `GENERAL` |  |
+| `NUMBER` |  |
+| `PERCENTAGE` |  |
+| `POUND` |  |
+
 ## WorkbookResultOrigin
 
 <!-- prettier-ignore -->

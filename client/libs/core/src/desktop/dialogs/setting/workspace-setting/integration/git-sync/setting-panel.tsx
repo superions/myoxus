@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
-import { useMutation } from "@myoxus/core/components/hooks/use-mutation";
+import {
+  useMutateQueryResource,
+  useMutation,
+} from "@myoxus/core/components/hooks/use-mutation";
 import { useQuery } from "@myoxus/core/components/hooks/use-query";
 import { GitContentPendingNotice } from "@myoxus/core/components/workspace-content-operation/git-pending";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
@@ -11,8 +14,15 @@ import { WorkspaceContentOperationService } from "@myoxus/core/modules/workspace
 import { UserFriendlyError } from "@myoxus/error";
 import {
   deleteGitSyncProfileMutation,
+  getGitSyncBindingsQuery,
+  getGitSyncConflictsQuery,
+  getGitSyncFileBindingsQuery,
+  getGitSyncFileConflictsQuery,
   getGitSyncPoliciesQuery,
+  type GetGitSyncProfileDeleteImpactMutation,
+  getGitSyncProfileDeleteImpactMutation,
   getGitSyncProfileQuery,
+  getGitSyncRunsQuery,
   getGitSyncStatusQuery,
   GitSyncCronMisfirePolicy,
   GitSyncTriggerMode,
@@ -21,8 +31,14 @@ import {
 import { useI18n } from "@myoxus/i18n";
 import { GithubIcon } from "@myoxus/icons/react";
 import { useService } from "@myoxus/infra";
-import { Loading } from "@myoxus/ui-facade";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { ConfirmModal, Loading } from "@myoxus/ui-facade";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import {
   Accordion,
@@ -58,7 +74,14 @@ import {
   StatusBadge,
 } from "./run-history";
 import { ProfileTriggerEditor } from "./trigger-editor";
-import { formatDate, type GitSyncPolicies, type GitSyncProfile } from "./types";
+import {
+  authMethodLabel,
+  formatDate,
+  type GitSyncPolicies,
+  type GitSyncProfile,
+  syncDirectionLabel,
+  triggerModeLabel,
+} from "./types";
 
 const GitSyncSettingHeader = ({ action }: { action?: ReactNode }) => {
   const t = useI18n();
@@ -72,6 +95,9 @@ const GitSyncSettingHeader = ({ action }: { action?: ReactNode }) => {
   );
 };
 
+type DeleteImpact =
+  GetGitSyncProfileDeleteImpactMutation["gitSyncProfileDeleteImpact"];
+
 function DeleteProfileButton({
   profileId,
   onDeleted,
@@ -83,10 +109,60 @@ function DeleteProfileButton({
   const { trigger: deleteProfile, isMutating: deleting } = useMutation({
     mutation: deleteGitSyncProfileMutation,
   });
+  const { trigger: loadDeleteImpact, isMutating: loadingImpact } = useMutation({
+    mutation: getGitSyncProfileDeleteImpactMutation,
+  });
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [impact, setImpact] = useState<DeleteImpact | null>(null);
+  const [impactError, setImpactError] = useState<string | null>(null);
+  const impactRequestIdRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      impactRequestIdRef.current += 1;
+    };
+  }, []);
+
+  const fetchImpact = useAsyncCallback(async () => {
+    const requestId = ++impactRequestIdRef.current;
+    setImpact(null);
+    setImpactError(null);
+    try {
+      const result = await loadDeleteImpact({ profileId });
+      if (impactRequestIdRef.current !== requestId) return;
+      setImpact(result.gitSyncProfileDeleteImpact);
+    } catch (err) {
+      if (impactRequestIdRef.current !== requestId) return;
+      setImpactError(
+        UserFriendlyError.fromAny(err).message ||
+          t["com.myoxus.integration.git-sync.delete-confirm.impact-error"](),
+      );
+    }
+  }, [loadDeleteImpact, profileId, t]);
+
+  const handleOpenConfirm = useCallback(() => {
+    setConfirmOpen(true);
+    void fetchImpact();
+  }, [fetchImpact]);
+
+  const handleOpenChange = useCallback(
+    (open: boolean) => {
+      if (deleting) return;
+      setConfirmOpen(open);
+      if (!open) {
+        impactRequestIdRef.current += 1;
+        setImpact(null);
+        setImpactError(null);
+      }
+    },
+    [deleting],
+  );
 
   const handleDeleteProfile = useAsyncCallback(async () => {
+    if (!impact) return;
     try {
       await deleteProfile({ profileId });
+      setConfirmOpen(false);
       notify.success({
         title: t["com.myoxus.integration.git-sync.profile-deleted"](),
       });
@@ -96,17 +172,87 @@ function DeleteProfileButton({
         error: UserFriendlyError.fromAny(err),
       });
     }
-  }, [deleteProfile, onDeleted, profileId, t]);
+  }, [deleteProfile, impact, onDeleted, profileId, t]);
 
   return (
-    <Button
-      variant="error"
-      onClick={handleDeleteProfile}
-      disabled={deleting}
-      loading={deleting}
-    >
-      {t["com.myoxus.integration.git-sync.delete-profile"]()}
-    </Button>
+    <>
+      <Button
+        variant="error"
+        onClick={handleOpenConfirm}
+        disabled={deleting}
+        loading={deleting}
+      >
+        {t["com.myoxus.integration.git-sync.delete-profile"]()}
+      </Button>
+      <ConfirmModal
+        open={confirmOpen}
+        onOpenChange={handleOpenChange}
+        closeOnConfirm={false}
+        danger
+        title={t["com.myoxus.integration.git-sync.delete-confirm.title"]()}
+        description={t[
+          "com.myoxus.integration.git-sync.delete-confirm.description"
+        ]()}
+        confirmText={t["com.myoxus.integration.git-sync.delete-profile"]()}
+        cancelText={t["Cancel"]()}
+        confirmButtonOptions={{
+          variant: "error",
+          loading: deleting,
+          disabled: deleting || loadingImpact || !impact,
+        }}
+        cancelButtonOptions={{
+          disabled: deleting,
+        }}
+        onConfirm={handleDeleteProfile}
+      >
+        {loadingImpact ? (
+          <SettingsStatusText>
+            {t["com.myoxus.integration.git-sync.delete-confirm.loading"]()}
+          </SettingsStatusText>
+        ) : impactError ? (
+          <Stack>
+            <SettingsNotice tone="error">{impactError}</SettingsNotice>
+            <Group justify="flex-start">
+              <Button variant="secondary" onClick={() => void fetchImpact()}>
+                {t["Retry"]()}
+              </Button>
+            </Group>
+          </Stack>
+        ) : impact ? (
+          <SettingsDefinitionList data-testid="git-sync-delete-impact">
+            <SettingsDefinitionItem
+              label={t["com.myoxus.integration.git-sync.delete-confirm.runs"]()}
+            >
+              {impact.runs}
+            </SettingsDefinitionItem>
+            <SettingsDefinitionItem
+              label={t["com.myoxus.integration.git-sync.section.bindings"]()}
+            >
+              {impact.documentBindings}
+            </SettingsDefinitionItem>
+            <SettingsDefinitionItem
+              label={t["com.myoxus.integration.git-sync.bindings.files"]()}
+            >
+              {impact.fileBindings}
+            </SettingsDefinitionItem>
+            <SettingsDefinitionItem
+              label={t[
+                "com.myoxus.integration.git-sync.delete-confirm.open-conflicts"
+              ]()}
+            >
+              {impact.openConflicts}
+            </SettingsDefinitionItem>
+            <SettingsDefinitionItem
+              label={t[
+                "com.myoxus.integration.git-sync.delete-confirm.credentials"
+              ]()}
+            >
+              {impact.credentials}
+            </SettingsDefinitionItem>
+          </SettingsDefinitionList>
+        ) : null}
+      </ConfirmModal>
+    </>
   );
 }
 
@@ -183,9 +329,25 @@ const GitSyncSettingPanelContent = ({
   const { trigger: triggerSync, isMutating: syncing } = useMutation({
     mutation: triggerGitSyncMutation,
   });
+  const revalidateQuery = useMutateQueryResource();
+  const mountedRef = useRef(true);
+  const syncRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
   const [showForm, setShowForm] = useState(false);
   const [retrying, setRetrying] = useState(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (syncRefreshTimerRef.current !== null) {
+        clearTimeout(syncRefreshTimerRef.current);
+        syncRefreshTimerRef.current = null;
+      }
+    };
+  }, [workspaceId]);
 
   const profile: GitSyncProfile | null =
     profileData?.workspace?.gitSyncProfile ?? null;
@@ -247,21 +409,40 @@ const GitSyncSettingPanelContent = ({
     </Stack>
   ));
 
+  const revalidateRuntimePanels = useCallback(() => {
+    const onlyWorkspace = (vars: { workspaceId?: string } | undefined) =>
+      vars?.workspaceId === workspaceId;
+    return Promise.all([
+      mutateStatus(),
+      revalidateQuery(getGitSyncRunsQuery, onlyWorkspace),
+      revalidateQuery(getGitSyncConflictsQuery, onlyWorkspace),
+      revalidateQuery(getGitSyncFileConflictsQuery, onlyWorkspace),
+      revalidateQuery(getGitSyncBindingsQuery, onlyWorkspace),
+      revalidateQuery(getGitSyncFileBindingsQuery, onlyWorkspace),
+    ]);
+  }, [mutateStatus, revalidateQuery, workspaceId]);
+
   const handleTriggerSync = useAsyncCallback(async () => {
     try {
       await triggerSync({ workspaceId });
+      if (!mountedRef.current) return;
       notify.success({
         title: t["com.myoxus.integration.git-sync.sync-triggered"](),
       });
-      setTimeout(() => {
-        void mutateStatus();
+      if (syncRefreshTimerRef.current !== null) {
+        clearTimeout(syncRefreshTimerRef.current);
+      }
+      syncRefreshTimerRef.current = setTimeout(() => {
+        syncRefreshTimerRef.current = null;
+        if (!mountedRef.current) return;
+        void revalidateRuntimePanels();
       }, 2000);
     } catch (err) {
       notify.error({
         error: UserFriendlyError.fromAny(err),
       });
     }
-  }, [triggerSync, workspaceId, mutateStatus, t]);
+  }, [triggerSync, workspaceId, revalidateRuntimePanels, t]);
 
   const handleProfileCreated = useCallback(() => {
     setShowForm(false);
@@ -383,7 +564,7 @@ const GitSyncSettingPanelContent = ({
           <SettingsDefinitionItem
             label={t["com.myoxus.integration.git-sync.field.direction"]()}
           >
-            {profile?.syncDirection}
+            {profile ? syncDirectionLabel(t, profile.syncDirection) : null}
           </SettingsDefinitionItem>
           <SettingsDefinitionItem
             label={t["com.myoxus.integration.git-sync.field.root-path"]()}
@@ -401,10 +582,11 @@ const GitSyncSettingPanelContent = ({
             label={t["com.myoxus.integration.git-sync.field.trigger"]()}
           >
             {profile?.triggerMode === GitSyncTriggerMode.Cron ? (
-              profile.triggerMode
+              triggerModeLabel(t, profile.triggerMode)
             ) : profile ? (
               <ProfileTriggerEditor
                 profile={profile}
+                policies={policies}
                 onSaved={handleProfileUpdated}
               />
             ) : null}
@@ -467,7 +649,7 @@ const GitSyncSettingPanelContent = ({
           <SettingsDefinitionItem
             label={t["com.myoxus.integration.git-sync.field.auth-method"]()}
           >
-            {profile?.authMethod}
+            {profile ? authMethodLabel(t, profile.authMethod) : null}
           </SettingsDefinitionItem>
         </SettingsDefinitionList>
         {profile?.credentialInherited ? (

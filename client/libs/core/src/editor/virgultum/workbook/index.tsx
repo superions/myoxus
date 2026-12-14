@@ -59,12 +59,32 @@ export function WorkbookView({
   target?: Parameters<WorkbookSession["open"]>[0];
 } & WorkbookObserver) {
   const [generation, reload] = useState(0);
+  const session = useWorkbookSession(host, generation, target);
+  return session ? (
+    <Reader
+      onInfo={onInfo}
+      guard={guard}
+      session={session}
+      retry={() => reload((n) => n + 1)}
+    />
+  ) : (
+    <Progress />
+  );
+}
+
+/** Each mounted surface owns its own selection and request lifetime. */
+export function useWorkbookSession(
+  host: WorkbookHost | null,
+  generation = 0,
+  target?: Parameters<WorkbookSession["open"]>[0],
+) {
   const [mount, setMount] = useState<{
     host: WorkbookHost;
     generation: number;
     session: WorkbookSession;
   }>();
   useEffect(() => {
+    if (!host) return;
     const container = new Container();
     workbookExtension(host).setup(container);
     const session = container.provider().get(WorkbookSession);
@@ -72,16 +92,9 @@ export function WorkbookView({
     void session.open(target);
     return () => session.dispose();
   }, [host, generation, target]);
-  return mount?.host === host && mount.generation === generation ? (
-    <Reader
-      onInfo={onInfo}
-      guard={guard}
-      session={mount.session}
-      retry={() => reload((n) => n + 1)}
-    />
-  ) : (
-    <Progress />
-  );
+  return mount?.host === host && mount.generation === generation
+    ? mount.session
+    : undefined;
 }
 function Progress() {
   const t = useI18n();

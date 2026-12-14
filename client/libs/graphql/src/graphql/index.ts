@@ -36,6 +36,7 @@ const _f_AssistantStepFragment = `fragment AssistantStepFragment on AssistantSte
 const _f_AssistantValueBindingFragment = `fragment AssistantValueBindingFragment on AssistantValueBinding { kind input context component result localizedText { ...AssistantLocalizedTextFragment } }`;
 const _f_AssistantValueFragment = `fragment AssistantValueFragment on AssistantValue { kind text boolean choice choices date { start end } dateTime { start end allDay timeZone } memberIds databaseId rowId rowTemplateId documentId taskReferences { databaseId rowId } folder { ...AssistantFolderDestinationFragment } rowSelection { rowId expectedEditRevision cellRevisions { fieldId expectedEditRevision } } }`;
 const _f_AssistantVisibilityFragment = `fragment AssistantVisibilityFragment on AssistantVisibility { kind input value { ...AssistantValueFragment } }`;
+const _f_CalcRangeFields = `fragment CalcRangeFields on WorkbookCalcRange { sheetId row column rows columns name scope tableId }`;
 const _f_CalendarRecurrenceFields = `fragment CalendarRecurrenceFields on CalendarRecurrence { id revision zone lifecycle endsBefore pausedAt readOnly unsupportedReason sourceRrule rule { ...RecurrenceRuleFields } }`;
 const _f_ContextDocumentsFragment = `fragment ContextDocumentsFragment on ContextDocuments { requestId status reasonCode folderId placementComplete run { ...WorkspaceAutomationRun } canRetry canStop acceptedPlan { ...PreparedContextDocumentsFragment } acceptedDescriptor { ...AssistantPackageFragment } currentReview { ...PreparedContextDocumentsFragment } documents { componentId reservedDocumentId externalId created placed } assistance { mode source userDefaultExplicit interactiveMode } }`;
 const _f_CopilotChatHistory = `fragment CopilotChatHistory on CopilotHistories { sessionId workspaceId docId parentSessionId promptName model optionalModels action pinned title tokens messages { id role content params attachments generatedFiles { id fileName mimeType sizeBytes format downloadUrl } streamObjects { type textDelta toolCallId toolName args result } createdAt } createdAt updatedAt }`;
@@ -4306,6 +4307,16 @@ export const createGitSyncProfileMutation: GraphQLQuery<
   query: `mutation createGitSyncProfile($workspaceId: String!, $input: GitSyncProfileInput!) { createGitSyncProfile(workspaceId: $workspaceId, input: $input) { id repoUrl branch officeSyncMode standaloneFileMode effectiveOfficeSyncMode effectiveStandaloneFileMode } }`,
 };
 
+export const getGitSyncProfileDeleteImpactMutation: GraphQLQuery<
+  Ops.GetGitSyncProfileDeleteImpactMutation,
+  Ops.GetGitSyncProfileDeleteImpactMutationVariables
+> = {
+  id: "getGitSyncProfileDeleteImpactMutation",
+  op: "getGitSyncProfileDeleteImpact",
+  kind: "mutation",
+  query: `mutation getGitSyncProfileDeleteImpact($profileId: String!) { gitSyncProfileDeleteImpact(profileId: $profileId) { profileId runs documentBindings fileBindings openConflicts credentials } }`,
+};
+
 export const deleteGitSyncProfileMutation: GraphQLQuery<
   Ops.DeleteGitSyncProfileMutation,
   Ops.DeleteGitSyncProfileMutationVariables
@@ -4436,6 +4447,16 @@ export const getGitSyncStatusQuery: GraphQLQuery<
   query: `query getGitSyncStatus($workspaceId: String!) { workspace(id: $workspaceId) { pendingGitContentOperations { ...WorkspaceContentOperationProjection } gitSyncStatus { profile { id repoUrl branch syncDirection triggerMode cronExpression cronTimezone cronMisfirePolicy cronNextScheduledAt cronPendingMisfireScheduledFor enabled officeSyncMode standaloneFileMode effectiveOfficeSyncMode effectiveStandaloneFileMode } lastRun { id direction triggerSource scheduledFor status startedAt finishedAt jobId commitBefore commitAfter observedRemoteOid reconciliationRequired reconciliationReason docsCreated docsUpdated docsDeleted conflictsFound filesPulled filesPushed filesDeleted filesDenied filesWarned foldersSynced fileDiagnostics { repoPath kind detectedMime message } errorMessage errorClass } openConflicts totalBindings openDocConflicts openFileConflicts totalDocBindings totalFileBindings partialSessionId partialStatus partialHasMore partialTotalItems partialProcessedItems partialFailedItems } } }
 ${_f_WorkspaceContentOperationProjection}
 ${_f_WorkspaceContentGitSyncProjection}`,
+};
+
+export const getGitSyncStorageUsageQuery: GraphQLQuery<
+  Ops.GetGitSyncStorageUsageQuery,
+  Ops.GetGitSyncStorageUsageQueryVariables
+> = {
+  id: "getGitSyncStorageUsageQuery",
+  op: "getGitSyncStorageUsage",
+  kind: "query",
+  query: `query getGitSyncStorageUsage { gitSyncStorageUsage { totalBytes repoCount freeBytes capacityBytes limitBytes usagePercent } }`,
 };
 
 export const testGitConnectionMutation: GraphQLQuery<
@@ -5975,7 +5996,8 @@ export const getWorkbookQuery: GraphQLQuery<
   id: "getWorkbookQuery",
   op: "getWorkbook",
   kind: "query",
-  query: `query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String, $locale: String!) { workspace(id: $workspaceId) { doc(docId: $docId) { workbook(historyId: $historyId) { headId revisionId signed structureProtected uses1904Dates calculation actions unsupportedFeatures language(locale: $locale) { separator functions { canonical name arguments } } sheets { id name visibility active rowCount columnCount defaultRowHeight defaultColumnWidth frozenRows frozenColumns gridlines protected resizeRows resizeColumns objectCount findings { kind count address } } } } } }`,
+  query: `query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String, $locale: String!, $calcTable: CalcLinkInput) { workspace(id: $workspaceId) { doc(docId: $docId) { workbook(historyId: $historyId, calcTable: $calcTable) { calcTable { title selection { ...CalcRangeFields } } headId revisionId signed structureProtected uses1904Dates calculation actions unsupportedFeatures language(locale: $locale) { separator functions { canonical name arguments } } sheets { id name visibility active rowCount columnCount defaultRowHeight defaultColumnWidth frozenRows frozenColumns gridlines protected formatCells resizeRows resizeColumns objectCount findings { kind count address } } } } } }
+${_f_CalcRangeFields}`,
 };
 
 export const getWorkbookRangeQuery: GraphQLQuery<
@@ -5985,7 +6007,7 @@ export const getWorkbookRangeQuery: GraphQLQuery<
   id: "getWorkbookRangeQuery",
   op: "getWorkbookRange",
   kind: "query",
-  query: `query getWorkbookRange($workspaceId: String!, $docId: String!, $position: WorkbookPositionInput!, $rows: Int!, $columns: Int!) { workspace(id: $workspaceId) { doc(docId: $docId) { workbookRange(position: $position, rows: $rows, columns: $columns) { revisionId sheetId rows { index offset size } columns { index offset size } cells { ...WorkbookCellFields } styles { id font fontSize foreground background bold italic underline strike wrap horizontal vertical format borders { edge width color pattern } } merges { row column rows columns } objects { kind row column dx dy width height } } } } }
+  query: `query getWorkbookRange($workspaceId: String!, $docId: String!, $position: WorkbookPositionInput!, $rows: Int!, $columns: Int!) { workspace(id: $workspaceId) { doc(docId: $docId) { workbookRange(position: $position, rows: $rows, columns: $columns) { revisionId sheetId rows { index offset size } columns { index offset size } cells { ...WorkbookCellFields } styles { id font fontSize foreground background bold italic underline strike wrap horizontal vertical format preset borders { edge width color pattern } } merges { row column rows columns } objects { kind row column dx dy width height } } } } }
 ${_f_WorkbookCellFields}`,
 };
 
@@ -6039,6 +6061,37 @@ export const createWorkbookMutation: GraphQLQuery<
   op: "createWorkbook",
   kind: "mutation",
   query: `mutation createWorkbook($input: CreateWorkbookInput!) { createWorkbook(input: $input) }`,
+};
+
+export const getWorkbookChoicesQuery: GraphQLQuery<
+  Ops.GetWorkbookChoicesQuery,
+  Ops.GetWorkbookChoicesQueryVariables
+> = {
+  id: "getWorkbookChoicesQuery",
+  op: "getWorkbookChoices",
+  kind: "query",
+  query: `query getWorkbookChoices($workspaceId: String!) { workspace(id: $workspaceId) { workbooks { id title } } }`,
+};
+
+export const getWorkbookCalcRangesQuery: GraphQLQuery<
+  Ops.GetWorkbookCalcRangesQuery,
+  Ops.GetWorkbookCalcRangesQueryVariables
+> = {
+  id: "getWorkbookCalcRangesQuery",
+  op: "getWorkbookCalcRanges",
+  kind: "query",
+  query: `query getWorkbookCalcRanges($workspaceId: String!, $docId: String!, $revisionId: String!) { workspace(id: $workspaceId) { doc(docId: $docId) { workbookCalcRanges(revisionId: $revisionId) { ...CalcRangeFields } } } }
+${_f_CalcRangeFields}`,
+};
+
+export const bindCalcRangeMutation: GraphQLQuery<
+  Ops.BindCalcRangeMutation,
+  Ops.BindCalcRangeMutationVariables
+> = {
+  id: "bindCalcRangeMutation",
+  op: "bindCalcRange",
+  kind: "mutation",
+  query: `mutation bindCalcRange($input: BindCalcRangeInput!) { bindCalcRange(input: $input) }`,
 };
 
 export const createWorkspaceMutation: GraphQLQuery<

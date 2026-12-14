@@ -1899,6 +1899,13 @@ fn git_sync_file_handling_policy_defaults_and_mime_allowlist_expansion() {
     "audio/mp4",
     "audio/flac",
     "audio/webm",
+    "audio/aac",
+    "audio/opus",
+    "image/gif",
+    "video/mp4",
+    "video/webm",
+    "video/quicktime",
+    "video/ogg",
   ] {
     assert!(
       cfg.git_sync.mime_allowlist_admin.iter().any(|item| item == required),

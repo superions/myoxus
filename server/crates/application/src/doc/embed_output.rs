@@ -66,6 +66,47 @@ impl PreparedEmbedOutput {
   }
 }
 
+/// Bind reads and writes to one persisted Page revision. Never trust a
+/// client-provided source key, block position or rectangle in isolation.
+pub(crate) async fn calc_source(
+  doc: &DocService,
+  permission: &PermissionService,
+  page: &DocResource,
+  link: &crate::xlsx::CalcLink,
+) -> AuthResult<(DocResource, i64)> {
+  permission.assert(page, DocAction::Read).await?;
+  let key = DocumentKey::parse(&link.workbook_id).map_err(|_| unavailable())?;
+  let expected = link.clone();
+  let state = doc
+    .load
+    .load_and_project_bounded(
+      page.workspace_id,
+      page.doc_id,
+      super::DEFAULT_DOCUMENT_EXPORT_MAX_BYTES,
+      move |d| {
+        yjs::document_embed::calc_tables(d)
+          .into_iter()
+          .any(|(id, key, anchor)| {
+            id == expected.block_id && key == expected.workbook_id && anchor == expected.anchor_id
+          })
+      },
+    )
+    .await?;
+  if !state.projected {
+    return Err(unavailable());
+  }
+  let id = doc
+    .resolve_document_key(page.workspace_id, DocSpaceKind::Workspace, &key)
+    .await?
+    .ok_or_else(unavailable)?;
+  if id == page.doc_id {
+    return Err(unavailable());
+  }
+  let source = DocResource { doc_id: id, ..*page };
+  permission.assert(&source, DocAction::Read).await?;
+  Ok((source, state.revision))
+}
+
 fn unavailable() -> AuthError {
   AuthError::InvalidInput("selected document output unavailable".into())
 }

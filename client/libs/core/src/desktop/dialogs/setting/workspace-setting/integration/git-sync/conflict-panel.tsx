@@ -34,11 +34,21 @@ import {
   SurfaceListItem,
 } from "../../../primitives";
 import {
+  conflictTypeLabel,
   type GitSyncConflict,
   type GitSyncFileConflict,
   resolutionLabel,
   sourceFormatLabel,
 } from "./types";
+
+const CONTENT_PREVIEW_LIMIT = 240;
+
+function formatContentPreview(content: string, expanded: boolean): string {
+  if (expanded || content.length <= CONTENT_PREVIEW_LIMIT) {
+    return content;
+  }
+  return `${content.slice(0, CONTENT_PREVIEW_LIMIT)}…`;
+}
 
 /**
  * Unified document, structural, and binary file conflict panel.
@@ -92,6 +102,7 @@ export function ConflictPanel({
   const [manualMergeById, setManualMergeById] = useState<
     Record<string, string>
   >({});
+  const [expandedById, setExpandedById] = useState<Record<string, boolean>>({});
 
   const docConflicts: readonly GitSyncConflict[] =
     docData?.workspace?.gitSyncConflicts ?? [];
@@ -162,33 +173,21 @@ export function ConflictPanel({
     [mutateFileConflicts, onResolved, resolveFileConflict, t],
   );
 
-  const queryError = docError ?? fileError;
-  if (queryError) {
-    return (
-      <Stack>
-        <SettingsNotice tone="error">
-          {t["com.myoxus.error.unexpected-error.title"]()}
-        </SettingsNotice>
-        <Group justify="flex-start">
-          <Button
-            variant="secondary"
-            onClick={() => {
-              void mutateDocConflicts();
-              void mutateFileConflicts();
-            }}
-          >
-            {t["Retry"]()}
-          </Button>
-        </Group>
-      </Stack>
-    );
-  }
+  const docLoading = loadingDoc && !docData && !docError;
+  const fileLoading = loadingFile && !fileData && !fileError;
 
-  if ((loadingDoc && !docData) || (loadingFile && !fileData)) {
+  if (docLoading && fileLoading) {
     return <Loading />;
   }
 
-  if (docConflicts.length === 0 && fileConflicts.length === 0) {
+  if (
+    !docError &&
+    !fileError &&
+    !docLoading &&
+    !fileLoading &&
+    docConflicts.length === 0 &&
+    fileConflicts.length === 0
+  ) {
     return (
       <SettingsControlEmpty>
         {t["com.myoxus.integration.git-sync.no-conflicts"]()}
@@ -198,7 +197,28 @@ export function ConflictPanel({
 
   return (
     <Stack>
-      {docConflicts.length > 0 ? (
+      {docError ? (
+        <Stack data-testid="git-sync-doc-conflicts-error">
+          <SettingsStatusText>
+            {t[
+              "com.myoxus.integration.git-sync.conflict.doc-conflicts-title"
+            ]()}
+          </SettingsStatusText>
+          <SettingsNotice tone="error">
+            {t["com.myoxus.error.unexpected-error.title"]()}
+          </SettingsNotice>
+          <Group justify="flex-start">
+            <Button
+              variant="secondary"
+              onClick={() => void mutateDocConflicts()}
+            >
+              {t["Retry"]()}
+            </Button>
+          </Group>
+        </Stack>
+      ) : docLoading ? (
+        <Loading />
+      ) : docConflicts.length > 0 ? (
         <SurfaceList
           label={t[
             "com.myoxus.integration.git-sync.conflict.doc-conflicts-title"
@@ -222,6 +242,10 @@ export function ConflictPanel({
             const hasContentSnippets = Boolean(
               conflict.myoxusContent || conflict.gitContent,
             );
+            const isExpanded = Boolean(expandedById[conflict.id]);
+            const hasLongContent =
+              (conflict.myoxusContent?.length ?? 0) > CONTENT_PREVIEW_LIMIT ||
+              (conflict.gitContent?.length ?? 0) > CONTENT_PREVIEW_LIMIT;
             return (
               <SurfaceListItem
                 key={conflict.id}
@@ -236,7 +260,9 @@ export function ConflictPanel({
                         <Badge tone="neutral">
                           {sourceFormatLabel(t, conflict.sourceFormat)}
                         </Badge>
-                        <Badge tone="warning">{conflict.conflictType}</Badge>
+                        <Badge tone="warning">
+                          {conflictTypeLabel(t, conflict.conflictType)}
+                        </Badge>
                       </Group>
                     </Stack>
                   </Group>
@@ -279,7 +305,10 @@ export function ConflictPanel({
                           ]()}
                           mono
                         >
-                          {conflict.myoxusContent.slice(0, 240)}
+                          {formatContentPreview(
+                            conflict.myoxusContent,
+                            isExpanded,
+                          )}
                         </SettingsDefinitionItem>
                       ) : null}
                       {conflict.gitContent ? (
@@ -289,10 +318,71 @@ export function ConflictPanel({
                           ]()}
                           mono
                         >
-                          {conflict.gitContent.slice(0, 240)}
+                          {formatContentPreview(
+                            conflict.gitContent,
+                            isExpanded,
+                          )}
                         </SettingsDefinitionItem>
                       ) : null}
                     </SettingsDefinitionList>
+                  ) : null}
+                  {hasLongContent || (canManualMerge && hasContentSnippets) ? (
+                    <Group gap="xs" wrap="wrap">
+                      {hasLongContent ? (
+                        <Button
+                          variant="secondary"
+                          data-testid={`git-sync-conflict-toggle-content-${conflict.id}`}
+                          onClick={() =>
+                            setExpandedById((previous) => ({
+                              ...previous,
+                              [conflict.id]: !previous[conflict.id],
+                            }))
+                          }
+                        >
+                          {isExpanded
+                            ? t[
+                                "com.myoxus.integration.git-sync.conflict.hide-full-content"
+                              ]()
+                            : t[
+                                "com.myoxus.integration.git-sync.conflict.show-full-content"
+                              ]()}
+                        </Button>
+                      ) : null}
+                      {canManualMerge && conflict.myoxusContent ? (
+                        <Button
+                          variant="secondary"
+                          disabled={busy}
+                          data-testid={`git-sync-conflict-copy-myoxus-${conflict.id}`}
+                          onClick={() =>
+                            setManualMergeById((previous) => ({
+                              ...previous,
+                              [conflict.id]: conflict.myoxusContent ?? "",
+                            }))
+                          }
+                        >
+                          {t[
+                            "com.myoxus.integration.git-sync.conflict.copy-myoxus-to-merge"
+                          ]()}
+                        </Button>
+                      ) : null}
+                      {canManualMerge && conflict.gitContent ? (
+                        <Button
+                          variant="secondary"
+                          disabled={busy}
+                          data-testid={`git-sync-conflict-copy-git-${conflict.id}`}
+                          onClick={() =>
+                            setManualMergeById((previous) => ({
+                              ...previous,
+                              [conflict.id]: conflict.gitContent ?? "",
+                            }))
+                          }
+                        >
+                          {t[
+                            "com.myoxus.integration.git-sync.conflict.copy-git-to-merge"
+                          ]()}
+                        </Button>
+                      ) : null}
+                    </Group>
                   ) : null}
                   {canManualMerge ? (
                     <MyoxusTextarea
@@ -341,7 +431,28 @@ export function ConflictPanel({
         </SurfaceList>
       ) : null}
 
-      {fileConflicts.length > 0 ? (
+      {fileError ? (
+        <Stack data-testid="git-sync-file-conflicts-error">
+          <SettingsStatusText>
+            {t[
+              "com.myoxus.integration.git-sync.conflict.file-conflicts-title"
+            ]()}
+          </SettingsStatusText>
+          <SettingsNotice tone="error">
+            {t["com.myoxus.error.unexpected-error.title"]()}
+          </SettingsNotice>
+          <Group justify="flex-start">
+            <Button
+              variant="secondary"
+              onClick={() => void mutateFileConflicts()}
+            >
+              {t["Retry"]()}
+            </Button>
+          </Group>
+        </Stack>
+      ) : fileLoading ? (
+        <Loading />
+      ) : fileConflicts.length > 0 ? (
         <Stack>
           <SettingsStatusText>
             {t[
@@ -365,7 +476,9 @@ export function ConflictPanel({
                   <Stack>
                     <Group gap="xs" align="center">
                       <MonoText>{conflict.repoPath}</MonoText>
-                      <Badge tone="warning">{conflict.conflictType}</Badge>
+                      <Badge tone="warning">
+                        {conflictTypeLabel(t, conflict.conflictType)}
+                      </Badge>
                     </Group>
                     <SettingsListItemMeta>
                       {t[

@@ -56,6 +56,7 @@ export type PageSlashHostCallbacks = {
   readonly openBuildingBlockPicker: () => void;
   readonly insertNamedBuildingBlock: (slug: string) => void;
   readonly openTaskCardCreate: () => void;
+  readonly openCalcTable?: () => void;
   readonly openEmbedExistingDatabase: () => void;
   readonly createServerTable: () => void;
   readonly createServerProject: () => void;
@@ -253,7 +254,7 @@ export function resolveInsertParent(
   return null;
 }
 
-function insertSiblingBlock(
+export function insertSiblingBlock(
   store: Store,
   model: BlockModel,
   flavour: string,
@@ -1341,6 +1342,25 @@ export function buildPageSlashItems(
       },
     },
   );
+
+  if (
+    host.openCalcTable &&
+    !store.readonly &&
+    hasFlavour("myoxus:calc-table") &&
+    resolveInsertParent(store, model, "myoxus:calc-table")
+  ) {
+    items.push({
+      id: "calc-table",
+      label: t["com.myoxus.calc-table.title"](),
+      description: t["com.myoxus.calc-table.description"](),
+      icon: "FileIconXlsxIcon",
+      group: contentGroup,
+      groupOrder: 5,
+      itemOrder: 8,
+      aliases: ["excel", "xlsx", "workbook", "arbeitsmappe"],
+      runAsync: host.openCalcTable,
+    });
+  }
 
   // ── Database ────────────────────────────────────────────────────────────
   if (host.canUseServerDatabase && hasFlavour("myoxus:database")) {

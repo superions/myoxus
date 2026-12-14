@@ -472,7 +472,7 @@ impl DocHistoryStore for SqlxDocStore {
     .map_err(Self::map_db_err)?
     .ok_or_else(|| AuthError::NotFound("document".into()))?;
     let (snapshot, workbook_hash): (Vec<u8>, Option<Vec<u8>>) = sqlx::query_as(
-      "SELECT snapshot,workbook_content_hash(doc_id,workbook_revision_id) FROM doc_histories
+      "SELECT snapshot,workbook_content_hash(doc_id,workbook_revision_id,workbook_linked_sheets) FROM doc_histories
        WHERE id = $1 AND workspace_id = $2 AND doc_id = $3 FOR UPDATE",
     )
     .bind(request.history_id)

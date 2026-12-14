@@ -3,16 +3,20 @@
 
 import {
   GitSyncAuthMethod,
+  GitSyncConflictKind,
   GitSyncCronMisfirePolicy,
   GitSyncDirection,
   GitSyncFileDiagnosticKind,
   GitSyncOfficeSyncMode,
   GitSyncRunSource,
+  GitSyncRunStatus,
   GitSyncSourceFormat,
   GitSyncStandaloneFileMode,
   GitSyncTriggerMode,
 } from "@myoxus/graphql";
+import type { useI18n } from "@myoxus/i18n";
 
+/** Sentinel select option representing server-default inheritance. */
 export const INHERIT_MODE_VALUE = "inherit";
 
 export const GIT_SYNC_TRIGGER_LABELS = {
@@ -104,6 +108,9 @@ export const GIT_SYNC_DIAGNOSTIC_KIND_LABELS = {
     "com.myoxus.integration.git-sync.diagnostic.ambiguous-folder",
 } as const;
 
+/**
+ * Maps a per-file diagnostic kind to its semantic badge/notice tone.
+ */
 export function diagnosticTone(
   kind: GitSyncFileDiagnosticKind,
 ): "error" | "warning" {
@@ -119,6 +126,9 @@ export function diagnosticTone(
   }
 }
 
+/**
+ * Formats a non-negative byte size into human-readable B / KB / MB text.
+ */
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return "--";
   if (bytes < 1024) return `${bytes} B`;
@@ -126,10 +136,157 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/**
+ * Type guard checking whether a raw string matches a known `GitSyncTriggerMode`.
+ */
 export function isGitSyncTriggerMode(
   value: string,
 ): value is GitSyncTriggerMode {
   return Object.values(GitSyncTriggerMode).some(
     (candidate) => candidate === value,
   );
+}
+
+/**
+ * Fallback humanizer used only for unrecognized enum/server tokens.
+ */
+function formatFallbackLabel(value: string): string {
+  return value
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (character) => character.toUpperCase());
+}
+
+/**
+ * Returns the localized label for a Git Sync run lifecycle status.
+ */
+export function runStatusLabel(
+  i18n: ReturnType<typeof useI18n>,
+  status: GitSyncRunStatus | string,
+): string {
+  switch (status.toLowerCase()) {
+    case "pending":
+      return i18n.t("com.myoxus.integration.git-sync.run-status.pending");
+    case "running":
+    case "in_progress":
+      return i18n.t("com.myoxus.integration.git-sync.run-status.running");
+    case "completed":
+    case "success":
+    case "ok":
+      return i18n.t("com.myoxus.integration.git-sync.run-status.completed");
+    case "failed":
+    case "error":
+      return i18n.t("com.myoxus.integration.git-sync.run-status.failed");
+    case "cancelled":
+      return i18n.t("com.myoxus.integration.git-sync.run-status.cancelled");
+    default:
+      return formatFallbackLabel(status);
+  }
+}
+
+/**
+ * Returns the localized label for a document or file conflict kind.
+ */
+export function conflictTypeLabel(
+  i18n: ReturnType<typeof useI18n>,
+  conflictType: GitSyncConflictKind | string,
+): string {
+  switch (conflictType) {
+    case GitSyncConflictKind.BothModified:
+    case "both_modified":
+      return i18n.t(
+        "com.myoxus.integration.git-sync.conflict-type.both-modified",
+      );
+    case GitSyncConflictKind.DeleteVsModify:
+    case "delete_vs_modify":
+      return i18n.t(
+        "com.myoxus.integration.git-sync.conflict-type.delete-vs-modify",
+      );
+    case GitSyncConflictKind.ModifyVsDelete:
+    case "modify_vs_delete":
+      return i18n.t(
+        "com.myoxus.integration.git-sync.conflict-type.modify-vs-delete",
+      );
+    case GitSyncConflictKind.RenameVsRename:
+    case "rename_vs_rename":
+      return i18n.t(
+        "com.myoxus.integration.git-sync.conflict-type.rename-vs-rename",
+      );
+    case GitSyncConflictKind.RenameVsModify:
+    case "rename_vs_modify":
+      return i18n.t(
+        "com.myoxus.integration.git-sync.conflict-type.rename-vs-modify",
+      );
+    default:
+      return formatFallbackLabel(conflictType);
+  }
+}
+
+/**
+ * Returns the localized label for a partial sync session lifecycle status.
+ */
+export function partialStatusLabel(
+  i18n: ReturnType<typeof useI18n>,
+  status: string,
+): string {
+  switch (status.toLowerCase()) {
+    case "open":
+      return i18n.t("admin.git-sync.activity.partial-status.open");
+    case "completed":
+      return i18n.t("admin.git-sync.activity.partial-status.completed");
+    case "completedwithfailures":
+    case "completed_with_failures":
+      return i18n.t(
+        "admin.git-sync.activity.partial-status.completed-with-failures",
+      );
+    case "cancelled":
+      return i18n.t("admin.git-sync.activity.partial-status.cancelled");
+    default:
+      return formatFallbackLabel(status);
+  }
+}
+
+/**
+ * Returns the localized label for a failed run error classification token.
+ */
+export function errorClassLabel(
+  i18n: ReturnType<typeof useI18n>,
+  errorClass: string,
+): string {
+  switch (errorClass.toLowerCase()) {
+    case "gitauth":
+    case "git_auth":
+      return i18n.t("admin.git-sync.activity.error-class.git-auth");
+    case "gitnetwork":
+    case "git_network":
+      return i18n.t("admin.git-sync.activity.error-class.git-network");
+    case "gitconflict":
+    case "git_conflict":
+      return i18n.t("admin.git-sync.activity.error-class.git-conflict");
+    case "importerror":
+    case "import_error":
+      return i18n.t("admin.git-sync.activity.error-class.import-error");
+    case "exporterror":
+    case "export_error":
+      return i18n.t("admin.git-sync.activity.error-class.export-error");
+    case "internalerror":
+    case "internal_error":
+      return i18n.t("admin.git-sync.activity.error-class.internal-error");
+    default:
+      return formatFallbackLabel(errorClass);
+  }
+}
+
+/**
+ * Returns the localized label for a trigger mode string, falling back cleanly
+ * when an unrecognized value is returned by an older or newer server.
+ */
+export function triggerModeLabel(
+  i18n: ReturnType<typeof useI18n>,
+  mode: string,
+): string {
+  if (isGitSyncTriggerMode(mode)) {
+    return i18n.t(GIT_SYNC_TRIGGER_LABELS[mode]);
+  }
+  return formatFallbackLabel(mode);
 }

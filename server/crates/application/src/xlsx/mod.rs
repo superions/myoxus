@@ -3,9 +3,11 @@
 //! Headless XLSX package handling. Only the adapter works with GridCraft models.
 mod adapter;
 pub use adapter::{Function, Language};
+mod calc_table;
+pub use calc_table::{CalcBinding, CalcLink, CalcRange, CalcTable, InlineScope};
 mod command;
 mod mutation;
-pub use command::{Block, CellCommand, CellInput, WorkbookEdit};
+pub use command::{Block, CellCommand, CellInput, NumberPreset, StyleChange, WorkbookEdit};
 pub use mutation::{
   Publication, SheetCommand, StructureCommand, StructureImpact, VerifiedRevision, WorkbookCommit, WorkbookMutation,
   WorkbookOperation, WorkbookOutcome, WorkbookRequest, WorkbookWrite,

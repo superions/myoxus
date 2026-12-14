@@ -1612,3 +1612,759 @@ async fn create_blob_upload_does_not_enforce_mime_policy() {
   cleanup(&pool, ws_id, admin_id).await;
   helpers::cleanup_users(&pool, &[admin_id]).await;
 }
+
+// ─── Test 10 (GSH-06): Real Git2Adapter + bare remote conflict resolution ───
+
+struct RecordingRedisPort {
+  inner: Arc<dyn myoxus_application::ports::RedisPort>,
+  acquired_keys: Arc<Mutex<Vec<String>>>,
+  released_keys: Arc<Mutex<Vec<String>>>,
+}
+
+#[async_trait]
+impl myoxus_application::ports::RedisPort for RecordingRedisPort {
+  async fn get_string(&self, key: &str) -> PortResult<Option<String>> {
+    self.inner.get_string(key).await
+  }
+
+  async fn set_string(&self, key: &str, value: &str, ttl_seconds: Option<u64>) -> PortResult<()> {
+    self.inner.set_string(key, value, ttl_seconds).await
+  }
+
+  async fn delete_key(&self, key: &str) -> PortResult<()> {
+    self.inner.delete_key(key).await
+  }
+
+  async fn setnx_string(&self, key: &str, value: &str, ttl_seconds: Option<u64>) -> PortResult<bool> {
+    let ok = self.inner.setnx_string(key, value, ttl_seconds).await?;
+    if ok {
+      self.acquired_keys.lock().expect("lock log").push(key.to_string());
+    }
+    Ok(ok)
+  }
+
+  async fn compare_and_set(
+    &self,
+    key: &str,
+    expected_value: Option<&str>,
+    value: &str,
+    ttl_seconds: u64,
+  ) -> PortResult<bool> {
+    self
+      .inner
+      .compare_and_set(key, expected_value, value, ttl_seconds)
+      .await
+  }
+
+  async fn compare_and_delete(&self, key: &str, expected_value: &str) -> PortResult<bool> {
+    let ok = self.inner.compare_and_delete(key, expected_value).await?;
+    if ok {
+      self.released_keys.lock().expect("release log").push(key.to_string());
+    }
+    Ok(ok)
+  }
+
+  async fn compare_and_refresh(&self, key: &str, expected_value: &str, ttl_seconds: u64) -> PortResult<bool> {
+    self.inner.compare_and_refresh(key, expected_value, ttl_seconds).await
+  }
+
+  async fn has_key(&self, key: &str) -> PortResult<bool> {
+    self.inner.has_key(key).await
+  }
+
+  async fn ttl_seconds(&self, key: &str) -> PortResult<Option<u64>> {
+    self.inner.ttl_seconds(key).await
+  }
+
+  async fn expire_key(&self, key: &str, ttl_seconds: u64) -> PortResult<bool> {
+    self.inner.expire_key(key, ttl_seconds).await
+  }
+
+  async fn increase(&self, key: &str, count: i64) -> PortResult<i64> {
+    self.inner.increase(key, count).await
+  }
+
+  async fn decrease(&self, key: &str, count: i64) -> PortResult<i64> {
+    self.inner.decrease(key, count).await
+  }
+}
+
+fn run_git_cmd(dir: &Path, args: &[&str]) -> String {
+  let output = std::process::Command::new("git")
+    .args(args)
+    .current_dir(dir)
+    .output()
+    .unwrap_or_else(|e| panic!("git {} failed: {e}", args.join(" ")));
+  assert!(
+    output.status.success(),
+    "git {} failed in {}:\n{}",
+    args.join(" "),
+    dir.display(),
+    String::from_utf8_lossy(&output.stderr)
+  );
+  String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+/// Thin test shim over the real `Git2Adapter` that maps an `https://` profile
+/// URL (required by `runner/admission.rs::validate_profile`) to a local
+/// `file://` bare Git remote while executing 100% real `libgit2` operations.
+struct BareGit2Adapter {
+  inner: myoxus_infrastructure::git_sync::Git2Adapter,
+  bare_url: String,
+  profile_url: String,
+}
+
+impl BareGit2Adapter {
+  fn new(bare_url: String, profile_url: String) -> Self {
+    Self {
+      inner: myoxus_infrastructure::git_sync::Git2Adapter::new(),
+      bare_url,
+      profile_url,
+    }
+  }
+}
+
+#[async_trait]
+impl GitRepositoryPort for BareGit2Adapter {
+  async fn retain_operation_guard(
+    &self,
+    guard: Arc<dyn myoxus_application::git_sync::backend::GitOperationGuard>,
+  ) -> Result<(), GitError> {
+    self.inner.retain_operation_guard(guard).await
+  }
+
+  async fn probe_remote(
+    &self,
+    _url: &str,
+    branch: Option<&str>,
+    auth: &GitAuth,
+  ) -> Result<myoxus_application::git_sync::GitRemoteProbe, GitError> {
+    self.inner.probe_remote(&self.bare_url, branch, auth).await
+  }
+
+  async fn clone_repo(&self, _url: &str, path: &Path, branch: &str, auth: &GitAuth) -> Result<(), GitError> {
+    self.inner.clone_repo(&self.bare_url, path, branch, auth).await
+  }
+
+  async fn open_repo(&self, path: &Path) -> Result<(), GitError> {
+    self.inner.open_repo(path).await
+  }
+
+  async fn repository_identity(
+    &self,
+  ) -> Result<myoxus_application::git_sync::backend::GitRepositoryIdentity, GitError> {
+    let mut id = self.inner.repository_identity().await?;
+    id.origin_url = self.profile_url.clone();
+    Ok(id)
+  }
+
+  async fn fetch(&self, auth: &GitAuth) -> Result<(), GitError> {
+    self.inner.fetch(auth).await
+  }
+
+  async fn checkout_branch(&self, branch: &str) -> Result<(), GitError> {
+    self.inner.checkout_branch(branch).await
+  }
+
+  async fn reset_to_remote(&self, branch: &str) -> Result<String, GitError> {
+    self.inner.reset_to_remote(branch).await
+  }
+
+  async fn head_oid(&self) -> Result<String, GitError> {
+    self.inner.head_oid().await
+  }
+
+  async fn remote_branch_oid(&self, branch: &str, auth: &GitAuth) -> Result<String, GitError> {
+    self.inner.remote_branch_oid(branch, auth).await
+  }
+
+  async fn changed_files(&self, from: Option<&str>, to: Option<&str>) -> Result<Vec<ChangedFile>, GitError> {
+    self.inner.changed_files(from, to).await
+  }
+
+  async fn read_file(&self, path: &str) -> Result<Vec<u8>, GitError> {
+    self.inner.read_file(path).await
+  }
+
+  async fn write_file(&self, path: &str, content: &[u8]) -> Result<(), GitError> {
+    self.inner.write_file(path, content).await
+  }
+
+  async fn delete_file(&self, path: &str) -> Result<(), GitError> {
+    self.inner.delete_file(path).await
+  }
+
+  async fn rename_file(&self, from: &str, to: &str) -> Result<(), GitError> {
+    self.inner.rename_file(from, to).await
+  }
+
+  async fn commit(&self, message: &str, author_name: &str, author_email: &str) -> Result<String, GitError> {
+    self.inner.commit(message, author_name, author_email).await
+  }
+
+  async fn push(&self, branch: &str, intended_oid: &str, auth: &GitAuth) -> Result<GitPushReceipt, GitError> {
+    self.inner.push(branch, intended_oid, auth).await
+  }
+}
+
+fn build_minimal_pdf(tag: &str) -> Vec<u8> {
+  let stream = format!("BT /F1 12 Tf 100 700 Td ({tag}) Tj ET");
+  let objects = vec![
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_string(),
+    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_string(),
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n".to_string(),
+    format!("4 0 obj\n<< /Length {} >>\nstream\n{stream}\nendstream\nendobj\n", stream.len()),
+    "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n".to_string(),
+  ];
+  let mut out = b"%PDF-1.4\n".to_vec();
+  let mut offsets = vec![0usize];
+  for obj in &objects {
+    offsets.push(out.len());
+    out.extend_from_slice(obj.as_bytes());
+  }
+  let xref_offset = out.len();
+  out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len()).as_bytes());
+  for offset in offsets.iter().skip(1) {
+    out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+  }
+  out.extend_from_slice(
+    format!(
+      "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n",
+      offsets.len()
+    )
+    .as_bytes(),
+  );
+  out
+}
+
+async fn wait_for_lock_release(redis: &Arc<dyn myoxus_application::ports::RedisPort>, key: &str) {
+  for _ in 0..100 {
+    if redis.get_string(key).await.expect("check lock key").is_none() {
+      return;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+  }
+  panic!("timed out waiting for distributed lock key `{key}` to release");
+}
+
+#[tokio::test]
+async fn real_git2_bare_repo_conflict_resolution_locks_materializes_and_converges() {
+  use futures_util::FutureExt;
+  use myoxus_api::git_sync_engine::conflicts::{
+    ConflictResolutionError, resolve_document_conflict, resolve_file_conflict,
+  };
+  use myoxus_api::git_sync_engine::locking;
+  use myoxus_api::git_sync_engine::policy::EffectiveGitSyncPolicy;
+  use myoxus_api::git_sync_engine::runner::{RunnerConfig, run_sync_with_git_repo};
+  use myoxus_application::git_sync::{HttpsCertificatePolicy, SshHostKeyPolicy};
+  use myoxus_domain::git_sync::{GitSyncRun, GitSyncRunSource, OfficeSyncMode, RunStatus, StandaloneFileMode};
+  use sha2::{Digest, Sha256};
+  use yjs::attachment_page::{AttachmentBlockSpec, build_attachment_page_yjs};
+
+  let _guard = helpers::GIT_SYNC_LOCK
+    .get_or_init(|| std::sync::Mutex::new(()))
+    .lock()
+    .unwrap_or_else(|e| e.into_inner());
+  let (_app, pool, auth_store, state) = helpers::setup_app_with_state().await;
+  let (admin_id, _) = helpers::seed_admin(&pool, &auth_store).await;
+  let ws_id = helpers::create_workspace(&pool, admin_id).await;
+  helpers::create_workspace_root_doc(&pool, ws_id, admin_id).await;
+
+  let outcome = std::panic::AssertUnwindSafe(async {
+    let store = SqlxGitSyncStore::new(pool.clone());
+    let bare_dir = tempfile::TempDir::new().expect("bare repo tempdir");
+    run_git_cmd(bare_dir.path(), &["init", "--bare", "--initial-branch=main"]);
+    let bare_url = format!("file://{}", bare_dir.path().display());
+    let profile_https_url = format!("https://example.test/myoxus/real-git2-{ws_id}.git");
+
+    let png_v1: Vec<u8> = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89V1".to_vec();
+    let png_v2: Vec<u8> = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89V2".to_vec();
+    let png_v3: Vec<u8> = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89V3".to_vec();
+    let pdf_v1 = build_minimal_pdf("RealGit2ConflictV1");
+    let pdf_v2 = build_minimal_pdf("RealGit2ConflictV2");
+    let pdf_v3 = build_minimal_pdf("RealGit2ConflictV3");
+
+    let work_clone = tempfile::TempDir::new().expect("seed clone tempdir");
+    run_git_cmd(work_clone.path(), &["init", "--initial-branch=main"]);
+    run_git_cmd(work_clone.path(), &["config", "user.email", "test@myoxus.local"]);
+    run_git_cmd(work_clone.path(), &["config", "user.name", "Myoxus Test"]);
+    std::fs::create_dir_all(work_clone.path().join("content")).expect("mkdir content");
+    std::fs::write(work_clone.path().join("content/standalone.png"), &png_v1).expect("write png v1");
+    std::fs::write(work_clone.path().join("content/report.pdf"), &pdf_v1).expect("write pdf v1");
+    run_git_cmd(work_clone.path(), &["add", "."]);
+    run_git_cmd(work_clone.path(), &["commit", "-m", "seed v1"]);
+    run_git_cmd(work_clone.path(), &["remote", "add", "origin", &bare_url]);
+    run_git_cmd(work_clone.path(), &["push", "-u", "origin", "main"]);
+
+    let encrypted = myoxus_infrastructure::crypto::encrypt(
+      &state.config.crypto.private_key,
+      json!({ "token": "local-bare-token" }).to_string().as_bytes(),
+    )
+    .expect("encrypt credential");
+    let now = chrono::Utc::now();
+    let mut profile = store
+      .create_profile(&GitSyncProfile {
+        id: Uuid::new_v4(),
+        workspace_id: ws_id,
+        owner_id: admin_id,
+        repo_url: profile_https_url.clone(),
+        branch: "main".to_string(),
+        root_path: "content/".to_string(),
+        manifest_path: myoxus_application::git_sync::export::GIT_SYNC_MANIFEST_PATH.to_string(),
+        scope_revision: 0,
+        force_full_projection: false,
+        sync_direction: SyncDirection::Bidirectional,
+        trigger_mode: TriggerMode::Manual,
+        polling_interval_secs: None,
+        cron_expression: None,
+        cron_timezone: None,
+        cron_misfire_policy: None,
+        cron_next_scheduled_at: None,
+        cron_pending_misfire_scheduled_for: None,
+        auth_method: AuthMethod::HttpsToken,
+        credential_id: None,
+        enabled: true,
+        max_mirror_storage_mb: None,
+        office_sync_mode: Some(OfficeSyncMode::ConvertAll),
+        standalone_file_mode: Some(StandaloneFileMode::DocumentsOnly),
+        created_at: now,
+        updated_at: now,
+      })
+      .await
+      .expect("create profile");
+    let cred = store
+      .create_credential(profile.id, AuthMethod::HttpsToken, "Bare repo token", &encrypted)
+      .await
+      .expect("create credential");
+    sqlx::query("UPDATE git_sync_profiles SET credential_id = $2 WHERE id = $1")
+      .bind(profile.id)
+      .bind(cred.id)
+      .execute(&pool)
+      .await
+      .expect("attach credential to profile");
+    profile.credential_id = Some(cred.id);
+
+    let mirror_root = tempfile::TempDir::new().expect("mirror root");
+    let mirror_path = mirror_root.path().join(profile.id.to_string());
+    let mut resolution_config = state.config.clone();
+    resolution_config.git_sync.repo_base_dir = mirror_root.path().to_string_lossy().to_string();
+    resolution_config.git_sync.min_free_disk_mb = 0;
+    resolution_config.git_sync.max_mirror_storage_mb = 0;
+    resolution_config.git_sync.lock_ttl_seconds = 60;
+
+    let policy = EffectiveGitSyncPolicy {
+      enabled: true,
+      allowed_directions: std::collections::HashSet::from(["bidirectional".to_string()]),
+      allowed_auth_methods: std::collections::HashSet::from(["https_token".to_string()]),
+      allowed_hosts: std::collections::HashSet::new(),
+      default_branch: "main".to_string(),
+      auto_sync_allowed: true,
+      webhook_allowed: false,
+      ssh_host_key_policy: SshHostKeyPolicy::AcceptNew,
+      https_certificate_policy: HttpsCertificatePolicy::Strict,
+      max_mirror_storage_mb: 0,
+      default_office_sync_mode: OfficeSyncMode::ConvertAll,
+      default_standalone_file_mode: StandaloneFileMode::DocumentsOnly,
+      allow_workspace_file_handling_override: true,
+    };
+
+    let acquired_keys = Arc::new(Mutex::new(Vec::new()));
+    let released_keys = Arc::new(Mutex::new(Vec::new()));
+    let recording_redis: Arc<dyn myoxus_application::ports::RedisPort> = Arc::new(RecordingRedisPort {
+      inner: Arc::clone(state.lock_redis()),
+      acquired_keys: Arc::clone(&acquired_keys),
+      released_keys: Arc::clone(&released_keys),
+    });
+
+    let blob_storage = Arc::new(FileConflictBlobStorage::default());
+    let locks = locking::new_locks();
+    let runner_config = RunnerConfig {
+      overview_service: state.workspace_overview_service(),
+      repo_base_dir: mirror_root.path().to_path_buf(),
+      crypto_key: state.config.crypto.private_key.clone(),
+      min_free_disk_mb: 0,
+      max_mirror_storage_mb: 0,
+      lock_ttl_seconds: 60,
+      lock_redis: Arc::clone(&recording_redis),
+      cache_redis: Arc::clone(&recording_redis),
+      mime_allowlist_admin: state.config.git_sync.mime_allowlist_admin.clone(),
+      mime_blocklist_admin: state.config.git_sync.mime_blocklist_admin.clone(),
+      mime_validation_mode: "strict".to_string(),
+      ..RunnerConfig::default()
+    };
+
+    let create_pending_run = |pool: &sqlx::PgPool, profile_id: Uuid| {
+      let pool = pool.clone();
+      async move {
+        let store = SqlxGitSyncStore::new(pool);
+        let run_id = Uuid::new_v4();
+        store
+          .create_run(&GitSyncRun {
+            id: run_id,
+            profile_id,
+            status: RunStatus::Pending,
+            direction: SyncDirection::Bidirectional,
+            trigger_source: GitSyncRunSource::Manual,
+            scheduled_for: None,
+            job_id: Some(format!("job-{run_id}")),
+            docs_created: 0,
+            docs_updated: 0,
+            docs_deleted: 0,
+            conflicts_found: 0,
+            files_pulled: 0,
+            files_pushed: 0,
+            files_deleted: 0,
+            files_denied: 0,
+            files_warned: 0,
+            folders_synced: 0,
+            file_diagnostics: Vec::new(),
+            commit_before: None,
+            commit_after: None,
+            observed_remote_oid: None,
+            reconciliation_required: false,
+            reconciliation_reason: None,
+            error_message: None,
+            error_class: None,
+            started_at: chrono::Utc::now(),
+            finished_at: None,
+          })
+          .await
+          .expect("create pending run");
+        run_id
+      }
+    };
+
+    // Run 1 (real Git2Adapter): pull v1 PDF as BinaryDocument and v1 PNG as standalone raw file.
+    let lock_key = format!("git-sync:lock:{}", profile.id);
+    let run1_id = create_pending_run(&pool, profile.id).await;
+    let run1 = Box::pin(run_sync_with_git_repo(
+      &pool,
+      &runner_config,
+      &locks,
+      blob_storage.as_ref(),
+      &BareGit2Adapter::new(bare_url.clone(), profile_https_url.clone()),
+      profile.id,
+      run1_id,
+    ))
+    .await
+    .expect("run 1 initial pull");
+    wait_for_lock_release(&recording_redis, &lock_key).await;
+    assert_eq!(run1["status"], "Completed");
+    assert_eq!(run1["docsCreated"], 1, "report.pdf imported as BinaryDocument");
+    assert_eq!(run1["filesPulled"], 1, "standalone.png imported as raw file binding");
+
+    let doc_binding = store
+      .get_bindings_by_profile(profile.id)
+      .await
+      .expect("doc bindings")
+      .into_iter()
+      .find(|b| b.repo_path == "content/report.pdf" && !b.tombstone)
+      .expect("active report.pdf binding");
+    let file_binding = store
+      .get_file_bindings_by_profile(profile.id)
+      .await
+      .expect("file bindings")
+      .into_iter()
+      .find(|b| b.repo_path == "content/standalone.png" && !b.tombstoned)
+      .expect("active standalone.png file binding");
+    let old_file_blob_key = file_binding.blob_key.clone();
+
+    // Diverge BOTH sides:
+    // 1) Git commits v2 of both files to the real bare remote.
+    run_git_cmd(work_clone.path(), &["pull", "--rebase", "origin", "main"]);
+    std::fs::write(work_clone.path().join("content/standalone.png"), &png_v2).expect("write png v2");
+    std::fs::write(work_clone.path().join("content/report.pdf"), &pdf_v2).expect("write pdf v2");
+    run_git_cmd(work_clone.path(), &["add", "content/standalone.png", "content/report.pdf"]);
+    run_git_cmd(work_clone.path(), &["commit", "-m", "git edit v2"]);
+    run_git_cmd(work_clone.path(), &["push", "origin", "main"]);
+
+    // 2) Myoxus edits v3 of both report.pdf (attachment blob + Yjs snapshot) and standalone.png (file binding hash + blob).
+    let pdf_v3_hash = hex::encode(Sha256::digest(&pdf_v3));
+    let pdf_v3_blob_key = blob_key_for_content(profile.id, &pdf_v3_hash);
+    blob_storage
+      .write_blob(BlobWriteRequest {
+        key: format!("{ws_id}/{pdf_v3_blob_key}"),
+        body: Bytes::from(pdf_v3.clone()),
+        content_type: Some("application/pdf".to_string()),
+      })
+      .await
+      .expect("write pdf v3 blob");
+    sqlx::query(
+      "INSERT INTO blobs (workspace_id, key, mime, size, checksum, status, created_at)
+       VALUES ($1, $2, 'application/pdf', $3, $4, 'completed', now())
+       ON CONFLICT (workspace_id, key) DO UPDATE SET size = EXCLUDED.size, checksum = EXCLUDED.checksum, status = 'completed', deleted_at = NULL",
+    )
+    .bind(ws_id)
+    .bind(&pdf_v3_blob_key)
+    .bind(pdf_v3.len() as i64)
+    .bind(&pdf_v3_hash)
+    .execute(&pool)
+    .await
+    .expect("register pdf v3 blob");
+    let pdf_v3_yjs = build_attachment_page_yjs(
+      "report",
+      &AttachmentBlockSpec {
+        source_id: &pdf_v3_blob_key,
+        name: "report.pdf",
+        mime: "application/pdf",
+        size: pdf_v3.len() as i64,
+        embed: true,
+        style: Some("pdf"),
+      },
+    );
+    sqlx::query(
+      "UPDATE doc_snapshots SET payload = $3, last_sequence = last_sequence + 1, updated_at = now()
+       WHERE workspace_id = $1 AND doc_id = $2",
+    )
+    .bind(ws_id)
+    .bind(doc_binding.doc_id)
+    .bind(pdf_v3_yjs)
+    .execute(&pool)
+    .await
+    .expect("update report.pdf snapshot to v3");
+
+    let png_v3_hash = hex::encode(Sha256::digest(&png_v3));
+    blob_storage
+      .write_blob(BlobWriteRequest {
+        key: format!("{ws_id}/{old_file_blob_key}"),
+        body: Bytes::from(png_v3.clone()),
+        content_type: Some("image/png".to_string()),
+      })
+      .await
+      .expect("overwrite file blob to v3");
+    sqlx::query("UPDATE git_sync_file_bindings SET content_hash = $2, file_size = $3, updated_at = now() WHERE id = $1")
+      .bind(file_binding.id)
+      .bind(&png_v3_hash)
+      .bind(png_v3.len() as i64)
+      .execute(&pool)
+      .await
+      .expect("update file binding to v3");
+
+    // Run 2 (real Git2Adapter): detects BothModified document & file conflicts.
+    let run2_id = create_pending_run(&pool, profile.id).await;
+    let run2 = Box::pin(run_sync_with_git_repo(
+      &pool,
+      &runner_config,
+      &locks,
+      blob_storage.as_ref(),
+      &BareGit2Adapter::new(bare_url.clone(), profile_https_url.clone()),
+      profile.id,
+      run2_id,
+    ))
+    .await
+    .expect("run 2 detects conflicts");
+    assert_eq!(run2["status"], "Completed");
+    assert_eq!(run2["conflictsFound"], 1, "report.pdf BothModified conflict");
+
+    let doc_conflict = store
+      .get_conflicts_by_profile(profile.id, false)
+      .await
+      .expect("open doc conflicts")
+      .into_iter()
+      .find(|c| c.repo_path == "content/report.pdf")
+      .expect("open report.pdf conflict");
+    let file_conflict = store
+      .get_file_conflicts_by_profile(profile.id, false)
+      .await
+      .expect("open file conflicts")
+      .into_iter()
+      .find(|c| c.repo_path == "content/standalone.png")
+      .expect("open standalone.png file conflict");
+
+    wait_for_lock_release(&recording_redis, &lock_key).await;
+
+    // Make mirror cold and reset recorded Redis keys so we inspect resolution locks cleanly.
+    if mirror_path.exists() {
+      std::fs::remove_dir_all(&mirror_path).expect("remove mirror to simulate cold mirror");
+    }
+    acquired_keys.lock().expect("clear acquired").clear();
+    released_keys.lock().expect("clear released").clear();
+
+    // Pass the bare `file://` URL on the resolution profile so `resolve_file_conflict`
+    // and `resolve_document_conflict` dial the real bare Git remote directly through
+    // production `prepare_git_repo_for_resolution` -> `Git2Adapter::with_config(...)`.
+    let mut resolution_profile = profile.clone();
+    resolution_profile.repo_url = bare_url.clone();
+    let ctx = ConflictResolutionContext {
+      store: &store,
+      profile: &resolution_profile,
+      resolved_by: admin_id,
+      blob_storage: Some(blob_storage.as_ref()),
+      config: Some(&resolution_config),
+      policy: Some(&policy),
+      locks: Some(&locks),
+      lock_redis: Some(&recording_redis),
+    };
+
+    // Concurrent distributed lock on lock_redis -> BOTH resolvers fail with ConflictResolutionError::Busy.
+    let foreign_locks = locking::new_locks();
+    let held_guard = locking::acquire(&foreign_locks, profile.id, &recording_redis, 60)
+      .await
+      .expect("acquire concurrent distributed lock");
+    let busy_file = resolve_file_conflict(&ctx, &file_conflict, ConflictResolution::GitWins).await;
+    assert!(
+      matches!(busy_file, Err(ConflictResolutionError::Busy(_))),
+      "concurrent lock must reject file resolution with Busy, got {busy_file:?}"
+    );
+    let busy_doc = resolve_document_conflict(&ctx, &doc_conflict, ConflictResolution::GitWins, None).await;
+    assert!(
+      matches!(busy_doc, Err(ConflictResolutionError::Busy(_))),
+      "concurrent lock must reject doc resolution with Busy, got {busy_doc:?}"
+    );
+    assert!(
+      !mirror_path.exists(),
+      "rejected Busy resolutions must never materialize a cold mirror"
+    );
+    drop(held_guard);
+    wait_for_lock_release(&recording_redis, &lock_key).await;
+    acquired_keys.lock().expect("clear acquired").clear();
+
+    // Resolve file conflict (GitWins) through real Git2Adapter on cold mirror.
+    resolve_file_conflict(&ctx, &file_conflict, ConflictResolution::GitWins)
+      .await
+      .expect("resolve file conflict via real Git2Adapter");
+    wait_for_lock_release(&recording_redis, &lock_key).await;
+
+    assert!(
+      acquired_keys.lock().expect("acquired").iter().any(|k| k == &lock_key),
+      "resolve_file_conflict must acquire distributed lock on lock_redis"
+    );
+    assert!(
+      mirror_path.join(".git").exists(),
+      "resolve_file_conflict must materialize cold mirror via staging"
+    );
+
+    let png_v2_hash = hex::encode(Sha256::digest(&png_v2));
+    let expected_png_blob_key = blob_key_for_content(profile.id, &png_v2_hash);
+    assert_ne!(expected_png_blob_key, old_file_blob_key);
+    let blob_service = myoxus_application::ports::blob_service::BlobService::new(
+      Arc::new(myoxus_infrastructure::blob::SqlxBlobStore::new(pool.clone())),
+      blob_storage.clone(),
+      "test-key".to_string(),
+    );
+    let downloaded_png = blob_service
+      .get_blob(ws_id, &expected_png_blob_key)
+      .await
+      .expect("BlobService must read resolved GitWins PNG");
+    assert_eq!(downloaded_png.data.as_ref(), png_v2.as_slice());
+
+    let old_baseline_present: Option<String> =
+      sqlx::query_scalar("SELECT content_hash FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2")
+        .bind(profile.id)
+        .bind(&old_file_blob_key)
+        .fetch_optional(&pool)
+        .await
+        .expect("check obsolete baseline cleanup");
+    assert!(
+      old_baseline_present.is_none(),
+      "obsolete git_sync_file_baselines row must be removed when blob_key changes"
+    );
+    let new_baseline_hash: String =
+      sqlx::query_scalar("SELECT content_hash FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2")
+        .bind(profile.id)
+        .bind(&expected_png_blob_key)
+        .fetch_one(&pool)
+        .await
+        .expect("new file baseline");
+    assert_eq!(new_baseline_hash, png_v2_hash);
+
+    // Delete mirror again to prove resolve_document_conflict also materializes cold mirrors.
+    std::fs::remove_dir_all(&mirror_path).expect("remove mirror before doc resolution");
+    acquired_keys.lock().expect("clear acquired").clear();
+
+    resolve_document_conflict(&ctx, &doc_conflict, ConflictResolution::GitWins, None)
+      .await
+      .expect("resolve BinaryDocument conflict via real Git2Adapter");
+    wait_for_lock_release(&recording_redis, &lock_key).await;
+
+    assert!(
+      acquired_keys.lock().expect("acquired").iter().any(|k| k == &lock_key),
+      "resolve_document_conflict must acquire distributed lock on lock_redis"
+    );
+    assert!(
+      mirror_path.join(".git").exists(),
+      "resolve_document_conflict must materialize cold mirror via staging"
+    );
+
+    let updated_doc_binding = store.get_binding(doc_binding.id).await.expect("updated pdf binding");
+    let pdf_v2_hash = hex::encode(Sha256::digest(&pdf_v2));
+    let expected_pdf_blob_key = updated_doc_binding
+      .source_blob_key
+      .clone()
+      .expect("resolved BinaryDocument source_blob_key");
+    assert_eq!(updated_doc_binding.content_hash.as_deref(), Some(pdf_v2_hash.as_str()));
+    let downloaded_pdf = blob_service
+      .get_blob(ws_id, &expected_pdf_blob_key)
+      .await
+      .expect("BlobService must read resolved GitWins PDF");
+    assert_eq!(downloaded_pdf.data.as_ref(), pdf_v2.as_slice());
+
+    // Follow-up real Git2Adapter sync must converge with 0 commits and 0 conflicts.
+    let head_before = run_git_cmd(bare_dir.path(), &["rev-parse", "refs/heads/main"]);
+    let run3_id = create_pending_run(&pool, profile.id).await;
+    let run3 = Box::pin(run_sync_with_git_repo(
+      &pool,
+      &runner_config,
+      &locks,
+      blob_storage.as_ref(),
+      &BareGit2Adapter::new(bare_url.clone(), profile_https_url.clone()),
+      profile.id,
+      run3_id,
+    ))
+    .await
+    .expect("follow-up convergence run");
+    assert_eq!(run3["status"], "Completed");
+    assert_eq!(run3["docsCreated"], 0);
+    assert_eq!(run3["docsUpdated"], 0);
+    assert_eq!(run3["docsDeleted"], 0);
+    assert_eq!(run3["conflictsFound"], 0);
+    assert_eq!(run3["filesPulled"], 0);
+    assert_eq!(run3["filesPushed"], 0);
+    wait_for_lock_release(&recording_redis, &lock_key).await;
+    let head_after_r3 = run_git_cmd(bare_dir.path(), &["rev-parse", "refs/heads/main"]);
+    if head_after_r3 != head_before {
+      let changed_paths = run_git_cmd(
+        bare_dir.path(),
+        &["diff", "--name-only", &format!("{head_before}..{head_after_r3}")],
+      );
+      assert!(
+        !changed_paths.contains("content/report.pdf") && !changed_paths.contains("content/standalone.png"),
+        "post-resolution sync must never rewrite resolved doc/file payloads; changed: {changed_paths}"
+      );
+    }
+
+    // Subsequent steady-state real Git2Adapter sync must produce strictly 0 new Git commits.
+    let run4_id = create_pending_run(&pool, profile.id).await;
+    let run4 = Box::pin(run_sync_with_git_repo(
+      &pool,
+      &runner_config,
+      &locks,
+      blob_storage.as_ref(),
+      &BareGit2Adapter::new(bare_url.clone(), profile_https_url.clone()),
+      profile.id,
+      run4_id,
+    ))
+    .await
+    .expect("steady-state 0-commit run");
+    assert_eq!(run4["status"], "Completed");
+    assert_eq!(run4["docsCreated"], 0);
+    assert_eq!(run4["docsUpdated"], 0);
+    assert_eq!(run4["docsDeleted"], 0);
+    assert_eq!(run4["conflictsFound"], 0);
+    assert_eq!(run4["filesPulled"], 0);
+    assert_eq!(run4["filesPushed"], 0);
+    let head_after_r4 = run_git_cmd(bare_dir.path(), &["rev-parse", "refs/heads/main"]);
+    assert_eq!(
+      head_after_r4, head_after_r3,
+      "steady-state follow-up sync after conflict resolution must converge with 0 new Git commits"
+    );
+  })
+  .catch_unwind()
+  .await;
+
+  cleanup(&pool, ws_id, admin_id).await;
+  helpers::cleanup_users(&pool, &[admin_id]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}

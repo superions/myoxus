@@ -263,6 +263,10 @@
     "repo_base_dir": {
       "desc": "admin.config.gitSync.repoBaseDir.desc"
     },
+    "retention_days": {
+      "desc": "admin.config.gitSync.retentionDays.desc",
+      "suffix": "d"
+    },
     "ssh_host_key_policy": {
       "desc": "admin.git-sync.policy.ssh-host-key-policy.desc"
     },

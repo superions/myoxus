@@ -25,6 +25,10 @@ import { DebugLogger } from "@myoxus/debug";
 import type { FrameworkProvider } from "@myoxus/infra";
 import type { MountReactPortal } from "@myoxus/core/editor/portal";
 import { tracker } from "@myoxus/track";
+import {
+  CalcTableViewExtension,
+  type CalcTableOptions,
+} from "@virgultum/embeds/view";
 import { DatabaseReferenceViewExtension } from "@virgultum/editor/blocks/database/reference-view";
 import { ParagraphViewExtension } from "@virgultum/editor/blocks/paragraph/view";
 import type { PeekViewService as BSPeekViewService } from "@virgultum/editor/components/peek";
@@ -52,6 +56,7 @@ type Configure = {
   theme: (framework?: FrameworkProvider) => Configure;
   editorConfig: (framework?: FrameworkProvider) => Configure;
   edgelessBlockHeader: (options?: EdgelessBlockHeaderViewOptions) => Configure;
+  calcTable: (options?: CalcTableOptions) => Configure;
   database: (framework?: FrameworkProvider) => Configure;
   linkedDoc: (framework?: FrameworkProvider) => Configure;
   paragraph: (enableAI?: boolean) => Configure;
@@ -165,6 +170,7 @@ class ViewProvider {
       theme: this._configureTheme,
       editorConfig: this._configureEditorConfig,
       edgelessBlockHeader: this._configureEdgelessBlockHeader,
+      calcTable: this._configureCalcTable,
       database: this._configureDatabase,
       linkedDoc: this._configureLinkedDoc,
       paragraph: this._configureParagraph,
@@ -188,6 +194,7 @@ class ViewProvider {
       .editorView()
       .editorConfig()
       .edgelessBlockHeader()
+      .calcTable()
       .database()
       .linkedDoc()
       .paragraph()
@@ -255,6 +262,11 @@ class ViewProvider {
     options?: EdgelessBlockHeaderViewOptions,
   ) => {
     this._manager.configure(EdgelessBlockHeaderConfigViewExtension, options);
+    return this.config;
+  };
+
+  private readonly _configureCalcTable = (options?: CalcTableOptions) => {
+    this._manager.configure(CalcTableViewExtension, options ?? {});
     return this.config;
   };
 
