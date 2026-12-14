@@ -37,10 +37,13 @@ export function calcTableOptions(
       {
         id: "calc-table",
         icon: "FileIconXlsxIcon",
-        label: editorMessage("com.myoxus.calc-table.title", "Calc Table"),
+        label: editorMessage(
+          "com.myoxus.calc-table.title",
+          "Calculation table",
+        ),
         description: editorMessage(
           "com.myoxus.calc-table.description",
-          "Show a live range from a workbook on this page.",
+          "Create a live calculation table or embed a spreadsheet range on this page.",
         ),
         group: {
           id: "content-media",
@@ -51,7 +54,21 @@ export function calcTableOptions(
           order: 5,
           itemOrder: 8,
         },
-        searchAlias: ["excel", "xlsx", "workbook", "arbeitsmappe"],
+        searchAlias: [
+          "calc",
+          "calculation",
+          "spreadsheet",
+          "rechentabelle",
+          "tabellenkalkulation",
+          "berechnung",
+          "kalkulation",
+          "tableur",
+          "hoja",
+          "excel",
+          "xlsx",
+          "workbook",
+          "arbeitsmappe",
+        ],
         when: ({ model }) => !model.store.readonly,
         action: ({ model, std }) => {
           const dispose = mount(

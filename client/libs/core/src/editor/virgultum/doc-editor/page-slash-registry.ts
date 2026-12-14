@@ -1357,7 +1357,21 @@ export function buildPageSlashItems(
       group: contentGroup,
       groupOrder: 5,
       itemOrder: 8,
-      aliases: ["excel", "xlsx", "workbook", "arbeitsmappe"],
+      aliases: [
+        "calc",
+        "calculation",
+        "spreadsheet",
+        "rechentabelle",
+        "tabellenkalkulation",
+        "berechnung",
+        "kalkulation",
+        "tableur",
+        "hoja",
+        "excel",
+        "xlsx",
+        "workbook",
+        "arbeitsmappe",
+      ],
       runAsync: host.openCalcTable,
     });
   }

@@ -260,7 +260,7 @@ export function WorkbookAttachmentPreview({
   const name =
     useLiveData(
       useMemo(() => LiveData.fromSignal(model.props.name$), [model]),
-    )?.trim() || "Workbook";
+    )?.trim() || "Spreadsheet";
   const inSurface = model.parent?.flavour === "myoxus:surface";
   const preview = (
     <UI.Stack

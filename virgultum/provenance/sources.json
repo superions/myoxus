@@ -8548,7 +8548,7 @@
         },
         {
           "path": "virgultum/core/src/models/blocks/calc-table/calc-table-model.ts",
-          "sha256": "f030300d051ddb555a3dab4babc0ec0764c1c345e93acd0abfefb7d06ce34de4"
+          "sha256": "52add3351f7d538b1e14575263127b42a3421414b6b9cfc84df00d7a3f17327e"
         },
         {
           "path": "virgultum/core/src/models/blocks/document-index.ts",

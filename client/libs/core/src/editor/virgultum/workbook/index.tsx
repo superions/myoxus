@@ -3,10 +3,12 @@ import {
   ArrowRightSmallIcon,
   ChevronDownIcon,
   ChevronUpIcon,
+  GridIcon,
 } from "@myoxus/icons/react";
 import { useI18n } from "@myoxus/i18n";
 import {
   Button,
+  Divider,
   IconButton,
   Center,
   Loading,
@@ -117,6 +119,10 @@ function Reader({
   useSyncExternalStore(session.subscribe, session.snapshot);
   const t = useI18n();
   const [expanded, setExpanded] = useState(false);
+  // View-local gridline override per sheet; never writes view chrome into XLSX.
+  const [gridlinesBySheet, setGridlinesBySheet] = useState<
+    Record<string, boolean>
+  >({});
   const { info, view, edit, error } = session;
   const pending = edit.guarded;
   useLayoutEffect(() => {
@@ -210,9 +216,14 @@ function Reader({
     );
   }
   if (!info || !view) return <Progress />;
+  const showGridlines = gridlinesBySheet[view.sheet.id] ?? view.sheet.gridlines;
+  const gridlinesLabel = showGridlines
+    ? t["com.myoxus.workbook.hide-gridlines"]()
+    : t["com.myoxus.workbook.show-gridlines"]();
   const expandLabel = expanded
     ? t["com.myoxus.workbook.collapse"]()
     : t["com.myoxus.workbook.expand"]();
+  const hasEditActions = edit.enabled && !edit.retained;
   return (
     <Stack data-testid="workbook-editor" gap={0} flex="1 1 0" mih={0} miw={0}>
       <ToolbarSurface
@@ -229,9 +240,31 @@ function Reader({
           }
           session={session}
         />
-        <EditActions session={session} />
+        {hasEditActions && (
+          <>
+            <Divider orientation="vertical" />
+            <EditActions session={session} />
+          </>
+        )}
+        <Divider orientation="vertical" />
         <EntryField session={session} field="formula" expanded={expanded} />
         <SavedResult session={session} />
+        <Divider orientation="vertical" />
+        <IconButton
+          variant={showGridlines ? "soft" : "plain"}
+          aria-label={gridlinesLabel}
+          aria-pressed={showGridlines}
+          tooltip={gridlinesLabel}
+          data-testid="workbook-toggle-gridlines"
+          onClick={() =>
+            setGridlinesBySheet((prev) => ({
+              ...prev,
+              [view.sheet.id]: !showGridlines,
+            }))
+          }
+        >
+          <GridIcon />
+        </IconButton>
         <IconButton
           variant="plain"
           aria-label={expandLabel}
@@ -258,7 +291,11 @@ function Reader({
         </MyoxusText>
       )}
       <StructureDialog session={session} />
-      <WorkbookGrid key={view.sheet.id} session={session} />
+      <WorkbookGrid
+        key={view.sheet.id}
+        session={session}
+        gridlines={showGridlines}
+      />
       <Sheets session={session} />
     </Stack>
   );
@@ -286,7 +323,7 @@ function AddressField({ session }: { session: WorkbookSession }) {
           setText(addressName(session.view!.active));
         }
       }}
-      w="16ch"
+      w="11ch"
       endFix={
         <IconButton
           variant="plain"

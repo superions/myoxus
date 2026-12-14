@@ -14,11 +14,13 @@ import {
   Button,
   Badge,
   CommandCombobox,
+  Divider,
   useCommandCombobox,
   Group,
   IconButton,
   Menu,
   MenuItem,
+  MenuSeparator,
   MyoxusText,
   MyoxusTextarea,
 } from "@myoxus/ui-facade";
@@ -136,9 +138,15 @@ export function EntryField({
         }
       }}
       onChange={(text) => {
-        if (!draft) edit.begin(field);
-        const node = ref.current!;
-        edit.change(text, node.selectionStart, node.selectionEnd);
+        const node = ref.current;
+        const start = node?.selectionStart ?? text.length;
+        const end = node?.selectionEnd ?? start;
+        if (!draft) {
+          edit.begin(field, text);
+          edit.formula.caret(start, end);
+        } else {
+          edit.change(text, start, end);
+        }
       }}
       onCompositionStart={() => {
         if (!draft) edit.begin(field);
@@ -243,11 +251,13 @@ export function EditActions({ session }: Props) {
                     {t["com.myoxus.context-menu.paste"]()}
                   </MenuItem>
                   <MenuItem
+                    prefix={<PasteIcon />}
                     disabled={edit.clipboard.busy}
                     onSelect={() => void edit.clipboard.paste(readCells, true)}
                   >
                     {t["com.myoxus.workbook.paste-values"]()}
                   </MenuItem>
+                  <MenuSeparator />
                 </>
               )}
               {canSum && (
@@ -301,6 +311,7 @@ export function EditActions({ session }: Props) {
           <EraserIcon />
         </IconButton>
       )}
+      <Divider orientation="vertical" />
       <FormatActions session={session} />
     </>
   );
@@ -427,9 +438,10 @@ export function EditProblem({ session }: Props) {
 export function FormulaHelp({ session }: Props) {
   const t = useI18n();
   const { formula, draft } = session.edit;
+  // Controlled strictly by formula.suggestions; do not dismiss on click-outside
+  // because the formula input itself lives outside DropdownTarget.
   const store = useCommandCombobox({
     opened: formula.suggestions.length > 0,
-    onDropdownClose: () => formula.key("Escape"),
   });
   if (!draft || !formula.active) return null;
   const { hint, help, suggestions } = formula;
@@ -442,6 +454,7 @@ export function FormulaHelp({ session }: Props) {
     <CommandCombobox
       store={store}
       width={300}
+      floatingHeight="viewport"
       position={session.activeOnRight ? "bottom-start" : "bottom-end"}
       onOptionSubmit={(value) => formula.choose(Number(value))}
     >

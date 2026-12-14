@@ -70,8 +70,14 @@ function paint({ cell, style: s, width, height }: PaintedCell): CSSProperties {
   css.alignContent =
     s.vertical === "CENTER" ? "center" : s.vertical === "TOP" ? "start" : "end";
   for (const b of s.borders) {
-    const border =
-      b.width + "px " + b.pattern + " " + (b.color ?? "currentColor");
+    const color = !b.color
+      ? "currentColor"
+      : s.background || !/^#[0-9a-f]{6}$/i.test(b.color)
+        ? b.color
+        : luminance(b.color) > 0.179
+          ? "light-dark(var(--mantine-color-default-border)," + b.color + ")"
+          : "light-dark(" + b.color + ",var(--mantine-color-dimmed))";
+    const border = b.width + "px " + b.pattern + " " + color;
     if (b.edge === "bottom") css.borderBottom = border;
     if (b.edge === "top") css.borderTop = border;
     if (b.edge === "left") css.borderLeft = border;
@@ -101,9 +107,15 @@ function align(
 export function WorkbookGrid({
   session,
   onEscape,
+  gridlines,
+  showHeaders = true,
+  active: gridActive = true,
 }: {
   session: WorkbookSession;
   onEscape?: () => void;
+  gridlines?: boolean;
+  showHeaders?: boolean;
+  active?: boolean;
 }) {
   const t = useI18n();
   const labels = {
@@ -152,7 +164,7 @@ export function WorkbookGrid({
       observer.disconnect();
       node.removeEventListener("scroll", update);
     };
-  }, [session, view]);
+  }, [session, view, showHeaders]);
   useLayoutEffect(() => {
     if (!session.view?.bounds && session.edit.enabled && !session.edit.draft)
       grid.current?.focus({ preventScroll: true });
@@ -230,7 +242,18 @@ export function WorkbookGrid({
       ].join(","),
     };
   }
+  const showGridlines = gridlines ?? sheet.gridlines;
+  const maxVisibleRow =
+    (viewport.rows.at(-1)?.index ?? Math.max(active.row, view.rows.first)) + 1;
+  const rowGutter = !showHeaders
+    ? undefined
+    : maxVisibleRow >= 10_000
+      ? "4.5rem"
+      : maxVisibleRow >= 1_000
+        ? "3.5rem"
+        : "2.75rem";
   const handle =
+    gridActive &&
     edit.available &&
     !edit.pending &&
     !edit.fill.active &&
@@ -336,7 +359,14 @@ export function WorkbookGrid({
         }
         aria-busy={viewport.pending}
         data-embedded={!!view.bounds}
-        data-gridlines={sheet.gridlines}
+        data-gridlines={showGridlines}
+        data-headers={showHeaders}
+        data-grid-active={gridActive}
+        style={
+          rowGutter
+            ? ({ "--row-gutter": rowGutter } as CSSProperties)
+            : undefined
+        }
         {...drag.handlers}
         onCopy={(event) => {
           if (
@@ -504,37 +534,39 @@ export function WorkbookGrid({
                 className="workbook-corner"
                 role="columnheader"
                 aria-colindex={1}
+                aria-hidden={!showHeaders}
               />
-              {viewport.columns.map((c) => (
-                <div
-                  role="columnheader"
-                  aria-colindex={c.index + 2}
-                  key={c.index}
-                  data-line="COLUMNS"
-                  data-index={c.index}
-                  onPointerDown={(e) => {
-                    if (e.button === 0 && !edit.pending) {
-                      e.preventDefault();
-                      grid.current?.focus({ preventScroll: true });
-                      structure.header("COLUMNS", c.index, false, e.shiftKey);
+              {showHeaders &&
+                viewport.columns.map((c) => (
+                  <div
+                    role="columnheader"
+                    aria-colindex={c.index + 2}
+                    key={c.index}
+                    data-line="COLUMNS"
+                    data-index={c.index}
+                    onPointerDown={(e) => {
+                      if (e.button === 0 && !edit.pending) {
+                        e.preventDefault();
+                        grid.current?.focus({ preventScroll: true });
+                        structure.header("COLUMNS", c.index, false, e.shiftKey);
+                      }
+                    }}
+                    data-active={
+                      structure.band?.axis === "COLUMNS"
+                        ? c.index >= selection.column &&
+                          c.index < selection.column + selection.columns
+                        : active.column === c.index
                     }
-                  }}
-                  data-active={
-                    structure.band?.axis === "COLUMNS"
-                      ? c.index >= selection.column &&
-                        c.index < selection.column + selection.columns
-                      : active.column === c.index
-                  }
-                  style={{
-                    left: x(c.index, c.offset),
-                    zIndex: c.index < sheet.frozenColumns ? 7 : 6,
-                    width: c.size,
-                  }}
-                >
-                  {columnName(c.index)}
-                  {grip("COLUMNS", c)}
-                </div>
-              ))}
+                    style={{
+                      left: x(c.index, c.offset),
+                      zIndex: c.index < sheet.frozenColumns ? 7 : 6,
+                      width: c.size,
+                    }}
+                  >
+                    {columnName(c.index)}
+                    {grip("COLUMNS", c)}
+                  </div>
+                ))}
             </div>
             {Array.from(
               new Set([...rows.keys(), ...viewport.rows.map((r) => r.index)]),
@@ -544,7 +576,7 @@ export function WorkbookGrid({
                 const r = viewport.rows.find((item) => item.index === index);
                 return (
                   <div key={index} role="row" aria-rowindex={index + 2}>
-                    {r && (
+                    {showHeaders && r && (
                       <div
                         role="rowheader"
                         aria-colindex={1}
@@ -573,8 +605,8 @@ export function WorkbookGrid({
                           zIndex: r.index < sheet.frozenRows ? 7 : 6,
                           height: r.size,
                           fontSize:
-                            "min(var(--mantine-font-size-sm), " +
-                            r.size * 0.75 +
+                            "min(var(--mantine-font-size-xs), " +
+                            r.size * 0.72 +
                             "px)",
                           lineHeight: 1,
                         }}

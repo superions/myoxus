@@ -27,6 +27,7 @@ import type { CalcTableBlockModel } from "@virgultum/core/models";
 import type { BlockModel } from "@virgultum/core/store";
 import {
   addressName,
+  parseAddress,
   type CalcSelection,
   type WorkbookSession,
 } from "@virgultum/content/workbook";
@@ -119,7 +120,8 @@ export default function CalcPicker({ model, close, rebind }: PickerProps) {
     workspace.flavour !== "local" &&
     !model.store.readonly;
 
-  const [mode, setMode] = useState<"choose" | "new">("choose");
+  const [selectedMode, setSelectedMode] = useState<"new" | "choose">("new");
+  const mode = canCreate ? selectedMode : "choose";
   const [choices, setChoices] =
     useState<Awaited<ReturnType<WorkbookReader["choices"]>>>();
   const [workbookId, choose] = useState<string | undefined>(rebind?.workbookId);
@@ -191,15 +193,16 @@ export default function CalcPicker({ model, close, rebind }: PickerProps) {
           <Tabs
             value={mode}
             onChange={(next) => {
-              if (!busy && (next === "choose" || next === "new")) setMode(next);
+              if (!busy && (next === "choose" || next === "new"))
+                setSelectedMode(next);
             }}
           >
             <TabsList>
-              <TabsTrigger value="choose">
-                {t["com.myoxus.calc-table.choose"]()}
-              </TabsTrigger>
               <TabsTrigger value="new">
                 {t["com.myoxus.calc-table.new"]()}
+              </TabsTrigger>
+              <TabsTrigger value="choose">
+                {t["com.myoxus.calc-table.choose"]()}
               </TabsTrigger>
             </TabsList>
           </Tabs>
@@ -215,7 +218,7 @@ export default function CalcPicker({ model, close, rebind }: PickerProps) {
             onResumeWithWorkbook={(id, title) => {
               setResumedWorkbook({ id, title });
               choose(id);
-              setMode("choose");
+              setSelectedMode("choose");
             }}
             onOpenWorkbook={(id) => {
               workbench?.openDoc(id, { at: "active" });
@@ -244,6 +247,7 @@ export default function CalcPicker({ model, close, rebind }: PickerProps) {
               <FormSelect
                 searchable
                 label={t["com.myoxus.calc-table.choose"]()}
+                placeholder={t["com.myoxus.calc-table.choose"]()}
                 disabled={busy}
                 data={effectiveChoices.map((c) => ({
                   value: c.id,
@@ -426,6 +430,8 @@ function NewCalculationPanel({
   return (
     <Stack gap="sm">
       <MyoxusTextInput
+        data-autofocus
+        autoSelect
         label={t.Title()}
         value={title}
         disabled={lockedInput}
@@ -485,6 +491,51 @@ function NewCalculationPanel({
   );
 }
 
+function parseRangeInput(
+  raw: string,
+  sheets: readonly { id: string; name: string }[],
+  currentSheetId: string,
+): {
+  sheetId: string;
+  row: number;
+  column: number;
+  rows: number;
+  columns: number;
+} | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let sheetId = currentSheetId;
+  let refPart = trimmed;
+  const bang = trimmed.lastIndexOf("!");
+  if (bang >= 0) {
+    let sheetPart = trimmed.slice(0, bang).trim();
+    if (
+      sheetPart.length >= 2 &&
+      sheetPart.startsWith("'") &&
+      sheetPart.endsWith("'")
+    ) {
+      sheetPart = sheetPart.slice(1, -1).replace(/''/g, "'");
+    }
+    const matched = sheets.find(
+      (s) => s.name.toLowerCase() === sheetPart.toLowerCase(),
+    );
+    if (!matched) return null;
+    sheetId = matched.id;
+    refPart = trimmed.slice(bang + 1).trim();
+  }
+  const parts = refPart.split(":");
+  if (parts.length > 2) return null;
+  const a = parseAddress(parts[0]);
+  const b = parts.length === 2 ? parseAddress(parts[1]) : a;
+  if (!a || !b) return null;
+  const row = Math.min(a.row, b.row);
+  const column = Math.min(a.column, b.column);
+  const rows = Math.abs(b.row - a.row) + 1;
+  const columns = Math.abs(b.column - a.column) + 1;
+  if (rows * columns > 16384) return null;
+  return { sheetId, row, column, rows, columns };
+}
+
 function RangePicker({
   session,
   reader,
@@ -512,6 +563,8 @@ function RangePicker({
   const [picked, pick] = useState<CalcSelection>();
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState(false);
+  const [rangeDraft, setRangeDraft] = useState<string | null>(null);
+  const [rangeError, setRangeError] = useState(false);
   const operation = useRef<AbortController | null>(null);
   const appliedInitial = useRef(false);
 
@@ -520,6 +573,8 @@ function RangePicker({
     setError(false);
     setRanges(undefined);
     pick(undefined);
+    setRangeDraft(null);
+    setRangeError(false);
     appliedInitial.current = false;
     const c = new AbortController();
     void reader.ranges(info.revisionId, c.signal).then(setRanges, () => {
@@ -570,16 +625,54 @@ function RangePicker({
     );
   if (!view || !info || !ranges) return <Loading />;
   const selection = session.selection;
+  const currentRangeLabel = rangeLabel(selection);
   const named =
     picked &&
     picked.sheetId === view.sheet.id &&
-    rangeLabel(picked) === rangeLabel(selection)
+    rangeLabel(picked) === currentRangeLabel
       ? picked
       : undefined;
+
+  async function applyRangeDraft(raw: string): Promise<boolean> {
+    if (!view || !info) return false;
+    const parsed = parseRangeInput(raw, info.sheets, view.sheet.id);
+    if (!parsed) {
+      setRangeError(true);
+      return false;
+    }
+    setRangeError(false);
+    setRangeDraft(null);
+    pick(undefined);
+    if (parsed.sheetId !== view.sheet.id) {
+      session.switchSheet(parsed.sheetId);
+    }
+    setLocating(true);
+    await session.jump(addressName({ row: parsed.row, column: parsed.column }));
+    setLocating(false);
+    if (session.view?.sheet.id !== parsed.sheetId || session.addressError) {
+      setRangeError(true);
+      return false;
+    }
+    session.selectRange(parsed);
+    return true;
+  }
 
   async function confirm() {
     if (locating || operation.current || !view || !info || model.store.readonly)
       return;
+    let area = { ...selection, sheetId: view.sheet.id };
+    let bindNamed = named;
+    if (rangeDraft !== null && rangeDraft.trim() !== currentRangeLabel) {
+      const parsed = parseRangeInput(rangeDraft, info.sheets, view.sheet.id);
+      if (!parsed) {
+        setRangeError(true);
+        return;
+      }
+      setRangeError(false);
+      setRangeDraft(null);
+      area = parsed;
+      bindNamed = undefined;
+    }
     const c = new AbortController();
     operation.current = c;
     setBusy(true);
@@ -588,10 +681,10 @@ function RangePicker({
         {
           pageId: model.store.id,
           revisionId: info.revisionId,
-          area: { ...selection, sheetId: view.sheet.id },
-          name: named?.name,
-          scope: named?.scope,
-          tableId: named?.tableId,
+          area,
+          name: bindNamed?.name,
+          scope: bindNamed?.scope,
+          tableId: bindNamed?.tableId,
         },
         c.signal,
       );
@@ -617,6 +710,8 @@ function RangePicker({
   const onRange = async (value: string) => {
     const next = ranges[Number(value)];
     pick(undefined);
+    setRangeDraft(null);
+    setRangeError(false);
     if (!next) return;
     session.switchSheet(next.sheetId);
     setLocating(true);
@@ -638,6 +733,8 @@ function RangePicker({
           allowDeselect={false}
           onChange={(id) => {
             pick(undefined);
+            setRangeDraft(null);
+            setRangeError(false);
             session.switchSheet(id);
           }}
         />
@@ -663,16 +760,52 @@ function RangePicker({
             onChange={(v) => void onRange(v)}
           />
         )}
-        <MyoxusText role="status">
-          {view.sheet.name} ! {rangeLabel(selection)}
-        </MyoxusText>
+        <MyoxusTextInput
+          mono
+          label={
+            ranges.length > 0
+              ? t["com.myoxus.workbook.address"]()
+              : t["com.myoxus.calc-table.range"]()
+          }
+          placeholder="A1:D6"
+          disabled={busy || locating}
+          value={rangeDraft ?? currentRangeLabel}
+          status={rangeError ? "error" : "default"}
+          data-testid="calc-picker-range-input"
+          onFocus={() => setRangeDraft(currentRangeLabel)}
+          onChange={(next) => {
+            setRangeDraft(next);
+            setRangeError(false);
+          }}
+          onBlur={() => {
+            if (rangeDraft === null) return;
+            if (rangeDraft.trim() === currentRangeLabel) {
+              setRangeDraft(null);
+              setRangeError(false);
+              return;
+            }
+            void applyRangeDraft(rangeDraft);
+          }}
+          onEnter={(val) => {
+            void applyRangeDraft(val);
+          }}
+        />
       </Group>
-      {(!ranges.length || named) && (
-        <MyoxusText tone="secondary">
+      <Group justify="space-between" wrap="nowrap">
+        <MyoxusText tone="secondary" typographySlot="body-small">
           {t["com.myoxus.calc-table.drag"]()}
         </MyoxusText>
-      )}
-      <Stack gap={0} h="min(42vh, 26rem)" miw={0} inert={busy || locating}>
+        <MyoxusText role="status" typographySlot="body-small">
+          {view.sheet.name}!{currentRangeLabel}
+        </MyoxusText>
+      </Group>
+      <Stack
+        className="calc-picker-grid"
+        gap={0}
+        h="min(42vh, 26rem)"
+        miw={0}
+        inert={busy || locating}
+      >
         <WorkbookGrid key={view.sheet.id} session={session} />
       </Stack>
       <MyoxusText tone="secondary">

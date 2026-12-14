@@ -200,7 +200,15 @@ fn write(source: &Opened, filename: &str) -> Result<Vec<u8>, WorkbookError> {
 }
 
 pub(super) fn blank() -> Result<Vec<u8>, WorkbookError> {
-  let bytes = write(&Opened::default(), "Book1.xlsx")?;
+  let mut opened = Opened::default();
+  if let Some(sheet) = opened.book.sheets.first_mut() {
+    // Use comfortable modern defaults for newly created Myoxus workbooks
+    // without altering imported Excel files.
+    let sheet = std::sync::Arc::make_mut(sheet);
+    sheet.default_col_width = 112.0;
+    sheet.default_row_height = 24.0;
+  }
+  let bytes = write(&opened, "Book1.xlsx")?;
   let Opened { book, report, .. } = read(&bytes).map_err(|_| WorkbookError::InvalidOutput)?;
   if !report.warnings.is_empty()
     || !matches!(book.sheets.as_slice(), [sheet] if sheet.name == "Sheet1" && sheet.cells.is_empty())

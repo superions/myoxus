@@ -15,12 +15,16 @@ import {
   DuplicateIcon,
   EditIcon,
   FileIconXlsxIcon,
+  GlobeIcon,
+  GridIcon,
+  HeaderRowIcon,
   MoreHorizontalIcon,
 } from "@myoxus/icons/react";
 import {
   Badge,
   Button,
   Center,
+  Divider,
   Group,
   IconButton,
   Loading,
@@ -139,7 +143,14 @@ export default function CalcTable({
   const framework = useFramework();
   const scrollViewport = useWorkbenchSurfaceScrollViewportOptional();
   const cardRef = useRef<HTMLDivElement>(null);
-  const { workbookId$, anchorId$, height$, includePublicValues$ } = model.props;
+  const {
+    workbookId$,
+    anchorId$,
+    height$,
+    includePublicValues$,
+    showGridlines$,
+    showHeaders$,
+  } = model.props;
   const workbookId = useSyncExternalStore(
     (cb) => workbookId$.subscribe(cb),
     () => workbookId$.value,
@@ -155,6 +166,14 @@ export default function CalcTable({
   const includePublicValues = useSyncExternalStore(
     (cb) => includePublicValues$.subscribe(cb),
     () => Boolean(includePublicValues$.value),
+  );
+  const showGridlinesProp = useSyncExternalStore(
+    (cb) => showGridlines$.subscribe(cb),
+    () => showGridlines$.value,
+  );
+  const showHeadersProp = useSyncExternalStore(
+    (cb) => showHeaders$.subscribe(cb),
+    () => showHeaders$.value,
   );
   const [generation, reload] = useState(0);
   const t = useI18n();
@@ -288,6 +307,8 @@ export default function CalcTable({
           workbookId={workbookId}
           height={height}
           includePublicValues={includePublicValues}
+          showGridlinesProp={showGridlinesProp}
+          showHeadersProp={showHeadersProp}
           isHistory={isHistory}
           canMutatePage={canMutatePage}
           returnToPage={returnToPage}
@@ -318,6 +339,8 @@ function RangeCard({
   workbookId,
   height,
   includePublicValues,
+  showGridlinesProp,
+  showHeadersProp,
   isHistory,
   canMutatePage,
   returnToPage,
@@ -330,6 +353,8 @@ function RangeCard({
   workbookId: string;
   height?: number;
   includePublicValues: boolean;
+  showGridlinesProp?: boolean;
+  showHeadersProp?: boolean;
   isHistory: boolean;
   canMutatePage: boolean;
   returnToPage: (
@@ -349,6 +374,12 @@ function RangeCard({
   const [active, setActive] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [editingRange, setEditingRange] = useState(false);
+  const [localGridlines, setLocalGridlines] = useState<boolean | undefined>(
+    undefined,
+  );
+  const [localHeaders, setLocalHeaders] = useState<boolean | undefined>(
+    undefined,
+  );
   const [dragHeight, setDragHeight] = useState<number | null>(null);
   const resizeDrag = useRef<{
     id: number;
@@ -458,6 +489,46 @@ function RangeCard({
     [canMutatePage, height, model],
   );
 
+  const effectiveGridlines =
+    (canMutatePage
+      ? showGridlinesProp
+      : (localGridlines ?? showGridlinesProp)) ??
+    view?.sheet.gridlines ??
+    true;
+  const effectiveHeaders =
+    (canMutatePage ? showHeadersProp : (localHeaders ?? showHeadersProp)) ??
+    true;
+
+  const toggleGridlines = useCallback(() => {
+    const next = !effectiveGridlines;
+    if (canMutatePage) {
+      const store = model.store;
+      if (store.getModelById(model.id) !== model) return;
+      store.captureSync();
+      store.updateBlock(model, { showGridlines: next });
+      store.captureSync();
+    } else {
+      setLocalGridlines(next);
+    }
+  }, [canMutatePage, effectiveGridlines, model]);
+
+  const toggleHeaders = useCallback(() => {
+    const next = !effectiveHeaders;
+    if (canMutatePage) {
+      const store = model.store;
+      if (store.getModelById(model.id) !== model) return;
+      store.captureSync();
+      store.updateBlock(model, { showHeaders: next });
+      store.captureSync();
+    } else {
+      setLocalHeaders(next);
+    }
+  }, [canMutatePage, effectiveHeaders, model]);
+
+  const gridlinesLabel = effectiveGridlines
+    ? t["com.myoxus.workbook.hide-gridlines"]()
+    : t["com.myoxus.workbook.show-gridlines"]();
+
   const canMoveUp = canMutatePage && Boolean(model.store.getPrev(model));
   const canMoveDown = canMutatePage && Boolean(model.store.getNext(model));
 
@@ -474,8 +545,24 @@ function RangeCard({
               {t["com.myoxus.calc-table.change-range"]()}
             </MenuItem>
           )}
+          {canMutatePage && <MenuSeparator />}
+          <MenuItem
+            prefix={<GridIcon />}
+            checked={effectiveGridlines}
+            onSelect={toggleGridlines}
+          >
+            {t["com.myoxus.workbook.gridlines"]()}
+          </MenuItem>
+          <MenuItem
+            prefix={<HeaderRowIcon />}
+            checked={effectiveHeaders}
+            onSelect={toggleHeaders}
+          >
+            {t["com.myoxus.workbook.headers"]()}
+          </MenuItem>
           {canMutatePage && (
             <MenuItem
+              prefix={<GlobeIcon />}
               onSelect={() => {
                 const store = model.store;
                 if (store.getModelById(model.id) !== model) return;
@@ -491,6 +578,7 @@ function RangeCard({
                 : t["com.myoxus.calc-table.public-values-include"]()}
             </MenuItem>
           )}
+          {(canMoveUp || canMoveDown) && <MenuSeparator />}
           {canMoveUp && (
             <MenuItem
               prefix={<ArrowUpBigIcon />}
@@ -507,7 +595,7 @@ function RangeCard({
               {t["com.myoxus.editor.slash.move-down"]()}
             </MenuItem>
           )}
-          {canMutatePage && <MenuSeparator />}
+          <MenuSeparator />
           <MenuItem prefix={<CopyIcon />} onSelect={copyBlock}>
             {t["Copy"]()}
           </MenuItem>
@@ -607,12 +695,15 @@ function RangeCard({
   };
 
   const naturalHeight = Math.min(
-    320,
-    view.rows.length + (view.columns.length > session.viewportWidth ? 52 : 34),
+    480,
+    view.rows.length +
+      (effectiveHeaders ? 34 : 2) +
+      (view.columns.length > session.viewportWidth ? 18 : 0),
   );
   const computedHeight =
     dragHeight ??
     Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, height ?? naturalHeight));
+  const hasEditActions = edit.enabled && !edit.retained;
 
   const exitToPage = () => {
     setActive(false);
@@ -684,7 +775,13 @@ function RangeCard({
         >
           <Stack gap={0} miw={0}>
             <Stack gap={0} h={computedHeight} miw={0}>
-              <WorkbookGrid session={session} onEscape={exitToPage} />
+              <WorkbookGrid
+                session={session}
+                active={showToolbar}
+                gridlines={effectiveGridlines}
+                showHeaders={effectiveHeaders}
+                onEscape={exitToPage}
+              />
             </Stack>
             {/* Place the active formula bar below the grid so first click and
                 double-click never shift cell coordinates under the pointer. */}
@@ -697,9 +794,26 @@ function RangeCard({
                   <Badge>
                     {addressName(edit.draft?.origin ?? view.active)}
                   </Badge>
-                  <EditActions session={session} />
+                  {hasEditActions && (
+                    <>
+                      <Divider orientation="vertical" />
+                      <EditActions session={session} />
+                    </>
+                  )}
+                  <Divider orientation="vertical" />
                   <EntryField session={session} field="formula" />
                   <SavedResult session={session} />
+                  <Divider orientation="vertical" />
+                  <IconButton
+                    variant={effectiveGridlines ? "soft" : "plain"}
+                    aria-label={gridlinesLabel}
+                    aria-pressed={effectiveGridlines}
+                    tooltip={gridlinesLabel}
+                    data-testid="calc-table-toggle-gridlines"
+                    onClick={toggleGridlines}
+                  >
+                    <GridIcon />
+                  </IconButton>
                 </ToolbarSurface>
                 <FormulaHelp session={session} />
                 <EditProblem session={session} />
@@ -711,6 +825,7 @@ function RangeCard({
                 role="separator"
                 aria-orientation="horizontal"
                 aria-label={t["com.myoxus.calc-table.resize"]()}
+                title={t["com.myoxus.calc-table.resize"]()}
                 aria-valuemin={MIN_RESIZE_HEIGHT}
                 aria-valuemax={MAX_HEIGHT}
                 aria-valuenow={Math.round(computedHeight)}

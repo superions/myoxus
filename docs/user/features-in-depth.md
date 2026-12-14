@@ -223,34 +223,34 @@ See [PDF templates and fonts](../ops/data/pdf-export-templates.md) and
 | Tabular data                                                             | CSV and Myoxus database JSON                                                                                                                                                                                                                                                | CSV losses versus structured snapshot content       |
 | Mermaid source                                                           | `.mmd` diagram import                                                                                                                                                                                                                                                       | Family-specific maturity and destination rendering  |
 
-### Import a workbook or download selected documents
+### Import a spreadsheet or download selected documents
 
 In **All content**, open the menu next to the new document button. Under
 **Import**, choose Excel or open the file dialog to drop an XLSX. Review the
 sheet links and jump to a reported cell or object. A stored formula result
 can be out of date. A missing result has no stored value. You can download
-the original from the summary or the opened workbook.
+the original from the summary or the opened spreadsheet.
 
 Drop or paste an XLSX file into a Page to keep it as an attachment.
 Double-click the card to preview it or switch from **Card view** to
 **Embed view** to inspect it in place. The preview shows saved values in
 A1 through J20 on up to four visible sheets. To inspect formulas, choose
-**Import as workbook** and open the new document from the summary.
+**Import as spreadsheet** and open the new document from the summary.
 This requires permission to create documents. The attachment and its
 download stay unchanged.
 
 Select up to 100 documents with the checkboxes, then choose **Export selection**
 in the same menu. Choose Word for editable Pages, PDF for the workspace’s
 default print layout or Markdown for text and links. Markdown can omit layouts
-and embedded content. The ZIP also includes selected workbooks as current
+and embedded content. The ZIP also includes selected spreadsheets as current
 XLSX files and framed presentations as PPTX. Wait for edits to sync before
 exporting. Check `conversion-warnings.json` if present. If a document cannot
 be exported, adjust the selection or format and retry. Export databases
 separately using their data export.
 
-### Create and edit a workbook
+### Create and edit a spreadsheet
 
-In **All content**, open the arrow beside **New doc** and choose **New workbook**.
+In **All content**, open the arrow beside **New doc** and choose **New spreadsheet**.
 Start typing in A1. Click to select a cell, drag to select a rectangle, or
 double-click to edit an existing value. Type `=A1*$B$1` to enter a formula
 or start with an apostrophe to keep an entry as text.
@@ -261,7 +261,7 @@ the edge to scroll. Check the highlighted destination and release to fill,
 or press Escape to cancel. A dollar sign fixes the following column or row.
 
 Use **Copy** and **Paste** in the grid to adjust references within this
-workbook. **Paste as values** inserts the results. For text from another
+spreadsheet. **Paste as values** inserts the results. For text from another
 application, separate columns with tabs and dates with hyphens as in
 `2026-12-13`. Select a starting cell or a rectangle of the same size.
 One undo reverses the entire paste or fill.
@@ -282,7 +282,7 @@ use the arrow keys and Enter to choose one or Escape to dismiss the list.
 Otherwise Enter saves and moves down, Tab saves and moves right, and
 Escape discards the draft. Outside editing, Tab
 leaves the grid. **Clear contents** affects the whole selection. Undo and redo
-apply to saved workbook changes. Resolve an outstanding edit before navigating.
+apply to saved spreadsheet changes. Resolve an outstanding edit before navigating.
 
 To change how a number is displayed, select the cells and open **Number
 format** in the formula bar. Choose a number, percentage, date or currency.
@@ -309,7 +309,7 @@ value may be out of date. **Recalculate** updates supported results, including
 manual calculations. **Requires Excel to recalculate** means Myoxus preserves
 the formula and cannot verify its result. An unavailable value is not zero.
 
-If the workbook changed elsewhere, choose **Reload**. Your input stays
+If the spreadsheet changed elsewhere, choose **Reload**. Your input stays
 separate while the grid shows the latest saved data. Check the sheet and
 select the destination cell again, even if its address looks familiar.
 Choose **Reapply** to save there or **Discard** to keep the other change.
@@ -320,7 +320,7 @@ confirmed revision. If another change arrives first, review it and choose
 the download again. **Original XLSX** always refers to the imported file.
 
 Myoxus focuses on trustworthy XLSX preservation and everyday editing rather than
-universal Excel parity. Unmodified workbooks download byte-for-byte unchanged,
+universal Excel parity. Unmodified spreadsheets download byte-for-byte unchanged,
 and edited exports preserve untouched formulas, structured tables, print areas,
 non-sequential sheet IDs, iteration settings, custom properties, rich data
 (`xl/richData/*`), workbook extension lists (`extLst`) and linked form-control
@@ -336,33 +336,39 @@ metadata), dynamic spill follower cells, and structural row or column inserts or
 deletes that would desynchronize linked form controls or unsupported sheet objects
 are refused unchanged. Desktop roundtrip verification covers GridCraft Desktop
 (`0.20.0`), which shares the underlying spreadsheet engine; opening and saving a
-workbook in GridCraft Desktop can drop unmodeled `xl/richData/*` or `extLst`
+spreadsheet in GridCraft Desktop can drop unmodeled `xl/richData/*` or `extLst`
 parts and automatically recalculates unknown Excel functions to `#NAME?` in
 Automatic mode, while proprietary Microsoft Excel repair prompts and Excel-only
 add-in evaluation are not covered by automated verification. Macro execution
-(`.xlsm`), encrypted workbooks and legacy binary formats (`.xls`/`.xlsb`) are not
+(`.xlsm`), encrypted spreadsheets and legacy binary formats (`.xls`/`.xlsb`) are not
 supported.
 
-### Embed calculations on a Page (Calc Tables)
+### Embed calculations on a Page (Calculation tables)
 
-Type `/calc` on an editable Page to insert a **Calc Table** linked to a
-same-workspace workbook (**Choose workbook**) or to create a fresh workbook in
-the Page's folder (**New calculation**). You can select a rectangle, named
-range or Excel table, resize the embedded view, change its range and edit cells
-directly when you have update rights on both the Page and the workbook. Cell
-edits recalculate on the server and converge live across all open views while
-keeping Page block undo and workbook cell undo separate.
+Type `/calc` on an editable Page to create a fresh calculating table in the
+Page's folder (**New calculation**, default) or link a range from an existing
+same-workspace spreadsheet (**Choose spreadsheet**). When linking an existing
+spreadsheet, you can pick a named range or Excel table, drag-select cells, or
+enter a range address directly (such as `B14:H28`). On the Page, you can resize
+the embedded view, change its range, toggle **Gridlines** and **Row and column
+headers** for the block (without changing the underlying `.xlsx` sheet view),
+and edit cells directly when you have update rights on both the Page and the
+spreadsheet. The full spreadsheet editor likewise includes a view-local
+**Gridlines** toggle in the formula toolbar. Cell edits recalculate on the server
+and converge live across all open views while keeping Page block undo and
+spreadsheet cell undo separate.
 
-Version history captures each Calc Table's exact workbook revision and range
-selection at the time the Page state was saved, while restoring a Page restores
-the live workbook link without modifying the workbook. PDF export includes
-visible formatted values for workbooks you can read and re-checks workbook
-access on download; wide ranges split into paginated column bands without
-clipping. Public pages keep embedded Calc Tables as a neutral placeholder
-unless you both explicitly enable **Include frozen values in public page** on
-the block and independently publish the source workbook—private workbooks stay
-hidden and are never published automatically. Formulas, hidden rows/columns,
-source keys and live endpoints are excluded from public HTML and PDF output.
+Version history captures each calculation table's exact spreadsheet revision and
+range selection at the time the Page state was saved, while restoring a Page
+restores the live spreadsheet link without modifying the spreadsheet. PDF export
+includes visible formatted values for spreadsheets you can read and re-checks
+spreadsheet access on download; wide ranges split into paginated column bands
+without clipping. Public pages keep embedded calculation tables as a neutral
+placeholder unless you both explicitly enable **Include frozen values in public
+page** on the block and independently publish the source spreadsheet—private
+spreadsheets stay hidden and are never published automatically. Formulas, hidden
+rows/columns, source keys and live endpoints are excluded from public HTML and
+PDF output.
 
 ### Obsidian-compatible vault interchange
 

@@ -17161,7 +17161,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.export.selection.limit"](): string;
   /** Text and links in Markdown (.md). Layout and embedded content may be omitted. */
   ["com.myoxus.export.selection.markdown"](): string;
-  /** The ZIP contains the versions saved on the server. Workbooks keep their XLSX format. Presentations with frames export as PPTX. */
+  /** The ZIP contains the versions saved on the server. Spreadsheets keep their XLSX format. Presentations with frames export as PPTX. */
   ["com.myoxus.export.selection.other"](): string;
   /** Page format */
   ["com.myoxus.export.selection.pages"](): string;
@@ -17489,7 +17489,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.history.mode.preview"](): string;
   /** Open snapshot */
   ["com.myoxus.history.open-snapshot"](): string;
-  /** History shows the captured workbook values for this version. Restoring this page restores the live workbook link and leaves the workbook unchanged. */
+  /** History shows the captured spreadsheet values for this version. Restoring this page restores the live spreadsheet link and leaves the spreadsheet unchanged. */
   ["com.myoxus.history.calc-table-notice"](): string;
   /** Restore current version */
   ["com.myoxus.history.restore-current-version"](): string;
@@ -17665,7 +17665,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.import.xlsx.cached"](): string;
   /** Drop a file here or choose a format. */
   ["com.myoxus.import.drop"](): string;
-  /** Choose a valid, unencrypted XLSX workbook without macros. */
+  /** Choose a valid, unencrypted XLSX spreadsheet without macros. */
   ["com.myoxus.import.xlsx.format"](): string;
   /** Object position */
   ["com.myoxus.import.xlsx.objects"](): string;
@@ -17673,7 +17673,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.import.xlsx.preserved-cached"](): string;
   /** Formula preserved · No saved result */
   ["com.myoxus.import.xlsx.preserved-missing"](): string;
-  /** There is not enough workspace storage for this workbook. */
+  /** There is not enough workspace storage for this spreadsheet. */
   ["com.myoxus.import.xlsx.quota"](): string;
   /** Checking sheets and saved results… */
   ["com.myoxus.import.xlsx.reading"](): string;
@@ -17681,11 +17681,11 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.import.xlsx.signed"](): string;
   /** Visible sheets: {{visible}} of {{count}}. Saved formula results may be out of date. */
   ["com.myoxus.import.xlsx.summary"](options: { readonly ["visible"]: string; readonly ["count"]: string; }): string;
-  /** Workbook created. Retry to load its details without importing again. */
+  /** Spreadsheet created. Retry to load its details without importing again. */
   ["com.myoxus.import.xlsx.sync"](): string;
   /** Connect to a server workspace to import Excel files. */
   ["com.myoxus.import.xlsx.unavailable"](): string;
-  /** The server may have created the workbook. Choose Retry to complete this import without a duplicate. */
+  /** The server may have created the spreadsheet. Choose Retry to complete this import without a duplicate. */
   ["com.myoxus.import.xlsx.uncertain"](): string;
   /** Import existing files */
   ["com.myoxus.import_file"](): string;
@@ -22621,11 +22621,11 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbench.tab.page-menu-open"](): string;
   /** Remove {{tool}} */
   ["com.myoxus.workbench.tool.remove"](options: { readonly ["tool"]: string; }): string;
-  /** New workbook */
+  /** New spreadsheet */
   ["com.myoxus.workbook.new"](): string;
   /** Start with an empty spreadsheet */
   ["com.myoxus.workbook.new-description"](): string;
-  /** Could not open the new workbook. Try again. */
+  /** Could not open the new spreadsheet. Try again. */
   ["com.myoxus.workbook.create-error"](): string;
   /** Redo */
   ["com.myoxus.workbook.redo"](): string;
@@ -22705,15 +22705,15 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.editing"](): string;
   /** Saving… */
   ["com.myoxus.workbook.saving"](): string;
-  /** Calc Table */
+  /** Calculation table */
   ["com.myoxus.calc-table.title"](): string;
-  /** Choose workbook */
+  /** Choose spreadsheet */
   ["com.myoxus.calc-table.choose"](): string;
-  /** Open workbook */
+  /** Open spreadsheet */
   ["com.myoxus.calc-table.open"](): string;
-  /** Show a live range from a workbook on this page. */
+  /** Create a live calculation table or embed a spreadsheet range on this page. */
   ["com.myoxus.calc-table.description"](): string;
-  /** Insert Calc Table */
+  /** Insert calculation table */
   ["com.myoxus.calc-table.insert"](): string;
   /** Sheet */
   ["com.myoxus.calc-table.sheet"](): string;
@@ -22721,9 +22721,9 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.calc-table.range"](): string;
   /** Drag to select cells */
   ["com.myoxus.calc-table.drag"](): string;
-  /** No workbooks available */
+  /** No spreadsheets available */
   ["com.myoxus.calc-table.empty"](): string;
-  /** Readers need access to the workbook to see the cells. */
+  /** Readers need access to the spreadsheet to see the cells. */
   ["com.myoxus.calc-table.permissions"](): string;
   /** Could not link this range. Check access and select the range again. */
   ["com.myoxus.calc-table.failed"](): string;
@@ -22735,11 +22735,11 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.calc-table.public-values-exclude"](): string;
   /** Include frozen values in public page */
   ["com.myoxus.calc-table.public-values-include"](): string;
-  /** Resize Calc Table */
+  /** Resize calculation table */
   ["com.myoxus.calc-table.resize"](): string;
-  /** Resume with workbook */
+  /** Resume with spreadsheet */
   ["com.myoxus.calc-table.resume"](): string;
-  /** The workbook was created, but it could not be inserted on this page. */
+  /** The spreadsheet was created, but it could not be inserted on this page. */
   ["com.myoxus.calc-table.created-failed"](): string;
   /** Workspace root */
   ["com.myoxus.calc-table.workspace-root"](): string;
@@ -22795,13 +22795,13 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.broken-refs"](): string;
   /** Check the sheet name or range. Use a unique name of up to 31 characters. */
   ["com.myoxus.workbook.invalid-sheet"](): string;
-  /** The workbook cannot be changed safely here. No changes were saved. */
+  /** The spreadsheet cannot be changed safely here. No changes were saved. */
   ["com.myoxus.workbook.unsafe-structure"](): string;
   /** Check the input and formula syntax. */
   ["com.myoxus.workbook.invalid"](): string;
   /** This selection cannot be changed safely. No cells were changed. */
   ["com.myoxus.workbook.blocked"](): string;
-  /** The workbook changed. Reload to compare your input with the latest version. */
+  /** The spreadsheet changed. Reload to compare your input with the latest version. */
   ["com.myoxus.workbook.conflict"](): string;
   /** Save not confirmed. Retry to check the result. */
   ["com.myoxus.workbook.uncertain"](): string;
@@ -22823,7 +22823,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.download"](): string;
   /** Current version */
   ["com.myoxus.workbook.download-current"](): string;
-  /** Could not download the workbook. Check your connection and try again. */
+  /** Could not download the spreadsheet. Check your connection and try again. */
   ["com.myoxus.workbook.download-error"](): string;
   /** Original XLSX */
   ["com.myoxus.workbook.download-original"](): string;
@@ -22841,7 +22841,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.go"](): string;
   /** Image */
   ["com.myoxus.workbook.image"](): string;
-  /** Import as workbook */
+  /** Import as spreadsheet */
   ["com.myoxus.workbook.import-attachment"](): string;
   /** Recalculated */
   ["com.myoxus.workbook.current"](): string;
@@ -22849,7 +22849,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.pending"](): string;
   /** Requires Excel to recalculate */
   ["com.myoxus.workbook.requires-excel"](): string;
-  /** Edited workbook */
+  /** Edited spreadsheet */
   ["com.myoxus.workbook.updated"](): string;
   /** Imported results */
   ["com.myoxus.workbook.imported"](): string;
@@ -22873,17 +22873,17 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.preview-value"](): string;
   /** Read-only */
   ["com.myoxus.workbook.read-only"](): string;
-  /** The workbook has changed. Reload to see the latest version. */
+  /** The spreadsheet has changed. Reload to see the latest version. */
   ["com.myoxus.workbook.revision-changed"](): string;
-  /** The import location is no longer available. The current workbook is open. */
+  /** The import location is no longer available. The current spreadsheet is open. */
   ["com.myoxus.workbook.target-stale"](): string;
-  /** Workbook saved */
+  /** Spreadsheet saved */
   ["com.myoxus.workbook.saved"](): string;
   /** Shape */
   ["com.myoxus.workbook.shape"](): string;
   /** Slicer */
   ["com.myoxus.workbook.slicer"](): string;
-  /** Could not load this workbook. */
+  /** Could not load this spreadsheet. */
   ["com.myoxus.workbook.unavailable"](): string;
   /** This editor is unavailable in this version of Myoxus. */
   ["com.myoxus.workbook.unsupported"](): string;
@@ -24265,6 +24265,14 @@ export interface MyoxusI18nFunctions {
   ["updated at"](options: { readonly ["time"]: string; }): string;
   /** Please upgrade to the latest version of Chrome for the best experience. */
   ["upgradeBrowser"](): string;
+  /** Gridlines */
+  ["com.myoxus.workbook.gridlines"](): string;
+  /** Show gridlines */
+  ["com.myoxus.workbook.show-gridlines"](): string;
+  /** Hide gridlines */
+  ["com.myoxus.workbook.hide-gridlines"](): string;
+  /** Row and column headers */
+  ["com.myoxus.workbook.headers"](): string;
 }
 
 export function useMyoxusI18N(): MyoxusI18nFunctions {

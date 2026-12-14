@@ -6,11 +6,13 @@ import {
   ArrowLeftSmallIcon,
   ArrowRightSmallIcon,
   DeleteIcon,
+  EditIcon,
   PlusIcon,
 } from "@myoxus/icons/react";
 import {
   Button,
   ContextMenu,
+  Divider,
   Group,
   IconButton,
   MenuItem,
@@ -45,6 +47,7 @@ function SheetItems({ session, id }: Props & { id: string }) {
     <>
       <MenuItem
         disabled={blocked}
+        prefix={<EditIcon />}
         onSelect={() => s.ask(revisionId, id, "rename")}
       >
         {t["com.myoxus.workbook.rename-sheet"]()}
@@ -113,6 +116,7 @@ export function Sheets({ session }: Props) {
       items={<SheetItems session={session} id={target} />}
     >
       <div
+        className="workbook-sheet-bar"
         onContextMenu={(e) => {
           const tab = (e.target as Element).closest('[role="tab"]');
           const id =
@@ -131,15 +135,18 @@ export function Sheets({ session }: Props) {
             endControl={
               <Group gap="xs" wrap="nowrap">
                 {show && (
-                  <IconButton
-                    variant="plain"
-                    tooltip={plusTitle}
-                    aria-label={add}
-                    aria-disabled={!s.canChangeSheets}
-                    onClick={() => s.ask(revision, active, "add")}
-                  >
-                    <PlusIcon />
-                  </IconButton>
+                  <>
+                    <IconButton
+                      variant="plain"
+                      tooltip={plusTitle}
+                      aria-label={add}
+                      aria-disabled={!s.canChangeSheets}
+                      onClick={() => s.ask(revision, active, "add")}
+                    >
+                      <PlusIcon />
+                    </IconButton>
+                    <Divider orientation="vertical" />
+                  </>
                 )}
                 <Results session={session} />
               </Group>

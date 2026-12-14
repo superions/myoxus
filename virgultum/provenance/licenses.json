@@ -4,7 +4,7 @@
     "generator": "build/scripts/ci/generate-virgultum-source-provenance.mjs",
     "sourceInventory": {
       "path": "virgultum/provenance/sources.json",
-      "sha256": "c8d2bfe567b5cfb52013d31f723c4fb723866ae0545f1f6378324202dbc3ce25"
+      "sha256": "f854e1cfa8c37d9497e8ac4fe6fb95833d0327bbb7a5ab7e8a13771eae5629ed"
     },
     "trackedPathCount": 3081,
     "trackedPathSha256": "baa7ff8dfb1c3a4eb7809c9ba007b443295748b9085e48e263cd1ecd1d114956",

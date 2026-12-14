@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useI18n } from "@myoxus/i18n";
 import {
   BoldIcon,
+  FontIcon,
   ItalicIcon,
   UnderLineIcon,
   NumberIcon,
@@ -242,7 +243,7 @@ export function FormatActions({ session }: { session: WorkbookSession }) {
           {extended ? (
             <AlignIcon />
           ) : compact ? (
-            <NumberIcon />
+            <FontIcon />
           ) : (
             <MoreHorizontalIcon />
           )}
