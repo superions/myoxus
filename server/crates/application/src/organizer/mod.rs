@@ -5227,6 +5227,7 @@ mod tests {
           doc_id: document.doc_id,
           external_id: document.reference.resource_id().into(),
           doc_kind: myoxus_domain::entities::DocKind::Content,
+          is_workbook: false,
           created_by: Some(Uuid::from_u128(rank)),
           updated_by: None,
           journal_date: None,

@@ -276,6 +276,7 @@ pub struct DocumentMetadataIndexRowType {
   pub doc_id: ID,
   pub external_id: Option<ID>,
   pub doc_kind: DocumentKindType,
+  pub editor_kind: super::auth::workbook::DocumentEditorKind,
   pub created_by: Option<ID>,
   pub updated_by: Option<ID>,
   pub journal_date: Option<NaiveDate>,
@@ -309,6 +310,11 @@ impl DocumentMetadataIndexRowType {
       doc_id: ID(value.doc_id.to_string()),
       external_id: Some(ID(value.external_id.clone())),
       doc_kind: doc_kind.into(),
+      editor_kind: if value.is_workbook {
+        super::auth::workbook::DocumentEditorKind::Workbook
+      } else {
+        super::auth::workbook::DocumentEditorKind::Standard
+      },
       created_by: value.created_by.map(|id| ID(id.to_string())),
       updated_by: value.updated_by.map(|id| ID(id.to_string())),
       journal_date: value.journal_date,
@@ -899,6 +905,7 @@ mod tests {
         doc_id,
         external_id: "public-document-key".to_string(),
         doc_kind: myoxus_domain::entities::DocKind::Content,
+        is_workbook: false,
         created_by: None,
         updated_by: None,
         journal_date: None,

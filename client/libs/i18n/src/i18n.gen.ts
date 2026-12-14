@@ -24273,6 +24273,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.hide-gridlines"](): string;
   /** Row and column headers */
   ["com.myoxus.workbook.headers"](): string;
+  /** Add row */
+  ["com.myoxus.calc-table.add-row"](): string;
+  /** Add column */
+  ["com.myoxus.calc-table.add-column"](): string;
+  /** Remove last row */
+  ["com.myoxus.calc-table.remove-row"](): string;
+  /** Remove last column */
+  ["com.myoxus.calc-table.remove-column"](): string;
 }
 
 export function useMyoxusI18N(): MyoxusI18nFunctions {

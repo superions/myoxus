@@ -221,6 +221,10 @@ pub enum Block {
   TablePlaceholder {
     block_id: String,
   },
+  OpaqueReference {
+    block_id: String,
+    flavour: String,
+  },
   UnsupportedBlock {
     block_id: String,
     flavour: String,
@@ -245,6 +249,7 @@ impl Block {
       | Self::BookmarkCard { block_id, .. }
       | Self::Table { block_id, .. }
       | Self::TablePlaceholder { block_id }
+      | Self::OpaqueReference { block_id, .. }
       | Self::UnsupportedBlock { block_id, .. } => block_id,
     }
   }
@@ -981,9 +986,9 @@ fn project_preview_block(id: &str, depth: usize, ctx: &mut PreviewProjectionCont
     }
     // A document/public grant does not grant private target metadata.
     "myoxus:calc-table" | "myoxus:database" if yjs::is_opaque_reference(&source.map, ctx.txn) => {
-      ctx.blocks.push(Block::Paragraph {
+      ctx.blocks.push(Block::OpaqueReference {
         block_id: id.to_string(),
-        text: vec![InlineText::plain("Target unavailable")],
+        flavour: flavour.to_string(),
       });
       return;
     }

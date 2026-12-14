@@ -12195,5 +12195,9 @@
   "com.myoxus.workbook.gridlines": "Gitternetzlinien",
   "com.myoxus.workbook.show-gridlines": "Gitternetzlinien einblenden",
   "com.myoxus.workbook.hide-gridlines": "Gitternetzlinien ausblenden",
-  "com.myoxus.workbook.headers": "Zeilen- und Spaltenköpfe"
+  "com.myoxus.workbook.headers": "Zeilen- und Spaltenköpfe",
+  "com.myoxus.calc-table.add-row": "Zeile hinzufügen",
+  "com.myoxus.calc-table.add-column": "Spalte hinzufügen",
+  "com.myoxus.calc-table.remove-row": "Letzte Zeile entfernen",
+  "com.myoxus.calc-table.remove-column": "Letzte Spalte entfernen"
 }

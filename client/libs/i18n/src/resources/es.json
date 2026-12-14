@@ -12195,5 +12195,9 @@
   "com.myoxus.workbook.gridlines": "Líneas de cuadrícula",
   "com.myoxus.workbook.show-gridlines": "Mostrar líneas de cuadrícula",
   "com.myoxus.workbook.hide-gridlines": "Ocultar líneas de cuadrícula",
-  "com.myoxus.workbook.headers": "Encabezados de filas y columnas"
+  "com.myoxus.workbook.headers": "Encabezados de filas y columnas",
+  "com.myoxus.calc-table.add-row": "Añadir fila",
+  "com.myoxus.calc-table.add-column": "Añadir columna",
+  "com.myoxus.calc-table.remove-row": "Eliminar última fila",
+  "com.myoxus.calc-table.remove-column": "Eliminar última columna"
 }

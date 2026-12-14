@@ -4344,6 +4344,7 @@ Persisted overrides. Nullable fields intentionally inherit defaults.
 | `docKind`<br>[DocumentKind](./enums.md#documentkind)! |  |
 | `documentTypeId`<br>`ID` |  |
 | `edgelessColorTheme`<br>`String` |  |
+| `editorKind`<br>[DocumentEditorKind](./enums.md#documenteditorkind)! |  |
 | `externalId`<br>`ID` |  |
 | `integrationType`<br>`String` |  |
 | `isTemplate`<br>`Boolean`! |  |

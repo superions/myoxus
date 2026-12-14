@@ -63,6 +63,7 @@ export interface PaintedCell extends Address {
   style?: CellStyle;
   merge?: Rectangle;
   textWidth?: number;
+  textOverflow?: "left" | "right";
 }
 export interface Viewport {
   rows: Line[];
@@ -160,7 +161,7 @@ export function project(
 }
 
 function allowTextOverflow(cells: PaintedCell[], frozenColumns: number) {
-  // A non-wrapped text cell may paint through adjacent empty cells.
+  // Non-wrapped cells may paint through adjacent empty unmerged cells.
   // Keep their hit targets and each cell's authored fill independent.
   let room = 0;
   for (let i = cells.length - 1; i >= 0; i--) {
@@ -183,12 +184,45 @@ function allowTextOverflow(cells: PaintedCell[], frozenColumns: number) {
       (!style || style.horizontal === "LEFT" || style.horizontal === "GENERAL")
     ) {
       current.textWidth = current.width + room;
+      current.textOverflow = "right";
     }
     room =
       current.merge ||
       cell?.hasFormula ||
       cell?.display ||
       style?.borders.some((b) => b.edge === "left")
+        ? 0
+        : room + current.width;
+  }
+
+  // Right-aligned values (including default-aligned numbers) may likewise paint
+  // leftwards through adjacent empty unmerged cells without crossing borders.
+  room = 0;
+  for (let i = 0; i < cells.length; i++) {
+    const current = cells[i],
+      prev = cells[i - 1];
+    if (
+      !prev ||
+      current.row !== prev.row ||
+      prev.column + 1 !== current.column ||
+      current.column === frozenColumns ||
+      current.merge ||
+      current.style?.borders.some((b) => b.edge === "left")
+    )
+      room = 0;
+    const { cell, style } = current;
+    const rightAligned =
+      style?.horizontal === "RIGHT" ||
+      ((!style || style.horizontal === "GENERAL") && cell?.kind === "NUMBER");
+    if (cell?.display && !style?.wrap && room > 0 && rightAligned) {
+      current.textWidth = current.width + room;
+      current.textOverflow = "left";
+    }
+    room =
+      current.merge ||
+      cell?.hasFormula ||
+      cell?.display ||
+      style?.borders.some((b) => b.edge === "right")
         ? 0
         : room + current.width;
   }

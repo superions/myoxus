@@ -265,6 +265,7 @@ fn metadata_index_row(doc_id: Uuid, external_id: &str) -> DocumentMetadataIndexR
     doc_id,
     external_id: external_id.to_string(),
     doc_kind: myoxus_domain::entities::DocKind::Content,
+    is_workbook: false,
     created_by: None,
     updated_by: None,
     journal_date: None,

@@ -339,6 +339,30 @@
   color: var(--myoxus-text-secondary-color);
 }
 
+.myoxus-doc-excerpt-embed {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.25em 0.55em;
+  border-radius: var(--mantine-radius-xs);
+  border: 1px solid var(--myoxus-border-color);
+  background: var(
+    --myoxus-background-code-block,
+    var(--myoxus-background-secondary-color)
+  );
+  color: var(--myoxus-text-secondary-color);
+  font-size: 0.88em;
+  font-weight: 500;
+}
+
+.myoxus-doc-excerpt-embed > svg {
+  flex: 0 0 auto;
+  width: 1em;
+  height: 1em;
+}
+
 .myoxus-doc-excerpt-placeholder {
   padding: 0.35em 0.65em;
   border-radius: var(--mantine-radius-xs);

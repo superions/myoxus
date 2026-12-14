@@ -188,6 +188,7 @@ fn collect_fragment_diagnostics(
   match block {
     Block::UnsupportedBlock { .. } => findings.record("omitted_unsupported_block", path, "unsupported_block"),
     Block::TablePlaceholder { .. } => findings.record("omitted_table_placeholder", path, "table_placeholder"),
+    Block::OpaqueReference { .. } => findings.record("omitted_unsupported_block", path, "unsupported_block"),
     Block::Callout { children, .. } | Block::FootnoteDefinition { children, .. } => {
       for (index, child) in children.iter().enumerate() {
         collect_fragment_diagnostics(child, &format!("{path}/children/{index}"), citations, findings);
@@ -358,7 +359,10 @@ fn fragment_blocks_from_ir(
         .map(|row| row.iter().map(|cell| text(cell)).collect())
         .collect(),
     }],
-    Block::TablePlaceholder { .. } | Block::UnsupportedBlock { .. } | Block::TableOfContents { .. } => Vec::new(),
+    Block::TablePlaceholder { .. }
+    | Block::OpaqueReference { .. }
+    | Block::UnsupportedBlock { .. }
+    | Block::TableOfContents { .. } => Vec::new(),
   }
 }
 

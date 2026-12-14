@@ -64,6 +64,8 @@ const NATIVE_METADATA_PROPERTY_KEYS = [
   "integrationType",
 ] as const;
 
+export type ResolvedDocEditorKind = "standard" | "workbook";
+
 export type ResolvedDocKind =
   | "content"
   | "overview"
@@ -172,6 +174,7 @@ export class DocsStore extends Store {
   private readonly abort = new AbortController();
   private readonly pendingServerCreateIds = new Set<string>();
   private readonly locallyCreatedContentIds = new Set<string>();
+  private readonly locallyCreatedWorkbookIds = new Set<string>();
   private readonly localCreateRevision$ = new BehaviorSubject(0);
   private readonly pendingServerCreates = new Map<
     string,
@@ -220,6 +223,7 @@ export class DocsStore extends Store {
               // Remote membership loss ends the same request generation as a
               // direct permanent delete, including retained comment consumers.
               this.locallyCreatedContentIds.delete(docId);
+              this.locallyCreatedWorkbookIds.delete(docId);
               this.documentLifecycle.markNotFound(docId);
               this.clearDocTitleIntent(docId);
               this.bumpLocalCreateRevision();
@@ -241,6 +245,7 @@ export class DocsStore extends Store {
     }
     this.pendingServerCreateIds.clear();
     this.locallyCreatedContentIds.clear();
+    this.locallyCreatedWorkbookIds.clear();
     this.localCreateRevision$.complete();
     this.pendingServerCreates.clear();
     for (const subscription of this.remoteMembershipSubscriptions.values()) {
@@ -1052,6 +1057,46 @@ export class DocsStore extends Store {
     }
 
     return "unknown";
+  }
+
+  markLocalWorkbookCreated(docId: string) {
+    if (!docId) return;
+    this.locallyCreatedWorkbookIds.add(docId);
+    this.bumpLocalCreateRevision();
+    this.documentMetadataCache.invalidateIndex("document-created");
+  }
+
+  resolveDocEditorKind(docId: string): ResolvedDocEditorKind {
+    if (this.workspaceService.workspace.flavour === "local") {
+      return "standard";
+    }
+    const row =
+      this.documentMetadataCache.getIndexRowByExternalId(docId) ??
+      this.documentMetadataCache.getIndexRowByCanonicalId(docId);
+    if (row) {
+      if (row.editorKind === "WORKBOOK") {
+        this.locallyCreatedWorkbookIds.delete(docId);
+        return "workbook";
+      }
+      if (!this.locallyCreatedWorkbookIds.has(docId)) {
+        return "standard";
+      }
+    }
+    return this.locallyCreatedWorkbookIds.has(docId) ? "workbook" : "standard";
+  }
+
+  watchDocEditorKind(docId: string) {
+    if (this.workspaceService.workspace.flavour === "local") {
+      return of("standard" as ResolvedDocEditorKind);
+    }
+    void this.documentMetadataCache.hydrateIndex().catch(() => undefined);
+    return combineLatest([
+      this.documentMetadataCache.watchIndexState(),
+      this.localCreateRevision$,
+    ]).pipe(
+      map(() => this.resolveDocEditorKind(docId)),
+      distinctUntilChanged(),
+    );
   }
 
   watchDocKind(docId: string) {

@@ -190,6 +190,7 @@ fn row_to_metadata_index(row: &sqlx::postgres::PgRow) -> DocumentMetadataIndexRo
     doc_id: row.get("doc_id"),
     external_id: row.get("external_id"),
     doc_kind: myoxus_domain::entities::DocKind::from_storage(row.get::<String, _>("doc_kind").as_str()),
+    is_workbook: row.get("is_workbook"),
     created_by: row.get("created_by"),
     updated_by: row.get("updated_by"),
     journal_date: row.get("journal_date"),
@@ -216,7 +217,7 @@ fn row_to_metadata_index(row: &sqlx::postgres::PgRow) -> DocumentMetadataIndexRo
 
 const METADATA_INDEX_VERSION_SQL: &str = r#"
   SELECT format(
-    'contract-v3:workspace=%s:rows=%s:global:list_index=%s',
+    'contract-v4:workspace=%s:rows=%s:global:list_index=%s',
     $1::uuid,
     COALESCE(index_revision.revision, 0),
     COALESCE(global_list_index.revision, 0)
@@ -235,7 +236,9 @@ fn metadata_index_sql() -> String {
     r#"
   WITH runtime_docs AS (
     SELECT
-      d.id AS doc_id, d.external_id, d.doc_kind, d.created_by, d.updated_by, d.journal_date, d.responsible_user_id,
+      d.id AS doc_id, d.external_id, d.doc_kind,
+      EXISTS(SELECT 1 FROM document_workbooks w WHERE w.doc_id = d.id) AS is_workbook,
+      d.created_by, d.updated_by, d.journal_date, d.responsible_user_id,
       (d.doc_kind = 'template') AS is_template,
       template.state AS template_state,
       CASE WHEN d.doc_kind = 'template' THEN template.metadata ->> 'origin' END AS template_origin,
@@ -264,7 +267,7 @@ fn metadata_index_sql() -> String {
     WHERE d.workspace_id = $1 AND {scope_predicate}
   )
   SELECT
-    rd.doc_id, rd.external_id, rd.doc_kind, rd.created_by, rd.updated_by, rd.journal_date, rd.responsible_user_id,
+    rd.doc_id, rd.external_id, rd.doc_kind, rd.is_workbook, rd.created_by, rd.updated_by, rd.journal_date, rd.responsible_user_id,
     rd.is_template, rd.template_state, rd.template_origin, rd.template_category, rd.template_tags, rd.primary_mode,
     rd.page_width, rd.edgeless_color_theme, rd.integration_type,
     COALESCE(rd.state_status_id, type_status.status_id, first_status.id) AS status_id,
@@ -504,6 +507,7 @@ impl DocumentMetadataPolicyRepository for PgDocumentMetadataPolicyRepository {
       doc_id,
       external_id: doc_id.to_string(),
       doc_kind: myoxus_domain::entities::DocKind::Content,
+      is_workbook: false,
       created_by: Some(actor_id),
       updated_by: Some(actor_id),
       journal_date: None,

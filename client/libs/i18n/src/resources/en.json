@@ -12195,5 +12195,9 @@
   "com.myoxus.workbook.gridlines": "Gridlines",
   "com.myoxus.workbook.show-gridlines": "Show gridlines",
   "com.myoxus.workbook.hide-gridlines": "Hide gridlines",
-  "com.myoxus.workbook.headers": "Row and column headers"
+  "com.myoxus.workbook.headers": "Row and column headers",
+  "com.myoxus.calc-table.add-row": "Add row",
+  "com.myoxus.calc-table.add-column": "Add column",
+  "com.myoxus.calc-table.remove-row": "Remove last row",
+  "com.myoxus.calc-table.remove-column": "Remove last column"
 }

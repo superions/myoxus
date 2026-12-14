@@ -41,6 +41,10 @@ pub struct DocumentPreviewSource {
   pub empty: bool,
   pub field_freshness: Option<crate::document_fields::context::FieldFreshness>,
   pub fields: Vec<yjs::document_field::DocumentField>,
+  /// Reachable embedded Calc Table links discovered in the same bounded Yjs read.
+  pub calc_links: Vec<crate::xlsx::CalcLink>,
+  /// True when the document itself is a native Spreadsheet (`myoxus:workbook` root).
+  pub is_workbook: bool,
 }
 
 #[derive(Debug, Error)]
@@ -105,14 +109,48 @@ impl DocumentPreviewSourceService {
         request.doc_id,
         request.limits.max_input_bytes,
         move |doc| {
-          document_excerpt_from_yrs_doc(
+          let is_workbook = {
+            use yrs::{ReadTxn, Transact};
+            doc.transact().get_map("myoxus:workbook").is_some()
+          };
+          if is_workbook {
+            let ir = PublicDocIr {
+              native_fields: Vec::new(),
+              document: myoxus_public_render::Document {
+                workspace_id: extraction.workspace_id,
+                doc_id: extraction.doc_id,
+                title: extraction.identity.title.clone(),
+                public_mode: extraction.identity.public_mode.clone(),
+                metadata_badges: Vec::new(),
+                blocks: Vec::new(),
+                assets: Vec::new(),
+              },
+              diagnostics: Vec::new(),
+              native_text: Default::default(),
+              native_children: Default::default(),
+              native_tables: Default::default(),
+              mutation_partial: false,
+              native_citations: Default::default(),
+            };
+            return (Ok(ir), Vec::new(), true);
+          }
+          let ir = document_excerpt_from_yrs_doc(
             extraction.workspace_id,
             extraction.doc_id,
             &extraction.identity.title,
             &extraction.identity.public_mode,
             doc,
             &extraction.limits,
-          )
+          );
+          let calc_links = yjs::document_embed::calc_tables(doc)
+            .into_iter()
+            .map(|(block_id, workbook_id, anchor_id)| crate::xlsx::CalcLink {
+              block_id,
+              workbook_id,
+              anchor_id,
+            })
+            .collect::<Vec<_>>();
+          (ir, calc_links, false)
         },
       )
       .await
@@ -122,7 +160,8 @@ impl DocumentPreviewSourceService {
     }
     let source_read_us = started.elapsed().as_micros() as u64;
     let projection_started = Instant::now();
-    let mut ir = loaded.projected.map_err(|diagnostic| match diagnostic.code.as_str() {
+    let (ir_result, calc_links, is_workbook) = loaded.projected;
+    let mut ir = ir_result.map_err(|diagnostic| match diagnostic.code.as_str() {
       "preview_unsupported_mode" => PreviewSourceError::Unsupported,
       code if code.ends_with("_limit") => PreviewSourceError::Limit,
       _ => PreviewSourceError::Invalid,
@@ -181,6 +220,8 @@ impl DocumentPreviewSourceService {
       empty: !loaded.has_real_content,
       fields,
       field_freshness,
+      calc_links,
+      is_workbook,
     })
   }
 

@@ -55,7 +55,13 @@ export function SavedResult({ session }: { session: WorkbookSession }) {
   );
 }
 
-export function Results({ session }: { session: WorkbookSession }) {
+export function Results({
+  session,
+  quiet = false,
+}: {
+  session: WorkbookSession;
+  quiet?: boolean;
+}) {
   const t = useI18n();
   const { clipboard, fill } = session.edit;
   if (fill.target) {
@@ -125,6 +131,14 @@ export function Results({ session }: { session: WorkbookSession }) {
           : status;
   const canCalculate =
     !info.calcTable && edit.enabled && !empty && !session.stale;
+  const calm =
+    quiet &&
+    !session.stale &&
+    !session.viewport?.pending &&
+    !cell?.preservedOnly &&
+    !limited &&
+    (state === "CURRENT" || state === "UPDATED" || state === "IMPORTED");
+  if (calm) return null;
   if (!canCalculate && !findings.length)
     return (
       <Badge title={limited ? t["com.myoxus.workbook.limited"]() : label}>

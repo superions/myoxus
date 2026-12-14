@@ -647,7 +647,16 @@ function RangePicker({
       session.switchSheet(parsed.sheetId);
     }
     setLocating(true);
-    await session.jump(addressName({ row: parsed.row, column: parsed.column }));
+    const endAddress = addressName({
+      row: parsed.row + parsed.rows - 1,
+      column: parsed.column + parsed.columns - 1,
+    });
+    const startAddress = addressName({
+      row: parsed.row,
+      column: parsed.column,
+    });
+    if (endAddress !== startAddress) await session.jump(endAddress);
+    await session.jump(startAddress);
     setLocating(false);
     if (session.view?.sheet.id !== parsed.sheetId || session.addressError) {
       setRangeError(true);

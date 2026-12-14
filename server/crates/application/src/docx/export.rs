@@ -1679,9 +1679,10 @@ impl Encoder {
           )?;
           self.push(paragraph);
         }
-        Block::TablePlaceholder { .. } | Block::UnsupportedBlock { .. } | Block::TableOfContents { .. } => {
-          self.warn("unsupported_block_omitted")
-        }
+        Block::TablePlaceholder { .. }
+        | Block::OpaqueReference { .. }
+        | Block::UnsupportedBlock { .. }
+        | Block::TableOfContents { .. } => self.warn("unsupported_block_omitted"),
       }
     }
     Ok(())

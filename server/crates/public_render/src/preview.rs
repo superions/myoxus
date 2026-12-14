@@ -655,6 +655,9 @@ impl PageSvgRenderer<'_> {
           });
           self.render_placeholder(indent);
         }
+        Block::OpaqueReference { .. } => {
+          self.render_placeholder(indent);
+        }
         Block::Divider { .. } => {
           self.body.push_str(&format!(
             "<path d=\"M20 {}H620\" stroke=\"{}\"/>",

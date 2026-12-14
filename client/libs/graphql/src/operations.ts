@@ -6548,6 +6548,7 @@ export type DocumentMetadataIndexFieldsFragment = {
   docId: string;
   externalId: string | null;
   docKind: Types.DocumentKind;
+  editorKind: Types.DocumentEditorKind;
   createdBy: string | null;
   updatedBy: string | null;
   journalDate: unknown;

@@ -99,12 +99,16 @@ pub struct CachedExcerpt {
   pub asset_revisions: Vec<(String, Option<String>)>,
   pub empty: bool,
   pub weight_bytes: u64,
+  /// True when the excerpt incorporates live actor-authorized spreadsheet or
+  /// embedded calculation-table projections that must never be shared or persisted.
+  pub has_private_embeds: bool,
 }
 
 #[derive(Debug, Clone)]
 enum ExcerptCoalesceError {
   Operation(PreviewOperationError),
   Dynamic(Arc<CachedExcerpt>),
+  PrivateEmbeds(Uuid, Arc<CachedExcerpt>),
 }
 
 #[derive(Clone)]
@@ -112,6 +116,7 @@ pub struct PreviewRuntime {
   pub output: Cache<PreviewCacheKey, Arc<CachedPreview>>,
   excerpt_output: Cache<ExcerptCacheKey, Arc<CachedExcerpt>>,
   dynamic_field_docs: Cache<(Uuid, Uuid, i64), ()>,
+  private_embed_docs: Cache<(Uuid, Uuid, i64), ()>,
   failures: Cache<PreviewCacheKey, PreviewOperationError>,
   prepared_fonts: Cache<String, Arc<PreparedContextEntry>>,
   request_admission: Arc<Semaphore>,
@@ -163,6 +168,10 @@ impl PreviewRuntime {
       .max_capacity(excerpt_max_entries)
       .time_to_idle(Duration::from_secs(config.output_cache_ttl_seconds.max(1_800)))
       .build();
+    let private_embed_docs = Cache::builder()
+      .max_capacity(excerpt_max_entries)
+      .time_to_idle(Duration::from_secs(config.output_cache_ttl_seconds.max(1_800)))
+      .build();
     let minimum_font_weight = config
       .prepared_font_cache_max_bytes
       .div_ceil(config.prepared_font_cache_max_entries.max(1));
@@ -181,6 +190,7 @@ impl PreviewRuntime {
       output,
       excerpt_output,
       dynamic_field_docs,
+      private_embed_docs,
       failures,
       prepared_fonts,
       request_admission: Arc::new(Semaphore::new(config.max_in_flight_requests)),
@@ -540,6 +550,21 @@ impl PreviewRuntime {
       policy_revision: policy_revision.to_string(),
     };
 
+    // Fast path for documents with live spreadsheet / embedded calc-table
+    // projections: always evaluate per actor without consulting or writing
+    // shared RAM/DB caches.
+    if self
+      .private_embed_docs
+      .get(&(workspace_id, doc_id, identity.revision))
+      .await
+      .is_some()
+    {
+      let built = self
+        .build_excerpt_miss(actor_id, state, workspace_id, doc_id, identity, config, policy_revision)
+        .await?;
+      return Ok((built, "miss"));
+    }
+
     // Fast path for known dynamic-field documents: check actor-formatted L1 cache.
     if self
       .dynamic_field_docs
@@ -573,7 +598,12 @@ impl PreviewRuntime {
           policy_revision,
         )
         .await?;
-      if built.fields.is_empty() {
+      if built.has_private_embeds {
+        self
+          .private_embed_docs
+          .insert((workspace_id, doc_id, neutral_key.revision), ())
+          .await;
+      } else if built.fields.is_empty() {
         self.excerpt_output.insert(neutral_key, Arc::clone(&built)).await;
       } else {
         self.excerpt_output.insert(actor_key, Arc::clone(&built)).await;
@@ -608,6 +638,7 @@ impl PreviewRuntime {
           asset_revisions: record.asset_revisions,
           empty: record.empty,
           weight_bytes,
+          has_private_embeds: false,
         });
         self.excerpt_output.insert(neutral_key, Arc::clone(&cached)).await;
         return Ok((cached, "db"));
@@ -635,6 +666,11 @@ impl PreviewRuntime {
           )
           .await
           .map_err(ExcerptCoalesceError::Operation)?;
+        if built.has_private_embeds {
+          // Never store actor-authorized live spreadsheet / calc-table
+          // excerpts under the shared neutral cache key.
+          return Err(ExcerptCoalesceError::PrivateEmbeds(actor_id, built));
+        }
         if !built.fields.is_empty() {
           // Never store actor-formatted dynamic fields under the shared neutral key.
           return Err(ExcerptCoalesceError::Dynamic(built));
@@ -646,6 +682,20 @@ impl PreviewRuntime {
     match coalesced {
       Ok(cached) => Ok((cached, "miss")),
       Err(error) => match error.as_ref() {
+        ExcerptCoalesceError::PrivateEmbeds(owner, cached) => {
+          self
+            .private_embed_docs
+            .insert((workspace_id, doc_id, identity.revision), ())
+            .await;
+          if *owner == actor_id {
+            Ok((Arc::clone(cached), "miss"))
+          } else {
+            let built = self
+              .build_excerpt_miss(actor_id, state, workspace_id, doc_id, identity, config, policy_revision)
+              .await?;
+            Ok((built, "miss"))
+          }
+        }
         ExcerptCoalesceError::Dynamic(cached) => {
           self
             .dynamic_field_docs
@@ -746,11 +796,49 @@ impl PreviewRuntime {
       (None, None)
     };
 
-    let empty = source.empty;
+    let mut empty = source.empty;
     let fields = source.fields;
     let field_freshness = source.field_freshness;
-    let ir = source.ir;
+    let mut ir = source.ir;
     let assets = source.assets;
+    let has_private_embeds = source.is_workbook || !source.calc_links.is_empty();
+
+    if source.is_workbook {
+      let language = resolve_actor_workbook_language(&state, actor_id).await;
+      let workbook_table = resolve_standalone_workbook_preview_table(
+        &state,
+        actor_id,
+        workspace_id,
+        doc_id,
+        language,
+        policy.projection.max_table_rows,
+        policy.projection.max_table_columns,
+      )
+      .await;
+      if let Some(table) = workbook_table {
+        ir.document.blocks = vec![table];
+        empty = false;
+      } else {
+        empty = true;
+      }
+    } else if !source.calc_links.is_empty() {
+      let language = resolve_actor_workbook_language(&state, actor_id).await;
+      let resolved = resolve_calc_table_preview_blocks(
+        &state,
+        actor_id,
+        workspace_id,
+        doc_id,
+        &source.calc_links,
+        language,
+        policy.projection.max_table_rows,
+        policy.projection.max_table_columns,
+      )
+      .await;
+      if !resolved.is_empty() {
+        replace_calc_table_blocks(&mut ir.document.blocks, &resolved);
+      }
+    }
+
     let excerpt = tokio::task::spawn_blocking(move || {
       build_preview_excerpt(
         &ir,
@@ -768,7 +856,7 @@ impl PreviewRuntime {
       serde_json::to_value(&excerpt).map_err(|error| PreviewOperationError::Unavailable(error.to_string()))?;
     let weight_bytes = serde_json::to_vec(&payload).map_or(256, |b| b.len() as u64);
 
-    if fields.is_empty() {
+    if fields.is_empty() && !has_private_embeds {
       let record = PersistedPreviewExcerpt {
         workspace_id,
         doc_id,
@@ -794,6 +882,7 @@ impl PreviewRuntime {
       asset_revisions,
       empty,
       weight_bytes,
+      has_private_embeds,
     }))
   }
 }
@@ -812,6 +901,250 @@ async fn resolve_actor_field_format(state: &ApiState, actor_id: Uuid) -> Result<
     preferences.date_format,
     preferences.time_format,
   ])
+}
+
+async fn resolve_actor_workbook_language(state: &ApiState, actor_id: Uuid) -> myoxus_application::xlsx::Language {
+  let locale = resolve_actor_field_format(state, actor_id)
+    .await
+    .ok()
+    .map(|format| format[0].clone());
+  myoxus_application::xlsx::Language::from_tag(locale.as_deref())
+}
+
+const MAX_CALC_PREVIEW_EMBEDS: usize = 4;
+const MAX_CALC_PREVIEW_CELL_CHARS: usize = 48;
+
+async fn resolve_standalone_workbook_preview_table(
+  state: &ApiState,
+  actor_id: Uuid,
+  workspace_id: Uuid,
+  doc_id: Uuid,
+  language: myoxus_application::xlsx::Language,
+  max_rows: usize,
+  max_cols: usize,
+) -> Option<myoxus_public_render::Block> {
+  use myoxus_application::{
+    permission::DocResource,
+    xlsx::{SheetVisibility, WorkbookService, view::ViewRevision},
+  };
+  use myoxus_domain::workbook::CellRange;
+
+  let permission = state.permission_service();
+  let service = WorkbookService {
+    documents: state.doc(),
+    permission: &permission,
+  };
+  let resource = DocResource {
+    user_id: actor_id,
+    workspace_id,
+    doc_id,
+  };
+  let info = service.info(&resource, None).await.ok()?;
+  let sheet = info
+    .sheets
+    .iter()
+    .find(|sheet| sheet.active && sheet.visibility == SheetVisibility::Visible)
+    .or_else(|| {
+      info
+        .sheets
+        .iter()
+        .find(|sheet| sheet.visibility == SheetVisibility::Visible)
+    })?;
+  let scan_rows = sheet.row_count.min(max_rows.max(20) as u32);
+  let scan_cols = sheet.column_count.min(max_cols.max(12) as u32);
+  if scan_rows == 0 || scan_cols == 0 {
+    return None;
+  }
+  let area = CellRange {
+    sheet_id: sheet.id,
+    row: 0,
+    column: 0,
+    rows: scan_rows,
+    columns: scan_cols,
+  };
+  let rev = ViewRevision {
+    revision_id: info.pointer.revision_id,
+    history_id: None,
+    language,
+  };
+  let tile = service.tile(&resource, rev, area).await.ok()?;
+  tile_to_preview_table("workbook-preview".to_string(), &tile, area, max_rows, max_cols)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn resolve_calc_table_preview_blocks(
+  state: &ApiState,
+  actor_id: Uuid,
+  workspace_id: Uuid,
+  doc_id: Uuid,
+  links: &[myoxus_application::xlsx::CalcLink],
+  language: myoxus_application::xlsx::Language,
+  max_rows: usize,
+  max_cols: usize,
+) -> std::collections::HashMap<String, myoxus_public_render::Block> {
+  use myoxus_application::{
+    permission::DocResource,
+    xlsx::{WorkbookService, view::ViewRevision},
+  };
+  use myoxus_domain::workbook::CellRange;
+
+  let permission = state.permission_service();
+  let service = WorkbookService {
+    documents: state.doc(),
+    permission: &permission,
+  };
+  let page = DocResource {
+    user_id: actor_id,
+    workspace_id,
+    doc_id,
+  };
+  let mut resolved = std::collections::HashMap::new();
+  for link in links.iter().take(MAX_CALC_PREVIEW_EMBEDS) {
+    let Ok(table) = service.calc_table(&page, link.clone()).await else {
+      continue;
+    };
+    let Ok((binding, _info)) = table.info().await else {
+      continue;
+    };
+    let bound = binding.selection.area;
+    let scan_rows = bound.rows.min(max_rows.max(16) as u32);
+    let scan_cols = bound.columns.min(max_cols.max(12) as u32);
+    if scan_rows == 0 || scan_cols == 0 {
+      continue;
+    }
+    let area = CellRange {
+      sheet_id: bound.sheet_id,
+      row: bound.row,
+      column: bound.column,
+      rows: scan_rows,
+      columns: scan_cols,
+    };
+    let rev = ViewRevision {
+      revision_id: binding.revision_id,
+      history_id: None,
+      language,
+    };
+    let Ok(tile) = table.tile(rev, area).await else {
+      continue;
+    };
+    if let Some(block) = tile_to_preview_table(link.block_id.clone(), &tile, area, max_rows, max_cols) {
+      resolved.insert(link.block_id.clone(), block);
+    }
+  }
+  resolved
+}
+
+fn tile_to_preview_table(
+  block_id: String,
+  tile: &myoxus_application::xlsx::view::Tile,
+  area: myoxus_domain::workbook::CellRange,
+  max_rows: usize,
+  max_cols: usize,
+) -> Option<myoxus_public_render::Block> {
+  use myoxus_public_render::{
+    Block, InlineText,
+    ir::{TableAppearance, TableDensity},
+  };
+  use std::collections::HashMap;
+
+  let bold_by_style: HashMap<u32, bool> = tile.styles.iter().map(|style| (style.id, style.bold)).collect();
+  let mut grid: HashMap<(u32, u32), (String, bool)> = HashMap::new();
+  for cell in &tile.cells {
+    let text = cell.display.trim();
+    if text.is_empty() {
+      continue;
+    }
+    if cell.row < area.row
+      || cell.column < area.column
+      || cell.row >= area.row.saturating_add(area.rows)
+      || cell.column >= area.column.saturating_add(area.columns)
+    {
+      continue;
+    }
+    let dr = cell.row - area.row;
+    let dc = cell.column - area.column;
+    let bold = bold_by_style.get(&cell.style_id).copied().unwrap_or(false);
+    grid.insert(
+      (dr, dc),
+      (truncate_preview_cell(text, MAX_CALC_PREVIEW_CELL_CHARS), bold),
+    );
+  }
+  if grid.is_empty() {
+    return None;
+  }
+
+  let selected_rows: Vec<u32> = (0..area.rows)
+    .filter(|&dr| (0..area.columns).any(|dc| grid.contains_key(&(dr, dc))))
+    .take(max_rows.max(1))
+    .collect();
+  let selected_cols: Vec<u32> = (0..area.columns)
+    .filter(|&dc| selected_rows.iter().any(|&dr| grid.contains_key(&(dr, dc))))
+    .take(max_cols.max(1))
+    .collect();
+  if selected_cols.is_empty() || selected_rows.is_empty() {
+    return None;
+  }
+
+  let rows = selected_rows
+    .iter()
+    .map(|&dr| {
+      selected_cols
+        .iter()
+        .map(|&dc| match grid.get(&(dr, dc)) {
+          Some((text, bold)) => {
+            let mut span = InlineText::plain(text.clone());
+            span.bold = *bold;
+            vec![span]
+          }
+          None => Vec::new(),
+        })
+        .collect::<Vec<_>>()
+    })
+    .collect::<Vec<_>>();
+
+  Some(Block::Table {
+    block_id,
+    rows,
+    header_rows: Some(1),
+    appearance: Some(TableAppearance::Grid),
+    density: Some(TableDensity::Compact),
+  })
+}
+
+fn truncate_preview_cell(text: &str, max_chars: usize) -> String {
+  let mut chars = text.chars();
+  let collected: String = chars.by_ref().take(max_chars).collect();
+  if chars.next().is_some() {
+    let trimmed: String = collected.chars().take(max_chars.saturating_sub(1)).collect();
+    format!("{trimmed}…")
+  } else {
+    collected
+  }
+}
+
+fn replace_calc_table_blocks(
+  blocks: &mut [myoxus_public_render::Block],
+  resolved: &std::collections::HashMap<String, myoxus_public_render::Block>,
+) {
+  use myoxus_public_render::Block;
+  for block in blocks {
+    match block {
+      Block::OpaqueReference { block_id, flavour } if flavour == "myoxus:calc-table" => {
+        if let Some(table) = resolved.get(block_id) {
+          *block = table.clone();
+        }
+      }
+      Block::Callout { children, .. } | Block::FootnoteDefinition { children, .. } => {
+        replace_calc_table_blocks(children, resolved);
+      }
+      Block::List { list, .. } => {
+        for item in &mut list.items {
+          replace_calc_table_blocks(&mut item.children, resolved);
+        }
+      }
+      _ => {}
+    }
+  }
 }
 
 async fn validate_asset_revisions_current(

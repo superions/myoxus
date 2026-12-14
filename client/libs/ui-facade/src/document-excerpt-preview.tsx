@@ -3,6 +3,8 @@
 import "./document-excerpt-preview.css";
 
 import { Box } from "@mantine/core";
+import { useI18n } from "@myoxus/i18n";
+import { DatabaseTableViewIcon, TableIcon } from "@myoxus/icons/react";
 import { memo } from "react";
 
 import { useResolvedDomTheme } from "./themed-img";
@@ -67,6 +69,7 @@ export type DocumentExcerptBlock =
       height?: number;
       simplified?: boolean;
     }
+  | { kind: "embed"; embedKind: "calc-table" | "database" }
   | { kind: "placeholder" };
 
 export type DocumentExcerptDocument = {
@@ -128,6 +131,7 @@ function renderBlocks(
   blocks: DocumentExcerptBlock[],
   prefix: string,
   colorScheme: "light" | "dark",
+  embedLabels: { calcTable: string; database: string },
 ) {
   return blocks.map((block, index) => {
     const key = `${prefix}-${index}`;
@@ -170,7 +174,12 @@ function renderBlocks(
               <p className="myoxus-doc-excerpt-p">{renderSpans(block.text)}</p>
             ) : null}
             {block.children?.length
-              ? renderBlocks(block.children, `${key}-c`, colorScheme)
+              ? renderBlocks(
+                  block.children,
+                  `${key}-c`,
+                  colorScheme,
+                  embedLabels,
+                )
               : null}
           </div>
         );
@@ -181,7 +190,12 @@ function renderBlocks(
               {block.label}
             </span>
             {block.children?.length
-              ? renderBlocks(block.children, `${key}-f`, colorScheme)
+              ? renderBlocks(
+                  block.children,
+                  `${key}-f`,
+                  colorScheme,
+                  embedLabels,
+                )
               : null}
           </div>
         );
@@ -227,6 +241,7 @@ function renderBlocks(
                         item.children,
                         `${key}-i-${itemIndex}-c`,
                         colorScheme,
+                        embedLabels,
                       )
                     : null}
                 </div>
@@ -359,6 +374,15 @@ function renderBlocks(
           </div>
         );
       }
+      case "embed": {
+        const isCalc = block.embedKind === "calc-table";
+        return (
+          <div key={key} className="myoxus-doc-excerpt-embed">
+            {isCalc ? <TableIcon /> : <DatabaseTableViewIcon />}
+            <span>{isCalc ? embedLabels.calcTable : embedLabels.database}</span>
+          </div>
+        );
+      }
       case "placeholder":
         return (
           <div key={key} className="myoxus-doc-excerpt-placeholder">
@@ -381,6 +405,11 @@ export const DocumentExcerptPreview = memo(function DocumentExcerptPreview({
   mode,
 }: DocumentExcerptPreviewProps) {
   const colorScheme = useResolvedDomTheme();
+  const t = useI18n();
+  const embedLabels = {
+    calcTable: t["com.myoxus.calc-table.title"](),
+    database: t["com.myoxus.common.kind.database"](),
+  };
   const likelyClipped =
     mode === "masonry" && (excerpt.truncated || excerpt.blocks.length >= 6);
   return (
@@ -391,7 +420,7 @@ export const DocumentExcerptPreview = memo(function DocumentExcerptPreview({
         data-mode={mode}
         data-myoxus-ui-role="document-excerpt-preview"
       >
-        {renderBlocks(excerpt.blocks, "b", colorScheme)}
+        {renderBlocks(excerpt.blocks, "b", colorScheme, embedLabels)}
       </Box>
     </Box>
   );

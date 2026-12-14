@@ -339,6 +339,7 @@ export class DocsService extends Service {
         await this.framework.get(GuardService).can("Workspace_CreateDoc"),
       ),
     read: async (id, signal) => {
+      this.store.markLocalWorkbookCreated(id);
       await this.list.doc$(id).waitFor(Boolean, signal);
       const reader = this.workbookReader(id);
       if (!reader) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
@@ -358,6 +359,7 @@ export class DocsService extends Service {
       variables: { input: { operationId, title, workspaceId, folderId } },
       context: { signal },
     });
+    this.store.markLocalWorkbookCreated(id);
     await this.list.doc$(id).waitFor(Boolean, signal);
     return id;
   }
@@ -389,6 +391,10 @@ export class DocsService extends Service {
 
   docKind$(id: string) {
     return this.store.watchDocKind(id);
+  }
+
+  editorKind$(id: string) {
+    return this.store.watchDocEditorKind(id);
   }
 
   docKinds$() {

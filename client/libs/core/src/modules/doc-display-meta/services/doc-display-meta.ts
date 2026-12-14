@@ -4,6 +4,7 @@ import {
   EdgelessIcon,
   LinkIcon,
   PageIcon,
+  TableIcon,
   TodayIcon,
   TomorrowIcon,
   YesterdayIcon,
@@ -45,6 +46,7 @@ const rcIcons = {
   EdgelessIcon,
   LinkIcon,
   PageIcon,
+  TableIcon,
   TodayIcon,
   TomorrowIcon,
   YesterdayIcon,
@@ -94,6 +96,7 @@ export class DocDisplayMetaService extends Service {
       const journalIcon = journalDateString
         ? this.getJournalIconName(journalDateString)
         : undefined;
+      const editorKind = doc?.editorKind$ ? get(doc.editorKind$) : undefined;
       const mode = doc ? get(doc.primaryMode$) : undefined;
       const finalMode = options?.mode ?? mode ?? "page";
 
@@ -106,6 +109,10 @@ export class DocDisplayMetaService extends Service {
       }
 
       if (journalIcon) return journalIcon;
+
+      if (editorKind === "workbook") {
+        return "TableIcon" as const;
+      }
 
       // default icon
       return finalMode === "edgeless"

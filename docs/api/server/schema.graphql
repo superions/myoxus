@@ -8320,6 +8320,7 @@ type DocumentMetadataIndexRowType {
   docKind: DocumentKind!
   documentTypeId: ID
   edgelessColorTheme: String
+  editorKind: DocumentEditorKind!
   externalId: ID
   integrationType: String
   isTemplate: Boolean!

@@ -23,7 +23,7 @@ use crate::ir::{CalloutAppearance, TableAppearance, TableDensity};
 use crate::preview::{PreparedPreviewContext, PreviewAsset, PreviewAssetKind, PreviewPolicy, PreviewRenderError};
 use crate::{Block, InlineText, PublicDocIr, PublicListKind, RenderDiagnostic};
 
-pub const PREVIEW_EXCERPT_VERSION: &str = "myoxus-page-excerpt-v2";
+pub const PREVIEW_EXCERPT_VERSION: &str = "myoxus-page-excerpt-v3";
 
 const MAX_THUMBNAIL_WIDTH: u32 = 600;
 const MAX_THUMBNAIL_HEIGHT: u32 = 360;
@@ -148,7 +148,18 @@ pub enum PreviewExcerptBlock {
     #[serde(default, skip_serializing_if = "is_false")]
     simplified: bool,
   },
+  Embed {
+    #[serde(rename = "embedKind")]
+    embed_kind: PreviewEmbedKind,
+  },
   Placeholder,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PreviewEmbedKind {
+  CalcTable,
+  Database,
 }
 
 /// Returns `true` when building the structured excerpt requires a font-backed
@@ -400,6 +411,14 @@ fn convert_blocks(
           block_id: Some(block_id.clone()),
         });
         out.push(PreviewExcerptBlock::Placeholder);
+      }
+      Block::OpaqueReference { flavour, .. } => {
+        let embed_kind = if flavour == "myoxus:calc-table" {
+          PreviewEmbedKind::CalcTable
+        } else {
+          PreviewEmbedKind::Database
+        };
+        out.push(PreviewExcerptBlock::Embed { embed_kind });
       }
       Block::Divider { .. } => out.push(PreviewExcerptBlock::Divider),
       Block::TableOfContents { title, .. } => {

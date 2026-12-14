@@ -346,6 +346,7 @@ impl DocumentMetadataPolicyRepository for MockAttributesRepo {
             doc_id: state.doc_id,
             external_id: state.doc_id.to_string(),
             doc_kind: myoxus_domain::entities::DocKind::Content,
+            is_workbook: false,
             created_by: None,
             updated_by: None,
             journal_date: None,

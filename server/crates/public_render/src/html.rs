@@ -140,6 +140,7 @@ fn collect_document_headings(blocks: &[Block]) -> (Vec<HeadingAnchor>, Vec<Strin
         | Block::BookmarkCard { .. }
         | Block::Table { .. }
         | Block::TablePlaceholder { .. }
+        | Block::OpaqueReference { .. }
         | Block::UnsupportedBlock { .. } => {}
       }
     }
@@ -580,6 +581,7 @@ fn render_document_body(ir: &PublicDocIr, options: &HtmlRenderOptions, renderer:
       Block::TablePlaceholder { .. } => {
         html.push_str("<p class=\"mx-public-unsupported\" data-myoxus-role=\"public-unsupported\" data-pagefind-ignore>Table preview unavailable.</p>")
       }
+      Block::OpaqueReference { .. } => html.push_str("<p>Target unavailable</p>"),
       Block::UnsupportedBlock { .. } => html.push_str(
         "<p class=\"mx-public-unsupported\" data-myoxus-role=\"public-unsupported\" data-pagefind-ignore>Content preview unavailable.</p>",
       ),
@@ -706,6 +708,7 @@ fn render_nested_block(
     Block::TablePlaceholder { .. } => html.push_str(
       "<p class=\"mx-public-unsupported\" data-myoxus-role=\"public-unsupported\" data-pagefind-ignore>Table preview unavailable.</p>",
     ),
+    Block::OpaqueReference { .. } => html.push_str("<p>Target unavailable</p>"),
     Block::UnsupportedBlock { .. } => html.push_str(
       "<p class=\"mx-public-unsupported\" data-myoxus-role=\"public-unsupported\" data-pagefind-ignore>Content preview unavailable.</p>",
     ),

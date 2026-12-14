@@ -224,6 +224,7 @@ fragment DocumentMetadataIndexFields on DocumentMetadataIndexRowType {
     docId
     externalId
     docKind
+    editorKind
     createdBy
     updatedBy
     journalDate

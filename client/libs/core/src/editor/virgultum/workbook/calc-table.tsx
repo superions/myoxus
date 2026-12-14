@@ -14,11 +14,15 @@ import {
   DeleteIcon,
   DuplicateIcon,
   EditIcon,
-  FileIconXlsxIcon,
   GlobeIcon,
   GridIcon,
   HeaderRowIcon,
+  InsertBelowIcon,
+  InsertRightIcon,
+  MinusIcon,
   MoreHorizontalIcon,
+  OpenInNewIcon,
+  TableIcon,
 } from "@myoxus/icons/react";
 import {
   Badge,
@@ -176,6 +180,8 @@ export default function CalcTable({
     () => showHeaders$.value,
   );
   const [generation, reload] = useState(0);
+  const [active, setActive] = useState(false);
+  const pendingRangeScroll = useRef<"row" | "column" | null>(null);
   const t = useI18n();
   const isHistory = Boolean(history);
   const canMutatePage = !isHistory && !readonly && !model.store.readonly;
@@ -304,6 +310,9 @@ export default function CalcTable({
           cardRef={cardRef}
           model={model}
           session={session}
+          active={active}
+          setActive={setActive}
+          pendingRangeScroll={pendingRangeScroll}
           workbookId={workbookId}
           height={height}
           includePublicValues={includePublicValues}
@@ -336,6 +345,9 @@ function RangeCard({
   cardRef,
   model,
   session,
+  active,
+  setActive,
+  pendingRangeScroll,
   workbookId,
   height,
   includePublicValues,
@@ -350,6 +362,9 @@ function RangeCard({
   cardRef: React.RefObject<HTMLDivElement | null>;
   model: CalcTableBlockModel;
   session: WorkbookSession;
+  active: boolean;
+  setActive: React.Dispatch<React.SetStateAction<boolean>>;
+  pendingRangeScroll: React.MutableRefObject<"row" | "column" | null>;
   workbookId: string;
   height?: number;
   includePublicValues: boolean;
@@ -367,13 +382,15 @@ function RangeCard({
 }) {
   useSyncExternalStore(session.subscribe, session.snapshot);
   const t = useI18n();
+  const docs = useService(DocsService);
   const framework = useFramework();
   const workbench = useServiceOptional(WorkbenchService)?.workbench;
   const { info, view, edit } = session;
   const binding = info?.calcTable;
-  const [active, setActive] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [editingRange, setEditingRange] = useState(false);
+  const [adjustingRange, setAdjustingRange] = useState(false);
+  const rangeAdjustOp = useRef<AbortController | null>(null);
   const [localGridlines, setLocalGridlines] = useState<boolean | undefined>(
     undefined,
   );
@@ -410,7 +427,7 @@ function RangeCard({
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("focusin", onFocusIn, true);
     };
-  }, [active, cardRef]);
+  }, [active, cardRef, setActive]);
 
   useEffect(() => {
     const cancelResize = () => {
@@ -419,8 +436,38 @@ function RangeCard({
       setDragHeight(null);
     };
     window.addEventListener("blur", cancelResize);
-    return () => window.removeEventListener("blur", cancelResize);
+    return () => {
+      window.removeEventListener("blur", cancelResize);
+      rangeAdjustOp.current?.abort();
+      rangeAdjustOp.current = null;
+    };
   }, []);
+
+  useEffect(() => {
+    const axis = pendingRangeScroll.current;
+    if (
+      !axis ||
+      !binding ||
+      !view ||
+      !session.viewport ||
+      session.viewport.pending
+    )
+      return;
+    pendingRangeScroll.current = null;
+    const frame = requestAnimationFrame(() => {
+      const grid = cardRef.current?.querySelector<HTMLElement>('[role="grid"]');
+      if (!grid) return;
+      if (axis === "column") {
+        grid.scrollLeft = grid.scrollWidth;
+      } else if (axis === "row") {
+        grid.scrollTop = grid.scrollHeight;
+      }
+      if (active) {
+        grid.focus({ preventScroll: true });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, binding, cardRef, pendingRangeScroll, session.viewport, view]);
 
   useEffect(() => {
     if (
@@ -449,7 +496,15 @@ function RangeCard({
       cancelAnimationFrame(outer);
       if (inner) cancelAnimationFrame(inner);
     };
-  }, [model.id, binding, view, session.viewport, edit.enabled, cardRef]);
+  }, [
+    model.id,
+    binding,
+    view,
+    session.viewport,
+    edit.enabled,
+    cardRef,
+    setActive,
+  ]);
 
   const moveBlock = useCallback(
     (direction: -1 | 1) => {
@@ -529,6 +584,144 @@ function RangeCard({
     ? t["com.myoxus.workbook.hide-gridlines"]()
     : t["com.myoxus.workbook.show-gridlines"]();
 
+  const boundSelection = binding?.selection;
+  const canAddRow = Boolean(
+    canMutatePage &&
+    !isHistory &&
+    !adjustingRange &&
+    !edit.pending &&
+    boundSelection &&
+    view &&
+    info &&
+    boundSelection.row + boundSelection.rows < 1_048_576 &&
+    (boundSelection.rows + 1) * boundSelection.columns <= 16_384,
+  );
+  const canAddColumn = Boolean(
+    canMutatePage &&
+    !isHistory &&
+    !adjustingRange &&
+    !edit.pending &&
+    boundSelection &&
+    view &&
+    info &&
+    boundSelection.column + boundSelection.columns < 16_384 &&
+    boundSelection.rows * (boundSelection.columns + 1) <= 16_384,
+  );
+  const canRemoveRow = Boolean(
+    canMutatePage &&
+    !isHistory &&
+    !adjustingRange &&
+    !edit.pending &&
+    boundSelection &&
+    view &&
+    info &&
+    boundSelection.rows > 1,
+  );
+  const canRemoveColumn = Boolean(
+    canMutatePage &&
+    !isHistory &&
+    !adjustingRange &&
+    !edit.pending &&
+    boundSelection &&
+    view &&
+    info &&
+    boundSelection.columns > 1,
+  );
+
+  const adjustRange = useCallback(
+    async (deltaRows: number, deltaColumns: number) => {
+      if (
+        !canMutatePage ||
+        isHistory ||
+        rangeAdjustOp.current ||
+        !boundSelection ||
+        !view ||
+        !info ||
+        edit.pending
+      )
+        return;
+      const nextRows = boundSelection.rows + deltaRows;
+      const nextColumns = boundSelection.columns + deltaColumns;
+      if (
+        nextRows < 1 ||
+        nextColumns < 1 ||
+        boundSelection.row + nextRows > 1_048_576 ||
+        boundSelection.column + nextColumns > 16_384 ||
+        nextRows * nextColumns > 16_384
+      )
+        return;
+      const sourceReader = docs.workbookReader(
+        workbookId,
+        undefined,
+        t.language,
+      );
+      if (!sourceReader) return;
+      const controller = new AbortController();
+      rangeAdjustOp.current = controller;
+      setAdjustingRange(true);
+      try {
+        const nextAnchorId = await sourceReader.bind(
+          {
+            pageId: model.store.id,
+            revisionId: info.revisionId,
+            area: {
+              sheetId: view.sheet.id,
+              row: boundSelection.row,
+              column: boundSelection.column,
+              rows: nextRows,
+              columns: nextColumns,
+            },
+          },
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        const store = model.store;
+        if (store.readonly || store.getModelById(model.id) !== model) return;
+        const patch: { anchorId: string; height?: number } = {
+          anchorId: nextAnchorId,
+        };
+        if (height !== undefined && deltaRows !== 0) {
+          patch.height = Math.max(
+            MIN_RESIZE_HEIGHT,
+            Math.min(
+              MAX_HEIGHT,
+              Math.round(height + deltaRows * view.sheet.defaultRowHeight),
+            ),
+          );
+        }
+        store.captureSync();
+        if (deltaColumns > 0) {
+          pendingRangeScroll.current = "column";
+        } else if (deltaRows > 0) {
+          pendingRangeScroll.current = "row";
+        }
+        store.updateBlock(model, patch);
+        store.captureSync();
+      } catch {
+        if (!controller.signal.aborted) {
+          notify({ title: t["com.myoxus.calc-table.failed"]() });
+        }
+      } finally {
+        if (!controller.signal.aborted) setAdjustingRange(false);
+        rangeAdjustOp.current = null;
+      }
+    },
+    [
+      boundSelection,
+      canMutatePage,
+      docs,
+      edit.pending,
+      height,
+      info,
+      isHistory,
+      model,
+      pendingRangeScroll,
+      t,
+      view,
+      workbookId,
+    ],
+  );
+
   const canMoveUp = canMutatePage && Boolean(model.store.getPrev(model));
   const canMoveDown = canMutatePage && Boolean(model.store.getNext(model));
 
@@ -544,6 +737,42 @@ function RangeCard({
             >
               {t["com.myoxus.calc-table.change-range"]()}
             </MenuItem>
+          )}
+          {canMutatePage && boundSelection && (
+            <>
+              <MenuItem
+                prefix={<InsertBelowIcon />}
+                disabled={!canAddRow}
+                onSelect={() => void adjustRange(1, 0)}
+              >
+                {t["com.myoxus.calc-table.add-row"]()}
+              </MenuItem>
+              <MenuItem
+                prefix={<InsertRightIcon />}
+                disabled={!canAddColumn}
+                onSelect={() => void adjustRange(0, 1)}
+              >
+                {t["com.myoxus.calc-table.add-column"]()}
+              </MenuItem>
+              {boundSelection.rows > 1 && (
+                <MenuItem
+                  prefix={<MinusIcon />}
+                  disabled={!canRemoveRow}
+                  onSelect={() => void adjustRange(-1, 0)}
+                >
+                  {t["com.myoxus.calc-table.remove-row"]()}
+                </MenuItem>
+              )}
+              {boundSelection.columns > 1 && (
+                <MenuItem
+                  prefix={<MinusIcon />}
+                  disabled={!canRemoveColumn}
+                  onSelect={() => void adjustRange(0, -1)}
+                >
+                  {t["com.myoxus.calc-table.remove-column"]()}
+                </MenuItem>
+              )}
+            </>
           )}
           {canMutatePage && <MenuSeparator />}
           <MenuItem
@@ -675,9 +904,7 @@ function RangeCard({
     );
 
   const { selection } = binding;
-  const area = [selection.name, view.sheet.name + "!" + rangeLabel(selection)]
-    .filter(Boolean)
-    .join(" · ");
+  const subtitle = selection.name || undefined;
 
   const open = (event: MouseEvent) => {
     const at = inferOpenMode(event);
@@ -757,16 +984,22 @@ function RangeCard({
           orientation="vertical"
           contained
           title={binding.title || t.Untitled()}
-          icon={<FileIconXlsxIcon />}
-          metadata={area}
-          status={<Results session={session} />}
+          icon={<TableIcon />}
+          metadata={subtitle}
+          status={<Results session={session} quiet />}
           actions={
             isHistory ? undefined : (
               <Group gap="xs" wrap="nowrap">
                 {workbench && (
-                  <Button variant="plain" size="small" onClick={open}>
-                    {t["com.myoxus.calc-table.open"]()}
-                  </Button>
+                  <IconButton
+                    variant="plain"
+                    aria-label={t["com.myoxus.calc-table.open"]()}
+                    tooltip={t["com.myoxus.calc-table.open"]()}
+                    data-testid="calc-table-open"
+                    onClick={open}
+                  >
+                    <OpenInNewIcon />
+                  </IconButton>
                 )}
                 {blockMenu}
               </Group>
@@ -803,6 +1036,33 @@ function RangeCard({
                   <Divider orientation="vertical" />
                   <EntryField session={session} field="formula" />
                   <SavedResult session={session} />
+                  {canMutatePage && !edit.pending && (
+                    <>
+                      <Divider orientation="vertical" />
+                      <IconButton
+                        variant="plain"
+                        aria-label={t["com.myoxus.calc-table.add-row"]()}
+                        tooltip={t["com.myoxus.calc-table.add-row"]()}
+                        data-testid="calc-table-add-row"
+                        disabled={!canAddRow}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => void adjustRange(1, 0)}
+                      >
+                        <InsertBelowIcon />
+                      </IconButton>
+                      <IconButton
+                        variant="plain"
+                        aria-label={t["com.myoxus.calc-table.add-column"]()}
+                        tooltip={t["com.myoxus.calc-table.add-column"]()}
+                        data-testid="calc-table-add-column"
+                        disabled={!canAddColumn}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => void adjustRange(0, 1)}
+                      >
+                        <InsertRightIcon />
+                      </IconButton>
+                    </>
+                  )}
                   <Divider orientation="vertical" />
                   <IconButton
                     variant={effectiveGridlines ? "soft" : "plain"}
@@ -810,6 +1070,7 @@ function RangeCard({
                     aria-pressed={effectiveGridlines}
                     tooltip={gridlinesLabel}
                     data-testid="calc-table-toggle-gridlines"
+                    onMouseDown={(event) => event.preventDefault()}
                     onClick={toggleGridlines}
                   >
                     <GridIcon />

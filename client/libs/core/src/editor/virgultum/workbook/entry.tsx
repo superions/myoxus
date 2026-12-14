@@ -279,9 +279,16 @@ export function EditActions({ session }: Props) {
         edit.clipboard.enabled && <ClipboardActions session={session} />
       )}
       {!narrow && canSum && (
-        <Button variant="plain" onClick={() => void edit.formula.sum()}>
+        <Button
+          variant="plain"
+          size="small"
+          onClick={() => void edit.formula.sum()}
+        >
           {sum}
         </Button>
+      )}
+      {!narrow && (edit.clipboard.enabled || canSum) && (
+        <Divider orientation="vertical" />
       )}
       <IconButton
         variant="plain"

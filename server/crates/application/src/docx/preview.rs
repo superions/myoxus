@@ -466,6 +466,7 @@ impl PreviewProjector {
       Block::FootnoteDefinition { .. }
       | Block::TableOfContents { .. }
       | Block::TablePlaceholder { .. }
+      | Block::OpaqueReference { .. }
       | Block::UnsupportedBlock { .. } => None,
     }
   }

@@ -1403,7 +1403,7 @@ fn render_plain_text_blocks(blocks: &[Block], purpose: PlainTextPurpose) -> Stri
           push_line(&mut output, &cells.join("\t"));
         }
       }
-      Block::TablePlaceholder { .. } | Block::UnsupportedBlock { .. } => {
+      Block::TablePlaceholder { .. } | Block::OpaqueReference { .. } | Block::UnsupportedBlock { .. } => {
         if matches!(purpose, PlainTextPurpose::Export) {
           push_line(&mut output, "[Unsupported content]");
         }

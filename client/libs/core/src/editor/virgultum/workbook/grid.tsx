@@ -30,6 +30,10 @@ function luminance(hex: string) {
     .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
 }
+function fillTone(background?: string): "light" | "dark" | undefined {
+  if (!background || !/^#[0-9a-f]{6}$/i.test(background)) return undefined;
+  return luminance(background) > 0.179 ? "light" : "dark";
+}
 function paint({ cell, style: s, width, height }: PaintedCell): CSSProperties {
   const css: CSSProperties = { width, height };
   if (cell?.kind === "NUMBER") css.textAlign = "right";
@@ -51,7 +55,8 @@ function paint({ cell, style: s, width, height }: PaintedCell): CSSProperties {
         ? "light-dark(var(--mantine-color-text)," + s.foreground + ")"
         : "light-dark(" + s.foreground + ",var(--mantine-color-text))";
   }
-  if (s.font) css.fontFamily = JSON.stringify(s.font);
+  if (s.font)
+    css.fontFamily = JSON.stringify(s.font) + ", var(--mantine-font-family)";
   if (s.fontSize) css.fontSize = s.fontSize + "pt";
   if (s.bold) css.fontWeight = "bold";
   if (s.italic) css.fontStyle = "italic";
@@ -552,10 +557,9 @@ export function WorkbookGrid({
                       }
                     }}
                     data-active={
-                      structure.band?.axis === "COLUMNS"
-                        ? c.index >= selection.column &&
-                          c.index < selection.column + selection.columns
-                        : active.column === c.index
+                      structure.band?.axis !== "ROWS" &&
+                      c.index >= selection.column &&
+                      c.index < selection.column + selection.columns
                     }
                     style={{
                       left: x(c.index, c.offset),
@@ -595,10 +599,9 @@ export function WorkbookGrid({
                           }
                         }}
                         data-active={
-                          structure.band?.axis === "ROWS"
-                            ? r.index >= selection.row &&
-                              r.index < selection.row + selection.rows
-                            : active.row === r.index
+                          structure.band?.axis !== "COLUMNS" &&
+                          r.index >= selection.row &&
+                          r.index < selection.row + selection.rows
                         }
                         style={{
                           top: y(r.index, r.offset),
@@ -634,6 +637,9 @@ export function WorkbookGrid({
                           addressName(c) + " " + (c.cell?.display ?? "")
                         }
                         data-overflow={!!c.textWidth}
+                        data-fill-tone={fillTone(
+                          c.style?.background ?? undefined,
+                        )}
                         data-preserved={c.cell?.preservedOnly}
                         title={
                           c.cell?.preservedOnly
@@ -659,8 +665,19 @@ export function WorkbookGrid({
                           />
                         ) : c.textWidth ? (
                           <span
-                            className="workbook-overflow"
-                            style={{ width: c.textWidth }}
+                            className={
+                              c.textOverflow === "left"
+                                ? "workbook-overflow workbook-overflow-left"
+                                : "workbook-overflow"
+                            }
+                            style={
+                              c.textOverflow === "left"
+                                ? {
+                                    width: `calc(100% + ${c.textWidth - c.width}px)`,
+                                    marginInlineStart: -(c.textWidth - c.width),
+                                  }
+                                : { width: c.textWidth }
+                            }
                           >
                             {c.cell?.display}
                           </span>

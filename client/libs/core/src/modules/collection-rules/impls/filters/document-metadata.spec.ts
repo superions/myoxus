@@ -3,7 +3,7 @@
  */
 import { firstValueFrom, take, toArray } from "rxjs";
 import { describe, expect, test, vi } from "vitest";
-import { DocumentKind } from "@myoxus/graphql";
+import { DocumentEditorKind, DocumentKind } from "@myoxus/graphql";
 import { LiveData } from "@myoxus/infra";
 import type { DocumentMetadataIndexState } from "../../../document-metadata/services/document-metadata-cache";
 
@@ -24,6 +24,7 @@ const UUID_DEFAULT_ID = "10000000-0000-4000-8000-000000000001";
 const COLLISION_EXTERNAL_ID = "10000000-0000-4000-8000-000000000002";
 const nativeDefaults = {
   docKind: DocumentKind.CONTENT,
+  editorKind: DocumentEditorKind.STANDARD,
   responsibleUserId: null,
   responsibleName: null,
   createdBy: null,

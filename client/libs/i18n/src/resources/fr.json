@@ -12195,5 +12195,9 @@
   "com.myoxus.workbook.gridlines": "Quadrillage",
   "com.myoxus.workbook.show-gridlines": "Afficher le quadrillage",
   "com.myoxus.workbook.hide-gridlines": "Masquer le quadrillage",
-  "com.myoxus.workbook.headers": "En-têtes de lignes et de colonnes"
+  "com.myoxus.workbook.headers": "En-têtes de lignes et de colonnes",
+  "com.myoxus.calc-table.add-row": "Ajouter une ligne",
+  "com.myoxus.calc-table.add-column": "Ajouter une colonne",
+  "com.myoxus.calc-table.remove-row": "Supprimer la dernière ligne",
+  "com.myoxus.calc-table.remove-column": "Supprimer la dernière colonne"
 }

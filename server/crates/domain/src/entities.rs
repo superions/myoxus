@@ -2196,6 +2196,8 @@ pub struct DocumentMetadataIndexRow {
   pub external_id: String,
   #[serde(default)]
   pub doc_kind: DocKind,
+  #[serde(default)]
+  pub is_workbook: bool,
   pub created_by: Option<uuid::Uuid>,
   pub updated_by: Option<uuid::Uuid>,
   pub journal_date: Option<chrono::NaiveDate>,
