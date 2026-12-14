@@ -1337,7 +1337,11 @@ export const Menu = forwardRef(function Menu(
         offset={menuOffset(sideOffset, alignOffset)}
         middlewares={middlewares}
         shadow="md"
-        zIndex={insideModal ? undefined : cssVar("zIndexPopover")}
+        zIndex={
+          insideModal
+            ? "calc(var(--mb-z-index, var(--myoxus-z-index-modal)) + 1)"
+            : cssVar("zIndexPopover")
+        }
       >
         <MantineMenu.Target>{target}</MantineMenu.Target>
         <MantineMenu.Dropdown

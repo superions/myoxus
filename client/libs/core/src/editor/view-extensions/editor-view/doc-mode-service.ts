@@ -1,4 +1,8 @@
-import type { DocService, DocsService } from "@myoxus/core/modules/doc";
+import {
+  primaryModeToEditorMode,
+  type DocService,
+  type DocsService,
+} from "@myoxus/core/modules/doc";
 import type { EditorService } from "@myoxus/core/modules/editor";
 import type { DocMode } from "@virgultum/editor/model";
 import {
@@ -12,7 +16,6 @@ export function patchDocModeService(
   docsService: DocsService,
   editorService: EditorService,
 ): ExtensionType {
-  const DEFAULT_MODE = "page";
   class MyoxusDocModeService implements DocModeProvider {
     setEditorMode = (mode: DocMode) => {
       editorService.editor.setMode(mode);
@@ -31,21 +34,19 @@ export function patchDocModeService(
       const mode = id
         ? docsService.list.getPrimaryMode(id)
         : docService.doc.getPrimaryMode();
-      return (mode || DEFAULT_MODE) as DocMode;
+      return primaryModeToEditorMode(mode);
     };
     togglePrimaryMode = (id?: string) => {
       const mode = id
         ? docsService.list.togglePrimaryMode(id)
         : docService.doc.togglePrimaryMode();
-      return (mode || DEFAULT_MODE) as DocMode;
+      return primaryModeToEditorMode(mode);
     };
     onPrimaryModeChange = (handler: (mode: DocMode) => void, id?: string) => {
       const mode$ = id
         ? docsService.list.primaryMode$(id)
         : docService.doc.primaryMode$;
-      const sub = mode$.subscribe((m) =>
-        handler((m || DEFAULT_MODE) as DocMode),
-      );
+      const sub = mode$.subscribe((m) => handler(primaryModeToEditorMode(m)));
       return sub;
     };
   }

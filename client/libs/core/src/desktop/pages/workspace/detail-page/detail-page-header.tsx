@@ -185,6 +185,7 @@ export function NormalPageHeader({
 }: PageHeaderProps) {
   const editor = useService(EditorService).editor;
   const currentMode = useLiveData(editor.mode$);
+  const primaryMode = useLiveData(editor.doc.primaryMode$);
   const readingMode = useLiveData(editor.readingMode$);
   const workbench = useService(WorkbenchService).workbench;
   const i18n = useI18n();
@@ -200,7 +201,13 @@ export function NormalPageHeader({
   return (
     <>
       <ViewTitle title={title} />
-      <ViewIcon icon={currentMode ?? "page"} />
+      <ViewIcon
+        icon={
+          primaryMode === "presentation"
+            ? "presentation"
+            : (currentMode ?? "page")
+        }
+      />
       <WorkbenchHeaderFrame
         data-myoxus-ui-role="workbench-document-header-frame"
         left={<EditorModeSwitch />}

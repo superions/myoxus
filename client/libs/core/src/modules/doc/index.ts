@@ -9,6 +9,12 @@ export { DocsService, DocProvisioningError } from "./services/docs";
 export { CoreDocEmbedProvider } from "./services/doc-embed";
 export { DocumentLifecycleStore } from "./stores/document-lifecycle";
 export { normalizeDocKind, type ResolvedDocKind } from "./stores/docs";
+export {
+  normalizeDocumentPrimaryMode,
+  primaryModeToEditorMode,
+  type DocCreateOptions,
+  type DocumentPrimaryMode,
+} from "./types";
 
 import type { Framework } from "@myoxus/infra";
 

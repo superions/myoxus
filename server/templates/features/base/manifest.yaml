@@ -1,6 +1,6 @@
 formatVersion: 1
 id: myoxus.features.base
-version: 1.0.42
+version: 1.0.44
 capabilities:
   artwork: 1
   assistant: 1
@@ -855,12 +855,27 @@ components:
   - id: presentation.myoxus-clean-16x9.1.0.1
     kind: presentationTemplate
     path: presentations/myoxus-clean-16x9/1.0.1.zip
+  - id: presentation.myoxus-clean-16x9.1.0.3
+    kind: presentationTemplate
+    path: presentations/myoxus-clean-16x9/1.0.3.zip
   - id: presentation.myoxus-executive-16x9.1.0.0
     kind: presentationTemplate
     path: presentations/myoxus-executive-16x9/1.0.0.zip
   - id: presentation.myoxus-executive-16x9.1.0.1
     kind: presentationTemplate
     path: presentations/myoxus-executive-16x9/1.0.1.zip
+  - id: presentation.myoxus-executive-16x9.1.0.3
+    kind: presentationTemplate
+    path: presentations/myoxus-executive-16x9/1.0.3.zip
+  - id: presentation.myoxus-midnight-16x9.1.0.1
+    kind: presentationTemplate
+    path: presentations/myoxus-midnight-16x9/1.0.1.zip
+  - id: presentation.myoxus-bold-brand-16x9.1.0.1
+    kind: presentationTemplate
+    path: presentations/myoxus-bold-brand-16x9/1.0.1.zip
+  - id: presentation.myoxus-split-studio-16x9.1.0.1
+    kind: presentationTemplate
+    path: presentations/myoxus-split-studio-16x9/1.0.1.zip
 links:
   - kind: taskCore
     from:
@@ -3569,13 +3584,31 @@ exports:
       newWorkspaceDefault: true
   - id: presentation.myoxus-clean-16x9
     source:
-      component: presentation.myoxus-clean-16x9.1.0.1
-      export: myoxus-clean-16x9@1.0.1
+      component: presentation.myoxus-clean-16x9.1.0.3
+      export: myoxus-clean-16x9@1.0.3
     document:
       newWorkspaceDefault: true
   - id: presentation.myoxus-executive-16x9
     source:
-      component: presentation.myoxus-executive-16x9.1.0.1
-      export: myoxus-executive-16x9@1.0.1
+      component: presentation.myoxus-executive-16x9.1.0.3
+      export: myoxus-executive-16x9@1.0.3
+    document:
+      newWorkspaceDefault: true
+  - id: presentation.myoxus-midnight-16x9
+    source:
+      component: presentation.myoxus-midnight-16x9.1.0.1
+      export: myoxus-midnight-16x9@1.0.1
+    document:
+      newWorkspaceDefault: true
+  - id: presentation.myoxus-bold-brand-16x9
+    source:
+      component: presentation.myoxus-bold-brand-16x9.1.0.1
+      export: myoxus-bold-brand-16x9@1.0.1
+    document:
+      newWorkspaceDefault: true
+  - id: presentation.myoxus-split-studio-16x9
+    source:
+      component: presentation.myoxus-split-studio-16x9.1.0.1
+      export: myoxus-split-studio-16x9@1.0.1
     document:
       newWorkspaceDefault: true

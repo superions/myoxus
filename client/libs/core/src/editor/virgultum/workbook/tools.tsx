@@ -53,6 +53,9 @@ import {
 } from "@virgultum/content/workbook";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+/** Default OOXML data-bar fill color sent to the server workbook engine. */
+const DEFAULT_CF_DATA_BAR_HEX = "#3B82F6";
+
 function keepGridFocus(event: React.MouseEvent) {
   event.preventDefault();
 }
@@ -280,7 +283,7 @@ export function ConditionalFormatMenu({
               disabled={blocked}
               onSelect={() =>
                 edit.conditionalFormat({
-                  dataBar: { target, color: "#3B82F6" },
+                  dataBar: { target, color: DEFAULT_CF_DATA_BAR_HEX },
                 })
               }
             >

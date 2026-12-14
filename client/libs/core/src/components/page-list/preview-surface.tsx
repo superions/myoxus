@@ -128,7 +128,8 @@ function TextPreview(p: PagePreviewProps) {
       ? p.emptyFallback
       : p.fallback;
   }
-  if (primaryMode === "edgeless") return p.edgelessFallback ?? p.emptyFallback;
+  if (primaryMode === "edgeless" || primaryMode === "presentation")
+    return p.edgelessFallback ?? p.emptyFallback;
   return summary === "" ? localSnippet || p.emptyFallback : summary;
 }
 

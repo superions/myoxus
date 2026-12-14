@@ -4,6 +4,7 @@ import {
   EdgelessIcon,
   LinkIcon,
   PageIcon,
+  PresentationIcon,
   TableIcon,
   TodayIcon,
   TomorrowIcon,
@@ -12,7 +13,7 @@ import {
 import { LiveData, Service } from "@myoxus/infra";
 import dayjs, { type Dayjs } from "dayjs";
 
-import type { DocRecord, DocsService } from "../../doc";
+import type { DocRecord, DocsService, DocumentPrimaryMode } from "../../doc";
 import type { ExplorerIconService } from "../../explorer-icon/services/explorer-icon";
 import type { I18nService } from "../../i18n";
 import type { JournalService } from "../../journal";
@@ -23,7 +24,7 @@ interface DocDisplayIconOptions {
    * Override the mode detected inside the hook:
    * by default, it will use the `primaryMode$` of the doc.
    */
-  mode?: "edgeless" | "page";
+  mode?: DocumentPrimaryMode;
   title?: string; // title alias
   reference?: boolean;
   referenceToNode?: boolean;
@@ -46,6 +47,7 @@ const rcIcons = {
   EdgelessIcon,
   LinkIcon,
   PageIcon,
+  PresentationIcon,
   TableIcon,
   TodayIcon,
   TomorrowIcon,
@@ -112,6 +114,10 @@ export class DocDisplayMetaService extends Service {
 
       if (editorKind === "workbook") {
         return "TableIcon" as const;
+      }
+
+      if (finalMode === "presentation") {
+        return "PresentationIcon" as const;
       }
 
       // default icon

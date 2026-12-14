@@ -1,6 +1,6 @@
 import { AIReasoningService } from "@myoxus/core/modules/ai-button/services/reasoning";
 import { CollectionService } from "@myoxus/core/modules/collection";
-import { DocsService } from "@myoxus/core/modules/doc";
+import { DocsService, primaryModeToEditorMode } from "@myoxus/core/modules/doc";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import {
   navigationTargets,
@@ -58,7 +58,7 @@ export function useAIChatConfig() {
       },
       getDocPrimaryMode: (docId: string) => {
         const docRecord = docsService.list.doc$(docId).value;
-        return docRecord?.primaryMode$.value ?? "page";
+        return primaryModeToEditorMode(docRecord?.primaryMode$.value);
       },
       getDoc: (docId: string) => {
         const doc = workspaceService.workspace.docCollection.getDoc(docId);

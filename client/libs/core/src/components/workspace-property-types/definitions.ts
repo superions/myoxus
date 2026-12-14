@@ -88,6 +88,7 @@ const OPTS: Record<string, readonly Opt[]> = {
   docPrimaryMode: [
     ["page", "Page"],
     ["edgeless", "Edgeless"],
+    ["presentation", "com.myoxus.sidebar.frame.presentation"],
   ],
   edgelessTheme: [
     ["system", `${T}.auto`],
@@ -122,6 +123,7 @@ export function formatGroupLabel(
     );
   }
   if (type === "docPrimaryMode") {
+    if (id === "presentation") return t["com.myoxus.presentationMode"]();
     if (id === "edgeless") return t["com.myoxus.edgelessMode"]();
     return id === "page" ? t["com.myoxus.pageMode"]() : "Default";
   }

@@ -1,13 +1,22 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { ViewContextSurface } from "@myoxus/core/modules/workbench";
+import { consumePresentationAutoOpenFrames } from "@myoxus/core/components/page-list/use-create-presentation";
+import {
+  ViewContextSurface,
+  ViewService,
+} from "@myoxus/core/modules/workbench";
 import { useI18n } from "@myoxus/i18n";
 import { FrameIcon } from "@myoxus/icons/react";
-import { DetailPageContextScrollRoot, Scrollable } from "@myoxus/ui-facade";
+import { useServiceOptional } from "@myoxus/infra";
+import {
+  DetailPageContextScrollRoot,
+  Scrollable,
+  useResponsiveMdQuery,
+} from "@myoxus/ui-facade";
 import type { EditorHost } from "@virgultum/editor/std";
 
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 const EditorFramePanel = lazy(async () => ({
   default: (await import("./panel")).EditorFramePanel,
 }));
@@ -24,6 +33,16 @@ export function FramesSidecard({
   mode: "page" | "edgeless";
 }) {
   const t = useI18n();
+  const view = useServiceOptional(ViewService)?.view;
+  const isCompactViewport = useResponsiveMdQuery();
+  const docId = editor?.store.id;
+
+  useEffect(() => {
+    if (isJournal || mode !== "edgeless" || !docId || !view) return;
+    if (consumePresentationAutoOpenFrames(docId) && !isCompactViewport) {
+      view.showTransientTool("frame");
+    }
+  }, [docId, isCompactViewport, isJournal, mode, view]);
 
   if (isJournal || mode !== "edgeless") {
     return null;

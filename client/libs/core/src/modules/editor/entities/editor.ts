@@ -20,7 +20,7 @@ import { skip } from "rxjs";
 import { TemplateCheckService } from "../../template-doc/services/template-check";
 import { DocCommentManagerService } from "../../comment/services/doc-comment-manager";
 import { CommentPanelService } from "../../comment/services/comment-panel-service";
-import type { DocService } from "../../doc";
+import { primaryModeToEditorMode, type DocService } from "../../doc";
 import { parseDocSearchParams } from "../../navigation/utils";
 import type { WorkbenchView } from "../../workbench";
 import type { WorkspaceService } from "../../workspace";
@@ -343,7 +343,11 @@ export class Editor extends Entity {
       // Cloud metadata may arrive after route binding. An absent URL mode
       // follows that metadata; an explicit mode remains authoritative. Never
       // mutate cached route params by writing a provisional Page default.
-      return { ...params, mode: params.mode ?? get(this.doc.primaryMode$) };
+      return {
+        ...params,
+        mode:
+          params.mode ?? primaryModeToEditorMode(get(this.doc.primaryMode$)),
+      };
     });
 
     const editorParams$ = LiveData.computed((get) => {

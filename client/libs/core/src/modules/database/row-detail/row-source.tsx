@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { DocsService } from "@myoxus/core/modules/doc";
+import { DocsService, primaryModeToEditorMode } from "@myoxus/core/modules/doc";
 import { GuardService } from "@myoxus/core/modules/permissions";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { WorkbenchService } from "@myoxus/core/modules/workbench/services/workbench";
@@ -167,7 +167,7 @@ function SourceSession({ workspaceId, databaseId, rowId, onOpenDoc }: Props) {
         )
           return unavailable;
         const store = ref.doc.virgultumDoc;
-        let mode: DocMode = ref.doc.primaryMode$.value ?? "page";
+        let mode: DocMode = primaryModeToEditorMode(ref.doc.primaryMode$.value);
         let blockIds = source.blockId ? [source.blockId] : [];
         let missing = false;
         let noteId: string | undefined;

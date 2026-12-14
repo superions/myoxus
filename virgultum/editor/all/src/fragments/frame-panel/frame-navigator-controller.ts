@@ -1996,20 +1996,143 @@ export class FrameNavigatorController {
               : templatePayload.deckMeta.theme?.backgroundColor;
           const bgRgb = parseColorRgb(effectiveBgColor, resolveColor);
 
+          // Collect opaque master-backdrop / master-chrome rectangles in canvas
+          // coordinates (ordered bottom-to-top) so retained user text positioned
+          // over a colored accent panel adapts contrast against that local panel,
+          // not merely the base slide background.
+          const masterUnderlays: Array<{
+            x: number;
+            y: number;
+            w: number;
+            h: number;
+            rgb: readonly [number, number, number];
+            layer: number;
+            index: string;
+          }> = [];
+          for (const el of matchedLayout.elements) {
+            if (
+              el.deckRole !== "master-backdrop" &&
+              el.deckRole !== "master-chrome"
+            ) {
+              continue;
+            }
+            if (el.kind !== "surface-element" || el.type !== "shape") continue;
+            if (el.props?.filled === false) continue;
+            const fillColor = el.props?.fillColor;
+            if (
+              !fillColor ||
+              isExplicitlyTransparentColor(fillColor, resolveColor)
+            ) {
+              continue;
+            }
+            const rgb = parseColorRgb(fillColor, resolveColor);
+            if (!rgb) continue;
+            const [relX, relY, relW, relH] = el.relativeRect;
+            const ux = fx + relX * scaleX;
+            const uy = fy + relY * scaleY;
+            const uw = relW * scaleX;
+            const uh = relH * scaleY;
+            if (uw <= 0 || uh <= 0) continue;
+            masterUnderlays.push({
+              x: ux,
+              y: uy,
+              w: uw,
+              h: uh,
+              rgb,
+              layer: el.deckRole === "master-backdrop" ? 0 : 1,
+              index: el.index ?? "",
+            });
+          }
+          masterUnderlays.sort((a, b) =>
+            a.layer !== b.layer
+              ? a.layer - b.layer
+              : a.index < b.index
+                ? -1
+                : a.index > b.index
+                  ? 1
+                  : 0,
+          );
+
+          const resolveLocalBgRgb = (
+            xywhRaw: unknown,
+          ): readonly [number, number, number] | null => {
+            if (typeof xywhRaw === "string" && masterUnderlays.length > 0) {
+              const [ex, ey, ew, eh] = deserializeXYWH(xywhRaw);
+              if (ew > 0 && eh > 0) {
+                const elArea = ew * eh;
+                const cx = ex + ew / 2;
+                const cy = ey + eh / 2;
+                for (let i = masterUnderlays.length - 1; i >= 0; i--) {
+                  const surfaceRect = masterUnderlays[i];
+                  const ox = Math.max(
+                    0,
+                    Math.min(ex + ew, surfaceRect.x + surfaceRect.w) -
+                      Math.max(ex, surfaceRect.x),
+                  );
+                  const oy = Math.max(
+                    0,
+                    Math.min(ey + eh, surfaceRect.y + surfaceRect.h) -
+                      Math.max(ey, surfaceRect.y),
+                  );
+                  const overlapRatio = (ox * oy) / elArea;
+                  const coversCenter =
+                    cx >= surfaceRect.x &&
+                    cx <= surfaceRect.x + surfaceRect.w &&
+                    cy >= surfaceRect.y &&
+                    cy <= surfaceRect.y + surfaceRect.h;
+                  if (
+                    overlapRatio >= 0.35 ||
+                    (coversCenter && overlapRatio >= 0.2)
+                  ) {
+                    return surfaceRect.rgb;
+                  }
+                }
+              }
+            }
+            return bgRgb;
+          };
+
           // Adapt retained user text elements whose foreground color would become
-          // unreadable against the target layout's background (e.g., light <-> dark switch).
-          if (bgRgb) {
-            const contrastingColor = pickContrastingTextColor(
-              bgRgb,
-              matchedLayout,
-              templatePayload.deckMeta,
-              resolveColor,
-            );
-            const adaptBlockTreeContrast = (block: {
-              flavour?: string;
-              props?: Record<string, unknown>;
-              children?: unknown[];
-            }) => {
+          // unreadable against the target layout's background or master chrome.
+          if (bgRgb || masterUnderlays.length > 0) {
+            const slideContrastingColor = bgRgb
+              ? pickContrastingTextColor(
+                  bgRgb,
+                  matchedLayout,
+                  templatePayload.deckMeta,
+                  resolveColor,
+                )
+              : null;
+            const contrastingColorFor = (
+              localRgb: readonly [number, number, number],
+            ): string =>
+              bgRgb &&
+              localRgb[0] === bgRgb[0] &&
+              localRgb[1] === bgRgb[1] &&
+              localRgb[2] === bgRgb[2] &&
+              slideContrastingColor
+                ? slideContrastingColor
+                : pickContrastingTextColor(
+                    localRgb,
+                    matchedLayout,
+                    templatePayload.deckMeta,
+                    resolveColor,
+                  );
+
+            const adaptBlockTreeContrast = (
+              block: {
+                flavour?: string;
+                props?: Record<string, unknown>;
+                children?: unknown[];
+              },
+              inheritedBgRgb?: readonly [number, number, number] | null,
+            ) => {
+              const targetBgRgb =
+                block.props?.xywh !== undefined
+                  ? resolveLocalBgRgb(block.props.xywh)
+                  : (inheritedBgRgb ?? bgRgb);
+              if (!targetBgRgb) return;
+              const contrastingColor = contrastingColorFor(targetBgRgb);
               // Notes paint their own card background; only adapt note contents when
               // the note surface is explicitly transparent and directly shows the slide.
               if (
@@ -2027,7 +2150,7 @@ export class FrameNavigatorController {
                 const propRgb = parseColorRgb(propColor, resolveColor);
                 if (
                   propRgb &&
-                  contrastRatio(propRgb, bgRgb) < MIN_WCAG_AA_CONTRAST
+                  contrastRatio(propRgb, targetBgRgb) < MIN_WCAG_AA_CONTRAST
                 ) {
                   host.store.updateBlock(
                     block as never,
@@ -2039,7 +2162,7 @@ export class FrameNavigatorController {
                 if (textObj?.yText instanceof Y.Text) {
                   adaptYTextContrast(
                     textObj.yText,
-                    bgRgb,
+                    targetBgRgb,
                     contrastingColor,
                     resolveColor,
                   );
@@ -2116,7 +2239,7 @@ export class FrameNavigatorController {
                   if (cell.text?.yText instanceof Y.Text) {
                     adaptYTextContrast(
                       cell.text.yText,
-                      bgRgb,
+                      targetBgRgb,
                       contrastingColor,
                       resolveColor,
                     );
@@ -2132,6 +2255,7 @@ export class FrameNavigatorController {
                         props?: Record<string, unknown>;
                         children?: unknown[];
                       },
+                      targetBgRgb,
                     );
                   }
                 }
@@ -2155,6 +2279,7 @@ export class FrameNavigatorController {
                 | {
                     id: string;
                     type?: string;
+                    xywh?: string;
                     color?: unknown;
                     filled?: boolean;
                     fillColor?: unknown;
@@ -2162,11 +2287,14 @@ export class FrameNavigatorController {
                   }
                 | undefined;
               if (!retainedEl) continue;
+              const localBgRgb = resolveLocalBgRgb(retainedEl.xywh);
+              if (!localBgRgb) continue;
+              const contrastingColor = contrastingColorFor(localBgRgb);
               if (retainedEl.type === "text") {
                 const elRgb = parseColorRgb(retainedEl.color, resolveColor);
                 if (
                   elRgb &&
-                  contrastRatio(elRgb, bgRgb) < MIN_WCAG_AA_CONTRAST
+                  contrastRatio(elRgb, localBgRgb) < MIN_WCAG_AA_CONTRAST
                 ) {
                   surface.updateElement(retainedEl.id, {
                     color: contrastingColor,
@@ -2175,7 +2303,7 @@ export class FrameNavigatorController {
                 if (retainedEl.text instanceof Y.Text) {
                   adaptYTextContrast(
                     retainedEl.text,
-                    bgRgb,
+                    localBgRgb,
                     contrastingColor,
                     resolveColor,
                   );
@@ -2193,7 +2321,7 @@ export class FrameNavigatorController {
                 const elRgb = parseColorRgb(retainedEl.color, resolveColor);
                 if (
                   elRgb &&
-                  contrastRatio(elRgb, bgRgb) < MIN_WCAG_AA_CONTRAST
+                  contrastRatio(elRgb, localBgRgb) < MIN_WCAG_AA_CONTRAST
                 ) {
                   surface.updateElement(retainedEl.id, {
                     color: contrastingColor,
@@ -2201,7 +2329,7 @@ export class FrameNavigatorController {
                 }
                 adaptYTextContrast(
                   retainedEl.text,
-                  bgRgb,
+                  localBgRgb,
                   contrastingColor,
                   resolveColor,
                 );

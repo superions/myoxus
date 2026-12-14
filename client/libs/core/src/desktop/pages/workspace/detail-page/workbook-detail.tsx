@@ -242,7 +242,7 @@ export default function WorkbookDetail({ pageId }: { pageId: string }) {
   return (
     <>
       <ViewTitle title={title} />
-      <ViewIcon icon="doc" />
+      <ViewIcon icon="workbook" />
       <WorkbenchToolLayoutBinding
         workspaceId={workspace.id}
         viewFamily="document-page"

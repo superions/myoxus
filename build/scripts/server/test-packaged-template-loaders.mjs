@@ -159,22 +159,22 @@ for (const family of [
     `bundled ${family} must have no loose runtime source tree`,
   );
 }
-assert(
-  baseManifest.components.some(
-    (component) =>
-      component.kind === "presentationTemplate" &&
-      component.nativeIdentity?.id === "myoxus-clean-16x9",
-  ),
-  "Basis must include myoxus-clean-16x9 presentationTemplate",
-);
-assert(
-  baseManifest.components.some(
-    (component) =>
-      component.kind === "presentationTemplate" &&
-      component.nativeIdentity?.id === "myoxus-executive-16x9",
-  ),
-  "Basis must include myoxus-executive-16x9 presentationTemplate",
-);
+for (const slug of [
+  "myoxus-clean-16x9",
+  "myoxus-executive-16x9",
+  "myoxus-midnight-16x9",
+  "myoxus-bold-brand-16x9",
+  "myoxus-split-studio-16x9",
+]) {
+  assert(
+    baseManifest.components.some(
+      (component) =>
+        component.kind === "presentationTemplate" &&
+        component.nativeIdentity?.id === slug,
+    ),
+    `Basis must include ${slug} presentationTemplate`,
+  );
+}
 const nativeComponent = async (kind) => {
   const component = baseManifest.components.find(
     (component) => component.kind === kind,

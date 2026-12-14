@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { Drawer, Grid, ScrollArea, Stack } from "@mantine/core";
+import { cssVar } from "@myoxus/theme";
 import {
   type ComponentProps,
   type HTMLAttributes,
@@ -9,10 +10,12 @@ import {
   type ReactNode,
   type RefObject,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
 
+import { InsideModalContext } from "./helpers/modal-context";
 import { useResponsiveMdQuery } from "./responsive";
 
 export type WorkbenchContextPanelSurfaceProps = PropsWithChildren<
@@ -43,6 +46,7 @@ export function WorkbenchContextPanelSurface({
 }: WorkbenchContextPanelSurfaceProps) {
   const viewportCompact = useResponsiveMdQuery();
   const compact = compactOverride ?? viewportCompact;
+  const drawerPortalId = useId();
   const [closeButton, setCloseButton] = useState<HTMLButtonElement | null>(
     null,
   );
@@ -62,11 +66,14 @@ export function WorkbenchContextPanelSurface({
     // late focus handoff inside the active modal boundary.
     const focusFrame = requestAnimationFrame(() => closeButton.focus());
     const keepFocusInDrawer = (event: FocusEvent) => {
-      const dialog = closeButton.closest('[role="dialog"]');
+      const drawerScope =
+        closeButton.closest(
+          '[data-myoxus-ui-role="workbench-context-panel-drawer"]',
+        ) ?? closeButton.closest('[role="dialog"]');
       if (
-        dialog &&
+        drawerScope &&
         event.target instanceof Node &&
-        !dialog.contains(event.target)
+        !drawerScope.contains(event.target)
       ) {
         closeButton.focus();
       }
@@ -88,26 +95,32 @@ export function WorkbenchContextPanelSurface({
     };
 
     return (
-      <Drawer
-        closeButtonProps={closeButtonProps}
-        data-myoxus-ui-role="workbench-context-panel-drawer"
-        opened={opened}
-        onClose={() => onOpenChange(false)}
-        onEnterTransitionEnd={() => closeButton?.focus()}
-        position="right"
-        returnFocus
-        title={drawerTitle}
-        trapFocus
-        withCloseButton
+      <InsideModalContext.Provider
+        value={`[data-myoxus-modal-portal="${drawerPortalId}"]`}
       >
-        <Stack
-          {...props}
-          data-myoxus-ui-role="workbench-context-panel-surface"
-          gap="md"
+        <Drawer
+          closeButtonProps={closeButtonProps}
+          data-myoxus-modal-portal={drawerPortalId}
+          data-myoxus-ui-role="workbench-context-panel-drawer"
+          opened={opened}
+          onClose={() => onOpenChange(false)}
+          onEnterTransitionEnd={() => closeButton?.focus()}
+          position="right"
+          returnFocus
+          title={drawerTitle}
+          trapFocus
+          withCloseButton
+          zIndex={`calc(${cssVar("zIndexModal")} + 2)`}
         >
-          {children}
-        </Stack>
-      </Drawer>
+          <Stack
+            {...props}
+            data-myoxus-ui-role="workbench-context-panel-surface"
+            gap="md"
+          >
+            {children}
+          </Stack>
+        </Drawer>
+      </InsideModalContext.Provider>
     );
   }
 
@@ -193,5 +206,22 @@ export function WorkbenchContextPanelLayout({
         {context}
       </WorkbenchContextPanelSurface>
     </Grid>
+  );
+}
+
+/**
+ * Re-attaches modal/drawer overlay context across React portals hosted inside
+ * `WorkbenchContextPanelSurface` so Popovers, Menus, and Selects rendered via
+ * ViewIslands layer above the compact Tools Drawer and remain inside its focus trap.
+ */
+export function WorkbenchContextPanelPortalBridge({
+  children,
+}: PropsWithChildren) {
+  const compact = useResponsiveMdQuery();
+  if (!compact) return children;
+  return (
+    <InsideModalContext.Provider value='[data-myoxus-ui-role="workbench-context-panel-drawer"]'>
+      {children}
+    </InsideModalContext.Provider>
   );
 }

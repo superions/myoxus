@@ -10,6 +10,7 @@ pub mod import;
 pub mod media;
 pub mod preview;
 pub mod raster;
+pub mod retheme;
 pub mod template_bundle;
 
 pub use export::{
@@ -29,6 +30,11 @@ pub use raster::{
   RasterizedShapeWebp, RasterizedWebp, encode_deckcraft_image_to_webp, register_approved_fonts, render_layout_fit_webp,
   render_shape_webp, render_slide_fit_webp, render_slide_webp, render_standalone_shape_webp,
   validate_raster_dimensions,
+};
+pub use retheme::{
+  PresentationSchemeColors, RethemedPresentationBundle, THEME_ADAPTIVE_TAG, ThemeModeColors, ThemePaletteInput,
+  manifest_is_theme_adaptive, manifest_json_is_theme_adaptive, project_theme_descriptor, resolve_adaptive_scheme,
+  retheme_presentation_bundle,
 };
 pub use template_bundle::{
   NormalizedPresentationBundle, PotxTemplateOverrides, extract_master_potx_from_bundle,

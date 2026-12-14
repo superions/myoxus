@@ -1,5 +1,4 @@
 import { Entity, LiveData } from "@myoxus/infra";
-import type { DocMode } from "@virgultum/editor/model";
 import type { DocMeta } from "@virgultum/editor/store";
 
 import type { TagStore } from "../../tag/stores/tag";
@@ -10,6 +9,10 @@ import type {
   ResolvedDocEditorKind,
   ResolvedDocKind,
 } from "../stores/docs";
+import {
+  normalizeDocumentPrimaryMode,
+  type DocumentPrimaryMode,
+} from "../types";
 
 /**
  * # DocRecord
@@ -103,12 +106,12 @@ export class DocRecord extends Entity<{ id: string }> {
     this.docsStore.setDocMeta(this.id, meta);
   }
 
-  primaryMode$: LiveData<DocMode> = LiveData.from(
+  primaryMode$: LiveData<DocumentPrimaryMode> = LiveData.from(
     this.docsStore.watchDocPrimaryModeSetting(this.id),
-    "page" as DocMode,
-  ).map((mode) => (mode === "edgeless" ? "edgeless" : "page") as DocMode);
+    "page" as DocumentPrimaryMode,
+  ).map((mode) => normalizeDocumentPrimaryMode(mode));
 
-  setPrimaryMode(mode: DocMode) {
+  setPrimaryMode(mode: DocumentPrimaryMode) {
     return this.docsStore.setDocPrimaryModeSetting(this.id, mode);
   }
 

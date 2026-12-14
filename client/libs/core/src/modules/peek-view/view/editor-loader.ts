@@ -5,7 +5,7 @@ import { useLiveData, useService } from "@myoxus/infra";
 import type { DocMode } from "@virgultum/editor/model";
 import { useEffect, useRef, useState } from "react";
 
-import { type Doc, DocsService } from "../../doc";
+import { type Doc, DocsService, primaryModeToEditorMode } from "../../doc";
 import { type Editor, type EditorSelector, EditorsService } from "../../editor";
 import { WorkspaceService } from "../../workspace";
 
@@ -72,8 +72,9 @@ export function useEditor(
       const editorsService = opened.doc.scope.get(EditorsService);
       const nextEditor = editorsService.createEditor();
       createdEditor = nextEditor;
-      const targetMode =
-        modeRef.current ?? opened.doc.primaryMode$.value ?? "page";
+      const targetMode = primaryModeToEditorMode(
+        modeRef.current ?? opened.doc.primaryMode$.value,
+      );
       nextEditor.setMode(targetMode);
       if (selectorRef.current) {
         nextEditor.setSelector(selectorRef.current);

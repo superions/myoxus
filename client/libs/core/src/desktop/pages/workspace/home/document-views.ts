@@ -4,7 +4,7 @@ export type DashboardDocument = {
   createDate?: number;
   id: string;
   journalDate?: string;
-  mode: "edgeless" | "page";
+  mode: "edgeless" | "page" | "presentation";
   title: string;
   trash: boolean;
   updatedDate?: number;

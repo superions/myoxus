@@ -1,5 +1,5 @@
 import { Entity } from "@myoxus/infra";
-import type { DocMode, RootBlockModel } from "@virgultum/editor/model";
+import type { RootBlockModel } from "@virgultum/editor/model";
 import { throttle } from "lodash-es";
 import type { Transaction } from "yjs";
 
@@ -8,6 +8,7 @@ import type { DocumentMetadataCacheService } from "../../document-metadata/servi
 import type { WorkspaceService } from "../../workspace";
 import type { DocScope } from "../scopes/doc";
 import type { DocsStore } from "../stores/docs";
+import { primaryModeToEditorMode, type DocumentPrimaryMode } from "../types";
 
 export class Doc extends Entity {
   constructor(
@@ -115,7 +116,7 @@ export class Doc extends Entity {
     return this.record.setCustomProperty(propertyId, value);
   }
 
-  setPrimaryMode(mode: DocMode) {
+  setPrimaryMode(mode: DocumentPrimaryMode) {
     return this.record.setPrimaryMode(mode);
   }
 
@@ -145,7 +146,9 @@ export class Doc extends Entity {
 
   togglePrimaryMode() {
     this.setPrimaryMode(
-      (this.getPrimaryMode() === "edgeless" ? "page" : "edgeless") as DocMode,
+      primaryModeToEditorMode(this.getPrimaryMode()) === "edgeless"
+        ? "page"
+        : "edgeless",
     );
   }
 

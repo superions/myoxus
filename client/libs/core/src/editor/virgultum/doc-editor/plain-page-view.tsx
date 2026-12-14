@@ -503,7 +503,7 @@ export function VirgultumPageEditor(props: PageViewProps) {
     routeMode === "edgeless" ||
     (onCurrentDocRoute &&
       routeMode === undefined &&
-      docPrimaryMode === "edgeless");
+      (docPrimaryMode === "edgeless" || docPrimaryMode === "presentation"));
   const t = useI18n();
   const [initializationEpoch, retryInitialization] = useState(0);
   const initializationNoticeId = useId();

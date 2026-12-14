@@ -32,6 +32,7 @@ pub mod middleware;
 pub mod misc;
 pub mod pdf_export;
 pub mod pptx;
+pub mod presentation_theme;
 pub mod public;
 pub mod rpc;
 pub mod search;

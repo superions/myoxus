@@ -11,6 +11,7 @@ import type { DocEmbedProvider } from "@virgultum/editor/shared/services";
 import { createSignalFromObservable } from "@virgultum/editor/shared/utils";
 import { GuardService } from "../../permissions/services/guard";
 import { DocsService } from "./docs";
+import { primaryModeToEditorMode } from "../types";
 import { WorkspaceContentOperationService } from "../../workspace-content-operation";
 import { WorkspaceContentResourceKindType } from "@myoxus/graphql";
 import { WorkspacesService, type Workspace } from "../../workspace";
@@ -164,7 +165,11 @@ export class CoreDocEmbedProvider implements DocEmbedProvider {
     this.#cleanups.push(cleanup);
     const readable = this.readable(docId);
     const projection = computed(() =>
-      readable.value === true ? signal.value : undefined,
+      readable.value === true
+        ? signal.value !== undefined
+          ? primaryModeToEditorMode(signal.value)
+          : undefined
+        : undefined,
     );
     this.#modes.set(docId, projection);
     return projection;

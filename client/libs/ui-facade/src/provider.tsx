@@ -853,6 +853,7 @@ export const myoxusMantineTheme = createTheme({
       defaultProps: {
         radius: "xl",
         shadow: "lg",
+        zIndex: cssVar("zIndexModal"),
       },
       styles: {
         body: {

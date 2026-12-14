@@ -316,7 +316,7 @@ pub(crate) fn prepare_presentation_slides_with_fonts_and_visuals(
 }
 
 /// Materializes hash-addressed media assets, creates the workspace document, and marks its
-/// presentation `primary_mode = "edgeless"` when `metadata` is configured.
+/// presentation `primary_mode = "presentation"` when `metadata` is configured.
 #[instrument(skip(prepared, blobs, docs, metadata), fields(%workspace, %actor, slide_count = prepared.slide_count))]
 pub async fn publish_pptx(
   prepared: PreparedPptx,
@@ -338,7 +338,7 @@ pub async fn publish_pptx(
 
   if let Some(metadata_service) = metadata {
     let patch = DocumentMetadataPatch {
-      primary_mode: Some(Some("edgeless".to_string())),
+      primary_mode: Some(Some("presentation".to_string())),
       ..Default::default()
     };
     if let Err(err) = metadata_service.set_metadata(doc.id, actor, patch).await {
@@ -346,7 +346,7 @@ pub async fn publish_pptx(
         doc_id = %doc.id,
         workspace_id = %workspace,
         error = %err,
-        "failed to persist primary_mode=edgeless for imported presentation"
+        "failed to persist primary_mode=presentation for imported presentation"
       );
     }
   }

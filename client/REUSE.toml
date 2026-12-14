@@ -4544,6 +4544,7 @@ path = [
   "libs/core/public/document-bundles/payloads/fe577a55fced172bb460ded614998f45dd18349eee53b9d5e85c56db7205be8b.snapshot.json",
   "libs/core/public/document-bundles/payloads/fe9964644ee488f610c56a84dbfde8cde4b7702f712db0ff9902460af3152feb.yjs",
   "libs/core/src/__tests__/zip-fixture.ts",
+  "libs/core/src/components/page-list/use-create-presentation.ts",
   "libs/core/src/components/page-list/use-create-workbook.ts",
   "libs/core/src/desktop/dialogs/calendar/event-edit-input.ts",
   "libs/core/src/desktop/dialogs/import/docx-result.tsx",

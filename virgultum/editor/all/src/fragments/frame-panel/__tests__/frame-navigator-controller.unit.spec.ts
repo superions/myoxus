@@ -2247,4 +2247,86 @@ describe("FrameNavigatorController", () => {
       fx.workspace.dispose();
     }
   });
+
+  test("applyPresentationTemplate adapts text contrast against opaque master-chrome panels under each element", () => {
+    const fx = createFixture();
+    try {
+      const surface = fx.store.getBlocksByFlavour("myoxus:surface")[0]
+        .model as any;
+      const frame = fx.store.getBlock(fx.frameA)!.model as FrameBlockModel;
+      const [fx0, fy0] = JSON.parse(frame.xywh) as [
+        number,
+        number,
+        number,
+        number,
+      ];
+
+      const leftTextId = surface.addElement({
+        type: "text",
+        xywh: JSON.stringify([fx0 + 40, fy0 + 160, 220, 60]),
+        text: new Y.Text("Over Dark Panel"),
+        color: "#111827",
+      });
+      const rightTextId = surface.addElement({
+        type: "text",
+        xywh: JSON.stringify([fx0 + 440, fy0 + 160, 220, 60]),
+        text: new Y.Text("Over Light Canvas"),
+        color: "#111827",
+      });
+      fx.store.updateBlock(frame, {
+        childElementIds: {
+          ...frame.props.childElementIds,
+          [leftTextId]: true,
+          [rightTextId]: true,
+        },
+      });
+
+      const controller = new FrameNavigatorController(fx.editor);
+      const applied = controller.applyPresentationTemplate({
+        deckMeta: {
+          templateId: "split-panel-contrast",
+          templateVersion: "1.0.0",
+          aspectRatio: "16:9",
+          theme: {
+            backgroundColor: "#ffffff",
+            textColor: "#111827",
+          },
+        },
+        layouts: [
+          {
+            id: "title",
+            role: "title",
+            title: "Title Slide",
+            width: 800,
+            height: 600,
+            background: "#ffffff",
+            elements: [
+              {
+                id: "dark-left-panel",
+                kind: "surface-element",
+                type: "shape",
+                deckRole: "master-chrome",
+                relativeRect: [0, 0, 320, 600],
+                props: {
+                  shapeType: "rect",
+                  filled: true,
+                  fillColor: "#1f3a52",
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(applied).toBe(true);
+      const leftEl = surface.getElementById(leftTextId) as { color?: string };
+      const rightEl = surface.getElementById(rightTextId) as { color?: string };
+      // Text sitting over the dark #1f3a52 master panel must flip to light ink,
+      // while text sitting over the white #ffffff canvas stays dark.
+      expect(leftEl.color).toBe("#f8fafc");
+      expect(rightEl.color).toBe("#111827");
+    } finally {
+      fx.workspace.dispose();
+    }
+  });
 });

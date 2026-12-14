@@ -559,7 +559,7 @@ fn convert_office_bytes(
         yjs_binary: prepared.snapshot().to_vec(),
         assets,
         canonical_ml_hash,
-        primary_mode: Some("edgeless".to_string()),
+        primary_mode: Some("presentation".to_string()),
       })
     }
     other => Err(OfficeQuarantine {

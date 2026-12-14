@@ -105,7 +105,7 @@ impl<'a> Selection<'a> {
       .await
       .map_err(|_| Error::Projection)?;
     match projection.presentation.and_then(|p| p.primary_mode).as_deref() {
-      Some("edgeless") => Ok(Source::Presentation(id)),
+      Some("edgeless") | Some("presentation") => Ok(Source::Presentation(id)),
       None | Some("page") => Ok(Source::Page(id)),
       _ => Err(Error::Projection),
     }

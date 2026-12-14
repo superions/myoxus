@@ -22,7 +22,7 @@ import type {
 import { DocsService } from "@myoxus/core/modules/doc";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { Trans, useI18n } from "@myoxus/i18n";
-import { EdgelessIcon, PageIcon } from "@myoxus/icons/react";
+import { EdgelessIcon, PageIcon, PresentationIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import * as UI from "@myoxus/ui-facade";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
@@ -66,7 +66,13 @@ function IncludedDocChip({
     t["Untitled"]();
   const icon = (
     <UI.SurfaceListItemIcon>
-      {mode === "edgeless" ? <EdgelessIcon /> : <PageIcon />}
+      {mode === "presentation" ? (
+        <PresentationIcon />
+      ) : mode === "edgeless" ? (
+        <EdgelessIcon />
+      ) : (
+        <PageIcon />
+      )}
     </UI.SurfaceListItemIcon>
   );
 

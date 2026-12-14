@@ -1057,6 +1057,11 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "calc table history",
       sha384(include_bytes!("../migrations/1138_calc_table_history.sql")),
     ),
+    (
+      1139,
+      "presentation primary mode",
+      sha384(include_bytes!("../migrations/1139_presentation_primary_mode.sql")),
+    ),
   ]
 }
 

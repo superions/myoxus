@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { useCreatePresentation } from "@myoxus/core/components/page-list/use-create-presentation";
 import { useCreateWorkbook } from "@myoxus/core/components/page-list/use-create-workbook";
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
@@ -28,6 +29,7 @@ import {
   ChevronDownIcon,
   EdgelessIcon,
   PageIcon,
+  PresentationIcon,
   TableIcon,
   PlusIcon,
   SidebarIcon,
@@ -361,6 +363,7 @@ export function AddPageButton(props: AddPageButtonProps) {
   const regionalPreferences = useRegionalPreferences();
   const templateAction = useTemplateApplicationAction("sidebar");
   const workbook = useCreateWorkbook();
+  const presentation = useCreatePresentation();
   const pageHelper = usePageHelper(workspace.docCollection);
 
   const defaultMode = useLiveData(
@@ -429,100 +432,127 @@ export function AddPageButton(props: AddPageButtonProps) {
   );
 
   const assignTriggerRef = useCallback(
-    (node: HTMLButtonElement | null) => {
+    (node: HTMLElement | null) => {
       templateAction.triggerRef.current = node;
     },
     [templateAction.triggerRef],
   );
 
-  const commonTriggerProps = {
-    "aria-busy": templateAction.pending,
-    "aria-label": templateAction.pending ? copy["Loading"]() : undefined,
-    block: true,
-    className: props.className,
-    disabled: templateAction.pending,
-    justifyContent: "flex-start" as const,
-    prefix: <PlusIcon />,
-    style: props.style,
-    variant: "secondary" as const,
-  };
+  const busy =
+    templateAction.pending || workbook.pending || presentation.pending;
+
+  const menuItems = (
+    <>
+      <UI.MenuItem
+        data-testid="sidebar-new-menu-page"
+        disabled={busy}
+        onAuxClick={(event) => void onModeCreate("page", event)}
+        onClick={(event) => void onModeCreate("page", event)}
+        prefixIcon={<PageIcon />}
+      >
+        {copy["Page"]()}
+      </UI.MenuItem>
+      {workbook.create && (
+        <UI.MenuItem
+          data-testid="sidebar-new-menu-workbook"
+          prefixIcon={<TableIcon />}
+          disabled={busy}
+          onClick={workbook.create}
+          onAuxClick={workbook.create}
+        >
+          {copy["com.myoxus.workbook.new"]()}
+        </UI.MenuItem>
+      )}
+      {presentation.create && (
+        <UI.MenuItem
+          data-testid="sidebar-new-menu-presentation"
+          prefixIcon={<PresentationIcon />}
+          disabled={busy}
+          onClick={presentation.create}
+          onAuxClick={presentation.create}
+        >
+          {copy["com.myoxus.presentation.new"]()}
+        </UI.MenuItem>
+      )}
+      <UI.MenuItem
+        data-testid="sidebar-new-menu-edgeless"
+        disabled={busy}
+        onAuxClick={(event) => void onModeCreate("edgeless", event)}
+        onClick={(event) => void onModeCreate("edgeless", event)}
+        prefixIcon={<EdgelessIcon />}
+      >
+        {copy["Edgeless"]()}
+      </UI.MenuItem>
+      <UI.MenuSeparator />
+      <UI.MenuSub
+        items={
+          <TemplateListMenuContentScrollable
+            categoryFilter={EXCLUDE_ONBOARDING_FILTER}
+            disabled={busy}
+            onSelect={onTemplateSelect}
+            suffixItems={
+              <>
+                <UI.MenuSeparator />
+                <TemplateListMenuAdd />
+              </>
+            }
+            suggestionSurface={TemplateSuggestionSurface.SidebarNewPage}
+          />
+        }
+        subContentOptions={{ panelWidth: "display" }}
+        triggerOptions={{ prefixIcon: <TemplateIcon /> }}
+      >
+        {copy["Template"]()}
+      </UI.MenuSub>
+    </>
+  );
 
   if (defaultMode !== "ask") {
     return (
-      <UI.Button
+      <UI.SplitMenuButton
         ref={assignTriggerRef}
-        {...commonTriggerProps}
+        aria-busy={busy}
+        actionIcon={<PlusIcon />}
+        actionTestId="sidebar-new-page-button"
+        className={props.className}
         data-myoxus-ui-role="button:sidebar-new-page"
-        data-testid="sidebar-new-page-button"
-        onAuxClick={onDirectCreate}
+        disabled={busy}
+        fluid
+        label={copy["New Page"]()}
+        menuContentOptions={{
+          align: "start",
+          panelWidth: "display",
+          side: "bottom",
+        }}
+        menuItems={menuItems}
+        menuTestId="sidebar-new-page-menu-trigger"
+        onActionAuxClick={onDirectCreate}
         onClick={onDirectCreate}
-      >
-        {copy["New Page"]()}
-      </UI.Button>
+        style={props.style}
+        variant="secondary"
+      />
     );
   }
 
-  const modeChoices: Array<{ icon: ReactNode; label: string; mode: DocMode }> =
-    [
-      { icon: <PageIcon />, label: copy["Page"](), mode: "page" },
-      { icon: <EdgelessIcon />, label: copy["Edgeless"](), mode: "edgeless" },
-    ];
-
   return (
     <UI.Menu
-      contentOptions={{ align: "start", panelWidth: "display", side: "right" }}
-      items={
-        <>
-          {modeChoices.map((choice) => (
-            <UI.MenuItem
-              key={choice.mode}
-              disabled={templateAction.pending}
-              onAuxClick={(event) => void onModeCreate(choice.mode, event)}
-              onClick={(event) => void onModeCreate(choice.mode, event)}
-              prefixIcon={choice.icon}
-            >
-              {choice.label}
-            </UI.MenuItem>
-          ))}
-          {workbook.create && (
-            <UI.MenuItem
-              prefixIcon={<TableIcon />}
-              disabled={workbook.pending || templateAction.pending}
-              onClick={workbook.create}
-              onAuxClick={workbook.create}
-            >
-              {copy["com.myoxus.workbook.new"]()}
-            </UI.MenuItem>
-          )}
-          <UI.MenuSub
-            items={
-              <TemplateListMenuContentScrollable
-                categoryFilter={EXCLUDE_ONBOARDING_FILTER}
-                disabled={templateAction.pending}
-                onSelect={onTemplateSelect}
-                suffixItems={
-                  <>
-                    <UI.MenuSeparator />
-                    <TemplateListMenuAdd />
-                  </>
-                }
-                suggestionSurface={TemplateSuggestionSurface.SidebarNewPage}
-              />
-            }
-            subContentOptions={{ panelWidth: "display" }}
-            triggerOptions={{ prefixIcon: <TemplateIcon /> }}
-          >
-            {copy["Template"]()}
-          </UI.MenuSub>
-        </>
-      }
+      contentOptions={{ align: "start", panelWidth: "display", side: "bottom" }}
+      items={menuItems}
     >
       <UI.Button
         ref={assignTriggerRef}
-        {...commonTriggerProps}
+        aria-busy={busy}
+        aria-label={busy ? copy["Loading"]() : undefined}
+        block
+        className={props.className}
         data-myoxus-ui-role="button:sidebar-new-page-menu"
         data-testid="sidebar-new-page-with-ask-button"
+        disabled={busy}
+        justifyContent="flex-start"
+        prefix={<PlusIcon />}
+        style={props.style}
         suffix={<ChevronDownIcon aria-hidden />}
+        variant="secondary"
       >
         {copy["New Page"]()}
       </UI.Button>

@@ -364,7 +364,7 @@ fn validate_document_index(decoded: &DecodedWorkspace) -> Result<(), WorkspaceIm
     .map(|document| (document.source_id.as_str(), document.parent_source_id.as_deref()))
     .collect::<HashMap<_, _>>();
   for document in &decoded.documents {
-    if !matches!(document.mode.as_str(), "page" | "edgeless") {
+    if !matches!(document.mode.as_str(), "page" | "edgeless" | "presentation") {
       return Err(WorkspaceImportDiagnostic::blocking(
         WorkspaceImportDiagnosticCode::MixWorkspaceImportDocumentInvalid,
         "workspace import document uses an unsupported mode",

@@ -1194,7 +1194,7 @@ export class DocsService extends Service {
         stage = "lifecycle";
         await this.store.waitForCreateAcknowledgement(value.id, signal);
         if (this.docxDisposed) throw new Error("Disposed");
-        void record?.setPrimaryMode("edgeless");
+        void record?.setPrimaryMode("presentation");
         ready = true;
       } catch {
         logger.warn(
@@ -1647,7 +1647,7 @@ export class DocsService extends Service {
     try {
       record = this.createDoc({
         title,
-        primaryMode: "edgeless",
+        primaryMode: "presentation",
         skipInit: true,
       });
       const store = this.store.getVirgultumDoc(record.id);

@@ -316,7 +316,9 @@ impl GitSyncRunFinalizationDraft {
     }
     let mut primary_mode_docs = HashSet::new();
     for (doc_id, mode) in &self.persistence.primary_mode_updates {
-      if !matches!(mode.as_str(), "page" | "edgeless") || deletes.contains(doc_id) || !primary_mode_docs.insert(*doc_id)
+      if !matches!(mode.as_str(), "page" | "edgeless" | "presentation")
+        || deletes.contains(doc_id)
+        || !primary_mode_docs.insert(*doc_id)
       {
         return Err(format!(
           "primary mode update for document {doc_id} is invalid or duplicate"
@@ -560,7 +562,9 @@ impl GitSyncPostPushPlan {
     }
     let mut primary_mode_docs = HashSet::new();
     for (doc_id, mode) in &self.primary_mode_updates {
-      if !matches!(mode.as_str(), "page" | "edgeless") || deletes.contains(doc_id) || !primary_mode_docs.insert(*doc_id)
+      if !matches!(mode.as_str(), "page" | "edgeless" | "presentation")
+        || deletes.contains(doc_id)
+        || !primary_mode_docs.insert(*doc_id)
       {
         return Err(format!(
           "post-push plan primary mode update for {doc_id} is invalid or duplicate"

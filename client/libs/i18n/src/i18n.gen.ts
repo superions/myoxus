@@ -19933,6 +19933,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.presence.title"](): string;
   /** Presence is currently unavailable */
   ["com.myoxus.presence.unavailable"](): string;
+  /** New presentation */
+  ["com.myoxus.presentation.new"](): string;
+  /** Start with a slide deck */
+  ["com.myoxus.presentation.new-description"](): string;
+  /** Untitled presentation */
+  ["com.myoxus.presentation.untitled"](): string;
+  /** Presentation mode */
+  ["com.myoxus.presentationMode"](): string;
   /** Copy public URL */
   ["com.myoxus.public-sharing.copy-url"](): string;
   /** Search indexing follows the server default */
@@ -22483,6 +22491,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.toastMessage.defaultMode.page.message"](): string;
   /** Default mode has changed */
   ["com.myoxus.toastMessage.defaultMode.page.title"](): string;
+  /** The default mode for this document has been changed to Presentation mode */
+  ["com.myoxus.toastMessage.defaultMode.presentation.message"](): string;
   /** Edgeless mode */
   ["com.myoxus.toastMessage.edgelessMode"](): string;
   /** Moved to trash */

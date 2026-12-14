@@ -8,6 +8,8 @@ export const workbenchViewIconNameSchema = z.enum([
   "doc", // refers to a doc whose mode is not yet being resolved
   "page",
   "edgeless",
+  "presentation",
+  "workbook",
   "journal",
   "attachment",
   "pdf",

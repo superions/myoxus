@@ -37,6 +37,7 @@
 
 import { createIsland, type Island } from "@myoxus/core/utils/island";
 import { useLiveData, useService } from "@myoxus/infra";
+import { WorkbenchContextPanelPortalBridge } from "@myoxus/ui-facade";
 import type React from "react";
 import {
   createContext,
@@ -264,9 +265,11 @@ export const ViewContextSurface = ({
       </ViewIsland>
       <ViewIsland id={`${view.id}:context:${surfaceId}:body`}>
         {visible &&
-        ((!collapsed && contextPanelOpened) || retainBodyWhenCollapsed)
-          ? children
-          : null}
+        ((!collapsed && contextPanelOpened) || retainBodyWhenCollapsed) ? (
+          <WorkbenchContextPanelPortalBridge>
+            {children}
+          </WorkbenchContextPanelPortalBridge>
+        ) : null}
       </ViewIsland>
     </>
   );

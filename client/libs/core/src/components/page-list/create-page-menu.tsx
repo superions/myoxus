@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { useCreatePresentation } from "./use-create-presentation";
 import { useCreateWorkbook } from "./use-create-workbook";
 import { TemplateListMenuContentScrollable } from "@myoxus/core/modules/template-doc/view/template-list-menu";
 import { useI18n } from "@myoxus/i18n";
@@ -8,6 +9,7 @@ import {
   EdgelessIcon,
   PageIcon,
   PlusIcon,
+  PresentationIcon,
   TableIcon,
 } from "@myoxus/icons/react";
 import { track } from "@myoxus/track";
@@ -70,6 +72,10 @@ export function PageListNewPageButton(
     workbookContext,
     onWorkbookCreated,
   );
+  const presentation = useCreatePresentation({
+    onCreated: onWorkbookCreated,
+  });
+  const busy = workbook.pending || presentation.pending;
   const [opened, setOpened] = useState(false);
   const invoke =
     <P extends unknown[]>(
@@ -91,14 +97,6 @@ export function PageListNewPageButton(
       onPage,
       "new-page-button-in-all-page",
     ],
-    [
-      "edgeless",
-      "com.myoxus.new_edgeless",
-      "com.myoxus.draw_with_a_blank_whiteboard",
-      EdgelessIcon,
-      invoke(onCreateEdgeless, "edgeless"),
-      "new-edgeless-button-in-all-page",
-    ],
     ...(workbook.create
       ? [
           [
@@ -111,12 +109,32 @@ export function PageListNewPageButton(
           ] as const,
         ]
       : []),
+    ...(presentation.create
+      ? [
+          [
+            "presentation",
+            "com.myoxus.presentation.new",
+            "com.myoxus.presentation.new-description",
+            PresentationIcon,
+            invoke(presentation.create),
+            "new-presentation-button-in-all-page",
+          ] as const,
+        ]
+      : []),
+    [
+      "edgeless",
+      "com.myoxus.new_edgeless",
+      "com.myoxus.draw_with_a_blank_whiteboard",
+      EdgelessIcon,
+      invoke(onCreateEdgeless, "edgeless"),
+      "new-edgeless-button-in-all-page",
+    ],
   ] as const;
   return (
     <UI.SplitMenuButton
       {...wrapperProps}
-      disabled={disabled || workbook.pending}
-      aria-busy={workbook.pending || wrapperProps["aria-busy"]}
+      disabled={disabled || busy}
+      aria-busy={busy || wrapperProps["aria-busy"]}
       actionIcon={<PlusIcon />}
       actionTestId="new-page-button-trigger"
       fluid={false}
@@ -133,7 +151,7 @@ export function PageListNewPageButton(
             <UI.MenuItem
               key={mode}
               data-testid={testId}
-              disabled={workbook.pending}
+              disabled={busy}
               closeMenuOnClick={false}
               onAuxClick={run}
               onClick={run}

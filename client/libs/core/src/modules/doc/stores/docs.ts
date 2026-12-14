@@ -5,8 +5,8 @@ import {
   type SetDocumentMetadataInput,
 } from "@myoxus/graphql";
 import { Store, yjsGetPath, yjsObserve, yjsObservePath } from "@myoxus/infra";
-import type { DocMode } from "@virgultum/editor/model";
 import type { DocMeta } from "@virgultum/editor/store";
+import type { DocumentPrimaryMode } from "../types";
 import { nanoid } from "nanoid";
 import {
   BehaviorSubject,
@@ -757,7 +757,7 @@ export class DocsStore extends Store {
     );
   }
 
-  setDocPrimaryModeSetting(id: string, mode: DocMode) {
+  setDocPrimaryModeSetting(id: string, mode: DocumentPrimaryMode) {
     return this.setNativeSubsystemMetadata(id, { primaryMode: mode });
   }
 

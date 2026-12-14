@@ -142,6 +142,7 @@ export function ResponsiveSidePanel({
         size={drawerSize}
         title={drawerTitle}
         withCloseButton={withDrawerCloseButton}
+        zIndex={`calc(${cssVar("zIndexModal")} + 2)`}
         styles={{
           body: {
             height: "100%",

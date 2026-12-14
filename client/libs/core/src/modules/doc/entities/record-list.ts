@@ -1,8 +1,8 @@
 import { Entity, LiveData } from "@myoxus/infra";
-import type { DocMode } from "@virgultum/editor/model";
 import { map } from "rxjs";
 
 import type { DocsStore } from "../stores/docs";
+import { primaryModeToEditorMode, type DocumentPrimaryMode } from "../types";
 import { DocRecord } from "./record";
 
 export class DocRecordList extends Entity {
@@ -74,7 +74,7 @@ export class DocRecordList extends Entity {
     return selector;
   }
 
-  public setPrimaryMode(id: string, mode: DocMode) {
+  public setPrimaryMode(id: string, mode: DocumentPrimaryMode) {
     return this.store.setDocPrimaryModeSetting(id, mode);
   }
 
@@ -83,9 +83,10 @@ export class DocRecordList extends Entity {
   }
 
   public togglePrimaryMode(id: string) {
-    const mode = (
-      this.getPrimaryMode(id) === "edgeless" ? "page" : "edgeless"
-    ) as DocMode;
+    const mode: DocumentPrimaryMode =
+      primaryModeToEditorMode(this.getPrimaryMode(id)) === "edgeless"
+        ? "page"
+        : "edgeless";
     this.setPrimaryMode(id, mode);
     return this.getPrimaryMode(id);
   }

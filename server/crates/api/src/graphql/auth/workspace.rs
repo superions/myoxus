@@ -1380,6 +1380,10 @@ impl WorkspaceType {
       .unwrap_or_else(|| "en".to_string());
     let base_locale = requested_locale.split('-').next().unwrap_or("en").to_string();
 
+    let effective_palette =
+      crate::handlers::presentation_theme::load_effective_presentation_palette(&state, Some(self.id)).await;
+    let theme_digest_short = effective_palette.digest()[..12].to_string();
+
     let mut templates = Vec::new();
     for policy in policies.into_iter().filter(|p| p.is_enabled) {
       let Some(entry) = registry
@@ -1419,6 +1423,7 @@ impl WorkspaceType {
       if manifest.kind.as_deref() != Some("presentation") {
         continue;
       }
+      let is_adaptive = myoxus_application::pptx::manifest_is_theme_adaptive(&manifest);
       let Some(pres) = manifest.presentation else {
         continue;
       };
@@ -1437,9 +1442,18 @@ impl WorkspaceType {
 
       let title = pick_localized(&manifest.localized_titles).unwrap_or(manifest.title);
       let description = pick_localized(&manifest.localized_descriptions).or(manifest.description);
-      let ws_query = format!("?workspaceId={}", self.id);
+      let ws_query = if is_adaptive {
+        format!("?workspaceId={}&theme={theme_digest_short}", self.id)
+      } else {
+        format!("?workspaceId={}", self.id)
+      };
       let cover_url = format!("/api/templates/revisions/{}/preview{ws_query}", revision.id);
       let layouts_url = format!("/api/templates/revisions/{}/layouts{ws_query}", revision.id);
+      let projected_theme = if is_adaptive {
+        myoxus_application::pptx::project_theme_descriptor(&entry.slug, &effective_palette)
+      } else {
+        pres.theme
+      };
       let layouts = pres
         .layouts
         .into_iter()
@@ -1464,19 +1478,23 @@ impl WorkspaceType {
         title,
         description,
         category: entry.category,
-        tags: entry.tags,
+        tags: if !manifest.tags.is_empty() {
+          manifest.tags
+        } else {
+          entry.tags
+        },
         aspect_ratio: pres.aspect_ratio,
         slide_size: crate::graphql::template_registry::PresentationSlideSizeType {
           width: pres.slide_size.width,
           height: pres.slide_size.height,
         },
         theme: crate::graphql::template_registry::PresentationThemeType {
-          primary_font: pres.theme.primary_font,
-          heading_font: pres.theme.heading_font,
-          background: pres.theme.background,
-          foreground: pres.theme.foreground,
-          accent: pres.theme.accent,
-          palette: pres.theme.palette,
+          primary_font: projected_theme.primary_font,
+          heading_font: projected_theme.heading_font,
+          background: projected_theme.background,
+          foreground: projected_theme.foreground,
+          accent: projected_theme.accent,
+          palette: projected_theme.palette,
         },
         cover_url,
         layouts_url,

@@ -21,7 +21,6 @@ import {
 } from "@myoxus/infra";
 import * as UI from "@myoxus/ui-facade";
 import { DatePicker } from "@myoxus/ui-facade/dates";
-import type { DocMode } from "@virgultum/editor/model";
 import dayjs from "dayjs";
 import type * as React from "react";
 import {
@@ -268,11 +267,20 @@ function JournalField({ readonly }: any) {
 }
 function applyRadio(type: PT, next: string, doc: any, t: any, onChange: any) {
   if (type === "docPrimaryMode") {
-    doc.setPrimaryMode(next as DocMode);
-    const p = `com.myoxus.toastMessage.defaultMode.${next}`;
+    doc.setPrimaryMode(next);
+    const toastMessage =
+      next === "presentation"
+        ? t["com.myoxus.toastMessage.defaultMode.presentation.message"]()
+        : next === "edgeless"
+          ? t["com.myoxus.toastMessage.defaultMode.edgeless.message"]()
+          : t["com.myoxus.toastMessage.defaultMode.page.message"]();
+    const toastTitle =
+      next === "edgeless"
+        ? t["com.myoxus.toastMessage.defaultMode.edgeless.title"]()
+        : t["com.myoxus.toastMessage.defaultMode.page.title"]();
     UI.notify.success({
-      title: t[`${p}.title`](),
-      message: t[`${p}.message`](),
+      title: toastTitle,
+      message: toastMessage,
     });
     onChange?.(next, true);
   } else if (type === "edgelessTheme") {

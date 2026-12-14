@@ -546,6 +546,8 @@ fn request_id_from_headers(headers: &HeaderMap) -> Option<String> {
 #[serde(rename_all = "camelCase")]
 pub struct TemplatePreviewQuery {
   pub workspace_id: Option<String>,
+  #[allow(dead_code)]
+  pub theme: Option<String>,
 }
 
 fn private_no_store_error(status: StatusCode) -> Response {
@@ -788,9 +790,20 @@ async fn serve_revision_preview(
   workspace_id: Option<&str>,
   headers: &HeaderMap,
 ) -> Result<Response, StatusCode> {
-  let (revision, _slug) = authorize_template_revision_read(state, headers, revision_id, workspace_id).await?;
+  let (revision, slug) = authorize_template_revision_read(state, headers, revision_id, workspace_id).await?;
   let is_pres = revision_is_presentation(&revision);
-  let early_etag = revision_variant_etag(&revision, "cover");
+  let adaptive = is_pres && super::presentation_theme::revision_is_theme_adaptive(&revision);
+  let ws_uuid = workspace_id.and_then(|raw| Uuid::parse_str(raw.trim()).ok());
+  let adaptive_palette = if adaptive {
+    Some(super::presentation_theme::load_effective_presentation_palette(state, ws_uuid).await)
+  } else {
+    None
+  };
+  let variant = match adaptive_palette.as_ref() {
+    Some(palette) => format!("cover:theme:{}", &palette.digest()[..16]),
+    None => "cover".to_string(),
+  };
+  let early_etag = revision_variant_etag(&revision, &variant);
   // Only return a fast-path 304 when metadata already proves a preview exists;
   // otherwise resolve the preview bytes first so `If-None-Match: *` never turns a 404 into 304.
   if (revision.preview_blob_id.is_some() || is_pres)
@@ -804,7 +817,17 @@ async fn serve_revision_preview(
     };
     return build_conditional_response(etag, true, Vec::new(), content_type, filename);
   }
-  let bytes = if let Some(preview_key) = revision.preview_blob_id.as_deref() {
+  let bytes = if let Some(ref palette) = adaptive_palette {
+    let limits = revision_zip_limits(state);
+    match super::presentation_theme::resolve_rethemed_presentation_bundle(
+      state, &revision, &slug, ws_uuid, palette, limits,
+    )
+    .await
+    {
+      Ok(rethemed) => rethemed.cover_preview_webp.clone(),
+      Err(_) => extract_cover_from_revision_bundle(state, &revision).await?,
+    }
+  } else if let Some(preview_key) = revision.preview_blob_id.as_deref() {
     match state.storage().read_blob(preview_key).await {
       Ok(blob) => blob.data.to_vec(),
       Err(_) => extract_cover_from_revision_bundle(state, &revision).await?,
@@ -879,7 +902,7 @@ async fn serve_revision_layout_preview(
   workspace_id: Option<&str>,
   headers: &HeaderMap,
 ) -> Result<Response, StatusCode> {
-  let (revision, _slug) = authorize_template_revision_read(state, headers, revision_id, workspace_id).await?;
+  let (revision, slug) = authorize_template_revision_read(state, headers, revision_id, workspace_id).await?;
   if !bundle::is_safe_preview_webp_path(&format!("previews/{layout_id}.webp")) {
     return Err(StatusCode::BAD_REQUEST);
   }
@@ -889,13 +912,38 @@ async fn serve_revision_layout_preview(
   if !revision_is_presentation(&revision) || !revision_declares_layout(&revision, layout_id) {
     return Err(StatusCode::NOT_FOUND);
   }
-  let early_etag = revision_variant_etag(&revision, &format!("layout:{layout_id}"));
+  let adaptive = super::presentation_theme::revision_is_theme_adaptive(&revision);
+  let ws_uuid = workspace_id.and_then(|raw| Uuid::parse_str(raw.trim()).ok());
+  let adaptive_palette = if adaptive {
+    Some(super::presentation_theme::load_effective_presentation_palette(state, ws_uuid).await)
+  } else {
+    None
+  };
+  let variant = match adaptive_palette.as_ref() {
+    Some(palette) => format!("layout:{layout_id}:theme:{}", &palette.digest()[..16]),
+    None => format!("layout:{layout_id}"),
+  };
+  let early_etag = revision_variant_etag(&revision, &variant);
   if let Some(ref etag) = early_etag
     && if_none_match_matches(headers, etag)
   {
     return build_conditional_response(etag, true, Vec::new(), "image/webp", &format!("{layout_id}.webp"));
   }
-  let bytes = if let Some(layout_key) = revision
+  let bytes = if let Some(ref palette) = adaptive_palette {
+    let limits = revision_zip_limits(state);
+    match super::presentation_theme::resolve_rethemed_presentation_bundle(
+      state, &revision, &slug, ws_uuid, palette, limits,
+    )
+    .await
+    {
+      Ok(rethemed) => rethemed
+        .layout_previews
+        .get(layout_id)
+        .cloned()
+        .ok_or(StatusCode::NOT_FOUND)?,
+      Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+  } else if let Some(layout_key) = revision
     .preview_blob_id
     .as_deref()
     .and_then(|cover_key| bundle::presentation_layout_preview_blob_key(cover_key, layout_id))
@@ -960,30 +1008,57 @@ async fn serve_revision_layouts(
   if !revision_is_presentation(&revision) || revision.bundle_blob_id.is_none() {
     return Err(StatusCode::NOT_FOUND);
   }
-  let early_etag = revision_variant_etag(&revision, "layouts");
+  let adaptive = super::presentation_theme::revision_is_theme_adaptive(&revision);
+  let ws_uuid = workspace_id.and_then(|raw| Uuid::parse_str(raw.trim()).ok());
+  let adaptive_palette = if adaptive {
+    Some(super::presentation_theme::load_effective_presentation_palette(state, ws_uuid).await)
+  } else {
+    None
+  };
+  let variant = match adaptive_palette.as_ref() {
+    Some(palette) => format!("layouts:theme:{}", &palette.digest()[..16]),
+    None => "layouts".to_string(),
+  };
+  let early_etag = revision_variant_etag(&revision, &variant);
   if let Some(ref etag) = early_etag
     && if_none_match_matches(headers, etag)
   {
     return build_conditional_response(etag, true, Vec::new(), "application/json", "layouts.json");
   }
-  let bundle_key = revision.bundle_blob_id.as_deref().ok_or(StatusCode::NOT_FOUND)?;
-  let permits = TEMPLATE_ASSET_PERMITS.get_or_init(|| Arc::new(Semaphore::new(8)));
-  let _permit = permits
-    .clone()
-    .acquire_owned()
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-  let blob = state
-    .storage()
-    .read_blob(bundle_key)
-    .await
-    .map_err(|_| StatusCode::NOT_FOUND)?;
   let bundle_zip_limits = revision_zip_limits(state);
   let registry_zip_limits = state.template_registry().map(|r| r.zip_limits()).unwrap_or_default();
   let template_id_str = revision.template_id.to_string();
   let revision_id_str = revision.id.to_string();
   let version = revision.version.clone();
-  let data = blob.data;
+
+  let data: Vec<u8> = if let Some(ref palette) = adaptive_palette {
+    let rethemed = super::presentation_theme::resolve_rethemed_presentation_bundle(
+      state,
+      &revision,
+      &slug,
+      ws_uuid,
+      palette,
+      bundle_zip_limits,
+    )
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    rethemed.bundle_bytes.clone()
+  } else {
+    let bundle_key = revision.bundle_blob_id.as_deref().ok_or(StatusCode::NOT_FOUND)?;
+    let permits = TEMPLATE_ASSET_PERMITS.get_or_init(|| Arc::new(Semaphore::new(8)));
+    let _permit = permits
+      .clone()
+      .acquire_owned()
+      .await
+      .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    state
+      .storage()
+      .read_blob(bundle_key)
+      .await
+      .map_err(|_| StatusCode::NOT_FOUND)?
+      .data
+      .to_vec()
+  };
 
   let body_bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, StatusCode> {
     let (manifest, layouts_zip) = bundle::extract_presentation_layouts_payload_from_bundle(&data, bundle_zip_limits)

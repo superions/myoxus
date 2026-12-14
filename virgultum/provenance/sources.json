@@ -9036,11 +9036,11 @@
         },
         {
           "path": "virgultum/editor/all/src/fragments/frame-panel/__tests__/frame-navigator-controller.unit.spec.ts",
-          "sha256": "c2be43b949f4a365ed0e5392c058126d7b2b3da4eac7eaadc84cda81e1692e0e"
+          "sha256": "389ebf846de2be6a50a4537e24538c665870ae49e132638fb13c81dbe489391e"
         },
         {
           "path": "virgultum/editor/all/src/fragments/frame-panel/frame-navigator-controller.ts",
-          "sha256": "e65da8f073d0bc13a0f07e19ac9e8289137ca7e5cf7d8690ee37398817cb51b9"
+          "sha256": "58793b3eaf44a6a4e4ccc9e881af0da38c09271bf282560d5a32ee5f9d4e1688"
         },
         {
           "path": "virgultum/editor/all/src/fragments/frame-panel/index.ts",

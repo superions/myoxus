@@ -428,17 +428,28 @@ fn base_feature_bundle_admits_external_starter_presentation_templates_with_webp_
     .filter(|c| c.kind == FeatureComponentKind::PresentationTemplate)
     .collect();
   assert!(
-    presentations.len() >= 2,
-    "expected at least 2 starter presentationTemplate components in Basis"
+    presentations.len() >= 5,
+    "expected at least 5 starter presentationTemplate components in Basis"
   );
-  for slug in ["myoxus-clean-16x9", "myoxus-executive-16x9"] {
+  for slug in [
+    "myoxus-clean-16x9",
+    "myoxus-executive-16x9",
+    "myoxus-midnight-16x9",
+    "myoxus-bold-brand-16x9",
+    "myoxus-split-studio-16x9",
+  ] {
     let comp = presentations
       .iter()
+      .rev()
       .find(|c| c.native_identity.as_ref().is_some_and(|id| id.id == slug))
       .unwrap_or_else(|| panic!("missing starter presentationTemplate component {slug}"));
     let parsed = parse_bundle_with_limits(&captured.files[&comp.path], TemplateBundleZipLimits::default())
       .expect("parse shipped presentation bundle");
     assert_eq!(parsed.format, TemplateInputFormat::PresentationTemplateBundle);
+    assert!(
+      myoxus_application::pptx::manifest_is_theme_adaptive(&parsed.manifest),
+      "{slug} latest revision must declare theme-adaptive tag"
+    );
     let pres = parsed.manifest.presentation.as_ref().expect("presentation metadata");
     assert_eq!(pres.layouts.len(), 7, "{slug} must ship 7 layouts");
     assert!(

@@ -1,4 +1,5 @@
 import { EditorFrameNavigator } from "@myoxus/core/editor/view-extensions/editor-view/editor-chrome/frame-navigator";
+import { DocsService } from "@myoxus/core/modules/doc";
 import {
   TemplateDocService,
   type WorkspacePresentationTemplateDescriptor,
@@ -79,6 +80,7 @@ export const EditorFramePanel = ({
   loadTemplatePayload,
 }: EditorFramePanelProps) => {
   const t = useI18n();
+  const docsService = useServiceOptional(DocsService);
   const templateDocService = useServiceOptional(TemplateDocService);
   const workbench = useServiceOptional(WorkbenchService)?.workbench;
   const workspace = useServiceOptional(WorkspaceService)?.workspace;
@@ -293,6 +295,10 @@ export const EditorFramePanel = ({
           return;
         }
         if (controller.applyPresentationTemplate(payload)) {
+          const docRecord = docsService?.list.doc$(targetDocId).value;
+          if (docRecord && docRecord.primaryMode$.value !== "presentation") {
+            void docRecord.setPrimaryMode("presentation");
+          }
           notify.success({
             title: t["com.myoxus.sidebar.frame.deck-design.applied"](),
           });
@@ -311,7 +317,7 @@ export const EditorFramePanel = ({
         }
       }
     },
-    [controller, readonly, resolveTemplatePayload, t],
+    [controller, docsService, readonly, resolveTemplatePayload, t],
   );
 
   const slideCountLabel =
@@ -410,7 +416,7 @@ export const EditorFramePanel = ({
                   </MyoxusText>
                   <Scrollable.Root>
                     <Scrollable.Viewport autosize maxHeight="selector">
-                      <SimpleGrid cols={2}>
+                      <SimpleGrid cols={2} pe="xs">
                         {activeTemplate.layouts.map((layout) => (
                           <Card
                             key={layout.id}
@@ -470,7 +476,7 @@ export const EditorFramePanel = ({
               opened={designPickerOpen}
               onChange={setDesignPickerOpen}
               position="bottom-end"
-              contentMeasure="compact"
+              contentMeasure="reading"
               fitViewport
             >
               <PopoverTarget>
@@ -504,7 +510,7 @@ export const EditorFramePanel = ({
                   </MyoxusText>
                   <Scrollable.Root>
                     <Scrollable.Viewport autosize maxHeight="selector">
-                      <Stack>
+                      <SimpleGrid cols={2} pe="xs">
                         {templates.map((template) => {
                           const isActive =
                             deckMeta?.templateId === template.slug ||
@@ -558,11 +564,20 @@ export const EditorFramePanel = ({
                                     </Badge>
                                   ) : null}
                                 </Group>
+                                {template.description ? (
+                                  <MyoxusText
+                                    tone="secondary"
+                                    typographySlot="caption"
+                                    lineClamp={2}
+                                  >
+                                    {template.description}
+                                  </MyoxusText>
+                                ) : null}
                               </Stack>
                             </Card>
                           );
                         })}
-                      </Stack>
+                      </SimpleGrid>
                     </Scrollable.Viewport>
                   </Scrollable.Root>
                 </Stack>

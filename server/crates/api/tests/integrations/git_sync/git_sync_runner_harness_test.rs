@@ -7868,7 +7868,7 @@ async fn runner_syncs_pptx_edgeless_presentation_bidirectionally_under_convert_a
       .await
       .expect("presentation mode query")
       .flatten();
-  assert_eq!(primary_mode.as_deref(), Some("edgeless"));
+  assert_eq!(primary_mode.as_deref(), Some("presentation"));
 
   let doc_service = DocService::new(Arc::new(SqlxDocStore::new(pool.clone())));
   let org = OrganizerService::new(doc_service)

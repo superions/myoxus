@@ -1094,7 +1094,7 @@ fn pptx_import_and_export_roundtrip_enforces_acl_and_transcodes_webp() {
     assert_eq!(json["bestEffort"], true);
     let key = json["id"].as_str().expect("created presentation doc id");
 
-    // Verify primary_mode = 'edgeless' was persisted in document_presentation_state.
+    // Verify primary_mode = 'presentation' was persisted in document_presentation_state.
     let primary_mode: Option<String> = sqlx::query_scalar(
       "SELECT p.primary_mode FROM docs d LEFT JOIN document_presentation_state p ON p.doc_id = d.id WHERE d.workspace_id = $1 AND d.external_id = $2",
     )
@@ -1103,7 +1103,7 @@ fn pptx_import_and_export_roundtrip_enforces_acl_and_transcodes_webp() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(primary_mode.as_deref(), Some("edgeless"));
+    assert_eq!(primary_mode.as_deref(), Some("presentation"));
 
     // Reader can export the imported presentation as valid .pptx with WebP -> PNG transcode.
     let exported = app

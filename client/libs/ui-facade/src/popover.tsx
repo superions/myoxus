@@ -13,7 +13,7 @@ import {
 } from "react";
 import type { MenuContentOptions } from "./menu";
 import { type RoleBoxProps } from "./helpers/ui-role";
-import { useIsInsideModal } from "./modal";
+import { useModalPortalTarget } from "./modal";
 
 const pendingPopoverLimits = new WeakMap<
   HTMLElement,
@@ -103,9 +103,11 @@ export function Popover({
   withinPortal?: boolean;
   zIndex?: string | number;
 }>) {
-  // Keep modal overlays in its focus/layer owner; fixed positioning escapes
-  // scroll-container clipping without introducing a competing portal layer.
-  const insideModal = useIsInsideModal();
+  // Keep modal/drawer overlays inside their root portal owner so they escape
+  // inner `overflow-y: auto` / `transform` scroll containers while layering
+  // above the modal/drawer overlay and staying within its focus boundary.
+  const modalPortalTarget = useModalPortalTarget();
+  const insideModal = modalPortalTarget !== undefined;
   const isLegacyShorthand = content !== undefined;
   const declaredTarget = isLegacyShorthand
     ? children
@@ -125,7 +127,12 @@ export function Popover({
     : undefined;
   return (
     <MantinePopover
-      withinPortal={withinPortal ?? !insideModal}
+      withinPortal={withinPortal ?? true}
+      portalProps={
+        withinPortal !== false && modalPortalTarget
+          ? { target: modalPortalTarget }
+          : undefined
+      }
       opened={opened ?? open}
       onChange={(nextOpened) => {
         onChange?.(nextOpened);
@@ -152,7 +159,12 @@ export function Popover({
       withArrow={withArrow}
       closeOnEscape={closeOnEscape}
       closeOnClickOutside={closeOnClickOutside}
-      zIndex={zIndex}
+      zIndex={
+        zIndex ??
+        (insideModal
+          ? "calc(var(--mb-z-index, var(--myoxus-z-index-modal)) + 1)"
+          : undefined)
+      }
       data-myoxus-ui-role={targetRole ?? "popover"}
     >
       {isLegacyShorthand ? (

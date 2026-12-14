@@ -402,6 +402,22 @@ async fn resolve_authorized_master_potx(
     max_compression_ratio: state.config.template_registry.zip_limits.max_compression_ratio,
     max_path_length: state.config.template_registry.zip_limits.max_path_length as usize,
   };
+  if super::presentation_theme::revision_is_theme_adaptive(&revision) {
+    let palette = super::presentation_theme::load_effective_presentation_palette(state, Some(workspace)).await;
+    if let Ok(rethemed) = super::presentation_theme::resolve_rethemed_presentation_bundle(
+      state,
+      &revision,
+      &entry.slug,
+      Some(workspace),
+      &palette,
+      zip_limits,
+    )
+    .await
+    {
+      tracing::debug!(%workspace, template_slug = %entry.slug, "resolved theme-adaptive master.potx for PPTX export");
+      return Ok(Some(rethemed.master_potx_bytes.clone()));
+    }
+  }
   let blob_data = blob.data;
   match tokio::task::spawn_blocking(move || pptx::extract_master_potx_from_bundle(&blob_data, zip_limits)).await {
     Ok(Ok(master)) => {

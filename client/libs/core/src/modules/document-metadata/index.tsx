@@ -1077,9 +1077,11 @@ function PresentationSection({ model }: { model: DocumentMetadataModel }) {
       key: "primary-mode",
       label: t["com.myoxus.document-metadata.field.primary-mode"](),
       value:
-        presentation?.primaryMode === "edgeless"
-          ? t["Edgeless"]()
-          : t["Page"](),
+        presentation?.primaryMode === "presentation"
+          ? t["com.myoxus.sidebar.frame.presentation"]()
+          : presentation?.primaryMode === "edgeless"
+            ? t["Edgeless"]()
+            : t["Page"](),
     },
     {
       key: "page-width",
