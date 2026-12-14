@@ -1648,3 +1648,217 @@ async fn selected_embeds_render_only_current_admitted_sections_and_subtrees() {
     std::panic::resume_unwind(panic);
   }
 }
+
+#[tokio::test]
+async fn calc_table_public_rendering_requires_explicit_opt_in_and_source_admission() {
+  use futures_util::FutureExt;
+  use myoxus_application::{
+    permission::DocResource,
+    xlsx::{
+      CalcRange, CellCommand, CellInput, WorkbookEdit, WorkbookMutation, WorkbookOutcome, WorkbookRequest,
+      WorkbookSelection::Current, WorkbookService, blank_workbook, prepare_xlsx,
+    },
+  };
+  use myoxus_domain::workbook::CellRange;
+
+  let (app, pool, auth, state) = helpers::setup_app_with_state().await;
+  let (owner, _) = helpers::seed_user(&pool, &auth, "pub-calc-table").await;
+  let (workspace, host) = public_doc_fixture(&pool, owner, "Public Calc Host", "Host intro.").await;
+  state
+    .workspace()
+    .seed_root_doc(
+      workspace,
+      owner,
+      yjs::create_initial_workspace_doc("Public Calc Workspace"),
+    )
+    .await
+    .unwrap();
+
+  let outcome = std::panic::AssertUnwindSafe(async {
+    let permission = state.permission_service();
+    let books = WorkbookService {
+      documents: state.doc(),
+      permission: &permission,
+    };
+    let wb_doc = Uuid::new_v4();
+    let wb_owner = DocResource {
+      workspace_id: workspace,
+      doc_id: wb_doc,
+      user_id: owner,
+    };
+    let host_res = DocResource {
+      workspace_id: workspace,
+      doc_id: host,
+      user_id: owner,
+    };
+    let prepared = prepare_xlsx(blank_workbook().unwrap().into(), "PublicSales.xlsx", None)
+      .await
+      .unwrap();
+    state
+      .doc()
+      .page_lifecycle
+      .create_workbook(workspace, wb_doc, owner, "PublicSales", None, prepared)
+      .await
+      .unwrap();
+    let start = books.read(&wb_owner, Current, None).await.unwrap();
+    let sheet_id = start.sheets[0].id;
+    let WorkbookOutcome::Committed(rev1) = books
+      .execute(
+        &wb_owner,
+        WorkbookRequest {
+          operation_id: Uuid::new_v4(),
+          base_revision: start.head_id,
+          accept_excel_calculation: false,
+          command: WorkbookMutation::Edit(WorkbookEdit {
+            target: CellRange {
+              sheet_id,
+              row: 0,
+              column: 0,
+              rows: 2,
+              columns: 2,
+            },
+            command: CellCommand::Paste {
+              cells: vec![
+                CellInput::Text("Metric".into()),
+                CellInput::Text("Total".into()),
+                CellInput::Number(42.),
+                CellInput::Formula("=A2*10".into()),
+              ],
+              origin: None,
+            },
+          }),
+        },
+      )
+      .await
+      .unwrap()
+    else {
+      panic!("workbook edit failed");
+    };
+    let area = CellRange {
+      sheet_id,
+      row: 0,
+      column: 0,
+      rows: 2,
+      columns: 2,
+    };
+    let anchor_id = books
+      .bind_calc_range(
+        &host_res,
+        wb_doc,
+        rev1.revision_id,
+        CalcRange {
+          area,
+          kind: Default::default(),
+        },
+      )
+      .await
+      .unwrap();
+    let wb_key = state.doc().get_doc_metadata(wb_doc).await.unwrap().unwrap().external_id;
+
+    let write_host = |include_public: bool| {
+      let binary = yjs::markdown_to_yjs("Public Calc Host", "Host intro.").unwrap();
+      let capture = yjs::document_to_snapshot(&binary, "host", "").unwrap();
+      let mut blocks: Vec<yjs::PortableSnapshotBlock> = serde_json::from_value(capture["blocks"].clone()).unwrap();
+      blocks
+        .iter_mut()
+        .find(|b| b.flavour == "myoxus:note")
+        .unwrap()
+        .children
+        .push("calc-block-1".into());
+      blocks.push(yjs::PortableSnapshotBlock {
+        id: "calc-block-1".into(),
+        flavour: "myoxus:calc-table".into(),
+        version: Some(1),
+        props: serde_json::json!({
+          "workbookId": wb_key,
+          "anchorId": anchor_id.to_string(),
+          "includePublicValues": include_public,
+        })
+        .as_object()
+        .unwrap()
+        .clone(),
+        children: Vec::new(),
+      });
+      yjs::snapshot_blocks_to_yjs(&blocks).unwrap()
+    };
+
+    let path = myoxus_public_render::public_document_path(workspace, &host.to_string());
+
+    // 1. Private workbook + opt-in TRUE -> MUST stay neutral placeholder even though publisher can read workbook!
+    sqlx::query("UPDATE doc_snapshots SET payload=$3 WHERE workspace_id=$1 AND doc_id=$2")
+      .bind(workspace)
+      .bind(host)
+      .bind(write_host(true))
+      .execute(&pool)
+      .await
+      .unwrap();
+    let (status, html, _) = get(&app, path.clone()).await;
+    assert_eq!(status, http::StatusCode::OK);
+    assert!(
+      html.contains("Target unavailable"),
+      "private workbook must stay placeholder"
+    );
+    assert!(!html.contains("420") && !html.contains("=A2*10") && !html.contains(&wb_key));
+
+    // 2. Independently publish workbook, but opt-in FALSE -> MUST stay neutral placeholder!
+    state
+      .doc()
+      .update_public_mode(workspace, wb_doc, Some("Page".into()), owner)
+      .await
+      .unwrap();
+    sqlx::query("UPDATE doc_snapshots SET payload=$3 WHERE workspace_id=$1 AND doc_id=$2")
+      .bind(workspace)
+      .bind(host)
+      .bind(write_host(false))
+      .execute(&pool)
+      .await
+      .unwrap();
+    let (_, html, _) = get(&app, path.clone()).await;
+    assert!(
+      html.contains("Target unavailable"),
+      "opt-in false must stay placeholder"
+    );
+    assert!(!html.contains("420") && !html.contains("=A2*10") && !html.contains(&wb_key));
+
+    // 3. Published workbook + opt-in TRUE -> renders visible formatted values, excluding formulas & source keys!
+    sqlx::query("UPDATE doc_snapshots SET payload=$3 WHERE workspace_id=$1 AND doc_id=$2")
+      .bind(workspace)
+      .bind(host)
+      .bind(write_host(true))
+      .execute(&pool)
+      .await
+      .unwrap();
+    let (_, html, _) = get(&app, path.clone()).await;
+    assert!(
+      html.contains("Metric") && html.contains("420"),
+      "admitted frozen values must render: {html}"
+    );
+    assert!(!html.contains("=A2*10"), "formulas must never leak into public HTML");
+    assert!(
+      !html.contains(&wb_key) && !html.contains(&anchor_id.to_string()),
+      "source keys must never leak"
+    );
+    assert!(!html.contains("/api/workspaces"), "live endpoints must never leak");
+
+    // 4. Withdraw source workbook publication -> immediately reverts to neutral placeholder!
+    state
+      .doc()
+      .update_public_mode(workspace, wb_doc, None, owner)
+      .await
+      .unwrap();
+    let (_, html, _) = get(&app, path).await;
+    assert!(
+      html.contains("Target unavailable"),
+      "revoked source must immediately revert to placeholder"
+    );
+    assert!(!html.contains("420") && !html.contains("Metric"));
+  })
+  .catch_unwind()
+  .await;
+
+  helpers::cleanup_workspaces(&pool, &[workspace]).await;
+  helpers::cleanup_users(&pool, &[owner]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}

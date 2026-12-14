@@ -586,10 +586,16 @@ impl SqlxDocStore {
     .bind(captured_at)
     .bind(provenance.origin.as_str())
     .bind(provenance.actor_id)
-    .bind(workbook.map(|(revision,_)|revision))
+    .bind(workbook.as_ref().map(|(revision, _)| *revision))
     .fetch_one(&mut **tx)
     .await
     .map_err(history_capture_lock_error)?;
+
+    if workbook.is_none() {
+      Self::capture_history_calc_embeds_in_tx(tx, workspace_id, doc_id, history_id, &frozen)
+        .await
+        .map_err(history_capture_lock_error)?;
+    }
 
     crate::history_git_sync::record_history_capture(tx, workspace_id, history_id)
       .await
@@ -827,6 +833,7 @@ impl SqlxDocStore {
       .bind(actor_user_id)
       .fetch_one(&mut **tx)
       .await?;
+      Self::capture_history_calc_embeds_in_tx(tx, workspace_id, doc_id, history_id, &frozen).await?;
       crate::history_git_sync::record_history_capture(&mut *tx, workspace_id, history_id).await?;
       Some(history_id)
     } else {

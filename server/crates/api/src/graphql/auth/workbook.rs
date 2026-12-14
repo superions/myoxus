@@ -489,13 +489,16 @@ impl Read {
       permission: &self.state.permission_service(),
     };
     let (info, calc_table) = if let Some(link) = calc_table {
-      if history_id.is_some() {
-        return Err(Error::new("Invalid Calc Table revision"));
-      }
-      let table = service
-        .calc_table(&self.source, link.parse()?)
-        .await
-        .map_err(projection_error)?;
+      let table = match history(history_id)? {
+        Some(history_id) => service
+          .historical_calc_table(&self.source, history_id, link.parse()?)
+          .await
+          .map_err(projection_error)?,
+        None => service
+          .calc_table(&self.source, link.parse()?)
+          .await
+          .map_err(projection_error)?,
+      };
       let (binding, info) = table.info().await.map_err(projection_error)?;
       (info, Some(binding.into()))
     } else {
@@ -566,12 +569,17 @@ impl Read {
     };
     match input.calc_table {
       Some(link) => {
-        service
-          .calc_table(&self.source, link.parse()?)
-          .await
-          .map_err(projection_error)?
-          .tile(revision, range)
-          .await
+        let table = match revision.history_id {
+          Some(history_id) => service
+            .historical_calc_table(&self.source, history_id, link.parse()?)
+            .await
+            .map_err(projection_error)?,
+          None => service
+            .calc_table(&self.source, link.parse()?)
+            .await
+            .map_err(projection_error)?,
+        };
+        table.tile(revision, range).await
       }
       None => service.tile(&self.source, revision, range).await,
     }
@@ -599,12 +607,17 @@ impl Read {
     };
     let cells = match input.calc_table {
       Some(link) => {
-        service
-          .calc_table(&self.source, link.parse()?)
-          .await
-          .map_err(projection_error)?
-          .clipboard(revision, range)
-          .await
+        let table = match revision.history_id {
+          Some(history_id) => service
+            .historical_calc_table(&self.source, history_id, link.parse()?)
+            .await
+            .map_err(projection_error)?,
+          None => service
+            .calc_table(&self.source, link.parse()?)
+            .await
+            .map_err(projection_error)?,
+        };
+        table.clipboard(revision, range).await
       }
       None => service.clipboard(&self.source, revision, range).await,
     }
@@ -642,12 +655,17 @@ impl Read {
     };
     let help = match input.calc_table {
       Some(link) => {
-        service
-          .calc_table(&self.source, link.parse()?)
-          .await
-          .map_err(projection_error)?
-          .assist(revision, target, text, caret)
-          .await
+        let table = match revision.history_id {
+          Some(history_id) => service
+            .historical_calc_table(&self.source, history_id, link.parse()?)
+            .await
+            .map_err(projection_error)?,
+          None => service
+            .calc_table(&self.source, link.parse()?)
+            .await
+            .map_err(projection_error)?,
+        };
+        table.assist(revision, target, text, caret).await
       }
       None => service.assist(&self.source, revision, target, text, caret).await,
     }
@@ -680,10 +698,17 @@ impl Read {
     };
     let f = match input.calc_table {
       Some(link) => {
-        service
-          .calc_table(&self.source, link.parse()?)
-          .await
-          .map_err(projection_error)?
+        let table = match revision.history_id {
+          Some(history_id) => service
+            .historical_calc_table(&self.source, history_id, link.parse()?)
+            .await
+            .map_err(projection_error)?,
+          None => service
+            .calc_table(&self.source, link.parse()?)
+            .await
+            .map_err(projection_error)?,
+        };
+        table
           .formula(
             revision,
             CellRange {

@@ -2578,3 +2578,273 @@ async fn workbook_paste_commits_once_with_its_signal_and_undo_pin() {
   assert_eq!(counts().await.unwrap(), (3, 1, 3, 2));
   helpers::cleanup_users(&pool, &[user]).await;
 }
+
+#[tokio::test]
+async fn historical_page_calc_table_pins_revision_respects_acl_and_releases_on_delete() {
+  use myoxus_application::{
+    doc::history::HistoryRestoreRequest,
+    permission::{DocResource, PermissionService},
+    xlsx::{
+      CalcLink, CalcRange, CellCommand, CellInput, WorkbookEdit, WorkbookMutation, WorkbookOutcome, WorkbookRequest,
+      WorkbookSelection::Current,
+      WorkbookService, blank_workbook, prepare_xlsx,
+      view::{CellValue, ViewRevision, WorkbookAction},
+    },
+  };
+  use myoxus_domain::{audit::AuditActor, permission::DocAction, workbook::CellRange};
+  let (pool, owner_id, ws, service) = setup_lifecycle("calc-history").await;
+  let reader_id = helpers::create_user(&pool, "calc-history-reader", false).await;
+  sqlx::query(
+    "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, joined_at)
+     VALUES ($1, $2, 'External', 'Accepted', now())",
+  )
+  .bind(ws)
+  .bind(reader_id)
+  .execute(&pool)
+  .await
+  .unwrap();
+  let permission = PermissionService::new(Arc::new(SqlxAuthStore::from_pool(pool.clone())));
+  let books = WorkbookService {
+    documents: &service,
+    permission: &permission,
+  };
+
+  let wb_doc = Uuid::new_v4();
+  let wb_owner = DocResource {
+    workspace_id: ws,
+    doc_id: wb_doc,
+    user_id: owner_id,
+  };
+  let prepared = prepare_xlsx(blank_workbook().unwrap().into(), "Budget.xlsx", None)
+    .await
+    .unwrap();
+  service
+    .page_lifecycle
+    .create_workbook(ws, wb_doc, owner_id, "Budget", None, prepared)
+    .await
+    .unwrap();
+  let start = books.read(&wb_owner, Current, None).await.unwrap();
+  let sheet_id = start.sheets[0].id;
+  let set_a1 = |base_revision, n| WorkbookRequest {
+    operation_id: Uuid::new_v4(),
+    base_revision,
+    accept_excel_calculation: false,
+    command: WorkbookMutation::Edit(WorkbookEdit {
+      target: CellRange {
+        sheet_id,
+        row: 0,
+        column: 0,
+        rows: 1,
+        columns: 2,
+      },
+      command: CellCommand::Paste {
+        cells: vec![CellInput::Number(n), CellInput::Formula("=A1*2".into())],
+        origin: None,
+      },
+    }),
+  };
+
+  // Revision 1: A1 = 10, B1 = 20 (separate from original_revision_id so release can be proven).
+  let WorkbookOutcome::Committed(rev1) = books.execute(&wb_owner, set_a1(start.head_id, 10.)).await.unwrap() else {
+    panic!("rev1 commit failed")
+  };
+  let page = service.create_page(ws, owner_id, Some("Report".into())).await.unwrap();
+  let page_owner = DocResource {
+    workspace_id: ws,
+    doc_id: page.id,
+    user_id: owner_id,
+  };
+  let area = CellRange {
+    sheet_id,
+    row: 0,
+    column: 0,
+    rows: 1,
+    columns: 2,
+  };
+  let anchor_id = books
+    .bind_calc_range(
+      &page_owner,
+      wb_doc,
+      rev1.revision_id,
+      CalcRange {
+        area,
+        kind: Default::default(),
+      },
+    )
+    .await
+    .unwrap();
+  let link = CalcLink {
+    block_id: "calc-hist-1".into(),
+    workbook_id: service.get_doc_metadata(wb_doc).await.unwrap().unwrap().external_id,
+    anchor_id,
+  };
+  update_calc_link(&service, &pool, &page_owner, &link, false).await;
+
+  // Capture Page history H1 while workbook is at rev1 (10 / 20).
+  let h1 = service.history.capture_history_snapshot(page.id).await.unwrap();
+
+  // Edit workbook to rev2: A1 = 99, B1 = 198.
+  let WorkbookOutcome::Committed(rev2) = books.execute(&wb_owner, set_a1(rev1.revision_id, 99.)).await.unwrap() else {
+    panic!("rev2 commit failed")
+  };
+  // Clear undo slots on workbook so rev1 is ONLY pinned by doc_history_calc_embeds!
+  sqlx::query("DELETE FROM workbook_undo_revisions WHERE doc_id = $1")
+    .bind(wb_doc)
+    .execute(&pool)
+    .await
+    .unwrap();
+  let rev1_still_present: bool =
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workbook_revisions WHERE doc_id = $1 AND revision_id = $2)")
+      .bind(wb_doc)
+      .bind(rev1.revision_id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+  assert!(rev1_still_present, "Page history embed must keep rev1 pinned");
+
+  // Live Page reads rev2 (99 / 198).
+  let live = books.calc_table(&page_owner, link.clone()).await.unwrap();
+  let (live_binding, _) = live.info().await.unwrap();
+  assert_eq!(live_binding.revision_id, rev2.revision_id);
+  let live_tile = live
+    .tile(
+      ViewRevision {
+        revision_id: rev2.revision_id,
+        history_id: None,
+        language: Default::default(),
+      },
+      area,
+    )
+    .await
+    .unwrap();
+  assert!(matches!(live_tile.cells[0].value, CellValue::Number(n) if n == 99.));
+
+  // Historical Page H1 strictly reads rev1 (10 / 20), is read-only, and never substitutes rev2.
+  let hist = books
+    .historical_calc_table(&page_owner, h1, link.clone())
+    .await
+    .unwrap();
+  let (hist_binding, hist_info) = hist.info().await.unwrap();
+  assert_eq!(hist_binding.revision_id, rev1.revision_id);
+  assert!(
+    !hist_info
+      .actions
+      .iter()
+      .any(|a| matches!(a, WorkbookAction::Edit | WorkbookAction::Undo | WorkbookAction::Redo))
+  );
+  let hist_view = ViewRevision {
+    revision_id: rev1.revision_id,
+    history_id: Some(h1),
+    language: Default::default(),
+  };
+  let hist_tile = hist.tile(hist_view, area).await.unwrap();
+  assert!(matches!(hist_tile.cells[0].value, CellValue::Number(n) if n == 10.));
+  assert!(matches!(hist_tile.cells[1].value, CellValue::Number(n) if n == 20.));
+  // Passing live revision ID against history H1 must fail.
+  assert!(
+    hist
+      .tile(
+        ViewRevision {
+          revision_id: rev2.revision_id,
+          history_id: Some(h1),
+          language: Default::default(),
+        },
+        area,
+      )
+      .await
+      .is_err()
+  );
+  // Historical Calc Table rejects assist and execute.
+  assert!(hist.assist(hist_view, area, "=SUM(".into(), 5).await.is_err());
+  assert!(hist.execute(set_a1(rev1.revision_id, 50.)).await.is_err());
+
+  // Restoring Page to H1 restores the live link (still 99) and leaves workbook head at rev2.
+  service
+    .history
+    .restore(HistoryRestoreRequest {
+      workspace_id: ws,
+      doc_id: page.id,
+      history_id: h1,
+      expected_sequence: None,
+      actor: AuditActor::user(owner_id, None),
+      named: None,
+    })
+    .await
+    .unwrap();
+  assert_eq!(
+    books.read(&wb_owner, Current, None).await.unwrap().head_id,
+    rev2.revision_id
+  );
+  let restored_live = books.calc_table(&page_owner, link.clone()).await.unwrap();
+  let (restored_binding, _) = restored_live.info().await.unwrap();
+  assert_eq!(restored_binding.revision_id, rev2.revision_id);
+
+  // Grant Page and workbook Reader to external member, confirm historical read works,
+  // then revoke workbook access while keeping Page readable.
+  for target in [page.id, wb_doc] {
+    sqlx::query("INSERT INTO doc_user_permissions (user_id, doc_id, role) VALUES ($1, $2, 'Reader')")
+      .bind(reader_id)
+      .bind(target)
+      .execute(&pool)
+      .await
+      .unwrap();
+  }
+  let page_reader = DocResource {
+    workspace_id: ws,
+    doc_id: page.id,
+    user_id: reader_id,
+  };
+  use myoxus_application::permission::AccessController;
+  assert!(permission.assert(&page_reader, DocAction::Read).await.is_ok());
+  assert!(
+    books
+      .historical_calc_table(&page_reader, h1, link.clone())
+      .await
+      .is_ok()
+  );
+  sqlx::query("DELETE FROM doc_user_permissions WHERE user_id = $1 AND doc_id = $2")
+    .bind(reader_id)
+    .bind(wb_doc)
+    .execute(&pool)
+    .await
+    .unwrap();
+  assert!(permission.assert(&page_reader, DocAction::Read).await.is_ok());
+  assert!(
+    books
+      .historical_calc_table(&page_reader, h1, link.clone())
+      .await
+      .is_err()
+  );
+  assert!(books.calc_table(&page_reader, link.clone()).await.is_err());
+
+  // Delete H1 -> rev1 pin is released and unreferenced workbook_revisions row is removed.
+  assert!(service.delete_history_entry(h1).await.unwrap());
+  let rev1_after_delete: bool =
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workbook_revisions WHERE doc_id = $1 AND revision_id = $2)")
+      .bind(wb_doc)
+      .bind(rev1.revision_id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+  assert!(
+    !rev1_after_delete,
+    "Deleting Page history must release unreferenced rev1"
+  );
+
+  // Capture H2 pinned to rev2, then permanently purge source workbook -> must not be blocked and H2 returns unavailable.
+  let h2 = service.history.capture_history_snapshot(page.id).await.unwrap();
+  assert!(books.historical_calc_table(&page_owner, h2, link.clone()).await.is_ok());
+  sqlx::query("DELETE FROM docs WHERE id = $1")
+    .bind(wb_doc)
+    .execute(&pool)
+    .await
+    .unwrap();
+  assert!(
+    books
+      .historical_calc_table(&page_owner, h2, link.clone())
+      .await
+      .is_err()
+  );
+
+  helpers::cleanup_users(&pool, &[owner_id, reader_id]).await;
+}

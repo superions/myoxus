@@ -2505,6 +2505,8 @@ impl ApiState {
     workspace_id: uuid::Uuid,
     doc_id: uuid::Uuid,
     actor: Option<uuid::Uuid>,
+    history_id: Option<i64>,
+    locale: Option<&str>,
   ) -> myoxus_application::auth::AuthResult<Option<myoxus_application::doc::embed_output::PreparedEmbedOutput>> {
     let permission = self.permission_service();
     let public = self.public_repository();
@@ -2518,6 +2520,8 @@ impl ApiState {
       blobs: self.blob(),
       redirects: redirects.as_deref(),
       actor,
+      history_id,
+      locale,
     }
     .prepare(snapshot, workspace_id, doc_id)
     .await

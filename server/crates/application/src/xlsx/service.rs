@@ -21,6 +21,9 @@ pub enum WorkbookSelection {
   Current,
   Original,
   History(i64),
+  /// Pin one exact immutable revision (used for historical Page Calc Tables and
+  /// authorized static outputs; never falls back to head_revision_id).
+  Revision(Uuid),
 }
 
 /// An immutable package and its metadata, selected in one database statement.

@@ -86,11 +86,15 @@ export { rangeLabel } from "./calc-state";
 
 /** One live reader per mounted block. A newly inserted block must reach
  * the server before it can be resolved. Never substitute unscoped reads. */
-function linkedHost(reader: WorkbookReader, readonly: boolean): WorkbookHost {
+function linkedHost(
+  reader: WorkbookReader,
+  readonly: boolean,
+  isHistory = false,
+): WorkbookHost {
   let opened = false;
   return {
     linked: true,
-    writer: readonly ? undefined : reader.writer,
+    writer: readonly || isHistory ? undefined : reader.writer,
     watch(invalidate, signal, offline) {
       reader.watch(invalidate, signal, offline);
       // Membership changes can be silent on an otherwise idle document.
@@ -109,7 +113,7 @@ function linkedHost(reader: WorkbookReader, readonly: boolean): WorkbookHost {
           opened = true;
           return result;
         } catch (error) {
-          if (opened || signal.aborted || i === 3) throw error;
+          if (isHistory || opened || signal.aborted || i === 3) throw error;
           await new Promise((resolve) => setTimeout(resolve, 250 * (i + 1)));
           signal.throwIfAborted();
         }
@@ -118,22 +122,24 @@ function linkedHost(reader: WorkbookReader, readonly: boolean): WorkbookHost {
     range: reader.range.bind(reader),
     formula: reader.formula.bind(reader),
     clipboard: reader.clipboard.bind(reader),
-    assist: readonly ? undefined : reader.assist.bind(reader),
+    assist: readonly || isHistory ? undefined : reader.assist.bind(reader),
   };
 }
 
 export default function CalcTable({
   model,
   readonly,
+  history,
 }: {
   model: CalcTableBlockModel;
   readonly: boolean;
+  history?: { pageId: string; historyId: string };
 }) {
   const docs = useService(DocsService);
   const framework = useFramework();
   const scrollViewport = useWorkbenchSurfaceScrollViewportOptional();
   const cardRef = useRef<HTMLDivElement>(null);
-  const { workbookId$, anchorId$, height$ } = model.props;
+  const { workbookId$, anchorId$, height$, includePublicValues$ } = model.props;
   const workbookId = useSyncExternalStore(
     (cb) => workbookId$.subscribe(cb),
     () => workbookId$.value,
@@ -146,11 +152,17 @@ export default function CalcTable({
     (cb) => height$.subscribe(cb),
     () => height$.value,
   );
+  const includePublicValues = useSyncExternalStore(
+    (cb) => includePublicValues$.subscribe(cb),
+    () => Boolean(includePublicValues$.value),
+  );
   const [generation, reload] = useState(0);
   const t = useI18n();
-  const canMutatePage = !readonly && !model.store.readonly;
+  const isHistory = Boolean(history);
+  const canMutatePage = !isHistory && !readonly && !model.store.readonly;
 
   useEffect(() => {
+    if (isHistory) return;
     const savedTop = consumePageReturnPosition(model.store.id, model.id);
     if (savedTop === undefined) return;
     const frame = requestAnimationFrame(() => {
@@ -161,17 +173,37 @@ export default function CalcTable({
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [model.id, model.store.id, scrollViewport]);
+  }, [isHistory, model.id, model.store.id, scrollViewport]);
 
   const host = useMemo(() => {
     if (!workbookId || !anchorId) return null;
-    const reader = docs.workbookReader(model.store.id, undefined, t.language, {
-      workbookId,
-      anchorId,
-      blockId: model.id,
-    });
-    return reader ? linkedHost(reader, readonly || model.store.readonly) : null;
-  }, [model, workbookId, anchorId, docs, t.language, readonly]);
+    const reader = docs.workbookReader(
+      history?.pageId ?? model.store.id,
+      history?.historyId,
+      t.language,
+      {
+        workbookId,
+        anchorId,
+        blockId: model.id,
+      },
+    );
+    return reader
+      ? linkedHost(
+          reader,
+          isHistory || readonly || model.store.readonly,
+          isHistory,
+        )
+      : null;
+  }, [
+    model,
+    workbookId,
+    anchorId,
+    docs,
+    t.language,
+    readonly,
+    history,
+    isHistory,
+  ]);
   const session = useWorkbookSession(host, generation);
 
   const returnToPage = useCallback(
@@ -255,6 +287,8 @@ export default function CalcTable({
           session={session}
           workbookId={workbookId}
           height={height}
+          includePublicValues={includePublicValues}
+          isHistory={isHistory}
           canMutatePage={canMutatePage}
           returnToPage={returnToPage}
           saveReturnScroll={() => {
@@ -283,6 +317,8 @@ function RangeCard({
   session,
   workbookId,
   height,
+  includePublicValues,
+  isHistory,
   canMutatePage,
   returnToPage,
   saveReturnScroll,
@@ -293,6 +329,8 @@ function RangeCard({
   session: WorkbookSession;
   workbookId: string;
   height?: number;
+  includePublicValues: boolean;
+  isHistory: boolean;
   canMutatePage: boolean;
   returnToPage: (
     direction?: -1 | 1,
@@ -436,6 +474,23 @@ function RangeCard({
               {t["com.myoxus.calc-table.change-range"]()}
             </MenuItem>
           )}
+          {canMutatePage && (
+            <MenuItem
+              onSelect={() => {
+                const store = model.store;
+                if (store.getModelById(model.id) !== model) return;
+                store.captureSync();
+                store.updateBlock(model, {
+                  includePublicValues: !includePublicValues,
+                });
+                store.captureSync();
+              }}
+            >
+              {includePublicValues
+                ? t["com.myoxus.calc-table.public-values-exclude"]()
+                : t["com.myoxus.calc-table.public-values-include"]()}
+            </MenuItem>
+          )}
           {canMoveUp && (
             <MenuItem
               prefix={<ArrowUpBigIcon />}
@@ -512,10 +567,12 @@ function RangeCard({
           size="small"
           title={t["com.myoxus.reference.target-unavailable"]()}
           actions={
-            <Group gap="xs" wrap="nowrap">
-              <Button onClick={retry}>{t.Retry()}</Button>
-              {blockMenu}
-            </Group>
+            isHistory ? undefined : (
+              <Group gap="xs" wrap="nowrap">
+                <Button onClick={retry}>{t.Retry()}</Button>
+                {blockMenu}
+              </Group>
+            )
           }
         />
         {rebindModal}
@@ -613,14 +670,16 @@ function RangeCard({
           metadata={area}
           status={<Results session={session} />}
           actions={
-            <Group gap="xs" wrap="nowrap">
-              {workbench && (
-                <Button variant="plain" size="small" onClick={open}>
-                  {t["com.myoxus.calc-table.open"]()}
-                </Button>
-              )}
-              {blockMenu}
-            </Group>
+            isHistory ? undefined : (
+              <Group gap="xs" wrap="nowrap">
+                {workbench && (
+                  <Button variant="plain" size="small" onClick={open}>
+                    {t["com.myoxus.calc-table.open"]()}
+                  </Button>
+                )}
+                {blockMenu}
+              </Group>
+            )
           }
         >
           <Stack gap={0} miw={0}>

@@ -17489,6 +17489,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.history.mode.preview"](): string;
   /** Open snapshot */
   ["com.myoxus.history.open-snapshot"](): string;
+  /** History shows the captured workbook values for this version. Restoring this page restores the live workbook link and leaves the workbook unchanged. */
+  ["com.myoxus.history.calc-table-notice"](): string;
   /** Restore current version */
   ["com.myoxus.history.restore-current-version"](): string;
   /** This saved state is unavailable because its original field values were not captured. */
@@ -22729,6 +22731,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.calc-table.new"](): string;
   /** Change range */
   ["com.myoxus.calc-table.change-range"](): string;
+  /** Hide values on public page */
+  ["com.myoxus.calc-table.public-values-exclude"](): string;
+  /** Include frozen values in public page */
+  ["com.myoxus.calc-table.public-values-include"](): string;
   /** Resize Calc Table */
   ["com.myoxus.calc-table.resize"](): string;
   /** Resume with workbook */

@@ -671,11 +671,14 @@ impl DocHistoryStore for SqlxDocStore {
     )
     .bind(doc_id)
     .bind(workspace_id)
-    .bind(snapshot)
+    .bind(&snapshot)
     .fetch_one(&mut *tx)
     .await
     .map_err(Self::map_db_err)?;
     let history_id = row.get("id");
+    Self::capture_history_calc_embeds_in_tx(&mut tx, workspace_id, doc_id, history_id, &snapshot)
+      .await
+      .map_err(Self::map_db_err)?;
     crate::history_git_sync::record_history_capture(&mut tx, workspace_id, history_id)
       .await
       .map_err(Self::map_db_err)?;
@@ -794,15 +797,19 @@ impl DocHistoryStore for SqlxDocStore {
 
   #[instrument(skip(self))]
   async fn delete_history_entry(&self, history_id: i64) -> AuthResult<bool> {
-    let removed = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
-      "DELETE FROM doc_histories WHERE id=$1 RETURNING workspace_id,workbook_revision_id",
+    let removed = sqlx::query_as::<_, (Uuid, bool)>(
+      "WITH pins AS (
+         SELECT EXISTS(SELECT 1 FROM doc_history_calc_embeds WHERE history_id=$1) AS has_calc
+       )
+       DELETE FROM doc_histories WHERE id=$1
+       RETURNING workspace_id, workbook_revision_id IS NOT NULL OR (SELECT has_calc FROM pins)",
     )
     .bind(history_id)
     .fetch_optional(&self.pool)
     .await
     .map_err(Self::map_db_err)?;
     // Releasing the last pin may have refunded package bytes in this statement.
-    if let Some((workspace_id, Some(_))) = removed
+    if let Some((workspace_id, true)) = removed
       && let Some(cache) = &self.quota_cache
     {
       cache.invalidate_usage(workspace_id).await;

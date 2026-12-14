@@ -20,6 +20,11 @@ pub struct PreparedEmbedOutput {
   workspace_id: Uuid,
   doc_id: Uuid,
   outputs: Vec<(yjs::document_embed::Definition, Option<Vec<yjs::PortableSnapshotBlock>>)>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  calc_outputs: Vec<(
+    yjs::document_embed::CalcTableDefinition,
+    Option<Vec<yjs::PortableSnapshotBlock>>,
+  )>,
   dependencies: Vec<(Uuid, Uuid)>,
 }
 impl PreparedEmbedOutput {
@@ -41,7 +46,7 @@ impl PreparedEmbedOutput {
     if (workspace_id, doc_id) != (self.workspace_id, self.doc_id) {
       return Err(unavailable());
     }
-    yjs::document_embed::project(snapshot, &self.outputs).map_err(|_| unavailable())
+    yjs::document_embed::project_all(snapshot, &self.outputs, &self.calc_outputs).map_err(|_| unavailable())
   }
 
   /// A captured PDF must not remain downloadable after a dependency is revoked.
@@ -134,6 +139,8 @@ pub struct EmbedOutputContext<'a> {
   pub blobs: &'a BlobService,
   pub redirects: Option<&'a WorkspaceContentRedirectService>,
   pub actor: Option<Uuid>,
+  pub history_id: Option<i64>,
+  pub locale: Option<&'a str>,
 }
 impl EmbedOutputContext<'_> {
   #[tracing::instrument(skip_all)]
@@ -144,7 +151,8 @@ impl EmbedOutputContext<'_> {
     doc_id: Uuid,
   ) -> AuthResult<Option<PreparedEmbedOutput>> {
     let definitions = yjs::document_embed::inspect(snapshot).map_err(|_| unavailable())?;
-    if definitions.is_empty() {
+    let calc_definitions = yjs::document_embed::inspect_calc_tables(snapshot);
+    if definitions.is_empty() && calc_definitions.is_empty() {
       return Ok(None);
     }
     let mut size = 0usize;
@@ -152,8 +160,10 @@ impl EmbedOutputContext<'_> {
       workspace_id,
       doc_id,
       outputs: Vec::new(),
+      calc_outputs: Vec::new(),
       dependencies: Vec::new(),
     };
+    let mut dep_set = std::collections::HashSet::new();
     for definition in definitions {
       // Failure is deliberately neutral: no cached title, alias or body can
       // survive denied, malformed, deleted, cyclic or unavailable selections.
@@ -163,14 +173,143 @@ impl EmbedOutputContext<'_> {
           if size > super::DEFAULT_DOCUMENT_EXPORT_MAX_BYTES {
             return Err(unavailable());
           }
-          prepared.dependencies.push(source);
+          if dep_set.insert(source) {
+            prepared.dependencies.push(source);
+          }
           Some(body)
         }
         Err(_) => None,
       };
       prepared.outputs.push((definition, body));
     }
+
+    if !calc_definitions.is_empty() {
+      let language = crate::xlsx::Language::from_tag(self.locale);
+      let mut pinned_live: std::collections::HashMap<Uuid, crate::xlsx::view::PinnedWorkbook> =
+        std::collections::HashMap::new();
+      let mut pinned_hist: std::collections::HashMap<(Uuid, Uuid), crate::xlsx::view::PinnedWorkbook> =
+        std::collections::HashMap::new();
+      for definition in calc_definitions {
+        let body = match self
+          .selected_calc_body(
+            &definition,
+            workspace_id,
+            doc_id,
+            language,
+            &mut pinned_live,
+            &mut pinned_hist,
+          )
+          .await
+        {
+          Ok((body, source)) => {
+            size = size.saturating_add(serde_json::to_vec(&body).map_err(|_| unavailable())?.len());
+            if size > super::DEFAULT_DOCUMENT_EXPORT_MAX_BYTES {
+              return Err(unavailable());
+            }
+            if dep_set.insert(source) {
+              prepared.dependencies.push(source);
+            }
+            Some(body)
+          }
+          Err(_) => None,
+        };
+        prepared.calc_outputs.push((definition, body));
+      }
+    }
     Ok(Some(prepared))
+  }
+
+  async fn selected_calc_body(
+    &self,
+    definition: &yjs::document_embed::CalcTableDefinition,
+    workspace_id: Uuid,
+    host_doc: Uuid,
+    language: crate::xlsx::Language,
+    pinned_live: &mut std::collections::HashMap<Uuid, crate::xlsx::view::PinnedWorkbook>,
+    pinned_hist: &mut std::collections::HashMap<(Uuid, Uuid), crate::xlsx::view::PinnedWorkbook>,
+  ) -> AuthResult<(Vec<yjs::PortableSnapshotBlock>, (Uuid, Uuid))> {
+    // Anonymous public rendering requires BOTH explicit inclusion of frozen
+    // values on the Calc Table block AND independent anonymous admission of
+    // the source workbook via `decide_document`. Never bypass or implicitly
+    // publish a private workbook.
+    if self.actor.is_none() && !definition.include_public_values {
+      return Err(unavailable());
+    }
+    let key = DocumentKey::parse(&definition.workbook_id).map_err(|_| unavailable())?;
+    let source_doc_id = self
+      .doc
+      .resolve_document_key(workspace_id, DocSpaceKind::Workspace, &key)
+      .await?
+      .ok_or_else(unavailable)?;
+    if source_doc_id == host_doc {
+      return Err(unavailable());
+    }
+    self.admit(workspace_id, source_doc_id).await?;
+
+    let blocks = if let (Some(history_id), Some(user_id)) = (self.history_id, self.actor) {
+      let page = DocResource {
+        user_id,
+        workspace_id,
+        doc_id: host_doc,
+      };
+      let link = crate::xlsx::CalcLink {
+        block_id: definition.id.clone(),
+        workbook_id: definition.workbook_id.clone(),
+        anchor_id: definition.anchor_id,
+      };
+      let (bound_source, binding) = self
+        .doc
+        .store()
+        .historical_calc_binding(&page, history_id, &link)
+        .await?;
+      if bound_source != source_doc_id {
+        return Err(unavailable());
+      }
+      let rev_key = (source_doc_id, binding.revision_id);
+      if !pinned_hist.contains_key(&rev_key) {
+        let revision = self
+          .doc
+          .load
+          .workbook_revision(
+            workspace_id,
+            source_doc_id,
+            crate::xlsx::WorkbookSelection::Revision(binding.revision_id),
+          )
+          .await?;
+        let pinned = crate::xlsx::view::PinnedWorkbook::open(source_doc_id, revision).await?;
+        pinned_hist.insert(rev_key, pinned);
+      }
+      pinned_hist[&rev_key].static_tables(binding.selection, language).await?
+    } else {
+      if !pinned_live.contains_key(&source_doc_id) {
+        let revision = self
+          .doc
+          .load
+          .workbook_revision(workspace_id, source_doc_id, crate::xlsx::WorkbookSelection::Current)
+          .await?;
+        let pinned = crate::xlsx::view::PinnedWorkbook::open(source_doc_id, revision).await?;
+        pinned_live.insert(source_doc_id, pinned);
+      }
+      let pinned = &pinned_live[&source_doc_id];
+      let selection = pinned
+        .sheets
+        .iter()
+        .find_map(|sheet| {
+          sheet.anchors.iter().find_map(|anchor| {
+            let area = anchor.area?;
+            (anchor.id == definition.anchor_id && area.sheet_id == sheet.id).then(|| crate::xlsx::CalcRange {
+              area,
+              kind: anchor.kind.clone(),
+            })
+          })
+        })
+        .ok_or_else(unavailable)?;
+      pinned.static_tables(selection, language).await?
+    };
+
+    // Re-check admission after reading/materializing to close revocation races.
+    self.admit(workspace_id, source_doc_id).await?;
+    Ok((blocks, (workspace_id, source_doc_id)))
   }
 
   async fn admit(&self, workspace_id: Uuid, doc_id: Uuid) -> AuthResult<()> {

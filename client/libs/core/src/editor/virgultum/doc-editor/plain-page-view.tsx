@@ -49,6 +49,7 @@ import {
 import {
   lazy,
   Suspense,
+  useContext,
   useRef,
   useLayoutEffect,
   useEffect,
@@ -77,6 +78,7 @@ import {
   DocumentMetadataSummary,
 } from "../../../modules/document-metadata";
 import { WorkspaceDialogService } from "../../../modules/dialogs";
+import { HistorySnapshotContext } from "./reading-snapshot-context";
 import {
   ServerService,
   UserFeatureService,
@@ -1013,6 +1015,7 @@ function PageView({
   viewport?: ReturnType<typeof useWorkbenchSurfaceScrollViewportOptional>;
 }) {
   const { lines, body } = content;
+  const historySnapshot = useContext(HistorySnapshotContext);
   const [localFolds, setLocalFolds] = useState(
     new Map<string, { base: boolean; closed: boolean }>(),
   );
@@ -1714,7 +1717,7 @@ function PageView({
               />
             </Suspense>
           ) : line.kind === "calc-table" ? (
-            !editor || shared ? (
+            (!editor && !historySnapshot) || shared ? (
               <span key={line.model.id}>
                 {t["com.myoxus.reference.target-unavailable"]()}
               </span>
@@ -1723,7 +1726,10 @@ function PageView({
                 <Suspense key={line.model.id} fallback={null}>
                   <CalcTable
                     model={line.model}
-                    readonly={readonly || page.readonly}
+                    readonly={
+                      readonly || page.readonly || Boolean(historySnapshot)
+                    }
+                    history={historySnapshot ?? undefined}
                   />
                 </Suspense>,
               )

@@ -112,6 +112,7 @@ pub fn document_output_snapshot(
   if yjs::document_embed::inspect(&snapshot)
     .map_err(|_| crate::document_fields::DocumentFieldError::InvalidField)?
     .is_empty()
+    && yjs::document_embed::inspect_calc_tables(&snapshot).is_empty()
   {
     return Ok(snapshot);
   }

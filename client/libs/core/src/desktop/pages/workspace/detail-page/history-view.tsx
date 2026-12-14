@@ -92,6 +92,8 @@ export function HistoryView() {
     model.selectionState.error;
   const hasCanvas =
     !!model.snapshotPage?.getBlocksByFlavour("myoxus:surface").length;
+  const hasCalcTables =
+    !!model.snapshotPage?.getBlocksByFlavour("myoxus:calc-table").length;
   const previewMode = hasCanvas ? model.mode : "page";
   const canCapture = model.canUpdate && !trash;
   return (
@@ -312,6 +314,11 @@ export function HistoryView() {
                         hideEdgeless={!hasCanvas}
                       />
                     ) : null}
+                    {navigation.state.mode === "preview" && hasCalcTables ? (
+                      <SettingsNotice data-testid="history-calc-table-notice">
+                        {t["com.myoxus.history.calc-table-notice"]()}
+                      </SettingsNotice>
+                    ) : null}
                   </Stack>
                   {unavailable || model.selectionState.error ? null : model
                       .snapshotState.error ? (
@@ -345,6 +352,10 @@ export function HistoryView() {
                     <HistoryPreviewContent
                       page={model.snapshotPage}
                       mode={previewMode}
+                      history={{
+                        pageId: model.pageDocId,
+                        historyId: model.activeVersion,
+                      }}
                       error={model.snapshotState.error}
                       onRetry={() => void model.snapshotState.retry()}
                     />

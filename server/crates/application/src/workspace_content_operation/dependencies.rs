@@ -154,6 +154,9 @@ const SOURCE_OWNED: &[&str] = &[
   // Actor/workspace request admission must never become copied/transferred payload.
   "database_task_capture_receipts",
   "database_view_user_states",
+  // Historical Calc Table revision pins belong to their originating workspace
+  // capture and must never transfer or resurrect revoked source access.
+  "doc_history_calc_embeds",
   "document_brand_profiles",
   // Pending notification intent belongs to its source scope, never a copy or transfer.
   "document_change_batches",

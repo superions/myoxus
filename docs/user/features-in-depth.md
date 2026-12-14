@@ -319,6 +319,37 @@ If saving is unconfirmed, **Retry** checks the original request.
 confirmed revision. If another change arrives first, review it and choose
 the download again. **Original XLSX** always refers to the imported file.
 
+Myoxus focuses on trustworthy XLSX preservation and everyday editing rather than
+universal Excel parity. Unmodified workbooks download byte-for-byte unchanged,
+and edits preserve existing formulas, structured tables, rich data and unknown
+package parts outside the changed cells. Specialist formulas (including
+blank-key `XLOOKUP` matches) remain preserved and are marked **Requires Excel to
+recalculate** when affected rather than guessing a value; structural inserts or
+deletes that would desynchronize linked form controls or dynamic spill ranges
+are refused unchanged. Macro execution (`.xlsm`), encrypted workbooks and legacy
+binary formats (`.xls`/`.xlsb`) are not supported.
+
+### Embed calculations on a Page (Calc Tables)
+
+Type `/calc` on an editable Page to insert a **Calc Table** linked to a
+same-workspace workbook (**Choose workbook**) or to create a fresh workbook in
+the Page's folder (**New calculation**). You can select a rectangle, named
+range or Excel table, resize the embedded view, change its range and edit cells
+directly when you have update rights on both the Page and the workbook. Cell
+edits recalculate on the server and converge live across all open views while
+keeping Page block undo and workbook cell undo separate.
+
+Version history captures each Calc Table's exact workbook revision and range
+selection at the time the Page state was saved, while restoring a Page restores
+the live workbook link without modifying the workbook. PDF export includes
+visible formatted values for workbooks you can read and re-checks workbook
+access on download; wide ranges split into paginated column bands without
+clipping. Public pages keep embedded Calc Tables as a neutral placeholder
+unless you both explicitly enable **Include frozen values in public page** on
+the block and independently publish the source workbook—private workbooks stay
+hidden and are never published automatically. Formulas, hidden rows/columns,
+source keys and live endpoints are excluded from public HTML and PDF output.
+
 ### Obsidian-compatible vault interchange
 
 Vault import can preserve supported Markdown notes, folder structure, YAML

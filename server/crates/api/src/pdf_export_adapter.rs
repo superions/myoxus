@@ -470,10 +470,12 @@ impl PdfExportBackend for PdfCreateGetAdapter {
     workspace_id: Uuid,
     doc_id: Uuid,
     actor: Uuid,
+    history_id: Option<i64>,
+    locale: &str,
   ) -> PdfResult<Option<myoxus_application::doc::embed_output::PreparedEmbedOutput>> {
     self
       .state
-      .prepare_document_embeds(snapshot, workspace_id, doc_id, Some(actor))
+      .prepare_document_embeds(snapshot, workspace_id, doc_id, Some(actor), history_id, Some(locale))
       .await
       .map_err(|_| PdfExportError::new("PDF document embed output unavailable"))
   }

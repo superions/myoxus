@@ -614,6 +614,14 @@ pub trait DocLoadStore: Send + Sync {
   ) -> AuthResult<crate::xlsx::CalcBinding> {
     Err(AuthError::Storage("workbook links unavailable".into()))
   }
+  async fn historical_calc_binding(
+    &self,
+    _page: &crate::permission::DocResource,
+    _history_id: i64,
+    _link: &crate::xlsx::CalcLink,
+  ) -> AuthResult<(Uuid, crate::xlsx::CalcBinding)> {
+    Err(AuthError::Storage("historical workbook links unavailable".into()))
+  }
   async fn workbook_history_actions(
     &self,
     _source: &crate::permission::DocResource,

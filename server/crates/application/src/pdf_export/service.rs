@@ -58,10 +58,13 @@ pub trait PdfExportBackend: Send + Sync {
     _workspace_id: Uuid,
     _doc_id: Uuid,
     _actor: Uuid,
+    _history_id: Option<i64>,
+    _locale: &str,
   ) -> Result<Option<crate::doc::embed_output::PreparedEmbedOutput>> {
     if yjs::document_embed::inspect(snapshot)
       .map_err(|_| PdfExportError::new("PDF document embed output unavailable"))?
       .is_empty()
+      && yjs::document_embed::inspect_calc_tables(snapshot).is_empty()
     {
       Ok(None)
     } else {
@@ -876,7 +879,14 @@ impl PdfExportService {
       .await?;
     let mut embed_output = self
       .backend
-      .prepare_document_embeds(&output_snapshot, workspace_uuid, doc_uuid, actor_user_id)
+      .prepare_document_embeds(
+        &output_snapshot,
+        workspace_uuid,
+        doc_uuid,
+        actor_user_id,
+        original_history,
+        &locale,
+      )
       .await?;
     // Hash the validated user request before resolving `latest` into a
     // freshly created auto-version. Otherwise double-clicks would create a
@@ -1077,7 +1087,14 @@ impl PdfExportService {
       field_output = fields;
       embed_output = self
         .backend
-        .prepare_document_embeds(&snapshot, workspace_uuid, doc_uuid, actor_user_id)
+        .prepare_document_embeds(
+          &snapshot,
+          workspace_uuid,
+          doc_uuid,
+          actor_user_id,
+          input.doc_history_id,
+          &locale,
+        )
         .await?;
       directory_output = self
         .prepare_directories(&snapshot, workspace_uuid, doc_uuid, actor_user_id, &locale)

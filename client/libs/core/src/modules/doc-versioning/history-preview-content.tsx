@@ -3,6 +3,10 @@
 // SPDX-License-Identifier: MIT
 import { MyoxusErrorBoundary } from "@myoxus/core/components/myoxus/myoxus-error-boundary";
 import { VirgultumEditor } from "@myoxus/core/editor/virgultum/doc-editor";
+import {
+  HistorySnapshotContext,
+  type HistorySnapshotBinding,
+} from "@myoxus/core/editor/virgultum/doc-editor/reading-snapshot-context";
 import { useI18n } from "@myoxus/i18n";
 import {
   Box,
@@ -20,11 +24,13 @@ import { HistorySnapshotUnavailableError } from "./history-preview";
 export function HistoryPreviewContent({
   page,
   mode,
+  history,
   error,
   onRetry,
 }: {
   page?: Store;
   mode: DocMode;
+  history?: HistorySnapshotBinding;
   error?: unknown;
   onRetry: () => void;
 }) {
@@ -46,27 +52,29 @@ export function HistoryPreviewContent({
   const canvas =
     mode === "edgeless" && page.getBlocksByFlavour("myoxus:surface").length > 0;
   return (
-    <MyoxusErrorBoundary key={page.id}>
-      {canvas ? (
-        // The canvas renderer needs a definite viewport, not ScrollArea auto height.
-        <Box flex="1 1 0" mih={0}>
-          <VirgultumEditor mode="edgeless" page={page} readonly snapshot />
-        </Box>
-      ) : (
-        <Scrollable.Root
-          data-myoxus-ui-role="page-history-preview-scroll-root"
-          flex="1 1 auto"
-          minHeight={0}
-        >
-          <EditorPageViewport
-            fill
-            data-myoxus-ui-role="page-history-preview-scroll-viewport"
+    <HistorySnapshotContext.Provider value={history ?? null}>
+      <MyoxusErrorBoundary key={page.id}>
+        {canvas ? (
+          // The canvas renderer needs a definite viewport, not ScrollArea auto height.
+          <Box flex="1 1 0" mih={0}>
+            <VirgultumEditor mode="edgeless" page={page} readonly snapshot />
+          </Box>
+        ) : (
+          <Scrollable.Root
+            data-myoxus-ui-role="page-history-preview-scroll-root"
+            flex="1 1 auto"
+            minHeight={0}
           >
-            <VirgultumEditor mode="page" page={page} readonly snapshot />
-          </EditorPageViewport>
-          <Scrollable.Scrollbar />
-        </Scrollable.Root>
-      )}
-    </MyoxusErrorBoundary>
+            <EditorPageViewport
+              fill
+              data-myoxus-ui-role="page-history-preview-scroll-viewport"
+            >
+              <VirgultumEditor mode="page" page={page} readonly snapshot />
+            </EditorPageViewport>
+            <Scrollable.Scrollbar />
+          </Scrollable.Root>
+        )}
+      </MyoxusErrorBoundary>
+    </HistorySnapshotContext.Provider>
   );
 }

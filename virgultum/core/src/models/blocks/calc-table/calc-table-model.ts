@@ -12,6 +12,7 @@ export type CalcTableBlockProps = {
   workbookId: string;
   anchorId: string;
   height?: number;
+  includePublicValues?: boolean;
 };
 export class CalcTableBlockModel extends BlockModel<CalcTableBlockProps> {}
 export const CalcTableBlockSchema = defineBlockSchema({
@@ -20,6 +21,7 @@ export const CalcTableBlockSchema = defineBlockSchema({
     workbookId: "",
     anchorId: "",
     height: undefined,
+    includePublicValues: false,
   }),
   metadata: {
     role: "content",

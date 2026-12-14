@@ -40,6 +40,15 @@ impl DocLoadStore for SqlxDocStore {
     self.live_binding(source, page, sequence, link).await
   }
   #[instrument(skip_all)]
+  async fn historical_calc_binding(
+    &self,
+    page: &myoxus_application::permission::DocResource,
+    history_id: i64,
+    link: &myoxus_application::xlsx::CalcLink,
+  ) -> AuthResult<(Uuid, myoxus_application::xlsx::CalcBinding)> {
+    self.historical_binding(page, history_id, link).await
+  }
+  #[instrument(skip_all)]
   async fn workbook_history_actions(
     &self,
     source: &myoxus_application::permission::DocResource,
@@ -129,20 +138,23 @@ impl DocLoadStore for SqlxDocStore {
     selection: myoxus_application::xlsx::WorkbookSelection,
   ) -> AuthResult<Option<myoxus_application::xlsx::WorkbookRevision>> {
     use myoxus_application::xlsx::{MAX_XLSX_BYTES, WorkbookRevision, WorkbookSelection};
-    let history = match selection {
-      WorkbookSelection::History(id) => Some(id),
-      _ => None,
+    let (history, pinned) = match selection {
+      WorkbookSelection::History(id) => (Some(id), None),
+      WorkbookSelection::Revision(id) => (None, Some(id)),
+      WorkbookSelection::Current | WorkbookSelection::Original => (None, None),
     };
     let row = sqlx::query(
       "SELECT d.title,w.head_revision_id,r.revision_id,r.package,r.package_sha256,
         COALESCE(CASE WHEN $3::bigint IS NOT NULL THEN (SELECT workbook_linked_sheets FROM doc_histories WHERE id=$3 AND doc_id=d.id)
-          WHEN NOT $4 THEN w.linked_sheets END,r.sheets) AS sheets,w.anchor_epoch,r.calculation,r.signed,
+          WHEN NOT $4 AND $6::uuid IS NULL THEN w.linked_sheets END,r.sheets) AS sheets,w.anchor_epoch,r.calculation,r.signed,
         GREATEST(COALESCE((SELECT last_sequence FROM doc_snapshots WHERE doc_id=d.id),0),
                  COALESCE((SELECT MAX(sequence) FROM doc_updates WHERE doc_id=d.id),0)) AS sequence
        FROM docs d JOIN document_workbooks w ON w.doc_id=d.id
        JOIN workbook_revisions r ON r.doc_id=d.id AND r.revision_id=CASE
          WHEN $3::bigint IS NOT NULL THEN (SELECT workbook_revision_id FROM doc_histories WHERE id=$3 AND doc_id=d.id AND workspace_id=d.workspace_id)
-         WHEN $4 THEN w.original_revision_id ELSE w.head_revision_id END
+         WHEN $4 THEN w.original_revision_id
+         WHEN $6::uuid IS NOT NULL THEN $6
+         ELSE w.head_revision_id END
        WHERE d.workspace_id=$1 AND d.id=$2 AND d.deleted_at IS NULL AND NOT d.blocked AND d.doc_kind='content'
        AND octet_length(r.package) <= $5",
     )
@@ -151,6 +163,7 @@ impl DocLoadStore for SqlxDocStore {
     .bind(history)
     .bind(matches!(selection, WorkbookSelection::Original))
     .bind(MAX_XLSX_BYTES as i32)
+    .bind(pinned)
     .fetch_optional(&self.pool)
     .await
     .map_err(Self::map_db_err)?;

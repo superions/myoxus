@@ -414,7 +414,14 @@ async fn load_public_document(
   };
   let source = directory_payload.as_deref().unwrap_or(source);
   let embed_output = state
-    .prepare_document_embeds(source, workspace_id, doc_id, None)
+    .prepare_document_embeds(
+      source,
+      workspace_id,
+      doc_id,
+      None,
+      None,
+      Some(&state.config.i18n.default_locale),
+    )
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
   let embed_payload = embed_output

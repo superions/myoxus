@@ -213,10 +213,15 @@ impl PgDocumentEditCaptureRepository {
       .bind(workspace_id)
       .bind(&frozen)
       .bind(now)
-      .bind(workbook.map(|(id,_)|id))
+      .bind(workbook.as_ref().map(|(id, _)| *id))
       .fetch_one(&mut *tx)
       .await
       .map_err(Self::storage)?;
+      if workbook.is_none() {
+        crate::doc::SqlxDocStore::capture_history_calc_embeds_in_tx(&mut tx, workspace_id, doc_id, history_id, &frozen)
+          .await
+          .map_err(Self::storage)?;
+      }
       crate::history_git_sync::record_history_capture(&mut tx, workspace_id, history_id)
         .await
         .map_err(Self::storage)?;

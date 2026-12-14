@@ -41,11 +41,16 @@ pub struct InlineScope {
   pub area: CellRange,
 }
 
+enum CalcMode {
+  Live(InlineScope),
+  History { history_id: i64, link: CalcLink },
+}
+
 pub struct CalcTable<'a, 'b> {
   service: &'a WorkbookService<'b>,
   page: &'a DocResource,
   source: DocResource,
-  scope: InlineScope,
+  mode: CalcMode,
   binding: CalcBinding,
 }
 
@@ -136,7 +141,45 @@ impl<'b> WorkbookService<'b> {
       service: self,
       page,
       source,
-      scope,
+      mode: CalcMode::Live(scope),
+      binding,
+    };
+    table.check().await?;
+    Ok(table)
+  }
+
+  /// Bind a historical Page embed strictly to its captured workbook revision
+  /// and resolved selection. Never falls back to live head or bypasses ACL.
+  #[tracing::instrument(skip_all)]
+  pub async fn historical_calc_table<'a>(
+    &'a self,
+    page: &'a DocResource,
+    history_id: i64,
+    link: CalcLink,
+  ) -> AuthResult<CalcTable<'a, 'b>> {
+    self.permission.assert(page, DocAction::Read).await?;
+    let (source_id, binding) = self
+      .documents
+      .store()
+      .historical_calc_binding(page, history_id, &link)
+      .await?;
+    if source_id == page.doc_id {
+      return Err(stale());
+    }
+    let source = DocResource {
+      doc_id: source_id,
+      ..*page
+    };
+    self.permission.assert(&source, DocAction::Read).await?;
+    let selection = binding.selection.clone();
+    self
+      .project_revision(&source, binding.revision_id, move |m, _| m.validate_link(&selection))
+      .await?;
+    let table = CalcTable {
+      service: self,
+      page,
+      source,
+      mode: CalcMode::History { history_id, link },
       binding,
     };
     table.check().await?;
@@ -152,13 +195,28 @@ impl CalcTable<'_, '_> {
     let s = self.service;
     s.permission.assert(self.page, DocAction::Read).await?;
     s.permission.assert(&self.source, DocAction::Read).await?;
-    let (current, sequence) = s
-      .read_binding(self.page, &self.source, self.scope.sequence, &self.scope.link)
-      .await?;
-    if current != self.binding {
-      return Err(stale());
+    match &self.mode {
+      CalcMode::Live(scope) => {
+        let (current, sequence) = s
+          .read_binding(self.page, &self.source, scope.sequence, &scope.link)
+          .await?;
+        if current != self.binding {
+          return Err(stale());
+        }
+        Ok(sequence)
+      }
+      CalcMode::History { history_id, link } => {
+        let (source_id, current) = s
+          .documents
+          .store()
+          .historical_calc_binding(self.page, *history_id, link)
+          .await?;
+        if source_id != self.source.doc_id || current != self.binding {
+          return Err(stale());
+        }
+        Ok(0)
+      }
     }
-    Ok(sequence)
   }
 
   /// A one-shot subscription owns its binding. Subscribe before checking
@@ -167,6 +225,10 @@ impl CalcTable<'_, '_> {
   #[tracing::instrument(skip_all)]
   pub async fn until_invalidated(self, updates: &crate::events::WorkspaceResourceUpdates) {
     use tokio::sync::broadcast::error::RecvError;
+    let CalcMode::Live(ref scope) = self.mode else {
+      return;
+    };
+    let expected_sequence = scope.sequence;
     let mut wake = updates.subscribe();
     let mut heartbeat = tokio::time::interval(std::time::Duration::from_secs(5));
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -179,17 +241,24 @@ impl CalcTable<'_, '_> {
           _=>{},
         }
       }
-      if !matches!(self.check().await, Ok(sequence) if sequence == self.scope.sequence) {
+      if !matches!(self.check().await, Ok(sequence) if sequence == expected_sequence) {
         return;
       }
     }
   }
 
+  fn area(&self) -> CellRange {
+    self.binding.selection.area
+  }
   fn contains(&self, area: CellRange) -> AuthResult<()> {
-    self.scope.area.contains(area).then_some(()).ok_or_else(invalid_range)
+    self.area().contains(area).then_some(()).ok_or_else(invalid_range)
   }
   fn revision(&self, rev: ViewRevision) -> AuthResult<()> {
-    if rev.history_id.is_some() || rev.revision_id != self.binding.revision_id {
+    let expected_history = match self.mode {
+      CalcMode::Live(_) => None,
+      CalcMode::History { history_id, .. } => Some(history_id),
+    };
+    if rev.history_id != expected_history || rev.revision_id != self.binding.revision_id {
       return Err(stale());
     }
     Ok(())
@@ -198,11 +267,21 @@ impl CalcTable<'_, '_> {
   #[tracing::instrument(skip_all)]
   pub async fn info(&self) -> AuthResult<(&CalcBinding, WorkbookInfo)> {
     let id = self.binding.revision_id;
-    let mut info = self
-      .service
-      .project(&self.source, None, Some(id), |m, p| Ok(m.info(p)))
-      .await?;
-    let area = self.scope.area;
+    let mut info = match &self.mode {
+      CalcMode::Live(_) => {
+        self
+          .service
+          .project(&self.source, None, Some(id), |m, p| Ok(m.info(p)))
+          .await?
+      }
+      CalcMode::History { .. } => {
+        self
+          .service
+          .project_revision(&self.source, id, |m, p| Ok(m.info(p)))
+          .await?
+      }
+    };
+    let area = self.area();
     info.sheets.retain(|s| s.id == area.sheet_id);
     let sheet = info.sheets.first_mut().ok_or_else(stale)?;
     sheet.active = true;
@@ -216,7 +295,8 @@ impl CalcTable<'_, '_> {
     sheet.resize_columns = false;
     info.structure_protected = true;
     info.actions.retain(|a| !matches!(a, WorkbookAction::Download));
-    if !info.signed
+    if matches!(self.mode, CalcMode::Live(_))
+      && !info.signed
       && self.service.permission.can(self.page, DocAction::Update).await
       && self.service.permission.can(&self.source, DocAction::Update).await
     {
@@ -241,8 +321,21 @@ impl CalcTable<'_, '_> {
   pub async fn tile(&self, revision: ViewRevision, range: CellRange) -> AuthResult<Tile> {
     self.revision(revision)?;
     self.contains(range)?;
-    let mut tile = self.service.tile(&self.source, revision, range).await?;
-    tile.merges.retain(|r| self.scope.area.contains(*r));
+    let mut tile = match &self.mode {
+      CalcMode::Live(_) => self.service.tile(&self.source, revision, range).await?,
+      CalcMode::History { .. } => {
+        if !range.fits_viewport() {
+          return Err(invalid_range());
+        }
+        self
+          .service
+          .project_revision(&self.source, revision.revision_id, move |m, p| {
+            m.tile(p.revision_id, range, revision.language)
+          })
+          .await?
+      }
+    };
+    tile.merges.retain(|r| self.area().contains(*r));
     tile.objects.clear();
     self.check().await?;
     Ok(tile)
@@ -253,24 +346,52 @@ impl CalcTable<'_, '_> {
     if at.rows != 1 || at.columns != 1 {
       return Err(invalid_range());
     }
-    let area = self.scope.area;
-    let value = self
-      .service
-      .project(&self.source, None, Some(rev.revision_id), move |m, p| {
-        m.scoped_formula(p.revision_id, area, at, rev.language)
-      })
-      .await?;
+    let area = self.area();
+    let value = match &self.mode {
+      CalcMode::Live(_) => {
+        self
+          .service
+          .project(&self.source, None, Some(rev.revision_id), move |m, p| {
+            m.scoped_formula(p.revision_id, area, at, rev.language)
+          })
+          .await?
+      }
+      CalcMode::History { .. } => {
+        self
+          .service
+          .project_revision(&self.source, rev.revision_id, move |m, p| {
+            m.scoped_formula(p.revision_id, area, at, rev.language)
+          })
+          .await?
+      }
+    };
     self.check().await?;
     Ok(value)
   }
   pub async fn clipboard(&self, rev: ViewRevision, range: CellRange) -> AuthResult<Vec<ClipboardCell>> {
     self.revision(rev)?;
     self.contains(range)?;
-    let cells = self.service.clipboard(&self.source, rev, range).await?;
+    let cells = match &self.mode {
+      CalcMode::Live(_) => self.service.clipboard(&self.source, rev, range).await?,
+      CalcMode::History { .. } => {
+        if !range.is_valid() || range.rows.saturating_mul(range.columns) > 16384 {
+          return Err(invalid_range());
+        }
+        self
+          .service
+          .project_revision(&self.source, rev.revision_id, move |m, _| {
+            m.clipboard(range, rev.language)
+          })
+          .await?
+      }
+    };
     self.check().await?;
     Ok(cells)
   }
   pub async fn assist(&self, rev: ViewRevision, target: CellRange, text: String, caret: u32) -> AuthResult<Assistance> {
+    if !matches!(self.mode, CalcMode::Live(_)) {
+      return Err(AuthError::InvalidInput("MIX_WORKBOOK_HISTORY_READ_ONLY".into()));
+    }
     self.revision(rev)?;
     // Sum inspects both the source selection and its destination.
     self.contains(CellRange {
@@ -278,7 +399,7 @@ impl CalcTable<'_, '_> {
       ..target
     })?;
     let mut result = self.service.assist(&self.source, rev, target, text, caret).await?;
-    result.references.retain(|r| self.scope.area.contains(r.area));
+    result.references.retain(|r| self.area().contains(r.area));
     self.check().await?;
     Ok(result)
   }
@@ -297,9 +418,9 @@ impl CalcTable<'_, '_> {
       _ => return Err(invalid_range()),
     }
     self.check().await?;
-    self
-      .service
-      .execute_scoped(&self.source, request, Some(self.scope))
-      .await
+    let CalcMode::Live(scope) = self.mode else {
+      return Err(AuthError::InvalidInput("MIX_WORKBOOK_HISTORY_READ_ONLY".into()));
+    };
+    self.service.execute_scoped(&self.source, request, Some(scope)).await
   }
 }

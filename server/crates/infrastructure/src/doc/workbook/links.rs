@@ -141,4 +141,107 @@ impl SqlxDocStore {
       },
     })
   }
+
+  /// Bind every reachable Calc Table in a newly captured Page history snapshot
+  /// to the source workbook's current head revision and resolved anchor.
+  /// Unresolved, deleted or tombstoned targets are omitted so historical reads
+  /// render a neutral placeholder rather than substituting the live head.
+  pub(crate) async fn capture_history_calc_embeds_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace_id: Uuid,
+    page_doc_id: Uuid,
+    history_id: i64,
+    snapshot: &[u8],
+  ) -> Result<(), sqlx::Error> {
+    let links = yjs::document_embed::calc_tables_in_snapshot(snapshot);
+    if links.is_empty() {
+      return Ok(());
+    }
+    for (block_id, workbook_key, anchor_id) in links {
+      sqlx::query(
+        "INSERT INTO doc_history_calc_embeds (
+           history_id, block_id, workbook_doc_id, workbook_revision_id, anchor_id, selection
+         )
+         SELECT $1, $2, d.id, w.head_revision_id, $5, link
+         FROM docs d
+         JOIN document_workbooks w ON w.doc_id = d.id
+         JOIN workbook_revisions r ON r.doc_id = d.id AND r.revision_id = w.head_revision_id
+         CROSS JOIN LATERAL jsonb_array_elements(COALESCE(w.linked_sheets, r.sheets)) sheet
+         CROSS JOIN LATERAL jsonb_array_elements(sheet->'anchors') link
+         WHERE d.workspace_id = $3
+           AND d.id <> $4
+           AND d.external_id = $6
+           AND d.deleted_at IS NULL
+           AND NOT d.blocked
+           AND d.doc_kind = 'content'
+           AND link->>'id' = $5::text
+           AND link->'area' IS NOT NULL
+           AND link->'area' <> 'null'::jsonb
+           AND link->'area'->>'sheet_id' = sheet->>'id'
+         ON CONFLICT (history_id, block_id) DO NOTHING",
+      )
+      .bind(history_id)
+      .bind(block_id)
+      .bind(workspace_id)
+      .bind(page_doc_id)
+      .bind(anchor_id)
+      .bind(workbook_key)
+      .execute(&mut **tx)
+      .await?;
+    }
+    Ok(())
+  }
+
+  pub(in crate::doc) async fn historical_binding(
+    &self,
+    page: &DocResource,
+    history_id: i64,
+    link: &myoxus_application::xlsx::CalcLink,
+  ) -> AuthResult<(Uuid, CalcBinding)> {
+    let (source_id, title, revision_id, Json(record)): (Uuid, String, Uuid, Json<RangeAnchor>) = sqlx::query_as(
+      "SELECT d.id, d.title, e.workbook_revision_id, e.selection
+       FROM doc_history_calc_embeds e
+       JOIN doc_histories h ON h.id = e.history_id
+       JOIN docs p ON p.id = h.doc_id AND p.workspace_id = h.workspace_id
+       JOIN docs d ON d.id = e.workbook_doc_id AND d.workspace_id = h.workspace_id
+       JOIN document_workbooks w ON w.doc_id = d.id
+       JOIN workbook_revisions r ON r.doc_id = e.workbook_doc_id AND r.revision_id = e.workbook_revision_id
+       WHERE h.workspace_id = $1
+         AND h.doc_id = $2
+         AND h.id = $3
+         AND e.block_id = $4
+         AND e.anchor_id = $5
+         AND d.external_id = $6
+         AND d.id <> p.id
+         AND d.deleted_at IS NULL
+         AND NOT d.blocked
+         AND d.doc_kind = 'content'
+         AND p.deleted_at IS NULL
+         AND NOT p.blocked
+         AND NOT p.is_workspace_root
+         AND p.doc_kind = 'content'
+         AND NOT EXISTS (SELECT 1 FROM document_workbooks WHERE doc_id = p.id)",
+    )
+    .bind(page.workspace_id)
+    .bind(page.doc_id)
+    .bind(history_id)
+    .bind(&link.block_id)
+    .bind(link.anchor_id)
+    .bind(&link.workbook_id)
+    .fetch_optional(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?
+    .ok_or_else(unavailable)?;
+    Ok((
+      source_id,
+      CalcBinding {
+        title,
+        revision_id,
+        selection: CalcRange {
+          area: record.area.ok_or_else(unavailable)?,
+          kind: record.kind,
+        },
+      },
+    ))
+  }
 }

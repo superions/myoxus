@@ -309,6 +309,52 @@ impl WorkbookService<'_> {
     Ok(result)
   }
 
+  /// Project one exact immutable revision pinned by a server-verified binding
+  /// (such as a historical Page capture or authorized static output). Never
+  /// substitutes `head_revision_id` when the pinned revision is missing.
+  pub(super) async fn project_revision<T: Send + 'static>(
+    &self,
+    source: &DocResource,
+    revision_id: Uuid,
+    project: impl FnOnce(&Decoded, WorkbookPointer) -> AuthResult<T> + Send + 'static,
+  ) -> AuthResult<T> {
+    let _reader = READERS.try_acquire().map_err(|_| processing(WorkbookError::Busy))?;
+    self.permission.assert(source, DocAction::Read).await?;
+    let head = self
+      .pointer(source, None)
+      .await?
+      .ok_or_else(|| AuthError::NotFound("workbook".into()))?;
+    let pointer = WorkbookPointer {
+      head_id: head.head_id,
+      revision_id,
+    };
+    let key = (source.doc_id, revision_id);
+    let decoded = if let Some(current) = MODELS.get(&key).await {
+      current
+    } else {
+      let revision = self
+        .read(source, WorkbookSelection::Revision(revision_id), None)
+        .await?;
+      if revision.revision_id != revision_id {
+        return Err(changed());
+      }
+      let decoded = run_worker(&WORKERS, Duration::from_secs(30), move || {
+        Decoded::open(revision).map(Arc::new)
+      })
+      .await
+      .map_err(processing)?;
+      MODELS.insert(key, decoded.clone()).await;
+      decoded
+    };
+    let result = run_worker(&WORKERS, Duration::from_secs(10), move || {
+      Ok(project(&decoded, pointer))
+    })
+    .await
+    .map_err(processing)??;
+    self.permission.assert(source, DocAction::Read).await?;
+    Ok(result)
+  }
+
   #[tracing::instrument(skip_all)]
   pub async fn info(&self, source: &DocResource, history: Option<i64>) -> AuthResult<WorkbookInfo> {
     let mut info = self
@@ -416,5 +462,49 @@ impl WorkbookService<'_> {
         move |model, pointer| model.formula(pointer.revision_id, sheet_id, row, column, revision.language),
       )
       .await
+  }
+}
+
+/// One decoded immutable workbook revision pinned for a single static output
+/// (PDF export or anonymous public render). Shared across multiple Calc Tables
+/// referencing the same workbook within that output so all cells reflect one
+/// consistent revision without re-decoding.
+pub(crate) struct PinnedWorkbook {
+  pub sheets: Vec<myoxus_domain::workbook::SheetIdentity>,
+  decoded: Arc<Decoded>,
+}
+
+impl PinnedWorkbook {
+  pub(crate) async fn open(doc_id: Uuid, revision: super::WorkbookRevision) -> AuthResult<Self> {
+    let _reader = READERS.try_acquire().map_err(|_| processing(WorkbookError::Busy))?;
+    let revision_id = revision.revision_id;
+    let sheets = revision.sheets.clone();
+    let key = (doc_id, revision_id);
+    let decoded = if let Some(current) = MODELS.get(&key).await {
+      current
+    } else {
+      let decoded = run_worker(&WORKERS, Duration::from_secs(30), move || {
+        Decoded::open(revision).map(Arc::new)
+      })
+      .await
+      .map_err(processing)?;
+      MODELS.insert(key, decoded.clone()).await;
+      decoded
+    };
+    Ok(Self { sheets, decoded })
+  }
+
+  pub(crate) async fn static_tables(
+    &self,
+    selection: super::CalcRange,
+    language: super::Language,
+  ) -> AuthResult<Vec<yjs::PortableSnapshotBlock>> {
+    let _reader = READERS.try_acquire().map_err(|_| processing(WorkbookError::Busy))?;
+    let decoded = self.decoded.clone();
+    run_worker(&WORKERS, Duration::from_secs(10), move || {
+      Ok(decoded.static_tables(&selection, language))
+    })
+    .await
+    .map_err(processing)?
   }
 }

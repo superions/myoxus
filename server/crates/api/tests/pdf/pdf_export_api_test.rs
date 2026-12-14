@@ -4306,3 +4306,297 @@ fn inv_pdfexp_validator_verdict_gates_sync_and_queued_publication() {
     },
   );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn calc_table_pdf_export_pins_revision_paginates_wide_ranges_and_reauthorizes_download() {
+  use futures_util::FutureExt;
+  use myoxus_application::{
+    doc::DocService,
+    permission::{DocResource, PermissionService},
+    workspace::WorkspaceService,
+    xlsx::{
+      CalcRange, CellCommand, CellInput, WorkbookEdit, WorkbookMutation, WorkbookOutcome, WorkbookRequest,
+      WorkbookSelection::Current, WorkbookService, blank_workbook, prepare_xlsx,
+    },
+  };
+  use myoxus_domain::workbook::CellRange;
+  use myoxus_infrastructure::{auth::SqlxAuthStore, doc::SqlxDocStore, workspace::SqlxWorkspaceStore};
+
+  let (app, pool, auth) = helpers::setup_app_with_pdf_sync_threshold(50).await;
+  let (owner_id, owner_session) = helpers::seed_user(&pool, &auth, "pdf-calc-owner").await;
+  let (reader_id, reader_session) = helpers::seed_user(&pool, &auth, "pdf-calc-reader").await;
+  let workspace_id = helpers::create_workspace(&pool, owner_id).await;
+  WorkspaceService::new(Arc::new(SqlxWorkspaceStore::new(
+    pool.clone(),
+    helpers::database_starter_catalog(),
+  )))
+  .seed_root_doc(
+    workspace_id,
+    owner_id,
+    yjs::create_initial_workspace_doc("PDF Calc Workspace"),
+  )
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, joined_at)
+     VALUES ($1, $2, 'External', 'Accepted', now())",
+  )
+  .bind(workspace_id)
+  .bind(reader_id)
+  .execute(&pool)
+  .await
+  .unwrap();
+
+  let outcome = std::panic::AssertUnwindSafe(async {
+    let doc_service = DocService::new(Arc::new(SqlxDocStore::new(pool.clone())));
+    let permission = PermissionService::new(Arc::new(SqlxAuthStore::from_pool(pool.clone())));
+    let books = WorkbookService {
+      documents: &doc_service,
+      permission: &permission,
+    };
+    let wb_doc = Uuid::new_v4();
+    let wb_owner = DocResource {
+      workspace_id,
+      doc_id: wb_doc,
+      user_id: owner_id,
+    };
+    let prepared = prepare_xlsx(blank_workbook().unwrap().into(), "WideBudget.xlsx", None)
+      .await
+      .unwrap();
+    doc_service
+      .page_lifecycle
+      .create_workbook(workspace_id, wb_doc, owner_id, "WideBudget", None, prepared)
+      .await
+      .unwrap();
+    let start = books.read(&wb_owner, Current, None).await.unwrap();
+    let sheet_id = start.sheets[0].id;
+    // Populate a wide 10-column x 2-row range (will split into 2 bands: cols 0..7 and 7..10)
+    // with a formula in the last column so we verify formula exclusion and recalculated value!
+    let mut cells = Vec::new();
+    for c in 0..10 {
+      cells.push(CellInput::Text(format!("Col{}", c + 1)));
+    }
+    for c in 0..9 {
+      cells.push(CellInput::Number((c + 1) as f64 * 10.));
+    }
+    cells.push(CellInput::Formula("=SUM(A2:I2)".into())); // 450
+    let WorkbookOutcome::Committed(rev1) = books
+      .execute(
+        &wb_owner,
+        WorkbookRequest {
+          operation_id: Uuid::new_v4(),
+          base_revision: start.head_id,
+          accept_excel_calculation: false,
+          command: WorkbookMutation::Edit(WorkbookEdit {
+            target: CellRange {
+              sheet_id,
+              row: 0,
+              column: 0,
+              rows: 2,
+              columns: 10,
+            },
+            command: CellCommand::Paste { cells, origin: None },
+          }),
+        },
+      )
+      .await
+      .unwrap()
+    else {
+      panic!("wide edit failed");
+    };
+
+    let page = doc_service
+      .create_page(workspace_id, owner_id, Some("Wide PDF Report".into()))
+      .await
+      .unwrap();
+    let page_owner = DocResource {
+      workspace_id,
+      doc_id: page.id,
+      user_id: owner_id,
+    };
+    let area = CellRange {
+      sheet_id,
+      row: 0,
+      column: 0,
+      rows: 2,
+      columns: 10,
+    };
+    let anchor_id = books
+      .bind_calc_range(
+        &page_owner,
+        wb_doc,
+        rev1.revision_id,
+        CalcRange {
+          area,
+          kind: Default::default(),
+        },
+      )
+      .await
+      .unwrap();
+    let wb_key = doc_service.get_doc_metadata(wb_doc).await.unwrap().unwrap().external_id;
+
+    let binary = yjs::markdown_to_yjs("Wide PDF Report", "PDF body intro.").unwrap();
+    let capture = yjs::document_to_snapshot(&binary, "host", "").unwrap();
+    let mut blocks: Vec<yjs::PortableSnapshotBlock> = serde_json::from_value(capture["blocks"].clone()).unwrap();
+    blocks
+      .iter_mut()
+      .find(|b| b.flavour == "myoxus:note")
+      .unwrap()
+      .children
+      .push("pdf-calc-1".into());
+    blocks.push(yjs::PortableSnapshotBlock {
+      id: "pdf-calc-1".into(),
+      flavour: "myoxus:calc-table".into(),
+      version: Some(1),
+      props: serde_json::json!({
+        "workbookId": wb_key,
+        "anchorId": anchor_id.to_string(),
+      })
+      .as_object()
+      .unwrap()
+      .clone(),
+      children: Vec::new(),
+    });
+    let page_payload = yjs::snapshot_blocks_to_yjs(&blocks).unwrap();
+    sqlx::query(
+      "INSERT INTO doc_snapshots (workspace_id, doc_id, payload, last_sequence)
+       VALUES ($1, $2, $3, 1)
+       ON CONFLICT (doc_id) DO UPDATE SET payload = EXCLUDED.payload, last_sequence = EXCLUDED.last_sequence",
+    )
+    .bind(workspace_id)
+    .bind(page.id)
+    .bind(&page_payload)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM doc_updates WHERE doc_id = $1")
+      .bind(page.id)
+      .execute(&pool)
+      .await
+      .unwrap();
+
+    // Grant reader access to Page ONLY (not workbook).
+    sqlx::query("INSERT INTO doc_user_permissions (user_id, doc_id, role) VALUES ($1, $2, 'Reader')")
+      .bind(reader_id)
+      .bind(page.id)
+      .execute(&pool)
+      .await
+      .unwrap();
+
+    let export_gql = |session: Uuid| helpers::gql(&app, session, start_export_mutation(workspace_id, page.id));
+
+    // 1. Page-only reader gets a PDF with neutral placeholder and ZERO workbook values!
+    let reader_res = export_gql(reader_session).await;
+    assert!(reader_res.get("errors").is_none(), "reader export failed: {reader_res}");
+    assert_eq!(reader_res["data"]["exportPdf"]["status"], "done");
+    let reader_job_id: Uuid = reader_res["data"]["exportPdf"]["id"].as_str().unwrap().parse().unwrap();
+    let reader_dl = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri(format!("/api/pdf-export/{reader_job_id}/download"))
+          .header(
+            "Cookie",
+            format!("{}={reader_session}", myoxus_api::auth::SESSION_COOKIE_NAME),
+          )
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(reader_dl.status(), http::StatusCode::OK);
+    let reader_pdf = reader_dl.into_body().collect().await.unwrap().to_bytes();
+    let reader_text = pdf_extract::extract_text_from_mem(&reader_pdf).unwrap();
+    assert!(
+      reader_text.contains("Target unavailable"),
+      "Page-only reader must see placeholder: {reader_text}"
+    );
+    assert!(!reader_text.contains("450") && !reader_text.contains("Col10") && !reader_text.contains(&wb_key));
+
+    // 2. Grant workbook Reader to reader, export again -> gets full banded wide table (Col1..Col10 + 450, no formula/key)!
+    sqlx::query("INSERT INTO doc_user_permissions (user_id, doc_id, role) VALUES ($1, $2, 'Reader')")
+      .bind(reader_id)
+      .bind(wb_doc)
+      .execute(&pool)
+      .await
+      .unwrap();
+    let auth_res = export_gql(reader_session).await;
+    assert!(auth_res.get("errors").is_none(), "authorized export failed: {auth_res}");
+    assert_eq!(auth_res["data"]["exportPdf"]["status"], "done");
+    let auth_job_id: Uuid = auth_res["data"]["exportPdf"]["id"].as_str().unwrap().parse().unwrap();
+    assert_ne!(
+      auth_job_id, reader_job_id,
+      "different embed output must not reuse placeholder job"
+    );
+    let auth_dl = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri(format!("/api/pdf-export/{auth_job_id}/download"))
+          .header(
+            "Cookie",
+            format!("{}={reader_session}", myoxus_api::auth::SESSION_COOKIE_NAME),
+          )
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(auth_dl.status(), http::StatusCode::OK);
+    let auth_pdf = auth_dl.into_body().collect().await.unwrap().to_bytes();
+    let auth_text = pdf_extract::extract_text_from_mem(&auth_pdf).unwrap();
+    assert!(
+      auth_text.contains("Col1") && auth_text.contains("Col10") && auth_text.contains("450"),
+      "wide banded PDF must contain all visible columns & calculated total: {auth_text}"
+    );
+    assert!(
+      auth_text.contains("(1/2)") && auth_text.contains("(2/2)"),
+      "10-column wide range must paginate into 2 horizontal bands: {auth_text}"
+    );
+    assert!(
+      !auth_text.contains("=SUM") && !auth_text.contains(&wb_key) && !auth_text.contains(&anchor_id.to_string()),
+      "PDF must exclude formulas and source keys: {auth_text}"
+    );
+
+    // 3. Revoke workbook access -> downloading the ALREADY rendered PDF must be DENIED at delivery!
+    sqlx::query("DELETE FROM doc_user_permissions WHERE user_id = $1 AND doc_id = $2")
+      .bind(reader_id)
+      .bind(wb_doc)
+      .execute(&pool)
+      .await
+      .unwrap();
+    let revoked_dl = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri(format!("/api/pdf-export/{auth_job_id}/download"))
+          .header(
+            "Cookie",
+            format!("{}={reader_session}", myoxus_api::auth::SESSION_COOKIE_NAME),
+          )
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert!(
+      revoked_dl.status() == http::StatusCode::FORBIDDEN || revoked_dl.status() == http::StatusCode::BAD_REQUEST,
+      "revoking source workbook must deny PDF download, got {}",
+      revoked_dl.status()
+    );
+
+    // Also verify owner's export works cleanly.
+    let owner_res = export_gql(owner_session).await;
+    assert!(owner_res.get("errors").is_none(), "owner export failed: {owner_res}");
+    assert_eq!(owner_res["data"]["exportPdf"]["status"], "done");
+  })
+  .catch_unwind()
+  .await;
+
+  cleanup_pdf_export_jobs(&pool, workspace_id).await;
+  let _ = std::fs::remove_dir_all(Path::new("./test-storage").join(workspace_id.to_string()));
+  helpers::cleanup_users(&pool, &[owner_id, reader_id]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}
