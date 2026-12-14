@@ -8,6 +8,7 @@ mod dependencies;
 pub(super) mod format;
 mod metadata;
 mod sheet;
+pub(super) mod sheet_ops;
 pub(super) mod structure;
 use crate::xlsx::WorkbookEdit;
 use craft_xml::{Event, Local};

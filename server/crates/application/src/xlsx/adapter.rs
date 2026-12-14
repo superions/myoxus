@@ -48,6 +48,40 @@ pub(super) fn prepare_revision(
       at,
       pixels,
     } => revision::structure::resize(&current.package, &previous, &current.sheets, sheet_id, axis, at, pixels),
+    WorkbookMutation::Freeze {
+      sheet_id,
+      rows,
+      columns,
+    } => revision::sheet_ops::freeze(&current.package, &previous, &current.sheets, sheet_id, rows, columns),
+    WorkbookMutation::Merge { target, mode } => {
+      revision::sheet_ops::merge(&current.package, &previous, &current.sheets, target, mode)
+    }
+    WorkbookMutation::PaintFormat { source, target } => {
+      revision::format::paint_format(&current.package, &previous, &current.sheets, source, target)
+    }
+    WorkbookMutation::Sort {
+      target,
+      keys,
+      has_header,
+      match_case,
+      auto_expand,
+    } => revision::sheet_ops::sort(
+      &current.package,
+      &previous,
+      &current.sheets,
+      target,
+      &keys,
+      has_header,
+      match_case,
+      auto_expand,
+    ),
+    WorkbookMutation::AutoFilter(cmd) => {
+      revision::sheet_ops::autofilter(&current.package, &previous, &current.sheets, cmd)
+    }
+    WorkbookMutation::ConditionalFormat(cmd) => {
+      revision::sheet_ops::conditional_format(&current.package, &previous, &current.sheets, cmd)
+    }
+    WorkbookMutation::Replace(cmd) => revision::sheet_ops::replace(&current.package, &previous, &current.sheets, &cmd),
     WorkbookMutation::Recalculate => revision::prepare_change(&current.package, &previous, &current.sheets, None),
     WorkbookMutation::Edit(edit) => {
       let index = current

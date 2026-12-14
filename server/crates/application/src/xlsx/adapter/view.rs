@@ -137,6 +137,29 @@ impl Decoded {
             + sheet.shapes.len()
             + sheet.slicers.len()
             + sheet.cell_pictures.len(),
+          auto_filter: if layout.unsupported || sheet.visibility != Visibility::Visible {
+            None
+          } else {
+            sheet.autofilter.as_ref().map(|af| AutoFilterInfo {
+              range: CellRange {
+                sheet_id: id.id,
+                row: af.range.start.row,
+                column: af.range.start.col,
+                rows: af.range.height(),
+                columns: af.range.width(),
+              },
+              filtered_columns: af
+                .criteria
+                .iter()
+                .map(|(offset, _)| af.range.start.col.saturating_add(*offset))
+                .collect(),
+            })
+          },
+          conditional_format_count: if layout.unsupported || sheet.visibility != Visibility::Visible {
+            0
+          } else {
+            sheet.cond_formats.len()
+          },
         }
       })
       .collect();
@@ -223,12 +246,14 @@ impl Decoded {
     let mut text_bytes = normal.format.len() + normal.font.as_ref().map_or(0, String::len);
     tile.styles.push(normal);
     let mut ids = BTreeSet::from([StyleId::DEFAULT.0]);
+    let mut cf_cache = (!sheet.cond_formats.is_empty()).then(gridcraft_engine::cf::CfCache::new);
     for pos in range.iter() {
       if sheet.row_height(pos.row) <= 0. || sheet.col_width(pos.col) <= 0. {
         continue;
       }
       let style_id = sheet.style_id(pos);
-      if style_id.0 == 0 && sheet.cell(pos).is_none() && !sheet.spill.contains_key(&pos) {
+      let cf_look = cf_cache.as_mut().and_then(|cache| cache.look(&self.book, index, pos));
+      if style_id.0 == 0 && sheet.cell(pos).is_none() && !sheet.spill.contains_key(&pos) && cf_look.is_none() {
         continue;
       }
       if ids.insert(style_id.0) {
@@ -236,7 +261,8 @@ impl Decoded {
         text_bytes += style.format.len() + style.font.as_ref().map_or(0, String::len);
         tile.styles.push(style);
       }
-      let cell = cell(&self.book, sheet, pos, &self.calculation, index, language)?;
+      let mut cell = cell(&self.book, sheet, pos, &self.calculation, index, language)?;
+      cell.conditional = cf_look.and_then(|look| project_cf(&self.book, &look));
       text_bytes += cell.display.len()
         + cell.entry.as_ref().map_or(0, String::len)
         + match &cell.value {
@@ -387,6 +413,218 @@ impl Decoded {
       anchor: anchor.map(|c| c.a1()),
     })
   }
+
+  pub(in crate::xlsx) fn find(&self, query: &FindQuery, language: super::Language) -> AuthResult<FindResult> {
+    let limit = query.limit.clamp(1, 500);
+    let targets: Vec<usize> = if let Some(id) = query.sheet_id {
+      let (index, _, _) = self.sheet(id)?;
+      vec![index]
+    } else {
+      self
+        .book
+        .sheets
+        .iter()
+        .enumerate()
+        .filter(|(i, s)| s.visibility == Visibility::Visible && !self.layouts[*i].unsupported)
+        .map(|(i, _)| i)
+        .collect()
+    };
+    let mut matches = Vec::new();
+    let mut total_count = 0usize;
+    for index in targets {
+      let sheet = &self.book.sheets[index];
+      let sheet_id = self.sheets[index].id;
+      for (pos, raw) in sheet.cells.iter() {
+        if sheet.row_height(pos.row) <= 0. || sheet.col_width(pos.col) <= 0. {
+          continue;
+        }
+        let formula_hidden = sheet.is_protected() && self.book.styles.get(sheet.style_id(pos)).protection.hidden;
+        let display = if !sheet.show_zeros && matches!(sheet.value(pos).scalar(), Value::Number(0.)) {
+          String::new()
+        } else {
+          value_text(&self.book, sheet, pos)
+        };
+        let haystack = if query.look_in_formulas
+          && !formula_hidden
+          && let Some(formula) = raw.formula.as_ref()
+        {
+          format!("={}", language.print(formula, &self.book, index))
+        } else {
+          display.clone()
+        };
+        if !text_matches(&haystack, &query.query, query.match_case, query.whole_cell) {
+          continue;
+        }
+        total_count += 1;
+        if matches.len() < limit {
+          matches.push(FindMatch {
+            sheet_id,
+            sheet_name: sheet.name.clone(),
+            row: pos.row,
+            column: pos.col,
+            address: pos.a1(),
+            display,
+            preview: haystack.chars().take(120).collect(),
+          });
+        }
+      }
+    }
+    Ok(FindResult { total_count, matches })
+  }
+
+  pub(in crate::xlsx) fn filter_choices(&self, sheet_id: Uuid, column: u32) -> AuthResult<FilterChoicesResult> {
+    let (_, sheet, _) = self.sheet(sheet_id)?;
+    let Some(af) = &sheet.autofilter else {
+      return Err(AuthError::InvalidInput("MIX_WORKBOOK_RANGE_INVALID".into()));
+    };
+    if column < af.range.start.col || column > af.range.end.col {
+      return Err(invalid_range());
+    }
+    let offset = column - af.range.start.col;
+    let criterion = af.criteria.iter().find(|(col, _)| *col == offset).map(|(_, c)| c);
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut has_blanks = false;
+    let data_start = af.range.start.row.saturating_add(1);
+    let mut truncated = false;
+    let max_scan = af.range.end.row.min(data_start.saturating_add(50_000));
+    if max_scan < af.range.end.row {
+      truncated = true;
+    }
+    for row in data_start..=max_scan {
+      let pos = CellRef::new(row, column);
+      let text = value_text(&self.book, sheet, pos);
+      if text.trim().is_empty() {
+        has_blanks = true;
+      } else {
+        if !counts.contains_key(&text) && counts.len() >= 500 {
+          truncated = true;
+          continue;
+        }
+        *counts.entry(text).or_insert(0) += 1;
+      }
+    }
+    let (active, blanks_checked, items) = match criterion {
+      None => (
+        false,
+        true,
+        counts
+          .into_iter()
+          .map(|(value, count)| FilterChoiceItem {
+            value,
+            count,
+            checked: true,
+          })
+          .collect(),
+      ),
+      Some(gridcraft_engine::model::FilterCriterion::Values { values, blanks, .. }) => {
+        let lower_set: BTreeSet<String> = values.iter().map(|v| v.to_lowercase()).collect();
+        let items = counts
+          .into_iter()
+          .map(|(value, count)| {
+            let checked = lower_set.contains(&value.to_lowercase());
+            FilterChoiceItem { value, count, checked }
+          })
+          .collect();
+        (true, *blanks, items)
+      }
+      Some(_) => (
+        true,
+        true,
+        counts
+          .into_iter()
+          .map(|(value, count)| FilterChoiceItem {
+            value,
+            count,
+            checked: true,
+          })
+          .collect(),
+      ),
+    };
+    Ok(FilterChoicesResult {
+      column,
+      active,
+      has_blanks,
+      blanks_checked,
+      truncated,
+      items,
+    })
+  }
+}
+
+pub(super) fn text_matches(haystack: &str, needle: &str, match_case: bool, whole_cell: bool) -> bool {
+  if needle.is_empty() {
+    return false;
+  }
+  if match_case {
+    if whole_cell {
+      haystack == needle
+    } else {
+      haystack.contains(needle)
+    }
+  } else {
+    let h = haystack.to_lowercase();
+    let n = needle.to_lowercase();
+    if whole_cell { h == n } else { h.contains(&n) }
+  }
+}
+
+fn rgb_hex([r, g, b]: [u8; 3]) -> String {
+  format!("#{r:02X}{g:02X}{b:02X}")
+}
+
+fn project_cf(book: &Workbook, look: &gridcraft_engine::cf::CfLook) -> Option<ConditionalStyle> {
+  let mut foreground = None;
+  let mut background = look.scale_fill.map(rgb_hex);
+  let mut bold = None;
+  let mut italic = None;
+  let mut underline = None;
+  let mut strike = None;
+  if let Some(s) = &look.style {
+    if s.font.color != gridcraft_engine::model::Color::Auto {
+      foreground = s.font.color.hex(&book.theme);
+    }
+    if s.fill.pattern != PatternType::None {
+      background = s.fill.fg.hex(&book.theme).or(background);
+    }
+    if s.font.bold || s.dxf_stated.bold {
+      bold = Some(s.font.bold);
+    }
+    if s.font.italic || s.dxf_stated.italic {
+      italic = Some(s.font.italic);
+    }
+    if s.font.underline != Underline::None || s.dxf_stated.underline {
+      underline = Some(s.font.underline != Underline::None);
+    }
+    if s.font.strike || s.dxf_stated.strike {
+      strike = Some(s.font.strike);
+    }
+  }
+  let (data_bar_fraction, data_bar_color) = match look.bar {
+    Some((frac, rgb, _)) => (Some(frac.clamp(0.0, 1.0)), Some(rgb_hex(rgb))),
+    None => (None, None),
+  };
+  if foreground.is_none()
+    && background.is_none()
+    && bold.is_none()
+    && italic.is_none()
+    && underline.is_none()
+    && strike.is_none()
+    && data_bar_fraction.is_none()
+    && !look.hide_value
+  {
+    return None;
+  }
+  Some(ConditionalStyle {
+    foreground,
+    background,
+    bold,
+    italic,
+    underline,
+    strike,
+    data_bar_fraction,
+    data_bar_color,
+    hide_value: look.hide_value,
+  })
 }
 
 // Scan the sparse inputs once per decoded sheet. Never identify hidden or
@@ -528,6 +766,7 @@ fn cell(
     result,
     preserved_only: formula.is_some_and(preserved_only),
     spill,
+    conditional: None,
   };
   language.present(
     &mut result,

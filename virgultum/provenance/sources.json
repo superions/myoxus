@@ -8348,11 +8348,11 @@
         },
         {
           "path": "virgultum/content/src/workbook/contract.ts",
-          "sha256": "efc41d3fad2bda164110adebd6c755789ff6d89cf3ecddeec16eb6cfac6f16cd"
+          "sha256": "70483687853cf037d6156bf63ac7cf3331539bb97c46ef71ce8b11be12305a69"
         },
         {
           "path": "virgultum/content/src/workbook/edit.ts",
-          "sha256": "4afd1450ceae04e8fb2d8b74455bfef71dbaec32680cf82bca3403ca06ccab58"
+          "sha256": "10e2ced0787e81df8983e8ad135ba9bf0d43ac66c91a6c753b5eee495eca8546"
         },
         {
           "path": "virgultum/content/src/workbook/fill.ts",
@@ -8360,7 +8360,7 @@
         },
         {
           "path": "virgultum/content/src/workbook/format.ts",
-          "sha256": "bedf97fec1922e20d14c289622559347f3a7c731905efd67e5cb7522d636d65d"
+          "sha256": "571f8d932922c642994290e0d0edbdb9899b420c11c1bd3ce3289a2117a59fe3"
         },
         {
           "path": "virgultum/content/src/workbook/formula-tools.ts",
@@ -8376,7 +8376,7 @@
         },
         {
           "path": "virgultum/content/src/workbook/session.ts",
-          "sha256": "2f182838825805db4e6317dfcc939bebba5ed9921455ca1a2eb09e6ecfa9297b"
+          "sha256": "daf3f52d968732eadb334c14e25465da13ab2c657ef0d7fe6b191c6eb7ff1918"
         },
         {
           "path": "virgultum/content/src/workbook/structure.ts",

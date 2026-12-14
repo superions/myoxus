@@ -181,6 +181,32 @@ impl WorkspaceDocType {
     workbook::Read::new(ctx, self).await?.formula(position).await
   }
 
+  /// Find matching cells across one visible sheet or the whole workbook.
+  #[graphql(complexity = 600)]
+  async fn workbook_find(
+    &self,
+    ctx: &Context<'_>,
+    input: workbook::WorkbookFindInput,
+  ) -> Result<workbook::WorkbookFindResult> {
+    workbook::Read::new(ctx, self).await?.find(input).await
+  }
+
+  /// Distinct display values and checked state for one AutoFilter column.
+  #[graphql(complexity = 400)]
+  async fn workbook_filter_choices(
+    &self,
+    ctx: &Context<'_>,
+    revision_id: String,
+    history_id: Option<String>,
+    sheet_id: String,
+    column: u32,
+  ) -> Result<workbook::WorkbookFilterChoices> {
+    workbook::Read::new(ctx, self)
+      .await?
+      .filter_choices(revision_id, history_id, sheet_id, column)
+      .await
+  }
+
   async fn id(&self) -> &str {
     &self.id
   }

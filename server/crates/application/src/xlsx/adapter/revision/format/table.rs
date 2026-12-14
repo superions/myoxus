@@ -4,7 +4,7 @@
 //! never reorder or replace a font or xf shared by untouched cells.
 use super::{EditError, InvalidPackage, LimitExceeded, Result, prefix, xml_options};
 use craft_xml::{El, Event, Local};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 pub(super) struct Group<'a> {
   records: Vec<&'a El>,
@@ -48,31 +48,6 @@ impl<'a> Group<'a> {
   }
 }
 
-/// Explicit currencies need stable symbols even across Excel locales.
-pub(super) fn number(root: &El, code: &str) -> Result<(u32, Option<El>)> {
-  let mut used = HashSet::new();
-  for el in root.descendants() {
-    if let Some(id) = el.attr_u32("numFmtId") {
-      used.insert(id);
-    }
-  }
-  let formats = root.child(Local("numFmts")).unwrap_or(root);
-  for n in formats.children(Local("numFmt")) {
-    if n.attr("formatCode") == Some(code) {
-      return Ok((n.attr_u32("numFmtId").ok_or(InvalidPackage)?, None));
-    }
-  }
-  // Excel has a small workbook-wide custom format limit.
-  if formats.children(Local("numFmt")).count() >= 250 {
-    return Err(LimitExceeded.into());
-  }
-  let id = (164..=65535).find(|n| !used.contains(n)).ok_or(LimitExceeded)?;
-  let tag = El::new(format!("{}numFmt", prefix(&formats.name)))
-    .with_attr("numFmtId", id)
-    .with_attr("formatCode", code);
-  Ok((id, Some(tag)))
-}
-
 /// Retain the original bytes of all prior entries, including namespace
 /// declarations and opaque extensions inside and outside the collection.
 pub(super) fn append(bytes: &mut Vec<u8>, group: &str, count: usize, added: &str) -> Result<()> {
@@ -86,24 +61,33 @@ pub(super) fn append(bytes: &mut Vec<u8>, group: &str, count: usize, added: &str
   let mut depth = 0;
   let mut root = None;
   let mut start = None;
+  let mut dxf_insert: Option<usize> = None;
   while let Some(event) = ev.next().map_err(|_| InvalidPackage)? {
     match event {
       Event::Start { name, attrs } => {
         depth += 1;
         if depth == 1 {
           root = Some((ev.span().end, name));
-        } else if depth == 2 && name.rsplit(':').next() == Some(group) {
-          start = Some((
-            ev.span(),
-            El {
-              name,
-              attrs,
-              ..Default::default()
-            },
-          ));
+        } else if depth == 2 {
+          let local = name.rsplit(':').next().unwrap_or(name.as_str());
+          if local == group {
+            start = Some((
+              ev.span(),
+              El {
+                name,
+                attrs,
+                ..Default::default()
+              },
+            ));
+          } else if group == "dxfs" && dxf_insert.is_none() && matches!(local, "tableStyles" | "colors" | "extLst") {
+            dxf_insert = Some(ev.span().start);
+          }
         }
       }
       Event::End { .. } => {
+        if depth == 1 && group == "dxfs" && dxf_insert.is_none() {
+          dxf_insert = Some(ev.span().start);
+        }
         if depth == 2
           && let Some((span, mut header)) = start.take()
         {
@@ -124,11 +108,20 @@ pub(super) fn append(bytes: &mut Vec<u8>, group: &str, count: usize, added: &str
       _ => (),
     }
   }
-  if group != "numFmts" {
-    return Err(EditError::Package(InvalidPackage));
-  }
   let (at, name) = root.ok_or(InvalidPackage)?;
-  let tag = format!("{}numFmts", prefix(&name));
-  bytes.splice(at..at, format!("<{tag} count=\"{count}\">{added}</{tag}>").bytes());
-  Ok(())
+  if group == "numFmts" {
+    let tag = format!("{}numFmts", prefix(&name));
+    bytes.splice(at..at, format!("<{tag} count=\"{count}\">{added}</{tag}>").bytes());
+    return Ok(());
+  }
+  if group == "dxfs" {
+    let insert_at = dxf_insert.ok_or(InvalidPackage)?;
+    let tag = format!("{}dxfs", prefix(&name));
+    bytes.splice(
+      insert_at..insert_at,
+      format!("<{tag} count=\"{count}\">{added}</{tag}>").bytes(),
+    );
+    return Ok(());
+  }
+  Err(EditError::Package(InvalidPackage))
 }

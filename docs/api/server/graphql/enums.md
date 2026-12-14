@@ -2348,6 +2348,21 @@ Stable Workbench route families accepted by the preference API.
 | `COLUMNS` |  |
 | `ROWS` |  |
 
+## WorkbookBorderPreset
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `ALL` |  |
+| `BOTTOM` |  |
+| `BOTTOM_DOUBLE` |  |
+| `LEFT` |  |
+| `NONE` |  |
+| `OUTSIDE` |  |
+| `RIGHT` |  |
+| `TOP` |  |
+| `TOP_AND_BOTTOM_DOUBLE` |  |
+
 ## WorkbookCalculation
 
 <!-- prettier-ignore -->
@@ -2358,6 +2373,38 @@ Stable Workbench route families accepted by the preference API.
 | `REQUIRES_EXCEL` |  |
 | `UPDATED` |  |
 
+## WorkbookCfColorScalePreset
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `BLUE_WHITE_RED` |  |
+| `GREEN_YELLOW_RED` |  |
+| `RED_YELLOW_GREEN` |  |
+
+## WorkbookCfHighlightOp
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `BETWEEN` |  |
+| `CONTAINS_TEXT` |  |
+| `DUPLICATE` |  |
+| `EQUAL` |  |
+| `GREATER` |  |
+| `LESS` |  |
+| `NOT_EQUAL` |  |
+
+## WorkbookCfHighlightPreset
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `BLUE` |  |
+| `GREEN` |  |
+| `RED` |  |
+| `YELLOW` |  |
+
 ## WorkbookCommandAction
 
 <!-- prettier-ignore -->
@@ -2366,6 +2413,14 @@ Stable Workbench route families accepted by the preference API.
 | `RECALCULATE` |  |
 | `REDO` |  |
 | `UNDO` |  |
+
+## WorkbookDecimalStep
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `DECREASE` |  |
+| `INCREASE` |  |
 
 ## WorkbookDrawingKind
 
@@ -2418,11 +2473,21 @@ Stable Workbench route families accepted by the preference API.
 | `LEFT` |  |
 | `RIGHT` |  |
 
+## WorkbookMergeMode
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `MERGE` |  |
+| `MERGE_CENTER` |  |
+| `UNMERGE` |  |
+
 ## WorkbookNumberPreset
 
 <!-- prettier-ignore -->
 | Value | Description |
 | --- | --- |
+| `COMMA` |  |
 | `DATE` |  |
 | `DOLLAR` |  |
 | `EURO` |  |

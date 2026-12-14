@@ -293,6 +293,7 @@ impl CalcTable<'_, '_> {
     sheet.frozen_columns = 0;
     sheet.resize_rows = false;
     sheet.resize_columns = false;
+    sheet.auto_filter = None;
     info.structure_protected = true;
     info.actions.retain(|a| !matches!(a, WorkbookAction::Download));
     if matches!(self.mode, CalcMode::Live(_))
@@ -414,6 +415,19 @@ impl CalcTable<'_, '_> {
         }
       }
       WorkbookMutation::Format { target, .. } => self.contains(*target)?,
+      WorkbookMutation::PaintFormat { source, target } => {
+        self.contains(*source)?;
+        self.contains(*target)?;
+      }
+      WorkbookMutation::Merge { target, .. } => self.contains(*target)?,
+      WorkbookMutation::Sort {
+        target, auto_expand, ..
+      } => {
+        if *auto_expand {
+          return Err(invalid_range());
+        }
+        self.contains(*target)?;
+      }
       WorkbookMutation::Undo | WorkbookMutation::Redo => {}
       _ => return Err(invalid_range()),
     }

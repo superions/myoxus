@@ -8,6 +8,9 @@ export interface Position extends Address {
   sheetId: string;
   revisionId: string;
 }
+export interface AutoFilterInfo extends Rectangle {
+  filteredColumns: readonly number[];
+}
 export interface Sheet {
   id: string;
   name: string;
@@ -25,6 +28,8 @@ export interface Sheet {
   resizeRows?: boolean;
   resizeColumns?: boolean;
   objectCount: number;
+  autoFilter?: AutoFilterInfo | null;
+  conditionalFormatCount?: number;
   findings?: readonly {
     kind:
       | "PRESERVED_MISSING"
@@ -76,6 +81,17 @@ export interface Line {
   offset: number;
   size: number;
 }
+export interface ConditionalStyle {
+  foreground: string | null;
+  background: string | null;
+  bold: boolean | null;
+  italic: boolean | null;
+  underline: boolean | null;
+  strike: boolean | null;
+  dataBarFraction: number | null;
+  dataBarColor: string | null;
+  hideValue: boolean;
+}
 export interface Cell extends Address {
   /** Re-encoded server thumbnail. Never a URL supplied by the file. */
   thumbnailWebp?: string;
@@ -97,6 +113,7 @@ export interface Cell extends Address {
   text: string | null;
   boolean: boolean | null;
   error: string | null;
+  conditional?: ConditionalStyle | null;
 }
 export interface CellStyle {
   id: number;
@@ -201,15 +218,140 @@ export type LayoutOperation =
   | { structure: { change: StructureChange; confirmation?: string } }
   | { resize: LineTarget & { pixels: number } };
 export type NumberPreset =
-  "GENERAL" | "NUMBER" | "PERCENTAGE" | "DATE" | "EURO" | "DOLLAR" | "POUND";
+  | "GENERAL"
+  | "NUMBER"
+  | "COMMA"
+  | "PERCENTAGE"
+  | "DATE"
+  | "EURO"
+  | "DOLLAR"
+  | "POUND";
+export type DecimalStep = "INCREASE" | "DECREASE";
+export type BorderPreset =
+  | "NONE"
+  | "ALL"
+  | "OUTSIDE"
+  | "TOP"
+  | "BOTTOM"
+  | "BOTTOM_DOUBLE"
+  | "TOP_AND_BOTTOM_DOUBLE"
+  | "LEFT"
+  | "RIGHT";
 export type StyleChange =
   | { number: NumberPreset }
+  | { decimals: DecimalStep }
   | { horizontal: CellStyle["horizontal"] }
+  | { vertical: CellStyle["vertical"] }
+  | { wrap: boolean }
   | { bold: boolean }
   | { italic: boolean }
-  | { underline: boolean };
+  | { underline: boolean }
+  | { strike: boolean }
+  | { fontFamily: string }
+  | { fontSize: number }
+  | { foreground: string }
+  | { background: string }
+  | { border: BorderPreset };
+export type MergeMode = "MERGE_CENTER" | "MERGE" | "UNMERGE";
+export interface SortKey {
+  column: number;
+  descending: boolean;
+}
+export type AutoFilterCommand =
+  | { toggle: Target }
+  | {
+      filterValues: {
+        sheetId: string;
+        column: number;
+        values: string[];
+        includeBlanks: boolean;
+      };
+    }
+  | { clearColumn: { sheetId: string; column: number } }
+  | { clearAll: string };
+export type CfHighlightOp =
+  | "GREATER"
+  | "LESS"
+  | "EQUAL"
+  | "NOT_EQUAL"
+  | "BETWEEN"
+  | "CONTAINS_TEXT"
+  | "DUPLICATE";
+export type CfHighlightPreset = "RED" | "YELLOW" | "GREEN" | "BLUE";
+export type CfColorScalePreset =
+  "GREEN_YELLOW_RED" | "RED_YELLOW_GREEN" | "BLUE_WHITE_RED";
+export type ConditionalFormatCommand =
+  | {
+      highlight: {
+        target: Target;
+        op: CfHighlightOp;
+        valueA?: string | null;
+        valueB?: string | null;
+        preset: CfHighlightPreset;
+      };
+    }
+  | { colorScale: { target: Target; preset: CfColorScalePreset } }
+  | { dataBar: { target: Target; color: string } }
+  | { clearRange: Target }
+  | { clearSheet: string };
+export interface ReplaceCommand {
+  sheetId?: string | null;
+  target?: Target | null;
+  find: string;
+  replace: string;
+  matchCase: boolean;
+  wholeCell: boolean;
+  replaceAll: boolean;
+}
+export interface FindQuery {
+  sheetId?: string | null;
+  query: string;
+  matchCase: boolean;
+  wholeCell: boolean;
+  lookInFormulas: boolean;
+  limit?: number;
+}
+export interface FindMatch extends Address {
+  sheetId: string;
+  sheetName: string;
+  address: string;
+  display: string;
+  preview: string;
+}
+export interface FindResult {
+  totalCount: number;
+  matches: readonly FindMatch[];
+}
+export interface FilterChoiceItem {
+  value: string;
+  count: number;
+  checked: boolean;
+}
+export interface FilterChoices {
+  column: number;
+  active: boolean;
+  hasBlanks: boolean;
+  blanksChecked: boolean;
+  truncated: boolean;
+  items: readonly FilterChoiceItem[];
+}
 export type WorkbookOperation =
   | { format: { target: Target; change: StyleChange } }
+  | { freeze: { sheetId: string; rows: number; columns: number } }
+  | { merge: { target: Target; mode: MergeMode } }
+  | { paintFormat: { source: Target; target: Target } }
+  | {
+      sort: {
+        target: Target;
+        keys: SortKey[];
+        hasHeader?: boolean | null;
+        matchCase?: boolean;
+        autoExpand?: boolean;
+      };
+    }
+  | { autoFilter: AutoFilterCommand }
+  | { conditionalFormat: ConditionalFormatCommand }
+  | { replace: ReplaceCommand }
   | LayoutOperation
   | { set: { target: Target; value: { entry: string } } }
   | { clear: Target }
@@ -265,4 +407,15 @@ export interface WorkbookHost {
     signal: AbortSignal,
   ): Promise<Assistance>;
   formula?(position: Position, signal: AbortSignal): Promise<Detail>;
+  find?(
+    revisionId: string,
+    query: FindQuery,
+    signal: AbortSignal,
+  ): Promise<FindResult>;
+  filterChoices?(
+    revisionId: string,
+    sheetId: string,
+    column: number,
+    signal: AbortSignal,
+  ): Promise<FilterChoices>;
 }

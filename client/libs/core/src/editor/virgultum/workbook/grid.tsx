@@ -17,8 +17,9 @@ import {
   useState,
 } from "react";
 import { readCells, writeCells } from "./clipboard";
+import { type EmbeddedContextActions, GridContextMenu } from "./context-menu";
 import { useRangeDrag } from "./range-drag";
-import { LineItems } from "./structure";
+import { ColumnFilterButton } from "./tools";
 import { EntryField } from "./entry";
 import "./grid.css";
 
@@ -40,34 +41,38 @@ function paint({ cell, style: s, width, height }: PaintedCell): CSSProperties {
   if (cell?.kind === "ERROR" || cell?.kind === "BOOLEAN")
     css.textAlign = "center";
   if (cell?.kind === "ERROR") css.color = "var(--mantine-color-error)";
-  if (!s) return css;
-  if (s.background) {
-    css.backgroundColor = s.background;
+  const cf = cell?.conditional;
+  const background = cf?.background ?? s?.background;
+  const foreground = cf?.foreground ?? s?.foreground;
+  if (background) {
+    css.backgroundColor = background;
     css.color =
-      s.foreground ??
-      (luminance(s.background) > 0.179
+      foreground ??
+      (luminance(background) > 0.179
         ? "var(--mantine-color-black)"
         : "var(--mantine-color-white)");
-  } else if (s.foreground) {
+  } else if (foreground) {
     // Leave the sheet background automatic. Use theme ink on the low-contrast side.
     css.color =
-      luminance(s.foreground) > 0.179
-        ? "light-dark(var(--mantine-color-text)," + s.foreground + ")"
-        : "light-dark(" + s.foreground + ",var(--mantine-color-text))";
+      luminance(foreground) > 0.179
+        ? "light-dark(var(--mantine-color-text)," + foreground + ")"
+        : "light-dark(" + foreground + ",var(--mantine-color-text))";
   }
+  const bold = cf?.bold ?? s?.bold;
+  const italic = cf?.italic ?? s?.italic;
+  const underline = cf?.underline ?? s?.underline;
+  const strike = cf?.strike ?? s?.strike;
+  if (bold) css.fontWeight = "bold";
+  if (italic) css.fontStyle = "italic";
+  if (underline || strike)
+    css.textDecoration = [underline && "underline", strike && "line-through"]
+      .filter(Boolean)
+      .join(" ");
+  if (!s) return css;
   if (s.font)
     css.fontFamily = JSON.stringify(s.font) + ", var(--mantine-font-family)";
   if (s.fontSize) css.fontSize = s.fontSize + "pt";
-  if (s.bold) css.fontWeight = "bold";
-  if (s.italic) css.fontStyle = "italic";
   if (s.wrap) css.whiteSpace = "pre-wrap";
-  if (s.underline || s.strike)
-    css.textDecoration = [
-      s.underline && "underline",
-      s.strike && "line-through",
-    ]
-      .filter(Boolean)
-      .join(" ");
   if (s.horizontal === "LEFT") css.textAlign = "left";
   if (s.horizontal === "RIGHT") css.textAlign = "right";
   if (s.horizontal === "CENTER" || s.horizontal === "CENTER_ACROSS")
@@ -77,7 +82,7 @@ function paint({ cell, style: s, width, height }: PaintedCell): CSSProperties {
   for (const b of s.borders) {
     const color = !b.color
       ? "currentColor"
-      : s.background || !/^#[0-9a-f]{6}$/i.test(b.color)
+      : background || !/^#[0-9a-f]{6}$/i.test(b.color)
         ? b.color
         : luminance(b.color) > 0.179
           ? "light-dark(var(--mantine-color-default-border)," + b.color + ")"
@@ -112,12 +117,18 @@ function align(
 export function WorkbookGrid({
   session,
   onEscape,
+  onActivate,
+  onFindShortcut,
+  embeddedActions,
   gridlines,
   showHeaders = true,
   active: gridActive = true,
 }: {
   session: WorkbookSession;
   onEscape?: () => void;
+  onActivate?: () => void;
+  onFindShortcut?: (replace: boolean) => void;
+  embeddedActions?: EmbeddedContextActions;
   gridlines?: boolean;
   showHeaders?: boolean;
   active?: boolean;
@@ -315,10 +326,18 @@ export function WorkbookGrid({
     );
   }
   const sizing = structure.drag;
+  const contextEnabled = Boolean(
+    edit.clipboard.enabled || edit.enabled || embeddedActions,
+  );
+  const autoFilter = !view.bounds ? sheet.autoFilter : null;
+  const painterSource =
+    edit.formatPainter?.source.sheetId === sheet.id
+      ? edit.formatPainter.source
+      : null;
   return (
     <ContextMenu
       asChild
-      disabled={!structure.enabled}
+      disabled={!contextEnabled}
       key={structure.revision}
       contentProps={{ id: menuId }}
       onOpenChange={(open) => {
@@ -328,11 +347,17 @@ export function WorkbookGrid({
         )
           grid.current?.focus({ preventScroll: true });
       }}
-      items={<LineItems session={session} axis={contextAxis} />}
+      items={
+        <GridContextMenu
+          session={session}
+          axis={contextAxis}
+          embeddedActions={embeddedActions}
+        />
+      }
     >
       <div
         onContextMenu={(e) => {
-          if (!structure.enabled) return;
+          if (!contextEnabled) return;
           const el = (e.target as Element).closest<HTMLElement>(
             "[data-line],[role=gridcell]",
           );
@@ -340,6 +365,7 @@ export function WorkbookGrid({
             e.preventDefault();
             return;
           }
+          onActivate?.();
           e.currentTarget.focus({ preventScroll: true });
           const axis = el.dataset.line as SheetAxis | undefined;
           if (axis) structure.header(axis, Number(el.dataset.index), true);
@@ -367,6 +393,7 @@ export function WorkbookGrid({
         data-gridlines={showGridlines}
         data-headers={showHeaders}
         data-grid-active={gridActive}
+        data-format-painter={edit.formatPainter ? "true" : undefined}
         style={
           rowGutter
             ? ({ "--row-gutter": rowGutter } as CSSProperties)
@@ -411,6 +438,12 @@ export function WorkbookGrid({
             if (event.key === "Escape") drag.cancel();
             return;
           }
+          if (event.key === "Escape" && edit.formatPainter) {
+            event.preventDefault();
+            event.stopPropagation();
+            edit.cancelFormatPainter();
+            return;
+          }
           if (event.key === "Escape" && onEscape) {
             event.preventDefault();
             event.stopPropagation();
@@ -418,7 +451,7 @@ export function WorkbookGrid({
             return;
           }
           if (
-            structure.enabled &&
+            contextEnabled &&
             (event.key === "ContextMenu" ||
               (event.shiftKey && event.key === "F10"))
           ) {
@@ -444,6 +477,23 @@ export function WorkbookGrid({
           }
           if ((event.ctrlKey || event.metaKey) && !event.altKey) {
             const key = event.key.toLowerCase();
+            if (!event.shiftKey && key === "f" && onFindShortcut) {
+              event.preventDefault();
+              event.stopPropagation();
+              onFindShortcut(false);
+              return;
+            }
+            if (
+              !event.shiftKey &&
+              key === "h" &&
+              onFindShortcut &&
+              edit.enabled
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              onFindShortcut(true);
+              return;
+            }
             if (key === "c" || (key === "v" && !event.shiftKey)) {
               event.stopPropagation();
               return;
@@ -561,6 +611,12 @@ export function WorkbookGrid({
                       c.index >= selection.column &&
                       c.index < selection.column + selection.columns
                     }
+                    data-freeze-col-edge={
+                      sheet.frozenColumns > 0 &&
+                      c.index === sheet.frozenColumns - 1
+                        ? "true"
+                        : undefined
+                    }
                     style={{
                       left: x(c.index, c.offset),
                       zIndex: c.index < sheet.frozenColumns ? 7 : 6,
@@ -603,6 +659,12 @@ export function WorkbookGrid({
                           r.index >= selection.row &&
                           r.index < selection.row + selection.rows
                         }
+                        data-freeze-row-edge={
+                          sheet.frozenRows > 0 &&
+                          r.index === sheet.frozenRows - 1
+                            ? "true"
+                            : undefined
+                        }
                         style={{
                           top: y(r.index, r.offset),
                           zIndex: r.index < sheet.frozenRows ? 7 : 6,
@@ -618,74 +680,144 @@ export function WorkbookGrid({
                         {grip("ROWS", r)}
                       </div>
                     )}
-                    {rows.get(index)?.map((c) => (
-                      <div
-                        key={c.column}
-                        id={prefix + addressName(c)}
-                        role="gridcell"
-                        aria-colindex={c.column + 2}
-                        aria-colspan={c.merge?.columns}
-                        aria-rowspan={c.merge?.rows}
-                        aria-selected={
-                          c.row >= selection.row &&
-                          c.row < selection.row + selection.rows &&
-                          c.column >= selection.column &&
-                          c.column < selection.column + selection.columns
-                        }
-                        data-origin={selected === c}
-                        aria-label={
-                          addressName(c) + " " + (c.cell?.display ?? "")
-                        }
-                        data-overflow={!!c.textWidth}
-                        data-fill-tone={fillTone(
-                          c.style?.background ?? undefined,
-                        )}
-                        data-preserved={c.cell?.preservedOnly}
-                        title={
-                          c.cell?.preservedOnly
-                            ? t["com.myoxus.workbook.preserved"]()
-                            : undefined
-                        }
-                        data-row={c.row}
-                        data-column={c.column}
-                        style={{ ...place(c), ...paint(c), ...rangeStyle(c) }}
-                      >
-                        {c.cell?.thumbnailWebp ? (
-                          <img
-                            src={
-                              "data:image/webp;base64," + c.cell.thumbnailWebp
-                            }
-                            alt={c.cell.display}
-                            draggable={false}
-                            style={{
-                              width: "100%",
-                              height: "100%",
-                              objectFit: "contain",
-                            }}
-                          />
-                        ) : c.textWidth ? (
-                          <span
-                            className={
-                              c.textOverflow === "left"
-                                ? "workbook-overflow workbook-overflow-left"
-                                : "workbook-overflow"
-                            }
-                            style={
-                              c.textOverflow === "left"
-                                ? {
-                                    width: `calc(100% + ${c.textWidth - c.width}px)`,
-                                    marginInlineStart: -(c.textWidth - c.width),
-                                  }
-                                : { width: c.textWidth }
-                            }
-                          >
-                            {c.cell?.display}
-                          </span>
-                        ) : (
-                          c.cell?.display
-                        )}
-                      </div>
-                    ))}
+                    {rows.get(index)?.map((c) => {
+                      const cf = c.cell?.conditional;
+                      const isFilterHeader = Boolean(
+                        autoFilter &&
+                        c.row === autoFilter.row &&
+                        c.column >= autoFilter.column &&
+                        c.column < autoFilter.column + autoFilter.columns,
+                      );
+                      const isColumnFiltered = Boolean(
+                        isFilterHeader &&
+                        autoFilter?.filteredColumns.includes(c.column),
+                      );
+                      const inPainterSource = Boolean(
+                        painterSource &&
+                        c.row >= painterSource.row &&
+                        c.row < painterSource.row + painterSource.rows &&
+                        c.column >= painterSource.column &&
+                        c.column < painterSource.column + painterSource.columns,
+                      );
+                      const hasDataBar = cf?.dataBarFraction != null;
+                      return (
+                        <div
+                          key={c.column}
+                          id={prefix + addressName(c)}
+                          role="gridcell"
+                          aria-colindex={c.column + 2}
+                          aria-colspan={c.merge?.columns}
+                          aria-rowspan={c.merge?.rows}
+                          aria-selected={
+                            c.row >= selection.row &&
+                            c.row < selection.row + selection.rows &&
+                            c.column >= selection.column &&
+                            c.column < selection.column + selection.columns
+                          }
+                          data-origin={selected === c}
+                          aria-label={
+                            addressName(c) + " " + (c.cell?.display ?? "")
+                          }
+                          data-overflow={!!c.textWidth}
+                          data-fill-tone={fillTone(
+                            cf?.background ?? c.style?.background ?? undefined,
+                          )}
+                          data-preserved={c.cell?.preservedOnly}
+                          data-filter-header={
+                            isFilterHeader ? "true" : undefined
+                          }
+                          data-painter-source={
+                            inPainterSource ? "true" : undefined
+                          }
+                          data-freeze-row-edge={
+                            sheet.frozenRows > 0 &&
+                            c.row === sheet.frozenRows - 1
+                              ? "true"
+                              : undefined
+                          }
+                          data-freeze-col-edge={
+                            sheet.frozenColumns > 0 &&
+                            c.column === sheet.frozenColumns - 1
+                              ? "true"
+                              : undefined
+                          }
+                          title={
+                            c.cell?.preservedOnly
+                              ? t["com.myoxus.workbook.preserved"]()
+                              : undefined
+                          }
+                          data-row={c.row}
+                          data-column={c.column}
+                          style={{
+                            ...place(c),
+                            ...paint(c),
+                            ...rangeStyle(c),
+                          }}
+                        >
+                          {hasDataBar && (
+                            <span
+                              className="workbook-data-bar"
+                              aria-hidden="true"
+                              style={{
+                                width: `${Math.max(0, Math.min(1, cf!.dataBarFraction!)) * 100}%`,
+                                backgroundColor:
+                                  cf!.dataBarColor ??
+                                  "var(--mantine-primary-color-filled)",
+                              }}
+                            />
+                          )}
+                          {!cf?.hideValue &&
+                            (c.cell?.thumbnailWebp ? (
+                              <img
+                                src={
+                                  "data:image/webp;base64," +
+                                  c.cell.thumbnailWebp
+                                }
+                                alt={c.cell.display}
+                                draggable={false}
+                                style={{
+                                  width: "100%",
+                                  height: "100%",
+                                  objectFit: "contain",
+                                }}
+                              />
+                            ) : c.textWidth ? (
+                              <span
+                                className={
+                                  c.textOverflow === "left"
+                                    ? "workbook-overflow workbook-overflow-left"
+                                    : "workbook-overflow"
+                                }
+                                style={
+                                  c.textOverflow === "left"
+                                    ? {
+                                        width: `calc(100% + ${c.textWidth - c.width}px)`,
+                                        marginInlineStart: -(
+                                          c.textWidth - c.width
+                                        ),
+                                      }
+                                    : { width: c.textWidth }
+                                }
+                              >
+                                {c.cell?.display}
+                              </span>
+                            ) : hasDataBar ? (
+                              <span className="workbook-cell-value">
+                                {c.cell?.display}
+                              </span>
+                            ) : (
+                              c.cell?.display
+                            ))}
+                          {isFilterHeader && edit.enabled && (
+                            <ColumnFilterButton
+                              session={session}
+                              column={c.column}
+                              active={isColumnFiltered}
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 );
               })}

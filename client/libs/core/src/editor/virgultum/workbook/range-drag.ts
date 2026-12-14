@@ -27,8 +27,11 @@ export function useRangeDrag(session: WorkbookSession) {
       if (drag.node.hasPointerCapture(drag.id))
         drag.node.releasePointerCapture(drag.id);
       if (drag.mode === "fill") edit.fill.end(commit);
+      else if (commit && drag.mode === "extend" && edit.formatPainter) {
+        edit.applyFormatPainter(session.selection);
+      }
     },
-    [edit],
+    [edit, session],
   );
   useLayoutEffect(() => {
     const cancel = () => end(false);

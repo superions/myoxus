@@ -4543,9 +4543,47 @@ export enum WorkbookAction {
   UNDO = "UNDO",
 }
 
+export type WorkbookAutoFilterInput =
+  | {
+      clearAll: Scalars["String"]["input"];
+      clearColumn?: never;
+      filterValues?: never;
+      toggle?: never;
+    }
+  | {
+      clearAll?: never;
+      clearColumn: WorkbookFilterColumnInput;
+      filterValues?: never;
+      toggle?: never;
+    }
+  | {
+      clearAll?: never;
+      clearColumn?: never;
+      filterValues: WorkbookFilterValuesInput;
+      toggle?: never;
+    }
+  | {
+      clearAll?: never;
+      clearColumn?: never;
+      filterValues?: never;
+      toggle: WorkbookRangeInput;
+    };
+
 export enum WorkbookAxis {
   COLUMNS = "COLUMNS",
   ROWS = "ROWS",
+}
+
+export enum WorkbookBorderPreset {
+  ALL = "ALL",
+  BOTTOM = "BOTTOM",
+  BOTTOM_DOUBLE = "BOTTOM_DOUBLE",
+  LEFT = "LEFT",
+  NONE = "NONE",
+  OUTSIDE = "OUTSIDE",
+  RIGHT = "RIGHT",
+  TOP = "TOP",
+  TOP_AND_BOTTOM_DOUBLE = "TOP_AND_BOTTOM_DOUBLE",
 }
 
 export enum WorkbookCalculation {
@@ -4605,6 +4643,47 @@ export type WorkbookCellInput =
       text: Scalars["String"]["input"];
     };
 
+export interface WorkbookCfColorScaleInput {
+  preset: WorkbookCfColorScalePreset;
+  target: WorkbookRangeInput;
+}
+
+export enum WorkbookCfColorScalePreset {
+  BLUE_WHITE_RED = "BLUE_WHITE_RED",
+  GREEN_YELLOW_RED = "GREEN_YELLOW_RED",
+  RED_YELLOW_GREEN = "RED_YELLOW_GREEN",
+}
+
+export interface WorkbookCfDataBarInput {
+  color: Scalars["String"]["input"];
+  target: WorkbookRangeInput;
+}
+
+export interface WorkbookCfHighlightInput {
+  op: WorkbookCfHighlightOp;
+  preset: WorkbookCfHighlightPreset;
+  target: WorkbookRangeInput;
+  valueA?: InputMaybe<Scalars["String"]["input"]>;
+  valueB?: InputMaybe<Scalars["String"]["input"]>;
+}
+
+export enum WorkbookCfHighlightOp {
+  BETWEEN = "BETWEEN",
+  CONTAINS_TEXT = "CONTAINS_TEXT",
+  DUPLICATE = "DUPLICATE",
+  EQUAL = "EQUAL",
+  GREATER = "GREATER",
+  LESS = "LESS",
+  NOT_EQUAL = "NOT_EQUAL",
+}
+
+export enum WorkbookCfHighlightPreset {
+  BLUE = "BLUE",
+  GREEN = "GREEN",
+  RED = "RED",
+  YELLOW = "YELLOW",
+}
+
 export enum WorkbookCommandAction {
   RECALCULATE = "RECALCULATE",
   REDO = "REDO",
@@ -4620,6 +4699,48 @@ export interface WorkbookCommandInput {
   locale?: InputMaybe<Scalars["String"]["input"]>;
   operationId: Scalars["String"]["input"];
   workspaceId: Scalars["String"]["input"];
+}
+
+export type WorkbookConditionalFormatInput =
+  | {
+      clearRange: WorkbookRangeInput;
+      clearSheet?: never;
+      colorScale?: never;
+      dataBar?: never;
+      highlight?: never;
+    }
+  | {
+      clearRange?: never;
+      clearSheet: Scalars["String"]["input"];
+      colorScale?: never;
+      dataBar?: never;
+      highlight?: never;
+    }
+  | {
+      clearRange?: never;
+      clearSheet?: never;
+      colorScale: WorkbookCfColorScaleInput;
+      dataBar?: never;
+      highlight?: never;
+    }
+  | {
+      clearRange?: never;
+      clearSheet?: never;
+      colorScale?: never;
+      dataBar: WorkbookCfDataBarInput;
+      highlight?: never;
+    }
+  | {
+      clearRange?: never;
+      clearSheet?: never;
+      colorScale?: never;
+      dataBar?: never;
+      highlight: WorkbookCfHighlightInput;
+    };
+
+export enum WorkbookDecimalStep {
+  DECREASE = "DECREASE",
+  INCREASE = "INCREASE",
 }
 
 export enum WorkbookDrawingKind {
@@ -4647,6 +4768,30 @@ export interface WorkbookFillInput {
   target: WorkbookRangeInput;
 }
 
+export interface WorkbookFilterColumnInput {
+  column: Scalars["Int"]["input"];
+  sheetId: Scalars["String"]["input"];
+}
+
+export interface WorkbookFilterValuesInput {
+  column: Scalars["Int"]["input"];
+  includeBlanks?: Scalars["Boolean"]["input"];
+  sheetId: Scalars["String"]["input"];
+  values: Array<Scalars["String"]["input"]>;
+}
+
+export interface WorkbookFindInput {
+  historyId?: InputMaybe<Scalars["String"]["input"]>;
+  limit?: InputMaybe<Scalars["Int"]["input"]>;
+  locale?: InputMaybe<Scalars["String"]["input"]>;
+  lookInFormulas?: Scalars["Boolean"]["input"];
+  matchCase?: Scalars["Boolean"]["input"];
+  query: Scalars["String"]["input"];
+  revisionId: Scalars["String"]["input"];
+  sheetId?: InputMaybe<Scalars["String"]["input"]>;
+  wholeCell?: Scalars["Boolean"]["input"];
+}
+
 export enum WorkbookFindingKind {
   CACHED = "CACHED",
   DRAWING = "DRAWING",
@@ -4658,6 +4803,12 @@ export enum WorkbookFindingKind {
 export interface WorkbookFormatInput {
   change: WorkbookStyleChange;
   target: WorkbookRangeInput;
+}
+
+export interface WorkbookFreezeInput {
+  columns: Scalars["Int"]["input"];
+  rows: Scalars["Int"]["input"];
+  sheetId: Scalars["String"]["input"];
 }
 
 export enum WorkbookHorizontal {
@@ -4678,12 +4829,24 @@ export interface WorkbookLinesInput {
   sheetId: Scalars["String"]["input"];
 }
 
+export interface WorkbookMergeInput {
+  mode: WorkbookMergeMode;
+  target: WorkbookRangeInput;
+}
+
+export enum WorkbookMergeMode {
+  MERGE = "MERGE",
+  MERGE_CENTER = "MERGE_CENTER",
+  UNMERGE = "UNMERGE",
+}
+
 export interface WorkbookMoveSheetInput {
   sheetId: Scalars["String"]["input"];
   to: Scalars["String"]["input"];
 }
 
 export enum WorkbookNumberPreset {
+  COMMA = "COMMA",
   DATE = "DATE",
   DOLLAR = "DOLLAR",
   EURO = "EURO",
@@ -4696,84 +4859,264 @@ export enum WorkbookNumberPreset {
 export type WorkbookOperationInput =
   | {
       action: WorkbookCommandAction;
+      autoFilter?: never;
       clear?: never;
+      conditionalFormat?: never;
       fill?: never;
       format?: never;
+      freeze?: never;
+      merge?: never;
+      paintFormat?: never;
       paste?: never;
+      replace?: never;
       resize?: never;
       set?: never;
+      sort?: never;
       structure?: never;
     }
   | {
       action?: never;
+      autoFilter: WorkbookAutoFilterInput;
+      clear?: never;
+      conditionalFormat?: never;
+      fill?: never;
+      format?: never;
+      freeze?: never;
+      merge?: never;
+      paintFormat?: never;
+      paste?: never;
+      replace?: never;
+      resize?: never;
+      set?: never;
+      sort?: never;
+      structure?: never;
+    }
+  | {
+      action?: never;
+      autoFilter?: never;
       clear: WorkbookRangeInput;
+      conditionalFormat?: never;
       fill?: never;
       format?: never;
+      freeze?: never;
+      merge?: never;
+      paintFormat?: never;
       paste?: never;
+      replace?: never;
       resize?: never;
       set?: never;
+      sort?: never;
       structure?: never;
     }
   | {
       action?: never;
+      autoFilter?: never;
       clear?: never;
+      conditionalFormat: WorkbookConditionalFormatInput;
+      fill?: never;
+      format?: never;
+      freeze?: never;
+      merge?: never;
+      paintFormat?: never;
+      paste?: never;
+      replace?: never;
+      resize?: never;
+      set?: never;
+      sort?: never;
+      structure?: never;
+    }
+  | {
+      action?: never;
+      autoFilter?: never;
+      clear?: never;
+      conditionalFormat?: never;
       fill: WorkbookFillInput;
       format?: never;
+      freeze?: never;
+      merge?: never;
+      paintFormat?: never;
       paste?: never;
+      replace?: never;
       resize?: never;
       set?: never;
+      sort?: never;
       structure?: never;
     }
   | {
       action?: never;
+      autoFilter?: never;
       clear?: never;
+      conditionalFormat?: never;
       fill?: never;
       format: WorkbookFormatInput;
+      freeze?: never;
+      merge?: never;
+      paintFormat?: never;
       paste?: never;
+      replace?: never;
       resize?: never;
       set?: never;
+      sort?: never;
       structure?: never;
     }
   | {
       action?: never;
+      autoFilter?: never;
       clear?: never;
+      conditionalFormat?: never;
       fill?: never;
       format?: never;
+      freeze: WorkbookFreezeInput;
+      merge?: never;
+      paintFormat?: never;
+      paste?: never;
+      replace?: never;
+      resize?: never;
+      set?: never;
+      sort?: never;
+      structure?: never;
+    }
+  | {
+      action?: never;
+      autoFilter?: never;
+      clear?: never;
+      conditionalFormat?: never;
+      fill?: never;
+      format?: never;
+      freeze?: never;
+      merge: WorkbookMergeInput;
+      paintFormat?: never;
+      paste?: never;
+      replace?: never;
+      resize?: never;
+      set?: never;
+      sort?: never;
+      structure?: never;
+    }
+  | {
+      action?: never;
+      autoFilter?: never;
+      clear?: never;
+      conditionalFormat?: never;
+      fill?: never;
+      format?: never;
+      freeze?: never;
+      merge?: never;
+      paintFormat: WorkbookPaintFormatInput;
+      paste?: never;
+      replace?: never;
+      resize?: never;
+      set?: never;
+      sort?: never;
+      structure?: never;
+    }
+  | {
+      action?: never;
+      autoFilter?: never;
+      clear?: never;
+      conditionalFormat?: never;
+      fill?: never;
+      format?: never;
+      freeze?: never;
+      merge?: never;
+      paintFormat?: never;
       paste: WorkbookPasteInput;
+      replace?: never;
       resize?: never;
       set?: never;
+      sort?: never;
       structure?: never;
     }
   | {
       action?: never;
+      autoFilter?: never;
       clear?: never;
+      conditionalFormat?: never;
       fill?: never;
       format?: never;
+      freeze?: never;
+      merge?: never;
+      paintFormat?: never;
       paste?: never;
+      replace: WorkbookReplaceInput;
+      resize?: never;
+      set?: never;
+      sort?: never;
+      structure?: never;
+    }
+  | {
+      action?: never;
+      autoFilter?: never;
+      clear?: never;
+      conditionalFormat?: never;
+      fill?: never;
+      format?: never;
+      freeze?: never;
+      merge?: never;
+      paintFormat?: never;
+      paste?: never;
+      replace?: never;
       resize: WorkbookResizeInput;
       set?: never;
+      sort?: never;
       structure?: never;
     }
   | {
       action?: never;
+      autoFilter?: never;
       clear?: never;
+      conditionalFormat?: never;
       fill?: never;
       format?: never;
+      freeze?: never;
+      merge?: never;
+      paintFormat?: never;
       paste?: never;
+      replace?: never;
       resize?: never;
       set: WorkbookSetInput;
+      sort?: never;
       structure?: never;
     }
   | {
       action?: never;
+      autoFilter?: never;
       clear?: never;
+      conditionalFormat?: never;
       fill?: never;
       format?: never;
+      freeze?: never;
+      merge?: never;
+      paintFormat?: never;
       paste?: never;
+      replace?: never;
       resize?: never;
       set?: never;
+      sort: WorkbookSortInput;
+      structure?: never;
+    }
+  | {
+      action?: never;
+      autoFilter?: never;
+      clear?: never;
+      conditionalFormat?: never;
+      fill?: never;
+      format?: never;
+      freeze?: never;
+      merge?: never;
+      paintFormat?: never;
+      paste?: never;
+      replace?: never;
+      resize?: never;
+      set?: never;
+      sort?: never;
       structure: WorkbookStructureInput;
     };
+
+export interface WorkbookPaintFormatInput {
+  source: WorkbookRangeInput;
+  target: WorkbookRangeInput;
+}
 
 export interface WorkbookPasteInput {
   cells: Array<WorkbookCellInput>;
@@ -4804,6 +5147,16 @@ export interface WorkbookRangeInput {
   sheetId: Scalars["String"]["input"];
 }
 
+export interface WorkbookReplaceInput {
+  find: Scalars["String"]["input"];
+  matchCase?: Scalars["Boolean"]["input"];
+  replace: Scalars["String"]["input"];
+  replaceAll?: Scalars["Boolean"]["input"];
+  sheetId?: InputMaybe<Scalars["String"]["input"]>;
+  target?: InputMaybe<WorkbookRangeInput>;
+  wholeCell?: Scalars["Boolean"]["input"];
+}
+
 export interface WorkbookResizeInput {
   at: Scalars["Int"]["input"];
   axis: WorkbookAxis;
@@ -4828,6 +5181,19 @@ export interface WorkbookSetInput {
 export interface WorkbookSheetNameInput {
   name: Scalars["String"]["input"];
   sheetId: Scalars["String"]["input"];
+}
+
+export interface WorkbookSortInput {
+  autoExpand?: Scalars["Boolean"]["input"];
+  hasHeader?: InputMaybe<Scalars["Boolean"]["input"]>;
+  keys: Array<WorkbookSortKeyInput>;
+  matchCase?: Scalars["Boolean"]["input"];
+  target: WorkbookRangeInput;
+}
+
+export interface WorkbookSortKeyInput {
+  column: Scalars["Int"]["input"];
+  descending?: Scalars["Boolean"]["input"];
 }
 
 export type WorkbookStructureChange =
@@ -4887,39 +5253,228 @@ export interface WorkbookStructureInput {
 
 export type WorkbookStyleChange =
   | {
-      bold: Scalars["Boolean"]["input"];
+      background: Scalars["String"]["input"];
+      bold?: never;
+      border?: never;
+      decimals?: never;
+      fontFamily?: never;
+      fontSize?: never;
+      foreground?: never;
       horizontal?: never;
       italic?: never;
       number?: never;
+      strike?: never;
       underline?: never;
+      vertical?: never;
+      wrap?: never;
     }
   | {
+      background?: never;
+      bold: Scalars["Boolean"]["input"];
+      border?: never;
+      decimals?: never;
+      fontFamily?: never;
+      fontSize?: never;
+      foreground?: never;
+      horizontal?: never;
+      italic?: never;
+      number?: never;
+      strike?: never;
+      underline?: never;
+      vertical?: never;
+      wrap?: never;
+    }
+  | {
+      background?: never;
       bold?: never;
+      border: WorkbookBorderPreset;
+      decimals?: never;
+      fontFamily?: never;
+      fontSize?: never;
+      foreground?: never;
+      horizontal?: never;
+      italic?: never;
+      number?: never;
+      strike?: never;
+      underline?: never;
+      vertical?: never;
+      wrap?: never;
+    }
+  | {
+      background?: never;
+      bold?: never;
+      border?: never;
+      decimals: WorkbookDecimalStep;
+      fontFamily?: never;
+      fontSize?: never;
+      foreground?: never;
+      horizontal?: never;
+      italic?: never;
+      number?: never;
+      strike?: never;
+      underline?: never;
+      vertical?: never;
+      wrap?: never;
+    }
+  | {
+      background?: never;
+      bold?: never;
+      border?: never;
+      decimals?: never;
+      fontFamily: Scalars["String"]["input"];
+      fontSize?: never;
+      foreground?: never;
+      horizontal?: never;
+      italic?: never;
+      number?: never;
+      strike?: never;
+      underline?: never;
+      vertical?: never;
+      wrap?: never;
+    }
+  | {
+      background?: never;
+      bold?: never;
+      border?: never;
+      decimals?: never;
+      fontFamily?: never;
+      fontSize: Scalars["Int"]["input"];
+      foreground?: never;
+      horizontal?: never;
+      italic?: never;
+      number?: never;
+      strike?: never;
+      underline?: never;
+      vertical?: never;
+      wrap?: never;
+    }
+  | {
+      background?: never;
+      bold?: never;
+      border?: never;
+      decimals?: never;
+      fontFamily?: never;
+      fontSize?: never;
+      foreground: Scalars["String"]["input"];
+      horizontal?: never;
+      italic?: never;
+      number?: never;
+      strike?: never;
+      underline?: never;
+      vertical?: never;
+      wrap?: never;
+    }
+  | {
+      background?: never;
+      bold?: never;
+      border?: never;
+      decimals?: never;
+      fontFamily?: never;
+      fontSize?: never;
+      foreground?: never;
       horizontal: WorkbookHorizontal;
       italic?: never;
       number?: never;
+      strike?: never;
       underline?: never;
+      vertical?: never;
+      wrap?: never;
     }
   | {
+      background?: never;
       bold?: never;
+      border?: never;
+      decimals?: never;
+      fontFamily?: never;
+      fontSize?: never;
+      foreground?: never;
       horizontal?: never;
       italic: Scalars["Boolean"]["input"];
       number?: never;
+      strike?: never;
       underline?: never;
+      vertical?: never;
+      wrap?: never;
     }
   | {
+      background?: never;
       bold?: never;
+      border?: never;
+      decimals?: never;
+      fontFamily?: never;
+      fontSize?: never;
+      foreground?: never;
       horizontal?: never;
       italic?: never;
       number: WorkbookNumberPreset;
+      strike?: never;
       underline?: never;
+      vertical?: never;
+      wrap?: never;
     }
   | {
+      background?: never;
       bold?: never;
+      border?: never;
+      decimals?: never;
+      fontFamily?: never;
+      fontSize?: never;
+      foreground?: never;
       horizontal?: never;
       italic?: never;
       number?: never;
+      strike: Scalars["Boolean"]["input"];
+      underline?: never;
+      vertical?: never;
+      wrap?: never;
+    }
+  | {
+      background?: never;
+      bold?: never;
+      border?: never;
+      decimals?: never;
+      fontFamily?: never;
+      fontSize?: never;
+      foreground?: never;
+      horizontal?: never;
+      italic?: never;
+      number?: never;
+      strike?: never;
       underline: Scalars["Boolean"]["input"];
+      vertical?: never;
+      wrap?: never;
+    }
+  | {
+      background?: never;
+      bold?: never;
+      border?: never;
+      decimals?: never;
+      fontFamily?: never;
+      fontSize?: never;
+      foreground?: never;
+      horizontal?: never;
+      italic?: never;
+      number?: never;
+      strike?: never;
+      underline?: never;
+      vertical: WorkbookVertical;
+      wrap?: never;
+    }
+  | {
+      background?: never;
+      bold?: never;
+      border?: never;
+      decimals?: never;
+      fontFamily?: never;
+      fontSize?: never;
+      foreground?: never;
+      horizontal?: never;
+      italic?: never;
+      number?: never;
+      strike?: never;
+      underline?: never;
+      vertical?: never;
+      wrap: Scalars["Boolean"]["input"];
     };
 
 export enum WorkbookValueKind {

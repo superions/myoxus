@@ -98,7 +98,9 @@ fn guard(book: &Workbook, sh: &Sheet, xml: &Worksheet, target: RangeRef, dynamic
     return Err(denied(target.start, Block::Protected));
   }
   for area in &sh.merges {
-    if let Some(hit) = area.intersection(&target) {
+    if let Some(hit) = area.intersection(&target)
+      && !(target.is_single() && target.start == area.start)
+    {
       return Err(denied(hit.start, Block::Merged));
     }
   }
@@ -153,6 +155,14 @@ fn guard(book: &Workbook, sh: &Sheet, xml: &Worksheet, target: RangeRef, dynamic
     }
   }
   Ok(())
+}
+
+pub(super) fn check_payload_public(
+  node: &El,
+  dynamic: Option<u32>,
+  cache_only: bool,
+) -> std::result::Result<(), Block> {
+  check_payload(node, dynamic, cache_only)
 }
 
 fn check_payload(node: &El, dynamic: Option<u32>, cache_only: bool) -> std::result::Result<(), Block> {

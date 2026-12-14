@@ -9435,6 +9435,52 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.backButton"](): string;
   /** Your local data is stored in the browser and may be lost. Don't risk it - enable cloud now! */
   ["com.myoxus.banner.local-warning"](): string;
+  /** Add column */
+  ["com.myoxus.calc-table.add-column"](): string;
+  /** Add row */
+  ["com.myoxus.calc-table.add-row"](): string;
+  /** Change range */
+  ["com.myoxus.calc-table.change-range"](): string;
+  /** Choose spreadsheet */
+  ["com.myoxus.calc-table.choose"](): string;
+  /** The spreadsheet was created, but it could not be inserted on this page. */
+  ["com.myoxus.calc-table.created-failed"](): string;
+  /** Create a live calculation table or embed a spreadsheet range on this page. */
+  ["com.myoxus.calc-table.description"](): string;
+  /** Drag to select cells */
+  ["com.myoxus.calc-table.drag"](): string;
+  /** No spreadsheets available */
+  ["com.myoxus.calc-table.empty"](): string;
+  /** Could not link this range. Check access and select the range again. */
+  ["com.myoxus.calc-table.failed"](): string;
+  /** Insert calculation table */
+  ["com.myoxus.calc-table.insert"](): string;
+  /** New calculation */
+  ["com.myoxus.calc-table.new"](): string;
+  /** Open spreadsheet */
+  ["com.myoxus.calc-table.open"](): string;
+  /** Readers need access to the spreadsheet to see the cells. */
+  ["com.myoxus.calc-table.permissions"](): string;
+  /** Hide values on public page */
+  ["com.myoxus.calc-table.public-values-exclude"](): string;
+  /** Include frozen values in public page */
+  ["com.myoxus.calc-table.public-values-include"](): string;
+  /** Range */
+  ["com.myoxus.calc-table.range"](): string;
+  /** Remove last column */
+  ["com.myoxus.calc-table.remove-column"](): string;
+  /** Remove last row */
+  ["com.myoxus.calc-table.remove-row"](): string;
+  /** Resize calculation table */
+  ["com.myoxus.calc-table.resize"](): string;
+  /** Resume with spreadsheet */
+  ["com.myoxus.calc-table.resume"](): string;
+  /** Sheet */
+  ["com.myoxus.calc-table.sheet"](): string;
+  /** Calculation table */
+  ["com.myoxus.calc-table.title"](): string;
+  /** Workspace root */
+  ["com.myoxus.calc-table.workspace-root"](): string;
   /** Security check expired — please retry. */
   ["com.myoxus.captcha.expired"](): string;
   /** Security check failed — please retry. */
@@ -17135,10 +17181,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.export.section.diagrams"](): string;
   /** Web & Text */
   ["com.myoxus.export.section.web-text"](): string;
-  /** Please open the download folder to check. */
-  ["com.myoxus.export.success.message"](): string;
-  /** Exported successfully */
-  ["com.myoxus.export.success.title"](): string;
   /** A document is no longer available. Refresh your selection. */
   ["com.myoxus.export.selection.access"](): string;
   /** A PDF image is missing. Check the images on the selected pages or choose a different format. */
@@ -17175,6 +17217,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.export.selection.title"](options: { readonly ["count"]: string; }): string;
   /** See conversion-warnings.json inside the ZIP for content conversion limitations. */
   ["com.myoxus.export.selection.warnings"](): string;
+  /** Please open the download folder to check. */
+  ["com.myoxus.export.success.message"](): string;
+  /** Exported successfully */
+  ["com.myoxus.export.success.title"](): string;
   /** The workspace server could not deliver the Word file. Check your connection and retry. */
   ["com.myoxus.export.word.connection"](): string;
   /** The server could not prepare a readable Word file. Retry or ask an administrator to check the server. */
@@ -17427,6 +17473,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.history.automation.summary-hours"](options: { readonly ["state"]: string; readonly ["interval"]: string; }): string;
   /** Back to doc */
   ["com.myoxus.history.back-to-page"](): string;
+  /** History shows the captured spreadsheet values for this version. Restoring this page restores the live spreadsheet link and leaves the spreadsheet unchanged. */
+  ["com.myoxus.history.calc-table-notice"](): string;
   /** Added */
   ["com.myoxus.history.comparison.added"](): string;
   /** Some removed blocks have no unambiguous surviving position; their text is shown separately. */
@@ -17489,8 +17537,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.history.mode.preview"](): string;
   /** Open snapshot */
   ["com.myoxus.history.open-snapshot"](): string;
-  /** History shows the captured spreadsheet values for this version. Restoring this page restores the live spreadsheet link and leaves the spreadsheet unchanged. */
-  ["com.myoxus.history.calc-table-notice"](): string;
   /** Restore current version */
   ["com.myoxus.history.restore-current-version"](): string;
   /** This saved state is unavailable because its original field values were not captured. */
@@ -17577,6 +17623,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.import.docx"](): string;
   /** Import your .docx file. */
   ["com.myoxus.import.docx.tooltip"](): string;
+  /** Drop a file here or choose a format. */
+  ["com.myoxus.import.drop"](): string;
   /** HTML */
   ["com.myoxus.import.html-files"](): string;
   /** This is an experimental feature that is not perfect and may cause your data to be missing after import. */
@@ -17663,8 +17711,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.import.xlsx"](): string;
   /** Saved result */
   ["com.myoxus.import.xlsx.cached"](): string;
-  /** Drop a file here or choose a format. */
-  ["com.myoxus.import.drop"](): string;
   /** Choose a valid, unencrypted XLSX spreadsheet without macros. */
   ["com.myoxus.import.xlsx.format"](): string;
   /** Object position */
@@ -17975,8 +18021,22 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.bindings.tombstoned"](): string;
   /** Conflict resolved */
   ["com.myoxus.integration.git-sync.conflict-resolved"](): string;
+  /** Both modified */
+  ["com.myoxus.integration.git-sync.conflict-type.both-modified"](): string;
+  /** Deleted in Myoxus, modified in Git */
+  ["com.myoxus.integration.git-sync.conflict-type.delete-vs-modify"](): string;
+  /** Modified in Myoxus, deleted in Git */
+  ["com.myoxus.integration.git-sync.conflict-type.modify-vs-delete"](): string;
+  /** Renamed on one side, modified on the other */
+  ["com.myoxus.integration.git-sync.conflict-type.rename-vs-modify"](): string;
+  /** Renamed on both sides */
+  ["com.myoxus.integration.git-sync.conflict-type.rename-vs-rename"](): string;
   /** Baseline path */
   ["com.myoxus.integration.git-sync.conflict.baseline-path"](): string;
+  /** Copy Git into merge */
+  ["com.myoxus.integration.git-sync.conflict.copy-git-to-merge"](): string;
+  /** Copy Myoxus into merge */
+  ["com.myoxus.integration.git-sync.conflict.copy-myoxus-to-merge"](): string;
   /** Document conflicts */
   ["com.myoxus.integration.git-sync.conflict.doc-conflicts-title"](): string;
   /** Git {{git}} · Myoxus {{myoxus}} */
@@ -17987,6 +18047,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.conflict.git-content"](): string;
   /** Git path */
   ["com.myoxus.integration.git-sync.conflict.git-path"](): string;
+  /** Hide full content */
+  ["com.myoxus.integration.git-sync.conflict.hide-full-content"](): string;
   /** Manual merge content */
   ["com.myoxus.integration.git-sync.conflict.manual-merge-label"](): string;
   /** Paste the merged Markdown content before resolving manually. */
@@ -17999,22 +18061,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.conflict.myoxus-path"](): string;
   /** Apply manual merge */
   ["com.myoxus.integration.git-sync.conflict.resolve.manual-merge"](): string;
-  /** Both modified */
-  ["com.myoxus.integration.git-sync.conflict-type.both-modified"](): string;
-  /** Deleted in Myoxus, modified in Git */
-  ["com.myoxus.integration.git-sync.conflict-type.delete-vs-modify"](): string;
-  /** Modified in Myoxus, deleted in Git */
-  ["com.myoxus.integration.git-sync.conflict-type.modify-vs-delete"](): string;
-  /** Renamed on one side, modified on the other */
-  ["com.myoxus.integration.git-sync.conflict-type.rename-vs-modify"](): string;
-  /** Renamed on both sides */
-  ["com.myoxus.integration.git-sync.conflict-type.rename-vs-rename"](): string;
-  /** Copy Git into merge */
-  ["com.myoxus.integration.git-sync.conflict.copy-git-to-merge"](): string;
-  /** Copy Myoxus into merge */
-  ["com.myoxus.integration.git-sync.conflict.copy-myoxus-to-merge"](): string;
-  /** Hide full content */
-  ["com.myoxus.integration.git-sync.conflict.hide-full-content"](): string;
   /** Show full content */
   ["com.myoxus.integration.git-sync.conflict.show-full-content"](): string;
   /** conflicts */
@@ -18029,8 +18075,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.credential-inherited"](): string;
   /** Cron schedules are managed in the Admin console. Manual sync remains available here. */
   ["com.myoxus.integration.git-sync.cron-admin-managed"](): string;
-  /** Delete Profile */
-  ["com.myoxus.integration.git-sync.delete-profile"](): string;
   /** Stored credentials */
   ["com.myoxus.integration.git-sync.delete-confirm.credentials"](): string;
   /** Deleting this profile stops synchronization and permanently removes its Git Sync metadata. Workspace documents remain unchanged. */
@@ -18045,6 +18089,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.delete-confirm.runs"](): string;
   /** Delete Git Sync profile? */
   ["com.myoxus.integration.git-sync.delete-confirm.title"](): string;
+  /** Delete Profile */
+  ["com.myoxus.integration.git-sync.delete-profile"](): string;
   /** Synchronize workspace documents with a Git repository as Markdown files */
   ["com.myoxus.integration.git-sync.desc"](): string;
   /** Ambiguous folder */
@@ -18161,10 +18207,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.resolve.keep-git"](): string;
   /** Keep Myoxus */
   ["com.myoxus.integration.git-sync.resolve.keep-myoxus"](): string;
-  /** {{denied}} denied · {{warned}} warned */
-  ["com.myoxus.integration.git-sync.run.file-policy-counts"](options: { readonly ["denied"]: string; readonly ["warned"]: string; }): string;
-  /** Files: +{{pulled}} pulled, {{pushed}} pushed, -{{deleted}} deleted · Folders: {{folders}} */
-  ["com.myoxus.integration.git-sync.run.file-summary"](options: { readonly ["pulled"]: string; readonly ["pushed"]: string; readonly ["deleted"]: string; readonly ["folders"]: string; }): string;
   /** Cancelled */
   ["com.myoxus.integration.git-sync.run-status.cancelled"](): string;
   /** Completed */
@@ -18175,6 +18217,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.run-status.pending"](): string;
   /** Running */
   ["com.myoxus.integration.git-sync.run-status.running"](): string;
+  /** {{denied}} denied · {{warned}} warned */
+  ["com.myoxus.integration.git-sync.run.file-policy-counts"](options: { readonly ["denied"]: string; readonly ["warned"]: string; }): string;
+  /** Files: +{{pulled}} pulled, {{pushed}} pushed, -{{deleted}} deleted · Folders: {{folders}} */
+  ["com.myoxus.integration.git-sync.run.file-summary"](options: { readonly ["pulled"]: string; readonly ["pushed"]: string; readonly ["deleted"]: string; readonly ["folders"]: string; }): string;
   /** Scheduled for {{date}} */
   ["com.myoxus.integration.git-sync.scheduled-for"](options: { readonly ["date"]: string; }): string;
   /** Document Bindings */
@@ -22621,204 +22667,148 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbench.tab.page-menu-open"](): string;
   /** Remove {{tool}} */
   ["com.myoxus.workbench.tool.remove"](options: { readonly ["tool"]: string; }): string;
-  /** New spreadsheet */
-  ["com.myoxus.workbook.new"](): string;
-  /** Start with an empty spreadsheet */
-  ["com.myoxus.workbook.new-description"](): string;
-  /** Could not open the new spreadsheet. Try again. */
-  ["com.myoxus.workbook.create-error"](): string;
-  /** Redo */
-  ["com.myoxus.workbook.redo"](): string;
-  /** Clear contents */
-  ["com.myoxus.workbook.clear"](): string;
-  /** Cell formatting */
-  ["com.myoxus.workbook.format"](): string;
-  /** Select a cell range of up to 16,384 cells. */
-  ["com.myoxus.workbook.format-range"](): string;
-  /** Number format */
-  ["com.myoxus.workbook.number-format"](): string;
-  /** Number */
-  ["com.myoxus.workbook.number"](): string;
-  /** General */
-  ["com.myoxus.workbook.general"](): string;
-  /** Percentage */
-  ["com.myoxus.workbook.percentage"](): string;
-  /** Currency */
-  ["com.myoxus.workbook.currency"](): string;
-  /** Custom */
-  ["com.myoxus.workbook.custom"](): string;
-  /** Mixed */
-  ["com.myoxus.workbook.mixed"](): string;
-  /** Alignment */
-  ["com.myoxus.workbook.alignment"](): string;
-  /** Automatic alignment */
-  ["com.myoxus.workbook.auto-align"](): string;
-  /** More actions */
-  ["com.myoxus.workbook.more"](): string;
-  /** Sum */
-  ["com.myoxus.workbook.sum"](): string;
-  /** Select numbers in one column and leave the cell directly below empty. */
-  ["com.myoxus.workbook.sum-unavailable"](): string;
-  /** Formula help is unavailable. You can still type the formula. */
-  ["com.myoxus.workbook.assist-error"](): string;
-  /** Drag across cells to insert a reference. */
-  ["com.myoxus.workbook.pick"](): string;
-  /** Paste as values */
-  ["com.myoxus.workbook.paste-values"](): string;
-  /** Copied */
-  ["com.myoxus.workbook.copied"](): string;
-  /** Select a matching rectangle or a single starting cell. Maximum 16,384 cells. */
-  ["com.myoxus.workbook.clipboard-shape"](): string;
-  /** Clipboard unavailable. Check the contents and browser permission. */
-  ["com.myoxus.workbook.clipboard-error"](): string;
-  /** Formulas cannot be transferred here. Use Paste as values. */
-  ["com.myoxus.workbook.clipboard-values-only"](): string;
-  /** At least one cell has no available value. */
-  ["com.myoxus.workbook.clipboard-missing"](): string;
-  /** Drag to fill. Press Esc to cancel. */
-  ["com.myoxus.workbook.fill"](): string;
-  /** Your input */
-  ["com.myoxus.workbook.draft"](): string;
-  /** Select the destination cell again in the current sheet. */
-  ["com.myoxus.workbook.reselect"](): string;
-  /** Reapply */
-  ["com.myoxus.workbook.reapply"](): string;
-  /** Discard */
-  ["com.myoxus.workbook.discard"](): string;
-  /** Recalculate */
-  ["com.myoxus.workbook.recalculate"](): string;
-  /** Calculation and results */
-  ["com.myoxus.workbook.results"](): string;
-  /** Last saved value */
-  ["com.myoxus.workbook.last-saved"](): string;
-  /** Saved */
-  ["com.myoxus.workbook.committed"](): string;
-  /** No edit access */
-  ["com.myoxus.workbook.no-edit"](): string;
-  /** Save and download */
-  ["com.myoxus.workbook.save-download"](): string;
-  /** Offline. Displayed values may be out of date. Your input stays here. */
-  ["com.myoxus.workbook.stale"](): string;
-  /** Offline */
-  ["com.myoxus.workbook.offline"](): string;
-  /** Editing */
-  ["com.myoxus.workbook.editing"](): string;
-  /** Saving… */
-  ["com.myoxus.workbook.saving"](): string;
-  /** Calculation table */
-  ["com.myoxus.calc-table.title"](): string;
-  /** Choose spreadsheet */
-  ["com.myoxus.calc-table.choose"](): string;
-  /** Open spreadsheet */
-  ["com.myoxus.calc-table.open"](): string;
-  /** Create a live calculation table or embed a spreadsheet range on this page. */
-  ["com.myoxus.calc-table.description"](): string;
-  /** Insert calculation table */
-  ["com.myoxus.calc-table.insert"](): string;
-  /** Sheet */
-  ["com.myoxus.calc-table.sheet"](): string;
-  /** Range */
-  ["com.myoxus.calc-table.range"](): string;
-  /** Drag to select cells */
-  ["com.myoxus.calc-table.drag"](): string;
-  /** No spreadsheets available */
-  ["com.myoxus.calc-table.empty"](): string;
-  /** Readers need access to the spreadsheet to see the cells. */
-  ["com.myoxus.calc-table.permissions"](): string;
-  /** Could not link this range. Check access and select the range again. */
-  ["com.myoxus.calc-table.failed"](): string;
-  /** New calculation */
-  ["com.myoxus.calc-table.new"](): string;
-  /** Change range */
-  ["com.myoxus.calc-table.change-range"](): string;
-  /** Hide values on public page */
-  ["com.myoxus.calc-table.public-values-exclude"](): string;
-  /** Include frozen values in public page */
-  ["com.myoxus.calc-table.public-values-include"](): string;
-  /** Resize calculation table */
-  ["com.myoxus.calc-table.resize"](): string;
-  /** Resume with spreadsheet */
-  ["com.myoxus.calc-table.resume"](): string;
-  /** The spreadsheet was created, but it could not be inserted on this page. */
-  ["com.myoxus.calc-table.created-failed"](): string;
-  /** Workspace root */
-  ["com.myoxus.calc-table.workspace-root"](): string;
   /** Add sheet */
   ["com.myoxus.workbook.add-sheet"](): string;
-  /** Rename sheet */
-  ["com.myoxus.workbook.rename-sheet"](): string;
-  /** Delete sheet */
-  ["com.myoxus.workbook.delete-sheet"](): string;
-  /** Sheet name */
-  ["com.myoxus.workbook.sheet-name"](): string;
-  /** Sheet actions */
-  ["com.myoxus.workbook.sheet-menu"](): string;
-  /** Move left */
-  ["com.myoxus.workbook.move-left"](): string;
-  /** Move right */
-  ["com.myoxus.workbook.move-right"](): string;
-  /** Drag a tab or press Alt + Shift + ← / → to move it. */
-  ["com.myoxus.workbook.reorder"](): string;
-  /** Insert rows above */
-  ["com.myoxus.workbook.insert-rows"](): string;
-  /** Insert columns to the left */
-  ["com.myoxus.workbook.insert-columns"](): string;
-  /** Delete rows */
-  ["com.myoxus.workbook.delete-rows"](): string;
-  /** Delete columns */
-  ["com.myoxus.workbook.delete-columns"](): string;
-  /** Drag to change row height */
-  ["com.myoxus.workbook.resize-row"](): string;
-  /** Drag to change column width */
-  ["com.myoxus.workbook.resize-column"](): string;
-  /** This structure is protected. */
-  ["com.myoxus.workbook.protected"](): string;
-  /** Keep at least one visible sheet. */
-  ["com.myoxus.workbook.last-sheet"](): string;
-  /** Review before deleting */
-  ["com.myoxus.workbook.confirm-structure"](): string;
-  /** Affected sheets */
-  ["com.myoxus.workbook.affected-sheets"](): string;
-  /** Cells to delete */
-  ["com.myoxus.workbook.affected-cells"](): string;
-  /** Affected results */
-  ["com.myoxus.workbook.affected-results"](): string;
-  /** Changed formulas */
-  ["com.myoxus.workbook.affected-formulas"](): string;
-  /** Changed names */
-  ["com.myoxus.workbook.affected-names"](): string;
-  /** Unavailable linked ranges */
-  ["com.myoxus.workbook.affected-anchors"](): string;
-  /** References, up to 32 shown */
-  ["com.myoxus.workbook.affected-refs"](): string;
-  /** New #REF! errors */
-  ["com.myoxus.workbook.broken-refs"](): string;
-  /** Check the sheet name or range. Use a unique name of up to 31 characters. */
-  ["com.myoxus.workbook.invalid-sheet"](): string;
-  /** The spreadsheet cannot be changed safely here. No changes were saved. */
-  ["com.myoxus.workbook.unsafe-structure"](): string;
-  /** Check the input and formula syntax. */
-  ["com.myoxus.workbook.invalid"](): string;
-  /** This selection cannot be changed safely. No cells were changed. */
-  ["com.myoxus.workbook.blocked"](): string;
-  /** The spreadsheet changed. Reload to compare your input with the latest version. */
-  ["com.myoxus.workbook.conflict"](): string;
-  /** Save not confirmed. Retry to check the result. */
-  ["com.myoxus.workbook.uncertain"](): string;
-  /** Some results will be unavailable until Excel recalculates them. Save anyway? */
-  ["com.myoxus.workbook.confirm-excel"](): string;
-  /** Confirm or cancel the current edit first. */
-  ["com.myoxus.workbook.finish"](): string;
   /** Cell address */
   ["com.myoxus.workbook.address"](): string;
   /** Enter a visible cell address, for example B12. */
   ["com.myoxus.workbook.address-invalid"](): string;
+  /** Unavailable linked ranges */
+  ["com.myoxus.workbook.affected-anchors"](): string;
+  /** Cells to delete */
+  ["com.myoxus.workbook.affected-cells"](): string;
+  /** Changed formulas */
+  ["com.myoxus.workbook.affected-formulas"](): string;
+  /** Changed names */
+  ["com.myoxus.workbook.affected-names"](): string;
+  /** References, up to 32 shown */
+  ["com.myoxus.workbook.affected-refs"](): string;
+  /** Affected results */
+  ["com.myoxus.workbook.affected-results"](): string;
+  /** Affected sheets */
+  ["com.myoxus.workbook.affected-sheets"](): string;
+  /** Align middle */
+  ["com.myoxus.workbook.align-middle"](): string;
+  /** Alignment */
+  ["com.myoxus.workbook.alignment"](): string;
+  /** Formula help is unavailable. You can still type the formula. */
+  ["com.myoxus.workbook.assist-error"](): string;
+  /** Automatic alignment */
+  ["com.myoxus.workbook.auto-align"](): string;
+  /** Automatic */
+  ["com.myoxus.workbook.auto-color"](): string;
+  /** This selection cannot be changed safely. No cells were changed. */
+  ["com.myoxus.workbook.blocked"](): string;
+  /** All borders */
+  ["com.myoxus.workbook.border-all"](): string;
+  /** Bottom border */
+  ["com.myoxus.workbook.border-bottom"](): string;
+  /** Double bottom border */
+  ["com.myoxus.workbook.border-bottom-double"](): string;
+  /** Left border */
+  ["com.myoxus.workbook.border-left"](): string;
+  /** No border */
+  ["com.myoxus.workbook.border-none"](): string;
+  /** Outside borders */
+  ["com.myoxus.workbook.border-outside"](): string;
+  /** Right border */
+  ["com.myoxus.workbook.border-right"](): string;
+  /** Top border */
+  ["com.myoxus.workbook.border-top"](): string;
+  /** Top and double bottom border */
+  ["com.myoxus.workbook.border-top-bottom-double"](): string;
+  /** Borders */
+  ["com.myoxus.workbook.borders"](): string;
+  /** New #REF! errors */
+  ["com.myoxus.workbook.broken-refs"](): string;
+  /** Between */
+  ["com.myoxus.workbook.cf-between"](): string;
+  /** Clear rules from selection */
+  ["com.myoxus.workbook.cf-clear-range"](): string;
+  /** Clear rules from sheet */
+  ["com.myoxus.workbook.cf-clear-sheet"](): string;
+  /** Color scale (Blue – White – Red) */
+  ["com.myoxus.workbook.cf-color-scale-bwr"](): string;
+  /** Color scale (Green – Yellow – Red) */
+  ["com.myoxus.workbook.cf-color-scale-gyr"](): string;
+  /** Color scale (Red – Yellow – Green) */
+  ["com.myoxus.workbook.cf-color-scale-ryg"](): string;
+  /** Condition */
+  ["com.myoxus.workbook.cf-condition"](): string;
+  /** Data bars */
+  ["com.myoxus.workbook.cf-data-bar"](): string;
+  /** Duplicate values */
+  ["com.myoxus.workbook.cf-duplicate-values"](): string;
+  /** Equal to */
+  ["com.myoxus.workbook.cf-equal-to"](): string;
+  /** Greater than */
+  ["com.myoxus.workbook.cf-greater-than"](): string;
+  /** Highlight cell rules… */
+  ["com.myoxus.workbook.cf-highlight-rules"](): string;
+  /** Less than */
+  ["com.myoxus.workbook.cf-less-than"](): string;
+  /** Not equal to */
+  ["com.myoxus.workbook.cf-not-equal"](): string;
+  /** And */
+  ["com.myoxus.workbook.cf-second-value"](): string;
+  /** Highlight style */
+  ["com.myoxus.workbook.cf-style"](): string;
+  /** Text that contains */
+  ["com.myoxus.workbook.cf-text-contains"](): string;
+  /** Value */
+  ["com.myoxus.workbook.cf-value"](): string;
   /** Chart */
   ["com.myoxus.workbook.chart"](): string;
+  /** Clear contents */
+  ["com.myoxus.workbook.clear"](): string;
+  /** Clipboard unavailable. Check the contents and browser permission. */
+  ["com.myoxus.workbook.clipboard-error"](): string;
+  /** At least one cell has no available value. */
+  ["com.myoxus.workbook.clipboard-missing"](): string;
+  /** Select a matching rectangle or a single starting cell. Maximum 16,384 cells. */
+  ["com.myoxus.workbook.clipboard-shape"](): string;
+  /** Formulas cannot be transferred here. Use Paste as values. */
+  ["com.myoxus.workbook.clipboard-values-only"](): string;
   /** Collapse formula */
   ["com.myoxus.workbook.collapse"](): string;
+  /** Comma (1,234.56) */
+  ["com.myoxus.workbook.comma"](): string;
+  /** Saved */
+  ["com.myoxus.workbook.committed"](): string;
+  /** Conditional formatting */
+  ["com.myoxus.workbook.conditional-formatting"](): string;
+  /** Some results will be unavailable until Excel recalculates them. Save anyway? */
+  ["com.myoxus.workbook.confirm-excel"](): string;
+  /** Review before deleting */
+  ["com.myoxus.workbook.confirm-structure"](): string;
+  /** The spreadsheet changed. Reload to compare your input with the latest version. */
+  ["com.myoxus.workbook.conflict"](): string;
   /** Control */
   ["com.myoxus.workbook.control"](): string;
+  /** Copied */
+  ["com.myoxus.workbook.copied"](): string;
+  /** Could not open the new spreadsheet. Try again. */
+  ["com.myoxus.workbook.create-error"](): string;
+  /** Currency */
+  ["com.myoxus.workbook.currency"](): string;
+  /** Recalculated */
+  ["com.myoxus.workbook.current"](): string;
+  /** Custom */
+  ["com.myoxus.workbook.custom"](): string;
+  /** Custom sort… */
+  ["com.myoxus.workbook.custom-sort"](): string;
+  /** Decrease decimals */
+  ["com.myoxus.workbook.decrease-decimal"](): string;
+  /** Decrease font size */
+  ["com.myoxus.workbook.decrease-font-size"](): string;
+  /** Delete columns */
+  ["com.myoxus.workbook.delete-columns"](): string;
+  /** Delete rows */
+  ["com.myoxus.workbook.delete-rows"](): string;
+  /** Delete sheet */
+  ["com.myoxus.workbook.delete-sheet"](): string;
+  /** Discard */
+  ["com.myoxus.workbook.discard"](): string;
   /** Download XLSX */
   ["com.myoxus.workbook.download"](): string;
   /** Current version */
@@ -22831,36 +22821,132 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.download-update"](): string;
   /** Download this version as XLSX */
   ["com.myoxus.workbook.download-version"](): string;
+  /** Your input */
+  ["com.myoxus.workbook.draft"](): string;
+  /** Editing */
+  ["com.myoxus.workbook.editing"](): string;
   /** Expand formula */
   ["com.myoxus.workbook.expand"](): string;
+  /** Drag to fill. Press Esc to cancel. */
+  ["com.myoxus.workbook.fill"](): string;
+  /** Fill color */
+  ["com.myoxus.workbook.fill-color"](): string;
+  /** (Blanks) */
+  ["com.myoxus.workbook.filter-blanks"](): string;
+  /** Clear all filters */
+  ["com.myoxus.workbook.filter-clear-all"](): string;
+  /** Clear filter from column */
+  ["com.myoxus.workbook.filter-clear-column"](): string;
+  /** Filter column {{column}} */
+  ["com.myoxus.workbook.filter-column-label"](options: { readonly ["column"]: string; }): string;
+  /** Toggle AutoFilter */
+  ["com.myoxus.workbook.filter-toggle"](): string;
+  /** {{current}} / {{total}} */
+  ["com.myoxus.workbook.find-count"](options: { readonly ["current"]: string; readonly ["total"]: string; }): string;
+  /** Search formulas */
+  ["com.myoxus.workbook.find-in-formulas"](): string;
+  /** This sheet */
+  ["com.myoxus.workbook.find-scope-sheet"](): string;
+  /** All sheets */
+  ["com.myoxus.workbook.find-scope-workbook"](): string;
+  /** Match entire cell */
+  ["com.myoxus.workbook.find-whole-cell"](): string;
+  /** Confirm or cancel the current edit first. */
+  ["com.myoxus.workbook.finish"](): string;
+  /** Cell formatting */
+  ["com.myoxus.workbook.format"](): string;
+  /** Format painter */
+  ["com.myoxus.workbook.format-painter"](): string;
+  /** Click or drag cells to apply formatting. Press Escape to cancel. */
+  ["com.myoxus.workbook.format-painter-hint"](): string;
+  /** Select a cell range of up to 16,384 cells. */
+  ["com.myoxus.workbook.format-range"](): string;
   /** Formula or value */
   ["com.myoxus.workbook.formula"](): string;
   /** Protected formula */
   ["com.myoxus.workbook.formula-hidden"](): string;
+  /** Freeze at {{cell}} */
+  ["com.myoxus.workbook.freeze-at-cell"](options: { readonly ["cell"]: string; }): string;
+  /** Freeze first column */
+  ["com.myoxus.workbook.freeze-first-column"](): string;
+  /** Freeze panes */
+  ["com.myoxus.workbook.freeze-panes"](): string;
+  /** Freeze top row */
+  ["com.myoxus.workbook.freeze-top-row"](): string;
+  /** General */
+  ["com.myoxus.workbook.general"](): string;
   /** Go to cell */
   ["com.myoxus.workbook.go"](): string;
+  /** Gridlines */
+  ["com.myoxus.workbook.gridlines"](): string;
+  /** Row and column headers */
+  ["com.myoxus.workbook.headers"](): string;
+  /** Hide gridlines */
+  ["com.myoxus.workbook.hide-gridlines"](): string;
   /** Image */
   ["com.myoxus.workbook.image"](): string;
   /** Import as spreadsheet */
   ["com.myoxus.workbook.import-attachment"](): string;
-  /** Recalculated */
-  ["com.myoxus.workbook.current"](): string;
-  /** Calculation pending */
-  ["com.myoxus.workbook.pending"](): string;
-  /** Requires Excel to recalculate */
-  ["com.myoxus.workbook.requires-excel"](): string;
-  /** Edited spreadsheet */
-  ["com.myoxus.workbook.updated"](): string;
   /** Imported results */
   ["com.myoxus.workbook.imported"](): string;
+  /** Increase decimals */
+  ["com.myoxus.workbook.increase-decimal"](): string;
+  /** Increase font size */
+  ["com.myoxus.workbook.increase-font-size"](): string;
+  /** Insert columns to the left */
+  ["com.myoxus.workbook.insert-columns"](): string;
+  /** Insert rows above */
+  ["com.myoxus.workbook.insert-rows"](): string;
+  /** Check the input and formula syntax. */
+  ["com.myoxus.workbook.invalid"](): string;
+  /** Check the sheet name or range. Use a unique name of up to 31 characters. */
+  ["com.myoxus.workbook.invalid-sheet"](): string;
+  /** Last saved value */
+  ["com.myoxus.workbook.last-saved"](): string;
+  /** Keep at least one visible sheet. */
+  ["com.myoxus.workbook.last-sheet"](): string;
   /** This sheet has a layout that Myoxus cannot display. */
   ["com.myoxus.workbook.layout-unsupported"](): string;
   /** Some content is preserved in the file but cannot be displayed or recalculated here. */
   ["com.myoxus.workbook.limited"](): string;
+  /** Merge cells */
+  ["com.myoxus.workbook.merge-cells"](): string;
+  /** Merge & center */
+  ["com.myoxus.workbook.merge-center"](): string;
   /** No saved result */
   ["com.myoxus.workbook.missing"](): string;
+  /** Mixed */
+  ["com.myoxus.workbook.mixed"](): string;
+  /** More actions */
+  ["com.myoxus.workbook.more"](): string;
   /** More sheets */
   ["com.myoxus.workbook.more-sheets"](): string;
+  /** Move left */
+  ["com.myoxus.workbook.move-left"](): string;
+  /** Move right */
+  ["com.myoxus.workbook.move-right"](): string;
+  /** New spreadsheet */
+  ["com.myoxus.workbook.new"](): string;
+  /** Start with an empty spreadsheet */
+  ["com.myoxus.workbook.new-description"](): string;
+  /** No edit access */
+  ["com.myoxus.workbook.no-edit"](): string;
+  /** No fill */
+  ["com.myoxus.workbook.no-fill"](): string;
+  /** Number */
+  ["com.myoxus.workbook.number"](): string;
+  /** Number format */
+  ["com.myoxus.workbook.number-format"](): string;
+  /** Offline */
+  ["com.myoxus.workbook.offline"](): string;
+  /** Paste as values */
+  ["com.myoxus.workbook.paste-values"](): string;
+  /** Calculation pending */
+  ["com.myoxus.workbook.pending"](): string;
+  /** Percentage */
+  ["com.myoxus.workbook.percentage"](): string;
+  /** Drag across cells to insert a reference. */
+  ["com.myoxus.workbook.pick"](): string;
   /** Preserved only */
   ["com.myoxus.workbook.preserved"](): string;
   /** Limited preview */
@@ -22871,22 +22957,92 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.preview-truncated"](): string;
   /** Displayed cell value */
   ["com.myoxus.workbook.preview-value"](): string;
+  /** This structure is protected. */
+  ["com.myoxus.workbook.protected"](): string;
   /** Read-only */
   ["com.myoxus.workbook.read-only"](): string;
+  /** Reapply */
+  ["com.myoxus.workbook.reapply"](): string;
+  /** Recalculate */
+  ["com.myoxus.workbook.recalculate"](): string;
+  /** Redo */
+  ["com.myoxus.workbook.redo"](): string;
+  /** Rename sheet */
+  ["com.myoxus.workbook.rename-sheet"](): string;
+  /** Drag a tab or press Alt + Shift + ← / → to move it. */
+  ["com.myoxus.workbook.reorder"](): string;
+  /** Requires Excel to recalculate */
+  ["com.myoxus.workbook.requires-excel"](): string;
+  /** Select the destination cell again in the current sheet. */
+  ["com.myoxus.workbook.reselect"](): string;
+  /** Drag to change column width */
+  ["com.myoxus.workbook.resize-column"](): string;
+  /** Drag to change row height */
+  ["com.myoxus.workbook.resize-row"](): string;
+  /** Calculation and results */
+  ["com.myoxus.workbook.results"](): string;
   /** The spreadsheet has changed. Reload to see the latest version. */
   ["com.myoxus.workbook.revision-changed"](): string;
-  /** The import location is no longer available. The current spreadsheet is open. */
-  ["com.myoxus.workbook.target-stale"](): string;
+  /** Rows & columns */
+  ["com.myoxus.workbook.rows-columns"](): string;
+  /** Save and download */
+  ["com.myoxus.workbook.save-download"](): string;
   /** Spreadsheet saved */
   ["com.myoxus.workbook.saved"](): string;
+  /** Saving… */
+  ["com.myoxus.workbook.saving"](): string;
   /** Shape */
   ["com.myoxus.workbook.shape"](): string;
+  /** Sheet actions */
+  ["com.myoxus.workbook.sheet-menu"](): string;
+  /** Sheet name */
+  ["com.myoxus.workbook.sheet-name"](): string;
+  /** Show gridlines */
+  ["com.myoxus.workbook.show-gridlines"](): string;
   /** Slicer */
   ["com.myoxus.workbook.slicer"](): string;
+  /** Add level */
+  ["com.myoxus.workbook.sort-add-level"](): string;
+  /** Sort & filter */
+  ["com.myoxus.workbook.sort-and-filter"](): string;
+  /** Sort A to Z */
+  ["com.myoxus.workbook.sort-asc"](): string;
+  /** Sort by */
+  ["com.myoxus.workbook.sort-by"](): string;
+  /** Column {{column}} */
+  ["com.myoxus.workbook.sort-column"](options: { readonly ["column"]: string; }): string;
+  /** Sort Z to A */
+  ["com.myoxus.workbook.sort-desc"](): string;
+  /** My data has headers */
+  ["com.myoxus.workbook.sort-has-headers"](): string;
+  /** Offline. Displayed values may be out of date. Your input stays here. */
+  ["com.myoxus.workbook.stale"](): string;
+  /** Sum */
+  ["com.myoxus.workbook.sum"](): string;
+  /** Select numbers in one column and leave the cell directly below empty. */
+  ["com.myoxus.workbook.sum-unavailable"](): string;
+  /** The import location is no longer available. The current spreadsheet is open. */
+  ["com.myoxus.workbook.target-stale"](): string;
+  /** Then by */
+  ["com.myoxus.workbook.then-by"](): string;
   /** Could not load this spreadsheet. */
   ["com.myoxus.workbook.unavailable"](): string;
+  /** Save not confirmed. Retry to check the result. */
+  ["com.myoxus.workbook.uncertain"](): string;
+  /** Unfreeze panes */
+  ["com.myoxus.workbook.unfreeze-panes"](): string;
+  /** Unmerge cells */
+  ["com.myoxus.workbook.unmerge-cells"](): string;
+  /** The spreadsheet cannot be changed safely here. No changes were saved. */
+  ["com.myoxus.workbook.unsafe-structure"](): string;
   /** This editor is unavailable in this version of Myoxus. */
   ["com.myoxus.workbook.unsupported"](): string;
+  /** Edited spreadsheet */
+  ["com.myoxus.workbook.updated"](): string;
+  /** Vertical alignment */
+  ["com.myoxus.workbook.vertical-alignment"](): string;
+  /** Wrap text */
+  ["com.myoxus.workbook.wrap-text"](): string;
   /** Back */
   ["com.myoxus.workspace-content-operation.action.back"](): string;
   /** Cancel operation */
@@ -24265,22 +24421,6 @@ export interface MyoxusI18nFunctions {
   ["updated at"](options: { readonly ["time"]: string; }): string;
   /** Please upgrade to the latest version of Chrome for the best experience. */
   ["upgradeBrowser"](): string;
-  /** Gridlines */
-  ["com.myoxus.workbook.gridlines"](): string;
-  /** Show gridlines */
-  ["com.myoxus.workbook.show-gridlines"](): string;
-  /** Hide gridlines */
-  ["com.myoxus.workbook.hide-gridlines"](): string;
-  /** Row and column headers */
-  ["com.myoxus.workbook.headers"](): string;
-  /** Add row */
-  ["com.myoxus.calc-table.add-row"](): string;
-  /** Add column */
-  ["com.myoxus.calc-table.add-column"](): string;
-  /** Remove last row */
-  ["com.myoxus.calc-table.remove-row"](): string;
-  /** Remove last column */
-  ["com.myoxus.calc-table.remove-column"](): string;
 }
 
 export function useMyoxusI18N(): MyoxusI18nFunctions {

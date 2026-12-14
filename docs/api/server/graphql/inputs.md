@@ -3471,6 +3471,18 @@ Input for the \`updateWorkspace\` mutation.
 | `visibleToolIds` | \[[WorkbenchToolId](./enums.md#workbenchtoolid)!\]! |  |  |
 | `workspaceId` | `ID`! |  |  |
 
+## WorkbookAutoFilterInput
+
+**OneOf input:** supply exactly one field with a non-null value.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `clearAll` | `String` |  |  |
+| `clearColumn` | [WorkbookFilterColumnInput](./inputs.md#workbookfiltercolumninput) |  |  |
+| `filterValues` | [WorkbookFilterValuesInput](./inputs.md#workbookfiltervaluesinput) |  |  |
+| `toggle` | [WorkbookRangeInput](./inputs.md#workbookrangeinput) |  |  |
+
 ## WorkbookCellInput
 
 **OneOf input:** supply exactly one field with a non-null value.
@@ -3484,6 +3496,33 @@ Input for the \`updateWorkspace\` mutation.
 | `formula` | `String` |  |  |
 | `number` | `Float` |  |  |
 | `text` | `String` |  |  |
+
+## WorkbookCfColorScaleInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `preset` | [WorkbookCfColorScalePreset](./enums.md#workbookcfcolorscalepreset)! |  |  |
+| `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
+
+## WorkbookCfDataBarInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `color` | `String`! |  | Explicit \`#RRGGBB\` bar color. |
+| `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
+
+## WorkbookCfHighlightInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `op` | [WorkbookCfHighlightOp](./enums.md#workbookcfhighlightop)! |  |  |
+| `preset` | [WorkbookCfHighlightPreset](./enums.md#workbookcfhighlightpreset)! |  |  |
+| `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
+| `valueA` | `String` |  |  |
+| `valueB` | `String` |  |  |
 
 ## WorkbookCommandInput
 
@@ -3499,6 +3538,19 @@ Input for the \`updateWorkspace\` mutation.
 | `operationId` | `String`! |  |  |
 | `workspaceId` | `String`! |  |  |
 
+## WorkbookConditionalFormatInput
+
+**OneOf input:** supply exactly one field with a non-null value.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `clearRange` | [WorkbookRangeInput](./inputs.md#workbookrangeinput) |  |  |
+| `clearSheet` | `String` |  |  |
+| `colorScale` | [WorkbookCfColorScaleInput](./inputs.md#workbookcfcolorscaleinput) |  |  |
+| `dataBar` | [WorkbookCfDataBarInput](./inputs.md#workbookcfdatabarinput) |  |  |
+| `highlight` | [WorkbookCfHighlightInput](./inputs.md#workbookcfhighlightinput) |  |  |
+
 ## WorkbookFillInput
 
 <!-- prettier-ignore -->
@@ -3507,6 +3559,39 @@ Input for the \`updateWorkspace\` mutation.
 | `source` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
 | `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
 
+## WorkbookFilterColumnInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `column` | `Int`! |  |  |
+| `sheetId` | `String`! |  |  |
+
+## WorkbookFilterValuesInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `column` | `Int`! |  |  |
+| `includeBlanks` | `Boolean`! |  = false |  |
+| `sheetId` | `String`! |  |  |
+| `values` | \[`String`!\]! |  |  |
+
+## WorkbookFindInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `historyId` | `String` |  |  |
+| `limit` | `Int` |  |  |
+| `locale` | `String` |  |  |
+| `lookInFormulas` | `Boolean`! |  = false |  |
+| `matchCase` | `Boolean`! |  = false |  |
+| `query` | `String`! |  |  |
+| `revisionId` | `String`! |  |  |
+| `sheetId` | `String` |  |  |
+| `wholeCell` | `Boolean`! |  = false |  |
+
 ## WorkbookFormatInput
 
 <!-- prettier-ignore -->
@@ -3514,6 +3599,15 @@ Input for the \`updateWorkspace\` mutation.
 | --- | --- | --- | --- |
 | `change` | [WorkbookStyleChange](./inputs.md#workbookstylechange)! |  |  |
 | `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
+
+## WorkbookFreezeInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `columns` | `Int`! |  |  |
+| `rows` | `Int`! |  |  |
+| `sheetId` | `String`! |  |  |
 
 ## WorkbookLinesInput
 
@@ -3524,6 +3618,14 @@ Input for the \`updateWorkspace\` mutation.
 | `axis` | [WorkbookAxis](./enums.md#workbookaxis)! |  |  |
 | `count` | `Int`! |  |  |
 | `sheetId` | `String`! |  |  |
+
+## WorkbookMergeInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `mode` | [WorkbookMergeMode](./enums.md#workbookmergemode)! |  |  |
+| `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
 
 ## WorkbookMoveSheetInput
 
@@ -3541,13 +3643,28 @@ Input for the \`updateWorkspace\` mutation.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `action` | [WorkbookCommandAction](./enums.md#workbookcommandaction) |  |  |
+| `autoFilter` | [WorkbookAutoFilterInput](./inputs.md#workbookautofilterinput) |  |  |
 | `clear` | [WorkbookRangeInput](./inputs.md#workbookrangeinput) |  |  |
+| `conditionalFormat` | [WorkbookConditionalFormatInput](./inputs.md#workbookconditionalformatinput) |  |  |
 | `fill` | [WorkbookFillInput](./inputs.md#workbookfillinput) |  |  |
 | `format` | [WorkbookFormatInput](./inputs.md#workbookformatinput) |  |  |
+| `freeze` | [WorkbookFreezeInput](./inputs.md#workbookfreezeinput) |  |  |
+| `merge` | [WorkbookMergeInput](./inputs.md#workbookmergeinput) |  |  |
+| `paintFormat` | [WorkbookPaintFormatInput](./inputs.md#workbookpaintformatinput) |  |  |
 | `paste` | [WorkbookPasteInput](./inputs.md#workbookpasteinput) |  |  |
+| `replace` | [WorkbookReplaceInput](./inputs.md#workbookreplaceinput) |  |  |
 | `resize` | [WorkbookResizeInput](./inputs.md#workbookresizeinput) |  |  |
 | `set` | [WorkbookSetInput](./inputs.md#workbooksetinput) |  |  |
+| `sort` | [WorkbookSortInput](./inputs.md#workbooksortinput) |  |  |
 | `structure` | [WorkbookStructureInput](./inputs.md#workbookstructureinput) |  |  |
+
+## WorkbookPaintFormatInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `source` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
+| `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
 
 ## WorkbookPasteInput
 
@@ -3590,6 +3707,19 @@ Input for the \`updateWorkspace\` mutation.
 | `rows` | `Int`! |  |  |
 | `sheetId` | `String`! |  |  |
 
+## WorkbookReplaceInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `find` | `String`! |  |  |
+| `matchCase` | `Boolean`! |  = false |  |
+| `replace` | `String`! |  |  |
+| `replaceAll` | `Boolean`! |  = false |  |
+| `sheetId` | `String` |  |  |
+| `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput) |  |  |
+| `wholeCell` | `Boolean`! |  = false |  |
+
 ## WorkbookResizeInput
 
 <!-- prettier-ignore -->
@@ -3615,6 +3745,25 @@ Input for the \`updateWorkspace\` mutation.
 | --- | --- | --- | --- |
 | `name` | `String`! |  |  |
 | `sheetId` | `String`! |  | Add inserts after this sheet. Rename addresses the sheet itself. |
+
+## WorkbookSortInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `autoExpand` | `Boolean`! |  = false |  |
+| `hasHeader` | `Boolean` |  |  |
+| `keys` | \[[WorkbookSortKeyInput](./inputs.md#workbooksortkeyinput)!\]! |  |  |
+| `matchCase` | `Boolean`! |  = false |  |
+| `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
+
+## WorkbookSortKeyInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `column` | `Int`! |  |  |
+| `descending` | `Boolean`! |  = false |  |
 
 ## WorkbookStructureChange
 
@@ -3645,11 +3794,20 @@ Input for the \`updateWorkspace\` mutation.
 <!-- prettier-ignore -->
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `background` | `String` |  | Explicit \`#RRGGBB\` solid cell fill, or empty string to clear fill. |
 | `bold` | `Boolean` |  |  |
+| `border` | [WorkbookBorderPreset](./enums.md#workbookborderpreset) |  |  |
+| `decimals` | [WorkbookDecimalStep](./enums.md#workbookdecimalstep) |  |  |
+| `fontFamily` | `String` |  | Explicit font family name, or empty string to restore workbook default font. |
+| `fontSize` | `Int` |  | Font size in points (\`6..=72\`). |
+| `foreground` | `String` |  | Explicit \`#RRGGBB\` text color, or empty string to restore automatic ink. |
 | `horizontal` | [WorkbookHorizontal](./enums.md#workbookhorizontal) |  |  |
 | `italic` | `Boolean` |  |  |
 | `number` | [WorkbookNumberPreset](./enums.md#workbooknumberpreset) |  |  |
+| `strike` | `Boolean` |  |  |
 | `underline` | `Boolean` |  |  |
+| `vertical` | [WorkbookVertical](./enums.md#workbookvertical) |  |  |
+| `wrap` | `Boolean` |  |  |
 
 ## WorkspaceAssistanceOverrideInput
 

@@ -14937,6 +14937,21 @@ type WorkbookAssistance {
   references: [WorkbookReference!]!
 }
 
+type WorkbookAutoFilter {
+  column: Int!
+  columns: Int!
+  filteredColumns: [Int!]!
+  row: Int!
+  rows: Int!
+}
+
+input WorkbookAutoFilterInput @oneOf {
+  clearAll: String
+  clearColumn: WorkbookFilterColumnInput
+  filterValues: WorkbookFilterValuesInput
+  toggle: WorkbookRangeInput
+}
+
 enum WorkbookAxis {
   COLUMNS
   ROWS
@@ -14947,6 +14962,18 @@ type WorkbookBorder {
   edge: String!
   pattern: String!
   width: Int!
+}
+
+enum WorkbookBorderPreset {
+  ALL
+  BOTTOM
+  BOTTOM_DOUBLE
+  LEFT
+  NONE
+  OUTSIDE
+  RIGHT
+  TOP
+  TOP_AND_BOTTOM_DOUBLE
 }
 
 type WorkbookCalcRange {
@@ -14975,6 +15002,7 @@ enum WorkbookCalculation {
 type WorkbookCell {
   boolean: Boolean
   column: Int!
+  conditional: WorkbookConditionalStyle
   display: String!
   entry: String
   error: String
@@ -15014,6 +15042,50 @@ type WorkbookCellStyle {
   underline: Boolean!
   vertical: WorkbookVertical!
   wrap: Boolean!
+}
+
+input WorkbookCfColorScaleInput {
+  preset: WorkbookCfColorScalePreset!
+  target: WorkbookRangeInput!
+}
+
+enum WorkbookCfColorScalePreset {
+  BLUE_WHITE_RED
+  GREEN_YELLOW_RED
+  RED_YELLOW_GREEN
+}
+
+input WorkbookCfDataBarInput {
+  """
+  Explicit `#RRGGBB` bar color.
+  """
+  color: String!
+  target: WorkbookRangeInput!
+}
+
+input WorkbookCfHighlightInput {
+  op: WorkbookCfHighlightOp!
+  preset: WorkbookCfHighlightPreset!
+  target: WorkbookRangeInput!
+  valueA: String
+  valueB: String
+}
+
+enum WorkbookCfHighlightOp {
+  BETWEEN
+  CONTAINS_TEXT
+  DUPLICATE
+  EQUAL
+  GREATER
+  LESS
+  NOT_EQUAL
+}
+
+enum WorkbookCfHighlightPreset {
+  BLUE
+  GREEN
+  RED
+  YELLOW
 }
 
 type WorkbookChoice {
@@ -15057,6 +15129,31 @@ type WorkbookCommandResult {
   revisionId: String
 }
 
+input WorkbookConditionalFormatInput @oneOf {
+  clearRange: WorkbookRangeInput
+  clearSheet: String
+  colorScale: WorkbookCfColorScaleInput
+  dataBar: WorkbookCfDataBarInput
+  highlight: WorkbookCfHighlightInput
+}
+
+type WorkbookConditionalStyle {
+  background: String
+  bold: Boolean
+  dataBarColor: String
+  dataBarFraction: Float
+  foreground: String
+  hideValue: Boolean!
+  italic: Boolean
+  strike: Boolean
+  underline: Boolean
+}
+
+enum WorkbookDecimalStep {
+  DECREASE
+  INCREASE
+}
+
 type WorkbookDrawing {
   column: Int!
   dx: Float!
@@ -15092,6 +15189,60 @@ input WorkbookFillInput {
   target: WorkbookRangeInput!
 }
 
+type WorkbookFilterChoiceItem {
+  checked: Boolean!
+  count: Int!
+  value: String!
+}
+
+type WorkbookFilterChoices {
+  active: Boolean!
+  blanksChecked: Boolean!
+  column: Int!
+  hasBlanks: Boolean!
+  items: [WorkbookFilterChoiceItem!]!
+  truncated: Boolean!
+}
+
+input WorkbookFilterColumnInput {
+  column: Int!
+  sheetId: String!
+}
+
+input WorkbookFilterValuesInput {
+  column: Int!
+  includeBlanks: Boolean! = false
+  sheetId: String!
+  values: [String!]!
+}
+
+input WorkbookFindInput {
+  historyId: String
+  limit: Int
+  locale: String
+  lookInFormulas: Boolean! = false
+  matchCase: Boolean! = false
+  query: String!
+  revisionId: String!
+  sheetId: String
+  wholeCell: Boolean! = false
+}
+
+type WorkbookFindMatch {
+  address: String!
+  column: Int!
+  display: String!
+  preview: String!
+  row: Int!
+  sheetId: String!
+  sheetName: String!
+}
+
+type WorkbookFindResult {
+  matches: [WorkbookFindMatch!]!
+  totalCount: Int!
+}
+
 type WorkbookFinding {
   address: String!
   count: Int!
@@ -15117,6 +15268,12 @@ type WorkbookFormula {
   formula: String
   hidden: Boolean!
   revisionId: String!
+  sheetId: String!
+}
+
+input WorkbookFreezeInput {
+  columns: Int!
+  rows: Int!
   sheetId: String!
 }
 
@@ -15176,6 +15333,17 @@ type WorkbookMerge {
   rows: Int!
 }
 
+input WorkbookMergeInput {
+  mode: WorkbookMergeMode!
+  target: WorkbookRangeInput!
+}
+
+enum WorkbookMergeMode {
+  MERGE
+  MERGE_CENTER
+  UNMERGE
+}
+
 input WorkbookMoveSheetInput {
   sheetId: String!
   """
@@ -15185,6 +15353,7 @@ input WorkbookMoveSheetInput {
 }
 
 enum WorkbookNumberPreset {
+  COMMA
   DATE
   DOLLAR
   EURO
@@ -15196,13 +15365,25 @@ enum WorkbookNumberPreset {
 
 input WorkbookOperationInput @oneOf {
   action: WorkbookCommandAction
+  autoFilter: WorkbookAutoFilterInput
   clear: WorkbookRangeInput
+  conditionalFormat: WorkbookConditionalFormatInput
   fill: WorkbookFillInput
   format: WorkbookFormatInput
+  freeze: WorkbookFreezeInput
+  merge: WorkbookMergeInput
+  paintFormat: WorkbookPaintFormatInput
   paste: WorkbookPasteInput
+  replace: WorkbookReplaceInput
   resize: WorkbookResizeInput
   set: WorkbookSetInput
+  sort: WorkbookSortInput
   structure: WorkbookStructureInput
+}
+
+input WorkbookPaintFormatInput {
+  source: WorkbookRangeInput!
+  target: WorkbookRangeInput!
 }
 
 input WorkbookPasteInput {
@@ -15243,6 +15424,16 @@ type WorkbookReference {
   sheetId: String!
 }
 
+input WorkbookReplaceInput {
+  find: String!
+  matchCase: Boolean! = false
+  replace: String!
+  replaceAll: Boolean! = false
+  sheetId: String
+  target: WorkbookRangeInput
+  wholeCell: Boolean! = false
+}
+
 input WorkbookResizeInput {
   at: Int!
   axis: WorkbookAxis!
@@ -15266,7 +15457,9 @@ input WorkbookSetInput {
 
 type WorkbookSheet {
   active: Boolean!
+  autoFilter: WorkbookAutoFilter
   columnCount: Int!
+  conditionalFormatCount: Int!
   defaultColumnWidth: Float!
   defaultRowHeight: Float!
   findings: [WorkbookFinding!]!
@@ -15290,6 +15483,19 @@ input WorkbookSheetNameInput {
   Add inserts after this sheet. Rename addresses the sheet itself.
   """
   sheetId: String!
+}
+
+input WorkbookSortInput {
+  autoExpand: Boolean! = false
+  hasHeader: Boolean
+  keys: [WorkbookSortKeyInput!]!
+  matchCase: Boolean! = false
+  target: WorkbookRangeInput!
+}
+
+input WorkbookSortKeyInput {
+  column: Int!
+  descending: Boolean! = false
 }
 
 input WorkbookStructureChange @oneOf {
@@ -15319,11 +15525,32 @@ input WorkbookStructureInput {
 }
 
 input WorkbookStyleChange @oneOf {
+  """
+  Explicit `#RRGGBB` solid cell fill, or empty string to clear fill.
+  """
+  background: String
   bold: Boolean
+  border: WorkbookBorderPreset
+  decimals: WorkbookDecimalStep
+  """
+  Explicit font family name, or empty string to restore workbook default font.
+  """
+  fontFamily: String
+  """
+  Font size in points (`6..=72`).
+  """
+  fontSize: Int
+  """
+  Explicit `#RRGGBB` text color, or empty string to restore automatic ink.
+  """
+  foreground: String
   horizontal: WorkbookHorizontal
   italic: Boolean
   number: WorkbookNumberPreset
+  strike: Boolean
   underline: Boolean
+  vertical: WorkbookVertical
+  wrap: Boolean
 }
 
 type WorkbookTile {
@@ -16064,6 +16291,19 @@ type WorkspaceDocType {
     position: WorkbookPositionInput!
     rows: Int!
   ): [WorkbookClipboardCell!]!
+  """
+  Distinct display values and checked state for one AutoFilter column.
+  """
+  workbookFilterChoices(
+    column: Int!
+    historyId: String
+    revisionId: String!
+    sheetId: String!
+  ): WorkbookFilterChoices!
+  """
+  Find matching cells across one visible sheet or the whole workbook.
+  """
+  workbookFind(input: WorkbookFindInput!): WorkbookFindResult!
   """
   Single-cell formula source and cached result, fenced by revisionId.
   """

@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! One explicit operation per mutation. There is no arbitrary package,
 //! calculation cache or document update input.
-use super::{WorkbookHorizontal, WorkbookNumberPreset, projection_error, uuid};
+use super::{
+  WorkbookBorderPreset, WorkbookCfColorScalePreset, WorkbookCfHighlightOp, WorkbookCfHighlightPreset,
+  WorkbookDecimalStep, WorkbookHorizontal, WorkbookMergeMode, WorkbookNumberPreset, WorkbookVertical, projection_error,
+  uuid,
+};
 use crate::graphql::utils::{require_session, resolve_doc_id};
 use async_graphql::{Context, Enum, InputObject, OneofObject, Result, SimpleObject};
 use myoxus_application::{
   auth::AuthError,
   permission::DocResource,
   xlsx::{
-    Block, CellCommand, CellInput, Language, SheetCommand, StructureCommand, StyleChange, WorkbookEdit,
-    WorkbookMutation, WorkbookOutcome, WorkbookRequest, WorkbookService,
+    AutoFilterCommand, Block, CellCommand, CellInput, ConditionalFormatCommand, Language, ReplaceCommand, SheetCommand,
+    SortKey, StructureCommand, StyleChange, WorkbookEdit, WorkbookMutation, WorkbookOutcome, WorkbookRequest,
+    WorkbookService,
   },
 };
 use myoxus_domain::workbook::{CellRange, LineAction, LineAxis, LineEdit};
@@ -37,6 +42,122 @@ enum WorkbookOperationInput {
   Structure(WorkbookStructureInput),
   Resize(WorkbookResizeInput),
   Format(WorkbookFormatInput),
+  Freeze(WorkbookFreezeInput),
+  Merge(WorkbookMergeInput),
+  PaintFormat(WorkbookPaintFormatInput),
+  Sort(WorkbookSortInput),
+  AutoFilter(WorkbookAutoFilterInput),
+  ConditionalFormat(WorkbookConditionalFormatInput),
+  Replace(WorkbookReplaceInput),
+}
+
+#[derive(InputObject)]
+struct WorkbookFreezeInput {
+  sheet_id: String,
+  rows: u32,
+  columns: u32,
+}
+
+#[derive(InputObject)]
+struct WorkbookMergeInput {
+  target: WorkbookRangeInput,
+  mode: WorkbookMergeMode,
+}
+
+#[derive(InputObject)]
+struct WorkbookPaintFormatInput {
+  source: WorkbookRangeInput,
+  target: WorkbookRangeInput,
+}
+
+#[derive(InputObject)]
+struct WorkbookSortKeyInput {
+  column: u32,
+  #[graphql(default)]
+  descending: bool,
+}
+
+#[derive(InputObject)]
+struct WorkbookSortInput {
+  target: WorkbookRangeInput,
+  #[graphql(validator(min_items = 1, max_items = 8))]
+  keys: Vec<WorkbookSortKeyInput>,
+  has_header: Option<bool>,
+  #[graphql(default)]
+  match_case: bool,
+  #[graphql(default)]
+  auto_expand: bool,
+}
+
+#[derive(InputObject)]
+struct WorkbookFilterValuesInput {
+  sheet_id: String,
+  column: u32,
+  #[graphql(validator(max_items = 2000))]
+  values: Vec<String>,
+  #[graphql(default)]
+  include_blanks: bool,
+}
+
+#[derive(InputObject)]
+struct WorkbookFilterColumnInput {
+  sheet_id: String,
+  column: u32,
+}
+
+#[derive(OneofObject)]
+enum WorkbookAutoFilterInput {
+  Toggle(WorkbookRangeInput),
+  FilterValues(WorkbookFilterValuesInput),
+  ClearColumn(WorkbookFilterColumnInput),
+  ClearAll(String),
+}
+
+#[derive(InputObject)]
+struct WorkbookCfHighlightInput {
+  target: WorkbookRangeInput,
+  op: WorkbookCfHighlightOp,
+  value_a: Option<String>,
+  value_b: Option<String>,
+  preset: WorkbookCfHighlightPreset,
+}
+
+#[derive(InputObject)]
+struct WorkbookCfColorScaleInput {
+  target: WorkbookRangeInput,
+  preset: WorkbookCfColorScalePreset,
+}
+
+#[derive(InputObject)]
+struct WorkbookCfDataBarInput {
+  target: WorkbookRangeInput,
+  /// Explicit `#RRGGBB` bar color.
+  color: String,
+}
+
+#[derive(OneofObject)]
+enum WorkbookConditionalFormatInput {
+  Highlight(WorkbookCfHighlightInput),
+  ColorScale(WorkbookCfColorScaleInput),
+  DataBar(WorkbookCfDataBarInput),
+  ClearRange(WorkbookRangeInput),
+  ClearSheet(String),
+}
+
+#[derive(InputObject)]
+struct WorkbookReplaceInput {
+  sheet_id: Option<String>,
+  target: Option<WorkbookRangeInput>,
+  #[graphql(validator(min_length = 1, max_length = 256))]
+  find: String,
+  #[graphql(validator(max_length = 1024))]
+  replace: String,
+  #[graphql(default)]
+  match_case: bool,
+  #[graphql(default)]
+  whole_cell: bool,
+  #[graphql(default)]
+  replace_all: bool,
 }
 
 #[derive(InputObject)]
@@ -48,10 +169,61 @@ struct WorkbookFormatInput {
 #[derive(OneofObject)]
 enum WorkbookStyleChange {
   Number(WorkbookNumberPreset),
+  Decimals(WorkbookDecimalStep),
   Horizontal(WorkbookHorizontal),
+  Vertical(WorkbookVertical),
+  Wrap(bool),
   Bold(bool),
   Italic(bool),
   Underline(bool),
+  Strike(bool),
+  /// Explicit font family name, or empty string to restore workbook default font.
+  FontFamily(String),
+  /// Font size in points (`6..=72`).
+  FontSize(i32),
+  /// Explicit `#RRGGBB` text color, or empty string to restore automatic ink.
+  Foreground(String),
+  /// Explicit `#RRGGBB` solid cell fill, or empty string to clear fill.
+  Background(String),
+  Border(WorkbookBorderPreset),
+}
+
+fn parse_optional_rgb(value: String) -> Result<Option<u32>> {
+  let trimmed = value.trim();
+  if trimmed.is_empty() {
+    return Ok(None);
+  }
+  let hex = trimmed.strip_prefix('#').unwrap_or(trimmed);
+  if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+    return Err(projection_error(AuthError::InvalidInput(
+      "MIX_WORKBOOK_INVALID_COMMAND".into(),
+    )));
+  }
+  let rgb = u32::from_str_radix(hex, 16)
+    .map_err(|_| projection_error(AuthError::InvalidInput("MIX_WORKBOOK_INVALID_COMMAND".into())))?;
+  Ok(Some(rgb))
+}
+
+fn parse_optional_font_family(value: String) -> Result<Option<String>> {
+  let trimmed = value.trim();
+  if trimmed.is_empty() {
+    return Ok(None);
+  }
+  if trimmed.chars().count() > 64 || trimmed.chars().any(char::is_control) {
+    return Err(projection_error(AuthError::InvalidInput(
+      "MIX_WORKBOOK_INVALID_COMMAND".into(),
+    )));
+  }
+  Ok(Some(trimmed.to_owned()))
+}
+
+fn parse_font_size(value: i32) -> Result<u16> {
+  if !(6..=72).contains(&value) {
+    return Err(projection_error(AuthError::InvalidInput(
+      "MIX_WORKBOOK_INVALID_COMMAND".into(),
+    )));
+  }
+  Ok(value as u16)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Enum)]
@@ -252,10 +424,19 @@ impl WorkbookOperationInput {
           target: v.target.range()?,
           change: match v.change {
             C::Number(n) => StyleChange::Number(n.into()),
+            C::Decimals(d) => StyleChange::Decimals(d.into()),
             C::Horizontal(h) => StyleChange::Horizontal(h.into()),
+            C::Vertical(val) => StyleChange::Vertical(val.into()),
+            C::Wrap(value) => StyleChange::Wrap(value),
             C::Bold(value) => StyleChange::Bold(value),
             C::Italic(value) => StyleChange::Italic(value),
             C::Underline(value) => StyleChange::Underline(value),
+            C::Strike(value) => StyleChange::Strike(value),
+            C::FontFamily(value) => StyleChange::FontFamily(parse_optional_font_family(value)?),
+            C::FontSize(value) => StyleChange::FontSize(parse_font_size(value)?),
+            C::Foreground(value) => StyleChange::Foreground(parse_optional_rgb(value)?),
+            C::Background(value) => StyleChange::Background(parse_optional_rgb(value)?),
+            C::Border(b) => StyleChange::Border(b.into()),
           },
         });
       }
@@ -266,6 +447,99 @@ impl WorkbookOperationInput {
           at: v.at,
           pixels: v.pixels,
         });
+      }
+      Self::Freeze(v) => {
+        return Ok(WorkbookMutation::Freeze {
+          sheet_id: uuid(&v.sheet_id)?,
+          rows: v.rows,
+          columns: v.columns,
+        });
+      }
+      Self::Merge(v) => {
+        return Ok(WorkbookMutation::Merge {
+          target: v.target.range()?,
+          mode: v.mode.into(),
+        });
+      }
+      Self::PaintFormat(v) => {
+        return Ok(WorkbookMutation::PaintFormat {
+          source: v.source.range()?,
+          target: v.target.range()?,
+        });
+      }
+      Self::Sort(v) => {
+        return Ok(WorkbookMutation::Sort {
+          target: v.target.range()?,
+          keys: v
+            .keys
+            .into_iter()
+            .map(|k| SortKey {
+              column: k.column,
+              descending: k.descending,
+            })
+            .collect(),
+          has_header: v.has_header,
+          match_case: v.match_case,
+          auto_expand: v.auto_expand,
+        });
+      }
+      Self::AutoFilter(v) => {
+        return Ok(WorkbookMutation::AutoFilter(match v {
+          WorkbookAutoFilterInput::Toggle(target) => AutoFilterCommand::Toggle {
+            target: target.range()?,
+          },
+          WorkbookAutoFilterInput::FilterValues(f) => AutoFilterCommand::FilterValues {
+            sheet_id: uuid(&f.sheet_id)?,
+            column: f.column,
+            values: f.values,
+            include_blanks: f.include_blanks,
+          },
+          WorkbookAutoFilterInput::ClearColumn(c) => AutoFilterCommand::ClearColumn {
+            sheet_id: uuid(&c.sheet_id)?,
+            column: c.column,
+          },
+          WorkbookAutoFilterInput::ClearAll(sheet_id) => AutoFilterCommand::ClearAll {
+            sheet_id: uuid(&sheet_id)?,
+          },
+        }));
+      }
+      Self::ConditionalFormat(v) => {
+        return Ok(WorkbookMutation::ConditionalFormat(match v {
+          WorkbookConditionalFormatInput::Highlight(h) => ConditionalFormatCommand::Highlight {
+            target: h.target.range()?,
+            op: h.op.into(),
+            value_a: h.value_a,
+            value_b: h.value_b,
+            preset: h.preset.into(),
+          },
+          WorkbookConditionalFormatInput::ColorScale(c) => ConditionalFormatCommand::ColorScale {
+            target: c.target.range()?,
+            preset: c.preset.into(),
+          },
+          WorkbookConditionalFormatInput::DataBar(d) => {
+            let rgb = parse_optional_rgb(d.color)?.unwrap_or(0x3B_82_F6);
+            ConditionalFormatCommand::DataBar {
+              target: d.target.range()?,
+              color: rgb,
+            }
+          }
+          WorkbookConditionalFormatInput::ClearRange(r) => ConditionalFormatCommand::ClearRange { target: r.range()? },
+          WorkbookConditionalFormatInput::ClearSheet(sheet_id) => ConditionalFormatCommand::ClearSheet {
+            sheet_id: uuid(&sheet_id)?,
+          },
+        }));
+      }
+      Self::Replace(v) => {
+        return Ok(WorkbookMutation::Replace(ReplaceCommand {
+          sheet_id: v.sheet_id.as_deref().map(uuid).transpose()?,
+          target: v.target.map(WorkbookRangeInput::range).transpose()?,
+          find: v.find,
+          replace: v.replace,
+          match_case: v.match_case,
+          whole_cell: v.whole_cell,
+          replace_all: v.replace_all,
+          language,
+        }));
       }
       Self::Action(action) => {
         return Ok(match action {

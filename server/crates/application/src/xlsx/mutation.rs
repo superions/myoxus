@@ -62,6 +62,29 @@ pub enum WorkbookMutation {
     at: u32,
     pixels: u32,
   },
+  Freeze {
+    sheet_id: Uuid,
+    rows: u32,
+    columns: u32,
+  },
+  Merge {
+    target: myoxus_domain::workbook::CellRange,
+    mode: super::MergeMode,
+  },
+  PaintFormat {
+    source: myoxus_domain::workbook::CellRange,
+    target: myoxus_domain::workbook::CellRange,
+  },
+  Sort {
+    target: myoxus_domain::workbook::CellRange,
+    keys: Vec<super::SortKey>,
+    has_header: Option<bool>,
+    match_case: bool,
+    auto_expand: bool,
+  },
+  AutoFilter(super::AutoFilterCommand),
+  ConditionalFormat(super::ConditionalFormatCommand),
+  Replace(super::ReplaceCommand),
   Edit(WorkbookEdit),
   Recalculate,
   Undo,
@@ -153,7 +176,9 @@ impl WorkbookService<'_> {
     }
     let target = match &request.command {
       WorkbookMutation::Edit(edit) => Some(edit.target),
-      WorkbookMutation::Format { target, .. } => Some(*target),
+      WorkbookMutation::Format { target, .. }
+      | WorkbookMutation::Merge { target, .. }
+      | WorkbookMutation::PaintFormat { target, .. } => Some(*target),
       _ => None,
     };
     let mut anchor_epoch = None;

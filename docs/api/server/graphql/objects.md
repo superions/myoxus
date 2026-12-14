@@ -7858,6 +7858,17 @@ A validation error/warning from bundle import.
 | `proposal`<br>`String` |  |
 | `references`<br>\[[WorkbookReference](./objects.md#workbookreference)!\]! |  |
 
+## WorkbookAutoFilter
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `column`<br>`Int`! |  |
+| `columns`<br>`Int`! |  |
+| `filteredColumns`<br>\[`Int`!\]! |  |
+| `row`<br>`Int`! |  |
+| `rows`<br>`Int`! |  |
+
 ## WorkbookBorder
 
 <!-- prettier-ignore -->
@@ -7897,6 +7908,7 @@ A validation error/warning from bundle import.
 | --- | --- |
 | `boolean`<br>`Boolean` |  |
 | `column`<br>`Int`! |  |
+| `conditional`<br>[WorkbookConditionalStyle](./objects.md#workbookconditionalstyle) |  |
 | `display`<br>`String`! |  |
 | `entry`<br>`String` |  |
 | `error`<br>`String` |  |
@@ -7960,6 +7972,21 @@ A validation error/warning from bundle import.
 | `replayed`<br>`Boolean`! |  |
 | `revisionId`<br>`String` | Absent for a refused edit or a required confirmation. A retry returns its original receipt, so always refresh the current head after success. |
 
+## WorkbookConditionalStyle
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `background`<br>`String` |  |
+| `bold`<br>`Boolean` |  |
+| `dataBarColor`<br>`String` |  |
+| `dataBarFraction`<br>`Float` |  |
+| `foreground`<br>`String` |  |
+| `hideValue`<br>`Boolean`! |  |
+| `italic`<br>`Boolean` |  |
+| `strike`<br>`Boolean` |  |
+| `underline`<br>`Boolean` |  |
+
 ## WorkbookDrawing
 
 <!-- prettier-ignore -->
@@ -7972,6 +7999,48 @@ A validation error/warning from bundle import.
 | `kind`<br>[WorkbookDrawingKind](./enums.md#workbookdrawingkind)! |  |
 | `row`<br>`Int`! |  |
 | `width`<br>`Float`! |  |
+
+## WorkbookFilterChoiceItem
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `checked`<br>`Boolean`! |  |
+| `count`<br>`Int`! |  |
+| `value`<br>`String`! |  |
+
+## WorkbookFilterChoices
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `active`<br>`Boolean`! |  |
+| `blanksChecked`<br>`Boolean`! |  |
+| `column`<br>`Int`! |  |
+| `hasBlanks`<br>`Boolean`! |  |
+| `items`<br>\[[WorkbookFilterChoiceItem](./objects.md#workbookfilterchoiceitem)!\]! |  |
+| `truncated`<br>`Boolean`! |  |
+
+## WorkbookFindMatch
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `address`<br>`String`! |  |
+| `column`<br>`Int`! |  |
+| `display`<br>`String`! |  |
+| `preview`<br>`String`! |  |
+| `row`<br>`Int`! |  |
+| `sheetId`<br>`String`! |  |
+| `sheetName`<br>`String`! |  |
+
+## WorkbookFindResult
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `matches`<br>\[[WorkbookFindMatch](./objects.md#workbookfindmatch)!\]! |  |
+| `totalCount`<br>`Int`! |  |
 
 ## WorkbookFinding
 
@@ -8065,7 +8134,9 @@ A validation error/warning from bundle import.
 | Field and return type | Arguments and description |
 | --- | --- |
 | `active`<br>`Boolean`! |  |
+| `autoFilter`<br>[WorkbookAutoFilter](./objects.md#workbookautofilter) |  |
 | `columnCount`<br>`Int`! |  |
+| `conditionalFormatCount`<br>`Int`! |  |
 | `defaultColumnWidth`<br>`Float`! |  |
 | `defaultRowHeight`<br>`Float`! |  |
 | `findings`<br>\[[WorkbookFinding](./objects.md#workbookfinding)!\]! |  |
@@ -8401,6 +8472,8 @@ Cloud page metadata: author and timestamp information.
 | `workbookAssistance`<br>[WorkbookAssistance](./objects.md#workbookassistance)! | `caret`: `Int`!<br>`position`: [WorkbookPositionInput](./inputs.md#workbookpositioninput)!<br>`sumRows`: `Int`<br>`text`: `String`!<br><br>Lex an unfinished draft or propose a total below a numeric selection. |
 | `workbookCalcRanges`<br>\[[WorkbookCalcRange](./objects.md#workbookcalcrange)!\]! | `revisionId`: `String`!<br><br>Human-readable names and tables projected from one source revision. |
 | `workbookClipboard`<br>\[[WorkbookClipboardCell](./objects.md#workbookclipboardcell)!\]! | `columns`: `Int`!<br>`position`: [WorkbookPositionInput](./inputs.md#workbookpositioninput)!<br>`rows`: `Int`!<br><br>One revision-bound copy snapshot, in row-major order. |
+| `workbookFilterChoices`<br>[WorkbookFilterChoices](./objects.md#workbookfilterchoices)! | `column`: `Int`!<br>`historyId`: `String`<br>`revisionId`: `String`!<br>`sheetId`: `String`!<br><br>Distinct display values and checked state for one AutoFilter column. |
+| `workbookFind`<br>[WorkbookFindResult](./objects.md#workbookfindresult)! | `input`: [WorkbookFindInput](./inputs.md#workbookfindinput)!<br><br>Find matching cells across one visible sheet or the whole workbook. |
 | `workbookFormula`<br>[WorkbookFormula](./objects.md#workbookformula)! | `position`: [WorkbookPositionInput](./inputs.md#workbookpositioninput)!<br><br>Single-cell formula source and cached result, fenced by revisionId. |
 | `workbookRange`<br>[WorkbookTile](./objects.md#workbooktile)! | `columns`: `Int`!<br>`position`: [WorkbookPositionInput](./inputs.md#workbookpositioninput)!<br>`rows`: `Int`!<br><br>Zero-based viewport of at most 256 rows, 128 columns and 4096 cells. |
 | `workspaceId`<br>`String`! |  |

@@ -10101,6 +10101,14 @@ export interface GetWorkbookQuery {
           resizeRows: boolean;
           resizeColumns: boolean;
           objectCount: number;
+          conditionalFormatCount: number;
+          autoFilter: {
+            row: number;
+            column: number;
+            rows: number;
+            columns: number;
+            filteredColumns: Array<number>;
+          } | null;
           findings: Array<{
             kind: Types.WorkbookFindingKind;
             count: number;
@@ -10127,6 +10135,17 @@ export type WorkbookCellFieldsFragment = {
   result: Types.WorkbookResultOrigin;
   preservedOnly: boolean;
   spill: boolean;
+  conditional: {
+    foreground: string | null;
+    background: string | null;
+    bold: boolean | null;
+    italic: boolean | null;
+    underline: boolean | null;
+    strike: boolean | null;
+    dataBarFraction: number | null;
+    dataBarColor: string | null;
+    hideValue: boolean;
+  } | null;
 };
 
 export type GetWorkbookRangeQueryVariables = Exact<{
@@ -10255,6 +10274,55 @@ export interface GetWorkbookFormulaQuery {
         hidden: boolean;
         anchor: string | null;
         cell: WorkbookCellFieldsFragment;
+      };
+    } | null;
+  } | null;
+}
+
+export type GetWorkbookFindQueryVariables = Exact<{
+  workspaceId: string;
+  docId: string;
+  input: Types.WorkbookFindInput;
+}>;
+
+export interface GetWorkbookFindQuery {
+  workspace: {
+    doc: {
+      workbookFind: {
+        totalCount: number;
+        matches: Array<{
+          sheetId: string;
+          sheetName: string;
+          row: number;
+          column: number;
+          address: string;
+          display: string;
+          preview: string;
+        }>;
+      };
+    } | null;
+  } | null;
+}
+
+export type GetWorkbookFilterChoicesQueryVariables = Exact<{
+  workspaceId: string;
+  docId: string;
+  revisionId: string;
+  historyId?: string | null | undefined;
+  sheetId: string;
+  column: number;
+}>;
+
+export interface GetWorkbookFilterChoicesQuery {
+  workspace: {
+    doc: {
+      workbookFilterChoices: {
+        column: number;
+        active: boolean;
+        hasBlanks: boolean;
+        blanksChecked: boolean;
+        truncated: boolean;
+        items: Array<{ value: string; count: number; checked: boolean }>;
       };
     } | null;
   } | null;

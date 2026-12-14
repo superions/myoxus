@@ -2,9 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type {
   Address,
+  AutoFilterCommand,
+  ConditionalFormatCommand,
+  MergeMode,
   Position,
   Rectangle,
+  ReplaceCommand,
+  SortKey,
   StyleChange,
+  Target,
   WorkbookHost,
   WorkbookOperation,
   WorkbookWrite,
@@ -62,6 +68,7 @@ export class WorkbookEditor {
   readonly clipboard: WorkbookClipboard;
   readonly fill: FillGesture;
   readonly formula: FormulaTools;
+  formatPainter?: { source: Target; sticky: boolean; revisionId: string };
   private readonly writer: WorkbookHost["writer"];
   constructor(
     private readonly session: WorkbookSession,
@@ -85,6 +92,7 @@ export class WorkbookEditor {
         this.reset();
         this.retained = undefined;
         this.destination = undefined;
+        this.formatPainter = undefined;
       },
       {
         once: true,
@@ -409,12 +417,128 @@ export class WorkbookEditor {
       format: { target: { sheetId: view.sheet.id, ...selection }, change },
     });
   }
-  toggle(property: "bold" | "italic" | "underline") {
+  pickFormatPainter(sticky = false) {
+    const { view, info, selection, stale, error } = this.session;
+    if (
+      !view ||
+      !info ||
+      stale ||
+      error ||
+      !this.enabled ||
+      this.pending ||
+      this.formatting.disabled
+    )
+      return;
+    if (this.formatPainter && !sticky) {
+      this.formatPainter = undefined;
+      this.notify();
+      return;
+    }
+    this.formatPainter = {
+      source: { sheetId: view.sheet.id, ...selection },
+      sticky,
+      revisionId: info.revisionId,
+    };
+    this.notify();
+  }
+  cancelFormatPainter() {
+    if (!this.formatPainter) return;
+    this.formatPainter = undefined;
+    this.notify();
+  }
+  applyFormatPainter(area: Rectangle) {
+    const fp = this.formatPainter;
+    const { view, info, stale, error } = this.session;
+    if (
+      !fp ||
+      !view ||
+      !info ||
+      stale ||
+      error ||
+      !this.enabled ||
+      this.pending
+    ) {
+      this.formatPainter = undefined;
+      this.notify();
+      return;
+    }
+    const target: Target = { sheetId: view.sheet.id, ...area };
+    if (!fp.sticky) this.formatPainter = undefined;
+    this.start({ paintFormat: { source: fp.source, target } });
+  }
+  freeze(rows: number, columns: number) {
+    const { view, stale, error } = this.session;
+    if (!view || stale || error || !this.enabled || this.pending) return;
+    this.start({ freeze: { sheetId: view.sheet.id, rows, columns } });
+  }
+  merge(mode: MergeMode) {
+    const { view, selection, stale, error } = this.session;
+    if (
+      !view ||
+      stale ||
+      error ||
+      !this.enabled ||
+      this.pending ||
+      this.formatting.disabled
+    )
+      return;
+    this.start({
+      merge: { target: { sheetId: view.sheet.id, ...selection }, mode },
+    });
+  }
+  sort(
+    keys: SortKey[],
+    options?: {
+      target?: Rectangle;
+      hasHeader?: boolean | null;
+      matchCase?: boolean;
+      autoExpand?: boolean;
+    },
+  ) {
+    const { view, selection, stale, error } = this.session;
+    if (
+      !view ||
+      stale ||
+      error ||
+      !this.enabled ||
+      this.pending ||
+      !keys.length
+    )
+      return;
+    const area = options?.target ?? selection;
+    this.start({
+      sort: {
+        target: { sheetId: view.sheet.id, ...area },
+        keys,
+        hasHeader: options?.hasHeader,
+        matchCase: options?.matchCase ?? false,
+        autoExpand: options?.autoExpand ?? false,
+      },
+    });
+  }
+  autoFilter(command: AutoFilterCommand) {
+    const { view, stale, error } = this.session;
+    if (!view || stale || error || !this.enabled || this.pending) return;
+    this.start({ autoFilter: command });
+  }
+  conditionalFormat(command: ConditionalFormatCommand) {
+    const { view, stale, error } = this.session;
+    if (!view || stale || error || !this.enabled || this.pending) return;
+    this.start({ conditionalFormat: command });
+  }
+  replace(command: ReplaceCommand) {
+    const { view, stale, error } = this.session;
+    if (!view || stale || error || !this.enabled || this.pending) return;
+    this.start({ replace: command });
+  }
+  toggle(property: "bold" | "italic" | "underline" | "strike" | "wrap") {
     const state = this.formatting;
     if (property === "bold") this.format({ bold: state.bold !== true });
     if (property === "italic") this.format({ italic: state.italic !== true });
     if (property === "underline")
       this.format({ underline: state.underline !== true });
+    if (property === "strike") this.format({ strike: state.strike !== true });
+    if (property === "wrap") this.format({ wrap: state.wrap !== true });
   }
   history(action: "UNDO" | "REDO") {
     if (
@@ -523,16 +647,36 @@ export class WorkbookEditor {
           this.savedRevision = reply.revisionId;
           if (
             (structural ||
+              "freeze" in command ||
+              "sort" in command ||
+              "autoFilter" in command ||
               ("action" in command && command.action !== "RECALCULATE")) &&
             this.session.info?.revisionId === reply.revisionId
           ) {
             await this.session.revealCommitted(beforeAdd);
           } else if (
-            "format" in command &&
-            this.session.info?.revisionId === reply.revisionId &&
-            this.session.view?.sheet.id === command.format.target.sheetId
+            ("format" in command ||
+              "paintFormat" in command ||
+              "merge" in command ||
+              "conditionalFormat" in command) &&
+            this.session.info?.revisionId === reply.revisionId
           ) {
-            this.session.restoreSelection(command.format.target);
+            const restoreTarget =
+              "format" in command
+                ? command.format.target
+                : "paintFormat" in command
+                  ? command.paintFormat.target
+                  : "merge" in command
+                    ? command.merge.target
+                    : undefined;
+            if (
+              restoreTarget &&
+              this.session.view?.sheet.id === restoreTarget.sheetId
+            ) {
+              this.session.restoreSelection(restoreTarget);
+            } else {
+              this.advance(next);
+            }
           } else this.advance(next);
           return reply.revisionId;
         }

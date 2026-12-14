@@ -52,11 +52,64 @@ projection_enum!(
   myoxus_application::xlsx::NumberPreset,
   General,
   Number,
+  Comma,
   Date,
   Percentage,
   Euro,
   Dollar,
   Pound
+);
+projection_enum!(
+  WorkbookDecimalStep,
+  myoxus_application::xlsx::DecimalStep,
+  Increase,
+  Decrease
+);
+projection_enum!(
+  WorkbookBorderPreset,
+  myoxus_application::xlsx::BorderPreset,
+  None,
+  All,
+  Outside,
+  Top,
+  Bottom,
+  BottomDouble,
+  TopAndBottomDouble,
+  Left,
+  Right
+);
+projection_enum!(
+  WorkbookMergeMode,
+  myoxus_application::xlsx::MergeMode,
+  MergeCenter,
+  Merge,
+  Unmerge
+);
+projection_enum!(
+  WorkbookCfHighlightOp,
+  myoxus_application::xlsx::CfHighlightOp,
+  Greater,
+  Less,
+  Equal,
+  NotEqual,
+  Between,
+  ContainsText,
+  Duplicate
+);
+projection_enum!(
+  WorkbookCfHighlightPreset,
+  myoxus_application::xlsx::CfHighlightPreset,
+  Red,
+  Yellow,
+  Green,
+  Blue
+);
+projection_enum!(
+  WorkbookCfColorScalePreset,
+  myoxus_application::xlsx::CfColorScalePreset,
+  GreenYellowRed,
+  RedYellowGreen,
+  BlueWhiteRed
 );
 projection_enum!(WorkbookVisibility, SheetVisibility, Visible, Hidden, VeryHidden);
 projection_enum!(
@@ -171,6 +224,15 @@ struct WorkbookFinding {
 }
 
 #[derive(SimpleObject)]
+struct WorkbookAutoFilter {
+  row: u32,
+  column: u32,
+  rows: u32,
+  columns: u32,
+  filtered_columns: Vec<u32>,
+}
+
+#[derive(SimpleObject)]
 struct WorkbookSheet {
   findings: Vec<WorkbookFinding>,
   id: String,
@@ -189,6 +251,8 @@ struct WorkbookSheet {
   resize_rows: bool,
   resize_columns: bool,
   object_count: usize,
+  auto_filter: Option<WorkbookAutoFilter>,
+  conditional_format_count: usize,
 }
 
 #[derive(InputObject)]
@@ -237,6 +301,19 @@ struct WorkbookDrawing {
 }
 
 #[derive(SimpleObject)]
+struct WorkbookConditionalStyle {
+  foreground: Option<String>,
+  background: Option<String>,
+  bold: Option<bool>,
+  italic: Option<bool>,
+  underline: Option<bool>,
+  strike: Option<bool>,
+  data_bar_fraction: Option<f32>,
+  data_bar_color: Option<String>,
+  hide_value: bool,
+}
+
+#[derive(SimpleObject)]
 struct WorkbookCell {
   row: u32,
   column: u32,
@@ -252,6 +329,7 @@ struct WorkbookCell {
   result: WorkbookResultOrigin,
   preserved_only: bool,
   spill: bool,
+  conditional: Option<WorkbookConditionalStyle>,
 }
 #[derive(SimpleObject)]
 struct WorkbookCellStyle {
@@ -314,6 +392,17 @@ impl From<v::Cell> for WorkbookCell {
       result: c.result.into(),
       preserved_only: c.preserved_only,
       spill: c.spill,
+      conditional: c.conditional.map(|cf| WorkbookConditionalStyle {
+        foreground: cf.foreground,
+        background: cf.background,
+        bold: cf.bold,
+        italic: cf.italic,
+        underline: cf.underline,
+        strike: cf.strike,
+        data_bar_fraction: cf.data_bar_fraction,
+        data_bar_color: cf.data_bar_color,
+        hide_value: cf.hide_value,
+      }),
     }
   }
 }
@@ -448,6 +537,57 @@ pub struct WorkbookClipboardCell {
   date: bool,
 }
 
+#[derive(InputObject)]
+pub struct WorkbookFindInput {
+  revision_id: String,
+  history_id: Option<String>,
+  locale: Option<String>,
+  sheet_id: Option<String>,
+  #[graphql(validator(min_length = 1, max_length = 256))]
+  query: String,
+  #[graphql(default)]
+  match_case: bool,
+  #[graphql(default)]
+  whole_cell: bool,
+  #[graphql(default)]
+  look_in_formulas: bool,
+  limit: Option<u32>,
+}
+
+#[derive(SimpleObject)]
+pub struct WorkbookFindMatch {
+  sheet_id: String,
+  sheet_name: String,
+  row: u32,
+  column: u32,
+  address: String,
+  display: String,
+  preview: String,
+}
+
+#[derive(SimpleObject)]
+pub struct WorkbookFindResult {
+  total_count: usize,
+  matches: Vec<WorkbookFindMatch>,
+}
+
+#[derive(SimpleObject)]
+pub struct WorkbookFilterChoiceItem {
+  value: String,
+  count: usize,
+  checked: bool,
+}
+
+#[derive(SimpleObject)]
+pub struct WorkbookFilterChoices {
+  column: u32,
+  active: bool,
+  has_blanks: bool,
+  blanks_checked: bool,
+  truncated: bool,
+  items: Vec<WorkbookFilterChoiceItem>,
+}
+
 pub struct Read {
   state: Arc<ApiState>,
   source: DocResource,
@@ -540,6 +680,14 @@ impl Read {
           resize_rows: s.resize_rows,
           resize_columns: s.resize_columns,
           object_count: s.object_count,
+          auto_filter: s.auto_filter.map(|af| WorkbookAutoFilter {
+            row: af.range.row,
+            column: af.range.column,
+            rows: af.range.rows,
+            columns: af.range.columns,
+            filtered_columns: af.filtered_columns,
+          }),
+          conditional_format_count: s.conditional_format_count,
           findings: s
             .findings
             .into_iter()
@@ -735,6 +883,89 @@ impl Read {
       formula: f.formula,
       hidden: f.hidden,
       anchor: f.anchor,
+    })
+  }
+
+  pub async fn find(&self, input: WorkbookFindInput) -> Result<WorkbookFindResult> {
+    let revision = v::ViewRevision {
+      language: Language::from_tag(input.locale.as_deref()),
+      history_id: history(input.history_id)?,
+      revision_id: uuid(&input.revision_id)?,
+    };
+    let sheet_id = input.sheet_id.as_deref().map(uuid).transpose()?;
+    let service = WorkbookService {
+      documents: self.state.doc(),
+      permission: &self.state.permission_service(),
+    };
+    let res = service
+      .find(
+        &self.source,
+        revision,
+        v::FindQuery {
+          sheet_id,
+          query: input.query,
+          match_case: input.match_case,
+          whole_cell: input.whole_cell,
+          look_in_formulas: input.look_in_formulas,
+          limit: input.limit.unwrap_or(200) as usize,
+        },
+      )
+      .await
+      .map_err(projection_error)?;
+    Ok(WorkbookFindResult {
+      total_count: res.total_count,
+      matches: res
+        .matches
+        .into_iter()
+        .map(|m| WorkbookFindMatch {
+          sheet_id: m.sheet_id.to_string(),
+          sheet_name: m.sheet_name,
+          row: m.row,
+          column: m.column,
+          address: m.address,
+          display: m.display,
+          preview: m.preview,
+        })
+        .collect(),
+    })
+  }
+
+  pub async fn filter_choices(
+    &self,
+    revision_id: String,
+    history_id: Option<String>,
+    sheet_id: String,
+    column: u32,
+  ) -> Result<WorkbookFilterChoices> {
+    let revision = v::ViewRevision {
+      language: Language::En,
+      history_id: history(history_id)?,
+      revision_id: uuid(&revision_id)?,
+    };
+    let sheet_uuid = uuid(&sheet_id)?;
+    let service = WorkbookService {
+      documents: self.state.doc(),
+      permission: &self.state.permission_service(),
+    };
+    let res = service
+      .filter_choices(&self.source, revision, sheet_uuid, column)
+      .await
+      .map_err(projection_error)?;
+    Ok(WorkbookFilterChoices {
+      column: res.column,
+      active: res.active,
+      has_blanks: res.has_blanks,
+      blanks_checked: res.blanks_checked,
+      truncated: res.truncated,
+      items: res
+        .items
+        .into_iter()
+        .map(|i| WorkbookFilterChoiceItem {
+          value: i.value,
+          count: i.count,
+          checked: i.checked,
+        })
+        .collect(),
     })
   }
 }

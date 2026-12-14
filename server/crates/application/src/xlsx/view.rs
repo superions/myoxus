@@ -69,6 +69,11 @@ pub struct SheetFinding {
   pub address: String,
 }
 
+pub struct AutoFilterInfo {
+  pub range: CellRange,
+  pub filtered_columns: Vec<u32>,
+}
+
 pub struct SheetInfo {
   pub findings: Vec<SheetFinding>,
   pub id: Uuid,
@@ -87,6 +92,8 @@ pub struct SheetInfo {
   pub resize_rows: bool,
   pub resize_columns: bool,
   pub object_count: usize,
+  pub auto_filter: Option<AutoFilterInfo>,
+  pub conditional_format_count: usize,
 }
 
 pub struct Tile {
@@ -123,6 +130,18 @@ pub enum DrawingKind {
   Slicer,
 }
 
+pub struct ConditionalStyle {
+  pub foreground: Option<String>,
+  pub background: Option<String>,
+  pub bold: Option<bool>,
+  pub italic: Option<bool>,
+  pub underline: Option<bool>,
+  pub strike: Option<bool>,
+  pub data_bar_fraction: Option<f32>,
+  pub data_bar_color: Option<String>,
+  pub hide_value: bool,
+}
+
 pub struct Cell {
   pub row: u32,
   pub column: u32,
@@ -134,6 +153,7 @@ pub struct Cell {
   pub result: ResultOrigin,
   pub preserved_only: bool,
   pub spill: bool,
+  pub conditional: Option<ConditionalStyle>,
 }
 
 pub enum ResultOrigin {
@@ -175,7 +195,7 @@ pub struct Border {
   pub width: u8,
   pub pattern: &'static str,
 }
-#[derive(Debug, Clone, Copy, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 pub enum Horizontal {
   General,
   Left,
@@ -186,6 +206,7 @@ pub enum Horizontal {
   CenterAcross,
   Distributed,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 pub enum Vertical {
   Top,
   Center,
@@ -222,6 +243,45 @@ pub struct FormulaDetail {
   pub formula: Option<String>,
   pub hidden: bool,
   pub anchor: Option<String>,
+}
+
+pub struct FindQuery {
+  pub sheet_id: Option<Uuid>,
+  pub query: String,
+  pub match_case: bool,
+  pub whole_cell: bool,
+  pub look_in_formulas: bool,
+  pub limit: usize,
+}
+
+pub struct FindMatch {
+  pub sheet_id: Uuid,
+  pub sheet_name: String,
+  pub row: u32,
+  pub column: u32,
+  pub address: String,
+  pub display: String,
+  pub preview: String,
+}
+
+pub struct FindResult {
+  pub total_count: usize,
+  pub matches: Vec<FindMatch>,
+}
+
+pub struct FilterChoiceItem {
+  pub value: String,
+  pub count: usize,
+  pub checked: bool,
+}
+
+pub struct FilterChoicesResult {
+  pub column: u32,
+  pub active: bool,
+  pub has_blanks: bool,
+  pub blanks_checked: bool,
+  pub truncated: bool,
+  pub items: Vec<FilterChoiceItem>,
 }
 
 #[derive(Clone, Copy)]
@@ -460,6 +520,42 @@ impl WorkbookService<'_> {
         revision.history_id,
         Some(revision.revision_id),
         move |model, pointer| model.formula(pointer.revision_id, sheet_id, row, column, revision.language),
+      )
+      .await
+  }
+
+  #[tracing::instrument(skip_all)]
+  pub async fn find(&self, source: &DocResource, revision: ViewRevision, query: FindQuery) -> AuthResult<FindResult> {
+    if query.query.is_empty() || query.query.chars().count() > 256 {
+      return Err(AuthError::InvalidInput("MIX_WORKBOOK_INVALID_COMMAND".into()));
+    }
+    self
+      .project(
+        source,
+        revision.history_id,
+        Some(revision.revision_id),
+        move |model, _| model.find(&query, revision.language),
+      )
+      .await
+  }
+
+  #[tracing::instrument(skip_all)]
+  pub async fn filter_choices(
+    &self,
+    source: &DocResource,
+    revision: ViewRevision,
+    sheet_id: Uuid,
+    column: u32,
+  ) -> AuthResult<FilterChoicesResult> {
+    if column >= CellRange::MAX_COLUMNS {
+      return Err(invalid_range());
+    }
+    self
+      .project(
+        source,
+        revision.history_id,
+        Some(revision.revision_id),
+        move |model, _| model.filter_choices(sheet_id, column),
       )
       .await
   }

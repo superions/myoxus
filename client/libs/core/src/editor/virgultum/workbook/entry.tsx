@@ -187,6 +187,43 @@ export function EntryField({
   );
 }
 
+export function FormulaPendingActions({ session }: Props) {
+  const { edit } = session;
+  const t = useI18n();
+  if (!edit.enabled || edit.retained || !edit.pending) return null;
+  const confirm = t["Confirm"]();
+  const cancel = t["Cancel"]();
+  return (
+    <>
+      <IconButton
+        variant="plain"
+        tooltip={cancel}
+        aria-label={cancel}
+        disabled={edit.saving}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => edit.cancel()}
+      >
+        <CloseIcon />
+      </IconButton>
+      <IconButton
+        variant="plain"
+        tooltip={confirm}
+        aria-label={confirm}
+        disabled={
+          !edit.draft ||
+          edit.locked ||
+          edit.problem === "conflict" ||
+          edit.problem === "confirm-excel"
+        }
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => edit.commit()}
+      >
+        <CheckIcon />
+      </IconButton>
+    </>
+  );
+}
+
 export function EditActions({ session }: Props) {
   const { edit, info } = session;
   const t = useI18n();
@@ -323,7 +360,7 @@ export function EditActions({ session }: Props) {
     </>
   );
 }
-function ClipboardActions({ session: { edit } }: Props) {
+export function ClipboardActions({ session: { edit } }: Props) {
   const t = useI18n();
   const [opened, setOpened] = useState(false);
   const copy = t["Copy"](),

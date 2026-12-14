@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createOperationUuid } from "@myoxus/core/utils/uuid";
-import type { WorkbookWrite } from "@virgultum/content/workbook";
+import type { FindQuery, WorkbookWrite } from "@virgultum/content/workbook";
 import {
   type CalcLinkInput,
   type BindCalcRangeInput,
@@ -8,14 +8,23 @@ import {
   getWorkbookCalcRangesQuery,
   bindCalcRangeMutation,
   WorkbookAxis,
+  WorkbookBorderPreset,
+  WorkbookCfColorScalePreset,
+  WorkbookCfHighlightOp,
+  WorkbookCfHighlightPreset,
+  WorkbookDecimalStep,
+  WorkbookMergeMode,
   WorkbookNumberPreset,
   WorkbookHorizontal,
+  WorkbookVertical,
   WorkbookCommandAction,
   executeWorkbookCommandMutation,
   getDocumentEditorKindQuery,
   getWorkbookFormulaQuery,
   getWorkbookClipboardQuery,
   getWorkbookAssistanceQuery,
+  getWorkbookFindQuery,
+  getWorkbookFilterChoicesQuery,
   getWorkbookQuery,
   getWorkbookRangeQuery,
   type RecursiveMaybeFields,
@@ -49,6 +58,13 @@ function encodeOperation(
           change: { number: WorkbookNumberPreset[change.number] },
         },
       };
+    if ("decimals" in change)
+      return {
+        format: {
+          target,
+          change: { decimals: WorkbookDecimalStep[change.decimals] },
+        },
+      };
     if ("horizontal" in change)
       return {
         format: {
@@ -56,7 +72,54 @@ function encodeOperation(
           change: { horizontal: WorkbookHorizontal[change.horizontal] },
         },
       };
+    if ("vertical" in change)
+      return {
+        format: {
+          target,
+          change: { vertical: WorkbookVertical[change.vertical] },
+        },
+      };
+    if ("border" in change)
+      return {
+        format: {
+          target,
+          change: { border: WorkbookBorderPreset[change.border] },
+        },
+      };
     return { format: { target, change } };
+  }
+  if ("merge" in command) {
+    return {
+      merge: {
+        target: command.merge.target,
+        mode: WorkbookMergeMode[command.merge.mode],
+      },
+    };
+  }
+  if ("conditionalFormat" in command) {
+    const cf = command.conditionalFormat;
+    if ("highlight" in cf) {
+      return {
+        conditionalFormat: {
+          highlight: {
+            ...cf.highlight,
+            op: WorkbookCfHighlightOp[cf.highlight.op],
+            preset: WorkbookCfHighlightPreset[cf.highlight.preset],
+          },
+        },
+      };
+    }
+    if ("colorScale" in cf) {
+      return {
+        conditionalFormat: {
+          colorScale: {
+            ...cf.colorScale,
+            preset: WorkbookCfColorScalePreset[cf.colorScale.preset],
+          },
+        },
+      };
+    }
+    return { conditionalFormat: cf };
   }
   if ("structure" in command) {
     const { change, confirmation } = command.structure;
@@ -334,6 +397,56 @@ export class WorkbookReader {
       context: { signal },
     });
     return selected(workspace?.doc?.workbookFormula, position, signal);
+  }
+
+  async find(revisionId: string, query: FindQuery, signal: AbortSignal) {
+    const { workspaceId, docId, historyId, locale } = this;
+    const { workspace } = await this.server.gql({
+      query: getWorkbookFindQuery,
+      variables: {
+        workspaceId,
+        docId,
+        input: {
+          revisionId,
+          historyId,
+          locale,
+          sheetId: query.sheetId ?? null,
+          query: query.query,
+          matchCase: query.matchCase,
+          wholeCell: query.wholeCell,
+          lookInFormulas: query.lookInFormulas,
+          limit: query.limit,
+        },
+      },
+      context: { signal },
+    });
+    signal.throwIfAborted();
+    if (!workspace?.doc) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
+    return workspace.doc.workbookFind;
+  }
+
+  async filterChoices(
+    revisionId: string,
+    sheetId: string,
+    column: number,
+    signal: AbortSignal,
+  ) {
+    const { workspaceId, docId, historyId } = this;
+    const { workspace } = await this.server.gql({
+      query: getWorkbookFilterChoicesQuery,
+      variables: {
+        workspaceId,
+        docId,
+        revisionId,
+        historyId,
+        sheetId,
+        column,
+      },
+      context: { signal },
+    });
+    signal.throwIfAborted();
+    if (!workspace?.doc) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
+    return workspace.doc.workbookFilterChoices;
   }
 }
 

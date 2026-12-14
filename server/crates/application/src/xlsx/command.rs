@@ -1,6 +1,103 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use myoxus_domain::workbook::CellRange;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum MergeMode {
+  MergeCenter,
+  Merge,
+  Unmerge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct SortKey {
+  pub column: u32,
+  pub descending: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub enum AutoFilterCommand {
+  Toggle {
+    target: CellRange,
+  },
+  FilterValues {
+    sheet_id: Uuid,
+    column: u32,
+    values: Vec<String>,
+    include_blanks: bool,
+  },
+  ClearColumn {
+    sheet_id: Uuid,
+    column: u32,
+  },
+  ClearAll {
+    sheet_id: Uuid,
+  },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum CfHighlightOp {
+  Greater,
+  Less,
+  Equal,
+  NotEqual,
+  Between,
+  ContainsText,
+  Duplicate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum CfHighlightPreset {
+  Red,
+  Yellow,
+  Green,
+  Blue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum CfColorScalePreset {
+  GreenYellowRed,
+  RedYellowGreen,
+  BlueWhiteRed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub enum ConditionalFormatCommand {
+  Highlight {
+    target: CellRange,
+    op: CfHighlightOp,
+    value_a: Option<String>,
+    value_b: Option<String>,
+    preset: CfHighlightPreset,
+  },
+  ColorScale {
+    target: CellRange,
+    preset: CfColorScalePreset,
+  },
+  DataBar {
+    target: CellRange,
+    color: u32,
+  },
+  ClearRange {
+    target: CellRange,
+  },
+  ClearSheet {
+    sheet_id: Uuid,
+  },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ReplaceCommand {
+  pub sheet_id: Option<Uuid>,
+  pub target: Option<CellRange>,
+  pub find: String,
+  pub replace: String,
+  pub match_case: bool,
+  pub whole_cell: bool,
+  pub replace_all: bool,
+  pub language: super::Language,
+}
 
 /// Only the requested style property changes. Existing file-specific
 /// number formats remain opaque unless the user chooses a new preset.
@@ -8,6 +105,7 @@ use myoxus_domain::workbook::CellRange;
 pub enum NumberPreset {
   General,
   Number,
+  Comma,
   Date,
   Percentage,
   Euro,
@@ -15,13 +113,45 @@ pub enum NumberPreset {
   Pound,
 }
 
-#[derive(Debug, Clone, Copy, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum DecimalStep {
+  Increase,
+  Decrease,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum BorderPreset {
+  None,
+  All,
+  Outside,
+  Top,
+  Bottom,
+  BottomDouble,
+  TopAndBottomDouble,
+  Left,
+  Right,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub enum StyleChange {
   Number(NumberPreset),
+  Decimals(DecimalStep),
   Horizontal(view::Horizontal),
+  Vertical(view::Vertical),
+  Wrap(bool),
   Bold(bool),
   Italic(bool),
   Underline(bool),
+  Strike(bool),
+  /// Explicit font family name (`None` restores the workbook default font).
+  FontFamily(Option<String>),
+  /// Font size in points (`6..=72`).
+  FontSize(u16),
+  /// Explicit RGB text color `0xRRGGBB` (`None` restores automatic ink).
+  Foreground(Option<u32>),
+  /// Explicit solid RGB cell fill `0xRRGGBB` (`None` clears fill).
+  Background(Option<u32>),
+  Border(BorderPreset),
 }
 
 use super::view;

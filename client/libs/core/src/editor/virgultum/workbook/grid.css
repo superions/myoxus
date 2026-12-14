@@ -214,6 +214,153 @@
   border-top: 1px solid var(--mantine-color-default-border);
 }
 
+.workbook-ribbon {
+  width: 100%;
+  border-radius: 0;
+  border-inline: 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  box-shadow: none;
+  padding-block: 0.25rem;
+  padding-inline: 0.35rem;
+}
+
+.workbook-ribbon [data-myoxus-ui-role="toolbar-surface-content"] {
+  --group-gap: 2px !important;
+  gap: 4px 2px !important;
+  width: 100%;
+  align-items: center;
+  --ai-size: 1.5625rem;
+}
+
+.workbook-ribbon button {
+  --button-height: 1.5625rem;
+  min-height: 1.5625rem;
+  height: 1.5625rem;
+}
+
+.workbook-ribbon [data-myoxus-ui-role="icon-button"],
+.workbook-ribbon .mantine-ActionIcon-root {
+  width: 1.5625rem;
+  min-width: 1.5625rem;
+  height: 1.5625rem;
+  min-height: 1.5625rem;
+}
+
+.workbook-ribbon .workbook-ribbon-select {
+  padding-inline: 0.35rem !important;
+  height: 1.5625rem !important;
+  min-height: 1.5625rem !important;
+}
+
+.workbook-ribbon .workbook-ribbon-select .mantine-Button-section {
+  margin-inline-start: 0.15rem !important;
+}
+
+.workbook-ribbon-select-label {
+  display: inline-block;
+  max-width: 4.4rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.workbook-ribbon [role="separator"] {
+  margin-inline: 0.05rem;
+  height: 1rem;
+  align-self: center;
+}
+
+.workbook-formula-row {
+  width: 100%;
+  border-radius: 0;
+  border-inline: 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  box-shadow: none;
+  padding-block: 0.3rem;
+  padding-inline: 0.45rem;
+}
+
+.workbook-formula-row [data-myoxus-ui-role="toolbar-surface-content"] {
+  width: 100%;
+  flex-wrap: nowrap;
+}
+
+.workbook-formula-fx {
+  font-family: var(--mantine-font-family-monospace);
+  font-style: italic;
+  font-weight: 600;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+  padding-inline: 0.25rem;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.workbook-glyph-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.workbook-color-icon {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1;
+}
+
+.workbook-color-bar {
+  display: block;
+  width: 14px;
+  height: 2.5px;
+  border-radius: 1px;
+  border: 1px solid
+    color-mix(in srgb, var(--mantine-color-default-border) 80%, transparent);
+}
+
+.workbook-color-palette {
+  display: grid;
+  grid-template-columns: repeat(8, 22px);
+  gap: 5px;
+  padding: 6px 8px;
+}
+
+.workbook-color-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--mantine-radius-xs);
+  border: 1px solid
+    color-mix(in srgb, var(--mantine-color-text) 20%, transparent);
+  padding: 0;
+  cursor: pointer;
+  transition:
+    transform 100ms ease,
+    box-shadow 100ms ease;
+}
+
+.workbook-color-swatch:hover,
+.workbook-color-swatch:focus-visible {
+  transform: scale(1.12);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--mantine-primary-color-filled);
+}
+
+.workbook-color-swatch[data-selected="true"] {
+  box-shadow:
+    0 0 0 1.5px var(--mantine-color-body),
+    0 0 0 3px var(--mantine-primary-color-filled);
+}
+
 .workbook-sheet-bar {
   border-top: 1px solid var(--mantine-color-default-border);
 }
@@ -244,4 +391,136 @@
 .calc-table-resize-handle:hover::after,
 .calc-table-resize-handle:focus-visible::after {
   background: var(--mantine-primary-color-filled);
+}
+
+/* Conditional formatting horizontal data bar */
+.workbook-data-bar {
+  position: absolute;
+  inset-block: 2px;
+  inset-inline-start: 2px;
+  max-width: calc(100% - 4px);
+  border-radius: 2px;
+  opacity: 0.32;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.workbook-cell-value {
+  position: relative;
+  z-index: 1;
+}
+
+/* Freeze pane dividers */
+.workbook-grid [data-freeze-row-edge="true"] {
+  border-bottom: 2px solid
+    color-mix(
+      in srgb,
+      var(--mantine-primary-color-filled) 55%,
+      var(--mantine-color-default-border)
+    ) !important;
+}
+
+.workbook-grid [data-freeze-col-edge="true"] {
+  border-inline-end: 2px solid
+    color-mix(
+      in srgb,
+      var(--mantine-primary-color-filled) 55%,
+      var(--mantine-color-default-border)
+    ) !important;
+}
+
+/* Format painter active state & source outline */
+.workbook-grid[data-format-painter="true"] [role="gridcell"] {
+  cursor: crosshair;
+}
+
+.workbook-grid:not([data-grid-active="false"])
+  [role="gridcell"][data-painter-source="true"] {
+  outline: 2px dashed var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 100vmax
+    color-mix(in srgb, var(--mantine-primary-color-filled) 10%, transparent);
+  z-index: 2;
+}
+
+.workbook-ctx-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  font-size: 0.95em;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* AutoFilter column header trigger & popover list */
+.workbook-grid [role="gridcell"][data-filter-header="true"] {
+  padding-inline-end: 1.55rem;
+}
+
+.workbook-filter-trigger {
+  position: absolute;
+  inset-inline-end: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1.125rem;
+  height: 1.125rem;
+  padding: 0;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-xs);
+  background: var(--mantine-color-body);
+  color: var(--mantine-color-dimmed);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.workbook-filter-trigger svg {
+  width: 12px;
+  height: 12px;
+}
+
+.workbook-filter-trigger:hover,
+.workbook-filter-trigger:focus-visible {
+  border-color: var(--mantine-primary-color-filled);
+  color: var(--mantine-color-text);
+  outline: none;
+}
+
+.workbook-filter-trigger[data-active="true"] {
+  background: var(--mantine-primary-color-light);
+  border-color: var(--mantine-primary-color-filled);
+  color: var(--mantine-primary-color-light-color);
+}
+
+.workbook-filter-list {
+  max-height: 13rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding-inline: 0.15rem;
+}
+
+/* Docked Find & Replace bar */
+.workbook-find-bar {
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-body);
+}
+
+.workbook-find-row {
+  width: 100%;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+  padding-block: 0.25rem;
+  padding-inline: 0.45rem;
+}
+
+.workbook-find-row [data-myoxus-ui-role="toolbar-surface-content"] {
+  gap: 0.2rem;
+  width: 100%;
+  --ai-size: 1.625rem;
 }

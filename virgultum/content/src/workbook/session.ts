@@ -3,6 +3,9 @@ import type {
   Address,
   Cell,
   Detail,
+  FilterChoices,
+  FindQuery,
+  FindResult,
   Rectangle,
   Tile,
   WorkbookHost,
@@ -514,6 +517,38 @@ export class WorkbookSession {
   async jump(text: string) {
     if (this.edit.pending) return this.edit.refuse();
     await this.locate(text);
+  }
+  async find(
+    query: FindQuery,
+    signal: AbortSignal,
+  ): Promise<FindResult | undefined> {
+    if (
+      !this.host.find ||
+      !this.info ||
+      this.error ||
+      this.lifetime.signal.aborted
+    )
+      return undefined;
+    return this.host.find(this.info.revisionId, query, signal);
+  }
+  async filterChoices(
+    column: number,
+    signal: AbortSignal,
+  ): Promise<FilterChoices | undefined> {
+    if (
+      !this.host.filterChoices ||
+      !this.info ||
+      !this.view ||
+      this.error ||
+      this.lifetime.signal.aborted
+    )
+      return undefined;
+    return this.host.filterChoices(
+      this.info.revisionId,
+      this.view.sheet.id,
+      column,
+      signal,
+    );
   }
   /** An acknowledged structural edit can move either viewport boundary.
    * Resolve the cursor with current metrics before handing input back. */

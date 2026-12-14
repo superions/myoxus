@@ -1013,7 +1013,26 @@ function RangeCard({
                 active={showToolbar}
                 gridlines={effectiveGridlines}
                 showHeaders={effectiveHeaders}
+                onActivate={() => setActive(true)}
                 onEscape={exitToPage}
+                embeddedActions={
+                  isHistory
+                    ? undefined
+                    : {
+                        canAddRow,
+                        canAddColumn,
+                        canRemoveRow,
+                        canRemoveColumn,
+                        onAddRow: () => void adjustRange(1, 0),
+                        onAddColumn: () => void adjustRange(0, 1),
+                        onRemoveRow: () => void adjustRange(-1, 0),
+                        onRemoveColumn: () => void adjustRange(0, -1),
+                        gridlines: effectiveGridlines,
+                        headers: effectiveHeaders,
+                        onToggleGridlines: toggleGridlines,
+                        onToggleHeaders: toggleHeaders,
+                      }
+                }
               />
             </Stack>
             {/* Place the active formula bar below the grid so first click and

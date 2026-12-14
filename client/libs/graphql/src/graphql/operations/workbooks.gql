@@ -43,6 +43,14 @@ query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String, $l
           resizeRows
           resizeColumns
           objectCount
+          autoFilter {
+            row
+            column
+            rows
+            columns
+            filteredColumns
+          }
+          conditionalFormatCount
           findings {
             kind
             count
@@ -69,6 +77,17 @@ fragment WorkbookCellFields on WorkbookCell {
   result
   preservedOnly
   spill
+  conditional {
+    foreground
+    background
+    bold
+    italic
+    underline
+    strike
+    dataBarFraction
+    dataBarColor
+    hideValue
+  }
 }
 
 query getWorkbookRange(
@@ -190,6 +209,56 @@ query getWorkbookFormula($workspaceId: String!, $docId: String!, $position: Work
         formula
         hidden
         anchor
+      }
+    }
+  }
+}
+
+query getWorkbookFind($workspaceId: String!, $docId: String!, $input: WorkbookFindInput!) {
+  workspace(id: $workspaceId) {
+    doc(docId: $docId) {
+      workbookFind(input: $input) {
+        totalCount
+        matches {
+          sheetId
+          sheetName
+          row
+          column
+          address
+          display
+          preview
+        }
+      }
+    }
+  }
+}
+
+query getWorkbookFilterChoices(
+  $workspaceId: String!
+  $docId: String!
+  $revisionId: String!
+  $historyId: String
+  $sheetId: String!
+  $column: Int!
+) {
+  workspace(id: $workspaceId) {
+    doc(docId: $docId) {
+      workbookFilterChoices(
+        revisionId: $revisionId
+        historyId: $historyId
+        sheetId: $sheetId
+        column: $column
+      ) {
+        column
+        active
+        hasBlanks
+        blanksChecked
+        truncated
+        items {
+          value
+          count
+          checked
+        }
       }
     }
   }

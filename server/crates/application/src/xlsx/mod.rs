@@ -7,7 +7,10 @@ mod calc_table;
 pub use calc_table::{CalcBinding, CalcLink, CalcRange, CalcTable, InlineScope};
 mod command;
 mod mutation;
-pub use command::{Block, CellCommand, CellInput, NumberPreset, StyleChange, WorkbookEdit};
+pub use command::{
+  AutoFilterCommand, Block, BorderPreset, CellCommand, CellInput, CfColorScalePreset, CfHighlightOp, CfHighlightPreset,
+  ConditionalFormatCommand, DecimalStep, MergeMode, NumberPreset, ReplaceCommand, SortKey, StyleChange, WorkbookEdit,
+};
 pub use mutation::{
   Publication, SheetCommand, StructureCommand, StructureImpact, VerifiedRevision, WorkbookCommit, WorkbookMutation,
   WorkbookOperation, WorkbookOutcome, WorkbookRequest, WorkbookWrite,
