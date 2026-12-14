@@ -1,12 +1,6 @@
 import { EditorFrameNavigator } from "@myoxus/core/editor/view-extensions/editor-view/editor-chrome/frame-navigator";
-import { DocsService } from "@myoxus/core/modules/doc";
-import {
-  TemplateDocService,
-  type WorkspacePresentationTemplateDescriptor,
-} from "@myoxus/core/modules/template-doc";
-import { extractPresentationTemplateApplyPayload } from "@myoxus/core/modules/template-doc/services/presentation-template-materializer";
+import type { WorkspacePresentationTemplateDescriptor } from "@myoxus/core/modules/template-doc";
 import { WorkbenchService } from "@myoxus/core/modules/workbench";
-import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import {
   LayoutTemplateIcon,
@@ -21,6 +15,7 @@ import {
   Box,
   Button,
   Card,
+  DetailPageContextScrollRoot,
   DisclosureCard,
   DisclosureCardIndicator,
   DisclosureCardTrigger,
@@ -30,7 +25,6 @@ import {
   MediaPreviewFrame,
   MediaPreviewImage,
   MyoxusText,
-  notify,
   Popover,
   PopoverContent,
   PopoverTarget,
@@ -41,27 +35,24 @@ import {
   Textarea,
   Tooltip,
 } from "@myoxus/ui-facade";
+import { isFrameBlock } from "@virgultum/editor/blocks/frame";
 import {
   FrameNavigatorController,
   type PresentationTemplateApplyPayload,
 } from "@virgultum/editor/fragments/frame-panel";
+import { Bound } from "@virgultum/editor/global/gfx";
 import type { EditorHost } from "@virgultum/editor/std";
+import { GfxControllerIdentifier } from "@virgultum/editor/std/gfx";
 import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import { usePresentationTemplates } from "./use-presentation-templates";
 
 const FRAME_FIT_PADDING = [20, 20, 20, 20] as const;
-
-type CachedTemplatePayload = {
-  applyPayload: PresentationTemplateApplyPayload;
-  assetsUploaded: boolean;
-  assets: Array<{ key: string; blob: Blob }>;
-};
 
 export interface EditorFramePanelProps {
   editor: EditorHost | null;
@@ -80,31 +71,24 @@ export const EditorFramePanel = ({
   loadTemplatePayload,
 }: EditorFramePanelProps) => {
   const t = useI18n();
-  const docsService = useServiceOptional(DocsService);
-  const templateDocService = useServiceOptional(TemplateDocService);
   const workbench = useServiceOptional(WorkbenchService)?.workbench;
-  const workspace = useServiceOptional(WorkspaceService)?.workspace;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [layoutPickerOpen, setLayoutPickerOpen] = useState(false);
   const [designPickerOpen, setDesignPickerOpen] = useState(false);
   const [notesExpanded, setNotesExpanded] = useState(true);
-  const [fetchedTemplates, setFetchedTemplates] = useState<
-    WorkspacePresentationTemplateDescriptor[]
-  >([]);
-  const [failedPreviewUrls, setFailedPreviewUrls] = useState<
-    ReadonlySet<string>
-  >(() => new Set());
-  const markPreviewFailed = useCallback((url: string) => {
-    setFailedPreviewUrls((prev) => {
-      if (prev.has(url)) return prev;
-      const next = new Set(prev);
-      next.add(url);
-      return next;
-    });
-  }, []);
-  const [applyingAction, setApplyingAction] = useState(false);
-  const applyingRef = useRef(false);
-  const payloadCacheRef = useRef(new Map<string, CachedTemplatePayload>());
+  const [viewportRevision, setViewportRevision] = useState(0);
+
+  useEffect(() => {
+    const gfx = editor?.std.getOptional(GfxControllerIdentifier);
+    if (!gfx) return undefined;
+    const bump = () => setViewportRevision((v) => v + 1);
+    const subSel = gfx.selection.slots.updated.subscribe(bump);
+    const subVp = gfx.viewport.viewportUpdated.subscribe(bump);
+    return () => {
+      subSel.unsubscribe();
+      subVp.unsubscribe();
+    };
+  }, [editor]);
 
   const controller = useMemo(
     () =>
@@ -127,198 +111,67 @@ export const EditorFramePanel = ({
   const { frames, selectedIds, settings, readonly, deckMeta } = state;
   const hasFrames = frames.length > 0;
   const selectedFrame = useMemo(() => {
-    if (selectedIds.length === 0) return null;
-    return frames.find((frame) => frame.id === selectedIds[0]) ?? null;
-  }, [frames, selectedIds]);
-
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (providedTemplates !== undefined) return;
-    if (!templateDocService || workspace?.flavour === "local") {
-      setFetchedTemplates([]);
-      return;
+    void viewportRevision;
+    if (frames.length === 0) return null;
+    if (selectedIds.length > 0) {
+      const match = frames.find((frame) => frame.id === selectedIds[0]);
+      if (match) return match;
     }
-    let active = true;
-    void templateDocService
-      .listPresentationTemplates(t.language)
-      .then((list) => {
-        if (active) setFetchedTemplates(list);
-      })
-      .catch(() => {
-        if (active) setFetchedTemplates([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [
+    const gfx = editor?.std.getOptional(GfxControllerIdentifier);
+    if (gfx) {
+      const directFrame = gfx.selection.selectedElements.find((el) =>
+        isFrameBlock(el),
+      );
+      if (directFrame) {
+        const match = frames.find((frame) => frame.id === directFrame.id);
+        if (match) return match;
+      }
+      if (gfx.viewport.width > 0 && gfx.viewport.height > 0) {
+        const { x: cx, y: cy } = gfx.viewport.center;
+        let best = frames[0];
+        let bestDist = Number.POSITIVE_INFINITY;
+        for (const frame of frames) {
+          const model = editor?.store.getBlock(frame.id)?.model as
+            { xywh?: string } | undefined;
+          if (!model?.xywh) continue;
+          const b = Bound.deserialize(model.xywh);
+          if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h) {
+            return frame;
+          }
+          const dx = b.x + b.w / 2 - cx;
+          const dy = b.y + b.h / 2 - cy;
+          const dist = dx * dx + dy * dy;
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = frame;
+          }
+        }
+        return best;
+      }
+    }
+    return frames[0];
+  }, [editor, frames, selectedIds, viewportRevision]);
+
+  const closeLayoutPicker = useCallback(() => setLayoutPickerOpen(false), []);
+  const closeDesignPicker = useCallback(() => setDesignPickerOpen(false), []);
+
+  const {
+    templates,
+    activeTemplate,
+    applyingAction,
+    failedPreviewUrls,
+    markPreviewFailed,
+    handleAddSlideFromLayout,
+    handleApplyDesign,
+  } = usePresentationTemplates({
+    controller,
+    readonly,
+    deckTemplateId: deckMeta?.templateId,
     providedTemplates,
-    t.language,
-    templateDocService,
-    workspace?.flavour,
-    workspace?.id,
-  ]);
-
-  const templates = providedTemplates ?? fetchedTemplates;
-  useEffect(() => {
-    setFailedPreviewUrls(new Set());
-  }, [templates]);
-  const activeTemplate = useMemo(() => {
-    if (templates.length === 0) return null;
-    if (deckMeta?.templateId) {
-      const bound = templates.find(
-        (item) =>
-          item.slug === deckMeta.templateId ||
-          item.templateId === deckMeta.templateId,
-      );
-      if (bound) return bound;
-    }
-    return templates[0];
-  }, [deckMeta?.templateId, templates]);
-
-  const resolveTemplatePayload = useCallback(
-    async (
-      template: WorkspacePresentationTemplateDescriptor,
-    ): Promise<PresentationTemplateApplyPayload> => {
-      const cacheKey = `${workspace?.id ?? "local"}:${template.revisionId}`;
-      const cached = payloadCacheRef.current.get(cacheKey);
-      if (cached) {
-        return cached.applyPayload;
-      }
-      if (loadTemplatePayload) {
-        const applyPayload = await loadTemplatePayload(template);
-        payloadCacheRef.current.set(cacheKey, {
-          applyPayload,
-          assetsUploaded: true,
-          assets: [],
-        });
-        return applyPayload;
-      }
-      if (!templateDocService) {
-        throw new Error("TemplateDocService unavailable");
-      }
-      const rawPayload =
-        await templateDocService.fetchPresentationLayoutsPayload(
-          template.layoutsUrl,
-        );
-      const extracted = extractPresentationTemplateApplyPayload(
-        rawPayload,
-        template,
-      );
-      if (extracted.assets.length > 0 && workspace) {
-        const blobSync = workspace.docCollection.blobSync;
-        for (const asset of extracted.assets) {
-          await blobSync.set(asset.key, asset.blob);
-          if (workspace.flavour !== "local") {
-            const uploaded = await Promise.resolve(blobSync.upload(asset.key));
-            if (uploaded !== true) {
-              throw new Error(`Template asset upload failed: ${asset.key}`);
-            }
-          }
-        }
-      }
-      payloadCacheRef.current.set(cacheKey, {
-        applyPayload: extracted.applyPayload,
-        assetsUploaded: true,
-        assets: extracted.assets,
-      });
-      return extracted.applyPayload;
-    },
-    [loadTemplatePayload, templateDocService, workspace],
-  );
-
-  const handleAddSlideFromLayout = useCallback(
-    async (
-      template: WorkspacePresentationTemplateDescriptor,
-      layoutId: string,
-    ) => {
-      if (applyingRef.current || readonly) return;
-      const targetDocId = controller.host?.store.id;
-      if (!targetDocId) return;
-      applyingRef.current = true;
-      setApplyingAction(true);
-      try {
-        const payload = await resolveTemplatePayload(template);
-        if (
-          !mountedRef.current ||
-          controller.host?.store.id !== targetDocId ||
-          controller.host?.store.readonly
-        ) {
-          return;
-        }
-        const snapshot =
-          payload.layouts.find(
-            (item) => item.id.toLowerCase() === layoutId.toLowerCase(),
-          ) ?? payload.layouts[0];
-        if (!snapshot) {
-          controller.createSlideFrame();
-        } else {
-          controller.createSlideFromLayout(snapshot, snapshot.id);
-        }
-        setLayoutPickerOpen(false);
-      } catch {
-        if (mountedRef.current && controller.host?.store.id === targetDocId) {
-          notify.error({
-            title: t["com.myoxus.sidebar.frame.deck-design.failed"](),
-          });
-        }
-      } finally {
-        applyingRef.current = false;
-        if (mountedRef.current) {
-          setApplyingAction(false);
-        }
-      }
-    },
-    [controller, readonly, resolveTemplatePayload, t],
-  );
-
-  const handleApplyDesign = useCallback(
-    async (template: WorkspacePresentationTemplateDescriptor) => {
-      if (applyingRef.current || readonly) return;
-      const targetDocId = controller.host?.store.id;
-      if (!targetDocId) return;
-      applyingRef.current = true;
-      setApplyingAction(true);
-      try {
-        const payload = await resolveTemplatePayload(template);
-        if (
-          !mountedRef.current ||
-          controller.host?.store.id !== targetDocId ||
-          controller.host?.store.readonly
-        ) {
-          return;
-        }
-        if (controller.applyPresentationTemplate(payload)) {
-          const docRecord = docsService?.list.doc$(targetDocId).value;
-          if (docRecord && docRecord.primaryMode$.value !== "presentation") {
-            void docRecord.setPrimaryMode("presentation");
-          }
-          notify.success({
-            title: t["com.myoxus.sidebar.frame.deck-design.applied"](),
-          });
-        }
-        setDesignPickerOpen(false);
-      } catch {
-        if (mountedRef.current && controller.host?.store.id === targetDocId) {
-          notify.error({
-            title: t["com.myoxus.sidebar.frame.deck-design.failed"](),
-          });
-        }
-      } finally {
-        applyingRef.current = false;
-        if (mountedRef.current) {
-          setApplyingAction(false);
-        }
-      }
-    },
-    [controller, docsService, readonly, resolveTemplatePayload, t],
-  );
+    loadTemplatePayload,
+    onLayoutAdded: closeLayoutPicker,
+    onDesignApplied: closeDesignPicker,
+  });
 
   const slideCountLabel =
     frames.length === 1
@@ -667,12 +520,17 @@ export const EditorFramePanel = ({
           </Tooltip>
         </Group>
       </Group>
-      <Box flex={1} mih={0}>
-        <EditorFrameNavigator
-          controller={controller}
-          emptyLabel={labels.emptyPlaceholder}
-          onEnterPresentation={() => workbench?.closeContextPanel()}
-        />
+      <Box flex={1} mih={0} h="100%">
+        <DetailPageContextScrollRoot>
+          <Scrollable.Viewport>
+            <EditorFrameNavigator
+              controller={controller}
+              emptyLabel={labels.emptyPlaceholder}
+              onEnterPresentation={() => workbench?.closeContextPanel()}
+            />
+          </Scrollable.Viewport>
+          <Scrollable.Scrollbar />
+        </DetailPageContextScrollRoot>
       </Box>
       {hasFrames ? (
         <DisclosureCard

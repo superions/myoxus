@@ -4,4 +4,5 @@ export {
   EdgelessTextInteraction,
   edgelessTextToolbarConfig,
   edgelessTextToolbarExtension,
+  withoutEdgelessTextInlineReset,
 } from "@virgultum/canvas/blocks";

@@ -9,8 +9,10 @@ import {
   useRef,
   useState,
 } from "react";
+import { DocService } from "@myoxus/core/modules/doc";
 import { useSignalValue } from "@myoxus/core/modules/doc-info/utils";
 import { useI18n } from "@myoxus/i18n";
+import { useLiveData, useServiceOptional } from "@myoxus/infra";
 import {
   Box,
   Center,
@@ -267,6 +269,8 @@ export function EditorCanvasDock({
   const gfx = edgeless.std.get(GfxControllerIdentifier);
   const editProps = edgeless.std.get(EditPropsStore);
   const slots = edgeless.std.get(EdgelessLegacySlotIdentifier);
+  const docService = useServiceOptional(DocService);
+  const primaryMode = useLiveData(docService?.doc.primaryMode$);
   const t = useI18n();
 
   const currentToolName = useSignalValue(gfx.tool.currentToolName$);
@@ -379,7 +383,7 @@ export function EditorCanvasDock({
     anchor.dataset.enable = String(enableAutoHide);
   }, [anchor, enableAutoHide]);
 
-  if (readonly && !isPresentMode) {
+  if ((readonly || primaryMode === "presentation") && !isPresentMode) {
     return <EditorCanvasContextMenu edgeless={edgeless} />;
   }
 

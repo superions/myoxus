@@ -5509,7 +5509,7 @@
         },
         {
           "path": "virgultum/editor/all/src/blocks/edgeless-text/index.ts",
-          "sha256": "5c16957683789a2ba17bd3706743cb77e36be8a363aa358bf9b435e7f270a40f",
+          "sha256": "e309327c1315554ebf08458b0fe32fd7c9fb4a5ce0ae9a9c2245c43cfc01c0b2",
           "originalPath": "blocksuite/affine/all/src/blocks/edgeless-text/index.ts",
           "originalGitBlob": "3830edfdb92073ca215faf7cf08274ed588fe498"
         },
@@ -9036,11 +9036,11 @@
         },
         {
           "path": "virgultum/editor/all/src/fragments/frame-panel/__tests__/frame-navigator-controller.unit.spec.ts",
-          "sha256": "389ebf846de2be6a50a4537e24538c665870ae49e132638fb13c81dbe489391e"
+          "sha256": "7c83857f3d14c72730834db051cd83328e5e7e1fb85f96300e1d9946d7fd2ac6"
         },
         {
           "path": "virgultum/editor/all/src/fragments/frame-panel/frame-navigator-controller.ts",
-          "sha256": "58793b3eaf44a6a4e4ccc9e881af0da38c09271bf282560d5a32ee5f9d4e1688"
+          "sha256": "2ae3ad1608412c152bf17f975ad0e5ddfe53b52fb1fcda584ce72bad63b7ac43"
         },
         {
           "path": "virgultum/editor/all/src/fragments/frame-panel/index.ts",

@@ -25,6 +25,198 @@
   transform: translateX(-50%);
 }
 
+.myoxus-ui-toolbar-surface[data-placement="docked"] {
+  inline-size: 100%;
+  flex: 0 0 auto;
+  border-radius: 0;
+  border-inline: 0;
+  border-top: 0;
+  border-bottom: calc(var(--mantine-scale) * 1px) solid
+    var(--mantine-color-default-border);
+  box-shadow: none;
+  padding-block: calc(var(--mantine-spacing-2xs) * 0.75);
+  padding-inline: var(--mantine-spacing-xs);
+}
+
+.myoxus-ui-toolbar-surface[data-placement="docked"]
+  > [data-myoxus-ui-role="toolbar-surface-content"] {
+  inline-size: 100%;
+  min-inline-size: 0;
+  align-items: center;
+  gap: calc(var(--mantine-spacing-2xs) * 0.75);
+}
+
+.myoxus-ui-toolbar-surface[data-placement="docked"] [role="separator"] {
+  height: 1.125rem;
+  align-self: center;
+  margin-inline: 2px;
+}
+
+.myoxus-ui-toolbar-surface[data-placement="docked"]
+  [data-myoxus-ui-role="icon-button"],
+.myoxus-ui-toolbar-surface[data-placement="docked"] .mantine-ActionIcon-root {
+  --ai-size: 1.75rem;
+  width: 1.75rem;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  min-height: 1.75rem;
+}
+
+.myoxus-ui-toolbar-surface[data-placement="docked"] .mantine-Button-root {
+  --button-height: 1.75rem;
+  --button-padding-x: 0.375rem;
+  min-height: 1.75rem !important;
+  height: 1.75rem !important;
+  padding-inline: 0.375rem !important;
+  gap: 0.15rem !important;
+}
+
+.myoxus-ui-toolbar-surface[data-placement="docked"]
+  .mantine-Button-section[data-position="left"] {
+  margin-inline-end: 0.2rem !important;
+}
+
+.myoxus-ui-toolbar-surface[data-placement="docked"]
+  .mantine-Button-section[data-position="right"] {
+  margin-inline-start: 0.15rem !important;
+}
+
+.myoxus-ui-toolbar-surface[data-placement="docked"]
+  .mantine-Button-label:empty {
+  display: none;
+}
+
+.myoxus-ui-toolbar-surface[data-placement="docked"]
+  .mantine-Button-root:has(.mantine-Button-label:empty)
+  .mantine-Button-section[data-position="left"] {
+  margin-inline-end: 0.1rem !important;
+}
+
+.myoxus-ui-toolbar-surface[data-placement="docked"]
+  .mantine-Button-root:has(.mantine-Button-label:empty)
+  .mantine-Button-section[data-position="right"] {
+  margin-inline-start: 0 !important;
+}
+
+.myoxus-ui-toolbar-scroll-group {
+  display: flex;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.myoxus-ui-toolbar-scroll-group::-webkit-scrollbar {
+  display: none;
+}
+
+.myoxus-ui-toolbar-scroll-group > * {
+  flex-shrink: 0;
+}
+
+.myoxus-ui-toolbar-ribbon {
+  inline-size: 100%;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--myoxus-background-primary-color, var(--mantine-color-body));
+  border-bottom: calc(var(--mantine-scale) * 1px) solid
+    var(--mantine-color-default-border);
+}
+
+.myoxus-ui-toolbar-ribbon-row {
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding-block: 4px;
+  padding-inline: var(--mantine-spacing-xs);
+}
+
+.myoxus-ui-toolbar-ribbon-row[data-band="secondary"] {
+  background: color-mix(
+    in srgb,
+    var(--mantine-color-default-hover) 38%,
+    var(--myoxus-background-primary-color, var(--mantine-color-body))
+  );
+  border-top: calc(var(--mantine-scale) * 1px) solid
+    var(--mantine-color-default-border);
+  padding-block: 3px;
+}
+
+.myoxus-ui-toolbar-ribbon [role="separator"] {
+  height: 1.0625rem;
+  align-self: center;
+  margin-inline: 2px;
+}
+
+.myoxus-ui-toolbar-ribbon [data-myoxus-ui-role="icon-button"],
+.myoxus-ui-toolbar-ribbon .mantine-ActionIcon-root {
+  --ai-size: 1.625rem;
+  width: 1.625rem;
+  min-width: 1.625rem;
+  height: 1.625rem;
+  min-height: 1.625rem;
+}
+
+.myoxus-ui-toolbar-ribbon .mantine-Button-root {
+  --button-height: 1.625rem;
+  --button-padding-x: 0.3125rem;
+  min-height: 1.625rem !important;
+  height: 1.625rem !important;
+  padding-inline: 0.3125rem !important;
+  gap: 0.15rem !important;
+}
+
+.myoxus-ui-toolbar-ribbon .mantine-Button-section[data-position="left"] {
+  margin-inline-end: 0.2rem !important;
+}
+
+.myoxus-ui-toolbar-ribbon .mantine-Button-section[data-position="right"] {
+  margin-inline-start: 0.1rem !important;
+}
+
+.myoxus-ui-toolbar-ribbon .mantine-Button-label:empty {
+  display: none;
+}
+
+.myoxus-ui-toolbar-ribbon
+  .mantine-Button-root:has(.mantine-Button-label:empty) {
+  padding-inline: 0.25rem !important;
+}
+
+.myoxus-ui-toolbar-ribbon
+  .mantine-Button-root:has(.mantine-Button-label:empty)
+  .mantine-Button-section[data-position="left"] {
+  margin-inline-end: 0.08rem !important;
+}
+
+.myoxus-ui-toolbar-ribbon
+  .mantine-Button-root:has(.mantine-Button-label:empty)
+  .mantine-Button-section[data-position="right"] {
+  margin-inline-start: 0 !important;
+}
+
+.myoxus-ui-toolbar-quick-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 3px;
+  border-radius: var(--mantine-radius-sm);
+  border: calc(var(--mantine-scale) * 1px) solid
+    var(--mantine-color-default-border);
+  background: var(--mantine-color-default);
+}
+
+.myoxus-ui-toolbar-quick-group [data-myoxus-ui-role="icon-button"],
+.myoxus-ui-toolbar-quick-group .mantine-ActionIcon-root {
+  --ai-size: 1.4375rem;
+  width: 1.4375rem;
+  min-width: 1.4375rem;
+  height: 1.4375rem;
+  min-height: 1.4375rem;
+}
+
 .myoxus-floating-action-dock {
   position: absolute;
   inset-inline-end: var(--mantine-spacing-lg);

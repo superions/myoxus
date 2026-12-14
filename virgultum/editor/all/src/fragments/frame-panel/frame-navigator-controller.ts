@@ -1200,15 +1200,18 @@ export class FrameNavigatorController {
   };
 
   /**
-   * Creates a standard 16:9 (`1600×900`) slide frame at the viewport center,
-   * selects and focuses it, and refreshes state. No-op in read-only mode.
+   * Creates a standard 16:9 slide frame placed cleanly to the right of all
+   * existing slides (matching existing deck dimensions & theme background so
+   * slides never overlap), selects and focuses it, and refreshes state.
+   * No-op in read-only mode.
    */
   createSlideFrame = (): FrameBlockModel | null => {
     const host = this._host;
     if (!host || host.store.readonly) return null;
 
+    const existing = this._getSortedFrames();
     const frameManager = host.std.getOptional(EdgelessFrameManagerIdentifier);
-    if (frameManager) {
+    if (existing.length === 0 && frameManager) {
       const created =
         frameManager.createFrameOnViewportCenter(DEFAULT_SLIDE_SIZE);
       if (!created) return null;
@@ -1221,8 +1224,45 @@ export class FrameNavigatorController {
     const surface = getSurfaceBlock(host.store);
     if (!surface) return null;
 
-    const existing = this._getSortedFrames();
-    const [w, h] = DEFAULT_SLIDE_SIZE;
+    const deckMeta = surface.props.presentationDeckMeta;
+    const lastFrame =
+      existing.length > 0 ? existing[existing.length - 1] : null;
+    const lastBound = lastFrame ? Bound.deserialize(lastFrame.xywh) : null;
+
+    const width =
+      deckMeta?.slideSize?.width ??
+      (lastBound && lastBound.w > 0 ? lastBound.w : DEFAULT_SLIDE_SIZE[0]);
+    const height =
+      deckMeta?.slideSize?.height ??
+      (lastBound && lastBound.h > 0 ? lastBound.h : DEFAULT_SLIDE_SIZE[1]);
+
+    let targetX = 0;
+    let targetY = 0;
+    if (existing.length > 0 && lastBound) {
+      let maxRight = lastBound.x + lastBound.w;
+      for (const frame of existing) {
+        const b = Bound.deserialize(frame.xywh);
+        if (b.x + b.w > maxRight) {
+          maxRight = b.x + b.w;
+        }
+      }
+      targetX = maxRight + SLIDE_HORIZONTAL_GAP;
+      targetY = lastBound.y;
+    }
+
+    const useSlideTitle =
+      Boolean(deckMeta) ||
+      existing.some((frame) =>
+        /^slide\b/i.test(frame.props.title.toString().trim()),
+      );
+    const title = useSlideTitle
+      ? `Slide ${existing.length + 1}`
+      : `Frame ${existing.length + 1}`;
+    const background =
+      deckMeta?.theme?.backgroundColor ??
+      lastFrame?.props.background ??
+      "#ffffff";
+
     let frameId = "";
     host.store.captureSync();
     host.store.transact(() => {
@@ -1237,8 +1277,9 @@ export class FrameNavigatorController {
       frameId = host.store.addBlock(
         "myoxus:frame",
         {
-          title: new Text(`Frame ${existing.length + 1}`),
-          xywh: new Bound(0, 0, w, h).serialize(),
+          title: new Text(title),
+          background,
+          xywh: new Bound(targetX, targetY, width, height).serialize(),
           presentationIndex,
         },
         surface.id,

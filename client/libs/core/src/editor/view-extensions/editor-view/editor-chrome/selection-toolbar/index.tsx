@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+import { DocService } from "@myoxus/core/modules/doc";
+import { EditorService } from "@myoxus/core/modules/editor";
 import { useI18n } from "@myoxus/i18n";
 import { MoreVerticalIcon } from "@myoxus/icons/react";
+import { useLiveData, useServiceOptional } from "@myoxus/infra";
 import {
   Group,
   IconButton,
@@ -153,6 +156,10 @@ export function EditorSelectionToolbar({
     controls.getSnapshot,
   );
   const t = useI18n();
+  const docService = useServiceOptional(DocService);
+  const editorService = useServiceOptional(EditorService);
+  const primaryMode = useLiveData(docService?.doc.primaryMode$);
+  const editorMode = useLiveData(editorService?.editor.mode$);
   const moreMenu = useRef<MenuRef>(null);
   const anchorRef = useRef<HTMLSpanElement | null>(null);
   const floatingRef = useRef<HTMLDivElement | null>(null);
@@ -216,6 +223,12 @@ export function EditorSelectionToolbar({
     },
     [attachClampObserver, controls],
   );
+
+  // Presentation mode owns a dedicated top authoring ribbon; suppress the
+  // redundant floating whiteboard toolbar so slides remain unobstructed.
+  if (primaryMode === "presentation" && editorMode === "edgeless") {
+    return null;
+  }
 
   // A dismissed canvas toolbar must stop intercepting gestures immediately.
   if (!state.open) return null;

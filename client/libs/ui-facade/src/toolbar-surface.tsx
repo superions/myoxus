@@ -18,7 +18,7 @@ export type ToolbarSurfaceProps = PropsWithChildren<
   HTMLAttributes<HTMLDivElement> & {
     compact?: boolean;
     justify?: CSSProperties["justifyContent"];
-    placement?: "inline" | "bottom-overlay";
+    placement?: "inline" | "bottom-overlay" | "docked";
     "data-myoxus-ui-role"?: string;
   }
 >;
@@ -39,17 +39,108 @@ export function ToolbarSurface({
       data-compact={compact ? "true" : undefined}
       data-placement={placement === "inline" ? undefined : placement}
       data-myoxus-ui-role={uiRole}
-      p="xs"
+      p={placement === "docked" ? undefined : "xs"}
     >
       <Group
         data-myoxus-ui-role="toolbar-surface-content"
-        gap="xs"
+        gap={placement === "docked" ? "2xs" : "xs"}
         justify={justify}
-        wrap={compact ? "nowrap" : "wrap"}
+        wrap={compact || placement === "docked" ? "nowrap" : "wrap"}
       >
         {children}
       </Group>
     </MantineCard>
+  );
+}
+
+/**
+ * Horizontally scrollable ribbon group for docked authoring toolbars so dense
+ * primary commands stay on a single crisp row while right-pinned actions remain
+ * permanently visible on narrower desktop viewports.
+ */
+export function ToolbarScrollGroup({
+  children,
+  className,
+  "data-myoxus-ui-role": uiRole = "toolbar-surface-scroll",
+  ...props
+}: RoleBoxProps) {
+  return (
+    <Box
+      {...props}
+      className={joinClassName("myoxus-ui-toolbar-scroll-group", className)}
+      data-myoxus-ui-role={uiRole}
+    >
+      {children}
+    </Box>
+  );
+}
+
+/**
+ * Multi-row docked authoring ribbon container (e.g. PowerPoint-style two-row
+ * Presentation studio bar) owned by the Facade so rows share unified surface
+ * chrome, crisp hairline dividers, and consistent compact controls.
+ */
+export function ToolbarRibbon({
+  children,
+  className,
+  "data-myoxus-ui-role": uiRole = "toolbar-ribbon",
+  ...props
+}: RoleBoxProps) {
+  return (
+    <Box
+      {...props}
+      className={joinClassName("myoxus-ui-toolbar-ribbon", className)}
+      data-myoxus-ui-role={uiRole}
+    >
+      {children}
+    </Box>
+  );
+}
+
+/** One structured horizontal band inside a {@link ToolbarRibbon}. */
+export function ToolbarRibbonRow({
+  children,
+  className,
+  band = "primary",
+  "data-myoxus-ui-role": uiRole = "toolbar-ribbon-row",
+  ...props
+}: RoleBoxProps & {
+  band?: "primary" | "secondary";
+}) {
+  return (
+    <Group
+      {...props}
+      className={joinClassName("myoxus-ui-toolbar-ribbon-row", className)}
+      data-band={band}
+      data-myoxus-ui-role={uiRole}
+      align="center"
+      gap="2xs"
+      justify="space-between"
+      wrap="nowrap"
+    >
+      {children}
+    </Group>
+  );
+}
+
+/** Subtle bordered pill cluster inside a ribbon (e.g. Quick Shapes gallery). */
+export function ToolbarQuickGroup({
+  children,
+  className,
+  "data-myoxus-ui-role": uiRole = "toolbar-quick-group",
+  ...props
+}: RoleBoxProps) {
+  return (
+    <Group
+      {...props}
+      className={joinClassName("myoxus-ui-toolbar-quick-group", className)}
+      data-myoxus-ui-role={uiRole}
+      align="center"
+      gap={2}
+      wrap="nowrap"
+    >
+      {children}
+    </Group>
   );
 }
 

@@ -19937,6 +19937,38 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.presentation.new"](): string;
   /** Start with a slide deck */
   ["com.myoxus.presentation.new-description"](): string;
+  /** Clear formatting */
+  ["com.myoxus.presentation.toolbar.clear-formatting"](): string;
+  /** Delete slide */
+  ["com.myoxus.presentation.toolbar.delete-slide"](): string;
+  /** Duplicate slide */
+  ["com.myoxus.presentation.toolbar.duplicate-slide"](): string;
+  /** Export PowerPoint (.pptx) */
+  ["com.myoxus.presentation.toolbar.export-pptx"](): string;
+  /** Fit active slide */
+  ["com.myoxus.presentation.toolbar.fit-slide"](): string;
+  /** {{rows}} × {{columns}} table */
+  ["com.myoxus.presentation.toolbar.insert-table-size"](options: { readonly ["rows"]: string; readonly ["columns"]: string; }): string;
+  /** Presentation toolbar */
+  ["com.myoxus.presentation.toolbar.label"](): string;
+  /** Layer order */
+  ["com.myoxus.presentation.toolbar.layer-order"](): string;
+  /** List item */
+  ["com.myoxus.presentation.toolbar.list-item-placeholder"](): string;
+  /** Present from beginning */
+  ["com.myoxus.presentation.toolbar.present-from-start"](): string;
+  /** Rotate 90° */
+  ["com.myoxus.presentation.toolbar.rotate-right"](): string;
+  /** Slide */
+  ["com.myoxus.presentation.toolbar.slide"](): string;
+  /** Slide background */
+  ["com.myoxus.presentation.toolbar.slide-background"](): string;
+  /** Standard colors */
+  ["com.myoxus.presentation.toolbar.standard-colors"](): string;
+  /** Text box */
+  ["com.myoxus.presentation.toolbar.text-box"](): string;
+  /** Theme colors */
+  ["com.myoxus.presentation.toolbar.theme-colors"](): string;
   /** Untitled presentation */
   ["com.myoxus.presentation.untitled"](): string;
   /** Presentation mode */

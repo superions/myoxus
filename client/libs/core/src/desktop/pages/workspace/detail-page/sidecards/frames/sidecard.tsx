@@ -9,11 +9,7 @@ import {
 import { useI18n } from "@myoxus/i18n";
 import { FrameIcon } from "@myoxus/icons/react";
 import { useServiceOptional } from "@myoxus/infra";
-import {
-  DetailPageContextScrollRoot,
-  Scrollable,
-  useResponsiveMdQuery,
-} from "@myoxus/ui-facade";
+import { Box, useResponsiveMdQuery } from "@myoxus/ui-facade";
 import type { EditorHost } from "@virgultum/editor/std";
 
 import { lazy, Suspense, useEffect } from "react";
@@ -56,15 +52,13 @@ export function FramesSidecard({
       tooltip={t["com.myoxus.sidebar.tab.frames.tooltip"]()}
       icon={<FrameIcon />}
       viewFamilies={DOCUMENT_EDGELESS_VIEW_FAMILY}
+      boundedBody
     >
-      <DetailPageContextScrollRoot>
-        <Scrollable.Viewport>
-          <Suspense>
-            <EditorFramePanel editor={editor} />
-          </Suspense>
-        </Scrollable.Viewport>
-        <Scrollable.Scrollbar />
-      </DetailPageContextScrollRoot>
+      <Box h="100%" mih={0} w="100%">
+        <Suspense>
+          <EditorFramePanel editor={editor} />
+        </Suspense>
+      </Box>
     </ViewContextSurface>
   );
 }

@@ -437,6 +437,10 @@ export {
 export {
   type ToolbarSurfaceProps,
   ToolbarSurface,
+  ToolbarScrollGroup,
+  ToolbarRibbon,
+  ToolbarRibbonRow,
+  ToolbarQuickGroup,
   type FloatingActionDockProps,
   FloatingActionDock,
   type FloatingActionResponsiveAction,

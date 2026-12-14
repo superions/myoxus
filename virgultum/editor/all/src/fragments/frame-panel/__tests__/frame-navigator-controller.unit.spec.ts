@@ -771,38 +771,33 @@ describe("FrameNavigatorController", () => {
     }
   });
 
-  test("createSlideFrame creates a 1600x900 slide, selects and focuses it, and no-ops in readonly", () => {
+  test("createSlideFrame appends a non-overlapping slide to the right of existing frames, selects and focuses it, and no-ops in readonly", () => {
     const fx = createFixture("edgeless");
     try {
-      const createdId = fx.store.addBlock(
-        "myoxus:frame",
-        {
-          title: new Text("Slide 3"),
-          xywh: "[-800,-450,1600,900]",
-          presentationIndex: "a2",
-        },
-        fx.surfaceId,
-      );
-      const createdModel = fx.store.getBlock(createdId)!
-        .model as FrameBlockModel;
-      const createFrameOnViewportCenter = vi.fn(() => createdModel);
-      fx.serviceMap.set(EdgelessFrameManagerIdentifier, {
-        createFrameOnViewportCenter,
-        resolveFrameContents: () => [],
-      });
-
       const controller = new FrameNavigatorController(fx.editor);
+      const before = controller.getSnapshot().frames;
+      expect(before).toHaveLength(2);
+
       const result = controller.createSlideFrame();
-      expect(createFrameOnViewportCenter).toHaveBeenCalledWith([1600, 900]);
-      expect(result?.id).toBe(createdId);
-      expect(controller.getSnapshot().selectedIds).toEqual([createdId]);
+      expect(result).not.toBeNull();
+      const [createdX, , createdW, createdH] = JSON.parse(result!.xywh) as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      // Frame B ends at x=900 (500+400); new slide must sit strictly to its right with matching dimensions.
+      expect(createdX).toBe(1060);
+      expect(createdW).toBe(400);
+      expect(createdH).toBe(300);
+      expect(controller.getSnapshot().frames).toHaveLength(3);
+      expect(controller.getSnapshot().selectedIds).toEqual([result!.id]);
       expect(fx.setViewportByBound).toHaveBeenCalledTimes(1);
 
       // Readonly store must reject creation cleanly.
       fx.store.readonly = true;
-      createFrameOnViewportCenter.mockClear();
       expect(controller.createSlideFrame()).toBeNull();
-      expect(createFrameOnViewportCenter).not.toHaveBeenCalled();
+      expect(controller.getSnapshot().frames).toHaveLength(3);
     } finally {
       fx.workspace.dispose();
     }

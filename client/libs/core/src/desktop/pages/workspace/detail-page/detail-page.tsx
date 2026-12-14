@@ -58,6 +58,7 @@ import {
   WorkbenchRouteLoading,
   WorkbenchRouteNotFound,
 } from "../../404";
+import { PresentationAuthoringToolbar } from "@myoxus/core/editor/view-extensions/editor-view/editor-chrome/presentation-authoring";
 import { DetailPageHeader } from "./detail-page-header";
 import { DocumentStatusBar } from "./document-status-bar";
 import { DetailPageWrapper } from "./detail-page-wrapper";
@@ -182,6 +183,7 @@ function DocumentEditorView() {
   const doc = docService.doc;
 
   const mode = useLiveData(editor.mode$);
+  const primaryMode = useLiveData(doc.primaryMode$);
   const readingMode = useLiveData(editor.readingMode$);
   const isInTrash$ = useMemo(() => doc.meta$.map((meta) => meta.trash), [doc]);
   const isInTrash = useLiveData(isInTrash$);
@@ -289,6 +291,15 @@ function DocumentEditorView() {
           ) : null}
           <MyoxusErrorBoundary key={doc.id}>
             <TopTip pageId={doc.id} workspace={workspace} />
+            {primaryMode === "presentation" &&
+            mode === "edgeless" &&
+            !isInTrash ? (
+              <PresentationAuthoringToolbar
+                editor={editorContainer?.host ?? null}
+                doc={doc}
+                readonly={Boolean(readonly)}
+              />
+            ) : null}
             <DetailPageEditorFrame editorMode={mode}>
               <DetailPageEditorViewport
                 dragging={dragging}

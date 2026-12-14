@@ -18,8 +18,8 @@ import { Text } from "@virgultum/editor/store";
 import { type MouseEvent, useCallback, useRef, useState } from "react";
 
 const PREFERRED_DEFAULT_PRESENTATION_SLUG = "myoxus-clean-16x9";
-const FALLBACK_SLIDE_WIDTH = 960;
-const FALLBACK_SLIDE_HEIGHT = 540;
+const FALLBACK_SLIDE_WIDTH = 1600;
+const FALLBACK_SLIDE_HEIGHT = 900;
 const FALLBACK_SLIDE_BG_HEX = "#ffffff";
 
 const pendingAutoOpenFrames = new Set<string>();
