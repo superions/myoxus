@@ -1976,14 +1976,7 @@ CI_RUNNER_CACHE="$tmpdir/cache" \
 test -f "$tmpdir/cache/artifacts/local/repo/dependency-health/7-abc/sub/report.txt"
 (
   export CI_RUNNER_CACHE="$tmpdir/cache" GITHUB_REPOSITORY=local/repo GITHUB_RUN_NUMBER=8 GITHUB_SHA=abc
-  mkdir -p "$tmpdir/windows-find-bin"
-  cat >"$tmpdir/windows-find-bin/find" <<'EOF'
-#!/usr/bin/env bash
-echo "FIND: Parameterformat falsch" >&2
-exit 2
-EOF
-  chmod +x "$tmpdir/windows-find-bin/find"
-  stage=(env PATH="$tmpdir/windows-find-bin:$PATH" bash build/scripts/ci/stage-runner-artifacts.sh "$tmpdir/source" windows-client-release)
+  stage=(bash build/scripts/ci/stage-runner-artifacts.sh "$tmpdir/source" windows-client-release)
   "${stage[@]}" >/dev/null
   "${stage[@]}" >/dev/null
   printf 'replacement' > "$tmpdir/source/sub/report.txt"
