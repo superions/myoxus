@@ -573,18 +573,20 @@ export const DiagramsPage = () => {
                             <DiagramCatalogPreview kind={entry.preview} />
                           </AspectRatio>
                           <Group
-                            align="flex-start"
+                            align="center"
                             justify="space-between"
+                            gap="xs"
                             wrap="nowrap"
                           >
-                            <Group gap="xs" wrap="wrap">
-                              <MyoxusText typographySlot="h5" lineClamp={2}>
+                            <Group gap="xs" wrap="nowrap" miw={0} flex={1}>
+                              <MyoxusText typographySlot="h5" truncate miw={0}>
                                 {entry.label}
                               </MyoxusText>
                               <Badge
                                 tone={maturity === "beta" ? "info" : "neutral"}
                                 data-testid={`diagram-maturity-${entry.id}`}
                                 data-maturity={maturity}
+                                style={{ flexShrink: 0 }}
                               >
                                 {t[MATURITY_LABEL_KEYS[maturity]]()}
                               </Badge>

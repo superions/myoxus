@@ -12,6 +12,7 @@ const SOURCE_REPOSITORY = "myoxus/myoxus";
 const RELEASE_REPOSITORY = "myoxus/packages";
 const WORKFLOW = "release-desktop.yml";
 const DEPENDENCY_WORKFLOW = "refresh-desktop-dependencies.yml";
+const GITHUB_PUBLISH_WORKFLOW = "publish-github-release.yml";
 export const PLATFORMS = ["linux", "windows", "macos"];
 const PLATFORM_RELEASE_JOBS = new Map([
   ["linux", "Linux x64 package set on Debian CI"],
@@ -289,6 +290,20 @@ function matchesDependencyRefreshRun(run, ref, revision, notBefore = 0) {
   );
 }
 
+function matchesGithubDesktopRun(run, version, desktopTag, notBefore = 0) {
+  const payload = runPayload(run);
+  const trigger = run.trigger_event || run.event;
+  const created = Date.parse(run.created ?? run.created_at ?? "");
+  return (
+    run.workflow_id === GITHUB_PUBLISH_WORKFLOW &&
+    (!trigger || trigger === "workflow_dispatch") &&
+    payload?.inputs?.mode === "desktop-release" &&
+    payload?.inputs?.version === version &&
+    payload?.inputs?.desktop_tag === desktopTag &&
+    (!notBefore || (Number.isFinite(created) && created >= notBefore))
+  );
+}
+
 async function workflowRuns(authorization, workflow, ref) {
   const url = apiUrl(SOURCE_REPOSITORY, "actions/runs");
   url.searchParams.set("workflow_id", workflow);
@@ -548,11 +563,56 @@ async function releaseClients(version, ref, revision, selectedScope) {
   });
 }
 
+async function publishGithubClients(
+  version,
+  selectedScope,
+  explicitNotes = "",
+  branch = "wip",
+) {
+  const selectedPlatforms = platformsForScope(selectedScope);
+  const authorization = releaseAuthorization();
+  for (const platform of selectedPlatforms) {
+    await verifyRelease(platform, version, false, false);
+    const { label, tag } = releaseIdentity(platform, version);
+    const manifestUrl = `${FORGEJO_URL.replace(/\/$/, "")}/${RELEASE_REPOSITORY}/releases/download/${tag}/desktop-release.json`;
+    const manifest = await requestJson(new URL(manifestUrl));
+    const shortCommit = String(manifest.sourceCommit ?? "").slice(0, 12);
+    const notes =
+      explicitNotes.trim() ||
+      `Myoxus ${label} Desktop ${version} (source ${shortCommit}).`;
+    const runId = await dispatchWorkflow(authorization, {
+      workflow: GITHUB_PUBLISH_WORKFLOW,
+      ref: branch,
+      inputs: {
+        mode: "desktop-release",
+        version,
+        desktop_tag: tag,
+        notes,
+      },
+      matches: (run, notBefore) =>
+        matchesGithubDesktopRun(run, version, tag, notBefore) &&
+        (notBefore > 0 || runState(run) !== "success"),
+      label: `GitHub ${label} client (${tag})`,
+    });
+    await waitForWorkflow(
+      authorization,
+      runId,
+      `GitHub ${label} client (${tag})`,
+      (run) => matchesGithubDesktopRun(run, version, tag),
+    );
+    console.log(
+      `GitHub ${label} client ready: https://github.com/superions/myoxus/releases/tag/${tag}`,
+    );
+  }
+}
+
 function usage() {
   console.error(`Usage:
   node build/scripts/release/forgejo-client-release.mjs refresh <branch> <full-sha>
   node build/scripts/release/forgejo-client-release.mjs release <version> <tag> <full-sha>
     [clients|linux|windows|macos]
+  node build/scripts/release/forgejo-client-release.mjs publish-github <version>
+    [clients|linux|windows|macos] [notes] [branch]
   node build/scripts/release/forgejo-client-release.mjs verify <version> [clients|linux|windows|macos]`);
   process.exit(2);
 }
@@ -573,6 +633,12 @@ async function main(args) {
       fail(`desktop workflow ref must be clients-v${version}`);
     validateRevision(revision);
     await releaseClients(version, ref, revision, scope);
+  } else if (command === "publish-github") {
+    validateVersion(version);
+    const [scope = "clients", notes = "", branch = "wip", extra] = rest;
+    if (extra) usage();
+    platformsForScope(scope);
+    await publishGithubClients(version, scope, notes, branch);
   } else if (command === "verify") {
     validateVersion(version);
     const [scope = "clients", extra] = rest;

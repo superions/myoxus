@@ -9,7 +9,7 @@ import {
 import { useI18n } from "@myoxus/i18n";
 import { FrameIcon } from "@myoxus/icons/react";
 import { useServiceOptional } from "@myoxus/infra";
-import { Box, useResponsiveMdQuery } from "@myoxus/ui-facade";
+import { Box, Center, Loading, useResponsiveMdQuery } from "@myoxus/ui-facade";
 import type { EditorHost } from "@virgultum/editor/std";
 
 import { lazy, Suspense, useEffect } from "react";
@@ -55,7 +55,13 @@ export function FramesSidecard({
       boundedBody
     >
       <Box h="100%" mih={0} w="100%">
-        <Suspense>
+        <Suspense
+          fallback={
+            <Center h="100%" w="100%">
+              <Loading />
+            </Center>
+          }
+        >
           <EditorFramePanel editor={editor} />
         </Suspense>
       </Box>

@@ -306,7 +306,13 @@ export const MyoxusButton = forwardRef(function MyoxusButton(
         : "default";
   const toneStyles = buttonToneStyles(semanticVariant);
   const effectiveToneStyles = buttonRestProps.disabled
-    ? disabledButtonToneStyles()
+    ? semanticVariant === "plain"
+      ? {
+          background: "transparent",
+          borderColor: "transparent",
+          color: disabledButtonTextColor(),
+        }
+      : disabledButtonToneStyles()
     : toneStyles;
   const controlHeight =
     semanticSize === "extraLarge"
@@ -348,6 +354,10 @@ export const MyoxusButton = forwardRef(function MyoxusButton(
           height: controlHeight,
           minHeight: controlHeight,
           ...effectiveToneStyles,
+          opacity:
+            buttonRestProps.disabled && semanticVariant === "plain"
+              ? 0.42
+              : undefined,
           cursor: buttonRestProps.disabled ? "not-allowed" : undefined,
           borderRadius:
             semanticSize === "default" ? "var(--mantine-radius-sm)" : undefined,
@@ -502,9 +512,22 @@ export const IconButton = forwardRef(function IconButton(
     iconSemanticVariant === "error" ||
     iconSemanticVariant === "success";
   const isSoftIconButton = variant === "soft";
-  // Native disabled appearance must win over the enabled semantic tone.
+  const isPlainIconButton =
+    !isFilledIconButton &&
+    !isSoftIconButton &&
+    variant !== "secondary" &&
+    variant !== "default";
+  // Native disabled appearance must win over the enabled semantic tone; plain
+  // icon buttons keep a transparent surface instead of an active-looking pill.
   const iconToneStyles = disabled
-    ? undefined
+    ? isPlainIconButton
+      ? {
+          background: "transparent",
+          borderColor: "transparent",
+          color: cssVar("iconColor"),
+          opacity: 0.38,
+        }
+      : undefined
     : isFilledIconButton
       ? buttonToneStyles(iconSemanticVariant)
       : isSoftIconButton

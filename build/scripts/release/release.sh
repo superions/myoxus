@@ -14,8 +14,9 @@ Usage:
   build/scripts/release/release.sh server [version] [all|containers|packages|deb|rpm] [--forgejo-only] [--notes <text>] [--no-wait]
   build/scripts/release/release.sh containers [version] [--forgejo-only] [--notes <text>] [--no-wait]
   build/scripts/release/release.sh packages [version] [packages|deb|rpm] [--no-wait]
-  build/scripts/release/release.sh clients [version] [clients|linux|windows|macos]
+  build/scripts/release/release.sh clients [version] [clients|linux|windows|macos] [--forgejo-only] [--notes <text>]
   build/scripts/release/release.sh publish-github <version> [all|containers|deb|rpm] [--notes <text>] [--no-wait]
+  build/scripts/release/release.sh publish-github-clients <version> [clients|linux|windows|macos] [--notes <text>]
   build/scripts/release/release.sh recover-packages <version> [packages|deb|rpm] [--no-wait]
   build/scripts/release/release.sh verify-server <version> [all|containers|packages|deb|rpm]
   build/scripts/release/release.sh verify-containers <version>
@@ -31,12 +32,16 @@ Commands:
                      verify Server/Web/Admin OCI images + agent plugins + GHCR.
   packages           Shortcut for `server [version] packages|deb|rpm`: publish
                      and verify only native Linux server packages (no containers).
-  clients            Update and check desktop dependencies in Forgejo, publish
-                     one desktop source tag from the resulting commit, then
-                     dispatch, wait for and verify Linux, Windows and macOS.
-                     Without a version, select the next unused desktop patch.
-  publish-github     Publish or retry GitHub Releases & GHCR for an already
-                     accepted Forgejo release without rebuilding anything.
+  clients                 Update and check desktop dependencies in Forgejo, publish
+                          one desktop source tag from the resulting commit, build
+                          and verify Linux, Windows and macOS, and mirror accepted
+                          releases (plus macOS Homebrew Cask) to GitHub unless
+                          --forgejo-only is set. Without a version, select the
+                          next unused desktop patch.
+  publish-github          Publish or retry GitHub Releases & GHCR for an already
+                          accepted Forgejo server release without rebuilding.
+  publish-github-clients  Mirror already accepted Forgejo desktop platform releases
+                          (plus macOS Homebrew Cask) to GitHub without rebuilding.
   recover-packages   Recover DEB/RPM for an existing release tag from already
                      built binaries without rebuilding containers or compiling.
   verify-server      Verify existing server/frontend release outputs for the
@@ -168,11 +173,10 @@ main() {
       fi
       ;;
     clients)
-      test "${#extra_flags[@]}" -eq 0 || { usage; exit 2; }
       local version="$arg2"
       local scope="${arg3:-clients}"
       if test -n "$version"; then validate_version "$version"; fi
-      "$CLIENT_RELEASE" release "$version" "$scope"
+      "$CLIENT_RELEASE" release "$version" "$scope" ${extra_flags[@]+"${extra_flags[@]}"}
       ;;
     publish-github)
       test -n "$arg2" || { usage; exit 2; }
@@ -183,6 +187,12 @@ main() {
         *) usage; exit 2 ;;
       esac
       "$CONTAINER_RELEASE" publish-github "$arg2" --target "$target" ${extra_flags[@]+"${extra_flags[@]}"}
+      ;;
+    publish-github-clients)
+      test -n "$arg2" || { usage; exit 2; }
+      validate_version "$arg2"
+      local scope="${arg3:-clients}"
+      "$CLIENT_RELEASE" publish-github "$arg2" "$scope" ${extra_flags[@]+"${extra_flags[@]}"}
       ;;
     recover-packages)
       test -n "$arg2" || { usage; exit 2; }

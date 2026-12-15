@@ -13,7 +13,6 @@ import { useServiceOptional } from "@myoxus/infra";
 import {
   Badge,
   Box,
-  Button,
   Card,
   DetailPageContextScrollRoot,
   DisclosureCard,
@@ -33,7 +32,6 @@ import {
   SimpleGrid,
   Stack,
   Textarea,
-  Tooltip,
 } from "@myoxus/ui-facade";
 import { isFrameBlock } from "@virgultum/editor/blocks/frame";
 import {
@@ -500,24 +498,24 @@ export const EditorFramePanel = ({
               </Stack>
             </PopoverContent>
           </Popover>
-          <Tooltip
-            content={hasFrames ? undefined : labels.presentationDisabledTooltip}
-            side="bottom"
+          <IconButton
+            variant="primary"
+            aria-label={labels.presentation}
+            data-testid="context-presentation-button"
+            disabled={!hasFrames}
+            tooltip={
+              hasFrames
+                ? labels.presentation
+                : labels.presentationDisabledTooltip
+            }
+            tooltipOptions={{ side: "bottom" }}
+            onClick={() => {
+              workbench?.closeContextPanel();
+              controller.enterPresentationMode();
+            }}
           >
-            <span>
-              <Button
-                data-testid="context-presentation-button"
-                disabled={!hasFrames}
-                prefix={<PresentationIcon />}
-                onClick={() => {
-                  workbench?.closeContextPanel();
-                  controller.enterPresentationMode();
-                }}
-              >
-                {labels.presentation}
-              </Button>
-            </span>
-          </Tooltip>
+            <PresentationIcon />
+          </IconButton>
         </Group>
       </Group>
       <Box flex={1} mih={0} h="100%">

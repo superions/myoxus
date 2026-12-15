@@ -12231,6 +12231,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.diagrams.initialization.collision"](): string;
   /** The saved BPMN source is missing. Existing document content was kept; a blank diagram will not be created. */
   ["com.myoxus.diagrams.initialization.source-missing"](): string;
+  /** Diagram */
+  ["com.myoxus.diagrams.noun"](): string;
   /** Total views */
   ["com.myoxus.doc.analytics.chart.total-views"](): string;
   /** Unique views */
@@ -22843,8 +22845,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.decrease-decimal"](): string;
   /** Decrease font size */
   ["com.myoxus.workbook.decrease-font-size"](): string;
+  /** Delete column */
+  ["com.myoxus.workbook.delete-column"](): string;
   /** Delete columns */
   ["com.myoxus.workbook.delete-columns"](): string;
+  /** Delete row */
+  ["com.myoxus.workbook.delete-row"](): string;
   /** Delete rows */
   ["com.myoxus.workbook.delete-rows"](): string;
   /** Delete sheet */
@@ -22935,8 +22941,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.increase-decimal"](): string;
   /** Increase font size */
   ["com.myoxus.workbook.increase-font-size"](): string;
+  /** Insert column to the left */
+  ["com.myoxus.workbook.insert-column"](): string;
   /** Insert columns to the left */
   ["com.myoxus.workbook.insert-columns"](): string;
+  /** Insert row above */
+  ["com.myoxus.workbook.insert-row"](): string;
   /** Insert rows above */
   ["com.myoxus.workbook.insert-rows"](): string;
   /** Check the input and formula syntax. */
@@ -22975,6 +22985,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.no-edit"](): string;
   /** No fill */
   ["com.myoxus.workbook.no-fill"](): string;
+  /** Spreadsheet */
+  ["com.myoxus.workbook.noun"](): string;
   /** Number */
   ["com.myoxus.workbook.number"](): string;
   /** Number format */

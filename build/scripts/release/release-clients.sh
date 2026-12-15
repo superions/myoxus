@@ -8,34 +8,42 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 REMOTE="${MYOXUS_RELEASE_REMOTE:-origin}"
 BRANCH="${MYOXUS_RELEASE_BRANCH:-wip}"
 FORGEJO_RELEASE="$REPO_ROOT/build/scripts/release/forgejo-client-release.mjs"
+TOKEN_WRAPPER="$REPO_ROOT/.agents/skills/myoxus-forgejo-temporary-token/scripts/with-temporary-token.sh"
 SCOPE=clients
+FORGEJO_ONLY=false
+RELEASE_NOTES="${MYOXUS_RELEASE_NOTES:-}"
 
 usage() {
   cat <<'EOF'
 Usage:
-  build/scripts/release/release-clients.sh release [version] [clients|linux|windows|macos]
+  build/scripts/release/release-clients.sh release [version] [clients|linux|windows|macos] [--forgejo-only] [--notes <text>]
   build/scripts/release/release-clients.sh prepare [current-version]
-  build/scripts/release/release-clients.sh publish <version> [clients|linux|windows|macos]
+  build/scripts/release/release-clients.sh publish <version> [clients|linux|windows|macos] [--forgejo-only] [--notes <text>]
+  build/scripts/release/release-clients.sh publish-github <version> [clients|linux|windows|macos] [--notes <text>]
   build/scripts/release/release-clients.sh check <version>
   build/scripts/release/release-clients.sh verify <version> [clients|linux|windows|macos]
 
 Commands:
-  release  Synchronize wip, let Forgejo update and check the desktop release
-           dependencies, synchronize the resulting commit, set only the desktop
-           version, atomically publish clients-v<version>, then build and verify
-           Linux, Windows and macOS in Forgejo.
-           Without a version, select the next unused desktop patch automatically.
-  prepare  Validate the current desktop version without changing files.
-  publish  Tag and publish an already prepared clean commit, then build and
-           verify the selected client platforms in Forgejo.
-  check    Verify the desktop release declaration without building.
-  verify   Verify selected public platform releases and their shared overview.
+  release         Synchronize wip, let Forgejo update and check the desktop release
+                  dependencies, synchronize the resulting commit, set only the desktop
+                  version, atomically publish clients-v<version>, build and verify
+                  Linux, Windows and macOS in Forgejo, and mirror accepted releases
+                  (plus macOS Homebrew Cask) to GitHub unless --forgejo-only is set.
+                  Without a version, select the next unused desktop patch automatically.
+  prepare         Validate the current desktop version without changing files.
+  publish         Tag and publish an already prepared clean commit, then build,
+                  verify and mirror the selected client platforms.
+  publish-github  Mirror already accepted Forgejo desktop platform releases (and
+                  macOS Homebrew Cask) to GitHub Releases without rebuilding.
+  check           Verify the desktop release declaration without building.
+  verify          Verify selected public platform releases and their shared overview.
 
 The optional scope defaults to all three client platforms. A single platform
 does not rebuild the others and never changes an existing source tag.
 
-Forgejo dispatch uses configured HTTPS Git credentials. Set
-MYOXUS_FORGEJO_TOKEN only for headless execution. No client is built locally.
+Forgejo dispatch uses MYOXUS_FORGEJO_TOKEN if provided, otherwise falls back to
+the temporary-token wrapper (when available) or HTTPS Git credentials. No client
+is built locally.
 EOF
 }
 
@@ -97,11 +105,26 @@ process.stdout.write(`${major}.${minor}.${patch+1n}`);
 NODE
 }
 
+run_forgejo_client_cmd() {
+  local timeout_seconds="$1"
+  shift
+  if test -n "${MYOXUS_FORGEJO_TOKEN:-}"; then
+    node "$FORGEJO_RELEASE" "$@"
+  elif test -x "$TOKEN_WRAPPER"; then
+    "$TOKEN_WRAPPER" \
+      --timeout-seconds "$timeout_seconds" \
+      --scopes "read:repository,write:repository" \
+      -- node "$FORGEJO_RELEASE" "$@"
+  else
+    node "$FORGEJO_RELEASE" "$@"
+  fi
+}
+
 refresh_release_dependencies() {
   local revision
   revision="$(git rev-parse HEAD)"
   section "Updating and checking desktop release dependencies in Forgejo"
-  node "$FORGEJO_RELEASE" refresh "$BRANCH" "$revision"
+  run_forgejo_client_cmd 1800 refresh "$BRANCH" "$revision"
   sync_release_branch
 }
 
@@ -174,7 +197,16 @@ publish_source() {
   git push --atomic "$REMOTE" \
     "HEAD:refs/heads/$BRANCH" \
     "refs/tags/$tag"
-  node "$FORGEJO_RELEASE" release "$version" "$tag" "$commit" "$SCOPE"
+  run_forgejo_client_cmd 14400 release "$version" "$tag" "$commit" "$SCOPE"
+  if [ "$FORGEJO_ONLY" = false ]; then
+    publish_github_clients "$version"
+  fi
+}
+
+publish_github_clients() {
+  local version="$1"
+  section "Publishing accepted desktop clients $version ($SCOPE) to GitHub Releases (no rebuild)"
+  run_forgejo_client_cmd 3600 publish-github "$version" "$SCOPE" "$RELEASE_NOTES" "$BRANCH"
 }
 
 resume_existing_source() {
@@ -188,7 +220,10 @@ resume_existing_source() {
   test "$declared" = "$version" ||
     fail "$tag points to Electron version $declared"
   section "Resuming existing client source $tag at $remote_target"
-  node "$FORGEJO_RELEASE" release "$version" "$tag" "$remote_target" "$SCOPE"
+  run_forgejo_client_cmd 14400 release "$version" "$tag" "$remote_target" "$SCOPE"
+  if [ "$FORGEJO_ONLY" = false ]; then
+    publish_github_clients "$version"
+  fi
   return 0
 }
 
@@ -223,21 +258,52 @@ release() {
 }
 
 main() {
-  local command="${1:-}" version="${2:-}"
-  SCOPE="${3:-clients}"
-  test -n "$command" && test "$#" -le 3 &&
+  local -a positional=()
+  while (($#)); do
+    case "$1" in
+      -h|--help)
+        usage
+        return
+        ;;
+      --forgejo-only)
+        FORGEJO_ONLY=true
+        shift
+        ;;
+      --notes)
+        (($# >= 2)) || { usage; exit 2; }
+        RELEASE_NOTES="$2"
+        shift 2
+        ;;
+      --notes=*)
+        RELEASE_NOTES="${1#--notes=}"
+        shift
+        ;;
+      -*)
+        usage
+        exit 2
+        ;;
+      *)
+        positional+=("$1")
+        shift
+        ;;
+    esac
+  done
+
+  local command="${positional[0]:-}" version="${positional[1]:-}"
+  SCOPE="${positional[2]:-clients}"
+  test -n "$command" && test "${#positional[@]}" -le 3 &&
     { test "$command" = release || test "$command" = prepare || test -n "$version"; } || {
     usage
     exit 2
   }
   case "$SCOPE" in clients|linux|windows|macos) ;; *) usage; exit 2 ;; esac
-  if [ "$#" -eq 3 ] && [ "$command" != release ] && [ "$command" != publish ] && [ "$command" != verify ]; then
+  if [ "${#positional[@]}" -eq 3 ] && [ "$command" != release ] && [ "$command" != publish ] && [ "$command" != publish-github ] && [ "$command" != verify ]; then
     usage
     exit 2
   fi
   if test -n "$version"; then validate_version "$version"; fi
   require_repo_context
-  if test -n "$version" && test "$command" != verify && test "$command" != check && test "$command" != prepare; then
+  if test -n "$version" && test "$command" != verify && test "$command" != check && test "$command" != prepare && test "$command" != publish-github; then
     node build/scripts/release/check-archived-version.mjs clients "$version"
   fi
 
@@ -254,6 +320,9 @@ main() {
       require_clean_tracked_worktree
       verify_contract "$version"
       publish_source "$version"
+      ;;
+    publish-github)
+      publish_github_clients "$version"
       ;;
     check) verify_contract "$version" ;;
     verify) node "$FORGEJO_RELEASE" verify "$version" "$SCOPE" ;;

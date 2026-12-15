@@ -20,6 +20,7 @@ One-time cleanup: prepare-baseline / publish-baseline accept the same options.
 Options: --github-url <url> --github-api <url> --branch main
 Ordinary prepare only: --previous-source <forgejo-sha> (last exported revision)
 Ordinary publish only: --source-only (leave repository settings untouched)
+Independent/historical release snapshot: --target-tag <tag> (publish verified commit to refs/tags/<tag> without mutating main)
 Baseline only: --replace-tag <tag> --expected-tag <previous-object-sha>
 
 Preparation is anonymous and read-only. Publication requires the exact reviewed
@@ -94,7 +95,7 @@ case "$MODE" in prepare-baseline|publish-baseline) BASELINE=true; MODE="${MODE%-
 [[ "$MODE" == prepare || "$MODE" == publish ]] || { usage >&2; exit 2; }; shift
 REVISION=""; SOURCE=""; PREVIOUS_SOURCE=""; PARENT=""; COMMIT=""; TREE=""; ARCHIVE_SHA=""; MANIFEST_SHA=""; SETTINGS_SHA=""
 BRANCH=main; WORKDIR=""; URL="$DEFAULT_URL"; API="$DEFAULT_API"
-REPLACE_TAG=""; EXPECTED_TAG=""; SOURCE_ONLY=false
+REPLACE_TAG=""; EXPECTED_TAG=""; TARGET_TAG=""; SOURCE_ONLY=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --source-only) SOURCE_ONLY=true; shift; continue;;
@@ -105,12 +106,17 @@ while [[ $# -gt 0 ]]; do
     --expected-manifest-sha256) MANIFEST_SHA="${2:-}";; --expected-settings-sha256) SETTINGS_SHA="${2:-}";;
     --branch) BRANCH="${2:-}";; --workdir) WORKDIR="${2:-}";; --github-url) URL="${2:-}";; --github-api) API="${2:-}";;
     --replace-tag) REPLACE_TAG="${2:-}";; --expected-tag) EXPECTED_TAG="${2:-}";;
+    --target-tag) TARGET_TAG="${2:-}";;
     -h|--help) usage; exit 0;; *) fail "unknown argument: $1";;
   esac
   shift 2
 done
 if [[ "$SOURCE_ONLY" == true && ( "$MODE" != publish || "$BASELINE" == true ) ]]; then fail "--source-only requires ordinary publish"; fi
 if [[ -n "$PREVIOUS_SOURCE" && ( "$MODE" != prepare || "$BASELINE" == true ) ]]; then fail "--previous-source requires ordinary prepare"; fi
+if [[ -n "$TARGET_TAG" ]]; then
+  [[ "$BASELINE" == false ]] || fail "--target-tag cannot be combined with baseline mode"
+  git check-ref-format "refs/tags/$TARGET_TAG" >/dev/null || fail "invalid target tag"
+fi
 [[ "$BRANCH" == main ]] || fail "the public branch is fixed to main"
 [[ -n "$WORKDIR" ]] || fail "--workdir is required"
 if [[ -n "$REPLACE_TAG$EXPECTED_TAG" ]]; then
@@ -125,7 +131,7 @@ if [[ "$MODE" == prepare ]]; then
   full_sha --expected-parent "$PARENT"
   SOURCE="$(git -C "$REPO_ROOT" rev-parse --verify "${REVISION}^{commit}" 2>/dev/null)" || fail "unknown source revision"
   full_sha source "$SOURCE"
-  if [[ -n "$PREVIOUS_SOURCE" ]]; then
+  if [[ -n "$PREVIOUS_SOURCE" && -z "$TARGET_TAG" ]]; then
     full_sha --previous-source "$PREVIOUS_SOURCE"
     git -C "$REPO_ROOT" merge-base --is-ancestor "$PREVIOUS_SOURCE" "$SOURCE" || fail "previous source is not an ancestor"
   fi
@@ -179,8 +185,12 @@ if [[ "$MODE" == prepare ]]; then
     git -C "$SNAPSHOT" update-ref "refs/heads/$BRANCH" "$NEW_ROOT" "$PARENT"
   elif [[ "$(git -C "$SNAPSHOT" write-tree)" != "$(git -C "$SNAPSHOT" rev-parse "HEAD^{tree}")" ]]; then
     MESSAGE="$WORKDIR/snapshot-message"
-    printf 'Public Myoxus source snapshot\n' >"$MESSAGE"
-    if [[ -n "$PREVIOUS_SOURCE" ]]; then
+    if [[ -n "$TARGET_TAG" ]]; then
+      printf 'Public Myoxus source snapshot (%s)\n' "$TARGET_TAG" >"$MESSAGE"
+    else
+      printf 'Public Myoxus source snapshot\n' >"$MESSAGE"
+    fi
+    if [[ -n "$PREVIOUS_SOURCE" && -z "$TARGET_TAG" ]]; then
       git -C "$REPO_ROOT" log --topo-order -z --fixed-strings --committer=github-intake@myoxus.invalid \
         --format='%ce%x00%B' "$PREVIOUS_SOURCE..$SOURCE" |
         node "$REPO_ROOT/build/scripts/ci/github-public-authors.mjs" >>"$MESSAGE"
@@ -206,6 +216,7 @@ source_revision=$SOURCE
 baseline_replacement=$BASELINE
 replace_tag=$REPLACE_TAG
 expected_tag=$EXPECTED_TAG
+target_tag=$TARGET_TAG
 public_parent=$PARENT
 candidate_commit=$COMMIT
 candidate_tree=$TREE
@@ -239,13 +250,33 @@ fi
 grep -Fxq "baseline_replacement=$BASELINE" "$WORKDIR/candidate-identities.txt" || fail "publication mode differs from preparation"
 grep -Fxq "replace_tag=$REPLACE_TAG" "$WORKDIR/candidate-identities.txt" || fail "replacement tag differs from preparation"
 grep -Fxq "expected_tag=$EXPECTED_TAG" "$WORKDIR/candidate-identities.txt" || fail "previous tag differs from preparation"
+if grep -q '^target_tag=' "$WORKDIR/candidate-identities.txt"; then
+  grep -Fxq "target_tag=$TARGET_TAG" "$WORKDIR/candidate-identities.txt" || fail "target tag differs from preparation"
+else
+  [[ -z "$TARGET_TAG" ]] || fail "target tag was not prepared"
+fi
 grep -Fxq "source_revision=$SOURCE" "$WORKDIR/candidate-identities.txt" || fail "source identity changed"
 [[ "$(digest "$ARCHIVE")" == "$ARCHIVE_SHA" && "$(digest "$ARCHIVE.manifest")" == "$MANIFEST_SHA" && "$(digest "$DESIRED")" == "$SETTINGS_SHA" ]] || fail "reviewed digest changed"
 # Preparation qualified these exact archive/manifest bytes; their reviewed
 # digests above bind that result. Publication does not repeat the source audit.
-[[ "$(remote_main "$URL" "$BRANCH")" == "$PARENT" ]] || fail "public main moved or diverged"
+if [[ -n "$TARGET_TAG" ]]; then
+  EXISTING_TAG_SHA="$(git ls-remote "$URL" "refs/tags/$TARGET_TAG" | awk '{print $1}')"
+  if [[ -n "$EXISTING_TAG_SHA" && "$EXISTING_TAG_SHA" != "$COMMIT" ]]; then
+    fail "target tag $TARGET_TAG already points to $EXISTING_TAG_SHA instead of $COMMIT"
+  fi
+else
+  [[ "$(remote_main "$URL" "$BRANCH")" == "$PARENT" ]] || fail "public main moved or diverged"
+fi
 push_candidate() {
-  local args=() refs=("$COMMIT:refs/heads/$BRANCH")
+  local args=() refs=()
+  if [[ -n "$TARGET_TAG" ]]; then
+    if [[ -n "${EXISTING_TAG_SHA:-}" && "$EXISTING_TAG_SHA" == "$COMMIT" ]]; then
+      return 0
+    fi
+    refs=("$COMMIT:refs/tags/$TARGET_TAG")
+  else
+    refs=("$COMMIT:refs/heads/$BRANCH")
+  fi
   if [[ "$BASELINE" == true ]]; then
     args+=(--force-with-lease="refs/heads/$BRANCH:$PARENT")
     if [[ -n "$REPLACE_TAG" ]]; then
@@ -262,7 +293,9 @@ else
   if [[ "$SOURCE_ONLY" == false ]]; then
     apply_settings "$API" "$DESIRED" "$GITHUB_MIRROR_TOKEN"
   fi
-  [[ "$(remote_main "$URL" "$BRANCH")" == "$PARENT" ]] || fail "public main moved after settings; source not pushed"
+  if [[ -z "$TARGET_TAG" ]]; then
+    [[ "$(remote_main "$URL" "$BRANCH")" == "$PARENT" ]] || fail "public main moved after settings; source not pushed"
+  fi
   ASKPASS="$WORKDIR/github-askpass.sh"
   printf '#!/usr/bin/env bash\ncase "$1" in *Username*) echo x-access-token;; *Password*) echo "$GITHUB_MIRROR_TOKEN";; *) exit 1;; esac\n' >"$ASKPASS"; chmod 700 "$ASKPASS"
   if [[ "$BASELINE" == true ]]; then
@@ -279,5 +312,10 @@ else
   fi
   rm -f "$ASKPASS"
 fi
-[[ "$(remote_main "$URL" "$BRANCH")" == "$COMMIT" ]] || fail "public read-back differs"
-echo "[PASS] approved source published (baseline=$BASELINE): $COMMIT"
+if [[ -n "$TARGET_TAG" ]]; then
+  [[ "$(git ls-remote "$URL" "refs/tags/$TARGET_TAG" | awk '{print $1}')" == "$COMMIT" ]] || fail "public tag read-back differs"
+  echo "[PASS] approved independent source published to tag $TARGET_TAG: $COMMIT"
+else
+  [[ "$(remote_main "$URL" "$BRANCH")" == "$COMMIT" ]] || fail "public read-back differs"
+  echo "[PASS] approved source published (baseline=$BASELINE): $COMMIT"
+fi

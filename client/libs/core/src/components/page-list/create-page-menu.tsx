@@ -4,14 +4,18 @@
 import { useCreatePresentation } from "./use-create-presentation";
 import { useCreateWorkbook } from "./use-create-workbook";
 import { TemplateListMenuContentScrollable } from "@myoxus/core/modules/template-doc/view/template-list-menu";
+import { WorkbenchService } from "@myoxus/core/modules/workbench";
+import { inferOpenMode } from "@myoxus/core/utils";
 import { useI18n } from "@myoxus/i18n";
 import {
+  DiagramIcon,
   EdgelessIcon,
   PageIcon,
   PlusIcon,
   PresentationIcon,
   TableIcon,
 } from "@myoxus/icons/react";
+import { useServiceOptional } from "@myoxus/infra";
 import { track } from "@myoxus/track";
 import * as UI from "@myoxus/ui-facade";
 import {
@@ -67,6 +71,7 @@ export function PageListNewPageButton(
     ...wrapperProps
   } = props;
   const i18n = useI18n();
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
   const workbook = useCreateWorkbook(
     undefined,
     workbookContext,
@@ -118,6 +123,21 @@ export function PageListNewPageButton(
             PresentationIcon,
             invoke(presentation.create),
             "new-presentation-button-in-all-page",
+          ] as const,
+        ]
+      : []),
+    ...(workbench
+      ? [
+          [
+            "diagram",
+            "com.myoxus.diagrams.catalog.new-title",
+            "com.myoxus.diagrams.catalog.new-description",
+            DiagramIcon,
+            invoke((ev?: MouseEvent) => {
+              workbench.open("/diagrams", { at: inferOpenMode(ev) });
+              return true;
+            }),
+            "new-diagram-button-in-all-page",
           ] as const,
         ]
       : []),

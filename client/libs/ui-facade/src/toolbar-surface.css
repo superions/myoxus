@@ -217,6 +217,18 @@
   min-height: 1.4375rem;
 }
 
+.myoxus-ui-toolbar-ribbon
+  .mantine-ActionIcon-root[data-variant="subtle"]:disabled,
+.myoxus-ui-toolbar-ribbon .mantine-Button-root[data-variant="subtle"]:disabled,
+.myoxus-ui-toolbar-surface
+  .mantine-ActionIcon-root[data-variant="subtle"]:disabled,
+.myoxus-ui-toolbar-surface
+  .mantine-Button-root[data-variant="subtle"]:disabled {
+  background: transparent !important;
+  border-color: transparent !important;
+  opacity: 0.38;
+}
+
 .myoxus-floating-action-dock {
   position: absolute;
   inset-inline-end: var(--mantine-spacing-lg);

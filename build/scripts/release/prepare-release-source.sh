@@ -21,8 +21,10 @@ rolling_revision=""
 if [[ -s "$root/rolling-source" ]]; then
   read -r rolling_revision _ <"$root/rolling-source"
 fi
-# Older or divergent releases may reuse existing provenance without updating main.
+# Older or divergent releases may reuse existing provenance without updating main,
+# or publish an audited tag-scoped public source snapshot when SOURCE_TARGET_TAG is set.
 recovery_only=false
+use_target_tag=""
 if [[ -n "${SOURCE_TAG:-}" ]]; then
   recovery_only=true
 elif [[ -n "$rolling_revision" && "$rolling_revision" != "$revision" && ! -f "$report" ]]; then
@@ -41,13 +43,24 @@ fi
 if [[ "$recovery_only" == true && ! -f "$report" ]]; then
   # Recovery must never roll public main back to an older source snapshot.
   mkdir -p "$candidate"
-  curl --fail --silent --show-error --max-time 30 \
-    "https://git.blume29.de/api/packages/myoxus/generic/myoxus-source/$version-$revision/source-correspondence.json" -o "$report.tmp" || { echo "No published source correspondence for this older or divergent revision." >&2; exit 1; }
-  node --input-type=module - "$report.tmp" "$revision" <<'JS'
+  if curl --fail --silent --show-error --max-time 30 \
+    "https://git.blume29.de/api/packages/myoxus/generic/myoxus-source/$version-$revision/source-correspondence.json" -o "$report.tmp" 2>/dev/null; then
+    node --input-type=module - "$report.tmp" "$revision" <<'JS'
 import {readSourceProvenance} from './build/scripts/release/source-correspondence.mjs';
 readSourceProvenance(process.argv[2], process.argv[3]);
 JS
-  mv "$report.tmp" "$report"
+    mv "$report.tmp" "$report"
+  else
+    rm -f "$report.tmp"
+    if [[ -n "${SOURCE_TARGET_TAG:-}" ]]; then
+      # Independent release trains (such as desktop clients) may publish source
+      # correspondence for an older revision on an immutable tag without touching main.
+      use_target_tag="$SOURCE_TARGET_TAG"
+    else
+      echo "No published source correspondence for this older or divergent revision." >&2
+      exit 1
+    fi
+  fi
 fi
 if [ ! -f "$report" ]; then
   parent="$(git ls-remote https://github.com/superions/myoxus.git refs/heads/main | cut -f1)"
@@ -55,24 +68,39 @@ if [ ! -f "$report" ]; then
     if [ -d "$candidate" ]; then
       mv "$candidate" "$(mktemp -d "$root/.incomplete-$revision.XXXXXX")/preparation"
     fi
+    prepare_args=(--revision "$revision" --expected-parent "$parent" --workdir "$candidate")
+    if [[ -n "$use_target_tag" ]]; then
+      prepare_args+=(--target-tag "$use_target_tag")
+    elif [[ -n "$rolling_revision" ]]; then
+      prepare_args+=(--previous-source "$rolling_revision")
+    fi
     MYOXUS_AUTO_REFRESH_INVENTORIES=true \
-      build/scripts/release/publish-github-mirror.sh prepare \
-      --revision "$revision" --previous-source "$rolling_revision" \
-      --expected-parent "$parent" --workdir "$candidate"
+      build/scripts/release/publish-github-mirror.sh prepare "${prepare_args[@]}"
   fi
   # Values are produced by the existing helper and validated again by publish.
   source "$candidate/candidate-identities.txt"
-  if [ "$(git ls-remote https://github.com/superions/myoxus.git refs/heads/main | cut -f1)" != "$candidate_commit" ]; then
-    # Automated release workflows keep repository administration settings owned
-    # by the manual publisher so CI credentials never require administration:write.
-    build/scripts/release/publish-github-mirror.sh publish --source-only --workdir "$candidate" \
-      --expected-source "$source_revision" --expected-parent "$public_parent" \
-      --expected-commit "$candidate_commit" --expected-tree "$candidate_tree" \
-      --expected-archive-sha256 "$archive_sha256" --expected-manifest-sha256 "$manifest_sha256" \
-      --expected-settings-sha256 "$settings_sha256"
+  if [[ -n "$use_target_tag" ]]; then
+    if [ "$(git ls-remote https://github.com/superions/myoxus.git "refs/tags/$use_target_tag" | awk '{print $1}')" != "$candidate_commit" ]; then
+      build/scripts/release/publish-github-mirror.sh publish --source-only --target-tag "$use_target_tag" \
+        --workdir "$candidate" \
+        --expected-source "$source_revision" --expected-parent "$public_parent" \
+        --expected-commit "$candidate_commit" --expected-tree "$candidate_tree" \
+        --expected-archive-sha256 "$archive_sha256" --expected-manifest-sha256 "$manifest_sha256" \
+        --expected-settings-sha256 "$settings_sha256"
+    fi
+  else
+    if [ "$(git ls-remote https://github.com/superions/myoxus.git refs/heads/main | cut -f1)" != "$candidate_commit" ]; then
+      # Automated release workflows keep repository administration settings owned
+      # by the manual publisher so CI credentials never require administration:write.
+      build/scripts/release/publish-github-mirror.sh publish --source-only --workdir "$candidate" \
+        --expected-source "$source_revision" --expected-parent "$public_parent" \
+        --expected-commit "$candidate_commit" --expected-tree "$candidate_tree" \
+        --expected-archive-sha256 "$archive_sha256" --expected-manifest-sha256 "$manifest_sha256" \
+        --expected-settings-sha256 "$settings_sha256"
+    fi
+    printf '%s %s\n' "$revision" "$candidate_commit" >"$candidate/rolling-source"
+    mv "$candidate/rolling-source" "$root/rolling-source"
   fi
-  printf '%s %s\n' "$revision" "$candidate_commit" >"$candidate/rolling-source"
-  mv "$candidate/rolling-source" "$root/rolling-source"
   node --input-type=module - "$candidate" "$revision" <<'JS'
 import fs from 'node:fs';
 import {validatePublicSource} from './build/scripts/release/source-correspondence.mjs';

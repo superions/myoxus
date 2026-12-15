@@ -27,6 +27,7 @@ import { inferOpenMode } from "@myoxus/core/utils";
 import { useI18n } from "@myoxus/i18n";
 import {
   ChevronDownIcon,
+  DiagramIcon,
   EdgelessIcon,
   PageIcon,
   PresentationIcon,
@@ -460,7 +461,7 @@ export function AddPageButton(props: AddPageButtonProps) {
           onClick={workbook.create}
           onAuxClick={workbook.create}
         >
-          {copy["com.myoxus.workbook.new"]()}
+          {copy["com.myoxus.workbook.noun"]()}
         </UI.MenuItem>
       )}
       {presentation.create && (
@@ -471,9 +472,22 @@ export function AddPageButton(props: AddPageButtonProps) {
           onClick={presentation.create}
           onAuxClick={presentation.create}
         >
-          {copy["com.myoxus.presentation.new"]()}
+          {copy["com.myoxus.sidebar.frame.presentation"]()}
         </UI.MenuItem>
       )}
+      <UI.MenuItem
+        data-testid="sidebar-new-menu-diagram"
+        prefixIcon={<DiagramIcon />}
+        disabled={busy}
+        onClick={(event) => {
+          workbench.open("/diagrams", { at: inferOpenMode(event) });
+        }}
+        onAuxClick={(event) => {
+          workbench.open("/diagrams", { at: inferOpenMode(event) });
+        }}
+      >
+        {copy["com.myoxus.diagrams.noun"]()}
+      </UI.MenuItem>
       <UI.MenuItem
         data-testid="sidebar-new-menu-edgeless"
         disabled={busy}

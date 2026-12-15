@@ -161,7 +161,6 @@ export function useCreatePresentation(options?: UseCreatePresentationOptions) {
           folder.createLink("doc", docId, folder.indexAt("before"));
         }
         onCreated?.(docId);
-        markPresentationAutoOpenFrames(docId);
         if (
           wb.activeView$.value === origin &&
           location === origin.location$.value

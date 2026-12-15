@@ -184,34 +184,66 @@ export function LineItems({ session, axis }: Props & { axis?: SheetAxis }) {
   const revision = s.revision;
   return (
     <>
-      {axes.map((a) => (
-        <MenuItem
-          key={"add" + a}
-          disabled={disabled}
-          prefix={<PlusIcon />}
-          suffix={s.label(a)}
-          onSelect={() => s.apply(revision, { insert: s.lines(a) })}
-        >
-          {a === "ROWS"
-            ? t["com.myoxus.workbook.insert-rows"]()
-            : t["com.myoxus.workbook.insert-columns"]()}
-        </MenuItem>
-      ))}
+      {axes.map((a) => {
+        const single = s.lines(a).count === 1;
+        return (
+          <MenuItem
+            key={"add" + a}
+            disabled={disabled}
+            prefix={<PlusIcon />}
+            suffix={
+              <MyoxusText
+                component="span"
+                ms="md"
+                tone="secondary"
+                typographySlot="caption"
+              >
+                {s.label(a)}
+              </MyoxusText>
+            }
+            onSelect={() => s.apply(revision, { insert: s.lines(a) })}
+          >
+            {a === "ROWS"
+              ? single
+                ? t["com.myoxus.workbook.insert-row"]()
+                : t["com.myoxus.workbook.insert-rows"]()
+              : single
+                ? t["com.myoxus.workbook.insert-column"]()
+                : t["com.myoxus.workbook.insert-columns"]()}
+          </MenuItem>
+        );
+      })}
       <MenuSeparator />
-      {axes.map((a) => (
-        <MenuItem
-          key={"delete" + a}
-          type="danger"
-          disabled={disabled}
-          prefix={<DeleteIcon />}
-          suffix={s.label(a)}
-          onSelect={() => s.apply(revision, { delete: s.lines(a) })}
-        >
-          {a === "ROWS"
-            ? t["com.myoxus.workbook.delete-rows"]()
-            : t["com.myoxus.workbook.delete-columns"]()}
-        </MenuItem>
-      ))}
+      {axes.map((a) => {
+        const single = s.lines(a).count === 1;
+        return (
+          <MenuItem
+            key={"delete" + a}
+            type="danger"
+            disabled={disabled}
+            prefix={<DeleteIcon />}
+            suffix={
+              <MyoxusText
+                component="span"
+                ms="md"
+                tone="secondary"
+                typographySlot="caption"
+              >
+                {s.label(a)}
+              </MyoxusText>
+            }
+            onSelect={() => s.apply(revision, { delete: s.lines(a) })}
+          >
+            {a === "ROWS"
+              ? single
+                ? t["com.myoxus.workbook.delete-row"]()
+                : t["com.myoxus.workbook.delete-rows"]()
+              : single
+                ? t["com.myoxus.workbook.delete-column"]()
+                : t["com.myoxus.workbook.delete-columns"]()}
+          </MenuItem>
+        );
+      })}
       {disabled && (
         <MyoxusText px="sm" tone="secondary">
           {t["com.myoxus.workbook.protected"]()}

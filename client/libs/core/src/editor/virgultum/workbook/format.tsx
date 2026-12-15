@@ -25,6 +25,7 @@ import {
 import {
   Button,
   Divider,
+  Group,
   IconButton,
   Menu,
   MenuItem,
@@ -717,86 +718,88 @@ export function FormatActions({
 
         <Divider orientation="vertical" />
 
-        {hAlign.map(([key, Icon, label]) => {
-          const active = state.horizontal === key;
-          return (
-            <IconButton
-              key={key}
-              variant={active ? "solid" : "plain"}
-              data-testid={`workbook-align-${key.toLowerCase()}`}
-              aria-label={label}
-              aria-pressed={active}
-              aria-disabled={!!hint}
-              tooltip={hint ?? label}
-              onMouseDown={keepGridFocus}
-              onClick={() =>
-                edit.format({ horizontal: active ? "GENERAL" : key })
-              }
-            >
-              <Icon />
-            </IconButton>
-          );
-        })}
+        <Group gap={2} wrap="nowrap">
+          {hAlign.map(([key, Icon, label]) => {
+            const active = state.horizontal === key;
+            return (
+              <IconButton
+                key={key}
+                variant={active ? "solid" : "plain"}
+                data-testid={`workbook-align-${key.toLowerCase()}`}
+                aria-label={label}
+                aria-pressed={active}
+                aria-disabled={!!hint}
+                tooltip={hint ?? label}
+                onMouseDown={keepGridFocus}
+                onClick={() =>
+                  edit.format({ horizontal: active ? "GENERAL" : key })
+                }
+              >
+                <Icon />
+              </IconButton>
+            );
+          })}
 
-        <Menu
-          contentOptions={{ align: "start" }}
-          rootOptions={{
-            onOpenChange: (open) => setPopup(open ? "valign" : undefined),
-          }}
-          items={
-            hint ? (
-              <MyoxusText tone="secondary" px="sm">
-                {hint}
-              </MyoxusText>
-            ) : (
-              vAlign.map(([key, Icon, label]) => (
-                <MenuItem
-                  key={key}
-                  checked={state.vertical === key}
-                  prefix={<Icon />}
-                  onSelect={() => edit.format({ vertical: key })}
-                >
-                  {label}
-                </MenuItem>
-              ))
-            )
-          }
-        >
-          <IconButton
-            variant="plain"
-            data-testid="workbook-valign"
-            aria-label={vAlignTitle}
-            aria-disabled={!!hint}
-            tooltip={hint ?? marked(vAlignTitle, state.vertical === "mixed")}
-            tooltipOptions={{
-              opened: popup === "valign" ? false : undefined,
+          <Menu
+            contentOptions={{ align: "start" }}
+            rootOptions={{
+              onOpenChange: (open) => setPopup(open ? "valign" : undefined),
             }}
-            onMouseDown={keepGridFocus}
+            items={
+              hint ? (
+                <MyoxusText tone="secondary" px="sm">
+                  {hint}
+                </MyoxusText>
+              ) : (
+                vAlign.map(([key, Icon, label]) => (
+                  <MenuItem
+                    key={key}
+                    checked={state.vertical === key}
+                    prefix={<Icon />}
+                    onSelect={() => edit.format({ vertical: key })}
+                  >
+                    {label}
+                  </MenuItem>
+                ))
+              )
+            }
           >
-            <VAlignIcon />
+            <IconButton
+              variant="plain"
+              data-testid="workbook-valign"
+              aria-label={vAlignTitle}
+              aria-disabled={!!hint}
+              tooltip={hint ?? marked(vAlignTitle, state.vertical === "mixed")}
+              tooltipOptions={{
+                opened: popup === "valign" ? false : undefined,
+              }}
+              onMouseDown={keepGridFocus}
+            >
+              <VAlignIcon />
+            </IconButton>
+          </Menu>
+
+          <IconButton
+            variant={
+              state.wrap === true
+                ? "solid"
+                : state.wrap === "mixed"
+                  ? "soft"
+                  : "plain"
+            }
+            data-testid="workbook-wrap-text"
+            aria-label={wrapTitle}
+            aria-pressed={state.wrap}
+            aria-disabled={!!hint}
+            tooltip={hint ?? marked(wrapTitle, state.wrap === "mixed")}
+            onMouseDown={keepGridFocus}
+            onClick={() => edit.toggle("wrap")}
+          >
+            <WrapIcon />
           </IconButton>
-        </Menu>
 
-        <IconButton
-          variant={
-            state.wrap === true
-              ? "solid"
-              : state.wrap === "mixed"
-                ? "soft"
-                : "plain"
-          }
-          data-testid="workbook-wrap-text"
-          aria-label={wrapTitle}
-          aria-pressed={state.wrap}
-          aria-disabled={!!hint}
-          tooltip={hint ?? marked(wrapTitle, state.wrap === "mixed")}
-          onMouseDown={keepGridFocus}
-          onClick={() => edit.toggle("wrap")}
-        >
-          <WrapIcon />
-        </IconButton>
-
-        <MergeMenu session={session} disabled={!!hint} />
+          <MergeMenu session={session} disabled={!!hint} />
+        </Group>
 
         <Divider orientation="vertical" />
 

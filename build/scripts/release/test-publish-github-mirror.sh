@@ -110,6 +110,29 @@ git -C "$SOURCE" commit -q --allow-empty -m private-only
 prepare "$TMP/unchanged" "$(git -C "$SOURCE" rev-parse HEAD)" "$SECOND" "$SOURCE_TWO"
 test "$(identity "$TMP/unchanged" candidate_commit)" = "$SECOND"
 
+# An independent older release (e.g. desktop clients tagged before a server release)
+# must publish its audited public snapshot to a dedicated tag without rolling back main.
+"$SOURCE/build/scripts/release/publish-github-mirror.sh" prepare \
+  --revision "$SOURCE_ONE" --expected-parent "$SECOND" --workdir "$TMP/independent" \
+  --target-tag clients-v0.42.2 --github-url "$PUBLIC" --github-api "file://fixture"
+INDEPENDENT="$(identity "$TMP/independent" candidate_commit)"
+test "$(identity "$TMP/independent" target_tag)" = "clients-v0.42.2"
+test "$(git -C "$TMP/independent/snapshot" show "$INDEPENDENT:README.md")" = "first public body"
+test "$(git -C "$TMP/independent/snapshot" show "$INDEPENDENT:Casks/myoxus.rb")" = "published client cask"
+publish "$TMP/independent" --source-only --target-tag clients-v0.42.2
+test "$(git --git-dir="$PUBLIC" rev-parse main)" = "$SECOND"
+test "$(git --git-dir="$PUBLIC" rev-parse refs/tags/clients-v0.42.2)" = "$INDEPENDENT"
+# Re-publishing the exact same target tag commit is idempotent.
+publish "$TMP/independent" --source-only --target-tag clients-v0.42.2
+# Re-using the same target tag for different bytes must fail closed.
+"$SOURCE/build/scripts/release/publish-github-mirror.sh" prepare \
+  --revision "$SOURCE_TWO" --expected-parent "$SECOND" --workdir "$TMP/independent-conflict" \
+  --target-tag clients-v0.42.2 --github-url "$PUBLIC" --github-api "file://fixture"
+if publish "$TMP/independent-conflict" --source-only --target-tag clients-v0.42.2 >"$TMP/conflict.out" 2>"$TMP/conflict.err"; then
+  echo 'conflicting target tag was accepted' >&2; exit 1
+fi
+grep -Eq 'already points to' "$TMP/conflict.err"
+
 printf 'third public body\n' >"$SOURCE/README.md"
 git -C "$SOURCE" add README.md; git -C "$SOURCE" commit -q -m source-three
 prepare "$TMP/moved" "$(git -C "$SOURCE" rev-parse HEAD)" "$SECOND" "$SOURCE_TWO"

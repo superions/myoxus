@@ -4,6 +4,7 @@ import { useI18n } from "@myoxus/i18n";
 import {
   BoldIcon,
   BrushIcon,
+  ClipboardCheckIcon,
   CopyIcon,
   EraserIcon,
   FilterIcon,
@@ -15,6 +16,7 @@ import {
   InsertBelowIcon,
   InsertRightIcon,
   ItalicIcon,
+  MathPanelIcon,
   MinusIcon,
   PasteIcon,
   PinIcon,
@@ -142,7 +144,7 @@ export function GridContextMenu({
           </MenuItem>
           <MenuItem
             data-testid="workbook-ctx-paste-values"
-            prefix={<PasteIcon />}
+            prefix={<ClipboardCheckIcon />}
             disabled={edit.clipboard.busy}
             onSelect={() => void edit.clipboard.paste(readCells, true)}
           >
@@ -174,11 +176,7 @@ export function GridContextMenu({
           {canSum && (
             <MenuItem
               data-testid="workbook-ctx-autosum"
-              prefix={
-                <span className="workbook-ctx-glyph" aria-hidden="true">
-                  Σ
-                </span>
-              }
+              prefix={<MathPanelIcon />}
               onSelect={() => void edit.formula.sum()}
             >
               {t["com.myoxus.workbook.sum"]()}
