@@ -500,7 +500,7 @@ export function MermaidKanbanRuntime({
           <Button
             prefix={<PlusIcon size={14} />}
             size="compact-sm"
-            variant="primary"
+            variant={columns.length ? "primary" : "secondary"}
             onClick={() => add("column")}
           >
             {messages.kanbanAddColumn()}

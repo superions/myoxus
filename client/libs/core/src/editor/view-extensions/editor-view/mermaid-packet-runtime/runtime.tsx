@@ -177,6 +177,7 @@ export function MermaidPacketRuntime({
               key={action.id}
               props={props}
               kind={kind}
+              primary={kind === "add" && props.model.fields.length > 0}
               icon={
                 kind === "add" ? (
                   <PlusIcon size={14} />

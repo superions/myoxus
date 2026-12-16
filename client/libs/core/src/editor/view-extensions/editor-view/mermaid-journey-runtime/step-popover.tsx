@@ -164,34 +164,34 @@ export function JourneyStepPopover({
   ]);
   return (
     <Stack gap="sm" p="sm" w={340}>
-      <MyoxusText typographySlot="dense-label">
-        {step || draft?.kind === "step"
-          ? messages.journeyStep()
-          : messages.journeySection()}
-      </MyoxusText>
       {data && node ? (
-        <Table>
-          <TableBody>
-            <TableRow>
-              <TableHead>{messages.journeySection()}</TableHead>
-              <TableCell>
-                {step
-                  ? props.model.sections.find((s) => s.id === step.sectionId)
-                      ?.title
-                  : (node as MermaidJourneySection).title}
-              </TableCell>
-            </TableRow>
-            <TableRow>
-              <TableHead>{messages.journeyOccurrences()}</TableHead>
-              <TableCell>
-                {step
-                  ? step.actors.length
-                  : props.model.steps.filter((s) => s.sectionId === node.id)
-                      .length}
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
+        <>
+          <MyoxusText typographySlot="label-strong">
+            {messages.treemapData()}
+          </MyoxusText>
+          <Table>
+            <TableBody>
+              <TableRow>
+                <TableHead>{messages.journeySection()}</TableHead>
+                <TableCell>
+                  {step
+                    ? props.model.sections.find((s) => s.id === step.sectionId)
+                        ?.title
+                    : (node as MermaidJourneySection).title}
+                </TableCell>
+              </TableRow>
+              <TableRow>
+                <TableHead>{messages.journeyOccurrences()}</TableHead>
+                <TableCell>
+                  {step
+                    ? step.actors.length
+                    : props.model.steps.filter((s) => s.sectionId === node.id)
+                        .length}
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </>
       ) : null}
       {/* The retained orphan form is already anchored in its host conflict alert. */}
       {notice && !initialForm ? <Alert>{notice}</Alert> : null}
@@ -207,28 +207,30 @@ export function JourneyStepPopover({
       />
       {step || draft?.kind === "step" ? (
         <>
-          {!readonly ? (
-            <Group gap="xs">
-              {[1, 2, 3, 4, 5].map((v) => (
-                <Button
-                  key={v}
-                  size="compact-sm"
-                  variant={Number(score) === v ? "primary" : "secondary"}
-                  disabled={readonly}
-                  onClick={() => setScore(v)}
-                >
-                  {v}
-                </Button>
-              ))}
-            </Group>
-          ) : null}
-          <NumberInput
-            label={messages.journeyScore()}
-            value={Number.isFinite(Number(score)) ? score : ""}
-            onChange={setScore}
-            readOnly={readonly}
-            hideControls={readonly}
-          />
+          <Stack gap={6}>
+            <NumberInput
+              label={messages.journeyScore()}
+              value={Number.isFinite(Number(score)) ? score : ""}
+              onChange={setScore}
+              readOnly={readonly}
+              hideControls={readonly}
+            />
+            {!readonly ? (
+              <Group gap="xs" grow>
+                {[1, 2, 3, 4, 5].map((v) => (
+                  <Button
+                    key={v}
+                    size="compact-sm"
+                    variant={Number(score) === v ? "primary" : "secondary"}
+                    disabled={readonly}
+                    onClick={() => setScore(v)}
+                  >
+                    {v}
+                  </Button>
+                ))}
+              </Group>
+            ) : null}
+          </Stack>
           <TagsInput
             label={messages.journeyActors()}
             value={actors}
@@ -261,6 +263,7 @@ export function JourneyStepPopover({
             </MyoxusText>
           ) : (
             <Select
+              block
               comboboxProps={{ withinPortal: false }}
               label={messages.journeySection()}
               value={section}

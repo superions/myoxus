@@ -125,7 +125,7 @@ export function KanbanCardMetadataPopover({
         <MyoxusText>{node.label}</MyoxusText>
       ) : (
         <MyoxusTextInput
-          label={messages.selectedNodeLabel()}
+          label={messages.timelineLabel()}
           value={label}
           onChange={setLabel}
         />
@@ -167,6 +167,7 @@ export function KanbanCardMetadataPopover({
           </Group>
         ) : field === "priority" ? (
           <Select
+            block
             key={field}
             comboboxProps={{ withinPortal: false }}
             label={fieldLabel}
@@ -235,6 +236,7 @@ export function KanbanCardMetadataPopover({
       ) : null}
       {card && !readonly ? (
         <Select
+          block
           comboboxProps={{ withinPortal: false }}
           label={messages.kanbanColumn()}
           data={props.model.columns

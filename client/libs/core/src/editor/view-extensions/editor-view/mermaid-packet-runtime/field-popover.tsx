@@ -137,6 +137,7 @@ function PacketFieldForm({
           {number("width", messages.packetFieldWidth())}
           {field ? (
             <Select
+              block
               comboboxProps={{ withinPortal: false }}
               label={messages.timelineInsertPosition()}
               value={form.position}
@@ -158,6 +159,7 @@ function PacketFieldForm({
       {draft.kind === "merge" ? (
         <>
           <Select
+            block
             comboboxProps={{ withinPortal: false }}
             label={messages.packetMerge()}
             data={neighbors.map((f) => ({
@@ -184,6 +186,7 @@ function PacketFieldForm({
       ) : null}
       {draft.kind !== "delete" ? (
         <Select
+          block
           comboboxProps={{ withinPortal: false }}
           label={messages.timelineMetadataForm()}
           value={form.sourceForm}
@@ -300,6 +303,7 @@ export function PacketFieldPopover({
 export function PacketDraftAction({
   props,
   kind,
+  primary = kind === "add",
   icon,
   label,
   disabled,
@@ -310,6 +314,7 @@ export function PacketDraftAction({
 }: {
   props: MermaidPacketReactHostProps;
   kind: "add" | "split" | "merge";
+  primary?: boolean;
   icon?: ComponentProps<typeof Button>["prefix"];
   label: string;
   disabled: boolean;
@@ -334,7 +339,7 @@ export function PacketDraftAction({
           disabled={disabled}
           prefix={icon}
           size="compact-sm"
-          variant={kind === "add" ? "primary" : "secondary"}
+          variant={primary ? "primary" : "secondary"}
           onClick={() => (opened ? onClose() : onOpen(kind))}
         >
           {label}

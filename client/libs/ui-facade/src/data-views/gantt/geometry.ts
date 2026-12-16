@@ -38,17 +38,23 @@ export function ganttAxisWidth(
     axis.ticks.length > 1
       ? axis.ticks[1]!.value - axis.ticks[0]!.value
       : Math.max(1, axis.end - axis.start);
-  const base = temporalAxisWidth(
-    { ...axis, step: displayStep, zoom: "day" as const },
-    Math.max(0, workareaWidth - GANTT_PINNED_LABEL_WIDTH),
-  );
-  // The first tick is start-aligned and its neighbour is centred: their
-  // separation needs one full label plus half the next, not just one label.
+  const measured = Number.isFinite(workareaWidth) && workareaWidth > 0;
+  // When the scroll viewport is measured, fill it directly instead of forcing
+  // the 640px fallback minimum that introduces unnecessary horizontal scroll on
+  // standard Page cards and Edgeless notes. Dense ranges still expand below.
+  const base = measured
+    ? workareaWidth
+    : temporalAxisWidth(
+        { ...axis, step: displayStep, zoom: "day" as const },
+        0,
+      );
+  const span = Math.max(0, axis.end - axis.start);
+  const intervalCount = displayStep > 0 ? span / displayStep : 0;
   const labelSpan =
     axis.ticks.length > 1
-      ? ((axis.end - axis.start) / displayStep) *
+      ? intervalCount *
         Math.max(tickLabelWidth, temporalTickLabelWidth(axis.ticks)) *
-        1.5
+        1.2
       : 0;
   return Math.ceil(Math.max(base, labelSpan));
 }

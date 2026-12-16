@@ -65,10 +65,21 @@ export function projectGanttView(
 ): GanttViewProjection {
   const values = Object.values(model.intervals);
   const range = values.length
-    ? {
-        end: Math.max(...values.map((interval) => interval.end)) + DAY,
-        start: Math.min(...values.map((interval) => interval.start)),
-      }
+    ? (() => {
+        const minStart = Math.min(...values.map((interval) => interval.start));
+        const maxEnd = Math.max(...values.map((interval) => interval.end));
+        const endsWithMilestone = model.tasks.some(
+          (task) =>
+            task.isMilestone && model.intervals[task.recordId]?.end === maxEnd,
+        );
+        const trailingPadding = endsWithMilestone
+          ? Math.max(DAY, Math.ceil((maxEnd - minStart) * 0.2))
+          : DAY;
+        return {
+          end: maxEnd + trailingPadding,
+          start: minStart,
+        };
+      })()
     : EMPTY_RANGE;
   const withTime = inspectGanttDateFormat(model.calendar.dateFormat).hasTime;
   const { ticks } = ganttAxisTicks(

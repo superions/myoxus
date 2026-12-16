@@ -492,7 +492,10 @@ export function GanttTaskBar({
         role="button"
         style={{
           insetBlockStart: rowTop + rowHeight / 2,
-          insetInlineStart: previewLeft - GANTT_MINIMUM_BAR_WIDTH / 2,
+          insetInlineStart: Math.max(
+            4,
+            previewLeft - GANTT_MINIMUM_BAR_WIDTH / 2,
+          ),
         }}
         tabIndex={0}
       >

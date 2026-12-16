@@ -10,6 +10,10 @@
   background: var(--myoxus-background-primary-color);
 }
 
+[data-myoxus-ui-role="gantt-axis-scroll"] {
+  min-width: 0;
+}
+
 [data-myoxus-ui-role="gantt-labels"] {
   position: relative;
   z-index: 2;

@@ -78,6 +78,7 @@ export type JourneyMapLabels = {
     position: number,
   ) => string;
   readonly addStep: (sectionLabel: string) => string;
+  readonly addStepShort?: string;
   readonly addSection: string;
   readonly stepCount: (count: number) => string;
   readonly dragStep: (stepLabel: string) => string;

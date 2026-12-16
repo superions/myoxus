@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { useI18n } from "@myoxus/i18n";
 import {
   CalendarDaysIcon,
   CommentIcon,
@@ -68,12 +69,16 @@ type PopoverKind =
   | "more"
   | "schedule";
 
-/** Start point for a new task: the latest scheduled day, or the epoch. */
+/** Start point for a new task: the latest scheduled day, or today (UTC). */
 function lastScheduledStart(
   intervals: Readonly<Record<string, { start: number }>>,
 ) {
   const values = Object.values(intervals);
-  return values.length ? Math.max(...values.map((entry) => entry.start)) : 0;
+  if (values.length) {
+    return Math.max(...values.map((entry) => entry.start));
+  }
+  const now = new Date();
+  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
 }
 
 /** Facade order counts visible rows; source order also contains real markers.
@@ -130,7 +135,8 @@ export function MermaidGanttRuntime({
       )?.focus();
     });
   };
-  const [locale] = useState(() => navigator.language);
+  const t = useI18n();
+  const locale = t.language || navigator.language;
   const { ref: measuredContainerRef, width: measuredWidth } =
     useElementSize<HTMLDivElement>();
   const mergedContainerRef = useCallback(
@@ -648,7 +654,15 @@ export function MermaidGanttRuntime({
         toolbar={toolbar}
         workareaLabel={messages.visualEditorLabel()}
       >
-        <Stack gap="sm" p={props.embedded ? "xs" : "sm"}>
+        <Stack
+          gap="sm"
+          p={props.embedded ? "xs" : "sm"}
+          style={
+            measuredWidth > 0
+              ? { width: measuredWidth, maxWidth: "100%", minWidth: 0 }
+              : { minWidth: 0 }
+          }
+        >
           {notice ? <Alert role="status">{notice}</Alert> : null}
           {props.model.ambiguous ? (
             <Alert color="myoxusWarning" role="status">
@@ -660,6 +674,7 @@ export function MermaidGanttRuntime({
             <Group gap="xs" justify="flex-end">
               <MyoxusSegmentedControl
                 aria-label={messages.ganttTimeScale()}
+                layout="inline"
                 data={[
                   { label: messages.ganttTimeScaleDay(), value: "day" },
                   { label: messages.ganttTimeScaleWeek(), value: "week" },
@@ -991,6 +1006,7 @@ export function MermaidGanttRuntime({
               null
             }
             readonly={props.readonly || Boolean(props.displayOnly)}
+            showDependenciesWhenReadonly
             sections={projection.sections.map((section) => ({
               ...section,
               selected:
@@ -1310,6 +1326,7 @@ function AddDraft({
         }}
       />
       <Select
+        block
         comboboxProps={{ withinPortal: false }}
         label={messages.ganttSection()}
         data={model.sections.map((section, index) => ({

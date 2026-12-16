@@ -111,7 +111,7 @@ export function MermaidTimelineRuntime({
           <Button
             prefix={<PlusIcon size={14} />}
             size="compact-sm"
-            variant="primary"
+            variant={sections.length ? "primary" : "secondary"}
             onClick={() => interaction.add("period")}
           >
             {messages.timelineAddPeriod()}

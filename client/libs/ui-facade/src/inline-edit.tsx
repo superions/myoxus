@@ -102,14 +102,16 @@ export const InlineEdit = ({
   const displayRef = useRef<HTMLButtonElement>(null);
   const editingRef = useRef(false);
   const restoreFocusRef = useRef(false);
+  const initialValueRef = useRef(value);
 
   const triggerEdit = useCallback(() => {
     if (!editable) return;
     onEditStart?.();
     editingRef.current = true;
     restoreFocusRef.current = true;
+    initialValueRef.current = value;
     setEditing(true);
-  }, [editable, onEditStart]);
+  }, [editable, onEditStart, value]);
 
   const discardDraft = useCallback(() => {
     const wasEditing = editingRef.current;
@@ -181,10 +183,16 @@ export const InlineEdit = ({
 
   useEffect(() => {
     if (!editing) return;
-    const timeout = window.setTimeout(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    });
+    const focusAndSelect = () => {
+      const input = inputRef.current;
+      if (!input) return;
+      if (document.activeElement !== input) input.focus();
+      if (initialValueRef.current && input.value === initialValueRef.current) {
+        input.select();
+      }
+    };
+    focusAndSelect();
+    const timeout = window.setTimeout(focusAndSelect);
     return () => window.clearTimeout(timeout);
   }, [editing]);
 

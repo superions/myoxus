@@ -560,8 +560,9 @@ export function JourneySection({
         {showAdd ? (
           <Button
             className="myoxus-journey-add-step"
+            size="compact-sm"
             variant="subtle"
-            leftSection={<PlusIcon />}
+            leftSection={<PlusIcon size={14} />}
             aria-label={labels.addStep(section.label)}
             data-testid={
               section.addStepTestId ??
@@ -573,7 +574,7 @@ export function JourneySection({
             data-myoxus-journey-interaction="add"
             onClick={() => void onAddStep?.(section.id)}
           >
-            {labels.addStep(section.label)}
+            {labels.addStepShort ?? labels.addStep(section.label)}
           </Button>
         ) : null}
       </Box>

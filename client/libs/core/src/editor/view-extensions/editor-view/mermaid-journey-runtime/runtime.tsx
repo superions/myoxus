@@ -639,7 +639,7 @@ export function MermaidJourneyRuntime({
         <Button
           prefix={<PlusIcon size={14} />}
           size="compact-sm"
-          variant="primary"
+          variant={sections.length ? "primary" : "secondary"}
           onClick={() => add("section")}
         >
           {messages.journeyAddSection()}
@@ -1044,6 +1044,7 @@ export function MermaidJourneyRuntime({
               actions: t["com.myoxus.actions"](),
               unnamedSection: messages.journeyUnnamed(),
               addStep: (label) => `${messages.journeyAddStep()}: ${label}`,
+              addStepShort: messages.journeyAddStep(),
               addSection: messages.journeyAddSection(),
               stepCount: (count) =>
                 `${messages.journeyStep()}: ${numberFormat.format(count)}`,

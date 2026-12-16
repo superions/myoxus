@@ -557,14 +557,19 @@ export function KanbanBoardCard({
       ) : (
         <>
           {card.cover}
-          <Group justify="space-between" wrap="nowrap" align="flex-start">
+          <Group
+            justify="space-between"
+            gap="xs"
+            wrap="nowrap"
+            align="flex-start"
+          >
             {typeof card.title === "function"
               ? card.title(interaction)
               : (card.title ?? (
                   <Tooltip label={card.label} openDelay={500}>
                     <Box
+                      flex="1 1 auto"
                       miw={0}
-                      w="100%"
                       onClickCapture={(event) => {
                         if (
                           event.target instanceof Element &&
@@ -622,25 +627,74 @@ export function KanbanBoardCard({
                     </Box>
                   </Tooltip>
                 ))}
-            {!readonly ? (
-              <DragHandle
-                ref={dragHandleRef}
-                aria-label={labels.dragCard(card.label)}
-                disabled={!movable}
-                dragging={dragging || keyboardTarget !== null}
-                onKeyDown={handleKeyboardDrag}
-                onKeyboardMove={
-                  keyboardMovement === "adjacent-column"
-                    ? (delta) => void moveAdjacent(delta)
-                    : undefined
-                }
-                onPointerDown={() => {
-                  onInteractionStart?.("card", card.id, "move");
-                  onKeyboardDragChange(null);
-                }}
-                aria-pressed={keyboardTarget !== null}
-                data-myoxus-kanban-interaction="drag"
-              />
+            {!readonly ||
+            card.actions ||
+            (card.defaultActions !== false && (openable || removable)) ? (
+              <Group gap={2} wrap="nowrap" align="center">
+                {card.actions ? (
+                  <Box data-myoxus-kanban-interaction="custom-actions">
+                    {card.actions}
+                  </Box>
+                ) : null}
+                {card.defaultActions !== false && (openable || removable) ? (
+                  <Menu position="bottom-end" withinPortal>
+                    <Menu.Target>
+                      <ActionIcon
+                        color="gray"
+                        size="sm"
+                        variant="subtle"
+                        aria-label={`${labels.actions}: ${card.label}`}
+                        data-myoxus-kanban-interaction="actions"
+                      >
+                        <MoreHorizontalIcon />
+                      </ActionIcon>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      {openable ? (
+                        <Menu.Item
+                          onClick={(event) =>
+                            onOpenCard?.(
+                              card.id,
+                              cardElementRef.current ?? event.currentTarget,
+                            )
+                          }
+                        >
+                          {labels.openCard(card.label)}
+                        </Menu.Item>
+                      ) : null}
+                      {removable ? (
+                        <Menu.Item
+                          color="myoxusError"
+                          leftSection={<TrashIcon />}
+                          onClick={() => void onDeleteCard?.(card.id)}
+                        >
+                          {labels.deleteCard(card.label)}
+                        </Menu.Item>
+                      ) : null}
+                    </Menu.Dropdown>
+                  </Menu>
+                ) : null}
+                {!readonly ? (
+                  <DragHandle
+                    ref={dragHandleRef}
+                    aria-label={labels.dragCard(card.label)}
+                    disabled={!movable}
+                    dragging={dragging || keyboardTarget !== null}
+                    onKeyDown={handleKeyboardDrag}
+                    onKeyboardMove={
+                      keyboardMovement === "adjacent-column"
+                        ? (delta) => void moveAdjacent(delta)
+                        : undefined
+                    }
+                    onPointerDown={() => {
+                      onInteractionStart?.("card", card.id, "move");
+                      onKeyboardDragChange(null);
+                    }}
+                    aria-pressed={keyboardTarget !== null}
+                    data-myoxus-kanban-interaction="drag"
+                  />
+                ) : null}
+              </Group>
             ) : null}
           </Group>
           {typeof card.content === "function"
@@ -648,8 +702,9 @@ export function KanbanBoardCard({
             : card.content}
         </>
       )}
-      {card.actions ||
-      (card.defaultActions !== false && (openable || removable)) ? (
+      {surface &&
+      (card.actions ||
+        (card.defaultActions !== false && (openable || removable))) ? (
         <Group justify="flex-end" gap="xs" wrap="nowrap">
           {card.actions ? (
             <Box data-myoxus-kanban-interaction="custom-actions">

@@ -205,11 +205,12 @@ export function GanttAppearancePopover({
                 }
               />
               <Select
+                block
                 comboboxProps={{
                   withinPortal: true,
                   portalProps: { target: optionsPortalTarget },
                 }}
-                label="tickInterval"
+                label={messages.ganttTimeScale()}
                 data={TICK_UNITS.map((value) => ({ value, label: value }))}
                 value={tickParts?.[2] ?? "day"}
                 onChange={(value) => {
@@ -337,7 +338,9 @@ export function GanttAppearancePopover({
           </AccordionPanel>
         </AccordionItem>
         <AccordionItem value="config">
-          <AccordionControl>gantt config</AccordionControl>
+          <AccordionControl>
+            {messages.architectureDiagramSettings()}
+          </AccordionControl>
           <AccordionPanel>
             <Stack>
               {draft.controls(
@@ -346,6 +349,7 @@ export function GanttAppearancePopover({
                 effective.displayMode ?? "normal",
               )}
               <Select
+                block
                 comboboxProps={{
                   withinPortal: true,
                   portalProps: { target: optionsPortalTarget },

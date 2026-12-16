@@ -327,6 +327,7 @@ export function JourneyStep({
   const content = (
     <Card
       ref={stepRef}
+      padding="sm"
       withBorder
       className="mantine-focus-auto myoxus-journey-step-card"
       aria-current={selected ? "true" : undefined}
@@ -377,12 +378,12 @@ export function JourneyStep({
     >
       <DropIndicator edge={closestEdge ?? keyboardDropEdge} />
       {step.precedingContent}
-      <Group justify="space-between" wrap="nowrap" align="flex-start">
+      <Group justify="space-between" gap="xs" wrap="nowrap" align="flex-start">
         {
           <Tooltip label={step.label} openDelay={500}>
             <Box
+              flex="1 1 auto"
               miw={0}
-              w="100%"
               onClickCapture={(event) => {
                 if (
                   event.target instanceof Element &&
@@ -438,24 +439,71 @@ export function JourneyStep({
             </Box>
           </Tooltip>
         }
-        {!readonly ? (
-          <DragHandle
-            ref={dragHandleRef}
-            aria-label={labels.dragStep(step.label)}
-            disabled={!movable}
-            dragging={dragging || keyboardTarget !== null}
-            onKeyDown={handleKeyboardDrag}
-            onPointerDown={() => {
-              onInteractionStart?.("step", step.id, "move");
-              onKeyboardDragChange(null);
-            }}
-            aria-pressed={keyboardTarget !== null}
-            data-myoxus-journey-interaction="drag"
-          />
+        {!readonly || step.actions || openable || removable ? (
+          <Group gap={2} wrap="nowrap" align="center">
+            {step.actions ? (
+              <Box data-myoxus-journey-interaction="custom-actions">
+                {step.actions}
+              </Box>
+            ) : null}
+            {openable || removable ? (
+              <Menu position="bottom-end" withinPortal>
+                <Menu.Target>
+                  <ActionIcon
+                    color="gray"
+                    size="sm"
+                    variant="subtle"
+                    aria-label={`${labels.actions}: ${step.label}`}
+                    data-myoxus-journey-interaction="actions"
+                  >
+                    <MoreHorizontalIcon />
+                  </ActionIcon>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  {openable ? (
+                    <Menu.Item
+                      onClick={(event) =>
+                        onOpenStep?.(
+                          step.id,
+                          stepElementRef.current ?? event.currentTarget,
+                        )
+                      }
+                    >
+                      {labels.openStep(step.label)}
+                    </Menu.Item>
+                  ) : null}
+                  {removable ? (
+                    <Menu.Item
+                      color="myoxusError"
+                      leftSection={<TrashIcon />}
+                      onClick={() => void onDeleteStep?.(step.id)}
+                    >
+                      {labels.deleteStep(step.label)}
+                    </Menu.Item>
+                  ) : null}
+                </Menu.Dropdown>
+              </Menu>
+            ) : null}
+            {!readonly ? (
+              <DragHandle
+                ref={dragHandleRef}
+                aria-label={labels.dragStep(step.label)}
+                disabled={!movable}
+                dragging={dragging || keyboardTarget !== null}
+                onKeyDown={handleKeyboardDrag}
+                onPointerDown={() => {
+                  onInteractionStart?.("step", step.id, "move");
+                  onKeyboardDragChange(null);
+                }}
+                aria-pressed={keyboardTarget !== null}
+                data-myoxus-journey-interaction="drag"
+              />
+            ) : null}
+          </Group>
         ) : null}
       </Group>
       {step.actors.some(Boolean) ? (
-        <Group gap={4}>
+        <Group gap={4} mt="xs">
           {step.actors.filter(Boolean).map((actor, index) => (
             <Badge
               key={index}
@@ -469,53 +517,6 @@ export function JourneyStep({
       ) : null}
       {step.content}
       {step.diagnostic ? <Alert>{step.diagnostic}</Alert> : null}
-      {step.actions || openable || removable ? (
-        <Group justify="flex-end" gap="xs" wrap="nowrap">
-          {step.actions ? (
-            <Box data-myoxus-journey-interaction="custom-actions">
-              {step.actions}
-            </Box>
-          ) : null}
-          {openable || removable ? (
-            <Menu position="bottom-end" withinPortal>
-              <Menu.Target>
-                <ActionIcon
-                  color="gray"
-                  size="sm"
-                  variant="subtle"
-                  aria-label={`${labels.actions}: ${step.label}`}
-                  data-myoxus-journey-interaction="actions"
-                >
-                  <MoreHorizontalIcon />
-                </ActionIcon>
-              </Menu.Target>
-              <Menu.Dropdown>
-                {openable ? (
-                  <Menu.Item
-                    onClick={(event) =>
-                      onOpenStep?.(
-                        step.id,
-                        stepElementRef.current ?? event.currentTarget,
-                      )
-                    }
-                  >
-                    {labels.openStep(step.label)}
-                  </Menu.Item>
-                ) : null}
-                {removable ? (
-                  <Menu.Item
-                    color="myoxusError"
-                    leftSection={<TrashIcon />}
-                    onClick={() => void onDeleteStep?.(step.id)}
-                  >
-                    {labels.deleteStep(step.label)}
-                  </Menu.Item>
-                ) : null}
-              </Menu.Dropdown>
-            </Menu>
-          ) : null}
-        </Group>
-      ) : null}
     </Card>
   );
   const framed = step.frame ? step.frame(content, { dragging }) : content;

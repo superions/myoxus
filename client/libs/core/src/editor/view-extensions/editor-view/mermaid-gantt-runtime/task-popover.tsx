@@ -557,6 +557,7 @@ export function GanttTaskPopover({
       onChange={onOpenChange}
       fitViewport
       position="bottom-start"
+      zIndex="var(--myoxus-z-index-popover)"
     >
       <PopoverTarget>
         <span />
@@ -571,325 +572,339 @@ export function GanttTaskPopover({
           onOpenChange(false, true);
         }}
       >
-        <Scrollable.Viewport autosize maxHeight="floating">
-          <Stack p="sm" w={360}>
-            <MyoxusText typographySlot="dense-label">
-              {task.label} · {messages.ganttSchedule()}
-            </MyoxusText>
-            <MyoxusTextInput
-              label={messages.ganttTaskLabel()}
-              value={label}
-              onChange={setLabel}
-            />
-            <MyoxusTextInput
-              label={messages.ganttTaskId()}
-              value={sourceId}
-              onChange={setSourceId}
-            />
-            <Group gap="xs">
-              {["active", "done", "crit"].map((status) => (
+        <Stack gap={0} w={360}>
+          <Scrollable.Viewport
+            autosize
+            maxHeight="calc(var(--myoxus-popover-available-height, 60dvh) - 6.5rem)"
+          >
+            <Stack gap="sm" pb="sm" px="xs" pt="xs">
+              <MyoxusText typographySlot="dense-label">
+                {task.label} · {messages.ganttSchedule()}
+              </MyoxusText>
+              <MyoxusTextInput
+                label={messages.ganttTaskLabel()}
+                value={label}
+                onChange={setLabel}
+              />
+              <MyoxusTextInput
+                label={messages.ganttTaskId()}
+                value={sourceId}
+                onChange={setSourceId}
+              />
+              <Group gap="xs">
+                {["active", "done", "crit"].map((status) => (
+                  <Checkbox
+                    key={status}
+                    checked={statuses.includes(status)}
+                    label={status}
+                    size="xs"
+                    onChange={(event) =>
+                      setStatuses((current) =>
+                        event.target.checked
+                          ? [...new Set([...current, status])]
+                          : current.filter((entry) => entry !== status),
+                      )
+                    }
+                  />
+                ))}
+              </Group>
+              <Group gap="xs">
                 <Checkbox
-                  key={status}
-                  checked={statuses.includes(status)}
-                  label={status}
+                  checked={milestone}
+                  label={messages.ganttMilestone()}
                   size="xs"
-                  onChange={(event) =>
-                    setStatuses((current) =>
-                      event.target.checked
-                        ? [...new Set([...current, status])]
-                        : current.filter((entry) => entry !== status),
-                    )
-                  }
+                  onChange={(event) => {
+                    const next = event.target.checked;
+                    setMilestone(next);
+                    if (next) setVert(false);
+                  }}
                 />
-              ))}
-            </Group>
-            <Group gap="xs">
-              <Checkbox
-                checked={milestone}
-                label={messages.ganttMilestone()}
-                size="xs"
-                onChange={(event) => {
-                  const next = event.target.checked;
-                  setMilestone(next);
-                  if (next) setVert(false);
-                }}
-              />
-              <Checkbox
-                checked={vert}
-                label={messages.ganttMarker()}
-                size="xs"
-                onChange={(event) => {
-                  const next = event.target.checked;
-                  setVert(next);
-                  if (next) setMilestone(false);
-                }}
-              />
-            </Group>
-            <Divider />
-            {/* Native options must stay inside the owning popover's dismiss
+                <Checkbox
+                  checked={vert}
+                  label={messages.ganttMarker()}
+                  size="xs"
+                  onChange={(event) => {
+                    const next = event.target.checked;
+                    setVert(next);
+                    if (next) setMilestone(false);
+                  }}
+                />
+              </Group>
+              <Divider />
+              {/* Native options must stay inside the owning popover's dismiss
                 and embedded-editor interaction boundary. */}
-            <Select
-              // Keep options inside the owning popover, but outside its
-              // autosizing scroll viewport: an inline dropdown otherwise
-              // feeds its floating geometry back into scroll measurement.
-              comboboxProps={{
-                withinPortal: true,
-                portalProps: { target: `#${CSS.escape(optionsPortalId)}` },
-              }}
-              label={messages.ganttSchedule()}
-              data={MODES.map((entry) => ({
-                label: entry.label(),
-                value: entry.value,
-              }))}
-              value={mode}
-              onChange={(next) => {
-                if (next) setMode(next as Mode);
-              }}
-            />
-            {startOwnedByMode ? (
-              <LocalizedDateInput
-                locale={t.language}
-                label={messages.ganttStart()}
-                value={start}
-                onChange={setStart}
-                clearable={false}
+              <Select
+                // Keep options inside the owning popover, but outside its
+                // autosizing scroll viewport: an inline dropdown otherwise
+                // feeds its floating geometry back into scroll measurement.
+                comboboxProps={{
+                  withinPortal: true,
+                  portalProps: { target: `#${CSS.escape(optionsPortalId)}` },
+                }}
+                label={messages.ganttSchedule()}
+                data={MODES.map((entry) => ({
+                  label: entry.label(),
+                  value: entry.value,
+                }))}
+                value={mode}
+                onChange={(next) => {
+                  if (next) setMode(next as Mode);
+                }}
               />
-            ) : null}
-            {mode === "explicit-range" ? (
-              <LocalizedDateInput
-                locale={t.language}
-                label={messages.ganttEnd()}
-                value={end ?? ""}
-                onChange={setEnd}
-                clearable={false}
-              />
-            ) : null}
-            {mode === "until" && task.afterIds.length ? (
-              <MyoxusText tone="muted" typographySlot="caption">
-                {`${messages.ganttScheduleAfter()}: ${referenceLabels(task.afterIds)}`}
-              </MyoxusText>
-            ) : null}
-            {hasTime && startOwnedByMode ? (
-              <MyoxusTextInput
-                description={format}
-                error={
-                  startTimeInvalid
-                    ? messages.ganttDiagnosticInvalidTime(startTime)
-                    : undefined
-                }
-                label={messages.ganttStart()}
-                value={startTime}
-                onChange={setStartTime}
-              />
-            ) : null}
-            {hasTime && mode === "explicit-range" ? (
-              <MyoxusTextInput
-                description={format}
-                error={
-                  endTimeInvalid
-                    ? messages.ganttDiagnosticInvalidTime(endTime)
-                    : undefined
-                }
-                label={messages.ganttEnd()}
-                value={endTime}
-                onChange={setEndTime}
-              />
-            ) : null}
-            {durationOwnedByMode ? (
-              <>
-                <MyoxusNumberInput
-                  label={messages.ganttDuration()}
-                  min={0}
-                  step={0.5}
-                  value={durationAmount}
-                  onChange={setDurationAmount}
+              {startOwnedByMode ? (
+                <LocalizedDateInput
+                  locale={t.language}
+                  label={messages.ganttStart()}
+                  value={start}
+                  onChange={setStart}
+                  clearable={false}
                 />
-                <MyoxusSegmentedControl
-                  aria-label={messages.ganttDuration()}
-                  data={GANTT_DURATION_UNITS.map((unit) => ({
-                    label: unit,
-                    value: unit,
-                  }))}
-                  value={durationUnit}
-                  onChange={(next) => setDurationUnit(String(next))}
+              ) : null}
+              {mode === "explicit-range" ? (
+                <LocalizedDateInput
+                  locale={t.language}
+                  label={messages.ganttEnd()}
+                  value={end ?? ""}
+                  onChange={setEnd}
+                  clearable={false}
                 />
-              </>
-            ) : null}
-            {!endOwnedByMode && endViaUntil ? (
-              <MyoxusText tone="muted" typographySlot="caption">
-                {`${messages.ganttScheduleUntil()}: ${referenceLabels(preservedUntil)}`}
-              </MyoxusText>
-            ) : null}
-            {mode === "after" || mode === "until" ? (
-              <Stack gap={4}>
-                {options.map((option) => {
-                  const list = mode === "after" ? afterRefs : untilRefs;
-                  const setList =
-                    mode === "after" ? setAfterRefs : setUntilRefs;
-                  return (
-                    <Checkbox
-                      checked={list.includes(option.value)}
-                      key={option.recordId}
-                      disabled={option.disabled || props.readonly}
-                      label={option.label}
-                      onChange={(event) =>
-                        setList((current) =>
-                          event.target.checked
-                            ? [...current, option.value]
-                            : current.filter((entry) => entry !== option.value),
-                        )
-                      }
-                      size="xs"
-                    />
-                  );
-                })}
-              </Stack>
-            ) : null}
-            <Divider />
-            {preview &&
-            !preview.changed &&
-            preview.diagnosis !== "no-change" ? (
-              <MyoxusText tone="danger" typographySlot="caption">
-                {draftDiagnosis(preview.diagnosis)}
-              </MyoxusText>
-            ) : null}
-            {rejected ? (
-              <MyoxusText tone="danger" typographySlot="caption">
-                {draftDiagnosis(rejected)}
-              </MyoxusText>
-            ) : null}
-            <MyoxusText typographySlot="dense-label">
-              {messages.ganttLink()}
-            </MyoxusText>
-            <Select
-              label={messages.ganttBindingChoose()}
-              value={bindingId}
-              disabled={props.readonly}
-              comboboxProps={{
-                withinPortal: true,
-                portalProps: { target: `#${CSS.escape(optionsPortalId)}` },
-              }}
-              data={[
-                ...modelClicks.map((click, index) => ({
-                  value: click.id,
-                  label: `${index + 1} · ${click.callbackOrUrl}`,
-                })),
-                { value: "new-binding", label: messages.ganttBindingNew() },
-              ]}
-              onChange={seedBinding}
-            />
-            {bindingId ? (
-              <>
-                <MyoxusSegmentedControl
-                  aria-label={messages.ganttBindingKind()}
-                  disabled={props.readonly || bindingDelete}
-                  value={bindingKind}
-                  data={[
-                    { value: "href", label: messages.ganttBindingLink() },
-                    { value: "click", label: messages.ganttBindingCallback() },
-                  ]}
-                  onChange={(value) =>
-                    setBindingKind(value as "href" | "click")
-                  }
-                />
+              ) : null}
+              {mode === "until" && task.afterIds.length ? (
+                <MyoxusText tone="muted" typographySlot="caption">
+                  {`${messages.ganttScheduleAfter()}: ${referenceLabels(task.afterIds)}`}
+                </MyoxusText>
+              ) : null}
+              {hasTime && startOwnedByMode ? (
                 <MyoxusTextInput
-                  label={
-                    bindingKind === "href"
-                      ? messages.ganttBindingUrl()
-                      : messages.ganttBindingName()
-                  }
-                  disabled={props.readonly || bindingDelete}
-                  value={bindingTarget}
-                  onChange={setBindingTarget}
+                  description={format}
                   error={
-                    bindingError === "target"
-                      ? messages.ganttBindingInvalidTarget()
+                    startTimeInvalid
+                      ? messages.ganttDiagnosticInvalidTime(startTime)
                       : undefined
                   }
+                  label={messages.ganttStart()}
+                  value={startTime}
+                  onChange={setStartTime}
                 />
-                {bindingKind === "click" ? (
-                  <>
-                    <MyoxusText tone="muted" typographySlot="caption">
-                      {messages.ganttBindingNotExecuted()}
-                    </MyoxusText>
-                    {bindingArgs.map((argument, index) => (
-                      <Group key={index} wrap="nowrap">
-                        <MyoxusTextInput
-                          label={messages.ganttBindingArgument(index + 1)}
-                          disabled={props.readonly || bindingDelete}
-                          value={argument}
-                          onChange={(value) =>
-                            setBindingArgs((current) =>
-                              current.map((item, itemIndex) =>
-                                itemIndex === index ? value : item,
-                              ),
-                            )
-                          }
-                          error={
-                            ganttClickBindingError("click", bindingTarget, [
-                              argument,
-                            ]) === "argument"
-                              ? messages.ganttBindingInvalidArgument()
-                              : undefined
-                          }
-                        />
-                        <Button
-                          variant="plain"
-                          disabled={props.readonly || bindingDelete}
-                          aria-label={`${messages.visualDelete()} · ${messages.ganttBindingArgument(index + 1)}`}
-                          onClick={() =>
-                            setBindingArgs((current) =>
-                              current.filter(
-                                (_, itemIndex) => itemIndex !== index,
-                              ),
-                            )
-                          }
-                        >
-                          {messages.visualDelete()}
-                        </Button>
-                      </Group>
-                    ))}
-                    <Button
-                      variant="plain"
-                      disabled={props.readonly || bindingDelete}
-                      onClick={() =>
-                        setBindingArgs((current) => [...current, ""])
-                      }
-                    >
-                      {messages.ganttBindingAddArgument()}
-                    </Button>
-                  </>
-                ) : null}
-                {existingBinding ? (
-                  <Checkbox
-                    checked={bindingDelete}
-                    disabled={props.readonly}
-                    label={messages.visualDelete()}
-                    onChange={(event) => setBindingDelete(event.target.checked)}
+              ) : null}
+              {hasTime && mode === "explicit-range" ? (
+                <MyoxusTextInput
+                  description={format}
+                  error={
+                    endTimeInvalid
+                      ? messages.ganttDiagnosticInvalidTime(endTime)
+                      : undefined
+                  }
+                  label={messages.ganttEnd()}
+                  value={endTime}
+                  onChange={setEndTime}
+                />
+              ) : null}
+              {durationOwnedByMode ? (
+                <>
+                  <MyoxusNumberInput
+                    label={messages.ganttDuration()}
+                    min={0}
+                    step={0.5}
+                    value={durationAmount}
+                    onChange={setDurationAmount}
                   />
-                ) : null}
-              </>
-            ) : null}
-            <MyoxusText tone="muted" typographySlot="caption">
-              {`${messages.ganttStart()}: ${previewDate.format(new Date(previewInterval.start))} → ${previewDate.format(new Date(previewInterval.end))}`}
-            </MyoxusText>
-            <Group justify="flex-end">
-              <Button variant="plain" onClick={() => onOpenChange(false, true)}>
-                {messages.cancel()}
-              </Button>
-              <Button
-                disabled={!valid || props.readonly || !preview?.changed}
-                onClick={() => {
-                  const result = props.onCommand(commands);
-                  if (result.changed) onOpenChange(false, true);
-                  else setRejected(result.diagnosis);
+                  <MyoxusSegmentedControl
+                    aria-label={messages.ganttDuration()}
+                    data={GANTT_DURATION_UNITS.map((unit) => ({
+                      label: unit,
+                      value: unit,
+                    }))}
+                    value={durationUnit}
+                    onChange={(next) => setDurationUnit(String(next))}
+                  />
+                </>
+              ) : null}
+              {!endOwnedByMode && endViaUntil ? (
+                <MyoxusText tone="muted" typographySlot="caption">
+                  {`${messages.ganttScheduleUntil()}: ${referenceLabels(preservedUntil)}`}
+                </MyoxusText>
+              ) : null}
+              {mode === "after" || mode === "until" ? (
+                <Stack gap={4}>
+                  {options.map((option) => {
+                    const list = mode === "after" ? afterRefs : untilRefs;
+                    const setList =
+                      mode === "after" ? setAfterRefs : setUntilRefs;
+                    return (
+                      <Checkbox
+                        checked={list.includes(option.value)}
+                        key={option.recordId}
+                        disabled={option.disabled || props.readonly}
+                        label={option.label}
+                        onChange={(event) =>
+                          setList((current) =>
+                            event.target.checked
+                              ? [...current, option.value]
+                              : current.filter(
+                                  (entry) => entry !== option.value,
+                                ),
+                          )
+                        }
+                        size="xs"
+                      />
+                    );
+                  })}
+                </Stack>
+              ) : null}
+              <Divider />
+              {preview &&
+              !preview.changed &&
+              preview.diagnosis !== "no-change" ? (
+                <MyoxusText tone="danger" typographySlot="caption">
+                  {draftDiagnosis(preview.diagnosis)}
+                </MyoxusText>
+              ) : null}
+              {rejected ? (
+                <MyoxusText tone="danger" typographySlot="caption">
+                  {draftDiagnosis(rejected)}
+                </MyoxusText>
+              ) : null}
+              <MyoxusText typographySlot="dense-label">
+                {messages.ganttLink()}
+              </MyoxusText>
+              <Select
+                label={messages.ganttBindingChoose()}
+                value={bindingId}
+                disabled={props.readonly}
+                comboboxProps={{
+                  withinPortal: true,
+                  portalProps: { target: `#${CSS.escape(optionsPortalId)}` },
                 }}
-              >
-                {messages.architectureApply()}
-              </Button>
-            </Group>
-          </Stack>
-        </Scrollable.Viewport>
+                data={[
+                  ...modelClicks.map((click, index) => ({
+                    value: click.id,
+                    label: `${index + 1} · ${click.callbackOrUrl}`,
+                  })),
+                  { value: "new-binding", label: messages.ganttBindingNew() },
+                ]}
+                onChange={seedBinding}
+              />
+              {bindingId ? (
+                <>
+                  <MyoxusSegmentedControl
+                    aria-label={messages.ganttBindingKind()}
+                    disabled={props.readonly || bindingDelete}
+                    value={bindingKind}
+                    data={[
+                      { value: "href", label: messages.ganttBindingLink() },
+                      {
+                        value: "click",
+                        label: messages.ganttBindingCallback(),
+                      },
+                    ]}
+                    onChange={(value) =>
+                      setBindingKind(value as "href" | "click")
+                    }
+                  />
+                  <MyoxusTextInput
+                    label={
+                      bindingKind === "href"
+                        ? messages.ganttBindingUrl()
+                        : messages.ganttBindingName()
+                    }
+                    disabled={props.readonly || bindingDelete}
+                    value={bindingTarget}
+                    onChange={setBindingTarget}
+                    error={
+                      bindingError === "target"
+                        ? messages.ganttBindingInvalidTarget()
+                        : undefined
+                    }
+                  />
+                  {bindingKind === "click" ? (
+                    <>
+                      <MyoxusText tone="muted" typographySlot="caption">
+                        {messages.ganttBindingNotExecuted()}
+                      </MyoxusText>
+                      {bindingArgs.map((argument, index) => (
+                        <Group key={index} wrap="nowrap">
+                          <MyoxusTextInput
+                            label={messages.ganttBindingArgument(index + 1)}
+                            disabled={props.readonly || bindingDelete}
+                            value={argument}
+                            onChange={(value) =>
+                              setBindingArgs((current) =>
+                                current.map((item, itemIndex) =>
+                                  itemIndex === index ? value : item,
+                                ),
+                              )
+                            }
+                            error={
+                              ganttClickBindingError("click", bindingTarget, [
+                                argument,
+                              ]) === "argument"
+                                ? messages.ganttBindingInvalidArgument()
+                                : undefined
+                            }
+                          />
+                          <Button
+                            variant="plain"
+                            disabled={props.readonly || bindingDelete}
+                            aria-label={`${messages.visualDelete()} · ${messages.ganttBindingArgument(index + 1)}`}
+                            onClick={() =>
+                              setBindingArgs((current) =>
+                                current.filter(
+                                  (_, itemIndex) => itemIndex !== index,
+                                ),
+                              )
+                            }
+                          >
+                            {messages.visualDelete()}
+                          </Button>
+                        </Group>
+                      ))}
+                      <Button
+                        variant="plain"
+                        disabled={props.readonly || bindingDelete}
+                        onClick={() =>
+                          setBindingArgs((current) => [...current, ""])
+                        }
+                      >
+                        {messages.ganttBindingAddArgument()}
+                      </Button>
+                    </>
+                  ) : null}
+                  {existingBinding ? (
+                    <Checkbox
+                      checked={bindingDelete}
+                      disabled={props.readonly}
+                      label={messages.visualDelete()}
+                      onChange={(event) =>
+                        setBindingDelete(event.target.checked)
+                      }
+                    />
+                  ) : null}
+                </>
+              ) : null}
+              <MyoxusText tone="muted" typographySlot="caption">
+                {`${messages.ganttStart()}: ${previewDate.format(new Date(previewInterval.start))} → ${previewDate.format(new Date(previewInterval.end))}`}
+              </MyoxusText>
+            </Stack>
+          </Scrollable.Viewport>
+          <Divider />
+          <Group justify="flex-end" pt="xs" px="xs">
+            <Button variant="plain" onClick={() => onOpenChange(false, true)}>
+              {messages.cancel()}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!valid || props.readonly || !preview?.changed}
+              onClick={() => {
+                const result = props.onCommand(commands);
+                if (result.changed) onOpenChange(false, true);
+                else setRejected(result.diagnosis);
+              }}
+            >
+              {messages.architectureApply()}
+            </Button>
+          </Group>
+        </Stack>
       </PopoverContent>
     </Popover>
   );
