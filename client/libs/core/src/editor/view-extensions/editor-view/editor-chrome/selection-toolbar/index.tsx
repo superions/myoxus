@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 import { DocService } from "@myoxus/core/modules/doc";
-import { isFlowchartStudioMeta } from "../flowchart-authoring/studio-meta";
+import { isDiagramStudioMeta } from "../diagram-studio/studio-meta";
 import { EditorService } from "@myoxus/core/modules/editor";
 import { useI18n } from "@myoxus/i18n";
 import { MoreVerticalIcon } from "@myoxus/icons/react";
@@ -226,10 +226,10 @@ export function EditorSelectionToolbar({
     [attachClampObserver, controls],
   );
 
-  // Presentation and Flowchart studio modes own dedicated top authoring ribbons;
+  // Presentation and Diagram studio modes own dedicated top authoring ribbons;
   // suppress the redundant floating whiteboard toolbar so content stays clear.
   if (
-    (primaryMode === "presentation" || isFlowchartStudioMeta(docMeta)) &&
+    (primaryMode === "presentation" || isDiagramStudioMeta(docMeta)) &&
     editorMode === "edgeless"
   ) {
     return null;

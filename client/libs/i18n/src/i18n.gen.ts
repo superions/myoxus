@@ -12125,6 +12125,74 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.desktop.window-controls.restore"](): string;
   /** {{count}} selected */
   ["com.myoxus.diagram.selection-count"](options: { readonly ["count"]: string; }): string;
+  /** Add services or groups from the toolbar above or load a template */
+  ["com.myoxus.diagram.studio.architecture.blank-hint"](): string;
+  /** Groups */
+  ["com.myoxus.diagram.studio.architecture.groups"](): string;
+  /** Architecture diagram toolbar */
+  ["com.myoxus.diagram.studio.architecture.label"](): string;
+  /** Ports */
+  ["com.myoxus.diagram.studio.architecture.ports"](): string;
+  /** Services */
+  ["com.myoxus.diagram.studio.architecture.services"](): string;
+  /** Add C4 elements or boundaries above or load a template */
+  ["com.myoxus.diagram.studio.c4.blank-hint"](): string;
+  /** Boundaries */
+  ["com.myoxus.diagram.studio.c4.boundaries"](): string;
+  /** Containers */
+  ["com.myoxus.diagram.studio.c4.containers-components"](): string;
+  /** Description */
+  ["com.myoxus.diagram.studio.c4.description"](): string;
+  /** C4 architecture toolbar */
+  ["com.myoxus.diagram.studio.c4.label"](): string;
+  /** C4 diagram level */
+  ["com.myoxus.diagram.studio.c4.level"](): string;
+  /** People & Systems */
+  ["com.myoxus.diagram.studio.c4.people-systems"](): string;
+  /** Technology */
+  ["com.myoxus.diagram.studio.c4.technology"](): string;
+  /** Add classes or interfaces above or load a template */
+  ["com.myoxus.diagram.studio.class.blank-hint"](): string;
+  /** Class diagram toolbar */
+  ["com.myoxus.diagram.studio.class.label"](): string;
+  /** Members */
+  ["com.myoxus.diagram.studio.class.members"](): string;
+  /** Relations */
+  ["com.myoxus.diagram.studio.class.relations"](): string;
+  /** Types */
+  ["com.myoxus.diagram.studio.class.types"](): string;
+  /** Attributes */
+  ["com.myoxus.diagram.studio.er.attributes"](): string;
+  /** Add entities from the toolbar above or load a template */
+  ["com.myoxus.diagram.studio.er.blank-hint"](): string;
+  /** Entity relationship toolbar */
+  ["com.myoxus.diagram.studio.er.label"](): string;
+  /** Add root */
+  ["com.myoxus.diagram.studio.mindmap.add-root"](): string;
+  /** Add a root topic above or load a template */
+  ["com.myoxus.diagram.studio.mindmap.blank-hint"](): string;
+  /** Mindmap toolbar */
+  ["com.myoxus.diagram.studio.mindmap.label"](): string;
+  /** Node shape */
+  ["com.myoxus.diagram.studio.mindmap.shape"](): string;
+  /** Add participants from the toolbar above or load a template */
+  ["com.myoxus.diagram.studio.sequence.blank-hint"](): string;
+  /** Blocks */
+  ["com.myoxus.diagram.studio.sequence.blocks"](): string;
+  /** Sequence diagram toolbar */
+  ["com.myoxus.diagram.studio.sequence.label"](): string;
+  /** Participants */
+  ["com.myoxus.diagram.studio.sequence.participants"](): string;
+  /** Add states from the toolbar above or load a template */
+  ["com.myoxus.diagram.studio.state.blank-hint"](): string;
+  /** Start / Control */
+  ["com.myoxus.diagram.studio.state.control"](): string;
+  /** State diagram toolbar */
+  ["com.myoxus.diagram.studio.state.label"](): string;
+  /** States */
+  ["com.myoxus.diagram.studio.state.states"](): string;
+  /** Transition */
+  ["com.myoxus.diagram.studio.state.transition"](): string;
   /** Diagram categories */
   ["com.myoxus.diagrams.catalog.categories"](): string;
   /** All */

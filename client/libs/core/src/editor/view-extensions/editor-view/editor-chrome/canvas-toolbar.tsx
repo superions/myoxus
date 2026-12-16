@@ -46,7 +46,7 @@ import {
 } from "./selection-toolbar/block-actions";
 import { renderControl } from "./selection-toolbar";
 import { EditorCanvasContextMenu } from "./canvas-context-menu";
-import { isFlowchartStudioMeta } from "./flowchart-authoring/studio-meta";
+import { isDiagramStudioMeta } from "./diagram-studio/studio-meta";
 import { editorGlyph } from "./glyphs";
 import { EditorPresentationToolbar } from "./presentation-toolbar";
 import { EditorCanvasTemplatesTool } from "./canvas-templates";
@@ -273,7 +273,7 @@ export function EditorCanvasDock({
   const docService = useServiceOptional(DocService);
   const primaryMode = useLiveData(docService?.doc.primaryMode$);
   const docMeta = useLiveData(docService?.doc.meta$);
-  const isFlowchartStudio = isFlowchartStudioMeta(docMeta);
+  const isDiagramStudio = isDiagramStudioMeta(docMeta);
   const t = useI18n();
 
   const currentToolName = useSignalValue(gfx.tool.currentToolName$);
@@ -387,7 +387,7 @@ export function EditorCanvasDock({
   }, [anchor, enableAutoHide]);
 
   if (
-    (readonly || primaryMode === "presentation" || isFlowchartStudio) &&
+    (readonly || primaryMode === "presentation" || isDiagramStudio) &&
     !isPresentMode
   ) {
     return <EditorCanvasContextMenu edgeless={edgeless} />;

@@ -25,7 +25,7 @@ import type { EditorZoomControls } from "@virgultum/editor/shared/services";
 import type { EditorHost } from "@virgultum/editor/std";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { PresentationAuthoringController } from "./presentation-authoring";
-import { isFlowchartStudioMeta } from "./flowchart-authoring/studio-meta";
+import { isDiagramStudioMeta } from "./diagram-studio/studio-meta";
 import { effect } from "@preact/signals-core";
 import { DefaultTool } from "@virgultum/editor/blocks/surface";
 import { PanTool } from "@virgultum/editor/gfx/pointer";
@@ -122,7 +122,7 @@ function PresentationSlidePagerControls({ host }: { host: EditorHost }) {
   );
 }
 
-function FlowchartCanvasToolControls({ host }: { readonly host: EditorHost }) {
+function DiagramCanvasToolControls({ host }: { readonly host: EditorHost }) {
   const t = useI18n();
   const [isPan, setIsPan] = useState(false);
 
@@ -195,8 +195,8 @@ export function EditorZoom({ controls }: { controls: EditorZoomControls }) {
   }).format(zoom);
   const presentationHost =
     primaryMode === "presentation" ? (editorContainer?.host ?? null) : null;
-  const flowchartHost =
-    !presentationHost && isFlowchartStudioMeta(docMeta)
+  const diagramHost =
+    !presentationHost && isDiagramStudioMeta(docMeta)
       ? (editorContainer?.host ?? null)
       : null;
   return (
@@ -209,8 +209,8 @@ export function EditorZoom({ controls }: { controls: EditorZoomControls }) {
     >
       {presentationHost ? (
         <PresentationSlidePagerControls host={presentationHost} />
-      ) : flowchartHost ? (
-        <FlowchartCanvasToolControls host={flowchartHost} />
+      ) : diagramHost ? (
+        <DiagramCanvasToolControls host={diagramHost} />
       ) : null}
       <IconButton
         icon={<ViewBarIcon />}

@@ -86,6 +86,7 @@ const DIAGRAM_CATALOG_ENTRIES = [
     popular: true,
     preview: "sequence",
     source: mermaidSource("sequence-basic"),
+    edgelessPlacement: "native",
     descriptionKey: "com.myoxus.diagrams.catalog.type.sequence.description",
   },
   {
@@ -93,8 +94,10 @@ const DIAGRAM_CATALOG_ENTRIES = [
     label: "State",
     format: "mermaid",
     category: "processes",
+    popular: true,
     preview: "state",
     source: mermaidSource("state-basic"),
+    edgelessPlacement: "native",
     descriptionKey: "com.myoxus.diagrams.catalog.type.state.description",
   },
   {
@@ -124,6 +127,7 @@ const DIAGRAM_CATALOG_ENTRIES = [
     popular: true,
     preview: "architecture",
     source: mermaidSource("architecture-basic"),
+    edgelessPlacement: "native",
     descriptionKey: "com.myoxus.diagrams.catalog.type.architecture.description",
   },
   {
@@ -131,8 +135,10 @@ const DIAGRAM_CATALOG_ENTRIES = [
     label: "C4",
     format: "mermaid",
     category: "software",
+    popular: true,
     preview: "architecture",
     source: mermaidSource("c4-basic"),
+    edgelessPlacement: "native",
     descriptionKey: "com.myoxus.diagrams.catalog.type.c4.description",
   },
   {
@@ -140,8 +146,10 @@ const DIAGRAM_CATALOG_ENTRIES = [
     label: "Class",
     format: "mermaid",
     category: "software",
+    popular: true,
     preview: "class",
     source: mermaidSource("class-basic"),
+    edgelessPlacement: "native",
     descriptionKey: "com.myoxus.diagrams.catalog.type.class.description",
   },
   {
@@ -152,6 +160,7 @@ const DIAGRAM_CATALOG_ENTRIES = [
     popular: true,
     preview: "er",
     source: mermaidSource("er-basic"),
+    edgelessPlacement: "native",
     descriptionKey: "com.myoxus.diagrams.catalog.type.er.description",
   },
   {
@@ -341,16 +350,29 @@ const DIAGRAM_CATALOG_ENTRIES = [
 
 export type DiagramCatalogId = (typeof DIAGRAM_CATALOG_ENTRIES)[number]["id"];
 
-export type DiagramCatalogMaturity = "alpha" | "beta";
+export type DiagramCatalogMaturity = "alpha" | "beta" | "stable";
+
+export const PRODUCTION_DIAGRAM_STUDIO_IDS: ReadonlySet<DiagramCatalogId> =
+  new Set<DiagramCatalogId>([
+    "flowchart",
+    "sequence",
+    "architecture",
+    "c4",
+    "er",
+    "mindmap",
+    "state",
+    "class",
+  ]);
 
 /**
- * Product-facing maturity is intentionally conservative: newly catalogued
- * diagram types remain Alpha until they are explicitly promoted.
+ * Product-facing maturity stays conservative: only Mermaid families with a
+ * verified production two-row Diagram Studio graduate to `"stable"`; other
+ * catalog types remain `"alpha"` until explicitly promoted.
  */
 export function getDiagramCatalogMaturity(
   id: DiagramCatalogId,
 ): DiagramCatalogMaturity {
-  return id === "flowchart" ? "beta" : "alpha";
+  return PRODUCTION_DIAGRAM_STUDIO_IDS.has(id) ? "stable" : "alpha";
 }
 
 export const DIAGRAM_CATALOG = DIAGRAM_CATALOG_ENTRIES.map((entry) => {

@@ -77,16 +77,24 @@ consistent while the document content is edited collaboratively. Start with the
 ## Canvas and diagrams: think beyond the page
 
 Canvas work provides a spatial way to arrange ideas and relationships alongside
-documents. Author Mermaid diagrams from text or import their source through
-`.mmd` files; BPMN has its own process-diagram editor. The catalog labels
-**Flowchart Beta** and other entries **Alpha**. A separate **Source only** label
-identifies Mermaid families without visual editing. These experimental diagram
-capabilities do not imply that every family has the same editing support.
+documents. Eight core Mermaid families—**Flowchart**, **Sequence**,
+**Architecture**, **C4**, **Entity Relationship**, **Mindmap**, **State** and
+**Class**—provide production-ready, two-row visual **Diagram Studios** on the
+Edgeless canvas. New diagrams start on a clean blank canvas, with curated
+examples available on demand through **Mermaid templates**, live bidirectional
+Mermaid source editing, atomic undo/redo, and `.mmd`/`.svg` export.
 
-Use diagrams for architecture, processes and relationships. The
-[handbook](./handbook/index.md) explains the editor entry points; the
-[publishing](../ops/data/public-publishing.md) and [PDF](../ops/data/pdf-export-templates.md)
-guides describe the corresponding reading outputs.
+**BPMN** includes a dedicated full-screen BPMN 2.0 process editor with standalone
+`.bpmn` import and exact XML preservation. Additional Mermaid diagram types
+remain honestly labeled **Alpha** in the catalog, and seven specialized dialects
+carry a separate **Source-first diagram** badge to identify families authored
+directly in Mermaid syntax.
+
+See [Diagrams and visual studios](./diagrams.md) for the complete capability
+matrix and workflow guide. The [handbook](./handbook/index.md) covers editor
+navigation; the [publishing](../ops/data/public-publishing.md) and
+[PDF](../ops/data/pdf-export-templates.md) guides describe the corresponding
+reading outputs.
 
 ## Databases: turn information into working records
 
@@ -213,15 +221,15 @@ See [PDF templates and fonts](../ops/data/pdf-export-templates.md) and
 
 ## Import and export: bring your knowledge along
 
-| Source or destination                                                    | Myoxus route                                                                                                                                                                                                                                                                | What to inspect                                     |
-| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Markdown                                                                 | Document files and supported ZIP collections                                                                                                                                                                                                                                | Links, assets and syntax-specific conversions       |
-| HTML / Word & Office (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`, `.pptx`) | Document and presentation import (including ephemeral password unlock, vector-preserving figures, and PowerPoint slide decks); Page export to Word (`.docx`) and OpenDocument Text (`.odt`), Edgeless presentation export to PowerPoint (`.pptx`), plus HTML reading export | Structural and formatting differences               |
-| Obsidian vault                                                           | Explicit vault ZIP import; compatible vault ZIP export                                                                                                                                                                                                                      | Preview diagnostics and `myoxus-export-report.json` |
-| Notion database export                                                   | Supported CSV/HTML/ZIP database imports                                                                                                                                                                                                                                     | Field mapping, relations and unsupported content    |
-| Existing AFFiNE workspace export                                         | Supported legacy SQLite / snapshot ZIP importer                                                                                                                                                                                                                             | Accepted format and conversion diagnostics          |
-| Tabular data                                                             | CSV and Myoxus database JSON                                                                                                                                                                                                                                                | CSV losses versus structured snapshot content       |
-| Mermaid source                                                           | `.mmd` diagram import                                                                                                                                                                                                                                                       | Family-specific maturity and destination rendering  |
+| Source or destination                                                    | Myoxus route                                                                                                                                                                                                                                                                | What to inspect                                      |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Markdown                                                                 | Document files and supported ZIP collections                                                                                                                                                                                                                                | Links, assets and syntax-specific conversions        |
+| HTML / Word & Office (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`, `.pptx`) | Document and presentation import (including ephemeral password unlock, vector-preserving figures, and PowerPoint slide decks); Page export to Word (`.docx`) and OpenDocument Text (`.odt`), Edgeless presentation export to PowerPoint (`.pptx`), plus HTML reading export | Structural and formatting differences                |
+| Obsidian vault                                                           | Explicit vault ZIP import; compatible vault ZIP export                                                                                                                                                                                                                      | Preview diagnostics and `myoxus-export-report.json`  |
+| Notion database export                                                   | Supported CSV/HTML/ZIP database imports                                                                                                                                                                                                                                     | Field mapping, relations and unsupported content     |
+| Existing AFFiNE workspace export                                         | Supported legacy SQLite / snapshot ZIP importer                                                                                                                                                                                                                             | Accepted format and conversion diagnostics           |
+| Tabular data                                                             | CSV and Myoxus database JSON                                                                                                                                                                                                                                                | CSV losses versus structured snapshot content        |
+| Mermaid & BPMN diagrams                                                  | `.mmd` and `.bpmn` import; `.mmd` source and `.svg` vector export from Diagram Studios                                                                                                                                                                                      | Family maturity labels and source-first preservation |
 
 ### Import a spreadsheet or download selected documents
 

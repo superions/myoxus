@@ -642,6 +642,7 @@ export const DiagramsPage = () => {
                         density="compact"
                         h="100%"
                         data-testid={`diagram-type-${entry.id}`}
+                        data-maturity={maturity}
                         data-myoxus-ui-role="diagram-catalog-card"
                       >
                         <Stack gap="xs" h="100%">
@@ -662,14 +663,18 @@ export const DiagramsPage = () => {
                               <MyoxusText typographySlot="h5" truncate miw={0}>
                                 {entry.label}
                               </MyoxusText>
-                              <Badge
-                                tone={maturity === "beta" ? "info" : "neutral"}
-                                data-testid={`diagram-maturity-${entry.id}`}
-                                data-maturity={maturity}
-                                style={{ flexShrink: 0 }}
-                              >
-                                {t[MATURITY_LABEL_KEYS[maturity]]()}
-                              </Badge>
+                              {maturity !== "stable" ? (
+                                <Badge
+                                  tone={
+                                    maturity === "beta" ? "info" : "neutral"
+                                  }
+                                  data-testid={`diagram-maturity-${entry.id}`}
+                                  data-maturity={maturity}
+                                  style={{ flexShrink: 0 }}
+                                >
+                                  {t[MATURITY_LABEL_KEYS[maturity]]()}
+                                </Badge>
+                              ) : null}
                             </Group>
                             <RadioCardIndicator />
                           </Group>

@@ -118,7 +118,7 @@ management, with a mature Rust server and central governance.
 | Working on the same document        | **Live collaborative editing**                                     | Revision editing and edit-conflict handling; experimental CollabPad       | Page locking in the standard editor            | Live collaborative editing                                |
 | Organizing knowledge                | **Links, folders, collections, tags and search**                   | Links, categories, namespaces and search                                  | Links, namespaces and search                   | Spaces, content tree, labels and search                   |
 | Working with structured information | **Server-backed databases, typed fields and saved views**          | Extensions such as Semantic MediaWiki                                     | Plugins for structured data                    | Built-in databases                                        |
-| Visual thinking                     | **Canvas and Mermaid integration (alpha)**                         | Diagram/visualization extensions                                          | Diagram/visualization plugins                  | Built-in whiteboards; limits by plan                      |
+| Visual thinking                     | **Canvas, BPMN and 8 production Mermaid Diagram Studios**          | Diagram/visualization extensions                                          | Diagram/visualization plugins                  | Built-in whiteboards; limits by plan                      |
 | Reusable standards                  | **Local templates + central versioned Registry**                   | Transcluded templates and parameters                                      | Namespace page templates                       | Global and space templates                                |
 | Team access                         | **Organizations, workspaces and roles**                            | Groups and page protection; selective read access needs additional design | Page/namespace access control lists            | Site, space and content permissions; capabilities by plan |
 | Reaching readers                    | **Revocable public HTML, HTML downloads and Typst PDF production** | HTML wiki pages; PDF tooling through extensions                           | HTML wiki pages; PDF export through plugins    | Public links, PDF and space HTML exports                  |
@@ -159,8 +159,10 @@ runbooks and architecture explanations as documents, and organize review work
 with tasks and reminders.
 
 This separates reusable operational facts from explanatory prose while keeping
-both within the same workspace. Canvas work and Mermaid diagrams (alpha) add
-visual context; comments keep questions alongside the material.
+both within the same workspace. Canvas work, BPMN and visual
+[Mermaid Diagram Studios](./diagrams.md) add architectural and process context
+(while specialized catalog families remain clearly labeled Alpha); comments keep
+questions alongside the material.
 
 See [databases and views](../ops/data/databases/README.md) and
 [features in depth](./features-in-depth.md).

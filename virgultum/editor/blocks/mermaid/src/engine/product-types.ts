@@ -371,6 +371,62 @@ export const MERMAID_EXAMPLE_TEMPLATE_PACK: ReadonlyArray<MermaidExampleTemplate
       source:
         "flowchart LR\n  Alert([Alert received]) --> Triage[Assess impact]\n  Triage --> Sev{Critical?}\n  Sev -->|Yes| Escalate[Page on-call]\n  Sev -->|No| Queue[Create ticket]\n  Escalate --> Mitigate[Apply fix]\n  Mitigate --> Review[(Write postmortem)]",
     },
+    {
+      id: "sequence-oauth",
+      diagramType: "sequenceDiagram",
+      category: "processes",
+      label: "API authentication flow",
+      source:
+        "sequenceDiagram\n  autonumber\n  actor User as User\n  participant App as Web App\n  participant Auth as Auth Service\n  participant Api as Resource API\n  User->>App: Sign in\n  App->>Auth: Request token\n  Auth-->>App: Access token\n  App->>Api: GET /projects (Bearer)\n  Api-->>App: 200 OK\n  App-->>User: Render workspace",
+    },
+    {
+      id: "architecture-cloud",
+      diagramType: "architecture",
+      category: "software",
+      label: "Cloud web platform",
+      source:
+        "architecture-beta\n  group app(cloud)[Application]\n  group data(server)[Data Layer]\n  service api(server)[API Gateway] in app\n  service worker(server)[Worker] in app\n  service db(database)[PostgreSQL] in data\n  service storage(disk)[Object Storage] in data\n  api:B --> T:worker\n  api:R --> L:db\n  worker:R --> L:storage",
+    },
+    {
+      id: "c4-container-web",
+      diagramType: "c4",
+      category: "software",
+      label: "Web platform containers",
+      source:
+        'C4Container\n  Person(user, "Workspace User", "Collaborates on documents")\n  System_Boundary(platform, "Platform") {\n    Container(web, "Web App", "React", "Interactive workspace UI")\n    Container(api, "API Server", "Rust", "GraphQL and sync engine")\n    ContainerDb(db, "Database", "PostgreSQL", "Stores documents and metadata")\n  }\n  Rel(user, web, "Uses", "HTTPS")\n  Rel(web, api, "Calls", "GraphQL/WS")\n  Rel(api, db, "Reads/writes", "SQL")',
+    },
+    {
+      id: "er-saas-workspace",
+      diagramType: "erDiagram",
+      category: "software",
+      label: "Workspace data model",
+      source:
+        "erDiagram\n  WORKSPACE {\n    uuid id PK\n    string name\n    datetime created_at\n  }\n  DOCUMENT {\n    uuid id PK\n    uuid workspace_id FK\n    string title\n  }\n  TAG {\n    uuid id PK\n    string label\n  }\n  WORKSPACE ||--o{ DOCUMENT : contains\n  DOCUMENT }o--o{ TAG : tagged_with",
+    },
+    {
+      id: "mindmap-product-launch",
+      diagramType: "mindmap",
+      category: "planning",
+      label: "Product launch plan",
+      source:
+        "mindmap\n  root((Product Launch))\n    Engineering\n      Performance audit\n      Release build\n    Documentation\n      User guide\n      API notes\n    Rollout\n      Beta feedback\n      General availability",
+    },
+    {
+      id: "state-order-lifecycle",
+      diagramType: "stateDiagram-v2",
+      category: "processes",
+      label: "Order lifecycle",
+      source:
+        "stateDiagram-v2\n  [*] --> Draft\n  Draft --> Submitted : Submit\n  Submitted --> Approved : Approve\n  Submitted --> Rejected : Reject\n  Approved --> Fulfilled : Ship\n  Fulfilled --> [*]\n  Rejected --> [*]",
+    },
+    {
+      id: "class-repository",
+      diagramType: "classDiagram",
+      category: "software",
+      label: "Service & repository pattern",
+      source:
+        "classDiagram\n  direction LR\n  class DocumentService {\n    +getDocument(id) Document\n    +save(doc) void\n  }\n  class DocumentRepository {\n    <<interface>>\n    +findById(id) Document\n    +persist(doc) void\n  }\n  class Document {\n    +string id\n    +string title\n  }\n  DocumentService --> DocumentRepository : uses\n  DocumentRepository ..> Document : manages",
+    },
     ...MERMAID_PRODUCT_DIAGRAM_SPECS.filter(
       (spec) =>
         spec.diagramType !== "flowchart-elk" &&

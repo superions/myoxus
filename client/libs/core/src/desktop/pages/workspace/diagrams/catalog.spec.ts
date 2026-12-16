@@ -50,18 +50,45 @@ describe("diagram catalog contracts", () => {
     );
   });
 
-  test("keeps Flowchart in Beta and every other catalog type in Alpha", () => {
+  test("marks all 8 production Diagram Studios as stable and keeps remaining catalog types in Alpha", () => {
+    const stableIds = [
+      "flowchart",
+      "sequence",
+      "state",
+      "architecture",
+      "c4",
+      "class",
+      "er",
+      "mindmap",
+    ] as const;
+    const stableIdSet = new Set<string>(stableIds);
+    expect(
+      DIAGRAM_CATALOG.filter(
+        ({ id }) => getDiagramCatalogMaturity(id) === "stable",
+      ).map(({ id }) => id),
+    ).toEqual([...stableIds]);
     expect(
       DIAGRAM_CATALOG.filter(
         ({ id }) => getDiagramCatalogMaturity(id) === "beta",
-      ).map(({ id }) => id),
-    ).toEqual(["flowchart"]);
+      ),
+    ).toEqual([]);
     expect(
       DIAGRAM_CATALOG.every(
         ({ id }) =>
-          id === "flowchart" || getDiagramCatalogMaturity(id) === "alpha",
+          stableIdSet.has(id) || getDiagramCatalogMaturity(id) === "alpha",
       ),
     ).toBe(true);
+    const popularIds = new Set(
+      getDiagramCatalogEntries("popular").map(({ id }) => id),
+    );
+    for (const id of stableIds) {
+      expect(popularIds.has(id)).toBe(true);
+      const entry = DIAGRAM_CATALOG.find((item) => item.id === id);
+      expect(entry?.format).toBe("mermaid");
+      if (entry?.format === "mermaid") {
+        expect(entry.edgelessPlacement).toBe("native");
+      }
+    }
   });
 
   test("starts flowchart-like visual Mermaid diagrams blank and keeps rich examples in the optional template pack", () => {

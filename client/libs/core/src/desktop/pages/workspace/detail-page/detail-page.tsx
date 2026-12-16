@@ -59,12 +59,12 @@ import {
   WorkbenchRouteNotFound,
 } from "../../404";
 import { PresentationAuthoringToolbar } from "@myoxus/core/editor/view-extensions/editor-view/editor-chrome/presentation-authoring";
-import { isFlowchartStudioMeta } from "@myoxus/core/editor/view-extensions/editor-view/editor-chrome/flowchart-authoring/studio-meta";
+import { isDiagramStudioMeta } from "@myoxus/core/editor/view-extensions/editor-view/editor-chrome/diagram-studio/studio-meta";
 
-const LazyFlowchartAuthoringToolbar = lazy(() =>
-  import("@myoxus/core/editor/view-extensions/editor-view/editor-chrome/flowchart-authoring").then(
+const LazyDiagramStudioToolbar = lazy(() =>
+  import("@myoxus/core/editor/view-extensions/editor-view/editor-chrome/diagram-studio").then(
     (module) => ({
-      default: module.FlowchartAuthoringToolbar,
+      default: module.DiagramStudioToolbar,
     }),
   ),
 );
@@ -194,7 +194,7 @@ function DocumentEditorView() {
   const mode = useLiveData(editor.mode$);
   const primaryMode = useLiveData(doc.primaryMode$);
   const docMeta = useLiveData(doc.meta$);
-  const isFlowchartStudio = isFlowchartStudioMeta(docMeta);
+  const isDiagramStudio = isDiagramStudioMeta(docMeta);
   const readingMode = useLiveData(editor.readingMode$);
   const isInTrash$ = useMemo(() => doc.meta$.map((meta) => meta.trash), [doc]);
   const isInTrash = useLiveData(isInTrash$);
@@ -310,9 +310,9 @@ function DocumentEditorView() {
                 doc={doc}
                 readonly={Boolean(readonly)}
               />
-            ) : isFlowchartStudio && mode === "edgeless" && !isInTrash ? (
+            ) : isDiagramStudio && mode === "edgeless" && !isInTrash ? (
               <Suspense fallback={null}>
-                <LazyFlowchartAuthoringToolbar
+                <LazyDiagramStudioToolbar
                   editor={editorContainer?.host ?? null}
                   doc={doc}
                   readonly={Boolean(readonly)}

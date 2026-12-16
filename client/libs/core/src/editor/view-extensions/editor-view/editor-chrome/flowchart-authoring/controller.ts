@@ -1,40 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
-import { effect } from "@preact/signals-core";
 import {
   addFlowchartComment,
   addMermaidGfxEdgeCommand,
   addMermaidGfxNodeCommand,
   addMermaidGfxSubgraphCommand,
-  applyMermaidVisualModelCommand,
   canReparentFlowchartGfxSubgraph,
   deleteFlowchartComment,
-  deleteMermaidGfxSelectionCommand,
   duplicateFlowchartGfxSelection,
   flowchartCommentAnchorLabel,
   flowchartComments,
   flowchartNodeData,
   flowchartNodeLink,
   getMermaidBlockSource,
-  getMermaidGfxConnector,
   getMermaidGfxNode,
-  getMermaidVisualModel,
-  getMermaidVisualModelFromProjectionOwner,
-  insertMermaidEdgelessDiagramCommand,
-  isMermaidBlockModel,
   layoutMeasuredFlowchart,
-  normalizeMermaidExportFileName,
-  parseMermaidSourceToGfxVisualModel,
   readFlowchartEdgeSemanticStyle,
   readFlowchartNodeSemanticStyle,
   readFlowchartTextFormat,
-  readMermaidGfxEdgeId,
-  readMermaidGfxNodeId,
-  readMermaidGfxSubgraphId,
   renameFlowchartGfxEdge,
   renameFlowchartGfxSubgraph,
-  renderMermaidSvg,
   reorderFlowchartGfxSubgraph,
   reparentFlowchartGfxNodes,
   reparentFlowchartGfxSubgraph,
@@ -54,17 +40,15 @@ import {
   type MermaidVisualDirection,
   type MermaidVisualEdgeLinkType,
   type MermaidVisualEdgeStyle,
-  type MermaidVisualModel,
   type MermaidVisualNodeShape,
   type MermaidVisualSemanticStyle,
 } from "@virgultum/block-mermaid";
-import { DefaultTool, getSurfaceBlock } from "@virgultum/editor/blocks/surface";
-import { PanTool } from "@virgultum/editor/gfx/pointer";
-import { DisposableGroup } from "@virgultum/editor/global/disposable";
-import { Bound } from "@virgultum/editor/global/gfx";
-import type { MermaidBlockModel } from "@virgultum/editor/model";
 import type { EditorHost } from "@virgultum/editor/std";
-import { GfxControllerIdentifier } from "@virgultum/editor/std/gfx";
+import {
+  DiagramStudioBaseController,
+  type DiagramSourceApplyResult,
+  type DiagramStudioBaseSnapshot,
+} from "../diagram-studio/base-controller";
 import { FLOWCHART_FONT_SIZES } from "./shape-groups";
 
 export type FlowchartSelectedNodeSnapshot = {
@@ -98,14 +82,8 @@ export type FlowchartSelectedSubgraphSnapshot = {
   }>;
 };
 
-export type FlowchartAuthoringSnapshot = {
-  readonly hasOwner: boolean;
-  readonly ownerId: string | null;
-  readonly source: string;
+export type FlowchartAuthoringSnapshot = DiagramStudioBaseSnapshot & {
   readonly direction: MermaidVisualDirection;
-  readonly nodeCount: number;
-  readonly edgeCount: number;
-  readonly subgraphCount: number;
   readonly nodes: ReadonlyArray<{
     readonly id: string;
     readonly label: string;
@@ -117,9 +95,6 @@ export type FlowchartAuthoringSnapshot = {
     readonly parentId?: string;
     readonly direction?: MermaidVisualDirection;
   }>;
-  readonly canUndo: boolean;
-  readonly canRedo: boolean;
-  readonly activeTool: "default" | "pan";
   readonly selectionKind: "none" | "node" | "multi-node" | "edge" | "subgraph";
   readonly selectedNodeIds: readonly string[];
   readonly selectedNode: FlowchartSelectedNodeSnapshot | null;
@@ -155,226 +130,31 @@ const EMPTY_SNAPSHOT: FlowchartAuthoringSnapshot = {
   comments: [],
 };
 
-function isFlowchartDiagramType(diagramType: string | undefined): boolean {
-  return diagramType === "flowchart" || diagramType === "flowchart-elk";
-}
-
-function downloadBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 /**
- * External-store controller bridging the docked Flowchart Studio Ribbon and
- * bottom-left tool controls directly to `@virgultum/block-mermaid` commands.
- * Operates cleanly even when the Flowchart is completely blank (0 nodes) and
- * nothing is selected on canvas.
+ * External-store controller bridging the docked Flowchart Studio Ribbon
+ * directly to `@virgultum/block-mermaid` Flowchart commands. Operates cleanly
+ * even when the Flowchart is completely blank (0 nodes) and nothing is selected.
  */
-export class FlowchartAuthoringController {
-  private readonly listeners = new Set<() => void>();
-  private readonly disposables = new DisposableGroup();
-  private snapshot: FlowchartAuthoringSnapshot = EMPTY_SNAPSHOT;
-  private rafHandle: number | null = null;
-
-  constructor(private readonly host: EditorHost | null) {
-    if (host) {
-      this.bind(host);
-      this.snapshot = this.computeSnapshot();
-    }
+export class FlowchartAuthoringController extends DiagramStudioBaseController<FlowchartAuthoringSnapshot> {
+  constructor(host: EditorHost | null) {
+    super(host, EMPTY_SNAPSHOT);
   }
 
-  private get gfx() {
-    if (!this.host) return null;
-    try {
-      return this.host.std.get(GfxControllerIdentifier);
-    } catch {
-      return null;
-    }
+  protected override matchesDiagramType(
+    diagramType: string | undefined,
+  ): boolean {
+    return diagramType === "flowchart" || diagramType === "flowchart-elk";
   }
 
-  private bind(host: EditorHost) {
-    const schedule = () => {
-      if (this.rafHandle !== null) return;
-      if (typeof requestAnimationFrame === "function") {
-        this.rafHandle = requestAnimationFrame(() => {
-          this.rafHandle = null;
-          this.refresh();
-        });
-      } else {
-        this.refresh();
-      }
-    };
-
-    const store = host.store;
-    this.disposables.add(store.slots.blockUpdated.subscribe(schedule));
-    this.disposables.add(store.history.onUpdated.subscribe(schedule));
-
-    const gfx = this.gfx;
-    if (gfx) {
-      this.disposables.add(gfx.selection.slots.updated.subscribe(schedule));
-      this.disposables.add(
-        effect(() => {
-          void gfx.tool.currentToolName$.value;
-          schedule();
-        }),
-      );
-    }
-
-    const surface = getSurfaceBlock(store);
-    if (surface) {
-      this.disposables.add(surface.elementAdded.subscribe(schedule));
-      this.disposables.add(surface.elementUpdated.subscribe(schedule));
-      this.disposables.add(surface.elementRemoved.subscribe(schedule));
-    }
+  protected override defaultStarterSource(): string {
+    return "flowchart TD\n";
   }
 
-  dispose() {
-    if (this.rafHandle !== null && typeof cancelAnimationFrame === "function") {
-      cancelAnimationFrame(this.rafHandle);
-      this.rafHandle = null;
-    }
-    this.disposables.dispose();
-    this.listeners.clear();
+  protected override defaultOwnerTitle(): string {
+    return "Flowchart";
   }
 
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
-
-  getSnapshot = (): FlowchartAuthoringSnapshot => this.snapshot;
-
-  refresh() {
-    this.snapshot = this.computeSnapshot();
-    for (const listener of this.listeners) listener();
-  }
-
-  private findOwner(): MermaidBlockModel | null {
-    if (!this.host) return null;
-    const store = this.host.store;
-    const mermaidBlocks = store
-      .getBlocksByFlavour("myoxus:mermaid")
-      .map((item) => item.model)
-      .filter((model): model is MermaidBlockModel =>
-        isMermaidBlockModel(model),
-      );
-
-    if (!mermaidBlocks.length) return null;
-
-    // Prefer an owner matching the active canvas selection when multiple exist.
-    const gfx = this.gfx;
-    const selected = gfx?.selection.selectedElements ?? [];
-    if (selected.length) {
-      for (const owner of mermaidBlocks) {
-        if (selected.some((el) => el.id === owner.id)) {
-          return owner;
-        }
-        const group = resolveMermaidProjectionGroup(owner);
-        if (group) {
-          const descendants = new Set(
-            group.descendantElements.map((el) => el.id),
-          );
-          if (selected.some((el) => descendants.has(el.id))) {
-            return owner;
-          }
-        }
-      }
-    }
-
-    // Prefer native surface-level Flowchart owner.
-    const surfaceOwner = mermaidBlocks.find((owner) => {
-      const parent = store.getParent(owner.id);
-      const parsed = parseMermaidSourceToGfxVisualModel(
-        getMermaidBlockSource(owner.props),
-      );
-      return (
-        parent?.flavour === "myoxus:surface" &&
-        isFlowchartDiagramType(parsed.diagramType)
-      );
-    });
-    if (surfaceOwner) return surfaceOwner;
-
-    return (
-      mermaidBlocks.find((owner) =>
-        isFlowchartDiagramType(
-          parseMermaidSourceToGfxVisualModel(getMermaidBlockSource(owner.props))
-            .diagramType,
-        ),
-      ) ?? null
-    );
-  }
-
-  private ensureOwner(): MermaidBlockModel | null {
-    const existing = this.findOwner();
-    if (existing) return existing;
-    if (!this.host || this.host.store.readonly) return null;
-    const [ok, result] = this.host.std.command.exec(
-      insertMermaidEdgelessDiagramCommand,
-      {
-        source: "flowchart TD\n",
-        title: "Flowchart",
-      },
-    );
-    if (!ok || !result?.insertedMermaidBlockId) return null;
-    const created = this.host.store.getBlock(
-      result.insertedMermaidBlockId,
-    )?.model;
-    return isMermaidBlockModel(created) ? created : null;
-  }
-
-  private readVisualModel(owner: MermaidBlockModel): MermaidVisualModel | null {
-    if (!this.host) return null;
-    const fromOwner = getMermaidVisualModelFromProjectionOwner(
-      this.host.std,
-      owner,
-    );
-    if (fromOwner && isFlowchartDiagramType(fromOwner.diagramType)) {
-      return fromOwner;
-    }
-    const cached = getMermaidVisualModel(owner);
-    if (cached && isFlowchartDiagramType(cached.diagramType)) {
-      return cached;
-    }
-    const parsed = parseMermaidSourceToGfxVisualModel(
-      getMermaidBlockSource(owner.props),
-    );
-    return parsed.model && isFlowchartDiagramType(parsed.diagramType)
-      ? parsed.model
-      : null;
-  }
-
-  private getSelectionIdentities() {
-    const gfx = this.gfx;
-    const selected = gfx?.selection.selectedElements ?? [];
-    const nodeIds: string[] = [];
-    const edgeIds: string[] = [];
-    const subgraphIds: string[] = [];
-    for (const element of selected) {
-      const nodeId = readMermaidGfxNodeId(element);
-      if (nodeId && !nodeIds.includes(nodeId)) {
-        nodeIds.push(nodeId);
-        continue;
-      }
-      const edgeId = readMermaidGfxEdgeId(element);
-      if (edgeId && !edgeIds.includes(edgeId)) {
-        edgeIds.push(edgeId);
-        continue;
-      }
-      const subgraphId = readMermaidGfxSubgraphId(element);
-      if (subgraphId && !subgraphIds.includes(subgraphId)) {
-        subgraphIds.push(subgraphId);
-      }
-    }
-    return { nodeIds, edgeIds, subgraphIds };
-  }
-
-  private computeSnapshot(): FlowchartAuthoringSnapshot {
+  protected override computeSnapshot(): FlowchartAuthoringSnapshot {
     if (!this.host) return EMPTY_SNAPSHOT;
     const store = this.host.store;
     const gfx = this.gfx;
@@ -548,87 +328,6 @@ export class FlowchartAuthoringController {
     return { anchorKind: "diagram" };
   }
 
-  private applyModel(
-    owner: MermaidBlockModel,
-    visualModel: MermaidVisualModel,
-  ): boolean {
-    if (!this.host || this.host.store.readonly) return false;
-    const [, result] = this.host.std.command.exec(
-      applyMermaidVisualModelCommand,
-      {
-        model: owner,
-        visualModel,
-      },
-    );
-    const applied = result?.applied === true;
-    if (applied) this.refresh();
-    return applied;
-  }
-
-  private revealBound(xywh: string) {
-    const gfx = this.gfx;
-    if (!gfx || gfx.viewport.locked) return;
-    const bound = Bound.deserialize(xywh);
-    const [left, top] = gfx.viewport.toViewCoord(bound.x, bound.y);
-    const [right, bottom] = gfx.viewport.toViewCoord(bound.maxX, bound.maxY);
-    const inset = 64;
-    const dx =
-      left < inset
-        ? left - inset
-        : Math.max(0, right - (gfx.viewport.width - inset));
-    const dy =
-      top < inset
-        ? top - inset
-        : Math.max(0, bottom - (gfx.viewport.height - inset));
-    if (dx || dy) {
-      gfx.viewport.setCenter(
-        gfx.viewport.centerX + dx / gfx.viewport.zoom,
-        gfx.viewport.centerY + dy / gfx.viewport.zoom,
-      );
-    }
-  }
-
-  undo() {
-    if (!this.host || this.host.store.readonly || !this.host.store.canUndo) {
-      return;
-    }
-    this.host.store.undo();
-    this.refresh();
-  }
-
-  redo() {
-    if (!this.host || this.host.store.readonly || !this.host.store.canRedo) {
-      return;
-    }
-    this.host.store.redo();
-    this.refresh();
-  }
-
-  setCanvasTool(tool: "default" | "pan") {
-    const gfx = this.gfx;
-    if (!gfx) return;
-    if (tool === "pan") {
-      gfx.tool.setTool(PanTool);
-    } else {
-      gfx.tool.setTool(DefaultTool);
-    }
-    this.refresh();
-  }
-
-  fitDiagram() {
-    const gfx = this.gfx;
-    const owner = this.findOwner();
-    if (!gfx || !owner) return;
-    if (typeof owner.xywh === "string" && owner.xywh) {
-      gfx.fitToScreen({
-        bounds: [Bound.deserialize(owner.xywh)],
-        padding: [48, 48, 64, 48],
-      });
-    } else {
-      gfx.fitToScreen();
-    }
-  }
-
   addNode(shape: MermaidVisualNodeShape): string | null {
     if (!this.host || this.host.store.readonly) return null;
     const owner = this.ensureOwner();
@@ -639,15 +338,7 @@ export class FlowchartAuthoringController {
     });
     const nodeId = result?.nodeId ?? "";
     if (!ok || !nodeId) return null;
-    const group = resolveMermaidProjectionGroup(owner);
-    const gfx = this.gfx;
-    if (group && gfx) {
-      const nodeElement = getMermaidGfxNode(this.host.store, group, nodeId);
-      if (nodeElement) {
-        gfx.selection.set({ editing: false, elements: [nodeElement.id] });
-        this.revealBound(nodeElement.xywh);
-      }
-    }
+    this.selectGfxNode(owner, nodeId);
     this.refresh();
     return nodeId;
   }
@@ -683,14 +374,7 @@ export class FlowchartAuthoringController {
     });
     const edgeId = result?.edgeId ?? "";
     if (!ok || !edgeId) return null;
-    const group = resolveMermaidProjectionGroup(owner);
-    const gfx = this.gfx;
-    if (group && gfx) {
-      const connector = getMermaidGfxConnector(this.host.store, group, edgeId);
-      if (connector) {
-        gfx.selection.set({ editing: false, elements: [connector.id] });
-      }
-    }
+    this.selectGfxEdge(owner, edgeId);
     this.refresh();
     return edgeId;
   }
@@ -964,23 +648,7 @@ export class FlowchartAuthoringController {
     return applied;
   }
 
-  deleteSelection(): boolean {
-    if (!this.host || this.host.store.readonly) return false;
-    const owner = this.findOwner();
-    if (!owner) return false;
-    const { nodeIds, edgeIds, subgraphIds } = this.getSelectionIdentities();
-    if (!nodeIds.length && !edgeIds.length && !subgraphIds.length) return false;
-    const [ok] = this.host.std.command.exec(deleteMermaidGfxSelectionCommand, {
-      model: owner,
-      nodeIds,
-      edgeIds,
-      subgraphIds,
-    });
-    if (ok) this.refresh();
-    return ok;
-  }
-
-  applySource(nextSource: string): { ok: true } | { ok: false; error: string } {
+  override applySource(nextSource: string): DiagramSourceApplyResult {
     if (!this.host || this.host.store.readonly) {
       return { ok: false, error: "Read-only diagram" };
     }
@@ -988,41 +656,12 @@ export class FlowchartAuthoringController {
     if (!owner) {
       return { ok: false, error: "Diagram owner unavailable" };
     }
-    const parsed = parseMermaidSourceToGfxVisualModel(nextSource);
-    if (!parsed.model || !isFlowchartDiagramType(parsed.diagramType)) {
-      return {
-        ok: false,
-        error: "Invalid Mermaid Flowchart syntax",
-      };
-    }
-    const laidOut = layoutMeasuredFlowchart(parsed.model, { fromSource: true });
-    const applied = this.applyModel(owner, laidOut);
-    if (!applied) {
-      return { ok: false, error: "Could not apply Mermaid source" };
-    }
-    if (laidOut.nodes.length > 0) this.fitDiagram();
-    return { ok: true };
-  }
-
-  loadExampleTemplate(source: string): boolean {
-    const result = this.applySource(source);
-    return result.ok;
-  }
-
-  exportMmd(title: string) {
-    const fileName = `${normalizeMermaidExportFileName(title)}.mmd`;
-    downloadBlob(
-      new Blob([this.snapshot.source], { type: "text/plain;charset=utf-8" }),
-      fileName,
-    );
-  }
-
-  async exportSvg(title: string) {
-    const rendered = await renderMermaidSvg(this.snapshot.source);
-    const fileName = `${normalizeMermaidExportFileName(title)}.svg`;
-    downloadBlob(
-      new Blob([rendered.svg], { type: "image/svg+xml;charset=utf-8" }),
-      fileName,
-    );
+    return this.applySourceMutation(owner, nextSource, {
+      invalidSyntaxError: "Invalid Mermaid Flowchart syntax",
+      fitWhenPopulated: true,
+      preserveSourceBytes: false,
+      transformVisualModel: (model) =>
+        layoutMeasuredFlowchart(model, { fromSource: true }),
+    });
   }
 }
