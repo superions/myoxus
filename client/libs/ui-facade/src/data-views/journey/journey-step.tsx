@@ -454,13 +454,19 @@ export function JourneyStep({
           />
         ) : null}
       </Group>
-      <Group>
-        {step.actors.filter(Boolean).map((actor, index) => (
-          <Badge key={index} variant={step.highlighted ? "filled" : "light"}>
-            {actor}
-          </Badge>
-        ))}
-      </Group>
+      {step.actors.some(Boolean) ? (
+        <Group gap={4}>
+          {step.actors.filter(Boolean).map((actor, index) => (
+            <Badge
+              key={index}
+              size="sm"
+              variant={step.highlighted ? "filled" : "light"}
+            >
+              {actor}
+            </Badge>
+          ))}
+        </Group>
+      ) : null}
       {step.content}
       {step.diagnostic ? <Alert>{step.diagnostic}</Alert> : null}
       {step.actions || openable || removable ? (
@@ -474,6 +480,8 @@ export function JourneyStep({
             <Menu position="bottom-end" withinPortal>
               <Menu.Target>
                 <ActionIcon
+                  color="gray"
+                  size="sm"
                   variant="subtle"
                   aria-label={`${labels.actions}: ${step.label}`}
                   data-myoxus-journey-interaction="actions"

@@ -104,14 +104,14 @@
   border: 1px solid
     color-mix(
       in srgb,
-      var(--myoxus-accent-primary) 42%,
+      var(--myoxus-accent-primary) 54%,
       var(--myoxus-border-color)
     );
   border-radius: var(--mantine-radius-default);
   color: var(--myoxus-text-primary-color);
   background: color-mix(
     in srgb,
-    var(--myoxus-accent-primary) 16%,
+    var(--myoxus-accent-primary) 22%,
     var(--myoxus-background-primary-color)
   );
   cursor: grab;
@@ -120,15 +120,35 @@
 
 .myoxus-gantt-bar[data-selected="true"] {
   border-color: var(--myoxus-accent-primary);
-  background: var(--myoxus-hover-color);
+  background: color-mix(
+    in srgb,
+    var(--myoxus-accent-primary) 32%,
+    var(--myoxus-background-primary-color)
+  );
+}
+
+.myoxus-gantt-bar[data-status~="active"] {
+  border-color: var(--myoxus-accent-primary);
+  background: color-mix(
+    in srgb,
+    var(--myoxus-accent-primary) 28%,
+    var(--myoxus-background-primary-color)
+  );
 }
 
 .myoxus-gantt-bar[data-status~="done"] {
-  opacity: 0.75;
+  opacity: 0.72;
+  background: var(--myoxus-background-secondary-color);
+  border-color: var(--myoxus-border-color);
 }
 
 .myoxus-gantt-bar[data-status~="crit"] {
-  border-color: var(--myoxus-accent-primary);
+  border-color: var(--myoxus-error-color);
+  background: color-mix(
+    in srgb,
+    var(--myoxus-error-color) 20%,
+    var(--myoxus-background-primary-color)
+  );
 }
 
 .myoxus-gantt-bar[data-milestone="true"] {

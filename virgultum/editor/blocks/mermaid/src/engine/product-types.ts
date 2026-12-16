@@ -148,6 +148,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/gantt.html",
     label: "Gantt",
     templateId: "gantt-basic",
+    blankSource: "gantt\n  dateFormat YYYY-MM-DD\n",
     templateSource:
       "gantt\n  title Build Plan\n  dateFormat YYYY-MM-DD\n  section Work\n  Design :a1, 2026-01-01, 3d\n  Build :after a1, 5d",
   },
@@ -167,6 +168,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/userJourney.html",
     label: "Journey",
     templateId: "journey-basic",
+    blankSource: "journey\n",
     templateSource:
       "journey\n  title User Journey\n  section Start\n    Open workspace: 5: User\n    Create diagram: 4: User",
   },
@@ -176,6 +178,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/kanban.html",
     label: "Kanban",
     templateId: "kanban-basic",
+    blankSource: "kanban\n",
     templateSource:
       "kanban\n  todo[To Do]\n    t1[Spec]\n  done[Done]\n    t2[Test]",
   },
@@ -195,6 +198,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/packet.html",
     label: "Packet",
     templateId: "packet-basic",
+    blankSource: "packet\n",
     templateSource: 'packet\n  0-3: "Version"\n  4-7: "IHL"\n  8-15: "Length"',
   },
   {
@@ -278,6 +282,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/timeline.html",
     label: "Timeline",
     templateId: "timeline-basic",
+    blankSource: "timeline\n",
     templateSource:
       "timeline\n  title Roadmap\n  2026 : Mermaid complete\n  2027 : Export polish",
   },
@@ -321,9 +326,9 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
 ] as const satisfies ReadonlyArray<MermaidProductDiagramSpec>;
 
 /**
- * Initial source when creating a fresh diagram. Flowchart and similar
- * node-edge visual graph diagrams start blank with zero pre-populated nodes so
- * authors can draw immediately; data/chart families keep minimal valid schema.
+ * Initial source when creating a fresh diagram. Visual graph and structured
+ * planning/flow/protocol studios start blank with zero pre-populated items so
+ * authors can start cleanly; chart families keep minimal valid schema.
  */
 export function getMermaidInitialSource(
   diagramType: MermaidProductDiagramType,
@@ -450,6 +455,46 @@ export const MERMAID_EXAMPLE_TEMPLATE_PACK: ReadonlyArray<MermaidExampleTemplate
       label: "Feature & release branching",
       source:
         'gitGraph\n  commit id:"Init" tag:"v1.0"\n  branch develop\n  checkout develop\n  commit id:"Auth API"\n  branch feature/ui\n  checkout feature/ui\n  commit id:"Studio toolbar"\n  commit id:"Dark mode" type:HIGHLIGHT\n  checkout develop\n  merge feature/ui id:"Merge UI"\n  checkout main\n  merge develop id:"Release 1.1" tag:"v1.1"',
+    },
+    {
+      id: "gantt-release",
+      diagramType: "gantt",
+      category: "planning",
+      label: "Product release roadmap",
+      source:
+        "gantt\n  title Product release roadmap\n  dateFormat YYYY-MM-DD\n  section Discovery\n    Scope & requirements :done, req, 2026-04-01, 4d\n    Architecture review :active, arch, after req, 3d\n  section Delivery\n    Core implementation :crit, impl, after arch, 7d\n    Visual QA & docs :qa, after impl, 4d\n    Release launch :milestone, rel, after qa, 0d",
+    },
+    {
+      id: "timeline-product",
+      diagramType: "timeline",
+      category: "planning",
+      label: "Product evolution timeline",
+      source:
+        "timeline\n  title Product evolution\n  section Foundation\n    Q1 2026 : Core sync engine : Workspace permissions\n    Q2 2026 : Collaborative editor : Document export\n  section Expansion\n    Q3 2026 : Diagram studios : Template packs\n    Q4 2026 : Automation rules : Enterprise audit",
+    },
+    {
+      id: "kanban-sprint",
+      diagramType: "kanban",
+      category: "planning",
+      label: "Sprint delivery board",
+      source:
+        'kanban\n  backlog[Backlog]\n    k1[Audit export fidelity]@{ assigned: "Alice", priority: "Medium" }\n    k2[Draft release notes]@{ assigned: "Bobby", priority: "Low" }\n  progress[In Progress]\n    k3[Refine diagram studios]@{ assigned: "Alice", priority: "High" }\n  done[Done]\n    k4[Verify dark mode contrast]@{ assigned: "Admin", priority: "High" }',
+    },
+    {
+      id: "journey-onboarding",
+      diagramType: "journey",
+      category: "processes",
+      label: "Customer onboarding journey",
+      source:
+        "journey\n  title Customer onboarding\n  section Sign up\n    Accept team invite: 5: New member\n    Configure workspace profile: 4: New member, Admin\n  section First week\n    Import existing docs: 3: New member, Admin\n    Review first shared diagram: 5: New member, Reviewer",
+    },
+    {
+      id: "packet-ipv4-header",
+      diagramType: "packet",
+      category: "software",
+      label: "IPv4 packet header",
+      source:
+        'packet\n  title IPv4 Header\n  0-3: "Version"\n  4-7: "IHL"\n  8-15: "DSCP / ECN"\n  16-31: "Total Length"\n  32-47: "Identification"\n  48-50: "Flags"\n  51-63: "Fragment Offset"\n  64-71: "TTL"\n  72-79: "Protocol"\n  80-95: "Header Checksum"',
     },
     ...MERMAID_PRODUCT_DIAGRAM_SPECS.filter(
       (spec) =>

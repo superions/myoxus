@@ -3,7 +3,10 @@
 import {
   Alert,
   Button,
+  Divider,
   Group,
+  MyoxusText,
+  Paper,
   Stack,
   Select,
   NumberInput,
@@ -26,6 +29,7 @@ import {
 import {
   CommentIcon,
   PaletteIcon,
+  PlusIcon,
   MoreHorizontalIcon,
 } from "@myoxus/icons/react";
 import { useState, useId, useEffect } from "react";
@@ -101,20 +105,36 @@ export function MermaidTimelineRuntime({
         : props.model.events.filter((e) => e.periodId === draft?.targetId)
             .length + 1;
   const toolbar = props.displayOnly ? null : (
-    <Group>
+    <Group gap="xs" wrap="wrap">
       {!props.readonly && props.model.headerId ? (
         <>
-          <Button onClick={interaction.addSection}>
-            {messages.ganttAddSection()}
-          </Button>
-          <Button onClick={() => interaction.add("period")}>
+          <Button
+            prefix={<PlusIcon size={14} />}
+            size="compact-sm"
+            variant="primary"
+            onClick={() => interaction.add("period")}
+          >
             {messages.timelineAddPeriod()}
           </Button>
           {props.model.periods.length ? (
-            <Button onClick={() => interaction.add("event")}>
+            <Button
+              prefix={<PlusIcon size={14} />}
+              size="compact-sm"
+              variant="secondary"
+              onClick={() => interaction.add("event")}
+            >
               {messages.timelineAddEvent()}
             </Button>
           ) : null}
+          <Button
+            prefix={<PlusIcon size={14} />}
+            size="compact-sm"
+            variant="secondary"
+            onClick={interaction.addSection}
+          >
+            {messages.ganttAddSection()}
+          </Button>
+          <Divider orientation="vertical" />
         </>
       ) : null}
       <Popover
@@ -129,6 +149,8 @@ export function MermaidTimelineRuntime({
             aria-label={messages.visualComments()}
             tooltip={messages.visualComments()}
             aria-pressed={commentsVisible}
+            icon={<CommentIcon />}
+            variant={commentsVisible ? "solid" : "plain"}
             onClick={() => {
               const next = !commentsVisible;
               setCommentsOpen(next);
@@ -136,9 +158,7 @@ export function MermaidTimelineRuntime({
               setCommentAnchor(undefined);
               props.onCommentsOpenChange(next);
             }}
-          >
-            <CommentIcon />
-          </IconButton>
+          />
         </PopoverTarget>
         <PopoverContent data-myoxus-editor-keyboard-owner="timeline-comments">
           {commentsOpen ? (
@@ -160,14 +180,15 @@ export function MermaidTimelineRuntime({
           <IconButton
             aria-label={messages.visualAppearance()}
             tooltip={messages.visualAppearance()}
+            aria-pressed={appearanceOpen}
+            icon={<PaletteIcon />}
+            variant={appearanceOpen ? "solid" : "plain"}
             onClick={() => {
               setAppearanceOpen(!appearanceOpen);
               setCommentsOpen(false);
               setCommentAnchor(undefined);
             }}
-          >
-            <PaletteIcon />
-          </IconButton>
+          />
         </PopoverTarget>
         <PopoverContent
           id={appearanceOptionsPortalId}
@@ -195,24 +216,27 @@ export function MermaidTimelineRuntime({
           <IconButton
             aria-label={messages.visualMoreActions()}
             tooltip={messages.visualMoreActions()}
+            aria-expanded={Boolean(moreOpen)}
+            icon={<MoreHorizontalIcon />}
+            variant="plain"
             onClick={() => {
               setMoreOpen(moreOpen ? undefined : "menu");
               setAppearanceOpen(false);
               setCommentsOpen(false);
               setCommentAnchor(undefined);
             }}
-          >
-            <MoreHorizontalIcon />
-          </IconButton>
+          />
         </PopoverTarget>
         <PopoverContent
           id={accessibilityOptionsPortalId}
           data-myoxus-editor-keyboard-owner="timeline-more"
         >
           {moreOpen === "menu" ? (
-            <MenuItem onSelect={() => setMoreOpen("accessibility")}>
-              {messages.architectureAccessibility()}
-            </MenuItem>
+            <Stack gap={2} p="xs" w={220}>
+              <MenuItem onSelect={() => setMoreOpen("accessibility")}>
+                {messages.architectureAccessibility()}
+              </MenuItem>
+            </Stack>
           ) : moreOpen === "accessibility" ? (
             <TimelineAccessibilityPopover
               props={props}
@@ -243,75 +267,108 @@ export function MermaidTimelineRuntime({
         pageViewport={props.embedded ? undefined : props.pageViewport}
         workareaLabel={messages.visualEditorLabel()}
         toolbar={props.embedded ? null : toolbar}
-        embeddedActions={
-          props.embedded && toolbar ? (
+      >
+        <Stack gap="sm" p={props.embedded ? "xs" : "sm"}>
+          {props.embedded && toolbar ? (
             <MermaidEmbeddedActions
               actions={toolbar}
               label={messages.visualEditorLabel()}
               placement="inline"
             />
-          ) : null
-        }
-      >
-        <Stack>
-          <Group align="flex-end" gap="sm" px="sm" pt="xs">
-            <NumberInput
-              label={messages.timelineDensity()}
-              value={density}
-              min={8}
-              max={120}
-              w={140}
-              onChange={(value) => {
-                if (typeof value === "number") {
-                  setDensity(value);
-                  setFitWidth(false);
-                }
-              }}
-            />
-            <Button variant="secondary" onClick={() => setFitWidth(true)}>
-              {messages.ganttFitToWidth()}
-            </Button>
-          </Group>
-          {creating ? (
-            <Group>
-              {draft.kind !== "section-add" ? (
-                <Select
-                  label={
-                    draft.kind === "period-add"
-                      ? messages.ganttSection()
-                      : messages.timelinePeriod()
+          ) : null}
+          {!props.displayOnly && sections.length > 0 ? (
+            <Group align="center" gap="xs" justify="flex-end" wrap="wrap">
+              <MyoxusText tone="secondary" typographySlot="caption">
+                {messages.timelineDensity()}
+              </MyoxusText>
+              <NumberInput
+                aria-label={messages.timelineDensity()}
+                size="xs"
+                value={density}
+                min={8}
+                max={120}
+                w={78}
+                onChange={(value) => {
+                  if (typeof value === "number") {
+                    setDensity(value);
+                    setFitWidth(false);
                   }
-                  value={draft.targetId ?? null}
+                }}
+              />
+              <Button
+                size="compact-sm"
+                variant={fitWidth ? "primary" : "secondary"}
+                onClick={() => setFitWidth(!fitWidth)}
+              >
+                {messages.ganttFitToWidth()}
+              </Button>
+            </Group>
+          ) : null}
+          {creating ? (
+            <Paper p="xs" withBorder>
+              <Group align="flex-end" gap="sm" wrap="wrap">
+                {draft.kind !== "section-add" ? (
+                  <Select
+                    label={
+                      draft.kind === "period-add"
+                        ? messages.ganttSection()
+                        : messages.timelinePeriod()
+                    }
+                    size="xs"
+                    value={draft.targetId ?? null}
+                    comboboxProps={{ withinPortal: false }}
+                    data={draftTargets}
+                    onChange={(value) => {
+                      const nextCount =
+                        draft.kind === "period-add"
+                          ? props.model.periods.filter(
+                              (p) => p.sectionId === value,
+                            ).length
+                          : props.model.events.filter(
+                              (e) => e.periodId === value,
+                            ).length;
+                      interaction.setDraft((d) =>
+                        d
+                          ? {
+                              ...d,
+                              targetId: value,
+                              order: value ? nextCount : null,
+                            }
+                          : undefined,
+                      );
+                    }}
+                  />
+                ) : null}
+                <Select
+                  label={messages.timelineInsertPosition()}
+                  size="xs"
+                  value={draft.order === null ? null : String(draft.order)}
+                  disabled={draft.kind !== "section-add" && !draft.targetId}
                   comboboxProps={{ withinPortal: false }}
-                  data={draftTargets}
+                  data={Array.from({ length: slotCount }, (_, i) => ({
+                    value: String(i),
+                    label: messages.timelineSlot(i + 1, slotCount),
+                  }))}
                   onChange={(value) =>
                     interaction.setDraft((d) =>
-                      d ? { ...d, targetId: value, order: null } : undefined,
+                      d
+                        ? {
+                            ...d,
+                            order: value === null ? null : Number(value),
+                          }
+                        : undefined,
                     )
                   }
                 />
-              ) : null}
-              <Select
-                label={messages.timelineInsertPosition()}
-                value={draft.order === null ? null : String(draft.order)}
-                disabled={draft.kind !== "section-add" && !draft.targetId}
-                comboboxProps={{ withinPortal: false }}
-                data={Array.from({ length: slotCount }, (_, i) => ({
-                  value: String(i),
-                  label: messages.timelineSlot(i + 1, slotCount),
-                }))}
-                onChange={(value) =>
-                  interaction.setDraft((d) =>
-                    d
-                      ? { ...d, order: value === null ? null : Number(value) }
-                      : undefined,
-                  )
-                }
-              />
-              <Button variant="plain" onClick={interaction.cancel}>
-                {messages.cancel()}
-              </Button>
-            </Group>
+                <Button
+                  size="compact-sm"
+                  variant="plain"
+                  onClick={interaction.cancel}
+                >
+                  {messages.cancel()}
+                </Button>
+              </Group>
+            </Paper>
           ) : null}
           {interaction.notice ||
           interaction.preview?.reason === "conflict" ||
@@ -437,7 +494,31 @@ export function MermaidTimelineRuntime({
               ))}
             </Stack>
           ) : (
-            <Alert>{messages.timelineEmpty()}</Alert>
+            <Stack align="center" gap="sm" py="xl">
+              <MyoxusText tone="secondary" typographySlot="body-small">
+                {messages.timelineEmpty()}
+              </MyoxusText>
+              {!props.readonly && props.model.headerId ? (
+                <Group gap="xs">
+                  <Button
+                    prefix={<PlusIcon size={14} />}
+                    size="compact-sm"
+                    variant="primary"
+                    onClick={() => interaction.add("period")}
+                  >
+                    {messages.timelineAddPeriod()}
+                  </Button>
+                  <Button
+                    prefix={<PlusIcon size={14} />}
+                    size="compact-sm"
+                    variant="secondary"
+                    onClick={interaction.addSection}
+                  >
+                    {messages.ganttAddSection()}
+                  </Button>
+                </Group>
+              ) : null}
+            </Stack>
           )}
         </Stack>
       </MermaidEditorWorkbench>

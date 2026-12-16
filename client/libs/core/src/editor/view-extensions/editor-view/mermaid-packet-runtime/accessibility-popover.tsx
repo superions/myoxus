@@ -4,6 +4,7 @@ import {
   Alert,
   Button,
   Group,
+  MyoxusText,
   MyoxusTextInput,
   Stack,
   Textarea,
@@ -39,7 +40,15 @@ export function PacketAccessibilityPopover({
     props.displayOnly ||
     Boolean(props.model.issues.length || props.model.diagnostics.length);
   return (
-    <Stack data-myoxus-editor-keyboard-owner="packet-accessibility">
+    <Stack
+      data-myoxus-editor-keyboard-owner="packet-accessibility"
+      gap="sm"
+      p="sm"
+      w={320}
+    >
+      <MyoxusText typographySlot="dense-label">
+        {messages.visualAccessibility()}
+      </MyoxusText>
       <MyoxusTextInput
         label={messages.visualAccessibilityTitle()}
         value={title}
@@ -69,12 +78,13 @@ export function PacketAccessibilityPopover({
       {notice || preview.diagnostic ? (
         <Alert>{notice ?? preview.diagnostic}</Alert>
       ) : null}
-      <Group>
+      <Group justify="flex-end">
         <Button variant="plain" onClick={onClose}>
           {messages.cancel()}
         </Button>
         {!readonly ? (
           <Button
+            variant="primary"
             disabled={preview.status === "rejected"}
             onClick={() => {
               const result = props.onCommand(command, basis);

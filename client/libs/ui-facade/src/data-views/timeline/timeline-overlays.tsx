@@ -86,12 +86,16 @@ export function TimelineObjectLabel({
             }
           }}
         />
-        <Group>
-          <Button disabled={!draft.valid} onClick={props.onDraftApply}>
-            {props.labels.apply}
-          </Button>
-          <Button variant="subtle" onClick={props.onDraftCancel}>
+        <Group justify="flex-end" gap="xs">
+          <Button size="xs" variant="subtle" onClick={props.onDraftCancel}>
             {props.labels.cancel}
+          </Button>
+          <Button
+            size="xs"
+            disabled={!draft.valid}
+            onClick={props.onDraftApply}
+          >
+            {props.labels.apply}
           </Button>
         </Group>
       </Stack>
@@ -238,7 +242,7 @@ export function TimelineMoveHandle({
     a.targetPeriodId === b.targetPeriodId;
   const currentIndex = current ? slots.findIndex((i) => same(i, current)) : -1;
   return (
-    <Group wrap="nowrap">
+    <Group gap={4} wrap="nowrap">
       <Tooltip
         label={
           current
@@ -257,6 +261,8 @@ export function TimelineMoveHandle({
         }
       >
         <ActionIcon
+          color="gray"
+          size="sm"
           variant="subtle"
           aria-label={props.labels.move}
           aria-grabbed={Boolean(current)}
@@ -507,7 +513,7 @@ export function TimelineObjectActions({
     props.sections.some((s) => s.id === object.id && s.implicit);
   if (implicit) return null;
   return (
-    <Group wrap="nowrap">
+    <Group gap={4} wrap="nowrap">
       <TimelineMoveHandle object={object} props={props} />
       {props.comments ? (
         <Popover
@@ -524,6 +530,8 @@ export function TimelineObjectActions({
               label={`${props.comments.label} (${props.comments.counts[object.id] ?? 0})`}
             >
               <ActionIcon
+                color="gray"
+                size="sm"
                 variant="subtle"
                 aria-label={`${props.comments.label}: ${object.kind === "section" ? props.sections.find((s) => s.id === object.id)?.label : object.kind === "period" ? props.sections.flatMap((s) => s.periods).find((p) => p.id === object.id)?.label : props.sections.flatMap((s) => s.periods.flatMap((p) => p.events)).find((e) => e.id === object.id)?.label} (${props.comments.counts[object.id] ?? 0})`}
                 onClick={() => props.comments?.onOpen(object)}
@@ -542,7 +550,12 @@ export function TimelineObjectActions({
       {!props.readonly && props.onDelete ? (
         <Menu>
           <Menu.Target>
-            <ActionIcon variant="subtle" aria-label={props.labels.more}>
+            <ActionIcon
+              color="gray"
+              size="sm"
+              variant="subtle"
+              aria-label={props.labels.more}
+            >
               <MoreHorizontalIcon />
             </ActionIcon>
           </Menu.Target>

@@ -9,36 +9,50 @@ export const mermaidGanttEmbeddedActions: readonly MermaidFamilyToolbarAction[] 
     {
       commandId: "gantt.task.add",
       id: "gantt.add-task",
-      label: mermaidMessages.ganttAddTask(),
+      get label() {
+        return mermaidMessages.ganttAddTask();
+      },
     },
     {
       commandId: "gantt.task.add-milestone",
       id: "gantt.add-milestone",
-      label: mermaidMessages.ganttAddMilestone(),
+      get label() {
+        return mermaidMessages.ganttAddMilestone();
+      },
     },
     {
       commandId: "gantt.section.add",
       id: "gantt.add-section",
-      label: mermaidMessages.ganttAddSection(),
+      get label() {
+        return mermaidMessages.ganttAddSection();
+      },
     },
     {
       commandId: "gantt.dependency.create",
       id: "gantt.dependency",
-      label: mermaidMessages.ganttDependency(),
+      get label() {
+        return mermaidMessages.ganttDependency();
+      },
     },
     {
       commandId: "gantt.comments.open",
       id: "gantt.comments",
-      label: mermaidMessages.visualComments(),
+      get label() {
+        return mermaidMessages.visualComments();
+      },
     },
     {
       commandId: "gantt.appearance.open",
       id: "gantt.appearance",
-      label: mermaidMessages.visualAppearance(),
+      get label() {
+        return mermaidMessages.visualAppearance();
+      },
     },
     {
       commandId: "gantt.more.open",
       id: "gantt.more",
-      label: mermaidMessages.visualMoreActions(),
+      get label() {
+        return mermaidMessages.visualMoreActions();
+      },
     },
   ];

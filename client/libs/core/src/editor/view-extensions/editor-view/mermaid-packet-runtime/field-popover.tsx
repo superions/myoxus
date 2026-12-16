@@ -21,7 +21,7 @@ import {
   type PacketCommandResult,
 } from "@virgultum/block-mermaid";
 import { useI18n } from "@myoxus/i18n";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { packetForm, packetDraftCommand, type PacketDraft } from "./drafts";
 function sourceFormLabel(form?: "single" | "range" | "count") {
   return form === "single"
@@ -100,7 +100,12 @@ function PacketFieldForm({
     />
   );
   return (
-    <Stack data-myoxus-editor-keyboard-owner="packet-field">
+    <Stack
+      data-myoxus-editor-keyboard-owner="packet-field"
+      gap="sm"
+      p="sm"
+      w={320}
+    >
       <MyoxusText typographySlot="label-strong">
         {draft.kind === "add"
           ? messages.packetAddField()
@@ -132,6 +137,7 @@ function PacketFieldForm({
           {number("width", messages.packetFieldWidth())}
           {field ? (
             <Select
+              comboboxProps={{ withinPortal: false }}
               label={messages.timelineInsertPosition()}
               value={form.position}
               data={[
@@ -152,6 +158,7 @@ function PacketFieldForm({
       {draft.kind === "merge" ? (
         <>
           <Select
+            comboboxProps={{ withinPortal: false }}
             label={messages.packetMerge()}
             data={neighbors.map((f) => ({
               value: f.id,
@@ -177,6 +184,7 @@ function PacketFieldForm({
       ) : null}
       {draft.kind !== "delete" ? (
         <Select
+          comboboxProps={{ withinPortal: false }}
           label={messages.timelineMetadataForm()}
           value={form.sourceForm}
           data={(draft.kind === "field"
@@ -208,13 +216,13 @@ function PacketFieldForm({
       {notice || preview.diagnostic ? (
         <Alert>{notice ?? preview.diagnostic}</Alert>
       ) : null}
-      <Group>
+      <Group justify="flex-end">
         <Button variant="plain" onClick={onClose}>
           {messages.cancel()}
         </Button>
         {!readonly ? (
           <Button
-            variant={draft.kind === "delete" ? "destructive" : undefined}
+            variant={draft.kind === "delete" ? "destructive" : "primary"}
             disabled={
               preview.status === "rejected" ||
               (draft.kind !== "delete" && !form.label.trim())
@@ -292,6 +300,7 @@ export function PacketFieldPopover({
 export function PacketDraftAction({
   props,
   kind,
+  icon,
   label,
   disabled,
   draft,
@@ -301,6 +310,7 @@ export function PacketDraftAction({
 }: {
   props: MermaidPacketReactHostProps;
   kind: "add" | "split" | "merge";
+  icon?: ComponentProps<typeof Button>["prefix"];
   label: string;
   disabled: boolean;
   draft?: PacketDraft;
@@ -322,6 +332,9 @@ export function PacketDraftAction({
       <PopoverTarget>
         <Button
           disabled={disabled}
+          prefix={icon}
+          size="compact-sm"
+          variant={kind === "add" ? "primary" : "secondary"}
           onClick={() => (opened ? onClose() : onOpen(kind))}
         >
           {label}

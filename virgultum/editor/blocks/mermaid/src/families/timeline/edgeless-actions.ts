@@ -9,31 +9,43 @@ export const mermaidTimelineEmbeddedActions: readonly MermaidFamilyToolbarAction
     {
       commandId: "timeline.section.add",
       id: "timeline.add-section",
-      label: mermaidMessages.ganttAddSection(),
+      get label() {
+        return mermaidMessages.ganttAddSection();
+      },
     },
     {
       commandId: "timeline.period.add",
       id: "timeline.add-period",
-      label: mermaidMessages.timelineAddPeriod(),
+      get label() {
+        return mermaidMessages.timelineAddPeriod();
+      },
     },
     {
       commandId: "timeline.event.add",
       id: "timeline.add-event",
-      label: mermaidMessages.timelineAddEvent(),
+      get label() {
+        return mermaidMessages.timelineAddEvent();
+      },
     },
     {
       commandId: "timeline.comments.open",
       id: "timeline.comments",
-      label: mermaidMessages.visualComments(),
+      get label() {
+        return mermaidMessages.visualComments();
+      },
     },
     {
       commandId: "timeline.appearance.open",
       id: "timeline.appearance",
-      label: mermaidMessages.visualAppearance(),
+      get label() {
+        return mermaidMessages.visualAppearance();
+      },
     },
     {
       commandId: "timeline.more.open",
       id: "timeline.more",
-      label: mermaidMessages.visualMoreActions(),
+      get label() {
+        return mermaidMessages.visualMoreActions();
+      },
     },
   ];

@@ -23,12 +23,14 @@ export function TimelineSection({
 }) {
   return (
     <Stack data-myoxus-ui-role="timeline-section" data-section-id={section.id}>
-      <Group wrap="nowrap">
+      <Group gap="xs" wrap="nowrap">
         {!props.readonly &&
         props.labels &&
         section.id !== "timeline-create-draft" ? (
           <Tooltip label={props.labels.addPeriod}>
             <ActionIcon
+              color="gray"
+              size="sm"
               variant="subtle"
               aria-label={props.labels.addPeriod}
               onClick={() => props.onCreate?.("period", section.id)}

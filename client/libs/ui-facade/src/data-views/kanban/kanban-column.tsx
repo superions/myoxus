@@ -368,140 +368,134 @@ export function KanbanColumn({
             </Group>
           </Group>
         ) : (
-          <Stack>
-            <Group justify="space-between" wrap="nowrap">
-              <Box flex="1 1 auto" miw={0}>
-                <Tooltip label={column.label} openDelay={500}>
-                  <Box
-                    miw={0}
-                    w="100%"
-                    onClickCapture={(event) => {
-                      if (
-                        event.target instanceof Element &&
-                        event.target.closest(
-                          '[data-myoxus-ui-role="inline-edit-display"]',
-                        )
+          <Group gap="xs" justify="space-between" wrap="nowrap">
+            {movableColumn ? (
+              <DragHandle
+                ref={columnDragHandleRef}
+                aria-label={labels.dragColumn(column.label)}
+                dragging={columnDragging || keyboardColumnIndex !== null}
+                onKeyboardMove={(delta) => {
+                  if (keyboardColumnIndex === null) return;
+                  const nextIndex = Math.max(
+                    0,
+                    Math.min(columns.length - 1, keyboardColumnIndex + delta),
+                  );
+                  const target = columns[nextIndex];
+                  if (!target || nextIndex === keyboardColumnIndex) return;
+                  onKeyboardColumnDragChange({
+                    columnId: column.id,
+                    targetIndex: nextIndex,
+                  });
+                }}
+                onKeyDown={async (event) => {
+                  if (
+                    event.key === "Escape" &&
+                    (keyboardColumnIndex !== null || columnDragging)
+                  ) {
+                    event.preventDefault();
+                    onKeyboardColumnDragChange(null);
+                    return;
+                  }
+                  if (event.key !== "Enter" && event.key !== " ") return;
+                  event.preventDefault();
+                  if (keyboardColumnIndex === null) {
+                    onInteractionStart?.("column", column.id, "move");
+                    onKeyboardColumnDragChange({
+                      columnId: column.id,
+                      targetIndex: columnIndex,
+                    });
+                    return;
+                  }
+                  const target = columns[keyboardColumnIndex];
+                  if (target && target.id !== column.id) {
+                    const accepted = await onMoveColumn?.({
+                      columnId: column.id,
+                      targetColumnId: target.id,
+                      edge:
+                        keyboardColumnIndex < columnIndex ? "before" : "after",
+                    });
+                    if (accepted !== false)
+                      announce(labels.movedColumn(column.label, target.label));
+                  }
+                  onKeyboardColumnDragChange(null);
+                }}
+                onPointerDown={() => {
+                  onInteractionStart?.("column", column.id, "move");
+                  onKeyboardColumnDragChange(null);
+                }}
+                aria-pressed={keyboardColumnIndex !== null}
+                data-myoxus-kanban-interaction="drag"
+              />
+            ) : null}
+            <Box flex="1 1 auto" miw={0} fw={600}>
+              <Tooltip label={column.label} openDelay={500}>
+                <Box
+                  miw={0}
+                  w="100%"
+                  onClickCapture={(event) => {
+                    if (
+                      event.target instanceof Element &&
+                      event.target.closest(
+                        '[data-myoxus-ui-role="inline-edit-display"]',
                       )
-                        onSelectColumn?.(column.id, event.currentTarget);
-                    }}
-                    onKeyDownCapture={(event) => {
-                      if (
-                        !(event.target instanceof Element) ||
-                        !event.target.closest(
-                          '[data-myoxus-ui-role="inline-edit-display"]',
-                        )
+                    )
+                      onSelectColumn?.(column.id, event.currentTarget);
+                  }}
+                  onKeyDownCapture={(event) => {
+                    if (
+                      !(event.target instanceof Element) ||
+                      !event.target.closest(
+                        '[data-myoxus-ui-role="inline-edit-display"]',
                       )
-                        return;
-                      if (event.key === " ") {
-                        event.preventDefault();
-                        onSelectColumn?.(column.id, event.currentTarget);
-                      } else if (event.key === "Enter") {
-                        event.preventDefault();
-                        onOpenColumn?.(column.id, event.currentTarget);
-                      }
+                    )
+                      return;
+                    if (event.key === " ") {
+                      event.preventDefault();
+                      onSelectColumn?.(column.id, event.currentTarget);
+                    } else if (event.key === "Enter") {
+                      event.preventDefault();
+                      onOpenColumn?.(column.id, event.currentTarget);
+                    }
+                  }}
+                >
+                  <InlineEdit
+                    handleRef={editHandleRef}
+                    editable={
+                      !readonly &&
+                      column.rename?.enabled !== false &&
+                      Boolean(onRenameColumn)
+                    }
+                    trigger="doubleClick"
+                    value={column.label}
+                    renderDisplay={renderLabel}
+                    onEditStart={() =>
+                      onInteractionStart?.("column", column.id, "rename")
+                    }
+                    onEditEnd={(outcome) =>
+                      onEditEnd?.("column", column.id, outcome)
+                    }
+                    displayLineClamp={1}
+                    onChange={(label) =>
+                      void onRenameColumn?.(column.id, label)
+                    }
+                    inputAttrs={{
+                      "aria-label": column.label || labels.addColumn,
                     }}
-                  >
-                    <InlineEdit
-                      handleRef={editHandleRef}
-                      editable={
-                        !readonly &&
-                        column.rename?.enabled !== false &&
-                        Boolean(onRenameColumn)
-                      }
-                      trigger="doubleClick"
-                      value={column.label}
-                      renderDisplay={renderLabel}
-                      onEditStart={() =>
-                        onInteractionStart?.("column", column.id, "rename")
-                      }
-                      onEditEnd={(outcome) =>
-                        onEditEnd?.("column", column.id, outcome)
-                      }
-                      displayLineClamp={1}
-                      onChange={(label) =>
-                        void onRenameColumn?.(column.id, label)
-                      }
-                      inputAttrs={{
-                        "aria-label": column.label || labels.addColumn,
-                      }}
-                    />
-                  </Box>
-                </Tooltip>
-              </Box>
+                  />
+                </Box>
+              </Tooltip>
+            </Box>
+            <Group gap={4} wrap="nowrap">
               <Badge
                 variant="light"
                 aria-label={labels.cardCount(column.cards.length)}
               >
                 {column.cards.length}
               </Badge>
-            </Group>
-            <Group justify="space-between" wrap="nowrap">
               {column.actions ? (
                 <Box data-myoxus-kanban-interaction="custom-actions">
                   {column.actions}
                 </Box>
-              ) : null}
-              {movableColumn ? (
-                <DragHandle
-                  ref={columnDragHandleRef}
-                  aria-label={labels.dragColumn(column.label)}
-                  dragging={columnDragging || keyboardColumnIndex !== null}
-                  onKeyboardMove={(delta) => {
-                    if (keyboardColumnIndex === null) return;
-                    const nextIndex = Math.max(
-                      0,
-                      Math.min(columns.length - 1, keyboardColumnIndex + delta),
-                    );
-                    const target = columns[nextIndex];
-                    if (!target || nextIndex === keyboardColumnIndex) return;
-                    onKeyboardColumnDragChange({
-                      columnId: column.id,
-                      targetIndex: nextIndex,
-                    });
-                  }}
-                  onKeyDown={async (event) => {
-                    if (
-                      event.key === "Escape" &&
-                      (keyboardColumnIndex !== null || columnDragging)
-                    ) {
-                      event.preventDefault();
-                      onKeyboardColumnDragChange(null);
-                      return;
-                    }
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    event.preventDefault();
-                    if (keyboardColumnIndex === null) {
-                      onInteractionStart?.("column", column.id, "move");
-                      onKeyboardColumnDragChange({
-                        columnId: column.id,
-                        targetIndex: columnIndex,
-                      });
-                      return;
-                    }
-                    const target = columns[keyboardColumnIndex];
-                    if (target && target.id !== column.id) {
-                      const accepted = await onMoveColumn?.({
-                        columnId: column.id,
-                        targetColumnId: target.id,
-                        edge:
-                          keyboardColumnIndex < columnIndex
-                            ? "before"
-                            : "after",
-                      });
-                      if (accepted !== false)
-                        announce(
-                          labels.movedColumn(column.label, target.label),
-                        );
-                    }
-                    onKeyboardColumnDragChange(null);
-                  }}
-                  onPointerDown={() => {
-                    onInteractionStart?.("column", column.id, "move");
-                    onKeyboardColumnDragChange(null);
-                  }}
-                  aria-pressed={keyboardColumnIndex !== null}
-                  data-myoxus-kanban-interaction="drag"
-                />
               ) : null}
               {onOpenColumn ||
               (!readonly &&
@@ -510,6 +504,8 @@ export function KanbanColumn({
                 <Menu position="bottom-end" withinPortal>
                   <Menu.Target>
                     <ActionIcon
+                      color="gray"
+                      size="sm"
                       variant="subtle"
                       aria-label={`${labels.actions}: ${column.label}`}
                       data-myoxus-kanban-interaction="actions"
@@ -550,7 +546,7 @@ export function KanbanColumn({
                 </Menu>
               ) : null}
             </Group>
-          </Stack>
+          </Group>
         )}
         {!surface && column.cards.length === 0 ? (
           <Box pos="relative">

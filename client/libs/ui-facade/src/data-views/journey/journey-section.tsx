@@ -312,11 +312,76 @@ export function JourneySection({
         }}
       >
         <DropIndicator edge={sectionClosestEdge ?? keyboardSectionDropEdge} />
-        <Card withBorder className="myoxus-journey-section-header">
-          <Stack>
+        <Card padding="sm" withBorder className="myoxus-journey-section-header">
+          <Stack gap="xs">
             {section.precedingContent}
-            <Group justify="space-between" wrap="nowrap">
-              <Box flex="1 1 auto" miw={0}>
+            <Group gap="xs" justify="space-between" wrap="nowrap">
+              {movableSection ? (
+                <DragHandle
+                  ref={sectionDragHandleRef}
+                  aria-label={labels.dragSection(section.label)}
+                  dragging={sectionDragging || keyboardSectionIndex !== null}
+                  onKeyboardMove={(delta) => {
+                    if (keyboardSectionIndex === null) return;
+                    const nextIndex = Math.max(
+                      0,
+                      Math.min(
+                        sections.length - 1,
+                        keyboardSectionIndex + delta,
+                      ),
+                    );
+                    const target = sections[nextIndex];
+                    if (!target || nextIndex === keyboardSectionIndex) return;
+                    onKeyboardSectionDragChange({
+                      sectionId: section.id,
+                      targetIndex: nextIndex,
+                    });
+                  }}
+                  onKeyDown={async (event) => {
+                    if (
+                      event.key === "Escape" &&
+                      (keyboardSectionIndex !== null || sectionDragging)
+                    ) {
+                      event.preventDefault();
+                      onKeyboardSectionDragChange(null);
+                      return;
+                    }
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    if (keyboardSectionIndex === null) {
+                      onInteractionStart?.("section", section.id, "move");
+                      onKeyboardSectionDragChange({
+                        sectionId: section.id,
+                        targetIndex: sectionIndex,
+                      });
+                      return;
+                    }
+                    const target = sections[keyboardSectionIndex];
+                    if (target && target.id !== section.id) {
+                      const accepted = await onMoveSection?.({
+                        sectionId: section.id,
+                        targetSectionId: target.id,
+                        edge:
+                          keyboardSectionIndex < sectionIndex
+                            ? "before"
+                            : "after",
+                      });
+                      if (accepted !== false)
+                        announce(
+                          labels.movedSection(section.label, target.label),
+                        );
+                    }
+                    onKeyboardSectionDragChange(null);
+                  }}
+                  onPointerDown={() => {
+                    onInteractionStart?.("section", section.id, "move");
+                    onKeyboardSectionDragChange(null);
+                  }}
+                  aria-pressed={keyboardSectionIndex !== null}
+                  data-myoxus-journey-interaction="drag"
+                />
+              ) : null}
+              <Box flex="1 1 auto" miw={0} fw={600}>
                 <Tooltip label={section.label} openDelay={500}>
                   <Box
                     miw={0}
@@ -384,130 +449,67 @@ export function JourneySection({
                   </Box>
                 </Tooltip>
               </Box>
-              <Badge
-                variant="light"
-                aria-label={labels.stepCount(section.steps.length)}
-              >
-                {section.steps.length}
-              </Badge>
-            </Group>
-            <Group justify="space-between" wrap="nowrap">
-              {section.actions ? (
-                <Box data-myoxus-journey-interaction="custom-actions">
-                  {section.actions}
-                </Box>
-              ) : null}
-              {movableSection ? (
-                <DragHandle
-                  ref={sectionDragHandleRef}
-                  aria-label={labels.dragSection(section.label)}
-                  dragging={sectionDragging || keyboardSectionIndex !== null}
-                  onKeyboardMove={(delta) => {
-                    if (keyboardSectionIndex === null) return;
-                    const nextIndex = Math.max(
-                      0,
-                      Math.min(
-                        sections.length - 1,
-                        keyboardSectionIndex + delta,
-                      ),
-                    );
-                    const target = sections[nextIndex];
-                    if (!target || nextIndex === keyboardSectionIndex) return;
-                    onKeyboardSectionDragChange({
-                      sectionId: section.id,
-                      targetIndex: nextIndex,
-                    });
-                  }}
-                  onKeyDown={async (event) => {
-                    if (
-                      event.key === "Escape" &&
-                      (keyboardSectionIndex !== null || sectionDragging)
-                    ) {
-                      event.preventDefault();
-                      onKeyboardSectionDragChange(null);
-                      return;
-                    }
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    event.preventDefault();
-                    if (keyboardSectionIndex === null) {
-                      onInteractionStart?.("section", section.id, "move");
-                      onKeyboardSectionDragChange({
-                        sectionId: section.id,
-                        targetIndex: sectionIndex,
-                      });
-                      return;
-                    }
-                    const target = sections[keyboardSectionIndex];
-                    if (target && target.id !== section.id) {
-                      const accepted = await onMoveSection?.({
-                        sectionId: section.id,
-                        targetSectionId: target.id,
-                        edge:
-                          keyboardSectionIndex < sectionIndex
-                            ? "before"
-                            : "after",
-                      });
-                      if (accepted !== false)
-                        announce(
-                          labels.movedSection(section.label, target.label),
-                        );
-                    }
-                    onKeyboardSectionDragChange(null);
-                  }}
-                  onPointerDown={() => {
-                    onInteractionStart?.("section", section.id, "move");
-                    onKeyboardSectionDragChange(null);
-                  }}
-                  aria-pressed={keyboardSectionIndex !== null}
-                  data-myoxus-journey-interaction="drag"
-                />
-              ) : null}
-              {onOpenSection ||
-              (!readonly &&
-                section.remove?.enabled !== false &&
-                onDeleteSection) ? (
-                <Menu position="bottom-end" withinPortal>
-                  <Menu.Target>
-                    <ActionIcon
-                      variant="subtle"
-                      aria-label={`${labels.actions}: ${section.label}`}
-                      data-myoxus-journey-interaction="actions"
-                    >
-                      <MoreHorizontalIcon />
-                    </ActionIcon>
-                  </Menu.Target>
-                  <Menu.Dropdown>
-                    {onOpenSection ? (
-                      <Menu.Item
-                        onClick={(event) =>
-                          onOpenSection(
-                            section.id,
-                            sectionElementRef.current ?? event.currentTarget,
-                          )
-                        }
+              <Group gap={4} wrap="nowrap">
+                <Badge
+                  variant="light"
+                  aria-label={labels.stepCount(section.steps.length)}
+                >
+                  {section.steps.length}
+                </Badge>
+                {section.actions ? (
+                  <Box data-myoxus-journey-interaction="custom-actions">
+                    {section.actions}
+                  </Box>
+                ) : null}
+                {onOpenSection ||
+                (!readonly &&
+                  section.remove?.enabled !== false &&
+                  onDeleteSection) ? (
+                  <Menu position="bottom-end" withinPortal>
+                    <Menu.Target>
+                      <ActionIcon
+                        color="gray"
+                        size="sm"
+                        variant="subtle"
+                        aria-label={`${labels.actions}: ${section.label}`}
+                        data-myoxus-journey-interaction="actions"
                       >
-                        {labels.openStep(section.label)}
-                      </Menu.Item>
-                    ) : null}
-                    {!readonly &&
-                    onDeleteSection &&
-                    section.remove?.enabled !== false ? (
-                      <Menu.Item
-                        color="myoxusError"
-                        leftSection={<TrashIcon />}
-                        onClick={(event) =>
-                          void onDeleteSection(
-                            section.id,
-                            sectionElementRef.current ?? event.currentTarget,
-                          )
-                        }
-                      >
-                        {labels.deleteSection(section.label)}
-                      </Menu.Item>
-                    ) : null}
-                  </Menu.Dropdown>
-                </Menu>
-              ) : null}
+                        <MoreHorizontalIcon />
+                      </ActionIcon>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      {onOpenSection ? (
+                        <Menu.Item
+                          onClick={(event) =>
+                            onOpenSection(
+                              section.id,
+                              sectionElementRef.current ?? event.currentTarget,
+                            )
+                          }
+                        >
+                          {labels.openStep(section.label)}
+                        </Menu.Item>
+                      ) : null}
+                      {!readonly &&
+                      onDeleteSection &&
+                      section.remove?.enabled !== false ? (
+                        <Menu.Item
+                          color="myoxusError"
+                          leftSection={<TrashIcon />}
+                          onClick={(event) =>
+                            void onDeleteSection(
+                              section.id,
+                              sectionElementRef.current ?? event.currentTarget,
+                            )
+                          }
+                        >
+                          {labels.deleteSection(section.label)}
+                        </Menu.Item>
+                      ) : null}
+                    </Menu.Dropdown>
+                  </Menu>
+                ) : null}
+              </Group>
             </Group>
           </Stack>
         </Card>

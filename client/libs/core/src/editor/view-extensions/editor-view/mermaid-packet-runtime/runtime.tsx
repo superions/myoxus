@@ -2,9 +2,18 @@
 
 import { useI18n } from "@myoxus/i18n";
 import {
+  CommentIcon,
+  LayersIcon,
+  MoreHorizontalIcon,
+  PlusIcon,
+  ScissorsIcon,
+} from "@myoxus/icons";
+import {
   Alert,
   Button,
+  Divider,
   Group,
+  IconButton,
   Menu,
   MenuItem,
   MyoxusText,
@@ -138,21 +147,24 @@ export function MermaidPacketRuntime({
     (action) => action.placement === "menu",
   )!;
   const actions = props.displayOnly ? null : (
-    <Group wrap="nowrap">
+    <Group gap="xs" wrap="wrap">
       {mermaidPacketActions
         .filter((action) => action.placement === "primary")
         .map((action) => {
           if (action.commandId === "packet.comments")
             return (
-              <Button
-                key={action.id}
-                variant="plain"
-                disabled={busy}
-                aria-pressed={commentsVisible}
-                onClick={() => setCommentsVisible(!commentsVisible)}
-              >
-                {action.label}
-              </Button>
+              <Group gap="xs" key={action.id} wrap="nowrap">
+                <Divider orientation="vertical" />
+                <IconButton
+                  aria-label={action.label}
+                  aria-pressed={commentsVisible}
+                  disabled={busy}
+                  icon={<CommentIcon />}
+                  tooltip={action.label}
+                  variant={commentsVisible ? "solid" : "plain"}
+                  onClick={() => setCommentsVisible(!commentsVisible)}
+                />
+              </Group>
             );
           const kind =
             action.commandId === "packet.add"
@@ -165,6 +177,15 @@ export function MermaidPacketRuntime({
               key={action.id}
               props={props}
               kind={kind}
+              icon={
+                kind === "add" ? (
+                  <PlusIcon size={14} />
+                ) : kind === "split" ? (
+                  <ScissorsIcon size={14} />
+                ) : (
+                  <LayersIcon size={14} />
+                )
+              }
               label={action.label}
               disabled={
                 !geometryWritable ||
@@ -245,9 +266,13 @@ export function MermaidPacketRuntime({
                 </>
               }
             >
-              <Button variant="plain" disabled={busy}>
-                {moreAction.label}
-              </Button>
+              <IconButton
+                aria-label={moreAction.label}
+                disabled={busy}
+                icon={<MoreHorizontalIcon />}
+                tooltip={moreAction.label}
+                variant="plain"
+              />
             </Menu>
           </Group>
         </PopoverTarget>
@@ -304,7 +329,7 @@ export function MermaidPacketRuntime({
         workareaLabel={messages.packetBitLayout()}
         toolbar={props.embedded ? null : actions}
       >
-        <Stack>
+        <Stack gap="sm" p={props.embedded ? "xs" : "sm"}>
           {props.embedded && actions ? (
             <MermaidEmbeddedActions
               actions={actions}
@@ -421,10 +446,22 @@ export function MermaidPacketRuntime({
               )
             }
             empty={
-              !props.model.fields.length && geometryWritable ? (
-                <Button onClick={() => open("add")}>
-                  {messages.packetAddField()}
-                </Button>
+              !props.model.fields.length ? (
+                <Stack align="center" gap="sm" py="xl">
+                  <MyoxusText tone="secondary" typographySlot="body-small">
+                    {messages.packetBitLayout()}
+                  </MyoxusText>
+                  {geometryWritable ? (
+                    <Button
+                      prefix={<PlusIcon size={14} />}
+                      size="compact-sm"
+                      variant="primary"
+                      onClick={() => open("add")}
+                    >
+                      {messages.packetAddField()}
+                    </Button>
+                  ) : null}
+                </Stack>
               ) : undefined
             }
             onGeometryStart={() => {

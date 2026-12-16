@@ -129,7 +129,10 @@ export function TimelineAccessibilityPopover({
       }}
     >
       <Scrollable.Viewport autosize maxHeight="floating">
-        <Stack>
+        <Stack gap="sm" p="sm" w={340}>
+          <MyoxusText typographySlot="dense-label">
+            {messages.architectureAccessibility()}
+          </MyoxusText>
           {control("accessibilityTitle")}
           {control("accessibilityDescription")}
           <Select
@@ -192,8 +195,12 @@ export function TimelineAccessibilityPopover({
             </Alert>
           ) : null}
           {!props.readonly ? (
-            <Group>
+            <Group justify="flex-end">
+              <Button variant="plain" onClick={onClose}>
+                {messages.cancel()}
+              </Button>
               <Button
+                variant="primary"
                 disabled={!preview.changed}
                 onClick={() => {
                   const result = props.onCommand(
@@ -211,9 +218,6 @@ export function TimelineAccessibilityPopover({
                 }}
               >
                 {messages.architectureApply()}
-              </Button>
-              <Button variant="plain" onClick={onClose}>
-                {messages.cancel()}
               </Button>
             </Group>
           ) : null}

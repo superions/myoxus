@@ -163,7 +163,12 @@ export function JourneyStepPopover({
     props.model.sourceDocument.source,
   ]);
   return (
-    <Stack>
+    <Stack gap="sm" p="sm" w={340}>
+      <MyoxusText typographySlot="dense-label">
+        {step || draft?.kind === "step"
+          ? messages.journeyStep()
+          : messages.journeySection()}
+      </MyoxusText>
       {data && node ? (
         <Table>
           <TableBody>
@@ -203,11 +208,12 @@ export function JourneyStepPopover({
       {step || draft?.kind === "step" ? (
         <>
           {!readonly ? (
-            <Group>
+            <Group gap="xs">
               {[1, 2, 3, 4, 5].map((v) => (
                 <Button
                   key={v}
-                  variant={Number(score) === v ? "primary" : "plain"}
+                  size="compact-sm"
+                  variant={Number(score) === v ? "primary" : "secondary"}
                   disabled={readonly}
                   onClick={() => setScore(v)}
                 >
@@ -255,6 +261,7 @@ export function JourneyStepPopover({
             </MyoxusText>
           ) : (
             <Select
+              comboboxProps={{ withinPortal: false }}
               label={messages.journeySection()}
               value={section}
               disabled={readonly || Boolean(draft)}
@@ -271,12 +278,13 @@ export function JourneyStepPopover({
         </>
       ) : null}
       {invalid ? <Alert>{messages.journeyInvalidValue()}</Alert> : null}
-      <Group>
+      <Group justify="flex-end">
         <Button variant="plain" onClick={onClose}>
           {messages.cancel()}
         </Button>
         {!readonly ? (
           <Button
+            variant="primary"
             disabled={invalid}
             onClick={() => {
               if (draft) {

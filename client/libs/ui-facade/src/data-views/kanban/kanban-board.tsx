@@ -342,11 +342,17 @@ export function KanbanBoard({
         </Box>
       ) : null}
       {columns.length === 0 ? (
-        <Stack align="flex-start" data-myoxus-ui-role="kanban-empty">
+        <Stack
+          align={appearance === "surface" ? "flex-start" : "center"}
+          gap="sm"
+          py={appearance === "surface" ? undefined : "xl"}
+          data-myoxus-ui-role="kanban-empty"
+        >
           {empty}
           {canAddColumn ? (
             <Button
-              variant="subtle"
+              variant={appearance === "surface" ? "subtle" : "filled"}
+              size={appearance === "surface" ? undefined : "compact-sm"}
               leftSection={<PlusIcon />}
               aria-label={labels.addColumn}
               data-myoxus-kanban-focus="add-column-empty"

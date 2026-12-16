@@ -163,6 +163,18 @@ async function activateCatalogMermaidNote(
       std.store.updateBlock(note, { xywh: bounds.serialize() });
       await std.view.getBlock(note.id)?.updateComplete;
     }
+  } else if (diagram instanceof MermaidBlockModel && !diagram.childIds.length) {
+    // Structured DOM studios (Gantt, Timeline, Kanban, Journey, Packet) render
+    // full desktop workareas inside the catalog Note; widen only this newly
+    // created Note beyond the narrow text-note default so toolbars and grids fit.
+    const bounds = Bound.deserialize(note.xywh);
+    const scale = note.props.edgeless.scale ?? 1;
+    const minStudioWidth = 880 * scale;
+    if (bounds.w < minStudioWidth) {
+      bounds.w = minStudioWidth;
+      std.store.updateBlock(note, { xywh: bounds.serialize() });
+      await std.view.getBlock(note.id)?.updateComplete;
+    }
   }
   if (!signal.aborted && std.host.isConnected) {
     const bounds = Bound.deserialize(note.xywh);

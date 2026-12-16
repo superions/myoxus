@@ -7,41 +7,57 @@ export const mermaidJourneyEmbeddedActions: readonly MermaidFamilyToolbarAction[
     {
       commandId: "journey.section.add",
       id: "journey.add-section",
-      label: messages.journeyAddSection(),
+      get label() {
+        return messages.journeyAddSection();
+      },
     },
     {
       commandId: "journey.step.add",
       id: "journey.add-step",
-      label: messages.journeyAddStep(),
+      get label() {
+        return messages.journeyAddStep();
+      },
     },
     {
       commandId: "journey.comments",
       id: "journey.comments",
-      label: messages.visualComments(),
+      get label() {
+        return messages.visualComments();
+      },
     },
     {
       commandId: "journey.appearance",
       id: "journey.appearance",
-      label: messages.visualAppearance(),
+      get label() {
+        return messages.visualAppearance();
+      },
     },
     {
       commandId: "journey.actors",
       id: "journey.actors",
-      label: messages.journeyActors(),
+      get label() {
+        return messages.journeyActors();
+      },
     },
     {
       commandId: "journey.accessibility",
       id: "journey.accessibility",
-      label: messages.visualAccessibility(),
+      get label() {
+        return messages.visualAccessibility();
+      },
     },
     {
       commandId: "journey.data",
       id: "journey.data",
-      label: messages.treemapData(),
+      get label() {
+        return messages.treemapData();
+      },
     },
     {
       commandId: "journey.more",
       id: "journey.more",
-      label: messages.visualMoreActions(),
+      get label() {
+        return messages.visualMoreActions();
+      },
     },
   ];

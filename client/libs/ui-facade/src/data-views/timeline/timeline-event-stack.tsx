@@ -29,8 +29,8 @@ export function TimelineEventStack({
               .filter((e) => e.id !== props.moveDraft?.object.id)
               .findIndex((e) => e.id === event.id)}
           />
-          <Card withBorder data-timeline-event-id={event.id}>
-            <Group wrap="nowrap">
+          <Card padding="sm" withBorder data-timeline-event-id={event.id}>
+            <Group gap={4} wrap="nowrap">
               <TimelineObjectLabel
                 object={{ kind: "event", id: event.id }}
                 label={event.label}

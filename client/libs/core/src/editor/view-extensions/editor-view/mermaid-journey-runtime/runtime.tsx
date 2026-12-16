@@ -3,6 +3,7 @@
 import { useI18n } from "@myoxus/i18n";
 import {
   Alert,
+  Divider,
   IconButton,
   Button,
   Group,
@@ -31,7 +32,15 @@ import {
   type MermaidJourneyStep,
   type MermaidJourneySection,
 } from "@virgultum/block-mermaid";
-import { CommentIcon, MoreHorizontalIcon } from "@myoxus/icons";
+import {
+  CommentIcon,
+  DatabaseIcon,
+  EyeIcon,
+  MoreHorizontalIcon,
+  PaletteIcon,
+  PlusIcon,
+  UsersIcon,
+} from "@myoxus/icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MermaidEmbeddedActions } from "../mermaid-embedded-actions";
 import {
@@ -526,14 +535,17 @@ export function MermaidJourneyRuntime({
   const sections = projectJourneyMap(rendered, readonly, draft).map(
     (section) => {
       const node = props.model.sections.find((n) => n.id === section.id);
+      const sectionMarker = node ? marker(node.id, true) : null;
+      const sectionPositioned = node ? positioned(node.id) : null;
       return {
         ...section,
-        actions: node ? (
-          <Group wrap="nowrap">
-            {marker(node.id, true)}
-            {positioned(node.id)}
-          </Group>
-        ) : undefined,
+        actions:
+          sectionMarker || sectionPositioned ? (
+            <Group gap={4} wrap="nowrap">
+              {sectionMarker}
+              {sectionPositioned}
+            </Group>
+          ) : undefined,
         frame: node ? (content: ReactNode) => frame(node, content) : undefined,
         steps: section.steps.map((step) => {
           const node = props.model.steps.find((n) => n.id === step.id);
@@ -570,6 +582,7 @@ export function MermaidJourneyRuntime({
   const optionsTrigger = (
     kind: "appearance" | "accessibility" | "actors" | "data",
     label: string,
+    icon: ReactNode,
   ) => (
     <Popover
       key={kind}
@@ -582,8 +595,12 @@ export function MermaidJourneyRuntime({
       trapFocus
     >
       <PopoverTarget>
-        <Button
-          variant="plain"
+        <IconButton
+          aria-label={label}
+          aria-pressed={options === kind}
+          icon={icon}
+          tooltip={label}
+          variant={options === kind ? "solid" : "plain"}
           onClick={() => {
             if (
               kind === "data" &&
@@ -595,9 +612,7 @@ export function MermaidJourneyRuntime({
             setOptions(options === kind ? undefined : kind);
             setOverlay(undefined);
           }}
-        >
-          {label}
-        </Button>
+        />
       </PopoverTarget>
       <PopoverContent data-myoxus-editor-keyboard-owner="journey-options">
         <Scrollable.Viewport autosize maxHeight="floating">
@@ -621,7 +636,12 @@ export function MermaidJourneyRuntime({
   const toolbar = props.displayOnly ? null : (
     <Group wrap="wrap" gap="xs">
       {!readonly && !props.model.ambiguous ? (
-        <Button onClick={() => add("section")}>
+        <Button
+          prefix={<PlusIcon size={14} />}
+          size="compact-sm"
+          variant="primary"
+          onClick={() => add("section")}
+        >
           {messages.journeyAddSection()}
         </Button>
       ) : null}
@@ -635,7 +655,9 @@ export function MermaidJourneyRuntime({
         >
           <PopoverTarget>
             <Button
-              variant="plain"
+              prefix={<PlusIcon size={14} />}
+              size="compact-sm"
+              variant="secondary"
               onClick={() => {
                 const id =
                   selection?.sectionId ??
@@ -651,8 +673,9 @@ export function MermaidJourneyRuntime({
             </Button>
           </PopoverTarget>
           <PopoverContent>
-            <Stack>
+            <Stack gap="sm" p="sm" w={280}>
               <Select
+                comboboxProps={{ withinPortal: false }}
                 label={messages.journeySection()}
                 value={addTarget}
                 onChange={setAddTarget}
@@ -663,30 +686,51 @@ export function MermaidJourneyRuntime({
                     label: s.title || messages.journeyUnnamed(),
                   }))}
               />
-              <Button
-                disabled={!addTarget}
-                onClick={() => {
-                  if (addTarget) add("step", addTarget);
-                  setAddTargetOpened(false);
-                }}
-              >
-                {messages.journeyAddStep()}
-              </Button>
+              <Group justify="flex-end">
+                <Button
+                  variant="plain"
+                  onClick={() => setAddTargetOpened(false)}
+                >
+                  {messages.cancel()}
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={!addTarget}
+                  onClick={() => {
+                    if (addTarget) add("step", addTarget);
+                    setAddTargetOpened(false);
+                  }}
+                >
+                  {messages.journeyAddStep()}
+                </Button>
+              </Group>
             </Stack>
           </PopoverContent>
         </Popover>
       ) : null}
-      {optionsTrigger("actors", messages.journeyActors())}
-      <Button
-        variant="plain"
+      {!readonly && !props.model.ambiguous ? (
+        <Divider orientation="vertical" />
+      ) : null}
+      {optionsTrigger("actors", messages.journeyActors(), <UsersIcon />)}
+      <IconButton
+        aria-label={messages.visualComments()}
         aria-pressed={commentsVisible}
+        icon={<CommentIcon />}
+        tooltip={messages.visualComments()}
+        variant={commentsVisible ? "solid" : "plain"}
         onClick={() => setCommentsVisible(!commentsVisible)}
-      >
-        {messages.visualComments()}
-      </Button>
-      {optionsTrigger("appearance", messages.visualAppearance())}
-      {optionsTrigger("accessibility", messages.visualAccessibility())}
-      {optionsTrigger("data", messages.treemapData())}
+      />
+      {optionsTrigger(
+        "appearance",
+        messages.visualAppearance(),
+        <PaletteIcon />,
+      )}
+      {optionsTrigger(
+        "accessibility",
+        messages.visualAccessibility(),
+        <EyeIcon />,
+      )}
+      {optionsTrigger("data", messages.treemapData(), <DatabaseIcon />)}
       <Menu
         items={
           <>
@@ -722,6 +766,8 @@ export function MermaidJourneyRuntime({
       </Menu>
     </Group>
   );
+  const mapMarker = marker(null);
+  const mapPositioned = positioned("map");
   return (
     <div
       ref={rootRef}
@@ -747,7 +793,7 @@ export function MermaidJourneyRuntime({
         workareaLabel={messages.visualEditorLabel()}
         toolbar={props.embedded ? null : toolbar}
       >
-        <Stack>
+        <Stack gap="sm" p={props.embedded ? "xs" : "sm"}>
           {props.embedded && toolbar ? (
             <MermaidEmbeddedActions
               actions={toolbar}
@@ -872,33 +918,35 @@ export function MermaidJourneyRuntime({
               ) : null}
             </Alert>
           ) : null}
-          <Group>
-            <Popover
-              opened={overlay?.id === null}
-              onChange={(opened) => {
-                if (!opened) setOverlay(undefined);
-              }}
-              fitViewport
-              returnFocus
-              trapFocus
-            >
-              <PopoverTarget>
-                <Group>{marker(null)}</Group>
-              </PopoverTarget>
-              <PopoverContent>
-                <Scrollable.Viewport autosize maxHeight="floating">
-                  {overlay?.id === null ? (
-                    <JourneyCommentsPopover
-                      props={props}
-                      anchorId={null}
-                      onClose={() => setOverlay(undefined)}
-                    />
-                  ) : null}
-                </Scrollable.Viewport>
-              </PopoverContent>
-            </Popover>
-            {positioned("map")}
-          </Group>
+          {mapMarker || mapPositioned || overlay?.id === null ? (
+            <Group gap="xs">
+              <Popover
+                opened={overlay?.id === null}
+                onChange={(opened) => {
+                  if (!opened) setOverlay(undefined);
+                }}
+                fitViewport
+                returnFocus
+                trapFocus
+              >
+                <PopoverTarget>
+                  <Group>{mapMarker}</Group>
+                </PopoverTarget>
+                <PopoverContent>
+                  <Scrollable.Viewport autosize maxHeight="floating">
+                    {overlay?.id === null ? (
+                      <JourneyCommentsPopover
+                        props={props}
+                        anchorId={null}
+                        onClose={() => setOverlay(undefined)}
+                      />
+                    ) : null}
+                  </Scrollable.Viewport>
+                </PopoverContent>
+              </Popover>
+              {mapPositioned}
+            </Group>
+          ) : null}
           <JourneyMap
             scrollOwner={props.embedded ? "self" : "parent"}
             aria-label={messages.visualEditorLabel()}

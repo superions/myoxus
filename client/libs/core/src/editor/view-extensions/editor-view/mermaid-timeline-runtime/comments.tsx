@@ -81,8 +81,8 @@ export function TimelineComments({
       }}
     >
       <Scrollable.Viewport autosize maxHeight="floating">
-        <Stack>
-          <MyoxusText>
+        <Stack gap="sm" p="sm" w={340}>
+          <MyoxusText typographySlot="dense-label">
             {messages.visualComments()} · {timelineAnchorLabel(props, target)}
           </MyoxusText>
           {comments.map((comment) => (
@@ -132,15 +132,16 @@ export function TimelineComments({
                   }
                 }}
               />
-              <Group>
+              <Group justify="flex-end">
+                <Button variant="plain" onClick={onClose}>
+                  {messages.cancel()}
+                </Button>
                 <Button
+                  variant="primary"
                   disabled={!preview.changed || !draft.text.trim()}
                   onClick={() => apply(command)}
                 >
                   {messages.architectureApply()}
-                </Button>
-                <Button variant="plain" onClick={onClose}>
-                  {messages.cancel()}
                 </Button>
               </Group>
             </>

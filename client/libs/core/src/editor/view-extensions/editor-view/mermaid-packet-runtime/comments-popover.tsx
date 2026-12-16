@@ -57,7 +57,15 @@ export function PacketCommentsPopover({
     } else setNotice(result.diagnostic ?? messages.ganttDiagnosticConflict());
   };
   return (
-    <Stack data-myoxus-editor-keyboard-owner="packet-comments">
+    <Stack
+      data-myoxus-editor-keyboard-owner="packet-comments"
+      gap="sm"
+      p="sm"
+      w={320}
+    >
+      <MyoxusText typographySlot="dense-label">
+        {messages.visualComments()}
+      </MyoxusText>
       {notice ? <Alert>{notice}</Alert> : null}
       {comments.map((comment, index) => (
         <Group key={comment.id}>
@@ -109,6 +117,7 @@ export function PacketCommentsPopover({
           />
           {!draft.id && anchor.anchorKind !== "diagram" ? (
             <Select
+              comboboxProps={{ withinPortal: false }}
               label={messages.timelineMetadataForm()}
               data={["before", "inline", "after"].map((value) => ({
                 value,
@@ -123,31 +132,40 @@ export function PacketCommentsPopover({
               onChange={(value) => setPosition(value as typeof position)}
             />
           ) : null}
-          <Button
-            disabled={!draft.text.trim()}
-            onClick={() =>
-              apply(
-                draft.id
-                  ? {
-                      type: "comment-edit",
-                      commentKey: draft.id,
-                      text: draft.text,
-                    }
-                  : {
-                      type: "comment-add",
-                      anchor: { ...anchor, position },
-                      text: draft.text,
-                    },
-              )
-            }
-          >
-            {messages.architectureApply()}
-          </Button>
+          <Group justify="flex-end">
+            <Button variant="plain" onClick={onClose}>
+              {messages.cancel()}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!draft.text.trim()}
+              onClick={() =>
+                apply(
+                  draft.id
+                    ? {
+                        type: "comment-edit",
+                        commentKey: draft.id,
+                        text: draft.text,
+                      }
+                    : {
+                        type: "comment-add",
+                        anchor: { ...anchor, position },
+                        text: draft.text,
+                      },
+                )
+              }
+            >
+              {messages.architectureApply()}
+            </Button>
+          </Group>
         </>
-      ) : null}
-      <Button variant="plain" onClick={onClose}>
-        {messages.cancel()}
-      </Button>
+      ) : (
+        <Group justify="flex-end">
+          <Button variant="plain" onClick={onClose}>
+            {messages.cancel()}
+          </Button>
+        </Group>
+      )}
     </Stack>
   );
 }

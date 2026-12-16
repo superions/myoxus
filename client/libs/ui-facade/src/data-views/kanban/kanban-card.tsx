@@ -660,6 +660,8 @@ export function KanbanBoardCard({
             <Menu position="bottom-end" withinPortal>
               <Menu.Target>
                 <ActionIcon
+                  color="gray"
+                  size="sm"
                   variant="subtle"
                   aria-label={`${labels.actions}: ${card.label}`}
                   data-myoxus-kanban-interaction="actions"

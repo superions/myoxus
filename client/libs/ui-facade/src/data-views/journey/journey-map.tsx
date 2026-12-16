@@ -426,11 +426,17 @@ export function JourneyMap({
         </Box>
       ) : null}
       {sections.length === 0 ? (
-        <Stack align="flex-start" data-myoxus-ui-role="journey-empty">
+        <Stack
+          align="center"
+          gap="sm"
+          py="xl"
+          data-myoxus-ui-role="journey-empty"
+        >
           {empty}
           {canAddSection ? (
             <Button
-              variant="subtle"
+              variant="filled"
+              size="compact-sm"
               leftSection={<PlusIcon />}
               aria-label={labels.addSection}
               data-myoxus-journey-focus="add-section-empty"

@@ -53,7 +53,10 @@ export function KanbanCommentsPopover({
     } else setNotice(true);
   };
   return (
-    <Stack>
+    <Stack gap="sm" p="sm" w={320}>
+      <MyoxusText typographySlot="dense-label">
+        {messages.visualComments()}
+      </MyoxusText>
       {notice ? <Alert>{messages.ganttDiagnosticConflict()}</Alert> : null}
       {comments.map((comment) => (
         <Group key={comment.id}>
@@ -77,13 +80,19 @@ export function KanbanCommentsPopover({
         </Group>
       ))}
       {!readonly ? (
-        <>
-          <MyoxusTextInput
-            label={messages.visualComments()}
-            value={draft.text}
-            onChange={(text) => setDraft({ ...draft, text })}
-          />
+        <MyoxusTextInput
+          label={messages.visualComments()}
+          value={draft.text}
+          onChange={(text) => setDraft({ ...draft, text })}
+        />
+      ) : null}
+      <Group justify="flex-end">
+        <Button variant="plain" onClick={onClose}>
+          {messages.cancel()}
+        </Button>
+        {!readonly ? (
           <Button
+            variant="primary"
             disabled={!draft.text.trim()}
             onClick={() =>
               apply({
@@ -97,11 +106,8 @@ export function KanbanCommentsPopover({
           >
             {messages.architectureApply()}
           </Button>
-        </>
-      ) : null}
-      <Button variant="plain" onClick={onClose}>
-        {messages.cancel()}
-      </Button>
+        ) : null}
+      </Group>
     </Stack>
   );
 }

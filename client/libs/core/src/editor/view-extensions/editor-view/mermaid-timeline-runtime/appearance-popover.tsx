@@ -255,7 +255,10 @@ export function TimelineAppearancePopover({
       }}
     >
       <Scrollable.Viewport autosize maxHeight="floating">
-        <Stack>
+        <Stack gap="sm" p="sm" w={340}>
+          <MyoxusText typographySlot="dense-label">
+            {messages.visualAppearance()}
+          </MyoxusText>
           <Select
             label={messages.layoutLabel()}
             value={direction}
@@ -342,8 +345,12 @@ export function TimelineAppearancePopover({
             </Alert>
           ) : null}
           {!props.readonly ? (
-            <Group>
+            <Group justify="flex-end">
+              <Button variant="plain" onClick={onClose}>
+                {messages.cancel()}
+              </Button>
               <Button
+                variant="primary"
                 disabled={
                   !valid ||
                   !preview?.changed ||
@@ -367,9 +374,6 @@ export function TimelineAppearancePopover({
                 }}
               >
                 {messages.architectureApply()}
-              </Button>
-              <Button variant="plain" onClick={onClose}>
-                {messages.cancel()}
               </Button>
             </Group>
           ) : null}

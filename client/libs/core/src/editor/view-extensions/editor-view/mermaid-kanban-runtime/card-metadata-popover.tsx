@@ -105,7 +105,12 @@ export function KanbanCardMetadataPopover({
     else setNotice(true);
   };
   return (
-    <Stack data-myoxus-editor-keyboard-owner="kanban-metadata">
+    <Stack
+      data-myoxus-editor-keyboard-owner="kanban-metadata"
+      gap="sm"
+      p="sm"
+      w={320}
+    >
       <MyoxusText typographySlot="label-strong">
         {data
           ? messages.treemapData()
@@ -163,6 +168,7 @@ export function KanbanCardMetadataPopover({
         ) : field === "priority" ? (
           <Select
             key={field}
+            comboboxProps={{ withinPortal: false }}
             label={fieldLabel}
             data={[
               ...new Set([
@@ -229,6 +235,7 @@ export function KanbanCardMetadataPopover({
       ) : null}
       {card && !readonly ? (
         <Select
+          comboboxProps={{ withinPortal: false }}
           label={messages.kanbanColumn()}
           data={props.model.columns
             .filter((column) => column.writable)
@@ -243,12 +250,13 @@ export function KanbanCardMetadataPopover({
           {projected.label} {projected.icon}
         </MyoxusText>
       ) : null}
-      <Group>
+      <Group justify="flex-end">
         <Button variant="plain" onClick={onClose}>
           {messages.cancel()}
         </Button>
         {!readonly ? (
           <Button
+            variant="primary"
             disabled={!label.trim() || preview.reason === "invalid"}
             onClick={apply}
           >

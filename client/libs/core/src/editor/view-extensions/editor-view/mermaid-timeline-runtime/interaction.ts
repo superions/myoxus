@@ -8,6 +8,7 @@ import type {
 } from "@myoxus/ui-facade/data-views";
 import {
   mermaidMessages as messages,
+  TIMELINE_UNSECTIONED_ID,
   type MermaidTimelineReactHostProps,
   type TimelineSelection,
   type TimelineCommand,
@@ -240,14 +241,16 @@ export function useTimelineInteraction(props: MermaidTimelineReactHostProps) {
               ? props.model.events.find((e) => e.id === selection.id)?.periodId
               : undefined),
       );
+      const explicitSections = props.model.sections.filter((s) => !s.implicit);
+      const defaultPeriodTarget =
+        explicitSections.at(-1)?.id ?? TIMELINE_UNSECTIONED_ID;
       const target =
         targetId ??
         (kind === "period"
           ? selection?.kind === "section"
             ? selection.id
-            : period?.sectionId
-          : period?.id) ??
-        null;
+            : (period?.sectionId ?? defaultPeriodTarget)
+          : (period?.id ?? props.model.periods.at(-1)?.id ?? null));
       const length =
         kind === "period"
           ? props.model.periods.filter((p) => p.sectionId === target).length
@@ -265,13 +268,16 @@ export function useTimelineInteraction(props: MermaidTimelineReactHostProps) {
     },
     addSection: () => {
       if (props.readonly) return;
+      const explicitCount = props.model.sections.filter(
+        (s) => !s.implicit,
+      ).length;
       setMove(undefined);
       setNotice(undefined);
       setDraft({
         kind: "section-add",
         object: { kind: "section", id: "timeline-create-draft" },
         label: "",
-        order: null,
+        order: explicitCount,
         source,
       });
     },

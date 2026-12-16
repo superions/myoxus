@@ -3,14 +3,15 @@
 import {
   CalendarDaysIcon,
   CommentIcon,
+  LinkIcon,
   MoreHorizontalIcon,
   PaletteIcon,
   PlusIcon,
-  SettingsIcon,
 } from "@myoxus/icons/react";
 import {
   Alert,
   Button,
+  Divider,
   Group,
   IconButton,
   Modal,
@@ -23,7 +24,6 @@ import {
   Scrollable,
   Select,
   Stack,
-  Tooltip,
   useElementSize,
 } from "@myoxus/ui-facade";
 import { GanttView, type GanttMoveIntent } from "@myoxus/ui-facade/data-views";
@@ -348,20 +348,18 @@ export function MermaidGanttRuntime({
           >
             {messages.ganttAddSection()}
           </Button>
-          <Tooltip content={messages.ganttDependency()}>
-            <IconButton
-              aria-label={messages.ganttDependency()}
-              aria-pressed={connectMode}
-              onClick={() => {
-                setConnectMode(!connectMode);
-                setPopover(undefined);
-              }}
-              size="compact-sm"
-              variant={connectMode ? "primary" : "secondary"}
-            >
-              <SettingsIcon size={14} />
-            </IconButton>
-          </Tooltip>
+          <Divider orientation="vertical" />
+          <IconButton
+            aria-label={messages.ganttDependency()}
+            aria-pressed={connectMode}
+            icon={<LinkIcon />}
+            onClick={() => {
+              setConnectMode(!connectMode);
+              setPopover(undefined);
+            }}
+            tooltip={messages.ganttDependency()}
+            variant={connectMode ? "solid" : "plain"}
+          />
         </>
       ) : null}
       <Popover
@@ -373,16 +371,15 @@ export function MermaidGanttRuntime({
           <IconButton
             aria-label={messages.visualComments()}
             aria-pressed={popover === "comments"}
+            icon={<CommentIcon />}
             onClick={() => {
               const next = popover !== "comments";
               setPopover(next ? "comments" : undefined);
               setCommentsVisible(next);
             }}
-            size="compact-sm"
-            variant="secondary"
-          >
-            <CommentIcon size={14} />
-          </IconButton>
+            tooltip={messages.visualComments()}
+            variant={popover === "comments" ? "solid" : "plain"}
+          />
         </PopoverTarget>
         <PopoverContent>
           <Scrollable.Viewport autosize maxHeight="floating">
@@ -399,14 +396,13 @@ export function MermaidGanttRuntime({
           <IconButton
             aria-label={messages.visualAppearance()}
             aria-pressed={popover === "appearance"}
+            icon={<PaletteIcon />}
             onClick={() =>
               setPopover(popover === "appearance" ? undefined : "appearance")
             }
-            size="compact-sm"
-            variant="secondary"
-          >
-            <PaletteIcon size={14} />
-          </IconButton>
+            tooltip={messages.visualAppearance()}
+            variant={popover === "appearance" ? "solid" : "plain"}
+          />
         </PopoverTarget>
         <PopoverContent id={appearanceOptionsPortalId}>
           <Scrollable.Viewport autosize maxHeight="floating">
@@ -438,6 +434,7 @@ export function MermaidGanttRuntime({
               popover === "calendar" ||
               popover === "accessibility"
             }
+            icon={<MoreHorizontalIcon />}
             onClick={() =>
               setPopover(
                 popover === "more" ||
@@ -447,11 +444,8 @@ export function MermaidGanttRuntime({
                   : "more",
               )
             }
-            size="compact-sm"
-            variant="secondary"
-          >
-            <MoreHorizontalIcon size={14} />
-          </IconButton>
+            variant="plain"
+          />
         </PopoverTarget>
         <PopoverContent id={calendarOptionsPortalId}>
           {popover === "calendar" ? (
@@ -654,348 +648,361 @@ export function MermaidGanttRuntime({
         toolbar={toolbar}
         workareaLabel={messages.visualEditorLabel()}
       >
-        {notice ? <Alert role="status">{notice}</Alert> : null}
-        {props.model.ambiguous ? (
-          <Alert color="myoxusWarning" role="status">
-            {messages.ganttAmbiguousSource()}
-          </Alert>
-        ) : null}
-        {!props.displayOnly ? (
-          <Group gap="xs" justify="flex-end">
-            <MyoxusSegmentedControl
-              aria-label={messages.ganttTimeScale()}
-              layout="fluid"
-              data={[
-                { label: messages.ganttTimeScaleDay(), value: "day" },
-                { label: messages.ganttTimeScaleWeek(), value: "week" },
-                { label: messages.ganttTimeScaleMonth(), value: "month" },
-                { label: messages.ganttTimeScaleQuarter(), value: "quarter" },
-                { label: messages.ganttTimeScaleYear(), value: "year" },
-                { label: messages.ganttTimeScaleAuto(), value: "auto" },
-              ]}
-              value={zoom ?? "auto"}
-              onChange={(next) =>
-                setZoom(next === "auto" ? null : (next as typeof zoom))
+        <Stack gap="sm" p={props.embedded ? "xs" : "sm"}>
+          {notice ? <Alert role="status">{notice}</Alert> : null}
+          {props.model.ambiguous ? (
+            <Alert color="myoxusWarning" role="status">
+              {messages.ganttAmbiguousSource()}
+            </Alert>
+          ) : null}
+          {!props.displayOnly &&
+          (props.model.tasks.length > 0 || props.model.sections.length > 0) ? (
+            <Group gap="xs" justify="flex-end">
+              <MyoxusSegmentedControl
+                aria-label={messages.ganttTimeScale()}
+                data={[
+                  { label: messages.ganttTimeScaleDay(), value: "day" },
+                  { label: messages.ganttTimeScaleWeek(), value: "week" },
+                  { label: messages.ganttTimeScaleMonth(), value: "month" },
+                  { label: messages.ganttTimeScaleQuarter(), value: "quarter" },
+                  { label: messages.ganttTimeScaleYear(), value: "year" },
+                  { label: messages.ganttTimeScaleAuto(), value: "auto" },
+                ]}
+                value={zoom ?? "auto"}
+                onChange={(next) =>
+                  setZoom(next === "auto" ? null : (next as typeof zoom))
+                }
+              />
+            </Group>
+          ) : null}
+          <GanttView
+            axis={projection.axis}
+            dependencies={projection.dependencies}
+            diagnostics={props.model.diagnostics.map((diagnostic, index) => ({
+              id: `${diagnostic.code}-${diagnostic.range.line}-${index}`,
+              message: ganttDiagnosticText(diagnostic),
+              taskId: diagnostic.statementId,
+            }))}
+            empty={
+              <Stack align="center" gap="sm" py="xl">
+                <MyoxusText tone="secondary" typographySlot="body-small">
+                  {messages.ganttSchedule()}
+                </MyoxusText>
+                {!props.readonly ? (
+                  <Button
+                    prefix={<PlusIcon size={14} />}
+                    size="compact-sm"
+                    variant="primary"
+                    onClick={() => setAdding({ kind: "section" })}
+                  >
+                    {messages.ganttAddSection()}
+                  </Button>
+                ) : null}
+              </Stack>
+            }
+            excludedBands={projection.excludedBands}
+            labels={{
+              empty: messages.ganttAddSection(),
+              region: messages.visualEditorLabel(),
+              reorderSection: messages.visualMoveUp(),
+              reorderTask: messages.visualMoveUp(),
+            }}
+            commentAnchors={commentAnchors}
+            markers={projection.markers.map((marker) => ({
+              ...marker,
+              selected:
+                selection?.kind === "task" && selection.id === marker.id,
+            }))}
+            onCommitMove={commitMove}
+            onCreateDependency={(fromTaskId, toTaskId) => {
+              apply({ fromTaskId, toTaskId, type: "dependency.create" });
+              setPopover(undefined);
+            }}
+            onCreateTask={(sectionId, start, milestone) =>
+              setAdding({
+                kind: milestone ? "milestone" : "task",
+                sectionId,
+                start,
+              })
+            }
+            onDeleteDependency={(id) => {
+              const anchor = projection.dependencyById.get(id);
+              if (anchor) setDeletingDependency(anchor);
+            }}
+            onDeleteSelection={(taskId) =>
+              setDeleting({ id: taskId, kind: "task" })
+            }
+            onOpenComment={(anchor) => {
+              setPopover("comments");
+              if (anchor.objectId !== "diagram") {
+                const kind = props.model.tasks.some(
+                  (task) => task.recordId === anchor.objectId,
+                )
+                  ? "task"
+                  : "section";
+                const next: GanttSelection = { id: anchor.objectId, kind };
+                setSelection(next);
+                props.onSelectionChange(next);
               }
-            />
-          </Group>
-        ) : null}
-        {/* Empty owns exactly one `Add section`: the surface's own empty slot
-            shows no duplicate while the toolbar keeps the same action. */}
-        {props.model.tasks.length === 0 && props.model.sections.length === 0 ? (
-          <Stack align="center" gap="sm" py="xl">
-            <Button
-              disabled={props.readonly}
-              prefix={<PlusIcon size={14} />}
-              onClick={() => setAdding({ kind: "section" })}
-            >
-              {messages.ganttAddSection()}
-            </Button>
-          </Stack>
-        ) : null}
-        <GanttView
-          axis={projection.axis}
-          dependencies={projection.dependencies}
-          diagnostics={props.model.diagnostics.map((diagnostic, index) => ({
-            id: `${diagnostic.code}-${diagnostic.range.line}-${index}`,
-            message: ganttDiagnosticText(diagnostic),
-            taskId: diagnostic.statementId,
-          }))}
-          excludedBands={projection.excludedBands}
-          labels={{
-            empty: messages.ganttAddSection(),
-            region: messages.visualEditorLabel(),
-            reorderSection: messages.visualMoveUp(),
-            reorderTask: messages.visualMoveUp(),
-          }}
-          commentAnchors={commentAnchors}
-          markers={projection.markers.map((marker) => ({
-            ...marker,
-            selected: selection?.kind === "task" && selection.id === marker.id,
-          }))}
-          onCommitMove={commitMove}
-          onCreateDependency={(fromTaskId, toTaskId) => {
-            apply({ fromTaskId, toTaskId, type: "dependency.create" });
-            setPopover(undefined);
-          }}
-          onCreateTask={(sectionId, start, milestone) =>
-            setAdding({
-              kind: milestone ? "milestone" : "task",
-              sectionId,
-              start,
-            })
-          }
-          onDeleteDependency={(id) => {
-            const anchor = projection.dependencyById.get(id);
-            if (anchor) setDeletingDependency(anchor);
-          }}
-          onDeleteSelection={(taskId) =>
-            setDeleting({ id: taskId, kind: "task" })
-          }
-          onOpenComment={(anchor) => {
-            setPopover("comments");
-            if (anchor.objectId !== "diagram") {
-              const kind = props.model.tasks.some(
-                (task) => task.recordId === anchor.objectId,
-              )
-                ? "task"
-                : "section";
-              const next: GanttSelection = { id: anchor.objectId, kind };
+            }}
+            onOpenTask={(taskId) => {
+              setSelection({ id: taskId, kind: "task" });
+              props.onSelectionChange({ id: taskId, kind: "task" });
+              setPopover("schedule");
+            }}
+            onPreviewMove={(intent) => setPendingMove(intent ?? undefined)}
+            onSelectMarker={(markerId) => {
+              setDependencyId(null);
+              const next: GanttSelection = markerId
+                ? { id: markerId, kind: "task" }
+                : null;
               setSelection(next);
               props.onSelectionChange(next);
-            }
-          }}
-          onOpenTask={(taskId) => {
-            setSelection({ id: taskId, kind: "task" });
-            props.onSelectionChange({ id: taskId, kind: "task" });
-            setPopover("schedule");
-          }}
-          onPreviewMove={(intent) => setPendingMove(intent ?? undefined)}
-          onSelectMarker={(markerId) => {
-            setDependencyId(null);
-            const next: GanttSelection = markerId
-              ? { id: markerId, kind: "task" }
-              : null;
-            setSelection(next);
-            props.onSelectionChange(next);
-          }}
-          onOpenMarker={(markerId) => {
-            setSelection({ id: markerId, kind: "task" });
-            props.onSelectionChange({ id: markerId, kind: "task" });
-            setPopover("schedule");
-          }}
-          onRenameMarker={(markerId) => {
-            const task = props.model.tasks.find(
-              (candidate) => candidate.recordId === markerId,
-            );
-            if (task) setRenaming({ id: markerId, label: task.label });
-          }}
-          onDeleteMarker={(markerId) =>
-            setDeleting({ id: markerId, kind: "task" })
-          }
-          onCommitMarker={(intent) => {
-            const markerTask = props.model.tasks.find(
-              (candidate) => candidate.recordId === intent.markerId,
-            );
-            const bound =
-              markerTask?.scheduleKind === "after" ||
-              markerTask?.scheduleKind === "previous" ||
-              Boolean(markerTask?.untilIds.length);
-            if (bound) {
-              // A reference-bound marker must not move silently: its drag opens
-              // the anchored conversion popover with the full shifted interval.
-              const original = props.model.intervals[intent.markerId];
-              if (!original) return;
-              const delta = intent.value - original.start;
-              setPendingMove({
-                end: original.end + delta,
-                mode: "move",
-                start: intent.value,
-                taskId: intent.markerId,
-              });
-              setSelection({ id: intent.markerId, kind: "task" });
-              props.onSelectionChange({ id: intent.markerId, kind: "task" });
+            }}
+            onOpenMarker={(markerId) => {
+              setSelection({ id: markerId, kind: "task" });
+              props.onSelectionChange({ id: markerId, kind: "task" });
               setPopover("schedule");
-              return;
+            }}
+            onRenameMarker={(markerId) => {
+              const task = props.model.tasks.find(
+                (candidate) => candidate.recordId === markerId,
+              );
+              if (task) setRenaming({ id: markerId, label: task.label });
+            }}
+            onDeleteMarker={(markerId) =>
+              setDeleting({ id: markerId, kind: "task" })
             }
-            // A free marker keeps its own source form: a millisecond move only
-            // shifts its explicit start and leaves duration/end untouched.
-            const original = props.model.intervals[intent.markerId];
-            apply({
-              deltaMs: intent.value - (original?.start ?? intent.value),
-              taskId: intent.markerId,
-              type: "task.move",
-            });
-          }}
-          onReconnectDependency={(id, end, taskId) => {
-            const anchor = projection.dependencyById.get(id);
-            if (!anchor) return;
-            if (end === "target") {
-              // The grabbed end owns the reference: move the whole reference
-              // from the old owner to the newly clicked task.
+            onCommitMarker={(intent) => {
+              const markerTask = props.model.tasks.find(
+                (candidate) => candidate.recordId === intent.markerId,
+              );
+              const bound =
+                markerTask?.scheduleKind === "after" ||
+                markerTask?.scheduleKind === "previous" ||
+                Boolean(markerTask?.untilIds.length);
+              if (bound) {
+                // A reference-bound marker must not move silently: its drag opens
+                // the anchored conversion popover with the full shifted interval.
+                const original = props.model.intervals[intent.markerId];
+                if (!original) return;
+                const delta = intent.value - original.start;
+                setPendingMove({
+                  end: original.end + delta,
+                  mode: "move",
+                  start: intent.value,
+                  taskId: intent.markerId,
+                });
+                setSelection({ id: intent.markerId, kind: "task" });
+                props.onSelectionChange({ id: intent.markerId, kind: "task" });
+                setPopover("schedule");
+                return;
+              }
+              // A free marker keeps its own source form: a millisecond move only
+              // shifts its explicit start and leaves duration/end untouched.
+              const original = props.model.intervals[intent.markerId];
               apply({
-                endpoint: "target",
+                deltaMs: intent.value - (original?.start ?? intent.value),
+                taskId: intent.markerId,
+                type: "task.move",
+              });
+            }}
+            onReconnectDependency={(id, end, taskId) => {
+              const anchor = projection.dependencyById.get(id);
+              if (!anchor) return;
+              if (end === "target") {
+                // The grabbed end owns the reference: move the whole reference
+                // from the old owner to the newly clicked task.
+                apply({
+                  endpoint: "target",
+                  kind: anchor.kind,
+                  newOwnerRecordId: taskId,
+                  referenceId: anchor.referenceId,
+                  taskRecordId: anchor.taskRecordId,
+                  type: "dependency.reconnect",
+                });
+                return;
+              }
+              // Source endpoint: only the referenced task changes.
+              const newReferenceId = props.model.tasks.find(
+                (task) => task.recordId === taskId,
+              )?.id;
+              if (!newReferenceId) return;
+              apply({
+                endpoint: "source",
                 kind: anchor.kind,
-                newOwnerRecordId: taskId,
+                newReferenceId,
                 referenceId: anchor.referenceId,
                 taskRecordId: anchor.taskRecordId,
                 type: "dependency.reconnect",
               });
-              return;
+            }}
+            onRenameTask={(taskId) => {
+              const task = props.model.tasks.find(
+                (candidate) => candidate.recordId === taskId,
+              );
+              if (task) setRenaming({ id: taskId, label: task.label });
+            }}
+            onReorderSection={(sectionId, targetOrder) => {
+              const command: GanttCommand = {
+                sectionId,
+                targetOrder,
+                type: "section.reorder",
+              };
+              const preview = props.onPreviewCommand(command);
+              const planned = preview.rejectedModel ?? preview.model;
+              const affected = props.model.tasks
+                .filter((task) => {
+                  const before = props.model.intervals[task.recordId];
+                  const after = planned.intervals[task.recordId];
+                  return (
+                    before?.start !== after?.start || before?.end !== after?.end
+                  );
+                })
+                .map((task) => ({ label: task.label, taskId: task.recordId }));
+              if ((preview.changed || preview.rejectedModel) && affected.length)
+                setPendingReorder({ command, affected });
+              else apply(command);
+            }}
+            onReorderTask={(taskId, targetSectionId, targetOrder) => {
+              const current = projection.tasks.filter(
+                (task) => task.sectionId === targetSectionId,
+              );
+              if (
+                current.findIndex((task) => task.id === taskId) === targetOrder
+              )
+                return;
+              const sourceOrder = sourceTaskOrder(
+                props.model,
+                taskId,
+                targetSectionId,
+                targetOrder,
+              );
+              // Keyboard reorder shares the same impact plan as a pointer drag:
+              // implicit previous-starts move with it and are named explicitly.
+              const affected = ganttReorderImpact(
+                props.model,
+                taskId,
+                targetSectionId,
+                sourceOrder,
+              ).map((entry) => ({
+                label: entry.label,
+                taskId: entry.recordId,
+              }));
+              const command: GanttCommand = {
+                targetOrder: sourceOrder,
+                targetSectionId,
+                taskId,
+                type: "task.reorder",
+              };
+              if (affected.length) {
+                setPendingReorder({ affected, command });
+                return;
+              }
+              apply(command);
+            }}
+            onSelectDependency={(id) => {
+              setDependencyId(id);
+              setPopover("dependency");
+              setSelection(null);
+              props.onSelectionChange(null);
+            }}
+            onSelectSection={(sectionId) => {
+              setDependencyId(null);
+              const next: GanttSelection = { id: sectionId, kind: "section" };
+              setSelection(next);
+              props.onSelectionChange(next);
+            }}
+            onSelectTask={(taskId) => {
+              setDependencyId(null);
+              const next: GanttSelection = taskId
+                ? { id: taskId, kind: "task" }
+                : null;
+              setSelection(next);
+              props.onSelectionChange(next);
+            }}
+            connectMode={connectMode}
+            onConnectModeChange={setConnectMode}
+            popover={
+              renaming ? (
+                <RenameDraft
+                  key={renaming.id}
+                  renaming={renaming}
+                  onApply={applyResult}
+                  onPreview={props.onPreviewCommand}
+                  diagnosisMessage={diagnosisMessage}
+                  onClose={(returnFocus) => {
+                    setRenaming(undefined);
+                    if (returnFocus) returnActorFocus(renaming.id);
+                  }}
+                  onEscape={props.onConsumeEscape}
+                />
+              ) : popover === "schedule" && selection?.kind === "task" ? (
+                <GanttTaskPopover
+                  diagnosisMessage={diagnosisMessage}
+                  extraCommands={pendingMoveExtras}
+                  initialMove={pendingMove ?? null}
+                  open
+                  props={props}
+                  taskId={selection.id}
+                  onOpenChange={(opened, returnFocus) => {
+                    if (!opened) setPopover(undefined);
+                    setPendingMove(undefined);
+                    if (!opened && returnFocus) returnActorFocus(selection.id);
+                  }}
+                />
+              ) : popover === "dependency" &&
+                dependencyId &&
+                !deletingDependency &&
+                projection.dependencyById.has(dependencyId) ? (
+                <GanttDependencyPopover
+                  key={dependencyId}
+                  diagnosisMessage={diagnosisMessage}
+                  anchor={{
+                    ...projection.dependencyById.get(dependencyId)!,
+                    dependencyId,
+                  }}
+                  onClose={(returnFocus) => {
+                    // Closing a portal must not clear the selected edge before
+                    // the outside-clicked global action receives its click.
+                    setPopover(undefined);
+                    if (returnFocus)
+                      returnActorFocus(
+                        projection.dependencyById.get(dependencyId)
+                          ?.taskRecordId,
+                        dependencyId,
+                      );
+                  }}
+                  onDeleteRequest={(anchor) => {
+                    setDeletingDependency(anchor);
+                    setPopover(undefined);
+                  }}
+                  props={props}
+                />
+              ) : null
             }
-            // Source endpoint: only the referenced task changes.
-            const newReferenceId = props.model.tasks.find(
-              (task) => task.recordId === taskId,
-            )?.id;
-            if (!newReferenceId) return;
-            apply({
-              endpoint: "source",
-              kind: anchor.kind,
-              newReferenceId,
-              referenceId: anchor.referenceId,
-              taskRecordId: anchor.taskRecordId,
-              type: "dependency.reconnect",
-            });
-          }}
-          onRenameTask={(taskId) => {
-            const task = props.model.tasks.find(
-              (candidate) => candidate.recordId === taskId,
-            );
-            if (task) setRenaming({ id: taskId, label: task.label });
-          }}
-          onReorderSection={(sectionId, targetOrder) => {
-            const command: GanttCommand = {
-              sectionId,
-              targetOrder,
-              type: "section.reorder",
-            };
-            const preview = props.onPreviewCommand(command);
-            const planned = preview.rejectedModel ?? preview.model;
-            const affected = props.model.tasks
-              .filter((task) => {
-                const before = props.model.intervals[task.recordId];
-                const after = planned.intervals[task.recordId];
-                return (
-                  before?.start !== after?.start || before?.end !== after?.end
-                );
-              })
-              .map((task) => ({ label: task.label, taskId: task.recordId }));
-            if ((preview.changed || preview.rejectedModel) && affected.length)
-              setPendingReorder({ command, affected });
-            else apply(command);
-          }}
-          onReorderTask={(taskId, targetSectionId, targetOrder) => {
-            const current = projection.tasks.filter(
-              (task) => task.sectionId === targetSectionId,
-            );
-            if (current.findIndex((task) => task.id === taskId) === targetOrder)
-              return;
-            const sourceOrder = sourceTaskOrder(
-              props.model,
-              taskId,
-              targetSectionId,
-              targetOrder,
-            );
-            // Keyboard reorder shares the same impact plan as a pointer drag:
-            // implicit previous-starts move with it and are named explicitly.
-            const affected = ganttReorderImpact(
-              props.model,
-              taskId,
-              targetSectionId,
-              sourceOrder,
-            ).map((entry) => ({ label: entry.label, taskId: entry.recordId }));
-            const command: GanttCommand = {
-              targetOrder: sourceOrder,
-              targetSectionId,
-              taskId,
-              type: "task.reorder",
-            };
-            if (affected.length) {
-              setPendingReorder({ affected, command });
-              return;
+            popoverAnchorTaskId={
+              renaming?.id ??
+              (dependencyId
+                ? projection.dependencyById.get(dependencyId)?.taskRecordId
+                : selection?.kind === "task"
+                  ? selection.id
+                  : null) ??
+              null
             }
-            apply(command);
-          }}
-          onSelectDependency={(id) => {
-            setDependencyId(id);
-            setPopover("dependency");
-            setSelection(null);
-            props.onSelectionChange(null);
-          }}
-          onSelectSection={(sectionId) => {
-            setDependencyId(null);
-            const next: GanttSelection = { id: sectionId, kind: "section" };
-            setSelection(next);
-            props.onSelectionChange(next);
-          }}
-          onSelectTask={(taskId) => {
-            setDependencyId(null);
-            const next: GanttSelection = taskId
-              ? { id: taskId, kind: "task" }
-              : null;
-            setSelection(next);
-            props.onSelectionChange(next);
-          }}
-          connectMode={connectMode}
-          onConnectModeChange={setConnectMode}
-          popover={
-            renaming ? (
-              <RenameDraft
-                key={renaming.id}
-                renaming={renaming}
-                onApply={applyResult}
-                onPreview={props.onPreviewCommand}
-                diagnosisMessage={diagnosisMessage}
-                onClose={(returnFocus) => {
-                  setRenaming(undefined);
-                  if (returnFocus) returnActorFocus(renaming.id);
-                }}
-                onEscape={props.onConsumeEscape}
-              />
-            ) : popover === "schedule" && selection?.kind === "task" ? (
-              <GanttTaskPopover
-                diagnosisMessage={diagnosisMessage}
-                extraCommands={pendingMoveExtras}
-                initialMove={pendingMove ?? null}
-                open
-                props={props}
-                taskId={selection.id}
-                onOpenChange={(opened, returnFocus) => {
-                  if (!opened) setPopover(undefined);
-                  setPendingMove(undefined);
-                  if (!opened && returnFocus) returnActorFocus(selection.id);
-                }}
-              />
-            ) : popover === "dependency" &&
-              dependencyId &&
-              !deletingDependency &&
-              projection.dependencyById.has(dependencyId) ? (
-              <GanttDependencyPopover
-                key={dependencyId}
-                diagnosisMessage={diagnosisMessage}
-                anchor={{
-                  ...projection.dependencyById.get(dependencyId)!,
-                  dependencyId,
-                }}
-                onClose={(returnFocus) => {
-                  // Closing a portal must not clear the selected edge before
-                  // the outside-clicked global action receives its click.
-                  setPopover(undefined);
-                  if (returnFocus)
-                    returnActorFocus(
-                      projection.dependencyById.get(dependencyId)?.taskRecordId,
-                      dependencyId,
-                    );
-                }}
-                onDeleteRequest={(anchor) => {
-                  setDeletingDependency(anchor);
-                  setPopover(undefined);
-                }}
-                props={props}
-              />
-            ) : null
-          }
-          popoverAnchorTaskId={
-            renaming?.id ??
-            (dependencyId
-              ? projection.dependencyById.get(dependencyId)?.taskRecordId
-              : selection?.kind === "task"
-                ? selection.id
-                : null) ??
-            null
-          }
-          readonly={props.readonly || Boolean(props.displayOnly)}
-          sections={projection.sections.map((section) => ({
-            ...section,
-            selected:
-              selection?.kind === "section" && selection.id === section.id,
-          }))}
-          selectedDependencyId={dependencyId}
-          tasks={projection.tasks.map((task) => ({
-            ...task,
-            selected: selection?.kind === "task" && selection.id === task.id,
-          }))}
-        />
+            readonly={props.readonly || Boolean(props.displayOnly)}
+            sections={projection.sections.map((section) => ({
+              ...section,
+              selected:
+                selection?.kind === "section" && selection.id === section.id,
+            }))}
+            selectedDependencyId={dependencyId}
+            tasks={projection.tasks.map((task) => ({
+              ...task,
+              selected: selection?.kind === "task" && selection.id === task.id,
+            }))}
+          />
+        </Stack>
         <Modal
           onEscape={props.onConsumeEscape}
           onOpenChange={(opened) => !opened && setDeletingDependency(undefined)}
@@ -1250,13 +1257,23 @@ function AddDraft({
           label={messages.ganttSectionTitle()}
           value={label}
           onChange={changeLabel}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              confirm();
+            }
+          }}
         />
         {diagnostic ? <Alert color="myoxusError">{diagnostic}</Alert> : null}
         <Group justify="flex-end">
           <Button variant="plain" onClick={onClose}>
             {messages.cancel()}
           </Button>
-          <Button disabled={!preview?.changed} onClick={confirm}>
+          <Button
+            disabled={!preview?.changed}
+            variant="primary"
+            onClick={confirm}
+          >
             {messages.architectureApply()}
           </Button>
         </Group>
@@ -1270,6 +1287,12 @@ function AddDraft({
         label={messages.ganttTaskLabel()}
         value={label}
         onChange={changeLabel}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            confirm();
+          }
+        }}
       />
       <MyoxusTextInput
         description={model.calendar.dateFormat}
@@ -1278,6 +1301,12 @@ function AddDraft({
         onChange={(value) => {
           setStart(value);
           setError(undefined);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            confirm();
+          }
         }}
       />
       <Select
@@ -1298,7 +1327,11 @@ function AddDraft({
         <Button variant="plain" onClick={onClose}>
           {messages.cancel()}
         </Button>
-        <Button disabled={!preview?.changed} onClick={confirm}>
+        <Button
+          disabled={!preview?.changed}
+          variant="primary"
+          onClick={confirm}
+        >
           {messages.architectureApply()}
         </Button>
       </Group>

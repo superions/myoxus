@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { Button, Stack } from "@myoxus/ui-facade";
+import { Button, Group, MyoxusText, Stack } from "@myoxus/ui-facade";
 import {
   mermaidMessages as messages,
   type MermaidPacketReactHostProps,
@@ -14,7 +14,10 @@ export function PacketDataPopover({
   onClose: () => void;
 }) {
   return (
-    <Stack>
+    <Stack gap="sm" p="sm" w={360}>
+      <MyoxusText typographySlot="dense-label">
+        {messages.treemapData()}
+      </MyoxusText>
       <MermaidDataValue
         label={messages.treemapData()}
         value={props.model.fields.map((field) => ({
@@ -27,9 +30,11 @@ export function PacketDataPopover({
         readonly
         onChange={() => {}}
       />
-      <Button variant="plain" onClick={onClose}>
-        {messages.cancel()}
-      </Button>
+      <Group justify="flex-end">
+        <Button variant="plain" onClick={onClose}>
+          {messages.cancel()}
+        </Button>
+      </Group>
     </Stack>
   );
 }

@@ -7,6 +7,7 @@ import {
   IconButton,
   Badge,
   Button,
+  Divider,
   Group,
   MyoxusText,
   Menu,
@@ -31,7 +32,14 @@ import {
   type MermaidKanbanNode,
 } from "@virgultum/block-mermaid";
 import { isTouchPadPinchEvent } from "@virgultum/core/utils";
-import { CommentIcon, MoreHorizontalIcon } from "@myoxus/icons";
+import {
+  CommentIcon,
+  DatabaseIcon,
+  LinkIcon,
+  MoreHorizontalIcon,
+  PaletteIcon,
+  PlusIcon,
+} from "@myoxus/icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { renderSafeMarkdownLabel } from "../mermaid-markdown-label";
 import { MermaidEmbeddedActions } from "../mermaid-embedded-actions";
@@ -372,15 +380,18 @@ export function MermaidKanbanRuntime({
   const columns = projectKanbanBoard(props.model, readonly, draft).map(
     (column) => {
       const node = props.model.columns.find((node) => node.id === column.id);
+      const columnMarker = node ? marker(node.id, true) : null;
+      const columnPositioned = node ? positioned(node.id) : null;
       return {
         ...column,
         width: Number(config.sectionWidth) || 200,
-        actions: node ? (
-          <Group wrap="nowrap">
-            {marker(node.id, true)}
-            {positioned(node.id)}
-          </Group>
-        ) : undefined,
+        actions:
+          columnMarker || columnPositioned ? (
+            <Group gap={4} wrap="nowrap">
+              {columnMarker}
+              {columnPositioned}
+            </Group>
+          ) : undefined,
         frame: node ? (content: ReactNode) => frame(node, content) : undefined,
         cards: column.cards.map((card) => {
           const node = props.model.cards.find((node) => node.id === card.id);
@@ -392,12 +403,18 @@ export function MermaidKanbanRuntime({
             String(config.ticketBaseUrl ?? ""),
             ticket,
           );
+          const hasBadges = Boolean(
+            node.icon ||
+            node.metadata.assigned ||
+            node.metadata.priority ||
+            ticket,
+          );
           return {
             ...card,
             precedingContent: positioned(node.id),
             frame: (content: ReactNode) => frame(node, content),
-            content: (
-              <Group>
+            content: hasBadges ? (
+              <Group gap={4}>
                 {node.icon ? <Badge>{node.icon}</Badge> : null}
                 {node.metadata.assigned ? (
                   <Badge>{String(node.metadata.assigned)}</Badge>
@@ -424,7 +441,7 @@ export function MermaidKanbanRuntime({
                   </MyoxusText>
                 ) : null}
               </Group>
-            ),
+            ) : undefined,
             actions: marker(node.id),
           };
         }),
@@ -434,6 +451,7 @@ export function MermaidKanbanRuntime({
   const optionsTrigger = (
     kind: "appearance" | "tickets" | "data",
     label: string,
+    icon: ReactNode,
   ) => (
     <Popover
       key={kind}
@@ -446,8 +464,12 @@ export function MermaidKanbanRuntime({
       trapFocus
     >
       <PopoverTarget>
-        <Button
-          variant="plain"
+        <IconButton
+          aria-label={label}
+          aria-pressed={options === kind}
+          icon={icon}
+          tooltip={label}
+          variant={options === kind ? "solid" : "plain"}
           onClick={() => {
             if (kind === "data" && (selection?.cardId || selection?.columnId)) {
               open((selection.cardId ?? selection.columnId)!, "data");
@@ -456,9 +478,7 @@ export function MermaidKanbanRuntime({
             setOptions(options === kind ? undefined : kind);
             setOverlay(undefined);
           }}
-        >
-          {label}
-        </Button>
+        />
       </PopoverTarget>
       <PopoverContent data-myoxus-editor-keyboard-owner="kanban-options">
         <Scrollable.Viewport autosize maxHeight="floating">
@@ -474,22 +494,35 @@ export function MermaidKanbanRuntime({
     </Popover>
   );
   const toolbar = props.displayOnly ? null : (
-    <Group>
+    <Group gap="xs" wrap="wrap">
       {!readonly && !props.model.ambiguous ? (
-        <Button onClick={() => add("column")}>
-          {messages.kanbanAddColumn()}
-        </Button>
+        <>
+          <Button
+            prefix={<PlusIcon size={14} />}
+            size="compact-sm"
+            variant="primary"
+            onClick={() => add("column")}
+          >
+            {messages.kanbanAddColumn()}
+          </Button>
+          <Divider orientation="vertical" />
+        </>
       ) : null}
-      <Button
-        variant="plain"
+      <IconButton
+        aria-label={messages.visualComments()}
         aria-pressed={commentsVisible}
+        icon={<CommentIcon />}
+        tooltip={messages.visualComments()}
+        variant={commentsVisible ? "solid" : "plain"}
         onClick={() => setCommentsVisible(!commentsVisible)}
-      >
-        {messages.visualComments()}
-      </Button>
-      {optionsTrigger("appearance", messages.visualAppearance())}
-      {optionsTrigger("tickets", messages.kanbanTickets())}
-      {optionsTrigger("data", messages.treemapData())}
+      />
+      {optionsTrigger(
+        "appearance",
+        messages.visualAppearance(),
+        <PaletteIcon />,
+      )}
+      {optionsTrigger("tickets", messages.kanbanTickets(), <LinkIcon />)}
+      {optionsTrigger("data", messages.treemapData(), <DatabaseIcon />)}
       <Menu
         items={
           <>
@@ -525,6 +558,8 @@ export function MermaidKanbanRuntime({
       </Menu>
     </Group>
   );
+  const boardMarker = marker(null);
+  const boardPositioned = positioned("board");
   return (
     <div
       ref={rootRef}
@@ -547,7 +582,7 @@ export function MermaidKanbanRuntime({
         workareaLabel={messages.visualEditorLabel()}
         toolbar={props.embedded ? null : toolbar}
       >
-        <Stack>
+        <Stack gap="sm" p={props.embedded ? "xs" : "sm"}>
           {props.embedded && toolbar ? (
             <MermaidEmbeddedActions
               actions={toolbar}
@@ -578,33 +613,35 @@ export function MermaidKanbanRuntime({
               ) : null}
             </Alert>
           ) : null}
-          <Group>
-            <Popover
-              opened={overlay?.id === null}
-              onChange={(opened) => {
-                if (!opened) setOverlay(undefined);
-              }}
-              fitViewport
-              returnFocus
-              trapFocus
-            >
-              <PopoverTarget>
-                <Group>{marker(null)}</Group>
-              </PopoverTarget>
-              <PopoverContent>
-                <Scrollable.Viewport autosize maxHeight="floating">
-                  {overlay?.id === null ? (
-                    <KanbanCommentsPopover
-                      props={props}
-                      anchorId={null}
-                      onClose={() => setOverlay(undefined)}
-                    />
-                  ) : null}
-                </Scrollable.Viewport>
-              </PopoverContent>
-            </Popover>
-            {positioned("board")}
-          </Group>
+          {boardMarker || boardPositioned || overlay?.id === null ? (
+            <Group gap="xs">
+              <Popover
+                opened={overlay?.id === null}
+                onChange={(opened) => {
+                  if (!opened) setOverlay(undefined);
+                }}
+                fitViewport
+                returnFocus
+                trapFocus
+              >
+                <PopoverTarget>
+                  <Group>{boardMarker}</Group>
+                </PopoverTarget>
+                <PopoverContent>
+                  <Scrollable.Viewport autosize maxHeight="floating">
+                    {overlay?.id === null ? (
+                      <KanbanCommentsPopover
+                        props={props}
+                        anchorId={null}
+                        onClose={() => setOverlay(undefined)}
+                      />
+                    ) : null}
+                  </Scrollable.Viewport>
+                </PopoverContent>
+              </Popover>
+              {boardPositioned}
+            </Group>
+          ) : null}
           <KanbanBoard
             scrollOwner={props.embedded ? "self" : "parent"}
             aria-label={messages.visualEditorLabel()}

@@ -4,6 +4,7 @@ import {
   Alert,
   Button,
   Group,
+  MyoxusText,
   NumberInput,
   Checkbox,
   Stack,
@@ -61,7 +62,15 @@ export function PacketAppearancePopover({
       props.model.diagnostics.some((issue) => issue.code !== "config"),
     );
   return (
-    <Stack data-myoxus-editor-keyboard-owner="packet-appearance">
+    <Stack
+      data-myoxus-editor-keyboard-owner="packet-appearance"
+      gap="sm"
+      p="sm"
+      w={320}
+    >
+      <MyoxusText typographySlot="dense-label">
+        {messages.visualAppearance()}
+      </MyoxusText>
       {PACKET_CONFIG_FIELDS.map((field) =>
         field === "showBits" || field === "useMaxWidth" ? (
           <Checkbox
@@ -95,12 +104,13 @@ export function PacketAppearancePopover({
       {notice || preview.diagnostic ? (
         <Alert>{notice ?? preview.diagnostic}</Alert>
       ) : null}
-      <Group>
+      <Group justify="flex-end">
         <Button variant="plain" onClick={onClose}>
           {messages.cancel()}
         </Button>
         {!readonly ? (
           <Button
+            variant="primary"
             disabled={preview.status === "rejected"}
             onClick={() => {
               const result = props.onCommand(command, basis);

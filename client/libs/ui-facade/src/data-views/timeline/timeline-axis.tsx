@@ -19,7 +19,7 @@ export function TimelineAxis({
 }) {
   return (
     <Box className="timeline-period-axis">
-      <Group wrap="nowrap">
+      <Group gap={4} wrap="nowrap">
         <TimelineObjectLabel
           object={{ kind: "period", id: period.id }}
           label={period.label}
@@ -34,6 +34,8 @@ export function TimelineAxis({
             {!props.readonly && props.labels ? (
               <Tooltip label={props.labels.addEvent}>
                 <ActionIcon
+                  color="gray"
+                  size="sm"
                   variant="subtle"
                   aria-label={props.labels.addEvent}
                   onClick={() => props.onCreate?.("event", period.id)}

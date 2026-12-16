@@ -7,31 +7,43 @@ export const mermaidKanbanEmbeddedActions: readonly MermaidFamilyToolbarAction[]
     {
       commandId: "kanban.column.add",
       id: "kanban.add-column",
-      label: messages.kanbanAddColumn(),
+      get label() {
+        return messages.kanbanAddColumn();
+      },
     },
     {
       commandId: "kanban.comments",
       id: "kanban.comments",
-      label: messages.visualComments(),
+      get label() {
+        return messages.visualComments();
+      },
     },
     {
       commandId: "kanban.appearance",
       id: "kanban.appearance",
-      label: messages.visualAppearance(),
+      get label() {
+        return messages.visualAppearance();
+      },
     },
     {
       commandId: "kanban.tickets",
       id: "kanban.tickets",
-      label: messages.kanbanTickets(),
+      get label() {
+        return messages.kanbanTickets();
+      },
     },
     {
       commandId: "kanban.data",
       id: "kanban.data",
-      label: messages.treemapData(),
+      get label() {
+        return messages.treemapData();
+      },
     },
     {
       commandId: "kanban.more",
       id: "kanban.more",
-      label: messages.visualMoreActions(),
+      get label() {
+        return messages.visualMoreActions();
+      },
     },
   ];

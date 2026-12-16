@@ -67,7 +67,16 @@ export function JourneyConfigPopover({
           ]
         : [];
   return (
-    <Stack>
+    <Stack gap="sm" p="sm" w={kind === "data" ? 420 : 340}>
+      <MyoxusText typographySlot="dense-label">
+        {kind === "actors"
+          ? messages.journeyActors()
+          : kind === "appearance"
+            ? messages.visualAppearance()
+            : kind === "accessibility"
+              ? messages.visualAccessibility()
+              : messages.treemapData()}
+      </MyoxusText>
       {notice ? <Alert>{messages.ganttDiagnosticConflict()}</Alert> : null}
       {kind === "actors" ? (
         <JourneyActorsPopover
@@ -118,6 +127,7 @@ export function JourneyConfigPopover({
               }
             />
             <Select
+              comboboxProps={{ withinPortal: false }}
               label={messages.timelineConfigProperty("textPlacement")}
               value={String(values.textPlacement ?? "tspan")}
               disabled={readonly}
@@ -191,7 +201,7 @@ export function JourneyConfigPopover({
           />
         </>
       ) : null}
-      <Group>
+      <Group justify="flex-end">
         <Button variant="plain" onClick={onClose}>
           {messages.cancel()}
         </Button>
@@ -200,6 +210,7 @@ export function JourneyConfigPopover({
           kind === "accessibility" ||
           kind === "data") ? (
           <Button
+            variant="primary"
             onClick={() => {
               const result = props.onCommand(commands, basis);
               if (result.changed || result.reason === "no-change") onClose();

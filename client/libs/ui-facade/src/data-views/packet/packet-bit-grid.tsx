@@ -56,10 +56,15 @@ export function PacketBitGrid(props: PacketBitGridProps) {
       aria-label={props["aria-label"]}
       aria-description={props["aria-description"]}
       data-myoxus-ui-role="packet-bit-editor"
+      gap="xs"
       role="region"
     >
       {props.error}
-      <Text>{props.labels.totalWidth(props.totalWidth)}</Text>
+      {props.rows.length > 0 ? (
+        <Text size="xs" c="dimmed" fw={500}>
+          {props.labels.totalWidth(props.totalWidth)}
+        </Text>
+      ) : null}
       <PacketMarkers>{props.markers}</PacketMarkers>
       <PrimaryScrollArea
         data-myoxus-ui-role="packet-bit-scroll"
@@ -107,9 +112,9 @@ export function PacketBitGrid(props: PacketBitGridProps) {
         </Box>
       </PrimaryScrollArea>
       {selected || geometry.intent ? (
-        <Stack role="status">
+        <Stack gap={2} role="status">
           {selected ? (
-            <Text>
+            <Text size="xs" c="dimmed">
               {props.labels.field(
                 selected.label,
                 selected.fieldStartBit,
@@ -119,7 +124,7 @@ export function PacketBitGrid(props: PacketBitGridProps) {
             </Text>
           ) : null}
           {geometry.intent ? (
-            <Text>
+            <Text size="xs" fw={500}>
               {geometry.intent.kind === "boundary"
                 ? props.labels.boundary(
                     geometry.intent.bit,

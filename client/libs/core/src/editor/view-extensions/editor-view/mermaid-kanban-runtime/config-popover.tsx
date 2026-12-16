@@ -44,7 +44,14 @@ export function KanbanConfigPopover({
   const tickets = String(draft.ticketBaseUrl ?? "");
   const unsafe = tickets && !kanbanTicketHref(tickets, "TICKET");
   return (
-    <Stack>
+    <Stack gap="sm" p="sm" w={320}>
+      <MyoxusText typographySlot="dense-label">
+        {kind === "appearance"
+          ? messages.visualAppearance()
+          : kind === "tickets"
+            ? messages.kanbanTickets()
+            : messages.treemapData()}
+      </MyoxusText>
       {notice ? <Alert>{messages.ganttDiagnosticConflict()}</Alert> : null}
       {kind === "appearance" ? (
         readonly ? (
@@ -96,12 +103,13 @@ export function KanbanConfigPopover({
         </>
       ) : null}
       {unsafe ? <Alert>{messages.kanbanUnsafeTicket()}</Alert> : null}
-      <Group>
+      <Group justify="flex-end">
         <Button variant="plain" onClick={onClose}>
           {messages.cancel()}
         </Button>
         {!readonly ? (
           <Button
+            variant="primary"
             disabled={Boolean(unsafe)}
             onClick={() => {
               const result = props.onCommand(commands, basis);

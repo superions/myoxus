@@ -220,7 +220,7 @@ export function GanttCalendarPopover({
       ) : null}
       <Group justify="flex-end">
         <Button
-          variant="ghost"
+          variant="plain"
           onClick={() => {
             draft.cancel();
             setCustom("");
@@ -238,7 +238,7 @@ export function GanttCalendarPopover({
             invalidDate(customInclude) ||
             Boolean(custom.trim() || customInclude.trim())
           }
-          variant="secondary"
+          variant="primary"
           onClick={() => {
             if (preview?.changed && props.onCommand(draft.commands).changed)
               onClose();

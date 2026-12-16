@@ -66,7 +66,10 @@ export function JourneyCommentsPopover({
     } else setNotice(true);
   };
   return (
-    <Stack>
+    <Stack gap="sm" p="sm" w={320}>
+      <MyoxusText typographySlot="dense-label">
+        {messages.visualComments()}
+      </MyoxusText>
       {notice && !initialForm ? (
         <Alert>{messages.ganttDiagnosticConflict()}</Alert>
       ) : null}
@@ -93,13 +96,19 @@ export function JourneyCommentsPopover({
       ))}
       {readonly && draft.text ? <MyoxusText>{draft.text}</MyoxusText> : null}
       {!readonly ? (
-        <>
-          <MyoxusTextInput
-            label={messages.visualComments()}
-            value={draft.text}
-            onChange={(text) => setDraft({ ...draft, text })}
-          />
+        <MyoxusTextInput
+          label={messages.visualComments()}
+          value={draft.text}
+          onChange={(text) => setDraft({ ...draft, text })}
+        />
+      ) : null}
+      <Group justify="flex-end">
+        <Button variant="plain" onClick={onClose}>
+          {messages.cancel()}
+        </Button>
+        {!readonly ? (
           <Button
+            variant="primary"
             disabled={!draft.text.trim()}
             onClick={() =>
               apply({
@@ -113,11 +122,8 @@ export function JourneyCommentsPopover({
           >
             {messages.architectureApply()}
           </Button>
-        </>
-      ) : null}
-      <Button variant="plain" onClick={onClose}>
-        {messages.cancel()}
-      </Button>
+        ) : null}
+      </Group>
     </Stack>
   );
 }
