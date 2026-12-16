@@ -4,15 +4,27 @@ import { prepareBpmnPreviewSvg } from "@myoxus/bpmn-editor/preview";
 import { BRANDING_STYLE_ID } from "@myoxus/theme";
 import type { MountReactPortal } from "@myoxus/core/editor/portal";
 import {
+  ChevronDownIcon,
+  DownloadIcon,
+  EditIcon,
+  OpenInNewIcon,
+  WorkflowIcon,
+} from "@myoxus/icons/react";
+import {
+  Badge,
+  Box,
   Button,
   Card,
+  Divider,
   Group,
   Menu,
   MenuItem,
   MyoxusTextInput,
+  Notice,
   Stack,
-  Text,
+  ThemeIcon,
   notify,
+  MediaPreviewFrame,
   MediaPreviewImage,
   useResolvedDomTheme,
 } from "@myoxus/ui-facade";
@@ -266,9 +278,34 @@ export function BpmnBlockPresentation(
       setPending(false);
     }
   };
+  const syncStatus =
+    props.sourceState === "ready" && !previewError && currentImage
+      ? !sync
+        ? { label: t.Loading(), tone: "neutral" as const }
+        : sync.updating
+          ? { label: t["common.saving"](), tone: "info" as const }
+          : !sync.synced || confirmedRevision !== props.sourceRevision
+            ? {
+                label: t["com.myoxus.editor.bpmn.pending-sync"](),
+                tone: "warning" as const,
+              }
+            : {
+                label: t["com.myoxus.database.view.saved"](),
+                tone: "success" as const,
+              }
+      : null;
+  const fallbackNoticeTone =
+    props.sourceState === "conflict" ||
+    props.sourceState === "error" ||
+    previewError
+      ? ("error" as const)
+      : image
+        ? ("warning" as const)
+        : ("info" as const);
   return (
-    <Card withBorder={false}>
+    <Card withBorder padding="sm" data-myoxus-ui-role="bpmn-block-card">
       <Stack
+        gap="sm"
         onKeyDown={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}
         onDoubleClick={(event) => {
@@ -280,85 +317,116 @@ export function BpmnBlockPresentation(
           }
         }}
       >
-        <MyoxusTextInput
-          label={t["com.myoxus.editor.bpmn.default-title"]()}
-          placeholder={t["com.myoxus.editor.bpmn.default-title"]()}
-          value={props.titleValue}
-          disabled={props.readonly}
-          onChange={props.onTitleChange}
-        />
-        <Group>
-          <Button
-            disabled={pending}
-            onClick={() => {
-              void run(props.onOpen);
-            }}
-          >
-            {props.readonly
-              ? t["com.myoxus.editor.edgeless-embed-synced-doc-header.open"]()
-              : t.Edit()}
-          </Button>
-          {props.downloads.length === 1 ? (
-            <Button
-              variant="secondary"
-              onClick={() => {
-                void run(props.downloads[0].download);
-              }}
-            >
-              {t["com.myoxus.attachment.download"]()}
-            </Button>
-          ) : props.downloads.length > 1 ? (
-            <Menu
-              items={
-                <>
-                  {props.downloads.map((source, index) => (
-                    <MenuItem
-                      key={source.revision}
-                      onSelect={() => {
-                        void run(source.download);
-                      }}
-                    >
-                      {t["com.myoxus.common.version-number"]({
-                        number: new Intl.NumberFormat(t.language).format(
-                          index + 1,
-                        ),
-                      })}
-                    </MenuItem>
-                  ))}
-                </>
-              }
-            >
-              <Button variant="secondary">
+        <Group justify="space-between" align="center" gap="xs" wrap="nowrap">
+          <Group gap="xs" align="center" wrap="nowrap" flex={1} miw={0}>
+            <ThemeIcon variant="light" size="sm" radius="sm">
+              <WorkflowIcon />
+            </ThemeIcon>
+            <Box flex={1} miw={0}>
+              <MyoxusTextInput
+                aria-label={t["com.myoxus.editor.bpmn.default-title"]()}
+                placeholder={t["com.myoxus.editor.bpmn.default-title"]()}
+                value={props.titleValue}
+                disabled={props.readonly}
+                onChange={props.onTitleChange}
+                noBorder
+                block
+              />
+            </Box>
+          </Group>
+          <Group gap="xs" align="center" wrap="nowrap">
+            {syncStatus && (
+              <Badge
+                role="status"
+                aria-live="polite"
+                surface="default"
+                tone={syncStatus.tone}
+              >
+                {syncStatus.label}
+              </Badge>
+            )}
+            {props.downloads.length === 1 ? (
+              <Button
+                variant="secondary"
+                prefix={<DownloadIcon />}
+                onClick={() => {
+                  void run(props.downloads[0].download);
+                }}
+              >
                 {t["com.myoxus.attachment.download"]()}
               </Button>
-            </Menu>
-          ) : null}
-          {(props.sourceState !== "ready" ||
-            previewError ||
-            (!!image && !currentImage)) && (
+            ) : props.downloads.length > 1 ? (
+              <Menu
+                items={
+                  <>
+                    {props.downloads.map((source, index) => (
+                      <MenuItem
+                        key={source.revision}
+                        onSelect={() => {
+                          void run(source.download);
+                        }}
+                      >
+                        {t["com.myoxus.common.version-number"]({
+                          number: new Intl.NumberFormat(t.language).format(
+                            index + 1,
+                          ),
+                        })}
+                      </MenuItem>
+                    ))}
+                  </>
+                }
+              >
+                <Button
+                  variant="secondary"
+                  prefix={<DownloadIcon />}
+                  suffix={<ChevronDownIcon />}
+                >
+                  {t["com.myoxus.attachment.download"]()}
+                </Button>
+              </Menu>
+            ) : null}
+            {(props.sourceState !== "ready" ||
+              previewError ||
+              (!!image && !currentImage)) && (
+              <Button
+                variant="secondary"
+                disabled={pending}
+                onClick={() => {
+                  void run(async () => {
+                    await props.onRetry();
+                    setFontEpoch((value) => value + 1);
+                  });
+                }}
+              >
+                {t.Retry()}
+              </Button>
+            )}
             <Button
-              variant="secondary"
+              variant="primary"
+              prefix={props.readonly ? <OpenInNewIcon /> : <EditIcon />}
               disabled={pending}
               onClick={() => {
-                void run(async () => {
-                  await props.onRetry();
-                  setFontEpoch((value) => value + 1);
-                });
+                void run(props.onOpen);
               }}
             >
-              {t.Retry()}
+              {props.readonly
+                ? t["com.myoxus.editor.edgeless-embed-synced-doc-header.open"]()
+                : t.Edit()}
             </Button>
-          )}
+          </Group>
         </Group>
+        <Divider />
         {image && (
-          <MediaPreviewImage
-            src={image.url}
-            alt={props.title}
-            onError={() => setImageError(true)}
-          />
+          <MediaPreviewFrame aspectRatio="16 / 9" fit="contain">
+            <MediaPreviewImage
+              src={image.url}
+              alt={props.title}
+              onError={() => setImageError(true)}
+            />
+          </MediaPreviewFrame>
         )}
         {(props.sourceState !== "ready" || previewError || !currentImage) && (
-          <Text role="status">
+          <Notice role="status" tone={fallbackNoticeTone}>
             {props.sourceState === "conflict"
               ? t["com.myoxus.editor.bpmn.source-conflict"]()
               : props.sourceState === "error"
@@ -370,18 +438,7 @@ export function BpmnBlockPresentation(
                     : imageLoading
                       ? t.Loading()
                       : t["com.myoxus.common.preview-unavailable"]()}
-          </Text>
-        )}
-        {props.sourceState === "ready" && !previewError && currentImage && (
-          <Text role="status" aria-live="polite">
-            {!sync
-              ? t.Loading()
-              : sync.updating
-                ? t["common.saving"]()
-                : !sync.synced || confirmedRevision !== props.sourceRevision
-                  ? t["com.myoxus.editor.bpmn.pending-sync"]()
-                  : t["com.myoxus.database.view.saved"]()}
-          </Text>
+          </Notice>
         )}
       </Stack>
     </Card>

@@ -307,6 +307,7 @@ export function BlockStudioToolbar({
             </MyoxusText>
             <Group gap="xs" wrap="nowrap">
               <Menu
+                noPortal
                 contentOptions={{ align: "start" }}
                 items={state.connectableItems.map((item) => (
                   <MenuItem
@@ -334,6 +335,7 @@ export function BlockStudioToolbar({
               </Menu>
               <ArrowRightBigIcon />
               <Menu
+                noPortal
                 contentOptions={{ align: "start" }}
                 items={state.connectableItems.map((item) => (
                   <MenuItem
@@ -359,6 +361,7 @@ export function BlockStudioToolbar({
               </Menu>
             </Group>
             <Menu
+              noPortal
               contentOptions={{ align: "start" }}
               items={BLOCK_CONNECTION_TOKENS.map((opt) => (
                 <MenuItem

@@ -221,13 +221,15 @@ export class RequirementStudioController extends DiagramStudioBaseController<Req
     },
     selectKind?: "node" | "edge",
     preferredObjectName?: string,
+    relayout = false,
   ): boolean {
     if (result.status === "rejected" || !result.changed) return false;
     const currentVisual = this.readVisualModel(owner);
     const nextVisual = requirementModelToGfxVisualModel(result.model);
-    const reconciled = currentVisual
-      ? reconcileRequirementProjection(nextVisual, currentVisual)
-      : nextVisual;
+    const reconciled =
+      !relayout && currentVisual
+        ? reconcileRequirementProjection(nextVisual, currentVisual)
+        : nextVisual;
     const applied = this.applySourceMutation(owner, result.source, {
       visualModel: reconciled,
     });
@@ -291,7 +293,7 @@ export class RequirementStudioController extends DiagramStudioBaseController<Req
       kind,
       sourceForm: "right",
     });
-    return this.commitResult(owner, result, "edge");
+    return this.commitResult(owner, result, "edge", undefined, true);
   }
 
   setDirection(direction: RequirementDirection): boolean {
@@ -300,7 +302,25 @@ export class RequirementStudioController extends DiagramStudioBaseController<Req
     const model = this.readDomainModel(owner);
     if (!model) return false;
     const result = editRequirementDirection(model, direction);
-    return this.commitResult(owner, result);
+    return this.commitResult(owner, result, undefined, undefined, true);
+  }
+
+  applyAutoLayout(): boolean {
+    const owner = this.findOwner();
+    if (!owner) return false;
+    const model = this.readDomainModel(owner);
+    if (
+      !model ||
+      (model.requirements.length === 0 && model.elements.length === 0)
+    ) {
+      return false;
+    }
+    const applied = this.applyModel(
+      owner,
+      requirementModelToGfxVisualModel(model),
+    );
+    if (applied) this.fitDiagram();
+    return applied;
   }
 
   renameSelectedObject(nextName: string): boolean {

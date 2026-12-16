@@ -329,6 +329,7 @@ export function SequenceStudioToolbar({
             </MyoxusText>
             <Group gap="xs" wrap="nowrap">
               <Menu
+                noPortal
                 contentOptions={{ align: "start" }}
                 items={state.participants.map((p) => (
                   <MenuItem
@@ -354,6 +355,7 @@ export function SequenceStudioToolbar({
               </Menu>
               <ArrowRightBigIcon />
               <Menu
+                noPortal
                 contentOptions={{ align: "start" }}
                 items={state.participants.map((p) => (
                   <MenuItem
@@ -379,6 +381,7 @@ export function SequenceStudioToolbar({
               </Menu>
             </Group>
             <Menu
+              noPortal
               contentOptions={{ align: "start" }}
               items={SEQUENCE_ARROW_OPTIONS.map((opt) => (
                 <MenuItem

@@ -2479,14 +2479,14 @@ it("authors ad-hoc controls and morphs the mounted subprocess without losing com
   }
 });
 const taskVariants = [
-  ["task", "BPMN Task", "1"],
-  ["userTask", "BPMN User Task", "2"],
-  ["businessRuleTask", "BPMN Business Rule Task", "3"],
-  ["serviceTask", "BPMN Service Task", "4"],
-  ["scriptTask", "BPMN Script Task", "5"],
-  ["manualTask", "BPMN Manual Task", "7"],
-  ["sendTask", "BPMN Send Task", "8"],
-  ["receiveTask", "BPMN Receive Task", "9"],
+  ["task", "Task", "1"],
+  ["userTask", "User task", "2"],
+  ["businessRuleTask", "Business rule task", "3"],
+  ["serviceTask", "Service task", "4"],
+  ["scriptTask", "Script task", "5"],
+  ["manualTask", "Manual task", "7"],
+  ["sendTask", "Send task", "8"],
+  ["receiveTask", "Receive task", "9"],
 ] as const;
 it.each(taskVariants)(
   "creates and morphs %s through the mounted public editor without losing type, fields or geometry",
@@ -3838,36 +3838,36 @@ it("flushes the actual mounted command before debounce, preserves history on ACK
         button.getAttribute("aria-label"),
       ),
     ).toEqual([
-      "BPMN Start Event",
+      "Start event",
       "Intermediate catch event",
       "Intermediate throw event",
-      "BPMN End Event",
-      "BPMN Task",
-      "BPMN User Task",
-      "BPMN Manual Task",
-      "BPMN Service Task",
-      "BPMN Business Rule Task",
-      "BPMN Script Task",
-      "BPMN Send Task",
-      "BPMN Receive Task",
-      "BPMN Exclusive Gateway (XOR)",
-      "BPMN Parallel Gateway (AND)",
-      "BPMN Inclusive Gateway (OR)",
-      "BPMN Event-Based Gateway",
-      "BPMN Complex Gateway",
-      "BPMN Call Activity",
-      "BPMN Sub-Process",
+      "End event",
+      "Task",
+      "User task",
+      "Manual task",
+      "Service task",
+      "Business rule task",
+      "Script task",
+      "Send task",
+      "Receive task",
+      "Exclusive gateway (XOR)",
+      "Parallel gateway (AND)",
+      "Inclusive gateway (OR)",
+      "Event-based gateway",
+      "Complex gateway",
+      "Call activity",
+      "Subprocess",
       "Ad-hoc subprocess",
       "Transaction",
       "Event subprocess",
-      "BPMN Lane",
-      "BPMN Data Object",
+      "Lane",
+      "Data object",
       "Data object reference",
       "Data input",
       "Data output",
-      "BPMN Data Store",
-      "BPMN Group",
-      "BPMN Annotation",
+      "Data store",
+      "Group",
+      "Text annotation",
     ]);
     expect(state?.dirty).toBe(false);
     // Definitions are a real palette command, not a detached inspector-only
@@ -3900,7 +3900,7 @@ it("flushes the actual mounted command before debounce, preserves history on ACK
         .click(),
     );
     expect(state?.dirty).toBe(false);
-    await act(async () => button("BPMN Task").click());
+    await act(async () => button("Task").click());
     await completePalettePlacement(container);
     expect(state?.dirty).toBe(true);
     expect(emissions).toHaveLength(0);
@@ -4032,7 +4032,7 @@ it("flushes the actual mounted command before debounce, preserves history on ACK
     expect(state?.pendingFields).toBe(false);
     readOnly = false;
     await act(async () => render());
-    await act(async () => button("BPMN Task").click());
+    await act(async () => button("Task").click());
     await completePalettePlacement(container);
     let before!: string;
     let candidate!: BpmnSnapshot;
@@ -4109,7 +4109,7 @@ it("flushes the actual mounted command before debounce, preserves history on ACK
     expect(ref.current!.flush().xml).toBe(replacement.xml);
     readOnly = false;
     await act(async () => render());
-    await act(async () => button("BPMN Task").click());
+    await act(async () => button("Task").click());
     await completePalettePlacement(container);
     const recoverable = ref.current!.flush();
     source = recoverable;
@@ -4167,9 +4167,8 @@ it("flushes the actual mounted command before debounce, preserves history on ACK
       await rejectedSourceExport;
     });
     expect(
-      container.querySelector<HTMLButtonElement>(
-        'button[aria-label="BPMN Task"]',
-      )!.disabled,
+      container.querySelector<HTMLButtonElement>('button[aria-label="Task"]')!
+        .disabled,
     ).toBe(true);
     expect(() => ref.current!.flush()).toThrow("BPMN_NOT_READY");
     const previousEmissions = emissions.length;
@@ -4179,9 +4178,8 @@ it("flushes the actual mounted command before debounce, preserves history on ACK
     source = { ...recoverable, revision: "recovered-remote" };
     await act(async () => render());
     expect(
-      container.querySelector<HTMLButtonElement>(
-        'button[aria-label="BPMN Task"]',
-      )!.disabled,
+      container.querySelector<HTMLButtonElement>('button[aria-label="Task"]')!
+        .disabled,
     ).toBe(false);
     expect(ref.current!.flush().xml).toBe(recoverable.xml);
   } finally {

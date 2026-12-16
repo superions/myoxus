@@ -13331,6 +13331,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.bpmn.styles"](): string;
   /** Supported interfaces */
   ["com.myoxus.editor.bpmn.supported-interfaces"](): string;
+  /** Approval workflow */
+  ["com.myoxus.editor.bpmn.template.approval"](): string;
+  /** Service request with escalation */
+  ["com.myoxus.editor.bpmn.template.escalation"](): string;
+  /** Cross-functional lane workflow */
+  ["com.myoxus.editor.bpmn.template.lanes"](): string;
+  /** Replace the current diagram with the “{{name}}” template? You can undo this change. */
+  ["com.myoxus.editor.bpmn.template.replace-confirm"](options: { readonly ["name"]: string; }): string;
   /** Test condition before iteration */
   ["com.myoxus.editor.bpmn.test-before"](): string;
   /** Text format */
@@ -16483,55 +16491,55 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.resource.download-failed"](): string;
   /** Upload failed */
   ["com.myoxus.editor.resource.upload-failed"](): string;
-  /** BPMN Annotation */
+  /** Text annotation */
   ["com.myoxus.editor.shape.bpmn.annotation"](): string;
-  /** BPMN Business Rule Task */
+  /** Business rule task */
   ["com.myoxus.editor.shape.bpmn.business-rule-task"](): string;
-  /** BPMN Call Activity */
+  /** Call activity */
   ["com.myoxus.editor.shape.bpmn.call-activity"](): string;
-  /** BPMN Complex Gateway */
+  /** Complex gateway */
   ["com.myoxus.editor.shape.bpmn.complex-gateway"](): string;
-  /** BPMN Data Object */
+  /** Data object */
   ["com.myoxus.editor.shape.bpmn.data-object"](): string;
-  /** BPMN Data Store */
+  /** Data store */
   ["com.myoxus.editor.shape.bpmn.data-store"](): string;
-  /** BPMN End Event */
+  /** End event */
   ["com.myoxus.editor.shape.bpmn.end-event"](): string;
-  /** BPMN Error Event */
+  /** Error event */
   ["com.myoxus.editor.shape.bpmn.error-event"](): string;
-  /** BPMN Event-Based Gateway */
+  /** Event-based gateway */
   ["com.myoxus.editor.shape.bpmn.event-based-gateway"](): string;
-  /** BPMN Exclusive Gateway (XOR) */
+  /** Exclusive gateway (XOR) */
   ["com.myoxus.editor.shape.bpmn.exclusive-gateway-xor"](): string;
-  /** BPMN Group */
+  /** Group */
   ["com.myoxus.editor.shape.bpmn.group"](): string;
-  /** BPMN Inclusive Gateway (OR) */
+  /** Inclusive gateway (OR) */
   ["com.myoxus.editor.shape.bpmn.inclusive-gateway-or"](): string;
-  /** BPMN Lane */
+  /** Lane */
   ["com.myoxus.editor.shape.bpmn.lane"](): string;
-  /** BPMN Manual Task */
+  /** Manual task */
   ["com.myoxus.editor.shape.bpmn.manual-task"](): string;
-  /** BPMN Parallel Gateway (AND) */
+  /** Parallel gateway (AND) */
   ["com.myoxus.editor.shape.bpmn.parallel-gateway-and"](): string;
-  /** BPMN Receive Task */
+  /** Receive task */
   ["com.myoxus.editor.shape.bpmn.receive-task"](): string;
-  /** BPMN Script Task */
+  /** Script task */
   ["com.myoxus.editor.shape.bpmn.script-task"](): string;
-  /** BPMN Send Task */
+  /** Send task */
   ["com.myoxus.editor.shape.bpmn.send-task"](): string;
-  /** BPMN Service Task */
+  /** Service task */
   ["com.myoxus.editor.shape.bpmn.service-task"](): string;
-  /** BPMN Start Event */
+  /** Start event */
   ["com.myoxus.editor.shape.bpmn.start-event"](): string;
-  /** BPMN Sub-Process */
+  /** Subprocess */
   ["com.myoxus.editor.shape.bpmn.sub-process"](): string;
-  /** BPMN Task */
+  /** Task */
   ["com.myoxus.editor.shape.bpmn.task"](): string;
-  /** BPMN Terminate Event */
+  /** Terminate event */
   ["com.myoxus.editor.shape.bpmn.terminate-event"](): string;
-  /** BPMN Timer Event */
+  /** Timer event */
   ["com.myoxus.editor.shape.bpmn.timer-event"](): string;
-  /** BPMN User Task */
+  /** User task */
   ["com.myoxus.editor.shape.bpmn.user-task"](): string;
   /** Rounded rectangle */
   ["com.myoxus.editor.shape.rounded-rectangle"](): string;

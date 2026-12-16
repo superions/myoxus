@@ -1441,16 +1441,26 @@ export function TextAnnotationNodeSvg(
         transform={`translate(${x},${y})`}
       />
       {showPlaceholder && (
-        <text
-          x={"20%"}
-          y={"62.5%"}
-          style={{
-            fontSize: "5em",
-            fontWeight: "bold",
-          }}
-        >
-          Text
-        </text>
+        <g aria-hidden="true">
+          <line
+            x1={x + width * 0.22}
+            y1={y + height * 0.36}
+            x2={x + width * 0.86}
+            y2={y + height * 0.36}
+            stroke={DEFAULT_NODE_STROKE_COLOR}
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+          />
+          <line
+            x1={x + width * 0.22}
+            y1={y + height * 0.64}
+            x2={x + width * 0.68}
+            y2={y + height * 0.64}
+            stroke={DEFAULT_NODE_STROKE_COLOR}
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+          />
+        </g>
       )}
     </>
   );

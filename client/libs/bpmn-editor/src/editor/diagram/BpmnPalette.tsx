@@ -20,6 +20,7 @@
 // Modified by Myoxus; see provenance.json for retained source and patches.
 
 import {
+  Box,
   Button,
   EmptyState,
   Popover,
@@ -27,15 +28,14 @@ import {
   PopoverContent,
   Modal,
   Scrollable,
+  SearchInput,
   Stack,
   Group,
   Accordion,
   AccordionItem,
   AccordionControl,
   AccordionPanel,
-  MyoxusTextInput,
   Text,
-  Card,
 } from "@myoxus/ui-facade";
 import * as React from "react";
 import { useI18n } from "@myoxus/i18n";
@@ -98,6 +98,18 @@ export function BpmnPalette({ pulse: _pulse }: { pulse: boolean }) {
   ]);
   const bpmnEditorStoreApi = useBpmnEditorStoreApi();
   const denied = useBpmnEditorStore((s) => s.settings.isReadOnly);
+  const placementElement = useBpmnEditorStore(
+    (s) => s.xyFlowReactKieDiagram.placementElement,
+  );
+  const placementEventSubProcess = useBpmnEditorStore((s) => {
+    const projected = s.xyFlowReactKieDiagram.newNodeProjection?.data
+      ?.bpmnElement as
+      { __$$element?: string; "@_triggeredByEvent"?: boolean } | undefined;
+    return (
+      projected?.__$$element === "subProcess" &&
+      Boolean(projected["@_triggeredByEvent"])
+    );
+  });
   const flowStore = RF.useReactFlowStoreApi();
   const interactive = RF.useOptionsStore((s) => s.nodesDraggable);
   const readOnly = denied || !interactive;
@@ -439,11 +451,27 @@ export function BpmnPalette({ pulse: _pulse }: { pulse: boolean }) {
   const renderEntry = (item: (typeof palette)[number]) => {
     const { type, element, label, Icon } = item;
     const eventMode = "eventMode" in item && item.eventMode;
+    const isArmed =
+      placementElement === element &&
+      (element !== "subProcess" ||
+        placementEventSubProcess === Boolean(eventMode));
     return (
       <Button
         key={eventMode ? "eventSubProcess" : element}
         aria-label={label}
-        size="large"
+        aria-pressed={isArmed || undefined}
+        variant={isArmed ? "secondary" : "plain"}
+        block
+        justifyContent="flex-start"
+        style={{
+          paddingInline: 8,
+          ...(isArmed
+            ? {
+                borderColor: "var(--mantine-primary-color-filled)",
+                borderWidth: "1.5px",
+              }
+            : undefined),
+        }}
         disabled={readOnly}
         draggable={!readOnly}
         onDragStart={(event) =>
@@ -461,7 +489,11 @@ export function BpmnPalette({ pulse: _pulse }: { pulse: boolean }) {
           )
         }
         onDragEnd={onDragEnd}
-        onClick={() =>
+        onClick={() => {
+          if (isArmed) {
+            onDragEnd();
+            return;
+          }
           beginNodeProjection(
             undefined,
             type,
@@ -473,177 +505,209 @@ export function BpmnPalette({ pulse: _pulse }: { pulse: boolean }) {
                   "@_triggeredByEvent": true,
                 }
               : undefined,
-          )
-        }
+          );
+        }}
       >
-        <Group wrap="nowrap">
-          <PaletteNotationContext.Provider value={true}>
-            <Icon />
-          </PaletteNotationContext.Provider>
-          {label}
+        <Group gap="xs" wrap="nowrap" style={{ minWidth: 0, width: "100%" }}>
+          <Box
+            w={22}
+            h={22}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            <PaletteNotationContext.Provider value={true}>
+              <Icon />
+            </PaletteNotationContext.Provider>
+          </Box>
+          <Text
+            component="span"
+            size="sm"
+            fw={isArmed ? 600 : undefined}
+            truncate="end"
+            title={label}
+            style={{ minWidth: 0 }}
+          >
+            {label}
+          </Text>
         </Group>
       </Button>
     );
   };
   return (
-    // Bound the floating panel to both canvas edges so Mantine owns overflow;
-    // top-only anchoring otherwise clips commands below the canvas viewport.
-    <RF.Panel position="top-left" style={{ bottom: 0 }}>
+    <Box
+      w={276}
+      miw={276}
+      maw={276}
+      h="100%"
+      bg="var(--mantine-color-body)"
+      style={{
+        borderRight: "1px solid var(--mantine-color-default-border)",
+        flexShrink: 0,
+      }}
+    >
       <Scrollable.Viewport
         data-bpmn-palette
+        style={{ height: "100%" }}
         scrollbars="y"
         offsetScrollbars="y"
         tabIndex={-1}
         aria-label={t["com.myoxus.actions"]()}
       >
         {/* Keep native focus outlines inside the scroll viewport's clip edge. */}
-        <Card withBorder={false}>
-          <Stack>
-            <MyoxusTextInput
-              label={t["com.myoxus.editor.bpmn.search-elements"]()}
-              value={query}
-              onChange={setQuery}
-            />
-            {query && (
-              <Button onClick={() => setQuery("")}>
-                {t["com.myoxus.editor.field.clear"]()}
-              </Button>
-            )}
-            {entries.length === 0 && (
-              <Text>{t["com.myoxus.cmdk.no-results"]()}</Text>
-            )}
-            <Accordion
-              multiple
-              value={
-                query.trim() ? groups.map((group) => group.id) : openGroups
-              }
-              onChange={(value) => setOpenGroups(value as string[])}
-            >
-              {groups.map((group) => {
-                const items = entries.filter(
-                  (item) => groupFor(item) === group.id,
-                );
-                const primaryCount = query.trim()
-                  ? items.length
-                  : group.id === "tasks"
-                    ? 4
-                    : group.id === "gateways"
-                      ? 3
-                      : items.length;
-                return (
-                  <AccordionItem key={group.id} value={group.id}>
-                    <AccordionControl>{group.label}</AccordionControl>
-                    <AccordionPanel keepMounted>
-                      <Stack>
-                        {items.slice(0, primaryCount).map(renderEntry)}
-                        {items.length > primaryCount && (
-                          <Accordion>
-                            <AccordionItem value="more">
-                              <AccordionControl>
-                                {t["com.myoxus.editor.toolbar.more"]()}
-                              </AccordionControl>
-                              <AccordionPanel keepMounted>
-                                <Stack>
-                                  {items.slice(primaryCount).map(renderEntry)}
-                                </Stack>
-                              </AccordionPanel>
-                            </AccordionItem>
-                          </Accordion>
-                        )}
-                      </Stack>
-                    </AccordionPanel>
-                  </AccordionItem>
-                );
-              })}
-              <AccordionItem value="process-data">
-                <AccordionControl>
-                  {t["com.myoxus.editor.bpmn.process-data"]()}
-                </AccordionControl>
-                <AccordionPanel keepMounted>
-                  <Stack>
-                    {panels
-                      // Definitions management is not a graphical palette capability. Its
-                      // focused fields preserve the rest of each standard declaration.
-                      .filter(
-                        (panel) =>
-                          panel.value ===
-                            BpmnDiagramLhsPanel.PROPERTIES_MANAGEMENT ||
-                          bpmnConstructState(panel.construct) === "editable",
-                      )
-                      .map(({ value, label, Icon, content }) =>
-                        value === BpmnDiagramLhsPanel.PROPERTIES_MANAGEMENT ||
-                        value === BpmnDiagramLhsPanel.VARIABLES ? (
-                          // Definition/property tables are forms, not anchored canvas menus.
-                          // A native modal owns their scroll/focus outside canvas transforms.
-                          <React.Fragment key={value}>
-                            <Button
-                              prefix={<Icon />}
-                              aria-label={label}
-                              aria-expanded={openLhsPanel === value}
-                              onClick={() =>
-                                bpmnEditorStoreApi.setState((state) => {
-                                  state.diagram.openLhsPanel = value;
-                                })
-                              }
-                            >
-                              {label}
-                            </Button>
-                            <Modal
-                              open={openLhsPanel === value}
-                              title={label}
-                              onOpenChange={(open) =>
-                                bpmnEditorStoreApi.setState((state) => {
-                                  state.diagram.openLhsPanel = open
-                                    ? value
-                                    : BpmnDiagramLhsPanel.NONE;
-                                })
-                              }
-                            >
-                              {content}
-                            </Modal>
-                          </React.Fragment>
-                        ) : (
-                          <Popover
-                            key={value}
+        <Stack gap="xs" p="xs">
+          <SearchInput
+            aria-label={t["com.myoxus.editor.bpmn.search-elements"]()}
+            placeholder={t["com.myoxus.editor.bpmn.search-elements"]()}
+            value={query}
+            onChange={setQuery}
+            block
+          />
+          {entries.length === 0 && (
+            <Text size="sm" c="dimmed" px="xs">
+              {t["com.myoxus.cmdk.no-results"]()}
+            </Text>
+          )}
+          <Accordion
+            multiple
+            value={query.trim() ? groups.map((group) => group.id) : openGroups}
+            onChange={(value) => setOpenGroups(value as string[])}
+          >
+            {groups.map((group) => {
+              const items = entries.filter(
+                (item) => groupFor(item) === group.id,
+              );
+              if (query.trim() && items.length === 0) return null;
+              const primaryCount = query.trim()
+                ? items.length
+                : group.id === "tasks"
+                  ? 4
+                  : group.id === "gateways"
+                    ? 3
+                    : items.length;
+              return (
+                <AccordionItem key={group.id} value={group.id}>
+                  <AccordionControl>{group.label}</AccordionControl>
+                  <AccordionPanel keepMounted flushHorizontal>
+                    <Stack gap={2}>
+                      {items.slice(0, primaryCount).map(renderEntry)}
+                      {items.length > primaryCount && (
+                        <Accordion>
+                          <AccordionItem value="more">
+                            <AccordionControl>
+                              {t["com.myoxus.editor.toolbar.more"]()}
+                            </AccordionControl>
+                            <AccordionPanel keepMounted flushHorizontal>
+                              <Stack gap={2}>
+                                {items.slice(primaryCount).map(renderEntry)}
+                              </Stack>
+                            </AccordionPanel>
+                          </AccordionItem>
+                        </Accordion>
+                      )}
+                    </Stack>
+                  </AccordionPanel>
+                </AccordionItem>
+              );
+            })}
+            <AccordionItem value="process-data">
+              <AccordionControl>
+                {t["com.myoxus.editor.bpmn.process-data"]()}
+              </AccordionControl>
+              <AccordionPanel keepMounted flushHorizontal>
+                <Stack gap="xs">
+                  {panels
+                    // Definitions management is not a graphical palette capability. Its
+                    // focused fields preserve the rest of each standard declaration.
+                    .filter(
+                      (panel) =>
+                        panel.value ===
+                          BpmnDiagramLhsPanel.PROPERTIES_MANAGEMENT ||
+                        bpmnConstructState(panel.construct) === "editable",
+                    )
+                    .map(({ value, label, Icon, content }) =>
+                      value === BpmnDiagramLhsPanel.PROPERTIES_MANAGEMENT ||
+                      value === BpmnDiagramLhsPanel.VARIABLES ? (
+                        // Definition/property tables are forms, not anchored canvas menus.
+                        // A native modal owns their scroll/focus outside canvas transforms.
+                        <React.Fragment key={value}>
+                          <Button
+                            variant="secondary"
+                            block
+                            justifyContent="flex-start"
+                            prefix={<Icon />}
+                            aria-label={label}
+                            aria-expanded={openLhsPanel === value}
+                            onClick={() =>
+                              bpmnEditorStoreApi.setState((state) => {
+                                state.diagram.openLhsPanel = value;
+                              })
+                            }
+                          >
+                            {label}
+                          </Button>
+                          <Modal
                             open={openLhsPanel === value}
-                            position="right"
+                            title={label}
+                            width="48rem"
                             onOpenChange={(open) =>
-                              bpmnEditorStoreApi.setState((s) => {
-                                s.diagram.openLhsPanel = open
+                              bpmnEditorStoreApi.setState((state) => {
+                                state.diagram.openLhsPanel = open
                                   ? value
                                   : BpmnDiagramLhsPanel.NONE;
                               })
                             }
                           >
-                            <PopoverTarget>
-                              <Button
-                                prefix={<Icon />}
-                                aria-label={label}
-                                aria-expanded={openLhsPanel === value}
-                                onClick={() =>
-                                  bpmnEditorStoreApi.setState((s) => {
-                                    s.diagram.openLhsPanel =
-                                      s.diagram.openLhsPanel === value
-                                        ? BpmnDiagramLhsPanel.NONE
-                                        : value;
-                                  })
-                                }
-                              >
-                                {label}
-                              </Button>
-                            </PopoverTarget>
-                            <PopoverContent>{content}</PopoverContent>
-                          </Popover>
-                        ),
-                      )}
-                  </Stack>
-                </AccordionPanel>
-              </AccordionItem>
-            </Accordion>
-          </Stack>
-        </Card>
+                            {content}
+                          </Modal>
+                        </React.Fragment>
+                      ) : (
+                        <Popover
+                          key={value}
+                          open={openLhsPanel === value}
+                          position="right"
+                          onOpenChange={(open) =>
+                            bpmnEditorStoreApi.setState((s) => {
+                              s.diagram.openLhsPanel = open
+                                ? value
+                                : BpmnDiagramLhsPanel.NONE;
+                            })
+                          }
+                        >
+                          <PopoverTarget>
+                            <Button
+                              variant="secondary"
+                              block
+                              justifyContent="flex-start"
+                              prefix={<Icon />}
+                              aria-label={label}
+                              aria-expanded={openLhsPanel === value}
+                              onClick={() =>
+                                bpmnEditorStoreApi.setState((s) => {
+                                  s.diagram.openLhsPanel =
+                                    s.diagram.openLhsPanel === value
+                                      ? BpmnDiagramLhsPanel.NONE
+                                      : value;
+                                })
+                              }
+                            >
+                              {label}
+                            </Button>
+                          </PopoverTarget>
+                          <PopoverContent>{content}</PopoverContent>
+                        </Popover>
+                      ),
+                    )}
+                </Stack>
+              </AccordionPanel>
+            </AccordionItem>
+          </Accordion>
+        </Stack>
       </Scrollable.Viewport>
-    </RF.Panel>
+    </Box>
   );
 }
 function VariablesEmptyState({

@@ -387,6 +387,7 @@ export function ErStudioToolbar({
             </MyoxusText>
             <Group gap="xs" wrap="nowrap">
               <Menu
+                noPortal
                 contentOptions={{ align: "start" }}
                 items={state.entities.map((e) => (
                   <MenuItem
@@ -410,6 +411,7 @@ export function ErStudioToolbar({
               </Menu>
               <ArrowRightBigIcon />
               <Menu
+                noPortal
                 contentOptions={{ align: "start" }}
                 items={state.entities.map((e) => (
                   <MenuItem
@@ -433,6 +435,7 @@ export function ErStudioToolbar({
               </Menu>
             </Group>
             <Menu
+              noPortal
               contentOptions={{ align: "start" }}
               items={ER_RELATION_PRESETS.map((preset) => (
                 <MenuItem

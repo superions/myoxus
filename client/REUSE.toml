@@ -4621,6 +4621,7 @@ path = [
   "libs/core/src/editor/virgultum/workbook/results.tsx",
   "libs/core/src/editor/virgultum/workbook/structure.tsx",
   "libs/core/src/editor/virgultum/workbook/tools.tsx",
+  "libs/core/src/modules/bpmn-editor/templates.ts",
   "libs/core/src/modules/collection-rules/impls/filters/doc-kind.ts",
   "libs/core/src/modules/document-metadata/review-planning.tsx",
   "libs/core/src/modules/file-export/conversion-diagnostics.tsx",

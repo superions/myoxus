@@ -20,7 +20,9 @@
 // Modified by Myoxus; see provenance.json for retained source and patches.
 
 import {
+  Box,
   Button,
+  Divider,
   Group,
   IconButton,
   Scrollable,
@@ -69,85 +71,105 @@ export function PropertiesPanel() {
     (s) => s.computed(s).getDiagramData().selectedEdgesById,
   );
   return (
-    <Scrollable.Viewport
-      data-testid={"kie-tools--bpmn-editor--properties-panel-container"}
-      onKeyDown={(e) => {
-        // In macOS, we can not stopPropagation here because, otherwise, shortcuts are not handled
-        // See https://github.com/apache/incubator-kie-issues/issues/1164
-        if (!e.metaKey) {
-          // Prevent ReactFlow KeyboardShortcuts from triggering when editing stuff on Properties Panel
-          e.stopPropagation();
-        }
+    <Box
+      h="100%"
+      bg="var(--mantine-color-body)"
+      style={{
+        borderLeft: "1px solid var(--mantine-color-default-border)",
       }}
     >
-      <Stack>
-        <Group>
-          <Text>{i18n.bpmnTopRightPanels.propertiesPanel}</Text>
-          <IconButton
-            ref={closeButton}
-            tooltip={i18n.propertiesPanel.close}
-            onClick={() => {
-              propertiesPanelFocusRef.current = "invoker";
-              store.setState((state) => {
-                state.propertiesPanel.isOpen = false;
-              });
-            }}
-          >
-            <CloseIcon />
-          </IconButton>
-        </Group>
-        {selectedEdgesById.size <= 0 && selectedNodesById.size <= 0 && (
-          <GlobalProperties />
-        )}
-        {selectedEdgesById.size <= 0 && selectedNodesById.size === 1 && (
-          <SingleNodeProperties />
-        )}
-        {selectedEdgesById.size <= 0 && selectedNodesById.size > 1 && (
-          <Text>
-            {i18n.propertiesPanel.multipleNodesSelected(selectedNodesById.size)}
-          </Text>
-        )}
-        {selectedEdgesById.size === 1 && selectedNodesById.size <= 0 && (
-          <SingleEdgeProperties />
-        )}
-        {selectedEdgesById.size > 1 && selectedNodesById.size <= 0 && (
-          <Text>
-            {i18n.propertiesPanel.multipleEdgesSelected(selectedEdgesById.size)}
-          </Text>
-        )}
-        {selectedEdgesById.size >= 1 && selectedNodesById.size >= 1 && (
-          <>
-            <Text>
-              {i18n.propertiesPanel.edgesNodesSelected(
-                selectedNodesById.size + selectedEdgesById.size,
+      <Scrollable.Viewport
+        style={{ height: "100%" }}
+        scrollbars="y"
+        offsetScrollbars="y"
+        data-testid={"kie-tools--bpmn-editor--properties-panel-container"}
+        onKeyDown={(e) => {
+          // In macOS, we can not stopPropagation here because, otherwise, shortcuts are not handled
+          // See https://github.com/apache/incubator-kie-issues/issues/1164
+          if (!e.metaKey) {
+            // Prevent ReactFlow KeyboardShortcuts from triggering when editing stuff on Properties Panel
+            e.stopPropagation();
+          }
+        }}
+      >
+        <Stack p="md" gap="sm">
+          <Group justify="space-between" align="center" wrap="nowrap">
+            <Text fw={600} size="sm">
+              {i18n.bpmnTopRightPanels.propertiesPanel}
+            </Text>
+            <IconButton
+              ref={closeButton}
+              tooltip={i18n.propertiesPanel.close}
+              onClick={() => {
+                propertiesPanelFocusRef.current = "invoker";
+                store.setState((state) => {
+                  state.propertiesPanel.isOpen = false;
+                });
+              }}
+            >
+              <CloseIcon />
+            </IconButton>
+          </Group>
+          <Divider />
+          {selectedEdgesById.size <= 0 && selectedNodesById.size <= 0 && (
+            <GlobalProperties />
+          )}
+          {selectedEdgesById.size <= 0 && selectedNodesById.size === 1 && (
+            <SingleNodeProperties />
+          )}
+          {selectedEdgesById.size <= 0 && selectedNodesById.size > 1 && (
+            <Text size="sm" c="dimmed">
+              {i18n.propertiesPanel.multipleNodesSelected(
+                selectedNodesById.size,
               )}
             </Text>
-            <Text>{i18n.propertiesPanel.cantEditProperties}</Text>
-            <Group>
-              <Button
-                variant="plain"
-                onClick={() =>
-                  store.setState((state) => {
-                    state.xyFlowReactKieDiagram._selectedEdges = [];
-                  })
-                }
-              >
-                {i18n.propertiesPanel.selectOnlyNodes}
-              </Button>
-              <Button
-                variant="plain"
-                onClick={() =>
-                  store.setState((state) => {
-                    state.xyFlowReactKieDiagram._selectedNodes = [];
-                  })
-                }
-              >
-                {i18n.propertiesPanel.selectOnlyEdges}
-              </Button>
-            </Group>
-          </>
-        )}
-      </Stack>
-    </Scrollable.Viewport>
+          )}
+          {selectedEdgesById.size === 1 && selectedNodesById.size <= 0 && (
+            <SingleEdgeProperties />
+          )}
+          {selectedEdgesById.size > 1 && selectedNodesById.size <= 0 && (
+            <Text size="sm" c="dimmed">
+              {i18n.propertiesPanel.multipleEdgesSelected(
+                selectedEdgesById.size,
+              )}
+            </Text>
+          )}
+          {selectedEdgesById.size >= 1 && selectedNodesById.size >= 1 && (
+            <>
+              <Text size="sm" fw={500}>
+                {i18n.propertiesPanel.edgesNodesSelected(
+                  selectedNodesById.size + selectedEdgesById.size,
+                )}
+              </Text>
+              <Text size="sm" c="dimmed">
+                {i18n.propertiesPanel.cantEditProperties}
+              </Text>
+              <Group gap="xs">
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    store.setState((state) => {
+                      state.xyFlowReactKieDiagram._selectedEdges = [];
+                    })
+                  }
+                >
+                  {i18n.propertiesPanel.selectOnlyNodes}
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    store.setState((state) => {
+                      state.xyFlowReactKieDiagram._selectedNodes = [];
+                    })
+                  }
+                >
+                  {i18n.propertiesPanel.selectOnlyEdges}
+                </Button>
+              </Group>
+            </>
+          )}
+        </Stack>
+      </Scrollable.Viewport>
+    </Box>
   );
 }

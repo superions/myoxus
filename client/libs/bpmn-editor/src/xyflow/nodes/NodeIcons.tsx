@@ -53,6 +53,7 @@ export function RoundSvg({ children }: React.PropsWithChildren) {
   return (
     <svg
       ref={ref}
+      aria-hidden="true"
       data-palette-notation={palette}
       className={"xyflow-react-kie-diagram--round-svg-container"}
       viewBox={
@@ -60,8 +61,8 @@ export function RoundSvg({ children }: React.PropsWithChildren) {
           ? fittedViewBox
           : `0 0 ${nodeSvgViewboxSize} ${nodeSvgViewboxSize}`
       }
-      width={palette ? 32 : "1em"}
-      height={palette ? 32 : "1em"}
+      width={palette ? 20 : "1em"}
+      height={palette ? 20 : "1em"}
     >
       {children}
     </svg>

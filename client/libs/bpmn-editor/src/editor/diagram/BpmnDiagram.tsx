@@ -58,6 +58,8 @@ import * as React from "react";
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
+  Box,
+  Flex,
   Modal,
   Select,
   Stack,
@@ -1428,8 +1430,11 @@ export function BpmnDiagram({
                     />
                   </Group>
                 )}
-                <Group>
-                  <Button onClick={() => setNodeAction(undefined)}>
+                <Group justify="flex-end" gap="xs">
+                  <Button
+                    variant="secondary"
+                    onClick={() => setNodeAction(undefined)}
+                  >
                     {t.Cancel()}
                   </Button>
                   {!nodeAction.edge && (
@@ -1469,6 +1474,7 @@ export function BpmnDiagram({
                   )}
                   <Button
                     type="submit"
+                    variant="primary"
                     disabled={
                       resizing
                         ? typeof nodeAction.width !== "number" ||
@@ -1566,12 +1572,16 @@ export function BpmnDiagram({
                     onChange={(target) => setBinding({ ...binding, target })}
                   />
                 )}
-                <Group>
-                  <Button onClick={() => setBinding(undefined)}>
+                <Group justify="flex-end" gap="xs">
+                  <Button
+                    variant="secondary"
+                    onClick={() => setBinding(undefined)}
+                  >
                     {t.Cancel()}
                   </Button>
                   <Button
                     type="submit"
+                    variant="primary"
                     disabled={
                       (!!binding.action.options.source.length &&
                         !binding.source) ||
@@ -1599,66 +1609,76 @@ export function BpmnDiagram({
           <EdgeMarkers />
         </svg>
 
-        <XyFlowReactKieDiagram
-          // infra
-          diagramRef={diagramRef}
-          container={container}
-          readOnly={readOnly}
-          onFitToContent={onFitToContent}
-          // model
-          modelBeforeEditingRef={bpmnModelBeforeEditingRef}
-          model={model}
-          onResetToBeforeEditingBegan={onResetToBeforeEditingBegan}
-          onError={onDiagramError}
-          // components
-          connectionLineComponent={ConnectionLine}
-          nodeComponents={XY_FLOW_NODE_TYPES}
-          edgeComponents={XY_FLOW_EDGE_TYPES}
-          // domain
-          newNodeMimeType={MIME_TYPE_FOR_BPMN_EDITOR_NEW_NODE_FROM_PALETTE}
-          containmentMap={BPMN_CONTAINMENT_MAP}
-          nodeTypes={NODE_TYPES}
-          minNodeSizes={MIN_NODE_SIZES}
-          graphStructure={BPMN_GRAPH_STRUCTURE}
-          allowCycles={true}
-          // actions
-          onNodeAdded={onNodeAdded}
-          onConnectedNodeAdded={onConnectedNodeAdded}
-          onNodeRepositioned={onNodeRepositioned}
-          onNodeDeleted={onNodeDeleted}
-          onEdgeAdded={onEdgeAdded}
-          onEdgeUpdated={onEdgeUpdated}
-          onEdgeDeleted={onEdgeDeleted}
-          onNodeUnparented={onNodeUnparented}
-          onNodeParented={onNodeParented}
-          onNodeResized={onNodeResized}
-          onEscPressed={onEscPressed}
-          onWaypointAdded={onWaypointAdded}
-          onWaypointRepositioned={onWaypointRepositioned}
-          onWaypointDeleted={onWaypointDeleted}
-        >
-          <BpmnPalette pulse={isEmptyStateShowing} />
-          {commandError && (
-            <RF.Panel position="top-center">
-              {/* The editor is modal; a provider-level notification can be behind
-              its top layer. Keep rejected-command feedback in this canvas. */}
-              <Alert
-                withCloseButton
-                closeButtonLabel={t["com.myoxus.toast.dismiss"]()}
-                onClose={clearCommandError}
+        <RF.ReactFlowProvider>
+          <Flex h="100%" w="100%" align="stretch">
+            <BpmnPalette pulse={isEmptyStateShowing} />
+            <Box flex={1} miw={0} h="100%" pos="relative">
+              <XyFlowReactKieDiagram
+                // infra
+                diagramRef={diagramRef}
+                container={container}
+                readOnly={readOnly}
+                onFitToContent={onFitToContent}
+                // model
+                modelBeforeEditingRef={bpmnModelBeforeEditingRef}
+                model={model}
+                onResetToBeforeEditingBegan={onResetToBeforeEditingBegan}
+                onError={onDiagramError}
+                // components
+                connectionLineComponent={ConnectionLine}
+                nodeComponents={XY_FLOW_NODE_TYPES}
+                edgeComponents={XY_FLOW_EDGE_TYPES}
+                // domain
+                newNodeMimeType={
+                  MIME_TYPE_FOR_BPMN_EDITOR_NEW_NODE_FROM_PALETTE
+                }
+                containmentMap={BPMN_CONTAINMENT_MAP}
+                nodeTypes={NODE_TYPES}
+                minNodeSizes={MIN_NODE_SIZES}
+                graphStructure={BPMN_GRAPH_STRUCTURE}
+                allowCycles={true}
+                // actions
+                onNodeAdded={onNodeAdded}
+                onConnectedNodeAdded={onConnectedNodeAdded}
+                onNodeRepositioned={onNodeRepositioned}
+                onNodeDeleted={onNodeDeleted}
+                onEdgeAdded={onEdgeAdded}
+                onEdgeUpdated={onEdgeUpdated}
+                onEdgeDeleted={onEdgeDeleted}
+                onNodeUnparented={onNodeUnparented}
+                onNodeParented={onNodeParented}
+                onNodeResized={onNodeResized}
+                onEscPressed={onEscPressed}
+                onWaypointAdded={onWaypointAdded}
+                onWaypointRepositioned={onWaypointRepositioned}
+                onWaypointDeleted={onWaypointDeleted}
               >
-                {commandError === "in-use"
-                  ? t["com.myoxus.editor.bpmn.definition-in-use"]()
-                  : t["com.myoxus.editor.bpmn.invalid-graph-action"]()}
-              </Alert>
-            </RF.Panel>
-          )}
-          {isEmptyStateShowing && (
-            <BpmnDiagramEmptyState setShowEmptyState={setShowEmptyState} />
-          )}
-          <TopRightCornerPanels />
-          <BpmnDiagramCommands />
-        </XyFlowReactKieDiagram>
+                {commandError && (
+                  <RF.Panel position="top-center">
+                    {/* The editor is modal; a provider-level notification can be behind
+                    its top layer. Keep rejected-command feedback in this canvas. */}
+                    <Alert
+                      withCloseButton
+                      closeButtonLabel={t["com.myoxus.toast.dismiss"]()}
+                      onClose={clearCommandError}
+                    >
+                      {commandError === "in-use"
+                        ? t["com.myoxus.editor.bpmn.definition-in-use"]()
+                        : t["com.myoxus.editor.bpmn.invalid-graph-action"]()}
+                    </Alert>
+                  </RF.Panel>
+                )}
+                {isEmptyStateShowing && (
+                  <BpmnDiagramEmptyState
+                    setShowEmptyState={setShowEmptyState}
+                  />
+                )}
+                <TopRightCornerPanels />
+                <BpmnDiagramCommands />
+              </XyFlowReactKieDiagram>
+            </Box>
+          </Flex>
+        </RF.ReactFlowProvider>
       </DiagramContainerContextProvider>
     </DiagramActionContext.Provider>
   );

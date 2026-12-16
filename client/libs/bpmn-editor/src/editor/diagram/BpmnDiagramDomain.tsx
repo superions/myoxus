@@ -637,7 +637,7 @@ export const bpmnNodesOutgoingStuffNodePanelMapping: OutgoingStuffNodePanelNodeM
   },
   [NODE_TYPES.gateway]: {
     get actionTitle() {
-      return I18n["com.myoxus.editor.bpmn.gateways"]();
+      return I18n["com.myoxus.editor.shape.bpmn.exclusive-gateway-xor"]();
     },
     icon: (nodeSvgProps) => (
       <GatewayNodeSvg

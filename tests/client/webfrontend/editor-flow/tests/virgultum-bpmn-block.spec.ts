@@ -189,15 +189,15 @@ test("catalog mouse construction and Page/Edgeless entry preserve canonical BPMN
           ).model.props.sourceHeads,
         )[0],
     );
-    await dropPaletteNode(page, /^(BPMN Start Event|BPMN Startereignis)$/, {
+    await dropPaletteNode(page, /^(Start event|Startereignis)$/, {
       x: 320,
       y: 250,
     });
-    await dropPaletteNode(page, /^(BPMN Task|BPMN Aufgabe)$/, {
+    await dropPaletteNode(page, /^(Task|Aufgabe)$/, {
       x: 530,
       y: 280,
     });
-    await dropPaletteNode(page, /^(BPMN End Event|BPMN Endereignis)$/, {
+    await dropPaletteNode(page, /^(End event|Endereignis)$/, {
       x: 765,
       y: 310,
     });

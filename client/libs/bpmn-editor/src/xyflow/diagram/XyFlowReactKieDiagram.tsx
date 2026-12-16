@@ -72,10 +72,12 @@ import {
 } from "@myoxus/icons/react";
 import {
   IconButton,
-  IconButtonGroup,
   Alert,
   Button,
+  Divider,
   Group,
+  MyoxusText,
+  Paper,
   useResolvedDomTheme,
 } from "@myoxus/ui-facade";
 import "@xyflow/react/dist/style.css";
@@ -1743,6 +1745,12 @@ export function XyFlowReactKieDiagram<
         )
           return;
         const s = xyFlowReactKieDiagramStoreApi.getState();
+        if (s.xyFlowReactKieDiagram.placementElement) {
+          e.stopPropagation();
+          e.preventDefault();
+          clearPlacement();
+          return;
+        }
         if (
           s.computed(s).isDiagramEditingInProgress() &&
           modelBeforeEditingRef.current
@@ -1850,6 +1858,9 @@ export function XyFlowReactKieDiagram<
         }}
         proOptions={{ hideAttribution: true }}
         aria-label={t["com.myoxus.editor.bpmn.default-title"]()}
+        data-mantine-stop-propagation={
+          placementElement || ongoingConnection ? "true" : undefined
+        }
         tabIndex={0}
         ariaLabelConfig={ariaLabelConfig}
         // fitBounds uses the store's zoom range, not fitViewOptions. Its native
@@ -1996,12 +2007,16 @@ export function XyFlowReactKieDiagram<
         )}
         {placementElement && (
           <RF.Panel position="top-center">
-            <Alert>
-              <Group>
-                {t["com.myoxus.editor.bpmn.place-element"]()}
-                <Button onClick={clearPlacement}>{t.Cancel()}</Button>
+            <Paper withBorder shadow="sm" px="sm" py="xs" radius="md">
+              <Group gap="sm" align="center" wrap="nowrap">
+                <MyoxusText component="span" typographySlot="caption">
+                  {t["com.myoxus.editor.bpmn.place-element"]()}
+                </MyoxusText>
+                <Button variant="secondary" onClick={clearPlacement}>
+                  {t.Cancel()}
+                </Button>
               </Group>
-            </Alert>
+            </Paper>
           </RF.Panel>
         )}
         {ongoingConnection && (
@@ -2012,49 +2027,72 @@ export function XyFlowReactKieDiagram<
         <SelectionStatusLabel />
         <RF.Background />
         <RF.Panel position="bottom-right">
-          <IconButtonGroup>
-            <IconButton
-              tooltip={t["Zoom in"]()}
-              onClick={() => reactFlowInstance?.zoomIn()}
-              disabled={!reactFlowInstance}
-            >
-              <ZoomUpIcon />
-            </IconButton>
-            <IconButton
-              tooltip={t["Zoom out"]()}
-              onClick={() => reactFlowInstance?.zoomOut()}
-              disabled={!reactFlowInstance}
-            >
-              <ZoomDownIcon />
-            </IconButton>
-            <IconButton
-              tooltip={t["com.myoxus.editor.zoom.fit-to-screen"]()}
-              onClick={() =>
-                onFitToContent
-                  ? onFitToContent()
-                  : reactFlowInstance?.fitView(FIT_VIEW_OPTIONS)
-              }
-              disabled={!reactFlowInstance}
-            >
-              <ExpandIcon />
-            </IconButton>
-            <IconButton
-              tooltip={
-                interactive
-                  ? t["com.myoxus.editor.toolbar.lock"]()
-                  : t["com.myoxus.editor.toolbar.click-to-unlock"]()
-              }
-              aria-pressed={!interactive}
-              disabled={readOnly}
-              onClick={() => setInteractive((value) => !value)}
-            >
-              {interactive ? <UnlockIcon /> : <LockIcon />}
-            </IconButton>
-          </IconButtonGroup>
+          <Paper withBorder shadow="xs" p={4} radius="md">
+            <Group gap={4} align="center" wrap="nowrap">
+              <IconButton
+                tooltip={t["Zoom out"]()}
+                onClick={() => reactFlowInstance?.zoomOut()}
+                disabled={!reactFlowInstance}
+              >
+                <ZoomDownIcon />
+              </IconButton>
+              <ZoomPercentageReadout />
+              <IconButton
+                tooltip={t["Zoom in"]()}
+                onClick={() => reactFlowInstance?.zoomIn()}
+                disabled={!reactFlowInstance}
+              >
+                <ZoomUpIcon />
+              </IconButton>
+              <Divider orientation="vertical" />
+              <IconButton
+                tooltip={t["com.myoxus.editor.zoom.fit-to-screen"]()}
+                onClick={() =>
+                  onFitToContent
+                    ? onFitToContent()
+                    : reactFlowInstance?.fitView(FIT_VIEW_OPTIONS)
+                }
+                disabled={!reactFlowInstance}
+              >
+                <ExpandIcon />
+              </IconButton>
+              <IconButton
+                tooltip={
+                  interactive
+                    ? t["com.myoxus.editor.toolbar.lock"]()
+                    : t["com.myoxus.editor.toolbar.click-to-unlock"]()
+                }
+                aria-pressed={!interactive}
+                disabled={readOnly}
+                onClick={() => setInteractive((value) => !value)}
+              >
+                {interactive ? <UnlockIcon /> : <LockIcon />}
+              </IconButton>
+            </Group>
+          </Paper>
         </RF.Panel>
         <SetConnectionToReactFlowStore />
       </RF.ReactFlow>
     </WaypointActionsContextProvider>
+  );
+}
+
+function ZoomPercentageReadout() {
+  const { zoom } = RF.useViewport();
+  return (
+    <MyoxusText
+      component="span"
+      typographySlot="caption"
+      tone="secondary"
+      style={{
+        minWidth: 42,
+        textAlign: "center",
+        fontVariantNumeric: "tabular-nums",
+        userSelect: "none",
+      }}
+    >
+      {Math.round(zoom * 100)}%
+    </MyoxusText>
   );
 }
 

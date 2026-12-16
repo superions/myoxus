@@ -284,6 +284,7 @@ export function GitGraphStudioToolbar({
               {`${t["com.myoxus.editor.mermaid.git-graph-merge"]()} → ${state.activeBranchName}`}
             </MyoxusText>
             <Menu
+              noPortal
               contentOptions={{ align: "start" }}
               items={state.mergeableBranches.map((branch) => (
                 <MenuItem
@@ -378,6 +379,7 @@ export function GitGraphStudioToolbar({
               {t["com.myoxus.editor.mermaid.git-graph-cherry-pick"]()}
             </MyoxusText>
             <Menu
+              noPortal
               contentOptions={{ align: "start" }}
               items={state.cherryPickableCommits.map((commit) => (
                 <MenuItem

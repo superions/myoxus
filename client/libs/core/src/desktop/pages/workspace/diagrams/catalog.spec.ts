@@ -50,8 +50,9 @@ describe("diagram catalog contracts", () => {
     );
   });
 
-  test("marks all 8 production Diagram Studios as stable and keeps remaining catalog types in Alpha", () => {
+  test("marks BPMN and all 11 production Mermaid Diagram Studios as stable and keeps remaining catalog types in Alpha", () => {
     const stableIds = [
+      "bpmn",
       "flowchart",
       "sequence",
       "state",
@@ -59,7 +60,10 @@ describe("diagram catalog contracts", () => {
       "c4",
       "class",
       "er",
+      "requirement",
+      "git-graph",
       "mindmap",
+      "block",
     ] as const;
     const stableIdSet = new Set<string>(stableIds);
     expect(
@@ -84,9 +88,13 @@ describe("diagram catalog contracts", () => {
     for (const id of stableIds) {
       expect(popularIds.has(id)).toBe(true);
       const entry = DIAGRAM_CATALOG.find((item) => item.id === id);
-      expect(entry?.format).toBe("mermaid");
-      if (entry?.format === "mermaid") {
-        expect(entry.edgelessPlacement).toBe("native");
+      if (id === "bpmn") {
+        expect(entry?.format).toBe("bpmn");
+      } else {
+        expect(entry?.format).toBe("mermaid");
+        if (entry?.format === "mermaid") {
+          expect(entry.edgelessPlacement).toBe("native");
+        }
       }
     }
   });

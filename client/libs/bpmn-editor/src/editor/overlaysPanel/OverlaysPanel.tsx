@@ -34,7 +34,20 @@ export function OverlaysPanel() {
   const diagram = useBpmnEditorStore((s) => s.diagram);
   const bpmnEditorStoreApi = useBpmnEditorStoreApi();
   return (
-    <Stack onKeyDown={(e) => e.stopPropagation()}>
+    <Stack
+      data-mantine-stop-propagation="true"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          bpmnEditorStoreApi.setState((state) => {
+            state.diagram.overlaysPanel.isOpen = false;
+          });
+          return;
+        }
+        e.stopPropagation();
+      }}
+    >
       <Checkbox
         label={i18n.overlaysPanel.snapping}
         checked={snapGrid.isEnabled}

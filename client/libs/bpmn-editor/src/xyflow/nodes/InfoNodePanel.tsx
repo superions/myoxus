@@ -22,7 +22,7 @@
 import * as React from "react";
 import { useI18n } from "@myoxus/i18n";
 import { InfoIcon } from "@myoxus/icons/react";
-import { IconButton } from "@myoxus/ui-facade";
+import { IconButton, Paper } from "@myoxus/ui-facade";
 import "./InfoNodePanel.css";
 
 export function InfoNodePanel({
@@ -35,9 +35,11 @@ export function InfoNodePanel({
   const t = useI18n();
   return isVisible ? (
     <div className={"xyflow-react-kie-diagram--info-node-panel"}>
-      <IconButton onClick={onClick} tooltip={t.Info()}>
-        <InfoIcon />
-      </IconButton>
+      <Paper withBorder shadow="xs" p={2} radius="md">
+        <IconButton onClick={onClick} tooltip={t.Info()}>
+          <InfoIcon />
+        </IconButton>
+      </Paper>
     </div>
   ) : null;
 }

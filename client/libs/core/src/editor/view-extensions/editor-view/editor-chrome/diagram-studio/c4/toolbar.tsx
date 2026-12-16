@@ -435,6 +435,7 @@ export function C4StudioToolbar({
               </MyoxusText>
               <Group gap="xs" wrap="nowrap">
                 <Menu
+                  noPortal
                   contentOptions={{ align: "start" }}
                   items={state.elements.map((el) => (
                     <MenuItem
@@ -472,6 +473,7 @@ export function C4StudioToolbar({
                 </Menu>
                 <ArrowRightBigIcon />
                 <Menu
+                  noPortal
                   contentOptions={{ align: "start" }}
                   items={relTargets.map((target) => (
                     <MenuItem
@@ -503,6 +505,7 @@ export function C4StudioToolbar({
                 </Menu>
               </Group>
               <Menu
+                noPortal
                 contentOptions={{ align: "start" }}
                 items={C4_REL_KINDS_UI.map((item) => (
                   <MenuItem

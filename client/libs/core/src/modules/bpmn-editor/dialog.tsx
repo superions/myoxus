@@ -6,18 +6,27 @@ import {
   type BpmnReadiness,
 } from "@myoxus/bpmn-editor";
 import { useI18n } from "@myoxus/i18n";
-import { UndoIcon, RedoIcon } from "@myoxus/icons/react";
+import {
+  ChevronDownIcon,
+  DownloadIcon,
+  ImportIcon,
+  LayoutTemplateIcon,
+  RedoIcon,
+  SaveIcon,
+  UndoIcon,
+} from "@myoxus/icons/react";
 import { useLiveData } from "@myoxus/infra";
 import {
+  Badge,
   Box,
   Button,
+  Divider,
   Group,
   HiddenFileInput,
   IconButton,
   IconButtonGroup,
   Menu,
   MenuItem,
-  MenuTrigger,
   MyoxusText,
   Modal,
   Notice,
@@ -31,6 +40,11 @@ import type { WORKSPACE_DIALOG_SCHEMA } from "../dialogs/constant";
 import type { DialogComponentProps } from "../dialogs/types";
 import type { BpmnImportCandidate } from "./session";
 import { bpmnSourceErrorText } from "./source-message";
+import {
+  BPMN_STARTER_TEMPLATES,
+  buildBpmnStarterTemplateXml,
+  type BpmnStarterTemplateDefinition,
+} from "./templates";
 
 /** The existing workspace portal retains provider/focus ownership; this is never a separate React root. */
 export function BpmnEditorDialog({
@@ -49,6 +63,9 @@ export function BpmnEditorDialog({
     file: File;
     value: BpmnImportCandidate;
   } | null>(null);
+  const [pendingTemplate, setPendingTemplate] =
+    useState<BpmnStarterTemplateDefinition | null>(null);
+  const fitAfterSourceChange = useRef(false);
   const [readingFile, setReadingFile] = useState(false);
   const [exportingSvg, setExportingSvg] = useState(false);
   const fileGeneration = useRef(0);
@@ -145,18 +162,83 @@ export function BpmnEditorDialog({
     deleted: t["com.myoxus.editor.surface-ref.deleted"](),
     fatal: t["com.myoxus.common.operation-failed"](),
   }[state.phase];
+  const statusTone =
+    state.phase === "saved"
+      ? ("success" as const)
+      : state.phase === "ready-dirty" ||
+          state.phase === "awaiting-remote" ||
+          state.phase === "access-lost"
+        ? ("warning" as const)
+        : state.phase === "conflict" ||
+            state.phase === "source-error" ||
+            state.phase === "save-error" ||
+            state.phase === "deleted" ||
+            state.phase === "fatal"
+          ? ("error" as const)
+          : ("neutral" as const);
+  const primaryTitle =
+    state.blockTitle || t["com.myoxus.editor.bpmn.default-title"]();
+  const normalizedDocTitle = (documentTitle || "").trim();
+  const showDocumentContext =
+    Boolean(normalizedDocTitle) &&
+    normalizedDocTitle.toLocaleLowerCase() !==
+      primaryTitle.trim().toLocaleLowerCase() &&
+    !(
+      normalizedDocTitle.toLocaleLowerCase() === "bpmn" &&
+      primaryTitle.toLocaleLowerCase().includes("bpmn")
+    );
+  const templatesDisabled =
+    state.readOnly ||
+    readiness.status !== "ready" ||
+    state.missing ||
+    state.conflict ||
+    state.busy ||
+    state.error ||
+    state.command.dirty ||
+    readingFile;
+  useEffect(() => {
+    if (!fitAfterSourceChange.current || !state.source?.revision) return;
+    fitAfterSourceChange.current = false;
+    const timer = setTimeout(() => {
+      void editor.current?.fitToContent();
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [state.source?.revision]);
+  const applyStarterTemplate = async (
+    template: BpmnStarterTemplateDefinition,
+  ) => {
+    const xml = buildBpmnStarterTemplateXml(template.id);
+    const bytes = new TextEncoder().encode(xml);
+    const prepared = session.prepareImport(bytes);
+    fitAfterSourceChange.current = true;
+    await session.replaceSource(prepared);
+  };
+  const selectStarterTemplate = (template: BpmnStarterTemplateDefinition) => {
+    const hasShapes = Boolean(
+      state.source && /<bpmndi:BPMNShape\b/.test(state.source.xml),
+    );
+    if (hasShapes) {
+      setPendingTemplate(template);
+      return;
+    }
+    void run(() => applyStarterTemplate(template));
+  };
   return (
     <Modal
       open
       fullScreen
       keepVisibleInStack
       title={
-        <>
-          {state.blockTitle || t["com.myoxus.editor.bpmn.default-title"]()}{" "}
-          <MyoxusText component="span" tone="secondary">
-            ({documentTitle || t.Untitled()})
-          </MyoxusText>
-        </>
+        showDocumentContext ? (
+          <>
+            {primaryTitle}{" "}
+            <MyoxusText component="span" tone="secondary">
+              · {normalizedDocTitle}
+            </MyoxusText>
+          </>
+        ) : (
+          primaryTitle
+        )
       }
       persistent={state.busy}
       onOpenChange={(open) => {
@@ -164,176 +246,230 @@ export function BpmnEditorDialog({
       }}
       contentOptions={{ "data-testid": "bpmn-editor-dialog" }}
     >
-      <Stack h="100%" ref={root} tabIndex={-1}>
+      <Stack gap={0} h="100%" ref={root} tabIndex={-1}>
         {/* Core owns file/session actions; history calls the retained fork API.
             Titles above are display context and never mutate BPMN XML. */}
         <Group
           role="toolbar"
           aria-label={t["com.myoxus.editor.bpmn.default-title"]()}
+          justify="space-between"
+          align="center"
+          gap="xs"
+          px="sm"
+          py="xs"
+          wrap="nowrap"
         >
-          <IconButtonGroup>
-            <IconButton
-              tooltip={t.Undo()}
-              disabled={
-                !state.command.canUndo ||
-                readiness.status !== "ready" ||
-                state.readOnly ||
-                state.conflict ||
-                state.missing
-              }
-              onClick={() => editor.current?.undo()}
-            >
-              <UndoIcon />
-            </IconButton>
-            <IconButton
-              tooltip={t["com.myoxus.editor.keyboard.redo"]()}
-              disabled={
-                !state.command.canRedo ||
-                readiness.status !== "ready" ||
-                state.readOnly ||
-                state.conflict ||
-                state.missing
-              }
-              onClick={() => editor.current?.redo()}
-            >
-              <RedoIcon />
-            </IconButton>
-          </IconButtonGroup>
-          <Button
-            variant="secondary"
-            loading={readingFile}
-            disabled={
-              state.readOnly ||
-              readiness.status === "render-error" ||
-              state.missing ||
-              state.conflict ||
-              state.busy ||
-              state.error ||
-              state.command.dirty ||
-              readingFile
-            }
-            onClick={() => {
-              mergeHeads.current = undefined;
-              fileInput.current?.click();
-            }}
-          >
-            {t.Import()}
-          </Button>
-          <HiddenFileInput
-            ref={fileInput}
-            accept=".bpmn,.xml,application/xml,text/xml"
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-              if (!file) return;
-              const generation = ++fileGeneration.current;
-              const observedHeads = mergeHeads.current;
-              mergeHeads.current = undefined;
-              setReadingFile(true);
-              void run(async () => {
-                try {
-                  const bytes = new Uint8Array(await file.arrayBuffer());
-                  if (generation === fileGeneration.current) {
-                    setConflictReview(null);
-                    setCandidate({
-                      file,
-                      value: session.prepareImport(bytes, observedHeads),
-                    });
-                  }
-                } finally {
-                  if (generation === fileGeneration.current)
-                    setReadingFile(false);
+          <Group gap="xs" align="center" wrap="nowrap">
+            <IconButtonGroup>
+              <IconButton
+                tooltip={t.Undo()}
+                disabled={
+                  !state.command.canUndo ||
+                  readiness.status !== "ready" ||
+                  state.readOnly ||
+                  state.conflict ||
+                  state.missing
                 }
-              });
-            }}
-          />
-          <Button
-            disabled={
-              state.readOnly ||
-              state.conflict ||
-              state.missing ||
-              state.busy ||
-              !state.source ||
-              readiness.status !== "ready"
-            }
-            loading={state.busy}
-            onClick={() => {
-              void run(save);
-            }}
-          >
-            {t.Save()}
-          </Button>
-          <Menu
-            items={
-              <>
-                <MenuItem
-                  disabled={
-                    !state.source || state.busy || state.error || state.conflict
-                  }
-                  onSelect={() => {
-                    if (state.source) download(state.source.xml);
-                  }}
-                >
-                  {t["com.myoxus.editor.bpmn.export-saved-source"]()}
-                </MenuItem>
-                <MenuItem
-                  disabled={
-                    readiness.status !== "ready" ||
-                    !state.source ||
-                    state.busy ||
-                    exportingSvg
-                  }
-                  title={t[
-                    "com.myoxus.editor.bpmn.export-current-description"
-                  ]()}
-                  onSelect={() => {
-                    void run(() => {
-                      const snapshot = session.flush();
-                      download(snapshot.xml, "bpmn", snapshot.revision);
-                    });
-                  }}
-                >
-                  {t["com.myoxus.editor.bpmn.export-current-source"]()}
-                </MenuItem>
-                <MenuItem
-                  disabled={
-                    readiness.status !== "ready" ||
-                    !state.source ||
-                    state.busy ||
-                    exportingSvg
-                  }
-                  title={t[
-                    "com.myoxus.editor.bpmn.export-current-description"
-                  ]()}
-                  onSelect={() => {
-                    void run(async () => {
-                      if (!editor.current) throw new Error("BPMN_NOT_READY");
-                      setExportingSvg(true);
-                      try {
-                        const value = await session.exportSvg();
-                        download(value.svg, "svg", value.revision);
-                      } finally {
-                        setExportingSvg(false);
-                      }
-                    });
-                  }}
-                >
-                  {t["com.myoxus.editor.bpmn.export-current-svg"]()}
-                </MenuItem>
-              </>
-            }
-          >
-            <MenuTrigger>{t.Export()}</MenuTrigger>
-          </Menu>
-          <Text role="status" aria-live="polite">
-            {status}
-          </Text>
-          {state.syncError && !state.busy && (
-            <Button variant="secondary" onClick={() => session.retrySync()}>
-              {t.Retry()}
+                onClick={() => editor.current?.undo()}
+              >
+                <UndoIcon />
+              </IconButton>
+              <IconButton
+                tooltip={t["com.myoxus.editor.keyboard.redo"]()}
+                disabled={
+                  !state.command.canRedo ||
+                  readiness.status !== "ready" ||
+                  state.readOnly ||
+                  state.conflict ||
+                  state.missing
+                }
+                onClick={() => editor.current?.redo()}
+              >
+                <RedoIcon />
+              </IconButton>
+            </IconButtonGroup>
+            <Divider orientation="vertical" />
+            <Menu
+              items={
+                <>
+                  {BPMN_STARTER_TEMPLATES.map((template) => (
+                    <MenuItem
+                      key={template.id}
+                      data-testid={`bpmn-template-${template.id}`}
+                      disabled={templatesDisabled}
+                      onSelect={() => selectStarterTemplate(template)}
+                    >
+                      {t[template.labelKey]()}
+                    </MenuItem>
+                  ))}
+                </>
+              }
+            >
+              <Button
+                variant="secondary"
+                prefix={<LayoutTemplateIcon />}
+                suffix={<ChevronDownIcon />}
+                disabled={templatesDisabled}
+                data-testid="bpmn-templates-trigger"
+              >
+                {t["com.myoxus.templates.library.title"]()}
+              </Button>
+            </Menu>
+            <Button
+              variant="secondary"
+              prefix={<ImportIcon />}
+              loading={readingFile}
+              disabled={
+                state.readOnly ||
+                readiness.status === "render-error" ||
+                state.missing ||
+                state.conflict ||
+                state.busy ||
+                state.error ||
+                state.command.dirty ||
+                readingFile
+              }
+              onClick={() => {
+                mergeHeads.current = undefined;
+                fileInput.current?.click();
+              }}
+            >
+              {t.Import()}
             </Button>
-          )}
+            <HiddenFileInput
+              ref={fileInput}
+              accept=".bpmn,.xml,application/xml,text/xml"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (!file) return;
+                const generation = ++fileGeneration.current;
+                const observedHeads = mergeHeads.current;
+                mergeHeads.current = undefined;
+                setReadingFile(true);
+                void run(async () => {
+                  try {
+                    const bytes = new Uint8Array(await file.arrayBuffer());
+                    if (generation === fileGeneration.current) {
+                      setConflictReview(null);
+                      setCandidate({
+                        file,
+                        value: session.prepareImport(bytes, observedHeads),
+                      });
+                    }
+                  } finally {
+                    if (generation === fileGeneration.current)
+                      setReadingFile(false);
+                  }
+                });
+              }}
+            />
+            <Menu
+              items={
+                <>
+                  <MenuItem
+                    disabled={
+                      !state.source ||
+                      state.busy ||
+                      state.error ||
+                      state.conflict
+                    }
+                    onSelect={() => {
+                      if (state.source) download(state.source.xml);
+                    }}
+                  >
+                    {t["com.myoxus.editor.bpmn.export-saved-source"]()}
+                  </MenuItem>
+                  <MenuItem
+                    disabled={
+                      readiness.status !== "ready" ||
+                      !state.source ||
+                      state.busy ||
+                      exportingSvg
+                    }
+                    title={t[
+                      "com.myoxus.editor.bpmn.export-current-description"
+                    ]()}
+                    onSelect={() => {
+                      void run(() => {
+                        const snapshot = session.flush();
+                        download(snapshot.xml, "bpmn", snapshot.revision);
+                      });
+                    }}
+                  >
+                    {t["com.myoxus.editor.bpmn.export-current-source"]()}
+                  </MenuItem>
+                  <MenuItem
+                    disabled={
+                      readiness.status !== "ready" ||
+                      !state.source ||
+                      state.busy ||
+                      exportingSvg
+                    }
+                    title={t[
+                      "com.myoxus.editor.bpmn.export-current-description"
+                    ]()}
+                    onSelect={() => {
+                      void run(async () => {
+                        if (!editor.current) throw new Error("BPMN_NOT_READY");
+                        setExportingSvg(true);
+                        try {
+                          const value = await session.exportSvg();
+                          download(value.svg, "svg", value.revision);
+                        } finally {
+                          setExportingSvg(false);
+                        }
+                      });
+                    }}
+                  >
+                    {t["com.myoxus.editor.bpmn.export-current-svg"]()}
+                  </MenuItem>
+                </>
+              }
+            >
+              <Button
+                variant="secondary"
+                prefix={<DownloadIcon />}
+                suffix={<ChevronDownIcon />}
+              >
+                {t.Export()}
+              </Button>
+            </Menu>
+          </Group>
+          <Group gap="xs" align="center" wrap="nowrap">
+            <Box role="status" aria-live="polite">
+              {status ? (
+                <Badge surface="default" tone={statusTone}>
+                  {status}
+                </Badge>
+              ) : null}
+            </Box>
+            {state.syncError && !state.busy && (
+              <Button variant="secondary" onClick={() => session.retrySync()}>
+                {t.Retry()}
+              </Button>
+            )}
+            <Button
+              variant={state.command.dirty ? "primary" : "secondary"}
+              prefix={<SaveIcon />}
+              disabled={
+                state.readOnly ||
+                state.conflict ||
+                state.missing ||
+                state.busy ||
+                !state.source ||
+                readiness.status !== "ready"
+              }
+              loading={state.busy}
+              onClick={() => {
+                void run(save);
+              }}
+            >
+              {t.Save()}
+            </Button>
+          </Group>
         </Group>
+        <Divider />
         {state.error && (
           <Notice tone="error">
             <Group>
@@ -583,6 +719,47 @@ export function BpmnEditorDialog({
                   onClick={() => setCandidate(null)}
                 >
                   {t.Cancel()}
+                </Button>
+              </Group>
+            </Stack>
+          )}
+        </Modal>
+        <Modal
+          open={pendingTemplate !== null}
+          title={t["com.myoxus.templates.library.title"]()}
+          persistent={state.busy}
+          onOpenChange={(open) => {
+            if (!open && !state.busy) setPendingTemplate(null);
+          }}
+        >
+          {pendingTemplate && (
+            <Stack gap="sm">
+              <Text>
+                {t["com.myoxus.editor.bpmn.template.replace-confirm"]({
+                  name: t[pendingTemplate.labelKey](),
+                })}
+              </Text>
+              <Group justify="flex-end" gap="xs">
+                <Button
+                  variant="secondary"
+                  disabled={state.busy}
+                  onClick={() => setPendingTemplate(null)}
+                >
+                  {t.Cancel()}
+                </Button>
+                <Button
+                  variant="primary"
+                  loading={state.busy}
+                  disabled={templatesDisabled}
+                  onClick={() => {
+                    const selected = pendingTemplate;
+                    void run(async () => {
+                      await applyStarterTemplate(selected);
+                      setPendingTemplate(null);
+                    });
+                  }}
+                >
+                  {t["com.myoxus.editor.bpmn.replace-source"]()}
                 </Button>
               </Group>
             </Stack>

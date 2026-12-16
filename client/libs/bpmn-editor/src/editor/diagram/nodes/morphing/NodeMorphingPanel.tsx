@@ -22,11 +22,16 @@
 import * as React from "react";
 import { NodeToolbar, Position } from "@xyflow/react";
 import {
+  Box,
+  Button,
   Group,
   IconButton,
+  Paper,
   Popover,
   PopoverContent,
   PopoverTarget,
+  Stack,
+  Text,
 } from "@myoxus/ui-facade";
 import { useI18n } from "@myoxus/i18n";
 import { WorkflowIcon as ProcessAutomationIcon } from "@myoxus/icons/react";
@@ -61,31 +66,83 @@ export function NodeMorphingPanel<A extends MorphingAction>({
         position="bottom-start"
       >
         <PopoverTarget>
-          <IconButton
-            tooltip={t["com.myoxus.common.type"]()}
-            aria-expanded={isExpanded}
-            onClick={() => setExpanded((previous) => !previous)}
-          >
-            <ProcessAutomationIcon />
-          </IconButton>
-        </PopoverTarget>
-        <PopoverContent>
-          <Group>
-            {actions.map(({ id, key, action, icon, title }) => (
-              <IconButton
-                key={id}
-                tooltip={key ? `${title} (${key})` : title}
-                aria-pressed={selectedActionId === id}
-                disabled={disabledActionIds.has(id) || selectedActionId === id}
-                onClick={() => {
-                  action();
+          <Paper withBorder shadow="xs" p={2} radius="md">
+            <IconButton
+              tooltip={t["com.myoxus.common.type"]()}
+              aria-expanded={isExpanded}
+              data-mantine-stop-propagation={isExpanded ? "true" : undefined}
+              onKeyDown={(event) => {
+                if (isExpanded && event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
                   setExpanded(false);
-                }}
-              >
-                {icon}
-              </IconButton>
-            ))}
-          </Group>
+                }
+              }}
+              onClick={() => setExpanded((previous) => !previous)}
+            >
+              <ProcessAutomationIcon />
+            </IconButton>
+          </Paper>
+        </PopoverTarget>
+        <PopoverContent
+          data-mantine-stop-propagation="true"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              setExpanded(false);
+            }
+          }}
+        >
+          <Stack gap={2}>
+            {actions.map(({ id, key, action, icon, title }) => {
+              const isSelected = selectedActionId === id;
+              return (
+                <Button
+                  key={id}
+                  variant={isSelected ? "secondary" : "plain"}
+                  block
+                  justifyContent="space-between"
+                  aria-label={key ? `${title} (${key})` : title}
+                  aria-pressed={isSelected}
+                  disabled={disabledActionIds.has(id) || isSelected}
+                  suffix={
+                    key ? (
+                      <Text component="span" size="xs" c="dimmed">
+                        {key}
+                      </Text>
+                    ) : undefined
+                  }
+                  onClick={() => {
+                    action();
+                    setExpanded(false);
+                  }}
+                >
+                  <Group gap="xs" wrap="nowrap">
+                    <Box
+                      w={18}
+                      h={18}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {icon}
+                    </Box>
+                    <Text
+                      component="span"
+                      size="sm"
+                      fw={isSelected ? 600 : undefined}
+                    >
+                      {title}
+                    </Text>
+                  </Group>
+                </Button>
+              );
+            })}
+          </Stack>
         </PopoverContent>
       </Popover>
     </NodeToolbar>

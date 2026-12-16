@@ -168,6 +168,7 @@ const DIAGRAM_CATALOG_ENTRIES = [
     label: "Requirement",
     format: "mermaid",
     category: "software",
+    popular: true,
     preview: "requirement",
     source: mermaidSource("requirement-basic"),
     edgelessPlacement: "native",
@@ -178,6 +179,7 @@ const DIAGRAM_CATALOG_ENTRIES = [
     label: "Git Graph",
     format: "mermaid",
     category: "software",
+    popular: true,
     preview: "git-graph",
     source: mermaidSource("gitgraph-basic"),
     edgelessPlacement: "native",
@@ -237,6 +239,7 @@ const DIAGRAM_CATALOG_ENTRIES = [
     label: "Block",
     format: "mermaid",
     category: "planning",
+    popular: true,
     preview: "block",
     source: mermaidSource("block-basic"),
     edgelessPlacement: "native",
@@ -356,6 +359,7 @@ export type DiagramCatalogMaturity = "alpha" | "beta" | "stable";
 
 export const PRODUCTION_DIAGRAM_STUDIO_IDS: ReadonlySet<DiagramCatalogId> =
   new Set<DiagramCatalogId>([
+    "bpmn",
     "flowchart",
     "sequence",
     "architecture",
@@ -364,12 +368,15 @@ export const PRODUCTION_DIAGRAM_STUDIO_IDS: ReadonlySet<DiagramCatalogId> =
     "mindmap",
     "state",
     "class",
+    "requirement",
+    "git-graph",
+    "block",
   ]);
 
 /**
- * Product-facing maturity stays conservative: only Mermaid families with a
- * verified production two-row Diagram Studio graduate to `"stable"`; other
- * catalog types remain `"alpha"` until explicitly promoted.
+ * Product-facing maturity stays conservative: only verified production diagram
+ * editors (BPMN 2.0 and the eleven two-row Mermaid Diagram Studios) graduate to
+ * `"stable"`; other catalog types remain `"alpha"` until explicitly promoted.
  */
 export function getDiagramCatalogMaturity(
   id: DiagramCatalogId,

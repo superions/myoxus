@@ -23,11 +23,12 @@ import {
   Button,
   Group,
   IconButton,
+  Paper,
   Popover,
   PopoverTarget,
   PopoverContent,
 } from "@myoxus/ui-facade";
-import { MonitorIcon as VirtualMachineIcon } from "@myoxus/icons/react";
+import { Settings2Icon, SidebarIcon, Trash2Icon } from "@myoxus/icons/react";
 import { useCallback, useLayoutEffect, useRef } from "react";
 import * as RF from "@xyflow/react";
 import { OverlaysPanel } from "../overlaysPanel/OverlaysPanel";
@@ -102,91 +103,121 @@ export function TopRightCornerPanels() {
   }, [bpmnEditorStoreApi]);
   return (
     <RF.Panel position="top-right">
-      <Group>
-        <Button
-          disabled={!hasSelection || readOnly || locked}
-          onClick={(event) => {
-            const canvas =
-              event.currentTarget.closest<HTMLElement>(".react-flow");
-            const nodes = flow.getNodes().filter((node) => node.selected);
-            const edges = flow.getEdges().filter((edge) => edge.selected);
-            if (readOnly || locked || (!nodes.length && !edges.length)) return;
-            // The fork's onBeforeDelete owns one atomic semantic + DI command,
-            // including incident flows and rejected-command rollback.
-            void flow.deleteElements({ nodes, edges }).then(() => {
-              // The controlled graph may remove elements in onBeforeDelete,
-              // before RF returns its deleted arrays. Check the committed graph
-              // instead, so a rejected command never steals focus.
-              requestAnimationFrame(() => {
-                const currentCanvas = canvas?.isConnected
-                  ? canvas
-                  : document.querySelector<HTMLElement>(
-                      ".myoxus-bpmn-diagram.react-flow",
-                    );
-                const remaining = new Set(
-                  [
-                    ...(currentCanvas?.querySelectorAll<HTMLElement>(
-                      ".react-flow__node, .react-flow__edge",
-                    ) ?? []),
-                  ].map((element) => element.dataset.id),
-                );
-                if (
-                  currentCanvas &&
-                  (nodes.some((node) => !remaining.has(node.id)) ||
-                    edges.some((edge) => !remaining.has(edge.id)))
-                ) {
-                  propertiesPanelFocusRef.current = null;
-                  currentCanvas.focus({ preventScroll: true });
-                  // The 500 ms settled-model emission can replace React Flow
-                  // after a delete, dropping focus back to body. Do not steal
-                  // focus if the user has entered another control meanwhile.
-                  setTimeout(() => {
-                    const nextCanvas = document.querySelector<HTMLElement>(
-                      ".myoxus-bpmn-diagram.react-flow",
-                    );
-                    if (document.activeElement === document.body)
-                      nextCanvas?.focus({ preventScroll: true });
-                  }, 650);
-                }
-              });
-            });
-          }}
-        >
-          {t.Delete()}
-        </Button>
-        <Popover
-          open={diagram.overlaysPanel.isOpen}
-          position="bottom-end"
-          onOpenChange={(open) =>
-            bpmnEditorStoreApi.setState((state) => {
-              state.diagram.overlaysPanel.isOpen = open;
-            })
-          }
-        >
-          <PopoverTarget>
-            <IconButton
-              tooltip={i18n.bpmnTopRightPanels.overlays}
-              aria-expanded={diagram.overlaysPanel.isOpen}
-              onClick={toggleOverlaysPanel}
-            >
-              <VirtualMachineIcon />
-            </IconButton>
-          </PopoverTarget>
-          <PopoverContent>
-            <OverlaysPanel />
-          </PopoverContent>
-        </Popover>
-        {!propertiesPanel.isOpen && (
+      <Paper withBorder shadow="xs" p={4} radius="md">
+        <Group gap={4} wrap="nowrap">
           <Button
-            ref={propertiesInvoker}
-            aria-label={i18n.bpmnTopRightPanels.propertiesPanel}
-            aria-expanded={false}
-            onClick={togglePropertiesPanel}
+            variant="plain"
+            prefix={<Trash2Icon />}
+            disabled={!hasSelection || readOnly || locked}
+            onClick={(event) => {
+              const canvas =
+                event.currentTarget.closest<HTMLElement>(".react-flow");
+              const nodes = flow.getNodes().filter((node) => node.selected);
+              const edges = flow.getEdges().filter((edge) => edge.selected);
+              if (readOnly || locked || (!nodes.length && !edges.length))
+                return;
+              // The fork's onBeforeDelete owns one atomic semantic + DI command,
+              // including incident flows and rejected-command rollback.
+              void flow.deleteElements({ nodes, edges }).then(() => {
+                // The controlled graph may remove elements in onBeforeDelete,
+                // before RF returns its deleted arrays. Check the committed graph
+                // instead, so a rejected command never steals focus.
+                requestAnimationFrame(() => {
+                  const currentCanvas = canvas?.isConnected
+                    ? canvas
+                    : document.querySelector<HTMLElement>(
+                        ".myoxus-bpmn-diagram.react-flow",
+                      );
+                  const remaining = new Set(
+                    [
+                      ...(currentCanvas?.querySelectorAll<HTMLElement>(
+                        ".react-flow__node, .react-flow__edge",
+                      ) ?? []),
+                    ].map((element) => element.dataset.id),
+                  );
+                  if (
+                    currentCanvas &&
+                    (nodes.some((node) => !remaining.has(node.id)) ||
+                      edges.some((edge) => !remaining.has(edge.id)))
+                  ) {
+                    propertiesPanelFocusRef.current = null;
+                    currentCanvas.focus({ preventScroll: true });
+                    // The 500 ms settled-model emission can replace React Flow
+                    // after a delete, dropping focus back to body. Do not steal
+                    // focus if the user has entered another control meanwhile.
+                    setTimeout(() => {
+                      const nextCanvas = document.querySelector<HTMLElement>(
+                        ".myoxus-bpmn-diagram.react-flow",
+                      );
+                      if (document.activeElement === document.body)
+                        nextCanvas?.focus({ preventScroll: true });
+                    }, 650);
+                  }
+                });
+              });
+            }}
           >
-            {i18n.bpmnTopRightPanels.propertiesPanel}
+            {t.Delete()}
           </Button>
-        )}
-      </Group>
+          <Popover
+            open={diagram.overlaysPanel.isOpen}
+            position="bottom-end"
+            onOpenChange={(open) =>
+              bpmnEditorStoreApi.setState((state) => {
+                state.diagram.overlaysPanel.isOpen = open;
+              })
+            }
+          >
+            <PopoverTarget>
+              <IconButton
+                tooltip={i18n.bpmnTopRightPanels.overlays}
+                aria-expanded={diagram.overlaysPanel.isOpen}
+                data-mantine-stop-propagation={
+                  diagram.overlaysPanel.isOpen ? "true" : undefined
+                }
+                onKeyDown={(event) => {
+                  if (diagram.overlaysPanel.isOpen && event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    bpmnEditorStoreApi.setState((state) => {
+                      state.diagram.overlaysPanel.isOpen = false;
+                    });
+                  }
+                }}
+                onClick={toggleOverlaysPanel}
+              >
+                <Settings2Icon />
+              </IconButton>
+            </PopoverTarget>
+            <PopoverContent
+              data-mantine-stop-propagation="true"
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  bpmnEditorStoreApi.setState((state) => {
+                    state.diagram.overlaysPanel.isOpen = false;
+                  });
+                }
+              }}
+            >
+              <OverlaysPanel />
+            </PopoverContent>
+          </Popover>
+          {!propertiesPanel.isOpen && (
+            <Button
+              ref={propertiesInvoker}
+              variant="secondary"
+              prefix={<SidebarIcon />}
+              aria-label={i18n.bpmnTopRightPanels.propertiesPanel}
+              aria-expanded={false}
+              onClick={togglePropertiesPanel}
+            >
+              {i18n.bpmnTopRightPanels.propertiesPanel}
+            </Button>
+          )}
+        </Group>
+      </Paper>
     </RF.Panel>
   );
 }

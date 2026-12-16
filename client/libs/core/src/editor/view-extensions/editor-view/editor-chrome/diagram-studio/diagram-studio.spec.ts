@@ -9,6 +9,7 @@ import {
   addRequirementObject,
   addRequirementRelation,
   generateMermaidArchitectureSource,
+  MERMAID_EXAMPLE_TEMPLATE_PACK,
   parseMermaidArchitectureSource,
   parseMermaidSequenceSource,
   readBlockProjectionModel,
@@ -435,5 +436,36 @@ describe("diagram studio metadata resolution and Wave 1 contracts", () => {
     const gitReparsed = readGitGraphProjectionModel(git5.source);
     expect(gitReparsed?.branches).toHaveLength(2);
     expect(gitReparsed?.derivedGraph?.occurrences).toHaveLength(3);
+  });
+
+  test("Wave 3 curated showcase templates parse cleanly into valid domain models", () => {
+    const reqTpl = MERMAID_EXAMPLE_TEMPLATE_PACK.find(
+      (entry) => entry.id === "requirement-auth",
+    );
+    expect(reqTpl).toBeDefined();
+    const reqModel = readRequirementProjectionModel(reqTpl!.source);
+    expect(reqModel?.requirements).toHaveLength(2);
+    expect(reqModel?.elements).toHaveLength(2);
+    expect(reqModel?.relations).toHaveLength(3);
+
+    const blockTpl = MERMAID_EXAMPLE_TEMPLATE_PACK.find(
+      (entry) => entry.id === "block-pipeline",
+    );
+    expect(blockTpl).toBeDefined();
+    const blockModel = readBlockProjectionModel(blockTpl!.source);
+    expect(blockModel?.nodes).toHaveLength(5);
+    expect(blockModel?.groups).toHaveLength(1);
+    expect(blockModel?.spaces).toHaveLength(1);
+    expect(blockModel?.edges).toHaveLength(3);
+
+    const gitTpl = MERMAID_EXAMPLE_TEMPLATE_PACK.find(
+      (entry) => entry.id === "gitgraph-release",
+    );
+    expect(gitTpl).toBeDefined();
+    const gitModel = readGitGraphProjectionModel(gitTpl!.source);
+    expect(gitModel?.branches.length).toBeGreaterThanOrEqual(3);
+    expect(gitModel?.derivedGraph?.occurrences.length).toBeGreaterThanOrEqual(
+      6,
+    );
   });
 });

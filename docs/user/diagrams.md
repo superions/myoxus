@@ -10,13 +10,14 @@ collaborative documents alongside your pages and databases, stay synchronized
 with standard Mermaid or BPMN source, and adapt automatically to your
 workspace's light and dark theme.
 
-| Section                                                                                          | What it covers                                                                      |
-| ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| [Start a new diagram](#start-a-new-diagram)                                                      | The Diagrams catalog, blank-canvas start, Mermaid templates and `.mmd` import       |
-| [Working in a Diagram Studio](#working-in-a-diagram-studio)                                      | The unified two-row ribbon, contextual inspector, live Mermaid source and exports   |
-| [Production Mermaid Diagram Studios](#production-mermaid-diagram-studios)                        | Complete capability reference for all eight production-ready diagram studios        |
-| [BPMN, Alpha families and source-first dialects](#bpmn-alpha-families-and-source-first-dialects) | Clear maturity labels for BPMN, Alpha visual editors and source-first Mermaid types |
-| [Diagrams inside pages, sharing and history](#diagrams-inside-pages-sharing-and-history)         | Inline page blocks, Page/Edgeless switching, collaboration, publishing and PDFs     |
+| Section                                                                                  | What it covers                                                                         |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [Start a new diagram](#start-a-new-diagram)                                              | The Diagrams catalog, blank-canvas start, optional templates and `.mmd`/`.bpmn` import |
+| [Working in a Diagram Studio](#working-in-a-diagram-studio)                              | The unified two-row ribbon, contextual inspector, live Mermaid source and exports      |
+| [Production Mermaid Diagram Studios](#production-mermaid-diagram-studios)                | Complete capability reference for all eleven production Mermaid Diagram Studios        |
+| [BPMN 2.0 process editor](#bpmn-20-process-editor)                                       | Full-screen BPMN 2.0 modeller, docked palette, templates, XML fidelity and previews    |
+| [Alpha families and source-first dialects](#alpha-families-and-source-first-dialects)    | Clear maturity labels for Alpha visual editors and source-first Mermaid types          |
+| [Diagrams inside pages, sharing and history](#diagrams-inside-pages-sharing-and-history) | Inline page blocks, Page/Edgeless switching, collaboration, publishing and PDFs        |
 
 ## Start a new diagram
 
@@ -29,10 +30,10 @@ recently edited diagrams.
   **Mermaid templates** in the **Diagrams** header (or **Templates** inside any
   studio) and pick a curated example grouped by _Processes_, _Software_,
   _Planning_ and _Data_.
-- **Category filters and search:** Use **Popular** for the eight production
-  Diagram Studios alongside BPMN, Gantt and Timeline, or switch to **All**,
-  **Processes**, **Software**, **Planning** or **Data** to browse all 30 diagram
-  types.
+- **Category filters and search:** Use **Popular** for the twelve production
+  diagram editors (**BPMN** plus all eleven Mermaid Diagram Studios) alongside
+  Gantt and Timeline, or switch to **All**, **Processes**, **Software**,
+  **Planning** or **Data** to browse all 30 diagram types.
 - **Import existing files:** Open the import menu in **All content** to import
   standard Mermaid source files (`.mmd`) or BPMN 2.0 XML files (`.bpmn`)
   directly into your workspace.
@@ -44,7 +45,7 @@ recently edited diagrams.
 
 ## Working in a Diagram Studio
 
-All eight production Mermaid diagram families open in a unified, docked
+All eleven production Mermaid diagram families open in a unified, docked
 **Diagram Studio** ribbon above the Edgeless canvas. Canvas drawing tools stay
 out of the way while every family-specific creation and editing action remains
 immediately reachable.
@@ -102,38 +103,81 @@ Mermaid tooling at any time.
 
 ## Production Mermaid Diagram Studios
 
-The eight diagram families below carry full, two-row visual Diagram Studios and
+The eleven diagram families below carry full, two-row visual Diagram Studios and
 appear without an Alpha or Beta warning badge in the catalog.
 
-| Diagram studio          | Mermaid syntax                                                         | Primary authoring capabilities                                                                                                                                                                                                                                                                                | Curated starter templates                          |
-| ----------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| **Flowchart**           | `flowchart`, `flowchart-elk`                                           | Grouped shape galleries (Process & Decisions, Input / Output, Loops & Control, Technical), styled connectors & arrowheads, subgraphs, direction (`TD`/`LR`/`BT`/`RL`), alignment, ELK auto-layout, fill/stroke colors                                                                                         | Approval workflow, Incident response, Basic flow   |
-| **Sequence**            | `sequenceDiagram`                                                      | Participants & actors (Participant, Actor, Database, Queue, Collections, Boundary, Control, Entity), 10 message styles (sync, async, reply, dotted, cross, bidirectional, create, destroy), control fragments (`alt`, `opt`, `loop`, `par`, `critical`, `break`), notes, `box`/`rect` groups, `autonumber`    | OAuth login flow, Basic sequence                   |
-| **Architecture**        | `architecture-beta`                                                    | Cloud and infrastructure services with semantic icons (Cloud, Database, Disk, Internet, Server), junctions, nested service groups, directional `L`/`R`/`T`/`B` port connections, alignment, auto-layout                                                                                                       | Cloud application architecture, Basic architecture |
-| **C4**                  | `C4Context`, `C4Container`, `C4Component`, `C4Dynamic`, `C4Deployment` | C4 diagram level selector, people & systems (Person, External Person, System, External System, System DB, System Queue), containers & components, boundaries (Enterprise, System, Container, Deployment Node), typed relationships (`Rel`, `BiRel`, directional variants) with technology labels              | Web application containers, Basic C4 context       |
-| **Entity Relationship** | `erDiagram`                                                            | Entities, inline attribute editor (`PK`/`FK`/`UK` keys, data types, comments), crow's-foot cardinality relationships (identifying and non-identifying), grouping subgraphs, layout direction                                                                                                                  | SaaS workspace schema, Basic ER diagram            |
-| **Mindmap**             | `mindmap`                                                              | Root, child and sibling topic creation, 7 Mermaid node shapes (Default, Square, Rounded, Circle, Bang, Cloud, Hexagon), sibling move up/down, branch duplication, balanced tree rebalance                                                                                                                     | Product launch plan, Basic mindmap                 |
-| **State**               | `stateDiagram-v2`, `stateDiagram`                                      | States, composite states, parallel concurrency regions, `[*]` start/end terminals, choice/fork/join pseudostates, labeled transitions, attached notes, layout direction                                                                                                                                       | Order lifecycle, Basic state machine               |
-| **Class**               | `classDiagram`, `classDiagram-v2`                                      | Classes & stereotypes (`class`, `«interface»`, `«abstract»`, `«service»`, `«enumeration»`), fields & methods with visibility (`+`/`-`/`#`/`~`) and classifiers (`*`/`$`), UML relationships (inheritance, realization, composition, aggregation, association, dependency, link), namespaces, notes, direction | Repository pattern, Basic class diagram            |
+| Diagram studio          | Mermaid syntax                                                         | Primary authoring capabilities                                                                                                                                                                                                                                                                                                         | Curated starter templates                              |
+| ----------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| **Flowchart**           | `flowchart`, `flowchart-elk`                                           | Grouped shape galleries (Process & Decisions, Input / Output, Loops & Control, Technical), styled connectors & arrowheads, subgraphs, direction (`TD`/`LR`/`BT`/`RL`), alignment, ELK auto-layout, fill/stroke colors                                                                                                                  | Approval workflow, Incident triage, Basic flow         |
+| **Sequence**            | `sequenceDiagram`                                                      | Participants & actors (Participant, Actor, Database, Queue, Collections, Boundary, Control, Entity), 10 message styles (sync, async, reply, dotted, cross, bidirectional, create, destroy), control fragments (`alt`, `opt`, `loop`, `par`, `critical`, `break`), notes, `box`/`rect` groups, `autonumber`                             | API authentication flow, Basic sequence                |
+| **Architecture**        | `architecture-beta`                                                    | Cloud and infrastructure services with semantic icons (Cloud, Database, Disk, Internet, Server), junctions, nested service groups, directional `L`/`R`/`T`/`B` port connections, alignment, auto-layout                                                                                                                                | Cloud web platform, Basic architecture                 |
+| **C4**                  | `C4Context`, `C4Container`, `C4Component`, `C4Dynamic`, `C4Deployment` | C4 diagram level selector, people & systems (Person, External Person, System, External System, System DB, System Queue), containers & components, boundaries (Enterprise, System, Container, Deployment Node), typed relationships (`Rel`, `BiRel`, directional variants) with technology labels                                       | Web platform containers, Basic C4 context              |
+| **Entity Relationship** | `erDiagram`                                                            | Entities, inline attribute editor (`PK`/`FK`/`UK` keys, data types, comments), crow's-foot cardinality relationships (identifying and non-identifying), grouping subgraphs, layout direction, auto-layout                                                                                                                              | Workspace data model, Basic ER diagram                 |
+| **Mindmap**             | `mindmap`                                                              | Root, child and sibling topic creation, 7 Mermaid node shapes (Default, Square, Rounded, Circle, Bang, Cloud, Hexagon), sibling move up/down, branch duplication, balanced tree rebalance                                                                                                                                              | Product launch plan, Basic mindmap                     |
+| **State**               | `stateDiagram-v2`, `stateDiagram`                                      | States, composite states, parallel concurrency regions, `[*]` start/end terminals, choice/fork/join pseudostates, labeled transitions, attached notes, layout direction, auto-layout                                                                                                                                                   | Order lifecycle, Basic state machine                   |
+| **Class**               | `classDiagram`, `classDiagram-v2`                                      | Classes & stereotypes (`class`, `«interface»`, `«abstract»`, `«service»`, `«enumeration»`), fields & methods with visibility (`+`/`-`/`#`/`~`) and classifiers (`*`/`$`), UML relationships (inheritance, realization, composition, aggregation, association, dependency, link), namespaces, notes, direction                          | Service & repository pattern, Basic class diagram      |
+| **Requirement**         | `requirementDiagram`                                                   | Grouped requirement types (`requirement`, functional, interface, performance, physical, design constraint) and design elements, metadata inspector (`id`, `text`, `risk`, `verifymethod`, `type`, `docref`), 7 SysML relations (`satisfies`, `verifies`, `refines`, `traces`, `contains`, `copies`, `derives`), direction, auto-layout | Authentication requirements, Basic requirement diagram |
+| **Block**               | `block-beta`                                                           | Grouped block shape gallery (rectangle, rounded, stadium, database, diamond, hexagon, circle, double circle, subroutine, block arrow), composite block groups, grid spacers, root and group column counts, column span controls, directional connections with arrow styles and labels                                                  | Document processing pipeline, Basic block diagram      |
+| **Git Graph**           | `gitGraph`                                                             | Commits with ID, tag and type (`NORMAL`, `REVERSE`, `HIGHLIGHT`), branch creation and switching (`checkout`) with active-branch indicator, merges with optional ID and tag, cherry-pick commits across branches, orientation (`LR`/`TB`/`BT`)                                                                                          | Feature & release branching, Basic git graph           |
 
-## BPMN, Alpha families and source-first dialects
+## BPMN 2.0 process editor
+
+**BPMN** is a production-ready BPMN 2.0 process modeller built directly into
+Myoxus. New BPMN diagrams start on a clean blank canvas and open straight into
+the full-screen process editor.
+
+- **Docked, searchable element palette:** Browse **Events** (start,
+  intermediate catch, intermediate throw, end), **Tasks** (generic, user,
+  manual, service, business rule, script, send, receive), **Gateways** (XOR,
+  AND, OR, event-based, complex), **Containers** (call activity, subprocess,
+  ad-hoc subprocess, transaction, event subprocess, lanes) and **Data and
+  annotations** (data object, data object reference, data input/output, data
+  store, group, text annotation). Search elements in real time, click once to
+  place on the canvas (with `Esc` to cancel), or drag and drop directly.
+- **Fast on-canvas modeling:** Select any element to append connected follow-up
+  elements via **Next element**, morph event/task/gateway/subprocess types with
+  labeled shortcuts (`Type`), inspect or adjust element details via the
+  quick-info button, and route sequence flows, associations or data
+  associations with grid snapping and alignment guides.
+- **Properties, definitions and process data:** Open the docked **Properties**
+  panel to edit element names, documentation, gateway markers, condition
+  expressions, loop/multi-instance rules, resource roles and I/O sets. Manage
+  process-wide **Data properties** and **Definitions** (resources, data types,
+  messages, signals, escalations and errors) from **Process data** in the
+  palette.
+- **Optional curated starter templates:** While new BPMN diagrams always start
+  blank, open **Templates** in the editor toolbar to load a clean, standards-compliant
+  BPMN 2.0 starter—**Approval workflow**, **Service request with escalation**
+  (with a timer boundary event) or **Cross-functional lane workflow**—in a
+  single undoable step.
+- **Exact BPMN 2.0 XML preservation and exports:** Import standalone `.bpmn`
+  files from **All content** or inside the editor (**Import**), and export the
+  exact saved `.bpmn` source, the current working `.bpmn` model or a themed
+  vector `.svg` at any time. Safe BPMN files outside the editable profile remain
+  preserved and downloadable verbatim instead of being rewritten. Myoxus models
+  and documents standard BPMN processes; it does not execute or deploy
+  workflows.
+- **Clean passive preview card:** When you close the editor, your BPMN diagram
+  renders inside a framed preview card on both Page and Edgeless views (adapting
+  automatically to light and dark themes) with inline title editing, sync status,
+  one-click `.bpmn` download and **Edit** (or double-click on the diagram) to
+  reopen the editor.
+
+## Alpha families and source-first dialects
 
 Myoxus labels maturity honestly in the **Diagrams** catalog so you always know
-what level of visual editing to expect:
+what level of visual editing to expect. **BPMN** and the eleven Mermaid Diagram
+Studios above appear without an Alpha or Beta badge; the remaining 18 Mermaid
+types are grouped transparently into two tiers:
 
-- **BPMN (dedicated process modeller):** BPMN 2.0 diagrams open in a dedicated
-  full-screen BPMN process editor with exact XML preservation and standalone
-  `.bpmn` file import. When closed, the diagram stays passive on the page or
-  canvas until you reopen the editor. Myoxus edits standard BPMN models and does
-  not execute or deploy workflows.
-- **Alpha visual Mermaid families (14 types):** **Gantt**, **Timeline**,
-  **Kanban**, **User Journey**, **Requirement**, **Git Graph**, **Packet**,
-  **Block**, **Pie**, **Quadrant**, **Radar**, **Sankey**, **XY Chart** and
-  **Treemap** remain labeled **Alpha** in the catalog. Each provides a dedicated
-  visual or structured editor (for example a board surface for Kanban, schedule
-  editors for Gantt and Timeline, or interactive charts for Pie, Quadrant,
-  Radar, Sankey, XY Chart and Treemap) backed by live Mermaid source, without
-  yet carrying the full two-row Edgeless Diagram Studio ribbon.
+- **Alpha visual Mermaid families (11 types):** **Gantt**, **Timeline**,
+  **Kanban**, **User Journey**, **Packet**, **Pie**, **Quadrant**, **Radar**,
+  **Sankey**, **XY Chart** and **Treemap** remain labeled **Alpha** in the
+  catalog. Each provides a dedicated visual or structured editor (for example a
+  board surface for Kanban, schedule editors for Gantt and Timeline, a bit-field
+  grid for Packet, or interactive charts for Pie, Quadrant, Radar, Sankey, XY
+  Chart and Treemap) backed by live Mermaid source, without yet carrying the
+  full two-row Edgeless Diagram Studio ribbon.
 - **Source-first Mermaid dialects (7 types):** **Swimlanes**,
   **Event Modeling**, **TreeView**, **Wardley**, **Cynefin**, **Ishikawa** and
   **Venn** carry both **Alpha** and **Source-first diagram** badges. Author
@@ -146,10 +190,12 @@ source-first mode instead of rewriting or discarding unsupported lines.
 ## Diagrams inside pages, sharing and history
 
 - **Embed diagrams in prose pages:** While editing a regular Page document, open
-  the slash menu (`/`) and browse **Diagrams**—or type `/flowchart`, `/mindmap`
-  or `/requirement` directly—to insert an inline Mermaid block alongside
-  headings, tables and prose. Inline page blocks provide View, Visual and Source
-  modes plus independent block zoom (`Auto` or `10%–150%`).
+  the slash menu (`/`) and browse **Diagrams**—or type `/bpmn`, `/flowchart`,
+  `/mindmap` or `/requirement` directly—to insert an inline BPMN or Mermaid
+  block alongside headings, tables and prose. Inline Mermaid blocks provide View,
+  Visual and Source modes plus independent block zoom (`Auto` or `10%–150%`);
+  inline BPMN blocks display a framed preview card that opens the full-screen
+  BPMN editor on demand.
 - **Switch between Page and Edgeless:** Top-level diagrams created on the
   Edgeless canvas remain readable and editable when viewing the document in Page
   mode without leaking unrelated canvas frames or shapes.

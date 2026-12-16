@@ -358,6 +358,7 @@ export function StateStudioToolbar({
               </MyoxusText>
               <Group gap="xs" wrap="nowrap">
                 <Menu
+                  noPortal
                   contentOptions={{ align: "start" }}
                   items={fromOptions.map((opt) => (
                     <MenuItem
@@ -385,6 +386,7 @@ export function StateStudioToolbar({
                 </Menu>
                 <ArrowRightBigIcon />
                 <Menu
+                  noPortal
                   contentOptions={{ align: "start" }}
                   items={toOptions.map((opt) => (
                     <MenuItem

@@ -25,6 +25,7 @@ import { DiagramActionContext } from "../diagram/DiagramActionContext";
 import {
   Button,
   Group,
+  Paper,
   Stack,
   IconButton,
   Popover,
@@ -95,85 +96,97 @@ export function OutgoingStuffNodePanel<
           position={RF.Position.Top}
           isVisible={visible}
         >
-          <Group
-            className="nodrag nopan"
-            wrap="nowrap"
-            onKeyDown={(event) => event.stopPropagation()}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            {!!props.nodeTypes.length && (
-              <Popover
-                open={open && visible}
-                onOpenChange={setOpen}
-                position="top"
-                returnFocus
-                fitViewport
-              >
-                <PopoverTarget>
-                  <Button
-                    disabled={!connectable}
-                    aria-label={t["com.myoxus.editor.bpmn.next-element"]()}
-                    aria-expanded={open}
-                    data-mantine-stop-propagation={open ? "true" : undefined}
-                    onKeyDown={(event) => {
-                      if (open && event.key === "Escape") {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        setOpen(false);
-                      }
-                    }}
-                    onClick={() => setOpen((value) => !value)}
-                  >
-                    {t["com.myoxus.editor.bpmn.next-element"]()}
-                  </Button>
-                </PopoverTarget>
-                <PopoverContent
-                  aria-label={t["com.myoxus.editor.bpmn.next-element"]()}
-                >
-                  <Stack>
-                    {props.nodeTypes.map((type) => {
-                      const { icon: Icon, actionTitle } =
-                        props.nodeMapping[type];
-                      return (
-                        <Button
-                          key={type}
-                          disabled={!connectable}
-                          data-testid={`${props.nodeHref}-add-${type}`}
-                          prefix={
-                            <svg viewBox="0 0 100 100">
-                              <Icon {...nodeSvgProps} />
-                            </svg>
-                          }
-                          onClick={() => {
-                            setOpen(false);
-                            requestAction?.({
-                              nodeId: props.nodeHref,
-                              action: { kind: "node", type },
-                              placement: "next",
-                            });
-                          }}
-                        >
-                          {actionTitle}
-                        </Button>
-                      );
-                    })}
-                  </Stack>
-                </PopoverContent>
-              </Popover>
-            )}
-            <IconButton
-              tooltip={t["com.myoxus.actions"]()}
-              tooltipShortcut={["Shift", "F10"]}
-              aria-keyshortcuts="Shift+F10"
-              disabled={!connectable}
-              onClick={() => {
-                setOpen(false);
-                requestAction?.({ nodeId: props.nodeHref });
-              }}
+          <Paper withBorder shadow="xs" p={4} radius="md">
+            <Group
+              className="nodrag nopan"
+              gap={4}
+              wrap="nowrap"
+              onKeyDown={(event) => event.stopPropagation()}
+              onDoubleClick={(event) => event.stopPropagation()}
             >
-              <MoreHorizontalIcon />
-            </IconButton>
-          </Group>
+              {!!props.nodeTypes.length && (
+                <Popover
+                  open={open && visible}
+                  onOpenChange={setOpen}
+                  position="top"
+                  returnFocus
+                  fitViewport
+                >
+                  <PopoverTarget>
+                    <Button
+                      variant="plain"
+                      disabled={!connectable}
+                      aria-label={t["com.myoxus.editor.bpmn.next-element"]()}
+                      aria-expanded={open}
+                      data-mantine-stop-propagation={open ? "true" : undefined}
+                      onKeyDown={(event) => {
+                        if (open && event.key === "Escape") {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setOpen(false);
+                        }
+                      }}
+                      onClick={() => setOpen((value) => !value)}
+                    >
+                      {t["com.myoxus.editor.bpmn.next-element"]()}
+                    </Button>
+                  </PopoverTarget>
+                  <PopoverContent
+                    aria-label={t["com.myoxus.editor.bpmn.next-element"]()}
+                  >
+                    <Stack gap={2}>
+                      {props.nodeTypes.map((type) => {
+                        const { icon: Icon, actionTitle } =
+                          props.nodeMapping[type];
+                        return (
+                          <Button
+                            key={type}
+                            variant="plain"
+                            block
+                            justifyContent="flex-start"
+                            disabled={!connectable}
+                            data-testid={`${props.nodeHref}-add-${type}`}
+                            prefix={
+                              <svg
+                                aria-hidden="true"
+                                width={18}
+                                height={18}
+                                viewBox="0 0 100 100"
+                              >
+                                <Icon {...nodeSvgProps} />
+                              </svg>
+                            }
+                            onClick={() => {
+                              setOpen(false);
+                              requestAction?.({
+                                nodeId: props.nodeHref,
+                                action: { kind: "node", type },
+                                placement: "next",
+                              });
+                            }}
+                          >
+                            {actionTitle}
+                          </Button>
+                        );
+                      })}
+                    </Stack>
+                  </PopoverContent>
+                </Popover>
+              )}
+              <IconButton
+                tooltip={t["com.myoxus.actions"]()}
+                tooltipShortcut={["Shift", "F10"]}
+                aria-keyshortcuts="Shift+F10"
+                disabled={!connectable}
+                onClick={() => {
+                  setOpen(false);
+                  requestAction?.({ nodeId: props.nodeHref });
+                }}
+              >
+                <MoreHorizontalIcon />
+              </IconButton>
+            </Group>
+          </Paper>
         </RF.NodeToolbar>
       )}
     </>

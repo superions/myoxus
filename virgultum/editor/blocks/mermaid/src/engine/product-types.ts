@@ -433,7 +433,7 @@ export const MERMAID_EXAMPLE_TEMPLATE_PACK: ReadonlyArray<MermaidExampleTemplate
       category: "software",
       label: "Authentication requirements",
       source:
-        "requirementDiagram\n  functionalRequirement user_auth {\n    id: REQ-01\n    text: Users sign in with verified credentials\n    risk: high\n    verifymethod: test\n  }\n  performanceRequirement auth_latency {\n    id: REQ-02\n    text: Token verification completes under 150ms\n    risk: medium\n    verifymethod: demonstration\n  }\n  element auth_service {\n    type: Service\n    docref: docs/auth-service\n  }\n  element e2e_suite {\n    type: Test Suite\n    docref: tests/auth-e2e\n  }\n  auth_service - satisfies -> user_auth\n  auth_service - satisfies -> auth_latency\n  e2e_suite - verifies -> user_auth",
+        'requirementDiagram\n  functionalRequirement user_auth {\n    id: "REQ-01"\n    text: "Users sign in with verified credentials"\n    risk: high\n    verifymethod: test\n  }\n  performanceRequirement auth_latency {\n    id: "REQ-02"\n    text: "Token verification completes under 150ms"\n    risk: medium\n    verifymethod: demonstration\n  }\n  element auth_service {\n    type: "Service"\n    docref: "docs/auth-service"\n  }\n  element e2e_suite {\n    type: "Test Suite"\n    docref: "tests/auth-e2e"\n  }\n  auth_service - satisfies -> user_auth\n  e2e_suite - verifies -> user_auth\n  user_auth - contains -> auth_latency',
     },
     {
       id: "block-pipeline",

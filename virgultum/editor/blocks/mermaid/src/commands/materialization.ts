@@ -302,12 +302,15 @@ function encloseRenderedMermaidConnectors(
       );
     }
     const childBound = child.elementBound;
-    // Renderer geometry may be incomplete during hydration. It cannot be
-    // allowed to poison the persisted owner or every sibling's next origin.
+    // Renderer geometry may be incomplete during hydration (for example, a
+    // freshly created connector whose path has not been laid out yet reports
+    // [0, 0, 0, 0]). Ignore both non-finite and zero-extent bounds so an
+    // unhydrated child never drags the persisted owner back to the origin.
     if (
       [childBound.x, childBound.y, childBound.w, childBound.h].every(
         Number.isFinite,
-      )
+      ) &&
+      (childBound.w > 0 || childBound.h > 0)
     )
       bound = bound.unite(childBound);
   }

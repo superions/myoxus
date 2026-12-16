@@ -12,6 +12,7 @@ import {
   CubePanelIcon,
   DeleteIcon,
   EditIcon,
+  LayoutIcon,
   LinkIcon,
   Settings2Icon,
   ShieldAlertIcon,
@@ -266,6 +267,7 @@ export function RequirementStudioToolbar({
             </MyoxusText>
             <Group gap="xs" wrap="nowrap">
               <Menu
+                noPortal
                 contentOptions={{ align: "start" }}
                 items={state.objects.map((obj) => (
                   <MenuItem
@@ -293,6 +295,7 @@ export function RequirementStudioToolbar({
               </Menu>
               <ArrowRightBigIcon />
               <Menu
+                noPortal
                 contentOptions={{ align: "start" }}
                 items={state.objects.map((obj) => (
                   <MenuItem
@@ -320,6 +323,7 @@ export function RequirementStudioToolbar({
               </Menu>
             </Group>
             <Menu
+              noPortal
               contentOptions={{ align: "start" }}
               items={REQUIREMENT_RELATIONS.map((kind) => (
                 <MenuItem
@@ -388,6 +392,23 @@ export function RequirementStudioToolbar({
           {state.direction}
         </Button>
       </Menu>
+
+      <IconButton
+        variant="plain"
+        size="default"
+        disabled={state.nodeCount === 0}
+        aria-label={t["com.myoxus.editor.mermaid.class-apply-layout"]()}
+        tooltip={t["com.myoxus.editor.mermaid.class-apply-layout"]()}
+        tooltipOptions={{ side: "bottom" }}
+        data-testid="requirement-ribbon-auto-layout"
+        onMouseDown={keepEditorFocus}
+        onClick={(event) => {
+          blurTarget(event);
+          controller.applyAutoLayout();
+        }}
+      >
+        <LayoutIcon />
+      </IconButton>
     </>
   );
 
@@ -584,6 +605,7 @@ export function RequirementStudioToolbar({
               />
               <Group gap="xs" grow>
                 <Menu
+                  noPortal
                   contentOptions={{ align: "start" }}
                   items={[
                     <MenuItem
@@ -616,6 +638,7 @@ export function RequirementStudioToolbar({
                   </Button>
                 </Menu>
                 <Menu
+                  noPortal
                   contentOptions={{ align: "start" }}
                   items={[
                     <MenuItem

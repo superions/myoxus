@@ -21,7 +21,7 @@
 
 import { type Dispatch, type SetStateAction } from "react";
 import { Panel } from "@xyflow/react";
-import { EmptyState, IconButton } from "@myoxus/ui-facade";
+import { EmptyState, IconButton, Paper } from "@myoxus/ui-facade";
 import { CloseIcon } from "@myoxus/icons/react";
 import { useBpmnEditorI18n } from "../i18n";
 export function BpmnDiagramEmptyState({
@@ -32,24 +32,26 @@ export function BpmnDiagramEmptyState({
   const { i18n } = useBpmnEditorI18n();
   return (
     <Panel position="top-center">
-      <EmptyState
-        title={i18n.bpmnDiagramEmptyState.emptyBpmnTitle}
-        description={i18n.bpmnDiagramEmptyState.startByDraggingNodes}
-        cta={
-          <IconButton
-            tooltip={i18n.propertiesPanel.close}
-            onClick={(event) => {
-              // Hand focus back before React removes the focused dismiss button.
-              event.currentTarget
-                .closest<HTMLElement>('[role="application"]')
-                ?.focus({ preventScroll: true });
-              setShowEmptyState(false);
-            }}
-          >
-            <CloseIcon />
-          </IconButton>
-        }
-      />
+      <Paper withBorder shadow="xs" p="md" radius="md">
+        <EmptyState
+          title={i18n.bpmnDiagramEmptyState.emptyBpmnTitle}
+          description={i18n.bpmnDiagramEmptyState.startByDraggingNodes}
+          cta={
+            <IconButton
+              tooltip={i18n.propertiesPanel.close}
+              onClick={(event) => {
+                // Hand focus back before React removes the focused dismiss button.
+                event.currentTarget
+                  .closest<HTMLElement>('[role="application"]')
+                  ?.focus({ preventScroll: true });
+                setShowEmptyState(false);
+              }}
+            >
+              <CloseIcon />
+            </IconButton>
+          }
+        />
+      </Paper>
     </Panel>
   );
 }

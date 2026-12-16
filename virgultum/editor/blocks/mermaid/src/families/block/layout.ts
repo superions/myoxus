@@ -176,16 +176,19 @@ export function layoutBlockModel(model: MermaidBlockDiagramModel) {
       if (isBlockGroup(n)) place(n.bodyKey, g.x + padding, g.y + header);
     }
   };
-  place(null, 0, 0);
+  const outerX = 80,
+    outerY = Math.min(Math.max(padding * 3, 24), 48);
+  place(null, outerX, outerY);
   // Native class-before-declaration has no child placement. A bounded diagnostic
   // lane keeps that source object reachable without inventing a grid slot.
-  let unresolvedY = grids.get(null)!.height + gap;
+  const rootGrid = grids.get(null)!;
+  let unresolvedY = rootGrid.y + rootGrid.height + gap;
   for (const n of [...model.nodes, ...model.groups].filter(
     (n) => !objects.has(n.sourceKey),
   )) {
     const text = measureMermaidGfxText(n.label || n.id, typography);
     objects.set(n.sourceKey, {
-      x: 0,
+      x: outerX,
       y: unresolvedY,
       width: text.width + typography.lineHeight * 2,
       height: text.height + typography.lineHeight,

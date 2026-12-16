@@ -16,7 +16,12 @@ import {
 import { TestWorkspace } from "@virgultum/core/store/test";
 import { afterEach, expect, test, vi } from "vitest";
 import { mergeUpdates } from "yjs";
+import { inspectBpmnSource } from "@myoxus/bpmn-editor/source";
 import { BpmnEditorService } from "./session";
+import {
+  BPMN_STARTER_TEMPLATES,
+  buildBpmnStarterTemplateXml,
+} from "./templates";
 vi.mock("@myoxus/bpmn-editor/preview", () => ({
   prepareBpmnPreviewSvg: (svg: string, revision: string) =>
     svg.replace("<svg ", `<svg data-bpmn-source-revision="${revision}" `),
@@ -733,3 +738,23 @@ test("rejects an SVG whose candidate changes while its isolated fonts are materi
     await result;
   }
 });
+
+test.each(BPMN_STARTER_TEMPLATES)(
+  "starter template $id produces an accepted editable BPMN 2.0 model with unique IDs",
+  ({ id }) => {
+    const first = buildBpmnStarterTemplateXml(id);
+    const second = buildBpmnStarterTemplateXml(id);
+    const inspected = inspectBpmnSource(first);
+    expect(inspected.status).toBe("accepted");
+    if (inspected.status === "accepted") {
+      expect(inspected.editability.state).toBe("editable");
+      const elements =
+        inspected.model.definitions["bpmndi:BPMNDiagram"]?.[0]?.[
+          "bpmndi:BPMNPlane"
+        ]?.["di:DiagramElement"] ?? [];
+      expect(elements.length).toBeGreaterThan(4);
+    }
+    expect(first).not.toBe(second);
+    expect(inspectBpmnSource(second).status).toBe("accepted");
+  },
+);

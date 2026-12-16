@@ -202,6 +202,9 @@ export function addConnectedNode({
     __$$element: "bpmndi:BPMNShape",
     "@_id": newShapeId,
     "@_bpmnElement": newBpmnElementId,
+    ...(__readonly_newNode.type === NODE_TYPES.gateway
+      ? { "@_isMarkerVisible": true }
+      : {}),
     ...(__readonly_newNode.type === NODE_TYPES.subProcess
       ? { "@_isExpanded": true }
       : {}),

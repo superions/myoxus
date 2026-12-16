@@ -151,7 +151,7 @@ export function useEventNodeMorphingActions(event: Event) {
           {
             id: "none",
             key: "1",
-            title: t["com.myoxus.sidebar.common.none"](),
+            title: t["com.myoxus.documentGraph.color-by.none"](),
             action: () => morph(),
             icon:
               event.__$$element === "startEvent" ? (

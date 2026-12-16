@@ -321,6 +321,7 @@ export function ArchitectureStudioToolbar({
               </MyoxusText>
               <Group gap="xs" wrap="nowrap">
                 <Menu
+                  noPortal
                   contentOptions={{ align: "start" }}
                   items={state.nodes.map((node) => (
                     <MenuItem
@@ -357,6 +358,7 @@ export function ArchitectureStudioToolbar({
                 </Menu>
                 <ArrowRightBigIcon />
                 <Menu
+                  noPortal
                   contentOptions={{ align: "start" }}
                   items={connectTargets.map((target) => (
                     <MenuItem

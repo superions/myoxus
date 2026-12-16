@@ -481,6 +481,7 @@ export function ClassStudioToolbar({
               </MyoxusText>
               <Group gap="xs" wrap="nowrap">
                 <Menu
+                  noPortal
                   contentOptions={{ align: "start" }}
                   items={state.classes.map((cls) => (
                     <MenuItem
@@ -508,6 +509,7 @@ export function ClassStudioToolbar({
                 </Menu>
                 <ArrowRightBigIcon />
                 <Menu
+                  noPortal
                   contentOptions={{ align: "start" }}
                   items={state.classes.map((cls) => (
                     <MenuItem
@@ -535,6 +537,7 @@ export function ClassStudioToolbar({
                 </Menu>
               </Group>
               <Menu
+                noPortal
                 contentOptions={{ align: "start" }}
                 items={CLASS_RELATION_OPTIONS.map((opt) => (
                   <MenuItem
@@ -694,6 +697,7 @@ export function ClassStudioToolbar({
               data-testid="class-generic-input"
             />
             <Menu
+              noPortal
               contentOptions={{ align: "start" }}
               items={CLASS_ANNOTATIONS.map((item) => (
                 <MenuItem
