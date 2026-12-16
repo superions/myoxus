@@ -26,12 +26,13 @@ export const config = (
   }
   if (electronE2eUpdateFeed) {
     const url = new URL(electronE2eUpdateFeed);
-    if (
-      url.protocol !== "https:" ||
-      url.pathname !== "/api/v1/repos/myoxus/packages/releases"
-    ) {
+    const expectedPath =
+      context.buildType === "stable"
+        ? "/repos/superions/myoxus/releases"
+        : "/api/v1/repos/myoxus/packages/releases";
+    if (url.protocol !== "https:" || url.pathname !== expectedPath) {
       throw new Error(
-        "ELECTRON_E2E_UPDATE_FEED must be an HTTPS Forgejo myoxus/packages releases endpoint",
+        `ELECTRON_E2E_UPDATE_FEED must be an HTTPS ${expectedPath} endpoint for ${context.buildType}`,
       );
     }
   }

@@ -273,6 +273,11 @@ export const PackageList = [
     ]
   },
   {
+    "location": "tests/client/desktop/electron",
+    "name": "@myoxus-test/electron",
+    "workspaceDependencies": ["client/libs/desktop-api-contract"]
+  },
+  {
     "location": "tests/client/desktop/local",
     "name": "@myoxus-test/myoxus-desktop",
     "workspaceDependencies": [
@@ -474,6 +479,7 @@ export type PackageName =
   | "@myoxus/track"
   | "@myoxus/ui-facade"
   | "@myoxus/web"
+  | "@myoxus-test/electron"
   | "@myoxus-test/myoxus-desktop"
   | "@myoxus-test/virgultum"
   | "@myoxus-test/myoxus-mobile"

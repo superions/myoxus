@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-owner: myoxus
-repo: packages
+owner: __MYOXUS_UPDATE_OWNER__
+repo: __MYOXUS_UPDATE_REPO__
 provider: custom
 private: false
 updaterCacheDirName: __MYOXUS_UPDATER_CACHE_DIR__

@@ -13,7 +13,7 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 
 export const UPDATE_FEED_PORT = 43443;
-export const UPDATE_FEED_URL = `https://127.0.0.1:${UPDATE_FEED_PORT}/api/v1/repos/myoxus/packages/releases?page=1&limit=50`;
+export const UPDATE_FEED_URL = `https://127.0.0.1:${UPDATE_FEED_PORT}/repos/superions/myoxus/releases?page=1&per_page=50`;
 
 type UpdateFeedEvidence = {
   artifactRequests: number;
@@ -151,9 +151,10 @@ function artifactContentType(name: string): string {
 }
 
 /**
- * Serves one real N+1 package through the same Forgejo release and latest.yml
- * contract consumed by production. The caller owns artifact construction; this
- * fixture never fabricates package bytes or rewrites the package.
+ * Serves one real N+1 package through the channel's production release and
+ * latest.yml contract (GitHub Releases dialect for stable; Forgejo dialect for
+ * beta and internal). The caller owns artifact construction; this fixture never
+ * fabricates package bytes or rewrites the package.
  */
 export async function startRealUpdateFeedServer(
   options: RealUpdateFeedOptions,
@@ -170,10 +171,14 @@ export async function startRealUpdateFeedServer(
   const artifactSize = (await stat(options.artifactPath)).size;
   if (artifactSize <= 0) throw new Error("Update artifact must not be empty");
   // Native packages can be larger than the installation VM's free memory.
-  const hash = createHash("sha512");
-  for await (const chunk of createReadStream(options.artifactPath))
-    hash.update(chunk);
-  const artifactSha512 = hash.digest("base64");
+  const sha512Hash = createHash("sha512");
+  const sha256Hash = createHash("sha256");
+  for await (const chunk of createReadStream(options.artifactPath)) {
+    sha512Hash.update(chunk);
+    sha256Hash.update(chunk);
+  }
+  const artifactSha512 = sha512Hash.digest("base64");
+  const artifactSha256 = sha256Hash.digest("hex");
   const directory = await mkdtemp(
     path.join(tmpdir(), "myoxus-electron-real-update-"),
   );
@@ -191,10 +196,19 @@ export async function startRealUpdateFeedServer(
         "",
       ].join("\n"),
     );
+    const manifestSha256 = createHash("sha256").update(manifest).digest("hex");
+    const githubDialect = options.channel === "stable";
     const origin = `https://127.0.0.1:${options.port}`;
-    const feedUrl = `${origin}/api/v1/repos/myoxus/packages/releases?page=1&limit=50`;
+    const feedPath = githubDialect
+      ? "/repos/superions/myoxus/releases"
+      : "/api/v1/repos/myoxus/packages/releases";
+    const pageSizeParam = githubDialect ? "per_page" : "limit";
+    const feedUrl = `${origin}${feedPath}?page=1&${pageSizeParam}=50`;
     const tag = `desktop-v${options.version}`;
-    const downloadBase = `${origin}/myoxus/packages/releases/download/${tag}`;
+    const downloadPathPrefix = githubDialect
+      ? `/superions/myoxus/releases/download/${tag}`
+      : `/myoxus/packages/releases/download/${tag}`;
+    const downloadBase = `${origin}${downloadPathPrefix}`;
     const releasePayload = Buffer.from(
       JSON.stringify([
         {
@@ -208,11 +222,13 @@ export async function startRealUpdateFeedServer(
             {
               name: "latest.yml",
               size: manifest.length,
+              ...(githubDialect ? { digest: `sha256:${manifestSha256}` } : {}),
               browser_download_url: `${downloadBase}/latest.yml`,
             },
             {
               name: artifactName,
               size: artifactSize,
+              ...(githubDialect ? { digest: `sha256:${artifactSha256}` } : {}),
               browser_download_url: `${downloadBase}/${encodeURIComponent(artifactName)}`,
             },
           ],
@@ -246,9 +262,19 @@ export async function startRealUpdateFeedServer(
         const url = new URL(request.url ?? "/", origin);
         evidence.requestPaths?.push(url.pathname);
         if (
-          url.pathname === "/api/v1/repos/myoxus/packages/releases" &&
+          githubDialect &&
+          (request.headers.authorization ||
+            request.headers.cookie ||
+            request.headers["x-user-staging-id"])
+        ) {
+          response.writeHead(403, { "content-type": "text/plain" });
+          response.end("github update requests must be anonymous");
+          return;
+        }
+        if (
+          url.pathname === feedPath &&
           url.searchParams.get("page") === "1" &&
-          url.searchParams.get("limit") === "50"
+          url.searchParams.get(pageSizeParam) === "50"
         ) {
           evidence.releaseRequests += 1;
           response.writeHead(200, {
@@ -258,10 +284,7 @@ export async function startRealUpdateFeedServer(
           response.end(releasePayload);
           return;
         }
-        if (
-          url.pathname ===
-          `/myoxus/packages/releases/download/${tag}/latest.yml`
-        ) {
+        if (url.pathname === `${downloadPathPrefix}/latest.yml`) {
           evidence.manifestRequests += 1;
           response.writeHead(200, {
             "content-length": manifest.length,
@@ -272,7 +295,7 @@ export async function startRealUpdateFeedServer(
         }
         if (
           url.pathname ===
-          `/myoxus/packages/releases/download/${tag}/${encodeURIComponent(artifactName)}`
+          `${downloadPathPrefix}/${encodeURIComponent(artifactName)}`
         ) {
           evidence.artifactRequests += 1;
           const range = request.headers.range?.match(
@@ -361,6 +384,7 @@ export async function startLinuxUpdateFeedServer(): Promise<LinuxUpdateFeedServe
     const artifactName = `myoxus-${version}-stable-linux-x64.deb`;
     const artifact = Buffer.alloc(8 * 1024 * 1024, 0x4d);
     const sha512 = createHash("sha512").update(artifact).digest("base64");
+    const artifactSha256 = createHash("sha256").update(artifact).digest("hex");
     const manifest = Buffer.from(
       [
         `version: ${version}`,
@@ -372,9 +396,10 @@ export async function startLinuxUpdateFeedServer(): Promise<LinuxUpdateFeedServe
         "",
       ].join("\n"),
     );
+    const manifestSha256 = createHash("sha256").update(manifest).digest("hex");
     const origin = `https://127.0.0.1:${UPDATE_FEED_PORT}`;
     const tag = `desktop-v${version}`;
-    const downloadBase = `${origin}/myoxus/packages/releases/download/${tag}`;
+    const downloadBase = `${origin}/superions/myoxus/releases/download/${tag}`;
     const releasePayload = Buffer.from(
       JSON.stringify([
         {
@@ -388,11 +413,13 @@ export async function startLinuxUpdateFeedServer(): Promise<LinuxUpdateFeedServe
             {
               name: "latest.yml",
               size: manifest.length,
+              digest: `sha256:${manifestSha256}`,
               browser_download_url: `${downloadBase}/latest.yml`,
             },
             {
               name: artifactName,
               size: artifact.length,
+              digest: `sha256:${artifactSha256}`,
               browser_download_url: `${downloadBase}/${artifactName}`,
             },
           ],
@@ -424,9 +451,18 @@ export async function startLinuxUpdateFeedServer(): Promise<LinuxUpdateFeedServe
       (request, response) => {
         const url = new URL(request.url ?? "/", origin);
         if (
-          url.pathname === "/api/v1/repos/myoxus/packages/releases" &&
+          request.headers.authorization ||
+          request.headers.cookie ||
+          request.headers["x-user-staging-id"]
+        ) {
+          response.writeHead(403, { "content-type": "text/plain" });
+          response.end("github update requests must be anonymous");
+          return;
+        }
+        if (
+          url.pathname === "/repos/superions/myoxus/releases" &&
           url.searchParams.get("page") === "1" &&
-          url.searchParams.get("limit") === "50"
+          url.searchParams.get("per_page") === "50"
         ) {
           evidence.releaseRequests += 1;
           response.writeHead(200, {
@@ -439,7 +475,7 @@ export async function startLinuxUpdateFeedServer(): Promise<LinuxUpdateFeedServe
 
         if (
           url.pathname ===
-          `/myoxus/packages/releases/download/${tag}/latest.yml`
+          `/superions/myoxus/releases/download/${tag}/latest.yml`
         ) {
           evidence.manifestRequests += 1;
           response.writeHead(200, {
@@ -452,7 +488,7 @@ export async function startLinuxUpdateFeedServer(): Promise<LinuxUpdateFeedServe
 
         if (
           url.pathname ===
-          `/myoxus/packages/releases/download/${tag}/${artifactName}`
+          `/superions/myoxus/releases/download/${tag}/${artifactName}`
         ) {
           evidence.artifactRequests += 1;
           const range = request.headers.range?.match(/^bytes=(\d+)-$/);

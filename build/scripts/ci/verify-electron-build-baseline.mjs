@@ -84,10 +84,11 @@ function readJson(path) {
 
 function updateMetadataContract() {
   const expected = {
-    owner: "myoxus",
-    repo: "packages",
+    owner: "__MYOXUS_UPDATE_OWNER__",
+    repo: "__MYOXUS_UPDATE_REPO__",
     provider: "custom",
     private: false,
+    updaterCacheDirName: "__MYOXUS_UPDATER_CACHE_DIR__",
   };
   return ["client/apps/electron/resources/templates/app-update.yml"].map(
     (path) => {
@@ -95,11 +96,19 @@ function updateMetadataContract() {
       for (const [key, expectedValue] of Object.entries(expected)) {
         if (value?.[key] !== expectedValue) {
           throw new Error(
-            `${path} must set ${key}=${JSON.stringify(expectedValue)} for the canonical myoxus/packages release target`,
+            `${path} must set ${key}=${JSON.stringify(expectedValue)} for channel-scoped release metadata materialization`,
           );
         }
       }
-      return { path, ...expected };
+      return {
+        path,
+        ...expected,
+        channels: {
+          stable: { owner: "superions", repo: "myoxus" },
+          beta: { owner: "myoxus", repo: "packages" },
+          internal: { owner: "myoxus", repo: "packages" },
+        },
+      };
     },
   );
 }
@@ -526,9 +535,14 @@ function validateFeedPayload(payload) {
     if (!release || typeof release !== "object" || Array.isArray(release)) {
       throw new Error(`release[${releaseIndex}] must be an object`);
     }
-    for (const key of ["tag_name", "name", "body", "published_at"]) {
-      if (typeof release[key] !== "string") {
-        throw new Error(`release[${releaseIndex}].${key} must be a string`);
+    if (typeof release.tag_name !== "string") {
+      throw new Error(`release[${releaseIndex}].tag_name must be a string`);
+    }
+    for (const key of ["name", "body", "published_at"]) {
+      if (release[key] !== null && typeof release[key] !== "string") {
+        throw new Error(
+          `release[${releaseIndex}].${key} must be a string or null`,
+        );
       }
     }
     for (const key of ["draft", "prerelease"]) {
@@ -567,34 +581,44 @@ function validateFeedPayload(payload) {
 
 async function refreshFeeds() {
   const result = {};
-  const url = new URL(
-    "https://git.blume29.de/api/v1/repos/myoxus/packages/releases?page=1&limit=50",
-  );
-  try {
-    const response = await fetch(url, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (response.url && new URL(response.url).origin !== url.origin) {
-      throw new Error(`origin changed to ${new URL(response.url).origin}`);
+  const targets = [
+    [
+      "github",
+      "https://api.github.com/repos/superions/myoxus/releases?page=1&per_page=50",
+    ],
+    [
+      "forgejo",
+      "https://git.blume29.de/api/v1/repos/myoxus/packages/releases?page=1&limit=50",
+    ],
+  ];
+  for (const [name, href] of targets) {
+    const url = new URL(href);
+    try {
+      const response = await fetch(url, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (response.url && new URL(response.url).origin !== url.origin) {
+        throw new Error(`origin changed to ${new URL(response.url).origin}`);
+      }
+      if (response.status >= 300 && response.status < 400) {
+        throw new Error(`redirect status ${response.status}`);
+      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const body = await response.text();
+      const payload = JSON.parse(body);
+      result[name] = {
+        status: "valid",
+        httpStatus: response.status,
+        payloadSha256: sha256(body),
+        snapshot: validateFeedPayload(payload),
+      };
+    } catch (error) {
+      result[name] = {
+        status: "blocked",
+        error: error instanceof Error ? error.message : String(error),
+      };
     }
-    if (response.status >= 300 && response.status < 400) {
-      throw new Error(`redirect status ${response.status}`);
-    }
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const body = await response.text();
-    const payload = JSON.parse(body);
-    result.forgejo = {
-      status: "valid",
-      httpStatus: response.status,
-      payloadSha256: sha256(body),
-      snapshot: validateFeedPayload(payload),
-    };
-  } catch (error) {
-    result.forgejo = {
-      status: "blocked",
-      error: error instanceof Error ? error.message : String(error),
-    };
   }
   mkdirSync(outputRoot, { recursive: true });
   writeFileSync(join(outputRoot, "feed-contracts.json"), stableJson(result));
@@ -779,7 +803,8 @@ function markdownReport(report) {
     "",
     "## Feed contract",
     "",
-    `- Forgejo myoxus/packages: \`${report.feeds.forgejo?.status ?? report.feeds.status}\``,
+    `- GitHub superions/myoxus (stable): \`${report.feeds.github?.status ?? report.feeds.status}\``,
+    `- Forgejo myoxus/packages (beta/internal): \`${report.feeds.forgejo?.status ?? report.feeds.status}\``,
     "",
     "## Output inventory",
     "",

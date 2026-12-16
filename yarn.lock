@@ -39,12 +39,12 @@ __metadata:
   linkType: hard
 
 "@atlaskit/pragmatic-drag-and-drop-hitbox@npm:^1.1.0":
-  version: 1.1.0
-  resolution: "@atlaskit/pragmatic-drag-and-drop-hitbox@npm:1.1.0"
+  version: 1.2.0
+  resolution: "@atlaskit/pragmatic-drag-and-drop-hitbox@npm:1.2.0"
   dependencies:
-    "@atlaskit/pragmatic-drag-and-drop": "npm:^1.6.0"
+    "@atlaskit/pragmatic-drag-and-drop": "npm:^1.8.0"
     "@babel/runtime": "npm:^7.0.0"
-  checksum: 10/47669b2d19eba8a3a7de787fa0d6ab8b171b7e7465249afe3ab28f5e522abacc2acf5e07e3661ce781ad9171ca08a2e0ce269413d18dfe0c5f3f858995d2b783
+  checksum: 10/ea6dc888c096028070cbed62dc7bcede8e4e095ce7a949337ac87c2681672342906e4dfb11cb68c1bf2631cda1505291c24c6fc1f889c28e6d6b3772587c6b54
   languageName: node
   linkType: hard
 
@@ -863,7 +863,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-codegen/plugin-helpers@npm:^7.4.1, @graphql-codegen/plugin-helpers@npm:^7.4.2":
+"@graphql-codegen/plugin-helpers@npm:^7.4.2":
   version: 7.4.2
   resolution: "@graphql-codegen/plugin-helpers@npm:7.4.2"
   dependencies:
@@ -878,7 +878,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-codegen/schema-ast@npm:^6.1.0, @graphql-codegen/schema-ast@npm:^6.1.1":
+"@graphql-codegen/schema-ast@npm:^6.1.1":
   version: 6.1.1
   resolution: "@graphql-codegen/schema-ast@npm:6.1.1"
   dependencies:
@@ -892,12 +892,12 @@ __metadata:
   linkType: hard
 
 "@graphql-codegen/typescript-operations@npm:^6.1.10":
-  version: 6.1.10
-  resolution: "@graphql-codegen/typescript-operations@npm:6.1.10"
+  version: 6.2.0
+  resolution: "@graphql-codegen/typescript-operations@npm:6.2.0"
   dependencies:
-    "@graphql-codegen/plugin-helpers": "npm:^7.4.1"
-    "@graphql-codegen/schema-ast": "npm:^6.1.0"
-    "@graphql-codegen/visitor-plugin-common": "npm:^7.2.8"
+    "@graphql-codegen/plugin-helpers": "npm:^7.4.2"
+    "@graphql-codegen/schema-ast": "npm:^6.1.1"
+    "@graphql-codegen/visitor-plugin-common": "npm:^7.5.0"
     auto-bind: "npm:^5.0.0"
     tslib: "npm:^2.8.0"
   peerDependencies:
@@ -906,7 +906,7 @@ __metadata:
   peerDependenciesMeta:
     graphql-sock:
       optional: true
-  checksum: 10/b623830e1762d123ddb7de897f9c92fd2971f2eb646a3f931f1ed7b380e953ff058611e09d021426108b8ca13cc0abeb0e8f1a9bd2acb49ebffc0baf7b827323
+  checksum: 10/76cd0c924cc5363daeef6d85a938bc7b72c99bb3318f92fa67bd15f4947bb8550f351efbdf1f0b79aff8ceb7778ae1d8d0889de8f4852be468d245b125b46d8d
   languageName: node
   linkType: hard
 
@@ -925,7 +925,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-codegen/visitor-plugin-common@npm:^7.2.10, @graphql-codegen/visitor-plugin-common@npm:^7.2.8":
+"@graphql-codegen/visitor-plugin-common@npm:^7.2.10":
   version: 7.2.10
   resolution: "@graphql-codegen/visitor-plugin-common@npm:7.2.10"
   dependencies:
@@ -942,6 +942,26 @@ __metadata:
   peerDependencies:
     graphql: ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0 || ^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0
   checksum: 10/0bfa2255b8fa99adb39cc1ed52de0971d9b3db3ce38639d5b53d643f90fee86790cc64b414cab3af254e1c1f8e9c151199adda7d734a8e5b8ac2e7a6f5445938
+  languageName: node
+  linkType: hard
+
+"@graphql-codegen/visitor-plugin-common@npm:^7.5.0":
+  version: 7.5.0
+  resolution: "@graphql-codegen/visitor-plugin-common@npm:7.5.0"
+  dependencies:
+    "@graphql-codegen/plugin-helpers": "npm:^7.4.2"
+    "@graphql-tools/optimize": "npm:^2.0.0"
+    "@graphql-tools/relay-operation-optimizer": "npm:^7.1.12"
+    "@graphql-tools/utils": "npm:^12.0.3"
+    auto-bind: "npm:^5.0.0"
+    change-case-all: "npm:^2.1.0"
+    dependency-graph: "npm:^1.0.0"
+    graphql-tag: "npm:^2.11.0"
+    parse-filepath: "npm:^1.0.2"
+    tslib: "npm:^2.8.0"
+  peerDependencies:
+    graphql: ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0 || ^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0
+  checksum: 10/2d7bd73049b61c20bdaf75e970b07e2e51007266a70a4a66db9a59fcf1f95c117bedbe1342e69d6e7e0ea33609a0715bbf8eeaeb9eed1a31699a14236b2c48ee
   languageName: node
   linkType: hard
 
@@ -1906,7 +1926,7 @@ __metadata:
     idb: "npm:^8.0.0"
     katex: "npm:0.19.1"
     lodash-es: "npm:4.18.1"
-    mediabunny: "npm:1.66.6"
+    mediabunny: "npm:1.66.7"
     nanoid: "npm:6.0.2"
     pdfjs-dist: "npm:^6.5.438"
     react: "npm:19.3.1"
@@ -4940,12 +4960,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:*, @types/node@npm:26.6.11, @types/node@npm:>=20.0.0, @types/node@npm:^26.6.7":
-  version: 26.6.11
-  resolution: "@types/node@npm:26.6.11"
+"@types/node@npm:*, @types/node@npm:26.6.12, @types/node@npm:>=20.0.0, @types/node@npm:^26.6.7":
+  version: 26.6.12
+  resolution: "@types/node@npm:26.6.12"
   dependencies:
     undici-types: "npm:~8.9.0"
-  checksum: 10/684887f6f6d1fec32605d9707a11614ededc482b270708d7da0aad6ef2a8641d3aad52c060178450373f88d770743cd43f0d43f9d977da6813b020639e800f58
+  checksum: 10/118a36a9f5d69ca8b2d4e7ced7ea3c79d283f6be064da4775235c7bc0917cb44257be1d4e75811da494a7434e52a7c687a0c1513b01ddd4197385e2ce1f40fe2
   languageName: node
   linkType: hard
 
@@ -8156,13 +8176,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"mediabunny@npm:1.66.6":
-  version: 1.66.6
-  resolution: "mediabunny@npm:1.66.6"
+"mediabunny@npm:1.66.7":
+  version: 1.66.7
+  resolution: "mediabunny@npm:1.66.7"
   dependencies:
     "@types/dom-mediacapture-transform": "npm:^0.1.11"
     "@types/dom-webcodecs": "npm:0.1.13"
-  checksum: 10/11841983a6f7bb847fedacb9c5d417d253a77fffd4d7bec76c9e24568fe2e3b891b1d4cbcd16c3c30aa1669d819d1ec9c19ea7c6136ec2c6a4062d7f13dabab8
+  checksum: 10/89bd7564a7428bf108d819f23415c2e572c1fdd6d915ed1706fc315340325d2ca682beca822fa5447f8e87cdd2664ec971a5d4727a2bc24088b8bf80dfc68121
   languageName: node
   linkType: hard
 
@@ -8562,12 +8582,12 @@ __metadata:
   linkType: hard
 
 "minimatch@npm:^11.0.1, minimatch@npm:^11.0.12, minimatch@npm:^11.0.5":
-  version: 11.0.12
-  resolution: "minimatch@npm:11.0.12"
+  version: 11.0.13
+  resolution: "minimatch@npm:11.0.13"
   dependencies:
     "@isaacs/nonrecursive-glob-match": "npm:^1.1.0"
     brace-expansion: "npm:^5.0.12"
-  checksum: 10/e91cdc9fd73db09df01fac0265684b51afac62b45b99ffc4939f608b28ef6b2c4372d85e4ca3bf9198cd88c168edf385755746056842deeeec05befc5362867c
+  checksum: 10/346d13e4cfe73ea23a0f4a83923ed43e1c9e7cf2e64fa5c1d39fc95626a8cbf95735bc95fab6d40c19f047701224b7070317518ef972edd0e617ad2439618bd4
   languageName: node
   linkType: hard
 
@@ -9682,20 +9702,11 @@ __metadata:
   linkType: hard
 
 "semver@npm:^6.3.1":
-  version: 6.3.1
-  resolution: "semver@npm:6.3.1"
+  version: 6.3.2
+  resolution: "semver@npm:6.3.2"
   bin:
     semver: bin/semver.js
-  checksum: 10/1ef3a85bd02a760c6ef76a45b8c1ce18226de40831e02a00bad78485390b98b6ccaa31046245fc63bba4a47a6a592b6c7eedc65cc47126e60489f9cc1ce3ed7e
-  languageName: node
-  linkType: hard
-
-"semver@npm:~7.7.3":
-  version: 7.7.4
-  resolution: "semver@npm:7.7.4"
-  bin:
-    semver: bin/semver.js
-  checksum: 10/26bdc6d58b29528f4142d29afb8526bc335f4fc04c4a10f2b98b217f277a031c66736bf82d3d3bb354a2f6a3ae50f18fd62b053c4ac3f294a3d10a61f5075b75
+  checksum: 10/57f6808743a77f209a9a53bd3eac1c4e83f4be00f83798bffd3af4d383511da3a9dd06cc29a0284c944136d5d90a7a25a175e8e587c75d62b2bb57794e98f8a0
   languageName: node
   linkType: hard
 
@@ -9974,10 +9985,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:8.1.6":
-  version: 8.1.6
-  resolution: "tar@npm:8.1.6"
-  checksum: 10/0d34bab6e5fa1aa7f3191362251fbda88fa36bf2317754922ba12e66bfe51352ec81c84af8a04cdcecb7ccb8504d6b96284442c132e35bd6c58b1921d43a2e1f
+"tar@npm:8.1.8":
+  version: 8.1.8
+  resolution: "tar@npm:8.1.8"
+  checksum: 10/4ab2a73c7fed82dd59b716f6df90fccd683186fe7a6e7bcfb2e446846862a2061476f5801c76525f412d51b1709c2b510d2c2de1fad69e96f13ce543310b61e2
   languageName: node
   linkType: hard
 
@@ -10109,8 +10120,8 @@ __metadata:
   linkType: hard
 
 "tsx@npm:^4.23.15":
-  version: 4.23.15
-  resolution: "tsx@npm:4.23.15"
+  version: 4.23.16
+  resolution: "tsx@npm:4.23.16"
   dependencies:
     esbuild: "npm:~0.28.0"
     fsevents: "npm:~2.3.3"
@@ -10119,7 +10130,7 @@ __metadata:
       optional: true
   bin:
     tsx: dist/cli.mjs
-  checksum: 10/f531aca9143a8ba08cf3053bd403a8b036d7bfffacc83c611486215d8cd41febad754d89f02c0bf92e55b747518b9ea124bfe76b55262b40be850f3ee938e4ff
+  checksum: 10/0d585ac23ebb3ca224ed821281a864a2f6ee1c27a8a05a4eca51c1bb14aabba8c55d59bf80b0eb0592c3a7ffa1799aa427e3f2c490d2d3cb5f14a3bb50d72570
   languageName: node
   linkType: hard
 

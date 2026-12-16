@@ -8,9 +8,11 @@ import { stringify } from "yaml";
 
 import { resolveDesktopUpdater } from "../../src/main/updater/desktop-updater-port";
 import {
+  defaultReleaseFeedForChannel,
   findUpdateManifestAsset,
   FORGEJO_RELEASE_FEED,
   GITHUB_RELEASE_FEED,
+  parseFeedRepository,
   parseUpdateManifest,
   selectDesktopRelease,
   UpdateContractError,
@@ -101,7 +103,11 @@ describe("Forgejo desktop release selection", () => {
       ],
     ]) {
       expect(
-        selectDesktopRelease(JSON.stringify(ordered), "stable").tag_name,
+        selectDesktopRelease(
+          JSON.stringify(ordered),
+          "stable",
+          new URL(FORGEJO_RELEASE_FEED),
+        ).tag_name,
       ).toBe("desktop-v0.42.0");
       expect(
         selectDesktopRelease(JSON.stringify(ordered), "beta").tag_name,
@@ -133,7 +139,11 @@ describe("Forgejo desktop release selection", () => {
       ).tag_name,
     ).toBe("linux-client-v0.42.0");
     expect(
-      selectDesktopRelease(JSON.stringify([linux, desktop]), "stable").tag_name,
+      selectDesktopRelease(
+        JSON.stringify([linux, desktop]),
+        "stable",
+        new URL(FORGEJO_RELEASE_FEED),
+      ).tag_name,
     ).toBe("desktop-v0.42.0");
   });
 
@@ -161,8 +171,11 @@ describe("Forgejo desktop release selection", () => {
       ).tag_name,
     ).toBe("windows-client-v0.42.0");
     expect(
-      selectDesktopRelease(JSON.stringify([windows, desktop]), "stable")
-        .tag_name,
+      selectDesktopRelease(
+        JSON.stringify([windows, desktop]),
+        "stable",
+        new URL(FORGEJO_RELEASE_FEED),
+      ).tag_name,
     ).toBe("desktop-v0.42.0");
   });
 
@@ -212,11 +225,17 @@ describe("Forgejo desktop release selection", () => {
         selectDesktopRelease(
           JSON.stringify([release("0.42.0"), release("0.42.0")]),
           "stable",
+          new URL(FORGEJO_RELEASE_FEED),
         ),
       "ERR_UPDATE_RELEASE_AMBIGUOUS",
     );
     expectContractError(
-      () => selectDesktopRelease(JSON.stringify({ releases: [] }), "stable"),
+      () =>
+        selectDesktopRelease(
+          JSON.stringify({ releases: [] }),
+          "stable",
+          new URL(FORGEJO_RELEASE_FEED),
+        ),
       "ERR_UPDATE_FEED_CONTRACT",
     );
   });
@@ -272,7 +291,13 @@ describe("latest.yml contract", () => {
     [{ platform: "linux", arch: "x64", backend: "deb" }, ".deb"],
     [{ platform: "linux", arch: "x64", backend: "rpm" }, ".rpm"],
   ] as const)("resolves exactly one %o update asset", (target, extension) => {
-    const parsed = parseUpdateManifest(payload, candidate, "stable", target);
+    const parsed = parseUpdateManifest(
+      payload,
+      candidate,
+      "stable",
+      target,
+      new URL(FORGEJO_RELEASE_FEED),
+    );
     expect(parsed.version).toBe(version);
     expect(parsed.files).toHaveLength(1);
     expect(parsed.files[0].url).toMatch(
@@ -296,11 +321,17 @@ describe("latest.yml contract", () => {
     ]);
 
     expect(
-      parseUpdateManifest(linuxPayload, linuxCandidate, "stable", {
-        platform: "linux",
-        arch: "x64",
-        backend: "deb",
-      }).tag,
+      parseUpdateManifest(
+        linuxPayload,
+        linuxCandidate,
+        "stable",
+        {
+          platform: "linux",
+          arch: "x64",
+          backend: "deb",
+        },
+        new URL(FORGEJO_RELEASE_FEED),
+      ).tag,
     ).toBe(`linux-client-v${version}`);
   });
 
@@ -321,18 +352,26 @@ describe("latest.yml contract", () => {
         windowsCandidate,
         "stable",
         { platform: "win32", arch: "x64", backend: "nsis" },
+        new URL(FORGEJO_RELEASE_FEED),
       ).tag,
     ).toBe(`windows-client-v${version}`);
   });
 
   it("rejects tag divergence, bad integrity, missing assets and duplicate files", () => {
+    const forgejoFeed = new URL(FORGEJO_RELEASE_FEED);
     expectContractError(
       () =>
-        parseUpdateManifest(manifest("0.42.1", files), candidate, "stable", {
-          platform: "win32",
-          arch: "x64",
-          backend: "nsis",
-        }),
+        parseUpdateManifest(
+          manifest("0.42.1", files),
+          candidate,
+          "stable",
+          {
+            platform: "win32",
+            arch: "x64",
+            backend: "nsis",
+          },
+          forgejoFeed,
+        ),
       "ERR_UPDATE_MANIFEST_CONTRACT",
     );
     expectContractError(
@@ -342,6 +381,7 @@ describe("latest.yml contract", () => {
           candidate,
           "stable",
           { platform: "win32", arch: "x64", backend: "nsis" },
+          forgejoFeed,
         ),
       "ERR_UPDATE_MANIFEST_CONTRACT",
     );
@@ -355,6 +395,7 @@ describe("latest.yml contract", () => {
           candidate,
           "stable",
           { platform: "win32", arch: "x64", backend: "nsis" },
+          forgejoFeed,
         ),
       "ERR_UPDATE_MANIFEST_CONTRACT",
     );
@@ -367,6 +408,7 @@ describe("latest.yml contract", () => {
           candidate,
           "stable",
           { platform: "linux", arch: "arm64", backend: "deb" },
+          forgejoFeed,
         ),
       "ERR_UPDATE_ASSET_CONTRACT",
     );
@@ -383,7 +425,12 @@ describe("latest.yml contract", () => {
         files: [...files, { name: "latest.yml" }, { name }],
       });
       expectContractError(
-        () => selectDesktopRelease(JSON.stringify([poisoned]), "stable"),
+        () =>
+          selectDesktopRelease(
+            JSON.stringify([poisoned]),
+            "stable",
+            new URL(FORGEJO_RELEASE_FEED),
+          ),
         "ERR_UPDATE_ASSET_CONTRACT",
       );
     }
@@ -454,29 +501,47 @@ describe("public updater backend selection", () => {
 });
 
 describe("complete paginated release inventory", () => {
-  it("selects the highest release on a later page before requesting its manifest", async () => {
+  it("defaults stable to GitHub and selects the highest release on a later page before requesting its manifest", async () => {
     const { MyoxusUpdateProvider } =
       await import("../../src/main/updater/myoxus-update-provider");
+    const onBeforeRequest = vi.fn();
+    const updater = { netSession: { webRequest: { onBeforeRequest } } };
+    const latestManifest = manifest("0.99.0", [
+      { name: "myoxus-0.99.0-stable-windows-x64.exe" },
+    ]);
+    const githubRelease = (
+      version: string,
+      manifestSize = Buffer.byteLength(latestManifest),
+    ) => {
+      const item = release(version, {
+        files: [
+          { name: `myoxus-${version}-stable-windows-x64.exe` },
+          { name: "latest.yml", size: manifestSize },
+        ],
+      });
+      for (const asset of item.assets) {
+        asset.browser_download_url = `https://github.com/superions/myoxus/releases/download/${item.tag_name}/${asset.name}`;
+      }
+      return item;
+    };
     const provider = new MyoxusUpdateProvider(
       MyoxusUpdateProvider.configFeed({
         channel: "stable",
         target: { platform: "win32", arch: "x64", backend: "nsis" },
       }),
-      {} as never,
+      updater as unknown as AppUpdater,
       { executor: {} } as never,
     );
+    expect(provider.feedUrl.href).toBe(GITHUB_RELEASE_FEED);
     const request = vi
       .spyOn(provider as any, "httpRequest")
       .mockImplementation(async (url: any) => {
-        if (url.pathname.endsWith("latest.yml"))
-          return manifest("0.99.0", [
-            { name: "myoxus-0.99.0-stable-windows-x64.exe" },
-          ]);
+        if (url.pathname.endsWith("latest.yml")) return latestManifest;
         if (url.searchParams.get("page") === "1")
           return JSON.stringify(
-            Array.from({ length: 50 }, () => release("0.42.0")),
+            Array.from({ length: 50 }, () => githubRelease("0.42.0")),
           );
-        return JSON.stringify([release("0.99.0")]);
+        return JSON.stringify([githubRelease("0.99.0")]);
       });
     await expect(provider.getLatestVersion()).resolves.toMatchObject({
       version: "0.99.0",
@@ -484,21 +549,26 @@ describe("complete paginated release inventory", () => {
     expect(request).toHaveBeenCalledTimes(3);
   });
 
-  it("fails a broken later page rather than accepting the first page", async () => {
+  it("keeps beta on Forgejo and fails a broken later page rather than accepting the first page", async () => {
     const { MyoxusUpdateProvider } =
       await import("../../src/main/updater/myoxus-update-provider");
     const provider = new MyoxusUpdateProvider(
       MyoxusUpdateProvider.configFeed({
-        channel: "stable",
+        channel: "beta",
         target: { platform: "win32", arch: "x64", backend: "nsis" },
       }),
       {} as never,
       { executor: {} } as never,
     );
+    expect(provider.feedUrl.href).toBe(FORGEJO_RELEASE_FEED);
     const request = vi
       .spyOn(provider as any, "httpRequest")
       .mockResolvedValueOnce(
-        JSON.stringify(Array.from({ length: 50 }, () => release("0.42.0"))),
+        JSON.stringify(
+          Array.from({ length: 50 }, () =>
+            release("0.42.0-beta.1", { prerelease: true }),
+          ),
+        ),
       )
       .mockResolvedValueOnce("invalid");
     await expect(provider.getLatestVersion()).rejects.toThrow();
@@ -613,5 +683,34 @@ describe("public GitHub desktop copies", () => {
     foreign.assets[0].browser_download_url =
       foreign.assets[0].browser_download_url.replace("superions", "other");
     expect(() => parse(copied, foreign)).toThrow(UpdateContractError);
+  });
+
+  it("routes only stable to GitHub by default and accepts HTTPS loopback GitHub E2E feeds", () => {
+    expect(defaultReleaseFeedForChannel("stable")).toBe(GITHUB_RELEASE_FEED);
+    expect(defaultReleaseFeedForChannel("beta")).toBe(FORGEJO_RELEASE_FEED);
+    expect(defaultReleaseFeedForChannel("internal")).toBe(FORGEJO_RELEASE_FEED);
+
+    const loopbackFeed = new URL(
+      "https://127.0.0.1:44000/repos/superions/myoxus/releases?page=1&per_page=50",
+    );
+    expect(parseFeedRepository(loopbackFeed)).toEqual({
+      github: true,
+      pageSize: "per_page",
+      downloadRoot:
+        "https://127.0.0.1:44000/superions/myoxus/releases/download",
+    });
+    const loopbackRelease = structuredClone(github);
+    for (const asset of loopbackRelease.assets) {
+      asset.browser_download_url = `https://127.0.0.1:44000/superions/myoxus/releases/download/${tag}/${asset.name}`;
+    }
+    expect(
+      parseUpdateManifest(
+        manifest(version, [{ name }]),
+        loopbackRelease,
+        "stable",
+        target,
+        loopbackFeed,
+      ).files[0].url,
+    ).toBe(loopbackRelease.assets[0].browser_download_url);
   });
 });

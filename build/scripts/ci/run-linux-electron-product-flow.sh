@@ -8,18 +8,29 @@ password="${E2E_USER_PASSWORD:?}"
 unset E2E_USER_EMAIL E2E_USER_PASSWORD
 test "$(node -p 'process.versions.node.split(".")[0]')" = 26
 root="$(mktemp -d /tmp/myoxus-flow-XXXXXXXX)"
+installed_package=""
 cleanup() {
+  local rc=$?
   # dbus-run-session returns before the document portal releases its FUSE
   # mount. Never traverse portal files, even if the session fails to exit.
   local deadline=$((SECONDS+10))
   while grep -Fq " $root/" /proc/self/mountinfo; do
     if (( SECONDS >= deadline )); then
       echo "Mount still active below $root after D-Bus shutdown" >&2
-      return 1
+      rc=1
+      break
     fi
     sleep 0.1
   done
+  if [[ -n "$installed_package" ]]; then
+    if [[ "$PACKAGE_FORMAT" == deb ]]; then
+      sudo -n apt-get purge -y "$installed_package" || rc=1
+    elif [[ "$PACKAGE_FORMAT" == rpm ]]; then
+      sudo -n dnf remove -y "$installed_package" || rc=1
+    fi
+  fi
   rm -rf --one-file-system -- "$root"
+  return "$rc"
 }
 trap cleanup EXIT
 export XDG_RUNTIME_DIR="$root/run"
@@ -36,6 +47,11 @@ case "$PACKAGE_FORMAT" in
     exec 9>/var/lib/forgejo-runner/package-maintenance.lock
     flock -w 300 9
     node build/scripts/ci/verify-installed-linux-package.mjs dist/release-linux "$PACKAGE_FORMAT"
+    if [[ "$BUILD_TYPE" == stable ]]; then
+      installed_package="myoxus"
+    else
+      installed_package="myoxus-$BUILD_TYPE"
+    fi
     MYOXUS_ELECTRON_EXECUTABLE="$(node -p "require('./output/linux-install-$PACKAGE_FORMAT/startup.json').executable")"
     export MYOXUS_ELECTRON_EXECUTABLE
     ;;

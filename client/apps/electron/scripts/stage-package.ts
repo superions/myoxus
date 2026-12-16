@@ -17,6 +17,7 @@ import {
 } from "./lib/package-layout";
 import {
   createPackagingIdentity,
+  materializeAppUpdateConfig,
   materializeLinuxAppArmor,
   materializeLinuxMetainfo,
 } from "./lib/packaging-config";
@@ -160,7 +161,7 @@ async function createStage(): Promise<void> {
       path.join(temporary, "package.json"),
       `${JSON.stringify(stageManifest, null, 2)}\n`,
     );
-    const updateTemplate = (
+    const updateTemplate = materializeAppUpdateConfig(
       await fs.readFile(
         path.join(
           context.electronDir,
@@ -169,10 +170,8 @@ async function createStage(): Promise<void> {
           "app-update.yml",
         ),
         "utf8",
-      )
-    ).replace(
-      "__MYOXUS_UPDATER_CACHE_DIR__",
-      `${context.productName.toLowerCase()}-updater`,
+      ),
+      context,
     );
     const electronE2e = process.env.ELECTRON_E2E === "1";
     const electronE2eUpdateFeed =

@@ -12,10 +12,10 @@ import {
 } from "electron-updater";
 
 import {
+  defaultReleaseFeedForChannel,
   type DesktopReleaseChannel,
   type DesktopUpdateTarget,
   findUpdateManifestAsset,
-  FORGEJO_RELEASE_FEED,
   type MyoxusUpdateInfo,
   parseUpdateManifest,
   parseReleasePayload,
@@ -36,7 +36,7 @@ type MyoxusProviderOptions = CustomPublishOptions & {
 export class MyoxusUpdateProvider extends Provider<MyoxusUpdateInfo> {
   static configFeed({
     channel,
-    feedUrl = FORGEJO_RELEASE_FEED,
+    feedUrl = defaultReleaseFeedForChannel(channel),
     target,
   }: {
     channel: DesktopReleaseChannel;

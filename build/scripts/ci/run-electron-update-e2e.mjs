@@ -113,7 +113,10 @@ const feedCellIndex =
       ? 9 + ["arm64", "x64"].indexOf(arch) * 3 + channelIndex
       : 15 + ["nsis", "zip"].indexOf(backend) * 3 + channelIndex;
 const feedPort = 44000 + feedCellIndex;
-const feedUrl = `https://127.0.0.1:${feedPort}/api/v1/repos/myoxus/packages/releases?page=1&limit=50`;
+const feedUrl =
+  channel === "stable"
+    ? `https://127.0.0.1:${feedPort}/repos/superions/myoxus/releases?page=1&per_page=50`
+    : `https://127.0.0.1:${feedPort}/api/v1/repos/myoxus/packages/releases?page=1&limit=50`;
 const productName = channel === "stable" ? "Myoxus" : `Myoxus-${channel}`;
 const artifactFormat =
   backend === "homebrew" ? "dmg" : backend === "nsis" ? "exe" : backend;

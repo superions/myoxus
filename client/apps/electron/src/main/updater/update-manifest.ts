@@ -14,6 +14,12 @@ export const GITHUB_RELEASE_FEED =
   "https://api.github.com/repos/superions/myoxus/releases?page=1&per_page=50";
 
 export type DesktopReleaseChannel = "beta" | "internal" | "stable";
+
+export function defaultReleaseFeedForChannel(
+  channel: DesktopReleaseChannel,
+): string {
+  return channel === "stable" ? GITHUB_RELEASE_FEED : FORGEJO_RELEASE_FEED;
+}
 export type DesktopUpdateTarget =
   | { platform: "darwin"; arch: "arm64" | "x64"; backend: "macos" }
   | { platform: "win32"; arch: "arm64" | "x64"; backend: "nsis" }
@@ -116,14 +122,15 @@ function versionFromReleaseTag(
 
 /** Validate the endpoint before issuing even the first anonymous request. */
 export function parseFeedRepository(feedUrl: URL) {
+  const loopback =
+    feedUrl.protocol === "https:" &&
+    feedUrl.hostname === "127.0.0.1" &&
+    Boolean(feedUrl.port);
   const github =
-    feedUrl.origin === "https://api.github.com" &&
+    (feedUrl.origin === "https://api.github.com" || loopback) &&
     feedUrl.pathname === "/repos/superions/myoxus/releases";
   const forgejo =
-    (feedUrl.origin === "https://git.blume29.de" ||
-      (feedUrl.protocol === "https:" &&
-        feedUrl.hostname === "127.0.0.1" &&
-        feedUrl.port)) &&
+    (feedUrl.origin === "https://git.blume29.de" || loopback) &&
     feedUrl.pathname === "/api/v1/repos/myoxus/packages/releases";
   const pageSize = github ? "per_page" : "limit";
   if (
@@ -141,7 +148,7 @@ export function parseFeedRepository(feedUrl: URL) {
     github,
     pageSize,
     downloadRoot: github
-      ? "https://github.com/superions/myoxus/releases/download"
+      ? `${loopback ? feedUrl.origin : "https://github.com"}/superions/myoxus/releases/download`
       : `${feedUrl.origin}/myoxus/packages/releases/download`,
   };
 }
@@ -207,7 +214,7 @@ function validateReleaseAssets(release: DesktopRelease, feedUrl: URL): void {
 export function selectDesktopRelease(
   payload: string | DesktopRelease[],
   channel: DesktopReleaseChannel,
-  feedUrl = new URL(FORGEJO_RELEASE_FEED),
+  feedUrl = new URL(defaultReleaseFeedForChannel(channel)),
   target?: DesktopUpdateTarget,
 ): DesktopRelease {
   parseFeedRepository(feedUrl);
@@ -338,7 +345,7 @@ export function parseUpdateManifest(
   release: DesktopRelease,
   channel: DesktopReleaseChannel,
   target: DesktopUpdateTarget,
-  feedUrl = new URL(FORGEJO_RELEASE_FEED),
+  feedUrl = new URL(defaultReleaseFeedForChannel(channel)),
 ): MyoxusUpdateInfo {
   validateReleaseAssets(release, feedUrl);
   const version = versionFromReleaseTag(release.tag_name, target)?.version;

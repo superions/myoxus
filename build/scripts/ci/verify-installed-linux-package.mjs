@@ -163,10 +163,17 @@ export function rpmInstallAction(artifactVersion, installedVersion) {
 }
 
 async function main() {
-  const [directory, kind] = process.argv.slice(2);
+  const positionals = process.argv
+    .slice(2)
+    .filter((arg) => !arg.startsWith("--"));
+  const flags = new Set(
+    process.argv.slice(2).filter((arg) => arg.startsWith("--")),
+  );
+  const removeAfterVerify = flags.has("--remove-after-verify");
+  const [directory, kind] = positionals;
   if (!directory)
     throw new Error(
-      "Usage: verify-installed-linux-package.mjs <release-dir> <deb|rpm>",
+      "Usage: verify-installed-linux-package.mjs <release-dir> <deb|rpm> [--remove-after-verify]",
     );
   const version = process.env.MYOXUS_RELEASE_VERSION;
   const channel = process.env.BUILD_TYPE ?? "stable";
@@ -236,6 +243,7 @@ async function main() {
           "-y",
           artifact,
         ];
+  let installedByProbe = false;
   try {
     const output = run("sudo", [
       "-n",
@@ -244,6 +252,7 @@ async function main() {
       "300s",
       ...install,
     ]);
+    installedByProbe = true;
     fs.writeFileSync(path.join(evidence, "installation.log"), output + "\n");
   } catch (error) {
     fs.writeFileSync(
@@ -531,6 +540,14 @@ async function main() {
     throw error;
   } finally {
     await cleanup();
+    if (removeAfterVerify && installedByProbe) {
+      run(
+        "sudo",
+        kind === "deb"
+          ? ["-n", "apt-get", "purge", "-y", packageName]
+          : ["-n", "dnf", "remove", "-y", packageName],
+      );
+    }
   }
 }
 

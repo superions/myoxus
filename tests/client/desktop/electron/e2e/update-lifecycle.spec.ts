@@ -278,6 +278,7 @@ async function openWorkbench(app: ElectronApplication): Promise<Page> {
         .catch(() => false);
       if (ready) return candidate;
     }
+    return undefined;
   }
   let page: Page | undefined;
   await expect
@@ -588,6 +589,11 @@ test("real two-version desktop update lifecycle", async () => {
     expect(server.releaseRequests).toBeGreaterThanOrEqual(1);
     expect(server.manifestRequests).toBeGreaterThanOrEqual(1);
     expect(server.artifactRequests).toBeGreaterThanOrEqual(1);
+    expect(server.requestPaths).toContain(
+      channel === "stable"
+        ? "/repos/superions/myoxus/releases"
+        : "/api/v1/repos/myoxus/packages/releases",
+    );
     expect(server.bytesServed).toBeGreaterThanOrEqual(fixture.artifactSize);
     const artifactHash = createHash("sha512");
     for await (const chunk of createReadStream(artifactPath))

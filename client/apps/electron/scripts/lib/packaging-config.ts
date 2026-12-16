@@ -26,6 +26,28 @@ export interface PackagingIdentity {
   windowsIco: string;
 }
 
+/** Stable desktop releases use public GitHub Releases; non-stable stays on Forgejo. */
+export function materializeAppUpdateConfig(
+  template: string,
+  context: Pick<BuildContext, "buildType" | "productName">,
+): string {
+  const target =
+    context.buildType === "stable"
+      ? { owner: "superions", repo: "myoxus" }
+      : { owner: "myoxus", repo: "packages" };
+  const materialized = template
+    .replaceAll("__MYOXUS_UPDATE_OWNER__", target.owner)
+    .replaceAll("__MYOXUS_UPDATE_REPO__", target.repo)
+    .replaceAll(
+      "__MYOXUS_UPDATER_CACHE_DIR__",
+      `${context.productName.toLowerCase()}-updater`,
+    );
+  if (materialized.includes("__MYOXUS_")) {
+    throw new Error("app-update.yml template was not fully materialized");
+  }
+  return materialized;
+}
+
 /** Ubuntu's executable-scoped policy permits Chromium's user namespace sandbox. */
 export function materializeLinuxAppArmor(
   identity: Pick<PackagingIdentity, "productName">,

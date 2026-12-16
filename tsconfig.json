@@ -76,6 +76,7 @@
     { "path": "./client/libs/track" },
     { "path": "./client/libs/ui-facade" },
     { "path": "./client/web/workspaces/web" },
+    { "path": "./tests/client/desktop/electron" },
     { "path": "./tests/client/desktop/local" },
     { "path": "./tests/client/editor-core/virgultum" },
     { "path": "./tests/client/mobile/app" },

@@ -15,9 +15,5 @@
     "fixtures/product-flow.ts",
     "playwright.config.ts"
   ],
-  "references": [
-    {
-      "path": "../../../../client/libs/desktop-api-contract"
-    }
-  ]
+  "references": [{ "path": "../../../../client/libs/desktop-api-contract" }]
 }

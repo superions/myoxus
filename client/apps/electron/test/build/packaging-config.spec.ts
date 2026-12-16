@@ -19,6 +19,7 @@ import {
   assertPackagingTarget,
   createApplicationPackagerValues,
   createPackagingIdentity,
+  materializeAppUpdateConfig,
   materializeLinuxAppArmor,
   materializeLinuxMetainfo,
 } from "../../scripts/lib/packaging-config";
@@ -92,6 +93,36 @@ describe("Electron packaging identity", () => {
     );
     expect(metainfo).not.toContain("__MYOXUS_");
   });
+
+  test.each([
+    ["stable", "superions", "myoxus", "myoxus-updater"],
+    ["beta", "myoxus", "packages", "myoxus-beta-updater"],
+    ["internal", "myoxus", "packages", "myoxus-internal-updater"],
+  ] as const)(
+    "materializes app-update.yml for %s to %s/%s",
+    async (buildType, owner, repo, cacheDir) => {
+      const context = createBuildContext({ BUILD_TYPE: buildType }, [
+        "--platform",
+        "linux",
+        "--arch",
+        "x64",
+      ]);
+      const template = await fs.readFile(
+        path.join(
+          context.electronDir,
+          "resources",
+          "templates",
+          "app-update.yml",
+        ),
+        "utf8",
+      );
+      const rendered = materializeAppUpdateConfig(template, context);
+      expect(rendered).toContain(`owner: ${owner}\n`);
+      expect(rendered).toContain(`repo: ${repo}\n`);
+      expect(rendered).toContain(`updaterCacheDirName: ${cacheDir}`);
+      expect(rendered).not.toContain("__MYOXUS_");
+    },
+  );
 
   test.each([
     ["stable", "linux", "x64", "org.myoxus.desktop", "Myoxus"],

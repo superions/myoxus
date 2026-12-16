@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { EventEmitter } from "node:events";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  FORGEJO_RELEASE_FEED,
+  GITHUB_RELEASE_FEED,
+} from "../../src/main/updater/update-manifest";
 const runtime = vi.hoisted(() => ({
   updater: null as any,
   disabled: false,
@@ -69,7 +73,11 @@ describe("normal released channel policy and truthful update state", () => {
         autoDownloadUpdate: true,
       });
       expect(runtime.updater.setFeedURL).toHaveBeenCalledWith(
-        expect.objectContaining({ channel }),
+        expect.objectContaining({
+          channel,
+          feedUrl:
+            channel === "stable" ? GITHUB_RELEASE_FEED : FORGEJO_RELEASE_FEED,
+        }),
       );
       await expect(updater.checkForUpdates()).resolves.toEqual({
         state: "checked",
