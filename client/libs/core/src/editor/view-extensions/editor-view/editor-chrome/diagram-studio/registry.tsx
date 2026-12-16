@@ -6,10 +6,13 @@ import { useLiveData } from "@myoxus/infra";
 import type { EditorHost } from "@virgultum/editor/std";
 import { FlowchartAuthoringToolbar } from "../flowchart-authoring";
 import { ArchitectureStudioToolbar } from "./architecture/toolbar";
+import { BlockStudioToolbar } from "./block/toolbar";
 import { C4StudioToolbar } from "./c4/toolbar";
 import { ClassStudioToolbar } from "./class/toolbar";
 import { ErStudioToolbar } from "./er/toolbar";
+import { GitGraphStudioToolbar } from "./gitgraph/toolbar";
 import { MindmapStudioToolbar } from "./mindmap/toolbar";
+import { RequirementStudioToolbar } from "./requirement/toolbar";
 import { SequenceStudioToolbar } from "./sequence/toolbar";
 import { StateStudioToolbar } from "./state/toolbar";
 import { resolveDiagramStudioFamily } from "./studio-meta";
@@ -68,6 +71,22 @@ export function DiagramStudioToolbar({
     case "class":
       return (
         <ClassStudioToolbar editor={editor} doc={doc} readonly={readonly} />
+      );
+    case "requirement":
+      return (
+        <RequirementStudioToolbar
+          editor={editor}
+          doc={doc}
+          readonly={readonly}
+        />
+      );
+    case "block":
+      return (
+        <BlockStudioToolbar editor={editor} doc={doc} readonly={readonly} />
+      );
+    case "gitgraph":
+      return (
+        <GitGraphStudioToolbar editor={editor} doc={doc} readonly={readonly} />
       );
     default:
       return null;

@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
@@ -5,27 +6,37 @@ import {
   addMermaidArchitectureEdge,
   addMermaidArchitectureService,
   addMindmapNode,
+  addRequirementObject,
+  addRequirementRelation,
   generateMermaidArchitectureSource,
   parseMermaidArchitectureSource,
   parseMermaidSequenceSource,
+  readBlockProjectionModel,
   readC4ProjectionModel,
   readClassProjectionModel,
   readErProjectionModel,
+  readGitGraphProjectionModel,
   readMindmapProjectionModel,
+  readRequirementProjectionModel,
   readSequenceProjectionModel,
   readStateProjectionModel,
+  runBlockCommand,
   runC4Command,
   runClassCommand,
   runErCommand,
+  runGitGraphCommand,
   runSequenceCommand,
   runStateCommand,
 } from "@virgultum/block-mermaid";
 import { describe, expect, test } from "vitest";
 import { ArchitectureStudioController } from "./architecture/controller";
+import { BlockStudioController } from "./block/controller";
 import { C4StudioController } from "./c4/controller";
 import { ClassStudioController } from "./class/controller";
 import { ErStudioController } from "./er/controller";
+import { GitGraphStudioController } from "./gitgraph/controller";
 import { MindmapStudioController } from "./mindmap/controller";
+import { RequirementStudioController } from "./requirement/controller";
 import { SequenceStudioController } from "./sequence/controller";
 import { StateStudioController } from "./state/controller";
 import {
@@ -36,7 +47,7 @@ import {
 } from "./studio-meta";
 
 describe("diagram studio metadata resolution and Wave 1 contracts", () => {
-  test("resolves all 8 target Mermaid studio families across catalog IDs and Mermaid parser aliases", () => {
+  test("resolves all 11 target Mermaid studio families across catalog IDs and Mermaid parser aliases", () => {
     const cases: ReadonlyArray<readonly [string, string]> = [
       ["flowchart", "flowchart"],
       ["flowchart-elk", "flowchart"],
@@ -59,6 +70,12 @@ describe("diagram studio metadata resolution and Wave 1 contracts", () => {
       ["class", "class"],
       ["classDiagram", "class"],
       ["classDiagram-v2", "class"],
+      ["requirement", "requirement"],
+      ["requirementDiagram", "requirement"],
+      ["block", "block"],
+      ["block-beta", "block"],
+      ["git-graph", "gitgraph"],
+      ["gitGraph", "gitgraph"],
     ];
 
     for (const [diagramType, expected] of cases) {
@@ -86,7 +103,7 @@ describe("diagram studio metadata resolution and Wave 1 contracts", () => {
     expect(resolveDiagramStudioFamily(undefined)).toBeNull();
   });
 
-  test("activates studio chrome for Flowchart and all Wave 1 & Wave 2 families", () => {
+  test("activates studio chrome for Flowchart and all Wave 1, Wave 2, and Wave 3 families", () => {
     for (const family of [
       "flowchart",
       "sequence",
@@ -96,6 +113,9 @@ describe("diagram studio metadata resolution and Wave 1 contracts", () => {
       "mindmap",
       "state",
       "class",
+      "requirement",
+      "block",
+      "gitgraph",
     ] as const) {
       expect(ENABLED_DIAGRAM_STUDIO_FAMILIES.has(family)).toBe(true);
       expect(
@@ -164,6 +184,24 @@ describe("diagram studio metadata resolution and Wave 1 contracts", () => {
     expect(cls.getSnapshot().hasOwner).toBe(false);
     expect(cls.getSnapshot().direction).toBe("TB");
     cls.dispose();
+
+    const req = new RequirementStudioController(null);
+    expect(req.getSnapshot().hasOwner).toBe(false);
+    expect(req.getSnapshot().direction).toBe("TB");
+    expect(req.getSnapshot().objects).toEqual([]);
+    req.dispose();
+
+    const blk = new BlockStudioController(null);
+    expect(blk.getSnapshot().hasOwner).toBe(false);
+    expect(blk.getSnapshot().columns).toBe(3);
+    expect(blk.getSnapshot().nodes).toEqual([]);
+    blk.dispose();
+
+    const git = new GitGraphStudioController(null);
+    expect(git.getSnapshot().hasOwner).toBe(false);
+    expect(git.getSnapshot().direction).toBe("LR");
+    expect(git.getSnapshot().commits).toEqual([]);
+    git.dispose();
   });
 
   test("Wave 1 blank-start command round-trips produce valid parsed domain models", () => {
@@ -326,5 +364,76 @@ describe("diagram studio metadata resolution and Wave 1 contracts", () => {
     expect(clReparsed?.nodes).toHaveLength(2);
     expect(clReparsed?.relations).toHaveLength(1);
     expect(clReparsed?.relations[0]?.label).toBe("implements");
+
+    // Requirement: blank -> functionalRequirement + element -> satisfies relation
+    const req0 = readRequirementProjectionModel("requirementDiagram\n");
+    expect(req0?.requirements).toHaveLength(0);
+    const req1 = addRequirementObject(
+      req0!,
+      "functionalRequirement",
+      "user_auth",
+    );
+    expect(req1.changed).toBe(true);
+    const req2 = addRequirementObject(req1.model, "element", "auth_service");
+    const reqKey = req2.model.requirements[0]!.sourceKey!;
+    const elKey = req2.model.elements[0]!.sourceKey!;
+    const req3 = addRequirementRelation(req2.model, {
+      sourceKey: elKey,
+      targetKey: reqKey,
+      kind: "satisfies",
+      sourceForm: "right",
+    });
+    const reqReparsed = readRequirementProjectionModel(req3.source);
+    expect(reqReparsed?.requirements).toHaveLength(1);
+    expect(reqReparsed?.elements).toHaveLength(1);
+    expect(reqReparsed?.relations).toHaveLength(1);
+
+    // Block: blank -> 2 blocks -> connection
+    const blk0 = readBlockProjectionModel("block-beta\n  columns 3\n");
+    expect(blk0?.nodes).toHaveLength(0);
+    const blk1 = runBlockCommand(blk0!, "addBlock", [
+      { id: "Ingest", label: "Ingest", syntax: "stadium" },
+    ]);
+    const blk2 = runBlockCommand(blk1.model, "addBlock", [
+      { id: "Store", label: "Store", syntax: "cylinder" },
+    ]);
+    const blk3 = runBlockCommand(blk2.model, "addBlockConnection", [
+      { from: "Ingest", to: "Store", token: "-->", label: "writes" },
+    ]);
+    const blkReparsed = readBlockProjectionModel(blk3.source);
+    expect(blkReparsed?.nodes).toHaveLength(2);
+    expect(blkReparsed?.edges).toHaveLength(1);
+
+    // Git Graph: blank -> commit -> branch -> commit -> checkout main -> merge
+    const git0 = readGitGraphProjectionModel("gitGraph\n");
+    expect(git0?.derivedGraph?.occurrences).toHaveLength(0);
+    const git1 = runGitGraphCommand(git0!, "addGitGraphCommit", [
+      { sourceKey: null, position: "after" },
+      { id: "Init", message: "", type: "NORMAL", tags: ["v1.0"] },
+    ]);
+    const git2 = runGitGraphCommand(git1.model, "createGitGraphBranch", [
+      { sourceKey: null, position: "after" },
+      "feature",
+      null,
+      true,
+    ]);
+    const git3 = runGitGraphCommand(git2.model, "addGitGraphCommit", [
+      { sourceKey: null, position: "after" },
+      { id: "Feat", message: "", type: "HIGHLIGHT", tags: [] },
+    ]);
+    const mainBranchKey = git3.model.branches[0]!.sourceKey!;
+    const featureBranchKey = git3.model.branches[1]!.sourceKey!;
+    const git4 = runGitGraphCommand(git3.model, "createGitGraphCheckout", [
+      { sourceKey: null, position: "after" },
+      { sourceKey: mainBranchKey },
+    ]);
+    const git5 = runGitGraphCommand(git4.model, "createGitGraphMerge", [
+      { sourceKey: null, position: "after" },
+      { sourceKey: featureBranchKey },
+      { id: "Release", type: null, tags: ["v1.1"] },
+    ]);
+    const gitReparsed = readGitGraphProjectionModel(git5.source);
+    expect(gitReparsed?.branches).toHaveLength(2);
+    expect(gitReparsed?.derivedGraph?.occurrences).toHaveLength(3);
   });
 });

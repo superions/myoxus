@@ -17,6 +17,14 @@ export {
   type DiagramStudioBaseSnapshot,
   type DiagramStudioSelectionIdentities,
 } from "./base-controller";
+export {
+  BlockStudioController,
+  type BlockStudioSnapshot,
+} from "./block/controller";
+export {
+  BlockStudioToolbar,
+  type BlockStudioToolbarProps,
+} from "./block/toolbar";
 export { C4StudioController, type C4StudioSnapshot } from "./c4/controller";
 export { C4StudioToolbar, type C4StudioToolbarProps } from "./c4/toolbar";
 export {
@@ -30,6 +38,14 @@ export {
 export { ErStudioController, type ErStudioSnapshot } from "./er/controller";
 export { ErStudioToolbar, type ErStudioToolbarProps } from "./er/toolbar";
 export {
+  GitGraphStudioController,
+  type GitGraphStudioSnapshot,
+} from "./gitgraph/controller";
+export {
+  GitGraphStudioToolbar,
+  type GitGraphStudioToolbarProps,
+} from "./gitgraph/toolbar";
+export {
   MindmapStudioController,
   type MindmapStudioSnapshot,
 } from "./mindmap/controller";
@@ -41,6 +57,14 @@ export {
   DiagramStudioToolbar,
   type DiagramStudioToolbarProps,
 } from "./registry";
+export {
+  RequirementStudioController,
+  type RequirementStudioSnapshot,
+} from "./requirement/controller";
+export {
+  RequirementStudioToolbar,
+  type RequirementStudioToolbarProps,
+} from "./requirement/toolbar";
 export {
   SequenceStudioController,
   type SequenceStudioSnapshot,

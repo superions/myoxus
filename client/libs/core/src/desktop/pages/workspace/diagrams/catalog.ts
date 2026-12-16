@@ -136,7 +136,7 @@ const DIAGRAM_CATALOG_ENTRIES = [
     format: "mermaid",
     category: "software",
     popular: true,
-    preview: "architecture",
+    preview: "c4",
     source: mermaidSource("c4-basic"),
     edgelessPlacement: "native",
     descriptionKey: "com.myoxus.diagrams.catalog.type.c4.description",
@@ -180,6 +180,7 @@ const DIAGRAM_CATALOG_ENTRIES = [
     category: "software",
     preview: "git-graph",
     source: mermaidSource("gitgraph-basic"),
+    edgelessPlacement: "native",
     descriptionKey: "com.myoxus.diagrams.catalog.type.git-graph.description",
   },
   {
@@ -238,6 +239,7 @@ const DIAGRAM_CATALOG_ENTRIES = [
     category: "planning",
     preview: "block",
     source: mermaidSource("block-basic"),
+    edgelessPlacement: "native",
     descriptionKey: "com.myoxus.diagrams.catalog.type.block.description",
   },
   {

@@ -214,3 +214,22 @@ export {
   classNamespaceBinding,
   classProjectionBinding,
 } from "./families/class/gfx-data.js";
+export {
+  readRequirementProjectionModel,
+  reconcileRequirementProjection,
+} from "./families/requirement/readback.js";
+export { requirementModelToGfxVisualModel } from "./families/requirement/visual-model.js";
+export {
+  requirementEdgeGfxData,
+  requirementNodeGfxData,
+} from "./families/requirement/gfx-data.js";
+export {
+  readBlockProjectionModel,
+  reconcileBlockVisual,
+} from "./families/block/source-application.js";
+export { blockModelToVisual } from "./families/block/visual-model.js";
+export { blockProjectionBinding } from "./families/block/gfx-data.js";
+export {
+  blockCommandReflowScopes,
+  runBlockCommand,
+} from "./families/block/actions.js";

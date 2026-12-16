@@ -153,6 +153,35 @@ export function DiagramCatalogPreview({ kind }: DiagramCatalogPreviewProps) {
         </>
       );
       break;
+    case "c4":
+      content = (
+        <>
+          <circle
+            cx="22"
+            cy="24"
+            r="7"
+            fill="currentColor"
+            fillOpacity="0.16"
+          />
+          <path
+            d="M11 49c0-7 5-12 11-12s11 5 11 12v8H11z"
+            fill="currentColor"
+            fillOpacity="0.09"
+          />
+          <rect
+            x="49"
+            y="8"
+            width="64"
+            height="66"
+            rx="5"
+            strokeDasharray="4 3"
+          />
+          <Box x={58} y={17} width={46} height={19} alternate />
+          <Box x={58} y={48} width={46} height={18} />
+          <path d="M33 40h25M52 36l6 4-6 4M81 36v12M77 43l4 5 4-5" />
+        </>
+      );
+      break;
     case "class":
       content = (
         <>

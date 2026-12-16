@@ -109,7 +109,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/block.html",
     label: "Block",
     templateId: "block-basic",
-    blankSource: "block-beta\n  columns 1\n",
+    blankSource: "block-beta\n  columns 3\n",
     templateSource: "block-beta\n  A --> B\n  B --> C",
   },
   {
@@ -426,6 +426,30 @@ export const MERMAID_EXAMPLE_TEMPLATE_PACK: ReadonlyArray<MermaidExampleTemplate
       label: "Service & repository pattern",
       source:
         "classDiagram\n  direction LR\n  class DocumentService {\n    +getDocument(id) Document\n    +save(doc) void\n  }\n  class DocumentRepository {\n    <<interface>>\n    +findById(id) Document\n    +persist(doc) void\n  }\n  class Document {\n    +string id\n    +string title\n  }\n  DocumentService --> DocumentRepository : uses\n  DocumentRepository ..> Document : manages",
+    },
+    {
+      id: "requirement-auth",
+      diagramType: "requirementDiagram",
+      category: "software",
+      label: "Authentication requirements",
+      source:
+        "requirementDiagram\n  functionalRequirement user_auth {\n    id: REQ-01\n    text: Users sign in with verified credentials\n    risk: high\n    verifymethod: test\n  }\n  performanceRequirement auth_latency {\n    id: REQ-02\n    text: Token verification completes under 150ms\n    risk: medium\n    verifymethod: demonstration\n  }\n  element auth_service {\n    type: Service\n    docref: docs/auth-service\n  }\n  element e2e_suite {\n    type: Test Suite\n    docref: tests/auth-e2e\n  }\n  auth_service - satisfies -> user_auth\n  auth_service - satisfies -> auth_latency\n  e2e_suite - verifies -> user_auth",
+    },
+    {
+      id: "block-pipeline",
+      diagramType: "block",
+      category: "planning",
+      label: "Document processing pipeline",
+      source:
+        'block-beta\n  columns 3\n  ingest(["Ingest"]):1\n  validate{"Validate"}:1\n  store[("Storage")]:1\n  space:1\n  block:workers["Workers"]:2\n    columns 2\n    parse["Parse"]\n    index["Index"]\n  end\n  ingest --> validate\n  validate --> store\n  validate --> workers',
+    },
+    {
+      id: "gitgraph-release",
+      diagramType: "gitGraph",
+      category: "software",
+      label: "Feature & release branching",
+      source:
+        'gitGraph\n  commit id:"Init" tag:"v1.0"\n  branch develop\n  checkout develop\n  commit id:"Auth API"\n  branch feature/ui\n  checkout feature/ui\n  commit id:"Studio toolbar"\n  commit id:"Dark mode" type:HIGHLIGHT\n  checkout develop\n  merge feature/ui id:"Merge UI"\n  checkout main\n  merge develop id:"Release 1.1" tag:"v1.1"',
     },
     ...MERMAID_PRODUCT_DIAGRAM_SPECS.filter(
       (spec) =>

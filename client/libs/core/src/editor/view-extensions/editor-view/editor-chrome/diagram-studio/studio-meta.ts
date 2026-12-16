@@ -15,7 +15,10 @@ export type DiagramStudioFamily =
   | "er"
   | "mindmap"
   | "state"
-  | "class";
+  | "class"
+  | "requirement"
+  | "block"
+  | "gitgraph";
 
 export type DiagramStudioMetaInput =
   | {
@@ -40,6 +43,9 @@ export const ENABLED_DIAGRAM_STUDIO_FAMILIES: ReadonlySet<DiagramStudioFamily> =
     "mindmap",
     "state",
     "class",
+    "requirement",
+    "block",
+    "gitgraph",
   ]);
 
 const STUDIO_FAMILY_BY_TYPE: Record<string, DiagramStudioFamily> = {
@@ -64,6 +70,12 @@ const STUDIO_FAMILY_BY_TYPE: Record<string, DiagramStudioFamily> = {
   class: "class",
   classdiagram: "class",
   "classdiagram-v2": "class",
+  requirement: "requirement",
+  requirementdiagram: "requirement",
+  block: "block",
+  "block-beta": "block",
+  "git-graph": "gitgraph",
+  gitgraph: "gitgraph",
 };
 
 export function resolveDiagramStudioFamily(

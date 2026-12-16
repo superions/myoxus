@@ -12135,6 +12135,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.diagram.studio.architecture.ports"](): string;
   /** Services */
   ["com.myoxus.diagram.studio.architecture.services"](): string;
+  /** Add blocks or composites above or load a template */
+  ["com.myoxus.diagram.studio.block.blank-hint"](): string;
+  /** Blocks */
+  ["com.myoxus.diagram.studio.block.blocks"](): string;
+  /** Columns */
+  ["com.myoxus.diagram.studio.block.columns"](): string;
+  /** Block diagram toolbar */
+  ["com.myoxus.diagram.studio.block.label"](): string;
   /** Add C4 elements or boundaries above or load a template */
   ["com.myoxus.diagram.studio.c4.blank-hint"](): string;
   /** Boundaries */
@@ -12167,6 +12175,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.diagram.studio.er.blank-hint"](): string;
   /** Entity relationship toolbar */
   ["com.myoxus.diagram.studio.er.label"](): string;
+  /** Add commits or branches above or load a template */
+  ["com.myoxus.diagram.studio.gitgraph.blank-hint"](): string;
+  /** Git graph toolbar */
+  ["com.myoxus.diagram.studio.gitgraph.label"](): string;
   /** Add root */
   ["com.myoxus.diagram.studio.mindmap.add-root"](): string;
   /** Add a root topic above or load a template */
@@ -12175,6 +12187,16 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.diagram.studio.mindmap.label"](): string;
   /** Node shape */
   ["com.myoxus.diagram.studio.mindmap.shape"](): string;
+  /** Add requirements or elements above or load a template */
+  ["com.myoxus.diagram.studio.requirement.blank-hint"](): string;
+  /** Element */
+  ["com.myoxus.diagram.studio.requirement.element"](): string;
+  /** Requirement diagram toolbar */
+  ["com.myoxus.diagram.studio.requirement.label"](): string;
+  /** Properties */
+  ["com.myoxus.diagram.studio.requirement.properties"](): string;
+  /** Requirements */
+  ["com.myoxus.diagram.studio.requirement.requirements"](): string;
   /** Add participants from the toolbar above or load a template */
   ["com.myoxus.diagram.studio.sequence.blank-hint"](): string;
   /** Blocks */

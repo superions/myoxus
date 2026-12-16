@@ -10576,7 +10576,7 @@
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/engine/product-types.ts",
-          "sha256": "20640b7270195ef82b2100e69758f9f469382cad259a4939d9529c72da8595c5"
+          "sha256": "3bb2c1f401af84e0b90b089634b13816082f80a1fae4db02191e24aa4aa670e5"
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/engine/requirement/commands/accessibility.ts",
@@ -12416,7 +12416,7 @@
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/index.ts",
-          "sha256": "e843b02ba3f4606913a19395a8d196cb349f60f50040cef9278747c26025c0a6"
+          "sha256": "feb5353928c752097f1de1a89ad72654a03cc92ae75780d0caa04541c0027930"
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/manifest.ts",
