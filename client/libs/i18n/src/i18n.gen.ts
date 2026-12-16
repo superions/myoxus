@@ -12167,6 +12167,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.diagrams.catalog.support.experimental.description"](): string;
   /** Experimental visual editor */
   ["com.myoxus.diagrams.catalog.support.experimental.label"](): string;
+  /** Mermaid templates */
+  ["com.myoxus.diagrams.catalog.template-pack"](): string;
   /** Map services, groups and technical dependencies. */
   ["com.myoxus.diagrams.catalog.type.architecture.description"](): string;
   /** Arrange modular building blocks and their connections. */
@@ -12231,6 +12233,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.diagrams.initialization.collision"](): string;
   /** The saved BPMN source is missing. Existing document content was kept; a blank diagram will not be created. */
   ["com.myoxus.diagrams.initialization.source-missing"](): string;
+  /** Start with a visual diagram */
+  ["com.myoxus.diagrams.new-description"](): string;
   /** Diagram */
   ["com.myoxus.diagrams.noun"](): string;
   /** Total views */
@@ -17427,6 +17431,54 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.find-replace.toggle-replace"](): string;
   /** Find and replace text in this document */
   ["com.myoxus.find-replace.tooltip"](): string;
+  /** Choose a shape group above to add your first node */
+  ["com.myoxus.flowchart.toolbar.blank-hint"](): string;
+  /** Change shape */
+  ["com.myoxus.flowchart.toolbar.change-shape"](): string;
+  /** Direction */
+  ["com.myoxus.flowchart.toolbar.direction"](): string;
+  /** Bottom to top (BT) */
+  ["com.myoxus.flowchart.toolbar.direction-bt"](): string;
+  /** Left to right (LR) */
+  ["com.myoxus.flowchart.toolbar.direction-lr"](): string;
+  /** Right to left (RL) */
+  ["com.myoxus.flowchart.toolbar.direction-rl"](): string;
+  /** Top to bottom (TD) */
+  ["com.myoxus.flowchart.toolbar.direction-td"](): string;
+  /** Arrow type */
+  ["com.myoxus.flowchart.toolbar.edge-arrow"](): string;
+  /** Edge label */
+  ["com.myoxus.flowchart.toolbar.edge-label"](): string;
+  /** Line style */
+  ["com.myoxus.flowchart.toolbar.edge-line"](): string;
+  /** Fit diagram */
+  ["com.myoxus.flowchart.toolbar.fit-diagram"](): string;
+  /** Data */
+  ["com.myoxus.flowchart.toolbar.group-data"](): string;
+  /** Data & storage */
+  ["com.myoxus.flowchart.toolbar.group-data-title"](): string;
+  /** Decision */
+  ["com.myoxus.flowchart.toolbar.group-decision"](): string;
+  /** Decisions & control */
+  ["com.myoxus.flowchart.toolbar.group-decision-title"](): string;
+  /** Documents */
+  ["com.myoxus.flowchart.toolbar.group-docs"](): string;
+  /** Documents & notes */
+  ["com.myoxus.flowchart.toolbar.group-docs-title"](): string;
+  /** Process */
+  ["com.myoxus.flowchart.toolbar.group-process"](): string;
+  /** Process & flow */
+  ["com.myoxus.flowchart.toolbar.group-process-title"](): string;
+  /** Flowchart toolbar */
+  ["com.myoxus.flowchart.toolbar.label"](): string;
+  /** Load template */
+  ["com.myoxus.flowchart.toolbar.load-template"](): string;
+  /** Rename group */
+  ["com.myoxus.flowchart.toolbar.rename-group"](): string;
+  /** Mermaid source */
+  ["com.myoxus.flowchart.toolbar.source"](): string;
+  /** Apply source */
+  ["com.myoxus.flowchart.toolbar.source-apply"](): string;
   /** Table of contents */
   ["com.myoxus.header.menu.toc"](): string;
   /** View in Edgeless Canvas */

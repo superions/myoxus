@@ -619,15 +619,20 @@ export default function PageSlash({
         },
         insertMermaidDiagram: (templateId, label) => {
           void (async () => {
-            const { MERMAID_PRODUCT_TEMPLATES, createMermaidBlockInsertProps } =
-              await import("@virgultum/block-mermaid");
+            const {
+              MERMAID_PRODUCT_TEMPLATES,
+              createMermaidBlockInsertProps,
+              getMermaidInitialSource,
+            } = await import("@virgultum/block-mermaid");
             if (page.readonly || page.getModelById(model.id) !== model) return;
             const template = MERMAID_PRODUCT_TEMPLATES.find(
               (item) => item.id === templateId,
             );
             const { flavour: _f, ...mermaidProps } =
               createMermaidBlockInsertProps({
-                source: template?.source ?? "flowchart TD\n  A --> B",
+                source: template
+                  ? getMermaidInitialSource(template.diagramType)
+                  : "flowchart TD\n",
                 title: template?.label ?? label,
               });
             insertBlockAfter(model, "myoxus:mermaid", mermaidProps);

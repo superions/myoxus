@@ -1,6 +1,7 @@
 import { i18nTime } from "@myoxus/i18n";
 import {
   BlockLinkIcon,
+  DiagramIcon,
   EdgelessIcon,
   LinkIcon,
   PageIcon,
@@ -44,6 +45,7 @@ interface DocDisplayTitleOptions {
 
 const rcIcons = {
   BlockLinkIcon,
+  DiagramIcon,
   EdgelessIcon,
   LinkIcon,
   PageIcon,
@@ -118,6 +120,11 @@ export class DocDisplayMetaService extends Service {
 
       if (finalMode === "presentation") {
         return "PresentationIcon" as const;
+      }
+
+      const meta = doc ? get(doc.meta$) : undefined;
+      if (meta?.diagramFormat === "mermaid" || meta?.diagramFormat === "bpmn") {
+        return "DiagramIcon" as const;
       }
 
       // default icon

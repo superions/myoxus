@@ -9408,7 +9408,7 @@
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/__tests__/mermaid-product-contracts.unit.spec.ts",
-          "sha256": "98e8508bc73f2e1dcaf9942dfe52d135bc83c5fcb6cc2aa96bd9b6e80f54bbee"
+          "sha256": "bb438d7b84706a31f7d2f4fa348f009e4bdb5209829de794b56934793fc83892"
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/__tests__/mermaid-render-state.unit.spec.ts",
@@ -9420,7 +9420,7 @@
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/__tests__/mermaid-source-controls.unit.spec.ts",
-          "sha256": "63c6086d4e75e1098672808d5d35d693634fa4d4570c8cda56efe7cb64a57130"
+          "sha256": "639a63dcfdc821977ab479e5da3ce7671625b5fe7707e9d6b20c232e3a0c9fce"
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/__tests__/mermaid-source-write.unit.spec.ts",
@@ -9516,7 +9516,7 @@
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/edgeless-toolbar/mermaid-edgeless-toolbar.ts",
-          "sha256": "2ff9d3e5c7e7b96c650c97b98cf041495756bd692aa41812ac57d45cb8c7daae"
+          "sha256": "62e622fab78db0d8f953b98b1a7f2d5c6f92f2aa98b241cc4273adde9d9c69b0"
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/edgeless-toolbar/mindmap-file-actions.ts",
@@ -10576,7 +10576,7 @@
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/engine/product-types.ts",
-          "sha256": "ff7bc37b04908beda6c3ee939d59d73a08996748cf02af70c69f3845a5ba723f"
+          "sha256": "5d616c01a2a06ebc394612e5cc51ec2bd0c40e9b679cba4c40e2151a898cefb7"
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/engine/requirement/commands/accessibility.ts",
@@ -12416,7 +12416,7 @@
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/index.ts",
-          "sha256": "6d37ceaf79afb03e4f15e2c7759910a2fb606c68cac23d0d579ca6ee86c77f92"
+          "sha256": "36c12429acb377dd660640f4eb5e050481aa8662eb4380991dc75c5c81077d75"
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/manifest.ts",
@@ -12424,7 +12424,7 @@
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/mermaid-block-constants.ts",
-          "sha256": "044684e4b720517accab4372dd81976e0fd0910827e54d5194626a8629ab587c"
+          "sha256": "5bcffcae03534b8c9037dac9c792ee80c81fccb94a9a4c9af9e1f5db3dcba360"
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/mermaid-block-shape-helpers.ts",
@@ -12640,7 +12640,7 @@
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/mermaid-source-controls.ts",
-          "sha256": "3012d68671dc18cffb9d7d9343d059f2f50ef214b82e570078bdd401e23d7eea"
+          "sha256": "308bc21aa9592d1e3d194ef7786b7bbe2b93fb0890da2f1877c5ead378e95bdf"
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/mermaid-source-write.ts",
@@ -12724,7 +12724,7 @@
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/slash-menu.ts",
-          "sha256": "d8e9b2a34773e7b8c5b025ee3a7c08319c64206c3b10966063a0c46686985e35"
+          "sha256": "678f59d7c094371bfac37621667af9066457bc2ad79e229f4f18521027a2dabb"
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/static-render-source.ts",

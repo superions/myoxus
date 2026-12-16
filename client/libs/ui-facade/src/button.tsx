@@ -335,6 +335,7 @@ export const MyoxusButton = forwardRef(function MyoxusButton(
       ref={ref}
       loading={loading}
       fullWidth={block}
+      justify={justifyContent}
       leftSection={renderSizedIconElement(prefix, {
         className: prefixClassName,
         style: prefixStyle,

@@ -41,12 +41,21 @@ export type MermaidProductCategory =
   (typeof MERMAID_PRODUCT_CATEGORY_IDS)[number];
 
 export type MermaidProductDiagramSpec = {
+  readonly blankSource?: string;
   readonly diagramType: MermaidProductDiagramType;
   readonly category: MermaidProductCategory;
   readonly docUrl: string;
   readonly label: string;
   readonly templateId: string;
   readonly templateSource: string;
+};
+
+export type MermaidExampleTemplatePackEntry = {
+  readonly category: MermaidProductCategory;
+  readonly diagramType: MermaidProductDiagramType;
+  readonly id: string;
+  readonly label: string;
+  readonly source: string;
 };
 
 export type MermaidProductFamilyId =
@@ -80,6 +89,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/c4.html",
     label: "C4",
     templateId: "c4-basic",
+    blankSource: "C4Context\n",
     templateSource:
       'C4Context\n  Person(user, "User")\n  System(myoxus, "Myoxus")\n  Rel(user, myoxus, "Uses")',
   },
@@ -89,6 +99,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/architecture.html",
     label: "Architecture",
     templateId: "architecture-basic",
+    blankSource: "architecture-beta\n",
     templateSource:
       "architecture-beta\n  group web(cloud)[Web]\n  service app(server)[App] in web\n  service db(database)[DB] in web\n  app:R --> L:db",
   },
@@ -98,6 +109,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/block.html",
     label: "Block",
     templateId: "block-basic",
+    blankSource: "block-beta\n  columns 1\n",
     templateSource: "block-beta\n  A --> B\n  B --> C",
   },
   {
@@ -106,6 +118,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/flowchart.html",
     label: "Flowchart",
     templateId: "flowchart-basic",
+    blankSource: "flowchart TD\n",
     templateSource:
       "flowchart TD\n  A[Start] --> B{Decision}\n  B -->|Yes| C[Done]\n  B -->|No| D[Retry]",
   },
@@ -115,6 +128,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/flowchart.html",
     label: "Flowchart ELK",
     templateId: "flowchart-elk-basic",
+    blankSource: "flowchart-elk TD\n",
     templateSource:
       "flowchart-elk TD\n  A[Start] --> B{Decision}\n  B -->|Yes| C[Done]\n  B -->|No| D[Retry]",
   },
@@ -124,6 +138,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/entityRelationshipDiagram.html",
     label: "ER",
     templateId: "er-basic",
+    blankSource: "erDiagram\n",
     templateSource:
       "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  CUSTOMER {\n    string id\n    string name\n  }\n  ORDER {\n    string id\n  }",
   },
@@ -142,6 +157,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/gitgraph.html",
     label: "Git graph",
     templateId: "gitgraph-basic",
+    blankSource: "gitGraph\n",
     templateSource:
       'gitGraph\n  commit id:"Initial"\n  branch feature\n  checkout feature\n  commit id:"Feature"',
   },
@@ -169,6 +185,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/mindmap.html",
     label: "Mindmap",
     templateId: "mindmap-basic",
+    blankSource: "mindmap\n",
     templateSource:
       "mindmap\n  root((Myoxus))\n    Documents\n    Diagrams\n    Export",
   },
@@ -213,6 +230,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/requirementDiagram.html",
     label: "Requirement",
     templateId: "requirement-basic",
+    blankSource: "requirementDiagram\n",
     templateSource:
       "requirementDiagram\n  requirement req1 {\n    id: 1\n    text: User can export\n    risk: medium\n  }",
   },
@@ -230,6 +248,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/sequenceDiagram.html",
     label: "Sequence",
     templateId: "sequence-basic",
+    blankSource: "sequenceDiagram\n",
     templateSource:
       "sequenceDiagram\n  participant User\n  participant Myoxus\n  User->>Myoxus: Request\n  Myoxus-->>User: Response",
   },
@@ -239,6 +258,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/stateDiagram.html",
     label: "State",
     templateId: "state-basic",
+    blankSource: "stateDiagram-v2\n",
     templateSource:
       "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Active\n  Active --> [*]",
   },
@@ -248,6 +268,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/stateDiagram.html",
     label: "State legacy",
     templateId: "state-legacy-basic",
+    blankSource: "stateDiagram\n",
     templateSource:
       "stateDiagram\n  [*] --> Idle\n  Idle --> Active\n  Active --> [*]",
   },
@@ -283,6 +304,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/classDiagram.html",
     label: "Class",
     templateId: "class-basic",
+    blankSource: "classDiagram\n  direction TB\n",
     templateSource:
       "classDiagram\n  class Document {\n    +title\n    +diagramSource\n  }\n  Document --> MermaidDiagram",
   },
@@ -292,10 +314,76 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/classDiagram.html",
     label: "Class v2",
     templateId: "class-v2-basic",
+    blankSource: "classDiagram-v2\n  direction TB\n",
     templateSource:
       "classDiagram-v2\n  class Document {\n    +title\n    +diagramSource\n  }\n  Document --> MermaidDiagram",
   },
 ] as const satisfies ReadonlyArray<MermaidProductDiagramSpec>;
+
+/**
+ * Initial source when creating a fresh diagram. Flowchart and similar
+ * node-edge visual graph diagrams start blank with zero pre-populated nodes so
+ * authors can draw immediately; data/chart families keep minimal valid schema.
+ */
+export function getMermaidInitialSource(
+  diagramType: MermaidProductDiagramType,
+): string {
+  const spec = MERMAID_PRODUCT_DIAGRAM_SPECS.find(
+    (candidate) => candidate.diagramType === diagramType,
+  );
+  if (!spec) {
+    throw new Error(`Missing Mermaid diagram spec: ${diagramType}`);
+  }
+  return "blankSource" in spec ? spec.blankSource : spec.templateSource;
+}
+
+export function getMermaidInitialSourceByTemplateId(
+  templateId: string,
+): string {
+  const spec = MERMAID_PRODUCT_DIAGRAM_SPECS.find(
+    (candidate) => candidate.templateId === templateId,
+  );
+  if (!spec) {
+    throw new Error(`Missing Mermaid diagram template: ${templateId}`);
+  }
+  return "blankSource" in spec ? spec.blankSource : spec.templateSource;
+}
+
+/**
+ * Curated optional Mermaid template pack for users who explicitly want a
+ * pre-populated starter diagram instead of starting from a blank canvas.
+ */
+export const MERMAID_EXAMPLE_TEMPLATE_PACK: ReadonlyArray<MermaidExampleTemplatePackEntry> =
+  [
+    {
+      id: "flowchart-approval",
+      diagramType: "flowchart",
+      category: "processes",
+      label: "Approval workflow",
+      source:
+        "flowchart TD\n  Start([Submit request]) --> Review[Review details]\n  Review --> Decision{Approved?}\n  Decision -->|Yes| Publish[Publish & notify]\n  Decision -->|No| Revise[Request changes]\n  Revise --> Review\n  Publish --> Done([Completed])",
+    },
+    {
+      id: "flowchart-incident",
+      diagramType: "flowchart",
+      category: "processes",
+      label: "Incident triage",
+      source:
+        "flowchart LR\n  Alert([Alert received]) --> Triage[Assess impact]\n  Triage --> Sev{Critical?}\n  Sev -->|Yes| Escalate[Page on-call]\n  Sev -->|No| Queue[Create ticket]\n  Escalate --> Mitigate[Apply fix]\n  Mitigate --> Review[(Write postmortem)]",
+    },
+    ...MERMAID_PRODUCT_DIAGRAM_SPECS.filter(
+      (spec) =>
+        spec.diagramType !== "flowchart-elk" &&
+        spec.diagramType !== "stateDiagram" &&
+        spec.diagramType !== "classDiagram-v2",
+    ).map((spec) => ({
+      id: spec.templateId,
+      diagramType: spec.diagramType,
+      category: spec.category,
+      label: spec.label,
+      source: spec.templateSource,
+    })),
+  ];
 
 /*
  * Product templates are inventory, not readiness projections. Runtime and host

@@ -255,6 +255,35 @@ describe("Mermaid product integration contracts", () => {
     }
   });
 
+  test("resolves every graph-like Mermaid family blank starter source with zero pre-populated nodes", () => {
+    installProjectedMermaidTestTheme();
+    const blankSpecs = MERMAID_PRODUCT_DIAGRAM_SPECS.filter(
+      (spec): spec is typeof spec & { readonly blankSource: string } =>
+        "blankSource" in spec && typeof spec.blankSource === "string",
+    );
+    expect(blankSpecs.length).toBeGreaterThanOrEqual(14);
+    for (const spec of blankSpecs) {
+      const resolved = resolveMermaidFamilyRuntime(spec.blankSource);
+      expect(resolved.kind, spec.diagramType).toBe("resolved");
+      if (resolved.kind !== "resolved") continue;
+      expect(resolved.capabilities.kind, spec.diagramType).toBe("gfx");
+      const parsed = parseMermaidSourceToGfxVisualModel(spec.blankSource);
+      expect(parsed.diagramType, spec.diagramType).toBe(spec.diagramType);
+      expectPresent(parsed.model);
+      if (spec.diagramType === "gitGraph") {
+        expect(
+          parsed.model.nodes.filter(
+            (node) => node.familyData?.payload?.role === "commit",
+          ),
+          spec.diagramType,
+        ).toHaveLength(0);
+      } else {
+        expect(parsed.model.nodes, spec.diagramType).toHaveLength(0);
+      }
+      expect(parsed.model.edges, spec.diagramType).toHaveLength(0);
+    }
+  });
+
   test("projects Architecture into its owned owner GFX visual model", () => {
     installProjectedMermaidTestTheme();
     const parsed = parseMermaidSourceToGfxVisualModel(

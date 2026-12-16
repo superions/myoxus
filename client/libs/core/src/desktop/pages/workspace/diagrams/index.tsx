@@ -12,7 +12,11 @@ import {
 } from "@myoxus/core/modules/workbench";
 import { inferOpenMode } from "@myoxus/core/utils";
 import { useI18n } from "@myoxus/i18n";
-import { PlusIcon } from "@myoxus/icons/react";
+import {
+  ChevronDownIcon,
+  LayoutTemplateIcon,
+  PlusIcon,
+} from "@myoxus/icons/react";
 import { LiveData, useLiveData, useService } from "@myoxus/infra";
 import {
   AspectRatio,
@@ -25,6 +29,10 @@ import {
   Group,
   ListViewToolbar,
   Loading,
+  Menu,
+  MenuItem,
+  MenuScrollableSection,
+  MenuSub,
   MyoxusText,
   MyoxusTitle,
   Notice,
@@ -60,6 +68,8 @@ import {
   type DiagramCatalogId,
   getDiagramCatalogEntries,
   getDiagramCatalogMaturity,
+  MERMAID_CATALOG_TEMPLATE_PACK,
+  type MermaidCatalogTemplateEntry,
   recentDiagramDocs,
   resolveCatalogSelection,
 } from "./catalog";
@@ -400,6 +410,31 @@ export const DiagramsPage = () => {
     t,
   ]);
 
+  const createDiagramFromTemplate = useCallback(
+    async (template: MermaidCatalogTemplateEntry) => {
+      if (creationBlocked || mermaidDiagramsService.creation$.value?.busy) {
+        return;
+      }
+      try {
+        const pending = mermaidDiagramsService.createDiagram({
+          format: "mermaid",
+          source: template.source,
+          edgelessPlacement: template.edgelessPlacement,
+          title: template.label,
+          type: template.catalogId,
+        });
+        const target = mermaidDiagramsService.creation$.value?.docId;
+        if (target) retainTarget(target);
+        await pending;
+      } catch {
+        notify.error({
+          title: t["com.myoxus.diagrams.catalog.create-error"](),
+        });
+      }
+    },
+    [creationBlocked, mermaidDiagramsService, retainTarget, t],
+  );
+
   const retryCreation = async () => {
     const docId = recoveryId ?? creation?.docId;
     if (!docId || mermaidDiagramsService.creation$.value?.busy) return;
@@ -445,20 +480,65 @@ export const DiagramsPage = () => {
             </WorkbenchHeaderTitle>
           }
           right={
-            <Button
-              variant="primary"
-              prefix={<PlusIcon />}
-              onClick={createDiagram}
-              disabled={creationBlocked || !visibleSelectedEntry}
-              aria-busy={creating}
-              data-testid="create-selected-diagram-button"
-            >
-              {visibleSelectedEntry
-                ? t["com.myoxus.diagrams.catalog.create"]({
-                    type: visibleSelectedEntry.label,
-                  })
-                : t["com.myoxus.diagrams.catalog.new-title"]()}
-            </Button>
+            <Group gap="xs" wrap="nowrap">
+              <Menu
+                contentOptions={{ align: "end" }}
+                items={
+                  <MenuScrollableSection>
+                    {(
+                      ["processes", "software", "planning", "data"] as const
+                    ).map((cat) => {
+                      const entries = MERMAID_CATALOG_TEMPLATE_PACK.filter(
+                        (item) => item.category === cat,
+                      );
+                      if (!entries.length) return null;
+                      return (
+                        <MenuSub
+                          key={cat}
+                          items={entries.map((entry) => (
+                            <MenuItem
+                              key={entry.id}
+                              data-testid={`diagram-template-pack-${entry.id}`}
+                              onClick={() =>
+                                void createDiagramFromTemplate(entry)
+                              }
+                            >
+                              {entry.label}
+                            </MenuItem>
+                          ))}
+                        >
+                          {t[CATEGORY_LABEL_KEYS[cat]]()}
+                        </MenuSub>
+                      );
+                    })}
+                  </MenuScrollableSection>
+                }
+              >
+                <Button
+                  variant="secondary"
+                  prefix={<LayoutTemplateIcon />}
+                  suffix={<ChevronDownIcon />}
+                  disabled={creationBlocked}
+                  data-testid="diagram-template-pack-trigger"
+                >
+                  {t["com.myoxus.diagrams.catalog.template-pack"]()}
+                </Button>
+              </Menu>
+              <Button
+                variant="primary"
+                prefix={<PlusIcon />}
+                onClick={createDiagram}
+                disabled={creationBlocked || !visibleSelectedEntry}
+                aria-busy={creating}
+                data-testid="create-selected-diagram-button"
+              >
+                {visibleSelectedEntry
+                  ? t["com.myoxus.diagrams.catalog.create"]({
+                      type: visibleSelectedEntry.label,
+                    })
+                  : t["com.myoxus.diagrams.catalog.new-title"]()}
+              </Button>
+            </Group>
           }
         />
       </ViewHeader>

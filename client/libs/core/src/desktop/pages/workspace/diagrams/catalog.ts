@@ -1,4 +1,10 @@
-import { MERMAID_PRODUCT_TEMPLATES } from "@virgultum/block-mermaid";
+import {
+  detectMermaidDiagramType,
+  getMermaidInitialSourceByTemplateId,
+  isMermaidProductDiagramType,
+  MERMAID_EXAMPLE_TEMPLATE_PACK,
+  type MermaidProductCategory,
+} from "@virgultum/block-mermaid";
 
 export const DIAGRAM_CATALOG_CATEGORIES = [
   "popular",
@@ -35,13 +41,7 @@ export type DiagramCatalogEntry = {
 );
 
 function mermaidSource(templateId: string) {
-  const template = MERMAID_PRODUCT_TEMPLATES.find(
-    (candidate) => candidate.id === templateId,
-  );
-  if (!template) {
-    throw new Error(`Missing Mermaid catalog template: ${templateId}`);
-  }
-  return template.source;
+  return getMermaidInitialSourceByTemplateId(templateId);
 }
 
 /**
@@ -75,8 +75,7 @@ const DIAGRAM_CATALOG_ENTRIES = [
     format: "mermaid",
     category: "processes",
     preview: "swimlanes",
-    source:
-      "swimlane-beta LR\n  subgraph Requester\n    submit[Submit request]\n    receive[Receive result]\n  end\n  subgraph Review\n    check[Review request]\n    decide{Approved?}\n  end\n  submit --> check --> decide\n  decide -->|Yes| receive\n  decide -->|No| submit",
+    source: "swimlane-beta LR\n",
     descriptionKey: "com.myoxus.diagrams.catalog.type.swimlanes.description",
   },
   {
@@ -113,8 +112,7 @@ const DIAGRAM_CATALOG_ENTRIES = [
     format: "mermaid",
     category: "processes",
     preview: "event-modeling",
-    source:
-      "eventmodeling\n  tf 01 ui RequestForm\n  tf 02 cmd SubmitRequest\n  tf 03 evt RequestSubmitted\n  tf 04 rmo RequestStatus",
+    source: "eventmodeling\n",
     descriptionKey:
       "com.myoxus.diagrams.catalog.type.event-modeling.description",
   },
@@ -357,11 +355,83 @@ export function getDiagramCatalogMaturity(
 
 export const DIAGRAM_CATALOG = DIAGRAM_CATALOG_ENTRIES.map((entry) => {
   if (entry.format !== "mermaid") return entry;
-  const template = MERMAID_PRODUCT_TEMPLATES.find(
-    (candidate) => candidate.source === entry.source,
-  );
-  return template ? entry : { ...entry, sourceOnly: true as const };
+  const detected = detectMermaidDiagramType(entry.source);
+  return isMermaidProductDiagramType(detected)
+    ? entry
+    : { ...entry, sourceOnly: true as const };
 }) as ReadonlyArray<DiagramCatalogEntry & { readonly id: DiagramCatalogId }>;
+
+export type MermaidCatalogTemplateEntry = {
+  readonly category: MermaidProductCategory;
+  readonly catalogId: DiagramCatalogId;
+  readonly edgelessPlacement?: "native";
+  readonly id: string;
+  readonly label: string;
+  readonly source: string;
+};
+
+const CATALOG_ID_BY_MERMAID_TYPE: Record<string, DiagramCatalogId> = {
+  architecture: "architecture",
+  block: "block",
+  c4: "c4",
+  classDiagram: "class",
+  "classDiagram-v2": "class",
+  erDiagram: "er",
+  flowchart: "flowchart",
+  "flowchart-elk": "flowchart",
+  gantt: "gantt",
+  gitGraph: "git-graph",
+  journey: "journey",
+  kanban: "kanban",
+  mindmap: "mindmap",
+  packet: "packet",
+  pie: "pie",
+  quadrantChart: "quadrant",
+  radar: "radar",
+  requirementDiagram: "requirement",
+  sankey: "sankey",
+  sequenceDiagram: "sequence",
+  stateDiagram: "state",
+  "stateDiagram-v2": "state",
+  timeline: "timeline",
+  treemap: "treemap",
+  xychart: "xy-chart",
+};
+
+/**
+ * Optional Mermaid template pack exposed separately from blank diagram
+ * creation so new drawings always start clean unless a user explicitly picks
+ * an example starter.
+ */
+export const MERMAID_CATALOG_TEMPLATE_PACK: ReadonlyArray<MermaidCatalogTemplateEntry> =
+  [
+    ...MERMAID_EXAMPLE_TEMPLATE_PACK.map((entry) => {
+      const catalogId =
+        CATALOG_ID_BY_MERMAID_TYPE[entry.diagramType] ?? "flowchart";
+      const catalogEntry = DIAGRAM_CATALOG.find(
+        (item) => item.id === catalogId,
+      );
+      return {
+        category: entry.category,
+        catalogId,
+        edgelessPlacement:
+          catalogEntry?.format === "mermaid"
+            ? catalogEntry.edgelessPlacement
+            : undefined,
+        id: entry.id,
+        label: entry.label,
+        source: entry.source,
+      };
+    }),
+    {
+      category: "processes",
+      catalogId: "swimlanes",
+      id: "swimlanes-example",
+      label: "Swimlanes review",
+      source:
+        "swimlane-beta LR\n  subgraph Requester\n    submit[Submit request]\n    receive[Receive result]\n  end\n  subgraph Review\n    check[Review request]\n    decide{Approved?}\n  end\n  submit --> check --> decide\n  decide -->|Yes| receive\n  decide -->|No| submit",
+    },
+  ];
 
 export function getDiagramCatalogEntries(category: DiagramCatalogCategory) {
   if (category === "all") return DIAGRAM_CATALOG;

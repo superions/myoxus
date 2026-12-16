@@ -1,4 +1,7 @@
-import { MERMAID_PRODUCT_TEMPLATES } from "./engine/product-types.js";
+import {
+  getMermaidInitialSource,
+  MERMAID_PRODUCT_TEMPLATES,
+} from "./engine/product-types.js";
 
 export type MermaidSourceControlChange = {
   source: string;
@@ -18,9 +21,9 @@ export function resolveMermaidTemplateSourceControl(
   };
 }
 
-export function resolveMermaidBlankSourceControl() {
-  return (
-    resolveMermaidTemplateSourceControl("flowchart-basic") ??
-    resolveMermaidTemplateSourceControl(MERMAID_PRODUCT_TEMPLATES[0].id)
-  );
+export function resolveMermaidBlankSourceControl(): MermaidSourceControlChange {
+  return {
+    source: getMermaidInitialSource("flowchart"),
+    templateId: "flowchart-basic",
+  };
 }

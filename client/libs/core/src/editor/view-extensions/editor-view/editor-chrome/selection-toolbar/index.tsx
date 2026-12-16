@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 import { DocService } from "@myoxus/core/modules/doc";
+import { isFlowchartStudioMeta } from "../flowchart-authoring/studio-meta";
 import { EditorService } from "@myoxus/core/modules/editor";
 import { useI18n } from "@myoxus/i18n";
 import { MoreVerticalIcon } from "@myoxus/icons/react";
@@ -159,6 +160,7 @@ export function EditorSelectionToolbar({
   const docService = useServiceOptional(DocService);
   const editorService = useServiceOptional(EditorService);
   const primaryMode = useLiveData(docService?.doc.primaryMode$);
+  const docMeta = useLiveData(docService?.doc.meta$);
   const editorMode = useLiveData(editorService?.editor.mode$);
   const moreMenu = useRef<MenuRef>(null);
   const anchorRef = useRef<HTMLSpanElement | null>(null);
@@ -224,9 +226,12 @@ export function EditorSelectionToolbar({
     [attachClampObserver, controls],
   );
 
-  // Presentation mode owns a dedicated top authoring ribbon; suppress the
-  // redundant floating whiteboard toolbar so slides remain unobstructed.
-  if (primaryMode === "presentation" && editorMode === "edgeless") {
+  // Presentation and Flowchart studio modes own dedicated top authoring ribbons;
+  // suppress the redundant floating whiteboard toolbar so content stays clear.
+  if (
+    (primaryMode === "presentation" || isFlowchartStudioMeta(docMeta)) &&
+    editorMode === "edgeless"
+  ) {
     return null;
   }
 

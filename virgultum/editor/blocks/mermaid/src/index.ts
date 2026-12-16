@@ -130,3 +130,57 @@ export * from "./families/gitgraph/index.js";
 export * from "./families/mindmap/index.js";
 
 export { recordMermaidSelectionHistory } from "./mermaid-selection-history.js";
+export {
+  addMermaidGfxEdgeCommand,
+  addMermaidGfxNodeCommand,
+  addMermaidGfxSubgraphCommand,
+  deleteMermaidGfxSelectionCommand,
+} from "./families/runtime/gfx-commands.js";
+export {
+  readMermaidGfxEdgeId,
+  readMermaidGfxNodeId,
+  readMermaidGfxSubgraphId,
+} from "./mermaid-gfx-metadata.js";
+export {
+  MERMAID_FLOWCHART_CORE_SHAPES,
+  MERMAID_FLOWCHART_EXPANDED_SHAPE_LABELS,
+  MERMAID_FLOWCHART_SHAPES,
+} from "./mermaid-block-constants.js";
+export { mermaidShapeSyntaxLabel } from "./mermaid-block-shape-helpers.js";
+export { resolveMermaidGfxTheme } from "./mermaid-gfx-theme.js";
+export { layoutMeasuredFlowchart } from "./families/flowchart/layout.js";
+export {
+  readFlowchartEdgeSemanticStyle,
+  readFlowchartNodeSemanticStyle,
+} from "./families/flowchart/gfx-style-projection.js";
+export {
+  readFlowchartTextFormat,
+  setFlowchartTextFormat,
+  type FlowchartTextFormat,
+  type FlowchartTextFormatPatch,
+} from "./families/flowchart/text-formatting.js";
+export {
+  flowchartNodeData,
+  flowchartNodeLink,
+  setFlowchartNodeLink,
+  withFlowchartNodeMarkdown,
+} from "./engine/flowchart-node.js";
+export {
+  canReparentFlowchartGfxSubgraph,
+  duplicateFlowchartGfxSelection,
+  renameFlowchartGfxEdge,
+  renameFlowchartGfxSubgraph,
+  reorderFlowchartGfxSubgraph,
+  reparentFlowchartGfxNodes,
+  reparentFlowchartGfxSubgraph,
+} from "./families/flowchart/gfx-operations.js";
+export {
+  addFlowchartComment,
+  deleteFlowchartComment,
+  flowchartCommentAnchorLabel,
+  flowchartComments,
+  updateFlowchartComment,
+  type MermaidFlowchartCommentAnchor,
+} from "./families/flowchart/comments.js";
+export { withFlowchartAccessibility } from "./families/flowchart/accessibility.js";
+export { isMermaidBlockModel } from "./presentation/owner.js";

@@ -2,7 +2,12 @@ import { registerMyoxusCommand } from "@myoxus/core/commands";
 import { EditorService } from "@myoxus/core/modules/editor";
 import { ViewService, WorkbenchService } from "@myoxus/core/modules/workbench";
 import { useI18n } from "@myoxus/i18n";
-import { EdgelessIcon, PageIcon, PresentationIcon } from "@myoxus/icons/react";
+import {
+  DiagramIcon,
+  EdgelessIcon,
+  PageIcon,
+  PresentationIcon,
+} from "@myoxus/icons/react";
 import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import { track } from "@myoxus/track";
 import { ViewSwitcher, type ViewSwitcherItem } from "@myoxus/ui-facade";
@@ -20,7 +25,10 @@ export const EditorModeSwitch = () => {
   const editor = useService(EditorService).editor;
   const trash = useLiveData(editor.doc.trash$);
   const primaryMode = useLiveData(editor.doc.primaryMode$);
+  const meta = useLiveData(editor.doc.meta$);
   const isPresentation = primaryMode === "presentation";
+  const isDiagram =
+    meta?.diagramFormat === "mermaid" || meta?.diagramFormat === "bpmn";
   const isSharedMode = editor.isSharedMode;
   const currentMode = useLiveData(editor.mode$);
   const view = useServiceOptional(ViewService)?.view;
@@ -79,6 +87,7 @@ export const EditorModeSwitch = () => {
       setMode={onModeChange}
       hidePage={shouldHide("page")}
       hideEdgeless={shouldHide("edgeless")}
+      isDiagram={isDiagram}
       isPresentation={isPresentation}
     />
   );
@@ -89,6 +98,7 @@ export interface PureEditorModeSwitchProps {
   setMode?: (mode: DocMode) => void;
   hidePage?: boolean;
   hideEdgeless?: boolean;
+  isDiagram?: boolean;
   isPresentation?: boolean;
 }
 
@@ -97,6 +107,7 @@ export const PureEditorModeSwitch = ({
   setMode,
   hidePage,
   hideEdgeless,
+  isDiagram,
   isPresentation,
 }: PureEditorModeSwitchProps) => {
   const t = useI18n();
@@ -113,15 +124,23 @@ export const PureEditorModeSwitch = ({
     if (!hideEdgeless) {
       next.push({
         value: "edgeless",
-        icon: isPresentation ? <PresentationIcon /> : <EdgelessIcon />,
+        icon: isPresentation ? (
+          <PresentationIcon />
+        ) : isDiagram ? (
+          <DiagramIcon />
+        ) : (
+          <EdgelessIcon />
+        ),
         label: isPresentation
           ? t["com.myoxus.presentationMode"]()
-          : t["Edgeless"](),
+          : isDiagram
+            ? t["com.myoxus.workspaceSubPath.diagrams"]()
+            : t["Edgeless"](),
         testId: "switch-edgeless-mode-button",
       });
     }
     return next;
-  }, [hideEdgeless, hidePage, isPresentation, t]);
+  }, [hideEdgeless, hidePage, isDiagram, isPresentation, t]);
   return (
     <ViewSwitcher
       value={mode}

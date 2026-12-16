@@ -6,13 +6,14 @@ import {
 } from "../mermaid-source-controls.js";
 
 describe("Mermaid source controls", () => {
-  test("resolves template and blank source changes with template metadata", () => {
+  test("resolves blank starter separately from pre-populated example templates", () => {
     const blank = resolveMermaidBlankSourceControl();
+    const example = resolveMermaidTemplateSourceControl("flowchart-basic");
 
-    expect(blank?.source).toContain("flowchart");
-    expect(resolveMermaidTemplateSourceControl(blank!.templateId!)).toEqual(
-      blank,
-    );
+    expect(blank.source).toBe("flowchart TD\n");
+    expect(example?.templateId).toBe("flowchart-basic");
+    expect(example?.source).toContain("flowchart TD");
+    expect(example?.source).not.toBe(blank.source);
     expect(resolveMermaidTemplateSourceControl("missing-template")).toBeNull();
   });
 });

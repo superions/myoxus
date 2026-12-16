@@ -4,6 +4,7 @@ import {
   DIAGRAM_CATALOG,
   getDiagramCatalogEntries,
   getDiagramCatalogMaturity,
+  MERMAID_CATALOG_TEMPLATE_PACK,
   recentDiagramDocs,
 } from "./catalog";
 
@@ -59,6 +60,45 @@ describe("diagram catalog contracts", () => {
       DIAGRAM_CATALOG.every(
         ({ id }) =>
           id === "flowchart" || getDiagramCatalogMaturity(id) === "alpha",
+      ),
+    ).toBe(true);
+  });
+
+  test("starts flowchart-like visual Mermaid diagrams blank and keeps rich examples in the optional template pack", () => {
+    const blankGraphIds = [
+      "flowchart",
+      "swimlanes",
+      "sequence",
+      "state",
+      "event-modeling",
+      "architecture",
+      "c4",
+      "class",
+      "er",
+      "requirement",
+      "git-graph",
+      "mindmap",
+      "block",
+    ] as const;
+    for (const id of blankGraphIds) {
+      const entry = DIAGRAM_CATALOG.find((item) => item.id === id);
+      expect(entry?.format).toBe("mermaid");
+      if (entry?.format !== "mermaid") continue;
+      expect(entry.source).not.toContain("-->");
+      expect(entry.source).not.toContain("participant ");
+      expect(entry.source).not.toContain("Start");
+    }
+    expect(
+      MERMAID_CATALOG_TEMPLATE_PACK.some(
+        (entry) =>
+          entry.id === "flowchart-approval" && entry.source.includes("-->"),
+      ),
+    ).toBe(true);
+    expect(
+      MERMAID_CATALOG_TEMPLATE_PACK.some(
+        (entry) =>
+          entry.id === "sequence-basic" &&
+          entry.source.includes("participant User"),
       ),
     ).toBe(true);
   });

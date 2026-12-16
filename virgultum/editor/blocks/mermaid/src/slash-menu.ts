@@ -6,7 +6,10 @@ import type {
 } from "@virgultum/core/slash-menu";
 
 import { insertMermaidBlockCommand } from "./commands.js";
-import { MERMAID_PRODUCT_TEMPLATES } from "./engine/product-types.js";
+import {
+  getMermaidInitialSource,
+  MERMAID_PRODUCT_TEMPLATES,
+} from "./engine/product-types.js";
 
 const flavour = MermaidBlockSchema.model.flavour;
 
@@ -64,7 +67,7 @@ export const mermaidSlashMenuConfig: SlashMenuConfig = {
             place: "after" as const,
             removeEmptyLine: true,
             selectedModels: [model],
-            source: template.source,
+            source: getMermaidInitialSource(template.diagramType),
             title: template.label,
           };
           std.command.exec(insertMermaidBlockCommand, options);

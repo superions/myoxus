@@ -131,7 +131,7 @@ export function PageListNewPageButton(
           [
             "diagram",
             "com.myoxus.diagrams.catalog.new-title",
-            "com.myoxus.diagrams.catalog.new-description",
+            "com.myoxus.diagrams.new-description",
             DiagramIcon,
             invoke((ev?: MouseEvent) => {
               workbench.open("/diagrams", { at: inferOpenMode(ev) });

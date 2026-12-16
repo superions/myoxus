@@ -1210,9 +1210,7 @@ export function PresentationAuthoringToolbar({
                       closeAllPopovers();
                       setSlideBgOpen(next);
                     }}
-                  >
-                    {t["com.myoxus.editor.keyboard.background"]()}
-                  </Button>
+                  />
                 </PopoverTarget>
                 <PopoverContent>
                   <Stack gap="xs" data-testid="presentation-slide-bg-popover">
@@ -1330,9 +1328,7 @@ export function PresentationAuthoringToolbar({
                       closeAllPopovers();
                       setTablePickerOpen(next);
                     }}
-                  >
-                    {t["com.myoxus.editor.slash.table"]()}
-                  </Button>
+                  />
                 </PopoverTarget>
                 <PopoverContent>
                   <TableGridPicker
@@ -1350,11 +1346,11 @@ export function PresentationAuthoringToolbar({
                 </PopoverContent>
               </Popover>
 
-              <Button
+              <IconButton
                 variant="plain"
                 size="default"
-                prefix={<ImageIcon />}
                 data-testid="presentation-ribbon-insert-image"
+                aria-label={t["Image"]()}
                 tooltip={t["Image"]()}
                 onMouseDown={keepEditorFocus}
                 onClick={(event) => {
@@ -1363,8 +1359,8 @@ export function PresentationAuthoringToolbar({
                 }}
                 tooltipOptions={{ side: "bottom" }}
               >
-                {t["Image"]()}
-              </Button>
+                <ImageIcon />
+              </IconButton>
             </>
           )}
         </ToolbarScrollGroup>
@@ -1499,7 +1495,7 @@ export function PresentationAuthoringToolbar({
             >
               <Button
                 variant="plain"
-                size="default"
+                size="small"
                 suffix={<ChevronDownIcon />}
                 disabled={textDisabled}
                 aria-label={t["com.myoxus.editor.toolbar.font"]()}
@@ -1521,7 +1517,7 @@ export function PresentationAuthoringToolbar({
 
             <IconButton
               variant="plain"
-              size="default"
+              size="small"
               data-testid="presentation-ribbon-font-size-dec"
               aria-label={t["com.myoxus.workbook.decrease-font-size"]()}
               tooltip={t["com.myoxus.workbook.decrease-font-size"]()}
@@ -1558,7 +1554,7 @@ export function PresentationAuthoringToolbar({
             >
               <Button
                 variant="plain"
-                size="default"
+                size="small"
                 suffix={<ChevronDownIcon />}
                 disabled={textDisabled}
                 aria-label={t["com.myoxus.editor.toolbar.font-size"]()}
@@ -1573,7 +1569,7 @@ export function PresentationAuthoringToolbar({
 
             <IconButton
               variant="plain"
-              size="default"
+              size="small"
               data-testid="presentation-ribbon-font-size-inc"
               aria-label={t["com.myoxus.workbook.increase-font-size"]()}
               tooltip={t["com.myoxus.workbook.increase-font-size"]()}
@@ -1590,7 +1586,7 @@ export function PresentationAuthoringToolbar({
 
             <IconButton
               variant={state.text.bold ? "secondary" : "plain"}
-              size="default"
+              size="small"
               data-testid="presentation-ribbon-bold"
               aria-label={t["Bold"]()}
               aria-pressed={state.text.bold}
@@ -1607,7 +1603,7 @@ export function PresentationAuthoringToolbar({
             </IconButton>
             <IconButton
               variant={state.text.italic ? "secondary" : "plain"}
-              size="default"
+              size="small"
               data-testid="presentation-ribbon-italic"
               aria-label={t["com.myoxus.editor.keyboard.italic"]()}
               aria-pressed={state.text.italic}
@@ -1624,7 +1620,7 @@ export function PresentationAuthoringToolbar({
             </IconButton>
             <IconButton
               variant={state.text.underline ? "secondary" : "plain"}
-              size="default"
+              size="small"
               data-testid="presentation-ribbon-underline"
               aria-label={t["com.myoxus.editor.keyboard.underline"]()}
               aria-pressed={state.text.underline}
@@ -1641,7 +1637,7 @@ export function PresentationAuthoringToolbar({
             </IconButton>
             <IconButton
               variant={state.text.strike ? "secondary" : "plain"}
-              size="default"
+              size="small"
               data-testid="presentation-ribbon-strike"
               aria-label={t["com.myoxus.keyboardShortcuts.strikethrough"]()}
               aria-pressed={state.text.strike}
@@ -1666,7 +1662,7 @@ export function PresentationAuthoringToolbar({
               <PopoverTarget>
                 <Button
                   variant={textColorOpen ? "secondary" : "plain"}
-                  size="default"
+                  size="small"
                   prefix={<TextColorIcon />}
                   suffix={
                     state.text.textColor ? (
@@ -1726,7 +1722,7 @@ export function PresentationAuthoringToolbar({
               <PopoverTarget>
                 <Button
                   variant={highlightOpen ? "secondary" : "plain"}
-                  size="default"
+                  size="small"
                   prefix={<HighLightLinearIcon />}
                   suffix={
                     state.text.highlightColor ? (
@@ -1783,7 +1779,7 @@ export function PresentationAuthoringToolbar({
 
             <IconButton
               variant="plain"
-              size="default"
+              size="small"
               data-testid="presentation-ribbon-clear-formatting"
               aria-label={t[
                 "com.myoxus.presentation.toolbar.clear-formatting"
@@ -1808,7 +1804,7 @@ export function PresentationAuthoringToolbar({
                 variant={
                   state.text.listType === "bulleted" ? "secondary" : "plain"
                 }
-                size="default"
+                size="small"
                 data-testid="presentation-ribbon-bullet-list"
                 aria-label={t["com.myoxus.editor.slash.bulleted-list"]()}
                 aria-pressed={state.text.listType === "bulleted"}
@@ -1933,7 +1929,7 @@ export function PresentationAuthoringToolbar({
               variant={
                 state.text.listType === "numbered" ? "secondary" : "plain"
               }
-              size="default"
+              size="small"
               data-testid="presentation-ribbon-numbered-list"
               aria-label={t["com.myoxus.editor.slash.numbered-list"]()}
               aria-pressed={state.text.listType === "numbered"}
@@ -1953,7 +1949,7 @@ export function PresentationAuthoringToolbar({
 
             <IconButton
               variant={state.text.listType === "todo" ? "secondary" : "plain"}
-              size="default"
+              size="small"
               data-testid="presentation-ribbon-todo-list"
               aria-label={t["com.myoxus.editor.slash.todo-list"]()}
               aria-pressed={state.text.listType === "todo"}
@@ -1973,7 +1969,7 @@ export function PresentationAuthoringToolbar({
 
             <IconButton
               variant="plain"
-              size="default"
+              size="small"
               data-testid="presentation-ribbon-outdent"
               aria-label={t["com.myoxus.keyboardShortcuts.reduceIndent"]()}
               tooltip={t["com.myoxus.keyboardShortcuts.reduceIndent"]()}
@@ -1989,7 +1985,7 @@ export function PresentationAuthoringToolbar({
             </IconButton>
             <IconButton
               variant="plain"
-              size="default"
+              size="small"
               data-testid="presentation-ribbon-indent"
               aria-label={t["com.myoxus.keyboardShortcuts.increaseIndent"]()}
               tooltip={t["com.myoxus.keyboardShortcuts.increaseIndent"]()}
@@ -2013,7 +2009,7 @@ export function PresentationAuthoringToolbar({
                   ? "secondary"
                   : "plain"
               }
-              size="default"
+              size="small"
               disabled={textDisabled}
               aria-label={t["com.myoxus.editor.toolbar.align-left"]()}
               aria-pressed={
@@ -2036,7 +2032,7 @@ export function PresentationAuthoringToolbar({
                   ? "secondary"
                   : "plain"
               }
-              size="default"
+              size="small"
               disabled={textDisabled}
               aria-label={t["com.myoxus.editor.toolbar.align-center"]()}
               aria-pressed={
@@ -2059,7 +2055,7 @@ export function PresentationAuthoringToolbar({
                   ? "secondary"
                   : "plain"
               }
-              size="default"
+              size="small"
               disabled={textDisabled}
               aria-label={t["com.myoxus.editor.toolbar.align-right"]()}
               aria-pressed={
@@ -2128,7 +2124,7 @@ export function PresentationAuthoringToolbar({
             >
               <Button
                 variant="plain"
-                size="default"
+                size="small"
                 prefix={activeVerticalAlignIcon}
                 suffix={<ChevronDownIcon />}
                 disabled={
@@ -2154,7 +2150,7 @@ export function PresentationAuthoringToolbar({
               <PopoverTarget>
                 <Button
                   variant={fillColorOpen ? "secondary" : "plain"}
-                  size="default"
+                  size="small"
                   prefix={
                     state.style.fillColor ? (
                       <ColorSwatch
@@ -2223,7 +2219,7 @@ export function PresentationAuthoringToolbar({
               <PopoverTarget>
                 <Button
                   variant={borderOpen ? "secondary" : "plain"}
-                  size="default"
+                  size="small"
                   prefix={<LineStyleIcon />}
                   suffix={
                     state.style.strokeColor ? (
@@ -2512,7 +2508,7 @@ export function PresentationAuthoringToolbar({
             >
               <Button
                 variant="plain"
-                size="default"
+                size="small"
                 prefix={<LayersIcon />}
                 suffix={<ChevronDownIcon />}
                 disabled={arrangeDisabled}
@@ -2601,7 +2597,7 @@ export function PresentationAuthoringToolbar({
             >
               <Button
                 variant="plain"
-                size="default"
+                size="small"
                 prefix={<AlignHorizontalCenterIcon />}
                 suffix={<ChevronDownIcon />}
                 disabled={effectiveReadonly || !state.canAlign}
@@ -2615,7 +2611,7 @@ export function PresentationAuthoringToolbar({
 
             <IconButton
               variant="plain"
-              size="default"
+              size="small"
               disabled={!state.canRotate}
               aria-label={t["com.myoxus.presentation.toolbar.rotate-right"]()}
               tooltip={t["com.myoxus.presentation.toolbar.rotate-right"]()}
@@ -2632,7 +2628,7 @@ export function PresentationAuthoringToolbar({
 
             <IconButton
               variant="plain"
-              size="default"
+              size="small"
               disabled={!state.canGroup}
               aria-label={t["com.myoxus.keyboardShortcuts.group"]()}
               tooltip={t["com.myoxus.keyboardShortcuts.group"]()}
@@ -2649,7 +2645,7 @@ export function PresentationAuthoringToolbar({
 
             <IconButton
               variant="plain"
-              size="default"
+              size="small"
               disabled={!state.canUngroup}
               aria-label={t["com.myoxus.keyboardShortcuts.unGroup"]()}
               tooltip={t["com.myoxus.keyboardShortcuts.unGroup"]()}
@@ -2666,7 +2662,7 @@ export function PresentationAuthoringToolbar({
 
             <IconButton
               variant={state.isLocked ? "secondary" : "plain"}
-              size="default"
+              size="small"
               disabled={!state.canLock}
               aria-label={
                 state.isLocked
@@ -2692,7 +2688,7 @@ export function PresentationAuthoringToolbar({
 
             <IconButton
               variant="plain"
-              size="default"
+              size="small"
               disabled={!state.canDuplicate}
               aria-label={t["com.myoxus.editor.keyboard.duplicate"]()}
               tooltip={t["com.myoxus.editor.keyboard.duplicate"]()}
@@ -2709,7 +2705,7 @@ export function PresentationAuthoringToolbar({
 
             <IconButton
               variant="plain"
-              size="default"
+              size="small"
               disabled={!state.canDelete}
               aria-label={t["Delete"]()}
               tooltip={t["Delete"]()}

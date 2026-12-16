@@ -13,6 +13,8 @@ import {
 import { insertMermaidEdgelessDiagramCommand } from "../commands.js";
 import { prepareMermaidFamilySource } from "../families/runtime/registry.js";
 import {
+  getMermaidInitialSource,
+  MERMAID_EXAMPLE_TEMPLATE_PACK,
   MERMAID_PRODUCT_DIAGRAM_SPECS,
   MERMAID_PRODUCT_CATEGORY_IDS,
 } from "../engine/product-types.js";
@@ -60,21 +62,13 @@ export function getMermaidEdgelessToolbarTemplates() {
       return false;
     families.add(capability.familyId);
     return true;
-  }).map(
-    ({
-      diagramType,
-      category,
-      label,
-      templateId: id,
-      templateSource: source,
-    }) => ({
-      diagramType,
-      category,
-      id,
-      label,
-      source,
-    }),
-  );
+  }).map(({ diagramType, category, label, templateId: id }) => ({
+    diagramType,
+    category,
+    id,
+    label,
+    source: getMermaidInitialSource(diagramType),
+  }));
 }
 
 export type MermaidEdgelessToolbarTemplate = ReturnType<
@@ -83,7 +77,7 @@ export type MermaidEdgelessToolbarTemplate = ReturnType<
 
 export async function insertMermaidEdgelessToolbarTemplate(
   edgeless: BlockComponent,
-  template: MermaidEdgelessToolbarTemplate,
+  template: { readonly label: string; readonly source: string },
 ) {
   await prepareMermaidFamilySource(template.source);
   if (edgeless.store.readonly) return;
@@ -164,14 +158,29 @@ export function buildMermaidEdgelessToolbarMenuItems(
       disabled: edgeless.store.readonly,
       run: template.run,
     }));
+  const examplePackActions: SelectionAction[] =
+    MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
+      ({ diagramType }) =>
+        getMermaidFamilyDiagramCapability(diagramType).visualEditing,
+    ).map((entry) => ({
+      id: `myoxus-mermaid-edgeless-example-${entry.id}`,
+      label: entry.label,
+      disabled: edgeless.store.readonly,
+      run: () =>
+        void insertMermaidEdgelessToolbarTemplate(edgeless, {
+          label: entry.label,
+          source: entry.source,
+        }),
+    }));
   const imports = [
     createMermaidMmdImportMenuItem(edgeless),
     createMermaidMindmapImportMenuItem(edgeless),
   ];
   if (query) {
     const needle = query.toLocaleLowerCase(i18n?.locale$.value);
-    return [...actions(templates), ...imports].filter((action) =>
-      action.label.toLocaleLowerCase(i18n?.locale$.value).includes(needle),
+    return [...actions(templates), ...examplePackActions, ...imports].filter(
+      (action) =>
+        action.label.toLocaleLowerCase(i18n?.locale$.value).includes(needle),
     );
   }
   return [
@@ -186,6 +195,21 @@ export function buildMermaidEdgelessToolbarMenuItems(
         ),
       },
     })),
+    {
+      id: "mermaid-template-pack",
+      label: resolveEditorMessage(
+        editorMessage(
+          "com.myoxus.diagrams.catalog.template-pack",
+          "Mermaid templates",
+        ),
+        i18n,
+      ),
+      disabled: edgeless.store.readonly,
+      control: {
+        type: "menu",
+        items: examplePackActions,
+      },
+    },
     {
       id: "mermaid-template-imports",
       label: "",

@@ -23,8 +23,13 @@ import {
 } from "@myoxus/ui-facade";
 import type { EditorZoomControls } from "@virgultum/editor/shared/services";
 import type { EditorHost } from "@virgultum/editor/std";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { PresentationAuthoringController } from "./presentation-authoring";
+import { isFlowchartStudioMeta } from "./flowchart-authoring/studio-meta";
+import { effect } from "@preact/signals-core";
+import { DefaultTool } from "@virgultum/editor/blocks/surface";
+import { PanTool } from "@virgultum/editor/gfx/pointer";
+import { GfxControllerIdentifier } from "@virgultum/editor/std/gfx";
 
 function PresentationSlidePagerControls({ host }: { host: EditorHost }) {
   const t = useI18n();
@@ -117,6 +122,61 @@ function PresentationSlidePagerControls({ host }: { host: EditorHost }) {
   );
 }
 
+function FlowchartCanvasToolControls({ host }: { readonly host: EditorHost }) {
+  const t = useI18n();
+  const [isPan, setIsPan] = useState(false);
+
+  useEffect(() => {
+    try {
+      const gfx = host.std.get(GfxControllerIdentifier);
+      return effect(() => {
+        setIsPan(gfx.tool.currentToolName$.value === "pan");
+      });
+    } catch {
+      return;
+    }
+  }, [host]);
+
+  const setTool = (mode: "default" | "pan") => {
+    try {
+      const gfx = host.std.get(GfxControllerIdentifier);
+      if (mode === "pan") {
+        gfx.tool.setTool(PanTool);
+      } else {
+        gfx.tool.setTool(DefaultTool);
+      }
+    } catch {
+      // Ignore if host is unmounting.
+    }
+  };
+
+  return (
+    <>
+      <IconButton
+        variant={!isPan ? "secondary" : "plain"}
+        aria-label={t["Select"]()}
+        aria-pressed={!isPan}
+        tooltip={t["Select"]()}
+        data-testid="flowchart-tool-select"
+        onClick={() => setTool("default")}
+      >
+        <SelectIcon />
+      </IconButton>
+      <IconButton
+        variant={isPan ? "secondary" : "plain"}
+        aria-label={t["com.myoxus.keyboardShortcuts.hand"]()}
+        aria-pressed={isPan}
+        tooltip={t["com.myoxus.keyboardShortcuts.hand"]()}
+        data-testid="flowchart-tool-hand"
+        onClick={() => setTool("pan")}
+      >
+        <HandIcon />
+      </IconButton>
+      <Divider orientation="vertical" />
+    </>
+  );
+}
+
 export function EditorZoom({ controls }: { controls: EditorZoomControls }) {
   const { zoom, locked, visible } = useSyncExternalStore(
     controls.subscribe,
@@ -125,6 +185,7 @@ export function EditorZoom({ controls }: { controls: EditorZoomControls }) {
   const docService = useServiceOptional(DocService);
   const editorService = useServiceOptional(EditorService);
   const primaryMode = useLiveData(docService?.doc.primaryMode$);
+  const docMeta = useLiveData(docService?.doc.meta$);
   const editorContainer = useLiveData(editorService?.editor.editorContainer$);
   const t = useI18n();
   if (!visible) return null;
@@ -134,6 +195,10 @@ export function EditorZoom({ controls }: { controls: EditorZoomControls }) {
   }).format(zoom);
   const presentationHost =
     primaryMode === "presentation" ? (editorContainer?.host ?? null) : null;
+  const flowchartHost =
+    !presentationHost && isFlowchartStudioMeta(docMeta)
+      ? (editorContainer?.host ?? null)
+      : null;
   return (
     <ToolbarSurface
       compact
@@ -144,6 +209,8 @@ export function EditorZoom({ controls }: { controls: EditorZoomControls }) {
     >
       {presentationHost ? (
         <PresentationSlidePagerControls host={presentationHost} />
+      ) : flowchartHost ? (
+        <FlowchartCanvasToolControls host={flowchartHost} />
       ) : null}
       <IconButton
         icon={<ViewBarIcon />}

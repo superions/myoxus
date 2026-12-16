@@ -244,7 +244,7 @@ export const MERMAID_SCOPED_GFX_PAGE_VIEWPORT_RESIZE_STEP = 80;
 export const MERMAID_FLOWCHART_EXPANDED_SHAPE_LABELS: Partial<
   Record<MermaidVisualNodeShape, string>
 > = {
-  asymmetric: "Manual input",
+  asymmetric: "Asymmetric",
   bang: "Alert",
   bolt: "Communication link",
   "bow-rect": "Stored data",
@@ -294,7 +294,7 @@ export const MERMAID_FLOWCHART_EXPANDED_SHAPE_LABELS: Partial<
   text: "Text annotation",
   "trap-b": "Priority action",
   "trap-t": "Manual operation",
-  trapezoid: "Manual operation",
+  trapezoid: "Trapezoid",
   tri: "Extract",
   "win-pane": "Internal storage",
 };

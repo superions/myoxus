@@ -59,6 +59,15 @@ import {
   WorkbenchRouteNotFound,
 } from "../../404";
 import { PresentationAuthoringToolbar } from "@myoxus/core/editor/view-extensions/editor-view/editor-chrome/presentation-authoring";
+import { isFlowchartStudioMeta } from "@myoxus/core/editor/view-extensions/editor-view/editor-chrome/flowchart-authoring/studio-meta";
+
+const LazyFlowchartAuthoringToolbar = lazy(() =>
+  import("@myoxus/core/editor/view-extensions/editor-view/editor-chrome/flowchart-authoring").then(
+    (module) => ({
+      default: module.FlowchartAuthoringToolbar,
+    }),
+  ),
+);
 import { DetailPageHeader } from "./detail-page-header";
 import { DocumentStatusBar } from "./document-status-bar";
 import { DetailPageWrapper } from "./detail-page-wrapper";
@@ -184,6 +193,8 @@ function DocumentEditorView() {
 
   const mode = useLiveData(editor.mode$);
   const primaryMode = useLiveData(doc.primaryMode$);
+  const docMeta = useLiveData(doc.meta$);
+  const isFlowchartStudio = isFlowchartStudioMeta(docMeta);
   const readingMode = useLiveData(editor.readingMode$);
   const isInTrash$ = useMemo(() => doc.meta$.map((meta) => meta.trash), [doc]);
   const isInTrash = useLiveData(isInTrash$);
@@ -299,6 +310,14 @@ function DocumentEditorView() {
                 doc={doc}
                 readonly={Boolean(readonly)}
               />
+            ) : isFlowchartStudio && mode === "edgeless" && !isInTrash ? (
+              <Suspense fallback={null}>
+                <LazyFlowchartAuthoringToolbar
+                  editor={editorContainer?.host ?? null}
+                  doc={doc}
+                  readonly={Boolean(readonly)}
+                />
+              </Suspense>
             ) : null}
             <DetailPageEditorFrame editorMode={mode}>
               <DetailPageEditorViewport
