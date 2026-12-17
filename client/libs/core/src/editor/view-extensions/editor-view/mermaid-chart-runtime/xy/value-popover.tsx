@@ -105,6 +105,7 @@ export function MermaidXyValuePopover({
         aria-label={props.labels.value}
         autoFocus
         error={invalid ? props.labels.invalid : undefined}
+        label={props.labels.value}
         onChange={(value) => onDraftChange({ ...draft, value })}
         value={value}
       />
@@ -118,6 +119,7 @@ export function MermaidXyValuePopover({
             ? props.labels.invalid
             : undefined
         }
+        label={props.labels.label}
         onChange={(label) => onDraftChange({ ...draft, label })}
         value={label}
       />
@@ -127,6 +129,7 @@ export function MermaidXyValuePopover({
           { label: props.labels.quoted, value: "quoted" },
           { label: props.labels.markdown, value: "markdown" },
         ]}
+        layout="inline"
         onChange={(value) =>
           onDraftChange({
             ...draft,
@@ -140,7 +143,7 @@ export function MermaidXyValuePopover({
           {props.labels.linearPointOrderImpact(plotLabel)}
         </Alert>
       ) : null}
-      <Group justify="flex-end">
+      <Group gap="xs" justify="flex-end" wrap="nowrap">
         <IconButton
           aria-label={actionLabel(props.labels.up, pointLabel)}
           disabled={!canMoveUp}
@@ -230,6 +233,7 @@ export function MermaidXyPlotPopover({
         aria-label={props.labels.plot}
         autoFocus
         error={invalid ? props.labels.invalid : undefined}
+        label={props.labels.plot}
         onChange={(title) => onDraftChange({ ...draft, title })}
         value={title}
       />
@@ -239,6 +243,7 @@ export function MermaidXyPlotPopover({
           { label: props.labels.quoted, value: "quoted" },
           { label: props.labels.markdown, value: "markdown" },
         ]}
+        layout="inline"
         onChange={(value) =>
           onDraftChange({
             ...draft,
@@ -275,7 +280,7 @@ export function MermaidXyPlotPopover({
           )}
         </Alert>
       ) : null}
-      <Group justify="flex-end">
+      <Group gap="xs" justify="flex-end" wrap="nowrap">
         <IconButton
           aria-label={actionLabel(props.labels.up, plotLabel)}
           disabled={!canMoveUp}
@@ -362,6 +367,7 @@ export function MermaidXyCategoryPopover({
         aria-label={props.labels.category}
         autoFocus
         error={invalid ? props.labels.invalid : undefined}
+        label={props.labels.category}
         onChange={(label) => onDraftChange({ ...draft, label })}
         value={label}
       />
@@ -372,7 +378,7 @@ export function MermaidXyCategoryPopover({
           )}
         </Alert>
       ) : null}
-      <Group justify="flex-end">
+      <Group gap="xs" justify="flex-end" wrap="nowrap">
         <IconButton
           aria-label={actionLabel(props.labels.up, category.label)}
           disabled={!canMoveUp}
@@ -448,6 +454,7 @@ export function MermaidXyAxisTitlePopover({
         aria-label={axis === "x" ? props.labels.x : props.labels.y}
         autoFocus
         error={invalid ? props.labels.invalid : undefined}
+        label={axis === "x" ? props.labels.x : props.labels.y}
         onChange={setTitle}
         value={title}
       />
@@ -457,10 +464,11 @@ export function MermaidXyAxisTitlePopover({
           { label: props.labels.quoted, value: "quoted" },
           { label: props.labels.markdown, value: "markdown" },
         ]}
+        layout="inline"
         onChange={(value) => setForm(value as MermaidXyTextForm)}
         value={form}
       />
-      <Group justify="flex-end">
+      <Group gap="xs" justify="flex-end">
         <Button onClick={onCancel} variant="plain">
           {props.labels.cancel}
         </Button>

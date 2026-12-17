@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { Box } from "@myoxus/ui-facade";
 import { DataScatterPointEditor } from "@myoxus/ui-facade/charts";
 import type { MermaidQuadrantReactHostProps } from "@virgultum/block-mermaid";
 
@@ -23,32 +24,34 @@ export function MermaidQuadrantDataEditor({
   readonly selectedId?: string;
 }) {
   return (
-    <DataScatterPointEditor
-      addLabel={props.labels.add}
-      deleteLabel={props.labels.delete}
-      invalidLabel={props.labels.invalid}
-      items={props.model.points.map((point) => ({
-        id: point.id,
-        issue: props.model.diagnostics.find(
-          (diagnostic) => diagnostic.recordId === point.sourceRecordId,
-        )?.message,
-        label: point.label,
-        x: point.x,
-        y: point.y,
-      }))}
-      label={props.labels.data}
-      labelColumn={props.labels.label}
-      onAdd={onAdd}
-      onDelete={onDelete}
-      onLabelChange={onRename}
-      onPositionChange={onMove}
-      onReorder={onReorder}
-      onSelect={onSelect}
-      readonly={props.readonly}
-      reorderLabel={props.labels.down}
-      selectedId={selectedId}
-      xColumn={props.labels.x}
-      yColumn={props.labels.y}
-    />
+    <Box pb="sm" px="sm">
+      <DataScatterPointEditor
+        addLabel={props.labels.add}
+        deleteLabel={props.labels.delete}
+        invalidLabel={props.labels.invalid}
+        items={props.model.points.map((point) => ({
+          id: point.id,
+          issue: props.model.diagnostics.find(
+            (diagnostic) => diagnostic.recordId === point.sourceRecordId,
+          )?.message,
+          label: point.label,
+          x: point.x,
+          y: point.y,
+        }))}
+        label={props.labels.data}
+        labelColumn={props.labels.label}
+        onAdd={onAdd}
+        onDelete={onDelete}
+        onLabelChange={onRename}
+        onPositionChange={onMove}
+        onReorder={onReorder}
+        onSelect={onSelect}
+        readonly={props.readonly}
+        reorderLabel={props.labels.down}
+        selectedId={selectedId}
+        xColumn={props.labels.x}
+        yColumn={props.labels.y}
+      />
+    </Box>
   );
 }

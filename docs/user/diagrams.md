@@ -10,30 +10,33 @@ collaborative documents alongside your pages and databases, stay synchronized
 with standard Mermaid or BPMN source, and adapt automatically to your
 workspace's light and dark theme.
 
-| Section                                                                                  | What it covers                                                                         |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [Start a new diagram](#start-a-new-diagram)                                              | The Diagrams catalog, blank-canvas start, optional templates and `.mmd`/`.bpmn` import |
-| [Working in a Diagram Studio](#working-in-a-diagram-studio)                              | The unified two-row ribbon, contextual inspector, live Mermaid source and exports      |
-| [Production Mermaid Diagram Studios](#production-mermaid-diagram-studios)                | Complete capability reference for all eleven production Mermaid Diagram Studios        |
-| [BPMN 2.0 process editor](#bpmn-20-process-editor)                                       | Full-screen BPMN 2.0 modeller, docked palette, templates, XML fidelity and previews    |
-| [Alpha families and source-first dialects](#alpha-families-and-source-first-dialects)    | Clear maturity labels for Alpha visual editors and source-first Mermaid types          |
-| [Diagrams inside pages, sharing and history](#diagrams-inside-pages-sharing-and-history) | Inline page blocks, Page/Edgeless switching, collaboration, publishing and PDFs        |
+| Section                                                                                  | What it covers                                                                                           |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| [Start a new diagram](#start-a-new-diagram)                                              | The Diagrams catalog, blank-canvas start, optional templates and `.mmd`/`.bpmn` import                   |
+| [Working in a Diagram Studio](#working-in-a-diagram-studio)                              | The unified two-row ribbon, contextual inspector, live Mermaid source and exports                        |
+| [Production Mermaid Diagram Studios](#production-mermaid-diagram-studios)                | Complete capability reference for all 22 production Mermaid studios (11 canvas + 5 structured + 6 chart) |
+| [BPMN 2.0 process editor](#bpmn-20-process-editor)                                       | Full-screen BPMN 2.0 modeller, docked palette, templates, XML fidelity and previews                      |
+| [Alpha families and source-first dialects](#alpha-families-and-source-first-dialects)    | Clear maturity labels for the 7 remaining source-first Mermaid dialects                                  |
+| [Diagrams inside pages, sharing and history](#diagrams-inside-pages-sharing-and-history) | Inline page blocks, Page/Edgeless switching, collaboration, publishing and PDFs                          |
 
 ## Start a new diagram
 
 Open **Diagrams** from the workspace sidebar to browse the catalog and reopen
 recently edited diagrams.
 
-- **Clean blank canvas by default:** Visual graph and modeling diagrams start
-  empty so you can draw immediately without deleting placeholder nodes first.
+- **Clean blank canvas by default:** All 23 production diagram editors start
+  empty so you can author immediately without deleting placeholder nodes or
+  sample entries first.
 - **Optional Mermaid templates:** When you want a realistic starting point, open
   **Mermaid templates** in the **Diagrams** header (or **Templates** inside any
-  studio) and pick a curated example grouped by _Processes_, _Software_,
+  canvas studio) and pick a curated example grouped by _Processes_, _Software_,
   _Planning_ and _Data_.
-- **Category filters and search:** Use **Popular** for the twelve production
-  diagram editors (**BPMN** plus all eleven Mermaid Diagram Studios) alongside
-  Gantt and Timeline, or switch to **All**, **Processes**, **Software**,
-  **Planning** or **Data** to browse all 30 diagram types.
+- **Category filters and search:** Use **Popular** for the 14 most-used
+  production diagram editors (**BPMN**, all 11 canvas Diagram Studios, **Gantt**
+  and **Timeline**—100% production-ready without Alpha badges), or switch to
+  **All**, **Processes**, **Software**, **Planning** or **Data** to browse all
+  30 diagram types (including **Kanban**, **User Journey**, **Packet** and all
+  six interactive chart studios).
 - **Import existing files:** Open the import menu in **All content** to import
   standard Mermaid source files (`.mmd`) or BPMN 2.0 XML files (`.bpmn`)
   directly into your workspace.
@@ -45,10 +48,16 @@ recently edited diagrams.
 
 ## Working in a Diagram Studio
 
-All eleven production Mermaid diagram families open in a unified, docked
-**Diagram Studio** ribbon above the Edgeless canvas. Canvas drawing tools stay
-out of the way while every family-specific creation and editing action remains
-immediately reachable.
+The eleven vector-canvas Mermaid diagram families open in a unified, docked
+**Diagram Studio** ribbon above the Edgeless canvas, the five structured
+Mermaid families (**Gantt**, **Timeline**, **Kanban**, **User Journey** and
+**Packet**) open in dedicated, source-backed interactive workbenches (schedules,
+boards, journey maps and bit-field grids), and the six interactive chart
+studios (**Pie**, **Quadrant**, **Radar**, **Sankey**, **XY Chart** and
+**Treemap**) open in dedicated, source-backed chart editors with inline data
+tables and appearance popovers directly on both Page and Edgeless.
+Canvas drawing tools stay out of the way while every family-specific creation
+and editing action remains immediately reachable.
 
 ```mermaid
 flowchart LR
@@ -103,8 +112,14 @@ Mermaid tooling at any time.
 
 ## Production Mermaid Diagram Studios
 
-The eleven diagram families below carry full, two-row visual Diagram Studios and
-appear without an Alpha or Beta warning badge in the catalog.
+All 22 Mermaid diagram families below are verified production studios and appear
+without an Alpha or Beta warning badge in the catalog.
+
+### Two-row canvas Diagram Studios (11 families)
+
+These eleven diagram families carry full, two-row docked visual Diagram Studios
+on the Edgeless canvas with native vector elements, contextual Row 2 inspectors,
+live Mermaid source editing and `.mmd`/`.svg` export.
 
 | Diagram studio          | Mermaid syntax                                                         | Primary authoring capabilities                                                                                                                                                                                                                                                                                                         | Curated starter templates                              |
 | ----------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
@@ -119,6 +134,38 @@ appear without an Alpha or Beta warning badge in the catalog.
 | **Requirement**         | `requirementDiagram`                                                   | Grouped requirement types (`requirement`, functional, interface, performance, physical, design constraint) and design elements, metadata inspector (`id`, `text`, `risk`, `verifymethod`, `type`, `docref`), 7 SysML relations (`satisfies`, `verifies`, `refines`, `traces`, `contains`, `copies`, `derives`), direction, auto-layout | Authentication requirements, Basic requirement diagram |
 | **Block**               | `block-beta`                                                           | Grouped block shape gallery (rectangle, rounded, stadium, database, diamond, hexagon, circle, double circle, subroutine, block arrow), composite block groups, grid spacers, root and group column counts, column span controls, directional connections with arrow styles and labels                                                  | Document processing pipeline, Basic block diagram      |
 | **Git Graph**           | `gitGraph`                                                             | Commits with ID, tag and type (`NORMAL`, `REVERSE`, `HIGHLIGHT`), branch creation and switching (`checkout`) with active-branch indicator, merges with optional ID and tag, cherry-pick commits across branches, orientation (`LR`/`TB`/`BT`)                                                                                          | Feature & release branching, Basic git graph           |
+
+### Dedicated structured visual studios (5 families)
+
+These five Mermaid families provide specialized interactive editors backed by
+lossless live Mermaid source, clean blank starts, curated starter templates,
+comments, appearance/accessibility settings, atomic undo/redo, and seamless
+Light and Dark Mode operation across both Page and Edgeless views.
+
+| Visual studio    | Mermaid syntax | Primary authoring capabilities                                                                                                                                                                                                                                 | Curated starter template    |
+| ---------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| **Gantt**        | `gantt`        | Sections, tasks, milestones and vertical markers; direct bar drag/resize, dependency linking (`after`/`until`), task schedule & click-binding inspector, calendar/excludes & axis/tick settings, locale-aware date formatting, responsive time-scale switching | Product release roadmap     |
+| **Timeline**     | `timeline`     | Sections, periods and events with instant 1-click inline creation, direct drag-and-drop & keyboard reordering, period spacing and fit-to-width controls, comments, appearance & accessibility popovers                                                         | Product evolution timeline  |
+| **Kanban**       | `kanban`       | Columns and cards with inline editing, drag-and-drop and keyboard reordering, card metadata popover (icon, assignee, ticket link with configurable base URL, priority, column move), comments, appearance & raw data view, `.mmd` export                       | Sprint delivery board       |
+| **User Journey** | `journey`      | Sections and scored steps (1–5 interactive score curve and quick score selector), actor tags with actor highlighting, inline editing, drag-and-drop reordering across sections, comments, appearance/accessibility & `.mmd` export                             | Customer onboarding journey |
+| **Packet**       | `packet`       | Bit-field rows with direct boundary drag resizing, add/split/merge/delete field popovers with bit-range impact previews, configurable bits-per-row and bit display options, comments, accessibility metadata & `.mmd` export                                   | IPv4 packet header          |
+
+### Interactive chart studios (6 families)
+
+These six Mermaid data-visualization families provide dedicated, source-backed
+interactive chart editors with clean blank starts, curated starter templates in
+the _Data_ category, inline tabular data editors, pinned-footer appearance
+popovers, comments, locale-aware number formatting, atomic undo/redo, and
+adaptive Light and Dark Mode palettes across both Page and Edgeless views.
+
+| Chart studio | Mermaid syntax            | Primary authoring capabilities                                                                                                                                                                                                    | Curated starter template     |
+| ------------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| **Pie**      | `pie`                     | Slices with popover and inline data-table editing (add/edit/delete/reorder), `showData`, title and legend/appearance settings, locale-aware numbers, comments, accessibility metadata & `.mmd` export                             | Revenue mix by channel       |
+| **Quadrant** | `quadrantChart`           | Plotted points with inline popover editing, four quadrant labels, X/Y axis labels and label-format settings, inline data table, appearance & accessibility popovers, comments & `.mmd` export                                     | Roadmap priority matrix      |
+| **Radar**    | `radar-beta`              | Axes and multi-series curves, direct vertex popover editing, inline data table, graticule/ticks/min/max/legend/curve appearance & config popovers, comments & live Mermaid source                                                 | Platform readiness score     |
+| **Sankey**   | `sankey`, `sankey-beta`   | Nodes and weighted directed links with node/link popovers and interactive connect overlay, inline data table, node alignment & link-color modes (including custom color), comments & live Mermaid source                          | Traffic conversion flow      |
+| **XY Chart** | `xychart`, `xychart-beta` | Combined bar and line series, vertical/horizontal orientation, categorical or numeric X-axis & Y-axis range/title popovers, direct point/plot/category editing, inline data table, appearance & accessibility popovers & comments | Quarterly revenue & target   |
+| **Treemap**  | `treemap`, `treemap-beta` | Nested sections and weighted leaves with breadcrumb drill-down, label/value popovers, add/move/delete overlays, style class (`classDef`) editor, inline data table, appearance & accessibility popovers & comments                | Engineering budget breakdown |
 
 ## BPMN 2.0 process editor
 
@@ -166,18 +213,12 @@ the full-screen process editor.
 ## Alpha families and source-first dialects
 
 Myoxus labels maturity honestly in the **Diagrams** catalog so you always know
-what level of visual editing to expect. **BPMN** and the eleven Mermaid Diagram
-Studios above appear without an Alpha or Beta badge; the remaining 18 Mermaid
-types are grouped transparently into two tiers:
+what level of visual editing to expect. **BPMN** and all 22 production Mermaid
+studios above appear without an Alpha or Beta badge—meaning every diagram type
+with a visual editor in Myoxus is production-ready (including 100% of the
+**Popular** tab and 6 of 7 entries in **Data**). Only the remaining 7
+source-first Mermaid dialects stay labeled **Alpha**:
 
-- **Alpha visual Mermaid families (11 types):** **Gantt**, **Timeline**,
-  **Kanban**, **User Journey**, **Packet**, **Pie**, **Quadrant**, **Radar**,
-  **Sankey**, **XY Chart** and **Treemap** remain labeled **Alpha** in the
-  catalog. Each provides a dedicated visual or structured editor (for example a
-  board surface for Kanban, schedule editors for Gantt and Timeline, a bit-field
-  grid for Packet, or interactive charts for Pie, Quadrant, Radar, Sankey, XY
-  Chart and Treemap) backed by live Mermaid source, without yet carrying the
-  full two-row Edgeless Diagram Studio ribbon.
 - **Source-first Mermaid dialects (7 types):** **Swimlanes**,
   **Event Modeling**, **TreeView**, **Wardley**, **Cynefin**, **Ishikawa** and
   **Venn** carry both **Alpha** and **Source-first diagram** badges. Author

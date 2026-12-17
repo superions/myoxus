@@ -20,7 +20,7 @@ import {
 } from "@virgultum/block-mermaid";
 import type { ReactNode } from "react";
 
-import { CHART_COLORS } from "../common";
+import { CHART_COLORS, useChartNumberFormatters } from "../common";
 import {
   MermaidXyAxisTitlePopover,
   MermaidXyCategoryPopover,
@@ -29,6 +29,33 @@ import {
   MermaidXyValuePopover,
 } from "./value-popover";
 import { MermaidXyCommentMarker } from "./comments";
+
+// When a chart has no explicit y-axis range and every plotted value matches
+// (for example a single newly added bar), anchor the opposite bound at zero so
+// the bar has visible height instead of collapsing onto a 1-unit offset baseline.
+function resolveEffectiveYRange(
+  model: MermaidXyReactHostProps["model"],
+): readonly [number, number] {
+  if (!model.yAxis.rangeExplicit) {
+    let first: number | undefined;
+    let allEqual = true;
+    for (const plot of model.plots) {
+      for (const point of plot.points) {
+        if (first === undefined) first = point.value;
+        else if (point.value !== first) {
+          allEqual = false;
+          break;
+        }
+      }
+      if (!allEqual) break;
+    }
+    if (allEqual && first !== undefined) {
+      if (first > 0) return [0, first];
+      if (first < 0) return [first, 0];
+    }
+  }
+  return [model.yAxis.minimum, model.yAxis.maximum];
+}
 
 function XyDiagnosticMarker({
   diagnostics,
@@ -162,6 +189,7 @@ export function MermaidXyChartSurface({
   readonly selectedId?: string;
   readonly showComments: boolean;
 }) {
+  const { formatNumber } = useChartNumberFormatters();
   const plots = props.model.plots.map((plot, index) => {
     const diagnostics = props.model.diagnostics.filter(
       (diagnostic) => diagnostic.recordId === plot.sourceRecordId,
@@ -213,6 +241,7 @@ export function MermaidXyChartSurface({
       type: plot.kind,
     };
   });
+  const [effectiveYMin, effectiveYMax] = resolveEffectiveYRange(props.model);
   const xAxisDiagnostics = props.model.diagnostics.filter(
     (diagnostic) => diagnostic.role === "x-axis",
   );
@@ -432,6 +461,7 @@ export function MermaidXyChartSurface({
       previewPoint={preview}
       readonly={props.readonly}
       selectedId={selectedId}
+      valueFormatter={formatNumber}
       xAxisKind={props.model.xAxis.effectiveKind}
       xAxisLabel={props.model.xAxis.title}
       xMaximum={props.model.xAxis.effectiveMaximum}
@@ -465,8 +495,8 @@ export function MermaidXyChartSurface({
           </Group>
         ) : undefined
       }
-      yMaximum={props.model.yAxis.maximum}
-      yMinimum={props.model.yAxis.minimum}
+      yMaximum={effectiveYMax}
+      yMinimum={effectiveYMin}
     />
   );
 }

@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 
 .myoxus-data-chart {
+  box-sizing: border-box;
   min-block-size: calc(var(--mantine-spacing-2xl) * 6);
   inline-size: 100%;
 }
 
 .myoxus-data-chart[data-empty="true"] {
   display: grid;
+  padding: var(--mantine-spacing-lg);
   place-items: center;
 }
 
@@ -16,24 +18,21 @@
 }
 
 .myoxus-data-sankey-chart-surface {
-  block-size: clamp(
-    calc(var(--mantine-spacing-2xl) * 9),
-    60cqi,
-    calc(var(--mantine-spacing-2xl) * 16)
-  );
   box-sizing: border-box;
   container-type: inline-size;
   inline-size: 100%;
+  margin-inline: auto;
   min-inline-size: 0;
   padding: var(--mantine-spacing-sm);
 }
 
 .myoxus-data-sankey-chart-surface[data-compact="true"] {
-  block-size: calc(var(--mantine-spacing-2xl) * 10);
+  max-block-size: calc(var(--mantine-spacing-2xl) * 12);
 }
 
 .myoxus-data-sankey-chart-surface svg {
-  block-size: 100%;
+  block-size: auto;
+  display: block;
   inline-size: 100%;
   overflow: visible;
   touch-action: none;
@@ -52,7 +51,6 @@
 }
 
 .myoxus-data-sankey-node {
-  fill: var(--myoxus-accent-primary);
   stroke: var(--mantine-color-body);
   stroke-width: calc(var(--mantine-scale) * 1px);
 }
@@ -182,11 +180,6 @@
 }
 
 .myoxus-data-treemap-chart-surface {
-  block-size: clamp(
-    calc(var(--mantine-spacing-2xl) * 9),
-    60cqi,
-    calc(var(--mantine-spacing-2xl) * 16)
-  );
   box-sizing: border-box;
   container-type: inline-size;
   inline-size: 100%;
@@ -196,11 +189,12 @@
 }
 
 .myoxus-data-treemap-chart-surface[data-compact="true"] {
-  block-size: calc(var(--mantine-spacing-2xl) * 10);
+  max-block-size: calc(var(--mantine-spacing-2xl) * 12);
 }
 
 .myoxus-data-treemap-chart-surface svg {
-  block-size: 100%;
+  block-size: auto;
+  display: block;
   inline-size: 100%;
   overflow: visible;
   touch-action: none;
@@ -274,6 +268,8 @@
 
 .myoxus-data-treemap-value {
   font-size: var(--mantine-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
 }
 
 .myoxus-data-treemap-chart-surface[data-readonly="true"]
@@ -360,11 +356,13 @@
 }
 
 .myoxus-data-radar-scroll-owner {
+  box-sizing: border-box;
   contain: inline-size;
   inline-size: 100%;
   min-inline-size: 0;
   overflow-x: auto;
   overflow-y: visible;
+  padding-inline: var(--mantine-spacing-sm);
 }
 
 .myoxus-data-radar-chart-surface svg {
@@ -486,18 +484,30 @@
 }
 
 .myoxus-data-composite-chart-surface {
+  box-sizing: border-box;
   inline-size: 100%;
   min-inline-size: 0;
+  padding: 0 var(--mantine-spacing-sm) var(--mantine-spacing-xs);
 }
 
 .myoxus-data-composite-chart-surface > * {
   margin-inline: auto;
 }
 
+.myoxus-data-composite-legend-control {
+  border-radius: var(--mantine-radius-sm);
+  padding: calc(var(--mantine-scale) * 2px) var(--mantine-spacing-xs);
+}
+
+.myoxus-data-composite-legend-control:hover {
+  background: var(--mantine-color-default-hover);
+}
+
 .myoxus-data-composite-legend-swatch {
-  block-size: var(--mantine-spacing-xs);
-  border-radius: var(--mantine-radius-xl);
-  inline-size: var(--mantine-spacing-xs);
+  block-size: calc(var(--mantine-scale) * 12px);
+  border-radius: var(--mantine-radius-xs);
+  flex: 0 0 auto;
+  inline-size: calc(var(--mantine-scale) * 12px);
 }
 
 .myoxus-data-composite-point-label {
@@ -575,7 +585,7 @@
 }
 
 .myoxus-data-pie-layout {
-  --myoxus-data-pie-preferred-size: calc(var(--mantine-spacing-2xl) * 12);
+  --myoxus-data-pie-preferred-size: calc(var(--mantine-spacing-2xl) * 10);
 
   align-items: center;
   box-sizing: border-box;
@@ -676,14 +686,29 @@
   display: flex;
   flex: 1;
   gap: var(--mantine-spacing-xs);
-  justify-content: space-between;
+  justify-content: flex-start;
   min-inline-size: 0;
   padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+}
+
+.myoxus-data-pie-legend-control:hover {
+  background: var(--mantine-color-default-hover);
 }
 
 .myoxus-data-pie-legend-control > :not(.myoxus-data-pie-legend-swatch) {
   min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+
+.myoxus-data-pie-legend-control > :nth-child(2) {
+  flex: 1;
+  text-align: start;
+}
+
+.myoxus-data-pie-legend-control > :last-child:not(:nth-child(2)) {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  margin-inline-start: var(--mantine-spacing-md);
 }
 
 .myoxus-data-pie-legend-swatch {

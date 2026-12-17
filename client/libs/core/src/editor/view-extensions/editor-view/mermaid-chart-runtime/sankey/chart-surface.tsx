@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { PlusIcon } from "@myoxus/icons";
 import { Alert, Button, Stack } from "@myoxus/ui-facade";
 import {
   DataSankeyChart,
@@ -12,6 +13,8 @@ import {
   type SankeyModel,
   type SankeySelection,
 } from "@virgultum/block-mermaid";
+
+import { CHART_COLORS, useChartNumberFormatters } from "../common";
 
 export function SankeyChartSurface({
   connectionDraft,
@@ -55,6 +58,7 @@ export function SankeyChartSurface({
   readonly props: MermaidSankeyReactHostProps;
   readonly selection: SankeySelection;
 }) {
+  const { formatNumber } = useChartNumberFormatters();
   const chartSelection =
     selection &&
     (selection.kind === "comment" ||
@@ -63,17 +67,19 @@ export function SankeyChartSurface({
       ? { id: selection.id, kind: selection.kind }
       : null;
   return (
-    <Stack>
+    <Stack gap="sm">
       <DataSankeyChart
         ariaLabel={model.title || messages.visualEditorLabel()}
         compact={props.embedded}
         connectionDraft={connectionDraft}
         emptyAction={
           props.readonly || model.links.length ? null : (
-            <Button onClick={onAdd}>{messages.chartAddLink()}</Button>
+            <Button onClick={onAdd} prefix={<PlusIcon />} variant="primary">
+              {messages.chartAddLink()}
+            </Button>
           )
         }
-        emptyLabel={messages.previewEmpty()}
+        emptyLabel={messages.sankeyEmpty()}
         focusRequestKey={focusRequestKey}
         geometry={{
           alignment: config.nodeAlignment,
@@ -114,9 +120,11 @@ export function SankeyChartSurface({
               ]
             : [],
         )}
-        nodes={model.nodes.map((node) => ({
+        nodes={model.nodes.map((node, index) => ({
           ...node,
-          color: config.nodeColors[node.label],
+          color:
+            config.nodeColors[node.label] ??
+            CHART_COLORS[index % CHART_COLORS.length],
         }))}
         onConnectStart={props.readonly ? undefined : onConnectStart}
         onConnectionCancel={props.readonly ? undefined : onConnectionCancel}
@@ -127,6 +135,7 @@ export function SankeyChartSurface({
         onSelect={props.displayOnly ? undefined : onSelect}
         readonly={props.readonly}
         selected={chartSelection}
+        valueFormatter={formatNumber}
         valuePrefix={config.prefix}
         valueSuffix={config.suffix}
       />

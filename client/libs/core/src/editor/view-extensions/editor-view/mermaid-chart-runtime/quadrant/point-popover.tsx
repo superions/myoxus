@@ -20,6 +20,8 @@ import type {
 } from "@virgultum/block-mermaid";
 import { useEffect, useRef, useState } from "react";
 
+import { CHART_POPOVER_Z_INDEX } from "../common";
+
 export function MermaidQuadrantPointPopover({
   mode,
   layerActions = true,
@@ -129,9 +131,24 @@ export function MermaidQuadrantPointPopover({
     styleValid,
   ]);
   return (
-    <Popover opened position="bottom" returnFocus trapFocus>
+    <Popover
+      fitViewport
+      hideDetached={false}
+      onChange={(next) => {
+        if (!next) onClose();
+      }}
+      opened
+      position="bottom"
+      returnFocus
+      trapFocus
+      width={320}
+      zIndex={CHART_POPOVER_Z_INDEX}
+    >
       <PopoverTarget>
-        <span data-mermaid-quadrant-popover-anchor={point.id} />
+        <span
+          data-mermaid-quadrant-popover-anchor={point.id}
+          style={{ display: "inline-block", height: 1, width: 1 }}
+        />
       </PopoverTarget>
       <PopoverContent
         onClick={(event) => event.stopPropagation()}
@@ -152,6 +169,7 @@ export function MermaidQuadrantPointPopover({
             <MyoxusTextInput
               aria-label={props.labels.label}
               autoFocus
+              label={props.labels.label}
               onChange={setLabel}
               onKeyDown={(event) => {
                 if (event.key === "Escape") onClose();
@@ -182,11 +200,12 @@ export function MermaidQuadrantPointPopover({
             />
           ) : (
             <Stack gap="xs">
-              <Group grow wrap="nowrap">
+              <Group gap="xs" grow wrap="nowrap">
                 <NumberInput
                   aria-label={props.labels.x}
                   autoFocus
                   decimalScale={4}
+                  label={props.labels.x}
                   max={1}
                   min={0}
                   onChange={setX}
@@ -196,6 +215,7 @@ export function MermaidQuadrantPointPopover({
                 <NumberInput
                   aria-label={props.labels.y}
                   decimalScale={4}
+                  label={props.labels.y}
                   max={1}
                   min={0}
                   onChange={setY}
@@ -205,18 +225,21 @@ export function MermaidQuadrantPointPopover({
               </Group>
               <Select
                 aria-label={props.labels.classes}
+                block
                 clearable
                 data={props.model.classes.map((classDef) => ({
                   label: classDef.name,
                   value: classDef.name,
                 }))}
+                label={props.labels.classes}
                 onChange={setClassName}
                 onClear={() => setClassName(undefined)}
                 value={className ?? null}
               />
-              <Group grow wrap="nowrap">
+              <Group gap="xs" grow wrap="nowrap">
                 <NumberInput
                   aria-label={props.labels.pointRadius}
+                  label={props.labels.pointRadius}
                   min={0}
                   onChange={setRadius}
                   value={radius}
@@ -224,19 +247,22 @@ export function MermaidQuadrantPointPopover({
                 <ColorInput
                   allowEmpty
                   aria-label={props.labels.fillColor}
+                  label={props.labels.fillColor}
                   onChange={setColor}
                   value={color}
                 />
               </Group>
-              <Group grow wrap="nowrap">
+              <Group gap="xs" grow wrap="nowrap">
                 <ColorInput
                   allowEmpty
                   aria-label={props.labels.strokeColor}
+                  label={props.labels.strokeColor}
                   onChange={setStrokeColor}
                   value={strokeColor}
                 />
                 <MyoxusTextInput
                   aria-label={props.labels.strokeWidth}
+                  label={props.labels.strokeWidth}
                   onChange={setStrokeWidth}
                   value={strokeWidth}
                 />
@@ -245,64 +271,71 @@ export function MermaidQuadrantPointPopover({
           )}
           <Select
             aria-label={props.labels.labelForm}
+            block
             data={[
               { label: props.labels.plain, value: "plain" },
               { label: props.labels.quoted, value: "quoted" },
               { label: props.labels.markdown, value: "markdown" },
             ]}
+            label={props.labels.labelForm}
             onChange={(value) => setLabelForm(value as MermaidQuadrantTextForm)}
             value={labelForm}
           />
-          <Group justify="flex-end" wrap="nowrap">
-            {layerActions ? (
-              <>
-                <Button
-                  onClick={() => setReorderDirection(-1)}
-                  variant={reorderDirection === -1 ? undefined : "plain"}
-                >
-                  {props.labels.up}
-                </Button>
-                <Button
-                  onClick={() => setReorderDirection(1)}
-                  variant={reorderDirection === 1 ? undefined : "plain"}
-                >
-                  {props.labels.down}
-                </Button>
-              </>
-            ) : null}
-            <Button onClick={onDelete} variant="plain">
-              {props.labels.delete}
-            </Button>
-            <Button onClick={onClose} variant="plain">
-              {props.labels.cancel}
-            </Button>
-            <Button
-              disabled={!valid}
-              onClick={() => {
-                if (
-                  typeof x === "number" &&
-                  typeof y === "number" &&
-                  onApply({
-                    className,
-                    inlineStyle: {
-                      color: color || undefined,
-                      radius: typeof radius === "number" ? radius : undefined,
-                      strokeColor: strokeColor || undefined,
-                      strokeWidth: strokeWidth || undefined,
-                    },
-                    label,
-                    labelForm,
-                    reorderDirection: reorderDirection || undefined,
-                    x,
-                    y,
-                  })
-                ) {
-                  return;
-                }
-              }}
-            >
-              {props.labels.apply}
-            </Button>
+          <Group gap="xs" justify="space-between" wrap="nowrap">
+            <Group gap="xs" wrap="nowrap">
+              {layerActions ? (
+                <>
+                  <Button
+                    onClick={() => setReorderDirection(-1)}
+                    variant={reorderDirection === -1 ? undefined : "plain"}
+                  >
+                    {props.labels.up}
+                  </Button>
+                  <Button
+                    onClick={() => setReorderDirection(1)}
+                    variant={reorderDirection === 1 ? undefined : "plain"}
+                  >
+                    {props.labels.down}
+                  </Button>
+                </>
+              ) : null}
+              <Button color="myoxusError" onClick={onDelete} variant="plain">
+                {props.labels.delete}
+              </Button>
+            </Group>
+            <Group gap="xs" wrap="nowrap">
+              <Button onClick={onClose} variant="plain">
+                {props.labels.cancel}
+              </Button>
+              <Button
+                disabled={!valid}
+                onClick={() => {
+                  if (
+                    typeof x === "number" &&
+                    typeof y === "number" &&
+                    onApply({
+                      className,
+                      inlineStyle: {
+                        color: color || undefined,
+                        radius: typeof radius === "number" ? radius : undefined,
+                        strokeColor: strokeColor || undefined,
+                        strokeWidth: strokeWidth || undefined,
+                      },
+                      label,
+                      labelForm,
+                      reorderDirection: reorderDirection || undefined,
+                      x,
+                      y,
+                    })
+                  ) {
+                    return;
+                  }
+                }}
+                variant="primary"
+              >
+                {props.labels.apply}
+              </Button>
+            </Group>
           </Group>
         </Stack>
       </PopoverContent>

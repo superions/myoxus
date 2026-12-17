@@ -9,36 +9,50 @@ export const mermaidTreemapEmbeddedActions: readonly MermaidFamilyToolbarAction[
     {
       commandId: "treemap.section.add",
       id: "treemap.add-section",
-      label: mermaidMessages.treemapAddSection(),
+      get label() {
+        return mermaidMessages.treemapAddSection();
+      },
     },
     {
       commandId: "treemap.leaf.add",
       id: "treemap.add-leaf",
-      label: mermaidMessages.treemapAddLeaf(),
+      get label() {
+        return mermaidMessages.treemapAddLeaf();
+      },
     },
     {
       commandId: "treemap.data.toggle",
       id: "treemap.data",
-      label: mermaidMessages.treemapData(),
+      get label() {
+        return mermaidMessages.treemapData();
+      },
     },
     {
       commandId: "treemap.classes.open",
       id: "treemap.classes",
-      label: mermaidMessages.treemapClasses(),
+      get label() {
+        return mermaidMessages.treemapClasses();
+      },
     },
     {
       commandId: "treemap.comments.open",
       id: "treemap.comments",
-      label: mermaidMessages.visualComments(),
+      get label() {
+        return mermaidMessages.visualComments();
+      },
     },
     {
       commandId: "treemap.appearance.open",
       id: "treemap.appearance",
-      label: mermaidMessages.visualAppearance(),
+      get label() {
+        return mermaidMessages.visualAppearance();
+      },
     },
     {
       commandId: "treemap.more.open",
       id: "treemap.more",
-      label: mermaidMessages.visualMoreActions(),
+      get label() {
+        return mermaidMessages.visualMoreActions();
+      },
     },
   ];

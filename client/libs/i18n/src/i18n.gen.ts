@@ -15253,6 +15253,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.mermaid.pie-donut-hole"](): string;
   /** A later duplicate label statement is preserved in source. */
   ["com.myoxus.editor.mermaid.pie-duplicate-conflict"](): string;
+  /** Add an entry to start the Pie chart. */
+  ["com.myoxus.editor.mermaid.pie-empty"](): string;
   /** On hover */
   ["com.myoxus.editor.mermaid.pie-highlight-hover"](): string;
   /** No highlight */
@@ -15311,6 +15313,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.mermaid.quadrant-diagnostic-invalid-style"](options: { readonly ["line"]: string; }): string;
   /** Line {{line}} contains a statement unsupported by Quadrant. */
   ["com.myoxus.editor.mermaid.quadrant-diagnostic-unsupported"](options: { readonly ["line"]: string; }): string;
+  /** Add a point to start the Quadrant chart. */
+  ["com.myoxus.editor.mermaid.quadrant-empty"](): string;
   /** External border */
   ["com.myoxus.editor.mermaid.quadrant-external-border"](): string;
   /** Fill color */
@@ -15475,6 +15479,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.mermaid.reset-override"](): string;
   /** {{links}} links, total value {{sum}}, {{invalid}} invalid values and {{comments}} linked comments will be removed. */
   ["com.myoxus.editor.mermaid.sankey-delete-impact"](options: { readonly ["links"]: string; readonly ["sum"]: string; readonly ["invalid"]: string; readonly ["comments"]: string; }): string;
+  /** Add a link to start the Sankey diagram. */
+  ["com.myoxus.editor.mermaid.sankey-empty"](): string;
   /** Invalid flow at line {{line}}: {{reason}} */
   ["com.myoxus.editor.mermaid.sankey-invalid-record"](options: { readonly ["line"]: string; readonly ["reason"]: string; }): string;
   /** Standard */
@@ -16119,6 +16125,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.mermaid.treemap-diagram-padding"](): string;
   /** Edit comment */
   ["com.myoxus.editor.mermaid.treemap-edit-comment"](): string;
+  /** Create a root item to start the Treemap. */
+  ["com.myoxus.editor.mermaid.treemap-empty"](): string;
   /** Label font size */
   ["com.myoxus.editor.mermaid.treemap-label-font-size"](): string;
   /** Leaf */

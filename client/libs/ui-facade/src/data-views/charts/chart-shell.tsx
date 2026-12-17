@@ -8,13 +8,18 @@ import { type ReactNode, type Ref, useId } from "react";
 
 export type DataChartValueFormatter = (value: number) => string;
 
-export const localizedChartNumber: DataChartValueFormatter = (value) =>
-  new Intl.NumberFormat().format(value);
+export function localizedChartNumber(value: number, locale?: string): string {
+  return new Intl.NumberFormat(locale).format(value);
+}
 
-export const localizedChartPreciseNumber: DataChartValueFormatter = (value) =>
-  new Intl.NumberFormat(undefined, { maximumSignificantDigits: 12 }).format(
-    value,
-  );
+export function localizedChartPreciseNumber(
+  value: number,
+  locale?: string,
+): string {
+  return new Intl.NumberFormat(locale, {
+    maximumSignificantDigits: 12,
+  }).format(value);
+}
 
 /** Builds the formatter used by D3-backed chart projections. */
 export function d3ChartNumberFormatter(

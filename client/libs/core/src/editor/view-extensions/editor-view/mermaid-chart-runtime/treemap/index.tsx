@@ -35,7 +35,11 @@ import {
 } from "@virgultum/block-mermaid";
 import { useEffect, useState } from "react";
 
-import { ChartEditorSurface, stopEditorEvent } from "../common";
+import {
+  CHART_POPOVER_Z_INDEX,
+  ChartEditorSurface,
+  stopEditorEvent,
+} from "../common";
 import { TreemapAccessibility } from "./accessibility";
 import { TreemapAppearance } from "./appearance";
 import { TreemapBreadcrumbs } from "./breadcrumbs";
@@ -77,13 +81,14 @@ function TreemapRepairDraft({
   const validLabel =
     Boolean(label.trim()) && !(label.includes('"') && label.includes("'"));
   return (
-    <Stack>
+    <Stack gap="xs">
       <MyoxusSegmentedControl
         aria-label={messages.treemapType()}
         data={[
           { label: messages.treemapSection(), value: "section" },
           { label: messages.treemapLeaf(), value: "leaf" },
         ]}
+        layout="fluid"
         value={nodeType}
         onChange={(next) => setNodeType(next as "section" | "leaf")}
       />
@@ -164,7 +169,7 @@ function TreemapAddDraft({
   const validLabel =
     Boolean(label.trim()) && !(label.includes('"') && label.includes("'"));
   return (
-    <Stack>
+    <Stack gap="xs">
       <MyoxusText typographySlot="body-small">
         {messages.treemapParent()}: {parent?.label ?? messages.treemapRoot()}
       </MyoxusText>
@@ -175,6 +180,7 @@ function TreemapAddDraft({
             { label: messages.treemapSection(), value: "section" },
             { label: messages.treemapLeaf(), value: "leaf" },
           ]}
+          layout="fluid"
           value={nodeType}
           onChange={(next) => setNodeType(next as "section" | "leaf")}
         />
@@ -193,10 +199,12 @@ function TreemapAddDraft({
           onChange={setValue}
         />
       ) : null}
-      <MyoxusText typographySlot="caption">
-        {`${parent?.indent ?? ""}${parent ? "  " : ""}"${label}"${nodeType === "leaf" && validValue ? `: ${value}` : ""}`}
-      </MyoxusText>
-      <Group justify="flex-end">
+      {label.trim() ? (
+        <MyoxusText tone="muted" typographySlot="caption">
+          {`${parent?.indent ?? ""}${parent ? "  " : ""}"${label}"${nodeType === "leaf" && validValue ? `: ${value}` : ""}`}
+        </MyoxusText>
+      ) : null}
+      <Group gap="xs" justify="flex-end">
         <Button variant="plain" onClick={onCancel}>
           {messages.cancel()}
         </Button>
@@ -211,6 +219,7 @@ function TreemapAddDraft({
               value: typeof value === "number" ? value : undefined,
             })
           }
+          variant="primary"
         >
           {messages.architectureApply()}
         </Button>
@@ -325,7 +334,12 @@ export function MermaidTreemapRuntime({
   const apply = (command: TreemapCommand | readonly TreemapCommand[]) => {
     const result = props.onCommand(command);
     if (!result.changed) {
-      if (result.diagnosis !== "no-change") setNotice(result.diagnosis);
+      if (result.diagnosis !== "no-change")
+        setNotice(
+          result.diagnosis === "conflict"
+            ? messages.chartSourceChanged()
+            : messages.pieInvalid(),
+        );
       return false;
     }
     setNotice(undefined);
@@ -359,177 +373,221 @@ export function MermaidTreemapRuntime({
   };
   const requestDelete = () => selectedNode && requestDeleteFor(selectedNode.id);
   const canAddChild = selectedNode?.value === null && selectedNode.renderable;
-  const toolbar = props.displayOnly ? null : (
-    <Group wrap="nowrap">
-      {!props.readonly ? (
-        <>
-          <Button
-            disabled={!canAddChild}
-            prefix={<PlusIcon />}
-            onClick={() => {
-              setEditing(undefined);
-              if (selectedNode)
-                setAdding({
-                  parentId: selectedNode.id,
-                  fixedType: "section",
-                });
-            }}
-          >
-            {messages.treemapAddSection()}
-          </Button>
-          <Button
-            disabled={!canAddChild}
-            prefix={<PlusIcon />}
-            onClick={() => {
-              setEditing(undefined);
-              if (selectedNode)
-                setAdding({ parentId: selectedNode.id, fixedType: "leaf" });
-            }}
-          >
-            {messages.treemapAddLeaf()}
-          </Button>
-        </>
-      ) : null}
-      <IconButton
-        icon={<TableIcon />}
-        aria-label={messages.treemapData()}
-        tooltip={messages.treemapData()}
-        aria-pressed={dataOpen}
-        onClick={() => {
-          setEditing(undefined);
-          setDataOpen(!dataOpen);
-          props.onDataOpenChange(!dataOpen);
-        }}
-      />
-      <Popover
-        opened={popover === "classes"}
-        onChange={(opened) => setPopover(opened ? "classes" : undefined)}
-        fitViewport
-      >
-        <PopoverTarget>
-          <IconButton
-            icon={<TagIcon />}
-            aria-label={messages.treemapClasses()}
-            tooltip={messages.treemapClasses()}
-            onClick={() => togglePopover("classes")}
-          />
-        </PopoverTarget>
-        <PopoverContent>
-          <Scrollable.Viewport autosize maxHeight="floating">
-            <TreemapClasses
-              nodeId={selectedNode?.id}
-              onApply={apply}
-              onOpenComments={(id) => {
-                select({ kind: "class-def", id });
-                setPopover("comments");
+  const toolbar =
+    props.displayOnly ||
+    (!props.readonly && props.model.nodes.length === 0) ? null : (
+      <Group gap="xs" role="group" wrap="nowrap">
+        {!props.readonly ? (
+          <>
+            <Button
+              disabled={!canAddChild}
+              prefix={<PlusIcon />}
+              variant="secondary"
+              onClick={() => {
+                setEditing(undefined);
+                if (selectedNode)
+                  setAdding({
+                    parentId: selectedNode.id,
+                    fixedType: "section",
+                  });
               }}
-              props={props}
-            />
-          </Scrollable.Viewport>
-        </PopoverContent>
-      </Popover>
-      <Popover
-        opened={popover === "comments"}
-        onChange={(opened) => setPopover(opened ? "comments" : undefined)}
-        fitViewport
-      >
-        <PopoverTarget>
-          <IconButton
-            icon={<CommentIcon />}
-            aria-label={messages.visualComments()}
-            tooltip={messages.visualComments()}
-            onClick={() => togglePopover("comments")}
-          />
-        </PopoverTarget>
-        <PopoverContent>
-          <Scrollable.Viewport autosize maxHeight="floating">
-            <TreemapComments
-              onApply={apply}
-              onSelect={select}
-              props={props}
-              selection={selection}
-            />
-          </Scrollable.Viewport>
-        </PopoverContent>
-      </Popover>
-      {!props.readonly ? (
+            >
+              {messages.treemapAddSection()}
+            </Button>
+            <Button
+              disabled={!canAddChild}
+              prefix={<PlusIcon />}
+              variant="secondary"
+              onClick={() => {
+                setEditing(undefined);
+                if (selectedNode)
+                  setAdding({ parentId: selectedNode.id, fixedType: "leaf" });
+              }}
+            >
+              {messages.treemapAddLeaf()}
+            </Button>
+          </>
+        ) : null}
+        <IconButton
+          icon={<TableIcon />}
+          aria-label={messages.treemapData()}
+          tooltip={messages.treemapData()}
+          aria-pressed={dataOpen}
+          variant={dataOpen ? "solid" : "plain"}
+          onClick={() => {
+            setEditing(undefined);
+            setPopover(undefined);
+            setPreviewConfig(undefined);
+            setDataOpen(!dataOpen);
+            props.onDataOpenChange(!dataOpen);
+          }}
+        />
         <Popover
-          opened={popover === "appearance"}
-          onChange={(opened) => setPopover(opened ? "appearance" : undefined)}
+          opened={popover === "classes"}
+          onChange={(opened) => setPopover(opened ? "classes" : undefined)}
           fitViewport
+          position="bottom-start"
+          zIndex={CHART_POPOVER_Z_INDEX}
         >
           <PopoverTarget>
             <IconButton
-              icon={<PaletteIcon />}
-              aria-label={messages.visualAppearance()}
-              tooltip={messages.visualAppearance()}
-              onClick={() => togglePopover("appearance")}
+              icon={<TagIcon />}
+              aria-label={messages.treemapClasses()}
+              aria-pressed={popover === "classes"}
+              tooltip={messages.treemapClasses()}
+              tooltipOptions={
+                popover === "classes" ? { opened: false } : undefined
+              }
+              variant={popover === "classes" ? "solid" : "plain"}
+              onClick={() => togglePopover("classes")}
             />
           </PopoverTarget>
           <PopoverContent>
             <Scrollable.Viewport autosize maxHeight="floating">
-              <TreemapAppearance
+              <TreemapClasses
+                nodeId={selectedNode?.id}
                 onApply={apply}
-                onPreview={setPreviewConfig}
+                onOpenComments={(id) => {
+                  select({ kind: "class-def", id });
+                  setPopover("comments");
+                }}
                 props={props}
               />
             </Scrollable.Viewport>
           </PopoverContent>
         </Popover>
-      ) : null}
-      {!props.readonly ? (
         <Popover
-          opened={popover === "more"}
-          onChange={(opened) => setPopover(opened ? "more" : undefined)}
+          opened={popover === "comments"}
+          onChange={(opened) => setPopover(opened ? "comments" : undefined)}
           fitViewport
+          position="bottom-start"
+          zIndex={CHART_POPOVER_Z_INDEX}
         >
           <PopoverTarget>
             <IconButton
-              icon={<MoreHorizontalIcon />}
-              aria-label={messages.visualMoreActions()}
-              tooltip={messages.visualMoreActions()}
-              onClick={() => togglePopover("more")}
+              icon={<CommentIcon />}
+              aria-label={messages.visualComments()}
+              aria-pressed={popover === "comments"}
+              tooltip={messages.visualComments()}
+              tooltipOptions={
+                popover === "comments" ? { opened: false } : undefined
+              }
+              variant={popover === "comments" ? "solid" : "plain"}
+              onClick={() => togglePopover("comments")}
             />
           </PopoverTarget>
           <PopoverContent>
-            <Stack>
-              {selectedNode ? (
-                <>
-                  <Button
-                    variant="plain"
-                    onClick={() => {
-                      setEditing(undefined);
-                      setMoving(selectedNode.id);
-                      setPopover(undefined);
-                    }}
-                  >
-                    {messages.treemapMove()}
-                  </Button>
-                  <Button
-                    variant="plain"
-                    onClick={() => {
-                      setEditing(undefined);
-                      setConverting(selectedNode.id);
-                      setPopover(undefined);
-                    }}
-                  >
-                    {selectedNode.value === null
-                      ? messages.treemapConvertLeaf()
-                      : messages.treemapConvertSection()}
-                  </Button>
-                </>
-              ) : null}
-              <TreemapAccessibility
+            <Scrollable.Viewport autosize maxHeight="floating">
+              <TreemapComments
                 onApply={apply}
-                onCancel={() => setPopover(undefined)}
+                onSelect={select}
                 props={props}
+                selection={selection}
               />
-            </Stack>
+            </Scrollable.Viewport>
           </PopoverContent>
         </Popover>
-      ) : null}
-    </Group>
-  );
+        {!props.readonly ? (
+          <Popover
+            opened={popover === "appearance"}
+            onChange={(opened) => {
+              if (!opened) setPreviewConfig(undefined);
+              setPopover(opened ? "appearance" : undefined);
+            }}
+            fitViewport
+            position="bottom-start"
+            width={360}
+            zIndex={CHART_POPOVER_Z_INDEX}
+          >
+            <PopoverTarget>
+              <IconButton
+                icon={<PaletteIcon />}
+                aria-label={messages.visualAppearance()}
+                aria-pressed={popover === "appearance"}
+                tooltip={messages.visualAppearance()}
+                tooltipOptions={
+                  popover === "appearance" ? { opened: false } : undefined
+                }
+                variant={popover === "appearance" ? "solid" : "plain"}
+                onClick={() => togglePopover("appearance")}
+              />
+            </PopoverTarget>
+            <PopoverContent>
+              <TreemapAppearance
+                onApply={(command) => {
+                  const applied = apply(command);
+                  if (applied) setPopover(undefined);
+                  return applied;
+                }}
+                onCancel={() => {
+                  setPreviewConfig(undefined);
+                  setPopover(undefined);
+                }}
+                onPreview={setPreviewConfig}
+                props={props}
+              />
+            </PopoverContent>
+          </Popover>
+        ) : null}
+        {!props.readonly ? (
+          <Popover
+            opened={popover === "more"}
+            onChange={(opened) => setPopover(opened ? "more" : undefined)}
+            fitViewport
+            zIndex={CHART_POPOVER_Z_INDEX}
+          >
+            <PopoverTarget>
+              <IconButton
+                icon={<MoreHorizontalIcon />}
+                aria-label={messages.visualMoreActions()}
+                aria-pressed={popover === "more"}
+                tooltip={messages.visualMoreActions()}
+                tooltipOptions={
+                  popover === "more" ? { opened: false } : undefined
+                }
+                variant={popover === "more" ? "solid" : "plain"}
+                onClick={() => togglePopover("more")}
+              />
+            </PopoverTarget>
+            <PopoverContent>
+              <Stack gap="xs">
+                {selectedNode ? (
+                  <>
+                    <Button
+                      variant="plain"
+                      onClick={() => {
+                        setEditing(undefined);
+                        setMoving(selectedNode.id);
+                        setPopover(undefined);
+                      }}
+                    >
+                      {messages.treemapMove()}
+                    </Button>
+                    <Button
+                      variant="plain"
+                      onClick={() => {
+                        setEditing(undefined);
+                        setConverting(selectedNode.id);
+                        setPopover(undefined);
+                      }}
+                    >
+                      {selectedNode.value === null
+                        ? messages.treemapConvertLeaf()
+                        : messages.treemapConvertSection()}
+                    </Button>
+                  </>
+                ) : null}
+                <TreemapAccessibility
+                  onApply={apply}
+                  onCancel={() => setPopover(undefined)}
+                  props={props}
+                />
+              </Stack>
+            </PopoverContent>
+          </Popover>
+        ) : null}
+      </Group>
+    );
   const displayedProps = previewConfig
     ? { ...props, model: { ...props.model, config: previewConfig } }
     : props;
@@ -620,129 +678,135 @@ export function MermaidTreemapRuntime({
             : undefined,
         }}
       >
-        {notice ? <Alert role="status">{notice}</Alert> : null}
-        {!props.displayOnly ? (
-          <TreemapBreadcrumbs
-            model={props.model}
-            nodeId={selectedNode?.id}
-            onSelect={(id) => select({ kind: "node", id })}
+        <Stack gap="md">
+          {notice ? (
+            <Alert color="myoxusWarning" role="status" variant="light">
+              {notice}
+            </Alert>
+          ) : null}
+          {!props.displayOnly ? (
+            <TreemapBreadcrumbs
+              model={props.model}
+              nodeId={selectedNode?.id}
+              onSelect={(id) => select({ kind: "node", id })}
+            />
+          ) : null}
+          <TreemapChartSurface
+            commentsVisible={!props.displayOnly && popover === "comments"}
+            editor={props.displayOnly ? undefined : directEditor}
+            editorNodeId={props.displayOnly ? undefined : editing?.id}
+            focusRequestKey={focusRequestKey}
+            interactive={!props.displayOnly}
+            onAddRoot={() => setAdding({ parentId: null })}
+            onEdit={(id, field) => {
+              select({ kind: "node", id });
+              setEditing({ id, field });
+            }}
+            onOpenComment={(id) => {
+              select({ kind: "node", id });
+              setPopover("comments");
+            }}
+            onOpenClass={(id) => {
+              select({ kind: "node", id });
+              setPopover("classes");
+            }}
+            onOpenDiagramComment={() => {
+              select(null);
+              setPopover("comments");
+            }}
+            onReparent={(id, parentId) =>
+              apply({ type: "hierarchy.reparent", id, parentId })
+            }
+            onRepairRecord={setRepairing}
+            onSelect={select}
+            props={displayedProps}
+            selection={visibleSelection}
           />
-        ) : null}
-        <TreemapChartSurface
-          commentsVisible={!props.displayOnly && popover === "comments"}
-          editor={props.displayOnly ? undefined : directEditor}
-          editorNodeId={props.displayOnly ? undefined : editing?.id}
-          focusRequestKey={focusRequestKey}
-          interactive={!props.displayOnly}
-          onAddRoot={() => setAdding({ parentId: null })}
-          onEdit={(id, field) => {
-            select({ kind: "node", id });
-            setEditing({ id, field });
-          }}
-          onOpenComment={(id) => {
-            select({ kind: "node", id });
-            setPopover("comments");
-          }}
-          onOpenClass={(id) => {
-            select({ kind: "node", id });
-            setPopover("classes");
-          }}
-          onOpenDiagramComment={() => {
-            select(null);
-            setPopover("comments");
-          }}
-          onReparent={(id, parentId) =>
-            apply({ type: "hierarchy.reparent", id, parentId })
-          }
-          onRepairRecord={setRepairing}
-          onSelect={select}
-          props={displayedProps}
-          selection={visibleSelection}
-        />
-        <Modal
-          open={Boolean(repairing)}
-          onEscape={props.onConsumeEscape}
-          onOpenChange={(opened) => !opened && setRepairing(undefined)}
-          title={messages.displayEdit()}
-        >
-          {repairing ? (
-            <TreemapRepairDraft
-              anchor={repairing}
-              onApply={apply}
-              onCancel={() => setRepairing(undefined)}
-            />
-          ) : null}
-        </Modal>
-        <Modal
-          open={Boolean(adding)}
-          onEscape={props.onConsumeEscape}
-          onOpenChange={(opened) => !opened && setAdding(undefined)}
-          title={
-            adding?.parentId === null
-              ? messages.treemapRootCreate()
-              : adding?.fixedType === "leaf"
-                ? messages.treemapAddLeaf()
-                : messages.treemapAddSection()
-          }
-        >
-          {adding ? (
-            <TreemapAddDraft
-              draft={adding}
-              onApply={apply}
-              onCancel={() => setAdding(undefined)}
-              props={props}
-            />
-          ) : null}
-        </Modal>
-        <Modal
-          open={Boolean(moving)}
-          onEscape={props.onConsumeEscape}
-          onOpenChange={(opened) => !opened && setMoving(undefined)}
-          title={messages.treemapMove()}
-        >
-          {moving ? (
-            <TreemapMoveOverlay
-              id={moving}
-              onApply={apply}
-              onCancel={() => setMoving(undefined)}
-              props={props}
-            />
-          ) : null}
-        </Modal>
-        <Modal
-          open={Boolean(converting)}
-          onEscape={props.onConsumeEscape}
-          onOpenChange={(opened) => !opened && setConverting(undefined)}
-          title={
-            selectedNode?.value === null
-              ? messages.treemapConvertLeaf()
-              : messages.treemapConvertSection()
-          }
-        >
-          {converting ? (
-            <TreemapConversion
-              id={converting}
-              onApply={apply}
-              onCancel={() => setConverting(undefined)}
-              props={props}
-            />
-          ) : null}
-        </Modal>
-        <Modal
-          open={Boolean(deleting)}
-          onEscape={props.onConsumeEscape}
-          onOpenChange={(opened) => !opened && setDeleting(undefined)}
-          title={messages.visualDelete()}
-        >
-          {deleting ? (
-            <TreemapDeleteDialog
-              id={deleting}
-              onApply={apply}
-              onCancel={() => setDeleting(undefined)}
-              props={props}
-            />
-          ) : null}
-        </Modal>
+          <Modal
+            open={Boolean(repairing)}
+            onEscape={props.onConsumeEscape}
+            onOpenChange={(opened) => !opened && setRepairing(undefined)}
+            title={messages.displayEdit()}
+          >
+            {repairing ? (
+              <TreemapRepairDraft
+                anchor={repairing}
+                onApply={apply}
+                onCancel={() => setRepairing(undefined)}
+              />
+            ) : null}
+          </Modal>
+          <Modal
+            open={Boolean(adding)}
+            onEscape={props.onConsumeEscape}
+            onOpenChange={(opened) => !opened && setAdding(undefined)}
+            title={
+              adding?.parentId === null
+                ? messages.treemapRootCreate()
+                : adding?.fixedType === "leaf"
+                  ? messages.treemapAddLeaf()
+                  : messages.treemapAddSection()
+            }
+          >
+            {adding ? (
+              <TreemapAddDraft
+                draft={adding}
+                onApply={apply}
+                onCancel={() => setAdding(undefined)}
+                props={props}
+              />
+            ) : null}
+          </Modal>
+          <Modal
+            open={Boolean(moving)}
+            onEscape={props.onConsumeEscape}
+            onOpenChange={(opened) => !opened && setMoving(undefined)}
+            title={messages.treemapMove()}
+          >
+            {moving ? (
+              <TreemapMoveOverlay
+                id={moving}
+                onApply={apply}
+                onCancel={() => setMoving(undefined)}
+                props={props}
+              />
+            ) : null}
+          </Modal>
+          <Modal
+            open={Boolean(converting)}
+            onEscape={props.onConsumeEscape}
+            onOpenChange={(opened) => !opened && setConverting(undefined)}
+            title={
+              selectedNode?.value === null
+                ? messages.treemapConvertLeaf()
+                : messages.treemapConvertSection()
+            }
+          >
+            {converting ? (
+              <TreemapConversion
+                id={converting}
+                onApply={apply}
+                onCancel={() => setConverting(undefined)}
+                props={props}
+              />
+            ) : null}
+          </Modal>
+          <Modal
+            open={Boolean(deleting)}
+            onEscape={props.onConsumeEscape}
+            onOpenChange={(opened) => !opened && setDeleting(undefined)}
+            title={messages.visualDelete()}
+          >
+            {deleting ? (
+              <TreemapDeleteDialog
+                id={deleting}
+                onApply={apply}
+                onCancel={() => setDeleting(undefined)}
+                props={props}
+              />
+            ) : null}
+          </Modal>
+        </Stack>
       </ChartEditorSurface>
     </div>
   );

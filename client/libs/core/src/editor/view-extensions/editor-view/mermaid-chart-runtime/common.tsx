@@ -1,8 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { Button, Group } from "@myoxus/ui-facade";
+import { useI18n } from "@myoxus/i18n";
+import { ArrowDownSmallIcon, ArrowUpSmallIcon, TrashIcon } from "@myoxus/icons";
+import { Group, IconButton } from "@myoxus/ui-facade";
+import {
+  localizedChartNumber,
+  localizedChartPreciseNumber,
+} from "@myoxus/ui-facade/charts";
 import type { MermaidPageViewportProjection } from "@virgultum/block-mermaid";
-import { type ReactNode, type SyntheticEvent, useEffect, useRef } from "react";
+import {
+  type ReactNode,
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useRef,
+} from "react";
 
 import {
   MermaidEditorWorkbench,
@@ -10,13 +22,37 @@ import {
 } from "../mermaid-editor-workbench";
 import { MermaidEmbeddedActions } from "../mermaid-embedded-actions";
 
+// Order hues so adjacent series stay visually distinct in both Light and Dark
+// themes (where primary and processing share similar blue lightness).
 export const CHART_COLORS = [
   "var(--myoxus-primary-color)",
-  "var(--myoxus-processing-color)",
-  "var(--myoxus-success-color)",
   "var(--myoxus-warning-color)",
+  "var(--myoxus-success-color)",
   "var(--myoxus-error-color)",
+  "var(--myoxus-processing-color)",
 ] as const;
+
+export const CHART_POPOVER_Z_INDEX = "var(--myoxus-z-index-popover)";
+
+export const CHART_POPOVER_SCROLL_MAX_HEIGHT =
+  "calc(var(--myoxus-popover-available-height, 60dvh) - 6.5rem)";
+
+export const CHART_TABBED_POPOVER_SCROLL_MAX_HEIGHT =
+  "calc(var(--myoxus-popover-available-height, 60dvh) - 9.5rem)";
+
+export function useChartNumberFormatters() {
+  const t = useI18n();
+  const locale = t.language || undefined;
+  const formatNumber = useCallback(
+    (value: number) => localizedChartNumber(value, locale),
+    [locale],
+  );
+  const formatPreciseNumber = useCallback(
+    (value: number) => localizedChartPreciseNumber(value, locale),
+    [locale],
+  );
+  return { formatNumber, formatPreciseNumber, locale };
+}
 
 export function stopEditorEvent(event: SyntheticEvent) {
   event.stopPropagation();
@@ -25,32 +61,51 @@ export function stopEditorEvent(event: SyntheticEvent) {
 export function Actions({
   deleteLabel,
   disabled,
+  downDisabled = false,
   downLabel,
   onDelete,
   onDown,
   onUp,
+  upDisabled = false,
   upLabel,
 }: {
   readonly deleteLabel?: string;
   readonly disabled: boolean;
+  readonly downDisabled?: boolean;
   readonly downLabel: string;
   readonly onDelete?: () => void;
   readonly onDown: () => void;
   readonly onUp: () => void;
+  readonly upDisabled?: boolean;
   readonly upLabel: string;
 }) {
   return (
-    <Group wrap="nowrap">
-      <Button disabled={disabled} onClick={onUp} variant="plain">
-        {upLabel}
-      </Button>
-      <Button disabled={disabled} onClick={onDown} variant="plain">
-        {downLabel}
-      </Button>
-      {onDelete ? (
-        <Button disabled={disabled} onClick={onDelete} variant="plain">
-          {deleteLabel}
-        </Button>
+    <Group gap="xs" wrap="nowrap">
+      <IconButton
+        aria-label={upLabel}
+        disabled={disabled || upDisabled}
+        icon={<ArrowUpSmallIcon />}
+        onClick={onUp}
+        tooltip={upLabel}
+        variant="plain"
+      />
+      <IconButton
+        aria-label={downLabel}
+        disabled={disabled || downDisabled}
+        icon={<ArrowDownSmallIcon />}
+        onClick={onDown}
+        tooltip={downLabel}
+        variant="plain"
+      />
+      {onDelete && deleteLabel ? (
+        <IconButton
+          aria-label={deleteLabel}
+          disabled={disabled}
+          icon={<TrashIcon />}
+          onClick={onDelete}
+          tooltip={deleteLabel}
+          variant="plain"
+        />
       ) : null}
     </Group>
   );

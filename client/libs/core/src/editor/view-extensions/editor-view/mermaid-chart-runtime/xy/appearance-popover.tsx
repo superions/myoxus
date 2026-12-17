@@ -8,6 +8,7 @@ import {
   AccordionPanel,
   Alert,
   Button,
+  Divider,
   Group,
   IconButton,
   MyoxusSegmentedControl,
@@ -26,6 +27,11 @@ import {
   validMermaidXyConfigFieldValue,
 } from "@virgultum/block-mermaid";
 import { useEffect, useMemo, useRef, useState } from "react";
+
+import {
+  CHART_POPOVER_SCROLL_MAX_HEIGHT,
+  CHART_POPOVER_Z_INDEX,
+} from "../common";
 
 const BOOLEAN_FIELDS = [
   "useMaxWidth",
@@ -197,13 +203,17 @@ export function MermaidXyAppearancePopover({
   );
   return (
     <Popover
+      fitViewport
       onChange={(next) => {
         onOpenedChange(next);
         if (!next) onPreview(null);
       }}
       opened={opened}
+      position="bottom-start"
       returnFocus
       trapFocus
+      width={360}
+      zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>
         <IconButton
@@ -212,20 +222,29 @@ export function MermaidXyAppearancePopover({
           icon={<PaletteIcon />}
           onClick={() => onOpenedChange(!opened)}
           tooltip={props.labels.appearance}
+          tooltipOptions={opened ? { opened: false } : undefined}
           variant={opened ? "solid" : "plain"}
         />
       </PopoverTarget>
       <PopoverContent>
-        <Scrollable.Viewport autosize maxHeight="popover">
-          <Stack gap="xs">
+        <Scrollable.Viewport
+          autosize
+          maxHeight={CHART_POPOVER_SCROLL_MAX_HEIGHT}
+          offsetScrollbars="y"
+        >
+          <Stack gap="xs" pb="xs">
             {props.model.headerOrientation &&
             props.model.config.chartOrientation &&
             props.model.headerOrientation !==
               props.model.config.chartOrientation ? (
               <Alert color="myoxusInfo" variant="light">
                 {props.labels.orientationAuthority(
-                  props.model.headerOrientation,
-                  props.model.config.chartOrientation,
+                  props.model.headerOrientation === "horizontal"
+                    ? props.labels.horizontal
+                    : props.labels.vertical,
+                  props.model.config.chartOrientation === "horizontal"
+                    ? props.labels.horizontal
+                    : props.labels.vertical,
                 )}
               </Alert>
             ) : null}
@@ -316,45 +335,47 @@ export function MermaidXyAppearancePopover({
                 <AccordionPanel>{axisControls("yAxis")}</AccordionPanel>
               </AccordionItem>
             </Accordion>
-            <Group justify="flex-end">
-              <Button
-                onClick={() => {
-                  const reset = {
-                    ...DEFAULT_MERMAID_XY_CONFIG,
-                    xAxis: { ...DEFAULT_MERMAID_XY_CONFIG.xAxis },
-                    yAxis: { ...DEFAULT_MERMAID_XY_CONFIG.yAxis },
-                  };
-                  setDraft(reset);
-                  setInvalidValues({});
-                  onPreview(reset);
-                }}
-                variant="plain"
-              >
-                {props.labels.reset}
-              </Button>
-              <Button
-                onClick={() => {
-                  onPreview(null);
-                  onOpenedChange(false);
-                }}
-                variant="plain"
-              >
-                {props.labels.cancel}
-              </Button>
-              <Button
-                disabled={Object.keys(invalidValues).length > 0}
-                onClick={() => {
-                  if (onApply(draft)) {
-                    onPreview(null);
-                    onOpenedChange(false);
-                  }
-                }}
-              >
-                {props.labels.apply}
-              </Button>
-            </Group>
           </Stack>
         </Scrollable.Viewport>
+        <Divider />
+        <Group gap="xs" justify="flex-end" pt="xs">
+          <Button
+            onClick={() => {
+              const reset = {
+                ...DEFAULT_MERMAID_XY_CONFIG,
+                xAxis: { ...DEFAULT_MERMAID_XY_CONFIG.xAxis },
+                yAxis: { ...DEFAULT_MERMAID_XY_CONFIG.yAxis },
+              };
+              setDraft(reset);
+              setInvalidValues({});
+              onPreview(reset);
+            }}
+            variant="plain"
+          >
+            {props.labels.reset}
+          </Button>
+          <Button
+            onClick={() => {
+              onPreview(null);
+              onOpenedChange(false);
+            }}
+            variant="plain"
+          >
+            {props.labels.cancel}
+          </Button>
+          <Button
+            disabled={Object.keys(invalidValues).length > 0}
+            onClick={() => {
+              if (onApply(draft)) {
+                onPreview(null);
+                onOpenedChange(false);
+              }
+            }}
+            variant="primary"
+          >
+            {props.labels.apply}
+          </Button>
+        </Group>
       </PopoverContent>
     </Popover>
   );

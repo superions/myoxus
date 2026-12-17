@@ -41,7 +41,7 @@ export type MermaidProductCategory =
   (typeof MERMAID_PRODUCT_CATEGORY_IDS)[number];
 
 export type MermaidProductDiagramSpec = {
-  readonly blankSource?: string;
+  readonly blankSource: string;
   readonly diagramType: MermaidProductDiagramType;
   readonly category: MermaidProductCategory;
   readonly docUrl: string;
@@ -207,6 +207,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/pie.html",
     label: "Pie",
     templateId: "pie-basic",
+    blankSource: "pie showData\n",
     templateSource:
       'pie showData\n  title Share\n  "A" : 45\n  "B" : 30\n  "C" : 25',
   },
@@ -216,6 +217,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/quadrantChart.html",
     label: "Quadrant",
     templateId: "quadrant-basic",
+    blankSource: "quadrantChart\n",
     templateSource:
       "quadrantChart\n  title Priority\n  x-axis Low impact --> High impact\n  y-axis Low effort --> High effort\n  Project A : [0.8, 0.3]",
   },
@@ -225,6 +227,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/radar.html",
     label: "Radar",
     templateId: "radar-basic",
+    blankSource: "radar-beta\n",
     templateSource:
       "radar-beta\n  axis Speed, Quality, Cost\n  curve Alpha {3,4,2}",
   },
@@ -244,6 +247,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/sankey.html",
     label: "Sankey",
     templateId: "sankey-basic",
+    blankSource: "sankey\n",
     templateSource: "sankey\n  Source, Process, 10\n  Process, Output, 8",
   },
   {
@@ -292,6 +296,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/treemap.html",
     label: "Treemap",
     templateId: "treemap-basic",
+    blankSource: "treemap-beta\n",
     templateSource: 'treemap-beta\n"Root"\n  "A": 40\n  "B": 60',
   },
   {
@@ -300,6 +305,7 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
     docUrl: "https://mermaid.js.org/syntax/xyChart.html",
     label: "XY chart",
     templateId: "xychart-basic",
+    blankSource: "xychart-beta\n",
     templateSource:
       'xychart-beta\ntitle "Revenue"\nx-axis [Jan, Feb]\ny-axis "USD" 0 --> 10\nbar [4, 8]',
   },
@@ -326,9 +332,10 @@ export const MERMAID_PRODUCT_DIAGRAM_SPECS = [
 ] as const satisfies ReadonlyArray<MermaidProductDiagramSpec>;
 
 /**
- * Initial source when creating a fresh diagram. Visual graph and structured
- * planning/flow/protocol studios start blank with zero pre-populated items so
- * authors can start cleanly; chart families keep minimal valid schema.
+ * Initial source when creating a fresh diagram. Every first-class visual
+ * studio (graph, planning/flow/protocol, and chart) starts blank with zero
+ * pre-populated items so authors begin cleanly; rich examples live in
+ * `MERMAID_EXAMPLE_TEMPLATE_PACK`.
  */
 export function getMermaidInitialSource(
   diagramType: MermaidProductDiagramType,
@@ -339,7 +346,7 @@ export function getMermaidInitialSource(
   if (!spec) {
     throw new Error(`Missing Mermaid diagram spec: ${diagramType}`);
   }
-  return "blankSource" in spec ? spec.blankSource : spec.templateSource;
+  return spec.blankSource;
 }
 
 export function getMermaidInitialSourceByTemplateId(
@@ -351,7 +358,7 @@ export function getMermaidInitialSourceByTemplateId(
   if (!spec) {
     throw new Error(`Missing Mermaid diagram template: ${templateId}`);
   }
-  return "blankSource" in spec ? spec.blankSource : spec.templateSource;
+  return spec.blankSource;
 }
 
 /**
@@ -495,6 +502,54 @@ export const MERMAID_EXAMPLE_TEMPLATE_PACK: ReadonlyArray<MermaidExampleTemplate
       label: "IPv4 packet header",
       source:
         'packet\n  title IPv4 Header\n  0-3: "Version"\n  4-7: "IHL"\n  8-15: "DSCP / ECN"\n  16-31: "Total Length"\n  32-47: "Identification"\n  48-50: "Flags"\n  51-63: "Fragment Offset"\n  64-71: "TTL"\n  72-79: "Protocol"\n  80-95: "Header Checksum"',
+    },
+    {
+      id: "pie-revenue-mix",
+      diagramType: "pie",
+      category: "data",
+      label: "Revenue mix by channel",
+      source:
+        'pie showData\n  title Revenue mix\n  "Enterprise" : 48\n  "Self-serve" : 27\n  "Partners" : 15\n  "Services" : 10',
+    },
+    {
+      id: "quadrant-roadmap",
+      diagramType: "quadrantChart",
+      category: "data",
+      label: "Roadmap priority matrix",
+      source:
+        "quadrantChart\n  title Roadmap priority\n  x-axis Low impact --> High impact\n  y-axis Low effort --> High effort\n  quadrant-1 Strategic bets\n  quadrant-2 Re-evaluate\n  quadrant-3 Fill-ins\n  quadrant-4 Quick wins\n  Search speed : [0.84, 0.28]\n  Offline sync : [0.88, 0.78]\n  Bulk export : [0.68, 0.36]\n  Custom fonts : [0.32, 0.24]\n  Legacy bridge : [0.22, 0.82]",
+    },
+    {
+      id: "radar-platform",
+      diagramType: "radar",
+      category: "data",
+      label: "Platform readiness score",
+      source:
+        'radar-beta\n  title Platform readiness\n  axis Security, Reliability, Speed, Usability, Docs\n  curve Current["Current"] {82, 76, 68, 84, 72}\n  curve Target["Target"] {95, 92, 90, 90, 88}\n  max 100\n  min 0\n  ticks 5',
+    },
+    {
+      id: "sankey-traffic",
+      diagramType: "sankey",
+      category: "data",
+      label: "Traffic conversion flow",
+      source:
+        "sankey\n  Organic, Landing, 120\n  Referral, Landing, 65\n  Paid, Landing, 45\n  Landing, Sign up, 110\n  Landing, Docs, 70\n  Landing, Bounce, 50\n  Docs, Sign up, 35\n  Sign up, Active team, 95\n  Sign up, Inactive, 50",
+    },
+    {
+      id: "xychart-growth",
+      diagramType: "xychart",
+      category: "data",
+      label: "Quarterly revenue & target",
+      source:
+        'xychart-beta\n  title "Quarterly revenue"\n  x-axis [Q1, Q2, Q3, Q4]\n  y-axis "EUR (k)" 0 --> 120\n  bar [62, 78, 94, 112]\n  line [60, 75, 90, 105]',
+    },
+    {
+      id: "treemap-budget",
+      diagramType: "treemap",
+      category: "data",
+      label: "Engineering budget breakdown",
+      source:
+        'treemap-beta\n"Engineering"\n  "Platform"\n    "Infrastructure": 180\n    "Security": 95\n    "Observability": 65\n  "Product"\n    "Core editor": 160\n    "Diagrams": 110\n    "Exports": 55\n  "Quality"\n    "Automation": 70\n    "Documentation": 45',
     },
     ...MERMAID_PRODUCT_DIAGRAM_SPECS.filter(
       (spec) =>

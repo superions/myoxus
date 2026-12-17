@@ -9,31 +9,43 @@ export const mermaidRadarEmbeddedActions: ReadonlyArray<MermaidFamilyToolbarActi
     {
       commandId: "radar.axis.add",
       id: "radar.add-axis",
-      label: mermaidMessages.chartAddAxis(),
+      get label() {
+        return mermaidMessages.chartAddAxis();
+      },
     },
     {
       commandId: "radar.curve.add",
       id: "radar.add-curve",
-      label: mermaidMessages.chartAddCurve(),
+      get label() {
+        return mermaidMessages.chartAddCurve();
+      },
     },
     {
       commandId: "radar.data.toggle",
       id: "radar.data",
-      label: mermaidMessages.pieData(),
+      get label() {
+        return mermaidMessages.pieData();
+      },
     },
     {
       commandId: "radar.comments.open",
       id: "radar.comments",
-      label: mermaidMessages.visualComments(),
+      get label() {
+        return mermaidMessages.visualComments();
+      },
     },
     {
       commandId: "radar.appearance.open",
       id: "radar.appearance",
-      label: mermaidMessages.visualAppearance(),
+      get label() {
+        return mermaidMessages.visualAppearance();
+      },
     },
     {
       commandId: "radar.more.open",
       id: "radar.more",
-      label: mermaidMessages.visualMoreActions(),
+      get label() {
+        return mermaidMessages.visualMoreActions();
+      },
     },
   ];

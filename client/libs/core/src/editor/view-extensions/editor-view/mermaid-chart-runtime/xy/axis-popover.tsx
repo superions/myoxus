@@ -16,13 +16,14 @@ import {
   PopoverTarget,
   Stack,
 } from "@myoxus/ui-facade";
-import { localizedChartNumber } from "@myoxus/ui-facade/charts";
 import type {
   MermaidXyCommand,
   MermaidXyReactHostProps,
 } from "@virgultum/block-mermaid";
 import { mermaidXyTextFitsForm } from "@virgultum/block-mermaid";
 import { useEffect, useRef, useState } from "react";
+
+import { CHART_POPOVER_Z_INDEX, useChartNumberFormatters } from "../common";
 
 function finiteAxisValue(value: number | string) {
   return (
@@ -42,6 +43,7 @@ export function MermaidXyAxisPopover({
   readonly opened: boolean;
   readonly props: MermaidXyReactHostProps;
 }) {
+  const { formatNumber } = useChartNumberFormatters();
   const sourceHashRef = useRef(props.model.sourceHash);
   const [xTitle, setXTitle] = useState(props.model.xAxis.title);
   const [yTitle, setYTitle] = useState(props.model.yAxis.title);
@@ -175,7 +177,7 @@ export function MermaidXyAxisPopover({
     Array.from({ length: count }, (_, index) =>
       count <= 1 ? xMin : xMin + (index / (count - 1)) * (xMax - xMin),
     )
-      .map(localizedChartNumber)
+      .map(formatNumber)
       .join(", ");
   const apply = () => {
     const commands: MermaidXyCommand[] = [];
@@ -230,7 +232,14 @@ export function MermaidXyAxisPopover({
     if (commands.length === 0 || onApply(commands)) onOpenedChange(false);
   };
   return (
-    <Popover onChange={onOpenedChange} opened={opened} returnFocus trapFocus>
+    <Popover
+      fitViewport
+      onChange={onOpenedChange}
+      opened={opened}
+      returnFocus
+      trapFocus
+      zIndex={CHART_POPOVER_Z_INDEX}
+    >
       <PopoverTarget>
         <IconButton
           aria-label={axisActionLabel}
@@ -238,6 +247,7 @@ export function MermaidXyAxisPopover({
           icon={<SettingsIcon />}
           onClick={() => onOpenedChange(!opened)}
           tooltip={axisActionLabel}
+          tooltipOptions={opened ? { opened: false } : undefined}
           variant={opened || axisDiagnostics.length > 0 ? "solid" : "plain"}
         />
       </PopoverTarget>
@@ -260,12 +270,14 @@ export function MermaidXyAxisPopover({
           <MyoxusTextInput
             aria-label={props.labels.x}
             error={xTitleInvalid ? props.labels.invalid : undefined}
+            label={props.labels.x}
             onChange={setXTitle}
             value={xTitle}
           />
           <MyoxusTextInput
             aria-label={props.labels.y}
             error={yTitleInvalid ? props.labels.invalid : undefined}
+            label={props.labels.y}
             onChange={setYTitle}
             value={yTitle}
           />
@@ -275,6 +287,7 @@ export function MermaidXyAxisPopover({
               { label: props.labels.bandAxis, value: "band" },
               { label: props.labels.linearAxis, value: "linear" },
             ]}
+            layout="inline"
             onChange={(value) => {
               setXKind(value as "auto" | "band" | "linear");
               setConversionConfirmed(false);
@@ -282,16 +295,18 @@ export function MermaidXyAxisPopover({
             value={xKind}
           />
           {xKind === "linear" ? (
-            <Group grow>
+            <Group gap="xs" grow>
               <NumberInput
                 aria-label={props.labels.xAxisStart}
                 error={xRangeInvalid ? props.labels.invalid : undefined}
+                label={props.labels.xAxisStart}
                 onChange={setXMinimum}
                 value={xMinimum}
               />
               <NumberInput
                 aria-label={props.labels.xAxisEnd}
                 error={xRangeInvalid ? props.labels.invalid : undefined}
+                label={props.labels.xAxisEnd}
                 onChange={setXMaximum}
                 value={xMaximum}
               />
@@ -321,6 +336,7 @@ export function MermaidXyAxisPopover({
                       : undefined
                   }
                   key={index}
+                  label={`${props.labels.category} ${index + 1}`}
                   onChange={(value) =>
                     setBandCategories((current) =>
                       current.map((item, itemIndex) =>
@@ -379,16 +395,18 @@ export function MermaidXyAxisPopover({
             value={yAutomatic ? "auto" : "range"}
           />
           {!yAutomatic ? (
-            <Group grow>
+            <Group gap="xs" grow>
               <NumberInput
                 aria-label={props.labels.yAxisMinimum}
                 error={yRangeInvalid ? props.labels.invalid : undefined}
+                label={props.labels.yAxisMinimum}
                 onChange={setMinimum}
                 value={minimum}
               />
               <NumberInput
                 aria-label={props.labels.yAxisMaximum}
                 error={yRangeInvalid ? props.labels.invalid : undefined}
+                label={props.labels.yAxisMaximum}
                 onChange={setMaximum}
                 value={maximum}
               />
@@ -398,7 +416,7 @@ export function MermaidXyAxisPopover({
               {props.labels.rangePreview(autoYMinimum, autoYMaximum)}
             </Alert>
           )}
-          <Group justify="flex-end">
+          <Group gap="xs" justify="flex-end">
             <Button onClick={() => onOpenedChange(false)} variant="plain">
               {props.labels.cancel}
             </Button>

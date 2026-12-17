@@ -89,6 +89,7 @@ export function SankeyNodePopover({
   const requiresMerge = preview.diagnosis === "confirmation-required";
   return (
     <Stack
+      gap="xs"
       onKeyDown={(event) => {
         if (event.key === "Escape") props.onConsumeEscape(event.nativeEvent);
         event.stopPropagation();
@@ -118,7 +119,7 @@ export function SankeyNodePopover({
       {requiresMerge || mergeConfirmed ? (
         <Alert role="status">{messages.sankeyMergeImpact()}</Alert>
       ) : null}
-      <Group justify="flex-end">
+      <Group gap="xs" justify="flex-end">
         <Button color="myoxusError" variant="plain" onClick={onDelete}>
           {messages.visualDelete()}
         </Button>
@@ -139,6 +140,7 @@ export function SankeyNodePopover({
             }
             onApply(commands);
           }}
+          variant="primary"
         >
           {messages.architectureApply()}
         </Button>

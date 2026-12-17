@@ -26,12 +26,13 @@ import {
   TableHeader,
   TableRow,
 } from "@myoxus/ui-facade";
-import { localizedChartNumber } from "@myoxus/ui-facade/charts";
 import {
   mermaidXyTextFitsForm,
   type MermaidXyReactHostProps,
 } from "@virgultum/block-mermaid";
 import { useEffect, useState } from "react";
+
+import { CHART_POPOVER_Z_INDEX, useChartNumberFormatters } from "../common";
 
 export type MermaidXyDraftPoint = {
   readonly value: number;
@@ -111,12 +112,14 @@ export function MermaidXyPlotDraft({
             ? props.labels.invalid
             : undefined
         }
+        label={props.labels.plot}
         onChange={setTitle}
         value={title}
       />
       {props.model.xAxis.effectiveKind === "linear" ? (
         <NumberInput
           aria-label={props.labels.addPoint}
+          label={props.labels.addPoint}
           min={1}
           onChange={(value) => {
             const parsed = Number(value);
@@ -134,6 +137,10 @@ export function MermaidXyPlotDraft({
           key={
             props.model.xAxis.categories[index]?.id ?? `linear-point-${index}`
           }
+          label={
+            props.model.xAxis.categories[index]?.label ??
+            `${props.labels.value} ${index + 1}`
+          }
           onChange={(next) =>
             setValues((current) =>
               current.map((candidate, valueIndex) =>
@@ -144,7 +151,7 @@ export function MermaidXyPlotDraft({
           value={value}
         />
       ))}
-      <Group justify="flex-end">
+      <Group gap="xs" justify="flex-end">
         <Button onClick={onCancel} variant="plain">
           {props.labels.cancel}
         </Button>
@@ -157,6 +164,7 @@ export function MermaidXyPlotDraft({
               values.map((value) => ({ value: Number(value) })),
             )
           }
+          variant="primary"
         >
           {props.labels.apply}
         </Button>
@@ -199,6 +207,7 @@ export function MermaidXyCategoryDraft({
             ? props.labels.invalid
             : undefined
         }
+        label={props.labels.category}
         onChange={setLabel}
         value={label}
       />
@@ -213,6 +222,7 @@ export function MermaidXyCategoryDraft({
         <NumberInput
           aria-label={`${plotDisplayLabel(plot, props)}: ${props.labels.value}`}
           key={plot.id}
+          label={`${plotDisplayLabel(plot, props)}: ${props.labels.value}`}
           onChange={(next) =>
             setValues((current) =>
               current.map((candidate, valueIndex) =>
@@ -223,7 +233,7 @@ export function MermaidXyCategoryDraft({
           value={values[index]}
         />
       ))}
-      <Group justify="flex-end">
+      <Group gap="xs" justify="flex-end">
         <Button onClick={onCancel} variant="plain">
           {props.labels.cancel}
         </Button>
@@ -238,6 +248,7 @@ export function MermaidXyCategoryDraft({
               })),
             )
           }
+          variant="primary"
         >
           {props.labels.apply}
         </Button>
@@ -264,11 +275,23 @@ export function MermaidXyEmptyActions({
 }) {
   const [plotOpened, setPlotOpened] = useState(false);
   const [categoryOpened, setCategoryOpened] = useState(false);
+  const isBand = props.model.xAxis.effectiveKind === "band";
+  const needsCategoryFirst =
+    isBand && props.model.xAxis.categories.length === 0;
   return (
-    <Group>
-      <Popover onChange={setPlotOpened} opened={plotOpened}>
+    <Group gap="xs">
+      <Popover
+        fitViewport
+        onChange={setPlotOpened}
+        opened={plotOpened}
+        zIndex={CHART_POPOVER_Z_INDEX}
+      >
         <PopoverTarget>
-          <Button onClick={() => setPlotOpened((value) => !value)}>
+          <Button
+            onClick={() => setPlotOpened((value) => !value)}
+            prefix={<PlusIcon />}
+            variant={needsCategoryFirst ? "secondary" : "primary"}
+          >
             {props.labels.addPlot}
           </Button>
         </PopoverTarget>
@@ -282,10 +305,19 @@ export function MermaidXyEmptyActions({
           />
         </PopoverContent>
       </Popover>
-      {props.model.xAxis.effectiveKind === "band" ? (
-        <Popover onChange={setCategoryOpened} opened={categoryOpened}>
+      {isBand ? (
+        <Popover
+          fitViewport
+          onChange={setCategoryOpened}
+          opened={categoryOpened}
+          zIndex={CHART_POPOVER_Z_INDEX}
+        >
           <PopoverTarget>
-            <Button onClick={() => setCategoryOpened((value) => !value)}>
+            <Button
+              onClick={() => setCategoryOpened((value) => !value)}
+              prefix={<PlusIcon />}
+              variant={needsCategoryFirst ? "primary" : "secondary"}
+            >
               {props.labels.addCategory}
             </Button>
           </PopoverTarget>
@@ -427,6 +459,7 @@ export function MermaidXyDataEditor({
   readonly props: MermaidXyReactHostProps;
   readonly selectedId?: string;
 }) {
+  const { formatNumber } = useChartNumberFormatters();
   const [plotDraftOpen, setPlotDraftOpen] = useState(false);
   const [addingPlotId, setAddingPlotId] = useState<string>();
   const [addValue, setAddValue] = useState<number | string>("");
@@ -478,7 +511,12 @@ export function MermaidXyDataEditor({
   return (
     <Stack gap="xs">
       <Group justify="flex-end">
-        <Popover onChange={setPlotDraftOpen} opened={plotDraftOpen}>
+        <Popover
+          fitViewport
+          onChange={setPlotDraftOpen}
+          opened={plotDraftOpen}
+          zIndex={CHART_POPOVER_Z_INDEX}
+        >
           <PopoverTarget>
             <Button
               onClick={() => setPlotDraftOpen((opened) => !opened)}
@@ -667,8 +705,7 @@ export function MermaidXyDataEditor({
                           (props.model.xAxis.effectiveMaximum -
                             props.model.xAxis.effectiveMinimum);
                 const pointLabel = `${plotDisplayLabel(plot, props)}: ${
-                  point.label ||
-                  (typeof x === "number" ? localizedChartNumber(x) : x)
+                  point.label || (typeof x === "number" ? formatNumber(x) : x)
                 }`;
                 return (
                   <TableRow
@@ -677,7 +714,7 @@ export function MermaidXyDataEditor({
                     onClickCapture={() => onSelect(point.id)}
                   >
                     <TableCell>
-                      {typeof x === "number" ? localizedChartNumber(x) : x}
+                      {typeof x === "number" ? formatNumber(x) : x}
                     </TableCell>
                     <TableCell>
                       <ValueCell

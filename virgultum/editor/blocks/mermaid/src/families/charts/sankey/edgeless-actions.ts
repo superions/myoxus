@@ -9,26 +9,36 @@ export const mermaidSankeyEmbeddedActions: readonly MermaidFamilyToolbarAction[]
     {
       commandId: "sankey.link.add",
       id: "sankey.add-link",
-      label: mermaidMessages.chartAddLink(),
+      get label() {
+        return mermaidMessages.chartAddLink();
+      },
     },
     {
       commandId: "sankey.data.toggle",
       id: "sankey.data",
-      label: mermaidMessages.pieData(),
+      get label() {
+        return mermaidMessages.pieData();
+      },
     },
     {
       commandId: "sankey.comments.open",
       id: "sankey.comments",
-      label: mermaidMessages.visualComments(),
+      get label() {
+        return mermaidMessages.visualComments();
+      },
     },
     {
       commandId: "sankey.appearance.open",
       id: "sankey.appearance",
-      label: mermaidMessages.visualAppearance(),
+      get label() {
+        return mermaidMessages.visualAppearance();
+      },
     },
     {
       commandId: "sankey.more.open",
       id: "sankey.more",
-      label: mermaidMessages.visualMoreActions(),
+      get label() {
+        return mermaidMessages.visualMoreActions();
+      },
     },
   ];

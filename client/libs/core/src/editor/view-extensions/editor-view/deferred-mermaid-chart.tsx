@@ -48,9 +48,17 @@ export function DeferredMermaidChart(props: MermaidChartRequest) {
     };
   }, [attempt]);
   if (renderer) return renderer(props);
-  if (!failed) return <MyoxusText role="status">{t["Loading"]()}</MyoxusText>;
+  if (!failed) {
+    return (
+      <Group justify="center" p="xl">
+        <MyoxusText role="status" tone="muted">
+          {t["Loading"]()}
+        </MyoxusText>
+      </Group>
+    );
+  }
   return (
-    <Group>
+    <Group gap="sm" justify="center" p="xl">
       <MyoxusText role="alert">{t["UNKNOWN_ERROR"]()}</MyoxusText>
       <Button onClick={() => setAttempt((attempt) => attempt + 1)}>
         {t["Retry"]()}

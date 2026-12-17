@@ -7,6 +7,7 @@ import type {
   MermaidPieAppearanceDraft,
   MermaidPieReactHostProps,
 } from "@virgultum/block-mermaid";
+import { useChartNumberFormatters } from "../common";
 import { MermaidPieComments } from "./comments";
 import { MermaidPieSlicePopover } from "./slice-popover";
 
@@ -51,6 +52,7 @@ export function MermaidPieChartSurface({
   readonly selectionEditorOpen: boolean;
   readonly selectedId?: string;
 }) {
+  const { formatNumber } = useChartNumberFormatters();
   const highlightSlice =
     appearance?.options.highlightSlice ?? props.model.options.highlightSlice;
   return (
@@ -70,7 +72,7 @@ export function MermaidPieChartSurface({
       draftItem={draft ?? undefined}
       emptyAction={
         props.readonly ? undefined : (
-          <Button prefix={<PlusIcon />} onClick={onAdd}>
+          <Button onClick={onAdd} prefix={<PlusIcon />} variant="primary">
             {props.labels.add}
           </Button>
         )
@@ -132,6 +134,7 @@ export function MermaidPieChartSurface({
             )
           : undefined
       }
+      valueFormatter={formatNumber}
       zeroStateLabel={props.labels.zeroValues}
     />
   );

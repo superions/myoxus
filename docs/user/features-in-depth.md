@@ -77,22 +77,28 @@ consistent while the document content is edited collaboratively. Start with the
 ## Canvas and diagrams: think beyond the page
 
 Canvas work provides a spatial way to arrange ideas and relationships alongside
-documents. Eleven Mermaid families—**Flowchart**, **Sequence**,
+documents. Eleven vector-canvas Mermaid families—**Flowchart**, **Sequence**,
 **Architecture**, **C4**, **Entity Relationship**, **Mindmap**, **State**,
 **Class**, **Requirement**, **Block** and **Git Graph**—provide
-production-ready, two-row visual **Diagram Studios** on the Edgeless canvas. New
-diagrams start on a clean blank canvas, with curated examples available on
-demand through **Mermaid templates**, live bidirectional Mermaid source editing,
-atomic undo/redo, and `.mmd`/`.svg` export.
+production-ready, two-row visual **Diagram Studios** on the Edgeless canvas,
+while five structured Mermaid families—**Gantt**, **Timeline**, **Kanban**,
+**User Journey** and **Packet**—provide dedicated production visual editors
+(schedules, boards, journey curves and bit-field layouts), and six interactive
+chart studios—**Pie**, **Quadrant**, **Radar**, **Sankey**, **XY Chart** and
+**Treemap**—provide dedicated production chart editors with inline data tables
+and appearance popovers across Page and Edgeless. New production diagrams start
+clean and blank, with curated examples available on demand through **Mermaid
+templates**, live bidirectional Mermaid source editing, atomic undo/redo, and
+`.mmd`/`.svg` export.
 
 **BPMN** provides a production-ready full-screen BPMN 2.0 process editor with a
 docked searchable element palette, quick-append and type morphing, properties
 and definitions inspectors, optional curated BPMN starter templates, `.bpmn`/`.svg`
 export, standalone `.bpmn` import and exact XML preservation (modeling and
-documentation only; Myoxus does not execute or deploy workflows). The remaining
-18 Mermaid diagram types stay honestly labeled **Alpha** in the catalog, with
-seven specialized dialects carrying an additional **Source-first diagram** badge
-for direct Mermaid syntax authoring.
+documentation only; Myoxus does not execute or deploy workflows). Only the
+remaining 7 Mermaid diagram dialects stay honestly labeled **Alpha** in the
+catalog, each carrying an additional **Source-first diagram** badge for direct
+Mermaid syntax authoring.
 
 See [Diagrams and visual studios](./diagrams.md) for the complete capability
 matrix and workflow guide. The [handbook](./handbook/index.md) covers editor

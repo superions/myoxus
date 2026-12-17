@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { Button, Group, Select } from "@myoxus/ui-facade";
+import { Button, Group, MyoxusText, Select } from "@myoxus/ui-facade";
+import { Fragment } from "react";
 import {
   mermaidMessages as messages,
   treemapChildren,
@@ -28,11 +29,18 @@ export function TreemapBreadcrumbs({
   const children = selected ? treemapChildren(model, selected.id) : [];
   if (!path.length) return null;
   return (
-    <Group wrap="wrap">
-      {path.map((node) => (
-        <Button key={node.id} variant="plain" onClick={() => onSelect(node.id)}>
-          {node.label}
-        </Button>
+    <Group gap="xs" wrap="wrap">
+      {path.map((node, index) => (
+        <Fragment key={node.id}>
+          {index > 0 ? (
+            <MyoxusText aria-hidden tone="secondary">
+              /
+            </MyoxusText>
+          ) : null}
+          <Button variant="plain" onClick={() => onSelect(node.id)}>
+            {node.label}
+          </Button>
+        </Fragment>
       ))}
       {children.length ? (
         <Select

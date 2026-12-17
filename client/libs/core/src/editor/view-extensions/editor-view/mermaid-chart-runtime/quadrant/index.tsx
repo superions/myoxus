@@ -20,7 +20,11 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { ChartEditorSurface, stopEditorEvent } from "../common";
+import {
+  ChartEditorSurface,
+  stopEditorEvent,
+  useChartNumberFormatters,
+} from "../common";
 import { MermaidQuadrantChartSurface } from "./chart-surface";
 import { MermaidQuadrantComments } from "./comments";
 import { MermaidQuadrantDataEditor } from "./data-editor";
@@ -54,10 +58,12 @@ export function MermaidQuadrantRuntime({
 }: {
   readonly props: MermaidQuadrantReactHostProps;
 }) {
+  const { locale } = useChartNumberFormatters();
   const [selectedId, setSelectedId] = useState<string>();
   const [editor, setEditor] = useState<"coordinates" | "label" | null>(null);
   const [draft, setDraft] = useState<MermaidQuadrantPoint | null>(null);
   const [dataEditorOpen, setDataEditorOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [commentsVisible, setCommentsVisible] = useState(false);
   const [appearancePreview, setAppearancePreview] =
     useState<MermaidQuadrantConfig | null>(null);
@@ -88,6 +94,7 @@ export function MermaidQuadrantRuntime({
       setEditor(null);
       setDraft(null);
       setNotice(props.labels.sourceChanged);
+      setAppearanceOpen(false);
       setAppearancePreview(null);
       setPointAppearancePreview(null);
     }
@@ -105,6 +112,7 @@ export function MermaidQuadrantRuntime({
     setSelectedId(undefined);
     setEditor(null);
     setDraft(null);
+    setAppearanceOpen(false);
     setAppearancePreview(null);
     setPointAppearancePreview(null);
   }, [props.readonly]);
@@ -154,10 +162,12 @@ export function MermaidQuadrantRuntime({
     target?.focus({ preventScroll: true });
   };
   const startDraft = () => {
+    setAppearanceOpen(false);
+    setAppearancePreview(null);
     const next: MermaidQuadrantPoint = {
       id: QUADRANT_DRAFT_POINT_ID,
       inlineStyle: {},
-      label: props.labels.add,
+      label: "",
       labelForm: "plain",
       order: props.model.points.length,
       runtimePaintOrder: 0,
@@ -321,12 +331,15 @@ export function MermaidQuadrantRuntime({
                 aria-label={props.labels.data}
                 aria-pressed={dataEditorOpen}
                 icon={<TableIcon />}
-                onClick={() =>
+                onClick={() => {
+                  setEditor(null);
+                  setAppearanceOpen(false);
+                  setAppearancePreview(null);
                   setDataEditorOpen((current) => {
                     if (current) queueMicrotask(focusSelectedPoint);
                     return !current;
-                  })
-                }
+                  });
+                }}
                 tooltip={props.labels.data}
                 variant={dataEditorOpen ? "solid" : "plain"}
               />
@@ -402,8 +415,13 @@ export function MermaidQuadrantRuntime({
                 }}
                 onClassCommand={(command) => Boolean(dispatch(command))}
                 onCommand={(command) => Boolean(dispatch(command))}
+                onOpenedChange={(next) => {
+                  setAppearanceOpen(next);
+                  if (!next) setAppearancePreview(null);
+                }}
                 onPreview={setAppearancePreview}
                 onStale={() => setNotice(props.labels.sourceChanged)}
+                opened={appearanceOpen}
                 props={props}
               />
               <MermaidQuadrantMorePopover
@@ -466,7 +484,7 @@ export function MermaidQuadrantRuntime({
                 setMoveAnnouncement("");
                 return;
               }
-              const format = new Intl.NumberFormat(undefined, {
+              const format = new Intl.NumberFormat(locale, {
                 maximumFractionDigits: 4,
               });
               setMoveAnnouncement(

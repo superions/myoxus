@@ -285,7 +285,7 @@ export function MermaidQuadrantChartSurface({
       externalBorderWidth={config.quadrantExternalBorderStrokeWidth}
       emptyAction={
         props.readonly ? undefined : (
-          <Button prefix={<PlusIcon />} onClick={onAdd}>
+          <Button onClick={onAdd} prefix={<PlusIcon />} variant="primary">
             {props.labels.add}
           </Button>
         )
@@ -442,11 +442,40 @@ export function MermaidQuadrantChartSurface({
           y2: 0.5,
         },
       ]}
-      plotPadding={Math.max(
-        28,
-        config.quadrantPadding,
-        config.pointRadius + config.pointTextPadding,
-      )}
+      plotMargin={{
+        bottom:
+          config.xAxisPosition === "bottom"
+            ? Math.max(
+                36,
+                config.quadrantPadding,
+                config.xAxisLabelFontSize + config.xAxisLabelPadding + 14,
+              )
+            : Math.max(20, config.quadrantPadding),
+        left:
+          config.yAxisPosition === "left"
+            ? Math.max(
+                36,
+                config.quadrantPadding,
+                config.yAxisLabelFontSize + config.yAxisLabelPadding + 14,
+              )
+            : Math.max(20, config.quadrantPadding),
+        right:
+          config.yAxisPosition === "right"
+            ? Math.max(
+                36,
+                config.quadrantPadding,
+                config.yAxisLabelFontSize + config.yAxisLabelPadding + 14,
+              )
+            : Math.max(20, config.quadrantPadding),
+        top:
+          config.xAxisPosition === "top"
+            ? Math.max(
+                36,
+                config.quadrantPadding,
+                config.xAxisLabelFontSize + config.xAxisLabelPadding + 14,
+              )
+            : Math.max(20, config.quadrantPadding),
+      }}
       referenceLines={[
         {
           id: "x-center",
@@ -477,6 +506,7 @@ export function MermaidQuadrantChartSurface({
               ? undefined
               : truncateLabel(text.text, referenceLabelCapacity),
           labelStyle: { fontSize: config.quadrantLabelFontSize },
+          muted: true,
           offsetY: config.quadrantTextTopPadding + config.quadrantLabelFontSize,
           renderedLabel:
             text.form === "markdown"
@@ -542,7 +572,7 @@ export function MermaidQuadrantChartSurface({
           y: config.xAxisPosition === "bottom" ? 0 : 1,
         },
         {
-          anchor: config.yAxisPosition === "left" ? "start" : "end",
+          anchor: "middle",
           decoration: commentsVisible ? (
             <MermaidQuadrantComments
               anchor={{ id: props.model.axes.y.id, kind: "axis" }}
@@ -560,9 +590,9 @@ export function MermaidQuadrantChartSurface({
           labelStyle: { fontSize: config.yAxisLabelFontSize },
           offsetX:
             config.yAxisPosition === "left"
-              ? config.yAxisLabelPadding
-              : -config.yAxisLabelPadding,
-          offsetY: -config.yAxisLabelPadding,
+              ? -(config.yAxisLabelPadding + 10)
+              : config.yAxisLabelPadding + 10,
+          offsetY: 0,
           renderedLabel:
             props.model.axes.y.startForm === "markdown"
               ? renderSafeMarkdownLabel(
@@ -570,11 +600,12 @@ export function MermaidQuadrantChartSurface({
                   referenceLabelCapacity,
                 )
               : undefined,
+          rotate: config.yAxisPosition === "left" ? -90 : 90,
           x: config.yAxisPosition === "left" ? 0 : 1,
-          y: 0,
+          y: 0.25,
         },
         {
-          anchor: config.yAxisPosition === "left" ? "start" : "end",
+          anchor: "middle",
           id: "y-end",
           label: props.model.yAxisEnd,
           displayLabel:
@@ -584,9 +615,9 @@ export function MermaidQuadrantChartSurface({
           labelStyle: { fontSize: config.yAxisLabelFontSize },
           offsetX:
             config.yAxisPosition === "left"
-              ? config.yAxisLabelPadding
-              : -config.yAxisLabelPadding,
-          offsetY: config.yAxisLabelFontSize + config.yAxisLabelPadding,
+              ? -(config.yAxisLabelPadding + 10)
+              : config.yAxisLabelPadding + 10,
+          offsetY: 0,
           renderedLabel:
             props.model.axes.y.endForm === "markdown"
               ? renderSafeMarkdownLabel(
@@ -594,8 +625,9 @@ export function MermaidQuadrantChartSurface({
                   referenceLabelCapacity,
                 )
               : undefined,
+          rotate: config.yAxisPosition === "left" ? -90 : 90,
           x: config.yAxisPosition === "left" ? 0 : 1,
-          y: 1,
+          y: 0.75,
         },
       ]}
       selectedId={selectedId}

@@ -54,7 +54,7 @@ export function pieEditorCapabilities(
             deleteComment: mermaidMessages.visualDeleteComment(),
             donutHole: mermaidMessages.pieDonutHole(),
             down: mermaidMessages.visualMoveDown(),
-            empty: mermaidMessages.previewEmpty(),
+            empty: mermaidMessages.pieEmpty(),
             exportMmd: mermaidMessages.mmdExport(),
             highlightHover: mermaidMessages.pieHighlightHover(),
             highlightNone: mermaidMessages.pieHighlightNone(),

@@ -3,6 +3,7 @@
 import { DownloadIcon, MoreHorizontalIcon, PaletteIcon } from "@myoxus/icons";
 import {
   Button,
+  Divider,
   Group,
   IconButton,
   MyoxusSelect,
@@ -20,6 +21,8 @@ import type {
   MermaidPieReactHostProps,
 } from "@virgultum/block-mermaid";
 import { useEffect, useRef, useState } from "react";
+
+import { CHART_POPOVER_Z_INDEX } from "../common";
 
 const HIGHLIGHT_NONE = "pie-highlight:none";
 const HIGHLIGHT_HOVER = "pie-highlight:hover";
@@ -76,16 +79,25 @@ function appearanceProjection(
 
 export function MermaidPieSettingsPopover({
   onApply,
+  onOpenedChange,
   onPreview,
   onStale,
+  opened: controlledOpened,
   props,
 }: {
   readonly onApply: (draft: MermaidPieAppearanceDraft) => boolean;
+  readonly onOpenedChange?: (opened: boolean) => void;
   readonly onPreview: (draft: MermaidPieAppearanceDraft | null) => void;
   readonly onStale: () => void;
+  readonly opened?: boolean;
   readonly props: MermaidPieReactHostProps;
 }) {
-  const [opened, setOpened] = useState(false);
+  const [internalOpened, setInternalOpened] = useState(false);
+  const opened = controlledOpened ?? internalOpened;
+  const setOpened = (next: boolean) => {
+    if (controlledOpened === undefined) setInternalOpened(next);
+    onOpenedChange?.(next);
+  };
   const [draft, setDraft] = useState(() => appearanceControlDraft(props));
   const sourceHashRef = useRef(props.model.sourceHash);
   const updateDraft = (next: AppearanceControlDraft) => {
@@ -118,14 +130,18 @@ export function MermaidPieSettingsPopover({
   if (props.readonly) return null;
   return (
     <Popover
+      fitViewport
       opened={opened}
       onChange={(nextOpened) => {
         if (nextOpened) {
           open();
         } else cancel();
       }}
+      position="bottom-start"
       returnFocus
       trapFocus
+      width={320}
+      zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>
         <IconButton
@@ -134,6 +150,7 @@ export function MermaidPieSettingsPopover({
           icon={<PaletteIcon />}
           onClick={() => (opened ? cancel() : open())}
           tooltip={props.labels.appearance}
+          tooltipOptions={opened ? { opened: false } : undefined}
           variant={opened ? "solid" : "plain"}
         />
       </PopoverTarget>
@@ -182,6 +199,7 @@ export function MermaidPieSettingsPopover({
           />
           <MyoxusSelect
             aria-label={props.labels.legendPosition}
+            block
             data={Object.entries(props.labels.legendPositions).map(
               ([value, label]) => ({ label, value }),
             )}
@@ -197,6 +215,7 @@ export function MermaidPieSettingsPopover({
           />
           <MyoxusSelect
             aria-label={props.labels.highlightSlice}
+            block
             data={[
               { label: props.labels.highlightNone, value: HIGHLIGHT_NONE },
               { label: props.labels.highlightHover, value: HIGHLIGHT_HOVER },
@@ -221,7 +240,8 @@ export function MermaidPieSettingsPopover({
                   : props.sliceIdForLabel(draft.highlightSlice)
             }
           />
-          <Group justify="flex-end" wrap="nowrap">
+          <Divider />
+          <Group gap="xs" justify="flex-end" wrap="nowrap">
             <Button onClick={cancel} variant="plain">
               {props.labels.cancel}
             </Button>
@@ -230,6 +250,7 @@ export function MermaidPieSettingsPopover({
               onClick={() => {
                 if (valid && onApply(valid)) cancel();
               }}
+              variant="primary"
             >
               {props.labels.apply}
             </Button>
@@ -277,14 +298,18 @@ export function MermaidPieAccessibilityPopover({
   if (props.readonly) return null;
   return (
     <Popover
+      fitViewport
       opened={opened}
       onChange={(nextOpened) => {
         if (nextOpened) {
           open();
         } else close();
       }}
+      position="bottom-start"
       returnFocus
       trapFocus
+      width={320}
+      zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>
         <IconButton
@@ -293,6 +318,7 @@ export function MermaidPieAccessibilityPopover({
           icon={<MoreHorizontalIcon />}
           onClick={() => (opened ? close() : open())}
           tooltip={props.labels.more}
+          tooltipOptions={opened ? { opened: false } : undefined}
           variant={opened ? "solid" : "plain"}
         />
       </PopoverTarget>

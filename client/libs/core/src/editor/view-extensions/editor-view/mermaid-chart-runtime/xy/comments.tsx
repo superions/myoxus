@@ -111,7 +111,14 @@ export function MermaidXyAccessibilityPopover({
     .split(/\r\n|\r|\n/)
     .some((line) => line.trim() === "}");
   return (
-    <Popover onChange={onOpenedChange} opened={opened} returnFocus trapFocus>
+    <Popover
+      fitViewport
+      onChange={onOpenedChange}
+      opened={opened}
+      returnFocus
+      trapFocus
+      zIndex="var(--myoxus-z-index-popover)"
+    >
       <PopoverTarget>
         <IconButton
           aria-label={props.labels.more}
@@ -119,6 +126,7 @@ export function MermaidXyAccessibilityPopover({
           icon={<MoreHorizontalIcon />}
           onClick={() => onOpenedChange(!opened)}
           tooltip={props.labels.more}
+          tooltipOptions={opened ? { opened: false } : undefined}
           variant={opened ? "solid" : "plain"}
         />
       </PopoverTarget>
@@ -127,16 +135,18 @@ export function MermaidXyAccessibilityPopover({
           <MyoxusTextInput
             aria-label={props.labels.accessibilityTitle}
             error={invalidTitle ? props.labels.invalid : undefined}
+            label={props.labels.accessibilityTitle}
             onChange={setTitle}
             value={title}
           />
           <Textarea
             aria-label={props.labels.accessibilityDescription}
             error={invalidDescription ? props.labels.invalid : undefined}
+            label={props.labels.accessibilityDescription}
             onChange={setDescription}
             value={description}
           />
-          <Group justify="flex-end">
+          <Group gap="xs" justify="flex-end">
             <Button onClick={() => onOpenedChange(false)} variant="plain">
               {props.labels.cancel}
             </Button>

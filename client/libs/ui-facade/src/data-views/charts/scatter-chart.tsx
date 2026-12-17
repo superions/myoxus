@@ -66,9 +66,11 @@ export type DataScatterReferenceLabel = {
   readonly id: string;
   readonly label: string;
   readonly labelStyle?: { readonly fontSize?: number };
+  readonly muted?: boolean;
   readonly renderedLabel?: ReactNode;
   readonly offsetX?: number;
   readonly offsetY?: number;
+  readonly rotate?: number;
   readonly x: number;
   readonly y: number;
 };
@@ -98,6 +100,12 @@ export type DataScatterChartProps = {
   readonly onReorderPreview?: (id: string, direction: -1 | 1 | null) => void;
   readonly onSelect?: (id: string) => void;
   readonly points: ReadonlyArray<DataScatterPoint>;
+  readonly plotMargin?: {
+    readonly bottom: number;
+    readonly left: number;
+    readonly right: number;
+    readonly top: number;
+  };
   readonly plotPadding?: number;
   readonly referenceAreas?: ReadonlyArray<DataScatterReferenceArea>;
   readonly referenceLines?: ReadonlyArray<DataScatterReferenceLine>;
@@ -171,13 +179,17 @@ function DataScatterEditableLabel({
       </foreignObject>
     );
   }
+  const textX = cx + (label.offsetX ?? 0);
+  const textY = cy + (label.offsetY ?? 0);
   return (
     <g>
       <text
         aria-label={label.label}
         data-scatter-reference-label-id={label.id}
-        dx={label.offsetX}
-        dy={label.offsetY}
+        fill="var(--mantine-color-text)"
+        fillOpacity={label.muted ? 0.72 : 1}
+        fontFamily="var(--mantine-font-family)"
+        fontWeight={label.muted ? 500 : undefined}
         onDoubleClick={(event) => {
           event.stopPropagation();
           onEdit?.();
@@ -192,10 +204,14 @@ function DataScatterEditableLabel({
         role={onEdit ? "button" : undefined}
         fontSize={label.labelStyle?.fontSize}
         ref={textRef}
+        style={onEdit ? { cursor: "text" } : undefined}
         tabIndex={onEdit ? 0 : undefined}
         textAnchor={label.anchor ?? "middle"}
-        x={cx}
-        y={cy}
+        transform={
+          label.rotate ? `rotate(${label.rotate} ${textX} ${textY})` : undefined
+        }
+        x={textX}
+        y={textY}
       >
         <title>{label.label}</title>
         {label.renderedLabel ?? label.displayLabel ?? label.label}
@@ -672,6 +688,7 @@ export function DataScatterChart({
   onReorderPreview,
   onSelect,
   points,
+  plotMargin,
   plotPadding,
   referenceAreas = [],
   referenceLines = [],
@@ -737,14 +754,15 @@ export function DataScatterChart({
         <RechartsScatterChart
           accessibilityLayer
           margin={
-            plotPadding === undefined
+            plotMargin ??
+            (plotPadding === undefined
               ? undefined
               : {
                   bottom: plotPadding,
                   left: plotPadding,
                   right: plotPadding,
                   top: plotPadding,
-                }
+                })
           }
         >
           <XAxis dataKey="x" domain={[0, 1]} hide type="number" />
@@ -757,7 +775,11 @@ export function DataScatterChart({
               key={area.id}
               label={
                 referenceLabels.length === 0 && area.label
-                  ? { position: "insideTopLeft", value: area.label }
+                  ? {
+                      fill: "var(--mantine-color-text)",
+                      position: "insideTopLeft",
+                      value: area.label,
+                    }
                   : undefined
               }
               pointerEvents="none"
@@ -773,7 +795,11 @@ export function DataScatterChart({
               key={line.id}
               label={
                 line.label
-                  ? { position: "insideTopLeft", value: line.label }
+                  ? {
+                      fill: "var(--mantine-color-text)",
+                      position: "insideTopLeft",
+                      value: line.label,
+                    }
                   : undefined
               }
               pointerEvents="none"
@@ -851,28 +877,44 @@ export function DataScatterChart({
             ))}
           {referenceLabels.length === 0 && xAxisStartLabel ? (
             <ReferenceLine
-              label={{ position: "insideBottomLeft", value: xAxisStartLabel }}
+              label={{
+                fill: "var(--mantine-color-text)",
+                position: "insideBottomLeft",
+                value: xAxisStartLabel,
+              }}
               strokeOpacity={0}
               x={0}
             />
           ) : null}
           {referenceLabels.length === 0 && xAxisEndLabel ? (
             <ReferenceLine
-              label={{ position: "insideBottomRight", value: xAxisEndLabel }}
+              label={{
+                fill: "var(--mantine-color-text)",
+                position: "insideBottomRight",
+                value: xAxisEndLabel,
+              }}
               strokeOpacity={0}
               x={1}
             />
           ) : null}
           {referenceLabels.length === 0 && yAxisStartLabel ? (
             <ReferenceLine
-              label={{ position: "insideBottomLeft", value: yAxisStartLabel }}
+              label={{
+                fill: "var(--mantine-color-text)",
+                position: "insideBottomLeft",
+                value: yAxisStartLabel,
+              }}
               strokeOpacity={0}
               y={0}
             />
           ) : null}
           {referenceLabels.length === 0 && yAxisEndLabel ? (
             <ReferenceLine
-              label={{ position: "insideTopLeft", value: yAxisEndLabel }}
+              label={{
+                fill: "var(--mantine-color-text)",
+                position: "insideTopLeft",
+                value: yAxisEndLabel,
+              }}
               strokeOpacity={0}
               y={1}
             />

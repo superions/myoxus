@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 
+import { PlusIcon } from "@myoxus/icons";
 import { Alert, Button, Group, MyoxusText } from "@myoxus/ui-facade";
 import {
   DataTreemapChart,
@@ -15,6 +16,8 @@ import {
   type TreemapNode,
   type TreemapSelection,
 } from "@virgultum/block-mermaid";
+
+import { useChartNumberFormatters } from "../common";
 
 export type TreemapRepairAnchor = {
   readonly recordId: string;
@@ -92,6 +95,8 @@ export function TreemapChartSurface({
   readonly props: MermaidTreemapReactHostProps;
   readonly selection: TreemapSelection;
 }) {
+  const { formatNumber } = useChartNumberFormatters();
+  const hasExplicitFormat = props.model.configOverrides.includes("valueFormat");
   const selectedNode =
     selection?.kind === "node"
       ? props.model.nodes.find((node) => node.id === selection.id)
@@ -206,6 +211,7 @@ export function TreemapChartSurface({
             props.model.title ||
             messages.visualEditorLabel()
           }
+          compact={props.embedded}
           data={(hasSingleRoot ? treemapChartData(props) : []).map((node) => ({
             ...node,
             className: interactive ? node.className : undefined,
@@ -223,12 +229,16 @@ export function TreemapChartSurface({
           editorNodeId={editorNodeId}
           emptyAction={
             props.readonly ? undefined : (
-              <Button onClick={onAddRoot}>
+              <Button
+                onClick={onAddRoot}
+                prefix={<PlusIcon />}
+                variant="primary"
+              >
                 {messages.treemapRootCreate()}
               </Button>
             )
           }
-          emptyLabel={props.readonly ? messages.treemapRootCreate() : ""}
+          emptyLabel={messages.treemapEmpty()}
           focusRequestKey={focusRequestKey}
           geometry={{
             diagramPadding: props.model.config.diagramPadding,
@@ -261,9 +271,11 @@ export function TreemapChartSurface({
             interactive && selection?.kind === "node" ? selection.id : undefined
           }
           validParentIds={validParentIds}
-          valueFormatter={d3ChartNumberFormatter(
-            props.model.config.valueFormat,
-          )}
+          valueFormatter={
+            hasExplicitFormat
+              ? d3ChartNumberFormatter(props.model.config.valueFormat)
+              : formatNumber
+          }
         />
       )}
     </>

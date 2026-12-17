@@ -405,6 +405,7 @@ function DataPieLegendItem({
           position={selectionEditorPosition}
           returnFocus
           trapFocus
+          zIndex="var(--myoxus-z-index-popover)"
         >
           <MantinePopover.Target>{control}</MantinePopover.Target>
           <MantinePopover.Dropdown>
@@ -823,10 +824,12 @@ export function DataChartCommentMarker({
   if (readonly && items.length === 0) return null;
   return (
     <MantinePopover
+      hideDetached={false}
       opened={opened}
       onChange={(nextOpened) => (nextOpened ? setOpened(true) : close())}
       returnFocus
       trapFocus
+      zIndex="var(--myoxus-z-index-popover)"
     >
       <MantinePopover.Target>
         <Button

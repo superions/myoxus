@@ -12,26 +12,36 @@ export const mermaidPieEmbeddedActions: ReadonlyArray<MermaidFamilyToolbarAction
     {
       commandId: "pie.slice.add",
       id: "pie.add",
-      label: mermaidMessages.structuredAddEntry(),
+      get label() {
+        return mermaidMessages.structuredAddEntry();
+      },
     },
     {
       commandId: "pie.data.toggle",
       id: "pie.data",
-      label: mermaidMessages.pieData(),
+      get label() {
+        return mermaidMessages.pieData();
+      },
     },
     {
       commandId: "pie.appearance.open",
       id: "pie.appearance",
-      label: mermaidMessages.visualAppearance(),
+      get label() {
+        return mermaidMessages.visualAppearance();
+      },
     },
     {
       commandId: "pie.comments.open",
       id: "pie.comments",
-      label: mermaidMessages.visualComments(),
+      get label() {
+        return mermaidMessages.visualComments();
+      },
     },
     {
       commandId: "pie.more.open",
       id: "pie.more",
-      label: mermaidMessages.visualMoreActions(),
+      get label() {
+        return mermaidMessages.visualMoreActions();
+      },
     },
   ];

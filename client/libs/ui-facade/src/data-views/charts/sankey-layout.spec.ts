@@ -62,4 +62,29 @@ describe("Sankey layout", () => {
       ),
     ).toBe(true);
   });
+
+  test("returns an empty layout for empty nodes or links without throwing", () => {
+    expect(
+      computeDataSankeyLayout({
+        alignment: "justify",
+        height: 400,
+        links: [],
+        nodePadding: 12,
+        nodeWidth: 10,
+        nodes: [],
+        width: 600,
+      }),
+    ).toEqual({ links: [], nodes: [] });
+    expect(
+      computeDataSankeyLayout({
+        alignment: "justify",
+        height: 400,
+        links: [],
+        nodePadding: 12,
+        nodeWidth: 10,
+        nodes,
+        width: 600,
+      }),
+    ).toEqual({ links: [], nodes: [] });
+  });
 });

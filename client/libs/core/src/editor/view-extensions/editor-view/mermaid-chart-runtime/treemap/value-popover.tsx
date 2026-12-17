@@ -30,18 +30,27 @@ export function TreemapValuePopover({
   const valid =
     typeof value === "number" && Number.isFinite(value) && value >= 0;
   return (
-    <Stack>
+    <Stack gap="xs">
       <MyoxusNumberInput
         autoFocus
         min={0}
         label={messages.value()}
         value={value}
         onChange={setValue}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onCancel();
+          } else if (event.key === "Enter" && valid && value !== node?.value) {
+            event.preventDefault();
+            onApply({ type: "value.set", id, value });
+          }
+        }}
       />
       <MyoxusText typographySlot="caption">
         {node?.valueLexeme ?? ""}
       </MyoxusText>
-      <Group justify="flex-end">
+      <Group gap="xs" justify="flex-end">
         <Button variant="plain" onClick={onCancel}>
           {messages.cancel()}
         </Button>

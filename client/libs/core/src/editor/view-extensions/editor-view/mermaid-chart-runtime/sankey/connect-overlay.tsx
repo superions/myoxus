@@ -12,6 +12,7 @@ import {
   type SankeyCommand,
   type MermaidSankeyReactHostProps,
 } from "@virgultum/block-mermaid";
+import { CHART_POPOVER_Z_INDEX } from "../common";
 import { SankeyLinkPopover } from "./link-popover";
 
 export function SankeyConnectOverlay({
@@ -32,12 +33,20 @@ export function SankeyConnectOverlay({
   ) => void;
 }) {
   return (
-    <Popover opened={opened} onChange={onOpenedChange} fitViewport>
+    <Popover
+      fitViewport
+      onChange={onOpenedChange}
+      opened={opened}
+      zIndex={CHART_POPOVER_Z_INDEX}
+    >
       <PopoverTarget>
         <IconButton
           icon={<PlusIcon />}
           aria-label={messages.chartAddLink()}
+          aria-pressed={opened}
           tooltip={messages.chartAddLink()}
+          tooltipOptions={opened ? { opened: false } : undefined}
+          variant={opened ? "solid" : "plain"}
           disabled={props.readonly}
           onClick={() => {
             if (onStartSelected) onStartSelected();

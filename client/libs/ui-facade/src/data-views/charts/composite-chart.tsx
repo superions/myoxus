@@ -249,6 +249,7 @@ function CompositeAxisTitle({
       position="top"
       returnFocus
       trapFocus
+      zIndex="var(--myoxus-z-index-popover)"
     >
       <Popover.Target>{control}</Popover.Target>
       <Popover.Dropdown>
@@ -260,16 +261,52 @@ function CompositeAxisTitle({
 
 const POINT_DRAG_THRESHOLD = 3;
 
+function niceAxisTicks(
+  min: number,
+  max: number,
+  target = 5,
+): number[] | undefined {
+  if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
+    return undefined;
+  }
+  const rawStep = (max - min) / Math.max(1, target);
+  const power = 10 ** Math.floor(Math.log10(rawStep));
+  const normalized = rawStep / power;
+  const factor =
+    normalized <= 1
+      ? 1
+      : normalized <= 2
+        ? 2
+        : normalized <= 2.5
+          ? 2.5
+          : normalized <= 5
+            ? 5
+            : 10;
+  const step = factor * power;
+  const first = Math.ceil(min / step - 1e-9) * step;
+  const ticks: number[] = [];
+  for (
+    let current = first;
+    current <= max + step * 1e-9 && ticks.length < 12;
+    current += step
+  ) {
+    const rounded = Number(current.toPrecision(12));
+    ticks.push(Object.is(rounded, -0) ? 0 : rounded);
+  }
+  return ticks.length >= 2 ? ticks : undefined;
+}
+
 function pointName(
   plot: DataCompositeChartPlot,
   point: DataCompositeChartPoint,
   value = point.y,
   keyboardHelp?: string,
+  formatValue: DataChartValueFormatter = localizedChartNumber,
 ) {
   const pointOrder = plot.points.indexOf(point) + 1;
   const position = point.xLabel ?? String(point.x);
   const pointLabel = point.label ? ` · ${point.label}` : "";
-  return `${plot.accessibleLabel ?? plot.label}${pointLabel} · ${position} · ${pointOrder}: ${localizedChartNumber(value)}${keyboardHelp ? `. ${keyboardHelp}` : ""}`;
+  return `${plot.accessibleLabel ?? plot.label}${pointLabel} · ${position} · ${pointOrder}: ${formatValue(value)}${keyboardHelp ? `. ${keyboardHelp}` : ""}`;
 }
 
 function decimalPlaces(value: number) {
@@ -963,6 +1000,7 @@ export function DataCompositeChart({
         position="bottom"
         returnFocus
         trapFocus
+        zIndex="var(--myoxus-z-index-popover)"
       >
         <Popover.Target>{control}</Popover.Target>
         <Popover.Dropdown>
@@ -1050,12 +1088,20 @@ export function DataCompositeChart({
       testId="data-composite-chart"
     >
       {diagramAction ? <Group justify="center">{diagramAction}</Group> : null}
-      <Group aria-label={ariaLabel} gap="xs" justify="center" role="list">
+      <Group
+        aria-label={ariaLabel}
+        gap="xs"
+        justify="center"
+        pb="xs"
+        pt="sm"
+        role="list"
+      >
         {plots.map((plot) => {
           const control = (
             <UnstyledButton
               aria-label={plot.accessibleLabel ?? plot.label}
               aria-pressed={selectedId === plot.id}
+              className="myoxus-data-composite-legend-control"
               data-chart-plot-id={plot.id}
               data-selected={selectedId === plot.id || undefined}
               key={plot.id}
@@ -1158,6 +1204,7 @@ export function DataCompositeChart({
           accessibilityLayer
           barProps={(series) => ({
             isAnimationActive: false,
+            maxBarSize: 72,
             label: appearance?.showDataLabel
               ? {
                   position: appearance.showDataLabelOutsideBar
@@ -1223,6 +1270,7 @@ export function DataCompositeChart({
                             keyboardStep,
                             keyboardStep * 10,
                           ),
+                      valueFormatter,
                     ),
                     false,
                   )}
@@ -1234,6 +1282,17 @@ export function DataCompositeChart({
                     {...shapeProps}
                     aria-hidden="true"
                     pointerEvents="none"
+                    radius={
+                      visibleWidth >= 4 && visibleHeight >= 4
+                        ? displayedValue >= baseline
+                          ? horizontal
+                            ? [0, 3, 3, 0]
+                            : [3, 3, 0, 0]
+                          : horizontal
+                            ? [3, 0, 0, 3]
+                            : [0, 0, 3, 3]
+                        : undefined
+                    }
                   />
                   <rect
                     aria-hidden="true"
@@ -1479,12 +1538,15 @@ export function DataCompositeChart({
                           angle: appearance?.yAxis?.labelRotation,
                           fontSize: appearance?.yAxis?.labelFontSize,
                         },
+                  tickFormatter: (value: number | string) =>
+                    typeof value === "number" ? valueFormatter(value) : value,
                   tickMargin: appearance?.yAxis?.labelPadding,
                   tickLine:
                     appearance?.yAxis?.showTick === false
                       ? false
                       : { strokeWidth: appearance?.yAxis?.tickWidth },
                   tickSize: appearance?.yAxis?.tickLength,
+                  ticks: niceAxisTicks(yMinimum, yMaximum),
                   type: "number",
                 }
               : {
@@ -1581,12 +1643,15 @@ export function DataCompositeChart({
                           angle: appearance?.yAxis?.labelRotation,
                           fontSize: appearance?.yAxis?.labelFontSize,
                         },
+                  tickFormatter: (value: number | string) =>
+                    typeof value === "number" ? valueFormatter(value) : value,
                   tickMargin: appearance?.yAxis?.labelPadding,
                   tickLine:
                     appearance?.yAxis?.showTick === false
                       ? false
                       : { strokeWidth: appearance?.yAxis?.tickWidth },
                   tickSize: appearance?.yAxis?.tickLength,
+                  ticks: niceAxisTicks(yMinimum, yMaximum),
                   type: "number",
                   width: constrainedAxisWidth,
                 }

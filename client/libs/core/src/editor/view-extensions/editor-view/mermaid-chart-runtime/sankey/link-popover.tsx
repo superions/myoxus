@@ -111,6 +111,7 @@ export function SankeyLinkPopover({
   };
   return (
     <Stack
+      gap="xs"
       onKeyDown={(event) => {
         if (event.key === "Escape") props.onConsumeEscape(event.nativeEvent);
         event.stopPropagation();
@@ -155,7 +156,7 @@ export function SankeyLinkPopover({
         disabled={props.readonly}
         autoFocus={!endpointsEditable}
       />
-      <Group justify="flex-end">
+      <Group gap="xs" justify="flex-end">
         {onDelete ? (
           <Button color="myoxusError" variant="plain" onClick={onDelete}>
             {messages.visualDelete()}
@@ -167,6 +168,7 @@ export function SankeyLinkPopover({
         <Button
           disabled={props.readonly || !preview.changed}
           onClick={() => onApply(commands)}
+          variant="primary"
         >
           {messages.architectureApply()}
         </Button>

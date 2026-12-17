@@ -9,10 +9,7 @@ import {
   NumberInput,
   Stack,
 } from "@myoxus/ui-facade";
-import {
-  dataRadarValueStep,
-  localizedChartNumber,
-} from "@myoxus/ui-facade/charts";
+import { dataRadarValueStep } from "@myoxus/ui-facade/charts";
 import type {
   MermaidRadarCommand,
   MermaidRadarCurve,
@@ -21,6 +18,7 @@ import type {
 } from "@virgultum/block-mermaid";
 import { useEffect, useState } from "react";
 
+import { useChartNumberFormatters } from "../common";
 import { uniqueRadarDiagnostics } from "./diagnostics";
 
 export function MermaidRadarVertexPopover({
@@ -38,6 +36,7 @@ export function MermaidRadarVertexPopover({
   readonly props: MermaidRadarReactHostProps;
   readonly vertex: MermaidRadarVertex;
 }) {
+  const { formatNumber } = useChartNumberFormatters();
   const [value, setValue] = useState<number | string>(vertex.value ?? "");
   const [axisId, setAxisId] = useState(vertex.axisId);
   useEffect(() => {
@@ -129,14 +128,12 @@ export function MermaidRadarVertexPopover({
         value={value}
       />
       <MyoxusText typographySlot="caption">
-        {props.labels.valueStep(
-          localizedChartNumber(step),
-          localizedChartNumber(step * 10),
-        )}
+        {props.labels.valueStep(formatNumber(step), formatNumber(step * 10))}
       </MyoxusText>
       {curve.sourceForm === "detailed" && vertex.entryId ? (
         <MyoxusSelect
           aria-label={props.labels.axis}
+          block
           data={props.model.axes.map((axis) => ({
             label:
               props.model.axes.filter(
@@ -146,6 +143,7 @@ export function MermaidRadarVertexPopover({
                 : axis.label,
             value: axis.id,
           }))}
+          label={props.labels.axis}
           onChange={(next) => {
             if (!next) return;
             setAxisId(next);

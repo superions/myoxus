@@ -24,6 +24,8 @@ import type {
 } from "@virgultum/block-mermaid";
 import { useEffect, useRef, useState } from "react";
 
+import { CHART_POPOVER_Z_INDEX } from "../common";
+
 export function MermaidRadarCommentMarker({
   anchor,
   onCommand,
@@ -328,6 +330,7 @@ export function MermaidRadarMorePopover({
       onChange={onOpenedChange}
       opened={opened}
       position="bottom-end"
+      zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>
         <CountIndicator

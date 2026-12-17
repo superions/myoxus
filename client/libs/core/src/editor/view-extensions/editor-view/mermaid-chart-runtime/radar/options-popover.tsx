@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { SettingsIcon } from "@myoxus/icons";
+import { PaletteIcon } from "@myoxus/icons";
 import {
   Alert,
   Button,
   CountIndicator,
+  Divider,
   Group,
   IconButton,
   MyoxusSegmentedControl,
@@ -30,6 +31,10 @@ import type {
 import { DEFAULT_MERMAID_RADAR_OPTIONS } from "@virgultum/block-mermaid";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  CHART_POPOVER_Z_INDEX,
+  CHART_TABBED_POPOVER_SCROLL_MAX_HEIGHT,
+} from "../common";
 import { MermaidRadarCommentsEditor } from "./comments";
 import { MermaidRadarConfigEditor } from "./config-popover";
 import { radarOptionSourceValue, radarOptionsSourceKey } from "./source-values";
@@ -179,7 +184,11 @@ export function MermaidRadarOptionsPopover({
       fitViewport
       onChange={onOpenedChange}
       opened={opened}
-      position="bottom-end"
+      position="bottom-start"
+      returnFocus
+      trapFocus
+      width={360}
+      zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>
         <CountIndicator
@@ -191,26 +200,32 @@ export function MermaidRadarOptionsPopover({
         >
           <IconButton
             aria-label={props.labels.options}
-            icon={<SettingsIcon />}
+            aria-pressed={opened}
+            icon={<PaletteIcon />}
             onClick={() => onOpenedChange(!opened)}
             tooltip={props.labels.options}
             tooltipOptions={opened ? { opened: false } : undefined}
+            variant={opened ? "solid" : "plain"}
           />
         </CountIndicator>
       </PopoverTarget>
       <PopoverContent>
-        <Scrollable.Viewport autosize maxHeight="floating" offsetScrollbars="y">
-          <Tabs defaultValue="options" layout="embedded">
-            <TabsList>
-              <TabsTrigger grow value="options">
-                {props.labels.options}
-              </TabsTrigger>
-              <TabsTrigger grow value="config">
-                {props.labels.configuration}
-              </TabsTrigger>
-            </TabsList>
-            <TabsContent forceMount={false} value="options">
-              <Stack gap="xs">
+        <Tabs defaultValue="options" layout="embedded">
+          <TabsList>
+            <TabsTrigger grow value="options">
+              {props.labels.options}
+            </TabsTrigger>
+            <TabsTrigger grow value="config">
+              {props.labels.configuration}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent forceMount={false} value="options">
+            <Scrollable.Viewport
+              autosize
+              maxHeight={CHART_TABBED_POPOVER_SCROLL_MAX_HEIGHT}
+              offsetScrollbars="y"
+            >
+              <Stack gap="xs" pb="xs" pt="xs">
                 {sourceConflict ? (
                   <Alert color="myoxusWarning" variant="light">
                     {props.labels.sourceChanged}
@@ -221,22 +236,6 @@ export function MermaidRadarOptionsPopover({
                     {props.labels.commentOwnerRemovalBlocked}
                   </Alert>
                 ) : null}
-                <Stack gap={0}>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.sourceValue(
-                      radarOptionSourceValue(props.model, "showLegend") ??
-                        props.labels.automatic,
-                    )}
-                  </MyoxusText>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.effectiveValue(String(effective.showLegend))}
-                  </MyoxusText>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.defaultValue(
-                      String(DEFAULT_MERMAID_RADAR_OPTIONS.showLegend),
-                    )}
-                  </MyoxusText>
-                </Stack>
                 <MyoxusSwitch
                   checked={options.showLegend}
                   onChange={(showLegend) =>
@@ -245,6 +244,18 @@ export function MermaidRadarOptionsPopover({
                 >
                   {props.labels.showLegend}
                 </MyoxusSwitch>
+                <MyoxusText tone="muted" typographySlot="caption">
+                  {[
+                    props.labels.sourceValue(
+                      radarOptionSourceValue(props.model, "showLegend") ??
+                        props.labels.automatic,
+                    ),
+                    props.labels.effectiveValue(String(effective.showLegend)),
+                    props.labels.defaultValue(
+                      String(DEFAULT_MERMAID_RADAR_OPTIONS.showLegend),
+                    ),
+                  ].join(" · ")}
+                </MyoxusText>
                 <NumberInput
                   aria-label={props.labels.ticks}
                   error={
@@ -259,22 +270,18 @@ export function MermaidRadarOptionsPopover({
                   }
                   value={options.ticks}
                 />
-                <Stack gap={0}>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.sourceValue(
+                <MyoxusText tone="muted" typographySlot="caption">
+                  {[
+                    props.labels.sourceValue(
                       radarOptionSourceValue(props.model, "ticks") ??
                         props.labels.automatic,
-                    )}
-                  </MyoxusText>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.effectiveValue(String(effective.ticks))}
-                  </MyoxusText>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.defaultValue(
+                    ),
+                    props.labels.effectiveValue(String(effective.ticks)),
+                    props.labels.defaultValue(
                       String(DEFAULT_MERMAID_RADAR_OPTIONS.ticks),
-                    )}
-                  </MyoxusText>
-                </Stack>
+                    ),
+                  ].join(" · ")}
+                </MyoxusText>
                 <NumberInput
                   aria-label={props.labels.minimum}
                   error={
@@ -292,22 +299,18 @@ export function MermaidRadarOptionsPopover({
                   }
                   value={options.min}
                 />
-                <Stack gap={0}>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.sourceValue(
+                <MyoxusText tone="muted" typographySlot="caption">
+                  {[
+                    props.labels.sourceValue(
                       radarOptionSourceValue(props.model, "min") ??
                         props.labels.automatic,
-                    )}
-                  </MyoxusText>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.effectiveValue(String(effective.minimum))}
-                  </MyoxusText>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.defaultValue(
+                    ),
+                    props.labels.effectiveValue(String(effective.minimum)),
+                    props.labels.defaultValue(
                       String(DEFAULT_MERMAID_RADAR_OPTIONS.min),
-                    )}
-                  </MyoxusText>
-                </Stack>
+                    ),
+                  ].join(" · ")}
+                </MyoxusText>
                 <MyoxusSwitch checked={explicitMax} onChange={setExplicitMax}>
                   {props.labels.maximum}
                 </MyoxusSwitch>
@@ -329,24 +332,20 @@ export function MermaidRadarOptionsPopover({
                     value={options.max ?? ""}
                   />
                 ) : null}
-                <Stack gap={0}>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.sourceValue(
+                <MyoxusText tone="muted" typographySlot="caption">
+                  {[
+                    props.labels.sourceValue(
                       radarOptionSourceValue(props.model, "max") ??
                         props.labels.automatic,
-                    )}
-                  </MyoxusText>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.effectiveValue(
+                    ),
+                    props.labels.effectiveValue(
                       effective.maximum === null
                         ? props.labels.automatic
                         : String(effective.maximum),
-                    )}
-                  </MyoxusText>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.defaultValue(props.labels.automatic)}
-                  </MyoxusText>
-                </Stack>
+                    ),
+                    props.labels.defaultValue(props.labels.automatic),
+                  ].join(" · ")}
+                </MyoxusText>
                 {!explicitMax && preview.diagnosis === "radar.options.range" ? (
                   <MyoxusText typographySlot="caption">
                     {props.labels.invalidRange}
@@ -367,22 +366,20 @@ export function MermaidRadarOptionsPopover({
                   }
                   value={options.graticule}
                 />
-                <Stack gap={0}>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.sourceValue(
+                <MyoxusText tone="muted" typographySlot="caption">
+                  {[
+                    props.labels.sourceValue(
                       radarOptionSourceValue(props.model, "graticule") ??
                         props.labels.automatic,
-                    )}
-                  </MyoxusText>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.effectiveValue(effective.graticule)}
-                  </MyoxusText>
-                  <MyoxusText typographySlot="caption">
-                    {props.labels.defaultValue(
-                      DEFAULT_MERMAID_RADAR_OPTIONS.graticule,
-                    )}
-                  </MyoxusText>
-                </Stack>
+                    ),
+                    props.labels.effectiveValue(
+                      props.labels[effective.graticule],
+                    ),
+                    props.labels.defaultValue(
+                      props.labels[DEFAULT_MERMAID_RADAR_OPTIONS.graticule],
+                    ),
+                  ].join(" · ")}
+                </MyoxusText>
                 {clipped ? (
                   <MyoxusText typographySlot="caption">
                     {props.labels.clippedVertices(clipped)}
@@ -401,37 +398,39 @@ export function MermaidRadarOptionsPopover({
                     props={props}
                   />
                 ) : null}
-                <Group justify="flex-end">
-                  <Button onClick={() => onOpenedChange(false)} variant="plain">
-                    {props.labels.cancel}
-                  </Button>
-                  <Button
-                    disabled={sourceConflict || !preview.changed}
-                    onClick={() => {
-                      const { type: _type, ...desired } = command;
-                      if (preview.changed && onApplyOptions(desired))
-                        onOpenedChange(false);
-                    }}
-                  >
-                    {props.labels.apply}
-                  </Button>
-                </Group>
               </Stack>
-            </TabsContent>
-            <TabsContent forceMount={false} value="config">
-              <MermaidRadarConfigEditor
-                onApply={(config) => {
-                  const applied = onApplyConfig(config);
-                  if (applied) onOpenedChange(false);
-                  return applied;
+            </Scrollable.Viewport>
+            <Divider />
+            <Group gap="xs" justify="flex-end" pt="xs">
+              <Button onClick={() => onOpenedChange(false)} variant="plain">
+                {props.labels.cancel}
+              </Button>
+              <Button
+                disabled={sourceConflict || !preview.changed}
+                onClick={() => {
+                  const { type: _type, ...desired } = command;
+                  if (preview.changed && onApplyOptions(desired))
+                    onOpenedChange(false);
                 }}
-                onCancel={() => onOpenedChange(false)}
-                onPreview={onPreview}
-                props={props}
-              />
-            </TabsContent>
-          </Tabs>
-        </Scrollable.Viewport>
+                variant="primary"
+              >
+                {props.labels.apply}
+              </Button>
+            </Group>
+          </TabsContent>
+          <TabsContent forceMount={false} value="config">
+            <MermaidRadarConfigEditor
+              onApply={(config) => {
+                const applied = onApplyConfig(config);
+                if (applied) onOpenedChange(false);
+                return applied;
+              }}
+              onCancel={() => onOpenedChange(false)}
+              onPreview={onPreview}
+              props={props}
+            />
+          </TabsContent>
+        </Tabs>
       </PopoverContent>
     </Popover>
   );

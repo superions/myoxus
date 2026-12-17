@@ -77,6 +77,9 @@ export function computeDataSankeyLayout(input: {
   readonly nodes: readonly DataSankeyLayoutNodeInput[];
   readonly width: number;
 }): DataSankeyLayout {
+  if (input.nodes.length === 0 || input.links.length === 0) {
+    return { links: [], nodes: [] };
+  }
   const allZero =
     input.links.length > 0 && input.links.every((link) => link.value === 0);
   const graph: SankeyGraph<LayoutNode, LayoutLink> = {

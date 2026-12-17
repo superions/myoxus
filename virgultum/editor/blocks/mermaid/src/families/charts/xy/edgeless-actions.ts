@@ -9,36 +9,50 @@ export const mermaidXyEmbeddedActions: ReadonlyArray<MermaidFamilyToolbarAction>
     {
       commandId: "xy.plot.add",
       id: "xy.add-plot",
-      label: mermaidMessages.xyAddPlot(),
+      get label() {
+        return mermaidMessages.xyAddPlot();
+      },
     },
     {
       commandId: "xy.category.add",
       id: "xy.add-category",
-      label: mermaidMessages.chartAddCategory(),
+      get label() {
+        return mermaidMessages.chartAddCategory();
+      },
     },
     {
       commandId: "xy.data.toggle",
       id: "xy.data",
-      label: mermaidMessages.pieData(),
+      get label() {
+        return mermaidMessages.pieData();
+      },
     },
     {
       commandId: "xy.axes.open",
       id: "xy.axes",
-      label: mermaidMessages.xyAxes(),
+      get label() {
+        return mermaidMessages.xyAxes();
+      },
     },
     {
       commandId: "xy.comments.open",
       id: "xy.comments",
-      label: mermaidMessages.visualComments(),
+      get label() {
+        return mermaidMessages.visualComments();
+      },
     },
     {
       commandId: "xy.appearance.open",
       id: "xy.appearance",
-      label: mermaidMessages.visualAppearance(),
+      get label() {
+        return mermaidMessages.visualAppearance();
+      },
     },
     {
       commandId: "xy.more.open",
       id: "xy.more",
-      label: mermaidMessages.visualMoreActions(),
+      get label() {
+        return mermaidMessages.visualMoreActions();
+      },
     },
   ];

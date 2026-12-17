@@ -50,9 +50,33 @@ describe("diagram catalog contracts", () => {
     );
   });
 
-  test("marks BPMN and all 11 production Mermaid Diagram Studios as stable and keeps remaining catalog types in Alpha", () => {
+  test("marks BPMN, all 11 GFX Mermaid Diagram Studios, all 5 structured studios and all 6 interactive chart studios as stable and keeps remaining 7 Source only dialects in Alpha", () => {
     const stableIds = [
       "bpmn",
+      "flowchart",
+      "sequence",
+      "state",
+      "journey",
+      "architecture",
+      "c4",
+      "class",
+      "er",
+      "requirement",
+      "git-graph",
+      "packet",
+      "gantt",
+      "timeline",
+      "kanban",
+      "mindmap",
+      "block",
+      "pie",
+      "quadrant",
+      "radar",
+      "sankey",
+      "xy-chart",
+      "treemap",
+    ] as const;
+    const gfxStudioIds = new Set<string>([
       "flowchart",
       "sequence",
       "state",
@@ -64,7 +88,7 @@ describe("diagram catalog contracts", () => {
       "git-graph",
       "mindmap",
       "block",
-    ] as const;
+    ]);
     const stableIdSet = new Set<string>(stableIds);
     expect(
       DIAGRAM_CATALOG.filter(
@@ -82,29 +106,30 @@ describe("diagram catalog contracts", () => {
           stableIdSet.has(id) || getDiagramCatalogMaturity(id) === "alpha",
       ),
     ).toBe(true);
-    const popularIds = new Set(
-      getDiagramCatalogEntries("popular").map(({ id }) => id),
-    );
+    // Every Popular catalog entry is production-ready (zero Alpha badges).
+    for (const entry of getDiagramCatalogEntries("popular")) {
+      expect(getDiagramCatalogMaturity(entry.id)).toBe("stable");
+    }
     for (const id of stableIds) {
-      expect(popularIds.has(id)).toBe(true);
       const entry = DIAGRAM_CATALOG.find((item) => item.id === id);
       if (id === "bpmn") {
         expect(entry?.format).toBe("bpmn");
       } else {
         expect(entry?.format).toBe("mermaid");
-        if (entry?.format === "mermaid") {
+        if (entry?.format === "mermaid" && gfxStudioIds.has(id)) {
           expect(entry.edgelessPlacement).toBe("native");
         }
       }
     }
   });
 
-  test("starts flowchart-like visual Mermaid diagrams blank and keeps rich examples in the optional template pack", () => {
-    const blankGraphIds = [
+  test("starts production visual Mermaid diagrams blank and keeps rich examples in the optional template pack", () => {
+    const blankMermaidIds = [
       "flowchart",
       "swimlanes",
       "sequence",
       "state",
+      "journey",
       "event-modeling",
       "architecture",
       "c4",
@@ -112,16 +137,34 @@ describe("diagram catalog contracts", () => {
       "er",
       "requirement",
       "git-graph",
+      "packet",
+      "gantt",
+      "timeline",
+      "kanban",
       "mindmap",
       "block",
+      "pie",
+      "quadrant",
+      "radar",
+      "sankey",
+      "xy-chart",
+      "treemap",
     ] as const;
-    for (const id of blankGraphIds) {
+    for (const id of blankMermaidIds) {
       const entry = DIAGRAM_CATALOG.find((item) => item.id === id);
       expect(entry?.format).toBe("mermaid");
       if (entry?.format !== "mermaid") continue;
       expect(entry.source).not.toContain("-->");
       expect(entry.source).not.toContain("participant ");
       expect(entry.source).not.toContain("Start");
+      expect(entry.source).not.toContain("section ");
+      expect(entry.source).not.toContain("Source Port");
+      expect(entry.source).not.toContain("Enterprise");
+      expect(entry.source).not.toContain("Search speed");
+      expect(entry.source).not.toContain("Organic");
+      expect(entry.source).not.toContain("Infrastructure");
+      expect(entry.source).not.toContain("Q1");
+      expect(entry.source).not.toContain("Security");
     }
     expect(
       MERMAID_CATALOG_TEMPLATE_PACK.some(
@@ -136,6 +179,23 @@ describe("diagram catalog contracts", () => {
           entry.source.includes("participant User"),
       ),
     ).toBe(true);
+    for (const templateId of [
+      "gantt-release",
+      "timeline-product",
+      "kanban-sprint",
+      "journey-onboarding",
+      "packet-ipv4-header",
+      "pie-revenue-mix",
+      "quadrant-roadmap",
+      "radar-platform",
+      "sankey-traffic",
+      "xychart-growth",
+      "treemap-budget",
+    ]) {
+      expect(
+        MERMAID_CATALOG_TEMPLATE_PACK.some((entry) => entry.id === templateId),
+      ).toBe(true);
+    }
   });
 
   test("returns at most ten diagrams in descending activity order", () => {

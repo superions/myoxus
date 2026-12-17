@@ -3,10 +3,12 @@
 import {
   Alert,
   Button,
+  Divider,
   Group,
   MyoxusSwitch,
   MyoxusText,
   NumberInput,
+  Scrollable,
   Stack,
 } from "@myoxus/ui-facade";
 import {
@@ -17,6 +19,7 @@ import {
 } from "@virgultum/block-mermaid";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { CHART_TABBED_POPOVER_SCROLL_MAX_HEIGHT } from "../common";
 import { radarConfigSourceKey, radarConfigSourceValue } from "./source-values";
 
 type CompleteRadarConfig = Required<MermaidRadarConfig>;
@@ -129,70 +132,73 @@ export function MermaidRadarConfigEditor({
       : undefined;
   };
   return (
-    <Stack gap="xs">
-      {sourceConflict ? (
-        <Alert color="myoxusWarning" variant="light">
-          {props.labels.sourceChanged}
-        </Alert>
-      ) : null}
-      <MyoxusText typographySlot="caption">
-        {props.labels.configuration}
-      </MyoxusText>
-      <MyoxusSwitch
-        checked={config.useMaxWidth}
-        onChange={(useMaxWidth) =>
-          setConfig((current) => ({ ...current, useMaxWidth }))
-        }
+    <>
+      <Scrollable.Viewport
+        autosize
+        maxHeight={CHART_TABBED_POPOVER_SCROLL_MAX_HEIGHT}
+        offsetScrollbars="y"
       >
-        {props.labels.configurationFields.useMaxWidth}
-      </MyoxusSwitch>
-      <Stack gap={0}>
-        <MyoxusText typographySlot="caption">
-          {props.labels.sourceValue(
-            radarConfigSourceValue(props.model, "useMaxWidth") ??
-              props.labels.automatic,
-          )}
-        </MyoxusText>
-        <MyoxusText typographySlot="caption">
-          {props.labels.effectiveValue(String(config.useMaxWidth))}
-        </MyoxusText>
-        <MyoxusText typographySlot="caption">
-          {props.labels.defaultValue(
-            String(DEFAULT_MERMAID_RADAR_CONFIG.useMaxWidth),
-          )}
-        </MyoxusText>
-      </Stack>
-      {NUMERIC_FIELDS.map((field) => (
-        <Stack gap={0} key={field}>
-          <NumberInput
-            aria-label={props.labels.configurationFields[field]}
-            error={fieldError(field)}
-            min={
-              field === "curveTension" || field.startsWith("margin")
-                ? 0
-                : undefined
+        <Stack gap="xs" pb="xs" pt="xs">
+          {sourceConflict ? (
+            <Alert color="myoxusWarning" variant="light">
+              {props.labels.sourceChanged}
+            </Alert>
+          ) : null}
+          <MyoxusText typographySlot="caption">
+            {props.labels.configuration}
+          </MyoxusText>
+          <MyoxusSwitch
+            checked={config.useMaxWidth}
+            onChange={(useMaxWidth) =>
+              setConfig((current) => ({ ...current, useMaxWidth }))
             }
-            label={props.labels.configurationFields[field]}
-            onChange={(value) => setNumber(field, value)}
-            value={config[field]}
-          />
-          <MyoxusText typographySlot="caption">
-            {props.labels.sourceValue(
-              radarConfigSourceValue(props.model, field) ??
-                props.labels.automatic,
-            )}
+          >
+            {props.labels.configurationFields.useMaxWidth}
+          </MyoxusSwitch>
+          <MyoxusText tone="muted" typographySlot="caption">
+            {[
+              props.labels.sourceValue(
+                radarConfigSourceValue(props.model, "useMaxWidth") ??
+                  props.labels.automatic,
+              ),
+              props.labels.effectiveValue(String(config.useMaxWidth)),
+              props.labels.defaultValue(
+                String(DEFAULT_MERMAID_RADAR_CONFIG.useMaxWidth),
+              ),
+            ].join(" · ")}
           </MyoxusText>
-          <MyoxusText typographySlot="caption">
-            {props.labels.effectiveValue(String(config[field]))}
-          </MyoxusText>
-          <MyoxusText typographySlot="caption">
-            {props.labels.defaultValue(
-              String(DEFAULT_MERMAID_RADAR_CONFIG[field]),
-            )}
-          </MyoxusText>
+          {NUMERIC_FIELDS.map((field) => (
+            <Stack gap={0} key={field}>
+              <NumberInput
+                aria-label={props.labels.configurationFields[field]}
+                error={fieldError(field)}
+                min={
+                  field === "curveTension" || field.startsWith("margin")
+                    ? 0
+                    : undefined
+                }
+                label={props.labels.configurationFields[field]}
+                onChange={(value) => setNumber(field, value)}
+                value={config[field]}
+              />
+              <MyoxusText tone="muted" typographySlot="caption">
+                {[
+                  props.labels.sourceValue(
+                    radarConfigSourceValue(props.model, field) ??
+                      props.labels.automatic,
+                  ),
+                  props.labels.effectiveValue(String(config[field])),
+                  props.labels.defaultValue(
+                    String(DEFAULT_MERMAID_RADAR_CONFIG[field]),
+                  ),
+                ].join(" · ")}
+              </MyoxusText>
+            </Stack>
+          ))}
         </Stack>
-      ))}
-      <Group justify="space-between">
+      </Scrollable.Viewport>
+      <Divider />
+      <Group gap="xs" justify="space-between" pt="xs">
         <Button
           onClick={() => {
             setConfig(DEFAULT_MERMAID_RADAR_CONFIG);
@@ -201,18 +207,19 @@ export function MermaidRadarConfigEditor({
         >
           {props.labels.reset}
         </Button>
-        <Group>
+        <Group gap="xs">
           <Button onClick={onCancel} variant="plain">
             {props.labels.cancel}
           </Button>
           <Button
             disabled={sourceConflict || !preview.changed}
             onClick={() => preview.changed && onApply(desired)}
+            variant="primary"
           >
             {props.labels.apply}
           </Button>
         </Group>
       </Group>
-    </Stack>
+    </>
   );
 }

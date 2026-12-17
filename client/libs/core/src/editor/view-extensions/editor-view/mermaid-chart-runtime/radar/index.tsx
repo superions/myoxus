@@ -33,7 +33,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { MermaidRuntimePortal } from "../../mermaid-runtime-portal";
 import { ErrorBoundary, type FallbackProps } from "react-error-boundary";
 
-import { ChartEditorSurface, stopEditorEvent } from "../common";
+import {
+  CHART_POPOVER_Z_INDEX,
+  ChartEditorSurface,
+  stopEditorEvent,
+} from "../common";
 import {
   MermaidRadarChartSurface,
   MermaidRadarEmptyActions,
@@ -111,7 +115,7 @@ function RadarRuntimeBody({
     useState<MermaidRadarCommandSelection>();
   const [notice, setNotice] = useState<string>();
   const sourceHashRef = useRef(props.model.sourceHash);
-  const ownCommitHashRef = useRef<string | undefined>(undefined);
+  const ownCommitPendingRef = useRef(false);
   const pendingFocusRef = useRef<MermaidRadarCommandSelection | undefined>(
     undefined,
   );
@@ -190,20 +194,18 @@ function RadarRuntimeBody({
     // returns. Mark the pure command projection first so that this component
     // can distinguish its own write from a concurrent source edit.
     const projected = props.onPreviewCommand(command);
-    ownCommitHashRef.current = projected.changed
-      ? projected.model.sourceHash
-      : undefined;
+    ownCommitPendingRef.current = projected.changed;
     if (projected.changed && projected.selection)
       pendingFocusRef.current = projected.selection;
     const result = props.onCommand(command, options);
     if (!result.changed) {
-      ownCommitHashRef.current = undefined;
+      ownCommitPendingRef.current = false;
       pendingFocusRef.current = undefined;
       if (result.diagnosis !== "radar.no-change")
         setNotice(radarCommandNotice(result.diagnosis, props.labels));
       return false;
     }
-    ownCommitHashRef.current = result.model.sourceHash;
+    ownCommitPendingRef.current = true;
     lastCommittedSelectionRef.current = result.selection;
     setPreviewModel(undefined);
     setVertexRangeLocked(false);
@@ -224,16 +226,18 @@ function RadarRuntimeBody({
   useEffect(() => {
     if (sourceHashRef.current === props.model.sourceHash) return;
     sourceHashRef.current = props.model.sourceHash;
-    if (ownCommitHashRef.current === props.model.sourceHash) {
-      ownCommitHashRef.current = undefined;
+    if (ownCommitPendingRef.current) {
+      ownCommitPendingRef.current = false;
       return;
     }
-    ownCommitHashRef.current = undefined;
+    const hadOpenDraft = Boolean(
+      previewModel || activePopover || deletePending,
+    );
     setPreviewModel(undefined);
     setVertexRangeLocked(false);
     setActivePopover(undefined);
     setDeletePending(undefined);
-    setNotice(props.labels.sourceChanged);
+    if (hadOpenDraft) setNotice(props.labels.sourceChanged);
     const remembered = props.getRememberedSelection(props.model);
     setSelection((current) =>
       selectionExists(props.model, current) ? current : remembered,
@@ -441,6 +445,7 @@ function RadarRuntimeBody({
         fitViewport
         onChange={(opened) => setActivePopover(opened ? "axis-add" : undefined)}
         opened={activePopover === "axis-add"}
+        zIndex={CHART_POPOVER_Z_INDEX}
       >
         <PopoverTarget>
           <IconButton
@@ -486,6 +491,7 @@ function RadarRuntimeBody({
           setActivePopover(opened ? "curve-add" : undefined)
         }
         opened={activePopover === "curve-add"}
+        zIndex={CHART_POPOVER_Z_INDEX}
       >
         <PopoverTarget>
           <IconButton
@@ -533,6 +539,8 @@ function RadarRuntimeBody({
         disabled={!dataAvailable}
         icon={<TableIcon />}
         onClick={() => {
+          setActivePopover(undefined);
+          setOwnedPreview(null);
           const opened = !dataOpen;
           setDataOpen(opened);
           if (!opened) focusSelection();

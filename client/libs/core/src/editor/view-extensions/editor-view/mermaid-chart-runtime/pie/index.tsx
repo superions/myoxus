@@ -39,6 +39,7 @@ export function MermaidPieRuntime({
   const [focusSelectedId, setFocusSelectedId] = useState<string>();
   const [focusRequestKey, setFocusRequestKey] = useState(0);
   const [dataEditorOpen, setDataEditorOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [appearancePreview, setAppearancePreview] =
     useState<MermaidPieAppearanceDraft | null>(null);
   const [commentsVisible, setCommentsVisible] = useState(false);
@@ -62,6 +63,7 @@ export function MermaidPieRuntime({
     }
     setDraft(null);
     setSelectionEditorOpen(false);
+    setAppearanceOpen(false);
     setAppearancePreview(null);
     setDraftNotice(props.labels.sourceChanged);
   }, [
@@ -77,6 +79,7 @@ export function MermaidPieRuntime({
     setSelectedId(undefined);
     setSelectionEditorOpen(false);
     setDraft(null);
+    setAppearanceOpen(false);
     setAppearancePreview(null);
     setDataEditorOpen(false);
     setCommentsVisible(false);
@@ -107,10 +110,12 @@ export function MermaidPieRuntime({
     setSelectionEditorOpen(false);
   };
   const startDraft = () => {
+    setAppearanceOpen(false);
+    setAppearancePreview(null);
     setDraftNotice(undefined);
     const nextDraft = {
       id: PIE_DRAFT_SLICE_ID,
-      label: props.newSliceLabel,
+      label: "",
       value: 1,
     };
     setDraft(nextDraft);
@@ -174,6 +179,8 @@ export function MermaidPieRuntime({
       setDraft(null);
       setSelectedId(undefined);
     }
+    setAppearanceOpen(false);
+    setAppearancePreview(null);
     setSelectionEditorOpen(false);
     setDataEditorOpen(true);
   };
@@ -278,8 +285,13 @@ export function MermaidPieRuntime({
               />
               <MermaidPieSettingsPopover
                 onApply={applyAppearance}
+                onOpenedChange={(next) => {
+                  setAppearanceOpen(next);
+                  if (!next) setAppearancePreview(null);
+                }}
                 onPreview={setAppearancePreview}
                 onStale={() => setDraftNotice(props.labels.sourceChanged)}
+                opened={appearanceOpen}
                 props={props}
               />
               <MermaidPieAccessibilityPopover

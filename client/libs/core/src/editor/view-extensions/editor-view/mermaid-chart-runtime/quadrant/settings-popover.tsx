@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { DownloadIcon, MoreHorizontalIcon, SettingsIcon } from "@myoxus/icons";
+import { DownloadIcon, MoreHorizontalIcon, PaletteIcon } from "@myoxus/icons";
 import {
   Accordion,
   AccordionControl,
@@ -9,6 +9,7 @@ import {
   Alert,
   Button,
   ColorInput,
+  Divider,
   Group,
   IconButton,
   MyoxusTextInput,
@@ -32,8 +33,16 @@ import type {
   MermaidQuadrantAxisForm,
   MermaidQuadrantTextForm,
 } from "@virgultum/block-mermaid";
-import { DEFAULT_MERMAID_QUADRANT_CONFIG } from "@virgultum/block-mermaid";
+import {
+  DEFAULT_MERMAID_QUADRANT_CONFIG,
+  mermaidMessages,
+} from "@virgultum/block-mermaid";
 import { useCallback, useEffect, useRef, useState } from "react";
+
+import {
+  CHART_POPOVER_SCROLL_MAX_HEIGHT,
+  CHART_POPOVER_Z_INDEX,
+} from "../common";
 import { MermaidQuadrantComments } from "./comments";
 
 type QuadrantTextForms = [
@@ -185,6 +194,7 @@ function MermaidQuadrantClassRow({
       {confirmDelete && affected > 0 ? (
         <Select
           aria-label={props.labels.classes}
+          block
           clearable
           data={props.model.classes
             .filter((candidate) => candidate.id !== classDef.id)
@@ -205,8 +215,10 @@ export function MermaidQuadrantSettingsPopover({
   onApply,
   onClassCommand,
   onCommand,
+  onOpenedChange,
   onPreview,
   onStale,
+  opened: controlledOpened,
   props,
 }: {
   readonly onApply: (input: {
@@ -224,11 +236,22 @@ export function MermaidQuadrantSettingsPopover({
     command: MermaidQuadrantAppearanceCommand,
   ) => boolean;
   readonly onCommand: (command: MermaidQuadrantCommand) => boolean;
+  readonly onOpenedChange?: (opened: boolean) => void;
   readonly onPreview: (config: MermaidQuadrantConfig | null) => void;
   readonly onStale: () => void;
+  readonly opened?: boolean;
   readonly props: MermaidQuadrantReactHostProps;
 }) {
-  const [opened, setOpened] = useState(false);
+  const [internalOpened, setInternalOpened] = useState(false);
+  const opened = controlledOpened ?? internalOpened;
+  const setOpened = useCallback(
+    (next: boolean | ((current: boolean) => boolean)) => {
+      const resolved = typeof next === "function" ? next(opened) : next;
+      if (controlledOpened === undefined) setInternalOpened(resolved);
+      onOpenedChange?.(resolved);
+    },
+    [controlledOpened, onOpenedChange, opened],
+  );
   const [revision, setRevision] = useState(props.model.sourceHash);
   const [xAxis, setXAxis] = useState<[string, string]>([
     props.model.xAxisStart,
@@ -326,6 +349,7 @@ export function MermaidQuadrantSettingsPopover({
   const configNumber = (field: keyof MermaidQuadrantConfig, label: string) => (
     <NumberInput
       aria-label={label}
+      label={label}
       min={0}
       onChange={(value) =>
         updateConfig({
@@ -356,21 +380,27 @@ export function MermaidQuadrantSettingsPopover({
     (!newClassStrokeWidth || /^\d+px$/.test(newClassStrokeWidth));
   return (
     <Popover
+      fitViewport
       opened={opened}
       onChange={(next) => {
         if (!next) reset();
         setOpened(next);
       }}
-      position="bottom-end"
+      position="bottom-start"
       returnFocus
       trapFocus
+      width={440}
+      zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>
         <IconButton
           aria-label={props.labels.appearance}
-          icon={<SettingsIcon />}
+          aria-pressed={opened}
+          icon={<PaletteIcon />}
           onClick={() => setOpened((current) => !current)}
           tooltip={props.labels.appearance}
+          tooltipOptions={opened ? { opened: false } : undefined}
+          variant={opened ? "solid" : "plain"}
         />
       </PopoverTarget>
       <PopoverContent
@@ -381,12 +411,13 @@ export function MermaidQuadrantSettingsPopover({
         <Scrollable.Viewport
           aria-label={props.labels.appearance}
           autosize
-          maxHeight="popover"
+          maxHeight={CHART_POPOVER_SCROLL_MAX_HEIGHT}
+          offsetScrollbars="y"
         >
           <Stack gap="xs">
             <Accordion defaultValue="text">
               <AccordionItem value="text">
-                <AccordionControl>{props.labels.label}</AccordionControl>
+                <AccordionControl>{`${mermaidMessages.xyAxes()} · ${props.labels.quadrantLabel}`}</AccordionControl>
                 <AccordionPanel>
                   <Stack gap="xs">
                     {diagnosticAlerts("invalid-axis")}
@@ -426,77 +457,118 @@ export function MermaidQuadrantSettingsPopover({
                         ],
                       ] as const
                     ).map(([label, value, change, form, changeForm]) => (
-                      <Group grow key={label} wrap="nowrap">
-                        <MyoxusTextInput
-                          aria-label={label}
-                          onChange={change}
-                          value={value}
-                        />
-                        <Select
-                          aria-label={`${label} · ${props.labels.labelForm}`}
-                          data={[
-                            { label: props.labels.plain, value: "plain" },
-                            { label: props.labels.quoted, value: "quoted" },
-                            { label: props.labels.markdown, value: "markdown" },
-                          ]}
-                          onChange={(next) =>
-                            changeForm(next as MermaidQuadrantTextForm)
-                          }
-                          value={form}
-                        />
+                      <Group
+                        align="flex-end"
+                        gap="xs"
+                        key={label}
+                        wrap="nowrap"
+                      >
+                        <div style={{ flex: 1.5, minWidth: 0 }}>
+                          <MyoxusTextInput
+                            aria-label={label}
+                            label={label}
+                            onChange={change}
+                            value={value}
+                          />
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <Select
+                            aria-label={`${label} · ${props.labels.labelForm}`}
+                            block
+                            data={[
+                              { label: props.labels.plain, value: "plain" },
+                              { label: props.labels.quoted, value: "quoted" },
+                              {
+                                label: props.labels.markdown,
+                                value: "markdown",
+                              },
+                            ]}
+                            label={props.labels.labelForm}
+                            onChange={(next) =>
+                              changeForm(next as MermaidQuadrantTextForm)
+                            }
+                            value={form}
+                          />
+                        </div>
                       </Group>
                     ))}
-                    <Group grow wrap="nowrap">
+                    <Group gap="xs" wrap="nowrap">
                       {(
                         [
-                          [props.labels.xAxisStart, xAxisForm, setXAxisForm],
-                          [props.labels.yAxisStart, yAxisForm, setYAxisForm],
+                          [
+                            `${props.labels.x} · ${props.labels.labelForm}`,
+                            xAxisForm,
+                            setXAxisForm,
+                          ],
+                          [
+                            `${props.labels.y} · ${props.labels.labelForm}`,
+                            yAxisForm,
+                            setYAxisForm,
+                          ],
                         ] as const
                       ).map(([label, value, change]) => (
-                        <Select
-                          aria-label={label}
-                          data={[
-                            { label: "A", value: "single" },
-                            { label: "A -->", value: "left-open" },
-                            { label: "A --> B", value: "both" },
-                          ]}
-                          key={label}
-                          onChange={(next) =>
-                            change(next as MermaidQuadrantAxisForm)
-                          }
-                          value={value}
-                        />
+                        <div key={label} style={{ flex: 1, minWidth: 0 }}>
+                          <Select
+                            aria-label={label}
+                            block
+                            data={[
+                              { label: "A", value: "single" },
+                              { label: "A -->", value: "left-open" },
+                              { label: "A --> B", value: "both" },
+                            ]}
+                            label={label}
+                            onChange={(next) =>
+                              change(next as MermaidQuadrantAxisForm)
+                            }
+                            value={value}
+                          />
+                        </div>
                       ))}
                     </Group>
                     {quadrants.map((value, index) => (
-                      <Group grow key={index} wrap="nowrap">
-                        <MyoxusTextInput
-                          aria-label={`${props.labels.quadrantLabel} ${index + 1}`}
-                          onChange={(next) =>
-                            setQuadrants((current) => {
-                              const values = [...current] as typeof current;
-                              values[index] = next;
-                              return values;
-                            })
-                          }
-                          value={value}
-                        />
-                        <Select
-                          aria-label={`${props.labels.labelForm} ${index + 1}`}
-                          data={[
-                            { label: props.labels.plain, value: "plain" },
-                            { label: props.labels.quoted, value: "quoted" },
-                            { label: props.labels.markdown, value: "markdown" },
-                          ]}
-                          onChange={(next) =>
-                            setQuadrantForms((current) => {
-                              const values = [...current] as typeof current;
-                              values[index] = next as MermaidQuadrantTextForm;
-                              return values;
-                            })
-                          }
-                          value={quadrantForms[index]}
-                        />
+                      <Group
+                        align="flex-end"
+                        gap="xs"
+                        key={index}
+                        wrap="nowrap"
+                      >
+                        <div style={{ flex: 1.5, minWidth: 0 }}>
+                          <MyoxusTextInput
+                            aria-label={`${props.labels.quadrantLabel} ${index + 1}`}
+                            label={`${props.labels.quadrantLabel} ${index + 1}`}
+                            onChange={(next) =>
+                              setQuadrants((current) => {
+                                const values = [...current] as typeof current;
+                                values[index] = next;
+                                return values;
+                              })
+                            }
+                            value={value}
+                          />
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <Select
+                            aria-label={`${props.labels.labelForm} ${index + 1}`}
+                            block
+                            data={[
+                              { label: props.labels.plain, value: "plain" },
+                              { label: props.labels.quoted, value: "quoted" },
+                              {
+                                label: props.labels.markdown,
+                                value: "markdown",
+                              },
+                            ]}
+                            label={props.labels.labelForm}
+                            onChange={(next) =>
+                              setQuadrantForms((current) => {
+                                const values = [...current] as typeof current;
+                                values[index] = next as MermaidQuadrantTextForm;
+                                return values;
+                              })
+                            }
+                            value={quadrantForms[index]}
+                          />
+                        </div>
                       </Group>
                     ))}
                   </Stack>
@@ -589,13 +661,15 @@ export function MermaidQuadrantSettingsPopover({
                 <AccordionControl>{`${props.labels.position} · ${props.labels.internalBorder}`}</AccordionControl>
                 <AccordionPanel>
                   <Stack gap="xs">
-                    <Group grow wrap="nowrap">
+                    <Group gap="xs" grow wrap="nowrap">
                       <Select
                         aria-label={`${props.labels.x} · ${props.labels.position}`}
+                        block
                         data={[
                           { label: props.labels.top, value: "top" },
                           { label: props.labels.bottom, value: "bottom" },
                         ]}
+                        label={`${props.labels.x} · ${props.labels.position}`}
                         onChange={(xAxisPosition) =>
                           updateConfig({
                             ...config,
@@ -606,10 +680,12 @@ export function MermaidQuadrantSettingsPopover({
                       />
                       <Select
                         aria-label={`${props.labels.y} · ${props.labels.position}`}
+                        block
                         data={[
                           { label: props.labels.left, value: "left" },
                           { label: props.labels.right, value: "right" },
                         ]}
+                        label={`${props.labels.y} · ${props.labels.position}`}
                         onChange={(yAxisPosition) =>
                           updateConfig({
                             ...config,
@@ -707,53 +783,57 @@ export function MermaidQuadrantSettingsPopover({
                 </AccordionPanel>
               </AccordionItem>
             </Accordion>
-            {!configValid ? (
-              <MyoxusText role="alert">{props.labels.invalid}</MyoxusText>
-            ) : null}
-            <Group justify="flex-end" wrap="nowrap">
-              <Button
-                onClick={() => {
-                  const runtime = { ...DEFAULT_MERMAID_QUADRANT_CONFIG };
-                  updateConfig(runtime);
-                }}
-                variant="plain"
-              >
-                {props.labels.reset}
-              </Button>
-              <Button
-                onClick={() => {
-                  reset();
-                  setOpened(false);
-                }}
-                variant="plain"
-              >
-                {props.labels.cancel}
-              </Button>
-              <Button
-                disabled={!configValid}
-                onClick={() => {
-                  if (
-                    onApply({
-                      config,
-                      quadrantForms,
-                      quadrantLabels: quadrants,
-                      xAxis,
-                      xAxisForm,
-                      xAxisTextForms,
-                      yAxis,
-                      yAxisForm,
-                      yAxisTextForms,
-                    })
-                  ) {
-                    setOpened(false);
-                  }
-                }}
-              >
-                {props.labels.apply}
-              </Button>
-            </Group>
           </Stack>
         </Scrollable.Viewport>
+        <Divider />
+        <Stack gap="xs" pt="xs">
+          {!configValid ? (
+            <MyoxusText role="alert">{props.labels.invalid}</MyoxusText>
+          ) : null}
+          <Group gap="xs" justify="flex-end" wrap="nowrap">
+            <Button
+              onClick={() => {
+                const runtime = { ...DEFAULT_MERMAID_QUADRANT_CONFIG };
+                updateConfig(runtime);
+              }}
+              variant="plain"
+            >
+              {props.labels.reset}
+            </Button>
+            <Button
+              onClick={() => {
+                reset();
+                setOpened(false);
+              }}
+              variant="plain"
+            >
+              {props.labels.cancel}
+            </Button>
+            <Button
+              disabled={!configValid}
+              onClick={() => {
+                if (
+                  onApply({
+                    config,
+                    quadrantForms,
+                    quadrantLabels: quadrants,
+                    xAxis,
+                    xAxisForm,
+                    xAxisTextForms,
+                    yAxis,
+                    yAxisForm,
+                    yAxisTextForms,
+                  })
+                ) {
+                  setOpened(false);
+                }
+              }}
+              variant="primary"
+            >
+              {props.labels.apply}
+            </Button>
+          </Group>
+        </Stack>
       </PopoverContent>
     </Popover>
   );
@@ -778,17 +858,22 @@ export function MermaidQuadrantMorePopover({
   };
   return (
     <Popover
+      fitViewport
       opened={opened}
       onChange={(next) => (next ? setOpened(true) : close())}
       returnFocus
       trapFocus
+      zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>
         <IconButton
           aria-label={props.labels.more}
+          aria-pressed={opened}
           icon={<MoreHorizontalIcon />}
           onClick={() => (opened ? close() : setOpened(true))}
           tooltip={props.labels.more}
+          tooltipOptions={opened ? { opened: false } : undefined}
+          variant={opened ? "solid" : "plain"}
         />
       </PopoverTarget>
       <PopoverContent
@@ -799,12 +884,14 @@ export function MermaidQuadrantMorePopover({
         <Stack gap="xs">
           <MyoxusTextInput
             aria-label={props.labels.accessibilityTitle}
+            label={props.labels.accessibilityTitle}
             onChange={setTitle}
             value={title}
           />
           <Textarea
             aria-label={props.labels.accessibilityDescription}
             autosize
+            label={props.labels.accessibilityDescription}
             onChange={setDescription}
             value={description}
           />

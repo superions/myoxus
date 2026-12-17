@@ -30,20 +30,33 @@ export function TreemapLabelEditor({
   const [label, setLabel] = useState(node?.label ?? "");
   const invalid = !label.trim() || (label.includes('"') && label.includes("'"));
   return (
-    <Stack>
+    <Stack gap="xs">
       <MyoxusTextInput
         autoFocus
         disabled={props.readonly}
         error={invalid ? messages.pieInvalid() : undefined}
         label={messages.selectedNodeLabel()}
         onChange={setLabel}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onCancel();
+          } else if (
+            event.key === "Enter" &&
+            !invalid &&
+            label !== node?.label
+          ) {
+            event.preventDefault();
+            onApply({ type: "node.rename", id, label });
+          }
+        }}
         value={label}
       />
       <MyoxusText typographySlot="caption">
         {node?.labelQuote === "single" ? `'${label}'` : `"${label}"`}
       </MyoxusText>
       {invalid ? <Alert role="status">{messages.pieInvalid()}</Alert> : null}
-      <Group justify="flex-end">
+      <Group gap="xs" justify="flex-end">
         <Button variant="plain" onClick={onCancel}>
           {messages.cancel()}
         </Button>

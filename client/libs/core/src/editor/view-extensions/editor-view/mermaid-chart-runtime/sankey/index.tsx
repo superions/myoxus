@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { CommentIcon, TableIcon, SettingsIcon } from "@myoxus/icons";
+import { CommentIcon, PaletteIcon, TableIcon } from "@myoxus/icons";
 import {
   Alert,
   Button,
@@ -29,7 +29,12 @@ import {
   type MermaidFamilyReactRendererRegistration,
 } from "@virgultum/block-mermaid";
 import { useEffect, useState } from "react";
-import { ChartEditorSurface, stopEditorEvent } from "../common";
+import {
+  CHART_POPOVER_Z_INDEX,
+  ChartEditorSurface,
+  stopEditorEvent,
+  useChartNumberFormatters,
+} from "../common";
 import { SankeyChartSurface } from "./chart-surface";
 import { SankeyDataEditor } from "./data-editor";
 import { SankeyNodePopover } from "./node-popover";
@@ -52,6 +57,7 @@ export function MermaidSankeyRuntime({
 }: {
   readonly props: MermaidSankeyReactHostProps;
 }) {
+  const { formatNumber } = useChartNumberFormatters();
   const [selection, setSelection] = useState(props.selection);
   const [editing, setEditing] = useState<SankeySelection>(null);
   const [editEndpoints, setEditEndpoints] = useState(false);
@@ -204,93 +210,102 @@ export function MermaidSankeyRuntime({
     if (selection) requestDeleteFor(selection);
   };
   const toolbar = props.readonly ? null : (
-    <Group>
-      {props.model.links.length ? (
-        <SankeyConnectOverlay
-          props={props}
-          opened={popover === "add"}
-          onOpenedChange={(opened) => {
-            if (!opened) setModelPreview(undefined);
-            setPopover(opened ? "add" : undefined);
-          }}
-          onApply={apply}
-          onPreviewModel={setModelPreview}
-          onStartSelected={
-            selection?.kind === "node"
-              ? () => {
-                  setNewEndpoint("");
-                  setConnection({ kind: "add", sourceId: selection.id });
-                }
-              : undefined
-          }
-        />
-      ) : null}
+    <Group gap="xs" role="group" wrap="nowrap">
+      <SankeyConnectOverlay
+        props={props}
+        opened={popover === "add"}
+        onOpenedChange={(opened) => {
+          if (!opened) setModelPreview(undefined);
+          setPopover(opened ? "add" : undefined);
+        }}
+        onApply={apply}
+        onPreviewModel={setModelPreview}
+        onStartSelected={
+          selection?.kind === "node"
+            ? () => {
+                setNewEndpoint("");
+                setConnection({ kind: "add", sourceId: selection.id });
+              }
+            : undefined
+        }
+      />
       <IconButton
         icon={<TableIcon />}
         aria-label={messages.pieData()}
         tooltip={messages.pieData()}
         aria-pressed={dataOpen}
+        variant={dataOpen ? "solid" : "plain"}
         onClick={() => {
+          setPopover(undefined);
+          setAppearancePreview(undefined);
           setDataOpen(!dataOpen);
           props.onDataOpenChange(!dataOpen);
         }}
       />
-      {(["comments", "appearance"] as const).map((kind) => (
-        <Popover
-          key={kind}
-          opened={popover === kind}
-          onChange={(opened) => {
-            if (!opened && kind === "appearance")
-              setAppearancePreview(undefined);
-            setPopover(opened ? kind : undefined);
-          }}
-          fitViewport
-        >
-          <PopoverTarget>
-            <IconButton
-              icon={kind === "comments" ? <CommentIcon /> : <SettingsIcon />}
-              aria-label={
-                kind === "comments"
-                  ? messages.visualComments()
-                  : messages.visualAppearance()
-              }
-              tooltip={
-                kind === "comments"
-                  ? messages.visualComments()
-                  : messages.visualAppearance()
-              }
-              onClick={() => setPopover(popover === kind ? undefined : kind)}
-            />
-          </PopoverTarget>
-          <PopoverContent>
-            <Scrollable.Viewport autosize maxHeight="floating">
+      {(["comments", "appearance"] as const).map((kind) => {
+        const label =
+          kind === "comments"
+            ? messages.visualComments()
+            : messages.visualAppearance();
+        const active = popover === kind;
+        return (
+          <Popover
+            key={kind}
+            opened={active}
+            onChange={(opened) => {
+              if (!opened && kind === "appearance")
+                setAppearancePreview(undefined);
+              setPopover(opened ? kind : undefined);
+            }}
+            fitViewport
+            position="bottom-start"
+            width={kind === "appearance" ? 380 : 340}
+            zIndex={CHART_POPOVER_Z_INDEX}
+          >
+            <PopoverTarget>
+              <IconButton
+                icon={kind === "comments" ? <CommentIcon /> : <PaletteIcon />}
+                aria-label={label}
+                aria-pressed={active}
+                tooltip={label}
+                tooltipOptions={active ? { opened: false } : undefined}
+                variant={active ? "solid" : "plain"}
+                onClick={() => setPopover(active ? undefined : kind)}
+              />
+            </PopoverTarget>
+            <PopoverContent>
               {kind === "comments" ? (
-                <SankeyComments
-                  props={props}
-                  linkId={
-                    selection?.kind === "link"
-                      ? selection.id
-                      : selection?.kind === "comment"
-                        ? props.model.comments.find(
-                            (comment) => comment.id === selection.id,
-                          )?.linkId
-                        : undefined
-                  }
-                  onApply={apply}
-                  onSelect={select}
-                />
+                <Scrollable.Viewport autosize maxHeight="floating">
+                  <SankeyComments
+                    props={props}
+                    linkId={
+                      selection?.kind === "link"
+                        ? selection.id
+                        : selection?.kind === "comment"
+                          ? props.model.comments.find(
+                              (comment) => comment.id === selection.id,
+                            )?.linkId
+                          : undefined
+                    }
+                    onApply={apply}
+                    onSelect={select}
+                  />
+                </Scrollable.Viewport>
               ) : (
                 <SankeyAppearancePopover
                   props={props}
                   onApply={apply}
-                  onCancel={() => setPopover(undefined)}
+                  onCancel={() => {
+                    setAppearancePreview(undefined);
+                    setPopover(undefined);
+                  }}
                   onPreviewConfig={setAppearancePreview}
                 />
               )}
-            </Scrollable.Viewport>
-          </PopoverContent>
-        </Popover>
-      ))}
+            </PopoverContent>
+          </Popover>
+        );
+      })}
     </Group>
   );
   const impact =
@@ -342,237 +357,251 @@ export function MermaidSankeyRuntime({
             : undefined,
         }}
       >
-        {notice ? <Alert role="status">{notice}</Alert> : null}
-        <SankeyChartSurface
-          props={props}
-          model={modelPreview}
-          config={appearancePreview}
-          commentsVisible={popover === "comments"}
-          focusRequestKey={focusRequestKey}
-          selection={selection}
-          onSelect={select}
-          onEdit={(next) => {
-            setEditEndpoints(false);
-            setEditing(next);
-          }}
-          onRepair={(next) => {
-            setEditEndpoints(true);
-            setEditing(next);
-          }}
-          onOpenComment={(commentId) => {
-            select({ kind: "comment", id: commentId });
-            setPopover("comments");
-          }}
-          onOpenDiagramComment={(commentId) => {
-            select({ kind: "comment", id: commentId });
-            setPopover("comments");
-          }}
-          onOpenSource={props.onOpenSource}
-          onAdd={() => setPopover("add")}
-          connectionDraft={connectionDraft}
-          onConnectStart={(sourceId) => {
-            setNewEndpoint("");
-            setConnection({ kind: "add", sourceId });
-          }}
-          onReconnectStart={startReconnect}
-          onConnectionCommit={commitConnection}
-          onConnectionCancel={() => setConnection(undefined)}
-        />
-        {connection ? (
-          <Stack
-            onKeyDown={(event) => {
-              if (event.key === "Escape")
-                props.onConsumeEscape(event.nativeEvent);
-              event.stopPropagation();
-            }}
-          >
-            <Group>
-              <Select
-                searchable
-                label={messages.visualConnecting()}
-                placeholder={messages.visualConnectingHint()}
-                value={null}
-                data={validConnectionTargets(connection).flatMap((id) => {
-                  const label = nodeLabel(id);
-                  return label ? [{ value: id, label }] : [];
-                })}
-                onChange={commitConnection}
-              />
-              <Button variant="plain" onClick={() => setConnection(undefined)}>
-                {messages.cancel()}
-              </Button>
-            </Group>
-            <Group align="flex-end">
-              <MyoxusTextInput
-                label={
-                  connection.kind === "reconnect" &&
-                  connection.field === "source"
-                    ? messages.chartSource()
-                    : messages.chartTarget()
-                }
-                value={newEndpoint}
-                onChange={setNewEndpoint}
-              />
-              <Button
-                disabled={
-                  !newEndpoint.trim() ||
-                  !props.onPreviewCommand(
-                    commandForConnectionLabel(newEndpoint) ?? [],
-                  ).changed
-                }
-                onClick={() => commitConnectionLabel(newEndpoint)}
-              >
-                {messages.architectureApply()}
-              </Button>
-            </Group>
-          </Stack>
-        ) : null}
-        {dataOpen && !props.readonly ? (
-          <SankeyDataEditor
+        <Stack gap="md">
+          {notice ? (
+            <Alert color="myoxusWarning" role="status" variant="light">
+              {notice}
+            </Alert>
+          ) : null}
+          <SankeyChartSurface
             props={props}
-            onApply={apply}
-            onDelete={(id) => requestDeleteFor({ kind: "link", id })}
+            model={modelPreview}
+            config={appearancePreview}
+            commentsVisible={popover === "comments"}
+            focusRequestKey={focusRequestKey}
+            selection={selection}
+            onSelect={select}
             onEdit={(next) => {
-              select(next);
+              setEditEndpoints(false);
+              setEditing(next);
+            }}
+            onRepair={(next) => {
               setEditEndpoints(true);
               setEditing(next);
             }}
-          />
-        ) : null}
-        <Modal
-          open={Boolean(adding)}
-          onEscape={props.onConsumeEscape}
-          onOpenChange={(opened) => {
-            if (!opened) setAdding(undefined);
-          }}
-          title={messages.chartAddLink()}
-        >
-          {adding ? (
-            <SankeyLinkPopover
-              key={`${adding.source}:${adding.target}`}
-              props={props}
-              initial={{ ...adding, value: 1 }}
-              onApply={apply}
-              onCancel={() => {
-                setModelPreview(undefined);
-                setAdding(undefined);
-              }}
-              onPreviewModel={setModelPreview}
-            />
-          ) : null}
-        </Modal>
-        <Modal
-          open={Boolean(editing)}
-          onEscape={props.onConsumeEscape}
-          onOpenChange={(opened) => {
-            if (!opened) closeEditing();
-          }}
-          title={
-            editing?.kind === "node"
-              ? messages.selectedNodeLabel()
-              : messages.selectedSankeyValue()
-          }
-        >
-          {editing?.kind === "node" ? (
-            <SankeyNodePopover
-              key={`${source}:${editing.id}`}
-              props={props}
-              id={editing.id}
-              onApply={apply}
-              onCancel={() => {
-                setModelPreview(undefined);
-                closeEditing();
-              }}
-              onDelete={() => requestDeleteFor(editing)}
-              onPreviewModel={setModelPreview}
-            />
-          ) : editing?.kind === "link" ? (
-            <SankeyLinkPopover
-              key={`${source}:${editing.id}`}
-              props={props}
-              id={editing.id}
-              endpointsEditable={editEndpoints}
-              onApply={apply}
-              onCancel={() => {
-                setModelPreview(undefined);
-                closeEditing();
-              }}
-              onDelete={() => requestDeleteFor(editing)}
-              onPreviewModel={setModelPreview}
-            />
-          ) : null}
-        </Modal>
-        <Modal
-          open={Boolean(deleting)}
-          onEscape={props.onConsumeEscape}
-          onOpenChange={(opened) => {
-            if (!opened) setDeleting(null);
-          }}
-          title={messages.visualDelete()}
-        >
-          <Stack
-            onKeyDown={(event) => {
-              if (event.key === "Escape")
-                props.onConsumeEscape(event.nativeEvent);
-              event.stopPropagation();
+            onOpenComment={(commentId) => {
+              select({ kind: "comment", id: commentId });
+              setPopover("comments");
             }}
+            onOpenDiagramComment={(commentId) => {
+              select({ kind: "comment", id: commentId });
+              setPopover("comments");
+            }}
+            onOpenSource={props.onOpenSource}
+            onAdd={() => setPopover("add")}
+            connectionDraft={connectionDraft}
+            onConnectStart={(sourceId) => {
+              setNewEndpoint("");
+              setConnection({ kind: "add", sourceId });
+            }}
+            onReconnectStart={startReconnect}
+            onConnectionCommit={commitConnection}
+            onConnectionCancel={() => setConnection(undefined)}
+          />
+          {connection ? (
+            <Stack
+              gap="xs"
+              onKeyDown={(event) => {
+                if (event.key === "Escape")
+                  props.onConsumeEscape(event.nativeEvent);
+                event.stopPropagation();
+              }}
+            >
+              <Group align="flex-end" gap="xs">
+                <Select
+                  block
+                  searchable
+                  label={messages.visualConnecting()}
+                  placeholder={messages.visualConnectingHint()}
+                  value={null}
+                  data={validConnectionTargets(connection).flatMap((id) => {
+                    const label = nodeLabel(id);
+                    return label ? [{ value: id, label }] : [];
+                  })}
+                  onChange={commitConnection}
+                />
+                <Button
+                  variant="plain"
+                  onClick={() => setConnection(undefined)}
+                >
+                  {messages.cancel()}
+                </Button>
+              </Group>
+              <Group align="flex-end">
+                <MyoxusTextInput
+                  label={
+                    connection.kind === "reconnect" &&
+                    connection.field === "source"
+                      ? messages.chartSource()
+                      : messages.chartTarget()
+                  }
+                  value={newEndpoint}
+                  onChange={setNewEndpoint}
+                />
+                <Button
+                  disabled={
+                    !newEndpoint.trim() ||
+                    !props.onPreviewCommand(
+                      commandForConnectionLabel(newEndpoint) ?? [],
+                    ).changed
+                  }
+                  onClick={() => commitConnectionLabel(newEndpoint)}
+                >
+                  {messages.architectureApply()}
+                </Button>
+              </Group>
+            </Stack>
+          ) : null}
+          {dataOpen && !props.readonly ? (
+            <SankeyDataEditor
+              props={props}
+              onApply={apply}
+              onDelete={(id) => requestDeleteFor({ kind: "link", id })}
+              onEdit={(next) => {
+                select(next);
+                setEditEndpoints(true);
+                setEditing(next);
+              }}
+            />
+          ) : null}
+          <Modal
+            open={Boolean(adding)}
+            onEscape={props.onConsumeEscape}
+            onOpenChange={(opened) => {
+              if (!opened) setAdding(undefined);
+            }}
+            title={messages.chartAddLink()}
           >
-            <MyoxusText>{messages.selectionDeleteImpact()}</MyoxusText>
-            {deleting?.kind === "node" && impact ? (
-              <>
-                <MyoxusText>{deletingNode?.label}</MyoxusText>
-                <MyoxusText>
-                  {messages.sankeyDeleteImpact(
-                    impact.links.length,
-                    new Intl.NumberFormat().format(impact.sum),
-                    impact.invalidValues,
-                    impact.comments.length,
-                  )}
-                </MyoxusText>
-                {deletingNode &&
-                props.model.config.nodeColors[deletingNode.label] ? (
-                  <MyoxusText>
-                    {messages.sankeyNodeColor()}:{" "}
-                    {props.model.config.nodeColors[deletingNode.label]}
-                  </MyoxusText>
-                ) : null}
-              </>
+            {adding ? (
+              <SankeyLinkPopover
+                key={`${adding.source}:${adding.target}`}
+                props={props}
+                initial={{ ...adding, value: 1 }}
+                onApply={apply}
+                onCancel={() => {
+                  setModelPreview(undefined);
+                  setAdding(undefined);
+                }}
+                onPreviewModel={setModelPreview}
+              />
             ) : null}
-            {impact?.links.map((link) => (
-              <MyoxusText key={link.id}>
-                {
-                  props.model.nodes.find((node) => node.id === link.source)
-                    ?.label
-                }{" "}
-                →{" "}
-                {
-                  props.model.nodes.find((node) => node.id === link.target)
-                    ?.label
-                }
-                : {link.value}
-              </MyoxusText>
-            ))}
-            {props.model.comments
-              .filter((comment) =>
-                impact
-                  ? impact.comments.includes(comment)
-                  : comment.linkId === deleting?.id,
-              )
-              .map((comment) => (
-                <MyoxusText key={comment.id}>{comment.text}</MyoxusText>
+          </Modal>
+          <Modal
+            open={Boolean(editing)}
+            onEscape={props.onConsumeEscape}
+            onOpenChange={(opened) => {
+              if (!opened) closeEditing();
+            }}
+            title={
+              editing?.kind === "node"
+                ? messages.selectedNodeLabel()
+                : messages.selectedSankeyValue()
+            }
+          >
+            {editing?.kind === "node" ? (
+              <SankeyNodePopover
+                key={`${source}:${editing.id}`}
+                props={props}
+                id={editing.id}
+                onApply={apply}
+                onCancel={() => {
+                  setModelPreview(undefined);
+                  closeEditing();
+                }}
+                onDelete={() => requestDeleteFor(editing)}
+                onPreviewModel={setModelPreview}
+              />
+            ) : editing?.kind === "link" ? (
+              <SankeyLinkPopover
+                key={`${source}:${editing.id}`}
+                props={props}
+                id={editing.id}
+                endpointsEditable={editEndpoints}
+                onApply={apply}
+                onCancel={() => {
+                  setModelPreview(undefined);
+                  closeEditing();
+                }}
+                onDelete={() => requestDeleteFor(editing)}
+                onPreviewModel={setModelPreview}
+              />
+            ) : null}
+          </Modal>
+          <Modal
+            open={Boolean(deleting)}
+            onEscape={props.onConsumeEscape}
+            onOpenChange={(opened) => {
+              if (!opened) setDeleting(null);
+            }}
+            title={messages.visualDelete()}
+          >
+            <Stack
+              onKeyDown={(event) => {
+                if (event.key === "Escape")
+                  props.onConsumeEscape(event.nativeEvent);
+                event.stopPropagation();
+              }}
+            >
+              <MyoxusText>{messages.selectionDeleteImpact()}</MyoxusText>
+              {deleting?.kind === "node" && impact ? (
+                <>
+                  <MyoxusText>{deletingNode?.label}</MyoxusText>
+                  <MyoxusText>
+                    {messages.sankeyDeleteImpact(
+                      impact.links.length,
+                      formatNumber(impact.sum),
+                      impact.invalidValues,
+                      impact.comments.length,
+                    )}
+                  </MyoxusText>
+                  {deletingNode &&
+                  props.model.config.nodeColors[deletingNode.label] ? (
+                    <MyoxusText>
+                      {messages.sankeyNodeColor()}:{" "}
+                      {props.model.config.nodeColors[deletingNode.label]}
+                    </MyoxusText>
+                  ) : null}
+                </>
+              ) : null}
+              {impact?.links.map((link) => (
+                <MyoxusText key={link.id}>
+                  {
+                    props.model.nodes.find((node) => node.id === link.source)
+                      ?.label
+                  }{" "}
+                  →{" "}
+                  {
+                    props.model.nodes.find((node) => node.id === link.target)
+                      ?.label
+                  }
+                  : {link.value}
+                </MyoxusText>
               ))}
-            <Group justify="flex-end">
-              <Button variant="plain" onClick={() => setDeleting(null)}>
-                {messages.cancel()}
-              </Button>
-              <Button
-                onClick={() => deleting && apply(deleteCommand(deleting, true))}
-              >
-                {messages.visualDelete()}
-              </Button>
-            </Group>
-          </Stack>
-        </Modal>
+              {props.model.comments
+                .filter((comment) =>
+                  impact
+                    ? impact.comments.includes(comment)
+                    : comment.linkId === deleting?.id,
+                )
+                .map((comment) => (
+                  <MyoxusText key={comment.id}>{comment.text}</MyoxusText>
+                ))}
+              <Group gap="xs" justify="flex-end">
+                <Button variant="plain" onClick={() => setDeleting(null)}>
+                  {messages.cancel()}
+                </Button>
+                <Button
+                  color="myoxusError"
+                  onClick={() =>
+                    deleting && apply(deleteCommand(deleting, true))
+                  }
+                >
+                  {messages.visualDelete()}
+                </Button>
+              </Group>
+            </Stack>
+          </Modal>
+        </Stack>
       </ChartEditorSurface>
     </div>
   );

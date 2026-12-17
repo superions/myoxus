@@ -42,6 +42,7 @@ import {
   test,
   type SlashMenuContext,
 } from "./mermaid-test-support.js";
+import { MERMAID_EXAMPLE_TEMPLATE_PACK } from "../engine/product-types.js";
 import { resolveMermaidBlockInsertIdentity } from "../mermaid-insert-identity.js";
 import { createMermaidClipboardPayloadV2 } from "../clipboard.js";
 import * as Y from "yjs";
@@ -261,7 +262,7 @@ describe("Mermaid product integration contracts", () => {
       (spec): spec is typeof spec & { readonly blankSource: string } =>
         "blankSource" in spec && typeof spec.blankSource === "string",
     );
-    expect(blankSpecs.length).toBeGreaterThanOrEqual(19);
+    expect(blankSpecs.length).toBeGreaterThanOrEqual(25);
     for (const spec of blankSpecs) {
       const resolved = resolveMermaidFamilyRuntime(spec.blankSource);
       expect(resolved.kind, spec.diagramType).toBe("resolved");
@@ -285,6 +286,15 @@ describe("Mermaid product integration contracts", () => {
         expect(resolved.capabilities.kind, spec.diagramType).toBe("structured");
         expect(resolved.diagnostics, spec.diagramType).toHaveLength(0);
         expectPresent(resolved.structuredModel);
+      }
+    }
+    for (const template of MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
+      (entry) => entry.category === "data",
+    )) {
+      const resolved = resolveMermaidFamilyRuntime(template.source);
+      expect(resolved.kind, template.id).toBe("resolved");
+      if (resolved.kind === "resolved") {
+        expect(resolved.diagnostics, template.id).toHaveLength(0);
       }
     }
   });

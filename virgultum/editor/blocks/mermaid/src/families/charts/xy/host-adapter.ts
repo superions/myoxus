@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { MermaidXyCommand } from "../../../engine/charts/xy/commands/types.js";
-import { DEFAULT_MERMAID_XY_CONFIG } from "../../../engine/charts/xy/model.js";
 import type { MermaidXyModel } from "../../../engine/charts/xy/model.js";
 import { mermaidMessages } from "../../../i18n.js";
 import {
@@ -132,10 +131,8 @@ export function xyEditorCapabilities(
   return {
     kind: "structured",
     titlePresentation: {
-      fontSize:
-        model.config.titleFontSize ?? DEFAULT_MERMAID_XY_CONFIG.titleFontSize,
-      padding:
-        model.config.titlePadding ?? DEFAULT_MERMAID_XY_CONFIG.titlePadding,
+      fontSize: model.config.titleFontSize,
+      padding: model.config.titlePadding,
       visible: model.config.showTitle ?? true,
     },
     project: (context, displayOnly) => {

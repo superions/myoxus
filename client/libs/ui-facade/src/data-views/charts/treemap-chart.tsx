@@ -283,6 +283,11 @@ export function DataTreemapChart({
               node.type === "leaf" && !input.appearance?.fill
                 ? String(nodeIndex % 4)
                 : undefined;
+            const showValue =
+              geometry.showValues &&
+              (node.type === "section"
+                ? width > 54
+                : width > 42 && height > 36);
             return (
               <g
                 aria-label={`${node.label}, ${valueFormatter(node.type === "leaf" ? node.value : node.aggregate)}`}
@@ -319,6 +324,7 @@ export function DataTreemapChart({
                   }
                   data-leaf-tone={leafTone}
                   height={height}
+                  rx={node.type === "section" ? 4 : 3}
                   style={{
                     fill: input.appearance?.fill,
                     stroke: input.appearance?.stroke,
@@ -335,14 +341,22 @@ export function DataTreemapChart({
                   y={
                     node.type === "section"
                       ? DATA_TREEMAP_SECTION_HEADER / 2
-                      : height / 2
+                      : showValue
+                        ? height / 2 - 9
+                        : height / 2
                   }
                   textAnchor={node.type === "section" ? "start" : "middle"}
                   style={{ fill: input.appearance?.text }}
                 >
-                  {textForWidth(node.label, width - 16)}
+                  {textForWidth(
+                    node.label,
+                    Math.max(
+                      16,
+                      width - (node.type === "section" && showValue ? 72 : 16),
+                    ),
+                  )}
                 </text>
-                {geometry.showValues && width > 54 && height > 28 ? (
+                {showValue ? (
                   <text
                     className="myoxus-data-treemap-value"
                     onClick={(event) => {
@@ -364,13 +378,13 @@ export function DataTreemapChart({
                     }}
                     x={
                       node.type === "section"
-                        ? Math.max(8, width - 16)
+                        ? Math.max(8, width - 12)
                         : width / 2
                     }
                     y={
                       node.type === "section"
                         ? DATA_TREEMAP_SECTION_HEADER / 2
-                        : height / 2 + 20
+                        : height / 2 + 10
                     }
                     textAnchor={node.type === "section" ? "end" : "middle"}
                     style={{ fill: input.appearance?.text }}

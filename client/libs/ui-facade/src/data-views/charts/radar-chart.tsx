@@ -289,6 +289,7 @@ function SelectionTarget({
       shadow="md"
       trapFocus
       withinPortal
+      zIndex="var(--myoxus-z-index-popover)"
     >
       <MantinePopover.Target>{children}</MantinePopover.Target>
       <MantinePopover.Dropdown>
@@ -324,6 +325,7 @@ function AnnotationTarget({
       shadow="md"
       trapFocus
       withinPortal
+      zIndex="var(--myoxus-z-index-popover)"
     >
       <MantinePopover.Target>{children}</MantinePopover.Target>
       <MantinePopover.Dropdown>
@@ -1437,6 +1439,8 @@ export function DataRadarChart({
     >
       <Stack
         gap="sm"
+        pb="xs"
+        pt="sm"
         onClickCapture={(event) => {
           if (!suppressReorderClickRef.current) return;
           suppressReorderClickRef.current = false;

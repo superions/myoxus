@@ -25,7 +25,7 @@ export function TreemapDeleteDialog({
     impact.directChildren > 0 &&
     (impact.node.parentId !== null || impact.directChildren === 1);
   return (
-    <Stack>
+    <Stack gap="xs">
       <Alert role="status">
         {messages.treemapDeleteImpact({
           label: impact.node.label,
@@ -37,7 +37,7 @@ export function TreemapDeleteDialog({
           classes: impact.classes,
         })}
       </Alert>
-      <Group justify="flex-end">
+      <Group gap="xs" justify="flex-end">
         <Button variant="plain" onClick={onCancel}>
           {messages.cancel()}
         </Button>

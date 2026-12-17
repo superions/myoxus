@@ -17,7 +17,6 @@ import {
   PopoverTarget,
   Stack,
 } from "@myoxus/ui-facade";
-import { localizedChartNumber } from "@myoxus/ui-facade/charts";
 import {
   DEFAULT_MERMAID_XY_CONFIG,
   mermaidXyRendererToken,
@@ -34,7 +33,12 @@ import { useEffect, useRef, useState } from "react";
 import { MermaidRuntimePortal } from "../../mermaid-runtime-portal";
 import { ErrorBoundary, type FallbackProps } from "react-error-boundary";
 
-import { ChartEditorSurface, stopEditorEvent } from "../common";
+import {
+  CHART_POPOVER_Z_INDEX,
+  ChartEditorSurface,
+  stopEditorEvent,
+  useChartNumberFormatters,
+} from "../common";
 import { MermaidXyAppearancePopover } from "./appearance-popover";
 import { MermaidXyAxisPopover } from "./axis-popover";
 import { MermaidXyChartSurface } from "./chart-surface";
@@ -56,6 +60,7 @@ function MermaidXyRuntimeBody({
   readonly props: MermaidXyReactHostProps;
 }) {
   const getRememberedSelection = props.getRememberedSelection;
+  const { formatNumber } = useChartNumberFormatters();
   const model = props.model;
   const sourceChangedLabel = props.labels.sourceChanged;
   const initialSelection = useRef(getRememberedSelection(model));
@@ -358,7 +363,7 @@ function MermaidXyRuntimeBody({
       const point = plot.points[category.order];
       const label = plotLabel(plot);
       const value = point
-        ? `${localizedChartNumber(point.value)}${point.label ? ` · ${point.label}` : ""}`
+        ? `${formatNumber(point.value)}${point.label ? ` · ${point.label}` : ""}`
         : null;
       return {
         id: plot.id,
@@ -547,12 +552,15 @@ function MermaidXyRuntimeBody({
       wrap="nowrap"
     >
       <Popover
+        fitViewport
         onChange={(opened) => setActivePopover(opened ? "plot" : undefined)}
         opened={activePopover === "plot"}
+        zIndex={CHART_POPOVER_Z_INDEX}
       >
         <PopoverTarget>
           <IconButton
             aria-label={props.labels.addPlot}
+            aria-pressed={activePopover === "plot"}
             icon={<BarChart3Icon />}
             onClick={() =>
               setActivePopover((value) =>
@@ -560,6 +568,10 @@ function MermaidXyRuntimeBody({
               )
             }
             tooltip={props.labels.addPlot}
+            tooltipOptions={
+              activePopover === "plot" ? { opened: false } : undefined
+            }
+            variant={activePopover === "plot" ? "solid" : "plain"}
           />
         </PopoverTarget>
         <PopoverContent>
@@ -575,14 +587,17 @@ function MermaidXyRuntimeBody({
       </Popover>
       {props.model.xAxis.effectiveKind === "band" ? (
         <Popover
+          fitViewport
           onChange={(opened) =>
             setActivePopover(opened ? "category" : undefined)
           }
           opened={activePopover === "category"}
+          zIndex={CHART_POPOVER_Z_INDEX}
         >
           <PopoverTarget>
             <IconButton
               aria-label={props.labels.addCategory}
+              aria-pressed={activePopover === "category"}
               icon={<CategoryPanelIcon />}
               onClick={() =>
                 setActivePopover((value) =>
@@ -590,6 +605,10 @@ function MermaidXyRuntimeBody({
                 )
               }
               tooltip={props.labels.addCategory}
+              tooltipOptions={
+                activePopover === "category" ? { opened: false } : undefined
+              }
+              variant={activePopover === "category" ? "solid" : "plain"}
             />
           </PopoverTarget>
           <PopoverContent>
@@ -608,7 +627,12 @@ function MermaidXyRuntimeBody({
         aria-label={props.labels.data}
         aria-pressed={dataOpen}
         icon={<TableIcon />}
-        onClick={() => setDataOpen((value) => !value)}
+        onClick={() => {
+          setActivePopover(undefined);
+          setPreview(undefined);
+          setAppearancePreview(undefined);
+          setDataOpen((value) => !value);
+        }}
         tooltip={props.labels.data}
         variant={dataOpen ? "solid" : "plain"}
       />
@@ -675,8 +699,18 @@ function MermaidXyRuntimeBody({
           props.onTitlePresentationPreview(
             config
               ? {
-                  fontSize: config.titleFontSize,
-                  padding: config.titlePadding,
+                  fontSize:
+                    props.model.config.titleFontSize === undefined &&
+                    config.titleFontSize ===
+                      DEFAULT_MERMAID_XY_CONFIG.titleFontSize
+                      ? undefined
+                      : config.titleFontSize,
+                  padding:
+                    props.model.config.titlePadding === undefined &&
+                    config.titlePadding ===
+                      DEFAULT_MERMAID_XY_CONFIG.titlePadding
+                      ? undefined
+                      : config.titlePadding,
                   visible: config.showTitle ?? true,
                 }
               : null,
@@ -814,11 +848,11 @@ function MermaidXyRuntimeBody({
                       </MyoxusText>
                     ))}
                   </Stack>
-                  <Group>
+                  <Group gap="xs">
                     <Button onClick={cancelDelete} variant="plain">
                       {props.labels.cancel}
                     </Button>
-                    <Button onClick={confirmDelete}>
+                    <Button color="myoxusError" onClick={confirmDelete}>
                       {props.labels.delete}
                     </Button>
                   </Group>

@@ -362,21 +362,35 @@ export const PRODUCTION_DIAGRAM_STUDIO_IDS: ReadonlySet<DiagramCatalogId> =
     "bpmn",
     "flowchart",
     "sequence",
+    "state",
+    "journey",
     "architecture",
     "c4",
-    "er",
-    "mindmap",
-    "state",
     "class",
+    "er",
     "requirement",
     "git-graph",
+    "packet",
+    "gantt",
+    "timeline",
+    "kanban",
+    "mindmap",
     "block",
+    "pie",
+    "quadrant",
+    "radar",
+    "sankey",
+    "xy-chart",
+    "treemap",
   ]);
 
 /**
  * Product-facing maturity stays conservative: only verified production diagram
- * editors (BPMN 2.0 and the eleven two-row Mermaid Diagram Studios) graduate to
- * `"stable"`; other catalog types remain `"alpha"` until explicitly promoted.
+ * editors (BPMN 2.0, the eleven two-row GFX Mermaid Diagram Studios, the five
+ * dedicated-runtime structured Mermaid studios: Gantt, Timeline, Kanban, User
+ * Journey and Packet, and the six interactive chart studios: Pie, Quadrant,
+ * Radar, Sankey, XY Chart and Treemap — 23 total) graduate to `"stable"`; only
+ * the seven `Source only` dialects remain `"alpha"` until explicitly promoted.
  */
 export function getDiagramCatalogMaturity(
   id: DiagramCatalogId,

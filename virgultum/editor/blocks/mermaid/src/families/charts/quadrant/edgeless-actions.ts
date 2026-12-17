@@ -9,26 +9,36 @@ export const mermaidQuadrantEmbeddedActions: ReadonlyArray<MermaidFamilyToolbarA
     {
       commandId: "quadrant.point.add",
       id: "quadrant.add",
-      label: mermaidMessages.chartAddPoint(),
+      get label() {
+        return mermaidMessages.chartAddPoint();
+      },
     },
     {
       commandId: "quadrant.data.toggle",
       id: "quadrant.data",
-      label: mermaidMessages.pieData(),
+      get label() {
+        return mermaidMessages.pieData();
+      },
     },
     {
       commandId: "quadrant.comments.open",
       id: "quadrant.comments",
-      label: mermaidMessages.visualComments(),
+      get label() {
+        return mermaidMessages.visualComments();
+      },
     },
     {
       commandId: "quadrant.appearance.open",
       id: "quadrant.appearance",
-      label: mermaidMessages.visualAppearance(),
+      get label() {
+        return mermaidMessages.visualAppearance();
+      },
     },
     {
       commandId: "quadrant.more.open",
       id: "quadrant.more",
-      label: mermaidMessages.visualMoreActions(),
+      get label() {
+        return mermaidMessages.visualMoreActions();
+      },
     },
   ];

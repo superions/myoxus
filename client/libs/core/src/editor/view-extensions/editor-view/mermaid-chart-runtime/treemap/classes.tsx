@@ -357,6 +357,7 @@ function ClassDefinitionEditor({
                     {messages.treemapRemoveAssignments()}
                   </Button>
                   <Select
+                    block
                     label={messages.treemapReassignTo()}
                     data={replacementNames.map((name) => ({
                       label: name,
@@ -465,6 +466,7 @@ export function TreemapClasses({
       {node ? (
         <Group align="flex-end" wrap="nowrap">
           <Select
+            block
             clearable
             disabled={props.readonly}
             label={messages.treemapClass()}

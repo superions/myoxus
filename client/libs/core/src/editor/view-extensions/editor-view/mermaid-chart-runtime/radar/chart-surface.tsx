@@ -14,11 +14,7 @@ import {
   MyoxusTextInput,
   Stack,
 } from "@myoxus/ui-facade";
-import {
-  DataRadarChart,
-  localizedChartNumber,
-  localizedChartPreciseNumber,
-} from "@myoxus/ui-facade/charts";
+import { DataRadarChart } from "@myoxus/ui-facade/charts";
 import type {
   DataRadarAnnotationEditor,
   DataRadarSelection,
@@ -33,7 +29,7 @@ import type {
 import { DEFAULT_MERMAID_RADAR_CONFIG } from "@virgultum/block-mermaid";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { CHART_COLORS } from "../common";
+import { CHART_COLORS, useChartNumberFormatters } from "../common";
 import { MermaidRadarCommentsEditor } from "./comments";
 import { uniqueRadarDiagnostics } from "./diagnostics";
 import { MermaidRadarVertexPopover } from "./vertex-popover";
@@ -332,6 +328,7 @@ export function MermaidRadarChartSurface({
   readonly selection?: MermaidRadarCommandSelection;
   readonly showCommentMarkers: boolean;
 }) {
+  const { formatNumber, formatPreciseNumber } = useChartNumberFormatters();
   const [editing, setEditing] = useState<DataRadarSelection>(null);
   const [localFocusRequest, setLocalFocusRequest] = useState<{
     readonly key: number;
@@ -613,14 +610,14 @@ export function MermaidRadarChartSurface({
       selectionEditor={props.readonly ? undefined : selectionEditor}
       showLegend={model.options.effective.showLegend}
       ticks={model.options.effective.ticks}
-      valueFormatter={localizedChartPreciseNumber}
+      valueFormatter={formatPreciseNumber}
       valueStepLabel={
         props.readonly
           ? undefined
           : (step, largeStep) =>
               props.labels.valueStep(
-                localizedChartNumber(step),
-                localizedChartNumber(largeStep),
+                formatNumber(step),
+                formatNumber(largeStep),
               )
       }
       vertexStateLabel={(state) =>
@@ -649,6 +646,7 @@ export function MermaidRadarEmptyActions({
     <Button
       onClick={props.model.axes.length === 0 ? onAddAxis : onAddCurve}
       prefix={<PlusIcon />}
+      variant="primary"
     >
       {props.model.axes.length === 0
         ? props.labels.addAxis

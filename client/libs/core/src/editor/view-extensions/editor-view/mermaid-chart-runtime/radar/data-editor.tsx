@@ -114,6 +114,7 @@ export function MermaidRadarAxisDraft({
             if (!valid) return;
             onApply(command.name, command.label, command.values);
           }}
+          variant="primary"
         >
           {props.labels.apply}
         </Button>
@@ -214,6 +215,7 @@ export function MermaidRadarCurveDraft({
             if (!valid) return;
             onApply(command.name, command.label, command.form, command.values);
           }}
+          variant="primary"
         >
           {props.labels.apply}
         </Button>
@@ -311,7 +313,7 @@ export function MermaidRadarDataEditor({
     props.model.diagnostics,
   ).flatMap((diagnostic) => (diagnostic.message ? [diagnostic.message] : []));
   return (
-    <Stack gap="xs">
+    <Stack gap="xs" pb="sm" px="sm">
       {diagnosticMessages.length > 0 ? (
         <Alert color="myoxusWarning" variant="light">
           {diagnosticMessages.join(" · ")}
@@ -385,6 +387,7 @@ export function MermaidRadarDataEditor({
                           curve.sourceForm !== "detailed" ? null : (
                             <MyoxusSelect
                               aria-label={props.labels.axis}
+                              block
                               data={props.model.axes.map((axis) => ({
                                 label: radarMatrixObjectLabel(
                                   axis.label,

@@ -35,6 +35,7 @@ function resolveQuadrantRuntime(
     kind: "resolved",
     runtime: context.runtime,
     source: context.source,
+    structuredModel: parsed.model,
   };
 }
 

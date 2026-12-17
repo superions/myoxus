@@ -32,9 +32,10 @@ export function TreemapMoveOverlay({
       !descendants.has(candidate.id),
   );
   return (
-    <Stack>
+    <Stack gap="xs">
       <Select
         autoFocus
+        block
         searchable
         label={messages.treemapParent()}
         data={choices.map((candidate) => ({
@@ -44,7 +45,7 @@ export function TreemapMoveOverlay({
         value={parentId}
         onChange={setParentId}
       />
-      <Group justify="flex-end">
+      <Group gap="xs" justify="flex-end">
         <Button variant="plain" onClick={onCancel}>
           {messages.cancel()}
         </Button>

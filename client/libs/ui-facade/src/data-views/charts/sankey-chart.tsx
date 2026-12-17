@@ -166,11 +166,16 @@ export function DataSankeyChart({
   const { ref: surfaceRef, width: surfaceWidth } =
     useResponsiveElementSize<HTMLDivElement>();
   const gradientPrefix = useId().replaceAll(":", "");
-  // Keep the SVG coordinate space at display scale on narrow owners. Scaling
-  // a fixed 600px viewBox would also shrink labels and keyboard handles.
+  // Keep the SVG coordinate space at display scale across widths so labels
+  // stay crisp and `useMaxWidth` fills the available container cleanly.
   const layoutWidth =
     surfaceWidth > 0
-      ? Math.max(1, Math.min(geometry.width, Math.floor(surfaceWidth)))
+      ? Math.max(
+          1,
+          geometry.useMaxWidth
+            ? Math.floor(surfaceWidth)
+            : Math.min(geometry.width, Math.floor(surfaceWidth)),
+        )
       : geometry.width;
   const layout = useMemo(
     () =>
@@ -568,9 +573,12 @@ export function DataSankeyChart({
                     data-zero={node.value === 0 || undefined}
                     x={node.x0}
                     y={node.y0}
+                    rx={2}
                     width={Math.max(1, node.x1 - node.x0)}
                     height={Math.max(2, node.y1 - node.y0)}
-                    fill={nodeColor.get(node.id)}
+                    fill={
+                      nodeColor.get(node.id) ?? "var(--myoxus-accent-primary)"
+                    }
                   />
                   <text
                     className="myoxus-data-sankey-label"
@@ -582,9 +590,14 @@ export function DataSankeyChart({
                     textAnchor={labelOnLeft ? "end" : "start"}
                     dominantBaseline="middle"
                   >
-                    <tspan>{node.label}</tspan>
+                    <tspan
+                      dy={geometry.showValues ? "-0.55em" : undefined}
+                      fontWeight={500}
+                    >
+                      {node.label}
+                    </tspan>
                     {geometry.showValues ? (
-                      <tspan x={labelX} dy="1.2em">
+                      <tspan dy="1.25em" fillOpacity={0.8} x={labelX}>
                         {valuePrefix}
                         {valueFormatter(node.value)}
                         {valueSuffix}

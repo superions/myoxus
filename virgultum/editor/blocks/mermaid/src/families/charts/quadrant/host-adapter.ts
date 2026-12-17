@@ -52,7 +52,7 @@ export function quadrantEditorCapabilities(
             delete: mermaidMessages.visualDelete(),
             deleteComment: mermaidMessages.visualDeleteComment(),
             down: mermaidMessages.visualMoveDown(),
-            empty: mermaidMessages.previewEmpty(),
+            empty: mermaidMessages.quadrantEmpty(),
             exportMmd: mermaidMessages.mmdExport(),
             invalid: mermaidMessages.pieInvalid(),
             label: mermaidMessages.quadrantPointLabel(),
