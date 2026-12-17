@@ -125,6 +125,7 @@ export function treemapEditorCapabilities(
           onDataOpenChange: (opened) =>
             context.setTransientState("treemap.data-open", opened),
           onConsumeEscape: consumeMyoxusEditorEscape,
+          onExportMmd: () => context.exportMmd?.(),
           onOpenSource: context.openSource,
         });
       return structuredEditorProjection(

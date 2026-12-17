@@ -47,7 +47,7 @@ export function TreemapAccessibility({
         : { type: "metadata.remove", field: "accDescr" },
     );
   return (
-    <Stack>
+    <Stack gap="xs">
       <MyoxusTextInput
         disabled={props.readonly}
         label={messages.visualAccessibilityTitle()}
@@ -60,7 +60,7 @@ export function TreemapAccessibility({
         value={description}
         onChange={setDescription}
       />
-      <Group justify="flex-end">
+      <Group gap="xs" justify="flex-end" wrap="nowrap">
         <Button
           variant="plain"
           onClick={() => {
@@ -95,7 +95,11 @@ export function TreemapAccessibility({
         >
           {messages.structuredRemoveEntry()}
         </Button>
-        <Button disabled={!commands.length} onClick={() => onApply(commands)}>
+        <Button
+          disabled={!commands.length}
+          onClick={() => onApply(commands)}
+          variant="primary"
+        >
           {messages.architectureApply()}
         </Button>
       </Group>

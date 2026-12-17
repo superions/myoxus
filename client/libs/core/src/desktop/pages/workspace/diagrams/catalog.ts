@@ -44,6 +44,9 @@ function mermaidSource(templateId: string) {
   return getMermaidInitialSourceByTemplateId(templateId);
 }
 
+const SWIMLANES_STARTER_SOURCE =
+  "swimlane-beta LR\n  subgraph Requester\n    submit[Submit request]\n    receive[Receive result]\n  end\n  subgraph Review\n    check[Review request]\n    decide{Approved?}\n  end\n  submit --> check --> decide\n  decide -->|Yes| receive\n  decide -->|No| submit";
+
 /**
  * User-facing diagram vocabulary. Engine variants such as ELK, v2 and beta
  * syntax stay implementation details; each semantic diagram appears once.
@@ -75,7 +78,7 @@ const DIAGRAM_CATALOG_ENTRIES = [
     format: "mermaid",
     category: "processes",
     preview: "swimlanes",
-    source: "swimlane-beta LR\n",
+    source: SWIMLANES_STARTER_SOURCE,
     descriptionKey: "com.myoxus.diagrams.catalog.type.swimlanes.description",
   },
   {
@@ -115,7 +118,8 @@ const DIAGRAM_CATALOG_ENTRIES = [
     format: "mermaid",
     category: "processes",
     preview: "event-modeling",
-    source: "eventmodeling\n",
+    source:
+      "eventmodeling\n  tf 01 ui RequestForm\n  tf 02 cmd SubmitRequest\n  tf 03 evt RequestSubmitted\n  tf 04 rmo RequestStatus",
     descriptionKey:
       "com.myoxus.diagrams.catalog.type.event-modeling.description",
   },
@@ -346,7 +350,7 @@ const DIAGRAM_CATALOG_ENTRIES = [
     category: "data",
     preview: "venn",
     source:
-      'venn-beta\n  title "Team overlap"\n  set Product\n  set Engineering\n  union Product,Engineering["Shared work"]',
+      'venn-beta\n  title Team overlap\n  set Product\n  set Engineering\n  union Product,Engineering["Shared work"]',
     descriptionKey: "com.myoxus.diagrams.catalog.type.venn.description",
   },
 ] as const satisfies ReadonlyArray<
@@ -473,8 +477,7 @@ export const MERMAID_CATALOG_TEMPLATE_PACK: ReadonlyArray<MermaidCatalogTemplate
       catalogId: "swimlanes",
       id: "swimlanes-example",
       label: "Swimlanes review",
-      source:
-        "swimlane-beta LR\n  subgraph Requester\n    submit[Submit request]\n    receive[Receive result]\n  end\n  subgraph Review\n    check[Review request]\n    decide{Approved?}\n  end\n  submit --> check --> decide\n  decide -->|Yes| receive\n  decide -->|No| submit",
+      source: SWIMLANES_STARTER_SOURCE,
     },
   ];
 

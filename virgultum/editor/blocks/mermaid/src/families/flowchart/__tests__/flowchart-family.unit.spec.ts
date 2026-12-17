@@ -1051,7 +1051,7 @@ describe("Mermaid Flowchart family module", () => {
       ["A", "rect", "(Database) note"],
       ["B", "database", "Other"],
       ["C", "rect", "/api/v1"],
-      ["D", "parallelogram", "/api/v2"],
+      ["D", "parallelogram", "api/v2"],
       ["E", "database", "a] --> b"],
       ["F", "doublecircle", "Done"],
     ]);

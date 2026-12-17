@@ -249,6 +249,7 @@ export function xyEditorCapabilities(
             deleteLinearPointImpact: mermaidMessages.xyDeleteLinearPointImpact,
             down: mermaidMessages.visualMoveDown(),
             empty: mermaidMessages.xyEmpty(),
+            exportMmd: mermaidMessages.mmdExport(),
             explicitRange: mermaidMessages.xyExplicitRange(),
             horizontal: mermaidMessages.xyHorizontal(),
             invalid: mermaidMessages.xyCommandInvalid(),
@@ -346,6 +347,7 @@ export function xyEditorCapabilities(
           },
           onPreviewCommand: applyCommands,
           rememberSelection,
+          onExportMmd: () => context.exportMmd?.(),
           onOpenSource: context.openSource,
           onDataOpenChange: (opened) =>
             context.setTransientState("xy.data-open", opened),

@@ -2,6 +2,7 @@
 
 import {
   CommentIcon,
+  DownloadIcon,
   MoreHorizontalIcon,
   PaletteIcon,
   PlusIcon,
@@ -11,6 +12,7 @@ import {
 import {
   Alert,
   Button,
+  Divider,
   Group,
   IconButton,
   Modal,
@@ -534,6 +536,8 @@ export function MermaidTreemapRuntime({
             opened={popover === "more"}
             onChange={(opened) => setPopover(opened ? "more" : undefined)}
             fitViewport
+            position="bottom-start"
+            width={360}
             zIndex={CHART_POPOVER_Z_INDEX}
           >
             <PopoverTarget>
@@ -554,6 +558,8 @@ export function MermaidTreemapRuntime({
                 {selectedNode ? (
                   <>
                     <Button
+                      block
+                      justifyContent="flex-start"
                       variant="plain"
                       onClick={() => {
                         setEditing(undefined);
@@ -564,6 +570,8 @@ export function MermaidTreemapRuntime({
                       {messages.treemapMove()}
                     </Button>
                     <Button
+                      block
+                      justifyContent="flex-start"
                       variant="plain"
                       onClick={() => {
                         setEditing(undefined);
@@ -575,6 +583,7 @@ export function MermaidTreemapRuntime({
                         ? messages.treemapConvertLeaf()
                         : messages.treemapConvertSection()}
                     </Button>
+                    <Divider />
                   </>
                 ) : null}
                 <TreemapAccessibility
@@ -582,6 +591,19 @@ export function MermaidTreemapRuntime({
                   onCancel={() => setPopover(undefined)}
                   props={props}
                 />
+                <Divider />
+                <Button
+                  block
+                  justifyContent="flex-start"
+                  prefix={<DownloadIcon />}
+                  variant="plain"
+                  onClick={() => {
+                    props.onExportMmd();
+                    setPopover(undefined);
+                  }}
+                >
+                  {messages.mmdExport()}
+                </Button>
               </Stack>
             </PopoverContent>
           </Popover>

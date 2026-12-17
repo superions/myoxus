@@ -348,6 +348,7 @@ export function radarEditorCapabilities(
               mermaidMessages.radarDiagnosticDuplicateReference(),
             emptyAxes: mermaidMessages.radarEmptyAxes(),
             emptyCurves: mermaidMessages.radarEmptyCurves(),
+            exportMmd: mermaidMessages.mmdExport(),
             effectiveValue: mermaidMessages.effectiveValue,
             graticule: mermaidMessages.radarGraticule(),
             invalid: mermaidMessages.radarCommandInvalid(),
@@ -396,6 +397,7 @@ export function radarEditorCapabilities(
           onDataOpenChange: (opened) =>
             context.setTransientState("radar.data-open", opened),
           onConsumeEscape: consumeMyoxusEditorEscape,
+          onExportMmd: () => context.exportMmd?.(),
           onFocusRequestConsumed: () =>
             context.setSessionState("radar.focus-request", undefined),
           onOpenSource: context.openSource,

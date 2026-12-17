@@ -126,11 +126,9 @@ describe("diagram catalog contracts", () => {
   test("starts production visual Mermaid diagrams blank and keeps rich examples in the optional template pack", () => {
     const blankMermaidIds = [
       "flowchart",
-      "swimlanes",
       "sequence",
       "state",
       "journey",
-      "event-modeling",
       "architecture",
       "c4",
       "class",
@@ -166,6 +164,19 @@ describe("diagram catalog contracts", () => {
       expect(entry.source).not.toContain("Q1");
       expect(entry.source).not.toContain("Security");
     }
+    const sourceOnlyEntries = DIAGRAM_CATALOG.filter(
+      (entry) => entry.format === "mermaid" && entry.sourceOnly,
+    );
+    expect(sourceOnlyEntries).toHaveLength(7);
+    for (const entry of sourceOnlyEntries) {
+      if (entry.format !== "mermaid") continue;
+      // Source-only dialects have no visual editor, so every one ships with a
+      // concise working multi-line example instead of an empty header line.
+      expect(entry.source.trim().split("\n").length).toBeGreaterThanOrEqual(4);
+    }
+    expect(
+      sourceOnlyEntries.find((entry) => entry.id === "venn")?.source,
+    ).not.toContain('title "');
     expect(
       MERMAID_CATALOG_TEMPLATE_PACK.some(
         (entry) =>

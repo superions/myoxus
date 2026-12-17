@@ -52,6 +52,7 @@ export type MermaidXyReactHostProps = {
     ) => string;
     down: string;
     empty: string;
+    exportMmd: string;
     explicitRange: string;
     horizontal: string;
     invalid: string;
@@ -130,6 +131,7 @@ export type MermaidXyReactHostProps = {
   };
   getRememberedSelection: (model: MermaidXyModel) => string | undefined;
   rememberSelection: (model: MermaidXyModel, selection?: string) => void;
+  onExportMmd: () => void;
   onOpenSource: () => void;
   onDataOpenChange: (opened: boolean) => void;
   onSelectionActionChange: (action: MermaidSelectionActionModel | null) => void;

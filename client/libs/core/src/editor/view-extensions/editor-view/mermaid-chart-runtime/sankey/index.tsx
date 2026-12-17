@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { CommentIcon, PaletteIcon, TableIcon } from "@myoxus/icons";
+import {
+  CommentIcon,
+  DownloadIcon,
+  MoreHorizontalIcon,
+  PaletteIcon,
+  TableIcon,
+} from "@myoxus/icons";
 import {
   Alert,
   Button,
@@ -70,7 +76,9 @@ export function MermaidSankeyRuntime({
     readonly target: string;
   }>();
   const [dataOpen, setDataOpen] = useState(props.initialDataOpen);
-  const [popover, setPopover] = useState<"add" | "comments" | "appearance">();
+  const [popover, setPopover] = useState<
+    "add" | "comments" | "appearance" | "more"
+  >();
   const [notice, setNotice] = useState<string>();
   const [newEndpoint, setNewEndpoint] = useState("");
   const [focusRequestKey, setFocusRequestKey] = useState(0);
@@ -306,6 +314,39 @@ export function MermaidSankeyRuntime({
           </Popover>
         );
       })}
+      <Popover
+        opened={popover === "more"}
+        onChange={(opened) => setPopover(opened ? "more" : undefined)}
+        fitViewport
+        position="bottom-start"
+        zIndex={CHART_POPOVER_Z_INDEX}
+      >
+        <PopoverTarget>
+          <IconButton
+            icon={<MoreHorizontalIcon />}
+            aria-label={messages.visualMoreActions()}
+            aria-pressed={popover === "more"}
+            tooltip={messages.visualMoreActions()}
+            tooltipOptions={popover === "more" ? { opened: false } : undefined}
+            variant={popover === "more" ? "solid" : "plain"}
+            onClick={() => setPopover(popover === "more" ? undefined : "more")}
+          />
+        </PopoverTarget>
+        <PopoverContent>
+          <Button
+            block
+            justifyContent="flex-start"
+            prefix={<DownloadIcon />}
+            variant="plain"
+            onClick={() => {
+              props.onExportMmd();
+              setPopover(undefined);
+            }}
+          >
+            {messages.mmdExport()}
+          </Button>
+        </PopoverContent>
+      </Popover>
     </Group>
   );
   const impact =

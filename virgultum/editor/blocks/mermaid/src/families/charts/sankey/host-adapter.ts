@@ -120,6 +120,7 @@ export function sankeyEditorCapabilities(
           onDataOpenChange: (opened) =>
             context.setTransientState("sankey.data-open", opened),
           onConsumeEscape: consumeMyoxusEditorEscape,
+          onExportMmd: () => context.exportMmd?.(),
           onOpenSource: context.openSource,
         });
       return structuredEditorProjection(

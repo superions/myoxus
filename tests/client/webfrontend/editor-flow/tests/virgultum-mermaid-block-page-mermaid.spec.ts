@@ -2121,6 +2121,10 @@ test.describe("Virgultum Mermaid block", () => {
         mermaidBlock.locator('svg path[aria-label="Done: 6"]'),
       ).toHaveCount(0);
       await page.reload();
+      await expect(
+        page.getByText("Loading document content, please wait a moment."),
+      ).toHaveCount(0, { timeout: 30_000 });
+      await expect(mermaidBlock).toBeVisible({ timeout: 30_000 });
       await expect(text).toHaveText("History state A");
       await expect(
         mermaidBlock.locator('svg path[aria-label="Done: 5"]'),
@@ -2700,6 +2704,7 @@ test.describe("Virgultum Mermaid block", () => {
         .toContain(
           '  "Sales"\n\n    %% Account plan\n    "Growth plan": 36:::warm\n    "Enterprise": 40:::warm',
         );
+      await waitForWorkspaceDocSync(page, docId);
       await page.reload();
       await expect(
         page.getByText("Loading document content, please wait a moment."),
@@ -2843,6 +2848,161 @@ test.describe("Virgultum Mermaid block", () => {
       ).toHaveCount(0);
       await expect(
         mermaidBlock.getByRole("button", { name: "Data" }),
+      ).toHaveCount(0);
+      expect(runtimeErrors).toEqual([]);
+    } finally {
+      if (docId) {
+        await cleanupDoc(workspaceId, cookies, docId, request);
+      }
+      await signOutViaApi(request, API, cookies);
+    }
+  });
+
+  test("Mermaid Sankey keeps link edits, exact source, history, data, export, View, and reload in one Page journey", async ({
+    context,
+    page,
+    request,
+  }) => {
+    const runtimeErrors: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() !== "error") return;
+      const text = message.text();
+      if (FATAL_ERROR_PATTERNS.some((pattern) => pattern.test(text))) {
+        runtimeErrors.push(`console: ${text}`);
+      }
+    });
+    page.on("pageerror", (error) => {
+      runtimeErrors.push(`pageerror: ${error.message}`);
+    });
+
+    const cookies = await signInViaApi(
+      request,
+      API,
+      DEFAULT_SMOKE_USER_EMAIL,
+      DEFAULT_SMOKE_USER_PASSWORD,
+    );
+    await injectCookies(context, cookies);
+    await suppressOpenInApp(context);
+    const workspaceId = await getSmokeWorkspaceId(request, GQL, cookies);
+
+    let docId: string | undefined;
+    try {
+      docId = await createDisposableDoc(page, workspaceId);
+      await typeSlashCommand(page, "/mermaid");
+      await page.getByTestId("slash-menu-item-mermaid-sankey-basic").click();
+
+      const mermaidBlock = page.locator("myoxus-mermaid").first();
+      const mode = mermaidBlock.getByRole("radiogroup", {
+        name: "Mermaid diagram controls",
+      });
+      const sourceEditor = mermaidBlock.getByRole("textbox", {
+        name: "Mermaid source",
+      });
+      await expect(mermaidBlock).toBeVisible({ timeout: 15_000 });
+      // Blank Sankey must mount without crashing the d3-sankey layout.
+      await mode.getByText("Visual", { exact: true }).click();
+      await expect(
+        mermaidBlock
+          .getByRole("button", { name: "Add link", exact: true })
+          .last(),
+      ).toBeVisible({ timeout: 15_000 });
+
+      const titleHeader = '---\ntitle: "Sankey"\n---\n';
+      const initialSource = `${titleHeader}${requiredMermaidFixture(MERMAID_BROWSER_QUANTITATIVE_GFX_FIXTURES, "sankey").source}`;
+      await mode.getByText("Source", { exact: true }).click();
+      await expect(sourceEditor).toHaveValue(`${titleHeader}sankey\n`);
+      await writeMermaidSource(sourceEditor, initialSource);
+      await mode.getByText("Visual", { exact: true }).click();
+
+      const nodes = mermaidBlock.locator(".myoxus-data-sankey-node");
+      await expect(nodes).toHaveCount(3, { timeout: 10_000 });
+      await expect(
+        mermaidBlock.locator(".myoxus-data-sankey-link"),
+      ).toHaveCount(2);
+      const uniqueNodeFills = await nodes.evaluateAll(
+        (elements) =>
+          new Set(elements.map((el) => getComputedStyle(el).fill)).size,
+      );
+      expect(uniqueNodeFills).toBeGreaterThan(1);
+
+      const dataToggle = mermaidBlock.getByRole("button", {
+        name: "Data",
+        exact: true,
+      });
+      await dataToggle.click();
+      const dataTable = mermaidBlock.getByRole("table", { name: "Data" });
+      await expect(dataTable).toBeVisible();
+      await dataTable
+        .getByRole("row", { name: /Source.*Process/ })
+        .getByRole("button")
+        .nth(2)
+        .click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await dialog.getByLabel("Selected flow value").fill("7");
+      await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await dataToggle.click();
+      await expect(dataTable).toHaveCount(0);
+
+      const editedSource = initialSource.replace(
+        "Source, Process, 3",
+        "Source, Process, 7",
+      );
+      await mode.getByText("Source", { exact: true }).click();
+      await expect(sourceEditor).toHaveValue(editedSource);
+      await mode.getByText("Visual", { exact: true }).click();
+
+      await mermaidBlock.getByRole("button", { name: "Undo" }).click();
+      await mode.getByText("Source", { exact: true }).click();
+      await expect(sourceEditor).toHaveValue(initialSource);
+      await mode.getByText("Visual", { exact: true }).click();
+
+      await mermaidBlock.getByRole("button", { name: "Redo" }).click();
+      await mode.getByText("Source", { exact: true }).click();
+      await expect(sourceEditor).toHaveValue(editedSource);
+      await mode.getByText("Visual", { exact: true }).click();
+
+      await mermaidBlock
+        .getByRole("button", { name: "More actions", exact: true })
+        .click();
+      const exportButton = page.getByRole("button", {
+        name: "Export .mmd",
+        exact: true,
+      });
+      await expect(exportButton).toBeVisible();
+      const downloading = page.waitForEvent("download");
+      await exportButton.click();
+      const download = await downloading;
+      expect(download.suggestedFilename()).toMatch(/\.mmd$/);
+      const exportedPath = await download.path();
+      if (!exportedPath) throw new Error("Sankey export has no path");
+      expect(await readFile(exportedPath, "utf8")).toBe(editedSource);
+      await expect(exportButton).toHaveCount(0);
+
+      await waitForWorkspaceDocSync(page, docId);
+      await page.reload();
+      await expect(
+        page.getByText("Loading document content, please wait a moment."),
+      ).toHaveCount(0, { timeout: 30_000 });
+      await expect(
+        mermaidBlock.locator(".myoxus-data-sankey-node"),
+      ).toHaveCount(3, { timeout: 30_000 });
+      await mode.getByText("Source", { exact: true }).click();
+      await expect(sourceEditor).toHaveValue(editedSource);
+
+      await mode.getByText("View", { exact: true }).click();
+      await expect(
+        mermaidBlock.locator(".myoxus-data-sankey-node"),
+      ).toHaveCount(3);
+      await expect(
+        mermaidBlock.getByRole("button", { name: "Add link", exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        mermaidBlock.getByRole("button", { name: "Data", exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        mermaidBlock.getByRole("button", { name: "More actions", exact: true }),
       ).toHaveCount(0);
       expect(runtimeErrors).toEqual([]);
     } finally {

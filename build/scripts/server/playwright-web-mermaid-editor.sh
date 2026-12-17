@@ -26,7 +26,7 @@ case "$family" in
     grep="Mermaid $family keeps|$pie_title"
     ;;
   Pie) grep="$pie_title" ;;
-  Quadrant|Radar|Treemap|XY|Gantt|Timeline|Kanban|Journey|Packet|Class|ER|Sequence|State|Block|C4|GitGraph|Mindmap|Requirement) ;;
+  Quadrant|Radar|Sankey|Treemap|XY|Gantt|Timeline|Kanban|Journey|Packet|Class|ER|Sequence|State|Block|C4|GitGraph|Mindmap|Requirement) ;;
   *) echo "Unsupported Mermaid family: $family" >&2; exit 2 ;;
 esac
 exec "$SCRIPT_DIR/playwright-web-editor-flow.sh" \

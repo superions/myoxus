@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { MoreHorizontalIcon } from "@myoxus/icons";
+import { DownloadIcon, MoreHorizontalIcon } from "@myoxus/icons";
 import {
   Alert,
   Button,
   CountIndicator,
+  Divider,
   Group,
   IconButton,
   MyoxusText,
@@ -329,7 +330,8 @@ export function MermaidRadarMorePopover({
       fitViewport
       onChange={onOpenedChange}
       opened={opened}
-      position="bottom-end"
+      position="bottom-start"
+      width={340}
       zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>
@@ -403,7 +405,7 @@ export function MermaidRadarMorePopover({
                 props={props}
               />
             ) : null}
-            <Group justify="flex-end">
+            <Group gap="xs" justify="flex-end" wrap="nowrap">
               <Button onClick={() => onOpenedChange(false)} variant="plain">
                 {props.labels.cancel}
               </Button>
@@ -413,10 +415,24 @@ export function MermaidRadarMorePopover({
                   if (preview?.changed && onApply(title, description))
                     onOpenedChange(false);
                 }}
+                variant="primary"
               >
                 {props.labels.apply}
               </Button>
             </Group>
+            <Divider />
+            <Button
+              block
+              justifyContent="flex-start"
+              onClick={() => {
+                props.onExportMmd();
+                onOpenedChange(false);
+              }}
+              prefix={<DownloadIcon />}
+              variant="plain"
+            >
+              {props.labels.exportMmd}
+            </Button>
           </Stack>
         </Scrollable.Viewport>
       </PopoverContent>

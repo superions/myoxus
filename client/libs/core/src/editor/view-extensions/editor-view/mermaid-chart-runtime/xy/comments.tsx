@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { MoreHorizontalIcon } from "@myoxus/icons";
+import { DownloadIcon, MoreHorizontalIcon } from "@myoxus/icons";
 import {
   Button,
+  Divider,
   Group,
   IconButton,
   MyoxusTextInput,
@@ -19,6 +20,8 @@ import type {
   MermaidXyReactHostProps,
 } from "@virgultum/block-mermaid";
 import { useEffect, useRef, useState } from "react";
+
+import { CHART_POPOVER_Z_INDEX } from "../common";
 
 export function MermaidXyCommentMarker({
   anchor,
@@ -115,9 +118,11 @@ export function MermaidXyAccessibilityPopover({
       fitViewport
       onChange={onOpenedChange}
       opened={opened}
+      position="bottom-start"
       returnFocus
       trapFocus
-      zIndex="var(--myoxus-z-index-popover)"
+      width={320}
+      zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>
         <IconButton
@@ -146,7 +151,7 @@ export function MermaidXyAccessibilityPopover({
             onChange={setDescription}
             value={description}
           />
-          <Group gap="xs" justify="flex-end">
+          <Group gap="xs" justify="flex-end" wrap="nowrap">
             <Button onClick={() => onOpenedChange(false)} variant="plain">
               {props.labels.cancel}
             </Button>
@@ -155,10 +160,24 @@ export function MermaidXyAccessibilityPopover({
               onClick={() => {
                 if (onApply(title, description)) onOpenedChange(false);
               }}
+              variant="primary"
             >
               {props.labels.apply}
             </Button>
           </Group>
+          <Divider />
+          <Button
+            block
+            justifyContent="flex-start"
+            onClick={() => {
+              props.onExportMmd();
+              onOpenedChange(false);
+            }}
+            prefix={<DownloadIcon />}
+            variant="plain"
+          >
+            {props.labels.exportMmd}
+          </Button>
         </Stack>
       </PopoverContent>
     </Popover>

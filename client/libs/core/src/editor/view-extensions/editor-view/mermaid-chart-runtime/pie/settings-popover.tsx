@@ -338,19 +338,7 @@ export function MermaidPieAccessibilityPopover({
             onChange={setDescription}
             value={description}
           />
-          {props.embedded ? (
-            <Button
-              prefix={<DownloadIcon />}
-              onClick={() => {
-                props.onExportMmd();
-                close();
-              }}
-              variant="plain"
-            >
-              {props.labels.exportMmd}
-            </Button>
-          ) : null}
-          <Group justify="flex-end" wrap="nowrap">
+          <Group gap="xs" justify="flex-end" wrap="nowrap">
             <Button onClick={close} variant="plain">
               {props.labels.cancel}
             </Button>
@@ -358,10 +346,24 @@ export function MermaidPieAccessibilityPopover({
               onClick={() => {
                 if (onApply(title, description)) close();
               }}
+              variant="primary"
             >
               {props.labels.apply}
             </Button>
           </Group>
+          <Divider />
+          <Button
+            block
+            justifyContent="flex-start"
+            prefix={<DownloadIcon />}
+            onClick={() => {
+              props.onExportMmd();
+              close();
+            }}
+            variant="plain"
+          >
+            {props.labels.exportMmd}
+          </Button>
         </Stack>
       </PopoverContent>
     </Popover>

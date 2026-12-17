@@ -861,8 +861,10 @@ export function MermaidQuadrantMorePopover({
       fitViewport
       opened={opened}
       onChange={(next) => (next ? setOpened(true) : close())}
+      position="bottom-start"
       returnFocus
       trapFocus
+      width={320}
       zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>
@@ -895,14 +897,7 @@ export function MermaidQuadrantMorePopover({
             onChange={setDescription}
             value={description}
           />
-          <Button
-            prefix={<DownloadIcon />}
-            onClick={props.onExportMmd}
-            variant="plain"
-          >
-            {props.labels.exportMmd}
-          </Button>
-          <Group justify="flex-end" wrap="nowrap">
+          <Group gap="xs" justify="flex-end" wrap="nowrap">
             <Button onClick={close} variant="plain">
               {props.labels.cancel}
             </Button>
@@ -910,10 +905,24 @@ export function MermaidQuadrantMorePopover({
               onClick={() => {
                 if (onApply(title, description)) close();
               }}
+              variant="primary"
             >
               {props.labels.apply}
             </Button>
           </Group>
+          <Divider />
+          <Button
+            block
+            justifyContent="flex-start"
+            prefix={<DownloadIcon />}
+            onClick={() => {
+              props.onExportMmd();
+              close();
+            }}
+            variant="plain"
+          >
+            {props.labels.exportMmd}
+          </Button>
         </Stack>
       </PopoverContent>
     </Popover>

@@ -34,6 +34,7 @@ export type MermaidSankeyReactHostProps = {
   ) => void;
   readonly onDataOpenChange: (opened: boolean) => void;
   readonly onConsumeEscape: (event: KeyboardEvent) => void;
+  readonly onExportMmd: () => void;
   readonly onOpenSource: () => void;
 };
 

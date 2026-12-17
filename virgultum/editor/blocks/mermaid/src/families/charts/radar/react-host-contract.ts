@@ -84,6 +84,7 @@ export type MermaidRadarReactHostProps = {
     readonly duplicateReference: string;
     readonly emptyAxes: string;
     readonly emptyCurves: string;
+    readonly exportMmd: string;
     readonly effectiveValue: (value: string) => string;
     readonly graticule: string;
     readonly invalid: string;
@@ -123,6 +124,7 @@ export type MermaidRadarReactHostProps = {
   ) => MermaidRadarCommandProjection;
   readonly onDataOpenChange: (opened: boolean) => void;
   readonly onConsumeEscape: (event: KeyboardEvent) => void;
+  readonly onExportMmd: () => void;
   readonly onFocusRequestConsumed: () => void;
   readonly onOpenSource: () => void;
   readonly onPreviewCommand: (
