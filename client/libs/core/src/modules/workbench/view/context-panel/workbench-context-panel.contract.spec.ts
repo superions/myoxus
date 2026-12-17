@@ -73,8 +73,8 @@ describe("Workbench Context Panel contract", () => {
     const sharedToolsMenu = read(
       "client/libs/core/src/components/workbench-tools-menu/index.tsx",
     );
-    const litAdapter = read(
-      "client/libs/core/src/editor/virgultum/doc-editor/lit-adaper.tsx",
+    const edgelessEditor = read(
+      "client/libs/core/src/editor/virgultum/doc-editor/virgultum-edgeless-editor.tsx",
     );
 
     expect(view).toContain("showTool(id: WorkbenchToolId)");
@@ -86,7 +86,7 @@ describe("Workbench Context Panel contract", () => {
     expect(sharedToolsMenu).toContain("<MenuSub");
     expect(sharedToolsMenu).toContain("view.showTool(surface.id)");
     expect(sharedToolsMenu).toContain("view.hideTool(surface.id)");
-    expect(litAdapter).not.toContain("TagsValue");
+    expect(edgelessEditor).not.toContain("TagsValue");
     expect(`${view}\n${menu}\n${sharedToolsMenu}`).not.toMatch(
       /activeContextSurface|document-context|surfaceId="journal"|surfaceId="adapter"/,
     );

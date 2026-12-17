@@ -48,7 +48,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { VirgultumEdgelessEditor } from "./lit-adaper";
+import { VirgultumEdgelessEditor } from "./virgultum-edgeless-editor";
 import { useEdgelessFindHighlight } from "./edgeless-find-highlight";
 import {
   DocumentFieldPresentationProvider,
@@ -338,7 +338,7 @@ const VirgultumEditorImpl = ({
   // (insert, click, request, delete-requested) were removed in
   // P-VIRG-ARCH-B-02. Their responsibilities now live on the
   // `MyoxusHostService` instance bound to the BlockStdScope via
-  // the `MyoxusHostExtension` wired in `lit-adaper.tsx`. See
+  // the `MyoxusHostExtension` wired in `virgultum-edgeless-editor.tsx`. See
   // `myoxus-host-adapter.ts` for the implementation.
   // The remaining effect below handles editor mount: image proxy
   // URL wiring, format-specific initial-diagram consumption, and the

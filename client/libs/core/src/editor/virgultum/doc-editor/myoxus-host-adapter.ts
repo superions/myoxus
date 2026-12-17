@@ -7,7 +7,7 @@
  * The adapter delegates to Myoxus services for
  * host capabilities (event dialogs, calendar resolution,
  * feature flags, workspace context, BPMN host actions, ...). It is
- * constructed in `lit-adaper.tsx` and bound to the editor's
+ * constructed in `virgultum-edgeless-editor.tsx` and bound to the editor's
  * `BlockStdScope` via `MyoxusHostExtension`. Virgultum blocks
  * consume the service via `std.get(MyoxusHostServiceIdentifier)`
  * and no longer dispatch `myoxus-event-block-*` /
@@ -171,7 +171,7 @@ export function workspaceEventCommands({
  * Construct a `MyoxusHostService` backed by the supplied Myoxus Core
  * services. The returned service captures the services by reference,
  * so workspace switches require a fresh adapter (the editor's
- * `lit-adaper` rebuilds it whenever `workspaceId` changes).
+ * `virgultum-edgeless-editor.tsx` rebuilds it whenever `workspaceId` changes).
  */
 export function createMyoxusHostServiceAdapter(
   deps: MyoxusHostAdapterDeps,
