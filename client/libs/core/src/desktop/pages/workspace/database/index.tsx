@@ -71,6 +71,7 @@ import { DatabaseIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import {
   Button,
+  downloadBlob,
   EmptyState,
   EmptyStateTitle,
   FormRow,
@@ -117,13 +118,7 @@ function downloadDatabaseExport(
   contentType: string,
   content: string,
 ) {
-  const blob = new Blob([content], { type: contentType });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  downloadBlob(content, fileName, { mimeType: contentType });
 }
 
 const WORKSPACE_DATABASE_ROUTE_QUERY_CONFIG = {

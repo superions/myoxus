@@ -1,13 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
-  <rect x="14" y="16" width="84" height="102" rx="6" fill="#f43f5e" fill-opacity="0.07" stroke="#f43f5e" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <rect x="110" y="16" width="116" height="102" rx="6" fill="#f59e0b" fill-opacity="0.07" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <rect x="26" y="24" width="60" height="16" rx="8" fill="#f43f5e" fill-opacity="0.22" stroke="#f43f5e" stroke-width="1.4"/>
-  <polygon points="56,52 74,64 56,76 38,64" fill="#f59e0b" fill-opacity="0.22" stroke="#f59e0b" stroke-width="1.4"/>
-  <path d="M36 92C36 88 76 88 76 92V106C76 110 36 110 36 106Z" fill="#06b6d4" fill-opacity="0.2" stroke="#06b6d4" stroke-width="1.4"/>
-  <ellipse cx="56" cy="92" rx="20" ry="3.5" fill="#06b6d4" fill-opacity="0.22" stroke="#06b6d4" stroke-width="1.2"/>
-  <rect x="122" y="24" width="44" height="18" rx="4" fill="#f43f5e" fill-opacity="0.18" stroke="#f43f5e" stroke-width="1.4"/>
-  <rect x="174" y="24" width="42" height="18" rx="4" fill="#6366f1" fill-opacity="0.18" stroke="#6366f1" stroke-width="1.4"/>
-  <polygon points="166,58 184,70 166,82 148,70" fill="#f59e0b" fill-opacity="0.22" stroke="#f59e0b" stroke-width="1.4"/>
-  <rect x="122" y="92" width="94" height="18" rx="9" fill="#10b981" fill-opacity="0.22" stroke="#10b981" stroke-width="1.4"/>
-  <path d="M56 40V52M74 64H116V33H122M166 33H174M195 42V58H166M166 82V92M148 70H126V42" stroke="#64748b" stroke-width="1.3"/>
+  <style>@media (prefers-color-scheme: dark){.fi{fill:#818cf8}.fe{fill:#34d399}.fa{fill:#fbbf24}.fr{fill:#f87171}.fc{fill:#22d3ee}.si{stroke:#818cf8}.se{stroke:#34d399}.sa{stroke:#fbbf24}.sr{stroke:#f87171}.sc{stroke:#22d3ee}.ss{stroke:#94a3b8}}</style>
+  <rect x="14" y="16" width="84" height="102" rx="6" fill="#dc2626" fill-opacity="0.07" stroke="#dc2626" stroke-opacity="0.65" stroke-width="1.2" stroke-dasharray="3 2" class="fr sr"/>
+  <rect x="110" y="16" width="116" height="102" rx="6" fill="#d97706" fill-opacity="0.07" stroke="#d97706" stroke-opacity="0.65" stroke-width="1.2" stroke-dasharray="3 2" class="fa sa"/>
+  <rect x="26" y="24" width="60" height="16" rx="8" fill="#dc2626" fill-opacity="0.22" stroke="#dc2626" stroke-width="1.4" class="fr sr"/>
+  <polygon points="56,52 74,64 56,76 38,64" fill="#d97706" fill-opacity="0.22" stroke="#d97706" stroke-width="1.4" class="fa sa"/>
+  <path d="M36 92C36 88 76 88 76 92V106C76 110 36 110 36 106Z" fill="#0891b2" fill-opacity="0.2" stroke="#0891b2" stroke-width="1.4" class="fc sc"/>
+  <ellipse cx="56" cy="92" rx="20" ry="3.5" fill="#0891b2" fill-opacity="0.22" stroke="#0891b2" stroke-width="1.2" class="fc sc"/>
+  <rect x="122" y="24" width="44" height="18" rx="4" fill="#dc2626" fill-opacity="0.18" stroke="#dc2626" stroke-width="1.4" class="fr sr"/>
+  <rect x="174" y="24" width="42" height="18" rx="4" fill="#4f46e5" fill-opacity="0.18" stroke="#4f46e5" stroke-width="1.4" class="fi si"/>
+  <polygon points="166,58 184,70 166,82 148,70" fill="#d97706" fill-opacity="0.22" stroke="#d97706" stroke-width="1.4" class="fa sa"/>
+  <rect x="122" y="92" width="94" height="18" rx="9" fill="#059669" fill-opacity="0.22" stroke="#059669" stroke-width="1.4" class="fe se"/>
+  <path d="M56 40V52M74 64H116V33H122M166 33H174M195 42V58H166M166 82V92M148 70H126V42" stroke="#475569" stroke-width="1.3" class="ss"/>
 </svg>

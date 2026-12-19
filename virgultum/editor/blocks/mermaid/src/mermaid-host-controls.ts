@@ -764,8 +764,12 @@ export abstract class MermaidHostControls extends MermaidHostSource {
     if (this.store.readonly) return;
     // Source-first states can expose the source editor while the last explicit
     // shell mode is still visual. Retain source mode before the first valid
-    // intermediate value can make the visual editor available again.
-    this._mode = "source";
+    // intermediate value can make the visual editor available again, unless the
+    // caller explicitly preserves the active mode (e.g. applying a diagram
+    // template from Visual or View mode).
+    if (!intent.preserveMode) {
+      this._mode = "source";
+    }
     this._setSourceFromControl(intent.source, { preserveSourceBytes: true });
   };
 

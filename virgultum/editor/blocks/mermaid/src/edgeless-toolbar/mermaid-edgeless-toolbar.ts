@@ -107,6 +107,15 @@ type DiagramTemplateMenuEntry = {
   run: () => void;
 };
 
+function normalizeManagedPackCategory(
+  category: string | undefined,
+): (typeof MERMAID_PRODUCT_CATEGORY_IDS)[number] {
+  const normalized = category?.trim().toLowerCase();
+  return (
+    MERMAID_PRODUCT_CATEGORY_IDS.find((id) => id === normalized) ?? "processes"
+  );
+}
+
 export function buildMermaidEdgelessToolbarMenuItems(
   edgeless: BlockComponent,
   query = "",
@@ -165,7 +174,7 @@ export function buildMermaidEdgelessToolbarMenuItems(
   const managedPackEntries = packProvider?.getTemplates() ?? [];
   const locale = i18n?.locale$.value;
   const managedPackActions = managedPackEntries.map((entry) => ({
-    category: entry.category,
+    category: normalizeManagedPackCategory(entry.category),
     action: {
       id: `myoxus-diagram-template-pack-${entry.id}`,
       label: entry.label,

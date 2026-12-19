@@ -2,6 +2,7 @@ import { useI18n } from "@myoxus/i18n";
 import { Download, RefreshCw, Send, ShieldCheck } from "@myoxus/icons/react";
 import {
   Button,
+  DownloadTrigger,
   Group,
   IconButton,
   Loading,
@@ -76,15 +77,6 @@ export function ImportExportTab() {
     // A clean preflight applies only to the exact input that was checked.
     setReport(null);
     setRequestError(null);
-  }
-
-  function download(name: string, content: string, type: string) {
-    const url = URL.createObjectURL(new Blob([content], { type }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    link.click();
-    URL.revokeObjectURL(url);
   }
 
   async function refreshExport() {
@@ -170,21 +162,27 @@ export function ImportExportTab() {
                 data-testid="organization-export-refresh"
                 onClick={() => void refreshExport()}
               />
-              <Button
-                disabled={!exportReady}
-                prefix={<Download aria-hidden />}
-                data-testid="organization-export-download-json"
-                onClick={() => {
-                  if (exportReady && exportPayload)
-                    download(
-                      `organization-snapshot-v${exportPayload.schemaVersion}.json`,
-                      exportPayload.json,
-                      "application/json",
-                    );
-                }}
+              <DownloadTrigger
+                data={exportPayload?.json ?? ""}
+                fileName={
+                  exportPayload
+                    ? `organization-snapshot-v${exportPayload.schemaVersion}.json`
+                    : "organization-snapshot.json"
+                }
+                mimeType="application/json"
               >
-                {i18n.t("admin.organization.export.download-json")}
-              </Button>
+                {({ download: triggerDownload, loading: downloading }) => (
+                  <Button
+                    disabled={!exportReady}
+                    loading={downloading}
+                    prefix={<Download aria-hidden />}
+                    data-testid="organization-export-download-json"
+                    onClick={triggerDownload}
+                  >
+                    {i18n.t("admin.organization.export.download-json")}
+                  </Button>
+                )}
+              </DownloadTrigger>
             </>
           }
         />
@@ -231,18 +229,24 @@ export function ImportExportTab() {
                       {i18n.t("admin.common.bytes")}
                     </TableCell>
                     <TableCell>
-                      <IconButton
-                        disabled={!exportReady}
-                        icon={<Download aria-hidden />}
-                        aria-label={
-                          i18n.t("admin.organization.export.download") +
-                          " " +
-                          file.name
-                        }
-                        onClick={() =>
-                          download(file.name, file.content, "text/csv")
-                        }
-                      />
+                      <DownloadTrigger
+                        data={file.content}
+                        fileName={file.name}
+                        mimeType="text/csv"
+                      >
+                        {({ download: triggerDownload, loading: downloading }) => (
+                          <IconButton
+                            disabled={!exportReady || downloading}
+                            icon={<Download aria-hidden />}
+                            aria-label={
+                              i18n.t("admin.organization.export.download") +
+                              " " +
+                              file.name
+                            }
+                            onClick={triggerDownload}
+                          />
+                        )}
+                      </DownloadTrigger>
                     </TableCell>
                   </TableRow>
                 ))}

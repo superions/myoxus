@@ -4644,6 +4644,7 @@ path = [
   "libs/graphql/src/graphql/document-review-planning.gql",
   "libs/graphql/src/graphql/operations/workbooks.gql",
   "libs/graphql/src/graphql/recurrence.gql",
+  "libs/ui-facade/src/download.tsx",
   "libs/ui-facade/src/settings-summary.spec.tsx",
   "web/workspaces/web/src/runtime-theme-surface.spec.tsx",
   "web/workspaces/web/src/runtime-theme-surface.tsx",

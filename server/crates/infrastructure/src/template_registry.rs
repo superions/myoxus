@@ -1099,7 +1099,7 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
         LEFT JOIN workspace_template_instances i ON i.workspace_id=p.workspace_id AND i.template_id=p.template_id
         LEFT JOIN docs d ON d.id=i.workspace_doc_id AND d.workspace_id=i.workspace_id
         WHERE p.is_enabled AND p.selection_mode='published' AND p.selected_revision_id IS NULL
-          AND r.kind <> 'presentation'
+          AND r.kind NOT IN ('presentation', 'diagram')
           AND p.provisioning_mode='managed_until_local_edit' AND COALESCE(i.state,'ok') NOT IN ('detached','retired')
           AND (i.id IS NULL OR i.revision_id IS DISTINCT FROM r.id OR d.id IS NULL OR d.deleted_at IS NOT NULL)
         UNION

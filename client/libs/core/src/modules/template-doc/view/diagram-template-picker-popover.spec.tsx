@@ -2,6 +2,7 @@
 // @vitest-environment happy-dom
 
 import { getOrCreateI18n, I18nextProvider } from "@myoxus/i18n";
+import { Framework, FrameworkRoot } from "@myoxus/infra";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import {
   cleanup,
@@ -14,9 +15,10 @@ import {
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import type {
-  WorkspaceDiagramTemplateBundleDescriptor,
-  WorkspaceDiagramTemplateEntryDescriptor,
+import {
+  TemplateDocService,
+  type WorkspaceDiagramTemplateBundleDescriptor,
+  type WorkspaceDiagramTemplateEntryDescriptor,
 } from "../services/template-doc";
 import { DiagramTemplatePickerPopover } from "./diagram-template-picker-popover";
 
@@ -143,21 +145,25 @@ describe("DiagramTemplatePickerPopover", () => {
     // Multi-bundle headers appear when >1 bundle contributes matching templates.
     expect(
       await screen.findByTestId("diagram-template-bundle-header-starter-pack"),
-    ).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
     expect(
       screen.getByTestId("diagram-template-bundle-header-acme-blueprints"),
-    ).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
     expect(
       screen.getByTestId("diagram-template-card-fc-onboarding"),
-    ).toBeTruthy();
-    expect(screen.getByTestId("diagram-template-card-seq-oauth")).toBeTruthy();
-    expect(screen.getByTestId("diagram-template-card-er-billing")).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
+    expect(
+      screen.getByTestId("diagram-template-card-seq-oauth"),
+    ).toBeInstanceOf(HTMLElement);
+    expect(
+      screen.getByTestId("diagram-template-card-er-billing"),
+    ).toBeInstanceOf(HTMLElement);
 
     // Complexity filter -> Starter leaves only the single Starter Pack entry (so bundle headers collapse).
     fireEvent.click(screen.getByTestId("diagram-template-complexity-starter"));
     expect(
       screen.getByTestId("diagram-template-card-fc-onboarding"),
-    ).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
     expect(screen.queryByTestId("diagram-template-card-seq-oauth")).toBeNull();
     expect(screen.queryByTestId("diagram-template-card-er-billing")).toBeNull();
     expect(
@@ -166,29 +172,41 @@ describe("DiagramTemplatePickerPopover", () => {
 
     // Complexity filter -> Advanced shows both Starter Pack & Acme Blueprints headers again.
     fireEvent.click(screen.getByTestId("diagram-template-complexity-advanced"));
-    expect(screen.getByTestId("diagram-template-card-seq-oauth")).toBeTruthy();
-    expect(screen.getByTestId("diagram-template-card-er-billing")).toBeTruthy();
+    expect(
+      screen.getByTestId("diagram-template-card-seq-oauth"),
+    ).toBeInstanceOf(HTMLElement);
+    expect(
+      screen.getByTestId("diagram-template-card-er-billing"),
+    ).toBeInstanceOf(HTMLElement);
     expect(
       screen.getByTestId("diagram-template-bundle-header-acme-blueprints"),
-    ).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
 
     // Category chip -> Data narrows to Billing Ledger Schema.
     fireEvent.click(screen.getByTestId("diagram-template-category-data"));
-    expect(screen.getByTestId("diagram-template-card-er-billing")).toBeTruthy();
+    expect(
+      screen.getByTestId("diagram-template-card-er-billing"),
+    ).toBeInstanceOf(HTMLElement);
     expect(screen.queryByTestId("diagram-template-card-seq-oauth")).toBeNull();
 
     // Search with non-matching term reveals empty state with clear-filters button.
     const search = screen.getByTestId("diagram-template-search");
     fireEvent.change(search, { target: { value: "nonexistent-diagram-xyz" } });
-    expect(screen.getByTestId("diagram-template-empty")).toBeTruthy();
+    expect(screen.getByTestId("diagram-template-empty")).toBeInstanceOf(
+      HTMLElement,
+    );
 
     // Clicking Clear filters restores all 3 cards across both bundles.
     fireEvent.click(screen.getByTestId("diagram-template-clear-filters"));
     expect(
       screen.getByTestId("diagram-template-card-fc-onboarding"),
-    ).toBeTruthy();
-    expect(screen.getByTestId("diagram-template-card-seq-oauth")).toBeTruthy();
-    expect(screen.getByTestId("diagram-template-card-er-billing")).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
+    expect(
+      screen.getByTestId("diagram-template-card-seq-oauth"),
+    ).toBeInstanceOf(HTMLElement);
+    expect(
+      screen.getByTestId("diagram-template-card-er-billing"),
+    ).toBeInstanceOf(HTMLElement);
   });
 
   test("renders SVG preview image and falls back cleanly to family icon tile on load error", async () => {
@@ -214,13 +232,13 @@ describe("DiagramTemplatePickerPopover", () => {
     // Card without previewUrl renders fallback tile immediately.
     expect(
       screen.getByTestId("diagram-template-fallback-seq-oauth"),
-    ).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
 
     // Trigger image error -> swaps seamlessly to fallback tile.
     fireEvent.error(img!);
     expect(
       await screen.findByTestId("diagram-template-fallback-fc-onboarding"),
-    ).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
     expect(cardWithPreview.querySelector("img")).toBeNull();
   });
 
@@ -299,7 +317,9 @@ describe("DiagramTemplatePickerPopover", () => {
     );
 
     const replaceButton = await screen.findByTestId("confirm-modal-confirm");
-    expect(within(replaceButton).getByText("Replace")).toBeTruthy();
+    expect(within(replaceButton).getByText("Replace")).toBeInstanceOf(
+      HTMLElement,
+    );
     fireEvent.click(replaceButton);
 
     await waitFor(() => expect(onSelectTemplate).toHaveBeenCalledOnce());
@@ -344,7 +364,7 @@ describe("DiagramTemplatePickerPopover", () => {
     expect(reopenedSearch.value).toBe("");
     expect(
       await screen.findByTestId("diagram-template-card-seq-oauth"),
-    ).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
   });
 
   test("hides trigger when hideWhenEmpty is enabled and zero templates exist", () => {
@@ -357,5 +377,193 @@ describe("DiagramTemplatePickerPopover", () => {
     );
 
     expect(screen.queryByTestId("diagram-template-picker-trigger")).toBeNull();
+  });
+
+  test("blocks synchronous double-click on a template card so loadSource and onSelectTemplate fire once", async () => {
+    let resolveSource!: (source: string) => void;
+    const loadSource = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveSource = resolve;
+        }),
+    );
+    const onSelectTemplate = vi.fn();
+
+    renderWithProviders(
+      <DiagramTemplatePickerPopover
+        open
+        providedTemplates={[STARTER_BUNDLE]}
+        loadSource={loadSource}
+        onSelectTemplate={onSelectTemplate}
+      />,
+    );
+
+    const card = await screen.findByTestId(
+      "diagram-template-card-fc-onboarding",
+    );
+    fireEvent.click(card);
+    fireEvent.click(card);
+
+    expect(loadSource).toHaveBeenCalledTimes(1);
+    expect(onSelectTemplate).not.toHaveBeenCalled();
+
+    resolveSource("flowchart TD\n  Once --> Done");
+    await waitFor(() => expect(onSelectTemplate).toHaveBeenCalledTimes(1));
+  });
+
+  test("aborts in-flight direct source load when the popover is dismissed", async () => {
+    let capturedSignal: AbortSignal | undefined;
+    let resolveSource!: (source: string) => void;
+    const loadSource = vi.fn(
+      (
+        _entry: WorkspaceDiagramTemplateEntryDescriptor,
+        signal?: AbortSignal,
+      ) => {
+        capturedSignal = signal;
+        return new Promise<string>((resolve) => {
+          resolveSource = resolve;
+        });
+      },
+    );
+    const onSelectTemplate = vi.fn();
+
+    const view = renderWithProviders(
+      <DiagramTemplatePickerPopover
+        open
+        providedTemplates={[STARTER_BUNDLE]}
+        loadSource={loadSource}
+        onSelectTemplate={onSelectTemplate}
+      />,
+    );
+
+    fireEvent.click(
+      await screen.findByTestId("diagram-template-card-fc-onboarding"),
+    );
+    expect(loadSource).toHaveBeenCalledTimes(1);
+    expect(capturedSignal?.aborted).toBe(false);
+
+    // Dismiss popover while direct load is in-flight.
+    view.rerender(
+      <I18nextProvider i18n={getOrCreateI18n()}>
+        <MyoxusUIProvider env="test">
+          <DiagramTemplatePickerPopover
+            open={false}
+            providedTemplates={[STARTER_BUNDLE]}
+            loadSource={loadSource}
+            onSelectTemplate={onSelectTemplate}
+          />
+        </MyoxusUIProvider>
+      </I18nextProvider>,
+    );
+
+    expect(capturedSignal?.aborted).toBe(true);
+
+    // Late resolution after abort must not invoke onSelectTemplate.
+    resolveSource("flowchart TD\n  Late --> Ignored");
+    await Promise.resolve();
+    expect(onSelectTemplate).not.toHaveBeenCalled();
+  });
+
+  test("performs stale-while-revalidate silent refresh on reopen without flashing loading skeletons", async () => {
+    let resolveSecondFetch!: (
+      bundles: WorkspaceDiagramTemplateBundleDescriptor[],
+    ) => void;
+    const listDiagramTemplates = vi
+      .fn()
+      .mockResolvedValueOnce([STARTER_BUNDLE])
+      .mockImplementationOnce(
+        () =>
+          new Promise<WorkspaceDiagramTemplateBundleDescriptor[]>((resolve) => {
+            resolveSecondFetch = resolve;
+          }),
+      );
+    const loadDiagramTemplateSource = vi.fn(
+      async () => "flowchart TD\n  Start --> End",
+    );
+    const framework = new Framework();
+    framework.service(TemplateDocService, {
+      listDiagramTemplates,
+      loadDiagramTemplateSource,
+    } as unknown as TemplateDocService);
+
+    render(
+      <FrameworkRoot framework={framework.provider()}>
+        <I18nextProvider i18n={getOrCreateI18n()}>
+          <MyoxusUIProvider env="test">
+            <DiagramTemplatePickerPopover
+              triggerVariant="button"
+              multiFamily
+              onSelectTemplate={vi.fn()}
+            />
+          </MyoxusUIProvider>
+        </I18nextProvider>
+      </FrameworkRoot>,
+    );
+
+    const trigger = screen.getByTestId("diagram-template-picker-trigger");
+
+    // First open loads initial bundle list.
+    fireEvent.click(trigger);
+    expect(
+      await screen.findByTestId("diagram-template-card-fc-onboarding"),
+    ).toBeInstanceOf(HTMLElement);
+    expect(listDiagramTemplates).toHaveBeenCalledTimes(1);
+
+    // Close and reopen -> triggers silent background refresh while keeping existing cards rendered.
+    fireEvent.click(trigger);
+    await waitFor(() =>
+      expect(screen.queryByTestId("diagram-template-search")).toBeNull(),
+    );
+
+    fireEvent.click(trigger);
+    await waitFor(() => expect(listDiagramTemplates).toHaveBeenCalledTimes(2));
+    expect(
+      screen.getByTestId("diagram-template-card-fc-onboarding"),
+    ).toBeInstanceOf(HTMLElement);
+    expect(screen.queryByTestId("diagram-template-loading")).toBeNull();
+
+    // Newly published bundle arrives and renders seamlessly.
+    resolveSecondFetch([STARTER_BUNDLE, CUSTOM_BUNDLE]);
+    expect(
+      await screen.findByTestId("diagram-template-card-er-billing"),
+    ).toBeInstanceOf(HTMLElement);
+  });
+
+  test("suppresses initial-load flash when hideWhenEmpty is enabled", async () => {
+    let resolveFetch!: (
+      bundles: WorkspaceDiagramTemplateBundleDescriptor[],
+    ) => void;
+    const listDiagramTemplates = vi.fn(
+      () =>
+        new Promise<WorkspaceDiagramTemplateBundleDescriptor[]>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    const framework = new Framework();
+    framework.service(TemplateDocService, {
+      listDiagramTemplates,
+      loadDiagramTemplateSource: vi.fn(),
+    } as unknown as TemplateDocService);
+
+    render(
+      <FrameworkRoot framework={framework.provider()}>
+        <I18nextProvider i18n={getOrCreateI18n()}>
+          <MyoxusUIProvider env="test">
+            <DiagramTemplatePickerPopover
+              hideWhenEmpty
+              onSelectTemplate={vi.fn()}
+            />
+          </MyoxusUIProvider>
+        </I18nextProvider>
+      </FrameworkRoot>,
+    );
+
+    // Trigger stays hidden while the initial load is still pending.
+    expect(screen.queryByTestId("diagram-template-picker-trigger")).toBeNull();
+
+    resolveFetch([STARTER_BUNDLE]);
+    expect(
+      await screen.findByTestId("diagram-template-picker-trigger"),
+    ).toBeInstanceOf(HTMLElement);
   });
 });

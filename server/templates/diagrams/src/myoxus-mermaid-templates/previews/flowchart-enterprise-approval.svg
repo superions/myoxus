@@ -1,15 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
-  <rect x="12" y="14" width="64" height="106" rx="6" fill="#3b82f6" fill-opacity="0.07" stroke="#3b82f6" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <rect x="88" y="14" width="64" height="106" rx="6" fill="#6366f1" fill-opacity="0.07" stroke="#6366f1" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <rect x="164" y="14" width="64" height="106" rx="6" fill="#10b981" fill-opacity="0.07" stroke="#10b981" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <rect x="22" y="24" width="44" height="16" rx="8" fill="#3b82f6" fill-opacity="0.22" stroke="#3b82f6" stroke-width="1.4"/>
-  <polygon points="44,54 60,66 44,78 28,66" fill="#f59e0b" fill-opacity="0.22" stroke="#f59e0b" stroke-width="1.4"/>
-  <rect x="98" y="26" width="44" height="18" rx="4" fill="#6366f1" fill-opacity="0.18" stroke="#6366f1" stroke-width="1.4"/>
-  <polygon points="120,54 136,66 120,78 104,66" fill="#f59e0b" fill-opacity="0.22" stroke="#f59e0b" stroke-width="1.4"/>
-  <path d="M104 94C104 90 136 90 136 94V108C136 112 104 112 104 108Z" fill="#14b8a6" fill-opacity="0.22" stroke="#14b8a6" stroke-width="1.4"/>
-  <ellipse cx="120" cy="94" rx="16" ry="3.5" fill="#14b8a6" fill-opacity="0.25" stroke="#14b8a6" stroke-width="1.2"/>
-  <polygon points="196,34 212,46 196,58 180,46" fill="#f59e0b" fill-opacity="0.22" stroke="#f59e0b" stroke-width="1.4"/>
-  <rect x="174" y="70" width="44" height="16" rx="4" fill="#10b981" fill-opacity="0.2" stroke="#10b981" stroke-width="1.4"/>
-  <rect x="174" y="96" width="44" height="16" rx="8" fill="#10b981" fill-opacity="0.26" stroke="#10b981" stroke-width="1.4"/>
-  <path d="M44 40V54M60 66H98M120 44V54M136 66H180M196 58V70M196 86V96M196 46H222V114H44V78" stroke="#64748b" stroke-width="1.3"/>
+  <style>@media (prefers-color-scheme: dark){.fb{fill:#60a5fa}.fi{fill:#818cf8}.fe{fill:#34d399}.fa{fill:#fbbf24}.ft{fill:#2dd4bf}.sb{stroke:#60a5fa}.si{stroke:#818cf8}.se{stroke:#34d399}.sa{stroke:#fbbf24}.st{stroke:#2dd4bf}.ss{stroke:#94a3b8}}</style>
+  <rect x="12" y="14" width="64" height="106" rx="6" fill="#2563eb" fill-opacity="0.07" stroke="#2563eb" stroke-opacity="0.65" stroke-width="1.2" stroke-dasharray="3 2" class="fb sb"/>
+  <rect x="88" y="14" width="64" height="106" rx="6" fill="#4f46e5" fill-opacity="0.07" stroke="#4f46e5" stroke-opacity="0.65" stroke-width="1.2" stroke-dasharray="3 2" class="fi si"/>
+  <rect x="164" y="14" width="64" height="106" rx="6" fill="#059669" fill-opacity="0.07" stroke="#059669" stroke-opacity="0.65" stroke-width="1.2" stroke-dasharray="3 2" class="fe se"/>
+  <rect x="22" y="24" width="44" height="16" rx="8" fill="#2563eb" fill-opacity="0.22" stroke="#2563eb" stroke-width="1.4" class="fb sb"/>
+  <polygon points="44,54 60,66 44,78 28,66" fill="#d97706" fill-opacity="0.22" stroke="#d97706" stroke-width="1.4" class="fa sa"/>
+  <rect x="98" y="26" width="44" height="18" rx="4" fill="#4f46e5" fill-opacity="0.18" stroke="#4f46e5" stroke-width="1.4" class="fi si"/>
+  <polygon points="120,54 136,66 120,78 104,66" fill="#d97706" fill-opacity="0.22" stroke="#d97706" stroke-width="1.4" class="fa sa"/>
+  <path d="M104 94C104 90 136 90 136 94V108C136 112 104 112 104 108Z" fill="#0d9488" fill-opacity="0.22" stroke="#0d9488" stroke-width="1.4" class="ft st"/>
+  <ellipse cx="120" cy="94" rx="16" ry="3.5" fill="#0d9488" fill-opacity="0.25" stroke="#0d9488" stroke-width="1.2" class="ft st"/>
+  <polygon points="196,34 212,46 196,58 180,46" fill="#d97706" fill-opacity="0.22" stroke="#d97706" stroke-width="1.4" class="fa sa"/>
+  <rect x="174" y="70" width="44" height="16" rx="4" fill="#059669" fill-opacity="0.2" stroke="#059669" stroke-width="1.4" class="fe se"/>
+  <rect x="174" y="96" width="44" height="16" rx="8" fill="#059669" fill-opacity="0.26" stroke="#059669" stroke-width="1.4" class="fe se"/>
+  <path d="M44 40V54M60 66H104M120 44V54M120 78V90M136 66H174V46H180M196 58V70M196 86V96M212 46H222V114H44V78" stroke="#475569" stroke-width="1.3" class="ss"/>
 </svg>

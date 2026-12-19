@@ -36,11 +36,12 @@ pub const PRESENTATION_COVER_PREVIEW_ENTRY: &str = "previews/cover.webp";
 pub const DIAGRAM_COVER_PREVIEW_ENTRY: &str = "previews/cover.svg";
 const MAX_PRESENTATION_LAYOUTS: usize = 64;
 pub const MAX_DIAGRAM_TEMPLATES_PER_BUNDLE: usize = 128;
+pub const MAX_DIAGRAM_TEMPLATE_ID_LEN: usize = 128;
 const MAX_DIAGRAM_SOURCE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_DIAGRAM_PREVIEW_SVG_BYTES: usize = 1024 * 1024;
 const MAX_DIAGRAM_TAGS: usize = 24;
 
-const DEFAULT_MAX_ZIP_ENTRIES: usize = 256;
+const DEFAULT_MAX_ZIP_ENTRIES: usize = 512;
 const DEFAULT_MAX_ZIP_SINGLE_FILE_SIZE: u64 = 50 * 1024 * 1024;
 const DEFAULT_MAX_ZIP_TOTAL_UNCOMPRESSED_SIZE: u64 = 200 * 1024 * 1024;
 const DEFAULT_MAX_ZIP_COMPRESSION_RATIO: f64 = 200.0;
@@ -346,6 +347,11 @@ fn is_lower_sha256_hex(value: &str) -> bool {
   value.len() == 64 && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// Validates a diagram template entry identifier slug (lowercase ASCII slug, at most 128 bytes).
+pub fn is_valid_diagram_template_id(id: &str) -> bool {
+  id.len() <= MAX_DIAGRAM_TEMPLATE_ID_LEN && is_valid_slug(id)
+}
+
 /// Validates that a diagram source path stays strictly under `templates/<slug>.<ext>` with no traversal.
 pub fn is_safe_diagram_source_path(path: &str, format: DiagramTemplateFormat) -> bool {
   let ext = format.file_extension();
@@ -560,7 +566,7 @@ fn xml_local_name(raw: &[u8]) -> &[u8] {
 }
 
 /// Validates a BPMN 2.0 XML payload for UTF-8, strict XXE rejection (`<!DOCTYPE` / `<!ENTITY`),
-/// well-formedness, BPMN 2.0 `definitions` root, and at least one `process` element.
+/// well-formedness, single BPMN 2.0 `definitions` root, and at least one `process` element.
 pub fn validate_bpmn_source(bytes: &[u8]) -> Result<(), AuthError> {
   const BPMN_NS: &str = "http://www.omg.org/spec/BPMN/20100524/MODEL";
   if bytes.is_empty() || bytes.len() > MAX_DIAGRAM_SOURCE_BYTES {
@@ -584,6 +590,7 @@ pub fn validate_bpmn_source(bytes: &[u8]) -> Result<(), AuthError> {
   reader.config_mut().check_end_names = true;
   let mut buf = Vec::new();
   let mut saw_root = false;
+  let mut root_closed = false;
   let mut has_bpmn_namespace = false;
   let mut has_process = false;
   let mut depth: usize = 0;
@@ -597,25 +604,39 @@ pub fn validate_bpmn_source(bytes: &[u8]) -> Result<(), AuthError> {
         ));
       }
       Ok(quick_xml::events::Event::Start(ref e)) => {
+        if root_closed {
+          return Err(template_input_error(
+            "INVALID_BPMN_XML",
+            "BPMN template XML must have a single root element",
+          ));
+        }
         let name = e.name();
         let local = xml_local_name(name.as_ref());
-        if !saw_root {
+        let is_root = !saw_root;
+        if is_root {
           if local != b"definitions" {
             return Err(template_input_error(
               "INVALID_BPMN_XML",
               "BPMN template XML root element must be <definitions>",
             ));
           }
-          for attr in e.attributes() {
-            let attr = attr
-              .map_err(|err| template_input_error("INVALID_BPMN_XML", format!("malformed BPMN attribute: {err}")))?;
-            if let Ok(val) = std::str::from_utf8(attr.value.as_ref())
-              && val.trim() == BPMN_NS
-            {
+          saw_root = true;
+        }
+        for attr in e.attributes() {
+          let attr =
+            attr.map_err(|err| template_input_error("INVALID_BPMN_XML", format!("malformed BPMN attribute: {err}")))?;
+          let decoded = attr
+            .decoded_and_normalized_value(quick_xml::XmlVersion::Explicit1_0, reader.decoder())
+            .map_err(|err| {
+              template_input_error("INVALID_BPMN_XML", format!("malformed BPMN attribute value: {err}"))
+            })?;
+          if is_root {
+            let key = attr.key.as_ref();
+            let is_xmlns = key == b"xmlns" || (key.starts_with(b"xmlns:") && key.len() > b"xmlns:".len());
+            if is_xmlns && decoded.trim() == BPMN_NS {
               has_bpmn_namespace = true;
             }
           }
-          saw_root = true;
         }
         if local == b"process" {
           has_process = true;
@@ -629,20 +650,60 @@ pub fn validate_bpmn_source(bytes: &[u8]) -> Result<(), AuthError> {
         }
       }
       Ok(quick_xml::events::Event::Empty(ref e)) => {
-        let name = e.name();
-        let local = xml_local_name(name.as_ref());
+        if root_closed {
+          return Err(template_input_error(
+            "INVALID_BPMN_XML",
+            "BPMN template XML must have a single root element",
+          ));
+        }
         if !saw_root {
           return Err(template_input_error(
             "INVALID_BPMN_XML",
             "BPMN template XML root element must not be empty",
           ));
         }
+        for attr in e.attributes() {
+          let attr =
+            attr.map_err(|err| template_input_error("INVALID_BPMN_XML", format!("malformed BPMN attribute: {err}")))?;
+          attr
+            .decoded_and_normalized_value(quick_xml::XmlVersion::Explicit1_0, reader.decoder())
+            .map_err(|err| {
+              template_input_error("INVALID_BPMN_XML", format!("malformed BPMN attribute value: {err}"))
+            })?;
+        }
+        let name = e.name();
+        let local = xml_local_name(name.as_ref());
         if local == b"process" {
           has_process = true;
         }
       }
       Ok(quick_xml::events::Event::End(_)) => {
-        depth = depth.saturating_sub(1);
+        if depth == 0 {
+          return Err(template_input_error(
+            "INVALID_BPMN_XML",
+            "unexpected closing tag in BPMN template XML",
+          ));
+        }
+        depth -= 1;
+        if depth == 0 {
+          root_closed = true;
+        }
+      }
+      Ok(quick_xml::events::Event::Text(ref text)) => {
+        if depth == 0 && !text.iter().all(|b| b.is_ascii_whitespace()) {
+          return Err(template_input_error(
+            "INVALID_BPMN_XML",
+            "BPMN template XML must not contain non-whitespace text outside the root element",
+          ));
+        }
+      }
+      Ok(quick_xml::events::Event::CData(_)) => {
+        if depth == 0 {
+          return Err(template_input_error(
+            "INVALID_BPMN_XML",
+            "BPMN template XML must not contain CDATA outside the root element",
+          ));
+        }
       }
       Ok(quick_xml::events::Event::Eof) => break,
       Ok(_) => {}
@@ -656,7 +717,13 @@ pub fn validate_bpmn_source(bytes: &[u8]) -> Result<(), AuthError> {
     buf.clear();
   }
 
-  if !saw_root || !has_bpmn_namespace || !has_process {
+  if depth != 0 {
+    return Err(template_input_error(
+      "INVALID_BPMN_XML",
+      "BPMN template XML is truncated or contains unclosed elements",
+    ));
+  }
+  if !saw_root || !root_closed || !has_bpmn_namespace || !has_process {
     return Err(template_input_error(
       "INVALID_BPMN_XML",
       "BPMN template XML must declare the BPMN 2.0 namespace and at least one <process>",
@@ -665,9 +732,85 @@ pub fn validate_bpmn_source(bytes: &[u8]) -> Result<(), AuthError> {
   Ok(())
 }
 
-/// Validates a static SVG preview thumbnail: rejects active script/event/external-fetch constructs
-/// and verifies parseability via the existing `usvg`-backed static SVG sanitizer.
+fn validate_svg_urls(lower_text: &str, context: &str) -> Result<(), AuthError> {
+  let mut rest = lower_text;
+  while let Some(idx) = rest.find("url(") {
+    let after_open = &rest[idx + 4..];
+    let Some(close_idx) = after_open.find(')') else {
+      return Err(template_input_error(
+        "UNSAFE_PREVIEW_SVG",
+        format!("SVG preview contains malformed url(...) in {context}"),
+      ));
+    };
+    let raw_arg = after_open[..close_idx].trim();
+    let unquoted = if raw_arg.len() >= 2
+      && ((raw_arg.starts_with('"') && raw_arg.ends_with('"'))
+        || (raw_arg.starts_with('\'') && raw_arg.ends_with('\'')))
+    {
+      raw_arg[1..raw_arg.len() - 1].trim()
+    } else {
+      raw_arg
+    };
+    if !unquoted.starts_with('#')
+      || unquoted.len() < 2
+      || unquoted
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_ascii_control() || matches!(c, '\'' | '"' | '(' | ')' | '\\'))
+    {
+      return Err(template_input_error(
+        "UNSAFE_PREVIEW_SVG",
+        format!("SVG preview contains forbidden external or non-fragment url(...) in {context}"),
+      ));
+    }
+    rest = &after_open[close_idx + 1..];
+  }
+  Ok(())
+}
+
+fn validate_svg_style_css(css: &str, context: &str) -> Result<(), AuthError> {
+  if css.contains('\\') || css.contains("/*") || css.contains("*/") {
+    return Err(template_input_error(
+      "UNSAFE_PREVIEW_SVG",
+      format!("SVG preview contains forbidden CSS comment or escape sequence in {context}"),
+    ));
+  }
+  let lower = css.to_ascii_lowercase();
+  let compact: String = lower
+    .chars()
+    .filter(|c| !c.is_ascii_whitespace() && !c.is_ascii_control())
+    .collect();
+  for forbidden in [
+    "@import",
+    "javascript:",
+    "vbscript:",
+    "data:text/html",
+    "expression(",
+    "image-set(",
+    "-webkit-image-set(",
+    "image(",
+    "cross-fade(",
+    "http://",
+    "https://",
+  ] {
+    if lower.contains(forbidden) || compact.contains(forbidden) {
+      return Err(template_input_error(
+        "UNSAFE_PREVIEW_SVG",
+        format!("SVG preview contains forbidden CSS construct '{forbidden}' in {context}"),
+      ));
+    }
+  }
+  validate_svg_urls(&lower, context)
+}
+
+fn is_reserved_diagram_cover_preview_path(manifest: &Manifest, preview_path: &str) -> bool {
+  preview_path == DIAGRAM_COVER_PREVIEW_ENTRY || manifest.preview_path.as_deref() == Some(preview_path)
+}
+
+/// Validates a static SVG preview thumbnail: rejects active script/event/link/animation/PI/external-fetch
+/// constructs (including XML entity and `<style>` CSS bypasses) while permitting safe `<style>` blocks
+/// such as `@media (prefers-color-scheme: dark)` color rules, then verifies parseability via `usvg`.
 pub fn validate_static_svg_preview(bytes: &[u8]) -> Result<(), AuthError> {
+  const MAX_SVG_EVENTS: usize = 100_000;
   if bytes.is_empty() || bytes.len() > MAX_DIAGRAM_PREVIEW_SVG_BYTES || bytes.starts_with(&[0x1f, 0x8b]) {
     return Err(template_input_error(
       "INVALID_PREVIEW_SVG",
@@ -700,71 +843,191 @@ pub fn validate_static_svg_preview(bytes: &[u8]) -> Result<(), AuthError> {
   let mut reader = quick_xml::Reader::from_str(text);
   reader.config_mut().check_end_names = true;
   let mut buf = Vec::new();
+  let mut events = 0usize;
   let mut saw_svg_root = false;
-  loop {
-    match reader.read_event_into(&mut buf) {
-      Ok(quick_xml::events::Event::DocType(_)) => {
+  let mut root_closed = false;
+  let mut depth = 0usize;
+  let mut in_style_depth = 0usize;
+  let mut style_buf = String::new();
+
+  let check_element = |e: &quick_xml::events::BytesStart<'_>,
+                       decoder: quick_xml::Decoder,
+                       saw_svg_root: &mut bool,
+                       root_closed: bool|
+   -> Result<String, AuthError> {
+    if root_closed {
+      return Err(template_input_error(
+        "INVALID_PREVIEW_SVG",
+        "SVG preview must have a single root element",
+      ));
+    }
+    let name = e.name();
+    let local = std::str::from_utf8(xml_local_name(name.as_ref()))
+      .map_err(|_| template_input_error("INVALID_PREVIEW_SVG", "invalid UTF-8 SVG element name"))?
+      .to_ascii_lowercase();
+    if !*saw_svg_root {
+      if local != "svg" {
         return Err(template_input_error(
-          "UNSAFE_PREVIEW_SVG",
-          "SVG preview must not contain DOCTYPE declarations",
+          "INVALID_PREVIEW_SVG",
+          "SVG preview root element must be <svg>",
         ));
       }
-      Ok(quick_xml::events::Event::Start(ref e)) | Ok(quick_xml::events::Event::Empty(ref e)) => {
+      *saw_svg_root = true;
+    }
+    if matches!(
+      local.as_str(),
+      "script"
+        | "foreignobject"
+        | "iframe"
+        | "object"
+        | "embed"
+        | "a"
+        | "animate"
+        | "animatemotion"
+        | "animatetransform"
+        | "set"
+        | "handler"
+    ) {
+      return Err(template_input_error(
+        "UNSAFE_PREVIEW_SVG",
+        format!("SVG preview contains forbidden element <{local}>"),
+      ));
+    }
+    for attr in e.attributes() {
+      let attr =
+        attr.map_err(|err| template_input_error("INVALID_PREVIEW_SVG", format!("malformed SVG attribute: {err}")))?;
+      let attr_key = std::str::from_utf8(attr.key.as_ref())
+        .map_err(|_| template_input_error("INVALID_PREVIEW_SVG", "invalid UTF-8 SVG attribute name"))?
+        .to_ascii_lowercase();
+      let attr_local = std::str::from_utf8(xml_local_name(attr.key.as_ref()))
+        .map_err(|_| template_input_error("INVALID_PREVIEW_SVG", "invalid UTF-8 SVG attribute name"))?
+        .to_ascii_lowercase();
+      if attr_local.starts_with("on") || attr_key == "xml:base" {
+        return Err(template_input_error(
+          "UNSAFE_PREVIEW_SVG",
+          format!("SVG preview contains forbidden attribute '{attr_key}'"),
+        ));
+      }
+      let decoded = attr
+        .decoded_and_normalized_value(quick_xml::XmlVersion::Explicit1_0, decoder)
+        .map_err(|err| template_input_error("INVALID_PREVIEW_SVG", format!("malformed SVG attribute value: {err}")))?;
+      if decoded.contains('\\') {
+        return Err(template_input_error(
+          "UNSAFE_PREVIEW_SVG",
+          format!("SVG preview contains forbidden escape character in '{attr_key}'"),
+        ));
+      }
+      let normalized = decoded.trim().to_ascii_lowercase();
+      if matches!(attr_local.as_str(), "href" | "src") {
+        if !normalized.starts_with('#')
+          || normalized.len() < 2
+          || normalized.chars().any(|c| c.is_whitespace() || c.is_ascii_control())
+        {
+          return Err(template_input_error(
+            "UNSAFE_PREVIEW_SVG",
+            format!("SVG preview reference attribute '{attr_key}' must be a local #fragment"),
+          ));
+        }
+      }
+      if attr_local == "style" {
+        validate_svg_style_css(&decoded, "style")?;
+      } else {
+        let compact: String = normalized
+          .chars()
+          .filter(|c| !c.is_ascii_whitespace() && !c.is_ascii_control())
+          .collect();
+        for forbidden in ["javascript:", "vbscript:", "data:text/html"] {
+          if normalized.contains(forbidden) || compact.contains(forbidden) {
+            return Err(template_input_error(
+              "UNSAFE_PREVIEW_SVG",
+              format!("SVG preview contains forbidden scheme '{forbidden}' in '{attr_key}'"),
+            ));
+          }
+        }
+        validate_svg_urls(&normalized, &attr_key)?;
+      }
+    }
+    Ok(local)
+  };
+
+  loop {
+    events += 1;
+    if events > MAX_SVG_EVENTS {
+      return Err(template_input_error(
+        "INVALID_PREVIEW_SVG",
+        "SVG preview exceeds maximum XML event limit",
+      ));
+    }
+    match reader.read_event_into(&mut buf) {
+      Ok(quick_xml::events::Event::DocType(_)) | Ok(quick_xml::events::Event::PI(_)) => {
+        return Err(template_input_error(
+          "UNSAFE_PREVIEW_SVG",
+          "SVG preview must not contain DOCTYPE or processing instruction declarations",
+        ));
+      }
+      Ok(quick_xml::events::Event::Start(ref e)) => {
+        let local = check_element(e, reader.decoder(), &mut saw_svg_root, root_closed)?;
+        depth += 1;
+        if local == "style" {
+          in_style_depth += 1;
+        }
+      }
+      Ok(quick_xml::events::Event::Empty(ref e)) => {
+        let was_root = !saw_svg_root;
+        check_element(e, reader.decoder(), &mut saw_svg_root, root_closed)?;
+        if was_root {
+          root_closed = true;
+        }
+      }
+      Ok(quick_xml::events::Event::End(ref e)) => {
         let name = e.name();
         let local = std::str::from_utf8(xml_local_name(name.as_ref()))
           .unwrap_or("")
           .to_ascii_lowercase();
-        if !saw_svg_root {
-          if local != "svg" {
-            return Err(template_input_error(
-              "INVALID_PREVIEW_SVG",
-              "SVG preview root element must be <svg>",
-            ));
+        if local == "style" && in_style_depth > 0 {
+          in_style_depth -= 1;
+          if in_style_depth == 0 {
+            validate_svg_style_css(&style_buf, "<style>")?;
+            style_buf.clear();
           }
-          saw_svg_root = true;
         }
-        if matches!(
-          local.as_str(),
-          "script" | "foreignobject" | "iframe" | "object" | "embed"
-        ) {
+        if depth == 0 {
           return Err(template_input_error(
-            "UNSAFE_PREVIEW_SVG",
-            format!("SVG preview contains forbidden element <{local}>"),
+            "INVALID_PREVIEW_SVG",
+            "unexpected closing tag in SVG preview",
           ));
         }
-        for attr in e.attributes() {
-          let attr = attr
-            .map_err(|err| template_input_error("INVALID_PREVIEW_SVG", format!("malformed SVG attribute: {err}")))?;
-          let attr_local = std::str::from_utf8(xml_local_name(attr.key.as_ref()))
-            .unwrap_or("")
-            .to_ascii_lowercase();
-          if attr_local.starts_with("on") {
-            return Err(template_input_error(
-              "UNSAFE_PREVIEW_SVG",
-              format!("SVG preview contains forbidden event handler attribute '{attr_local}'"),
-            ));
-          }
-          let val = std::str::from_utf8(attr.value.as_ref())
-            .unwrap_or("")
-            .trim()
-            .to_ascii_lowercase();
-          if val.contains("javascript:")
-            || val.contains("vbscript:")
-            || val.contains("data:text/html")
-            || ((matches!(attr_local.as_str(), "href" | "src" | "style"))
-              && (val.contains("http://")
-                || val.contains("https://")
-                || val.starts_with("//")
-                || val.contains("file://")
-                || val.contains("url(//")
-                || val.contains("url(\"//")
-                || val.contains("url('//")))
-          {
-            return Err(template_input_error(
-              "UNSAFE_PREVIEW_SVG",
-              format!("SVG preview contains forbidden URL or external reference in '{attr_local}'"),
-            ));
-          }
+        depth -= 1;
+        if depth == 0 {
+          root_closed = true;
+        }
+      }
+      Ok(quick_xml::events::Event::Text(ref e)) if in_style_depth > 0 => {
+        let chunk = reader
+          .decoder()
+          .decode(e.as_ref())
+          .map_err(|err| template_input_error("INVALID_PREVIEW_SVG", format!("invalid SVG <style> text: {err}")))?;
+        style_buf.push_str(&chunk);
+      }
+      Ok(quick_xml::events::Event::CData(ref e)) if in_style_depth > 0 => {
+        let chunk = reader
+          .decoder()
+          .decode(e.as_ref())
+          .map_err(|err| template_input_error("INVALID_PREVIEW_SVG", format!("invalid SVG <style> CDATA: {err}")))?;
+        style_buf.push_str(&chunk);
+      }
+      Ok(quick_xml::events::Event::GeneralRef(ref r)) if in_style_depth > 0 => {
+        if let Ok(Some(ch)) = r.resolve_char_ref() {
+          style_buf.push(ch);
+        } else if let Ok(name) = r.decode()
+          && let Some(resolved) = quick_xml::escape::resolve_predefined_entity(&name)
+        {
+          style_buf.push_str(resolved);
+        } else {
+          return Err(template_input_error(
+            "UNSAFE_PREVIEW_SVG",
+            "SVG preview <style> contains an unknown XML entity reference",
+          ));
         }
       }
       Ok(quick_xml::events::Event::Eof) => break,
@@ -777,6 +1040,15 @@ pub fn validate_static_svg_preview(bytes: &[u8]) -> Result<(), AuthError> {
       }
     }
     buf.clear();
+  }
+  if in_style_depth > 0 {
+    validate_svg_style_css(&style_buf, "<style>")?;
+  }
+  if depth != 0 {
+    return Err(template_input_error(
+      "INVALID_PREVIEW_SVG",
+      "SVG preview is truncated or contains unclosed elements",
+    ));
   }
   if !saw_svg_root {
     return Err(template_input_error(
@@ -1748,7 +2020,7 @@ pub fn extract_diagram_entry_from_bundle(
   preview: bool,
   limits: TemplateBundleZipLimits,
 ) -> Result<Option<ExtractedDiagramAsset>, AuthError> {
-  if !is_valid_slug(template_id) {
+  if !is_valid_diagram_template_id(template_id) {
     return Err(template_input_error(
       "INVALID_TEMPLATE_ID",
       format!("invalid diagram template id '{template_id}'"),
@@ -1779,7 +2051,9 @@ pub fn extract_diagram_entry_from_bundle(
     let Some(preview_path) = entry.preview_path.as_deref() else {
       return Ok(None);
     };
-    if !is_safe_diagram_preview_svg_path(preview_path) {
+    if !is_safe_diagram_preview_svg_path(preview_path)
+      || is_reserved_diagram_cover_preview_path(&manifest, preview_path)
+    {
       return Err(template_input_error(
         "INVALID_PREVIEW_PATH",
         format!("invalid diagram preview path '{preview_path}'"),
@@ -2246,8 +2520,11 @@ fn normalize_template_input_from_archive(
       validate_static_svg_preview(&bytes)?;
       allowed_entries.insert(cover_path.to_string());
       Some(bytes)
-    } else if let Some(bytes) =
-      extract_file_bounded(archive, DIAGRAM_COVER_PREVIEW_ENTRY, limits, &mut total_extracted)?
+    } else if !diagram_meta
+      .templates
+      .iter()
+      .any(|entry| entry.preview_path.as_deref() == Some(DIAGRAM_COVER_PREVIEW_ENTRY))
+      && let Some(bytes) = extract_file_bounded(archive, DIAGRAM_COVER_PREVIEW_ENTRY, limits, &mut total_extracted)?
     {
       validate_static_svg_preview(&bytes)?;
       allowed_entries.insert(DIAGRAM_COVER_PREVIEW_ENTRY.to_string());
@@ -2261,7 +2538,7 @@ fn normalize_template_input_from_archive(
     let mut seen_ids = std::collections::HashSet::new();
     let mut seen_source_paths = std::collections::HashSet::new();
     for entry in &diagram_meta.templates {
-      if !is_valid_slug(&entry.id) || !seen_ids.insert(entry.id.as_str()) {
+      if !is_valid_diagram_template_id(&entry.id) || !seen_ids.insert(entry.id.as_str()) {
         return Err(template_input_error(
           "INVALID_DIAGRAM_TEMPLATE_ID",
           format!("invalid or duplicate diagram template id '{}'", entry.id),
@@ -2331,10 +2608,18 @@ fn normalize_template_input_from_archive(
 
       match (entry.preview_path.as_deref(), entry.preview_sha256.as_deref()) {
         (Some(preview_path), Some(declared_preview_sha)) => {
-          if !is_safe_diagram_preview_svg_path(preview_path) {
+          let is_cover_collision = is_reserved_diagram_cover_preview_path(&manifest, preview_path);
+          if !is_safe_diagram_preview_svg_path(preview_path) || is_cover_collision {
             return Err(template_input_error(
               "INVALID_PREVIEW_PATH",
-              format!("invalid diagram previewPath '{preview_path}'"),
+              if is_cover_collision {
+                format!(
+                  "diagram entry '{}' previewPath '{preview_path}' is reserved for the bundle cover preview",
+                  entry.id
+                )
+              } else {
+                format!("invalid diagram previewPath '{preview_path}'")
+              },
             ));
           }
           if !is_lower_sha256_hex(declared_preview_sha) {
@@ -2854,10 +3139,13 @@ pub fn validate_manifest(manifest: &Manifest) -> Vec<ValidationError> {
         let mut seen_ids = std::collections::HashSet::new();
         let mut seen_paths = std::collections::HashSet::new();
         for (idx, entry) in diagram.templates.iter().enumerate() {
-          if !is_valid_slug(&entry.id) || !seen_ids.insert(entry.id.as_str()) {
+          if !is_valid_diagram_template_id(&entry.id) || !seen_ids.insert(entry.id.as_str()) {
             errors.push(ValidationError {
               code: "INVALID_DIAGRAM_TEMPLATE_ID".to_string(),
-              message: format!("diagram.templates[{idx}] id '{}' must be a unique valid slug", entry.id),
+              message: format!(
+                "diagram.templates[{idx}] id '{}' must be a unique valid slug (<= {MAX_DIAGRAM_TEMPLATE_ID_LEN} chars)",
+                entry.id
+              ),
               field: Some("diagram.templates".to_string()),
               path: Some(format!("/manifest/diagram/templates/{idx}/id")),
               severity: ValidationSeverity::Error,
@@ -2926,10 +3214,15 @@ pub fn validate_manifest(manifest: &Manifest) -> Vec<ValidationError> {
           }
           match (entry.preview_path.as_deref(), entry.preview_sha256.as_deref()) {
             (Some(path), Some(sha)) => {
-              if !is_safe_diagram_preview_svg_path(path) {
+              let is_cover_collision = is_reserved_diagram_cover_preview_path(manifest, path);
+              if !is_safe_diagram_preview_svg_path(path) || is_cover_collision {
                 errors.push(ValidationError {
                   code: "INVALID_PREVIEW_PATH".to_string(),
-                  message: format!("diagram.templates[{idx}] previewPath '{path}' must be a safe previews/*.svg path"),
+                  message: if is_cover_collision {
+                    format!("diagram.templates[{idx}] previewPath '{path}' is reserved for the bundle cover preview")
+                  } else {
+                    format!("diagram.templates[{idx}] previewPath '{path}' must be a safe previews/*.svg path")
+                  },
                   field: Some("diagram.templates".to_string()),
                   path: Some(format!("/manifest/diagram/templates/{idx}/previewPath")),
                   severity: ValidationSeverity::Error,
@@ -3282,6 +3575,12 @@ pub fn create_diagram_export_bundle(
   }
 
   for entry in &diagram.templates {
+    if !is_valid_diagram_template_id(&entry.id) {
+      return Err(template_input_error(
+        "INVALID_DIAGRAM_TEMPLATE_ID",
+        format!("invalid diagram template id '{}'", entry.id),
+      ));
+    }
     if !is_safe_diagram_source_path(&entry.source_path, diagram.format) {
       return Err(template_input_error(
         "INVALID_SOURCE_PATH",
@@ -3303,10 +3602,18 @@ pub fn create_diagram_export_bundle(
     entries_to_write.insert(entry.source_path.clone(), source.clone());
 
     if let Some(preview_path) = entry.preview_path.as_deref() {
-      if !is_safe_diagram_preview_svg_path(preview_path) {
+      let is_cover_collision = is_reserved_diagram_cover_preview_path(manifest, preview_path);
+      if !is_safe_diagram_preview_svg_path(preview_path) || is_cover_collision {
         return Err(template_input_error(
           "INVALID_PREVIEW_PATH",
-          format!("invalid diagram preview path '{preview_path}'"),
+          if is_cover_collision {
+            format!(
+              "diagram entry '{}' previewPath '{preview_path}' is reserved for the bundle cover preview",
+              entry.id
+            )
+          } else {
+            format!("invalid diagram preview path '{preview_path}'")
+          },
         ));
       }
       let preview = diagram_previews.get(&entry.id).ok_or_else(|| {
@@ -5008,5 +5315,326 @@ mod tests {
     ]);
     let err = parse_bundle(&mismatch_zip).expect_err("checksum mismatch must fail");
     assert!(err.to_string().contains("CHECKSUM_MISMATCH"), "{err}");
+  }
+
+  #[test]
+  fn static_svg_preview_rejects_css_entity_pi_animation_and_url_bypasses_while_allowing_dark_media_style() {
+    let valid_dual_theme = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80" width="120" height="80"><defs><linearGradient id="grad"><stop offset="0%" stop-color="#fff"/><stop offset="100%" stop-color="#e2e8f0"/></linearGradient><circle id="dot" cx="16" cy="16" r="4"/></defs><style>@media (prefers-color-scheme: dark) { .s { stroke: #60a5fa; } } .box { fill: url(#grad); }</style><rect class="s box" x="4" y="4" width="112" height="72" stroke="#334155"/><use href="#dot"/></svg>"##;
+    validate_static_svg_preview(valid_dual_theme)
+      .expect("dual-theme SVG with @media prefers-color-scheme and local #fragment URLs must pass");
+
+    for (case, payload) in [
+      (
+        "style-import-url",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>@import url(https://evil.example/a.css);</style><rect width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "style-import-string",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>@import "https://evil.example/a.css";</style><rect width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "style-external-url",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>rect{fill:url(https://evil.example/x.svg#p)}</style><rect width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "style-protocol-relative-spaced-url",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>rect{fill:url(  //evil.example/x )}</style><rect width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "style-cdata-external-url",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style><![CDATA[rect{fill:url(https://evil.example/cdata)}]]></style><rect width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "style-entity-import",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>@imp&#x6f;rt "https://evil.example/a.css";</style><rect width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "style-expression",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>rect{width:expression(alert(1))}</style><rect width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "entity-encoded-javascript-href",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><use href="&#106;avascript:alert(1)"/></svg>"#.as_slice(),
+      ),
+      (
+        "entity-encoded-https-xlink-href",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10"><image xlink:href="&#104;ttps://evil.example/a.png" width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "xml-stylesheet-pi",
+        br#"<?xml-stylesheet type="text/css" href="https://evil.example/a.css"?><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "anchor-element",
+        br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><a href="#local"><rect width="10" height="10"/></a></svg>"##.as_slice(),
+      ),
+      (
+        "animate-element",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"><animate attributeName="x" from="0" to="10" dur="1s"/></rect></svg>"#.as_slice(),
+      ),
+      (
+        "animatemotion-element",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"><animateMotion path="M0,0 L10,10" dur="1s"/></rect></svg>"#.as_slice(),
+      ),
+      (
+        "animatetransform-element",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="1s"/></rect></svg>"#.as_slice(),
+      ),
+      (
+        "set-element",
+        br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"><set attributeName="fill" to="#000"/></rect></svg>"##.as_slice(),
+      ),
+      (
+        "handler-element",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><handler/></svg>"#.as_slice(),
+      ),
+      (
+        "fill-external-url",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect fill="url(https://evil.example/p.svg#g)" width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "fill-spaced-protocol-relative-url",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect fill="url(  //evil.example/p )" width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "style-attr-spaced-https-url",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect style="fill: url(  https://evil.example/p );" width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "style-comment-string-differential",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>.a{--x:"/*"}svg{background-image:url("https://evil.example/x.png")}.b{--y:"*/"}</style><rect width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "style-css-comment",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>/* note */ rect{fill:#000}</style><rect width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "style-image-set",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>svg{background-image:image-set("https://evil.example/x.png" 1x)}</style><rect width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "style-webkit-image-set",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>svg{background-image:-webkit-image-set("https://evil.example/x.png" 1x)}</style><rect width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "style-css-image-fn",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>svg{background-image:image("https://evil.example/x.png")}</style><rect width="10" height="10"/></svg>"#.as_slice(),
+      ),
+      (
+        "style-cross-fade",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>svg{background-image:cross-fade("https://evil.example/x.png", #fff)}</style><rect width="10" height="10"/></svg>"#.as_slice(),
+      ),
+    ] {
+      let err = validate_static_svg_preview(payload)
+        .expect_err(&format!("unsafe SVG bypass case '{case}' must be rejected"));
+      assert!(err.to_string().contains("UNSAFE_PREVIEW_SVG"), "case '{case}': {err}");
+    }
+  }
+
+  #[test]
+  fn bpmn_validator_rejects_truncated_multi_root_fake_namespace_and_malformed_child_attrs() {
+    for (case, payload) in [
+      (
+        "truncated-xml",
+        br#"<?xml version="1.0"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"><bpmn:process id="P1">"#.as_slice(),
+      ),
+      (
+        "trailing-empty-second-root",
+        br#"<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"><bpmn:process id="P1"/></bpmn:definitions><extra/>"#.as_slice(),
+      ),
+      (
+        "trailing-start-second-root",
+        br#"<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"><bpmn:process id="P1"/></bpmn:definitions><extra></extra>"#.as_slice(),
+      ),
+      (
+        "fake-target-namespace-only",
+        br#"<definitions targetNamespace="http://www.omg.org/spec/BPMN/20100524/MODEL"><process id="P1"/></definitions>"#.as_slice(),
+      ),
+      (
+        "duplicate-child-attr",
+        br#"<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"><bpmn:process id="P1" id="P2"/></bpmn:definitions>"#.as_slice(),
+      ),
+      (
+        "malformed-child-attr",
+        br#"<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"><bpmn:process id="P1"><bpmn:task broken/></bpmn:process></bpmn:definitions>"#.as_slice(),
+      ),
+      (
+        "trailing-root-text",
+        br#"<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"><bpmn:process id="P1"/></bpmn:definitions>garbage"#.as_slice(),
+      ),
+      (
+        "leading-root-cdata",
+        br#"<![CDATA[x]]><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"><bpmn:process id="P1"/></bpmn:definitions>"#.as_slice(),
+      ),
+    ] {
+      let err = validate_bpmn_source(payload).expect_err(&format!("BPMN case '{case}' must fail"));
+      assert!(err.to_string().contains("INVALID_BPMN_XML"), "case '{case}': {err}");
+    }
+  }
+
+  #[test]
+  fn diagram_bundle_reserves_cover_preview_caps_template_id_and_defaults_to_512_zip_entries() {
+    assert_eq!(TemplateBundleZipLimits::default().max_entries, 512);
+
+    let max_id = "a".repeat(MAX_DIAGRAM_TEMPLATE_ID_LEN);
+    let over_id = "a".repeat(MAX_DIAGRAM_TEMPLATE_ID_LEN + 1);
+    assert!(is_valid_diagram_template_id(&max_id));
+    assert!(!is_valid_diagram_template_id(&over_id));
+
+    let mmd = sample_mermaid_source();
+    let svg = sample_static_svg();
+
+    // Template entry claiming reserved `previews/cover.svg` must be rejected in manifest, parse, and export.
+    let cover_claim_entry = DiagramTemplateEntry {
+      id: "approval-flow".to_string(),
+      diagram_type: "flowchart".to_string(),
+      category: DiagramTemplateCategory::Processes,
+      complexity: DiagramTemplateComplexity::Starter,
+      title: "Approval Flow".to_string(),
+      description: "Attempts to claim cover path".to_string(),
+      locales: BTreeMap::new(),
+      tags: vec![],
+      source_path: "templates/approval-flow.mmd".to_string(),
+      source_sha256: sha256_hex(&mmd),
+      preview_path: Some(DIAGRAM_COVER_PREVIEW_ENTRY.to_string()),
+      preview_sha256: Some(sha256_hex(&svg)),
+    };
+    let manifest_claim_cover = make_valid_diagram_manifest(
+      "myoxus-cover-claim",
+      DiagramTemplateFormat::Mermaid,
+      vec![cover_claim_entry],
+      None,
+    );
+    assert!(
+      validate_manifest(&manifest_claim_cover)
+        .iter()
+        .any(|f| f.code == "INVALID_PREVIEW_PATH" && f.severity == ValidationSeverity::Error),
+      "validate_manifest must reject template previewPath == previews/cover.svg"
+    );
+    let claim_zip = create_zip_with_entries(&[
+      (
+        MANIFEST_ENTRY,
+        serde_json::to_vec(&manifest_claim_cover).unwrap().as_slice(),
+      ),
+      ("templates/approval-flow.mmd", mmd.as_slice()),
+      (DIAGRAM_COVER_PREVIEW_ENTRY, svg.as_slice()),
+    ]);
+    let parse_err =
+      parse_bundle(&claim_zip).expect_err("parse_bundle must reject reserved previews/cover.svg on entry");
+    assert!(parse_err.to_string().contains("INVALID_PREVIEW_PATH"), "{parse_err}");
+    let export_err = create_diagram_export_bundle(
+      &manifest_claim_cover,
+      &BTreeMap::from([("approval-flow".to_string(), mmd.clone())]),
+      &BTreeMap::from([("approval-flow".to_string(), svg.clone())]),
+      None,
+    )
+    .expect_err("create_diagram_export_bundle must reject reserved previews/cover.svg on entry");
+    assert!(export_err.to_string().contains("INVALID_PREVIEW_PATH"), "{export_err}");
+
+    // Custom manifest.preview_path collision must also be rejected across manifest, parse, extract, and export.
+    let custom_cover_entry = DiagramTemplateEntry {
+      id: "approval-flow".to_string(),
+      diagram_type: "flowchart".to_string(),
+      category: DiagramTemplateCategory::Processes,
+      complexity: DiagramTemplateComplexity::Starter,
+      title: "Approval Flow".to_string(),
+      description: "Collides with custom bundle cover".to_string(),
+      locales: BTreeMap::new(),
+      tags: vec![],
+      source_path: "templates/approval-flow.mmd".to_string(),
+      source_sha256: sha256_hex(&mmd),
+      preview_path: Some("previews/custom-cover.svg".to_string()),
+      preview_sha256: Some(sha256_hex(&svg)),
+    };
+    let mut custom_cover_manifest = make_valid_diagram_manifest(
+      "myoxus-custom-cover-claim",
+      DiagramTemplateFormat::Mermaid,
+      vec![custom_cover_entry.clone()],
+      Some(svg.as_slice()),
+    );
+    custom_cover_manifest.preview_path = Some("previews/custom-cover.svg".to_string());
+    assert!(
+      validate_manifest(&custom_cover_manifest)
+        .iter()
+        .any(|f| f.code == "INVALID_PREVIEW_PATH" && f.severity == ValidationSeverity::Error),
+      "validate_manifest must reject entry previewPath colliding with manifest.preview_path"
+    );
+    let custom_claim_zip = create_zip_with_entries(&[
+      (
+        MANIFEST_ENTRY,
+        serde_json::to_vec(&custom_cover_manifest).unwrap().as_slice(),
+      ),
+      ("templates/approval-flow.mmd", mmd.as_slice()),
+      ("previews/custom-cover.svg", svg.as_slice()),
+    ]);
+    let custom_parse_err =
+      parse_bundle(&custom_claim_zip).expect_err("parse_bundle must reject custom cover preview collision");
+    assert!(
+      custom_parse_err.to_string().contains("INVALID_PREVIEW_PATH"),
+      "{custom_parse_err}"
+    );
+    let custom_extract_err = extract_diagram_entry_from_bundle(
+      &custom_claim_zip,
+      "approval-flow",
+      true,
+      TemplateBundleZipLimits::default(),
+    )
+    .expect_err("extract_diagram_entry_from_bundle must reject custom cover preview collision");
+    assert!(
+      custom_extract_err.to_string().contains("INVALID_PREVIEW_PATH"),
+      "{custom_extract_err}"
+    );
+    let custom_export_err = create_diagram_export_bundle(
+      &custom_cover_manifest,
+      &BTreeMap::from([(custom_cover_entry.id.clone(), mmd.clone())]),
+      &BTreeMap::from([(custom_cover_entry.id, svg.clone())]),
+      Some(svg.as_slice()),
+    )
+    .expect_err("create_diagram_export_bundle must reject custom cover preview collision");
+    assert!(
+      custom_export_err.to_string().contains("INVALID_PREVIEW_PATH"),
+      "{custom_export_err}"
+    );
+
+    // Entry ID > 128 bytes must fail validate_manifest, parse_bundle, and selective extraction.
+    let long_id_entry = DiagramTemplateEntry {
+      id: over_id.clone(),
+      diagram_type: "flowchart".to_string(),
+      category: DiagramTemplateCategory::Processes,
+      complexity: DiagramTemplateComplexity::Starter,
+      title: "Overlong ID".to_string(),
+      description: "ID exceeds 128 chars".to_string(),
+      locales: BTreeMap::new(),
+      tags: vec![],
+      source_path: "templates/short-name.mmd".to_string(),
+      source_sha256: sha256_hex(&mmd),
+      preview_path: None,
+      preview_sha256: None,
+    };
+    let long_id_manifest = make_valid_diagram_manifest(
+      "myoxus-long-id",
+      DiagramTemplateFormat::Mermaid,
+      vec![long_id_entry],
+      None,
+    );
+    assert!(
+      validate_manifest(&long_id_manifest)
+        .iter()
+        .any(|f| f.code == "INVALID_DIAGRAM_TEMPLATE_ID" && f.severity == ValidationSeverity::Error),
+      "validate_manifest must reject diagram template id > 128 bytes"
+    );
+    let long_id_zip = create_zip_with_entries(&[
+      (
+        MANIFEST_ENTRY,
+        serde_json::to_vec(&long_id_manifest).unwrap().as_slice(),
+      ),
+      ("templates/short-name.mmd", mmd.as_slice()),
+    ]);
+    let err = parse_bundle(&long_id_zip).expect_err("parse_bundle must reject diagram template id > 128 bytes");
+    assert!(err.to_string().contains("INVALID_DIAGRAM_TEMPLATE_ID"), "{err}");
+    let extract_err =
+      extract_diagram_entry_from_bundle(&long_id_zip, &over_id, false, TemplateBundleZipLimits::default())
+        .expect_err("extract_diagram_entry_from_bundle must reject id > 128 bytes");
+    assert!(extract_err.to_string().contains("INVALID_TEMPLATE_ID"), "{extract_err}");
   }
 }

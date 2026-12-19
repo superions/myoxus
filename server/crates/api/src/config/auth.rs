@@ -1266,7 +1266,7 @@ pub(super) fn default_template_registry_drift_scan_interval_seconds() -> u64 {
 }
 
 pub(super) fn default_template_registry_zip_max_entries() -> u64 {
-  256
+  512
 }
 
 pub(super) fn default_template_registry_zip_max_total_uncompressed_size_mb() -> u64 {

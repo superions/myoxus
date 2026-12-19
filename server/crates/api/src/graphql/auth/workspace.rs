@@ -1540,6 +1540,7 @@ impl WorkspaceType {
     let requested_locale = locale
       .as_deref()
       .map(|s| s.trim().replace('_', "-").to_ascii_lowercase())
+      .filter(|s| !s.is_empty())
       .unwrap_or_else(|| "en".to_string());
     let base_locale = requested_locale.split('-').next().unwrap_or("en").to_string();
     let requested_format: Option<DiagramTemplateFormat> = format.map(Into::into);

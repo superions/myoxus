@@ -15,14 +15,38 @@
         <flowNodeRef>Gateway_ParallelJoin</flowNodeRef>
       </lane>
     </laneSet>
-    <startEvent id="Start_NeedIdentified" name="Need identified" />
-    <userTask id="Task_SubmitOrder" name="Submit order" />
-    <parallelGateway id="Gateway_ParallelSplit" />
-    <serviceTask id="Task_ProvisionAccess" name="Provision access" />
-    <userTask id="Task_VerifyCompliance" name="Verify compliance" />
-    <parallelGateway id="Gateway_ParallelJoin" />
-    <userTask id="Task_ConfirmHandover" name="Confirm handover" />
-    <endEvent id="End_Completed" name="Completed" />
+    <startEvent id="Start_NeedIdentified" name="Need identified">
+      <outgoing>Flow_StartToSubmit</outgoing>
+    </startEvent>
+    <userTask id="Task_SubmitOrder" name="Submit order">
+      <incoming>Flow_StartToSubmit</incoming>
+      <outgoing>Flow_SubmitToSplit</outgoing>
+    </userTask>
+    <parallelGateway id="Gateway_ParallelSplit">
+      <incoming>Flow_SubmitToSplit</incoming>
+      <outgoing>Flow_SplitToProvision</outgoing>
+      <outgoing>Flow_SplitToVerify</outgoing>
+    </parallelGateway>
+    <serviceTask id="Task_ProvisionAccess" name="Provision access">
+      <incoming>Flow_SplitToProvision</incoming>
+      <outgoing>Flow_ProvisionToJoin</outgoing>
+    </serviceTask>
+    <userTask id="Task_VerifyCompliance" name="Verify compliance">
+      <incoming>Flow_SplitToVerify</incoming>
+      <outgoing>Flow_VerifyToJoin</outgoing>
+    </userTask>
+    <parallelGateway id="Gateway_ParallelJoin">
+      <incoming>Flow_ProvisionToJoin</incoming>
+      <incoming>Flow_VerifyToJoin</incoming>
+      <outgoing>Flow_JoinToConfirm</outgoing>
+    </parallelGateway>
+    <userTask id="Task_ConfirmHandover" name="Confirm handover">
+      <incoming>Flow_JoinToConfirm</incoming>
+      <outgoing>Flow_ConfirmToEnd</outgoing>
+    </userTask>
+    <endEvent id="End_Completed" name="Completed">
+      <incoming>Flow_ConfirmToEnd</incoming>
+    </endEvent>
     <sequenceFlow id="Flow_StartToSubmit" sourceRef="Start_NeedIdentified" targetRef="Task_SubmitOrder" />
     <sequenceFlow id="Flow_SubmitToSplit" sourceRef="Task_SubmitOrder" targetRef="Gateway_ParallelSplit" />
     <sequenceFlow id="Flow_SplitToProvision" sourceRef="Gateway_ParallelSplit" targetRef="Task_ProvisionAccess" />

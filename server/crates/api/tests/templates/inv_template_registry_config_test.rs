@@ -8,7 +8,7 @@ use serde::Deserialize;
 #[test]
 fn inv_tr_cfg_zip01_zip_limits_defaults() {
   let cfg = TemplateRegistryZipLimitsConfig::default();
-  assert_eq!(cfg.max_entries, 256);
+  assert_eq!(cfg.max_entries, 512);
   assert_eq!(cfg.max_total_uncompressed_size_mb, 200);
   assert_eq!(cfg.max_entry_uncompressed_size_mb, 50);
   assert_eq!(cfg.max_compression_ratio, 200.0);
@@ -54,7 +54,7 @@ fn inv_tr_cfg_zip04_template_registry_defaults_embed_zip_defaults() {
   assert_eq!(cfg.reconcile_default_mode, "managed_until_local_edit");
   assert!(cfg.drift_scan_enabled);
   assert_eq!(cfg.drift_scan_interval_seconds, 3600);
-  assert_eq!(cfg.zip_limits.max_entries, 256);
+  assert_eq!(cfg.zip_limits.max_entries, 512);
   assert_eq!(cfg.zip_limits.max_total_uncompressed_size_mb, 200);
   assert_eq!(cfg.zip_limits.max_entry_uncompressed_size_mb, 50);
   assert_eq!(cfg.zip_limits.max_compression_ratio, 200.0);

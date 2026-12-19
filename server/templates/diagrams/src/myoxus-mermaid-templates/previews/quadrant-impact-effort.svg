@@ -1,11 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
-  <rect x="26" y="14" width="94" height="53" fill="#f43f5e" fill-opacity="0.09" stroke="#64748b" stroke-opacity="0.4" stroke-width="1"/>
-  <rect x="120" y="14" width="94" height="53" fill="#6366f1" fill-opacity="0.1" stroke="#64748b" stroke-opacity="0.4" stroke-width="1"/>
-  <rect x="26" y="67" width="94" height="53" fill="#64748b" fill-opacity="0.08" stroke="#64748b" stroke-opacity="0.4" stroke-width="1"/>
-  <rect x="120" y="67" width="94" height="53" fill="#10b981" fill-opacity="0.11" stroke="#64748b" stroke-opacity="0.4" stroke-width="1"/>
-  <circle cx="186" cy="96" r="5" fill="#10b981"/>
-  <circle cx="164" cy="84" r="5" fill="#10b981"/>
-  <circle cx="192" cy="34" r="5" fill="#6366f1"/>
-  <circle cx="76" cy="98" r="5" fill="#3b82f6"/>
-  <circle cx="56" cy="30" r="5" fill="#f43f5e"/>
+  <style>@media (prefers-color-scheme: dark){.fb{fill:#60a5fa}.fi{fill:#818cf8}.fe{fill:#34d399}.fr{fill:#f87171}.fs{fill:#94a3b8}.ss{stroke:#94a3b8}}</style>
+  <rect x="26" y="14" width="94" height="53" fill="#dc2626" fill-opacity="0.09" stroke="#475569" stroke-opacity="0.65" stroke-width="1" class="fr ss"/>
+  <rect x="120" y="14" width="94" height="53" fill="#4f46e5" fill-opacity="0.1" stroke="#475569" stroke-opacity="0.65" stroke-width="1" class="fi ss"/>
+  <rect x="26" y="67" width="94" height="53" fill="#475569" fill-opacity="0.08" stroke="#475569" stroke-opacity="0.65" stroke-width="1" class="fs ss"/>
+  <rect x="120" y="67" width="94" height="53" fill="#059669" fill-opacity="0.11" stroke="#475569" stroke-opacity="0.65" stroke-width="1" class="fe ss"/>
+  <circle cx="186" cy="96" r="5" fill="#059669" class="fe"/>
+  <circle cx="164" cy="84" r="5" fill="#059669" class="fe"/>
+  <circle cx="192" cy="34" r="5" fill="#4f46e5" class="fi"/>
+  <circle cx="76" cy="98" r="5" fill="#2563eb" class="fb"/>
+  <circle cx="56" cy="30" r="5" fill="#dc2626" class="fr"/>
 </svg>

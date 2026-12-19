@@ -19,6 +19,7 @@ import {
   Badge,
   Box,
   Button,
+  downloadBlob,
   Divider,
   Group,
   HiddenFileInput,
@@ -128,22 +129,18 @@ export function BpmnEditorDialog({
     candidateRevision?: string,
     revisionKind: "current" | "version" = "current",
   ) => {
-    const url = URL.createObjectURL(
+    const candidateName = candidateRevision
+      ? `-${revisionKind}-${candidateRevision.replace(/[^a-zA-Z0-9_-]/g, "_")}`
+      : "";
+    downloadBlob(
       new Blob([typeof data === "string" ? data : data.slice().buffer], {
         type:
           format === "svg"
             ? "image/svg+xml;charset=utf-8"
             : "application/xml;charset=utf-8",
       }),
+      `BPMN-${session.request.blockId}${candidateName}.${format}`,
     );
-    const link = document.createElement("a");
-    link.href = url;
-    const candidateName = candidateRevision
-      ? `-${revisionKind}-${candidateRevision.replace(/[^a-zA-Z0-9_-]/g, "_")}`
-      : "";
-    link.download = `BPMN-${session.request.blockId}${candidateName}.${format}`;
-    link.click();
-    URL.revokeObjectURL(url);
   };
   const status = {
     loading: t.Loading(),
@@ -202,7 +199,7 @@ export function BpmnEditorDialog({
     return () => clearTimeout(timer);
   }, [state.source?.revision]);
   const hasExistingShapes = Boolean(
-    state.source && /<bpmndi:BPMNShape\b/.test(state.source.xml),
+    state.source && /<(?:[A-Za-z_][\w.-]*:)?BPMNShape\b/.test(state.source.xml),
   );
   const applyDiagramTemplate = useCallback(
     async ({ source }: DiagramTemplateSelection) => {

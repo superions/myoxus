@@ -2,11 +2,12 @@
 
 [Documentation](../../README.md) / [Operations](../README.md) / [Integrations](./README.md)
 
-The Template Registry manages reusable document templates that users can apply
-when creating new pages. Operators can import template bundles, publish
-revisions, assign templates to workspaces, and monitor reconciliation jobs and
-workspace instances. During startup, server releases also register the native
-document bundles configured by the release base.
+The Template Registry manages reusable document, presentation, and diagram
+templates (Mermaid & BPMN 2.0) that users can apply when creating or authoring
+workspace content. Operators can import template bundles, publish revisions,
+assign templates to workspaces, and monitor reconciliation jobs and workspace
+instances. During startup, server releases also register the native document,
+presentation, and diagram bundles configured by the release base.
 
 Building blocks use this same Registry with `category: building-blocks` and
 work-area tags. Admin category filtering, native import/export, publication,
@@ -109,7 +110,7 @@ template_registry:
   enabled: false # default: false; set true to enable the template registry
   import_max_bundle_size_mb: 50 # maximum ZIP/POTX upload size
   zip_limits:
-    max_entries: 256 # max files inside ZIP
+    max_entries: 512 # max files inside ZIP (fits max 128 diagram templates + previews + manifest + cover)
     max_total_uncompressed_size_mb: 200 # safety limit for ZIP bomb protection
     max_entry_uncompressed_size_mb: 50 # per-file limit
     max_compression_ratio: 200.0 # ratio safety limit
@@ -182,7 +183,7 @@ Operators can author pure `manifest.json` + `templates/*` archives with zero bui
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": 1,
   "kind": "diagram",
   "template_id": "acme-architecture-diagrams",
   "version": "1.0.0",
@@ -221,17 +222,18 @@ Operators can author pure `manifest.json` + `templates/*` archives with zero bui
 Every upload (Admin UI, API, CLI, or Basis Feature capture) enforces strict content-first validation:
 
 - **Deterministic compression-independent checksum:** `manifest.checksum` is the SHA-256 hex digest of the canonical UTF-8 preimage (`myoxus-diagram-bundle-v1`) covering bundle metadata, optional cover SHA-256, and sorted `(sourcePath, sourceSha256, previewPath, previewSha256)` entry metadata — not raw ZIP bytes. Re-packing identical sources preserves checksum identity across compression settings.
-- **Entry count and archive limits:** A bundle must declare between **1 and 128** template entries and stay within `template_registry.import_max_bundle_size_mb` and `template_registry.zip_limits`. Undeclared files, duplicate ZIP entries, duplicate template IDs, duplicate `sourcePath` values, and missing declared files are rejected.
-- **Safe relative paths:** Every `sourcePath` must strictly match `templates/<slug>.mmd` (Mermaid) or `templates/<slug>.bpmn` (BPMN); optional `previewPath` and cover `preview_path` must strictly match `previews/<slug>.svg` (no `..` traversal, backslashes, colons, or extra path segments).
+- **Entry count, identifier, and archive limits:** A bundle must declare between **1 and 128** template entries (each with a unique lowercase slug `id` of at most **128** characters and at most **24** tags), keep each `.mmd`/`.bpmn` source within **2 MiB** and each `.svg` preview within **1 MiB**, and stay within `template_registry.import_max_bundle_size_mb` and `template_registry.zip_limits` (default `max_entries: 512`, fitting a full 128-template bundle with per-template previews, `manifest.json`, and `previews/cover.svg`). Undeclared files, duplicate ZIP entries, duplicate template IDs, duplicate `sourcePath` values, and missing declared files are rejected.
+- **Safe relative paths:** Every `sourcePath` must strictly match `templates/<slug>.mmd` (Mermaid) or `templates/<slug>.bpmn` (BPMN); optional `previewPath` and cover `preview_path` must strictly match `previews/<slug>.svg` (no `..` traversal, backslashes, colons, or extra path segments). `previews/cover.svg` is reserved exclusively for top-level bundle cover metadata (`manifest.preview_path`) and may not be reused as an individual template entry's `previewPath`.
 - **Source integrity and syntax:** Each source must be valid UTF-8 matching its lowercase 64-hex `sourceSha256`.
   - **Mermaid (`.mmd`):** `diagramType` must be one of the 22 canonical visual Mermaid families (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`, `architecture`, `c4`, `block`, `requirementDiagram`, `mindmap`, `gitGraph`, `gantt`, `timeline`, `kanban`, `journey`, `packet`, `pie`, `quadrantChart`, `radar`, `sankey`, `xychart`, `treemap`), and the `.mmd` source must pass directive header verification.
-  - **BPMN 2.0 (`.bpmn`):** `diagramType` must be `"bpmn"`. XML sources strictly reject `<!DOCTYPE` and `<!ENTITY` (XXE protection) and must parse as well-formed BPMN 2.0 `<definitions>` containing at least one `<process>`.
-- **Static SVG preview sanitization:** When `previewPath` is set, `previewSha256` is required and verified. Every entry preview and optional cover SVG must pass static SVG validation — rejecting `<script>`, `<foreignObject>`, inline `on*` event handlers, `javascript:`/`vbscript:`/`data:text/html` URLs, external `http(s)://` references, and XML `<!DOCTYPE`/`<!ENTITY` declarations.
+  - **BPMN 2.0 (`.bpmn`):** `diagramType` must be `"bpmn"`. XML sources strictly reject `<!DOCTYPE` and `<!ENTITY` (XXE protection) and must parse as single-root, well-formed BPMN 2.0 `<definitions>` declaring the BPMN 2.0 XML namespace (`xmlns` / `xmlns:*`) and containing at least one `<process>`. (The repository's deterministic starter-bundle packer additionally requires `<bpmndi:BPMNDiagram>` geometry so shipped starter templates open directly in the visual BPMN editor.)
+- **Static SVG preview sanitization:** When `previewPath` is set, `previewSha256` is required and verified. Every entry preview and optional cover SVG passes decoded-attribute XML inspection and the `usvg`-backed static SVG validator — permitting safe light/dark `@media (prefers-color-scheme: dark)` `<style>` rules while strictly rejecting XML processing instructions (`<?...?>`), `<script>`, `<foreignObject>`, `<iframe>`, `<object>`, `<embed>`, `<a>`, `<animate*>`, `<set>`, `<handler>`, inline `on*` event handlers, `@import`, `javascript:`/`vbscript:`/`expression(`/`data:text/html`, non-local `href`/`src` (must start with `#`), non-local `url(...)` references across attributes and `<style>` blocks, and XML `<!DOCTYPE`/`<!ENTITY` declarations.
+- **Deterministic starter-bundle packing & CI verification:** Shipped starter sources under `server/templates/diagrams/src/` are packed and verified deterministically via `node build/scripts/templates/pack-diagram-bundles.mjs` (and `--check` in the `templates.native-assets` matrix gate).
 
 ### Zero-recompile upload, publishing, assignment, and pinning
 
 1. **Upload a new bundle or revision (no restart required):**
-   - **Admin UI:** Navigate to **Admin → Templates → Import**, upload the `.zip` archive, and inspect the detected `diagram_template_bundle` format, `Mermaid`/`BPMN` format metadata, and contained templates summary.
+   - **Admin UI:** Navigate to **Admin → Templates → Import**, upload the `.zip` archive, and inspect the detected `diagram_template_bundle` format, `Mermaid`/`BPMN` format metadata, optional cover preview, and contained templates with per-template SVG thumbnails.
    - **CLI (trusted local host):**
      ```bash
      myoxus-cli templates import /path/to/acme-architecture-diagrams-1.0.0.zip
@@ -239,10 +241,10 @@ Every upload (Admin UI, API, CLI, or Basis Feature capture) enforces strict cont
      This routes through the full Template Registry validation pipeline and stores the canonical ZIP and optional cover preview blobs without fabricating a user actor.
 2. **Publish the validated revision:** Navigate to **Admin → Templates → Versions**, select the diagram catalog entry, and click **Publish** (or call GraphQL `publishRevision`; see [Publish a revision](../../api/server/template-registry.md#publish-a-revision)).
 3. **Assign to workspaces and manage pinning:**
-   - Navigate to **Admin → Templates → Assignments** (or call GraphQL `assignTemplateToWorkspace`). Diagram bundles do not materialize workspace page documents; once published and assigned, internal workspace members receive them immediately via `workspace.diagramTemplates` (External members are denied even with document grants).
-   - Workspaces assigned with `Published` receive new revisions (e.g. `1.0.1`) immediately upon publication.
+   - Navigate to **Admin → Templates → Assignments** (or call GraphQL `assignTemplateToWorkspace`). Diagram bundles do not materialize workspace page documents and never enqueue startup document reconciliation; once published and assigned, internal workspace members receive them immediately via `workspace.diagramTemplates` and the authenticated ETag-cached REST asset endpoints (`GET /api/templates/revisions/{revision_id}/diagrams/{template_id}` and `/preview`; External members are denied even with document grants; see [Discover and fetch managed diagram templates](../../api/server/template-registry.md#discover-and-fetch-managed-diagram-templates)).
+   - Workspaces assigned with `Published` receive new revisions (e.g. `1.0.1`) immediately upon publication — reopening a diagram template picker refreshes in the background without requiring a client reload or server restart.
    - Workspaces assigned with `PinnedRevision` remain on their selected predecessor revision (e.g. `1.0.0`) even after newer revisions are published.
-4. **Inspect and export:** Filter **Admin → Templates → Catalog** by **Template type → Diagrams** and open any entry's detail drawer to inspect its format, optional cover preview, and contained templates grouped by diagram type. Download an exact canonical `.zip` for any Published or Deprecated revision via **Admin → Templates → Versions → Export**, `GET /api/admin/templates/export/{revision_id}`, or `myoxus-cli templates export <template-id> -o <slug>-<version>.zip`.
+4. **Inspect and export:** Filter **Admin → Templates → Catalog** by **Template type → Diagrams** and open any entry's detail drawer to inspect its format, cover preview, and contained templates with localized family headings and SVG thumbnails. Download an exact canonical `.zip` for any Published or Deprecated revision via **Admin → Templates → Versions → Export**, `GET /api/admin/templates/export/{revision_id}`, or `myoxus-cli templates export <template-id> -o <slug>-<version>.zip` (honoring configured `template_registry.zip_limits`).
 5. **Release Feature Bundle packaging:** When maintaining release-shipped `diagramTemplate` components inside `myoxus.features.base`, pack and verify offline with:
    ```bash
    myoxus-cli templates feature-bundle pack \

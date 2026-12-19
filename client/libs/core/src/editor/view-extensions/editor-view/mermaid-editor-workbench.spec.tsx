@@ -25,7 +25,10 @@ import {
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ReadingSnapshotContext } from "../../virgultum/doc-editor/reading-snapshot-context";
-import { MermaidBlockShell } from "./mermaid-editor-workbench";
+import {
+  MermaidBlockShell,
+  MermaidEmbeddedTitle,
+} from "./mermaid-editor-workbench";
 
 vi.unmock("@myoxus/i18n");
 
@@ -130,11 +133,14 @@ function makeShellProps(
 function renderWithTemplateService(
   ui: ReactNode,
   options?: {
+    bundles?: readonly WorkspaceDiagramTemplateBundleDescriptor[];
     sourceText?: string;
     readingSnapshot?: boolean;
   },
 ) {
-  const listDiagramTemplates = vi.fn(async () => [GANTT_BUNDLE]);
+  const listDiagramTemplates = vi.fn(
+    async () => options?.bundles ?? [GANTT_BUNDLE],
+  );
   const loadDiagramTemplateSource = vi.fn(
     async () =>
       options?.sourceText ??
@@ -184,7 +190,7 @@ describe("MermaidBlockShell managed template picker", () => {
       </I18nextProvider>,
     );
 
-    expect(screen.getByTestId("mermaid-body")).toBeTruthy();
+    expect(screen.getByTestId("mermaid-body")).toBeInstanceOf(HTMLElement);
     expect(screen.queryByTestId("mermaid-shell-templates")).toBeNull();
   });
 
@@ -203,6 +209,7 @@ describe("MermaidBlockShell managed template picker", () => {
       expect(onSourceEdit).toHaveBeenCalledWith(
         createMermaidSourceEditIntent(
           "gantt\n  title Release\n  dateFormat YYYY-MM-DD\n  section Build\n  Ship :2026-05-01, 2d",
+          { preserveMode: true },
         ),
       );
     });
@@ -258,7 +265,12 @@ describe("MermaidBlockShell managed template picker", () => {
     );
 
     await waitFor(() => {
-      expect(onSourceEdit).toHaveBeenCalledTimes(1);
+      expect(onSourceEdit).toHaveBeenCalledWith(
+        createMermaidSourceEditIntent(
+          "gantt\n  title Release\n  dateFormat YYYY-MM-DD\n  section Build\n  Ship :2026-05-01, 2d",
+          { preserveMode: true },
+        ),
+      );
     });
     view.unmount();
 
@@ -273,5 +285,71 @@ describe("MermaidBlockShell managed template picker", () => {
       <MermaidBlockShell props={makeShellProps({ diagramType: "unknown" })} />,
     );
     expect(screen.queryByTestId("mermaid-shell-templates")).toBeNull();
+  });
+
+  test("MermaidEmbeddedTitle avoids empty padding strip when offline/empty and preserves mode on template recovery", async () => {
+    const onSourceEdit = vi.fn();
+    const emptyView = renderWithTemplateService(
+      <MermaidEmbeddedTitle
+        props={{
+          diagramType: "gantt",
+          onActionTargetChange: vi.fn(),
+          onSourceEdit,
+          onTitleChange: vi.fn(),
+          placeholder: "Untitled",
+          readonly: false,
+          source: getMermaidInitialSource("gantt"),
+          title: "",
+          titlePresentation: { visible: false },
+        }}
+      />,
+      { bundles: [] },
+    );
+    await waitFor(() => {
+      expect(screen.queryByTestId("mermaid-shell-templates")).toBeNull();
+    });
+    const emptyTitleGroup = emptyView.container.querySelector<HTMLElement>(
+      '[data-myoxus-ui-role="mermaid-embedded-title"]',
+    );
+    expect(emptyTitleGroup).toBeInstanceOf(HTMLElement);
+    expect(emptyTitleGroup?.style.paddingInline).toBe("");
+    expect(emptyTitleGroup?.style.paddingTop).toBe("");
+    emptyView.unmount();
+
+    const { listDiagramTemplates } = renderWithTemplateService(
+      <MermaidEmbeddedTitle
+        props={{
+          diagramType: "gantt",
+          onActionTargetChange: vi.fn(),
+          onSourceEdit,
+          onTitleChange: vi.fn(),
+          placeholder: "Untitled",
+          readonly: true,
+          templateReadonly: false,
+          source: "",
+          title: "",
+          titlePresentation: { visible: false },
+        }}
+      />,
+    );
+
+    const trigger = await screen.findByTestId("mermaid-shell-templates");
+    expect(listDiagramTemplates).toHaveBeenCalledTimes(1);
+    fireEvent.click(trigger);
+    await waitFor(() => {
+      expect(listDiagramTemplates).toHaveBeenCalledTimes(2);
+    });
+    fireEvent.click(
+      await screen.findByTestId("diagram-template-card-gantt-release"),
+    );
+
+    await waitFor(() => {
+      expect(onSourceEdit).toHaveBeenCalledWith(
+        createMermaidSourceEditIntent(
+          "gantt\n  title Release\n  dateFormat YYYY-MM-DD\n  section Build\n  Ship :2026-05-01, 2d",
+          { preserveMode: true },
+        ),
+      );
+    });
   });
 });

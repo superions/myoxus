@@ -27,6 +27,9 @@ describe("Facade metric primitives", () => {
     expect(screen.getByText("rolling window").dataset.myoxusUiRole).toBe(
       "metric-hint",
     );
+    expect(
+      screen.getByText("Requests").closest(".mantine-Stat-root"),
+    ).not.toBeNull();
   });
 
   test("StatGrid and StatCell provide reusable live-stat chrome", () => {
@@ -48,6 +51,9 @@ describe("Facade metric primitives", () => {
     expect(screen.getByText("standalone").dataset.myoxusUiRole).toBe(
       "metric-value",
     );
+    expect(
+      screen.getByText("Buffered").closest(".mantine-Stat-root"),
+    ).not.toBeNull();
   });
 
   test("StatCell can render compact values for dense settings surfaces", () => {

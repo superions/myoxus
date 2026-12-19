@@ -62,4 +62,34 @@ describe("Facade PopoverContent", () => {
       expect(onPointerDown).toHaveBeenCalledOnce();
     },
   );
+
+  test("forwards clickOutsideCapture so outside elements stopping bubble propagation still dismiss", () => {
+    const onChange = vi.fn();
+    render(
+      <MyoxusUIProvider env="test">
+        <button
+          type="button"
+          onMouseDown={(event) => event.stopPropagation()}
+        >
+          Canvas blocker
+        </button>
+        <Popover
+          opened
+          clickOutsideCapture
+          closeOnClickOutside
+          onChange={onChange}
+        >
+          <PopoverTarget>
+            <button type="button">Trigger</button>
+          </PopoverTarget>
+          <PopoverContent>
+            <span>Popover body</span>
+          </PopoverContent>
+        </Popover>
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Canvas blocker" }));
+    expect(onChange).toHaveBeenCalledWith(false);
+  });
 });

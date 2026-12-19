@@ -2,6 +2,11 @@
 
 import { remapBpmnTemplateIds } from "@myoxus/core/modules/bpmn-editor/remap-bpmn-ids";
 import {
+  DefaultServerService,
+  ServerService,
+  WorkspaceServerService,
+} from "@myoxus/core/modules/server";
+import {
   TemplateDocService,
   type WorkspaceDiagramTemplateEntryDescriptor,
 } from "@myoxus/core/modules/template-doc";
@@ -28,10 +33,14 @@ import {
 } from "@virgultum/editor/widgets/edgeless-toolbar";
 
 const MAX_CACHE_KEYS = 16;
-const descriptorCache = new Map<
-  string,
-  readonly WorkspaceDiagramTemplateEntryDescriptor[]
->();
+const DESCRIPTOR_CACHE_TTL_MS = 60_000;
+
+interface CachedDescriptorRecord {
+  readonly entries: readonly WorkspaceDiagramTemplateEntryDescriptor[];
+  readonly fetchedAt: number;
+}
+
+const descriptorCache = new Map<string, CachedDescriptorRecord>();
 const inFlightPrefetches = new Map<
   string,
   Promise<readonly WorkspaceDiagramTemplateEntryDescriptor[]>
@@ -69,18 +78,20 @@ async function insertManagedDiagramTemplate({
   block: BlockComponent;
   gfx: GfxController;
 }): Promise<void> {
-  if (block.store.readonly) return;
+  if (!block.isConnected || block.store.readonly) return;
   if (entry.format === "bpmn" && gfx.viewport.locked) return;
 
   try {
     const source = await templateDocService.loadDiagramTemplateSource(entry);
-    if (block.store.readonly) return;
+    if (!block.isConnected || block.store.readonly) return;
 
     if (entry.format === "bpmn") {
       if (gfx.viewport.locked) return;
       const { insertBpmnEdgelessNote, requestBpmnEditor } =
         await import("@virgultum/block-bpmn");
-      if (block.store.readonly || gfx.viewport.locked) return;
+      if (!block.isConnected || block.store.readonly || gfx.viewport.locked) {
+        return;
+      }
       const remapped = remapBpmnTemplateIds(source);
       const [x, y] = gfx.viewport.toViewCoord(
         gfx.viewport.centerX,
@@ -97,23 +108,26 @@ async function insertManagedDiagramTemplate({
         throw new Error(result.code);
       }
       await requestBpmnEditor(block.std, result.blockId);
+      if (!block.isConnected || block.store.readonly) return;
       return;
     }
 
     const { insertMermaidEdgelessDiagramCommand, prepareMermaidFamilySource } =
       await import("@virgultum/block-mermaid");
+    if (!block.isConnected || block.store.readonly) return;
     await prepareMermaidFamilySource(source);
-    if (block.store.readonly) return;
+    if (!block.isConnected || block.store.readonly) return;
     const result = block.std.command.exec(insertMermaidEdgelessDiagramCommand, {
       source,
       title: entry.title,
     });
-    const insertedId = result[1].insertedMermaidBlockId;
-    if (result[0] && insertedId) {
-      const owner = gfx.getElementById(insertedId);
-      if (owner && "xywh" in owner && typeof owner.xywh === "string") {
-        gfx.fitToScreen({ bounds: [Bound.deserialize(owner.xywh)] });
-      }
+    const insertedId = result[1]?.insertedMermaidBlockId;
+    if (!result[0] || !insertedId) {
+      throw new Error("MERMAID_INSERT_FAILED");
+    }
+    const owner = gfx.getElementById(insertedId);
+    if (owner && "xywh" in owner && typeof owner.xywh === "string") {
+      gfx.fitToScreen({ bounds: [Bound.deserialize(owner.xywh)] });
     }
   } catch {
     notify.error(
@@ -158,6 +172,9 @@ export function patchDiagramTemplatePackProvider(
 } {
   const templateDocService = framework.getOptional(TemplateDocService);
   const workspaceService = framework.getOptional(WorkspaceService);
+  const workspaceServerService = framework.getOptional(WorkspaceServerService);
+  const serverService = framework.getOptional(ServerService);
+  const defaultServerService = framework.getOptional(DefaultServerService);
   const serviceIdentifier = createIdentifier<
     LifeCycleWatcher & DiagramTemplatePackProvider
   >("MyoxusDiagramTemplatePackProvider");
@@ -169,7 +186,8 @@ export function patchDiagramTemplatePackProvider(
     static override key = "myoxus-diagram-template-pack-provider";
 
     #disposed = false;
-    #cachedKey: string | null = null;
+    #cachedEntriesRef:
+      readonly WorkspaceDiagramTemplateEntryDescriptor[] | null = null;
     #cachedToolbarEntries: DiagramTemplatePackEntry[] = [];
 
     static override setup(di: Container) {
@@ -196,31 +214,51 @@ export function patchDiagramTemplatePackProvider(
       if (!workspace || workspace.flavour === "local" || !templateDocService) {
         return null;
       }
-      return `${workspace.id}:${locale}`;
+      const server =
+        workspaceServerService?.server ??
+        serverService?.server ??
+        defaultServerService?.server ??
+        null;
+      const serverId = server?.id ?? "default";
+      const accountId = server?.account$?.value?.id ?? "anonymous";
+      return `${serverId}:${accountId}:${workspace.id}:${locale}`;
     }
 
-    #prefetch(locale: string): void {
+    #prefetch(locale: string, force = false): void {
       if (this.#disposed || !templateDocService) return;
       const key = this.#cacheKeyFor(locale);
-      if (!key || descriptorCache.has(key) || inFlightPrefetches.has(key)) {
+      if (!key || inFlightPrefetches.has(key)) {
+        return;
+      }
+      const existing = descriptorCache.get(key);
+      if (
+        !force &&
+        existing &&
+        Date.now() - existing.fetchedAt < DESCRIPTOR_CACHE_TTL_MS
+      ) {
         return;
       }
       const request = templateDocService
         .listDiagramTemplates({ locale })
         .then((bundles) => {
           const flattened = bundles.flatMap((bundle) => bundle.templates);
-          if (descriptorCache.size >= MAX_CACHE_KEYS) {
+          if (descriptorCache.has(key)) {
+            descriptorCache.delete(key);
+          } else if (descriptorCache.size >= MAX_CACHE_KEYS) {
             const oldestKey = descriptorCache.keys().next().value;
             if (oldestKey !== undefined) {
               descriptorCache.delete(oldestKey);
             }
           }
-          descriptorCache.set(key, flattened);
+          descriptorCache.set(key, {
+            entries: flattened,
+            fetchedAt: Date.now(),
+          });
           if (
             !this.#disposed &&
             this.#cacheKeyFor(this.#currentLocale()) === key
           ) {
-            this.#cachedKey = key;
+            this.#cachedEntriesRef = flattened;
             this.#cachedToolbarEntries = toToolbarPackEntries(
               flattened,
               templateDocService,
@@ -228,7 +266,7 @@ export function patchDiagramTemplatePackProvider(
           }
           return flattened;
         })
-        .catch(() => [])
+        .catch(() => existing?.entries ?? [])
         .finally(() => {
           if (inFlightPrefetches.get(key) === request) {
             inFlightPrefetches.delete(key);
@@ -252,18 +290,22 @@ export function patchDiagramTemplatePackProvider(
       const locale = this.#currentLocale();
       const key = this.#cacheKeyFor(locale);
       if (!key) return [];
-      if (this.#cachedKey === key) {
-        return this.#cachedToolbarEntries;
-      }
       const cached = descriptorCache.get(key);
       if (cached) {
-        this.#cachedKey = key;
-        this.#cachedToolbarEntries = toToolbarPackEntries(
-          cached,
-          templateDocService,
-        );
+        if (this.#cachedEntriesRef !== cached.entries) {
+          this.#cachedEntriesRef = cached.entries;
+          this.#cachedToolbarEntries = toToolbarPackEntries(
+            cached.entries,
+            templateDocService,
+          );
+        }
+        if (Date.now() - cached.fetchedAt >= DESCRIPTOR_CACHE_TTL_MS) {
+          this.#prefetch(locale, true);
+        }
         return this.#cachedToolbarEntries;
       }
+      this.#cachedEntriesRef = null;
+      this.#cachedToolbarEntries = [];
       this.#prefetch(locale);
       return [];
     }

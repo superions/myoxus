@@ -1647,12 +1647,16 @@ impl TemplateRegistryService {
     };
 
     let export_bytes = if is_diagram {
-      bundle::create_diagram_export_bundle(
-        &manifest,
-        &parsed.diagram_sources,
-        &parsed.diagram_previews,
-        preview_override.or(parsed.preview_bytes.as_deref()),
-      )?
+      let diagram_sources = parsed.diagram_sources.clone();
+      let diagram_previews = parsed.diagram_previews.clone();
+      let cover_preview = preview_override
+        .or(parsed.preview_bytes.as_deref())
+        .map(ToOwned::to_owned);
+      tokio::task::spawn_blocking(move || {
+        bundle::create_diagram_export_bundle(&manifest, &diagram_sources, &diagram_previews, cover_preview.as_deref())
+      })
+      .await
+      .map_err(|err| AuthError::Storage(format!("diagram bundle export worker failed: {err}")))??
     } else {
       let cover_bytes = preview_override
         .or(parsed.preview_bytes.as_deref())

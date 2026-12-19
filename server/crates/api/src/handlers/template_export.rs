@@ -741,7 +741,7 @@ fn build_conditional_response(
   {
     resp_headers.insert(
       header::CONTENT_SECURITY_POLICY,
-      header::HeaderValue::from_static("default-src 'none'; sandbox"),
+      header::HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"),
     );
   }
   Ok(response)
@@ -1201,7 +1201,7 @@ async fn serve_revision_diagram_asset(
   headers: &HeaderMap,
 ) -> Result<Response, StatusCode> {
   let (revision, _slug) = authorize_template_revision_read(state, headers, revision_id, workspace_id).await?;
-  if !bundle::is_safe_diagram_preview_svg_path(&format!("previews/{template_id}.svg")) {
+  if !bundle::is_valid_diagram_template_id(template_id) {
     return Err(StatusCode::BAD_REQUEST);
   }
   if !revision_is_diagram(&revision) || revision.bundle_blob_id.is_none() {

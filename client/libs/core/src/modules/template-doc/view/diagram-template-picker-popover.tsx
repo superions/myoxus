@@ -84,6 +84,8 @@ export interface DiagramTemplatePickerPopoverProps {
   preserveFocus?: boolean;
   /** Hide the trigger completely once templates finish loading with zero available entries. */
   hideWhenEmpty?: boolean;
+  /** Called whenever trigger visibility changes (for example when `hideWhenEmpty` hides or reveals the trigger). */
+  onTriggerVisibleChange?: (visible: boolean) => void;
   /** When `true`, prompt via `ConfirmModal` (`autoFocusConfirm={false}`) before applying. */
   hasExistingContent?: boolean;
   /** Invoked after template source is fetched (and confirmed when `hasExistingContent` is true). */
@@ -274,6 +276,7 @@ export function DiagramTemplatePickerPopover({
   buttonVariant = "secondary",
   preserveFocus = false,
   hideWhenEmpty = false,
+  onTriggerVisibleChange,
   hasExistingContent = false,
   onSelectTemplate,
   open: controlledOpen,
@@ -303,6 +306,7 @@ export function DiagramTemplatePickerPopover({
     status,
     entries,
     refresh,
+    refreshSilent,
     failedPreviewUrls,
     markPreviewFailed,
     loadSource,
@@ -324,18 +328,42 @@ export function DiagramTemplatePickerPopover({
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const applyAbortRef = useRef<AbortController | null>(null);
+  const applyingRef = useRef(false);
+  const applyOriginRef = useRef<"direct" | "confirm" | null>(null);
+  const wasOpenRef = useRef(isOpen);
+  const prevScopeRef = useRef<{
+    format: DiagramTemplateFormat | undefined;
+    diagramType: string | undefined;
+  }>({ format, diagramType });
   const mountedRef = useRef(true);
+
+  const cancelInFlightApply = useCallback(() => {
+    applyAbortRef.current?.abort();
+    applyAbortRef.current = null;
+    applyOriginRef.current = null;
+    applyingRef.current = false;
+    setApplyingKey(null);
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       applyAbortRef.current?.abort();
+      applyAbortRef.current = null;
+      applyOriginRef.current = null;
+      applyingRef.current = false;
     };
   }, []);
 
   useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+
     if (!isOpen) {
+      if (applyOriginRef.current === "direct") {
+        cancelInFlightApply();
+      }
       setQuery("");
       setComplexity("all");
       setCategory("all");
@@ -343,13 +371,38 @@ export function DiagramTemplatePickerPopover({
       return;
     }
     setApplyError(null);
+    if (!wasOpen && !providedTemplates) {
+      refreshSilent();
+    }
     const frameId = requestAnimationFrame(() => {
       searchInputRef.current?.focus();
     });
     return () => {
       cancelAnimationFrame(frameId);
     };
-  }, [isOpen]);
+  }, [cancelInFlightApply, isOpen, providedTemplates, refreshSilent]);
+
+  useEffect(() => {
+    if (
+      prevScopeRef.current.format === format &&
+      prevScopeRef.current.diagramType === diagramType
+    ) {
+      return;
+    }
+    prevScopeRef.current = { format, diagramType };
+    cancelInFlightApply();
+    setQuery("");
+    setComplexity("all");
+    setCategory("all");
+    setApplyError(null);
+    setPendingConfirmEntry(null);
+  }, [cancelInFlightApply, diagramType, format]);
+
+  useEffect(() => {
+    if (hideWhenEmpty && isOpen && status === "ready" && entries.length === 0) {
+      setOpened(false);
+    }
+  }, [entries.length, hideWhenEmpty, isOpen, setOpened, status]);
 
   const queryTokens = useMemo(
     () =>
@@ -416,8 +469,10 @@ export function DiagramTemplatePickerPopover({
       entry: WorkspaceDiagramTemplateEntryDescriptor,
       origin: "direct" | "confirm",
     ) => {
+      if (applyingRef.current) return;
+      applyingRef.current = true;
+      applyOriginRef.current = origin;
       const key = entryKey(entry);
-      if (applyingKey !== null) return;
       applyAbortRef.current?.abort();
       const controller = new AbortController();
       applyAbortRef.current = controller;
@@ -427,7 +482,7 @@ export function DiagramTemplatePickerPopover({
         const source = await loadSource(entry, controller.signal);
         if (controller.signal.aborted || !mountedRef.current) return;
         await onSelectTemplate({ entry, source });
-        if (!mountedRef.current) return;
+        if (controller.signal.aborted || !mountedRef.current) return;
         if (origin === "direct") {
           setOpened(false);
         } else {
@@ -448,18 +503,20 @@ export function DiagramTemplatePickerPopover({
       } finally {
         if (applyAbortRef.current === controller) {
           applyAbortRef.current = null;
-        }
-        if (mountedRef.current) {
-          setApplyingKey(null);
+          applyOriginRef.current = null;
+          applyingRef.current = false;
+          if (mountedRef.current) {
+            setApplyingKey(null);
+          }
         }
       }
     },
-    [applyingKey, loadSource, onSelectTemplate, setOpened, t],
+    [loadSource, onSelectTemplate, setOpened, t],
   );
 
   const handleCardClick = useCallback(
     (entry: WorkspaceDiagramTemplateEntryDescriptor) => {
-      if (applyingKey !== null) return;
+      if (applyingRef.current) return;
       if (hasExistingContent) {
         setOpened(false);
         setPendingConfirmEntry(entry);
@@ -467,7 +524,7 @@ export function DiagramTemplatePickerPopover({
       }
       void applyTemplateEntry(entry, "direct");
     },
-    [applyingKey, applyTemplateEntry, hasExistingContent, setOpened],
+    [applyTemplateEntry, hasExistingContent, setOpened],
   );
 
   const handleConfirmReplace = useCallback(async () => {
@@ -475,7 +532,17 @@ export function DiagramTemplatePickerPopover({
     await applyTemplateEntry(pendingConfirmEntry, "confirm");
   }, [applyTemplateEntry, pendingConfirmEntry]);
 
-  if (hideWhenEmpty && status === "ready" && entries.length === 0) {
+  const isTriggerHidden =
+    hideWhenEmpty &&
+    entries.length === 0 &&
+    !isOpen &&
+    (status === "idle" || status === "loading" || status === "ready");
+
+  useEffect(() => {
+    onTriggerVisibleChange?.(!isTriggerHidden);
+  }, [isTriggerHidden, onTriggerVisibleChange]);
+
+  if (isTriggerHidden) {
     return null;
   }
 

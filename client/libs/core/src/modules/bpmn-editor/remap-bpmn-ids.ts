@@ -7,17 +7,20 @@ const XML_NCNAME_START = /^[A-Za-z_]/;
 
 /** BPMN 2.0 `xsd:IDREF` attributes (bare local IDs). */
 const IDREF_ATTRIBUTES = new Set([
+  "dataObjectRef",
+  "inputDataRef",
+  "outputDataRef",
+]);
+
+/** BPMN 2.0 reference attributes accepting bare IDs or local `tns:Id` QNames. */
+const QNAME_ATTRIBUTES = new Set([
   "sourceRef",
   "targetRef",
   "attachedToRef",
-  "default",
-  "dataObjectRef",
   "activityRef",
-]);
-
-/** BPMN 2.0 `xsd:QName` attributes that reference declared local element IDs. */
-const QNAME_ATTRIBUTES = new Set([
+  "default",
   "bpmnElement",
+  "labelStyle",
   "processRef",
   "dataStoreRef",
   "itemSubjectRef",
@@ -32,9 +35,16 @@ const QNAME_ATTRIBUTES = new Set([
   "categoryValueRef",
   "operationRef",
   "calledElement",
+  "calledChoreographyRef",
+  "calledCollaborationRef",
+  "definitionalCollaborationRef",
+  "initiatingParticipantRef",
+  "oneBehaviorEventRef",
+  "noneBehaviorEventRef",
+  "parameterRef",
+  "evaluatesToTypeRef",
   "itemRef",
   "structureRef",
-  "implementationRef",
   "partitionElementRef",
   "participantRef",
   "innerParticipantRef",
@@ -62,22 +72,85 @@ const IDREF_TEXT_ELEMENTS = new Set([
   "outputSetRefs",
   "dataInputRef",
   "dataOutputRef",
-  "loopDataInputRef",
-  "loopDataOutputRef",
 ]);
 
 /** BPMN 2.0 `xsd:QName` text elements (matched by local tag name). */
 const QNAME_TEXT_ELEMENTS = new Set([
   "incoming",
   "outgoing",
+  "loopDataInputRef",
+  "loopDataOutputRef",
   "inMessageRef",
   "outMessageRef",
   "errorRef",
+  "eventDefinitionRef",
+  "resourceRef",
+  "interfaceRef",
+  "endPointRef",
+  "operationRef",
+  "correlationPropertyRef",
+  "innerParticipantRef",
+  "outerParticipantRef",
+  "choreographyRef",
+  "supports",
   "messageFlowRef",
   "participantRef",
   "categoryValueRef",
   "supportedInterfaceRef",
 ]);
+
+/** Parent elements whose `<source>` / `<target>` children carry local BPMN QName refs. */
+const SCOPED_QNAME_SOURCE_TARGET_PARENTS = new Set([
+  "linkEventDefinition",
+  "relationship",
+]);
+
+function resolveAttributeReferenceKind(
+  elementLocalName: string,
+  attrName: string,
+): "idref" | "qname" | null {
+  // Non-identity QNames name external XML types/implementations, not local BPMN IDs
+  // (matches BPMN20__tItemDefinition/@structureRef and Interface/Operation/@implementationRef).
+  if (
+    (attrName === "structureRef" && elementLocalName === "itemDefinition") ||
+    (attrName === "implementationRef" &&
+      (elementLocalName === "interface" || elementLocalName === "operation"))
+  ) {
+    return null;
+  }
+  if (IDREF_ATTRIBUTES.has(attrName)) {
+    return "idref";
+  }
+  if (
+    QNAME_ATTRIBUTES.has(attrName) ||
+    ((elementLocalName === "resourceParameter" ||
+      elementLocalName === "correlationProperty") &&
+      attrName === "type")
+  ) {
+    return "qname";
+  }
+  return null;
+}
+
+function resolveTextReferenceKind(
+  currentLocalName: string,
+  parentLocalName: string | undefined,
+): "idref" | "qname" | null {
+  if (IDREF_TEXT_ELEMENTS.has(currentLocalName)) {
+    return "idref";
+  }
+  if (QNAME_TEXT_ELEMENTS.has(currentLocalName)) {
+    return "qname";
+  }
+  if (
+    (currentLocalName === "source" || currentLocalName === "target") &&
+    parentLocalName !== undefined &&
+    SCOPED_QNAME_SOURCE_TARGET_PARENTS.has(parentLocalName)
+  ) {
+    return "qname";
+  }
+  return null;
+}
 
 interface ParsedAttribute {
   name: string;
@@ -345,11 +418,11 @@ export function remapBpmnTemplateIds(xml: string): string {
 
     if (textEnd > pos && stack.length > 0) {
       const current = stack[stack.length - 1]!;
-      const textKind = IDREF_TEXT_ELEMENTS.has(current.localName)
-        ? "idref"
-        : QNAME_TEXT_ELEMENTS.has(current.localName)
-          ? "qname"
-          : null;
+      const parent = stack.length >= 2 ? stack[stack.length - 2] : undefined;
+      const textKind = resolveTextReferenceKind(
+        current.localName,
+        parent?.localName,
+      );
       if (textKind) {
         const segment = xml.slice(pos, textEnd);
         const trimmed = segment.trim();
@@ -422,22 +495,20 @@ export function remapBpmnTemplateIds(xml: string): string {
       let replacement: string | undefined;
       if (attr.name === "id") {
         replacement = idMap.get(attr.value);
-      } else if (IDREF_ATTRIBUTES.has(attr.name)) {
-        replacement = remapReferenceValue(
-          attr.value,
-          "idref",
-          nsScope,
-          targetNamespace,
-          idMap,
+      } else {
+        const attrKind = resolveAttributeReferenceKind(
+          tag.localName,
+          attr.name,
         );
-      } else if (QNAME_ATTRIBUTES.has(attr.name)) {
-        replacement = remapReferenceValue(
-          attr.value,
-          "qname",
-          nsScope,
-          targetNamespace,
-          idMap,
-        );
+        if (attrKind) {
+          replacement = remapReferenceValue(
+            attr.value,
+            attrKind,
+            nsScope,
+            targetNamespace,
+            idMap,
+          );
+        }
       }
 
       if (replacement !== undefined && replacement !== attr.value) {

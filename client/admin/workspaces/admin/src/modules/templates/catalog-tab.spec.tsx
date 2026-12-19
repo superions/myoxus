@@ -435,6 +435,7 @@ describe("CatalogTab", () => {
                 title: "Approval Flow",
                 description: "Clean single-decision approval workflow.",
                 sourcePath: "templates/approval-flow.mmd",
+                previewPath: "previews/approval-flow.svg",
               },
               {
                 id: "api-auth-seq",
@@ -511,14 +512,21 @@ describe("CatalogTab", () => {
     expect(flowGroup.textContent).toContain("Approval Flow");
     expect(flowGroup.textContent).toContain("Starter");
     expect(flowGroup.textContent).toContain("Processes");
+    const flowThumb = screen.getByAltText("Approval Flow") as HTMLImageElement;
+    expect(flowThumb.getAttribute("src")).toBe(
+      "/api/templates/revisions/rev-diag-1/diagrams/approval-flow/preview",
+    );
+    fireEvent.error(flowThumb);
+    expect(screen.queryByAltText("Approval Flow")).toBeNull();
 
     const seqGroup = screen.getByTestId(
       "template-detail-diagram-group-sequenceDiagram",
     );
-    expect(seqGroup.textContent).toContain("Sequence Diagram");
+    expect(seqGroup.textContent).toContain("Sequence");
     expect(seqGroup.textContent).toContain("API Auth Sequence");
     expect(seqGroup.textContent).toContain("Advanced");
     expect(seqGroup.textContent).toContain("Software");
+    expect(seqGroup.querySelector("img")).toBeNull();
 
     const coverImg = screen.getByAltText(
       "Myoxus Mermaid Templates",

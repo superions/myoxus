@@ -158,6 +158,7 @@ export function BlockStudioToolbar({
   const [shapeOpen, setShapeOpen] = useState(false);
   const [edgeLabelOpen, setEdgeLabelOpen] = useState(false);
   const [edgeLabelDraft, setEdgeLabelDraft] = useState("");
+  const [sourceOpen, setSourceOpen] = useState(false);
 
   const closePopovers = () => {
     setBlocksOpen(false);
@@ -165,6 +166,7 @@ export function BlockStudioToolbar({
     setRenameOpen(false);
     setShapeOpen(false);
     setEdgeLabelOpen(false);
+    setSourceOpen(false);
   };
 
   const openConnectBuilder = () => {
@@ -864,6 +866,8 @@ export function BlockStudioToolbar({
       showBlankHint={state.nodes.length === 0 && state.groups.length === 0}
       blankHint={t["com.myoxus.diagram.studio.block.blank-hint"]()}
       onOpenSharedPopover={closePopovers}
+      sourceOpen={sourceOpen}
+      onSourceOpenChange={setSourceOpen}
     />
   );
 }

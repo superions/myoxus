@@ -1,17 +1,33 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <definitions id="Definitions_BpmnEscalation" targetNamespace="urn:myoxus:bpmn" xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
   <process id="Process_BpmnEscalation" name="Service request with escalation" isExecutable="false">
-    <startEvent id="Start_TicketOpened" name="Ticket opened" />
-    <userTask id="Task_TriageDiagnose" name="Triage &amp; diagnose" />
+    <startEvent id="Start_TicketOpened" name="Ticket opened">
+      <outgoing>Flow_TicketToTriage</outgoing>
+    </startEvent>
+    <userTask id="Task_TriageDiagnose" name="Triage &amp; diagnose">
+      <incoming>Flow_TicketToTriage</incoming>
+      <outgoing>Flow_TriageToResolve</outgoing>
+    </userTask>
     <boundaryEvent id="Boundary_SlaBreach" name="SLA breach" attachedToRef="Task_TriageDiagnose" cancelActivity="true">
+      <outgoing>Flow_SlaToEscalate</outgoing>
       <timerEventDefinition id="TimerDef_SlaBreach">
         <timeDuration id="Duration_SlaBreach">PT4H</timeDuration>
       </timerEventDefinition>
     </boundaryEvent>
-    <serviceTask id="Task_ApplyResolution" name="Apply resolution" />
-    <userTask id="Task_EscalateTier2" name="Escalate to tier 2" />
-    <endEvent id="End_Resolved" name="Resolved" />
-    <endEvent id="End_Escalated" name="Escalated" />
+    <serviceTask id="Task_ApplyResolution" name="Apply resolution">
+      <incoming>Flow_TriageToResolve</incoming>
+      <outgoing>Flow_ResolveToEnd</outgoing>
+    </serviceTask>
+    <userTask id="Task_EscalateTier2" name="Escalate to tier 2">
+      <incoming>Flow_SlaToEscalate</incoming>
+      <outgoing>Flow_EscalateToEnd</outgoing>
+    </userTask>
+    <endEvent id="End_Resolved" name="Resolved">
+      <incoming>Flow_ResolveToEnd</incoming>
+    </endEvent>
+    <endEvent id="End_Escalated" name="Escalated">
+      <incoming>Flow_EscalateToEnd</incoming>
+    </endEvent>
     <sequenceFlow id="Flow_TicketToTriage" sourceRef="Start_TicketOpened" targetRef="Task_TriageDiagnose" />
     <sequenceFlow id="Flow_TriageToResolve" sourceRef="Task_TriageDiagnose" targetRef="Task_ApplyResolution" />
     <sequenceFlow id="Flow_ResolveToEnd" sourceRef="Task_ApplyResolution" targetRef="End_Resolved" />
@@ -54,9 +70,8 @@
         <di:waypoint x="720" y="150" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Edge_Flow_SlaToEscalate" bpmnElement="Flow_SlaToEscalate">
-        <di:waypoint x="350" y="200" />
-        <di:waypoint x="400" y="200" />
-        <di:waypoint x="400" y="310" />
+        <di:waypoint x="320" y="230" />
+        <di:waypoint x="320" y="310" />
         <di:waypoint x="460" y="310" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Edge_Flow_EscalateToEnd" bpmnElement="Flow_EscalateToEnd">

@@ -762,11 +762,124 @@ test("remapping every shipped BPMN starter bundle template produces accepted edi
           "bpmndi:BPMNPlane"
         ]?.["di:DiagramElement"] ?? [];
       expect(elements.length, filename).toBeGreaterThan(4);
+      const remappedProcess = inspected.model.definitions.rootElement?.find(
+        (root) => root.__$$element === "process",
+      );
+      expect(remappedProcess, filename).toBeDefined();
+      if (remappedProcess && remappedProcess.__$$element === "process") {
+        assertBidirectionalSequenceFlows(
+          remappedProcess.flowElement ?? [],
+          `${filename} (remapped)`,
+        );
+      }
     }
     expect(first, filename).not.toBe(second);
     expect(inspectBpmnSource(second).status, filename).toBe("accepted");
   }
 });
+
+const NON_FLOW_NODE_ELEMENTS = new Set([
+  "sequenceFlow",
+  "dataObject",
+  "dataObjectReference",
+  "dataStoreReference",
+]);
+
+function assertBidirectionalSequenceFlows(
+  flowElements: ReadonlyArray<{
+    __$$element: string;
+    "@_id"?: string;
+    "@_sourceRef"?: string;
+    "@_targetRef"?: string;
+    incoming?: Array<{ __$$text: string }>;
+    outgoing?: Array<{ __$$text: string }>;
+  }>,
+  label: string,
+) {
+  const expectedIncoming = new Map<string, string[]>();
+  const expectedOutgoing = new Map<string, string[]>();
+  const flowNodes = new Map<
+    string,
+    {
+      incoming?: Array<{ __$$text: string }>;
+      outgoing?: Array<{ __$$text: string }>;
+    }
+  >();
+
+  let sequenceFlowCount = 0;
+  for (const flowEl of flowElements) {
+    if (flowEl.__$$element === "sequenceFlow") {
+      sequenceFlowCount += 1;
+      const flowId = String(flowEl["@_id"] ?? "");
+      const sourceRef = String(flowEl["@_sourceRef"] ?? "");
+      const targetRef = String(flowEl["@_targetRef"] ?? "");
+      expect(
+        flowId.length,
+        `${label}: sequenceFlow missing id`,
+      ).toBeGreaterThan(0);
+      expect(
+        sourceRef.length,
+        `${label}: sequenceFlow ${flowId} missing sourceRef`,
+      ).toBeGreaterThan(0);
+      expect(
+        targetRef.length,
+        `${label}: sequenceFlow ${flowId} missing targetRef`,
+      ).toBeGreaterThan(0);
+      expectedOutgoing.set(sourceRef, [
+        ...(expectedOutgoing.get(sourceRef) ?? []),
+        flowId,
+      ]);
+      expectedIncoming.set(targetRef, [
+        ...(expectedIncoming.get(targetRef) ?? []),
+        flowId,
+      ]);
+    } else if (!NON_FLOW_NODE_ELEMENTS.has(flowEl.__$$element)) {
+      const nodeId = String(flowEl["@_id"] ?? "");
+      expect(
+        nodeId.length,
+        `${label}: flow node <${flowEl.__$$element}> missing id`,
+      ).toBeGreaterThan(0);
+      flowNodes.set(nodeId, {
+        incoming: Array.isArray(flowEl.incoming)
+          ? (flowEl.incoming as Array<{ __$$text: string }>)
+          : [],
+        outgoing: Array.isArray(flowEl.outgoing)
+          ? (flowEl.outgoing as Array<{ __$$text: string }>)
+          : [],
+      });
+    }
+  }
+
+  expect(sequenceFlowCount, `${label}: expected sequenceFlows`).toBeGreaterThan(
+    0,
+  );
+  for (const sourceRef of expectedOutgoing.keys()) {
+    expect(
+      flowNodes.has(sourceRef),
+      `${label}: sequenceFlow sourceRef ${sourceRef} missing flow node`,
+    ).toBe(true);
+  }
+  for (const targetRef of expectedIncoming.keys()) {
+    expect(
+      flowNodes.has(targetRef),
+      `${label}: sequenceFlow targetRef ${targetRef} missing flow node`,
+    ).toBe(true);
+  }
+  for (const [nodeId, refs] of flowNodes) {
+    const actualIncoming = (refs.incoming ?? [])
+      .map((ref) => ref.__$$text.trim())
+      .sort();
+    const actualOutgoing = (refs.outgoing ?? [])
+      .map((ref) => ref.__$$text.trim())
+      .sort();
+    expect(actualIncoming, `${label}:${nodeId} <incoming>`).toEqual(
+      [...(expectedIncoming.get(nodeId) ?? [])].sort(),
+    );
+    expect(actualOutgoing, `${label}:${nodeId} <outgoing>`).toEqual(
+      [...(expectedOutgoing.get(nodeId) ?? [])].sort(),
+    );
+  }
+}
 
 test("curated BPMN diagram bundle templates are accepted, editable, XXE-free, and have non-overlapping DI bounds", () => {
   const repoRoot = path.resolve(__dirname, "../../../../../..");
@@ -834,7 +947,7 @@ test("curated BPMN diagram bundle templates are accepted, editable, XXE-free, an
     const process = inspected.model.definitions.rootElement?.find(
       (root) => root.__$$element === "process",
     );
-    expect(process, entry.id).toBeTruthy();
+    expect(process, entry.id).toBeDefined();
     if (!process || process.__$$element !== "process") continue;
 
     const laneIds = new Set<string>();
@@ -860,6 +973,7 @@ test("curated BPMN diagram bundle templates are accepted, editable, XXE-free, an
         boundaryHostById.set(flowEl["@_id"], flowEl["@_attachedToRef"]);
       }
     }
+    assertBidirectionalSequenceFlows(process.flowElement ?? [], entry.id);
 
     const diagramElements =
       inspected.model.definitions["bpmndi:BPMNDiagram"]?.[0]?.[
@@ -875,8 +989,8 @@ test("curated BPMN diagram bundle templates are accepted, editable, XXE-free, an
       if (diEl.__$$element === "bpmndi:BPMNShape") {
         const elId = diEl["@_bpmnElement"];
         const bounds = diEl["dc:Bounds"];
-        expect(elId, entry.id).toBeTruthy();
-        expect(bounds, `${entry.id}:${elId}`).toBeTruthy();
+        expect(elId, entry.id).toBeDefined();
+        expect(bounds, `${entry.id}:${elId}`).toBeDefined();
         if (!elId || !bounds) continue;
         const rect: Rect = {
           x: bounds["@_x"],
@@ -914,14 +1028,14 @@ test("curated BPMN diagram bundle templates are accepted, editable, XXE-free, an
       expect(
         laneRect,
         `${entry.id}: missing lane shape ${laneId}`,
-      ).toBeTruthy();
+      ).toBeDefined();
       if (!laneRect) continue;
       for (const memberId of members) {
         const memberRect = shapeRects.get(memberId);
         expect(
           memberRect,
           `${entry.id}: missing member shape ${memberId}`,
-        ).toBeTruthy();
+        ).toBeDefined();
         if (!memberRect) continue;
         expect(
           memberRect.x >= laneRect.x &&

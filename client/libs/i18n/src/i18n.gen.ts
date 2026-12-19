@@ -7099,6 +7099,8 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.category.business"](): string;
   /** Database row template */
   ["admin.templates.category.database-row-template"](): string;
+  /** Diagrams */
+  ["admin.templates.category.diagrams"](): string;
   /** General */
   ["admin.templates.category.general"](): string;
   /** Hybrid */

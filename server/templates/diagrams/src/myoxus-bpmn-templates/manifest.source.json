@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "diagram",
   "template_id": "myoxus-bpmn-templates",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "title": "Myoxus BPMN 2.0 Starter Pack",
   "description": "Curated BPMN 2.0 process templates with complete diagram geometry, lanes, gateways, timers, and enterprise governance flows.",
   "category": "diagrams",
@@ -143,7 +143,7 @@
         "locales": {
           "de": {
             "title": "IT-Change- & Release-Governance",
-            "description": "Drei Bahnen (Anforderer, Engineering, CAB) mit Risiko-Gateway, Fehler-Rollback-Grenze und Audit-Protokoll."
+            "description": "Drei Bahnen (Anforderer, Engineering, CAB) mit Risiko-Gateway, Fehler-Grenzereignis mit Rollback und Audit-Protokoll."
           },
           "fr": {
             "title": "Gouvernance des changements et mises en production IT",

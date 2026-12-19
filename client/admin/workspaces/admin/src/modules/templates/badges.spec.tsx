@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   diagramComplexityLabel,
   diagramFormatLabel,
+  diagramTypeLabel,
   TemplateKindBadge,
   templateInstanceStateKind,
   templateJobKind,
@@ -88,18 +89,32 @@ describe("template badges", () => {
     expect(screen.queryByText("Presentation")).toBeNull();
   });
 
-  test("formats diagram format and complexity labels", () => {
+  test("formats diagram format, complexity, and localized diagram family labels", () => {
     const fakeI18n = {
       t: (key: string) =>
-        key === "admin.templates.diagram.complexity.starter"
-          ? "Starter"
-          : key === "admin.templates.diagram.complexity.advanced"
-            ? "Advanced"
-            : key,
+        ({
+          "admin.templates.diagram.complexity.starter": "Starter",
+          "admin.templates.diagram.complexity.advanced": "Advanced",
+          "com.myoxus.editor.mermaid.diagram-type-flowchart": "Flussdiagramm",
+          "com.myoxus.editor.mermaid.diagram-type-sequence": "Sequenzdiagramm",
+          "com.myoxus.editor.mermaid.diagram-type-state": "Zustandsdiagramm",
+        })[key] ?? key,
     };
     expect(diagramFormatLabel("mermaid")).toBe("Mermaid");
     expect(diagramFormatLabel("bpmn")).toBe("BPMN");
     expect(diagramComplexityLabel(fakeI18n, "starter")).toBe("Starter");
     expect(diagramComplexityLabel(fakeI18n, "advanced")).toBe("Advanced");
+    expect(diagramTypeLabel(fakeI18n, "flowchart")).toBe("Flussdiagramm");
+    expect(diagramTypeLabel(fakeI18n, "sequenceDiagram")).toBe(
+      "Sequenzdiagramm",
+    );
+    expect(diagramTypeLabel(fakeI18n, "stateDiagram-v2")).toBe(
+      "Zustandsdiagramm",
+    );
+    expect(diagramTypeLabel(fakeI18n, "bpmn")).toBe("BPMN");
+    // Missing translation key falls back to the English family label map.
+    expect(diagramTypeLabel(fakeI18n, "erDiagram")).toBe("ER Diagram");
+    expect(diagramTypeLabel(fakeI18n, "customFamily")).toBe("customFamily");
+    expect(diagramTypeLabel(fakeI18n, "")).toBe("\u2014");
   });
 });

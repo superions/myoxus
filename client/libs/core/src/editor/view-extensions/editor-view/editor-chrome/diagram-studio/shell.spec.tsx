@@ -94,7 +94,8 @@ function makeShellProps(overrides?: {
   diagramType?: MermaidProductDiagramType;
   source?: string;
   readonly?: boolean;
-  onLoadTemplate?: (source: string) => void;
+  showBlankHint?: boolean;
+  onLoadTemplate?: (source: string) => boolean | void | Promise<boolean | void>;
   onOpenSharedPopover?: () => void;
 }) {
   const diagramType = overrides?.diagramType ?? "flowchart";
@@ -116,6 +117,7 @@ function makeShellProps(overrides?: {
     onFit: vi.fn(),
     primaryTools: null,
     secondaryTools: null,
+    showBlankHint: overrides?.showBlankHint,
     onOpenSharedPopover: overrides?.onOpenSharedPopover ?? vi.fn(),
   };
 }
@@ -225,5 +227,50 @@ describe("DiagramStudioShell managed template picker", () => {
         "flowchart TD\n  Start([Submit]) --> Done([Publish])",
       );
     });
+  });
+
+  test("protects subgraph-only or non-blank source with confirmation even when showBlankHint is true", async () => {
+    const onLoadTemplate = vi.fn(() => true);
+    renderWithTemplateService(
+      <DiagramStudioShell
+        {...makeShellProps({
+          source: "flowchart TD\n  subgraph G[Group]\n  end\n",
+          showBlankHint: true,
+          onLoadTemplate,
+        })}
+      />,
+    );
+
+    fireEvent.click(await screen.findByTestId("flowchart-ribbon-templates"));
+    fireEvent.click(
+      await screen.findByTestId("diagram-template-card-fc-approval"),
+    );
+
+    expect(onLoadTemplate).not.toHaveBeenCalled();
+    expect(await screen.findByTestId("confirm-modal-confirm")).toBeInstanceOf(
+      HTMLElement,
+    );
+  });
+
+  test("surfaces an error alert and keeps popover open when onLoadTemplate returns false", async () => {
+    const onLoadTemplate = vi.fn(() => false);
+    renderWithTemplateService(
+      <DiagramStudioShell {...makeShellProps({ onLoadTemplate })} />,
+    );
+
+    fireEvent.click(await screen.findByTestId("flowchart-ribbon-templates"));
+    fireEvent.click(
+      await screen.findByTestId("diagram-template-card-fc-approval"),
+    );
+
+    await waitFor(() => {
+      expect(onLoadTemplate).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      await screen.findByTestId("diagram-template-apply-error"),
+    ).toBeInstanceOf(HTMLElement);
+    expect(
+      screen.getByTestId("diagram-template-picker-popover"),
+    ).toBeInstanceOf(HTMLElement);
   });
 });

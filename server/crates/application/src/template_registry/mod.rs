@@ -172,7 +172,8 @@ impl TemplateRegistryService {
     self.zip_limits
   }
 
-  fn bundle_zip_limits(&self) -> bundle::TemplateBundleZipLimits {
+  /// Return the bundle-layer ZIP archive safety limits currently configured on the service.
+  pub fn bundle_zip_limits(&self) -> bundle::TemplateBundleZipLimits {
     bundle::TemplateBundleZipLimits {
       max_entries: self.zip_limits.max_entries as usize,
       max_single_file_size: self.zip_limits.max_entry_uncompressed_size_mb * 1024 * 1024,

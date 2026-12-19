@@ -14,6 +14,9 @@ import {
   test,
 } from "./mermaid-test-support.js";
 import { afterEach, vi } from "vitest";
+import { createMermaidSourceEditIntent } from "../mermaid-editor-events.js";
+import { effects } from "../effects.js";
+import type { MermaidEmbeddedTitleReactHostProps } from "../families/runtime/shell-contract.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -688,5 +691,102 @@ describe("Mermaid block host contracts", () => {
 
     expect(events).toEqual([]);
     host.remove();
+  });
+
+  test("preserves active Visual mode when source edit intent sets preserveMode", () => {
+    effects();
+    const block = new MermaidBlockComponent() as unknown as {
+      _mode: "source" | "visual";
+      store: { readonly: boolean };
+      _handleSourceEdit: (
+        intent: ReturnType<typeof createMermaidSourceEditIntent>,
+      ) => void;
+      _setSourceFromControl: (source: string, options: unknown) => void;
+    };
+    const setSourceFromControl = vi.fn();
+    block._mode = "visual";
+    block.store = { readonly: false };
+    block._setSourceFromControl = setSourceFromControl;
+
+    block._handleSourceEdit(
+      createMermaidSourceEditIntent("flowchart TD\n  A --> B\n", {
+        preserveMode: true,
+      }),
+    );
+    expect(block._mode).toBe("visual");
+    expect(setSourceFromControl).toHaveBeenCalledWith(
+      "flowchart TD\n  A --> B\n",
+      { preserveSourceBytes: true },
+    );
+
+    block._handleSourceEdit(
+      createMermaidSourceEditIntent("flowchart TD\n  A --> C\n"),
+    );
+    expect(block._mode).toBe("source");
+  });
+
+  test("retains diagramType and templateReadonly on embedded Edgeless blocks when source becomes empty", () => {
+    effects();
+    let capturedEmbeddedProps: MermaidEmbeddedTitleReactHostProps | null = null;
+    const block = Object.create(MermaidBlockComponent.prototype) as Record<
+      string,
+      unknown
+    >;
+    Object.assign(block, {
+      _mode: "visual",
+      _renderState: "empty",
+      _visualSelection: { items: [] },
+      _pageSelectionEnabled: false,
+      _pageSelectionState: { tool: "pointer", gestureActive: false },
+      _pendingVisualInsertShape: null,
+      _lastValidProjection: null,
+      _lastResolvedStructuredModel: null,
+      _lastValidStructuredModel: null,
+      _familyTitlePresentationPreview: null,
+      _isInEdgelessMode: () => true,
+      _isActiveEmbeddedGfxEditor: () => false,
+      _canConsumeScopedGfxEvent: () => false,
+      _getDisplayMode: () => "edit",
+      _getMermaidVisualModelForEditing: () => null,
+      _renderCapabilities: () => ({ actions: null, body: null }),
+      _handleFamilyHeaderActionTargetChange: () => undefined,
+      _handleSourceEdit: () => undefined,
+      _handleTitleChange: () => undefined,
+      bindEmbeddedActivation: () => undefined,
+      selected$: { value: false },
+      model: {
+        id: "mermaid-embedded-1",
+        props: {
+          displayMode: "edit",
+          lastValidSource: "flowchart TD\n  A[Start] --> B[Done]\n",
+          source: "",
+          title: "Flow",
+        },
+        yBlock: { get: () => undefined },
+      },
+      store: {
+        getBlock: () => null,
+        getBlocksByFlavour: () => [],
+        getParent: () => null,
+        readonly: false,
+      },
+      std: {
+        getOptional: () => ({
+          renderEmbeddedTitle: (props: MermaidEmbeddedTitleReactHostProps) => {
+            capturedEmbeddedProps = props;
+            return null;
+          },
+          renderShellNotice: () => null,
+        }),
+      },
+    });
+    Object.assign(block.model as object, { store: block.store });
+
+    MermaidBlockComponent.prototype.renderBlock.call(block);
+
+    expect(capturedEmbeddedProps).not.toBeNull();
+    expect(capturedEmbeddedProps!.diagramType).toBe("flowchart");
+    expect(capturedEmbeddedProps!.readonly).toBe(true);
+    expect(capturedEmbeddedProps!.templateReadonly).toBe(false);
   });
 });

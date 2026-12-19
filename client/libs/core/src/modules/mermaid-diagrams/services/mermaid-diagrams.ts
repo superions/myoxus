@@ -40,9 +40,9 @@ export type DiagramCreationResult =
   | { status: "failed"; docId: string; stage: CreationStage };
 export type DiagramCreationState = {
   docId: string;
-  /** Import results own their own completion UI; a mounted catalog must not
-   * redirect midway through a multi-file attempt. */
-  origin?: "catalog" | "import";
+  /** Import and template-library flows own their own completion UI; a mounted
+   * `/diagrams` catalog must not hijack or redirect them. */
+  origin?: "catalog" | "import" | "template-library";
   title?: string;
   busy: boolean;
   stage: CreationStage;
@@ -118,7 +118,7 @@ export class MermaidDiagramsService extends Service {
 
   createDiagram(
     input: DiagramCreationInput,
-    options?: { origin: "import" },
+    options?: { origin: "import" | "template-library" },
   ): Promise<DiagramCreationResult> {
     if (this.creating) return this.creating;
     const failed = this.creation$.value;
@@ -334,13 +334,28 @@ export class MermaidDiagramsService extends Service {
         return { status: "ready", docId };
       } catch {
         const failedAt = this.creation$.value?.stage ?? "creation";
-        this.creation$.next({
-          ...this.creation$.value,
-          docId,
-          busy: false,
-          failed: true,
-          stage: failedAt,
-        });
+        if (origin === "template-library") {
+          this.pendingInitialDiagrams.delete(docId);
+          this.claimedInitialDiagramIds.delete(docId);
+          if (this.docsService.list.doc$(docId).value) {
+            try {
+              this.docsService.moveManyToTrash([docId]);
+            } catch {
+              // Best-effort cleanup of any provisional doc.
+            }
+          }
+          if (this.creation$.value?.docId === docId) {
+            this.creation$.next(null);
+          }
+        } else {
+          this.creation$.next({
+            ...this.creation$.value,
+            docId,
+            busy: false,
+            failed: true,
+            stage: failedAt,
+          });
+        }
         return { status: "failed", docId, stage: failedAt };
       } finally {
         release?.();

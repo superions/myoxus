@@ -14,6 +14,7 @@ import { useI18n } from "@myoxus/i18n";
 import { DownloadIcon, EyeIcon } from "@myoxus/icons/react";
 import {
   Button,
+  downloadBlob,
   Drawer,
   Group,
   MonoText,
@@ -66,21 +67,6 @@ function formatDate(language: string | undefined, iso: string | null): string {
 
 function VersionsSkeleton() {
   return <SettingsSkeleton />;
-}
-
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  try {
-    link.href = url;
-    link.download = filename;
-    link.style.visibility = "hidden";
-    document.body.append(link);
-    link.click();
-  } finally {
-    link.remove();
-    URL.revokeObjectURL(url);
-  }
 }
 
 // ---------------------------------------------------------------------------

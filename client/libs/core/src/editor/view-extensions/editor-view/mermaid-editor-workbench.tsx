@@ -73,13 +73,16 @@ export function MermaidEmbeddedTitle({
   readonly props: MermaidEmbeddedTitleReactHostProps;
 }) {
   const readingSnapshot = useContext(ReadingSnapshotContext) && props.readonly;
+  const templateReadonly = props.templateReadonly ?? props.readonly;
   const titleVisible = props.titlePresentation?.visible !== false;
   const showTemplates =
-    !props.readonly &&
+    !templateReadonly &&
     !readingSnapshot &&
     Boolean(props.onSourceEdit) &&
     Boolean(props.diagramType) &&
     props.diagramType !== "unknown";
+  const [hasTemplateTrigger, setHasTemplateTrigger] = useState(false);
+  const hasTemplates = showTemplates && hasTemplateTrigger;
   const resolvedHasExistingContent = useMemo(
     () =>
       props.diagramType
@@ -92,9 +95,9 @@ export function MermaidEmbeddedTitle({
       data-myoxus-ui-role="mermaid-embedded-title"
       gap="xs"
       justify={titleVisible ? "space-between" : "flex-end"}
-      px={titleVisible || showTemplates ? "xs" : undefined}
+      px={titleVisible || hasTemplates ? "xs" : undefined}
       py={titleVisible ? "xs" : undefined}
-      pt={!titleVisible && showTemplates ? "xs" : undefined}
+      pt={!titleVisible && hasTemplates ? "xs" : undefined}
       wrap="nowrap"
     >
       {titleVisible ? (
@@ -136,10 +139,13 @@ export function MermaidEmbeddedTitle({
             position="bottom-end"
             preserveFocus
             hideWhenEmpty
+            onTriggerVisibleChange={setHasTemplateTrigger}
             hasExistingContent={resolvedHasExistingContent}
             testId="mermaid-shell-templates"
             onSelectTemplate={({ source }) => {
-              props.onSourceEdit?.(createMermaidSourceEditIntent(source));
+              props.onSourceEdit?.(
+                createMermaidSourceEditIntent(source, { preserveMode: true }),
+              );
             }}
           />
         ) : null}
@@ -668,7 +674,9 @@ function MermaidEditorShellHeader({
               hasExistingContent={resolvedHasExistingContent}
               testId="mermaid-shell-templates"
               onSelectTemplate={({ source }) => {
-                props.onSourceEdit(createMermaidSourceEditIntent(source));
+                props.onSourceEdit(
+                  createMermaidSourceEditIntent(source, { preserveMode: true }),
+                );
               }}
             />
           ) : null}
@@ -1453,7 +1461,11 @@ export function MermaidBlockShell({
                     hasExistingContent={false}
                     testId="mermaid-empty-visual-templates"
                     onSelectTemplate={({ source }) => {
-                      props.onSourceEdit(createMermaidSourceEditIntent(source));
+                      props.onSourceEdit(
+                        createMermaidSourceEditIntent(source, {
+                          preserveMode: true,
+                        }),
+                      );
                     }}
                   />
                 ) : null}

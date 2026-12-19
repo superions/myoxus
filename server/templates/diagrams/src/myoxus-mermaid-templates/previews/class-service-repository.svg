@@ -1,13 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
-  <rect x="14" y="32" width="62" height="70" rx="5" fill="#3b82f6" fill-opacity="0.14" stroke="#3b82f6" stroke-width="1.5"/>
-  <line x1="14" y1="50" x2="76" y2="50" stroke="#3b82f6" stroke-width="1.2"/>
-  <line x1="14" y1="74" x2="76" y2="74" stroke="#3b82f6" stroke-opacity="0.5" stroke-width="1"/>
-  <rect x="90" y="32" width="62" height="70" rx="5" fill="#6366f1" fill-opacity="0.14" stroke="#6366f1" stroke-width="1.5"/>
-  <line x1="90" y1="50" x2="152" y2="50" stroke="#6366f1" stroke-width="1.2"/>
-  <line x1="90" y1="74" x2="152" y2="74" stroke="#6366f1" stroke-opacity="0.5" stroke-width="1"/>
-  <rect x="166" y="32" width="60" height="70" rx="5" fill="#10b981" fill-opacity="0.14" stroke="#10b981" stroke-width="1.5"/>
-  <line x1="166" y1="50" x2="226" y2="50" stroke="#10b981" stroke-width="1.2"/>
-  <line x1="166" y1="74" x2="226" y2="74" stroke="#10b981" stroke-opacity="0.5" stroke-width="1"/>
-  <path d="M76 67H90" stroke="#64748b" stroke-width="1.5"/>
-  <path d="M152 67H166" stroke="#64748b" stroke-width="1.5" stroke-dasharray="3 2"/>
+  <style>@media (prefers-color-scheme: dark){.fb{fill:#60a5fa}.fi{fill:#818cf8}.fe{fill:#34d399}.sb{stroke:#60a5fa}.si{stroke:#818cf8}.se{stroke:#34d399}.ss{stroke:#94a3b8}}</style>
+  <rect x="14" y="32" width="62" height="70" rx="5" fill="#2563eb" fill-opacity="0.14" stroke="#2563eb" stroke-width="1.5" class="fb sb"/>
+  <line x1="14" y1="50" x2="76" y2="50" stroke="#2563eb" stroke-width="1.2" class="sb"/>
+  <line x1="14" y1="74" x2="76" y2="74" stroke="#2563eb" stroke-opacity="0.65" stroke-width="1" class="sb"/>
+  <rect x="90" y="32" width="62" height="70" rx="5" fill="#4f46e5" fill-opacity="0.14" stroke="#4f46e5" stroke-width="1.5" class="fi si"/>
+  <line x1="90" y1="50" x2="152" y2="50" stroke="#4f46e5" stroke-width="1.2" class="si"/>
+  <line x1="90" y1="74" x2="152" y2="74" stroke="#4f46e5" stroke-opacity="0.65" stroke-width="1" class="si"/>
+  <rect x="166" y="32" width="60" height="70" rx="5" fill="#059669" fill-opacity="0.14" stroke="#059669" stroke-width="1.5" class="fe se"/>
+  <line x1="166" y1="50" x2="226" y2="50" stroke="#059669" stroke-width="1.2" class="se"/>
+  <line x1="166" y1="74" x2="226" y2="74" stroke="#059669" stroke-opacity="0.65" stroke-width="1" class="se"/>
+  <path d="M76 67H90" stroke="#475569" stroke-width="1.5" class="ss"/>
+  <path d="M152 67H166" stroke="#475569" stroke-width="1.5" stroke-dasharray="3 2" class="ss"/>
 </svg>

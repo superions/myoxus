@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
-  <rect x="12" y="16" width="56" height="38" rx="4" fill="#3b82f6" fill-opacity="0.16" stroke="#3b82f6" stroke-width="1.4"/>
-  <rect x="92" y="16" width="56" height="38" rx="4" fill="#6366f1" fill-opacity="0.18" stroke="#6366f1" stroke-width="1.4"/>
-  <rect x="172" y="16" width="56" height="38" rx="4" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-width="1.4"/>
-  <rect x="12" y="80" width="56" height="38" rx="4" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" stroke-width="1.4"/>
-  <rect x="92" y="80" width="56" height="38" rx="4" fill="#14b8a6" fill-opacity="0.16" stroke="#14b8a6" stroke-width="1.4"/>
-  <rect x="172" y="80" width="56" height="38" rx="4" fill="#06b6d4" fill-opacity="0.16" stroke="#06b6d4" stroke-width="1.4"/>
-  <path d="M68 35H92M148 35H172M120 54V80M68 99H92M148 99H172" stroke="#64748b" stroke-width="1.4"/>
+  <style>@media (prefers-color-scheme: dark){.fb{fill:#60a5fa}.fi{fill:#818cf8}.fe{fill:#34d399}.fa{fill:#fbbf24}.fc{fill:#22d3ee}.ft{fill:#2dd4bf}.sb{stroke:#60a5fa}.si{stroke:#818cf8}.se{stroke:#34d399}.sa{stroke:#fbbf24}.sc{stroke:#22d3ee}.st{stroke:#2dd4bf}.ss{stroke:#94a3b8}}</style>
+  <rect x="12" y="16" width="56" height="38" rx="4" fill="#2563eb" fill-opacity="0.16" stroke="#2563eb" stroke-width="1.4" class="fb sb"/>
+  <rect x="92" y="16" width="56" height="38" rx="4" fill="#4f46e5" fill-opacity="0.18" stroke="#4f46e5" stroke-width="1.4" class="fi si"/>
+  <rect x="172" y="16" width="56" height="38" rx="4" fill="#059669" fill-opacity="0.16" stroke="#059669" stroke-width="1.4" class="fe se"/>
+  <rect x="12" y="80" width="56" height="38" rx="4" fill="#d97706" fill-opacity="0.16" stroke="#d97706" stroke-width="1.4" class="fa sa"/>
+  <rect x="92" y="80" width="56" height="38" rx="4" fill="#0d9488" fill-opacity="0.16" stroke="#0d9488" stroke-width="1.4" class="ft st"/>
+  <rect x="172" y="80" width="56" height="38" rx="4" fill="#0891b2" fill-opacity="0.16" stroke="#0891b2" stroke-width="1.4" class="fc sc"/>
+  <path d="M68 35H92M148 35H172M120 54V80M68 99H92M148 99H172" stroke="#475569" stroke-width="1.4" class="ss"/>
 </svg>

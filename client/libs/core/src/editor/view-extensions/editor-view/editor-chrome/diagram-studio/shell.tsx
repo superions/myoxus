@@ -32,6 +32,7 @@ import {
 } from "@myoxus/ui-facade";
 import {
   isBlankMermaidSource,
+  prepareMermaidFamilySource,
   type MermaidProductDiagramType,
 } from "@virgultum/block-mermaid";
 import {
@@ -127,7 +128,9 @@ export interface DiagramStudioShellProps {
   readonly onApplySource: (nextSource: string) => DiagramSourceApplyResult;
   readonly diagramType: MermaidProductDiagramType;
   readonly hasExistingContent?: boolean;
-  readonly onLoadTemplate: (source: string) => void;
+  readonly onLoadTemplate: (
+    source: string,
+  ) => boolean | void | Promise<boolean | void>;
   readonly onExportMmd: () => void;
   readonly onExportSvg: () => void;
   readonly onFit: () => void;
@@ -188,9 +191,8 @@ export function DiagramStudioShell({
   const [sourceError, setSourceError] = useState<string | null>(null);
   const resolvedHasExistingContent = useMemo(() => {
     if (hasExistingContent !== undefined) return hasExistingContent;
-    if (showBlankHint) return false;
     return !isBlankMermaidSource(source, diagramType);
-  }, [diagramType, hasExistingContent, showBlankHint, source]);
+  }, [diagramType, hasExistingContent, source]);
 
   return (
     <ToolbarRibbon aria-label={ariaLabel} data-testid={toolbarTestId}>
@@ -260,8 +262,12 @@ export function DiagramStudioShell({
                 }
                 setTemplatesOpen(open);
               }}
-              onSelectTemplate={({ source: nextSource }) => {
-                onLoadTemplate(nextSource);
+              onSelectTemplate={async ({ source: nextSource }) => {
+                await prepareMermaidFamilySource(nextSource);
+                const applied = await onLoadTemplate(nextSource);
+                if (applied === false) {
+                  throw new Error("DIAGRAM_TEMPLATE_APPLY_FAILED");
+                }
               }}
             />
           )}

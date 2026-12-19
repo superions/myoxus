@@ -24,6 +24,8 @@ export function MobileDocScroller({
       data-myoxus-ui-role={uiRole}
       offsetScrollbars={false}
       scrollbars="x"
+      scrollFade="x"
+      scrollFadeSize="1.5rem"
       type="auto"
       style={{
         width: "100%",

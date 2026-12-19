@@ -129,12 +129,14 @@ export function RequirementStudioToolbar({
   const [reqVerifyDraft, setReqVerifyDraft] = useState("");
   const [elTypeDraft, setElTypeDraft] = useState("");
   const [elDocRefDraft, setElDocRefDraft] = useState("");
+  const [sourceOpen, setSourceOpen] = useState(false);
 
   const closePopovers = () => {
     setReqGalleryOpen(false);
     setRelOpen(false);
     setRenameOpen(false);
     setPropsOpen(false);
+    setSourceOpen(false);
   };
 
   const openRelationBuilder = () => {
@@ -827,6 +829,8 @@ export function RequirementStudioToolbar({
       showBlankHint={state.objects.length === 0}
       blankHint={t["com.myoxus.diagram.studio.requirement.blank-hint"]()}
       onOpenSharedPopover={closePopovers}
+      sourceOpen={sourceOpen}
+      onSourceOpenChange={setSourceOpen}
     />
   );
 }

@@ -149,6 +149,8 @@ const ModalScrollArea = forwardRef<HTMLDivElement, ScrollAreaAutosizeProps>(
   function ModalScrollArea(props, ref) {
     return (
       <ScrollArea.Autosize
+        scrollFade="y"
+        scrollFadeSize="1.5rem"
         {...props}
         ref={ref}
         type="auto"

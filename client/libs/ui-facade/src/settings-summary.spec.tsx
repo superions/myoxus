@@ -36,6 +36,14 @@ describe("Settings summary & definition numeric zero preservation", () => {
       .getByTestId("summary-zero")
       .querySelector('[data-myoxus-ui-role="settings-summary-value"]');
     expect(summaryValue?.textContent).toBe("0");
+    expect(
+      screen.getByTestId("summary-zero").querySelector(".mantine-Stat-root"),
+    ).not.toBeNull();
+    expect(
+      screen
+        .getByTestId("definition-zero")
+        .classList.contains("mantine-DataList-root"),
+    ).toBe(true);
 
     const definitionValues = screen
       .getByTestId("definition-zero")

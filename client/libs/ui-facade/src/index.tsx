@@ -686,7 +686,9 @@ export {
   StatusDot,
 } from "./badge";
 export {
+  type StatProps,
   type MetricStackRow,
+  Stat,
   MetricStack,
   MetricValue,
   MonoText,
@@ -701,7 +703,16 @@ export {
   UploadTarget,
   HiddenFileInput,
 } from "./upload-target";
-export { EmptyState } from "./empty-state";
+export { type EmptyStateProps, EmptyState } from "./empty-state";
+export {
+  type DownloadBlobOptions,
+  type DownloadTriggerData,
+  type DownloadTriggerPayload,
+  type DownloadTriggerProps,
+  DownloadTrigger,
+  downloadBlob,
+  downloadBlobUrl,
+} from "./download";
 export {
   Accordion,
   AccordionItem,

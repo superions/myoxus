@@ -394,6 +394,7 @@ export class MermaidBlockComponent extends MermaidHostFamilyRender {
           readonly:
             this.store.readonly || !sourceLifecycle.canReconcileProjection,
           source,
+          templateReadonly: this.store.readonly,
           title,
           // A sole Mermaid child uses the standard Note header's Source-title
           // control. A mixed page Note instead owns a document title, so this
@@ -552,9 +553,15 @@ export class MermaidBlockComponent extends MermaidHostFamilyRender {
         "MermaidFamilyReactHost is required for the editor shell",
       );
     }
+    const diagramType: MermaidDiagramType =
+      currentFamilyResolution.diagramType !== "unknown"
+        ? currentFamilyResolution.diagramType
+        : (this._lastValidProjection?.diagramType ??
+          frameVisualModel?.diagramType ??
+          "unknown");
     if (isInEdgelessMode) {
       return this._renderEmbeddedEdgeless({
-        diagramType: currentFamilyResolution.diagramType,
+        diagramType,
         hostResolution,
         reactHost,
         source,
@@ -621,12 +628,6 @@ export class MermaidBlockComponent extends MermaidHostFamilyRender {
               : mode === "source" && usesGfxOnlyDiagram && !sourceFirst
                 ? undefined
                 : this._getPreviewNotice());
-    const diagramType: MermaidDiagramType =
-      currentFamilyResolution.diagramType !== "unknown"
-        ? currentFamilyResolution.diagramType
-        : (this._lastValidProjection?.diagramType ??
-          frameVisualModel?.diagramType ??
-          "unknown");
     return reactHost.renderBlockShell({
       actions: projection.actions,
       body: projection.body,

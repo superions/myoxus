@@ -74,6 +74,8 @@ export function Popover({
   withArrow,
   closeOnEscape,
   closeOnClickOutside,
+  clickOutsideCapture,
+  clickOutsideEvents,
   withinPortal,
   zIndex,
 }: PropsWithChildren<{
@@ -98,6 +100,8 @@ export function Popover({
   withArrow?: boolean;
   closeOnEscape?: boolean;
   closeOnClickOutside?: boolean;
+  clickOutsideCapture?: MantineCorePopoverProps["clickOutsideCapture"];
+  clickOutsideEvents?: MantineCorePopoverProps["clickOutsideEvents"];
   /** Keep measured controls under their DOM owner when required (for example
    * canvas handles). Omitted preserves native modal-aware portal ownership. */
   withinPortal?: boolean;
@@ -159,6 +163,8 @@ export function Popover({
       withArrow={withArrow}
       closeOnEscape={closeOnEscape}
       closeOnClickOutside={closeOnClickOutside}
+      clickOutsideCapture={clickOutsideCapture}
+      clickOutsideEvents={clickOutsideEvents}
       zIndex={
         zIndex ??
         (insideModal

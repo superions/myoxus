@@ -1,11 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
-  <rect x="20" y="14" width="38" height="16" rx="4" fill="#3b82f6" fill-opacity="0.2" stroke="#3b82f6" stroke-width="1.4"/>
-  <rect x="74" y="14" width="38" height="16" rx="4" fill="#6366f1" fill-opacity="0.2" stroke="#6366f1" stroke-width="1.4"/>
-  <rect x="128" y="14" width="38" height="16" rx="4" fill="#14b8a6" fill-opacity="0.2" stroke="#14b8a6" stroke-width="1.4"/>
-  <rect x="182" y="14" width="38" height="16" rx="4" fill="#10b981" fill-opacity="0.2" stroke="#10b981" stroke-width="1.4"/>
-  <path d="M39 30V122M93 30V122M147 30V122M201 30V122" stroke="#64748b" stroke-opacity="0.5" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <path d="M39 44H91M93 58H145M147 72H95M93 88H199M201 102H95M93 114H41" stroke="#3b82f6" stroke-width="1.6"/>
-  <polygon points="91,41 91,47 96,44" fill="#3b82f6"/>
-  <polygon points="145,55 145,61 150,58" fill="#3b82f6"/>
-  <polygon points="199,85 199,91 204,88" fill="#10b981"/>
+  <style>@media (prefers-color-scheme: dark){.fb{fill:#60a5fa}.fi{fill:#818cf8}.fe{fill:#34d399}.ft{fill:#2dd4bf}.sb{stroke:#60a5fa}.si{stroke:#818cf8}.se{stroke:#34d399}.st{stroke:#2dd4bf}.ss{stroke:#94a3b8}}</style>
+  <rect x="20" y="14" width="38" height="16" rx="4" fill="#2563eb" fill-opacity="0.2" stroke="#2563eb" stroke-width="1.4" class="fb sb"/>
+  <rect x="74" y="14" width="38" height="16" rx="4" fill="#4f46e5" fill-opacity="0.2" stroke="#4f46e5" stroke-width="1.4" class="fi si"/>
+  <rect x="128" y="14" width="38" height="16" rx="4" fill="#0d9488" fill-opacity="0.2" stroke="#0d9488" stroke-width="1.4" class="ft st"/>
+  <rect x="182" y="14" width="38" height="16" rx="4" fill="#059669" fill-opacity="0.2" stroke="#059669" stroke-width="1.4" class="fe se"/>
+  <path d="M39 30V122M93 30V122M147 30V122M201 30V122" stroke="#475569" stroke-opacity="0.65" stroke-width="1.2" stroke-dasharray="3 2" class="ss"/>
+  <path d="M39 44H91M93 58H145M147 72H95M93 88H199M201 102H95M93 114H41" stroke="#2563eb" stroke-width="1.6" class="sb"/>
+  <polygon points="91,41 91,47 96,44" fill="#2563eb" class="fb"/>
+  <polygon points="145,55 145,61 150,58" fill="#2563eb" class="fb"/>
+  <polygon points="199,85 199,91 204,88" fill="#059669" class="fe"/>
 </svg>

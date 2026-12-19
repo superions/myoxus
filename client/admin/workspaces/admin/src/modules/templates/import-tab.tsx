@@ -26,8 +26,6 @@ import {
   SettingsStatusText,
   SimpleGrid,
   Stack,
-  SurfaceList,
-  SurfaceListItem,
   Table,
   TableScrollContainer,
   TableHeader,
@@ -45,6 +43,7 @@ import {
   diagramCategoryLabel,
   DiagramComplexityBadge,
   diagramFormatLabel,
+  diagramTypeLabel,
   presentationLayoutRoleLabel,
   TemplateRevisionStateBadge,
 } from "./badges";
@@ -614,18 +613,36 @@ export function ImportTab() {
                         </MediaPreviewFrame>
                       )}
                     {diagramPreview.templates.length > 0 && (
-                      <SurfaceList>
+                      <SimpleGrid cols={2}>
                         {diagramPreview.templates.map((tpl) => {
                           const copy = resolveDiagramTemplateEntryCopy(
                             tpl,
                             i18n.language,
                           );
                           return (
-                            <SurfaceListItem
+                            <Card
                               key={tpl.id}
+                              withBorder
+                              padding="sm"
                               data-testid={`templates-import-diagram-${tpl.id}`}
                             >
                               <Stack gap="xs">
+                                {tpl.previewUrl &&
+                                  !failedPreviewUrls.has(tpl.previewUrl) && (
+                                    <MediaPreviewFrame
+                                      aspectRatio="16 / 9"
+                                      fit="contain"
+                                    >
+                                      <MediaPreviewImage
+                                        src={tpl.previewUrl}
+                                        alt={copy.title}
+                                        fit="contain"
+                                        onError={() =>
+                                          markPreviewFailed(tpl.previewUrl!)
+                                        }
+                                      />
+                                    </MediaPreviewFrame>
+                                  )}
                                 <Group
                                   justify="space-between"
                                   align="flex-start"
@@ -645,6 +662,9 @@ export function ImportTab() {
                                 ) : null}
                                 <Group gap="xs" align="center" wrap="wrap">
                                   <SettingsListItemMeta>
+                                    {diagramTypeLabel(i18n, tpl.diagramType)}
+                                  </SettingsListItemMeta>
+                                  <SettingsListItemMeta>
                                     <MonoText>{tpl.diagramType}</MonoText>
                                   </SettingsListItemMeta>
                                   <SettingsListItemMeta>
@@ -652,10 +672,10 @@ export function ImportTab() {
                                   </SettingsListItemMeta>
                                 </Group>
                               </Stack>
-                            </SurfaceListItem>
+                            </Card>
                           );
                         })}
-                      </SurfaceList>
+                      </SimpleGrid>
                     )}
                   </Stack>
                 </ImportResultSection>

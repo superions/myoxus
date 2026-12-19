@@ -8,6 +8,7 @@ import {
   AccordionItem,
   AccordionPanel,
   Button,
+  downloadBlob,
   FormFieldset,
   FormSelect,
   Group,
@@ -456,18 +457,7 @@ function WorkspaceExportForm({
         parseTemplateExportFilename(
           response.headers.get("content-disposition"),
         ) ?? `${draft.templateId.trim()}-${draft.version.trim()}.zip`;
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      try {
-        link.href = url;
-        link.download = filename;
-        link.hidden = true;
-        document.body.append(link);
-        link.click();
-      } finally {
-        link.remove();
-        URL.revokeObjectURL(url);
-      }
+      downloadBlob(blob, filename);
       showFeedback({
         tone: "success",
         message: i18n.t("admin.templates.export.downloaded", {

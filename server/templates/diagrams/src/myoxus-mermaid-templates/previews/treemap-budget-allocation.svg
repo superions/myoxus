@@ -1,12 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
-  <rect x="16" y="14" width="118" height="106" rx="5" fill="#3b82f6" fill-opacity="0.14" stroke="#3b82f6" stroke-width="1.4"/>
-  <rect x="22" y="22" width="106" height="46" rx="3" fill="#3b82f6" fill-opacity="0.28"/>
-  <rect x="22" y="74" width="60" height="40" rx="3" fill="#6366f1" fill-opacity="0.32"/>
-  <rect x="86" y="74" width="42" height="40" rx="3" fill="#06b6d4" fill-opacity="0.3"/>
-  <rect x="140" y="14" width="84" height="56" rx="5" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-width="1.4"/>
-  <rect x="146" y="22" width="44" height="42" rx="3" fill="#10b981" fill-opacity="0.3"/>
-  <rect x="194" y="22" width="24" height="42" rx="3" fill="#14b8a6" fill-opacity="0.32"/>
-  <rect x="140" y="76" width="84" height="44" rx="5" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" stroke-width="1.4"/>
-  <rect x="146" y="84" width="42" height="30" rx="3" fill="#f59e0b" fill-opacity="0.32"/>
-  <rect x="192" y="84" width="26" height="30" rx="3" fill="#f43f5e" fill-opacity="0.28"/>
+  <style>@media (prefers-color-scheme: dark){.fb{fill:#60a5fa}.fi{fill:#818cf8}.fe{fill:#34d399}.fa{fill:#fbbf24}.fr{fill:#f87171}.fc{fill:#22d3ee}.ft{fill:#2dd4bf}.sb{stroke:#60a5fa}.se{stroke:#34d399}.sa{stroke:#fbbf24}}</style>
+  <rect x="16" y="14" width="118" height="106" rx="5" fill="#2563eb" fill-opacity="0.14" stroke="#2563eb" stroke-width="1.4" class="fb sb"/>
+  <rect x="22" y="22" width="106" height="46" rx="3" fill="#2563eb" fill-opacity="0.28" class="fb"/>
+  <rect x="22" y="74" width="60" height="40" rx="3" fill="#4f46e5" fill-opacity="0.32" class="fi"/>
+  <rect x="86" y="74" width="42" height="40" rx="3" fill="#0891b2" fill-opacity="0.3" class="fc"/>
+  <rect x="140" y="14" width="84" height="56" rx="5" fill="#059669" fill-opacity="0.16" stroke="#059669" stroke-width="1.4" class="fe se"/>
+  <rect x="146" y="22" width="44" height="42" rx="3" fill="#059669" fill-opacity="0.3" class="fe"/>
+  <rect x="194" y="22" width="24" height="42" rx="3" fill="#0d9488" fill-opacity="0.32" class="ft"/>
+  <rect x="140" y="76" width="84" height="44" rx="5" fill="#d97706" fill-opacity="0.16" stroke="#d97706" stroke-width="1.4" class="fa sa"/>
+  <rect x="146" y="84" width="42" height="30" rx="3" fill="#d97706" fill-opacity="0.32" class="fa"/>
+  <rect x="192" y="84" width="26" height="30" rx="3" fill="#dc2626" fill-opacity="0.28" class="fr"/>
 </svg>

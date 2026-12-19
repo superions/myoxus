@@ -180,19 +180,23 @@ for (const [slug, expectedFormat] of [
   ["myoxus-mermaid-templates", "mermaid"],
   ["myoxus-bpmn-templates", "bpmn"],
 ]) {
-  const component = baseManifest.components.find(
-    (candidate) =>
-      candidate.kind === "diagramTemplate" &&
-      candidate.nativeIdentity?.id === slug,
-  );
-  assert(component, `Basis must include ${slug} diagramTemplate`);
-  const diagramExport = baseManifest.exports.find(
-    (entry) => entry.source.component === component.id,
-  );
+  const diagramExport = baseManifest.exports.find((entry) => {
+    const candidate = baseManifest.components.find(
+      (item) => item.id === entry.source?.component,
+    );
+    return (
+      candidate?.kind === "diagramTemplate" &&
+      candidate.nativeIdentity?.id === slug
+    );
+  });
   assert(
     diagramExport?.document?.newWorkspaceDefault === true,
     `Basis must export ${slug} as a newWorkspaceDefault diagramTemplate`,
   );
+  const component = baseManifest.components.find(
+    (candidate) => candidate.id === diagramExport.source.component,
+  );
+  assert(component, `Basis must include ${slug} diagramTemplate`);
   const diagramArchive = await readZip(
     archiveBytes(baseArchive, component.path),
   );

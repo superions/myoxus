@@ -27,9 +27,16 @@
         <flowNodeRef>Task_PackAndShip</flowNodeRef>
       </lane>
     </laneSet>
-    <startEvent id="Start_OrderReceived" name="Order placed" />
-    <userTask id="Task_SubmitOrder" name="Submit purchase order" />
+    <startEvent id="Start_OrderReceived" name="Order placed">
+      <outgoing>Flow_O2C_1</outgoing>
+    </startEvent>
+    <userTask id="Task_SubmitOrder" name="Submit purchase order">
+      <incoming>Flow_O2C_1</incoming>
+      <outgoing>Flow_O2C_2</outgoing>
+    </userTask>
     <serviceTask id="Task_ValidateOrder" name="Validate &amp; log order">
+      <incoming>Flow_O2C_2</incoming>
+      <outgoing>Flow_O2C_3</outgoing>
       <ioSpecification id="IoSpec_ValidateOrder">
         <dataOutput id="DataOut_OrderRecord" name="Order record" />
         <inputSet id="InputSet_ValidateOrder" />
@@ -43,12 +50,30 @@
       </dataOutputAssociation>
     </serviceTask>
     <dataStoreReference id="DataStoreRef_ErpOrders" name="ERP Order DB" dataStoreRef="DataStore_ErpOrders" />
-    <businessRuleTask id="Task_CheckCredit" name="Assess credit limit" />
-    <exclusiveGateway id="Gateway_CreditApproved" name="Credit approved?" />
-    <sendTask id="Task_NotifyRejection" name="Notify credit rejection" />
-    <endEvent id="End_OrderRejected" name="Order rejected" />
-    <parallelGateway id="Gateway_FulfillSplit" name="Start billing &amp; shipping" />
+    <businessRuleTask id="Task_CheckCredit" name="Assess credit limit">
+      <incoming>Flow_O2C_3</incoming>
+      <outgoing>Flow_O2C_4</outgoing>
+    </businessRuleTask>
+    <exclusiveGateway id="Gateway_CreditApproved" name="Credit approved?">
+      <incoming>Flow_O2C_4</incoming>
+      <outgoing>Flow_O2C_Reject</outgoing>
+      <outgoing>Flow_O2C_Approve</outgoing>
+    </exclusiveGateway>
+    <sendTask id="Task_NotifyRejection" name="Notify credit rejection">
+      <incoming>Flow_O2C_Reject</incoming>
+      <outgoing>Flow_O2C_RejectEnd</outgoing>
+    </sendTask>
+    <endEvent id="End_OrderRejected" name="Order rejected">
+      <incoming>Flow_O2C_RejectEnd</incoming>
+    </endEvent>
+    <parallelGateway id="Gateway_FulfillSplit" name="Start billing &amp; shipping">
+      <incoming>Flow_O2C_Approve</incoming>
+      <outgoing>Flow_O2C_ToInvoice</outgoing>
+      <outgoing>Flow_O2C_ToWarehouse</outgoing>
+    </parallelGateway>
     <serviceTask id="Task_GenerateInvoice" name="Issue sales invoice">
+      <incoming>Flow_O2C_ToInvoice</incoming>
+      <outgoing>Flow_O2C_InvoiceToPay</outgoing>
       <ioSpecification id="IoSpec_GenerateInvoice">
         <dataOutput id="DataOut_InvoiceDoc" name="Sales invoice" />
         <inputSet id="InputSet_GenerateInvoice" />
@@ -63,12 +88,30 @@
     </serviceTask>
     <dataObject id="DataObject_SalesInvoice" />
     <dataObjectReference id="DataObjectRef_SalesInvoice" name="Sales invoice" dataObjectRef="DataObject_SalesInvoice" />
-    <serviceTask id="Task_SettlePayment" name="Reconcile payment" />
-    <serviceTask id="Task_ReserveInventory" name="Reserve warehouse stock" />
-    <manualTask id="Task_PackAndShip" name="Pack &amp; dispatch shipment" />
-    <parallelGateway id="Gateway_FulfillJoin" name="Order fulfilled" />
-    <userTask id="Task_ConfirmOrderReceipt" name="Confirm delivery &amp; invoice" />
-    <endEvent id="End_OrderCompleted" name="Order settled" />
+    <serviceTask id="Task_SettlePayment" name="Reconcile payment">
+      <incoming>Flow_O2C_InvoiceToPay</incoming>
+      <outgoing>Flow_O2C_PayToJoin</outgoing>
+    </serviceTask>
+    <serviceTask id="Task_ReserveInventory" name="Reserve warehouse stock">
+      <incoming>Flow_O2C_ToWarehouse</incoming>
+      <outgoing>Flow_O2C_StockToShip</outgoing>
+    </serviceTask>
+    <manualTask id="Task_PackAndShip" name="Pack &amp; dispatch shipment">
+      <incoming>Flow_O2C_StockToShip</incoming>
+      <outgoing>Flow_O2C_ShipToJoin</outgoing>
+    </manualTask>
+    <parallelGateway id="Gateway_FulfillJoin" name="Order fulfilled">
+      <incoming>Flow_O2C_PayToJoin</incoming>
+      <incoming>Flow_O2C_ShipToJoin</incoming>
+      <outgoing>Flow_O2C_JoinToConfirm</outgoing>
+    </parallelGateway>
+    <userTask id="Task_ConfirmOrderReceipt" name="Confirm delivery &amp; invoice">
+      <incoming>Flow_O2C_JoinToConfirm</incoming>
+      <outgoing>Flow_O2C_ConfirmToEnd</outgoing>
+    </userTask>
+    <endEvent id="End_OrderCompleted" name="Order settled">
+      <incoming>Flow_O2C_ConfirmToEnd</incoming>
+    </endEvent>
     <sequenceFlow id="Flow_O2C_1" sourceRef="Start_OrderReceived" targetRef="Task_SubmitOrder" />
     <sequenceFlow id="Flow_O2C_2" sourceRef="Task_SubmitOrder" targetRef="Task_ValidateOrder" />
     <sequenceFlow id="Flow_O2C_3" sourceRef="Task_ValidateOrder" targetRef="Task_CheckCredit" />

@@ -102,5 +102,25 @@ describe("facade scrollable container", () => {
     expect(scrollAreaRoot?.style.maxHeight).toBe(
       "calc(25rem * var(--mantine-scale))",
     );
+    expect(
+      scrollAreaRoot?.querySelector(".mantine-ScrollArea-viewport")?.getAttribute("data-scroll-fade"),
+    ).toBe("y");
+  });
+
+  test("Scrollable.Viewport forwards explicit scrollFade axis and opt-out", () => {
+    const { container } = renderWithProvider(
+      <>
+        <Scrollable.Viewport scrollbars="x" scrollFade="x">
+          <div>Horizontal fade</div>
+        </Scrollable.Viewport>
+        <Scrollable.Viewport autosize scrollFade={false}>
+          <div>Fade disabled</div>
+        </Scrollable.Viewport>
+      </>,
+    );
+
+    const viewports = container.querySelectorAll(".mantine-ScrollArea-viewport");
+    expect(viewports[0]?.getAttribute("data-scroll-fade")).toBe("x");
+    expect(viewports[1]?.getAttribute("data-scroll-fade")).toBeNull();
   });
 });

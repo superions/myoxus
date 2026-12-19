@@ -669,7 +669,7 @@ pub struct TemplateRegistryZipLimits {
 impl Default for TemplateRegistryZipLimits {
   fn default() -> Self {
     Self {
-      max_entries: 256,
+      max_entries: 512,
       max_total_uncompressed_size_mb: 200,
       max_entry_uncompressed_size_mb: 50,
       max_compression_ratio: 200.0,

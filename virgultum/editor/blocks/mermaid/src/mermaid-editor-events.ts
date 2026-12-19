@@ -3,6 +3,7 @@ export type MermaidEditableEventTarget =
 
 export type MermaidSourceEditIntent = {
   readonly source: string;
+  readonly preserveMode?: boolean;
 };
 
 export const MERMAID_INLINE_NODE_EDITOR_CLASS =
@@ -23,8 +24,11 @@ const MERMAID_NATIVE_SHORTCUT_OWNER_SELECTOR = [
 
 export function createMermaidSourceEditIntent(
   source: string,
+  options?: { readonly preserveMode?: boolean },
 ): MermaidSourceEditIntent {
-  return { source };
+  return options?.preserveMode !== undefined
+    ? { source, preserveMode: options.preserveMode }
+    : { source };
 }
 
 function isNativeEditableControl(

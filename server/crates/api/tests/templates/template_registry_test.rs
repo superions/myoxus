@@ -8206,7 +8206,7 @@ async fn diagram_templates_deliver_authenticated_sources_previews_enforce_extern
         .headers()
         .get(header::CONTENT_SECURITY_POLICY)
         .and_then(|v| v.to_str().ok()),
-      Some("default-src 'none'; sandbox")
+      Some("default-src 'none'; style-src 'unsafe-inline'; sandbox")
     );
     assert_eq!(
       svg_resp
@@ -8301,4 +8301,162 @@ async fn diagram_templates_deliver_authenticated_sources_previews_enforce_extern
   let pinned_bundle = &pinned_list["data"]["workspace"]["diagramTemplates"][0];
   assert_eq!(pinned_bundle["version"].as_str(), Some("1.0.0"));
   assert_eq!(pinned_bundle["templates"].as_array().unwrap().len(), 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn diagram_starter_bundle_does_not_requeue_release_workspaces_needing_reconcile(pool: PgPool) {
+  use myoxus_application::feature_bundle::register_feature_document_sources;
+  use myoxus_application::template_registry::bundle::{
+    DIAGRAM_COVER_PREVIEW_ENTRY, DiagramTemplateCategory, DiagramTemplateComplexity, DiagramTemplateEntry,
+    DiagramTemplateFormat, DiagramTemplateManifest, Manifest, compute_diagram_bundle_checksum,
+    create_diagram_export_bundle,
+  };
+  use myoxus_domain::template_registry::{ProvisioningMode, SelectionMode};
+
+  myoxus_infrastructure::migrations::run(&pool).await.unwrap();
+
+  let mmd = b"flowchart LR\n  Start([Submit]) --> Done([Published])\n".to_vec();
+  let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80" width="120" height="80"><rect x="4" y="4" width="112" height="72" rx="8" fill="#e2e8f0" stroke="#334155" stroke-width="2"/></svg>"##.to_vec();
+  let slug = "starter-diagram-reconcile";
+  let version = "1.0.0";
+  let mut manifest = Manifest {
+    template_id: slug.to_string(),
+    version: version.to_string(),
+    title: "Starter Diagram Bundle".to_string(),
+    description: Some("Starter Mermaid bundle for reconcile idempotence check".to_string()),
+    category: Some("diagrams".to_string()),
+    tags: vec!["mermaid".to_string()],
+    locale: Some("en".to_string()),
+    kind: Some("diagram".to_string()),
+    schema_version: Some(1),
+    min_server_version: None,
+    checksum: None,
+    preview_path: Some(DIAGRAM_COVER_PREVIEW_ENTRY.to_string()),
+    localized_contents: std::collections::BTreeMap::new(),
+    title_policy: None,
+    purpose: None,
+    localized_titles: std::collections::BTreeMap::new(),
+    localized_descriptions: std::collections::BTreeMap::new(),
+    locales: std::collections::BTreeMap::new(),
+    presentation: None,
+    diagram: Some(DiagramTemplateManifest {
+      format: DiagramTemplateFormat::Mermaid,
+      templates: vec![DiagramTemplateEntry {
+        id: "starter-flow".to_string(),
+        diagram_type: "flowchart".to_string(),
+        category: DiagramTemplateCategory::Processes,
+        complexity: DiagramTemplateComplexity::Starter,
+        title: "Starter Flow".to_string(),
+        description: "Basic starter diagram".to_string(),
+        locales: std::collections::BTreeMap::new(),
+        tags: vec!["starter".to_string()],
+        source_path: "templates/starter-flow.mmd".to_string(),
+        source_sha256: sha256_hex(&mmd),
+        preview_path: Some("previews/starter-flow.svg".to_string()),
+        preview_sha256: Some(sha256_hex(&svg)),
+      }],
+    }),
+  };
+  manifest.checksum = compute_diagram_bundle_checksum(&manifest, Some(&svg));
+  let bundle_zip = create_diagram_export_bundle(
+    &manifest,
+    &std::collections::BTreeMap::from([("starter-flow".to_string(), mmd)]),
+    &std::collections::BTreeMap::from([("starter-flow".to_string(), svg.clone())]),
+    Some(&svg),
+  )
+  .expect("pack starter diagram bundle");
+
+  let root = tempfile::tempdir().unwrap();
+  let bundle_rel_path = format!("diagrams/{slug}/{version}.zip");
+  std::fs::create_dir_all(root.path().join(&bundle_rel_path).parent().unwrap()).unwrap();
+  std::fs::write(root.path().join(&bundle_rel_path), &bundle_zip).unwrap();
+
+  let component_id = format!("diagram.{slug}.{version}");
+  let source: myoxus_domain::feature_bundle::FeatureBundleSource = serde_json::from_value(json!({
+    "formatVersion": 1,
+    "id": "myoxus.features.diagram-reconcile-test",
+    "version": "1.0.0",
+    "capabilities": { "diagramTemplate": 1 },
+    "components": [{
+      "id": component_id,
+      "kind": "diagramTemplate",
+      "path": bundle_rel_path
+    }],
+    "links": [],
+    "exports": [{
+      "id": format!("diagram.{slug}"),
+      "source": {
+        "component": component_id,
+        "export": format!("{slug}@{version}")
+      },
+      "document": { "newWorkspaceDefault": true }
+    }]
+  }))
+  .unwrap();
+  std::fs::write(
+    root.path().join("manifest.yaml"),
+    myoxus_contracts::config_document::encode_config_yaml(&source).unwrap(),
+  )
+  .unwrap();
+  let captured = myoxus_infrastructure::feature_bundles::capture_feature_source(root.path(), "manifest.yaml").unwrap();
+
+  let queue = Arc::new(RecordingTemplateQueue::default());
+  let registry = build_materializing_service(&pool, Arc::new(TestBlobStorage::default()))
+    .with_reconcile_queue(queue.clone())
+    .unwrap();
+  let user = helpers::create_user(&pool, "diagram-reconcile-owner", true).await;
+  let workspace = helpers::create_workspace(&pool, user).await;
+  helpers::create_workspace_root_doc(&pool, workspace, user).await;
+
+  // Initial startup registration schedules the active legacy workspace once so default policy is attached.
+  let first = register_feature_document_sources(&registry, std::slice::from_ref(&captured), &[captured.pin()])
+    .await
+    .unwrap();
+  assert_eq!(first.scheduled_workspaces, 1);
+
+  registry.reconcile_workspace_templates(workspace).await.unwrap();
+
+  let entry = registry
+    .store()
+    .get_catalog_entry_by_slug(slug)
+    .await
+    .unwrap()
+    .expect("starter diagram catalog entry exists");
+  let policies = registry.store().list_policies_for_workspace(workspace).await.unwrap();
+  let policy = policies
+    .iter()
+    .find(|p| p.template_id == entry.id)
+    .expect("reconcile attached starter diagram policy");
+  assert!(policy.is_enabled);
+  assert_eq!(policy.selection_mode, SelectionMode::Published);
+  assert_eq!(policy.provisioning_mode, ProvisioningMode::ManagedUntilLocalEdit);
+  assert!(
+    registry
+      .store()
+      .list_instances_for_workspace(workspace)
+      .await
+      .unwrap()
+      .is_empty(),
+    "diagram bundles are catalog-only and must not materialize workspace_template_instances"
+  );
+
+  // With the enabled starter diagram policy in place (and no materialized doc instance),
+  // release_workspaces_needing_reconcile must return empty instead of looping on every startup.
+  let needing = registry
+    .store()
+    .release_workspaces_needing_reconcile(None, 100)
+    .await
+    .unwrap();
+  assert!(
+    needing.is_empty(),
+    "active workspace with enabled starter diagram bundle policy must not re-queue for reconcile: {needing:?}"
+  );
+
+  let second = register_feature_document_sources(&registry, std::slice::from_ref(&captured), &[captured.pin()])
+    .await
+    .unwrap();
+  assert_eq!(
+    second.scheduled_workspaces, 0,
+    "subsequent startup registration must not re-schedule workspace for diagram starter bundle"
+  );
 }

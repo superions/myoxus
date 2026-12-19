@@ -144,6 +144,8 @@ export function WorkbenchContextPanelSurface({
           mah="calc(100cqh - var(--mantine-spacing-xs) * 2)"
           offsetScrollbars
           scrollbars="y"
+          scrollFade="y"
+          scrollFadeSize="1.5rem"
           styles={{ content: { minWidth: "100%" } }}
         >
           <Stack gap="sm" data-myoxus-ui-role="workbench-tool-scroll-content">

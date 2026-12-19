@@ -19,6 +19,7 @@ import {
 import {
   Badge,
   Button,
+  downloadBlob,
   Group,
   FormSelect,
   IconButton,
@@ -313,17 +314,7 @@ function CatalogRowActions({ entry, onRefresh, onDetails }: RowActionsProps) {
         parseTemplateExportFilename(
           response.headers.get("content-disposition"),
         ) ?? `${entry.slug}-${target.version}.zip`;
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      try {
-        anchor.href = url;
-        anchor.download = filename;
-        document.body.append(anchor);
-        anchor.click();
-      } finally {
-        anchor.remove();
-        URL.revokeObjectURL(url);
-      }
+      downloadBlob(blob, filename);
       notify.success({
         title: i18n.t("admin.templates.versions.toast.export-success"),
       });

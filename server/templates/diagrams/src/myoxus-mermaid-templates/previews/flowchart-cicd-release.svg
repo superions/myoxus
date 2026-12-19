@@ -1,12 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
-  <rect x="12" y="12" width="102" height="110" rx="6" fill="#6366f1" fill-opacity="0.07" stroke="#6366f1" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <rect x="126" y="12" width="102" height="110" rx="6" fill="#10b981" fill-opacity="0.07" stroke="#10b981" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <rect x="24" y="20" width="78" height="16" rx="4" fill="#3b82f6" fill-opacity="0.2" stroke="#3b82f6" stroke-width="1.4"/>
-  <polygon points="63,46 82,58 63,70 44,58" fill="#f59e0b" fill-opacity="0.22" stroke="#f59e0b" stroke-width="1.4"/>
-  <path d="M40 88C40 84 86 84 86 88V104C86 108 40 108 40 104Z" fill="#06b6d4" fill-opacity="0.2" stroke="#06b6d4" stroke-width="1.4"/>
-  <ellipse cx="63" cy="88" rx="23" ry="3.5" fill="#06b6d4" fill-opacity="0.22" stroke="#06b6d4" stroke-width="1.2"/>
-  <rect x="138" y="20" width="78" height="16" rx="4" fill="#14b8a6" fill-opacity="0.2" stroke="#14b8a6" stroke-width="1.4"/>
-  <polygon points="177,48 196,60 177,72 158,60" fill="#f59e0b" fill-opacity="0.22" stroke="#f59e0b" stroke-width="1.4"/>
-  <rect x="138" y="90" width="78" height="18" rx="9" fill="#10b981" fill-opacity="0.24" stroke="#10b981" stroke-width="1.4"/>
-  <path d="M63 36V46M82 58H120V28H138M177 36V48M177 72V90M158 60H120V28" stroke="#64748b" stroke-width="1.3"/>
+  <style>@media (prefers-color-scheme: dark){.fb{fill:#60a5fa}.fi{fill:#818cf8}.fe{fill:#34d399}.fa{fill:#fbbf24}.fc{fill:#22d3ee}.ft{fill:#2dd4bf}.sb{stroke:#60a5fa}.si{stroke:#818cf8}.se{stroke:#34d399}.sa{stroke:#fbbf24}.sc{stroke:#22d3ee}.st{stroke:#2dd4bf}.ss{stroke:#94a3b8}}</style>
+  <rect x="12" y="12" width="102" height="110" rx="6" fill="#4f46e5" fill-opacity="0.07" stroke="#4f46e5" stroke-opacity="0.65" stroke-width="1.2" stroke-dasharray="3 2" class="fi si"/>
+  <rect x="126" y="12" width="102" height="110" rx="6" fill="#059669" fill-opacity="0.07" stroke="#059669" stroke-opacity="0.65" stroke-width="1.2" stroke-dasharray="3 2" class="fe se"/>
+  <rect x="24" y="20" width="78" height="16" rx="4" fill="#2563eb" fill-opacity="0.2" stroke="#2563eb" stroke-width="1.4" class="fb sb"/>
+  <polygon points="63,46 82,58 63,70 44,58" fill="#d97706" fill-opacity="0.22" stroke="#d97706" stroke-width="1.4" class="fa sa"/>
+  <path d="M40 88C40 84 86 84 86 88V104C86 108 40 108 40 104Z" fill="#0891b2" fill-opacity="0.2" stroke="#0891b2" stroke-width="1.4" class="fc sc"/>
+  <ellipse cx="63" cy="88" rx="23" ry="3.5" fill="#0891b2" fill-opacity="0.22" stroke="#0891b2" stroke-width="1.2" class="fc sc"/>
+  <rect x="138" y="20" width="78" height="16" rx="4" fill="#0d9488" fill-opacity="0.2" stroke="#0d9488" stroke-width="1.4" class="ft st"/>
+  <polygon points="177,48 196,60 177,72 158,60" fill="#d97706" fill-opacity="0.22" stroke="#d97706" stroke-width="1.4" class="fa sa"/>
+  <rect x="138" y="90" width="78" height="18" rx="9" fill="#059669" fill-opacity="0.24" stroke="#059669" stroke-width="1.4" class="fe se"/>
+  <path d="M63 36V46M82 58H120V28H138M177 36V48M177 72V90M158 60H120V28" stroke="#475569" stroke-width="1.3" class="ss"/>
 </svg>

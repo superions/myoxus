@@ -190,6 +190,8 @@ export const AppTabStripList = forwardRef(function AppTabStripList(
   const viewport = useRef<HTMLDivElement>(null);
   return (
     <ScrollArea
+      scrollFade="x"
+      scrollFadeSize="1.5rem"
       {...props}
       ref={ref}
       className={joinClassName(APP_TAB_STRIP_CLASS_NAMES.list, className)}

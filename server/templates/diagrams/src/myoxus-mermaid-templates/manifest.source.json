@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "diagram",
   "template_id": "myoxus-mermaid-templates",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "title": "Myoxus Mermaid Starter Pack",
   "description": "Curated Mermaid templates covering all 22 visual diagram families with starter and multi-stage enterprise workflows.",
   "category": "diagrams",
@@ -132,7 +132,7 @@
             "description": "Pipeline complet avec paiement, contrôle anti-fraude, base de stock, entrepôt et remboursement."
           },
           "es": {
-            "title": "Cumplimiento de pedidos e-commerce",
+            "title": "Gestión de pedidos e-commerce",
             "description": "Pipeline de pedidos con pasarela de pago, control antifraude, inventario, almacén y reembolso."
           }
         },
@@ -335,11 +335,11 @@
             "description": "Grundlegendes Entitätsmodell für Workspaces, Mitglieder, Dokumente und Tags."
           },
           "fr": {
-            "title": "Modèle de données Workspace SaaS",
+            "title": "Modèle de données d’espace de travail SaaS",
             "description": "Entités essentielles pour espace de travail, membres, documents et étiquettes."
           },
           "es": {
-            "title": "Modelo de datos Workspace SaaS",
+            "title": "Modelo de datos de espacio de trabajo SaaS",
             "description": "Relaciones principales entre espacio de trabajo, miembros, documentos y etiquetas."
           }
         },
@@ -507,7 +507,7 @@
       {
         "id": "block-data-pipeline",
         "diagramType": "block",
-        "category": "planning",
+        "category": "data",
         "complexity": "advanced",
         "title": "Data Processing Pipeline",
         "description": "Ingest, validation, storage, and nested worker stages arranged on a structured block grid.",
@@ -648,7 +648,7 @@
             "description": "Dringender Produktions-Hotfix ab main mit Patch-Tag und Rückführung in develop."
           },
           "fr": {
-            "title": "Correctif urgent et intégration mainline",
+            "title": "Correctif urgent et intégration branche principale",
             "description": "Branche hotfix urgente depuis main, tag de correctif et réintégration dans develop."
           },
           "es": {
@@ -803,7 +803,7 @@
           },
           "es": {
             "title": "Diseño de cabecera TCP",
-            "description": "Mapa de bits de 32 bits de la cabecera TCP con puertos, secuencia, banderas, ventana y checksum."
+            "description": "Mapa de campos alineado a 32 bits de la cabecera TCP con puertos, secuencia, banderas, ventana y suma de comprobación."
           }
         },
         "tags": ["packet", "tcp", "network", "protocol", "binary"],
@@ -844,7 +844,7 @@
         "description": "Four-quadrant prioritization chart plotting quick wins, strategic bets, fill-ins, and deferred ideas.",
         "locales": {
           "de": {
-            "title": "Impact-vs.-Aufwand-Matrix",
+            "title": "Nutzen-Aufwand-Matrix",
             "description": "Vier-Quadranten-Priorisierung für Quick Wins, strategische Projekte und spätere Ideen."
           },
           "fr": {
@@ -870,7 +870,7 @@
         "locales": {
           "de": {
             "title": "Architektur-Qualitätsdimensionen",
-            "description": "Netzdiagramm zum Vergleich von Ist- und Zielwerten für Sicherheit, Zuverlässigkeit, Tempo und Doku."
+            "description": "Netzdiagramm zum Vergleich von Ist- und Zielwerten für Sicherheit, Zuverlässigkeit, Tempo und Dokumentation."
           },
           "fr": {
             "title": "Dimensions qualité d’architecture",

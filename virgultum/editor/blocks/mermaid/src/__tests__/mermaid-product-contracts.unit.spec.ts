@@ -44,6 +44,9 @@ import {
 } from "./mermaid-test-support.js";
 import { resolveMermaidBlockInsertIdentity } from "../mermaid-insert-identity.js";
 import { createMermaidClipboardPayloadV2 } from "../clipboard.js";
+import { buildMermaidEdgelessToolbarMenuItems } from "../edgeless-toolbar/mermaid-edgeless-toolbar.js";
+import { isBlankMermaidSource } from "../engine/product-types.js";
+import { DiagramTemplatePackProviderIdentifier } from "@virgultum/canvas/widgets";
 import * as Y from "yjs";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -1002,5 +1005,160 @@ describe("Mermaid product integration contracts", () => {
         expectPresent(resolved.structuredModel);
       }
     }
+  });
+
+  test("classifies blank Mermaid skeletons accurately while protecting user content from overwrite", () => {
+    for (const spec of MERMAID_PRODUCT_DIAGRAM_SPECS) {
+      expect(
+        isBlankMermaidSource(spec.blankSource, spec.diagramType),
+        `blankSource should be blank for ${spec.diagramType}`,
+      ).toBe(true);
+      expect(
+        isBlankMermaidSource(spec.templateSource, spec.diagramType),
+        `templateSource should not be blank for ${spec.diagramType}`,
+      ).toBe(false);
+    }
+
+    // Blank variants across all 22 families (including CRLF / standalone CR and title-only frontmatter)
+    const blankCases: ReadonlyArray<
+      readonly [string, (typeof MERMAID_PRODUCT_DIAGRAM_TYPES)[number]]
+    > = [
+      ["", "flowchart"],
+      ["   \r\n\t\r  ", "flowchart"],
+      ["flowchart\n", "flowchart"],
+      ["flowchart LR\n", "flowchart"],
+      ["graph TB\n", "flowchart"],
+      ["flowchart-elk\n", "flowchart-elk"],
+      ["flowchart-elk RL\r\n", "flowchart-elk"],
+      ["---\ntitle: Flowchart\n---\nflowchart TD\n", "flowchart"],
+      [
+        "---\ntitle: |\n  Multi-line\n  Title\n---\nflowchart TD\n",
+        "flowchart",
+      ],
+      ["C4Context\n", "c4"],
+      ["C4Container\n", "c4"],
+      ["C4Component\n", "c4"],
+      ["C4Dynamic\n", "c4"],
+      ["C4Deployment\n", "c4"],
+      ["C4Container\n  title Platform Context\n", "c4"],
+      ["stateDiagram\n", "stateDiagram-v2"],
+      ["stateDiagram-v2\n  direction LR\n", "stateDiagram"],
+      ["classDiagram\n", "classDiagram-v2"],
+      ["classDiagram-v2\r  direction LR\r", "classDiagram"],
+      ["erDiagram\n  direction LR\n", "erDiagram"],
+      ["requirementDiagram\n  direction BT\n", "requirementDiagram"],
+      ["sequenceDiagram\n  autonumber\n", "sequenceDiagram"],
+      ["block\n", "block"],
+      ["block-beta\n  columns auto\n", "block"],
+      ["block\n  columns 4\n", "block"],
+      ["gitGraph\n", "gitGraph"],
+      ["gitGraph LR:\n", "gitGraph"],
+      ["gitGraph TB:\n", "gitGraph"],
+      ["gitGraph BT:\n", "gitGraph"],
+      ["gantt\n", "gantt"],
+      ["gantt\n  title Build Plan\n  dateFormat YYYY-MM-DD\n", "gantt"],
+      ["pie\n", "pie"],
+      ["pie showData\n  title Share\n", "pie"],
+      ["packet\n", "packet"],
+      ["packet-beta\n  title Frame\n", "packet"],
+      ["sankey\n", "sankey"],
+      ["sankey-beta\n", "sankey"],
+      ["xychart\n", "xychart"],
+      ["xychart-beta\n  title Revenue\n", "xychart"],
+      ["treemap\n", "treemap"],
+      ["treemap-beta\n", "treemap"],
+      ["architecture\n", "architecture"],
+      ["architecture-beta\n", "architecture"],
+      ["radar\n", "radar"],
+      ["radar-beta\n  title Skills\n", "radar"],
+      ["journey\n  title Onboarding\n", "journey"],
+      ["timeline\n  title Roadmap\n", "timeline"],
+      ["quadrantChart\n  title Priority\n", "quadrantChart"],
+      ["mindmap\n", "mindmap"],
+      ["kanban\n", "kanban"],
+    ];
+    for (const [source, diagramType] of blankCases) {
+      expect(
+        isBlankMermaidSource(source, diagramType),
+        `expected blank for ${diagramType}: ${JSON.stringify(source)}`,
+      ).toBe(true);
+    }
+
+    // Data-loss prevention: real content, comments, config frontmatter, and title lines on non-title families
+    const nonBlankCases: ReadonlyArray<
+      readonly [string, (typeof MERMAID_PRODUCT_DIAGRAM_TYPES)[number]]
+    > = [
+      ["flowchart TD\n  title --> Done\n", "flowchart"],
+      ["mindmap\n  Title\n", "mindmap"],
+      ["stateDiagram-v2\n  title --> Ready\n", "stateDiagram-v2"],
+      ["classDiagram\n  title Foo\n", "classDiagram"],
+      ["erDiagram\n  title ||--o{ item : has\n", "erDiagram"],
+      ["sequenceDiagram\n  title->>Bob: hello\n", "sequenceDiagram"],
+      ["kanban\n  title[Column]\n", "kanban"],
+      ["flowchart TD\n  %% user comment\n", "flowchart"],
+      ["sequenceDiagram\n  %% important note\n", "sequenceDiagram"],
+      ["---\nconfig:\n  theme: dark\n---\nflowchart TD\n", "flowchart"],
+      [
+        "---\ntitle: Flowchart\nconfig:\n  theme: dark\n---\nflowchart TD\n",
+        "flowchart",
+      ],
+      [
+        "---\ntitle: |\n  My Flow\nconfig:\n  look: handDrawn\n---\nflowchart TD\n",
+        "flowchart",
+      ],
+      ["---\ndisplayMode: compact\n---\nflowchart TD\n", "flowchart"],
+      ["flowchart TD\r  A --> B", "flowchart"],
+      ["flowchart TD\n  subgraph G[Group]\n  end\n", "flowchart"],
+      ["block-beta\n  space\n", "block"],
+      ["gantt\n  title Build\n  section S\n", "gantt"],
+    ];
+    for (const [source, diagramType] of nonBlankCases) {
+      expect(
+        isBlankMermaidSource(source, diagramType),
+        `expected non-blank for ${diagramType}: ${JSON.stringify(source)}`,
+      ).toBe(false);
+    }
+  });
+
+  test("normalizes managed pack categories in Edgeless toolbar menu so >12 grouping never drops entries", () => {
+    const entries = Array.from({ length: 14 }, (_, index) => ({
+      id: `tpl-${index}`,
+      label: `Template ${index}`,
+      category: (index === 0
+        ? "Software"
+        : index === 1
+          ? "custom-unknown"
+          : "processes") as never,
+      run: () => undefined,
+    }));
+    const edgeless = {
+      store: { readonly: false },
+      std: {
+        get: () => ({}),
+        getOptional: (token: unknown) =>
+          token === DiagramTemplatePackProviderIdentifier
+            ? { getTemplates: () => entries }
+            : null,
+        provider: {
+          getAll: () => new Map(),
+          getOptional: (token: unknown) =>
+            token === DiagramTemplatePackProviderIdentifier
+              ? { getTemplates: () => entries }
+              : null,
+        },
+      },
+    };
+    const items = buildMermaidEdgelessToolbarMenuItems(edgeless as never);
+    const packMenu = items.find((item) => item.id === "mermaid-template-pack");
+    expect(packMenu?.control?.type).toBe("menu");
+    if (packMenu?.control?.type !== "menu") return;
+    const groupedIds = packMenu.control.items.flatMap((categoryItem) =>
+      categoryItem.control?.type === "menu"
+        ? categoryItem.control.items.map((item) => item.id)
+        : [],
+    );
+    expect(groupedIds).toHaveLength(14);
+    expect(groupedIds).toContain("myoxus-diagram-template-pack-tpl-0");
+    expect(groupedIds).toContain("myoxus-diagram-template-pack-tpl-1");
   });
 });

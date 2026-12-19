@@ -5,6 +5,7 @@ import {
   DiagramTemplateComplexityGql,
   DiagramTemplateFormatGql,
 } from "@myoxus/graphql";
+import { LiveData } from "@myoxus/infra";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { FetchService, GraphQLService } from "../../server";
@@ -19,6 +20,7 @@ function createServiceFixture({
   flavour = "cloud",
   baseUrl = "https://myoxus.example.test",
   serverId = "srv-1",
+  accountId = "acct-1",
   gql = vi.fn(),
   fetchImpl = vi.fn(),
 }: {
@@ -26,30 +28,62 @@ function createServiceFixture({
   flavour?: string;
   baseUrl?: string;
   serverId?: string;
+  accountId?: string | null;
   gql?: ReturnType<typeof vi.fn>;
   fetchImpl?: ReturnType<typeof vi.fn>;
 } = {}) {
+  const account$ = new LiveData<{ id: string } | null>(
+    accountId ? { id: accountId } : null,
+  );
+  const server = {
+    id: serverId,
+    baseUrl,
+    account$,
+    scope: {
+      get: (token: unknown) => {
+        if (token === GraphQLService) return { gql };
+        if (token === FetchService) return { fetch: fetchImpl };
+        return undefined;
+      },
+    },
+  };
   const service = Object.create(
     TemplateDocService.prototype,
   ) as TemplateDocService & Record<string, unknown>;
   Object.assign(service, {
     workspaceService: { workspace: { id: workspaceId, flavour } },
-    workspaceServerService: {
-      server: {
-        id: serverId,
-        baseUrl,
-        scope: {
-          get: (token: unknown) => {
-            if (token === GraphQLService) return { gql };
-            if (token === FetchService) return { fetch: fetchImpl };
-            return undefined;
-          },
-        },
-      },
-    },
+    workspaceServerService: { server },
     defaultServerService: { server: null },
+    templateSuggestions$: new LiveData({
+      status: "idle",
+      surface: null,
+      items: [],
+      emptyDocumentAllowed: true,
+      reconcileRequired: false,
+      stale: false,
+      hasNextPage: false,
+      endCursor: null,
+      error: null,
+    }),
+    sourceMetadata$: new LiveData({
+      inventory: {
+        status: "idle",
+        surface: null,
+        items: [],
+        emptyDocumentAllowed: true,
+        reconcileRequired: false,
+        stale: false,
+        hasNextPage: false,
+        endCursor: null,
+        error: null,
+      },
+      metadata: {},
+      key: null,
+    }),
+    suggestionGeneration: 0,
+    metadataGeneration: 0,
   });
-  return { service, gql, fetchImpl };
+  return { service, gql, fetchImpl, account$, server };
 }
 
 afterEach(() => {
@@ -232,7 +266,6 @@ describe("TemplateDocService diagram template methods", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(fetchImpl).toHaveBeenCalledWith(entryV1.sourceUrl, {
       credentials: "include",
-      signal: undefined,
       throwOnHttpError: false,
     });
 
@@ -281,5 +314,189 @@ describe("TemplateDocService diagram template methods", () => {
       "sequenceDiagram\n  A->>B: Hi\n",
     );
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  test("loadDiagramTemplateSource isolates caller AbortSignal so aborting Caller A never aborts shared in-flight Caller B", async () => {
+    let resolveFetch!: (response: Response) => void;
+    const fetchPromise = new Promise<Response>((resolve) => {
+      resolveFetch = resolve;
+    });
+    const fetchImpl = vi.fn().mockReturnValueOnce(fetchPromise);
+    const { service } = createServiceFixture({ fetchImpl });
+
+    const entry = {
+      bundleRevisionId: "rev-shared",
+      id: "fc-shared",
+      sourceUrl:
+        "https://myoxus.example.test/api/templates/revisions/rev-shared/diagrams/fc-shared/source",
+    };
+
+    const controllerA = new AbortController();
+    const controllerB = new AbortController();
+    const promiseA = service.loadDiagramTemplateSource(
+      entry,
+      controllerA.signal,
+    );
+    const promiseB = service.loadDiagramTemplateSource(
+      entry,
+      controllerB.signal,
+    );
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledWith(entry.sourceUrl, {
+      credentials: "include",
+      throwOnHttpError: false,
+    });
+
+    // Aborting Caller A rejects A immediately without cancelling the shared fetch for B.
+    controllerA.abort("user dismissed popover");
+    await expect(promiseA).rejects.toThrow("user dismissed popover");
+
+    resolveFetch(
+      new Response("flowchart TD\n  Shared --> Ok\n", { status: 200 }),
+    );
+    await expect(promiseB).resolves.toBe("flowchart TD\n  Shared --> Ok\n");
+  });
+
+  test("loadDiagramTemplateSource isolates cache across account switches and clears cache on invalidateTemplateSuggestions", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("flowchart TD\n  AccountA --> Done\n", { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response("flowchart TD\n  AccountB --> Done\n", { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response("flowchart TD\n  AccountBRefreshed --> Done\n", {
+          status: 200,
+        }),
+      );
+    const { service, account$ } = createServiceFixture({
+      accountId: "acct-a",
+      fetchImpl,
+    });
+
+    const entry = {
+      bundleRevisionId: "rev-acct",
+      id: "fc-acct",
+      sourceUrl:
+        "https://myoxus.example.test/api/templates/revisions/rev-acct/diagrams/fc-acct/source",
+    };
+
+    await expect(service.loadDiagramTemplateSource(entry)).resolves.toBe(
+      "flowchart TD\n  AccountA --> Done\n",
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    // Switching accounts produces a distinct cache scope instead of returning Account A's cached text.
+    account$.setValue({ id: "acct-b" });
+    await expect(service.loadDiagramTemplateSource(entry)).resolves.toBe(
+      "flowchart TD\n  AccountB --> Done\n",
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    // Explicit suggestion invalidation clears cached diagram sources as well.
+    service.invalidateTemplateSuggestions();
+    await expect(service.loadDiagramTemplateSource(entry)).resolves.toBe(
+      "flowchart TD\n  AccountBRefreshed --> Done\n",
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  test("loadDiagramTemplateSource rejects empty or whitespace-only 200 OK responses without caching", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("   \n\t  ", { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response("flowchart TD\n  NonEmpty --> Ok\n", { status: 200 }),
+      );
+    const { service } = createServiceFixture({ fetchImpl });
+
+    const entry = {
+      bundleRevisionId: "rev-empty",
+      id: "fc-empty",
+      sourceUrl:
+        "https://myoxus.example.test/api/templates/revisions/rev-empty/diagrams/fc-empty/source",
+    };
+
+    await expect(service.loadDiagramTemplateSource(entry)).rejects.toThrow(
+      "Diagram template source is empty",
+    );
+    await expect(service.loadDiagramTemplateSource(entry)).resolves.toBe(
+      "flowchart TD\n  NonEmpty --> Ok\n",
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  test("listDiagramTemplates deduplicates identical in-flight queries and preserves URL resolver captured before await", async () => {
+    let resolveGql!: (value: unknown) => void;
+    const gql = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveGql = resolve;
+        }),
+    );
+    const { service, server } = createServiceFixture({
+      baseUrl: "https://server-a.example.test",
+      gql,
+    });
+
+    const p1 = service.listDiagramTemplates({
+      locale: "en",
+      format: "mermaid",
+      diagramType: "flowchart",
+    });
+    // Alias normalizes to "flowchart", so concurrent request joins the exact same flight.
+    const p2 = service.listDiagramTemplates({
+      locale: "en",
+      format: "mermaid",
+      diagramType: "flowchart-elk",
+    });
+    expect(gql).toHaveBeenCalledTimes(1);
+
+    // Mutate server baseUrl while GraphQL is in-flight; URLs must still resolve against server-a.
+    server.baseUrl = "https://server-b.example.test";
+    resolveGql({
+      workspace: {
+        diagramTemplates: [
+          {
+            templateId: "bundle-1",
+            slug: "starter",
+            revisionId: "rev-1",
+            version: "1.0.0",
+            title: "Starter",
+            description: null,
+            format: DiagramTemplateFormatGql.Mermaid,
+            coverUrl: "/api/templates/revisions/rev-1/cover",
+            updatedAt: "2026-12-01T00:00:00Z",
+            templates: [
+              {
+                id: "fc-1",
+                diagramType: "flowchart",
+                category: "processes",
+                complexity: DiagramTemplateComplexityGql.Starter,
+                title: "Flow",
+                description: "Desc",
+                tags: [],
+                sourceUrl:
+                  "/api/templates/revisions/rev-1/diagrams/fc-1/source",
+                previewUrl:
+                  "/api/templates/revisions/rev-1/diagrams/fc-1/preview",
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const [res1, res2] = await Promise.all([p1, p2]);
+    expect(res1).toBe(res2);
+    expect(res1[0]?.coverUrl).toBe(
+      "https://server-a.example.test/api/templates/revisions/rev-1/cover",
+    );
+    expect(res1[0]?.templates[0]?.sourceUrl).toBe(
+      "https://server-a.example.test/api/templates/revisions/rev-1/diagrams/fc-1/source",
+    );
   });
 });

@@ -1,11 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
-  <rect x="18" y="12" width="40" height="15" rx="4" fill="#3b82f6" fill-opacity="0.2" stroke="#3b82f6" stroke-width="1.4"/>
-  <rect x="74" y="12" width="40" height="15" rx="4" fill="#6366f1" fill-opacity="0.2" stroke="#6366f1" stroke-width="1.4"/>
-  <rect x="130" y="12" width="40" height="15" rx="4" fill="#f59e0b" fill-opacity="0.2" stroke="#f59e0b" stroke-width="1.4"/>
-  <rect x="186" y="12" width="38" height="15" rx="4" fill="#14b8a6" fill-opacity="0.2" stroke="#14b8a6" stroke-width="1.4"/>
-  <path d="M38 27V124M94 27V124M150 27V124M205 27V124" stroke="#64748b" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <rect x="78" y="48" width="144" height="72" rx="5" fill="#f59e0b" fill-opacity="0.08" stroke="#f59e0b" stroke-width="1.2"/>
-  <line x1="78" y1="78" x2="222" y2="78" stroke="#f59e0b" stroke-dasharray="4 2" stroke-width="1.1"/>
-  <rect x="86" y="92" width="128" height="22" rx="4" fill="#f43f5e" fill-opacity="0.1" stroke="#f43f5e" stroke-width="1.1"/>
-  <path d="M38 38H203M94 62H148M150 70H96M94 86H203M94 103H203" stroke="#6366f1" stroke-width="1.4"/>
+  <style>@media (prefers-color-scheme: dark){.fb{fill:#60a5fa}.fi{fill:#818cf8}.fa{fill:#fbbf24}.fr{fill:#f87171}.ft{fill:#2dd4bf}.sb{stroke:#60a5fa}.si{stroke:#818cf8}.sa{stroke:#fbbf24}.sr{stroke:#f87171}.st{stroke:#2dd4bf}.ss{stroke:#94a3b8}}</style>
+  <rect x="18" y="12" width="40" height="15" rx="4" fill="#2563eb" fill-opacity="0.2" stroke="#2563eb" stroke-width="1.4" class="fb sb"/>
+  <rect x="74" y="12" width="40" height="15" rx="4" fill="#4f46e5" fill-opacity="0.2" stroke="#4f46e5" stroke-width="1.4" class="fi si"/>
+  <rect x="130" y="12" width="40" height="15" rx="4" fill="#d97706" fill-opacity="0.2" stroke="#d97706" stroke-width="1.4" class="fa sa"/>
+  <rect x="186" y="12" width="38" height="15" rx="4" fill="#0d9488" fill-opacity="0.2" stroke="#0d9488" stroke-width="1.4" class="ft st"/>
+  <path d="M38 27V124M94 27V124M150 27V124M205 27V124" stroke="#475569" stroke-opacity="0.65" stroke-width="1.2" stroke-dasharray="3 2" class="ss"/>
+  <rect x="78" y="48" width="144" height="72" rx="5" fill="#d97706" fill-opacity="0.08" stroke="#d97706" stroke-width="1.2" class="fa sa"/>
+  <line x1="78" y1="78" x2="222" y2="78" stroke="#d97706" stroke-dasharray="4 2" stroke-width="1.1" class="sa"/>
+  <rect x="86" y="92" width="128" height="22" rx="4" fill="#dc2626" fill-opacity="0.1" stroke="#dc2626" stroke-width="1.1" class="fr sr"/>
+  <path d="M38 38H203M94 62H148M150 70H96M94 86H203M94 103H203" stroke="#4f46e5" stroke-width="1.4" class="si"/>
 </svg>

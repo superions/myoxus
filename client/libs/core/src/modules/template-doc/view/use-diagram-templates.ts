@@ -35,6 +35,7 @@ export interface UseDiagramTemplatesResult {
   entries: readonly WorkspaceDiagramTemplateEntryDescriptor[];
   error: Error | null;
   refresh: () => void;
+  refreshSilent: () => void;
   failedPreviewUrls: ReadonlySet<string>;
   markPreviewFailed: (url: string) => void;
   loadSource: (
@@ -121,6 +122,11 @@ export function useDiagramTemplates({
   );
 
   const [reloadTick, setReloadTick] = useState(0);
+  const mountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+  const currentKeyRef = useRef(requestKey);
+  currentKeyRef.current = requestKey;
+  const silentInFlightKeyRef = useRef<string | null>(null);
   const loadedRef = useRef<{
     key: string;
     tick: number;
@@ -137,6 +143,13 @@ export function useDiagramTemplates({
     ReadonlySet<string>
   >(() => new Set());
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const markPreviewFailed = useCallback((url: string) => {
     if (!url) return;
     setFailedPreviewUrls((previous) => {
@@ -151,6 +164,101 @@ export function useDiagramTemplates({
     setFailedPreviewUrls(new Set());
     setReloadTick((value) => value + 1);
   }, []);
+
+  const refreshSilent = useCallback(() => {
+    if (
+      providedTemplates !== undefined ||
+      !enabled ||
+      workspaceFlavour === "local" ||
+      !templateDocService
+    ) {
+      return;
+    }
+    if (
+      (loadedRef.current?.key === requestKey &&
+        loadedRef.current.status === "loading") ||
+      silentInFlightKeyRef.current === requestKey
+    ) {
+      return;
+    }
+    const targetKey = requestKey;
+    const targetTick = reloadTick;
+    const seq = ++requestSeqRef.current;
+    silentInFlightKeyRef.current = targetKey;
+
+    void templateDocService
+      .listDiagramTemplates({
+        locale,
+        format,
+        diagramType: normalizedDiagramType || undefined,
+      })
+      .then(
+        (bundles) => {
+          if (silentInFlightKeyRef.current === targetKey) {
+            silentInFlightKeyRef.current = null;
+          }
+          if (
+            !mountedRef.current ||
+            seq !== requestSeqRef.current ||
+            currentKeyRef.current !== targetKey
+          ) {
+            return;
+          }
+          loadedRef.current = {
+            key: targetKey,
+            tick: targetTick,
+            status: "ready",
+          };
+          setFailedPreviewUrls(new Set());
+          setFetchState({
+            key: targetKey,
+            tick: targetTick,
+            status: "ready",
+            bundles,
+            error: null,
+          });
+        },
+        (cause: unknown) => {
+          if (silentInFlightKeyRef.current === targetKey) {
+            silentInFlightKeyRef.current = null;
+          }
+          if (
+            !mountedRef.current ||
+            seq !== requestSeqRef.current ||
+            currentKeyRef.current !== targetKey
+          ) {
+            return;
+          }
+          setFetchState((previous) => {
+            if (previous.key === targetKey && previous.status === "ready") {
+              return previous;
+            }
+            loadedRef.current = {
+              key: targetKey,
+              tick: targetTick,
+              status: "error",
+            };
+            return {
+              key: targetKey,
+              tick: targetTick,
+              status: "error",
+              bundles: EMPTY_BUNDLES,
+              error: cause instanceof Error ? cause : new Error(String(cause)),
+            };
+          });
+        },
+      );
+  }, [
+    enabled,
+    format,
+    locale,
+    normalizedDiagramType,
+    providedTemplates,
+    reloadTick,
+    requestKey,
+    templateDocService,
+    workspaceFlavour,
+  ]);
 
   useEffect(() => {
     if (providedTemplates !== undefined) {
@@ -186,6 +294,8 @@ export function useDiagramTemplates({
     }
 
     let cancelled = false;
+    const seq = ++requestSeqRef.current;
+    silentInFlightKeyRef.current = null;
     loadedRef.current = {
       key: requestKey,
       tick: reloadTick,
@@ -207,7 +317,8 @@ export function useDiagramTemplates({
       })
       .then(
         (bundles) => {
-          if (cancelled) return;
+          if (cancelled || !mountedRef.current || seq !== requestSeqRef.current)
+            return;
           loadedRef.current = {
             key: requestKey,
             tick: reloadTick,
@@ -223,7 +334,8 @@ export function useDiagramTemplates({
           });
         },
         (cause: unknown) => {
-          if (cancelled) return;
+          if (cancelled || !mountedRef.current || seq !== requestSeqRef.current)
+            return;
           loadedRef.current = {
             key: requestKey,
             tick: reloadTick,
@@ -318,6 +430,7 @@ export function useDiagramTemplates({
     entries,
     error,
     refresh,
+    refreshSilent,
     failedPreviewUrls,
     markPreviewFailed,
     loadSource,

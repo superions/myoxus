@@ -869,6 +869,8 @@ export const MenuScrollableSection = forwardRef<
   // route-local scroll wrappers and scrollbar CSS.
   return (
     <ScrollArea.Autosize
+      scrollFade="y"
+      scrollFadeSize="1.25rem"
       {...props}
       type="auto"
       mah={menuScrollableSectionMaxHeight(maxHeight)}

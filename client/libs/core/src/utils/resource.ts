@@ -1,3 +1,8 @@
+import {
+  downloadBlob as triggerBlobDownload,
+  downloadBlobUrl,
+} from "@myoxus/ui-facade";
+
 export async function resourceUrlToBlob(
   url: string,
 ): Promise<Blob | undefined> {
@@ -22,22 +27,11 @@ export async function resourceUrlToBlob(
 }
 
 export async function downloadBlob(blob: Blob, filename: string) {
-  const blobUrl = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = blobUrl;
-  a.download = filename;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(blobUrl);
+  triggerBlobDownload(blob, filename);
 }
 
 export function downloadFile(url: string, filename: string) {
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.target = "_blank";
-  a.click();
+  downloadBlobUrl(url, filename, { target: "_blank" });
 }
 
 export async function downloadResourceWithUrl(url: string, filename: string) {

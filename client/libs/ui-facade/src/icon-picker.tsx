@@ -165,7 +165,7 @@ function IconPickerPanel({
       <Group align="center" gap="sm" px="md" pt="md">
         {tools}
       </Group>
-      <ScrollArea flex={1} px="md" pb="sm" type="auto">
+      <ScrollArea flex={1} px="md" pb="sm" scrollFade="y" scrollFadeSize="1.25rem" type="auto">
         <Stack gap="sm">{children}</Stack>
       </ScrollArea>
     </Stack>

@@ -13,9 +13,12 @@ const DIAGRAMS_ROOT = path.join(ROOT, "server/templates/diagrams");
 const SRC_ROOT = path.join(DIAGRAMS_ROOT, "src");
 
 const MAX_DIAGRAM_TEMPLATES_PER_BUNDLE = 128;
+const MAX_DIAGRAM_TEMPLATE_ID_LENGTH = 128;
 const MAX_DIAGRAM_SOURCE_BYTES = 2 * 1024 * 1024;
 const MAX_DIAGRAM_PREVIEW_SVG_BYTES = 1024 * 1024;
 const MAX_DIAGRAM_TAGS = 24;
+const MAX_ZIP_ENTRIES = 512;
+const DIAGRAM_COVER_PREVIEW_PATH = "previews/cover.svg";
 const REQUIRED_LOCALES = ["de", "es", "fr"];
 
 const CANONICAL_MERMAID_DIAGRAM_TYPES = new Set([
@@ -47,7 +50,7 @@ const VALID_CATEGORIES = new Set(["processes", "software", "planning", "data"]);
 const VALID_COMPLEXITIES = new Set(["starter", "advanced"]);
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SEMVER_RE =
-  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -228,9 +231,61 @@ function validateMermaidSource(bytes, diagramType, label) {
   );
 }
 
+function validateXmlAttributes(attrPart, label, qName) {
+  const seenAttrs = new Set();
+  let pos = 0;
+  const len = attrPart.length;
+  while (pos < len) {
+    const wsStart = pos;
+    while (pos < len && /\s/.test(attrPart[pos])) pos += 1;
+    if (pos >= len) break;
+    assert(
+      pos > wsStart,
+      `${label}: missing whitespace between attributes on <${qName}>`,
+    );
+    const nameStart = pos;
+    while (pos < len && !/[\s=]/.test(attrPart[pos])) pos += 1;
+    const attrName = attrPart.slice(nameStart, pos);
+    assert(
+      /^[A-Za-z_][\w:.-]*$/.test(attrName),
+      `${label}: invalid XML attribute name '${attrName}' on <${qName}>`,
+    );
+    assert(
+      !seenAttrs.has(attrName),
+      `${label}: duplicate XML attribute '${attrName}' on <${qName}>`,
+    );
+    seenAttrs.add(attrName);
+    while (pos < len && /\s/.test(attrPart[pos])) pos += 1;
+    assert(
+      attrPart[pos] === "=",
+      `${label}: missing '=' after attribute '${attrName}' on <${qName}>`,
+    );
+    pos += 1;
+    while (pos < len && /\s/.test(attrPart[pos])) pos += 1;
+    const quote = attrPart[pos];
+    assert(
+      quote === '"' || quote === "'",
+      `${label}: attribute '${attrName}' on <${qName}> must be quoted`,
+    );
+    pos += 1;
+    const valEnd = attrPart.indexOf(quote, pos);
+    assert(
+      valEnd !== -1,
+      `${label}: unclosed quote in attribute '${attrName}' on <${qName}>`,
+    );
+    const attrVal = attrPart.slice(pos, valEnd);
+    assert(
+      !attrVal.includes("<"),
+      `${label}: illegal '<' in attribute '${attrName}' on <${qName}>`,
+    );
+    pos = valEnd + 1;
+  }
+}
+
 /**
  * Lightweight strict XML tag/structure scanner for BPMN and SVG authoring checks.
- * Rejects malformed tags, mismatched end tags, unclosed roots, and DOCTYPE/ENTITY.
+ * Rejects malformed tags/attributes, mismatched end tags, multi-root XML, unclosed roots,
+ * and DOCTYPE/ENTITY declarations.
  */
 function inspectWellFormedXml(text, label) {
   const clean = text.startsWith("\uFEFF") ? text.slice(1) : text;
@@ -243,13 +298,30 @@ function inspectWellFormedXml(text, label) {
   const stack = [];
   let rootName = null;
   let rootRawTag = null;
+  let rootClosed = false;
   const seenLocalNames = new Set();
   const seenElements = [];
+  const processingInstructions = [];
+  const styleBlocks = [];
+  let styleDepth = 0;
+  let currentStyle = "";
 
   let i = 0;
   const n = clean.length;
   while (i < n) {
     const lt = clean.indexOf("<", i);
+    const textEnd = lt === -1 ? n : lt;
+    if (textEnd > i) {
+      const textChunk = clean.slice(i, textEnd);
+      if (stack.length === 0) {
+        assert(
+          textChunk.trim().length === 0,
+          `${label}: unexpected character data outside XML root element`,
+        );
+      } else if (styleDepth > 0) {
+        currentStyle += textChunk;
+      }
+    }
     if (lt === -1) break;
     if (clean.startsWith("<!--", lt)) {
       const end = clean.indexOf("-->", lt + 4);
@@ -260,12 +332,17 @@ function inspectWellFormedXml(text, label) {
     if (clean.startsWith("<![CDATA[", lt)) {
       const end = clean.indexOf("]]>", lt + 9);
       assert(end !== -1, `${label}: unclosed CDATA section`);
+      assert(stack.length > 0, `${label}: CDATA outside XML root element`);
+      if (styleDepth > 0) {
+        currentStyle += clean.slice(lt + 9, end);
+      }
       i = end + 3;
       continue;
     }
     if (clean.startsWith("<?", lt)) {
       const end = clean.indexOf("?>", lt + 2);
       assert(end !== -1, `${label}: unclosed XML processing instruction`);
+      processingInstructions.push(clean.slice(lt, end + 2));
       i = end + 2;
       continue;
     }
@@ -296,7 +373,23 @@ function inspectWellFormedXml(text, label) {
         expected,
         `${label}: mismatched closing tag </${closeName}> (expected </${expected ?? "EOF"}>)`,
       );
+      const closeLocal = (
+        closeName.includes(":")
+          ? closeName.slice(closeName.lastIndexOf(":") + 1)
+          : closeName
+      ).toLowerCase();
+      if (closeLocal === "style" && styleDepth > 0) {
+        styleDepth -= 1;
+        if (styleDepth === 0) {
+          styleBlocks.push(currentStyle);
+          currentStyle = "";
+        }
+      }
+      if (stack.length === 0) {
+        rootClosed = true;
+      }
     } else {
+      assert(!rootClosed, `${label}: multiple XML root elements are forbidden`);
       const selfClosing = tagBody.endsWith("/");
       const inner = selfClosing ? tagBody.slice(0, -1).trim() : tagBody;
       const spaceIdx = inner.search(/[\s/]/);
@@ -306,6 +399,7 @@ function inspectWellFormedXml(text, label) {
         /^[A-Za-z_][\w:.-]*$/.test(qName),
         `${label}: invalid XML element name '${qName}'`,
       );
+      validateXmlAttributes(attrPart, label, qName);
       const localName = qName.includes(":")
         ? qName.slice(qName.lastIndexOf(":") + 1)
         : qName;
@@ -315,9 +409,16 @@ function inspectWellFormedXml(text, label) {
       }
       seenLocalNames.add(localName);
       seenElements.push({ qName, localName, attrPart });
-      if (!selfClosing) {
+      if (selfClosing) {
+        if (stack.length === 0) {
+          rootClosed = true;
+        }
+      } else {
         stack.push(qName);
         assert(stack.length <= 128, `${label}: XML nesting depth exceeds 128`);
+        if (localName.toLowerCase() === "style") {
+          styleDepth += 1;
+        }
       }
     }
     i = j + 1;
@@ -329,7 +430,14 @@ function inspectWellFormedXml(text, label) {
     `${label}: unclosed XML element(s): ${stack.join(", ")}`,
   );
   assert(rootName !== null, `${label}: missing XML root element`);
-  return { rootName, rootRawTag, seenLocalNames, seenElements };
+  return {
+    rootName,
+    rootRawTag,
+    seenLocalNames,
+    seenElements,
+    processingInstructions,
+    styleBlocks,
+  };
 }
 
 function validateBpmnSource(bytes, label) {
@@ -362,6 +470,81 @@ function validateBpmnSource(bytes, label) {
   );
 }
 
+function stripAsciiWhitespaceAndControl(value) {
+  let out = "";
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) continue;
+    out += value[i];
+  }
+  return out;
+}
+
+function hasForbiddenSvgFragmentChar(value) {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    const ch = value[i];
+    if (
+      code <= 0x20 ||
+      code === 0x7f ||
+      ch === "'" ||
+      ch === '"' ||
+      ch === "(" ||
+      ch === ")" ||
+      ch === "\\"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function validateStaticSvgCss(css, label, context) {
+  assert(
+    !/\/\*|\*\/|\\/.test(css),
+    `${label}: SVG ${context} must not contain CSS comments or escape sequences`,
+  );
+  const lower = css.toLowerCase();
+  const compact = stripAsciiWhitespaceAndControl(lower);
+  for (const forbidden of [
+    "@import",
+    "javascript:",
+    "vbscript:",
+    "data:text/html",
+    "expression(",
+    "image-set(",
+    "-webkit-image-set(",
+    "image(",
+    "cross-fade(",
+    "http://",
+    "https://",
+  ]) {
+    assert(
+      !lower.includes(forbidden) && !compact.includes(forbidden),
+      `${label}: SVG ${context} must not contain forbidden CSS construct '${forbidden}'`,
+    );
+  }
+  const urlCallRe = /url\s*\(/gi;
+  let urlMatch;
+  while ((urlMatch = urlCallRe.exec(css)) !== null) {
+    const openIdx = urlMatch.index + urlMatch[0].length;
+    const closeIdx = css.indexOf(")", openIdx);
+    assert(closeIdx !== -1, `${label}: SVG ${context} contains unclosed url(`);
+    const rawTarget = css.slice(openIdx, closeIdx).trim();
+    const unquoted =
+      (rawTarget.startsWith('"') && rawTarget.endsWith('"')) ||
+      (rawTarget.startsWith("'") && rawTarget.endsWith("'"))
+        ? rawTarget.slice(1, -1).trim()
+        : rawTarget;
+    assert(
+      unquoted.startsWith("#") &&
+        unquoted.length > 1 &&
+        !hasForbiddenSvgFragmentChar(unquoted),
+      `${label}: SVG ${context} url(...) must reference a local #id fragment`,
+    );
+  }
+}
+
 function validateStaticSvgPreview(bytes, label) {
   assert(
     bytes.length > 0 && bytes.length <= MAX_DIAGRAM_PREVIEW_SVG_BYTES,
@@ -391,9 +574,17 @@ function validateStaticSvgPreview(bytes, label) {
     );
   }
 
-  const { rootName, rootRawTag, seenElements } = inspectWellFormedXml(
-    text,
-    label,
+  const {
+    rootName,
+    rootRawTag,
+    seenElements,
+    processingInstructions,
+    styleBlocks,
+  } = inspectWellFormedXml(text, label);
+  assert.equal(
+    processingInstructions.length,
+    0,
+    `${label}: SVG preview must not contain XML processing instructions`,
   );
   assert.equal(
     rootName.toLowerCase(),
@@ -409,6 +600,10 @@ function validateStaticSvgPreview(bytes, label) {
     `${label}: SVG preview root must declare explicit viewBox`,
   );
 
+  for (const css of styleBlocks) {
+    validateStaticSvgCss(css, label, "<style>");
+  }
+
   for (const { localName, attrPart } of seenElements) {
     const tagLower = localName.toLowerCase();
     assert(
@@ -419,7 +614,10 @@ function validateStaticSvgPreview(bytes, label) {
         "object",
         "embed",
         "text",
-      ].includes(tagLower),
+        "a",
+        "set",
+        "handler",
+      ].includes(tagLower) && !tagLower.startsWith("animate"),
       `${label}: SVG preview contains disallowed element <${tagLower}>`,
     );
     const attrRe = /([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -431,11 +629,15 @@ function validateStaticSvgPreview(bytes, label) {
           ? attrName.slice(attrName.lastIndexOf(":") + 1)
           : attrName
       ).toLowerCase();
-      const attrVal = (match[2] ?? match[3] ?? "").trim().toLowerCase();
+      const rawAttrVal = match[2] ?? match[3] ?? "";
+      const attrVal = rawAttrVal.trim().toLowerCase();
       assert(
         !attrLocal.startsWith("on"),
         `${label}: SVG preview contains forbidden event attribute '${attrLocal}'`,
       );
+      if (attrLocal === "style") {
+        validateStaticSvgCss(rawAttrVal, label, "style attribute");
+      }
       if (
         attrLocal === "href" ||
         attrLocal === "src" ||
@@ -668,6 +870,13 @@ async function packOneBundle(bundleDirName, checkMode) {
       ),
     `${label}: non-empty tags array is required`,
   );
+  if (rawSource.locale !== undefined) {
+    assert(
+      typeof rawSource.locale === "string" &&
+        rawSource.locale.trim().length > 0,
+      `${label}: locale must be a non-empty string when present`,
+    );
+  }
   const bundleLocales = validateLocales(rawSource.locales, label);
 
   assert(
@@ -710,8 +919,9 @@ async function packOneBundle(bundleDirName, checkMode) {
 
   for (const rawEntry of rawSource.diagram.templates) {
     assert(
-      isValidSlug(rawEntry.id),
-      `${label}: invalid template id '${rawEntry.id}'`,
+      isValidSlug(rawEntry.id) &&
+        rawEntry.id.length <= MAX_DIAGRAM_TEMPLATE_ID_LENGTH,
+      `${label}: invalid template id '${rawEntry.id}' (must be a valid slug <= ${MAX_DIAGRAM_TEMPLATE_ID_LENGTH} chars)`,
     );
     assert(
       !seenIds.has(rawEntry.id),
@@ -797,6 +1007,11 @@ async function packOneBundle(bundleDirName, checkMode) {
         isSafePreviewSvgPath(rawEntry.previewPath),
         `${entryLabel}: unsafe previewPath '${rawEntry.previewPath}'`,
       );
+      assert(
+        rawEntry.previewPath !== DIAGRAM_COVER_PREVIEW_PATH &&
+          rawEntry.previewPath !== coverPath,
+        `${entryLabel}: previewPath '${rawEntry.previewPath}' is reserved for the bundle cover preview`,
+      );
       const previewBytes = await readFile(
         path.join(srcDir, rawEntry.previewPath),
       );
@@ -859,6 +1074,10 @@ async function packOneBundle(bundleDirName, checkMode) {
     "utf8",
   );
   zipEntries.push(["manifest.json", manifestBytes]);
+  assert(
+    zipEntries.length <= MAX_ZIP_ENTRIES,
+    `${label}: archive entry count ${zipEntries.length} exceeds limit ${MAX_ZIP_ENTRIES}`,
+  );
 
   const zipBytes = buildDeterministicZip(zipEntries);
   const outDir = path.join(DIAGRAMS_ROOT, finalManifest.template_id);

@@ -22,8 +22,6 @@ import {
   SettingsStatusText,
   SimpleGrid,
   Stack,
-  SurfaceList,
-  SurfaceListItem,
   Title,
 } from "@myoxus/ui-facade";
 import {
@@ -234,12 +232,14 @@ function DiagramBundleSection({
   title: string;
 }) {
   const i18n = useI18n();
-  const [failedUrls, setFailedUrls] = useState<Set<string>>(() => new Set());
+  const [failedPreviewUrls, setFailedPreviewUrls] = useState<Set<string>>(
+    () => new Set(),
+  );
   useEffect(() => {
-    setFailedUrls(new Set());
+    setFailedPreviewUrls(new Set());
   }, [templateId]);
-  const markFailed = useCallback((url: string) => {
-    setFailedUrls((prev) => {
+  const markPreviewFailed = useCallback((url: string) => {
+    setFailedPreviewUrls((prev) => {
       if (prev.has(url)) return prev;
       const next = new Set(prev);
       next.add(url);
@@ -306,7 +306,7 @@ function DiagramBundleSection({
 
   return (
     <Stack data-testid="template-detail-diagram-preview">
-      {diagram.coverUrl && !failedUrls.has(diagram.coverUrl) && (
+      {diagram.coverUrl && !failedPreviewUrls.has(diagram.coverUrl) && (
         <Stack gap="xs">
           <Title order={3}>
             {i18n.t("admin.templates.diagram.preview-cover")}
@@ -316,7 +316,7 @@ function DiagramBundleSection({
               src={diagram.coverUrl}
               alt={title}
               fit="contain"
-              onError={() => markFailed(diagram.coverUrl!)}
+              onError={() => markPreviewFailed(diagram.coverUrl!)}
             />
           </MediaPreviewFrame>
         </Stack>
@@ -342,23 +342,41 @@ function DiagramBundleSection({
             >
               <Group justify="space-between" align="center" wrap="nowrap">
                 <Group gap="xs" align="center" wrap="wrap">
-                  <Title order={4}>{diagramTypeLabel(diagramType)}</Title>
+                  <Title order={4}>{diagramTypeLabel(i18n, diagramType)}</Title>
                   <MonoText>{diagramType}</MonoText>
                 </Group>
                 <Badge tone="neutral">{items.length}</Badge>
               </Group>
-              <SurfaceList>
+              <SimpleGrid cols={2}>
                 {items.map((item) => {
                   const copy = resolveDiagramTemplateEntryCopy(
                     item,
                     i18n.language,
                   );
                   return (
-                    <SurfaceListItem
+                    <Card
                       key={item.id}
+                      withBorder
+                      padding="sm"
                       data-testid={`template-detail-diagram-item-${item.id}`}
                     >
                       <Stack gap="xs">
+                        {item.previewUrl &&
+                          !failedPreviewUrls.has(item.previewUrl) && (
+                            <MediaPreviewFrame
+                              aspectRatio="16 / 9"
+                              fit="contain"
+                            >
+                              <MediaPreviewImage
+                                src={item.previewUrl}
+                                alt={copy.title}
+                                fit="contain"
+                                onError={() =>
+                                  markPreviewFailed(item.previewUrl!)
+                                }
+                              />
+                            </MediaPreviewFrame>
+                          )}
                         <Group
                           justify="space-between"
                           align="flex-start"
@@ -385,10 +403,10 @@ function DiagramBundleSection({
                           </SettingsListItemMeta>
                         </Group>
                       </Stack>
-                    </SurfaceListItem>
+                    </Card>
                   );
                 })}
-              </SurfaceList>
+              </SimpleGrid>
             </Stack>
           ))}
         </Stack>

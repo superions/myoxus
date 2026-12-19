@@ -14,6 +14,7 @@ import {
   Menu,
   MenuItem,
   MenuSeparator,
+  downloadBlob,
   notify,
   SidebarFooterBar,
   SidebarFooterCaption,
@@ -113,13 +114,11 @@ export const JournalSidebarFooter = () => {
         });
         return;
       }
-      const blob = new Blob([icsBody], { type: "text/calendar" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `workspace-calendar-${dayjs().format("YYYY-MM-DD")}.ics`;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(
+        icsBody,
+        `workspace-calendar-${dayjs().format("YYYY-MM-DD")}.ics`,
+        { mimeType: "text/calendar" },
+      );
     } catch (err) {
       notify.error({
         title: t["com.myoxus.integration.calendar.ics.export-failed"](),

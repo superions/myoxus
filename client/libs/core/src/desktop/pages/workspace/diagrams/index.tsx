@@ -366,7 +366,12 @@ export const DiagramsPage = () => {
     [location.search, workbench],
   );
   useEffect(() => {
-    if (!creation || creation.origin === "import") return;
+    if (
+      !creation ||
+      creation.origin === "import" ||
+      creation.origin === "template-library"
+    )
+      return;
     if ((creation.busy || creation.failed) && !recoveryId)
       retainTarget(creation.docId);
     // Completion belongs to the currently mounted catalog, not an async event

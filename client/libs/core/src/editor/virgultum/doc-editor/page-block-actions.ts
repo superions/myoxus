@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { downloadBlobUrl as triggerBlobUrlDownload } from "@myoxus/ui-facade";
 
 import type { FrameworkProvider } from "@myoxus/infra";
 import { notify } from "@myoxus/ui-facade";
@@ -32,10 +33,7 @@ export function embedFlavourForUrl(url: string): string {
 }
 
 export function downloadBlobUrl(url: string, filename: string) {
-  const link = document.createElement("a");
-  link.download = filename;
-  link.href = url;
-  link.click();
+  triggerBlobUrlDownload(url, filename);
 }
 
 export function deletePageBlock(model: BlockModel) {

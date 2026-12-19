@@ -374,70 +374,172 @@ export function isMermaidProductDiagramType(
   );
 }
 
-function normalizeBlankMermaidLines(source: string): string[] {
-  const withoutFrontmatter = source
-    .replaceAll("\r\n", "\n")
-    .trimStart()
-    .replace(/^---\n[\s\S]*?\n---(?:\n|$)/, "");
-  return withoutFrontmatter
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(
-      (line) =>
-        line.length > 0 &&
-        !line.startsWith("%%") &&
-        !/^title(?:\s+.*|:.*)?$/i.test(line) &&
-        !/^accTitle\s*:.*$/i.test(line) &&
-        !/^accDescr\s*:.*$/i.test(line),
-    );
+const NATIVE_BODY_TITLE_DIAGRAM_TYPES = new Set<MermaidProductDiagramType>([
+  "c4",
+  "gantt",
+  "journey",
+  "packet",
+  "pie",
+  "quadrantChart",
+  "radar",
+  "timeline",
+  "xychart",
+]);
+
+const DIRECTION_LINE = /^direction\s+(?:TB|TD|LR|RL|BT)$/i;
+
+function isTitleOnlyFrontmatter(body: string): boolean {
+  const lines = body.split("\n");
+  let sawTitle = false;
+  for (let index = 0; index < lines.length; index += 1) {
+    const raw = lines[index]!;
+    const trimmed = raw.trim();
+    if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
+    if (sawTitle) return false;
+    const match = /^([ \t]*)title\s*:(.*)$/i.exec(raw);
+    if (!match) return false;
+    sawTitle = true;
+    const titleIndent = match[1]!.length;
+    const rest = match[2]!.trim();
+    if (/^[>|][+-]?\d*(?:\s+#.*)?$/.test(rest)) {
+      while (index + 1 < lines.length) {
+        const nextRaw = lines[index + 1]!;
+        if (nextRaw.trim().length === 0) {
+          index += 1;
+          continue;
+        }
+        const nextIndent = nextRaw.length - nextRaw.trimStart().length;
+        if (nextIndent > titleIndent) {
+          index += 1;
+          continue;
+        }
+        break;
+      }
+    }
+  }
+  return sawTitle;
+}
+
+function stripTitleOnlyFrontmatter(normalized: string): string {
+  const trimmedStart = normalized.trimStart();
+  const match = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(trimmedStart);
+  if (!match) return trimmedStart;
+  return isTitleOnlyFrontmatter(match[1]!)
+    ? trimmedStart.slice(match[0].length)
+    : trimmedStart;
 }
 
 /**
  * Returns `true` when `source` contains only an empty canvas or a header/title
- * skeleton for `diagramType` (including injected YAML frontmatter or native
- * `title` lines), so applying a template does not prompt to overwrite work.
+ * skeleton for `diagramType` (including title-only YAML frontmatter or native
+ * body `title` lines on families that support them), so applying a template
+ * does not prompt to overwrite real work.
  */
 export function isBlankMermaidSource(
   source: string,
   diagramType: MermaidDiagramType,
 ): boolean {
-  const lines = normalizeBlankMermaidLines(source);
-  if (lines.length === 0) return true;
+  const normalized = source.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+  if (normalized.trim().length === 0) return true;
   if (!isMermaidProductDiagramType(diagramType)) return false;
-  const canonicalLines = normalizeBlankMermaidLines(
-    getMermaidInitialSource(diagramType),
-  );
-  if (
-    lines.length === canonicalLines.length &&
-    lines.every((line, index) => line === canonicalLines[index])
-  ) {
-    return true;
+
+  const withoutFrontmatter = stripTitleOnlyFrontmatter(normalized);
+  const rawLines = withoutFrontmatter
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (rawLines.length === 0) return true;
+
+  const supportsNativeBodyTitle =
+    NATIVE_BODY_TITLE_DIAGRAM_TYPES.has(diagramType);
+  const lines = supportsNativeBodyTitle
+    ? rawLines.filter(
+        (line, index) => index === 0 || !/^title\s+\S/i.test(line),
+      )
+    : rawLines;
+  const [header, second, ...rest] = lines;
+  if (!header || rest.length > 0) return false;
+
+  switch (diagramType) {
+    case "flowchart":
+    case "flowchart-elk":
+      return (
+        second === undefined &&
+        /^(?:(?:flowchart|flowchart-elk)(?:\s+(?:TD|TB|LR|RL|BT))?|graph\s+(?:TD|TB|LR|RL|BT))$/i.test(
+          header,
+        )
+      );
+    case "c4":
+      return (
+        second === undefined &&
+        /^(?:C4Context|C4Container|C4Component|C4Dynamic|C4Deployment)$/.test(
+          header,
+        )
+      );
+    case "stateDiagram":
+    case "stateDiagram-v2":
+      return (
+        /^stateDiagram(?:-v2)?$/.test(header) &&
+        (second === undefined || DIRECTION_LINE.test(second))
+      );
+    case "classDiagram":
+    case "classDiagram-v2":
+      return (
+        /^classDiagram(?:-v2)?$/.test(header) &&
+        (second === undefined || DIRECTION_LINE.test(second))
+      );
+    case "erDiagram":
+      return (
+        header === "erDiagram" &&
+        (second === undefined || DIRECTION_LINE.test(second))
+      );
+    case "requirementDiagram":
+      return (
+        /^requirementDiagram$/i.test(header) &&
+        (second === undefined || DIRECTION_LINE.test(second))
+      );
+    case "sequenceDiagram":
+      return (
+        header === "sequenceDiagram" &&
+        (second === undefined || /^autonumber$/i.test(second))
+      );
+    case "block":
+      return (
+        /^block(?:-beta)?$/.test(header) &&
+        (second === undefined || /^columns\s+(?:\d+|auto)$/i.test(second))
+      );
+    case "gitGraph":
+      return (
+        second === undefined && /^gitGraph(?:\s+(?:LR|TB|BT):)?$/i.test(header)
+      );
+    case "gantt":
+      return (
+        header === "gantt" &&
+        (second === undefined || /^dateFormat\s+\S.*$/i.test(second))
+      );
+    case "pie":
+      return second === undefined && /^pie(?:\s+showData)?$/i.test(header);
+    case "packet":
+      return second === undefined && /^packet(?:-beta)?$/.test(header);
+    case "sankey":
+      return second === undefined && /^sankey(?:-beta)?$/.test(header);
+    case "xychart":
+      return second === undefined && /^xychart(?:-beta)?$/.test(header);
+    case "treemap":
+      return second === undefined && /^treemap(?:-beta)?$/.test(header);
+    case "architecture":
+      return second === undefined && /^architecture(?:-beta)?$/.test(header);
+    case "radar":
+      return second === undefined && /^radar(?:-beta)?$/.test(header);
+    case "mindmap":
+      return second === undefined && header === "mindmap";
+    case "timeline":
+      return second === undefined && /^timeline$/i.test(header);
+    case "kanban":
+      return second === undefined && /^kanban$/i.test(header);
+    case "journey":
+      return second === undefined && header === "journey";
+    case "quadrantChart":
+      return second === undefined && header === "quadrantChart";
   }
-  // Treat direction/column-only header skeletons as blank even if the author
-  // toggled orientation or column count before inserting any diagram content.
-  if (
-    (diagramType === "flowchart" || diagramType === "flowchart-elk") &&
-    lines.length === 1 &&
-    /^(?:flowchart|flowchart-elk|graph)\s+(?:TD|TB|LR|RL|BT)$/i.test(lines[0]!)
-  ) {
-    return true;
-  }
-  if (
-    (diagramType === "classDiagram" || diagramType === "classDiagram-v2") &&
-    (lines.length === 1 ||
-      (lines.length === 2 &&
-        /^direction\s+(?:TB|TD|LR|RL|BT)$/i.test(lines[1]!))) &&
-    lines[0] === diagramType
-  ) {
-    return true;
-  }
-  if (
-    diagramType === "block" &&
-    (lines.length === 1 ||
-      (lines.length === 2 && /^columns\s+\d+$/i.test(lines[1]!))) &&
-    lines[0] === "block-beta"
-  ) {
-    return true;
-  }
-  return false;
 }

@@ -22,6 +22,7 @@ permissions; workspace suggestions use the caller’s workspace access.
 - [Trigger a drift scan](#trigger-a-drift-scan)
 - [Inspect jobs](#inspect-jobs)
 - [Discover available templates](#discover-available-templates)
+- [Discover and fetch managed diagram templates](#discover-and-fetch-managed-diagram-templates)
 
 </details>
 
@@ -285,3 +286,65 @@ Follow `endCursor` when `hasNextPage` is true. Invalid cursors return
 `MIX_TEMPLATE_SUGGESTIONS_INPUT_INVALID`; restart discovery from the first page.
 See the [suggestion states](../../ops/integrations/template-registry.md#contextual-template-suggestions)
 for the corresponding operator actions.
+
+## Discover and fetch managed diagram templates
+
+Managed Mermaid and BPMN 2.0 diagram template bundles (`kind: "diagram"`) are
+discovered per workspace through GraphQL and downloaded on demand over
+authenticated, ETag-cached REST routes. Discovery never materializes workspace
+documents and enforces the caller's internal workspace template-read access
+(`External` members are denied even with document grants).
+
+```graphql
+query WorkspaceDiagramTemplates($workspaceId: String!, $locale: String, $format: DiagramTemplateFormatGql, $diagramType: String) {
+  workspace(id: $workspaceId) {
+    diagramTemplates(locale: $locale, format: $format, diagramType: $diagramType) {
+      templateId
+      slug
+      revisionId
+      version
+      title
+      description
+      format
+      coverUrl
+      updatedAt
+      templates {
+        id
+        diagramType
+        category
+        complexity
+        title
+        description
+        tags
+        sourceUrl
+        previewUrl
+      }
+    }
+  }
+}
+```
+
+- `locale` normalizes regional tags (for example `de-DE` → `de`) and falls back
+  to `"en"` when omitted or blank.
+- `format` filters by `Mermaid` or `Bpmn`; `diagramType` filters by canonical
+  family and normalizes Mermaid aliases (`flowchart-elk` → `flowchart`,
+  `stateDiagram` → `stateDiagram-v2`, `classDiagram-v2` → `classDiagram`).
+- `sourceUrl` and optional `previewUrl` point to authenticated REST routes
+  scoped to the active revision and workspace:
+  - `GET /api/templates/revisions/{revision_id}/diagrams/{template_id}?workspaceId=<workspace-id>` —
+    returns the `.mmd` (`text/plain; charset=utf-8`) or `.bpmn`
+    (`application/xml; charset=utf-8`) source with `Content-Disposition: attachment`,
+    `Cache-Control: private, no-cache`, `Vary: Cookie`, `X-Content-Type-Options: nosniff`,
+    and strong `ETag` (`304 Not Modified` on `If-None-Match`).
+  - `GET /api/templates/revisions/{revision_id}/diagrams/{template_id}/preview?workspaceId=<workspace-id>` —
+    returns the optional static SVG thumbnail (`image/svg+xml`) with
+    `Content-Disposition: inline`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`,
+    `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, `Vary: Cookie`,
+    and strong `ETag`. Administrators may omit `workspaceId` when inspecting
+    Draft, Validated, Published, or Deprecated revisions in the Admin console.
+  - `GET /api/templates/revisions/{revision_id}/preview?workspaceId=<workspace-id>` —
+    serves the optional bundle cover SVG (`previews/cover.svg`) under the same
+    authorization and sandbox headers.
+
+For bundle authoring rules, ZIP limits, and zero-recompile hot-update workflows,
+see [Diagram template bundles](../../ops/integrations/template-registry.md#diagram-template-bundles-mermaid--bpmn).

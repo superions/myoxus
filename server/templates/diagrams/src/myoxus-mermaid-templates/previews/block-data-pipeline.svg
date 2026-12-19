@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
-  <rect x="18" y="20" width="56" height="28" rx="14" fill="#3b82f6" fill-opacity="0.2" stroke="#3b82f6" stroke-width="1.4"/>
-  <polygon points="120,16 146,34 120,52 94,34" fill="#f59e0b" fill-opacity="0.2" stroke="#f59e0b" stroke-width="1.4"/>
-  <rect x="166" y="20" width="56" height="28" rx="6" fill="#10b981" fill-opacity="0.2" stroke="#10b981" stroke-width="1.4"/>
-  <rect x="86" y="68" width="136" height="50" rx="6" fill="#6366f1" fill-opacity="0.09" stroke="#6366f1" stroke-width="1.3"/>
-  <rect x="96" y="80" width="54" height="28" rx="4" fill="#6366f1" fill-opacity="0.2" stroke="#6366f1" stroke-width="1.4"/>
-  <rect x="158" y="80" width="54" height="28" rx="4" fill="#14b8a6" fill-opacity="0.2" stroke="#14b8a6" stroke-width="1.4"/>
-  <path d="M74 34H94M146 34H166M120 52V68" stroke="#64748b" stroke-width="1.4"/>
+  <style>@media (prefers-color-scheme: dark){.fb{fill:#60a5fa}.fi{fill:#818cf8}.fe{fill:#34d399}.fa{fill:#fbbf24}.ft{fill:#2dd4bf}.sb{stroke:#60a5fa}.si{stroke:#818cf8}.se{stroke:#34d399}.sa{stroke:#fbbf24}.st{stroke:#2dd4bf}.ss{stroke:#94a3b8}}</style>
+  <rect x="18" y="20" width="56" height="28" rx="14" fill="#2563eb" fill-opacity="0.2" stroke="#2563eb" stroke-width="1.4" class="fb sb"/>
+  <polygon points="120,16 146,34 120,52 94,34" fill="#d97706" fill-opacity="0.2" stroke="#d97706" stroke-width="1.4" class="fa sa"/>
+  <rect x="166" y="20" width="56" height="28" rx="6" fill="#059669" fill-opacity="0.2" stroke="#059669" stroke-width="1.4" class="fe se"/>
+  <rect x="86" y="68" width="136" height="50" rx="6" fill="#4f46e5" fill-opacity="0.09" stroke="#4f46e5" stroke-width="1.3" class="fi si"/>
+  <rect x="96" y="80" width="54" height="28" rx="4" fill="#4f46e5" fill-opacity="0.2" stroke="#4f46e5" stroke-width="1.4" class="fi si"/>
+  <rect x="158" y="80" width="54" height="28" rx="4" fill="#0d9488" fill-opacity="0.2" stroke="#0d9488" stroke-width="1.4" class="ft st"/>
+  <path d="M74 34H94M146 34H166M120 52V68" stroke="#475569" stroke-width="1.4" class="ss"/>
 </svg>

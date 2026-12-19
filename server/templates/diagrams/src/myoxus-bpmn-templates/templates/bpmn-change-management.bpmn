@@ -25,15 +25,42 @@
         <flowNodeRef>End_ChangeRejected</flowNodeRef>
       </lane>
     </laneSet>
-    <startEvent id="Start_ChangeRequested" name="Change requested" />
-    <userTask id="Task_SubmitRfc" name="Submit RFC &amp; plan" />
-    <userTask id="Task_ImpactAssessment" name="Assess technical risk" />
-    <exclusiveGateway id="Gateway_HighRisk" name="High risk?" />
-    <userTask id="Task_CabReview" name="CAB review &amp; vote" />
-    <exclusiveGateway id="Gateway_CabApproved" name="CAB approved?" />
-    <endEvent id="End_ChangeRejected" name="Change rejected" />
-    <exclusiveGateway id="Gateway_DeployMerge" name="Ready to deploy" />
+    <startEvent id="Start_ChangeRequested" name="Change requested">
+      <outgoing>Flow_CM_1</outgoing>
+    </startEvent>
+    <userTask id="Task_SubmitRfc" name="Submit RFC &amp; plan">
+      <incoming>Flow_CM_1</incoming>
+      <outgoing>Flow_CM_2</outgoing>
+    </userTask>
+    <userTask id="Task_ImpactAssessment" name="Assess technical risk">
+      <incoming>Flow_CM_2</incoming>
+      <outgoing>Flow_CM_3</outgoing>
+    </userTask>
+    <exclusiveGateway id="Gateway_HighRisk" name="High risk?">
+      <incoming>Flow_CM_3</incoming>
+      <outgoing>Flow_CM_Standard</outgoing>
+      <outgoing>Flow_CM_HighRisk</outgoing>
+    </exclusiveGateway>
+    <userTask id="Task_CabReview" name="CAB review &amp; vote">
+      <incoming>Flow_CM_HighRisk</incoming>
+      <outgoing>Flow_CM_CabToGate</outgoing>
+    </userTask>
+    <exclusiveGateway id="Gateway_CabApproved" name="CAB approved?">
+      <incoming>Flow_CM_CabToGate</incoming>
+      <outgoing>Flow_CM_CabYes</outgoing>
+      <outgoing>Flow_CM_CabNo</outgoing>
+    </exclusiveGateway>
+    <endEvent id="End_ChangeRejected" name="Change rejected">
+      <incoming>Flow_CM_CabNo</incoming>
+    </endEvent>
+    <exclusiveGateway id="Gateway_DeployMerge" name="Ready to deploy">
+      <incoming>Flow_CM_Standard</incoming>
+      <incoming>Flow_CM_CabYes</incoming>
+      <outgoing>Flow_CM_ToDeploy</outgoing>
+    </exclusiveGateway>
     <serviceTask id="Task_AutomatedDeploy" name="Run automated deployment">
+      <incoming>Flow_CM_ToDeploy</incoming>
+      <outgoing>Flow_CM_DeployOk</outgoing>
       <ioSpecification id="IoSpec_AutomatedDeploy">
         <dataOutput id="DataOut_AuditRecord" name="Audit record" />
         <inputSet id="InputSet_AutomatedDeploy" />
@@ -47,14 +74,28 @@
       </dataOutputAssociation>
     </serviceTask>
     <boundaryEvent id="Boundary_DeployError" name="Deployment error" attachedToRef="Task_AutomatedDeploy" cancelActivity="true">
+      <outgoing>Flow_CM_DeployFail</outgoing>
       <errorEventDefinition id="ErrorDef_DeployFailed" />
     </boundaryEvent>
     <dataStoreReference id="DataStoreRef_AuditLog" name="Change Audit Log" dataStoreRef="DataStore_ChangeAudit" />
-    <serviceTask id="Task_VerifyHealth" name="Verify SLO &amp; health checks" />
-    <serviceTask id="Task_ExecuteRollback" name="Execute automated rollback" />
-    <endEvent id="End_RolledBack" name="Rolled back" />
-    <userTask id="Task_ConfirmRelease" name="Confirm release sign-off" />
-    <endEvent id="End_ChangeClosed" name="Change closed" />
+    <serviceTask id="Task_VerifyHealth" name="Verify SLO &amp; health checks">
+      <incoming>Flow_CM_DeployOk</incoming>
+      <outgoing>Flow_CM_VerifyToConfirm</outgoing>
+    </serviceTask>
+    <serviceTask id="Task_ExecuteRollback" name="Execute automated rollback">
+      <incoming>Flow_CM_DeployFail</incoming>
+      <outgoing>Flow_CM_RollbackEnd</outgoing>
+    </serviceTask>
+    <endEvent id="End_RolledBack" name="Rolled back">
+      <incoming>Flow_CM_RollbackEnd</incoming>
+    </endEvent>
+    <userTask id="Task_ConfirmRelease" name="Confirm release sign-off">
+      <incoming>Flow_CM_VerifyToConfirm</incoming>
+      <outgoing>Flow_CM_ConfirmToEnd</outgoing>
+    </userTask>
+    <endEvent id="End_ChangeClosed" name="Change closed">
+      <incoming>Flow_CM_ConfirmToEnd</incoming>
+    </endEvent>
     <sequenceFlow id="Flow_CM_1" sourceRef="Start_ChangeRequested" targetRef="Task_SubmitRfc" />
     <sequenceFlow id="Flow_CM_2" sourceRef="Task_SubmitRfc" targetRef="Task_ImpactAssessment" />
     <sequenceFlow id="Flow_CM_3" sourceRef="Task_ImpactAssessment" targetRef="Gateway_HighRisk" />
@@ -87,9 +128,6 @@
       <bpmndi:BPMNShape id="Shape_Task_SubmitRfc" bpmnElement="Task_SubmitRfc">
         <dc:Bounds x="240" y="105" width="180" height="100" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="Shape_DataStoreRef_AuditLog" bpmnElement="DataStoreRef_AuditLog">
-        <dc:Bounds x="935" y="120" width="70" height="70" />
-      </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Shape_Task_ConfirmRelease" bpmnElement="Task_ConfirmRelease">
         <dc:Bounds x="1220" y="105" width="180" height="100" />
       </bpmndi:BPMNShape>
@@ -110,6 +148,9 @@
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Shape_Boundary_DeployError" bpmnElement="Boundary_DeployError">
         <dc:Bounds x="970" y="360" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_DataStoreRef_AuditLog" bpmnElement="DataStoreRef_AuditLog">
+        <dc:Bounds x="880" y="430" width="70" height="70" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Shape_Task_VerifyHealth" bpmnElement="Task_VerifyHealth">
         <dc:Bounds x="1140" y="290" width="180" height="100" />
@@ -166,8 +207,8 @@
         <di:waypoint x="880" y="340" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Edge_DataAssoc_DeployAudit" bpmnElement="DataAssoc_DeployAudit">
-        <di:waypoint x="970" y="290" />
-        <di:waypoint x="970" y="190" />
+        <di:waypoint x="915" y="390" />
+        <di:waypoint x="915" y="430" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Edge_Flow_CM_DeployOk" bpmnElement="Flow_CM_DeployOk">
         <di:waypoint x="1060" y="340" />
@@ -184,7 +225,9 @@
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Edge_Flow_CM_VerifyToConfirm" bpmnElement="Flow_CM_VerifyToConfirm">
         <di:waypoint x="1230" y="290" />
-        <di:waypoint x="1230" y="205" />
+        <di:waypoint x="1230" y="230" />
+        <di:waypoint x="1310" y="230" />
+        <di:waypoint x="1310" y="205" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Edge_Flow_CM_ConfirmToEnd" bpmnElement="Flow_CM_ConfirmToEnd">
         <di:waypoint x="1400" y="155" />

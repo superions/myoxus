@@ -1,14 +1,36 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <definitions id="Definitions_BpmnApproval" targetNamespace="urn:myoxus:bpmn" xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
   <process id="Process_BpmnApproval" name="Approval workflow" isExecutable="false">
-    <startEvent id="Start_RequestReceived" name="Request received" />
-    <userTask id="Task_PrepareProposal" name="Prepare proposal" />
-    <userTask id="Task_ReviewProposal" name="Review proposal" />
-    <exclusiveGateway id="Gateway_Approved" name="Approved?" />
-    <serviceTask id="Task_PublishNotify" name="Publish &amp; notify" />
-    <userTask id="Task_RequestRevisions" name="Request revisions" />
-    <endEvent id="End_Published" name="Published" />
-    <endEvent id="End_Returned" name="Returned" />
+    <startEvent id="Start_RequestReceived" name="Request received">
+      <outgoing>Flow_StartToPrepare</outgoing>
+    </startEvent>
+    <userTask id="Task_PrepareProposal" name="Prepare proposal">
+      <incoming>Flow_StartToPrepare</incoming>
+      <outgoing>Flow_PrepareToReview</outgoing>
+    </userTask>
+    <userTask id="Task_ReviewProposal" name="Review proposal">
+      <incoming>Flow_PrepareToReview</incoming>
+      <outgoing>Flow_ReviewToGateway</outgoing>
+    </userTask>
+    <exclusiveGateway id="Gateway_Approved" name="Approved?">
+      <incoming>Flow_ReviewToGateway</incoming>
+      <outgoing>Flow_ApprovedYes</outgoing>
+      <outgoing>Flow_ApprovedNo</outgoing>
+    </exclusiveGateway>
+    <serviceTask id="Task_PublishNotify" name="Publish &amp; notify">
+      <incoming>Flow_ApprovedYes</incoming>
+      <outgoing>Flow_PublishToEnd</outgoing>
+    </serviceTask>
+    <userTask id="Task_RequestRevisions" name="Request revisions">
+      <incoming>Flow_ApprovedNo</incoming>
+      <outgoing>Flow_ReviseToEnd</outgoing>
+    </userTask>
+    <endEvent id="End_Published" name="Published">
+      <incoming>Flow_PublishToEnd</incoming>
+    </endEvent>
+    <endEvent id="End_Returned" name="Returned">
+      <incoming>Flow_ReviseToEnd</incoming>
+    </endEvent>
     <sequenceFlow id="Flow_StartToPrepare" sourceRef="Start_RequestReceived" targetRef="Task_PrepareProposal" />
     <sequenceFlow id="Flow_PrepareToReview" sourceRef="Task_PrepareProposal" targetRef="Task_ReviewProposal" />
     <sequenceFlow id="Flow_ReviewToGateway" sourceRef="Task_ReviewProposal" targetRef="Gateway_Approved" />

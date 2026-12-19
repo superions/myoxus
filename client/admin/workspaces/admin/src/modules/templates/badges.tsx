@@ -247,12 +247,12 @@ export function DiagramComplexityBadge({
   return <Badge tone="neutral">{label}</Badge>;
 }
 
-const DIAGRAM_CATEGORY_KEYS: Record<string, string> = {
+const DIAGRAM_CATEGORY_KEYS = {
   processes: "com.myoxus.diagrams.catalog.category.processes",
   software: "com.myoxus.diagrams.catalog.category.software",
   planning: "com.myoxus.diagrams.catalog.category.planning",
   data: "com.myoxus.diagrams.catalog.category.data",
-};
+} as const;
 
 export function diagramCategoryLabel(
   i18n: I18nLike,
@@ -262,12 +262,38 @@ export function diagramCategoryLabel(
     .trim()
     .toLowerCase();
   if (!normalized) return "\u2014";
-  const key = DIAGRAM_CATEGORY_KEYS[normalized];
-  if (!key) return normalized;
-  const translated = i18n.t(key);
+  if (!Object.hasOwn(DIAGRAM_CATEGORY_KEYS, normalized)) return normalized;
+  const categoryKey = normalized as keyof typeof DIAGRAM_CATEGORY_KEYS;
+  const key = DIAGRAM_CATEGORY_KEYS[categoryKey];
+  const translated = i18n.t(DIAGRAM_CATEGORY_KEYS[categoryKey]);
   if (!translated || translated === key) return normalized;
   return translated.split(/\r?\n/)[0]?.trim() || normalized;
 }
+
+const DIAGRAM_TYPE_KEYS = {
+  flowchart: "com.myoxus.editor.mermaid.diagram-type-flowchart",
+  sequenceDiagram: "com.myoxus.editor.mermaid.diagram-type-sequence",
+  "stateDiagram-v2": "com.myoxus.editor.mermaid.diagram-type-state",
+  classDiagram: "com.myoxus.editor.mermaid.diagram-type-class",
+  erDiagram: "com.myoxus.editor.mermaid.diagram-type-er",
+  architecture: "com.myoxus.editor.mermaid.diagram-type-architecture",
+  c4: "com.myoxus.editor.mermaid.diagram-type-c4",
+  block: "com.myoxus.editor.mermaid.diagram-type-block",
+  requirementDiagram: "com.myoxus.editor.mermaid.diagram-type-requirement",
+  mindmap: "com.myoxus.editor.mermaid.diagram-type-mindmap",
+  gitGraph: "com.myoxus.editor.mermaid.diagram-type-git-graph",
+  gantt: "com.myoxus.editor.mermaid.diagram-type-gantt",
+  timeline: "com.myoxus.editor.mermaid.diagram-type-timeline",
+  kanban: "com.myoxus.editor.mermaid.diagram-type-kanban",
+  journey: "com.myoxus.editor.mermaid.diagram-type-journey",
+  packet: "com.myoxus.editor.mermaid.diagram-type-packet",
+  pie: "com.myoxus.editor.mermaid.diagram-type-pie",
+  quadrantChart: "com.myoxus.editor.mermaid.diagram-type-quadrant",
+  radar: "com.myoxus.editor.mermaid.diagram-type-radar",
+  sankey: "com.myoxus.editor.mermaid.diagram-type-sankey",
+  xychart: "com.myoxus.editor.mermaid.diagram-type-xychart",
+  treemap: "com.myoxus.editor.mermaid.diagram-type-treemap",
+} as const;
 
 const DIAGRAM_TYPE_LABELS: Record<string, string> = {
   flowchart: "Flowchart",
@@ -296,10 +322,22 @@ const DIAGRAM_TYPE_LABELS: Record<string, string> = {
 };
 
 export function diagramTypeLabel(
+  i18n: I18nLike,
   diagramType: string | null | undefined,
 ): string {
   const normalized = String(diagramType ?? "").trim();
   if (!normalized) return "\u2014";
+  if (normalized.toLowerCase() === "bpmn") {
+    return "BPMN";
+  }
+  if (Object.hasOwn(DIAGRAM_TYPE_KEYS, normalized)) {
+    const typeKey = normalized as keyof typeof DIAGRAM_TYPE_KEYS;
+    const key = DIAGRAM_TYPE_KEYS[typeKey];
+    const translated = i18n.t(DIAGRAM_TYPE_KEYS[typeKey]);
+    if (translated && translated !== key) {
+      return translated;
+    }
+  }
   return DIAGRAM_TYPE_LABELS[normalized] ?? normalized;
 }
 

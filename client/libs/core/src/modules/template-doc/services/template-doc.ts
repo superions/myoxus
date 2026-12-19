@@ -207,9 +207,11 @@ export function normalizeDiagramTemplateType(type: string): string {
 const MAX_DIAGRAM_TEMPLATE_SOURCE_CACHE_ENTRIES = 256;
 const diagramTemplateSourceCache = new Map<string, string>();
 const diagramTemplateSourceInFlight = new Map<string, Promise<string>>();
+let diagramTemplateSourceCacheGeneration = 0;
 
 /** Clears cached diagram template sources (primarily for deterministic unit tests). */
 export function clearDiagramTemplateSourceCache(): void {
+  diagramTemplateSourceCacheGeneration++;
   diagramTemplateSourceCache.clear();
   diagramTemplateSourceInFlight.clear();
 }
@@ -323,6 +325,25 @@ export class TemplateDocService extends Service {
     promise: Promise<ContinuationResult>;
   };
   private menuLease?: { key: string; dispose: () => void };
+  private diagramTemplateListInFlight?: Map<
+    string,
+    Promise<WorkspaceDiagramTemplateBundleDescriptor[]>
+  >;
+
+  private getDiagramTemplateListInFlight() {
+    if (!this.diagramTemplateListInFlight) {
+      this.diagramTemplateListInFlight = new Map();
+    }
+    return this.diagramTemplateListInFlight;
+  }
+
+  private diagramTemplateScopeKey(): string {
+    const server = this.serverService;
+    const serverId = server?.id ?? "";
+    const accountId = server?.account$?.value?.id ?? "";
+    const workspaceId = this.workspaceService.workspace.id;
+    return `${serverId}:${accountId}:${workspaceId}`;
+  }
 
   private contextualRequestKey(options: LoadTemplateSuggestionsOptions) {
     const server = this.serverService;
@@ -1141,6 +1162,10 @@ export class TemplateDocService extends Service {
     this.suggestionGeneration++;
     this.activeSuggestionRequest = undefined;
     this.templateSuggestions$.setValue(emptySuggestionState());
+    diagramTemplateSourceCacheGeneration++;
+    diagramTemplateSourceCache.clear();
+    diagramTemplateSourceInFlight.clear();
+    this.diagramTemplateListInFlight?.clear();
   }
 
   /** Lists workspace-authorized external presentation templates with authenticated WebP preview URLs. */
@@ -1214,6 +1239,7 @@ export class TemplateDocService extends Service {
     if (!graphql) {
       return [];
     }
+    const locale = options?.locale ?? "en";
     const normalizedDiagramType = options?.diagramType
       ? normalizeDiagramTemplateType(options.diagramType) || undefined
       : undefined;
@@ -1223,58 +1249,75 @@ export class TemplateDocService extends Service {
         : options?.format === "bpmn"
           ? DiagramTemplateFormatGql.Bpmn
           : undefined;
-    const response = await graphql.gql({
-      query: workspaceDiagramTemplatesQuery,
-      variables: {
-        workspaceId: workspace.id,
-        locale: options?.locale ?? "en",
-        format: gqlFormat,
-        diagramType: normalizedDiagramType,
-      },
-    });
-    const list = response.workspace?.diagramTemplates ?? [];
+    const flightKey = `${this.diagramTemplateScopeKey()}:${locale}:${options?.format ?? ""}:${normalizedDiagramType ?? ""}`;
+    const inFlight = this.getDiagramTemplateListInFlight();
+    const existing = inFlight.get(flightKey);
+    if (existing) {
+      return existing;
+    }
     const { resolveServerUrl, resolveImageUrl } =
       this.createServerUrlResolvers();
+    const requestPromise: Promise<WorkspaceDiagramTemplateBundleDescriptor[]> =
+      (async (): Promise<WorkspaceDiagramTemplateBundleDescriptor[]> => {
+        const response = await graphql.gql({
+          query: workspaceDiagramTemplatesQuery,
+          variables: {
+            workspaceId: workspace.id,
+            locale,
+            format: gqlFormat,
+            diagramType: normalizedDiagramType,
+          },
+        });
+        const list = response.workspace?.diagramTemplates ?? [];
 
-    return list.map((bundle) => {
-      const format: DiagramTemplateFormat =
-        bundle.format === DiagramTemplateFormatGql.Bpmn ? "bpmn" : "mermaid";
-      return {
-        templateId: bundle.templateId,
-        slug: bundle.slug,
-        revisionId: bundle.revisionId,
-        version: bundle.version,
-        title: bundle.title,
-        description: bundle.description ?? null,
-        format,
-        coverUrl: bundle.coverUrl ? resolveImageUrl(bundle.coverUrl) : null,
-        templates: bundle.templates.map((entry) => ({
-          id: entry.id,
-          diagramType: normalizeDiagramTemplateType(entry.diagramType),
-          category: entry.category,
-          complexity:
-            entry.complexity === DiagramTemplateComplexityGql.Advanced
-              ? "advanced"
-              : "starter",
-          title: entry.title,
-          description: entry.description,
-          tags: entry.tags,
-          sourceUrl: resolveServerUrl(entry.sourceUrl),
-          previewUrl: entry.previewUrl
-            ? resolveImageUrl(entry.previewUrl)
-            : null,
-          bundleTemplateId: bundle.templateId,
-          bundleSlug: bundle.slug,
-          bundleRevisionId: bundle.revisionId,
-          bundleVersion: bundle.version,
-          bundleTitle: bundle.title,
-          format,
-        })),
-        updatedAt: Number.isNaN(Date.parse(bundle.updatedAt))
-          ? null
-          : Date.parse(bundle.updatedAt),
-      };
-    });
+        return list.map((bundle) => {
+          const format: DiagramTemplateFormat =
+            bundle.format === DiagramTemplateFormatGql.Bpmn
+              ? "bpmn"
+              : "mermaid";
+          return {
+            templateId: bundle.templateId,
+            slug: bundle.slug,
+            revisionId: bundle.revisionId,
+            version: bundle.version,
+            title: bundle.title,
+            description: bundle.description ?? null,
+            format,
+            coverUrl: bundle.coverUrl ? resolveImageUrl(bundle.coverUrl) : null,
+            templates: bundle.templates.map((entry) => ({
+              id: entry.id,
+              diagramType: normalizeDiagramTemplateType(entry.diagramType),
+              category: entry.category,
+              complexity:
+                entry.complexity === DiagramTemplateComplexityGql.Advanced
+                  ? "advanced"
+                  : "starter",
+              title: entry.title,
+              description: entry.description,
+              tags: entry.tags,
+              sourceUrl: resolveServerUrl(entry.sourceUrl),
+              previewUrl: entry.previewUrl
+                ? resolveImageUrl(entry.previewUrl)
+                : null,
+              bundleTemplateId: bundle.templateId,
+              bundleSlug: bundle.slug,
+              bundleRevisionId: bundle.revisionId,
+              bundleVersion: bundle.version,
+              bundleTitle: bundle.title,
+              format,
+            })),
+            updatedAt: Number.isNaN(Date.parse(bundle.updatedAt))
+              ? null
+              : Date.parse(bundle.updatedAt),
+          };
+        });
+      })().finally(() => {
+        if (inFlight.get(flightKey) === requestPromise) {
+          inFlight.delete(flightKey);
+        }
+      });
+    inFlight.set(flightKey, requestPromise);
+    return requestPromise;
   }
 
   /** Fetches the authorized Mermaid or BPMN source text for a diagram template entry with revision-keyed caching. */
@@ -1288,8 +1331,7 @@ export class TemplateDocService extends Service {
     if (signal?.aborted) {
       throw createAbortError(signal);
     }
-    const workspaceId = this.workspaceService.workspace.id;
-    const cacheKey = `${workspaceId}:${template.bundleRevisionId}:${template.id}`;
+    const cacheKey = `${this.diagramTemplateScopeKey()}:${template.bundleRevisionId}:${template.id}`;
     const cached = diagramTemplateSourceCache.get(cacheKey);
     if (cached !== undefined) {
       return cached;
@@ -1298,17 +1340,16 @@ export class TemplateDocService extends Service {
     if (existing) {
       return awaitWithAbortSignal(existing, signal);
     }
+    const cacheGeneration = diagramTemplateSourceCacheGeneration;
     const fetchService = this.serverService?.scope.get(FetchService);
     const requestPromise = (async () => {
       const response = fetchService
         ? await fetchService.fetch(template.sourceUrl, {
             credentials: "include",
-            signal,
             throwOnHttpError: false,
           })
         : await fetch(template.sourceUrl, {
             credentials: "include",
-            signal,
           });
       if (!response.ok) {
         throw new Error(
@@ -1316,16 +1357,21 @@ export class TemplateDocService extends Service {
         );
       }
       const source = await response.text();
-      if (
-        diagramTemplateSourceCache.size >=
-        MAX_DIAGRAM_TEMPLATE_SOURCE_CACHE_ENTRIES
-      ) {
-        const oldestKey = diagramTemplateSourceCache.keys().next().value;
-        if (oldestKey !== undefined) {
-          diagramTemplateSourceCache.delete(oldestKey);
-        }
+      if (source.trim().length === 0) {
+        throw new Error("Diagram template source is empty");
       }
-      diagramTemplateSourceCache.set(cacheKey, source);
+      if (cacheGeneration === diagramTemplateSourceCacheGeneration) {
+        if (
+          diagramTemplateSourceCache.size >=
+          MAX_DIAGRAM_TEMPLATE_SOURCE_CACHE_ENTRIES
+        ) {
+          const oldestKey = diagramTemplateSourceCache.keys().next().value;
+          if (oldestKey !== undefined) {
+            diagramTemplateSourceCache.delete(oldestKey);
+          }
+        }
+        diagramTemplateSourceCache.set(cacheKey, source);
+      }
       return source;
     })().finally(() => {
       if (diagramTemplateSourceInFlight.get(cacheKey) === requestPromise) {
@@ -1333,7 +1379,7 @@ export class TemplateDocService extends Service {
       }
     });
     diagramTemplateSourceInFlight.set(cacheKey, requestPromise);
-    return requestPromise;
+    return awaitWithAbortSignal(requestPromise, signal);
   }
 
   private createServerUrlResolvers() {

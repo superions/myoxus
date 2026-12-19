@@ -1358,26 +1358,50 @@ function DiagramTemplateCatalogGrid({
   const workbench = useService(WorkbenchService).workbench;
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const applying = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const handleUseTemplate = useCallback(
     async (
       entry: DiagramTemplateCatalogEntry,
       event: MouseEvent<HTMLButtonElement>,
     ) => {
-      if (applying.current || !canCreate) return;
+      if (
+        applying.current ||
+        !canCreate ||
+        mermaidDiagramsService.creation$.value?.busy
+      ) {
+        return;
+      }
       const key = `${entry.bundleRevisionId}:${entry.id}`;
+      const openAt = inferOpenMode(event);
       applying.current = true;
       setPendingKey(key);
       try {
         const source = await loadSource(entry);
+        if (
+          !mountedRef.current ||
+          mermaidDiagramsService.creation$.value?.busy
+        ) {
+          return;
+        }
         const pending =
           entry.format === "bpmn"
-            ? mermaidDiagramsService.createDiagram({
-                format: "bpmn",
-                source: remapBpmnTemplateIds(source),
-                title: entry.title,
-                type: "bpmn",
-              })
+            ? mermaidDiagramsService.createDiagram(
+                {
+                  format: "bpmn",
+                  source: remapBpmnTemplateIds(source),
+                  title: entry.title,
+                  type: "bpmn",
+                },
+                { origin: "template-library" },
+              )
             : (() => {
                 const normalized = normalizeDiagramTemplateType(
                   entry.diagramType,
@@ -1385,15 +1409,18 @@ function DiagramTemplateCatalogGrid({
                 const type =
                   MERMAID_CATALOG_TYPE_BY_DIAGRAM_TYPE[normalized] ??
                   "flowchart";
-                return mermaidDiagramsService.createDiagram({
-                  format: "mermaid",
-                  source,
-                  title: entry.title,
-                  type,
-                  edgelessPlacement: GFX_NATIVE_MERMAID_TYPES.has(type)
-                    ? "native"
-                    : undefined,
-                });
+                return mermaidDiagramsService.createDiagram(
+                  {
+                    format: "mermaid",
+                    source,
+                    title: entry.title,
+                    type,
+                    edgelessPlacement: GFX_NATIVE_MERMAID_TYPES.has(type)
+                      ? "native"
+                      : undefined,
+                  },
+                  { origin: "template-library" },
+                );
               })();
         const result = await pending;
         if (result.status !== "ready") {
@@ -1402,12 +1429,13 @@ function DiagramTemplateCatalogGrid({
           });
           return;
         }
+        if (!mountedRef.current) return;
         workbench.open(
           diagramCatalogEdgelessOpenTarget(
             result.docId,
             entry.format === "bpmn",
           ),
-          { at: inferOpenMode(event) },
+          { at: openAt },
         );
       } catch {
         notify.error({
@@ -1415,7 +1443,9 @@ function DiagramTemplateCatalogGrid({
         });
       } finally {
         applying.current = false;
-        setPendingKey(null);
+        if (mountedRef.current) {
+          setPendingKey(null);
+        }
       }
     },
     [canCreate, loadSource, mermaidDiagramsService, t, workbench],

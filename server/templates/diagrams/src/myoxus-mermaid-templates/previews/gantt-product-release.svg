@@ -1,11 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
-  <line x1="20" y1="22" x2="220" y2="22" stroke="#64748b" stroke-opacity="0.35" stroke-width="1"/>
-  <line x1="70" y1="22" x2="70" y2="120" stroke="#64748b" stroke-opacity="0.25" stroke-dasharray="2 2"/>
-  <line x1="130" y1="22" x2="130" y2="120" stroke="#64748b" stroke-opacity="0.25" stroke-dasharray="2 2"/>
-  <line x1="190" y1="22" x2="190" y2="120" stroke="#64748b" stroke-opacity="0.25" stroke-dasharray="2 2"/>
-  <rect x="24" y="30" width="54" height="14" rx="4" fill="#10b981" fill-opacity="0.55"/>
-  <rect x="74" y="50" width="44" height="14" rx="4" fill="#3b82f6" fill-opacity="0.65"/>
-  <rect x="112" y="72" width="62" height="14" rx="4" fill="#f43f5e" fill-opacity="0.65"/>
-  <rect x="166" y="92" width="38" height="14" rx="4" fill="#6366f1" fill-opacity="0.6"/>
-  <polygon points="212,108 219,115 212,122 205,115" fill="#f59e0b"/>
+  <style>@media (prefers-color-scheme: dark){.fb{fill:#60a5fa}.fi{fill:#818cf8}.fe{fill:#34d399}.fa{fill:#fbbf24}.fr{fill:#f87171}.ss{stroke:#94a3b8}}</style>
+  <line x1="20" y1="22" x2="220" y2="22" stroke="#475569" stroke-opacity="0.65" stroke-width="1" class="ss"/>
+  <line x1="70" y1="22" x2="70" y2="120" stroke="#475569" stroke-opacity="0.6" stroke-dasharray="2 2" class="ss"/>
+  <line x1="130" y1="22" x2="130" y2="120" stroke="#475569" stroke-opacity="0.6" stroke-dasharray="2 2" class="ss"/>
+  <line x1="190" y1="22" x2="190" y2="120" stroke="#475569" stroke-opacity="0.6" stroke-dasharray="2 2" class="ss"/>
+  <rect x="24" y="30" width="54" height="14" rx="4" fill="#059669" fill-opacity="0.55" class="fe"/>
+  <rect x="74" y="50" width="44" height="14" rx="4" fill="#2563eb" fill-opacity="0.65" class="fb"/>
+  <rect x="112" y="72" width="62" height="14" rx="4" fill="#dc2626" fill-opacity="0.65" class="fr"/>
+  <rect x="166" y="92" width="38" height="14" rx="4" fill="#4f46e5" fill-opacity="0.6" class="fi"/>
+  <polygon points="212,108 219,115 212,122 205,115" fill="#d97706" class="fa"/>
 </svg>

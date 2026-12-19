@@ -59,6 +59,7 @@ export type MermaidEmbeddedTitleReactHostProps = {
   readonly placeholder: string;
   readonly readonly: boolean;
   readonly source?: string;
+  readonly templateReadonly?: boolean;
   readonly title: string;
   readonly titlePresentation?: MermaidTitlePresentation;
 };

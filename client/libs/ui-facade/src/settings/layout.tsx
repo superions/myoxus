@@ -467,6 +467,8 @@ export function SettingsSidebarContent({
 >) {
   return (
     <ScrollArea
+      scrollFade="y"
+      scrollFadeSize="1.5rem"
       {...props}
       data-myoxus-ui-role={uiRole}
       style={{
@@ -514,6 +516,7 @@ export const SettingsDialogContentViewport = forwardRef<
     children,
     style,
     padding,
+    scrollFade = "y",
     "data-myoxus-ui-role": uiRole = "settings-dialog",
     ...props
   },
@@ -528,6 +531,7 @@ export const SettingsDialogContentViewport = forwardRef<
       ref={ref}
       data-myoxus-ui-role={uiRole}
       padding={resolvedPadding}
+      scrollFade={scrollFade}
       style={{
         display: "flex",
         height: "100%",

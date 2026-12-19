@@ -25,6 +25,8 @@ import {
   Checkbox,
   CloseButton,
   Combobox,
+  DataList,
+  EmptyState,
   createTheme,
   type CSSVariablesResolver,
   defaultCssVariablesResolver,
@@ -49,6 +51,7 @@ import {
   SegmentedControl,
   Select,
   Slider,
+  Stat,
   Stepper,
   Switch,
   Table,
@@ -844,9 +847,45 @@ export const myoxusMantineTheme = createTheme({
         option: controlOptionStyle,
       },
     }),
+    DataList: DataList.extend({
+      defaultProps: {
+        orientation: "horizontal",
+        size: "sm",
+      },
+      styles: {
+        itemLabel: {
+          color: cssVar("textSecondaryColor"),
+          ...controlTypographyStyle,
+        },
+        itemValue: {
+          color: cssVar("textPrimaryColor"),
+          ...controlTypographyStyle,
+          fontVariantNumeric: "tabular-nums",
+        },
+      },
+    }),
     Divider: Divider.extend({
       styles: {
         label: controlDescriptionStyle,
+      },
+    }),
+    EmptyState: EmptyState.extend({
+      defaultProps: {
+        align: "center",
+      },
+      styles: {
+        title: {
+          color: cssVar("textPrimaryColor"),
+          ...controlTypographyStyle,
+          margin: 0,
+        },
+        description: {
+          ...controlDescriptionStyle,
+          margin: 0,
+        },
+        indicator: {
+          color: cssVar("textSecondaryColor"),
+        },
       },
     }),
     Drawer: Drawer.extend({
@@ -1096,6 +1135,40 @@ export const myoxusMantineTheme = createTheme({
     Slider: Slider.extend({
       defaultProps: {
         color: "myoxus",
+      },
+    }),
+    Stat: Stat.extend({
+      styles: {
+        root: {
+          alignItems: "stretch",
+        },
+        body: {
+          flex: 1,
+          gap: "var(--mantine-spacing-xs)",
+          minWidth: 0,
+        },
+        label: {
+          color: cssVar("textSecondaryColor"),
+          ...controlTypographyStyle,
+          overflow: "visible",
+          whiteSpace: "normal",
+        },
+        value: {
+          color: cssVar("textPrimaryColor"),
+          fontFamily: bodyTypography.fontFamily,
+          fontSize: mantineTypographyVar(
+            "body-large",
+            "font-size",
+            bodyTypography.fontSize,
+          ),
+          fontWeight: bodyTypography.fontWeight,
+          lineHeight: mantineTypographyVar(
+            "body-large",
+            "line-height",
+            bodyTypography.lineHeight,
+          ),
+          fontVariantNumeric: "tabular-nums",
+        },
       },
     }),
     Stepper: Stepper.extend({

@@ -1,8 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
-  <ellipse cx="120" cy="67" rx="30" ry="18" fill="#6366f1" fill-opacity="0.22" stroke="#6366f1" stroke-width="1.6"/>
-  <rect x="18" y="20" width="54" height="18" rx="9" fill="#3b82f6" fill-opacity="0.2" stroke="#3b82f6" stroke-width="1.4"/>
-  <rect x="18" y="96" width="54" height="18" rx="9" fill="#14b8a6" fill-opacity="0.2" stroke="#14b8a6" stroke-width="1.4"/>
-  <rect x="168" y="20" width="54" height="18" rx="9" fill="#10b981" fill-opacity="0.2" stroke="#10b981" stroke-width="1.4"/>
-  <rect x="168" y="96" width="54" height="18" rx="9" fill="#f59e0b" fill-opacity="0.2" stroke="#f59e0b" stroke-width="1.4"/>
-  <path d="M94 58C82 44 78 34 72 29M94 76C82 90 78 100 72 105M146 58C158 44 162 34 168 29M146 76C158 90 162 100 168 105" stroke="#64748b" stroke-width="1.5"/>
+  <style>@media (prefers-color-scheme: dark){.fb{fill:#60a5fa}.fi{fill:#818cf8}.fe{fill:#34d399}.fa{fill:#fbbf24}.ft{fill:#2dd4bf}.sb{stroke:#60a5fa}.si{stroke:#818cf8}.se{stroke:#34d399}.sa{stroke:#fbbf24}.st{stroke:#2dd4bf}.ss{stroke:#94a3b8}}</style>
+  <ellipse cx="120" cy="67" rx="30" ry="18" fill="#4f46e5" fill-opacity="0.22" stroke="#4f46e5" stroke-width="1.6" class="fi si"/>
+  <rect x="18" y="20" width="54" height="18" rx="9" fill="#2563eb" fill-opacity="0.2" stroke="#2563eb" stroke-width="1.4" class="fb sb"/>
+  <rect x="18" y="96" width="54" height="18" rx="9" fill="#0d9488" fill-opacity="0.2" stroke="#0d9488" stroke-width="1.4" class="ft st"/>
+  <rect x="168" y="20" width="54" height="18" rx="9" fill="#059669" fill-opacity="0.2" stroke="#059669" stroke-width="1.4" class="fe se"/>
+  <rect x="168" y="96" width="54" height="18" rx="9" fill="#d97706" fill-opacity="0.2" stroke="#d97706" stroke-width="1.4" class="fa sa"/>
+  <path d="M94 58C82 44 78 34 72 29M94 76C82 90 78 100 72 105M146 58C158 44 162 34 168 29M146 76C158 90 162 100 168 105" stroke="#475569" stroke-width="1.5" class="ss"/>
 </svg>

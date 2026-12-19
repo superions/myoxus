@@ -13,10 +13,15 @@ import {
   Text,
   Box,
   Card as MantineCard,
-  Stack,
+  DataList as MantineDataList,
+  Stat as MantineStat,
+  type StatProps as MantineStatProps,
   Group,
   SimpleGrid,
 } from "@mantine/core";
+
+export { MantineStat as Stat };
+export type StatProps = MantineStatProps;
 
 export type MetricStackRow = {
   label: ReactNode;
@@ -35,49 +40,51 @@ export function MetricStack({
   "data-myoxus-ui-role": uiRole,
 }: RoleBoxProps & { rows: MetricStackRow[] }) {
   return (
-    <dl
+    <MantineDataList
       className={className}
       data-testid={dataTestId}
       data-myoxus-ui-role={uiRole ?? "metric-stack"}
-      style={{
-        display: "grid",
-        gridTemplateColumns: "var(--myoxus-ui-metric-stack-columns, auto auto)",
-        columnGap: "var(--mantine-spacing-md)",
-        rowGap: "var(--mantine-spacing-2xs)",
-        paddingInlineStart: `var(--myoxus-ui-metric-stack-padding-inline-start, var(--mantine-spacing-md))`,
-        borderInlineStart: `var(--myoxus-ui-metric-stack-border-inline-start, 1px solid ${cssVar(
-          "borderColor",
-        )})`,
-        textAlign:
-          "var(--myoxus-ui-metric-stack-text-align, end)" as CSSProperties["textAlign"],
-        ...style,
+      labelWidth={0}
+      styles={{
+        root: {
+          display: "grid",
+          gridTemplateColumns:
+            "var(--myoxus-ui-metric-stack-columns, auto auto)",
+          columnGap: "var(--mantine-spacing-md)",
+          rowGap: "var(--mantine-spacing-2xs)",
+          paddingInlineStart:
+            "var(--myoxus-ui-metric-stack-padding-inline-start, var(--mantine-spacing-md))",
+          borderInlineStart: `var(--myoxus-ui-metric-stack-border-inline-start, 1px solid ${cssVar(
+            "borderColor",
+          )})`,
+          textAlign:
+            "var(--myoxus-ui-metric-stack-text-align, end)" as CSSProperties["textAlign"],
+        },
+        item: {
+          display: "contents",
+        },
       }}
+      style={style}
     >
       {rows.map((row, index) => (
-        <div
+        <MantineDataList.Item
           className={row.className}
           // Labels can repeat across cards; index is stable for this static stack.
           key={index}
-          style={{ display: "contents" }}
         >
-          <Text c="myoxus-text-secondary" component="dt">
+          <MantineDataList.ItemLabel c="myoxus-text-secondary">
             {row.label}
-          </Text>
-          <Text
+          </MantineDataList.ItemLabel>
+          <MantineDataList.ItemValue
             c={row.toneColor ?? "myoxus-text-primary"}
-            component="dd"
             className={row.valueClassName}
             data-admin-tone={row["data-admin-tone"]}
-            style={{
-              fontVariantNumeric: "tabular-nums",
-              margin: 0,
-            }}
           >
             {row.value}
-          </Text>
-        </div>
+          </MantineDataList.ItemValue>
+        </MantineDataList.Item>
       ))}
-    </dl>
+    </MantineDataList>
   );
 }
 
@@ -238,8 +245,6 @@ export function MetricCard({
       data-myoxus-ui-role={uiRole}
       p={"var(--mantine-spacing-sm)"}
       style={{
-        background: cssVar("backgroundPrimaryColor"),
-        borderColor: cssVar("borderColor"),
         color: cssVar("textPrimaryColor"),
         boxShadow: "none",
         flex,
@@ -247,18 +252,16 @@ export function MetricCard({
         ...style,
       }}
     >
-      <Stack gap={"var(--mantine-spacing-xs)"}>
+      <MantineStat>
         <Group justify="space-between" align="flex-start" wrap="nowrap">
-          <Text
-            c="myoxus-text-secondary"
-            component="span"
-            data-myoxus-ui-role="metric-label"
-          >
+          <MantineStat.Label data-myoxus-ui-role="metric-label">
             {label}
-          </Text>
+          </MantineStat.Label>
           {status}
         </Group>
-        <MetricValue>{value}</MetricValue>
+        <MantineStat.Value data-myoxus-ui-role="metric-value">
+          {value}
+        </MantineStat.Value>
         {hint ? (
           <Text
             c="myoxus-text-secondary"
@@ -268,7 +271,7 @@ export function MetricCard({
             {hint}
           </Text>
         ) : null}
-      </Stack>
+      </MantineStat>
     </MantineCard>
   );
 }
@@ -318,22 +321,33 @@ export function StatCell({
       data-myoxus-ui-role="stat-cell"
       p={"calc(var(--mantine-spacing-2xs) + var(--mantine-spacing-xs))"}
       style={{
-        background: cssVar("backgroundPrimaryColor"),
-        borderColor: cssVar("borderColor"),
         color: cssVar("textPrimaryColor"),
         boxShadow: "none",
         ...style,
       }}
     >
-      <Stack gap={"var(--mantine-spacing-2xs)"}>
-        <Text
-          c="myoxus-text-secondary"
-          component="span"
-          data-myoxus-ui-role="stat-label"
-        >
+      <MantineStat
+        styles={{
+          body: { gap: "var(--mantine-spacing-2xs)" },
+          value:
+            density === "compact"
+              ? {
+                  fontSize: "var(--mantine-font-size-body)",
+                  lineHeight: "var(--mantine-line-height-body)",
+                }
+              : undefined,
+        }}
+      >
+        <MantineStat.Label data-myoxus-ui-role="stat-label">
           {label}
-        </Text>
-        <MetricValue density={density}>{value}</MetricValue>
+        </MantineStat.Label>
+        <MantineStat.Value
+          data-myoxus-ui-role={
+            density === "compact" ? "metric-value:compact" : "metric-value"
+          }
+        >
+          {value}
+        </MantineStat.Value>
         {hint ? (
           <Text
             c="myoxus-text-secondary"
@@ -343,7 +357,7 @@ export function StatCell({
             {hint}
           </Text>
         ) : null}
-      </Stack>
+      </MantineStat>
     </MantineCard>
   );
 }

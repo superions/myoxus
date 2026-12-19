@@ -95,6 +95,7 @@ export function GitGraphStudioToolbar({
 
   const [branchRenameOpen, setBranchRenameOpen] = useState(false);
   const [branchRenameDraft, setBranchRenameDraft] = useState("");
+  const [sourceOpen, setSourceOpen] = useState(false);
 
   const closePopovers = () => {
     setBranchOpen(false);
@@ -102,6 +103,7 @@ export function GitGraphStudioToolbar({
     setCherryOpen(false);
     setCommitEditOpen(false);
     setBranchRenameOpen(false);
+    setSourceOpen(false);
   };
 
   const openBranchPopover = () => {
@@ -757,6 +759,8 @@ export function GitGraphStudioToolbar({
       showBlankHint={state.commits.length === 0 && state.branches.length <= 1}
       blankHint={t["com.myoxus.diagram.studio.gitgraph.blank-hint"]()}
       onOpenSharedPopover={closePopovers}
+      sourceOpen={sourceOpen}
+      onSourceOpenChange={setSourceOpen}
     />
   );
 }

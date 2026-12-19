@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+import { downloadBlob } from "@myoxus/ui-facade";
 
 import { effect } from "@preact/signals-core";
 import {
@@ -53,12 +54,7 @@ export type DiagramSourceApplyResult =
   { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 export function downloadDiagramBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(blob, fileName, { revokeDelayMs: 1000 });
 }
 
 /**

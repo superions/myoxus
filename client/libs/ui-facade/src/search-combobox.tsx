@@ -238,6 +238,8 @@ export function SearchCombobox({
           <ScrollArea.Autosize
             mih={0}
             scrollbars="y"
+            scrollFade="y"
+            scrollFadeSize="1.25rem"
             offsetScrollbars
             data-myoxus-ui-role="search-combobox-embedded-options"
           >

@@ -301,4 +301,143 @@ describe("remapBpmnTemplateIds", () => {
       "<b:outMessageRef>foreign:Msg_Local</b:outMessageRef>",
     );
   });
+
+  test("remaps tns-prefixed flow/boundary/default refs, eventDefinitionRef, resourceRef, labelStyle, and scoped refs while preserving non-identity QNames", () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<b:definitions id="Def_Ext" targetNamespace="urn:local:ns"
+  xmlns:b="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+  xmlns:tns="urn:local:ns">
+  <b:itemDefinition id="OrderType" structureRef="tns:OrderType" />
+  <b:itemDefinition id="Item_Err" structureRef="OrderType" />
+  <b:error id="Err_Order" name="Order Error" structureRef="tns:Item_Err" />
+  <b:correlationProperty id="CorrProp_1" name="OrderCorrelation" type="tns:Item_Err" />
+  <b:interface id="OrderService" name="Order Service" implementationRef="tns:OrderService">
+    <b:operation id="Op_Submit" name="Submit" implementationRef="tns:Op_Submit">
+      <b:inMessageRef>tns:Msg_In</b:inMessageRef>
+    </b:operation>
+  </b:interface>
+  <b:message id="Msg_In" name="Inbound" />
+  <b:resource id="Res_Reviewer" name="Reviewer">
+    <b:resourceParameter id="Param_Owner" name="owner" type="tns:OrderType" />
+  </b:resource>
+  <b:signalEventDefinition id="SharedSigDef_1" />
+  <b:process id="Proc_Main">
+    <b:startEvent id="Start_A">
+      <b:eventDefinitionRef>tns:SharedSigDef_1</b:eventDefinitionRef>
+    </b:startEvent>
+    <b:userTask id="Task_Review">
+      <b:potentialOwner id="Owner_1">
+        <b:resourceRef>tns:Res_Reviewer</b:resourceRef>
+      </b:potentialOwner>
+      <b:multiInstanceLoopCharacteristics id="Loop_1">
+        <b:loopDataInputRef>tns:DataIn_1</b:loopDataInputRef>
+        <b:loopDataOutputRef>tns:DataOut_1</b:loopDataOutputRef>
+      </b:multiInstanceLoopCharacteristics>
+    </b:userTask>
+    <b:dataInput id="DataIn_1" />
+    <b:dataOutput id="DataOut_1" />
+    <b:boundaryEvent id="Bound_1" attachedToRef="tns:Task_Review">
+      <b:compensateEventDefinition id="Comp_1" activityRef="tns:Task_Review" />
+    </b:boundaryEvent>
+    <b:intermediateThrowEvent id="LinkThrow_1">
+      <b:linkEventDefinition id="LinkDef_Throw" name="next">
+        <b:target>tns:LinkDef_Catch</b:target>
+      </b:linkEventDefinition>
+    </b:intermediateThrowEvent>
+    <b:intermediateCatchEvent id="LinkCatch_1">
+      <b:linkEventDefinition id="LinkDef_Catch" name="next">
+        <b:source>tns:LinkDef_Throw</b:source>
+      </b:linkEventDefinition>
+    </b:intermediateCatchEvent>
+    <b:exclusiveGateway id="Gw_1" default="tns:Flow_Default" />
+    <b:sequenceFlow id="Flow_Default" sourceRef="tns:Gw_1" targetRef="tns:Task_Review" />
+    <b:extensionElements>
+      <custom:meta xmlns:custom="urn:custom:meta"><custom:source>tns:LinkDef_Throw</custom:source></custom:meta>
+    </b:extensionElements>
+  </b:process>
+  <bpmndi:BPMNDiagram id="Diag_Ext">
+    <bpmndi:BPMNPlane id="Plane_Ext" bpmnElement="tns:Proc_Main">
+      <bpmndi:BPMNShape id="Shape_Task" bpmnElement="tns:Task_Review">
+        <dc:Bounds x="100" y="100" width="120" height="80" />
+        <bpmndi:BPMNLabel id="Label_Task" labelStyle="tns:Style_1" />
+      </bpmndi:BPMNShape>
+    </bpmndi:BPMNPlane>
+    <bpmndi:BPMNLabelStyle id="Style_1">
+      <dc:Font name="Inter" size="12" />
+    </bpmndi:BPMNLabelStyle>
+  </bpmndi:BPMNDiagram>
+</b:definitions>`;
+
+    const remapped = remapBpmnTemplateIds(xml);
+    const ids = new Set(collectDeclaredIds(remapped));
+
+    // tns-prefixed sourceRef, targetRef, attachedToRef, activityRef, default, labelStyle, resourceParameter/@type
+    for (const attrName of [
+      "sourceRef",
+      "targetRef",
+      "attachedToRef",
+      "activityRef",
+      "default",
+      "labelStyle",
+      "type",
+    ]) {
+      const value = new RegExp(`\\b${attrName}="([^"]+)"`).exec(remapped)?.[1];
+      expect(value, `expected ${attrName} to be remapped`).toMatch(/^tns:/);
+      expect(
+        ids.has(value!.slice(4)),
+        `expected ${attrName} target in ids`,
+      ).toBe(true);
+    }
+
+    // error/@structureRef and correlationProperty/@type point to Item_Err and MUST remap
+    const errorStructRef = /<b:error\b[^>]*\bstructureRef="([^"]+)"/.exec(
+      remapped,
+    )?.[1];
+    expect(errorStructRef).toMatch(/^tns:/);
+    expect(ids.has(errorStructRef!.slice(4))).toBe(true);
+    const corrPropType = /<b:correlationProperty\b[^>]*\btype="([^"]+)"/.exec(
+      remapped,
+    )?.[1];
+    expect(corrPropType).toBe(errorStructRef);
+
+    // Text elements: eventDefinitionRef, resourceRef, loopDataInputRef/OutputRef, linkEventDefinition source/target
+    for (const tag of [
+      "eventDefinitionRef",
+      "resourceRef",
+      "loopDataInputRef",
+      "loopDataOutputRef",
+      "source",
+      "target",
+    ]) {
+      const value = new RegExp(`<b:${tag}>([^<]+)</b:${tag}>`).exec(
+        remapped,
+      )?.[1];
+      expect(value, `expected <b:${tag}> to be remapped`).toMatch(/^tns:/);
+      expect(
+        ids.has(value!.slice(4)),
+        `expected <b:${tag}> target in ids`,
+      ).toBe(true);
+    }
+
+    // Non-link/relationship <custom:source> is NOT rewritten
+    expect(remapped).toContain(
+      "<custom:source>tns:LinkDef_Throw</custom:source>",
+    );
+
+    // Non-identity QNames MUST be preserved verbatim even when matching a declared ID
+    expect(remapped).toMatch(
+      /<b:itemDefinition\b[^>]*\bstructureRef="tns:OrderType"/,
+    );
+    expect(remapped).toMatch(
+      /<b:itemDefinition\b[^>]*\bstructureRef="OrderType"/,
+    );
+    expect(remapped).toMatch(
+      /<b:interface\b[^>]*\bimplementationRef="tns:OrderService"/,
+    );
+    expect(remapped).toMatch(
+      /<b:operation\b[^>]*\bimplementationRef="tns:Op_Submit"/,
+    );
+  });
 });

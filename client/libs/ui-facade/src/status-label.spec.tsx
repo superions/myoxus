@@ -4,9 +4,10 @@
  */
 import { cleanup, render, screen } from "@testing-library/react";
 import type { CSSProperties } from "react";
-import { afterEach, describe, expect, test } from "vitest";
+import { fireEvent } from "@testing-library/react";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { CountBadge, EmptyState, Label, MetricStack, StatusDot } from "./index";
+import { CountBadge, DownloadTrigger, EmptyState, Label, MetricStack, StatusDot, downloadBlob } from "./index";
 import { MyoxusUIProvider } from "./provider";
 
 afterEach(() => {
@@ -106,6 +107,7 @@ describe("Facade form label and status primitives", () => {
     expect(value.tagName).toBe("DD");
     expect(value.dataset.adminTone).toBe("sky");
     expect(value.className).toContain("metric-value");
+    expect(value.closest("dl.mantine-DataList-root")).not.toBeNull();
   });
 
   test("EmptyState renders title, description and cta through one facade role", () => {
@@ -124,6 +126,7 @@ describe("Facade form label and status primitives", () => {
       .getByText("Nothing here")
       .closest("[data-myoxus-ui-role='admin-empty-state']");
     expect(root).not.toBeNull();
+    expect(root?.classList.contains("mantine-EmptyState-root")).toBe(true);
     expect(screen.getByText("Adjust filters")).toBeDefined();
     expect(screen.getByRole("button", { name: "Reset" })).toBeDefined();
   });
@@ -153,5 +156,64 @@ describe("Facade form label and status primitives", () => {
       root.querySelector("[data-myoxus-ui-role='empty-state-media']"),
     ).not.toBeNull();
     expect(screen.getByTestId("empty-media")).toBeDefined();
+  });
+
+  test("DownloadTrigger and downloadBlob dispatch client downloads safely", () => {
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:facade-download");
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    const clicks: Array<{ download: string; href: string; rel: string }> = [];
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        clicks.push({
+          download: this.download,
+          href: this.href,
+          rel: this.rel,
+        });
+      });
+
+    try {
+      render(
+        <MyoxusUIProvider>
+          <DownloadTrigger
+            data='{"ok":true}'
+            fileName="snapshot.json"
+            mimeType="application/json"
+          >
+            {({ download }) => (
+              <button type="button" onClick={download}>
+                Download JSON
+              </button>
+            )}
+          </DownloadTrigger>
+        </MyoxusUIProvider>,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Download JSON" }));
+      downloadBlob("a,b\n1,2", "export.csv", { mimeType: "text/csv" });
+
+      expect(createObjectURL).toHaveBeenCalledTimes(2);
+      expect(clicks).toEqual([
+        {
+          download: "snapshot.json",
+          href: "blob:facade-download",
+          rel: "noopener",
+        },
+        {
+          download: "export.csv",
+          href: "blob:facade-download",
+          rel: "noopener",
+        },
+      ]);
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:facade-download");
+    } finally {
+      clickSpy.mockRestore();
+      createObjectURL.mockRestore();
+      revokeObjectURL.mockRestore();
+    }
   });
 });

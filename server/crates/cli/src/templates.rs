@@ -68,7 +68,7 @@ pub enum TemplatesCommand {
   Import(TemplatesImportArgs),
   /// Normalize and import a PowerPoint `.potx`/`.pptx` file as a presentation template bundle.
   ImportPotx(TemplatesImportPotxArgs),
-  /// Export a single template as a JSON bundle.
+  /// Export a single template as a canonical ZIP bundle (or legacy metadata-only JSON when writing `.json`).
   Export(TemplatesExportArgs),
 
   // ── Builtin Bridge (P125-TPL-S-09) ───────────────────────────────────────
@@ -137,7 +137,7 @@ pub struct TemplatesExportArgs {
   /// Template ID (UUID) to export.
   pub template_id: String,
 
-  /// Output file path. Defaults to `<slug>-<version>.json` in the current directory.
+  /// Output file path. Defaults to `<slug>-<version>.zip` in the current directory (use `.json` for legacy metadata-only JSON fallback).
   #[arg(long, short = 'o')]
   pub output: Option<PathBuf>,
 }
@@ -902,7 +902,7 @@ async fn export(args: TemplatesExportArgs, pool: &PgPool, svc: &Services, json: 
       .with_context(|| format!("could not read bundle blob {blob_id}"))?;
     let parsed = myoxus_application::template_registry::bundle::parse_bundle_with_limits(
       &blob.data,
-      myoxus_application::template_registry::bundle::TemplateBundleZipLimits::default(),
+      svc.template_registry.bundle_zip_limits(),
     )
     .map_err(|error| anyhow::anyhow!("failed to parse stored bundle: {error}"))?;
     let zip_bytes = if matches!(state.as_str(), "published" | "deprecated") {

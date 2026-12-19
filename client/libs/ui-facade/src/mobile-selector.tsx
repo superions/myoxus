@@ -143,10 +143,18 @@ export function MobileSelectorScrollArea({
 }
 
 export function MobileSelectorScrollViewport({
+  scrollFade = "y",
   "data-myoxus-ui-role": uiRole = "mobile-selector-scroll-viewport",
   ...props
 }: ComponentProps<typeof Scrollable.Viewport>) {
-  return <Scrollable.Viewport {...props} data-myoxus-ui-role={uiRole} fill />;
+  return (
+    <Scrollable.Viewport
+      {...props}
+      scrollFade={scrollFade}
+      data-myoxus-ui-role={uiRole}
+      fill
+    />
+  );
 }
 
 type MobileSelectorListItemProps = PropsWithChildren<

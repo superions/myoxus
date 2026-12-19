@@ -724,7 +724,7 @@ template_registry:
   # ZIP archive safety limits for imported template bundles.
   zip_limits:
     # Maximum number of files allowed inside one ZIP archive.
-    max_entries: 256
+    max_entries: 512
     # Maximum combined uncompressed size of all ZIP entries.
     max_total_uncompressed_size_mb: 200
     # Maximum uncompressed size of a single ZIP entry.

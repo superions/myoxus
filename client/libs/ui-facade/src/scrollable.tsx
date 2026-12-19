@@ -60,6 +60,8 @@ export const Scrollable = {
       offsetScrollbars?: ComponentProps<typeof ScrollArea>["offsetScrollbars"];
       padding?: CSSProperties["padding"];
       scrollbars?: ComponentProps<typeof ScrollArea>["scrollbars"];
+      scrollFade?: ComponentProps<typeof ScrollArea>["scrollFade"];
+      scrollFadeSize?: ComponentProps<typeof ScrollArea>["scrollFadeSize"];
       scrollbarVisibility?: ComponentProps<typeof ScrollArea>["type"];
       "data-myoxus-ui-role"?: string;
     }
@@ -71,6 +73,8 @@ export const Scrollable = {
       offsetScrollbars,
       padding,
       scrollbars,
+      scrollFade,
+      scrollFadeSize,
       scrollbarVisibility = "auto",
       style,
       onScroll,
@@ -95,6 +99,15 @@ export const Scrollable = {
       onWheel,
       tabIndex,
     };
+    const resolvedScrollFade: ComponentProps<typeof ScrollArea>["scrollFade"] =
+      scrollFade ??
+      (autosize
+        ? scrollbars === "x"
+          ? "x"
+          : scrollbars === "xy"
+            ? true
+            : "y"
+        : undefined);
     const sharedProps = {
       ...props,
       viewportRef: ref,
@@ -110,6 +123,9 @@ export const Scrollable = {
       },
       offsetScrollbars,
       scrollbars,
+      scrollFade: resolvedScrollFade,
+      scrollFadeSize:
+        scrollFadeSize ?? (resolvedScrollFade ? "1.5rem" : undefined),
       // An outer Mantine Autosize sets min-content on descendant scroll content.
       // Keep nested vertical-only content within its own viewport instead.
       styles:

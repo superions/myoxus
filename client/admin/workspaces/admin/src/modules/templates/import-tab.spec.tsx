@@ -363,6 +363,69 @@ describe("ImportTab", () => {
     ).toBeNull();
   });
 
+  test("renders per-template SVG thumbnails for imported diagram bundles and hides broken thumbnails on error", async () => {
+    mockImportTemplateBundle.mockResolvedValue({
+      admin: {
+        importTemplate: {
+          entry: {
+            id: "tpl-diag-2",
+            slug: "org-mermaid-previews",
+            title: "Org Mermaid Previews",
+          },
+          revision: {
+            id: "rev-diag-2",
+            version: "1.0.0",
+            state: "VALIDATED",
+            kind: "diagram",
+            coverUrl: null,
+            manifest: {
+              kind: "diagram",
+              diagram: {
+                format: "mermaid",
+                templates: [
+                  {
+                    id: "release-pipeline",
+                    diagramType: "flowchart",
+                    category: "processes",
+                    complexity: "starter",
+                    title: "Release Pipeline",
+                    description: "Build, review, and deploy stages.",
+                    sourcePath: "templates/release-pipeline.mmd",
+                    previewPath: "previews/release-pipeline.svg",
+                  },
+                ],
+              },
+            },
+          },
+          detectedFormat: "diagram_template_bundle",
+          normalized: false,
+          ignoredEntriesCount: 0,
+          warnings: [],
+        },
+      },
+    });
+
+    const { container } = renderWithFacade(<ImportTab />);
+    const input = container.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    const file = new File(["zip-bytes"], "org-mermaid-previews.zip", {
+      type: "application/zip",
+    });
+    fireEvent.change(input, { target: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: "Upload & Validate" }));
+
+    const thumb = (await screen.findByAltText(
+      "Release Pipeline",
+    )) as HTMLImageElement;
+    expect(thumb.getAttribute("src")).toBe(
+      "/api/templates/revisions/rev-diag-2/diagrams/release-pipeline/preview",
+    );
+
+    fireEvent.error(thumb);
+    expect(screen.queryByAltText("Release Pipeline")).toBeNull();
+  });
+
   test("rejects unsupported file extensions before uploading", () => {
     const { container } = renderWithFacade(<ImportTab />);
     const input = container.querySelector(

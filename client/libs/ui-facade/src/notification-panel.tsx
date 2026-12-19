@@ -14,6 +14,7 @@ import {
   Group,
   Center,
   Stack,
+  EmptyState as MantineEmptyState,
   ThemeIcon as MantineThemeIcon,
 } from "@mantine/core";
 import { type MyoxusTextProps, MyoxusText } from "./typography";
@@ -158,6 +159,7 @@ export function NotificationPanelScrollRoot({
 
 export function NotificationPanelViewport({
   className,
+  scrollFade = "y",
   style,
   ...props
 }: ComponentProps<typeof Scrollable.Viewport>) {
@@ -167,6 +169,7 @@ export function NotificationPanelViewport({
       className={className}
       fill
       padding={`var(--mantine-spacing-sm) 0`}
+      scrollFade={scrollFade}
       style={{ display: "flex", flexDirection: "column", ...style }}
       data-myoxus-ui-role="notification-panel-viewport"
     />
@@ -183,33 +186,34 @@ export function NotificationPanelEmpty({
   title: ReactNode;
 }) {
   return (
-    <Center
-      mih={"184px"}
-      px="xl"
-      py="xl"
-      data-myoxus-ui-role="notification-panel-empty"
-    >
-      <Stack align="center" gap="xs">
+    <Center mih={"184px"} px="xl" py="xl">
+      <MantineEmptyState
+        align="center"
+        color="myoxus"
+        size="sm"
+        variant="light"
+        withIndicatorBackground
+        data-myoxus-ui-role="notification-panel-empty"
+        styles={{
+          root: { gap: "var(--mantine-spacing-xs)" },
+          body: { gap: "var(--mantine-spacing-xs)" },
+        }}
+      >
         {icon ? (
-          <MantineThemeIcon
-            color="myoxus"
-            radius="xl"
-            size="lg"
-            variant="light"
-            data-myoxus-ui-role="notification-panel-empty-icon"
-          >
+          <MantineEmptyState.Indicator data-myoxus-ui-role="notification-panel-empty-icon">
             {icon}
-          </MantineThemeIcon>
+          </MantineEmptyState.Indicator>
         ) : null}
-        <MyoxusText
-          component="div"
-          textAlign="center"
-          tone="primary"
-          typographySlot="nav"
-          data-myoxus-ui-role="notification-panel-empty-title"
-        >
-          {title}
-        </MyoxusText>
+        <MantineEmptyState.Title data-myoxus-ui-role="notification-panel-empty-title">
+          <MyoxusText
+            component="span"
+            textAlign="center"
+            tone="primary"
+            typographySlot="nav"
+          >
+            {title}
+          </MyoxusText>
+        </MantineEmptyState.Title>
         {description ? (
           <MyoxusText
             component="div"
@@ -221,7 +225,7 @@ export function NotificationPanelEmpty({
             {description}
           </MyoxusText>
         ) : null}
-      </Stack>
+      </MantineEmptyState>
     </Center>
   );
 }
