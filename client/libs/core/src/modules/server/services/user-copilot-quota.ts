@@ -7,7 +7,7 @@ import { AccountChanged } from "../events/account-changed";
 export class UserCopilotQuotaService extends Service {
   copilotQuota = this.framework.createEntity(UserCopilotQuota);
 
-  private onAccountChanged() {
+  onAccountChanged() {
     this.copilotQuota.reset();
   }
 }

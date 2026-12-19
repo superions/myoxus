@@ -11,7 +11,7 @@
   "author": "Myoxus Contributors",
   "license": "AGPL-3.0-or-later AND MIT",
   "dependencies": {
-    "@floating-ui/dom": "^1.6.13",
+    "@floating-ui/dom": "^1.8.1",
     "@myoxus/icons": "workspace:*",
     "@myoxus/theme": "workspace:*",
     "@preact/signals-core": "^1.14.5",
@@ -20,7 +20,7 @@
     "@virgultum/canvas-runtime": "workspace:*",
     "@virgultum/content": "workspace:*",
     "@virgultum/core": "workspace:*",
-    "file-type": "22.3.0",
+    "file-type": "22.4.0",
     "lodash-es": "4.18.1",
     "rxjs": "^7.8.2",
     "yjs": "patch:yjs@npm%3A13.6.33#~/.yarn/patches/yjs-npm-13.6.33-uint53.patch",

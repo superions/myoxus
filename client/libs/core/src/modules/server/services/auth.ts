@@ -48,11 +48,11 @@ export class AuthService extends Service {
       });
   }
 
-  private onServerStarted() {
+  onServerStarted() {
     this.session.revalidate();
   }
 
-  private onApplicationFocused() {
+  onApplicationFocused() {
     this.session.revalidate();
   }
 

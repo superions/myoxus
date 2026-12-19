@@ -50,7 +50,6 @@ export class Workspace {
     for (const meta of list) {
       try {
         const pkg = new Package(meta.name as PackageName, meta);
-        // @ts-expect-error internal api
         pkg.workspace = this;
         packages.set(meta.location, pkg);
       } catch (e) {

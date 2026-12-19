@@ -21,7 +21,7 @@ export class UserQuotaService extends Service {
 
   quota = this.framework.createEntity(UserQuota);
 
-  private onAccountChanged() {
+  onAccountChanged() {
     this.quota.reset();
   }
 }

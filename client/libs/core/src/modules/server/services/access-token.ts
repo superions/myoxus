@@ -96,7 +96,7 @@ export class AccessTokenService extends Service {
     }),
   );
 
-  private onAccountChanged() {
+  onAccountChanged() {
     this.accessTokens$.value = null;
     this.mcpApiKeys$.value = null;
     this.error$.value = null;

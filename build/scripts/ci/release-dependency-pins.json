@@ -3,13 +3,13 @@
   "@sentry/electron": "8.5.0",
   "@sentry/react": "11.16.0",
   "dompurify": "3.5.1",
-  "file-type": "22.3.0",
+  "file-type": "22.4.0",
   "happy-dom": "21.0.4",
   "http-proxy-middleware": "3.0.7",
   "katex": "0.19.1",
   "mermaid": "12.4.0",
   "path-to-regexp": "8.4.2",
-  "react-router": "7.18.7",
+  "react-router": "7.18.8",
   "uuid": "13.0.2",
   "yaml": "2.9.1"
 }

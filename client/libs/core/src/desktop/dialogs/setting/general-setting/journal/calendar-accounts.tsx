@@ -367,7 +367,7 @@ const CalendarAccountsPanel = ({
     { query: calendarAccountsQuery },
     useMemo(
       () =>
-        buildQueryConfig(
+        buildQueryConfig<typeof calendarAccountsQuery>(
           t["com.myoxus.integration.calendar.account.load-error"](),
         ),
       [buildQueryConfig, t],
@@ -382,7 +382,7 @@ const CalendarAccountsPanel = ({
     { query: calendarProvidersQuery },
     useMemo(
       () =>
-        buildQueryConfig(
+        buildQueryConfig<typeof calendarProvidersQuery>(
           t["com.myoxus.integration.calendar.provider.load-error"](),
         ),
       [buildQueryConfig, t],

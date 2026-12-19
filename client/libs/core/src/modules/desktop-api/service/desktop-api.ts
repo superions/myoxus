@@ -80,7 +80,7 @@ export class DesktopApiService extends Service {
     await this.api.handler.ui.showTab(tabId);
   }
 
-  private setupStartListener() {
+  setupStartListener() {
     this.setupCommonUIEvents();
     this.setupAuthRequestEvent();
   }

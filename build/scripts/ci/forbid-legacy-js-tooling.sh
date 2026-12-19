@@ -464,7 +464,7 @@ PYEOF
 check_secondary "@sentry/browser" "10.40." "Sentry 10.40/10.47 mix"
 # Electron Packager and app-builder retain their independently supported
 # signer/downloader majors; retired Forge unification resolutions are forbidden.
-# typescript: root resolution forces 7.0.2 across the workspace.
+# typescript: root resolution forces 7.1.2 across the workspace.
 
 # ── Report ────────────────────────────────────────────────────────────────────
 if [[ "$JSON_OUT" == true ]]; then

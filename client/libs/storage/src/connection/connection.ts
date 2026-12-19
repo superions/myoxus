@@ -56,10 +56,6 @@ export abstract class AutoReconnectConnection<
     return this._inner;
   }
 
-  private set inner(inner: T | undefined) {
-    this._inner = inner;
-  }
-
   get status() {
     return this._status;
   }

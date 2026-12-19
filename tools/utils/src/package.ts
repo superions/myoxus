@@ -48,7 +48,8 @@ export class Package {
     return this._workspace;
   }
 
-  private set workspace(workspace: Workspace) {
+  /** @internal */
+  set workspace(workspace: Workspace) {
     this._workspace = workspace;
   }
 

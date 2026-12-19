@@ -99,7 +99,7 @@ export class GuardService extends Service {
     return this.guardStore.hasConfirmedDesktopPage(docId);
   }
 
-  private revalidateDesktopDocuments() {
+  revalidateDesktopDocuments() {
     for (const docId of this.observedDesktopDocs.keys()) {
       this.revalidateDocPermission(docId);
     }

@@ -6,9 +6,9 @@ if ($env:OS -ne "Windows_NT") {
   throw "Windows runner required"
 }
 
-$nodeVersion = "26.15.0"
+$nodeVersion = "26.15.1"
 $nodeArchiveSha256 =
-  "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53"
+  "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e"
 $corepackVersion = "0.36.0"
 $myoxusTools = Join-Path $env:LOCALAPPDATA "Myoxus"
 $nodeRoot = Join-Path $myoxusTools "Node"

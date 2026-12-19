@@ -7,7 +7,7 @@ import { AccountChanged } from "../events/account-changed";
 export class UserFeatureService extends Service {
   userFeature = this.framework.createEntity(UserFeature);
 
-  private onAccountChanged() {
+  onAccountChanged() {
     this.userFeature.revalidate();
   }
 }
