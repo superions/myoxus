@@ -6768,7 +6768,7 @@
   "com.myoxus.editor.diagram.template.load-error": "Diagrammvorlagen konnten nicht geladen werden.",
   "com.myoxus.editor.diagram.template.replace-confirm": "Aktuelles Diagramm durch die Vorlage „{{name}}“ ersetzen? Diese Änderung lässt sich rückgängig machen.",
   "com.myoxus.editor.diagram.template.replace-title": "Aktuelles Diagramm ersetzen?",
-  "com.myoxus.editor.diagram.template.search": "Diagrammvorlagen durchsuchen",
+  "com.myoxus.editor.diagram.template.search": "Diagrammvorlagen suchen",
   "com.myoxus.editor.diff.accept": "Änderung übernehmen",
   "com.myoxus.editor.diff.accept-all": "Alle übernehmen",
   "com.myoxus.editor.diff.current-document": "Aktuelles Dokument laden",

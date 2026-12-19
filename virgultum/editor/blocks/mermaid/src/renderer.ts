@@ -35,6 +35,34 @@ export type MermaidRendererOptions = {
 export const DEFAULT_MERMAID_FONT_FAMILY =
   "var(--myoxus-typography-body-family)";
 
+/** Resolves the live UI color scheme ("dark" vs "default") from the closest
+ * themed ancestor or document root so in-app SVG previews stay legible in Dark
+ * mode while standalone exports retain their explicit theme. */
+export function resolveMermaidPreviewTheme(
+  scope?: Element | null,
+): "default" | "dark" {
+  let themed: Element | null = null;
+  if (scope && typeof scope.closest === "function") {
+    try {
+      themed = scope.closest(
+        "[data-theme='light'], [data-theme='dark'], [data-mantine-color-scheme='light'], [data-mantine-color-scheme='dark']",
+      );
+    } catch {
+      themed = null;
+    }
+  }
+  const fromScope =
+    themed?.getAttribute("data-theme") ??
+    themed?.getAttribute("data-mantine-color-scheme");
+  if (fromScope === "dark") return "dark";
+  if (fromScope === "light") return "default";
+  const root = globalThis.document?.documentElement;
+  const fromRoot =
+    root?.getAttribute("data-theme") ??
+    root?.getAttribute("data-mantine-color-scheme");
+  return fromRoot === "dark" ? "dark" : "default";
+}
+
 /** Matches `@mermaid-js/diagram-gantt` `GANTT_METRICS.defaults` plus renderer flags. */
 const MERMAID_GANTT_DEFAULTS = {
   titleTopMargin: 25,

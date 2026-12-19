@@ -52,10 +52,13 @@ export type MermaidShellNoticeReactHostProps = {
 };
 
 export type MermaidEmbeddedTitleReactHostProps = {
+  readonly diagramType?: MermaidDiagramType;
   readonly onActionTargetChange: (target: HTMLElement | null) => void;
+  readonly onSourceEdit?: (intent: MermaidSourceEditIntent) => void;
   readonly onTitleChange: (value: string) => void;
   readonly placeholder: string;
   readonly readonly: boolean;
+  readonly source?: string;
   readonly title: string;
   readonly titlePresentation?: MermaidTitlePresentation;
 };

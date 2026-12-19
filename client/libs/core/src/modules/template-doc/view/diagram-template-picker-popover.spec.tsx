@@ -313,6 +313,40 @@ describe("DiagramTemplatePickerPopover", () => {
     );
   });
 
+  test("resets search query when closed and reopened", async () => {
+    const loadSource = vi.fn(async () => "flowchart TD\n  Start --> End");
+    renderWithProviders(
+      <DiagramTemplatePickerPopover
+        triggerVariant="button"
+        providedTemplates={[STARTER_BUNDLE]}
+        loadSource={loadSource}
+        onSelectTemplate={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByTestId("diagram-template-picker-trigger");
+    fireEvent.click(trigger);
+    const search = await screen.findByTestId("diagram-template-search");
+    fireEvent.change(search, { target: { value: "onboarding" } });
+    expect(screen.queryByTestId("diagram-template-card-seq-oauth")).toBeNull();
+
+    fireEvent.click(
+      await screen.findByTestId("diagram-template-card-fc-onboarding"),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("diagram-template-search")).toBeNull(),
+    );
+
+    fireEvent.click(trigger);
+    const reopenedSearch = (await screen.findByTestId(
+      "diagram-template-search",
+    )) as HTMLInputElement;
+    expect(reopenedSearch.value).toBe("");
+    expect(
+      await screen.findByTestId("diagram-template-card-seq-oauth"),
+    ).toBeTruthy();
+  });
+
   test("hides trigger when hideWhenEmpty is enabled and zero templates exist", () => {
     renderWithProviders(
       <DiagramTemplatePickerPopover

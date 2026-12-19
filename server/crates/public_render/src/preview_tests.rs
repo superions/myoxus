@@ -105,7 +105,7 @@ fn bpmn_public_and_bounded_preview_render_a_title_without_source_or_svg() {
       .html;
     assert!(html.contains(&format!(
       "BPMN: {}",
-      v_htmlescape::escape("Approve <script>alert(1)</script>")
+      v_htmlescape::escape_fmt("Approve <script>alert(1)</script>")
     )));
     for hidden in [
       "private-process-source",

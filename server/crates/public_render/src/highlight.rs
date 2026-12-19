@@ -95,5 +95,5 @@ fn theme_set() -> &'static ThemeSet {
 }
 
 fn escaped_plain_code(text: &str) -> String {
-  v_htmlescape::escape(text).to_string()
+  v_htmlescape::escape_fmt(text).to_string()
 }

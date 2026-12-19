@@ -112,6 +112,8 @@ impl StorageAdapter {
   ) -> PortResult<Self> {
     // OpenDAL requires explicit service registration with default features off.
     crate::tls::initialize_crypto_provider();
+    // OpenDAL 0.60 requires an explicit reqsign CryptoProvider when default features are off.
+    let _ = reqsign_crypto_rustcrypto::RustCryptoProvider::install_default();
     opendal::init_default_registry();
     // Each operator owns its trust. Never replace a process-global transport or
     // drop public roots when adding the immutable bootstrap bundle.

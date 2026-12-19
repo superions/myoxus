@@ -148,7 +148,7 @@ export function createI18nWrapper(getI18nFn: () => i18n) {
       key: I18nString,
       optionsOrDefault?: I18nOptions | string,
       options?: I18nOptions,
-    ) {
+    ): string {
       let defaultValue: string | undefined;
       let translateOptions: I18nOptions | undefined;
 
@@ -166,12 +166,10 @@ export function createI18nWrapper(getI18nFn: () => i18n) {
 
       const i18n = getI18nFn();
       if (i18n.exists(key)) {
-        return i18n.t(
-          key,
-          defaultValue
-            ? { ...translateOptions, defaultValue }
-            : translateOptions,
-        );
+        const mergedOptions = defaultValue
+          ? { ...translateOptions, defaultValue }
+          : translateOptions;
+        return String(mergedOptions ? i18n.t(key, mergedOptions) : i18n.t(key));
       } else {
         // unknown translate key 'xxx.xxx' returns its fallback or itself
         return defaultValue ?? key;

@@ -17,6 +17,7 @@ import {
   Select,
   Stack,
   TagsInput,
+  useResolvedDomTheme,
 } from "@myoxus/ui-facade";
 import {
   mermaidMessages as messages,
@@ -93,10 +94,14 @@ export function TimelineAppearancePopover({
   const source = preview?.changed
     ? preview.source
     : props.model.sourceDocument.source;
+  const mermaidTheme = useResolvedDomTheme() === "dark" ? "dark" : "default";
   useEffect(() => {
     let active = true;
     setRender(undefined);
-    renderMermaidSvg(source, { idPrefix: "myoxus-timeline-appearance" })
+    renderMermaidSvg(source, {
+      idPrefix: "myoxus-timeline-appearance",
+      theme: mermaidTheme,
+    })
       .then((result) => {
         if (active) setRender({ source, svg: result.svg });
       })
@@ -106,7 +111,7 @@ export function TimelineAppearancePopover({
     return () => {
       active = false;
     };
-  }, [source]);
+  }, [mermaidTheme, source]);
   const value = (field: TimelineConfigField): TimelineConfigValue =>
     (model.config.effective[field] as TimelineConfigValue) ??
     (defaults[field] as TimelineConfigValue) ??

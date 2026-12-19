@@ -25,6 +25,7 @@ myoxus-public-render                     = { path = "../public_render" }
 opendal.workspace                        = true
 opendal-http-transport-reqwest.workspace = true
 redis.workspace                          = true
+reqsign-crypto-rustcrypto.workspace      = true
 rustls.workspace                         = true
 serde.workspace                          = true
 serde_json.workspace                     = true

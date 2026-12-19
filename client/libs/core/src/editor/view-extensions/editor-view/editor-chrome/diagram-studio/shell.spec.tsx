@@ -176,6 +176,30 @@ describe("DiagramStudioShell managed template picker", () => {
     expect(screen.queryByRole("dialog", { name: /replace/i })).toBeNull();
   });
 
+  test("applies managed template directly on titled blank source with frontmatter", async () => {
+    const onLoadTemplate = vi.fn();
+    renderWithTemplateService(
+      <DiagramStudioShell
+        {...makeShellProps({
+          source: "---\ntitle: Flowchart\n---\nflowchart TD\n",
+          onLoadTemplate,
+        })}
+      />,
+    );
+
+    fireEvent.click(await screen.findByTestId("flowchart-ribbon-templates"));
+    fireEvent.click(
+      await screen.findByTestId("diagram-template-card-fc-approval"),
+    );
+
+    await waitFor(() => {
+      expect(onLoadTemplate).toHaveBeenCalledWith(
+        "flowchart TD\n  Start([Submit]) --> Done([Publish])",
+      );
+    });
+    expect(screen.queryByTestId("confirm-modal-confirm")).toBeNull();
+  });
+
   test("prompts confirmation before replacing non-blank diagram source", async () => {
     const onLoadTemplate = vi.fn();
     renderWithTemplateService(

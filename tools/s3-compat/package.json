@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "aws4": "^1.13.2",
-    "s3mini": "^0.9.5"
+    "s3mini": "^1.0.3"
   },
   "devDependencies": {
     "@types/aws4": "^1.11.6",

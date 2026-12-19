@@ -37,9 +37,8 @@ import {
 } from "@myoxus/ui-facade";
 import {
   createMermaidSourceEditIntent,
-  getMermaidInitialSource,
+  isBlankMermaidSource,
   isMermaidPageZoom,
-  isMermaidProductDiagramType,
   MERMAID_PAGE_FIXED_ZOOMS,
   resolveMermaidPageZoomStep,
   type MermaidBlockShellReactHostProps,
@@ -73,43 +72,78 @@ export function MermaidEmbeddedTitle({
 }: {
   readonly props: MermaidEmbeddedTitleReactHostProps;
 }) {
+  const readingSnapshot = useContext(ReadingSnapshotContext) && props.readonly;
   const titleVisible = props.titlePresentation?.visible !== false;
+  const showTemplates =
+    !props.readonly &&
+    !readingSnapshot &&
+    Boolean(props.onSourceEdit) &&
+    Boolean(props.diagramType) &&
+    props.diagramType !== "unknown";
+  const resolvedHasExistingContent = useMemo(
+    () =>
+      props.diagramType
+        ? hasExistingMermaidSource(props.source ?? "", props.diagramType)
+        : false,
+    [props.diagramType, props.source],
+  );
   return (
     <Group
       data-myoxus-ui-role="mermaid-embedded-title"
       gap="xs"
-      p={titleVisible ? "xs" : undefined}
+      justify={titleVisible ? "space-between" : "flex-end"}
+      px={titleVisible || showTemplates ? "xs" : undefined}
+      py={titleVisible ? "xs" : undefined}
+      pt={!titleVisible && showTemplates ? "xs" : undefined}
       wrap="nowrap"
     >
       {titleVisible ? (
-        <ThemeIcon>
-          <DiagramIcon />
-        </ThemeIcon>
+        <Group gap="xs" miw={0} wrap="nowrap">
+          <ThemeIcon>
+            <DiagramIcon />
+          </ThemeIcon>
+          <MyoxusText
+            component="div"
+            style={{
+              fontSize: props.titlePresentation?.fontSize,
+              paddingBlock: props.titlePresentation?.padding,
+            }}
+            typographySlot="label-strong"
+          >
+            <Tooltip content={props.title || props.placeholder}>
+              <Box miw={0}>
+                <InlineEdit
+                  displayLineClamp={1}
+                  editable={!props.readonly}
+                  inputAttrs={{ "aria-label": props.placeholder }}
+                  onChange={props.onTitleChange}
+                  placeholder={props.placeholder}
+                  value={props.title}
+                />
+              </Box>
+            </Tooltip>
+          </MyoxusText>
+        </Group>
       ) : null}
-      {titleVisible ? (
-        <MyoxusText
-          component="div"
-          style={{
-            fontSize: props.titlePresentation?.fontSize,
-            paddingBlock: props.titlePresentation?.padding,
-          }}
-          typographySlot="label-strong"
-        >
-          <Tooltip content={props.title || props.placeholder}>
-            <Box miw={0}>
-              <InlineEdit
-                displayLineClamp={1}
-                editable={!props.readonly}
-                inputAttrs={{ "aria-label": props.placeholder }}
-                onChange={props.onTitleChange}
-                placeholder={props.placeholder}
-                value={props.title}
-              />
-            </Box>
-          </Tooltip>
-        </MyoxusText>
-      ) : null}
-      <Group ref={props.onActionTargetChange} />
+      <Group gap="xs" wrap="nowrap">
+        <Group ref={props.onActionTargetChange} />
+        {showTemplates && props.diagramType && props.onSourceEdit ? (
+          <DiagramTemplatePickerPopover
+            format="mermaid"
+            diagramType={props.diagramType}
+            triggerVariant="icon"
+            triggerSize="small"
+            position="bottom-end"
+            preserveFocus
+            hideWhenEmpty
+            hasExistingContent={resolvedHasExistingContent}
+            testId="mermaid-shell-templates"
+            onSelectTemplate={({ source }) => {
+              props.onSourceEdit?.(createMermaidSourceEditIntent(source));
+            }}
+          />
+        ) : null}
+      </Group>
     </Group>
   );
 }
@@ -532,13 +566,7 @@ function hasExistingMermaidSource(
   source: string,
   diagramType: MermaidDiagramType,
 ): boolean {
-  const normalized = source.replaceAll("\r\n", "\n").trim();
-  if (!normalized) return false;
-  if (!isMermaidProductDiagramType(diagramType)) return true;
-  const initialSource = getMermaidInitialSource(diagramType)
-    .replaceAll("\r\n", "\n")
-    .trim();
-  return normalized !== initialSource;
+  return !isBlankMermaidSource(source, diagramType);
 }
 
 function MermaidEditorShellHeader({

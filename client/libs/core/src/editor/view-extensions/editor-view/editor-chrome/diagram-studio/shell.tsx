@@ -31,7 +31,7 @@ import {
   ToolbarScrollGroup,
 } from "@myoxus/ui-facade";
 import {
-  getMermaidInitialSource,
+  isBlankMermaidSource,
   type MermaidProductDiagramType,
 } from "@virgultum/block-mermaid";
 import {
@@ -188,13 +188,9 @@ export function DiagramStudioShell({
   const [sourceError, setSourceError] = useState<string | null>(null);
   const resolvedHasExistingContent = useMemo(() => {
     if (hasExistingContent !== undefined) return hasExistingContent;
-    const normalized = source.replaceAll("\r\n", "\n").trim();
-    if (!normalized) return false;
-    const initialSource = getMermaidInitialSource(diagramType)
-      .replaceAll("\r\n", "\n")
-      .trim();
-    return normalized !== initialSource;
-  }, [diagramType, hasExistingContent, source]);
+    if (showBlankHint) return false;
+    return !isBlankMermaidSource(source, diagramType);
+  }, [diagramType, hasExistingContent, showBlankHint, source]);
 
   return (
     <ToolbarRibbon aria-label={ariaLabel} data-testid={toolbarTestId}>

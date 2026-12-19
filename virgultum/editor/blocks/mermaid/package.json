@@ -21,7 +21,7 @@
     "@virgultum/core": "workspace:*",
     "dayjs": "^1.11.23",
     "dompurify": "3.5.1",
-    "marked": "^16.3.0",
+    "marked": "^18.4.2",
     "mermaid": "13.0.0",
     "react": "19.3.1",
     "ts-dedent": "^2.2.0",

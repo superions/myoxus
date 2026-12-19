@@ -335,7 +335,13 @@ export function DiagramTemplatePickerPopover({
   }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setQuery("");
+      setComplexity("all");
+      setCategory("all");
+      setApplyError(null);
+      return;
+    }
     setApplyError(null);
     const frameId = requestAnimationFrame(() => {
       searchInputRef.current?.focus();
@@ -567,8 +573,8 @@ export function DiagramTemplatePickerPopover({
             </MediaPreviewFrame>
             <Stack gap="2xs" w="100%">
               <MyoxusText
-                typographySlot="card-title"
-                lineClamp={1}
+                typographySlot="label-strong"
+                lineClamp={2}
                 title={entry.title}
               >
                 {entry.title}

@@ -5938,9 +5938,9 @@ fn media_diagnostic(block_id: &str, code: &str, message: &str) -> RenderDiagnost
 }
 
 fn esc(value: &str) -> String {
-  v_htmlescape::escape(value).to_string()
+  v_htmlescape::escape_fmt(value).to_string()
 }
 
 fn esc_attr(value: &str) -> String {
-  v_htmlescape::escape(value).to_string()
+  v_htmlescape::escape_fmt(value).to_string()
 }

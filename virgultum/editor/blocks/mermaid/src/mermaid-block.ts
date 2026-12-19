@@ -297,13 +297,17 @@ export class MermaidBlockComponent extends MermaidHostFamilyRender {
   }
 
   private _renderEmbeddedEdgeless({
+    diagramType,
     hostResolution,
     reactHost,
+    source,
     sourceLifecycle,
     title,
   }: {
+    diagramType: MermaidDiagramType;
     hostResolution: ReturnType<typeof resolveMermaidHostResolution>;
     reactHost: MermaidFamilyReactHost;
+    source: string;
     sourceLifecycle: ReturnType<typeof resolveMermaidSourceLifecycle>;
     title: string;
   }) {
@@ -382,11 +386,14 @@ export class MermaidBlockComponent extends MermaidHostFamilyRender {
         "div",
         null,
         reactHost.renderEmbeddedTitle({
+          diagramType,
           onActionTargetChange: this._handleFamilyHeaderActionTargetChange,
+          onSourceEdit: this._handleSourceEdit,
           onTitleChange: this._handleTitleChange,
           placeholder: mermaidMessages.titlePlaceholder(),
           readonly:
             this.store.readonly || !sourceLifecycle.canReconcileProjection,
+          source,
           title,
           // A sole Mermaid child uses the standard Note header's Source-title
           // control. A mixed page Note instead owns a document title, so this
@@ -547,8 +554,10 @@ export class MermaidBlockComponent extends MermaidHostFamilyRender {
     }
     if (isInEdgelessMode) {
       return this._renderEmbeddedEdgeless({
+        diagramType: currentFamilyResolution.diagramType,
         hostResolution,
         reactHost,
+        source,
         sourceLifecycle,
         title,
       });

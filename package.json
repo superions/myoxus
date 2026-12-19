@@ -115,7 +115,7 @@
     "@myoxus-tools/cli": "workspace:*",
     "@myoxus/infra": "workspace:*",
     "@playwright/test": "=1.65.0",
-    "@rollup/plugin-swc": "0.4.1",
+    "@rollup/plugin-swc": "0.5.1",
     "@swc/core": "1.16.31",
     "@tabler/icons-react": "3.45.0",
     "@taplo/cli": "^0.7.0",

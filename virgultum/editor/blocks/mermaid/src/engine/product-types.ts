@@ -373,3 +373,71 @@ export function isMermaidProductDiagramType(
     diagramType as MermaidProductDiagramType,
   );
 }
+
+function normalizeBlankMermaidLines(source: string): string[] {
+  const withoutFrontmatter = source
+    .replaceAll("\r\n", "\n")
+    .trimStart()
+    .replace(/^---\n[\s\S]*?\n---(?:\n|$)/, "");
+  return withoutFrontmatter
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line.length > 0 &&
+        !line.startsWith("%%") &&
+        !/^title(?:\s+.*|:.*)?$/i.test(line) &&
+        !/^accTitle\s*:.*$/i.test(line) &&
+        !/^accDescr\s*:.*$/i.test(line),
+    );
+}
+
+/**
+ * Returns `true` when `source` contains only an empty canvas or a header/title
+ * skeleton for `diagramType` (including injected YAML frontmatter or native
+ * `title` lines), so applying a template does not prompt to overwrite work.
+ */
+export function isBlankMermaidSource(
+  source: string,
+  diagramType: MermaidDiagramType,
+): boolean {
+  const lines = normalizeBlankMermaidLines(source);
+  if (lines.length === 0) return true;
+  if (!isMermaidProductDiagramType(diagramType)) return false;
+  const canonicalLines = normalizeBlankMermaidLines(
+    getMermaidInitialSource(diagramType),
+  );
+  if (
+    lines.length === canonicalLines.length &&
+    lines.every((line, index) => line === canonicalLines[index])
+  ) {
+    return true;
+  }
+  // Treat direction/column-only header skeletons as blank even if the author
+  // toggled orientation or column count before inserting any diagram content.
+  if (
+    (diagramType === "flowchart" || diagramType === "flowchart-elk") &&
+    lines.length === 1 &&
+    /^(?:flowchart|flowchart-elk|graph)\s+(?:TD|TB|LR|RL|BT)$/i.test(lines[0]!)
+  ) {
+    return true;
+  }
+  if (
+    (diagramType === "classDiagram" || diagramType === "classDiagram-v2") &&
+    (lines.length === 1 ||
+      (lines.length === 2 &&
+        /^direction\s+(?:TB|TD|LR|RL|BT)$/i.test(lines[1]!))) &&
+    lines[0] === diagramType
+  ) {
+    return true;
+  }
+  if (
+    diagramType === "block" &&
+    (lines.length === 1 ||
+      (lines.length === 2 && /^columns\s+\d+$/i.test(lines[1]!))) &&
+    lines[0] === "block-beta"
+  ) {
+    return true;
+  }
+  return false;
+}

@@ -18,7 +18,7 @@
     "@myoxus/env": "workspace:*",
     "@myoxus/error": "workspace:*",
     "@preact/signals-core": "^1.14.5",
-    "fractional-indexing": "^3.2.0",
+    "fractional-indexing": "^4.0.0",
     "lodash-es": "4.18.1",
     "nanoid": "6.0.2",
     "react": "19.3.1",

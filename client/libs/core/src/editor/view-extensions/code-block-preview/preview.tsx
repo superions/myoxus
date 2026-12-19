@@ -14,6 +14,7 @@ import {
   IconButtonGroup,
   MyoxusText,
   Paper,
+  useResolvedDomTheme,
 } from "@myoxus/ui-facade";
 import {
   MermaidRenderSourceError,
@@ -127,6 +128,12 @@ function VectorCodePreview({
   const alive = useRef(false);
   const isMermaid = language === "mermaid";
   const label = isMermaid ? "Mermaid" : "Typst";
+  const resolvedTheme = useResolvedDomTheme();
+  const mermaidTheme = isMermaid
+    ? resolvedTheme === "dark"
+      ? "dark"
+      : "default"
+    : undefined;
 
   useEffect(() => {
     const code = isMermaid ? source : source.trim();
@@ -140,6 +147,7 @@ function VectorCodePreview({
         if (isMermaid) {
           ({ svg } = await renderMermaidSvg(code, {
             idPrefix: "mermaid-code-preview",
+            theme: mermaidTheme,
           }));
         } else {
           const { ensureTypstReady, getTypst } = await import("./typst");
@@ -172,7 +180,7 @@ function VectorCodePreview({
       clearTimeout(timer);
       clearTimeout(copyTimeout.current);
     };
-  }, [isMermaid, source]);
+  }, [isMermaid, mermaidTheme, source]);
 
   async function copyDetail(detail: string) {
     let next: "copied" | "failed";

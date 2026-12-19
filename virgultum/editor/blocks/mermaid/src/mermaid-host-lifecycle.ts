@@ -128,7 +128,12 @@ export abstract class MermaidHostLifecycle extends MermaidHostState {
       this._handleThemeProjectionMutations(records);
     });
     this._themeProjectionObserver.observe(document.documentElement, {
-      attributeFilter: ["class", "data-theme", "style"],
+      attributeFilter: [
+        "class",
+        "data-theme",
+        "data-mantine-color-scheme",
+        "style",
+      ],
       attributes: true,
     });
     if (document.head) {

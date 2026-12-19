@@ -40,7 +40,7 @@ import {
   resolveMermaidShellModeTransition,
 } from "./mermaid-view-mode-state.js";
 
-import { renderMermaidSvg } from "./renderer.js";
+import { renderMermaidSvg, resolveMermaidPreviewTheme } from "./renderer.js";
 import {
   coerceMermaidBlockText,
   getMermaidBlockSource,
@@ -388,6 +388,7 @@ export abstract class MermaidHostSource extends MermaidHostLifecycle {
           : source;
       const result = await renderMermaidSvg(renderSource, {
         idPrefix: `myoxus-mermaid-${this.blockId}`,
+        theme: resolveMermaidPreviewTheme(this),
       });
       if (generation !== this._renderGeneration) return;
       this._svg = result.svg;

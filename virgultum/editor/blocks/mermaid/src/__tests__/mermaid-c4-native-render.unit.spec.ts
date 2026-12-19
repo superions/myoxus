@@ -2,7 +2,7 @@
 
 import mermaid from "mermaid";
 import { expect, test, vi } from "vitest";
-import { renderMermaidSvg } from "../renderer.js";
+import { renderMermaidSvg, resolveMermaidPreviewTheme } from "../renderer.js";
 
 const source = `C4Container
 title Diagram title
@@ -71,4 +71,44 @@ test("loads the optional hand-drawn extension on demand without altering classic
   expect(classicAfter.svg.replace(/c2-[^"'\s)]+/g, "RENDER_ID")).toBe(
     classicBefore.svg.replace(/c1-[^"'\s)]+/g, "RENDER_ID"),
   );
+});
+
+test("resolves active dark preview theme while letting authored frontmatter themes override it", async () => {
+  const root = document.documentElement;
+  const previousTheme = root.getAttribute("data-theme");
+  const previousScheme = root.getAttribute("data-mantine-color-scheme");
+  try {
+    root.removeAttribute("data-theme");
+    root.removeAttribute("data-mantine-color-scheme");
+    expect(resolveMermaidPreviewTheme()).toBe("default");
+
+    root.setAttribute("data-theme", "dark");
+    expect(resolveMermaidPreviewTheme()).toBe("dark");
+
+    const lightScope = document.createElement("div");
+    lightScope.setAttribute("data-theme", "light");
+    const child = document.createElement("div");
+    lightScope.append(child);
+    expect(resolveMermaidPreviewTheme(child)).toBe("default");
+
+    root.removeAttribute("data-theme");
+    root.setAttribute("data-mantine-color-scheme", "dark");
+    expect(resolveMermaidPreviewTheme()).toBe("dark");
+
+    const gantt =
+      "gantt\ndateFormat YYYY-MM-DD\nsection M13\nTask :a1, 2026-12-16, 2d\n";
+    const darkGantt = await renderMermaidSvg(gantt, { theme: "dark" });
+    const authoredForest = await renderMermaidSvg(
+      `---\nconfig:\n  theme: forest\n---\n${gantt}`,
+      { theme: "dark" },
+    );
+    expect(darkGantt.svg).toContain("#e8e9f7");
+    expect(authoredForest.svg).toContain("#cde498");
+  } finally {
+    if (previousTheme === null) root.removeAttribute("data-theme");
+    else root.setAttribute("data-theme", previousTheme);
+    if (previousScheme === null)
+      root.removeAttribute("data-mantine-color-scheme");
+    else root.setAttribute("data-mantine-color-scheme", previousScheme);
+  }
 });

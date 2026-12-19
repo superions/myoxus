@@ -49,7 +49,7 @@ craft-wordmodel  = { workspace = true, optional = true }
 zip              = { workspace = true, optional = true }
 
 # HTML
-html2text   = { version = "0.16", optional = true }
+html2text   = { version = "0.17", optional = true }
 readability = { version = "0.3", default-features = false, optional = true }
 scraper     = { workspace = true, optional = true }
 url         = { version = "2.5", optional = true }
@@ -65,11 +65,11 @@ tree-sitter-rust       = { version = "0.24", optional = true }
 tree-sitter-typescript = { version = "0.23", optional = true }
 
 # Splitting + Tokens
-text-splitter = { version = "0.28", optional = true, features = [
+text-splitter = { version = "0.33", optional = true, features = [
   "markdown",
   "tiktoken-rs",
 ] }
-tiktoken-rs = { version = "0.7", optional = true }
+tiktoken-rs = { version = "0.12", optional = true }
 
 [dev-dependencies]
 lopdf = "0.42.0"

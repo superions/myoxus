@@ -987,14 +987,14 @@ fn normalized_html_lang(locale: &str) -> &str {
 }
 
 fn esc(value: &str) -> String {
-  v_htmlescape::escape(value).to_string()
+  v_htmlescape::escape_fmt(value).to_string()
 }
 
 fn esc_attr(value: &str) -> String {
   // v_htmlescape intentionally escapes `/`. That is safe but makes generated
   // route URLs difficult to inspect, so path separators are restored after the
   // security-relevant characters have been escaped.
-  v_htmlescape::escape(value).to_string().replace("&#x2f;", "/")
+  v_htmlescape::escape_fmt(value).to_string().replace("&#x2f;", "/")
 }
 
 fn render_footnote_definition(

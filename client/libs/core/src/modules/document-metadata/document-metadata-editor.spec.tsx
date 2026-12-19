@@ -560,7 +560,7 @@ function renderEditor(
     />
   );
   render(
-    <MyoxusUIProvider>
+    <MyoxusUIProvider env="test">
       <FrameworkRoot framework={framework.provider()}>
         {insideModal ? (
           <Modal open title="Metadata">
@@ -918,9 +918,13 @@ describe("DocumentMetadataEditor", () => {
     expect(
       within(popover).getByRole("button", { name: "Delete", hidden: true }),
     ).toHaveProperty("disabled", true);
-    expect(header.textContent).not.toContain("audience next");
+    const audienceTrigger = () =>
+      within(header).getByRole("button", { name: /^Audience:/ });
+    expect(audienceTrigger().textContent).not.toContain("audience next");
     acknowledge!();
-    await waitFor(() => expect(header.textContent).toContain("audience next"));
+    await waitFor(() =>
+      expect(audienceTrigger().textContent).toContain("audience next"),
+    );
     fireEvent.click(
       within(popover).getAllByRole("button", {
         name: "Delete",
@@ -928,7 +932,7 @@ describe("DocumentMetadataEditor", () => {
       })[0],
     );
     await waitFor(() =>
-      expect(header.textContent).not.toContain("audience current"),
+      expect(audienceTrigger().textContent).not.toContain("audience current"),
     );
     const writes = gql.mock.calls.filter(
       ([request]) => request.query.op === "setDocumentMetadata",

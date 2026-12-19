@@ -14,7 +14,7 @@
     "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
-    "@inquirer/select": "^5.3.2",
+    "@inquirer/select": "^7.0.1",
     "@myoxus-tools/utils": "workspace:*",
     "@myoxus/s3-compat": "workspace:*",
     "@rspack/core": "^2.3.7",

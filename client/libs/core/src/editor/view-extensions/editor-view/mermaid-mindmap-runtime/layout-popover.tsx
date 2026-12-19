@@ -18,6 +18,7 @@ import {
   MyoxusSelect,
   RadioGroup,
   Stack,
+  useResolvedDomTheme,
 } from "@myoxus/ui-facade";
 import {
   editMindmapNativeConfig,
@@ -116,6 +117,7 @@ export function MindmapLayoutForm({
   const candidate = editMindmapNativeConfig(props.model, nativeConfig);
   const nativeSource =
     candidate.status === "rejected" ? null : candidate.source;
+  const mermaidTheme = useResolvedDomTheme() === "dark" ? "dark" : "default";
   useEffect(() => {
     if (!nativeOpen || nativeSource === null) return;
     let active = true;
@@ -123,6 +125,7 @@ export function MindmapLayoutForm({
     setNativeError(null);
     renderMermaidSvg(nativeSource, {
       idPrefix: "myoxus-mindmap-native-options",
+      theme: mermaidTheme,
     })
       .then((result) => {
         if (active) setNativeSvg(result.svg);
@@ -136,7 +139,7 @@ export function MindmapLayoutForm({
     return () => {
       active = false;
     };
-  }, [nativeOpen, nativeSource]);
+  }, [mermaidTheme, nativeOpen, nativeSource]);
   const [diagnostic, setDiagnostic] = useState<string | null>(null);
   const basis = useMindmapDraftBasis(props, onClose);
   const preview = useRef<(() => void) | null>(null);

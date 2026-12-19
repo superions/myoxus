@@ -30,12 +30,12 @@ resolver = "3"
   libc = "0.2"
   libpulse = { package = "libpulse-binding", version = "2.30.1" }
   libpulse_simple = { package = "libpulse-simple-binding", version = "2.29.0" }
-  lru = "0.18.4"
+  lru = "0.19.2"
   memory-indexer = "0.3.0"
   mimalloc = "0.1"
   myoxus-crypto = { path = "./client/libs/crypto" }
   myoxus-doc-indexer = { path = "./client/libs/doc-indexer" }
-  napi = { version = "=3.16.3", features = [
+  napi = { version = "=3.17.0", features = [
     "async",
     "chrono_date",
     "error_anyhow",
@@ -46,7 +46,7 @@ resolver = "3"
   # Checked-in .d.ts contracts are authoritative; disable `type-def` so
   # `@napi-rs/cli` does not invoke the removed TypeScript 5/6 JS compiler API
   # under TypeScript 7 while keeping `strict` macro checks active.
-  napi-derive = { version = "=3.7.2", default-features = false, features = [
+  napi-derive = { version = "=3.8.0", default-features = false, features = [
     "strict",
   ] }
   objc2 = "0.6"

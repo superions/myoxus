@@ -16,6 +16,7 @@ import {
   Select,
   Scrollable,
   Stack,
+  useResolvedDomTheme,
 } from "@myoxus/ui-facade";
 import {
   GANTT_CONFIG_NUMBER_FIELDS,
@@ -109,10 +110,14 @@ export function GanttAppearancePopover({
   const previewSource = preview?.changed
     ? preview.source
     : props.model.sourceDocument.source;
+  const mermaidTheme = useResolvedDomTheme() === "dark" ? "dark" : "default";
   useEffect(() => {
     let active = true;
     setRenderError(false);
-    renderMermaidSvg(previewSource, { idPrefix: "myoxus-gantt-appearance" })
+    renderMermaidSvg(previewSource, {
+      idPrefix: "myoxus-gantt-appearance",
+      theme: mermaidTheme,
+    })
       .then((result) => {
         if (active) {
           setSvg(result.svg);
@@ -130,7 +135,7 @@ export function GanttAppearancePopover({
     return () => {
       active = false;
     };
-  }, [previewSource]);
+  }, [mermaidTheme, previewSource]);
   const updateStyle = (
     index: number,
     field: "property" | "value",

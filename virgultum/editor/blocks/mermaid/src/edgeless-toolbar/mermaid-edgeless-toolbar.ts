@@ -165,6 +165,7 @@ export function buildMermaidEdgelessToolbarMenuItems(
   const managedPackEntries = packProvider?.getTemplates() ?? [];
   const locale = i18n?.locale$.value;
   const managedPackActions = managedPackEntries.map((entry) => ({
+    category: entry.category,
     action: {
       id: `myoxus-diagram-template-pack-${entry.id}`,
       label: entry.label,
@@ -223,7 +224,29 @@ export function buildMermaidEdgelessToolbarMenuItems(
             disabled: edgeless.store.readonly,
             control: {
               type: "menu" as const,
-              items: managedPackActions.map(({ action }) => action),
+              items:
+                managedPackActions.length <= 12
+                  ? managedPackActions.map(({ action }) => action)
+                  : MERMAID_PRODUCT_CATEGORY_IDS.map(
+                      (category): SelectionAction | null => {
+                        const categoryItems = managedPackActions
+                          .filter((entry) => entry.category === category)
+                          .map(({ action }) => action);
+                        if (categoryItems.length === 0) return null;
+                        return {
+                          id: `mermaid-template-pack-category-${category}`,
+                          label: resolveEditorMessage(
+                            categoryMessages[category],
+                            i18n,
+                          ),
+                          disabled: edgeless.store.readonly,
+                          control: {
+                            type: "menu" as const,
+                            items: categoryItems,
+                          },
+                        };
+                      },
+                    ).filter((item): item is SelectionAction => item !== null),
             },
           } satisfies SelectionAction,
         ]

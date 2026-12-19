@@ -9,14 +9,6 @@ import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { I18n } from "@myoxus/i18n";
 import type { FrameworkProvider } from "@myoxus/infra";
 import { notify } from "@myoxus/ui-facade";
-import {
-  insertBpmnEdgelessNote,
-  requestBpmnEditor,
-} from "@virgultum/block-bpmn";
-import {
-  insertMermaidEdgelessDiagramCommand,
-  prepareMermaidFamilySource,
-} from "@virgultum/block-mermaid";
 import { type Container, createIdentifier } from "@virgultum/editor/global/di";
 import { Bound } from "@virgultum/editor/global/gfx";
 import {
@@ -86,6 +78,9 @@ async function insertManagedDiagramTemplate({
 
     if (entry.format === "bpmn") {
       if (gfx.viewport.locked) return;
+      const { insertBpmnEdgelessNote, requestBpmnEditor } =
+        await import("@virgultum/block-bpmn");
+      if (block.store.readonly || gfx.viewport.locked) return;
       const remapped = remapBpmnTemplateIds(source);
       const [x, y] = gfx.viewport.toViewCoord(
         gfx.viewport.centerX,
@@ -105,6 +100,8 @@ async function insertManagedDiagramTemplate({
       return;
     }
 
+    const { insertMermaidEdgelessDiagramCommand, prepareMermaidFamilySource } =
+      await import("@virgultum/block-mermaid");
     await prepareMermaidFamilySource(source);
     if (block.store.readonly) return;
     const result = block.std.command.exec(insertMermaidEdgelessDiagramCommand, {

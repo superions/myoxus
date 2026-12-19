@@ -812,6 +812,46 @@ it("reads managed Edgeless Diagram templates from DiagramTemplatePackProviderIde
     "approval",
   );
   expect(byLabel.map((item) => item.label)).toEqual(["Approval Workflow"]);
+
+  // Large template packs (>12 entries) group by category so submenus never overflow the viewport.
+  const largeProvider = {
+    getTemplates: () =>
+      Array.from({ length: 14 }, (_, idx) => ({
+        id: `tpl-${idx}`,
+        label: `Template ${idx}`,
+        category: (idx % 2 === 0 ? "processes" : "software") as
+          "processes" | "software",
+        run: runFlowchart,
+      })),
+  };
+  const largeBlock = {
+    store: { readonly: false },
+    std: {
+      get: (token: unknown) =>
+        token === GfxControllerIdentifier ? gfx : undefined,
+      getOptional: (token: unknown) =>
+        token === DiagramTemplatePackProviderIdentifier
+          ? largeProvider
+          : undefined,
+      provider: {
+        getAll: () => new Map(),
+        getOptional: (token: unknown) =>
+          token === DiagramTemplatePackProviderIdentifier
+            ? largeProvider
+            : undefined,
+      },
+    },
+  };
+  const groupedPack = buildMermaidEdgelessToolbarMenuItems(
+    largeBlock as never,
+  ).find((item) => item.id === "mermaid-template-pack");
+  expect(groupedPack?.control?.type).toBe("menu");
+  if (groupedPack?.control?.type === "menu") {
+    expect(groupedPack.control.items.map((item) => item.id)).toEqual([
+      "mermaid-template-pack-category-processes",
+      "mermaid-template-pack-category-software",
+    ]);
+  }
 });
 
 it("skips hidden slides on stepping, supports all-hidden fallback, and toggles Presenter Notes overlay in EditorPresentationToolbar", async () => {

@@ -7,9 +7,12 @@ version.workspace = true
 
 [dependencies]
 hex.workspace = true
-merman = { version = "0.11", default-features = false, features = [
+merman = { version = "0.13", default-features = false, features = [
   "all-diagrams",
-  "complete-svg-elk",
+  "svg",
+  "parity-svg",
+  "layout-mermaid-legacy",
+  "rough-svg",
 ] }
 serde_json.workspace = true
 sha2.workspace = true
