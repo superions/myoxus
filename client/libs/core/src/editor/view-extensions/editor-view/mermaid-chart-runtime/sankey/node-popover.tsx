@@ -87,6 +87,26 @@ export function SankeyNodePopover({
   const commands = commandsFor(label, color, mergeConfirmed);
   const preview = props.onPreviewCommand(commands);
   const requiresMerge = preview.diagnosis === "confirmation-required";
+  const labelError =
+    /[^\x20-\x7e\r\n]/.test(label) ||
+    (preview.diagnosis === "field-syntax" && Boolean(label.trim()))
+      ? `${messages.pieInvalid()} (ASCII)`
+      : undefined;
+  const diagnosisNotice =
+    colorConflict ||
+    labelError ||
+    preview.changed ||
+    requiresMerge ||
+    !preview.diagnosis ||
+    preview.diagnosis === "no-change"
+      ? undefined
+      : preview.diagnosis === "cycle"
+        ? messages.ganttDiagnosticCycle()
+        : preview.diagnosis === "self-link"
+          ? `${messages.pieInvalid()} (${messages.chartSource()} ≠ ${messages.chartTarget()})`
+          : preview.diagnosis === "conflict"
+            ? messages.chartSourceChanged()
+            : undefined;
   return (
     <Stack
       gap="xs"
@@ -96,8 +116,9 @@ export function SankeyNodePopover({
       }}
     >
       <MyoxusTextInput
-        label={messages.selectedNodeLabel()}
+        label={messages.timelineLabel()}
         value={label}
+        error={labelError}
         onChange={(next) => {
           setLabel(next);
           setMergeConfirmed(false);
@@ -116,7 +137,15 @@ export function SankeyNodePopover({
         }}
         disabled={props.readonly}
       />
-      {requiresMerge || mergeConfirmed ? (
+      {colorConflict ? (
+        <Alert color="myoxusWarning" role="alert" variant="light">
+          {`${messages.sankeyNodeColor()}: ${color} ≠ ${targetColor}`}
+        </Alert>
+      ) : diagnosisNotice ? (
+        <Alert color="myoxusWarning" role="alert" variant="light">
+          {diagnosisNotice}
+        </Alert>
+      ) : requiresMerge || mergeConfirmed ? (
         <Alert role="status">{messages.sankeyMergeImpact()}</Alert>
       ) : null}
       <Group gap="xs" justify="flex-end">

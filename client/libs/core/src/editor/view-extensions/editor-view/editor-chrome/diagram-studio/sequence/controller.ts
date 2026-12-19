@@ -4,7 +4,6 @@
 import {
   getMermaidBlockSource,
   readSequenceProjectionModel,
-  resolveMermaidGfxTheme,
   runSequenceCommand,
   sequenceModelToVisual,
   sequenceNodeBinding,
@@ -116,6 +115,9 @@ const PARTICIPANT_PREFIX_BY_TYPE: Record<SequenceParticipantType, string> = {
   queue: "Queue",
 };
 
+/** Theme-neutral translucent tint for `rect` blocks across Light and Dark themes. */
+const SEQUENCE_RECT_NEUTRAL_TINT = "rgba(148, 163, 184, 0.14)";
+
 function nextParticipantId(
   model: MermaidSequenceModel,
   type: SequenceParticipantType,
@@ -202,6 +204,7 @@ export class SequenceStudioController extends DiagramStudioBaseController<Sequen
 
     const selectedParticipantKeys: string[] = [];
     let selectedNoteId: string | null = null;
+    let selectedFragmentId: string | null = null;
     for (const nodeId of nodeIds) {
       const vNode = visual?.nodes.find((n) => n.id === nodeId);
       const binding = vNode ? sequenceNodeBinding(vNode) : undefined;
@@ -216,6 +219,15 @@ export class SequenceStudioController extends DiagramStudioBaseController<Sequen
           }
         } else if (binding.role === "note") {
           selectedNoteId = binding.sourceKey;
+        } else if (binding.role === "branch") {
+          const ownerFrag = model.controls.find(
+            (c) =>
+              c.id === binding.sourceKey ||
+              c.branches.some((b) => b.id === binding.sourceKey),
+          );
+          if (ownerFrag) {
+            selectedFragmentId = ownerFrag.id;
+          }
         }
       } else {
         const directParticipant = model.participants.find(
@@ -226,6 +238,13 @@ export class SequenceStudioController extends DiagramStudioBaseController<Sequen
           !selectedParticipantKeys.includes(directParticipant.sourceKey)
         ) {
           selectedParticipantKeys.push(directParticipant.sourceKey);
+        } else {
+          const directFrag = model.controls.find(
+            (c) => c.id === nodeId || c.branches.some((b) => b.id === nodeId),
+          );
+          if (directFrag) {
+            selectedFragmentId = directFrag.id;
+          }
         }
       }
     }
@@ -261,8 +280,9 @@ export class SequenceStudioController extends DiagramStudioBaseController<Sequen
           participantIds: note.participantIds,
         };
       }
-    } else if (subgraphIds.length === 1) {
-      const frag = model.controls.find((c) => c.id === subgraphIds[0]);
+    } else if (selectedFragmentId || subgraphIds.length === 1) {
+      const fragmentCandidateId = selectedFragmentId ?? subgraphIds[0];
+      const frag = model.controls.find((c) => c.id === fragmentCandidateId);
       if (frag) {
         selectionKind = "fragment";
         selectedFragment = {
@@ -275,7 +295,7 @@ export class SequenceStudioController extends DiagramStudioBaseController<Sequen
             frag.kind === "par_over" ||
             frag.kind === "critical",
         };
-      } else {
+      } else if (subgraphIds.length === 1) {
         const bg = model.backgrounds.find((b) => b.id === subgraphIds[0]);
         if (bg) {
           selectionKind = "background";
@@ -560,29 +580,47 @@ export class SequenceStudioController extends DiagramStudioBaseController<Sequen
     );
   }
 
-  private defaultBackgroundTint(): string {
-    try {
-      return resolveMermaidGfxTheme().secondarySurfaceColor;
-    } catch {
-      return "transparent";
-    }
-  }
-
-  addBox(label = "Group", fill?: string): boolean {
-    const tint = fill ?? this.defaultBackgroundTint();
+  addBox(label = "Group", fill = ""): boolean {
+    const selectedIds = [...this.snapshot.selectedParticipantIds];
     return this.commitSequenceCommand(
-      (model) =>
-        runSequenceCommand(model, "addSequenceBox", [{ label, color: tint }]),
+      (model) => {
+        const added = runSequenceCommand(model, "addSequenceBox", [
+          { label, color: fill },
+        ]);
+        if (
+          added.status !== "changed" ||
+          !added.selection ||
+          !selectedIds.length
+        ) {
+          return added;
+        }
+        const boxId = added.selection;
+        let current = added;
+        for (const participantId of selectedIds) {
+          const participant = current.model.participants.find(
+            (p) => p.id === participantId,
+          );
+          if (!participant || participant.createdBy) continue;
+          const moved = runSequenceCommand(
+            current.model,
+            "moveSequenceParticipant",
+            [participant.sourceKey, { boxId }],
+          );
+          if (moved.status === "changed") {
+            current = moved;
+          }
+        }
+        return { ...current, selection: boxId };
+      },
       { selectKind: "subgraph" },
     );
   }
 
-  addRect(fill?: string): boolean {
-    const tint = fill ?? this.defaultBackgroundTint();
+  addRect(fill = SEQUENCE_RECT_NEUTRAL_TINT): boolean {
     return this.commitSequenceCommand(
       (model) =>
         runSequenceCommand(model, "addSequenceRect", [
-          { color: tint, start: {} },
+          { color: fill, start: {} },
         ]),
       { selectKind: "subgraph" },
     );

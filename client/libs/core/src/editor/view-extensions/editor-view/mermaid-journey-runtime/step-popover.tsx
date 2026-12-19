@@ -110,13 +110,16 @@ export function JourneyStepPopover({
   ]);
   const readonly =
     props.readonly || props.model.ambiguous || Boolean(node && !node.writable);
+  const isStep = Boolean(step || draft?.kind === "step");
+  const scoreBlank =
+    score === "" || (typeof score === "string" && score.trim() === "");
   const invalid =
     (losesTail && !removeTail) ||
-    !journeyTextValid(label) ||
+    !journeyTextValid(label, isStep ? "step" : "section") ||
     Boolean(
-      (step || draft?.kind === "step") &&
-      (!Number.isFinite(Number(score)) ||
-        score === "" ||
+      isStep &&
+      (scoreBlank ||
+        !Number.isFinite(Number(score)) ||
         (actorsChanged && actors.some((a) => !journeyTextValid(a, true)))),
     );
   const commands: JourneyCommand[] = node

@@ -74,7 +74,6 @@ export type BlockStudioSnapshot = DiagramStudioBaseSnapshot & {
   readonly selectedGroup: BlockGroupSummary | null;
   readonly selectedSpace: BlockSpaceSummary | null;
   readonly selectedEdge: BlockEdgeSummary | null;
-  readonly canGroupSelection: boolean;
   readonly selectedCount: number;
 };
 
@@ -98,7 +97,6 @@ const EMPTY_SNAPSHOT: BlockStudioSnapshot = {
   selectedGroup: null,
   selectedSpace: null,
   selectedEdge: null,
-  canGroupSelection: false,
   selectedCount: 0,
 };
 
@@ -229,12 +227,6 @@ export class BlockStudioController extends DiagramStudioBaseController<BlockStud
         ? (edges.find((e) => e.sourceKey === edgeIds[0]) ?? null)
         : null;
 
-    const canGroupSelection =
-      Boolean(domain) &&
-      edgeIds.length === 0 &&
-      subgraphIds.length === 0 &&
-      blockGroupAllowed(domain!, nodeIds);
-
     return {
       hasOwner: true,
       ownerId: owner.id,
@@ -255,7 +247,6 @@ export class BlockStudioController extends DiagramStudioBaseController<BlockStud
       selectedGroup,
       selectedSpace,
       selectedEdge,
-      canGroupSelection,
       selectedCount: nodeIds.length + edgeIds.length + subgraphIds.length,
     };
   }
@@ -268,19 +259,25 @@ export class BlockStudioController extends DiagramStudioBaseController<BlockStud
   ): boolean {
     const model = this.readDomainModel(owner);
     if (!model) return false;
+    const wasBlank =
+      model.nodes.length === 0 &&
+      model.groups.length === 0 &&
+      model.spaces.length === 0;
     const res = runBlockCommand(model, name, args);
     if (res.status === "rejected" || !res.changed) return false;
 
     const currentVisual = this.readVisualModel(owner);
     const nextVisual = blockModelToVisual(res.model);
     const reflowScopes = blockCommandReflowScopes(name, args, res);
-    const reconciled =
-      currentVisual && reflowScopes.length
-        ? reconcileBlockVisual(nextVisual, currentVisual, true, reflowScopes)
-        : nextVisual;
+    // Always reconcile against currentVisual so non-reflow edits (renames,
+    // connection edits) preserve manual canvas positions.
+    const reconciled = currentVisual
+      ? reconcileBlockVisual(nextVisual, currentVisual, true, reflowScopes)
+      : nextVisual;
 
     const applied = this.applySourceMutation(owner, res.source, {
       visualModel: reconciled,
+      fitWhenPopulated: wasBlank,
     });
     if (!applied.ok) return false;
 
@@ -416,10 +413,29 @@ export class BlockStudioController extends DiagramStudioBaseController<BlockStud
     const target = this.snapshot.selectedNode ?? this.snapshot.selectedGroup;
     if (!owner || !target) return false;
     const selectKind = this.snapshot.selectedGroup ? "subgraph" : "node";
+    let patch: {
+      id?: string;
+      label?: string;
+      syntax?: MermaidBlockNodeSyntax;
+      span?: number;
+      directions?: MermaidBlockDirection[];
+    } = { ...changes };
+    if (
+      this.snapshot.selectedGroup &&
+      !this.snapshot.selectedGroup.explicitId &&
+      (changes.label !== undefined || changes.syntax !== undefined)
+    ) {
+      const model = this.readDomainModel(owner);
+      if (!model) return false;
+      patch = {
+        ...patch,
+        id: this.nextIdentifier(model, "Group"),
+      };
+    }
     return this.commitCommand(
       owner,
       "updateBlock",
-      [target.sourceKey, changes],
+      [target.sourceKey, patch],
       selectKind,
     );
   }

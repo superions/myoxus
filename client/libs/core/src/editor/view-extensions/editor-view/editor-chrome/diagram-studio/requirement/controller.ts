@@ -220,11 +220,12 @@ export class RequirementStudioController extends DiagramStudioBaseController<Req
       readonly selection?: string;
     },
     selectKind?: "node" | "edge",
-    preferredObjectName?: string,
+    preferredTargetKey?: string,
     relayout = false,
   ): boolean {
     if (result.status === "rejected" || !result.changed) return false;
     const currentVisual = this.readVisualModel(owner);
+    const wasBlank = !currentVisual || currentVisual.nodes.length === 0;
     const nextVisual = requirementModelToGfxVisualModel(result.model);
     const reconciled =
       !relayout && currentVisual
@@ -232,6 +233,7 @@ export class RequirementStudioController extends DiagramStudioBaseController<Req
         : nextVisual;
     const applied = this.applySourceMutation(owner, result.source, {
       visualModel: reconciled,
+      fitWhenPopulated: wasBlank,
     });
     if (!applied.ok) return false;
 
@@ -242,11 +244,11 @@ export class RequirementStudioController extends DiagramStudioBaseController<Req
         freshVisual,
       );
       const targetId =
-        (preferredObjectName
+        (preferredTargetKey
           ? [
               ...(freshModel?.requirements ?? []),
               ...(freshModel?.elements ?? []),
-            ].find((o) => o.name === preferredObjectName)?.id
+            ].find((o) => o.name === preferredTargetKey)?.id
           : undefined) ?? result.selection;
       if (targetId) {
         this.selectGfxNode(owner, targetId);
@@ -259,7 +261,22 @@ export class RequirementStudioController extends DiagramStudioBaseController<Req
         freshVisual,
       );
       const targetId =
-        freshModel?.relations.at(-1)?.id ?? result.selection ?? undefined;
+        (preferredTargetKey
+          ? freshModel?.relations.find(
+              (r) =>
+                r.sourceKey === preferredTargetKey ||
+                r.id === preferredTargetKey,
+            )?.id
+          : undefined) ??
+        (result.selection
+          ? freshModel?.relations.find(
+              (r) =>
+                r.sourceKey === result.selection || r.id === result.selection,
+            )?.id
+          : undefined) ??
+        freshModel?.relations.at(-1)?.id ??
+        result.selection ??
+        undefined;
       if (targetId) {
         this.selectGfxEdge(owner, targetId);
         this.refresh();
@@ -427,7 +444,7 @@ export class RequirementStudioController extends DiagramStudioBaseController<Req
       targetKey: selected.toKey,
       kind,
     });
-    return this.commitResult(owner, result, "edge");
+    return this.commitResult(owner, result, "edge", selected.sourceKey);
   }
 
   override deleteSelection(): boolean {

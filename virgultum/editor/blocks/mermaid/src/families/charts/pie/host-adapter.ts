@@ -61,7 +61,7 @@ export function pieEditorCapabilities(
             highlightSlice: mermaidMessages.pieHighlightSlice(),
             inspector: mermaidMessages.visualInspector(),
             invalid: mermaidMessages.pieInvalid(),
-            label: mermaidMessages.selectedNodeLabel(),
+            label: mermaidMessages.timelineLabel(),
             legendPosition: mermaidMessages.pieLegendPosition(),
             legendPositions: {
               bottom: mermaidMessages.pieLegendBottom(),
@@ -75,7 +75,7 @@ export function pieEditorCapabilities(
             sourceChanged: mermaidMessages.pieSourceChanged(),
             textPosition: mermaidMessages.pieTextPosition(),
             up: mermaidMessages.visualMoveUp(),
-            value: mermaidMessages.selectedPieValue(),
+            value: mermaidMessages.value(),
             zeroValues: mermaidMessages.pieZeroValues(),
           },
           items: model.slices.map((slice) => ({

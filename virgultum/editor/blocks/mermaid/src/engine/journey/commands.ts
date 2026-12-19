@@ -104,12 +104,20 @@ function objectStart(m: MermaidJourneyModel, id: string) {
 function edited(id: string, field: string) {
   return new Map([[id, new Set([field])]]);
 }
-export function journeyTextValid(value: string, actor = false) {
-  return (
-    Boolean(value.trim()) &&
-    !/[:#;\r\n]/.test(value) &&
-    (!actor || !value.includes(","))
-  );
+const JOURNEY_STEP_RESERVED_PREFIX_RE =
+  /^(?:(?:section|title)\s+|(?:accTitle|accDescr|journey)\b|[%#])/i;
+
+export function journeyTextValid(
+  value: string,
+  actorOrKind: boolean | "actor" | "section" | "step" = false,
+) {
+  const trimmed = value.trim();
+  if (!trimmed || /[:#;\r\n]/.test(value)) return false;
+  if (actorOrKind === true || actorOrKind === "actor")
+    return !value.includes(",");
+  if (actorOrKind === "step")
+    return !JOURNEY_STEP_RESERVED_PREFIX_RE.test(trimmed);
+  return true;
 }
 function dependencyIds(c: JourneyCommand) {
   const ids = new Set<string>();
@@ -227,7 +235,10 @@ export function applyJourneyCommand(
   const node = "id" in c ? nodes(m).find((n) => n.id === c.id) : undefined;
   const nl = m.sourceDocument.newline;
   if (c.type === "rename") {
-    if (!node?.writable || !journeyTextValid(c.label))
+    if (
+      !node?.writable ||
+      !journeyTextValid(c.label, "score" in node ? "step" : "section")
+    )
       return journeyNoChange(m, "invalid");
     const label = c.label.trim();
     if ("title" in node && node.implicit) {
@@ -383,7 +394,7 @@ export function applyJourneyCommand(
   }
   if (c.type === "add") {
     if (
-      !journeyTextValid(c.label) ||
+      !journeyTextValid(c.label, c.kind) ||
       c.actors?.some((a) => !journeyTextValid(a, true)) ||
       (c.score !== undefined && !Number.isFinite(c.score))
     )

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, it, expect } from "vitest";
+import { Bound, PointLocation } from "@virgultum/core/primitives/gfx";
+import { ConnectorPathGenerator } from "@virgultum/canvas/gfx";
 import {
   resolveMermaidBlockSource,
   updateBlock,
@@ -9,6 +11,7 @@ import {
   addBlockSpace,
 } from "../../../engine/block/index.js";
 import { blockModelToVisual } from "../visual-model.js";
+import { blockConnectorElementProjection } from "../connection-projection.js";
 import {
   readBlockProjectionModel,
   canonicalizeBlockVisual,
@@ -268,6 +271,80 @@ describe("prepared Block Source/GFX owner boundary", () => {
         ),
       ).toBe(true);
       expect(m.diagnostics.some((d) => d.stage === "render")).toBe(true);
+    }
+  });
+  it("routes labeled connectors from composite blocks with non-empty visible paths", async () => {
+    const mermaid = (await import("mermaid")).default;
+    mermaid.initialize({ startOnLoad: false });
+    const scenarios = [
+      // Same row adjacent composite -> block
+      'block-beta\n  columns 3\n  Block1(["Ingress"])\n  block:Group1["Worker Pool"]\n    columns auto\n    Block2["Worker A"]\n  end\n  Group1 -- "writes" --> Block1\n',
+      // Same row empty composite -> block
+      'block-beta\n  columns 3\n  Block1(["Ingress"])\n  block:Group1["Worker Pool"]\n    columns auto\n  end\n  Group1 -- "writes" --> Block1\n',
+      // Same row separated by middle block
+      'block-beta\n  columns 3\n  Block1(["Ingress"])\n  Block2["Queue"]\n  block:Group1["Worker Pool"]\n    columns auto\n    Block3["Worker A"]\n  end\n  Group1 -- "writes" --> Block1\n',
+      // Stacked vertically across rows with adjacent neighbors
+      'block-beta\n  columns 2\n  Block1(["Ingress"])\n  Block2["Queue"]\n  block:Group1["Worker Pool"]\n    columns auto\n    Block3["Worker A"]\n  end\n  Block4["Sink"]\n  Group1 -- "writes" --> Block1\n',
+      // Diagonal across rows with obstacles in every adjacent cell
+      'block-beta\n  columns 2\n  Block1(["Ingress"])\n  Block2["Queue"]\n  Block3["Cache"]\n  block:Group1["Worker Pool"]\n    columns auto\n    Block4["Worker A"]\n  end\n  Group1 -- "writes" --> Block1\n',
+    ];
+    for (const mmd of scenarios) {
+      await expect(mermaid.parse(mmd)).resolves.toBeTruthy();
+      const parsed = resolveMermaidBlockSource(mmd).model!;
+      const visual = blockModelToVisual(parsed);
+      expect(visual.edges).toHaveLength(1);
+      const edge = visual.edges[0]!;
+      const projection = blockConnectorElementProjection(visual, edge);
+      const allBodies = new Map(
+        [...visual.nodes, ...(visual.subgraphs ?? [])].map((item) => [
+          item.id,
+          new Bound(item.x, item.y, item.width, item.height),
+        ]),
+      );
+      const startBound = allBodies.get(edge.source)!;
+      const endBound = allBodies.get(edge.target)!;
+      expect(startBound).toBeDefined();
+      expect(endBound).toBeDefined();
+      const [sx, sy] = edge.sourcePosition ?? [0.5, 0.5];
+      const [tx, ty] = edge.targetPosition ?? [0.5, 0.5];
+      const startPoint = new PointLocation([
+        startBound.x + startBound.w * sx,
+        startBound.y + startBound.h * sy,
+      ]);
+      const endPoint = new PointLocation([
+        endBound.x + endBound.w * tx,
+        endBound.y + endBound.h * ty,
+      ]);
+      const obstacleBounds = (projection.routingObstacleKeys ?? []).flatMap(
+        (key) => {
+          const b = allBodies.get(key);
+          return b ? [b] : [];
+        },
+      );
+      const protectedBounds = Object.entries(
+        projection.routingObstacleRegions ?? {},
+      ).flatMap(([key, region]) => {
+        const b = allBodies.get(key);
+        return b
+          ? [new Bound(b.x + region[0], b.y + region[1], region[2], region[3])]
+          : [];
+      });
+      const route = new ConnectorPathGenerator({
+        getElementById: () => null,
+      }).generateOrthogonalConnectorPath({
+        startBound,
+        endBound,
+        startPoint,
+        endPoint,
+        obstacleBounds,
+        protectedBounds,
+        clearance: projection.routingClearance,
+        laneOffset: projection.routingLaneOffset,
+      });
+      expect(route.length).toBeGreaterThanOrEqual(2);
+      expect(
+        route.every((pt) => Number.isFinite(pt[0]) && Number.isFinite(pt[1])),
+      ).toBe(true);
     }
   });
 });

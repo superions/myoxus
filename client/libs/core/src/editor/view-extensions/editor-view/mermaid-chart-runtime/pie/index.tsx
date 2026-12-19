@@ -259,7 +259,7 @@ export function MermaidPieRuntime({
           register: props.onSelectionActionChange,
         }}
         toolbar={
-          props.readonly || props.items.length === 0 ? null : (
+          props.readonly ? null : (
             <Group gap="xs" role="group" wrap="nowrap">
               <IconButton
                 aria-label={props.labels.add}
@@ -270,6 +270,7 @@ export function MermaidPieRuntime({
               <IconButton
                 aria-label={props.labels.data}
                 aria-pressed={dataEditorOpen}
+                disabled={props.items.length === 0}
                 icon={<TableIcon />}
                 onClick={toggleDataEditor}
                 tooltip={props.labels.data}

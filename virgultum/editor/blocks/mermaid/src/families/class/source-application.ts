@@ -23,6 +23,12 @@ import {
   classEdgeGfxData,
   classModelFamilyData,
 } from "./gfx-data.js";
+import {
+  CLASS_NAMESPACE_EMPTY_GAP,
+  CLASS_NAMESPACE_PADDING_BOTTOM,
+  CLASS_NAMESPACE_PADDING_X,
+  classNamespaceHeaderHeight,
+} from "./namespace-projection.js";
 /** Projection bindings store identity, never a second Source/model. */
 export function readClassProjectionModel(
   source: string,
@@ -109,57 +115,129 @@ export function reconcileClassVisual(
   const nodes = new Map(stored.nodes.map((n) => [n.id, n])),
     edges = new Map(stored.edges.map((e) => [e.id, e])),
     groups = new Map((stored.subgraphs ?? []).map((g) => [g.id, g]));
+  const reconciledNodes = parsed.nodes.map((n) => {
+    const old =
+      nodes.get(n.id) ??
+      stored.nodes.find(
+        (candidate) =>
+          !classProjectionBinding(candidate) &&
+          classNodeGfxData(candidate)?.kind === "class" &&
+          candidate.id === classProjectionBinding(n)?.sourceId,
+      );
+    if (!old) return n;
+    const unchanged =
+      JSON.stringify(n.familyData) === JSON.stringify(old.familyData);
+    let x = old.x,
+      y = old.y;
+    const data = classNodeGfxData(n),
+      previousData = classNodeGfxData(old);
+    if (
+      data?.kind === "note" &&
+      data.noteFor &&
+      data.noteFor !== previousData?.noteFor
+    ) {
+      const target = parsed.nodes.find(
+        (node) =>
+          classNodeGfxData(node)?.kind === "class" &&
+          classProjectionBinding(node)?.sourceId === data.noteFor,
+      );
+      const owner = target ? (nodes.get(target.id) ?? target) : undefined;
+      const previousOwner = stored.nodes.find(
+        (node) =>
+          classNodeGfxData(node)?.kind === "class" &&
+          classProjectionBinding(node)?.sourceId === previousData?.noteFor,
+      );
+      if (owner) {
+        x = owner.x + (previousOwner ? old.x - previousOwner.x : 0);
+        y =
+          owner.y +
+          (previousOwner
+            ? old.y - previousOwner.y
+            : n.y - (target?.y ?? owner.y));
+      }
+    }
+    return {
+      ...n,
+      x,
+      y,
+      width: unchanged ? old.width : Math.max(old.width, n.width),
+      height: unchanged ? old.height : Math.max(old.height, n.height),
+    };
+  });
+  const headerHeight = classNamespaceHeaderHeight();
+  const reconciledNodeById = new Map(reconciledNodes.map((n) => [n.id, n]));
+  const reconciledSubgraphs = (parsed.subgraphs ?? []).map((g) => {
+    const old = groups.get(g.id);
+    if (g.nodeIds.length > 0) {
+      const members = g.nodeIds
+        .map((id) => reconciledNodeById.get(id))
+        .filter((item): item is NonNullable<typeof item> => Boolean(item));
+      if (members.length) {
+        const minX =
+          Math.min(...members.map((m) => m.x)) - CLASS_NAMESPACE_PADDING_X;
+        const minY = Math.min(...members.map((m) => m.y)) - headerHeight;
+        const maxRight =
+          Math.max(...members.map((m) => m.x + m.width)) +
+          CLASS_NAMESPACE_PADDING_X;
+        const maxBottom =
+          Math.max(...members.map((m) => m.y + m.height)) +
+          CLASS_NAMESPACE_PADDING_BOTTOM;
+        if (old && old.nodeIds.length > 0) {
+          const left = Math.min(old.x, minX);
+          const top = Math.min(old.y, minY);
+          const right = Math.max(old.x + old.width, maxRight, left + g.width);
+          const bottom = Math.max(
+            old.y + old.height,
+            maxBottom,
+            top + g.height,
+          );
+          return {
+            ...g,
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+          };
+        }
+        return {
+          ...g,
+          x: minX,
+          y: minY,
+          width: Math.max(g.width, maxRight - minX),
+          height: Math.max(g.height, maxBottom - minY),
+        };
+      }
+    }
+    return old
+      ? {
+          ...g,
+          x: old.x,
+          y: old.y,
+          width: Math.max(old.width, g.width),
+          height: Math.max(old.height, g.height),
+        }
+      : g;
+  });
+  // Ensure newly added empty namespaces never land on top of existing moved nodes.
+  const settledItems = [
+    ...reconciledNodes,
+    ...reconciledSubgraphs.filter(
+      (g) => groups.has(g.id) || g.nodeIds.length > 0,
+    ),
+  ];
+  let newEmptyX = settledItems.length
+    ? Math.max(...settledItems.map((item) => item.x + item.width)) +
+      CLASS_NAMESPACE_EMPTY_GAP
+    : 48;
+  for (const g of reconciledSubgraphs) {
+    if (!groups.has(g.id) && g.nodeIds.length === 0) {
+      g.x = Math.max(g.x, newEmptyX);
+      newEmptyX = g.x + g.width + CLASS_NAMESPACE_EMPTY_GAP;
+    }
+  }
   return {
     ...parsed,
-    nodes: parsed.nodes.map((n) => {
-      const old =
-        nodes.get(n.id) ??
-        stored.nodes.find(
-          (candidate) =>
-            !classProjectionBinding(candidate) &&
-            classNodeGfxData(candidate)?.kind === "class" &&
-            candidate.id === classProjectionBinding(n)?.sourceId,
-        );
-      if (!old) return n;
-      const unchanged =
-        JSON.stringify(n.familyData) === JSON.stringify(old.familyData);
-      let x = old.x,
-        y = old.y;
-      const data = classNodeGfxData(n),
-        previousData = classNodeGfxData(old);
-      if (
-        data?.kind === "note" &&
-        data.noteFor &&
-        data.noteFor !== previousData?.noteFor
-      ) {
-        const target = parsed.nodes.find(
-          (node) =>
-            classNodeGfxData(node)?.kind === "class" &&
-            classProjectionBinding(node)?.sourceId === data.noteFor,
-        );
-        const owner = target ? (nodes.get(target.id) ?? target) : undefined;
-        const previousOwner = stored.nodes.find(
-          (node) =>
-            classNodeGfxData(node)?.kind === "class" &&
-            classProjectionBinding(node)?.sourceId === previousData?.noteFor,
-        );
-        if (owner) {
-          x = owner.x + (previousOwner ? old.x - previousOwner.x : 0);
-          y =
-            owner.y +
-            (previousOwner
-              ? old.y - previousOwner.y
-              : n.y - (target?.y ?? owner.y));
-        }
-      }
-      return {
-        ...n,
-        x,
-        y,
-        width: unchanged ? old.width : Math.max(old.width, n.width),
-        height: unchanged ? old.height : Math.max(old.height, n.height),
-      };
-    }),
+    nodes: reconciledNodes,
     edges: parsed.edges.map((e) => {
       const old = edges.get(e.id);
       return old
@@ -180,18 +258,7 @@ export function reconcileClassVisual(
           }
         : e;
     }),
-    subgraphs: (parsed.subgraphs ?? []).map((g) => {
-      const old = groups.get(g.id);
-      return old
-        ? {
-            ...g,
-            x: old.x,
-            y: old.y,
-            width: Math.max(old.width, g.width),
-            height: Math.max(old.height, g.height),
-          }
-        : g;
-    }),
+    subgraphs: reconciledSubgraphs,
   };
 }
 export function canonicalizeClassVisual(

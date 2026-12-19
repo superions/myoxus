@@ -116,7 +116,7 @@ function DeclarationRow({
         />
       )}
       <Button
-        disabled={readonly || !changed || !property.trim()}
+        disabled={readonly || !changed || !property.trim() || !value.trim()}
         onClick={() =>
           onApply({
             type: "class.declaration.update",
@@ -308,7 +308,7 @@ function ClassDefinitionEditor({
           />
         )}
         <Button
-          disabled={props.readonly || !property.trim()}
+          disabled={props.readonly || !property.trim() || !value.trim()}
           onClick={() => {
             if (
               onApply({

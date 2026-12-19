@@ -10,10 +10,16 @@ import {
   addMindmapNode,
   addRequirementObject,
   addRequirementRelation,
+  blockModelToVisual,
+  editRequirementRelation,
   generateMermaidArchitectureSource,
   parseMermaidArchitectureSource,
   parseMermaidSequenceSource,
+  parseMermaidSourceToGfxVisualModel,
+  prepareC4ElementFields,
+  prepareMermaidFamilySource,
   readBlockProjectionModel,
+  readC4ElementFields,
   readC4ProjectionModel,
   readClassProjectionModel,
   readErProjectionModel,
@@ -22,6 +28,8 @@ import {
   readRequirementProjectionModel,
   readSequenceProjectionModel,
   readStateProjectionModel,
+  reconcileBlockVisual,
+  reflowC4SourceScopes,
   runBlockCommand,
   runC4Command,
   runClassCommand,
@@ -29,24 +37,102 @@ import {
   runGitGraphCommand,
   runSequenceCommand,
   runStateCommand,
+  sequenceModelToVisual,
+  sequenceNodeBinding,
 } from "@virgultum/block-mermaid";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { ArchitectureStudioController } from "./architecture/controller";
 import { BlockStudioController } from "./block/controller";
-import { C4StudioController } from "./c4/controller";
+import {
+  c4BoundarySupportsType,
+  c4ElementSupportsTechnology,
+  C4StudioController,
+} from "./c4/controller";
 import { ClassStudioController } from "./class/controller";
 import { ErStudioController } from "./er/controller";
-import { GitGraphStudioController } from "./gitgraph/controller";
+import {
+  GitGraphStudioController,
+  resolveGitGraphMergeCherryParentKey,
+} from "./gitgraph/controller";
 import { MindmapStudioController } from "./mindmap/controller";
 import { RequirementStudioController } from "./requirement/controller";
 import { SequenceStudioController } from "./sequence/controller";
-import { StateStudioController } from "./state/controller";
+import {
+  resolveStateQuickConnectPair,
+  StateStudioController,
+} from "./state/controller";
 import {
   ENABLED_DIAGRAM_STUDIO_FAMILIES,
   isDiagramStudioMeta,
   isFlowchartStudioMeta,
   resolveDiagramStudioFamily,
 } from "./studio-meta";
+
+function installProjectedThemeForTest() {
+  const values: Record<string, string> = {
+    "--myoxus-background-primary-color": "rgb(255, 255, 255)",
+    "--myoxus-background-error-color": "rgb(255, 225, 225)",
+    "--myoxus-background-processing-color": "rgb(225, 240, 255)",
+    "--myoxus-background-secondary-color": "rgb(245, 245, 245)",
+    "--myoxus-background-success-color": "rgb(230, 250, 235)",
+    "--myoxus-background-warning-color": "rgb(255, 240, 215)",
+    "--myoxus-border-color": "rgb(80, 80, 80)",
+    "--myoxus-error-color": "rgb(175, 55, 55)",
+    "--myoxus-primary-color": "rgb(70, 90, 210)",
+    "--myoxus-processing-color": "rgb(45, 105, 150)",
+    "--myoxus-success-color": "rgb(30, 130, 70)",
+    "--myoxus-text-primary-color": "rgb(20, 20, 20)",
+    "--myoxus-document-text-on-light-fill": "rgb(20, 20, 20)",
+    "--myoxus-document-text-on-dark-fill": "rgb(235, 235, 235)",
+    "--myoxus-text-secondary-color": "rgb(90, 90, 90)",
+    "--myoxus-typography-body-family": "Inter",
+    "--myoxus-typography-body-font-style": "normal",
+    "--myoxus-typography-body-letter-spacing": "0px",
+    "--myoxus-typography-body-line-height": "24px",
+    "--myoxus-typography-body-size": "16px",
+    "--myoxus-typography-body-small-size": "12px",
+    "--myoxus-typography-body-weight": "400",
+    "--myoxus-typography-h1-size": "24px",
+    "--myoxus-typography-h3-size": "20px",
+    "--myoxus-warning-color": "rgb(190, 95, 40)",
+  };
+  vi.stubGlobal("getComputedStyle", (element: Element) => {
+    const requestedColor = (element as HTMLElement).style?.color.match(
+      /^var\((--[^)]+)\)$/,
+    )?.[1];
+    return {
+      backgroundColor: values["--myoxus-background-primary-color"],
+      borderBottomColor: values["--myoxus-background-success-color"],
+      borderColor: values["--myoxus-border-color"],
+      borderLeftColor: values["--myoxus-border-color"],
+      borderRightColor: values["--myoxus-primary-color"],
+      borderTopColor: values["--myoxus-background-secondary-color"],
+      color:
+        (requestedColor ? values[requestedColor] : undefined) ??
+        ((element as HTMLElement).style?.color ||
+          values["--myoxus-text-primary-color"]),
+      fontFamily: values["--myoxus-typography-body-family"],
+      fontSize: values["--myoxus-typography-body-size"],
+      fontStyle: values["--myoxus-typography-body-font-style"],
+      fontWeight: values["--myoxus-typography-body-weight"],
+      getPropertyValue: (property: string) => values[property] ?? "",
+      letterSpacing: values["--myoxus-typography-body-letter-spacing"],
+      lineHeight: values["--myoxus-typography-body-line-height"],
+      outlineColor: values["--myoxus-text-secondary-color"],
+      textDecorationColor: values["--myoxus-success-color"],
+    } as CSSStyleDeclaration;
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    font: "",
+    measureText: (text: string) =>
+      ({ width: Array.from(text).length * 8 }) as TextMetrics,
+  } as CanvasRenderingContext2D);
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("diagram studio metadata resolution and Wave 1 contracts", () => {
   test("resolves all 11 target Mermaid studio families across catalog IDs and Mermaid parser aliases", () => {
@@ -469,5 +555,325 @@ describe("diagram studio metadata resolution and Wave 1 contracts", () => {
     expect(gitModel?.derivedGraph?.occurrences.length).toBeGreaterThanOrEqual(
       6,
     );
+  });
+
+  test("C4 slot guards, non-empty boundary seeding, and auto-layout reflow prevent dropped edits and (0,0) stacking", async () => {
+    installProjectedThemeForTest();
+    await prepareMermaidFamilySource("C4Context\n");
+
+    expect(c4BoundarySupportsType("System_Boundary")).toBe(false);
+    expect(c4BoundarySupportsType("Container_Boundary")).toBe(false);
+    expect(c4BoundarySupportsType("Enterprise_Boundary")).toBe(false);
+    expect(c4BoundarySupportsType("Boundary")).toBe(true);
+    expect(c4BoundarySupportsType("Deployment_Node")).toBe(true);
+    expect(c4BoundarySupportsType("Node")).toBe(true);
+
+    expect(c4ElementSupportsTechnology("Person")).toBe(false);
+    expect(c4ElementSupportsTechnology("System")).toBe(false);
+    expect(c4ElementSupportsTechnology("SystemDb")).toBe(false);
+    expect(c4ElementSupportsTechnology("Container")).toBe(true);
+    expect(c4ElementSupportsTechnology("Component")).toBe(true);
+
+    // Seed boundary + starter child (non-empty) and verify System_Boundary edit without `type`.
+    const c40 = readC4ProjectionModel("C4Context\n")!;
+    const createdBoundary = runC4Command(c40, "createC4Boundary", [
+      {
+        kind: "System_Boundary",
+        label: "Core",
+        target: { parentKey: null },
+      },
+    ]);
+    expect(createdBoundary.status).toBe("changed");
+    const boundary = createdBoundary.model.boundaries[0]!;
+    const withChild = runC4Command(createdBoundary.model, "createC4Element", [
+      {
+        kind: "Container",
+        label: "API",
+        target: { parentKey: boundary.resolution!.declarationKey },
+      },
+    ]);
+    expect(withChild.status).toBe("changed");
+    expect(withChild.model.elements).toHaveLength(1);
+    expect(withChild.model.elements[0]?.boundaryId).toBe(boundary.alias);
+
+    const editedBoundary = runC4Command(
+      withChild.model,
+      "editC4BoundaryFields",
+      [boundary.resolution!.selectionId, { label: "Core Platform" }],
+    );
+    expect(editedBoundary.status).toBe("changed");
+    expect(editedBoundary.model.boundaries[0]?.label).toBe("Core Platform");
+
+    // Person edit without technology succeeds even when description changes.
+    const withPerson = runC4Command(editedBoundary.model, "createC4Element", [
+      { kind: "Person", label: "Customer", target: { parentKey: null } },
+    ]);
+    const person = withPerson.model.elements.find((e) => e.kind === "Person")!;
+    const currentFields = readC4ElementFields(person);
+    const prepared = prepareC4ElementFields(
+      withPerson.model,
+      person.resolution!.selectionId,
+      { ...currentFields, label: "Buyer", description: "Places orders" },
+    );
+    expect(prepared.draft).toBeDefined();
+    const editedPerson = runC4Command(withPerson.model, "editC4ElementFields", [
+      prepared.draft!,
+      true,
+    ]);
+    expect(editedPerson.status).toBe("changed");
+    expect(
+      editedPerson.model.elements.find((e) => e.kind === "Person")?.label,
+    ).toBe("Buyer");
+
+    // Stacked (0,0) visual model reflows cleanly to distinct non-zero coordinates.
+    const parsedVisual = parseMermaidSourceToGfxVisualModel(
+      editedPerson.source,
+    ).model!;
+    const stackedVisual = {
+      ...parsedVisual,
+      nodes: parsedVisual.nodes.map((n) => ({ ...n, x: 0, y: 0 })),
+      subgraphs: (parsedVisual.subgraphs ?? []).map((g) => ({
+        ...g,
+        x: 0,
+        y: 0,
+      })),
+    };
+    const modelForReflow = readC4ProjectionModel(
+      editedPerson.source,
+      stackedVisual,
+    )!;
+    const reflowed = reflowC4SourceScopes(stackedVisual, modelForReflow, [
+      null,
+      ...modelForReflow.boundaries.map((b) => b.resolution!.selectionId),
+    ]);
+    expect(reflowed.subgraphs?.[0]?.x).toBeGreaterThan(0);
+    expect(reflowed.nodes.every((n) => n.x > 0 && n.y > 0)).toBe(true);
+    const coords = new Set(reflowed.nodes.map((n) => `${n.x},${n.y}`));
+    expect(coords.size).toBe(reflowed.nodes.length);
+  });
+
+  test("Class editClass updates and clears inline annotations without duplication", () => {
+    const model = readClassProjectionModel(
+      "classDiagram\n  class Repo {\n    <<interface>>\n  }\n",
+    )!;
+    const cls = model.nodes[0]!;
+    expect(cls.annotations).toEqual(["interface"]);
+
+    const changed = runClassCommand(model, "editClass", [
+      cls.sourceKey,
+      { annotation: "service" },
+    ]);
+    expect(changed.status).toBe("changed");
+    expect(changed.model.nodes[0]?.annotations).toEqual(["service"]);
+    expect(changed.source.match(/<</g)?.length).toBe(1);
+
+    const cleared = runClassCommand(changed.model, "editClass", [
+      changed.model.nodes[0]!.sourceKey,
+      { annotation: "" },
+    ]);
+    expect(cleared.status).toBe("changed");
+    expect(cleared.model.nodes[0]?.annotations).toEqual([]);
+    expect(cleared.source.includes("<<")).toBe(false);
+  });
+
+  test("Sequence fragment branch bindings resolve owning fragment and box/rect emit theme-neutral syntax", () => {
+    installProjectedThemeForTest();
+    const seq = readSequenceProjectionModel(
+      "sequenceDiagram\n  participant A\n  participant B\n  alt Success\n    A->>B: OK\n  end\n",
+    )!;
+    const visual = sequenceModelToVisual(seq);
+    const branchNode = visual.nodes.find(
+      (n) => sequenceNodeBinding(n)?.role === "branch",
+    );
+    expect(branchNode).toBeDefined();
+    const branchBinding = sequenceNodeBinding(branchNode!)!;
+    const owningFrag = seq.controls.find(
+      (c) =>
+        c.id === branchBinding.sourceKey ||
+        c.branches.some((b) => b.id === branchBinding.sourceKey),
+    );
+    expect(owningFrag?.kind).toBe("alt");
+    expect(owningFrag?.label).toBe("Success");
+
+    const boxed = runSequenceCommand(seq, "addSequenceBox", [
+      { label: "Group", color: "" },
+    ]);
+    expect(boxed.status).toBe("changed");
+    expect(boxed.source).toContain("box Group");
+    expect(boxed.source).not.toMatch(/rgb\(|oklch\(/i);
+
+    const rected = runSequenceCommand(boxed.model, "addSequenceRect", [
+      { color: "rgba(148, 163, 184, 0.14)", start: {} },
+    ]);
+    expect(rected.status).toBe("changed");
+    expect(rected.source).toContain("rect rgba(148, 163, 184, 0.14)");
+  });
+
+  test("Block preserves manual canvas positions on rename and assigns ID when renaming anonymous composite", () => {
+    installProjectedThemeForTest();
+    const model = readBlockProjectionModel(
+      'block-beta\n  columns 2\n  A["Alpha"]\n  block\n    B["Beta"]\n  end\n',
+    )!;
+    const visual = blockModelToVisual(model);
+    const movedVisual = {
+      ...visual,
+      nodes: visual.nodes.map((n) =>
+        n.label === "Alpha" ? { ...n, x: 420, y: 310 } : n,
+      ),
+    };
+    const renamed = runBlockCommand(model, "updateBlock", [
+      model.nodes[0]!.sourceKey,
+      { label: "Alpha Renamed" },
+    ]);
+    expect(renamed.status).toBe("changed");
+    const reconciled = reconcileBlockVisual(
+      blockModelToVisual(renamed.model),
+      movedVisual,
+      true,
+      [],
+    );
+    const alphaNode = reconciled.nodes.find((n) => n.label === "Alpha Renamed");
+    expect(alphaNode?.x).toBe(420);
+    expect(alphaNode?.y).toBe(310);
+
+    const anonGroup = renamed.model.groups.find((g) => !g.explicitId)!;
+    expect(anonGroup).toBeDefined();
+    const renamedGroup = runBlockCommand(renamed.model, "updateBlock", [
+      anonGroup.sourceKey,
+      { id: "Group1", label: "Pipeline Stage" },
+    ]);
+    expect(renamedGroup.status).toBe("changed");
+    expect(renamedGroup.model.groups[0]?.explicitId).toBe(true);
+    expect(renamedGroup.model.groups[0]?.label).toBe("Pipeline Stage");
+  });
+
+  test("Requirement edit keeps target relation key and GitGraph cherry-pick resolves merge parent", () => {
+    const req0 = readRequirementProjectionModel(
+      [
+        "requirementDiagram",
+        "  requirement r1 {",
+        "    id: 1",
+        "    text: First",
+        "  }",
+        "  element e1 {",
+        "    type: service",
+        "  }",
+        "  element e2 {",
+        "    type: service",
+        "  }",
+        "  e1 - satisfies -> r1",
+        "  e2 - verifies -> r1",
+        "",
+      ].join("\n"),
+    )!;
+    expect(req0.relations).toHaveLength(2);
+    const firstRel = req0.relations[0]!;
+    const e1 = req0.elements.find((e) => e.name === "e1")!;
+    const r1 = req0.requirements.find((r) => r.name === "r1")!;
+    const editedRel = editRequirementRelation(req0, firstRel.sourceKey!, {
+      sourceKey: e1.sourceKey!,
+      targetKey: r1.sourceKey!,
+      kind: "refines",
+    });
+    expect(editedRel.changed).toBe(true);
+    const matchedEdited = editedRel.model.relations.find(
+      (r) => r.sourceKey === firstRel.sourceKey,
+    );
+    expect(matchedEdited?.kind).toBe("refines");
+    expect(matchedEdited?.from).toBe("e1");
+
+    // Git Graph merge commit cherry-pick resolves an immediate parent key.
+    const gitModel = readGitGraphProjectionModel(
+      [
+        "gitGraph",
+        '  commit id: "Init"',
+        "  branch feature",
+        '  commit id: "Feat"',
+        "  checkout main",
+        '  merge feature id: "Release"',
+        "  branch hotfix",
+        '  commit id: "HotfixBase"',
+        "",
+      ].join("\n"),
+    )!;
+    const mergeOcc = gitModel.derivedGraph!.occurrences.find(
+      (o) => o.kind === "merge",
+    )!;
+    expect(mergeOcc).toBeDefined();
+    const parentKey = resolveGitGraphMergeCherryParentKey(
+      gitModel,
+      mergeOcc.sourceKey,
+    );
+    expect(parentKey).not.toBeNull();
+    const picked = runGitGraphCommand(
+      gitModel,
+      "cherryPickGitGraphOccurrence",
+      [
+        { sourceKey: null, position: "after" },
+        mergeOcc.sourceKey,
+        parentKey,
+        ["v1.2"],
+        true,
+      ],
+    );
+    expect(picked.status).toBe("changed");
+    expect(picked.source).toContain('cherry-pick id:"Release" parent:');
+    expect(
+      picked.model.derivedGraph?.diagnostics.filter(
+        (d) => d.severity === "error",
+      ),
+    ).toEqual([]);
+  });
+
+  test("DiagramStudioBaseController.exportSvg catches failures without unhandled rejection", async () => {
+    const controller = new C4StudioController(null);
+    const ok = await controller.exportSvg("C4");
+    expect(typeof ok).toBe("boolean");
+    controller.dispose();
+  });
+
+  test("State multi-delete uses sourceKeys and terminal transition swaps end->state and state->start", () => {
+    const st0 = readStateProjectionModel(
+      "stateDiagram-v2\n  [*] --> Draft\n  Draft --> Published\n  Published --> [*]\n",
+    )!;
+    const draft = st0.states.find((s) => s.id === "Draft")!;
+    const published = st0.states.find((s) => s.id === "Published")!;
+    const deleted = runStateCommand(st0, "deleteStateSelection", [
+      [draft.sourceKey ?? draft.id, published.sourceKey ?? published.id],
+    ]);
+    expect(deleted.status).toBe("changed");
+    expect(deleted.model.states.filter((s) => s.kind === "state")).toHaveLength(
+      0,
+    );
+
+    const st1 = readStateProjectionModel(
+      'stateDiagram-v2\n  [*] --> Idle\n  Idle --> [*]\n  state "Active" as Active\n',
+    )!;
+    const startNode = st1.states.find((s) => s.kind === "start")!;
+    const endNode = st1.states.find((s) => s.kind === "end")!;
+    // Reject terminal-to-terminal quick-connect.
+    expect(
+      resolveStateQuickConnectPair(st1, startNode.id, endNode.id),
+    ).toBeNull();
+    // Auto-swap [end, Active] -> [Active, end].
+    const swappedEnd = resolveStateQuickConnectPair(st1, endNode.id, "Active");
+    expect(swappedEnd).toEqual(["Active", endNode.id]);
+    const toEnd = runStateCommand(st1, "addStateTransition", [
+      { from: swappedEnd![0], to: swappedEnd![1] },
+    ]);
+    expect(toEnd.status).toBe("changed");
+    expect(toEnd.source).toContain("Active --> [*]");
+    // Auto-swap [Active, start] -> [start, Active].
+    const swappedStart = resolveStateQuickConnectPair(
+      toEnd.model,
+      "Active",
+      startNode.id,
+    );
+    expect(swappedStart).toEqual([startNode.id, "Active"]);
+    const fromStart = runStateCommand(toEnd.model, "addStateTransition", [
+      { from: swappedStart![0], to: swappedStart![1] },
+    ]);
+    expect(fromStart.status).toBe("changed");
+    expect(fromStart.source).toContain("[*] --> Active");
   });
 });

@@ -233,7 +233,11 @@ export function computeFlowchartSubgraphBounds(
 ): MermaidVisualSubgraph[] {
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const hasDirectMembers = new Set<string>();
-  const computed = pending.map((subgraph, index) => {
+  const populatedRight = nodes.length
+    ? Math.max(...nodes.map((node) => node.x + node.width))
+    : 0;
+  let emptySubgraphIndex = 0;
+  const computed = pending.map((subgraph) => {
     const measured = metrics?.get(subgraph.id);
     const padding = measured?.padding ?? 36;
     const headerHeight = measured?.headerHeight ?? 48;
@@ -241,6 +245,8 @@ export function computeFlowchartSubgraphBounds(
       .map((nodeId) => nodeById.get(nodeId))
       .filter((node): node is MermaidVisualNode => Boolean(node));
     if (members.length === 0) {
+      const slot = emptySubgraphIndex;
+      emptySubgraphIndex += 1;
       return {
         direction: subgraph.direction,
         height: 180,
@@ -249,8 +255,11 @@ export function computeFlowchartSubgraphBounds(
         parentId: subgraph.parentId,
         title: subgraph.title,
         width: 260,
-        x: 24 + index * 32,
-        y: 24 + index * 32,
+        x:
+          populatedRight > 0
+            ? populatedRight + 48 + slot * 292
+            : 24 + slot * 292,
+        y: 24,
       };
     }
     hasDirectMembers.add(subgraph.id);

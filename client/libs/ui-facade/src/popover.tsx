@@ -4,16 +4,107 @@ import {
   type PopoverProps as MantineCorePopoverProps,
   Popover as MantinePopover,
 } from "@mantine/core";
+import { useMergedRef } from "@mantine/hooks";
+import { cssVar } from "@myoxus/theme";
 import {
-  forwardRef,
   Children,
+  createContext,
+  forwardRef,
   isValidElement,
   type PropsWithChildren,
   type ReactNode,
+  useContext,
+  useMemo,
+  useState,
 } from "react";
 import type { MenuContentOptions } from "./menu";
 import { type RoleBoxProps } from "./helpers/ui-role";
-import { useModalPortalTarget } from "./modal";
+import { useModalPortalTarget } from "./helpers/modal-context";
+
+export type PopoverPortalTargetState = {
+  readonly insidePopover: boolean;
+  readonly target: HTMLElement | null;
+};
+
+const defaultPopoverPortalTargetState: PopoverPortalTargetState = {
+  insidePopover: false,
+  target: null,
+};
+
+const PopoverPortalTargetContext = createContext<PopoverPortalTargetState>(
+  defaultPopoverPortalTargetState,
+);
+
+/** Exposes the enclosing Popover dropdown node so nested overlays stay inside its click-outside boundary. */
+export function usePopoverPortalTarget() {
+  return useContext(PopoverPortalTargetContext);
+}
+
+type NestedOverlayPortalInput = {
+  readonly portalProps?: MantineCorePopoverProps["portalProps"];
+  readonly withinPortal?: boolean;
+  readonly zIndex?: MantineCorePopoverProps["zIndex"];
+};
+
+/**
+ * Resolves portal ownership for nested overlays (Select, TagsInput, ColorInput,
+ * DateInput) rendered inside a Popover or Modal. Inside a Popover, portals into
+ * the Popover dropdown node (or stays inline before mount) so clicks never
+ * dismiss the parent Popover while still escaping inner scroll containers.
+ */
+export function useNestedOverlayPortalProps(
+  props?: NestedOverlayPortalInput,
+  options?: { readonly defaultZIndex?: MantineCorePopoverProps["zIndex"] },
+): Pick<MantineCorePopoverProps, "portalProps" | "withinPortal" | "zIndex"> {
+  const modalTarget = useModalPortalTarget();
+  const popoverPortal = usePopoverPortalTarget();
+  const callerSpecifiedPortal =
+    props?.withinPortal !== undefined ||
+    props?.portalProps?.target !== undefined;
+
+  if (popoverPortal.insidePopover && !callerSpecifiedPortal) {
+    const zIndex =
+      props?.zIndex ??
+      (modalTarget
+        ? "var(--mb-z-index)"
+        : (options?.defaultZIndex ?? `calc(${cssVar("zIndexPopover")} + 1)`));
+    return popoverPortal.target
+      ? {
+          portalProps: {
+            ...props?.portalProps,
+            target: popoverPortal.target,
+          },
+          zIndex,
+        }
+      : {
+          withinPortal: false,
+          ...(props?.portalProps ? { portalProps: props.portalProps } : null),
+          zIndex,
+        };
+  }
+
+  if (modalTarget && props?.withinPortal !== false) {
+    return {
+      portalProps: {
+        target: modalTarget,
+        ...props?.portalProps,
+      },
+      zIndex: props?.zIndex ?? "var(--mb-z-index)",
+    };
+  }
+
+  const fallbackZIndex =
+    props?.zIndex ??
+    (modalTarget ? "var(--mb-z-index)" : options?.defaultZIndex);
+
+  return {
+    ...(props?.portalProps ? { portalProps: props.portalProps } : null),
+    ...(props?.withinPortal !== undefined
+      ? { withinPortal: props.withinPortal }
+      : null),
+    ...(fallbackZIndex !== undefined ? { zIndex: fallbackZIndex } : null),
+  };
+}
 
 const pendingPopoverLimits = new WeakMap<
   HTMLElement,
@@ -110,8 +201,23 @@ export function Popover({
   // Keep modal/drawer overlays inside their root portal owner so they escape
   // inner `overflow-y: auto` / `transform` scroll containers while layering
   // above the modal/drawer overlay and staying within its focus boundary.
+  // Nested Popovers similarly stay inside their parent Popover dropdown so
+  // pointer interactions do not dismiss the enclosing Popover.
   const modalPortalTarget = useModalPortalTarget();
+  const parentPopoverPortal = usePopoverPortalTarget();
   const insideModal = modalPortalTarget !== undefined;
+  const nestedInPopover =
+    parentPopoverPortal.insidePopover && withinPortal === undefined;
+  const resolvedWithinPortal = nestedInPopover
+    ? parentPopoverPortal.target !== null
+    : (withinPortal ?? true);
+  const resolvedPortalProps = nestedInPopover
+    ? parentPopoverPortal.target
+      ? { target: parentPopoverPortal.target }
+      : undefined
+    : withinPortal !== false && modalPortalTarget
+      ? { target: modalPortalTarget }
+      : undefined;
   const isLegacyShorthand = content !== undefined;
   const declaredTarget = isLegacyShorthand
     ? children
@@ -131,12 +237,8 @@ export function Popover({
     : undefined;
   return (
     <MantinePopover
-      withinPortal={withinPortal ?? true}
-      portalProps={
-        withinPortal !== false && modalPortalTarget
-          ? { target: modalPortalTarget }
-          : undefined
-      }
+      withinPortal={resolvedWithinPortal}
+      portalProps={resolvedPortalProps}
       opened={opened ?? open}
       onChange={(nextOpened) => {
         onChange?.(nextOpened);
@@ -169,20 +271,21 @@ export function Popover({
         zIndex ??
         (insideModal
           ? "calc(var(--mb-z-index, var(--myoxus-z-index-modal)) + 1)"
-          : undefined)
+          : nestedInPopover
+            ? `calc(${cssVar("zIndexPopover")} + 1)`
+            : undefined)
       }
       data-myoxus-ui-role={targetRole ?? "popover"}
     >
       {isLegacyShorthand ? (
         <>
           <MantinePopover.Target>{children}</MantinePopover.Target>
-          <MantinePopover.Dropdown
+          <PopoverContent
             className={contentOptions?.className}
             style={contentOptions?.style}
-            data-myoxus-ui-role="popover-content"
           >
             {content}
-          </MantinePopover.Dropdown>
+          </PopoverContent>
         </>
       ) : (
         children
@@ -197,15 +300,25 @@ export function PopoverTarget({ children }: PropsWithChildren) {
 
 export const PopoverContent = forwardRef<HTMLDivElement, RoleBoxProps>(
   function PopoverContent({ children, className, style, ...props }, ref) {
+    const [dropdownNode, setDropdownNode] = useState<HTMLDivElement | null>(
+      null,
+    );
+    const mergedRef = useMergedRef(setDropdownNode, ref);
+    const portalContextValue = useMemo<PopoverPortalTargetState>(
+      () => ({ insidePopover: true, target: dropdownNode }),
+      [dropdownNode],
+    );
     return (
       <MantinePopover.Dropdown
         {...props}
-        ref={ref}
+        ref={mergedRef}
         className={className}
         style={style}
         data-myoxus-ui-role="popover-content"
       >
-        {children}
+        <PopoverPortalTargetContext.Provider value={portalContextValue}>
+          {children}
+        </PopoverPortalTargetContext.Provider>
       </MantinePopover.Dropdown>
     );
   },

@@ -86,12 +86,17 @@ export function applyMermaidQuadrantPointCommand(
     const insertionIndex =
       anchorIndex === undefined ? next.points.length : anchorIndex + 1;
     const id = nextQuadrantDraftId(next, "point");
+    const requestedForm = command.labelForm ?? "plain";
     next.points.splice(insertionIndex, 0, {
       className: command.className,
       id,
       inlineStyle: { ...style },
       label,
-      labelForm: command.labelForm,
+      labelForm:
+        requestedForm === "plain" &&
+        (label.includes(":") || label.includes("%%"))
+          ? "quoted"
+          : requestedForm,
       order: insertionIndex,
       runtimePaintOrder: 0,
       sourceFingerprint: "",
@@ -138,17 +143,27 @@ export function applyMermaidQuadrantPointCommand(
         "quadrant.no-change",
       );
     point.label = label;
+    if (
+      point.labelForm === "plain" &&
+      (label.includes(":") || label.includes("%%"))
+    )
+      point.labelForm = "quoted";
     return changedQuadrantCommand(next, command, selection);
   }
   if (command.type === "point.label-form") {
-    if (point.labelForm === command.form)
+    const effectiveForm =
+      command.form === "plain" &&
+      (point.label.includes(":") || point.label.includes("%%"))
+        ? "quoted"
+        : command.form;
+    if (point.labelForm === effectiveForm)
       return unchangedQuadrantCommand(
         model,
         command,
         selection,
         "quadrant.no-change",
       );
-    point.labelForm = command.form;
+    point.labelForm = effectiveForm;
     return changedQuadrantCommand(next, command, selection);
   }
   if (command.type === "point.move") {

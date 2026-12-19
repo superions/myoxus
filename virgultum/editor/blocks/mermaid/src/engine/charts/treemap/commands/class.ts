@@ -74,7 +74,10 @@ function declarationSource(declarations: readonly TreemapClassDeclaration[]) {
   if (
     declarations.some(
       ({ property, value }) =>
-        !property.trim() || /[\r\n,;:]/.test(property) || /[\r\n;]/.test(value),
+        !property.trim() ||
+        !value.trim() ||
+        /[\r\n,;:]/.test(property) ||
+        /[\r\n;]/.test(value),
     )
   )
     return null;

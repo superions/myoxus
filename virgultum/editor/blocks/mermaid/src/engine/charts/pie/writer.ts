@@ -277,6 +277,44 @@ function showDataPatch(model: MermaidPieModel, showData: boolean) {
   return null;
 }
 
+function isPlainPieObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function parsePieDirectiveJson(raw: string) {
+  const match = /^(\s*)%%\{\s*init\s*:\s*([\s\S]*?)\s*\}%%\s*$/.exec(raw);
+  if (!match) return null;
+  try {
+    const parsed: unknown = JSON.parse(match[2]);
+    if (!isPlainPieObject(parsed)) return null;
+    return { indent: match[1], payload: parsed };
+  } catch {
+    return null;
+  }
+}
+
+function findPieMergeDirective(model: MermaidPieModel) {
+  const parsedDirectives = [...model.sourceDocument.records]
+    .reverse()
+    .filter((record) => record.kind === "directive")
+    .map((record) => ({ parsed: parsePieDirectiveJson(record.raw), record }))
+    .filter(
+      (
+        entry,
+      ): entry is {
+        parsed: NonNullable<ReturnType<typeof parsePieDirectiveJson>>;
+        record: MermaidPieSourceRecord;
+      } => Boolean(entry.parsed),
+    );
+  return (
+    parsedDirectives.find((entry) =>
+      isPlainPieObject(entry.parsed.payload.pie),
+    ) ??
+    parsedDirectives.find((entry) => entry.parsed.payload.pie === undefined) ??
+    null
+  );
+}
+
 function optionPatch(
   model: MermaidPieModel,
   field: keyof MermaidPieOptions,
@@ -292,6 +330,20 @@ function optionPatch(
       end: record.valueRange.end,
       replacement: encodedOptionValue(raw, value),
       start: record.valueRange.start,
+    };
+  }
+  const mergeTarget = findPieMergeDirective(model);
+  if (mergeTarget) {
+    const payload = { ...mergeTarget.parsed.payload };
+    const pie = isPlainPieObject(payload.pie)
+      ? { ...(payload.pie as Record<string, unknown>) }
+      : {};
+    pie[field] = value;
+    payload.pie = pie;
+    return {
+      end: mergeTarget.record.range.end,
+      replacement: `${mergeTarget.parsed.indent}%%{init: ${JSON.stringify(payload)}}%%`,
+      start: mergeTarget.record.range.start,
     };
   }
   const header = headerRecord(model);
@@ -318,6 +370,11 @@ function appearancePatches(
     if (!patch) return null;
     patches.push(patch);
   }
+  const existingUpdates: Array<{
+    field: keyof MermaidPieOptions;
+    record: NonNullable<ReturnType<typeof effectiveOption>>;
+    value: MermaidPieOptions[keyof MermaidPieOptions];
+  }> = [];
   const missing: Array<
     [keyof MermaidPieOptions, MermaidPieOptions[keyof MermaidPieOptions]]
   > = [];
@@ -325,15 +382,43 @@ function appearancePatches(
     [keyof MermaidPieOptions, MermaidPieOptions[keyof MermaidPieOptions]]
   >) {
     if (model.options[field] === value) continue;
-    if (!effectiveOption(model, field)) {
+    const record = effectiveOption(model, field);
+    if (!record) {
       missing.push([field, value]);
       continue;
     }
-    const patch = optionPatch(model, field, value);
-    if (!patch) return null;
-    patches.push(patch);
+    existingUpdates.push({ field, record, value });
   }
   if (missing.length) {
+    const mergeTarget = findPieMergeDirective(model);
+    if (mergeTarget) {
+      const payload = { ...mergeTarget.parsed.payload };
+      const pie = isPlainPieObject(payload.pie)
+        ? { ...(payload.pie as Record<string, unknown>) }
+        : {};
+      for (const update of existingUpdates) {
+        if (update.record.sourceOwnerId === mergeTarget.record.id)
+          pie[update.field] = update.value;
+        else {
+          const patch = optionPatch(model, update.field, update.value);
+          if (!patch) return null;
+          patches.push(patch);
+        }
+      }
+      for (const [field, value] of missing) pie[field] = value;
+      payload.pie = pie;
+      patches.push({
+        end: mergeTarget.record.range.end,
+        replacement: `${mergeTarget.parsed.indent}%%{init: ${JSON.stringify(payload)}}%%`,
+        start: mergeTarget.record.range.start,
+      });
+      return patches;
+    }
+    for (const update of existingUpdates) {
+      const patch = optionPatch(model, update.field, update.value);
+      if (!patch) return null;
+      patches.push(patch);
+    }
     const header = headerRecord(model);
     if (!header) return null;
     const entries = missing
@@ -350,6 +435,12 @@ function appearancePatches(
       replacement: `%%{init: {"pie": {${entries}}}}%%${model.sourceDocument.newline}`,
       start: header.range.start,
     });
+    return patches;
+  }
+  for (const update of existingUpdates) {
+    const patch = optionPatch(model, update.field, update.value);
+    if (!patch) return null;
+    patches.push(patch);
   }
   return patches;
 }
@@ -523,8 +614,7 @@ function addCommentPatch(
   if (command.anchor.kind === "slice") {
     const record = sliceRecord(model, command.anchor.sliceId);
     if (!record) return null;
-    if (command.position === "after") {
-      if (record.inlineCommentId) return null;
+    if (command.position === "after" && !record.inlineCommentId) {
       return {
         end: record.range.end,
         replacement: ` %% ${text}`,
@@ -540,8 +630,7 @@ function addCommentPatch(
   }
   const header = headerRecord(model);
   if (!header) return null;
-  if (command.position === "after") {
-    if (header.inlineCommentId) return null;
+  if (command.position === "after" && !header.inlineCommentId) {
     return {
       end: header.range.end,
       replacement: ` %% ${text}`,
@@ -670,7 +759,10 @@ function sourcePatches(
                 record.kind === "metadata" || record.kind === "header",
             );
     if (!after) return null;
-    const indent = after.raw.match(/^\s*/)?.[0] ?? "  ";
+    const indent =
+      after.kind === "header"
+        ? `${after.raw.match(/^\s*/)?.[0] ?? ""}  `
+        : after.raw.match(/^\s*/)?.[0] || "  ";
     return [
       insertionAfterRecord(
         model,

@@ -24,8 +24,21 @@ import {
 import { architectureIconDisplay } from "../icon-display.js";
 
 // Mermaid 11.17.2 derives the group icon from the Architecture padding while
-// service and junction geometry use the independently configured iconSize.
+// service icons use the independently configured iconSize. Junctions are
+// compact routing connectors scaled proportionally from iconSize.
 const ARCHITECTURE_GROUP_ICON_PADDING_FACTOR = 0.75;
+
+export function architectureJunctionDiameter(
+  config: Pick<ReturnType<typeof resolveMermaidArchitectureConfig>, "iconSize">,
+) {
+  return Math.max(16, Math.min(28, Math.round(config.iconSize * 0.3)));
+}
+
+export function architectureLayoutOriginY(
+  config: Pick<ReturnType<typeof resolveMermaidArchitectureConfig>, "padding">,
+) {
+  return Math.max(32, Math.round(config.padding * 0.8));
+}
 
 export type ArchitectureLayoutGroup = MermaidVisualSubgraph & {
   headerHeight: number;
@@ -205,7 +218,7 @@ export function measureArchitectureLayout(model: MermaidArchitectureModel) {
         y: 0,
       });
     });
-  const junctionDiameter = config.iconSize;
+  const junctionDiameter = architectureJunctionDiameter(config);
   const junctions = [...model.junctions]
     .sort((left, right) => left.order - right.order)
     .map((junction) =>

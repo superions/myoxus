@@ -477,6 +477,11 @@ export function MermaidSankeyRuntime({
                       : messages.chartTarget()
                   }
                   value={newEndpoint}
+                  error={
+                    /[^\x20-\x7e\r\n]/.test(newEndpoint)
+                      ? `${messages.pieInvalid()} (ASCII)`
+                      : undefined
+                  }
                   onChange={setNewEndpoint}
                 />
                 <Button

@@ -2,15 +2,17 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
 import {
-  c4ModelToGfxVisualModel,
   getMermaidBlockSource,
+  parseMermaidSourceToGfxVisualModel,
   prepareC4BatchDelete,
   prepareC4ElementFields,
   prepareC4Grouping,
+  prepareC4RecordMove,
   prepareC4RelationshipNotation,
   readC4BoundaryFields,
   readC4ElementFields,
   readC4ProjectionModel,
+  reflowC4SourceScopes,
   runC4Command,
   type MermaidC4BoundaryKind,
   type MermaidC4ElementKind,
@@ -126,6 +128,50 @@ const C4_DEFAULT_LABEL_BY_KIND: Record<string, string> = {
   Deployment_Node_L: "Left Deployment Node",
   Deployment_Node_R: "Right Deployment Node",
 };
+
+/**
+ * Only `Container*` and `Component*` C4 macros accept a `techn` slot;
+ * `Person*` and `System*` calls reject technology edits in `prepareC4ElementFields`.
+ */
+export function c4ElementSupportsTechnology(
+  kind: MermaidC4ElementKind,
+): boolean {
+  return /^(?:Container|Component)/.test(kind);
+}
+
+/**
+ * `System_Boundary`, `Container_Boundary`, and `Enterprise_Boundary` inject a
+ * fixed native type and have no editable `type` slot.
+ */
+export function c4BoundarySupportsType(kind: MermaidC4BoundaryKind): boolean {
+  return (
+    kind !== "System_Boundary" &&
+    kind !== "Container_Boundary" &&
+    kind !== "Enterprise_Boundary"
+  );
+}
+
+function starterChildKindForBoundary(
+  header: MermaidC4Header,
+  boundaryKind: MermaidC4BoundaryKind,
+): MermaidC4ElementKind {
+  if (boundaryKind === "Container_Boundary" || header === "C4Component") {
+    return "Component";
+  }
+  if (
+    boundaryKind === "System_Boundary" ||
+    boundaryKind === "Deployment_Node" ||
+    boundaryKind === "Node" ||
+    boundaryKind === "Node_L" ||
+    boundaryKind === "Node_R" ||
+    header === "C4Container" ||
+    header === "C4Deployment" ||
+    header === "C4Dynamic"
+  ) {
+    return "Container";
+  }
+  return "System";
+}
 
 /**
  * External-store controller bridging the docked C4 Architecture Studio Ribbon
@@ -406,27 +452,7 @@ export class C4StudioController extends DiagramStudioBaseController<C4StudioSnap
   addBoundary(kind: MermaidC4BoundaryKind): boolean {
     const selectedIds = this.snapshot.selectedElementIds;
     const labelBase = C4_DEFAULT_LABEL_BY_KIND[kind] ?? kind;
-    if (selectedIds.length >= 2) {
-      return this.commitC4Command(
-        (model) => {
-          const count = model.boundaries.length + 1;
-          const label = count === 1 ? labelBase : `${labelBase} ${count}`;
-          const prepared = prepareC4Grouping(model, selectedIds, {
-            kind,
-            label,
-          });
-          if (!prepared.draft) {
-            return {
-              status: "rejected",
-              source: model.sourceDocument.source,
-            };
-          }
-          return runC4Command(model, "groupC4Elements", [prepared.draft, true]);
-        },
-        { selectKind: "subgraph" },
-      );
-    }
-    const parentKey = this.snapshot.selectedBoundary
+    const selectedBoundaryKey = this.snapshot.selectedBoundary
       ? (this.snapshot.boundaries.find(
           (b) => b.selectionId === this.snapshot.selectedBoundary?.selectionId,
         )?.declarationKey ?? null)
@@ -435,9 +461,92 @@ export class C4StudioController extends DiagramStudioBaseController<C4StudioSnap
       (model) => {
         const count = model.boundaries.length + 1;
         const label = count === 1 ? labelBase : `${labelBase} ${count}`;
-        return runC4Command(model, "createC4Boundary", [
+
+        if (selectedIds.length >= 2) {
+          const prepared = prepareC4Grouping(model, selectedIds, {
+            kind,
+            label,
+          });
+          if (prepared.draft) {
+            return runC4Command(model, "groupC4Elements", [
+              prepared.draft,
+              true,
+            ]);
+          }
+        }
+
+        let parentKey = selectedBoundaryKey;
+        const singleSelectedElement =
+          selectedIds.length === 1
+            ? model.elements.find(
+                (e) => e.resolution?.selectionId === selectedIds[0],
+              )
+            : undefined;
+        if (singleSelectedElement) {
+          parentKey = singleSelectedElement.boundaryId
+            ? (model.boundaries.find(
+                (b) => b.alias === singleSelectedElement.boundaryId,
+              )?.resolution?.declarationKey ?? null)
+            : null;
+        }
+
+        const created = runC4Command(model, "createC4Boundary", [
           { kind, label, target: { parentKey } },
         ]);
+        if (created.status !== "changed" || !created.selection) {
+          return created;
+        }
+        const createdBoundary = created.model.boundaries.find(
+          (b) => b.resolution?.selectionId === created.selection,
+        );
+        const createdBoundaryKey = createdBoundary?.resolution?.declarationKey;
+        if (!createdBoundary || !createdBoundaryKey) {
+          return created;
+        }
+
+        if (singleSelectedElement) {
+          const movedTargetKey = created.model.elements.find(
+            (e) => e.resolution?.selectionId === selectedIds[0],
+          )?.resolution?.declarationKey;
+          const moveDraft = movedTargetKey
+            ? prepareC4RecordMove(
+                created.model,
+                movedTargetKey,
+                { parentKey: createdBoundaryKey },
+                "reparent",
+              )
+            : null;
+          if (moveDraft) {
+            const moved = runC4Command(created.model, "moveC4SourceRecord", [
+              moveDraft,
+              true,
+            ]);
+            if (moved.status === "changed") {
+              return { ...moved, selection: created.selection };
+            }
+          }
+        }
+
+        // Mermaid's C4 parser rejects empty `{ }` boundary blocks; seed a
+        // level-appropriate starter child element when no selection was wrapped.
+        const starterKind = starterChildKindForBoundary(
+          (created.model.headerLine as MermaidC4Header) || "C4Context",
+          kind,
+        );
+        const childBase = C4_DEFAULT_LABEL_BY_KIND[starterKind] ?? starterKind;
+        const childCount = created.model.elements.length + 1;
+        const childLabel =
+          childCount === 1 ? childBase : `${childBase} ${childCount}`;
+        const withStarter = runC4Command(created.model, "createC4Element", [
+          {
+            kind: starterKind,
+            label: childLabel,
+            target: { parentKey: createdBoundaryKey },
+          },
+        ]);
+        return withStarter.status === "changed"
+          ? { ...withStarter, selection: created.selection }
+          : created;
       },
       { selectKind: "subgraph" },
     );
@@ -481,11 +590,13 @@ export class C4StudioController extends DiagramStudioBaseController<C4StudioSnap
         return { status: "rejected", source: model.sourceDocument.source };
       }
       const current = readC4ElementFields(el);
+      const targetKind = patch.kind ?? selected.kind;
       const nextValues = {
         ...current,
         ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
         ...(patch.label !== undefined ? { label: patch.label } : {}),
-        ...(patch.technology !== undefined
+        ...(patch.technology !== undefined &&
+        c4ElementSupportsTechnology(targetKind)
           ? { technology: patch.technology }
           : {}),
         ...(patch.description !== undefined
@@ -507,10 +618,17 @@ export class C4StudioController extends DiagramStudioBaseController<C4StudioSnap
   editSelectedBoundary(patch: { label?: string; type?: string }): boolean {
     const selected = this.snapshot.selectedBoundary;
     if (!selected) return false;
+    const sanitizedPatch: { label?: string; type?: string } = {
+      ...(patch.label !== undefined ? { label: patch.label } : {}),
+      ...(patch.type !== undefined && c4BoundarySupportsType(selected.kind)
+        ? { type: patch.type }
+        : {}),
+    };
+    if (!Object.keys(sanitizedPatch).length) return false;
     return this.commitC4Command((model) =>
       runC4Command(model, "editC4BoundaryFields", [
         selected.selectionId,
-        patch,
+        sanitizedPatch,
       ]),
     );
   }
@@ -563,8 +681,35 @@ export class C4StudioController extends DiagramStudioBaseController<C4StudioSnap
     ) {
       return false;
     }
-    const nextVisual = c4ModelToGfxVisualModel(model);
-    const applied = this.applyModel(owner, nextVisual);
+    const allMatched =
+      Boolean(visual) &&
+      visual!.nodes.length === model.elements.length &&
+      (visual!.subgraphs?.length ?? 0) === model.boundaries.length &&
+      model.elements.every((el) =>
+        visual!.nodes.some(
+          (n) =>
+            n.id === el.resolution?.selectionId && n.width > 0 && n.height > 0,
+        ),
+      ) &&
+      model.boundaries.every((b) =>
+        (visual!.subgraphs ?? []).some(
+          (g) =>
+            g.id === b.resolution?.selectionId && g.width > 0 && g.height > 0,
+        ),
+      );
+    const nextVisual = allMatched
+      ? reflowC4SourceScopes(visual!, model, [
+          null,
+          ...model.boundaries
+            .map((b) => b.resolution?.selectionId)
+            .filter((id): id is string => Boolean(id)),
+        ])
+      : parseMermaidSourceToGfxVisualModel(source).model;
+    if (!nextVisual) return false;
+    const applied = this.applySourceMutation(owner, source, {
+      visualModel: nextVisual,
+      preserveSourceBytes: true,
+    }).ok;
     if (applied) this.fitDiagram();
     return applied;
   }

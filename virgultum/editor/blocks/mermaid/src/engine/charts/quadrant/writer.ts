@@ -249,13 +249,34 @@ function styleSource(style: MermaidQuadrantInlineStyle) {
     .join(", ");
 }
 
+function resolveQuadrantPointLabelForm(
+  label: string,
+  form?: MermaidQuadrantModel["points"][number]["labelForm"],
+): MermaidQuadrantModel["points"][number]["labelForm"] {
+  const effective = form ?? "plain";
+  if (effective === "plain" && (label.includes(":") || label.includes("%%")))
+    return "quoted";
+  return effective;
+}
+
+function resolveQuadrantAxisTextForm(
+  text: string,
+  form?: MermaidQuadrantModel["axes"]["x"]["startForm"],
+): MermaidQuadrantModel["axes"]["x"]["startForm"] {
+  const effective = form ?? "plain";
+  if (effective === "plain" && (text.includes("-->") || text.includes("%%")))
+    return "quoted";
+  return effective;
+}
+
 function pointLine(
   point: MermaidQuadrantModel["points"][number],
   indent = "  ",
 ) {
   const classSource = point.className ? `:::${point.className}` : "";
   const styles = styleSource(point.inlineStyle);
-  return `${indent}${encodeMermaidQuadrantText(point.label, point.labelForm)}${classSource}: [${mermaidChartDecimal(point.x)}, ${mermaidChartDecimal(point.y)}]${styles ? ` ${styles}` : ""}`;
+  const labelForm = resolveQuadrantPointLabelForm(point.label, point.labelForm);
+  return `${indent}${encodeMermaidQuadrantText(point.label, labelForm)}${classSource}: [${mermaidChartDecimal(point.x)}, ${mermaidChartDecimal(point.y)}]${styles ? ` ${styles}` : ""}`;
 }
 
 function anchorRecord(
@@ -430,7 +451,7 @@ function pointPatches(
         end: record.labelRange.end,
         replacement: encodeMermaidQuadrantText(
           newPoint.label,
-          newPoint.labelForm,
+          resolveQuadrantPointLabelForm(newPoint.label, newPoint.labelForm),
         ),
         start: record.labelRange.start,
       },
@@ -525,7 +546,12 @@ function textPatches(
             candidate.id === oldAxis.sourceRecordId,
         )
       : undefined;
-    const body = `${command.axis}-axis ${encodeMermaidQuadrantText(newAxis.start, newAxis.startForm)}${newAxis.form === "both" ? ` --> ${encodeMermaidQuadrantText(newAxis.end, newAxis.endForm)}` : newAxis.form === "left-open" ? " -->" : ""}`;
+    const startForm = resolveQuadrantAxisTextForm(
+      newAxis.start,
+      newAxis.startForm,
+    );
+    const endForm = resolveQuadrantAxisTextForm(newAxis.end, newAxis.endForm);
+    const body = `${command.axis}-axis ${encodeMermaidQuadrantText(newAxis.start, startForm)}${newAxis.form === "both" ? ` --> ${encodeMermaidQuadrantText(newAxis.end, endForm)}` : newAxis.form === "left-open" ? " -->" : ""}`;
     if (record?.kind === "axis") {
       const indent = record.raw.match(/^\s*/)?.[0] ?? "";
       let syntaxEnd = record.inlineCommentRange?.start ?? record.range.end;
@@ -610,6 +636,24 @@ function stylePatch(
   };
 }
 
+function isPlainQuadrantObject(
+  value: unknown,
+): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseQuadrantDirectiveJson(raw: string) {
+  const match = /^(\s*)%%\{\s*init\s*:\s*([\s\S]*?)\s*\}%%\s*$/.exec(raw);
+  if (!match) return null;
+  try {
+    const parsed: unknown = JSON.parse(match[2]);
+    if (!isPlainQuadrantObject(parsed)) return null;
+    return { indent: match[1], payload: parsed };
+  } catch {
+    return null;
+  }
+}
+
 function configPatches(
   previous: MermaidQuadrantModel,
   config: MermaidQuadrantConfig,
@@ -619,21 +663,68 @@ function configPatches(
       ? record.configFields.map((field) => ({ field, record }))
       : [],
   );
-  const patches: MermaidQuadrantSourcePatch[] = [];
+  const ownedUpdates: Array<{
+    field: string;
+    owner: (typeof existing)[number];
+    value: unknown;
+  }> = [];
   const missing: Array<[string, unknown]> = [];
   for (const [field, value] of Object.entries(config)) {
     const owner = [...existing]
       .reverse()
       .find((candidate) => candidate.field.field === field);
-    if (owner) {
-      patches.push({
-        end: owner.field.valueRange.end,
-        replacement: String(value),
-        start: owner.field.valueRange.start,
-      });
-    } else missing.push([field, value]);
+    if (owner) ownedUpdates.push({ field, owner, value });
+    else missing.push([field, value]);
   }
   if (missing.length) {
+    const directives = [...previous.sourceDocument.records]
+      .reverse()
+      .filter((record) => record.kind === "directive");
+    const parsedDirectives = directives
+      .map((record) => ({
+        parsed: parseQuadrantDirectiveJson(record.raw),
+        record,
+      }))
+      .filter(
+        (
+          entry,
+        ): entry is {
+          parsed: NonNullable<ReturnType<typeof parseQuadrantDirectiveJson>>;
+          record: MermaidQuadrantSourceRecord;
+        } => Boolean(entry.parsed),
+      );
+    const mergeTarget =
+      parsedDirectives.find((entry) =>
+        isPlainQuadrantObject(entry.parsed.payload.quadrantChart),
+      ) ??
+      parsedDirectives.find(
+        (entry) => entry.parsed.payload.quadrantChart === undefined,
+      );
+    if (mergeTarget) {
+      const payload = { ...mergeTarget.parsed.payload };
+      const quadrantChart = isPlainQuadrantObject(payload.quadrantChart)
+        ? { ...(payload.quadrantChart as Record<string, unknown>) }
+        : {};
+      for (const update of ownedUpdates) {
+        if (update.owner.record.id === mergeTarget.record.id)
+          quadrantChart[update.field] = update.value;
+      }
+      for (const [field, value] of missing) quadrantChart[field] = value;
+      payload.quadrantChart = quadrantChart;
+      const patches: MermaidQuadrantSourcePatch[] = ownedUpdates
+        .filter((update) => update.owner.record.id !== mergeTarget.record.id)
+        .map((update) => ({
+          end: update.owner.field.valueRange.end,
+          replacement: String(update.value),
+          start: update.owner.field.valueRange.start,
+        }));
+      patches.push({
+        end: mergeTarget.record.range.end,
+        replacement: `${mergeTarget.parsed.indent}%%{init: ${JSON.stringify(payload)}}%%`,
+        start: mergeTarget.record.range.start,
+      });
+      return patches;
+    }
     const header = previous.sourceDocument.records.find(
       (record) => record.kind === "header",
     );
@@ -641,6 +732,13 @@ function configPatches(
     const entries = missing
       .map(([field, value]) => `"${field}": ${JSON.stringify(value)}`)
       .join(", ");
+    const patches: MermaidQuadrantSourcePatch[] = ownedUpdates.map(
+      (update) => ({
+        end: update.owner.field.valueRange.end,
+        replacement: String(update.value),
+        start: update.owner.field.valueRange.start,
+      }),
+    );
     patches.push(
       insertionBefore(
         previous,
@@ -648,8 +746,13 @@ function configPatches(
         `%%{init: {"quadrantChart": {${entries}}}}%%`,
       ),
     );
+    return patches;
   }
-  return patches;
+  return ownedUpdates.map((update) => ({
+    end: update.owner.field.valueRange.end,
+    replacement: String(update.value),
+    start: update.owner.field.valueRange.start,
+  }));
 }
 
 function metadataPatch(

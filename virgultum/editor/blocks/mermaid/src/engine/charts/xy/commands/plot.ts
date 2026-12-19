@@ -7,6 +7,7 @@ import {
   changesXyOrder,
   invalidXyCommand,
   normalizedXyText,
+  resolveXyTextForm,
   validXyCommand,
 } from "./shared.js";
 
@@ -55,10 +56,7 @@ export function validateMermaidXyPlotCommand(
           !Number.isFinite(point.value) ||
           (point.label !== undefined &&
             (!normalizedXyText(point.label) ||
-              !mermaidXyTextFitsForm(
-                point.label.trim(),
-                point.labelForm ?? "plain",
-              ))),
+              !mermaidXyTextFitsForm(point.label.trim(), "quoted"))),
       )
     )
       return invalidXyCommand("xy.plot-point-invalid");
@@ -82,18 +80,18 @@ export function validateMermaidXyPlotCommand(
   const selection = { id: plot.id, kind: "plot" as const };
   if (command.type === "plot.rename") {
     const title = normalizedXyText(command.title);
-    if (
-      title &&
-      !mermaidXyTextFitsForm(
-        title,
-        command.titleForm ?? plot.titleForm ?? "quoted",
-      )
-    )
+    const effectiveForm = title
+      ? resolveXyTextForm(
+          title,
+          command.titleForm ?? plot.titleForm ?? "quoted",
+        )
+      : undefined;
+    if (title && !mermaidXyTextFitsForm(title, effectiveForm!))
       return invalidXyCommand("xy.text-form-invalid", selection);
     if (
       (title === plot.title &&
         plot.titleExplicit &&
-        (command.titleForm ?? plot.titleForm) === plot.titleForm) ||
+        effectiveForm === plot.titleForm) ||
       (!title && !plot.titleExplicit)
     )
       return invalidXyCommand("xy.no-change", selection);

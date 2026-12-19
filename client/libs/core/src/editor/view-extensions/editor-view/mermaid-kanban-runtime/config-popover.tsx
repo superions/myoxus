@@ -43,6 +43,22 @@ export function KanbanConfigPopover({
     .map((field) => ({ type: "config", field, value: draft[field] }));
   const tickets = String(draft.ticketBaseUrl ?? "");
   const unsafe = tickets && !kanbanTicketHref(tickets, "TICKET");
+  const rawSectionWidth = draft.sectionWidth;
+  const sectionWidthBlank =
+    rawSectionWidth === "" ||
+    rawSectionWidth === undefined ||
+    rawSectionWidth === null ||
+    (typeof rawSectionWidth === "string" && rawSectionWidth.trim() === "");
+  const sectionWidthNumber = Number(rawSectionWidth);
+  const sectionWidthInvalid =
+    kind === "appearance" &&
+    (sectionWidthBlank ||
+      !Number.isFinite(sectionWidthNumber) ||
+      sectionWidthNumber < 1);
+  const sectionWidthValue =
+    sectionWidthBlank || !Number.isFinite(sectionWidthNumber)
+      ? ""
+      : sectionWidthNumber;
   return (
     <Stack gap="sm" p="sm" w={320}>
       <MyoxusText typographySlot="dense-label">
@@ -58,9 +74,10 @@ export function KanbanConfigPopover({
           <MyoxusText>{String(draft.sectionWidth)}</MyoxusText>
         ) : (
           <NumberInput
+            error={sectionWidthInvalid ? messages.pieInvalid() : undefined}
             label={t["com.myoxus.database.view.column-width"]()}
             min={1}
-            value={Number(draft.sectionWidth)}
+            value={sectionWidthValue}
             onChange={(value) => setDraft({ ...draft, sectionWidth: value })}
           />
         )
@@ -110,7 +127,7 @@ export function KanbanConfigPopover({
         {!readonly ? (
           <Button
             variant="primary"
-            disabled={Boolean(unsafe)}
+            disabled={Boolean(unsafe) || sectionWidthInvalid}
             onClick={() => {
               const result = props.onCommand(commands, basis);
               if (result.changed || result.reason === "no-change") onClose();

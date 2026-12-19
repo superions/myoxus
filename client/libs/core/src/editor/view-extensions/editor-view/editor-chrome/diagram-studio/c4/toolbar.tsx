@@ -58,7 +58,11 @@ import {
   DiagramStudioShell,
   keepEditorFocus,
 } from "../shell";
-import { C4StudioController } from "./controller";
+import {
+  c4BoundarySupportsType,
+  c4ElementSupportsTechnology,
+  C4StudioController,
+} from "./controller";
 
 const C4_PEOPLE_SYSTEMS: readonly MermaidC4ElementKind[] = [
   "Person",
@@ -169,7 +173,19 @@ export function C4StudioToolbar({
     setEditOpen(false);
   }, []);
 
-  const effectiveReadonly = readonly || !editor;
+  const effectiveReadonly = Boolean(
+    readonly || !editor || editor.store.readonly,
+  );
+
+  const selectionIdentity =
+    state.selectedElement?.selectionId ??
+    state.selectedBoundary?.selectionId ??
+    state.selectedRelationship?.selectionId ??
+    state.selectionKind;
+
+  useEffect(() => {
+    setEditOpen(false);
+  }, [selectionIdentity]);
 
   const selectedSourceElement = useMemo(() => {
     const id = state.selectedElementIds[0];
@@ -632,43 +648,68 @@ export function C4StudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={300} data-testid="c4-element-fields-popover">
-            <MyoxusTextInput
-              value={labelDraft}
-              onChange={setLabelDraft}
-              placeholder={state.selectedElement.alias}
-              data-testid="c4-element-label-input"
-            />
-            <MyoxusTextInput
-              value={techDraft}
-              onChange={setTechDraft}
-              placeholder={t["com.myoxus.diagram.studio.c4.technology"]()}
-              data-testid="c4-element-tech-input"
-            />
-            <MyoxusTextInput
-              value={descDraft}
-              onChange={setDescDraft}
-              placeholder={t["com.myoxus.diagram.studio.c4.description"]()}
-              data-testid="c4-element-desc-input"
-            />
-            <Group justify="flex-end">
-              <Button
-                variant="primary"
-                size="small"
-                data-testid="c4-element-apply"
-                onClick={() => {
-                  controller.editSelectedElement({
-                    label: labelDraft,
-                    technology: techDraft,
-                    description: descDraft,
-                  });
-                  setEditOpen(false);
-                }}
-              >
-                {t["com.myoxus.editor.mermaid.architecture-apply"]()}
-              </Button>
-            </Group>
-          </Stack>
+          {(() => {
+            const supportsTech = c4ElementSupportsTechnology(
+              state.selectedElement.kind,
+            );
+            const submitElementEdit = () => {
+              controller.editSelectedElement({
+                label: labelDraft,
+                ...(supportsTech ? { technology: techDraft } : {}),
+                description: descDraft,
+              });
+              setEditOpen(false);
+            };
+            return (
+              <Stack gap="xs" w={300} data-testid="c4-element-fields-popover">
+                <MyoxusTextInput
+                  value={labelDraft}
+                  onChange={setLabelDraft}
+                  placeholder={state.selectedElement.alias}
+                  data-testid="c4-element-label-input"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      submitElementEdit();
+                    }
+                  }}
+                />
+                {supportsTech && (
+                  <MyoxusTextInput
+                    value={techDraft}
+                    onChange={setTechDraft}
+                    placeholder={t["com.myoxus.diagram.studio.c4.technology"]()}
+                    data-testid="c4-element-tech-input"
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        submitElementEdit();
+                      }
+                    }}
+                  />
+                )}
+                <MyoxusTextInput
+                  value={descDraft}
+                  onChange={setDescDraft}
+                  placeholder={t["com.myoxus.diagram.studio.c4.description"]()}
+                  data-testid="c4-element-desc-input"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      submitElementEdit();
+                    }
+                  }}
+                />
+                <Group justify="flex-end">
+                  <Button
+                    variant="primary"
+                    size="small"
+                    data-testid="c4-element-apply"
+                    onClick={submitElementEdit}
+                  >
+                    {t["com.myoxus.editor.mermaid.architecture-apply"]()}
+                  </Button>
+                </Group>
+              </Stack>
+            );
+          })()}
         </PopoverContent>
       </Popover>
 
@@ -747,33 +788,53 @@ export function C4StudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={280}>
-            <MyoxusTextInput
-              value={labelDraft}
-              onChange={setLabelDraft}
-              placeholder={state.selectedBoundary.alias}
-            />
-            <MyoxusTextInput
-              value={techDraft}
-              onChange={setTechDraft}
-              placeholder={t["com.myoxus.diagram.studio.c4.technology"]()}
-            />
-            <Group justify="flex-end">
-              <Button
-                variant="primary"
-                size="small"
-                onClick={() => {
-                  controller.editSelectedBoundary({
-                    label: labelDraft,
-                    type: techDraft,
-                  });
-                  setEditOpen(false);
-                }}
-              >
-                {t["com.myoxus.editor.mermaid.architecture-apply"]()}
-              </Button>
-            </Group>
-          </Stack>
+          {(() => {
+            const supportsType = c4BoundarySupportsType(
+              state.selectedBoundary.kind,
+            );
+            const submitBoundaryEdit = () => {
+              controller.editSelectedBoundary({
+                label: labelDraft,
+                ...(supportsType ? { type: techDraft } : {}),
+              });
+              setEditOpen(false);
+            };
+            return (
+              <Stack gap="xs" w={280}>
+                <MyoxusTextInput
+                  value={labelDraft}
+                  onChange={setLabelDraft}
+                  placeholder={state.selectedBoundary.alias}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      submitBoundaryEdit();
+                    }
+                  }}
+                />
+                {supportsType && (
+                  <MyoxusTextInput
+                    value={techDraft}
+                    onChange={setTechDraft}
+                    placeholder={t["com.myoxus.diagram.studio.c4.technology"]()}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        submitBoundaryEdit();
+                      }
+                    }}
+                  />
+                )}
+                <Group justify="flex-end">
+                  <Button
+                    variant="primary"
+                    size="small"
+                    onClick={submitBoundaryEdit}
+                  >
+                    {t["com.myoxus.editor.mermaid.architecture-apply"]()}
+                  </Button>
+                </Group>
+              </Stack>
+            );
+          })()}
         </PopoverContent>
       </Popover>
 
@@ -823,33 +884,48 @@ export function C4StudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={280}>
-            <MyoxusTextInput
-              value={labelDraft}
-              onChange={setLabelDraft}
-              placeholder="Uses"
-            />
-            <MyoxusTextInput
-              value={techDraft}
-              onChange={setTechDraft}
-              placeholder={t["com.myoxus.diagram.studio.c4.technology"]()}
-            />
-            <Group justify="flex-end">
-              <Button
-                variant="primary"
-                size="small"
-                onClick={() => {
-                  controller.editSelectedRelationship({
-                    label: labelDraft,
-                    technology: techDraft,
-                  });
-                  setEditOpen(false);
-                }}
-              >
-                {t["com.myoxus.editor.mermaid.architecture-apply"]()}
-              </Button>
-            </Group>
-          </Stack>
+          {(() => {
+            const submitRelEdit = () => {
+              controller.editSelectedRelationship({
+                label: labelDraft,
+                technology: techDraft,
+              });
+              setEditOpen(false);
+            };
+            return (
+              <Stack gap="xs" w={280}>
+                <MyoxusTextInput
+                  value={labelDraft}
+                  onChange={setLabelDraft}
+                  placeholder="Uses"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      submitRelEdit();
+                    }
+                  }}
+                />
+                <MyoxusTextInput
+                  value={techDraft}
+                  onChange={setTechDraft}
+                  placeholder={t["com.myoxus.diagram.studio.c4.technology"]()}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      submitRelEdit();
+                    }
+                  }}
+                />
+                <Group justify="flex-end">
+                  <Button
+                    variant="primary"
+                    size="small"
+                    onClick={submitRelEdit}
+                  >
+                    {t["com.myoxus.editor.mermaid.architecture-apply"]()}
+                  </Button>
+                </Group>
+              </Stack>
+            );
+          })()}
         </PopoverContent>
       </Popover>
 

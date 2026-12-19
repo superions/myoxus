@@ -755,6 +755,9 @@ describe("Mermaid Architecture family", () => {
     );
     expect(core.height).toBeLessThan(unalignedCore.height);
     expect(bus.y).toBeGreaterThan(core.y + core.height);
+    expect(platform.y).toBeGreaterThanOrEqual(32);
+    expect(bus.width).toBe(24);
+    expect(bus.height).toBe(24);
     expect(architectureNodeGfxData(application)).toMatchObject({
       intrinsicHeight: application.height,
       intrinsicWidth: application.width,

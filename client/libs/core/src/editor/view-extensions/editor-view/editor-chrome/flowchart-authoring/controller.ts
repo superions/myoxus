@@ -95,7 +95,8 @@ export type FlowchartAuthoringSnapshot = DiagramStudioBaseSnapshot & {
     readonly parentId?: string;
     readonly direction?: MermaidVisualDirection;
   }>;
-  readonly selectionKind: "none" | "node" | "multi-node" | "edge" | "subgraph";
+  readonly selectionKind:
+    "none" | "node" | "multi-node" | "edge" | "subgraph" | "multi";
   readonly selectedNodeIds: readonly string[];
   readonly selectedNode: FlowchartSelectedNodeSnapshot | null;
   readonly selectedEdge: FlowchartSelectedEdgeSnapshot | null;
@@ -227,12 +228,12 @@ export class FlowchartAuthoringController extends DiagramStudioBaseController<Fl
         };
         textTargets.push({ kind: "node", editKey: node.id });
       }
-    } else if (nodeIds.length > 1) {
+    } else if (nodeIds.length > 1 && !edgeIds.length && !subgraphIds.length) {
       selectionKind = "multi-node";
       for (const id of nodeIds) {
         textTargets.push({ kind: "node", editKey: id });
       }
-    } else if (edgeIds.length === 1) {
+    } else if (edgeIds.length === 1 && !nodeIds.length && !subgraphIds.length) {
       const edge = model.edges.find((item) => item.id === edgeIds[0]);
       if (edge) {
         selectionKind = "edge";
@@ -245,7 +246,7 @@ export class FlowchartAuthoringController extends DiagramStudioBaseController<Fl
         };
         textTargets.push({ kind: "edge", editKey: edge.id });
       }
-    } else if (subgraphIds.length === 1) {
+    } else if (subgraphIds.length === 1 && !nodeIds.length && !edgeIds.length) {
       const subgraphIndex = (model.subgraphs ?? []).findIndex(
         (item) => item.id === subgraphIds[0],
       );
@@ -277,6 +278,17 @@ export class FlowchartAuthoringController extends DiagramStudioBaseController<Fl
           parentOptions,
         };
         textTargets.push({ kind: "subgraph", editKey: subgraph.id });
+      }
+    } else if (nodeIds.length + edgeIds.length + subgraphIds.length > 0) {
+      selectionKind = "multi";
+      for (const id of nodeIds) {
+        textTargets.push({ kind: "node", editKey: id });
+      }
+      for (const id of edgeIds) {
+        textTargets.push({ kind: "edge", editKey: id });
+      }
+      for (const id of subgraphIds) {
+        textTargets.push({ kind: "subgraph", editKey: id });
       }
     }
 
@@ -384,12 +396,49 @@ export class FlowchartAuthoringController extends DiagramStudioBaseController<Fl
     const owner = this.ensureOwner();
     if (!owner) return false;
     const { nodeIds } = this.getSelectionIdentities();
-    const [ok] = this.host.std.command.exec(addMermaidGfxSubgraphCommand, {
-      model: owner,
-      selectedNodeIds: nodeIds,
-    });
-    if (ok) this.refresh();
-    return ok;
+    let [ok, result] = this.host.std.command.exec(
+      addMermaidGfxSubgraphCommand,
+      {
+        model: owner,
+        selectedNodeIds: nodeIds,
+      },
+    );
+    if (!ok && nodeIds.length > 0) {
+      // Selected nodes span different parent groups; create an empty top-level group instead of silently no-oping.
+      [ok, result] = this.host.std.command.exec(addMermaidGfxSubgraphCommand, {
+        model: owner,
+        selectedNodeIds: [],
+      });
+    }
+    if (!ok) return false;
+    if (result?.subgraphId) {
+      const createdModel = this.readVisualModel(owner);
+      const created = createdModel?.subgraphs?.find(
+        (sg) => sg.id === result.subgraphId,
+      );
+      if (createdModel && created && created.nodeIds.length > 0) {
+        const members = new Set(created.nodeIds);
+        const overlapsSibling = createdModel.nodes.some(
+          (node) =>
+            !members.has(node.id) &&
+            node.x < created.x + created.width + 12 &&
+            node.x + node.width + 12 > created.x &&
+            node.y < created.y + created.height + 12 &&
+            node.y + node.height + 12 > created.y,
+        );
+        const clippedMember = createdModel.nodes.some(
+          (node) =>
+            members.has(node.id) &&
+            (node.x - created.x < 16 || node.y - created.y < 32),
+        );
+        if (overlapsSibling || clippedMember) {
+          this.applyModel(owner, layoutMeasuredFlowchart(createdModel));
+        }
+      }
+      this.selectGfxSubgraph(owner, result.subgraphId);
+    }
+    this.refresh();
+    return true;
   }
 
   setDirection(direction: MermaidVisualDirection): boolean {

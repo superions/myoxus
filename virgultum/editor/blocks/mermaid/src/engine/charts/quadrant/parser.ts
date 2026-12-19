@@ -199,6 +199,27 @@ function matchingRange(
   );
 }
 
+function findUnquotedArrow(body: string) {
+  let quote = "";
+  let markdown = false;
+  for (let index = 0; index <= body.length - 3; index += 1) {
+    const character = body[index];
+    if (quote) {
+      if (character === "\\") index += 1;
+      else if (quote === '"' && character === "`") markdown = !markdown;
+      else if (character === quote && !markdown) quote = "";
+      continue;
+    }
+    if (character === '"') {
+      quote = character;
+      markdown = body[index + 1] === "`";
+      continue;
+    }
+    if (body.startsWith("-->", index)) return index;
+  }
+  return -1;
+}
+
 function parseAxis(
   lexical: MermaidQuadrantLexicalRecord,
   syntax: string,
@@ -208,7 +229,7 @@ function parseAxis(
   if (!match) return null;
   const body = match[2].replace(/;\s*$/, "").trim();
   if (body.startsWith("-->")) return null;
-  const arrow = body.indexOf("-->");
+  const arrow = findUnquotedArrow(body);
   let form: MermaidQuadrantAxisForm = "single";
   let start = body;
   let end: string | undefined;

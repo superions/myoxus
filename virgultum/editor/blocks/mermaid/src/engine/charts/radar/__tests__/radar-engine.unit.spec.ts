@@ -175,4 +175,17 @@ describe("Radar source engine", () => {
       positional.model.curves.find(({ name }) => name === "Target")!,
     ).toMatchObject({ sourceForm: "positional" });
   });
+
+  test("keeps special characters quoted when relabelling radar axes", () => {
+    const base = 'radar-beta\n  axis a["Alpha"], b["Beta"]\n';
+    const initial = parseMermaidRadarSource(base)!;
+    const relabelled = apply(base, initial, {
+      axisId: initial.axes[0]!.id,
+      label: 'A, [B] "C"',
+      type: "axis.label",
+    });
+    expect(relabelled.source).toContain('axis a["A, [B] \\"C\\""], b["Beta"]');
+    expect(relabelled.model.axes[0]?.label).toBe('A, [B] "C"');
+    expect(relabelled.model.diagnostics).toEqual([]);
+  });
 });

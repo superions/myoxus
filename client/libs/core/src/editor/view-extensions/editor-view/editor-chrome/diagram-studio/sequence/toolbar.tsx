@@ -182,7 +182,21 @@ export function SequenceStudioToolbar({
     setLabelOpen(false);
   }, []);
 
-  const effectiveReadonly = readonly || !editor;
+  const effectiveReadonly = Boolean(
+    readonly || !editor || editor.store.readonly,
+  );
+
+  const selectionIdentity =
+    state.selectedParticipant?.sourceKey ??
+    state.selectedMessage?.id ??
+    state.selectedNote?.id ??
+    state.selectedFragment?.id ??
+    state.selectedBackground?.id ??
+    state.selectionKind;
+
+  useEffect(() => {
+    setLabelOpen(false);
+  }, [selectionIdentity]);
 
   const participantItems = useMemo(
     () =>
@@ -615,8 +629,8 @@ export function SequenceStudioToolbar({
         variant="plain"
         size="small"
         disabled={!state.selectedParticipant.canMoveLeft}
-        aria-label={t["com.myoxus.keyboardShortcuts.moveUp"]()}
-        tooltip={t["com.myoxus.keyboardShortcuts.moveUp"]()}
+        aria-label={t["com.myoxus.editor.table.move-left"]()}
+        tooltip={t["com.myoxus.editor.table.move-left"]()}
         tooltipOptions={{ side: "bottom" }}
         data-testid="sequence-ribbon-move-left"
         onMouseDown={keepEditorFocus}
@@ -631,8 +645,8 @@ export function SequenceStudioToolbar({
         variant="plain"
         size="small"
         disabled={!state.selectedParticipant.canMoveRight}
-        aria-label={t["com.myoxus.keyboardShortcuts.moveDown"]()}
-        tooltip={t["com.myoxus.keyboardShortcuts.moveDown"]()}
+        aria-label={t["com.myoxus.editor.table.move-right"]()}
+        tooltip={t["com.myoxus.editor.table.move-right"]()}
         tooltipOptions={{ side: "bottom" }}
         data-testid="sequence-ribbon-move-right"
         onMouseDown={keepEditorFocus}

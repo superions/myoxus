@@ -88,16 +88,29 @@ export function PacketAppearancePopover({
             label={packetConfigLabel(field)}
             value={
               typeof draft[field] === "number"
-                ? draft[field]
-                : String(draft[field] ?? "")
+                ? Number.isFinite(draft[field])
+                  ? draft[field]
+                  : ""
+                : typeof draft[field] === "string"
+                  ? draft[field]
+                  : ""
+            }
+            error={
+              typeof draft[field] !== "number" || !Number.isFinite(draft[field])
             }
             disabled={readonly}
-            onChange={(value) =>
+            onChange={(value) => {
+              const parsed =
+                typeof value === "number"
+                  ? value
+                  : typeof value === "string" && value.trim() !== ""
+                    ? Number(value)
+                    : Number.NaN;
               change({
                 ...draft,
-                [field]: typeof value === "number" ? value : Number.NaN,
-              })
-            }
+                [field]: Number.isFinite(parsed) ? parsed : "",
+              });
+            }}
           />
         ),
       )}

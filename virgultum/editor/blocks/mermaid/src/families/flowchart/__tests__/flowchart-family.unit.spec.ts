@@ -731,7 +731,15 @@ describe("Mermaid Flowchart family module", () => {
       stableSource,
       "flowchart",
     ).model!;
-    expect(createFlowchartGfxSubgraph(stableModel, [])).toBeNull();
+    const emptyGroup = createFlowchartGfxSubgraph(stableModel, []);
+    expect(emptyGroup).toBeTruthy();
+    expect(emptyGroup?.nodeIds).toEqual([]);
+    expect(emptyGroup!.x).toBeGreaterThan(
+      Math.max(...stableModel.nodes.map((node) => node.x + node.width)),
+    );
+
+    const singleNodeGroup = createFlowchartGfxSubgraph(stableModel, ["A"]);
+    expect(singleNodeGroup?.nodeIds).toEqual(["A"]);
 
     expect(
       createFlowchartGfxSubgraph(stableModel, ["B", "A", "missing"]),

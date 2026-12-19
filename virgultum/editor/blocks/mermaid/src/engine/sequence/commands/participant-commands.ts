@@ -209,11 +209,23 @@ export function editSequenceParticipant(
           return sequenceNoChange(model, "invalid", m.sequencePatchRejected());
         patches.push(...updates);
       } else {
-        const at = record.values.id!.end;
-        patches.push({
-          range: { start: at, end: at },
-          value: `@{type: ${changes.type}}`,
-        });
+        const actorKeyword =
+          changes.type === "participant"
+            ? /^(\s*(?:create\s+)?)(actor)\b/i.exec(record.raw)
+            : null;
+        if (actorKeyword) {
+          const start = record.range.start + actorKeyword[1]!.length;
+          patches.push({
+            range: { start, end: start + actorKeyword[2]!.length },
+            value: "participant",
+          });
+        } else {
+          const at = record.values.id!.end;
+          patches.push({
+            range: { start: at, end: at },
+            value: `@{type: ${changes.type}}`,
+          });
+        }
       }
     }
     if (changes.label !== undefined && changes.label !== p.label) {

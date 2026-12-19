@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-import { downloadBlob } from "@myoxus/ui-facade";
-
+import { I18n } from "@myoxus/i18n";
+import { downloadBlob, notify } from "@myoxus/ui-facade";
 import { effect } from "@preact/signals-core";
 import {
   applyMermaidVisualModelCommand,
@@ -164,23 +164,31 @@ export abstract class DiagramStudioBaseController<
     for (const listener of this.listeners) listener();
   }
 
+  private matchesOwner(owner: MermaidBlockModel): boolean {
+    return this.matchesDiagramType(
+      parseMermaidSourceToGfxVisualModel(getMermaidBlockSource(owner.props))
+        .diagramType,
+    );
+  }
+
   protected findOwner(): MermaidBlockModel | null {
     if (!this.host) return null;
     const store = this.host.store;
-    const mermaidBlocks = store
+    const matchingOwners = store
       .getBlocksByFlavour("myoxus:mermaid")
       .map((item) => item.model)
-      .filter((model): model is MermaidBlockModel =>
-        isMermaidBlockModel(model),
+      .filter(
+        (model): model is MermaidBlockModel =>
+          isMermaidBlockModel(model) && this.matchesOwner(model),
       );
 
-    if (!mermaidBlocks.length) return null;
+    if (!matchingOwners.length) return null;
 
     // Prefer an owner matching the active canvas selection when multiple exist.
     const gfx = this.gfx;
     const selected = gfx?.selection.selectedElements ?? [];
     if (selected.length) {
-      for (const owner of mermaidBlocks) {
+      for (const owner of matchingOwners) {
         if (selected.some((el) => el.id === owner.id)) {
           return owner;
         }
@@ -197,26 +205,13 @@ export abstract class DiagramStudioBaseController<
     }
 
     // Prefer a native surface-level owner matching this diagram family.
-    const surfaceOwner = mermaidBlocks.find((owner) => {
+    const surfaceOwner = matchingOwners.find((owner) => {
       const parent = store.getParent(owner.id);
-      const parsed = parseMermaidSourceToGfxVisualModel(
-        getMermaidBlockSource(owner.props),
-      );
-      return (
-        parent?.flavour === "myoxus:surface" &&
-        this.matchesDiagramType(parsed.diagramType)
-      );
+      return parent?.flavour === "myoxus:surface";
     });
     if (surfaceOwner) return surfaceOwner;
 
-    return (
-      mermaidBlocks.find((owner) =>
-        this.matchesDiagramType(
-          parseMermaidSourceToGfxVisualModel(getMermaidBlockSource(owner.props))
-            .diagramType,
-        ),
-      ) ?? null
-    );
+    return matchingOwners[0] ?? null;
   }
 
   protected ensureOwner(): MermaidBlockModel | null {
@@ -516,12 +511,25 @@ export abstract class DiagramStudioBaseController<
     );
   }
 
-  async exportSvg(title: string) {
-    const rendered = await renderMermaidSvg(this.snapshot.source);
-    const fileName = `${normalizeMermaidExportFileName(title)}.svg`;
-    downloadDiagramBlob(
-      new Blob([rendered.svg], { type: "image/svg+xml;charset=utf-8" }),
-      fileName,
-    );
+  async exportSvg(title: string): Promise<boolean> {
+    try {
+      const rendered = await renderMermaidSvg(this.snapshot.source);
+      const fileName = `${normalizeMermaidExportFileName(title)}.svg`;
+      downloadDiagramBlob(
+        new Blob([rendered.svg], { type: "image/svg+xml;charset=utf-8" }),
+        fileName,
+      );
+      return true;
+    } catch (error) {
+      const detail =
+        error instanceof Error && error.message.trim()
+          ? error.message.trim()
+          : undefined;
+      notify.error({
+        title: I18n.t("Export failed"),
+        ...(detail ? { message: detail } : {}),
+      });
+      return false;
+    }
   }
 }

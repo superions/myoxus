@@ -149,10 +149,41 @@ export function ClassStudioToolbar({
     setEditOpen(false);
   }, []);
 
-  const effectiveReadonly = readonly || !editor;
+  const effectiveReadonly = Boolean(
+    readonly || !editor || editor.store.readonly,
+  );
   const canConnectTwo =
     !effectiveReadonly && state.selectedClassSourceIds.length === 2;
   const canOpenRel = !effectiveReadonly && state.classes.length >= 2;
+
+  const selectionIdentity =
+    state.selectedClass?.sourceKey ??
+    state.selectedRelation?.id ??
+    state.selectedNamespace?.sourceKey ??
+    state.selectedNote?.id ??
+    state.selectionKind;
+
+  useEffect(() => {
+    setEditOpen(false);
+    setMembersOpen(false);
+  }, [selectionIdentity]);
+
+  const submitNewMember = () => {
+    if (!memberName.trim()) return;
+    const ok = controller.addMember({
+      kind: memberKind,
+      visibility: memberVis,
+      name: memberName,
+      type: memberKind === "attribute" ? memberType : "",
+      parameters: memberKind === "operation" ? memberParams : "",
+      returnType: memberKind === "operation" ? memberType : "",
+      classifier: memberClassifier,
+    });
+    if (ok) {
+      setMemberName("");
+      setMemberParams("");
+    }
+  };
 
   const typeGalleryItems = useMemo(
     () => [
@@ -279,6 +310,7 @@ export function ClassStudioToolbar({
               setMemberName("");
               setMemberType("string");
               setMemberParams("");
+              setMemberClassifier("");
               setMembersOpen(next);
             }}
           >
@@ -356,12 +388,22 @@ export function ClassStudioToolbar({
                   memberKind === "operation" ? "findById" : "fieldName"
                 }
                 data-testid="class-member-name-input"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    submitNewMember();
+                  }
+                }}
               />
               <MyoxusTextInput
                 value={memberType}
                 onChange={setMemberType}
                 placeholder={memberKind === "operation" ? "void" : "string"}
                 data-testid="class-member-type-input"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    submitNewMember();
+                  }
+                }}
               />
             </Group>
             {memberKind === "operation" && (
@@ -370,6 +412,11 @@ export function ClassStudioToolbar({
                 onChange={setMemberParams}
                 placeholder="id: string"
                 data-testid="class-member-params-input"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    submitNewMember();
+                  }
+                }}
               />
             )}
             <Group justify="space-between" gap="xs" wrap="nowrap">
@@ -401,21 +448,7 @@ export function ClassStudioToolbar({
                 size="small"
                 disabled={!memberName.trim()}
                 data-testid="class-member-add-confirm"
-                onClick={() => {
-                  const ok = controller.addMember({
-                    kind: memberKind,
-                    visibility: memberVis,
-                    name: memberName,
-                    type: memberKind === "attribute" ? memberType : "",
-                    parameters: memberKind === "operation" ? memberParams : "",
-                    returnType: memberKind === "operation" ? memberType : "",
-                    classifier: memberClassifier,
-                  });
-                  if (ok) {
-                    setMemberName("");
-                    setMemberParams("");
-                  }
-                }}
+                onClick={submitNewMember}
               >
                 {t["com.myoxus.editor.mermaid.architecture-add"]()}
               </Button>
@@ -676,63 +709,78 @@ export function ClassStudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={300} data-testid="class-edit-popover">
-            <MyoxusTextInput
-              value={labelDraft}
-              onChange={setLabelDraft}
-              placeholder="Class name"
-              data-testid="class-label-input"
-            />
-            <MyoxusTextInput
-              value={genericDraft}
-              onChange={setGenericDraft}
-              placeholder={t["com.myoxus.editor.mermaid.class-generic"]()}
-              data-testid="class-generic-input"
-            />
-            <Menu
-              noPortal
-              contentOptions={{ align: "start" }}
-              items={CLASS_ANNOTATIONS.map((item) => (
-                <MenuItem
-                  key={item.id || "none"}
-                  suffixIcon={
-                    annotationDraft === item.id ? <CheckIcon /> : undefined
-                  }
-                  onClick={() => setAnnotationDraft(item.id)}
+          {(() => {
+            const submitClassEdit = () => {
+              controller.editSelectedClass({
+                label: labelDraft,
+                genericType: genericDraft,
+                annotation: annotationDraft,
+              });
+              setEditOpen(false);
+            };
+            return (
+              <Stack gap="xs" w={300} data-testid="class-edit-popover">
+                <MyoxusTextInput
+                  value={labelDraft}
+                  onChange={setLabelDraft}
+                  placeholder="Class name"
+                  data-testid="class-label-input"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      submitClassEdit();
+                    }
+                  }}
+                />
+                <MyoxusTextInput
+                  value={genericDraft}
+                  onChange={setGenericDraft}
+                  placeholder={t["com.myoxus.editor.mermaid.class-generic"]()}
+                  data-testid="class-generic-input"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      submitClassEdit();
+                    }
+                  }}
+                />
+                <Menu
+                  noPortal
+                  contentOptions={{ align: "start" }}
+                  items={CLASS_ANNOTATIONS.map((item) => (
+                    <MenuItem
+                      key={item.id || "none"}
+                      suffixIcon={
+                        annotationDraft === item.id ? <CheckIcon /> : undefined
+                      }
+                      onClick={() => setAnnotationDraft(item.id)}
+                    >
+                      {item.label}
+                    </MenuItem>
+                  ))}
                 >
-                  {item.label}
-                </MenuItem>
-              ))}
-            >
-              <Button
-                block
-                justifyContent="space-between"
-                variant="plain"
-                size="small"
-                suffix={<ChevronDownIcon />}
-              >
-                {CLASS_ANNOTATIONS.find((a) => a.id === annotationDraft)
-                  ?.label ?? annotationDraft}
-              </Button>
-            </Menu>
-            <Group justify="flex-end">
-              <Button
-                variant="primary"
-                size="small"
-                data-testid="class-edit-apply"
-                onClick={() => {
-                  controller.editSelectedClass({
-                    label: labelDraft,
-                    genericType: genericDraft,
-                    annotation: annotationDraft,
-                  });
-                  setEditOpen(false);
-                }}
-              >
-                {t["com.myoxus.editor.mermaid.architecture-apply"]()}
-              </Button>
-            </Group>
-          </Stack>
+                  <Button
+                    block
+                    justifyContent="space-between"
+                    variant="plain"
+                    size="small"
+                    suffix={<ChevronDownIcon />}
+                  >
+                    {CLASS_ANNOTATIONS.find((a) => a.id === annotationDraft)
+                      ?.label ?? annotationDraft}
+                  </Button>
+                </Menu>
+                <Group justify="flex-end">
+                  <Button
+                    variant="primary"
+                    size="small"
+                    data-testid="class-edit-apply"
+                    onClick={submitClassEdit}
+                  >
+                    {t["com.myoxus.editor.mermaid.architecture-apply"]()}
+                  </Button>
+                </Group>
+              </Stack>
+            );
+          })()}
         </PopoverContent>
       </Popover>
 
@@ -745,6 +793,10 @@ export function ClassStudioToolbar({
         onClick={(event) => {
           blurTarget(event);
           closePopovers();
+          setMemberName("");
+          setMemberType("string");
+          setMemberParams("");
+          setMemberClassifier("");
           setMembersOpen(true);
         }}
       >
@@ -843,43 +895,63 @@ export function ClassStudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={300} data-testid="class-rel-edit-popover">
-            <MyoxusTextInput
-              value={labelDraft}
-              onChange={setLabelDraft}
-              placeholder={t["com.myoxus.flowchart.toolbar.edge-label"]()}
-              data-testid="class-rel-edit-label-input"
-            />
-            <Group gap="xs" wrap="nowrap">
-              <MyoxusTextInput
-                value={cardFromDraft}
-                onChange={setCardFromDraft}
-                placeholder="1"
-              />
-              <MyoxusTextInput
-                value={cardToDraft}
-                onChange={setCardToDraft}
-                placeholder="0..*"
-              />
-            </Group>
-            <Group justify="flex-end">
-              <Button
-                variant="primary"
-                size="small"
-                data-testid="class-rel-edit-apply"
-                onClick={() => {
-                  controller.editSelectedRelation({
-                    label: labelDraft,
-                    fromCardinality: cardFromDraft,
-                    toCardinality: cardToDraft,
-                  });
-                  setEditOpen(false);
-                }}
-              >
-                {t["com.myoxus.editor.mermaid.architecture-apply"]()}
-              </Button>
-            </Group>
-          </Stack>
+          {(() => {
+            const submitRelEdit = () => {
+              controller.editSelectedRelation({
+                label: labelDraft,
+                fromCardinality: cardFromDraft,
+                toCardinality: cardToDraft,
+              });
+              setEditOpen(false);
+            };
+            return (
+              <Stack gap="xs" w={300} data-testid="class-rel-edit-popover">
+                <MyoxusTextInput
+                  value={labelDraft}
+                  onChange={setLabelDraft}
+                  placeholder={t["com.myoxus.flowchart.toolbar.edge-label"]()}
+                  data-testid="class-rel-edit-label-input"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      submitRelEdit();
+                    }
+                  }}
+                />
+                <Group gap="xs" wrap="nowrap">
+                  <MyoxusTextInput
+                    value={cardFromDraft}
+                    onChange={setCardFromDraft}
+                    placeholder="1"
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        submitRelEdit();
+                      }
+                    }}
+                  />
+                  <MyoxusTextInput
+                    value={cardToDraft}
+                    onChange={setCardToDraft}
+                    placeholder="0..*"
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        submitRelEdit();
+                      }
+                    }}
+                  />
+                </Group>
+                <Group justify="flex-end">
+                  <Button
+                    variant="primary"
+                    size="small"
+                    data-testid="class-rel-edit-apply"
+                    onClick={submitRelEdit}
+                  >
+                    {t["com.myoxus.editor.mermaid.architecture-apply"]()}
+                  </Button>
+                </Group>
+              </Stack>
+            );
+          })()}
         </PopoverContent>
       </Popover>
 
@@ -974,6 +1046,12 @@ export function ClassStudioToolbar({
               value={labelDraft}
               onChange={setLabelDraft}
               placeholder="Namespace"
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && labelDraft.trim()) {
+                  controller.editSelectedNamespace(labelDraft);
+                  setEditOpen(false);
+                }
+              }}
             />
             <Button
               variant="primary"
@@ -1038,6 +1116,12 @@ export function ClassStudioToolbar({
               value={labelDraft}
               onChange={setLabelDraft}
               placeholder="Note"
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && labelDraft.trim()) {
+                  controller.editSelectedNote(labelDraft);
+                  setEditOpen(false);
+                }
+              }}
             />
             <Button
               variant="primary"
@@ -1079,8 +1163,16 @@ export function ClassStudioToolbar({
       <IconButton
         variant="plain"
         size="small"
-        disabled
+        disabled={state.selectionKind === "none"}
         aria-label={t["Delete"]()}
+        tooltip={t["Delete"]()}
+        tooltipOptions={{ side: "bottom" }}
+        data-testid="class-ribbon-delete"
+        onMouseDown={keepEditorFocus}
+        onClick={(event) => {
+          blurTarget(event);
+          controller.deleteSelection();
+        }}
       >
         <DeleteIcon />
       </IconButton>

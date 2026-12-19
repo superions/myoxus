@@ -107,10 +107,23 @@ export function StateStudioToolbar({
     setLabelOpen(false);
   }, []);
 
-  const effectiveReadonly = readonly || !editor;
+  const effectiveReadonly = Boolean(
+    readonly || !editor || editor.store.readonly,
+  );
 
-  const canConnectTwo =
-    !effectiveReadonly && state.selectedStateIds.length === 2;
+  const selectionIdentity =
+    state.selectedState?.sourceKey ??
+    state.selectedComposite?.sourceKey ??
+    state.selectedTransition?.id ??
+    state.selectedNote?.id ??
+    state.selectionKind;
+
+  useEffect(() => {
+    setLabelOpen(false);
+    setDescOpen(false);
+  }, [selectionIdentity]);
+
+  const canConnectTwo = !effectiveReadonly && state.quickConnectPair !== null;
   const canOpenTransition = !effectiveReadonly && state.states.length >= 1;
 
   const fromOptions = useMemo(
@@ -310,9 +323,10 @@ export function StateStudioToolbar({
           onMouseDown={keepEditorFocus}
           onClick={(event) => {
             blurTarget(event);
+            if (!state.quickConnectPair) return;
             controller.addTransition({
-              from: state.selectedStateIds[0]!,
-              to: state.selectedStateIds[1]!,
+              from: state.quickConnectPair[0],
+              to: state.quickConnectPair[1],
             });
           }}
         >
@@ -567,11 +581,12 @@ export function StateStudioToolbar({
       {state.selectedState.kind !== "start" &&
         state.selectedState.kind !== "end" && (
           <>
-            {renderLabelPopover(
-              state.selectedState.label,
-              (next) => controller.editSelectedStateLabel(next),
-              t["com.myoxus.editor.mermaid.state-node"](),
-            )}
+            {state.selectedState.kind === "state" &&
+              renderLabelPopover(
+                state.selectedState.label,
+                (next) => controller.editSelectedStateLabel(next),
+                t["com.myoxus.editor.mermaid.state-node"](),
+              )}
             <Menu
               contentOptions={{ align: "start" }}
               items={stateKindOptions.map((opt) => (
@@ -839,8 +854,16 @@ export function StateStudioToolbar({
       <IconButton
         variant="plain"
         size="small"
-        disabled
+        disabled={state.selectionKind === "none"}
         aria-label={t["Delete"]()}
+        tooltip={t["Delete"]()}
+        tooltipOptions={{ side: "bottom" }}
+        data-testid="state-ribbon-delete"
+        onMouseDown={keepEditorFocus}
+        onClick={(event) => {
+          blurTarget(event);
+          controller.deleteSelection();
+        }}
       >
         <DeleteIcon />
       </IconButton>

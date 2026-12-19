@@ -21,6 +21,11 @@ export function JourneyActorsPopover({
   ].sort();
   return (
     <Stack>
+      {actors.length === 0 ? (
+        <MyoxusText tone="secondary" typographySlot="body-small">
+          {messages.journeyActors()}: 0
+        </MyoxusText>
+      ) : null}
       {actors.map((actor) => (
         <Stack key={actor}>
           <Group>

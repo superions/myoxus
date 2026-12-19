@@ -86,6 +86,38 @@ const EMPTY_SNAPSHOT: GitGraphStudioSnapshot = {
 
 const EOF_ANCHOR = { sourceKey: null, position: "after" } as const;
 
+/**
+ * Mermaid `gitGraph` requires an explicit immediate `parent:` reference when
+ * cherry-picking a merge commit (`gitgraph.cherry.merge-parent`). Resolve a
+ * valid referenceable (or promotable) immediate parent occurrence key.
+ */
+export function resolveGitGraphMergeCherryParentKey(
+  model: MermaidGitGraphModel,
+  commitSourceKey: string,
+): string | null {
+  const derived = model.derivedGraph;
+  if (!derived) return null;
+  const occurrence = derived.occurrences.find(
+    (item) => item.sourceKey === commitSourceKey,
+  );
+  if (!occurrence || occurrence.kind !== "merge") return null;
+  const commitIds = derived.finalContext.commitIds;
+  for (const ref of occurrence.parentReferences) {
+    const candidateKey = commitIds.get(ref);
+    if (!candidateKey) continue;
+    const candidate = derived.occurrences.find(
+      (item) => item.sourceKey === candidateKey,
+    );
+    if (
+      candidate &&
+      (candidate.referenceable || candidate.kind !== "cherry-pick")
+    ) {
+      return candidate.sourceKey;
+    }
+  }
+  return null;
+}
+
 export class GitGraphStudioController extends DiagramStudioBaseController<GitGraphStudioSnapshot> {
   constructor(host: EditorHost | null) {
     super(host, EMPTY_SNAPSHOT);
@@ -184,7 +216,13 @@ export class GitGraphStudioController extends DiagramStudioBaseController<GitGra
 
     const cherryPickableCommits = activeHeadKey
       ? commits.filter(
-          (c) => c.branchId !== activeBranchId && c.kind !== "cherry-pick",
+          (c) =>
+            c.branchId !== activeBranchId &&
+            c.kind !== "cherry-pick" &&
+            (c.kind !== "merge" ||
+              (domain !== null &&
+                resolveGitGraphMergeCherryParentKey(domain, c.sourceKey) !==
+                  null)),
         )
       : [];
 
@@ -258,12 +296,16 @@ export class GitGraphStudioController extends DiagramStudioBaseController<GitGra
   ): boolean {
     const model = this.readDomainModel(owner);
     if (!model) return false;
+    const wasBlank =
+      (model.derivedGraph?.occurrences.length ?? 0) === 0 &&
+      model.branches.length <= 1;
     const res = runGitGraphCommand(model, name, args);
     if (res.status === "rejected" || !res.changed) return false;
 
     const nextVisual = gitGraphModelToVisual(res.model);
     const applied = this.applySourceMutation(owner, res.source, {
       visualModel: nextVisual,
+      fitWhenPopulated: wasBlank,
     });
     if (!applied.ok) return false;
 
@@ -355,11 +397,17 @@ export class GitGraphStudioController extends DiagramStudioBaseController<GitGra
   cherryPickCommit(commitSourceKey: string, tag?: string): boolean {
     const owner = this.ensureOwner();
     if (!owner || !commitSourceKey) return false;
+    const model = this.readDomainModel(owner);
+    if (!model) return false;
+    const parentKey = resolveGitGraphMergeCherryParentKey(
+      model,
+      commitSourceKey,
+    );
     const tags = tag?.trim() ? [tag.trim()] : [];
     return this.commitCommand(
       owner,
       "cherryPickGitGraphOccurrence",
-      [EOF_ANCHOR, commitSourceKey, null, tags, true],
+      [EOF_ANCHOR, commitSourceKey, parentKey, tags, true],
       "commit",
     );
   }

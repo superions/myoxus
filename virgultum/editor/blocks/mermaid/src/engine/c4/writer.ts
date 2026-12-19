@@ -172,9 +172,25 @@ function patchRetainedC4Source(model: MermaidC4Model) {
     fallback: number,
   ) => {
     const owner = resolution.providers[name];
-    // Native omitted defaults have no physical argument value to overwrite.
+    const ownerRecord = owner
+      ? document.records.find((r) => r.sourceKey === owner.sourceKey)
+      : undefined;
+    // Element/relationship text slots (techn, descr) belong on their declaration
+    // rather than UpdateElementStyle/UpdateRelStyle, which assign plain strings
+    // and break Mermaid's native C4 renderer. Boundaries still avoid padding over
+    // an omitted `type` slot whose default is non-empty ("node"/"system").
+    const omittedDeclarationTextSlot =
+      owner?.form === "omitted" &&
+      owner.sourceKey === resolution.declarationKey &&
+      (name === "techn" || name === "descr") &&
+      (ownerRecord?.kind === "element" ||
+        ownerRecord?.kind === "relationship") &&
+      !removed.has(owner.sourceKey);
+    // Native omitted defaults otherwise have no physical argument value to overwrite.
     const provider =
-      owner && owner.form !== "omitted" && !removed.has(owner.sourceKey)
+      owner &&
+      (owner.form !== "omitted" || omittedDeclarationTextSlot) &&
+      !removed.has(owner.sourceKey)
         ? owner
         : undefined;
     if (!provider) {

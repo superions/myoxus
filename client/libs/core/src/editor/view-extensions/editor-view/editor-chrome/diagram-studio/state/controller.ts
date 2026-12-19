@@ -69,6 +69,7 @@ export type StateStudioSnapshot = DiagramStudioBaseSnapshot & {
   readonly selectionKind:
     "none" | "state" | "multi-state" | "composite" | "transition" | "note";
   readonly selectedStateIds: readonly string[];
+  readonly quickConnectPair: readonly [string, string] | null;
   readonly selectedState: StateSelectedState | null;
   readonly selectedComposite: StateSelectedComposite | null;
   readonly selectedTransition: StateSelectedTransition | null;
@@ -90,6 +91,7 @@ const EMPTY_SNAPSHOT: StateStudioSnapshot = {
   composites: [],
   selectionKind: "none",
   selectedStateIds: [],
+  quickConnectPair: null,
   selectedState: null,
   selectedComposite: null,
   selectedTransition: null,
@@ -105,6 +107,29 @@ function nextStateId(model: MermaidStateModel, prefix: string): string {
   let index = 1;
   while (existing.has(`${prefix}${index}`)) index += 1;
   return `${prefix}${index}`;
+}
+
+/**
+ * Validates and normalizes a 2-state quick-connect pair so `end` is never the
+ * transition source and `start` is never the target, rejecting terminal-to-terminal
+ * pairs (`[*] --> [*]`).
+ */
+export function resolveStateQuickConnectPair(
+  model: MermaidStateModel,
+  fromId: string,
+  toId: string,
+): readonly [string, string] | null {
+  if (!fromId || !toId) return null;
+  const fromState = model.states.find((s) => s.id === fromId);
+  const toState = model.states.find((s) => s.id === toId);
+  const fromIsTerminal =
+    fromState?.kind === "start" || fromState?.kind === "end";
+  const toIsTerminal = toState?.kind === "start" || toState?.kind === "end";
+  if (fromIsTerminal && toIsTerminal) return null;
+  if (fromState?.kind === "end" || toState?.kind === "start") {
+    return [toId, fromId];
+  }
+  return [fromId, toId];
 }
 
 /**
@@ -272,6 +297,15 @@ export class StateStudioController extends DiagramStudioBaseController<StateStud
       selectionKind = "multi-state";
     }
 
+    const quickConnectPair =
+      selectedStateIds.length === 2
+        ? resolveStateQuickConnectPair(
+            model,
+            selectedStateIds[0]!,
+            selectedStateIds[1]!,
+          )
+        : null;
+
     return {
       hasOwner: true,
       ownerId: owner.id,
@@ -287,6 +321,7 @@ export class StateStudioController extends DiagramStudioBaseController<StateStud
       composites,
       selectionKind,
       selectedStateIds,
+      quickConnectPair,
       selectedState,
       selectedComposite,
       selectedTransition,
@@ -462,14 +497,27 @@ export class StateStudioController extends DiagramStudioBaseController<StateStud
   addTransition(params: { from: string; to: string; label?: string }): boolean {
     if (!params.from || !params.to) return false;
     return this.commitStateCommand(
-      (model) =>
-        runStateCommand(model, "addStateTransition", [
+      (model) => {
+        const pair = resolveStateQuickConnectPair(
+          model,
+          params.from,
+          params.to,
+        );
+        if (!pair) {
+          return {
+            status: "rejected",
+            source: model.sourceDocument.source,
+            model,
+          };
+        }
+        return runStateCommand(model, "addStateTransition", [
           {
-            from: params.from,
-            to: params.to,
+            from: pair[0],
+            to: pair[1],
             label: params.label?.trim() || undefined,
           },
-        ]),
+        ]);
+      },
       { selectKind: "edge" },
     );
   }
@@ -499,7 +547,7 @@ export class StateStudioController extends DiagramStudioBaseController<StateStud
 
   editSelectedStateLabel(label: string): boolean {
     const selected = this.snapshot.selectedState;
-    if (!selected || !label.trim()) return false;
+    if (!selected || selected.kind !== "state" || !label.trim()) return false;
     return this.commitStateCommand((model) =>
       runStateCommand(model, "editState", [
         selected.sourceKey,
@@ -626,11 +674,48 @@ export class StateStudioController extends DiagramStudioBaseController<StateStud
       );
     }
     if (state.selectedStateIds.length > 0) {
-      return this.commitStateCommand((model) =>
-        runStateCommand(model, "deleteStateSelection", [
-          [...state.selectedStateIds],
-        ]),
-      );
+      return this.commitStateCommand((model) => {
+        const selectedStates = state.selectedStateIds
+          .map((id) => model.states.find((s) => s.id === id))
+          .filter((s): s is NonNullable<typeof s> => Boolean(s));
+        const regularKeys = selectedStates
+          .filter((s) => s.kind !== "start" && s.kind !== "end")
+          .map((s) => s.sourceKey ?? s.id);
+        const terminalIds = selectedStates
+          .filter((s) => s.kind === "start" || s.kind === "end")
+          .map((s) => s.id);
+        let currentModel = model;
+        let lastRes: {
+          readonly status: string;
+          readonly source: string;
+          readonly model: MermaidStateModel;
+          readonly selection?: string;
+        } = {
+          status: "unchanged",
+          source: model.sourceDocument.source,
+          model,
+        };
+        if (regularKeys.length > 0) {
+          const res = runStateCommand(currentModel, "deleteStateSelection", [
+            regularKeys,
+          ]);
+          if (res.status === "changed") {
+            currentModel = res.model;
+            lastRes = res;
+          }
+        }
+        for (const terminalId of terminalIds) {
+          const res = runStateCommand(currentModel, "deleteStatePseudostate", [
+            terminalId,
+            "all",
+          ]);
+          if (res.status === "changed") {
+            currentModel = res.model;
+            lastRes = res;
+          }
+        }
+        return lastRes;
+      });
     }
     return super.deleteSelection();
   }

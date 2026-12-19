@@ -54,7 +54,7 @@ export function architectureProjectionOwnerAppearanceMatchesTheme(
     if (error instanceof MermaidGfxThemeUnavailableError) return true;
     throw error;
   }
-  const { borderColor, surfaceColor, textColor } =
+  const { borderColor, secondarySurfaceColor, surfaceColor, textColor } =
     resolveMermaidGfxProjectionTheme();
   const { typography } = theme;
   const projectedFontSize = resolveMermaidArchitectureConfig(
@@ -62,8 +62,19 @@ export function architectureProjectionOwnerAppearanceMatchesTheme(
   ).fontSize;
   const expectedPadding = [typography.lineHeight / 2, typography.lineHeight];
   const expectedGeometry = [
-    ...model.nodes.map(({ height, width }) => ({ height, width })),
-    ...(model.subgraphs ?? []).map(({ height, width }) => ({ height, width })),
+    ...model.nodes.map((node) => ({
+      fillColor:
+        architectureNodeGfxData(node)?.kind === "junction"
+          ? secondarySurfaceColor
+          : surfaceColor,
+      height: node.height,
+      width: node.width,
+    })),
+    ...(model.subgraphs ?? []).map(({ height, width }) => ({
+      fillColor: surfaceColor,
+      height,
+      width,
+    })),
   ];
   const shapesMatch = elements.every((value, index) => {
     const element = value as ArchitectureManagedAppearanceElement;
@@ -71,7 +82,7 @@ export function architectureProjectionOwnerAppearanceMatchesTheme(
     const bound = element.xywh ? Bound.deserialize(element.xywh) : null;
     return (
       element.color === textColor &&
-      element.fillColor === surfaceColor &&
+      element.fillColor === (expected?.fillColor ?? surfaceColor) &&
       element.strokeColor === borderColor &&
       element.fontFamily === typography.fontFamily &&
       element.fontSize === projectedFontSize &&

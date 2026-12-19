@@ -171,7 +171,20 @@ export function ErStudioToolbar({
     setLabelOpen(false);
   }, []);
 
-  const effectiveReadonly = readonly || !editor;
+  const effectiveReadonly = Boolean(
+    readonly || !editor || editor.store.readonly,
+  );
+
+  const selectionIdentity =
+    state.selectedEntity?.sourceKey ??
+    state.selectedRelationship?.id ??
+    state.selectedSubgraph?.sourceKey ??
+    state.selectionKind;
+
+  useEffect(() => {
+    setLabelOpen(false);
+    setAttrOpen(false);
+  }, [selectionIdentity]);
 
   const openRelPopover = () => {
     const first =
@@ -296,6 +309,17 @@ export function ErStudioToolbar({
                 onChange={setAttrType}
                 placeholder="string"
                 data-testid="er-attr-type-input"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && attrName.trim()) {
+                    controller.addAttribute({
+                      name: attrName,
+                      type: attrType || "string",
+                      keys: attrKeys,
+                    });
+                    setAttrName("");
+                    setAttrKeys([]);
+                  }
+                }}
               />
               <MyoxusTextInput
                 value={attrName}
@@ -400,7 +424,8 @@ export function ErStudioToolbar({
                   suffix={<ChevronDownIcon />}
                 >
                   <MyoxusText component="span" truncate maw={100}>
-                    {relFrom}
+                    {state.entities.find((e) => e.id === relFrom)?.label ??
+                      relFrom}
                   </MyoxusText>
                 </Button>
               </Menu>
@@ -424,7 +449,7 @@ export function ErStudioToolbar({
                   suffix={<ChevronDownIcon />}
                 >
                   <MyoxusText component="span" truncate maw={100}>
-                    {relTo}
+                    {state.entities.find((e) => e.id === relTo)?.label ?? relTo}
                   </MyoxusText>
                 </Button>
               </Menu>
@@ -637,6 +662,9 @@ export function ErStudioToolbar({
         onClick={(event) => {
           blurTarget(event);
           closePopovers();
+          setAttrName("");
+          setAttrType("string");
+          setAttrKeys([]);
           setAttrOpen(true);
         }}
       >

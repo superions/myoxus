@@ -111,7 +111,9 @@ export function RequirementStudioToolbar({
     controller.getSnapshot,
     controller.getSnapshot,
   );
-  const effectiveReadonly = readonly || Boolean(editor?.store.readonly);
+  const effectiveReadonly = Boolean(
+    readonly || !editor || editor.store.readonly,
+  );
 
   const [reqGalleryOpen, setReqGalleryOpen] = useState(false);
   const [relOpen, setRelOpen] = useState(false);
@@ -130,6 +132,17 @@ export function RequirementStudioToolbar({
   const [elTypeDraft, setElTypeDraft] = useState("");
   const [elDocRefDraft, setElDocRefDraft] = useState("");
   const [sourceOpen, setSourceOpen] = useState(false);
+
+  const selectionIdentity =
+    state.selectedRequirement?.sourceKey ??
+    state.selectedElement?.sourceKey ??
+    state.selectedRelation?.sourceKey ??
+    `count:${state.selectedCount}`;
+
+  useEffect(() => {
+    setRenameOpen(false);
+    setPropsOpen(false);
+  }, [selectionIdentity]);
 
   const closePopovers = () => {
     setReqGalleryOpen(false);
@@ -573,153 +586,197 @@ export function RequirementStudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          {state.selectedRequirement ? (
-            <Stack gap="xs" w={320} data-testid="requirement-props-popover">
-              <MyoxusText tone="secondary" typographySlot="caption">
-                {t["com.myoxus.diagram.studio.requirement.properties"]()}
-              </MyoxusText>
-              <MyoxusTextInput
-                value={reqIdDraft}
-                onChange={setReqIdDraft}
-                placeholder={t[
-                  "com.myoxus.editor.mermaid.selected-requirement-id"
-                ]()}
-                data-testid="requirement-prop-id"
-              />
-              <MyoxusTextInput
-                value={reqTextDraft}
-                onChange={setReqTextDraft}
-                placeholder={t[
-                  "com.myoxus.editor.mermaid.selected-requirement-text"
-                ]()}
-                data-testid="requirement-prop-text"
-              />
-              <Group gap="xs" grow>
-                <Menu
-                  noPortal
-                  contentOptions={{ align: "start" }}
-                  items={[
-                    <MenuItem
-                      key="none"
-                      suffixIcon={!reqRiskDraft ? <CheckIcon /> : undefined}
-                      onClick={() => setReqRiskDraft("")}
-                    >
-                      —
-                    </MenuItem>,
-                    ...REQUIREMENT_RISKS.map((risk) => (
-                      <MenuItem
-                        key={risk}
-                        suffixIcon={
-                          reqRiskDraft === risk ? <CheckIcon /> : undefined
-                        }
-                        onClick={() => setReqRiskDraft(risk)}
-                      >
-                        {risk}
-                      </MenuItem>
-                    )),
-                  ]}
-                >
-                  <Button
-                    variant="secondary"
-                    size="small"
-                    suffix={<ChevronDownIcon />}
-                    data-testid="requirement-prop-risk"
+          {state.selectedRequirement
+            ? (() => {
+                const submitRequirementProps = () => {
+                  controller.updateSelectedRequirement({
+                    requirementId: reqIdDraft,
+                    text: reqTextDraft,
+                    risk: reqRiskDraft,
+                    verifyMethod: reqVerifyDraft,
+                  });
+                  setPropsOpen(false);
+                };
+                return (
+                  <Stack
+                    gap="xs"
+                    w={320}
+                    data-testid="requirement-props-popover"
                   >
-                    {reqRiskDraft || "Risk"}
-                  </Button>
-                </Menu>
-                <Menu
-                  noPortal
-                  contentOptions={{ align: "start" }}
-                  items={[
-                    <MenuItem
-                      key="none"
-                      suffixIcon={!reqVerifyDraft ? <CheckIcon /> : undefined}
-                      onClick={() => setReqVerifyDraft("")}
-                    >
-                      —
-                    </MenuItem>,
-                    ...REQUIREMENT_VERIFICATION_METHODS.map((method) => (
-                      <MenuItem
-                        key={method}
-                        suffixIcon={
-                          reqVerifyDraft === method ? <CheckIcon /> : undefined
+                    <MyoxusText tone="secondary" typographySlot="caption">
+                      {t["com.myoxus.diagram.studio.requirement.properties"]()}
+                    </MyoxusText>
+                    <MyoxusTextInput
+                      value={reqIdDraft}
+                      onChange={setReqIdDraft}
+                      placeholder={t[
+                        "com.myoxus.editor.mermaid.selected-requirement-id"
+                      ]()}
+                      data-testid="requirement-prop-id"
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          submitRequirementProps();
                         }
-                        onClick={() => setReqVerifyDraft(method)}
+                      }}
+                    />
+                    <MyoxusTextInput
+                      value={reqTextDraft}
+                      onChange={setReqTextDraft}
+                      placeholder={t[
+                        "com.myoxus.editor.mermaid.selected-requirement-text"
+                      ]()}
+                      data-testid="requirement-prop-text"
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          submitRequirementProps();
+                        }
+                      }}
+                    />
+                    <Group gap="xs" grow>
+                      <Menu
+                        noPortal
+                        contentOptions={{ align: "start" }}
+                        items={[
+                          <MenuItem
+                            key="none"
+                            suffixIcon={
+                              !reqRiskDraft ? <CheckIcon /> : undefined
+                            }
+                            onClick={() => setReqRiskDraft("")}
+                          >
+                            —
+                          </MenuItem>,
+                          ...REQUIREMENT_RISKS.map((risk) => (
+                            <MenuItem
+                              key={risk}
+                              suffixIcon={
+                                reqRiskDraft === risk ? (
+                                  <CheckIcon />
+                                ) : undefined
+                              }
+                              onClick={() => setReqRiskDraft(risk)}
+                            >
+                              {risk}
+                            </MenuItem>
+                          )),
+                        ]}
                       >
-                        {method}
-                      </MenuItem>
-                    )),
-                  ]}
-                >
-                  <Button
-                    variant="secondary"
-                    size="small"
-                    suffix={<ChevronDownIcon />}
-                    data-testid="requirement-prop-verify"
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          suffix={<ChevronDownIcon />}
+                          data-testid="requirement-prop-risk"
+                        >
+                          {reqRiskDraft || "Risk"}
+                        </Button>
+                      </Menu>
+                      <Menu
+                        noPortal
+                        contentOptions={{ align: "start" }}
+                        items={[
+                          <MenuItem
+                            key="none"
+                            suffixIcon={
+                              !reqVerifyDraft ? <CheckIcon /> : undefined
+                            }
+                            onClick={() => setReqVerifyDraft("")}
+                          >
+                            —
+                          </MenuItem>,
+                          ...REQUIREMENT_VERIFICATION_METHODS.map((method) => (
+                            <MenuItem
+                              key={method}
+                              suffixIcon={
+                                reqVerifyDraft === method ? (
+                                  <CheckIcon />
+                                ) : undefined
+                              }
+                              onClick={() => setReqVerifyDraft(method)}
+                            >
+                              {method}
+                            </MenuItem>
+                          )),
+                        ]}
+                      >
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          suffix={<ChevronDownIcon />}
+                          data-testid="requirement-prop-verify"
+                        >
+                          {reqVerifyDraft || "Verify"}
+                        </Button>
+                      </Menu>
+                    </Group>
+                    <Group justify="flex-end">
+                      <Button
+                        variant="primary"
+                        size="small"
+                        data-testid="requirement-props-apply"
+                        onClick={submitRequirementProps}
+                      >
+                        {t["com.myoxus.editor.mermaid.architecture-apply"]()}
+                      </Button>
+                    </Group>
+                  </Stack>
+                );
+              })()
+            : (() => {
+                const submitElementProps = () => {
+                  controller.updateSelectedElement({
+                    elementType: elTypeDraft,
+                    docRef: elDocRefDraft,
+                  });
+                  setPropsOpen(false);
+                };
+                return (
+                  <Stack
+                    gap="xs"
+                    w={300}
+                    data-testid="requirement-props-popover"
                   >
-                    {reqVerifyDraft || "Verify"}
-                  </Button>
-                </Menu>
-              </Group>
-              <Group justify="flex-end">
-                <Button
-                  variant="primary"
-                  size="small"
-                  data-testid="requirement-props-apply"
-                  onClick={() => {
-                    controller.updateSelectedRequirement({
-                      requirementId: reqIdDraft,
-                      text: reqTextDraft,
-                      risk: reqRiskDraft,
-                      verifyMethod: reqVerifyDraft,
-                    });
-                    setPropsOpen(false);
-                  }}
-                >
-                  {t["com.myoxus.editor.mermaid.architecture-apply"]()}
-                </Button>
-              </Group>
-            </Stack>
-          ) : (
-            <Stack gap="xs" w={300} data-testid="requirement-props-popover">
-              <MyoxusText tone="secondary" typographySlot="caption">
-                {t["com.myoxus.diagram.studio.requirement.properties"]()}
-              </MyoxusText>
-              <MyoxusTextInput
-                value={elTypeDraft}
-                onChange={setElTypeDraft}
-                placeholder={t[
-                  "com.myoxus.editor.mermaid.selected-requirement-element-type"
-                ]()}
-                data-testid="requirement-el-type"
-              />
-              <MyoxusTextInput
-                value={elDocRefDraft}
-                onChange={setElDocRefDraft}
-                placeholder={t[
-                  "com.myoxus.editor.mermaid.selected-requirement-doc-ref"
-                ]()}
-                data-testid="requirement-el-docref"
-              />
-              <Group justify="flex-end">
-                <Button
-                  variant="primary"
-                  size="small"
-                  data-testid="requirement-props-apply"
-                  onClick={() => {
-                    controller.updateSelectedElement({
-                      elementType: elTypeDraft,
-                      docRef: elDocRefDraft,
-                    });
-                    setPropsOpen(false);
-                  }}
-                >
-                  {t["com.myoxus.editor.mermaid.architecture-apply"]()}
-                </Button>
-              </Group>
-            </Stack>
-          )}
+                    <MyoxusText tone="secondary" typographySlot="caption">
+                      {t["com.myoxus.diagram.studio.requirement.properties"]()}
+                    </MyoxusText>
+                    <MyoxusTextInput
+                      value={elTypeDraft}
+                      onChange={setElTypeDraft}
+                      placeholder={t[
+                        "com.myoxus.editor.mermaid.selected-requirement-element-type"
+                      ]()}
+                      data-testid="requirement-el-type"
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          submitElementProps();
+                        }
+                      }}
+                    />
+                    <MyoxusTextInput
+                      value={elDocRefDraft}
+                      onChange={setElDocRefDraft}
+                      placeholder={t[
+                        "com.myoxus.editor.mermaid.selected-requirement-doc-ref"
+                      ]()}
+                      data-testid="requirement-el-docref"
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          submitElementProps();
+                        }
+                      }}
+                    />
+                    <Group justify="flex-end">
+                      <Button
+                        variant="primary"
+                        size="small"
+                        data-testid="requirement-props-apply"
+                        onClick={submitElementProps}
+                      >
+                        {t["com.myoxus.editor.mermaid.architecture-apply"]()}
+                      </Button>
+                    </Group>
+                  </Stack>
+                );
+              })()}
         </PopoverContent>
       </Popover>
 
@@ -799,8 +856,16 @@ export function RequirementStudioToolbar({
       <IconButton
         variant="plain"
         size="small"
-        disabled
+        disabled={state.selectedCount === 0}
         aria-label={t["Delete"]()}
+        tooltip={t["Delete"]()}
+        tooltipOptions={{ side: "bottom" }}
+        data-testid="requirement-ribbon-delete"
+        onMouseDown={keepEditorFocus}
+        onClick={(event) => {
+          blurTarget(event);
+          controller.deleteSelection();
+        }}
       >
         <DeleteIcon />
       </IconButton>

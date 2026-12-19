@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
+  Alert,
   Button,
   Group,
   MyoxusText,
@@ -99,6 +100,37 @@ export function SankeyLinkPopover({
         ];
   const commands = commandsFor(source, target, value);
   const preview = props.onPreviewCommand(commands);
+  const hasNonAscii = (text: string) => /[^\x20-\x7e\r\n]/.test(text);
+  const sourceError = hasNonAscii(source)
+    ? `${messages.pieInvalid()} (ASCII)`
+    : undefined;
+  const targetError = hasNonAscii(target)
+    ? `${messages.pieInvalid()} (ASCII)`
+    : undefined;
+  const numericValue = value === "" ? Number.NaN : Number(value);
+  const valueError =
+    value !== "" && (!Number.isFinite(numericValue) || numericValue < 0)
+      ? messages.pieInvalid()
+      : undefined;
+  const diagnosisNotice =
+    preview.changed ||
+    !preview.diagnosis ||
+    preview.diagnosis === "no-change" ||
+    sourceError ||
+    targetError ||
+    valueError
+      ? undefined
+      : preview.diagnosis === "cycle"
+        ? messages.ganttDiagnosticCycle()
+        : preview.diagnosis === "self-link"
+          ? `${messages.pieInvalid()} (${messages.chartSource()} ≠ ${messages.chartTarget()})`
+          : preview.diagnosis === "conflict"
+            ? messages.chartSourceChanged()
+            : preview.diagnosis === "field-syntax" &&
+                source.trim() &&
+                target.trim()
+              ? `${messages.pieInvalid()} (ASCII)`
+              : undefined;
   const updatePreview = (
     nextSource: string,
     nextTarget: string,
@@ -122,6 +154,7 @@ export function SankeyLinkPopover({
           <MyoxusTextInput
             label={messages.chartSource()}
             value={source}
+            error={sourceError}
             onChange={(next) => {
               setSource(next);
               updatePreview(next, target, value);
@@ -132,6 +165,7 @@ export function SankeyLinkPopover({
           <MyoxusTextInput
             label={messages.chartTarget()}
             value={target}
+            error={targetError}
             onChange={(next) => {
               setTarget(next);
               updatePreview(source, next, value);
@@ -148,7 +182,14 @@ export function SankeyLinkPopover({
       )}
       <NumberInput
         label={messages.selectedSankeyValue()}
-        value={value}
+        value={
+          typeof value === "number"
+            ? Number.isFinite(value)
+              ? value
+              : ""
+            : value
+        }
+        error={valueError}
         onChange={(next) => {
           setValue(next);
           updatePreview(source, target, next);
@@ -156,6 +197,11 @@ export function SankeyLinkPopover({
         disabled={props.readonly}
         autoFocus={!endpointsEditable}
       />
+      {diagnosisNotice ? (
+        <Alert color="myoxusWarning" role="alert" variant="light">
+          {diagnosisNotice}
+        </Alert>
+      ) : null}
       <Group gap="xs" justify="flex-end">
         {onDelete ? (
           <Button color="myoxusError" variant="plain" onClick={onDelete}>

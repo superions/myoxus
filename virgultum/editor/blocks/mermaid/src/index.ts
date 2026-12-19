@@ -116,7 +116,7 @@ export * from "./families/c4/react-host-contract.js";
 export * from "./families/c4/boundary-projection.js";
 export { c4ElementCallFields } from "./families/c4/element-projection.js";
 export { c4BoundaryPresentation } from "./families/c4/gfx-data.js";
-export { reflowC4SourceScopes } from "./families/c4/layout.js";
+export { layoutC4Diagram, reflowC4SourceScopes } from "./families/c4/layout.js";
 
 export {
   c4RelationshipLinkType,

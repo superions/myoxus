@@ -23,6 +23,8 @@ import { fitArchitectureOwnerGroupsToDirectChildren } from "./owner-bounds.js";
 import { reconcileArchitectureGfxRelationAttachments } from "./gfx-connections.js";
 import {
   architectureConfiguredTypography,
+  architectureJunctionDiameter,
+  architectureLayoutOriginY,
   architectureServiceMeasurement,
 } from "./layout/measurement.js";
 import { architectureIconDisplay } from "./icon-display.js";
@@ -57,17 +59,21 @@ function architectureNodePosition(
     };
   }
   const last = model.nodes.at(-1);
+  const config = resolveMermaidArchitectureConfig(
+    architectureModelGfxData(model)?.config ?? {},
+  );
+  const originY = architectureLayoutOriginY(config);
   const metrics = mermaidGfxLayoutMetrics(
     architectureTypographyForModel(model),
   );
   return model.direction === "LR"
     ? {
         x: last ? last.x + last.width + metrics.inlineGap : 0,
-        y: last?.y ?? 0,
+        y: last?.y ?? originY,
       }
     : {
         x: last?.x ?? 0,
-        y: last ? last.y + last.height + metrics.blockGap : 0,
+        y: last ? last.y + last.height + metrics.blockGap : originY,
       };
 }
 
@@ -99,8 +105,9 @@ export function createArchitectureGfxVisualNode(
     typography,
     config.iconSize,
   );
-  const width = junction ? config.iconSize : serviceMeasurement.width;
-  const height = junction ? config.iconSize : serviceMeasurement.height;
+  const junctionDiameter = architectureJunctionDiameter(config);
+  const width = junction ? junctionDiameter : serviceMeasurement.width;
+  const height = junction ? junctionDiameter : serviceMeasurement.height;
   return {
     ...architectureNodePosition(model, width, height, placement),
     details: junction ? undefined : serviceMeasurement.details,
@@ -138,7 +145,7 @@ export function normalizeArchitectureGfxVisualNodeDimensions(
   );
   const typographyKey = mermaidGfxTypographyKey(typography);
   if (architecture?.kind === "junction") {
-    const diameter = config.iconSize;
+    const diameter = architectureJunctionDiameter(config);
     return {
       ...node,
       details: undefined,

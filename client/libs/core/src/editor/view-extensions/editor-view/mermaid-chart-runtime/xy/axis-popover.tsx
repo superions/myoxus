@@ -136,17 +136,9 @@ export function MermaidXyAxisPopover({
         !category.trim() || !mermaidXyTextFitsForm(category.trim(), "quoted"),
     );
   const xTitleInvalid =
-    Boolean(xTitle.trim()) &&
-    !mermaidXyTextFitsForm(
-      xTitle.trim(),
-      props.model.xAxis.titleForm ?? "plain",
-    );
+    Boolean(xTitle.trim()) && !mermaidXyTextFitsForm(xTitle.trim(), "quoted");
   const yTitleInvalid =
-    Boolean(yTitle.trim()) &&
-    !mermaidXyTextFitsForm(
-      yTitle.trim(),
-      props.model.yAxis.titleForm ?? "plain",
-    );
+    Boolean(yTitle.trim()) && !mermaidXyTextFitsForm(yTitle.trim(), "quoted");
   const yRangeInvalid =
     !yAutomatic &&
     (!finiteAxisValue(minimum) || !finiteAxisValue(maximum) || min >= max);
@@ -216,9 +208,11 @@ export function MermaidXyAxisPopover({
           ? props.model.xAxis.categories.map((category) => category.id)
           : undefined,
         kind: xKind,
+        maximum: xKind === "linear" ? xMax : undefined,
+        minimum: xKind === "linear" ? xMin : undefined,
         type: "axis.x-model",
       });
-    if (
+    else if (
       xKind === "linear" &&
       (xMin !== props.model.xAxis.effectiveMinimum ||
         xMax !== props.model.xAxis.effectiveMaximum)
@@ -289,8 +283,18 @@ export function MermaidXyAxisPopover({
             ]}
             layout="inline"
             onChange={(value) => {
-              setXKind(value as "auto" | "band" | "linear");
+              const nextKind = value as "auto" | "band" | "linear";
+              setXKind(nextKind);
               setConversionConfirmed(false);
+              if (
+                nextKind === "linear" &&
+                (!finiteAxisValue(xMinimum) ||
+                  !finiteAxisValue(xMaximum) ||
+                  Number(xMinimum) >= Number(xMaximum))
+              ) {
+                setXMinimum(0);
+                setXMaximum(10);
+              }
             }}
             value={xKind}
           />

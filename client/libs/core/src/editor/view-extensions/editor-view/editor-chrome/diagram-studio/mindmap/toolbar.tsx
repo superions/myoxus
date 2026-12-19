@@ -127,7 +127,16 @@ export function MindmapStudioToolbar({
     setLabelOpen(false);
   }, []);
 
-  const effectiveReadonly = readonly || !editor;
+  const effectiveReadonly = Boolean(
+    readonly || !editor || editor.store.readonly,
+  );
+
+  const selectionIdentity =
+    state.selectedNode?.sourceKey ?? state.selectionKind;
+
+  useEffect(() => {
+    setLabelOpen(false);
+  }, [selectionIdentity]);
 
   const shapeGalleryItems = useMemo(
     () =>
@@ -417,8 +426,16 @@ export function MindmapStudioToolbar({
       <IconButton
         variant="plain"
         size="small"
-        disabled
+        disabled={state.selectionKind === "none"}
         aria-label={t["Delete"]()}
+        tooltip={t["Delete"]()}
+        tooltipOptions={{ side: "bottom" }}
+        data-testid="mindmap-ribbon-delete"
+        onMouseDown={keepEditorFocus}
+        onClick={(event) => {
+          blurTarget(event);
+          controller.deleteSelection();
+        }}
       >
         <DeleteIcon />
       </IconButton>

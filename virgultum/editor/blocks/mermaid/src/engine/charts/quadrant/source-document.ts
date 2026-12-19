@@ -283,12 +283,15 @@ export function quadrantConfigFieldRanges(
 ): MermaidQuadrantConfigField[] {
   const names = CONFIG_FIELDS.join("|");
   const pattern = new RegExp(
-    `\\b(${names})\\b["']?[\\t ]*:[\\t ]*(true|false|top|bottom|left|right|-?(?:\\d+(?:\\.\\d+)?|\\.\\d+))`,
+    `\\b(${names})\\b["']?[\\t ]*:[\\t ]*["']?(true|false|top|bottom|left|right|-?(?:\\d+(?:\\.\\d+)?|\\.\\d+))["']?`,
     "g",
   );
   return [...record.raw.matchAll(pattern)].flatMap((match) => {
     if (match.index === undefined) return [];
-    const valueStart = match.index + match[0].lastIndexOf(match[2]);
+    const colonOffset = match[0].indexOf(":");
+    const valueOffset = match[0].indexOf(match[2], colonOffset + 1);
+    if (valueOffset < 0) return [];
+    const valueStart = match.index + valueOffset;
     return [
       {
         field: match[1] as MermaidQuadrantConfigField["field"],

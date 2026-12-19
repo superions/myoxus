@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 
 import { PlusIcon } from "@myoxus/icons";
-import { Alert, Button, Group, MyoxusText } from "@myoxus/ui-facade";
+import { Alert, Button, Group, MyoxusText, Stack } from "@myoxus/ui-facade";
 import {
   DataTreemapChart,
   d3ChartNumberFormatter,
@@ -167,42 +167,60 @@ export function TreemapChartSurface({
         <Alert role="status">{messages.treemapZeroTotal()}</Alert>
       ) : null}
       {!hasSingleRoot && props.model.roots.length > 1 ? (
-        <Group role="group">
-          {props.model.roots.map((id) => {
-            const root = props.model.nodes.find((node) => node.id === id);
-            return root && interactive ? (
-              <Button
-                key={id}
-                variant="secondary"
-                onClick={() => onSelect({ kind: "node", id })}
-              >
-                {root.label}
-              </Button>
-            ) : root ? (
-              <MyoxusText key={id}>{root.label}</MyoxusText>
-            ) : null;
-          })}
-        </Group>
+        <Stack gap="xs">
+          <Group role="group">
+            {props.model.roots.map((id) => {
+              const root = props.model.nodes.find((node) => node.id === id);
+              return root && interactive ? (
+                <Button
+                  key={id}
+                  variant="secondary"
+                  onClick={() => onSelect({ kind: "node", id })}
+                  onDoubleClick={
+                    props.readonly ? undefined : () => onEdit(id, "label")
+                  }
+                >
+                  {root.label}
+                </Button>
+              ) : root ? (
+                <MyoxusText key={id}>{root.label}</MyoxusText>
+              ) : null;
+            })}
+          </Group>
+          {editor && editorNodeId ? editor : null}
+        </Stack>
       ) : null}
       {hasSingleRoot && total <= 0 ? (
-        interactive ? (
-          <Button
-            variant="secondary"
-            onClick={() => onSelect({ kind: "node", id: props.model.roots[0] })}
-          >
-            {
-              props.model.nodes.find((node) => node.id === props.model.roots[0])
-                ?.label
-            }
-          </Button>
-        ) : (
-          <MyoxusText>
-            {
-              props.model.nodes.find((node) => node.id === props.model.roots[0])
-                ?.label
-            }
-          </MyoxusText>
-        )
+        <Stack gap="xs">
+          {interactive ? (
+            <Button
+              variant="secondary"
+              onClick={() =>
+                onSelect({ kind: "node", id: props.model.roots[0] })
+              }
+              onDoubleClick={
+                props.readonly
+                  ? undefined
+                  : () => onEdit(props.model.roots[0], "label")
+              }
+            >
+              {
+                props.model.nodes.find(
+                  (node) => node.id === props.model.roots[0],
+                )?.label
+              }
+            </Button>
+          ) : (
+            <MyoxusText>
+              {
+                props.model.nodes.find(
+                  (node) => node.id === props.model.roots[0],
+                )?.label
+              }
+            </MyoxusText>
+          )}
+          {editor && editorNodeId ? editor : null}
+        </Stack>
       ) : (
         <DataTreemapChart
           ariaDescription={props.model.accessibilityDescription || undefined}
@@ -225,8 +243,8 @@ export function TreemapChartSurface({
                 ).length
               : 0
           }
-          editor={editor}
-          editorNodeId={editorNodeId}
+          editor={hasSingleRoot ? editor : undefined}
+          editorNodeId={hasSingleRoot ? editorNodeId : undefined}
           emptyAction={
             props.readonly ? undefined : (
               <Button

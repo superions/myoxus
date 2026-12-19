@@ -37,6 +37,7 @@ import { joinClassName } from "./helpers/class-name";
 import { useModalPortalTarget } from "./helpers/modal-context";
 import { type RoleBoxProps } from "./helpers/ui-role";
 import { ErrorMessage } from "./feedback";
+import { useNestedOverlayPortalProps } from "./popover";
 import { useI18n } from "@myoxus/i18n";
 
 export type MyoxusInputProps = Omit<
@@ -494,6 +495,7 @@ export const ColorInput = forwardRef(function ColorInput(
     lastNonEmptyRef.current = props.value;
   }
   const modalTarget = useModalPortalTarget();
+  const overlayPopoverLayer = useNestedOverlayPortalProps(popoverProps);
   const rootStyle = {
     width: block ? "100%" : undefined,
     ...style,
@@ -515,16 +517,6 @@ export const ColorInput = forwardRef(function ColorInput(
     onFocus?.(event);
   };
   const resolvedPickerOpened = popoverProps?.opened ?? pickerOpened;
-  const modalPopoverLayer =
-    modalTarget && popoverProps?.withinPortal !== false
-      ? {
-          portalProps: {
-            target: modalTarget,
-            ...popoverProps?.portalProps,
-          },
-          zIndex: popoverProps?.zIndex ?? "var(--mb-z-index)",
-        }
-      : undefined;
   return (
     <MantineColorInput
       {...props}
@@ -580,7 +572,7 @@ export const ColorInput = forwardRef(function ColorInput(
       }}
       popoverProps={{
         ...popoverProps,
-        ...modalPopoverLayer,
+        ...overlayPopoverLayer,
         opened: resolvedPickerOpened,
         onChange: (open) => {
           setPickerOpened(open);

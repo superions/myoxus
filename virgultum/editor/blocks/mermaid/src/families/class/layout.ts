@@ -6,6 +6,7 @@ import {
 import type { MermaidClassNode } from "../../engine/class/index.js";
 import { mermaidGraphLayers } from "../runtime/graph-layout.js";
 import type { MermaidVisualNode } from "../runtime/gfx-model.js";
+import { formatClassMemberDisplayText } from "./class-projection.js";
 export function classNodeMetrics(
   node: MermaidClassNode,
   padding: number,
@@ -37,7 +38,11 @@ export function classNodeMetrics(
   const width =
     Math.max(
       measureMermaidGfxText(header, type).width,
-      ...node.members.map((m) => measureMermaidGfxText(m.raw, type).width),
+      ...node.members.map(
+        (m) =>
+          measureMermaidGfxText(formatClassMemberDisplayText(m.raw), type)
+            .width,
+      ),
     ) +
     padding * 4;
   const attributes = node.members.filter((m) => m.kind === "attribute").length,

@@ -40,11 +40,23 @@ export function applyMermaidQuadrantTextCommand(
         "quadrant.axis-form-invalid",
       );
     }
+    const requestedStartForm = command.startForm ?? axis.startForm ?? "plain";
+    const nextStartForm =
+      requestedStartForm === "plain" &&
+      (start.includes("-->") || start.includes("%%"))
+        ? "quoted"
+        : requestedStartForm;
+    const requestedEndForm = command.endForm ?? axis.endForm ?? "plain";
+    const nextEndForm =
+      requestedEndForm === "plain" &&
+      (end.includes("-->") || end.includes("%%"))
+        ? "quoted"
+        : requestedEndForm;
     if (
       axis.start === start &&
       axis.end === end &&
-      axis.startForm === (command.startForm ?? axis.startForm) &&
-      axis.endForm === (command.endForm ?? axis.endForm) &&
+      axis.startForm === nextStartForm &&
+      axis.endForm === nextEndForm &&
       axis.form === form
     ) {
       return unchangedQuadrantCommand(
@@ -56,8 +68,8 @@ export function applyMermaidQuadrantTextCommand(
     }
     axis.start = start;
     axis.end = end;
-    axis.startForm = command.startForm ?? axis.startForm;
-    axis.endForm = command.endForm ?? axis.endForm;
+    axis.startForm = nextStartForm;
+    axis.endForm = nextEndForm;
     axis.form = form;
     if (command.axis === "x") {
       next.xAxisStart = start;

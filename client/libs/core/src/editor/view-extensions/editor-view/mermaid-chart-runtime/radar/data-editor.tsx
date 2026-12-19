@@ -18,9 +18,10 @@ import {
   TableRow,
   TableScrollContainer,
 } from "@myoxus/ui-facade";
-import type {
-  MermaidRadarCommandSelection,
-  MermaidRadarReactHostProps,
+import {
+  mermaidMessages,
+  type MermaidRadarCommandSelection,
+  type MermaidRadarReactHostProps,
 } from "@virgultum/block-mermaid";
 import { useEffect, useState } from "react";
 
@@ -33,6 +34,8 @@ function radarMatrixObjectLabel(
 ) {
   return label !== name || matchingLabels > 1 ? `${label} · ${name}` : label;
 }
+
+const RADAR_DRAFT_ID_PATTERN = /^[\w](?:[-\w]*\w)?$/;
 
 export function MermaidRadarAxisDraft({
   onApply,
@@ -52,9 +55,21 @@ export function MermaidRadarAxisDraft({
   const [values, setValues] = useState<(number | string)[]>(
     props.model.curves.map(() => ""),
   );
+  const trimmedName = name.trim();
+  const duplicateName =
+    Boolean(trimmedName) &&
+    props.model.axes.some((axis) => axis.name === trimmedName);
+  const nameInvalid =
+    Boolean(trimmedName) && !RADAR_DRAFT_ID_PATTERN.test(trimmedName);
+  const missingValues = props.model.curves.some(
+    (_, index) =>
+      typeof values[index] !== "number" ||
+      !Number.isFinite(values[index]) ||
+      values[index] < 0,
+  );
   const command = {
     label: label.trim(),
-    name: name.trim(),
+    name: trimmedName,
     type: "axis.add" as const,
     values: Object.fromEntries(
       props.model.curves.map((curve, index) => [
@@ -64,11 +79,28 @@ export function MermaidRadarAxisDraft({
     ),
   };
   const valid = props.onPreviewCommand(command).changed;
+  const valueLabel = mermaidMessages.value();
+  const disabledHint = valid
+    ? undefined
+    : duplicateName
+      ? mermaidMessages.radarDiagnosticDuplicateName()
+      : !trimmedName || nameInvalid
+        ? `${props.labels.name}: A-Z, 0-9, _, -`
+        : missingValues
+          ? mermaidMessages.radarDiagnosticInvalidNumber()
+          : props.labels.invalid;
   return (
     <Stack gap="xs">
       <MyoxusTextInput
         aria-label={props.labels.name}
         autoFocus
+        error={
+          duplicateName
+            ? mermaidMessages.radarDiagnosticDuplicateName()
+            : nameInvalid
+              ? `${props.labels.name}: A-Z, 0-9, _, -`
+              : undefined
+        }
         label={props.labels.name}
         onChange={setName}
         value={name}
@@ -87,23 +119,38 @@ export function MermaidRadarAxisDraft({
             (candidate) => candidate.label === curve.label,
           ).length,
         );
+        const entry = values[index];
+        const entryInvalid =
+          (typeof entry === "number" &&
+            (!Number.isFinite(entry) || entry < 0)) ||
+          (typeof entry === "string" && entry.trim() !== "");
         return (
           <NumberInput
-            aria-label={`${curveLabel}: ${props.labels.value}`}
+            aria-label={`${curveLabel}: ${valueLabel}`}
+            error={
+              entryInvalid
+                ? mermaidMessages.radarDiagnosticInvalidNumber()
+                : undefined
+            }
             key={curve.id}
-            label={`${curveLabel}: ${props.labels.value}`}
+            label={`${curveLabel}: ${valueLabel}`}
             min={0}
             onChange={(value) =>
               setValues((current) =>
-                current.map((entry, candidate) =>
-                  candidate === index ? value : entry,
+                current.map((candidateValue, candidate) =>
+                  candidate === index ? value : candidateValue,
                 ),
               )
             }
-            value={values[index]}
+            value={entry}
           />
         );
       })}
+      {disabledHint ? (
+        <MyoxusText tone="secondary" typographySlot="caption">
+          {disabledHint}
+        </MyoxusText>
+      ) : null}
       <Group justify="flex-end">
         <Button onClick={onCancel} variant="plain">
           {props.labels.cancel}
@@ -143,10 +190,22 @@ export function MermaidRadarCurveDraft({
   const [values, setValues] = useState<(number | string)[]>(
     props.model.axes.map(() => ""),
   );
+  const trimmedName = name.trim();
+  const duplicateName =
+    Boolean(trimmedName) &&
+    props.model.curves.some((curve) => curve.name === trimmedName);
+  const nameInvalid =
+    Boolean(trimmedName) && !RADAR_DRAFT_ID_PATTERN.test(trimmedName);
+  const missingValues = props.model.axes.some(
+    (_, index) =>
+      typeof values[index] !== "number" ||
+      !Number.isFinite(values[index]) ||
+      values[index] < 0,
+  );
   const command = {
     form,
     label: label.trim(),
-    name: name.trim(),
+    name: trimmedName,
     type: "curve.add" as const,
     values: Object.fromEntries(
       props.model.axes.map((axis, index) => [
@@ -156,11 +215,28 @@ export function MermaidRadarCurveDraft({
     ),
   };
   const valid = props.onPreviewCommand(command).changed;
+  const valueLabel = mermaidMessages.value();
+  const disabledHint = valid
+    ? undefined
+    : duplicateName
+      ? mermaidMessages.radarDiagnosticDuplicateName()
+      : !trimmedName || nameInvalid
+        ? `${props.labels.name}: A-Z, 0-9, _, -`
+        : missingValues
+          ? mermaidMessages.radarDiagnosticInvalidNumber()
+          : props.labels.invalid;
   return (
     <Stack gap="xs">
       <MyoxusTextInput
         aria-label={props.labels.name}
         autoFocus
+        error={
+          duplicateName
+            ? mermaidMessages.radarDiagnosticDuplicateName()
+            : nameInvalid
+              ? `${props.labels.name}: A-Z, 0-9, _, -`
+              : undefined
+        }
         label={props.labels.name}
         onChange={setName}
         value={name}
@@ -188,23 +264,38 @@ export function MermaidRadarCurveDraft({
           props.model.axes.filter((candidate) => candidate.label === axis.label)
             .length,
         );
+        const entry = values[index];
+        const entryInvalid =
+          (typeof entry === "number" &&
+            (!Number.isFinite(entry) || entry < 0)) ||
+          (typeof entry === "string" && entry.trim() !== "");
         return (
           <NumberInput
-            aria-label={`${axisLabel}: ${props.labels.value}`}
+            aria-label={`${axisLabel}: ${valueLabel}`}
+            error={
+              entryInvalid
+                ? mermaidMessages.radarDiagnosticInvalidNumber()
+                : undefined
+            }
             key={axis.id}
-            label={`${axisLabel}: ${props.labels.value}`}
+            label={`${axisLabel}: ${valueLabel}`}
             min={0}
             onChange={(value) =>
               setValues((current) =>
-                current.map((entry, candidate) =>
-                  candidate === index ? value : entry,
+                current.map((candidateValue, candidate) =>
+                  candidate === index ? value : candidateValue,
                 ),
               )
             }
-            value={values[index]}
+            value={entry}
           />
         );
       })}
+      {disabledHint ? (
+        <MyoxusText tone="secondary" typographySlot="caption">
+          {disabledHint}
+        </MyoxusText>
+      ) : null}
       <Group justify="flex-end">
         <Button onClick={onCancel} variant="plain">
           {props.labels.cancel}
@@ -260,7 +351,7 @@ function RadarValueCell({
   const apply = () => {
     if (valid) onApply(axisId, curveId, entryId, draft as number);
   };
-  const valueLabel = `${curveLabel} · ${axisLabel}: ${props.labels.value}`;
+  const valueLabel = `${curveLabel} · ${axisLabel}: ${mermaidMessages.value()}`;
   return (
     <Group gap="xs" wrap="nowrap">
       <NumberInput

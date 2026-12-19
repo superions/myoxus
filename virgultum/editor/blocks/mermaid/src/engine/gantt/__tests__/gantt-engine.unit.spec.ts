@@ -887,4 +887,60 @@ describe("gantt reorder across sections", () => {
       api.recordId,
     );
   });
+
+  it("anchors section.add and top section.reorder after header and preamble options", () => {
+    const blank = parse(
+      [
+        "gantt",
+        "  title Launch Plan",
+        "  dateFormat YYYY-MM-DD",
+        "  axisFormat %Y-%m-%d",
+        "  tickInterval 1week",
+        "  excludes weekends",
+        "  todayMarker off",
+        "  weekday monday",
+        "  includes 2026-01-03",
+        "  topAxis",
+      ].join("\n"),
+    );
+    const addedFirst = applyGanttCommand({
+      model: blank,
+      readonly: false,
+      command: { type: "section.add", title: "Discovery" },
+    });
+    expect(addedFirst.changed).toBe(true);
+    expect(addedFirst.source.indexOf("section Discovery")).toBeGreaterThan(
+      addedFirst.source.indexOf("topAxis"),
+    );
+    expect(addedFirst.source.indexOf("section Discovery")).toBeGreaterThan(
+      addedFirst.source.indexOf("dateFormat YYYY-MM-DD"),
+    );
+
+    const addedSecond = applyGanttCommand({
+      model: addedFirst.model,
+      readonly: false,
+      command: { type: "section.add", title: "Delivery" },
+    });
+    expect(addedSecond.changed).toBe(true);
+    const delivery = addedSecond.model.sections.find(
+      (section) => section.title === "Delivery",
+    )!;
+    const reordered = applyGanttCommand({
+      model: addedSecond.model,
+      readonly: false,
+      command: {
+        type: "section.reorder",
+        sectionId: delivery.id,
+        targetOrder: 0,
+      },
+    });
+    expect(reordered.changed).toBe(true);
+    expect(reordered.source.indexOf("section Delivery")).toBeGreaterThan(
+      reordered.source.indexOf("topAxis"),
+    );
+    expect(reordered.source.indexOf("section Delivery")).toBeLessThan(
+      reordered.source.indexOf("section Discovery"),
+    );
+    expect(parse(reordered.source)?.diagnostics).toEqual([]);
+  });
 });

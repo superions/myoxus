@@ -26,7 +26,7 @@ export function MermaidPieComments({
         Boolean(
           props.onCommand({
             anchor: sliceId ? { kind: "slice", sliceId } : { kind: "diagram" },
-            position: "after",
+            position: "before",
             text,
             type: "comment.add",
           }),

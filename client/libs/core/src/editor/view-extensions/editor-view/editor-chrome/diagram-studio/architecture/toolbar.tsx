@@ -129,7 +129,20 @@ export function ArchitectureStudioToolbar({
     setLabelOpen(false);
   }, []);
 
-  const effectiveReadonly = readonly || !editor;
+  const effectiveReadonly = Boolean(
+    readonly || !editor || editor.store.readonly,
+  );
+
+  const selectionIdentity =
+    state.selectedService?.id ??
+    state.selectedJunction?.id ??
+    state.selectedGroup?.id ??
+    state.selectedEdge?.id ??
+    state.selectionKind;
+
+  useEffect(() => {
+    setLabelOpen(false);
+  }, [selectionIdentity]);
   const canConnectTwo =
     !effectiveReadonly && state.selectedNodeIds.length === 2;
   const canConnectPopover = !effectiveReadonly && state.nodes.length >= 2;

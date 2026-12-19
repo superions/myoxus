@@ -18,7 +18,11 @@ import {
 } from "./gfx-data.js";
 import { createClassMemberDetails } from "./class-projection.js";
 import { classNodeMetrics, layoutClassNodes } from "./layout.js";
-import { classNamespaceProjection } from "./namespace-projection.js";
+import {
+  CLASS_NAMESPACE_PADDING_BOTTOM,
+  classNamespaceHeaderHeight,
+  classNamespaceProjection,
+} from "./namespace-projection.js";
 import { classRelationProjection } from "./edge-projection.js";
 import {
   measureMermaidGfxText,
@@ -179,31 +183,93 @@ export function classModelToVisual(
       item.y = owner.y + owner.height + config.nodeSpacing;
     }
   }
-  // Keep unrelated Source containers in separate bands; a namespace rectangle
-  // must not visually claim a class whose Source owner is outside it.
-  for (const namespace of model.namespaces.filter((n) => !n.parentId)) {
-    const members = placed.filter((node) => {
-      const id = classProjectionBinding(node)?.namespaceId;
-      return id === namespace.id || id?.startsWith(namespace.id + ".");
-    });
-    if (!members.length) continue;
-    const bottom = Math.max(...members.map((node) => node.y + node.height));
+  // Keep unrelated Source containers in separate bands with clear header space;
+  // a namespace rectangle must not visually claim or overlap unrelated classes.
+  const rootNamespaces = model.namespaces.filter(
+    (n) => !n.parentId && (config.hierarchicalNamespaces || n.explicit),
+  );
+  if (rootNamespaces.length) {
+    const headerHeight = classNamespaceHeaderHeight();
+    const assigned = new Set<MermaidVisualNode>();
+    const bands: Array<{ members: MermaidVisualNode[]; depth: number }> = [];
+    for (const namespace of rootNamespaces) {
+      const members = placed.filter((node) => {
+        if (classNodeGfxData(node)?.kind === "note") return false;
+        const id = classProjectionBinding(node)?.namespaceId;
+        return id === namespace.id || id?.startsWith(`${namespace.id}.`);
+      });
+      if (!members.length) continue;
+      for (const member of members) assigned.add(member);
+      const maxDepth = config.hierarchicalNamespaces
+        ? Math.max(
+            1,
+            ...members.map((node) => {
+              const id = classProjectionBinding(node)?.namespaceId ?? "";
+              return id === namespace.id
+                ? 1
+                : id.split(".").length - namespace.id.split(".").length + 1;
+            }),
+          )
+        : 1;
+      bands.push({ members, depth: maxDepth });
+    }
     const outside = placed.filter(
-      (node) =>
-        !members.includes(node) && classNodeGfxData(node)?.kind !== "note",
+      (node) => !assigned.has(node) && classNodeGfxData(node)?.kind !== "note",
     );
-    const shift = Math.max(
-      0,
-      bottom + config.nodeSpacing - Math.min(...outside.map((node) => node.y)),
-    );
-    for (const node of outside) node.y += shift;
+    if (outside.length) bands.push({ members: outside, depth: 0 });
+
+    const attachedNotesByClass = new Map<string, MermaidVisualNode[]>();
+    for (const note of model.notes.filter((n) => n.classId)) {
+      const item = placed.find((n) => n.id === note.sourceKey);
+      const ownerId = nodeIds.get(note.classId!);
+      if (item && ownerId) {
+        attachedNotesByClass.set(ownerId, [
+          ...(attachedNotesByClass.get(ownerId) ?? []),
+          item,
+        ]);
+      }
+    }
+
+    let cursorY = 48;
+    for (const band of bands) {
+      const topInset = band.depth * headerHeight;
+      const minY = Math.min(...band.members.map((node) => node.y));
+      const targetY = cursorY + topInset;
+      const deltaY = targetY - minY;
+      if (deltaY !== 0) {
+        for (const node of band.members) {
+          node.y += deltaY;
+          for (const note of attachedNotesByClass.get(node.id) ?? []) {
+            note.y += deltaY;
+          }
+        }
+      }
+      const maxBottom = Math.max(
+        ...band.members.flatMap((node) => [
+          node.y + node.height,
+          ...(attachedNotesByClass.get(node.id) ?? []).map(
+            (note) => note.y + note.height,
+          ),
+        ]),
+      );
+      cursorY =
+        maxBottom +
+        (band.depth > 0 ? CLASS_NAMESPACE_PADDING_BOTTOM : 0) +
+        config.nodeSpacing;
+    }
   }
+  const subgraphs = classNamespaceProjection(
+    model,
+    placed,
+    config.hierarchicalNamespaces,
+  );
   let noteY =
     Math.max(
       48,
       ...placed
         .filter((node) => classNodeGfxData(node)?.kind !== "note")
         .map((node) => node.y + node.height),
+      ...subgraphs.map((group) => group.y + group.height),
     ) + config.nodeSpacing;
   for (const note of model.notes.filter((n) => !n.classId)) {
     const item = placed.find((node) => node.id === note.sourceKey)!;
@@ -246,10 +312,6 @@ export function classModelToVisual(
           : [],
       ),
     ],
-    subgraphs: classNamespaceProjection(
-      model,
-      placed,
-      config.hierarchicalNamespaces,
-    ),
+    subgraphs,
   };
 }

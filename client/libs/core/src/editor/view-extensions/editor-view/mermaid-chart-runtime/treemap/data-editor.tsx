@@ -65,7 +65,7 @@ export function TreemapDataEditor({
                   leftSection={<EditIcon />}
                   onSelect={() => onEdit(node.id, "label")}
                 >
-                  {messages.selectedNodeLabel()}
+                  {messages.timelineLabel()}
                 </MenuItem>
                 {node.value === null ? (
                   <>

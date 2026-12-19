@@ -276,7 +276,24 @@ export function FlowchartAuthoringToolbar({
     setCommentsOpen(false);
   }, []);
 
-  const effectiveReadonly = readonly || !editor;
+  const effectiveReadonly = Boolean(
+    readonly || !editor || editor.store.readonly,
+  );
+
+  const selectionIdentity =
+    state.selectedNode?.id ??
+    state.selectedEdge?.id ??
+    state.selectedSubgraph?.id ??
+    `${state.selectionKind}:${state.selectedNodeIds.join(",")}`;
+
+  useEffect(() => {
+    setChangeShapeOpen(false);
+    setEdgeLabelOpen(false);
+    setLinkOpen(false);
+    setRenameGroupOpen(false);
+    setCommentsOpen(false);
+    setCommentDraft("");
+  }, [selectionIdentity]);
   const hasSelection = state.selectionKind !== "none";
   const isNodeSelection =
     state.selectionKind === "node" || state.selectionKind === "multi-node";
@@ -418,7 +435,10 @@ export function FlowchartAuthoringToolbar({
   const renderCommentsPopover = () => (
     <Popover
       opened={commentsOpen}
-      onChange={setCommentsOpen}
+      onChange={(next) => {
+        if (!next) setCommentDraft("");
+        setCommentsOpen(next);
+      }}
       position="bottom-start"
       fitViewport
     >
@@ -438,6 +458,7 @@ export function FlowchartAuthoringToolbar({
             blurTarget(event);
             const next = !commentsOpen;
             closePopovers();
+            setCommentDraft("");
             setCommentsOpen(next);
           }}
         >
@@ -1298,7 +1319,9 @@ export function FlowchartAuthoringToolbar({
       onFit={() => controller.fitDiagram()}
       primaryTools={primaryTools}
       secondaryTools={secondaryTools}
-      showBlankHint={!hasSelection && state.nodeCount === 0}
+      showBlankHint={
+        !hasSelection && state.nodeCount === 0 && state.subgraphCount === 0
+      }
       blankHint={t["com.myoxus.flowchart.toolbar.blank-hint"]()}
       onOpenSharedPopover={closePopovers}
       sourceOpen={sourceOpen}

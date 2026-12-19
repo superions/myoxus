@@ -74,7 +74,9 @@ export function GitGraphStudioToolbar({
     controller.getSnapshot,
     controller.getSnapshot,
   );
-  const effectiveReadonly = readonly || Boolean(editor?.store.readonly);
+  const effectiveReadonly = Boolean(
+    readonly || !editor || editor.store.readonly,
+  );
 
   const [branchOpen, setBranchOpen] = useState(false);
   const [branchDraft, setBranchDraft] = useState("");
@@ -96,6 +98,17 @@ export function GitGraphStudioToolbar({
   const [branchRenameOpen, setBranchRenameOpen] = useState(false);
   const [branchRenameDraft, setBranchRenameDraft] = useState("");
   const [sourceOpen, setSourceOpen] = useState(false);
+
+  const selectionIdentity =
+    state.selectedCommit?.sourceKey ??
+    state.selectedBranch?.sourceKey ??
+    state.selectedStatementKey ??
+    `count:${state.selectedCount}`;
+
+  useEffect(() => {
+    setCommitEditOpen(false);
+    setBranchRenameOpen(false);
+  }, [selectionIdentity]);
 
   const closePopovers = () => {
     setBranchOpen(false);
@@ -306,12 +319,30 @@ export function GitGraphStudioToolbar({
               onChange={setMergeIdDraft}
               placeholder="Merge ID (optional)"
               data-testid="gitgraph-merge-id-input"
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && mergeSourceKey) {
+                  controller.mergeBranch(mergeSourceKey, {
+                    id: mergeIdDraft,
+                    tag: mergeTagDraft,
+                  });
+                  setMergeOpen(false);
+                }
+              }}
             />
             <MyoxusTextInput
               value={mergeTagDraft}
               onChange={setMergeTagDraft}
               placeholder="Tag (optional, e.g. v1.0)"
               data-testid="gitgraph-merge-tag-input"
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && mergeSourceKey) {
+                  controller.mergeBranch(mergeSourceKey, {
+                    id: mergeIdDraft,
+                    tag: mergeTagDraft,
+                  });
+                  setMergeOpen(false);
+                }
+              }}
             />
             <Group justify="flex-end">
               <Button
@@ -408,6 +439,12 @@ export function GitGraphStudioToolbar({
               onChange={setCherryTagDraft}
               placeholder="Tag (optional)"
               data-testid="gitgraph-cherry-tag-input"
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && cherryCommitKey) {
+                  controller.cherryPickCommit(cherryCommitKey, cherryTagDraft);
+                  setCherryOpen(false);
+                }
+              }}
             />
             <Group justify="flex-end">
               <Button
@@ -503,58 +540,78 @@ export function GitGraphStudioToolbar({
               </Button>
             </PopoverTarget>
             <PopoverContent>
-              <Stack
-                gap="xs"
-                w={300}
-                data-testid="gitgraph-commit-edit-popover"
-              >
-                <MyoxusText tone="secondary" typographySlot="caption">
-                  {t["com.myoxus.editor.mermaid.git-graph-commit"]()}
-                </MyoxusText>
-                {state.selectedCommit.kind !== "cherry-pick" && (
-                  <MyoxusTextInput
-                    value={commitIdDraft}
-                    onChange={setCommitIdDraft}
-                    placeholder="Commit ID"
-                    data-testid="gitgraph-commit-id-input"
-                  />
-                )}
-                {state.selectedCommit.kind === "commit" && (
-                  <MyoxusTextInput
-                    value={commitMsgDraft}
-                    onChange={setCommitMsgDraft}
-                    placeholder="Message"
-                    data-testid="gitgraph-commit-msg-input"
-                  />
-                )}
-                <MyoxusTextInput
-                  value={commitTagDraft}
-                  onChange={setCommitTagDraft}
-                  placeholder="Tags (comma-separated, e.g. v1.0)"
-                  data-testid="gitgraph-commit-tag-input"
-                />
-                <Group justify="flex-end">
-                  <Button
-                    variant="primary"
-                    size="small"
-                    data-testid="gitgraph-commit-edit-apply"
-                    onClick={() => {
-                      const tags = commitTagDraft
-                        .split(",")
-                        .map((item) => item.trim())
-                        .filter(Boolean);
-                      controller.editSelectedCommit({
-                        id: commitIdDraft,
-                        message: commitMsgDraft,
-                        tags,
-                      });
-                      setCommitEditOpen(false);
-                    }}
+              {(() => {
+                const submitCommitEdit = () => {
+                  const tags = commitTagDraft
+                    .split(",")
+                    .map((item) => item.trim())
+                    .filter(Boolean);
+                  controller.editSelectedCommit({
+                    id: commitIdDraft,
+                    message: commitMsgDraft,
+                    tags,
+                  });
+                  setCommitEditOpen(false);
+                };
+                return (
+                  <Stack
+                    gap="xs"
+                    w={300}
+                    data-testid="gitgraph-commit-edit-popover"
                   >
-                    {t["com.myoxus.editor.mermaid.architecture-apply"]()}
-                  </Button>
-                </Group>
-              </Stack>
+                    <MyoxusText tone="secondary" typographySlot="caption">
+                      {t["com.myoxus.editor.mermaid.git-graph-commit"]()}
+                    </MyoxusText>
+                    {state.selectedCommit.kind !== "cherry-pick" && (
+                      <MyoxusTextInput
+                        value={commitIdDraft}
+                        onChange={setCommitIdDraft}
+                        placeholder="Commit ID"
+                        data-testid="gitgraph-commit-id-input"
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            submitCommitEdit();
+                          }
+                        }}
+                      />
+                    )}
+                    {state.selectedCommit.kind === "commit" && (
+                      <MyoxusTextInput
+                        value={commitMsgDraft}
+                        onChange={setCommitMsgDraft}
+                        placeholder="Message"
+                        data-testid="gitgraph-commit-msg-input"
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            submitCommitEdit();
+                          }
+                        }}
+                      />
+                    )}
+                    <MyoxusTextInput
+                      value={commitTagDraft}
+                      onChange={setCommitTagDraft}
+                      placeholder="Tags (comma-separated, e.g. v1.0)"
+                      data-testid="gitgraph-commit-tag-input"
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          submitCommitEdit();
+                        }
+                      }}
+                    />
+                    <Group justify="flex-end">
+                      <Button
+                        variant="primary"
+                        size="small"
+                        data-testid="gitgraph-commit-edit-apply"
+                        onClick={submitCommitEdit}
+                      >
+                        {t["com.myoxus.editor.mermaid.architecture-apply"]()}
+                      </Button>
+                    </Group>
+                  </Stack>
+                );
+              })()}
             </PopoverContent>
           </Popover>
 

@@ -43,11 +43,15 @@ import {
 import {
   coerceMermaidBlockText,
   getMermaidBlockSource,
+  getMermaidDiagramTypeLabel,
   hashMermaidSource,
+  isMermaidAutomaticBlockTitle,
+  setMermaidBlockText,
 } from "./utils.js";
 import { detectMermaidDiagramType } from "./engine/diagram-types.js";
 import { isMermaidProductDiagramType } from "./engine/product-types.js";
 import {
+  projectMermaidViewSourceWithoutTitle,
   resolveMermaidDiagramTitle,
   writeMermaidDiagramTitle,
 } from "./engine/diagram-title.js";
@@ -742,13 +746,58 @@ export abstract class MermaidHostControls extends MermaidHostSource {
     if (!isMermaidProductDiagramType(diagramType)) return;
     const runtime = getMermaidFamilyRuntime(diagramType);
     const title = value.trim();
-    if (!title) return;
     const current = resolveMermaidDiagramTitle({
       diagramType,
       familyTitle: runtime?.diagramTitle,
       legacyTitle: coerceMermaidBlockText(this.model.props.title),
       source,
     });
+    if (!title) {
+      if (current.kind === "none") return;
+      if (current.sourceRanges.length > 0) {
+        // Consume the single line break of full-line native titles so clearing
+        // does not leave an orphan blank line, and strip empty frontmatter fences.
+        const sourceRanges = current.sourceRanges.map((range) => {
+          const atLineStart =
+            range.start === 0 || /[\r\n]/.test(source[range.start - 1]!);
+          const endsWithBreak = /[\r\n]$/.test(
+            source.slice(range.start, range.end),
+          );
+          if (!atLineStart || endsWithBreak) return range;
+          const trailingBreak = /^(?:\r\n|\r|\n)/.exec(source.slice(range.end));
+          return trailingBreak
+            ? { start: range.start, end: range.end + trailingBreak[0].length }
+            : range;
+        });
+        let nextSource = projectMermaidViewSourceWithoutTitle(source, {
+          ...current,
+          sourceRanges,
+        });
+        if (/^[ \t]*---[ \t]*(?:\r\n|\r|\n)/.test(source)) {
+          nextSource = nextSource.replace(
+            /^([ \t]*)---[ \t]*(?:\r\n|\r|\n)[ \t\r\n]*\1---[ \t]*(?:\r\n|\r|\n|$)/,
+            "",
+          );
+        }
+        if (
+          nextSource === source ||
+          detectMermaidDiagramType(nextSource) !== diagramType
+        ) {
+          return;
+        }
+        this._setSourceFromControl(nextSource, { preserveSourceBytes: true });
+        return;
+      }
+      if (isMermaidAutomaticBlockTitle(current.value)) return;
+      const fallbackTitle = getMermaidDiagramTypeLabel(diagramType);
+      if (!fallbackTitle || fallbackTitle === current.value) return;
+      this.store.captureSync();
+      this.store.transact(() => {
+        setMermaidBlockText(this.model, "title", fallbackTitle);
+      });
+      this._notifyProjectionChange();
+      return;
+    }
     if (current.value === title) return;
     const nextSource = writeMermaidDiagramTitle({
       diagramType,

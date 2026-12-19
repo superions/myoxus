@@ -1,9 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { MermaidXyTextForm } from "../source-document.js";
+import { mermaidXyTextFitsForm } from "../source-document.js";
 import type {
   MermaidXyCommandSelection,
   MermaidXyCommandValidation,
 } from "./types.js";
+
+/**
+ * Resolves a valid Mermaid XY text form, preserving `preferred` when possible
+ * and upgrading to `"quoted"` whenever characters such as umlauts, currency
+ * symbols or punctuation do not fit `"plain"`.
+ */
+export function resolveXyTextForm(
+  text: string,
+  preferred?: MermaidXyTextForm,
+): MermaidXyTextForm {
+  const form: MermaidXyTextForm =
+    preferred === "markdown" ? "quoted" : (preferred ?? "plain");
+  if (mermaidXyTextFitsForm(text, form)) return form;
+  if (form !== "quoted" && mermaidXyTextFitsForm(text, "quoted"))
+    return "quoted";
+  return form;
+}
 
 export function validXyCommand(
   selectionAfter: MermaidXyCommandSelection,

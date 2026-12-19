@@ -63,55 +63,131 @@ export function projectBlockConnection(
     }),
   };
 }
-/** Tight same-row slots cannot contain a horizontal relation label. Route in
- * the lower grid channel instead, retaining distinct shared port fractions. */
+/** Tight same-row or same-column grid slots cannot contain a relation label or
+ * clear intervening blocks. Route in an open outer channel instead, retaining
+ * distinct shared port fractions across both blocks and composite groups. */
 export function distributeBlockConnectionPorts(
   edges: readonly MermaidVisualEdge[],
   nodes: readonly MermaidVisualNode[],
   groups: readonly MermaidVisualSubgraph[] = [],
 ) {
   const distributed = distributeMermaidPorts(edges, nodes, groups);
+  const items = [...nodes, ...groups];
+  const typography = resolveMermaidGfxProjectionTheme().typography;
   return distributed.map((edge) => {
     if (edge.source === edge.target) return edge;
-    const a = nodes.find((n) => n.id === edge.source),
-      b = nodes.find((n) => n.id === edge.target);
-    if (
-      !a ||
-      !b ||
-      blockProjectionBinding(a)?.parentKey !==
-        blockProjectionBinding(b)?.parentKey
-    )
+    const a = items.find((n) => n.id === edge.source),
+      b = items.find((n) => n.id === edge.target);
+    const parentKey = a ? blockProjectionBinding(a)?.parentKey : undefined;
+    if (!a || !b || parentKey !== blockProjectionBinding(b)?.parentKey)
       return edge;
-    if (
-      Math.abs(a.y + a.height / 2 - b.y - b.height / 2) >
-      Math.min(a.height, b.height) / 4
-    )
-      return edge;
-    const left = a.x < b.x ? a : b,
-      right = a.x < b.x ? b : a,
-      gap = right.x - left.x - left.width,
-      text = measureMermaidGfxText(
-        edge.label,
-        resolveMermaidGfxProjectionTheme().typography,
-      ),
-      blocked = nodes.some(
-        (n) =>
-          n.id !== a.id &&
-          n.id !== b.id &&
-          blockProjectionBinding(n)?.role === "block" &&
-          n.x < right.x &&
-          n.x + n.width > left.x + left.width &&
-          n.y < left.y + left.height &&
-          n.y + n.height > left.y,
+    const sameScopeItems = items.filter((n) => {
+      if (n.id === a.id || n.id === b.id) return false;
+      const binding = blockProjectionBinding(n);
+      return (
+        binding?.parentKey === parentKey &&
+        (binding?.role === "block" || binding?.role === "composite")
       );
-    return (edge.label && gap < text.width) || blocked
-      ? {
-          ...edge,
-          labelPlacement: "center" as const,
-          sourcePosition: [edge.sourcePosition?.[1] ?? 0.5, 1] as const,
-          targetPosition: [edge.targetPosition?.[1] ?? 0.5, 1] as const,
+    });
+    const text = measureMermaidGfxText(edge.label, typography);
+    const horizontalPorts =
+      (edge.sourcePosition?.[0] === 0 || edge.sourcePosition?.[0] === 1) &&
+      (edge.targetPosition?.[0] === 0 || edge.targetPosition?.[0] === 1);
+    const verticalPorts =
+      (edge.sourcePosition?.[1] === 0 || edge.sourcePosition?.[1] === 1) &&
+      (edge.targetPosition?.[1] === 0 || edge.targetPosition?.[1] === 1);
+
+    if (horizontalPorts) {
+      const left = a.x < b.x ? a : b,
+        right = a.x < b.x ? b : a,
+        gap = right.x - (left.x + left.width),
+        verticalOverlap =
+          Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+      if (gap >= 0 && verticalOverlap > 0) {
+        const bandTop = Math.min(a.y, b.y),
+          bandBottom = Math.max(a.y + a.height, b.y + b.height),
+          blocked = sameScopeItems.some(
+            (n) =>
+              n.x < right.x &&
+              n.x + n.width > left.x + left.width &&
+              n.y < bandBottom &&
+              n.y + n.height > bandTop,
+          );
+        if ((edge.label && gap < text.width) || blocked) {
+          const spanLeft = left.x,
+            spanRight = right.x + right.width,
+            channelNeed = Math.max(text.height, typography.lineHeight) + 16,
+            bottomBlocked = sameScopeItems.some(
+              (n) =>
+                n.x < spanRight &&
+                n.x + n.width > spanLeft &&
+                n.y >= bandBottom &&
+                n.y < bandBottom + channelNeed,
+            ),
+            topBlocked = sameScopeItems.some(
+              (n) =>
+                n.x < spanRight &&
+                n.x + n.width > spanLeft &&
+                n.y + n.height <= bandTop &&
+                n.y + n.height > bandTop - channelNeed,
+            ),
+            sideY = bottomBlocked && !topBlocked ? 0 : 1;
+          return {
+            ...edge,
+            labelPlacement: "center" as const,
+            sourcePosition: [edge.sourcePosition?.[1] ?? 0.5, sideY] as const,
+            targetPosition: [edge.targetPosition?.[1] ?? 0.5, sideY] as const,
+          };
         }
-      : edge;
+      }
+    }
+
+    if (verticalPorts) {
+      const top = a.y < b.y ? a : b,
+        bottom = a.y < b.y ? b : a,
+        gap = bottom.y - (top.y + top.height),
+        horizontalOverlap =
+          Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+      if (gap >= 0 && horizontalOverlap > 0) {
+        const bandLeft = Math.min(a.x, b.x),
+          bandRight = Math.max(a.x + a.width, b.x + b.width),
+          blocked = sameScopeItems.some(
+            (n) =>
+              n.y < bottom.y &&
+              n.y + n.height > top.y + top.height &&
+              n.x < bandRight &&
+              n.x + n.width > bandLeft,
+          );
+        if ((edge.label && gap < text.height + 8) || blocked) {
+          const spanTop = top.y,
+            spanBottom = bottom.y + bottom.height,
+            channelNeed = Math.max(text.width, typography.lineHeight * 2) + 16,
+            rightBlocked = sameScopeItems.some(
+              (n) =>
+                n.y < spanBottom &&
+                n.y + n.height > spanTop &&
+                n.x >= bandRight &&
+                n.x < bandRight + channelNeed,
+            ),
+            leftBlocked = sameScopeItems.some(
+              (n) =>
+                n.y < spanBottom &&
+                n.y + n.height > spanTop &&
+                n.x + n.width <= bandLeft &&
+                n.x + n.width > bandLeft - channelNeed,
+            ),
+            sideX = rightBlocked && !leftBlocked ? 0 : 1;
+          return {
+            ...edge,
+            labelPlacement: "center" as const,
+            sourcePosition: [sideX, edge.sourcePosition?.[0] ?? 0.5] as const,
+            targetPosition: [sideX, edge.targetPosition?.[0] ?? 0.5] as const,
+          };
+        }
+      }
+    }
+
+    return edge;
   });
 }
 export function blockConnectorElementProjection(
@@ -189,10 +265,23 @@ export function blockConnectorElementProjection(
           ] as const,
         ]),
     ),
-    routingClearance: Math.max(
-      1,
-      Math.min(text.height, t.typography.lineHeight) / 4,
-    ),
+    routingClearance: (() => {
+      const configPadding = Number(
+        (
+          mermaidVisualFamilyPayload(model.familyData, "block")?.config as
+            Record<string, unknown> | undefined
+        )?.padding,
+      );
+      const gridPadding =
+        Number.isFinite(configPadding) && configPadding > 0 ? configPadding : 8;
+      // Keep obstacle expansion strictly below half the grid gap so A* exit
+      // points centered in an adjacent block/composite gap are never swallowed.
+      const maxGapClearance = Math.max(1, (gridPadding - 3) / 2);
+      return Math.min(
+        Math.max(1, Math.min(text.height, t.typography.lineHeight) / 4),
+        maxGapClearance,
+      );
+    })(),
     routingLaneOffset:
       (index - (parallels.length - 1) / 2) * t.typography.lineHeight * 2,
   };

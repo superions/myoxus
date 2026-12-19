@@ -393,7 +393,9 @@ export function packetNewFieldPatch(
   const number =
     field.sourceForm === "count"
       ? `+${field.endBit - field.startBit + 1}`
-      : `${field.startBit}-${field.endBit}`;
+      : field.startBit === field.endBit
+        ? `${field.startBit}`
+        : `${field.startBit}-${field.endBit}`;
   return {
     range: { start: offset, end: offset },
     value: `${prefix}${field.indent}${number}: ${packetQuotedLabel(field.label)}${suffix}`,

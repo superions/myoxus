@@ -541,16 +541,17 @@ function insertCreatedSubgraphRange(
     return null;
   }
   const subgraph = created[0];
-  if (subgraph.nodeIds.length < 2) return null;
   const previousOwners = nodeOwnerById(previous);
-  const selectedParentIds = new Set(
-    subgraph.nodeIds.map((nodeId) => previousOwners.get(nodeId) ?? ""),
-  );
-  if (
-    selectedParentIds.size !== 1 ||
-    (subgraph.parentId ?? "") !== [...selectedParentIds][0]
-  ) {
-    return null;
+  if (subgraph.nodeIds.length > 0) {
+    const selectedParentIds = new Set(
+      subgraph.nodeIds.map((nodeId) => previousOwners.get(nodeId) ?? ""),
+    );
+    if (
+      selectedParentIds.size !== 1 ||
+      (subgraph.parentId ?? "") !== [...selectedParentIds][0]
+    ) {
+      return null;
+    }
   }
   const lines = source.split("\n");
   const sourceBlocks = flowchartSubgraphSourceBlocks(source);
@@ -560,41 +561,43 @@ function insertCreatedSubgraphRange(
     indent: string;
     value: string;
   }> = [];
-  for (let index = 0; index < lines.length; index += 1) {
-    const ranges = statementRanges(lines[index]);
-    if (ranges.edges.length || ranges.nodes.length !== 1) continue;
-    const node = ranges.nodes[0];
-    const suffix = lines[index].slice(node.end).trim();
-    const ownerId = sourceBlocks
-      .filter((block) => index > block.start && index < block.end)
-      .sort(
-        (left, right) => left.end - left.start - (right.end - right.start),
-      )[0]?.id;
-    if (
-      !subgraph.nodeIds.includes(node.id) ||
-      ownerId !== previousOwners.get(node.id) ||
-      (suffix && suffix !== ";")
-    ) {
-      continue;
+  if (subgraph.nodeIds.length > 0) {
+    for (let index = 0; index < lines.length; index += 1) {
+      const ranges = statementRanges(lines[index]);
+      if (ranges.edges.length || ranges.nodes.length !== 1) continue;
+      const node = ranges.nodes[0];
+      const suffix = lines[index].slice(node.end).trim();
+      const ownerId = sourceBlocks
+        .filter((block) => index > block.start && index < block.end)
+        .sort(
+          (left, right) => left.end - left.start - (right.end - right.start),
+        )[0]?.id;
+      if (
+        !subgraph.nodeIds.includes(node.id) ||
+        ownerId !== previousOwners.get(node.id) ||
+        (suffix && suffix !== ";")
+      ) {
+        continue;
+      }
+      memberLines.push({
+        id: node.id,
+        index,
+        indent: /^(\s*)/.exec(lines[index])?.[1] ?? "",
+        value: lines[index],
+      });
     }
-    memberLines.push({
-      id: node.id,
-      index,
-      indent: /^(\s*)/.exec(lines[index])?.[1] ?? "",
-      value: lines[index],
-    });
-  }
-  if (
-    subgraph.nodeIds.some(
-      (nodeId) => !memberLines.some(({ id }) => id === nodeId),
-    )
-  ) {
-    return null;
-  }
-  for (const member of [...memberLines].sort(
-    (left, right) => right.index - left.index,
-  )) {
-    lines.splice(member.index, 1);
+    if (
+      subgraph.nodeIds.some(
+        (nodeId) => !memberLines.some(({ id }) => id === nodeId),
+      )
+    ) {
+      return null;
+    }
+    for (const member of [...memberLines].sort(
+      (left, right) => right.index - left.index,
+    )) {
+      lines.splice(member.index, 1);
+    }
   }
   const blocks = flowchartSubgraphSourceBlocks(lines.join("\n"));
   const parent = subgraph.parentId
@@ -627,7 +630,11 @@ function insertCreatedSubgraphRange(
             .filter((block) => !block.parentId)
             .map((block) => block.end + 1),
         )
-      : Math.min(...memberLines.map(({ index }) => index));
+      : memberLines.length > 0
+        ? Math.min(...memberLines.map(({ index }) => index))
+        : lines.at(-1) === ""
+          ? lines.length - 1
+          : lines.length;
   lines.splice(insertionIndex, 0, ...newBlock);
   return lines.join("\n");
 }

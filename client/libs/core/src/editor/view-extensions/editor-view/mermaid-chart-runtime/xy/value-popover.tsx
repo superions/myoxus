@@ -84,11 +84,14 @@ export function MermaidXyValuePopover({
   readonly x: number | string;
   readonly props: MermaidXyReactHostProps;
 }) {
-  const { label, labelForm, reorderDirection, value } = draft;
+  const { label, reorderDirection, value } = draft;
   const parsed = typeof value === "number" ? value : Number(value);
-  const invalid =
-    !Number.isFinite(parsed) ||
-    (Boolean(label.trim()) && !mermaidXyTextFitsForm(label.trim(), labelForm));
+  const valueInvalid =
+    (typeof value === "string" && value.trim() === "") ||
+    !Number.isFinite(parsed);
+  const labelInvalid =
+    Boolean(label.trim()) && !mermaidXyTextFitsForm(label.trim(), "quoted");
+  const invalid = valueInvalid || labelInvalid;
   const plotLabel = plot.titleExplicit
     ? plot.title
     : `${plot.kind === "bar" ? props.labels.bar : props.labels.line} ${plot.order + 1}`;
@@ -104,7 +107,7 @@ export function MermaidXyValuePopover({
       <NumberInput
         aria-label={props.labels.value}
         autoFocus
-        error={invalid ? props.labels.invalid : undefined}
+        error={valueInvalid ? props.labels.invalid : undefined}
         label={props.labels.value}
         onChange={(value) => onDraftChange({ ...draft, value })}
         value={value}
@@ -114,29 +117,12 @@ export function MermaidXyValuePopover({
       </MyoxusText>
       <MyoxusTextInput
         aria-label={props.labels.label}
-        error={
-          label.trim() && !mermaidXyTextFitsForm(label.trim(), labelForm)
-            ? props.labels.invalid
-            : undefined
-        }
+        error={labelInvalid ? props.labels.invalid : undefined}
         label={props.labels.label}
-        onChange={(label) => onDraftChange({ ...draft, label })}
-        value={label}
-      />
-      <MyoxusSegmentedControl
-        data={[
-          { label: props.labels.plain, value: "plain" },
-          { label: props.labels.quoted, value: "quoted" },
-          { label: props.labels.markdown, value: "markdown" },
-        ]}
-        layout="inline"
-        onChange={(value) =>
-          onDraftChange({
-            ...draft,
-            labelForm: value as MermaidXyTextForm,
-          })
+        onChange={(label) =>
+          onDraftChange({ ...draft, label, labelForm: "quoted" })
         }
-        value={labelForm}
+        value={label}
       />
       {props.model.xAxis.effectiveKind === "linear" ? (
         <Alert color="myoxusInfo" variant="light">
@@ -186,7 +172,7 @@ export function MermaidXyValuePopover({
         </Button>
         <Button
           disabled={invalid}
-          onClick={() => onApply(parsed, label, labelForm, reorderDirection)}
+          onClick={() => onApply(parsed, label, "quoted", reorderDirection)}
         >
           {props.labels.apply}
         </Button>
@@ -219,7 +205,9 @@ export function MermaidXyPlotPopover({
   readonly plot: MermaidXyPlot;
   readonly props: MermaidXyReactHostProps;
 }) {
-  const { plotKind: kind, reorderDirection, title, titleForm } = draft;
+  const { plotKind: kind, reorderDirection, title } = draft;
+  const titleForm: MermaidXyTextForm =
+    draft.titleForm === "markdown" ? "quoted" : draft.titleForm;
   const plotLabel = plot.titleExplicit
     ? plot.title
     : `${plot.kind === "bar" ? props.labels.bar : props.labels.line} ${plot.order + 1}`;
@@ -234,14 +222,22 @@ export function MermaidXyPlotPopover({
         autoFocus
         error={invalid ? props.labels.invalid : undefined}
         label={props.labels.plot}
-        onChange={(title) => onDraftChange({ ...draft, title })}
+        onChange={(nextTitle) => {
+          const nextForm: MermaidXyTextForm =
+            titleForm === "plain" &&
+            nextTitle.trim() &&
+            !mermaidXyTextFitsForm(nextTitle.trim(), "plain") &&
+            mermaidXyTextFitsForm(nextTitle.trim(), "quoted")
+              ? "quoted"
+              : titleForm;
+          onDraftChange({ ...draft, title: nextTitle, titleForm: nextForm });
+        }}
         value={title}
       />
       <MyoxusSegmentedControl
         data={[
           { label: props.labels.plain, value: "plain" },
           { label: props.labels.quoted, value: "quoted" },
-          { label: props.labels.markdown, value: "markdown" },
         ]}
         layout="inline"
         onChange={(value) =>
@@ -353,7 +349,7 @@ export function MermaidXyCategoryPopover({
 }) {
   const { label, reorderDirection } = draft;
   const invalid =
-    !label.trim() || !mermaidXyTextFitsForm(label.trim(), category.textForm);
+    !label.trim() || !mermaidXyTextFitsForm(label.trim(), "quoted");
   const categoryReorderBlocked = props.model.plots.some(
     (plot) => plot.points.length !== props.model.xAxis.categories.length,
   );
@@ -444,7 +440,7 @@ export function MermaidXyAxisTitlePopover({
   const model = axis === "x" ? props.model.xAxis : props.model.yAxis;
   const [title, setTitle] = useState(model.title);
   const [form, setForm] = useState<MermaidXyTextForm>(
-    model.titleForm ?? "plain",
+    model.titleForm === "markdown" ? "quoted" : (model.titleForm ?? "plain"),
   );
   const invalid =
     Boolean(title.trim()) && !mermaidXyTextFitsForm(title.trim(), form);
@@ -455,14 +451,22 @@ export function MermaidXyAxisTitlePopover({
         autoFocus
         error={invalid ? props.labels.invalid : undefined}
         label={axis === "x" ? props.labels.x : props.labels.y}
-        onChange={setTitle}
+        onChange={(nextTitle) => {
+          setTitle(nextTitle);
+          if (
+            form === "plain" &&
+            nextTitle.trim() &&
+            !mermaidXyTextFitsForm(nextTitle.trim(), "plain") &&
+            mermaidXyTextFitsForm(nextTitle.trim(), "quoted")
+          )
+            setForm("quoted");
+        }}
         value={title}
       />
       <MyoxusSegmentedControl
         data={[
           { label: props.labels.plain, value: "plain" },
           { label: props.labels.quoted, value: "quoted" },
-          { label: props.labels.markdown, value: "markdown" },
         ]}
         layout="inline"
         onChange={(value) => setForm(value as MermaidXyTextForm)}

@@ -170,6 +170,17 @@ export function MermaidGanttRuntime({
   const [connectMode, setConnectMode] = useState(false);
   const [commentsVisible, setCommentsVisible] = useState(false);
   useEffect(() => {
+    setPopover((current) => (current === "comments" ? current : undefined));
+    setDependencyId(null);
+    setDeletingDependency(undefined);
+    setDeleting(undefined);
+    setAdding(undefined);
+    setRenaming(undefined);
+    setPendingMove(undefined);
+    setPendingReorder(undefined);
+    setConnectMode(false);
+  }, [source]);
+  useEffect(() => {
     setPopover(undefined);
     setDependencyId(null);
     setDeletingDependency(undefined);
@@ -179,7 +190,7 @@ export function MermaidGanttRuntime({
     setPendingMove(undefined);
     setPendingReorder(undefined);
     setConnectMode(false);
-  }, [source, props.readonly, props.displayOnly]);
+  }, [props.readonly, props.displayOnly]);
   useEffect(() => setSelection(props.selection), [props.selection]);
   const [zoom, setZoom] = useState<
     "day" | "week" | "month" | "quarter" | "year" | null

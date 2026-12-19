@@ -86,6 +86,24 @@ function resetPatch(
   };
 }
 
+function isPlainTreemapObject(
+  value: unknown,
+): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseTreemapDirectiveJson(raw: string) {
+  const match = /^(\s*)%%\{\s*init\s*:\s*([\s\S]*?)\s*\}%%\s*$/.exec(raw);
+  if (!match) return null;
+  try {
+    const parsed: unknown = JSON.parse(match[2]);
+    if (!isPlainTreemapObject(parsed)) return null;
+    return { indent: match[1], payload: parsed };
+  } catch {
+    return null;
+  }
+}
+
 export function applyTreemapAppearanceCommand(
   model: TreemapModel,
   command: TreemapAppearanceCommand,
@@ -117,6 +135,46 @@ export function applyTreemapAppearanceCommand(
             end: latest.offset + latest.value.range[1],
           },
           value: encodedValue(command.value),
+        },
+      ],
+      null,
+    );
+  }
+  const directives = [...model.sourceDocument.records]
+    .reverse()
+    .filter((record) => record.kind === "directive")
+    .map((record) => ({
+      parsed: parseTreemapDirectiveJson(record.raw),
+      record,
+    }))
+    .filter(
+      (
+        entry,
+      ): entry is {
+        parsed: NonNullable<ReturnType<typeof parseTreemapDirectiveJson>>;
+        record: (typeof model.sourceDocument.records)[number];
+      } => Boolean(entry.parsed),
+    );
+  const mergeTarget =
+    directives.find((entry) =>
+      isPlainTreemapObject(entry.parsed.payload.treemap),
+    ) ?? directives.find((entry) => entry.parsed.payload.treemap === undefined);
+  if (mergeTarget) {
+    const payload = { ...mergeTarget.parsed.payload };
+    const treemap = isPlainTreemapObject(payload.treemap)
+      ? { ...(payload.treemap as Record<string, unknown>) }
+      : {};
+    treemap[command.field] = command.value;
+    payload.treemap = treemap;
+    return treemapPatchedResult(
+      model,
+      [
+        {
+          range: {
+            start: mergeTarget.record.range.start,
+            end: mergeTarget.record.range.end,
+          },
+          value: `${mergeTarget.parsed.indent}%%{init: ${JSON.stringify(payload)}}%%`,
         },
       ],
       null,

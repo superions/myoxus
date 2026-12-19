@@ -185,9 +185,15 @@ export class MermaidBlockComponent extends MermaidHostFamilyRender {
       return (
         target.hasAttribute("data-chart-axis-id") ||
         target.hasAttribute("data-chart-category-id") ||
+        target.hasAttribute("data-chart-comment-id") ||
+        target.hasAttribute("data-chart-curve-id") ||
         target.hasAttribute("data-chart-item-id") ||
+        target.hasAttribute("data-chart-link-id") ||
+        target.hasAttribute("data-chart-node-id") ||
         target.hasAttribute("data-chart-point-id") ||
         target.hasAttribute("data-chart-plot-id") ||
+        target.hasAttribute("data-timeline-drag-id") ||
+        target.hasAttribute("data-packet-resize-edge") ||
         target.getAttribute("data-myoxus-ui-role") ===
           "mermaid-embedded-title" ||
         target.getAttribute("data-myoxus-ui-role") ===

@@ -55,6 +55,22 @@ export function JourneyConfigPopover({
   );
   const [notice, setNotice] = useState(false);
   const readonly = props.readonly || props.model.ambiguous;
+  const invalidGeometryField = (field: string) => {
+    const raw = values[field];
+    if (
+      raw === "" ||
+      raw === undefined ||
+      raw === null ||
+      (typeof raw === "string" && raw.trim() === "")
+    )
+      return true;
+    const parsed = Number(raw);
+    const min = field === "width" || field === "height" ? 1 : 0;
+    return !Number.isFinite(parsed) || parsed < min;
+  };
+  const appearanceInvalid =
+    kind === "appearance" &&
+    JOURNEY_EFFECTIVE_GEOMETRY_FIELDS.some(invalidGeometryField);
   const commands: JourneyCommand[] =
     kind === "appearance" || kind === "data"
       ? [...new Set([...Object.keys(initial), ...Object.keys(values)])]
@@ -103,17 +119,36 @@ export function JourneyConfigPopover({
         ) : (
           <>
             <SimpleGrid cols={2}>
-              {JOURNEY_EFFECTIVE_GEOMETRY_FIELDS.map((field) => (
-                <NumberInput
-                  key={field}
-                  label={messages.timelineConfigProperty(field)}
-                  value={Number(values[field])}
-                  min={field === "width" || field === "height" ? 1 : 0}
-                  readOnly={readonly}
-                  hideControls={readonly}
-                  onChange={(value) => setValues({ ...values, [field]: value })}
-                />
-              ))}
+              {JOURNEY_EFFECTIVE_GEOMETRY_FIELDS.map((field) => {
+                const raw = values[field];
+                const displayValue =
+                  raw === "" ||
+                  raw === undefined ||
+                  raw === null ||
+                  (typeof raw === "string" && raw.trim() === "")
+                    ? ""
+                    : Number.isFinite(Number(raw))
+                      ? Number(raw)
+                      : "";
+                return (
+                  <NumberInput
+                    key={field}
+                    error={
+                      invalidGeometryField(field)
+                        ? messages.journeyInvalidValue()
+                        : undefined
+                    }
+                    label={messages.timelineConfigProperty(field)}
+                    value={displayValue}
+                    min={field === "width" || field === "height" ? 1 : 0}
+                    readOnly={readonly}
+                    hideControls={readonly}
+                    onChange={(value) =>
+                      setValues({ ...values, [field]: value })
+                    }
+                  />
+                );
+              })}
             </SimpleGrid>
             <Checkbox
               label={messages.xyUseMaxWidth()}
@@ -210,6 +245,7 @@ export function JourneyConfigPopover({
           kind === "accessibility" ||
           kind === "data") ? (
           <Button
+            disabled={appearanceInvalid}
             variant="primary"
             onClick={() => {
               const result = props.onCommand(commands, basis);

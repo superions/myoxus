@@ -418,9 +418,45 @@ function reconcileCommentIds(
   const replacements = new Map<string, string>();
   if (!previous) return replacements;
   const available = new Set(previous.comments.map((comment) => comment.id));
+  const occupied = new Set(comments.map((comment) => comment.id));
+  const matched = new Set<MermaidPieComment>();
+  const assign = (comment: MermaidPieComment, nextId: string) => {
+    const oldId = comment.id;
+    occupied.delete(oldId);
+    comment.id = nextId;
+    occupied.add(nextId);
+    if (oldId !== nextId) replacements.set(oldId, nextId);
+    available.delete(nextId);
+    matched.add(comment);
+  };
   for (const comment of comments) {
     const candidates = previous.comments
-      .filter((candidate) => available.has(candidate.id))
+      .filter(
+        (candidate) =>
+          available.has(candidate.id) &&
+          candidate.text === comment.text &&
+          (candidate.id === comment.id || !occupied.has(candidate.id)),
+      )
+      .map((candidate) => {
+        let score = 8;
+        if (candidate.anchorKind === comment.anchorKind) score += 3;
+        if (candidate.anchorId === comment.anchorId) score += 4;
+        if (candidate.position === comment.position) score += 2;
+        return { candidate, score };
+      })
+      .sort((left, right) => right.score - left.score);
+    if (!candidates[0] || candidates[0].score === candidates[1]?.score)
+      continue;
+    assign(comment, candidates[0].candidate.id);
+  }
+  for (const comment of comments) {
+    if (matched.has(comment)) continue;
+    const candidates = previous.comments
+      .filter(
+        (candidate) =>
+          available.has(candidate.id) &&
+          (candidate.id === comment.id || !occupied.has(candidate.id)),
+      )
       .map((candidate) => {
         let score = 0;
         if (candidate.text === comment.text) score += 8;
@@ -437,10 +473,7 @@ function reconcileCommentIds(
     ) {
       continue;
     }
-    const oldId = comment.id;
-    comment.id = candidates[0].candidate.id;
-    replacements.set(oldId, comment.id);
-    available.delete(comment.id);
+    assign(comment, candidates[0].candidate.id);
   }
   return replacements;
 }

@@ -156,10 +156,27 @@ export function prepareC4ElementFields(
         if (values[property] !== "") return reject();
         continue;
       }
-      if (
-        provider?.argumentIndex === undefined ||
-        provider.form === "omitted"
-      ) {
+      if (provider?.argumentIndex === undefined) {
+        if (field === "techn" || field === "descr") {
+          const declKey = resolved.resolution!.declarationKey;
+          const call = edit(declKey);
+          const slots = C4_CALLS[call.kind]?.slots ?? [];
+          const slotIndex = slots.indexOf(field);
+          if (slotIndex >= 0 && call.args.length <= slotIndex) {
+            while (call.args.length <= slotIndex)
+              call.args.push({ key: "", value: "" });
+            call.args[slotIndex] = { key: "", value: values[property] };
+            continue;
+          }
+          if (slotIndex >= 0 && call.args.length < slots.length) {
+            call.args.push({
+              key: field,
+              named: true,
+              value: values[property],
+            });
+            continue;
+          }
+        }
         inserted.push({ key: field, value: values[property] });
         continue;
       }

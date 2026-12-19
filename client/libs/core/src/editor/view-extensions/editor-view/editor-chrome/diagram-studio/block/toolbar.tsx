@@ -144,7 +144,9 @@ export function BlockStudioToolbar({
     controller.getSnapshot,
     controller.getSnapshot,
   );
-  const effectiveReadonly = readonly || Boolean(editor?.store.readonly);
+  const effectiveReadonly = Boolean(
+    readonly || !editor || editor.store.readonly,
+  );
 
   const [blocksOpen, setBlocksOpen] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
@@ -159,6 +161,19 @@ export function BlockStudioToolbar({
   const [edgeLabelOpen, setEdgeLabelOpen] = useState(false);
   const [edgeLabelDraft, setEdgeLabelDraft] = useState("");
   const [sourceOpen, setSourceOpen] = useState(false);
+
+  const selectionIdentity =
+    state.selectedNode?.sourceKey ??
+    state.selectedGroup?.sourceKey ??
+    state.selectedSpace?.sourceKey ??
+    state.selectedEdge?.sourceKey ??
+    `count:${state.selectedCount}`;
+
+  useEffect(() => {
+    setRenameOpen(false);
+    setShapeOpen(false);
+    setEdgeLabelOpen(false);
+  }, [selectionIdentity]);
 
   const closePopovers = () => {
     setBlocksOpen(false);
@@ -836,8 +851,16 @@ export function BlockStudioToolbar({
       <IconButton
         variant="plain"
         size="small"
-        disabled
+        disabled={state.selectedCount === 0}
         aria-label={t["Delete"]()}
+        tooltip={t["Delete"]()}
+        tooltipOptions={{ side: "bottom" }}
+        data-testid="block-ribbon-delete"
+        onMouseDown={keepEditorFocus}
+        onClick={(event) => {
+          blurTarget(event);
+          controller.deleteSelection();
+        }}
       >
         <DeleteIcon />
       </IconButton>

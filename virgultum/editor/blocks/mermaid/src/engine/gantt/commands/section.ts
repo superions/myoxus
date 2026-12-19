@@ -109,6 +109,28 @@ function sectionBlockStatementIds(model: MermaidGanttModel, sectionId: string) {
   ].filter(Boolean);
 }
 
+const PREAMBLE_STATEMENT_KINDS = new Set([
+  "header",
+  "title",
+  "accessibility-title",
+  "accessibility-description",
+  "option",
+]);
+
+/**
+ * Last header/preamble statement before the first section or task so newly
+ * inserted or top-reordered sections always land after `dateFormat`, `title`,
+ * and calendar/axis options.
+ */
+function ganttPreambleAnchorId(model: MermaidGanttModel): string | null {
+  let anchor: string | null = null;
+  for (const statement of model.sourceDocument.statements) {
+    if (statement.kind === "section" || statement.kind === "task") break;
+    if (PREAMBLE_STATEMENT_KINDS.has(statement.kind)) anchor = statement.id;
+  }
+  return anchor;
+}
+
 export function applyGanttSectionCommand(input: {
   readonly model: MermaidGanttModel;
   readonly readonly: boolean;
@@ -120,15 +142,19 @@ export function applyGanttSectionCommand(input: {
     case "section.add": {
       if (!isMermaidGanttSectionTitle(command.title))
         return ganttNoChange(model, "invalid-label");
-      const anchorId =
-        command.afterSectionId ?? model.sections.at(-1)?.recordId ?? null;
-      let anchorStatement = anchorId;
-      if (anchorId) {
+      const anchorSectionId =
+        command.afterSectionId ?? model.sections.at(-1)?.id ?? null;
+      let anchorStatement: string | null = null;
+      if (anchorSectionId) {
         const lastTask = [...model.tasks]
           .reverse()
-          .find((task) => task.sectionId === anchorId);
-        anchorStatement = lastTask?.recordId ?? anchorId;
+          .find((task) => task.sectionId === anchorSectionId);
+        const sectionRecordId =
+          model.sections.find((s) => s.id === anchorSectionId)?.recordId ||
+          null;
+        anchorStatement = lastTask?.recordId ?? sectionRecordId;
       }
+      anchorStatement ??= ganttPreambleAnchorId(model);
       const patch = ganttInsertAfter(
         model,
         anchorStatement,
@@ -170,12 +196,12 @@ export function applyGanttSectionCommand(input: {
       const anchorSection = next[Math.max(0, target - 1)];
       const anchorId =
         target === 0
-          ? null
+          ? ganttPreambleAnchorId(model)
           : (model.tasks
               .filter((task) => task.sectionId === anchorSection?.id)
               .at(-1)?.recordId ??
-            anchorSection?.recordId ??
-            null);
+            (anchorSection?.recordId || null) ??
+            ganttPreambleAnchorId(model));
       const anchor = ganttAnchorAfter(model, anchorId);
       if (anchor === null) return ganttNoChange(model, "conflict");
       const patches = ganttMovePatches(model, span, anchor);

@@ -33,6 +33,8 @@ import {
   mermaidClassHostAdapter,
 } from "./host-adapter.js";
 import { classPageSelectionTools } from "./actions.js";
+import { formatClassMemberDisplayText } from "./class-projection.js";
+import { classNamespaceHeaderHeight } from "./namespace-projection.js";
 import { projectedClassStyle } from "./style-projection.js";
 export const classGfxHooks: MermaidGfxFamilyHookRegistration = {
   owns: (m) => isClassDiagramType(m.diagramType),
@@ -238,11 +240,12 @@ export const classGfxHooks: MermaidGfxFamilyHookRegistration = {
         range: { start: 0, end: detail.label.length, line: 1 },
       });
       const classifier = member.ranges.classifier;
-      const displayText =
+      const displayText = formatClassMemberDisplayText(
         member.classifier && classifier
           ? detail.label.slice(0, classifier.start) +
-            detail.label.slice(classifier.end)
-          : detail.label;
+              detail.label.slice(classifier.end)
+          : detail.label,
+      );
       const y = separator
         ? detail.id.endsWith(":header")
           ? b.headerHeight
@@ -288,6 +291,7 @@ export const classGfxHooks: MermaidGfxFamilyHookRegistration = {
     subgraphElementProjection: () => ({
       ...projectNeutralMermaidGfxSubgraphElement(),
       filled: false,
+      subgraphHeaderHeight: classNamespaceHeaderHeight(),
     }),
   },
 };

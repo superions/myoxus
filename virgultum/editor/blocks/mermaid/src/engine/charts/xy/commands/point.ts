@@ -56,10 +56,7 @@ export function validateMermaidXyPointCommand(
     if (
       command.label !== undefined &&
       (!normalizedXyText(command.label) ||
-        !mermaidXyTextFitsForm(
-          command.label.trim(),
-          command.labelForm ?? "plain",
-        ))
+        !mermaidXyTextFitsForm(command.label.trim(), "quoted"))
     )
       return invalidXyCommand("xy.point-label-empty", {
         id: plot.id,
@@ -89,28 +86,26 @@ export function validateMermaidXyPointCommand(
   if (command.type === "point.label") {
     if (command.label && !normalizedXyText(command.label))
       return invalidXyCommand("xy.point-label-empty", selection);
+    const effectiveForm: MermaidXyTextForm = "quoted";
     if (
       command.label === found.point.label &&
-      (command.labelForm ?? found.point.labelForm) === found.point.labelForm
+      (!command.label || effectiveForm === found.point.labelForm)
     )
       return invalidXyCommand("xy.no-change", selection);
     if (
       command.label &&
-      !mermaidXyTextFitsForm(
-        command.label.trim(),
-        command.labelForm ?? found.point.labelForm ?? "plain",
-      )
+      !mermaidXyTextFitsForm(command.label.trim(), effectiveForm)
     )
       return invalidXyCommand("xy.text-form-invalid", selection);
   }
   if (
     command.type === "point.label-form" &&
     (!found.point.label ||
-      command.labelForm === found.point.labelForm ||
-      !mermaidXyTextFitsForm(found.point.label, command.labelForm))
+      found.point.labelForm === "quoted" ||
+      !mermaidXyTextFitsForm(found.point.label, "quoted"))
   )
     return invalidXyCommand(
-      !found.point.label || command.labelForm === found.point.labelForm
+      !found.point.label || found.point.labelForm === "quoted"
         ? "xy.no-change"
         : "xy.text-form-invalid",
       selection,

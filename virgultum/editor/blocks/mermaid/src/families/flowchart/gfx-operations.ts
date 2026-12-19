@@ -320,7 +320,17 @@ export function syncFlowchartGfxSubgraphMembership(model: MermaidVisualModel) {
 function subgraphBounds(model: MermaidVisualModel, nodeIds: string[]) {
   const nodes = model.nodes.filter((node) => nodeIds.includes(node.id));
   if (nodes.length === 0) {
-    return { height: 220, width: 300, x: 24, y: 24 };
+    const existingRight = Math.max(
+      0,
+      ...model.nodes.map((node) => node.x + node.width),
+      ...(model.subgraphs ?? []).map((subgraph) => subgraph.x + subgraph.width),
+    );
+    return {
+      height: 220,
+      width: 300,
+      x: existingRight > 0 ? existingRight + 48 : 24,
+      y: 24,
+    };
   }
   const left = Math.min(...nodes.map((node) => node.x)) - 36;
   const top = Math.min(...nodes.map((node) => node.y)) - 52;
@@ -340,21 +350,21 @@ export function createFlowchartGfxSubgraph(
 ): MermaidVisualSubgraph | null {
   const validNodeIds = new Set(model.nodes.map((node) => node.id));
   const nodeIds = [...new Set(selectedNodeIds)];
-  if (
-    nodeIds.length < 2 ||
-    nodeIds.some((nodeId) => !validNodeIds.has(nodeId))
-  ) {
+  if (nodeIds.some((nodeId) => !validNodeIds.has(nodeId))) {
     return null;
   }
-  const ownerIds = new Set(
-    nodeIds.map(
-      (nodeId) =>
-        model.subgraphs?.find((subgraph) => subgraph.nodeIds.includes(nodeId))
-          ?.id ?? "",
-    ),
-  );
-  if (ownerIds.size !== 1) return null;
-  const parentId = [...ownerIds][0] || undefined;
+  let parentId: string | undefined;
+  if (nodeIds.length > 0) {
+    const ownerIds = new Set(
+      nodeIds.map(
+        (nodeId) =>
+          model.subgraphs?.find((subgraph) => subgraph.nodeIds.includes(nodeId))
+            ?.id ?? "",
+      ),
+    );
+    if (ownerIds.size !== 1) return null;
+    parentId = [...ownerIds][0] || undefined;
+  }
   const existingIds = new Set([
     ...model.nodes.map((node) => node.id),
     ...(model.subgraphs ?? []).map((subgraph) => subgraph.id),

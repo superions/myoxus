@@ -164,6 +164,29 @@ export function MermaidQuadrantRuntime({
   const startDraft = () => {
     setAppearanceOpen(false);
     setAppearancePreview(null);
+    const candidates: readonly (readonly [number, number])[] = [
+      [0.5, 0.5],
+      [0.28, 0.72],
+      [0.72, 0.72],
+      [0.28, 0.28],
+      [0.72, 0.28],
+      [0.35, 0.62],
+      [0.65, 0.38],
+      [0.35, 0.38],
+      [0.65, 0.62],
+    ];
+    const isClear = (x: number, y: number) =>
+      props.model.points.every(
+        (point) => Math.hypot(point.x - x, point.y - y) >= 0.08,
+      );
+    const chosen =
+      candidates.find(([cx, cy]) => isClear(cx, cy)) ??
+      (() => {
+        const index = props.model.points.length;
+        const x = Number((0.18 + ((index * 19) % 65) / 100).toFixed(2));
+        const y = Number((0.18 + ((index * 29) % 65) / 100).toFixed(2));
+        return [x, y] as const;
+      })();
     const next: MermaidQuadrantPoint = {
       id: QUADRANT_DRAFT_POINT_ID,
       inlineStyle: {},
@@ -173,8 +196,8 @@ export function MermaidQuadrantRuntime({
       runtimePaintOrder: 0,
       sourceFingerprint: "",
       sourceRecordId: "",
-      x: 0.5,
-      y: 0.5,
+      x: chosen[0],
+      y: chosen[1],
     };
     setDraft(next);
     setSelectedId(next.id);

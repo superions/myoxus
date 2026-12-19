@@ -27,6 +27,7 @@ import {
   TableRow,
 } from "@myoxus/ui-facade";
 import {
+  mermaidMessages,
   mermaidXyTextFitsForm,
   type MermaidXyReactHostProps,
 } from "@virgultum/block-mermaid";
@@ -89,9 +90,17 @@ export function MermaidXyPlotDraft({
       Array.from({ length: pointCount }, (_, index) => current[index] ?? ""),
     );
   }, [pointCount]);
-  const valid =
-    finiteDraftValues(values) &&
-    (!title.trim() || mermaidXyTextFitsForm(title.trim(), "quoted"));
+  const titleInvalid =
+    Boolean(title.trim()) && !mermaidXyTextFitsForm(title.trim(), "quoted");
+  const missingCategories =
+    props.model.xAxis.effectiveKind === "band" && bandCount === 0;
+  const valuesInvalid = !missingCategories && !finiteDraftValues(values);
+  const valid = !titleInvalid && !missingCategories && !valuesInvalid;
+  const pointCountLabel = props.labels.plotPointCount(
+    title.trim() || (kind === "bar" ? props.labels.bar : props.labels.line),
+    pointCount,
+  );
+  const valueLabel = mermaidMessages.value();
   return (
     <Stack gap="xs">
       <MyoxusSegmentedControl
@@ -107,19 +116,15 @@ export function MermaidXyPlotDraft({
       <MyoxusTextInput
         aria-label={props.labels.plot}
         autoFocus
-        error={
-          title.trim() && !mermaidXyTextFitsForm(title.trim(), "quoted")
-            ? props.labels.invalid
-            : undefined
-        }
+        error={titleInvalid ? props.labels.invalid : undefined}
         label={props.labels.plot}
         onChange={setTitle}
         value={title}
       />
       {props.model.xAxis.effectiveKind === "linear" ? (
         <NumberInput
-          aria-label={props.labels.addPoint}
-          label={props.labels.addPoint}
+          aria-label={pointCountLabel}
+          label={pointCountLabel}
           min={1}
           onChange={(value) => {
             const parsed = Number(value);
@@ -128,29 +133,43 @@ export function MermaidXyPlotDraft({
           value={pointCount}
         />
       ) : null}
-      {values.map((value, index) => (
-        <NumberInput
-          aria-label={
-            props.model.xAxis.categories[index]?.label ??
-            `${props.labels.value} ${index + 1}`
-          }
-          key={
-            props.model.xAxis.categories[index]?.id ?? `linear-point-${index}`
-          }
-          label={
-            props.model.xAxis.categories[index]?.label ??
-            `${props.labels.value} ${index + 1}`
-          }
-          onChange={(next) =>
-            setValues((current) =>
-              current.map((candidate, valueIndex) =>
-                valueIndex === index ? next : candidate,
-              ),
-            )
-          }
-          value={value}
-        />
-      ))}
+      {missingCategories ? (
+        <Alert color="myoxusWarning" role="status" variant="light">
+          {props.labels.commandFailure("xy.plot-points-incomplete")}
+        </Alert>
+      ) : null}
+      {values.map((value, index) => {
+        const entryLabel =
+          props.model.xAxis.categories[index]?.label ??
+          `${valueLabel} ${index + 1}`;
+        const entryInvalid =
+          typeof value === "string" &&
+          value.trim() !== "" &&
+          !Number.isFinite(Number(value));
+        return (
+          <NumberInput
+            aria-label={entryLabel}
+            error={entryInvalid ? props.labels.invalid : undefined}
+            key={
+              props.model.xAxis.categories[index]?.id ?? `linear-point-${index}`
+            }
+            label={entryLabel}
+            onChange={(next) =>
+              setValues((current) =>
+                current.map((candidate, valueIndex) =>
+                  valueIndex === index ? next : candidate,
+                ),
+              )
+            }
+            value={value}
+          />
+        );
+      })}
+      {valuesInvalid ? (
+        <MyoxusText tone="secondary" typographySlot="caption">
+          {props.labels.invalid}
+        </MyoxusText>
+      ) : null}
       <Group gap="xs" justify="flex-end">
         <Button onClick={onCancel} variant="plain">
           {props.labels.cancel}
@@ -220,9 +239,9 @@ export function MermaidXyCategoryDraft({
       ) : null}
       {props.model.plots.map((plot, index) => (
         <NumberInput
-          aria-label={`${plotDisplayLabel(plot, props)}: ${props.labels.value}`}
+          aria-label={`${plotDisplayLabel(plot, props)}: ${mermaidMessages.value()}`}
           key={plot.id}
-          label={`${plotDisplayLabel(plot, props)}: ${props.labels.value}`}
+          label={`${plotDisplayLabel(plot, props)}: ${mermaidMessages.value()}`}
           onChange={(next) =>
             setValues((current) =>
               current.map((candidate, valueIndex) =>
@@ -341,13 +360,11 @@ function CategoryLabel({
   invalidLabel,
   label,
   onRename,
-  textForm,
 }: {
   readonly category: string;
   readonly invalidLabel: string;
   readonly label: string;
   readonly onRename: (categoryId: string, label: string) => void;
-  readonly textForm: MermaidXyReactHostProps["model"]["xAxis"]["categories"][number]["textForm"];
 }) {
   const [draft, setDraft] = useState(label);
   const [submitted, setSubmitted] = useState(false);
@@ -356,7 +373,7 @@ function CategoryLabel({
     setSubmitted(false);
   }, [label]);
   const invalid =
-    !draft.trim() || !mermaidXyTextFitsForm(draft.trim(), textForm);
+    !draft.trim() || !mermaidXyTextFitsForm(draft.trim(), "quoted");
   const apply = () => {
     if (!submitted && !invalid && draft.trim() !== label) {
       setSubmitted(true);
@@ -558,7 +575,6 @@ export function MermaidXyDataEditor({
                     invalidLabel={props.labels.invalid}
                     label={category.label}
                     onRename={onCategoryRename}
-                    textForm={category.textForm}
                   />
                 </TableCell>
                 <TableCell>

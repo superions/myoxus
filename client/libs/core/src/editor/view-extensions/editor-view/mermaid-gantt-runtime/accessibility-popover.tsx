@@ -12,7 +12,7 @@ import {
   mermaidMessages as messages,
   type MermaidGanttReactHostProps,
 } from "@virgultum/block-mermaid";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 /** `accTitle` / `accDescr` stay structured document content, never raw source. */
 export function GanttAccessibilityPopover({
@@ -24,6 +24,18 @@ export function GanttAccessibilityPopover({
   const [description, setDescription] = useState(
     props.model.accessibilityDescription,
   );
+  useEffect(() => {
+    setTitle(props.model.accessibilityTitle);
+  }, [props.model.accessibilityTitle]);
+  useEffect(() => {
+    setDescription(props.model.accessibilityDescription);
+  }, [props.model.accessibilityDescription]);
+  const hasPersisted = Boolean(
+    props.model.accessibilityTitle || props.model.accessibilityDescription,
+  );
+  const unchanged =
+    title.trim() === props.model.accessibilityTitle &&
+    description.trim() === props.model.accessibilityDescription;
   return (
     <Stack p="sm" w={340}>
       <MyoxusText typographySlot="dense-label">
@@ -42,7 +54,7 @@ export function GanttAccessibilityPopover({
       />
       <Group justify="flex-end">
         <Button
-          disabled={props.readonly || (!title && !description)}
+          disabled={props.readonly || !hasPersisted}
           variant="plain"
           onClick={() =>
             props.onCommand([
@@ -54,7 +66,7 @@ export function GanttAccessibilityPopover({
           {messages.visualDelete()}
         </Button>
         <Button
-          disabled={props.readonly || (!title.trim() && !description.trim())}
+          disabled={props.readonly || unchanged}
           onClick={() =>
             props.onCommand([
               title.trim()

@@ -734,6 +734,14 @@ export function MermaidJourneyRuntime({
       <Menu
         items={
           <>
+            <MenuItem
+              onSelect={() => {
+                setOverlay(undefined);
+                setOptions("data");
+              }}
+            >
+              {messages.treemapData()}
+            </MenuItem>
             {props.onExportMmd ? (
               <MenuItem onSelect={props.onExportMmd}>
                 {messages.mmdExport()}
@@ -793,7 +801,21 @@ export function MermaidJourneyRuntime({
         workareaLabel={messages.visualEditorLabel()}
         toolbar={props.embedded ? null : toolbar}
       >
-        <Stack gap="sm" p={props.embedded ? "xs" : "sm"}>
+        <Stack
+          gap="sm"
+          p={props.embedded ? "xs" : "sm"}
+          onClick={(event) => {
+            if (!selection || overlay || draft || editRequest) return;
+            const target = event.target as HTMLElement | null;
+            if (
+              target?.closest(
+                'button, a, input, textarea, select, [role="button"], [role="group"], [role="listitem"], [data-selected]',
+              )
+            )
+              return;
+            select(undefined);
+          }}
+        >
           {props.embedded && toolbar ? (
             <MermaidEmbeddedActions
               actions={toolbar}

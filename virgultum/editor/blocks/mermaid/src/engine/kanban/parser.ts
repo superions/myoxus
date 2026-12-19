@@ -36,6 +36,7 @@ function decodeLabel(raw: string) {
   return value
     .replaceAll("#91;", "[")
     .replaceAll("#93;", "]")
+    .replaceAll("#96;", "`")
     .replaceAll("#quot;", '"');
 }
 

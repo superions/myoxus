@@ -789,4 +789,97 @@ describe("Mermaid block host contracts", () => {
     expect(capturedEmbeddedProps!.readonly).toBe(true);
     expect(capturedEmbeddedProps!.templateReadonly).toBe(false);
   });
+
+  test("isolates embedded Edgeless pointer events on interactive Radar, Sankey/Treemap, Timeline, and Packet handles", () => {
+    effects();
+    const block = new MermaidBlockComponent() as unknown as {
+      store: { readonly: boolean };
+      selected$: { value: boolean };
+      _isInEdgelessMode: () => boolean;
+      _canConsumeScopedGfxEvent: () => boolean;
+      _isolateEmbeddedEdgelessEvent: (event: Event) => void;
+    };
+    block.store = { readonly: false };
+    block.selected$ = { value: true };
+    block._isInEdgelessMode = () => true;
+    block._canConsumeScopedGfxEvent = () => true;
+
+    const attributes = [
+      "data-chart-curve-id",
+      "data-chart-node-id",
+      "data-chart-link-id",
+      "data-chart-comment-id",
+      "data-timeline-drag-id",
+      "data-packet-resize-edge",
+    ];
+    for (const attr of attributes) {
+      const target = document.createElement("div");
+      target.setAttribute(attr, "item-1");
+      const stopPropagation = vi.fn();
+      block._isolateEmbeddedEdgelessEvent({
+        composedPath: () => [target],
+        stopPropagation,
+      } as unknown as Event);
+      expect(
+        stopPropagation,
+        `expected ${attr} to be isolated`,
+      ).toHaveBeenCalledOnce();
+    }
+
+    const plainTarget = document.createElement("div");
+    const plainStop = vi.fn();
+    block._isolateEmbeddedEdgelessEvent({
+      composedPath: () => [plainTarget],
+      stopPropagation: plainStop,
+    } as unknown as Event);
+    expect(plainStop).not.toHaveBeenCalled();
+  });
+
+  test("clears diagram titles cleanly via header InlineEdit for frontmatter and native titles", () => {
+    effects();
+    const cases = [
+      {
+        name: "frontmatter-only title removes empty fence",
+        source: '---\ntitle: "Custom Flow"\n---\nflowchart TD\n  A --> B\n',
+        title: "Custom Flow",
+        expected: "flowchart TD\n  A --> B\n",
+      },
+      {
+        name: "frontmatter title preserves sibling config keys",
+        source:
+          '---\ntitle: "Custom Flow"\nconfig:\n  theme: dark\n---\nflowchart TD\n  A --> B\n',
+        title: "Custom Flow",
+        expected: "---\nconfig:\n  theme: dark\n---\nflowchart TD\n  A --> B\n",
+      },
+      {
+        name: "native body title removes line without orphan blank line",
+        source: 'pie showData\n  title Work\n  "Done" : 4\n  "Open" : 2\n',
+        title: "Work",
+        expected: 'pie showData\n  "Done" : 4\n  "Open" : 2\n',
+      },
+    ];
+
+    for (const testCase of cases) {
+      const setSourceFromControl = vi.fn();
+      const block = new MermaidBlockComponent() as unknown as {
+        store: { readonly: boolean };
+        model: { props: { source: string; title: string } };
+        _handleTitleChange: (value: string) => void;
+        _setSourceFromControl: (source: string, options: unknown) => void;
+      };
+      block.store = { readonly: false };
+      block.model = {
+        props: { source: testCase.source, title: testCase.title },
+      };
+      block._setSourceFromControl = setSourceFromControl;
+
+      block._handleTitleChange("   ");
+
+      expect(setSourceFromControl, testCase.name).toHaveBeenCalledOnce();
+      expect(setSourceFromControl, testCase.name).toHaveBeenCalledWith(
+        testCase.expected,
+        { preserveSourceBytes: true },
+      );
+    }
+  });
 });

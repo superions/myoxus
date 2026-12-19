@@ -89,14 +89,21 @@ function PacketFieldForm({
   ) => (
     <NumberInput
       label={label}
-      value={form[key]}
+      value={Number.isFinite(form[key]) ? form[key] : ""}
+      error={!Number.isFinite(form[key])}
       disabled={readonly}
-      onChange={(value) =>
+      onChange={(value) => {
+        const parsed =
+          typeof value === "number"
+            ? value
+            : typeof value === "string" && value.trim() !== ""
+              ? Number(value)
+              : Number.NaN;
         setForm({
           ...form,
-          [key]: typeof value === "number" ? value : Number.NaN,
-        })
-      }
+          [key]: Number.isFinite(parsed) ? parsed : Number.NaN,
+        });
+      }}
     />
   );
   return (

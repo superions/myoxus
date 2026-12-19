@@ -263,7 +263,7 @@ export function pieSourceFieldRanges(
 ): MermaidPieSourceField[] {
   const fields: MermaidPieSourceField[] = [];
   const fieldPattern =
-    /\b(textPosition|donutHole|legendPosition|highlightSlice)\b[\t ]*:[\t ]*("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^,\s}\r\n#]+)/g;
+    /(?:["']?\b(textPosition|donutHole|legendPosition|highlightSlice)\b["']?)[\t ]*:[\t ]*("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^,\s}\r\n#]+)/g;
   for (const match of record.raw.matchAll(fieldPattern)) {
     if (match.index === undefined) continue;
     const lineStart = Math.max(
@@ -279,7 +279,8 @@ export function pieSourceFieldRanges(
       continue;
     }
     const field = match[1] as MermaidPieSourceField["field"];
-    const valueStart = match.index + match[0].lastIndexOf(match[2]);
+    const colon = match[0].indexOf(":");
+    const valueStart = match.index + match[0].indexOf(match[2], colon + 1);
     fields.push({
       field,
       range: offsetPieRange(record, match.index, match.index + match[0].length),

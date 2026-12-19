@@ -390,20 +390,51 @@ export class ClassStudioController extends DiagramStudioBaseController<ClassStud
   }
 
   addNamespace(): boolean {
-    const selectedKeys = this.getSelectionIdentities().nodeIds;
-    if (selectedKeys.length >= 2) {
-      return this.commitClassCommand(
-        (model) => {
-          const id = nextClassId(model, "Namespace");
-          return runClassCommand(model, "groupClasses", [selectedKeys, { id }]);
-        },
-        { selectKind: "subgraph" },
-      );
-    }
+    const selectedNodeIds = this.getSelectionIdentities().nodeIds;
     return this.commitClassCommand(
       (model) => {
         const id = nextClassId(model, "Namespace");
-        return runClassCommand(model, "addClassNamespace", [{ id }]);
+        const selectedClassKeys = selectedNodeIds
+          .map(
+            (nodeId) =>
+              model.nodes.find(
+                (n) =>
+                  n.kind === "class" &&
+                  (n.sourceKey === nodeId || n.id === nodeId),
+              )?.sourceKey,
+          )
+          .filter((key): key is string => Boolean(key));
+
+        if (selectedClassKeys.length >= 2) {
+          const grouped = runClassCommand(model, "groupClasses", [
+            selectedClassKeys,
+            { id },
+          ]);
+          if (grouped.status === "changed") return grouped;
+        }
+
+        const addedNs = runClassCommand(model, "addClassNamespace", [{ id }]);
+        if (addedNs.status !== "changed") return addedNs;
+
+        if (selectedClassKeys.length === 1) {
+          const moved = runClassCommand(addedNs.model, "setClassNamespace", [
+            selectedClassKeys[0]!,
+            id,
+          ]);
+          if (moved.status === "changed") {
+            return { ...moved, selection: addedNs.selection };
+          }
+        }
+
+        // Mermaid's classDiagram parser rejects empty `namespace Name { }` blocks;
+        // seed a starter class inside the new namespace when no classes were wrapped.
+        const starterId = nextClassId(addedNs.model, "Class");
+        const withStarter = runClassCommand(addedNs.model, "addClass", [
+          { id: starterId, namespaceId: id },
+        ]);
+        return withStarter.status === "changed"
+          ? { ...withStarter, selection: addedNs.selection }
+          : addedNs;
       },
       { selectKind: "subgraph" },
     );
@@ -505,59 +536,23 @@ export class ClassStudioController extends DiagramStudioBaseController<ClassStud
   }): boolean {
     const selected = this.snapshot.selectedClass;
     if (!selected) return false;
-    return this.commitClassCommand((model) => {
-      let current = model;
-      let lastRes: {
-        readonly status: string;
-        readonly source: string;
-        readonly model: MermaidClassModel;
-        readonly selection?: string;
-      } = {
-        status: "no-op",
-        source: model.sourceDocument.source,
-        model,
-      };
-      if (changes.label !== undefined || changes.genericType !== undefined) {
-        const res = runClassCommand(current, "editClass", [
-          selected.sourceKey,
-          {
-            ...(changes.label !== undefined
-              ? { label: changes.label.trim() }
-              : {}),
-            ...(changes.genericType !== undefined
-              ? { genericType: changes.genericType.trim() }
-              : {}),
-          },
-        ]);
-        if (res.status === "changed") {
-          current = res.model;
-          lastRes = res;
-        }
-      }
-      if (
-        changes.annotation !== undefined &&
-        changes.annotation !== selected.annotation
-      ) {
-        const annotationRecord = current.sourceDocument.records.find(
-          (r) => r.kind === "annotation" && r.ownerId === selected.sourceId,
-        );
-        const res = annotationRecord
-          ? runClassCommand(current, "editClassAnnotation", [
-              annotationRecord.sourceKey,
-              changes.annotation || undefined,
-            ])
-          : changes.annotation
-            ? runClassCommand(current, "addClassAnnotation", [
-                selected.sourceKey,
-                changes.annotation,
-              ])
-            : lastRes;
-        if (res.status === "changed") {
-          lastRes = res;
-        }
-      }
-      return lastRes;
-    });
+    const patch: {
+      label?: string;
+      genericType?: string;
+      annotation?: string;
+    } = {
+      ...(changes.label !== undefined ? { label: changes.label.trim() } : {}),
+      ...(changes.genericType !== undefined
+        ? { genericType: changes.genericType.trim() }
+        : {}),
+      ...(changes.annotation !== undefined
+        ? { annotation: changes.annotation.trim() }
+        : {}),
+    };
+    if (!Object.keys(patch).length) return false;
+    return this.commitClassCommand((model) =>
+      runClassCommand(model, "editClass", [selected.sourceKey, patch]),
+    );
   }
 
   assignSelectedClassNamespace(namespaceId: string | null): boolean {
@@ -638,10 +633,11 @@ export class ClassStudioController extends DiagramStudioBaseController<ClassStud
         ]),
       );
     }
-    const { nodeIds } = this.getSelectionIdentities();
-    if (nodeIds.length > 0) {
+    const { nodeIds, edgeIds, subgraphIds } = this.getSelectionIdentities();
+    const keys = [...nodeIds, ...edgeIds, ...subgraphIds];
+    if (keys.length > 0) {
       return this.commitClassCommand((model) =>
-        runClassCommand(model, "deleteClassSelection", [nodeIds, "keep-free"]),
+        runClassCommand(model, "deleteClassSelection", [keys, "keep-free"]),
       );
     }
     return super.deleteSelection();

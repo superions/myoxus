@@ -135,21 +135,62 @@ export function applySankeyLinkCommand(
     return sankeyNoChange(model, "no-change");
   const target = sankeyOwnedLinkRange(model, command.beforeId);
   if (!target) return sankeyNoChange(model, "conflict");
-  const { source, newline } = model.sourceDocument;
+  const { source, newline, records } = model.sourceDocument;
   const text = source.slice(range.start, range.end);
-  // The target's bound comments need a blank separator even when the moved
-  // record has no comments of its own.
-  const inserted = `${newline}${text}${newline}${newline}`;
+  let removeStart = range.start;
+  let removeEnd = range.end;
+  if (
+    removeEnd < source.length &&
+    (source[removeEnd] === "\r" || source[removeEnd] === "\n")
+  ) {
+    removeEnd += source.startsWith("\r\n", removeEnd) ? 2 : 1;
+  } else if (
+    removeStart > target.start &&
+    removeStart > 0 &&
+    (source[removeStart - 1] === "\r" || source[removeStart - 1] === "\n")
+  ) {
+    removeStart -= source.endsWith("\r\n", removeStart) ? 2 : 1;
+  }
+  const removeRange = { start: removeStart, end: removeEnd };
+  const hasMovedComments = model.comments.some(
+    (comment) => comment.linkId === command.id,
+  );
+  const hasTargetComments = model.comments.some(
+    (comment) => comment.linkId === command.beforeId,
+  );
+  const targetIndex = records.findIndex(
+    (item) => item.range.start === target.start,
+  );
+  const previousToTarget = records
+    .slice(0, targetIndex)
+    .findLast(
+      (item) =>
+        item.range.end <= removeRange.start ||
+        item.range.start >= removeRange.end,
+    );
+  const leading =
+    hasMovedComments &&
+    previousToTarget &&
+    previousToTarget.kind !== "header" &&
+    previousToTarget.kind !== "blank"
+      ? newline
+      : "";
+  // Target's bound comments need a blank separator so they remain attached
+  // to the target row after a CSV record is inserted ahead of them.
+  const trailing = hasTargetComments ? `${newline}${newline}` : newline;
+  const inserted = `${leading}${text}${trailing}`;
   const patches: SankeyPatch[] = [
-    { range, value: "" },
+    { range: removeRange, value: "" },
     { range: { start: target.start, end: target.start }, value: inserted },
   ];
   const destination =
     target.start -
-    (range.end <= target.start ? range.end - range.start : 0) +
-    newline.length;
+    (removeRange.end <= target.start
+      ? removeRange.end - removeRange.start
+      : 0) +
+    leading.length;
   const mapping = new Map<number, string>();
-  for (const moved of model.sourceDocument.records.filter(
+  for (const moved of records.filter(
     (item) => item.range.start >= range.start && item.range.end <= range.end,
   ))
     mapping.set(destination + moved.range.start - range.start, moved.id);

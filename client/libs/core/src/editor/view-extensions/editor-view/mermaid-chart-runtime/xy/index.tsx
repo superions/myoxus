@@ -263,7 +263,7 @@ function MermaidXyRuntimeBody({
             id,
             kind: "point",
             label: point.label,
-            labelForm: point.labelForm ?? "plain",
+            labelForm: "quoted",
             reorderDirection: 0,
             value: point.value,
           }
@@ -274,7 +274,10 @@ function MermaidXyRuntimeBody({
               plotKind: plot.kind,
               reorderDirection: 0,
               title: plot.titleExplicit ? plot.title : "",
-              titleForm: plot.titleForm ?? "plain",
+              titleForm:
+                plot.titleForm === "markdown"
+                  ? "quoted"
+                  : (plot.titleForm ?? "plain"),
             }
           : category
             ? {

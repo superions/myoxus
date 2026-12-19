@@ -137,6 +137,7 @@ function objectStart(model: MermaidKanbanModel, id: string) {
 function encodedLabel(value: string) {
   return value
     .replaceAll('"', "#quot;")
+    .replaceAll("`", "#96;")
     .replaceAll("[", "#91;")
     .replaceAll("]", "#93;");
 }

@@ -12,6 +12,7 @@ import {
   finiteXyNumber,
   invalidXyCommand,
   normalizedXyText,
+  resolveXyTextForm,
   validXyCommand,
 } from "./shared.js";
 
@@ -34,6 +35,8 @@ export type MermaidXyAxisCommand =
       categories?: readonly { form?: MermaidXyTextForm; label: string }[];
       confirmCategoryIds?: readonly string[];
       kind: "auto" | "band" | "linear";
+      maximum?: number;
+      minimum?: number;
       type: "axis.x-model";
     }
   | { orientation: MermaidXyOrientation; type: "axis.orientation" };
@@ -72,18 +75,15 @@ export function validateMermaidXyAxisCommand(
       id: command.axis === "x" ? "xy-axis-x" : "xy-axis-y",
       kind: command.axis === "x" ? ("x-axis" as const) : ("y-axis" as const),
     };
+    const effectiveForm = title
+      ? resolveXyTextForm(title, command.form ?? current.titleForm)
+      : undefined;
     if (
       title === current.title &&
-      (!title || (command.form ?? current.titleForm) === current.titleForm)
+      (!title || effectiveForm === current.titleForm)
     )
       return invalidXyCommand("xy.no-change", selection);
-    if (
-      command.title &&
-      !mermaidXyTextFitsForm(
-        command.title.trim(),
-        command.form ?? current.titleForm ?? "plain",
-      )
-    )
+    if (title && !mermaidXyTextFitsForm(title, effectiveForm!))
       return invalidXyCommand("xy.text-form-invalid");
     return validXyCommand(selection);
   }
@@ -170,6 +170,17 @@ export function validateMermaidXyAxisCommand(
           kind: "x-axis",
         });
     }
+    if (
+      command.kind === "linear" &&
+      (command.minimum !== undefined || command.maximum !== undefined) &&
+      (!finiteXyNumber(command.minimum ?? Number.NaN) ||
+        !finiteXyNumber(command.maximum ?? Number.NaN) ||
+        command.minimum! >= command.maximum!)
+    )
+      return invalidXyCommand("xy.axis-range-invalid", {
+        id: "xy-axis-x",
+        kind: "x-axis",
+      });
     return validXyCommand({ id: "xy-axis-x", kind: "x-axis" });
   }
   if (command.type === "axis.orientation") {
@@ -206,10 +217,7 @@ export function validateMermaidXyAxisCommand(
           !finiteXyNumber(entry.value) ||
           (entry.label !== undefined &&
             (!normalizedXyText(entry.label) ||
-              !mermaidXyTextFitsForm(
-                entry.label.trim(),
-                entry.labelForm ?? "plain",
-              ))),
+              !mermaidXyTextFitsForm(entry.label.trim(), "quoted"))),
       ) ||
       new Set(command.values.map((entry) => entry.plotId)).size !==
         plotIds.length
@@ -231,7 +239,9 @@ export function validateMermaidXyAxisCommand(
   if (command.type === "category.rename") {
     const label = normalizedXyText(command.label);
     if (!label) return invalidXyCommand("xy.category-label-empty");
-    if (!mermaidXyTextFitsForm(label, category.textForm))
+    if (
+      !mermaidXyTextFitsForm(label, resolveXyTextForm(label, category.textForm))
+    )
       return invalidXyCommand("xy.text-form-invalid");
     if (label === category.label)
       return invalidXyCommand("xy.no-change", {

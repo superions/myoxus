@@ -34,7 +34,8 @@ import { Stack, Box, Group, SegmentedControl } from "@mantine/core";
 import { ArrowRightSmallIcon, ArrowLeftSmallIcon } from "@myoxus/icons/react";
 import { useI18n } from "@myoxus/i18n";
 import { Button, IconButton } from "./button";
-import { useModalPortalTarget } from "./modal";
+import { useModalPortalTarget } from "./helpers/modal-context";
+import { useNestedOverlayPortalProps } from "./popover";
 
 export interface DateCell {
   date: Dayjs;
@@ -242,17 +243,13 @@ function defaultDateTimeInputFormat(): string {
   return `${defaultDateInputFormat()} HH:mm`;
 }
 
-function datePopoverProps(
-  target: string | undefined,
-  props: LocalizedDateInputProps["popoverProps"],
-) {
-  // Share Select's ModalStack portal boundary: calendars escape the content
-  // scroller while retaining their owning modal's layer and theme inheritance.
+function useDatePopoverProps(props: LocalizedDateInputProps["popoverProps"]) {
+  const overlayPortalProps = useNestedOverlayPortalProps(props);
+  // Share Select's Popover/ModalStack portal boundary: calendars escape the
+  // content scroller while retaining their owning overlay's layer and click boundary.
   return {
-    ...(target
-      ? { portalProps: { target }, zIndex: "var(--mb-z-index)" }
-      : undefined),
     ...props,
+    ...overlayPortalProps,
   };
 }
 
@@ -266,6 +263,7 @@ export function LocalizedDateInput({
   const mantineLocale = normalizeDayjsLocale(locale);
   const t = useI18n();
   const modalTarget = useModalPortalTarget();
+  const resolvedPopoverProps = useDatePopoverProps(popoverProps);
   const [calendarOpened, setCalendarOpened] = useState(
     popoverProps?.opened ?? false,
   );
@@ -288,7 +286,7 @@ export function LocalizedDateInput({
       previousLabel={props.previousLabel ?? t["common.previous"]()}
       nextLabel={props.nextLabel ?? t["common.next"]()}
       popoverProps={{
-        ...datePopoverProps(modalTarget, popoverProps),
+        ...resolvedPopoverProps,
         onOpen: () => {
           setCalendarOpened(true);
           popoverProps?.onOpen?.();
@@ -315,6 +313,7 @@ export function LocalizedDateTimeInput({
   const mantineLocale = normalizeDayjsLocale(locale);
   const t = useI18n();
   const modalTarget = useModalPortalTarget();
+  const resolvedPopoverProps = useDatePopoverProps(popoverProps);
   const modalEscapeBoundary = modalTarget
     ? { "data-mantine-stop-propagation": true }
     : undefined;
@@ -362,7 +361,7 @@ export function LocalizedDateTimeInput({
       }}
       popoverProps={{
         returnFocus: modalTarget !== undefined,
-        ...datePopoverProps(modalTarget, popoverProps),
+        ...resolvedPopoverProps,
       }}
       size="sm"
       valueFormat={valueFormat ?? defaultDateTimeInputFormat()}

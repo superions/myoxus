@@ -124,7 +124,7 @@ export function MindmapNodeForm({
       <Textarea
         autoFocus
         autosize
-        label={m.selectedNodeLabel()}
+        label={m.timelineLabel()}
         value={label}
         disabled={props.readonly || props.displayOnly}
         onChange={(value) => {

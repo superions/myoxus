@@ -17,6 +17,7 @@ import {
   type MermaidXyPointCommand,
   validateMermaidXyPointCommand,
 } from "./commands/point.js";
+import { resolveXyTextForm } from "./commands/shared.js";
 import type {
   MermaidXyCommand,
   MermaidXyCommandSelection,
@@ -282,6 +283,11 @@ function textSource(
   return encodeMermaidXyText(value, form ?? fallback);
 }
 
+/** Mermaid XY requires point labels to be quoted. */
+function pointLabelSource(label: string) {
+  return encodeMermaidXyText(label, "quoted");
+}
+
 function plotLine(
   plot: Pick<
     MermaidXyPlot,
@@ -293,9 +299,7 @@ function plotLine(
     ? ` ${textSource(plot.title, plot.titleForm)}`
     : "";
   const points = plot.points.map((point) => {
-    const label = point.label
-      ? ` ${textSource(point.label, point.labelForm, "plain")}`
-      : "";
+    const label = point.label ? ` ${pointLabelSource(point.label)}` : "";
     return `${mermaidChartDecimal(point.value)}${label}`;
   });
   return `  ${plot.kind}${title} [${points.join(", ")}]${inlineComment}`;
@@ -428,12 +432,13 @@ function axisPatches(
       (candidate) => candidate.id === command.categoryId,
     );
     if (!category || !sourceCategory) return null;
+    const renamed = command.label.trim();
     return [
       {
         end: sourceCategory.range.end,
         replacement: textSource(
-          command.label.trim(),
-          category.textForm,
+          renamed,
+          resolveXyTextForm(renamed, category.textForm),
           "quoted",
         ),
         start: sourceCategory.range.start,
@@ -511,7 +516,13 @@ function axisPatches(
           {
             end: record.titleRange.end,
             replacement: title
-              ? textSource(title, command.form ?? model.yAxis.titleForm)
+              ? textSource(
+                  title,
+                  resolveXyTextForm(
+                    title,
+                    command.form ?? model.yAxis.titleForm,
+                  ),
+                )
               : "",
             start,
           },
@@ -525,7 +536,7 @@ function axisPatches(
         return [
           {
             end: insertion,
-            replacement: ` ${textSource(title, command.form)}`,
+            replacement: ` ${textSource(title, resolveXyTextForm(title, command.form))}`,
             start: insertion,
           },
         ];
@@ -575,7 +586,9 @@ function axisPatches(
     const state = { ...model.yAxis };
     if (command.type === "axis.title") {
       state.title = command.title.trim();
-      state.titleForm = command.form ?? model.yAxis.titleForm;
+      state.titleForm = state.title
+        ? resolveXyTextForm(state.title, command.form ?? model.yAxis.titleForm)
+        : undefined;
     } else if (command.automatic) {
       state.rangeExplicit = false;
     } else {
@@ -604,7 +617,10 @@ function axisPatches(
         {
           end: record.titleRange.end,
           replacement: title
-            ? textSource(title, command.form ?? model.xAxis.titleForm)
+            ? textSource(
+                title,
+                resolveXyTextForm(title, command.form ?? model.xAxis.titleForm),
+              )
             : "",
           start,
         },
@@ -617,7 +633,7 @@ function axisPatches(
       return [
         {
           end: insertion,
-          replacement: ` ${textSource(title, command.form)}`,
+          replacement: ` ${textSource(title, resolveXyTextForm(title, command.form))}`,
           start: insertion,
         },
       ];
@@ -657,7 +673,9 @@ function axisPatches(
   };
   if (command.type === "axis.title") {
     state.title = command.title.trim();
-    state.titleForm = command.form ?? state.titleForm;
+    state.titleForm = state.title
+      ? resolveXyTextForm(state.title, command.form ?? state.titleForm)
+      : undefined;
   } else if (command.type === "axis.range") {
     state.form = "linear";
     state.minimum = command.minimum;
@@ -668,6 +686,25 @@ function axisPatches(
         ? [removeAxisRecordPatch(model, record)]
         : null;
     state.form = command.kind === "auto" ? "title-only" : command.kind;
+    if (command.kind === "linear") {
+      if (
+        command.minimum !== undefined &&
+        command.maximum !== undefined &&
+        Number.isFinite(command.minimum) &&
+        Number.isFinite(command.maximum) &&
+        command.minimum < command.maximum
+      ) {
+        state.minimum = command.minimum;
+        state.maximum = command.maximum;
+      } else if (
+        !Number.isFinite(state.minimum) ||
+        !Number.isFinite(state.maximum) ||
+        state.minimum >= state.maximum
+      ) {
+        state.minimum = 0;
+        state.maximum = 10;
+      }
+    }
     if (command.kind === "band")
       state.categories = (command.categories ?? []).map((category) => ({
         label: category.label.trim(),
@@ -821,7 +858,14 @@ function plotPatches(
         {
           end: record.titleRange.end,
           replacement: title
-            ? textSource(title, command.titleForm ?? plot.titleForm, "quoted")
+            ? textSource(
+                title,
+                resolveXyTextForm(
+                  title,
+                  command.titleForm ?? plot.titleForm ?? "quoted",
+                ),
+                "quoted",
+              )
             : "",
           start,
         },
@@ -833,7 +877,7 @@ function plotPatches(
     return [
       {
         end: record.range.start + bracket,
-        replacement: ` ${textSource(title, command.titleForm, "quoted")} `,
+        replacement: ` ${textSource(title, resolveXyTextForm(title, command.titleForm ?? "quoted"), "quoted")} `,
         start: record.range.start + bracket,
       },
     ];
@@ -891,10 +935,6 @@ function pointPatches(
       const point = found.point!;
       const label =
         command.type === "point.label" ? command.label.trim() : point.label;
-      const form =
-        command.type === "point.label-form"
-          ? command.labelForm
-          : (command.labelForm ?? point.labelForm ?? "plain");
       if (sourcePoint.labelRange) {
         let start = sourcePoint.labelRange.start;
         if (!label) {
@@ -907,7 +947,7 @@ function pointPatches(
         return [
           {
             end: sourcePoint.labelRange.end,
-            replacement: label ? textSource(label, form, "plain") : "",
+            replacement: label ? pointLabelSource(label) : "",
             start,
           },
         ];
@@ -916,7 +956,7 @@ function pointPatches(
         ? [
             {
               end: sourcePoint.valueRange.end,
-              replacement: ` ${textSource(label, form, "plain")}`,
+              replacement: ` ${pointLabelSource(label)}`,
               start: sourcePoint.valueRange.end,
             },
           ]
@@ -967,7 +1007,7 @@ function pointPatches(
   );
   const entries = next.points.map((point) =>
     point.id === "xy-draft-point"
-      ? `${mermaidChartDecimal(point.value)}${point.label ? ` ${textSource(point.label, point.labelForm, "plain")}` : ""}`
+      ? `${mermaidChartDecimal(point.value)}${point.label ? ` ${pointLabelSource(point.label)}` : ""}`
       : (rawById.get(point.id) ?? ""),
   );
   const patch = listBodyPatch(
@@ -1010,7 +1050,7 @@ function categoryStructuralPatches(
       entries.splice(
         categoryIndex,
         0,
-        `${mermaidChartDecimal(value.value)}${value.label?.trim() ? ` ${textSource(value.label.trim(), value.labelForm, "plain")}` : ""}`,
+        `${mermaidChartDecimal(value.value)}${value.label?.trim() ? ` ${pointLabelSource(value.label.trim())}` : ""}`,
       );
     } else if (command.type === "category.delete") {
       if (categoryIndex < entries.length) entries.splice(categoryIndex, 1);
@@ -1083,13 +1123,51 @@ function modelConfigValue(model: MermaidXyModel, field: string) {
   );
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseXyDirectiveJson(raw: string) {
+  const match = /^(\s*)%%\{\s*init\s*:\s*([\s\S]*?)\s*\}%%\s*$/.exec(raw);
+  if (!match) return null;
+  try {
+    const parsed: unknown = JSON.parse(match[2]);
+    if (!isPlainObject(parsed)) return null;
+    return { indent: match[1], payload: parsed };
+  } catch {
+    return null;
+  }
+}
+
+function setXyConfigField(
+  xyChart: Record<string, unknown>,
+  field: string,
+  value: unknown,
+) {
+  if (field.startsWith("xAxis.") || field.startsWith("yAxis.")) {
+    const axis = field.startsWith("xAxis.") ? "xAxis" : "yAxis";
+    const leaf = field.slice(axis.length + 1);
+    const axisObj = isPlainObject(xyChart[axis])
+      ? { ...(xyChart[axis] as Record<string, unknown>) }
+      : {};
+    axisObj[leaf] = value;
+    xyChart[axis] = axisObj;
+    return;
+  }
+  xyChart[field] = value;
+}
+
 function configPatches(model: MermaidXyModel, config: MermaidXyConfig) {
   const existing = model.sourceDocument.records.flatMap((record) =>
     record.kind === "frontmatter" || record.kind === "directive"
       ? record.configFields.map((field) => ({ field, record }))
       : [],
   );
-  const patches: MermaidXySourcePatch[] = [];
+  const ownedUpdates: Array<{
+    field: string;
+    owner: (typeof existing)[number];
+    value: unknown;
+  }> = [];
   const missing: Array<[string, unknown]> = [];
   for (const [field, value] of flattenedConfig(config)) {
     if (value === undefined) continue;
@@ -1097,40 +1175,82 @@ function configPatches(model: MermaidXyModel, config: MermaidXyConfig) {
     const owner = [...existing]
       .reverse()
       .find((candidate) => candidate.field.field === field);
-    if (owner)
-      patches.push({
-        end: owner.field.valueRange.end,
-        replacement: String(value),
-        start: owner.field.valueRange.start,
-      });
+    if (owner) ownedUpdates.push({ field, owner, value });
     else missing.push([field, value]);
   }
   if (missing.length) {
+    const directives = [...model.sourceDocument.records]
+      .reverse()
+      .filter((record) => record.kind === "directive");
+    const parsedDirectives = directives
+      .map((record) => ({ parsed: parseXyDirectiveJson(record.raw), record }))
+      .filter(
+        (
+          entry,
+        ): entry is {
+          parsed: NonNullable<ReturnType<typeof parseXyDirectiveJson>>;
+          record: MermaidXySourceRecord;
+        } => Boolean(entry.parsed),
+      );
+    const mergeTarget =
+      parsedDirectives.find((entry) =>
+        isPlainObject(entry.parsed.payload.xyChart),
+      ) ??
+      parsedDirectives.find(
+        (entry) => entry.parsed.payload.xyChart === undefined,
+      );
+    if (mergeTarget) {
+      const payload = { ...mergeTarget.parsed.payload };
+      const xyChart = isPlainObject(payload.xyChart)
+        ? { ...(payload.xyChart as Record<string, unknown>) }
+        : {};
+      for (const update of ownedUpdates) {
+        if (update.owner.record.id === mergeTarget.record.id)
+          setXyConfigField(xyChart, update.field, update.value);
+      }
+      for (const [field, value] of missing)
+        setXyConfigField(xyChart, field, value);
+      payload.xyChart = xyChart;
+      const patches: MermaidXySourcePatch[] = ownedUpdates
+        .filter((update) => update.owner.record.id !== mergeTarget.record.id)
+        .map((update) => ({
+          end: update.owner.field.valueRange.end,
+          replacement: String(update.value),
+          start: update.owner.field.valueRange.start,
+        }));
+      patches.push({
+        end: mergeTarget.record.range.end,
+        replacement: `${mergeTarget.parsed.indent}%%{init: ${JSON.stringify(payload)}}%%`,
+        start: mergeTarget.record.range.start,
+      });
+      return patches;
+    }
     const header = model.sourceDocument.records.find(
       (record) => record.kind === "header",
     );
     if (!header) return null;
-    const rootEntries = missing
-      .filter(([field]) => !field.includes("."))
-      .map(([field, value]) => `"${field}": ${JSON.stringify(value)}`);
-    const axisEntries = (["xAxis", "yAxis"] as const).flatMap((axis) => {
-      const entries = missing
-        .filter(([field]) => field.startsWith(`${axis}.`))
-        .map(
-          ([field, value]) =>
-            `"${field.slice(axis.length + 1)}": ${JSON.stringify(value)}`,
-        );
-      return entries.length ? [`"${axis}": {${entries.join(", ")}}`] : [];
-    });
+    const xyChart: Record<string, unknown> = {};
+    for (const [field, value] of missing)
+      setXyConfigField(xyChart, field, value);
+    const patches: MermaidXySourcePatch[] = ownedUpdates.map((update) => ({
+      end: update.owner.field.valueRange.end,
+      replacement: String(update.value),
+      start: update.owner.field.valueRange.start,
+    }));
     patches.push(
       insertionBefore(
         model,
         header,
-        `%%{init: {"xyChart": {${[...rootEntries, ...axisEntries].join(", ")}}}}%%`,
+        `%%{init: ${JSON.stringify({ xyChart })}}%%`,
       ),
     );
+    return patches;
   }
-  return patches;
+  return ownedUpdates.map((update) => ({
+    end: update.owner.field.valueRange.end,
+    replacement: String(update.value),
+    start: update.owner.field.valueRange.start,
+  }));
 }
 
 function metadataPatch(

@@ -43,6 +43,7 @@ function addCurve(
   if (
     model.axes.length === 0 ||
     !RADAR_ID_PATTERN.test(name) ||
+    /[\r\n]/.test(label) ||
     model.curves.some((curve) => curve.name === name) ||
     model.axes.some((axis) => !validRadarValue(command.values[axis.id]))
   )
@@ -80,20 +81,39 @@ function labelCurve(
   if (!curve || !sourceInfo)
     return radarNoChange(context.model, context.source, "radar.curve-missing");
   const label = command.label.trim();
-  const patch = sourceInfo.item.labelRange
+  if (/[\r\n]/.test(label))
+    return radarNoChange(context.model, context.source, "radar.curve-invalid");
+  const labelRange = sourceInfo.item.labelRange;
+  const surroundedByDouble =
+    labelRange !== undefined &&
+    context.source[labelRange.start - 1] === '"' &&
+    context.source[labelRange.end] === '"';
+  const surroundedBySingle =
+    labelRange !== undefined &&
+    context.source[labelRange.start - 1] === "'" &&
+    context.source[labelRange.end] === "'";
+  const surroundedByQuotes = surroundedByDouble || surroundedBySingle;
+  const patch = labelRange
     ? label
-      ? {
-          range: sourceInfo.item.labelRange,
-          value: encodeRadarLabel(label, curve.labelQuote).slice(1, -1),
-        }
+      ? surroundedByQuotes
+        ? {
+            range: {
+              end: labelRange.end + 1,
+              start: labelRange.start - 1,
+            },
+            value: encodeRadarLabel(
+              label,
+              curve.labelQuote ?? (surroundedBySingle ? "single" : "double"),
+            ),
+          }
+        : {
+            range: labelRange,
+            value: encodeRadarLabel(label, "double"),
+          }
       : {
           range: {
-            end:
-              context.source.indexOf("]", sourceInfo.item.labelRange.end) + 1,
-            start: context.source.lastIndexOf(
-              "[",
-              sourceInfo.item.labelRange.start - 2,
-            ),
+            end: context.source.indexOf("]", labelRange.end) + 1,
+            start: context.source.lastIndexOf("[", labelRange.start - 1),
           },
           value: "",
         }

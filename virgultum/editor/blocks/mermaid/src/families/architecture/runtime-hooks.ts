@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { LineWidth } from "@virgultum/core/models";
 import {
   createMermaidGfxModelHash,
   type MermaidVisualModel,
 } from "../runtime/gfx-model.js";
+import { resolveMermaidGfxProjectionTheme } from "../../mermaid-gfx-theme.js";
 import type { MermaidGfxFamilyHookRegistration } from "../runtime/gfx-family-hooks-contract.js";
 import { projectNeutralMermaidGfxDetailElementStyle } from "../runtime/gfx-detail-projection.js";
 import {
@@ -222,10 +224,22 @@ export const mermaidArchitectureGfxHookRegistration: MermaidGfxFamilyHookRegistr
       nodeInlineRename: renameArchitectureGfxNodeInline,
       nodeConnectionPorts: architectureGfxNodeConnectionPorts,
       nodeDetailElementProjection: projectArchitectureIconDetail,
-      nodeElementProjection: (model, node) => ({
-        ...projectNeutralMermaidGfxNodeElement(node),
-        fontSize: architectureProjectedFontSize(model),
-      }),
+      nodeElementProjection: (model, node) => {
+        const base = {
+          ...projectNeutralMermaidGfxNodeElement(node),
+          fontSize: architectureProjectedFontSize(model),
+        };
+        if (architectureNodeGfxData(node)?.kind === "junction") {
+          const projectionTheme = resolveMermaidGfxProjectionTheme();
+          return {
+            ...base,
+            fillColor: projectionTheme.secondarySurfaceColor,
+            strokeColor: projectionTheme.borderColor,
+            strokeWidth: LineWidth.Two,
+          };
+        }
+        return base;
+      },
       nodeInlineValue: (model, nodeId) =>
         architectureGfxNodeInlineValue(model, nodeId) ?? "",
       normalizeNodeDimensions: normalizeArchitectureGfxVisualNodeDimensions,

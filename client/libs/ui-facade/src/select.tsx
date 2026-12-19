@@ -26,7 +26,7 @@ import {
   settingsControlMaxWidth,
 } from "./settings/tokens";
 import { useI18n } from "@myoxus/i18n";
-import { useModalPortalTarget } from "./modal";
+import { useNestedOverlayPortalProps } from "./popover";
 
 // Combobox forwards this native Popover option, but omits it from its narrowed type.
 type SelectComboboxProps = NonNullable<SelectProps["comboboxProps"]> &
@@ -73,7 +73,9 @@ function useSelectComboboxProps(
   props?: SelectComboboxProps,
   embeddedDropdown = false,
 ) {
-  const target = useModalPortalTarget();
+  const overlayPortalProps = useNestedOverlayPortalProps(props, {
+    defaultZIndex: `calc(${cssVar("zIndexPopover")} + 1)`,
+  });
   if (embeddedDropdown) {
     return {
       ...props,
@@ -81,14 +83,12 @@ function useSelectComboboxProps(
       shadow: undefined,
     };
   }
-  // Escape the content scroller while inheriting the owning ModalStack or Popover layer.
+  // Escape the content scroller while inheriting the owning Popover or ModalStack layer.
   return {
     shadow: "md" as const,
     middlewares: comboboxViewportMiddlewares,
-    ...(target
-      ? { portalProps: { target }, zIndex: "var(--mb-z-index)" }
-      : { zIndex: `calc(${cssVar("zIndexPopover")} + 1)` }),
     ...props,
+    ...overlayPortalProps,
   };
 }
 
@@ -267,9 +267,11 @@ export const TagsInput = forwardRef<
   ref,
 ) {
   const t = useI18n();
+  const comboboxProps = useSelectComboboxProps(props.comboboxProps);
   return (
     <MantineTagsInput
       {...props}
+      comboboxProps={comboboxProps}
       readOnly={readOnly}
       ref={ref}
       data-myoxus-ui-role="form-tags-input"

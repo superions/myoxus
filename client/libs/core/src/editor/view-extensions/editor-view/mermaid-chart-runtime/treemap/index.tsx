@@ -96,7 +96,7 @@ function TreemapRepairDraft({
       />
       <MyoxusTextInput
         autoFocus
-        label={messages.selectedNodeLabel()}
+        label={messages.timelineLabel()}
         value={label}
         onChange={setLabel}
       />
@@ -189,7 +189,7 @@ function TreemapAddDraft({
       ) : null}
       <MyoxusTextInput
         autoFocus
-        label={messages.selectedNodeLabel()}
+        label={messages.timelineLabel()}
         value={label}
         onChange={setLabel}
       />
@@ -374,7 +374,26 @@ export function MermaidTreemapRuntime({
     else apply({ type: "node.delete", id });
   };
   const requestDelete = () => selectedNode && requestDeleteFor(selectedNode.id);
-  const canAddChild = selectedNode?.value === null && selectedNode.renderable;
+  const addTargetParent =
+    selectedNode?.value === null && selectedNode.renderable
+      ? selectedNode
+      : selectedNode?.parentId
+        ? props.model.nodes.find(
+            (node) =>
+              node.id === selectedNode.parentId &&
+              node.value === null &&
+              node.renderable,
+          )
+        : props.model.nodes.find(
+            (node) =>
+              node.parentId === null && node.value === null && node.renderable,
+          );
+  const canAddChild = Boolean(addTargetParent);
+  const selectedSectionHasChildren = Boolean(
+    selectedNode &&
+    selectedNode.value === null &&
+    props.model.nodes.some((child) => child.parentId === selectedNode.id),
+  );
   const toolbar =
     props.displayOnly ||
     (!props.readonly && props.model.nodes.length === 0) ? null : (
@@ -387,9 +406,9 @@ export function MermaidTreemapRuntime({
               variant="secondary"
               onClick={() => {
                 setEditing(undefined);
-                if (selectedNode)
+                if (addTargetParent)
                   setAdding({
-                    parentId: selectedNode.id,
+                    parentId: addTargetParent.id,
                     fixedType: "section",
                   });
               }}
@@ -402,8 +421,11 @@ export function MermaidTreemapRuntime({
               variant="secondary"
               onClick={() => {
                 setEditing(undefined);
-                if (selectedNode)
-                  setAdding({ parentId: selectedNode.id, fixedType: "leaf" });
+                if (addTargetParent)
+                  setAdding({
+                    parentId: addTargetParent.id,
+                    fixedType: "leaf",
+                  });
               }}
             >
               {messages.treemapAddLeaf()}
@@ -571,6 +593,7 @@ export function MermaidTreemapRuntime({
                     </Button>
                     <Button
                       block
+                      disabled={selectedSectionHasChildren}
                       justifyContent="flex-start"
                       variant="plain"
                       onClick={() => {

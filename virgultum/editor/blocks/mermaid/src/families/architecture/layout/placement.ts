@@ -7,9 +7,10 @@ import {
   architectureSubgraphFamilyData,
   architectureSubgraphGfxData,
 } from "../gfx-data.js";
-import type {
-  ArchitectureLayoutGroup,
-  ArchitectureLayoutMeasurement,
+import {
+  architectureLayoutOriginY,
+  type ArchitectureLayoutGroup,
+  type ArchitectureLayoutMeasurement,
 } from "./measurement.js";
 import { applyArchitectureEdgeDirections } from "./routing.js";
 
@@ -525,19 +526,24 @@ export function placeArchitectureLayout(
   // Alignment can move every root carrier away from the initial layout
   // origin. The projection owner intentionally preserves positive family
   // coordinates because they may be user-authored, so generated layout must
-  // normalize its own origin before it crosses that boundary. Otherwise the
-  // abandoned leading interval becomes visible whitespace and Auto fit makes
-  // the actual Architecture content unnecessarily small.
+  // normalize its own origin before it crosses that boundary while preserving
+  // top clearance below the diagram title band.
   const layoutItems = [...roots, ...standalone];
+  const layoutOriginY = architectureLayoutOriginY(config);
   const layoutLeft = Math.min(...layoutItems.map((item) => item.x));
   const layoutTop = Math.min(...layoutItems.map((item) => item.y));
-  if (layoutItems.length > 0 && (layoutLeft !== 0 || layoutTop !== 0)) {
+  if (
+    layoutItems.length > 0 &&
+    (layoutLeft !== 0 || layoutTop !== layoutOriginY)
+  ) {
+    const deltaX = -layoutLeft;
+    const deltaY = layoutOriginY - layoutTop;
     for (const root of roots) {
-      translateGroup(root, -layoutLeft, -layoutTop);
+      translateGroup(root, deltaX, deltaY);
     }
     for (const node of standalone) {
-      node.x -= layoutLeft;
-      node.y -= layoutTop;
+      node.x += deltaX;
+      node.y += deltaY;
     }
   }
 

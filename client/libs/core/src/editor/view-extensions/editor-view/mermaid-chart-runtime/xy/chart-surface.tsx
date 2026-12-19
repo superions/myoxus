@@ -380,7 +380,10 @@ export function MermaidXyChartSurface({
                           plotKind: plot.kind,
                           reorderDirection: 0,
                           title: plot.titleExplicit ? plot.title : "",
-                          titleForm: plot.titleForm ?? "plain",
+                          titleForm:
+                            plot.titleForm === "markdown"
+                              ? "quoted"
+                              : (plot.titleForm ?? "plain"),
                         }
                   }
                   onApply={(title, titleForm, kind, direction) =>
@@ -423,7 +426,7 @@ export function MermaidXyChartSurface({
                           id: point.id,
                           kind: "point",
                           label: point.label,
-                          labelForm: point.labelForm ?? "plain",
+                          labelForm: "quoted",
                           reorderDirection: 0,
                           value: point.value,
                         }

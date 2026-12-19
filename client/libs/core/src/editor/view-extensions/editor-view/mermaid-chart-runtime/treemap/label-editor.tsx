@@ -35,7 +35,7 @@ export function TreemapLabelEditor({
         autoFocus
         disabled={props.readonly}
         error={invalid ? messages.pieInvalid() : undefined}
-        label={messages.selectedNodeLabel()}
+        label={messages.timelineLabel()}
         onChange={setLabel}
         onKeyDown={(event) => {
           if (event.key === "Escape") {

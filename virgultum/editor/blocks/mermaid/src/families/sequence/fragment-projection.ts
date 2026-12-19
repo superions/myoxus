@@ -80,7 +80,11 @@ export function sequenceFragmentProjection(
           branch.kind === "primary"
             ? heading
             : `${branch.kind}${branch.label ? ` · ${branch.label}` : ""}`,
-        measured = measureMermaidGfxText(text, layout.typography.actor);
+        horizontalPadding = Math.max(12, layout.config.boxTextMargin * 2),
+        measured = measureMermaidGfxText(text, {
+          ...layout.typography.actor,
+          fontWeight: "bold",
+        });
       branches.push({
         id: branch.id,
         label: branch.label,
@@ -89,16 +93,13 @@ export function sequenceFragmentProjection(
         shape: "rect",
         x: frame.x,
         y: row.top,
-        width: Math.max(
-          frame.width,
-          measured.width + layout.config.boxTextMargin * 2,
-        ),
+        width: Math.max(frame.width, measured.width + horizontalPadding * 2),
         height: row.bottom - row.top - layout.config.boxMargin,
         familyData: sequenceNodeFamilyData({
           role: "branch",
           sourceKey: branch.id,
           typography: layout.typography.actor,
-          padding: layout.config.boxTextMargin,
+          padding: horizontalPadding,
         }),
         textAlign: "left",
       });
@@ -123,9 +124,12 @@ export function sequenceBranchElementProjection(
   node: MermaidVisualNode,
 ) {
   const theme = resolveMermaidGfxProjectionTheme();
-  const typography = sequenceNodeBinding(node)?.typography;
+  const binding = sequenceNodeBinding(node);
+  const typography = binding?.typography;
+  const horizontalPadding = Math.max(12, binding?.padding ?? 12);
   return {
     ...projectNeutralMermaidGfxNodeElement(node),
+    radius: 0,
     fillColor: theme.surfaceColor,
     color: theme.textColor,
     strokeColor: theme.borderColor,
@@ -134,6 +138,6 @@ export function sequenceBranchElementProjection(
     fontFamily: typography?.fontFamily,
     fontSize: typography?.fontSize,
     fontWeight: "bold",
-    padding: [0, 0] as const,
+    padding: [0, horizontalPadding] as const,
   };
 }

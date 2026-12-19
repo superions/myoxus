@@ -5,6 +5,7 @@ import {
   Button,
   Divider,
   Group,
+  Menu,
   MyoxusText,
   Paper,
   Stack,
@@ -71,7 +72,7 @@ export function MermaidTimelineRuntime({
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const appearanceOptionsPortalId = useId();
   const accessibilityOptionsPortalId = useId();
-  const [moreOpen, setMoreOpen] = useState<"menu" | "accessibility">();
+  const [moreOpen, setMoreOpen] = useState<"accessibility">();
   const projection = projectTimelineView(
     props.model,
     interaction.selection,
@@ -207,37 +208,50 @@ export function MermaidTimelineRuntime({
         fitViewport
         returnFocus
         trapFocus
-        opened={Boolean(moreOpen)}
+        opened={moreOpen === "accessibility"}
         onChange={(open) => {
           if (!open) setMoreOpen(undefined);
         }}
       >
         <PopoverTarget>
-          <IconButton
-            aria-label={messages.visualMoreActions()}
-            tooltip={messages.visualMoreActions()}
-            aria-expanded={Boolean(moreOpen)}
-            icon={<MoreHorizontalIcon />}
-            variant="plain"
-            onClick={() => {
-              setMoreOpen(moreOpen ? undefined : "menu");
-              setAppearanceOpen(false);
-              setCommentsOpen(false);
-              setCommentAnchor(undefined);
-            }}
-          />
+          <Group wrap="nowrap">
+            <Menu
+              title={messages.visualMoreActions()}
+              rootOptions={{
+                onOpen: () => {
+                  setAppearanceOpen(false);
+                  setCommentsOpen(false);
+                  setCommentAnchor(undefined);
+                },
+              }}
+              items={
+                <MenuItem
+                  onSelect={() => {
+                    setMoreOpen("accessibility");
+                    setAppearanceOpen(false);
+                    setCommentsOpen(false);
+                    setCommentAnchor(undefined);
+                  }}
+                >
+                  {messages.architectureAccessibility()}
+                </MenuItem>
+              }
+            >
+              <IconButton
+                aria-label={messages.visualMoreActions()}
+                tooltip={messages.visualMoreActions()}
+                aria-expanded={moreOpen === "accessibility"}
+                icon={<MoreHorizontalIcon />}
+                variant="plain"
+              />
+            </Menu>
+          </Group>
         </PopoverTarget>
         <PopoverContent
           id={accessibilityOptionsPortalId}
           data-myoxus-editor-keyboard-owner="timeline-more"
         >
-          {moreOpen === "menu" ? (
-            <Stack gap={2} p="xs" w={220}>
-              <MenuItem onSelect={() => setMoreOpen("accessibility")}>
-                {messages.architectureAccessibility()}
-              </MenuItem>
-            </Stack>
-          ) : moreOpen === "accessibility" ? (
+          {moreOpen === "accessibility" ? (
             <TimelineAccessibilityPopover
               props={props}
               onClose={() => setMoreOpen(undefined)}

@@ -75,7 +75,7 @@ const TIMELINE_PERIOD_DIRECTIVE_RE =
   /^(?:[%#]|timeline\b|(?:section|title)\s+\S|accTitle\s*:|accDescr\s*[:{])/i;
 
 export function isMermaidTimelineSectionLabel(value: string) {
-  return Boolean(value.trim()) && !/[:\r\n]/.test(value);
+  return Boolean(value.trim()) && !/[:%#\r\n]/.test(value);
 }
 
 export function isMermaidTimelinePeriodLabel(value: string) {
