@@ -7392,7 +7392,7 @@ A template revision as exposed via GraphQL.
 | `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `createdBy`<br>`String` |  |
 | `id`<br>`ID`! |  |
-| `kind`<br>`String` | Template kind declared in the revision manifest (\`"page"\`, \`"edgeless"\`, \`"presentation"\`). |
+| `kind`<br>`String` | Template kind declared in the revision manifest (\`"page"\`, \`"edgeless"\`, \`"presentation"\`, \`"diagram"\`). |
 | `manifest`<br>[JSON](./scalars.md#json) | File-owned locale, title and purpose metadata of this immutable revision. |
 | `publishedAt`<br>[DateTime](./scalars.md#datetime) |  |
 | `releaseNotes`<br>`String` |  |
@@ -8438,6 +8438,41 @@ Per-workspace calendar configuration (writeback target, default reminder).
 | `orderedDashletIds`<br>\[[WorkspaceDashboardDashletId](./enums.md#workspacedashboarddashletid)!\]! |  |
 | `workspaceId`<br>`ID`! |  |
 
+## WorkspaceDiagramTemplateBundleType
+
+Workspace-authorized managed diagram template bundle metadata and authenticated REST URLs.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `coverUrl`<br>`String` |  |
+| `description`<br>`String` |  |
+| `format`<br>[DiagramTemplateFormatGql](./enums.md#diagramtemplateformatgql)! |  |
+| `revisionId`<br>`ID`! |  |
+| `slug`<br>`String`! |  |
+| `templateId`<br>`ID`! |  |
+| `templates`<br>\[[WorkspaceDiagramTemplateEntryType](./objects.md#workspacediagramtemplateentrytype)!\]! |  |
+| `title`<br>`String`! |  |
+| `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `version`<br>`String`! |  |
+
+## WorkspaceDiagramTemplateEntryType
+
+One diagram template entry exposed from a workspace-authorized diagram template bundle.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `category`<br>`String`! |  |
+| `complexity`<br>[DiagramTemplateComplexityGql](./enums.md#diagramtemplatecomplexitygql)! |  |
+| `description`<br>`String`! |  |
+| `diagramType`<br>`String`! |  |
+| `id`<br>`String`! |  |
+| `previewUrl`<br>`String` |  |
+| `sourceUrl`<br>`String`! |  |
+| `tags`<br>\[`String`!\]! |  |
+| `title`<br>`String`! |  |
+
 ## WorkspaceDocMeta
 
 Cloud page metadata: author and timestamp information.
@@ -9173,6 +9208,7 @@ A workspace template policy as exposed via GraphQL.
 | `databaseView`<br>[DatabaseViewType](./objects.md#databaseviewtype) | `databaseId`: `ID`!<br>`viewId`: `ID`! |
 | `databases`<br>\[[DatabaseSummary](./objects.md#databasesummary)!\]! | `databaseIds`: \[`ID`!\]<br>`first`: `Int`<br>`offset`: `Int`<br>`profileKind`: [DatabaseProfileKind](./enums.md#databaseprofilekind)<br>`search`: `String`<br>`sort`: [DatabaseInventorySort](./enums.md#databaseinventorysort) |
 | `description`<br>`String`! |  |
+| `diagramTemplates`<br>\[[WorkspaceDiagramTemplateBundleType](./objects.md#workspacediagramtemplatebundletype)!\]! | `diagramType`: `String`<br>`format`: [DiagramTemplateFormatGql](./enums.md#diagramtemplateformatgql)<br>`locale`: `String`<br><br>Workspace-authorized managed diagram template bundles (Mermaid &amp; BPMN) with authenticated REST URLs for on-demand source and optional SVG preview delivery. |
 | `doc`<br>[WorkspaceDocType](./objects.md#workspacedoctype) | `docId`: `String`!<br><br>Complexity 10: permission check + doc metadata DB query. |
 | `docs`<br>[PaginatedDocType](./objects.md#paginateddoctype)! | `pagination`: [PaginationInput](./inputs.md#paginationinput)!<br><br>Paginated list of docs in workspace, sorted by created\_at ASC. Used by get-doc-created-by-updated-by-list.gql. |
 | `documentCustomProperties`<br>[DocumentCustomProperties](./objects.md#documentcustomproperties)! | `docId`: `String`!<br><br>Server-authoritative custom properties and aliases for a single document. |

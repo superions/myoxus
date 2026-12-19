@@ -1,0 +1,109 @@
+diff --git a/dist/parser/lexer.js b/dist/parser/lexer.js
+index d267de3a3..4a5bcbe77 100644
+--- a/dist/parser/lexer.js
++++ b/dist/parser/lexer.js
+@@ -62,6 +62,7 @@ const LOWER_R = 0x72;
+ const LOWER_U = 0x75;
+ const LOWER_X = 0x78;
+ const LOWER_Y = 0x79;
++const TILDE = 0x7e;
+ const APOS = "'";
+ const BLOCK = 'block';
+ const BLOCK_BETA = 'block-beta';
+@@ -345,6 +346,9 @@ class BlockLexer extends StateLexer {
+             return;
+         if ((flags & C_OPENER) !== 0 && this.startOpener(c, p))
+             return;
++        // Connector tokens precede broad bare IDs: o--, x-- and ~~~ are not nodes.
++        if ((c === LOWER_O || c === LOWER_X || c === TILDE) && this.link(true))
++            return;
+         if ((flags & C_ID_STOP) === 0)
+             return this.nodeId(p);
+         this.initialPunctuation(c, p);
+@@ -531,6 +535,13 @@ class BlockLexer extends StateLexer {
+         const { text, p } = this;
+         const s = labelled ? p : this.spacesAfter(p);
+         const c = text.charCodeAt(s);
++        if (labelled && c === TILDE && text.charCodeAt(s + 1) === TILDE && text.charCodeAt(s + 2) === TILDE) {
++            let e = s + 3;
++            while (text.charCodeAt(e) === TILDE)
++                e++;
++            this.emit(T.Link, p, this.spacesAfter(e));
++            return true;
++        }
+         // `[xo<]?`: only `-`, `=` or `.` can follow, so a failed match without it fails too.
+         const q = c === LOWER_X || c === LOWER_O || c === LT ? s + 1 : s;
+         const end = this.linkEnd(q);
+diff --git a/dist/parser/parser.js b/dist/parser/parser.js
+index f92aaa363..29351df96 100644
+--- a/dist/parser/parser.js
++++ b/dist/parser/parser.js
+@@ -388,7 +388,7 @@ class BlockParser extends BlockParserBase {
+             this.fail(EDGE_END);
+         const close = this.next();
+         return {
+-            link: this.raw(close),
++            link: this.raw(j).trim() + this.raw(close).trim(),
+             label,
+             markdown,
+             start,
+diff --git a/dist/parser/text.js b/dist/parser/text.js
+index f445a1eea..b78004395 100644
+--- a/dist/parser/text.js
++++ b/dist/parser/text.js
+@@ -30,6 +30,7 @@ const CODE_EQ = 61;
+ const CODE_GT = 62;
+ const CODE_O = 111;
+ const CODE_X = 120;
++const CODE_TILDE = 126;
+ function arrowEndCode(c) {
+     if (c === CODE_GT)
+         return 'arrow_point';
+@@ -103,6 +104,8 @@ export function decodeLink(link) {
+         e--;
+     if (isNormalPoint(link, s, e))
+         return ARROW_NORMAL_POINT;
++    if (s < e && link.charCodeAt(s) === CODE_TILDE)
++        return { arrowTypeStart: 'arrow_open', arrowTypeEnd: '', thickness: 'normal', pattern: 'invisible' };
+     const flags = linkBodyFlags(link, s, e);
+     return {
+         arrowTypeStart: s < e ? arrowStartCode(link.charCodeAt(s)) : 'arrow_open',
+diff --git a/dist/render/render.js b/dist/render/render.js
+index 0a4b8d852..698ae5d6a 100644
+--- a/dist/render/render.js
++++ b/dist/render/render.js
+@@ -35,14 +35,16 @@ function scanUsage(layout) {
+         else if (b.shape === 'dbl-circ')
+             hasDoubleCircle = true;
+     }
++    let hasEdges = false;
+     let hasEdgeLabel = false;
+     for (const e of layout.edges) {
+-        if (e.label) {
++        if (e.pattern === 'invisible')
++            continue;
++        hasEdges = true;
++        if (e.label)
+             hasEdgeLabel = true;
+-            break;
+-        }
+     }
+-    return { hasComposite, hasDoubleCircle, hasEdges: layout.edges.length > 0, hasEdgeLabel };
++    return { hasComposite, hasDoubleCircle, hasEdges, hasEdgeLabel };
+ }
+ /** Writes the whole `<svg>` document for a laid-out block diagram. */
+ export function renderBlock(model, layout, ctx, w) {
+@@ -60,10 +62,11 @@ export function renderBlock(model, layout, ctx, w) {
+     }
+     if (paint.edge) {
+         for (const e of layout.edges)
+-            drawEdge(w, paint.edge, e);
++            if (e.pattern !== 'invisible')
++                drawEdge(w, paint.edge, e);
+         if (usage.hasEdgeLabel) {
+             for (const e of layout.edges)
+-                if (e.label)
++                if (e.pattern !== 'invisible' && e.label)
+                     drawEdgeLabel(w, paint.edge, e, e.label);
+         }
+     }

@@ -1,0 +1,15 @@
+architecture-beta
+  group edge(internet)[Edge Network]
+  group core(cloud)[Core Services]
+  group state(server)[State and Messaging]
+  service cdn(internet)[Edge CDN] in edge
+  service gateway(server)[API Gateway] in core
+  service orders(server)[Order Service] in core
+  service cache(disk)[Redis Cache] in state
+  service queue(server)[Event Queue] in state
+  service db(database)[Primary DB] in state
+  cdn:R --> L:gateway
+  gateway:B --> T:orders
+  gateway:R --> L:cache
+  orders:R --> L:queue
+  queue:B --> T:db

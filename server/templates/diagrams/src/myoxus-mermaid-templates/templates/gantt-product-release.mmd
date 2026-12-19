@@ -1,0 +1,10 @@
+gantt
+  title Product Release Schedule
+  dateFormat YYYY-MM-DD
+  section Discovery
+    Scope & requirements :done, req, 2026-04-01, 4d
+    Architecture review :active, arch, after req, 3d
+  section Delivery
+    Core implementation :crit, impl, after arch, 7d
+    Visual QA & docs :qa, after impl, 4d
+    Release launch :milestone, rel, after qa, 0d

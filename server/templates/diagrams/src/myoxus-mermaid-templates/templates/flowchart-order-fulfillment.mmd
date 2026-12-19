@@ -1,0 +1,23 @@
+flowchart LR
+  Order([Order placed]) --> Payment[Authorize payment]
+  Payment --> FraudGate{Risk check passed?}
+  FraudGate -->|Flagged| ManualHold[Manual fraud review]
+  ManualHold -->|Reject| Refund[Refund payment]
+  ManualHold -->|Clear| Reserve
+  FraudGate -->|Pass| Reserve
+  subgraph Warehouse [Warehouse Fulfillment]
+    Reserve[Reserve stock items]
+    InventoryDB[(Inventory DB)]
+    StockGate{In stock?}
+    Pack[Pick and pack shipment]
+    Ship[Hand over to carrier]
+    Reserve -.->|Lock SKU| InventoryDB
+    Reserve --> StockGate
+    StockGate -->|Yes| Pack
+    Pack --> Ship
+  end
+  StockGate -->|Backorder| NotifyDelay[Notify customer delay]
+  NotifyDelay -->|Cancel| Refund
+  NotifyDelay -->|Wait| Reserve
+  Refund --> Cancelled([Order refunded])
+  Ship --> Delivered([Order delivered])

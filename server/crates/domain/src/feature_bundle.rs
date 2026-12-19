@@ -59,6 +59,7 @@ pub enum FeatureComponentKind {
   AssistantCatalog,
   DocumentTemplate,
   PresentationTemplate,
+  DiagramTemplate,
   Workflow,
   Artwork,
 }

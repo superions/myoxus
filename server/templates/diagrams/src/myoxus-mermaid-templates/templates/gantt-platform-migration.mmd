@@ -1,0 +1,14 @@
+gantt
+  title Platform Migration Roadmap
+  dateFormat YYYY-MM-DD
+  section Preparation
+    Inventory & dependency audit :done, audit, 2026-05-01, 5d
+    Provision target cluster :done, prov, after audit, 4d
+    Readiness sign-off :milestone, m1, after prov, 0d
+  section Dual-Run
+    Enable shadow replication :active, rep, after m1, 6d
+    Verify data parity :crit, parity, after rep, 4d
+  section Cutover
+    Switch production traffic :crit, cut, after parity, 2d
+    Decommission legacy nodes :decom, after cut, 4d
+    Migration complete :milestone, m2, after decom, 0d

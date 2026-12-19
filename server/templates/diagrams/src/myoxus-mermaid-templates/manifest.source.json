@@ -1,0 +1,965 @@
+{
+  "schema_version": 1,
+  "kind": "diagram",
+  "template_id": "myoxus-mermaid-templates",
+  "version": "1.0.0",
+  "title": "Myoxus Mermaid Starter Pack",
+  "description": "Curated Mermaid templates covering all 22 visual diagram families with starter and multi-stage enterprise workflows.",
+  "category": "diagrams",
+  "tags": ["mermaid", "diagrams", "workflows", "architecture", "starter"],
+  "locale": "en",
+  "locales": {
+    "de": {
+      "title": "Myoxus Mermaid-Vorlagenpaket",
+      "description": "Kuratierte Mermaid-Vorlagen für alle 22 visuellen Diagrammfamilien – von kompakten Startern bis zu mehrstufigen Enterprise-Workflows."
+    },
+    "es": {
+      "title": "Paquete de plantillas Mermaid de Myoxus",
+      "description": "Plantillas Mermaid seleccionadas para las 22 familias visuales, desde diagramas iniciales hasta flujos empresariales multietapa."
+    },
+    "fr": {
+      "title": "Pack de modèles Mermaid Myoxus",
+      "description": "Modèles Mermaid sélectionnés couvrant les 22 familles visuelles, des diagrammes d’initiation aux workflows d’entreprise multi-étapes."
+    }
+  },
+  "preview_path": "previews/cover.svg",
+  "diagram": {
+    "format": "mermaid",
+    "templates": [
+      {
+        "id": "flowchart-approval-starter",
+        "diagramType": "flowchart",
+        "category": "processes",
+        "complexity": "starter",
+        "title": "Approval Workflow",
+        "description": "Clean single-decision request submission, review, and approval loop.",
+        "locales": {
+          "de": {
+            "title": "Freigabe-Workflow",
+            "description": "Klarer Ablauf mit Antrag, Prüfung, Entscheidung und Überarbeitungsschleife."
+          },
+          "fr": {
+            "title": "Processus d’approbation",
+            "description": "Parcours simple avec soumission, revue, décision unique et boucle de révision."
+          },
+          "es": {
+            "title": "Flujo de aprobación",
+            "description": "Flujo sencillo con solicitud, revisión, decisión única y bucle de corrección."
+          }
+        },
+        "tags": ["approval", "workflow", "review", "decision", "starter"],
+        "sourcePath": "templates/flowchart-approval-starter.mmd",
+        "previewPath": "previews/flowchart-approval-starter.svg"
+      },
+      {
+        "id": "flowchart-enterprise-approval",
+        "diagramType": "flowchart",
+        "category": "processes",
+        "complexity": "advanced",
+        "title": "Enterprise Approval & Compliance",
+        "description": "Multi-stage approval with budget, legal, and executive gates, department subgraphs, and audit database.",
+        "locales": {
+          "de": {
+            "title": "Enterprise-Freigabe & Compliance",
+            "description": "Mehrstufige Freigabe mit Budget-, Rechts- und Leitungsprüfung, Bereichsgruppen und Audit-Datenbank."
+          },
+          "fr": {
+            "title": "Approbation et conformité entreprise",
+            "description": "Validation multi-étapes avec contrôles budget, juridique et direction, sous-graphes et base d’audit."
+          },
+          "es": {
+            "title": "Aprobación y cumplimiento empresarial",
+            "description": "Aprobación por etapas con controles de presupuesto, legal y dirección, subgrafos y base de auditoría."
+          }
+        },
+        "tags": [
+          "enterprise",
+          "approval",
+          "compliance",
+          "audit",
+          "subgraph",
+          "database"
+        ],
+        "sourcePath": "templates/flowchart-enterprise-approval.mmd",
+        "previewPath": "previews/flowchart-enterprise-approval.svg"
+      },
+      {
+        "id": "flowchart-incident-response",
+        "diagramType": "flowchart",
+        "category": "processes",
+        "complexity": "advanced",
+        "title": "Production Incident Response",
+        "description": "Incident triage, severity classification, on-call escalation loop, telemetry store, and postmortem closure.",
+        "locales": {
+          "de": {
+            "title": "Incident-Response im Betrieb",
+            "description": "Störungs-Triage, Schweregrad-Einstufung, Bereitschafts-Eskalation, Metrik-Speicher und Postmortem."
+          },
+          "fr": {
+            "title": "Gestion d’incident en production",
+            "description": "Triage d’incident, classification de sévérité, boucle d’escalade d’astreinte, métriques et post-mortem."
+          },
+          "es": {
+            "title": "Respuesta a incidentes en producción",
+            "description": "Triaje de incidentes, clasificación de severidad, escalado de guardia, métricas y cierre postmortem."
+          }
+        },
+        "tags": [
+          "incident",
+          "sre",
+          "on-call",
+          "escalation",
+          "postmortem",
+          "metrics"
+        ],
+        "sourcePath": "templates/flowchart-incident-response.mmd",
+        "previewPath": "previews/flowchart-incident-response.svg"
+      },
+      {
+        "id": "flowchart-order-fulfillment",
+        "diagramType": "flowchart",
+        "category": "processes",
+        "complexity": "advanced",
+        "title": "E-Commerce Order Fulfillment",
+        "description": "End-to-end order pipeline with payment gateway, fraud check, inventory store, warehouse subgraph, and refund path.",
+        "locales": {
+          "de": {
+            "title": "E-Commerce-Auftragsabwicklung",
+            "description": "Durchgängige Bestellpipeline mit Zahlungsprüfung, Betrugscheck, Lagerbestand, Versand-Subgraph und Erstattung."
+          },
+          "fr": {
+            "title": "Traitement de commande e-commerce",
+            "description": "Pipeline complet avec paiement, contrôle anti-fraude, base de stock, entrepôt et remboursement."
+          },
+          "es": {
+            "title": "Cumplimiento de pedidos e-commerce",
+            "description": "Pipeline de pedidos con pasarela de pago, control antifraude, inventario, almacén y reembolso."
+          }
+        },
+        "tags": [
+          "ecommerce",
+          "order",
+          "payment",
+          "inventory",
+          "warehouse",
+          "fulfillment"
+        ],
+        "sourcePath": "templates/flowchart-order-fulfillment.mmd",
+        "previewPath": "previews/flowchart-order-fulfillment.svg"
+      },
+      {
+        "id": "flowchart-cicd-release",
+        "diagramType": "flowchart",
+        "category": "software",
+        "complexity": "advanced",
+        "title": "CI/CD Canary Release Pipeline",
+        "description": "Build, tests, security gate, staging soak, artifact registry, canary decision, and automated rollback loop.",
+        "locales": {
+          "de": {
+            "title": "CI/CD-Canary-Release-Pipeline",
+            "description": "Build, Tests, Sicherheits-Gate, Staging-Test, Artefakt-Registry, Canary-Entscheidung und automatischer Rollback."
+          },
+          "fr": {
+            "title": "Pipeline CI/CD avec déploiement canary",
+            "description": "Build, tests, contrôle sécurité, préproduction, registre d’artefacts, canary et retour arrière automatique."
+          },
+          "es": {
+            "title": "Pipeline CI/CD con despliegue canary",
+            "description": "Compilación, pruebas, control de seguridad, staging, registro de artefactos, canary y reversión automática."
+          }
+        },
+        "tags": ["cicd", "devops", "release", "canary", "rollback", "security"],
+        "sourcePath": "templates/flowchart-cicd-release.mmd",
+        "previewPath": "previews/flowchart-cicd-release.svg"
+      },
+      {
+        "id": "sequence-oauth-flow",
+        "diagramType": "sequenceDiagram",
+        "category": "software",
+        "complexity": "starter",
+        "title": "OAuth / OIDC Sign-In Flow",
+        "description": "Authorization code exchange and bearer token API request between User, Web App, Auth Service, and API.",
+        "locales": {
+          "de": {
+            "title": "OAuth-/OIDC-Anmeldeablauf",
+            "description": "Token-Austausch und geschützte API-Anfrage zwischen Benutzer, Web-App, Auth-Service und API."
+          },
+          "fr": {
+            "title": "Flux d’authentification OAuth / OIDC",
+            "description": "Échange de jeton et appel API protégé entre utilisateur, application web, service d’authentification et API."
+          },
+          "es": {
+            "title": "Flujo de inicio de sesión OAuth / OIDC",
+            "description": "Intercambio de tokens y solicitud API protegida entre usuario, app web, servicio de autenticación y API."
+          }
+        },
+        "tags": ["oauth", "oidc", "authentication", "api", "sequence"],
+        "sourcePath": "templates/sequence-oauth-flow.mmd",
+        "previewPath": "previews/sequence-oauth-flow.svg"
+      },
+      {
+        "id": "sequence-webhook-retry",
+        "diagramType": "sequenceDiagram",
+        "category": "software",
+        "complexity": "advanced",
+        "title": "Async Webhook Delivery & Retry",
+        "description": "Signed webhook dispatch with alt/else retry backoff, optional dead-letter handling, and persistent event store.",
+        "locales": {
+          "de": {
+            "title": "Asynchrone Webhook-Zustellung & Retry",
+            "description": "Signierter Webhook-Versand mit alt/else-Wiederholung, optionaler Dead-Letter-Behandlung und Event-Speicher."
+          },
+          "fr": {
+            "title": "Livraison webhook asynchrone et réessai",
+            "description": "Envoi signé de webhook avec reprise alt/else, file d’attente d’échec optionnelle et magasin d’événements."
+          },
+          "es": {
+            "title": "Entrega asíncrona de webhooks y reintentos",
+            "description": "Envío firmado de webhooks con reintento alt/else, cola de fallos opcional y almacén de eventos."
+          }
+        },
+        "tags": ["webhook", "retry", "async", "alt", "opt", "queue"],
+        "sourcePath": "templates/sequence-webhook-retry.mmd",
+        "previewPath": "previews/sequence-webhook-retry.svg"
+      },
+      {
+        "id": "state-order-lifecycle",
+        "diagramType": "stateDiagram-v2",
+        "category": "processes",
+        "complexity": "starter",
+        "title": "Order Lifecycle State Machine",
+        "description": "Core order state transitions from Draft through Submitted, Approved, Fulfilled, or Rejected.",
+        "locales": {
+          "de": {
+            "title": "Bestell-Lebenszyklus (Zustandsautomat)",
+            "description": "Zentrale Bestellzustände von Entwurf über Eingereicht und Freigegeben bis Erfüllt oder Abgelehnt."
+          },
+          "fr": {
+            "title": "Cycle de vie d’une commande",
+            "description": "Transitions d’états clés de Brouillon à Soumise, Approuvée, Expédiée ou Refusée."
+          },
+          "es": {
+            "title": "Ciclo de vida del pedido",
+            "description": "Transiciones de estado clave desde Borrador hasta Enviado, Aprobado, Completado o Rechazado."
+          }
+        },
+        "tags": ["state", "lifecycle", "order", "transitions", "starter"],
+        "sourcePath": "templates/state-order-lifecycle.mmd",
+        "previewPath": "previews/state-order-lifecycle.svg"
+      },
+      {
+        "id": "state-document-publishing",
+        "diagramType": "stateDiagram-v2",
+        "category": "processes",
+        "complexity": "advanced",
+        "title": "Document Review & Publishing",
+        "description": "Editorial lifecycle with nested composite review state, change-request loop, publication, and archival.",
+        "locales": {
+          "de": {
+            "title": "Dokumentprüfung & Veröffentlichung",
+            "description": "Redaktions-Lebenszyklus mit verschachteltem Prüfstatus, Änderungsschleife, Veröffentlichung und Archivierung."
+          },
+          "fr": {
+            "title": "Revue et publication de document",
+            "description": "Cycle éditorial avec état composite de relecture, boucle de révision, publication et archivage."
+          },
+          "es": {
+            "title": "Revisión y publicación de documentos",
+            "description": "Ciclo editorial con estado compuesto de revisión, bucle de cambios, publicación y archivo."
+          }
+        },
+        "tags": ["document", "editorial", "publishing", "composite", "state"],
+        "sourcePath": "templates/state-document-publishing.mmd",
+        "previewPath": "previews/state-document-publishing.svg"
+      },
+      {
+        "id": "class-service-repository",
+        "diagramType": "classDiagram",
+        "category": "software",
+        "complexity": "starter",
+        "title": "Service & Repository Pattern",
+        "description": "Clean application service depending on a repository interface and domain entity.",
+        "locales": {
+          "de": {
+            "title": "Service- & Repository-Muster",
+            "description": "Sauberer Anwendungsservice mit Repository-Schnittstelle und Domänenentität."
+          },
+          "fr": {
+            "title": "Modèle Service et Dépôt",
+            "description": "Service applicatif s’appuyant sur une interface de dépôt et une entité métier."
+          },
+          "es": {
+            "title": "Patrón Service y Repository",
+            "description": "Servicio de aplicación limpio que depende de una interfaz de repositorio y entidad de dominio."
+          }
+        },
+        "tags": ["class", "uml", "repository", "service", "clean-architecture"],
+        "sourcePath": "templates/class-service-repository.mmd",
+        "previewPath": "previews/class-service-repository.svg"
+      },
+      {
+        "id": "class-ddd-aggregate",
+        "diagramType": "classDiagram",
+        "category": "software",
+        "complexity": "advanced",
+        "title": "Domain-Driven Aggregate Model",
+        "description": "Aggregate root, child entities, value objects, domain event, and repository port.",
+        "locales": {
+          "de": {
+            "title": "DDD-Aggregatmodell",
+            "description": "Aggregate Root, Kind-Entitäten, Value Objects, Domänen-Event und Repository-Port."
+          },
+          "fr": {
+            "title": "Modèle d’agrégat DDD",
+            "description": "Racine d’agrégat, entités filles, objets valeur, événement métier et port de dépôt."
+          },
+          "es": {
+            "title": "Modelo de agregado DDD",
+            "description": "Raíz de agregado, entidades hijas, objetos de valor, evento de dominio y puerto de repositorio."
+          }
+        },
+        "tags": ["ddd", "aggregate", "uml", "domain", "value-object"],
+        "sourcePath": "templates/class-ddd-aggregate.mmd",
+        "previewPath": "previews/class-ddd-aggregate.svg"
+      },
+      {
+        "id": "er-saas-workspace",
+        "diagramType": "erDiagram",
+        "category": "software",
+        "complexity": "starter",
+        "title": "SaaS Workspace Data Model",
+        "description": "Core multi-tenant workspace, member, document, and tag entity relationships.",
+        "locales": {
+          "de": {
+            "title": "SaaS-Workspace-Datenmodell",
+            "description": "Grundlegendes Entitätsmodell für Workspaces, Mitglieder, Dokumente und Tags."
+          },
+          "fr": {
+            "title": "Modèle de données Workspace SaaS",
+            "description": "Entités essentielles pour espace de travail, membres, documents et étiquettes."
+          },
+          "es": {
+            "title": "Modelo de datos Workspace SaaS",
+            "description": "Relaciones principales entre espacio de trabajo, miembros, documentos y etiquetas."
+          }
+        },
+        "tags": ["er", "database", "schema", "saas", "workspace"],
+        "sourcePath": "templates/er-saas-workspace.mmd",
+        "previewPath": "previews/er-saas-workspace.svg"
+      },
+      {
+        "id": "er-ecommerce-schema",
+        "diagramType": "erDiagram",
+        "category": "software",
+        "complexity": "advanced",
+        "title": "E-Commerce Orders & Inventory Schema",
+        "description": "Normalized relational schema covering customers, orders, line items, payments, products, and inventory.",
+        "locales": {
+          "de": {
+            "title": "E-Commerce-Bestell- & Lagerschema",
+            "description": "Normalisiertes Datenbankschema für Kunden, Bestellungen, Positionen, Zahlungen, Produkte und Bestand."
+          },
+          "fr": {
+            "title": "Schéma commandes et stocks e-commerce",
+            "description": "Schéma relationnel normalisé pour clients, commandes, lignes, paiements, produits et inventaire."
+          },
+          "es": {
+            "title": "Esquema de pedidos e inventario e-commerce",
+            "description": "Esquema relacional normalizado para clientes, pedidos, líneas, pagos, productos e inventario."
+          }
+        },
+        "tags": ["er", "ecommerce", "orders", "payments", "inventory", "sql"],
+        "sourcePath": "templates/er-ecommerce-schema.mmd",
+        "previewPath": "previews/er-ecommerce-schema.svg"
+      },
+      {
+        "id": "architecture-cloud-web",
+        "diagramType": "architecture",
+        "category": "software",
+        "complexity": "starter",
+        "title": "Cloud Web Platform",
+        "description": "Two-tier cloud architecture separating application services from PostgreSQL and object storage.",
+        "locales": {
+          "de": {
+            "title": "Cloud-Webplattform",
+            "description": "Zweistufige Cloud-Architektur mit Anwendungsdiensten, PostgreSQL und Objektspeicher."
+          },
+          "fr": {
+            "title": "Plateforme web cloud",
+            "description": "Architecture cloud à deux niveaux séparant les services applicatifs de PostgreSQL et du stockage objet."
+          },
+          "es": {
+            "title": "Plataforma web en la nube",
+            "description": "Arquitectura cloud en dos capas que separa los servicios de aplicación de PostgreSQL y almacenamiento."
+          }
+        },
+        "tags": ["architecture", "cloud", "web", "postgres", "storage"],
+        "sourcePath": "templates/architecture-cloud-web.mmd",
+        "previewPath": "previews/architecture-cloud-web.svg"
+      },
+      {
+        "id": "architecture-ha-microservices",
+        "diagramType": "architecture",
+        "category": "software",
+        "complexity": "advanced",
+        "title": "Multi-Region HA Microservices",
+        "description": "High-availability topology with edge gateway, service cluster, Redis cache, message queue, and primary database.",
+        "locales": {
+          "de": {
+            "title": "Hochverfügbare Multi-Region-Microservices",
+            "description": "HA-Topologie mit Edge-Gateway, Service-Cluster, Redis-Cache, Message-Queue und Primärdatenbank."
+          },
+          "fr": {
+            "title": "Microservices haute disponibilité multi-région",
+            "description": "Topologie HA avec passerelle edge, cluster de services, cache Redis, file de messages et base principale."
+          },
+          "es": {
+            "title": "Microservicios HA multirregión",
+            "description": "Topología de alta disponibilidad con gateway edge, clúster de servicios, caché Redis, cola y base de datos."
+          }
+        },
+        "tags": [
+          "architecture",
+          "microservices",
+          "ha",
+          "redis",
+          "queue",
+          "cloud"
+        ],
+        "sourcePath": "templates/architecture-ha-microservices.mmd",
+        "previewPath": "previews/architecture-ha-microservices.svg"
+      },
+      {
+        "id": "c4-web-containers",
+        "diagramType": "c4",
+        "category": "software",
+        "complexity": "starter",
+        "title": "C4 Web Platform Containers",
+        "description": "Container-level C4 model showing Web App, API Server, and PostgreSQL inside a system boundary.",
+        "locales": {
+          "de": {
+            "title": "C4-Container der Webplattform",
+            "description": "C4-Containerdiagramm mit Web-App, API-Server und PostgreSQL innerhalb einer Systemgrenze."
+          },
+          "fr": {
+            "title": "Conteneurs plateforme web C4",
+            "description": "Modèle C4 au niveau conteneur montrant l’application web, l’API et PostgreSQL dans une frontière système."
+          },
+          "es": {
+            "title": "Contenedores C4 de plataforma web",
+            "description": "Modelo C4 de contenedores con app web, servidor API y PostgreSQL dentro del límite del sistema."
+          }
+        },
+        "tags": ["c4", "containers", "architecture", "system", "web"],
+        "sourcePath": "templates/c4-web-containers.mmd",
+        "previewPath": "previews/c4-web-containers.svg"
+      },
+      {
+        "id": "c4-enterprise-context",
+        "diagramType": "c4",
+        "category": "software",
+        "complexity": "advanced",
+        "title": "C4 Enterprise System Context",
+        "description": "Enterprise boundary integrating internal users, workspace core, external identity provider, mail gateway, and ERP.",
+        "locales": {
+          "de": {
+            "title": "C4-Systemkontext im Unternehmen",
+            "description": "Unternehmensgrenze mit Nutzern, Workspace-Kern, externem Identity Provider, Mail-Gateway und ERP."
+          },
+          "fr": {
+            "title": "Contexte système entreprise C4",
+            "description": "Frontière d’entreprise intégrant utilisateurs, cœur collaboratif, fournisseur d’identité, messagerie et ERP."
+          },
+          "es": {
+            "title": "Contexto de sistema empresarial C4",
+            "description": "Límite empresarial integrando usuarios, núcleo colaborativo, proveedor de identidad, correo y ERP."
+          }
+        },
+        "tags": ["c4", "context", "enterprise", "integrations", "sso"],
+        "sourcePath": "templates/c4-enterprise-context.mmd",
+        "previewPath": "previews/c4-enterprise-context.svg"
+      },
+      {
+        "id": "block-layered-architecture",
+        "diagramType": "block",
+        "category": "software",
+        "complexity": "starter",
+        "title": "Layered Architecture Blocks",
+        "description": "Clean vertical stack of presentation, API gateway, domain services, and storage layers.",
+        "locales": {
+          "de": {
+            "title": "Schichtenarchitektur (Blöcke)",
+            "description": "Klare Schichtung aus Oberfläche, API-Gateway, Domänendiensten und Speicherebene."
+          },
+          "fr": {
+            "title": "Architecture en couches (blocs)",
+            "description": "Empilement clair des couches interface, passerelle API, services métier et stockage."
+          },
+          "es": {
+            "title": "Arquitectura en capas (bloques)",
+            "description": "Pila clara de capas de interfaz, puerta de enlace API, servicios de dominio y almacenamiento."
+          }
+        },
+        "tags": ["block", "layers", "architecture", "stack"],
+        "sourcePath": "templates/block-layered-architecture.mmd",
+        "previewPath": "previews/block-layered-architecture.svg"
+      },
+      {
+        "id": "block-data-pipeline",
+        "diagramType": "block",
+        "category": "planning",
+        "complexity": "advanced",
+        "title": "Data Processing Pipeline",
+        "description": "Ingest, validation, storage, and nested worker stages arranged on a structured block grid.",
+        "locales": {
+          "de": {
+            "title": "Datenverarbeitungs-Pipeline",
+            "description": "Aufnahme, Validierung, Speicher und verschachtelte Worker-Stufen auf einem klaren Blockraster."
+          },
+          "fr": {
+            "title": "Pipeline de traitement de données",
+            "description": "Ingestion, validation, stockage et étapes de traitement imbriquées sur une grille de blocs."
+          },
+          "es": {
+            "title": "Pipeline de procesamiento de datos",
+            "description": "Ingesta, validación, almacenamiento y etapas de procesamiento anidadas en cuadrícula de bloques."
+          }
+        },
+        "tags": ["block", "pipeline", "etl", "workers", "data"],
+        "sourcePath": "templates/block-data-pipeline.mmd",
+        "previewPath": "previews/block-data-pipeline.svg"
+      },
+      {
+        "id": "requirement-auth-compliance",
+        "diagramType": "requirementDiagram",
+        "category": "software",
+        "complexity": "advanced",
+        "title": "Auth & Compliance Traceability",
+        "description": "Requirements traceability linking authentication, latency, and audit controls to services and E2E tests.",
+        "locales": {
+          "de": {
+            "title": "Auth- & Compliance-Nachverfolgbarkeit",
+            "description": "Anforderungs-Traceability von Authentifizierung, Latenz und Audit zu Services und E2E-Tests."
+          },
+          "fr": {
+            "title": "Traçabilité authentification et conformité",
+            "description": "Traçabilité reliant exigences d’authentification, latence et audit aux services et tests E2E."
+          },
+          "es": {
+            "title": "Trazabilidad de autenticación y cumplimiento",
+            "description": "Trazabilidad que conecta requisitos de autenticación, latencia y auditoría con servicios y pruebas E2E."
+          }
+        },
+        "tags": [
+          "requirements",
+          "compliance",
+          "traceability",
+          "security",
+          "verification"
+        ],
+        "sourcePath": "templates/requirement-auth-compliance.mmd",
+        "previewPath": "previews/requirement-auth-compliance.svg"
+      },
+      {
+        "id": "mindmap-product-launch",
+        "diagramType": "mindmap",
+        "category": "planning",
+        "complexity": "starter",
+        "title": "Product Launch Plan",
+        "description": "Structured launch mindmap across engineering readiness, documentation, and customer rollout.",
+        "locales": {
+          "de": {
+            "title": "Produkt-Launch-Plan",
+            "description": "Strukturierte Launch-Mindmap für Entwicklung, Dokumentation und Rollout."
+          },
+          "fr": {
+            "title": "Plan de lancement produit",
+            "description": "Carte mentale structurée couvrant l’ingénierie, la documentation et le déploiement."
+          },
+          "es": {
+            "title": "Plan de lanzamiento de producto",
+            "description": "Mapa mental estructurado sobre ingeniería, documentación y despliegue."
+          }
+        },
+        "tags": ["mindmap", "launch", "planning", "product"],
+        "sourcePath": "templates/mindmap-product-launch.mmd",
+        "previewPath": "previews/mindmap-product-launch.svg"
+      },
+      {
+        "id": "mindmap-architecture-adr",
+        "diagramType": "mindmap",
+        "category": "planning",
+        "complexity": "advanced",
+        "title": "Architecture Decision Exploration",
+        "description": "Decision map organizing drivers, candidate options, trade-offs, operational risks, and rollout gates.",
+        "locales": {
+          "de": {
+            "title": "Architekturentscheidung (ADR-Mindmap)",
+            "description": "Entscheidungs-Mindmap für Treiber, Optionen, Zielkonflikte, Betriebsrisiken und Rollout-Kriterien."
+          },
+          "fr": {
+            "title": "Exploration de décision d’architecture",
+            "description": "Carte mentale structurant enjeux, options, compromis, risques opérationnels et jalons de déploiement."
+          },
+          "es": {
+            "title": "Exploración de decisión arquitectónica",
+            "description": "Mapa de decisión que organiza factores, opciones, compromisos, riesgos y criterios de despliegue."
+          }
+        },
+        "tags": ["mindmap", "adr", "architecture", "decision", "tradeoffs"],
+        "sourcePath": "templates/mindmap-architecture-adr.mmd",
+        "previewPath": "previews/mindmap-architecture-adr.svg"
+      },
+      {
+        "id": "gitgraph-feature-release",
+        "diagramType": "gitGraph",
+        "category": "software",
+        "complexity": "starter",
+        "title": "Feature Branch & Release Flow",
+        "description": "Standard feature branching from develop with merge back and tagged release on main.",
+        "locales": {
+          "de": {
+            "title": "Feature-Branch- & Release-Flow",
+            "description": "Standard-Branching über develop und Feature-Branch mit Merge und getaggtem Release auf main."
+          },
+          "fr": {
+            "title": "Flux branches de fonctionnalité et release",
+            "description": "Workflow classique avec develop, branche de fonctionnalité, fusion et tag de version sur main."
+          },
+          "es": {
+            "title": "Flujo de ramas de función y release",
+            "description": "Ramificación estándar desde develop con fusión y etiqueta de versión en main."
+          }
+        },
+        "tags": ["git", "branching", "release", "workflow"],
+        "sourcePath": "templates/gitgraph-feature-release.mmd",
+        "previewPath": "previews/gitgraph-feature-release.svg"
+      },
+      {
+        "id": "gitgraph-hotfix-mainline",
+        "diagramType": "gitGraph",
+        "category": "software",
+        "complexity": "advanced",
+        "title": "Hotfix & Mainline Integration",
+        "description": "Urgent production hotfix branched from main, tagged as patch release, and merged back into develop.",
+        "locales": {
+          "de": {
+            "title": "Hotfix- & Mainline-Integration",
+            "description": "Dringender Produktions-Hotfix ab main mit Patch-Tag und Rückführung in develop."
+          },
+          "fr": {
+            "title": "Correctif urgent et intégration mainline",
+            "description": "Branche hotfix urgente depuis main, tag de correctif et réintégration dans develop."
+          },
+          "es": {
+            "title": "Hotfix e integración en rama principal",
+            "description": "Rama hotfix urgente desde main con etiqueta de parche y fusión de vuelta a develop."
+          }
+        },
+        "tags": ["git", "hotfix", "mainline", "release", "patch"],
+        "sourcePath": "templates/gitgraph-hotfix-mainline.mmd",
+        "previewPath": "previews/gitgraph-hotfix-mainline.svg"
+      },
+      {
+        "id": "gantt-product-release",
+        "diagramType": "gantt",
+        "category": "planning",
+        "complexity": "starter",
+        "title": "Product Release Schedule",
+        "description": "Phased delivery schedule from discovery and implementation through QA and launch milestone.",
+        "locales": {
+          "de": {
+            "title": "Produkt-Release-Zeitplan",
+            "description": "Phasenweiser Zeitplan von Konzeption und Umsetzung über QS bis zum Launch-Meilenstein."
+          },
+          "fr": {
+            "title": "Calendrier de sortie produit",
+            "description": "Planification par phases de la découverte et l’implémentation jusqu’à la QA et au jalon de lancement."
+          },
+          "es": {
+            "title": "Cronograma de lanzamiento de producto",
+            "description": "Calendario por fases desde descubrimiento e implementación hasta QA e hito de lanzamiento."
+          }
+        },
+        "tags": ["gantt", "schedule", "release", "milestones", "planning"],
+        "sourcePath": "templates/gantt-product-release.mmd",
+        "previewPath": "previews/gantt-product-release.svg"
+      },
+      {
+        "id": "gantt-platform-migration",
+        "diagramType": "gantt",
+        "category": "planning",
+        "complexity": "advanced",
+        "title": "Platform Migration Roadmap",
+        "description": "Multi-stage infrastructure migration with audit, parallel dual-run, cutover gate, and go-live milestones.",
+        "locales": {
+          "de": {
+            "title": "Plattform-Migrations-Roadmap",
+            "description": "Mehrstufige Infrastruktur-Migration mit Audit, Parallelbetrieb, Cutover-Gate und Go-Live-Meilensteinen."
+          },
+          "fr": {
+            "title": "Feuille de route de migration plateforme",
+            "description": "Migration d’infrastructure multi-étapes avec audit, double exécution, bascule et jalons de mise en service."
+          },
+          "es": {
+            "title": "Hoja de ruta de migración de plataforma",
+            "description": "Migración por etapas con auditoría, ejecución paralela, ventana de corte e hitos de puesta en marcha."
+          }
+        },
+        "tags": ["gantt", "migration", "roadmap", "cutover", "milestones"],
+        "sourcePath": "templates/gantt-platform-migration.mmd",
+        "previewPath": "previews/gantt-platform-migration.svg"
+      },
+      {
+        "id": "timeline-annual-roadmap",
+        "diagramType": "timeline",
+        "category": "planning",
+        "complexity": "starter",
+        "title": "Annual Product Roadmap",
+        "description": "Quarterly strategic roadmap organized across foundation and expansion phases.",
+        "locales": {
+          "de": {
+            "title": "Jahres-Produkt-Roadmap",
+            "description": "Quartalsweise strategische Roadmap für Grundlagen- und Ausbauphasen."
+          },
+          "fr": {
+            "title": "Feuille de route produit annuelle",
+            "description": "Feuille de route trimestrielle structurée entre fondations et expansion."
+          },
+          "es": {
+            "title": "Hoja de ruta anual de producto",
+            "description": "Hoja de ruta trimestral organizada en fases de base y expansión."
+          }
+        },
+        "tags": ["timeline", "roadmap", "quarters", "planning"],
+        "sourcePath": "templates/timeline-annual-roadmap.mmd",
+        "previewPath": "previews/timeline-annual-roadmap.svg"
+      },
+      {
+        "id": "kanban-sprint-board",
+        "diagramType": "kanban",
+        "category": "planning",
+        "complexity": "starter",
+        "title": "Sprint Delivery Board",
+        "description": "Four-column agile board tracking Backlog, In Progress, Review, and Done tasks with assignees and priority.",
+        "locales": {
+          "de": {
+            "title": "Sprint-Delivery-Board",
+            "description": "Vierspaltiges Kanban-Board für Backlog, In Arbeit, Review und Erledigt mit Zuständigen und Priorität."
+          },
+          "fr": {
+            "title": "Tableau Kanban de sprint",
+            "description": "Tableau agile à quatre colonnes suivant Backlog, En cours, Revue et Terminé avec responsables et priorités."
+          },
+          "es": {
+            "title": "Tablero Kanban de sprint",
+            "description": "Tablero ágil de cuatro columnas para Backlog, En curso, Revisión y Hecho con responsables y prioridad."
+          }
+        },
+        "tags": ["kanban", "sprint", "agile", "board", "tasks"],
+        "sourcePath": "templates/kanban-sprint-board.mmd",
+        "previewPath": "previews/kanban-sprint-board.svg"
+      },
+      {
+        "id": "journey-customer-onboarding",
+        "diagramType": "journey",
+        "category": "processes",
+        "complexity": "starter",
+        "title": "New Customer Onboarding Journey",
+        "description": "End-to-end onboarding satisfaction map across Sign-up, First Workspace, and Team Collaboration.",
+        "locales": {
+          "de": {
+            "title": "Kunden-Onboarding-Journey",
+            "description": "Zufriedenheitsverlauf über Registrierung, ersten Workspace und Zusammenarbeit im Team."
+          },
+          "fr": {
+            "title": "Parcours d’intégration client",
+            "description": "Cartographie de l’expérience client de l’inscription au premier espace et à la collaboration."
+          },
+          "es": {
+            "title": "Recorrido de incorporación de clientes",
+            "description": "Mapa de experiencia del cliente desde el registro hasta el primer espacio y colaboración."
+          }
+        },
+        "tags": ["journey", "ux", "onboarding", "customer"],
+        "sourcePath": "templates/journey-customer-onboarding.mmd",
+        "previewPath": "previews/journey-customer-onboarding.svg"
+      },
+      {
+        "id": "packet-tcp-header",
+        "diagramType": "packet",
+        "category": "software",
+        "complexity": "starter",
+        "title": "TCP Protocol Header Layout",
+        "description": "32-bit aligned TCP header bitfield map with ports, sequence numbers, flags, window, and checksum.",
+        "locales": {
+          "de": {
+            "title": "TCP-Protokoll-Header-Layout",
+            "description": "32-Bit-ausgerichtete TCP-Header-Struktur mit Ports, Sequenznummern, Flags, Fenster und Prüfsumme."
+          },
+          "fr": {
+            "title": "Structure d’en-tête TCP",
+            "description": "Disposition binaire 32 bits de l’en-tête TCP avec ports, séquences, drapeaux, fenêtre et somme de contrôle."
+          },
+          "es": {
+            "title": "Diseño de cabecera TCP",
+            "description": "Mapa de bits de 32 bits de la cabecera TCP con puertos, secuencia, banderas, ventana y checksum."
+          }
+        },
+        "tags": ["packet", "tcp", "network", "protocol", "binary"],
+        "sourcePath": "templates/packet-tcp-header.mmd",
+        "previewPath": "previews/packet-tcp-header.svg"
+      },
+      {
+        "id": "pie-cloud-costs",
+        "diagramType": "pie",
+        "category": "data",
+        "complexity": "starter",
+        "title": "Cloud Cost Breakdown",
+        "description": "Proportional share of monthly infrastructure spend across compute, databases, storage, and networking.",
+        "locales": {
+          "de": {
+            "title": "Cloud-Kostenverteilung",
+            "description": "Anteilige monatliche Infrastrukturkosten nach Compute, Datenbanken, Speicher und Netzwerk."
+          },
+          "fr": {
+            "title": "Répartition des coûts cloud",
+            "description": "Part proportionnelle des dépenses d’infrastructure entre calcul, bases de données, stockage et réseau."
+          },
+          "es": {
+            "title": "Desglose de costes en la nube",
+            "description": "Distribución del gasto mensual entre cómputo, bases de datos, almacenamiento y red."
+          }
+        },
+        "tags": ["pie", "cloud", "finops", "costs", "chart"],
+        "sourcePath": "templates/pie-cloud-costs.mmd",
+        "previewPath": "previews/pie-cloud-costs.svg"
+      },
+      {
+        "id": "quadrant-impact-effort",
+        "diagramType": "quadrantChart",
+        "category": "data",
+        "complexity": "starter",
+        "title": "Feature Impact vs. Effort Matrix",
+        "description": "Four-quadrant prioritization chart plotting quick wins, strategic bets, fill-ins, and deferred ideas.",
+        "locales": {
+          "de": {
+            "title": "Impact-vs.-Aufwand-Matrix",
+            "description": "Vier-Quadranten-Priorisierung für Quick Wins, strategische Projekte und spätere Ideen."
+          },
+          "fr": {
+            "title": "Matrice impact / effort",
+            "description": "Matrice à quatre quadrants classant gains rapides, paris stratégiques et tâches secondaires."
+          },
+          "es": {
+            "title": "Matriz de impacto vs. esfuerzo",
+            "description": "Gráfico de cuatro cuadrantes para victorias rápidas, apuestas estratégicas y tareas menores."
+          }
+        },
+        "tags": ["quadrant", "prioritization", "roadmap", "matrix"],
+        "sourcePath": "templates/quadrant-impact-effort.mmd",
+        "previewPath": "previews/quadrant-impact-effort.svg"
+      },
+      {
+        "id": "radar-architecture-quality",
+        "diagramType": "radar",
+        "category": "data",
+        "complexity": "starter",
+        "title": "Architecture Quality Dimensions",
+        "description": "Spider comparison of current vs. target scores across Security, Reliability, Speed, Usability, and Docs.",
+        "locales": {
+          "de": {
+            "title": "Architektur-Qualitätsdimensionen",
+            "description": "Netzdiagramm zum Vergleich von Ist- und Zielwerten für Sicherheit, Zuverlässigkeit, Tempo und Doku."
+          },
+          "fr": {
+            "title": "Dimensions qualité d’architecture",
+            "description": "Comparaison radar entre niveau actuel et cible pour sécurité, fiabilité, performance et ergonomie."
+          },
+          "es": {
+            "title": "Dimensiones de calidad arquitectónica",
+            "description": "Comparativa radar entre estado actual y objetivo en seguridad, fiabilidad, rendimiento y usabilidad."
+          }
+        },
+        "tags": ["radar", "quality", "architecture", "benchmark", "metrics"],
+        "sourcePath": "templates/radar-architecture-quality.mmd",
+        "previewPath": "previews/radar-architecture-quality.svg"
+      },
+      {
+        "id": "sankey-lead-conversion",
+        "diagramType": "sankey",
+        "category": "data",
+        "complexity": "starter",
+        "title": "Lead-to-Revenue Conversion Funnel",
+        "description": "Weighted flow from acquisition channels through landing and trial sign-up to active paying teams.",
+        "locales": {
+          "de": {
+            "title": "Lead-zu-Umsatz-Konversionsfluss",
+            "description": "Gewichteter Fluss von Akquisekanälen über Landingpage und Testphase zu zahlenden Teams."
+          },
+          "fr": {
+            "title": "Entonnoir de conversion leads vers revenus",
+            "description": "Flux pondéré des canaux d’acquisition jusqu’à l’essai et aux équipes abonnées."
+          },
+          "es": {
+            "title": "Embudo de conversión de leads a ingresos",
+            "description": "Flujo ponderado desde canales de captación y prueba hasta equipos de pago."
+          }
+        },
+        "tags": ["sankey", "funnel", "conversion", "growth", "analytics"],
+        "sourcePath": "templates/sankey-lead-conversion.mmd",
+        "previewPath": "previews/sankey-lead-conversion.svg"
+      },
+      {
+        "id": "xychart-monthly-revenue",
+        "diagramType": "xychart",
+        "category": "data",
+        "complexity": "starter",
+        "title": "Monthly Revenue & Growth Trend",
+        "description": "Combined bar and line chart tracking monthly actual revenue against target growth.",
+        "locales": {
+          "de": {
+            "title": "Monatsumsatz & Wachstumstrend",
+            "description": "Kombiniertes Balken- und Liniendiagramm für monatlichen Ist-Umsatz im Vergleich zum Zielwert."
+          },
+          "fr": {
+            "title": "Revenus mensuels et tendance de croissance",
+            "description": "Graphique combiné barres et courbe comparant les revenus mensuels réalisés à l’objectif."
+          },
+          "es": {
+            "title": "Ingresos mensuales y tendencia de crecimiento",
+            "description": "Gráfico combinado de barras y línea comparando ingresos mensuales reales con el objetivo."
+          }
+        },
+        "tags": ["xychart", "revenue", "bar", "line", "kpi"],
+        "sourcePath": "templates/xychart-monthly-revenue.mmd",
+        "previewPath": "previews/xychart-monthly-revenue.svg"
+      },
+      {
+        "id": "treemap-budget-allocation",
+        "diagramType": "treemap",
+        "category": "data",
+        "complexity": "starter",
+        "title": "Budget Allocation Breakdown",
+        "description": "Hierarchical budget distribution across Engineering, Product, Operations, and Security teams.",
+        "locales": {
+          "de": {
+            "title": "Budgetverteilung nach Bereichen",
+            "description": "Hierarchische Budgetaufteilung für Engineering, Produkt, Betrieb und Sicherheit."
+          },
+          "fr": {
+            "title": "Répartition budgétaire hiérarchique",
+            "description": "Ventilation hiérarchique du budget entre ingénierie, produit, opérations et sécurité."
+          },
+          "es": {
+            "title": "Distribución jerárquica del presupuesto",
+            "description": "Reparto jerárquico del presupuesto entre ingeniería, producto, operaciones y seguridad."
+          }
+        },
+        "tags": ["treemap", "budget", "allocation", "hierarchy", "finance"],
+        "sourcePath": "templates/treemap-budget-allocation.mmd",
+        "previewPath": "previews/treemap-budget-allocation.svg"
+      }
+    ]
+  }
+}

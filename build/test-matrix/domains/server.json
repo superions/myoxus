@@ -730,19 +730,21 @@
       "id": "templates.native-assets",
       "tier": "contract",
       "owner_domain": "server",
-      "command": "node build/scripts/templates/generate-document-bundles.mjs --check",
+      "command": "node build/scripts/templates/generate-document-bundles.mjs --check && node build/scripts/templates/pack-diagram-bundles.mjs --check",
       "cwd": ".",
       "current_workflows": [],
       "planned_workflows": [],
       "replaces_scripts": [],
       "blocking_mode": "blocking",
       "default_gate": true,
-      "default_inclusion_reason": "Current native bundle exports, immutable delivered copies and the generated index must match the authored base selection.",
-      "estimated_cost_center": "read-only native bundle and generated index comparison",
+      "default_inclusion_reason": "Current native bundle exports, immutable delivered copies, diagram template archives and the generated index must match the authored base selection.",
+      "estimated_cost_center": "read-only native bundle, diagram archive and generated index comparison",
       "cheaper_layer_candidate": "existing generator check mode; no historical content snapshots",
       "removal_or_quarantine_candidate": "retain generated delivery drift check",
       "changed_path_selectors": [
         "server/templates/documents/**",
+        "server/templates/diagrams/**",
+        "server/templates/features/base/manifest.yaml",
         "build/scripts/templates/**",
         "client/libs/core/public/document-bundles/**",
         "client/libs/core/src/modules/template-doc/generated/document-bundles.json"
@@ -975,12 +977,14 @@
       "id": "native-document-assets",
       "paths": [
         "server/templates/documents/**",
+        "server/templates/diagrams/**",
+        "server/templates/features/base/manifest.yaml",
         "build/scripts/templates/**",
         "client/libs/core/public/document-bundles/**",
         "client/libs/core/src/modules/template-doc/generated/document-bundles.json"
       ],
       "select_suites": ["templates.native-assets"],
-      "reason": "Verify current native exports, immutable delivered copies and generated index through the existing generator check mode."
+      "reason": "Verify current native exports, diagram template archives, immutable delivered copies and generated index through the generator check modes."
     },
     {
       "id": "database-template-source-fixtures",

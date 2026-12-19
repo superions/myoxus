@@ -381,7 +381,7 @@ afterEach(() => {
 });
 
 function renderWithFacade(ui: ReactElement) {
-  return render(<MyoxusUIProvider>{ui}</MyoxusUIProvider>);
+  return render(<MyoxusUIProvider env="test">{ui}</MyoxusUIProvider>);
 }
 
 async function renderPanel(initialTab?: string) {

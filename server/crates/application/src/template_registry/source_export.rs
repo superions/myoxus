@@ -90,14 +90,18 @@ pub fn compose_source_export(
       .collect(),
     locale: Some(locale.clone()),
     kind: Some("page".into()),
+    schema_version: None,
     min_server_version: None,
     checksum: None,
+    preview_path: None,
     localized_contents: BTreeMap::new(),
     title_policy: metadata.title_policy,
     purpose: Some(TemplatePurpose::Template),
     localized_titles: BTreeMap::new(),
     localized_descriptions: BTreeMap::new(),
+    locales: BTreeMap::new(),
     presentation: None,
+    diagram: None,
   };
   let findings = bundle::validate_manifest(&manifest);
   if findings

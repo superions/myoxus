@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { MermaidDiagramType } from "../../engine/diagram-types.js";
 import type { MermaidSourceEditIntent } from "../../mermaid-editor-events.js";
 import type {
   MermaidPageViewportState,
@@ -84,6 +85,7 @@ export type MermaidBlockShellReactHostProps = {
   readonly bodyNotice?: MermaidShellNoticeReactHostProps;
   readonly canRedo: boolean;
   readonly canUndo: boolean;
+  readonly diagramType: MermaidDiagramType;
   readonly emptyVisual?: {
     readonly onBlankDiagram: () => void;
     readonly onFileImport: (event: Event) => void;

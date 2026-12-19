@@ -1507,6 +1507,204 @@ impl WorkspaceType {
     Ok(templates)
   }
 
+  /// Workspace-authorized managed diagram template bundles (Mermaid & BPMN) with authenticated
+  /// REST URLs for on-demand source and optional SVG preview delivery.
+  #[graphql(complexity = "10 * child_complexity")]
+  #[instrument(skip_all)]
+  async fn diagram_templates(
+    &self,
+    ctx: &Context<'_>,
+    locale: Option<String>,
+    format: Option<crate::graphql::template_registry::DiagramTemplateFormatGql>,
+    diagram_type: Option<String>,
+  ) -> Result<Vec<crate::graphql::template_registry::WorkspaceDiagramTemplateBundleType>> {
+    use myoxus_application::template_registry::bundle::{
+      DiagramTemplateFormat, DiagramTemplateLocaleOverride, Manifest, normalize_diagram_type,
+    };
+    use myoxus_domain::template_registry::{RevisionState, SelectionMode, TemplateStatus};
+
+    let (state, snapshot) = require_session(ctx).await?;
+    state
+      .permission_service()
+      .assert_template_catalog_read(snapshot.user.id, self.id)
+      .await
+      .map_err(map_gql_error)?;
+    let Some(registry) = crate::graphql::template_registry::optional_template_registry(&state).await else {
+      return Ok(Vec::new());
+    };
+    let policies = registry
+      .store()
+      .list_policies_for_workspace(self.id)
+      .await
+      .map_err(map_gql_error)?;
+    let requested_locale = locale
+      .as_deref()
+      .map(|s| s.trim().replace('_', "-").to_ascii_lowercase())
+      .unwrap_or_else(|| "en".to_string());
+    let base_locale = requested_locale.split('-').next().unwrap_or("en").to_string();
+    let requested_format: Option<DiagramTemplateFormat> = format.map(Into::into);
+    let requested_diagram_type = diagram_type
+      .as_deref()
+      .map(str::trim)
+      .filter(|s| !s.is_empty())
+      .map(|raw| normalize_diagram_type(raw).to_string());
+
+    let pick_string_locale = |map: &std::collections::BTreeMap<String, String>| -> Option<String> {
+      for candidate in [&requested_locale, &base_locale] {
+        if let Some((_, val)) = map
+          .iter()
+          .find(|(k, _)| k.replace('_', "-").eq_ignore_ascii_case(candidate))
+        {
+          return Some(val.clone());
+        }
+      }
+      None
+    };
+    let pick_entry_locale = |map: &std::collections::BTreeMap<String, DiagramTemplateLocaleOverride>| -> Option<DiagramTemplateLocaleOverride> {
+      for candidate in [&requested_locale, &base_locale] {
+        if let Some((_, val)) = map
+          .iter()
+          .find(|(k, _)| k.replace('_', "-").eq_ignore_ascii_case(candidate))
+        {
+          return Some(val.clone());
+        }
+      }
+      None
+    };
+
+    let mut bundles = Vec::new();
+    for policy in policies.into_iter().filter(|p| p.is_enabled) {
+      let Some(entry) = registry
+        .store()
+        .get_catalog_entry(policy.template_id)
+        .await
+        .map_err(map_gql_error)?
+      else {
+        continue;
+      };
+      if entry.status != TemplateStatus::Active {
+        continue;
+      }
+      let revision = match policy.selection_mode {
+        SelectionMode::Published => registry
+          .store()
+          .get_latest_published_revision(entry.id)
+          .await
+          .map_err(map_gql_error)?,
+        SelectionMode::PinnedRevision => match policy.selected_revision_id {
+          Some(rev_id) => registry.store().get_revision(rev_id).await.map_err(map_gql_error)?,
+          None => None,
+        },
+      };
+      let Some(revision) = revision else {
+        continue;
+      };
+      if !matches!(revision.state, RevisionState::Published | RevisionState::Deprecated) {
+        continue;
+      }
+      let Some(manifest_json) = revision.manifest.as_ref() else {
+        continue;
+      };
+      let Ok(manifest) = serde_json::from_value::<Manifest>(manifest_json.clone()) else {
+        continue;
+      };
+      if manifest.kind.as_deref() != Some("diagram") {
+        continue;
+      }
+      let Some(diagram) = manifest.diagram else {
+        continue;
+      };
+      if requested_format.is_some_and(|expected| expected != diagram.format) {
+        continue;
+      }
+
+      let ws_query = format!("?workspaceId={}", self.id);
+      let mut entries = Vec::new();
+      for item in diagram.templates {
+        let canonical_item_type = normalize_diagram_type(&item.diagram_type);
+        if requested_diagram_type
+          .as_deref()
+          .is_some_and(|expected| expected != canonical_item_type)
+        {
+          continue;
+        }
+        let localized = pick_entry_locale(&item.locales);
+        let item_title = localized
+          .as_ref()
+          .map(|l| l.title.clone())
+          .filter(|s| !s.trim().is_empty())
+          .unwrap_or(item.title);
+        let item_description = localized
+          .and_then(|l| l.description)
+          .filter(|s| !s.trim().is_empty())
+          .unwrap_or(item.description);
+        let source_url = format!(
+          "/api/templates/revisions/{}/diagrams/{}{ws_query}",
+          revision.id, item.id
+        );
+        let preview_url = item.preview_path.as_ref().map(|_| {
+          format!(
+            "/api/templates/revisions/{}/diagrams/{}/preview{ws_query}",
+            revision.id, item.id
+          )
+        });
+        entries.push(crate::graphql::template_registry::WorkspaceDiagramTemplateEntryType {
+          id: item.id,
+          diagram_type: canonical_item_type.to_string(),
+          category: item.category.as_str().to_string(),
+          complexity: item.complexity.into(),
+          title: item_title,
+          description: item_description,
+          tags: item.tags,
+          source_url,
+          preview_url,
+        });
+      }
+
+      if entries.is_empty() {
+        continue;
+      }
+
+      let bundle_locale = pick_entry_locale(&manifest.locales);
+      let bundle_title = pick_string_locale(&manifest.localized_titles)
+        .or_else(|| {
+          bundle_locale
+            .as_ref()
+            .map(|l| l.title.clone())
+            .filter(|s| !s.trim().is_empty())
+        })
+        .unwrap_or(manifest.title);
+      let bundle_description = pick_string_locale(&manifest.localized_descriptions)
+        .or_else(|| {
+          bundle_locale
+            .as_ref()
+            .and_then(|l| l.description.clone())
+            .filter(|s| !s.trim().is_empty())
+        })
+        .or(manifest.description);
+      let cover_url = revision
+        .preview_blob_id
+        .as_ref()
+        .map(|_| format!("/api/templates/revisions/{}/preview{ws_query}", revision.id));
+
+      bundles.push(crate::graphql::template_registry::WorkspaceDiagramTemplateBundleType {
+        template_id: ID::from(entry.id),
+        slug: entry.slug,
+        revision_id: ID::from(revision.id),
+        version: revision.version,
+        title: bundle_title,
+        description: bundle_description,
+        format: diagram.format.into(),
+        cover_url,
+        templates: entries,
+        updated_at: entry.updated_at,
+      });
+    }
+
+    bundles.sort_by(|a, b| a.title.cmp(&b.title).then_with(|| a.slug.cmp(&b.slug)));
+    Ok(bundles)
+  }
+
   /// Workspace embedding resolver — exposes files, ignoredDocs, allIgnoredDocs.
   ///
   /// P25-A-36/39/40: `workspace { embedding { files(...), ignoredDocs(...), allIgnoredDocs } }`

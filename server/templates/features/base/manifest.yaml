@@ -1,10 +1,11 @@
 formatVersion: 1
 id: myoxus.features.base
-version: 1.0.44
+version: 1.0.45
 capabilities:
   artwork: 1
   assistant: 1
   database: 1
+  diagramTemplate: 1
   documentTemplate: 1
   presentationTemplate: 1
   workflow: 1
@@ -876,6 +877,12 @@ components:
   - id: presentation.myoxus-split-studio-16x9.1.0.1
     kind: presentationTemplate
     path: presentations/myoxus-split-studio-16x9/1.0.1.zip
+  - id: diagram.myoxus-mermaid-templates.1.0.0
+    kind: diagramTemplate
+    path: diagrams/myoxus-mermaid-templates/1.0.0.zip
+  - id: diagram.myoxus-bpmn-templates.1.0.0
+    kind: diagramTemplate
+    path: diagrams/myoxus-bpmn-templates/1.0.0.zip
 links:
   - kind: taskCore
     from:
@@ -3610,5 +3617,17 @@ exports:
     source:
       component: presentation.myoxus-split-studio-16x9.1.0.1
       export: myoxus-split-studio-16x9@1.0.1
+    document:
+      newWorkspaceDefault: true
+  - id: diagram.myoxus-mermaid-templates
+    source:
+      component: diagram.myoxus-mermaid-templates.1.0.0
+      export: myoxus-mermaid-templates@1.0.0
+    document:
+      newWorkspaceDefault: true
+  - id: diagram.myoxus-bpmn-templates
+    source:
+      component: diagram.myoxus-bpmn-templates.1.0.0
+      export: myoxus-bpmn-templates@1.0.0
     document:
       newWorkspaceDefault: true

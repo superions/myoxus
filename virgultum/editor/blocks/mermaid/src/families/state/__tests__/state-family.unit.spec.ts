@@ -42,14 +42,11 @@ describe("Mermaid State family module", () => {
         label: "A",
       });
       await validateMermaidSource(result.source);
-      const { default: native } = await import("mermaid");
-      const data = (
-        (await native.mermaidAPI.getDiagramFromText(result.source))
-          .db as unknown as {
-          getData(): { nodes: Array<{ id: string; parentId?: string }> };
-        }
-      ).getData();
-      expect(data.nodes.find((n) => n.id === "A")?.parentId).toBe("Flow");
+      const { state } = await import("@mermaid-js/diagram-state");
+      const parsed = state.parse(result.source, { config: {} } as never);
+      expect(parsed.model.states.find((n) => n.id === "A")?.parent).toBe(
+        "Flow",
+      );
     }
   });
   test("reparents the selected State with explicit relation scope impact while keeping its implicit neighbour", async () => {
@@ -75,17 +72,14 @@ describe("Mermaid State family module", () => {
         result.impact.records.some((r) => r.id === model.transitions[0]!.id),
       ).toBe(true);
       await validateMermaidSource(result.source);
-      const { default: native } = await import("mermaid");
-      const data = (
-        (await native.mermaidAPI.getDiagramFromText(result.source))
-          .db as unknown as {
-          getData(): { nodes: Array<{ id: string; parentId?: string }> };
-        }
-      ).getData();
-      expect(data.nodes.find((n) => n.id === "A")?.parentId).toBe(
+      const { state } = await import("@mermaid-js/diagram-state");
+      const parsed = state.parse(result.source, { config: {} } as never);
+      expect(parsed.model.states.find((n) => n.id === "A")?.parent).toBe(
         anchor.parentId,
       );
-      expect(data.nodes.find((n) => n.id === "B")?.parentId).toBe("Flow");
+      expect(parsed.model.states.find((n) => n.id === "B")?.parent).toBe(
+        "Flow",
+      );
     }
   });
 

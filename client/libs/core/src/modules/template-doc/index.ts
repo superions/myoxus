@@ -29,14 +29,33 @@ export type {
   TemplateTitlePolicy,
 } from "./services/source-metadata";
 export {
+  clearDiagramTemplateSourceCache,
+  type DiagramTemplateCategory,
+  type DiagramTemplateComplexity,
+  type DiagramTemplateFormat,
+  type ListDiagramTemplatesOptions,
   type LoadTemplateSuggestionsOptions,
+  normalizeDiagramTemplateType,
   type PresentationLayoutDescriptor,
   type PresentationLayoutsPayload,
   type TemplateCategoryFilter,
   type TemplateSourceOrigin,
   TemplateSuggestionSurface,
+  type WorkspaceDiagramTemplateBundleDescriptor,
+  type WorkspaceDiagramTemplateEntryDescriptor,
   type WorkspacePresentationTemplateDescriptor,
 } from "./services/template-doc";
+export {
+  type DiagramTemplatesStatus,
+  useDiagramTemplates,
+  type UseDiagramTemplatesOptions,
+  type UseDiagramTemplatesResult,
+} from "./view/use-diagram-templates";
+export {
+  DiagramTemplatePickerPopover,
+  type DiagramTemplatePickerPopoverProps,
+  type DiagramTemplateSelection,
+} from "./view/diagram-template-picker-popover";
 export {
   BuiltinTemplateReconcilerService,
   TemplateDocService,

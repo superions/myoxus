@@ -1,0 +1,35 @@
+query workspaceDiagramTemplates(
+  $workspaceId: String!
+  $locale: String
+  $format: DiagramTemplateFormatGql
+  $diagramType: String
+) {
+  workspace(id: $workspaceId) {
+    diagramTemplates(
+      locale: $locale
+      format: $format
+      diagramType: $diagramType
+    ) {
+      templateId
+      slug
+      revisionId
+      version
+      title
+      description
+      format
+      coverUrl
+      templates {
+        id
+        diagramType
+        category
+        complexity
+        title
+        description
+        tags
+        sourceUrl
+        previewUrl
+      }
+      updatedAt
+    }
+  }
+}

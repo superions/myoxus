@@ -33,7 +33,12 @@ const MANIFEST_ENTRY: &str = "manifest.json";
 pub const PRESENTATION_LAYOUTS_ENTRY: &str = "layouts.template.zip";
 pub const PRESENTATION_MASTER_POTX_ENTRY: &str = "master.potx";
 pub const PRESENTATION_COVER_PREVIEW_ENTRY: &str = "previews/cover.webp";
+pub const DIAGRAM_COVER_PREVIEW_ENTRY: &str = "previews/cover.svg";
 const MAX_PRESENTATION_LAYOUTS: usize = 64;
+pub const MAX_DIAGRAM_TEMPLATES_PER_BUNDLE: usize = 128;
+const MAX_DIAGRAM_SOURCE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_DIAGRAM_PREVIEW_SVG_BYTES: usize = 1024 * 1024;
+const MAX_DIAGRAM_TAGS: usize = 24;
 
 const DEFAULT_MAX_ZIP_ENTRIES: usize = 256;
 const DEFAULT_MAX_ZIP_SINGLE_FILE_SIZE: u64 = 50 * 1024 * 1024;
@@ -85,12 +90,19 @@ pub struct Manifest {
   pub tags: Vec<String>,
   /// Default payload language; older single-language bundles used this as a hint.
   pub locale: Option<String>,
-  /// Template kind (e.g. `"page"`, `"edgeless"`, `"presentation"`).
+  /// Template kind (e.g. `"page"`, `"edgeless"`, `"presentation"`, `"diagram"`).
   pub kind: Option<String>,
+  /// Optional manifest envelope schema version (used by diagram template bundles).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub schema_version: Option<u32>,
   /// Minimum server version required to use this template.
   pub min_server_version: Option<String>,
-  /// SHA-256 checksum of `content.template.zip` (or `layouts.template.zip` for presentation templates).
+  /// SHA-256 checksum of `content.template.zip` (or `layouts.template.zip` for presentation templates,
+  /// or canonical diagram payload preimage for diagram template bundles).
   pub checksum: Option<String>,
+  /// Optional bundle cover preview relative path (e.g. `previews/cover.svg` for diagram bundles).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub preview_path: Option<String>,
   /// Native alternatives are captured with the bundle, never generated at runtime.
   #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
   pub localized_contents: BTreeMap<String, LocalizedContent>,
@@ -104,9 +116,15 @@ pub struct Manifest {
   /// Localized display descriptions for templates that share one structural payload.
   #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
   pub localized_descriptions: BTreeMap<String, String>,
+  /// Optional per-locale title/description overrides for diagram template bundles.
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub locales: BTreeMap<String, DiagramTemplateLocaleOverride>,
   /// Presentation-specific metadata present when `kind == Some("presentation")`.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub presentation: Option<PresentationTemplateManifest>,
+  /// Diagram-specific metadata present when `kind == Some("diagram")`.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub diagram: Option<DiagramTemplateManifest>,
 }
 
 /// Slide canvas dimensions in Edgeless world points.
@@ -165,6 +183,610 @@ impl PresentationTemplateManifest {
       .as_deref()
       .unwrap_or(PRESENTATION_COVER_PREVIEW_ENTRY)
   }
+}
+
+/// Source format carried by a canonical diagram template bundle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiagramTemplateFormat {
+  Mermaid,
+  Bpmn,
+}
+
+impl DiagramTemplateFormat {
+  pub fn as_str(self) -> &'static str {
+    match self {
+      Self::Mermaid => "mermaid",
+      Self::Bpmn => "bpmn",
+    }
+  }
+
+  pub fn file_extension(self) -> &'static str {
+    match self {
+      Self::Mermaid => ".mmd",
+      Self::Bpmn => ".bpmn",
+    }
+  }
+
+  pub fn source_content_type(self) -> &'static str {
+    match self {
+      Self::Mermaid => "text/plain; charset=utf-8",
+      Self::Bpmn => "application/xml; charset=utf-8",
+    }
+  }
+}
+
+/// Complexity tier for a curated diagram template entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiagramTemplateComplexity {
+  Starter,
+  Advanced,
+}
+
+impl DiagramTemplateComplexity {
+  pub fn as_str(self) -> &'static str {
+    match self {
+      Self::Starter => "starter",
+      Self::Advanced => "advanced",
+    }
+  }
+}
+
+/// Functional category for a curated diagram template entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiagramTemplateCategory {
+  Processes,
+  Software,
+  Planning,
+  Data,
+}
+
+impl DiagramTemplateCategory {
+  pub fn as_str(self) -> &'static str {
+    match self {
+      Self::Processes => "processes",
+      Self::Software => "software",
+      Self::Planning => "planning",
+      Self::Data => "data",
+    }
+  }
+}
+
+/// Localized display copy override for a diagram bundle or diagram template entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagramTemplateLocaleOverride {
+  pub title: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub description: Option<String>,
+}
+
+/// One curated diagram template entry declared inside a diagram template bundle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagramTemplateEntry {
+  pub id: String,
+  pub diagram_type: String,
+  pub category: DiagramTemplateCategory,
+  pub complexity: DiagramTemplateComplexity,
+  pub title: String,
+  pub description: String,
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub locales: BTreeMap<String, DiagramTemplateLocaleOverride>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub tags: Vec<String>,
+  pub source_path: String,
+  pub source_sha256: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub preview_path: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub preview_sha256: Option<String>,
+}
+
+/// Strict diagram template metadata embedded inside `manifest.json` when `kind == "diagram"`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagramTemplateManifest {
+  pub format: DiagramTemplateFormat,
+  pub templates: Vec<DiagramTemplateEntry>,
+}
+
+/// Canonical 22 production visual Mermaid diagram families.
+pub const CANONICAL_MERMAID_DIAGRAM_TYPES: &[&str] = &[
+  "flowchart",
+  "sequenceDiagram",
+  "stateDiagram-v2",
+  "classDiagram",
+  "erDiagram",
+  "architecture",
+  "c4",
+  "block",
+  "requirementDiagram",
+  "mindmap",
+  "gitGraph",
+  "gantt",
+  "timeline",
+  "kanban",
+  "journey",
+  "packet",
+  "pie",
+  "quadrantChart",
+  "radar",
+  "sankey",
+  "xychart",
+  "treemap",
+];
+
+/// Normalizes legacy or variant Mermaid/BPMN diagram type aliases into their canonical family key.
+pub fn normalize_diagram_type(raw: &str) -> &str {
+  match raw.trim() {
+    "flowchart-elk" | "flowchart-v2" | "graph" => "flowchart",
+    "stateDiagram" => "stateDiagram-v2",
+    "classDiagram-v2" => "classDiagram",
+    "architecture-beta" => "architecture",
+    "block-beta" => "block",
+    "packet-beta" => "packet",
+    "radar-beta" => "radar",
+    "sankey-beta" => "sankey",
+    "xychart-beta" => "xychart",
+    "treemap-beta" => "treemap",
+    "C4Context" | "C4Container" | "C4Component" | "C4Dynamic" | "C4Deployment" => "c4",
+    other => other,
+  }
+}
+
+/// Returns `true` when `diagram_type` is one of the 22 canonical Mermaid visual family keys.
+pub fn is_valid_mermaid_diagram_type(diagram_type: &str) -> bool {
+  CANONICAL_MERMAID_DIAGRAM_TYPES.contains(&diagram_type)
+}
+
+fn is_lower_sha256_hex(value: &str) -> bool {
+  value.len() == 64 && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Validates that a diagram source path stays strictly under `templates/<slug>.<ext>` with no traversal.
+pub fn is_safe_diagram_source_path(path: &str, format: DiagramTemplateFormat) -> bool {
+  let ext = format.file_extension();
+  if path.is_empty()
+    || path.len() > 256
+    || path.contains('\\')
+    || path.contains(':')
+    || !path.starts_with("templates/")
+    || !path.ends_with(ext)
+  {
+    return false;
+  }
+  let mut segments = path.split('/');
+  let Some("templates") = segments.next() else {
+    return false;
+  };
+  let Some(file) = segments.next() else {
+    return false;
+  };
+  if segments.next().is_some() || file.len() <= ext.len() {
+    return false;
+  }
+  let stem = &file[..file.len() - ext.len()];
+  is_valid_slug(stem)
+}
+
+/// Validates that a diagram SVG preview path stays strictly under `previews/<slug>.svg` with no traversal.
+pub fn is_safe_diagram_preview_svg_path(path: &str) -> bool {
+  if path.is_empty()
+    || path.len() > 256
+    || path.contains('\\')
+    || path.contains(':')
+    || !path.starts_with("previews/")
+    || !path.ends_with(".svg")
+  {
+    return false;
+  }
+  let mut segments = path.split('/');
+  let Some("previews") = segments.next() else {
+    return false;
+  };
+  let Some(file) = segments.next() else {
+    return false;
+  };
+  if segments.next().is_some() || file.len() <= 4 {
+    return false;
+  }
+  let stem = &file[..file.len() - 4];
+  is_valid_slug(stem)
+}
+
+/// Builds the deterministic, compression-independent canonical preimage bytes hashed as `manifest.checksum`
+/// for a diagram template bundle.
+pub fn canonical_diagram_payload_bytes(manifest: &Manifest, cover_preview_bytes: Option<&[u8]>) -> Option<Vec<u8>> {
+  let diagram = manifest.diagram.as_ref()?;
+  let hash_str = |value: &str| hex::encode(Sha256::digest(value.as_bytes()));
+  let mut lines = Vec::with_capacity(diagram.templates.len() + 7);
+  lines.push("myoxus-diagram-bundle-v1".to_string());
+  lines.push(format!("template_id:{}", manifest.template_id));
+  lines.push(format!("version:{}", manifest.version));
+  lines.push(format!("format:{}", diagram.format.as_str()));
+  lines.push(format!("title_sha256:{}", hash_str(&manifest.title)));
+  lines.push(format!(
+    "description_sha256:{}",
+    hash_str(manifest.description.as_deref().unwrap_or(""))
+  ));
+  if let Some(cover_bytes) = cover_preview_bytes {
+    let cover_path = manifest.preview_path.as_deref().unwrap_or(DIAGRAM_COVER_PREVIEW_ENTRY);
+    lines.push(format!(
+      "cover:{}:{}",
+      cover_path,
+      hex::encode(Sha256::digest(cover_bytes))
+    ));
+  }
+  let mut entries: Vec<&DiagramTemplateEntry> = diagram.templates.iter().collect();
+  entries.sort_by(|a, b| a.source_path.cmp(&b.source_path).then_with(|| a.id.cmp(&b.id)));
+  for entry in entries {
+    lines.push(format!(
+      "entry:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+      entry.source_path,
+      entry.source_sha256,
+      entry.preview_path.as_deref().unwrap_or("-"),
+      entry.preview_sha256.as_deref().unwrap_or("-"),
+      entry.id,
+      entry.diagram_type,
+      entry.category.as_str(),
+      entry.complexity.as_str(),
+      hash_str(&entry.title),
+      hash_str(&entry.description),
+    ));
+  }
+  let mut out = lines.join("\n");
+  out.push('\n');
+  Some(out.into_bytes())
+}
+
+/// Computes the deterministic SHA-256 hex digest of a diagram template bundle independently of ZIP framing.
+pub fn compute_diagram_bundle_checksum(manifest: &Manifest, cover_preview_bytes: Option<&[u8]>) -> Option<String> {
+  let payload = canonical_diagram_payload_bytes(manifest, cover_preview_bytes)?;
+  Some(hex::encode(Sha256::digest(&payload)))
+}
+
+fn first_mermaid_directive_token(source: &str) -> Option<&str> {
+  let mut text = source.strip_prefix('\u{feff}').unwrap_or(source);
+  // Skip optional YAML frontmatter block (`---` ... `---`).
+  let trimmed_start = text.trim_start();
+  if let Some(after_open) = trimmed_start.strip_prefix("---")
+    && (after_open.starts_with('\n') || after_open.starts_with("\r\n"))
+  {
+    let body = after_open.trim_start_matches(['\r', '\n']);
+    let mut offset = 0usize;
+    let mut found_close = false;
+    for line in body.split_inclusive('\n') {
+      offset += line.len();
+      if line.trim() == "---" {
+        found_close = true;
+        break;
+      }
+    }
+    if found_close {
+      text = &body[offset..];
+    }
+  }
+
+  let mut in_directive_block = false;
+  for raw_line in text.lines() {
+    let line = raw_line.trim();
+    if in_directive_block {
+      if line.contains("}%%") {
+        in_directive_block = false;
+      }
+      continue;
+    }
+    if line.is_empty() {
+      continue;
+    }
+    if line.starts_with("%%{") {
+      if !line.contains("}%%") {
+        in_directive_block = true;
+      }
+      continue;
+    }
+    if line.starts_with("%%") {
+      continue;
+    }
+    return line.split(|c: char| c.is_whitespace() || c == ':' || c == '(').next();
+  }
+  None
+}
+
+fn mermaid_header_matches_family(diagram_type: &str, token: &str) -> bool {
+  match diagram_type {
+    "flowchart" => matches!(token, "flowchart" | "flowchart-elk" | "flowchart-v2" | "graph"),
+    "sequenceDiagram" => token == "sequenceDiagram",
+    "stateDiagram-v2" => matches!(token, "stateDiagram-v2" | "stateDiagram"),
+    "classDiagram" => matches!(token, "classDiagram" | "classDiagram-v2"),
+    "erDiagram" => token == "erDiagram",
+    "architecture" => matches!(token, "architecture-beta" | "architecture"),
+    "c4" => matches!(
+      token,
+      "C4Context" | "C4Container" | "C4Component" | "C4Dynamic" | "C4Deployment"
+    ),
+    "block" => matches!(token, "block-beta" | "block"),
+    "requirementDiagram" => token == "requirementDiagram",
+    "mindmap" => token == "mindmap",
+    "gitGraph" => token == "gitGraph",
+    "gantt" => token == "gantt",
+    "timeline" => token == "timeline",
+    "kanban" => token == "kanban",
+    "journey" => token == "journey",
+    "packet" => matches!(token, "packet-beta" | "packet"),
+    "pie" => token == "pie",
+    "quadrantChart" => token == "quadrantChart",
+    "radar" => matches!(token, "radar-beta" | "radar"),
+    "sankey" => matches!(token, "sankey-beta" | "sankey"),
+    "xychart" => matches!(token, "xychart-beta" | "xychart"),
+    "treemap" => matches!(token, "treemap-beta" | "treemap"),
+    _ => false,
+  }
+}
+
+/// Validates a Mermaid template source payload for UTF-8, bounded size, and family directive header sanity.
+pub fn validate_mermaid_source(bytes: &[u8], diagram_type: &str) -> Result<(), AuthError> {
+  if bytes.is_empty() || bytes.len() > MAX_DIAGRAM_SOURCE_BYTES {
+    return Err(template_input_error(
+      "INVALID_MERMAID_SOURCE",
+      "Mermaid template source must be non-empty and at most 2 MiB",
+    ));
+  }
+  let text = std::str::from_utf8(bytes)
+    .map_err(|_| template_input_error("INVALID_MERMAID_SOURCE", "Mermaid template source must be valid UTF-8"))?;
+  let Some(token) = first_mermaid_directive_token(text) else {
+    return Err(template_input_error(
+      "INVALID_MERMAID_SOURCE",
+      "Mermaid template source is missing a diagram directive header",
+    ));
+  };
+  if !mermaid_header_matches_family(diagram_type, token) {
+    return Err(template_input_error(
+      "INVALID_MERMAID_SOURCE",
+      format!("Mermaid source header '{token}' does not match declared diagramType '{diagram_type}'"),
+    ));
+  }
+  Ok(())
+}
+
+fn xml_local_name(raw: &[u8]) -> &[u8] {
+  match raw.iter().rposition(|b| *b == b':') {
+    Some(idx) => &raw[idx + 1..],
+    None => raw,
+  }
+}
+
+/// Validates a BPMN 2.0 XML payload for UTF-8, strict XXE rejection (`<!DOCTYPE` / `<!ENTITY`),
+/// well-formedness, BPMN 2.0 `definitions` root, and at least one `process` element.
+pub fn validate_bpmn_source(bytes: &[u8]) -> Result<(), AuthError> {
+  const BPMN_NS: &str = "http://www.omg.org/spec/BPMN/20100524/MODEL";
+  if bytes.is_empty() || bytes.len() > MAX_DIAGRAM_SOURCE_BYTES {
+    return Err(template_input_error(
+      "INVALID_BPMN_XML",
+      "BPMN template source must be non-empty and at most 2 MiB",
+    ));
+  }
+  let text = std::str::from_utf8(bytes)
+    .map_err(|_| template_input_error("INVALID_BPMN_XML", "BPMN template source must be valid UTF-8"))?;
+  let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+  let lower = text.to_ascii_lowercase();
+  if lower.contains("<!doctype") || lower.contains("<!entity") {
+    return Err(template_input_error(
+      "INVALID_BPMN_XXE",
+      "BPMN template XML must not contain DOCTYPE or ENTITY declarations",
+    ));
+  }
+
+  let mut reader = quick_xml::Reader::from_str(text);
+  reader.config_mut().check_end_names = true;
+  let mut buf = Vec::new();
+  let mut saw_root = false;
+  let mut has_bpmn_namespace = false;
+  let mut has_process = false;
+  let mut depth: usize = 0;
+
+  loop {
+    match reader.read_event_into(&mut buf) {
+      Ok(quick_xml::events::Event::DocType(_)) => {
+        return Err(template_input_error(
+          "INVALID_BPMN_XXE",
+          "BPMN template XML must not contain DOCTYPE declarations",
+        ));
+      }
+      Ok(quick_xml::events::Event::Start(ref e)) => {
+        let name = e.name();
+        let local = xml_local_name(name.as_ref());
+        if !saw_root {
+          if local != b"definitions" {
+            return Err(template_input_error(
+              "INVALID_BPMN_XML",
+              "BPMN template XML root element must be <definitions>",
+            ));
+          }
+          for attr in e.attributes() {
+            let attr = attr
+              .map_err(|err| template_input_error("INVALID_BPMN_XML", format!("malformed BPMN attribute: {err}")))?;
+            if let Ok(val) = std::str::from_utf8(attr.value.as_ref())
+              && val.trim() == BPMN_NS
+            {
+              has_bpmn_namespace = true;
+            }
+          }
+          saw_root = true;
+        }
+        if local == b"process" {
+          has_process = true;
+        }
+        depth += 1;
+        if depth > 128 {
+          return Err(template_input_error(
+            "INVALID_BPMN_XML",
+            "BPMN template XML nesting exceeds safe depth limit",
+          ));
+        }
+      }
+      Ok(quick_xml::events::Event::Empty(ref e)) => {
+        let name = e.name();
+        let local = xml_local_name(name.as_ref());
+        if !saw_root {
+          return Err(template_input_error(
+            "INVALID_BPMN_XML",
+            "BPMN template XML root element must not be empty",
+          ));
+        }
+        if local == b"process" {
+          has_process = true;
+        }
+      }
+      Ok(quick_xml::events::Event::End(_)) => {
+        depth = depth.saturating_sub(1);
+      }
+      Ok(quick_xml::events::Event::Eof) => break,
+      Ok(_) => {}
+      Err(err) => {
+        return Err(template_input_error(
+          "INVALID_BPMN_XML",
+          format!("malformed BPMN XML: {err}"),
+        ));
+      }
+    }
+    buf.clear();
+  }
+
+  if !saw_root || !has_bpmn_namespace || !has_process {
+    return Err(template_input_error(
+      "INVALID_BPMN_XML",
+      "BPMN template XML must declare the BPMN 2.0 namespace and at least one <process>",
+    ));
+  }
+  Ok(())
+}
+
+/// Validates a static SVG preview thumbnail: rejects active script/event/external-fetch constructs
+/// and verifies parseability via the existing `usvg`-backed static SVG sanitizer.
+pub fn validate_static_svg_preview(bytes: &[u8]) -> Result<(), AuthError> {
+  if bytes.is_empty() || bytes.len() > MAX_DIAGRAM_PREVIEW_SVG_BYTES || bytes.starts_with(&[0x1f, 0x8b]) {
+    return Err(template_input_error(
+      "INVALID_PREVIEW_SVG",
+      "SVG preview must be non-empty, uncompressed, and at most 1 MiB",
+    ));
+  }
+  let text = std::str::from_utf8(bytes)
+    .map_err(|_| template_input_error("INVALID_PREVIEW_SVG", "SVG preview must be valid UTF-8"))?;
+  let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+  let lower = text.to_ascii_lowercase();
+  for forbidden in [
+    "<!doctype",
+    "<!entity",
+    "<script",
+    "</script",
+    "<foreignobject",
+    "</foreignobject",
+    "javascript:",
+    "vbscript:",
+    "data:text/html",
+  ] {
+    if lower.contains(forbidden) {
+      return Err(template_input_error(
+        "UNSAFE_PREVIEW_SVG",
+        format!("SVG preview contains forbidden construct '{forbidden}'"),
+      ));
+    }
+  }
+
+  let mut reader = quick_xml::Reader::from_str(text);
+  reader.config_mut().check_end_names = true;
+  let mut buf = Vec::new();
+  let mut saw_svg_root = false;
+  loop {
+    match reader.read_event_into(&mut buf) {
+      Ok(quick_xml::events::Event::DocType(_)) => {
+        return Err(template_input_error(
+          "UNSAFE_PREVIEW_SVG",
+          "SVG preview must not contain DOCTYPE declarations",
+        ));
+      }
+      Ok(quick_xml::events::Event::Start(ref e)) | Ok(quick_xml::events::Event::Empty(ref e)) => {
+        let name = e.name();
+        let local = std::str::from_utf8(xml_local_name(name.as_ref()))
+          .unwrap_or("")
+          .to_ascii_lowercase();
+        if !saw_svg_root {
+          if local != "svg" {
+            return Err(template_input_error(
+              "INVALID_PREVIEW_SVG",
+              "SVG preview root element must be <svg>",
+            ));
+          }
+          saw_svg_root = true;
+        }
+        if matches!(
+          local.as_str(),
+          "script" | "foreignobject" | "iframe" | "object" | "embed"
+        ) {
+          return Err(template_input_error(
+            "UNSAFE_PREVIEW_SVG",
+            format!("SVG preview contains forbidden element <{local}>"),
+          ));
+        }
+        for attr in e.attributes() {
+          let attr = attr
+            .map_err(|err| template_input_error("INVALID_PREVIEW_SVG", format!("malformed SVG attribute: {err}")))?;
+          let attr_local = std::str::from_utf8(xml_local_name(attr.key.as_ref()))
+            .unwrap_or("")
+            .to_ascii_lowercase();
+          if attr_local.starts_with("on") {
+            return Err(template_input_error(
+              "UNSAFE_PREVIEW_SVG",
+              format!("SVG preview contains forbidden event handler attribute '{attr_local}'"),
+            ));
+          }
+          let val = std::str::from_utf8(attr.value.as_ref())
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+          if val.contains("javascript:")
+            || val.contains("vbscript:")
+            || val.contains("data:text/html")
+            || ((matches!(attr_local.as_str(), "href" | "src" | "style"))
+              && (val.contains("http://")
+                || val.contains("https://")
+                || val.starts_with("//")
+                || val.contains("file://")
+                || val.contains("url(//")
+                || val.contains("url(\"//")
+                || val.contains("url('//")))
+          {
+            return Err(template_input_error(
+              "UNSAFE_PREVIEW_SVG",
+              format!("SVG preview contains forbidden URL or external reference in '{attr_local}'"),
+            ));
+          }
+        }
+      }
+      Ok(quick_xml::events::Event::Eof) => break,
+      Ok(_) => {}
+      Err(err) => {
+        return Err(template_input_error(
+          "INVALID_PREVIEW_SVG",
+          format!("malformed SVG XML: {err}"),
+        ));
+      }
+    }
+    buf.clear();
+  }
+  if !saw_svg_root {
+    return Err(template_input_error(
+      "INVALID_PREVIEW_SVG",
+      "SVG preview is missing <svg> root element",
+    ));
+  }
+  crate::pdf_export::svg_sanitizer::sanitize_svg(bytes)
+    .map_err(|err| template_input_error("INVALID_PREVIEW_SVG", format!("SVG preview rejected: {err}")))?;
+  Ok(())
 }
 
 /// Maximum pixel dimension (width or height) accepted for presentation template WebP previews.
@@ -437,6 +1059,8 @@ pub enum TemplateInputFormat {
   TemplateBundle,
   /// `manifest.json` + `layouts.template.zip` + `previews/*.webp` (+ optional `master.potx`)
   PresentationTemplateBundle,
+  /// `manifest.json` + `templates/*.mmd|*.bpmn` (+ optional `previews/*.svg`)
+  DiagramTemplateBundle,
   /// `manifest.json` + legacy `content.affine.zip`
   LegacyTemplateBundle,
   /// Raw workspace export ZIP
@@ -450,6 +1074,7 @@ impl TemplateInputFormat {
     match self {
       Self::TemplateBundle => "myoxus_bundle",
       Self::PresentationTemplateBundle => "presentation_template_bundle",
+      Self::DiagramTemplateBundle => "diagram_template_bundle",
       Self::LegacyTemplateBundle => "legacy_myoxus_bundle",
       Self::RawWorkspaceZip => "raw_workspace_zip",
       Self::UpstreamSnapshotZip => "upstream_snapshot_zip",
@@ -475,6 +1100,10 @@ pub struct TemplateNormalizationResult {
   pub layout_previews: BTreeMap<String, Vec<u8>>,
   /// Optional raw bytes of `master.potx` for presentation bundles.
   pub master_potx_bytes: Option<Vec<u8>>,
+  /// Raw UTF-8 source bytes for each diagram template entry keyed by entry ID.
+  pub diagram_sources: BTreeMap<String, Vec<u8>>,
+  /// Optional raw SVG preview bytes for each diagram template entry keyed by entry ID.
+  pub diagram_previews: BTreeMap<String, Vec<u8>>,
   /// Detected input format.
   pub format: TemplateInputFormat,
   /// Ignored archive entries such as macOS metadata noise.
@@ -507,6 +1136,10 @@ pub struct ParsedBundle {
   pub layout_previews: BTreeMap<String, Vec<u8>>,
   /// Optional raw bytes of `master.potx` for presentation bundles.
   pub master_potx_bytes: Option<Vec<u8>>,
+  /// Raw UTF-8 source bytes for each diagram template entry keyed by entry ID.
+  pub diagram_sources: BTreeMap<String, Vec<u8>>,
+  /// Optional raw SVG preview bytes for each diagram template entry keyed by entry ID.
+  pub diagram_previews: BTreeMap<String, Vec<u8>>,
   /// Detected bundle format.
   pub format: TemplateInputFormat,
   /// Ignored archive entries such as macOS metadata noise.
@@ -788,6 +1421,8 @@ pub fn parse_bundle_with_filename_and_limits(
     preview_bytes: normalized.preview_bytes,
     layout_previews: normalized.layout_previews,
     master_potx_bytes: normalized.master_potx_bytes,
+    diagram_sources: normalized.diagram_sources,
+    diagram_previews: normalized.diagram_previews,
     format: normalized.format,
     ignored_entries: normalized.ignored_entries,
     bundle_checksum,
@@ -825,7 +1460,7 @@ fn open_template_input(
 
   let detect_started = Instant::now();
   let archive_limits = ArchiveLimits::from(limits);
-  let (archive, archive_index) =
+  let (mut archive, archive_index) =
     open_inspected_zip(data, archive_limits).map_err(|error| AuthError::InvalidInput(error.to_string()))?;
   let entry_names = archive_index.entry_names();
   let ignored_entries = archive_index.ignored_entry_names();
@@ -837,7 +1472,39 @@ fn open_template_input(
     );
   }
 
-  let format = detect_template_input_format(&entry_names)?;
+  // Content-first detection: when `manifest.json` is present without document or presentation
+  // archives, inspect the parsed manifest envelope before falling back to path heuristics.
+  let manifest_present = entry_names.iter().any(|entry| entry == MANIFEST_ENTRY);
+  let has_doc_or_pres_payload = entry_names.iter().any(|entry| {
+    entry == CANONICAL_CONTENT_ENTRY || entry == LEGACY_CONTENT_ENTRY || entry == PRESENTATION_LAYOUTS_ENTRY
+  });
+  let format = if manifest_present && !has_doc_or_pres_payload {
+    let mut peek_extracted = 0u64;
+    if let Some(manifest_bytes) = extract_file_bounded(&mut archive, MANIFEST_ENTRY, limits, &mut peek_extracted)? {
+      match serde_json::from_slice::<Manifest>(&manifest_bytes) {
+        Ok(manifest) if manifest.kind.as_deref() == Some("diagram") && manifest.diagram.is_some() => {
+          TemplateInputFormat::DiagramTemplateBundle
+        }
+        Ok(manifest) if manifest.kind.as_deref() == Some("diagram") => {
+          return Err(template_input_error(
+            "MISSING_DIAGRAM_METADATA",
+            "diagram template bundle manifest is missing diagram metadata",
+          ));
+        }
+        Err(_) => {
+          return Err(template_input_error(
+            "MANIFEST_INVALID",
+            "supplied manifest.json is malformed",
+          ));
+        }
+        Ok(_) => detect_template_input_format(&entry_names)?,
+      }
+    } else {
+      detect_template_input_format(&entry_names)?
+    }
+  } else {
+    detect_template_input_format(&entry_names)?
+  };
   if format == TemplateInputFormat::UpstreamSnapshotZip {
     validate_snapshot_archive(data, archive_limits).map_err(|error| AuthError::InvalidInput(error.to_string()))?;
   }
@@ -1046,7 +1713,118 @@ pub fn extract_bundle_preview_entry(
     }
     return extract_file_bounded(&mut archive, &cover_path, limits, &mut total_extracted);
   }
+  if detected.format == TemplateInputFormat::DiagramTemplateBundle {
+    let manifest_bytes = extract_file_bounded(&mut archive, MANIFEST_ENTRY, limits, &mut total_extracted)?;
+    let cover_path = manifest_bytes
+      .as_deref()
+      .and_then(|bytes| serde_json::from_slice::<Manifest>(bytes).ok())
+      .and_then(|manifest| manifest.preview_path)
+      .unwrap_or_else(|| DIAGRAM_COVER_PREVIEW_ENTRY.to_string());
+    if !is_safe_diagram_preview_svg_path(&cover_path) {
+      return Err(template_input_error(
+        "INVALID_PREVIEW_PATH",
+        format!("invalid diagram cover preview path '{cover_path}'"),
+      ));
+    }
+    return extract_file_bounded(&mut archive, &cover_path, limits, &mut total_extracted);
+  }
   extract_file_bounded(&mut archive, PREVIEW_ENTRY, limits, &mut total_extracted)
+}
+
+/// Extracted diagram template source or optional SVG preview read selectively from a stored canonical bundle.
+#[derive(Debug, Clone)]
+pub struct ExtractedDiagramAsset {
+  pub format: DiagramTemplateFormat,
+  pub bytes: Vec<u8>,
+  pub sha256: String,
+  pub filename: String,
+}
+
+/// Extracts only `manifest.json` and one requested diagram source (`.mmd`/`.bpmn`) or optional preview
+/// (`previews/<id>.svg`) from a stored diagram template bundle without inflating sibling templates.
+pub fn extract_diagram_entry_from_bundle(
+  data: &[u8],
+  template_id: &str,
+  preview: bool,
+  limits: TemplateBundleZipLimits,
+) -> Result<Option<ExtractedDiagramAsset>, AuthError> {
+  if !is_valid_slug(template_id) {
+    return Err(template_input_error(
+      "INVALID_TEMPLATE_ID",
+      format!("invalid diagram template id '{template_id}'"),
+    ));
+  }
+  let (mut archive, detected) = open_template_input(data, limits)?;
+  if detected.format != TemplateInputFormat::DiagramTemplateBundle {
+    return Err(template_input_error(
+      "INVALID_DIAGRAM_KIND",
+      "bundle is not a diagram template bundle",
+    ));
+  }
+  let mut total_extracted = 0u64;
+  let manifest_bytes = extract_file_bounded(&mut archive, MANIFEST_ENTRY, limits, &mut total_extracted)?
+    .ok_or_else(|| template_input_error("MANIFEST_MISSING", "diagram template bundle requires manifest.json"))?;
+  let manifest: Manifest = serde_json::from_slice(&manifest_bytes)
+    .map_err(|_| template_input_error("MANIFEST_INVALID", "supplied manifest.json is malformed"))?;
+  let diagram = manifest.diagram.as_ref().ok_or_else(|| {
+    template_input_error(
+      "MISSING_DIAGRAM_METADATA",
+      "diagram template bundle manifest is missing diagram metadata",
+    )
+  })?;
+  let Some(entry) = diagram.templates.iter().find(|entry| entry.id == template_id) else {
+    return Ok(None);
+  };
+  if preview {
+    let Some(preview_path) = entry.preview_path.as_deref() else {
+      return Ok(None);
+    };
+    if !is_safe_diagram_preview_svg_path(preview_path) {
+      return Err(template_input_error(
+        "INVALID_PREVIEW_PATH",
+        format!("invalid diagram preview path '{preview_path}'"),
+      ));
+    }
+    let Some(bytes) = extract_file_bounded(&mut archive, preview_path, limits, &mut total_extracted)? else {
+      return Ok(None);
+    };
+    let actual_sha = hex::encode(Sha256::digest(&bytes));
+    if entry.preview_sha256.as_deref() != Some(actual_sha.as_str()) {
+      return Err(template_input_error(
+        "CHECKSUM_MISMATCH",
+        format!("diagram preview '{}' checksum mismatch", entry.id),
+      ));
+    }
+    return Ok(Some(ExtractedDiagramAsset {
+      format: diagram.format,
+      bytes,
+      sha256: actual_sha,
+      filename: format!("{}.svg", entry.id),
+    }));
+  }
+
+  if !is_safe_diagram_source_path(&entry.source_path, diagram.format) {
+    return Err(template_input_error(
+      "INVALID_SOURCE_PATH",
+      format!("invalid diagram source path '{}'", entry.source_path),
+    ));
+  }
+  let Some(bytes) = extract_file_bounded(&mut archive, &entry.source_path, limits, &mut total_extracted)? else {
+    return Ok(None);
+  };
+  let actual_sha = hex::encode(Sha256::digest(&bytes));
+  if actual_sha != entry.source_sha256 {
+    return Err(template_input_error(
+      "CHECKSUM_MISMATCH",
+      format!("diagram source '{}' checksum mismatch", entry.id),
+    ));
+  }
+  Ok(Some(ExtractedDiagramAsset {
+    format: diagram.format,
+    bytes,
+    sha256: actual_sha,
+    filename: format!("{}{}", entry.id, diagram.format.file_extension()),
+  }))
 }
 
 /// Extracts and verifies only `master.potx` (plus `manifest.json` metadata/checksum) from a presentation bundle
@@ -1120,6 +1898,9 @@ pub fn detect_template_input_format(entry_names: &[String]) -> Result<TemplateIn
   let canonical_content_present = entry_names.iter().any(|entry| entry == CANONICAL_CONTENT_ENTRY);
   let legacy_content_present = entry_names.iter().any(|entry| entry == LEGACY_CONTENT_ENTRY);
   let presentation_layouts_present = entry_names.iter().any(|entry| entry == PRESENTATION_LAYOUTS_ENTRY);
+  let diagram_templates_present = entry_names
+    .iter()
+    .any(|entry| entry.starts_with("templates/") && (entry.ends_with(".mmd") || entry.ends_with(".bpmn")));
   let has_snapshot_entries = entry_names.iter().any(|entry| {
     if is_ignored_archive_entry(entry) {
       return false;
@@ -1137,6 +1918,10 @@ pub fn detect_template_input_format(entry_names: &[String]) -> Result<TemplateIn
       ));
     }
     return Ok(TemplateInputFormat::PresentationTemplateBundle);
+  }
+
+  if manifest_present && diagram_templates_present && !canonical_content_present && !legacy_content_present {
+    return Ok(TemplateInputFormat::DiagramTemplateBundle);
   }
 
   if canonical_content_present {
@@ -1399,6 +2184,249 @@ fn normalize_template_input_from_archive(
       preview_bytes: Some(cover_bytes),
       layout_previews,
       master_potx_bytes,
+      diagram_sources: BTreeMap::new(),
+      diagram_previews: BTreeMap::new(),
+      format,
+      ignored_entries,
+      timings: TemplateNormalizationTimings {
+        unpack: unpack_duration,
+        normalize: normalize_duration,
+      },
+    });
+  }
+
+  if format == TemplateInputFormat::DiagramTemplateBundle {
+    let manifest = manifest_parsed
+      .ok_or_else(|| template_input_error("MANIFEST_MISSING", "diagram template bundle requires manifest.json"))?;
+    if manifest.kind.as_deref() != Some("diagram") {
+      return Err(template_input_error(
+        "INVALID_DIAGRAM_KIND",
+        "diagram template bundle manifest must declare kind \"diagram\"",
+      ));
+    }
+    if manifest.presentation.is_some() {
+      return Err(template_input_error(
+        "INVALID_PRESENTATION_METADATA",
+        "diagram template bundle must not declare presentation metadata",
+      ));
+    }
+    if !manifest.localized_contents.is_empty() {
+      return Err(template_input_error(
+        "UNSUPPORTED_LOCALIZED_CONTENTS",
+        "diagram template bundles do not support localized_contents archives",
+      ));
+    }
+    let diagram_meta = manifest.diagram.as_ref().ok_or_else(|| {
+      template_input_error(
+        "MISSING_DIAGRAM_METADATA",
+        "diagram template bundle manifest is missing diagram metadata",
+      )
+    })?;
+    if diagram_meta.templates.is_empty() || diagram_meta.templates.len() > MAX_DIAGRAM_TEMPLATES_PER_BUNDLE {
+      return Err(template_input_error(
+        "INVALID_DIAGRAM_TEMPLATES",
+        "diagram bundle must declare between 1 and 128 templates",
+      ));
+    }
+
+    let mut allowed_entries = std::collections::HashSet::from([MANIFEST_ENTRY.to_string()]);
+    let cover_bytes = if let Some(cover_path) = manifest.preview_path.as_deref() {
+      if !is_safe_diagram_preview_svg_path(cover_path) {
+        return Err(template_input_error(
+          "INVALID_PREVIEW_PATH",
+          format!("invalid diagram cover preview path '{cover_path}'"),
+        ));
+      }
+      let bytes = extract_file_bounded(archive, cover_path, limits, &mut total_extracted)?.ok_or_else(|| {
+        template_input_error(
+          "MISSING_COVER_PREVIEW",
+          format!("diagram bundle is missing declared cover preview '{cover_path}'"),
+        )
+      })?;
+      validate_static_svg_preview(&bytes)?;
+      allowed_entries.insert(cover_path.to_string());
+      Some(bytes)
+    } else if let Some(bytes) =
+      extract_file_bounded(archive, DIAGRAM_COVER_PREVIEW_ENTRY, limits, &mut total_extracted)?
+    {
+      validate_static_svg_preview(&bytes)?;
+      allowed_entries.insert(DIAGRAM_COVER_PREVIEW_ENTRY.to_string());
+      Some(bytes)
+    } else {
+      None
+    };
+
+    let mut diagram_sources = BTreeMap::new();
+    let mut diagram_previews = BTreeMap::new();
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut seen_source_paths = std::collections::HashSet::new();
+    for entry in &diagram_meta.templates {
+      if !is_valid_slug(&entry.id) || !seen_ids.insert(entry.id.as_str()) {
+        return Err(template_input_error(
+          "INVALID_DIAGRAM_TEMPLATE_ID",
+          format!("invalid or duplicate diagram template id '{}'", entry.id),
+        ));
+      }
+      match diagram_meta.format {
+        DiagramTemplateFormat::Mermaid => {
+          if !is_valid_mermaid_diagram_type(&entry.diagram_type) {
+            return Err(template_input_error(
+              "INVALID_DIAGRAM_TYPE",
+              format!("unsupported Mermaid diagramType '{}'", entry.diagram_type),
+            ));
+          }
+        }
+        DiagramTemplateFormat::Bpmn => {
+          if entry.diagram_type != "bpmn" {
+            return Err(template_input_error(
+              "INVALID_DIAGRAM_TYPE",
+              format!(
+                "BPMN diagram bundle entry '{}' must declare diagramType 'bpmn'",
+                entry.id
+              ),
+            ));
+          }
+        }
+      }
+      if !is_safe_diagram_source_path(&entry.source_path, diagram_meta.format)
+        || !seen_source_paths.insert(entry.source_path.as_str())
+      {
+        return Err(template_input_error(
+          "INVALID_SOURCE_PATH",
+          format!("invalid or duplicate diagram sourcePath '{}'", entry.source_path),
+        ));
+      }
+      if !is_lower_sha256_hex(&entry.source_sha256) {
+        return Err(template_input_error(
+          "INVALID_CHECKSUM",
+          format!(
+            "diagram entry '{}' sourceSha256 must be a 64-char lowercase SHA-256 hex digest",
+            entry.id
+          ),
+        ));
+      }
+      let source_bytes =
+        extract_file_bounded(archive, &entry.source_path, limits, &mut total_extracted)?.ok_or_else(|| {
+          template_input_error(
+            "MISSING_DIAGRAM_SOURCE",
+            format!("diagram bundle is missing source '{}'", entry.source_path),
+          )
+        })?;
+      let actual_source_sha = hex::encode(Sha256::digest(&source_bytes));
+      if actual_source_sha != entry.source_sha256 {
+        return Err(template_input_error(
+          "CHECKSUM_MISMATCH",
+          format!(
+            "diagram source '{}' checksum mismatch: manifest declares '{}', computed '{}'",
+            entry.source_path, entry.source_sha256, actual_source_sha
+          ),
+        ));
+      }
+      match diagram_meta.format {
+        DiagramTemplateFormat::Mermaid => validate_mermaid_source(&source_bytes, &entry.diagram_type)?,
+        DiagramTemplateFormat::Bpmn => validate_bpmn_source(&source_bytes)?,
+      }
+      allowed_entries.insert(entry.source_path.clone());
+      diagram_sources.insert(entry.id.clone(), source_bytes);
+
+      match (entry.preview_path.as_deref(), entry.preview_sha256.as_deref()) {
+        (Some(preview_path), Some(declared_preview_sha)) => {
+          if !is_safe_diagram_preview_svg_path(preview_path) {
+            return Err(template_input_error(
+              "INVALID_PREVIEW_PATH",
+              format!("invalid diagram previewPath '{preview_path}'"),
+            ));
+          }
+          if !is_lower_sha256_hex(declared_preview_sha) {
+            return Err(template_input_error(
+              "INVALID_CHECKSUM",
+              format!(
+                "diagram entry '{}' previewSha256 must be a 64-char lowercase SHA-256 hex digest",
+                entry.id
+              ),
+            ));
+          }
+          let preview_bytes =
+            extract_file_bounded(archive, preview_path, limits, &mut total_extracted)?.ok_or_else(|| {
+              template_input_error(
+                "MISSING_DIAGRAM_PREVIEW",
+                format!("diagram bundle is missing preview '{preview_path}'"),
+              )
+            })?;
+          let actual_preview_sha = hex::encode(Sha256::digest(&preview_bytes));
+          if actual_preview_sha != declared_preview_sha {
+            return Err(template_input_error(
+              "CHECKSUM_MISMATCH",
+              format!("diagram preview '{preview_path}' checksum mismatch"),
+            ));
+          }
+          validate_static_svg_preview(&preview_bytes)?;
+          allowed_entries.insert(preview_path.to_string());
+          diagram_previews.insert(entry.id.clone(), preview_bytes);
+        }
+        (Some(_), None) | (None, Some(_)) => {
+          return Err(template_input_error(
+            "INVALID_PREVIEW_METADATA",
+            format!(
+              "diagram entry '{}' must set previewPath and previewSha256 together",
+              entry.id
+            ),
+          ));
+        }
+        (None, None) => {}
+      }
+    }
+
+    let unpack_duration = unpack_started.elapsed();
+    let normalize_started = Instant::now();
+
+    let archive_names = archive
+      .file_names()
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|_| template_input_error("ZIP_ENTRY_INVALID", "ZIP entry name cannot be decoded"))?;
+    let directories: std::collections::HashSet<String> = archive_names
+      .iter()
+      .filter(|name| name.ends_with('/'))
+      .map(|name| {
+        std::path::Path::new(name.as_ref())
+          .components()
+          .filter_map(|part| {
+            if let std::path::Component::Normal(segment) = part {
+              Some(segment.to_string_lossy().into_owned())
+            } else {
+              None
+            }
+          })
+          .collect::<Vec<_>>()
+          .join("/")
+      })
+      .collect();
+    if entry_names
+      .iter()
+      .any(|name| !directories.contains(name) && !is_ignored_archive_entry(name) && !allowed_entries.contains(name))
+    {
+      return Err(template_input_error(
+        "UNDECLARED_CONTENT",
+        "diagram bundle contains undeclared payloads",
+      ));
+    }
+
+    let content_bytes = canonical_diagram_payload_bytes(&manifest, cover_bytes.as_deref()).ok_or_else(|| {
+      template_input_error(
+        "MISSING_DIAGRAM_METADATA",
+        "failed to compute canonical diagram payload",
+      )
+    })?;
+    let normalize_duration = normalize_started.elapsed();
+    return Ok(TemplateNormalizationResult {
+      manifest,
+      content_bytes,
+      localized_contents: BTreeMap::new(),
+      preview_bytes: cover_bytes,
+      layout_previews: BTreeMap::new(),
+      master_potx_bytes: None,
+      diagram_sources,
+      diagram_previews,
       format,
       ignored_entries,
       timings: TemplateNormalizationTimings {
@@ -1434,20 +2462,30 @@ fn normalize_template_input_from_archive(
       tags: vec![],
       locale: None,
       kind: Some("page".to_string()),
+      schema_version: None,
       min_server_version: None,
       checksum: None,
+      preview_path: None,
       localized_contents: BTreeMap::new(),
       title_policy: None,
       purpose: None,
       localized_titles: BTreeMap::new(),
       localized_descriptions: BTreeMap::new(),
+      locales: BTreeMap::new(),
       presentation: None,
+      diagram: None,
     }
   });
   if manifest.kind.as_deref() == Some("presentation") {
     return Err(template_input_error(
       "INVALID_PRESENTATION_KIND",
       "presentation templates must use layouts.template.zip and previews/*.webp",
+    ));
+  }
+  if manifest.kind.as_deref() == Some("diagram") {
+    return Err(template_input_error(
+      "INVALID_DIAGRAM_KIND",
+      "diagram template bundles must use templates/*.mmd or templates/*.bpmn without document content archives",
     ));
   }
   let mut localized_contents = BTreeMap::new();
@@ -1557,6 +2595,8 @@ fn normalize_template_input_from_archive(
     preview_bytes,
     layout_previews: BTreeMap::new(),
     master_potx_bytes: None,
+    diagram_sources: BTreeMap::new(),
+    diagram_previews: BTreeMap::new(),
     format,
     ignored_entries,
     timings: TemplateNormalizationTimings {
@@ -1651,7 +2691,7 @@ pub fn validate_manifest(manifest: &Manifest) -> Vec<ValidationError> {
   }
 
   if let Some(kind) = manifest.kind.as_deref()
-    && !matches!(kind, "page" | "edgeless" | "presentation")
+    && !matches!(kind, "page" | "edgeless" | "presentation" | "diagram")
   {
     errors.push(ValidationError {
       code: "UNSUPPORTED_DOCUMENT_KIND".to_string(),
@@ -1774,6 +2814,159 @@ pub fn validate_manifest(manifest: &Manifest) -> Vec<ValidationError> {
         message: "presentation metadata is only allowed when kind is 'presentation'".to_string(),
         field: Some("presentation".to_string()),
         path: Some(manifest_path("presentation")),
+        severity: ValidationSeverity::Error,
+      });
+    }
+    (_, None) => {}
+  }
+
+  match (manifest.kind.as_deref(), manifest.diagram.as_ref()) {
+    (Some("diagram"), None) => {
+      errors.push(ValidationError {
+        code: "MISSING_FIELD".to_string(),
+        message: "diagram metadata is required when kind is 'diagram'".to_string(),
+        field: Some("diagram".to_string()),
+        path: Some(manifest_path("diagram")),
+        severity: ValidationSeverity::Error,
+      });
+    }
+    (Some("diagram"), Some(diagram)) => {
+      if let Some(cover_path) = manifest.preview_path.as_deref()
+        && !is_safe_diagram_preview_svg_path(cover_path)
+      {
+        errors.push(ValidationError {
+          code: "INVALID_PREVIEW_PATH".to_string(),
+          message: format!("invalid diagram cover preview_path '{cover_path}'"),
+          field: Some("preview_path".to_string()),
+          path: Some(manifest_path("preview_path")),
+          severity: ValidationSeverity::Error,
+        });
+      }
+      if diagram.templates.is_empty() || diagram.templates.len() > MAX_DIAGRAM_TEMPLATES_PER_BUNDLE {
+        errors.push(ValidationError {
+          code: "INVALID_DIAGRAM_TEMPLATES".to_string(),
+          message: format!("diagram.templates must contain between 1 and {MAX_DIAGRAM_TEMPLATES_PER_BUNDLE} entries"),
+          field: Some("diagram.templates".to_string()),
+          path: Some(manifest_path("diagram/templates")),
+          severity: ValidationSeverity::Error,
+        });
+      } else {
+        let mut seen_ids = std::collections::HashSet::new();
+        let mut seen_paths = std::collections::HashSet::new();
+        for (idx, entry) in diagram.templates.iter().enumerate() {
+          if !is_valid_slug(&entry.id) || !seen_ids.insert(entry.id.as_str()) {
+            errors.push(ValidationError {
+              code: "INVALID_DIAGRAM_TEMPLATE_ID".to_string(),
+              message: format!("diagram.templates[{idx}] id '{}' must be a unique valid slug", entry.id),
+              field: Some("diagram.templates".to_string()),
+              path: Some(format!("/manifest/diagram/templates/{idx}/id")),
+              severity: ValidationSeverity::Error,
+            });
+          }
+          let valid_type = match diagram.format {
+            DiagramTemplateFormat::Mermaid => is_valid_mermaid_diagram_type(&entry.diagram_type),
+            DiagramTemplateFormat::Bpmn => entry.diagram_type == "bpmn",
+          };
+          if !valid_type {
+            errors.push(ValidationError {
+              code: "INVALID_DIAGRAM_TYPE".to_string(),
+              message: format!(
+                "diagram.templates[{idx}] diagramType '{}' is invalid for format '{}'",
+                entry.diagram_type,
+                diagram.format.as_str()
+              ),
+              field: Some("diagram.templates".to_string()),
+              path: Some(format!("/manifest/diagram/templates/{idx}/diagramType")),
+              severity: ValidationSeverity::Error,
+            });
+          }
+          if entry.title.trim().is_empty() || entry.description.trim().is_empty() {
+            errors.push(ValidationError {
+              code: "INVALID_DIAGRAM_METADATA".to_string(),
+              message: format!("diagram.templates[{idx}] requires non-empty title and description"),
+              field: Some("diagram.templates".to_string()),
+              path: Some(format!("/manifest/diagram/templates/{idx}")),
+              severity: ValidationSeverity::Error,
+            });
+          }
+          if entry.tags.len() > MAX_DIAGRAM_TAGS || entry.tags.iter().any(|tag| tag.trim().is_empty()) {
+            errors.push(ValidationError {
+              code: "INVALID_DIAGRAM_METADATA".to_string(),
+              message: format!("diagram.templates[{idx}] tags must be non-empty strings (at most {MAX_DIAGRAM_TAGS})"),
+              field: Some("diagram.templates".to_string()),
+              path: Some(format!("/manifest/diagram/templates/{idx}/tags")),
+              severity: ValidationSeverity::Error,
+            });
+          }
+          if !is_safe_diagram_source_path(&entry.source_path, diagram.format)
+            || !seen_paths.insert(entry.source_path.as_str())
+          {
+            errors.push(ValidationError {
+              code: "INVALID_SOURCE_PATH".to_string(),
+              message: format!(
+                "diagram.templates[{idx}] sourcePath '{}' must be a unique safe templates/*{} path",
+                entry.source_path,
+                diagram.format.file_extension()
+              ),
+              field: Some("diagram.templates".to_string()),
+              path: Some(format!("/manifest/diagram/templates/{idx}/sourcePath")),
+              severity: ValidationSeverity::Error,
+            });
+          }
+          if !is_lower_sha256_hex(&entry.source_sha256) {
+            errors.push(ValidationError {
+              code: "INVALID_CHECKSUM".to_string(),
+              message: format!(
+                "diagram.templates[{idx}] sourceSha256 must be a 64-character lowercase SHA-256 hex digest"
+              ),
+              field: Some("diagram.templates".to_string()),
+              path: Some(format!("/manifest/diagram/templates/{idx}/sourceSha256")),
+              severity: ValidationSeverity::Error,
+            });
+          }
+          match (entry.preview_path.as_deref(), entry.preview_sha256.as_deref()) {
+            (Some(path), Some(sha)) => {
+              if !is_safe_diagram_preview_svg_path(path) {
+                errors.push(ValidationError {
+                  code: "INVALID_PREVIEW_PATH".to_string(),
+                  message: format!("diagram.templates[{idx}] previewPath '{path}' must be a safe previews/*.svg path"),
+                  field: Some("diagram.templates".to_string()),
+                  path: Some(format!("/manifest/diagram/templates/{idx}/previewPath")),
+                  severity: ValidationSeverity::Error,
+                });
+              }
+              if !is_lower_sha256_hex(sha) {
+                errors.push(ValidationError {
+                  code: "INVALID_CHECKSUM".to_string(),
+                  message: format!(
+                    "diagram.templates[{idx}] previewSha256 must be a 64-character lowercase SHA-256 hex digest"
+                  ),
+                  field: Some("diagram.templates".to_string()),
+                  path: Some(format!("/manifest/diagram/templates/{idx}/previewSha256")),
+                  severity: ValidationSeverity::Error,
+                });
+              }
+            }
+            (Some(_), None) | (None, Some(_)) => {
+              errors.push(ValidationError {
+                code: "INVALID_PREVIEW_METADATA".to_string(),
+                message: format!("diagram.templates[{idx}] must declare previewPath and previewSha256 together"),
+                field: Some("diagram.templates".to_string()),
+                path: Some(format!("/manifest/diagram/templates/{idx}/previewPath")),
+                severity: ValidationSeverity::Error,
+              });
+            }
+            (None, None) => {}
+          }
+        }
+      }
+    }
+    (_, Some(_)) => {
+      errors.push(ValidationError {
+        code: "INVALID_DIAGRAM_METADATA".to_string(),
+        message: "diagram metadata is only allowed when kind is 'diagram'".to_string(),
+        field: Some("diagram".to_string()),
+        path: Some(manifest_path("diagram")),
         severity: ValidationSeverity::Error,
       });
     }
@@ -2048,7 +3241,124 @@ pub fn create_presentation_export_bundle(
   Ok(buf)
 }
 
-/// Serializes any parsed template bundle (document or presentation) back to its canonical ZIP archive.
+/// Creates a lossless, deterministic canonical diagram template ZIP bundle preserving `manifest.json`,
+/// all declared `templates/*.mmd` or `templates/*.bpmn` sources, optional per-template `previews/*.svg`,
+/// and optional bundle cover preview (`manifest.preview_path` or `previews/cover.svg`).
+pub fn create_diagram_export_bundle(
+  manifest: &Manifest,
+  diagram_sources: &BTreeMap<String, Vec<u8>>,
+  diagram_previews: &BTreeMap<String, Vec<u8>>,
+  cover_preview_bytes: Option<&[u8]>,
+) -> Result<Vec<u8>, AuthError> {
+  if manifest.kind.as_deref() != Some("diagram") {
+    return Err(template_input_error(
+      "INVALID_DIAGRAM_KIND",
+      "diagram export requires manifest kind 'diagram'",
+    ));
+  }
+  let diagram = manifest.diagram.as_ref().ok_or_else(|| {
+    template_input_error(
+      "MISSING_DIAGRAM_METADATA",
+      "diagram export requires diagram manifest metadata",
+    )
+  })?;
+
+  let mut entries_to_write: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+  if let Some(cover) = cover_preview_bytes {
+    let cover_path = manifest.preview_path.as_deref().unwrap_or(DIAGRAM_COVER_PREVIEW_ENTRY);
+    if !is_safe_diagram_preview_svg_path(cover_path) {
+      return Err(template_input_error(
+        "INVALID_PREVIEW_PATH",
+        format!("invalid diagram cover preview path '{cover_path}'"),
+      ));
+    }
+    validate_static_svg_preview(cover)?;
+    entries_to_write.insert(cover_path.to_string(), cover.to_vec());
+  } else if manifest.preview_path.is_some() {
+    return Err(template_input_error(
+      "MISSING_COVER_PREVIEW",
+      "diagram export requires cover preview bytes when manifest declares preview_path",
+    ));
+  }
+
+  for entry in &diagram.templates {
+    if !is_safe_diagram_source_path(&entry.source_path, diagram.format) {
+      return Err(template_input_error(
+        "INVALID_SOURCE_PATH",
+        format!("invalid diagram source path '{}'", entry.source_path),
+      ));
+    }
+    let source = diagram_sources.get(&entry.id).ok_or_else(|| {
+      template_input_error(
+        "MISSING_DIAGRAM_SOURCE",
+        format!("diagram export missing source bytes for '{}'", entry.id),
+      )
+    })?;
+    if hex::encode(Sha256::digest(source)) != entry.source_sha256 {
+      return Err(template_input_error(
+        "CHECKSUM_MISMATCH",
+        format!("diagram export source '{}' checksum mismatch", entry.id),
+      ));
+    }
+    entries_to_write.insert(entry.source_path.clone(), source.clone());
+
+    if let Some(preview_path) = entry.preview_path.as_deref() {
+      if !is_safe_diagram_preview_svg_path(preview_path) {
+        return Err(template_input_error(
+          "INVALID_PREVIEW_PATH",
+          format!("invalid diagram preview path '{preview_path}'"),
+        ));
+      }
+      let preview = diagram_previews.get(&entry.id).ok_or_else(|| {
+        template_input_error(
+          "MISSING_DIAGRAM_PREVIEW",
+          format!("diagram export missing preview bytes for '{}'", entry.id),
+        )
+      })?;
+      if entry.preview_sha256.as_deref() != Some(hex::encode(Sha256::digest(preview)).as_str()) {
+        return Err(template_input_error(
+          "CHECKSUM_MISMATCH",
+          format!("diagram export preview '{}' checksum mismatch", entry.id),
+        ));
+      }
+      validate_static_svg_preview(preview)?;
+      entries_to_write.insert(preview_path.to_string(), preview.clone());
+    }
+  }
+
+  let mut buf = Vec::new();
+  {
+    let cursor = Cursor::new(&mut buf);
+    let mut writer = zip::ZipWriter::new(cursor);
+    let options = zip::write::FileOptions::<()>::default()
+      .compression_method(zip::CompressionMethod::Deflated)
+      .last_modified_time(zip::DateTime::default());
+
+    let manifest_json = serde_json::to_vec_pretty(manifest)
+      .map_err(|e| AuthError::InvalidInput(format!("failed to serialize manifest: {e}")))?;
+    writer
+      .start_file(MANIFEST_ENTRY, options)
+      .map_err(|e| AuthError::InvalidInput(format!("failed to write manifest.json: {e}")))?;
+    std::io::Write::write_all(&mut writer, &manifest_json)
+      .map_err(|e| AuthError::InvalidInput(format!("failed to write manifest.json: {e}")))?;
+
+    for (path, bytes) in entries_to_write {
+      writer
+        .start_file(path.as_str(), options)
+        .map_err(|e| AuthError::InvalidInput(format!("failed to write {path}: {e}")))?;
+      std::io::Write::write_all(&mut writer, &bytes)
+        .map_err(|e| AuthError::InvalidInput(format!("failed to write {path}: {e}")))?;
+    }
+
+    writer
+      .finish()
+      .map_err(|e| AuthError::InvalidInput(format!("failed to finalize diagram export bundle: {e}")))?;
+  }
+
+  Ok(buf)
+}
+
+/// Serializes any parsed template bundle (document, presentation, or diagram) back to its canonical ZIP archive.
 pub fn create_export_bundle_from_parsed(parsed: &ParsedBundle) -> Result<Vec<u8>, AuthError> {
   if parsed.format == TemplateInputFormat::PresentationTemplateBundle
     || parsed.manifest.kind.as_deref() == Some("presentation")
@@ -2065,6 +3375,15 @@ pub fn create_export_bundle_from_parsed(parsed: &ParsedBundle) -> Result<Vec<u8>
       cover,
       &parsed.layout_previews,
       parsed.master_potx_bytes.as_deref(),
+    )
+  } else if parsed.format == TemplateInputFormat::DiagramTemplateBundle
+    || parsed.manifest.kind.as_deref() == Some("diagram")
+  {
+    create_diagram_export_bundle(
+      &parsed.manifest,
+      &parsed.diagram_sources,
+      &parsed.diagram_previews,
+      parsed.preview_bytes.as_deref(),
     )
   } else {
     create_export_bundle(
@@ -2095,14 +3414,18 @@ mod tests {
       tags: vec!["meetings".to_string(), "agile".to_string()],
       locale: Some("en".to_string()),
       kind: Some("page".to_string()),
+      schema_version: None,
       min_server_version: None,
       checksum: None,
+      preview_path: None,
       localized_contents: BTreeMap::new(),
       title_policy: None,
       purpose: None,
       localized_titles: BTreeMap::new(),
       localized_descriptions: BTreeMap::new(),
+      locales: BTreeMap::new(),
       presentation: None,
+      diagram: None,
     }
   }
 
@@ -3238,13 +4561,16 @@ mod tests {
       tags: vec!["presentation".to_string(), "clean".to_string()],
       locale: Some("en".to_string()),
       kind: Some("presentation".to_string()),
+      schema_version: None,
       min_server_version: None,
       checksum: Some(sha256_hex(layouts_bytes)),
+      preview_path: None,
       localized_contents: BTreeMap::new(),
       title_policy: None,
       purpose: None,
       localized_titles: BTreeMap::new(),
       localized_descriptions: BTreeMap::new(),
+      locales: BTreeMap::new(),
       presentation: Some(PresentationTemplateManifest {
         aspect_ratio: "16:9".to_string(),
         slide_size: PresentationSlideSize {
@@ -3277,6 +4603,7 @@ mod tests {
         default_transition: None,
         master_potx_sha256: master_sha,
       }),
+      diagram: None,
     }
   }
 
@@ -3438,5 +4765,248 @@ mod tests {
       extract_presentation_master_potx_entry(&zip_bytes, limits).expect("selective master"),
       Some(master)
     );
+  }
+
+  fn sample_static_svg() -> Vec<u8> {
+    br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80" width="120" height="80"><rect x="4" y="4" width="112" height="72" rx="8" fill="#e2e8f0" stroke="#334155" stroke-width="2"/><circle cx="32" cy="40" r="10" fill="#2563eb"/><rect x="64" y="28" width="36" height="24" rx="4" fill="#10b981"/></svg>"##.to_vec()
+  }
+
+  fn sample_mermaid_source() -> Vec<u8> {
+    b"flowchart LR\n  Start([Submit]) --> Review{Budget Check}\n  Review -->|Approved| Store[(Audit DB)]\n  Review -->|Revise| Start\n".to_vec()
+  }
+
+  fn sample_bpmn_source() -> Vec<u8> {
+    br#"<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" id="Defs_1" targetNamespace="http://myoxus.local/bpmn">
+  <bpmn:process id="Process_1" isExecutable="false">
+    <bpmn:startEvent id="StartEvent_1" name="Start"/>
+    <bpmn:task id="Task_1" name="Review"/>
+    <bpmn:endEvent id="EndEvent_1" name="Done"/>
+    <bpmn:sequenceFlow id="Flow_1" sourceRef="StartEvent_1" targetRef="Task_1"/>
+    <bpmn:sequenceFlow id="Flow_2" sourceRef="Task_1" targetRef="EndEvent_1"/>
+  </bpmn:process>
+</bpmn:definitions>"#
+      .to_vec()
+  }
+
+  fn make_valid_diagram_manifest(
+    slug: &str,
+    format: DiagramTemplateFormat,
+    entries: Vec<DiagramTemplateEntry>,
+    cover_bytes: Option<&[u8]>,
+  ) -> Manifest {
+    let mut manifest = Manifest {
+      template_id: slug.to_string(),
+      version: "1.0.0".to_string(),
+      title: format!("Starter {} Templates", format.as_str()),
+      description: Some("Managed starter diagram bundle".to_string()),
+      category: Some("diagrams".to_string()),
+      tags: vec!["diagram".to_string(), format.as_str().to_string()],
+      locale: Some("en".to_string()),
+      kind: Some("diagram".to_string()),
+      schema_version: Some(1),
+      min_server_version: None,
+      checksum: None,
+      preview_path: cover_bytes.map(|_| DIAGRAM_COVER_PREVIEW_ENTRY.to_string()),
+      localized_contents: BTreeMap::new(),
+      title_policy: None,
+      purpose: None,
+      localized_titles: BTreeMap::from([("de".to_string(), "Diagramm-Vorlagen".to_string())]),
+      localized_descriptions: BTreeMap::from([("de".to_string(), "Verwaltetes Vorlagenpaket".to_string())]),
+      locales: BTreeMap::new(),
+      presentation: None,
+      diagram: Some(DiagramTemplateManifest {
+        format,
+        templates: entries,
+      }),
+    };
+    manifest.checksum = compute_diagram_bundle_checksum(&manifest, cover_bytes);
+    manifest
+  }
+
+  #[test]
+  fn diagram_bundle_mermaid_and_bpmn_roundtrip_and_compression_independent_checksum() {
+    let mmd = sample_mermaid_source();
+    let svg = sample_static_svg();
+    let mmd_entry = DiagramTemplateEntry {
+      id: "approval-flow".to_string(),
+      diagram_type: "flowchart".to_string(),
+      category: DiagramTemplateCategory::Processes,
+      complexity: DiagramTemplateComplexity::Starter,
+      title: "Approval Flow".to_string(),
+      description: "Clean single-decision approval workflow.".to_string(),
+      locales: BTreeMap::from([(
+        "de".to_string(),
+        DiagramTemplateLocaleOverride {
+          title: "Freigabeprozess".to_string(),
+          description: Some("Klarer Freigabeablauf.".to_string()),
+        },
+      )]),
+      tags: vec!["approval".to_string(), "workflow".to_string()],
+      source_path: "templates/approval-flow.mmd".to_string(),
+      source_sha256: sha256_hex(&mmd),
+      preview_path: Some("previews/approval-flow.svg".to_string()),
+      preview_sha256: Some(sha256_hex(&svg)),
+    };
+    let manifest = make_valid_diagram_manifest(
+      "myoxus-mermaid-test",
+      DiagramTemplateFormat::Mermaid,
+      vec![mmd_entry],
+      Some(&svg),
+    );
+    let sources = BTreeMap::from([("approval-flow".to_string(), mmd.clone())]);
+    let previews = BTreeMap::from([("approval-flow".to_string(), svg.clone())]);
+
+    let deflated_zip =
+      create_diagram_export_bundle(&manifest, &sources, &previews, Some(&svg)).expect("export mermaid diagram bundle");
+    let parsed_deflated = parse_bundle(&deflated_zip).expect("parse deflated diagram bundle");
+    assert_eq!(parsed_deflated.format, TemplateInputFormat::DiagramTemplateBundle);
+    assert_eq!(parsed_deflated.format.as_str(), "diagram_template_bundle");
+    assert_eq!(parsed_deflated.diagram_sources.get("approval-flow"), Some(&mmd));
+    assert_eq!(parsed_deflated.diagram_previews.get("approval-flow"), Some(&svg));
+    assert_eq!(parsed_deflated.preview_bytes.as_deref(), Some(svg.as_slice()));
+    assert!(
+      validate_manifest(&parsed_deflated.manifest)
+        .iter()
+        .all(|f| f.severity != ValidationSeverity::Error)
+    );
+    assert!(validate_content_checksum(&parsed_deflated.manifest, &parsed_deflated.content_checksum).is_ok());
+
+    // Re-pack with Stored compression (different raw ZIP bytes) and verify content_checksum stays identical.
+    let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
+    let stored_zip = create_zip_with_entries_and_options(
+      &[
+        (MANIFEST_ENTRY, manifest_bytes.as_slice()),
+        ("templates/approval-flow.mmd", mmd.as_slice()),
+        ("previews/approval-flow.svg", svg.as_slice()),
+        (DIAGRAM_COVER_PREVIEW_ENTRY, svg.as_slice()),
+      ],
+      zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+    );
+    assert_ne!(deflated_zip, stored_zip);
+    let parsed_stored = parse_bundle(&stored_zip).expect("parse stored diagram bundle");
+    assert_eq!(parsed_stored.content_checksum, parsed_deflated.content_checksum);
+    assert!(validate_content_checksum(&parsed_stored.manifest, &parsed_stored.content_checksum).is_ok());
+
+    // Selective extraction reads source and preview directly from the canonical ZIP.
+    let limits = TemplateBundleZipLimits::default();
+    let extracted_src = extract_diagram_entry_from_bundle(&deflated_zip, "approval-flow", false, limits)
+      .expect("extract source")
+      .expect("source present");
+    assert_eq!(extracted_src.format, DiagramTemplateFormat::Mermaid);
+    assert_eq!(extracted_src.bytes, mmd);
+    let extracted_prev = extract_diagram_entry_from_bundle(&deflated_zip, "approval-flow", true, limits)
+      .expect("extract preview")
+      .expect("preview present");
+    assert_eq!(extracted_prev.bytes, svg);
+    assert_eq!(
+      extract_bundle_preview_entry(&deflated_zip, None, limits).expect("extract cover"),
+      Some(svg)
+    );
+
+    // BPMN bundle without optional previews parses and roundtrips cleanly.
+    let bpmn = sample_bpmn_source();
+    let bpmn_entry = DiagramTemplateEntry {
+      id: "bpmn-approval".to_string(),
+      diagram_type: "bpmn".to_string(),
+      category: DiagramTemplateCategory::Processes,
+      complexity: DiagramTemplateComplexity::Starter,
+      title: "Approval Process".to_string(),
+      description: "Simple BPMN 2.0 approval flow.".to_string(),
+      locales: BTreeMap::new(),
+      tags: vec!["bpmn".to_string()],
+      source_path: "templates/bpmn-approval.bpmn".to_string(),
+      source_sha256: sha256_hex(&bpmn),
+      preview_path: None,
+      preview_sha256: None,
+    };
+    let bpmn_manifest =
+      make_valid_diagram_manifest("myoxus-bpmn-test", DiagramTemplateFormat::Bpmn, vec![bpmn_entry], None);
+    let bpmn_zip = create_diagram_export_bundle(
+      &bpmn_manifest,
+      &BTreeMap::from([("bpmn-approval".to_string(), bpmn.clone())]),
+      &BTreeMap::new(),
+      None,
+    )
+    .expect("export bpmn bundle");
+    let parsed_bpmn = parse_bundle(&bpmn_zip).expect("parse bpmn bundle");
+    assert_eq!(parsed_bpmn.format, TemplateInputFormat::DiagramTemplateBundle);
+    assert!(parsed_bpmn.preview_bytes.is_none());
+    let reexported_bpmn = create_export_bundle_from_parsed(&parsed_bpmn).expect("reexport bpmn bundle");
+    assert_eq!(
+      parse_bundle(&reexported_bpmn)
+        .unwrap()
+        .diagram_sources
+        .get("bpmn-approval"),
+      Some(&bpmn)
+    );
+    assert!(
+      extract_diagram_entry_from_bundle(&bpmn_zip, "bpmn-approval", true, limits)
+        .expect("missing optional preview is Ok(None)")
+        .is_none()
+    );
+    assert_eq!(normalize_diagram_type("flowchart-elk"), "flowchart");
+    assert_eq!(normalize_diagram_type("stateDiagram"), "stateDiagram-v2");
+    assert_eq!(normalize_diagram_type("classDiagram-v2"), "classDiagram");
+  }
+
+  #[test]
+  fn diagram_bundle_rejects_xxe_unsafe_svg_path_traversal_and_checksum_mismatch() {
+    // 1. BPMN XXE rejection
+    let xxe_bpmn = br#"<?xml version="1.0"?>
+<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"><bpmn:process id="P1"/></bpmn:definitions>"#;
+    let err = validate_bpmn_source(xxe_bpmn).expect_err("XXE BPMN must fail");
+    assert!(err.to_string().contains("INVALID_BPMN_XXE"), "{err}");
+
+    // 2. Active SVG preview rejections
+    for (case, payload) in [
+      ("script", br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#.as_slice()),
+      ("onload", br#"<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><rect width="10" height="10"/></svg>"#.as_slice()),
+      ("javascript-href", br#"<svg xmlns="http://www.w3.org/2000/svg"><a href="javascript:alert(1)"><rect width="10" height="10"/></a></svg>"#.as_slice()),
+      ("external-href", br#"<svg xmlns="http://www.w3.org/2000/svg"><image href="https://evil.example/a.png" width="10" height="10"/></svg>"#.as_slice()),
+    ] {
+      let err = validate_static_svg_preview(payload).expect_err(&format!("unsafe SVG case {case} must fail"));
+      assert!(err.to_string().contains("UNSAFE_PREVIEW_SVG"), "case {case}: {err}");
+    }
+
+    // 3. Path traversal & mismatched checksum rejection in diagram bundle ZIP
+    let mmd = sample_mermaid_source();
+    let mut bad_path_manifest = make_valid_diagram_manifest(
+      "bad-diagram-path",
+      DiagramTemplateFormat::Mermaid,
+      vec![DiagramTemplateEntry {
+        id: "escape".to_string(),
+        diagram_type: "flowchart".to_string(),
+        category: DiagramTemplateCategory::Processes,
+        complexity: DiagramTemplateComplexity::Starter,
+        title: "Escape".to_string(),
+        description: "Traversal test".to_string(),
+        locales: BTreeMap::new(),
+        tags: vec![],
+        source_path: "../escape.mmd".to_string(),
+        source_sha256: sha256_hex(&mmd),
+        preview_path: None,
+        preview_sha256: None,
+      }],
+      None,
+    );
+    assert!(
+      validate_manifest(&bad_path_manifest)
+        .iter()
+        .any(|f| f.code == "INVALID_SOURCE_PATH" && f.severity == ValidationSeverity::Error)
+    );
+
+    bad_path_manifest.diagram.as_mut().unwrap().templates[0].source_path = "templates/escape.mmd".to_string();
+    bad_path_manifest.diagram.as_mut().unwrap().templates[0].source_sha256 = "0".repeat(64);
+    let mismatch_zip = create_zip_with_entries(&[
+      (
+        MANIFEST_ENTRY,
+        serde_json::to_vec(&bad_path_manifest).unwrap().as_slice(),
+      ),
+      ("templates/escape.mmd", mmd.as_slice()),
+    ]);
+    let err = parse_bundle(&mismatch_zip).expect_err("checksum mismatch must fail");
+    assert!(err.to_string().contains("CHECKSUM_MISMATCH"), "{err}");
   }
 }

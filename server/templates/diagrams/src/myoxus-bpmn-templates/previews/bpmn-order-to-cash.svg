@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
+  <rect x="10" y="10" width="220" height="27" rx="3" fill="#3b82f6" fill-opacity="0.08" stroke="#3b82f6" stroke-opacity="0.4" stroke-width="1"/>
+  <rect x="10" y="37" width="220" height="29" rx="3" fill="#14b8a6" fill-opacity="0.08" stroke="#14b8a6" stroke-opacity="0.4" stroke-width="1"/>
+  <rect x="10" y="66" width="220" height="31" rx="3" fill="#6366f1" fill-opacity="0.08" stroke="#6366f1" stroke-opacity="0.4" stroke-width="1"/>
+  <rect x="10" y="97" width="220" height="28" rx="3" fill="#10b981" fill-opacity="0.08" stroke="#10b981" stroke-opacity="0.4" stroke-width="1"/>
+  <circle cx="24" cy="23" r="5" fill="#10b981"/>
+  <rect x="36" y="16" width="28" height="14" rx="3" fill="#3b82f6" fill-opacity="0.25" stroke="#3b82f6" stroke-width="1.2"/>
+  <rect x="36" y="44" width="28" height="14" rx="3" fill="#14b8a6" fill-opacity="0.25" stroke="#14b8a6" stroke-width="1.2"/>
+  <ellipse cx="82" cy="51" rx="8" ry="6" fill="#06b6d4" fill-opacity="0.28" stroke="#06b6d4" stroke-width="1.2"/>
+  <rect x="36" y="74" width="28" height="14" rx="3" fill="#6366f1" fill-opacity="0.25" stroke="#6366f1" stroke-width="1.2"/>
+  <polygon points="82,73 91,81 82,89 73,81" fill="#f59e0b" fill-opacity="0.28" stroke="#f59e0b" stroke-width="1.2"/>
+  <polygon points="104,73 113,81 104,89 95,81" fill="#f59e0b" fill-opacity="0.28" stroke="#f59e0b" stroke-width="1.2"/>
+  <rect x="122" y="74" width="32" height="14" rx="3" fill="#6366f1" fill-opacity="0.25" stroke="#6366f1" stroke-width="1.2"/>
+  <rect x="122" y="104" width="32" height="14" rx="3" fill="#10b981" fill-opacity="0.25" stroke="#10b981" stroke-width="1.2"/>
+  <polygon points="172,73 181,81 172,89 163,81" fill="#f59e0b" fill-opacity="0.28" stroke="#f59e0b" stroke-width="1.2"/>
+  <rect x="166" y="16" width="34" height="14" rx="3" fill="#3b82f6" fill-opacity="0.25" stroke="#3b82f6" stroke-width="1.2"/>
+  <circle cx="216" cy="23" r="5.5" stroke="#10b981" stroke-width="2"/>
+  <path d="M50 30V44M50 58V74M64 81H73M91 81H95M113 81H122M104 89V111H122M154 81H163M154 111H172V89M172 73V30M200 23H210" stroke="#64748b" stroke-width="1.1"/>
+</svg>

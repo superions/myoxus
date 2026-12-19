@@ -475,13 +475,16 @@ pub fn normalize_potx_to_presentation_bundle_with_limits(
     },
     locale: overrides.locale.clone().or_else(|| Some("en".to_string())),
     kind: Some("presentation".to_string()),
+    schema_version: None,
     min_server_version: None,
     checksum: Some(content_checksum),
+    preview_path: None,
     localized_contents: BTreeMap::new(),
     title_policy: None,
     purpose: None,
     localized_titles: overrides.localized_titles.clone(),
     localized_descriptions: overrides.localized_descriptions.clone(),
+    locales: BTreeMap::new(),
     presentation: Some(PresentationTemplateManifest {
       aspect_ratio: aspect_ratio_label(slide_w, slide_h),
       slide_size: PresentationSlideSize {
@@ -494,6 +497,7 @@ pub fn normalize_potx_to_presentation_bundle_with_limits(
       default_transition: overrides.default_transition.clone(),
       master_potx_sha256: Some(master_potx_sha256),
     }),
+    diagram: None,
   };
 
   let bundle_bytes = bundle::create_presentation_export_bundle(

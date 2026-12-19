@@ -7320,6 +7320,16 @@ export const workspaceLinkedFolderQuery: GraphQLQuery<
   query: `query workspaceLinkedFolder($workspaceId: UUID!, $folderId: String!, $includeChildren: Boolean!) { workspaceLinkedFolder( workspaceId: $workspaceId folderId: $folderId includeChildren: $includeChildren ) { name children { workspaceId id rowType name } } }`,
 };
 
+export const workspaceDiagramTemplatesQuery: GraphQLQuery<
+  Ops.WorkspaceDiagramTemplatesQuery,
+  Ops.WorkspaceDiagramTemplatesQueryVariables
+> = {
+  id: "workspaceDiagramTemplatesQuery",
+  op: "workspaceDiagramTemplates",
+  kind: "query",
+  query: `query workspaceDiagramTemplates($workspaceId: String!, $locale: String, $format: DiagramTemplateFormatGql, $diagramType: String) { workspace(id: $workspaceId) { diagramTemplates(locale: $locale, format: $format, diagramType: $diagramType) { templateId slug revisionId version title description format coverUrl templates { id diagramType category complexity title description tags sourceUrl previewUrl } updatedAt } } }`,
+};
+
 export const workspaceImportQuery: GraphQLQuery<
   Ops.WorkspaceImportQuery,
   Ops.WorkspaceImportQueryVariables

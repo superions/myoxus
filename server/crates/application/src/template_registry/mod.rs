@@ -49,7 +49,7 @@ pub use revisions::{
   attest_shipped_revision, shipped_default_provisioning_mode, template_revision_source_digest,
   validate_accepted_document_source,
 };
-pub(crate) use revisions::{revision_is_guide, revision_is_presentation};
+pub(crate) use revisions::{revision_is_diagram, revision_is_guide, revision_is_presentation};
 pub use store::{
   CatalogEntryWithKind, ImportTemplateBundleRequest, PortableDatabaseRowTemplate, RetiringTemplateSource,
   ShippedTemplateSelection, ShippedTemplateSelectionReport, TemplateBuilderNotificationPort,

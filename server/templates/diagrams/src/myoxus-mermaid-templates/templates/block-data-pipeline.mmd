@@ -1,0 +1,14 @@
+block-beta
+  columns 3
+  ingest(["Ingest Stream"]):1
+  validate{"Validate Schema"}:1
+  store[("Object Store")]:1
+  space:1
+  block:workers["Processing Workers"]:2
+    columns 2
+    parse["Parse & Enrich"]
+    index["Index & Publish"]
+  end
+  ingest --> validate
+  validate --> store
+  validate --> workers

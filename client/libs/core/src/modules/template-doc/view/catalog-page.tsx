@@ -18,11 +18,19 @@ import { useI18n } from "@myoxus/i18n";
 import {
   AllDocsGridViewIcon,
   AllDocsListViewIcon,
+  BarChart3Icon,
+  DatabaseIcon,
   DeleteIcon,
+  DiagramIcon,
   EditIcon,
+  GitBranchIcon,
+  MindmapIcon,
   MoreHorizontalIcon,
+  NetworkIcon,
   PlusIcon,
   TemplateIcon,
+  TimelineIcon,
+  WorkflowIcon,
 } from "@myoxus/icons/react";
 import { LiveData, useLiveData, useService } from "@myoxus/infra";
 import {
@@ -74,25 +82,30 @@ import {
   TableRow,
   TableScrollContainer,
   Text,
+  ThemeIcon,
   Title,
   useConfirmModal,
   WorkbenchHeaderFrame,
   WorkbenchHeaderTitle,
 } from "@myoxus/ui-facade";
-import type { MouseEvent, ReactNode } from "react";
+import type { ComponentType, MouseEvent, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useDocumentOperations } from "../../../components/hooks/myoxus/use-document-operations";
+import { remapBpmnTemplateIds } from "../../bpmn-editor/remap-bpmn-ids";
 import { DocsService } from "../../doc";
+import { MermaidDiagramsService } from "../../mermaid-diagrams";
 import { GuardService } from "../../permissions";
 import type {
   TemplateSourceOrigin,
+  WorkspaceDiagramTemplateEntryDescriptor,
   WorkspacePresentationTemplateDescriptor,
 } from "../services/template-doc";
 import {
   type LoadTemplateSuggestionsOptions,
   TemplateDocService,
   mapTemplateSuggestionItem,
+  normalizeDiagramTemplateType,
   TemplateSuggestionSurface,
 } from "../services/template-doc";
 import { TemplateInstantiationService } from "../services/template-instantiation";
@@ -100,10 +113,14 @@ import { BuiltinTemplateReconcilerService } from "../services/builtin-reconciler
 import {
   mergeTemplateCatalogRows,
   mapTemplateCatalogRow,
+  type DiagramTemplateCatalogEntry,
+  type TemplateCatalogDiagramCategory,
+  type TemplateCatalogDiagramFormat,
   type TemplateCatalogNativeSource,
   parseAssistantLibraryRoute,
   type AssistantLibraryAssociation,
   parseTemplateCatalogRouteState,
+  selectDiagramTemplates,
   selectPresentationTemplates,
   selectTemplateCatalogRows,
   templateCatalogRouteSearch,
@@ -116,6 +133,7 @@ import {
 } from "./catalog-model";
 import { revalidateCatalogTemplateSource } from "./catalog-application";
 import { TemplateCheckDialog } from "./template-check-dialog";
+import { useDiagramTemplates } from "./use-diagram-templates";
 import { useTemplateApplicationAction } from "./use-template-application";
 import { BuildingBlockPreview } from "./building-block-preview";
 import { templateFailureMessages } from "../services/template-application";
@@ -224,12 +242,12 @@ export function useTemplateCatalogInventory(state: TemplateCatalogRouteState) {
   }, [request, templateDocService]);
 
   useEffect(() => {
-    if (state.type === "presentations") return;
+    if (state.type === "presentations" || state.type === "diagrams") return;
     void templateDocService.loadTemplateSuggestions(request);
   }, [request, state.type, templateDocService]);
 
   useEffect(() => {
-    if (state.type === "presentations") return;
+    if (state.type === "presentations" || state.type === "diagrams") return;
     if (!active || !location.pathname.endsWith("/templates")) return;
     // Returning from source editing must refresh the server inventory even
     // when this Library filter already has a cached result.
@@ -410,7 +428,9 @@ function TemplateCatalogHeader() {
         </WorkbenchHeaderTitle>
       }
       right={
-        canCreate && state.type !== "presentations" ? (
+        canCreate &&
+        state.type !== "presentations" &&
+        state.type !== "diagrams" ? (
           <Button
             ref={triggerRef}
             data-testid="template-catalog-create"
@@ -1171,6 +1191,332 @@ function PresentationTemplateCatalogGrid({
   );
 }
 
+const DIAGRAM_TYPE_LABEL_KEYS = {
+  architecture: "com.myoxus.editor.mermaid.diagram-type-architecture",
+  block: "com.myoxus.editor.mermaid.diagram-type-block",
+  c4: "com.myoxus.editor.mermaid.diagram-type-c4",
+  classDiagram: "com.myoxus.editor.mermaid.diagram-type-class",
+  erDiagram: "com.myoxus.editor.mermaid.diagram-type-er",
+  flowchart: "com.myoxus.editor.mermaid.diagram-type-flowchart",
+  gantt: "com.myoxus.editor.mermaid.diagram-type-gantt",
+  gitGraph: "com.myoxus.editor.mermaid.diagram-type-git-graph",
+  journey: "com.myoxus.editor.mermaid.diagram-type-journey",
+  kanban: "com.myoxus.editor.mermaid.diagram-type-kanban",
+  mindmap: "com.myoxus.editor.mermaid.diagram-type-mindmap",
+  packet: "com.myoxus.editor.mermaid.diagram-type-packet",
+  pie: "com.myoxus.editor.mermaid.diagram-type-pie",
+  quadrantChart: "com.myoxus.editor.mermaid.diagram-type-quadrant",
+  radar: "com.myoxus.editor.mermaid.diagram-type-radar",
+  requirementDiagram: "com.myoxus.editor.mermaid.diagram-type-requirement",
+  sankey: "com.myoxus.editor.mermaid.diagram-type-sankey",
+  sequenceDiagram: "com.myoxus.editor.mermaid.diagram-type-sequence",
+  "stateDiagram-v2": "com.myoxus.editor.mermaid.diagram-type-state",
+  timeline: "com.myoxus.editor.mermaid.diagram-type-timeline",
+  treemap: "com.myoxus.editor.mermaid.diagram-type-treemap",
+  xychart: "com.myoxus.editor.mermaid.diagram-type-xychart",
+} as const;
+
+const MERMAID_CATALOG_TYPE_BY_DIAGRAM_TYPE: Readonly<Record<string, string>> = {
+  architecture: "architecture",
+  block: "block",
+  c4: "c4",
+  class: "class",
+  classdiagram: "class",
+  "classdiagram-v2": "class",
+  cynefin: "cynefin",
+  er: "er",
+  erdiagram: "er",
+  "event-modeling": "event-modeling",
+  eventmodeling: "event-modeling",
+  flowchart: "flowchart",
+  "flowchart-elk": "flowchart",
+  gantt: "gantt",
+  "git-graph": "git-graph",
+  gitgraph: "git-graph",
+  ishikawa: "ishikawa",
+  journey: "journey",
+  kanban: "kanban",
+  mindmap: "mindmap",
+  packet: "packet",
+  pie: "pie",
+  quadrant: "quadrant",
+  quadrantchart: "quadrant",
+  radar: "radar",
+  requirement: "requirement",
+  requirementdiagram: "requirement",
+  sankey: "sankey",
+  sequence: "sequence",
+  sequencediagram: "sequence",
+  state: "state",
+  statediagram: "state",
+  "statediagram-v2": "state",
+  swimlanes: "swimlanes",
+  timeline: "timeline",
+  "tree-view": "tree-view",
+  treeview: "tree-view",
+  treemap: "treemap",
+  venn: "venn",
+  wardley: "wardley",
+  "xy-chart": "xy-chart",
+  xychart: "xy-chart",
+};
+
+const GFX_NATIVE_MERMAID_TYPES = new Set([
+  "architecture",
+  "block",
+  "c4",
+  "class",
+  "er",
+  "flowchart",
+  "git-graph",
+  "mindmap",
+  "requirement",
+  "sequence",
+  "state",
+]);
+
+function resolveDiagramCatalogTypeLabel(
+  t: ReturnType<typeof useI18n>,
+  entry: Pick<
+    WorkspaceDiagramTemplateEntryDescriptor,
+    "diagramType" | "format"
+  >,
+): string {
+  const normalized = normalizeDiagramTemplateType(entry.diagramType);
+  if (entry.format === "bpmn" || normalized.toLowerCase() === "bpmn") {
+    return "BPMN";
+  }
+  const key =
+    DIAGRAM_TYPE_LABEL_KEYS[normalized as keyof typeof DIAGRAM_TYPE_LABEL_KEYS];
+  if (key) {
+    return t[key]();
+  }
+  return normalized || entry.format.toUpperCase();
+}
+
+function resolveDiagramCatalogFallbackIcon(
+  entry: Pick<
+    WorkspaceDiagramTemplateEntryDescriptor,
+    "diagramType" | "format"
+  >,
+): ComponentType {
+  const normalized = normalizeDiagramTemplateType(entry.diagramType);
+  if (entry.format === "bpmn" || normalized.toLowerCase() === "bpmn") {
+    return WorkflowIcon;
+  }
+  switch (normalized) {
+    case "mindmap":
+      return MindmapIcon;
+    case "timeline":
+    case "gantt":
+      return TimelineIcon;
+    case "gitGraph":
+      return GitBranchIcon;
+    case "erDiagram":
+      return DatabaseIcon;
+    case "architecture":
+    case "c4":
+    case "block":
+    case "packet":
+      return NetworkIcon;
+    case "pie":
+    case "quadrantChart":
+    case "radar":
+    case "sankey":
+    case "xychart":
+    case "treemap":
+      return BarChart3Icon;
+    default:
+      return DiagramIcon;
+  }
+}
+
+function diagramCatalogEdgelessOpenTarget(docId: string, editBpmn: boolean) {
+  const search = new URLSearchParams({ mode: "edgeless" });
+  if (editBpmn) search.set("editBpmn", "1");
+  return `/${encodeURIComponent(docId)}?${search.toString()}`;
+}
+
+function DiagramTemplateCatalogGrid({
+  templates,
+  canCreate,
+  failedPreviewUrls,
+  markPreviewFailed,
+  loadSource,
+}: {
+  templates: readonly DiagramTemplateCatalogEntry[];
+  canCreate: boolean;
+  failedPreviewUrls: ReadonlySet<string>;
+  markPreviewFailed: (url: string) => void;
+  loadSource: (
+    entry: WorkspaceDiagramTemplateEntryDescriptor,
+    signal?: AbortSignal,
+  ) => Promise<string>;
+}) {
+  const t = useI18n();
+  const mermaidDiagramsService = useService(MermaidDiagramsService);
+  const workbench = useService(WorkbenchService).workbench;
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const applying = useRef(false);
+
+  const handleUseTemplate = useCallback(
+    async (
+      entry: DiagramTemplateCatalogEntry,
+      event: MouseEvent<HTMLButtonElement>,
+    ) => {
+      if (applying.current || !canCreate) return;
+      const key = `${entry.bundleRevisionId}:${entry.id}`;
+      applying.current = true;
+      setPendingKey(key);
+      try {
+        const source = await loadSource(entry);
+        const pending =
+          entry.format === "bpmn"
+            ? mermaidDiagramsService.createDiagram({
+                format: "bpmn",
+                source: remapBpmnTemplateIds(source),
+                title: entry.title,
+                type: "bpmn",
+              })
+            : (() => {
+                const normalized = normalizeDiagramTemplateType(
+                  entry.diagramType,
+                ).toLowerCase();
+                const type =
+                  MERMAID_CATALOG_TYPE_BY_DIAGRAM_TYPE[normalized] ??
+                  "flowchart";
+                return mermaidDiagramsService.createDiagram({
+                  format: "mermaid",
+                  source,
+                  title: entry.title,
+                  type,
+                  edgelessPlacement: GFX_NATIVE_MERMAID_TYPES.has(type)
+                    ? "native"
+                    : undefined,
+                });
+              })();
+        const result = await pending;
+        if (result.status !== "ready") {
+          notify.error({
+            title: t["com.myoxus.diagrams.catalog.create-error"](),
+          });
+          return;
+        }
+        workbench.open(
+          diagramCatalogEdgelessOpenTarget(
+            result.docId,
+            entry.format === "bpmn",
+          ),
+          { at: inferOpenMode(event) },
+        );
+      } catch {
+        notify.error({
+          title: t["com.myoxus.diagrams.catalog.create-error"](),
+        });
+      } finally {
+        applying.current = false;
+        setPendingKey(null);
+      }
+    },
+    [canCreate, loadSource, mermaidDiagramsService, t, workbench],
+  );
+
+  return (
+    <SimpleGrid
+      cols={{ base: 1, sm: 2, lg: 3 }}
+      data-testid="template-catalog-diagrams-grid"
+    >
+      {templates.map((entry) => {
+        const key = `${entry.bundleRevisionId}:${entry.id}`;
+        const isPending = pendingKey === key;
+        const hasLivePreview =
+          Boolean(entry.previewUrl) &&
+          !failedPreviewUrls.has(entry.previewUrl!);
+        const familyLabel = resolveDiagramCatalogTypeLabel(t, entry);
+        const FallbackIcon = resolveDiagramCatalogFallbackIcon(entry);
+
+        return (
+          <Card
+            key={key}
+            withBorder
+            fullHeight
+            padding="default"
+            data-testid={`diagram-template-catalog-card-${entry.id}`}
+          >
+            <Stack h="100%" justify="space-between">
+              <Stack>
+                <MediaPreviewFrame aspectRatio="16 / 9" fit="contain">
+                  {hasLivePreview && entry.previewUrl ? (
+                    <MediaPreviewImage
+                      src={entry.previewUrl}
+                      alt={entry.title}
+                      fit="contain"
+                      onError={() => markPreviewFailed(entry.previewUrl!)}
+                    />
+                  ) : (
+                    <Stack align="center" gap="2xs">
+                      <ThemeIcon variant="light" size="md">
+                        <FallbackIcon />
+                      </ThemeIcon>
+                      <MyoxusText
+                        tone="secondary"
+                        typographySlot="caption"
+                        truncate
+                      >
+                        {familyLabel}
+                      </MyoxusText>
+                    </Stack>
+                  )}
+                </MediaPreviewFrame>
+                <Stack gap="xs">
+                  <CardTitle>{entry.title}</CardTitle>
+                  {entry.description ? (
+                    <MyoxusText
+                      tone="secondary"
+                      typographySlot="body-small"
+                      lineClamp={2}
+                    >
+                      {entry.description}
+                    </MyoxusText>
+                  ) : null}
+                  <Group gap="xs" wrap="wrap">
+                    <Badge tone={entry.format === "bpmn" ? "success" : "info"}>
+                      {familyLabel}
+                    </Badge>
+                    <Badge
+                      tone={
+                        entry.complexity === "advanced" ? "info" : "neutral"
+                      }
+                    >
+                      {entry.complexity === "advanced"
+                        ? t[
+                            "com.myoxus.editor.diagram.template.complexity.advanced"
+                          ]()
+                        : t[
+                            "com.myoxus.editor.diagram.template.complexity.starter"
+                          ]()}
+                    </Badge>
+                  </Group>
+                </Stack>
+              </Stack>
+              <Group justify="flex-end">
+                <Button
+                  variant="secondary"
+                  loading={isPending}
+                  disabled={!canCreate || pendingKey !== null}
+                  onClick={(event) => void handleUseTemplate(entry, event)}
+                >
+                  {t["com.myoxus.templates.library.use"]()}
+                </Button>
+              </Group>
+            </Stack>
+          </Card>
+        );
+      })}
+    </SimpleGrid>
+  );
+}
+
 /** Presentation only: inventory, source permissions and commands keep their existing owners. */
 function TemplateCatalogGallery({
   rows,
@@ -1409,6 +1755,10 @@ export function TemplateCatalogInventoryContent({
 
   const { refresh, loadMore, rows, suggestions } =
     useTemplateCatalogInventory(state);
+  const [diagramFormat, setDiagramFormat] =
+    useState<TemplateCatalogDiagramFormat>("all");
+  const [diagramCategory, setDiagramCategory] =
+    useState<TemplateCatalogDiagramCategory>("all");
   const presentationInventory = usePresentationTemplatesInventory(
     !picker && state.type === "presentations",
     t.language,
@@ -1416,6 +1766,29 @@ export function TemplateCatalogInventoryContent({
   const selectedPresentations = useMemo(
     () => selectPresentationTemplates(presentationInventory.items, state),
     [presentationInventory.items, state],
+  );
+  const diagramInventory = useDiagramTemplates({
+    enabled: !picker && state.type === "diagrams",
+  });
+  const diagramEntries = useMemo<DiagramTemplateCatalogEntry[]>(
+    () =>
+      diagramInventory.bundles.flatMap((bundle) =>
+        bundle.templates.map((entry) => ({
+          ...entry,
+          updatedAt: bundle.updatedAt,
+        })),
+      ),
+    [diagramInventory.bundles],
+  );
+  const selectedDiagrams = useMemo(
+    () =>
+      selectDiagramTemplates(diagramEntries, {
+        search: state.search,
+        sort: state.sort,
+        format: diagramFormat,
+        category: diagramCategory,
+      }),
+    [diagramCategory, diagramEntries, diagramFormat, state.search, state.sort],
   );
   const templateDocService = useService(TemplateDocService);
   const reconciler = useService(BuiltinTemplateReconcilerService);
@@ -1511,34 +1884,52 @@ export function TemplateCatalogInventoryContent({
     },
     [location, selectionRows, state, view, picker],
   );
-  const clearFilters = useCallback(
-    () =>
-      updateState({ search: "", origin: "all", sort: "name-asc", tag: null }),
-    [updateState],
-  );
+  const clearFilters = useCallback(() => {
+    setDiagramFormat("all");
+    setDiagramCategory("all");
+    updateState({ search: "", origin: "all", sort: "name-asc", tag: null });
+  }, [updateState]);
   const isPresentations = state.type === "presentations";
+  const isDiagrams = state.type === "diagrams";
   const isLoading = isPresentations
     ? selectedPresentations.length === 0 &&
       (presentationInventory.status === "idle" ||
         presentationInventory.status === "loading")
-    : selectedRows.length === 0 &&
-      (suggestions.status === "idle" || suggestions.status === "loading");
+    : isDiagrams
+      ? selectedDiagrams.length === 0 &&
+        (diagramInventory.status === "idle" ||
+          diagramInventory.status === "loading")
+      : selectedRows.length === 0 &&
+        (suggestions.status === "idle" || suggestions.status === "loading");
   const isError = isPresentations
     ? presentationInventory.status === "error"
-    : suggestions.status === "error";
+    : isDiagrams
+      ? diagramInventory.status === "error"
+      : suggestions.status === "error";
   const noResults = isPresentations
     ? presentationInventory.status === "ready" &&
       selectedPresentations.length === 0 &&
       (presentationInventory.items.length > 0 || Boolean(state.search))
-    : suggestions.status === "ready" &&
-      selectedRows.length === 0 &&
-      (typeRows.length > 0 ||
-        Boolean(state.search || state.tag || state.origin !== "all"));
+    : isDiagrams
+      ? diagramInventory.status === "ready" &&
+        selectedDiagrams.length === 0 &&
+        (diagramInventory.entries.length > 0 ||
+          Boolean(state.search) ||
+          diagramFormat !== "all" ||
+          diagramCategory !== "all")
+      : suggestions.status === "ready" &&
+        selectedRows.length === 0 &&
+        (typeRows.length > 0 ||
+          Boolean(state.search || state.tag || state.origin !== "all"));
   const empty = isPresentations
     ? !noResults &&
       presentationInventory.status === "ready" &&
       presentationInventory.items.length === 0
-    : !noResults && suggestions.status === "ready" && typeRows.length === 0;
+    : isDiagrams
+      ? !noResults &&
+        diagramInventory.status === "ready" &&
+        diagramInventory.entries.length === 0
+      : !noResults && suggestions.status === "ready" && typeRows.length === 0;
   const sourceInInventory = selectedRows.some(
     (row) => row.docId === selectedSource,
   );
@@ -1687,14 +2078,18 @@ export function TemplateCatalogInventoryContent({
                 ? t["com.myoxus.templates.library.blocks.search"]()
                 : state.type === "presentations"
                   ? t["com.myoxus.templates.library.presentations.search"]()
-                  : t["com.myoxus.templates.library.search"]()
+                  : state.type === "diagrams"
+                    ? t["com.myoxus.editor.diagram.template.search"]()
+                    : t["com.myoxus.templates.library.search"]()
             }
             placeholder={
               state.type === "building-blocks"
                 ? t["com.myoxus.templates.library.blocks.search"]()
                 : state.type === "presentations"
                   ? t["com.myoxus.templates.library.presentations.search"]()
-                  : t["com.myoxus.templates.library.search"]()
+                  : state.type === "diagrams"
+                    ? t["com.myoxus.editor.diagram.template.search"]()
+                    : t["com.myoxus.templates.library.search"]()
             }
             value={state.search}
             onChange={(value) => updateState({ search: value }, false)}
@@ -1719,16 +2114,80 @@ export function TemplateCatalogInventoryContent({
                   value: "presentations",
                   label: t["com.myoxus.templates.library.type.presentations"](),
                 },
+                {
+                  value: "diagrams",
+                  label: t["com.myoxus.templates.library.type.diagrams"](),
+                },
               ]}
               value={state.type}
-              onChange={(value) =>
-                updateState({ type: value as TemplateCatalogType, tag: null })
-              }
+              onChange={(value) => {
+                setDiagramFormat("all");
+                setDiagramCategory("all");
+                updateState({ type: value as TemplateCatalogType, tag: null });
+              }}
             />
           ) : undefined
         }
         filters={
-          state.type === "presentations" ? undefined : (
+          state.type === "presentations" ? undefined : state.type ===
+            "diagrams" ? (
+            <>
+              <Select
+                contentSized
+                data-testid="template-catalog-diagram-format"
+                aria-label={t[
+                  "com.myoxus.templates.library.diagrams.format.label"
+                ]()}
+                data={[
+                  {
+                    value: "all",
+                    label:
+                      t["com.myoxus.templates.library.diagrams.format.all"](),
+                  },
+                  { value: "mermaid", label: "Mermaid" },
+                  { value: "bpmn", label: "BPMN" },
+                ]}
+                value={diagramFormat}
+                onChange={(value) =>
+                  value &&
+                  setDiagramFormat(value as TemplateCatalogDiagramFormat)
+                }
+              />
+              <Select
+                contentSized
+                data-testid="template-catalog-diagram-category"
+                aria-label={t["com.myoxus.diagrams.catalog.categories"]()}
+                data={[
+                  {
+                    value: "all",
+                    label: t["com.myoxus.diagrams.catalog.category.all"](),
+                  },
+                  {
+                    value: "processes",
+                    label:
+                      t["com.myoxus.diagrams.catalog.category.processes"](),
+                  },
+                  {
+                    value: "software",
+                    label: t["com.myoxus.diagrams.catalog.category.software"](),
+                  },
+                  {
+                    value: "planning",
+                    label: t["com.myoxus.diagrams.catalog.category.planning"](),
+                  },
+                  {
+                    value: "data",
+                    label: t["com.myoxus.diagrams.catalog.category.data"](),
+                  },
+                ]}
+                value={diagramCategory}
+                onChange={(value) =>
+                  value &&
+                  setDiagramCategory(value as TemplateCatalogDiagramCategory)
+                }
+              />
+            </>
+          ) : (
             <>
               {state.type === "building-blocks" ? (
                 <Select
@@ -1823,21 +2282,26 @@ export function TemplateCatalogInventoryContent({
             onClick={() =>
               void (isPresentations
                 ? presentationInventory.refresh()
-                : refresh())
+                : isDiagrams
+                  ? diagramInventory.refresh()
+                  : refresh())
             }
           >
             {t["Retry"]()}
           </Button>
         </Alert>
       ) : null}
-      {!isPresentations && suggestions.reconcileRequired && !picker ? (
+      {!isPresentations &&
+      !isDiagrams &&
+      suggestions.reconcileRequired &&
+      !picker ? (
         <Alert title={t["com.myoxus.template-list.reconcile-required"]()}>
           <Button variant="secondary" onClick={() => void recover()}>
             {t["Retry"]()}
           </Button>
         </Alert>
       ) : null}
-      {!isPresentations && suggestions.stale ? (
+      {!isPresentations && !isDiagrams && suggestions.stale ? (
         <Alert title={t["com.myoxus.templates.library.stale"]()}>
           <Button variant="secondary" onClick={() => void refresh()}>
             {t["Retry"]()}
@@ -1857,7 +2321,9 @@ export function TemplateCatalogInventoryContent({
                   ? t["com.myoxus.templates.library.blocks.empty"]()
                   : state.type === "presentations"
                     ? t["com.myoxus.templates.library.presentations.empty"]()
-                    : t["com.myoxus.templates.library.empty"]()}
+                    : state.type === "diagrams"
+                      ? t["com.myoxus.templates.library.diagrams.empty"]()
+                      : t["com.myoxus.templates.library.empty"]()}
             </EmptyStateTitle>
           }
           description={
@@ -1869,7 +2335,11 @@ export function TemplateCatalogInventoryContent({
                   ? t[
                       "com.myoxus.templates.library.presentations.empty-description"
                     ]()
-                  : t["com.myoxus.templates.library.empty-description"]()
+                  : state.type === "diagrams"
+                    ? t[
+                        "com.myoxus.templates.library.diagrams.empty-description"
+                      ]()
+                    : t["com.myoxus.templates.library.empty-description"]()
           }
           cta={
             noResults ? (
@@ -1888,6 +2358,14 @@ export function TemplateCatalogInventoryContent({
           templates={selectedPresentations}
           inventoryItems={presentationInventory.items}
           canCreate={Boolean(canCreate)}
+        />
+      ) : state.type === "diagrams" ? (
+        <DiagramTemplateCatalogGrid
+          templates={selectedDiagrams}
+          canCreate={Boolean(canCreate)}
+          failedPreviewUrls={diagramInventory.failedPreviewUrls}
+          markPreviewFailed={diagramInventory.markPreviewFailed}
+          loadSource={diagramInventory.loadSource}
         />
       ) : state.type === "building-blocks" ? (
         <Flex flex={1} mih={0} gap="md">

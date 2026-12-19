@@ -10,6 +10,8 @@
   "author": "Myoxus Contributors",
   "license": "AGPL-3.0-or-later AND MIT",
   "dependencies": {
+    "@mermaid-js/core": "13.0.0",
+    "@mermaid-js/plugin-hand-drawn": "13.0.0",
     "@myoxus/icons": "workspace:*",
     "@myoxus/theme": "workspace:*",
     "@preact/signals-core": "^1.14.5",
@@ -20,12 +22,14 @@
     "dayjs": "^1.11.23",
     "dompurify": "3.5.1",
     "marked": "^16.3.0",
-    "mermaid": "patch:mermaid@npm%3A12.4.0#~/.yarn/patches/mermaid-npm-12.4.0-myoxus.patch",
+    "mermaid": "13.0.0",
     "react": "19.3.1",
     "ts-dedent": "^2.2.0",
     "yaml": "2.9.1"
   },
   "devDependencies": {
+    "@mermaid-js/diagram-state": "13.0.0",
+    "@mermaid-js/shared": "13.0.0",
     "@types/react-dom": "^19.3.0",
     "react-dom": "19.3.1"
   },

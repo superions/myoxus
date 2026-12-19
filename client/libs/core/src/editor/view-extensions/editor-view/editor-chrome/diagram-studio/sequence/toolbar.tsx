@@ -43,12 +43,11 @@ import {
   Stack,
   ToolbarQuickGroup,
 } from "@myoxus/ui-facade";
-import {
-  MERMAID_EXAMPLE_TEMPLATE_PACK,
-  type MermaidSequenceControlKind,
-  type MermaidSequenceMessageArrow,
-  type MermaidSequenceNotePlacement,
-  type SequenceParticipantType,
+import type {
+  MermaidSequenceControlKind,
+  MermaidSequenceMessageArrow,
+  MermaidSequenceNotePlacement,
+  SequenceParticipantType,
 } from "@virgultum/block-mermaid";
 import type { EditorHost } from "@virgultum/editor/std";
 import {
@@ -65,10 +64,6 @@ import {
   keepEditorFocus,
 } from "../shell";
 import { SequenceStudioController } from "./controller";
-
-const SEQUENCE_TEMPLATES = MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
-  (entry) => entry.diagramType === "sequenceDiagram",
-);
 
 const SEQUENCE_ARROW_OPTIONS: ReadonlyArray<{
   readonly arrow: MermaidSequenceMessageArrow;
@@ -969,7 +964,7 @@ export function SequenceStudioToolbar({
       onRedo={() => controller.redo()}
       source={state.source}
       onApplySource={(nextSource) => controller.applySource(nextSource)}
-      templates={SEQUENCE_TEMPLATES}
+      diagramType="sequenceDiagram"
       onLoadTemplate={(source) => controller.loadExampleTemplate(source)}
       onExportMmd={() => controller.exportMmd(docTitle || "Sequence")}
       onExportSvg={() => void controller.exportSvg(docTitle || "Sequence")}

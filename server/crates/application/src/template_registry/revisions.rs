@@ -85,6 +85,8 @@ pub(super) fn ensure_same_stored_revision_content(
     || incoming.preview_bytes != stored.preview_bytes
     || incoming.layout_previews != stored.layout_previews
     || incoming.master_potx_bytes != stored.master_potx_bytes
+    || incoming.diagram_sources != stored.diagram_sources
+    || incoming.diagram_previews != stored.diagram_previews
     || Some(&incoming_manifest) != revision.manifest.as_ref()
   {
     return Err(AuthError::InvalidInput(format!(
@@ -140,8 +142,10 @@ pub fn validate_accepted_document_source(
     || revision.bundle_blob_id.is_none()
     || revision.checksum.is_none()
     || !matches!(revision.state, RevisionState::Published | RevisionState::Deprecated)
-    || revision_is_guide(&revision)
-    || template_revision_source_digest(&revision) != revision_digest
+    || revision_is_guide(revision)
+    || revision_is_presentation(revision)
+    || revision_is_diagram(revision)
+    || template_revision_source_digest(revision) != revision_digest
   {
     return Err(AuthError::InvalidInput("accepted document source unavailable".into()));
   }
@@ -164,6 +168,15 @@ pub(crate) fn revision_is_presentation(revision: &TemplateRevision) -> bool {
     .and_then(|manifest| manifest.get("kind"))
     .and_then(Value::as_str)
     == Some("presentation")
+}
+
+pub(crate) fn revision_is_diagram(revision: &TemplateRevision) -> bool {
+  revision
+    .manifest
+    .as_ref()
+    .and_then(|manifest| manifest.get("kind"))
+    .and_then(Value::as_str)
+    == Some("diagram")
 }
 
 /// Release defaults manage reusable sources, not independent reader copies.

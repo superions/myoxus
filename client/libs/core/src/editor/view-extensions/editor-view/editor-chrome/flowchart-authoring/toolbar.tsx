@@ -45,7 +45,6 @@ import {
   ToolbarQuickGroup,
 } from "@myoxus/ui-facade";
 import {
-  MERMAID_EXAMPLE_TEMPLATE_PACK,
   mermaidShapeSyntaxLabel,
   type MermaidVisualDirection,
   type MermaidVisualEdgeLinkType,
@@ -121,10 +120,6 @@ const EDGE_LINK_TYPES: ReadonlyArray<{
   { value: "circle", labelKey: "com.myoxus.editor.mermaid.shape-circle" },
   { value: "cross", labelKey: "com.myoxus.editor.mermaid.option-cross" },
 ];
-
-const FLOWCHART_TEMPLATE_EXAMPLES = MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
-  (entry) => entry.diagramType === "flowchart",
-);
 
 function ShapeGalleryGrid({
   group,
@@ -1296,7 +1291,7 @@ export function FlowchartAuthoringToolbar({
       onRedo={() => controller.redo()}
       source={state.source}
       onApplySource={(nextSource) => controller.applySource(nextSource)}
-      templates={FLOWCHART_TEMPLATE_EXAMPLES}
+      diagramType="flowchart"
       onLoadTemplate={(source) => controller.loadExampleTemplate(source)}
       onExportMmd={() => controller.exportMmd(docTitle || "Flowchart")}
       onExportSvg={() => void controller.exportSvg(docTitle || "Flowchart")}

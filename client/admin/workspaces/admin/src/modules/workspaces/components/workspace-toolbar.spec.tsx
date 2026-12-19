@@ -41,7 +41,7 @@ describe("workspace inventory toolbar", () => {
   test("opens labelled secondary filters and preserves false flag values", async () => {
     const input = { ...props(), flags: { public: false } };
     render(
-      <MyoxusUIProvider>
+      <MyoxusUIProvider env="test">
         <WorkspaceToolbar {...input} />
       </MyoxusUIProvider>,
     );
@@ -70,7 +70,7 @@ describe("workspace inventory toolbar", () => {
       gitSyncFilter: "failed" as const,
     };
     render(
-      <MyoxusUIProvider>
+      <MyoxusUIProvider env="test">
         <WorkspaceToolbar {...input} />
       </MyoxusUIProvider>,
     );
@@ -99,7 +99,7 @@ describe("workspace inventory toolbar", () => {
       flags: { public: true },
     };
     render(
-      <MyoxusUIProvider>
+      <MyoxusUIProvider env="test">
         <WorkspaceToolbar {...input} />
       </MyoxusUIProvider>,
     );

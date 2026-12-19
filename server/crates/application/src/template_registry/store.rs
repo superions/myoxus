@@ -186,7 +186,7 @@ pub trait TemplateRegistryStore: Send + Sync {
   async fn count_catalog_entries(&self, status_filter: Option<TemplateStatus>) -> AuthResult<i64>;
 
   /// List catalog entries along with their authoritative revision manifest `kind`,
-  /// optionally filtered by `status_filter` and `kind_filter` (`"presentation"`, `"document"`, or a manifest kind).
+  /// optionally filtered by `status_filter` and `kind_filter` (`"presentation"`, `"diagram"`, `"document"`, or a manifest kind).
   async fn list_catalog_entries_with_kind(
     &self,
     status_filter: Option<TemplateStatus>,
@@ -199,7 +199,12 @@ pub trait TemplateRegistryStore: Send + Sync {
     Ok(
       entries
         .into_iter()
-        .filter(|_| !matches!(filter_norm.as_deref(), Some("presentation" | "presentations")))
+        .filter(|_| {
+          !matches!(
+            filter_norm.as_deref(),
+            Some("presentation" | "presentations" | "diagram" | "diagrams")
+          )
+        })
         .map(|entry| CatalogEntryWithKind { entry, kind: None })
         .collect(),
     )
@@ -212,7 +217,10 @@ pub trait TemplateRegistryStore: Send + Sync {
     kind_filter: Option<&str>,
   ) -> AuthResult<i64> {
     let filter_norm = kind_filter.map(|s| s.trim().to_ascii_lowercase());
-    if matches!(filter_norm.as_deref(), Some("presentation" | "presentations")) {
+    if matches!(
+      filter_norm.as_deref(),
+      Some("presentation" | "presentations" | "diagram" | "diagrams")
+    ) {
       return Ok(0);
     }
     self.count_catalog_entries(status_filter).await

@@ -37,10 +37,9 @@ import {
   PopoverTarget,
   Stack,
 } from "@myoxus/ui-facade";
-import {
-  MERMAID_EXAMPLE_TEMPLATE_PACK,
-  type MermaidStateDirection,
-  type NamedStateNotation,
+import type {
+  MermaidStateDirection,
+  NamedStateNotation,
 } from "@virgultum/block-mermaid";
 import type { EditorHost } from "@virgultum/editor/std";
 import {
@@ -57,12 +56,6 @@ import {
   keepEditorFocus,
 } from "../shell";
 import { StateStudioController } from "./controller";
-
-const STATE_TEMPLATES = MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
-  (entry) =>
-    entry.diagramType === "stateDiagram-v2" ||
-    entry.diagramType === "stateDiagram",
-);
 
 const STATE_DIRECTIONS: readonly MermaidStateDirection[] = [
   "TB",
@@ -866,7 +859,7 @@ export function StateStudioToolbar({
       onRedo={() => controller.redo()}
       source={state.source}
       onApplySource={(nextSource) => controller.applySource(nextSource)}
-      templates={STATE_TEMPLATES}
+      diagramType="stateDiagram-v2"
       onLoadTemplate={(source) => controller.loadExampleTemplate(source)}
       onExportMmd={() => controller.exportMmd(docTitle || "state-diagram")}
       onExportSvg={() => void controller.exportSvg(docTitle || "state-diagram")}

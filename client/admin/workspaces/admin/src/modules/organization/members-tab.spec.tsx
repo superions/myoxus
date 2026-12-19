@@ -170,7 +170,7 @@ vi.mock("./use-user-management", async () => {
 import { MembersTab } from "./members-tab";
 
 function renderWithProvider(node: React.ReactElement) {
-  return render(<MyoxusUIProvider>{node}</MyoxusUIProvider>);
+  return render(<MyoxusUIProvider env="test">{node}</MyoxusUIProvider>);
 }
 
 function expectNoMembersLegacyChrome(root: ParentNode): void {
@@ -345,7 +345,7 @@ describe("MembersTab", () => {
     expect(screen.getByTestId("organization-member-drawer")).toBeTruthy();
     apiMocks.deleting = true;
     rerender(
-      <MyoxusUIProvider>
+      <MyoxusUIProvider env="test">
         <MembersTab />
       </MyoxusUIProvider>,
     );

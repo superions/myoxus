@@ -408,7 +408,7 @@ pub async fn run(cmd: TemplatesCommand, svc: &Services, json: bool) -> anyhow::R
     TemplatesCommand::List => list(pool, json).await,
     TemplatesCommand::Import(args) => import(args, svc).await,
     TemplatesCommand::ImportPotx(args) => import_potx(args, svc).await,
-    TemplatesCommand::Export(args) => export(args, pool, json).await,
+    TemplatesCommand::Export(args) => export(args, pool, svc, json).await,
     TemplatesCommand::Show(args) => show(args, pool, json).await,
     TemplatesCommand::BumpBuilderVersion(args) => bump_builder_version(args, svc, json).await,
     TemplatesCommand::Archive(args) => archive(args, svc).await,
@@ -784,14 +784,18 @@ async fn import(args: TemplatesImportArgs, svc: &Services) -> anyhow::Result<()>
     tags: bundle.tags.clone(),
     locale: None,
     kind: None,
+    schema_version: None,
     min_server_version: None,
     checksum: Some(checksum.clone()),
+    preview_path: None,
     localized_contents: std::collections::BTreeMap::new(),
     title_policy: None,
     purpose: None,
     localized_titles: std::collections::BTreeMap::new(),
     localized_descriptions: std::collections::BTreeMap::new(),
+    locales: std::collections::BTreeMap::new(),
     presentation: None,
+    diagram: None,
   };
 
   let store = Arc::new(SqlxTemplateRegistryStore::new(svc.pool.clone()));
@@ -833,8 +837,8 @@ async fn import(args: TemplatesImportArgs, svc: &Services) -> anyhow::Result<()>
   Ok(())
 }
 
-#[instrument(skip(pool))]
-async fn export(args: TemplatesExportArgs, pool: &PgPool, json: bool) -> anyhow::Result<()> {
+#[instrument(skip(pool, svc))]
+async fn export(args: TemplatesExportArgs, pool: &PgPool, svc: &Services, json: bool) -> anyhow::Result<()> {
   let template_id: Uuid = args
     .template_id
     .parse()
@@ -858,10 +862,10 @@ async fn export(args: TemplatesExportArgs, pool: &PgPool, json: bool) -> anyhow:
   let (id, slug, title, description, category, tags, status) =
     entry_row.ok_or_else(|| anyhow::anyhow!("template not found: {}", template_id))?;
 
-  // Load the latest published revision (fall back to latest draft if none published).
-  let revision_row: Option<(Uuid, String, String, Option<String>)> = sqlx::query_as(
+  // Load the latest published revision (fall back to latest validated/draft if none published).
+  let revision_row: Option<(Uuid, String, String, Option<String>, Option<String>)> = sqlx::query_as(
     r#"
-      SELECT id, version, state, checksum
+      SELECT id, version, state, checksum, bundle_blob_id
       FROM template_revisions
       WHERE template_id = $1
       ORDER BY
@@ -880,17 +884,83 @@ async fn export(args: TemplatesExportArgs, pool: &PgPool, json: bool) -> anyhow:
   .await
   .context("could not query revisions")?;
 
-  let (rev_id, version, state, checksum) =
+  let (rev_id, version, state, checksum, bundle_blob_id) =
     revision_row.ok_or_else(|| anyhow::anyhow!("template {} has no revisions", template_id))?;
 
-  // The bundle content is not stored in the DB (it lives in blob storage).
-  // For the CLI export we produce a JSON bundle with metadata only.
-  // If content bytes were stored, they would be base64-encoded here.
-  // We set ydoc to an empty base64 string and note the limitation.
+  let explicit_json = args
+    .output
+    .as_ref()
+    .and_then(|p| p.extension())
+    .and_then(|ext| ext.to_str())
+    .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+
+  if !explicit_json && let Some(blob_id) = bundle_blob_id.as_deref() {
+    let storage = svc.blob_storage().context("could not initialize blob storage")?;
+    let blob = storage
+      .read_blob(blob_id)
+      .await
+      .with_context(|| format!("could not read bundle blob {blob_id}"))?;
+    let parsed = myoxus_application::template_registry::bundle::parse_bundle_with_limits(
+      &blob.data,
+      myoxus_application::template_registry::bundle::TemplateBundleZipLimits::default(),
+    )
+    .map_err(|error| anyhow::anyhow!("failed to parse stored bundle: {error}"))?;
+    let zip_bytes = if matches!(state.as_str(), "published" | "deprecated") {
+      svc
+        .template_registry
+        .export_revision_bundle(rev_id, &parsed, None)
+        .await
+        .map_err(|error| anyhow::anyhow!("failed to export revision bundle: {error}"))?
+    } else {
+      blob.data.to_vec()
+    };
+    let output_path = args
+      .output
+      .unwrap_or_else(|| PathBuf::from(format!("{}-{}.zip", slug, version)));
+    std::fs::write(&output_path, &zip_bytes)
+      .with_context(|| format!("could not write to: {}", output_path.display()))?;
+
+    if json {
+      print_json(&serde_json::json!({
+        "id": id,
+        "revision_id": rev_id,
+        "slug": slug,
+        "title": title,
+        "version": version,
+        "state": state,
+        "status": status,
+        "format": parsed.format.as_str(),
+        "checksum": checksum.unwrap_or_default(),
+        "bytes": zip_bytes.len(),
+        "output": output_path.display().to_string(),
+      }));
+    } else {
+      println!("Template bundle exported.");
+      println!("  ID       : {id}");
+      println!("  Revision : {rev_id}");
+      println!("  Slug     : {slug}");
+      println!("  Title    : {title}");
+      println!("  Version  : {version}");
+      println!("  State    : {state}");
+      println!("  Format   : {}", parsed.format.as_str());
+      println!("  Bytes    : {}", zip_bytes.len());
+      println!("  Output   : {}", output_path.display());
+    }
+    info!(
+      template_id = %id,
+      revision_id = %rev_id,
+      format = %parsed.format.as_str(),
+      output = %output_path.display(),
+      "templates.export.done"
+    );
+    return Ok(());
+  }
+
+  // Fallback metadata-only JSON export when requested explicitly or no bundle blob exists.
   warn!(
       template_id = %id,
       revision_id = %rev_id,
-      "CLI export does not include ydoc content (no blob storage access) — metadata-only export"
+      "CLI export writing metadata-only JSON (explicit .json output or no bundle_blob_id)"
   );
 
   let bundle = TemplateBundleJson {
@@ -901,12 +971,11 @@ async fn export(args: TemplatesExportArgs, pool: &PgPool, json: bool) -> anyhow:
     tags: tags.clone(),
     version: version.clone(),
     checksum: checksum.clone().unwrap_or_default(),
-    ydoc: B64.encode(b""), // placeholder — content not available via CLI without blob storage
+    ydoc: B64.encode(b""),
   };
 
   let bundle_json = serde_json::to_string_pretty(&bundle).context("could not serialize export bundle")?;
 
-  // Determine output path.
   let output_path = args
     .output
     .unwrap_or_else(|| PathBuf::from(format!("{}-{}.json", slug, version)));
@@ -925,8 +994,6 @@ async fn export(args: TemplatesExportArgs, pool: &PgPool, json: bool) -> anyhow:
     println!("  State    : {state}");
     println!("  Status   : {status}");
     println!("  Output   : {}", output_path.display());
-    println!();
-    println!("Note: ydoc content is not included (no blob storage access in CLI context).");
   }
 
   info!(

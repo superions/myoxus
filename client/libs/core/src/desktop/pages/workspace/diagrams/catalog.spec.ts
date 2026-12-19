@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, test } from "vitest";
 
 import {
   DIAGRAM_CATALOG,
   getDiagramCatalogEntries,
   getDiagramCatalogMaturity,
-  MERMAID_CATALOG_TEMPLATE_PACK,
   recentDiagramDocs,
 } from "./catalog";
 
@@ -177,35 +178,33 @@ describe("diagram catalog contracts", () => {
     expect(
       sourceOnlyEntries.find((entry) => entry.id === "venn")?.source,
     ).not.toContain('title "');
-    expect(
-      MERMAID_CATALOG_TEMPLATE_PACK.some(
-        (entry) =>
-          entry.id === "flowchart-approval" && entry.source.includes("-->"),
-      ),
-    ).toBe(true);
-    expect(
-      MERMAID_CATALOG_TEMPLATE_PACK.some(
-        (entry) =>
-          entry.id === "sequence-basic" &&
-          entry.source.includes("participant User"),
-      ),
-    ).toBe(true);
-    for (const templateId of [
-      "gantt-release",
-      "timeline-product",
-      "kanban-sprint",
-      "journey-onboarding",
-      "packet-ipv4-header",
-      "pie-revenue-mix",
-      "quadrant-roadmap",
-      "radar-platform",
-      "sankey-traffic",
-      "xychart-growth",
-      "treemap-budget",
+    const manifestPath = path.resolve(
+      __dirname,
+      "../../../../../../../..",
+      "server/templates/diagrams/src/myoxus-mermaid-templates/manifest.source.json",
+    );
+    const shippedManifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+      diagram: { templates: Array<{ id: string; diagramType: string }> };
+    };
+    const shippedTypes = new Set(
+      shippedManifest.diagram.templates.map((entry) => entry.diagramType),
+    );
+    for (const requiredType of [
+      "flowchart",
+      "sequenceDiagram",
+      "gantt",
+      "timeline",
+      "kanban",
+      "journey",
+      "packet",
+      "pie",
+      "quadrantChart",
+      "radar",
+      "sankey",
+      "xychart",
+      "treemap",
     ]) {
-      expect(
-        MERMAID_CATALOG_TEMPLATE_PACK.some((entry) => entry.id === templateId),
-      ).toBe(true);
+      expect(shippedTypes.has(requiredType), requiredType).toBe(true);
     }
   });
 

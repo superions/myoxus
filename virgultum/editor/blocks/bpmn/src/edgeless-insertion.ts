@@ -10,6 +10,7 @@ import type * as Y from "yjs";
 import {
   type BpmnInsertionResult,
   createBpmnBlockInsertProps,
+  type InsertBpmnBlockOptions,
   insertPreparedBpmnBlockAt,
 } from "./commands.js";
 
@@ -21,6 +22,7 @@ export function insertBpmnEdgelessNote(
   point: IPoint,
   width?: number,
   height?: number,
+  options?: Pick<InsertBpmnBlockOptions, "source" | "caption">,
 ): BpmnInsertionResult {
   const store = std.store;
   const root = store.root;
@@ -31,7 +33,12 @@ export function insertBpmnEdgelessNote(
     !Number.isFinite(point.y)
   )
     return { ok: false, code: "BPMN_INSERT_CONTEXT", residueRetained: false };
-  const props = createBpmnBlockInsertProps();
+  let props: ReturnType<typeof createBpmnBlockInsertProps>;
+  try {
+    props = createBpmnBlockInsertProps(options);
+  } catch {
+    return { ok: false, code: "BPMN_SOURCE_REJECTED", residueRetained: false };
+  }
   const noteId = store.workspace.idGenerator();
   if (!noteId || store.doc.yBlocks.has(noteId))
     return { ok: false, code: "BPMN_INSERT_CONTEXT", residueRetained: false };

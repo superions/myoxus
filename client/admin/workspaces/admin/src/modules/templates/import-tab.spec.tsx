@@ -38,7 +38,7 @@ vi.mock("@myoxus/ui-facade", async (importOriginal) => {
 import { ImportTab } from "./import-tab";
 
 function renderWithFacade(ui: ReactElement) {
-  return render(<MyoxusUIProvider>{ui}</MyoxusUIProvider>);
+  return render(<MyoxusUIProvider env="test">{ui}</MyoxusUIProvider>);
 }
 
 describe("ImportTab", () => {
@@ -268,6 +268,99 @@ describe("ImportTab", () => {
     expect(
       screen.getByTestId("templates-import-layout-content"),
     ).not.toBeNull();
+  });
+
+  test("accepts .zip diagram template bundles and renders format and contained templates without spurious cover image", async () => {
+    mockImportTemplateBundle.mockResolvedValue({
+      admin: {
+        importTemplate: {
+          entry: {
+            id: "tpl-diag-1",
+            slug: "org-mermaid-pack",
+            title: "Org Mermaid Pack",
+          },
+          revision: {
+            id: "rev-diag-1",
+            version: "1.0.0",
+            state: "VALIDATED",
+            kind: "diagram",
+            coverUrl: null,
+            manifest: {
+              kind: "diagram",
+              diagram: {
+                format: "mermaid",
+                templates: [
+                  {
+                    id: "release-pipeline",
+                    diagramType: "flowchart",
+                    category: "processes",
+                    complexity: "starter",
+                    title: "Release Pipeline",
+                    description: "Build, review, and deploy stages.",
+                    sourcePath: "templates/release-pipeline.mmd",
+                  },
+                  {
+                    id: "service-mesh",
+                    diagramType: "sequenceDiagram",
+                    category: "software",
+                    complexity: "advanced",
+                    title: "Service Mesh Auth",
+                    description: "mTLS token exchange across gateways.",
+                    sourcePath: "templates/service-mesh.mmd",
+                  },
+                ],
+              },
+            },
+          },
+          detectedFormat: "diagram_template_bundle",
+          normalized: false,
+          ignoredEntriesCount: 0,
+          warnings: [],
+        },
+      },
+    });
+
+    const { container } = renderWithFacade(<ImportTab />);
+    expect(screen.getByText("Diagram template bundle (.zip)")).not.toBeNull();
+    expect(
+      screen.getByText(
+        "Expected ZIP entries: manifest.json (kind: diagram) and templates/*.mmd or templates/*.bpmn. Optional: previews/*.svg.",
+      ),
+    ).not.toBeNull();
+
+    const input = container.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    const file = new File(["zip-bytes"], "org-mermaid-pack.zip", {
+      type: "application/zip",
+    });
+    fireEvent.change(input, { target: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: "Upload & Validate" }));
+
+    await waitFor(() => {
+      expect(mockImportTemplateBundle).toHaveBeenCalledWith(file);
+      expect(
+        screen.getByTestId("templates-import-diagram-preview"),
+      ).not.toBeNull();
+    });
+    expect(
+      screen.getAllByText("Diagram template bundle (.zip)").length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("Contained diagram templates (2)")).not.toBeNull();
+    expect(screen.getByText("Mermaid")).not.toBeNull();
+    expect(
+      screen.getByTestId("templates-import-diagram-release-pipeline"),
+    ).not.toBeNull();
+    expect(
+      screen.getByTestId("templates-import-diagram-service-mesh"),
+    ).not.toBeNull();
+    expect(screen.getByText("Starter")).not.toBeNull();
+    expect(screen.getByText("Advanced")).not.toBeNull();
+    expect(
+      screen
+        .getByTestId("templates-import-diagram-preview")
+        .querySelector("img"),
+    ).toBeNull();
   });
 
   test("rejects unsupported file extensions before uploading", () => {

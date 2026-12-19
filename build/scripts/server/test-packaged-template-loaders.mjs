@@ -152,6 +152,7 @@ for (const family of [
   "assistants",
   "documents",
   "presentations",
+  "diagrams",
 ]) {
   assert.equal(
     existsSync(join(root, "templates", family)),
@@ -173,6 +174,37 @@ for (const slug of [
         component.nativeIdentity?.id === slug,
     ),
     `Basis must include ${slug} presentationTemplate`,
+  );
+}
+for (const [slug, expectedFormat] of [
+  ["myoxus-mermaid-templates", "mermaid"],
+  ["myoxus-bpmn-templates", "bpmn"],
+]) {
+  const component = baseManifest.components.find(
+    (candidate) =>
+      candidate.kind === "diagramTemplate" &&
+      candidate.nativeIdentity?.id === slug,
+  );
+  assert(component, `Basis must include ${slug} diagramTemplate`);
+  const diagramExport = baseManifest.exports.find(
+    (entry) => entry.source.component === component.id,
+  );
+  assert(
+    diagramExport?.document?.newWorkspaceDefault === true,
+    `Basis must export ${slug} as a newWorkspaceDefault diagramTemplate`,
+  );
+  const diagramArchive = await readZip(
+    archiveBytes(baseArchive, component.path),
+  );
+  const diagramManifest = JSON.parse(
+    archiveText(diagramArchive, "manifest.json"),
+  );
+  assert.equal(diagramManifest.kind, "diagram");
+  assert.equal(diagramManifest.diagram?.format, expectedFormat);
+  assert(
+    Array.isArray(diagramManifest.diagram?.templates) &&
+      diagramManifest.diagram.templates.length > 0,
+    `${slug} must declare diagram templates`,
   );
 }
 const nativeComponent = async (kind) => {

@@ -88,7 +88,6 @@ export {
   keepEditorFocus,
   type DiagramStudioGalleryItem,
   type DiagramStudioShellProps,
-  type DiagramStudioTemplateOption,
 } from "./shell";
 export {
   ENABLED_DIAGRAM_STUDIO_FAMILIES,

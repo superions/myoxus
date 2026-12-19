@@ -1,0 +1,20 @@
+sequenceDiagram
+  autonumber
+  participant Producer as Event Producer
+  participant Dispatcher as Webhook Worker
+  participant Target as Partner Endpoint
+  participant Store@{ "type": "database" } as Event Store
+  Producer->>Store: Persist domain event
+  Producer->>Dispatcher: Enqueue delivery job
+  Dispatcher->>Target: POST /hooks (HMAC signature)
+  alt 2xx acknowledged
+    Target-->>Dispatcher: 202 Accepted
+    Dispatcher->>Store: Mark delivery succeeded
+  else Timeout or 5xx error
+    Target-->>Dispatcher: 503 Service Unavailable
+    Dispatcher->>Store: Increment attempt counter
+    opt Max retries exhausted
+      Dispatcher->>Store: Move payload to dead-letter queue
+      Dispatcher-->>Producer: Emit delivery failed alert
+    end
+  end

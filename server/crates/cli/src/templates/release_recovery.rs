@@ -60,7 +60,14 @@ struct ReleaseSource {
   default: bool,
   guide: bool,
   presentation: bool,
+  diagram: bool,
   revisions: BTreeMap<String, Arc<ParsedBundle>>,
+}
+
+impl ReleaseSource {
+  fn is_catalog_only(&self) -> bool {
+    self.presentation || self.diagram
+  }
 }
 
 #[derive(FromRow)]
@@ -243,7 +250,9 @@ fn release_sources(
     for component in &bundle.manifest.components {
       if !matches!(
         component.kind,
-        FeatureComponentKind::DocumentTemplate | FeatureComponentKind::PresentationTemplate
+        FeatureComponentKind::DocumentTemplate
+          | FeatureComponentKind::PresentationTemplate
+          | FeatureComponentKind::DiagramTemplate
       ) {
         continue;
       }
@@ -256,6 +265,8 @@ fn release_sources(
       source.guide |= parsed.manifest.purpose == Some(bundle::TemplatePurpose::Guide);
       source.presentation |= component.kind == FeatureComponentKind::PresentationTemplate
         || parsed.manifest.kind.as_deref() == Some("presentation");
+      source.diagram |=
+        component.kind == FeatureComponentKind::DiagramTemplate || parsed.manifest.kind.as_deref() == Some("diagram");
       source.revisions.insert(identity.version.clone(), Arc::new(parsed));
       if active {
         for export in bundle
@@ -343,7 +354,7 @@ async fn inspect(
     ensure!(
       release
         .get(slug)
-        .is_some_and(|source| !source.guide && !source.presentation)
+        .is_some_and(|source| !source.guide && !source.is_catalog_only())
         && !key.is_empty(),
       "unknown orphan source identity"
     );
@@ -641,8 +652,8 @@ async fn inspect(
     } else if preserved {
       "preserve-explicit-policy"
     } else if let Some(assignment) = assignment {
-      if current && source.presentation {
-        // Presentation templates are catalog/revision-only and never
+      if current && source.is_catalog_only() {
+        // Presentation and diagram templates are catalog/revision-only and never
         // materialize a workspace document or instance row during reconcile.
         "current"
       } else if current && assignment.state.is_none() {
@@ -929,15 +940,15 @@ async fn run_workspace(
     .reconcile_workspace_templates(workspace)
     .await
     .map_err(|error| anyhow::anyhow!(error.to_string()))?;
-  let presentation_ids: BTreeSet<Uuid> = catalog
+  let catalog_only_ids: BTreeSet<Uuid> = catalog
     .iter()
-    .filter(|entry| documents.get(&entry.slug).is_some_and(|source| source.presentation))
+    .filter(|entry| documents.get(&entry.slug).is_some_and(ReleaseSource::is_catalog_only))
     .map(|entry| entry.id)
     .collect();
   for id in desired {
-    if presentation_ids.contains(&id) {
-      // Presentation templates are consumed directly from their published
-      // catalog revision; reconcile intentionally skips document materialization.
+    if catalog_only_ids.contains(&id) {
+      // Presentation and diagram templates are consumed directly from their
+      // published catalog revision; reconcile intentionally skips document materialization.
       continue;
     }
     ensure!(

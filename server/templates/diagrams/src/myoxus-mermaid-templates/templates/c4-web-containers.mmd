@@ -1,0 +1,11 @@
+C4Container
+  title Web Platform Containers
+  Person(user, "Workspace User", "Collaborates on documents and diagrams")
+  System_Boundary(platform, "Myoxus Platform") {
+    Container(web, "Web App", "React", "Interactive collaborative client")
+    Container(api, "API Server", "Rust", "GraphQL, sync, and auth engine")
+    ContainerDb(db, "Primary Database", "PostgreSQL", "Stores documents and metadata")
+  }
+  Rel(user, web, "Uses", "HTTPS")
+  Rel(web, api, "Calls", "GraphQL / WebSocket")
+  Rel(api, db, "Reads and writes", "SQL")

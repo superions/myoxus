@@ -1,0 +1,31 @@
+classDiagram
+  direction TB
+  class Order {
+    +OrderId id
+    +OrderStatus status
+    +addLine(sku, qty) void
+    +confirm() OrderConfirmed
+  }
+  class OrderLine {
+    +string sku
+    +int quantity
+    +Money unitPrice
+  }
+  class Money {
+    +int amountMinor
+    +string currency
+    +add(other) Money
+  }
+  class OrderConfirmed {
+    +OrderId orderId
+    +datetime occurredAt
+  }
+  class OrderRepository {
+    <<interface>>
+    +findById(id) Order
+    +save(order) void
+  }
+  Order *-- OrderLine : contains
+  OrderLine --> Money : priced in
+  Order ..> OrderConfirmed : emits
+  OrderRepository ..> Order : persists

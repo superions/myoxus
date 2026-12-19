@@ -255,6 +255,19 @@ pub(super) fn read_feature_bundle_with_budget(
           ));
         }
       }
+      FeatureComponentKind::DiagramTemplate => {
+        let cache_key = (FeatureComponentKind::DiagramTemplate, component.path.clone());
+        let identity = if let Some(identity) = documents.get(&cache_key) {
+          identity.clone()
+        } else {
+          let identity = diagram_identity(component_bytes, &component.path, budget)?;
+          documents.insert(cache_key, identity.clone());
+          identity
+        };
+        if component.native_identity.as_ref() != Some(&identity) {
+          return Err(invalid(&component.path, "native diagram identity/version mismatch"));
+        }
+      }
       FeatureComponentKind::Workflow => {
         if component_bytes.len() > 4 * 1024 * 1024 {
           return Err(invalid(&component.path, "native workflow byte limit exceeded"));
@@ -364,6 +377,32 @@ pub(super) fn presentation_identity(
   if let Some(master) = parsed.master_potx_bytes.as_deref() {
     budget.account(master).map_err(|error| invalid(path, error))?;
   }
+  Ok(FeatureBundleIdentity {
+    id: parsed.manifest.template_id,
+    version: parsed.manifest.version,
+  })
+}
+pub(super) fn diagram_identity(
+  bytes: &[u8],
+  path: &str,
+  budget: &mut NestedArchiveBudget,
+) -> RepoResult<FeatureBundleIdentity> {
+  budget.account(bytes).map_err(|error| invalid(path, error))?;
+  let parsed = parse_bundle_with_limits(bytes, archive_limits()).map_err(|error| invalid(path, error))?;
+  if parsed.format != TemplateInputFormat::DiagramTemplateBundle || parsed.manifest.kind.as_deref() != Some("diagram") {
+    return Err(invalid(
+      path,
+      "diagram component requires a canonical native DiagramTemplateBundle",
+    ));
+  }
+  if let Some(error) = validate_manifest(&parsed.manifest)
+    .into_iter()
+    .find(|error| matches!(error.severity, ValidationSeverity::Error))
+  {
+    return Err(invalid(path, error.message));
+  }
+  validate_content_checksum(&parsed.manifest, &parsed.content_checksum)
+    .map_err(|error| invalid(path, error.message))?;
   Ok(FeatureBundleIdentity {
     id: parsed.manifest.template_id,
     version: parsed.manifest.version,

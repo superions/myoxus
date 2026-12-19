@@ -87,15 +87,31 @@ export function openMantineSelectListbox(select: HTMLElement): HTMLElement {
   return listbox;
 }
 
-/** Selects one option from the listbox owned by the supplied Select control. */
+/**
+ * Selects one option from the listbox owned by the supplied Select control.
+ *
+ * Mantine 9.9+ keeps `display-none` Combobox dropdowns `visibility: hidden` on
+ * the synchronous click tick until Floating UI's async positioning resolves,
+ * which makes `dom-accessibility-api` compute empty names for option children.
+ * Match `role="option"` nodes inside the ARIA-owned listbox by label text so
+ * synchronous callers remain deterministic without weakening ownership checks.
+ */
 export function selectMantineOption(
   select: HTMLElement,
   option: string | RegExp,
 ): void {
-  fireEvent.click(
-    within(openMantineSelectListbox(select)).getByRole("option", {
-      name: option,
-      hidden: true,
-    }),
-  );
+  const listbox = openMantineSelectListbox(select);
+  const options = within(listbox).getAllByRole("option", { hidden: true });
+  const labelOf = (el: HTMLElement) =>
+    (el.getAttribute("aria-label") ?? el.textContent ?? "").trim();
+  const matches = options.filter((el) => {
+    const label = labelOf(el);
+    return typeof option === "string" ? label === option : option.test(label);
+  });
+  if (matches.length !== 1) {
+    throw new Error(
+      `Expected exactly 1 Mantine option matching ${String(option)}, found ${matches.length} (available: ${options.map(labelOf).join(", ")})`,
+    );
+  }
+  fireEvent.click(matches[0]);
 }

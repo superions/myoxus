@@ -39,7 +39,6 @@ import {
   Stack,
   ToolbarQuickGroup,
 } from "@myoxus/ui-facade";
-import { MERMAID_EXAMPLE_TEMPLATE_PACK } from "@virgultum/block-mermaid";
 import type { EditorHost } from "@virgultum/editor/std";
 import {
   useCallback,
@@ -61,12 +60,6 @@ import {
   type ClassMemberVisibility,
   type ClassRelationPresetKey,
 } from "./controller";
-
-const CLASS_TEMPLATES = MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
-  (entry) =>
-    entry.diagramType === "classDiagram" ||
-    entry.diagramType === "classDiagram-v2",
-);
 
 const CLASS_DIRECTIONS: readonly ClassDirection[] = ["TB", "LR", "BT", "RL"];
 
@@ -1106,7 +1099,7 @@ export function ClassStudioToolbar({
       onRedo={() => controller.redo()}
       source={state.source}
       onApplySource={(nextSource) => controller.applySource(nextSource)}
-      templates={CLASS_TEMPLATES}
+      diagramType="classDiagram"
       onLoadTemplate={(source) => controller.loadExampleTemplate(source)}
       onExportMmd={() => controller.exportMmd(docTitle || "class-diagram")}
       onExportSvg={() => void controller.exportSvg(docTitle || "class-diagram")}

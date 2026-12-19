@@ -592,14 +592,18 @@ fn test_manifest(template_id: &str) -> bundle::Manifest {
     tags: vec!["meetings".to_string(), "agile".to_string()],
     locale: Some("en".to_string()),
     kind: Some("page".to_string()),
+    schema_version: None,
     min_server_version: None,
     checksum: None,
+    preview_path: None,
     localized_contents: std::collections::BTreeMap::new(),
     title_policy: None,
     purpose: None,
     localized_titles: std::collections::BTreeMap::new(),
     localized_descriptions: std::collections::BTreeMap::new(),
+    locales: std::collections::BTreeMap::new(),
     presentation: None,
+    diagram: None,
   }
 }
 
@@ -634,14 +638,18 @@ fn valid_template_bundle(slug: &str) -> Vec<u8> {
     tags: vec!["audit".to_string()],
     locale: None,
     kind: None,
+    schema_version: None,
     min_server_version: None,
     checksum: None,
+    preview_path: None,
     localized_contents: std::collections::BTreeMap::new(),
     title_policy: None,
     purpose: None,
     localized_titles: std::collections::BTreeMap::new(),
     localized_descriptions: std::collections::BTreeMap::new(),
+    locales: std::collections::BTreeMap::new(),
     presentation: None,
+    diagram: None,
   };
   bundle::create_export_bundle(
     &manifest,
@@ -1805,4 +1813,116 @@ fn content_hash_is_stable_and_hex_encoded() {
   assert_ne!(abc_hash, abcd_hash);
   assert!(abc_hash.chars().all(|c| c.is_ascii_hexdigit()));
   assert_eq!(abc_hash.len(), 64);
+}
+
+#[tokio::test]
+async fn diagram_template_revision_is_excluded_from_reconcile_and_suggestions() {
+  use crate::template_registry::bundle::{
+    DiagramTemplateCategory, DiagramTemplateComplexity, DiagramTemplateEntry, DiagramTemplateFormat,
+    DiagramTemplateManifest, compute_diagram_bundle_checksum, create_diagram_export_bundle,
+  };
+  use sha2::{Digest, Sha256};
+
+  let store = Arc::new(RecordingTemplateRegistryStore::default());
+  let service = TemplateRegistryService::new(store.clone()).with_materialization(
+    DocService::new(Arc::new(crate::doc::PanicDocStore)),
+    Arc::new(NullBlobStorage),
+  );
+  let workspace_id = Uuid::new_v4();
+  let actor = Uuid::new_v4();
+  let mmd = b"flowchart LR\n  A([Start]) --> B([Done])\n".to_vec();
+  let mut manifest = bundle::Manifest {
+    template_id: "myoxus-diagram-isolation-test".to_string(),
+    version: "1.0.0".to_string(),
+    title: "Diagram Isolation Bundle".to_string(),
+    description: Some("Test diagram bundle".to_string()),
+    category: Some("diagrams".to_string()),
+    tags: vec!["diagram".to_string()],
+    locale: Some("en".to_string()),
+    kind: Some("diagram".to_string()),
+    schema_version: Some(1),
+    min_server_version: None,
+    checksum: None,
+    preview_path: None,
+    localized_contents: std::collections::BTreeMap::new(),
+    title_policy: None,
+    purpose: None,
+    localized_titles: std::collections::BTreeMap::new(),
+    localized_descriptions: std::collections::BTreeMap::new(),
+    locales: std::collections::BTreeMap::new(),
+    presentation: None,
+    diagram: Some(DiagramTemplateManifest {
+      format: DiagramTemplateFormat::Mermaid,
+      templates: vec![DiagramTemplateEntry {
+        id: "starter-flow".to_string(),
+        diagram_type: "flowchart".to_string(),
+        category: DiagramTemplateCategory::Processes,
+        complexity: DiagramTemplateComplexity::Starter,
+        title: "Starter Flow".to_string(),
+        description: "Basic flow".to_string(),
+        locales: std::collections::BTreeMap::new(),
+        tags: vec!["flow".to_string()],
+        source_path: "templates/starter-flow.mmd".to_string(),
+        source_sha256: hex::encode(Sha256::digest(&mmd)),
+        preview_path: None,
+        preview_sha256: None,
+      }],
+    }),
+  };
+  manifest.checksum = compute_diagram_bundle_checksum(&manifest, None);
+  let zip_bytes = create_diagram_export_bundle(
+    &manifest,
+    &std::collections::BTreeMap::from([("starter-flow".to_string(), mmd)]),
+    &std::collections::BTreeMap::new(),
+    None,
+  )
+  .expect("build diagram bundle");
+
+  let (entry, revision, _) = service
+    .import_from_bundle(&zip_bytes, actor)
+    .await
+    .expect("import diagram bundle");
+  assert_eq!(revision.state, RevisionState::Validated);
+  let published = service
+    .publish_revision(revision.id)
+    .await
+    .expect("publish diagram bundle");
+  assert!(revision_is_diagram(&published));
+
+  service
+    .assign_template_to_workspace(
+      workspace_id,
+      entry.id,
+      SelectionMode::Published,
+      None,
+      ProvisioningMode::ManagedUntilLocalEdit,
+    )
+    .await
+    .expect("assign diagram bundle");
+
+  let instances = service
+    .reconcile_workspace_templates(workspace_id)
+    .await
+    .expect("reconcile skips diagram bundle");
+  assert!(
+    instances.is_empty(),
+    "diagram bundles must never materialize workspace page documents"
+  );
+
+  let suggestion_service =
+    crate::template_registry::suggestions::TemplateSuggestionService::new(Arc::new(service), None, None);
+  let policy = store
+    .list_policies_for_workspace(workspace_id)
+    .await
+    .unwrap()
+    .into_iter()
+    .next()
+    .expect("assigned policy");
+  assert!(
+    !suggestion_service
+      .revision_is_usable(&entry, &policy)
+      .await
+      .expect("check suggestion usability"),
+    "diagram bundles must be excluded from page template suggestions"
+  );
 }

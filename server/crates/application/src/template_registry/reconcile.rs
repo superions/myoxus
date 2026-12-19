@@ -18,7 +18,7 @@ use super::audit::{
   TemplateRegistryMetricGuard, TemplateRegistryOperation, audit_error_code, audit_payload,
   is_workspace_instance_unique_violation, template_operation_error_summary_from_auth_error,
 };
-use super::revisions::{compute_live_content_hash, revision_is_guide, revision_is_presentation};
+use super::revisions::{compute_live_content_hash, revision_is_diagram, revision_is_guide, revision_is_presentation};
 use super::{TemplateRegistryService, bundle, content};
 use myoxus_domain::template_registry::*;
 
@@ -340,15 +340,14 @@ impl TemplateRegistryService {
           "the selected template revision is no longer usable".to_string(),
         ));
       }
-      if revision_is_presentation(&target_revision) {
-        // Presentation templates are consumed directly from their immutable revision
-        // (layouts.template.zip, previews/*.webp, master.potx) rather than materializing
-        // a hidden workspace document during reconcile.
+      if revision_is_presentation(&target_revision) || revision_is_diagram(&target_revision) {
+        // Presentation and diagram template bundles are consumed directly from their
+        // immutable revision rather than materializing a hidden workspace document during reconcile.
         trace!(
           workspace_id = %workspace_id,
           template_id = %policy.template_id,
           revision_id = %target_revision.id,
-          "template.reconcile.skip_presentation_template_policy"
+          "template.reconcile.skip_catalog_only_template_policy"
         );
         continue;
       }

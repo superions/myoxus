@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
+import { DiagramTemplatePickerPopover } from "@myoxus/core/modules/template-doc";
 import { useI18n } from "@myoxus/i18n";
 import {
   CodeBlockIcon,
   DownloadIcon,
-  LayoutTemplateIcon,
   RedoIcon,
   UndoIcon,
   ViewBarIcon,
@@ -31,9 +31,14 @@ import {
   ToolbarScrollGroup,
 } from "@myoxus/ui-facade";
 import {
+  getMermaidInitialSource,
+  type MermaidProductDiagramType,
+} from "@virgultum/block-mermaid";
+import {
   type ComponentProps,
   type MouseEvent,
   type ReactNode,
+  useMemo,
   useState,
 } from "react";
 import type { DiagramSourceApplyResult } from "./base-controller";
@@ -45,12 +50,6 @@ export function keepEditorFocus(event: MouseEvent) {
 export function blurTarget(event: MouseEvent<HTMLElement>) {
   event.currentTarget.blur();
 }
-
-export type DiagramStudioTemplateOption = {
-  readonly id: string;
-  readonly label: string;
-  readonly source: string;
-};
 
 export type DiagramStudioGalleryItem = {
   readonly id: string;
@@ -126,7 +125,8 @@ export interface DiagramStudioShellProps {
   readonly onRedo: () => void;
   readonly source: string;
   readonly onApplySource: (nextSource: string) => DiagramSourceApplyResult;
-  readonly templates: readonly DiagramStudioTemplateOption[];
+  readonly diagramType: MermaidProductDiagramType;
+  readonly hasExistingContent?: boolean;
   readonly onLoadTemplate: (source: string) => void;
   readonly onExportMmd: () => void;
   readonly onExportSvg: () => void;
@@ -162,7 +162,8 @@ export function DiagramStudioShell({
   onRedo,
   source,
   onApplySource,
-  templates,
+  diagramType,
+  hasExistingContent,
   onLoadTemplate,
   onExportMmd,
   onExportSvg,
@@ -177,6 +178,7 @@ export function DiagramStudioShell({
 }: DiagramStudioShellProps) {
   const t = useI18n();
   const [internalSourceOpen, setInternalSourceOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const sourceOpen = controlledSourceOpen ?? internalSourceOpen;
   const setSourceOpen = (next: boolean) => {
     setInternalSourceOpen(next);
@@ -184,6 +186,15 @@ export function DiagramStudioShell({
   };
   const [sourceDraft, setSourceDraft] = useState("");
   const [sourceError, setSourceError] = useState<string | null>(null);
+  const resolvedHasExistingContent = useMemo(() => {
+    if (hasExistingContent !== undefined) return hasExistingContent;
+    const normalized = source.replaceAll("\r\n", "\n").trim();
+    if (!normalized) return false;
+    const initialSource = getMermaidInitialSource(diagramType)
+      .replaceAll("\r\n", "\n")
+      .trim();
+    return normalized !== initialSource;
+  }, [diagramType, hasExistingContent, source]);
 
   return (
     <ToolbarRibbon aria-label={ariaLabel} data-testid={toolbarTestId}>
@@ -234,31 +245,29 @@ export function DiagramStudioShell({
 
         <Divider orientation="vertical" />
         <Group gap="2xs" wrap="nowrap">
-          {!readonly && templates.length > 0 && (
-            <Menu
-              contentOptions={{ align: "end" }}
-              items={templates.map((entry) => (
-                <MenuItem
-                  key={entry.id}
-                  data-testid={`${testIdPrefix}-template-${entry.id}`}
-                  onClick={() => onLoadTemplate(entry.source)}
-                >
-                  {entry.label}
-                </MenuItem>
-              ))}
-            >
-              <IconButton
-                variant="plain"
-                size="default"
-                aria-label={t["com.myoxus.flowchart.toolbar.load-template"]()}
-                tooltip={t["com.myoxus.flowchart.toolbar.load-template"]()}
-                tooltipOptions={{ side: "bottom" }}
-                data-testid={`${testIdPrefix}-ribbon-templates`}
-                onMouseDown={keepEditorFocus}
-              >
-                <LayoutTemplateIcon />
-              </IconButton>
-            </Menu>
+          {!readonly && (
+            <DiagramTemplatePickerPopover
+              format="mermaid"
+              diagramType={diagramType}
+              triggerVariant="icon"
+              position="bottom-end"
+              preserveFocus
+              hideWhenEmpty
+              hasExistingContent={resolvedHasExistingContent}
+              disabled={readonly}
+              testId={`${testIdPrefix}-ribbon-templates`}
+              open={templatesOpen}
+              onOpenChange={(open) => {
+                if (open) {
+                  onOpenSharedPopover?.();
+                  setSourceOpen(false);
+                }
+                setTemplatesOpen(open);
+              }}
+              onSelectTemplate={({ source: nextSource }) => {
+                onLoadTemplate(nextSource);
+              }}
+            />
           )}
 
           <Popover
@@ -266,6 +275,7 @@ export function DiagramStudioShell({
             onChange={(next) => {
               setSourceOpen(next);
               if (next) {
+                setTemplatesOpen(false);
                 setSourceDraft(source);
                 setSourceError(null);
               }
@@ -291,6 +301,7 @@ export function DiagramStudioShell({
                   blurTarget(event);
                   const next = !sourceOpen;
                   onOpenSharedPopover?.();
+                  setTemplatesOpen(false);
                   if (next) {
                     setSourceDraft(source);
                     setSourceError(null);

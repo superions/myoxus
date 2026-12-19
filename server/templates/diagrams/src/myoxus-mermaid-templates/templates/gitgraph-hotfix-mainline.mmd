@@ -1,0 +1,15 @@
+gitGraph
+  commit id:"v2.0" tag:"v2.0.0"
+  branch develop
+  checkout develop
+  commit id:"Next sprint"
+  checkout main
+  branch hotfix/auth
+  checkout hotfix/auth
+  commit id:"Fix token check" type:HIGHLIGHT
+  commit id:"Add regression test"
+  checkout main
+  merge hotfix/auth id:"Patch 2.0.1" tag:"v2.0.1"
+  checkout develop
+  merge main id:"Backport hotfix"
+  commit id:"Continue feature"

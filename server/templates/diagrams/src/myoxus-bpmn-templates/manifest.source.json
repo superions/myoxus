@@ -1,0 +1,170 @@
+{
+  "schema_version": 1,
+  "kind": "diagram",
+  "template_id": "myoxus-bpmn-templates",
+  "version": "1.0.0",
+  "title": "Myoxus BPMN 2.0 Starter Pack",
+  "description": "Curated BPMN 2.0 process templates with complete diagram geometry, lanes, gateways, timers, and enterprise governance flows.",
+  "category": "diagrams",
+  "tags": ["bpmn", "diagrams", "processes", "workflows", "starter"],
+  "locale": "en",
+  "locales": {
+    "de": {
+      "title": "Myoxus BPMN-2.0-Vorlagenpaket",
+      "description": "Kuratierte BPMN-2.0-Prozessvorlagen mit vollständiger Diagrammgeometrie, Swimlanes, Gateways, Timern und Enterprise-Abläufen."
+    },
+    "es": {
+      "title": "Paquete de plantillas BPMN 2.0 de Myoxus",
+      "description": "Plantillas BPMN 2.0 con geometría completa, carriles, compuertas, temporizadores y procesos empresariales."
+    },
+    "fr": {
+      "title": "Pack de modèles BPMN 2.0 Myoxus",
+      "description": "Modèles BPMN 2.0 sélectionnés avec géométrie complète, couloirs, passerelles, minuteurs et processus d’entreprise."
+    }
+  },
+  "preview_path": "previews/cover.svg",
+  "diagram": {
+    "format": "bpmn",
+    "templates": [
+      {
+        "id": "bpmn-approval",
+        "diagramType": "bpmn",
+        "category": "processes",
+        "complexity": "starter",
+        "title": "Request & Approval Workflow",
+        "description": "Proposal submission, review, exclusive approval gateway, and publish or revision outcomes.",
+        "locales": {
+          "de": {
+            "title": "Antrags- & Freigabeprozess",
+            "description": "Antragstellung, Prüfung, exklusives Freigabe-Gateway sowie Veröffentlichung oder Rückgabe."
+          },
+          "fr": {
+            "title": "Processus de demande et d’approbation",
+            "description": "Soumission de proposition, revue, passerelle exclusive d’approbation et publication ou révision."
+          },
+          "es": {
+            "title": "Flujo de solicitud y aprobación",
+            "description": "Envío de propuesta, revisión, compuerta exclusiva de aprobación y publicación o devolución."
+          }
+        },
+        "tags": ["bpmn", "approval", "gateway", "review", "starter"],
+        "sourcePath": "templates/bpmn-approval.bpmn",
+        "previewPath": "previews/bpmn-approval.svg"
+      },
+      {
+        "id": "bpmn-service-escalation",
+        "diagramType": "bpmn",
+        "category": "processes",
+        "complexity": "starter",
+        "title": "Service Request with Timer Escalation",
+        "description": "Support triage task with an interrupting 4-hour SLA boundary timer routing breaches to tier-2 escalation.",
+        "locales": {
+          "de": {
+            "title": "Serviceanfrage mit Timer-Eskalation",
+            "description": "Support-Triage mit unterbrechendem 4-Stunden-SLA-Grenztimer und Eskalationspfad an Tier 2."
+          },
+          "fr": {
+            "title": "Demande de service avec escalade temporelle",
+            "description": "Triage support muni d’un minuteur SLA de 4 heures déclenchant une escalade niveau 2."
+          },
+          "es": {
+            "title": "Solicitud de servicio con escalado por temporizador",
+            "description": "Triaje de soporte con temporizador límite SLA de 4 horas que deriva a escalado de nivel 2."
+          }
+        },
+        "tags": ["bpmn", "sla", "timer", "escalation", "support"],
+        "sourcePath": "templates/bpmn-service-escalation.bpmn",
+        "previewPath": "previews/bpmn-service-escalation.svg"
+      },
+      {
+        "id": "bpmn-cross-functional-lanes",
+        "diagramType": "bpmn",
+        "category": "processes",
+        "complexity": "starter",
+        "title": "Cross-Functional Lane Workflow",
+        "description": "Two-lane Requester and Operations collaboration with parallel provisioning and compliance join.",
+        "locales": {
+          "de": {
+            "title": "Bereichsübergreifender Swimlane-Prozess",
+            "description": "Zwei Bahnen für Anforderer und Betrieb mit paralleler Bereitstellung und Compliance-Prüfung."
+          },
+          "fr": {
+            "title": "Processus interfonctionnel à couloirs",
+            "description": "Collaboration sur deux couloirs Demandeur et Opérations avec exécution parallèle et jonction."
+          },
+          "es": {
+            "title": "Flujo interfuncional con carriles",
+            "description": "Colaboración en dos carriles entre Solicitante y Operaciones con tareas paralelas y unión."
+          }
+        },
+        "tags": ["bpmn", "lanes", "swimlane", "parallel", "operations"],
+        "sourcePath": "templates/bpmn-cross-functional-lanes.bpmn",
+        "previewPath": "previews/bpmn-cross-functional-lanes.svg"
+      },
+      {
+        "id": "bpmn-order-to-cash",
+        "diagramType": "bpmn",
+        "category": "processes",
+        "complexity": "advanced",
+        "title": "Order-to-Cash Enterprise Process",
+        "description": "Four-lane Customer, Sales, Finance, and Warehouse process with credit gateway, parallel billing/shipping, ERP store, and invoice artifact.",
+        "locales": {
+          "de": {
+            "title": "Order-to-Cash-Unternehmensprozess",
+            "description": "Vier Bahnen (Kunde, Vertrieb, Finanzen, Lager) mit Kreditprüfung, parallelem Versand/Rechnungslauf und ERP-Speicher."
+          },
+          "fr": {
+            "title": "Processus entreprise Order-to-Cash",
+            "description": "Quatre couloirs (Client, Ventes, Finance, Entrepôt) avec contrôle crédit, facturation/expédition parallèles et base ERP."
+          },
+          "es": {
+            "title": "Proceso empresarial Order-to-Cash",
+            "description": "Cuatro carriles (Cliente, Ventas, Finanzas, Almacén) con control de crédito, facturación/envío paralelos y ERP."
+          }
+        },
+        "tags": [
+          "bpmn",
+          "order-to-cash",
+          "erp",
+          "lanes",
+          "parallel",
+          "enterprise"
+        ],
+        "sourcePath": "templates/bpmn-order-to-cash.bpmn",
+        "previewPath": "previews/bpmn-order-to-cash.svg"
+      },
+      {
+        "id": "bpmn-change-management",
+        "diagramType": "bpmn",
+        "category": "software",
+        "complexity": "advanced",
+        "title": "IT Change & Release Governance",
+        "description": "Three-lane Requester, Engineering, and CAB workflow with risk gating, deployment error rollback boundary, and audit log.",
+        "locales": {
+          "de": {
+            "title": "IT-Change- & Release-Governance",
+            "description": "Drei Bahnen (Anforderer, Engineering, CAB) mit Risiko-Gateway, Fehler-Rollback-Grenze und Audit-Protokoll."
+          },
+          "fr": {
+            "title": "Gouvernance des changements et mises en production IT",
+            "description": "Trois couloirs (Demandeur, Ingénierie, CAB) avec filtre de risque, retour arrière sur erreur et journal d’audit."
+          },
+          "es": {
+            "title": "Gobernanza de cambios y lanzamientos TI",
+            "description": "Tres carriles (Solicitante, Ingeniería, CAB) con control de riesgo, reversión ante error y registro de auditoría."
+          }
+        },
+        "tags": [
+          "bpmn",
+          "change-management",
+          "cab",
+          "devops",
+          "rollback",
+          "audit"
+        ],
+        "sourcePath": "templates/bpmn-change-management.bpmn",
+        "previewPath": "previews/bpmn-change-management.svg"
+      }
+    ]
+  }
+}

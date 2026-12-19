@@ -1,0 +1,23 @@
+erDiagram
+  WORKSPACE {
+    uuid id PK
+    string name
+    datetime created_at
+  }
+  MEMBER {
+    uuid id PK
+    uuid workspace_id FK
+    string role
+  }
+  DOCUMENT {
+    uuid id PK
+    uuid workspace_id FK
+    string title
+  }
+  TAG {
+    uuid id PK
+    string label
+  }
+  WORKSPACE ||--o{ MEMBER : has
+  WORKSPACE ||--o{ DOCUMENT : contains
+  DOCUMENT }o--o{ TAG : tagged_with

@@ -1,0 +1,17 @@
+mindmap
+  root((ADR: Storage Engine))
+    Drivers
+      Multi-tenant isolation
+      Low tail latency
+    Options
+      PostgreSQL JSONB
+      Dedicated object store
+    Trade-offs
+      Operational simplicity
+      Backup size budget
+    Risks
+      Migration downtime
+      Schema drift
+    Rollout
+      Dual-write shadow test
+      Staged workspace cutover

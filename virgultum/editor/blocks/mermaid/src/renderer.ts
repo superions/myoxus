@@ -1,13 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
-  adaptC4NativeRender,
-  isC4NativeRenderDb,
-} from "./families/c4/native-render-projection.js";
-import {
-  projectBlockNativeRenderEdges,
-  type BlockNativeRenderEdge,
-} from "./families/block/native-render-projection.js";
-import {
   parseTimelineSource,
   projectTimelineNativeRenderSource,
 } from "./engine/timeline/parser.js";
@@ -23,11 +15,7 @@ import { parseMermaidGanttSource } from "./engine/gantt/parser.js";
 import { ganttDiagnosticText } from "./families/gantt/family.js";
 import { timelineDiagnosticMessage } from "./families/timeline/family.js";
 import { mermaidMessages } from "./i18n.js";
-import {
-  projectGanttNativeRenderSource,
-  projectGanttNativeRenderTasks,
-  type GanttNativeRenderTask,
-} from "./engine/gantt/render-source.js";
+import { projectGanttNativeRenderSource } from "./engine/gantt/render-source.js";
 
 export type MermaidRenderResult = {
   svg: string;
@@ -38,14 +26,45 @@ export class MermaidRenderSourceError extends Error {}
 
 export type MermaidRendererOptions = {
   fontFamily?: string;
+  handDrawnSeed?: number;
   idPrefix?: string;
+  look?: "classic" | "handDrawn";
   theme?: "default" | "dark" | "forest" | "neutral";
 };
 
 export const DEFAULT_MERMAID_FONT_FAMILY =
   "var(--myoxus-typography-body-family)";
 
+/** Matches `@mermaid-js/diagram-gantt` `GANTT_METRICS.defaults` plus renderer flags. */
+const MERMAID_GANTT_DEFAULTS = {
+  titleTopMargin: 25,
+  barHeight: 20,
+  barGap: 4,
+  topPadding: 50,
+  rightPadding: 75,
+  leftPadding: 75,
+  gridLineStartPadding: 35,
+  fontSize: 11,
+  sectionFontSize: 11,
+  numberSectionStyles: 4,
+  axisFormat: "%Y-%m-%d",
+  topAxis: false,
+  weekday: "sunday",
+  useMaxWidth: true,
+} as const;
+
+/** Matches `@mermaid-js/diagram-timeline` `TIMELINE_METRICS.common` defaults. */
+const MERMAID_TIMELINE_DEFAULTS = {
+  useMaxWidth: true,
+  leftMargin: 150,
+  padding: 50,
+  disableMulticolor: false,
+  fontSize: 16,
+} as const;
+
 let mermaidModule: Mermaid | null = null;
+let handDrawnRegistered = false;
+let handDrawnRegistration: Promise<void> | null = null;
 let renderTail: Promise<void> = Promise.resolve();
 
 function createRenderId(prefix = "myoxus-mermaid-diagram") {
@@ -59,10 +78,28 @@ async function loadMermaid() {
   return mermaidModule;
 }
 
+function sourceRequestsHandDrawn(source: string): boolean {
+  return /\bhandDrawn\b/i.test(source);
+}
+
+/** Lazily registers Mermaid 13's optional hand-drawn extension only when used. */
+async function ensureHandDrawnPlugin(mermaid: Mermaid): Promise<void> {
+  if (handDrawnRegistered) return;
+  handDrawnRegistration ??= (async () => {
+    const { handDrawn } = await import("@mermaid-js/plugin-hand-drawn");
+    await mermaid.registerPlugins([handDrawn]);
+    handDrawnRegistered = true;
+  })().catch((error) => {
+    handDrawnRegistration = null;
+    throw error;
+  });
+  await handDrawnRegistration;
+}
+
 /** The renderer initializes Mermaid without overriding this bound native ceiling. */
 export async function readMermaidSourceLimit() {
-  const mermaid = await loadMermaid();
-  const limit = mermaid.mermaidAPI.defaultConfig.maxTextSize;
+  const { DEFAULT_LIMITS } = await import("@mermaid-js/core/limits");
+  const limit = DEFAULT_LIMITS.maxSourceLength;
   if (typeof limit !== "number" || !Number.isFinite(limit) || limit < 1)
     throw new Error("source-limit");
   return limit;
@@ -70,25 +107,19 @@ export async function readMermaidSourceLimit() {
 
 /** Read native defaults, never the mutable config left by another diagram. */
 export async function readMermaidGanttDefaults() {
-  const mermaid = await loadMermaid();
-  return { ...mermaid.mermaidAPI.defaultConfig.gantt };
+  return { ...MERMAID_GANTT_DEFAULTS };
 }
+
 export async function readMermaidTimelineDefaults() {
-  const mermaid = await loadMermaid();
-  // The bound LR/TD renderer supplies padding when the schema default omits it.
-  return {
-    ...mermaid.mermaidAPI.defaultConfig.timeline,
-    padding: mermaid.mermaidAPI.defaultConfig.timeline?.padding ?? 50,
-  };
+  return { ...MERMAID_TIMELINE_DEFAULTS };
 }
 
 export async function renderMermaidSvg(
   source: string,
   options: MermaidRendererOptions = {},
 ): Promise<MermaidRenderResult> {
-  // Mermaid shares initialized config and diagram databases across instances.
-  // Serialize initialization plus rendering, including the scoped native DB data
-  // projection; a rejected render must not poison later renders.
+  // Mermaid shares initialized config across calls. Serialize initialization
+  // plus rendering; a rejected render must not poison later renders.
   const result = renderTail.then(() => renderSerialized(source, options));
   renderTail = result.then(
     () => undefined,
@@ -97,22 +128,21 @@ export async function renderMermaidSvg(
   return result;
 }
 
-/** Native grammar/DB validation shares the render queue because Mermaid's
- * preprocessing and parser initialization mutate the same global runtime. */
+/** Native grammar validation shares the render queue because Mermaid's
+ * initialization mutates the same global runtime config. */
 export function validateMermaidSource(source: string): Promise<void> {
   const result = renderTail.then(async () => {
     const mermaid = await loadMermaid();
+    if (sourceRequestsHandDrawn(source)) {
+      await ensureHandDrawnPlugin(mermaid);
+    }
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
     const type = detectMermaidDiagramType(source);
-    const diagram = await mermaid.mermaidAPI.getDiagramFromText(
+    await mermaid.parse(
       type === "stateDiagram" || type === "stateDiagram-v2"
         ? projectStateNativeRenderSource(source)
         : source,
     );
-    // StateDB also checks resolved group descriptions when extracting data.
-    if ("getData" in diagram.db && typeof diagram.db.getData === "function") {
-      diagram.db.getData();
-    }
   });
   renderTail = result.then(
     () => undefined,
@@ -195,6 +225,9 @@ async function renderSerialized(
   }
 
   const mermaid = await loadMermaid();
+  if (options.look === "handDrawn" || sourceRequestsHandDrawn(normalized)) {
+    await ensureHandDrawnPlugin(mermaid);
+  }
   const nativeDefaults =
     detectMermaidDiagramType(source) === "gitGraph"
       ? gitGraphNativeRenderDefaults(source)
@@ -208,8 +241,11 @@ async function renderSerialized(
       options.fontFamily ??
       nativeDefaults?.fontFamily ??
       DEFAULT_MERMAID_FONT_FAMILY,
+    ...(options.look ? { look: options.look } : {}),
+    ...(options.handDrawnSeed !== undefined
+      ? { handDrawnSeed: options.handDrawnSeed }
+      : {}),
     flowchart: {
-      htmlLabels: true,
       useMaxWidth: true,
     },
     sequence: {
@@ -230,84 +266,6 @@ async function renderSerialized(
   });
 
   const renderId = createRenderId(options.idPrefix);
-  let restoreTasks: (() => void) | undefined;
-  let restoreEdges: (() => void) | undefined;
-  let restoreC4: (() => void) | undefined;
-  try {
-    // Use the native public Diagram API and its existing Gantt task getter.
-    // Preserve native grammar, styles, excluded bands and strict sanitization;
-    // only fixed boundaries come from the same engine as the visual editor.
-    if (detectMermaidDiagramType(source) === "gantt") {
-      const diagram = await mermaid.mermaidAPI.getDiagramFromText(normalized);
-      if (
-        !("getTasks" in diagram.db) ||
-        typeof diagram.db.getTasks !== "function"
-      )
-        throw new Error("Native Gantt renderer has no task projection.");
-      const db = diagram.db as typeof diagram.db & {
-        getTasks: () => GanttNativeRenderTask[];
-      };
-      const getTasks = db.getTasks;
-      db.getTasks = () => {
-        const tasks = projectGanttNativeRenderTasks(source, getTasks.call(db));
-        if (
-          tasks.some(
-            (task) =>
-              !Number.isFinite(task.startTime.getTime()) ||
-              !Number.isFinite(task.endTime.getTime()) ||
-              (task.renderEndTime &&
-                !Number.isFinite(task.renderEndTime.getTime())),
-          )
-        )
-          throw new MermaidRenderSourceError(
-            mermaidMessages.ganttDiagnosticInvalidSchedule(),
-          );
-        return [...tasks];
-      };
-      restoreTasks = () => {
-        db.getTasks = getTasks;
-      };
-    }
-    if (detectMermaidDiagramType(source) === "block") {
-      const diagram = await mermaid.mermaidAPI.getDiagramFromText(normalized);
-      if (
-        !("getEdges" in diagram.db) ||
-        typeof diagram.db.getEdges !== "function"
-      )
-        throw new Error("Native Block renderer has no edge projection.");
-      const db = diagram.db as typeof diagram.db & {
-          getEdges: () => BlockNativeRenderEdge[];
-        },
-        getEdges = db.getEdges;
-      db.getEdges = () => [
-        ...projectBlockNativeRenderEdges(source, getEdges.call(db)),
-      ];
-      restoreEdges = () => {
-        db.getEdges = getEdges;
-      };
-    }
-    if (detectMermaidDiagramType(source) === "c4") {
-      const diagram = await mermaid.mermaidAPI.getDiagramFromText(normalized);
-      if (!isC4NativeRenderDb(diagram.db))
-        throw new Error("Native C4 renderer has no public DB projection.");
-      try {
-        restoreC4 = adaptC4NativeRender(source, diagram.db);
-      } catch (error) {
-        throw new MermaidRenderSourceError(
-          error instanceof Error ? error.message : String(error),
-        );
-      }
-    }
-    const { svg } = await mermaid.render(renderId, normalized);
-    return { svg };
-  } finally {
-    restoreC4?.();
-    restoreEdges?.();
-    restoreTasks?.();
-    // Mermaid removes its temporary host after successful renders, but leaves
-    // the error SVG behind when parsing fails. Own-ID cleanup prevents failed
-    // source previews from leaking into the document and accessibility tree.
-    globalThis.document?.getElementById(`d${renderId}`)?.remove();
-    globalThis.document?.getElementById(`i${renderId}`)?.remove();
-  }
+  const { svg } = await mermaid.render(renderId, normalized);
+  return { svg };
 }

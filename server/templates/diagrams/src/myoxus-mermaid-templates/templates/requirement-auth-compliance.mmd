@@ -1,0 +1,31 @@
+requirementDiagram
+  functionalRequirement user_auth {
+    id: "REQ-01"
+    text: "Users authenticate with verified credentials or SSO"
+    risk: high
+    verifymethod: test
+  }
+  performanceRequirement token_latency {
+    id: "REQ-02"
+    text: "Token verification completes under 150ms p95"
+    risk: medium
+    verifymethod: demonstration
+  }
+  interfaceRequirement audit_trail {
+    id: "REQ-03"
+    text: "Security events emit immutable audit records"
+    risk: high
+    verifymethod: inspection
+  }
+  element auth_service {
+    type: "Service"
+    docref: "docs/auth-service"
+  }
+  element e2e_suite {
+    type: "Test Suite"
+    docref: "tests/auth-e2e"
+  }
+  auth_service - satisfies -> user_auth
+  auth_service - satisfies -> audit_trail
+  e2e_suite - verifies -> user_auth
+  user_auth - contains -> token_latency

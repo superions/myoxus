@@ -2,10 +2,6 @@
 
 import mermaid from "mermaid";
 import { expect, test, vi } from "vitest";
-import {
-  adaptC4NativeRender,
-  isC4NativeRenderDb,
-} from "../families/c4/native-render-projection.js";
 import { renderMermaidSvg } from "../renderer.js";
 
 const source = `C4Container
@@ -16,70 +12,63 @@ Container(api, "API", "Rust")
 }
 UpdateElementStyle(api, $techn="Updated")
 Person(user, "User")
-Rel(user, api, "Uses")`;
+Rel(user, api, "Uses")
+Rel(api, api, "Self check")`;
 
-test("projects actual native metadata and Technology without changing the DB records", async () => {
-  mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
-  const { db } = await mermaid.mermaidAPI.getDiagramFromText(source);
-  if (!isC4NativeRenderDb(db)) throw new Error("Expected public C4 DB");
-  const originals = {
-    getTitle: db.getTitle,
-    getAccTitle: db.getAccTitle,
-    getC4ShapeArray: db.getC4ShapeArray,
-    getC4Shape: db.getC4Shape,
-    getRels: db.getRels,
-  };
-  const native = db.getC4Shape("api")!;
-  expect(native.techn).toBe("Updated");
-  expect(db.getTitle()).toBe("Accessible title");
-  const restore = adaptC4NativeRender(source, db);
-  try {
-    expect(db.getTitle()).toBe("Diagram title");
-    expect(db.getAccTitle()).toBe("Accessible title");
-    const shape = db
-      .getC4ShapeArray("team")
-      .find((shape) => shape.alias === "api")!;
-    expect(shape).toEqual({ ...native, techn: { text: "Updated" } });
-    expect(db.getC4Shape("api")).toBe(shape);
-    shape.x = 20;
-    expect(db.getC4Shape("api")!.x).toBe(20);
-    expect(native.x).not.toBe(20);
-    const relation = db.getRels()[0];
-    (relation.label as { text: string }).text = "render-only prefix";
-    expect((db.getRels()[0].label as { text: string }).text).toBe("Uses");
-  } finally {
-    restore();
-  }
-  for (const [key, getter] of Object.entries(originals))
-    expect(db[key as keyof typeof originals]).toBe(getter);
-  expect(native.techn).toBe("Updated");
+test("renders native C4 title, accessible title, updated technology and self-relations", async () => {
+  const { svg } = await renderMermaidSvg(source);
+  expect(svg).toContain("Diagram title");
+  expect(svg).toContain("Accessible title");
+  expect(svg).toContain("Updated");
+  expect(svg).toContain("Self check");
+  expect(svg).not.toContain("NaN");
 });
 
-test("the serialized renderer restores public C4 getters after failure and accepts the next turn", async () => {
-  const { db } = await mermaid.mermaidAPI.getDiagramFromText(source);
-  if (!isC4NativeRenderDb(db)) throw new Error("Expected public C4 DB");
-  const originalTitle = db.getTitle,
-    originalShape = db.getC4Shape;
+test("the serialized renderer recovers after a native render failure and accepts the next turn", async () => {
   let calls = 0;
   const render = vi.spyOn(mermaid, "render").mockImplementation(async () => {
-    expect(db.getTitle()).toBe("Diagram title");
-    expect(db.getAccTitle()).toBe("Accessible title");
-    expect(db.getC4Shape("api")!.techn).toEqual({ text: "Updated" });
     if (++calls === 1) throw new Error("injected native render failure");
-    return { svg: "<svg></svg>", diagramType: "c4" };
+    return {
+      svg: "<svg></svg>",
+      diagramType: "c4",
+      width: 100,
+      height: 100,
+      warnings: [],
+    };
   });
   try {
     await expect(renderMermaidSvg(source)).rejects.toThrow(
       "injected native render failure",
     );
-    expect(db.getTitle).toBe(originalTitle);
-    expect(db.getC4Shape).toBe(originalShape);
     await expect(renderMermaidSvg(source)).resolves.toEqual({
       svg: "<svg></svg>",
     });
-    expect(db.getTitle).toBe(originalTitle);
-    expect(db.getC4Shape).toBe(originalShape);
   } finally {
     render.mockRestore();
   }
+});
+
+test("loads the optional hand-drawn extension on demand without altering classic renders", async () => {
+  const flowchart = "flowchart TD\n  A[Start] --> B[End]\n";
+  const classicBefore = await renderMermaidSvg(flowchart, { idPrefix: "c1" });
+  const frontmatterHandDrawn = await renderMermaidSvg(
+    `---\nconfig:\n  look: handDrawn\n  handDrawnSeed: 42\n---\n${flowchart}`,
+    { idPrefix: "h1" },
+  );
+  const optionHandDrawn = await renderMermaidSvg(flowchart, {
+    idPrefix: "h2",
+    look: "handDrawn",
+    handDrawnSeed: 42,
+  });
+  const classicAfter = await renderMermaidSvg(flowchart, { idPrefix: "c2" });
+
+  expect(frontmatterHandDrawn.svg.length).toBeGreaterThan(
+    classicBefore.svg.length * 2,
+  );
+  expect(optionHandDrawn.svg.replaceAll("h2", "h1")).not.toBe(
+    classicBefore.svg.replaceAll("c1", "h1"),
+  );
+  expect(classicAfter.svg.replace(/c2-[^"'\s)]+/g, "RENDER_ID")).toBe(
+    classicBefore.svg.replace(/c1-[^"'\s)]+/g, "RENDER_ID"),
+  );
 });

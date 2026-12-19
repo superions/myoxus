@@ -2,15 +2,24 @@
 import type { AssistantDocumentSourceInput } from "@myoxus/graphql";
 
 import type {
+  DiagramTemplateCategory,
+  DiagramTemplateFormat,
   TemplateSourceOrigin,
   TemplateSuggestionMenuItem,
+  WorkspaceDiagramTemplateEntryDescriptor,
   WorkspacePresentationTemplateDescriptor,
 } from "../services/template-doc";
 import { templateSuggestionSourceKey } from "../services/template-doc";
 
 export type TemplateCatalogOrigin = "all" | TemplateSourceOrigin;
 export type TemplateCatalogType =
-  "documents" | "building-blocks" | "presentations";
+  "documents" | "building-blocks" | "presentations" | "diagrams";
+export type TemplateCatalogDiagramFormat = "all" | DiagramTemplateFormat;
+export type TemplateCatalogDiagramCategory = "all" | DiagramTemplateCategory;
+export type DiagramTemplateCatalogEntry =
+  WorkspaceDiagramTemplateEntryDescriptor & {
+    updatedAt?: number | null;
+  };
 export type TemplateCatalogReadiness =
   | "ready"
   | "preparing"
@@ -159,7 +168,9 @@ export function parseTemplateCatalogRouteState(
       ? "building-blocks"
       : rawType === "presentations"
         ? "presentations"
-        : "documents";
+        : rawType === "diagrams"
+          ? "diagrams"
+          : "documents";
   return {
     type,
     tag: type === "building-blocks" ? params.get("tag") || null : null,
@@ -182,7 +193,7 @@ export function templateCatalogRouteSearch(
   if (state.type === "building-blocks") {
     params.set("type", state.type);
     if (state.tag) params.set("tag", state.tag);
-  } else if (state.type === "presentations") {
+  } else if (state.type === "presentations" || state.type === "diagrams") {
     params.set("type", state.type);
   }
   return params;
@@ -330,5 +341,62 @@ export function selectPresentationTemplates(
               ? -updated
               : updated;
       return primary || left.slug.localeCompare(right.slug);
+    });
+}
+
+/** Filters and sorts workspace-authorized external diagram templates. */
+export function selectDiagramTemplates<T extends DiagramTemplateCatalogEntry>(
+  entries: readonly T[],
+  state: Pick<TemplateCatalogRouteState, "search" | "sort"> & {
+    format?: TemplateCatalogDiagramFormat;
+    category?: TemplateCatalogDiagramCategory;
+  },
+): T[] {
+  const tokens = state.search
+    .trim()
+    .toLocaleLowerCase()
+    .split(/\s+/)
+    .filter((token) => token.length > 0);
+  const format = state.format ?? "all";
+  const category = state.category ?? "all";
+  return entries
+    .filter((entry) => {
+      if (format !== "all" && entry.format !== format) return false;
+      if (category !== "all" && entry.category.toLowerCase() !== category) {
+        return false;
+      }
+      if (tokens.length === 0) return true;
+      const haystack = [
+        entry.title,
+        entry.description,
+        entry.diagramType,
+        entry.bundleTitle,
+        entry.format,
+        entry.category,
+        ...entry.tags,
+      ]
+        .join("\n")
+        .toLocaleLowerCase();
+      return tokens.every((token) => haystack.includes(token));
+    })
+    .sort((left, right) => {
+      const name = left.title.localeCompare(right.title, undefined, {
+        sensitivity: "base",
+      });
+      const updated = (left.updatedAt ?? 0) - (right.updatedAt ?? 0);
+      const primary =
+        state.sort === "name-asc"
+          ? name
+          : state.sort === "name-desc"
+            ? -name
+            : state.sort === "updated-desc"
+              ? -updated
+              : updated;
+      return (
+        primary ||
+        name ||
+        left.bundleSlug.localeCompare(right.bundleSlug) ||
+        left.id.localeCompare(right.id)
+      );
     });
 }

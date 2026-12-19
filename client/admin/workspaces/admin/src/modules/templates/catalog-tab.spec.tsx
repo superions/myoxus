@@ -363,4 +363,170 @@ describe("CatalogTab", () => {
       "/api/templates/revisions/rev-clean-1/layouts/title/preview",
     );
   });
+
+  test("filters diagrams by template type, excludes them from documents, and renders grouped diagram details in drawer", async () => {
+    const user = userEvent.setup();
+    mockQueryState.entries.push({
+      id: "tpl-diag",
+      slug: "myoxus-mermaid-templates",
+      title: "Myoxus Mermaid Templates",
+      description: "Curated Mermaid diagram bundle",
+      category: "diagrams",
+      kind: "diagram",
+      status: "Active",
+      source: "Bundle",
+      tags: ["mermaid", "diagrams"],
+      minClientVersion: 1,
+      createdAt: "2026-12-10T10:00:00Z",
+      updatedAt: "2026-12-10T10:00:00Z",
+      archivedAt: null,
+    });
+    mockQueryState.totalCount = 2;
+    mockRevisionsState.revisions = [
+      {
+        id: "rev-diag-draft",
+        templateId: "tpl-diag",
+        version: "1.1.0",
+        state: "Draft",
+        checksum: "draft-diag",
+        kind: "diagram",
+        coverUrl: null,
+        manifest: {
+          kind: "diagram",
+          diagram: {
+            format: "mermaid",
+            templates: [
+              {
+                id: "draft-only",
+                diagramType: "mindmap",
+                category: "planning",
+                complexity: "starter",
+                title: "Draft Mindmap",
+                description: "Should not appear when published revision exists",
+                sourcePath: "templates/draft-only.mmd",
+              },
+            ],
+          },
+        },
+        releaseNotes: null,
+        createdAt: "2026-12-11T10:00:00Z",
+        publishedAt: null,
+        createdBy: null,
+      },
+      {
+        id: "rev-diag-1",
+        templateId: "tpl-diag",
+        version: "1.0.0",
+        state: "Published",
+        checksum: "pub-diag",
+        kind: "diagram",
+        coverUrl: "/api/templates/revisions/rev-diag-1/preview",
+        manifest: {
+          kind: "diagram",
+          preview_path: "previews/cover.svg",
+          diagram: {
+            format: "mermaid",
+            templates: [
+              {
+                id: "approval-flow",
+                diagramType: "flowchart",
+                category: "processes",
+                complexity: "starter",
+                title: "Approval Flow",
+                description: "Clean single-decision approval workflow.",
+                sourcePath: "templates/approval-flow.mmd",
+              },
+              {
+                id: "api-auth-seq",
+                diagramType: "sequenceDiagram",
+                category: "software",
+                complexity: "advanced",
+                title: "API Auth Sequence",
+                description: "Token issuance and refresh sequence.",
+                sourcePath: "templates/api-auth-seq.mmd",
+              },
+            ],
+          },
+        },
+        releaseNotes: null,
+        createdAt: "2026-12-10T10:00:00Z",
+        publishedAt: "2026-12-10T10:00:00Z",
+        createdBy: null,
+      },
+    ];
+
+    renderWithFacade(<CatalogTab />);
+
+    expect(screen.getByTestId("templates-catalog-table").textContent).toContain(
+      "Diagram",
+    );
+
+    // Documents filter must exclude diagram bundles
+    await user.click(screen.getByRole("combobox", { name: "Template type" }));
+    await user.click(await screen.findByRole("option", { name: "Documents" }));
+    expect(catalogRequest).toHaveBeenLastCalledWith({
+      skip: 0,
+      take: 50,
+      kind: "document",
+    });
+    expect(screen.getByTestId("templates-catalog-table").textContent).toContain(
+      "Weekly Standup",
+    );
+    expect(
+      screen.getByTestId("templates-catalog-table").textContent,
+    ).not.toContain("Myoxus Mermaid Templates");
+
+    // Diagrams filter selects only diagram bundles
+    await user.click(screen.getByRole("combobox", { name: "Template type" }));
+    await user.click(await screen.findByRole("option", { name: "Diagrams" }));
+    expect(catalogRequest).toHaveBeenLastCalledWith({
+      skip: 0,
+      take: 50,
+      kind: "diagram",
+    });
+    expect(screen.getByTestId("templates-catalog-table").textContent).toContain(
+      "Myoxus Mermaid Templates",
+    );
+    expect(
+      screen.getByTestId("templates-catalog-table").textContent,
+    ).not.toContain("Weekly Standup");
+
+    // Detail drawer renders published diagram bundle metadata, grouped entries, and graceful cover error fallback
+    await user.click(
+      screen.getByRole("button", { name: "Myoxus Mermaid Templates" }),
+    );
+    const diagramSection = await screen.findByTestId(
+      "template-detail-diagram-preview",
+    );
+    expect(diagramSection.textContent).toContain("Mermaid");
+    expect(diagramSection.textContent).toContain(
+      "Contained diagram templates (2)",
+    );
+    expect(diagramSection.textContent).not.toContain("Draft Mindmap");
+
+    const flowGroup = screen.getByTestId(
+      "template-detail-diagram-group-flowchart",
+    );
+    expect(flowGroup.textContent).toContain("Flowchart");
+    expect(flowGroup.textContent).toContain("Approval Flow");
+    expect(flowGroup.textContent).toContain("Starter");
+    expect(flowGroup.textContent).toContain("Processes");
+
+    const seqGroup = screen.getByTestId(
+      "template-detail-diagram-group-sequenceDiagram",
+    );
+    expect(seqGroup.textContent).toContain("Sequence Diagram");
+    expect(seqGroup.textContent).toContain("API Auth Sequence");
+    expect(seqGroup.textContent).toContain("Advanced");
+    expect(seqGroup.textContent).toContain("Software");
+
+    const coverImg = screen.getByAltText(
+      "Myoxus Mermaid Templates",
+    ) as HTMLImageElement;
+    expect(coverImg.getAttribute("src")).toBe(
+      "/api/templates/revisions/rev-diag-1/preview",
+    );
+    fireEvent.error(coverImg);
+    expect(screen.queryByAltText("Myoxus Mermaid Templates")).toBeNull();
+  });
 });

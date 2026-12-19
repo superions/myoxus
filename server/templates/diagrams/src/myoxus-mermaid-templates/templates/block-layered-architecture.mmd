@@ -1,0 +1,13 @@
+block-beta
+  columns 3
+  ui["Client UI"]:3
+  gateway["API Gateway & Auth"]:3
+  docs["Docs Service"]:1
+  search["Search Service"]:1
+  jobs["Worker Queue"]:1
+  storage[("PostgreSQL & Blob Storage")]:3
+  ui --> gateway
+  gateway --> docs
+  gateway --> search
+  gateway --> jobs
+  docs --> storage

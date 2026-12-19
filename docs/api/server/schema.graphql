@@ -7759,6 +7759,22 @@ input DetachDatabaseRowContentDocumentInput {
   rowId: ID!
 }
 
+"""
+Complexity tier for a curated diagram template entry.
+"""
+enum DiagramTemplateComplexityGql {
+  Advanced
+  Starter
+}
+
+"""
+Source format of a managed diagram template bundle.
+"""
+enum DiagramTemplateFormatGql {
+  Bpmn
+  Mermaid
+}
+
 input DisableWorkspaceAutomationInput {
   automationId: ID!
 }
@@ -13816,7 +13832,7 @@ type TemplateRevisionType {
   createdBy: String
   id: ID!
   """
-  Template kind declared in the revision manifest (`"page"`, `"edgeless"`, `"presentation"`).
+  Template kind declared in the revision manifest (`"page"`, `"edgeless"`, `"presentation"`, `"diagram"`).
   """
   kind: String
   """
@@ -16230,6 +16246,37 @@ type WorkspaceDashboardLayoutType {
 }
 
 """
+Workspace-authorized managed diagram template bundle metadata and authenticated REST URLs.
+"""
+type WorkspaceDiagramTemplateBundleType {
+  coverUrl: String
+  description: String
+  format: DiagramTemplateFormatGql!
+  revisionId: ID!
+  slug: String!
+  templateId: ID!
+  templates: [WorkspaceDiagramTemplateEntryType!]!
+  title: String!
+  updatedAt: DateTime!
+  version: String!
+}
+
+"""
+One diagram template entry exposed from a workspace-authorized diagram template bundle.
+"""
+type WorkspaceDiagramTemplateEntryType {
+  category: String!
+  complexity: DiagramTemplateComplexityGql!
+  description: String!
+  diagramType: String!
+  id: String!
+  previewUrl: String
+  sourceUrl: String!
+  tags: [String!]!
+  title: String!
+}
+
+"""
 Cloud page metadata: author and timestamp information.
 """
 type WorkspaceDocMeta {
@@ -17201,6 +17248,15 @@ type WorkspaceType {
     sort: DatabaseInventorySort
   ): [DatabaseSummary!]!
   description: String!
+  """
+  Workspace-authorized managed diagram template bundles (Mermaid & BPMN) with authenticated
+  REST URLs for on-demand source and optional SVG preview delivery.
+  """
+  diagramTemplates(
+    diagramType: String
+    format: DiagramTemplateFormatGql
+    locale: String
+  ): [WorkspaceDiagramTemplateBundleType!]!
   """
   Complexity 10: permission check + doc metadata DB query.
   """

@@ -1,0 +1,13 @@
+gitGraph
+  commit id:"Init" tag:"v1.0"
+  branch develop
+  checkout develop
+  commit id:"Core API"
+  branch feature/ui
+  checkout feature/ui
+  commit id:"Picker UI"
+  commit id:"Dark theme" type:HIGHLIGHT
+  checkout develop
+  merge feature/ui id:"Merge UI"
+  checkout main
+  merge develop id:"Release 1.1" tag:"v1.1"

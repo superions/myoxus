@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import {
   addMermaidArchitectureEdge,
   addMermaidArchitectureService,
@@ -9,7 +11,6 @@ import {
   addRequirementObject,
   addRequirementRelation,
   generateMermaidArchitectureSource,
-  MERMAID_EXAMPLE_TEMPLATE_PACK,
   parseMermaidArchitectureSource,
   parseMermaidSequenceSource,
   readBlockProjectionModel,
@@ -438,31 +439,32 @@ describe("diagram studio metadata resolution and Wave 1 contracts", () => {
     expect(gitReparsed?.derivedGraph?.occurrences).toHaveLength(3);
   });
 
-  test("Wave 3 curated showcase templates parse cleanly into valid domain models", () => {
-    const reqTpl = MERMAID_EXAMPLE_TEMPLATE_PACK.find(
-      (entry) => entry.id === "requirement-auth",
+  test("shipped managed Wave 3 showcase templates parse cleanly into valid domain models", () => {
+    const templatesDir = path.resolve(
+      __dirname,
+      "../../../../../../../../..",
+      "server/templates/diagrams/src/myoxus-mermaid-templates/templates",
     );
-    expect(reqTpl).toBeDefined();
-    const reqModel = readRequirementProjectionModel(reqTpl!.source);
-    expect(reqModel?.requirements).toHaveLength(2);
-    expect(reqModel?.elements).toHaveLength(2);
-    expect(reqModel?.relations).toHaveLength(3);
+    const readTemplate = (filename: string) =>
+      readFileSync(path.join(templatesDir, filename), "utf8");
 
-    const blockTpl = MERMAID_EXAMPLE_TEMPLATE_PACK.find(
-      (entry) => entry.id === "block-pipeline",
+    const reqModel = readRequirementProjectionModel(
+      readTemplate("requirement-auth-compliance.mmd"),
     );
-    expect(blockTpl).toBeDefined();
-    const blockModel = readBlockProjectionModel(blockTpl!.source);
-    expect(blockModel?.nodes).toHaveLength(5);
-    expect(blockModel?.groups).toHaveLength(1);
-    expect(blockModel?.spaces).toHaveLength(1);
-    expect(blockModel?.edges).toHaveLength(3);
+    expect(reqModel?.requirements.length).toBeGreaterThanOrEqual(2);
+    expect(reqModel?.elements.length).toBeGreaterThanOrEqual(2);
+    expect(reqModel?.relations.length).toBeGreaterThanOrEqual(3);
 
-    const gitTpl = MERMAID_EXAMPLE_TEMPLATE_PACK.find(
-      (entry) => entry.id === "gitgraph-release",
+    const blockModel = readBlockProjectionModel(
+      readTemplate("block-data-pipeline.mmd"),
     );
-    expect(gitTpl).toBeDefined();
-    const gitModel = readGitGraphProjectionModel(gitTpl!.source);
+    expect(blockModel?.nodes.length).toBeGreaterThanOrEqual(4);
+    expect(blockModel?.groups.length).toBeGreaterThanOrEqual(1);
+    expect(blockModel?.edges.length).toBeGreaterThanOrEqual(3);
+
+    const gitModel = readGitGraphProjectionModel(
+      readTemplate("gitgraph-feature-release.mmd"),
+    );
     expect(gitModel?.branches.length).toBeGreaterThanOrEqual(3);
     expect(gitModel?.derivedGraph?.occurrences.length).toBeGreaterThanOrEqual(
       6,

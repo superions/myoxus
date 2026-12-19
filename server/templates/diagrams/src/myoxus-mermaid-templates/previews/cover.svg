@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
+  <rect x="10" y="10" width="220" height="115" rx="10" fill="#6366f1" fill-opacity="0.06" stroke="#64748b" stroke-opacity="0.32" stroke-width="1.2"/>
+  <!-- Left mini flowchart -->
+  <rect x="24" y="26" width="44" height="18" rx="9" fill="#3b82f6" fill-opacity="0.18" stroke="#3b82f6" stroke-width="1.5"/>
+  <polygon points="46,56 62,68 46,80 30,68" fill="#f59e0b" fill-opacity="0.2" stroke="#f59e0b" stroke-width="1.5"/>
+  <rect x="24" y="92" width="44" height="18" rx="5" fill="#10b981" fill-opacity="0.18" stroke="#10b981" stroke-width="1.5"/>
+  <path d="M46 44V56M46 80V92" stroke="#64748b" stroke-width="1.5"/>
+  <!-- Center sequence / lanes -->
+  <rect x="92" y="24" width="56" height="88" rx="6" fill="#6366f1" fill-opacity="0.08" stroke="#6366f1" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <line x1="106" y1="36" x2="106" y2="102" stroke="#6366f1" stroke-opacity="0.55" stroke-width="1.4" stroke-dasharray="3 2"/>
+  <line x1="134" y1="36" x2="134" y2="102" stroke="#14b8a6" stroke-opacity="0.55" stroke-width="1.4" stroke-dasharray="3 2"/>
+  <circle cx="106" cy="34" r="4.5" fill="#6366f1" fill-opacity="0.25" stroke="#6366f1" stroke-width="1.4"/>
+  <circle cx="134" cy="34" r="4.5" fill="#14b8a6" fill-opacity="0.25" stroke="#14b8a6" stroke-width="1.4"/>
+  <path d="M108 54H132M132 72H108M108 90H132" stroke="#64748b" stroke-width="1.5"/>
+  <!-- Right chart + mindmap -->
+  <rect x="164" y="24" width="52" height="40" rx="6" fill="#10b981" fill-opacity="0.08" stroke="#10b981" stroke-opacity="0.45" stroke-width="1.2"/>
+  <rect x="172" y="44" width="8" height="14" rx="1.5" fill="#3b82f6" fill-opacity="0.65"/>
+  <rect x="184" y="36" width="8" height="22" rx="1.5" fill="#6366f1" fill-opacity="0.7"/>
+  <rect x="196" y="31" width="8" height="27" rx="1.5" fill="#10b981" fill-opacity="0.75"/>
+  <rect x="164" y="72" width="52" height="40" rx="6" fill="#f59e0b" fill-opacity="0.08" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="1.2"/>
+  <circle cx="190" cy="92" r="13" fill="#6366f1" fill-opacity="0.22" stroke="#6366f1" stroke-width="1.4"/>
+  <path d="M190 92V79A13 13 0 0 1 202 97Z" fill="#14b8a6" fill-opacity="0.6"/>
+  <path d="M190 92L202 97A13 13 0 0 1 180 100Z" fill="#f59e0b" fill-opacity="0.6"/>
+</svg>

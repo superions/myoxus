@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { EdgelessCRUDIdentifier } from "@virgultum/canvas-runtime/surface";
 import { createBlankBpmnSource } from "@myoxus/bpmn-editor/source";
 import {
   BpmnBlockSchemaExtension,
@@ -7,6 +8,8 @@ import {
   RootBlockSchemaExtension,
   type BpmnBlockModel,
 } from "@virgultum/core/models";
+import type { BlockStdScope } from "@virgultum/core/runtime";
+import { GfxControllerIdentifier } from "@virgultum/core/runtime/gfx";
 import { type Store, Text } from "@virgultum/core/store";
 import { TestWorkspace } from "@virgultum/core/store/test";
 import { afterEach, expect, test, vi } from "vitest";
@@ -21,6 +24,7 @@ import {
   createBpmnBlockInsertProps,
   insertPreparedBpmnBlock,
 } from "../commands.js";
+import { insertBpmnEdgelessNote } from "../edgeless-insertion.js";
 import {
   cloneBpmnSourceRevisionSnapshot,
   commitBpmnSourceRevision,
@@ -282,4 +286,63 @@ test("exports titled safe placeholders without XML payloads or retired frame own
   expect(output[0]).toMatchObject({
     children: [{ tagName: "figcaption", children: [{ type: "text" }] }],
   });
+});
+
+test("insertBpmnEdgelessNote forwards custom source and caption atomically and rejects invalid XML cleanly", () => {
+  const { store } = fixture();
+  const gfx = {
+    doc: store,
+    viewport: { toModelCoord: (x: number, y: number) => [x, y] as const },
+    tool: { setTool: vi.fn() },
+    selection: { set: vi.fn() },
+  };
+  const crud = {
+    addBlock: (
+      flavour: string,
+      props: Record<string, unknown>,
+      parentId?: string,
+      index?: number,
+    ) => store.addBlock(flavour as never, props, parentId, index),
+  };
+  const std = {
+    store,
+    get: (token: unknown) => {
+      if (token === GfxControllerIdentifier) return gfx;
+      if (token === EdgelessCRUDIdentifier) return crud;
+      throw new Error(`Unexpected token: ${String(token)}`);
+    },
+    getOptional: () => undefined,
+  } as unknown as BlockStdScope;
+
+  const beforeKeys = [...store.doc.yBlocks.keys()];
+  const rejected = insertBpmnEdgelessNote(std, { x: 100, y: 120 }, 480, 320, {
+    source: "<not-bpmn/>",
+    caption: "Invalid",
+  });
+  expect(rejected).toEqual({
+    ok: false,
+    code: "BPMN_SOURCE_REJECTED",
+    residueRetained: false,
+  });
+  expect([...store.doc.yBlocks.keys()]).toEqual(beforeKeys);
+
+  const customXml = createBlankBpmnSource().replace(
+    "<process",
+    '<process name="Template Process"',
+  );
+  const insertedResult = insertBpmnEdgelessNote(
+    std,
+    { x: 120, y: 160 },
+    undefined,
+    undefined,
+    { source: customXml, caption: "Approval Process" },
+  );
+  expect(insertedResult.ok).toBe(true);
+  if (!insertedResult.ok) return;
+  const block = store.getBlock(insertedResult.blockId)!.model as BpmnBlockModel;
+  expect([...readBpmnSourceRevisions(block.yBlock).heads.values()]).toEqual([
+    customXml,
+  ]);
+  expect(block.props.caption).toBe("Approval Process");
+  expect(gfx.selection.set).toHaveBeenCalledOnce();
 });

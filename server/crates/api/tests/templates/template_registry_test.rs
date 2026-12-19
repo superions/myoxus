@@ -1560,11 +1560,17 @@ async fn inv_native_trashed_guide_restores_as_ordinary_content_without_reseeding
       .await
       .unwrap();
   let body_before = documents.load_full_doc_consistent(workspace, reader.id).await.unwrap();
-  documents
-    .page_lifecycle
-    .trash(workspace, reader.id, user)
-    .await
-    .unwrap();
+  // Guides (`doc_kind = 'guide'`) are protected from direct user Trash mutations
+  // (DKO-02), while soft-deleted/legacy-trashed guide rows still retire their
+  // registry binding on reconcile without reseeding.
+  assert!(
+    matches!(
+      documents.page_lifecycle.trash(workspace, reader.id, user).await,
+      Err(myoxus_application::auth::AuthError::ActionForbidden)
+    ),
+    "direct user trash on a guide must be rejected"
+  );
+  documents.soft_delete_doc(reader.id).await.unwrap();
   let root_trashed = documents.load_full_doc_consistent(workspace, workspace).await.unwrap();
   registry
     .register_shipped_bundle(asset, "getting-started.zip")
@@ -1603,9 +1609,17 @@ async fn inv_native_trashed_guide_restores_as_ordinary_content_without_reseeding
     .await
     .unwrap();
   assert_eq!(leaves, 1, "trash suppresses automatic replacement");
-  documents
-    .page_lifecycle
-    .restore(workspace, reader.id, user)
+  assert!(
+    matches!(
+      documents.page_lifecycle.restore(workspace, reader.id, user).await,
+      Err(myoxus_application::auth::AuthError::ActionForbidden)
+    ),
+    "direct user restore on a guide must be rejected"
+  );
+  sqlx::query("UPDATE docs SET deleted_at = NULL WHERE workspace_id = $1 AND id = $2")
+    .bind(workspace)
+    .bind(reader.id)
+    .execute(&pool)
     .await
     .unwrap();
   assert_eq!(
@@ -7744,4 +7758,547 @@ async fn presentation_templates_deliver_authenticated_webp_previews_and_enforce_
     .await
     .unwrap();
   assert_eq!(missing_rev.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn diagram_templates_deliver_authenticated_sources_previews_enforce_external_acl_and_hot_update() {
+  use axum::http::{StatusCode, header};
+  use http_body_util::BodyExt;
+  use myoxus_application::template_registry::bundle::{
+    DIAGRAM_COVER_PREVIEW_ENTRY, DiagramTemplateCategory, DiagramTemplateComplexity, DiagramTemplateEntry,
+    DiagramTemplateFormat, DiagramTemplateLocaleOverride, DiagramTemplateManifest, Manifest,
+    compute_diagram_bundle_checksum, create_diagram_export_bundle,
+  };
+  use sha2::{Digest, Sha256};
+
+  let (app, pool, auth_store, _storage) = setup_template_registry_export_app().await;
+
+  let admin_id = helpers::create_user(&pool, "diag-admin", true).await;
+  let admin_session = helpers::create_session(&auth_store, admin_id).await;
+  let member_id = helpers::create_user(&pool, "diag-member", false).await;
+  let member_session = helpers::create_session(&auth_store, member_id).await;
+  let external_id = helpers::create_user(&pool, "diag-external", false).await;
+  let external_session = helpers::create_session(&auth_store, external_id).await;
+
+  let published_ws = helpers::create_workspace(&pool, member_id).await;
+  let pinned_ws = helpers::create_workspace(&pool, member_id).await;
+
+  // Add External member with explicit Accepted workspace membership to prove External exclusion.
+  sqlx::query(
+    "INSERT INTO workspace_memberships (workspace_id, user_id, role, status) VALUES ($1, $2, 'External', 'Accepted')",
+  )
+  .bind(published_ws)
+  .bind(external_id)
+  .execute(&pool)
+  .await
+  .expect("insert external membership");
+
+  let sha = |bytes: &[u8]| hex::encode(Sha256::digest(bytes));
+  let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80" width="120" height="80"><rect x="4" y="4" width="112" height="72" rx="8" fill="#e2e8f0" stroke="#334155" stroke-width="2"/></svg>"##.to_vec();
+  let mmd_v1 = b"flowchart LR\n  Start([Submit]) --> Review{Approve?}\n  Review -->|Yes| Done([Published])\n".to_vec();
+  let mmd_v2 = b"flowchart LR\n  Start([Submit]) --> Audit[(Audit DB)]\n  Audit --> Done([Hot Updated])\n".to_vec();
+  let bpmn_v1 = br#"<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Defs_1" targetNamespace="http://myoxus.local/bpmn">
+  <bpmn:process id="Process_1" isExecutable="false">
+    <bpmn:startEvent id="Start_1" name="Start"/>
+    <bpmn:endEvent id="End_1" name="End"/>
+    <bpmn:sequenceFlow id="Flow_1" sourceRef="Start_1" targetRef="End_1"/>
+  </bpmn:process>
+</bpmn:definitions>"#
+    .to_vec();
+
+  let build_mermaid_zip =
+    |slug: &str, version: &str, entries: Vec<(DiagramTemplateEntry, Vec<u8>, Option<Vec<u8>>)>| {
+      let mut manifest_entries = Vec::new();
+      let mut sources = std::collections::BTreeMap::new();
+      let mut previews = std::collections::BTreeMap::new();
+      for (entry, src, prev) in entries {
+        sources.insert(entry.id.clone(), src);
+        if let Some(p) = prev {
+          previews.insert(entry.id.clone(), p);
+        }
+        manifest_entries.push(entry);
+      }
+      let mut manifest = Manifest {
+        template_id: slug.to_string(),
+        version: version.to_string(),
+        title: "Managed Mermaid Starter".to_string(),
+        description: Some("Managed Mermaid diagrams".to_string()),
+        category: Some("diagrams".to_string()),
+        tags: vec!["mermaid".to_string()],
+        locale: Some("en".to_string()),
+        kind: Some("diagram".to_string()),
+        schema_version: Some(1),
+        min_server_version: None,
+        checksum: None,
+        preview_path: Some(DIAGRAM_COVER_PREVIEW_ENTRY.to_string()),
+        localized_contents: std::collections::BTreeMap::new(),
+        title_policy: None,
+        purpose: None,
+        localized_titles: std::collections::BTreeMap::from([("de".to_string(), "Mermaid-Starterpaket".to_string())]),
+        localized_descriptions: std::collections::BTreeMap::from([(
+          "de".to_string(),
+          "Verwaltete Mermaid-Vorlagen".to_string(),
+        )]),
+        locales: std::collections::BTreeMap::new(),
+        presentation: None,
+        diagram: Some(DiagramTemplateManifest {
+          format: DiagramTemplateFormat::Mermaid,
+          templates: manifest_entries,
+        }),
+      };
+      manifest.checksum = compute_diagram_bundle_checksum(&manifest, Some(&svg));
+      create_diagram_export_bundle(&manifest, &sources, &previews, Some(&svg)).expect("pack mermaid zip")
+    };
+
+  let suffix = &Uuid::new_v4().simple().to_string()[..8];
+  let mermaid_slug = format!("diag-mermaid-{suffix}");
+  let bpmn_slug = format!("diag-bpmn-{suffix}");
+
+  let entry_v1 = DiagramTemplateEntry {
+    id: "approval-starter".to_string(),
+    diagram_type: "flowchart".to_string(),
+    category: DiagramTemplateCategory::Processes,
+    complexity: DiagramTemplateComplexity::Starter,
+    title: "Approval Starter".to_string(),
+    description: "Clean approval flow".to_string(),
+    locales: std::collections::BTreeMap::from([(
+      "de".to_string(),
+      DiagramTemplateLocaleOverride {
+        title: "Freigabe-Starter".to_string(),
+        description: Some("Klarer Freigabeprozess".to_string()),
+      },
+    )]),
+    tags: vec!["approval".to_string()],
+    source_path: "templates/approval-starter.mmd".to_string(),
+    source_sha256: sha(&mmd_v1),
+    preview_path: Some("previews/approval-starter.svg".to_string()),
+    preview_sha256: Some(sha(&svg)),
+  };
+  let mermaid_zip_v1 = build_mermaid_zip(
+    &mermaid_slug,
+    "1.0.0",
+    vec![(entry_v1.clone(), mmd_v1.clone(), Some(svg.clone()))],
+  );
+
+  // BPMN bundle intentionally omits cover and entry previews to verify coverUrl/previewUrl == null (zero 404s).
+  let mut bpmn_manifest = Manifest {
+    template_id: bpmn_slug.clone(),
+    version: "1.0.0".to_string(),
+    title: "Managed BPMN Starter".to_string(),
+    description: Some("Managed BPMN 2.0 diagrams".to_string()),
+    category: Some("diagrams".to_string()),
+    tags: vec!["bpmn".to_string()],
+    locale: Some("en".to_string()),
+    kind: Some("diagram".to_string()),
+    schema_version: Some(1),
+    min_server_version: None,
+    checksum: None,
+    preview_path: None,
+    localized_contents: std::collections::BTreeMap::new(),
+    title_policy: None,
+    purpose: None,
+    localized_titles: std::collections::BTreeMap::new(),
+    localized_descriptions: std::collections::BTreeMap::new(),
+    locales: std::collections::BTreeMap::new(),
+    presentation: None,
+    diagram: Some(DiagramTemplateManifest {
+      format: DiagramTemplateFormat::Bpmn,
+      templates: vec![DiagramTemplateEntry {
+        id: "bpmn-simple".to_string(),
+        diagram_type: "bpmn".to_string(),
+        category: DiagramTemplateCategory::Processes,
+        complexity: DiagramTemplateComplexity::Starter,
+        title: "Simple BPMN".to_string(),
+        description: "Basic BPMN 2.0 workflow".to_string(),
+        locales: std::collections::BTreeMap::new(),
+        tags: vec!["bpmn".to_string()],
+        source_path: "templates/bpmn-simple.bpmn".to_string(),
+        source_sha256: sha(&bpmn_v1),
+        preview_path: None,
+        preview_sha256: None,
+      }],
+    }),
+  };
+  bpmn_manifest.checksum = compute_diagram_bundle_checksum(&bpmn_manifest, None);
+  let bpmn_zip_v1 = create_diagram_export_bundle(
+    &bpmn_manifest,
+    &std::collections::BTreeMap::from([("bpmn-simple".to_string(), bpmn_v1.clone())]),
+    &std::collections::BTreeMap::new(),
+    None,
+  )
+  .expect("pack bpmn zip");
+
+  let cookie_name = myoxus_api::auth::SESSION_COOKIE_NAME;
+  let gql = |session: Uuid, query: &str, variables: Value| {
+    let app = app.clone();
+    let payload = json!({ "query": query, "variables": variables });
+    async move {
+      let resp = app
+        .oneshot(
+          Request::builder()
+            .method("POST")
+            .uri("/graphql")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, format!("{cookie_name}={session}"))
+            .body(Body::from(payload.to_string()))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+      let body = resp.into_body().collect().await.unwrap().to_bytes();
+      serde_json::from_slice::<Value>(&body).unwrap()
+    }
+  };
+
+  // Import & publish both 1.0.0 bundles via Admin GraphQL.
+  let imp_mmd = graphql_multipart_template_import(
+    &app,
+    admin_session,
+    &format!("{mermaid_slug}.zip"),
+    "application/zip",
+    &mermaid_zip_v1,
+  )
+  .await;
+  assert!(imp_mmd["errors"].is_null(), "import mermaid errors: {imp_mmd}");
+  assert_eq!(
+    imp_mmd["data"]["admin"]["importTemplate"]["detectedFormat"].as_str(),
+    Some("diagram_template_bundle")
+  );
+  let mmd_tpl_id = imp_mmd["data"]["admin"]["importTemplate"]["entry"]["id"]
+    .as_str()
+    .unwrap()
+    .to_string();
+  let mmd_rev1_id = imp_mmd["data"]["admin"]["importTemplate"]["revision"]["id"]
+    .as_str()
+    .unwrap()
+    .to_string();
+
+  let imp_bpmn = graphql_multipart_template_import(
+    &app,
+    admin_session,
+    &format!("{bpmn_slug}.zip"),
+    "application/zip",
+    &bpmn_zip_v1,
+  )
+  .await;
+  assert!(imp_bpmn["errors"].is_null(), "import bpmn errors: {imp_bpmn}");
+  let bpmn_tpl_id = imp_bpmn["data"]["admin"]["importTemplate"]["entry"]["id"]
+    .as_str()
+    .unwrap()
+    .to_string();
+  let bpmn_rev1_id = imp_bpmn["data"]["admin"]["importTemplate"]["revision"]["id"]
+    .as_str()
+    .unwrap()
+    .to_string();
+
+  for rev_id in [&mmd_rev1_id, &bpmn_rev1_id] {
+    let pub_res = gql(
+      admin_session,
+      "mutation Pub($id: ID!) { admin { publishRevision(revisionId: $id) { id state kind } } }",
+      json!({ "id": rev_id }),
+    )
+    .await;
+    assert!(pub_res["errors"].is_null(), "publish errors: {pub_res}");
+    assert_eq!(
+      pub_res["data"]["admin"]["publishRevision"]["kind"].as_str(),
+      Some("diagram")
+    );
+  }
+
+  // Verify Admin catalog kind=diagram includes both and kind=document excludes both.
+  let diag_cat = gql(
+    admin_session,
+    "query Cat($kind: String) { admin { templateCatalog(skip: 0, take: 100, kind: $kind) { slug kind } } }",
+    json!({ "kind": "diagram" }),
+  )
+  .await;
+  let diag_rows = diag_cat["data"]["admin"]["templateCatalog"].as_array().unwrap();
+  assert!(
+    diag_rows
+      .iter()
+      .any(|r| r["slug"].as_str() == Some(mermaid_slug.as_str()) && r["kind"].as_str() == Some("diagram"))
+  );
+  assert!(
+    diag_rows
+      .iter()
+      .any(|r| r["slug"].as_str() == Some(bpmn_slug.as_str()) && r["kind"].as_str() == Some("diagram"))
+  );
+
+  let doc_cat = gql(
+    admin_session,
+    "query Cat($kind: String) { admin { templateCatalog(skip: 0, take: 100, kind: $kind) { slug } } }",
+    json!({ "kind": "document" }),
+  )
+  .await;
+  assert!(
+    !doc_cat["data"]["admin"]["templateCatalog"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .any(|r| r["slug"].as_str() == Some(mermaid_slug.as_str()))
+  );
+
+  // Assign Mermaid + BPMN to published_ws (SelectionMode::Published), and pin Mermaid 1.0.0 on pinned_ws.
+  for (ws, tpl, mode, rev) in [
+    (published_ws, mmd_tpl_id.as_str(), "Published", None),
+    (published_ws, bpmn_tpl_id.as_str(), "Published", None),
+    (
+      pinned_ws,
+      mmd_tpl_id.as_str(),
+      "PinnedRevision",
+      Some(mmd_rev1_id.as_str()),
+    ),
+  ] {
+    let assigned = gql(
+      admin_session,
+      "mutation Assign($ws: String!, $tpl: ID!, $mode: SelectionModeType!, $rev: ID) { admin { assignTemplateToWorkspace(workspaceId: $ws, templateId: $tpl, provisioningMode: ManagedUntilLocalEdit, selectionMode: $mode, selectedRevisionId: $rev) { id isEnabled } } }",
+      json!({ "ws": ws.to_string(), "tpl": tpl, "mode": mode, "rev": rev }),
+    )
+    .await;
+    assert!(assigned["errors"].is_null(), "assign errors: {assigned}");
+  }
+
+  // Authorized member lists merged bundles in DE and checks alias diagramType="flowchart-elk" normalization.
+  let list_all = gql(
+    member_session,
+    "query D($ws: String!) { workspace(id: $ws) { diagramTemplates(locale: \"de\") { slug version title format coverUrl templates { id diagramType category complexity title description sourceUrl previewUrl } } } }",
+    json!({ "ws": published_ws.to_string() }),
+  )
+  .await;
+  assert!(list_all["errors"].is_null(), "diagramTemplates errors: {list_all}");
+  let bundles = list_all["data"]["workspace"]["diagramTemplates"].as_array().unwrap();
+  assert_eq!(bundles.len(), 2);
+  let mmd_bundle = bundles
+    .iter()
+    .find(|b| b["slug"].as_str() == Some(mermaid_slug.as_str()))
+    .unwrap();
+  let bpmn_bundle = bundles
+    .iter()
+    .find(|b| b["slug"].as_str() == Some(bpmn_slug.as_str()))
+    .unwrap();
+  assert_eq!(mmd_bundle["title"].as_str(), Some("Mermaid-Starterpaket"));
+  assert_eq!(mmd_bundle["templates"][0]["title"].as_str(), Some("Freigabe-Starter"));
+  assert!(mmd_bundle["coverUrl"].is_string());
+  assert!(
+    bpmn_bundle["coverUrl"].is_null(),
+    "BPMN bundle without cover must return null coverUrl"
+  );
+  assert!(bpmn_bundle["templates"][0]["previewUrl"].is_null());
+
+  let list_alias = gql(
+    member_session,
+    "query D($ws: String!) { workspace(id: $ws) { diagramTemplates(diagramType: \"flowchart-elk\") { slug templates { id diagramType } } } }",
+    json!({ "ws": published_ws.to_string() }),
+  )
+  .await;
+  let alias_bundles = list_alias["data"]["workspace"]["diagramTemplates"].as_array().unwrap();
+  assert_eq!(alias_bundles.len(), 1);
+  assert_eq!(
+    alias_bundles[0]["templates"][0]["diagramType"].as_str(),
+    Some("flowchart")
+  );
+
+  // Fetch Mermaid source, BPMN source, SVG preview & cover with ETag/304 and strict headers.
+  let mmd_src_url = mmd_bundle["templates"][0]["sourceUrl"].as_str().unwrap();
+  let mmd_prev_url = mmd_bundle["templates"][0]["previewUrl"].as_str().unwrap();
+  let mmd_cover_url = mmd_bundle["coverUrl"].as_str().unwrap();
+  let bpmn_src_url = bpmn_bundle["templates"][0]["sourceUrl"].as_str().unwrap();
+
+  let src_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(mmd_src_url)
+        .header(header::COOKIE, format!("{cookie_name}={member_session}"))
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(src_resp.status(), StatusCode::OK);
+  assert_eq!(
+    src_resp
+      .headers()
+      .get(header::CONTENT_TYPE)
+      .and_then(|v| v.to_str().ok()),
+    Some("text/plain; charset=utf-8")
+  );
+  assert_eq!(
+    src_resp
+      .headers()
+      .get(header::X_CONTENT_TYPE_OPTIONS)
+      .and_then(|v| v.to_str().ok()),
+    Some("nosniff")
+  );
+  let src_etag = src_resp
+    .headers()
+    .get(header::ETAG)
+    .unwrap()
+    .to_str()
+    .unwrap()
+    .to_string();
+  assert_eq!(
+    src_resp.into_body().collect().await.unwrap().to_bytes().as_ref(),
+    mmd_v1.as_slice()
+  );
+
+  let src_304 = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(mmd_src_url)
+        .header(header::COOKIE, format!("{cookie_name}={member_session}"))
+        .header(header::IF_NONE_MATCH, &src_etag)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(src_304.status(), StatusCode::NOT_MODIFIED);
+
+  let bpmn_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(bpmn_src_url)
+        .header(header::COOKIE, format!("{cookie_name}={member_session}"))
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(bpmn_resp.status(), StatusCode::OK);
+  assert_eq!(
+    bpmn_resp
+      .headers()
+      .get(header::CONTENT_TYPE)
+      .and_then(|v| v.to_str().ok()),
+    Some("application/xml; charset=utf-8")
+  );
+  assert_eq!(
+    bpmn_resp.into_body().collect().await.unwrap().to_bytes().as_ref(),
+    bpmn_v1.as_slice()
+  );
+
+  for svg_url in [mmd_prev_url, mmd_cover_url] {
+    let svg_resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri(svg_url)
+          .header(header::COOKIE, format!("{cookie_name}={member_session}"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(svg_resp.status(), StatusCode::OK);
+    assert_eq!(
+      svg_resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok()),
+      Some("image/svg+xml")
+    );
+    assert_eq!(
+      svg_resp
+        .headers()
+        .get(header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok()),
+      Some("default-src 'none'; sandbox")
+    );
+    assert_eq!(
+      svg_resp
+        .headers()
+        .get(header::X_CONTENT_TYPE_OPTIONS)
+        .and_then(|v| v.to_str().ok()),
+      Some("nosniff")
+    );
+  }
+
+  // External user is denied on BOTH GraphQL and REST.
+  let ext_gql = gql(
+    external_session,
+    "query D($ws: String!) { workspace(id: $ws) { diagramTemplates { slug } } }",
+    json!({ "ws": published_ws.to_string() }),
+  )
+  .await;
+  assert!(
+    ext_gql["errors"].is_array(),
+    "External user must be denied on GraphQL: {ext_gql}"
+  );
+  let ext_rest = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(mmd_src_url)
+        .header(header::COOKIE, format!("{cookie_name}={external_session}"))
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(ext_rest.status(), StatusCode::NOT_FOUND);
+
+  // Zero-recompile hot-update: upload & publish 1.0.1 and verify published_ws updates immediately while pinned_ws stays on 1.0.0.
+  let entry_v2 = DiagramTemplateEntry {
+    id: "hot-update-flow".to_string(),
+    diagram_type: "flowchart".to_string(),
+    category: DiagramTemplateCategory::Processes,
+    complexity: DiagramTemplateComplexity::Advanced,
+    title: "Hot Update Flow".to_string(),
+    description: "Added at runtime without restart".to_string(),
+    locales: std::collections::BTreeMap::new(),
+    tags: vec!["hot-update".to_string()],
+    source_path: "templates/hot-update-flow.mmd".to_string(),
+    source_sha256: sha(&mmd_v2),
+    preview_path: None,
+    preview_sha256: None,
+  };
+  let mermaid_zip_v2 = build_mermaid_zip(
+    &mermaid_slug,
+    "1.0.1",
+    vec![(entry_v1, mmd_v1, Some(svg.clone())), (entry_v2, mmd_v2, None)],
+  );
+  let imp_v2 = graphql_multipart_template_import(
+    &app,
+    admin_session,
+    &format!("{mermaid_slug}-1.0.1.zip"),
+    "application/zip",
+    &mermaid_zip_v2,
+  )
+  .await;
+  assert!(imp_v2["errors"].is_null(), "import v1.0.1 errors: {imp_v2}");
+  let mmd_rev2_id = imp_v2["data"]["admin"]["importTemplate"]["revision"]["id"]
+    .as_str()
+    .unwrap()
+    .to_string();
+  let pub_v2 = gql(
+    admin_session,
+    "mutation Pub($id: ID!) { admin { publishRevision(revisionId: $id) { id state version } } }",
+    json!({ "id": mmd_rev2_id }),
+  )
+  .await;
+  assert!(pub_v2["errors"].is_null(), "publish v1.0.1 errors: {pub_v2}");
+
+  let updated_list = gql(
+    member_session,
+    "query D($ws: String!) { workspace(id: $ws) { diagramTemplates(format: Mermaid) { slug version templates { id } } } }",
+    json!({ "ws": published_ws.to_string() }),
+  )
+  .await;
+  let updated_bundle = &updated_list["data"]["workspace"]["diagramTemplates"][0];
+  assert_eq!(updated_bundle["version"].as_str(), Some("1.0.1"));
+  assert_eq!(updated_bundle["templates"].as_array().unwrap().len(), 2);
+
+  let pinned_list = gql(
+    member_session,
+    "query D($ws: String!) { workspace(id: $ws) { diagramTemplates(format: Mermaid) { slug version templates { id } } } }",
+    json!({ "ws": pinned_ws.to_string() }),
+  )
+  .await;
+  let pinned_bundle = &pinned_list["data"]["workspace"]["diagramTemplates"][0];
+  assert_eq!(pinned_bundle["version"].as_str(), Some("1.0.0"));
+  assert_eq!(pinned_bundle["templates"].as_array().unwrap().len(), 1);
 }

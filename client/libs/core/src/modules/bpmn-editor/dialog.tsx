@@ -10,7 +10,6 @@ import {
   ChevronDownIcon,
   DownloadIcon,
   ImportIcon,
-  LayoutTemplateIcon,
   RedoIcon,
   SaveIcon,
   UndoIcon,
@@ -38,13 +37,13 @@ import {
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { WORKSPACE_DIALOG_SCHEMA } from "../dialogs/constant";
 import type { DialogComponentProps } from "../dialogs/types";
+import {
+  DiagramTemplatePickerPopover,
+  type DiagramTemplateSelection,
+} from "../template-doc";
+import { remapBpmnTemplateIds } from "./remap-bpmn-ids";
 import type { BpmnImportCandidate } from "./session";
 import { bpmnSourceErrorText } from "./source-message";
-import {
-  BPMN_STARTER_TEMPLATES,
-  buildBpmnStarterTemplateXml,
-  type BpmnStarterTemplateDefinition,
-} from "./templates";
 
 /** The existing workspace portal retains provider/focus ownership; this is never a separate React root. */
 export function BpmnEditorDialog({
@@ -63,8 +62,6 @@ export function BpmnEditorDialog({
     file: File;
     value: BpmnImportCandidate;
   } | null>(null);
-  const [pendingTemplate, setPendingTemplate] =
-    useState<BpmnStarterTemplateDefinition | null>(null);
   const fitAfterSourceChange = useRef(false);
   const [readingFile, setReadingFile] = useState(false);
   const [exportingSvg, setExportingSvg] = useState(false);
@@ -204,25 +201,27 @@ export function BpmnEditorDialog({
     }, 60);
     return () => clearTimeout(timer);
   }, [state.source?.revision]);
-  const applyStarterTemplate = async (
-    template: BpmnStarterTemplateDefinition,
-  ) => {
-    const xml = buildBpmnStarterTemplateXml(template.id);
-    const bytes = new TextEncoder().encode(xml);
-    const prepared = session.prepareImport(bytes);
-    fitAfterSourceChange.current = true;
-    await session.replaceSource(prepared);
-  };
-  const selectStarterTemplate = (template: BpmnStarterTemplateDefinition) => {
-    const hasShapes = Boolean(
-      state.source && /<bpmndi:BPMNShape\b/.test(state.source.xml),
-    );
-    if (hasShapes) {
-      setPendingTemplate(template);
-      return;
-    }
-    void run(() => applyStarterTemplate(template));
-  };
+  const hasExistingShapes = Boolean(
+    state.source && /<bpmndi:BPMNShape\b/.test(state.source.xml),
+  );
+  const applyDiagramTemplate = useCallback(
+    async ({ source }: DiagramTemplateSelection) => {
+      const remapped = remapBpmnTemplateIds(source);
+      const bytes = new TextEncoder().encode(remapped);
+      const prepared = session.prepareImport(bytes);
+      if (prepared.inspection.status !== "accepted") {
+        throw new Error(prepared.inspection.error.code);
+      }
+      fitAfterSourceChange.current = true;
+      try {
+        await session.replaceSource(prepared);
+      } catch (error) {
+        fitAfterSourceChange.current = false;
+        throw error;
+      }
+    },
+    [session],
+  );
   return (
     <Modal
       open
@@ -289,32 +288,17 @@ export function BpmnEditorDialog({
               </IconButton>
             </IconButtonGroup>
             <Divider orientation="vertical" />
-            <Menu
-              items={
-                <>
-                  {BPMN_STARTER_TEMPLATES.map((template) => (
-                    <MenuItem
-                      key={template.id}
-                      data-testid={`bpmn-template-${template.id}`}
-                      disabled={templatesDisabled}
-                      onSelect={() => selectStarterTemplate(template)}
-                    >
-                      {t[template.labelKey]()}
-                    </MenuItem>
-                  ))}
-                </>
-              }
-            >
-              <Button
-                variant="secondary"
-                prefix={<LayoutTemplateIcon />}
-                suffix={<ChevronDownIcon />}
-                disabled={templatesDisabled}
-                data-testid="bpmn-templates-trigger"
-              >
-                {t["com.myoxus.templates.library.title"]()}
-              </Button>
-            </Menu>
+            <DiagramTemplatePickerPopover
+              format="bpmn"
+              triggerVariant="button"
+              buttonVariant="secondary"
+              triggerLabel={t["com.myoxus.editor.toolbar.diagram-templates"]()}
+              hideWhenEmpty
+              hasExistingContent={hasExistingShapes}
+              disabled={templatesDisabled}
+              testId="bpmn-templates-trigger"
+              onSelectTemplate={applyDiagramTemplate}
+            />
             <Button
               variant="secondary"
               prefix={<ImportIcon />}
@@ -719,47 +703,6 @@ export function BpmnEditorDialog({
                   onClick={() => setCandidate(null)}
                 >
                   {t.Cancel()}
-                </Button>
-              </Group>
-            </Stack>
-          )}
-        </Modal>
-        <Modal
-          open={pendingTemplate !== null}
-          title={t["com.myoxus.templates.library.title"]()}
-          persistent={state.busy}
-          onOpenChange={(open) => {
-            if (!open && !state.busy) setPendingTemplate(null);
-          }}
-        >
-          {pendingTemplate && (
-            <Stack gap="sm">
-              <Text>
-                {t["com.myoxus.editor.bpmn.template.replace-confirm"]({
-                  name: t[pendingTemplate.labelKey](),
-                })}
-              </Text>
-              <Group justify="flex-end" gap="xs">
-                <Button
-                  variant="secondary"
-                  disabled={state.busy}
-                  onClick={() => setPendingTemplate(null)}
-                >
-                  {t.Cancel()}
-                </Button>
-                <Button
-                  variant="primary"
-                  loading={state.busy}
-                  disabled={templatesDisabled}
-                  onClick={() => {
-                    const selected = pendingTemplate;
-                    void run(async () => {
-                      await applyStarterTemplate(selected);
-                      setPendingTemplate(null);
-                    });
-                  }}
-                >
-                  {t["com.myoxus.editor.bpmn.replace-source"]()}
                 </Button>
               </Group>
             </Stack>

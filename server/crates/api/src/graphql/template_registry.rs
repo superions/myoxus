@@ -208,7 +208,7 @@ pub struct TemplateRevisionType {
   pub checksum: Option<String>,
   /// File-owned locale, title and purpose metadata of this immutable revision.
   pub manifest: Option<async_graphql::Json<serde_json::Value>>,
-  /// Template kind declared in the revision manifest (`"page"`, `"edgeless"`, `"presentation"`).
+  /// Template kind declared in the revision manifest (`"page"`, `"edgeless"`, `"presentation"`, `"diagram"`).
   pub kind: Option<String>,
   /// Authenticated preview image route when this revision stores a preview (`cover.webp` or `preview.svg`).
   pub cover_url: Option<String>,
@@ -292,6 +292,78 @@ pub struct WorkspacePresentationTemplateType {
   pub cover_url: String,
   pub layouts_url: String,
   pub layouts: Vec<PresentationLayoutDescriptorType>,
+  pub updated_at: DateTime<Utc>,
+}
+
+/// Source format of a managed diagram template bundle.
+#[derive(Debug, Enum, Copy, Clone, Eq, PartialEq)]
+#[graphql(rename_items = "PascalCase")]
+pub enum DiagramTemplateFormatGql {
+  Mermaid,
+  Bpmn,
+}
+
+impl From<bundle::DiagramTemplateFormat> for DiagramTemplateFormatGql {
+  fn from(format: bundle::DiagramTemplateFormat) -> Self {
+    match format {
+      bundle::DiagramTemplateFormat::Mermaid => Self::Mermaid,
+      bundle::DiagramTemplateFormat::Bpmn => Self::Bpmn,
+    }
+  }
+}
+
+impl From<DiagramTemplateFormatGql> for bundle::DiagramTemplateFormat {
+  fn from(format: DiagramTemplateFormatGql) -> Self {
+    match format {
+      DiagramTemplateFormatGql::Mermaid => Self::Mermaid,
+      DiagramTemplateFormatGql::Bpmn => Self::Bpmn,
+    }
+  }
+}
+
+/// Complexity tier for a curated diagram template entry.
+#[derive(Debug, Enum, Copy, Clone, Eq, PartialEq)]
+#[graphql(rename_items = "PascalCase")]
+pub enum DiagramTemplateComplexityGql {
+  Starter,
+  Advanced,
+}
+
+impl From<bundle::DiagramTemplateComplexity> for DiagramTemplateComplexityGql {
+  fn from(complexity: bundle::DiagramTemplateComplexity) -> Self {
+    match complexity {
+      bundle::DiagramTemplateComplexity::Starter => Self::Starter,
+      bundle::DiagramTemplateComplexity::Advanced => Self::Advanced,
+    }
+  }
+}
+
+/// One diagram template entry exposed from a workspace-authorized diagram template bundle.
+#[derive(SimpleObject, Clone)]
+pub struct WorkspaceDiagramTemplateEntryType {
+  pub id: String,
+  pub diagram_type: String,
+  pub category: String,
+  pub complexity: DiagramTemplateComplexityGql,
+  pub title: String,
+  pub description: String,
+  pub tags: Vec<String>,
+  pub source_url: String,
+  pub preview_url: Option<String>,
+}
+
+/// Workspace-authorized managed diagram template bundle metadata and authenticated REST URLs.
+#[derive(SimpleObject, Clone)]
+pub struct WorkspaceDiagramTemplateBundleType {
+  pub template_id: ID,
+  pub slug: String,
+  pub revision_id: ID,
+  pub version: String,
+  pub title: String,
+  pub description: Option<String>,
+  pub format: DiagramTemplateFormatGql,
+  pub cover_url: Option<String>,
+  pub templates: Vec<WorkspaceDiagramTemplateEntryType>,
   pub updated_at: DateTime<Utc>,
 }
 

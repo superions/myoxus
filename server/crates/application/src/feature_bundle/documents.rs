@@ -46,7 +46,9 @@ fn document_sources<'a>(
     for component in &bundle.manifest.components {
       if !matches!(
         component.kind,
-        FeatureComponentKind::DocumentTemplate | FeatureComponentKind::PresentationTemplate
+        FeatureComponentKind::DocumentTemplate
+          | FeatureComponentKind::PresentationTemplate
+          | FeatureComponentKind::DiagramTemplate
       ) {
         continue;
       }

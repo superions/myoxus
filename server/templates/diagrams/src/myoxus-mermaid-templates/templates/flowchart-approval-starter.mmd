@@ -1,0 +1,7 @@
+flowchart TD
+  Start([Submit request]) --> Review[Review proposal details]
+  Review --> Decision{Approved?}
+  Decision -->|Yes| Publish[Publish and notify team]
+  Decision -->|No| Revise[Request revisions]
+  Revise --> Review
+  Publish --> Done([Completed])

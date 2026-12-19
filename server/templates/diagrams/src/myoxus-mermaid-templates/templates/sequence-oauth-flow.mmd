@@ -1,0 +1,14 @@
+sequenceDiagram
+  autonumber
+  actor User as Workspace User
+  participant App as Web App
+  participant Auth as Identity Provider
+  participant Api as Resource API
+  User->>App: Click Sign In
+  App->>Auth: Redirect authorization request
+  Auth-->>App: Authorization code
+  App->>Auth: Exchange code for access token
+  Auth-->>App: Signed JWT access token
+  App->>Api: GET /workspace/docs (Bearer JWT)
+  Api-->>App: 200 OK JSON payload
+  App-->>User: Render authenticated workspace

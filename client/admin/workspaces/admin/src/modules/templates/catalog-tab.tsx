@@ -72,6 +72,7 @@ import {
 import { withTemplateErrorContext } from "./error-utils";
 import {
   type CatalogEntryViewModel,
+  isDiagramCatalogEntry,
   isPresentationCatalogEntry,
 } from "./format-adapters";
 import {
@@ -407,7 +408,7 @@ function CatalogRowActions({ entry, onRefresh, onDetails }: RowActionsProps) {
 // ---------------------------------------------------------------------------
 
 type SourceFilter = "all" | "Bundle" | "Builtin";
-type KindFilter = "all" | "documents" | "presentations";
+type KindFilter = "all" | "documents" | "presentations" | "diagrams";
 const ALL_CATEGORIES = "__all_categories__";
 
 // ---------------------------------------------------------------------------
@@ -424,9 +425,11 @@ function CatalogContent() {
   const serverKind =
     kindFilter === "presentations"
       ? "presentation"
-      : kindFilter === "documents"
-        ? "document"
-        : undefined;
+      : kindFilter === "diagrams"
+        ? "diagram"
+        : kindFilter === "documents"
+          ? "document"
+          : undefined;
   const {
     entries,
     totalCount,
@@ -489,8 +492,11 @@ function CatalogContent() {
       entries.filter((e: CatalogEntryViewModel) => {
         if (sourceFilter !== "all" && e.source !== sourceFilter) return false;
         const isPresentation = isPresentationCatalogEntry(e);
+        const isDiagram = isDiagramCatalogEntry(e);
         if (kindFilter === "presentations" && !isPresentation) return false;
-        if (kindFilter === "documents" && isPresentation) return false;
+        if (kindFilter === "diagrams" && !isDiagram) return false;
+        if (kindFilter === "documents" && (isPresentation || isDiagram))
+          return false;
         if (categoryFilter !== null && e.category !== categoryFilter)
           return false;
         const text = [
@@ -601,6 +607,10 @@ function CatalogContent() {
                   label: i18n.t(
                     "admin.templates.catalog.filter.kind.presentations",
                   ),
+                },
+                {
+                  value: "diagrams",
+                  label: i18n.t("admin.templates.catalog.filter.kind.diagrams"),
                 },
               ]}
             />
@@ -727,6 +737,8 @@ function CatalogContent() {
                         </InlineActionButton>
                         {isPresentationCatalogEntry(entry) ? (
                           <TemplateKindBadge kind="presentation" />
+                        ) : isDiagramCatalogEntry(entry) ? (
+                          <TemplateKindBadge kind="diagram" />
                         ) : null}
                       </Group>
                       {displayDescription ? (

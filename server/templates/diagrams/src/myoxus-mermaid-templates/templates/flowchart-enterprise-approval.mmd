@@ -1,0 +1,28 @@
+flowchart TD
+  Start([Submit change request]) --> IntakeCheck
+  subgraph Intake [Request Intake]
+    IntakeCheck[Validate scope and owner]
+    BudgetGate{Within budget?}
+    IntakeCheck --> BudgetGate
+  end
+  subgraph Compliance [Compliance & Legal]
+    LegalReview[Perform legal and policy review]
+    LegalGate{Compliant?}
+    AuditDB[(Audit DB)]
+    LegalReview --> LegalGate
+    LegalReview -.->|Log evidence| AuditDB
+  end
+  subgraph Governance [Executive Sign-off]
+    ExecGate{Executive sign-off?}
+    Authorize[Issue approval token]
+    Revise[Return for revisions]
+    ExecGate -->|Approved| Authorize
+    ExecGate -->|Rework| Revise
+  end
+  BudgetGate -->|Yes| LegalReview
+  BudgetGate -->|Over limit| Revise
+  LegalGate -->|Approved| ExecGate
+  LegalGate -->|Changes required| Revise
+  Revise --> IntakeCheck
+  Authorize -.->|Record decision| AuditDB
+  Authorize --> Done([Request approved])

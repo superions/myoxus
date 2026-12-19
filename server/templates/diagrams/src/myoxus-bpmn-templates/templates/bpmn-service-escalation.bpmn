@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions id="Definitions_BpmnEscalation" targetNamespace="urn:myoxus:bpmn" xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <process id="Process_BpmnEscalation" name="Service request with escalation" isExecutable="false">
+    <startEvent id="Start_TicketOpened" name="Ticket opened" />
+    <userTask id="Task_TriageDiagnose" name="Triage &amp; diagnose" />
+    <boundaryEvent id="Boundary_SlaBreach" name="SLA breach" attachedToRef="Task_TriageDiagnose" cancelActivity="true">
+      <timerEventDefinition id="TimerDef_SlaBreach">
+        <timeDuration id="Duration_SlaBreach">PT4H</timeDuration>
+      </timerEventDefinition>
+    </boundaryEvent>
+    <serviceTask id="Task_ApplyResolution" name="Apply resolution" />
+    <userTask id="Task_EscalateTier2" name="Escalate to tier 2" />
+    <endEvent id="End_Resolved" name="Resolved" />
+    <endEvent id="End_Escalated" name="Escalated" />
+    <sequenceFlow id="Flow_TicketToTriage" sourceRef="Start_TicketOpened" targetRef="Task_TriageDiagnose" />
+    <sequenceFlow id="Flow_TriageToResolve" sourceRef="Task_TriageDiagnose" targetRef="Task_ApplyResolution" />
+    <sequenceFlow id="Flow_ResolveToEnd" sourceRef="Task_ApplyResolution" targetRef="End_Resolved" />
+    <sequenceFlow id="Flow_SlaToEscalate" sourceRef="Boundary_SlaBreach" targetRef="Task_EscalateTier2" />
+    <sequenceFlow id="Flow_EscalateToEnd" sourceRef="Task_EscalateTier2" targetRef="End_Escalated" />
+  </process>
+  <bpmndi:BPMNDiagram id="Diagram_BpmnEscalation">
+    <bpmndi:BPMNPlane id="Plane_BpmnEscalation" bpmnElement="Process_BpmnEscalation">
+      <bpmndi:BPMNShape id="Shape_Start_TicketOpened" bpmnElement="Start_TicketOpened">
+        <dc:Bounds x="80" y="120" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_TriageDiagnose" bpmnElement="Task_TriageDiagnose">
+        <dc:Bounds x="200" y="100" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Boundary_SlaBreach" bpmnElement="Boundary_SlaBreach">
+        <dc:Bounds x="290" y="170" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_ApplyResolution" bpmnElement="Task_ApplyResolution">
+        <dc:Bounds x="460" y="100" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_EscalateTier2" bpmnElement="Task_EscalateTier2">
+        <dc:Bounds x="460" y="260" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_End_Resolved" bpmnElement="End_Resolved">
+        <dc:Bounds x="720" y="120" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_End_Escalated" bpmnElement="End_Escalated">
+        <dc:Bounds x="720" y="280" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_Flow_TicketToTriage" bpmnElement="Flow_TicketToTriage">
+        <di:waypoint x="140" y="150" />
+        <di:waypoint x="200" y="150" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_TriageToResolve" bpmnElement="Flow_TriageToResolve">
+        <di:waypoint x="380" y="150" />
+        <di:waypoint x="460" y="150" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_ResolveToEnd" bpmnElement="Flow_ResolveToEnd">
+        <di:waypoint x="640" y="150" />
+        <di:waypoint x="720" y="150" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_SlaToEscalate" bpmnElement="Flow_SlaToEscalate">
+        <di:waypoint x="350" y="200" />
+        <di:waypoint x="400" y="200" />
+        <di:waypoint x="400" y="310" />
+        <di:waypoint x="460" y="310" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_EscalateToEnd" bpmnElement="Flow_EscalateToEnd">
+        <di:waypoint x="640" y="310" />
+        <di:waypoint x="720" y="310" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

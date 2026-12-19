@@ -26,6 +26,7 @@ import {
   ViewportElementProvider,
 } from "@virgultum/core/services";
 import { GfxControllerIdentifier } from "@virgultum/editor/std/gfx";
+import { DiagramTemplatePackProviderIdentifier } from "@virgultum/editor/widgets/edgeless-toolbar";
 import { createHighlightActionGroup } from "../../../../../../../../virgultum/editor/all/src/blocks/root/configs/root-toolbar";
 import { signal } from "@preact/signals-core";
 import { Subject } from "rxjs";
@@ -39,7 +40,10 @@ import { EditorPresentationToolbar } from "./presentation-toolbar";
 import { EditorCanvasTool } from "./canvas-toolbar";
 import { renderControl } from "./selection-toolbar";
 import { SelectionActions } from "./selection-toolbar/block-actions";
-import { buildMermaidSeniorTool } from "../../../../../../../../virgultum/editor/blocks/mermaid/src/edgeless-toolbar/mermaid-edgeless-toolbar";
+import {
+  buildMermaidEdgelessToolbarMenuItems,
+  buildMermaidSeniorTool,
+} from "../../../../../../../../virgultum/editor/blocks/mermaid/src/edgeless-toolbar/mermaid-edgeless-toolbar";
 
 vi.unmock("@myoxus/i18n");
 afterEach(cleanup);
@@ -721,6 +725,93 @@ it("renders Diagram templates through the uniform Canvas dock MenuTrigger withou
   expect(
     (await screen.findByRole("menuitem", { name: "Processes" })).tagName,
   ).toBeDefined();
+});
+
+it("reads managed Edgeless Diagram templates from DiagramTemplatePackProviderIdentifier and supports tag search", () => {
+  const runBpmn = vi.fn();
+  const runFlowchart = vi.fn();
+  const gfx = { viewport: {} };
+
+  // Without provider (or empty pack), the managed submenu is omitted cleanly.
+  const emptyBlock = {
+    store: { readonly: false },
+    std: {
+      get: () => gfx,
+      getOptional: () => undefined,
+      provider: { getAll: () => new Map(), getOptional: () => undefined },
+    },
+  };
+  const withoutPack = buildMermaidEdgelessToolbarMenuItems(emptyBlock as never);
+  expect(withoutPack.some((item) => item.id === "mermaid-template-pack")).toBe(
+    false,
+  );
+
+  // With managed Mermaid + BPMN entries registered via DI, renders submenu & supports label/tag search.
+  const provider = {
+    getTemplates: () => [
+      {
+        id: "starter-fc-approval",
+        label: "Approval Workflow",
+        category: "processes" as const,
+        description: "Multi-step review flow",
+        tags: ["governance", "intake"],
+        run: runFlowchart,
+      },
+      {
+        id: "starter-bpmn-escalation",
+        label: "Service Escalation",
+        category: "processes" as const,
+        description: "BPMN 2.0 incident path",
+        tags: ["sla", "bpmn"],
+        run: runBpmn,
+      },
+    ],
+  };
+  const populatedBlock = {
+    store: { readonly: false },
+    std: {
+      get: (token: unknown) =>
+        token === GfxControllerIdentifier ? gfx : undefined,
+      getOptional: (token: unknown) =>
+        token === DiagramTemplatePackProviderIdentifier ? provider : undefined,
+      provider: {
+        getAll: () => new Map(),
+        getOptional: (token: unknown) =>
+          token === DiagramTemplatePackProviderIdentifier
+            ? provider
+            : undefined,
+      },
+    },
+  };
+
+  const topLevel = buildMermaidEdgelessToolbarMenuItems(
+    populatedBlock as never,
+  );
+  const packSubmenu = topLevel.find(
+    (item) => item.id === "mermaid-template-pack",
+  );
+  expect(packSubmenu?.label).toBe("Diagram templates");
+  expect(packSubmenu?.control?.type).toBe("menu");
+  if (packSubmenu?.control?.type === "menu") {
+    expect(packSubmenu.control.items.map((item) => item.label)).toEqual([
+      "Approval Workflow",
+      "Service Escalation",
+    ]);
+    packSubmenu.control.items[1]?.run?.({} as never, {} as never);
+    expect(runBpmn).toHaveBeenCalledWith({ block: populatedBlock, gfx });
+  }
+
+  // Query search matches managed templates by tag as well as label.
+  const byTag = buildMermaidEdgelessToolbarMenuItems(
+    populatedBlock as never,
+    "sla",
+  );
+  expect(byTag.map((item) => item.label)).toEqual(["Service Escalation"]);
+  const byLabel = buildMermaidEdgelessToolbarMenuItems(
+    populatedBlock as never,
+    "approval",
+  );
+  expect(byLabel.map((item) => item.label)).toEqual(["Approval Workflow"]);
 });
 
 it("skips hidden slides on stepping, supports all-hidden fallback, and toggles Presenter Notes overlay in EditorPresentationToolbar", async () => {

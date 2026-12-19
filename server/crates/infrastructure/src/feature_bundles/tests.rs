@@ -467,3 +467,141 @@ fn base_feature_bundle_admits_external_starter_presentation_templates_with_webp_
     }
   }
 }
+
+#[test]
+fn base_feature_bundle_admits_starter_diagram_template_bundles_with_svg_previews() {
+  use myoxus_application::feature_bundle::{validate_feature_native_sources, validate_feature_references};
+  use myoxus_application::template_registry::bundle::{
+    CANONICAL_MERMAID_DIAGRAM_TYPES, DiagramTemplateFormat, TemplateInputFormat, compute_diagram_bundle_checksum,
+    validate_content_checksum, validate_manifest, validate_static_svg_preview,
+  };
+
+  let captured = capture_feature_source(&shipped(), "features/base/manifest.yaml")
+    .expect("Basis manifest must capture cleanly with diagramTemplate components");
+  validate_feature_native_sources(&captured, &[]).expect("Basis native sources valid");
+  validate_feature_references(&captured, &[]).expect("Basis references valid");
+
+  let diagrams: Vec<_> = captured
+    .manifest
+    .components
+    .iter()
+    .filter(|c| c.kind == FeatureComponentKind::DiagramTemplate)
+    .collect();
+  assert!(
+    diagrams.len() >= 2,
+    "expected at least 2 starter diagramTemplate components in Basis"
+  );
+
+  for (slug, expected_format) in [
+    ("myoxus-mermaid-templates", DiagramTemplateFormat::Mermaid),
+    ("myoxus-bpmn-templates", DiagramTemplateFormat::Bpmn),
+  ] {
+    let comp = diagrams
+      .iter()
+      .rev()
+      .find(|c| c.native_identity.as_ref().is_some_and(|id| id.id == slug))
+      .unwrap_or_else(|| panic!("missing starter diagramTemplate component {slug}"));
+    let export = captured
+      .manifest
+      .exports
+      .iter()
+      .find(|entry| entry.source.component == comp.id)
+      .unwrap_or_else(|| panic!("missing Basis export for diagramTemplate {slug}"));
+    assert!(
+      export
+        .document
+        .as_ref()
+        .is_some_and(|policy| policy.new_workspace_default),
+      "{slug} must be enabled for newWorkspaceDefault"
+    );
+
+    let parsed = parse_bundle_with_limits(&captured.files[&comp.path], TemplateBundleZipLimits::default())
+      .unwrap_or_else(|err| panic!("parse shipped diagram bundle {slug}: {err}"));
+    assert_eq!(parsed.format, TemplateInputFormat::DiagramTemplateBundle);
+    assert!(
+      validate_manifest(&parsed.manifest).is_empty(),
+      "{slug} manifest must have zero errors and zero warnings: {:?}",
+      validate_manifest(&parsed.manifest)
+    );
+    validate_content_checksum(&parsed.manifest, &parsed.content_checksum)
+      .unwrap_or_else(|err| panic!("{slug} content checksum mismatch: {}", err.message));
+    let expected_checksum = compute_diagram_bundle_checksum(&parsed.manifest, parsed.preview_bytes.as_deref())
+      .expect("canonical diagram checksum");
+    assert_eq!(parsed.manifest.checksum.as_deref(), Some(expected_checksum.as_str()));
+    assert_eq!(parsed.content_checksum, expected_checksum);
+
+    let cover_svg = parsed.preview_bytes.as_deref().expect("cover SVG preview");
+    validate_static_svg_preview(cover_svg).expect("cover SVG must pass static SVG validation");
+    for required_locale in ["de", "es", "fr"] {
+      assert!(
+        parsed.manifest.locales.contains_key(required_locale),
+        "{slug} bundle missing locale {required_locale}"
+      );
+    }
+
+    let diagram = parsed.manifest.diagram.as_ref().expect("diagram metadata");
+    assert_eq!(diagram.format, expected_format);
+    for entry in &diagram.templates {
+      assert!(
+        parsed.diagram_sources.contains_key(&entry.id),
+        "{slug} missing parsed source bytes for {}",
+        entry.id
+      );
+      let preview_svg = parsed
+        .diagram_previews
+        .get(&entry.id)
+        .unwrap_or_else(|| panic!("{slug} missing preview SVG for {}", entry.id));
+      validate_static_svg_preview(preview_svg)
+        .unwrap_or_else(|err| panic!("{slug} preview SVG invalid for {}: {err}", entry.id));
+      for required_locale in ["de", "es", "fr"] {
+        assert!(
+          entry.locales.contains_key(required_locale),
+          "{slug} entry {} missing locale {required_locale}",
+          entry.id
+        );
+      }
+    }
+
+    match expected_format {
+      DiagramTemplateFormat::Mermaid => {
+        let covered: BTreeSet<&str> = diagram.templates.iter().map(|t| t.diagram_type.as_str()).collect();
+        for family in CANONICAL_MERMAID_DIAGRAM_TYPES {
+          assert!(
+            covered.contains(family),
+            "myoxus-mermaid-templates must cover canonical family {family}"
+          );
+        }
+        for required_flow in [
+          "flowchart-approval-starter",
+          "flowchart-enterprise-approval",
+          "flowchart-incident-response",
+          "flowchart-order-fulfillment",
+          "flowchart-cicd-release",
+        ] {
+          assert!(
+            diagram.templates.iter().any(|t| t.id == required_flow),
+            "myoxus-mermaid-templates missing required flowchart {required_flow}"
+          );
+        }
+      }
+      DiagramTemplateFormat::Bpmn => {
+        assert!(
+          diagram.templates.len() >= 5,
+          "myoxus-bpmn-templates must ship >= 5 templates"
+        );
+        for required_bpmn in [
+          "bpmn-approval",
+          "bpmn-service-escalation",
+          "bpmn-cross-functional-lanes",
+          "bpmn-order-to-cash",
+          "bpmn-change-management",
+        ] {
+          assert!(
+            diagram.templates.iter().any(|t| t.id == required_bpmn),
+            "myoxus-bpmn-templates missing required BPMN template {required_bpmn}"
+          );
+        }
+      }
+    }
+  }
+}

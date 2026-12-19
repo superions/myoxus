@@ -45,15 +45,22 @@ export function TemplateSourceBadge({
 export function TemplateKindBadge({
   kind,
 }: {
-  kind: "presentation" | "document";
+  kind: "presentation" | "diagram" | "document";
 }) {
   const i18n = useI18n();
-  if (kind !== "presentation") {
-    return null;
+  if (kind === "presentation") {
+    return (
+      <Badge tone="info">{i18n.t("admin.templates.badge.presentation")}</Badge>
+    );
   }
-  return (
-    <Badge tone="info">{i18n.t("admin.templates.badge.presentation")}</Badge>
-  );
+  if (kind === "diagram") {
+    return (
+      <Badge tagColorRole="tag.teal">
+        {i18n.t("admin.templates.badge.diagram")}
+      </Badge>
+    );
+  }
+  return null;
 }
 
 type I18nLike = {
@@ -195,6 +202,105 @@ export function presentationLayoutRoleLabel(
     default:
       return String(role ?? "\u2014");
   }
+}
+
+export function diagramFormatLabel(format: string | null | undefined): string {
+  switch (
+    String(format ?? "")
+      .trim()
+      .toLowerCase()
+  ) {
+    case "mermaid":
+      return "Mermaid";
+    case "bpmn":
+      return "BPMN";
+    default:
+      return String(format ?? "\u2014");
+  }
+}
+
+export function diagramComplexityLabel(
+  i18n: I18nLike,
+  complexity: string | null | undefined,
+): string {
+  switch (normalizedEnumToken(complexity)) {
+    case "starter":
+      return i18n.t("admin.templates.diagram.complexity.starter");
+    case "advanced":
+      return i18n.t("admin.templates.diagram.complexity.advanced");
+    default:
+      return String(complexity ?? "\u2014");
+  }
+}
+
+export function DiagramComplexityBadge({
+  complexity,
+}: {
+  complexity: "starter" | "advanced" | string;
+}) {
+  const i18n = useI18n();
+  const normalized = normalizedEnumToken(complexity);
+  const label = diagramComplexityLabel(i18n, complexity);
+  if (normalized === "advanced") {
+    return <Badge tone="info">{label}</Badge>;
+  }
+  return <Badge tone="neutral">{label}</Badge>;
+}
+
+const DIAGRAM_CATEGORY_KEYS: Record<string, string> = {
+  processes: "com.myoxus.diagrams.catalog.category.processes",
+  software: "com.myoxus.diagrams.catalog.category.software",
+  planning: "com.myoxus.diagrams.catalog.category.planning",
+  data: "com.myoxus.diagrams.catalog.category.data",
+};
+
+export function diagramCategoryLabel(
+  i18n: I18nLike,
+  category: string | null | undefined,
+): string {
+  const normalized = String(category ?? "")
+    .trim()
+    .toLowerCase();
+  if (!normalized) return "\u2014";
+  const key = DIAGRAM_CATEGORY_KEYS[normalized];
+  if (!key) return normalized;
+  const translated = i18n.t(key);
+  if (!translated || translated === key) return normalized;
+  return translated.split(/\r?\n/)[0]?.trim() || normalized;
+}
+
+const DIAGRAM_TYPE_LABELS: Record<string, string> = {
+  flowchart: "Flowchart",
+  sequenceDiagram: "Sequence Diagram",
+  "stateDiagram-v2": "State Diagram",
+  classDiagram: "Class Diagram",
+  erDiagram: "ER Diagram",
+  architecture: "Architecture",
+  c4: "C4",
+  block: "Block Diagram",
+  requirementDiagram: "Requirement Diagram",
+  mindmap: "Mindmap",
+  gitGraph: "Git Graph",
+  gantt: "Gantt",
+  timeline: "Timeline",
+  kanban: "Kanban",
+  journey: "User Journey",
+  packet: "Packet",
+  pie: "Pie Chart",
+  quadrantChart: "Quadrant Chart",
+  radar: "Radar Chart",
+  sankey: "Sankey",
+  xychart: "XY Chart",
+  treemap: "Treemap",
+  bpmn: "BPMN",
+};
+
+export function diagramTypeLabel(
+  diagramType: string | null | undefined,
+): string {
+  const normalized = String(diagramType ?? "").trim();
+  if (!normalized) return "\u2014";
+  return DIAGRAM_TYPE_LABELS[normalized] ?? normalized;
 }
 
 export function templateStatusLabel(

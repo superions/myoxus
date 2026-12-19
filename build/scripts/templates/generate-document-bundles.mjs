@@ -39,7 +39,8 @@ for (const entry of base.exports.filter((item) => item.document)) {
   )?.kind;
   assert(
     componentKind === "documentTemplate" ||
-      componentKind === "presentationTemplate",
+      componentKind === "presentationTemplate" ||
+      componentKind === "diagramTemplate",
     `Document export references an unknown or non-template component: ${entry.id}`,
   );
 }

@@ -21,10 +21,13 @@ import {
   SettingsDetailHeader,
   SettingsEmptyState,
   SettingsListItemMeta,
+  SettingsListItemTitle,
   SettingsNotice,
   SettingsStatusText,
   SimpleGrid,
   Stack,
+  SurfaceList,
+  SurfaceListItem,
   Table,
   TableScrollContainer,
   TableHeader,
@@ -39,13 +42,18 @@ import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 
 import { importTemplateBundle, useTemplateRegistryRevalidate } from "./api";
 import {
+  diagramCategoryLabel,
+  DiagramComplexityBadge,
+  diagramFormatLabel,
   presentationLayoutRoleLabel,
   TemplateRevisionStateBadge,
 } from "./badges";
 import {
   cssAspectRatioForPresentation,
+  extractDiagramRevisionInfo,
   extractPresentationRevisionInfo,
   isSupportedTemplateUploadFilename,
+  resolveDiagramTemplateEntryCopy,
 } from "./format-adapters";
 import {
   buildTemplateImportStatusModel,
@@ -85,6 +93,9 @@ function visibleImportFormat(i18n: ReturnType<typeof useI18n>, value: string) {
   }
   if (value === "potx_presentation_template") {
     return i18n.t("admin.templates.import.bundle.potx-label");
+  }
+  if (value === "diagram_template_bundle") {
+    return i18n.t("admin.templates.import.bundle.diagram-label");
   }
   return value;
 }
@@ -225,6 +236,10 @@ export function ImportTab() {
     () => extractPresentationRevisionInfo(importResult?.revision),
     [importResult],
   );
+  const diagramPreview = useMemo(
+    () => extractDiagramRevisionInfo(importResult?.revision),
+    [importResult],
+  );
 
   return (
     <Stack component="section">
@@ -262,7 +277,7 @@ export function ImportTab() {
           </SettingsDefinitionList>
         )}
 
-        <SimpleGrid cols={3}>
+        <SimpleGrid cols={2}>
           <Stack>
             <Group>
               <Badge tone="info">myoxus_bundle</Badge>
@@ -279,6 +294,15 @@ export function ImportTab() {
             </Group>
             <SettingsStatusText>
               {i18n.t("admin.templates.import.bundle.presentation-hint")}
+            </SettingsStatusText>
+          </Stack>
+          <Stack>
+            <Group>
+              <Badge tagColorRole="tag.teal">diagram_template_bundle</Badge>
+              {i18n.t("admin.templates.import.bundle.diagram-label")}
+            </Group>
+            <SettingsStatusText>
+              {i18n.t("admin.templates.import.bundle.diagram-hint")}
             </SettingsStatusText>
           </Stack>
           <Stack>
@@ -554,6 +578,84 @@ export function ImportTab() {
                           </Card>
                         ))}
                       </SimpleGrid>
+                    )}
+                  </Stack>
+                </ImportResultSection>
+              )}
+
+              {diagramPreview && (
+                <ImportResultSection
+                  title={i18n.t("admin.templates.diagram.templates-title", {
+                    count: diagramPreview.templates.length,
+                  })}
+                >
+                  <Stack data-testid="templates-import-diagram-preview">
+                    <SettingsDefinitionList>
+                      <SettingsDefinitionItem
+                        label={i18n.t("admin.templates.diagram.format")}
+                      >
+                        {diagramFormatLabel(diagramPreview.format)}
+                      </SettingsDefinitionItem>
+                    </SettingsDefinitionList>
+                    {diagramPreview.coverUrl &&
+                      !failedPreviewUrls.has(diagramPreview.coverUrl) && (
+                        <MediaPreviewFrame aspectRatio="16 / 9" fit="contain">
+                          <MediaPreviewImage
+                            src={diagramPreview.coverUrl}
+                            alt={
+                              importResult.entry?.title ??
+                              i18n.t("admin.templates.diagram.preview-cover")
+                            }
+                            fit="contain"
+                            onError={() =>
+                              markPreviewFailed(diagramPreview.coverUrl!)
+                            }
+                          />
+                        </MediaPreviewFrame>
+                      )}
+                    {diagramPreview.templates.length > 0 && (
+                      <SurfaceList>
+                        {diagramPreview.templates.map((tpl) => {
+                          const copy = resolveDiagramTemplateEntryCopy(
+                            tpl,
+                            i18n.language,
+                          );
+                          return (
+                            <SurfaceListItem
+                              key={tpl.id}
+                              data-testid={`templates-import-diagram-${tpl.id}`}
+                            >
+                              <Stack gap="xs">
+                                <Group
+                                  justify="space-between"
+                                  align="flex-start"
+                                  wrap="nowrap"
+                                >
+                                  <SettingsListItemTitle>
+                                    {copy.title}
+                                  </SettingsListItemTitle>
+                                  <DiagramComplexityBadge
+                                    complexity={tpl.complexity}
+                                  />
+                                </Group>
+                                {copy.description ? (
+                                  <SettingsListItemMeta lineClamp={2}>
+                                    {copy.description}
+                                  </SettingsListItemMeta>
+                                ) : null}
+                                <Group gap="xs" align="center" wrap="wrap">
+                                  <SettingsListItemMeta>
+                                    <MonoText>{tpl.diagramType}</MonoText>
+                                  </SettingsListItemMeta>
+                                  <SettingsListItemMeta>
+                                    {diagramCategoryLabel(i18n, tpl.category)}
+                                  </SettingsListItemMeta>
+                                </Group>
+                              </Stack>
+                            </SurfaceListItem>
+                          );
+                        })}
+                      </SurfaceList>
                     )}
                   </Stack>
                 </ImportResultSection>

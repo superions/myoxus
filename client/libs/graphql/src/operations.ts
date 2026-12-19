@@ -11959,6 +11959,40 @@ export interface WorkspaceLinkedFolderQuery {
   } | null;
 }
 
+export type WorkspaceDiagramTemplatesQueryVariables = Exact<{
+  workspaceId: string;
+  locale?: string | null | undefined;
+  format?: Types.DiagramTemplateFormatGql | null | undefined;
+  diagramType?: string | null | undefined;
+}>;
+
+export interface WorkspaceDiagramTemplatesQuery {
+  workspace: {
+    diagramTemplates: Array<{
+      templateId: string;
+      slug: string;
+      revisionId: string;
+      version: string;
+      title: string;
+      description: string | null;
+      format: Types.DiagramTemplateFormatGql;
+      coverUrl: string | null;
+      updatedAt: string;
+      templates: Array<{
+        id: string;
+        diagramType: string;
+        category: string;
+        complexity: Types.DiagramTemplateComplexityGql;
+        title: string;
+        description: string;
+        tags: Array<string>;
+        sourceUrl: string;
+        previewUrl: string | null;
+      }>;
+    }>;
+  } | null;
+}
+
 export type WorkspaceImportProjectionFragment = {
   id: string;
   status: string;

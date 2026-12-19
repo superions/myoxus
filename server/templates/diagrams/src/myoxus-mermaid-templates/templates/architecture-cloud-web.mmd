@@ -1,0 +1,10 @@
+architecture-beta
+  group app(cloud)[Application Tier]
+  group data(server)[Data Layer]
+  service api(server)[API Gateway] in app
+  service worker(server)[Background Worker] in app
+  service db(database)[PostgreSQL] in data
+  service storage(disk)[Object Storage] in data
+  api:B --> T:worker
+  api:R --> L:db
+  worker:R --> L:storage

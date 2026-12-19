@@ -39,6 +39,7 @@ import {
 import { patchSideBarService } from "./side-bar-service";
 import { patchAnnotationHost } from "./annotation";
 import { patchCalloutTitleHost } from "./callout";
+import { patchDiagramTemplatePackProvider } from "./diagram-template-pack-provider";
 import { patchFootnoteHost } from "./footnote";
 import { patchBpmnBlockPresentation } from "./bpmn-block-presentation";
 
@@ -151,6 +152,7 @@ export class MyoxusEditorViewExtension extends ViewExtensionProvider<MyoxusEdito
           options.showAnnotations ?? false,
         ),
         patchCalloutTitleHost(options.mountPortal),
+        patchDiagramTemplatePackProvider(framework),
         patchFootnoteHost(options.mountPortal),
         patchEditorChromeHost(options.mountPortal),
       ])

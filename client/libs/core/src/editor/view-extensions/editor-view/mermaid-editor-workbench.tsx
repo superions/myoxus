@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { DiagramTemplatePickerPopover } from "@myoxus/core/modules/template-doc";
 import { useI18n } from "@myoxus/i18n";
 import {
   DiagramIcon,
@@ -36,10 +37,13 @@ import {
 } from "@myoxus/ui-facade";
 import {
   createMermaidSourceEditIntent,
+  getMermaidInitialSource,
   isMermaidPageZoom,
+  isMermaidProductDiagramType,
   MERMAID_PAGE_FIXED_ZOOMS,
   resolveMermaidPageZoomStep,
   type MermaidBlockShellReactHostProps,
+  type MermaidDiagramType,
   type MermaidEmbeddedTitleReactHostProps,
   type MermaidPageViewportProjection,
   type MermaidPageSelectionProjection,
@@ -524,6 +528,19 @@ export function MermaidGfxEditorWorkbench({
   );
 }
 
+function hasExistingMermaidSource(
+  source: string,
+  diagramType: MermaidDiagramType,
+): boolean {
+  const normalized = source.replaceAll("\r\n", "\n").trim();
+  if (!normalized) return false;
+  if (!isMermaidProductDiagramType(diagramType)) return true;
+  const initialSource = getMermaidInitialSource(diagramType)
+    .replaceAll("\r\n", "\n")
+    .trim();
+  return normalized !== initialSource;
+}
+
 function MermaidEditorShellHeader({
   props,
   readingSnapshot,
@@ -533,6 +550,10 @@ function MermaidEditorShellHeader({
 }) {
   const titleVisible = props.titlePresentation?.visible !== false;
   const typeLabelVisible = !titleVisible || !props.title.trim();
+  const resolvedHasExistingContent = useMemo(
+    () => hasExistingMermaidSource(props.source, props.diagramType),
+    [props.diagramType, props.source],
+  );
   const modeData = [
     ...(props.showView
       ? [{ label: props.labels.view, value: "view" as const }]
@@ -609,6 +630,20 @@ function MermaidEditorShellHeader({
           justify="flex-end"
           wrap="nowrap"
         >
+          {!props.readonly && props.diagramType !== "unknown" ? (
+            <DiagramTemplatePickerPopover
+              format="mermaid"
+              diagramType={props.diagramType}
+              triggerVariant="icon"
+              position="bottom-end"
+              hideWhenEmpty
+              hasExistingContent={resolvedHasExistingContent}
+              testId="mermaid-shell-templates"
+              onSelectTemplate={({ source }) => {
+                props.onSourceEdit(createMermaidSourceEditIntent(source));
+              }}
+            />
+          ) : null}
           {props.showPageViewportControls ? (
             <MyoxusSelect
               aria-description={props.labels.pageZoomHelp}
@@ -1377,6 +1412,23 @@ export function MermaidBlockShell({
                 >
                   {props.labels.emptyPaste}
                 </Button>
+                {!props.readonly && props.diagramType !== "unknown" ? (
+                  <DiagramTemplatePickerPopover
+                    format="mermaid"
+                    diagramType={props.diagramType}
+                    triggerVariant="button"
+                    buttonVariant="secondary"
+                    triggerLabel={t[
+                      "com.myoxus.editor.diagram.template.browse"
+                    ]()}
+                    hideWhenEmpty
+                    hasExistingContent={false}
+                    testId="mermaid-empty-visual-templates"
+                    onSelectTemplate={({ source }) => {
+                      props.onSourceEdit(createMermaidSourceEditIntent(source));
+                    }}
+                  />
+                ) : null}
                 <HiddenFileInput
                   accept=".mmd,.mermaid,text/plain,text/markdown"
                   className="myoxus-mermaid-file-input"

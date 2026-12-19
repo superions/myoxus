@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
+  <rect x="14" y="32" width="62" height="70" rx="5" fill="#3b82f6" fill-opacity="0.14" stroke="#3b82f6" stroke-width="1.5"/>
+  <line x1="14" y1="50" x2="76" y2="50" stroke="#3b82f6" stroke-width="1.2"/>
+  <line x1="14" y1="74" x2="76" y2="74" stroke="#3b82f6" stroke-opacity="0.5" stroke-width="1"/>
+  <rect x="90" y="32" width="62" height="70" rx="5" fill="#6366f1" fill-opacity="0.14" stroke="#6366f1" stroke-width="1.5"/>
+  <line x1="90" y1="50" x2="152" y2="50" stroke="#6366f1" stroke-width="1.2"/>
+  <line x1="90" y1="74" x2="152" y2="74" stroke="#6366f1" stroke-opacity="0.5" stroke-width="1"/>
+  <rect x="166" y="32" width="60" height="70" rx="5" fill="#10b981" fill-opacity="0.14" stroke="#10b981" stroke-width="1.5"/>
+  <line x1="166" y1="50" x2="226" y2="50" stroke="#10b981" stroke-width="1.2"/>
+  <line x1="166" y1="74" x2="226" y2="74" stroke="#10b981" stroke-opacity="0.5" stroke-width="1"/>
+  <path d="M76 67H90" stroke="#64748b" stroke-width="1.5"/>
+  <path d="M152 67H166" stroke="#64748b" stroke-width="1.5" stroke-dasharray="3 2"/>
+</svg>

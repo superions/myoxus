@@ -377,6 +377,7 @@ pub(super) async fn import_template(
     matches!(
       d.format,
       myoxus_application::template_registry::bundle::TemplateInputFormat::PresentationTemplateBundle
+        | myoxus_application::template_registry::bundle::TemplateInputFormat::DiagramTemplateBundle
         | myoxus_application::template_registry::bundle::TemplateInputFormat::TemplateBundle
         | myoxus_application::template_registry::bundle::TemplateInputFormat::LegacyTemplateBundle
     )
@@ -559,13 +560,13 @@ pub(super) async fn assign_template_to_workspace(
         service.store().get_latest_published_revision(tid).await.ok().flatten()
       }
     };
-    let is_presentation = target_revision
+    let is_catalog_only = target_revision
       .as_ref()
       .and_then(|rev| rev.manifest.as_ref())
       .and_then(|m| m.get("kind"))
       .and_then(serde_json::Value::as_str)
-      == Some("presentation");
-    if !is_presentation {
+      .is_some_and(|kind| matches!(kind, "presentation" | "diagram"));
+    if !is_catalog_only {
       // A successful document bundle assignment must leave a usable source. Keep the
       // policy when materialization fails so the existing reconcile operation
       // can retry it, but surface the failure to the administrator.

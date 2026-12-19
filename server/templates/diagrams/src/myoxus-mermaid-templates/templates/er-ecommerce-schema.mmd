@@ -1,0 +1,39 @@
+erDiagram
+  CUSTOMER {
+    uuid id PK
+    string email UK
+    string full_name
+  }
+  ORDER {
+    uuid id PK
+    uuid customer_id FK
+    string status
+    int total_cents
+  }
+  ORDER_ITEM {
+    uuid id PK
+    uuid order_id FK
+    uuid product_id FK
+    int quantity
+  }
+  PAYMENT {
+    uuid id PK
+    uuid order_id FK
+    string provider_ref
+    string state
+  }
+  PRODUCT {
+    uuid id PK
+    string sku UK
+    string title
+  }
+  INVENTORY {
+    uuid product_id PK
+    int available_qty
+    int reserved_qty
+  }
+  CUSTOMER ||--o{ ORDER : places
+  ORDER ||--|{ ORDER_ITEM : includes
+  ORDER ||--o{ PAYMENT : settled_by
+  PRODUCT ||--o{ ORDER_ITEM : referenced_in
+  PRODUCT ||--|| INVENTORY : tracked_by

@@ -8,37 +8,6 @@ import {
   type GanttPatch,
 } from "./writer.js";
 
-export type GanttNativeRenderTask = {
-  readonly id: string;
-  readonly startTime: Date;
-  readonly endTime: Date;
-  readonly renderEndTime?: Date | null;
-};
-
-/** Native checkTaskDates extends even explicit non-ISO/until ends. Project
- * fixed engine boundaries into native renderer data, not another SVG layout.
- * Duration tasks retain the native working-calendar renderEndTime behaviour. */
-export function projectGanttNativeRenderTasks<T extends GanttNativeRenderTask>(
-  source: string,
-  tasks: readonly T[],
-): readonly T[] {
-  const model = parseMermaidGanttSource(source);
-  if (!model || model.diagnostics.length) return tasks;
-  const byId = new Map(model.tasks.map((task) => [task.id, task]));
-  return tasks.map((task) => {
-    const original = byId.get(task.id);
-    if (!original || (!original.end && !original.untilIds.length)) return task;
-    const interval = model.intervals[original.recordId];
-    if (!interval) return task;
-    return {
-      ...task,
-      startTime: new Date(interval.start),
-      endTime: new Date(interval.end),
-      renderEndTime: null,
-    };
-  });
-}
-
 /** Compile bound times for native rendering only. Stored source, reference
  * semantics, edit commands and .mmd exports never consume this projection.
  * Mermaid's positional data reader cannot represent an explicit-ID Previous

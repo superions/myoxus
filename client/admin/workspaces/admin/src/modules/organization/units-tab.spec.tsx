@@ -347,7 +347,7 @@ vi.mock("./api", () => {
 import { UnitsTab } from "./units-tab";
 
 function renderWithProvider(node: React.ReactElement) {
-  return render(<MyoxusUIProvider>{node}</MyoxusUIProvider>);
+  return render(<MyoxusUIProvider env="test">{node}</MyoxusUIProvider>);
 }
 
 async function selectFacadeOption(

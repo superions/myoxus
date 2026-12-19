@@ -34,11 +34,10 @@ import {
   Stack,
   ToolbarQuickGroup,
 } from "@myoxus/ui-facade";
-import {
-  MERMAID_EXAMPLE_TEMPLATE_PACK,
-  type ErCardinality,
-  type ErDirection,
-  type ErKey,
+import type {
+  ErCardinality,
+  ErDirection,
+  ErKey,
 } from "@virgultum/block-mermaid";
 import type { EditorHost } from "@virgultum/editor/std";
 import {
@@ -50,10 +49,6 @@ import {
 } from "react";
 import { blurTarget, DiagramStudioShell, keepEditorFocus } from "../shell";
 import { ErStudioController } from "./controller";
-
-const ER_TEMPLATES = MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
-  (entry) => entry.diagramType === "erDiagram",
-);
 
 const ER_DIRECTIONS: readonly ErDirection[] = ["TB", "LR", "BT", "RL"];
 
@@ -899,7 +894,7 @@ export function ErStudioToolbar({
       onRedo={() => controller.redo()}
       source={state.source}
       onApplySource={(nextSource) => controller.applySource(nextSource)}
-      templates={ER_TEMPLATES}
+      diagramType="erDiagram"
       onLoadTemplate={(source) => controller.loadExampleTemplate(source)}
       onExportMmd={() =>
         controller.exportMmd(docTitle || "Entity Relationship")

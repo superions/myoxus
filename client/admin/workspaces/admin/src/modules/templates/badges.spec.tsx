@@ -1,7 +1,12 @@
 /** @vitest-environment happy-dom */
-import { describe, expect, test } from "vitest";
+import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, test } from "vitest";
 
 import {
+  diagramComplexityLabel,
+  diagramFormatLabel,
+  TemplateKindBadge,
   templateInstanceStateKind,
   templateJobKind,
   templateJobStateKind,
@@ -13,6 +18,10 @@ import {
 } from "./badges";
 
 describe("template badges", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   test("normalizes current GraphQL PascalCase enum values", () => {
     expect(templateStatusKind("Active")).toBe("active");
     expect(templateStatusKind("Disabled")).toBe("disabled");
@@ -42,5 +51,55 @@ describe("template badges", () => {
     expect(templateJobStateKind("Pending")).toBe("pending");
     expect(templateJobStateKind("Failed")).toBe("failed");
     expect(templateJobStateKind("Cancelled")).toBe("cancelled");
+  });
+
+  test("renders distinct semantic badges for presentation and diagram template kinds", () => {
+    const { rerender, container } = render(
+      <MyoxusUIProvider env="test">
+        <TemplateKindBadge kind="diagram" />
+      </MyoxusUIProvider>,
+    );
+    const diagramBadge = screen
+      .getByText("Diagram")
+      .closest("[data-myoxus-ui-role]");
+    expect(diagramBadge?.getAttribute("data-myoxus-ui-role")).toBe(
+      "badge:tag.teal",
+    );
+
+    rerender(
+      <MyoxusUIProvider env="test">
+        <TemplateKindBadge kind="presentation" />
+      </MyoxusUIProvider>,
+    );
+    const presBadge = screen
+      .getByText("Presentation")
+      .closest("[data-myoxus-ui-role]");
+    expect(presBadge?.getAttribute("data-myoxus-ui-role")).toBe("badge:info");
+
+    rerender(
+      <MyoxusUIProvider env="test">
+        <TemplateKindBadge kind="document" />
+      </MyoxusUIProvider>,
+    );
+    expect(
+      container.querySelector('[data-myoxus-ui-role^="badge:"]'),
+    ).toBeNull();
+    expect(screen.queryByText("Diagram")).toBeNull();
+    expect(screen.queryByText("Presentation")).toBeNull();
+  });
+
+  test("formats diagram format and complexity labels", () => {
+    const fakeI18n = {
+      t: (key: string) =>
+        key === "admin.templates.diagram.complexity.starter"
+          ? "Starter"
+          : key === "admin.templates.diagram.complexity.advanced"
+            ? "Advanced"
+            : key,
+    };
+    expect(diagramFormatLabel("mermaid")).toBe("Mermaid");
+    expect(diagramFormatLabel("bpmn")).toBe("BPMN");
+    expect(diagramComplexityLabel(fakeI18n, "starter")).toBe("Starter");
+    expect(diagramComplexityLabel(fakeI18n, "advanced")).toBe("Advanced");
   });
 });

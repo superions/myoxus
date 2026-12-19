@@ -7,7 +7,7 @@
   "happy-dom": "21.0.4",
   "http-proxy-middleware": "3.0.7",
   "katex": "0.19.1",
-  "mermaid": "12.4.0",
+  "mermaid": "13.0.0",
   "path-to-regexp": "8.4.2",
   "react-router": "7.18.8",
   "uuid": "13.0.2",

@@ -1,0 +1,229 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions id="Definitions_OrderToCash" targetNamespace="urn:myoxus:bpmn" xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <dataStore id="DataStore_ErpOrders" name="ERP Order Database" />
+  <process id="Process_OrderToCash" name="Order-to-Cash enterprise process" isExecutable="false">
+    <laneSet id="LaneSet_OrderToCash">
+      <lane id="Lane_Customer" name="Customer">
+        <flowNodeRef>Start_OrderReceived</flowNodeRef>
+        <flowNodeRef>Task_SubmitOrder</flowNodeRef>
+        <flowNodeRef>Task_ConfirmOrderReceipt</flowNodeRef>
+        <flowNodeRef>End_OrderCompleted</flowNodeRef>
+      </lane>
+      <lane id="Lane_Sales" name="Sales">
+        <flowNodeRef>Task_ValidateOrder</flowNodeRef>
+        <flowNodeRef>Task_NotifyRejection</flowNodeRef>
+        <flowNodeRef>End_OrderRejected</flowNodeRef>
+      </lane>
+      <lane id="Lane_Finance" name="Finance">
+        <flowNodeRef>Task_CheckCredit</flowNodeRef>
+        <flowNodeRef>Gateway_CreditApproved</flowNodeRef>
+        <flowNodeRef>Gateway_FulfillSplit</flowNodeRef>
+        <flowNodeRef>Task_GenerateInvoice</flowNodeRef>
+        <flowNodeRef>Task_SettlePayment</flowNodeRef>
+        <flowNodeRef>Gateway_FulfillJoin</flowNodeRef>
+      </lane>
+      <lane id="Lane_Warehouse" name="Warehouse">
+        <flowNodeRef>Task_ReserveInventory</flowNodeRef>
+        <flowNodeRef>Task_PackAndShip</flowNodeRef>
+      </lane>
+    </laneSet>
+    <startEvent id="Start_OrderReceived" name="Order placed" />
+    <userTask id="Task_SubmitOrder" name="Submit purchase order" />
+    <serviceTask id="Task_ValidateOrder" name="Validate &amp; log order">
+      <ioSpecification id="IoSpec_ValidateOrder">
+        <dataOutput id="DataOut_OrderRecord" name="Order record" />
+        <inputSet id="InputSet_ValidateOrder" />
+        <outputSet id="OutputSet_ValidateOrder">
+          <dataOutputRefs>DataOut_OrderRecord</dataOutputRefs>
+        </outputSet>
+      </ioSpecification>
+      <dataOutputAssociation id="DataAssoc_OrderToErp">
+        <sourceRef>DataOut_OrderRecord</sourceRef>
+        <targetRef>DataStoreRef_ErpOrders</targetRef>
+      </dataOutputAssociation>
+    </serviceTask>
+    <dataStoreReference id="DataStoreRef_ErpOrders" name="ERP Order DB" dataStoreRef="DataStore_ErpOrders" />
+    <businessRuleTask id="Task_CheckCredit" name="Assess credit limit" />
+    <exclusiveGateway id="Gateway_CreditApproved" name="Credit approved?" />
+    <sendTask id="Task_NotifyRejection" name="Notify credit rejection" />
+    <endEvent id="End_OrderRejected" name="Order rejected" />
+    <parallelGateway id="Gateway_FulfillSplit" name="Start billing &amp; shipping" />
+    <serviceTask id="Task_GenerateInvoice" name="Issue sales invoice">
+      <ioSpecification id="IoSpec_GenerateInvoice">
+        <dataOutput id="DataOut_InvoiceDoc" name="Sales invoice" />
+        <inputSet id="InputSet_GenerateInvoice" />
+        <outputSet id="OutputSet_GenerateInvoice">
+          <dataOutputRefs>DataOut_InvoiceDoc</dataOutputRefs>
+        </outputSet>
+      </ioSpecification>
+      <dataOutputAssociation id="DataAssoc_InvoiceDoc">
+        <sourceRef>DataOut_InvoiceDoc</sourceRef>
+        <targetRef>DataObjectRef_SalesInvoice</targetRef>
+      </dataOutputAssociation>
+    </serviceTask>
+    <dataObject id="DataObject_SalesInvoice" />
+    <dataObjectReference id="DataObjectRef_SalesInvoice" name="Sales invoice" dataObjectRef="DataObject_SalesInvoice" />
+    <serviceTask id="Task_SettlePayment" name="Reconcile payment" />
+    <serviceTask id="Task_ReserveInventory" name="Reserve warehouse stock" />
+    <manualTask id="Task_PackAndShip" name="Pack &amp; dispatch shipment" />
+    <parallelGateway id="Gateway_FulfillJoin" name="Order fulfilled" />
+    <userTask id="Task_ConfirmOrderReceipt" name="Confirm delivery &amp; invoice" />
+    <endEvent id="End_OrderCompleted" name="Order settled" />
+    <sequenceFlow id="Flow_O2C_1" sourceRef="Start_OrderReceived" targetRef="Task_SubmitOrder" />
+    <sequenceFlow id="Flow_O2C_2" sourceRef="Task_SubmitOrder" targetRef="Task_ValidateOrder" />
+    <sequenceFlow id="Flow_O2C_3" sourceRef="Task_ValidateOrder" targetRef="Task_CheckCredit" />
+    <sequenceFlow id="Flow_O2C_4" sourceRef="Task_CheckCredit" targetRef="Gateway_CreditApproved" />
+    <sequenceFlow id="Flow_O2C_Reject" name="No" sourceRef="Gateway_CreditApproved" targetRef="Task_NotifyRejection" />
+    <sequenceFlow id="Flow_O2C_RejectEnd" sourceRef="Task_NotifyRejection" targetRef="End_OrderRejected" />
+    <sequenceFlow id="Flow_O2C_Approve" name="Yes" sourceRef="Gateway_CreditApproved" targetRef="Gateway_FulfillSplit" />
+    <sequenceFlow id="Flow_O2C_ToInvoice" sourceRef="Gateway_FulfillSplit" targetRef="Task_GenerateInvoice" />
+    <sequenceFlow id="Flow_O2C_ToWarehouse" sourceRef="Gateway_FulfillSplit" targetRef="Task_ReserveInventory" />
+    <sequenceFlow id="Flow_O2C_InvoiceToPay" sourceRef="Task_GenerateInvoice" targetRef="Task_SettlePayment" />
+    <sequenceFlow id="Flow_O2C_PayToJoin" sourceRef="Task_SettlePayment" targetRef="Gateway_FulfillJoin" />
+    <sequenceFlow id="Flow_O2C_StockToShip" sourceRef="Task_ReserveInventory" targetRef="Task_PackAndShip" />
+    <sequenceFlow id="Flow_O2C_ShipToJoin" sourceRef="Task_PackAndShip" targetRef="Gateway_FulfillJoin" />
+    <sequenceFlow id="Flow_O2C_JoinToConfirm" sourceRef="Gateway_FulfillJoin" targetRef="Task_ConfirmOrderReceipt" />
+    <sequenceFlow id="Flow_O2C_ConfirmToEnd" sourceRef="Task_ConfirmOrderReceipt" targetRef="End_OrderCompleted" />
+  </process>
+  <bpmndi:BPMNDiagram id="Diagram_OrderToCash">
+    <bpmndi:BPMNPlane id="Plane_OrderToCash" bpmnElement="Process_OrderToCash">
+      <bpmndi:BPMNShape id="Shape_Lane_Customer" bpmnElement="Lane_Customer" isHorizontal="true">
+        <dc:Bounds x="60" y="60" width="1620" height="180" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Lane_Sales" bpmnElement="Lane_Sales" isHorizontal="true">
+        <dc:Bounds x="60" y="240" width="1620" height="200" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Lane_Finance" bpmnElement="Lane_Finance" isHorizontal="true">
+        <dc:Bounds x="60" y="440" width="1620" height="220" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Lane_Warehouse" bpmnElement="Lane_Warehouse" isHorizontal="true">
+        <dc:Bounds x="60" y="660" width="1620" height="200" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Start_OrderReceived" bpmnElement="Start_OrderReceived">
+        <dc:Bounds x="120" y="120" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_SubmitOrder" bpmnElement="Task_SubmitOrder">
+        <dc:Bounds x="240" y="100" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_ConfirmOrderReceipt" bpmnElement="Task_ConfirmOrderReceipt">
+        <dc:Bounds x="1260" y="100" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_End_OrderCompleted" bpmnElement="End_OrderCompleted">
+        <dc:Bounds x="1520" y="120" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_ValidateOrder" bpmnElement="Task_ValidateOrder">
+        <dc:Bounds x="240" y="290" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_DataStoreRef_ErpOrders" bpmnElement="DataStoreRef_ErpOrders">
+        <dc:Bounds x="500" y="305" width="70" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_NotifyRejection" bpmnElement="Task_NotifyRejection">
+        <dc:Bounds x="680" y="290" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_End_OrderRejected" bpmnElement="End_OrderRejected">
+        <dc:Bounds x="940" y="310" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_CheckCredit" bpmnElement="Task_CheckCredit">
+        <dc:Bounds x="240" y="500" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Gateway_CreditApproved" bpmnElement="Gateway_CreditApproved" isMarkerVisible="true">
+        <dc:Bounds x="500" y="520" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Gateway_FulfillSplit" bpmnElement="Gateway_FulfillSplit">
+        <dc:Bounds x="640" y="520" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_GenerateInvoice" bpmnElement="Task_GenerateInvoice">
+        <dc:Bounds x="780" y="500" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_DataObjectRef_SalesInvoice" bpmnElement="DataObjectRef_SalesInvoice">
+        <dc:Bounds x="1010" y="455" width="50" height="65" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_SettlePayment" bpmnElement="Task_SettlePayment">
+        <dc:Bounds x="1100" y="500" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Gateway_FulfillJoin" bpmnElement="Gateway_FulfillJoin">
+        <dc:Bounds x="1340" y="520" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_ReserveInventory" bpmnElement="Task_ReserveInventory">
+        <dc:Bounds x="780" y="710" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PackAndShip" bpmnElement="Task_PackAndShip">
+        <dc:Bounds x="1100" y="710" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_1" bpmnElement="Flow_O2C_1">
+        <di:waypoint x="180" y="150" />
+        <di:waypoint x="240" y="150" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_2" bpmnElement="Flow_O2C_2">
+        <di:waypoint x="330" y="200" />
+        <di:waypoint x="330" y="290" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_DataAssoc_OrderToErp" bpmnElement="DataAssoc_OrderToErp">
+        <di:waypoint x="420" y="340" />
+        <di:waypoint x="500" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_3" bpmnElement="Flow_O2C_3">
+        <di:waypoint x="330" y="390" />
+        <di:waypoint x="330" y="500" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_4" bpmnElement="Flow_O2C_4">
+        <di:waypoint x="420" y="550" />
+        <di:waypoint x="500" y="550" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_Reject" bpmnElement="Flow_O2C_Reject">
+        <di:waypoint x="530" y="520" />
+        <di:waypoint x="530" y="420" />
+        <di:waypoint x="770" y="420" />
+        <di:waypoint x="770" y="390" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_RejectEnd" bpmnElement="Flow_O2C_RejectEnd">
+        <di:waypoint x="860" y="340" />
+        <di:waypoint x="940" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_Approve" bpmnElement="Flow_O2C_Approve">
+        <di:waypoint x="560" y="550" />
+        <di:waypoint x="640" y="550" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_ToInvoice" bpmnElement="Flow_O2C_ToInvoice">
+        <di:waypoint x="700" y="550" />
+        <di:waypoint x="780" y="550" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_ToWarehouse" bpmnElement="Flow_O2C_ToWarehouse">
+        <di:waypoint x="670" y="580" />
+        <di:waypoint x="670" y="760" />
+        <di:waypoint x="780" y="760" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_DataAssoc_InvoiceDoc" bpmnElement="DataAssoc_InvoiceDoc">
+        <di:waypoint x="960" y="520" />
+        <di:waypoint x="985" y="520" />
+        <di:waypoint x="985" y="488" />
+        <di:waypoint x="1010" y="488" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_InvoiceToPay" bpmnElement="Flow_O2C_InvoiceToPay">
+        <di:waypoint x="960" y="550" />
+        <di:waypoint x="1100" y="550" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_PayToJoin" bpmnElement="Flow_O2C_PayToJoin">
+        <di:waypoint x="1280" y="550" />
+        <di:waypoint x="1340" y="550" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_StockToShip" bpmnElement="Flow_O2C_StockToShip">
+        <di:waypoint x="960" y="760" />
+        <di:waypoint x="1100" y="760" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_ShipToJoin" bpmnElement="Flow_O2C_ShipToJoin">
+        <di:waypoint x="1280" y="760" />
+        <di:waypoint x="1370" y="760" />
+        <di:waypoint x="1370" y="580" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_JoinToConfirm" bpmnElement="Flow_O2C_JoinToConfirm">
+        <di:waypoint x="1370" y="520" />
+        <di:waypoint x="1370" y="200" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_O2C_ConfirmToEnd" bpmnElement="Flow_O2C_ConfirmToEnd">
+        <di:waypoint x="1440" y="150" />
+        <di:waypoint x="1520" y="150" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

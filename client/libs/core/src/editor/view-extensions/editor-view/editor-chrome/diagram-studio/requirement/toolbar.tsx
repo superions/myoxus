@@ -35,7 +35,6 @@ import {
   Stack,
 } from "@myoxus/ui-facade";
 import {
-  MERMAID_EXAMPLE_TEMPLATE_PACK,
   REQUIREMENT_RELATIONS,
   REQUIREMENT_RISKS,
   REQUIREMENT_TYPES,
@@ -50,7 +49,6 @@ import {
   DiagramStudioShell,
   keepEditorFocus,
   type DiagramStudioGalleryItem,
-  type DiagramStudioTemplateOption,
 } from "../shell";
 import {
   RequirementStudioController,
@@ -63,15 +61,6 @@ export interface RequirementStudioToolbarProps {
   readonly doc: Doc;
   readonly readonly?: boolean;
 }
-
-const REQUIREMENT_TEMPLATES: readonly DiagramStudioTemplateOption[] =
-  MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
-    (entry) => entry.diagramType === "requirementDiagram",
-  ).map((entry) => ({
-    id: entry.id,
-    label: entry.label,
-    source: entry.source,
-  }));
 
 const REQUIREMENT_TYPE_LABELS: Record<
   (typeof REQUIREMENT_TYPES)[number],
@@ -828,7 +817,7 @@ export function RequirementStudioToolbar({
       onRedo={() => controller.redo()}
       source={state.source}
       onApplySource={(nextSource) => controller.applySource(nextSource)}
-      templates={REQUIREMENT_TEMPLATES}
+      diagramType="requirementDiagram"
       onLoadTemplate={(source) => controller.loadExampleTemplate(source)}
       onExportMmd={() => controller.exportMmd(docTitle || "requirement")}
       onExportSvg={() => void controller.exportSvg(docTitle || "requirement")}

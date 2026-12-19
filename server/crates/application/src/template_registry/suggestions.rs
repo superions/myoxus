@@ -289,6 +289,7 @@ impl TemplateSuggestionService {
       || !matches!(revision.state, RevisionState::Published | RevisionState::Deprecated)
       || super::revision_is_guide(&revision)
       || super::revision_is_presentation(&revision)
+      || super::revision_is_diagram(&revision)
     {
       return Ok(None);
     }
@@ -700,7 +701,7 @@ impl TemplateSuggestionService {
   }
 
   #[cfg(test)]
-  async fn revision_is_usable(
+  pub(super) async fn revision_is_usable(
     &self,
     entry: &TemplateCatalogEntry,
     policy: &WorkspaceTemplatePolicy,
@@ -718,6 +719,8 @@ impl TemplateSuggestionService {
     Ok(revision.is_some_and(|revision| {
       revision.template_id == entry.id
         && !super::revision_is_guide(&revision)
+        && !super::revision_is_presentation(&revision)
+        && !super::revision_is_diagram(&revision)
         && (revision.state == RevisionState::Published
           || (policy.selection_mode == SelectionMode::PinnedRevision && revision.state == RevisionState::Deprecated))
     }))
@@ -811,7 +814,10 @@ impl TemplateSuggestionService {
       // Database row revisions and older normalized sources need not contain a
       // full native bundle manifest. Only the optional application policy is
       // projected here; malformed declared policies fail closed.
-      if super::revision_is_guide(&revision) || super::revision_is_presentation(&revision) {
+      if super::revision_is_guide(&revision)
+        || super::revision_is_presentation(&revision)
+        || super::revision_is_diagram(&revision)
+      {
         return Ok(None);
       }
       let Some(title_policy) = revision_title_policy(&revision) else {

@@ -1106,6 +1106,26 @@ Resolution strategy for a calendar conflict.
 | `NotFound` |  |
 | `NotTrashed` |  |
 
+## DiagramTemplateComplexityGql
+
+Complexity tier for a curated diagram template entry.
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `Advanced` |  |
+| `Starter` |  |
+
+## DiagramTemplateFormatGql
+
+Source format of a managed diagram template bundle.
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `Bpmn` |  |
+| `Mermaid` |  |
+
 ## DocHistoryOrigin
 
 A single history snapshot entry.

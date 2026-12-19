@@ -1,0 +1,15 @@
+C4Context
+  title Enterprise Collaboration Context
+  Person(member, "Team Member", "Creates and reviews workspace content")
+  Person(admin, "Security Admin", "Manages policies and audit logs")
+  Enterprise_Boundary(corp, "Enterprise Boundary") {
+    System(core, "Workspace Platform", "Collaborative documents, databases, and diagrams")
+    System(erp, "ERP System", "Internal finance and project records")
+  }
+  System_Ext(idp, "Identity Provider", "OIDC SSO and directory sync")
+  System_Ext(mail, "Mail Relay", "Transactional notifications")
+  Rel(member, core, "Collaborates in", "HTTPS")
+  Rel(admin, core, "Configures", "HTTPS")
+  Rel(core, idp, "Authenticates via", "OIDC")
+  Rel(core, mail, "Sends alerts via", "SMTP")
+  Rel(core, erp, "Syncs references", "REST")

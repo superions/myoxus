@@ -15,13 +15,12 @@ import {
 } from "@virgultum/core/models";
 import { TestWorkspace } from "@virgultum/core/store/test";
 import { afterEach, expect, test, vi } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { mergeUpdates } from "yjs";
 import { inspectBpmnSource } from "@myoxus/bpmn-editor/source";
+import { remapBpmnTemplateIds } from "./remap-bpmn-ids";
 import { BpmnEditorService } from "./session";
-import {
-  BPMN_STARTER_TEMPLATES,
-  buildBpmnStarterTemplateXml,
-} from "./templates";
 vi.mock("@myoxus/bpmn-editor/preview", () => ({
   prepareBpmnPreviewSvg: (svg: string, revision: string) =>
     svg.replace("<svg ", `<svg data-bpmn-source-revision="${revision}" `),
@@ -739,22 +738,221 @@ test("rejects an SVG whose candidate changes while its isolated fonts are materi
   }
 });
 
-test.each(BPMN_STARTER_TEMPLATES)(
-  "starter template $id produces an accepted editable BPMN 2.0 model with unique IDs",
-  ({ id }) => {
-    const first = buildBpmnStarterTemplateXml(id);
-    const second = buildBpmnStarterTemplateXml(id);
+test("remapping every shipped BPMN starter bundle template produces accepted editable models with unique IDs", () => {
+  const repoRoot = path.resolve(__dirname, "../../../../../..");
+  const templatesDir = path.join(
+    repoRoot,
+    "server/templates/diagrams/src/myoxus-bpmn-templates/templates",
+  );
+  const files = readdirSync(templatesDir)
+    .filter((name) => name.endsWith(".bpmn"))
+    .sort();
+  expect(files.length).toBeGreaterThanOrEqual(5);
+
+  for (const filename of files) {
+    const raw = readFileSync(path.join(templatesDir, filename), "utf8");
+    const first = remapBpmnTemplateIds(raw);
+    const second = remapBpmnTemplateIds(raw);
     const inspected = inspectBpmnSource(first);
-    expect(inspected.status).toBe("accepted");
+    expect(inspected.status, filename).toBe("accepted");
     if (inspected.status === "accepted") {
-      expect(inspected.editability.state).toBe("editable");
+      expect(inspected.editability.state, filename).toBe("editable");
       const elements =
         inspected.model.definitions["bpmndi:BPMNDiagram"]?.[0]?.[
           "bpmndi:BPMNPlane"
         ]?.["di:DiagramElement"] ?? [];
-      expect(elements.length).toBeGreaterThan(4);
+      expect(elements.length, filename).toBeGreaterThan(4);
     }
-    expect(first).not.toBe(second);
-    expect(inspectBpmnSource(second).status).toBe("accepted");
-  },
-);
+    expect(first, filename).not.toBe(second);
+    expect(inspectBpmnSource(second).status, filename).toBe("accepted");
+  }
+});
+
+test("curated BPMN diagram bundle templates are accepted, editable, XXE-free, and have non-overlapping DI bounds", () => {
+  const repoRoot = path.resolve(__dirname, "../../../../../..");
+  const bundleDir = path.join(
+    repoRoot,
+    "server/templates/diagrams/src/myoxus-bpmn-templates",
+  );
+  const manifest = JSON.parse(
+    readFileSync(path.join(bundleDir, "manifest.source.json"), "utf8"),
+  ) as {
+    diagram: {
+      format: string;
+      templates: Array<{
+        id: string;
+        diagramType: string;
+        sourcePath: string;
+      }>;
+    };
+  };
+
+  expect(manifest.diagram.format).toBe("bpmn");
+  expect(manifest.diagram.templates.length).toBeGreaterThanOrEqual(5);
+
+  const diskFiles = readdirSync(path.join(bundleDir, "templates"))
+    .filter((name) => name.endsWith(".bpmn"))
+    .sort();
+  const manifestFiles = manifest.diagram.templates
+    .map((entry) => path.basename(entry.sourcePath))
+    .sort();
+  expect(diskFiles).toEqual(manifestFiles);
+
+  for (const requiredId of [
+    "bpmn-approval",
+    "bpmn-service-escalation",
+    "bpmn-cross-functional-lanes",
+    "bpmn-order-to-cash",
+    "bpmn-change-management",
+  ]) {
+    expect(
+      manifest.diagram.templates.some((entry) => entry.id === requiredId),
+      `missing required BPMN template ${requiredId}`,
+    ).toBe(true);
+  }
+
+  type Rect = { x: number; y: number; width: number; height: number };
+  const overlaps = (a: Rect, b: Rect) =>
+    a.x < b.x + b.width &&
+    b.x < a.x + a.width &&
+    a.y < b.y + b.height &&
+    b.y < a.y + a.height;
+
+  for (const entry of manifest.diagram.templates) {
+    expect(entry.diagramType, entry.id).toBe("bpmn");
+    const xml = readFileSync(path.join(bundleDir, entry.sourcePath), "utf8");
+    expect(xml, `${entry.id} XXE guard`).not.toMatch(/<!(?:doctype|entity)/i);
+
+    const inspected = inspectBpmnSource(xml);
+    expect(
+      inspected.status,
+      `${entry.id}: ${inspected.status === "accepted" ? "ok" : JSON.stringify(inspected.error)}`,
+    ).toBe("accepted");
+    if (inspected.status !== "accepted") continue;
+    expect(inspected.editability.state, entry.id).toBe("editable");
+
+    const process = inspected.model.definitions.rootElement?.find(
+      (root) => root.__$$element === "process",
+    );
+    expect(process, entry.id).toBeTruthy();
+    if (!process || process.__$$element !== "process") continue;
+
+    const laneIds = new Set<string>();
+    const laneMembers = new Map<string, string[]>();
+    for (const laneSet of process.laneSet ?? []) {
+      for (const lane of laneSet.lane ?? []) {
+        if (!lane["@_id"]) continue;
+        laneIds.add(lane["@_id"]);
+        laneMembers.set(
+          lane["@_id"],
+          (lane.flowNodeRef ?? []).map((ref) => ref.__$$text.trim()),
+        );
+      }
+    }
+
+    const boundaryHostById = new Map<string, string>();
+    for (const flowEl of process.flowElement ?? []) {
+      if (
+        flowEl.__$$element === "boundaryEvent" &&
+        flowEl["@_id"] &&
+        flowEl["@_attachedToRef"]
+      ) {
+        boundaryHostById.set(flowEl["@_id"], flowEl["@_attachedToRef"]);
+      }
+    }
+
+    const diagramElements =
+      inspected.model.definitions["bpmndi:BPMNDiagram"]?.[0]?.[
+        "bpmndi:BPMNPlane"
+      ]?.["di:DiagramElement"] ?? [];
+    expect(diagramElements.length, entry.id).toBeGreaterThan(4);
+
+    const shapeRects = new Map<string, Rect>();
+    const laneRects: Array<{ id: string; rect: Rect }> = [];
+    const nodeRects: Array<{ id: string; rect: Rect }> = [];
+
+    for (const diEl of diagramElements) {
+      if (diEl.__$$element === "bpmndi:BPMNShape") {
+        const elId = diEl["@_bpmnElement"];
+        const bounds = diEl["dc:Bounds"];
+        expect(elId, entry.id).toBeTruthy();
+        expect(bounds, `${entry.id}:${elId}`).toBeTruthy();
+        if (!elId || !bounds) continue;
+        const rect: Rect = {
+          x: bounds["@_x"],
+          y: bounds["@_y"],
+          width: bounds["@_width"],
+          height: bounds["@_height"],
+        };
+        shapeRects.set(elId, rect);
+        if (laneIds.has(elId)) {
+          laneRects.push({ id: elId, rect });
+        } else {
+          nodeRects.push({ id: elId, rect });
+        }
+      } else if (diEl.__$$element === "bpmndi:BPMNEdge") {
+        expect(
+          diEl["di:waypoint"]?.length ?? 0,
+          `${entry.id}:${diEl["@_bpmnElement"]}`,
+        ).toBeGreaterThanOrEqual(2);
+      }
+    }
+
+    // Distinct lanes must never overlap each other.
+    for (let i = 0; i < laneRects.length; i++) {
+      for (let j = i + 1; j < laneRects.length; j++) {
+        expect(
+          overlaps(laneRects[i]!.rect, laneRects[j]!.rect),
+          `${entry.id}: overlapping lanes ${laneRects[i]!.id} and ${laneRects[j]!.id}`,
+        ).toBe(false);
+      }
+    }
+
+    // Every flow node declared in a lane must lie inside its lane bounds.
+    for (const [laneId, members] of laneMembers) {
+      const laneRect = shapeRects.get(laneId);
+      expect(
+        laneRect,
+        `${entry.id}: missing lane shape ${laneId}`,
+      ).toBeTruthy();
+      if (!laneRect) continue;
+      for (const memberId of members) {
+        const memberRect = shapeRects.get(memberId);
+        expect(
+          memberRect,
+          `${entry.id}: missing member shape ${memberId}`,
+        ).toBeTruthy();
+        if (!memberRect) continue;
+        expect(
+          memberRect.x >= laneRect.x &&
+            memberRect.y >= laneRect.y &&
+            memberRect.x + memberRect.width <= laneRect.x + laneRect.width &&
+            memberRect.y + memberRect.height <= laneRect.y + laneRect.height,
+          `${entry.id}: node ${memberId} escapes lane ${laneId}`,
+        ).toBe(true);
+      }
+    }
+
+    // Non-lane shapes must never overlap, except a boundaryEvent attached to its host.
+    for (let i = 0; i < nodeRects.length; i++) {
+      for (let j = i + 1; j < nodeRects.length; j++) {
+        const a = nodeRects[i]!;
+        const b = nodeRects[j]!;
+        const isAttachedPair =
+          boundaryHostById.get(a.id) === b.id ||
+          boundaryHostById.get(b.id) === a.id;
+        if (isAttachedPair) {
+          expect(
+            overlaps(a.rect, b.rect),
+            `${entry.id}: boundary event ${a.id}/${b.id} must attach to its host border`,
+          ).toBe(true);
+        } else {
+          expect(
+            overlaps(a.rect, b.rect),
+            `${entry.id}: overlapping shapes ${a.id} and ${b.id}`,
+          ).toBe(false);
+        }
+      }
+    }
+  }
+});

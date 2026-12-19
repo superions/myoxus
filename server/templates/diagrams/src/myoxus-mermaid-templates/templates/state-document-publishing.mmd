@@ -1,0 +1,12 @@
+stateDiagram-v2
+  [*] --> Drafting
+  Drafting --> InReview : request review
+  state InReview {
+    [*] --> PeerCheck
+    PeerCheck --> EditorialCheck : technical ok
+    EditorialCheck --> ApprovedForRelease : copy ok
+  }
+  InReview --> Drafting : changes requested
+  InReview --> Published : publish
+  Published --> Archived : retire
+  Archived --> [*]

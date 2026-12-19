@@ -37,10 +37,9 @@ import {
   PopoverTarget,
   Stack,
 } from "@myoxus/ui-facade";
-import {
-  MERMAID_EXAMPLE_TEMPLATE_PACK,
-  type MermaidBlockDirection,
-  type MermaidBlockNodeSyntax,
+import type {
+  MermaidBlockDirection,
+  MermaidBlockNodeSyntax,
 } from "@virgultum/block-mermaid";
 import type { EditorHost } from "@virgultum/editor/std";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -50,7 +49,6 @@ import {
   DiagramStudioShell,
   keepEditorFocus,
   type DiagramStudioGalleryItem,
-  type DiagramStudioTemplateOption,
 } from "../shell";
 import { BlockStudioController } from "./controller";
 
@@ -59,15 +57,6 @@ export interface BlockStudioToolbarProps {
   readonly doc: Doc;
   readonly readonly?: boolean;
 }
-
-const BLOCK_TEMPLATES: readonly DiagramStudioTemplateOption[] =
-  MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
-    (entry) => entry.diagramType === "block",
-  ).map((entry) => ({
-    id: entry.id,
-    label: entry.label,
-    source: entry.source,
-  }));
 
 const BLOCK_SHAPE_GALLERY: readonly {
   readonly syntax: MermaidBlockNodeSyntax;
@@ -865,7 +854,7 @@ export function BlockStudioToolbar({
       onRedo={() => controller.redo()}
       source={state.source}
       onApplySource={(nextSource) => controller.applySource(nextSource)}
-      templates={BLOCK_TEMPLATES}
+      diagramType="block"
       onLoadTemplate={(source) => controller.loadExampleTemplate(source)}
       onExportMmd={() => controller.exportMmd(docTitle || "block")}
       onExportSvg={() => void controller.exportSvg(docTitle || "block")}

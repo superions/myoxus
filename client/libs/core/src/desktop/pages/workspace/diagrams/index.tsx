@@ -1,4 +1,10 @@
+import { remapBpmnTemplateIds } from "@myoxus/core/modules/bpmn-editor/remap-bpmn-ids";
 import { MermaidDiagramsService } from "@myoxus/core/modules/mermaid-diagrams";
+import {
+  DiagramTemplatePickerPopover,
+  type DiagramTemplateSelection,
+  normalizeDiagramTemplateType,
+} from "@myoxus/core/modules/template-doc";
 import { DocsService, type DocRecord } from "@myoxus/core/modules/doc";
 import { DocumentLifecycleStore } from "@myoxus/core/modules/doc/stores/document-lifecycle";
 import { GuardService } from "@myoxus/core/modules/permissions";
@@ -12,11 +18,7 @@ import {
 } from "@myoxus/core/modules/workbench";
 import { inferOpenMode } from "@myoxus/core/utils";
 import { useI18n } from "@myoxus/i18n";
-import {
-  ChevronDownIcon,
-  LayoutTemplateIcon,
-  PlusIcon,
-} from "@myoxus/icons/react";
+import { PlusIcon } from "@myoxus/icons/react";
 import { LiveData, useLiveData, useService } from "@myoxus/infra";
 import {
   AspectRatio,
@@ -29,10 +31,6 @@ import {
   Group,
   ListViewToolbar,
   Loading,
-  Menu,
-  MenuItem,
-  MenuScrollableSection,
-  MenuSub,
   MyoxusText,
   MyoxusTitle,
   Notice,
@@ -68,14 +66,73 @@ import {
   type DiagramCatalogId,
   getDiagramCatalogEntries,
   getDiagramCatalogMaturity,
-  MERMAID_CATALOG_TEMPLATE_PACK,
-  type MermaidCatalogTemplateEntry,
   recentDiagramDocs,
   resolveCatalogSelection,
 } from "./catalog";
 import { DiagramCatalogPreview } from "./diagram-preview";
 
 const DEFAULT_CATALOG_ID: DiagramCatalogId = "flowchart";
+
+const MERMAID_CATALOG_ID_BY_TYPE: Readonly<Record<string, DiagramCatalogId>> = {
+  architecture: "architecture",
+  block: "block",
+  c4: "c4",
+  class: "class",
+  classdiagram: "class",
+  "classdiagram-v2": "class",
+  cynefin: "cynefin",
+  er: "er",
+  erdiagram: "er",
+  "event-modeling": "event-modeling",
+  eventmodeling: "event-modeling",
+  flowchart: "flowchart",
+  "flowchart-elk": "flowchart",
+  gantt: "gantt",
+  "git-graph": "git-graph",
+  gitgraph: "git-graph",
+  ishikawa: "ishikawa",
+  journey: "journey",
+  kanban: "kanban",
+  mindmap: "mindmap",
+  packet: "packet",
+  pie: "pie",
+  quadrant: "quadrant",
+  quadrantchart: "quadrant",
+  radar: "radar",
+  requirement: "requirement",
+  requirementdiagram: "requirement",
+  sankey: "sankey",
+  sequence: "sequence",
+  sequencediagram: "sequence",
+  state: "state",
+  statediagram: "state",
+  "statediagram-v2": "state",
+  swimlanes: "swimlanes",
+  timeline: "timeline",
+  "tree-view": "tree-view",
+  treeview: "tree-view",
+  treemap: "treemap",
+  venn: "venn",
+  wardley: "wardley",
+  "xy-chart": "xy-chart",
+  xychart: "xy-chart",
+};
+
+function resolveMermaidTemplateCatalogTarget(diagramType: string): {
+  catalogId: DiagramCatalogId;
+  edgelessPlacement?: "native";
+} {
+  const normalized = normalizeDiagramTemplateType(diagramType).toLowerCase();
+  const catalogId = MERMAID_CATALOG_ID_BY_TYPE[normalized] ?? "flowchart";
+  const catalogEntry = DIAGRAM_CATALOG.find((item) => item.id === catalogId);
+  return {
+    catalogId,
+    edgelessPlacement:
+      catalogEntry?.format === "mermaid"
+        ? catalogEntry.edgelessPlacement
+        : undefined,
+  };
+}
 
 /**
  * Every diagram entry point from `/diagrams` opens uniformly in Edgeless so
@@ -411,28 +468,35 @@ export const DiagramsPage = () => {
   ]);
 
   const createDiagramFromTemplate = useCallback(
-    async (template: MermaidCatalogTemplateEntry) => {
+    async ({ entry, source }: DiagramTemplateSelection) => {
       if (creationBlocked || mermaidDiagramsService.creation$.value?.busy) {
         return;
       }
-      try {
-        const pending = mermaidDiagramsService.createDiagram({
-          format: "mermaid",
-          source: template.source,
-          edgelessPlacement: template.edgelessPlacement,
-          title: template.label,
-          type: template.catalogId,
-        });
-        const target = mermaidDiagramsService.creation$.value?.docId;
-        if (target) retainTarget(target);
-        await pending;
-      } catch {
-        notify.error({
-          title: t["com.myoxus.diagrams.catalog.create-error"](),
-        });
-      }
+      const pending =
+        entry.format === "bpmn"
+          ? mermaidDiagramsService.createDiagram({
+              format: "bpmn",
+              source: remapBpmnTemplateIds(source),
+              title: entry.title,
+              type: "bpmn",
+            })
+          : (() => {
+              const target = resolveMermaidTemplateCatalogTarget(
+                entry.diagramType,
+              );
+              return mermaidDiagramsService.createDiagram({
+                format: "mermaid",
+                source,
+                edgelessPlacement: target.edgelessPlacement,
+                title: entry.title,
+                type: target.catalogId,
+              });
+            })();
+      const targetDocId = mermaidDiagramsService.creation$.value?.docId;
+      if (targetDocId) retainTarget(targetDocId);
+      await pending;
     },
-    [creationBlocked, mermaidDiagramsService, retainTarget, t],
+    [creationBlocked, mermaidDiagramsService, retainTarget],
   );
 
   const retryCreation = async () => {
@@ -481,49 +545,20 @@ export const DiagramsPage = () => {
           }
           right={
             <Group gap="xs" wrap="nowrap">
-              <Menu
-                contentOptions={{ align: "end" }}
-                items={
-                  <MenuScrollableSection>
-                    {(
-                      ["processes", "software", "planning", "data"] as const
-                    ).map((cat) => {
-                      const entries = MERMAID_CATALOG_TEMPLATE_PACK.filter(
-                        (item) => item.category === cat,
-                      );
-                      if (!entries.length) return null;
-                      return (
-                        <MenuSub
-                          key={cat}
-                          items={entries.map((entry) => (
-                            <MenuItem
-                              key={entry.id}
-                              data-testid={`diagram-template-pack-${entry.id}`}
-                              onClick={() =>
-                                void createDiagramFromTemplate(entry)
-                              }
-                            >
-                              {entry.label}
-                            </MenuItem>
-                          ))}
-                        >
-                          {t[CATEGORY_LABEL_KEYS[cat]]()}
-                        </MenuSub>
-                      );
-                    })}
-                  </MenuScrollableSection>
-                }
-              >
-                <Button
-                  variant="secondary"
-                  prefix={<LayoutTemplateIcon />}
-                  suffix={<ChevronDownIcon />}
-                  disabled={creationBlocked}
-                  data-testid="diagram-template-pack-trigger"
-                >
-                  {t["com.myoxus.diagrams.catalog.template-pack"]()}
-                </Button>
-              </Menu>
+              <DiagramTemplatePickerPopover
+                multiFamily
+                triggerVariant="button"
+                buttonVariant="secondary"
+                triggerLabel={t[
+                  "com.myoxus.editor.toolbar.diagram-templates"
+                ]()}
+                position="bottom-end"
+                hideWhenEmpty
+                hasExistingContent={false}
+                disabled={creationBlocked}
+                testId="diagram-template-pack-trigger"
+                onSelectTemplate={createDiagramFromTemplate}
+              />
               <Button
                 variant="primary"
                 prefix={<PlusIcon />}

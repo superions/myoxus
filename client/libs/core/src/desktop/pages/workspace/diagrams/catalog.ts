@@ -2,8 +2,6 @@ import {
   detectMermaidDiagramType,
   getMermaidInitialSourceByTemplateId,
   isMermaidProductDiagramType,
-  MERMAID_EXAMPLE_TEMPLATE_PACK,
-  type MermaidProductCategory,
 } from "@virgultum/block-mermaid";
 
 export const DIAGRAM_CATALOG_CATEGORIES = [
@@ -409,77 +407,6 @@ export const DIAGRAM_CATALOG = DIAGRAM_CATALOG_ENTRIES.map((entry) => {
     ? entry
     : { ...entry, sourceOnly: true as const };
 }) as ReadonlyArray<DiagramCatalogEntry & { readonly id: DiagramCatalogId }>;
-
-export type MermaidCatalogTemplateEntry = {
-  readonly category: MermaidProductCategory;
-  readonly catalogId: DiagramCatalogId;
-  readonly edgelessPlacement?: "native";
-  readonly id: string;
-  readonly label: string;
-  readonly source: string;
-};
-
-const CATALOG_ID_BY_MERMAID_TYPE: Record<string, DiagramCatalogId> = {
-  architecture: "architecture",
-  block: "block",
-  c4: "c4",
-  classDiagram: "class",
-  "classDiagram-v2": "class",
-  erDiagram: "er",
-  flowchart: "flowchart",
-  "flowchart-elk": "flowchart",
-  gantt: "gantt",
-  gitGraph: "git-graph",
-  journey: "journey",
-  kanban: "kanban",
-  mindmap: "mindmap",
-  packet: "packet",
-  pie: "pie",
-  quadrantChart: "quadrant",
-  radar: "radar",
-  requirementDiagram: "requirement",
-  sankey: "sankey",
-  sequenceDiagram: "sequence",
-  stateDiagram: "state",
-  "stateDiagram-v2": "state",
-  timeline: "timeline",
-  treemap: "treemap",
-  xychart: "xy-chart",
-};
-
-/**
- * Optional Mermaid template pack exposed separately from blank diagram
- * creation so new drawings always start clean unless a user explicitly picks
- * an example starter.
- */
-export const MERMAID_CATALOG_TEMPLATE_PACK: ReadonlyArray<MermaidCatalogTemplateEntry> =
-  [
-    ...MERMAID_EXAMPLE_TEMPLATE_PACK.map((entry) => {
-      const catalogId =
-        CATALOG_ID_BY_MERMAID_TYPE[entry.diagramType] ?? "flowchart";
-      const catalogEntry = DIAGRAM_CATALOG.find(
-        (item) => item.id === catalogId,
-      );
-      return {
-        category: entry.category,
-        catalogId,
-        edgelessPlacement:
-          catalogEntry?.format === "mermaid"
-            ? catalogEntry.edgelessPlacement
-            : undefined,
-        id: entry.id,
-        label: entry.label,
-        source: entry.source,
-      };
-    }),
-    {
-      category: "processes",
-      catalogId: "swimlanes",
-      id: "swimlanes-example",
-      label: "Swimlanes review",
-      source: SWIMLANES_STARTER_SOURCE,
-    },
-  ];
 
 export function getDiagramCatalogEntries(category: DiagramCatalogCategory) {
   if (category === "all") return DIAGRAM_CATALOG;

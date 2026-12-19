@@ -31,19 +31,13 @@ import {
   PopoverTarget,
   Stack,
 } from "@myoxus/ui-facade";
-import {
-  MERMAID_EXAMPLE_TEMPLATE_PACK,
-  type MermaidGitDirection,
-  type MermaidGitSourceCommitType,
+import type {
+  MermaidGitDirection,
+  MermaidGitSourceCommitType,
 } from "@virgultum/block-mermaid";
 import type { EditorHost } from "@virgultum/editor/std";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import {
-  blurTarget,
-  DiagramStudioShell,
-  keepEditorFocus,
-  type DiagramStudioTemplateOption,
-} from "../shell";
+import { blurTarget, DiagramStudioShell, keepEditorFocus } from "../shell";
 import { GitGraphStudioController } from "./controller";
 
 export interface GitGraphStudioToolbarProps {
@@ -51,15 +45,6 @@ export interface GitGraphStudioToolbarProps {
   readonly doc: Doc;
   readonly readonly?: boolean;
 }
-
-const GITGRAPH_TEMPLATES: readonly DiagramStudioTemplateOption[] =
-  MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
-    (entry) => entry.diagramType === "gitGraph",
-  ).map((entry) => ({
-    id: entry.id,
-    label: entry.label,
-    source: entry.source,
-  }));
 
 const COMMIT_TYPES: readonly {
   readonly id: MermaidGitSourceCommitType;
@@ -762,7 +747,7 @@ export function GitGraphStudioToolbar({
       onRedo={() => controller.redo()}
       source={state.source}
       onApplySource={(nextSource) => controller.applySource(nextSource)}
-      templates={GITGRAPH_TEMPLATES}
+      diagramType="gitGraph"
       onLoadTemplate={(source) => controller.loadExampleTemplate(source)}
       onExportMmd={() => controller.exportMmd(docTitle || "git-graph")}
       onExportSvg={() => void controller.exportSvg(docTitle || "git-graph")}

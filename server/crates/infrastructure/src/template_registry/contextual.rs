@@ -98,7 +98,7 @@ impl SqlxTemplateRegistryStore {
           AND ((c.source='builtin' AND c.builder_version IS NOT NULL AND c.category IS DISTINCT FROM 'onboarding')
             OR (c.source='bundle' AND target.id IS NOT NULL
               AND COALESCE(target.manifest->>'purpose','template')<>'guide'
-              AND COALESCE(target.manifest->>'kind','page')<>'presentation'))
+              AND COALESCE(target.manifest->>'kind','page') NOT IN ('presentation','diagram')))
       ), labeled AS (
         SELECT facts.*,
           CASE WHEN manifest ?& ARRAY['template_id','version','title'] THEN
@@ -120,7 +120,7 @@ impl SqlxTemplateRegistryStore {
         ) source_locale ON TRUE
         WHERE (incompatible OR document_key IS NULL OR instance_state NOT IN ('ok','update_available','detached') OR source_live)
           AND (source='builtin' OR (COALESCE(manifest->>'purpose','template')<>'guide'
-            AND COALESCE(manifest->>'kind','page')<>'presentation'
+            AND COALESCE(manifest->>'kind','page') NOT IN ('presentation','diagram')
             AND (manifest->'title_policy' IS NULL OR manifest->'title_policy'='null'::jsonb OR manifest->>'title_policy' IN ('template','template-date','date'))))
       ), ranked AS (
         SELECT labeled.*,COALESCE(NOT incompatible AND document_key IS NOT NULL AND instance_state IN ('ok','update_available','detached'),FALSE) AS available,

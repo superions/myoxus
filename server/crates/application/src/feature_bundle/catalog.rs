@@ -866,7 +866,9 @@ fn validate_active_document_exports(bundles: &[&CapturedFeatureBundle]) -> Resul
         .ok_or("export native component unavailable")?;
       if !matches!(
         component.kind,
-        FeatureComponentKind::DocumentTemplate | FeatureComponentKind::PresentationTemplate
+        FeatureComponentKind::DocumentTemplate
+          | FeatureComponentKind::PresentationTemplate
+          | FeatureComponentKind::DiagramTemplate
       ) {
         continue;
       }

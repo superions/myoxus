@@ -13,6 +13,7 @@ import {
 import type {
   PresentationLayoutsPayload,
   TemplateSuggestionMenuItem,
+  WorkspaceDiagramTemplateEntryDescriptor,
   WorkspacePresentationTemplateDescriptor,
 } from "../services/template-doc";
 import {
@@ -24,6 +25,7 @@ import {
   assistantLibrarySourcePath,
   parseAssistantLibraryRoute,
   parseTemplateCatalogRouteState,
+  selectDiagramTemplates,
   selectPresentationTemplates,
   selectTemplateCatalogRows,
   templateCatalogRouteSearch,
@@ -580,5 +582,119 @@ describe("presentation templates library & Edgeless materialization", () => {
     expect(
       extracted.applyPayload.layouts[0]?.elements.map((el) => el.id),
     ).toEqual(["shp-card", "etxt-body"]);
+  });
+});
+
+describe("diagram templates library route state & selection", () => {
+  test("round-trips type=diagrams route state and filters/sorts diagram templates by search, format, and category", () => {
+    const state = parseTemplateCatalogRouteState(
+      new URLSearchParams("type=diagrams&q=approval&sort=name-desc"),
+    );
+    expect(state).toEqual({
+      type: "diagrams",
+      tag: null,
+      search: "approval",
+      origin: "all",
+      sort: "name-desc",
+    });
+    expect(templateCatalogRouteSearch(state).toString()).toBe(
+      "q=approval&sort=name-desc&type=diagrams",
+    );
+
+    const makeDiagramEntry = (
+      overrides: Partial<WorkspaceDiagramTemplateEntryDescriptor> & {
+        id: string;
+        title: string;
+      },
+      updatedAt: number,
+    ) => ({
+      diagramType: "flowchart",
+      category: "processes",
+      complexity: "starter" as const,
+      description: "Diagram starter",
+      tags: [] as readonly string[],
+      sourceUrl: `/api/templates/revisions/rev-1/diagrams/${overrides.id}/source`,
+      previewUrl: `/api/templates/revisions/rev-1/diagrams/${overrides.id}/preview`,
+      bundleTemplateId: "bundle-mermaid",
+      bundleSlug: "myoxus-mermaid-templates",
+      bundleRevisionId: "rev-1",
+      bundleVersion: "1.0.0",
+      bundleTitle: "Mermaid Starter Pack",
+      format: "mermaid" as const,
+      ...overrides,
+      updatedAt,
+    });
+
+    const entries = [
+      makeDiagramEntry(
+        {
+          id: "bpmn-approval",
+          title: "Invoice Approval Process",
+          description: "BPMN 2.0 multi-step approval workflow",
+          diagramType: "bpmn",
+          category: "processes",
+          complexity: "advanced",
+          tags: ["finance", "governance"],
+          bundleTemplateId: "bundle-bpmn",
+          bundleSlug: "myoxus-bpmn-templates",
+          bundleTitle: "BPMN Starter Pack",
+          format: "bpmn",
+        },
+        300,
+      ),
+      makeDiagramEntry(
+        {
+          id: "fc-approval",
+          title: "Release Approval Flowchart",
+          description: "Simple change gate",
+          diagramType: "flowchart",
+          category: "processes",
+          complexity: "starter",
+          tags: ["release"],
+        },
+        100,
+      ),
+      makeDiagramEntry(
+        {
+          id: "er-billing",
+          title: "Billing Ledger Schema",
+          description: "Relational invoice entities",
+          diagramType: "erDiagram",
+          category: "data",
+          complexity: "advanced",
+          tags: ["sql", "finance"],
+        },
+        200,
+      ),
+    ];
+
+    expect(
+      selectDiagramTemplates(entries, state).map((item) => item.id),
+    ).toEqual(["fc-approval", "bpmn-approval"]);
+
+    expect(
+      selectDiagramTemplates(entries, {
+        search: "finance",
+        sort: "name-asc",
+        format: "bpmn",
+        category: "processes",
+      }).map((item) => item.id),
+    ).toEqual(["bpmn-approval"]);
+
+    expect(
+      selectDiagramTemplates(entries, {
+        search: "",
+        sort: "updated-desc",
+        format: "mermaid",
+        category: "data",
+      }).map((item) => item.id),
+    ).toEqual(["er-billing"]);
+
+    expect(
+      selectDiagramTemplates(entries, {
+        search: "",
+        sort: "updated-desc",
+      }).map((item) => item.id),
+    ).toEqual(["bpmn-approval", "er-billing", "fc-approval"]);
   });
 });

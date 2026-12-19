@@ -44,6 +44,22 @@ export interface DiagramToolbarTemplate {
   run: (options: { block: BlockComponent; gfx: GfxController }) => void;
 }
 
+export interface DiagramTemplatePackEntry {
+  id: string;
+  label: string;
+  category: DiagramToolbarTemplateCategory;
+  description?: string;
+  tags?: readonly string[];
+  run: (options: {
+    block: BlockComponent;
+    gfx: GfxController;
+  }) => void | Promise<void>;
+}
+
+export interface DiagramTemplatePackProvider {
+  getTemplates: () => readonly DiagramTemplatePackEntry[];
+}
+
 export const QuickToolIdentifier = createIdentifier<ToolBuilder<QuickTool>>(
   "edgeless-quick-tool",
 );
@@ -52,6 +68,10 @@ export const SeniorToolIdentifier = createIdentifier<ToolBuilder<SeniorTool>>(
 );
 export const DiagramToolbarTemplateIdentifier =
   createIdentifier<DiagramToolbarTemplate>("edgeless-diagram-toolbar-template");
+export const DiagramTemplatePackProviderIdentifier =
+  createIdentifier<DiagramTemplatePackProvider>(
+    "edgeless-diagram-template-pack-provider",
+  );
 
 export const QuickToolExtension = (
   id: string,
@@ -86,6 +106,20 @@ export const DiagramToolbarTemplateExtension = (
   return {
     setup: (di) => {
       di.addImpl(DiagramToolbarTemplateIdentifier(id), () => template);
+    },
+  };
+};
+
+/**
+ * Registers a host-provided managed diagram template pack for the Edgeless
+ * Diagram menu without Virgultum depending on Core or GraphQL services.
+ */
+export const DiagramTemplatePackProviderExtension = (
+  provider: DiagramTemplatePackProvider,
+): ExtensionType => {
+  return {
+    setup: (di) => {
+      di.addImpl(DiagramTemplatePackProviderIdentifier, () => provider);
     },
   };
 };

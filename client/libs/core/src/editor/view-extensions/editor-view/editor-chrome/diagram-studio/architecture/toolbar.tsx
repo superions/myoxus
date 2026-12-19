@@ -38,7 +38,6 @@ import {
   Stack,
   ToolbarQuickGroup,
 } from "@myoxus/ui-facade";
-import { MERMAID_EXAMPLE_TEMPLATE_PACK } from "@virgultum/block-mermaid";
 import type { EditorHost } from "@virgultum/editor/std";
 import {
   useCallback,
@@ -57,10 +56,6 @@ import {
   ArchitectureStudioController,
   type ArchitecturePort,
 } from "./controller";
-
-const ARCHITECTURE_TEMPLATES = MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
-  (entry) => entry.diagramType === "architecture",
-);
 
 const ARCHITECTURE_PORTS: readonly ArchitecturePort[] = ["L", "R", "T", "B"];
 
@@ -929,7 +924,7 @@ export function ArchitectureStudioToolbar({
       onRedo={() => controller.redo()}
       source={state.source}
       onApplySource={(nextSource) => controller.applySource(nextSource)}
-      templates={ARCHITECTURE_TEMPLATES}
+      diagramType="architecture"
       onLoadTemplate={(source) => controller.loadExampleTemplate(source)}
       onExportMmd={() => controller.exportMmd(docTitle || "Architecture")}
       onExportSvg={() => void controller.exportSvg(docTitle || "Architecture")}

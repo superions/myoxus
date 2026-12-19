@@ -39,7 +39,6 @@ import {
 } from "@myoxus/ui-facade";
 import {
   C4_HEADERS,
-  MERMAID_EXAMPLE_TEMPLATE_PACK,
   type MermaidC4BoundaryKind,
   type MermaidC4ElementKind,
   type MermaidC4Header,
@@ -60,10 +59,6 @@ import {
   keepEditorFocus,
 } from "../shell";
 import { C4StudioController } from "./controller";
-
-const C4_TEMPLATES = MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
-  (entry) => entry.diagramType === "c4",
-);
 
 const C4_PEOPLE_SYSTEMS: readonly MermaidC4ElementKind[] = [
   "Person",
@@ -948,7 +943,7 @@ export function C4StudioToolbar({
       onRedo={() => controller.redo()}
       source={state.source}
       onApplySource={(nextSource) => controller.applySource(nextSource)}
-      templates={C4_TEMPLATES}
+      diagramType="c4"
       onLoadTemplate={(source) => controller.loadExampleTemplate(source)}
       onExportMmd={() => controller.exportMmd(docTitle || "C4")}
       onExportSvg={() => void controller.exportSvg(docTitle || "C4")}

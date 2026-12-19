@@ -3,6 +3,7 @@ import type { BlockComponent } from "@virgultum/core/runtime";
 import { Bound } from "@virgultum/core/primitives/gfx";
 import { GfxControllerIdentifier } from "@virgultum/core/runtime/gfx";
 import {
+  DiagramTemplatePackProviderIdentifier,
   DiagramToolbarTemplateIdentifier,
   type DiagramToolbarTemplateCategory,
   type SeniorTool,
@@ -14,7 +15,6 @@ import { insertMermaidEdgelessDiagramCommand } from "../commands.js";
 import { prepareMermaidFamilySource } from "../families/runtime/registry.js";
 import {
   getMermaidInitialSource,
-  MERMAID_EXAMPLE_TEMPLATE_PACK,
   MERMAID_PRODUCT_DIAGRAM_SPECS,
   MERMAID_PRODUCT_CATEGORY_IDS,
 } from "../engine/product-types.js";
@@ -158,30 +158,50 @@ export function buildMermaidEdgelessToolbarMenuItems(
       disabled: edgeless.store.readonly,
       run: template.run,
     }));
-  const examplePackActions: SelectionAction[] =
-    MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
-      ({ diagramType }) =>
-        getMermaidFamilyDiagramCapability(diagramType).visualEditing,
-    ).map((entry) => ({
-      id: `myoxus-mermaid-edgeless-example-${entry.id}`,
+  const packProvider =
+    edgeless.std.provider?.getOptional?.(
+      DiagramTemplatePackProviderIdentifier,
+    ) ?? edgeless.std.getOptional?.(DiagramTemplatePackProviderIdentifier);
+  const managedPackEntries = packProvider?.getTemplates() ?? [];
+  const locale = i18n?.locale$.value;
+  const managedPackActions = managedPackEntries.map((entry) => ({
+    action: {
+      id: `myoxus-diagram-template-pack-${entry.id}`,
       label: entry.label,
       disabled: edgeless.store.readonly,
       run: () =>
-        void insertMermaidEdgelessToolbarTemplate(edgeless, {
-          label: entry.label,
-          source: entry.source,
+        void entry.run({
+          block: edgeless,
+          gfx: edgeless.std.get(GfxControllerIdentifier),
         }),
-    }));
+    } satisfies SelectionAction,
+    searchText: [entry.label, entry.description ?? "", ...(entry.tags ?? [])]
+      .join(" ")
+      .toLocaleLowerCase(locale),
+  }));
   const imports = [
     createMermaidMmdImportMenuItem(edgeless),
     createMermaidMindmapImportMenuItem(edgeless),
   ];
-  if (query) {
-    const needle = query.toLocaleLowerCase(i18n?.locale$.value);
-    return [...actions(templates), ...examplePackActions, ...imports].filter(
-      (action) =>
-        action.label.toLocaleLowerCase(i18n?.locale$.value).includes(needle),
-    );
+  const trimmedQuery = query.trim();
+  if (trimmedQuery) {
+    const tokens = trimmedQuery
+      .toLocaleLowerCase(locale)
+      .split(/\s+/)
+      .filter(Boolean);
+    const matches = (text: string) =>
+      tokens.every((token) => text.includes(token));
+    return [
+      ...actions(templates).filter((action) =>
+        matches(action.label.toLocaleLowerCase(locale)),
+      ),
+      ...managedPackActions
+        .filter(({ searchText }) => matches(searchText))
+        .map(({ action }) => action),
+      ...imports.filter((action) =>
+        matches(action.label.toLocaleLowerCase(locale)),
+      ),
+    ];
   }
   return [
     ...MERMAID_PRODUCT_CATEGORY_IDS.map((category): SelectionAction => ({
@@ -195,21 +215,19 @@ export function buildMermaidEdgelessToolbarMenuItems(
         ),
       },
     })),
-    {
-      id: "mermaid-template-pack",
-      label: resolveEditorMessage(
-        editorMessage(
-          "com.myoxus.diagrams.catalog.template-pack",
-          "Mermaid templates",
-        ),
-        i18n,
-      ),
-      disabled: edgeless.store.readonly,
-      control: {
-        type: "menu",
-        items: examplePackActions,
-      },
-    },
+    ...(managedPackActions.length > 0
+      ? [
+          {
+            id: "mermaid-template-pack",
+            label: resolveEditorMessage(titleMessage, i18n),
+            disabled: edgeless.store.readonly,
+            control: {
+              type: "menu" as const,
+              items: managedPackActions.map(({ action }) => action),
+            },
+          } satisfies SelectionAction,
+        ]
+      : []),
     {
       id: "mermaid-template-imports",
       label: "",

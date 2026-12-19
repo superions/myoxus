@@ -42,10 +42,11 @@ import {
   test,
   type SlashMenuContext,
 } from "./mermaid-test-support.js";
-import { MERMAID_EXAMPLE_TEMPLATE_PACK } from "../engine/product-types.js";
 import { resolveMermaidBlockInsertIdentity } from "../mermaid-insert-identity.js";
 import { createMermaidClipboardPayloadV2 } from "../clipboard.js";
 import * as Y from "yjs";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 describe("Mermaid product integration contracts", () => {
   test("retains persisted Timeline source bytes across structured clipboard and insertion", () => {
@@ -286,15 +287,6 @@ describe("Mermaid product integration contracts", () => {
         expect(resolved.capabilities.kind, spec.diagramType).toBe("structured");
         expect(resolved.diagnostics, spec.diagramType).toHaveLength(0);
         expectPresent(resolved.structuredModel);
-      }
-    }
-    for (const template of MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
-      (entry) => entry.category === "data",
-    )) {
-      const resolved = resolveMermaidFamilyRuntime(template.source);
-      expect(resolved.kind, template.id).toBe("resolved");
-      if (resolved.kind === "resolved") {
-        expect(resolved.diagnostics, template.id).toHaveLength(0);
       }
     }
   });
@@ -905,5 +897,110 @@ describe("Mermaid product integration contracts", () => {
   test("registers the first-class Mermaid custom elements", () => {
     effects();
     expect(customElements.get("myoxus-mermaid")).toBeTruthy();
+  });
+
+  test("validates every curated Mermaid diagram bundle template against Mermaid 12.4 and Virgultum visual parsers", async () => {
+    installProjectedMermaidTestTheme();
+    const mermaid = (await import("mermaid")).default;
+    mermaid.initialize({ startOnLoad: false });
+
+    const repoRoot = path.resolve(__dirname, "../../../../../..");
+    const bundleDir = path.join(
+      repoRoot,
+      "server/templates/diagrams/src/myoxus-mermaid-templates",
+    );
+    const manifest = JSON.parse(
+      readFileSync(path.join(bundleDir, "manifest.source.json"), "utf8"),
+    ) as {
+      diagram: {
+        format: string;
+        templates: Array<{
+          id: string;
+          diagramType: string;
+          sourcePath: string;
+        }>;
+      };
+    };
+
+    expect(manifest.diagram.format).toBe("mermaid");
+    expect(manifest.diagram.templates.length).toBeGreaterThanOrEqual(22);
+
+    const diskFiles = readdirSync(path.join(bundleDir, "templates"))
+      .filter((name) => name.endsWith(".mmd"))
+      .sort();
+    const manifestFiles = manifest.diagram.templates
+      .map((entry) => path.basename(entry.sourcePath))
+      .sort();
+    expect(diskFiles).toEqual(manifestFiles);
+
+    const expectedFamilies = [
+      "flowchart",
+      "sequenceDiagram",
+      "stateDiagram-v2",
+      "classDiagram",
+      "erDiagram",
+      "architecture",
+      "c4",
+      "block",
+      "requirementDiagram",
+      "mindmap",
+      "gitGraph",
+      "gantt",
+      "timeline",
+      "kanban",
+      "journey",
+      "packet",
+      "pie",
+      "quadrantChart",
+      "radar",
+      "sankey",
+      "xychart",
+      "treemap",
+    ];
+    const coveredFamilies = new Set(
+      manifest.diagram.templates.map((entry) => entry.diagramType),
+    );
+    for (const family of expectedFamilies) {
+      expect(coveredFamilies.has(family), `missing family ${family}`).toBe(
+        true,
+      );
+    }
+
+    for (const entry of manifest.diagram.templates) {
+      const source = readFileSync(
+        path.join(bundleDir, entry.sourcePath),
+        "utf8",
+      );
+      await expect(
+        mermaid.parse(source),
+        `mermaid.parse failed for ${entry.id}`,
+      ).resolves.toBeTruthy();
+
+      expect(detectMermaidDiagramType(source), entry.id).toBe(
+        entry.diagramType,
+      );
+
+      const resolved = resolveMermaidFamilyRuntime(source);
+      expect(
+        resolved.kind,
+        `${entry.id} fell back to ${resolved.kind}${resolved.kind === "source-first" ? `: ${resolved.reason}` : ""}`,
+      ).toBe("resolved");
+      if (resolved.kind !== "resolved") continue;
+      expect(
+        resolved.diagnostics.filter((diag) => diag.severity === "error"),
+        `${entry.id} visual parser diagnostics`,
+      ).toEqual([]);
+      if (resolved.capabilities.kind === "gfx") {
+        const parsed = parseMermaidSourceToGfxVisualModel(source);
+        expectPresent(parsed.model);
+        expect(
+          parsed.model.nodes.length,
+          `${entry.id} gfx nodes`,
+        ).toBeGreaterThan(0);
+      } else {
+        expect(resolved.capabilities.kind, entry.id).toBe("structured");
+        expectPresent(resolved.structuredModel);
+      }
+    }
   });
 });

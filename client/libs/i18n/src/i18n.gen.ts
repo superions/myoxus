@@ -6983,6 +6983,8 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.badge.deprecated"](): string;
   /** Detached */
   ["admin.templates.badge.detached"](): string;
+  /** Diagram */
+  ["admin.templates.badge.diagram"](): string;
   /** Draft */
   ["admin.templates.badge.draft"](): string;
   /** Error */
@@ -7049,6 +7051,8 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.catalog.filter.clear"](): string;
   /** All Types */
   ["admin.templates.catalog.filter.kind.all"](): string;
+  /** Diagrams */
+  ["admin.templates.catalog.filter.kind.diagrams"](): string;
   /** Documents */
   ["admin.templates.catalog.filter.kind.documents"](): string;
   /** Template type */
@@ -7179,6 +7183,16 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.detail.field.min-client-version"](): string;
   /** Updated */
   ["admin.templates.detail.field.updated"](): string;
+  /** Advanced */
+  ["admin.templates.diagram.complexity.advanced"](): string;
+  /** Starter */
+  ["admin.templates.diagram.complexity.starter"](): string;
+  /** Format */
+  ["admin.templates.diagram.format"](): string;
+  /** Cover preview */
+  ["admin.templates.diagram.preview-cover"](): string;
+  /** Contained diagram templates ({{count}}) */
+  ["admin.templates.diagram.templates-title"](options: { readonly ["count"]: string; }): string;
   /** Add language alternative */
   ["admin.templates.export.add-language"](): string;
   /** Additional metadata */
@@ -7255,6 +7269,10 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.export.workspace-title"](): string;
   /** Compatibility note: snapshot export ZIPs without a manifest are normalized during import and receive generated Myoxus metadata. */
   ["admin.templates.import.bundle.compatibility-note"](): string;
+  /** Expected ZIP entries: manifest.json (kind: diagram) and templates/*.mmd or templates/*.bpmn. Optional: previews/*.svg. */
+  ["admin.templates.import.bundle.diagram-hint"](): string;
+  /** Diagram template bundle (.zip) */
+  ["admin.templates.import.bundle.diagram-label"](): string;
   /** Legacy template bundle */
   ["admin.templates.import.bundle.legacy-label"](): string;
   /** PowerPoint presentation template (.potx / .pptx) */
@@ -12257,8 +12275,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.diagrams.catalog.support.experimental.description"](): string;
   /** Experimental visual editor */
   ["com.myoxus.diagrams.catalog.support.experimental.label"](): string;
-  /** Mermaid templates */
-  ["com.myoxus.diagrams.catalog.template-pack"](): string;
   /** Map services, groups and technical dependencies. */
   ["com.myoxus.diagrams.catalog.type.architecture.description"](): string;
   /** Arrange modular building blocks and their connections. */
@@ -13331,14 +13347,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.bpmn.styles"](): string;
   /** Supported interfaces */
   ["com.myoxus.editor.bpmn.supported-interfaces"](): string;
-  /** Approval workflow */
-  ["com.myoxus.editor.bpmn.template.approval"](): string;
-  /** Service request with escalation */
-  ["com.myoxus.editor.bpmn.template.escalation"](): string;
-  /** Cross-functional lane workflow */
-  ["com.myoxus.editor.bpmn.template.lanes"](): string;
-  /** Replace the current diagram with the “{{name}}” template? You can undo this change. */
-  ["com.myoxus.editor.bpmn.template.replace-confirm"](options: { readonly ["name"]: string; }): string;
   /** Test condition before iteration */
   ["com.myoxus.editor.bpmn.test-before"](): string;
   /** Text format */
@@ -13497,6 +13505,28 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.copy-as-markdown"](): string;
   /** Copied as Markdown */
   ["com.myoxus.editor.copy-as-markdown.copied"](): string;
+  /** The selected diagram template could not be applied. */
+  ["com.myoxus.editor.diagram.template.apply-error"](): string;
+  /** Browse templates */
+  ["com.myoxus.editor.diagram.template.browse"](): string;
+  /** Advanced */
+  ["com.myoxus.editor.diagram.template.complexity.advanced"](): string;
+  /** Template complexity */
+  ["com.myoxus.editor.diagram.template.complexity.label"](): string;
+  /** Starter */
+  ["com.myoxus.editor.diagram.template.complexity.starter"](): string;
+  /** No matching diagram templates */
+  ["com.myoxus.editor.diagram.template.empty"](): string;
+  /** Try another search term or reset the active filters. */
+  ["com.myoxus.editor.diagram.template.empty-description"](): string;
+  /** Diagram templates could not be loaded. */
+  ["com.myoxus.editor.diagram.template.load-error"](): string;
+  /** Replace the current diagram with the “{{name}}” template? You can undo this change. */
+  ["com.myoxus.editor.diagram.template.replace-confirm"](options: { readonly ["name"]: string; }): string;
+  /** Replace current diagram? */
+  ["com.myoxus.editor.diagram.template.replace-title"](): string;
+  /** Search diagram templates */
+  ["com.myoxus.editor.diagram.template.search"](): string;
   /** Accept change */
   ["com.myoxus.editor.diff.accept"](): string;
   /** Accept all */
@@ -22539,6 +22569,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.templates.library.column.name"](): string;
   /** Origin */
   ["com.myoxus.templates.library.column.origin"](): string;
+  /** No diagram templates */
+  ["com.myoxus.templates.library.diagrams.empty"](): string;
+  /** Ask an administrator to publish and assign a diagram template bundle to this workspace. */
+  ["com.myoxus.templates.library.diagrams.empty-description"](): string;
+  /** All formats */
+  ["com.myoxus.templates.library.diagrams.format.all"](): string;
+  /** Diagram format */
+  ["com.myoxus.templates.library.diagrams.format.label"](): string;
   /** Edit template */
   ["com.myoxus.templates.library.edit"](): string;
   /** No templates */
@@ -22607,6 +22645,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.templates.library.trash.confirm-title"](): string;
   /** Building blocks */
   ["com.myoxus.templates.library.type.building-blocks"](): string;
+  /** Diagrams */
+  ["com.myoxus.templates.library.type.diagrams"](): string;
   /** Document templates */
   ["com.myoxus.templates.library.type.documents"](): string;
   /** Template type */

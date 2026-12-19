@@ -184,6 +184,7 @@ fn native_current_sources(
       component.kind,
       FeatureComponentKind::DocumentTemplate
         | FeatureComponentKind::PresentationTemplate
+        | FeatureComponentKind::DiagramTemplate
         | FeatureComponentKind::Workflow
     ) {
       let identity = component

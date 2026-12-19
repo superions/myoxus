@@ -285,6 +285,7 @@ impl TemplateRegistryService {
       return Err(AuthError::InvalidInput(error.message.clone()));
     }
     let owned_content;
+    let is_diagram = manifest.kind.as_deref() == Some("diagram");
     let content_bytes = if let Some(content) = supplied_content {
       content
     } else {
@@ -294,8 +295,10 @@ impl TemplateRegistryService {
         .ok_or_else(|| AuthError::Storage("template bundle storage is unavailable for validation".to_string()))?;
       let bundle_bytes = self.load_revision_bundle_bytes(&revision, blob_storage).await?;
       let parsed = bundle::parse_bundle_with_limits(&bundle_bytes, self.bundle_zip_limits())?;
-      for bytes in parsed.localized_contents.values() {
-        content::document_update(bytes, self.zip_limits)?;
+      if !is_diagram {
+        for bytes in parsed.localized_contents.values() {
+          content::document_update(bytes, self.zip_limits)?;
+        }
       }
       owned_content = parsed.content_bytes;
       owned_content.as_slice()
@@ -309,7 +312,9 @@ impl TemplateRegistryService {
       ));
     }
     bundle::validate_content_checksum(&manifest, &checksum).map_err(|error| AuthError::InvalidInput(error.message))?;
-    content::document_update(content_bytes, self.zip_limits)?;
+    if !is_diagram {
+      content::document_update(content_bytes, self.zip_limits)?;
+    }
 
     // Concurrent startup imports reuse the same immutable revision. Validation
     // is idempotent, but must never roll publication back to Validated.
@@ -661,7 +666,9 @@ impl TemplateRegistryService {
         job_report.detected_format = Some(parsed.format.as_str().to_string());
         job_report.normalized = Some(!matches!(
           parsed.format,
-          bundle::BundleFormat::TemplateBundle | bundle::BundleFormat::PresentationTemplateBundle
+          bundle::BundleFormat::TemplateBundle
+            | bundle::BundleFormat::PresentationTemplateBundle
+            | bundle::BundleFormat::DiagramTemplateBundle
         ));
         job_report.ignored_entries_count = Some(parsed.ignored_entries.len());
         parsed
@@ -725,7 +732,9 @@ impl TemplateRegistryService {
     let ignored_entries_count = parsed.ignored_entries.len();
     let normalized = !matches!(
       detected_format,
-      bundle::BundleFormat::TemplateBundle | bundle::BundleFormat::PresentationTemplateBundle
+      bundle::BundleFormat::TemplateBundle
+        | bundle::BundleFormat::PresentationTemplateBundle
+        | bundle::BundleFormat::DiagramTemplateBundle
     );
     if normalized {
       metric_guard.mark_normalized();
@@ -1602,9 +1611,11 @@ impl TemplateRegistryService {
     parsed: &bundle::ParsedBundle,
     preview_override: Option<&[u8]>,
   ) -> AuthResult<Vec<u8>> {
-    if parsed.format != bundle::TemplateInputFormat::PresentationTemplateBundle
-      && parsed.manifest.kind.as_deref() != Some("presentation")
-    {
+    let is_presentation = parsed.format == bundle::TemplateInputFormat::PresentationTemplateBundle
+      || parsed.manifest.kind.as_deref() == Some("presentation");
+    let is_diagram = parsed.format == bundle::TemplateInputFormat::DiagramTemplateBundle
+      || parsed.manifest.kind.as_deref() == Some("diagram");
+    if !is_presentation && !is_diagram {
       return self
         .export_revision(
           revision_id,
@@ -1634,17 +1645,26 @@ impl TemplateRegistryService {
         .map_err(|e| AuthError::InvalidInput(format!("failed to deserialize stored manifest: {e}")))?,
       None => return Err(AuthError::InvalidInput("revision has no stored manifest".to_string())),
     };
-    let cover_bytes = preview_override
-      .or(parsed.preview_bytes.as_deref())
-      .ok_or_else(|| AuthError::InvalidInput("presentation revision is missing cover preview".to_string()))?;
 
-    let export_bytes = bundle::create_presentation_export_bundle(
-      &manifest,
-      &parsed.content_bytes,
-      cover_bytes,
-      &parsed.layout_previews,
-      parsed.master_potx_bytes.as_deref(),
-    )?;
+    let export_bytes = if is_diagram {
+      bundle::create_diagram_export_bundle(
+        &manifest,
+        &parsed.diagram_sources,
+        &parsed.diagram_previews,
+        preview_override.or(parsed.preview_bytes.as_deref()),
+      )?
+    } else {
+      let cover_bytes = preview_override
+        .or(parsed.preview_bytes.as_deref())
+        .ok_or_else(|| AuthError::InvalidInput("presentation revision is missing cover preview".to_string()))?;
+      bundle::create_presentation_export_bundle(
+        &manifest,
+        &parsed.content_bytes,
+        cover_bytes,
+        &parsed.layout_previews,
+        parsed.master_potx_bytes.as_deref(),
+      )?
+    };
 
     let audit = TemplateAuditContext::from_revision(&revision);
     self

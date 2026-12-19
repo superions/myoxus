@@ -17,6 +17,11 @@ pub(super) fn validation_findings(
 ) -> Vec<super::bundle::ValidationError> {
   use super::bundle::{ValidationError, ValidationSeverity, validate_manifest};
   let mut findings = validate_manifest(&parsed.manifest);
+  if parsed.format == super::bundle::TemplateInputFormat::DiagramTemplateBundle
+    || parsed.manifest.kind.as_deref() == Some("diagram")
+  {
+    return findings;
+  }
   for (locale, bytes) in &parsed.localized_contents {
     if let Err(error) = document_update(bytes, limits) {
       findings.push(ValidationError {

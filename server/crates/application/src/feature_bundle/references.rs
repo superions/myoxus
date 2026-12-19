@@ -19,6 +19,7 @@ enum NativeKind {
   Context,
   Document,
   Presentation,
+  Diagram,
   Workflow,
   Artwork,
   Group,
@@ -343,6 +344,7 @@ fn native_reference<'a>(
     FeatureComponentKind::TaskCore
     | FeatureComponentKind::DocumentTemplate
     | FeatureComponentKind::PresentationTemplate
+    | FeatureComponentKind::DiagramTemplate
     | FeatureComponentKind::Workflow => {
       resolved.digest = Some(component.sha256.clone());
       let identity = component
@@ -356,6 +358,7 @@ fn native_reference<'a>(
         FeatureComponentKind::TaskCore => NativeKind::TaskCore,
         FeatureComponentKind::Workflow => NativeKind::Workflow,
         FeatureComponentKind::PresentationTemplate => NativeKind::Presentation,
+        FeatureComponentKind::DiagramTemplate => NativeKind::Diagram,
         _ => NativeKind::Document,
       };
     }
@@ -406,7 +409,12 @@ pub fn validate_feature_references(
   for export in &bundle.manifest.exports {
     let native =
       native_reference(bundle, &export.source).map_err(|message| format!("export {}: {message}", export.id))?;
-    if export.document.is_some() && !matches!(native.kind, NativeKind::Document | NativeKind::Presentation) {
+    if export.document.is_some()
+      && !matches!(
+        native.kind,
+        NativeKind::Document | NativeKind::Presentation | NativeKind::Diagram
+      )
+    {
       return Err(format!(
         "export {} declares document policy on a foreign native kind",
         export.id

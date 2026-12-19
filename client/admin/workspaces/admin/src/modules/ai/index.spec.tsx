@@ -252,7 +252,7 @@ import { AiPage } from "./index";
 import { setByPath } from "../settings/utils";
 
 function renderWithFacade(ui: ReactElement) {
-  return render(<MyoxusUIProvider>{ui}</MyoxusUIProvider>);
+  return render(<MyoxusUIProvider env="test">{ui}</MyoxusUIProvider>);
 }
 
 describe("AiPage — P100-H-03", () => {

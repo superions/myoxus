@@ -3,6 +3,7 @@ export * from "./bpmn-block.js";
 export * from "./bpmn-spec.js";
 export * from "./clipboard.js";
 export * from "./commands.js";
+export { insertBpmnEdgelessNote } from "./edgeless-insertion.js";
 export * from "./presentation.js";
 export * from "./session-request.js";
 export * from "./source-revisions.js";

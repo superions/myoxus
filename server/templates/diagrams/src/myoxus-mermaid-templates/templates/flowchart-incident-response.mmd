@@ -1,0 +1,26 @@
+flowchart TD
+  Alert([Alert triggered]) --> Triage
+  subgraph Detection [Triage & Classification]
+    Triage[Inspect alerts and impact]
+    MetricsDB[(Metrics DB)]
+    SevGate{SEV-1 or SEV-2?}
+    Triage -.->|Query telemetry| MetricsDB
+    Triage --> SevGate
+  end
+  subgraph Response [Mitigation & Escalation]
+    PageOnCall[Page incident commander]
+    StandardQueue[Assign to backlog queue]
+    Mitigate[Apply rollback or hotfix]
+    VerifyGate{Service healthy?}
+    Escalate[Escalate to domain leads]
+    PageOnCall --> Mitigate
+    Mitigate --> VerifyGate
+    VerifyGate -->|Unstable| Escalate
+    Escalate --> Mitigate
+  end
+  SevGate -->|Yes| PageOnCall
+  SevGate -->|No| StandardQueue
+  StandardQueue --> Close([Ticket closed])
+  VerifyGate -->|Recovered| Postmortem[Publish blameless postmortem]
+  Postmortem -.->|Archive timeline| MetricsDB
+  Postmortem --> Resolved([Incident resolved])

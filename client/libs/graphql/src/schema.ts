@@ -2520,6 +2520,16 @@ export interface DetachDatabaseRowContentDocumentInput {
   rowId: Scalars["ID"]["input"];
 }
 
+export enum DiagramTemplateComplexityGql {
+  Advanced = "Advanced",
+  Starter = "Starter",
+}
+
+export enum DiagramTemplateFormatGql {
+  Bpmn = "Bpmn",
+  Mermaid = "Mermaid",
+}
+
 export interface DisableWorkspaceAutomationInput {
   automationId: Scalars["ID"]["input"];
 }

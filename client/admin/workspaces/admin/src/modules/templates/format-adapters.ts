@@ -49,7 +49,7 @@ export interface CatalogEntryViewModel {
   description: string | null;
   category: string | null;
   tags: string[];
-  /** Authoritative template kind resolved from the active/latest revision manifest (`"page"`, `"edgeless"`, `"presentation"`). */
+  /** Authoritative template kind resolved from the active/latest revision manifest (`"page"`, `"edgeless"`, `"presentation"`, `"diagram"`). */
   kind?: string | null;
   /** Normalised to PascalCase TemplateStatusType so badge components work without casts. */
   status: TemplateStatusType;
@@ -86,6 +86,7 @@ export interface RevisionViewModel {
   kind: string | null;
   coverUrl: string | null;
   presentation: PresentationRevisionInfo | null;
+  diagram: DiagramRevisionInfo | null;
   releaseNotes: string | null;
   createdAt: string;
   publishedAt: string | null;
@@ -106,6 +107,36 @@ export interface PresentationRevisionInfo {
   layouts: PresentationLayoutPreviewViewModel[];
 }
 
+export type DiagramBundleFormat = "mermaid" | "bpmn";
+export type DiagramTemplateComplexity = "starter" | "advanced";
+
+export interface DiagramTemplateLocaleOverrideViewModel {
+  title: string;
+  description: string | null;
+}
+
+export interface DiagramTemplateEntryViewModel {
+  id: string;
+  diagramType: string;
+  category: string;
+  complexity: DiagramTemplateComplexity;
+  title: string;
+  description: string;
+  locales: Record<string, DiagramTemplateLocaleOverrideViewModel>;
+  tags: string[];
+  sourcePath: string;
+  previewPath: string | null;
+  previewUrl: string | null;
+}
+
+export interface DiagramRevisionInfo {
+  format: DiagramBundleFormat;
+  coverUrl: string | null;
+  templates: DiagramTemplateEntryViewModel[];
+}
+
+export type AdaptedDiagramInfo = DiagramRevisionInfo;
+
 export function isSupportedTemplateUploadFilename(filename: string): boolean {
   const lower = filename.trim().toLowerCase();
   return (
@@ -116,8 +147,21 @@ export function isSupportedTemplateUploadFilename(filename: string): boolean {
 export function isPresentationCatalogEntry(entry: {
   kind?: string | null;
 }): boolean {
-  return entry.kind?.trim().toLowerCase() === "presentation";
+  const normalized = entry.kind?.trim().toLowerCase();
+  return (
+    normalized === "presentation" ||
+    normalized === "presentation_template_bundle"
+  );
 }
+
+export function isDiagramCatalogEntry(entry: {
+  kind?: string | null;
+}): boolean {
+  const normalized = entry.kind?.trim().toLowerCase();
+  return normalized === "diagram" || normalized === "diagram_template_bundle";
+}
+
+export const isDiagramTemplateEntry = isDiagramCatalogEntry;
 
 export function cssAspectRatioForPresentation(
   aspectRatio: string | null | undefined,
@@ -233,6 +277,183 @@ export function extractPresentationRevisionInfo(
   };
 }
 
+function readTrimmedString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function parseDiagramLocaleOverrides(
+  raw: unknown,
+): Record<string, DiagramTemplateLocaleOverrideViewModel> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const result: Record<string, DiagramTemplateLocaleOverrideViewModel> = {};
+  for (const [localeKey, value] of Object.entries(
+    raw as Record<string, unknown>,
+  )) {
+    const normalizedKey = localeKey.trim();
+    if (!normalizedKey || !value || typeof value !== "object") continue;
+    const item = value as Record<string, unknown>;
+    const title = readTrimmedString(item.title);
+    if (!title) continue;
+    result[normalizedKey] = {
+      title,
+      description: readTrimmedString(item.description),
+    };
+  }
+  return result;
+}
+
+/**
+ * Resolves the localized title and description for a diagram template entry,
+ * matching the active UI locale (exact tag then base language) with fallback
+ * to the entry's default copy.
+ */
+export function resolveDiagramTemplateEntryCopy(
+  entry: Pick<
+    DiagramTemplateEntryViewModel,
+    "title" | "description" | "locales"
+  >,
+  language?: string | null,
+): { title: string; description: string } {
+  const normalizedLang = language?.trim().replace(/_/g, "-").toLowerCase();
+  if (!normalizedLang) {
+    return { title: entry.title, description: entry.description };
+  }
+  const baseLang = normalizedLang.split("-")[0] ?? normalizedLang;
+  const candidates =
+    baseLang === normalizedLang ? [normalizedLang] : [normalizedLang, baseLang];
+  const localeEntries = Object.entries(entry.locales);
+  for (const candidate of candidates) {
+    const match = localeEntries.find(
+      ([key]) => key.replace(/_/g, "-").toLowerCase() === candidate,
+    );
+    if (match) {
+      const override = match[1];
+      return {
+        title: override.title || entry.title,
+        description: override.description ?? entry.description,
+      };
+    }
+  }
+  return { title: entry.title, description: entry.description };
+}
+
+/**
+ * Extracts managed diagram bundle metadata from a template revision when its
+ * manifest describes a `kind: "diagram"` (`diagram_template_bundle`) bundle.
+ *
+ * Cover preview URLs are only populated when the revision or manifest actually
+ * declares a cover preview so cover-less bundles trigger zero 404 image fetches.
+ */
+export function extractDiagramRevisionInfo(
+  revision:
+    | {
+        id: string;
+        kind?: string | null;
+        coverUrl?: string | null;
+        manifest?: unknown;
+      }
+    | null
+    | undefined,
+): DiagramRevisionInfo | null {
+  if (!revision) {
+    return null;
+  }
+  const manifest =
+    revision.manifest && typeof revision.manifest === "object"
+      ? (revision.manifest as Record<string, unknown>)
+      : null;
+  const manifestKind =
+    typeof revision.kind === "string"
+      ? revision.kind
+      : typeof manifest?.kind === "string"
+        ? manifest.kind
+        : null;
+  const normalizedKind = manifestKind?.trim().toLowerCase();
+  if (
+    normalizedKind !== "diagram" &&
+    normalizedKind !== "diagram_template_bundle"
+  ) {
+    return null;
+  }
+  const diagram =
+    manifest?.diagram && typeof manifest.diagram === "object"
+      ? (manifest.diagram as Record<string, unknown>)
+      : null;
+  const rawFormat = readTrimmedString(diagram?.format)?.toLowerCase();
+  if (rawFormat !== "mermaid" && rawFormat !== "bpmn") {
+    return null;
+  }
+  const format: DiagramBundleFormat = rawFormat;
+  const rawTemplates = Array.isArray(diagram?.templates)
+    ? diagram.templates
+    : [];
+  const templates: DiagramTemplateEntryViewModel[] = [];
+  for (const raw of rawTemplates) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    const id = readTrimmedString(item.id);
+    if (!id) continue;
+    const diagramType =
+      readTrimmedString(item.diagramType) ??
+      readTrimmedString(item.diagram_type) ??
+      (format === "bpmn" ? "bpmn" : "flowchart");
+    const category =
+      readTrimmedString(item.category)?.toLowerCase() ?? "processes";
+    const rawComplexity = readTrimmedString(item.complexity)?.toLowerCase();
+    const complexity: DiagramTemplateComplexity =
+      rawComplexity === "advanced" ? "advanced" : "starter";
+    const title = readTrimmedString(item.title) ?? id;
+    const description = readTrimmedString(item.description) ?? "";
+    const locales = parseDiagramLocaleOverrides(item.locales);
+    const tags = Array.isArray(item.tags)
+      ? item.tags
+          .map((tag) => readTrimmedString(tag))
+          .filter((tag): tag is string => tag !== null)
+      : [];
+    const sourcePath =
+      readTrimmedString(item.sourcePath) ??
+      readTrimmedString(item.source_path) ??
+      "";
+    const previewPath =
+      readTrimmedString(item.previewPath) ??
+      readTrimmedString(item.preview_path) ??
+      null;
+    templates.push({
+      id,
+      diagramType,
+      category,
+      complexity,
+      title,
+      description,
+      locales,
+      tags,
+      sourcePath,
+      previewPath,
+      previewUrl: previewPath
+        ? `/api/templates/revisions/${encodeURIComponent(revision.id)}/diagrams/${encodeURIComponent(id)}/preview`
+        : null,
+    });
+  }
+  const explicitCoverUrl = readTrimmedString(revision.coverUrl);
+  const manifestPreviewPath =
+    readTrimmedString(manifest?.preview_path) ??
+    readTrimmedString(manifest?.previewPath);
+  const coverUrl =
+    explicitCoverUrl ??
+    (manifestPreviewPath
+      ? `/api/templates/revisions/${encodeURIComponent(revision.id)}/preview`
+      : null);
+  return {
+    format,
+    coverUrl,
+    templates,
+  };
+}
+
 /** Default policy as consumed by DefaultPoliciesTab. */
 export interface DefaultPolicyViewModel {
   templateId: string;
@@ -329,6 +550,12 @@ export function adaptRevision(raw: RawRevision): RevisionViewModel {
     kind: raw.kind ?? null,
     coverUrl: raw.coverUrl ?? null,
     presentation: extractPresentationRevisionInfo({
+      id: raw.id,
+      kind: raw.kind,
+      coverUrl: raw.coverUrl,
+      manifest: raw.manifest,
+    }),
+    diagram: extractDiagramRevisionInfo({
       id: raw.id,
       kind: raw.kind,
       coverUrl: raw.coverUrl,

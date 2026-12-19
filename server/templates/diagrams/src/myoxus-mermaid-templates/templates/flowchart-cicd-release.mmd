@@ -1,0 +1,26 @@
+flowchart TD
+  Push([Commit pushed]) --> Build
+  subgraph CI [Build & Verification]
+    Build[Compile and package image]
+    Tests[Run unit and contract suites]
+    SecGate{Security scan clean?}
+    RegistryDB[(Registry DB)]
+    Build --> Tests
+    Tests --> SecGate
+    SecGate -->|Pass| PushImage[Publish signed artifact]
+    PushImage -.->|Store digest| RegistryDB
+  end
+  subgraph Delivery [Progressive Rollout]
+    Staging[Deploy staging soak test]
+    Canary[Route 10 percent canary traffic]
+    SloGate{Error budget healthy?}
+    Rollback[Trigger automated rollback]
+    Staging --> Canary
+    Canary --> SloGate
+    SloGate -->|Degraded| Rollback
+  end
+  SecGate -->|Vulnerabilities| FixBuild[Block merge and notify author]
+  FixBuild --> Build
+  PushImage --> Staging
+  Rollback --> Build
+  SloGate -->|Healthy| Prod([Promote 100 percent production])

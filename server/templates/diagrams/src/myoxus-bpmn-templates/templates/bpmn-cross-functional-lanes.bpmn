@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions id="Definitions_BpmnLanes" targetNamespace="urn:myoxus:bpmn" xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <process id="Process_BpmnLanes" name="Cross-functional lane workflow" isExecutable="false">
+    <laneSet id="LaneSet_CrossFunctional">
+      <lane id="Lane_Requester" name="Requester">
+        <flowNodeRef>Start_NeedIdentified</flowNodeRef>
+        <flowNodeRef>Task_SubmitOrder</flowNodeRef>
+        <flowNodeRef>Task_ConfirmHandover</flowNodeRef>
+        <flowNodeRef>End_Completed</flowNodeRef>
+      </lane>
+      <lane id="Lane_Operations" name="Operations">
+        <flowNodeRef>Gateway_ParallelSplit</flowNodeRef>
+        <flowNodeRef>Task_ProvisionAccess</flowNodeRef>
+        <flowNodeRef>Task_VerifyCompliance</flowNodeRef>
+        <flowNodeRef>Gateway_ParallelJoin</flowNodeRef>
+      </lane>
+    </laneSet>
+    <startEvent id="Start_NeedIdentified" name="Need identified" />
+    <userTask id="Task_SubmitOrder" name="Submit order" />
+    <parallelGateway id="Gateway_ParallelSplit" />
+    <serviceTask id="Task_ProvisionAccess" name="Provision access" />
+    <userTask id="Task_VerifyCompliance" name="Verify compliance" />
+    <parallelGateway id="Gateway_ParallelJoin" />
+    <userTask id="Task_ConfirmHandover" name="Confirm handover" />
+    <endEvent id="End_Completed" name="Completed" />
+    <sequenceFlow id="Flow_StartToSubmit" sourceRef="Start_NeedIdentified" targetRef="Task_SubmitOrder" />
+    <sequenceFlow id="Flow_SubmitToSplit" sourceRef="Task_SubmitOrder" targetRef="Gateway_ParallelSplit" />
+    <sequenceFlow id="Flow_SplitToProvision" sourceRef="Gateway_ParallelSplit" targetRef="Task_ProvisionAccess" />
+    <sequenceFlow id="Flow_SplitToVerify" sourceRef="Gateway_ParallelSplit" targetRef="Task_VerifyCompliance" />
+    <sequenceFlow id="Flow_ProvisionToJoin" sourceRef="Task_ProvisionAccess" targetRef="Gateway_ParallelJoin" />
+    <sequenceFlow id="Flow_VerifyToJoin" sourceRef="Task_VerifyCompliance" targetRef="Gateway_ParallelJoin" />
+    <sequenceFlow id="Flow_JoinToConfirm" sourceRef="Gateway_ParallelJoin" targetRef="Task_ConfirmHandover" />
+    <sequenceFlow id="Flow_ConfirmToEnd" sourceRef="Task_ConfirmHandover" targetRef="End_Completed" />
+  </process>
+  <bpmndi:BPMNDiagram id="Diagram_BpmnLanes">
+    <bpmndi:BPMNPlane id="Plane_BpmnLanes" bpmnElement="Process_BpmnLanes">
+      <bpmndi:BPMNShape id="Shape_Lane_Requester" bpmnElement="Lane_Requester" isHorizontal="true">
+        <dc:Bounds x="60" y="60" width="1080" height="180" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Lane_Operations" bpmnElement="Lane_Operations" isHorizontal="true">
+        <dc:Bounds x="60" y="240" width="1080" height="260" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Start_NeedIdentified" bpmnElement="Start_NeedIdentified">
+        <dc:Bounds x="140" y="120" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_SubmitOrder" bpmnElement="Task_SubmitOrder">
+        <dc:Bounds x="260" y="100" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Gateway_ParallelSplit" bpmnElement="Gateway_ParallelSplit">
+        <dc:Bounds x="320" y="340" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_ProvisionAccess" bpmnElement="Task_ProvisionAccess">
+        <dc:Bounds x="460" y="260" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_VerifyCompliance" bpmnElement="Task_VerifyCompliance">
+        <dc:Bounds x="460" y="380" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Gateway_ParallelJoin" bpmnElement="Gateway_ParallelJoin">
+        <dc:Bounds x="720" y="340" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_ConfirmHandover" bpmnElement="Task_ConfirmHandover">
+        <dc:Bounds x="780" y="100" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_End_Completed" bpmnElement="End_Completed">
+        <dc:Bounds x="1020" y="120" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_Flow_StartToSubmit" bpmnElement="Flow_StartToSubmit">
+        <di:waypoint x="200" y="150" />
+        <di:waypoint x="260" y="150" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_SubmitToSplit" bpmnElement="Flow_SubmitToSplit">
+        <di:waypoint x="350" y="200" />
+        <di:waypoint x="350" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_SplitToProvision" bpmnElement="Flow_SplitToProvision">
+        <di:waypoint x="380" y="370" />
+        <di:waypoint x="420" y="370" />
+        <di:waypoint x="420" y="310" />
+        <di:waypoint x="460" y="310" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_SplitToVerify" bpmnElement="Flow_SplitToVerify">
+        <di:waypoint x="350" y="400" />
+        <di:waypoint x="350" y="430" />
+        <di:waypoint x="460" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_ProvisionToJoin" bpmnElement="Flow_ProvisionToJoin">
+        <di:waypoint x="640" y="310" />
+        <di:waypoint x="680" y="310" />
+        <di:waypoint x="680" y="370" />
+        <di:waypoint x="720" y="370" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_VerifyToJoin" bpmnElement="Flow_VerifyToJoin">
+        <di:waypoint x="640" y="430" />
+        <di:waypoint x="750" y="430" />
+        <di:waypoint x="750" y="400" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_JoinToConfirm" bpmnElement="Flow_JoinToConfirm">
+        <di:waypoint x="750" y="340" />
+        <di:waypoint x="750" y="150" />
+        <di:waypoint x="780" y="150" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_ConfirmToEnd" bpmnElement="Flow_ConfirmToEnd">
+        <di:waypoint x="960" y="150" />
+        <di:waypoint x="1020" y="150" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

@@ -17,7 +17,7 @@ import {
   blockGeometrySelection,
   reconcileBlockGeometryGesture,
 } from "../source-application.js";
-import { projectBlockNativeRenderEdges } from "../native-render-projection.js";
+import { renderMermaidSvg } from "../../../renderer.js";
 import { blockArrowContour } from "../block-projection.js";
 import { blockCommandReflowScopes } from "../actions.js";
 import { blockGfxHooks } from "../runtime.js";
@@ -240,34 +240,18 @@ describe("prepared Block Source/GFX owner boundary", () => {
     expect(applyBlockGfxVisualToSource(source, next).source).toBe(source);
   });
   it("keeps native visible parallel occurrences and finite editable overflow projections", async () => {
-    const edges = [{ id: "1-A-B" }, { id: "2-A-B" }, { id: "3-A-B" }];
-    expect(projectBlockNativeRenderEdges(source, edges)).toEqual([
-      edges[0],
-      edges[2],
-    ]);
-    const mermaid = (await import("mermaid")).default;
-    mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
     const nativeSource = source + 'A o-- "retained" --x B\n';
-    const diagram = await mermaid.mermaidAPI.getDiagramFromText(nativeSource);
-    const db = diagram.db as {
-      getEdges(): { id: string; start: string; end: string }[];
-      getBlocksFlat(): { id: string }[];
-    };
-    expect(
-      db.getEdges().map((edge) => [edge.id, edge.start, edge.end]),
-    ).toEqual([
-      ["1-A-B", "A", "B"],
-      ["2-A-B", "A", "B"],
-      ["3-A-B", "A", "B"],
-      ["4-A-B", "A", "B"],
-    ]);
-    expect(db.getBlocksFlat().map((node) => node.id)).not.toContain("~~~");
-    expect(db.getBlocksFlat().map((node) => node.id)).not.toContain("o");
-    expect(
-      projectBlockNativeRenderEdges(nativeSource, db.getEdges()).map(
-        (edge) => edge.id,
-      ),
-    ).toEqual(["1-A-B", "3-A-B", "4-A-B"]);
+    const { svg } = await renderMermaidSvg(nativeSource);
+    const renderedEdges = [
+      ...svg.matchAll(/class="[^"]*flowchart-link"[^>]*data-id="([^"]+)"/g),
+    ].map((match) => match[1]);
+    const renderedNodes = [
+      ...svg.matchAll(/class="node[^"]*"[^>]*data-id="([^"]+)"/g),
+    ].map((match) => match[1]);
+    expect(renderedNodes).not.toContain("~~~");
+    expect(renderedNodes).not.toContain("o");
+    expect(renderedEdges).toEqual(["1-A-B", "3-A-B", "4-A-B"]);
+    expect(svg).toContain("retained");
     expect(blockArrowContour(["right", "down"], 180, 96, 12)).toHaveLength(3);
     for (const value of [
       "0",

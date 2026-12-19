@@ -97,7 +97,7 @@ function TypographyPage() {
 }
 
 function renderWithFacade(ui: ReactElement) {
-  return render(<MyoxusUIProvider>{ui}</MyoxusUIProvider>);
+  return render(<MyoxusUIProvider env="test">{ui}</MyoxusUIProvider>);
 }
 
 function webAsset(weight: number): ThemeFontAsset {
@@ -554,7 +554,7 @@ describe("HierarchyTab via TypographyPage", () => {
       profile: { theme: changedTheme },
     });
     rerender(
-      <MyoxusUIProvider>
+      <MyoxusUIProvider env="test">
         <TypographyPage />
       </MyoxusUIProvider>,
     );
@@ -617,7 +617,7 @@ describe("HierarchyTab via TypographyPage", () => {
       target: { value: "52" },
     });
     rerender(
-      <MyoxusUIProvider>
+      <MyoxusUIProvider env="test">
         <ScopedTypographyEditor
           workspaceId="workspace-beta"
           layout="embedded"

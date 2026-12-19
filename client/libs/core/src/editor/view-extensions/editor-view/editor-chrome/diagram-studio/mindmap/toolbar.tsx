@@ -35,10 +35,7 @@ import {
   PopoverContent,
   PopoverTarget,
 } from "@myoxus/ui-facade";
-import {
-  MERMAID_EXAMPLE_TEMPLATE_PACK,
-  type MermaidMindmapShape,
-} from "@virgultum/block-mermaid";
+import type { MermaidMindmapShape } from "@virgultum/block-mermaid";
 import type { EditorHost } from "@virgultum/editor/std";
 import {
   useCallback,
@@ -54,10 +51,6 @@ import {
   keepEditorFocus,
 } from "../shell";
 import { MindmapStudioController } from "./controller";
-
-const MINDMAP_TEMPLATES = MERMAID_EXAMPLE_TEMPLATE_PACK.filter(
-  (entry) => entry.diagramType === "mindmap",
-);
 
 const MINDMAP_SHAPES: ReadonlyArray<{
   readonly id: MermaidMindmapShape;
@@ -444,7 +437,7 @@ export function MindmapStudioToolbar({
       onRedo={() => controller.redo()}
       source={state.source}
       onApplySource={(nextSource) => controller.applySource(nextSource)}
-      templates={MINDMAP_TEMPLATES}
+      diagramType="mindmap"
       onLoadTemplate={(source) => controller.loadExampleTemplate(source)}
       onExportMmd={() => controller.exportMmd(docTitle || "mindmap")}
       onExportSvg={() => void controller.exportSvg(docTitle || "mindmap")}

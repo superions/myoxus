@@ -16,9 +16,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 702 |
+| [Objects](./objects.md) | 704 |
 | [Input objects](./inputs.md) | 366 |
-| [Enums](./enums.md) | 237 |
+| [Enums](./enums.md) | 239 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
 | [Scalars](./scalars.md) | 5 |
@@ -585,6 +585,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [DeleteOverviewDocumentResult](./objects.md#deleteoverviewdocumentresult) | Objects |
 | [DeleteSessionInput](./inputs.md#deletesessioninput) | Input objects |
 | [DetachDatabaseRowContentDocumentInput](./inputs.md#detachdatabaserowcontentdocumentinput) | Input objects |
+| [DiagramTemplateComplexityGql](./enums.md#diagramtemplatecomplexitygql) | Enums |
+| [DiagramTemplateFormatGql](./enums.md#diagramtemplateformatgql) | Enums |
 | [DisableWorkspaceAutomationInput](./inputs.md#disableworkspaceautomationinput) | Input objects |
 | [DocActionDeniedDataType](./objects.md#docactiondenieddatatype) | Objects |
 | [DocGrantedUserType](./objects.md#docgrantedusertype) | Objects |
@@ -1265,6 +1267,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [WorkspaceDashboardFavoritesSort](./enums.md#workspacedashboardfavoritessort) | Enums |
 | [WorkspaceDashboardLayoutInput](./inputs.md#workspacedashboardlayoutinput) | Input objects |
 | [WorkspaceDashboardLayoutType](./objects.md#workspacedashboardlayouttype) | Objects |
+| [WorkspaceDiagramTemplateBundleType](./objects.md#workspacediagramtemplatebundletype) | Objects |
+| [WorkspaceDiagramTemplateEntryType](./objects.md#workspacediagramtemplateentrytype) | Objects |
 | [WorkspaceDocMeta](./objects.md#workspacedocmeta) | Objects |
 | [WorkspaceDocType](./objects.md#workspacedoctype) | Objects |
 | [WorkspaceDocumentAliases](./objects.md#workspacedocumentaliases) | Objects |

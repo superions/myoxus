@@ -3,6 +3,7 @@ import { createElement, type ReactNode } from "react";
 import { NativeBlockProjection } from "@virgultum/canvas-runtime/surface";
 
 import { getMermaidVisualModelFromProjectionOwner } from "./commands.js";
+import type { MermaidDiagramType } from "./engine/diagram-types.js";
 import type { MermaidEditorCapabilities } from "./families/runtime/editor-capabilities.js";
 import type { MermaidEditorShellProjection } from "./families/runtime/editor-capabilities.js";
 import { resolveMermaidHostResolution } from "./families/runtime/host-controller.js";
@@ -143,7 +144,7 @@ export class MermaidBlockComponent extends MermaidHostFamilyRender {
 
   private _lastValidProjection: {
     readonly capabilities: MermaidEditorCapabilities;
-    readonly diagramType: string;
+    readonly diagramType: MermaidDiagramType;
   } | null = null;
   private _lastResolvedStructuredModel: unknown = null;
   private _lastValidStructuredModel: unknown = null;
@@ -611,6 +612,12 @@ export class MermaidBlockComponent extends MermaidHostFamilyRender {
               : mode === "source" && usesGfxOnlyDiagram && !sourceFirst
                 ? undefined
                 : this._getPreviewNotice());
+    const diagramType: MermaidDiagramType =
+      currentFamilyResolution.diagramType !== "unknown"
+        ? currentFamilyResolution.diagramType
+        : (this._lastValidProjection?.diagramType ??
+          frameVisualModel?.diagramType ??
+          "unknown");
     return reactHost.renderBlockShell({
       actions: projection.actions,
       body: projection.body,
@@ -623,6 +630,7 @@ export class MermaidBlockComponent extends MermaidHostFamilyRender {
         mode !== "view" &&
         !readonly &&
         (this._visualUndoStack.length > 0 || this.store.canUndo),
+      diagramType,
       emptyVisual:
         mode === "visual" &&
         !hostResolution.capabilities &&

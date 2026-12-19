@@ -1,0 +1,18 @@
+classDiagram
+  direction LR
+  class DocumentService {
+    +getDocument(id) Document
+    +save(doc) void
+  }
+  class DocumentRepository {
+    <<interface>>
+    +findById(id) Document
+    +persist(doc) void
+  }
+  class Document {
+    +string id
+    +string title
+    +datetime updatedAt
+  }
+  DocumentService --> DocumentRepository : uses
+  DocumentRepository ..> Document : manages

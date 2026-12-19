@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" fill="none">
+  <rect x="10" y="54" width="38" height="22" rx="11" fill="#3b82f6" fill-opacity="0.2" stroke="#3b82f6" stroke-width="1.4"/>
+  <polygon points="72,51 88,65 72,79 56,65" fill="#f59e0b" fill-opacity="0.22" stroke="#f59e0b" stroke-width="1.4"/>
+  <rect x="98" y="16" width="84" height="102" rx="6" fill="#14b8a6" fill-opacity="0.08" stroke="#14b8a6" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <rect x="108" y="26" width="64" height="18" rx="4" fill="#6366f1" fill-opacity="0.18" stroke="#6366f1" stroke-width="1.4"/>
+  <rect x="108" y="56" width="64" height="18" rx="4" fill="#14b8a6" fill-opacity="0.18" stroke="#14b8a6" stroke-width="1.4"/>
+  <path d="M120 88C120 84 160 84 160 88V102C160 106 120 106 120 102Z" fill="#06b6d4" fill-opacity="0.22" stroke="#06b6d4" stroke-width="1.4"/>
+  <ellipse cx="140" cy="88" rx="20" ry="3.5" fill="#06b6d4" fill-opacity="0.24" stroke="#06b6d4" stroke-width="1.2"/>
+  <rect x="192" y="34" width="38" height="20" rx="10" fill="#10b981" fill-opacity="0.22" stroke="#10b981" stroke-width="1.4"/>
+  <rect x="192" y="84" width="38" height="20" rx="10" fill="#f43f5e" fill-opacity="0.18" stroke="#f43f5e" stroke-width="1.4"/>
+  <path d="M48 65H56M88 65H108M140 44V56M172 65H186V44H192M72 79V94H192" stroke="#64748b" stroke-width="1.3"/>
+</svg>

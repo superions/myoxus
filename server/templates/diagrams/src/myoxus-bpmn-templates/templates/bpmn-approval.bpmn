@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions id="Definitions_BpmnApproval" targetNamespace="urn:myoxus:bpmn" xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+  <process id="Process_BpmnApproval" name="Approval workflow" isExecutable="false">
+    <startEvent id="Start_RequestReceived" name="Request received" />
+    <userTask id="Task_PrepareProposal" name="Prepare proposal" />
+    <userTask id="Task_ReviewProposal" name="Review proposal" />
+    <exclusiveGateway id="Gateway_Approved" name="Approved?" />
+    <serviceTask id="Task_PublishNotify" name="Publish &amp; notify" />
+    <userTask id="Task_RequestRevisions" name="Request revisions" />
+    <endEvent id="End_Published" name="Published" />
+    <endEvent id="End_Returned" name="Returned" />
+    <sequenceFlow id="Flow_StartToPrepare" sourceRef="Start_RequestReceived" targetRef="Task_PrepareProposal" />
+    <sequenceFlow id="Flow_PrepareToReview" sourceRef="Task_PrepareProposal" targetRef="Task_ReviewProposal" />
+    <sequenceFlow id="Flow_ReviewToGateway" sourceRef="Task_ReviewProposal" targetRef="Gateway_Approved" />
+    <sequenceFlow id="Flow_ApprovedYes" name="Yes" sourceRef="Gateway_Approved" targetRef="Task_PublishNotify" />
+    <sequenceFlow id="Flow_ApprovedNo" name="No" sourceRef="Gateway_Approved" targetRef="Task_RequestRevisions" />
+    <sequenceFlow id="Flow_PublishToEnd" sourceRef="Task_PublishNotify" targetRef="End_Published" />
+    <sequenceFlow id="Flow_ReviseToEnd" sourceRef="Task_RequestRevisions" targetRef="End_Returned" />
+  </process>
+  <bpmndi:BPMNDiagram id="Diagram_BpmnApproval">
+    <bpmndi:BPMNPlane id="Plane_BpmnApproval" bpmnElement="Process_BpmnApproval">
+      <bpmndi:BPMNShape id="Shape_Start_RequestReceived" bpmnElement="Start_RequestReceived">
+        <dc:Bounds x="80" y="180" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PrepareProposal" bpmnElement="Task_PrepareProposal">
+        <dc:Bounds x="200" y="160" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_ReviewProposal" bpmnElement="Task_ReviewProposal">
+        <dc:Bounds x="440" y="160" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Gateway_Approved" bpmnElement="Gateway_Approved" isMarkerVisible="true">
+        <dc:Bounds x="680" y="180" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PublishNotify" bpmnElement="Task_PublishNotify">
+        <dc:Bounds x="840" y="80" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_RequestRevisions" bpmnElement="Task_RequestRevisions">
+        <dc:Bounds x="840" y="240" width="180" height="100" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_End_Published" bpmnElement="End_Published">
+        <dc:Bounds x="1080" y="100" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_End_Returned" bpmnElement="End_Returned">
+        <dc:Bounds x="1080" y="260" width="60" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_Flow_StartToPrepare" bpmnElement="Flow_StartToPrepare">
+        <di:waypoint x="140" y="210" />
+        <di:waypoint x="200" y="210" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PrepareToReview" bpmnElement="Flow_PrepareToReview">
+        <di:waypoint x="380" y="210" />
+        <di:waypoint x="440" y="210" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_ReviewToGateway" bpmnElement="Flow_ReviewToGateway">
+        <di:waypoint x="620" y="210" />
+        <di:waypoint x="680" y="210" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_ApprovedYes" bpmnElement="Flow_ApprovedYes">
+        <di:waypoint x="710" y="180" />
+        <di:waypoint x="710" y="130" />
+        <di:waypoint x="840" y="130" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_ApprovedNo" bpmnElement="Flow_ApprovedNo">
+        <di:waypoint x="740" y="210" />
+        <di:waypoint x="780" y="210" />
+        <di:waypoint x="780" y="290" />
+        <di:waypoint x="840" y="290" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PublishToEnd" bpmnElement="Flow_PublishToEnd">
+        <di:waypoint x="1020" y="130" />
+        <di:waypoint x="1080" y="130" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_ReviseToEnd" bpmnElement="Flow_ReviseToEnd">
+        <di:waypoint x="1020" y="290" />
+        <di:waypoint x="1080" y="290" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

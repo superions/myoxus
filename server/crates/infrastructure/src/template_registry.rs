@@ -1365,10 +1365,14 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
         qb.push(" AND LOWER(COALESCE(");
         qb.push(KIND_SUBQUERY);
         qb.push(", 'page')) = 'presentation'");
+      } else if lower == "diagram" || lower == "diagrams" {
+        qb.push(" AND LOWER(COALESCE(");
+        qb.push(KIND_SUBQUERY);
+        qb.push(", 'page')) = 'diagram'");
       } else if lower == "document" || lower == "documents" {
         qb.push(" AND LOWER(COALESCE(");
         qb.push(KIND_SUBQUERY);
-        qb.push(", 'page')) <> 'presentation'");
+        qb.push(", 'page')) NOT IN ('presentation', 'diagram')");
       } else if lower != "all" {
         qb.push(" AND LOWER(COALESCE(");
         qb.push(KIND_SUBQUERY);
@@ -1410,10 +1414,14 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
         qb.push(" AND LOWER(COALESCE(");
         qb.push(KIND_SUBQUERY);
         qb.push(", 'page')) = 'presentation'");
+      } else if lower == "diagram" || lower == "diagrams" {
+        qb.push(" AND LOWER(COALESCE(");
+        qb.push(KIND_SUBQUERY);
+        qb.push(", 'page')) = 'diagram'");
       } else if lower == "document" || lower == "documents" {
         qb.push(" AND LOWER(COALESCE(");
         qb.push(KIND_SUBQUERY);
-        qb.push(", 'page')) <> 'presentation'");
+        qb.push(", 'page')) NOT IN ('presentation', 'diagram')");
       } else if lower != "all" {
         qb.push(" AND LOWER(COALESCE(");
         qb.push(KIND_SUBQUERY);

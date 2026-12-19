@@ -220,7 +220,8 @@ use handlers::rpc::{
 };
 use handlers::search::search_docs_handler;
 use handlers::template_export::{
-  MAX_WORKSPACE_SOURCE_EXPORT_REQUEST_BYTES, template_export_handler, template_revision_layout_preview_handler,
+  MAX_WORKSPACE_SOURCE_EXPORT_REQUEST_BYTES, template_export_handler, template_revision_diagram_preview_handler,
+  template_revision_diagram_source_handler, template_revision_layout_preview_handler,
   template_revision_layouts_handler, template_revision_preview_handler, workspace_template_source_export_handler,
 };
 use handlers::workspace_doc::{
@@ -810,6 +811,14 @@ fn build_router_with_options(
     .route(
       "/api/templates/revisions/{revision_id}/layouts",
       get(template_revision_layouts_handler),
+    )
+    .route(
+      "/api/templates/revisions/{revision_id}/diagrams/{template_id}",
+      get(template_revision_diagram_source_handler),
+    )
+    .route(
+      "/api/templates/revisions/{revision_id}/diagrams/{template_id}/preview",
+      get(template_revision_diagram_preview_handler),
     )
     .route(
       "/api/admin/templates/workspace-source/export",

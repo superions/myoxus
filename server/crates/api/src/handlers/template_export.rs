@@ -430,20 +430,26 @@ pub async fn template_export_handler(
           tags: Vec::new(),
           locale: None,
           kind: None,
+          schema_version: None,
           min_server_version: None,
           checksum: None,
+          preview_path: None,
           localized_contents: std::collections::BTreeMap::new(),
           title_policy: None,
           purpose: None,
           localized_titles: std::collections::BTreeMap::new(),
           localized_descriptions: std::collections::BTreeMap::new(),
+          locales: std::collections::BTreeMap::new(),
           presentation: None,
+          diagram: None,
         },
         content_bytes: bundle_data.to_vec(),
         localized_contents: std::collections::BTreeMap::new(),
         preview_bytes: None,
         layout_previews: std::collections::BTreeMap::new(),
         master_potx_bytes: None,
+        diagram_sources: std::collections::BTreeMap::new(),
+        diagram_previews: std::collections::BTreeMap::new(),
         format: bundle::BundleFormat::RawWorkspaceZip,
         ignored_entries: Vec::new(),
         bundle_checksum: String::new(),
@@ -545,6 +551,7 @@ fn request_id_from_headers(headers: &HeaderMap) -> Option<String> {
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TemplatePreviewQuery {
+  #[serde(alias = "workspace_id")]
   pub workspace_id: Option<String>,
   #[allow(dead_code)]
   pub theme: Option<String>,
@@ -725,6 +732,18 @@ fn build_conditional_response(
     content_type.parse().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
   );
   super::blob::secure_download_headers(resp_headers, content_type, filename_hint)?;
+  if content_type
+    .split(';')
+    .next()
+    .unwrap_or(content_type)
+    .trim()
+    .eq_ignore_ascii_case("image/svg+xml")
+  {
+    resp_headers.insert(
+      header::CONTENT_SECURITY_POLICY,
+      header::HeaderValue::from_static("default-src 'none'; sandbox"),
+    );
+  }
   Ok(response)
 }
 
@@ -768,6 +787,28 @@ fn revision_is_presentation(revision: &TemplateRevision) -> bool {
     .and_then(|m| m.get("kind"))
     .and_then(serde_json::Value::as_str)
     .is_some_and(|kind| kind.eq_ignore_ascii_case("presentation"))
+}
+
+fn revision_is_diagram(revision: &TemplateRevision) -> bool {
+  revision
+    .manifest
+    .as_ref()
+    .and_then(|m| m.get("kind"))
+    .and_then(serde_json::Value::as_str)
+    .is_some_and(|kind| kind.eq_ignore_ascii_case("diagram"))
+}
+
+fn revision_diagram_entry(
+  revision: &TemplateRevision,
+  template_id: &str,
+) -> Option<(bundle::DiagramTemplateFormat, bundle::DiagramTemplateEntry)> {
+  let manifest: bundle::Manifest = serde_json::from_value(revision.manifest.clone()?).ok()?;
+  if manifest.kind.as_deref() != Some("diagram") {
+    return None;
+  }
+  let diagram = manifest.diagram?;
+  let entry = diagram.templates.into_iter().find(|entry| entry.id == template_id)?;
+  Some((diagram.format, entry))
 }
 
 fn revision_declares_layout(revision: &TemplateRevision, layout_id: &str) -> bool {
@@ -1099,6 +1140,127 @@ async fn serve_revision_layouts(
     body_bytes,
     "application/json",
     "layouts.json",
+    early_etag.as_deref(),
+  )
+}
+
+/// `GET /api/templates/revisions/{revision_id}/diagrams/{template_id}` — authenticated, ETag-cached
+/// Mermaid (`.mmd`) or BPMN 2.0 (`.bpmn`) source download from a stored canonical diagram bundle.
+#[instrument(skip_all)]
+pub async fn template_revision_diagram_source_handler(
+  State(state): State<ApiState>,
+  Path((revision_id, template_id)): Path<(String, String)>,
+  Query(query): Query<TemplatePreviewQuery>,
+  headers: HeaderMap,
+) -> Response {
+  match serve_revision_diagram_asset(
+    &state,
+    &revision_id,
+    &template_id,
+    false,
+    query.workspace_id.as_deref(),
+    &headers,
+  )
+  .await
+  {
+    Ok(response) => response,
+    Err(status) => private_no_store_error(status),
+  }
+}
+
+/// `GET /api/templates/revisions/{revision_id}/diagrams/{template_id}/preview` — authenticated,
+/// sandboxed SVG thumbnail preview for an individual diagram template entry (`404` when absent).
+#[instrument(skip_all)]
+pub async fn template_revision_diagram_preview_handler(
+  State(state): State<ApiState>,
+  Path((revision_id, template_id)): Path<(String, String)>,
+  Query(query): Query<TemplatePreviewQuery>,
+  headers: HeaderMap,
+) -> Response {
+  match serve_revision_diagram_asset(
+    &state,
+    &revision_id,
+    &template_id,
+    true,
+    query.workspace_id.as_deref(),
+    &headers,
+  )
+  .await
+  {
+    Ok(response) => response,
+    Err(status) => private_no_store_error(status),
+  }
+}
+
+async fn serve_revision_diagram_asset(
+  state: &ApiState,
+  revision_id: &str,
+  template_id: &str,
+  preview: bool,
+  workspace_id: Option<&str>,
+  headers: &HeaderMap,
+) -> Result<Response, StatusCode> {
+  let (revision, _slug) = authorize_template_revision_read(state, headers, revision_id, workspace_id).await?;
+  if !bundle::is_safe_diagram_preview_svg_path(&format!("previews/{template_id}.svg")) {
+    return Err(StatusCode::BAD_REQUEST);
+  }
+  if !revision_is_diagram(&revision) || revision.bundle_blob_id.is_none() {
+    return Err(StatusCode::NOT_FOUND);
+  }
+  let Some((format, entry)) = revision_diagram_entry(&revision, template_id) else {
+    return Err(StatusCode::NOT_FOUND);
+  };
+  if preview && entry.preview_path.is_none() {
+    return Err(StatusCode::NOT_FOUND);
+  }
+
+  let (content_type, filename, variant) = if preview {
+    (
+      "image/svg+xml",
+      format!("{template_id}.svg"),
+      format!("diagram:{template_id}:preview"),
+    )
+  } else {
+    (
+      format.source_content_type(),
+      format!("{template_id}{}", format.file_extension()),
+      format!("diagram:{template_id}:source"),
+    )
+  };
+  let early_etag = revision_variant_etag(&revision, &variant);
+  if let Some(ref etag) = early_etag
+    && if_none_match_matches(headers, etag)
+  {
+    return build_conditional_response(etag, true, Vec::new(), content_type, &filename);
+  }
+
+  let bundle_key = revision.bundle_blob_id.as_deref().ok_or(StatusCode::NOT_FOUND)?;
+  let permits = TEMPLATE_ASSET_PERMITS.get_or_init(|| Arc::new(Semaphore::new(8)));
+  let _permit = permits
+    .clone()
+    .acquire_owned()
+    .await
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+  let blob = state
+    .storage()
+    .read_blob(bundle_key)
+    .await
+    .map_err(|_| StatusCode::NOT_FOUND)?;
+  let limits = revision_zip_limits(state);
+  let data = blob.data;
+  let tid = template_id.to_string();
+  let asset =
+    tokio::task::spawn_blocking(move || bundle::extract_diagram_entry_from_bundle(&data, &tid, preview, limits))
+      .await
+      .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+      .map_err(|_| StatusCode::NOT_FOUND)?
+      .ok_or(StatusCode::NOT_FOUND)?;
+
+  conditional_binary_response(
+    headers,
+    asset.bytes,
+    content_type,
+    &asset.filename,
     early_etag.as_deref(),
   )
 }
