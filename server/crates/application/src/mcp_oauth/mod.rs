@@ -38,7 +38,8 @@ use url::{Host, Url};
 use uuid::Uuid;
 
 use crate::api_key::{
-  OAUTH_PROTOCOL_SCOPE_OFFLINE_ACCESS, generate_key_material, hash_secret_token, validate_oauth_requested_scopes,
+  OAUTH_ADMITTED_OPERATION_SCOPES, OAUTH_PROTOCOL_SCOPE_OFFLINE_ACCESS, check_scopes_admin_requirement,
+  generate_key_material, hash_secret_token, scopes_require_global_admin, validate_oauth_requested_scopes,
 };
 
 /// Distinct bearer prefix for OAuth-issued MCP access tokens so MCP middleware
@@ -67,6 +68,96 @@ pub const MCP_OAUTH_SCOPE_OFFLINE_ACCESS: &str = "offline_access";
 /// Default readonly scope set applied when an automatic CIMD client omits `scope`.
 pub const MCP_OAUTH_DEFAULT_READONLY_SCOPES: &[&str] = &[MCP_OAUTH_SCOPE_READ_WORKSPACES, MCP_OAUTH_SCOPE_READ_DOCS];
 
+/// Identifier for a grouped optional capability section rendered on the MCP
+/// OAuth consent form when the client omits `scope`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpOAuthOptionalScopeGroupId {
+  DocumentsWrite,
+  WorkspacesGitSync,
+  Databases,
+  Calendar,
+  Automations,
+  KnowledgeGraphTemplates,
+  UsersOrganizationAdmin,
+}
+
+impl McpOAuthOptionalScopeGroupId {
+  pub fn as_str(self) -> &'static str {
+    match self {
+      Self::DocumentsWrite => "documents_write",
+      Self::WorkspacesGitSync => "workspaces_git_sync",
+      Self::Databases => "databases",
+      Self::Calendar => "calendar",
+      Self::Automations => "automations",
+      Self::KnowledgeGraphTemplates => "knowledge_graph_templates",
+      Self::UsersOrganizationAdmin => "users_organization_admin",
+    }
+  }
+}
+
+/// Static descriptor for one optional MCP OAuth consent group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct McpOAuthOptionalScopeGroupSpec {
+  pub id: McpOAuthOptionalScopeGroupId,
+  pub admin_only: bool,
+  pub scopes: &'static [&'static str],
+}
+
+/// Canonical optional MCP OAuth consent groups offered (all unchecked by
+/// default) when a client omits `scope`.
+///
+/// Together with [`MCP_OAUTH_DEFAULT_READONLY_SCOPES`], these groups partition
+/// [`OAUTH_ADMITTED_OPERATION_SCOPES`] (all 16 canonical personal MCP scopes).
+pub const MCP_OAUTH_OPTIONAL_SCOPE_GROUPS: &[McpOAuthOptionalScopeGroupSpec] = &[
+  McpOAuthOptionalScopeGroupSpec {
+    id: McpOAuthOptionalScopeGroupId::DocumentsWrite,
+    admin_only: false,
+    scopes: &["write:docs"],
+  },
+  McpOAuthOptionalScopeGroupSpec {
+    id: McpOAuthOptionalScopeGroupId::WorkspacesGitSync,
+    admin_only: false,
+    scopes: &["write:workspaces"],
+  },
+  McpOAuthOptionalScopeGroupSpec {
+    id: McpOAuthOptionalScopeGroupId::Databases,
+    admin_only: false,
+    scopes: &["read:databases", "write:databases"],
+  },
+  McpOAuthOptionalScopeGroupSpec {
+    id: McpOAuthOptionalScopeGroupId::Calendar,
+    admin_only: false,
+    scopes: &["read:calendar", "write:calendar"],
+  },
+  McpOAuthOptionalScopeGroupSpec {
+    id: McpOAuthOptionalScopeGroupId::Automations,
+    admin_only: false,
+    scopes: &["read:automations", "write:automations"],
+  },
+  McpOAuthOptionalScopeGroupSpec {
+    id: McpOAuthOptionalScopeGroupId::KnowledgeGraphTemplates,
+    admin_only: false,
+    scopes: &["read:document_graph", "read:templates"],
+  },
+  McpOAuthOptionalScopeGroupSpec {
+    id: McpOAuthOptionalScopeGroupId::UsersOrganizationAdmin,
+    admin_only: true,
+    scopes: &["read:users", "write:users", "read:organization", "write:organization"],
+  },
+];
+
+/// Returns the optional consent groups eligible for presentation on the consent
+/// form for the current user. `admin_only` groups are included ONLY when
+/// `is_active_global_admin` is `true` (`is_admin && !disabled`).
+pub fn eligible_optional_scope_groups(is_active_global_admin: bool) -> Vec<McpOAuthOptionalScopeGroupSpec> {
+  MCP_OAUTH_OPTIONAL_SCOPE_GROUPS
+    .iter()
+    .copied()
+    .filter(|group| !group.admin_only || is_active_global_admin)
+    .collect()
+}
+
 /// Private extension identifier used on [`Grant`] to bind the canonical RFC 8707
 /// MCP resource indicator across authorization and token exchange.
 pub const MCP_RESOURCE_EXTENSION_ID: &str = "myoxus_mcp_resource";
@@ -86,6 +177,8 @@ pub enum McpOAuthError {
   InvalidRedirectUri(String),
   #[error("invalid OAuth scope: {0}")]
   InvalidScope(String),
+  #[error("OAuth access denied: {0}")]
+  AccessDenied(String),
   #[error("invalid OAuth resource indicator: {0}")]
   InvalidResource(String),
   #[error("OAuth client authentication rejected")]
@@ -274,8 +367,8 @@ fn same_loopback_host(a: &Url, b: &Url) -> bool {
 /// - When `scope` is `None` (or empty), returns the readonly default
 ///   (`read:workspaces read:docs`).
 /// - When `scope` is `Some`, every token must be in the admitted OAuth set
-///   (`read:workspaces`, `read:docs`, `write:docs`, `offline_access`) and
-///   include at least one MCP operation scope.
+///   ([`OAUTH_ADMITTED_OPERATION_SCOPES`] plus protocol-only `offline_access`)
+///   and include at least one MCP operation scope.
 pub fn negotiate_oauth_scope(requested: Option<Scope>) -> Result<Scope, McpOAuthError> {
   match requested {
     None => Scope::from_str(&MCP_OAUTH_DEFAULT_READONLY_SCOPES.join(" "))
@@ -302,18 +395,25 @@ pub struct OAuthScopeRequest {
   /// Validated requested scopes (defaults to `read:workspaces read:docs` when omitted).
   pub requested_scopes: Vec<String>,
   /// `true` ONLY when `scope` was omitted, allowing the server consent form to
-  /// offer the optional unchecked `write:docs` checkbox.
+  /// offer the optional unchecked capability checkboxes (including `write:docs`).
   pub can_offer_optional_write: bool,
+  /// `true` when explicit `requested_scopes` contain any global-admin-only scope
+  /// (`read:users`, `write:users`, `read:organization`, `write:organization`).
+  pub requires_global_admin: bool,
   /// `true` when the verified CIMD allows `refresh_token` and either
   /// `offline_access` was explicitly requested or `scope` was omitted.
   pub can_issue_refresh_token: bool,
 }
 
 /// User choices submitted on the server-rendered OAuth consent form.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OAuthConsentDecision {
-  /// Optional `write:docs` opt-in; honored ONLY when the client omitted `scope`.
+  /// Legacy single-checkbox `write:docs` opt-in; honored ONLY when the client
+  /// omitted `scope`.
   pub allow_write_docs: bool,
+  /// Optional MCP operation scope tokens selected from the grouped consent
+  /// checkboxes (`allow_scopes`); honored ONLY when the client omitted `scope`.
+  pub optional_scopes: Vec<String>,
   /// Consent to continued access up to the stated 30-day grant expiry when the
   /// client omitted `scope` and supports `refresh_token`.
   pub allow_continued_access: bool,
@@ -349,6 +449,7 @@ pub fn plan_oauth_authorization_scopes(
         .map(|s| (*s).to_string())
         .collect(),
       can_offer_optional_write: true,
+      requires_global_admin: false,
       can_issue_refresh_token: client.supports_refresh_token(),
     });
   }
@@ -358,24 +459,34 @@ pub fn plan_oauth_authorization_scopes(
   let offline_requested = validated
     .iter()
     .any(|token| token == OAUTH_PROTOCOL_SCOPE_OFFLINE_ACCESS);
+  let requires_global_admin = scopes_require_global_admin(&validated);
 
   Ok(OAuthScopeRequest {
     scope_omitted: false,
     requested_scopes: validated,
     can_offer_optional_write: false,
+    requires_global_admin,
     can_issue_refresh_token: client.supports_refresh_token() && offline_requested,
   })
 }
 
 /// Resolves the final consented OAuth scopes, MCP operation scopes, and
-/// refresh-token eligibility from the persisted authorization request and the
-/// user's consent form submission.
+/// refresh-token eligibility from the persisted authorization request,
+/// authoritative live global-admin status, and the user's consent submission.
 ///
 /// Invariants:
-/// - Explicit `scope` requests NEVER widen (even if `allow_write_docs` is set).
+/// - Explicit `scope` requests NEVER widen (even if `allow_write_docs` or
+///   `optional_scopes` are forged in the form POST).
 /// - Omitted `scope` requests default to readonly (`read:workspaces read:docs`)
-///   and optionally include `write:docs` only when `decision.allow_write_docs`
-///   is explicitly checked.
+///   and optionally include only validated canonical MCP operation scopes
+///   explicitly selected by the consenting user (`optional_scopes` and/or
+///   legacy `allow_write_docs`).
+/// - Unknown scopes, legacy `admin`, or `offline_access` injected into
+///   `optional_scopes` fail closed with [`McpOAuthError::InvalidScope`].
+/// - `read:users`, `write:users`, `read:organization`, and `write:organization`
+///   fail closed with [`McpOAuthError::AccessDenied`] whenever
+///   `is_active_global_admin` is `false` (both for explicit `scope` and for
+///   tampered `scope`-omitted form submissions).
 /// - `offline_access` never enters `mcp_operation_scopes` (`api_keys.scopes`).
 /// - Refresh tokens are issued only when the client's verified CIMD `grant_types`
 ///   includes `"refresh_token"` AND either `offline_access` was explicitly
@@ -384,12 +495,15 @@ pub fn resolve_oauth_consent_grant(
   scope_omitted: bool,
   requested_scopes: &[String],
   client_supports_refresh: bool,
+  is_active_global_admin: bool,
   decision: OAuthConsentDecision,
 ) -> Result<AdmittedOAuthConsent, McpOAuthError> {
   let validated =
     validate_oauth_requested_scopes(requested_scopes).map_err(|err| McpOAuthError::InvalidScope(err.to_string()))?;
 
   if !scope_omitted {
+    check_scopes_admin_requirement(&validated, is_active_global_admin)
+      .map_err(|err| McpOAuthError::AccessDenied(err.to_string()))?;
     let mcp_operation_scopes = filter_mcp_operation_scopes(&validated);
     if mcp_operation_scopes.is_empty() {
       return Err(McpOAuthError::InvalidScope(
@@ -406,13 +520,31 @@ pub fn resolve_oauth_consent_grant(
     });
   }
 
-  let mut granted_scopes: Vec<String> = MCP_OAUTH_DEFAULT_READONLY_SCOPES
+  let mut combined: Vec<String> = MCP_OAUTH_DEFAULT_READONLY_SCOPES
     .iter()
     .map(|s| (*s).to_string())
     .collect();
   if decision.allow_write_docs {
-    granted_scopes.push(MCP_OAUTH_SCOPE_WRITE_DOCS.to_string());
+    combined.push(MCP_OAUTH_SCOPE_WRITE_DOCS.to_string());
   }
+  for raw_scope in decision.optional_scopes {
+    let trimmed = raw_scope.trim();
+    if trimmed.is_empty() {
+      continue;
+    }
+    // Reject protocol-only `offline_access`, legacy `admin`, and unknown scopes
+    // from optional capability checkboxes fail-closed.
+    if !OAUTH_ADMITTED_OPERATION_SCOPES.contains(&trimmed) {
+      return Err(McpOAuthError::InvalidScope(format!("Invalid scope: {trimmed}")));
+    }
+    combined.push(trimmed.to_string());
+  }
+
+  let granted_scopes =
+    validate_oauth_requested_scopes(&combined).map_err(|err| McpOAuthError::InvalidScope(err.to_string()))?;
+  check_scopes_admin_requirement(&granted_scopes, is_active_global_admin)
+    .map_err(|err| McpOAuthError::AccessDenied(err.to_string()))?;
+
   let mcp_operation_scopes = filter_mcp_operation_scopes(&granted_scopes);
   Ok(AdmittedOAuthConsent {
     granted_scopes,
@@ -423,21 +555,21 @@ pub fn resolve_oauth_consent_grant(
 
 /// Extracts deterministically ordered scope tokens from an `oxide-auth` [`Scope`].
 pub fn canonical_scope_tokens(scope: &Scope) -> Vec<String> {
-  const ORDER: &[&str] = &[
-    MCP_OAUTH_SCOPE_READ_WORKSPACES,
-    MCP_OAUTH_SCOPE_READ_DOCS,
-    MCP_OAUTH_SCOPE_WRITE_DOCS,
-    MCP_OAUTH_SCOPE_OFFLINE_ACCESS,
-  ];
   let present: Vec<&str> = scope.iter().collect();
   let mut out = Vec::with_capacity(present.len());
-  for &canonical in ORDER {
+  for &canonical in OAUTH_ADMITTED_OPERATION_SCOPES {
     if present.contains(&canonical) {
       out.push(canonical.to_string());
     }
   }
+  if present.contains(&MCP_OAUTH_SCOPE_OFFLINE_ACCESS) {
+    out.push(MCP_OAUTH_SCOPE_OFFLINE_ACCESS.to_string());
+  }
   for token in present {
-    if !ORDER.contains(&token) && !out.iter().any(|existing| existing == token) {
+    if !OAUTH_ADMITTED_OPERATION_SCOPES.contains(&token)
+      && token != MCP_OAUTH_SCOPE_OFFLINE_ACCESS
+      && !out.iter().any(|existing| existing == token)
+    {
       out.push(token.to_string());
     }
   }
@@ -1299,26 +1431,60 @@ mod tests {
   }
 
   #[test]
-  fn scope_negotiation_defaults_readonly_and_rejects_elevated_scopes() {
+  fn scope_negotiation_defaults_readonly_and_admits_all_canonical_scopes() {
     let default_scope = negotiate_oauth_scope(None).unwrap();
     let mut default_tokens: Vec<&str> = default_scope.iter().collect();
     default_tokens.sort_unstable();
     assert_eq!(default_tokens, vec!["read:docs", "read:workspaces"]);
 
     let explicit = negotiate_oauth_scope(Some(
-      Scope::from_str("read:workspaces read:docs write:docs offline_access").unwrap(),
+      Scope::from_str(
+        "read:workspaces write:workspaces read:docs write:docs read:databases write:databases read:calendar write:calendar read:automations write:automations read:document_graph read:templates read:users write:users read:organization write:organization offline_access",
+      )
+      .unwrap(),
     ))
     .unwrap();
-    let mut explicit_tokens: Vec<&str> = explicit.iter().collect();
-    explicit_tokens.sort_unstable();
-    assert_eq!(
-      explicit_tokens,
-      vec!["offline_access", "read:docs", "read:workspaces", "write:docs"]
-    );
+    let canonical = canonical_scope_tokens(&explicit);
+    let mut expected: Vec<String> = OAUTH_ADMITTED_OPERATION_SCOPES
+      .iter()
+      .map(|s| (*s).to_string())
+      .collect();
+    expected.push(MCP_OAUTH_SCOPE_OFFLINE_ACCESS.to_string());
+    assert_eq!(canonical, expected);
 
-    assert!(negotiate_oauth_scope(Some(Scope::from_str("read:users").unwrap())).is_err());
-    assert!(negotiate_oauth_scope(Some(Scope::from_str("write:organization").unwrap())).is_err());
+    // Unknown, legacy `admin`, and `offline_access`-only fail closed.
+    assert!(negotiate_oauth_scope(Some(Scope::from_str("admin").unwrap())).is_err());
+    assert!(negotiate_oauth_scope(Some(Scope::from_str("unknown:scope").unwrap())).is_err());
     assert!(negotiate_oauth_scope(Some(Scope::from_str("offline_access").unwrap())).is_err());
+  }
+
+  #[test]
+  fn optional_scope_groups_partition_all_16_canonical_scopes_and_gate_admin_group() {
+    use crate::api_key::GLOBAL_ADMIN_ONLY_MCP_SCOPES;
+    use std::collections::BTreeSet;
+
+    let mut covered = BTreeSet::new();
+    for &base in MCP_OAUTH_DEFAULT_READONLY_SCOPES {
+      assert!(covered.insert(base), "duplicate baseline scope {base}");
+    }
+    let mut admin_group_scopes = BTreeSet::new();
+    for group in MCP_OAUTH_OPTIONAL_SCOPE_GROUPS {
+      for &scope in group.scopes {
+        assert!(covered.insert(scope), "duplicate scope {scope} in optional groups");
+        if group.admin_only {
+          admin_group_scopes.insert(scope);
+        }
+      }
+    }
+    let expected: BTreeSet<&str> = OAUTH_ADMITTED_OPERATION_SCOPES.iter().copied().collect();
+    assert_eq!(covered, expected);
+
+    let expected_admin: BTreeSet<&str> = GLOBAL_ADMIN_ONLY_MCP_SCOPES.iter().copied().collect();
+    assert_eq!(admin_group_scopes, expected_admin);
+
+    assert!(eligible_optional_scope_groups(false).iter().all(|g| !g.admin_only));
+    assert_eq!(eligible_optional_scope_groups(false).len(), 6);
+    assert_eq!(eligible_optional_scope_groups(true).len(), 7);
   }
 
   #[test]
@@ -1365,10 +1531,11 @@ mod tests {
       ..refresh_client.clone()
     };
 
-    // Omitted scope -> readonly default, optional write:docs, refresh when CIMD allows & user consents.
+    // Omitted scope -> readonly default, optional groups offered, refresh when CIMD allows & user consents.
     let omitted_plan = plan_oauth_authorization_scopes(None, &refresh_client).unwrap();
     assert!(omitted_plan.scope_omitted);
     assert!(omitted_plan.can_offer_optional_write);
+    assert!(!omitted_plan.requires_global_admin);
     assert!(omitted_plan.can_issue_refresh_token);
     assert_eq!(omitted_plan.requested_scopes, vec!["read:workspaces", "read:docs"]);
 
@@ -1376,8 +1543,10 @@ mod tests {
       true,
       &omitted_plan.requested_scopes,
       refresh_client.supports_refresh_token(),
+      false,
       OAuthConsentDecision {
         allow_write_docs: false,
+        optional_scopes: Vec::new(),
         allow_continued_access: true,
       },
     )
@@ -1386,12 +1555,15 @@ mod tests {
     assert_eq!(omitted_ro.mcp_operation_scopes, vec!["read:workspaces", "read:docs"]);
     assert!(omitted_ro.issue_refresh_token);
 
+    // Legacy `allow_write_docs` compatibility works identically.
     let omitted_rw = resolve_oauth_consent_grant(
       true,
       &omitted_plan.requested_scopes,
       refresh_client.supports_refresh_token(),
+      false,
       OAuthConsentDecision {
         allow_write_docs: true,
+        optional_scopes: Vec::new(),
         allow_continued_access: true,
       },
     )
@@ -1406,23 +1578,154 @@ mod tests {
     );
     assert!(omitted_rw.issue_refresh_token);
 
-    // Explicit readonly scope -> NEVER widens even if allow_write_docs is forged true; no refresh without offline_access.
+    // Multi-group opt-in for non-admin scopes normalizes in canonical order.
+    let omitted_multi = resolve_oauth_consent_grant(
+      true,
+      &omitted_plan.requested_scopes,
+      refresh_client.supports_refresh_token(),
+      false,
+      OAuthConsentDecision {
+        allow_write_docs: false,
+        optional_scopes: vec![
+          "write:calendar".into(),
+          "read:databases".into(),
+          "write:workspaces".into(),
+          "read:templates".into(),
+          "read:document_graph".into(),
+          "write:automations".into(),
+        ],
+        allow_continued_access: true,
+      },
+    )
+    .unwrap();
+    assert_eq!(
+      omitted_multi.granted_scopes,
+      vec![
+        "read:workspaces",
+        "write:workspaces",
+        "read:docs",
+        "read:databases",
+        "read:document_graph",
+        "read:templates",
+        "write:automations",
+        "write:calendar",
+      ]
+    );
+    assert_eq!(omitted_multi.mcp_operation_scopes, omitted_multi.granted_scopes);
+
+    // Non-admin tampering with admin scopes on omitted-scope consent fails closed with AccessDenied.
+    assert!(matches!(
+      resolve_oauth_consent_grant(
+        true,
+        &omitted_plan.requested_scopes,
+        refresh_client.supports_refresh_token(),
+        false,
+        OAuthConsentDecision {
+          allow_write_docs: false,
+          optional_scopes: vec!["read:users".into()],
+          allow_continued_access: true,
+        },
+      ),
+      Err(McpOAuthError::AccessDenied(_))
+    ));
+    assert!(matches!(
+      resolve_oauth_consent_grant(
+        true,
+        &omitted_plan.requested_scopes,
+        refresh_client.supports_refresh_token(),
+        false,
+        OAuthConsentDecision {
+          allow_write_docs: false,
+          optional_scopes: vec!["write:organization".into()],
+          allow_continued_access: true,
+        },
+      ),
+      Err(McpOAuthError::AccessDenied(_))
+    ));
+
+    // Active global admin CAN opt into users & organization scopes on omitted-scope consent.
+    let admin_opt_in = resolve_oauth_consent_grant(
+      true,
+      &omitted_plan.requested_scopes,
+      refresh_client.supports_refresh_token(),
+      true,
+      OAuthConsentDecision {
+        allow_write_docs: false,
+        optional_scopes: vec!["read:users".into(), "read:organization".into()],
+        allow_continued_access: true,
+      },
+    )
+    .unwrap();
+    assert_eq!(
+      admin_opt_in.granted_scopes,
+      vec!["read:workspaces", "read:docs", "read:organization", "read:users"]
+    );
+
+    // Unknown, legacy `admin`, or `offline_access` injected into optional_scopes fail closed.
+    for bad in ["admin", "offline_access", "delete:everything"] {
+      assert!(matches!(
+        resolve_oauth_consent_grant(
+          true,
+          &omitted_plan.requested_scopes,
+          refresh_client.supports_refresh_token(),
+          true,
+          OAuthConsentDecision {
+            allow_write_docs: false,
+            optional_scopes: vec![bad.into()],
+            allow_continued_access: true,
+          },
+        ),
+        Err(McpOAuthError::InvalidScope(_))
+      ));
+    }
+
+    // Explicit readonly scope -> NEVER widens even if allow_write_docs or optional_scopes are forged.
     let explicit_ro_plan = plan_oauth_authorization_scopes(Some("read:docs read:workspaces"), &refresh_client).unwrap();
     assert!(!explicit_ro_plan.scope_omitted);
     assert!(!explicit_ro_plan.can_offer_optional_write);
+    assert!(!explicit_ro_plan.requires_global_admin);
     assert!(!explicit_ro_plan.can_issue_refresh_token);
     let explicit_ro = resolve_oauth_consent_grant(
       false,
       &explicit_ro_plan.requested_scopes,
       refresh_client.supports_refresh_token(),
+      true,
       OAuthConsentDecision {
         allow_write_docs: true,
+        optional_scopes: vec!["write:workspaces".into(), "read:users".into()],
         allow_continued_access: true,
       },
     )
     .unwrap();
     assert_eq!(explicit_ro.granted_scopes, vec!["read:workspaces", "read:docs"]);
     assert!(!explicit_ro.issue_refresh_token);
+
+    // Explicit admin scope -> flags requires_global_admin; rejected for non-admin, allowed for active admin.
+    let explicit_admin_plan =
+      plan_oauth_authorization_scopes(Some("read:docs read:users read:organization"), &refresh_client).unwrap();
+    assert!(explicit_admin_plan.requires_global_admin);
+    assert!(matches!(
+      resolve_oauth_consent_grant(
+        false,
+        &explicit_admin_plan.requested_scopes,
+        refresh_client.supports_refresh_token(),
+        false,
+        OAuthConsentDecision::default(),
+      ),
+      Err(McpOAuthError::AccessDenied(_))
+    ));
+    let explicit_admin_ok = resolve_oauth_consent_grant(
+      false,
+      &explicit_admin_plan.requested_scopes,
+      refresh_client.supports_refresh_token(),
+      true,
+      OAuthConsentDecision::default(),
+    )
+    .unwrap();
+    assert_eq!(
+      explicit_admin_ok.granted_scopes,
+      vec!["read:docs", "read:organization", "read:users"]
+    );
 
     // Explicit scope with offline_access -> refresh only if CIMD allows; offline_access excluded from api_keys.scopes.
     let explicit_offline = plan_oauth_authorization_scopes(Some("read:docs offline_access"), &refresh_client).unwrap();
@@ -1431,6 +1734,7 @@ mod tests {
       false,
       &explicit_offline.requested_scopes,
       refresh_client.supports_refresh_token(),
+      false,
       OAuthConsentDecision::default(),
     )
     .unwrap();
@@ -1442,14 +1746,15 @@ mod tests {
       false,
       &explicit_offline.requested_scopes,
       no_refresh_client.supports_refresh_token(),
+      false,
       OAuthConsentDecision::default(),
     )
     .unwrap();
     assert!(!granted_no_refresh_cimd.issue_refresh_token);
 
-    // Unknown or elevated scopes fail closed.
-    assert!(plan_oauth_authorization_scopes(Some("read:docs read:users"), &refresh_client).is_err());
-    assert!(plan_oauth_authorization_scopes(Some("read:docs write:databases"), &refresh_client).is_err());
+    // Unknown, legacy `admin`, and `offline_access`-only fail closed at planning time.
+    assert!(plan_oauth_authorization_scopes(Some("read:docs admin"), &refresh_client).is_err());
+    assert!(plan_oauth_authorization_scopes(Some("read:docs write:unknown"), &refresh_client).is_err());
     assert!(plan_oauth_authorization_scopes(Some("offline_access"), &refresh_client).is_err());
   }
 }

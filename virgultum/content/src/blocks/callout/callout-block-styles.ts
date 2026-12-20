@@ -1,76 +1,85 @@
 import { cssVar } from "@myoxus/theme";
 import { editorBackgroundColors } from "@virgultum/core/services";
 import { normalizeCalloutAppearance } from "@virgultum/core/models";
-import type {
-  CalloutBlockModel,
-  ParagraphBlockModel,
-} from "@virgultum/core/models";
-import { css } from "@virgultum/core/styles";
+import type { CalloutBlockModel } from "@virgultum/core/models";
 
-export const calloutHostStyles = css({
-  display: "block",
-  margin: "8px 0",
-});
+export const calloutBlockStyles = `
+  myoxus-callout {
+    display: block;
+    margin-block: var(--mantine-spacing-sm);
+  }
 
-export const calloutBlockContainerStyles = css({
-  display: "flex",
-  alignItems: "flex-start",
-  boxSizing: "border-box",
-  padding: "5px 10px",
-  borderRadius: "8px",
-});
+  myoxus-callout [data-callout-surface] {
+    display: flex;
+    align-items: flex-start;
+    box-sizing: border-box;
+    padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+    gap: var(--mantine-spacing-sm);
+    border-radius: var(--mantine-radius-md);
+  }
 
-export const calloutEmojiContainerStyles = css({
-  userSelect: "none",
-  fontSize: "1.2em",
-  width: "24px",
-  height: "24px",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  // marginTop is dynamically set by JavaScript based on first child's height
-  marginBottom: "10px",
-  flexShrink: 0,
-  position: "relative",
-});
+  myoxus-callout [data-callout-icon] {
+    user-select: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    inline-size: 1.5rem;
+    block-size: 1lh;
+    line-height: 1;
+    position: relative;
+  }
 
-export const calloutEmojiStyles = css({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  ":hover": {
-    cursor: "pointer",
-    opacity: 0.7,
-  },
-});
+  myoxus-callout
+    [data-callout-surface][data-callout-titled="true"]
+    [data-callout-icon] {
+    block-size: 1.5rem;
+  }
 
-export const calloutChildrenStyles = css({
-  flex: 1,
-  minWidth: 0,
-  paddingInlineStart: "10px",
-});
+  myoxus-callout
+    [data-callout-surface][data-callout-titled="true"]:has(
+      [data-callout-title] button
+    )
+    [data-callout-icon] {
+    block-size: 1.75rem;
+  }
 
-// Untitled callouts align the glyph with their first paragraph's reading baseline.
-export function calloutIconOffset(model: CalloutBlockModel) {
-  if (model.props.type) return "0";
-  const first = model.children[0];
-  const heading =
-    first?.flavour === "myoxus:paragraph"
-      ? (first as ParagraphBlockModel).props.type$.value
-      : undefined;
-  return (
-    (
-      {
-        h1: "23px",
-        h2: "20px",
-        h3: "16px",
-        h4: "15px",
-        h5: "14px",
-        h6: "13px",
-      } as Record<string, string>
-    )[heading ?? ""] ?? "10px"
-  );
-}
+  myoxus-callout [data-callout-emoji] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  myoxus-callout
+    [data-callout-surface]:not([data-callout-readonly="true"])
+    [data-callout-emoji]:hover {
+    cursor: pointer;
+    opacity: 0.75;
+  }
+
+  myoxus-callout [data-callout-content] {
+    flex: 1;
+    min-width: 0;
+  }
+
+  myoxus-callout [data-callout-title] + [data-callout-body]:not([hidden]) {
+    margin-block-start: var(--mantine-spacing-2xs);
+  }
+
+  myoxus-callout
+    [data-callout-body]
+    > .myoxus-block-children-container
+    > :first-child {
+    margin-block-start: 0;
+  }
+
+  myoxus-callout
+    [data-callout-body]
+    > .myoxus-block-children-container
+    > :last-child {
+    margin-block-end: 0;
+  }
+`;
 
 export function calloutSurface(model: CalloutBlockModel) {
   const appearance =

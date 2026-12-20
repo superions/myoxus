@@ -26,11 +26,13 @@ use chrono::{Duration, Utc};
 use http_body_util::BodyExt;
 use myoxus_application::audit::AuditRecorder;
 use myoxus_application::mcp_oauth::{CimdClientResolver, McpOAuthError, VerifiedCimdClient};
+use myoxus_domain::git_sync::{AuthMethod, GitSyncProfile, SyncDirection, TriggerMode};
 use myoxus_infrastructure::audit::PgAuditLogStore;
 use myoxus_infrastructure::auth::SqlxAuthStore;
 use myoxus_infrastructure::document_metadata::PgDocumentMetadataRepository;
 use myoxus_infrastructure::document_metadata_policy::PgDocumentMetadataPolicyRepository;
 use myoxus_infrastructure::document_version::PgDocumentVersionRepository;
+use myoxus_infrastructure::git_sync::SqlxGitSyncStore;
 use myoxus_infrastructure::search::SqlxSearchRepository;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -1218,4 +1220,748 @@ async fn mcp_oauth_secret_sentinels_never_enter_logs() {
 
   cleanup_oauth_requests(&pool, &[user_id]).await;
   helpers::cleanup_users(&pool, &[user_id]).await;
+}
+
+struct ScopedFlowResult {
+  access_token: String,
+  refresh_token: Option<String>,
+  granted_scope: String,
+}
+
+async fn complete_oauth_flow_with_opt_in_scopes(
+  app: &Router,
+  session_id: Uuid,
+  client_id: &str,
+  redirect_uri: &str,
+  scope: Option<&str>,
+  allow_write_docs: bool,
+  allow_scopes: &[&str],
+  verifier: &str,
+) -> ScopedFlowResult {
+  let challenge = pkce_s256(verifier);
+  let state_param = format!("st-{}", Uuid::new_v4().simple());
+  let mut uri = format!(
+    "/api/auth/mcp/oauth/authorize?response_type=code&client_id={}&redirect_uri={}&code_challenge={}&code_challenge_method=S256&resource={}&state={}",
+    urlencoding::encode(client_id),
+    urlencoding::encode(redirect_uri),
+    urlencoding::encode(&challenge),
+    urlencoding::encode(TEST_RESOURCE),
+    urlencoding::encode(&state_param),
+  );
+  if let Some(s) = scope {
+    uri.push_str(&format!("&scope={}", urlencoding::encode(s)));
+  }
+
+  let auth_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("GET")
+        .uri(&uri)
+        .header(header::ACCEPT, "application/json")
+        .header(header::COOKIE, format!("affine_session={session_id}"))
+        .body(Body::empty())
+        .expect("authorize request"),
+    )
+    .await
+    .expect("authorize response");
+  assert_eq!(auth_resp.status(), StatusCode::OK, "GET /authorize must succeed");
+  let csrf_cookie = extract_cookie(&auth_resp, "myoxus_mcp_oauth_csrf").expect("csrf cookie");
+  let auth_json = body_json(auth_resp).await;
+  assert_eq!(auth_json["state"], "consent");
+  let request_id = auth_json["request_id"].as_str().expect("request_id").to_string();
+  let csrf_token = auth_json["csrf_token"].as_str().expect("csrf_token").to_string();
+  assert_eq!(csrf_cookie, csrf_token);
+
+  let mut consent_form = format!(
+    "request_id={}&csrf_token={}&decision=allow",
+    urlencoding::encode(&request_id),
+    urlencoding::encode(&csrf_token),
+  );
+  if allow_write_docs {
+    consent_form.push_str("&allow_write_docs=1");
+  }
+  for opt_scope in allow_scopes {
+    consent_form.push_str(&format!("&allow_scopes={}", urlencoding::encode(opt_scope)));
+  }
+
+  let consent_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/auth/mcp/oauth/consent")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header(
+          header::COOKIE,
+          format!("affine_session={session_id}; myoxus_mcp_oauth_csrf={csrf_cookie}"),
+        )
+        .body(Body::from(consent_form))
+        .expect("consent request"),
+    )
+    .await
+    .expect("consent response");
+  assert!(
+    consent_resp.status().is_redirection(),
+    "POST /consent must redirect, got {}",
+    consent_resp.status()
+  );
+  let location = consent_resp
+    .headers()
+    .get(header::LOCATION)
+    .expect("Location header")
+    .to_str()
+    .expect("Location UTF-8")
+    .to_string();
+  let parsed = reqwest::Url::parse(&location).expect("valid callback URL");
+  let pairs: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
+  assert_eq!(pairs.get("state").map(String::as_str), Some(state_param.as_str()));
+  assert_eq!(pairs.get("iss").map(String::as_str), Some(TEST_ORIGIN));
+  let code = pairs
+    .get("code")
+    .unwrap_or_else(|| panic!("expected authorization code, got redirect: {location}"))
+    .clone();
+
+  let token_body = format!(
+    "grant_type=authorization_code&code={}&client_id={}&redirect_uri={}&code_verifier={}&resource={}",
+    urlencoding::encode(&code),
+    urlencoding::encode(client_id),
+    urlencoding::encode(redirect_uri),
+    urlencoding::encode(verifier),
+    urlencoding::encode(TEST_RESOURCE),
+  );
+  let token_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/auth/mcp/oauth/token")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(token_body))
+        .expect("token request"),
+    )
+    .await
+    .expect("token response");
+  assert_eq!(token_resp.status(), StatusCode::OK, "POST /token must succeed");
+  let token_json = body_json(token_resp).await;
+  ScopedFlowResult {
+    access_token: token_json["access_token"].as_str().expect("access_token").to_string(),
+    refresh_token: token_json["refresh_token"].as_str().map(str::to_string),
+    granted_scope: token_json["scope"].as_str().unwrap_or_default().to_string(),
+  }
+}
+
+async fn persisted_api_key_scopes(pool: &PgPool, access_token: &str) -> Vec<String> {
+  let key_hash = myoxus_application::api_key::hash_secret_token(access_token);
+  sqlx::query_scalar("SELECT scopes FROM api_keys WHERE key_hash = $1")
+    .bind(key_hash)
+    .fetch_one(pool)
+    .await
+    .expect("persisted api_keys.scopes")
+}
+
+#[tokio::test]
+async fn mcp_oauth_full_16_scope_parity_consent_groups_and_admin_gating() {
+  let (_, pool, auth_store, state) = helpers::setup_app_with_config_override_and_state(|cfg| {
+    cfg.server.origin = TEST_ORIGIN.to_string();
+    cfg.mcp.enabled = true;
+    cfg.mcp.oauth.enabled = true;
+    cfg.git_sync.enabled = true;
+  })
+  .await;
+
+  let redis_url = std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6380".to_string());
+  let queue = myoxus_worker::RedisQueue::new(&redis_url, format!("mcp-oauth-parity-{}", Uuid::new_v4().as_simple()))
+    .expect("isolated redis queue");
+
+  let state = state
+    .with_redis_queue(queue.clone())
+    .with_mcp_oauth_cimd_resolver(Arc::new(FixtureCimdResolver::standard()))
+    .with_audit_recorder(AuditRecorder::new(Arc::new(PgAuditLogStore::new(pool.clone()))))
+    .with_api_key_service(myoxus_application::api_key::ApiKeyService::new(Arc::new(
+      myoxus_infrastructure::api_key::SqlxApiKeyStore::new(pool.clone()),
+    )))
+    .with_document_metadata_service(myoxus_application::document_metadata::DocumentMetadataService::new(
+      Arc::new(PgDocumentMetadataRepository::new(pool.clone())),
+    ))
+    .with_document_metadata_policy_repo(Arc::new(PgDocumentMetadataPolicyRepository::new(pool.clone())))
+    .with_document_version_repo(Arc::new(PgDocumentVersionRepository::new(pool.clone())))
+    .with_search_repository(Arc::new(SqlxSearchRepository::new(pool.clone())));
+  let app = myoxus_api::build_router_for_mcp_integration_tests(state.clone());
+
+  let member = helpers::create_user(&pool, &format!("oauth-member-{}", Uuid::new_v4().simple()), false).await;
+  let admin = helpers::create_user(&pool, &format!("oauth-admin-{}", Uuid::new_v4().simple()), true).await;
+  let demoted_admin = helpers::create_user(&pool, &format!("oauth-demoted-{}", Uuid::new_v4().simple()), true).await;
+
+  let workspace_id = helpers::create_workspace(&pool, member).await;
+  helpers::create_workspace_root_doc(&pool, workspace_id, member).await;
+
+  // Seed a Git Sync profile on the member's workspace so `git_sync_trigger` runs end-to-end.
+  let git_store = SqlxGitSyncStore::new(pool.clone());
+  let now = Utc::now();
+  let encrypted = myoxus_infrastructure::crypto::encrypt(
+    &state.config.crypto.private_key,
+    br#"{"token":"ghp_oauth_parity_test_sentinel"}"#,
+  )
+  .expect("encrypt git sync credential");
+  git_store
+    .upsert_profile_with_credential(
+      &GitSyncProfile {
+        id: Uuid::new_v4(),
+        workspace_id,
+        owner_id: member,
+        repo_url: format!("https://git.example.test/org/oauth-{}.git", Uuid::new_v4().simple()),
+        branch: "main".to_string(),
+        root_path: "content/".to_string(),
+        manifest_path: myoxus_application::git_sync::export::GIT_SYNC_MANIFEST_PATH.to_string(),
+        scope_revision: 1,
+        force_full_projection: false,
+        sync_direction: SyncDirection::Bidirectional,
+        trigger_mode: TriggerMode::Manual,
+        polling_interval_secs: None,
+        cron_expression: None,
+        cron_timezone: None,
+        cron_misfire_policy: None,
+        cron_next_scheduled_at: None,
+        cron_pending_misfire_scheduled_for: None,
+        auth_method: AuthMethod::HttpsToken,
+        credential_id: None,
+        enabled: true,
+        max_mirror_storage_mb: Some(128),
+        office_sync_mode: None,
+        standalone_file_mode: None,
+        created_at: now,
+        updated_at: now,
+      },
+      "default",
+      &encrypted,
+    )
+    .await
+    .expect("seed git sync profile");
+
+  let member_session = helpers::create_session(&auth_store, member).await;
+  let admin_session = helpers::create_session(&auth_store, admin).await;
+  let demoted_session = helpers::create_session(&auth_store, demoted_admin).await;
+
+  // 1. Server-rendered HTML consent page checks:
+  //    - Non-admin sees all 6 standard capability groups unchecked, NEVER admin group.
+  //    - Active global admin sees all 6 standard groups PLUS elevated admin group unchecked.
+  //    - Explicit `scope` renders ZERO optional checkboxes even for an admin.
+  let base_auth_uri = format!(
+    "/api/auth/mcp/oauth/authorize?response_type=code&client_id={}&redirect_uri={}&code_challenge={}&code_challenge_method=S256&resource={}&state=html-check",
+    urlencoding::encode(HTTPS_CIMD_ID),
+    urlencoding::encode(HTTPS_REDIRECT_URI),
+    urlencoding::encode(&pkce_s256("html-render-check-verifier-0000000000000000000000000001")),
+    urlencoding::encode(TEST_RESOURCE),
+  );
+  let member_html_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("GET")
+        .uri(&base_auth_uri)
+        .header(header::ACCEPT, "text/html")
+        .header(header::COOKIE, format!("affine_session={member_session}"))
+        .body(Body::empty())
+        .expect("member consent html req"),
+    )
+    .await
+    .expect("member consent html resp");
+  assert_eq!(member_html_resp.status(), StatusCode::OK);
+  let member_html = body_text(member_html_resp).await;
+  for expected_opt in [
+    "write:docs",
+    "write:workspaces",
+    "read:databases",
+    "write:databases",
+    "read:calendar",
+    "write:calendar",
+    "read:automations",
+    "write:automations",
+    "read:document_graph",
+    "read:templates",
+  ] {
+    assert!(
+      member_html.contains(&format!("name=\"allow_scopes\" value=\"{expected_opt}\"")),
+      "non-admin consent HTML missing checkbox for {expected_opt}"
+    );
+  }
+  assert!(!member_html.contains("data-mcp-oauth-admin-group"));
+  for admin_scope in ["read:users", "write:users", "read:organization", "write:organization"] {
+    assert!(
+      !member_html.contains(admin_scope),
+      "non-admin consent HTML must not render admin scope {admin_scope}"
+    );
+  }
+  assert!(!member_html.contains(" checked"));
+
+  let admin_html_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("GET")
+        .uri(&base_auth_uri)
+        .header(header::ACCEPT, "text/html")
+        .header(header::COOKIE, format!("affine_session={admin_session}"))
+        .body(Body::empty())
+        .expect("admin consent html req"),
+    )
+    .await
+    .expect("admin consent html resp");
+  assert_eq!(admin_html_resp.status(), StatusCode::OK);
+  let admin_html = body_text(admin_html_resp).await;
+  assert!(admin_html.contains("data-mcp-oauth-admin-group"));
+  for admin_scope in ["read:users", "write:users", "read:organization", "write:organization"] {
+    assert!(
+      admin_html.contains(&format!("name=\"allow_scopes\" value=\"{admin_scope}\"")),
+      "admin consent HTML missing checkbox for {admin_scope}"
+    );
+  }
+  assert!(!admin_html.contains(" checked"));
+
+  let explicit_html_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("GET")
+        .uri(format!(
+          "{base_auth_uri}&scope={}",
+          urlencoding::encode("read:workspaces read:users")
+        ))
+        .header(header::ACCEPT, "text/html")
+        .header(header::COOKIE, format!("affine_session={admin_session}"))
+        .body(Body::empty())
+        .expect("explicit admin html req"),
+    )
+    .await
+    .expect("explicit admin html resp");
+  assert_eq!(explicit_html_resp.status(), StatusCode::OK);
+  let explicit_html = body_text(explicit_html_resp).await;
+  assert!(!explicit_html.contains("name=\"allow_scopes\""));
+  assert!(explicit_html.contains("data-mcp-oauth-elevated-warning"));
+
+  // 2. Readonly default when `scope` is omitted and no optional checkboxes are checked.
+  let ro = complete_oauth_flow_with_opt_in_scopes(
+    &app,
+    member_session,
+    HTTPS_CIMD_ID,
+    HTTPS_REDIRECT_URI,
+    None,
+    false,
+    &[],
+    "parity-readonly-default-verifier-000000000000000000000002",
+  )
+  .await;
+  assert_eq!(
+    persisted_api_key_scopes(&pool, &ro.access_token).await,
+    vec!["read:workspaces", "read:docs"]
+  );
+  for (tool, args) in [
+    (
+      "git_sync_trigger",
+      json!({ "workspace_id": workspace_id, "idempotency_key": "ro-gs-1" }),
+    ),
+    ("database_list", json!({ "workspace_id": workspace_id })),
+    ("calendar_accounts_list", json!({})),
+    ("automation_list", json!({ "workspace_id": workspace_id })),
+    ("document_graph_read", json!({ "workspace_id": workspace_id })),
+    ("user_list", json!({})),
+  ] {
+    let res = mcp_tool(&app, &ro.access_token, tool, args).await;
+    assert_eq!(res["result"]["isError"], true, "{tool} must fail for readonly default");
+    assert!(
+      res.to_string().contains("SCOPE_DENIED"),
+      "{tool} must fail with SCOPE_DENIED: {res}"
+    );
+  }
+
+  // 3. Opt-in consent grants for all non-admin capability groups (`write:workspaces`,
+  //    `databases`, `calendar`, `automations`, `document_graph`, `templates`, `write:docs`)
+  //    and real MCP execution including `git_sync_trigger`.
+  let opted = complete_oauth_flow_with_opt_in_scopes(
+    &app,
+    member_session,
+    LOOPBACK_CIMD_ID,
+    LOOPBACK_EPHEMERAL_URI,
+    None,
+    false,
+    &[
+      "write:docs",
+      "write:workspaces",
+      "read:databases",
+      "write:databases",
+      "read:calendar",
+      "write:calendar",
+      "read:automations",
+      "write:automations",
+      "read:document_graph",
+      "read:templates",
+    ],
+    "parity-opt-in-all-member-verifier-0000000000000000000003",
+  )
+  .await;
+  let stored_member_scopes = persisted_api_key_scopes(&pool, &opted.access_token).await;
+  assert_eq!(
+    stored_member_scopes,
+    vec![
+      "read:workspaces",
+      "write:workspaces",
+      "read:docs",
+      "write:docs",
+      "read:databases",
+      "write:databases",
+      "read:document_graph",
+      "read:templates",
+      "read:automations",
+      "write:automations",
+      "read:calendar",
+      "write:calendar",
+    ]
+  );
+  assert!(!stored_member_scopes.contains(&"offline_access".to_string()));
+
+  // Real Git Sync manual trigger via OAuth token with opted-in `write:workspaces`!
+  let gs_trig = mcp_tool(
+    &app,
+    &opted.access_token,
+    "git_sync_trigger",
+    json!({
+      "workspace_id": workspace_id,
+      "direction": "Bidirectional",
+      "idempotency_key": format!("oauth-gs-trig-{}", Uuid::new_v4().simple()),
+    }),
+  )
+  .await;
+  assert_ne!(
+    gs_trig["result"]["isError"], true,
+    "git_sync_trigger must succeed with write:workspaces OAuth grant: {gs_trig}"
+  );
+  assert_eq!(gs_trig["result"]["structuredContent"]["dispatched"], true);
+  assert_eq!(gs_trig["result"]["structuredContent"]["run"]["status"], "Pending");
+
+  for (tool, args) in [
+    ("database_list", json!({ "workspace_id": workspace_id })),
+    ("calendar_accounts_list", json!({})),
+    ("automation_list", json!({ "workspace_id": workspace_id })),
+    ("document_graph_read", json!({ "workspace_id": workspace_id })),
+  ] {
+    let res = mcp_tool(&app, &opted.access_token, tool, args).await;
+    assert_ne!(
+      res["result"]["isError"], true,
+      "{tool} must succeed with opted-in OAuth scopes: {res}"
+    );
+  }
+  let non_admin_user_list = mcp_tool(&app, &opted.access_token, "user_list", json!({})).await;
+  assert_eq!(non_admin_user_list["result"]["isError"], true);
+  assert!(non_admin_user_list.to_string().contains("SCOPE_DENIED"));
+
+  // 4. Explicit `scope` NEVER widens even if forged `allow_write_docs` and `allow_scopes` are POSTed,
+  //    and `offline_access` is never persisted on `api_keys.scopes`.
+  let explicit_non_widen = complete_oauth_flow_with_opt_in_scopes(
+    &app,
+    member_session,
+    HTTPS_CIMD_ID,
+    HTTPS_REDIRECT_URI,
+    Some("read:workspaces read:docs offline_access"),
+    true,
+    &["write:workspaces", "read:databases", "read:users"],
+    "parity-explicit-nonwiden-verifier-0000000000000000000004",
+  )
+  .await;
+  let mut explicit_granted_tokens: Vec<&str> = explicit_non_widen.granted_scope.split_ascii_whitespace().collect();
+  explicit_granted_tokens.sort_unstable();
+  assert_eq!(
+    explicit_granted_tokens,
+    vec!["offline_access", "read:docs", "read:workspaces"]
+  );
+  assert!(explicit_non_widen.refresh_token.is_some());
+  assert_eq!(
+    persisted_api_key_scopes(&pool, &explicit_non_widen.access_token).await,
+    vec!["read:workspaces", "read:docs"]
+  );
+  let explicit_db_denied = mcp_tool(
+    &app,
+    &explicit_non_widen.access_token,
+    "database_list",
+    json!({ "workspace_id": workspace_id }),
+  )
+  .await;
+  assert_eq!(explicit_db_denied["result"]["isError"], true);
+  assert!(explicit_db_denied.to_string().contains("SCOPE_DENIED"));
+
+  // Explicit multi-scope without `offline_access` issues access token only.
+  let explicit_db_only = complete_oauth_flow_with_opt_in_scopes(
+    &app,
+    member_session,
+    HTTPS_CIMD_ID,
+    HTTPS_REDIRECT_URI,
+    Some("read:workspaces read:databases"),
+    false,
+    &[],
+    "parity-explicit-db-only-verifier-00000000000000000000005",
+  )
+  .await;
+  assert!(explicit_db_only.refresh_token.is_none());
+  assert_eq!(
+    persisted_api_key_scopes(&pool, &explicit_db_only.access_token).await,
+    vec!["read:workspaces", "read:databases"]
+  );
+  let explicit_db_ok = mcp_tool(
+    &app,
+    &explicit_db_only.access_token,
+    "database_list",
+    json!({ "workspace_id": workspace_id }),
+  )
+  .await;
+  assert_ne!(explicit_db_ok["result"]["isError"], true);
+
+  // 5. Active global admin CAN grant `read:users`, `write:users`, `read:organization`,
+  //    `write:organization` (both via omitted-scope opt-in and explicit `scope`).
+  let admin_opt = complete_oauth_flow_with_opt_in_scopes(
+    &app,
+    admin_session,
+    HTTPS_CIMD_ID,
+    HTTPS_REDIRECT_URI,
+    None,
+    false,
+    &["read:users", "write:users", "read:organization", "write:organization"],
+    "parity-admin-opt-in-verifier-000000000000000000000000006",
+  )
+  .await;
+  assert_eq!(
+    persisted_api_key_scopes(&pool, &admin_opt.access_token).await,
+    vec![
+      "read:workspaces",
+      "read:docs",
+      "read:organization",
+      "write:organization",
+      "read:users",
+      "write:users",
+    ]
+  );
+  let admin_user_list = mcp_tool(&app, &admin_opt.access_token, "user_list", json!({})).await;
+  assert_ne!(
+    admin_user_list["result"]["isError"], true,
+    "active global admin OAuth grant with read:users must execute user_list: {admin_user_list}"
+  );
+
+  // 6. Fail-closed rejections:
+  //    a) Unknown scope, legacy `admin`, and `offline_access`-only -> `error=invalid_scope`.
+  for bad_scope in ["admin", "read:docs foo:bar", "offline_access"] {
+    let resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("GET")
+          .uri(format!("{base_auth_uri}&scope={}", urlencoding::encode(bad_scope)))
+          .header(header::COOKIE, format!("affine_session={admin_session}"))
+          .body(Body::empty())
+          .expect("bad scope req"),
+      )
+      .await
+      .expect("bad scope resp");
+    assert!(resp.status().is_redirection());
+    let loc = resp.headers().get(header::LOCATION).unwrap().to_str().unwrap();
+    assert!(
+      loc.contains("error=invalid_scope") && !loc.contains("code="),
+      "expected invalid_scope for `{bad_scope}`, got {loc}"
+    );
+  }
+
+  //    b) Non-admin explicit admin scope while signed in -> immediate `error=access_denied`.
+  for admin_scope in [
+    "read:workspaces read:users",
+    "read:workspaces write:users",
+    "read:workspaces read:organization",
+    "read:workspaces write:organization",
+  ] {
+    let resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("GET")
+          .uri(format!("{base_auth_uri}&scope={}", urlencoding::encode(admin_scope)))
+          .header(header::COOKIE, format!("affine_session={member_session}"))
+          .body(Body::empty())
+          .expect("non-admin explicit req"),
+      )
+      .await
+      .expect("non-admin explicit resp");
+    assert!(resp.status().is_redirection());
+    let loc = resp.headers().get(header::LOCATION).unwrap().to_str().unwrap();
+    assert!(
+      loc.contains("error=access_denied") && !loc.contains("code="),
+      "non-admin explicit `{admin_scope}` must redirect access_denied: {loc}"
+    );
+  }
+
+  //    c) Unauthenticated explicit admin scope -> non-admin resumes -> `error=access_denied`.
+  let unauth_admin_scope = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("GET")
+        .uri(format!(
+          "{base_auth_uri}&scope={}",
+          urlencoding::encode("read:workspaces write:organization")
+        ))
+        .header(header::ACCEPT, "application/json")
+        .body(Body::empty())
+        .expect("unauth admin scope req"),
+    )
+    .await
+    .expect("unauth admin scope resp");
+  assert_eq!(unauth_admin_scope.status(), StatusCode::OK);
+  let unauth_csrf = extract_cookie(&unauth_admin_scope, "myoxus_mcp_oauth_csrf").expect("unauth csrf");
+  let unauth_req_id = body_json(unauth_admin_scope).await["request_id"]
+    .as_str()
+    .expect("request_id")
+    .to_string();
+  let resumed_non_admin = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("GET")
+        .uri(format!("/api/auth/mcp/oauth/authorize?request_id={unauth_req_id}"))
+        .header(
+          header::COOKIE,
+          format!("affine_session={member_session}; myoxus_mcp_oauth_csrf={unauth_csrf}"),
+        )
+        .body(Body::empty())
+        .expect("resumed non-admin req"),
+    )
+    .await
+    .expect("resumed non-admin resp");
+  assert!(resumed_non_admin.status().is_redirection());
+  let resumed_loc = resumed_non_admin
+    .headers()
+    .get(header::LOCATION)
+    .unwrap()
+    .to_str()
+    .unwrap();
+  assert!(
+    resumed_loc.contains("error=access_denied") && !resumed_loc.contains("code="),
+    "non-admin resuming explicit admin scope must fail closed: {resumed_loc}"
+  );
+
+  //    d) Non-admin tampering omitted-scope POST /consent with admin or invalid scopes -> fail closed!
+  for (forged_scope, expected_error) in [
+    ("read:users", "access_denied"),
+    ("write:organization", "access_denied"),
+    ("admin", "invalid_scope"),
+    ("offline_access", "invalid_scope"),
+  ] {
+    let auth_resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("GET")
+          .uri(&base_auth_uri)
+          .header(header::ACCEPT, "application/json")
+          .header(header::COOKIE, format!("affine_session={member_session}"))
+          .body(Body::empty())
+          .expect("tamper auth req"),
+      )
+      .await
+      .expect("tamper auth resp");
+    let csrf = extract_cookie(&auth_resp, "myoxus_mcp_oauth_csrf").expect("csrf");
+    let req_id = body_json(auth_resp).await["request_id"]
+      .as_str()
+      .expect("request_id")
+      .to_string();
+    let tampered = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri("/api/auth/mcp/oauth/consent")
+          .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+          .header(
+            header::COOKIE,
+            format!("affine_session={member_session}; myoxus_mcp_oauth_csrf={csrf}"),
+          )
+          .body(Body::from(format!(
+            "request_id={}&csrf_token={}&decision=allow&allow_scopes={}",
+            urlencoding::encode(&req_id),
+            urlencoding::encode(&csrf),
+            urlencoding::encode(forged_scope),
+          )))
+          .expect("tamper consent req"),
+      )
+      .await
+      .expect("tamper consent resp");
+    assert!(tampered.status().is_redirection());
+    let loc = tampered.headers().get(header::LOCATION).unwrap().to_str().unwrap();
+    assert!(
+      loc.contains(&format!("error={expected_error}")) && !loc.contains("code="),
+      "forged `{forged_scope}` must redirect {expected_error}, got {loc}"
+    );
+  }
+
+  //    e) Live admin demotion between GET /authorize and POST /consent -> fails closed!
+  let demoted_auth = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("GET")
+        .uri(&base_auth_uri)
+        .header(header::ACCEPT, "application/json")
+        .header(header::COOKIE, format!("affine_session={demoted_session}"))
+        .body(Body::empty())
+        .expect("demoted auth req"),
+    )
+    .await
+    .expect("demoted auth resp");
+  let demoted_csrf = extract_cookie(&demoted_auth, "myoxus_mcp_oauth_csrf").expect("demoted csrf");
+  let demoted_auth_json = body_json(demoted_auth).await;
+  assert_eq!(demoted_auth_json["is_active_global_admin"], true);
+  let demoted_req_id = demoted_auth_json["request_id"].as_str().expect("req_id").to_string();
+
+  sqlx::query("UPDATE users SET is_admin = FALSE WHERE id = $1")
+    .bind(demoted_admin)
+    .execute(&pool)
+    .await
+    .expect("demote admin before consent submit");
+
+  let demoted_submit = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/auth/mcp/oauth/consent")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header(
+          header::COOKIE,
+          format!("affine_session={demoted_session}; myoxus_mcp_oauth_csrf={demoted_csrf}"),
+        )
+        .body(Body::from(format!(
+          "request_id={}&csrf_token={}&decision=allow&allow_scopes=read%3Ausers",
+          urlencoding::encode(&demoted_req_id),
+          urlencoding::encode(&demoted_csrf),
+        )))
+        .expect("demoted submit req"),
+    )
+    .await
+    .expect("demoted submit resp");
+  assert!(demoted_submit.status().is_redirection());
+  let demoted_loc = demoted_submit
+    .headers()
+    .get(header::LOCATION)
+    .unwrap()
+    .to_str()
+    .unwrap();
+  assert!(
+    demoted_loc.contains("error=access_denied") && !demoted_loc.contains("code="),
+    "demoted admin submitting read:users must fail closed: {demoted_loc}"
+  );
+  let demoted_grants: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mcp_oauth_grants WHERE user_id = $1")
+    .bind(demoted_admin)
+    .fetch_one(&pool)
+    .await
+    .expect("demoted grant count");
+  assert_eq!(demoted_grants, 0);
+
+  let _ = queue.empty_queue("git-sync").await;
+  cleanup_oauth_requests(&pool, &[member, admin, demoted_admin]).await;
+  helpers::cleanup_users(&pool, &[member, admin, demoted_admin]).await;
 }

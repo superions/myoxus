@@ -44,10 +44,54 @@ pub const MANUAL_MCP_API_KEY_SCOPES: &[&str] = &[
   "write:calendar",
 ];
 
-/// Narrow MCP operation scopes admitted for instance-local MCP OAuth grants.
-/// Elevated scopes (admin/user/organization/database/automation/calendar/workspace-write)
-/// are intentionally excluded and fail closed.
-pub const OAUTH_ADMITTED_OPERATION_SCOPES: &[&str] = &["read:workspaces", "read:docs", "write:docs"];
+/// Full canonical MCP operation scopes admitted for instance-local MCP OAuth grants.
+///
+/// Mirrors [`MANUAL_MCP_API_KEY_SCOPES`]: legacy `admin` wildcard and unknown
+/// scopes fail closed. `read:users`, `write:users`, `read:organization`, and
+/// `write:organization` additionally require an active global administrator
+/// (`is_admin && !disabled`) at authorization/consent time and on every MCP
+/// tool call. Protocol-only `offline_access` is never included here and never
+/// stored on `api_keys.scopes`.
+pub const OAUTH_ADMITTED_OPERATION_SCOPES: &[&str] = MANUAL_MCP_API_KEY_SCOPES;
+
+/// Canonical global-administrator-only MCP scopes (`users` and `organization`).
+pub const GLOBAL_ADMIN_ONLY_MCP_SCOPES: &[&str] =
+  &["read:organization", "write:organization", "read:users", "write:users"];
+
+/// Returns `true` when `scope` requires an active global administrator.
+pub fn is_global_admin_mcp_scope(scope: &str) -> bool {
+  GLOBAL_ADMIN_ONLY_MCP_SCOPES.contains(&scope)
+}
+
+/// Returns `true` when any scope token requires an active global administrator
+/// (`read:users`, `write:users`, `read:organization`, `write:organization`).
+pub fn scopes_require_global_admin(scopes: &[String]) -> bool {
+  scopes.iter().any(|scope| is_global_admin_mcp_scope(scope))
+}
+
+/// Enforces the active-global-administrator requirement for user and
+/// organization MCP scopes, preserving canonical error variants.
+pub fn check_scopes_admin_requirement(
+  scopes: &[String],
+  is_active_global_admin: bool,
+) -> Result<(), ApiKeyScopeValidationError> {
+  if is_active_global_admin {
+    return Ok(());
+  }
+  if scopes
+    .iter()
+    .any(|scope| matches!(scope.as_str(), "read:users" | "write:users"))
+  {
+    return Err(ApiKeyScopeValidationError::AdminUserScopeRequired);
+  }
+  if scopes
+    .iter()
+    .any(|scope| matches!(scope.as_str(), "read:organization" | "write:organization"))
+  {
+    return Err(ApiKeyScopeValidationError::AdminOrganizationScopeRequired);
+  }
+  Ok(())
+}
 
 /// OAuth protocol-only scope authorizing refresh-token issuance when the client's
 /// CIMD also declares `refresh_token`. Never stored on `api_keys.scopes`.
@@ -113,12 +157,14 @@ pub fn validate_manual_api_key_scopes(scopes: &[String]) -> Result<ValidatedManu
   })
 }
 
-/// Validates an explicit OAuth `scope` list against the narrowed MCP OAuth
-/// allowlist (`read:workspaces`, `read:docs`, `write:docs`, `offline_access`).
+/// Validates an explicit OAuth `scope` list against the full canonical MCP OAuth
+/// allowlist ([`OAUTH_ADMITTED_OPERATION_SCOPES`] plus protocol-only
+/// `offline_access`).
 ///
-/// Fails closed on unknown, elevated, or empty operation scopes (such as
-/// requesting `offline_access` alone), and returns deduplicated tokens in
-/// canonical order.
+/// Fails closed on unknown/legacy scopes (including `admin`) or empty operation
+/// scopes (such as requesting `offline_access` alone), and returns deduplicated
+/// tokens in canonical order. Active-global-administrator gating for `users`
+/// and `organization` scopes is enforced via [`check_scopes_admin_requirement`].
 pub fn validate_oauth_requested_scopes(scopes: &[String]) -> Result<Vec<String>, ApiKeyScopeValidationError> {
   for scope in scopes {
     let admitted = OAUTH_ADMITTED_OPERATION_SCOPES.contains(&scope.as_str())
@@ -128,17 +174,14 @@ pub fn validate_oauth_requested_scopes(scopes: &[String]) -> Result<Vec<String>,
     }
   }
 
-  const CANONICAL_ORDER: &[&str] = &[
-    "read:workspaces",
-    "read:docs",
-    "write:docs",
-    OAUTH_PROTOCOL_SCOPE_OFFLINE_ACCESS,
-  ];
   let mut normalized = Vec::with_capacity(scopes.len());
-  for &canonical in CANONICAL_ORDER {
+  for &canonical in OAUTH_ADMITTED_OPERATION_SCOPES {
     if scopes.iter().any(|token| token == canonical) {
       normalized.push(canonical.to_string());
     }
+  }
+  if scopes.iter().any(|token| token == OAUTH_PROTOCOL_SCOPE_OFFLINE_ACCESS) {
+    normalized.push(OAUTH_PROTOCOL_SCOPE_OFFLINE_ACCESS.to_string());
   }
 
   let has_operation_scope = normalized
@@ -452,5 +495,74 @@ impl ApiKeyStore for InMemoryApiKeyStore {
         .cloned()
         .collect(),
     )
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn oauth_scope_validation_admits_all_16_canonical_scopes_and_gates_admin_scopes() {
+    assert_eq!(OAUTH_ADMITTED_OPERATION_SCOPES.len(), 16);
+    assert_eq!(OAUTH_ADMITTED_OPERATION_SCOPES, MANUAL_MCP_API_KEY_SCOPES);
+
+    // Full canonical set plus duplicate and offline_access normalizes deterministically.
+    let mut input: Vec<String> = MANUAL_MCP_API_KEY_SCOPES
+      .iter()
+      .rev()
+      .map(|s| (*s).to_string())
+      .collect();
+    input.push(OAUTH_PROTOCOL_SCOPE_OFFLINE_ACCESS.to_string());
+    input.push("read:docs".to_string());
+    let normalized = validate_oauth_requested_scopes(&input).unwrap();
+    let mut expected: Vec<String> = MANUAL_MCP_API_KEY_SCOPES.iter().map(|s| (*s).to_string()).collect();
+    expected.push(OAUTH_PROTOCOL_SCOPE_OFFLINE_ACCESS.to_string());
+    assert_eq!(normalized, expected);
+
+    // offline_access alone and empty fail closed with EmptyOAuthOperationScope.
+    assert_eq!(
+      validate_oauth_requested_scopes(&[OAUTH_PROTOCOL_SCOPE_OFFLINE_ACCESS.into()]).unwrap_err(),
+      ApiKeyScopeValidationError::EmptyOAuthOperationScope
+    );
+    assert_eq!(
+      validate_oauth_requested_scopes(&[]).unwrap_err(),
+      ApiKeyScopeValidationError::EmptyOAuthOperationScope
+    );
+
+    // Legacy `admin` wildcard and unknown scopes fail closed with InvalidScope.
+    assert_eq!(
+      validate_oauth_requested_scopes(&["read:docs".into(), "admin".into()]).unwrap_err(),
+      ApiKeyScopeValidationError::InvalidScope("admin".into())
+    );
+    assert_eq!(
+      validate_oauth_requested_scopes(&["read:docs".into(), "write:unknown".into()]).unwrap_err(),
+      ApiKeyScopeValidationError::InvalidScope("write:unknown".into())
+    );
+
+    // Global-admin scope helpers gate users & organization strictly.
+    assert!(!scopes_require_global_admin(&[
+      "read:workspaces".into(),
+      "write:workspaces".into(),
+      "read:databases".into(),
+      "write:calendar".into(),
+      "write:automations".into(),
+      "read:document_graph".into(),
+      "read:templates".into(),
+    ]));
+    for admin_scope in ["read:users", "write:users", "read:organization", "write:organization"] {
+      assert!(is_global_admin_mcp_scope(admin_scope));
+      assert!(scopes_require_global_admin(&[admin_scope.into()]));
+      assert!(check_scopes_admin_requirement(&[admin_scope.into()], false).is_err());
+      assert!(check_scopes_admin_requirement(&[admin_scope.into()], true).is_ok());
+    }
+    assert_eq!(
+      check_scopes_admin_requirement(&["read:organization".into()], false).unwrap_err(),
+      ApiKeyScopeValidationError::AdminOrganizationScopeRequired
+    );
+    assert_eq!(
+      check_scopes_admin_requirement(&["read:organization".into(), "read:users".into()], false).unwrap_err(),
+      ApiKeyScopeValidationError::AdminUserScopeRequired
+    );
   }
 }

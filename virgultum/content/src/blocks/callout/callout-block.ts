@@ -13,15 +13,7 @@ import {
 import { DefaultInlineManagerExtension } from "../../inlines/preset/index";
 import { focusTextModel } from "../../rich-text/index";
 import { selectionFrame } from "../../caption/selection-frame";
-import {
-  calloutBlockContainerStyles,
-  calloutChildrenStyles,
-  calloutEmojiContainerStyles,
-  calloutEmojiStyles,
-  calloutHostStyles,
-  calloutIconOffset,
-  calloutSurface,
-} from "./callout-block-styles";
+import { calloutBlockStyles, calloutSurface } from "./callout-block-styles";
 import { openCalloutIconPicker } from "./icon-picker-wrapper";
 import {
   CalloutTitleHostIdentifier,
@@ -29,7 +21,7 @@ import {
 } from "./react-host";
 
 export class CalloutBlockComponent extends NativeContainerBlock<CalloutBlockModel> {
-  protected readonly blockStyles = "";
+  protected readonly blockStyles = calloutBlockStyles;
   override get topContenteditableElement() {
     return this.std.get(DocModeProvider).getEditorMode() === "edgeless"
       ? this.closest<BlockComponent>(EDGELESS_TOP_CONTENTEDITABLE_SELECTOR)
@@ -38,18 +30,17 @@ export class CalloutBlockComponent extends NativeContainerBlock<CalloutBlockMode
   protected mountBody() {
     const { model, store, ownerDocument: doc } = this;
     const host = this.std.getOptional(CalloutTitleHostIdentifier);
-    this.classList.add(calloutHostStyles);
     const surface = doc.createElement("div");
-    surface.className = calloutBlockContainerStyles;
+    surface.dataset.calloutSurface = "";
     const glyph = doc.createElement("div");
-    glyph.className = calloutEmojiContainerStyles;
+    glyph.dataset.calloutIcon = "";
     glyph.contentEditable = "false";
     const icon = doc.createElement("span");
-    icon.className = calloutEmojiStyles;
+    icon.dataset.calloutEmoji = "";
     icon.dataset.testid = "callout-emoji";
     glyph.append(icon);
     const content = doc.createElement("div");
-    content.className = calloutChildrenStyles;
+    content.dataset.calloutContent = "";
     const title = doc.createElement("div");
     title.contentEditable = "false";
     title.dataset.calloutTitle = "";
@@ -149,10 +140,14 @@ export class CalloutBlockComponent extends NativeContainerBlock<CalloutBlockMode
         const current = iconState.value;
         if (current && current.type !== "blob") {
           if (glyph.parentElement !== surface) surface.prepend(glyph);
-          glyph.style.marginTop = calloutIconOffset(model);
         } else glyph.remove();
         body.hidden = !expanded.value;
-        title.hidden = !model.props.type$.value;
+        const hasType = Boolean(model.props.type$.value);
+        title.hidden = !hasType;
+        if (hasType) surface.dataset.calloutTitled = "true";
+        else delete surface.dataset.calloutTitled;
+        if (store.readonly) surface.dataset.calloutReadonly = "true";
+        else delete surface.dataset.calloutReadonly;
         const { appearance, style } = calloutSurface(model);
         surface.dataset.calloutAppearance = appearance;
         Object.assign(surface.style, style);

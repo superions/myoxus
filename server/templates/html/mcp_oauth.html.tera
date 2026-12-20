@@ -45,6 +45,9 @@
       flex-direction: column;
       gap: var(--myoxus-spacing-md, 1.25rem);
     }
+    .mx-oauth-card--wide {
+      inline-size: min(100%, 46rem);
+    }
     .mx-oauth-header {
       display: flex;
       flex-direction: column;
@@ -154,42 +157,227 @@
       word-break: break-word;
     }
     .mx-oauth-section-title {
-      margin: 0 0 0.5rem;
+      margin: 0 0 0.45rem;
       font-size: 0.875rem;
-      font-weight: 600;
-      color: var(--myoxus-sem-text-secondary);
+      font-weight: 650;
+      color: var(--myoxus-sem-text-primary);
     }
     .mx-oauth-scopes {
+      list-style: none;
       margin: 0;
-      padding: 0 0 0 1.25rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.4rem;
-      font-size: 0.9rem;
-    }
-    .mx-oauth-optional-write {
-      margin-block-start: 0.75rem;
-      padding: 0.85rem 1rem;
+      padding: 0.65rem 0.85rem;
       border-radius: var(--myoxus-radius-md, 0.5rem);
       border: 1px solid var(--myoxus-sem-border-default);
       background: var(--myoxus-sem-surface-page);
       display: flex;
       flex-direction: column;
-      gap: 0.35rem;
+      gap: 0.5rem;
+      font-size: 0.875rem;
     }
-    .mx-oauth-checkbox-row {
+    .mx-oauth-scope-item {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .mx-oauth-scope-item + .mx-oauth-scope-item {
+      border-block-start: 1px solid var(--myoxus-sem-border-default);
+      padding-block-start: 0.5rem;
+    }
+    .mx-oauth-scope-code {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.1rem 0.45rem;
+      border-radius: var(--myoxus-radius-sm, 0.375rem);
+      border: 1px solid var(--myoxus-sem-border-default);
+      background: var(--myoxus-sem-surface-card);
+      color: var(--myoxus-sem-text-secondary);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.75rem;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+    .mx-oauth-scope-code--elevated {
+      border-color: var(--myoxus-sem-status-warning);
+      background: var(--myoxus-sem-status-pending-paper, var(--myoxus-sem-status-error-paper));
+      color: var(--myoxus-sem-text-primary);
+    }
+    .mx-oauth-optional-section {
+      display: flex;
+      flex-direction: column;
+      gap: 0.7rem;
+    }
+    .mx-oauth-optional-header {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+    .mx-oauth-scope-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0.75rem;
+    }
+    @media (min-width: 640px) {
+      .mx-oauth-scope-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    .mx-oauth-scope-group {
+      margin: 0;
+      padding: 0.75rem 0.8rem;
+      border-radius: var(--myoxus-radius-md, 0.5rem);
+      border: 1px solid var(--myoxus-sem-border-default);
+      background: var(--myoxus-sem-surface-page);
+      min-inline-size: 0;
+    }
+    .mx-oauth-scope-group-title {
+      float: inline-start;
+      inline-size: 100%;
+      padding: 0;
+      margin: 0 0 0.5rem;
+      font-size: 0.84rem;
+      font-weight: 650;
+      color: var(--myoxus-sem-text-primary);
+    }
+    .mx-oauth-scope-group-options {
+      clear: both;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+    .mx-oauth-scope-option {
       display: flex;
       align-items: flex-start;
-      gap: 0.6rem;
+      gap: 0.55rem;
+      padding: 0.45rem 0.5rem;
+      border-radius: var(--myoxus-radius-sm, 0.375rem);
+      border: 1px solid transparent;
       cursor: pointer;
-      font-weight: 500;
+      transition: background-color 120ms ease, border-color 120ms ease;
     }
-    .mx-oauth-checkbox-row input[type="checkbox"] {
-      margin-block-start: 0.2rem;
+    .mx-oauth-scope-option:hover {
+      background: var(--myoxus-sem-surface-card);
+      border-color: var(--myoxus-sem-border-default);
+    }
+    .mx-oauth-scope-option:has(input:checked) {
+      background: var(--myoxus-sem-surface-card);
+      border-color: var(--myoxus-sem-accent-primary);
+    }
+    .mx-oauth-scope-option input[type="checkbox"] {
+      margin-block-start: 0.18rem;
       inline-size: 1rem;
       block-size: 1rem;
       accent-color: var(--myoxus-sem-accent-primary);
       flex-shrink: 0;
+    }
+    .mx-oauth-scope-option-body {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.25rem;
+      min-inline-size: 0;
+    }
+    .mx-oauth-scope-option-label {
+      font-size: 0.835rem;
+      line-height: 1.4;
+      color: var(--myoxus-sem-text-primary);
+    }
+    .mx-oauth-warning-banner {
+      padding: 0.75rem 0.9rem;
+      border-radius: var(--myoxus-radius-md, 0.5rem);
+      border: 1px solid var(--myoxus-sem-status-warning);
+      border-inline-start-width: 4px;
+      background: var(--myoxus-sem-status-pending-paper, var(--myoxus-sem-status-error-paper));
+      color: var(--myoxus-sem-text-primary);
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+      font-size: 0.84rem;
+    }
+    .mx-oauth-warning-banner strong {
+      color: var(--myoxus-sem-status-error);
+      font-weight: 650;
+    }
+    .mx-oauth-admin-group {
+      border-radius: var(--myoxus-radius-md, 0.5rem);
+      border: 1px solid var(--myoxus-sem-status-warning);
+      background: var(--myoxus-sem-status-pending-paper, var(--myoxus-sem-status-error-paper));
+      overflow: hidden;
+    }
+    .mx-oauth-admin-summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 0.7rem 0.9rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      font-weight: 650;
+      font-size: 0.875rem;
+      color: var(--myoxus-sem-text-primary);
+    }
+    .mx-oauth-admin-summary::-webkit-details-marker { display: none; }
+    .mx-oauth-admin-summary::after {
+      content: "▾";
+      font-size: 0.9rem;
+      color: var(--myoxus-sem-status-warning);
+      transition: transform 150ms ease;
+      flex-shrink: 0;
+    }
+    .mx-oauth-admin-group[open] .mx-oauth-admin-summary::after {
+      transform: rotate(180deg);
+    }
+    .mx-oauth-admin-summary-main {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .mx-oauth-admin-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.1rem 0.5rem;
+      border-radius: 999px;
+      border: 1px solid var(--myoxus-sem-status-error);
+      background: var(--myoxus-sem-status-error-paper);
+      color: var(--myoxus-sem-status-error);
+      font-size: 0.72rem;
+      font-weight: 650;
+    }
+    .mx-oauth-admin-body {
+      border-block-start: 1px solid var(--myoxus-sem-status-warning);
+      padding: 0.8rem 0.9rem 0.9rem;
+      background: var(--myoxus-sem-surface-page);
+      display: flex;
+      flex-direction: column;
+      gap: 0.7rem;
+    }
+    .mx-oauth-warning-text {
+      margin: 0;
+      padding: 0.6rem 0.75rem;
+      border-radius: var(--myoxus-radius-sm, 0.375rem);
+      border-inline-start: 3px solid var(--myoxus-sem-status-warning);
+      background: var(--myoxus-sem-status-pending-paper, var(--myoxus-sem-status-error-paper));
+      color: var(--myoxus-sem-text-primary);
+      font-size: 0.82rem;
+    }
+    .mx-oauth-admin-options {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0.45rem;
+    }
+    @media (min-width: 640px) {
+      .mx-oauth-admin-options {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    .mx-oauth-scope-option--elevated:has(input:checked) {
+      border-color: var(--myoxus-sem-status-error);
+      background: var(--myoxus-sem-status-error-paper);
+    }
+    .mx-oauth-scope-option--elevated input[type="checkbox"] {
+      accent-color: var(--myoxus-sem-status-error);
     }
     .mx-oauth-hint {
       margin: 0;
@@ -344,7 +532,7 @@
       data-label-captcha-failed="{{ labels.captcha_failed }}"
       data-label-magic-link-sent="{{ labels.magic_link_sent }}">
   <main class="mx-oauth-shell">
-    <section class="mx-oauth-card" aria-labelledby="mcp-oauth-heading">
+    <section class="mx-oauth-card{% if state == "consent" or state == "connections" %} mx-oauth-card--wide{% endif %}" aria-labelledby="mcp-oauth-heading">
       <header class="mx-oauth-header">
         <div class="mx-oauth-brand">
           <div class="mx-oauth-brand-identity">
@@ -517,11 +705,23 @@
           {% endif %}
         </dl>
 
+        {% if has_elevated_requested_scopes %}
+        <div class="mx-oauth-warning-banner" role="note" data-mcp-oauth-elevated-warning>
+          <strong>{{ labels.explicit_admin_warning_heading }}</strong>
+          <span>{{ labels.admin_warning_body }}</span>
+        </div>
+        {% endif %}
+
         <div>
-          <p class="mx-oauth-section-title">{{ labels.permissions_heading }}</p>
+          <p class="mx-oauth-section-title">
+            {% if can_offer_optional_write %}{{ labels.baseline_permissions_heading }}{% else %}{{ labels.permissions_heading }}{% endif %}
+          </p>
           <ul class="mx-oauth-scopes">
             {% for scope in requested_scopes %}
-            <li>{{ scope.description }}</li>
+            <li class="mx-oauth-scope-item">
+              <span>{{ scope.description }}</span>
+              <code class="mx-oauth-scope-code{% if scope.elevated %} mx-oauth-scope-code--elevated{% endif %}">{{ scope.code }}</code>
+            </li>
             {% endfor %}
           </ul>
         </div>
@@ -530,13 +730,60 @@
           <input type="hidden" name="request_id" value="{{ request_id }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
-          {% if can_offer_optional_write %}
-          <div class="mx-oauth-optional-write">
-            <label class="mx-oauth-checkbox-row" for="mcp-oauth-allow-write">
-              <input id="mcp-oauth-allow-write" type="checkbox" name="allow_write_docs" value="1">
-              <span>{{ labels.optional_write_label }}</span>
-            </label>
-            <p class="mx-oauth-hint">{{ labels.optional_write_hint }}</p>
+          {% if can_offer_optional_write and optional_scope_groups %}
+          <div class="mx-oauth-optional-section" data-mcp-oauth-optional-scopes>
+            <div class="mx-oauth-optional-header">
+              <p class="mx-oauth-section-title" style="margin:0;">{{ labels.optional_permissions_heading }}</p>
+              <p class="mx-oauth-hint">{{ labels.optional_permissions_hint }}</p>
+            </div>
+
+            <div class="mx-oauth-scope-grid">
+              {% for group in optional_scope_groups %}
+                {% if not group.admin_only %}
+                <fieldset class="mx-oauth-scope-group" data-mcp-oauth-scope-group="{{ group.id }}">
+                  <legend class="mx-oauth-scope-group-title">{{ group.title }}</legend>
+                  <div class="mx-oauth-scope-group-options">
+                    {% for scope in group.scopes %}
+                    <label class="mx-oauth-scope-option" for="mcp-oauth-scope-{{ scope.input_id }}">
+                      <input id="mcp-oauth-scope-{{ scope.input_id }}" type="checkbox" name="allow_scopes" value="{{ scope.code }}" data-mcp-oauth-scope="{{ scope.code }}">
+                      <span class="mx-oauth-scope-option-body">
+                        <span class="mx-oauth-scope-option-label">{{ scope.description }}</span>
+                        <code class="mx-oauth-scope-code">{{ scope.code }}</code>
+                      </span>
+                    </label>
+                    {% endfor %}
+                  </div>
+                </fieldset>
+                {% endif %}
+              {% endfor %}
+            </div>
+
+            {% for group in optional_scope_groups %}
+              {% if group.admin_only %}
+              <details class="mx-oauth-admin-group" data-mcp-oauth-admin-group>
+                <summary class="mx-oauth-admin-summary">
+                  <span class="mx-oauth-admin-summary-main">
+                    <span>{{ group.title }}</span>
+                    <span class="mx-oauth-admin-badge">{{ labels.admin_badge_label }}</span>
+                  </span>
+                </summary>
+                <div class="mx-oauth-admin-body">
+                  <p class="mx-oauth-warning-text" role="note">{{ labels.admin_warning_body }}</p>
+                  <div class="mx-oauth-admin-options">
+                    {% for scope in group.scopes %}
+                    <label class="mx-oauth-scope-option mx-oauth-scope-option--elevated" for="mcp-oauth-scope-{{ scope.input_id }}">
+                      <input id="mcp-oauth-scope-{{ scope.input_id }}" type="checkbox" name="allow_scopes" value="{{ scope.code }}" data-mcp-oauth-scope="{{ scope.code }}">
+                      <span class="mx-oauth-scope-option-body">
+                        <span class="mx-oauth-scope-option-label">{{ scope.description }}</span>
+                        <code class="mx-oauth-scope-code mx-oauth-scope-code--elevated">{{ scope.code }}</code>
+                      </span>
+                    </label>
+                    {% endfor %}
+                  </div>
+                </div>
+              </details>
+              {% endif %}
+            {% endfor %}
           </div>
           {% endif %}
 

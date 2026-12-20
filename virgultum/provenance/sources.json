@@ -1333,13 +1333,13 @@
         },
         {
           "path": "virgultum/content/src/blocks/callout/callout-block-styles.ts",
-          "sha256": "5929391391f7a333167d5bdedf0a9bcf333b44af94fd30d37aef84d42c6244b4",
+          "sha256": "ea6bdae45b4d1b68614c133905f06edfa10c16bbfa2abb83680477543877401f",
           "originalPath": "blocksuite/affine/blocks/callout/src/callout-block-styles.ts",
           "originalGitBlob": "d91eb467cdc13481589564e5571934e2f6e097c5"
         },
         {
           "path": "virgultum/content/src/blocks/callout/callout-block.ts",
-          "sha256": "c2e379a8202ec81fa0401085257ece5d31172e9353f7e90ca1491a0cd7c1244c",
+          "sha256": "a112fa83e49b12e31977d266af4f0d9b8ea72f5e6369c89c32e218028b992977",
           "originalPath": "blocksuite/affine/blocks/callout/src/callout-block.ts",
           "originalGitBlob": "b25090bf5e27f935200e464a9dfb30523fb43c84"
         },

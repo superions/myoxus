@@ -15,12 +15,16 @@ use axum::extract::{Form, FromRequest, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use chrono::{Duration, Utc};
-use myoxus_application::api_key::{generate_key_material, hash_secret_token};
+use myoxus_application::api_key::{
+  check_scopes_admin_requirement, generate_key_material, hash_secret_token, is_global_admin_mcp_scope,
+  scopes_require_global_admin,
+};
 use myoxus_application::mcp_oauth::{
   AuthRequestIssueContext, CimdClientResolver, MCP_OAUTH_AUTH_REQUEST_TTL_SECONDS, McpOAuthAuthorizer,
-  McpOAuthAuthorizerPort, McpOAuthInstanceOrigin, McpOAuthIssuer, McpOAuthIssuerPort, McpOAuthRegistrar,
+  McpOAuthAuthorizerPort, McpOAuthError, McpOAuthInstanceOrigin, McpOAuthIssuer, McpOAuthIssuerPort, McpOAuthRegistrar,
   McpOAuthStoreAdapter, NewAuthorizationRequest, OAuthConsentDecision, build_mcp_oauth_addons_with_context,
-  plan_oauth_authorization_scopes, resolve_oauth_consent_grant, validate_redirect_uri_against_cimd,
+  eligible_optional_scope_groups, plan_oauth_authorization_scopes, resolve_oauth_consent_grant,
+  validate_redirect_uri_against_cimd,
 };
 use oxide_auth::endpoint::{
   OAuthError, OwnerConsent, PreGrant, QueryParameter, Scopes, Solicitation, Template, WebResponse,
@@ -157,8 +161,54 @@ fn build_scope_views(
       description: renderer
         .map(|r| myoxus_public_render::localize_mcp_oauth_scope(r, locale, code))
         .unwrap_or_else(|| code.clone()),
+      input_id: myoxus_public_render::mcp_oauth_scope_input_id(code),
+      elevated: is_global_admin_mcp_scope(code),
     })
     .collect()
+}
+
+fn build_optional_scope_group_views(
+  state: &ApiState,
+  locale: &str,
+  is_active_global_admin: bool,
+) -> Vec<myoxus_public_render::McpOAuthOptionalScopeGroupView> {
+  let renderer = state.html_renderer().ok();
+  eligible_optional_scope_groups(is_active_global_admin)
+    .into_iter()
+    .map(|group| {
+      let id = group.id.as_str().to_string();
+      let title = renderer
+        .map(|r| myoxus_public_render::localize_mcp_oauth_scope_group_title(r, locale, &id))
+        .unwrap_or_else(|| id.clone());
+      let scopes = group
+        .scopes
+        .iter()
+        .map(|&code| myoxus_public_render::McpOAuthScopeView {
+          code: code.to_string(),
+          description: renderer
+            .map(|r| myoxus_public_render::localize_mcp_oauth_scope(r, locale, code))
+            .unwrap_or_else(|| code.to_string()),
+          input_id: myoxus_public_render::mcp_oauth_scope_input_id(code),
+          elevated: is_global_admin_mcp_scope(code),
+        })
+        .collect();
+      myoxus_public_render::McpOAuthOptionalScopeGroupView {
+        id,
+        title,
+        admin_only: group.admin_only,
+        scopes,
+      }
+    })
+    .collect()
+}
+
+/// Authoritative live global-administrator check (`is_admin && !disabled`) read
+/// directly from the auth store rather than cached session snapshots.
+async fn resolve_is_active_global_admin(state: &ApiState, user_id: myoxus_domain::ids::UserId) -> bool {
+  match state.auth().get_user_by_id(user_id).await {
+    Ok(Some(user)) => user.is_admin && !user.disabled,
+    _ => false,
+  }
 }
 
 fn build_sso_provider_views(providers: &[String]) -> Vec<myoxus_public_render::McpOAuthSsoProviderView> {
@@ -802,6 +852,8 @@ async fn render_error_state(
       client_name: None,
       client_origin: None,
       requested_scopes: Vec::new(),
+      optional_scope_groups: Vec::new(),
+      has_elevated_requested_scopes: false,
       can_offer_optional_write: false,
       can_issue_refresh_token: false,
       captcha_enabled: state.captcha().is_enabled(),
@@ -925,6 +977,8 @@ pub async fn authorize_handler(
             client_name: Some(&record.client_name),
             client_origin: Some(&record.client_origin),
             requested_scopes: Vec::new(),
+            optional_scope_groups: Vec::new(),
+            has_elevated_requested_scopes: false,
             can_offer_optional_write: false,
             can_issue_refresh_token: record.refresh_allowed,
             captcha_enabled,
@@ -973,8 +1027,32 @@ pub async fn authorize_handler(
           record
         };
 
+        let is_active_global_admin = resolve_is_active_global_admin(&state, active.user.id).await;
+        if !bound_record.scope_omitted
+          && let Err(err) = check_scopes_admin_requirement(&bound_record.requested_scopes, is_active_global_admin)
+        {
+          let _ = store.cancel_authorization_request(bound_record.id).await;
+          let mut resp = build_verified_error_redirect(
+            &bound_record.redirect_uri,
+            &origin,
+            bound_record.state.as_deref(),
+            "access_denied",
+            &err.to_string(),
+          );
+          clear_mcp_oauth_csrf_cookie(resp.headers_mut(), &origin);
+          return resp;
+        }
+
         let bound_req_id = bound_record.id.to_string();
         let scope_views = build_scope_views(&state, locale, &bound_record.requested_scopes);
+        let optional_scope_groups = if bound_record.scope_omitted {
+          build_optional_scope_group_views(&state, locale, is_active_global_admin)
+        } else {
+          Vec::new()
+        };
+        let has_elevated_requested_scopes =
+          !bound_record.scope_omitted && scopes_require_global_admin(&bound_record.requested_scopes);
+        let optional_scope_groups_json = serde_json::to_value(&optional_scope_groups).unwrap_or_default();
         render_authorize_or_json(
           &state,
           &headers,
@@ -993,6 +1071,10 @@ pub async fn authorize_handler(
             "scope_omitted": bound_record.scope_omitted,
             "requested_scopes": bound_record.requested_scopes,
             "can_offer_optional_write": bound_record.scope_omitted,
+            "can_offer_optional_scopes": bound_record.scope_omitted,
+            "optional_scope_groups": optional_scope_groups_json,
+            "is_active_global_admin": is_active_global_admin,
+            "has_elevated_requested_scopes": has_elevated_requested_scopes,
             "can_issue_refresh_token": bound_record.refresh_allowed,
             "grant_expiry_days": 30,
           }),
@@ -1009,6 +1091,8 @@ pub async fn authorize_handler(
             client_name: Some(&bound_record.client_name),
             client_origin: Some(&bound_record.client_origin),
             requested_scopes: scope_views,
+            optional_scope_groups,
+            has_elevated_requested_scopes,
             can_offer_optional_write: bound_record.scope_omitted,
             can_issue_refresh_token: bound_record.refresh_allowed,
             captcha_enabled,
@@ -1134,6 +1218,24 @@ pub async fn authorize_handler(
     }
   };
 
+  let fresh_is_active_global_admin = if let Some(ref active) = active_session {
+    resolve_is_active_global_admin(&state, active.user.id).await
+  } else {
+    false
+  };
+  if active_session.is_some()
+    && !scope_plan.scope_omitted
+    && let Err(err) = check_scopes_admin_requirement(&scope_plan.requested_scopes, fresh_is_active_global_admin)
+  {
+    return build_verified_error_redirect(
+      redirect_uri,
+      &origin,
+      query.state.as_deref(),
+      "access_denied",
+      &err.to_string(),
+    );
+  }
+
   let csrf_material = generate_key_material(MCP_OAUTH_CSRF_PREFIX);
   let now = Utc::now();
   let record = match store
@@ -1201,6 +1303,8 @@ pub async fn authorize_handler(
           client_name: Some(&record.client_name),
           client_origin: Some(&record.client_origin),
           requested_scopes: Vec::new(),
+          optional_scope_groups: Vec::new(),
+          has_elevated_requested_scopes: false,
           can_offer_optional_write: false,
           can_issue_refresh_token: record.refresh_allowed,
           captcha_enabled,
@@ -1214,6 +1318,14 @@ pub async fn authorize_handler(
     }
     Some(active) => {
       let scope_views = build_scope_views(&state, locale, &record.requested_scopes);
+      let optional_scope_groups = if record.scope_omitted {
+        build_optional_scope_group_views(&state, locale, fresh_is_active_global_admin)
+      } else {
+        Vec::new()
+      };
+      let has_elevated_requested_scopes =
+        !record.scope_omitted && scopes_require_global_admin(&record.requested_scopes);
+      let optional_scope_groups_json = serde_json::to_value(&optional_scope_groups).unwrap_or_default();
       render_authorize_or_json(
         &state,
         &headers,
@@ -1232,6 +1344,10 @@ pub async fn authorize_handler(
           "scope_omitted": record.scope_omitted,
           "requested_scopes": record.requested_scopes,
           "can_offer_optional_write": record.scope_omitted,
+          "can_offer_optional_scopes": record.scope_omitted,
+          "optional_scope_groups": optional_scope_groups_json,
+          "is_active_global_admin": fresh_is_active_global_admin,
+          "has_elevated_requested_scopes": has_elevated_requested_scopes,
           "can_issue_refresh_token": record.refresh_allowed,
           "grant_expiry_days": 30,
         }),
@@ -1248,6 +1364,8 @@ pub async fn authorize_handler(
           client_name: Some(&record.client_name),
           client_origin: Some(&record.client_origin),
           requested_scopes: scope_views,
+          optional_scope_groups,
+          has_elevated_requested_scopes,
           can_offer_optional_write: record.scope_omitted,
           can_issue_refresh_token: record.refresh_allowed,
           captcha_enabled,
@@ -1546,30 +1664,50 @@ pub async fn login_handler(
   }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default)]
 pub struct McpOAuthConsentForm {
   pub request_id: String,
   pub csrf_token: String,
   /// `"allow"` or `"deny"`.
   pub decision: String,
-  #[serde(default)]
   pub allow_write_docs: Option<String>,
-  #[serde(default)]
   pub allow_continued_access: Option<String>,
+  /// Multi-value optional scope checkboxes (`allow_scopes=<scope>`).
+  pub allow_scopes: Vec<String>,
+}
+
+impl McpOAuthConsentForm {
+  fn from_pairs(pairs: Vec<(String, String)>) -> Self {
+    let mut form = Self::default();
+    for (key, value) in pairs {
+      match key.as_str() {
+        "request_id" if form.request_id.is_empty() => form.request_id = value,
+        "csrf_token" if form.csrf_token.is_empty() => form.csrf_token = value,
+        "decision" if form.decision.is_empty() => form.decision = value,
+        "allow_write_docs" => form.allow_write_docs = Some(value),
+        "allow_continued_access" => form.allow_continued_access = Some(value),
+        "allow_scopes" | "allow_scopes[]" | "allow_scope" => form.allow_scopes.push(value),
+        _ => {}
+      }
+    }
+    form
+  }
 }
 
 /// `POST /api/auth/mcp/oauth/consent` — binds explicit user consent (Allow or
-/// Cancel, plus optional `write:docs` opt-in when `scope` was omitted) to the
+/// Cancel, plus optional capability opt-ins when `scope` was omitted) to the
 /// persisted authorization request and authenticated person/session.
 ///
-/// Rechecks active account, CSRF cookie + DB hash, person/session binding
-/// (failing closed on account/cookie switch), and CIMD/redirect validity before
-/// executing `oxide-auth`'s `AuthorizationFlow` or returning `access_denied`.
+/// Rechecks active account, fresh active-global-administrator status, CSRF
+/// cookie + DB hash, person/session binding (failing closed on account/cookie
+/// switch), and CIMD/redirect validity before executing `oxide-auth`'s
+/// `AuthorizationFlow` or returning `access_denied` / `invalid_scope`.
 pub async fn consent_handler(
   State(state): State<ApiState>,
   headers: HeaderMap,
-  Form(form): Form<McpOAuthConsentForm>,
+  Form(pairs): Form<Vec<(String, String)>>,
 ) -> Response {
+  let form = McpOAuthConsentForm::from_pairs(pairs);
   let origin = match resolve_enabled_oauth_origin(&state).await {
     Ok(origin) => origin,
     Err(resp) => return resp,
@@ -1721,25 +1859,35 @@ pub async fn consent_handler(
     .as_deref()
     .map(|raw| parse_bool_form_flag(Some(raw)))
     .unwrap_or(true);
+  let is_active_global_admin = resolve_is_active_global_admin(&state, active.user.id).await;
 
   let admitted = match resolve_oauth_consent_grant(
     record.scope_omitted,
     &record.requested_scopes,
     client.supports_refresh_token(),
+    is_active_global_admin,
     OAuthConsentDecision {
       allow_write_docs,
+      optional_scopes: form.allow_scopes,
       allow_continued_access,
     },
   ) {
     Ok(admitted) => admitted,
     Err(err) => {
-      return build_verified_error_redirect(
+      let _ = store.cancel_authorization_request(record.id).await;
+      let error_code = match err {
+        McpOAuthError::AccessDenied(_) => "access_denied",
+        _ => "invalid_scope",
+      };
+      let mut resp = build_verified_error_redirect(
         &record.redirect_uri,
         &origin,
         record.state.as_deref(),
-        "invalid_scope",
+        error_code,
         &err.to_string(),
       );
+      clear_mcp_oauth_csrf_cookie(resp.headers_mut(), &origin);
+      return resp;
     }
   };
 
@@ -1939,6 +2087,8 @@ pub async fn connections_get_handler(
             client_name: None,
             client_origin: None,
             requested_scopes: Vec::new(),
+            optional_scope_groups: Vec::new(),
+            has_elevated_requested_scopes: false,
             can_offer_optional_write: false,
             can_issue_refresh_token: false,
             captcha_enabled,
@@ -2038,6 +2188,8 @@ pub async fn connections_get_handler(
             client_name: None,
             client_origin: None,
             requested_scopes: Vec::new(),
+            optional_scope_groups: Vec::new(),
+            has_elevated_requested_scopes: false,
             can_offer_optional_write: false,
             can_issue_refresh_token: false,
             captcha_enabled,
@@ -2594,5 +2746,26 @@ mod tests {
     assert!(MCP_OAUTH_HTML_CSP.contains("script-src 'self'"));
     assert!(MCP_OAUTH_HTML_CSP.contains("frame-ancestors 'none'"));
     assert!(!MCP_OAUTH_HTML_CSP.contains("[::1]"));
+  }
+
+  #[tokio::test]
+  async fn consent_form_parses_repeated_allow_scopes_and_legacy_allow_write_docs() {
+    let body = "request_id=00000000-0000-0000-0000-000000000001&csrf_token=csrf-tok&allow_scopes=write%3Adocs&allow_scopes=write%3Aworkspaces&allow_scopes=read%3Adatabases&allow_write_docs=1&decision=allow&decision=allow";
+    let req = Request::builder()
+      .method("POST")
+      .uri("/api/auth/mcp/oauth/consent")
+      .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+      .body(Body::from(body))
+      .unwrap();
+    let Form(pairs) = Form::<Vec<(String, String)>>::from_request(req, &()).await.unwrap();
+    let parsed = McpOAuthConsentForm::from_pairs(pairs);
+    assert_eq!(parsed.request_id, "00000000-0000-0000-0000-000000000001");
+    assert_eq!(parsed.csrf_token, "csrf-tok");
+    assert_eq!(parsed.decision, "allow");
+    assert_eq!(parsed.allow_write_docs.as_deref(), Some("1"));
+    assert_eq!(
+      parsed.allow_scopes,
+      vec!["write:docs", "write:workspaces", "read:databases"]
+    );
   }
 }

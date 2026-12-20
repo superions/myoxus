@@ -1125,10 +1125,21 @@ central relay or manual API key required:
    over HTTPS to `https://${MYOXUS_HOST}/mcp`; trailing slashes or mismatched
    origins fail closed against RFC 8707 `resource` validation.
 4. Complete browser sign-in and consent directly on your Myoxus server:
-   - Leave the write checkbox unchecked for the default **read-only** grant
-     (`read:workspaces`, `read:docs`).
-   - Check **Allow creating and editing documents (`write:docs`)** to allow
-     creating and patching documents.
+   - Leave all optional capability checkboxes unchecked for the default
+     **read-only** grant (`read:workspaces`, `read:docs`).
+   - Optionally check any capability group you need: Documents write
+     (`write:docs`), Workspaces & Git Sync (`write:workspaces`), Databases
+     (`read:databases`, `write:databases`), Calendar (`read:calendar`,
+     `write:calendar`), Automations (`read:automations`, `write:automations`),
+     or Knowledge Graph & Templates (`read:document_graph`, `read:templates`).
+   - Active global administrators additionally see a collapsed, elevated-warning
+     **Users & Organization** section (`read:users`, `write:users`,
+     `read:organization`, `write:organization`); non-admin accounts never see
+     or receive those scopes.
+   - Manual API-key setup in **Workspace Settings → Integrations → MCP Server**
+     exposes the same 16 canonical scopes with read-only defaults and an
+     active-global-admin section while keeping `mcp:<workspace_id>` strictly as
+     a descriptive label.
 5. To revoke access or switch scopes/instances, disconnect the client at
    `https://<your-host>/api/auth/mcp/oauth/connections` (available even if
    `mcp.oauth.enabled` is later turned off) and use Antigravity's native

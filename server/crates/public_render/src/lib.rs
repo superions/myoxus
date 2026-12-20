@@ -8,8 +8,9 @@ pub mod assets;
 pub mod catalog;
 pub use catalog::{HTML_CATALOG_FILES, HtmlRenderer, HtmlRendererProvider, McpOAuthLabels};
 pub use response_pages::{
-  McpOAuthGrantView, McpOAuthPageContext, McpOAuthPageState, McpOAuthScopeView, McpOAuthSsoProviderView,
-  localize_mcp_oauth_scope, render_mcp_oauth_page,
+  McpOAuthGrantView, McpOAuthOptionalScopeGroupView, McpOAuthPageContext, McpOAuthPageState, McpOAuthScopeView,
+  McpOAuthSsoProviderView, localize_mcp_oauth_scope, localize_mcp_oauth_scope_group_title, mcp_oauth_scope_input_id,
+  render_mcp_oauth_page,
 };
 pub mod excerpt;
 pub mod highlight;

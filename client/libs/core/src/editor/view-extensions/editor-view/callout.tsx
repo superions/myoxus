@@ -359,7 +359,7 @@ function BoundTitle({
   return <CalloutTitle {...useSignalValue(state)} />;
 }
 function BoundIcon({ state }: { state: ReadonlySignal<IconData | undefined> }) {
-  return <IconRenderer data={useSignalValue(state)} />;
+  return <IconRenderer data={useSignalValue(state)} size={20} />;
 }
 export function patchCalloutTitleHost(mountPortal: MountReactPortal) {
   return CalloutTitleHostExtension({

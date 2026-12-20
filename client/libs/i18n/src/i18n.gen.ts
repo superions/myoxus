@@ -18477,6 +18477,40 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.trigger.webhook"](): string;
   /** Integrations */
   ["com.myoxus.integration.integrations"](): string;
+  /** Administer user accounts, global admin roles, organizational units and memberships as an active global administrator. */
+  ["com.myoxus.integration.mcp-server.capabilities.admin.desc"](): string;
+  /** Manage calendar events, free/busy checks, conflicts, RSVP and ICS transfers alongside workspace automation rules and runs. */
+  ["com.myoxus.integration.mcp-server.capabilities.calendar-automations.desc"](): string;
+  /** Calendar & Automations */
+  ["com.myoxus.integration.mcp-server.capabilities.calendar-automations.title"](): string;
+  /** Manage server-backed Databases, schemas, views, rows, CSV/JSON/Notion transfers, workspace tasks, recurrence, reminders and database assistants. */
+  ["com.myoxus.integration.mcp-server.capabilities.databases.desc"](): string;
+  /** Available MCP tools depend on the scopes granted to the key and your live workspace, document or admin permissions. */
+  ["com.myoxus.integration.mcp-server.capabilities.description"](): string;
+  /** Read, create, patch and organize pages, folders, tags, comments, attachments and document templates. */
+  ["com.myoxus.integration.mcp-server.capabilities.documents.desc"](): string;
+  /** Documents & Rich Blocks */
+  ["com.myoxus.integration.mcp-server.capabilities.documents.title"](): string;
+  /** Inspect permissions, version history, diffs and trash, validate Mermaid diagrams, import or export Office and PDF files, export workspace bundles and submit transcriptions. */
+  ["com.myoxus.integration.mcp-server.capabilities.governance-office.desc"](): string;
+  /** Governance, Diagrams & Office Hub */
+  ["com.myoxus.integration.mcp-server.capabilities.governance-office.title"](): string;
+  /** Browse presentation templates, create and patch decks, inspect slides and previews, and import or export PPTX. */
+  ["com.myoxus.integration.mcp-server.capabilities.presentations.desc"](): string;
+  /** Presentations (DeckCraft) */
+  ["com.myoxus.integration.mcp-server.capabilities.presentations.title"](): string;
+  /** Run keyword and RAG context search, query metadata catalogs, inspect graph links and unlinked mentions, manage review planning and validate or transfer OKF bundles. */
+  ["com.myoxus.integration.mcp-server.capabilities.search-graph.desc"](): string;
+  /** Search, Knowledge Graph & OKF v0.3 */
+  ["com.myoxus.integration.mcp-server.capabilities.search-graph.title"](): string;
+  /** Read ranges and formulas, create, edit and duplicate spreadsheets, import or export files, and work with embedded calculation tables. */
+  ["com.myoxus.integration.mcp-server.capabilities.workbooks.desc"](): string;
+  /** Spreadsheets & Calculation Tables */
+  ["com.myoxus.integration.mcp-server.capabilities.workbooks.title"](): string;
+  /** Manage workspace settings, members, branding and PDF defaults, inspect and trigger Git Sync, execute cross-workspace moves and manage inbox notifications. */
+  ["com.myoxus.integration.mcp-server.capabilities.workspace-ops.desc"](): string;
+  /** Workspaces, Cross-Workspace Ops & Git Sync */
+  ["com.myoxus.integration.mcp-server.capabilities.workspace-ops.title"](): string;
   /** Copy JSON */
   ["com.myoxus.integration.mcp-server.config.copy-json"](): string;
   /** No MCP API key found. Create one first. */
@@ -18487,18 +18521,78 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.mcp-server.config.title"](): string;
   /** The MCP API key secret is shown only once. Delete and recreate the key to copy the JSON config. */
   ["com.myoxus.integration.mcp-server.copy-json.disabled-hint"](): string;
-  /** Allow MCP clients to search, read and, when permitted, write Myoxus documents. */
+  /** Allow MCP clients to read and, when permitted, manage Myoxus documents, databases, calendar, automations and workspace tools. */
   ["com.myoxus.integration.mcp-server.desc"](): string;
   /** MCP Server */
   ["com.myoxus.integration.mcp-server.name"](): string;
-  /** Adds write:workspaces for workspace metadata and publication settings. Your current workspace permissions still apply. */
+  /** Global Admin */
+  ["com.myoxus.integration.mcp-server.scope-group.admin.badge"](): string;
+  /** Users & Organization */
+  ["com.myoxus.integration.mcp-server.scope-group.admin.title"](): string;
+  /** Elevated scopes for user and organization administration. Only active global administrators can mint or call these scopes; server-side authorization is rechecked on every call. */
+  ["com.myoxus.integration.mcp-server.scope-group.admin.warning"](): string;
+  /** Databases & Tasks */
+  ["com.myoxus.integration.mcp-server.scope-group.databases.title"](): string;
+  /** Documents, Presentations & Spreadsheets */
+  ["com.myoxus.integration.mcp-server.scope-group.documents.title"](): string;
+  /** Knowledge Graph & Templates */
+  ["com.myoxus.integration.mcp-server.scope-group.graph-templates.title"](): string;
+  /** Workspaces & Git Sync */
+  ["com.myoxus.integration.mcp-server.scope-group.workspaces.title"](): string;
+  /** Inspect workspace automation rules, execution runs and dead-letter queues with redacted secrets. */
+  ["com.myoxus.integration.mcp-server.scope.automations-read.desc"](): string;
+  /** Create and disable workspace automations and retry or stop automation runs. */
+  ["com.myoxus.integration.mcp-server.scope.automations-write.desc"](): string;
+  /** List calendar events, check conflicts and free/busy slots, inspect series, accounts and tags, and export ICS. */
+  ["com.myoxus.integration.mcp-server.scope.calendar-read.desc"](): string;
+  /** Create, update and delete calendar events, update RSVP status, control recurrence, manage event tags and import ICS. */
+  ["com.myoxus.integration.mcp-server.scope.calendar-write.desc"](): string;
+  /** List, query, search and export server-backed Databases, saved views, tasks, recurrence rules, reminders and assistants. */
+  ["com.myoxus.integration.mcp-server.scope.databases-read.desc"](): string;
+  /** Create and update Databases, fields, views, rows, bulk operations, tasks, recurrence, reminders, imports and database assistants. */
+  ["com.myoxus.integration.mcp-server.scope.databases-write.desc"](): string;
+  /** Search and read documents, presentations, spreadsheets, folders, tags, comments, blobs and exports. Enabled by default for least-privilege read access. */
+  ["com.myoxus.integration.mcp-server.scope.docs-read.desc"](): string;
+  /** Read document links, backlinks and unlinked mentions across authorized documents. */
+  ["com.myoxus.integration.mcp-server.scope.document-graph-read.desc"](): string;
+  /** Knowledge graph read access */
+  ["com.myoxus.integration.mcp-server.scope.document-graph-read.title"](): string;
+  /** Inspect organization details, unit types, organizational units, memberships and delete previews. */
+  ["com.myoxus.integration.mcp-server.scope.organization-read.desc"](): string;
+  /** Organization read access */
+  ["com.myoxus.integration.mcp-server.scope.organization-read.title"](): string;
+  /** Create, update, move, change status of and delete organizational units and manage unit memberships. */
+  ["com.myoxus.integration.mcp-server.scope.organization-write.desc"](): string;
+  /** Organization write access */
+  ["com.myoxus.integration.mcp-server.scope.organization-write.title"](): string;
+  /** Read access */
+  ["com.myoxus.integration.mcp-server.scope.read.title"](): string;
+  /** List template suggestions, Database starter templates and Database row templates. */
+  ["com.myoxus.integration.mcp-server.scope.templates-read.desc"](): string;
+  /** Templates read access */
+  ["com.myoxus.integration.mcp-server.scope.templates-read.title"](): string;
+  /** List and inspect user accounts across the server. */
+  ["com.myoxus.integration.mcp-server.scope.users-read.desc"](): string;
+  /** Users read access */
+  ["com.myoxus.integration.mcp-server.scope.users-read.title"](): string;
+  /** Create, update, suspend, enable and delete user accounts, issue reset links and manage global admin status. */
+  ["com.myoxus.integration.mcp-server.scope.users-write.desc"](): string;
+  /** Users write access */
+  ["com.myoxus.integration.mcp-server.scope.users-write.title"](): string;
+  /** Update workspace metadata, publication, branding and PDF settings, trigger Git Sync and mark notifications as read. Your current workspace permissions still apply. */
   ["com.myoxus.integration.mcp-server.scope.workspace-write.desc"](): string;
   /** Workspace settings write access */
   ["com.myoxus.integration.mcp-server.scope.workspace-write.title"](): string;
-  /** Adds write:docs. Your current workspace and document permissions still apply. */
+  /** List authorized workspaces, members, templates, Git Sync status, branding, PDF settings and notifications. Enabled by default for least-privilege read access. */
+  ["com.myoxus.integration.mcp-server.scope.workspaces-read.desc"](): string;
+  /** Create, edit, patch and organize documents, presentations, spreadsheets, folders, tags, comments and assets. Your current workspace and document permissions still apply. */
   ["com.myoxus.integration.mcp-server.scope.write.desc"](): string;
   /** Write access */
   ["com.myoxus.integration.mcp-server.scope.write.title"](): string;
+  /** Select at least one scope to create an MCP API key. */
+  ["com.myoxus.integration.mcp-server.scopes.empty-warning"](): string;
+  /** Selected scopes for new key */
+  ["com.myoxus.integration.mcp-server.scopes.selected-label"](): string;
   /** Create new */
   ["com.myoxus.integration.mcp-server.token.create"](): string;
   /** This personal key acts with your current permissions and selected scopes across workspaces. The workspace and key names are labels, not access limits. Keep the secret secure; deleting the key revokes access. */
