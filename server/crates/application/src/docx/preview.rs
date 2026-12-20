@@ -464,6 +464,11 @@ impl PreviewProjector {
         }
       },
       Block::FootnoteDefinition { .. }
+      | Block::Bpmn { .. }
+      | Block::Attachment { .. }
+      | Block::EmbedSyncedDoc { .. }
+      | Block::DocumentIndex { .. }
+      | Block::Event { .. }
       | Block::TableOfContents { .. }
       | Block::TablePlaceholder { .. }
       | Block::OpaqueReference { .. }

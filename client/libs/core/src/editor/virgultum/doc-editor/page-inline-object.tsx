@@ -76,7 +76,13 @@ function Mention({ id }: { id: string }) {
     </span>
   );
 }
-function Reference({ reference }: { reference: ReferenceInfo }) {
+function Reference({
+  reference,
+  readonly,
+}: {
+  reference: ReferenceInfo;
+  readonly: boolean;
+}) {
   const guard = useService(GuardService),
     docs = useService(DocsService),
     workspace = useService(WorkspaceService).workspace;
@@ -111,6 +117,7 @@ function Reference({ reference }: { reference: ReferenceInfo }) {
       workspaceId={current?.collection.id ?? workspaceId}
       params={search}
       title={title}
+      previewTrigger={readonly ? "contextmenu" : "hover"}
       resolutionState={
         current === undefined
           ? "checking"
@@ -134,7 +141,7 @@ export default function PageInline({
   field: HTMLElement;
 }) {
   if (object.kind === "reference")
-    return <Reference reference={object.reference} />;
+    return <Reference reference={object.reference} readonly={readonly} />;
   if (object.kind === "citation")
     return (
       <Citation object={object} line={line} field={field} readonly={readonly} />

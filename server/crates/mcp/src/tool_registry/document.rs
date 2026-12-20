@@ -411,6 +411,34 @@ pub(super) fn document_block_properties_schema() -> Value {
     "latex".into(),
     json!({"type":"string","maxLength":1048576,"description":"Block formula (myoxus:latex) only: new source. Omission preserves the source; an explicit empty string clears it without deleting or converting the block."}),
   );
+  properties.insert(
+    "xml".into(),
+    json!({"type":"string","minLength":1,"maxLength":1048576,"description":"BPMN 2.0 block (myoxus:bpmn) only: new BPMN 2.0 XML source (up to 1 MiB)."}),
+  );
+  properties.insert(
+    "name".into(),
+    json!({"type":"string","minLength":1,"maxLength":512,"description":"Attachment block (myoxus:attachment) only: display filename."}),
+  );
+  properties.insert(
+    "mimeType".into(),
+    json!({"type":"string","minLength":1,"maxLength":256,"description":"Attachment block (myoxus:attachment) only: MIME media type."}),
+  );
+  properties.insert(
+    "pageId".into(),
+    json!({"type":"string","minLength":1,"maxLength":512,"description":"Synced document embed (myoxus:embed-synced-doc) only: same-workspace target external document key (checked for live DocAction::Read)."}),
+  );
+  properties.insert(
+    "maxDepth".into(),
+    json!({"type":"integer","minimum":1,"maximum":6,"description":"Table of contents (myoxus:table-of-contents) only: maximum heading level (1..=6)."}),
+  );
+  properties.insert(
+    "folderId".into(),
+    change(json!({"type":"string","minLength":1,"maxLength":256,"description":"Document directory index (myoxus:document-index) only: target folder ID filter."})),
+  );
+  properties.insert(
+    "eventId".into(),
+    json!({"type":"string","format":"uuid","description":"Calendar event card (myoxus:event) only: same-workspace native calendar event UUID."}),
+  );
   properties.insert("icon".into(),change(json!({"oneOf":[
     {"type":"object","required":["type","unicode"],"additionalProperties":false,"properties":{"type":{"const":"emoji"},"unicode":{"type":"string","minLength":1,"maxLength":64,"not":{"pattern":"[\\u0000-\\u001f\\u007f-\\u009f]"}}}},
     {"type":"object","required":["type","name","color"],"additionalProperties":false,"properties":{"type":{"const":"myoxus-icon"},"name":{"type":"string","minLength":1,"maxLength":128,"description":"Canonical editor glyph name without the Icon suffix."},"color":palette}}
@@ -526,6 +554,54 @@ pub(super) fn document_fragment_schema(min_items: usize, allow_images: bool, all
               "title": { "type": "string" }, "caption": { "type": "string" }
             }
           },
+          {
+            "type": "object", "required": ["kind", "xml"], "additionalProperties": false,
+            "properties": {
+              "kind": { "const": "bpmn" }, "xml": { "type": "string", "minLength": 1, "maxLength": 1048576 },
+              "title": { "type": "string", "maxLength": 512 }, "caption": { "type": "string", "maxLength": 4096 }
+            }
+          },
+          {
+            "type": "object", "required": ["kind", "sourceId", "name"], "additionalProperties": false,
+            "properties": {
+              "kind": { "const": "attachment" },
+              "sourceId": { "type": "string", "minLength": 1, "maxLength": 512 },
+              "name": { "type": "string", "minLength": 1, "maxLength": 512 },
+              "size": { "type": "integer", "minimum": 0 },
+              "mimeType": { "type": "string", "maxLength": 256 },
+              "caption": { "type": "string", "maxLength": 4096 }
+            }
+          },
+          {
+            "type": "object", "required": ["kind", "pageId"], "additionalProperties": false,
+            "properties": {
+              "kind": { "const": "embed_synced_doc" },
+              "pageId": { "type": "string", "minLength": 1, "maxLength": 512 },
+              "caption": { "type": "string", "maxLength": 4096 }
+            }
+          },
+          {
+            "type": "object", "required": ["kind"], "additionalProperties": false,
+            "properties": {
+              "kind": { "const": "table_of_contents" },
+              "maxDepth": { "type": "integer", "minimum": 1, "maximum": 6 }
+            }
+          },
+          {
+            "type": "object", "required": ["kind"], "additionalProperties": false,
+            "properties": {
+              "kind": { "const": "document_index" },
+              "folderId": { "type": "string", "minLength": 1, "maxLength": 256 },
+              "title": { "type": "string", "maxLength": 512 }
+            }
+          },
+          {
+            "type": "object", "required": ["kind", "eventId"], "additionalProperties": false,
+            "properties": {
+              "kind": { "const": "event" },
+              "eventId": { "type": "string", "format": "uuid" }
+            }
+          },
           { "type": "object", "required": ["kind"], "additionalProperties": false, "properties": { "kind": { "const": "divider" } } },
           {
             "type": "object", "required": ["kind", "source"], "additionalProperties": false,
@@ -597,10 +673,26 @@ pub(super) fn document_output_schema(name: &str) -> Option<Value> {
   if let Some(schema) = super::workbook::output_schema(name) {
     return Some(schema);
   }
+  if let Some(schema) = super::phase4::output_schema(name) {
+    return Some(schema);
+  }
+  if let Some(schema) = super::phase5::output_schema(name) {
+    return Some(schema);
+  }
+  if let Some(schema) = super::database_phase6::output_schema(name) {
+    return Some(schema);
+  }
+  if let Some(schema) = super::phase6_ops::output_schema(name) {
+    return Some(schema);
+  }
   match name {
-    "automation_list" | "automation_run_list" | "automation_run_get" | "automation_dead_letter_list" => {
-      automation::output_schema(name)
-    }
+    "automation_list"
+    | "automation_get"
+    | "automation_create"
+    | "automation_disable"
+    | "automation_run_list"
+    | "automation_run_get"
+    | "automation_dead_letter_list" => automation::output_schema(name),
     "comment_create" => Some(comment_create_output_schema()),
     "comment_update"
     | "comment_set_resolved"
@@ -654,7 +746,17 @@ pub(super) fn document_output_schema(name: &str) -> Option<Value> {
     | "calendar_conflicts_check"
     | "calendar_event_create"
     | "calendar_event_update"
-    | "calendar_event_delete" => calendar::output_schema(name),
+    | "calendar_event_delete"
+    | "calendar_event_get"
+    | "calendar_free_busy"
+    | "calendar_series_list"
+    | "calendar_event_tags_list"
+    | "calendar_ics_export"
+    | "calendar_accounts_list"
+    | "calendar_event_rsvp_update"
+    | "calendar_recurrence_control"
+    | "calendar_event_tag_manage"
+    | "calendar_ics_import" => calendar::output_schema(name),
     "database_assistants_list"
     | "database_assistant_prepare"
     | "database_assistant_status"
@@ -743,7 +845,10 @@ pub(super) fn document_output_schema(name: &str) -> Option<Value> {
           }
         }},
         "total_count": {"type": "integer", "minimum": 0, "maximum": 50, "description": "Returned result count, not a global match count."},
-        "next_cursor": {"type": ["string", "null"]}, "exhausted": {"type": "boolean"}
+        "next_cursor": {"type": ["string", "null"]}, "exhausted": {"type": "boolean"},
+        "search_mode": {"type": "string", "enum": ["full_text", "hybrid"]},
+        "semantic_applied": {"type": "boolean"},
+        "semantic_fallback_reason": {"type": ["string", "null"]}
       }
     })),
     "workspace_owner_transfer" => Some(json!({"type":"object","additionalProperties":false,
@@ -1575,7 +1680,7 @@ pub(super) fn native_text_output_schema() -> Value {
   native_properties.insert("citation".into(), json!({"type":"object","required":["label"],"additionalProperties":false,"properties":{"label":{"type":"string"},"reference":{"type":"object"}}}));
   native_properties.insert("icon".into(),json!({"type":"object","additionalProperties":false,"properties":{"type":{"type":"string"},"unicode":{"type":"string"},"name":{"type":"string"},"color":{"type":"string"}}}));
   json!({"type":"object", "additionalProperties":false, "required":["kind","fields"], "properties":{
-    "kind":{"type":"string", "enum":["myoxus:paragraph","myoxus:list","myoxus:callout","myoxus:code","myoxus:table","myoxus:latex","myoxus:mermaid","myoxus:annotation","myoxus:page","myoxus:note","myoxus:footnote-definition","myoxus:bookmark","myoxus:embed-linked-doc","myoxus:attachment"]},
+    "kind":{"type":"string", "enum":["myoxus:paragraph","myoxus:list","myoxus:callout","myoxus:code","myoxus:table","myoxus:latex","myoxus:mermaid","myoxus:bpmn","myoxus:annotation","myoxus:page","myoxus:note","myoxus:footnote-definition","myoxus:bookmark","myoxus:embed-linked-doc","myoxus:embed-synced-doc","myoxus:table-of-contents","myoxus:document-index","myoxus:event","myoxus:attachment"]},
     "properties":{"type":"object", "additionalProperties":false,"properties":native_properties},
     "fields":{"type":"array", "items":{"type":"object", "additionalProperties":false, "required":["field","rangeUnit","length","spans"],"properties":{
       "field":{"enum":["text","title","source"]}, "rowId":{"type":"string"}, "columnId":{"type":"string"},
@@ -1687,6 +1792,51 @@ pub(super) fn document_read_output_schema() -> Value {
         "properties": {
           "kind": { "const": "mermaid" }, "blockId": block_id.clone(), "source": { "type": "string" },
           "title": { "type": "string" }, "caption": { "type": "string" }
+        }
+      },
+      {
+        "type": "object", "required": ["kind", "blockId", "xml", "title"], "additionalProperties": false,
+        "properties": {
+          "kind": { "const": "bpmn" }, "blockId": block_id.clone(), "xml": { "type": "string" },
+          "title": { "type": "string" }, "caption": { "type": "string" }
+        }
+      },
+      {
+        "type": "object", "required": ["kind", "blockId", "sourceId", "name"], "additionalProperties": false,
+        "properties": {
+          "kind": { "const": "attachment" }, "blockId": block_id.clone(),
+          "sourceId": { "type": "string" }, "name": { "type": "string" },
+          "size": { "type": "integer", "minimum": 0 }, "mimeType": { "type": "string" },
+          "caption": { "type": "string" }
+        }
+      },
+      {
+        "type": "object", "required": ["kind", "blockId", "pageId"], "additionalProperties": false,
+        "properties": {
+          "kind": { "const": "embed_synced_doc" }, "blockId": block_id.clone(),
+          "pageId": { "type": "string" }, "caption": { "type": "string" }
+        }
+      },
+      {
+        "type": "object", "required": ["kind", "blockId", "title", "minLevel", "maxLevel"], "additionalProperties": false,
+        "properties": {
+          "kind": { "const": "table_of_contents" }, "blockId": block_id.clone(),
+          "title": { "type": "string" }, "minLevel": { "type": "integer", "minimum": 1, "maximum": 6 },
+          "maxLevel": { "type": "integer", "minimum": 1, "maximum": 6 }
+        }
+      },
+      {
+        "type": "object", "required": ["kind", "blockId", "title"], "additionalProperties": false,
+        "properties": {
+          "kind": { "const": "document_index" }, "blockId": block_id.clone(),
+          "folderId": { "type": "string" }, "title": { "type": "string" }
+        }
+      },
+      {
+        "type": "object", "required": ["kind", "blockId", "eventId"], "additionalProperties": false,
+        "properties": {
+          "kind": { "const": "event" }, "blockId": block_id.clone(),
+          "eventId": { "type": "string" }
         }
       },
       {

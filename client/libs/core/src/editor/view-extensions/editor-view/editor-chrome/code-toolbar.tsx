@@ -17,6 +17,7 @@ import {
   IconButton,
   Menu,
   MenuSectionLabel,
+  MyoxusText,
   Select,
   ViewSwitcher,
 } from "@myoxus/ui-facade";
@@ -256,84 +257,105 @@ export function EditorCodeToolbar({
       }}
     >
       <Group gap="sm" align="center" wrap="nowrap" miw={0}>
-        <Box
-          data-code-lang-select="true"
-          data-readonly={state.readonly ? "true" : undefined}
-        >
-          <Select
+        {state.readonly ? (
+          <Group
+            gap="2xs"
+            align="center"
+            wrap="nowrap"
+            px="2xs"
+            data-code-lang-select="true"
+            data-readonly="true"
             data-testid="lang-button"
-            aria-label={label}
-            searchable
-            contentSized
-            size="xs"
-            variant="unstyled"
-            allowDeselect={false}
-            selectFirstOptionOnChange
-            leftSection={<CodeIcon width={14} height={14} />}
-            leftSectionPointerEvents="none"
-            leftSectionWidth={26}
-            rightSection={
-              state.readonly ? null : (
-                <ArrowDownSmallIcon width={14} height={14} />
-              )
-            }
-            rightSectionPointerEvents="none"
-            rightSectionWidth={state.readonly ? 0 : 22}
-            styles={{
-              input: {
-                minWidth: "4.5rem",
-                fontSize: "var(--mantine-font-size-xs)",
-                fontWeight: 500,
-                background: "transparent",
-                border: 0,
-                color: "inherit",
-                caretColor: "var(--myoxus-primary-color)",
-                cursor: state.readonly ? "default" : "pointer",
-                opacity: 1,
-              },
-              section: {
-                color: "var(--myoxus-icon-secondary)",
-              },
-            }}
-            data={[...state.languages]}
-            value={state.language}
-            placeholder={state.languageName}
-            disabled={state.readonly}
-            nothingFoundMessage={t["com.myoxus.cmdk.no-results"]()}
-            onChange={controls.chooseLanguage}
-            onFocus={(event) => event.currentTarget.select()}
-            filter={({ options, search }) => {
-              const query = search.trim().toLocaleLowerCase();
-              if (!query) return options;
-              const matchRank = (option: (typeof options)[number]) => {
-                if (!("value" in option)) return -1;
-                const names = [
-                  option.label,
-                  option.value,
-                  ...(state.languages.find(
-                    (lang) => lang.value === option.value,
-                  )?.aliases ?? []),
-                ].map((name) => name.toLocaleLowerCase());
-                if (names.some((name) => name.startsWith(query))) return 2;
-                if (names.some((name) => name.includes(query))) return 1;
-                return 0;
-              };
-              return options
-                .filter((option) => matchRank(option) > 0)
-                .sort((a, b) => matchRank(b) - matchRank(a));
-            }}
-            onDropdownOpen={() => controls.setActive(true)}
-            onDropdownClose={() => controls.setActive(false)}
-            comboboxProps={{
-              withinPortal: false,
-              position: "bottom-start",
-              width: 220,
-              offset: 6,
-              // Editor pointer handlers consume compatibility mouse events.
-              clickOutsideEvents: ["click"],
-            }}
-          />
-        </Box>
+          >
+            <CodeIcon
+              width={14}
+              height={14}
+              style={{ color: "var(--myoxus-icon-secondary)", flexShrink: 0 }}
+            />
+            <MyoxusText typographySlot="caption" tone="secondary" truncate>
+              {state.languageName}
+            </MyoxusText>
+          </Group>
+        ) : (
+          <Box
+            data-code-lang-select="true"
+            data-readonly={state.readonly ? "true" : undefined}
+          >
+            <Select
+              data-testid="lang-button"
+              aria-label={label}
+              searchable
+              contentSized
+              size="xs"
+              variant="unstyled"
+              allowDeselect={false}
+              selectFirstOptionOnChange
+              leftSection={<CodeIcon width={14} height={14} />}
+              leftSectionPointerEvents="none"
+              leftSectionWidth={26}
+              rightSection={
+                state.readonly ? null : (
+                  <ArrowDownSmallIcon width={14} height={14} />
+                )
+              }
+              rightSectionPointerEvents="none"
+              rightSectionWidth={state.readonly ? 0 : 22}
+              styles={{
+                input: {
+                  minWidth: "4.5rem",
+                  fontSize: "var(--mantine-font-size-xs)",
+                  fontWeight: 500,
+                  background: "transparent",
+                  border: 0,
+                  color: "inherit",
+                  caretColor: "var(--myoxus-primary-color)",
+                  cursor: state.readonly ? "default" : "pointer",
+                  opacity: 1,
+                },
+                section: {
+                  color: "var(--myoxus-icon-secondary)",
+                },
+              }}
+              data={[...state.languages]}
+              value={state.language}
+              placeholder={state.languageName}
+              disabled={state.readonly}
+              nothingFoundMessage={t["com.myoxus.cmdk.no-results"]()}
+              onChange={controls.chooseLanguage}
+              onFocus={(event) => event.currentTarget.select()}
+              filter={({ options, search }) => {
+                const query = search.trim().toLocaleLowerCase();
+                if (!query) return options;
+                const matchRank = (option: (typeof options)[number]) => {
+                  if (!("value" in option)) return -1;
+                  const names = [
+                    option.label,
+                    option.value,
+                    ...(state.languages.find(
+                      (lang) => lang.value === option.value,
+                    )?.aliases ?? []),
+                  ].map((name) => name.toLocaleLowerCase());
+                  if (names.some((name) => name.startsWith(query))) return 2;
+                  if (names.some((name) => name.includes(query))) return 1;
+                  return 0;
+                };
+                return options
+                  .filter((option) => matchRank(option) > 0)
+                  .sort((a, b) => matchRank(b) - matchRank(a));
+              }}
+              onDropdownOpen={() => controls.setActive(true)}
+              onDropdownClose={() => controls.setActive(false)}
+              comboboxProps={{
+                withinPortal: false,
+                position: "bottom-start",
+                width: 220,
+                offset: 6,
+                // Editor pointer handlers consume compatibility mouse events.
+                clickOutsideEvents: ["click"],
+              }}
+            />
+          </Box>
+        )}
         {previewAction ? (
           <ViewSwitcher
             size="xs"
@@ -364,42 +386,45 @@ export function EditorCodeToolbar({
 
       <Group gap="2xs" align="center" wrap="nowrap">
         {copyAction ? <CodeHeaderCopyButton action={copyAction} /> : null}
-        <Group
-          gap="2xs"
-          align="center"
-          wrap="nowrap"
-          data-code-secondary-actions="true"
-        >
-          {otherPrimary.map((action) => (
-            <CodeHeaderAction key={action.id} action={action} />
-          ))}
-          {copyAction || otherPrimary.length > 0 ? (
-            <Divider orientation="vertical" />
-          ) : null}
-          <Menu
-            noPortal
-            rootOptions={{
-              onOpen: () => controls.setActive(true),
-              onClose: () => controls.setActive(false),
-              clickOutsideEvents: ["click"],
-            }}
-            items={
-              <SelectionActions
-                actions={state.more}
-                menu
-                renderControl={renderControl}
-              />
-            }
+        {!state.readonly || otherPrimary.length > 0 ? (
+          <Group
+            gap="2xs"
+            align="center"
+            wrap="nowrap"
+            data-code-secondary-actions="true"
           >
-            <IconButton
-              disabled={state.readonly}
-              aria-label={t["com.myoxus.editor.toolbar.more"]()}
-              tooltip={t["com.myoxus.editor.toolbar.more"]()}
-              icon={<MoreVerticalIcon />}
-              onPointerDown={preserveEditorCommandFocus}
-            />
-          </Menu>
-        </Group>
+            {otherPrimary.map((action) => (
+              <CodeHeaderAction key={action.id} action={action} />
+            ))}
+            {!state.readonly && (copyAction || otherPrimary.length > 0) ? (
+              <Divider orientation="vertical" />
+            ) : null}
+            {!state.readonly ? (
+              <Menu
+                noPortal
+                rootOptions={{
+                  onOpen: () => controls.setActive(true),
+                  onClose: () => controls.setActive(false),
+                  clickOutsideEvents: ["click"],
+                }}
+                items={
+                  <SelectionActions
+                    actions={state.more}
+                    menu
+                    renderControl={renderControl}
+                  />
+                }
+              >
+                <IconButton
+                  aria-label={t["com.myoxus.editor.toolbar.more"]()}
+                  tooltip={t["com.myoxus.editor.toolbar.more"]()}
+                  icon={<MoreVerticalIcon />}
+                  onPointerDown={preserveEditorCommandFocus}
+                />
+              </Menu>
+            ) : null}
+          </Group>
+        ) : null}
       </Group>
     </Group>
   );

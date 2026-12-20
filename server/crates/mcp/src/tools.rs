@@ -62,14 +62,26 @@ use crate::protocol::{
 };
 use crate::tool_registry::{ToolAvailability, ToolDescriptor, find_tool};
 
+#[path = "tools/activity.rs"]
+mod activity;
 #[path = "tools/automation.rs"]
 mod automation;
+#[path = "tools/branding.rs"]
+mod branding;
 #[path = "tools/calendar.rs"]
 mod calendar;
 #[path = "tools/database.rs"]
 mod database;
 #[path = "tools/database_assistants.rs"]
 mod database_assistants;
+#[path = "tools/database_phase6.rs"]
+mod database_phase6;
+#[path = "tools/database_search.rs"]
+mod database_search;
+#[path = "tools/diagrams.rs"]
+mod diagrams;
+#[path = "tools/doc_governance.rs"]
+mod doc_governance;
 #[path = "tools/document.rs"]
 mod document;
 pub(crate) use document::project_authorized_document;
@@ -89,6 +101,12 @@ pub(crate) use document_template::{DocumentTemplateGetRequest, DocumentTemplateL
 #[path = "tools/folder.rs"]
 mod folder;
 pub(crate) use folder::{FolderPathEnsureRequest, FolderTreeRequest};
+#[path = "tools/git_sync.rs"]
+mod git_sync;
+#[path = "tools/office_hub.rs"]
+mod office_hub;
+#[path = "tools/okf.rs"]
+mod okf;
 #[path = "tools/organization.rs"]
 mod organization;
 mod pdf_export;
@@ -96,8 +114,12 @@ mod pdf_export;
 mod presentation;
 #[path = "tools/tag.rs"]
 mod tag;
+#[path = "tools/transcription.rs"]
+mod transcription;
 #[path = "tools/workbook.rs"]
 mod workbook;
+#[path = "tools/xws.rs"]
+mod xws;
 pub(crate) use tag::{
   DocumentTagsGetRequest, WorkspaceTagGetRequest, WorkspaceTagLifecycleRequest, WorkspaceTagListRequest,
 };
@@ -121,17 +143,18 @@ use blobs::{
   require_completed_image_asset, sha256_hex,
 };
 use doc_metadata::{
-  doc_metadata_get, doc_metadata_transition, doc_metadata_update, doc_metadata_validate, load_document_metadata,
-  parse_optional_string_patch,
+  doc_custom_properties_get, doc_custom_properties_update, doc_metadata_get, doc_metadata_transition,
+  doc_metadata_update, doc_metadata_validate, doc_review_planning_configure, doc_review_planning_get,
+  document_metadata_catalog_get, load_document_metadata, parse_optional_string_patch,
 };
 use doc_version::{doc_version_create, doc_version_list};
 pub(super) use pages::map_page_lifecycle_error;
 use pages::{
-  create_page, delete_page, document_graph_read, folder_create, folder_delete, folder_entry_create,
-  folder_entry_delete, folder_entry_list, folder_entry_update, folder_list, folder_overview_create,
-  folder_overview_delete, folder_overview_get, folder_update, list_pages, list_workspaces, map_organizer_error,
-  map_workspace_content_link_error, organizer_service, page_projection_inspect, page_projection_repair,
-  page_projection_scan, restore_page, search_docs, search_docs_for_user,
+  create_page, delete_page, document_graph_read, document_metadata_index_query, document_unlinked_mentions,
+  folder_create, folder_delete, folder_entry_create, folder_entry_delete, folder_entry_list, folder_entry_update,
+  folder_list, folder_overview_create, folder_overview_delete, folder_overview_get, folder_update, list_pages,
+  list_workspaces, map_organizer_error, map_workspace_content_link_error, organizer_service, page_projection_inspect,
+  page_projection_repair, page_projection_scan, rag_context_match, restore_page, search_docs, search_docs_for_user,
 };
 pub(crate) use pages::{readable_document_page, workspace_content_link_service};
 pub(crate) use shared::document_replay_response;
@@ -278,6 +301,19 @@ pub struct McpToolState {
   pub presentation_service: Option<Arc<myoxus_application::pptx::PresentationService>>,
   /// Optional live WebSocket publisher for committed MCP workbook lifecycle & edit signals.
   pub workbook_publisher: Option<Arc<dyn myoxus_application::xlsx::WorkbookLivePublisher>>,
+  /// Phase 4 search, metadata taxonomy/custom properties/review planning, and OKF v0.3 services.
+  pub phase4_services: Option<Arc<dyn myoxus_application::mcp::phase4::McpPhase4Services>>,
+  /// Phase 5 document governance, version diff/lifecycle, diagrams, and Office Hub services.
+  pub phase5_services: Option<Arc<dyn myoxus_application::mcp::phase5::McpPhase5Services>>,
+  /// Phase 6 database row content doc sync, task recurrence, and task-container assistant services.
+  pub phase6_database_services: Option<Arc<dyn myoxus_application::mcp::phase6_database::McpPhase6DatabaseServices>>,
+  /// Phase 6 calendar ICS/account metadata and workspace automation detail/mutation services.
+  pub phase6_cal_auto_services:
+    Option<Arc<dyn myoxus_application::mcp::phase6_calendar_automation::McpPhase6CalendarAutomationServices>>,
+  /// Phase 6 XWS, Git Sync, inbox/activity/audit, and branding/PDF settings services.
+  pub phase6_ops_services: Option<Arc<dyn myoxus_application::mcp::phase6_ops::McpPhase6OpsServices>>,
+  /// Optional STT transcription service (`None` when STT is disabled or unconfigured, hiding tools from `tools/list`).
+  pub transcription_services: Option<Arc<dyn myoxus_application::mcp::phase6_ops::McpTranscriptionServices>>,
   /// Durable MCP write replay boundary. Production injects PostgreSQL while
   /// reduced tests use the explicit in-memory repository.
   pub idempotency: Arc<dyn McpIdempotencyRepository>,
@@ -329,6 +365,12 @@ impl McpToolState {
       blob_upload: self.upload_policy.is_some(),
       presentations: self.presentation_service.is_some(),
       workbooks: self.workbook_publisher.is_some(),
+      phase4: self.phase4_services.is_some(),
+      phase5: self.phase5_services.is_some(),
+      phase6_database: self.phase6_database_services.is_some(),
+      phase6_cal_auto: self.phase6_cal_auto_services.is_some(),
+      phase6_ops: self.phase6_ops_services.is_some(),
+      transcription: self.transcription_services.is_some(),
     }
   }
 }
@@ -391,6 +433,12 @@ async fn call_known_tool(
         Ok(tool_success_with_summary(value, summary))
       } else if descriptor.name == "workbook_read_range" {
         let summary = workbook::summary(&descriptor.name, &value);
+        Ok(tool_success_with_summary(value, summary))
+      } else if matches!(
+        descriptor.name.as_str(),
+        "document_metadata_catalog_get" | "document_metadata_index_query" | "okf_bundle_validate"
+      ) {
+        let summary = okf::summary(&descriptor.name, &value);
         Ok(tool_success_with_summary(value, summary))
       } else {
         Ok(tool_success(value))
@@ -744,7 +792,7 @@ pub(crate) fn handler_bindings() -> HashMap<&'static str, ToolHandlerBinding> {
   bind!("database_assistant_prepare", database_assistants::prepare);
   bind!("database_assistant_status", database_assistants::request_status, false);
   bind!("database_assistant_stop", database_assistants::request_status, true);
-  bind!("database_get", database::get);
+  bind!("database_get", database::get, native_read database::get_for_user);
   bind!("database_create", database::schema_create);
   bind!("database_field_create", named database::field_mutate);
   bind!("database_field_update", named database::field_mutate);
@@ -754,8 +802,8 @@ pub(crate) fn handler_bindings() -> HashMap<&'static str, ToolHandlerBinding> {
   bind!("database_trash", named database::schema_mutate);
   bind!("database_restore", named database::schema_mutate);
   bind!("database_delete_permanently", named database::schema_mutate);
-  bind!("database_list", database::list);
-  bind!("database_query", database::query);
+  bind!("database_list", database::list, native_read database::list_for_user);
+  bind!("database_query", database::query, native_read database::query_for_user);
   bind!("database_csv_export", database::csv_export);
   bind!("database_json_export", database::json_export);
   bind!("database_json_import_preview", database::json_import_preview);
@@ -809,5 +857,116 @@ pub(crate) fn handler_bindings() -> HashMap<&'static str, ToolHandlerBinding> {
   bind!("workbook_duplicate", workbook::duplicate);
   bind!("workbook_calc_table_insert", workbook::calc_table_insert);
   bind!("workbook_calc_table_read", workbook::calc_table_read);
+  // Phase 4: Search, Metadata Taxonomies & OKF v0.3
+  bind!("document_metadata_index_query", document_metadata_index_query);
+  bind!("database_search", database_search::search);
+  bind!("rag_context_match", rag_context_match);
+  bind!("document_unlinked_mentions", document_unlinked_mentions);
+  bind!("document_metadata_catalog_get", document_metadata_catalog_get);
+  bind!("doc_custom_properties_get", doc_custom_properties_get);
+  bind!("doc_custom_properties_update", doc_custom_properties_update);
+  bind!("doc_review_planning_get", doc_review_planning_get);
+  bind!("doc_review_planning_configure", doc_review_planning_configure);
+  bind!("okf_bundle_validate", okf::bundle_validate);
+  bind!("okf_bundle_export", okf::bundle_export);
+  bind!("okf_bundle_import", okf::bundle_import);
+  bind!("okf_log_read", okf::log_read);
+  bind!("okf_verification_record", okf::verification_record);
+  // Phase 5: Document Governance, Diagrams & Office Hub
+  bind!("doc_permissions_get", doc_governance::doc_permissions_get);
+  bind!("doc_access_update", doc_governance::doc_access_update);
+  bind!("doc_version_diff", doc_governance::doc_version_diff);
+  bind!("doc_version_update", doc_governance::doc_version_update);
+  bind!("doc_version_delete", doc_governance::doc_version_delete);
+  bind!("doc_history_capture", doc_governance::doc_history_capture);
+  bind!("trash_list", doc_governance::trash_list);
+  bind!("doc_delete_permanently", doc_governance::doc_delete_permanently);
+  bind!("attachment_page_create", doc_governance::attachment_page_create);
+  bind!("diagram_mermaid_validate", diagrams::mermaid_validate);
+  bind!("diagram_template_list", diagrams::template_list);
+  bind!("diagram_template_get", diagrams::template_get);
+  bind!("document_import_office", office_hub::document_import_office);
+  bind!("document_export_office", office_hub::document_export_office);
+  bind!("blob_extract_text", office_hub::blob_extract_text);
+  bind!("pdf_export_history_list", office_hub::pdf_export_history_list);
+  bind!("pdf_export_cancel", office_hub::pdf_export_cancel);
+  bind!("workspace_export_bundle", office_hub::workspace_export_bundle);
+  // Phase 6 (MCP-FC-20): Databases, Tasks, Recurrence, Reminders & 6 Assistants
+  bind!("database_row_groups_list", database_phase6::row_groups_list);
+  bind!("database_progress_get", database_phase6::progress_get);
+  bind!("database_activity_list", database_phase6::activity_list);
+  bind!("database_csv_import_preview", database_phase6::csv_import_preview);
+  bind!(
+    "database_starter_templates_list",
+    database_phase6::starter_templates_list
+  );
+  bind!("workspace_tasks_list", database_phase6::workspace_tasks_list);
+  bind!("task_recurrence_list", database_phase6::task_recurrence_list);
+  bind!("database_row_reminder_list", database_phase6::row_reminder_list);
+  bind!("database_rows_bulk_update", database_phase6::rows_bulk_update);
+  bind!("database_rows_bulk_delete", database_phase6::rows_bulk_delete);
+  bind!("database_rows_bulk_restore", database_phase6::rows_bulk_restore);
+  bind!("database_row_reorder", database_phase6::row_reorder);
+  bind!(
+    "database_row_content_doc_manage",
+    database_phase6::row_content_doc_manage
+  );
+  bind!("database_csv_import", database_phase6::csv_import);
+  bind!("database_create_from_template", database_phase6::create_from_template);
+  bind!("database_row_template_create", database_phase6::row_template_create);
+  bind!("database_row_template_update", database_phase6::row_template_update);
+  bind!("database_row_template_delete", database_phase6::row_template_delete);
+  bind!(
+    "workspace_task_create_from_source",
+    database_phase6::workspace_task_create_from_source
+  );
+  bind!("workspace_task_move", database_phase6::workspace_task_move);
+  bind!("project_create", database_phase6::project_create);
+  bind!("task_recurrence_configure", database_phase6::task_recurrence_configure);
+  bind!("task_recurrence_control", database_phase6::task_recurrence_control);
+  bind!("database_row_reminder_set", database_phase6::row_reminder_set);
+  bind!("database_row_reminder_delete", database_phase6::row_reminder_delete);
+  bind!("database_assistant_execute", database_assistants::execute);
+  // Phase 6 (MCP-FC-21): Calendar & Automations
+  bind!("calendar_event_get", calendar::get);
+  bind!("calendar_free_busy", calendar::free_busy);
+  bind!("calendar_series_list", calendar::series_list);
+  bind!("calendar_event_tags_list", calendar::tags_list);
+  bind!("calendar_ics_export", calendar::ics_export);
+  bind!("calendar_accounts_list", calendar::accounts_list);
+  bind!("calendar_event_rsvp_update", calendar::rsvp_update);
+  bind!("calendar_recurrence_control", calendar::recurrence_control);
+  bind!("calendar_event_tag_manage", calendar::tag_manage);
+  bind!("calendar_ics_import", calendar::ics_import);
+  bind!("automation_get", automation::get);
+  bind!("automation_create", automation::create);
+  bind!("automation_disable", automation::disable);
+  // Phase 6 (MCP-FC-22 & MCP-FC-23): XWS, Git Sync, Inbox/Activity, Branding & Transcription
+  bind!("workspace_content_op_preflight", xws::workspace_content_op_preflight);
+  bind!("workspace_content_op_execute", xws::workspace_content_op_execute);
+  bind!("workspace_content_op_status", xws::workspace_content_op_status);
+  bind!("workspace_content_op_undo", xws::workspace_content_op_undo);
+  bind!("git_sync_status", git_sync::git_sync_status);
+  bind!("git_sync_runs_list", git_sync::git_sync_runs_list);
+  bind!("git_sync_bindings_list", git_sync::git_sync_bindings_list);
+  bind!("git_sync_conflicts_list", git_sync::git_sync_conflicts_list);
+  bind!("git_sync_trigger", git_sync::git_sync_trigger);
+  bind!("notification_list", activity::notification_list);
+  bind!("notification_mark_read", activity::notification_mark_read);
+  bind!("notification_mark_all_read", activity::notification_mark_all_read);
+  bind!(
+    "workspace_recent_activity_list",
+    activity::workspace_recent_activity_list
+  );
+  bind!("doc_audit_list", activity::doc_audit_list);
+  bind!("user_preferences_get", activity::user_preferences_get);
+  bind!("workspace_branding_get", branding::workspace_branding_get);
+  bind!("workspace_theme_catalog_list", branding::workspace_theme_catalog_list);
+  bind!("document_branding_get", branding::document_branding_get);
+  bind!("document_branding_update", branding::document_branding_update);
+  bind!("pdf_export_settings_get", branding::pdf_export_settings_get);
+  bind!("pdf_export_settings_update", branding::pdf_export_settings_update);
+  bind!("transcription_submit", transcription::transcription_submit);
+  bind!("transcription_status_get", transcription::transcription_status_get);
   bindings
 }

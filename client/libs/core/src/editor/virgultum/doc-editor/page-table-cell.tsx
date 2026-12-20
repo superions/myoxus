@@ -261,6 +261,7 @@ export function PageTableCell({
   readonly,
   textProtection,
   onOpenLink,
+  onLinkContextMenu,
   onSingleOfficeFile,
   onRichSelectionChange,
   onFocusCell,
@@ -272,6 +273,7 @@ export function PageTableCell({
   readonly: boolean;
   textProtection?: "source" | "fixed";
   onOpenLink?: (url: string, button: number) => void;
+  onLinkContextMenu?: (anchor: import("./page-link").LinkAnchor) => void;
   onSingleOfficeFile?: (file: File, anchorModel: TableBlockModel) => boolean;
   onRichSelectionChange?: (selection: CellSelectionSnapshot | null) => void;
   onFocusCell?: (row: string, column: string) => void;
@@ -292,15 +294,19 @@ export function PageTableCell({
   objectsRef.current = objects;
   const callbacksRef = useRef({
     onOpenLink,
+    onLinkContextMenu,
     onSingleOfficeFile,
     onRichSelectionChange,
     onFocusCell,
+    readonly,
   });
   callbacksRef.current = {
     onOpenLink,
+    onLinkContextMenu,
     onSingleOfficeFile,
     onRichSelectionChange,
     onFocusCell,
+    readonly,
   };
 
   const fixed = textProtection === "fixed";
@@ -430,6 +436,14 @@ export function PageTableCell({
               if (callbacksRef.current.onOpenLink)
                 callbacksRef.current.onOpenLink(url, event.button);
               else window.open(url, "_blank", "noopener,noreferrer");
+            };
+            anchor.oncontextmenu = (event) => {
+              if (!callbacksRef.current.readonly || event.shiftKey) return;
+              const openMenu = callbacksRef.current.onLinkContextMenu;
+              if (!openMenu) return;
+              event.preventDefault();
+              event.stopPropagation();
+              openMenu({ el: anchor, text: insert, url: a.link as string });
             };
             node = anchor;
           }
@@ -880,8 +894,8 @@ export function PageTableCell({
         data-cell-protected={textProtection}
         contentEditable={canEdit}
         suppressContentEditableWarning
-        tabIndex={canEdit ? 0 : -1}
-        onFocus={() => onFocusCell?.(row, column)}
+        tabIndex={canEdit ? 0 : undefined}
+        onFocus={canEdit ? () => onFocusCell?.(row, column) : undefined}
       />
       {objects.map(({ el, object, key }) =>
         createPortal(

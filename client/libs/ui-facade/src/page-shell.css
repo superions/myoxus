@@ -242,6 +242,17 @@ html[data-theme="dark"] .myoxus-app-container-root {
   cursor: text;
 }
 
+.myoxus-document-editor-root[data-readonly="true"]
+  .myoxus-document-editor-blank-gap {
+  cursor: default;
+  padding-block: var(--mantine-spacing-lg);
+}
+
+.myoxus-document-editor-root[data-readonly="true"]
+  .myoxus-document-editor-page-viewport {
+  padding-bottom: var(--mantine-spacing-2xl);
+}
+
 .myoxus-document-title-row {
   --myoxus-doc-title-line-height: calc(
     var(--myoxus-typography-page-title-size) *

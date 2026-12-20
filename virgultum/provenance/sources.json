@@ -2293,7 +2293,7 @@
         },
         {
           "path": "virgultum/content/src/inlines/link/link-node/myoxus-link.ts",
-          "sha256": "e1da2b1bceebda48ac6025517493c5f79511cd9d89c6e000763217b99d76f137",
+          "sha256": "188596d76e4a2fb7d6d3647d04f56193a3c7ac2e49041069bdea401f0a68db19",
           "originalPath": "blocksuite/affine/inlines/link/src/link-node/affine-link.ts",
           "originalGitBlob": "5c707e6e90c7be7af2187955a56b9d9dacbac3f2"
         },

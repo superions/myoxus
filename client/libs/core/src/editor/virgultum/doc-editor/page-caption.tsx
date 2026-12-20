@@ -19,7 +19,7 @@ export function usePageCaption(
       if (writable()) requestFocus((n) => n + 1);
     },
     field:
-      focusRequest || model.props.caption ? (
+      (!readonly && focusRequest) || model.props.caption ? (
         <EditorBlockCaption
           controls={{
             getSnapshot: () => model.props.caption$.value ?? "",

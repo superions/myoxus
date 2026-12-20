@@ -20,10 +20,14 @@ mod calendar;
 mod comments;
 mod core;
 mod database;
+mod database_phase6;
 mod document;
 mod folder;
 mod organization;
 mod pdf_export;
+mod phase4;
+mod phase5;
+mod phase6_ops;
 mod policies;
 mod presentation;
 mod tag;
@@ -74,6 +78,12 @@ pub enum ToolService {
   BlobUpload,
   Presentations,
   Workbooks,
+  Phase4,
+  Phase5,
+  Phase6Database,
+  Phase6CalAuto,
+  Phase6Ops,
+  Transcription,
 }
 
 /// Snapshot of optional services wired into the running MCP adapter.
@@ -106,6 +116,12 @@ pub struct ToolAvailability {
   pub blob_upload: bool,
   pub presentations: bool,
   pub workbooks: bool,
+  pub phase4: bool,
+  pub phase5: bool,
+  pub phase6_database: bool,
+  pub phase6_cal_auto: bool,
+  pub phase6_ops: bool,
+  pub transcription: bool,
 }
 
 impl ToolAvailability {
@@ -138,6 +154,12 @@ impl ToolAvailability {
       ToolService::BlobUpload => self.blob_upload,
       ToolService::Presentations => self.presentations,
       ToolService::Workbooks => self.workbooks,
+      ToolService::Phase4 => self.phase4,
+      ToolService::Phase5 => self.phase5,
+      ToolService::Phase6Database => self.phase6_database,
+      ToolService::Phase6CalAuto => self.phase6_cal_auto,
+      ToolService::Phase6Ops => self.phase6_ops,
+      ToolService::Transcription => self.transcription,
     }
   }
 }
@@ -219,12 +241,17 @@ fn title(name: &str) -> String {
     .split('_')
     .map(|word| {
       if let Some(acronym) = match word {
+        "bpmn" => Some("BPMN"),
         "csv" => Some("CSV"),
         "doc" => Some("Document"),
+        "ics" => Some("ICS"),
         "id" => Some("ID"),
         "json" => Some("JSON"),
+        "okf" => Some("OKF"),
         "pdf" => Some("PDF"),
         "pptx" => Some("PPTX"),
+        "rag" => Some("RAG"),
+        "rsvp" => Some("RSVP"),
         _ => None,
       } {
         return acronym.to_string();
@@ -281,6 +308,9 @@ fn build_registry() -> Vec<ToolDescriptor> {
       }
       if name == "doc_patch" {
         bind_patch_operation_schema(&mut input_schema);
+      }
+      if name == "database_query" {
+        database::bind_database_query_schema(&mut input_schema);
       }
       if optional_idempotency {
         input_schema["properties"]["idempotency_key"] = json!({

@@ -337,9 +337,11 @@ export function TableOfContentsBlock({
               <MyoxusText typographySlot="card-title" truncate>
                 <strong>{headingTitle}</strong>
               </MyoxusText>
-              <Badge tone="neutral" data-testid="toc-range-badge">
-                {formatRangeBadge(range.minLevel, range.maxLevel)}
-              </Badge>
+              {canEdit ? (
+                <Badge tone="neutral" data-testid="toc-range-badge">
+                  {formatRangeBadge(range.minLevel, range.maxLevel)}
+                </Badge>
+              ) : null}
             </Group>
             {canEdit ? (
               <Group gap="xs" wrap="nowrap">

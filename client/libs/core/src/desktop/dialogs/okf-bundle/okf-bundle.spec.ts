@@ -7,8 +7,10 @@ import {
   buildFolderSelectOptions,
   fetchOkfBundleExportPreview,
   OKF_BUNDLE_ROOT_VALUE,
+  OkfBundleExportPreviewError,
   parseOkfImportTargetPlan,
 } from "./okf-bundle-client";
+import { formatReadableByteSize } from "./okf-bundle-summary";
 
 describe("okf-bundle-client", () => {
   test("builds sorted breadcrumb folder options with cycle safety and root prefix", () => {
@@ -99,8 +101,55 @@ describe("okf-bundle-client", () => {
       includeLifecycleFallback: false,
       license: "CC-BY-4.0",
     });
+    expect(
+      (init as RequestInit & { throwOnHttpError?: boolean }).throwOnHttpError,
+    ).toBe(false);
     expect(preview.externalLinkCount).toBe(1);
     expect(preview.documentCount).toBe(3);
+  });
+
+  test("throws typed OkfBundleExportPreviewError preserving status for empty-body and JSON errors", async () => {
+    const emptyConflictFetch = vi.fn(
+      async () => new Response("", { status: 409 }),
+    );
+    await expect(
+      fetchOkfBundleExportPreview(
+        { fetch: emptyConflictFetch as unknown as typeof fetch },
+        "ws-1",
+        { includeLog: true, includeLifecycleFallback: true },
+      ),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof OkfBundleExportPreviewError &&
+        err.status === 409 &&
+        err.detail === undefined,
+    );
+
+    const jsonErrorFetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ message: "Missing overview" }), {
+          status: 400,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    await expect(
+      fetchOkfBundleExportPreview(
+        { fetch: jsonErrorFetch as unknown as typeof fetch },
+        "ws-1",
+        { includeLog: false, includeLifecycleFallback: true },
+      ),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof OkfBundleExportPreviewError &&
+        err.status === 400 &&
+        err.detail === "Missing overview",
+    );
+  });
+
+  test("formats byte sizes with readable unit spacing", () => {
+    expect(formatReadableByteSize(0)).toBe("0 B");
+    expect(formatReadableByteSize(442)).toBe("442 B");
+    expect(formatReadableByteSize(1536)).toMatch(/^1.5 KB$/i);
   });
 
   test("parses typed OKF target plan objects safely and rejects non-objects", () => {

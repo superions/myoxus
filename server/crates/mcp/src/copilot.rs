@@ -34,6 +34,9 @@ impl CopilotReadTools {
       .filter(|tool| tool.native_read.is_some() && tool.services_available(self.state.tool_availability()))
       .map(|tool| {
         let mut input_schema = tool.input_schema.clone();
+        if input_schema["properties"].get("workspace_id").is_none() {
+          input_schema["properties"]["workspace_id"] = json!({ "type": "string", "format": "uuid" });
+        }
         input_schema["properties"]["workspace_id"]["const"] = json!(self.workspace_id);
         input_schema["properties"]["workspace_id"]["default"] = json!(self.workspace_id);
         LlmToolDefinition {
@@ -144,6 +147,11 @@ fn normalize_copilot_tool_arguments(tool_name: &str, arguments: &mut serde_json:
       }
       for key in ["sheet", "locale"] {
         remove_empty_optional_string(arguments, key);
+      }
+    }
+    "database_list" | "database_query" => {
+      for key in ["limit", "offset"] {
+        normalize_u64_key(arguments, key);
       }
     }
     _ => {}

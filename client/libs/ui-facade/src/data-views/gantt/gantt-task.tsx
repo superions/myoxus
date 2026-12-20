@@ -27,8 +27,12 @@ const DRAG_THRESHOLD = 4;
 
 type DragState = {
   mode: "move" | "resize-start" | "resize-end";
+  pointerId?: number;
   pointerStart: number | null;
+  pointerStartY?: number;
   pointerY?: number;
+  startAxisOffset?: number;
+  captured?: boolean;
   moved: boolean;
   originalStart: number;
   originalEnd: number;
@@ -42,6 +46,7 @@ type DragState = {
 export function GanttTaskBar({
   activation = { enter: "rename", doubleClick: "rename" },
   axis,
+  getAxisRect,
   onCancel,
   onBegin,
   onLaneStep,
@@ -65,6 +70,8 @@ export function GanttTaskBar({
 }: {
   activation?: { enter: "open" | "rename"; doubleClick: "open" | "rename" };
   axis: GanttAxisProjection;
+  /** Live screen bounds of the time surface, accounting for zoom and scroll. */
+  getAxisRect?: () => DOMRect | null;
   onCancel: () => void;
   onBegin?: (intent: GanttMoveIntent) => void;
   onLaneStep?: (
@@ -96,6 +103,8 @@ export function GanttTaskBar({
   // Pointer events can arrive faster than React commits state, so the live
   // drag is mirrored in a ref and every commit reads that authoritative value.
   const dragRef = useRef<DragState>(null);
+  const windowCleanupRef = useRef<(() => void) | null>(null);
+  const justDraggedRef = useRef(false);
   const barRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLParagraphElement>(null);
   const [labelExtent, setLabelExtent] = useState(0);
@@ -143,6 +152,7 @@ export function GanttTaskBar({
   const outsideLabel = Boolean(task.preciseRange && actualWidth < labelExtent);
   const showConnect =
     !readonly && (!task.preciseRange || task.selected) && task.connect?.enabled;
+  const movable = !readonly && task.move?.enabled !== false;
   const previewWidth = task.milestone
     ? GANTT_MINIMUM_BAR_WIDTH
     : Math.max(
@@ -150,18 +160,15 @@ export function GanttTaskBar({
         ganttValueToOffset(axis, previewEnd, width) - previewLeft,
       );
 
-  const selectLabel = (event: ReactPointerEvent) => {
-    // Capturing on the bar retargets pointerup/click to its body and would
-    // turn a label double click into Open. Labels select without move capture.
-    event.stopPropagation();
-    barRef.current?.focus();
-    onSelect(task.id);
-    // Labels remain connection targets without starting a captured move gesture.
-    if (!readonly && (connecting || connectMode)) onConnectTarget(task.id);
-  };
   const renameLabel = (event: MouseEvent) => {
     event.stopPropagation();
+    if (justDraggedRef.current) return;
     if (!readonly) onRename(task.id);
+  };
+  const activateBar = () => {
+    if (justDraggedRef.current) return;
+    if (activation.doubleClick === "open") onOpen(task.id);
+    else if (!readonly) onRename(task.id);
   };
 
   const stepFor = (mode: "move" | "resize-start" | "resize-end") =>
@@ -169,69 +176,70 @@ export function GanttTaskBar({
       mode === "move" ? "move" : mode === "resize-start" ? "start" : "end"
     ] ?? axis.step;
 
-  const beginDrag = (
-    event: ReactPointerEvent,
-    mode: "move" | "resize-start" | "resize-end",
-  ) => {
-    if (readonly) return;
-    if (mode === "move" && task.move?.enabled === false) return;
+  const detachWindowListeners = () => {
+    windowCleanupRef.current?.();
+    windowCleanupRef.current = null;
+  };
+
+  const releaseCapture = (pointerId?: number) => {
+    if (pointerId === undefined) return;
+    try {
+      if (barRef.current?.hasPointerCapture?.(pointerId) !== false) {
+        barRef.current?.releasePointerCapture?.(pointerId);
+      }
+    } catch {
+      /* already released */
+    }
+  };
+
+  const applyPointerMove = (event: PointerEvent) => {
+    const live = dragRef.current;
+    if (!live || live.pointerStart === null) return;
     if (
-      mode === "resize-start" &&
-      task.resize?.edges?.includes("start") === false
+      live.pointerId !== undefined &&
+      event.pointerId !== undefined &&
+      event.pointerId !== live.pointerId
     )
       return;
-    if (mode === "resize-end" && task.resize?.edges?.includes("end") === false)
+    const screenDeltaX = event.clientX - live.pointerStart;
+    const screenDeltaY =
+      event.clientY - (live.pointerStartY ?? live.pointerY ?? event.clientY);
+    if (!live.moved && Math.hypot(screenDeltaX, screenDeltaY) < DRAG_THRESHOLD)
       return;
-    event.preventDefault();
-    event.stopPropagation();
-    // Capture on the bar, not the grabbed child: move/up handlers live on the
-    // bar, so capturing the resize handle would retarget them and the drag
-    // would never preview or commit.
-    const captureTarget =
-      barRef.current ?? (event.currentTarget as HTMLElement);
-    // preventDefault keeps focus on the previous label/control. The bar owns
-    // Escape/Enter for this pointer draft as well as pointer capture.
-    captureTarget.focus();
-    try {
-      captureTarget.setPointerCapture?.(event.pointerId);
-    } catch {
-      /* continue without capture */
+    let captured = live.captured ?? false;
+    if (!live.moved) {
+      // Defer pointer capture and move-basis retention until the drag actually
+      // crosses the threshold. Plain clicks and label double-clicks then stay
+      // targeted on the label without retargeting to the outer bar body.
+      onBegin?.({
+        taskId: task.id,
+        start: live.originalStart,
+        end: live.originalEnd,
+        mode: live.mode,
+      });
+      if (event.pointerId !== undefined) {
+        try {
+          barRef.current?.setPointerCapture?.(event.pointerId);
+          captured = true;
+        } catch {
+          /* window listeners continue tracking without pointer capture */
+        }
+      }
     }
-    const started: DragState = {
-      delta: 0,
-      moved: false,
-      mode,
-      originalEnd: task.end ?? task.start,
-      originalStart: task.start,
-      pointerStart: event.clientX,
-      pointerY: event.clientY,
-      step: stepFor(mode),
-      valuePerPixel: (axis.end - axis.start) / Math.max(1, width),
-    };
-    onBegin?.({
-      taskId: task.id,
-      start: started.originalStart,
-      end: started.originalEnd,
-      mode,
-    });
-    dragRef.current = started;
-    setDrag(started);
-  };
-  const moveDrag = (event: ReactPointerEvent) => {
-    if (!drag || drag.pointerStart === null) return;
-    const rawDelta = event.clientX - drag.pointerStart;
-    const rawVertical = event.clientY - (drag.pointerY ?? event.clientY);
-    if (!drag.moved && Math.hypot(rawDelta, rawVertical) < DRAG_THRESHOLD)
-      return;
+    const axisRect = getAxisRect?.();
+    const rawDelta =
+      live.startAxisOffset !== undefined && axisRect && axisRect.width > 0
+        ? event.clientX - axisRect.left - live.startAxisOffset
+        : screenDeltaX;
     const valueDelta =
       ganttSnapValue(
         rawDelta *
-          (drag.valuePerPixel ?? (axis.end - axis.start) / Math.max(1, width)),
-        drag.step,
+          (live.valuePerPixel ?? (axis.end - axis.start) / Math.max(1, width)),
+        live.step,
       ) || 0;
-    const base = dragRef.current ?? drag!;
-    const next = {
-      ...base,
+    const next: NonNullable<DragState> = {
+      ...live,
+      captured,
       delta: valueDelta,
       moved: true,
       pointerY: event.clientY,
@@ -252,20 +260,28 @@ export function GanttTaskBar({
       taskId: task.id,
     });
   };
-  const endDrag = (event?: ReactPointerEvent) => {
+
+  const commitDrag = (pointerId?: number) => {
     const live = dragRef.current ?? drag;
     if (!live) return;
+    if (
+      pointerId !== undefined &&
+      live.pointerId !== undefined &&
+      pointerId !== live.pointerId
+    )
+      return;
+    detachWindowListeners();
     dragRef.current = null;
     setDrag(null);
-    try {
-      if (event) barRef.current?.releasePointerCapture?.(event.pointerId);
-    } catch {
-      /* already released */
-    }
-    onPreview(null);
+    if (live.captured) releaseCapture(pointerId ?? live.pointerId);
     // A pointer click selects only. Without a real drag, lane hit-testing can
     // turn the click position into an unintended source reorder.
     if (!live.moved) return;
+    justDraggedRef.current = true;
+    setTimeout(() => {
+      justDraggedRef.current = false;
+    }, 0);
+    onPreview(null);
     onCommitMove({
       end:
         live.mode === "resize-end"
@@ -281,13 +297,113 @@ export function GanttTaskBar({
       targetLaneId: live.targetLaneId,
     });
   };
+
   // A cancelled or lost pointer interaction discards the draft without commit.
   const abortDrag = () => {
-    if (!dragRef.current) return;
+    const live = dragRef.current;
+    detachWindowListeners();
+    if (!live) return;
     dragRef.current = null;
     setDrag(null);
-    onPreview(null);
-    onCancel();
+    if (live.captured) releaseCapture(live.pointerId);
+    if (live.moved || live.pointerStart === null) {
+      onPreview(null);
+      onCancel();
+    }
+  };
+
+  const pointerHandlersRef = useRef({
+    move: applyPointerMove,
+    up: (event: PointerEvent) => commitDrag(event.pointerId),
+    cancel: (event: PointerEvent) => {
+      const live = dragRef.current;
+      if (
+        live?.pointerId !== undefined &&
+        event.pointerId !== undefined &&
+        event.pointerId !== live.pointerId
+      )
+        return;
+      abortDrag();
+    },
+  });
+  pointerHandlersRef.current = {
+    move: applyPointerMove,
+    up: (event: PointerEvent) => commitDrag(event.pointerId),
+    cancel: (event: PointerEvent) => {
+      const live = dragRef.current;
+      if (
+        live?.pointerId !== undefined &&
+        event.pointerId !== undefined &&
+        event.pointerId !== live.pointerId
+      )
+        return;
+      abortDrag();
+    },
+  };
+
+  const beginDrag = (
+    event: ReactPointerEvent,
+    mode: "move" | "resize-start" | "resize-end",
+  ) => {
+    if (readonly) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (mode === "move" && task.move?.enabled === false) return;
+    if (
+      mode === "resize-start" &&
+      task.resize?.edges?.includes("start") === false
+    )
+      return;
+    if (mode === "resize-end" && task.resize?.edges?.includes("end") === false)
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    const captureTarget =
+      barRef.current ?? (event.currentTarget as HTMLElement);
+    // preventDefault keeps focus on the previous label/control. The bar owns
+    // Escape/Enter for this pointer draft as well as pointer capture.
+    captureTarget.focus({ preventScroll: true });
+    if (mode !== "move") onSelect(task.id);
+    const axisRect = getAxisRect?.();
+    const renderedWidth =
+      axisRect && axisRect.width > 0 ? axisRect.width : width;
+    const started: NonNullable<DragState> = {
+      captured: false,
+      delta: 0,
+      moved: false,
+      mode,
+      originalEnd: task.end ?? task.start,
+      originalStart: task.start,
+      pointerId: event.pointerId,
+      pointerStart: event.clientX,
+      pointerStartY: event.clientY,
+      pointerY: event.clientY,
+      startAxisOffset:
+        axisRect && axisRect.width > 0
+          ? event.clientX - axisRect.left
+          : undefined,
+      step: stepFor(mode),
+      valuePerPixel: (axis.end - axis.start) / Math.max(1, renderedWidth),
+    };
+    detachWindowListeners();
+    const ownerWindow = captureTarget.ownerDocument?.defaultView ?? window;
+    const onMove = (nativeEvent: PointerEvent) =>
+      pointerHandlersRef.current.move(nativeEvent);
+    const onUp = (nativeEvent: PointerEvent) =>
+      pointerHandlersRef.current.up(nativeEvent);
+    const onCancelEvent = (nativeEvent: PointerEvent) =>
+      pointerHandlersRef.current.cancel(nativeEvent);
+    // Listen in capture phase on window so fast drags leaving the 24px bar
+    // before crossing DRAG_THRESHOLD still activate and release reliably.
+    ownerWindow.addEventListener("pointermove", onMove, true);
+    ownerWindow.addEventListener("pointerup", onUp, true);
+    ownerWindow.addEventListener("pointercancel", onCancelEvent, true);
+    windowCleanupRef.current = () => {
+      ownerWindow.removeEventListener("pointermove", onMove, true);
+      ownerWindow.removeEventListener("pointerup", onUp, true);
+      ownerWindow.removeEventListener("pointercancel", onCancelEvent, true);
+    };
+    dragRef.current = started;
+    setDrag(started);
   };
   useEffect(() => {
     abortDrag();
@@ -295,6 +411,7 @@ export function GanttTaskBar({
     // Concurrent source updates leave its opening geometry/revisions intact.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readonly, task.id, connecting, connectMode]);
+  useEffect(() => detachWindowListeners, []);
   const handleKey = (event: KeyboardEvent) => {
     if (
       !readonly &&
@@ -312,7 +429,7 @@ export function GanttTaskBar({
     }
     if (event.key === "Enter" && dragRef.current) {
       event.preventDefault();
-      endDrag();
+      commitDrag();
       return;
     }
     // Shift+Enter opens the anchored schedule surface; plain Enter, F2 and a
@@ -457,6 +574,12 @@ export function GanttTaskBar({
     }
   };
 
+  const tooltipLabel = drag?.moved
+    ? task.milestone || previewStart === previewEnd
+      ? axis.valueLabel(previewStart)
+      : `${axis.valueLabel(previewStart)} → ${axis.valueLabel(previewEnd)}`
+    : (task.description ?? task.label);
+
   if (task.milestone) {
     return (
       <Box
@@ -464,29 +587,27 @@ export function GanttTaskBar({
         aria-description={task.description}
         aria-busy={task.pending || undefined}
         className="myoxus-gantt-milestone"
+        data-dragging={drag?.moved ? "true" : undefined}
+        data-movable={movable}
         data-precise-range={task.preciseRange}
         data-readonly={readonly}
         data-selected={task.selected}
         data-testid={`gantt-bar-${task.id}`}
-        onDoubleClick={() =>
-          activation.doubleClick === "open"
-            ? onOpen(task.id)
-            : !readonly && onRename(task.id)
-        }
+        onDoubleClick={activateBar}
         onPointerDown={(event) => {
-          (event.currentTarget as HTMLElement).focus?.();
+          if (event.pointerType === "mouse" && event.button !== 0) return;
+          (event.currentTarget as HTMLElement).focus?.({ preventScroll: true });
           onSelect(task.id);
-          if (connecting || connectMode) {
+          if (!readonly && (connecting || connectMode)) {
             event.stopPropagation();
             onConnectTarget(task.id);
             return;
           }
           beginDrag(event, "move");
         }}
-        onPointerMove={moveDrag}
-        onPointerUp={endDrag}
-        onPointerCancel={abortDrag}
-        onLostPointerCapture={abortDrag}
+        onLostPointerCapture={() => {
+          if (dragRef.current?.captured) abortDrag();
+        }}
         ref={barRef}
         onKeyDown={handleKey}
         role="button"
@@ -503,6 +624,7 @@ export function GanttTaskBar({
           aria-hidden="true"
           className="myoxus-gantt-bar"
           data-milestone
+          data-movable={movable}
           data-readonly={readonly}
           data-selected={task.selected}
           data-status={(task.statuses ?? []).join(" ")}
@@ -539,7 +661,6 @@ export function GanttTaskBar({
         <Text
           className="myoxus-gantt-milestone-label"
           onDoubleClick={renameLabel}
-          onPointerDown={selectLabel}
           size="xs"
           textWrap="nowrap"
         >
@@ -550,39 +671,37 @@ export function GanttTaskBar({
   }
 
   return (
-    <Tooltip label={task.description ?? task.label}>
+    <Tooltip label={tooltipLabel}>
       <Box
         aria-label={task.label}
         aria-description={task.description}
         aria-busy={task.pending || undefined}
         className="myoxus-gantt-bar"
+        data-dragging={drag?.moved ? "true" : undefined}
         data-editable={!readonly}
+        data-movable={movable}
         data-precise-range={task.preciseRange}
         data-milestone={task.milestone}
         data-readonly={readonly}
         data-selected={task.selected}
         data-status={(task.statuses ?? []).join(" ")}
         data-testid={`gantt-bar-${task.id}`}
-        onDoubleClick={() =>
-          activation.doubleClick === "open"
-            ? onOpen(task.id)
-            : !readonly && onRename(task.id)
-        }
+        onDoubleClick={activateBar}
         onKeyDown={handleKey}
         onPointerDown={(event) => {
-          (event.currentTarget as HTMLElement).focus?.();
+          if (event.pointerType === "mouse" && event.button !== 0) return;
+          (event.currentTarget as HTMLElement).focus?.({ preventScroll: true });
           onSelect(task.id);
-          if (connecting || connectMode) {
+          if (!readonly && (connecting || connectMode)) {
             event.stopPropagation();
             onConnectTarget(task.id);
             return;
           }
           beginDrag(event, "move");
         }}
-        onPointerCancel={abortDrag}
-        onLostPointerCapture={abortDrag}
-        onPointerMove={moveDrag}
-        onPointerUp={endDrag}
+        onLostPointerCapture={() => {
+          if (dragRef.current?.captured) abortDrag();
+        }}
         ref={barRef}
         role="button"
         style={{
@@ -609,7 +728,6 @@ export function GanttTaskBar({
           className="myoxus-gantt-bar-label"
           data-outside={outsideLabel}
           onDoubleClick={renameLabel}
-          onPointerDown={selectLabel}
           size="xs"
           textWrap="nowrap"
           style={

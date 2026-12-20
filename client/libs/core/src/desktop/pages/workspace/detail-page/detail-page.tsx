@@ -349,7 +349,7 @@ function DocumentEditorView() {
         awareness={doc.virgultumDoc.awarenessStore.awareness}
       />
       <AiChatSidecard editor={editorContainer} />
-      <FindReplaceSidecard readonly={Boolean(readonly)} isJournal={isJournal} />
+      <FindReplaceSidecard readonly={effectiveReadonly} isJournal={isJournal} />
       <DocumentSidecards
         docId={doc.id}
         docTitle={doc.virgultumDoc.meta?.title ?? t["Untitled"]()}

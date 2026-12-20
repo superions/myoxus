@@ -19,7 +19,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use myoxus_domain::document_key::DocumentKey;
 use myoxus_domain::entities::{
-  Doc, DocKind, DocumentMetadataFieldValue, DocumentMetadataProjection, DocumentMetadataSource,
+  Doc, DocEditorKind, DocKind, DocumentMetadataFieldValue, DocumentMetadataProjection, DocumentMetadataSource,
 };
 use myoxus_domain::permission::WorkspaceAction;
 use myoxus_domain::workspace_tags::{WorkspaceTag, WorkspaceTagDocumentAssignment, WorkspaceTagRepository};
@@ -232,6 +232,7 @@ impl WorkspaceExportCapture {
           && !document.blocked
           && document.deleted_at.is_none()
           && document.doc_kind == DocKind::Content
+          && document.editor_kind != DocEditorKind::Workbook
       })
       .collect();
 

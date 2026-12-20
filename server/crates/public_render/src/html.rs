@@ -134,6 +134,11 @@ fn collect_document_headings(blocks: &[Block]) -> (Vec<HeadingAnchor>, Vec<Strin
         | Block::Quote { .. }
         | Block::Code { .. }
         | Block::Mermaid { .. }
+        | Block::Bpmn { .. }
+        | Block::Attachment { .. }
+        | Block::EmbedSyncedDoc { .. }
+        | Block::DocumentIndex { .. }
+        | Block::Event { .. }
         | Block::Divider { .. }
         | Block::TableOfContents { .. }
         | Block::Image { .. }
@@ -582,7 +587,15 @@ fn render_document_body(ir: &PublicDocIr, options: &HtmlRenderOptions, renderer:
         html.push_str("<p class=\"mx-public-unsupported\" data-myoxus-role=\"public-unsupported\" data-pagefind-ignore>Table preview unavailable.</p>")
       }
       Block::OpaqueReference { .. } => html.push_str("<p>Target unavailable</p>"),
-      Block::UnsupportedBlock { .. } => html.push_str(
+      Block::Bpmn { title, .. } => {
+        let label = if title.trim().is_empty() { "BPMN Diagram" } else { title.trim() };
+        html.push_str(&format!("<p>BPMN: {}</p>", esc(label)));
+      }
+      Block::Attachment { source_id, name, .. } => html.push_str(&render_link_card(source_id, name)),
+      Block::EmbedSyncedDoc { .. }
+      | Block::DocumentIndex { .. }
+      | Block::Event { .. }
+      | Block::UnsupportedBlock { .. } => html.push_str(
         "<p class=\"mx-public-unsupported\" data-myoxus-role=\"public-unsupported\" data-pagefind-ignore>Content preview unavailable.</p>",
       ),
     }
@@ -709,7 +722,15 @@ fn render_nested_block(
       "<p class=\"mx-public-unsupported\" data-myoxus-role=\"public-unsupported\" data-pagefind-ignore>Table preview unavailable.</p>",
     ),
     Block::OpaqueReference { .. } => html.push_str("<p>Target unavailable</p>"),
-    Block::UnsupportedBlock { .. } => html.push_str(
+    Block::Bpmn { title, .. } => {
+      let label = if title.trim().is_empty() { "BPMN Diagram" } else { title.trim() };
+      html.push_str(&format!("<p>BPMN: {}</p>", esc(label)));
+    }
+    Block::Attachment { source_id, name, .. } => html.push_str(&render_link_card(source_id, name)),
+    Block::EmbedSyncedDoc { .. }
+    | Block::DocumentIndex { .. }
+    | Block::Event { .. }
+    | Block::UnsupportedBlock { .. } => html.push_str(
       "<p class=\"mx-public-unsupported\" data-myoxus-role=\"public-unsupported\" data-pagefind-ignore>Content preview unavailable.</p>",
     ),
   }

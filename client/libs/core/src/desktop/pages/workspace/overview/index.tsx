@@ -53,9 +53,13 @@ import {
   EmptyState,
   Grid,
   Group,
+  HeaderMenuButton,
   IconButton,
   ListPaginationBar,
   Loading,
+  MenuItem,
+  MenuPanel,
+  MenuSeparator,
   NavLink,
   Modal,
   MyoxusText,
@@ -97,6 +101,14 @@ function openInNewTab(url: string) {
   if (opened) opened.opener = null;
 }
 
+/**
+ * Workspace and folder overview route (`/overview` and `/overview?folder=<id>`).
+ *
+ * Keeps `WorkbenchHeaderFrame`'s centered title/breadcrumb path visually
+ * balanced by placing secondary actions (Configure, OKF bundle export/import)
+ * inside a single `HeaderMenuButton` alongside the quiet public-status icon,
+ * passing `headerMenuButton` as `returnFocusRef` to every launched modal.
+ */
 export const WorkspaceOverview = () => {
   const t = useI18n();
   const { openConfirmModal } = useConfirmModal();
@@ -280,7 +292,7 @@ export const WorkspaceOverview = () => {
   const overviewPath = (id?: string) =>
     id ? `/overview?${new URLSearchParams({ folder: id })}` : "/overview";
 
-  const configureButton = useRef<HTMLButtonElement>(null);
+  const headerMenuButton = useRef<HTMLButtonElement>(null);
   const configurationId = useRef(0);
   const routeKey = JSON.stringify([
     server?.id,
@@ -600,6 +612,10 @@ export const WorkspaceOverview = () => {
       canEditOverview),
   );
 
+  const hasHeaderMenuItems =
+    !isLocalWorkspace &&
+    (canEditRootSettings || Boolean(workspaceDialogService));
+
   return (
     <>
       <ViewTitle
@@ -610,87 +626,109 @@ export const WorkspaceOverview = () => {
         <WorkbenchHeaderFrame
           right={
             !isLocalWorkspace ? (
-              <Group wrap="nowrap">
-                {workspaceDialogService ? (
-                  <>
-                    <Button
-                      variant="secondary"
-                      data-testid="workspace-overview-export-okf"
-                      prefix={<ExportIcon aria-hidden="true" />}
-                      disabled={!page || isCloudOffline}
-                      onClick={() => {
-                        if (!page || isCloudOffline) return;
-                        workspaceDialogService.open("okf-bundle-export", {
-                          folderId: page.folder?.id ?? null,
-                          allowScopeSelection: !page.folder,
-                        });
-                      }}
-                    >
-                      {t["com.myoxus.okf-bundle.export.action"]()}
-                    </Button>
-                    {canCreateDoc && canOrganize ? (
-                      <Button
-                        variant="secondary"
-                        data-testid="workspace-overview-import-okf"
-                        prefix={<ImportIcon aria-hidden="true" />}
-                        disabled={!page || isCloudOffline}
-                        onClick={() => {
-                          if (!page || isCloudOffline) return;
-                          workspaceDialogService.open(
-                            "okf-bundle-import",
-                            { targetFolderId: page.folder?.id ?? null },
-                            (result) => {
-                              if (result?.imported) {
-                                void read.refresh();
-                              }
-                            },
-                          );
-                        }}
-                      >
-                        {t["com.myoxus.okf-bundle.import.action"]()}
-                      </Button>
-                    ) : null}
-                  </>
-                ) : null}
+              <Group gap="xs" wrap="nowrap">
                 <IconButton
-                  aria-label={t[
-                    "com.myoxus.workspace-overview.public-status.open"
-                  ]()}
+                  aria-label={
+                    publicAvailable
+                      ? t["com.myoxus.workspace-overview.public-status.open"]()
+                      : status
+                  }
+                  icon={<GlobeIcon aria-hidden="true" />}
                   tooltip={
                     publicAvailable
                       ? t["com.myoxus.workspace-overview.public-status.open"]()
                       : status
                   }
                   disabled={!publicAvailable}
-                  variant={publicAvailable ? "primary" : "plain"}
+                  variant={publicAvailable ? "soft" : "plain"}
                   onClick={() => {
                     if (publicAvailable) openInNewTab(publicAvailable);
                   }}
-                >
-                  <GlobeIcon aria-hidden="true" />
-                </IconButton>
-                {canEditRootSettings ? (
-                  <Button
-                    ref={configureButton}
-                    prefix={<SettingsIcon aria-hidden="true" />}
-                    disabled={!page || isCloudOffline}
-                    onClick={() => {
-                      if (!page || isCloudOffline) return;
-                      setConfiguration({
-                        id: ++configurationId.current,
-                        routeKey,
-                        folderId: page.folder?.id,
-                        title:
-                          page.folder?.name ||
-                          name ||
-                          workspace.meta.name ||
-                          t["Untitled"](),
-                        open: true,
-                      });
-                    }}
-                  >
-                    {t["com.myoxus.workspace-overview.configuration.open"]()}
-                  </Button>
+                />
+                {hasHeaderMenuItems ? (
+                  <HeaderMenuButton
+                    ref={headerMenuButton}
+                    ariaLabel={t["com.myoxus.common.open-menu"]()}
+                    data-testid="workspace-overview-header-menu-trigger"
+                    items={
+                      <MenuPanel>
+                        {canEditRootSettings ? (
+                          <MenuItem
+                            data-testid="workspace-overview-configure"
+                            prefixIcon={<SettingsIcon />}
+                            disabled={!page || isCloudOffline}
+                            onSelect={() => {
+                              if (!page || isCloudOffline) return;
+                              setConfiguration({
+                                id: ++configurationId.current,
+                                routeKey,
+                                folderId: page.folder?.id,
+                                title:
+                                  page.folder?.name ||
+                                  name ||
+                                  workspace.meta.name ||
+                                  t["Untitled"](),
+                                open: true,
+                              });
+                            }}
+                          >
+                            {t[
+                              "com.myoxus.workspace-overview.configuration.open"
+                            ]()}
+                          </MenuItem>
+                        ) : null}
+                        {canEditRootSettings && workspaceDialogService ? (
+                          <MenuSeparator />
+                        ) : null}
+                        {workspaceDialogService ? (
+                          <>
+                            <MenuItem
+                              data-testid="workspace-overview-export-okf"
+                              prefixIcon={<ExportIcon />}
+                              disabled={!page || isCloudOffline}
+                              onSelect={() => {
+                                if (!page || isCloudOffline) return;
+                                workspaceDialogService.open(
+                                  "okf-bundle-export",
+                                  {
+                                    folderId: page.folder?.id ?? null,
+                                    allowScopeSelection: !page.folder,
+                                    returnFocusRef: headerMenuButton,
+                                  },
+                                );
+                              }}
+                            >
+                              {t["com.myoxus.okf-bundle.export.action"]()}
+                            </MenuItem>
+                            {canCreateDoc && canOrganize ? (
+                              <MenuItem
+                                data-testid="workspace-overview-import-okf"
+                                prefixIcon={<ImportIcon />}
+                                disabled={!page || isCloudOffline}
+                                onSelect={() => {
+                                  if (!page || isCloudOffline) return;
+                                  workspaceDialogService.open(
+                                    "okf-bundle-import",
+                                    {
+                                      targetFolderId: page.folder?.id ?? null,
+                                      returnFocusRef: headerMenuButton,
+                                    },
+                                    (result) => {
+                                      if (result?.imported) {
+                                        void read.refresh();
+                                      }
+                                    },
+                                  );
+                                }}
+                              >
+                                {t["com.myoxus.okf-bundle.import.action"]()}
+                              </MenuItem>
+                            ) : null}
+                          </>
+                        ) : null}
+                      </MenuPanel>
+                    }
+                  />
                 ) : null}
               </Group>
             ) : null
@@ -734,7 +772,7 @@ export const WorkspaceOverview = () => {
           open={activeConfiguration.open}
           folderId={activeConfiguration.folderId}
           scopeTitle={activeConfiguration.title}
-          returnFocusRef={configureButton}
+          returnFocusRef={headerMenuButton}
           onOpenChange={(open) =>
             setConfiguration((current) =>
               current?.id === activeConfiguration.id

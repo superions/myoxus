@@ -439,6 +439,16 @@ mod mcp_organization_unit_lifecycle_e2e_test;
 mod mcp_pagination_test;
 #[path = "mcp/mcp_pdf_template_test.rs"]
 mod mcp_pdf_template_test;
+#[path = "mcp/mcp_phase4_search_metadata_okf_test.rs"]
+mod mcp_phase4_search_metadata_okf_test;
+#[path = "mcp/mcp_phase5_governance_diagrams_office_test.rs"]
+mod mcp_phase5_governance_diagrams_office_test;
+#[path = "mcp/mcp_phase6_calendar_automation_test.rs"]
+mod mcp_phase6_calendar_automation_test;
+#[path = "mcp/mcp_phase6_database_tasks_test.rs"]
+mod mcp_phase6_database_tasks_test;
+#[path = "mcp/mcp_phase6_xws_gitsync_ops_test.rs"]
+mod mcp_phase6_xws_gitsync_ops_test;
 #[path = "mcp/mcp_presentations_test.rs"]
 mod mcp_presentations_test;
 #[path = "mcp/mcp_publication_test.rs"]

@@ -185,4 +185,37 @@ describe("DocumentHoverPreview", () => {
       ).not.toBeNull();
     });
   });
+
+  test("opens only on right-click and dismisses on Escape when trigger is contextmenu", async () => {
+    const { watchDocSummary } = setupServices("always");
+    const parentContextMenu = vi.fn();
+
+    const rendered = render(
+      <MyoxusUIProvider env="test">
+        <div onContextMenu={parentContextMenu}>
+          <DocumentHoverPreview pageId="doc-1" trigger="contextmenu">
+            <a href="/doc-1">Architecture RFC</a>
+          </DocumentHoverPreview>
+        </div>
+      </MyoxusUIProvider>,
+    );
+
+    const link = rendered.getByRole("link", { name: "Architecture RFC" });
+    fireEvent.mouseEnter(link);
+    expect(rendered.queryByTestId("document-hover-preview-body")).toBeNull();
+    expect(watchDocSummary).not.toHaveBeenCalled();
+
+    fireEvent.contextMenu(link);
+    expect(parentContextMenu).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(
+        rendered.queryByTestId("document-hover-preview-body"),
+      ).not.toBeNull();
+    });
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(rendered.queryByTestId("document-hover-preview-body")).toBeNull();
+    });
+  });
 });

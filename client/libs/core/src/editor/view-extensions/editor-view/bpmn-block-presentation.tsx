@@ -19,6 +19,7 @@ import {
   Group,
   Menu,
   MenuItem,
+  MyoxusText,
   MyoxusTextInput,
   Notice,
   Stack,
@@ -323,15 +324,20 @@ export function BpmnBlockPresentation(
               <WorkflowIcon />
             </ThemeIcon>
             <Box flex={1} miw={0}>
-              <MyoxusTextInput
-                aria-label={t["com.myoxus.editor.bpmn.default-title"]()}
-                placeholder={t["com.myoxus.editor.bpmn.default-title"]()}
-                value={props.titleValue}
-                disabled={props.readonly}
-                onChange={props.onTitleChange}
-                noBorder
-                block
-              />
+              {props.readonly ? (
+                <MyoxusText typographySlot="card-title" truncate>
+                  {props.title}
+                </MyoxusText>
+              ) : (
+                <MyoxusTextInput
+                  aria-label={t["com.myoxus.editor.bpmn.default-title"]()}
+                  placeholder={t["com.myoxus.editor.bpmn.default-title"]()}
+                  value={props.titleValue}
+                  onChange={props.onTitleChange}
+                  noBorder
+                  block
+                />
+              )}
             </Box>
           </Group>
           <Group gap="xs" align="center" wrap="nowrap">
@@ -402,7 +408,7 @@ export function BpmnBlockPresentation(
               </Button>
             )}
             <Button
-              variant="primary"
+              variant={props.readonly ? "secondary" : "primary"}
               prefix={props.readonly ? <OpenInNewIcon /> : <EditIcon />}
               disabled={pending}
               onClick={() => {

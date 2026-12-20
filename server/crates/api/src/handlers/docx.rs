@@ -380,10 +380,13 @@ async fn export_office_document(
       "The workspace identifier is invalid.",
     );
   };
-  let actor = match crate::require_workspace_read_user(&state, &headers, workspace).await {
-    Ok(actor) => actor,
-    Err(status) => return error(status, "access_denied", "Access to this workspace is denied."),
-  };
+  let actor =
+    match crate::document_access::require_workspace_read_user_or_mcp_bearer(&state, &headers, workspace, "read:docs")
+      .await
+    {
+      Ok(actor) => actor,
+      Err(status) => return error(status, "access_denied", "Access to this workspace is denied."),
+    };
   let key = match crate::handlers::rpc::parse_document_key_or_pseudo_not_found(&guid) {
     Ok(key) => key,
     Err(status) => return error(status, "invalid_document", "The document identifier is invalid."),

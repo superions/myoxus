@@ -20,7 +20,7 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
     return Some(with_definitions(assistant_setup_output_schema(), &contracts()["$defs"]));
   }
   if matches!(name, "database_assistants_list" | "database_assistant_prepare") {
-    return Some(assistant_output_schema(name));
+    return Some(with_definitions(assistant_output_schema(name), &contracts()["$defs"]));
   }
   let contracts = contracts();
   Some(with_definitions(
@@ -245,13 +245,104 @@ pub(super) fn view_definitions() -> Vec<Value> {
   }).collect()
 }
 
-fn assistant_identity_schema() -> Value {
+/// Upgrade `database_query` input schema with ad-hoc `filter`, `filter_tree`,
+/// `sort`, and `schedule_window` backed by canonical `$defs`.
+pub(super) fn bind_database_query_schema(input_schema: &mut Value) {
+  use serde_json::json;
+  if let Some(properties) = input_schema.get_mut("properties").and_then(Value::as_object_mut) {
+    properties.insert(
+      "filter".into(),
+      json!({
+        "type": "array",
+        "maxItems": 100,
+        "items": { "$ref": "#/$defs/DatabaseFilterRule" },
+        "description": "Optional ad-hoc flat filter rules applied on top of or instead of the view filters (mutually exclusive with filter_tree)."
+      }),
+    );
+    properties.insert(
+      "filter_tree".into(),
+      json!({
+        "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/DatabaseFilterGroup" }],
+        "description": "Optional ad-hoc recursive AND/OR filter tree (mutually exclusive with filter)."
+      }),
+    );
+    properties.insert(
+      "sort".into(),
+      json!({
+        "type": "array",
+        "maxItems": 10,
+        "items": { "$ref": "#/$defs/DatabaseSortRule" },
+        "description": "Optional ad-hoc sort rules overriding saved view sorting."
+      }),
+    );
+    properties.insert(
+      "schedule_window".into(),
+      json!({
+        "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/DatabaseScheduleWindow" }],
+        "description": "Optional visible Calendar/Timeline/Gantt date-range window."
+      }),
+    );
+  }
+  let local_defs = json!({
+    "DatabaseScheduleWindow": schedule_window_schema(),
+  });
+  *input_schema = with_definitions(input_schema.clone(), &local_defs);
+}
+
+pub(super) fn schedule_window_schema() -> Value {
+  serde_json::json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["fieldId", "start", "end"],
+    "properties": {
+      "fieldId": { "type": "string", "format": "uuid" },
+      "endFieldId": { "type": ["string", "null"], "format": "uuid" },
+      "start": { "type": "string", "format": "date-time" },
+      "end": { "type": "string", "format": "date-time" }
+    }
+  })
+}
+
+pub(super) fn assistant_identity_schema() -> Value {
   serde_json::json!({"type":"object","additionalProperties":false,"required":["id","version","digest"],"properties":{"id":{"type":"string","minLength":1,"maxLength":128},"version":{"type":"string","maxLength":64},"digest":{"type":"string","pattern":"^[a-f0-9]{64}$"}}})
 }
-fn assistant_answers_schema() -> Value {
+pub(super) fn assistant_answers_schema() -> Value {
   // These are native tagged answer values, not an executable presentation blob.
   // The admitted input declaration validates every value before preparation.
-  serde_json::json!({"type":"object","maxProperties":128,"additionalProperties":{"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"type":"string","enum":["text","boolean","choice","choices","date","dateTime","members","databaseDestination","rowTemplate","row","rowSelection","folder"]},"value":{}}}})
+  serde_json::json!({"type":"object","maxProperties":128,"additionalProperties":{"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"type":"string","enum":["taskReferences","document","text","boolean","choice","choices","date","dateTime","members","databaseDestination","rowTemplate","row","rowSelection","folder"]},"value":{}}}})
+}
+pub(super) fn assistant_target_input_schema() -> Value {
+  serde_json::json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["database_id"],
+    "properties": {
+      "database_id": { "type": "string", "format": "uuid" },
+      "task_id": { "type": ["string", "null"], "format": "uuid" }
+    }
+  })
+}
+fn assistant_target_output_schema() -> Value {
+  serde_json::json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["databaseId", "taskId"],
+    "properties": {
+      "databaseId": { "type": "string", "format": "uuid" },
+      "taskId": { "type": ["string", "null"], "format": "uuid" }
+    }
+  })
+}
+fn assistant_task_ref_schema() -> Value {
+  serde_json::json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["databaseId", "rowId"],
+    "properties": {
+      "databaseId": { "type": "string", "format": "uuid" },
+      "rowId": { "type": "string", "format": "uuid" }
+    }
+  })
 }
 fn assistant_confirmation_schema() -> Value {
   serde_json::json!({"type":"object","additionalProperties":false,"required":["request_id","identity","answers","plan_digest","locale"],"properties":{"request_id":{"type":"string","format":"uuid"},"admission_confirmation":{"type":["string","null"],"pattern":"^[a-f0-9]{64}$"},"identity":assistant_identity_schema(),"answers":assistant_answers_schema(),"plan_digest":{"type":"string","pattern":"^[a-f0-9]{64}$"},"locale":{"type":"string"},"client_version":{"type":["integer","null"],"minimum":1,"maximum":4294967295u64}}})
@@ -259,46 +350,84 @@ fn assistant_confirmation_schema() -> Value {
 pub(super) fn assistant_definitions() -> Vec<Value> {
   use serde_json::json;
   ["database_assistants_list","database_assistant_prepare","database_assistant_status","database_assistant_stop"].into_iter().map(|name|{
- let mut props=serde_json::Map::new();props.insert("workspace_id".into(),json!({"type":"string","format":"uuid"}));
- let mut required=vec![json!("workspace_id")];
- if name=="database_assistant_prepare" {required.extend([json!("identity"),json!("answers")]);props.insert("identity".into(),assistant_identity_schema());props.insert("answers".into(),assistant_answers_schema());props.insert("locale".into(),json!({"type":["string","null"]}));props.insert("client_version".into(),json!({"type":["integer","null"],"minimum":1,"maximum":4294967295u64}));}
- if matches!(name,"database_assistant_status"|"database_assistant_stop") {required.push(json!("request_id"));props.insert("request_id".into(),json!({"type":"string","format":"uuid"}));}
- let description=match name {
-   "database_assistants_list"=>"Lists current admitted Project packages and typed inputs. Does not create content.",
-   "database_assistant_prepare"=>"Prepares the canonical native Project plan without writes; confirm its identity, answers and digest through database_create.",
-   "database_assistant_status"=>"Reads the current actor's accepted Project request and fixed results without resuming writes or preparing a replacement.",
-   _=>"Stops the current actor's accepted Project setup through its native request. Preserves existing or edited contents; a completed result remains complete.",
- };
- json!({"name":name,"description":description,"inputSchema":{"type":"object","additionalProperties":false,"required":required,"properties":props}})
- }).collect()
+    let mut props = serde_json::Map::new();
+    props.insert("workspace_id".into(), json!({"type":"string","format":"uuid"}));
+    let mut required = vec![json!("workspace_id")];
+    if name == "database_assistants_list" {
+      props.insert("assistant_kind".into(), json!({
+        "type": ["string", "null"],
+        "enum": ["project_creation", "document_review", "task_handover", "task_maintenance", "task_preparation", "context_documents", "all", null],
+        "description": "Filter by assistant family or 'all'. Defaults to 'project_creation'."
+      }));
+    } else {
+      props.insert("assistant_kind".into(), json!({
+        "type": ["string", "null"],
+        "enum": ["project_creation", "document_review", "task_handover", "task_maintenance", "task_preparation", "context_documents", null],
+        "description": "Assistant family. Defaults to 'project_creation'."
+      }));
+    }
+    if name == "database_assistant_prepare" {
+      required.extend([json!("identity"), json!("answers")]);
+      props.insert("target".into(), json!({"anyOf": [{"type":"null"}, assistant_target_input_schema()], "description": "Required for task-container assistants (document_review, task_handover, task_maintenance, task_preparation, context_documents)."}));
+      props.insert("identity".into(), assistant_identity_schema());
+      props.insert("answers".into(), assistant_answers_schema());
+      props.insert("locale".into(), json!({"type":["string","null"]}));
+      props.insert("client_version".into(), json!({"type":["integer","null"],"minimum":1,"maximum":4294967295u64}));
+    }
+    if name == "database_assistant_status" {
+      props.insert("request_id".into(), json!({"type":["string","null"],"format":"uuid"}));
+      props.insert("run_id".into(), json!({"type":["string","null"],"format":"uuid"}));
+      props.insert("database_id".into(), json!({"type":["string","null"],"format":"uuid"}));
+    }
+    if name == "database_assistant_stop" {
+      props.insert("request_id".into(), json!({"type":["string","null"],"format":"uuid"}));
+      props.insert("run_id".into(), json!({"type":["string","null"],"format":"uuid"}));
+    }
+    let description = match name {
+      "database_assistants_list" => "Lists current admitted Database and Task Container assistant packages across all 6 assistant families (project_creation, document_review, task_handover, task_maintenance, task_preparation, context_documents). Does not create content.",
+      "database_assistant_prepare" => "Prepares a canonical assistant plan without writes across all 6 assistant families. Confirm project_creation through database_create and task-container assistants through database_assistant_execute.",
+      "database_assistant_status" => "Reads the current actor's accepted assistant request, automation run, or task preparation configuration without resuming writes.",
+      _ => "Stops the current actor's active assistant setup or workflow run across all 6 assistant families. Preserves existing or edited contents.",
+    };
+    json!({"name":name,"description":description,"inputSchema":{"type":"object","additionalProperties":false,"required":required,"properties":props}})
+  }).collect()
 }
 
-fn assistant_setup_output_schema() -> Value {
-  use serde_json::json;
-  let prepared = assistant_output_schema("database_assistant_prepare")["properties"]["plan"].clone();
-  let uuid = json!({"type":"string","format":"uuid"});
-  let setup = json!({"type":"object","additionalProperties":false,
-  "required":["requestId","status","reservedDatabaseId","acceptedPlan","currentReview","database","reasonCode","documents","folderId","placementComplete"],
-  "properties":{
-    "requestId":uuid,"reservedDatabaseId":uuid,
-    "status":{"type":"string","enum":["ready","pending","stopRequested","stopped","reReviewRequired","unavailable"]},
-    "acceptedPlan":prepared,"currentReview":{"anyOf":[{"type":"null"},prepared]},
-    "database":{"anyOf":[{"type":"null"},{"$ref":"#/$defs/DatabaseRecord"}]},
-    "reasonCode":{"type":["string","null"]},
-    "folderId":{"type":["string","null"]},"placementComplete":{"type":"boolean"},
-    "documents":{"type":"array","maxItems":64,"items":{"type":"object","additionalProperties":false,"required":["componentId","reservedDocumentId","externalId","created","placed"],"properties":{"componentId":{"type":"string"},"reservedDocumentId":uuid,"externalId":{"type":["string","null"]},"created":{"type":"boolean"},"placed":{"type":"boolean"}}}}
-  }});
-  json!({"type":"object","additionalProperties":false,"required":["setup"],"properties":{"setup":{"anyOf":[{"type":"null"},setup]}}})
+fn assistant_run_output_schema() -> Value {
+  serde_json::json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["id", "workspaceId", "automationId", "status", "attemptCount", "errorCode", "errorMessage", "deadLetter", "queuedAt", "startedAt", "finishedAt"],
+    "properties": {
+      "id": { "type": "string", "format": "uuid" },
+      "workspaceId": { "type": "string", "format": "uuid" },
+      "automationId": { "type": ["string", "null"], "format": "uuid" },
+      "status": { "type": "string", "enum": ["queued", "running", "succeeded", "failed", "dead_letter", "skipped"] },
+      "attemptCount": { "type": "integer", "minimum": 0 },
+      "errorCode": { "type": ["string", "null"] },
+      "errorMessage": { "type": ["string", "null"] },
+      "deadLetter": { "type": "boolean" },
+      "queuedAt": { "type": "string", "format": "date-time" },
+      "startedAt": { "type": ["string", "null"], "format": "date-time" },
+      "finishedAt": { "type": ["string", "null"], "format": "date-time" }
+    }
+  })
 }
-fn assistant_output_schema(name: &str) -> Value {
+
+fn assistant_folder_schema() -> Value {
+  serde_json::json!({"oneOf":[
+    {"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{"kind":{"const":"existing"},"id":{"type":"string","minLength":1}}},
+    {"type":"object","additionalProperties":false,"required":["kind","name","parent"],"properties":{"kind":{"const":"new"},"name":{"type":"string","minLength":1,"maxLength":8192},"parent":{"type":["string","null"]}}}
+  ]})
+}
+
+fn assistant_document_source_schema() -> Value {
+  let pin = serde_json::json!({"type":"object","additionalProperties":false,"required":["id","version","sha256"],"properties":{"id":{"type":"string"},"version":{"type":"string"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}});
+  serde_json::json!({"type":"object","additionalProperties":false,"required":["componentId","templateId","version","digest","bundle"],"properties":{"componentId":{"type":"string"},"templateId":{"type":"string"},"version":{"type":"string"},"digest":{"type":"string","pattern":"^[a-f0-9]{64}$"},"bundle":pin}})
+}
+
+fn project_prepared_plan_schema() -> Value {
   use serde_json::json;
-  if name == "database_assistants_list" {
-    let copy = json!({"type":"object","additionalProperties":false,"required":["en","de","fr","es"],"properties":{"en":{"type":"string"},"de":{"type":"string"},"fr":{"type":"string"},"es":{"type":"string"}}});
-    // Input defaults/choices retain their native tagged JSON representation.
-    let answer = assistant_answers_schema()["additionalProperties"].clone();
-    let input = json!({"type":"object","additionalProperties":false,"required":["id","target","label","description","valueType","required","default","choices","visibleWhen"],"properties":{"id":{"type":"string"},"target":{"type":"string"},"label":copy,"description":{"anyOf":[{"type":"null"},copy]},"valueType":{"type":"string"},"required":{"type":"boolean"},"default":{"anyOf":[{"type":"null"},answer]},"choices":{"type":"array","maxItems":256,"items":{"type":"object","additionalProperties":false,"required":["id","label","value"],"properties":{"id":{"type":"string"},"label":copy,"value":answer}}},"visibleWhen":{"type":["object","null"],"additionalProperties":false,"required":["kind","input"],"properties":{"kind":{"type":"string","enum":["present","equals"]},"input":{"type":"string"},"value":answer}}}});
-    return json!({"type":"object","additionalProperties":false,"required":["packages"],"properties":{"packages":{"type":"array","maxItems":64,"items":{"type":"object","additionalProperties":false,"required":["identity","name","description","inputs"],"properties":{"identity":assistant_identity_schema(),"name":copy,"description":copy,"inputs":{"type":"array","maxItems":128,"items":input}}}}}});
-  }
   let uuid = json!({"type":"string","format":"uuid"});
   let mut fields = serde_json::Map::new();
   for key in ["workspaceId", "actorId"] {
@@ -322,17 +451,13 @@ fn assistant_output_schema(name: &str) -> Value {
     fields.insert(key.into(), json!({"type":"string"}));
   }
   fields.insert("description".into(), json!({"type":["string","null"]}));
-  let folder = json!({"oneOf":[
-    {"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{"kind":{"const":"existing"},"id":{"type":"string","minLength":1}}},
-    {"type":"object","additionalProperties":false,"required":["kind","name","parent"],"properties":{"kind":{"const":"new"},"name":{"type":"string","minLength":1,"maxLength":8192},"parent":{"type":["string","null"]}}}
-  ]});
+  let folder = assistant_folder_schema();
   fields.insert("folder".into(), json!({"anyOf":[{"type":"null"},folder]}));
   fields.insert(
     "clientVersion".into(),
     json!({"type":["integer","null"],"minimum":1,"maximum":4294967295u64}),
   );
-  let pin = json!({"type":"object","additionalProperties":false,"required":["id","version","sha256"],"properties":{"id":{"type":"string"},"version":{"type":"string"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}});
-  let document_source = json!({"type":"object","additionalProperties":false,"required":["componentId","templateId","version","digest","bundle"],"properties":{"componentId":{"type":"string"},"templateId":{"type":"string"},"version":{"type":"string"},"digest":{"type":"string","pattern":"^[a-f0-9]{64}$"},"bundle":pin}});
+  let document_source = assistant_document_source_schema();
   fields.insert("documents".into(), json!({"type":"array","maxItems":64,"items":{"type":"object","additionalProperties":false,"required":["source","sourceRevisionId","sourceContentDigest","sourceRevisionDigest","locale","title","variables","folder"],"properties":{"source":document_source,"sourceRevisionId":uuid,"sourceContentDigest":{"type":"string","pattern":"^[a-f0-9]{64}$"},"sourceRevisionDigest":{"type":"string","pattern":"^[a-f0-9]{64}$"},"locale":{"type":"string"},"title":{"type":"string"},"variables":{"type":"object","maxProperties":6,"additionalProperties":{"type":"string","maxLength":8192},"propertyNames":{"enum":["project.title","project.goal","project.scope","project.start_date","project.end_date","project.people"]}},"folder":folder}}}));
   fields.insert("includeSampleRows".into(), json!({"type":"boolean"}));
   fields.insert("locale".into(), json!({"type":"string","enum":["en","de","fr","es"]}));
@@ -348,5 +473,450 @@ fn assistant_output_schema(name: &str) -> Value {
   let count = json!({"type":"integer","minimum":0});
   fields.insert("counts".into(),json!({"type":"object","additionalProperties":false,"required":["phases","milestones","sampleRows","explicitTasks"],"properties":{"phases":count,"milestones":count,"sampleRows":count,"explicitTasks":count}}));
   let required = fields.keys().cloned().collect::<Vec<_>>();
-  json!({"type":"object","additionalProperties":false,"required":["plan","planDigest"],"properties":{"planDigest":{"type":"string","pattern":"^[a-f0-9]{64}$"},"plan":{"type":"object","additionalProperties":false,"required":required,"properties":fields}}})
+  json!({"type":"object","additionalProperties":false,"required":required,"properties":fields})
+}
+
+fn context_documents_plan_schema() -> Value {
+  use serde_json::json;
+  let uuid = json!({"type":"string","format":"uuid"});
+  let folder = assistant_folder_schema();
+  let document_source = assistant_document_source_schema();
+  json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["actorId", "workspaceId", "target", "package", "answers", "locale", "clientVersion", "documents", "folder", "executionAvailable"],
+    "properties": {
+      "actorId": uuid,
+      "workspaceId": uuid,
+      "target": assistant_target_output_schema(),
+      "package": assistant_identity_schema(),
+      "answers": assistant_answers_schema(),
+      "locale": { "type": "string" },
+      "clientVersion": { "type": "integer", "minimum": 1 },
+      "documents": {
+        "type": "array",
+        "maxItems": 64,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "sourceRevisionId", "sourceContentDigest", "sourceRevisionDigest", "locale", "title", "variables", "folder"],
+          "properties": {
+            "source": document_source,
+            "sourceRevisionId": uuid,
+            "sourceContentDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "sourceRevisionDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "locale": { "type": "string" },
+            "title": { "type": "string" },
+            "variables": { "type": "object", "additionalProperties": { "type": "string" } },
+            "folder": folder
+          }
+        }
+      },
+      "folder": folder,
+      "executionAvailable": { "type": "boolean" },
+      "context": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["containerTitle", "taskTitle"],
+        "properties": {
+          "containerTitle": { "type": "string" },
+          "taskTitle": { "type": ["string", "null"] }
+        }
+      }
+    }
+  })
+}
+
+fn document_review_plan_schema() -> Value {
+  use serde_json::json;
+  let uuid = json!({"type":"string","format":"uuid"});
+  json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["actorId", "workspaceId", "target", "package", "answers", "locale", "clientVersion", "sourceDocumentId", "sourceExternalId", "sourceRevision", "reviewerId", "destinationDatabaseId", "title", "deadlineAt", "deadlineTimeZone", "sourceMetadataDeadline", "executionAvailable"],
+    "properties": {
+      "actorId": uuid,
+      "workspaceId": uuid,
+      "target": assistant_target_output_schema(),
+      "package": assistant_identity_schema(),
+      "answers": assistant_answers_schema(),
+      "locale": { "type": "string" },
+      "clientVersion": { "type": "integer", "minimum": 1 },
+      "sourceDocumentId": uuid,
+      "sourceExternalId": { "type": "string" },
+      "sourceRevision": { "type": "string" },
+      "reviewerId": uuid,
+      "destinationDatabaseId": uuid,
+      "title": { "type": "string" },
+      "deadlineAt": { "type": "string", "format": "date-time" },
+      "deadlineTimeZone": { "type": "string" },
+      "sourceMetadataDeadline": { "type": ["string", "null"], "format": "date-time" },
+      "executionAvailable": { "type": "boolean" }
+    }
+  })
+}
+
+fn task_handover_plan_schema() -> Value {
+  use serde_json::json;
+  let uuid = json!({"type":"string","format":"uuid"});
+  json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["actorId", "workspaceId", "target", "package", "answers", "locale", "clientVersion", "sourceDocumentId", "sourceExternalId", "prerequisites", "responsibleId", "destinationDatabaseId", "title", "deadlineAt", "deadlineTimeZone", "executionAvailable"],
+    "properties": {
+      "actorId": uuid,
+      "workspaceId": uuid,
+      "target": assistant_target_output_schema(),
+      "package": assistant_identity_schema(),
+      "answers": assistant_answers_schema(),
+      "locale": { "type": "string" },
+      "clientVersion": { "type": "integer", "minimum": 1 },
+      "sourceDocumentId": uuid,
+      "sourceExternalId": { "type": "string" },
+      "prerequisites": { "type": "array", "items": assistant_task_ref_schema() },
+      "responsibleId": uuid,
+      "destinationDatabaseId": uuid,
+      "title": { "type": "string" },
+      "deadlineAt": { "type": "string", "format": "date-time" },
+      "deadlineTimeZone": { "type": "string" },
+      "executionAvailable": { "type": "boolean" }
+    }
+  })
+}
+
+fn task_maintenance_plan_schema() -> Value {
+  use serde_json::json;
+  let uuid = json!({"type":"string","format":"uuid"});
+  json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["actorId", "workspaceId", "target", "package", "answers", "locale", "clientVersion", "proposal", "executionAvailable"],
+    "properties": {
+      "actorId": uuid,
+      "workspaceId": uuid,
+      "target": assistant_target_output_schema(),
+      "package": assistant_identity_schema(),
+      "answers": assistant_answers_schema(),
+      "locale": { "type": "string" },
+      "clientVersion": { "type": "integer", "minimum": 1 },
+      "executionAvailable": { "type": "boolean" },
+      "proposal": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["actorId", "workspaceId", "databaseId", "digest", "tasks", "findings", "patches", "rowPreconditions"],
+        "properties": {
+          "actorId": uuid,
+          "workspaceId": uuid,
+          "databaseId": uuid,
+          "digest": { "type": "string" },
+          "tasks": { "type": "array", "items": assistant_task_ref_schema() },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["task", "fieldId", "kind"],
+              "properties": {
+                "task": assistant_task_ref_schema(),
+                "fieldId": uuid,
+                "kind": { "type": "string", "enum": ["requiredValueMissing", "dueBeforeStart", "referenceUnavailable", "assignmentSuggestion"] }
+              }
+            }
+          },
+          "patches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["rowId", "fieldId", "oldValue", "value", "clear", "expectedEditRevision"],
+              "properties": {
+                "rowId": uuid,
+                "fieldId": uuid,
+                "oldValue": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/DatabaseCellValueData" }] },
+                "value": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/DatabaseCellValueData" }] },
+                "clear": { "type": "boolean" },
+                "expectedEditRevision": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "rowPreconditions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["rowId", "expectedEditRevision"],
+              "properties": {
+                "rowId": uuid,
+                "expectedEditRevision": { "type": "integer", "minimum": 1 }
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+}
+
+fn task_preparation_source_schema() -> Value {
+  serde_json::json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["source", "sourceRevisionId", "sourceRevisionDigest", "sourceContentDigest", "locale", "title", "variables"],
+    "properties": {
+      "source": assistant_document_source_schema(),
+      "sourceRevisionId": { "type": "string", "format": "uuid" },
+      "sourceRevisionDigest": { "type": "string" },
+      "sourceContentDigest": { "type": "string" },
+      "locale": { "type": "string" },
+      "title": { "type": "string" },
+      "variables": { "type": "object", "additionalProperties": { "type": "string" } }
+    }
+  })
+}
+
+fn task_preparation_plan_schema() -> Value {
+  use serde_json::json;
+  let uuid = json!({"type":"string","format":"uuid"});
+  json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["actorId", "workspaceId", "target", "package", "answers", "locale", "clientVersion", "source", "executionAvailable"],
+    "properties": {
+      "actorId": uuid,
+      "workspaceId": uuid,
+      "target": assistant_target_output_schema(),
+      "package": assistant_identity_schema(),
+      "answers": assistant_answers_schema(),
+      "locale": { "type": "string" },
+      "clientVersion": { "type": "integer", "minimum": 1 },
+      "source": task_preparation_source_schema(),
+      "executionAvailable": { "type": "boolean" }
+    }
+  })
+}
+
+pub(super) fn task_container_outcome_schemas() -> Vec<Value> {
+  use serde_json::json;
+  let uuid = json!({"type":"string","format":"uuid"});
+  let starter_doc = json!({"type":"object","additionalProperties":false,"required":["componentId","reservedDocumentId","externalId","created","placed"],"properties":{"componentId":{"type":"string"},"reservedDocumentId":uuid,"externalId":{"type":["string","null"]},"created":{"type":"boolean"},"placed":{"type":"boolean"}}});
+  let context_docs_outcome = json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["assistantKind", "requestId", "status", "run", "canRetry", "canStop", "folderId", "placementComplete", "documents", "acceptedPlan", "acceptedPlanDigest", "currentReview", "reasonCode"],
+    "properties": {
+      "assistantKind": { "const": "context_documents" },
+      "requestId": uuid,
+      "status": { "type": "string", "enum": ["ready","pending","stopRequested","stopped","reReviewRequired","unavailable"] },
+      "run": { "anyOf": [{ "type": "null" }, assistant_run_output_schema()] },
+      "canRetry": { "type": "boolean" },
+      "canStop": { "type": "boolean" },
+      "folderId": { "type": "string" },
+      "placementComplete": { "type": "boolean" },
+      "documents": { "type": "array", "maxItems": 64, "items": starter_doc },
+      "acceptedPlan": context_documents_plan_schema(),
+      "acceptedPlanDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+      "currentReview": {
+        "anyOf": [
+          { "type": "null" },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["plan", "planDigest"],
+            "properties": {
+              "plan": context_documents_plan_schema(),
+              "planDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+            }
+          }
+        ]
+      },
+      "reasonCode": { "type": ["string", "null"] }
+    }
+  });
+  let document_review_outcome = json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["assistantKind", "run", "acceptedPlan", "acceptedPlanDigest", "waitId", "expectedTaskEditRevision", "expectedStatusEditRevision", "sourceAvailable", "currentSourceRevision", "reviewTaskId", "followUpTaskId", "reviewTaskAvailable", "followUpTaskAvailable", "decision", "decisionReason", "canApprove", "canRequestChanges", "canRetry", "canStop", "reasonCode"],
+    "properties": {
+      "assistantKind": { "const": "document_review" },
+      "run": assistant_run_output_schema(),
+      "acceptedPlan": document_review_plan_schema(),
+      "acceptedPlanDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+      "waitId": { "type": "string" },
+      "expectedTaskEditRevision": { "type": ["integer", "null"] },
+      "expectedStatusEditRevision": { "type": ["integer", "null"] },
+      "sourceAvailable": { "type": "boolean" },
+      "currentSourceRevision": { "type": ["string", "null"] },
+      "reviewTaskId": uuid,
+      "followUpTaskId": uuid,
+      "reviewTaskAvailable": { "type": "boolean" },
+      "followUpTaskAvailable": { "type": "boolean" },
+      "decision": { "type": ["string", "null"], "enum": ["approve", "request_changes", null] },
+      "decisionReason": { "type": ["string", "null"] },
+      "canApprove": { "type": "boolean" },
+      "canRequestChanges": { "type": "boolean" },
+      "canRetry": { "type": "boolean" },
+      "canStop": { "type": "boolean" },
+      "reasonCode": { "type": ["string", "null"] }
+    }
+  });
+  let task_handover_outcome = json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["assistantKind", "run", "acceptedPlan", "acceptedPlanDigest", "resultTaskId", "resultTask", "resultAvailable", "sourceAvailable", "prerequisites", "canRetry", "canStop", "reasonCode"],
+    "properties": {
+      "assistantKind": { "const": "task_handover" },
+      "run": assistant_run_output_schema(),
+      "acceptedPlan": task_handover_plan_schema(),
+      "acceptedPlanDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+      "resultTaskId": uuid,
+      "resultTask": { "anyOf": [{ "type": "null" }, assistant_task_ref_schema()] },
+      "resultAvailable": { "type": "boolean" },
+      "sourceAvailable": { "type": "boolean" },
+      "prerequisites": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reference", "available", "title", "complete"],
+          "properties": {
+            "reference": assistant_task_ref_schema(),
+            "available": { "type": "boolean" },
+            "title": { "type": ["string", "null"] },
+            "complete": { "type": "boolean" }
+          }
+        }
+      },
+      "canRetry": { "type": "boolean" },
+      "canStop": { "type": "boolean" },
+      "reasonCode": { "type": ["string", "null"] }
+    }
+  });
+  let task_maintenance_outcome = json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["assistantKind", "requestId", "run", "acceptedPlan", "acceptedPlanDigest", "confirmation", "waitId", "canConfirm", "canApply", "canDecline", "canRetry", "canStop", "reasonCode"],
+    "properties": {
+      "assistantKind": { "const": "task_maintenance" },
+      "requestId": uuid,
+      "run": assistant_run_output_schema(),
+      "acceptedPlan": task_maintenance_plan_schema(),
+      "acceptedPlanDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+      "confirmation": {
+        "anyOf": [
+          { "type": "null" },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["requestId", "waitId", "proposalDigest", "outcome", "acceptedAt"],
+            "properties": {
+              "requestId": uuid,
+              "waitId": { "type": "string" },
+              "proposalDigest": { "type": "string" },
+              "outcome": { "type": "string", "enum": ["apply", "decline"] },
+              "acceptedAt": { "type": "string", "format": "date-time" }
+            }
+          }
+        ]
+      },
+      "waitId": { "type": "string" },
+      "canConfirm": { "type": "boolean" },
+      "canApply": { "type": "boolean" },
+      "canDecline": { "type": "boolean" },
+      "canRetry": { "type": "boolean" },
+      "canStop": { "type": "boolean" },
+      "reasonCode": { "type": ["string", "null"] }
+    }
+  });
+  let task_preparation_config = json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["assistantKind", "id", "actorId", "workspaceId", "databaseId", "executionRevision", "planDigest", "status", "package", "answers", "locale", "clientVersion", "source"],
+    "properties": {
+      "assistantKind": { "const": "task_preparation" },
+      "id": uuid,
+      "actorId": uuid,
+      "workspaceId": uuid,
+      "databaseId": uuid,
+      "executionRevision": { "type": "integer", "minimum": 0 },
+      "planDigest": { "type": "string" },
+      "status": { "type": "string", "enum": ["enabled", "disabled"] },
+      "package": assistant_identity_schema(),
+      "answers": assistant_answers_schema(),
+      "locale": { "type": "string" },
+      "clientVersion": { "type": "integer", "minimum": 1 },
+      "source": { "anyOf": [{ "type": "null" }, task_preparation_source_schema()] }
+    }
+  });
+  let task_preparation_run = json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["assistantKind", "run", "target", "documentId", "documentExternalId", "canRetry", "canStop"],
+    "properties": {
+      "assistantKind": { "const": "task_preparation" },
+      "run": assistant_run_output_schema(),
+      "target": assistant_task_ref_schema(),
+      "documentId": { "type": ["string", "null"], "format": "uuid" },
+      "documentExternalId": { "type": ["string", "null"] },
+      "canRetry": { "type": "boolean" },
+      "canStop": { "type": "boolean" }
+    }
+  });
+  vec![
+    context_docs_outcome,
+    document_review_outcome,
+    task_handover_outcome,
+    task_maintenance_outcome,
+    task_preparation_config,
+    task_preparation_run,
+  ]
+}
+
+fn assistant_setup_output_schema() -> Value {
+  use serde_json::json;
+  let prepared = project_prepared_plan_schema();
+  let uuid = json!({"type":"string","format":"uuid"});
+  let project_setup = json!({"type":"object","additionalProperties":false,
+  "required":["requestId","status","reservedDatabaseId","acceptedPlan","currentReview","database","reasonCode","documents","folderId","placementComplete"],
+  "properties":{
+    "requestId":uuid,"reservedDatabaseId":uuid,
+    "status":{"type":"string","enum":["ready","pending","stopRequested","stopped","reReviewRequired","unavailable"]},
+    "acceptedPlan":prepared,"currentReview":{"anyOf":[{"type":"null"},prepared]},
+    "database":{"anyOf":[{"type":"null"},{"$ref":"#/$defs/DatabaseRecord"}]},
+    "reasonCode":{"type":["string","null"]},
+    "folderId":{"type":["string","null"]},"placementComplete":{"type":"boolean"},
+    "documents":{"type":"array","maxItems":64,"items":{"type":"object","additionalProperties":false,"required":["componentId","reservedDocumentId","externalId","created","placed"],"properties":{"componentId":{"type":"string"},"reservedDocumentId":uuid,"externalId":{"type":["string","null"]},"created":{"type":"boolean"},"placed":{"type":"boolean"}}}}
+  }});
+  let mut variants = vec![json!({"type":"null"}), project_setup];
+  variants.extend(task_container_outcome_schemas());
+  json!({"type":"object","additionalProperties":false,"required":["setup"],"properties":{"setup":{"anyOf":variants}}})
+}
+fn assistant_output_schema(name: &str) -> Value {
+  use serde_json::json;
+  let assistant_kind = json!({"type":"string","enum":["project_creation","document_review","task_handover","task_maintenance","task_preparation","context_documents"]});
+  if name == "database_assistants_list" {
+    let copy = json!({"type":"object","additionalProperties":false,"required":["en","de","fr","es"],"properties":{"en":{"type":"string"},"de":{"type":"string"},"fr":{"type":"string"},"es":{"type":"string"}}});
+    // Input defaults/choices retain their native tagged JSON representation.
+    let answer = assistant_answers_schema()["additionalProperties"].clone();
+    let input = json!({"type":"object","additionalProperties":false,"required":["id","target","label","description","valueType","required","default","choices","visibleWhen"],"properties":{"id":{"type":"string"},"target":{"type":"string"},"label":copy,"description":{"anyOf":[{"type":"null"},copy]},"valueType":{"type":"string"},"required":{"type":"boolean"},"default":{"anyOf":[{"type":"null"},answer]},"choices":{"type":"array","maxItems":256,"items":{"type":"object","additionalProperties":false,"required":["id","label","value"],"properties":{"id":{"type":"string"},"label":copy,"value":answer}}},"visibleWhen":{"type":["object","null"],"additionalProperties":false,"required":["kind","input"],"properties":{"kind":{"type":"string","enum":["present","equals"]},"input":{"type":"string"},"value":answer}}}});
+    return json!({"type":"object","additionalProperties":false,"required":["packages"],"properties":{"packages":{"type":"array","maxItems":64,"items":{"type":"object","additionalProperties":false,"required":["assistantKind","identity","name","description","inputs"],"properties":{"assistantKind":assistant_kind,"identity":assistant_identity_schema(),"name":copy,"description":copy,"inputs":{"type":"array","maxItems":128,"items":input}}}}}});
+  }
+  json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["assistantKind", "plan", "planDigest"],
+    "properties": {
+      "assistantKind": assistant_kind,
+      "planDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+      "plan": {
+        "oneOf": [
+          project_prepared_plan_schema(),
+          context_documents_plan_schema(),
+          document_review_plan_schema(),
+          task_handover_plan_schema(),
+          task_maintenance_plan_schema(),
+          task_preparation_plan_schema()
+        ]
+      }
+    }
+  })
 }

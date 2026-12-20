@@ -478,6 +478,41 @@ fn convert_blocks(
           diagnostics,
         ));
       }
+      Block::Bpmn { title, .. } => {
+        let label = format!(
+          "BPMN: {}",
+          if title.trim().is_empty() {
+            "BPMN Diagram"
+          } else {
+            title.trim()
+          }
+        );
+        out.push(PreviewExcerptBlock::Paragraph {
+          text: vec![PreviewExcerptSpan {
+            text: label,
+            bold: false,
+            italic: false,
+            strike: false,
+            code: false,
+            link: false,
+          }],
+        });
+      }
+      Block::Attachment { name, source_id, .. } => {
+        let label = if name.trim().is_empty() {
+          source_id.trim()
+        } else {
+          name.trim()
+        };
+        if !label.is_empty() {
+          out.push(PreviewExcerptBlock::Bookmark {
+            label: label.to_string(),
+          });
+        }
+      }
+      Block::EmbedSyncedDoc { .. } | Block::DocumentIndex { .. } | Block::Event { .. } => {
+        out.push(PreviewExcerptBlock::Placeholder);
+      }
       Block::UnsupportedBlock { block_id, flavour } => {
         if !diagnostics
           .iter()

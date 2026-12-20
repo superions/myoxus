@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Application capabilities required by the authenticated MCP transport.
 
+pub mod phase4;
+pub mod phase5;
+pub mod phase6_calendar_automation;
+pub mod phase6_database;
+pub mod phase6_ops;
+
 use std::{collections::HashMap, sync::Arc};
 
 use async_trait::async_trait;

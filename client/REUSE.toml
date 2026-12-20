@@ -4554,6 +4554,7 @@ path = [
   "libs/core/src/desktop/dialogs/okf-bundle/okf-bundle-export-modal.tsx",
   "libs/core/src/desktop/dialogs/okf-bundle/okf-bundle-import-modal.spec.tsx",
   "libs/core/src/desktop/dialogs/okf-bundle/okf-bundle-import-modal.tsx",
+  "libs/core/src/desktop/dialogs/okf-bundle/okf-bundle-summary.tsx",
   "libs/core/src/desktop/dialogs/okf-bundle/okf-bundle.spec.ts",
   "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/git-sync/binding-panel.tsx",
   "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/git-sync/conflict-panel.tsx",

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useService, useServiceOptional } from "@myoxus/infra";
-import { HoverCard } from "@myoxus/ui-facade";
+import {
+  HoverCard,
+  Popover,
+  PopoverContent,
+  PopoverTarget,
+} from "@myoxus/ui-facade";
 import type { CitationFootNote } from "@virgultum/core/models";
 import type { Store } from "@virgultum/core/store";
 import { createAbsolutePositionFromRelativePosition } from "yjs";
@@ -199,6 +204,56 @@ export function CitationMarker({
     line?.model,
   ]);
   const [hoverDisabled, setHoverDisabled] = useState(false);
+  const isReadonly = Boolean(source?.readonly);
+  useEffect(() => {
+    setOpen(false);
+  }, [isReadonly]);
+  useEffect(() => {
+    if (!isReadonly || !open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [isReadonly, open]);
+  if (isReadonly) {
+    return (
+      <Popover
+        opened={open}
+        onChange={setOpen}
+        position="top"
+        withArrow={false}
+        withinPortal
+        closeOnEscape
+        closeOnClickOutside
+      >
+        <PopoverTarget>
+          <sup
+            ref={marker}
+            onContextMenu={(event) => {
+              if (event.shiftKey) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setOpen(true);
+            }}
+          >
+            <FootnoteMarker
+              hasPreview
+              label={footnote.label}
+              missing={false}
+              navigate={() => void activate()}
+            />
+          </sup>
+        </PopoverTarget>
+        <PopoverContent data-testid="citation-preview-hover-card">
+          {controls && <EditorCitationPreview controls={controls} />}
+        </PopoverContent>
+      </Popover>
+    );
+  }
   return (
     <HoverCard
       position="top"

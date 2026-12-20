@@ -699,6 +699,38 @@ impl PageSvgRenderer<'_> {
             "body",
           );
         }
+        Block::Bpmn { title, .. } => {
+          let label = format!(
+            "BPMN: {}",
+            if title.trim().is_empty() {
+              "BPMN Diagram"
+            } else {
+              title.trim()
+            }
+          );
+          self.render_text_lines(
+            &label,
+            BODY_SIZE,
+            false,
+            570.0,
+            28.0 + indent as f32 * INDENT as f32,
+            "body",
+          );
+        }
+        Block::Attachment { name, source_id, .. } => {
+          let label = if name.trim().is_empty() { source_id } else { name };
+          self.render_text_lines(
+            label,
+            BODY_SIZE,
+            true,
+            570.0,
+            28.0 + indent as f32 * INDENT as f32,
+            "body",
+          );
+        }
+        Block::EmbedSyncedDoc { .. } | Block::DocumentIndex { .. } | Block::Event { .. } => {
+          self.render_placeholder(indent);
+        }
         Block::UnsupportedBlock { block_id, flavour } => {
           if !self
             .diagnostics

@@ -487,10 +487,12 @@ export function GanttView({
       inline: "nearest",
     });
   }, [placement?.draft, creationPopoverOpen, axis.start, axis.end]);
+  const getAxisRect = () => bodyRef.current?.getBoundingClientRect() ?? null;
   const placementValue = (clientX: number) => {
     const rect = bodyRef.current?.getBoundingClientRect();
+    const spanWidth = rect && rect.width > 0 ? rect.width : width;
     return ganttSnapValue(
-      ganttOffsetToValue(axis, clientX - (rect?.left ?? 0), width),
+      ganttOffsetToValue(axis, clientX - (rect?.left ?? 0), spanWidth),
       placement?.step ?? axis.step,
     );
   };
@@ -500,11 +502,13 @@ export function GanttView({
   ): GanttCreateDraft | null => {
     const rect = bodyRef.current?.getBoundingClientRect();
     if (!rect) return null;
-    const y = clientY - rect.top;
+    const layoutHeight = Math.max(1, surfaceHeight - headerHeight);
+    const scaleY = rect.height > 0 ? rect.height / layoutHeight : 1;
+    const y = (clientY - rect.top) / scaleY;
     const bands = layout.filter((entry) => entry.kind === "section");
     const section = bands.find(
       (entry, index) =>
-        y >= entry.offset && y < (bands[index + 1]?.offset ?? surfaceHeight),
+        y >= entry.offset && y < (bands[index + 1]?.offset ?? layoutHeight),
     );
     return section
       ? { sectionId: section.sectionId, start: placementValue(clientX) }
@@ -641,13 +645,15 @@ export function GanttView({
     const y = intent.pointerY;
     if (!body || y === null || y === undefined) return intent;
     if (reorder?.tasks.enabled === false) {
-      const localY = y - body.getBoundingClientRect().top;
+      const bodyRect = body.getBoundingClientRect();
+      const layoutHeight = Math.max(1, surfaceHeight - headerHeight);
+      const scaleY = bodyRect.height > 0 ? bodyRect.height / layoutHeight : 1;
+      const localY = (y - bodyRect.top) / scaleY;
       const bands = layout.filter((entry) => entry.kind === "section");
       const hit = bands.find(
         (entry, index) =>
           localY >= entry.offset &&
-          localY <
-            (bands[index + 1]?.offset ?? body.getBoundingClientRect().height),
+          localY < (bands[index + 1]?.offset ?? layoutHeight),
       );
       return hit ? { ...intent, targetLaneId: hit.sectionId } : intent;
     }
@@ -1011,6 +1017,7 @@ export function GanttView({
                     connectMode={connectMode}
                     connecting={connectFrom !== null || reconnect !== null}
                     connectLabel={labels.connectTask}
+                    getAxisRect={getAxisRect}
                     key={row.task.id}
                     onCancel={() => {
                       setMoveSource(null);
@@ -1202,6 +1209,7 @@ export function GanttView({
                     connectMode || connectFrom !== null || reconnect !== null
                   }
                   commentAnchors={commentAnchors}
+                  getAxisRect={getAxisRect}
                   height={surfaceHeight - headerHeight}
                   markers={markers}
                   offsetById={offsetById}

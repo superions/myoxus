@@ -171,6 +171,7 @@ export type CheckboxProps = {
     checked: boolean,
   ) => void;
   disabled?: boolean;
+  readOnly?: boolean;
   indeterminate?: boolean;
   label?: ReactNode;
   className?: string;
@@ -186,6 +187,7 @@ export function Checkbox({
   checked,
   onChange,
   disabled,
+  readOnly,
   indeterminate,
   label,
   className,
@@ -203,19 +205,33 @@ export function Checkbox({
       name={name}
       checked={checked}
       disabled={disabled}
+      readOnly={readOnly}
+      tabIndex={readOnly ? -1 : undefined}
+      aria-disabled={readOnly || undefined}
       indeterminate={indeterminate}
       label={label}
       data-testid={dataTestId}
       aria-label={ariaLabel ?? (reactNodeText(label) || name || dataTestId)}
       size={size}
       data-myoxus-ui-role="settings-checkbox"
-      onClick={onClick}
-      onChange={(event) => onChange?.(event, event.currentTarget.checked)}
+      onClick={(event) => {
+        if (readOnly) {
+          event.preventDefault();
+          return;
+        }
+        onClick?.(event);
+      }}
+      onChange={(event) => {
+        if (readOnly) return;
+        onChange?.(event, event.currentTarget.checked);
+      }}
       styles={{
         // Typography's descendant margin reset must not displace the native checkbox glyph.
         icon: { margin: "auto" },
+        input: readOnly ? { cursor: "default" } : undefined,
         label: {
           color: cssVar("textPrimaryColor"),
+          ...(readOnly ? { cursor: "default" } : {}),
         },
       }}
     />

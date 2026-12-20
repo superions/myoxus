@@ -63,25 +63,33 @@ export function projectGanttView(
   workareaWidth: number,
   zoomOverride?: "day" | "week" | "month" | "quarter" | "year" | null,
 ): GanttViewProjection {
+  const withTime = inspectGanttDateFormat(model.calendar.dateFormat).hasTime;
+  const step = withTime ? DAY / 24 : DAY;
   const values = Object.values(model.intervals);
   const range = values.length
     ? (() => {
         const minStart = Math.min(...values.map((interval) => interval.start));
         const maxEnd = Math.max(...values.map((interval) => interval.end));
+        const span = Math.max(step, maxEnd - minStart);
         const endsWithMilestone = model.tasks.some(
           (task) =>
             task.isMilestone && model.intervals[task.recordId]?.end === maxEnd,
         );
+        // Keep modest padding on both edges so freshly placed tasks and
+        // boundary tasks have direct room to move earlier or later on screen.
+        const leadingPadding = withTime && span < DAY ? step : DAY;
+        const baseTrailing = withTime && span < DAY ? step * 2 : DAY;
         const trailingPadding = endsWithMilestone
-          ? Math.max(DAY, Math.ceil((maxEnd - minStart) * 0.2))
-          : DAY;
+          ? Math.max(baseTrailing, Math.ceil(span * 0.2))
+          : !withTime && span <= 2 * DAY
+            ? 3 * DAY
+            : baseTrailing;
         return {
           end: maxEnd + trailingPadding,
-          start: minStart,
+          start: minStart - leadingPadding,
         };
       })()
     : EMPTY_RANGE;
-  const withTime = inspectGanttDateFormat(model.calendar.dateFormat).hasTime;
   const { ticks } = ganttAxisTicks(
     range,
     (value) => formatWithDateStyle(value, locale, withTime),

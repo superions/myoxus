@@ -96,6 +96,9 @@ export default function PageImage({
     setDraft(undefined);
     setNatural(0);
   }, [sourceId]);
+  useLayoutEffect(() => {
+    if (readonly) select(false);
+  }, [readonly]);
   usePageFloatingAnchor({
     active: selected,
     reference: img.current ?? root.current,
@@ -239,6 +242,7 @@ export default function PageImage({
           open();
           return;
         }
+        if (readonly || model.store.readonly) return;
         select(true);
         root.current?.focus({ preventScroll: true });
       }}

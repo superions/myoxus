@@ -330,7 +330,7 @@ export default function PageBookmarkCard({
               : "horizontal",
           loading: !!current?.loading,
           error: !!current?.error,
-          selected,
+          selected: !readonly && selected,
           inSurface: false,
           commentHighlighted: false,
           open: () => {
@@ -338,10 +338,13 @@ export default function PageBookmarkCard({
               window.open(normalizedUrl, "_blank", "noopener,noreferrer");
           },
           select: () => {
-            if (!readonly && !model.store.readonly) {
-              setSelected(true);
-              blockRef.current?.focus({ preventScroll: true });
+            if (readonly || model.store.readonly) {
+              if (normalizedUrl && isValidUrl(normalizedUrl))
+                window.open(normalizedUrl, "_blank", "noopener,noreferrer");
+              return;
             }
+            setSelected(true);
+            blockRef.current?.focus({ preventScroll: true });
           },
         }}
       />

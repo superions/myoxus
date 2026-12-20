@@ -9,11 +9,13 @@
 
 use myoxus_domain::database::{
   DatabaseBulkCellIntent, DatabaseBulkCellUpdate, DatabaseBulkOperationResult, DatabaseBulkRowPatch,
-  DatabaseCsvDelimiter, DatabaseCsvDialect, DatabaseRowCursor, DatabaseRowTemplateApplyRequest, DatabaseRowsQuery,
+  DatabaseCsvDelimiter, DatabaseCsvDialect, DatabaseFilterGroup, DatabaseFilterRule, DatabaseRowCursor,
+  DatabaseRowTemplateApplyRequest, DatabaseRowsQuery, DatabaseScheduleWindow, DatabaseSortRule,
 };
 use myoxus_domain::permission::WorkspaceAction;
 use myoxus_domain::repositories::PageRequest;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::{
   McpAuthContext, McpToolState, assert_workspace_permission, begin_mcp_idempotency,
@@ -31,11 +33,37 @@ const MAX_ROW_PATCHES: usize = 200;
 pub(super) async fn get(params: &Value, auth: &McpAuthContext, state: &McpToolState) -> Result<Value, (i32, String)> {
   require_mcp_database_scope(auth, false)?;
   schema_arguments(params, &["database_id"], state)?;
+  get_inner(params, auth.user_id, state, false).await
+}
+
+/// Copilot `native_read` entrypoint reusing the exact same schema read path
+/// without impersonating an API key. Enforces optional `workspace_id` isolation.
+#[tracing::instrument(skip_all)]
+pub(super) async fn get_for_user(params: &Value, user_id: Uuid, state: &McpToolState) -> Result<Value, (i32, String)> {
+  schema_arguments(params, &["database_id", "workspace_id"], state)?;
+  get_inner(params, user_id, state, true).await
+}
+
+async fn get_inner(
+  params: &Value,
+  user_id: Uuid,
+  state: &McpToolState,
+  enforce_workspace_scope: bool,
+) -> Result<Value, (i32, String)> {
+  let database_id = parse_uuid(params, "database_id")?;
+  let expected_workspace_id = if enforce_workspace_scope {
+    parse_optional_uuid(params, "workspace_id")?
+  } else {
+    None
+  };
   let record = database_services(state)?
     .definition
-    .get_database(auth.user_id, parse_uuid(params, "database_id")?)
+    .get_database(user_id, database_id)
     .await
     .map_err(schema_read_error)?;
+  if expected_workspace_id.is_some_and(|workspace_id| record.database.workspace_id != workspace_id) {
+    return Err((-32004, "MIX_DATABASE_NOT_FOUND: database not found".into()));
+  }
   bounded_schema_response(json!({"database": record}), state, false)
 }
 
@@ -858,11 +886,17 @@ pub(super) fn bounded_schema_response(
 
 pub(super) async fn list(params: &Value, auth: &McpAuthContext, state: &McpToolState) -> Result<Value, (i32, String)> {
   require_mcp_database_scope(auth, false)?;
+  list_for_user(params, auth.user_id, state).await
+}
+
+/// Copilot `native_read` entrypoint reusing the exact same Database listing path.
+#[tracing::instrument(skip_all)]
+pub(super) async fn list_for_user(params: &Value, user_id: Uuid, state: &McpToolState) -> Result<Value, (i32, String)> {
   let service = &database_services(state)?.views;
   let workspace_id = parse_uuid(params, "workspace_id")?;
   let page = mcp_page(params, 50, 200)?;
   let databases = service
-    .list_databases(auth.user_id, workspace_id, page, Default::default())
+    .list_databases(user_id, workspace_id, page, Default::default())
     .await
     .map_err(mcp_database_error)?;
   Ok(mcp_json_response(
@@ -872,10 +906,42 @@ pub(super) async fn list(params: &Value, auth: &McpAuthContext, state: &McpToolS
 
 pub(super) async fn query(params: &Value, auth: &McpAuthContext, state: &McpToolState) -> Result<Value, (i32, String)> {
   require_mcp_database_scope(auth, false)?;
+  query_inner(params, auth.user_id, state, false).await
+}
+
+/// Copilot `native_read` entrypoint reusing the exact same Database query path
+/// with optional `workspace_id` isolation.
+#[tracing::instrument(skip_all)]
+pub(super) async fn query_for_user(
+  params: &Value,
+  user_id: Uuid,
+  state: &McpToolState,
+) -> Result<Value, (i32, String)> {
+  query_inner(params, user_id, state, true).await
+}
+
+async fn query_inner(
+  params: &Value,
+  user_id: Uuid,
+  state: &McpToolState,
+  enforce_workspace_scope: bool,
+) -> Result<Value, (i32, String)> {
   let services = database_services(state)?;
   let database_id = parse_uuid(params, "database_id")?;
+  let expected_workspace_id = if enforce_workspace_scope {
+    parse_optional_uuid(params, "workspace_id")?
+  } else {
+    None
+  };
   let limit = parse_optional_i64(params, "limit")?.unwrap_or(50).clamp(1, 200);
   let cursor = parse_row_cursor(params)?;
+  let filter = parse_optional_filters(params)?;
+  let filter_tree = parse_optional_filter_tree(params)?;
+  if !filter.is_empty() && filter_tree.is_some() {
+    return Err((-32602, "Supply either filter or filter_tree, not both".into()));
+  }
+  let sort = parse_optional_sorts(params)?;
+  let schedule_window = parse_optional_schedule_window(params)?;
   let page = PageRequest {
     limit,
     // Preserve the established offset input until callers migrate to cursors,
@@ -888,18 +954,25 @@ pub(super) async fn query(params: &Value, auth: &McpAuthContext, state: &McpTool
   };
   let database = services
     .definition
-    .get_database(auth.user_id, database_id)
+    .get_database(user_id, database_id)
     .await
     .map_err(mcp_database_error)?;
+  if expected_workspace_id.is_some_and(|workspace_id| database.database.workspace_id != workspace_id) {
+    return Err((-32004, "MIX_DATABASE_NOT_FOUND: database not found".into()));
+  }
   let rows = services
     .views
     .list_rows_query(
-      auth.user_id,
+      user_id,
       database_id,
       page,
       DatabaseRowsQuery {
         view_id: parse_optional_uuid(params, "view_id")?,
+        sort,
+        filter,
+        filter_tree,
         search: parse_optional_string(params, "search")?,
+        schedule_window,
         first: Some(limit),
         after: cursor,
         ..Default::default()
@@ -1328,6 +1401,66 @@ fn parse_row_cursor(params: &Value) -> Result<Option<DatabaseRowCursor>, (i32, S
   DatabaseRowCursor::decode(&raw)
     .map(Some)
     .ok_or_else(|| (-32602, "cursor must be a valid opaque Database row cursor".to_string()))
+}
+
+fn parse_optional_filters(params: &Value) -> Result<Vec<DatabaseFilterRule>, (i32, String)> {
+  let Some(value) = params.get("filter") else {
+    return Ok(Vec::new());
+  };
+  if value.is_null() {
+    return Ok(Vec::new());
+  }
+  let rules: Vec<DatabaseFilterRule> =
+    serde_json::from_value(value.clone()).map_err(|error| (-32602, format!("invalid filter rules: {error}")))?;
+  if rules.len() > 100 {
+    return Err((-32602, "filter may contain at most 100 rules".into()));
+  }
+  Ok(rules)
+}
+
+fn parse_optional_filter_tree(params: &Value) -> Result<Option<DatabaseFilterGroup>, (i32, String)> {
+  let Some(value) = params.get("filter_tree") else {
+    return Ok(None);
+  };
+  if value.is_null() {
+    return Ok(None);
+  }
+  serde_json::from_value(value.clone())
+    .map(Some)
+    .map_err(|error| (-32602, format!("invalid filter_tree: {error}")))
+}
+
+fn parse_optional_sorts(params: &Value) -> Result<Vec<DatabaseSortRule>, (i32, String)> {
+  let Some(value) = params.get("sort") else {
+    return Ok(Vec::new());
+  };
+  if value.is_null() {
+    return Ok(Vec::new());
+  }
+  let rules: Vec<DatabaseSortRule> =
+    serde_json::from_value(value.clone()).map_err(|error| (-32602, format!("invalid sort rules: {error}")))?;
+  if rules.len() > 10 {
+    return Err((-32602, "sort may contain at most 10 rules".into()));
+  }
+  Ok(rules)
+}
+
+pub(super) fn parse_optional_schedule_window(params: &Value) -> Result<Option<DatabaseScheduleWindow>, (i32, String)> {
+  let Some(value) = params.get("schedule_window") else {
+    return Ok(None);
+  };
+  if value.is_null() {
+    return Ok(None);
+  }
+  let window: DatabaseScheduleWindow =
+    serde_json::from_value(value.clone()).map_err(|error| (-32602, format!("invalid schedule_window: {error}")))?;
+  if window.start > window.end {
+    return Err((
+      -32602,
+      "schedule_window.start must be less than or equal to schedule_window.end".into(),
+    ));
+  }
+  Ok(Some(window))
 }
 
 fn parse_row_patches(params: &Value) -> Result<Vec<DatabaseBulkCellUpdate>, (i32, String)> {

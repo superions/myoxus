@@ -46,7 +46,8 @@ pub async fn export_selection(
   Json(input): Json<Request>,
 ) -> Result<Response, StatusCode> {
   verify_same_origin_post(&state, &headers).await?;
-  let actor = crate::require_workspace_read_user(&state, &headers, workspace).await?;
+  let actor =
+    crate::document_access::require_workspace_read_user_or_mcp_bearer(&state, &headers, workspace, "read:docs").await?;
   if input.doc_ids.is_empty()
     || input
       .doc_ids

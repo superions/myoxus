@@ -95,14 +95,24 @@ function createWidePageTable(widths: number[]) {
   return { model, store };
 }
 
-function renderPageTable(model: TableBlockModel) {
+function renderPageTable(
+  model: TableBlockModel,
+  options?: {
+    readonly?: boolean;
+    onLinkContextMenu?: (anchor: import("./page-link").LinkAnchor) => void;
+  },
+) {
   const framework = new Framework();
   const provider = framework.provider();
   disposeResources.push(() => provider.dispose());
   return render(
     <MyoxusUIProvider>
       <FrameworkRoot framework={provider}>
-        <PageTable model={model} readonly={false} />
+        <PageTable
+          model={model}
+          readonly={options?.readonly ?? false}
+          onLinkContextMenu={options?.onLinkContextMenu}
+        />
       </FrameworkRoot>
     </MyoxusUIProvider>,
   );
@@ -196,5 +206,38 @@ describe("PageTable horizontal scroll and rightmost column resize", () => {
     fireEvent.pointerMove(window, { clientX: 5000, pointerId: 4 });
     fireEvent.pointerUp(window, { clientX: 5000, pointerId: 4 });
     expect(model.props.columns.c2.width).toBe(ColumnResizeMaxWidth);
+  });
+
+  test("suppresses cell selection in readonly mode and opens link popover on right-click", () => {
+    const { model } = createWidePageTable([140, 180]);
+    const cellText = model.props.cells["r1:c1"].text;
+    cellText.format(0, cellText.length, { link: "https://example.org/table" });
+    const onLinkContextMenu = vi.fn();
+
+    const { container } = renderPageTable(model, {
+      readonly: true,
+      onLinkContextMenu,
+    });
+
+    const tableRoot =
+      container.querySelector<HTMLElement>("[data-page-table]")!;
+    expect(tableRoot.getAttribute("data-readonly")).toBe("true");
+
+    const firstCell =
+      container.querySelector<HTMLElement>("[data-table-cell]")!;
+    fireEvent.pointerDown(firstCell, { button: 0 });
+    fireEvent.click(firstCell);
+    expect(container.querySelectorAll('[data-area="selected"]')).toHaveLength(
+      0,
+    );
+
+    const anchor =
+      container.querySelector<HTMLAnchorElement>("[data-page-link]")!;
+    expect(anchor.getAttribute("href")).toBe("https://example.org/table");
+    fireEvent.contextMenu(anchor);
+    expect(onLinkContextMenu).toHaveBeenCalledTimes(1);
+    expect(onLinkContextMenu.mock.calls[0][0].url).toBe(
+      "https://example.org/table",
+    );
   });
 });

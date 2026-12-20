@@ -34,6 +34,11 @@ pub mod graphql;
 pub mod handlers;
 pub mod logging;
 pub mod mcp_api_key_notification;
+pub(crate) mod mcp_phase4;
+pub(crate) mod mcp_phase5;
+pub(crate) mod mcp_phase6_calendar_automation;
+pub(crate) mod mcp_phase6_database;
+pub(crate) mod mcp_phase6_ops;
 pub mod metrics_worker;
 pub mod organization;
 pub mod pdf_export_adapter;
@@ -407,6 +412,14 @@ pub fn build_router_for_mcp_integration_tests(state: ApiState) -> Router {
   )
 }
 
+/// Construct the production-composed [`McpToolState`] for integration tests
+/// that exercise `CopilotReadTools` / `call_user_read_tool` directly.
+pub fn build_mcp_tool_state_for_integration_tests(state: ApiState) -> Arc<myoxus_mcp::tools::McpToolState> {
+  let state_arc = Arc::new(state.clone());
+  let capabilities = production_mcp_capabilities(&state);
+  Arc::new(build_mcp_tool_state(&state, &state_arc, capabilities))
+}
+
 /// Construct the full router for Socket.IO integration tests.
 ///
 /// Use this only when a test asserts server-side Socket.IO fan-out. It keeps the
@@ -423,6 +436,107 @@ pub fn build_router_for_websocket_integration_tests(state: ApiState) -> Router {
     },
     reduced_integration_mcp_capabilities(),
   )
+}
+
+fn build_mcp_tool_state(
+  state: &ApiState,
+  state_arc: &Arc<ApiState>,
+  mcp_capabilities: RequiredMcpCapabilities,
+) -> McpToolState {
+  let mcp_pool = state.metrics_pool();
+  let document_template_service = state.document_template_service();
+  McpToolState {
+    html_catalog: state.html_catalog(),
+    workspace_service: state.workspace().clone(),
+    workspace_settings_service: Some(Arc::new(state.workspace_settings_service())),
+    workspace_overview_lifecycle: state.workspace_overview_lifecycle_service().map(Arc::new),
+    public_repository: Some(state.public_repository()),
+    public_delivery_enabled: state.config.public_publishing.enabled
+      && state.config.public_publishing.dynamic_routes_enabled,
+    document_publication_service: Some(Arc::new(state.document_publication_service())),
+    doc_service: state.doc().clone(),
+    comment_service: Some(Arc::new(state.comment().clone())),
+    server_origin: Arc::from(state.config.server.origin.clone()),
+    permission_service: state.permission_service(),
+    search_indexer: state.search_indexer(),
+    search_repository: state.search_repository(),
+    assistant_packages: state.assistant_packages(),
+    database_services: state.database_services(),
+    calendar: match (state.calendar(), state.native_event_service()) {
+      (Some(calendar), Some(native_events)) => Some(Arc::new(myoxus_mcp::tools::McpCalendarServices {
+        calendar,
+        native_events,
+      })),
+      _ => None,
+    },
+    users: Some(Arc::new(myoxus_mcp::tools::McpUserServices {
+      users: state.admin_users(),
+      auth: state.auth().clone(),
+    })),
+    organization: match (
+      state.organization_unit_lifecycle_service(),
+      state.organization_repo(),
+      state.organization_unit_repo(),
+    ) {
+      (Some(lifecycle), Some(organizations), Some(units)) => {
+        Some(Arc::new(myoxus_mcp::tools::McpOrganizationServices {
+          lifecycle,
+          reads: state.organization_reads(),
+          memberships: state_arc.organization_memberships(),
+          organizations,
+          units,
+          auth: state.auth().clone(),
+        }))
+      }
+      _ => None,
+    },
+    workspace_tag_service: state.workspace_tag_service(),
+    document_graph_service: state.document_graph_service(),
+    document_template_service,
+    template_registry: state.template_registry().cloned(),
+    template_suggestions: state.template_registry().cloned().map(|registry| {
+      TemplateSuggestionService::new(
+        std::sync::Arc::new(registry),
+        state.document_metadata_policy_repo(),
+        Some(state.permission_service()),
+      )
+    }),
+    workspace_automation_service: state.workspace_automation_service(),
+    pdf_export_service: Some(Arc::new(crate::pdf_export_adapter::create_get_service(
+      state_arc.clone(),
+    ))),
+    pdf_template_repo: state.pdf_template_repo(),
+    pdf_assignment_repo: state.pdf_assignment_repo(),
+    document_services: mcp_capabilities.document_services,
+    presentation_service: Some(presentation_mcp::build_presentation_service(state)),
+    workbook_publisher: Some(Arc::new(crate::workbook_mcp::ApiWorkbookLivePublisher::new(
+      state_arc.clone(),
+    ))),
+    phase4_services: Some(crate::mcp_phase4::build_phase4_services(state)),
+    phase5_services: Some(crate::mcp_phase5::build_phase5_services(state)),
+    phase6_database_services: Some(crate::mcp_phase6_database::build_phase6_database_services(state)),
+    phase6_cal_auto_services: Some(
+      crate::mcp_phase6_calendar_automation::build_phase6_calendar_automation_services(state),
+    ),
+    phase6_ops_services: Some(crate::mcp_phase6_ops::build_phase6_ops_services(state)),
+    transcription_services: crate::mcp_phase6_ops::build_transcription_services(state),
+    idempotency: mcp_capabilities.idempotency,
+    blob_service: Some(state.services.blob_service.clone()),
+    upload_policy: mcp_pool.map(|pool| McpUploadPolicy {
+      max_upload_bytes: state.config.storage.max_upload_bytes(),
+      signed_url_ttl_seconds: state.config.storage.signed_url_ttl_seconds,
+      mime_allowlist: state.config.git_sync.mime_allowlist_admin.clone(),
+      mime_blocklist: state.config.git_sync.mime_blocklist_admin.clone(),
+      mime_validation_mode: state.config.git_sync.mime_validation_mode.clone(),
+      mime_policy_reader: Arc::new(myoxus_infrastructure::mcp_idempotency::SqlxMcpMimePolicyReader::new(
+        pool,
+      )),
+    }),
+    audit_recorder: state.audit_recorder().clone(),
+    metrics_service: state.metrics_arc(),
+    document_cursor_signing_key: Arc::from(state.config.crypto.private_key.as_bytes()),
+    document_export_max_bytes: state.config.mcp.document_export_max_bytes,
+  }
 }
 
 fn build_router_with_options(
@@ -451,95 +565,10 @@ fn build_router_with_options(
   }
 
   // Build the MCP router (POST /mcp, GET /mcp for SSE)
-  let mcp_pool = state.metrics_pool();
-  let document_template_service = state.document_template_service();
   let mcp_state = McpState {
     key_service: state.api_key_service().clone(),
     oauth_store: state.mcp_oauth_store(),
-    tool_state: McpToolState {
-      html_catalog: state.html_catalog(),
-      workspace_service: state.workspace().clone(),
-      workspace_settings_service: Some(Arc::new(state.workspace_settings_service())),
-      workspace_overview_lifecycle: state.workspace_overview_lifecycle_service().map(Arc::new),
-      public_repository: Some(state.public_repository()),
-      public_delivery_enabled: state.config.public_publishing.enabled
-        && state.config.public_publishing.dynamic_routes_enabled,
-      document_publication_service: Some(Arc::new(state.document_publication_service())),
-      doc_service: state.doc().clone(),
-      comment_service: Some(Arc::new(state.comment().clone())),
-      server_origin: Arc::from(state.config.server.origin.clone()),
-      permission_service: state.permission_service(),
-      search_indexer: state.search_indexer(),
-      search_repository: state.search_repository(),
-      assistant_packages: state.assistant_packages(),
-      database_services: state.database_services(),
-      calendar: match (state.calendar(), state.native_event_service()) {
-        (Some(calendar), Some(native_events)) => Some(Arc::new(myoxus_mcp::tools::McpCalendarServices {
-          calendar,
-          native_events,
-        })),
-        _ => None,
-      },
-      users: Some(Arc::new(myoxus_mcp::tools::McpUserServices {
-        users: state.admin_users(),
-        auth: state.auth().clone(),
-      })),
-      organization: match (
-        state.organization_unit_lifecycle_service(),
-        state.organization_repo(),
-        state.organization_unit_repo(),
-      ) {
-        (Some(lifecycle), Some(organizations), Some(units)) => {
-          Some(Arc::new(myoxus_mcp::tools::McpOrganizationServices {
-            lifecycle,
-            reads: state.organization_reads(),
-            memberships: state_arc.organization_memberships(),
-            organizations,
-            units,
-            auth: state.auth().clone(),
-          }))
-        }
-        _ => None,
-      },
-      workspace_tag_service: state.workspace_tag_service(),
-      document_graph_service: state.document_graph_service(),
-      document_template_service,
-      template_registry: state.template_registry().cloned(),
-      template_suggestions: state.template_registry().cloned().map(|registry| {
-        TemplateSuggestionService::new(
-          std::sync::Arc::new(registry),
-          state.document_metadata_policy_repo(),
-          Some(state.permission_service()),
-        )
-      }),
-      workspace_automation_service: state.workspace_automation_service(),
-      pdf_export_service: Some(Arc::new(crate::pdf_export_adapter::create_get_service(
-        state_arc.clone(),
-      ))),
-      pdf_template_repo: state.pdf_template_repo(),
-      pdf_assignment_repo: state.pdf_assignment_repo(),
-      document_services: mcp_capabilities.document_services,
-      presentation_service: Some(presentation_mcp::build_presentation_service(&state)),
-      workbook_publisher: Some(Arc::new(crate::workbook_mcp::ApiWorkbookLivePublisher::new(
-        state_arc.clone(),
-      ))),
-      idempotency: mcp_capabilities.idempotency,
-      blob_service: Some(state.services.blob_service.clone()),
-      upload_policy: mcp_pool.map(|pool| McpUploadPolicy {
-        max_upload_bytes: state.config.storage.max_upload_bytes(),
-        signed_url_ttl_seconds: state.config.storage.signed_url_ttl_seconds,
-        mime_allowlist: state.config.git_sync.mime_allowlist_admin.clone(),
-        mime_blocklist: state.config.git_sync.mime_blocklist_admin.clone(),
-        mime_validation_mode: state.config.git_sync.mime_validation_mode.clone(),
-        mime_policy_reader: Arc::new(myoxus_infrastructure::mcp_idempotency::SqlxMcpMimePolicyReader::new(
-          pool,
-        )),
-      }),
-      audit_recorder: state.audit_recorder().clone(),
-      metrics_service: state.metrics_arc(),
-      document_cursor_signing_key: Arc::from(state.config.crypto.private_key.as_bytes()),
-      document_export_max_bytes: state.config.mcp.document_export_max_bytes,
-    },
+    tool_state: build_mcp_tool_state(&state, &state_arc, mcp_capabilities),
     subscriptions: SubscriptionHub::with_updates(state.resource_updates.clone()),
     availability: Arc::new(LiveMcpAvailability {
       baseline_default: state.config_file_baseline.mcp.enabled,

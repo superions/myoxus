@@ -8,8 +8,13 @@ import {
 } from "@myoxus/core/modules/file-export/deliver-file";
 import type { FetchService } from "@myoxus/core/modules/server";
 
+/**
+ * Sentinel `<Select>` value representing the entire workspace root scope when
+ * no specific Organizer folder is selected.
+ */
 export const OKF_BUNDLE_ROOT_VALUE = "__workspace_root__";
 
+/** Single OKF v0.3 conformance finding projected by `myoxus_okf::validate_bundle`. */
 export type OkfBundleValidationFinding = {
   code: string;
   severity: "error" | "warning" | "info" | string;
@@ -18,6 +23,7 @@ export type OkfBundleValidationFinding = {
   message: string;
 };
 
+/** Aggregated OKF v0.3 validation counts and finding entries. */
 export type OkfBundleValidationSummary = {
   errorCount: number;
   warningCount: number;
@@ -25,6 +31,7 @@ export type OkfBundleValidationSummary = {
   findings: OkfBundleValidationFinding[];
 };
 
+/** Response contract of `POST /api/workspaces/{workspaceId}/export/okf-bundle/preview`. */
 export type OkfBundleExportPreview = {
   workspaceId: string;
   scopeTitle: string;
@@ -40,6 +47,7 @@ export type OkfBundleExportPreview = {
   validation: OkfBundleValidationSummary;
 };
 
+/** Request options shared by OKF bundle export preview and archive download. */
 export type OkfBundleExportOptions = {
   folderId?: string | null;
   includeLog: boolean;
@@ -47,6 +55,7 @@ export type OkfBundleExportOptions = {
   license?: string | null;
 };
 
+/** Typed projection of `WorkspaceImportPreview.targetPlan.okf`. */
 export type OkfImportTargetPlan = {
   bundleTitle?: string;
   targetMode?: string;
@@ -65,6 +74,7 @@ export type OkfImportTargetPlan = {
   };
 };
 
+/** Minimal Organizer folder row projection needed to build breadcrumb options. */
 export type OrganizerFolderRowLike = {
   id: string;
   parentId: string | null;
@@ -73,8 +83,29 @@ export type OrganizerFolderRowLike = {
 };
 
 /**
+ * Structured HTTP error thrown by `fetchOkfBundleExportPreview`.
+ *
+ * The server handler (`workspace_export.rs`) returns bare HTTP status codes
+ * without response bodies for authorization (`401`/`403`), missing scopes
+ * (`404`), missing exportable content (`409`), size limits (`413`), and
+ * concurrency saturation (`429`). Carrying `status` separately lets the modal
+ * map empty-body responses to localized user copy instead of exposing raw
+ * English fallback strings.
+ */
+export class OkfBundleExportPreviewError extends Error {
+  constructor(
+    readonly status: number,
+    readonly detail?: string,
+  ) {
+    super(detail || `HTTP ${status}`);
+    this.name = "OkfBundleExportPreviewError";
+  }
+}
+
+/**
  * Builds deterministic, breadcrumb-labeled `<Select>` options for every real
  * Organizer folder in the workspace, prefixed with a workspace-root option.
+ * Guards against parent cycles so malformed folder graphs terminate cleanly.
  */
 export function buildFolderSelectOptions(
   rows: readonly OrganizerFolderRowLike[],
@@ -130,6 +161,11 @@ function filenameFromContentDisposition(
 /**
  * Requests an authorized OKF v0.3 bundle export preview (zero blob downloads)
  * from `POST /api/workspaces/{workspaceId}/export/okf-bundle/preview`.
+ *
+ * Passes `throwOnHttpError: false` so bare-status server errors are converted
+ * into `OkfBundleExportPreviewError` rather than `FetchService`'s default
+ * `UserFriendlyError` wrapper, which can produce an empty message on empty-body
+ * responses.
  */
 export async function fetchOkfBundleExportPreview(
   fetchService: Pick<FetchService, "fetch">,
@@ -144,9 +180,32 @@ export async function fetchOkfBundleExportPreview(
     headers: { "content-type": "application/json" },
     body: buildExportRequestBody(options),
     signal,
+    throwOnHttpError: false,
   });
   if (!response.ok) {
-    throw new Error(`OKF bundle preview failed (${response.status})`);
+    let detail = "";
+    try {
+      const contentType = response.headers.get("content-type") ?? "";
+      if (contentType.includes("application/json")) {
+        const body = (await response.json()) as {
+          message?: unknown;
+          error?: unknown;
+        };
+        if (typeof body.message === "string" && body.message.trim()) {
+          detail = body.message.trim();
+        } else if (typeof body.error === "string" && body.error.trim()) {
+          detail = body.error.trim();
+        }
+      } else {
+        const text = (await response.text()).trim();
+        if (text && !text.startsWith("<")) {
+          detail = text;
+        }
+      }
+    } catch {
+      // Fall back to status-based localized messaging in the modal.
+    }
+    throw new OkfBundleExportPreviewError(response.status, detail || undefined);
   }
   return (await response.json()) as OkfBundleExportPreview;
 }
@@ -169,6 +228,7 @@ export async function downloadOkfBundleExport(
     headers: { "content-type": "application/json" },
     body: buildExportRequestBody(options),
     signal,
+    throwOnHttpError: false,
   });
   const filename = filenameFromContentDisposition(
     response.headers.get("content-disposition"),

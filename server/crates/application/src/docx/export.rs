@@ -333,7 +333,12 @@ fn encode_word_document(
   fn omitted_ids(blocks: &[Block], ids: &mut BTreeSet<String>) {
     for block in blocks {
       match block {
-        Block::UnsupportedBlock { block_id, .. } | Block::TablePlaceholder { block_id } => {
+        Block::UnsupportedBlock { block_id, .. }
+        | Block::TablePlaceholder { block_id }
+        | Block::Bpmn { block_id, .. }
+        | Block::EmbedSyncedDoc { block_id, .. }
+        | Block::DocumentIndex { block_id, .. }
+        | Block::Event { block_id, .. } => {
           ids.insert(block_id.clone());
         }
         Block::Callout { children, .. } | Block::FootnoteDefinition { children, .. } => omitted_ids(children, ids),
@@ -1679,7 +1684,28 @@ impl Encoder {
           )?;
           self.push(paragraph);
         }
-        Block::TablePlaceholder { .. }
+        Block::Bpmn { title, .. } => {
+          // Preserve BPMN placeholder privacy in DOCX/ODT exports; never export raw XML.
+          let label = format!(
+            "BPMN: {}",
+            if title.trim().is_empty() {
+              "BPMN Diagram"
+            } else {
+              title.trim()
+            }
+          );
+          self.warn("unsupported_block_omitted");
+          self.push(Paragraph::with_text(&label, CharProps::default()));
+        }
+        Block::Attachment { .. } => {
+          // Only admitted ReadableFallbacks (handled above) may emit attachment metadata.
+          self.warn("media_reference_omitted");
+          self.push(Paragraph::with_text("[Reference unavailable]", CharProps::default()));
+        }
+        Block::EmbedSyncedDoc { .. }
+        | Block::DocumentIndex { .. }
+        | Block::Event { .. }
+        | Block::TablePlaceholder { .. }
         | Block::OpaqueReference { .. }
         | Block::UnsupportedBlock { .. }
         | Block::TableOfContents { .. } => self.warn("unsupported_block_omitted"),

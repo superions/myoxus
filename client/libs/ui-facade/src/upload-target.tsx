@@ -15,13 +15,13 @@ import {
   Card as MantineCard,
   Stack,
   ThemeIcon as MantineThemeIcon,
-  Text,
   Button as MantineButton,
 } from "@mantine/core";
 import { Dropzone as MantineDropzone } from "@mantine/dropzone";
 import { reactNodeText } from "./helpers/accessibility";
 import { UploadIcon } from "@myoxus/icons/react";
 import { type MyoxusUiRoleProp } from "./helpers/ui-role";
+import { MyoxusText } from "./typography";
 
 export type UploadTargetProps = {
   title: ReactNode;
@@ -39,6 +39,14 @@ export type UploadTargetProps = {
   onFiles?: (files: File[]) => void;
 };
 
+/**
+ * Shared file and directory upload dropzone composed over Mantine `Dropzone`
+ * (for files) and `FileButton` + `Card` (for `directory` uploads).
+ *
+ * Owns drag-state framing, keyboard activation (`Enter`/`Space`), and calm
+ * `nav` / `body-small` typography so product modals never hand-roll dropzone
+ * borders or spacing.
+ */
 export function UploadTarget({
   title,
   description,
@@ -113,17 +121,25 @@ export function UploadTarget({
       >
         <UploadIcon aria-hidden />
       </MantineThemeIcon>
-      <Text component="span">{title}</Text>
+      <MyoxusText component="span" typographySlot="nav">
+        {title}
+      </MyoxusText>
       {description ? (
-        <Text component="span" c="dimmed">
+        <MyoxusText
+          component="span"
+          maxWidth="46ch"
+          tone="secondary"
+          typographySlot="body-small"
+        >
           {description}
-        </Text>
+        </MyoxusText>
       ) : null}
       <MantineButton
         type="button"
         disabled={disabled}
+        mt="2xs"
         size="xs"
-        variant="subtle"
+        variant="default"
         data-myoxus-ui-role="button:compact:upload-pick"
         onClick={(event) => {
           event.stopPropagation();

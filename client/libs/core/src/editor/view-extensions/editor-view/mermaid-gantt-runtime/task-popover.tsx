@@ -77,7 +77,11 @@ export function GanttTaskPopover({
    */
   readonly extraCommands?: readonly GanttCommand[];
   /** Dragged values of a bound task: the conversion must be confirmed here. */
-  readonly initialMove?: { end: number; start: number } | null;
+  readonly initialMove?: {
+    end: number;
+    mode?: "move" | "resize-start" | "resize-end";
+    start: number;
+  } | null;
   readonly open: boolean;
   readonly props: MermaidGanttReactHostProps;
   readonly taskId: string;
@@ -191,18 +195,32 @@ export function GanttTaskPopover({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedKey, open]);
 
-  // A conversion drag seeds the explicit range from the dragged preview without
-  // any day truncation and keeps its lane/order intent untouched.
+  // A conversion drag seeds the dragged start while preserving authored
+  // duration on whole-task moves (and zero-duration points), or an explicit
+  // range when an end boundary was dragged or bound via `until`.
   const conversionKey = initialMove
-    ? `${initialMove.start}:${initialMove.end}`
+    ? `${initialMove.mode ?? "move"}:${initialMove.start}:${initialMove.end}`
     : null;
   useEffect(() => {
     if (!initialMove || !task) return;
-    setMode("explicit-range");
+    const preserveDuration =
+      (initialMove.mode === "move" &&
+        Boolean(task.duration) &&
+        !task.untilIds.length) ||
+      initialMove.start === initialMove.end;
     setStart(formatGanttDateValue(initialMove.start, "YYYY-MM-DD"));
     setStartTime(
       hasTime ? formatGanttDateValue(initialMove.start, "HH:mm:ss") : "",
     );
+    if (preserveDuration) {
+      setMode("explicit-duration");
+      if (!task.duration) {
+        setDurationAmount(0);
+        setDurationUnit("d");
+      }
+      return;
+    }
+    setMode("explicit-range");
     const sourceEnd = ganttSourceEndMs(
       initialMove.end,
       model.calendar.inclusiveEndDates,

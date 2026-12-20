@@ -21,6 +21,10 @@ import { useEffect, useRef, useState } from "react";
 import * as Diag from "./diagnostics";
 import { parseOkfImportTargetPlan } from "../okf-bundle/okf-bundle-client";
 import {
+  OkfBundleFindingsAccordion,
+  OkfBundleValidationBadge,
+} from "../okf-bundle/okf-bundle-summary";
+import {
   workspaceImportSessionStore,
   type WorkspaceImportUploadRecovery,
 } from "./session-store";
@@ -590,111 +594,78 @@ export function ImportWorkspaceDialog({
             const okfFindings = okfPlan?.validation?.findings ?? [];
             return (
               <UI.Stack gap="sm">
-                <UI.Group justify="space-between">
-                  <UI.MyoxusTitle order={5}>
+                <UI.Group
+                  align="center"
+                  gap="sm"
+                  justify="space-between"
+                  wrap="wrap"
+                >
+                  <UI.MyoxusTitle lineClamp={1} order={5} typographySlot="nav">
                     {okfPlan?.bundleTitle || preview.proposedWorkspaceTitle}
                   </UI.MyoxusTitle>
-                  <UI.Badge>
-                    {Diag.getWorkspaceImportFormatText(
-                      t,
-                      preview.detectedFormat,
-                    )}
-                  </UI.Badge>
+                  <UI.Group gap="xs" wrap="wrap">
+                    <UI.Badge tone="neutral">
+                      {Diag.getWorkspaceImportFormatText(
+                        t,
+                        preview.detectedFormat,
+                      )}
+                    </UI.Badge>
+                    {okfPlan?.validation ? (
+                      <OkfBundleValidationBadge
+                        errorCount={okfPlan.validation.errorCount ?? 0}
+                        warningCount={okfPlan.validation.warningCount ?? 0}
+                        infoCount={okfPlan.validation.infoCount ?? 0}
+                        findingCount={okfFindings.length}
+                      />
+                    ) : null}
+                  </UI.Group>
                 </UI.Group>
-                <UI.StatGrid>
-                  <UI.SimpleGrid cols={4}>
-                    {okfPlan ? (
-                      <>
-                        <UI.StatCell
-                          label={t["com.myoxus.okf-bundle.count.concepts"]()}
-                          value={
-                            okfPlan.conceptCount ?? preview.counts.documents
-                          }
-                        />
-                        <UI.StatCell
-                          label={t["com.myoxus.okf-bundle.count.overviews"]()}
-                          value={okfPlan.overviewCount ?? 0}
-                        />
-                        <UI.StatCell
-                          label={t[
-                            "com.myoxus.workspace-import.count.assets"
-                          ]()}
-                          value={preview.counts.assets}
-                        />
-                        <UI.StatCell
-                          label={t[
-                            "com.myoxus.okf-bundle.count.skipped-logs"
-                          ]()}
-                          value={okfPlan.skippedLogCount ?? 0}
-                        />
-                      </>
-                    ) : (
-                      <>
-                        <UI.StatCell
-                          label={t["Documents"]()}
-                          value={preview.counts.documents}
-                        />
-                        <UI.StatCell
-                          label={t[
-                            "com.myoxus.workspace-import.count.assets"
-                          ]()}
-                          value={preview.counts.assets}
-                        />
-                        <UI.StatCell
-                          label={t[
-                            "com.myoxus.workspace-import.count.fields"
-                          ]()}
-                          value={preview.counts.fields}
-                        />
-                        <UI.StatCell
-                          label={t["com.myoxus.workspace-import.count.views"]()}
-                          value={preview.counts.views}
-                        />
-                      </>
-                    )}
-                  </UI.SimpleGrid>
-                </UI.StatGrid>
+                <UI.SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
+                  {okfPlan ? (
+                    <>
+                      <UI.StatCell
+                        label={t["com.myoxus.okf-bundle.count.concepts"]()}
+                        value={okfPlan.conceptCount ?? preview.counts.documents}
+                      />
+                      <UI.StatCell
+                        label={t["com.myoxus.okf-bundle.count.overviews"]()}
+                        value={okfPlan.overviewCount ?? 0}
+                      />
+                      <UI.StatCell
+                        label={t["com.myoxus.workspace-import.count.assets"]()}
+                        value={preview.counts.assets}
+                      />
+                      <UI.StatCell
+                        label={t["com.myoxus.okf-bundle.count.skipped-logs"]()}
+                        value={okfPlan.skippedLogCount ?? 0}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <UI.StatCell
+                        label={t["Documents"]()}
+                        value={preview.counts.documents}
+                      />
+                      <UI.StatCell
+                        label={t["com.myoxus.workspace-import.count.assets"]()}
+                        value={preview.counts.assets}
+                      />
+                      <UI.StatCell
+                        label={t["com.myoxus.workspace-import.count.fields"]()}
+                        value={preview.counts.fields}
+                      />
+                      <UI.StatCell
+                        label={t["com.myoxus.workspace-import.count.views"]()}
+                        value={preview.counts.views}
+                      />
+                    </>
+                  )}
+                </UI.SimpleGrid>
 
-                {okfFindings.length > 0 ? (
-                  <UI.Accordion>
-                    <UI.AccordionItem value="okf-findings">
-                      <UI.AccordionControl>
-                        {t["com.myoxus.okf-bundle.validation.findings"]({
-                          count: new Intl.NumberFormat(t.language).format(
-                            okfFindings.length,
-                          ),
-                        })}
-                      </UI.AccordionControl>
-                      <UI.AccordionPanel>
-                        <UI.Stack gap="xs">
-                          {okfFindings.map((finding, idx) => (
-                            <UI.Group
-                              key={`${finding.code}-${finding.path}-${idx}`}
-                              gap="xs"
-                              align="flex-start"
-                              wrap="nowrap"
-                            >
-                              <UI.Badge
-                                tone={
-                                  finding.severity === "error"
-                                    ? "error"
-                                    : finding.severity === "warning"
-                                      ? "warning"
-                                      : "neutral"
-                                }
-                              >
-                                {finding.code}
-                              </UI.Badge>
-                              <UI.MyoxusText typographySlot="body-small">
-                                {finding.message} ({finding.path})
-                              </UI.MyoxusText>
-                            </UI.Group>
-                          ))}
-                        </UI.Stack>
-                      </UI.AccordionPanel>
-                    </UI.AccordionItem>
-                  </UI.Accordion>
-                ) : null}
+                <OkfBundleFindingsAccordion
+                  findings={okfFindings}
+                  itemValue="okf-findings"
+                />
 
                 {blocking.length > 0 && (
                   <UI.SettingsNotice

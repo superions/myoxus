@@ -93,7 +93,9 @@ pub async fn obsidian_vault_export_handler(
   Path(workspace_id): Path<Uuid>,
   headers: HeaderMap,
 ) -> Result<impl IntoResponse, StatusCode> {
-  let actor_id = crate::require_workspace_read_user(&state, &headers, workspace_id).await?;
+  let actor_id =
+    crate::document_access::require_workspace_read_user_or_mcp_bearer(&state, &headers, workspace_id, "read:docs")
+      .await?;
   let service = state
     .workspace_export_service()
     .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
@@ -124,7 +126,9 @@ pub async fn okf_bundle_preview_handler(
   Json(payload): Json<OkfBundleExportHttpRequest>,
 ) -> Result<impl IntoResponse, StatusCode> {
   verify_same_origin_post(&state, &headers).await?;
-  let actor_id = crate::require_workspace_read_user(&state, &headers, workspace_id).await?;
+  let actor_id =
+    crate::document_access::require_workspace_read_user_or_mcp_bearer(&state, &headers, workspace_id, "read:docs")
+      .await?;
   let service = state
     .okf_bundle_export_service()
     .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
@@ -158,7 +162,9 @@ pub async fn okf_bundle_export_handler(
   Json(payload): Json<OkfBundleExportHttpRequest>,
 ) -> Result<Response, StatusCode> {
   verify_same_origin_post(&state, &headers).await?;
-  let actor_id = crate::require_workspace_read_user(&state, &headers, workspace_id).await?;
+  let actor_id =
+    crate::document_access::require_workspace_read_user_or_mcp_bearer(&state, &headers, workspace_id, "read:docs")
+      .await?;
   let service = state
     .okf_bundle_export_service()
     .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;

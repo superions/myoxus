@@ -190,6 +190,46 @@ pub enum Block {
     title: String,
     caption: String,
   },
+  /// Private editing projection of a native BPMN 2.0 block (`myoxus:bpmn`).
+  /// Public/export projections continue to emit a title-only placeholder paragraph.
+  Bpmn {
+    block_id: String,
+    xml: String,
+    title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    caption: Option<String>,
+  },
+  /// Private editing projection of a native inline file attachment (`myoxus:attachment`).
+  Attachment {
+    block_id: String,
+    source_id: String,
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mime_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    caption: Option<String>,
+  },
+  /// Private editing projection of a native synced document embed (`myoxus:embed-synced-doc`).
+  EmbedSyncedDoc {
+    block_id: String,
+    page_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    caption: Option<String>,
+  },
+  /// Private editing projection of a native document directory index (`myoxus:document-index`).
+  DocumentIndex {
+    block_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folder_id: Option<String>,
+    title: String,
+  },
+  /// Private editing projection of a native calendar event card (`myoxus:event`).
+  Event {
+    block_id: String,
+    event_id: String,
+  },
   Divider {
     block_id: String,
   },
@@ -243,6 +283,11 @@ impl Block {
       | Self::FootnoteDefinition { block_id, .. }
       | Self::Code { block_id, .. }
       | Self::Mermaid { block_id, .. }
+      | Self::Bpmn { block_id, .. }
+      | Self::Attachment { block_id, .. }
+      | Self::EmbedSyncedDoc { block_id, .. }
+      | Self::DocumentIndex { block_id, .. }
+      | Self::Event { block_id, .. }
       | Self::Divider { block_id }
       | Self::TableOfContents { block_id, .. }
       | Self::Image { block_id, .. }
@@ -446,6 +491,17 @@ struct BlockRecord {
   mermaid_source: String,
   diagram_title: String,
   mermaid_caption: String,
+  bpmn_xml: String,
+  attachment_source_id: String,
+  attachment_name: String,
+  attachment_size: Option<u64>,
+  attachment_mime_type: Option<String>,
+  attachment_caption: Option<String>,
+  embed_page_id: String,
+  embed_caption: Option<String>,
+  directory_folder_id: Option<String>,
+  directory_title: String,
+  event_id: String,
   checked: Option<bool>,
   table_rows: Vec<Vec<Vec<InlineText>>>,
   table_identity: Option<NativeTableIdentity>,
@@ -1279,6 +1335,44 @@ fn project_public_document_from_yjs(
     } else {
       (Vec::new(), None)
     };
+    let bpmn_xml = if editing && canonical_flavour == "myoxus:bpmn" {
+      extract_bpmn_xml(&block_map, &txn)
+    } else {
+      String::new()
+    };
+    let (attachment_source_id, attachment_name, attachment_size, attachment_mime_type, attachment_caption) =
+      if editing && canonical_flavour == "myoxus:attachment" {
+        (
+          get_prop_string(&block_map, &txn, "sourceId").unwrap_or_default(),
+          get_prop_string(&block_map, &txn, "name").unwrap_or_default(),
+          get_prop_u64(&block_map, &txn, "size"),
+          get_prop_string(&block_map, &txn, "type").and_then(non_empty),
+          get_prop_string(&block_map, &txn, "caption").and_then(non_empty),
+        )
+      } else {
+        (String::new(), String::new(), None, None, None)
+      };
+    let (embed_page_id, embed_caption) = if editing && canonical_flavour == "myoxus:embed-synced-doc" {
+      (
+        get_prop_string(&block_map, &txn, "pageId").unwrap_or_default(),
+        get_prop_string(&block_map, &txn, "caption").and_then(non_empty),
+      )
+    } else {
+      (String::new(), None)
+    };
+    let (directory_folder_id, directory_title) = if editing && canonical_flavour == "myoxus:document-index" {
+      (
+        extract_directory_folder_id(&block_map, &txn),
+        get_prop_string(&block_map, &txn, "title").unwrap_or_default(),
+      )
+    } else {
+      (None, String::new())
+    };
+    let event_id = if editing && canonical_flavour == "myoxus:event" {
+      get_prop_string(&block_map, &txn, "eventId").unwrap_or_default()
+    } else {
+      String::new()
+    };
 
     block_data.insert(
       id.to_string(),
@@ -1301,6 +1395,17 @@ fn project_public_document_from_yjs(
         mermaid_source: get_prop_string(&block_map, &txn, "source").unwrap_or_default(),
         diagram_title: get_prop_string(&block_map, &txn, "title").unwrap_or_default(),
         mermaid_caption: get_prop_string(&block_map, &txn, "caption").unwrap_or_default(),
+        bpmn_xml,
+        attachment_source_id,
+        attachment_name,
+        attachment_size,
+        attachment_mime_type,
+        attachment_caption,
+        embed_page_id,
+        embed_caption,
+        directory_folder_id,
+        directory_title,
+        event_id,
         checked: get_prop_bool(&block_map, &txn, "checked"),
         table_rows,
         table_identity,
@@ -1499,19 +1604,28 @@ fn render_block(id: &str, depth: usize, ctx: &mut RenderContext<'_>) {
       text: plain_inline(&block.text),
     }),
     "myoxus:bpmn" => {
-      // Reuse escaped paragraph rendering, retaining the unsupported-content
-      // diagnostics. Neither XML nor SVG becomes public/export content.
-      ctx.partial = true;
-      ctx.mutation_partial = true;
-      ctx.blocks.push(Block::Paragraph {
-        block_id: id.to_string(),
-        text: vec![InlineText::plain(bpmn_placeholder(&block.diagram_title))],
-      });
-      ctx.diagnostics.push(RenderDiagnostic {
-        code: "unsupported_block".to_string(),
-        message: "BPMN is represented by its title only.".to_string(),
-        block_id: Some(id.to_string()),
-      });
+      if ctx.editing {
+        ctx.blocks.push(Block::Bpmn {
+          block_id: id.to_string(),
+          xml: block.bpmn_xml.clone(),
+          title: block.diagram_title.clone(),
+          caption: non_empty(block.mermaid_caption.clone()),
+        });
+      } else {
+        // Reuse escaped paragraph rendering, retaining the unsupported-content
+        // diagnostics. Neither XML nor SVG becomes public/export content.
+        ctx.partial = true;
+        ctx.mutation_partial = true;
+        ctx.blocks.push(Block::Paragraph {
+          block_id: id.to_string(),
+          text: vec![InlineText::plain(bpmn_placeholder(&block.diagram_title))],
+        });
+        ctx.diagnostics.push(RenderDiagnostic {
+          code: "unsupported_block".to_string(),
+          message: "BPMN is represented by its title only.".to_string(),
+          block_id: Some(id.to_string()),
+        });
+      }
     }
     "myoxus:mermaid" => ctx.blocks.push(Block::Mermaid {
       block_id: id.to_string(),
@@ -1548,13 +1662,56 @@ fn render_block(id: &str, depth: usize, ctx: &mut RenderContext<'_>) {
       }
     }
     "myoxus:attachment" => {
-      if !block.image_source.trim().is_empty() {
+      if ctx.editing && !block.native_citation {
+        let source_id = if !block.attachment_source_id.trim().is_empty() {
+          block.attachment_source_id.clone()
+        } else {
+          block.image_source.clone()
+        };
+        if !source_id.trim().is_empty() {
+          ctx.blocks.push(Block::Attachment {
+            block_id: id.to_string(),
+            source_id,
+            name: if !block.attachment_name.trim().is_empty() {
+              block.attachment_name.clone()
+            } else {
+              block.bookmark_title.clone()
+            },
+            size: block.attachment_size,
+            mime_type: block.attachment_mime_type.clone(),
+            caption: block.attachment_caption.clone(),
+          });
+        }
+      } else if !block.image_source.trim().is_empty() {
         ctx.blocks.push(Block::BookmarkCard {
           block_id: id.to_string(),
           url: block.image_source.clone(),
           title: block.bookmark_title.clone(),
         });
       }
+    }
+    "myoxus:embed-synced-doc" if ctx.editing => {
+      ctx.blocks.push(Block::EmbedSyncedDoc {
+        block_id: id.to_string(),
+        page_id: block.embed_page_id.clone(),
+        caption: block.embed_caption.clone(),
+      });
+      return;
+    }
+    "myoxus:document-index" if ctx.editing => {
+      ctx.blocks.push(Block::DocumentIndex {
+        block_id: id.to_string(),
+        folder_id: block.directory_folder_id.clone(),
+        title: block.directory_title.clone(),
+      });
+      return;
+    }
+    "myoxus:event" if ctx.editing => {
+      ctx.blocks.push(Block::Event {
+        block_id: id.to_string(),
+        event_id: block.event_id.clone(),
+      });
+      return;
     }
     "myoxus:latex" => {
       if !block.latex.trim().is_empty() {
@@ -1845,6 +2002,100 @@ fn get_prop_number(block_map: &yrs::MapRef, txn: &yrs::TransactionMut<'_>, key: 
     yrs::Out::Any(Any::Number(value)) => value.as_f64().map(|value| value as u32),
     _ => None,
   })
+}
+
+fn get_prop_u64(block_map: &yrs::MapRef, txn: &yrs::TransactionMut<'_>, key: &str) -> Option<u64> {
+  prop_value(block_map, txn, key).and_then(|value| match value {
+    yrs::Out::Any(Any::BigInt(value)) => u64::try_from(value).ok(),
+    yrs::Out::Any(Any::Number(value)) => value
+      .as_f64()
+      .filter(|value| value.is_finite() && *value >= 0.0)
+      .map(|value| value.trunc() as u64),
+    _ => None,
+  })
+}
+
+const MAX_BPMN_XML_BYTES: usize = 1_048_576;
+
+fn truncate_utf8(value: &str, max_bytes: usize) -> String {
+  if value.len() <= max_bytes {
+    return value.to_string();
+  }
+  let mut end = max_bytes;
+  while end > 0 && !value.is_char_boundary(end) {
+    end -= 1;
+  }
+  value[..end].to_string()
+}
+
+fn extract_bpmn_xml(block_map: &yrs::MapRef, txn: &yrs::TransactionMut<'_>) -> String {
+  let selected_head = get_prop_string(block_map, txn, "selectedHead").and_then(non_empty);
+  if let Some(heads_out) = prop_value(block_map, txn, "sourceHeads") {
+    match heads_out {
+      yrs::Out::YMap(heads) => {
+        if let Some(head_id) = selected_head.as_deref()
+          && let Some(raw) = heads.get(txn, head_id)
+          && let Some(xml) = value_to_string(&raw, txn).and_then(non_empty)
+        {
+          return truncate_utf8(&xml, MAX_BPMN_XML_BYTES);
+        }
+        let mut entries: Vec<(String, String)> = heads
+          .iter(txn)
+          .filter_map(|(k, v)| value_to_string(&v, txn).and_then(non_empty).map(|s| (k.to_string(), s)))
+          .collect();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        if let Some((_, xml)) = entries.into_iter().next() {
+          return truncate_utf8(&xml, MAX_BPMN_XML_BYTES);
+        }
+      }
+      yrs::Out::Any(Any::Map(heads)) => {
+        if let Some(head_id) = selected_head.as_deref()
+          && let Some(Any::String(xml)) = heads.get(head_id)
+          && !xml.trim().is_empty()
+        {
+          return truncate_utf8(xml, MAX_BPMN_XML_BYTES);
+        }
+        let mut entries: Vec<(&String, &str)> = heads
+          .iter()
+          .filter_map(|(k, v)| match v {
+            Any::String(s) if !s.trim().is_empty() => Some((k, s.as_ref())),
+            _ => None,
+          })
+          .collect();
+        entries.sort_by(|a, b| a.0.cmp(b.0));
+        if let Some((_, xml)) = entries.into_iter().next() {
+          return truncate_utf8(xml, MAX_BPMN_XML_BYTES);
+        }
+      }
+      _ => {}
+    }
+  }
+  get_prop_string(block_map, txn, "xml")
+    .map(|xml| truncate_utf8(&xml, MAX_BPMN_XML_BYTES))
+    .unwrap_or_default()
+}
+
+fn extract_directory_folder_id(block_map: &yrs::MapRef, txn: &yrs::TransactionMut<'_>) -> Option<String> {
+  if let Some(query) = prop_value(block_map, txn, "query") {
+    match query {
+      yrs::Out::Any(Any::Map(map)) => {
+        if let Some(Any::String(fid)) = map.get("folderId")
+          && !fid.trim().is_empty()
+        {
+          return Some(fid.to_string());
+        }
+      }
+      yrs::Out::YMap(map) => {
+        if let Some(val) = map.get(txn, "folderId")
+          && let Some(fid) = value_to_string(&val, txn).and_then(non_empty)
+        {
+          return Some(fid);
+        }
+      }
+      _ => {}
+    }
+  }
+  get_prop_string(block_map, txn, "folderId").and_then(non_empty)
 }
 
 /// Presence is semantic: absent legacy tables retain the renderer fallback,
@@ -2713,4 +2964,127 @@ pub fn local_note_name(
     None => return missing.into(),
   };
   number.map_or_else(|| format!("{kind} — {unused}"), |n| format!("{kind} {n}"))
+}
+
+#[cfg(test)]
+mod phase5_rich_block_tests {
+  use super::*;
+  use yjs::{DOCUMENT_FRAGMENT_SCHEMA, DocumentFragment, DocumentFragmentBlock, DocumentMutation};
+
+  #[test]
+  fn editing_projection_exposes_rich_blocks_while_public_projection_preserves_bpmn_privacy() {
+    let base = yjs::YjsDocumentBuilder::new("Rich Blocks Doc").encode();
+    let bpmn_xml = "<definitions id=\"d1\"><process id=\"p1\"/></definitions>";
+    let mutated = yjs::apply_document_mutation(
+      &base,
+      &DocumentMutation::ReplaceAll {
+        fragment: DocumentFragment {
+          schema_version: DOCUMENT_FRAGMENT_SCHEMA.to_string(),
+          blocks: vec![
+            DocumentFragmentBlock::Bpmn {
+              xml: bpmn_xml.to_string(),
+              title: Some("Approval Flow".to_string()),
+              caption: Some("Confidential process".to_string()),
+            },
+            DocumentFragmentBlock::Attachment {
+              source_id: "blob-spec-pdf".to_string(),
+              name: "spec.pdf".to_string(),
+              size: Some(4096),
+              mime_type: Some("application/pdf".to_string()),
+              caption: Some("Attached spec".to_string()),
+            },
+            DocumentFragmentBlock::EmbedSyncedDoc {
+              page_id: "doc-target-1".to_string(),
+              caption: Some("Synced summary".to_string()),
+            },
+            DocumentFragmentBlock::TableOfContents { max_depth: Some(4) },
+            DocumentFragmentBlock::DocumentIndex {
+              folder_id: Some("folder-ops".to_string()),
+              title: Some("Ops Directory".to_string()),
+            },
+            DocumentFragmentBlock::Event {
+              event_id: "00000000-0000-0000-0000-000000000042".to_string(),
+            },
+          ],
+        },
+      },
+    )
+    .expect("apply rich blocks mutation");
+
+    let editing_ir = document_from_yjs_for_editing(Uuid::nil(), Uuid::nil(), "Fallback", "Private", &mutated.state)
+      .expect("editing projection");
+    assert!(
+      editing_ir.diagnostics.is_empty(),
+      "editing projection must not report unsupported diagnostics for Phase 5 rich blocks: {:?}",
+      editing_ir.diagnostics
+    );
+    assert!(!editing_ir.mutation_partial);
+    assert_eq!(editing_ir.document.blocks.len(), 6);
+    assert!(matches!(
+      &editing_ir.document.blocks[0],
+      Block::Bpmn { xml, title, caption, .. }
+        if xml == bpmn_xml && title == "Approval Flow" && caption.as_deref() == Some("Confidential process")
+    ));
+    assert!(matches!(
+      &editing_ir.document.blocks[1],
+      Block::Attachment { source_id, name, size, mime_type, caption, .. }
+        if source_id == "blob-spec-pdf"
+          && name == "spec.pdf"
+          && *size == Some(4096)
+          && mime_type.as_deref() == Some("application/pdf")
+          && caption.as_deref() == Some("Attached spec")
+    ));
+    assert!(matches!(
+      &editing_ir.document.blocks[2],
+      Block::EmbedSyncedDoc { page_id, caption, .. }
+        if page_id == "doc-target-1" && caption.as_deref() == Some("Synced summary")
+    ));
+    assert!(matches!(
+      &editing_ir.document.blocks[3],
+      Block::TableOfContents {
+        min_level: 1,
+        max_level: 4,
+        ..
+      }
+    ));
+    assert!(matches!(
+      &editing_ir.document.blocks[4],
+      Block::DocumentIndex { folder_id, title, .. }
+        if folder_id.as_deref() == Some("folder-ops") && title == "Ops Directory"
+    ));
+    assert!(matches!(
+      &editing_ir.document.blocks[5],
+      Block::Event { event_id, .. } if event_id == "00000000-0000-0000-0000-000000000042"
+    ));
+
+    // Public projection MUST preserve BPMN placeholder privacy and never expose BPMN XML.
+    let public_ir =
+      document_from_yjs(Uuid::nil(), Uuid::nil(), "Fallback", "Page", &mutated.state).expect("public projection");
+    let serialized_public = serde_json::to_string(&public_ir).expect("serialize public IR");
+    assert!(
+      !serialized_public.contains("<definitions"),
+      "public projection must never leak BPMN XML"
+    );
+    assert!(
+      public_ir
+        .document
+        .blocks
+        .iter()
+        .any(|b| matches!(b, Block::Paragraph { text, .. } if plain_inline(text) == "BPMN: Approval Flow"))
+    );
+    assert!(
+      public_ir
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "unsupported_block" && d.message.contains("BPMN"))
+    );
+    assert!(public_ir.document.blocks.iter().all(|b| !matches!(
+      b,
+      Block::Bpmn { .. }
+        | Block::Attachment { .. }
+        | Block::EmbedSyncedDoc { .. }
+        | Block::DocumentIndex { .. }
+        | Block::Event { .. }
+    )));
+  }
 }

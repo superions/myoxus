@@ -516,10 +516,12 @@ export default function PageDocumentCard({
       open(e, false);
       return;
     }
-    if (!readonly && !model.store.readonly) {
-      setSelected(true);
-      cardRef.current?.focus({ preventScroll: true });
+    if (readonly || model.store.readonly) {
+      if (!synced) open(e, false);
+      return;
     }
+    setSelected(true);
+    cardRef.current?.focus({ preventScroll: true });
   };
   const toolbarState = {
     open: selected && !editing && !selectingTarget && !readonly,

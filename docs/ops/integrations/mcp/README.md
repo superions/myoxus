@@ -407,8 +407,10 @@ Write tools:
 - `database_row_from_template`
 - `automation_run_retry`
 
-`delete_page` and `restore_page` form the reversible trash lifecycle. Permanent
-document deletion is not exposed through MCP.
+`delete_page` and `restore_page` form the reversible trash lifecycle.
+Irreversible permanent deletion is exposed only via the separately confirmed
+`doc_delete_permanently` tool (`confirm: true`, exact `expected_external_id`,
+`idempotency_key`, and an already-trashed Content or Template document).
 
 `doc_publication_get` requires `read:docs` plus Document Read.
 `doc_publication_set` additionally requires `write:docs`, Document Publish and
@@ -2518,3 +2520,22 @@ request. A replacement reference does not bypass conflicting-inline rejection.
 - Author spreadsheets atomically with `workbook_edit` (single `command` or 1–64 batched `commands[]`: cells, formulas, multi-property formatting, structure, merge, resize, freeze, sort, AutoFilter, conditional formatting, recalculate, undo/redo) — committing one immutable revision and advancing the live `myoxus:workbook` WebSocket signal.
 - Import `.xlsx` blobs or bounded UTF-8 CSV via `workbook_import`, export `.xlsx` (`downloadPath` with Bearer auth + optional `inline_base64 <= 2 MiB`) or visible-sheet CSV via `workbook_export`, and duplicate via `workbook_duplicate`.
 - Embed live spreadsheet views into Pages via `workbook_calc_table_insert` and read live or historical values via `workbook_calc_table_read`.
+
+### Search, Metadata Taxonomies & OKF v0.3
+
+- `search_docs` supports optional hybrid semantic ranking (`use_semantic_search: true` with explicit degradation), structured operators (`tag:`, `folder:`, `status:`, `type:`, `alias:`), metadata/format filters, and sorting while keeping default keyword pagination unchanged.
+- Query workspace governance metadata directly with `document_metadata_index_query`, search active Databases and rows with `database_search`, retrieve semantic RAG chunks with `rag_context_match`, inspect unlinked title/alias mentions with `document_unlinked_mentions`, and traverse multi-hop graphs (`depth` 1..=3, `include_orphans`, `metadata_filter`, `include_index_status`) with `document_graph_read`.
+- Discover workspace taxonomies (`document_metadata_catalog_get`), read/update `aliases`, typed custom properties, and OKF declarations (`doc_custom_properties_get`, `doc_custom_properties_update`), and inspect/toggle recurring review schedules (`doc_review_planning_get`, `doc_review_planning_configure`).
+- Run complete OKF v0.3 workflows with `okf_bundle_validate` (zero-blob preview + stale/deprecated/unverified concept inventory), `okf_bundle_export` (Bearer `/export/okf-bundle` download + optional `inline_base64 <= 2 MiB`), `okf_bundle_import` (`dry_run` preview or `apply`), `okf_log_read` (pure frontmatter-free `log.md`), and `okf_verification_record`.
+
+### Document Governance, Rich Blocks, Diagrams & Office Hub
+
+- Inspect and manage per-document access (`doc_permissions_get`, `doc_access_update`), compare and manage named versions (`doc_version_diff`, `doc_version_update`, `doc_version_delete`, `doc_history_capture`), list trash (`trash_list`), permanently delete already-trashed Content/Template docs (`doc_delete_permanently`), and create standalone attachment Pages (`attachment_page_create`).
+- Author and patch native `bpmn`, `attachment`, `embed_synced_doc`, `table_of_contents`, `document_index`, and `event` blocks via `create_page`, `update_doc`, `doc_patch`, and private `read_doc`. Validate Mermaid diagrams (`diagram_mermaid_validate`) and browse/load managed Mermaid and BPMN workspace template bundles (`diagram_template_list`, `diagram_template_get`).
+- Import/export DOCX and ODT documents (`document_import_office`, `document_export_office`), extract paginated text from uploaded workspace blobs (`blob_extract_text`), inspect or cancel PDF export jobs (`pdf_export_history_list`, `pdf_export_cancel`), and export Obsidian Vault or mixed Page/Presentation/Workbook selection archives (`workspace_export_bundle`) with Bearer-authenticated REST download paths.
+
+### Databases, Workspace Tasks, Calendar, Automations, XWS, Git Sync & Workspace Ops
+
+- **Databases, Tasks & Assistants:** `database_query` supports ad-hoc `filter`, `filter_tree`, `sort`, and `schedule_window`. Manage bulk row operations (`database_rows_bulk_{update,delete,restore}`, `database_row_reorder`), row groups/progress/activity, CSV preview/import, starter & row templates, row content documents (`database_row_content_doc_manage`), Workspace Tasks & Projects (`workspace_tasks_list`, `workspace_task_create_from_source`, `workspace_task_move`, `project_create`), task recurrence (`task_recurrence_{list,configure,control}`), row reminders (`database_row_reminder_{list,set,delete}`), and all 6 database assistants (`database_assistants_list`, `database_assistant_{prepare,execute,status,stop}`).
+- **Calendar & Automations:** Create recurring native events via `calendar_event_create` (`recurrence`), inspect events and availability (`calendar_event_get`, `calendar_free_busy`, `calendar_series_list`), manage RSVPs, recurrence controls, event tags, and ICS import/export (`calendar_ics_{export,import}`), and list calendar account metadata (`calendar_accounts_list`). Inspect redacted automation configs (`automation_get`) and create or disable workspace automations (`automation_create`, `automation_disable`).
+- **XWS, Git Sync, Inbox, Branding & Transcription:** Run cross-workspace copy/move/extract/link operations (`workspace_content_op_{preflight,execute,status,undo}`), inspect Git Sync status/runs/bindings/conflicts and trigger sync (`git_sync_{status,runs_list,bindings_list,conflicts_list,trigger}`), read and mark your personal Inbox notifications (`notification_{list,mark_read,mark_all_read}`), view workspace activity, document audit trails, and preferences (`workspace_recent_activity_list`, `doc_audit_list`, `user_preferences_get`), manage workspace/document branding and PDF settings (`workspace_branding_get`, `workspace_theme_catalog_list`, `document_branding_{get,update}`, `pdf_export_settings_{get,update}`), and submit/poll audio transcriptions when STT is configured (`transcription_{submit,status_get}`).

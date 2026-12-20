@@ -78,7 +78,10 @@ import {
   DocumentMetadataSummary,
 } from "../../../modules/document-metadata";
 import { WorkspaceDialogService } from "../../../modules/dialogs";
-import { HistorySnapshotContext } from "./reading-snapshot-context";
+import {
+  HistorySnapshotContext,
+  ReadingSnapshotContext,
+} from "./reading-snapshot-context";
 import {
   ServerService,
   UserFeatureService,
@@ -229,8 +232,8 @@ export function TextField({
   >([]);
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
-  const callbacksRef = useRef({ composing, linkMenu, comment });
-  callbacksRef.current = { composing, linkMenu, comment };
+  const callbacksRef = useRef({ composing, linkMenu, comment, readonly });
+  callbacksRef.current = { composing, linkMenu, comment, readonly };
   const hasComment = Boolean(comment);
   const hasLinkMenu = Boolean(linkMenu);
   useLayoutEffect(() => {
@@ -360,8 +363,22 @@ export function TextField({
               url: a.link,
               range,
             };
-            anchor.onpointerenter = () => callbacksRef.current.linkMenu?.(info);
-            anchor.onfocus = () => callbacksRef.current.linkMenu?.(info);
+            anchor.onpointerenter = () => {
+              if (callbacksRef.current.readonly) return;
+              callbacksRef.current.linkMenu?.(info);
+            };
+            anchor.onfocus = () => {
+              if (callbacksRef.current.readonly) return;
+              callbacksRef.current.linkMenu?.(info);
+            };
+            anchor.oncontextmenu = (e) => {
+              if (!callbacksRef.current.readonly || e.shiftKey) return;
+              const openLinkMenu = callbacksRef.current.linkMenu;
+              if (!openLinkMenu) return;
+              e.preventDefault();
+              e.stopPropagation();
+              openLinkMenu(info);
+            };
             anchor.onclick = anchor.onauxclick = (e) => {
               if (!document.getSelection()?.isCollapsed || e.button > 1) return;
               const openLinkMenu = callbacksRef.current.linkMenu;
@@ -1015,7 +1032,10 @@ function PageView({
   viewport?: ReturnType<typeof useWorkbenchSurfaceScrollViewportOptional>;
 }) {
   const { lines, body } = content;
+  const effectiveReadonly = readonly || page.readonly;
+  const readingMode = Boolean(useLiveData(editor?.readingMode$ ?? null));
   const historySnapshot = useContext(HistorySnapshotContext);
+  const parentReadingSnapshot = useContext(ReadingSnapshotContext);
   const [localFolds, setLocalFolds] = useState(
     new Map<string, { base: boolean; closed: boolean }>(),
   );
@@ -1503,6 +1523,9 @@ function PageView({
     );
     return true;
   };
+  useEffect(() => {
+    setLink(null);
+  }, [effectiveReadonly]);
   const openLink = (info: LinkAnchor, button?: number) => {
     if (button === undefined) {
       setLink(info);
@@ -1678,8 +1701,11 @@ function PageView({
                   detached={!editor}
                   readCell={!editor ? readTableCell : undefined}
                   model={line.model}
-                  readonly={readonly || page.readonly}
+                  readonly={effectiveReadonly}
                   onOpenLink={openDocLink}
+                  onLinkContextMenu={
+                    effectiveReadonly ? (anchor) => setLink(anchor) : undefined
+                  }
                   onSingleOfficeFile={handleSingleOfficeFile}
                 />
               </Suspense>,
@@ -1798,12 +1824,15 @@ function PageView({
               key={line.model.id}
               data-page-divider={line.model.id}
               data-block-id={line.model.id}
+              data-readonly={effectiveReadonly ? "true" : undefined}
               contentEditable={false}
-              tabIndex={-1}
+              tabIndex={effectiveReadonly ? undefined : -1}
               style={{
                 paddingInlineStart: `calc(${line.depth} * var(--mantine-spacing-xl) + var(--mantine-spacing-xs))`,
               }}
-              onClick={(e) => e.currentTarget.focus()}
+              onClick={
+                effectiveReadonly ? undefined : (e) => e.currentTarget.focus()
+              }
             >
               <hr />
             </div>
@@ -1882,7 +1911,7 @@ function PageView({
                     <Checkbox
                       size="sm"
                       checked={Boolean(line.checked)}
-                      disabled={readonly}
+                      readOnly={effectiveReadonly}
                       aria-label={t["com.myoxus.editor.slash.todo-list"]()}
                       onChange={(_event, checked) => {
                         if (!readonly && !page.readonly) {
@@ -1916,16 +1945,23 @@ function PageView({
           );
         })}
       </div>
-      {editor && (
+      {editor && !readingMode && (
         <PageRemotePresence
           page={page}
           bodyRef={bodyRef}
-          readonly={readonly || page.readonly}
+          readonly={effectiveReadonly}
           lines={lines}
           epoch={epoch}
         />
       )}
     </div>
+  );
+  const readingBodyStage = (
+    <ReadingSnapshotContext.Provider
+      value={parentReadingSnapshot || effectiveReadonly}
+    >
+      {bodyStage}
+    </ReadingSnapshotContext.Provider>
   );
   if (embedded) {
     return (
@@ -1936,7 +1972,7 @@ function PageView({
         data-page-embedded-preview={page.id}
         data-page-renderer="snapshot"
       >
-        {bodyStage}
+        {readingBodyStage}
       </div>
     );
   }
@@ -1953,6 +1989,8 @@ function PageView({
       dir={dir}
       data-testid={`editor-${page.id}`}
       data-document-id={page.id}
+      data-readonly={effectiveReadonly ? "true" : undefined}
+      data-reading-mode={readingMode ? "true" : undefined}
       contentOnly={contentOnly}
       data-page-renderer={editor ? "native" : "snapshot"}
     >
@@ -2017,7 +2055,7 @@ function PageView({
               </DocumentTitleRow>
             )}
             {metadata}
-            {bodyStage}
+            {readingBodyStage}
           </Stack>
         </PageContentRail>
         {!contentOnly && (
@@ -2032,9 +2070,10 @@ function PageView({
         {link && (
           <Suspense fallback={null}>
             <LinkMenu
-              key={JSON.stringify(link.range)}
+              key={link.range ? JSON.stringify(link.range) : link.url}
               anchor={link}
-              readonly={readonly || page.readonly}
+              readonly={effectiveReadonly}
+              onOpenLink={openDocLink}
               dismiss={() => setLink(null)}
             />
           </Suspense>

@@ -631,6 +631,51 @@
       "properties": {
         "graph": {
           "$ref": "#/$defs/graph"
+        },
+        "indexStatus": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["summary", "document"],
+          "properties": {
+            "summary": {
+              "$ref": "#/$defs/DocumentGraphIndexSummary"
+            },
+            "document": {
+              "oneOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "externalId",
+                    "sourceUpdatedAt",
+                    "indexedAt",
+                    "queuedAt",
+                    "startedAt",
+                    "failedAt",
+                    "staleState",
+                    "errorCode",
+                    "errorMessage",
+                    "attemptCount",
+                    "occurrenceCount"
+                  ],
+                  "properties": {
+                    "externalId": { "type": "string" },
+                    "sourceUpdatedAt": { "type": ["string", "null"] },
+                    "indexedAt": { "type": ["string", "null"] },
+                    "queuedAt": { "type": ["string", "null"] },
+                    "startedAt": { "type": ["string", "null"] },
+                    "failedAt": { "type": ["string", "null"] },
+                    "staleState": { "type": "string" },
+                    "errorCode": { "type": ["string", "null"] },
+                    "errorMessage": { "type": ["string", "null"] },
+                    "attemptCount": { "type": "integer", "minimum": 0 },
+                    "occurrenceCount": { "type": "integer", "minimum": 0 }
+                  }
+                }
+              ]
+            }
+          }
         }
       }
     },

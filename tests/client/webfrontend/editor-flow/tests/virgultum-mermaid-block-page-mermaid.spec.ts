@@ -1534,6 +1534,49 @@ test.describe("Virgultum Mermaid block", () => {
     await mermaidBlock.getByRole("button", { name: "Undo" }).click();
     await expect(sourceEditor).toHaveValue(fixtureSource);
 
+    // Dragging the task bar itself (hitting its centered label) moves both
+    // start and end by the same offset without stretching the bar, and Undo
+    // restores the original source.
+    await mermaidBlock.getByText("Visual", { exact: true }).click();
+    const movedRequirementsBar = mermaidBlock
+      .locator('[data-testid^="gantt-bar-"]')
+      .filter({ hasText: "Requirements" });
+    await movedRequirementsBar.scrollIntoViewIfNeeded();
+    const reqMoveBox = await movedRequirementsBar.boundingBox();
+    if (!reqMoveBox) throw new Error("Gantt task bar is not projected");
+    await page.mouse.move(
+      reqMoveBox.x + reqMoveBox.width / 2,
+      reqMoveBox.y + reqMoveBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      reqMoveBox.x + reqMoveBox.width / 2 + 120,
+      reqMoveBox.y + reqMoveBox.height / 2,
+      { steps: 6 },
+    );
+    await page.mouse.up();
+    await mermaidBlock.getByText("Source", { exact: true }).click();
+    await expect(sourceEditor).not.toHaveValue(fixtureSource);
+    const movedSource = await sourceEditor.inputValue();
+    const movedRequirements = movedSource.match(/^  Requirements : .*$/m)?.[0];
+    expect(movedRequirements).toMatch(
+      /^  Requirements : req1, \d{2}\/09\/2026 \d{2}:\d{2}:\d{2}\.123, \d{2}\/09\/2026 \d{2}:\d{2}:\d{2}\.123$/,
+    );
+    const [, movedStartRaw, movedEndRaw] = movedRequirements!.split(", ");
+    expect(movedStartRaw).not.toBe("01/09/2026 08:00:00.123");
+    expect(movedEndRaw).not.toBe("04/09/2026 08:00:00.123");
+    const parseFixtureStamp = (stamp: string) => {
+      const [datePart, timePart] = stamp.split(" ");
+      const [dd, mm, yyyy] = datePart.split("/").map(Number);
+      const [hh, mi, secMs] = timePart.split(":");
+      return Date.UTC(yyyy, mm - 1, dd, Number(hh), Number(mi), Number(secMs));
+    };
+    expect(
+      parseFixtureStamp(movedEndRaw) - parseFixtureStamp(movedStartRaw),
+    ).toBe(3 * 86_400_000);
+    await mermaidBlock.getByRole("button", { name: "Undo" }).click();
+    await expect(sourceEditor).toHaveValue(fixtureSource);
+
     // 11.15: opening the anchored schedule popover on a bound task and
     // closing it without an edit must not create a source/history commit
     // (Apply stays disabled because nothing actually changed).
@@ -1741,6 +1784,10 @@ test.describe("Virgultum Mermaid block", () => {
 
     await mermaidBlock.getByText("Visual", { exact: true }).click();
     await page.getByTestId("switch-edgeless-mode-button").click();
+    const note = page
+      .locator("myoxus-edgeless-note")
+      .filter({ has: mermaidBlock });
+    await expect(note).toBeVisible();
     // Page-to-Edgeless retains the canvas viewport. Use the native fit action
     // before pointer work so offscreen rows cannot miss the reorder grip.
     const fitToScreen = page.getByRole("button", {
@@ -1753,10 +1800,6 @@ test.describe("Virgultum Mermaid block", () => {
         .click();
     await fitToScreen.click();
     await page.keyboard.press("Escape");
-    const note = page
-      .locator("myoxus-edgeless-note")
-      .filter({ has: mermaidBlock });
-    await expect(note).toBeVisible();
     await note.dblclick({ position: { x: 35, y: 40 } });
     await designBar.click();
     const designId = await designBar.getAttribute("data-testid");
@@ -1807,6 +1850,34 @@ test.describe("Virgultum Mermaid block", () => {
       targetSectionId!,
     );
     await expect(scheduleDialog).toHaveCount(0);
+
+    // Dragging the task bar body/label in Edgeless moves it horizontally
+    // without stretching its duration, and Undo restores it cleanly.
+    const edgelessDesignBefore = await designBar.boundingBox();
+    if (!edgelessDesignBefore)
+      throw new Error("Edgeless Design bar is not visible");
+    await page.mouse.move(
+      edgelessDesignBefore.x + edgelessDesignBefore.width / 2,
+      edgelessDesignBefore.y + edgelessDesignBefore.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      edgelessDesignBefore.x + edgelessDesignBefore.width / 2 + 90,
+      edgelessDesignBefore.y + edgelessDesignBefore.height / 2,
+      { steps: 8 },
+    );
+    await page.mouse.up();
+    await expect
+      .poll(async () => Math.round((await designBar.boundingBox())?.x ?? 0))
+      .toBeGreaterThan(Math.round(edgelessDesignBefore.x) + 10);
+    const edgelessDesignAfter = await designBar.boundingBox();
+    expect(
+      Math.abs((edgelessDesignAfter?.width ?? 0) - edgelessDesignBefore.width),
+    ).toBeLessThanOrEqual(2);
+    await designBar.press("Control+z");
+    await expect
+      .poll(async () => Math.round((await designBar.boundingBox())?.x ?? 0))
+      .toBe(Math.round(edgelessDesignBefore.x));
 
     await mermaidBlock
       .getByRole("button", { name: "Dependency", exact: true })

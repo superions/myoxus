@@ -367,7 +367,8 @@ pub(super) fn mcp_audit_target_id(tool_name: &str, params: &Value, result: &Valu
     | "workspace_member_remove"
     | "workspace_delete"
     | "workspace_restore"
-    | "workspace_update" => mcp_param_string(params, "workspace_id"),
+    | "workspace_update"
+    | "okf_bundle_import" => mcp_param_string(params, "workspace_id"),
     "create_page"
     | "document_import"
     | "document_image_insert"
@@ -384,10 +385,57 @@ pub(super) fn mcp_audit_target_id(tool_name: &str, params: &Value, result: &Valu
     | "workbook_import"
     | "workbook_duplicate"
     | "workbook_calc_table_insert"
+    | "doc_custom_properties_update"
+    | "doc_review_planning_configure"
+    | "okf_verification_record"
+    | "doc_access_update"
+    | "doc_history_capture"
+    | "doc_delete_permanently"
+    | "attachment_page_create"
+    | "document_import_office"
     | "comment_threads_mark_all_read" => result
       .get("_mcpInternalDocumentId")
       .and_then(Value::as_str)
       .map(ToOwned::to_owned),
+    "doc_version_update" | "doc_version_delete" => mcp_param_string(params, "version_id"),
+    "pdf_export_cancel" => mcp_param_string(params, "job_id"),
+    // Phase 6 (MCP-FC-20): Databases, Tasks, Recurrence, Reminders & Assistants
+    "database_create_from_template" | "project_create" => {
+      mcp_result_nested_string(result, &["database", "database", "id"])
+    }
+    "database_csv_import" => mcp_result_nested_string(result, &["result", "database", "database", "id"]),
+    "database_rows_bulk_update"
+    | "database_rows_bulk_delete"
+    | "database_rows_bulk_restore"
+    | "database_row_reorder" => mcp_param_string(params, "database_id"),
+    "database_row_content_doc_manage" | "database_row_reminder_set" => mcp_param_string(params, "row_id"),
+    "database_row_reminder_delete" => mcp_param_string(params, "reminder_id"),
+    "database_row_template_create" => mcp_result_nested_string(result, &["binding", "rowTemplate", "id"]),
+    "database_row_template_update" | "database_row_template_delete" => mcp_param_string(params, "row_template_id"),
+    "workspace_task_create_from_source" => mcp_result_string(result, "rowId"),
+    "workspace_task_move" => mcp_param_string(params, "target_database_id"),
+    "task_recurrence_configure" => mcp_result_nested_string(result, &["series", "id"]),
+    "task_recurrence_control" => mcp_param_string(params, "series_id"),
+    "database_assistant_execute" => mcp_param_string(params, "run_id")
+      .or_else(|| mcp_param_string(params, "request_id"))
+      .or_else(|| mcp_param_string(params, "workspace_id")),
+    // Phase 6 (MCP-FC-21): Calendar & Automations
+    "calendar_event_rsvp_update" | "calendar_recurrence_control" => mcp_param_string(params, "event_id"),
+    "calendar_event_tag_manage" => mcp_param_string(params, "tag_id").or_else(|| mcp_result_string(result, "tagId")),
+    "calendar_ics_import" => mcp_param_string(params, "workspace_id"),
+    "automation_create" => mcp_result_nested_string(result, &["automation", "id"]),
+    "automation_disable" => mcp_param_string(params, "automation_id"),
+    // Phase 6 (MCP-FC-22 & MCP-FC-23): XWS, Git Sync, Inbox, Branding & Transcription
+    "workspace_content_op_execute" => mcp_param_string(params, "operation_id"),
+    "workspace_content_op_undo" => {
+      mcp_result_nested_string(result, &["operation", "id"]).or_else(|| mcp_param_string(params, "origin_operation_id"))
+    }
+    "git_sync_trigger" | "document_branding_update" | "pdf_export_settings_update" => {
+      mcp_param_string(params, "workspace_id")
+    }
+    "notification_mark_read" => mcp_param_string(params, "notification_id"),
+    "notification_mark_all_read" => Some("inbox".to_string()),
+    "transcription_submit" => mcp_result_string(result, "jobId"),
     "folder_create" => mcp_result_nested_string(result, &["folder", "id"]),
     "folder_path_ensure" => mcp_result_string(result, "folderId"),
     "folder_entry_place" => mcp_result_string(result, "entryId"),

@@ -10,11 +10,7 @@ import {
   useState,
 } from "react";
 
-import {
-  ganttOffsetToValue,
-  ganttSnapValue,
-  ganttValueToOffset,
-} from "./geometry";
+import { ganttSnapValue, ganttValueToOffset } from "./geometry";
 import type {
   GanttAxisProjection,
   GanttCommentAnchorView,
@@ -33,6 +29,7 @@ export function GanttOverlays({
   axis,
   connecting,
   commentAnchors,
+  getAxisRect,
   height,
   markers,
   offsetById,
@@ -51,6 +48,7 @@ export function GanttOverlays({
   axis: GanttAxisProjection;
   connecting: boolean;
   commentAnchors: readonly GanttCommentAnchorView[];
+  getAxisRect?: () => DOMRect | null;
   height: number;
   markers: readonly GanttMarkerView[];
   offsetById: ReadonlyMap<string, number>;
@@ -72,6 +70,7 @@ export function GanttOverlays({
         <GanttMarker
           axis={axis}
           connecting={connecting}
+          getAxisRect={getAxisRect}
           height={height}
           key={marker.id}
           marker={marker}
@@ -113,14 +112,20 @@ export function GanttOverlays({
 }
 
 type MarkerDrag = {
+  pointerId?: number;
   pointerStart: number | null;
+  startAxisOffset?: number;
+  captured?: boolean;
+  moved?: boolean;
   original: number;
   delta: number;
+  valuePerPixel?: number;
 };
 
 function GanttMarker({
   axis,
   connecting,
+  getAxisRect,
   height,
   marker,
   onCommitMarker,
@@ -135,6 +140,7 @@ function GanttMarker({
 }: {
   axis: GanttAxisProjection;
   connecting: boolean;
+  getAxisRect?: () => DOMRect | null;
   height: number;
   marker: GanttMarkerView;
   onCommitMarker?: (intent: GanttMarkerIntent) => void;
@@ -149,53 +155,81 @@ function GanttMarker({
 }) {
   const [drag, setDrag] = useState<MarkerDrag | null>(null);
   const dragRef = useRef<MarkerDrag | null>(null);
+  const markerRef = useRef<HTMLDivElement>(null);
+  const windowCleanupRef = useRef<(() => void) | null>(null);
   const editable = !readonly && (marker.move?.enabled ?? false);
   const value = drag ? drag.original + drag.delta : marker.value;
   const offset = ganttValueToOffset(axis, value, width);
   const flip = offset > width * 0.72;
 
-  // Convert the client-space pointer delta through the axis scale with the
-  // same origin-independent trick the bars use, so later moves do not feed the
-  // marker's rendered position back into the calculation and overshoot.
+  const detachWindowListeners = () => {
+    windowCleanupRef.current?.();
+    windowCleanupRef.current = null;
+  };
+
+  const releaseCapture = (pointerId?: number) => {
+    if (pointerId === undefined) return;
+    try {
+      if (markerRef.current?.hasPointerCapture?.(pointerId) !== false) {
+        markerRef.current?.releasePointerCapture?.(pointerId);
+      }
+    } catch {
+      /* already released */
+    }
+  };
+
+  // Convert the client-space pointer delta using the live rendered axis width
+  // so zoomed Edgeless/Page canvases track 1:1 without half-axis clamping.
   const deltaFor = (clientX: number, start: MarkerDrag) => {
-    const rawDelta = clientX - (start.pointerStart ?? clientX);
+    const axisRect = getAxisRect?.();
+    const rawDelta =
+      start.startAxisOffset !== undefined && axisRect && axisRect.width > 0
+        ? clientX - axisRect.left - start.startAxisOffset
+        : clientX - (start.pointerStart ?? clientX);
     return (
       ganttSnapValue(
-        ganttOffsetToValue(axis, rawDelta + width / 2, width) -
-          ganttOffsetToValue(axis, width / 2, width),
+        rawDelta *
+          (start.valuePerPixel ?? (axis.end - axis.start) / Math.max(1, width)),
         axis.step,
       ) || 0
     );
   };
 
-  const begin = (event: ReactPointerEvent) => {
-    event.stopPropagation();
-    (event.currentTarget as HTMLElement).focus();
-    onSelectMarker?.(marker.id);
-    if (!editable) return;
-    if (connecting) {
-      onConnectTarget(marker.id);
-      return;
-    }
-    try {
-      (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-    } catch {
-      /* best effort */
-    }
-    const started: MarkerDrag = {
-      delta: 0,
-      original: marker.value,
-      pointerStart: event.clientX,
-    };
-    dragRef.current = started;
-    setDrag(started);
+  const cancel = () => {
+    const live = dragRef.current;
+    detachWindowListeners();
+    dragRef.current = null;
+    setDrag(null);
+    if (live?.captured) releaseCapture(live.pointerId);
+    onPreviewMarker?.(null);
   };
-  const move = (event: ReactPointerEvent) => {
+
+  const move = (event: PointerEvent) => {
     const start = dragRef.current;
     if (!start || start.pointerStart === null) return;
+    if (
+      start.pointerId !== undefined &&
+      event.pointerId !== undefined &&
+      event.pointerId !== start.pointerId
+    )
+      return;
     const raw = event.clientX - start.pointerStart;
-    if (!start.delta && Math.abs(raw) < DRAG_THRESHOLD) return;
-    const next = { ...start, delta: deltaFor(event.clientX, start) };
+    if (!start.moved && Math.abs(raw) < DRAG_THRESHOLD) return;
+    let captured = start.captured ?? false;
+    if (!start.moved && event.pointerId !== undefined) {
+      try {
+        markerRef.current?.setPointerCapture?.(event.pointerId);
+        captured = true;
+      } catch {
+        /* best effort */
+      }
+    }
+    const next: MarkerDrag = {
+      ...start,
+      captured,
+      moved: true,
+      delta: deltaFor(event.clientX, start),
+    };
     dragRef.current = next;
     setDrag(next);
     onPreviewMarker?.({
@@ -204,19 +238,20 @@ function GanttMarker({
       value: next.original + next.delta,
     });
   };
-  const end = (event?: ReactPointerEvent) => {
+
+  const end = (pointerId?: number) => {
     const start = dragRef.current ?? drag;
     if (!start) return;
+    if (
+      pointerId !== undefined &&
+      start.pointerId !== undefined &&
+      pointerId !== start.pointerId
+    )
+      return;
+    detachWindowListeners();
     dragRef.current = null;
     setDrag(null);
-    try {
-      if (event)
-        (event.currentTarget as HTMLElement).releasePointerCapture?.(
-          event.pointerId,
-        );
-    } catch {
-      /* already released */
-    }
+    if (start.captured) releaseCapture(pointerId ?? start.pointerId);
     onPreviewMarker?.(null);
     // Selection clicks and a move returned to its origin are not conversions.
     if (start.delta === 0) return;
@@ -226,16 +261,89 @@ function GanttMarker({
       value: start.original + start.delta,
     });
   };
-  const cancel = () => {
-    dragRef.current = null;
-    setDrag(null);
-    onPreviewMarker?.(null);
+
+  const pointerHandlersRef = useRef({
+    move,
+    up: (event: PointerEvent) => end(event.pointerId),
+    cancel: (event: PointerEvent) => {
+      const live = dragRef.current;
+      if (
+        live?.pointerId !== undefined &&
+        event.pointerId !== undefined &&
+        event.pointerId !== live.pointerId
+      )
+        return;
+      cancel();
+    },
+  });
+  pointerHandlersRef.current = {
+    move,
+    up: (event: PointerEvent) => end(event.pointerId),
+    cancel: (event: PointerEvent) => {
+      const live = dragRef.current;
+      if (
+        live?.pointerId !== undefined &&
+        event.pointerId !== undefined &&
+        event.pointerId !== live.pointerId
+      )
+        return;
+      cancel();
+    },
+  };
+
+  const begin = (event: ReactPointerEvent) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.stopPropagation();
+    const target = markerRef.current ?? (event.currentTarget as HTMLElement);
+    target.focus({ preventScroll: true });
+    onSelectMarker?.(marker.id);
+    if (!editable) return;
+    if (connecting) {
+      onConnectTarget(marker.id);
+      return;
+    }
+    event.preventDefault();
+    const axisRect = getAxisRect?.();
+    const renderedWidth =
+      axisRect && axisRect.width > 0 ? axisRect.width : width;
+    const started: MarkerDrag = {
+      captured: false,
+      delta: 0,
+      moved: false,
+      original: marker.value,
+      pointerId: event.pointerId,
+      pointerStart: event.clientX,
+      startAxisOffset:
+        axisRect && axisRect.width > 0
+          ? event.clientX - axisRect.left
+          : undefined,
+      valuePerPixel: (axis.end - axis.start) / Math.max(1, renderedWidth),
+    };
+    detachWindowListeners();
+    const ownerWindow = target.ownerDocument?.defaultView ?? window;
+    const onMove = (nativeEvent: PointerEvent) =>
+      pointerHandlersRef.current.move(nativeEvent);
+    const onUp = (nativeEvent: PointerEvent) =>
+      pointerHandlersRef.current.up(nativeEvent);
+    const onCancelEvent = (nativeEvent: PointerEvent) =>
+      pointerHandlersRef.current.cancel(nativeEvent);
+    ownerWindow.addEventListener("pointermove", onMove, true);
+    ownerWindow.addEventListener("pointerup", onUp, true);
+    ownerWindow.addEventListener("pointercancel", onCancelEvent, true);
+    windowCleanupRef.current = () => {
+      ownerWindow.removeEventListener("pointermove", onMove, true);
+      ownerWindow.removeEventListener("pointerup", onUp, true);
+      ownerWindow.removeEventListener("pointercancel", onCancelEvent, true);
+    };
+    dragRef.current = started;
+    setDrag(started);
   };
   useEffect(() => {
     if (dragRef.current) cancel();
     // Source, permission and connection-mode changes revoke the move draft.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editable, marker.value, marker.end, connecting]);
+  useEffect(() => detachWindowListeners, []);
   const handleKey = (event: ReactKeyboardEvent) => {
     if (
       editable &&
@@ -332,10 +440,10 @@ function GanttMarker({
       onDoubleClick={() => onRenameMarker?.(marker.id)}
       onKeyDown={handleKey}
       onPointerDown={begin}
-      onPointerMove={move}
-      onPointerUp={end}
-      onPointerCancel={cancel}
-      onLostPointerCapture={cancel}
+      onLostPointerCapture={() => {
+        if (dragRef.current?.captured) cancel();
+      }}
+      ref={markerRef}
       role="button"
       style={{
         insetBlockStart: 0,

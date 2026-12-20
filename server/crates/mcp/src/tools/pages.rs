@@ -7,15 +7,20 @@ use base64::Engine;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use chrono::{DateTime, Utc};
 use myoxus_application::auth::AuthError;
 use myoxus_application::doc::{DocLoadCancellation, DocService, DocSpaceKind, PageLifecycleRepairMode};
+use myoxus_application::mcp::phase4::{
+  McpAdvancedSearchRequest, McpMetadataIndexQueryRequest, McpPhase4Error, McpPhase4Services, McpRagContextMatchRequest,
+  McpSearchSortBy, McpSortDirection,
+};
 use myoxus_application::organizer::{
   CreateOrganizerFolder, CreateOrganizerLink, OrganizerError, OrganizerLinkType, OrganizerRow, OrganizerService,
   OrganizerSnapshotNode, UpdateOrganizerFolder, UpdateOrganizerLink,
 };
 use myoxus_application::workspace_content_operation::link::{WorkspaceContentLinkError, WorkspaceContentLinkService};
 use myoxus_domain::document_graph::{
-  DocumentGraphPage, DocumentGraphQuery, DocumentGraphReadModel, DocumentGraphTargetState,
+  DocumentGraphMetadataFilter, DocumentGraphPage, DocumentGraphQuery, DocumentGraphReadModel, DocumentGraphTargetState,
 };
 use myoxus_domain::document_key::DocumentKey;
 use myoxus_domain::entities::{Doc, DocEditorKind, DocKind, DocListFilter, DocumentInventoryScope};
@@ -31,6 +36,130 @@ use super::shared::{
   resolve_external_document_ids_for_mcp, with_internal_document_identity,
 };
 use super::{McpToolState, document};
+
+// ─── Phase 4 shared adapter helpers ──────────────────────────────────────────
+
+pub(super) fn phase4_services(state: &McpToolState) -> Result<&dyn McpPhase4Services, (i32, String)> {
+  state.phase4_services.as_deref().ok_or_else(|| {
+    (
+      -32002,
+      "Phase 4 search, metadata taxonomy, and OKF services are not enabled on this MCP server".to_string(),
+    )
+  })
+}
+
+pub(super) fn map_phase4_error(error: McpPhase4Error) -> (i32, String) {
+  match error {
+    McpPhase4Error::Forbidden(msg) => (-32003, msg),
+    McpPhase4Error::NotFound(msg) => (-32004, msg),
+    McpPhase4Error::InvalidInput(msg) => (-32602, msg),
+    McpPhase4Error::Conflict(msg) => (-32009, msg),
+    McpPhase4Error::TooLarge(msg) => (-32009, format!("RESULT_TOO_LARGE: {msg}")),
+    McpPhase4Error::Unavailable(msg) | McpPhase4Error::Internal(msg) => (-32002, msg),
+  }
+}
+
+fn parse_optional_bool(params: &Value, key: &str, default: bool) -> Result<bool, (i32, String)> {
+  match params.get(key) {
+    None | Some(Value::Null) => Ok(default),
+    Some(Value::Bool(value)) => Ok(*value),
+    Some(_) => Err((-32602, format!("{key} must be a boolean"))),
+  }
+}
+
+fn parse_optional_bool_tri(params: &Value, key: &str) -> Result<Option<bool>, (i32, String)> {
+  match params.get(key) {
+    None | Some(Value::Null) => Ok(None),
+    Some(Value::Bool(value)) => Ok(Some(*value)),
+    Some(_) => Err((-32602, format!("{key} must be a boolean"))),
+  }
+}
+
+fn parse_optional_string_vec(params: &Value, key: &str, max_items: usize) -> Result<Vec<String>, (i32, String)> {
+  match params.get(key) {
+    None | Some(Value::Null) => Ok(Vec::new()),
+    Some(Value::Array(items)) => {
+      if items.len() > max_items {
+        return Err((-32602, format!("{key} must contain at most {max_items} items")));
+      }
+      items
+        .iter()
+        .map(|item| {
+          item
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| (-32602, format!("{key} must contain non-empty strings")))
+        })
+        .collect()
+    }
+    Some(_) => Err((-32602, format!("{key} must be an array of strings"))),
+  }
+}
+
+fn parse_optional_uuid_vec(params: &Value, key: &str, max_items: usize) -> Result<Vec<Uuid>, (i32, String)> {
+  let raw = parse_optional_string_vec(params, key, max_items)?;
+  raw
+    .into_iter()
+    .map(|value| Uuid::parse_str(&value).map_err(|_| (-32602, format!("{key} contains invalid UUID '{value}'"))))
+    .collect()
+}
+
+fn parse_optional_doc_kinds(params: &Value, key: &str) -> Result<Vec<DocKind>, (i32, String)> {
+  let raw = parse_optional_string_vec(params, key, 10)?;
+  raw
+    .into_iter()
+    .map(|value| match value.as_str() {
+      "content" => Ok(DocKind::Content),
+      "overview" => Ok(DocKind::Overview),
+      "database_row" => Ok(DocKind::DatabaseRow),
+      "template" => Ok(DocKind::Template),
+      "guide" => Ok(DocKind::Guide),
+      _ => Err((
+        -32602,
+        format!("{key} entries must be one of: content, overview, database_row, template, guide"),
+      )),
+    })
+    .collect()
+}
+
+fn parse_optional_rfc3339(params: &Value, key: &str) -> Result<Option<DateTime<Utc>>, (i32, String)> {
+  match params.get(key) {
+    None | Some(Value::Null) => Ok(None),
+    Some(Value::String(raw)) => DateTime::parse_from_rfc3339(raw.trim())
+      .map(|dt| Some(dt.with_timezone(&Utc)))
+      .map_err(|_| (-32602, format!("{key} must be a valid RFC 3339 date-time"))),
+    Some(_) => Err((-32602, format!("{key} must be an RFC 3339 string or null"))),
+  }
+}
+
+fn parse_graph_metadata_filter(params: &Value) -> Result<Option<DocumentGraphMetadataFilter>, (i32, String)> {
+  let Some(raw) = params.get("metadata_filter") else {
+    return Ok(None);
+  };
+  if raw.is_null() {
+    return Ok(None);
+  }
+  let obj = raw
+    .as_object()
+    .ok_or_else(|| (-32602, "metadata_filter must be an object".to_string()))?;
+  for key in obj.keys() {
+    if !matches!(key.as_str(), "statuses" | "document_types" | "classifications") {
+      return Err((-32602, format!("unknown metadata_filter property: {key}")));
+    }
+  }
+  let filter = DocumentGraphMetadataFilter {
+    statuses: parse_optional_string_vec(raw, "statuses", 32)?,
+    document_types: parse_optional_string_vec(raw, "document_types", 32)?,
+    classifications: parse_optional_string_vec(raw, "classifications", 32)?,
+  };
+  if filter.statuses.is_empty() && filter.document_types.is_empty() && filter.classifications.is_empty() {
+    Ok(None)
+  } else {
+    Ok(Some(filter))
+  }
+}
 
 // ─── P10 Database / Graph / Template / Automation tools ─────────────────────
 
@@ -49,47 +178,78 @@ pub(super) async fn document_graph_read(
   let workspace_id = parse_uuid(params, "workspace_id")?;
   check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
   let external_id = parse_optional_string(params, "external_id")?;
-  let doc_id = match external_id {
-    Some(external_id) => Some(
-      resolve_external_document_for_mcp(&state.doc_service, workspace_id, &external_id)
-        .await?
-        .internal_id,
-    ),
+  let resolved_focus = match external_id {
+    Some(external_id) => Some(resolve_external_document_for_mcp(&state.doc_service, workspace_id, &external_id).await?),
     None => None,
   };
+  let doc_id = resolved_focus.as_ref().map(|resolved| resolved.internal_id);
+  if let Some(focus_id) = doc_id {
+    assert_doc_permission(state, auth.user_id, workspace_id, focus_id, DocAction::Read).await?;
+  }
   let direction = parse_graph_direction(params)?;
   let page = DocumentGraphPage {
     first: mcp_i64_param(params, "limit", 50).clamp(1, 200),
     offset: mcp_i64_param(params, "offset", 0).max(0),
   };
-  let include_occurrences = params
-    .get("include_occurrences")
-    .and_then(Value::as_bool)
-    .unwrap_or(false);
-  let model = if let Some(doc_id) = doc_id {
-    graph
-      .read_document_links(auth.user_id, workspace_id, doc_id, direction, page, include_occurrences)
+  let include_occurrences = parse_optional_bool(params, "include_occurrences", false)?;
+  let depth = match params.get("depth") {
+    None | Some(Value::Null) => 1_u8,
+    Some(value) => value
+      .as_u64()
+      .filter(|d| (1..=3).contains(d))
+      .map(|d| d as u8)
+      .ok_or_else(|| (-32602, "depth must be an integer between 1 and 3".to_string()))?,
+  };
+  let include_orphans = parse_optional_bool(params, "include_orphans", false)?;
+  let metadata_filter = parse_graph_metadata_filter(params)?;
+  let include_index_status = parse_optional_bool(params, "include_index_status", false)?;
+
+  let model = graph
+    .read_workspace_graph(
+      auth.user_id,
+      workspace_id,
+      DocumentGraphQuery {
+        focus_doc_id: doc_id,
+        direction,
+        page,
+        metadata_filter,
+        include_occurrences,
+        depth,
+        include_orphans,
+      },
+    )
+    .await
+    .map_err(|error| (-32002, format!("{}: {}", error.code, error.message)))?;
+  let graph_json = document_graph_external_json(&state.doc_service, workspace_id, model).await?;
+  if include_index_status {
+    let (summary, doc_state) = graph
+      .index_status(auth.user_id, workspace_id, doc_id)
       .await
-  } else {
-    graph
-      .read_workspace_graph(
-        auth.user_id,
-        workspace_id,
-        DocumentGraphQuery {
-          focus_doc_id: None,
-          direction,
-          page,
-          metadata_filter: None,
-          include_occurrences,
-          depth: 1,
-          include_orphans: false,
-        },
-      )
-      .await
+      .map_err(|error| (-32002, format!("{}: {}", error.code, error.message)))?;
+    let projected_doc_state = doc_state.map(|state_row| {
+      json!({
+        "externalId": resolved_focus.as_ref().map(|r| r.external_id.as_str()).unwrap_or(""),
+        "sourceUpdatedAt": state_row.source_updated_at,
+        "indexedAt": state_row.indexed_at,
+        "queuedAt": state_row.queued_at,
+        "startedAt": state_row.started_at,
+        "failedAt": state_row.failed_at,
+        "staleState": state_row.stale_state,
+        "errorCode": state_row.error_code,
+        "errorMessage": state_row.error_message,
+        "attemptCount": state_row.attempt_count,
+        "occurrenceCount": state_row.occurrence_count,
+      })
+    });
+    return Ok(mcp_json_response(json!({
+      "graph": graph_json,
+      "indexStatus": {
+        "summary": summary,
+        "document": projected_doc_state,
+      }
+    })));
   }
-  .map_err(|error| (-32002, format!("{}: {}", error.code, error.message)))?;
-  let graph = document_graph_external_json(&state.doc_service, workspace_id, model).await?;
-  Ok(mcp_json_response(json!({ "graph": graph })))
+  Ok(mcp_json_response(json!({ "graph": graph_json })))
 }
 
 pub(super) async fn document_graph_external_json(
@@ -470,90 +630,221 @@ pub(super) async fn search_docs_for_user(
   let workspace_id = parse_uuid(params, "workspace_id")?;
   let query = params.get("query").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
-  if query.is_empty() {
-    return Err((-32602, "query must be non-empty".to_string()));
-  }
   if query.len() > 500 {
     return Err((-32602, "query exceeds 500 characters".to_string()));
   }
 
   let limit = params.get("limit").and_then(|v| v.as_u64()).unwrap_or(10).clamp(1, 50) as usize;
-
   let language = params.get("language").and_then(|v| v.as_str()).map(|s| s.to_string());
 
-  check_workspace_membership(&state.workspace_service, user_id, workspace_id).await?;
-
-  let Some(search_repo) = &state.search_repository else {
-    return Err((-32002, "Search is not configured on this server".to_string()));
+  let use_semantic_search = parse_optional_bool(params, "use_semantic_search", false)?;
+  let tags = parse_optional_string_vec(params, "tags", 20)?;
+  let folder_id = parse_optional_string(params, "folder_id")?;
+  let status_ids = parse_optional_uuid_vec(params, "status_ids", 20)?;
+  let document_type_ids = parse_optional_uuid_vec(params, "document_type_ids", 20)?;
+  let doc_kinds = parse_optional_doc_kinds(params, "doc_kinds")?;
+  let editor_kind = match params.get("editor_kind") {
+    None | Some(Value::Null) => None,
+    Some(Value::String(raw)) => {
+      Some(DocEditorKind::parse(raw).ok_or_else(|| (-32602, "editor_kind must be standard or workbook".to_string()))?)
+    }
+    Some(_) => return Err((-32602, "editor_kind must be a string".to_string())),
   };
-
-  use myoxus_application::search::{SEARCH_CANDIDATE_BATCH, SEARCH_CANDIDATE_BUDGET, SearchContinuation};
-  let continuation = SearchContinuation::new(
-    user_id,
-    workspace_id,
-    &query,
-    language.as_deref(),
-    &state.document_cursor_signing_key,
-  );
+  let primary_mode = match params.get("primary_mode") {
+    None | Some(Value::Null) => None,
+    Some(Value::String(raw)) => match raw.as_str() {
+      "page" | "edgeless" | "presentation" => Some(raw.clone()),
+      _ => {
+        return Err((
+          -32602,
+          "primary_mode must be page, edgeless, or presentation".to_string(),
+        ));
+      }
+    },
+    Some(_) => return Err((-32602, "primary_mode must be a string".to_string())),
+  };
+  let sort_by = match params.get("sort_by") {
+    None | Some(Value::Null) => None,
+    Some(Value::String(raw)) => match raw.as_str() {
+      "relevance" => Some(McpSearchSortBy::Relevance),
+      "updated_at" => Some(McpSearchSortBy::UpdatedAt),
+      _ => return Err((-32602, "sort_by must be relevance or updated_at".to_string())),
+    },
+    Some(_) => return Err((-32602, "sort_by must be a string".to_string())),
+  };
+  let sort_direction = match params.get("sort_direction") {
+    None | Some(Value::Null) => None,
+    Some(Value::String(raw)) => match raw.as_str() {
+      "desc" => Some(McpSortDirection::Desc),
+      "asc" => Some(McpSortDirection::Asc),
+      _ => return Err((-32602, "sort_direction must be desc or asc".to_string())),
+    },
+    Some(_) => return Err((-32602, "sort_direction must be a string".to_string())),
+  };
   let cursor = match params.get("cursor") {
-    None => None,
+    None | Some(Value::Null) => None,
     Some(Value::String(cursor)) => Some(cursor.as_str()),
     Some(_) => return Err((-32602, "cursor must be a string".to_string())),
   };
-  let offset = continuation
-    .position(cursor)
-    .map_err(|message| (-32602, message.to_string()))?;
-  let mut position = offset;
-  let mut items = Vec::new();
-  let mut exhausted = false;
-  // Leave the first authorized sentinel unconsumed. A scan-budget boundary
-  // also yields continuation, even if this page has no visible results.
-  'scan: while position - offset < SEARCH_CANDIDATE_BUDGET {
-    let results = continuation
-      .candidates(search_repo.as_ref(), position)
-      .await
-      .map_err(|_| (-32002, "Search failed".to_string()))?;
-    let ids = results.iter().map(|doc| doc.doc_id).collect::<Vec<_>>();
-    let readable = readable_live_document_keys(
-      state,
+
+  let has_structured_filters = !tags.is_empty()
+    || folder_id.is_some()
+    || !status_ids.is_empty()
+    || !document_type_ids.is_empty()
+    || !doc_kinds.is_empty()
+    || editor_kind.is_some()
+    || primary_mode.is_some();
+  let has_non_default_sort =
+    matches!(sort_by, Some(McpSearchSortBy::UpdatedAt)) || matches!(sort_direction, Some(McpSortDirection::Asc));
+  let parsed_operators = myoxus_application::search::parse_structured_search_query(&query);
+
+  if query.trim().is_empty() && !has_structured_filters {
+    return Err((-32602, "query must be non-empty".to_string()));
+  }
+
+  check_workspace_membership(&state.workspace_service, user_id, workspace_id).await?;
+
+  // Preserve 100% existing SearchContinuation behavior for standard keyword searches.
+  if !use_semantic_search && !has_structured_filters && !has_non_default_sort && !parsed_operators.has_operators() {
+    let Some(search_repo) = &state.search_repository else {
+      return Err((-32002, "Search is not configured on this server".to_string()));
+    };
+
+    use myoxus_application::search::{SEARCH_CANDIDATE_BATCH, SEARCH_CANDIDATE_BUDGET, SearchContinuation};
+    let continuation = SearchContinuation::new(
       user_id,
       workspace_id,
-      &ids,
-      DocumentInventoryScope::SearchableContent,
-    )
-    .await?;
-    for doc in &results {
-      if let Some(external_id) = readable.get(&doc.doc_id) {
-        if items.len() == limit {
-          break 'scan;
+      &query,
+      language.as_deref(),
+      &state.document_cursor_signing_key,
+    );
+    let offset = continuation
+      .position(cursor)
+      .map_err(|message| (-32602, message.to_string()))?;
+    let mut position = offset;
+    let mut items = Vec::new();
+    let mut exhausted = false;
+    // Leave the first authorized sentinel unconsumed. A scan-budget boundary
+    // also yields continuation, even if this page has no visible results.
+    'scan: while position - offset < SEARCH_CANDIDATE_BUDGET {
+      let results = continuation
+        .candidates(search_repo.as_ref(), position)
+        .await
+        .map_err(|_| (-32002, "Search failed".to_string()))?;
+      let ids = results.iter().map(|doc| doc.doc_id).collect::<Vec<_>>();
+      let readable = readable_live_document_keys(
+        state,
+        user_id,
+        workspace_id,
+        &ids,
+        DocumentInventoryScope::SearchableContent,
+      )
+      .await?;
+      for doc in &results {
+        if let Some(external_id) = readable.get(&doc.doc_id) {
+          if items.len() == limit {
+            break 'scan;
+          }
+          // Authorization and live identities precede snippets and returned counts.
+          items.push((doc.clone(), external_id.clone()));
         }
-        // Authorization and live identities precede snippets and returned counts.
-        items.push((doc.clone(), external_id.clone()));
+        position += 1;
       }
-      position += 1;
+      if results.len() < SEARCH_CANDIDATE_BATCH as usize {
+        exhausted = true;
+        break;
+      }
     }
-    if results.len() < SEARCH_CANDIDATE_BATCH as usize {
-      exhausted = true;
-      break;
+    let next_cursor = (!exhausted).then(|| continuation.cursor(position));
+    let enriched = myoxus_application::search::enrich_search_page(
+      user_id,
+      workspace_id,
+      &items,
+      &state.doc_service,
+      &state.document_services,
+      state.workspace_tag_service.as_deref(),
+    )
+    .await
+    .map_err(|_| (-32002, "Search enrichment failed".to_string()))?;
+    let items = items
+      .into_iter()
+      .zip(enriched)
+      .map(|((doc, external_id), metadata)| {
+        let mut item = json!({"externalId": external_id, "title": doc.title,
+        "snippet": make_snippet(&doc.plain_text, &query, 200), "updated_at": doc.updated_at.to_rfc3339()});
+        item.as_object_mut().expect("search item is an object").extend(
+          serde_json::to_value(metadata)
+            .expect("typed search metadata is serializable")
+            .as_object()
+            .expect("metadata is an object")
+            .clone(),
+        );
+        item
+      })
+      .collect::<Vec<_>>();
+    let text = serde_json::to_string_pretty(&json!({
+      "results": items, "total_count": items.len(), "next_cursor": next_cursor, "exhausted": exhausted
+    }))
+    .map_err(|_| (-32002, "Search result serialization failed".to_string()))?;
+    if text.len() > state.document_export_max_bytes {
+      return Err((
+        -32002,
+        "Search result exceeds the configured output bound; use a smaller limit".to_string(),
+      ));
     }
+    return Ok(json!({"content": [{"type": "text", "text": text}]}));
   }
-  let next_cursor = (!exhausted).then(|| continuation.cursor(position));
+
+  let services = phase4_services(state)?;
+  let outcome = services
+    .advanced_search(McpAdvancedSearchRequest {
+      user_id,
+      workspace_id,
+      query,
+      language,
+      use_semantic_search,
+      tags,
+      folder_id,
+      status_ids,
+      document_type_ids,
+      doc_kinds,
+      editor_kind,
+      primary_mode,
+      sort_by: sort_by.unwrap_or_default(),
+      sort_direction: sort_direction.unwrap_or_default(),
+      limit,
+      cursor: cursor.map(str::to_owned),
+    })
+    .await
+    .map_err(map_phase4_error)?;
+
+  let enrich_pairs: Vec<_> = outcome
+    .hits
+    .iter()
+    .map(|hit| (hit.doc.clone(), hit.external_id.clone()))
+    .collect();
   let enriched = myoxus_application::search::enrich_search_page(
     user_id,
     workspace_id,
-    &items,
+    &enrich_pairs,
     &state.doc_service,
     &state.document_services,
     state.workspace_tag_service.as_deref(),
   )
   .await
   .map_err(|_| (-32002, "Search enrichment failed".to_string()))?;
-  let items = items
+
+  let items = outcome
+    .hits
     .into_iter()
     .zip(enriched)
-    .map(|((doc, external_id), metadata)| {
-      let mut item = json!({"externalId": external_id, "title": doc.title,
-      "snippet": make_snippet(&doc.plain_text, &query, 200), "updated_at": doc.updated_at.to_rfc3339()});
+    .map(|(hit, metadata)| {
+      let mut item = json!({
+        "externalId": hit.external_id,
+        "title": hit.doc.title,
+        "snippet": hit.snippet,
+        "updated_at": hit.doc.updated_at.to_rfc3339()
+      });
       item.as_object_mut().expect("search item is an object").extend(
         serde_json::to_value(metadata)
           .expect("typed search metadata is serializable")
@@ -564,10 +855,20 @@ pub(super) async fn search_docs_for_user(
       item
     })
     .collect::<Vec<_>>();
-  let text = serde_json::to_string_pretty(&json!({
-    "results": items, "total_count": items.len(), "next_cursor": next_cursor, "exhausted": exhausted
-  }))
-  .map_err(|_| (-32002, "Search result serialization failed".to_string()))?;
+
+  let mut payload = json!({
+    "results": items,
+    "total_count": items.len(),
+    "next_cursor": outcome.next_cursor,
+    "exhausted": outcome.exhausted,
+    "search_mode": outcome.search_mode,
+    "semantic_applied": outcome.semantic_applied,
+  });
+  if let Some(reason) = outcome.semantic_fallback_reason {
+    payload["semantic_fallback_reason"] = json!(reason);
+  }
+  let text =
+    serde_json::to_string_pretty(&payload).map_err(|_| (-32002, "Search result serialization failed".to_string()))?;
   if text.len() > state.document_export_max_bytes {
     return Err((
       -32002,
@@ -575,6 +876,201 @@ pub(super) async fn search_docs_for_user(
     ));
   }
   Ok(json!({"content": [{"type": "text", "text": text}]}))
+}
+
+// ─── Phase 4: Metadata Index Query, RAG Context Match & Unlinked Mentions ───
+
+pub(super) async fn document_metadata_index_query(
+  params: &Value,
+  auth: &McpAuthContext,
+  state: &McpToolState,
+) -> Result<Value, (i32, String)> {
+  require_mcp_scope(auth, "read:docs")?;
+  let workspace_id = parse_uuid(params, "workspace_id")?;
+  check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
+  assert_workspace_permission(state, auth.user_id, workspace_id, WorkspaceAction::Read).await?;
+
+  let doc_kinds = parse_optional_doc_kinds(params, "doc_kinds")?;
+  let is_workbook = parse_optional_bool_tri(params, "is_workbook")?;
+  let is_template = parse_optional_bool_tri(params, "is_template")?;
+  let primary_mode = match params.get("primary_mode") {
+    None | Some(Value::Null) => None,
+    Some(Value::String(raw)) => match raw.as_str() {
+      "page" | "edgeless" | "presentation" => Some(raw.clone()),
+      _ => {
+        return Err((
+          -32602,
+          "primary_mode must be page, edgeless, or presentation".to_string(),
+        ));
+      }
+    },
+    Some(_) => return Err((-32602, "primary_mode must be a string".to_string())),
+  };
+  let document_type_ids = parse_optional_uuid_vec(params, "document_type_ids", 50)?;
+  let status_ids = parse_optional_uuid_vec(params, "status_ids", 50)?;
+  let classification_ids = parse_optional_uuid_vec(params, "classification_ids", 50)?;
+  let tag_ids = parse_optional_uuid_vec(params, "tag_ids", 50)?;
+  let review_due_before = parse_optional_rfc3339(params, "review_due_before")?;
+  let review_due_after = parse_optional_rfc3339(params, "review_due_after")?;
+  let valid_until_before = parse_optional_rfc3339(params, "valid_until_before")?;
+  let valid_until_after = parse_optional_rfc3339(params, "valid_until_after")?;
+  let limit = match params.get("limit") {
+    None | Some(Value::Null) => 50_usize,
+    Some(value) => value
+      .as_u64()
+      .filter(|v| (1..=200).contains(v))
+      .map(|v| v as usize)
+      .ok_or_else(|| (-32602, "limit must be an integer between 1 and 200".to_string()))?,
+  };
+  let cursor = parse_optional_string(params, "cursor")?;
+
+  let result = phase4_services(state)?
+    .query_metadata_index(McpMetadataIndexQueryRequest {
+      user_id: auth.user_id,
+      workspace_id,
+      doc_kinds,
+      is_workbook,
+      is_template,
+      primary_mode,
+      document_type_ids,
+      status_ids,
+      classification_ids,
+      tag_ids,
+      review_due_before,
+      review_due_after,
+      valid_until_before,
+      valid_until_after,
+      limit,
+      cursor,
+    })
+    .await
+    .map_err(map_phase4_error)?;
+
+  let payload = serde_json::to_value(&result)
+    .map_err(|_| (-32002, "document_metadata_index_query serialization failed".to_string()))?;
+  if serde_json::to_vec(&payload)
+    .map_err(|_| (-32002, "document_metadata_index_query serialization failed".to_string()))?
+    .len()
+    > state.document_export_max_bytes
+  {
+    return Err((
+      -32009,
+      "RESULT_TOO_LARGE: metadata index page exceeds output bound; use a smaller limit".to_string(),
+    ));
+  }
+  Ok(mcp_json_response(payload))
+}
+
+pub(super) async fn rag_context_match(
+  params: &Value,
+  auth: &McpAuthContext,
+  state: &McpToolState,
+) -> Result<Value, (i32, String)> {
+  require_mcp_scope(auth, "read:docs")?;
+  let workspace_id = parse_uuid(params, "workspace_id")?;
+  let query = required_string(params, "query")?;
+  if query.chars().count() > 1000 {
+    return Err((-32602, "query exceeds 1000 characters".to_string()));
+  }
+  let include_docs = parse_optional_bool(params, "include_docs", true)?;
+  let include_files = parse_optional_bool(params, "include_files", false)?;
+  if !include_docs && !include_files {
+    return Err((
+      -32602,
+      "at least one of include_docs or include_files must be true".to_string(),
+    ));
+  }
+  let doc_external_ids = parse_optional_string_vec(params, "doc_external_ids", 50)?;
+  let file_ids = parse_optional_string_vec(params, "file_ids", 50)?;
+  let limit = match params.get("limit") {
+    None | Some(Value::Null) => 10_i32,
+    Some(value) => value
+      .as_i64()
+      .filter(|v| (1..=50).contains(v))
+      .map(|v| v as i32)
+      .ok_or_else(|| (-32602, "limit must be an integer between 1 and 50".to_string()))?,
+  };
+  let threshold = match params.get("threshold") {
+    None | Some(Value::Null) => None,
+    Some(value) => {
+      let num = value
+        .as_f64()
+        .filter(|n| n.is_finite() && (0.0..=2.0).contains(n))
+        .ok_or_else(|| {
+          (
+            -32602,
+            "threshold must be a finite number between 0.0 and 2.0".to_string(),
+          )
+        })?;
+      Some(num)
+    }
+  };
+
+  check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
+  assert_workspace_permission(state, auth.user_id, workspace_id, WorkspaceAction::Read).await?;
+
+  let result = phase4_services(state)?
+    .rag_context_match(McpRagContextMatchRequest {
+      user_id: auth.user_id,
+      workspace_id,
+      query,
+      include_docs,
+      include_files,
+      doc_external_ids,
+      file_ids,
+      limit,
+      threshold,
+    })
+    .await
+    .map_err(map_phase4_error)?;
+
+  let payload =
+    serde_json::to_value(&result).map_err(|_| (-32002, "rag_context_match serialization failed".to_string()))?;
+  if serde_json::to_vec(&payload)
+    .map_err(|_| (-32002, "rag_context_match serialization failed".to_string()))?
+    .len()
+    > state.document_export_max_bytes
+  {
+    return Err((
+      -32009,
+      "RESULT_TOO_LARGE: rag_context_match payload exceeds output bound; use a smaller limit".to_string(),
+    ));
+  }
+  Ok(mcp_json_response(payload))
+}
+
+pub(super) async fn document_unlinked_mentions(
+  params: &Value,
+  auth: &McpAuthContext,
+  state: &McpToolState,
+) -> Result<Value, (i32, String)> {
+  require_mcp_scope(auth, "read:docs")?;
+  require_mcp_scope(auth, "read:document_graph")?;
+  let workspace_id = parse_uuid(params, "workspace_id")?;
+  let external_id = required_string(params, "external_id")?;
+  let limit = match params.get("limit") {
+    None | Some(Value::Null) => 25_usize,
+    Some(value) => value
+      .as_u64()
+      .filter(|v| (1..=50).contains(v))
+      .map(|v| v as usize)
+      .ok_or_else(|| (-32602, "limit must be an integer between 1 and 50".to_string()))?,
+  };
+
+  check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
+  assert_workspace_permission(state, auth.user_id, workspace_id, WorkspaceAction::Read).await?;
+  let resolved = resolve_external_document_for_mcp(&state.doc_service, workspace_id, &external_id).await?;
+  resolve_doc_in_workspace(&state.doc_service, workspace_id, resolved.internal_id).await?;
+  assert_doc_permission(state, auth.user_id, workspace_id, resolved.internal_id, DocAction::Read).await?;
+
+  let result = phase4_services(state)?
+    .unlinked_mentions(auth.user_id, workspace_id, resolved.internal_id, limit)
+    .await
+    .map_err(map_phase4_error)?;
+
+  let payload = serde_json::to_value(&result)
+    .map_err(|_| (-32002, "document_unlinked_mentions serialization failed".to_string()))?;
+  Ok(mcp_json_response(payload))
 }
 
 /// Build a context snippet around `query` in `text`, capped at `max_len` chars.

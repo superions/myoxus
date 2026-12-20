@@ -239,6 +239,47 @@ pub enum DocumentFragmentBlock {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     show_headers: Option<bool>,
   },
+  /// Native BPMN 2.0 diagram block (`myoxus:bpmn`), bounded to 1 MiB XML.
+  Bpmn {
+    xml: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    caption: Option<String>,
+  },
+  /// Native inline file attachment block (`myoxus:attachment`).
+  Attachment {
+    source_id: String,
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mime_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    caption: Option<String>,
+  },
+  /// Native synced document embed (`myoxus:embed-synced-doc`).
+  EmbedSyncedDoc {
+    page_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    caption: Option<String>,
+  },
+  /// Native table-of-contents block (`myoxus:table-of-contents`).
+  TableOfContents {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max_depth: Option<u8>,
+  },
+  /// Native document directory index block (`myoxus:document-index`).
+  DocumentIndex {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folder_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+  },
+  /// Native calendar event card block (`myoxus:event`).
+  Event {
+    event_id: String,
+  },
 }
 
 /// A supplied count is an integer, never JSON null. Missing fields use the default.
@@ -789,6 +830,55 @@ pub struct DocumentBlockProperties {
     deserialize_with = "crate::document_properties::present_option"
   )]
   pub show_headers: Option<DocumentAttributeChange<bool>>,
+  /// BPMN 2.0 XML source (`<= 1 MiB`); only `myoxus:bpmn` admits it.
+  #[serde(
+    default,
+    skip_serializing_if = "Option::is_none",
+    deserialize_with = "crate::document_properties::present_option"
+  )]
+  pub xml: Option<String>,
+  /// Attachment filename; only `myoxus:attachment` admits it.
+  #[serde(
+    default,
+    skip_serializing_if = "Option::is_none",
+    deserialize_with = "crate::document_properties::present_option"
+  )]
+  pub name: Option<String>,
+  /// Attachment MIME type; only `myoxus:attachment` admits it.
+  #[serde(
+    default,
+    skip_serializing_if = "Option::is_none",
+    deserialize_with = "crate::document_properties::present_option"
+  )]
+  pub mime_type: Option<String>,
+  /// Synced-embed target page external key; only `myoxus:embed-synced-doc` admits it.
+  #[serde(
+    default,
+    skip_serializing_if = "Option::is_none",
+    deserialize_with = "crate::document_properties::present_option"
+  )]
+  pub page_id: Option<String>,
+  /// Maximum heading depth (`1..=6`); only `myoxus:table-of-contents` admits it.
+  #[serde(
+    default,
+    skip_serializing_if = "Option::is_none",
+    deserialize_with = "crate::document_properties::present_option"
+  )]
+  pub max_depth: Option<u8>,
+  /// Target folder ID filter for `myoxus:document-index` (`set`/`remove`).
+  #[serde(
+    default,
+    skip_serializing_if = "Option::is_none",
+    deserialize_with = "crate::document_properties::present_option"
+  )]
+  pub folder_id: Option<DocumentAttributeChange<String>>,
+  /// Target calendar event ID; only `myoxus:event` admits it.
+  #[serde(
+    default,
+    skip_serializing_if = "Option::is_none",
+    deserialize_with = "crate::document_properties::present_option"
+  )]
+  pub event_id: Option<String>,
 }
 
 impl DocumentMutation {
@@ -1499,6 +1589,7 @@ pub fn validate_mutation_fragment(mutation: &DocumentMutation) -> Result<(), Doc
   if let DocumentMutation::UpdateBlockProperties { properties, .. } = mutation {
     crate::document_properties::validate_values(properties)?;
     validate_calc_table_properties(properties, None)?;
+    validate_rich_block_properties(properties, None)?;
   }
   if let DocumentMutation::UpdateCitation {
     label,
@@ -1700,6 +1791,7 @@ fn validate_fragment_blocks(
       }
       crate::document_properties::validate_kind(properties, kind, subtype.as_deref())?;
       validate_calc_table_properties(properties, Some(kind))?;
+      validate_rich_block_properties(properties, Some(kind))?;
     }
     *block_count = block_count.saturating_add(1);
     if *block_count > MAX_FRAGMENT_BLOCKS {
@@ -1772,6 +1864,12 @@ fn validate_fragment_blocks(
               | DocumentFragmentBlock::CitationDefinition { .. }
               | DocumentFragmentBlock::Bookmark { .. }
               | DocumentFragmentBlock::CalcTable { .. }
+              | DocumentFragmentBlock::Bpmn { .. }
+              | DocumentFragmentBlock::Attachment { .. }
+              | DocumentFragmentBlock::EmbedSyncedDoc { .. }
+              | DocumentFragmentBlock::TableOfContents { .. }
+              | DocumentFragmentBlock::DocumentIndex { .. }
+              | DocumentFragmentBlock::Event { .. }
           )
         }) {
           return Err(DocumentMutationError::InvalidFragment);
@@ -1829,6 +1927,93 @@ fn validate_fragment_blocks(
           || Uuid::parse_str(anchor_id).is_err()
           || height.is_some_and(|value| !value.is_finite() || value <= 0.0 || value > 4096.0)
         {
+          return Err(DocumentMutationError::InvalidFragment);
+        }
+      }
+      DocumentFragmentBlock::Bpmn { xml, title, caption } => {
+        add_text(xml)?;
+        if let Some(t) = title {
+          if t.chars().count() > 4096 {
+            return Err(DocumentMutationError::InvalidFragment);
+          }
+          add_text(t)?;
+        }
+        if let Some(c) = caption {
+          if c.chars().count() > 4096 {
+            return Err(DocumentMutationError::InvalidFragment);
+          }
+          add_text(c)?;
+        }
+        let trimmed = xml.trim();
+        if trimmed.is_empty() || !trimmed.starts_with('<') || xml.len() > MAX_FRAGMENT_TEXT_BYTES {
+          return Err(DocumentMutationError::InvalidFragment);
+        }
+      }
+      DocumentFragmentBlock::Attachment {
+        source_id,
+        name,
+        mime_type,
+        caption,
+        ..
+      } => {
+        add_text(source_id)?;
+        add_text(name)?;
+        if let Some(mime) = mime_type {
+          if mime.trim().is_empty() || mime.chars().count() > 256 {
+            return Err(DocumentMutationError::InvalidFragment);
+          }
+          add_text(mime)?;
+        }
+        if let Some(c) = caption {
+          if c.chars().count() > 4096 {
+            return Err(DocumentMutationError::InvalidFragment);
+          }
+          add_text(c)?;
+        }
+        if source_id.trim().is_empty()
+          || source_id.len() > 1024
+          || name.trim().is_empty()
+          || name.chars().count() > 1024
+        {
+          return Err(DocumentMutationError::InvalidFragment);
+        }
+      }
+      DocumentFragmentBlock::EmbedSyncedDoc { page_id, caption } => {
+        add_text(page_id)?;
+        if let Some(c) = caption {
+          if c.chars().count() > 4096 {
+            return Err(DocumentMutationError::InvalidFragment);
+          }
+          add_text(c)?;
+        }
+        if page_id.trim().is_empty() || page_id.len() > 512 {
+          return Err(DocumentMutationError::InvalidFragment);
+        }
+      }
+      DocumentFragmentBlock::TableOfContents { max_depth } => {
+        if let Some(depth) = max_depth
+          && !(1..=6).contains(depth)
+        {
+          return Err(DocumentMutationError::InvalidFragment);
+        }
+      }
+      DocumentFragmentBlock::DocumentIndex { folder_id, title } => {
+        if let Some(fid) = folder_id {
+          if fid.trim().is_empty() || fid.chars().count() > 256 {
+            return Err(DocumentMutationError::InvalidFragment);
+          }
+          add_text(fid)?;
+        }
+        if let Some(t) = title {
+          if t.chars().count() > 1024 {
+            return Err(DocumentMutationError::InvalidFragment);
+          }
+          add_text(t)?;
+        }
+      }
+      DocumentFragmentBlock::Event { event_id } => {
+        add_text(event_id)?;
+        if event_id.trim().is_empty() || event_id.len() > 256 {
           return Err(DocumentMutationError::InvalidFragment);
         }
       }
@@ -2551,8 +2736,22 @@ fn update_block_properties(
     .or_else(|| properties.heading_level.map(|level| format!("h{level}")))
     .or_else(|| block_string(&block, txn, "type"));
   let resolved_flavour = resolve_flavour(&flavour);
-  crate::document_properties::validate_kind(properties, resolved_flavour, block_type.as_deref())?;
+  let rich_block_caption = properties.caption.is_some()
+    && matches!(
+      resolved_flavour,
+      "myoxus:bpmn" | "myoxus:attachment" | "myoxus:embed-synced-doc"
+    );
+  let delegated_properties = if rich_block_caption {
+    let mut cloned = properties.clone();
+    cloned.caption = None;
+    Some(cloned)
+  } else {
+    None
+  };
+  let properties_for_shared = delegated_properties.as_ref().unwrap_or(properties);
+  crate::document_properties::validate_kind(properties_for_shared, resolved_flavour, block_type.as_deref())?;
   validate_calc_table_properties(properties, Some(resolved_flavour))?;
+  validate_rich_block_properties(properties, Some(resolved_flavour))?;
   // A rejected rename must leave no durable effect, so the collision check runs
   // before any write. The target's own definition and markers are excluded.
   if let Some(label) = &properties.label {
@@ -2618,11 +2817,11 @@ fn update_block_properties(
   }
   if let Some(title) = &properties.title {
     match resolve_flavour(&flavour) {
-      "myoxus:bookmark" => {
+      "myoxus:bookmark" | "myoxus:document-index" | "myoxus:table-of-contents" => {
         block.insert(txn, "prop:title", title.as_str());
       }
-      "myoxus:mermaid" => {
-        // Mermaid blocks store `prop:title` as a shared Y.Text in both
+      "myoxus:mermaid" | "myoxus:bpmn" => {
+        // Mermaid and BPMN blocks store `prop:title` as a shared Y.Text in both
         // Virgultum's schema and native_text extraction. Preserve that shared
         // type when updating through UpdateBlockProperties instead of
         // overwriting it with a plain string.
@@ -2703,8 +2902,158 @@ fn update_block_properties(
   crate::document_properties::write(&block, txn, "includePublicValues", &properties.include_public_values)?;
   crate::document_properties::write(&block, txn, "showGridlines", &properties.show_gridlines)?;
   crate::document_properties::write(&block, txn, "showHeaders", &properties.show_headers)?;
-  crate::document_properties::update(&block, txn, properties)?;
+  if rich_block_caption {
+    crate::document_properties::write(&block, txn, "caption", &properties.caption)?;
+  }
+  if let Some(xml) = &properties.xml {
+    let previous_head = block_string(&block, txn, "selectedHead").filter(|value| !value.trim().is_empty());
+    let new_head = format!("head-{}", Uuid::new_v4().simple());
+    match block.get(txn, "prop:sourceHeads") {
+      Some(yrs::Out::YMap(heads)) => {
+        heads.insert(txn, new_head.as_str(), xml.as_str());
+      }
+      _ => {
+        let heads = block.insert(txn, "prop:sourceHeads", yrs::MapPrelim::default());
+        heads.insert(txn, new_head.as_str(), xml.as_str());
+      }
+    }
+    if let Some(prev) = previous_head {
+      match block.get(txn, "prop:sourceLinks") {
+        Some(yrs::Out::YMap(links)) => {
+          links.insert(txn, new_head.as_str(), prev.as_str());
+        }
+        _ => {
+          let links = block.insert(txn, "prop:sourceLinks", yrs::MapPrelim::default());
+          links.insert(txn, new_head.as_str(), prev.as_str());
+        }
+      }
+    }
+    block.insert(txn, "prop:selectedHead", new_head.as_str());
+    block.insert(txn, "prop:preview", Any::Null);
+    block.insert(txn, "prop:previewErrorRevision", Any::Null);
+  }
+  if let Some(name) = &properties.name {
+    block.insert(txn, "prop:name", name.as_str());
+  }
+  if let Some(mime_type) = &properties.mime_type {
+    block.insert(txn, "prop:type", mime_type.as_str());
+  }
+  if let Some(page_id) = &properties.page_id {
+    block.insert(txn, "prop:pageId", page_id.as_str());
+  }
+  if let Some(max_depth) = properties.max_depth {
+    let min_level = match block.get(txn, "prop:minLevel") {
+      Some(yrs::Out::Any(Any::Number(n))) => n.as_f64().map(|v| v as u8).unwrap_or(1),
+      Some(yrs::Out::Any(Any::BigInt(n))) => (n as u8).clamp(1, 6),
+      _ => 1,
+    };
+    if min_level > max_depth {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+    block.insert(txn, "prop:maxLevel", max_depth as f64);
+  }
+  if let Some(folder_change) = &properties.folder_id {
+    let mut query = match block.get(txn, "prop:query") {
+      Some(yrs::Out::Any(value)) => crate::yjs_any_to_json(&value),
+      Some(yrs::Out::YMap(map)) => crate::yjs_any_to_json(&yrs::types::ToJson::to_json(&map, txn)),
+      _ => serde_json::json!({
+        "subtree": false,
+        "tagIds": [],
+        "matchAllTags": false,
+        "filters": []
+      }),
+    };
+    if !query.is_object() {
+      query = serde_json::json!({
+        "subtree": false,
+        "tagIds": [],
+        "matchAllTags": false,
+        "filters": []
+      });
+    }
+    let obj = query.as_object_mut().expect("query object");
+    match folder_change {
+      DocumentAttributeChange::Set { value } => {
+        obj.insert("folderId".to_string(), serde_json::Value::String(value.clone()));
+      }
+      DocumentAttributeChange::Remove {} => {
+        obj.remove("folderId");
+      }
+    }
+    let native_query = crate::json_to_yjs_any(&query).map_err(|_| DocumentMutationError::InvalidBlockProperties)?;
+    block.insert(txn, "prop:query", native_query);
+  }
+  if let Some(event_id) = &properties.event_id {
+    block.insert(txn, "prop:eventId", event_id.as_str());
+  }
+  crate::document_properties::update(&block, txn, properties_for_shared)?;
   Ok(marker_ids)
+}
+
+fn validate_rich_block_properties(
+  properties: &DocumentBlockProperties,
+  flavour: Option<&str>,
+) -> Result<(), DocumentMutationError> {
+  if let Some(xml) = &properties.xml {
+    let trimmed = xml.trim();
+    if trimmed.is_empty() || !trimmed.starts_with('<') || xml.len() > MAX_FRAGMENT_TEXT_BYTES {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+    if flavour.is_some_and(|kind| kind != "myoxus:bpmn") {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+  }
+  if let Some(name) = &properties.name {
+    if name.trim().is_empty() || name.chars().count() > 1024 {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+    if flavour.is_some_and(|kind| kind != "myoxus:attachment") {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+  }
+  if let Some(mime_type) = &properties.mime_type {
+    if mime_type.trim().is_empty() || mime_type.chars().count() > 256 {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+    if flavour.is_some_and(|kind| kind != "myoxus:attachment") {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+  }
+  if let Some(page_id) = &properties.page_id {
+    if page_id.trim().is_empty() || page_id.len() > 512 {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+    if flavour.is_some_and(|kind| kind != "myoxus:embed-synced-doc") {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+  }
+  if let Some(max_depth) = properties.max_depth {
+    if !(1..=6).contains(&max_depth) {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+    if flavour.is_some_and(|kind| kind != "myoxus:table-of-contents") {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+  }
+  if let Some(folder_change) = &properties.folder_id {
+    if let DocumentAttributeChange::Set { value } = folder_change
+      && (value.trim().is_empty() || value.chars().count() > 256)
+    {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+    if flavour.is_some_and(|kind| kind != "myoxus:document-index") {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+  }
+  if let Some(event_id) = &properties.event_id {
+    if event_id.trim().is_empty() || event_id.len() > 256 {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+    if flavour.is_some_and(|kind| kind != "myoxus:event") {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+  }
+  Ok(())
 }
 
 fn validate_calc_table_properties(
@@ -3248,6 +3597,103 @@ fn create_fragment_block(
       if let Some(show_headers) = show_headers {
         block.insert(txn, "prop:showHeaders", *show_headers);
       }
+    }
+    DocumentFragmentBlock::Bpmn { xml, title, caption } => {
+      let trimmed = xml.trim();
+      if trimmed.is_empty() || !trimmed.starts_with('<') || xml.len() > MAX_FRAGMENT_TEXT_BYTES {
+        return Err(DocumentMutationError::InvalidFragment);
+      }
+      let (block, _) = create_yjs_block(blocks, txn, &id, "myoxus:bpmn");
+      block.insert(txn, "sys:version", 2.0);
+      let title_text = block.insert(txn, "prop:title", yrs::TextPrelim::new(""));
+      if let Some(t) = title.as_deref().filter(|value| !value.is_empty()) {
+        title_text.insert(txn, 0, t);
+      }
+      block.insert(txn, "prop:caption", caption.as_deref().unwrap_or(""));
+      let heads = block.insert(txn, "prop:sourceHeads", yrs::MapPrelim::default());
+      let _links = block.insert(txn, "prop:sourceLinks", yrs::MapPrelim::default());
+      let head_id = format!("head-{}", Uuid::new_v4().simple());
+      heads.insert(txn, head_id.as_str(), xml.as_str());
+      block.insert(txn, "prop:selectedHead", head_id.as_str());
+      block.insert(txn, "prop:preview", Any::Null);
+      block.insert(txn, "prop:previewErrorRevision", Any::Null);
+    }
+    DocumentFragmentBlock::Attachment {
+      source_id,
+      name,
+      size,
+      mime_type,
+      caption,
+    } => {
+      if source_id.trim().is_empty() || name.trim().is_empty() {
+        return Err(DocumentMutationError::InvalidFragment);
+      }
+      let (block, _) = create_yjs_block(blocks, txn, &id, "myoxus:attachment");
+      block.insert(txn, "sys:version", 1.0);
+      block.insert(txn, "prop:sourceId", source_id.as_str());
+      block.insert(txn, "prop:name", name.as_str());
+      block.insert(
+        txn,
+        "prop:type",
+        mime_type.as_deref().unwrap_or("application/octet-stream"),
+      );
+      block.insert(txn, "prop:size", size.unwrap_or(0) as f64);
+      block.insert(txn, "prop:embed", false);
+      block.insert(txn, "prop:style", "horizontalThin");
+      if let Some(c) = caption.as_deref() {
+        block.insert(txn, "prop:caption", c);
+      }
+    }
+    DocumentFragmentBlock::EmbedSyncedDoc { page_id, caption } => {
+      if page_id.trim().is_empty() {
+        return Err(DocumentMutationError::InvalidFragment);
+      }
+      let (block, _) = create_yjs_block(blocks, txn, &id, "myoxus:embed-synced-doc");
+      block.insert(txn, "sys:version", 1.0);
+      block.insert(txn, "prop:pageId", page_id.as_str());
+      block.insert(txn, "prop:style", "syncedDoc");
+      if let Some(c) = caption.as_deref() {
+        block.insert(txn, "prop:caption", c);
+      }
+    }
+    DocumentFragmentBlock::TableOfContents { max_depth } => {
+      let max_level = max_depth.unwrap_or(3);
+      if !(1..=6).contains(&max_level) {
+        return Err(DocumentMutationError::InvalidFragment);
+      }
+      let (block, _) = create_yjs_block(blocks, txn, &id, "myoxus:table-of-contents");
+      block.insert(txn, "sys:version", 1.0);
+      block.insert(txn, "prop:title", "");
+      block.insert(txn, "prop:minLevel", 1.0);
+      block.insert(txn, "prop:maxLevel", max_level as f64);
+    }
+    DocumentFragmentBlock::DocumentIndex { folder_id, title } => {
+      let (block, _) = create_yjs_block(blocks, txn, &id, "myoxus:document-index");
+      block.insert(txn, "sys:version", 1.0);
+      block.insert(txn, "prop:title", title.as_deref().unwrap_or(""));
+      block.insert(txn, "prop:view", "list");
+      let display_props = crate::json_to_yjs_any(&serde_json::json!(["system:title"]))
+        .map_err(|_| DocumentMutationError::InvalidFragment)?;
+      block.insert(txn, "prop:displayProperties", display_props);
+      let mut query = serde_json::json!({
+        "subtree": false,
+        "tagIds": [],
+        "matchAllTags": false,
+        "filters": []
+      });
+      if let Some(fid) = folder_id.as_deref() {
+        query["folderId"] = serde_json::Value::String(fid.to_string());
+      }
+      let native_query = crate::json_to_yjs_any(&query).map_err(|_| DocumentMutationError::InvalidFragment)?;
+      block.insert(txn, "prop:query", native_query);
+    }
+    DocumentFragmentBlock::Event { event_id } => {
+      if event_id.trim().is_empty() {
+        return Err(DocumentMutationError::InvalidFragment);
+      }
+      let (block, _) = create_yjs_block(blocks, txn, &id, "myoxus:event");
+      block.insert(txn, "sys:version", 1.0);
+      block.insert(txn, "prop:eventId", event_id.as_str());
     }
   }
   if let Some((_, _, properties)) = fragment_properties(fragment) {
@@ -5524,5 +5970,257 @@ mod tests {
       ),
       Err(DocumentMutationError::InvalidBlockProperties)
     ));
+  }
+
+  #[test]
+  fn rich_blocks_roundtrip_create_and_update_properties_cleanly() {
+    let base = crate::markdown_to_yjs("Rich Blocks", "# Intro\n\nBody").unwrap();
+    let bpmn_xml_v1 = r#"<?xml version="1.0" encoding="UTF-8"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"><bpmn:process id="p1"/></bpmn:definitions>"#;
+    let bpmn_xml_v2 = r#"<?xml version="1.0" encoding="UTF-8"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"><bpmn:process id="p2"/></bpmn:definitions>"#;
+    let event_uuid = Uuid::new_v4().to_string();
+    let event_uuid_v2 = Uuid::new_v4().to_string();
+
+    let appended = apply_document_mutation(
+      &base,
+      &DocumentMutation::AppendBlocks {
+        fragment: DocumentFragment {
+          schema_version: DOCUMENT_FRAGMENT_SCHEMA.to_string(),
+          blocks: vec![
+            DocumentFragmentBlock::Bpmn {
+              xml: bpmn_xml_v1.to_string(),
+              title: Some("Approval Flow".to_string()),
+              caption: Some("Initial workflow".to_string()),
+            },
+            DocumentFragmentBlock::Attachment {
+              source_id: "assets/0123456789abcdef".to_string(),
+              name: "spec.pdf".to_string(),
+              size: Some(2048),
+              mime_type: Some("application/pdf".to_string()),
+              caption: Some("Attached spec".to_string()),
+            },
+            DocumentFragmentBlock::EmbedSyncedDoc {
+              page_id: "doc-target-1".to_string(),
+              caption: Some("Synced excerpt".to_string()),
+            },
+            DocumentFragmentBlock::TableOfContents { max_depth: Some(4) },
+            DocumentFragmentBlock::DocumentIndex {
+              folder_id: Some("folder-1".to_string()),
+              title: Some("Architecture Docs".to_string()),
+            },
+            DocumentFragmentBlock::Event {
+              event_id: event_uuid.clone(),
+            },
+          ],
+        },
+      },
+    )
+    .expect("append all 6 rich block kinds");
+
+    assert_eq!(appended.inserted_block_ids.len(), 6);
+    let [bpmn_id, att_id, embed_id, toc_id, index_id, event_id] = [
+      appended.inserted_block_ids[0].clone(),
+      appended.inserted_block_ids[1].clone(),
+      appended.inserted_block_ids[2].clone(),
+      appended.inserted_block_ids[3].clone(),
+      appended.inserted_block_ids[4].clone(),
+      appended.inserted_block_ids[5].clone(),
+    ];
+
+    // Validate TOC and DocumentIndex canonical snapshot validators accept the created state.
+    crate::table_of_contents::validate_snapshot(&appended.state).expect("valid TOC snapshot");
+    let dirs = crate::document_index::inspect(&appended.state).expect("valid document-index snapshot");
+    assert_eq!(dirs.len(), 1);
+    assert_eq!(dirs[0].title, "Architecture Docs");
+    assert_eq!(dirs[0].query["folderId"], "folder-1");
+
+    // Verify native snapshot export succeeds (guards against JS BigInt issues on prop:size).
+    crate::document_to_snapshot(&appended.state, "doc-rich", "Rich Blocks").expect("native snapshot valid");
+
+    // Update properties on each of the 6 rich block kinds.
+    let s1 = apply_document_mutation(
+      &appended.state,
+      &DocumentMutation::UpdateBlockProperties {
+        block_id: bpmn_id.clone(),
+        properties: DocumentBlockProperties {
+          xml: Some(bpmn_xml_v2.to_string()),
+          title: Some("Approval Flow v2".to_string()),
+          caption: Some(DocumentAttributeChange::Set {
+            value: "Updated workflow".to_string(),
+          }),
+          ..Default::default()
+        },
+      },
+    )
+    .expect("update BPMN properties");
+    let s2 = apply_document_mutation(
+      &s1.state,
+      &DocumentMutation::UpdateBlockProperties {
+        block_id: att_id.clone(),
+        properties: DocumentBlockProperties {
+          name: Some("spec-v2.pdf".to_string()),
+          mime_type: Some("application/pdf".to_string()),
+          caption: Some(DocumentAttributeChange::Remove {}),
+          ..Default::default()
+        },
+      },
+    )
+    .expect("update attachment properties");
+    let s3 = apply_document_mutation(
+      &s2.state,
+      &DocumentMutation::UpdateBlockProperties {
+        block_id: embed_id.clone(),
+        properties: DocumentBlockProperties {
+          page_id: Some("doc-target-2".to_string()),
+          caption: Some(DocumentAttributeChange::Set {
+            value: "Updated embed".to_string(),
+          }),
+          ..Default::default()
+        },
+      },
+    )
+    .expect("update embed-synced-doc properties");
+    let s4 = apply_document_mutation(
+      &s3.state,
+      &DocumentMutation::UpdateBlockProperties {
+        block_id: toc_id.clone(),
+        properties: DocumentBlockProperties {
+          max_depth: Some(2),
+          title: Some("On This Page".to_string()),
+          ..Default::default()
+        },
+      },
+    )
+    .expect("update TOC properties");
+    let s5 = apply_document_mutation(
+      &s4.state,
+      &DocumentMutation::UpdateBlockProperties {
+        block_id: index_id.clone(),
+        properties: DocumentBlockProperties {
+          folder_id: Some(DocumentAttributeChange::Set {
+            value: "folder-2".to_string(),
+          }),
+          title: Some("Engineering Index".to_string()),
+          ..Default::default()
+        },
+      },
+    )
+    .expect("update document-index properties");
+    let s6 = apply_document_mutation(
+      &s5.state,
+      &DocumentMutation::UpdateBlockProperties {
+        block_id: event_id.clone(),
+        properties: DocumentBlockProperties {
+          event_id: Some(event_uuid_v2.clone()),
+          ..Default::default()
+        },
+      },
+    )
+    .expect("update event properties");
+
+    // Verify all updated Yjs properties persisted cleanly.
+    let doc = yrs::Doc::new();
+    doc
+      .transact_mut()
+      .apply_update(Update::decode_v1(&s6.state).unwrap())
+      .unwrap();
+    let blocks = doc.get_or_insert_map("blocks");
+    let txn = doc.transact();
+
+    let yrs::Out::YMap(bpmn) = blocks.get(&txn, &bpmn_id).unwrap() else {
+      panic!("bpmn block");
+    };
+    assert_eq!(block_string(&bpmn, &txn, "title").as_deref(), Some("Approval Flow v2"));
+    assert!(matches!(bpmn.get(&txn, "prop:title"), Some(yrs::Out::YText(_))));
+    assert_eq!(
+      block_string(&bpmn, &txn, "caption").as_deref(),
+      Some("Updated workflow")
+    );
+    let selected_head = block_string(&bpmn, &txn, "selectedHead").unwrap();
+    let yrs::Out::YMap(heads) = bpmn.get(&txn, "prop:sourceHeads").unwrap() else {
+      panic!("sourceHeads map");
+    };
+    assert_eq!(heads.len(&txn), 2, "previous BPMN revision head must be preserved");
+    assert_eq!(
+      heads.get(&txn, &selected_head),
+      Some(yrs::Out::Any(Any::String(bpmn_xml_v2.into())))
+    );
+
+    let yrs::Out::YMap(att) = blocks.get(&txn, &att_id).unwrap() else {
+      panic!("attachment block");
+    };
+    assert_eq!(block_string(&att, &txn, "name").as_deref(), Some("spec-v2.pdf"));
+    assert_eq!(block_string(&att, &txn, "caption"), None);
+
+    let yrs::Out::YMap(embed) = blocks.get(&txn, &embed_id).unwrap() else {
+      panic!("embed block");
+    };
+    assert_eq!(block_string(&embed, &txn, "pageId").as_deref(), Some("doc-target-2"));
+    assert_eq!(block_string(&embed, &txn, "caption").as_deref(), Some("Updated embed"));
+
+    let yrs::Out::YMap(toc) = blocks.get(&txn, &toc_id).unwrap() else {
+      panic!("toc block");
+    };
+    assert_eq!(block_string(&toc, &txn, "title").as_deref(), Some("On This Page"));
+    assert_eq!(toc.get(&txn, "prop:maxLevel"), Some(yrs::Out::Any(Any::from(2.0))));
+
+    let yrs::Out::YMap(ev) = blocks.get(&txn, &event_id).unwrap() else {
+      panic!("event block");
+    };
+    assert_eq!(
+      block_string(&ev, &txn, "eventId").as_deref(),
+      Some(event_uuid_v2.as_str())
+    );
+    drop(txn);
+
+    let updated_dirs = crate::document_index::inspect(&s6.state).expect("updated document-index valid");
+    assert_eq!(updated_dirs[0].title, "Engineering Index");
+    assert_eq!(updated_dirs[0].query["folderId"], "folder-2");
+    crate::table_of_contents::validate_snapshot(&s6.state).expect("updated TOC valid");
+
+    // Cross-flavour property mismatches and bounds must fail closed.
+    assert_eq!(
+      apply_document_mutation(
+        &s6.state,
+        &DocumentMutation::UpdateBlockProperties {
+          block_id: att_id,
+          properties: DocumentBlockProperties {
+            xml: Some(bpmn_xml_v1.to_string()),
+            ..Default::default()
+          },
+        },
+      )
+      .unwrap_err(),
+      DocumentMutationError::InvalidBlockProperties
+    );
+    assert_eq!(
+      apply_document_mutation(
+        &s6.state,
+        &DocumentMutation::AppendBlocks {
+          fragment: DocumentFragment {
+            schema_version: DOCUMENT_FRAGMENT_SCHEMA.to_string(),
+            blocks: vec![DocumentFragmentBlock::TableOfContents { max_depth: Some(7) }],
+          },
+        },
+      )
+      .unwrap_err(),
+      DocumentMutationError::InvalidFragment
+    );
+    assert_eq!(
+      apply_document_mutation(
+        &s6.state,
+        &DocumentMutation::AppendBlocks {
+          fragment: DocumentFragment {
+            schema_version: DOCUMENT_FRAGMENT_SCHEMA.to_string(),
+            blocks: vec![DocumentFragmentBlock::Bpmn {
+              xml: "not xml at all".to_string(),
+              title: None,
+              caption: None,
+            }],
+          },
+        },
+      )
+      .unwrap_err(),
+      DocumentMutationError::InvalidFragment
+    );
   }
 }

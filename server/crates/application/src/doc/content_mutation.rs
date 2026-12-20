@@ -342,6 +342,38 @@ fn fragment_blocks_from_ir(
       title: title.clone(),
       caption: caption.clone(),
     }],
+    Block::Bpmn {
+      xml, title, caption, ..
+    } => vec![DocumentFragmentBlock::Bpmn {
+      xml: xml.clone(),
+      title: (!title.is_empty()).then(|| title.clone()),
+      caption: caption.clone(),
+    }],
+    Block::Attachment {
+      source_id,
+      name,
+      size,
+      mime_type,
+      caption,
+      ..
+    } => vec![DocumentFragmentBlock::Attachment {
+      source_id: source_id.clone(),
+      name: name.clone(),
+      size: *size,
+      mime_type: mime_type.clone(),
+      caption: caption.clone(),
+    }],
+    Block::EmbedSyncedDoc { page_id, caption, .. } => vec![DocumentFragmentBlock::EmbedSyncedDoc {
+      page_id: page_id.clone(),
+      caption: caption.clone(),
+    }],
+    Block::DocumentIndex { folder_id, title, .. } => vec![DocumentFragmentBlock::DocumentIndex {
+      folder_id: folder_id.clone(),
+      title: (!title.is_empty()).then(|| title.clone()),
+    }],
+    Block::Event { event_id, .. } => vec![DocumentFragmentBlock::Event {
+      event_id: event_id.clone(),
+    }],
     Block::Divider { .. } => vec![DocumentFragmentBlock::Divider],
     Block::Image { asset, .. } => vec![DocumentFragmentBlock::Image {
       source: asset.source.clone(),

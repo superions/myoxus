@@ -19459,6 +19459,16 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.okf-bundle.export.action"](): string;
   /** Download current documents, folder overviews, metadata, and referenced assets as a portable OKF v0.3 bundle (.okf.zip). */
   ["com.myoxus.okf-bundle.export.description"](): string;
+  /** Too many OKF bundle exports are currently running. Please try again shortly. */
+  ["com.myoxus.okf-bundle.export.error.busy"](): string;
+  /** You do not have permission to export every document in the selected scope. */
+  ["com.myoxus.okf-bundle.export.error.forbidden"](): string;
+  /** Some documents or assets in the selected scope are missing content and cannot be exported. */
+  ["com.myoxus.okf-bundle.export.error.missing-content"](): string;
+  /** The selected folder or workspace could not be found. */
+  ["com.myoxus.okf-bundle.export.error.not-found"](): string;
+  /** The selected scope exceeds the server's OKF export limit. Try exporting a smaller folder. */
+  ["com.myoxus.okf-bundle.export.error.too-large"](): string;
   /** Estimated uncompressed size: {{size}} */
   ["com.myoxus.okf-bundle.export.estimated-size"](options: { readonly ["size"]: string; }): string;
   /** Include created/updated fallback for unversioned documents */
@@ -19481,12 +19491,20 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.okf-bundle.import.action"](): string;
   /** Importing OKF bundle… */
   ["com.myoxus.okf-bundle.import.applying"](): string;
+  /** Upload a portable OKF v0.3 archive to validate and add its documents, overviews, metadata, and assets into this workspace. */
+  ["com.myoxus.okf-bundle.import.description"](): string;
   /** The target already has an overview document; the bundle root index.md prose will be skipped to preserve it. */
   ["com.myoxus.okf-bundle.import.overview-preserved"](): string;
-  /** Import directly into target (preserve existing overview) */
+  /** Import directly into target */
   ["com.myoxus.okf-bundle.import.placement.direct"](): string;
+  /** Adds contents directly to the target while preserving any existing overview. */
+  ["com.myoxus.okf-bundle.import.placement.direct-description"](): string;
+  /** Placement */
+  ["com.myoxus.okf-bundle.import.placement.label"](): string;
   /** Create a new subfolder */
   ["com.myoxus.okf-bundle.import.placement.new-subfolder"](): string;
+  /** Creates a new subfolder inside the target for the imported bundle. */
+  ["com.myoxus.okf-bundle.import.placement.new-subfolder-description"](): string;
   /** All documents, overviews, metadata, tags, and assets have been added to this workspace. */
   ["com.myoxus.okf-bundle.import.succeeded-description"](): string;
   /** OKF bundle imported */

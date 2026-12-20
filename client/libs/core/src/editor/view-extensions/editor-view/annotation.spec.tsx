@@ -12,7 +12,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeAll, afterAll, expect, test, vi } from "vitest";
 import { AnnotationBlock, AnnotationInline } from "./annotation";
-import { CalloutTitle } from "./callout";
+import { CalloutTitle, PageCallout } from "./callout";
 
 vi.unmock("@myoxus/i18n");
 afterEach(cleanup);
@@ -339,4 +339,39 @@ test("a rejected authoritative write keeps the draft open", () => {
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
   expect(screen.getByRole("textbox")).not.toBeNull();
   expect(apply).toHaveBeenCalledExactlyOnceWith("draft", "original");
+});
+
+test("readonly untitled lightbulb callout uses unified layout without legacy top offset", () => {
+  const model = {
+    id: "callout-bulb",
+    children: [],
+    store: { readonly: true, getModelById: () => null },
+    props: {
+      icon: { type: "emoji", unicode: "💡" },
+      appearance$: { value: "soft" },
+      backgroundColorName$: { value: "grey" },
+    },
+  } as unknown as Parameters<typeof PageCallout>[0]["model"];
+
+  const { container } = render(
+    <I18nextProvider i18n={getOrCreateI18n()}>
+      <MyoxusUIProvider env="test">
+        <PageCallout model={model} readonly>
+          <div className="plain-page-line" data-callout-text="true">
+            Hinweis mit Glühbirne
+          </div>
+        </PageCallout>
+      </MyoxusUIProvider>
+    </I18nextProvider>,
+  );
+
+  const root = container.querySelector<HTMLElement>(
+    '[data-page-callout="callout-bulb"]',
+  )!;
+  const icon = root.querySelector<HTMLElement>("[data-callout-icon]")!;
+  expect(root.getAttribute("data-page-callout-readonly")).toBe("true");
+  expect(root.getAttribute("data-callout-titled")).toBeNull();
+  expect(root.className).toBe("");
+  expect(icon.style.marginTop).toBe("");
+  expect(icon.textContent).toBe("💡");
 });

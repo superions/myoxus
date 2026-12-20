@@ -39,10 +39,15 @@ import {
   IconButton,
   IconButtonGroup,
   MyoxusText,
+  Popover,
+  PopoverContent,
+  PopoverTarget,
 } from "@myoxus/ui-facade";
 import type { DocMode } from "@virgultum/editor/model";
 import {
+  cloneElement,
   type ComponentType,
+  type MouseEvent as ReactMouseEvent,
   type ReactElement,
   useCallback,
   useEffect,
@@ -146,6 +151,8 @@ export interface DocumentHoverPreviewProps {
   position?: HoverCardProps["position"];
   /** Override mode in tests or specialized contexts. */
   modeOverride?: HoverPreviewMode;
+  /** Reading view uses right-click contextmenu popovers instead of hover cards. */
+  trigger?: "hover" | "contextmenu";
   children: ReactElement;
 }
 
@@ -155,10 +162,13 @@ function DocumentHoverPreviewBody({
   title,
   Icon: UserIcon,
   state,
+  onAction,
 }: Pick<
   DocumentHoverPreviewProps,
   "pageId" | "params" | "title" | "Icon" | "state"
->) {
+> & {
+  onAction?: () => void;
+}) {
   const t = useI18n();
   const displayMeta = useServiceOptional(DocDisplayMetaService);
   const docsService = useServiceOptional(DocsService);
@@ -264,6 +274,7 @@ function DocumentHoverPreviewBody({
       event.preventDefault();
       event.stopPropagation();
       if (!peekView) return;
+      onAction?.();
       void peekView
         .open({
           type: "doc",
@@ -276,6 +287,7 @@ function DocumentHoverPreviewBody({
     },
     [
       docRef,
+      onAction,
       parsedParams.blockIds,
       parsedParams.elementIds,
       peekView,
@@ -287,18 +299,20 @@ function DocumentHoverPreviewBody({
     (event: React.MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
+      onAction?.();
       workbench?.openDoc(docRef, { at: "beside" });
     },
-    [docRef, workbench],
+    [docRef, onAction, workbench],
   );
 
   const handleOpenActive = useCallback(
     (event: React.MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
+      onAction?.();
       workbench?.openDoc(docRef);
     },
-    [docRef, workbench],
+    [docRef, onAction, workbench],
   );
 
   const visibleTitle =
@@ -441,6 +455,7 @@ export function DocumentHoverPreview({
   closeDelay = 150,
   position = "top-start",
   modeOverride,
+  trigger = "hover",
   children,
 }: DocumentHoverPreviewProps) {
   const editorSettingService = useServiceOptional(EditorSettingService);
@@ -454,18 +469,81 @@ export function DocumentHoverPreview({
     ),
   );
   const mode = modeOverride ?? configuredMode ?? "always";
-  const modHeld = useModKeyPressed(!disabled && mode === "mod-key");
+  const isContextMenu = trigger === "contextmenu";
+  const modHeld = useModKeyPressed(
+    !isContextMenu && !disabled && mode === "mod-key",
+  );
   const [opened, setOpened] = useState(false);
+
+  useEffect(() => {
+    setOpened(false);
+  }, [trigger, disabled]);
+
+  useEffect(() => {
+    if (!isContextMenu || !opened) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpened(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [isContextMenu, opened]);
 
   const handleOpen = useCallback(() => setOpened(true), []);
   const handleClose = useCallback(() => setOpened(false), []);
 
   const hoverDisabled =
-    disabled || mode === "off" || (mode === "mod-key" && !modHeld);
+    isContextMenu ||
+    disabled ||
+    mode === "off" ||
+    (mode === "mod-key" && !modHeld);
   const hoverEvents = useMemo(
     () => ({ hover: !hoverDisabled, focus: false, touch: false }),
     [hoverDisabled],
   );
+
+  if (isContextMenu) {
+    const childElement = children as ReactElement<{
+      onContextMenu?: (event: ReactMouseEvent<HTMLElement>) => void;
+    }>;
+    const target = cloneElement(childElement, {
+      onContextMenu: (event: ReactMouseEvent<HTMLElement>) => {
+        childElement.props.onContextMenu?.(event);
+        if (event.defaultPrevented || event.shiftKey || disabled) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setOpened(true);
+      },
+    });
+    return (
+      <Popover
+        opened={opened}
+        onChange={setOpened}
+        width="22.5rem"
+        position={position}
+        withArrow
+        withinPortal
+        closeOnEscape
+        closeOnClickOutside
+      >
+        <PopoverTarget>{target}</PopoverTarget>
+        <PopoverContent data-testid="reference-link-hover-card">
+          {opened ? (
+            <DocumentHoverPreviewBody
+              pageId={pageId}
+              params={params}
+              title={title}
+              Icon={Icon}
+              state={state}
+              onAction={handleClose}
+            />
+          ) : null}
+        </PopoverContent>
+      </Popover>
+    );
+  }
 
   return (
     <HoverCard

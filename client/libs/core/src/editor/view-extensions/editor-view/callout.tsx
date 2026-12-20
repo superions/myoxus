@@ -7,6 +7,7 @@ import {
   SettingsIcon,
 } from "@myoxus/icons/react";
 import {
+  Box,
   Group,
   IconEditor,
   IconRenderer,
@@ -29,14 +30,7 @@ import { type CalloutBlockModel } from "@virgultum/core/models";
 import type { IconData } from "@virgultum/core/services";
 import type { ReadonlySignal } from "@preact/signals-core";
 import { useSignalValue } from "../../../modules/doc-info/utils";
-import {
-  calloutHostStyles,
-  calloutBlockContainerStyles,
-  calloutChildrenStyles,
-  calloutEmojiContainerStyles,
-  calloutIconOffset,
-  calloutSurface,
-} from "@virgultum/content/callout-layout";
+import { calloutSurface } from "@virgultum/content/callout-layout";
 import { restorePageRange } from "../../virgultum/doc-editor/plain-page-input";
 
 export function PageCallout({
@@ -76,26 +70,21 @@ export function PageCallout({
   return (
     <div
       ref={el}
-      className={
-        readonly
-          ? calloutHostStyles + " " + calloutBlockContainerStyles
-          : undefined
-      }
       data-page-callout-readonly={readonly || undefined}
       data-page-callout={model.id}
       data-block-id={model.id}
       data-callout-appearance={appearance}
+      data-callout-titled={type ? "true" : undefined}
       style={style}
     >
       <div
         hidden={readonly && !icon}
-        className={readonly ? calloutEmojiContainerStyles : undefined}
-        style={readonly ? { marginTop: calloutIconOffset(model) } : undefined}
+        data-callout-icon=""
         contentEditable={false}
         data-block-id={model.id}
       >
         {readonly ? (
-          <IconRenderer data={icon} />
+          <IconRenderer data={icon} size={20} />
         ) : (
           <IconEditor
             icon={icon}
@@ -112,10 +101,7 @@ export function PageCallout({
           />
         )}
       </div>
-      <div
-        data-callout-content=""
-        className={readonly ? calloutChildrenStyles : undefined}
-      >
+      <div data-callout-content="">
         {type && (
           <div
             contentEditable={false}
@@ -256,107 +242,112 @@ export function CalloutTitle({
       }}
     />
   );
-  if (!foldable && !applySettings) return titleControl;
+  const showSettings = !readonly && Boolean(applySettings);
+  if (!foldable && !showSettings) return titleControl;
   return (
-    <Group wrap="nowrap" align="flex-start">
-      {titleControl}
-      {foldable && (
-        <IconButton
-          aria-label={expanded ? t["Collapse"]() : t["Expand"]()}
-          aria-expanded={expanded}
-          onClick={toggle}
-        >
-          {expanded ? <ChevronUpIcon /> : <ChevronDownIcon />}
-        </IconButton>
-      )}
-      {!readonly && applySettings && (
-        <Popover
-          opened={settingsOpened}
-          onChange={setSettingsOpened}
-          closeOnEscape={false}
-          trapFocus
-          returnFocus
-        >
-          <PopoverTarget>
-            <IconButton
-              aria-label={t["com.myoxus.settingSidebar.title"]()}
-              onClick={() => setSettingsOpened(!settingsOpened)}
-            >
-              <SettingsIcon />
-            </IconButton>
-          </PopoverTarget>
-          <PopoverContent
-            onKeyDown={(event) => {
-              event.stopPropagation();
-              if (event.key === "Escape" && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                // Cancel before Mantine returns focus and blurs the type field.
-                typeCancelled.current = true;
-                setTypeDraft(type);
-                setSettingsOpened(false);
-              }
-            }}
+    <Group wrap="nowrap" align="center" justify="space-between" gap="xs">
+      <Box flex={1} miw={0}>
+        {titleControl}
+      </Box>
+      <Group wrap="nowrap" align="center" gap="2xs">
+        {foldable && (
+          <IconButton
+            aria-label={expanded ? t["Collapse"]() : t["Expand"]()}
+            aria-expanded={expanded}
+            onClick={toggle}
           >
-            <Stack
-              onKeyDown={(event) => {
-                if (event.key !== "Escape" || event.nativeEvent.isComposing)
-                  event.stopPropagation();
-              }}
-              onPaste={(event) => event.stopPropagation()}
-              onInput={(event) => event.stopPropagation()}
-            >
-              <MyoxusTextInput
-                label={t["com.myoxus.editor.callout.type"]()}
-                value={typeDraft}
-                onChange={(value) => {
-                  typeCancelled.current = false;
-                  setTypeDraft(value);
-                }}
-                onFocus={() => {
-                  typeCancelled.current = false;
-                }}
-                error={!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(typeDraft)}
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing) return;
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    event.currentTarget.blur();
-                  }
-                  if (event.key === "Escape") {
-                    typeCancelled.current = true;
-                    setTypeDraft(type);
-                  }
-                }}
-                onBlur={() => {
-                  if (
-                    typeCancelled.current ||
-                    !applySettings({ type: typeDraft, foldable, defaultOpen })
-                  )
-                    setTypeDraft(type);
-                }}
-              />
-              <Switch
-                checked={foldable}
-                onChange={(value) =>
-                  applySettings({ type, foldable: value, defaultOpen })
-                }
+            {expanded ? <ChevronUpIcon /> : <ChevronDownIcon />}
+          </IconButton>
+        )}
+        {showSettings && applySettings && (
+          <Popover
+            opened={settingsOpened}
+            onChange={setSettingsOpened}
+            closeOnEscape={false}
+            trapFocus
+            returnFocus
+          >
+            <PopoverTarget>
+              <IconButton
+                aria-label={t["com.myoxus.settingSidebar.title"]()}
+                onClick={() => setSettingsOpened(!settingsOpened)}
               >
-                {t["com.myoxus.editor.callout.foldable"]()}
-              </Switch>
-              {foldable && (
+                <SettingsIcon />
+              </IconButton>
+            </PopoverTarget>
+            <PopoverContent
+              onKeyDown={(event) => {
+                event.stopPropagation();
+                if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  // Cancel before Mantine returns focus and blurs the type field.
+                  typeCancelled.current = true;
+                  setTypeDraft(type);
+                  setSettingsOpened(false);
+                }
+              }}
+            >
+              <Stack
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || event.nativeEvent.isComposing)
+                    event.stopPropagation();
+                }}
+                onPaste={(event) => event.stopPropagation()}
+                onInput={(event) => event.stopPropagation()}
+              >
+                <MyoxusTextInput
+                  label={t["com.myoxus.editor.callout.type"]()}
+                  value={typeDraft}
+                  onChange={(value) => {
+                    typeCancelled.current = false;
+                    setTypeDraft(value);
+                  }}
+                  onFocus={() => {
+                    typeCancelled.current = false;
+                  }}
+                  error={!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(typeDraft)}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) return;
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      event.currentTarget.blur();
+                    }
+                    if (event.key === "Escape") {
+                      typeCancelled.current = true;
+                      setTypeDraft(type);
+                    }
+                  }}
+                  onBlur={() => {
+                    if (
+                      typeCancelled.current ||
+                      !applySettings({ type: typeDraft, foldable, defaultOpen })
+                    )
+                      setTypeDraft(type);
+                  }}
+                />
                 <Switch
-                  checked={defaultOpen}
+                  checked={foldable}
                   onChange={(value) =>
-                    applySettings({ type, foldable, defaultOpen: value })
+                    applySettings({ type, foldable: value, defaultOpen })
                   }
                 >
-                  {t["com.myoxus.editor.callout.default-open"]()}
+                  {t["com.myoxus.editor.callout.foldable"]()}
                 </Switch>
-              )}
-            </Stack>
-          </PopoverContent>
-        </Popover>
-      )}
+                {foldable && (
+                  <Switch
+                    checked={defaultOpen}
+                    onChange={(value) =>
+                      applySettings({ type, foldable, defaultOpen: value })
+                    }
+                  >
+                    {t["com.myoxus.editor.callout.default-open"]()}
+                  </Switch>
+                )}
+              </Stack>
+            </PopoverContent>
+          </Popover>
+        )}
+      </Group>
     </Group>
   );
 }

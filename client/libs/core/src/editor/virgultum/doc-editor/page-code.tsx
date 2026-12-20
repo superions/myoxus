@@ -275,7 +275,7 @@ export default function PageCode({
             ),
           ]
         : []),
-      ...(enableComment
+      ...(enableComment && !readonly
         ? [
             {
               ...action(
@@ -378,9 +378,10 @@ export default function PageCode({
     <div
       data-page-code={model.id}
       data-block-id={model.id}
+      data-readonly={readonly ? "true" : undefined}
       data-toolbar-active={active ? "true" : undefined}
       contentEditable={false}
-      tabIndex={-1}
+      tabIndex={readonly ? undefined : -1}
     >
       <div data-code-frame="">
         <div data-code-toolbar="">

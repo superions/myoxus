@@ -58,6 +58,7 @@ interface MyoxusPageReferenceProps {
   title?: string; // title alias
   Icon?: ComponentType;
   onClick?: (e: MouseEvent) => void;
+  previewTrigger?: DocumentHoverPreviewProps["trigger"];
 }
 
 type ReferenceState = "checking" | "ready" | "unavailable";
@@ -309,6 +310,7 @@ function LocalPageReference({
   Icon,
   onClick: userOnClick,
   resolutionState,
+  previewTrigger,
 }: MyoxusPageReferenceProps) {
   const { state: guardedState, canNavigate } = useReferenceState(
     pageId,
@@ -416,6 +418,7 @@ function LocalPageReference({
       title={title}
       Icon={Icon}
       state={state}
+      trigger={previewTrigger}
     >
       {referenceLink}
     </DocumentHoverPreview>

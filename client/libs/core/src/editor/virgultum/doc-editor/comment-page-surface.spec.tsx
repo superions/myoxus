@@ -287,6 +287,34 @@ describe("CommentPageSurface", () => {
     expect(body?.getAttribute("contenteditable")).toBeNull();
   });
 
+  test("opens link popover only on right-click in readonly mode and closes on Escape", async () => {
+    const { store, firstParagraphId } = createCommentStore("Docs");
+    const paragraph = store.getModelById(firstParagraphId);
+    paragraph?.text?.format(0, 4, { link: "https://example.org/docs" });
+
+    const { container } = renderSurface(
+      <CommentPageSurface doc={store} readonly />,
+    );
+
+    const anchor =
+      container.querySelector<HTMLAnchorElement>("[data-page-link]")!;
+    expect(anchor.getAttribute("href")).toBe("https://example.org/docs");
+
+    fireEvent.pointerEnter(anchor);
+    fireEvent.focus(anchor);
+    expect(screen.queryByTestId("selection-toolbar")).toBeNull();
+
+    fireEvent.contextMenu(anchor);
+    await waitFor(() => {
+      expect(screen.queryByTestId("selection-toolbar")).not.toBeNull();
+    });
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByTestId("selection-toolbar")).toBeNull();
+    });
+  });
+
   test("findMentions extracts mentions inside list items as well as paragraphs", () => {
     const mentions = findMentions({
       type: "block",

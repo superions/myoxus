@@ -1600,7 +1600,23 @@ fn render_plain_text_blocks(blocks: &[Block], purpose: PlainTextPurpose) -> Stri
           push_line(&mut output, &cells.join("\t"));
         }
       }
-      Block::TablePlaceholder { .. } | Block::OpaqueReference { .. } | Block::UnsupportedBlock { .. } => {
+      Block::Bpmn { title, .. } => {
+        let label = if title.trim().is_empty() {
+          "BPMN Diagram"
+        } else {
+          title.trim()
+        };
+        push_line(&mut output, &format!("BPMN: {label}"));
+      }
+      Block::Attachment { name, source_id, .. } => {
+        push_line(&mut output, if name.trim().is_empty() { source_id } else { name });
+      }
+      Block::EmbedSyncedDoc { .. }
+      | Block::DocumentIndex { .. }
+      | Block::Event { .. }
+      | Block::TablePlaceholder { .. }
+      | Block::OpaqueReference { .. }
+      | Block::UnsupportedBlock { .. } => {
         if matches!(purpose, PlainTextPurpose::Export) {
           push_line(&mut output, "[Unsupported content]");
         }

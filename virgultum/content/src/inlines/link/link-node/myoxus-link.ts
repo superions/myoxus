@@ -74,11 +74,45 @@ export class MyoxusLink extends NativeViewElement {
   };
 
   private hover?: ReturnType<typeof whenHover>;
+  private readonly _onContextMenu = (e: MouseEvent) => {
+    if (!this.std?.store?.readonly || e.shiftKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const message$ = this.std.get(ToolbarRegistryIdentifier).message$;
+    message$.value = {
+      flavour: "myoxus:link",
+      element: this,
+      setFloating: (floating?: Element) => {
+        this.hover?.setFloating(floating);
+      },
+    };
+    const dismiss = (ev: Event) => {
+      if (ev.type === "keydown" && (ev as KeyboardEvent).key !== "Escape")
+        return;
+      if (
+        ev.type === "pointerdown" &&
+        ev.target instanceof Node &&
+        (this.contains(ev.target) ||
+          (ev.target instanceof Element &&
+            ev.target.closest(
+              '[role="toolbar"],[role="menu"],[data-testid="selection-toolbar"]',
+            )))
+      )
+        return;
+      if (message$.peek()?.element === this) message$.value = null;
+      window.removeEventListener("pointerdown", dismiss, true);
+      window.removeEventListener("keydown", dismiss, true);
+    };
+    window.addEventListener("pointerdown", dismiss, true);
+    window.addEventListener("keydown", dismiss, true);
+  };
   connectedCallback() {
     installEditorStyles(this, linkStyles);
     this.updateLink();
+    this.addEventListener("contextmenu", this._onContextMenu);
     const hover = whenHover(
       (hovered) => {
+        if (this.std?.store?.readonly) return;
         const message$ = this.std.get(ToolbarRegistryIdentifier).message$;
 
         if (hovered) {
@@ -102,6 +136,7 @@ export class MyoxusLink extends NativeViewElement {
   }
 
   disconnectedCallback() {
+    this.removeEventListener("contextmenu", this._onContextMenu);
     const message = this.std.get(ToolbarRegistryIdentifier).message$;
     if (message.peek()?.element === this) message.value = null;
     this.hover?.dispose();

@@ -209,6 +209,7 @@ vi.mock("@myoxus/ui-facade", () => {
         {children}
       </div>
     ),
+    MonoText: Box,
     MyoxusText: Box,
     MyoxusTitle: Box,
     Progress: Box,

@@ -87,6 +87,7 @@ export default function PageTable({
   detached = false,
   readCell,
   onOpenLink,
+  onLinkContextMenu,
   onSingleOfficeFile,
 }: {
   model: TableBlockModel;
@@ -97,6 +98,7 @@ export default function PageTable({
     text: Y.Text,
   ) => import("react").ReactNode;
   onOpenLink?: (url: string, button: number) => void;
+  onLinkContextMenu?: (anchor: import("./page-link").LinkAnchor) => void;
   onSingleOfficeFile?: (file: File, anchorModel: TableBlockModel) => boolean;
 }) {
   const t = useI18n(),
@@ -139,7 +141,7 @@ export default function PageTable({
     : `myoxus:page-table-selection:${store.workspace.id}:${store.id}`;
   const [selection, select] = useState<Rectangle | null>(() => {
       try {
-        if (!storageKey) return null;
+        if (!storageKey || readonly) return null;
         const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
         if (
           saved?.id === model.id &&
@@ -183,6 +185,15 @@ export default function PageTable({
     useState<HTMLElement | null>(null);
   const menuOwner = useRef(menu);
   menuOwner.current = menu;
+
+  useEffect(() => {
+    if (readonly) {
+      drag.current = null;
+      select(null);
+      setRichSelection(null);
+      setMenu(null);
+    }
+  }, [readonly]);
 
   const area = (
     s: Rectangle | null = selection,
@@ -1419,14 +1430,19 @@ export default function PageTable({
                       readonly={readonly}
                       textProtection={cell.textProtection}
                       onOpenLink={onOpenLink}
+                      onLinkContextMenu={onLinkContextMenu}
                       onSingleOfficeFile={onSingleOfficeFile}
                       onRichSelectionChange={setRichSelection}
-                      onFocusCell={(rId, cId) => {
-                        select({
-                          first: { row: rId, column: cId },
-                          last: { row: rId, column: cId },
-                        });
-                      }}
+                      onFocusCell={
+                        readonly
+                          ? undefined
+                          : (rId, cId) => {
+                              select({
+                                first: { row: rId, column: cId },
+                                last: { row: rId, column: cId },
+                              });
+                            }
+                      }
                     />
                   ))}
                 {!readonly && !r && span.colspan === 1 && control("column")}
@@ -1533,9 +1549,11 @@ export default function PageTable({
       ref={parent}
       data-page-table={model.id}
       data-block-id={model.id}
+      data-readonly={readonly ? "true" : undefined}
       contentEditable={false}
-      tabIndex={-1}
+      tabIndex={readonly ? undefined : -1}
       onPointerDown={(e) => {
+        if (readonly) return;
         const td = (e.target as Element).closest<HTMLElement>(
           "[data-table-cell]",
         );
@@ -1562,7 +1580,7 @@ export default function PageTable({
         }
       }}
       onPointerMove={(e) => {
-        if (!drag.current || e.buttons !== 1) return;
+        if (readonly || !drag.current || e.buttons !== 1) return;
         const td = document
           .elementFromPoint(e.clientX, e.clientY)
           ?.closest<HTMLElement>("[data-table-cell]");

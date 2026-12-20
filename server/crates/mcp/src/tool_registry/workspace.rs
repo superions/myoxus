@@ -191,7 +191,7 @@ pub(super) fn raw_tool_definitions() -> Value {
       },
       {
         "name": "calendar_event_create",
-        "description": "Creates a workspace-native calendar event through NativeEventService. Timestamps must be RFC 3339 values with an explicit offset.",
+        "description": "Creates a workspace-native calendar event (single or recurring) through NativeEventService. Timestamps must be RFC 3339 values with an explicit offset.",
         "inputSchema": {
           "type": "object", "required": ["workspace_id", "starts_at", "ends_at", "idempotency_key"], "additionalProperties": false,
           "properties": {
@@ -204,6 +204,7 @@ pub(super) fn raw_tool_definitions() -> Value {
             "all_members": { "type": "boolean", "default": false },
             "tag_id": { "type": ["string", "null"], "format": "uuid" },
             "source_external_id": { "type": ["string", "null"] },
+            "recurrence": super::calendar::recurrence_input_schema(),
             "reminders": {
               "type": "array", "maxItems": 20,
               "items": {
@@ -329,16 +330,26 @@ pub(super) fn raw_tool_definitions() -> Value {
       },
       {
         "name": "search_docs",
-        "description": "Full-text search across a workspace's indexed documents, with current available native type, tags and modification facts. Description is separate from query snippets; indexed summaries carry their index timestamp. updated_at is the index timestamp, never verification. total_count counts returned results; follow next_cursor until exhausted.",
+        "description": "Full-text and optional hybrid semantic search across a workspace's indexed documents, with structured query operators (`tag:`, `type:`, `status:`, `doc:`), metadata/format filters, sorting, and current available native type, tags and modification facts. Description is separate from query snippets; indexed summaries carry their index timestamp. updated_at is the index timestamp, never verification. total_count counts returned results; follow next_cursor until exhausted.",
         "inputSchema": {
           "type": "object",
           "required": ["workspace_id", "query"],
           "properties": {
             "workspace_id": { "type": "string", "format": "uuid" },
-            "query":        { "type": "string", "minLength": 1, "maxLength": 500 },
+            "query":        { "type": "string", "maxLength": 500, "description": "Search query (may be empty only when structured filters are supplied). Supports `tag:`, `type:`, `status:`, and `doc:` operators." },
             "limit":        { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
             "language":     { "type": "string", "description": "BCP-47 language tag" },
-            "cursor":       { "type": "string", "description": "Opaque next_cursor from the same query, language, workspace and user." }
+            "cursor":       { "type": "string", "description": "Opaque next_cursor from the same query, language, filters, workspace and user." },
+            "use_semantic_search": { "type": "boolean", "default": false, "description": "Attempt hybrid semantic pgvector ranking when workspace embeddings are available; degrades explicitly to full-text search otherwise." },
+            "tags": { "type": "array", "maxItems": 20, "items": { "type": "string", "minLength": 1 } },
+            "folder_id": { "type": ["string", "null"] },
+            "status_ids": { "type": "array", "maxItems": 20, "items": { "type": "string", "format": "uuid" } },
+            "document_type_ids": { "type": "array", "maxItems": 20, "items": { "type": "string", "format": "uuid" } },
+            "doc_kinds": { "type": "array", "maxItems": 10, "items": { "type": "string", "enum": ["content", "overview", "database_row", "template", "guide"] } },
+            "editor_kind": { "type": ["string", "null"], "enum": ["standard", "workbook", null] },
+            "primary_mode": { "type": ["string", "null"], "enum": ["page", "edgeless", "presentation", null] },
+            "sort_by": { "type": "string", "enum": ["relevance", "updated_at"], "default": "relevance" },
+            "sort_direction": { "type": "string", "enum": ["desc", "asc"], "default": "desc" }
           }
         }
       },
@@ -964,7 +975,7 @@ pub(super) fn raw_tool_definitions() -> Value {
       },
       {
         "name": "document_graph_read",
-        "description": "Reads the ACL-redacted server Document Graph for a workspace or focused document. Requires `read:document_graph` scope.",
+        "description": "Reads the ACL-redacted server Document Graph for a workspace or focused document, with optional traversal depth, orphan inclusion, metadata filters, and graph index readiness status. Requires `read:document_graph` scope.",
         "inputSchema": {
           "type": "object",
           "required": ["workspace_id"],
@@ -973,6 +984,18 @@ pub(super) fn raw_tool_definitions() -> Value {
             "external_id": { "type": "string" },
             "direction": { "type": "string", "enum": ["incoming", "outgoing", "both"], "default": "both" },
             "include_occurrences": { "type": "boolean", "default": false },
+            "depth": { "type": "integer", "minimum": 1, "maximum": 3, "default": 1 },
+            "include_orphans": { "type": "boolean", "default": false },
+            "metadata_filter": {
+              "type": ["object", "null"],
+              "additionalProperties": false,
+              "properties": {
+                "statuses": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1 } },
+                "document_types": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1 } },
+                "classifications": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1 } }
+              }
+            },
+            "include_index_status": { "type": "boolean", "default": false },
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 },
             "offset": { "type": "integer", "minimum": 0, "default": 0 }
           }
@@ -1168,6 +1191,11 @@ pub(super) fn raw_tool_definitions() -> Value {
   tools.extend(pdf_export_tool_definitions());
   tools.extend(super::presentation::tools());
   tools.extend(super::workbook::tools());
+  tools.extend(super::phase4::tools());
+  tools.extend(super::phase5::tools());
+  tools.extend(super::database_phase6::tools());
+  tools.extend(super::calendar::tools());
+  tools.extend(super::phase6_ops::tools());
   let publication_at = tools
     .iter()
     .position(|tool| tool["name"] == "read_doc")

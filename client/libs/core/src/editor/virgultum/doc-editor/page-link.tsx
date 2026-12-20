@@ -23,26 +23,31 @@ import { usePageFloatingAnchor } from "./page-floating-anchor";
 
 export type LinkAnchor = {
   el: HTMLAnchorElement;
-  line: PageLine;
+  line?: PageLine;
   text: string;
   url: string;
-  range: PageBookmark;
+  range?: PageBookmark;
 };
 export default function LinkMenu({
   anchor: a,
   readonly,
+  onOpenLink,
   dismiss,
 }: {
   anchor: LinkAnchor;
   readonly: boolean;
+  onOpenLink?: (url: string, button: number) => boolean;
   dismiss: () => void;
 }) {
   const t = useI18n(),
     [editing, setEditing] = useState(false),
     [position, setPosition] = useState<HTMLElement | null>(null),
     [floating, setFloating] = useState<HTMLElement | null>(null);
-  const store = a.line.model.store;
+  const store = a.line?.model.store;
+  const effectiveReadonly =
+    readonly || !a.line || !a.range || Boolean(store?.readonly);
   const current = () => {
+    if (!store || !a.line || !a.range) return;
     const r = resolveBookmark(store, a.range);
     if (!r || r.anchor.id !== a.line.model.id || r.focus.id !== a.line.model.id)
       return;
@@ -65,8 +70,19 @@ export default function LinkMenu({
     };
   };
   useEffect(() => {
-    if (!a.el.isConnected || !current()) dismiss();
+    if (!a.el.isConnected || (a.range && !current())) dismiss();
   });
+  useEffect(() => {
+    if (editing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        dismiss();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [dismiss, editing]);
   usePageFloatingAnchor({
     active: true,
     reference: a.el,
@@ -80,19 +96,26 @@ export default function LinkMenu({
     label?: string,
   ) => {
     const at = current();
-    if (!at || readonly || store.readonly || store.hasFixedText(a.line.model))
+    if (
+      !at ||
+      !store ||
+      !a.line ||
+      effectiveReadonly ||
+      store.hasFixedText(a.line.model)
+    )
       return;
+    const line = a.line;
     const root = a.el.closest<HTMLElement>("[data-page-renderer]");
     let length = at.end - at.start;
     store.captureSync();
     store.transact(() => {
-      if (op === "unlink") a.line.text.format(at.start, length, { link: null });
+      if (op === "unlink") line.text.format(at.start, length, { link: null });
       else {
-        a.line.text.delete(at.start, length);
+        line.text.delete(at.start, length);
         length = 0;
         if (op === "replace" && value) {
           const text = label || value;
-          a.line.text.insert(at.start, text, { ...at.attributes, link: value });
+          line.text.insert(at.start, text, { ...at.attributes, link: value });
           length = text.length;
         }
       }
@@ -106,8 +129,8 @@ export default function LinkMenu({
             .querySelector<HTMLElement>("[data-page-body]")
             ?.focus({ preventScroll: true });
           restorePageRange(root, {
-            anchor: { id: a.line.model.id, offset: at.start },
-            focus: { id: a.line.model.id, offset: at.start + length },
+            anchor: { id: line.model.id, offset: at.start },
+            focus: { id: line.model.id, offset: at.start + length },
           });
         }
       });
@@ -121,9 +144,11 @@ export default function LinkMenu({
   ): SelectionAction => ({ id, label, icon, run, disabled: false });
   const primary: SelectionAction[] = [
     {
-      ...action("a.preview", url, "LinkIcon", () =>
-        window.open(url, "_blank", "noopener,noreferrer"),
-      ),
+      ...action("a.preview", url, "LinkIcon", () => {
+        if (!onOpenLink?.(url, 0))
+          window.open(url, "_blank", "noopener,noreferrer");
+        dismiss();
+      }),
       showLabel: true,
     },
     action(
@@ -136,7 +161,8 @@ export default function LinkMenu({
       },
     ),
   ];
-  if (!readonly) {
+  if (!effectiveReadonly && store && a.line) {
+    const line = a.line;
     primary.push(
       action(
         "edit",
@@ -145,17 +171,13 @@ export default function LinkMenu({
         () => setEditing(true),
       ),
     );
-    if (
-      !BUILD_CONFIG.isElectron &&
-      /^https?:/.test(url) &&
-      a.line.model.parent
-    ) {
+    if (!BUILD_CONFIG.isElectron && /^https?:/.test(url) && line.model.parent) {
       let allowed = false;
       try {
         const schemas = store.schema.flavourSchemaMap;
         store.schema.validateSchema(
           schemas.get("myoxus:bookmark")!,
-          schemas.get(a.line.model.parent.flavour)!,
+          schemas.get(line.model.parent.flavour)!,
         );
         allowed = true;
       } catch {}
@@ -170,7 +192,7 @@ export default function LinkMenu({
               if (!at) return;
               convertLinkToEmbedCard(
                 store,
-                a.line.model,
+                line.model,
                 at.start,
                 at.end,
                 a.url,
@@ -183,10 +205,10 @@ export default function LinkMenu({
   }
   const state: EditorSelectionState = {
     open: true,
-    key: a.line.model.id,
+    key: a.line?.model.id ?? url,
     placement: "top",
     primary,
-    more: readonly
+    more: effectiveReadonly
       ? []
       : [
           action(

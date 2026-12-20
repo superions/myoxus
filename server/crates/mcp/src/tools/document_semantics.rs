@@ -3,10 +3,14 @@
 //! Native writers and stored historical attributes stay independent of MCP policy.
 
 use super::{
-  McpToolState, assert_doc_permission, assert_workspace_permission, load_blob_metadata, resolve_doc_in_workspace,
-  resolve_external_document_for_mcp,
+  McpToolState, assert_doc_permission, assert_workspace_permission, folder, load_blob_metadata,
+  resolve_doc_in_workspace, resolve_external_document_for_mcp,
 };
 use crate::auth::McpAuthContext;
+use myoxus_application::ports::{
+  blob::{BlobKey, BlobStatus},
+  blob_service::BlobService,
+};
 use myoxus_domain::{
   entities::MembershipStatus,
   permission::{DocAction, WorkspaceAction},
@@ -20,6 +24,10 @@ pub(super) struct ResolvedSpans {
   references: HashMap<String, String>,
   members: HashSet<Uuid>,
   members_authorized: bool,
+  blobs_authorized: bool,
+  verified_blobs: HashMap<String, (u64, String)>,
+  verified_folders: HashMap<String, String>,
+  verified_events: HashSet<Uuid>,
 }
 
 async fn active_member(workspace_id: Uuid, member: Uuid, state: &McpToolState) -> Result<bool, (i32, String)> {
@@ -149,8 +157,244 @@ pub(super) async fn authorize_fragment(
           authorize_spans(cell, workspace_id, auth, state, &mut resolved).await?;
         }
       }
+      B::Bpmn { xml, .. } => {
+        const MAX_BPMN_XML_BYTES: usize = 1_048_576;
+        let trimmed = xml.trim();
+        if trimmed.is_empty() || xml.len() > MAX_BPMN_XML_BYTES || !trimmed.starts_with('<') || !trimmed.ends_with('>')
+        {
+          return Err((
+            -32602,
+            "MIX_MCP_BPMN_XML_INVALID: bpmn.xml must be non-empty well-formed XML within 1 MiB".to_string(),
+          ));
+        }
+      }
+      B::Attachment {
+        source_id,
+        name,
+        size,
+        mime_type,
+        ..
+      } => {
+        let trimmed_source = source_id.trim();
+        if trimmed_source.is_empty() || name.trim().is_empty() {
+          return Err((
+            -32602,
+            "MIX_MCP_ATTACHMENT_INVALID: attachment requires non-empty sourceId and name".to_string(),
+          ));
+        }
+        let parsed_key = BlobKey::parse(trimmed_source).map_err(|_| {
+          (
+            -32602,
+            "MIX_MCP_ATTACHMENT_BLOB_KEY_INVALID: invalid attachment blob key".to_string(),
+          )
+        })?;
+        if BlobService::is_disallowed_attachment_blob_key(&parsed_key) {
+          return Err((
+            -32602,
+            "MIX_MCP_ATTACHMENT_BLOB_KEY_DISALLOWED: reserved blob key cannot be attached".to_string(),
+          ));
+        }
+        if !resolved.blobs_authorized {
+          assert_workspace_permission(state, auth.user_id, workspace_id, WorkspaceAction::BlobsRead).await?;
+          resolved.blobs_authorized = true;
+        }
+        let (blob_size, blob_mime) = if let Some(cached) = resolved.verified_blobs.get(trimmed_source) {
+          cached.clone()
+        } else {
+          let meta = load_blob_metadata(state, workspace_id, trimmed_source).await?;
+          if meta.status != BlobStatus::Completed || meta.deleted_at.is_some() {
+            return Err((
+              -32004,
+              "MIX_MCP_ATTACHMENT_BLOB_UNAVAILABLE: attachment blob is missing or incomplete".to_string(),
+            ));
+          }
+          let entry = (meta.size, meta.mime);
+          resolved
+            .verified_blobs
+            .insert(trimmed_source.to_string(), entry.clone());
+          entry
+        };
+        *source_id = trimmed_source.to_string();
+        if size.is_none() {
+          *size = Some(blob_size);
+        }
+        if mime_type.as_deref().is_none_or(|m| m.trim().is_empty()) {
+          *mime_type = Some(blob_mime);
+        }
+      }
+      B::EmbedSyncedDoc { page_id, .. } => {
+        let key = page_id.trim().to_string();
+        if key.is_empty() {
+          return Err((
+            -32602,
+            "MIX_MCP_EMBED_SYNCED_DOC_INVALID: embed_synced_doc.pageId must not be empty".to_string(),
+          ));
+        }
+        let external = if let Some(external) = resolved.references.get(&key) {
+          external.clone()
+        } else {
+          let target = resolve_external_document_for_mcp(&state.doc_service, workspace_id, &key).await?;
+          resolve_doc_in_workspace(&state.doc_service, workspace_id, target.internal_id).await?;
+          assert_doc_permission(state, auth.user_id, workspace_id, target.internal_id, DocAction::Read).await?;
+          resolved.references.insert(key, target.external_id.clone());
+          target.external_id
+        };
+        *page_id = external;
+      }
+      B::TableOfContents { max_depth } => {
+        if let Some(depth) = *max_depth
+          && !(1..=6).contains(&depth)
+        {
+          return Err((
+            -32602,
+            "MIX_MCP_TOC_DEPTH_INVALID: table_of_contents.maxDepth must be between 1 and 6".to_string(),
+          ));
+        }
+      }
+      B::DocumentIndex { folder_id, .. } => {
+        if let Some(fid) = folder_id.as_mut() {
+          let trimmed = fid.trim().to_string();
+          if trimmed.is_empty() {
+            return Err((
+              -32602,
+              "MIX_MCP_DOCUMENT_INDEX_FOLDER_INVALID: folderId must not be empty when supplied".to_string(),
+            ));
+          }
+          let canonical = if let Some(cached) = resolved.verified_folders.get(&trimmed) {
+            cached.clone()
+          } else {
+            let dest = folder::resolve_existing_destination(state, workspace_id, Some(&trimmed), None).await?;
+            resolved.verified_folders.insert(trimmed, dest.folder_id.clone());
+            dest.folder_id
+          };
+          *fid = canonical;
+        }
+      }
+      B::Event { event_id } => {
+        let event_uuid = Uuid::parse_str(event_id.trim()).map_err(|_| {
+          (
+            -32602,
+            "MIX_MCP_EVENT_ID_INVALID: event.eventId must be a valid UUID".to_string(),
+          )
+        })?;
+        if !resolved.verified_events.contains(&event_uuid) {
+          assert_workspace_permission(state, auth.user_id, workspace_id, WorkspaceAction::Read).await?;
+          let calendar = state.calendar.as_ref().ok_or_else(|| {
+            (
+              -32002,
+              "MIX_MCP_CALENDAR_UNAVAILABLE: calendar service is not enabled on this MCP server".to_string(),
+            )
+          })?;
+          let event = calendar
+            .calendar
+            .get_event(event_uuid)
+            .await
+            .map_err(|_| {
+              (
+                -32002,
+                "MIX_MCP_EVENT_LOOKUP_FAILED: calendar event lookup failed".to_string(),
+              )
+            })?
+            .filter(|ev| ev.workspace_id == Some(workspace_id))
+            .ok_or_else(|| {
+              (
+                -32004,
+                "MIX_MCP_EVENT_NOT_FOUND: calendar event not found in workspace".to_string(),
+              )
+            })?;
+          resolved.verified_events.insert(event.id);
+        }
+        *event_id = event_uuid.to_string();
+      }
       _ => {}
     }
+  }
+  Ok(())
+}
+
+/// Authorize target references inside `doc_patch(operation = "update_block_properties")`
+/// before durable idempotency admission so updating `pageId`, `folderId`, `eventId`, or
+/// `xml` enforces the exact same same-workspace ACL checks as block creation.
+pub(super) async fn authorize_block_properties(
+  properties: &mut yjs::DocumentBlockProperties,
+  workspace_id: Uuid,
+  auth: &McpAuthContext,
+  state: &McpToolState,
+) -> Result<(), (i32, String)> {
+  if let Some(xml) = properties.xml.as_deref() {
+    const MAX_BPMN_XML_BYTES: usize = 1_048_576;
+    let trimmed = xml.trim();
+    if trimmed.is_empty() || xml.len() > MAX_BPMN_XML_BYTES || !trimmed.starts_with('<') || !trimmed.ends_with('>') {
+      return Err((
+        -32602,
+        "MIX_MCP_BPMN_XML_INVALID: properties.xml must be non-empty well-formed XML within 1 MiB".to_string(),
+      ));
+    }
+  }
+  if let Some(max_depth) = properties.max_depth
+    && !(1..=6).contains(&max_depth)
+  {
+    return Err((
+      -32602,
+      "MIX_MCP_TOC_DEPTH_INVALID: properties.maxDepth must be between 1 and 6".to_string(),
+    ));
+  }
+  if let Some(page_id) = properties.page_id.as_mut() {
+    let key = page_id.trim().to_string();
+    if key.is_empty() {
+      return Err((
+        -32602,
+        "MIX_MCP_EMBED_SYNCED_DOC_INVALID: properties.pageId must not be empty".to_string(),
+      ));
+    }
+    let target = resolve_external_document_for_mcp(&state.doc_service, workspace_id, &key).await?;
+    resolve_doc_in_workspace(&state.doc_service, workspace_id, target.internal_id).await?;
+    assert_doc_permission(state, auth.user_id, workspace_id, target.internal_id, DocAction::Read).await?;
+    *page_id = target.external_id;
+  }
+  if let Some(yjs::document_mutation::DocumentAttributeChange::Set { value }) = properties.folder_id.as_mut() {
+    let trimmed = value.trim().to_string();
+    if trimmed.is_empty() {
+      return Err((
+        -32602,
+        "MIX_MCP_DOCUMENT_INDEX_FOLDER_INVALID: properties.folderId must not be empty".to_string(),
+      ));
+    }
+    let dest = folder::resolve_existing_destination(state, workspace_id, Some(&trimmed), None).await?;
+    *value = dest.folder_id;
+  }
+  if let Some(event_id) = properties.event_id.as_mut() {
+    let event_uuid = Uuid::parse_str(event_id.trim()).map_err(|_| {
+      (
+        -32602,
+        "MIX_MCP_EVENT_ID_INVALID: properties.eventId must be a valid UUID".to_string(),
+      )
+    })?;
+    assert_workspace_permission(state, auth.user_id, workspace_id, WorkspaceAction::Read).await?;
+    let calendar = state.calendar.as_ref().ok_or_else(|| {
+      (
+        -32002,
+        "MIX_MCP_CALENDAR_UNAVAILABLE: calendar service is not enabled on this MCP server".to_string(),
+      )
+    })?;
+    let event = calendar
+      .calendar
+      .get_event(event_uuid)
+      .await
+      .map_err(|_| {
+        (
+          -32002,
+          "MIX_MCP_EVENT_LOOKUP_FAILED: calendar event lookup failed".to_string(),
+        )
+      })?
+      .filter(|ev| ev.workspace_id == Some(workspace_id))
+      .ok_or_else(|| {
+        (
+          -32004,
+          "MIX_MCP_EVENT_NOT_FOUND: calendar event not found in workspace".to_string(),
+        )
+      })?;
+    *event_id = event.id.to_string();
   }
   Ok(())
 }

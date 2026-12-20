@@ -3,7 +3,7 @@
 import type { ReadonlySignal } from "@preact/signals-core";
 import { useSignalValue } from "@myoxus/core/modules/doc-info/utils";
 import { useI18n } from "@myoxus/i18n";
-import { Textarea } from "@myoxus/ui-facade";
+import { MyoxusText, Textarea } from "@myoxus/ui-facade";
 import type { EditorBlockCaptionControls } from "@virgultum/editor/shared/services";
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
@@ -16,8 +16,22 @@ export function EditorBlockCaption({
   const value = useSyncExternalStore(controls.subscribe, controls.getSnapshot);
   const input = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
-    if (controls.focusRequest) input.current?.focus();
-  }, [controls.focusRequest]);
+    if (!controls.readonly && controls.focusRequest) input.current?.focus();
+  }, [controls.focusRequest, controls.readonly]);
+  if (controls.readonly) {
+    if (!value.trim()) return null;
+    return (
+      <MyoxusText
+        component="p"
+        data-range-sync-exclude="true"
+        tone="secondary"
+        typographySlot="caption"
+        ta="center"
+      >
+        {value}
+      </MyoxusText>
+    );
+  }
   const label = t["com.myoxus.editor.caption.placeholder"]();
   return (
     <Textarea

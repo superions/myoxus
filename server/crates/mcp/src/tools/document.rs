@@ -1522,16 +1522,20 @@ pub(super) async fn doc_patch(
       block_kind: serde_json::from_value(params.get("block_kind").cloned().unwrap_or(Value::Null))
         .map_err(|_| (-32602, "block_kind is invalid".to_string()))?,
     },
-    "update_block_properties" => DocumentMutation::UpdateBlockProperties {
-      block_id: required_non_empty(params, "block_id")?,
-      properties: serde_json::from_value(
+    "update_block_properties" => {
+      let mut properties: yjs::DocumentBlockProperties = serde_json::from_value(
         params
           .get("properties")
           .cloned()
           .ok_or_else(|| (-32602, "properties is required".to_string()))?,
       )
-      .map_err(|_| (-32602, "properties is invalid".to_string()))?,
-    },
+      .map_err(|_| (-32602, "properties is invalid".to_string()))?;
+      super::document_semantics::authorize_block_properties(&mut properties, workspace_id, auth, state).await?;
+      DocumentMutation::UpdateBlockProperties {
+        block_id: required_non_empty(params, "block_id")?,
+        properties,
+      }
+    }
     "update_citation" => DocumentMutation::UpdateCitation {
       label: required_non_empty(params, "label")?,
       new_label: params.get("new_label").and_then(Value::as_str).map(str::to_string),
@@ -2178,6 +2182,12 @@ fn validate_structured_fragment(value: &Value) -> Result<(), HandlerError> {
       Some("code") => &["kind", "language", "text", "properties"],
       Some("latex") => &["kind", "latex"],
       Some("mermaid") => &["kind", "source", "title", "caption"],
+      Some("bpmn") => &["kind", "xml", "title", "caption"],
+      Some("attachment") => &["kind", "sourceId", "name", "size", "mimeType", "caption"],
+      Some("embed_synced_doc") => &["kind", "pageId", "caption"],
+      Some("table_of_contents") => &["kind", "maxDepth"],
+      Some("document_index") => &["kind", "folderId", "title"],
+      Some("event") => &["kind", "eventId"],
       Some("divider") => &["kind"],
       Some("image") => &["kind", "source", "alt"],
       Some("bookmark") => &["kind", "url", "title"],
@@ -2229,6 +2239,30 @@ fn validate_structured_fragment(value: &Value) -> Result<(), HandlerError> {
       Some("citation_definition") => {
         value["label"].as_str().is_some_and(|label| !label.is_empty()) && value["reference"].is_object()
       }
+      Some("bpmn") => {
+        value["xml"].as_str().is_some_and(|xml| !xml.is_empty())
+          && ["title", "caption"]
+            .iter()
+            .all(|key| value.get(key).is_none_or(Value::is_string))
+      }
+      Some("attachment") => {
+        value["sourceId"].as_str().is_some_and(|id| !id.is_empty())
+          && value["name"].as_str().is_some_and(|name| !name.is_empty())
+          && value.get("size").is_none_or(Value::is_u64)
+          && ["mimeType", "caption"]
+            .iter()
+            .all(|key| value.get(key).is_none_or(Value::is_string))
+      }
+      Some("embed_synced_doc") => {
+        value["pageId"].as_str().is_some_and(|id| !id.is_empty()) && value.get("caption").is_none_or(Value::is_string)
+      }
+      Some("table_of_contents") => value
+        .get("maxDepth")
+        .is_none_or(|d| d.as_u64().is_some_and(|v| (1..=6).contains(&v))),
+      Some("document_index") => ["folderId", "title"]
+        .iter()
+        .all(|key| value.get(key).is_none_or(Value::is_string)),
+      Some("event") => value["eventId"].as_str().is_some_and(|id| !id.is_empty()),
       _ => true,
     };
     value

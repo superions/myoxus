@@ -94,7 +94,10 @@ vi.mock("../import-workspace/workspace-import", async (original) => {
 });
 
 import { WORKSPACE_IMPORT_PART_BYTES } from "../import-workspace/workspace-import";
-import { OkfBundleImportModal } from "./okf-bundle-import-modal";
+import {
+  OkfBundleImportModal,
+  resolveOkfImportStepIndex,
+} from "./okf-bundle-import-modal";
 
 function setupOkfModal() {
   const invalidateIndex = vi.fn();
@@ -351,5 +354,92 @@ describe("OkfBundleImportModal", () => {
     );
     expect(screen.queryByTestId("okf-import-staged-recovery")).toBeNull();
     expect(cancelImport).toHaveBeenCalledWith({ workspaceImportId: "imp-1" });
+  });
+
+  test("maps upload phases and server statuses accurately onto stepper steps", () => {
+    expect(resolveOkfImportStepIndex("idle")).toBe(0);
+    expect(resolveOkfImportStepIndex("preparing")).toBe(0);
+    expect(resolveOkfImportStepIndex("uploading")).toBe(0);
+    expect(resolveOkfImportStepIndex("error")).toBe(0);
+    expect(resolveOkfImportStepIndex("completing")).toBe(1);
+    expect(
+      resolveOkfImportStepIndex("idle", {
+        status: "staged",
+        queuedOperation: null,
+        preview: null,
+      }),
+    ).toBe(1);
+    expect(
+      resolveOkfImportStepIndex("idle", {
+        status: "previewed",
+        queuedOperation: null,
+        preview: null,
+      }),
+    ).toBe(1);
+    expect(
+      resolveOkfImportStepIndex("idle", {
+        status: "queued",
+        queuedOperation: "apply",
+        preview: null,
+      }),
+    ).toBe(2);
+    expect(
+      resolveOkfImportStepIndex("idle", {
+        status: "succeeded",
+        queuedOperation: null,
+        preview: null,
+      }),
+    ).toBe(3);
+  });
+
+  test("shows destination summary in preview and never reports clean validation when errorCount is non-zero", async () => {
+    const { previewImport } = setupOkfModal();
+    previewImport.mockResolvedValueOnce({
+      previewWorkspaceImport: {
+        id: "imp-1",
+        status: "previewed",
+        queuedOperation: null,
+        progressCurrent: 1,
+        progressTotal: 1,
+        preview: {
+          detectedFormat: "okf_bundle",
+          proposedWorkspaceTitle: "Ops Bundle",
+          applyAllowed: false,
+          counts: { documents: 2, assets: 0 },
+          diagnostics: [],
+          targetPlan: {
+            okf: {
+              bundleTitle: "Ops Bundle",
+              conceptCount: 2,
+              overviewCount: 1,
+              skippedLogCount: 0,
+              targetOverviewPreservedExisting: false,
+              validation: {
+                errorCount: 2,
+                warningCount: 0,
+                infoCount: 0,
+                findings: [],
+              },
+            },
+          },
+        },
+      },
+    });
+
+    renderModal();
+    selectBundleFile();
+
+    await waitFor(() =>
+      expect(screen.getByTestId("okf-import-preview").isConnected).toBe(true),
+    );
+    const destination = screen.getByTestId("okf-import-preview-destination");
+    expect(destination.textContent).toContain(
+      "com.myoxus.okf-bundle.import.target-root",
+    );
+    expect(destination.textContent).toContain(
+      "com.myoxus.okf-bundle.import.placement.new-subfolder",
+    );
+    const badge = screen.getByTestId("okf-import-validation-badge");
+    expect(badge.textContent).toBe("com.myoxus.okf-bundle.validation.findings");
   });
 });

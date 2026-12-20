@@ -158,16 +158,19 @@ export default function PageEquation({
     <>
       <div
         ref={block}
-        tabIndex={-1}
+        tabIndex={readonly ? undefined : -1}
         contentEditable={false}
         data-page-equation={model.id}
         data-block-id={model.id}
+        data-readonly={readonly ? "true" : undefined}
         onPointerDown={() => {
+          if (readonly) return;
           wasSelected.current = document.activeElement === block.current;
         }}
         onClick={() => {
+          if (readonly) return;
           restoreFocus();
-          if (!readonly && wasSelected.current) setOpen(true);
+          if (wasSelected.current) setOpen(true);
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !readonly) {

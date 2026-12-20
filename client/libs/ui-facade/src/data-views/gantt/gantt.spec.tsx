@@ -148,6 +148,117 @@ describe("GanttView", () => {
     expect(onCommitMove.mock.calls[0]![0].mode).toBe("resize-end");
   });
 
+  test("dragging from a task or milestone label moves preserving duration while label double-click still renames", () => {
+    const onCommitMove = vi.fn();
+    const onOpenTask = vi.fn();
+    const onRenameTask = vi.fn();
+    const props = baseProps({
+      onCommitMove,
+      onOpenTask,
+      onRenameTask,
+      taskActivation: { enter: "open", doubleClick: "open" },
+      tasks: [
+        ...baseProps().tasks,
+        {
+          connect: { enabled: true },
+          end: START + 2 * DAY,
+          id: "m1",
+          label: "Gate",
+          milestone: true,
+          move: { enabled: true },
+          sectionId: "s1",
+          start: START + 2 * DAY,
+          statuses: [],
+        },
+      ],
+    });
+    renderView(<GanttView {...props} />);
+    const bar = screen.getByTestId("gantt-bar-t1");
+    const label = within(bar).getByText("Design");
+
+    // Clicking and double-clicking the label selects/renames without opening or moving.
+    fireEvent.pointerDown(label, { clientX: 100, clientY: 100, pointerId: 10 });
+    fireEvent.pointerUp(label, { clientX: 100, clientY: 100, pointerId: 10 });
+    fireEvent.doubleClick(label);
+    expect(onRenameTask).toHaveBeenCalledWith("t1");
+    expect(onOpenTask).not.toHaveBeenCalled();
+    expect(onCommitMove).not.toHaveBeenCalled();
+
+    // Double-clicking the bar body outside the label still opens the row.
+    fireEvent.doubleClick(bar);
+    expect(onOpenTask).toHaveBeenCalledWith("t1");
+
+    // Dragging starting on the label moves the whole bar preserving its 3-day duration.
+    fireEvent.pointerDown(label, { clientX: 100, clientY: 100, pointerId: 11 });
+    fireEvent.pointerMove(window, {
+      clientX: 228,
+      clientY: 100,
+      pointerId: 11,
+    });
+    fireEvent.pointerUp(window, { clientX: 228, clientY: 100, pointerId: 11 });
+    expect(onCommitMove).toHaveBeenCalledTimes(1);
+    const move = onCommitMove.mock.calls[0]![0];
+    expect(move).toMatchObject({ mode: "move", taskId: "t1" });
+    expect(move.start).toBe(START + 2 * DAY);
+    expect(move.end).toBe(START + 5 * DAY);
+    expect(move.end - move.start).toBe(3 * DAY);
+
+    // Dragging under a 50% CSS-zoomed axis converts screen pixels 1:1 to timeline span.
+    const body = bar.parentElement!;
+    const rectSpy = vi
+      .spyOn(body, "getBoundingClientRect")
+      .mockReturnValue(
+        DOMRect.fromRect({ x: 0, y: 0, width: 320, height: 200 }),
+      );
+    try {
+      fireEvent.pointerDown(label, {
+        clientX: 40,
+        clientY: 100,
+        pointerId: 12,
+      });
+      fireEvent.pointerMove(window, {
+        clientX: 200,
+        clientY: 100,
+        pointerId: 12,
+      });
+      fireEvent.pointerUp(window, {
+        clientX: 200,
+        clientY: 100,
+        pointerId: 12,
+      });
+    } finally {
+      rectSpy.mockRestore();
+    }
+    expect(onCommitMove).toHaveBeenCalledTimes(2);
+    const zoomed = onCommitMove.mock.calls[1]![0];
+    expect(zoomed.start).toBe(START + 5 * DAY);
+    expect(zoomed.end).toBe(START + 8 * DAY);
+
+    // Dragging a milestone from its label moves it, while double-click renames it.
+    const milestone = screen.getByTestId("gantt-bar-m1");
+    const milestoneLabel = within(milestone).getByText("Gate");
+    fireEvent.doubleClick(milestoneLabel);
+    expect(onRenameTask).toHaveBeenLastCalledWith("m1");
+    fireEvent.pointerDown(milestoneLabel, {
+      clientX: 120,
+      clientY: 100,
+      pointerId: 13,
+    });
+    fireEvent.pointerMove(window, {
+      clientX: 248,
+      clientY: 100,
+      pointerId: 13,
+    });
+    fireEvent.pointerUp(window, { clientX: 248, clientY: 100, pointerId: 13 });
+    expect(onCommitMove).toHaveBeenCalledTimes(3);
+    expect(onCommitMove.mock.calls[2]![0]).toMatchObject({
+      mode: "move",
+      start: START + 4 * DAY,
+      end: START + 4 * DAY,
+      taskId: "m1",
+    });
+  });
+
   test("reordering retains equivalent reprojection and revokes changed content", () => {
     const onReorderTask = vi.fn();
     const view = renderView(<GanttView {...baseProps({ onReorderTask })} />);

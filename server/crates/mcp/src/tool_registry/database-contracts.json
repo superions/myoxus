@@ -3380,6 +3380,9 @@
             }
           ]
         },
+        "owns_content_doc": {
+          "type": "boolean"
+        },
         "row_kind": {
           "$ref": "#/$defs/DatabaseRowKind"
         },

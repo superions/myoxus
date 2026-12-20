@@ -5,17 +5,22 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use myoxus_application::doc::{DocumentCustomProperty, DocumentCustomPropertyValueType};
 use myoxus_application::document_metadata::DocumentMetadataValidationService;
+use myoxus_application::document_metadata::review::{LEAD_DAYS, ReviewPlanningView};
 use myoxus_application::document_metadata_policy::DocumentStatusTransitionRequest;
 use myoxus_application::mcp::McpDocumentOperations;
+use myoxus_application::mcp::phase4::{McpCustomPropertiesUpdateRequest, validate_okf_declarations_patch};
 use myoxus_domain::entities::{DocumentMetadataPatch, DocumentMetadataValidation};
-use myoxus_domain::permission::DocAction;
+use myoxus_domain::permission::{DocAction, WorkspaceAction};
 
 use crate::auth::McpAuthContext;
 
 use super::McpToolState;
+use super::pages::{map_phase4_error, phase4_services};
 use super::shared::{
-  assert_doc_permission, check_workspace_membership, optional_mcp_write, parse_uuid, required_string,
+  assert_doc_permission, assert_workspace_permission, begin_mcp_idempotency_with_payload, check_workspace_membership,
+  finish_or_abort_mcp_write, mcp_json_response, optional_mcp_write, parse_uuid, require_mcp_scope, required_string,
   resolve_doc_in_workspace, resolve_external_document_for_mcp, with_internal_document_identity,
 };
 
@@ -351,4 +356,335 @@ pub(super) fn document_metadata_domain_json(
     object.insert("externalId".to_string(), json!(external_id));
   }
   value
+}
+
+// ─── MCP-FC-15: Taxonomy Catalog, Custom Properties & Review Planning ────────
+
+pub(super) async fn document_metadata_catalog_get(
+  params: &Value,
+  auth: &McpAuthContext,
+  state: &McpToolState,
+) -> Result<Value, (i32, String)> {
+  require_mcp_scope(auth, "read:docs")?;
+  let workspace_id = parse_uuid(params, "workspace_id")?;
+  check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
+  assert_workspace_permission(state, auth.user_id, workspace_id, WorkspaceAction::Read).await?;
+
+  let catalog = phase4_services(state)?
+    .metadata_catalog(auth.user_id, workspace_id)
+    .await
+    .map_err(map_phase4_error)?;
+
+  let payload = serde_json::to_value(&catalog)
+    .map_err(|_| (-32002, "document_metadata_catalog_get serialization failed".to_string()))?;
+  Ok(mcp_json_response(payload))
+}
+
+pub(super) async fn doc_custom_properties_get(
+  params: &Value,
+  auth: &McpAuthContext,
+  state: &McpToolState,
+) -> Result<Value, (i32, String)> {
+  require_mcp_scope(auth, "read:docs")?;
+  let workspace_id = parse_uuid(params, "workspace_id")?;
+  check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
+  let external_id = required_string(params, "external_id")?;
+  let resolved = resolve_external_document_for_mcp(&state.doc_service, workspace_id, &external_id).await?;
+  let doc_id = resolved.internal_id;
+  resolve_doc_in_workspace(&state.doc_service, workspace_id, doc_id).await?;
+  assert_doc_permission(state, auth.user_id, workspace_id, doc_id, DocAction::Read).await?;
+
+  let result = phase4_services(state)?
+    .custom_properties_get(auth.user_id, workspace_id, doc_id)
+    .await
+    .map_err(map_phase4_error)?;
+
+  let payload = serde_json::to_value(&result)
+    .map_err(|_| (-32002, "doc_custom_properties_get serialization failed".to_string()))?;
+  Ok(mcp_json_response(payload))
+}
+
+pub(super) async fn doc_custom_properties_update(
+  params: &Value,
+  auth: &McpAuthContext,
+  state: &McpToolState,
+) -> Result<Value, (i32, String)> {
+  require_mcp_scope(auth, "write:docs")?;
+  let workspace_id = parse_uuid(params, "workspace_id")?;
+  check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
+  let external_id = required_string(params, "external_id")?;
+  let resolved = resolve_external_document_for_mcp(&state.doc_service, workspace_id, &external_id).await?;
+  let doc_id = resolved.internal_id;
+  resolve_doc_in_workspace(&state.doc_service, workspace_id, doc_id).await?;
+  assert_doc_permission(state, auth.user_id, workspace_id, doc_id, DocAction::PropertiesUpdate).await?;
+
+  let aliases = match params.get("aliases") {
+    None => None,
+    Some(Value::Array(items)) => Some(
+      items
+        .iter()
+        .map(|item| {
+          item
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| (-32602, "aliases must contain strings".to_string()))
+        })
+        .collect::<Result<Vec<_>, _>>()?,
+    ),
+    Some(_) => return Err((-32602, "aliases must be an array of strings".to_string())),
+  };
+
+  let properties = match params.get("properties") {
+    None => None,
+    Some(Value::Array(items)) => Some(
+      items
+        .iter()
+        .map(parse_custom_property_input)
+        .collect::<Result<Vec<_>, _>>()?,
+    ),
+    Some(_) => {
+      return Err((
+        -32602,
+        "properties must be an array of custom property objects".to_string(),
+      ));
+    }
+  };
+
+  let okf_declarations = match params.get("okf_declarations") {
+    None => None,
+    Some(Value::Object(map)) => {
+      validate_okf_declarations_patch(map).map_err(map_phase4_error)?;
+      Some(map.clone())
+    }
+    Some(_) => return Err((-32602, "okf_declarations must be an object".to_string())),
+  };
+
+  let replace_okf_declarations = match params.get("replace_okf_declarations") {
+    None | Some(Value::Null) => false,
+    Some(Value::Bool(flag)) => *flag,
+    Some(_) => return Err((-32602, "replace_okf_declarations must be a boolean".to_string())),
+  };
+
+  if aliases.is_none() && properties.is_none() && okf_declarations.is_none() {
+    return Err((
+      -32602,
+      "at least one of aliases, properties, or okf_declarations is required".to_string(),
+    ));
+  }
+
+  let semantic = json!({
+    "workspace_id": workspace_id,
+    "external_id": resolved.external_id,
+    "aliases": aliases,
+    "properties": properties,
+    "okf_declarations": okf_declarations,
+    "replace_okf_declarations": replace_okf_declarations,
+  });
+
+  let guard =
+    match begin_mcp_idempotency_with_payload("doc_custom_properties_update", params, Some(&semantic), auth, state)
+      .await?
+    {
+      Ok(guard) => guard,
+      Err(response) => return Ok(response),
+    };
+
+  let services = phase4_services(state)?;
+  let outcome = async {
+    let updated = services
+      .custom_properties_update(McpCustomPropertiesUpdateRequest {
+        user_id: auth.user_id,
+        workspace_id,
+        doc_id,
+        aliases,
+        properties,
+        okf_declarations,
+        replace_okf_declarations,
+      })
+      .await
+      .map_err(map_phase4_error)?;
+
+    let payload = serde_json::to_value(&updated)
+      .map_err(|_| (-32002, "doc_custom_properties_update serialization failed".to_string()))?;
+    Ok(with_internal_document_identity(mcp_json_response(payload), doc_id))
+  }
+  .await;
+
+  finish_or_abort_mcp_write(guard, state, auth, outcome).await
+}
+
+pub(super) async fn doc_review_planning_get(
+  params: &Value,
+  auth: &McpAuthContext,
+  state: &McpToolState,
+) -> Result<Value, (i32, String)> {
+  require_mcp_scope(auth, "read:docs")?;
+  let workspace_id = parse_uuid(params, "workspace_id")?;
+  check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
+  let external_id = required_string(params, "external_id")?;
+  let resolved = resolve_external_document_for_mcp(&state.doc_service, workspace_id, &external_id).await?;
+  let doc_id = resolved.internal_id;
+  resolve_doc_in_workspace(&state.doc_service, workspace_id, doc_id).await?;
+  assert_doc_permission(state, auth.user_id, workspace_id, doc_id, DocAction::Read).await?;
+
+  let view = phase4_services(state)?
+    .review_planning_get(auth.user_id, workspace_id, doc_id)
+    .await
+    .map_err(map_phase4_error)?;
+
+  Ok(mcp_json_response(review_planning_json(&resolved.external_id, view)))
+}
+
+pub(super) async fn doc_review_planning_configure(
+  params: &Value,
+  auth: &McpAuthContext,
+  state: &McpToolState,
+) -> Result<Value, (i32, String)> {
+  require_mcp_scope(auth, "write:docs")?;
+  let workspace_id = parse_uuid(params, "workspace_id")?;
+  check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
+  let external_id = required_string(params, "external_id")?;
+  let resolved = resolve_external_document_for_mcp(&state.doc_service, workspace_id, &external_id).await?;
+  let doc_id = resolved.internal_id;
+  resolve_doc_in_workspace(&state.doc_service, workspace_id, doc_id).await?;
+  assert_doc_permission(state, auth.user_id, workspace_id, doc_id, DocAction::PropertiesUpdate).await?;
+
+  let enabled = params
+    .get("enabled")
+    .and_then(Value::as_bool)
+    .ok_or_else(|| (-32602, "Missing required boolean parameter: enabled".to_string()))?;
+  let expected_metadata_revision = params
+    .get("expected_metadata_revision")
+    .and_then(Value::as_i64)
+    .filter(|rev| *rev >= 0)
+    .ok_or_else(|| {
+      (
+        -32602,
+        "Missing or invalid required parameter: expected_metadata_revision (must be integer >= 0)".to_string(),
+      )
+    })?;
+
+  let semantic = json!({
+    "workspace_id": workspace_id,
+    "external_id": resolved.external_id,
+    "enabled": enabled,
+    "expected_metadata_revision": expected_metadata_revision,
+  });
+
+  let guard =
+    match begin_mcp_idempotency_with_payload("doc_review_planning_configure", params, Some(&semantic), auth, state)
+      .await?
+    {
+      Ok(guard) => guard,
+      Err(response) => return Ok(response),
+    };
+
+  let services = phase4_services(state)?;
+  let outcome = async {
+    let view = services
+      .review_planning_configure(auth.user_id, workspace_id, doc_id, enabled, expected_metadata_revision)
+      .await
+      .map_err(map_phase4_error)?;
+    Ok(with_internal_document_identity(
+      mcp_json_response(review_planning_json(&resolved.external_id, view)),
+      doc_id,
+    ))
+  }
+  .await;
+
+  finish_or_abort_mcp_write(guard, state, auth, outcome).await
+}
+
+fn parse_custom_property_input(value: &Value) -> Result<DocumentCustomProperty, (i32, String)> {
+  let obj = value
+    .as_object()
+    .ok_or_else(|| (-32602, "each custom property must be an object".to_string()))?;
+  for field in obj.keys() {
+    if !matches!(
+      field.as_str(),
+      "key" | "valueType" | "textValue" | "numberValue" | "boolValue" | "dateValue" | "listValues"
+    ) {
+      return Err((-32602, format!("unknown custom property field: {field}")));
+    }
+  }
+  let key = obj
+    .get("key")
+    .and_then(Value::as_str)
+    .ok_or_else(|| (-32602, "custom property requires string 'key'".to_string()))?
+    .to_string();
+  let value_type = match obj.get("valueType").and_then(Value::as_str) {
+    Some("text") => DocumentCustomPropertyValueType::Text,
+    Some("number") => DocumentCustomPropertyValueType::Number,
+    Some("checkbox") => DocumentCustomPropertyValueType::Checkbox,
+    Some("date") => DocumentCustomPropertyValueType::Date,
+    Some("list") => DocumentCustomPropertyValueType::List,
+    _ => {
+      return Err((
+        -32602,
+        "custom property 'valueType' must be one of: text, number, checkbox, date, list".to_string(),
+      ));
+    }
+  };
+  let text_value = match obj.get("textValue") {
+    None | Some(Value::Null) => None,
+    Some(Value::String(s)) => Some(s.clone()),
+    Some(_) => return Err((-32602, "textValue must be a string or null".to_string())),
+  };
+  let number_value = match obj.get("numberValue") {
+    None | Some(Value::Null) => None,
+    Some(v) => Some(
+      v.as_f64()
+        .filter(|n| n.is_finite())
+        .ok_or_else(|| (-32602, "numberValue must be a finite number or null".to_string()))?,
+    ),
+  };
+  let bool_value = match obj.get("boolValue") {
+    None | Some(Value::Null) => None,
+    Some(Value::Bool(b)) => Some(*b),
+    Some(_) => return Err((-32602, "boolValue must be a boolean or null".to_string())),
+  };
+  let date_value = match obj.get("dateValue") {
+    None | Some(Value::Null) => None,
+    Some(Value::String(s)) => Some(s.clone()),
+    Some(_) => return Err((-32602, "dateValue must be a YYYY-MM-DD string or null".to_string())),
+  };
+  let list_values = match obj.get("listValues") {
+    None | Some(Value::Null) => Vec::new(),
+    Some(Value::Array(items)) => items
+      .iter()
+      .map(|item| {
+        item
+          .as_str()
+          .map(str::to_owned)
+          .ok_or_else(|| (-32602, "listValues must contain strings".to_string()))
+      })
+      .collect::<Result<Vec<_>, _>>()?,
+    Some(_) => return Err((-32602, "listValues must be an array of strings".to_string())),
+  };
+  Ok(DocumentCustomProperty {
+    key,
+    value_type,
+    text_value,
+    number_value,
+    bool_value,
+    date_value,
+    list_values,
+  })
+}
+
+fn review_planning_json(external_id: &str, view: ReviewPlanningView) -> Value {
+  json!({
+    "externalId": external_id,
+    "enabled": view.enabled,
+    "metadataRevision": view.metadata_revision,
+    "responsibleId": view.responsible_id.map(|id| id.to_string()),
+    "sourceDeadline": view.source_deadline.map(|dt| dt.to_rfc3339()),
+    "nextStart": view.next_start.map(|dt| dt.to_rfc3339()),
+    "processDeadline": view.process_deadline.map(|dt| dt.to_rfc3339()),
+    "zone": view.zone,
+    "leadDays": LEAD_DAYS,
+    "ready": view.ready,
+    "blockedReason": view.blocked_reason,
+    "runId": view.run_id.map(|id| id.to_string()),
+  })
 }

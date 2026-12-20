@@ -560,6 +560,9 @@ export function MermaidGanttRuntime({
     const directTimeEdit =
       (!startBound && !endBound) || (intent.mode === "resize-end" && !endBound);
     if (timeChanged && !directTimeEdit) {
+      const next: GanttSelection = { id: task.recordId, kind: "task" };
+      setSelection(next);
+      props.onSelectionChange(next);
       setPendingMove(intent);
       setPopover("schedule");
       return;
@@ -776,7 +779,6 @@ export function MermaidGanttRuntime({
               props.onSelectionChange({ id: taskId, kind: "task" });
               setPopover("schedule");
             }}
-            onPreviewMove={(intent) => setPendingMove(intent ?? undefined)}
             onSelectMarker={(markerId) => {
               setDependencyId(null);
               const next: GanttSelection = markerId

@@ -110,6 +110,66 @@ pub(super) const WORKBOOKS_BLOB_WRITE: &[ToolService] = &[
   ToolService::Idempotency,
 ];
 
+pub(super) const PHASE4: &[ToolService] = &[ToolService::Phase4];
+
+pub(super) const PHASE4_GRAPH: &[ToolService] = &[ToolService::Phase4, ToolService::DocumentGraph];
+
+pub(super) const PHASE4_WRITE: &[ToolService] = &[ToolService::Phase4, ToolService::Idempotency];
+
+pub(super) const PHASE5: &[ToolService] = &[ToolService::Phase5];
+
+pub(super) const PHASE5_WRITE: &[ToolService] = &[ToolService::Phase5, ToolService::Idempotency];
+
+pub(super) const PHASE5_BLOB: &[ToolService] = &[ToolService::Phase5, ToolService::Blob];
+
+pub(super) const PHASE5_BLOB_WRITE: &[ToolService] =
+  &[ToolService::Phase5, ToolService::Blob, ToolService::Idempotency];
+
+pub(super) const PHASE5_PDF_READ: &[ToolService] = &[ToolService::Phase5, ToolService::PdfExport];
+
+pub(super) const PHASE5_PDF_WRITE: &[ToolService] =
+  &[ToolService::Phase5, ToolService::PdfExport, ToolService::Idempotency];
+
+pub(super) const PHASE6_DATABASE: &[ToolService] = &[ToolService::Database, ToolService::Phase6Database];
+
+pub(super) const PHASE6_DATABASE_WRITE: &[ToolService] = &[
+  ToolService::Database,
+  ToolService::Phase6Database,
+  ToolService::Idempotency,
+];
+
+pub(super) const PHASE6_ASSISTANT_WRITE: &[ToolService] = &[
+  ToolService::Database,
+  ToolService::AssistantPackages,
+  ToolService::Phase6Database,
+  ToolService::Idempotency,
+];
+
+pub(super) const PHASE6_CAL_READ: &[ToolService] = &[ToolService::Calendar, ToolService::Phase6CalAuto];
+
+pub(super) const PHASE6_CAL_WRITE: &[ToolService] = &[
+  ToolService::Calendar,
+  ToolService::Phase6CalAuto,
+  ToolService::Idempotency,
+];
+
+pub(super) const PHASE6_AUTO_READ: &[ToolService] = &[ToolService::WorkspaceAutomation, ToolService::Phase6CalAuto];
+
+pub(super) const PHASE6_AUTO_WRITE: &[ToolService] = &[
+  ToolService::WorkspaceAutomation,
+  ToolService::Phase6CalAuto,
+  ToolService::Idempotency,
+];
+
+pub(super) const PHASE6_OPS: &[ToolService] = &[ToolService::Phase6Ops];
+
+pub(super) const PHASE6_OPS_WRITE: &[ToolService] = &[ToolService::Phase6Ops, ToolService::Idempotency];
+
+pub(super) const TRANSCRIPTION: &[ToolService] = &[ToolService::Transcription];
+
+pub(super) const TRANSCRIPTION_WRITE: &[ToolService] =
+  &[ToolService::Transcription, ToolService::Blob, ToolService::Idempotency];
+
 /// Shipped write tools keep keyless compatibility. Supplying a key activates
 /// durable replay protection without making idempotency-store wiring a tools/list
 /// availability requirement.
@@ -911,6 +971,409 @@ pub(super) fn policy(name: &str) -> Option<ToolPolicy> {
       WORKBOOKS_WRITE,
       "workbook",
       Some("mcp.workbook.calc_table_insert"),
+      false,
+      true,
+    ),
+    // ─── Phase 4: Search, Metadata Taxonomies & OKF v0.3 ─────────────────────
+    "document_metadata_index_query" => read("read:docs", PHASE4, "document_metadata"),
+    "database_search" => read("read:databases", DATABASE, "database"),
+    "rag_context_match" => read("read:docs", PHASE4, "document"),
+    "document_unlinked_mentions" => read("read:docs", PHASE4_GRAPH, "document_graph"),
+    "document_metadata_catalog_get" => read("read:docs", PHASE4, "document_metadata"),
+    "doc_custom_properties_get" => read("read:docs", PHASE4, "document_metadata"),
+    "doc_custom_properties_update" => write(
+      "write:docs",
+      PHASE4_WRITE,
+      "document_metadata",
+      Some("mcp.doc.custom_properties.update"),
+      true,
+      true,
+    ),
+    "doc_review_planning_get" => read("read:docs", PHASE4, "document_metadata"),
+    "doc_review_planning_configure" => write(
+      "write:docs",
+      PHASE4_WRITE,
+      "document_metadata",
+      Some("mcp.doc.review_planning.configure"),
+      true,
+      true,
+    ),
+    "okf_bundle_validate" | "okf_bundle_export" | "okf_log_read" => read("read:docs", PHASE4, "okf"),
+    "okf_bundle_import" => write(
+      "write:docs",
+      PHASE4_WRITE,
+      "workspace",
+      Some("mcp.okf.bundle.import"),
+      true,
+      true,
+    ),
+    "okf_verification_record" => write(
+      "write:docs",
+      PHASE4_WRITE,
+      "document_metadata",
+      Some("mcp.okf.verification.record"),
+      false,
+      true,
+    ),
+    // ─── Phase 5: Document Governance, Diagrams & Office Hub ─────────────────
+    "doc_permissions_get" => read("read:docs", PHASE5, "document"),
+    "doc_access_update" => write(
+      "write:docs",
+      PHASE5_WRITE,
+      "document",
+      Some("mcp.doc.access.update"),
+      true,
+      true,
+    ),
+    "doc_version_diff" => read("read:docs", PHASE5, "document_version"),
+    "doc_version_update" => write(
+      "write:docs",
+      PHASE5_WRITE,
+      "document_version",
+      Some("mcp.doc_version.update"),
+      true,
+      true,
+    ),
+    "doc_version_delete" => write(
+      "write:docs",
+      PHASE5_WRITE,
+      "document_version",
+      Some("mcp.doc_version.delete"),
+      true,
+      true,
+    ),
+    "doc_history_capture" => write(
+      "write:docs",
+      PHASE5_WRITE,
+      "document_version",
+      Some("mcp.doc_history.capture"),
+      false,
+      true,
+    ),
+    "trash_list" => read("read:docs", PHASE5, "document"),
+    "doc_delete_permanently" => write(
+      "write:docs",
+      PHASE5_WRITE,
+      "document",
+      Some("mcp.doc.delete_permanently"),
+      true,
+      true,
+    ),
+    "attachment_page_create" => write(
+      "write:docs",
+      PHASE5_BLOB_WRITE,
+      "document",
+      Some("mcp.doc.attachment_page.create"),
+      false,
+      true,
+    ),
+    "diagram_mermaid_validate" => read("read:docs", PHASE5, "diagram"),
+    "diagram_template_list" | "diagram_template_get" => read("read:workspaces", PHASE5, "diagram_template"),
+    "document_import_office" => write(
+      "write:docs",
+      PHASE5_WRITE,
+      "document",
+      Some("mcp.doc.import_office"),
+      false,
+      true,
+    ),
+    "document_export_office" => read("read:docs", PHASE5, "document"),
+    "blob_extract_text" => read("read:docs", PHASE5_BLOB, "blob"),
+    "pdf_export_history_list" => read("read:docs", PHASE5_PDF_READ, "pdf_export_job"),
+    "pdf_export_cancel" => write(
+      "read:docs",
+      PHASE5_PDF_WRITE,
+      "pdf_export_job",
+      Some("mcp.pdf_export.cancel"),
+      true,
+      true,
+    ),
+    "workspace_export_bundle" => read("read:docs", PHASE5, "workspace"),
+    // ─── Phase 6 (MCP-FC-20): Databases, Tasks, Recurrence, Reminders & 6 Assistants ───
+    "database_row_groups_list"
+    | "database_progress_get"
+    | "database_activity_list"
+    | "database_csv_import_preview"
+    | "workspace_tasks_list" => read("read:databases", DATABASE, "database"),
+    "database_starter_templates_list" => read("read:templates", DATABASE, "database"),
+    "task_recurrence_list" => read("read:databases", PHASE6_DATABASE, "database"),
+    "database_row_reminder_list" => read("read:databases", DATABASE, "database_row"),
+    "database_rows_bulk_update" => write(
+      "write:databases",
+      DATABASE_WRITE,
+      "database",
+      Some("mcp.database.rows.bulk_update"),
+      false,
+      true,
+    ),
+    "database_rows_bulk_delete" => write(
+      "write:databases",
+      DATABASE_WRITE,
+      "database",
+      Some("mcp.database.rows.bulk_delete"),
+      true,
+      true,
+    ),
+    "database_rows_bulk_restore" => write(
+      "write:databases",
+      DATABASE_WRITE,
+      "database",
+      Some("mcp.database.rows.bulk_restore"),
+      false,
+      true,
+    ),
+    "database_row_reorder" => write(
+      "write:databases",
+      DATABASE_WRITE,
+      "database",
+      Some("mcp.database.row.reorder"),
+      false,
+      true,
+    ),
+    "database_row_content_doc_manage" => write(
+      "write:databases",
+      DATABASE_WRITE,
+      "database_row",
+      Some("mcp.database.row.content_doc.manage"),
+      false,
+      true,
+    ),
+    "database_csv_import" => write(
+      "write:databases",
+      DATABASE_WRITE,
+      "database",
+      Some("mcp.database.csv.import"),
+      false,
+      true,
+    ),
+    "database_create_from_template" => write(
+      "write:databases",
+      DATABASE_WRITE,
+      "database",
+      Some("mcp.database.create_from_template"),
+      false,
+      true,
+    ),
+    "database_row_template_create" => write(
+      "write:databases",
+      DATABASE_TEMPLATE_WRITE,
+      "database",
+      Some("mcp.database.row_template.create"),
+      false,
+      true,
+    ),
+    "database_row_template_update" => write(
+      "write:databases",
+      DATABASE_TEMPLATE_WRITE,
+      "database",
+      Some("mcp.database.row_template.update"),
+      false,
+      true,
+    ),
+    "database_row_template_delete" => write(
+      "write:databases",
+      DATABASE_WRITE,
+      "database",
+      Some("mcp.database.row_template.delete"),
+      true,
+      true,
+    ),
+    "workspace_task_create_from_source" => write(
+      "write:databases",
+      DATABASE_WRITE,
+      "database_row",
+      Some("mcp.workspace.task.create_from_source"),
+      false,
+      true,
+    ),
+    "workspace_task_move" => write(
+      "write:databases",
+      DATABASE_WRITE,
+      "database",
+      Some("mcp.workspace.task.move"),
+      false,
+      true,
+    ),
+    "project_create" => write(
+      "write:databases",
+      DATABASE_WRITE,
+      "database",
+      Some("mcp.project.create"),
+      false,
+      true,
+    ),
+    "task_recurrence_configure" => write(
+      "write:databases",
+      PHASE6_DATABASE_WRITE,
+      "database_row",
+      Some("mcp.task.recurrence.configure"),
+      false,
+      true,
+    ),
+    "task_recurrence_control" => write(
+      "write:databases",
+      PHASE6_DATABASE_WRITE,
+      "database",
+      Some("mcp.task.recurrence.control"),
+      false,
+      true,
+    ),
+    "database_row_reminder_set" => write(
+      "write:databases",
+      DATABASE_WRITE,
+      "database_row",
+      Some("mcp.database.row.reminder.set"),
+      false,
+      true,
+    ),
+    "database_row_reminder_delete" => write(
+      "write:databases",
+      DATABASE_WRITE,
+      "database_row",
+      Some("mcp.database.row.reminder.delete"),
+      true,
+      true,
+    ),
+    "database_assistant_execute" => write(
+      "write:databases",
+      PHASE6_ASSISTANT_WRITE,
+      "database",
+      Some("mcp.database.assistant.execute"),
+      false,
+      true,
+    ),
+    // ─── Phase 6 (MCP-FC-21): Calendar & Automations ─────────────────────────
+    "calendar_event_get" | "calendar_free_busy" | "calendar_series_list" => {
+      read("read:calendar", CALENDAR, "calendar_event")
+    }
+    "calendar_event_tags_list" => read("read:calendar", CALENDAR, "calendar_event_tag"),
+    "calendar_ics_export" => read("read:calendar", PHASE6_CAL_READ, "calendar_event"),
+    "calendar_accounts_list" => read("read:calendar", PHASE6_CAL_READ, "calendar_account"),
+    "calendar_event_rsvp_update" => write(
+      "write:calendar",
+      CALENDAR_WRITE,
+      "calendar_event",
+      Some("mcp.calendar_event.rsvp.update"),
+      false,
+      true,
+    ),
+    "calendar_recurrence_control" => write(
+      "write:calendar",
+      CALENDAR_WRITE,
+      "calendar_event",
+      Some("mcp.calendar_event.recurrence.control"),
+      true,
+      true,
+    ),
+    "calendar_event_tag_manage" => write(
+      "write:calendar",
+      CALENDAR_WRITE,
+      "calendar_event_tag",
+      Some("mcp.calendar_event_tag.manage"),
+      true,
+      true,
+    ),
+    "calendar_ics_import" => write(
+      "write:calendar",
+      PHASE6_CAL_WRITE,
+      "calendar_event",
+      Some("mcp.calendar.ics.import"),
+      false,
+      true,
+    ),
+    "automation_get" => read("read:automations", PHASE6_AUTO_READ, "workspace_automation"),
+    "automation_create" => write(
+      "write:automations",
+      AUTOMATION_WRITE,
+      "workspace_automation",
+      Some("mcp.workspace_automation.create"),
+      false,
+      true,
+    ),
+    "automation_disable" => write(
+      "write:automations",
+      PHASE6_AUTO_WRITE,
+      "workspace_automation",
+      Some("mcp.workspace_automation.disable"),
+      true,
+      true,
+    ),
+    // ─── Phase 6 (MCP-FC-22 & MCP-FC-23): XWS, Git Sync, Ops & Transcription ─
+    "workspace_content_op_preflight" | "workspace_content_op_status" => {
+      read("read:docs", PHASE6_OPS, "workspace_content_operation")
+    }
+    "workspace_content_op_execute" => write(
+      "write:docs",
+      PHASE6_OPS_WRITE,
+      "workspace_content_operation",
+      Some("mcp.xws.execute"),
+      true,
+      true,
+    ),
+    "workspace_content_op_undo" => write(
+      "write:docs",
+      PHASE6_OPS_WRITE,
+      "workspace_content_operation",
+      Some("mcp.xws.undo"),
+      true,
+      true,
+    ),
+    "git_sync_status" | "git_sync_runs_list" | "git_sync_bindings_list" | "git_sync_conflicts_list" => {
+      read("read:workspaces", PHASE6_OPS, "git_sync")
+    }
+    "git_sync_trigger" => write(
+      "write:workspaces",
+      PHASE6_OPS_WRITE,
+      "git_sync",
+      Some("mcp.git_sync.trigger"),
+      false,
+      true,
+    ),
+    "notification_list" => read("read:workspaces", PHASE6_OPS, "notification"),
+    "notification_mark_read" => write(
+      "write:workspaces",
+      PHASE6_OPS_WRITE,
+      "notification",
+      Some("mcp.notification.mark_read"),
+      false,
+      true,
+    ),
+    "notification_mark_all_read" => write(
+      "write:workspaces",
+      PHASE6_OPS_WRITE,
+      "notification",
+      Some("mcp.notification.mark_all_read"),
+      false,
+      true,
+    ),
+    "workspace_recent_activity_list" => read("read:docs", PHASE6_OPS, "workspace"),
+    "doc_audit_list" => read("read:docs", PHASE6_OPS, "document_audit"),
+    "user_preferences_get" => read("read:workspaces", PHASE6_OPS, "user_preferences"),
+    "workspace_branding_get" | "workspace_theme_catalog_list" | "document_branding_get" | "pdf_export_settings_get" => {
+      read("read:workspaces", PHASE6_OPS, "workspace")
+    }
+    "document_branding_update" => write(
+      "write:workspaces",
+      PHASE6_OPS_WRITE,
+      "workspace",
+      Some("mcp.document_branding.update"),
+      true,
+      true,
+    ),
+    "pdf_export_settings_update" => write(
+      "write:workspaces",
+      PHASE6_OPS_WRITE,
+      "workspace",
+      Some("mcp.pdf_export_settings.update"),
+      true,
+      true,
+    ),
+    "transcription_status_get" => read("read:docs", TRANSCRIPTION, "transcription"),
+    "transcription_submit" => write(
+      "write:docs",
+      TRANSCRIPTION_WRITE,
+      "transcription",
+      Some("mcp.transcription.submit"),
       false,
       true,
     ),

@@ -14,6 +14,7 @@ import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import * as GQL from "@myoxus/graphql";
 import type { WorkspaceImportProjectionFragment } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
+import { ArchiveIcon, FolderIcon, ImportIcon } from "@myoxus/icons/react";
 import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import * as UI from "@myoxus/ui-facade";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -25,6 +26,11 @@ import {
   OKF_BUNDLE_ROOT_VALUE,
   parseOkfImportTargetPlan,
 } from "./okf-bundle-client";
+import {
+  OkfBundleFindingsAccordion,
+  OkfBundleMetricStrip,
+  OkfBundleValidationBadge,
+} from "./okf-bundle-summary";
 
 const OKF_IMPORT_ACCEPT =
   ".okf.zip,.zip,.tar.gz,.tgz,application/zip,application/gzip,application/x-gzip";
@@ -37,26 +43,50 @@ const EMPTY_FOLDERS: Array<{
 }> = [];
 
 type PlacementChoice = "new-subfolder" | "direct";
-type UploadPhase = "idle" | "preparing" | "uploading" | "completing" | "error";
+export type OkfImportUploadPhase =
+  "idle" | "preparing" | "uploading" | "completing" | "error";
 
-const stepIndex = (
-  phase: UploadPhase,
-  record?: WorkspaceImportProjectionFragment,
-) =>
-  !record
-    ? phase === "idle"
-      ? 0
-      : 1
-    : record.status === "previewed" ||
-        record.status === "staged" ||
-        (record.status === "queued" && record.queuedOperation === "preview")
-      ? 1
-      : 2;
+/**
+ * Maps local upload phase and server `WorkspaceImport` state onto the 3-step
+ * `UI.Stepper` index (`0 = Upload`, `1 = Preview`, `2 = Apply`, `3 = All done`).
+ *
+ * Keeps `preparing`, `uploading`, and pre-completion upload failures on Step 0
+ * so Step 1 is never marked complete before the upload actually finishes, and
+ * advances to `3` on `succeeded` so Mantine marks the Apply step completed.
+ */
+export function resolveOkfImportStepIndex(
+  phase: OkfImportUploadPhase,
+  record?: Pick<
+    WorkspaceImportProjectionFragment,
+    "status" | "queuedOperation" | "preview"
+  >,
+): number {
+  if (!record) {
+    return phase === "completing" ? 1 : 0;
+  }
+  if (record.status === "succeeded") {
+    return 3;
+  }
+  if (
+    record.status === "previewed" ||
+    record.status === "staged" ||
+    (record.status === "queued" && record.queuedOperation === "preview") ||
+    (record.status === "failed" && !record.preview)
+  ) {
+    return 1;
+  }
+  return 2;
+}
 
 /**
  * Lazy-loaded Mode (a) OKF v0.3 bundle import modal targeting the active Cloud
- * workspace or a selected Organizer folder with chunked upload, placement
- * controls, server-side OKF validation preview, and atomic apply progress.
+ * workspace or a selected Organizer folder.
+ *
+ * Composes `UI.Modal`'s native `description` slot, `UI.Stepper`, a searchable
+ * target folder selector, `UI.RadioCardGroup` placement cards, chunked SHA-256
+ * upload through `UI.UploadTarget`, server-side OKF validation preview with
+ * destination confirmation, and atomic apply progress with metadata-cache
+ * invalidation on completion.
  */
 export function OkfBundleImportModal({
   targetFolderId: initialTargetFolderId,
@@ -81,7 +111,7 @@ export function OkfBundleImportModal({
   const [placement, setPlacement] = useState<PlacementChoice>("new-subfolder");
   const [state, setState] = useState({
     importId: null as string | null,
-    phase: "idle" as UploadPhase,
+    phase: "idle" as OkfImportUploadPhase,
     progress: 0,
     hasError: false,
     errorDetail: null as string | null,
@@ -118,6 +148,14 @@ export function OkfBundleImportModal({
     effectiveTargetFolderValue === OKF_BUNDLE_ROOT_VALUE
       ? null
       : effectiveTargetFolderValue;
+  const selectedTargetLabel =
+    folderOptions.find((item) => item.value === effectiveTargetFolderValue)
+      ?.label ??
+    (selectedFolderId || t["com.myoxus.okf-bundle.import.target-root"]());
+  const selectedPlacementLabel =
+    effectivePlacement === "direct"
+      ? t["com.myoxus.okf-bundle.import.placement.direct"]()
+      : t["com.myoxus.okf-bundle.import.placement.new-subfolder"]();
 
   const createUpload = useMutation({
     mutation: GQL.createWorkspaceImportUploadMutation,
@@ -372,6 +410,10 @@ export function OkfBundleImportModal({
   const blocking =
     preview?.diagnostics.filter((diag) => diag.severity === "blocking") ?? [];
   const okfFindings = okfPlan?.validation?.findings ?? [];
+  const percentFormat = useMemo(
+    () => new Intl.NumberFormat(t.language, { style: "percent" }),
+    [t.language],
+  );
 
   const startOverButton = (
     <UI.Button
@@ -384,6 +426,15 @@ export function OkfBundleImportModal({
     </UI.Button>
   );
 
+  const activeProgressValue = localBusy
+    ? state.progress
+    : record
+      ? Imp.workspaceImportProgress(
+          record.progressCurrent,
+          record.progressTotal,
+        )
+      : state.progress;
+
   return (
     <UI.Modal
       open={open}
@@ -393,6 +444,7 @@ export function OkfBundleImportModal({
       withoutCloseButton={localBusy}
       returnFocusRef={returnFocusRef}
       title={t["com.myoxus.okf-bundle.import.title"]()}
+      description={t["com.myoxus.okf-bundle.import.description"]()}
       onOpenChange={(next) => {
         if (!next && !localBusy) setOpen(false);
       }}
@@ -414,7 +466,7 @@ export function OkfBundleImportModal({
     >
       <UI.Stack gap="md">
         <UI.Stepper
-          active={stepIndex(state.phase, record)}
+          active={resolveOkfImportStepIndex(state.phase, record)}
           ariaLabel={t["com.myoxus.okf-bundle.import.title"]()}
         >
           <UI.StepperStep label={t["Upload"]()} />
@@ -424,9 +476,11 @@ export function OkfBundleImportModal({
           <UI.StepperStep label={t["Apply"]()} />
         </UI.Stepper>
 
+        <UI.Divider />
+
         {state.hasError && !query.error ? (
           <UI.SettingsNotice tone="error" data-testid="okf-import-error">
-            <UI.MyoxusText>
+            <UI.MyoxusText typographySlot="body-small">
               {state.errorDetail ||
                 t["com.myoxus.workspace-import.error.generic"]()}
             </UI.MyoxusText>
@@ -434,7 +488,7 @@ export function OkfBundleImportModal({
         ) : null}
 
         {!state.importId && state.phase === "idle" ? (
-          <UI.Stack gap="sm">
+          <UI.Stack gap="md">
             <UI.FormSelect
               data-testid="okf-import-target-folder-select"
               label={t["com.myoxus.okf-bundle.import.target-folder"]()}
@@ -442,29 +496,102 @@ export function OkfBundleImportModal({
               value={effectiveTargetFolderValue}
               disabled={canOrganize === false}
               allowDeselect={false}
+              searchable
               onChange={(next) =>
                 setTargetFolderValue(next || OKF_BUNDLE_ROOT_VALUE)
               }
             />
 
-            <UI.RadioGroup
-              items={[
-                {
-                  value: "new-subfolder",
-                  label:
-                    t["com.myoxus.okf-bundle.import.placement.new-subfolder"](),
-                  testId: "okf-import-placement-new-subfolder",
-                  disabled: canOrganize === false,
-                },
-                {
-                  value: "direct",
-                  label: t["com.myoxus.okf-bundle.import.placement.direct"](),
-                  testId: "okf-import-placement-direct",
-                },
-              ]}
+            <UI.RadioCardGroup
+              label={t["com.myoxus.okf-bundle.import.placement.label"]()}
               value={effectivePlacement}
               onChange={(val) => setPlacement(val as PlacementChoice)}
-            />
+            >
+              <UI.SelectionCardGrid columns={2} mt="xs">
+                <UI.RadioCard
+                  density="compact"
+                  value="new-subfolder"
+                  selected={effectivePlacement === "new-subfolder"}
+                  disabled={canOrganize === false}
+                  data-testid="okf-import-placement-new-subfolder"
+                >
+                  <UI.Group align="flex-start" gap="sm" wrap="nowrap">
+                    <UI.ThemeIcon
+                      aria-hidden="true"
+                      color="myoxus"
+                      radius="md"
+                      size="md"
+                      variant="light"
+                    >
+                      <FolderIcon aria-hidden="true" />
+                    </UI.ThemeIcon>
+                    <UI.Stack flex={1} gap="2xs" miw={0}>
+                      <UI.Group
+                        align="center"
+                        gap="xs"
+                        justify="space-between"
+                        wrap="nowrap"
+                      >
+                        <UI.MyoxusText typographySlot="nav">
+                          {t[
+                            "com.myoxus.okf-bundle.import.placement.new-subfolder"
+                          ]()}
+                        </UI.MyoxusText>
+                        <UI.RadioCardIndicator />
+                      </UI.Group>
+                      <UI.MyoxusText
+                        tone="secondary"
+                        typographySlot="body-small"
+                      >
+                        {t[
+                          "com.myoxus.okf-bundle.import.placement.new-subfolder-description"
+                        ]()}
+                      </UI.MyoxusText>
+                    </UI.Stack>
+                  </UI.Group>
+                </UI.RadioCard>
+
+                <UI.RadioCard
+                  density="compact"
+                  value="direct"
+                  selected={effectivePlacement === "direct"}
+                  data-testid="okf-import-placement-direct"
+                >
+                  <UI.Group align="flex-start" gap="sm" wrap="nowrap">
+                    <UI.ThemeIcon
+                      aria-hidden="true"
+                      color="myoxus"
+                      radius="md"
+                      size="md"
+                      variant="light"
+                    >
+                      <ImportIcon aria-hidden="true" />
+                    </UI.ThemeIcon>
+                    <UI.Stack flex={1} gap="2xs" miw={0}>
+                      <UI.Group
+                        align="center"
+                        gap="xs"
+                        justify="space-between"
+                        wrap="nowrap"
+                      >
+                        <UI.MyoxusText typographySlot="nav">
+                          {t["com.myoxus.okf-bundle.import.placement.direct"]()}
+                        </UI.MyoxusText>
+                        <UI.RadioCardIndicator />
+                      </UI.Group>
+                      <UI.MyoxusText
+                        tone="secondary"
+                        typographySlot="body-small"
+                      >
+                        {t[
+                          "com.myoxus.okf-bundle.import.placement.direct-description"
+                        ]()}
+                      </UI.MyoxusText>
+                    </UI.Stack>
+                  </UI.Group>
+                </UI.RadioCard>
+              </UI.SelectionCardGrid>
+            </UI.RadioCardGroup>
 
             <UI.UploadTarget
               accept={OKF_IMPORT_ACCEPT}
@@ -476,27 +603,53 @@ export function OkfBundleImportModal({
               data-testid="okf-import-upload"
               onFile={(file) => void handleUpload(file)}
             />
+
+            <UI.Divider />
+
+            <UI.DialogFooterActions>
+              <UI.Button variant="secondary" onClick={() => setOpen(false)}>
+                {t["Cancel"]()}
+              </UI.Button>
+            </UI.DialogFooterActions>
           </UI.Stack>
         ) : !state.importId && state.phase === "error" ? (
-          <UI.DialogFooterActions>{startOverButton}</UI.DialogFooterActions>
+          <>
+            <UI.Divider />
+            <UI.DialogFooterActions>{startOverButton}</UI.DialogFooterActions>
+          </>
         ) : localBusy ? (
-          <UI.Stack gap="sm">
-            <UI.MyoxusText>
-              {state.phase === "preparing"
-                ? t["com.myoxus.workspace-import.preparing"]()
-                : t["com.myoxus.workspace-import.uploading"]()}
-            </UI.MyoxusText>
-            <UI.Progress value={state.progress} />
-          </UI.Stack>
+          <UI.Card withBorder padding="md">
+            <UI.Stack gap="sm">
+              <UI.Group
+                align="center"
+                gap="sm"
+                justify="space-between"
+                wrap="nowrap"
+              >
+                <UI.MyoxusText typographySlot="nav">
+                  {state.phase === "preparing"
+                    ? t["com.myoxus.workspace-import.preparing"]()
+                    : t["com.myoxus.workspace-import.uploading"]()}
+                </UI.MyoxusText>
+                <UI.MyoxusText typographySlot="caption" tone="secondary">
+                  {percentFormat.format(
+                    Math.max(0, Math.min(1, activeProgressValue / 100)),
+                  )}
+                </UI.MyoxusText>
+              </UI.Group>
+              <UI.Progress value={activeProgressValue} />
+            </UI.Stack>
+          </UI.Card>
         ) : state.importId && query.error ? (
-          <UI.Stack gap="sm" data-testid="okf-import-query-error">
+          <UI.Stack gap="md" data-testid="okf-import-query-error">
             <UI.SettingsNotice tone="error">
-              <UI.MyoxusText>
+              <UI.MyoxusText typographySlot="body-small">
                 {state.errorDetail ||
                   (query.error instanceof Error ? query.error.message : null) ||
                   t["com.myoxus.workspace-import.error.generic"]()}
               </UI.MyoxusText>
             </UI.SettingsNotice>
+            <UI.Divider />
             <UI.DialogFooterActions>
               {startOverButton}
               <UI.Button
@@ -510,14 +663,15 @@ export function OkfBundleImportModal({
             </UI.DialogFooterActions>
           </UI.Stack>
         ) : record?.status === "staged" ? (
-          <UI.Stack gap="sm" data-testid="okf-import-staged-recovery">
+          <UI.Stack gap="md" data-testid="okf-import-staged-recovery">
             <UI.SettingsNotice
               title={t["com.myoxus.workspace-import.preview-retry-title"]()}
             >
-              <UI.MyoxusText>
+              <UI.MyoxusText typographySlot="body-small">
                 {t["com.myoxus.workspace-import.preview-retry-description"]()}
               </UI.MyoxusText>
             </UI.SettingsNotice>
+            <UI.Divider />
             <UI.DialogFooterActions>
               {startOverButton}
               <UI.Button
@@ -531,24 +685,33 @@ export function OkfBundleImportModal({
             </UI.DialogFooterActions>
           </UI.Stack>
         ) : !record || Imp.isWorkspaceImportPollingStatus(record.status) ? (
-          <UI.Stack gap="sm">
-            <UI.MyoxusText>
-              {record?.queuedOperation === "apply"
-                ? t["com.myoxus.okf-bundle.import.applying"]()
-                : t["com.myoxus.workspace-import.previewing"]()}
-            </UI.MyoxusText>
-            <UI.Progress
-              value={
-                record
-                  ? Imp.workspaceImportProgress(
-                      record.progressCurrent,
-                      record.progressTotal,
-                    )
-                  : state.progress
-              }
-            />
+          <UI.Stack gap="md">
+            <UI.Card withBorder padding="md">
+              <UI.Stack gap="sm">
+                <UI.Group
+                  align="center"
+                  gap="sm"
+                  justify="space-between"
+                  wrap="nowrap"
+                >
+                  <UI.MyoxusText typographySlot="nav">
+                    {record?.queuedOperation === "apply"
+                      ? t["com.myoxus.okf-bundle.import.applying"]()
+                      : t["com.myoxus.workspace-import.previewing"]()}
+                  </UI.MyoxusText>
+                  <UI.MyoxusText typographySlot="caption" tone="secondary">
+                    {percentFormat.format(
+                      Math.max(0, Math.min(1, activeProgressValue / 100)),
+                    )}
+                  </UI.MyoxusText>
+                </UI.Group>
+                <UI.Progress value={activeProgressValue} />
+              </UI.Stack>
+            </UI.Card>
+            <UI.Divider />
             <UI.DialogFooterActions>
               <UI.Button
+                variant="secondary"
                 data-testid="okf-import-cancel"
                 disabled={
                   state.busy ||
@@ -562,145 +725,174 @@ export function OkfBundleImportModal({
             </UI.DialogFooterActions>
           </UI.Stack>
         ) : record.status === "previewed" && preview ? (
-          <UI.Stack gap="sm" data-testid="okf-import-preview">
-            <UI.Group justify="space-between" align="center">
-              <UI.MyoxusTitle order={5}>
-                {okfPlan?.bundleTitle || preview.proposedWorkspaceTitle}
-              </UI.MyoxusTitle>
-              <UI.Badge>
-                {Diag.getWorkspaceImportFormatText(t, preview.detectedFormat)}
-              </UI.Badge>
-            </UI.Group>
-
-            <UI.StatGrid>
-              <UI.SimpleGrid cols={4}>
-                <UI.StatCell
-                  label={t["com.myoxus.okf-bundle.count.concepts"]()}
-                  value={okfPlan?.conceptCount ?? preview.counts.documents}
-                />
-                <UI.StatCell
-                  label={t["com.myoxus.okf-bundle.count.overviews"]()}
-                  value={okfPlan?.overviewCount ?? 0}
-                />
-                <UI.StatCell
-                  label={t["com.myoxus.workspace-import.count.assets"]()}
-                  value={preview.counts.assets}
-                />
-                <UI.StatCell
-                  label={t["com.myoxus.okf-bundle.count.skipped-logs"]()}
-                  value={okfPlan?.skippedLogCount ?? 0}
-                />
-              </UI.SimpleGrid>
-            </UI.StatGrid>
-
-            {okfPlan?.targetOverviewPreservedExisting ? (
-              <UI.SettingsNotice data-testid="okf-import-overview-preserved">
-                <UI.MyoxusText typographySlot="body-small">
-                  {t["com.myoxus.okf-bundle.import.overview-preserved"]()}
-                </UI.MyoxusText>
-              </UI.SettingsNotice>
-            ) : null}
-
-            {blocking.length > 0 ? (
-              <UI.SettingsNotice
-                tone="error"
-                title={t["com.myoxus.workspace-import.preview-blocked"]()}
-              >
-                {blocking.map((diag, idx) => (
-                  <UI.MyoxusText key={`${diag.code}-${idx}`}>
-                    {Diag.getWorkspaceImportDiagnosticText(t, diag.code)}
-                  </UI.MyoxusText>
-                ))}
-              </UI.SettingsNotice>
-            ) : null}
-
-            {okfFindings.length > 0 ? (
-              <UI.Accordion>
-                <UI.AccordionItem value="okf-import-findings">
-                  <UI.AccordionControl>
-                    {t["com.myoxus.okf-bundle.validation.findings"]({
-                      count: new Intl.NumberFormat(t.language).format(
-                        okfFindings.length,
-                      ),
-                    })}
-                  </UI.AccordionControl>
-                  <UI.AccordionPanel>
-                    <UI.Stack gap="xs">
-                      {okfFindings.map((finding, idx) => (
-                        <UI.Group
-                          key={`${finding.code}-${finding.path}-${idx}`}
-                          gap="xs"
-                          align="flex-start"
-                          wrap="nowrap"
+          <UI.Stack gap="md" data-testid="okf-import-preview">
+            <UI.Stack gap="sm">
+              <UI.Card withBorder padding="md">
+                <UI.Stack gap="sm">
+                  <UI.Stack gap="xs" miw={0}>
+                    <UI.Group
+                      align="center"
+                      gap="sm"
+                      justify="space-between"
+                      wrap="wrap"
+                    >
+                      <UI.Group
+                        align="center"
+                        flex={1}
+                        gap="sm"
+                        miw={0}
+                        wrap="nowrap"
+                      >
+                        <UI.ThemeIcon
+                          aria-hidden="true"
+                          color="myoxus"
+                          radius="md"
+                          size="md"
+                          variant="light"
                         >
-                          <UI.Badge
-                            tone={
-                              finding.severity === "error"
-                                ? "error"
-                                : finding.severity === "warning"
-                                  ? "warning"
-                                  : "neutral"
-                            }
-                          >
-                            {finding.code}
-                          </UI.Badge>
-                          <UI.Stack gap="2xs">
-                            <UI.MyoxusText typographySlot="body-small">
-                              {finding.message}
-                            </UI.MyoxusText>
-                            <UI.MyoxusText
-                              typographySlot="caption"
-                              tone="secondary"
-                            >
-                              {finding.path}
-                              {finding.line ? `:${finding.line}` : ""}
-                            </UI.MyoxusText>
-                          </UI.Stack>
-                        </UI.Group>
-                      ))}
-                    </UI.Stack>
-                  </UI.AccordionPanel>
-                </UI.AccordionItem>
-              </UI.Accordion>
-            ) : null}
+                          <ArchiveIcon aria-hidden="true" />
+                        </UI.ThemeIcon>
+                        <UI.MyoxusTitle
+                          lineClamp={1}
+                          order={5}
+                          typographySlot="nav"
+                        >
+                          {okfPlan?.bundleTitle ||
+                            preview.proposedWorkspaceTitle}
+                        </UI.MyoxusTitle>
+                      </UI.Group>
+                      <UI.Group gap="xs" wrap="wrap">
+                        <UI.Badge tone="neutral">
+                          {Diag.getWorkspaceImportFormatText(
+                            t,
+                            preview.detectedFormat,
+                          )}
+                        </UI.Badge>
+                        {okfPlan?.validation ? (
+                          <OkfBundleValidationBadge
+                            errorCount={okfPlan.validation.errorCount ?? 0}
+                            warningCount={okfPlan.validation.warningCount ?? 0}
+                            infoCount={okfPlan.validation.infoCount ?? 0}
+                            findingCount={okfFindings.length}
+                            testId="okf-import-validation-badge"
+                          />
+                        ) : null}
+                      </UI.Group>
+                    </UI.Group>
+                    <UI.MyoxusText
+                      data-testid="okf-import-preview-destination"
+                      tone="secondary"
+                      typographySlot="caption"
+                    >
+                      {`${selectedTargetLabel} · ${selectedPlacementLabel}`}
+                    </UI.MyoxusText>
+                  </UI.Stack>
 
-            {preview.diagnostics.length > 0 ? (
-              <UI.Accordion>
-                <UI.AccordionItem value="import-diagnostics">
-                  <UI.AccordionControl>
-                    {t["com.myoxus.workspace-import.diagnostics.changes"]()}
-                  </UI.AccordionControl>
-                  <UI.AccordionPanel>
-                    <UI.Stack gap="xs">
-                      {preview.diagnostics.map((diag, idx) => {
-                        const detail = Diag.getWorkspaceImportDiagnosticText(
-                          t,
-                          diag.code,
-                        );
-                        const src = Imp.workspaceImportDiagnosticSourcePath(
-                          diag.context,
-                        );
-                        return (
-                          <UI.MyoxusText
-                            key={`${diag.code}-${idx}`}
-                            typographySlot="body-small"
-                          >
-                            {detail}
-                            {src ? ` (${src})` : ""}
-                          </UI.MyoxusText>
-                        );
-                      })}
-                    </UI.Stack>
-                  </UI.AccordionPanel>
-                </UI.AccordionItem>
-              </UI.Accordion>
-            ) : null}
+                  <UI.Divider />
+
+                  <OkfBundleMetricStrip
+                    items={[
+                      {
+                        id: "concepts",
+                        label: t["com.myoxus.okf-bundle.count.concepts"](),
+                        value:
+                          okfPlan?.conceptCount ?? preview.counts.documents,
+                      },
+                      {
+                        id: "overviews",
+                        label: t["com.myoxus.okf-bundle.count.overviews"](),
+                        value: okfPlan?.overviewCount ?? 0,
+                      },
+                      {
+                        id: "assets",
+                        label: t["com.myoxus.workspace-import.count.assets"](),
+                        value: preview.counts.assets,
+                      },
+                      {
+                        id: "skipped-logs",
+                        label: t["com.myoxus.okf-bundle.count.skipped-logs"](),
+                        value: okfPlan?.skippedLogCount ?? 0,
+                      },
+                    ]}
+                  />
+                </UI.Stack>
+              </UI.Card>
+
+              <OkfBundleFindingsAccordion
+                findings={okfFindings}
+                itemValue="okf-import-findings"
+                testId="okf-import-findings-accordion"
+              />
+
+              {okfPlan?.targetOverviewPreservedExisting ? (
+                <UI.SettingsNotice data-testid="okf-import-overview-preserved">
+                  <UI.MyoxusText typographySlot="body-small">
+                    {t["com.myoxus.okf-bundle.import.overview-preserved"]()}
+                  </UI.MyoxusText>
+                </UI.SettingsNotice>
+              ) : null}
+
+              {blocking.length > 0 ? (
+                <UI.SettingsNotice
+                  tone="error"
+                  title={t["com.myoxus.workspace-import.preview-blocked"]()}
+                >
+                  <UI.Stack gap="2xs">
+                    {blocking.map((diag, idx) => (
+                      <UI.MyoxusText
+                        key={`${diag.code}-${idx}`}
+                        typographySlot="body-small"
+                      >
+                        {Diag.getWorkspaceImportDiagnosticText(t, diag.code)}
+                      </UI.MyoxusText>
+                    ))}
+                  </UI.Stack>
+                </UI.SettingsNotice>
+              ) : null}
+
+              {preview.diagnostics.length > 0 ? (
+                <UI.Accordion radius="md" variant="contained">
+                  <UI.AccordionItem value="import-diagnostics">
+                    <UI.AccordionControl>
+                      <UI.MyoxusText typographySlot="body-small">
+                        {t["com.myoxus.workspace-import.diagnostics.changes"]()}
+                      </UI.MyoxusText>
+                    </UI.AccordionControl>
+                    <UI.AccordionPanel>
+                      <UI.Stack gap="xs">
+                        {preview.diagnostics.map((diag, idx) => {
+                          const detail = Diag.getWorkspaceImportDiagnosticText(
+                            t,
+                            diag.code,
+                          );
+                          const src = Imp.workspaceImportDiagnosticSourcePath(
+                            diag.context,
+                          );
+                          return (
+                            <UI.MyoxusText
+                              key={`${diag.code}-${idx}`}
+                              typographySlot="body-small"
+                            >
+                              {detail}
+                              {src ? ` (${src})` : ""}
+                            </UI.MyoxusText>
+                          );
+                        })}
+                      </UI.Stack>
+                    </UI.AccordionPanel>
+                  </UI.AccordionItem>
+                </UI.Accordion>
+              ) : null}
+            </UI.Stack>
+
+            <UI.Divider />
 
             <UI.DialogFooterActions>
               {startOverButton}
               <UI.Button
                 variant="primary"
                 data-testid="okf-import-apply"
+                prefix={<ImportIcon aria-hidden="true" />}
                 loading={state.busy}
                 disabled={state.busy || !preview.applyAllowed}
                 onClick={() => void handleApply()}
@@ -710,15 +902,16 @@ export function OkfBundleImportModal({
             </UI.DialogFooterActions>
           </UI.Stack>
         ) : record.status === "succeeded" ? (
-          <UI.Stack gap="sm" data-testid="okf-import-succeeded">
+          <UI.Stack gap="md" data-testid="okf-import-succeeded">
             <UI.SettingsNotice
               tone="success"
               title={t["com.myoxus.okf-bundle.import.succeeded-title"]()}
             >
-              <UI.MyoxusText>
+              <UI.MyoxusText typographySlot="body-small">
                 {t["com.myoxus.okf-bundle.import.succeeded-description"]()}
               </UI.MyoxusText>
             </UI.SettingsNotice>
+            <UI.Divider />
             <UI.DialogFooterActions>
               <UI.Button
                 variant="primary"
@@ -730,16 +923,17 @@ export function OkfBundleImportModal({
             </UI.DialogFooterActions>
           </UI.Stack>
         ) : (
-          <UI.Stack gap="sm" data-testid="okf-import-failed">
+          <UI.Stack gap="md" data-testid="okf-import-failed">
             <UI.SettingsNotice
               tone="error"
               title={t["com.myoxus.workspace-import.error.generic"]()}
             >
-              <UI.MyoxusText>
+              <UI.MyoxusText typographySlot="body-small">
                 {record.errorMessage ||
                   t["com.myoxus.workspace-import.error.generic"]()}
               </UI.MyoxusText>
             </UI.SettingsNotice>
+            <UI.Divider />
             <UI.DialogFooterActions>{startOverButton}</UI.DialogFooterActions>
           </UI.Stack>
         )}

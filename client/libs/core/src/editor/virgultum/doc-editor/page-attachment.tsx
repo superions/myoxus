@@ -567,13 +567,14 @@ export default function PageAttachment({
       ref={block}
       tabIndex={-1}
       onClick={(e) => {
-        select(true);
+        const isReadonly = readonly || model.store.readonly;
+        if (!isReadonly) select(true);
         if (!(
           e.target instanceof Element &&
           e.target.closest("button,input,select,a,video,audio")
         )) {
           if (e.shiftKey) peek();
-          else focus();
+          else if (!isReadonly) focus();
         }
       }}
       onDoubleClick={(e) => {
@@ -639,7 +640,7 @@ export default function PageAttachment({
         <EditorAttachmentCard
           controls={{
             inSurface: false,
-            selected,
+            selected: !readonly && selected,
             title: name,
             description:
               (state.error && resource.state$.peek().errorMessage) ||

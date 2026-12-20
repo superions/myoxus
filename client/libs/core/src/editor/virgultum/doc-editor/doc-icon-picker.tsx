@@ -27,6 +27,7 @@ export const DocIconPicker = ({
         <IconEditorTriggerFrame
           iconType={icon?.icon?.type}
           variant="document-title"
+          style={{ cursor: "default", pointerEvents: "none" }}
         >
           <IconRenderer data={icon.icon} />
         </IconEditorTriggerFrame>

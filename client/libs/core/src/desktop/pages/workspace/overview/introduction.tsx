@@ -7,7 +7,14 @@ import { type Doc, DocsService } from "@myoxus/core/modules/doc";
 import { type Editor, EditorsService } from "@myoxus/core/modules/editor";
 import { useI18n } from "@myoxus/i18n";
 import { FrameworkScope, useLiveData, useService } from "@myoxus/infra";
-import { Box, Button, Loading, SettingsNotice } from "@myoxus/ui-facade";
+import {
+  Box,
+  Button,
+  Group,
+  Loading,
+  MyoxusText,
+  SettingsNotice,
+} from "@myoxus/ui-facade";
 import { DisposableGroup } from "@virgultum/editor/global/disposable";
 import type { Store } from "@virgultum/editor/store";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -148,8 +155,14 @@ export function WorkspaceIntroduction({
   if (canRead === false || isTrash || current?.failed) {
     return (
       <SettingsNotice>
-        {t["com.myoxus.workspace-overview.introduction.unavailable"]()}
-        <Button onClick={retry}>{t["Retry"]()}</Button>
+        <Group align="center" gap="sm" justify="space-between" wrap="wrap">
+          <MyoxusText typographySlot="body-small">
+            {t["com.myoxus.workspace-overview.introduction.unavailable"]()}
+          </MyoxusText>
+          <Button variant="secondary" onClick={retry}>
+            {t["Retry"]()}
+          </Button>
+        </Group>
       </SettingsNotice>
     );
   }
