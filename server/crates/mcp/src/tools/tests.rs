@@ -45,6 +45,8 @@ fn p10_test_state() -> McpToolState {
     pdf_template_repo: None,
     pdf_assignment_repo: None,
     document_services: Arc::new(UnavailableMcpDocumentOperations),
+    presentation_service: None,
+    workbook_publisher: None,
     idempotency: Arc::new(InMemoryMcpIdempotencyRepository::default()),
     blob_service: None,
     upload_policy: None,

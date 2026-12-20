@@ -283,6 +283,30 @@ fn render_element_markdown(element: &EdgelessSlideElement, out: &mut Vec<String>
         out.push(format!("![{caption}]"));
       }
     }
+    EdgelessSlideElement::Code(code) => {
+      let trimmed = code.code.trim();
+      if !trimmed.is_empty() {
+        let lang = code.language.as_deref().unwrap_or("");
+        out.push(format!("```{lang}\n{trimmed}\n```"));
+      }
+    }
+    EdgelessSlideElement::Latex(latex) => {
+      let trimmed = latex.latex.trim();
+      if !trimmed.is_empty() {
+        out.push(format!("$$\n{trimmed}\n$$"));
+      }
+    }
+    EdgelessSlideElement::Mermaid(mmd) => {
+      let trimmed = mmd.source.trim();
+      if !trimmed.is_empty() {
+        out.push(format!("```mermaid\n{trimmed}\n```"));
+      }
+    }
+    EdgelessSlideElement::Bpmn(bpmn) => {
+      let title = bpmn.title.trim();
+      let label = if title.is_empty() { "BPMN Diagram" } else { title };
+      out.push(format!("> BPMN: {label}"));
+    }
     EdgelessSlideElement::Connector(_) | EdgelessSlideElement::Group(_) => {}
   }
 }
@@ -310,6 +334,34 @@ fn render_element_plain(element: &EdgelessSlideElement, include_notes_blocks: bo
       let caption = image.caption.trim();
       if !caption.is_empty() {
         out.push(caption.to_string());
+      }
+    }
+    EdgelessSlideElement::Code(code) => {
+      let trimmed = code.code.trim();
+      if !trimmed.is_empty() {
+        out.push(trimmed.to_string());
+      }
+    }
+    EdgelessSlideElement::Latex(latex) => {
+      let trimmed = latex.latex.trim();
+      if !trimmed.is_empty() {
+        out.push(trimmed.to_string());
+      }
+    }
+    EdgelessSlideElement::Mermaid(mmd) => {
+      let title = mmd.title.trim();
+      if !title.is_empty() {
+        out.push(title.to_string());
+      }
+      let src = mmd.source.trim();
+      if !src.is_empty() {
+        out.push(src.to_string());
+      }
+    }
+    EdgelessSlideElement::Bpmn(bpmn) => {
+      let title = bpmn.title.trim();
+      if !title.is_empty() {
+        out.push(title.to_string());
       }
     }
     EdgelessSlideElement::Connector(_) | EdgelessSlideElement::Group(_) => {}

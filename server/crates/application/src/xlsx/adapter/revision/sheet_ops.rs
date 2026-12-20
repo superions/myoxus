@@ -6,8 +6,8 @@
 //! equality check (`self.opened.book == saved.opened.book`).
 
 use super::{
-  Block, Candidate, EditError, Evaluation, InvalidOutput, InvalidPackage, LimitExceeded, Revision, archive,
-  calculate_and_save, calculation, cells, delta, detach_string, format, metadata, part,
+  Block, Candidate, EditError, Evaluation, InvalidOutput, InvalidPackage, LimitExceeded, PackageArchive, Revision,
+  archive, calculate_and_save, calculation, cells, delta, detach_string, encode_model_delta, format, metadata, part,
   sheet::{Worksheet, prefix},
   validate_sheets, worksheet, xml_options,
 };
@@ -147,11 +147,31 @@ pub(in crate::xlsx::adapter) fn freeze(
   rows: u32,
   columns: u32,
 ) -> Result<Option<Candidate>> {
+  let mut rev = Revision::open(source)?;
+  let mut zip = archive(source)?;
+  let Some(changes) = freeze_in_place(&mut rev, &mut zip, sheets, sheet_id, rows, columns)? else {
+    return Ok(None);
+  };
+  rev.opened.inspection.chain = None;
+  Ok(Some(Candidate {
+    package: rev.finish(changes)?,
+    results: previous.clone(),
+    warnings: 0,
+  }))
+}
+
+pub(super) fn freeze_in_place(
+  rev: &mut Revision<'_>,
+  zip: &mut PackageArchive<'_>,
+  sheets: &[SheetIdentity],
+  sheet_id: Uuid,
+  rows: u32,
+  columns: u32,
+) -> Result<Option<HashMap<String, Vec<u8>>>> {
   if rows >= CellRange::MAX_ROWS || columns >= CellRange::MAX_COLUMNS {
     return Err(EditError::Invalid);
   }
-  let mut rev = Revision::open(source)?;
-  let index = resolve_visible_sheet(&rev, sheets, sheet_id)?;
+  let index = resolve_visible_sheet(rev, sheets, sheet_id)?;
   let target = (rows > 0 || columns > 0).then_some((rows, columns));
   let sheet = &rev.opened.book.sheets[index];
   if sheet.freeze == target {
@@ -166,9 +186,8 @@ pub(in crate::xlsx::adapter) fn freeze(
     None => CellRef::default(),
   };
 
-  let mut zip = archive(source)?;
   let path = rev.opened.inspection.worksheets[index].clone();
-  let raw = part(&mut zip, &path)?;
+  let raw = part(zip, &path)?;
   let patched = edit_xml_bytes(&raw, |root| {
     let ns = prefix(&root.name).to_owned();
     if root.child(Local("sheetViews")).is_none() {
@@ -225,12 +244,7 @@ pub(in crate::xlsx::adapter) fn freeze(
   let mut changes = HashMap::new();
   changes.insert(path, patched);
   rev.opened.book = model;
-  rev.opened.inspection.chain = None;
-  Ok(Some(Candidate {
-    package: rev.finish(changes)?,
-    results: previous.clone(),
-    warnings: 0,
-  }))
+  Ok(Some(changes))
 }
 
 // ---------------------------------------------------------------------------
@@ -245,9 +259,84 @@ pub(in crate::xlsx::adapter) fn merge(
   mode: MergeMode,
 ) -> Result<Option<Candidate>> {
   let deadline = calculation::deadline();
-  let area = cells::rectangle(target)?;
   let mut rev = Revision::open(source)?;
-  let index = resolve_visible_sheet(&rev, sheets, target.sheet_id)?;
+  let mut zip = archive(source)?;
+  let mut metadata = metadata::Metadata::load(&rev, &mut zip)?;
+  let mut dirty = Vec::new();
+  let mut detached = false;
+  let Some((mut changes, added_styles)) = merge_core(
+    &mut rev,
+    &mut zip,
+    &mut metadata,
+    sheets,
+    target,
+    mode,
+    Some((previous, deadline)),
+    &mut dirty,
+    &mut detached,
+  )?
+  else {
+    return Ok(None);
+  };
+  let (results, warnings) = changes.calc;
+  if detached {
+    let strings = rev.opened.inspection.strings.as_ref().ok_or(InvalidPackage)?;
+    if let Some(sst) = detach_string(part(&mut zip, strings)?)? {
+      changes.parts.insert(strings.clone(), sst);
+    }
+  }
+  if !dirty.is_empty() {
+    if let Some((id, path)) = &rev.opened.inspection.chain {
+      metadata::remove_relationship(&mut zip, &mut changes.parts, id, path)?;
+    }
+  } else {
+    rev.opened.inspection.chain = None;
+  }
+  Ok(Some(Candidate {
+    package: rev.finish_sheet(changes.parts, added_styles, None)?,
+    results,
+    warnings,
+  }))
+}
+
+pub(super) struct MergeOutput {
+  pub parts: HashMap<String, Vec<u8>>,
+  calc: (FormulaResults, usize),
+}
+
+pub(super) fn merge_in_place(
+  rev: &mut Revision<'_>,
+  zip: &mut PackageArchive<'_>,
+  metadata: &mut metadata::Metadata,
+  sheets: &[SheetIdentity],
+  target: CellRange,
+  mode: MergeMode,
+  dirty: &mut Vec<(usize, CellRef)>,
+  detached: &mut bool,
+) -> Result<Option<(HashMap<String, Vec<u8>>, Option<&'static str>)>> {
+  let Some((out, added_styles)) = merge_core(rev, zip, metadata, sheets, target, mode, None, dirty, detached)? else {
+    return Ok(None);
+  };
+  if added_styles.is_some() {
+    rev.opened.inspection.styles = Some("xl/styles.xml".to_owned());
+  }
+  Ok(Some((out.parts, added_styles)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn merge_core(
+  rev: &mut Revision<'_>,
+  zip: &mut PackageArchive<'_>,
+  metadata: &mut metadata::Metadata,
+  sheets: &[SheetIdentity],
+  target: CellRange,
+  mode: MergeMode,
+  calc_now: Option<(&FormulaResults, std::time::Instant)>,
+  dirty_out: &mut Vec<(usize, CellRef)>,
+  detached_out: &mut bool,
+) -> Result<Option<(MergeOutput, Option<&'static str>)>> {
+  let area = cells::rectangle(target)?;
+  let index = resolve_visible_sheet(rev, sheets, target.sheet_id)?;
   let book = &rev.opened.book;
   let sheet = &book.sheets[index];
 
@@ -268,9 +357,7 @@ pub(in crate::xlsx::adapter) fn merge(
     return Ok(None);
   }
 
-  let mut zip = archive(source)?;
-  let mut metadata = metadata::Metadata::load(&rev, &mut zip)?;
-  let xml = worksheet(&mut zip, &rev.opened.inspection, index)?;
+  let xml = worksheet(zip, &rev.opened.inspection, index)?;
 
   // Guard against spills, shared/array formulas, and non-clearable followers.
   if mode != MergeMode::Unmerge {
@@ -357,7 +444,7 @@ pub(in crate::xlsx::adapter) fn merge(
     let source_xf = xml.style_index(area.start, sheet.cell(area.start).is_some())?;
     let styles_path = rev.opened.inspection.styles.as_deref();
     let (added, maybe_xf) = format::center_style(
-      &mut zip,
+      zip,
       styles_path,
       &mut style_changes,
       &mut model,
@@ -369,15 +456,18 @@ pub(in crate::xlsx::adapter) fn merge(
     anchor_xf_override = maybe_xf;
   }
 
-  let (results, warnings) = if !changed.is_empty() {
-    calculation::calculate(&mut model, calculation::Change::Cells(&changed), previous, deadline)?
+  let calc = if let Some((previous, deadline)) = calc_now {
+    if !changed.is_empty() {
+      calculation::calculate(&mut model, calculation::Change::Cells(&changed), previous, deadline)?
+    } else {
+      (previous.clone(), 0)
+    }
   } else {
-    (previous.clone(), 0)
+    (FormulaResults::default(), 0)
   };
   super::super::check_candidate(&model)?;
 
   let mut changes = style_changes;
-  let mut detached = false;
   let mut target_xml_opt = Some(xml);
   for si in 0..model.sheets.len() {
     let mut positions = delta(&rev.opened.book, &model, si)?;
@@ -390,10 +480,10 @@ pub(in crate::xlsx::adapter) fn merge(
     let sheet_xml = if si == index {
       target_xml_opt.take().ok_or(InvalidPackage)?
     } else {
-      worksheet(&mut zip, &rev.opened.inspection, si)?
+      worksheet(zip, &rev.opened.inspection, si)?
     };
     let patched_cells_bytes = if positions.is_empty() {
-      part(&mut zip, &rev.opened.inspection.worksheets[si])?
+      part(zip, &rev.opened.inspection.worksheets[si])?
     } else {
       let mut patches = BTreeMap::new();
       for at in positions {
@@ -407,9 +497,9 @@ pub(in crate::xlsx::adapter) fn merge(
         {
           node.set_attr("s", xf);
         }
-        detached |= node.attr("t") == Some("s");
+        *detached_out |= node.attr("t") == Some("s");
         let formula = cells::formula_patch(&rev.opened.book, &mut model, si, at, || {
-          metadata.ensure_dynamic(&rev, &mut zip, &mut changes)
+          metadata.ensure_dynamic(rev, zip, &mut changes)
         })?;
         let bytes = cells::encode(node, formula, metadata.dynamic, &model.sheets[si], at)?;
         patches.insert(at, bytes);
@@ -441,25 +531,9 @@ pub(in crate::xlsx::adapter) fn merge(
     changes.insert(rev.opened.inspection.worksheets[si].clone(), final_bytes);
   }
 
-  if detached {
-    let strings = rev.opened.inspection.strings.as_ref().ok_or(InvalidPackage)?;
-    if let Some(sst) = detach_string(part(&mut zip, strings)?)? {
-      changes.insert(strings.clone(), sst);
-    }
-  }
-  if !changed.is_empty() {
-    if let Some((id, path)) = &rev.opened.inspection.chain {
-      metadata::remove_relationship(&mut zip, &mut changes, id, path)?;
-    }
-  } else {
-    rev.opened.inspection.chain = None;
-  }
+  dirty_out.extend(changed);
   rev.opened.book = model;
-  Ok(Some(Candidate {
-    package: rev.finish_sheet(changes, added_styles, None)?,
-    results,
-    warnings,
-  }))
+  Ok(Some((MergeOutput { parts: changes, calc }, added_styles)))
 }
 
 // ---------------------------------------------------------------------------
@@ -509,12 +583,98 @@ pub(in crate::xlsx::adapter) fn sort(
   auto_expand: bool,
 ) -> Result<Option<Candidate>> {
   let deadline = calculation::deadline();
+  let mut rev = Revision::open(source)?;
+  let mut zip = archive(source)?;
+  let mut metadata = metadata::Metadata::load(&rev, &mut zip)?;
+  let mut dirty = Vec::new();
+  let mut detached = false;
+  let Some((mut changes, results, warnings)) = sort_core(
+    &mut rev,
+    &mut zip,
+    &mut metadata,
+    sheets,
+    target,
+    keys,
+    has_header,
+    match_case,
+    auto_expand,
+    Some((previous, deadline)),
+    &mut dirty,
+    &mut detached,
+  )?
+  else {
+    return Ok(None);
+  };
+  if detached {
+    let strings = rev.opened.inspection.strings.as_ref().ok_or(InvalidPackage)?;
+    if let Some(sst) = detach_string(part(&mut zip, strings)?)? {
+      changes.insert(strings.clone(), sst);
+    }
+  }
+  if let Some((id, path)) = &rev.opened.inspection.chain {
+    metadata::remove_relationship(&mut zip, &mut changes, id, path)?;
+  }
+  Ok(Some(Candidate {
+    package: rev.finish(changes)?,
+    results,
+    warnings,
+  }))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn sort_in_place(
+  rev: &mut Revision<'_>,
+  zip: &mut PackageArchive<'_>,
+  metadata: &mut metadata::Metadata,
+  sheets: &[SheetIdentity],
+  target: CellRange,
+  keys: &[SortKey],
+  has_header: Option<bool>,
+  match_case: bool,
+  auto_expand: bool,
+  dirty: &mut Vec<(usize, CellRef)>,
+  detached: &mut bool,
+) -> Result<Option<HashMap<String, Vec<u8>>>> {
+  let Some((changes, _, _)) = sort_core(
+    rev,
+    zip,
+    metadata,
+    sheets,
+    target,
+    keys,
+    has_header,
+    match_case,
+    auto_expand,
+    None,
+    dirty,
+    detached,
+  )?
+  else {
+    return Ok(None);
+  };
+  Ok(Some(changes))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sort_core(
+  rev: &mut Revision<'_>,
+  zip: &mut PackageArchive<'_>,
+  metadata: &mut metadata::Metadata,
+  sheets: &[SheetIdentity],
+  target: CellRange,
+  keys: &[SortKey],
+  has_header: Option<bool>,
+  match_case: bool,
+  auto_expand: bool,
+  calc_now: Option<(&FormulaResults, std::time::Instant)>,
+  dirty_out: &mut Vec<(usize, CellRef)>,
+  detached_out: &mut bool,
+) -> Result<Option<(HashMap<String, Vec<u8>>, FormulaResults, usize)>> {
   if keys.is_empty() || keys.len() > 8 {
     return Err(EditError::Invalid);
   }
   let raw_area = cells::rectangle(target)?;
-  let mut rev = Revision::open(source)?;
-  let index = resolve_visible_sheet(&rev, sheets, target.sheet_id)?;
+  let index = resolve_visible_sheet(rev, sheets, target.sheet_id)?;
   let book = &rev.opened.book;
   let sheet = &book.sheets[index];
 
@@ -554,9 +714,7 @@ pub(in crate::xlsx::adapter) fn sort(
     }
   }
 
-  let mut zip = archive(source)?;
-  let mut metadata = metadata::Metadata::load(&rev, &mut zip)?;
-  let xml = worksheet(&mut zip, &rev.opened.inspection, index)?;
+  let xml = worksheet(zip, &rev.opened.inspection, index)?;
 
   // Safety guards on sorted region.
   if sheet.merges.iter().any(|m| m.intersects(&body) && !m.is_single()) {
@@ -695,12 +853,14 @@ pub(in crate::xlsx::adapter) fn sort(
     }
   }
 
-  let (results, warnings) =
-    calculation::calculate(&mut model, calculation::Change::Cells(&changed), previous, deadline)?;
+  let (results, warnings) = if let Some((previous, deadline)) = calc_now {
+    calculation::calculate(&mut model, calculation::Change::Cells(&changed), previous, deadline)?
+  } else {
+    (FormulaResults::default(), 0)
+  };
   super::super::check_candidate(&model)?;
 
   let mut changes = HashMap::new();
-  let mut detached = false;
   let mut target_xml_opt = Some(xml);
   for si in 0..model.sheets.len() {
     let mut positions = delta(&rev.opened.book, &model, si)?;
@@ -713,7 +873,7 @@ pub(in crate::xlsx::adapter) fn sort(
     let sheet_xml = if si == index {
       target_xml_opt.take().ok_or(InvalidPackage)?
     } else {
-      worksheet(&mut zip, &rev.opened.inspection, si)?
+      worksheet(zip, &rev.opened.inspection, si)?
     };
     let mut patches = BTreeMap::new();
     for at in positions {
@@ -721,7 +881,7 @@ pub(in crate::xlsx::adapter) fn sort(
         && let Some(&src_xf) = moved_xfs.get(&at)
       {
         if let Some(old_node) = sheet_xml.cell(at)? {
-          detached |= old_node.attr("t") == Some("s");
+          *detached_out |= old_node.attr("t") == Some("s");
         }
         let mut node = sheet_xml.new_cell(at)?;
         let inherited_xf = sheet_xml.style_index(at, false)?;
@@ -744,9 +904,9 @@ pub(in crate::xlsx::adapter) fn sort(
           Some(n) => n,
           None => sheet_xml.new_cell(at)?,
         };
-        detached |= node.attr("t") == Some("s");
+        *detached_out |= node.attr("t") == Some("s");
         let formula = cells::formula_patch(&rev.opened.book, &mut model, si, at, || {
-          metadata.ensure_dynamic(&rev, &mut zip, &mut changes)
+          metadata.ensure_dynamic(rev, zip, &mut changes)
         })?;
         let bytes = cells::encode(node, formula, metadata.dynamic, &model.sheets[si], at)?;
         patches.insert(at, bytes);
@@ -754,21 +914,9 @@ pub(in crate::xlsx::adapter) fn sort(
     }
     changes.insert(rev.opened.inspection.worksheets[si].clone(), sheet_xml.apply(patches)?);
   }
-  if detached {
-    let strings = rev.opened.inspection.strings.as_ref().ok_or(InvalidPackage)?;
-    if let Some(sst) = detach_string(part(&mut zip, strings)?)? {
-      changes.insert(strings.clone(), sst);
-    }
-  }
-  if let Some((id, path)) = &rev.opened.inspection.chain {
-    metadata::remove_relationship(&mut zip, &mut changes, id, path)?;
-  }
+  dirty_out.extend(changed);
   rev.opened.book = model;
-  Ok(Some(Candidate {
-    package: rev.finish(changes)?,
-    results,
-    warnings,
-  }))
+  Ok(Some((changes, results, warnings)))
 }
 
 // ---------------------------------------------------------------------------
@@ -892,14 +1040,74 @@ pub(in crate::xlsx::adapter) fn autofilter(
   command: AutoFilterCommand,
 ) -> Result<Option<Candidate>> {
   let deadline = calculation::deadline();
+  let mut rev = Revision::open(source)?;
+  let mut zip = archive(source)?;
+  let mut metadata = metadata::Metadata::load(&rev, &mut zip)?;
+  let mut detached = false;
+  let Some((mut changes, need_recalc, results, warnings)) = autofilter_core(
+    &mut rev,
+    &mut zip,
+    &mut metadata,
+    sheets,
+    command,
+    Some((previous, deadline)),
+    &mut detached,
+  )?
+  else {
+    return Ok(None);
+  };
+  if detached {
+    let strings = rev.opened.inspection.strings.as_ref().ok_or(InvalidPackage)?;
+    if let Some(sst) = detach_string(part(&mut zip, strings)?)? {
+      changes.insert(strings.clone(), sst);
+    }
+  }
+  if need_recalc {
+    if let Some((id, path)) = &rev.opened.inspection.chain {
+      metadata::remove_relationship(&mut zip, &mut changes, id, path)?;
+    }
+  } else {
+    rev.opened.inspection.chain = None;
+  }
+  Ok(Some(Candidate {
+    package: rev.finish(changes)?,
+    results,
+    warnings,
+  }))
+}
+
+pub(super) fn autofilter_in_place(
+  rev: &mut Revision<'_>,
+  zip: &mut PackageArchive<'_>,
+  metadata: &mut metadata::Metadata,
+  sheets: &[SheetIdentity],
+  command: AutoFilterCommand,
+  force_recalc: &mut bool,
+  detached: &mut bool,
+) -> Result<Option<HashMap<String, Vec<u8>>>> {
+  let Some((changes, need_recalc, _, _)) = autofilter_core(rev, zip, metadata, sheets, command, None, detached)? else {
+    return Ok(None);
+  };
+  *force_recalc |= need_recalc;
+  Ok(Some(changes))
+}
+
+fn autofilter_core(
+  rev: &mut Revision<'_>,
+  zip: &mut PackageArchive<'_>,
+  metadata: &mut metadata::Metadata,
+  sheets: &[SheetIdentity],
+  command: AutoFilterCommand,
+  calc_now: Option<(&FormulaResults, std::time::Instant)>,
+  detached_out: &mut bool,
+) -> Result<Option<(HashMap<String, Vec<u8>>, bool, FormulaResults, usize)>> {
   let sheet_id = match &command {
     AutoFilterCommand::Toggle { target } => target.sheet_id,
     AutoFilterCommand::FilterValues { sheet_id, .. }
     | AutoFilterCommand::ClearColumn { sheet_id, .. }
     | AutoFilterCommand::ClearAll { sheet_id } => *sheet_id,
   };
-  let mut rev = Revision::open(source)?;
-  let index = resolve_visible_sheet(&rev, sheets, sheet_id)?;
+  let index = resolve_visible_sheet(rev, sheets, sheet_id)?;
   let book = &rev.opened.book;
   let sheet = &book.sheets[index];
 
@@ -1072,20 +1280,21 @@ pub(in crate::xlsx::adapter) fn autofilter(
     }
   }
 
-  let mut zip = archive(source)?;
-  let mut metadata = metadata::Metadata::load(&rev, &mut zip)?;
   let need_recalc = !hidden_updates.is_empty() && observes_visibility(&model);
-  let (results, warnings) = if need_recalc {
-    calculation::calculate(&mut model, calculation::Change::Explicit, previous, deadline)?
+  let (results, warnings) = if let Some((previous, deadline)) = calc_now {
+    if need_recalc {
+      calculation::calculate(&mut model, calculation::Change::Explicit, previous, deadline)?
+    } else {
+      (previous.clone(), 0)
+    }
   } else {
-    (previous.clone(), 0)
+    (FormulaResults::default(), 0)
   };
   super::super::check_candidate(&model)?;
 
   let mut changes = HashMap::new();
-  let mut detached = false;
   for si in 0..model.sheets.len() {
-    let positions = if need_recalc {
+    let positions = if need_recalc && calc_now.is_some() {
       delta(&rev.opened.book, &model, si)?
     } else {
       BTreeSet::new()
@@ -1094,18 +1303,18 @@ pub(in crate::xlsx::adapter) fn autofilter(
       continue;
     }
     let sheet_bytes = if positions.is_empty() {
-      part(&mut zip, &rev.opened.inspection.worksheets[si])?
+      part(zip, &rev.opened.inspection.worksheets[si])?
     } else {
-      let sheet_xml = worksheet(&mut zip, &rev.opened.inspection, si)?;
+      let sheet_xml = worksheet(zip, &rev.opened.inspection, si)?;
       let mut patches = BTreeMap::new();
       for at in positions {
         let node = match sheet_xml.cell(at)? {
           Some(n) => n,
           None => sheet_xml.new_cell(at)?,
         };
-        detached |= node.attr("t") == Some("s");
+        *detached_out |= node.attr("t") == Some("s");
         let formula = cells::formula_patch(&rev.opened.book, &mut model, si, at, || {
-          metadata.ensure_dynamic(&rev, &mut zip, &mut changes)
+          metadata.ensure_dynamic(rev, zip, &mut changes)
         })?;
         patches.insert(
           at,
@@ -1146,25 +1355,8 @@ pub(in crate::xlsx::adapter) fn autofilter(
     changes.insert(rev.opened.inspection.worksheets[si].clone(), final_bytes);
   }
 
-  if detached {
-    let strings = rev.opened.inspection.strings.as_ref().ok_or(InvalidPackage)?;
-    if let Some(sst) = detach_string(part(&mut zip, strings)?)? {
-      changes.insert(strings.clone(), sst);
-    }
-  }
-  if need_recalc {
-    if let Some((id, path)) = &rev.opened.inspection.chain {
-      metadata::remove_relationship(&mut zip, &mut changes, id, path)?;
-    }
-  } else {
-    rev.opened.inspection.chain = None;
-  }
   rev.opened.book = model;
-  Ok(Some(Candidate {
-    package: rev.finish(changes)?,
-    results,
-    warnings,
-  }))
+  Ok(Some((changes, need_recalc, results, warnings)))
 }
 
 // ---------------------------------------------------------------------------
@@ -1227,6 +1419,25 @@ pub(in crate::xlsx::adapter) fn conditional_format(
   sheets: &[SheetIdentity],
   command: ConditionalFormatCommand,
 ) -> Result<Option<Candidate>> {
+  let mut rev = Revision::open(source)?;
+  let mut zip = archive(source)?;
+  let Some((changes, added_styles)) = conditional_format_in_place(&mut rev, &mut zip, sheets, command)? else {
+    return Ok(None);
+  };
+  rev.opened.inspection.chain = None;
+  Ok(Some(Candidate {
+    package: rev.finish_sheet(changes, added_styles, None)?,
+    results: previous.clone(),
+    warnings: 0,
+  }))
+}
+
+pub(super) fn conditional_format_in_place(
+  rev: &mut Revision<'_>,
+  zip: &mut PackageArchive<'_>,
+  sheets: &[SheetIdentity],
+  command: ConditionalFormatCommand,
+) -> Result<Option<(HashMap<String, Vec<u8>>, Option<&'static str>)>> {
   let sheet_id = match &command {
     ConditionalFormatCommand::Highlight { target, .. }
     | ConditionalFormatCommand::ColorScale { target, .. }
@@ -1234,8 +1445,7 @@ pub(in crate::xlsx::adapter) fn conditional_format(
     | ConditionalFormatCommand::ClearRange { target } => target.sheet_id,
     ConditionalFormatCommand::ClearSheet { sheet_id } => *sheet_id,
   };
-  let mut rev = Revision::open(source)?;
-  let index = resolve_visible_sheet(&rev, sheets, sheet_id)?;
+  let index = resolve_visible_sheet(rev, sheets, sheet_id)?;
   let book = &rev.opened.book;
   let sheet = &book.sheets[index];
 
@@ -1245,9 +1455,8 @@ pub(in crate::xlsx::adapter) fn conditional_format(
     return Err(cells::blocked(sheet, CellRef::new(0, 0), Block::Protected));
   }
 
-  let mut zip = archive(source)?;
   let path = rev.opened.inspection.worksheets[index].clone();
-  let raw = part(&mut zip, &path)?;
+  let raw = part(zip, &path)?;
   let mut model = book.clone();
   let mut changes = HashMap::new();
   let mut added_styles = None;
@@ -1333,7 +1542,7 @@ pub(in crate::xlsx::adapter) fn conditional_format(
       let (fg, bg) = highlight_colors(preset);
       let style = Box::new(make_dxf_style(fg, bg));
       let (dxf_id, added) = format::append_dxf(
-        &mut zip,
+        zip,
         rev.opened.inspection.styles.as_deref(),
         &mut changes,
         Some(fg),
@@ -1541,13 +1750,11 @@ pub(in crate::xlsx::adapter) fn conditional_format(
   }
 
   super::super::check_candidate(&model)?;
+  if added_styles.is_some() {
+    rev.opened.inspection.styles = Some("xl/styles.xml".to_owned());
+  }
   rev.opened.book = model;
-  rev.opened.inspection.chain = None;
-  Ok(Some(Candidate {
-    package: rev.finish_sheet(changes, added_styles, None)?,
-    results: previous.clone(),
-    warnings: 0,
-  }))
+  Ok(Some((changes, added_styles)))
 }
 
 // ---------------------------------------------------------------------------
@@ -1607,12 +1814,68 @@ pub(in crate::xlsx::adapter) fn replace(
   command: &ReplaceCommand,
 ) -> Result<Option<Candidate>> {
   let deadline = calculation::deadline();
-  if command.find.is_empty() || command.find.chars().count() > 256 || command.replace.chars().count() > 1024 {
-    return Err(EditError::Invalid);
-  }
   let revision = Revision::open(source)?;
   let mut zip = archive(source)?;
   let metadata = metadata::Metadata::load(&revision, &mut zip)?;
+  let Some((model, changed, single_xml)) = replace_plan(&revision, &mut zip, &metadata, sheets, command)? else {
+    return Ok(None);
+  };
+  calculate_and_save(
+    revision,
+    zip,
+    metadata,
+    single_xml,
+    model,
+    Evaluation {
+      change: calculation::Change::Cells(&changed),
+      previous,
+      deadline,
+    },
+  )
+}
+
+pub(super) fn replace_in_place(
+  rev: &mut Revision<'_>,
+  zip: &mut PackageArchive<'_>,
+  metadata: &mut metadata::Metadata,
+  sheets: &[SheetIdentity],
+  command: &ReplaceCommand,
+  dirty: &mut Vec<(usize, CellRef)>,
+  detached: &mut bool,
+) -> Result<Option<HashMap<String, Vec<u8>>>> {
+  let Some((mut model, changed, single_xml)) = replace_plan(rev, zip, metadata, sheets, command)? else {
+    return Ok(None);
+  };
+  let mut changes = HashMap::new();
+  let before = rev.opened.book.clone();
+  encode_model_delta(
+    &before,
+    &mut model,
+    rev,
+    zip,
+    metadata,
+    single_xml,
+    &mut changes,
+    detached,
+  )?;
+  if metadata.dynamic.is_some() && rev.opened.inspection.metadata.is_none() && changes.contains_key(metadata::PATH) {
+    rev.opened.inspection.metadata = Some(metadata::PATH.to_owned());
+  }
+  dirty.extend(changed);
+  rev.opened.book = model;
+  Ok(Some(changes))
+}
+
+fn replace_plan(
+  revision: &Revision<'_>,
+  zip: &mut PackageArchive<'_>,
+  metadata: &metadata::Metadata,
+  sheets: &[SheetIdentity],
+  command: &ReplaceCommand,
+) -> Result<Option<(Workbook, Vec<(usize, CellRef)>, Option<(usize, Worksheet)>)>> {
+  if command.find.is_empty() || command.find.chars().count() > 256 || command.replace.chars().count() > 1024 {
+    return Err(EditError::Invalid);
+  }
   let before = &revision.opened.book;
   validate_sheets(before, sheets)?;
   if before.write_reservation.as_ref().is_some_and(|r| r.password.is_some()) {
@@ -1620,9 +1883,9 @@ pub(in crate::xlsx::adapter) fn replace(
   }
 
   let sheet_indices: Vec<usize> = if let Some(target) = command.target {
-    vec![resolve_visible_sheet(&revision, sheets, target.sheet_id)?]
+    vec![resolve_visible_sheet(revision, sheets, target.sheet_id)?]
   } else if let Some(id) = command.sheet_id {
-    vec![resolve_visible_sheet(&revision, sheets, id)?]
+    vec![resolve_visible_sheet(revision, sheets, id)?]
   } else {
     before
       .sheets
@@ -1642,7 +1905,7 @@ pub(in crate::xlsx::adapter) fn replace(
 
   for si in sheet_indices {
     let sh = &before.sheets[si];
-    let xml = worksheet(&mut zip, &revision.opened.inspection, si)?;
+    let xml = worksheet(zip, &revision.opened.inspection, si)?;
     let candidates: Vec<CellRef> = sh
       .cells
       .iter()
@@ -1717,18 +1980,7 @@ pub(in crate::xlsx::adapter) fn replace(
   if changed.is_empty() {
     return Ok(None);
   }
-  calculate_and_save(
-    revision,
-    zip,
-    metadata,
-    single_xml,
-    model,
-    Evaluation {
-      change: calculation::Change::Cells(&changed),
-      previous,
-      deadline,
-    },
-  )
+  Ok(Some((model, changed, single_xml)))
 }
 
 #[cfg(test)]

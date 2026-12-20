@@ -5,8 +5,8 @@
 //! then require the two independent representations to agree on cold read.
 mod table;
 use super::{
-  Block, Candidate, EditError, InvalidPackage, LimitExceeded, Revision, archive, cells, metadata, part, sheet::prefix,
-  validate_sheets, worksheet, xml_options,
+  Block, Candidate, EditError, InvalidPackage, LimitExceeded, PackageArchive, Revision, archive, cells, metadata, part,
+  sheet::prefix, validate_sheets, worksheet, xml_options,
 };
 use crate::xlsx::{
   BorderPreset, DecimalStep, NumberPreset as Preset, StyleChange as Change,
@@ -696,7 +696,7 @@ impl<'a> Styles<'a> {
 
 /// Dates pasted into a General cell derive from the file's Normal xf.
 pub(super) fn date_xf(
-  archive: &mut craft_zip::Archive<'_>,
+  archive: &mut PackageArchive<'_>,
   changes: &mut HashMap<String, Vec<u8>>,
   path: &str,
 ) -> Result<usize> {
@@ -756,8 +756,27 @@ pub(in crate::xlsx::adapter) fn prepare(
   target: CellRange,
   change: Change,
 ) -> Result<Option<Candidate>> {
-  let area = cells::rectangle(target)?;
   let mut rev = Revision::open(source)?;
+  let mut zip = archive(source)?;
+  let Some((changes, added)) = apply_in_place(&mut rev, &mut zip, sheets, target, change)? else {
+    return Ok(None);
+  };
+  rev.opened.inspection.chain = None;
+  Ok(Some(Candidate {
+    package: rev.finish_sheet(changes, added, None)?,
+    results: previous.clone(),
+    warnings: 0,
+  }))
+}
+
+pub(super) fn apply_in_place(
+  rev: &mut Revision<'_>,
+  zip: &mut PackageArchive<'_>,
+  sheets: &[SheetIdentity],
+  target: CellRange,
+  change: Change,
+) -> Result<Option<(HashMap<String, Vec<u8>>, Option<&'static str>)>> {
+  let area = cells::rectangle(target)?;
   let book = &rev.opened.book;
   validate_sheets(book, sheets)?;
   let i = sheets
@@ -774,12 +793,11 @@ pub(in crate::xlsx::adapter) fn prepare(
   if matches!(change, Change::Number(_) | Change::Decimals(_) | Change::Horizontal(_)) && observes_format(book) {
     return Err(cells::blocked(sheet, area.start, Block::Unsupported));
   }
-  let mut zip = archive(source)?;
-  let xml = worksheet(&mut zip, &rev.opened.inspection, i)?;
+  let xml = worksheet(zip, &rev.opened.inspection, i)?;
   let mut changes = HashMap::new();
   let path = rev.opened.inspection.styles.as_deref();
   let mut bytes = if let Some(path) = path {
-    part(&mut zip, path)?
+    part(zip, path)?
   } else {
     initial()
   };
@@ -824,17 +842,15 @@ pub(in crate::xlsx::adapter) fn prepare(
   changes.insert(rev.opened.inspection.worksheets[i].clone(), xml.apply(modified)?);
   styles.finish(&mut bytes)?;
   if path.is_none() {
-    metadata::link(&mut zip, &mut changes, "rIdMyoxusStyles", "styles", "styles.xml")?
+    metadata::link(zip, &mut changes, "rIdMyoxusStyles", "styles", "styles.xml")?;
   }
   changes.insert(path.unwrap_or(PATH).to_owned(), bytes);
   let added = path.is_none().then_some(PATH);
+  if added.is_some() {
+    rev.opened.inspection.styles = Some(PATH.to_owned());
+  }
   rev.opened.book = model;
-  rev.opened.inspection.chain = None;
-  Ok(Some(Candidate {
-    package: rev.finish_sheet(changes, added, None)?,
-    results: previous.clone(),
-    warnings: 0,
-  }))
+  Ok(Some((changes, added)))
 }
 
 /// Copy cell formatting from `source` to `target` (tiling to fit `target`, or
@@ -846,6 +862,26 @@ pub(in crate::xlsx::adapter) fn paint_format(
   source: CellRange,
   target: CellRange,
 ) -> Result<Option<Candidate>> {
+  let mut rev = Revision::open(package_bytes)?;
+  let mut zip = archive(package_bytes)?;
+  let Some(changes) = paint_format_in_place(&mut rev, &mut zip, sheets, source, target)? else {
+    return Ok(None);
+  };
+  rev.opened.inspection.chain = None;
+  Ok(Some(Candidate {
+    package: rev.finish(changes)?,
+    results: previous.clone(),
+    warnings: 0,
+  }))
+}
+
+pub(super) fn paint_format_in_place(
+  rev: &mut Revision<'_>,
+  zip: &mut PackageArchive<'_>,
+  sheets: &[SheetIdentity],
+  source: CellRange,
+  target: CellRange,
+) -> Result<Option<HashMap<String, Vec<u8>>>> {
   let src_area = cells::rectangle(source)?;
   let mut dst_area = cells::rectangle(target)?;
   if dst_area.is_single() && !src_area.is_single() {
@@ -864,7 +900,6 @@ pub(in crate::xlsx::adapter) fn paint_format(
   if dst_area.count() > 16384 {
     return Err(LimitExceeded.into());
   }
-  let mut rev = Revision::open(package_bytes)?;
   let book = &rev.opened.book;
   validate_sheets(book, sheets)?;
   let src_i = sheets
@@ -890,12 +925,11 @@ pub(in crate::xlsx::adapter) fn paint_format(
   if observes_format(book) {
     return Err(cells::blocked(dst_sheet, dst_area.start, Block::Unsupported));
   }
-  let mut zip = archive(package_bytes)?;
-  let src_xml = worksheet(&mut zip, &rev.opened.inspection, src_i)?;
+  let src_xml = worksheet(zip, &rev.opened.inspection, src_i)?;
   let dst_xml = if dst_i == src_i {
     None
   } else {
-    Some(worksheet(&mut zip, &rev.opened.inspection, dst_i)?)
+    Some(worksheet(zip, &rev.opened.inspection, dst_i)?)
   };
   let dst_xml_ref = dst_xml.as_ref().unwrap_or(&src_xml);
   let mut model = book.clone();
@@ -940,17 +974,12 @@ pub(in crate::xlsx::adapter) fn paint_format(
     dst_xml_ref.apply(modified)?,
   );
   rev.opened.book = model;
-  rev.opened.inspection.chain = None;
-  Ok(Some(Candidate {
-    package: rev.finish(changes)?,
-    results: previous.clone(),
-    warnings: 0,
-  }))
+  Ok(Some(changes))
 }
 
 /// Derive a horizontally centered xf for `pos` (used by Merge & Center).
 pub(super) fn center_style(
-  zip: &mut craft_zip::Archive<'_>,
+  zip: &mut PackageArchive<'_>,
   styles_path: Option<&str>,
   changes: &mut HashMap<String, Vec<u8>>,
   model: &mut Workbook,
@@ -991,7 +1020,7 @@ pub(super) fn center_style(
 /// Append a differential format `<dxf>` (font color + solid fill) to `xl/styles.xml`
 /// and return its 0-based `dxfId` plus any newly added stylesheet part path.
 pub(super) fn append_dxf(
-  zip: &mut craft_zip::Archive<'_>,
+  zip: &mut PackageArchive<'_>,
   styles_path: Option<&str>,
   changes: &mut HashMap<String, Vec<u8>>,
   fg_rgb: Option<u32>,

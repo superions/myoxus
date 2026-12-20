@@ -475,6 +475,7 @@ pub(super) fn native_parent_allows(parent: &str, child: &str) -> bool {
             | "myoxus:footnote-definition"
             | "myoxus:database"
             | "myoxus:data-view"
+            | "myoxus:calc-table"
         )
     }
     "myoxus:paragraph" | "myoxus:list" => {
@@ -538,6 +539,7 @@ pub(super) fn fragment_flavour(block: &DocumentFragmentBlock) -> &'static str {
     DocumentFragmentBlock::Latex { .. } => "myoxus:latex",
     DocumentFragmentBlock::Mermaid { .. } => "myoxus:mermaid",
     DocumentFragmentBlock::Table { .. } => "myoxus:table",
+    DocumentFragmentBlock::CalcTable { .. } => "myoxus:calc-table",
     DocumentFragmentBlock::Image { .. } => "myoxus:image",
     // Native citation cards use bookmark/linked-doc/attachment, all admitted
     // by the same current content parents; no citation definition is cloned.

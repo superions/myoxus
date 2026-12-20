@@ -91,7 +91,7 @@ impl From<&DocumentTextSegment> for YjsTextSegment {
   }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum DocumentFragmentBlock {
   Paragraph {
@@ -226,6 +226,18 @@ pub enum DocumentFragmentBlock {
       deserialize_with = "deserialize_header_rows"
     )]
     header_rows: Option<usize>,
+  },
+  CalcTable {
+    workbook_id: String,
+    anchor_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    height: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    include_public_values: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    show_gridlines: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    show_headers: Option<bool>,
   },
 }
 
@@ -427,7 +439,7 @@ fn default_fragment_schema() -> String {
   DOCUMENT_FRAGMENT_SCHEMA.to_string()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentFragment {
   pub schema_version: String,
@@ -461,7 +473,7 @@ pub enum DocumentTextBlockKind {
   Todo,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum DocumentMutation {
   AppendBlocks {
@@ -749,6 +761,34 @@ pub struct DocumentBlockProperties {
   /// converting the block.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub latex: Option<String>,
+  /// Calc Table height in pixels; only `myoxus:calc-table` admits it.
+  #[serde(
+    default,
+    skip_serializing_if = "Option::is_none",
+    deserialize_with = "crate::document_properties::present_option"
+  )]
+  pub height: Option<DocumentAttributeChange<serde_json::Number>>,
+  /// Whether public/shared exports may include Calc Table values; only `myoxus:calc-table` admits it.
+  #[serde(
+    default,
+    skip_serializing_if = "Option::is_none",
+    deserialize_with = "crate::document_properties::present_option"
+  )]
+  pub include_public_values: Option<DocumentAttributeChange<bool>>,
+  /// Calc Table gridlines toggle; only `myoxus:calc-table` admits it.
+  #[serde(
+    default,
+    skip_serializing_if = "Option::is_none",
+    deserialize_with = "crate::document_properties::present_option"
+  )]
+  pub show_gridlines: Option<DocumentAttributeChange<bool>>,
+  /// Calc Table row/column headers toggle; only `myoxus:calc-table` admits it.
+  #[serde(
+    default,
+    skip_serializing_if = "Option::is_none",
+    deserialize_with = "crate::document_properties::present_option"
+  )]
+  pub show_headers: Option<DocumentAttributeChange<bool>>,
 }
 
 impl DocumentMutation {
@@ -1458,6 +1498,7 @@ pub fn validate_mutation_fragment(mutation: &DocumentMutation) -> Result<(), Doc
   }
   if let DocumentMutation::UpdateBlockProperties { properties, .. } = mutation {
     crate::document_properties::validate_values(properties)?;
+    validate_calc_table_properties(properties, None)?;
   }
   if let DocumentMutation::UpdateCitation {
     label,
@@ -1658,6 +1699,7 @@ fn validate_fragment_blocks(
         return Err(DocumentMutationError::InvalidFragment);
       }
       crate::document_properties::validate_kind(properties, kind, subtype.as_deref())?;
+      validate_calc_table_properties(properties, Some(kind))?;
     }
     *block_count = block_count.saturating_add(1);
     if *block_count > MAX_FRAGMENT_BLOCKS {
@@ -1729,6 +1771,7 @@ fn validate_fragment_blocks(
             DocumentFragmentBlock::FootnoteDefinition { .. }
               | DocumentFragmentBlock::CitationDefinition { .. }
               | DocumentFragmentBlock::Bookmark { .. }
+              | DocumentFragmentBlock::CalcTable { .. }
           )
         }) {
           return Err(DocumentMutationError::InvalidFragment);
@@ -1772,6 +1815,21 @@ fn validate_fragment_blocks(
         }
         for span in rows.iter().flatten().flatten() {
           validate_fragment_span(span, &mut add_text)?;
+        }
+      }
+      DocumentFragmentBlock::CalcTable {
+        workbook_id,
+        anchor_id,
+        height,
+        ..
+      } => {
+        add_text(workbook_id)?;
+        add_text(anchor_id)?;
+        if workbook_id.trim().is_empty()
+          || Uuid::parse_str(anchor_id).is_err()
+          || height.is_some_and(|value| !value.is_finite() || value <= 0.0 || value > 4096.0)
+        {
+          return Err(DocumentMutationError::InvalidFragment);
         }
       }
       _ => {}
@@ -2492,7 +2550,9 @@ fn update_block_properties(
     })
     .or_else(|| properties.heading_level.map(|level| format!("h{level}")))
     .or_else(|| block_string(&block, txn, "type"));
-  crate::document_properties::validate_kind(properties, resolve_flavour(&flavour), block_type.as_deref())?;
+  let resolved_flavour = resolve_flavour(&flavour);
+  crate::document_properties::validate_kind(properties, resolved_flavour, block_type.as_deref())?;
+  validate_calc_table_properties(properties, Some(resolved_flavour))?;
   // A rejected rename must leave no durable effect, so the collision check runs
   // before any write. The target's own definition and markers are excluded.
   if let Some(label) = &properties.label {
@@ -2627,8 +2687,46 @@ fn update_block_properties(
     }
     block.insert(txn, "prop:latex", latex.as_str());
   }
+  if let Some(height) = &properties.height {
+    match height {
+      DocumentAttributeChange::Set { value } => {
+        let Some(number) = value.as_f64() else {
+          return Err(DocumentMutationError::InvalidBlockProperties);
+        };
+        block.insert(txn, "prop:height", number);
+      }
+      DocumentAttributeChange::Remove {} => {
+        block.remove(txn, "prop:height");
+      }
+    }
+  }
+  crate::document_properties::write(&block, txn, "includePublicValues", &properties.include_public_values)?;
+  crate::document_properties::write(&block, txn, "showGridlines", &properties.show_gridlines)?;
+  crate::document_properties::write(&block, txn, "showHeaders", &properties.show_headers)?;
   crate::document_properties::update(&block, txn, properties)?;
   Ok(marker_ids)
+}
+
+fn validate_calc_table_properties(
+  properties: &DocumentBlockProperties,
+  flavour: Option<&str>,
+) -> Result<(), DocumentMutationError> {
+  let has_calc_table_props = properties.height.is_some()
+    || properties.include_public_values.is_some()
+    || properties.show_gridlines.is_some()
+    || properties.show_headers.is_some();
+  if let Some(DocumentAttributeChange::Set { value }) = &properties.height {
+    if !value
+      .as_f64()
+      .is_some_and(|height| height.is_finite() && height > 0.0 && height <= 4096.0)
+    {
+      return Err(DocumentMutationError::InvalidBlockProperties);
+    }
+  }
+  if has_calc_table_props && flavour.is_some_and(|kind| kind != "myoxus:calc-table") {
+    return Err(DocumentMutationError::InvalidBlockProperties);
+  }
+  Ok(())
 }
 
 /// The normalized label is occupied by another definition, another
@@ -3120,6 +3218,35 @@ fn create_fragment_block(
         .ok_or(DocumentMutationError::InvalidFragment)?;
       if let Some(properties) = properties {
         table::update_presentation(&block, txn, properties)?;
+      }
+    }
+    DocumentFragmentBlock::CalcTable {
+      workbook_id,
+      anchor_id,
+      height,
+      include_public_values,
+      show_gridlines,
+      show_headers,
+    } => {
+      if workbook_id.trim().is_empty() || Uuid::parse_str(anchor_id).is_err() {
+        return Err(DocumentMutationError::InvalidFragment);
+      }
+      let (block, _) = create_yjs_block(blocks, txn, &id, "myoxus:calc-table");
+      block.insert(txn, "sys:version", 1.0);
+      block.insert(txn, "prop:workbookId", workbook_id.as_str());
+      block.insert(txn, "prop:anchorId", anchor_id.as_str());
+      block.insert(txn, "prop:includePublicValues", include_public_values.unwrap_or(false));
+      if let Some(height) = height {
+        if !height.is_finite() || *height <= 0.0 || *height > 4096.0 {
+          return Err(DocumentMutationError::InvalidFragment);
+        }
+        block.insert(txn, "prop:height", *height);
+      }
+      if let Some(show_gridlines) = show_gridlines {
+        block.insert(txn, "prop:showGridlines", *show_gridlines);
+      }
+      if let Some(show_headers) = show_headers {
+        block.insert(txn, "prop:showHeaders", *show_headers);
       }
     }
   }
@@ -5184,5 +5311,218 @@ mod tests {
       Some(yrs::Out::YText(text)) => assert_eq!(text.get_string(&txn_utf8), "Prüfung & Übergabe ✅"),
       other => panic!("expected YText after UTF-8 update, got {other:?}"),
     }
+  }
+
+  #[test]
+  fn calc_table_fragment_creation_and_property_updates() {
+    let base = crate::markdown_to_yjs("Quarterly Report", "Overview paragraph").unwrap();
+    let anchor_id = Uuid::new_v4();
+    let created = apply_document_mutation(
+      &base,
+      &DocumentMutation::AppendBlocks {
+        fragment: DocumentFragment {
+          schema_version: DOCUMENT_FRAGMENT_SCHEMA.to_string(),
+          blocks: vec![DocumentFragmentBlock::CalcTable {
+            workbook_id: "wb-ext-123".to_string(),
+            anchor_id: anchor_id.to_string(),
+            height: Some(320.0),
+            include_public_values: Some(true),
+            show_gridlines: Some(true),
+            show_headers: Some(false),
+          }],
+        },
+      },
+    )
+    .expect("append calc-table block");
+    assert_eq!(created.inserted_block_ids.len(), 1);
+    let calc_id = created.inserted_block_ids[0].clone();
+
+    let doc = yrs::Doc::new();
+    doc
+      .transact_mut()
+      .apply_update(Update::decode_v1(&created.state).unwrap())
+      .unwrap();
+    let links = crate::document_embed::calc_tables(&doc);
+    assert_eq!(links, vec![(calc_id.clone(), "wb-ext-123".to_string(), anchor_id)]);
+
+    {
+      let blocks = doc.get_or_insert_map("blocks");
+      let txn = doc.transact();
+      let yrs::Out::YMap(block) = blocks.get(&txn, &calc_id).expect("calc block") else {
+        panic!("calc-table map");
+      };
+      assert_eq!(
+        block_string(&block, &txn, "flavour").as_deref(),
+        Some("myoxus:calc-table")
+      );
+      assert_eq!(
+        block.get(&txn, "sys:version"),
+        Some(yrs::Out::Any(Any::Number(yrs::Number::Float(1.0))))
+      );
+      assert_eq!(block_string(&block, &txn, "workbookId").as_deref(), Some("wb-ext-123"));
+      assert_eq!(
+        block_string(&block, &txn, "anchorId").as_deref(),
+        Some(anchor_id.to_string().as_str())
+      );
+      assert_eq!(
+        block.get(&txn, "prop:height"),
+        Some(yrs::Out::Any(Any::Number(yrs::Number::Float(320.0))))
+      );
+      assert_eq!(
+        block.get(&txn, "prop:includePublicValues"),
+        Some(yrs::Out::Any(Any::Bool(true)))
+      );
+      assert_eq!(
+        block.get(&txn, "prop:showGridlines"),
+        Some(yrs::Out::Any(Any::Bool(true)))
+      );
+      assert_eq!(
+        block.get(&txn, "prop:showHeaders"),
+        Some(yrs::Out::Any(Any::Bool(false)))
+      );
+    }
+
+    // Update presentation properties via UpdateBlockProperties.
+    let updated = apply_document_mutation(
+      &created.state,
+      &DocumentMutation::UpdateBlockProperties {
+        block_id: calc_id.clone(),
+        properties: DocumentBlockProperties {
+          height: Some(DocumentAttributeChange::Set {
+            value: serde_json::Number::from(480),
+          }),
+          include_public_values: Some(DocumentAttributeChange::Set { value: false }),
+          show_gridlines: Some(DocumentAttributeChange::Remove {}),
+          show_headers: Some(DocumentAttributeChange::Set { value: true }),
+          ..Default::default()
+        },
+      },
+    )
+    .expect("update calc-table props");
+    let check = yrs::Doc::new();
+    check
+      .transact_mut()
+      .apply_update(Update::decode_v1(&updated.state).unwrap())
+      .unwrap();
+    let check_blocks = check.get_or_insert_map("blocks");
+    let txn = check.transact();
+    let yrs::Out::YMap(block) = check_blocks.get(&txn, &calc_id).expect("calc block") else {
+      panic!("calc-table map");
+    };
+    assert_eq!(
+      block.get(&txn, "prop:height"),
+      Some(yrs::Out::Any(Any::Number(yrs::Number::Float(480.0))))
+    );
+    assert_eq!(
+      block.get(&txn, "prop:includePublicValues"),
+      Some(yrs::Out::Any(Any::Bool(false)))
+    );
+    assert!(block.get(&txn, "prop:showGridlines").is_none());
+    assert_eq!(
+      block.get(&txn, "prop:showHeaders"),
+      Some(yrs::Out::Any(Any::Bool(true)))
+    );
+
+    // Inserting a second calc table after the first works under myoxus:note.
+    let second_anchor = Uuid::new_v4();
+    let inserted_after = apply_document_mutation(
+      &updated.state,
+      &DocumentMutation::InsertAfterBlock {
+        block_id: calc_id.clone(),
+        fragment: DocumentFragment {
+          schema_version: DOCUMENT_FRAGMENT_SCHEMA.to_string(),
+          blocks: vec![DocumentFragmentBlock::CalcTable {
+            workbook_id: "wb-ext-123".to_string(),
+            anchor_id: second_anchor.to_string(),
+            height: None,
+            include_public_values: None,
+            show_gridlines: None,
+            show_headers: None,
+          }],
+        },
+      },
+    )
+    .expect("insert calc-table after block");
+    assert_eq!(inserted_after.inserted_block_ids.len(), 1);
+
+    // Invalid calc-table fragments and mismatched property targets are rejected.
+    assert!(matches!(
+      apply_document_mutation(
+        &base,
+        &DocumentMutation::AppendBlocks {
+          fragment: DocumentFragment {
+            schema_version: DOCUMENT_FRAGMENT_SCHEMA.to_string(),
+            blocks: vec![DocumentFragmentBlock::CalcTable {
+              workbook_id: "wb-ext-123".to_string(),
+              anchor_id: "not-a-uuid".to_string(),
+              height: None,
+              include_public_values: None,
+              show_gridlines: None,
+              show_headers: None,
+            }],
+          },
+        },
+      ),
+      Err(DocumentMutationError::InvalidFragment)
+    ));
+    assert!(matches!(
+      apply_document_mutation(
+        &base,
+        &DocumentMutation::AppendBlocks {
+          fragment: DocumentFragment {
+            schema_version: DOCUMENT_FRAGMENT_SCHEMA.to_string(),
+            blocks: vec![DocumentFragmentBlock::CalcTable {
+              workbook_id: "wb-ext-123".to_string(),
+              anchor_id: anchor_id.to_string(),
+              height: Some(-10.0),
+              include_public_values: None,
+              show_gridlines: None,
+              show_headers: None,
+            }],
+          },
+        },
+      ),
+      Err(DocumentMutationError::InvalidFragment)
+    ));
+    assert!(matches!(
+      apply_document_mutation(
+        &updated.state,
+        &DocumentMutation::UpdateBlockProperties {
+          block_id: calc_id.clone(),
+          properties: DocumentBlockProperties {
+            heading_level: Some(2),
+            ..Default::default()
+          },
+        },
+      ),
+      Err(DocumentMutationError::InvalidBlockProperties)
+    ));
+    // Calc-table properties on a paragraph block must be rejected.
+    let paragraph_id = {
+      let blocks = doc.get_or_insert_map("blocks");
+      let txn = doc.transact();
+      blocks
+        .iter(&txn)
+        .find_map(|(id, value)| {
+          let yrs::Out::YMap(block) = value else {
+            return None;
+          };
+          (block_string(&block, &txn, "flavour").as_deref() == Some("myoxus:paragraph")).then(|| id.to_string())
+        })
+        .expect("paragraph block")
+    };
+    assert!(matches!(
+      apply_document_mutation(
+        &updated.state,
+        &DocumentMutation::UpdateBlockProperties {
+          block_id: paragraph_id,
+          properties: DocumentBlockProperties {
+            show_gridlines: Some(DocumentAttributeChange::Set { value: false }),
+            ..Default::default()
+          },
+        },
+      ),
+      Err(DocumentMutationError::InvalidBlockProperties)
+    ));
   }
 }

@@ -2,7 +2,7 @@
 
 //! The model owns reference semantics. The adapter owns the correspondence
 //! between stable identities, workbook ordinals and OPC relationships.
-use super::super::{metadata, sheet::prefix};
+use super::super::{PackageArchive, metadata, sheet::prefix};
 use super::package_edit::{Changes, edit_part};
 use super::{
   Action, Block, CellRef, DocState, EditError, Expr, InvalidOutput, InvalidPackage, LimitExceeded, Plan, Result,
@@ -16,8 +16,8 @@ pub(super) struct Tabs {
   pub dest: Vec<Option<usize>>,
   pub added: Option<String>,
   pub deleted: Option<String>,
-  relation: String,
-  position: usize,
+  pub relation: String,
+  pub position: usize,
   order: Vec<String>,
 }
 
@@ -25,6 +25,7 @@ pub(super) fn execute(
   cmd: &SheetCommand,
   revision: &Revision<'_>,
   ids: &mut Vec<SheetIdentity>,
+  preassigned_id: Option<Uuid>,
 ) -> Result<Option<(usize, Tabs, Workbook)>> {
   let book = &revision.opened.book;
   let locate = |id: &Uuid| ids.iter().position(|s| s.id == *id).ok_or(EditError::Invalid);
@@ -104,10 +105,15 @@ pub(super) fn execute(
   let mut relation = String::new();
   match cmd {
     SheetCommand::Add { name, .. } => {
+      if let Some(id) = preassigned_id {
+        if id.is_nil() || ids.iter().any(|s| s.id == id) {
+          return Err(EditError::Invalid);
+        }
+      }
       let file_id = (1..=ids.len() as u32 + 1)
         .find(|n| !ids.iter().any(|s| s.file_id == *n))
         .ok_or(InvalidOutput)?;
-      let id = Uuid::new_v4();
+      let id = preassigned_id.unwrap_or_else(Uuid::new_v4);
       after.sheet_mut(position).ok_or(InvalidOutput)?.file_id = file_id;
       ids.insert(
         position,
@@ -284,7 +290,7 @@ impl Tabs {
     &self,
     plan: &Plan<'_>,
     revision: &Revision<'_>,
-    zip: &mut craft_zip::Archive<'_>,
+    zip: &mut PackageArchive<'_>,
     changes: &mut Changes,
   ) -> Result<()> {
     if let Some(path) = &self.deleted {

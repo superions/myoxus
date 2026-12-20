@@ -523,6 +523,134 @@ pub struct EdgelessGroupSpec {
   pub morph_key: Option<String>,
 }
 
+/// Authoring spec for a `myoxus:code` block placed on a presentation slide.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgelessCodeSpec {
+  pub id: Option<String>,
+  pub bound: EdgelessBound,
+  pub code: String,
+  pub language: Option<String>,
+  pub wrap: bool,
+  pub caption: String,
+  pub preview: Option<bool>,
+  pub line_number: Option<bool>,
+  pub rotate: f64,
+  pub locked_by_self: bool,
+  pub deck_role: Option<DeckRole>,
+  pub morph_key: Option<String>,
+}
+
+impl Default for EdgelessCodeSpec {
+  fn default() -> Self {
+    Self {
+      id: None,
+      bound: EdgelessBound::new(0.0, 0.0, 480.0, 220.0),
+      code: String::new(),
+      language: None,
+      wrap: false,
+      caption: String::new(),
+      preview: None,
+      line_number: None,
+      rotate: 0.0,
+      locked_by_self: false,
+      deck_role: None,
+      morph_key: None,
+    }
+  }
+}
+
+/// Authoring spec for a `myoxus:latex` block placed on a presentation slide.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgelessLatexSpec {
+  pub id: Option<String>,
+  pub bound: EdgelessBound,
+  pub latex: String,
+  pub scale: f64,
+  pub rotate: f64,
+  pub locked_by_self: bool,
+  pub deck_role: Option<DeckRole>,
+  pub morph_key: Option<String>,
+}
+
+impl Default for EdgelessLatexSpec {
+  fn default() -> Self {
+    Self {
+      id: None,
+      bound: EdgelessBound::new(0.0, 0.0, 360.0, 80.0),
+      latex: String::new(),
+      scale: 1.0,
+      rotate: 0.0,
+      locked_by_self: false,
+      deck_role: None,
+      morph_key: None,
+    }
+  }
+}
+
+/// Authoring spec for a `myoxus:mermaid` diagram block placed on a presentation slide.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgelessMermaidSpec {
+  pub id: Option<String>,
+  pub bound: EdgelessBound,
+  pub source: String,
+  pub title: String,
+  pub caption: String,
+  pub diagram_type: Option<String>,
+  pub display_mode: String,
+  pub template_id: Option<String>,
+  pub locked_by_self: bool,
+  pub deck_role: Option<DeckRole>,
+  pub morph_key: Option<String>,
+}
+
+impl Default for EdgelessMermaidSpec {
+  fn default() -> Self {
+    Self {
+      id: None,
+      bound: EdgelessBound::new(0.0, 0.0, 520.0, 320.0),
+      source: String::new(),
+      title: String::new(),
+      caption: String::new(),
+      diagram_type: None,
+      display_mode: "display".to_string(),
+      template_id: None,
+      locked_by_self: false,
+      deck_role: None,
+      morph_key: None,
+    }
+  }
+}
+
+/// Authoring spec for a `myoxus:bpmn` diagram block placed on a presentation slide.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgelessBpmnSpec {
+  pub id: Option<String>,
+  pub bound: EdgelessBound,
+  pub title: String,
+  pub caption: String,
+  pub xml: String,
+  pub selected_head: Option<String>,
+  pub locked_by_self: bool,
+  pub deck_role: Option<DeckRole>,
+  pub morph_key: Option<String>,
+}
+
+impl Default for EdgelessBpmnSpec {
+  fn default() -> Self {
+    Self {
+      id: None,
+      bound: EdgelessBound::new(0.0, 0.0, 560.0, 340.0),
+      title: String::new(),
+      caption: String::new(),
+      xml: String::new(),
+      selected_head: None,
+      locked_by_self: false,
+      deck_role: None,
+      morph_key: None,
+    }
+  }
+}
+
 /// Programmatic builder producing canonical Virgultum Edgeless Yjs snapshots.
 pub struct EdgelessDocumentBuilder {
   doc: Doc,
@@ -939,17 +1067,80 @@ impl EdgelessDocumentBuilder {
     id
   }
 
+  pub fn add_code(&mut self, frame_id: Option<&str>, spec: EdgelessCodeSpec) -> String {
+    let id = spec.id.clone().unwrap_or_else(|| self.alloc_id("code"));
+    let index = self.alloc_layer_index();
+    let mut txn = self.doc.transact_mut();
+    write_code_block(&self.blocks, &mut txn, &id, &index, &spec);
+    self.surface_children.push_back(&mut txn, id.as_str());
+    drop(txn);
+
+    if let Some(fid) = frame_id {
+      self.attach_to_frame(fid, &id);
+    }
+    id
+  }
+
+  pub fn add_latex(&mut self, frame_id: Option<&str>, spec: EdgelessLatexSpec) -> String {
+    let id = spec.id.clone().unwrap_or_else(|| self.alloc_id("ltx"));
+    let index = self.alloc_layer_index();
+    let mut txn = self.doc.transact_mut();
+    write_latex_block(&self.blocks, &mut txn, &id, &index, &spec);
+    self.surface_children.push_back(&mut txn, id.as_str());
+    drop(txn);
+
+    if let Some(fid) = frame_id {
+      self.attach_to_frame(fid, &id);
+    }
+    id
+  }
+
+  pub fn add_mermaid(&mut self, frame_id: Option<&str>, spec: EdgelessMermaidSpec) -> String {
+    let id = spec.id.clone().unwrap_or_else(|| self.alloc_id("mmd"));
+    let index = self.alloc_layer_index();
+    let mut txn = self.doc.transact_mut();
+    write_mermaid_block(&self.blocks, &mut txn, &id, &index, &spec);
+    self.surface_children.push_back(&mut txn, id.as_str());
+    drop(txn);
+
+    if let Some(fid) = frame_id {
+      self.attach_to_frame(fid, &id);
+    }
+    id
+  }
+
+  pub fn add_bpmn(&mut self, frame_id: Option<&str>, spec: EdgelessBpmnSpec) -> String {
+    let id = spec.id.clone().unwrap_or_else(|| self.alloc_id("bpmn"));
+    let index = self.alloc_layer_index();
+    let mut txn = self.doc.transact_mut();
+    write_bpmn_block(
+      &self.blocks,
+      &mut txn,
+      &id,
+      &index,
+      &spec,
+      &mut self.deterministic_id_seq,
+    );
+    self.surface_children.push_back(&mut txn, id.as_str());
+    drop(txn);
+
+    if let Some(fid) = frame_id {
+      self.attach_to_frame(fid, &id);
+    }
+    id
+  }
+
   pub fn encode_update_v1(&self) -> Vec<u8> {
     self.doc.transact().encode_state_as_update_v1(&StateVector::default())
   }
 }
 
-fn next_id(prefix: &str) -> String {
+pub(crate) fn next_id(prefix: &str) -> String {
   let raw = Uuid::new_v4().simple().to_string();
   format!("{prefix}-{}", &raw[..12])
 }
 
-fn alloc_id_from(seq: &mut Option<u64>, prefix: &str) -> String {
+pub(crate) fn alloc_id_from(seq: &mut Option<u64>, prefix: &str) -> String {
   if let Some(counter) = seq.as_mut() {
     *counter += 1;
     format!("{prefix}-{:012x}", *counter)
@@ -958,7 +1149,7 @@ fn alloc_id_from(seq: &mut Option<u64>, prefix: &str) -> String {
   }
 }
 
-fn create_block(
+pub(crate) fn create_block(
   blocks: &yrs::MapRef,
   txn: &mut yrs::TransactionMut<'_>,
   id: &str,
@@ -972,7 +1163,153 @@ fn create_block(
   block
 }
 
-fn endpoint_to_any(endpoint: &EdgelessConnectorEndpoint) -> Any {
+pub(crate) fn write_code_block(
+  blocks: &yrs::MapRef,
+  txn: &mut yrs::TransactionMut<'_>,
+  id: &str,
+  index: &str,
+  spec: &EdgelessCodeSpec,
+) {
+  let block = create_block(blocks, txn, id, "myoxus:code", 1);
+  let _ = block.insert(txn, "sys:children", yrs::ArrayPrelim::default());
+  block.insert(txn, "prop:xywh", spec.bound.to_xywh().as_str());
+  block.insert(txn, "prop:index", index);
+  block.insert(txn, "prop:rotate", spec.rotate);
+  block.insert(txn, "prop:lockedBySelf", spec.locked_by_self);
+  let text = block.insert(txn, "prop:text", yrs::TextPrelim::new(""));
+  if !spec.code.is_empty() {
+    text.insert(txn, 0, &spec.code);
+  }
+  if let Some(lang) = spec.language.as_deref().filter(|s| !s.trim().is_empty()) {
+    block.insert(txn, "prop:language", lang);
+  }
+  block.insert(txn, "prop:wrap", spec.wrap);
+  block.insert(txn, "prop:caption", spec.caption.as_str());
+  if let Some(preview) = spec.preview {
+    block.insert(txn, "prop:preview", preview);
+  }
+  if let Some(line_number) = spec.line_number {
+    block.insert(txn, "prop:lineNumber", line_number);
+  }
+  if let Some(role) = spec.deck_role {
+    block.insert(txn, "prop:deckRole", role.as_str());
+  }
+  if let Some(morph) = spec.morph_key.as_deref() {
+    block.insert(txn, "prop:morphKey", morph);
+  }
+}
+
+pub(crate) fn write_latex_block(
+  blocks: &yrs::MapRef,
+  txn: &mut yrs::TransactionMut<'_>,
+  id: &str,
+  index: &str,
+  spec: &EdgelessLatexSpec,
+) {
+  let block = create_block(blocks, txn, id, "myoxus:latex", 1);
+  let _ = block.insert(txn, "sys:children", yrs::ArrayPrelim::default());
+  block.insert(txn, "prop:xywh", spec.bound.to_xywh().as_str());
+  block.insert(txn, "prop:index", index);
+  block.insert(txn, "prop:scale", spec.scale);
+  block.insert(txn, "prop:rotate", spec.rotate);
+  block.insert(txn, "prop:lockedBySelf", spec.locked_by_self);
+  block.insert(txn, "prop:latex", spec.latex.as_str());
+  if let Some(role) = spec.deck_role {
+    block.insert(txn, "prop:deckRole", role.as_str());
+  }
+  if let Some(morph) = spec.morph_key.as_deref() {
+    block.insert(txn, "prop:morphKey", morph);
+  }
+}
+
+pub(crate) fn write_mermaid_block(
+  blocks: &yrs::MapRef,
+  txn: &mut yrs::TransactionMut<'_>,
+  id: &str,
+  index: &str,
+  spec: &EdgelessMermaidSpec,
+) {
+  let block = create_block(blocks, txn, id, "myoxus:mermaid", 2);
+  let _ = block.insert(txn, "sys:children", yrs::ArrayPrelim::default());
+  let _ = block.insert(txn, "prop:childElementIds", yrs::MapPrelim::default());
+  block.insert(txn, "prop:xywh", spec.bound.to_xywh().as_str());
+  block.insert(txn, "prop:index", index);
+  block.insert(txn, "prop:lockedBySelf", spec.locked_by_self);
+  block.insert(txn, "prop:diagramVersion", 1.0_f64);
+  block.insert(txn, "prop:familyData", "");
+  let display_mode = if spec.display_mode.trim().is_empty() {
+    "display"
+  } else {
+    spec.display_mode.as_str()
+  };
+  block.insert(txn, "prop:displayMode", display_mode);
+  let source = block.insert(txn, "prop:source", yrs::TextPrelim::new(""));
+  if !spec.source.is_empty() {
+    source.insert(txn, 0, &spec.source);
+  }
+  block.insert(txn, "prop:lastValidSource", spec.source.as_str());
+  block.insert(txn, "prop:sourceHash", "");
+  let title = block.insert(txn, "prop:title", yrs::TextPrelim::new(""));
+  if !spec.title.is_empty() {
+    title.insert(txn, 0, &spec.title);
+  }
+  if !spec.caption.is_empty() {
+    block.insert(txn, "prop:caption", spec.caption.as_str());
+  }
+  if let Some(diagram_type) = spec.diagram_type.as_deref().filter(|s| !s.trim().is_empty()) {
+    block.insert(txn, "prop:diagramType", diagram_type);
+  }
+  if let Some(template_id) = spec.template_id.as_deref().filter(|s| !s.trim().is_empty()) {
+    block.insert(txn, "prop:templateId", template_id);
+  }
+  if let Some(role) = spec.deck_role {
+    block.insert(txn, "prop:deckRole", role.as_str());
+  }
+  if let Some(morph) = spec.morph_key.as_deref() {
+    block.insert(txn, "prop:morphKey", morph);
+  }
+}
+
+pub(crate) fn write_bpmn_block(
+  blocks: &yrs::MapRef,
+  txn: &mut yrs::TransactionMut<'_>,
+  id: &str,
+  index: &str,
+  spec: &EdgelessBpmnSpec,
+  id_seq: &mut Option<u64>,
+) {
+  let block = create_block(blocks, txn, id, "myoxus:bpmn", 2);
+  let _ = block.insert(txn, "sys:children", yrs::ArrayPrelim::default());
+  block.insert(txn, "prop:xywh", spec.bound.to_xywh().as_str());
+  block.insert(txn, "prop:index", index);
+  block.insert(txn, "prop:lockedBySelf", spec.locked_by_self);
+  let title = block.insert(txn, "prop:title", yrs::TextPrelim::new(""));
+  if !spec.title.is_empty() {
+    title.insert(txn, 0, &spec.title);
+  }
+  block.insert(txn, "prop:caption", spec.caption.as_str());
+  let heads = block.insert(txn, "prop:sourceHeads", yrs::MapPrelim::default());
+  let _links = block.insert(txn, "prop:sourceLinks", yrs::MapPrelim::default());
+  if !spec.xml.is_empty() {
+    let head_id = spec
+      .selected_head
+      .clone()
+      .filter(|s| !s.trim().is_empty())
+      .unwrap_or_else(|| alloc_id_from(id_seq, "head"));
+    heads.insert(txn, head_id.as_str(), spec.xml.as_str());
+    block.insert(txn, "prop:selectedHead", head_id.as_str());
+  } else {
+    block.insert(txn, "prop:selectedHead", "");
+  }
+  if let Some(role) = spec.deck_role {
+    block.insert(txn, "prop:deckRole", role.as_str());
+  }
+  if let Some(morph) = spec.morph_key.as_deref() {
+    block.insert(txn, "prop:morphKey", morph);
+  }
+}
+
+pub(crate) fn endpoint_to_any(endpoint: &EdgelessConnectorEndpoint) -> Any {
   let mut map = HashMap::new();
   if let Some(id) = &endpoint.id {
     map.insert("id".to_string(), Any::String(id.clone().into()));
@@ -986,7 +1323,7 @@ fn endpoint_to_any(endpoint: &EdgelessConnectorEndpoint) -> Any {
   Any::Map(Arc::new(map))
 }
 
-fn write_rich_block(
+pub(crate) fn write_rich_block(
   blocks: &yrs::MapRef,
   txn: &mut yrs::TransactionMut<'_>,
   rich: &EdgelessRichBlock,
@@ -1147,6 +1484,10 @@ pub enum EdgelessSlideElement {
   SurfaceText(EdgelessSurfaceTextElement),
   Connector(EdgelessConnectorElement),
   Group(EdgelessGroupElement),
+  Code(EdgelessCodeElement),
+  Latex(EdgelessLatexElement),
+  Mermaid(EdgelessMermaidElement),
+  Bpmn(EdgelessBpmnElement),
 }
 
 impl EdgelessSlideElement {
@@ -1159,6 +1500,10 @@ impl EdgelessSlideElement {
       Self::SurfaceText(e) => &e.id,
       Self::Connector(e) => &e.id,
       Self::Group(e) => &e.id,
+      Self::Code(e) => &e.id,
+      Self::Latex(e) => &e.id,
+      Self::Mermaid(e) => &e.id,
+      Self::Bpmn(e) => &e.id,
     }
   }
 
@@ -1171,6 +1516,10 @@ impl EdgelessSlideElement {
       Self::SurfaceText(e) => &e.index,
       Self::Connector(e) => &e.index,
       Self::Group(e) => &e.index,
+      Self::Code(e) => &e.index,
+      Self::Latex(e) => &e.index,
+      Self::Mermaid(e) => &e.index,
+      Self::Bpmn(e) => &e.index,
     }
   }
 
@@ -1183,6 +1532,10 @@ impl EdgelessSlideElement {
       Self::SurfaceText(e) => e.bound,
       Self::Connector(e) => e.bound,
       Self::Group(e) => e.bound,
+      Self::Code(e) => e.bound,
+      Self::Latex(e) => e.bound,
+      Self::Mermaid(e) => e.bound,
+      Self::Bpmn(e) => e.bound,
     }
   }
 
@@ -1195,6 +1548,10 @@ impl EdgelessSlideElement {
       Self::SurfaceText(e) => e.deck_role,
       Self::Connector(e) => e.deck_role,
       Self::Group(e) => e.deck_role,
+      Self::Code(e) => e.deck_role,
+      Self::Latex(e) => e.deck_role,
+      Self::Mermaid(e) => e.deck_role,
+      Self::Bpmn(e) => e.deck_role,
     }
   }
 
@@ -1207,6 +1564,10 @@ impl EdgelessSlideElement {
       Self::SurfaceText(e) => e.morph_key.as_deref(),
       Self::Connector(e) => e.morph_key.as_deref(),
       Self::Group(e) => e.morph_key.as_deref(),
+      Self::Code(e) => e.morph_key.as_deref(),
+      Self::Latex(e) => e.morph_key.as_deref(),
+      Self::Mermaid(e) => e.morph_key.as_deref(),
+      Self::Bpmn(e) => e.morph_key.as_deref(),
     }
   }
 }
@@ -1338,6 +1699,70 @@ pub struct EdgelessGroupElement {
   pub morph_key: Option<String>,
 }
 
+/// Decoded `myoxus:code` block placed on a presentation slide.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EdgelessCodeElement {
+  pub id: String,
+  pub index: String,
+  pub bound: EdgelessBound,
+  pub code: String,
+  pub language: Option<String>,
+  pub wrap: bool,
+  pub caption: String,
+  pub preview: Option<bool>,
+  pub line_number: Option<bool>,
+  pub rotate: f64,
+  pub locked_by_self: bool,
+  pub deck_role: Option<DeckRole>,
+  pub morph_key: Option<String>,
+}
+
+/// Decoded `myoxus:latex` block placed on a presentation slide.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EdgelessLatexElement {
+  pub id: String,
+  pub index: String,
+  pub bound: EdgelessBound,
+  pub latex: String,
+  pub scale: f64,
+  pub rotate: f64,
+  pub locked_by_self: bool,
+  pub deck_role: Option<DeckRole>,
+  pub morph_key: Option<String>,
+}
+
+/// Decoded `myoxus:mermaid` diagram block placed on a presentation slide.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EdgelessMermaidElement {
+  pub id: String,
+  pub index: String,
+  pub bound: EdgelessBound,
+  pub source: String,
+  pub title: String,
+  pub caption: String,
+  pub diagram_type: Option<String>,
+  pub display_mode: String,
+  pub template_id: Option<String>,
+  pub locked_by_self: bool,
+  pub deck_role: Option<DeckRole>,
+  pub morph_key: Option<String>,
+}
+
+/// Decoded `myoxus:bpmn` diagram block placed on a presentation slide.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EdgelessBpmnElement {
+  pub id: String,
+  pub index: String,
+  pub bound: EdgelessBound,
+  pub title: String,
+  pub caption: String,
+  pub xml: String,
+  pub selected_head: Option<String>,
+  pub locked_by_self: bool,
+  pub deck_role: Option<DeckRole>,
+  pub morph_key: Option<String>,
+}
+
 /// Decoded presentation slide (`myoxus:frame`) with its resolved members.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EdgelessFrameSnapshot {
@@ -1375,7 +1800,7 @@ pub struct EdgelessDeckSnapshot {
 #[instrument(skip(snapshot_bytes), fields(bytes = snapshot_bytes.len()))]
 pub fn read_edgeless_deck(snapshot_bytes: &[u8]) -> Result<EdgelessDeckSnapshot, EdgelessReadError> {
   let doc = Doc::new();
-  let blocks = doc.get_or_insert_map("blocks");
+  let _blocks = doc.get_or_insert_map("blocks");
   if !snapshot_bytes.is_empty() {
     let update = Update::decode_v1(snapshot_bytes).map_err(|err| EdgelessReadError::InvalidUpdate(err.to_string()))?;
     let mut txn = doc.transact_mut();
@@ -1383,7 +1808,12 @@ pub fn read_edgeless_deck(snapshot_bytes: &[u8]) -> Result<EdgelessDeckSnapshot,
       .apply_update(update)
       .map_err(|err| EdgelessReadError::InvalidUpdate(err.to_string()))?;
   }
+  read_edgeless_deck_from_doc(&doc)
+}
 
+/// Decode an already-materialized [`yrs::Doc`] into a typed [`EdgelessDeckSnapshot`].
+pub fn read_edgeless_deck_from_doc(doc: &Doc) -> Result<EdgelessDeckSnapshot, EdgelessReadError> {
+  let blocks = doc.get_or_insert_map("blocks");
   let txn = doc.transact();
   if blocks.len(&txn) == 0 {
     return Err(EdgelessReadError::MissingBlocksRoot);
@@ -1398,6 +1828,10 @@ pub fn read_edgeless_deck(snapshot_bytes: &[u8]) -> Result<EdgelessDeckSnapshot,
   let mut rich_budget: usize = MAX_RICH_BLOCKS;
   let mut table_cell_budget: usize = MAX_DECK_TABLE_CELLS;
 
+  let mut surface_child_ids: HashSet<String> = HashSet::new();
+  let mut rich_container_child_ids: HashSet<String> = HashSet::new();
+  let mut deferred_slide_blocks: Vec<(String, String, yrs::MapRef)> = Vec::new();
+
   for (block_id, value) in blocks.iter(&txn) {
     let Out::YMap(block) = value else { continue };
     let flavour = resolve_flavour(&map_string(&block, &txn, "sys:flavour").unwrap_or_default()).to_string();
@@ -1407,6 +1841,13 @@ pub fn read_edgeless_deck(snapshot_bytes: &[u8]) -> Result<EdgelessDeckSnapshot,
       }
       "myoxus:surface" => {
         surface_id = Some(block_id.to_string());
+        if let Some(Out::YArray(children)) = block.get(&txn, "sys:children") {
+          for child_val in children.iter(&txn) {
+            if let Out::Any(Any::String(cid)) = child_val {
+              surface_child_ids.insert(cid.to_string());
+            }
+          }
+        }
         if let Some(val) = block.get(&txn, "prop:presentationDeckMeta")
           && let Some(json_val) = out_to_json(val, &txn, 0)
         {
@@ -1425,6 +1866,7 @@ pub fn read_edgeless_deck(snapshot_bytes: &[u8]) -> Result<EdgelessDeckSnapshot,
         raw_frames.push(parse_frame(block_id, &block, &txn));
       }
       "myoxus:edgeless-text" => {
+        collect_direct_sys_children(&block, &txn, &mut rich_container_child_ids);
         let parsed = parse_edgeless_text(
           block_id,
           &block,
@@ -1441,6 +1883,7 @@ pub fn read_edgeless_deck(snapshot_bytes: &[u8]) -> Result<EdgelessDeckSnapshot,
         all_elements.insert(block_id.to_string(), EdgelessSlideElement::Image(parsed));
       }
       "myoxus:note" => {
+        collect_direct_sys_children(&block, &txn, &mut rich_container_child_ids);
         let parsed = parse_note_block(
           block_id,
           &block,
@@ -1452,8 +1895,48 @@ pub fn read_edgeless_deck(snapshot_bytes: &[u8]) -> Result<EdgelessDeckSnapshot,
         );
         all_elements.insert(block_id.to_string(), EdgelessSlideElement::Note(parsed));
       }
+      "myoxus:paragraph" | "myoxus:list" | "myoxus:callout" | "myoxus:footnote-definition" => {
+        collect_direct_sys_children(&block, &txn, &mut rich_container_child_ids);
+      }
+      "myoxus:code" | "myoxus:latex" | "myoxus:mermaid" | "myoxus:bpmn" => {
+        deferred_slide_blocks.push((block_id.to_string(), flavour, block));
+      }
       _ => {}
     }
+  }
+
+  let mut explicit_slide_block_ids: HashSet<String> = HashSet::new();
+  for frame in &raw_frames {
+    for cid in &frame.explicit_child_ids {
+      explicit_slide_block_ids.insert(cid.clone());
+    }
+  }
+  for el in all_elements.values() {
+    if let EdgelessSlideElement::Group(group) = el {
+      for cid in &group.child_ids {
+        explicit_slide_block_ids.insert(cid.clone());
+      }
+    }
+  }
+
+  for (block_id, flavour, block) in deferred_slide_blocks {
+    let has_xywh = map_string(&block, &txn, "prop:xywh")
+      .and_then(|s| EdgelessBound::from_xywh(&s))
+      .is_some();
+    let is_slide_element = surface_child_ids.contains(&block_id)
+      || explicit_slide_block_ids.contains(&block_id)
+      || (!rich_container_child_ids.contains(&block_id) && has_xywh);
+    if !is_slide_element {
+      continue;
+    }
+    let parsed = match flavour.as_str() {
+      "myoxus:code" => EdgelessSlideElement::Code(parse_code_block(&block_id, &block, &txn)),
+      "myoxus:latex" => EdgelessSlideElement::Latex(parse_latex_block(&block_id, &block, &txn)),
+      "myoxus:mermaid" => EdgelessSlideElement::Mermaid(parse_mermaid_block(&block_id, &block, &txn)),
+      "myoxus:bpmn" => EdgelessSlideElement::Bpmn(parse_bpmn_block(&block_id, &block, &txn)),
+      _ => continue,
+    };
+    all_elements.insert(block_id, parsed);
   }
 
   // Compute group bounds from their children so spatial containment works accurately on groups.
@@ -1702,7 +2185,7 @@ fn compute_group_bound(
   }
 }
 
-fn surface_elements_map(surface: &yrs::MapRef, txn: &impl ReadTxn) -> Option<yrs::MapRef> {
+pub(crate) fn surface_elements_map(surface: &yrs::MapRef, txn: &impl ReadTxn) -> Option<yrs::MapRef> {
   let Out::YMap(boxed) = surface.get(txn, "prop:elements")? else {
     return None;
   };
@@ -1819,6 +2302,121 @@ fn parse_note_block(
       .unwrap_or_default(),
     background: read_color_prop(block, txn, "prop:background").unwrap_or_else(|| "#ffffff".to_string()),
     blocks: read_child_rich_blocks(block, blocks, txn, 0, rich_visited, rich_budget, table_cell_budget),
+    locked_by_self: map_bool(block, txn, "prop:lockedBySelf").unwrap_or(false),
+    deck_role: map_string(block, txn, "prop:deckRole").and_then(|s| DeckRole::parse(&s)),
+    morph_key: map_string(block, txn, "prop:morphKey").filter(|s| !s.is_empty()),
+  }
+}
+
+fn collect_direct_sys_children(block: &yrs::MapRef, txn: &impl ReadTxn, out: &mut HashSet<String>) {
+  if let Some(Out::YArray(children)) = block.get(txn, "sys:children") {
+    for child_val in children.iter(txn) {
+      if let Out::Any(Any::String(cid)) = child_val {
+        out.insert(cid.to_string());
+      }
+    }
+  }
+}
+
+fn parse_code_block(id: &str, block: &yrs::MapRef, txn: &impl ReadTxn) -> EdgelessCodeElement {
+  EdgelessCodeElement {
+    id: id.to_string(),
+    index: map_string(block, txn, "prop:index").unwrap_or_default(),
+    bound: map_string(block, txn, "prop:xywh")
+      .and_then(|s| EdgelessBound::from_xywh(&s))
+      .unwrap_or_default(),
+    code: read_text_or_string(block, txn, "prop:text").unwrap_or_default(),
+    language: map_string(block, txn, "prop:language").filter(|s| !s.trim().is_empty()),
+    wrap: map_bool(block, txn, "prop:wrap").unwrap_or(false),
+    caption: map_string(block, txn, "prop:caption").unwrap_or_default(),
+    preview: map_bool(block, txn, "prop:preview"),
+    line_number: map_bool(block, txn, "prop:lineNumber"),
+    rotate: map_f64(block, txn, "prop:rotate").unwrap_or(0.0),
+    locked_by_self: map_bool(block, txn, "prop:lockedBySelf").unwrap_or(false),
+    deck_role: map_string(block, txn, "prop:deckRole").and_then(|s| DeckRole::parse(&s)),
+    morph_key: map_string(block, txn, "prop:morphKey").filter(|s| !s.is_empty()),
+  }
+}
+
+fn parse_latex_block(id: &str, block: &yrs::MapRef, txn: &impl ReadTxn) -> EdgelessLatexElement {
+  EdgelessLatexElement {
+    id: id.to_string(),
+    index: map_string(block, txn, "prop:index").unwrap_or_default(),
+    bound: map_string(block, txn, "prop:xywh")
+      .and_then(|s| EdgelessBound::from_xywh(&s))
+      .unwrap_or_default(),
+    latex: read_text_or_string(block, txn, "prop:latex").unwrap_or_default(),
+    scale: map_f64(block, txn, "prop:scale").unwrap_or(1.0),
+    rotate: map_f64(block, txn, "prop:rotate").unwrap_or(0.0),
+    locked_by_self: map_bool(block, txn, "prop:lockedBySelf").unwrap_or(false),
+    deck_role: map_string(block, txn, "prop:deckRole").and_then(|s| DeckRole::parse(&s)),
+    morph_key: map_string(block, txn, "prop:morphKey").filter(|s| !s.is_empty()),
+  }
+}
+
+fn parse_mermaid_block(id: &str, block: &yrs::MapRef, txn: &impl ReadTxn) -> EdgelessMermaidElement {
+  let source = read_text_or_string(block, txn, "prop:source")
+    .filter(|s| !s.is_empty())
+    .or_else(|| map_string(block, txn, "prop:lastValidSource"))
+    .unwrap_or_default();
+  EdgelessMermaidElement {
+    id: id.to_string(),
+    index: map_string(block, txn, "prop:index").unwrap_or_default(),
+    bound: map_string(block, txn, "prop:xywh")
+      .and_then(|s| EdgelessBound::from_xywh(&s))
+      .unwrap_or_default(),
+    source,
+    title: read_text_or_string(block, txn, "prop:title").unwrap_or_default(),
+    caption: map_string(block, txn, "prop:caption").unwrap_or_default(),
+    diagram_type: map_string(block, txn, "prop:diagramType").filter(|s| !s.trim().is_empty()),
+    display_mode: map_string(block, txn, "prop:displayMode").unwrap_or_else(|| "display".to_string()),
+    template_id: map_string(block, txn, "prop:templateId").filter(|s| !s.trim().is_empty()),
+    locked_by_self: map_bool(block, txn, "prop:lockedBySelf").unwrap_or(false),
+    deck_role: map_string(block, txn, "prop:deckRole").and_then(|s| DeckRole::parse(&s)),
+    morph_key: map_string(block, txn, "prop:morphKey").filter(|s| !s.is_empty()),
+  }
+}
+
+fn parse_bpmn_block(id: &str, block: &yrs::MapRef, txn: &impl ReadTxn) -> EdgelessBpmnElement {
+  let selected_head = map_string(block, txn, "prop:selectedHead").filter(|s| !s.trim().is_empty());
+  let mut heads: Vec<(String, String)> = Vec::new();
+  if let Some(val) = block.get(txn, "prop:sourceHeads") {
+    match val {
+      Out::YMap(map) => {
+        for (k, v) in map.iter(txn) {
+          if let Out::Any(Any::String(s)) = v {
+            heads.push((k.to_string(), s.to_string()));
+          } else if let Out::YText(t) = v {
+            heads.push((k.to_string(), t.get_string(txn)));
+          }
+        }
+      }
+      Out::Any(Any::Map(map)) => {
+        for (k, v) in map.iter() {
+          if let Any::String(s) = v {
+            heads.push((k.clone(), s.to_string()));
+          }
+        }
+      }
+      _ => {}
+    }
+  }
+  heads.sort_by(|a, b| a.0.cmp(&b.0));
+  let xml = selected_head
+    .as_deref()
+    .and_then(|head| heads.iter().find(|(k, _)| k == head).map(|(_, v)| v.clone()))
+    .or_else(|| heads.first().map(|(_, v)| v.clone()))
+    .unwrap_or_default();
+  EdgelessBpmnElement {
+    id: id.to_string(),
+    index: map_string(block, txn, "prop:index").unwrap_or_default(),
+    bound: map_string(block, txn, "prop:xywh")
+      .and_then(|s| EdgelessBound::from_xywh(&s))
+      .unwrap_or_default(),
+    title: read_text_or_string(block, txn, "prop:title").unwrap_or_default(),
+    caption: map_string(block, txn, "prop:caption").unwrap_or_default(),
+    xml,
+    selected_head,
     locked_by_self: map_bool(block, txn, "prop:lockedBySelf").unwrap_or(false),
     deck_role: map_string(block, txn, "prop:deckRole").and_then(|s| DeckRole::parse(&s)),
     morph_key: map_string(block, txn, "prop:morphKey").filter(|s| !s.is_empty()),
@@ -2222,7 +2820,7 @@ fn extract_ytext_segments(text: &yrs::TextRef, txn: &impl ReadTxn) -> Vec<YjsTex
   segments
 }
 
-fn read_text_or_string(map: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> Option<String> {
+pub(crate) fn read_text_or_string(map: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> Option<String> {
   match map.get(txn, key) {
     Some(Out::YText(text)) => Some(text.get_string(txn)),
     Some(Out::Any(Any::String(s))) => Some(s.to_string()),
@@ -2230,7 +2828,7 @@ fn read_text_or_string(map: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> Opti
   }
 }
 
-fn read_color_prop(map: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> Option<String> {
+pub(crate) fn read_color_prop(map: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> Option<String> {
   match map.get(txn, key) {
     Some(Out::Any(Any::String(s))) => Some(s.to_string()),
     Some(Out::Any(Any::Map(m))) => m
@@ -2280,21 +2878,21 @@ fn read_connector_endpoint(map: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> 
   EdgelessConnectorEndpoint { id, position }
 }
 
-fn map_string(map: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> Option<String> {
+pub(crate) fn map_string(map: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> Option<String> {
   match map.get(txn, key) {
     Some(Out::Any(Any::String(s))) => Some(s.to_string()),
     _ => None,
   }
 }
 
-fn map_bool(map: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> Option<bool> {
+pub(crate) fn map_bool(map: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> Option<bool> {
   match map.get(txn, key) {
     Some(Out::Any(Any::Bool(b))) => Some(b),
     _ => None,
   }
 }
 
-fn map_f64(map: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> Option<f64> {
+pub(crate) fn map_f64(map: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> Option<f64> {
   match map.get(txn, key) {
     Some(Out::Any(Any::Number(n))) => n.as_f64().filter(|v| v.is_finite()),
     Some(Out::Any(Any::BigInt(n))) => Some(n as f64),
@@ -2302,7 +2900,7 @@ fn map_f64(map: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> Option<f64> {
   }
 }
 
-fn out_to_json(val: Out, txn: &impl ReadTxn, depth: usize) -> Option<serde_json::Value> {
+pub(crate) fn out_to_json(val: Out, txn: &impl ReadTxn, depth: usize) -> Option<serde_json::Value> {
   if depth > 32 {
     return None;
   }
@@ -2744,5 +3342,95 @@ mod tests {
       table_count, 1,
       "DAG-shared table must be read at most once across the deck"
     );
+  }
+
+  #[test]
+  fn slide_code_latex_mermaid_bpmn_blocks_roundtrip_through_reader_and_portable_snapshot() {
+    let mut builder = EdgelessDocumentBuilder::new_deterministic("Technical Architecture");
+    let slide1 = builder.add_frame(EdgelessFrameSpec {
+      title: "Diagrams & Code".into(),
+      bound: EdgelessBound::new(0.0, 0.0, 960.0, 540.0),
+      ..Default::default()
+    });
+    let code_id = builder.add_code(
+      Some(&slide1),
+      EdgelessCodeSpec {
+        bound: EdgelessBound::new(40.0, 60.0, 400.0, 180.0),
+        code: "fn main() { println!(\"ok\"); }".into(),
+        language: Some("rust".into()),
+        wrap: true,
+        caption: "Entrypoint".into(),
+        line_number: Some(true),
+        ..Default::default()
+      },
+    );
+    let latex_id = builder.add_latex(
+      Some(&slide1),
+      EdgelessLatexSpec {
+        bound: EdgelessBound::new(40.0, 260.0, 400.0, 80.0),
+        latex: "E = mc^2".into(),
+        scale: 1.25,
+        ..Default::default()
+      },
+    );
+    let mermaid_id = builder.add_mermaid(
+      Some(&slide1),
+      EdgelessMermaidSpec {
+        bound: EdgelessBound::new(480.0, 60.0, 440.0, 210.0),
+        source: "flowchart LR\n  A[Client] --> B[Server]".into(),
+        title: "Request Flow".into(),
+        caption: "Sync path".into(),
+        diagram_type: Some("flowchart".into()),
+        ..Default::default()
+      },
+    );
+    let bpmn_id = builder.add_bpmn(
+      Some(&slide1),
+      EdgelessBpmnSpec {
+        bound: EdgelessBound::new(480.0, 290.0, 440.0, 210.0),
+        title: "Approval Process".into(),
+        caption: "Governance".into(),
+        xml: "<bpmn:definitions id=\"d1\"/>".into(),
+        ..Default::default()
+      },
+    );
+
+    let encoded = builder.encode_update_v1();
+    let deck = read_edgeless_deck(&encoded).expect("decode slide rich blocks");
+    assert_eq!(deck.frames.len(), 1);
+    assert!(deck.unframed_elements.is_empty());
+    assert_eq!(deck.frames[0].elements.len(), 4);
+
+    assert!(deck.frames[0].elements.iter().any(|el| matches!(
+      el,
+      EdgelessSlideElement::Code(c)
+        if c.id == code_id && c.language.as_deref() == Some("rust") && c.code.contains("println!") && c.wrap
+    )));
+    assert!(deck.frames[0].elements.iter().any(|el| matches!(
+      el,
+      EdgelessSlideElement::Latex(l) if l.id == latex_id && l.latex == "E = mc^2" && (l.scale - 1.25).abs() < 1e-6
+    )));
+    assert!(deck.frames[0].elements.iter().any(|el| matches!(
+      el,
+      EdgelessSlideElement::Mermaid(m)
+        if m.id == mermaid_id && m.source.contains("flowchart LR") && m.title == "Request Flow"
+    )));
+    assert!(deck.frames[0].elements.iter().any(|el| matches!(
+      el,
+      EdgelessSlideElement::Bpmn(b)
+        if b.id == bpmn_id && b.title == "Approval Process" && b.xml == "<bpmn:definitions id=\"d1\"/>"
+    )));
+
+    // Verify lossless roundtrip through native/portable snapshot.
+    let snap = document_to_snapshot(&encoded, "doc-tech-1", "Technical Architecture").expect("snapshot");
+    let blocks_val: Vec<PortableSnapshotBlock> =
+      serde_json::from_value(snap["blocks"].clone()).expect("portable blocks");
+    let rebuilt = snapshot_blocks_to_yjs(&blocks_val).expect("rebuild yjs");
+    let roundtripped = read_edgeless_deck(&rebuilt).expect("re-read deck");
+    assert_eq!(roundtripped.frames[0].elements.len(), 4);
+    assert!(roundtripped.frames[0].elements.iter().any(|el| matches!(
+      el,
+      EdgelessSlideElement::Bpmn(b) if b.xml == "<bpmn:definitions id=\"d1\"/>"
+    )));
   }
 }

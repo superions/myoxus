@@ -27,6 +27,23 @@ pub fn tool_success_with_summary(value: Value, summary: impl Into<String>) -> Ca
   result
 }
 
+/// Keep payload-heavy visual results in structured content with a short text summary
+/// plus inline MCP `ImageContent` blocks (e.g. `presentation_preview`).
+pub fn tool_success_with_summary_and_images(
+  value: Value,
+  summary: impl Into<String>,
+  images: Vec<(String, String)>,
+) -> CallToolResult {
+  let mut result = tool_success(value);
+  let mut content = Vec::with_capacity(1 + images.len());
+  content.push(ContentBlock::text(summary));
+  for (data_base64, mime_type) in images {
+    content.push(ContentBlock::image(data_base64, mime_type));
+  }
+  result.content = content;
+  result
+}
+
 /// Project stable, caller-safe execution errors into both SDK content channels.
 pub fn tool_failure(code: impl Into<String>, message: impl Into<String>, retryable: bool) -> CallToolResult {
   CallToolResult::structured_error(json!({

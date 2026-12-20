@@ -90,6 +90,8 @@ fn build_tool_state(pool: &PgPool) -> McpToolState {
     pdf_template_repo: Some(template_repo),
     pdf_assignment_repo: Some(assignment_repo),
     document_services: Arc::new(myoxus_application::mcp::UnavailableMcpDocumentOperations),
+    presentation_service: None,
+    workbook_publisher: None,
     idempotency: Arc::new(myoxus_application::mcp::InMemoryMcpIdempotencyRepository::default()),
     blob_service: None,
     upload_policy: None,

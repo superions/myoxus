@@ -543,6 +543,14 @@ fn every_write_tool_declares_exactly_one_compatible_idempotency_contract() {
     "workspace_restore",
     "workspace_update",
     "doc_publication_set",
+    "presentation_create",
+    "presentation_patch",
+    "presentation_import_pptx",
+    "workbook_create",
+    "workbook_edit",
+    "workbook_import",
+    "workbook_duplicate",
+    "workbook_calc_table_insert",
   ]
   .into_iter()
   .collect::<BTreeSet<_>>();
@@ -1019,6 +1027,8 @@ fn list_filters_scope_and_optional_services_then_paginates_without_loss() {
     idempotency: true,
     blob: true,
     blob_upload: true,
+    presentations: true,
+    workbooks: true,
   };
   let mut cursor = None;
   let mut names = BTreeSet::new();

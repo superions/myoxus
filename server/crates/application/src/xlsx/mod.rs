@@ -2,7 +2,14 @@
 
 //! Headless XLSX package handling. Only the adapter works with GridCraft models.
 mod adapter;
-pub use adapter::{Function, Language};
+pub mod address;
+pub use adapter::{Function, Language, WorkbookFunctionEntry, function_catalog as workbook_functions_catalog};
+pub use address::{
+  A1Range, AddressError, CellAddress, CsvExport, CsvExportOptions, CsvImportOptions, CsvMatrix, MAX_CSV_BYTES,
+  MAX_CSV_CELLS, column_to_letters, format_cell, format_range, format_sheet_range, letters_to_column, parse_a1_cell,
+  parse_a1_range, parse_csv_matrix, quote_sheet_name, resolve_cell_target, resolve_range_target, resolve_visible_sheet,
+  sheet_to_csv, unquote_sheet_name, validate_sheet_name, workbook_from_csv,
+};
 mod calc_table;
 pub use calc_table::{CalcBinding, CalcLink, CalcRange, CalcTable, InlineScope};
 mod command;
@@ -12,8 +19,8 @@ pub use command::{
   ConditionalFormatCommand, DecimalStep, MergeMode, NumberPreset, ReplaceCommand, SortKey, StyleChange, WorkbookEdit,
 };
 pub use mutation::{
-  Publication, SheetCommand, StructureCommand, StructureImpact, VerifiedRevision, WorkbookCommit, WorkbookMutation,
-  WorkbookOperation, WorkbookOutcome, WorkbookRequest, WorkbookWrite,
+  MAX_BATCH_COMMANDS, Publication, SheetCommand, StructureCommand, StructureImpact, VerifiedRevision, WorkbookCommit,
+  WorkbookMutation, WorkbookOperation, WorkbookOutcome, WorkbookRequest, WorkbookWrite,
 };
 mod import;
 mod lifecycle;
@@ -168,6 +175,25 @@ pub async fn prepare_xlsx(bytes: Bytes, filename: &str, mime: Option<&str>) -> R
 /// Create the initial package for a native workbook, verifying it with the import reader.
 pub fn blank_workbook() -> Result<Vec<u8>, WorkbookError> {
   adapter::blank()
+}
+
+/// Port implemented by the API transport layer to broadcast committed workbook
+/// lifecycle deltas and `myoxus:workbook` Yjs signals to live Web/Electron clients.
+#[async_trait::async_trait]
+pub trait WorkbookLivePublisher: Send + Sync {
+  async fn publish_lifecycle_commit(
+    &self,
+    workspace_id: uuid::Uuid,
+    actor_id: uuid::Uuid,
+    commit: &crate::doc::PageLifecycleCommit,
+  );
+  async fn publish_workbook_signal(
+    &self,
+    workspace_id: uuid::Uuid,
+    doc_id: uuid::Uuid,
+    external_id: &str,
+    actor_id: uuid::Uuid,
+  );
 }
 
 #[cfg(test)]

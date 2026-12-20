@@ -2502,3 +2502,19 @@ differ. Omit unchanged optional fields rather than sending null. A supplied
 only absence selects the document workspace. Unknown/type-incompatible
 reference fields and additional forwarded card properties reject the whole
 request. A replacement reference does not bypass conflicting-inline rejection.
+
+### Presentations (DeckCraft)
+
+- Discover workspace templates with `presentation_template_list` (`read:workspaces`), then create branded multi-slide decks via `presentation_create` (`write:docs`, `idempotency_key` required).
+- Inspect decks with `presentation_get` and `presentation_slide_get` (returning both `slideBound` slide-local coordinates and `worldBound` world coordinates).
+- Visually verify 1–4 slides with `presentation_preview`, which returns inline `image/webp` MCP `ImageContent` alongside layout diagnostics (`out_of_frame`, `element_overlap`, `text_overflow_risk`, `missing_blob_reference`).
+- Apply 1–32 atomic in-place CRDT edits (slides, elements, groups, speaker notes, lossless template switching) with `presentation_patch` (`expected_revision` optimistic concurrency + `idempotency_key`).
+- Import PowerPoint workspace blobs via `presentation_import_pptx` and export `.pptx` via `presentation_export_pptx` (`downloadPath` authenticated with `Authorization: Bearer <token>`, plus optional `inline_base64: true` up to `2 MiB`).
+
+### Spreadsheets / Workbooks & Live Calc Tables
+
+- Discover workbooks with `workbook_list`, create blank or seeded decks with `workbook_create`, and inspect structure/named ranges/tables with `workbook_get`.
+- Read bounded ranges (`<= 4,096` cells) in A1 notation (e.g. `'Q1 Budget'!A1:F20`) or 0-based coordinates using `workbook_read_range` (`grid`, `cells`, or `markdown`; optional `include_formulas: true`), inspect formulas via `workbook_formula_get`, search via `workbook_find`, inspect AutoFilter choices via `workbook_filter_choices`, and list supported Excel functions via `workbook_functions_list`.
+- Author spreadsheets atomically with `workbook_edit` (single `command` or 1–64 batched `commands[]`: cells, formulas, multi-property formatting, structure, merge, resize, freeze, sort, AutoFilter, conditional formatting, recalculate, undo/redo) — committing one immutable revision and advancing the live `myoxus:workbook` WebSocket signal.
+- Import `.xlsx` blobs or bounded UTF-8 CSV via `workbook_import`, export `.xlsx` (`downloadPath` with Bearer auth + optional `inline_base64 <= 2 MiB`) or visible-sheet CSV via `workbook_export`, and duplicate via `workbook_duplicate`.
+- Embed live spreadsheet views into Pages via `workbook_calc_table_insert` and read live or historical values via `workbook_calc_table_read`.

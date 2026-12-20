@@ -57,7 +57,9 @@ use crate::auth::McpAuthContext;
 use crate::idempotency::{
   BeginOutcome as IdempotencyBeginOutcome, Guard as McpIdempotencyGuard, Requirement as IdempotencyRequirement,
 };
-use crate::protocol::{CallToolResult, McpToolError, tool_success, tool_success_with_summary};
+use crate::protocol::{
+  CallToolResult, McpToolError, tool_success, tool_success_with_summary, tool_success_with_summary_and_images,
+};
 use crate::tool_registry::{ToolAvailability, ToolDescriptor, find_tool};
 
 #[path = "tools/automation.rs"]
@@ -90,8 +92,12 @@ pub(crate) use folder::{FolderPathEnsureRequest, FolderTreeRequest};
 #[path = "tools/organization.rs"]
 mod organization;
 mod pdf_export;
+#[path = "tools/presentation.rs"]
+mod presentation;
 #[path = "tools/tag.rs"]
 mod tag;
+#[path = "tools/workbook.rs"]
+mod workbook;
 pub(crate) use tag::{
   DocumentTagsGetRequest, WorkspaceTagGetRequest, WorkspaceTagLifecycleRequest, WorkspaceTagListRequest,
 };
@@ -268,6 +274,10 @@ pub struct McpToolState {
     Option<std::sync::Arc<dyn myoxus_domain::repositories::PdfWorkspaceTemplateAssignmentRepository>>,
   /// Existing document metadata/version application capabilities.
   pub document_services: Arc<dyn McpDocumentOperations>,
+  /// Authoritative presentation lifecycle, CRDT patching, WebP preview, and PPTX owner.
+  pub presentation_service: Option<Arc<myoxus_application::pptx::PresentationService>>,
+  /// Optional live WebSocket publisher for committed MCP workbook lifecycle & edit signals.
+  pub workbook_publisher: Option<Arc<dyn myoxus_application::xlsx::WorkbookLivePublisher>>,
   /// Durable MCP write replay boundary. Production injects PostgreSQL while
   /// reduced tests use the explicit in-memory repository.
   pub idempotency: Arc<dyn McpIdempotencyRepository>,
@@ -317,6 +327,8 @@ impl McpToolState {
       idempotency: true,
       blob: self.blob_service.is_some(),
       blob_upload: self.upload_policy.is_some(),
+      presentations: self.presentation_service.is_some(),
+      workbooks: self.workbook_publisher.is_some(),
     }
   }
 }
@@ -347,6 +359,20 @@ async fn call_known_tool(
   let result = execute_known_tool(descriptor, params, auth, state, context).await;
   match result {
     Ok(value) => {
+      let mcp_images: Vec<(String, String)> = value
+        .get("_mcpImages")
+        .and_then(Value::as_array)
+        .map(|items| {
+          items
+            .iter()
+            .filter_map(|item| {
+              let data = item.get("dataBase64").and_then(Value::as_str)?;
+              let mime = item.get("mimeType").and_then(Value::as_str)?;
+              Some((data.to_string(), mime.to_string()))
+            })
+            .collect()
+        })
+        .unwrap_or_default();
       let value = normalize_legacy_tool_result(value);
       if descriptor.name == "document_import" {
         let summary = document_import::summary(&value);
@@ -356,6 +382,15 @@ async fn call_known_tool(
         "folder_tree" | "folder_path_ensure" | "folder_entry_place"
       ) {
         let summary = folder::summary(&descriptor.name, &value);
+        Ok(tool_success_with_summary(value, summary))
+      } else if descriptor.name == "presentation_preview" {
+        let summary = presentation::summary(&descriptor.name, &value);
+        Ok(tool_success_with_summary_and_images(value, summary, mcp_images))
+      } else if matches!(descriptor.name.as_str(), "presentation_get" | "presentation_slide_get") {
+        let summary = presentation::summary(&descriptor.name, &value);
+        Ok(tool_success_with_summary(value, summary))
+      } else if descriptor.name == "workbook_read_range" {
+        let summary = workbook::summary(&descriptor.name, &value);
         Ok(tool_success_with_summary(value, summary))
       } else {
         Ok(tool_success(value))
@@ -752,5 +787,27 @@ pub(crate) fn handler_bindings() -> HashMap<&'static str, ToolHandlerBinding> {
   bind!("doc_metadata_validate", doc_metadata_validate);
   bind!("doc_metadata_transition", doc_metadata_transition);
   bind!("doc_metadata_update", doc_metadata_update);
+  bind!("presentation_template_list", presentation::template_list);
+  bind!("presentation_create", presentation::create);
+  bind!("presentation_get", presentation::get, native_read presentation::get_for_user);
+  bind!("presentation_slide_get", presentation::slide_get, native_read presentation::slide_get_for_user);
+  bind!("presentation_patch", presentation::patch);
+  bind!("presentation_preview", presentation::preview);
+  bind!("presentation_import_pptx", presentation::import_pptx);
+  bind!("presentation_export_pptx", presentation::export_pptx);
+  bind!("workbook_list", workbook::list);
+  bind!("workbook_create", workbook::create);
+  bind!("workbook_get", workbook::get, native_read workbook::get_for_user);
+  bind!("workbook_read_range", workbook::read_range, native_read workbook::read_range_for_user);
+  bind!("workbook_formula_get", workbook::formula_get);
+  bind!("workbook_find", workbook::find, native_read workbook::find_for_user);
+  bind!("workbook_filter_choices", workbook::filter_choices);
+  bind!("workbook_functions_list", workbook::functions_list);
+  bind!("workbook_edit", workbook::edit);
+  bind!("workbook_import", workbook::import);
+  bind!("workbook_export", workbook::export);
+  bind!("workbook_duplicate", workbook::duplicate);
+  bind!("workbook_calc_table_insert", workbook::calc_table_insert);
+  bind!("workbook_calc_table_read", workbook::calc_table_read);
   bindings
 }

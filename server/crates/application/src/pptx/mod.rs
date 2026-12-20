@@ -11,7 +11,10 @@ pub mod media;
 pub mod preview;
 pub mod raster;
 pub mod retheme;
+pub mod service;
 pub mod template_bundle;
+pub mod template_materializer;
+pub mod theme_projection;
 
 pub use export::{
   CapturedPptx, ExportedPptx, PptxExportBlob, PptxExportError, PptxExportFonts, capture_export_source,
@@ -20,15 +23,19 @@ pub use export::{
 };
 
 pub use import::{
-  ImportedPptx, MAX_IMPORT_SLIDES, PptxImportError, PreparedPptx, SLIDE_FRAME_GAP_X, prepare_pptx,
-  prepare_pptx_with_fonts, prepare_pptx_with_fonts_and_visuals, publish_pptx,
+  ImportedPptx, MAX_IMPORT_SLIDES, PptxImportError, PreparedPptx, SLIDE_FRAME_GAP_X, aspect_ratio_label,
+  normalize_deck_aspect_ratio, prepare_pptx, prepare_pptx_with_fonts, prepare_pptx_with_fonts_and_visuals,
+  publish_pptx,
 };
 pub use media::{MediaReject, PptxAsset, PreparedMedia, prepare_picture_media, safe_hyperlink_url};
 pub use preview::{PptxPreview, PptxPreviewSlide, prepare_pptx_preview, presentation_format_label};
 pub use raster::{
-  DEFAULT_FALLBACK_SCALE, DEFAULT_PREVIEW_WIDTH, MAX_RASTER_HEIGHT, MAX_RASTER_PIXELS, MAX_RASTER_WIDTH, RasterError,
-  RasterizedShapeWebp, RasterizedWebp, encode_deckcraft_image_to_webp, register_approved_fonts, render_layout_fit_webp,
-  render_shape_webp, render_slide_fit_webp, render_slide_webp, render_standalone_shape_webp,
+  DEFAULT_FALLBACK_SCALE, DEFAULT_PREVIEW_WIDTH, MAX_MCP_PREVIEW_SLIDES, MAX_MCP_PREVIEW_TOTAL_BYTES,
+  MAX_MCP_PREVIEW_WIDTH, MAX_RASTER_HEIGHT, MAX_RASTER_PIXELS, MAX_RASTER_WIDTH, MIN_MCP_PREVIEW_WIDTH,
+  PreviewRenderedSlide, RasterError, RasterizedShapeWebp, RasterizedWebp, SlideDiagnosticKind, SlideDiagnosticSeverity,
+  SlideDiagnosticsReport, SlideLayoutDiagnostic, analyze_slide_layout, encode_deckcraft_image_to_webp,
+  register_approved_fonts, render_edgeless_slides_preview_webp, render_layout_fit_webp, render_shape_webp,
+  render_slide_fit_webp, render_slide_webp, render_standalone_shape_webp, try_acquire_mcp_preview_permit,
   validate_raster_dimensions,
 };
 pub use retheme::{
@@ -36,9 +43,29 @@ pub use retheme::{
   manifest_is_theme_adaptive, manifest_json_is_theme_adaptive, project_theme_descriptor, resolve_adaptive_scheme,
   retheme_presentation_bundle,
 };
+pub use service::{
+  CreatePresentationRequest, CreatedPresentation, DEFAULT_DECK_GET_LIMIT, DEFAULT_STARTER_TEMPLATE_SLUG,
+  ExportedPresentationResult, ImportedPresentationResult, MAX_DECK_GET_LIMIT, MAX_INLINE_PPTX_BASE64_BYTES,
+  MAX_PPTX_IMPORT_BLOB_BYTES, MAX_SLIDE_GET_SELECTION, PPTX_MIME_TYPE, PatchedPresentation, PresentationDeckSummary,
+  PresentationElementDetail, PresentationPatchOp, PresentationPreviewResult, PresentationRuntimePort,
+  PresentationService, PresentationServiceError, PresentationSlideDetail, PresentationSlideOutline,
+  PresentationSlidesDetail, SlideSelectionRequest,
+};
 pub use template_bundle::{
   NormalizedPresentationBundle, PotxTemplateOverrides, extract_master_potx_from_bundle,
   normalize_potx_to_presentation_bundle, normalize_potx_to_presentation_bundle_with_limits,
+};
+pub use template_materializer::{
+  CustomDeckSpec, LayoutPlaceholderSlot, LayoutSafeZone, LayoutSlotKind, LoadedPresentationTemplate,
+  LoadedTemplateLayout, MAX_MATERIALIZED_SLIDES, MaterializedTemplateAsset, MaterializedTemplateDeck,
+  PresentationLayoutSlotInfo, PresentationTemplateDescriptor, SlideMediaSlot, SlideSlotContent, SlideTableSlot,
+  SlotTypography, load_presentation_template, markdown_to_edgeless_rich_blocks, materialize_custom_deck,
+  materialize_deck_from_template, plan_apply_template,
+};
+pub use theme_projection::{
+  RETHEMED_CACHE_CAPACITY, RethemedBundleCache, RethemedBundleCacheKey, get_cached_rethemed_bundle,
+  insert_cached_rethemed_bundle, palette_from_theme_tokens, resolve_or_retheme_bundle_blocking,
+  revision_is_theme_adaptive, shared_rethemed_bundle_cache, short_theme_digest,
 };
 
 /// Preflight ZIP archive safety check applied before passing `.pptx`/`.potx` bytes to `deckcraft-pptx`.

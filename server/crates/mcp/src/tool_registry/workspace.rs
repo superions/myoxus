@@ -1166,6 +1166,8 @@ pub(super) fn raw_tool_definitions() -> Value {
   tools.extend(comment_lifecycle_definitions());
   tools.extend(comment_tool_definitions());
   tools.extend(pdf_export_tool_definitions());
+  tools.extend(super::presentation::tools());
+  tools.extend(super::workbook::tools());
   let publication_at = tools
     .iter()
     .position(|tool| tool["name"] == "read_doc")

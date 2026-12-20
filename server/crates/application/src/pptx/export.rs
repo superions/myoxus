@@ -167,7 +167,13 @@ pub fn collect_referenced_font_families(deck: &EdgelessDeckSnapshot) -> BTreeSet
         EdgelessSlideElement::Shape(s) => record(&mut families, &s.font_family),
         EdgelessSlideElement::SurfaceText(t) => record(&mut families, &t.font_family),
         EdgelessSlideElement::Note(n) => walk_blocks(&mut families, &n.blocks),
-        EdgelessSlideElement::Connector(_) | EdgelessSlideElement::Image(_) | EdgelessSlideElement::Group(_) => {}
+        EdgelessSlideElement::Code(_) => record(&mut families, "JetBrains Mono"),
+        EdgelessSlideElement::Connector(_)
+        | EdgelessSlideElement::Image(_)
+        | EdgelessSlideElement::Group(_)
+        | EdgelessSlideElement::Latex(_)
+        | EdgelessSlideElement::Mermaid(_)
+        | EdgelessSlideElement::Bpmn(_) => {}
       }
     }
   }
@@ -344,15 +350,15 @@ pub fn encode_export_with_limits(
   encode_export_with_fonts_and_limits(captured, blobs, fonts, &[], master_potx, zip_limits)
 }
 
-#[instrument(skip(captured, blobs, fonts, embedded_fonts, master_potx, zip_limits), fields(frames = captured.deck.frames.len(), has_master = master_potx.is_some(), embedded_font_faces = embedded_fonts.len()))]
-pub fn encode_export_with_fonts_and_limits(
+/// Builds an in-memory DeckCraft [`Presentation`] from a captured Edgeless deck without
+/// zipping into `.pptx` bytes. Shared by `.pptx` export and headless WebP slide preview rendering.
+pub(crate) fn build_presentation_for_export(
   captured: &CapturedPptx,
   blobs: &BTreeMap<String, PptxExportBlob>,
   fonts: &PptxExportFonts,
-  embedded_fonts: &[FontToEmbed],
   master_potx: Option<&[u8]>,
   zip_limits: Option<crate::template_registry::bundle::TemplateBundleZipLimits>,
-) -> Result<ExportedPptx, PptxExportError> {
+) -> Result<(Presentation, String, Vec<ConversionWarning>), PptxExportError> {
   if captured.deck.frames.is_empty() {
     return Err(PptxExportError::EmptyDeck);
   }
@@ -469,6 +475,20 @@ pub fn encode_export_with_fonts_and_limits(
     .map(|(code, count)| ConversionWarning { code, count })
     .collect();
 
+  pres.fix_next_id();
+  Ok((pres, title, warnings))
+}
+
+#[instrument(skip(captured, blobs, fonts, embedded_fonts, master_potx, zip_limits), fields(frames = captured.deck.frames.len(), has_master = master_potx.is_some(), embedded_font_faces = embedded_fonts.len()))]
+pub fn encode_export_with_fonts_and_limits(
+  captured: &CapturedPptx,
+  blobs: &BTreeMap<String, PptxExportBlob>,
+  fonts: &PptxExportFonts,
+  embedded_fonts: &[FontToEmbed],
+  master_potx: Option<&[u8]>,
+  zip_limits: Option<crate::template_registry::bundle::TemplateBundleZipLimits>,
+) -> Result<ExportedPptx, PptxExportError> {
+  let (mut pres, title, warnings) = build_presentation_for_export(captured, blobs, fonts, master_potx, zip_limits)?;
   embed_used_fonts(&mut pres, embedded_fonts);
   pres.fix_next_id();
   let bytes = deckcraft_pptx::export(&pres).map_err(|_| PptxExportError::Conversion)?;
@@ -798,6 +818,139 @@ impl<'a> PptxEncoder<'a> {
             )?;
           }
         }
+      }
+      EdgelessSlideElement::Code(code) => {
+        let shape_id = self.alloc_shape_id()?;
+        let xfrm = local_xfrm(code.bound, frame_bound, scale_x, scale_y, code.rotate);
+        let mut paragraphs = Vec::new();
+        for line in code.code.split('\n') {
+          paragraphs.push(Paragraph {
+            runs: vec![Run::with(
+              line,
+              RunProps {
+                font: Some(self.fonts.mono.clone()),
+                size: Some(11.0),
+                fill: Some(Fill::solid(ColorRef::rgb(Rgba::rgb(0x1E, 0x29, 0x3B)))),
+                ..Default::default()
+              },
+            )],
+            ..Default::default()
+          });
+        }
+        let shape = Shape {
+          id: shape_id,
+          name: code.morph_key.clone().unwrap_or_else(|| format!("Code {}", shape_id.0)),
+          xfrm: Some(xfrm),
+          geom: Geom::Preset {
+            name: "roundRect".into(),
+            adj: vec![4000.0],
+          },
+          fill: Some(Fill::solid(ColorRef::rgb(Rgba::rgb(0xF1, 0xF5, 0xF9)))),
+          line: Some(Line::solid(ColorRef::rgb(Rgba::rgb(0xCB, 0xD5, 0xE1)), 1.0)),
+          text: Some(TextBody {
+            paragraphs,
+            ..Default::default()
+          }),
+          locked: code.locked_by_self,
+          ..Default::default()
+        };
+        id_to_shape.insert(code.id.clone(), (shape.id, code.bound));
+        push_shapes(vec![shape], pending_groups, top_shapes);
+      }
+      EdgelessSlideElement::Latex(latex) => {
+        self.warn("latex_exported_as_text");
+        let shape_id = self.alloc_shape_id()?;
+        let xfrm = local_xfrm(latex.bound, frame_bound, scale_x, scale_y, latex.rotate);
+        let shape = Shape {
+          id: shape_id,
+          name: latex
+            .morph_key
+            .clone()
+            .unwrap_or_else(|| format!("Formula {}", shape_id.0)),
+          xfrm: Some(xfrm),
+          text_box: true,
+          fill: Some(Fill::None),
+          text: Some(TextBody {
+            paragraphs: vec![Paragraph {
+              runs: vec![Run::with(
+                &latex.latex,
+                RunProps {
+                  font: Some(self.fonts.mono.clone()),
+                  size: Some(14.0 * latex.scale.clamp(0.5, 3.0)),
+                  italic: Some(true),
+                  fill: Some(Fill::solid(ColorRef::rgb(Rgba::rgb(0x1F, 0x29, 0x37)))),
+                  ..Default::default()
+                },
+              )],
+              ..Default::default()
+            }],
+            ..Default::default()
+          }),
+          locked: latex.locked_by_self,
+          ..Default::default()
+        };
+        id_to_shape.insert(latex.id.clone(), (shape.id, latex.bound));
+        push_shapes(vec![shape], pending_groups, top_shapes);
+      }
+      EdgelessSlideElement::Mermaid(mmd) => {
+        self.warn("diagram_exported_as_placeholder");
+        let shape_id = self.alloc_shape_id()?;
+        let xfrm = local_xfrm(mmd.bound, frame_bound, scale_x, scale_y, 0.0);
+        let heading = if mmd.title.trim().is_empty() {
+          "Mermaid Diagram"
+        } else {
+          mmd.title.trim()
+        };
+        let label = if mmd.source.trim().is_empty() {
+          heading.to_string()
+        } else {
+          format!("{heading}\n{}", mmd.source.trim())
+        };
+        let shape = Shape {
+          id: shape_id,
+          name: mmd
+            .morph_key
+            .clone()
+            .unwrap_or_else(|| format!("Mermaid {}", shape_id.0)),
+          xfrm: Some(xfrm),
+          geom: Geom::Preset {
+            name: "roundRect".into(),
+            adj: vec![4000.0],
+          },
+          fill: Some(Fill::solid(ColorRef::rgb(Rgba::rgb(0xF8, 0xFA, 0xFC)))),
+          line: Some(Line::solid(ColorRef::rgb(Rgba::rgb(0x94, 0xA3, 0xB8)), 1.0)),
+          text: Some(TextBody::from_text(&label)),
+          locked: mmd.locked_by_self,
+          ..Default::default()
+        };
+        id_to_shape.insert(mmd.id.clone(), (shape.id, mmd.bound));
+        push_shapes(vec![shape], pending_groups, top_shapes);
+      }
+      EdgelessSlideElement::Bpmn(bpmn) => {
+        self.warn("diagram_exported_as_placeholder");
+        let shape_id = self.alloc_shape_id()?;
+        let xfrm = local_xfrm(bpmn.bound, frame_bound, scale_x, scale_y, 0.0);
+        let title = if bpmn.title.trim().is_empty() {
+          "BPMN Diagram"
+        } else {
+          bpmn.title.trim()
+        };
+        let shape = Shape {
+          id: shape_id,
+          name: bpmn.morph_key.clone().unwrap_or_else(|| format!("BPMN {}", shape_id.0)),
+          xfrm: Some(xfrm),
+          geom: Geom::Preset {
+            name: "roundRect".into(),
+            adj: vec![4000.0],
+          },
+          fill: Some(Fill::solid(ColorRef::rgb(Rgba::rgb(0xF8, 0xFA, 0xFC)))),
+          line: Some(Line::solid(ColorRef::rgb(Rgba::rgb(0x94, 0xA3, 0xB8)), 1.0)),
+          text: Some(TextBody::from_text(title)),
+          locked: bpmn.locked_by_self,
+          ..Default::default()
+        };
+        id_to_shape.insert(bpmn.id.clone(), (shape.id, bpmn.bound));
+        push_shapes(vec![shape], pending_groups, top_shapes);
       }
     }
     Ok(())

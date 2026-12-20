@@ -417,7 +417,12 @@ pub(crate) async fn export(
   headers: HeaderMap,
   body: Bytes,
 ) -> Reply {
-  let scope = workspace(&state, &headers, &id).await?;
+  let workspace_id = Uuid::parse_str(&id).map_err(|_| INVALID)?;
+  let user_id =
+    crate::document_access::require_workspace_read_user_or_mcp_bearer(&state, &headers, workspace_id, "read:docs")
+      .await
+      .map_err(access_error)?;
+  let scope = WorkspaceResource { user_id, workspace_id };
   if body.len() > MAX_EXPORT_REQUEST_BYTES {
     return Err(INVALID);
   }

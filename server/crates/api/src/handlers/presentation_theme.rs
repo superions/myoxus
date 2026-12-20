@@ -1,58 +1,27 @@
 // SPDX-FileCopyrightText: 2026 Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Server-side dynamic branding projection and bounded in-memory cache for `"theme-adaptive"`
+//! Server-side dynamic branding projection adapter for `"theme-adaptive"`
 //! presentation template bundles (`myoxus-clean-16x9`, `myoxus-executive-16x9`,
 //! `myoxus-midnight-16x9`, `myoxus-bold-brand-16x9`, `myoxus-split-studio-16x9`).
+//!
+//! Pure theme projection and bounded LRU caching live in
+//! `myoxus_application::pptx::theme_projection`; this module adapts `ApiState`
+//! branding profiles, storage reads, and approved font loading to that owner.
 
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 
-use myoxus_application::pptx::{
-  RethemedPresentationBundle, ThemePaletteInput, manifest_json_is_theme_adaptive, retheme_presentation_bundle,
+use myoxus_application::pptx::theme_projection::{
+  get_cached_rethemed_bundle, insert_cached_rethemed_bundle, palette_from_theme_tokens,
+  revision_is_theme_adaptive as app_revision_is_theme_adaptive,
 };
+use myoxus_application::pptx::{RethemedPresentationBundle, ThemePaletteInput, retheme_presentation_bundle};
 use myoxus_application::template_registry::bundle::TemplateBundleZipLimits;
 use myoxus_domain::template_registry::TemplateRevision;
 use myoxus_infrastructure::branding::ThemeProfileProjection;
 use uuid::Uuid;
 
 use crate::state::ApiState;
-
-const RETHEMED_CACHE_CAPACITY: usize = 64;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct CacheKey {
-  revision_id: Uuid,
-  theme_digest: String,
-}
-
-static RETHEMED_CACHE: OnceLock<Mutex<VecDeque<(CacheKey, Arc<RethemedPresentationBundle>)>>> = OnceLock::new();
-
-fn cache_get(key: &CacheKey) -> Option<Arc<RethemedPresentationBundle>> {
-  let mut guard = RETHEMED_CACHE
-    .get_or_init(|| Mutex::new(VecDeque::with_capacity(RETHEMED_CACHE_CAPACITY)))
-    .lock()
-    .unwrap_or_else(|e| e.into_inner());
-  let pos = guard.iter().position(|(k, _)| k == key)?;
-  let entry = guard.remove(pos)?;
-  let value = Arc::clone(&entry.1);
-  guard.push_front(entry);
-  Some(value)
-}
-
-fn cache_insert(key: CacheKey, value: Arc<RethemedPresentationBundle>) {
-  let mut guard = RETHEMED_CACHE
-    .get_or_init(|| Mutex::new(VecDeque::with_capacity(RETHEMED_CACHE_CAPACITY)))
-    .lock()
-    .unwrap_or_else(|e| e.into_inner());
-  if let Some(pos) = guard.iter().position(|(k, _)| k == &key) {
-    guard.remove(pos);
-  }
-  while guard.len() >= RETHEMED_CACHE_CAPACITY {
-    guard.pop_back();
-  }
-  guard.push_front((key, value));
-}
 
 /// Converts a server [`ThemeProfileProjection`] into a pure [`ThemePaletteInput`].
 pub(crate) fn palette_from_profile(profile: &ThemeProfileProjection) -> ThemePaletteInput {
@@ -68,7 +37,7 @@ pub(crate) fn palette_from_profile(profile: &ThemeProfileProjection) -> ThemePal
     .iter()
     .find(|style| style.style_key == "body")
     .map(|style| style.font_family.as_str());
-  ThemePaletteInput::from_token_maps(
+  palette_from_theme_tokens(
     profile.theme.colors.get("light"),
     profile.theme.colors.get("dark"),
     heading_font,
@@ -95,7 +64,7 @@ pub(crate) async fn load_effective_presentation_palette(
 
 /// Returns whether a stored [`TemplateRevision`] opts into dynamic server-theme projection.
 pub(crate) fn revision_is_theme_adaptive(revision: &TemplateRevision) -> bool {
-  manifest_json_is_theme_adaptive(revision.manifest.as_ref())
+  app_revision_is_theme_adaptive(revision)
 }
 
 /// Resolves (and caches) a dynamically re-themed presentation bundle for a `"theme-adaptive"` revision.
@@ -107,11 +76,7 @@ pub(crate) async fn resolve_rethemed_presentation_bundle(
   palette: &ThemePaletteInput,
   zip_limits: TemplateBundleZipLimits,
 ) -> Result<Arc<RethemedPresentationBundle>, ()> {
-  let cache_key = CacheKey {
-    revision_id: revision.id,
-    theme_digest: palette.digest(),
-  };
-  if let Some(cached) = cache_get(&cache_key) {
+  if let Some(cached) = get_cached_rethemed_bundle(revision.id, palette) {
     return Ok(cached);
   }
 
@@ -132,6 +97,6 @@ pub(crate) async fn resolve_rethemed_presentation_bundle(
   .map_err(|_| ())?;
 
   let arc = Arc::new(rethemed);
-  cache_insert(cache_key, Arc::clone(&arc));
+  insert_cached_rethemed_bundle(revision.id, palette, Arc::clone(&arc));
   Ok(arc)
 }

@@ -1083,6 +1083,8 @@ fn build_tool_state_with_observability(
     pdf_template_repo: None,
     pdf_assignment_repo: None,
     document_services: Arc::new(document_services),
+    presentation_service: None,
+    workbook_publisher: None,
     idempotency: Arc::new(myoxus_application::mcp::InMemoryMcpIdempotencyRepository::default()),
     blob_service: None,
     upload_policy: None,

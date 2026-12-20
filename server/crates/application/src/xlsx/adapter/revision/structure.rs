@@ -6,13 +6,14 @@
 mod dimensions;
 mod lines;
 pub(in crate::xlsx::adapter) use dimensions::resize;
+pub(super) use dimensions::resize_in_place;
 mod package_edit;
 mod sheets;
 use super::{
-  Candidate, EditError, InvalidOutput, InvalidPackage, LimitExceeded, Revision, archive, calculate_and_save,
-  calculation, metadata, validate_sheets,
+  Candidate, EditError, InvalidOutput, InvalidPackage, LimitExceeded, PackageArchive, Revision, archive,
+  calculate_and_save, calculation, metadata, validate_sheets,
 };
-use crate::xlsx::{Block, StructureCommand, StructureImpact, WorkbookError};
+use crate::xlsx::{Block, SheetCommand, StructureCommand, StructureImpact, WorkbookError};
 use gridcraft_engine::{
   DocState, Session,
   calc::Key,
@@ -346,7 +347,7 @@ pub(in crate::xlsx::adapter) fn prepare(
       )
     }
     StructureCommand::Sheet(cmd) => {
-      let Some((index, tabs, after)) = sheets::execute(cmd, &revision, &mut identities)? else {
+      let Some((index, tabs, after)) = sheets::execute(cmd, &revision, &mut identities, None)? else {
         return Ok(None);
       };
       let deleting = tabs.deleted.is_some();
@@ -369,7 +370,8 @@ pub(in crate::xlsx::adapter) fn prepare(
     dirty: Vec::new(),
   };
   plan.project(previous)?;
-  let changes = plan.rewrite(&revision)?;
+  let mut zip = archive(revision.source)?;
+  let (changes, _) = plan.rewrite(&revision, &mut zip)?;
   let Plan {
     mut impact,
     results,
@@ -430,4 +432,178 @@ pub(in crate::xlsx::adapter) fn prepare(
     results,
     warnings: 0,
   })))
+}
+
+pub(super) struct StructureApplied {
+  pub changes: package_edit::Changes,
+  pub added: Option<String>,
+  pub deleted: Option<String>,
+  pub removed_chain: Option<String>,
+  pub results: FormulaResults,
+  pub dirty: Vec<(usize, CellRef)>,
+}
+
+/// Apply one structural command against an already-opened in-memory batch revision,
+/// updating `revision.opened.book`, `revision.opened.inspection`, and `sheets` only
+/// after all safety and destructive-confirmation checks pass.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn apply_in_place(
+  revision: &mut Revision<'_>,
+  zip: &mut PackageArchive<'_>,
+  previous: &FormulaResults,
+  sheets: &mut Vec<SheetIdentity>,
+  revision_id: Uuid,
+  command: StructureCommand,
+  preassigned_id: Option<Uuid>,
+  confirmation: Option<&str>,
+  deadline: std::time::Instant,
+) -> Result<Option<StructureApplied>> {
+  let before = revision.opened.book.clone();
+  validate_sheets(&before, sheets)?;
+  let mut identities = sheets.clone();
+  let mut impact = StructureImpact::default();
+  let (index, action, after, destructive) = match &command {
+    StructureCommand::Lines(lines) => {
+      let shift = Shift::new(*lines, sheets)?;
+      if revision
+        .opened
+        .inspection
+        .omit_previews
+        .contains(&before.sheets[shift.index].name)
+      {
+        return Err(InvalidPackage.into());
+      }
+      let after = shift.execute(&before)?;
+      for anchor in &mut identities[shift.index].anchors {
+        if let Some(area) = anchor.area {
+          anchor.area = lines.map(area).map_err(|_| LimitExceeded)?;
+          if anchor.area.is_none() {
+            impact.deleted_anchors += 1;
+          }
+        }
+      }
+      (
+        shift.index,
+        Action::Lines(shift),
+        after,
+        lines.action == LineAction::Delete,
+      )
+    }
+    StructureCommand::Sheet(cmd) => {
+      let Some((index, tabs, after)) = sheets::execute(cmd, revision, &mut identities, preassigned_id)? else {
+        return Ok(None);
+      };
+      let deleting = tabs.deleted.is_some();
+      if deleting {
+        impact.deleted_anchors = sheets[index].anchors.iter().filter(|a| a.area.is_some()).count();
+      }
+      (index, Action::Tabs(tabs), after, deleting)
+    }
+  };
+  validate_sheets(&after, &identities)?;
+  super::super::anchors::reconcile(&after, &mut identities, &mut impact);
+  let mut plan = Plan {
+    index,
+    action,
+    before: &before,
+    after: &after,
+    impact,
+    results: FormulaResults::default(),
+    dirty: Vec::new(),
+  };
+  plan.project(previous)?;
+  let (changes, removed_chain) = plan.rewrite(revision, zip)?;
+  let Plan {
+    mut impact,
+    results,
+    dirty,
+    action,
+    ..
+  } = plan;
+  if !destructive && impact.broken != 0 {
+    return Err(LimitExceeded.into());
+  }
+  if changes.is_empty() && *sheets == identities {
+    return Ok(None);
+  }
+  if destructive {
+    let mut hash = Sha256::new();
+    hash.update(revision_id.as_bytes());
+    hash.update(serde_json::to_vec(sheets).map_err(|_| EditError::Invalid)?);
+    hash.update(serde_json::to_vec(&command).map_err(|_| EditError::Invalid)?);
+    impact.confirmation = hex::encode(hash.finalize());
+    if confirmation != Some(impact.confirmation.as_str()) {
+      if !dirty.is_empty() {
+        let mut probe = after.clone();
+        let _ = calculation::calculate(
+          &mut probe,
+          calculation::Change::Structure(&dirty, &mut impact),
+          &results,
+          deadline,
+        )?;
+      }
+      return Err(EditError::Confirm(Box::new(impact)));
+    }
+  }
+  let (added, deleted) = match &action {
+    Action::Lines(_) => (None, None),
+    Action::Tabs(t) => {
+      if let StructureCommand::Sheet(cmd) = &command {
+        match cmd {
+          SheetCommand::Add { name, .. } => {
+            let added_path = t.added.clone().ok_or(InvalidOutput)?;
+            revision.opened.inspection.sheets.insert(t.position, name.clone());
+            revision
+              .opened
+              .inspection
+              .worksheets
+              .insert(t.position, added_path.clone());
+            revision
+              .opened
+              .inspection
+              .links
+              .entry("xl/workbook.xml".to_owned())
+              .or_default()
+              .insert(
+                t.relation.clone(),
+                super::super::package::Link {
+                  kind: "worksheet".to_owned(),
+                  target: Some(added_path),
+                },
+              );
+          }
+          SheetCommand::Rename { name, .. } => {
+            revision.opened.inspection.sheets[index] = name.clone();
+          }
+          SheetCommand::Move { .. } => {
+            let name = revision.opened.inspection.sheets.remove(index);
+            revision.opened.inspection.sheets.insert(t.position, name);
+            let path = revision.opened.inspection.worksheets.remove(index);
+            revision.opened.inspection.worksheets.insert(t.position, path);
+          }
+          SheetCommand::Delete { .. } => {
+            revision.opened.inspection.sheets.remove(index);
+            revision.opened.inspection.worksheets.remove(index);
+            if let Some(wb_links) = revision.opened.inspection.links.get_mut("xl/workbook.xml") {
+              wb_links.remove(&t.relation);
+            }
+          }
+        }
+      }
+      (t.added.clone(), t.deleted.clone())
+    }
+  };
+  if removed_chain.is_some() {
+    revision.opened.inspection.chain = None;
+  }
+  revision.opened.book = after;
+  *sheets = identities;
+  Ok(Some(StructureApplied {
+    changes,
+    added,
+    deleted,
+    removed_chain,
+    results,
+    dirty,
+  }))
 }

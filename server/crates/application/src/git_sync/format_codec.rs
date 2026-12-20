@@ -320,6 +320,22 @@ fn normalize_edgeless_element(
       }
       item.child_ids.sort();
     }
+    EdgelessSlideElement::Code(item) => {
+      item.id = remap(&item.id);
+      item.index = canonical_index.to_string();
+    }
+    EdgelessSlideElement::Latex(item) => {
+      item.id = remap(&item.id);
+      item.index = canonical_index.to_string();
+    }
+    EdgelessSlideElement::Mermaid(item) => {
+      item.id = remap(&item.id);
+      item.index = canonical_index.to_string();
+    }
+    EdgelessSlideElement::Bpmn(item) => {
+      item.id = remap(&item.id);
+      item.index = canonical_index.to_string();
+    }
   }
 }
 

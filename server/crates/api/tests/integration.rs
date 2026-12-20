@@ -439,12 +439,16 @@ mod mcp_organization_unit_lifecycle_e2e_test;
 mod mcp_pagination_test;
 #[path = "mcp/mcp_pdf_template_test.rs"]
 mod mcp_pdf_template_test;
+#[path = "mcp/mcp_presentations_test.rs"]
+mod mcp_presentations_test;
 #[path = "mcp/mcp_publication_test.rs"]
 mod mcp_publication_test;
 #[path = "mcp/mcp_scope_enforcement_test.rs"]
 mod mcp_scope_enforcement_test;
 #[path = "mcp/mcp_user_management_test.rs"]
 mod mcp_user_management_test;
+#[path = "mcp/mcp_workbooks_test.rs"]
+mod mcp_workbooks_test;
 #[path = "mcp/mcp_workspace_tag_test.rs"]
 mod mcp_workspace_tag_test;
 

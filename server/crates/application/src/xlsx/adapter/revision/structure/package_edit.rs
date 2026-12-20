@@ -2,7 +2,7 @@
 
 //! Relationship ownership comes from the admitted OPC graph. A table may
 //! have any package path and a drawing can hold links into another sheet.
-use super::super::{archive, detach_string, metadata, part, xml_options};
+use super::super::{PackageArchive, detach_string, metadata, part, xml_options};
 use super::{
   Action, Expr, InvalidOutput, InvalidPackage, LimitExceeded, Plan, Result, Revision, SheetSel, broken, formula,
 };
@@ -14,12 +14,15 @@ pub(super) type Changes = HashMap<String, Vec<u8>>;
 /// Preserve XML declarations, comments and processing instructions. An
 /// unaffected part always keeps its original compressed bytes.
 pub(super) fn edit_part(
-  zip: &mut craft_zip::Archive<'_>,
+  zip: &mut PackageArchive<'_>,
   path: &str,
   changes: &mut Changes,
   apply: impl FnOnce(&mut El) -> Result<()>,
 ) -> Result<()> {
-  let bytes = part(zip, path)?;
+  let bytes = match changes.get(path) {
+    Some(existing) => existing.clone(),
+    None => part(zip, path)?,
+  };
   let opts = craft_xml::Options {
     comments: true,
     pis: true,
@@ -53,9 +56,7 @@ pub(super) fn edit_part(
     }
   }
   let output = [&bytes[..start.ok_or(InvalidPackage)?], xml.as_bytes(), &bytes[end..]].concat();
-  if changes.insert(path.into(), output).is_some() {
-    return Err(InvalidPackage.into());
-  }
+  changes.insert(path.into(), output);
   Ok(())
 }
 
@@ -68,9 +69,12 @@ pub(super) fn set_text(el: &mut El, text: String) -> Result<()> {
 }
 
 impl Plan<'_> {
-  pub(super) fn rewrite(&mut self, revision: &Revision<'_>) -> Result<Changes> {
+  pub(super) fn rewrite(
+    &mut self,
+    revision: &Revision<'_>,
+    zip: &mut PackageArchive<'_>,
+  ) -> Result<(Changes, Option<String>)> {
     let graph = &revision.opened.inspection;
-    let mut zip = archive(revision.source)?;
     let mut changes = Changes::new();
     let mut detached = false;
     let mut tables = HashSet::new();
@@ -83,14 +87,14 @@ impl Plan<'_> {
         return Err(self.unsafe_part());
       }
     }
-    edit_part(&mut zip, main, &mut changes, |root| {
+    edit_part(zip, main, &mut changes, |root| {
       if let Action::Tabs(t) = &self.action {
         t.workbook(self, root)?;
       }
       self.names(root)
     })?;
     if let Action::Tabs(t) = &self.action {
-      t.parts(self, revision, &mut zip, &mut changes)?;
+      t.parts(self, revision, zip, &mut changes)?;
     }
     for (si, path) in graph.worksheets.iter().enumerate() {
       if self.destination(si).is_none() {
@@ -108,7 +112,7 @@ impl Plan<'_> {
             if !tables.insert(name) || graph.links.contains_key(name) {
               return Err(self.unsafe_part());
             }
-            edit_part(&mut zip, name, &mut changes, |root| self.table(si, root))?;
+            edit_part(zip, name, &mut changes, |root| self.table(si, root))?;
             count += 1;
           }
           "printerSettings" | "image" => (),
@@ -117,7 +121,7 @@ impl Plan<'_> {
           // properties). Never shift only its displayed cell or formula.
           "drawing" => {
             let drawing = link.target.as_deref().ok_or(InvalidPackage)?;
-            let raw = part(&mut zip, drawing)?;
+            let raw = part(zip, drawing)?;
             let tree = xml_options().parse(&raw).map_err(|_| InvalidPackage)?;
             self.check_drawing(si, &tree)?;
             for target in graph.links.get(drawing).into_iter().flat_map(|m| m.values()) {
@@ -125,7 +129,7 @@ impl Plan<'_> {
                 "image" => (),
                 "chart" => {
                   let path = target.target.as_deref().ok_or(InvalidPackage)?;
-                  let raw = part(&mut zip, path)?;
+                  let raw = part(zip, path)?;
                   let chart = xml_options().parse(&raw).map_err(|_| InvalidPackage)?;
                   for node in chart.descendants() {
                     if matches!(node.local(), "externalData" | "extLst" | "pivotSource")
@@ -145,22 +149,22 @@ impl Plan<'_> {
       if count != self.before.sheets[si].tables.len() {
         return Err(self.unsafe_part());
       }
-      edit_part(&mut zip, path, &mut changes, |root| {
-        self.worksheet(si, root, &mut detached)
-      })?;
+      edit_part(zip, path, &mut changes, |root| self.worksheet(si, root, &mut detached))?;
     }
     if detached {
       let path = graph.strings.as_ref().ok_or(InvalidPackage)?;
-      if let Some(data) = detach_string(part(&mut zip, path)?)? {
+      if let Some(data) = detach_string(part(zip, path)?)? {
         changes.insert(path.clone(), data);
       }
     }
+    let mut removed_chain = None;
     if !changes.is_empty()
       && let Some((id, path)) = &graph.chain
     {
-      metadata::remove_relationship(&mut zip, &mut changes, id, path)?;
+      metadata::remove_relationship(zip, &mut changes, id, path)?;
+      removed_chain = Some(path.clone());
     }
-    Ok(changes)
+    Ok((changes, removed_chain))
   }
 
   /// Leave drawings byte-identical only if neither their physical

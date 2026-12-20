@@ -117,6 +117,35 @@ fn normalize_copilot_tool_arguments(tool_name: &str, arguments: &mut serde_json:
         remove_empty_optional_string(arguments, key);
       }
     }
+    "presentation_get" => {
+      normalize_u64_key(arguments, "limit");
+      remove_empty_optional_string(arguments, "cursor");
+    }
+    "presentation_slide_get" => {
+      normalize_bool_key(arguments, "include_chrome", false);
+    }
+    "workbook_read_range" => {
+      for key in ["row", "column", "rows", "columns", "history_id"] {
+        normalize_u64_key(arguments, key);
+      }
+      for key in ["include_formulas", "include_styles"] {
+        normalize_bool_key(arguments, key, false);
+      }
+      for key in ["sheet", "range", "format", "locale"] {
+        remove_empty_optional_string(arguments, key);
+      }
+    }
+    "workbook_find" => {
+      for key in ["match_case", "whole_cell", "search_formulas"] {
+        normalize_bool_key(arguments, key, false);
+      }
+      for key in ["limit", "history_id"] {
+        normalize_u64_key(arguments, key);
+      }
+      for key in ["sheet", "locale"] {
+        remove_empty_optional_string(arguments, key);
+      }
+    }
     _ => {}
   }
 }

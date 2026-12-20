@@ -380,31 +380,12 @@ pub async fn pdf_export_download_handler(
   Path(job_id): Path<String>,
   headers: HeaderMap,
 ) -> Response {
-  // An explicit bearer credential never falls back to a more privileged cookie.
-  // Both transports resolve the same application user; ACL remains authoritative.
-  let user_id = if headers.contains_key(header::AUTHORIZATION) {
-    let Some(token) = myoxus_mcp::auth::extract_bearer(&headers) else {
-      return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
-    };
-    let key = match state.api_key_service().authenticate(&token).await {
-      Ok(key) => key,
-      Err(_) => return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response(),
-    };
-    if !key.scopes.iter().any(|scope| scope == "read:docs") {
-      return (StatusCode::FORBIDDEN, "Scope 'read:docs' required").into_response();
-    }
-    key.user_id
-  } else {
-    let cookies = crate::graphql::utils::parse_cookies(&headers);
-    let Some(session_id) =
-      crate::graphql::utils::parse_uuid_cookie(&cookies, crate::graphql::utils::SESSION_COOKIE_NAME)
-    else {
-      return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
-    };
-    match state.auth().get_session_snapshot(session_id).await {
-      Ok(Some(snapshot)) => snapshot.user.id,
-      _ => return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response(),
-    }
+  // An explicit bearer credential (manual or OAuth) never falls back to a more
+  // privileged cookie. Both transports resolve the same user; ACL remains authoritative.
+  let user_id = match crate::document_access::authenticate_session_or_mcp_bearer(&state, &headers, "read:docs").await {
+    Ok(user_id) => user_id,
+    Err(StatusCode::FORBIDDEN) => return (StatusCode::FORBIDDEN, "Scope 'read:docs' required").into_response(),
+    Err(status) => return (status, "Unauthorized").into_response(),
   };
 
   let job_uuid = match Uuid::parse_str(&job_id) {

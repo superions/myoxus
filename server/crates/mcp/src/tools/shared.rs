@@ -376,6 +376,14 @@ pub(super) fn mcp_audit_target_id(tool_name: &str, params: &Value, result: &Valu
     | "document_template_instantiate"
     | "document_template_mark"
     | "document_template_unmark"
+    | "presentation_create"
+    | "presentation_patch"
+    | "presentation_import_pptx"
+    | "workbook_create"
+    | "workbook_edit"
+    | "workbook_import"
+    | "workbook_duplicate"
+    | "workbook_calc_table_insert"
     | "comment_threads_mark_all_read" => result
       .get("_mcpInternalDocumentId")
       .and_then(Value::as_str)

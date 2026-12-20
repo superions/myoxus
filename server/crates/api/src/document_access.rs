@@ -8,20 +8,139 @@
 //! resolver is the only place where a client-visible key becomes the internal
 //! document id used by the permission service.
 
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode, header};
+use chrono::Utc;
 use myoxus_application::{
+  api_key::hash_secret_token,
   auth::{AuthError, AuthResult},
   doc::DocSpaceKind,
+  mcp_oauth::{MCP_OAUTH_ACCESS_TOKEN_PREFIX, McpOAuthInstanceOrigin},
   permission::WorkspaceAccess,
 };
 use myoxus_domain::{
   document_key::DocumentKey,
   entities::{Doc, DocRole},
-  permission::DocAction,
+  permission::{DocAction, WorkspaceAction},
 };
 use uuid::Uuid;
 
 use crate::state::ApiState;
+
+/// Authenticate a REST export/download request using either an explicit MCP
+/// Bearer credential (`myoxus_*` manual key or `myoxus_oauth_*` instance-local
+/// OAuth token with exact `required_scope`) or a browser session cookie.
+///
+/// An explicit `Authorization` header NEVER falls back to a session cookie,
+/// even if the bearer token is malformed, expired, revoked, or lacks the
+/// required scope. Legacy `admin` scope wildcards are never honored.
+#[tracing::instrument(skip(state, headers), fields(required_scope = required_scope))]
+pub(crate) async fn authenticate_session_or_mcp_bearer(
+  state: &ApiState,
+  headers: &HeaderMap,
+  required_scope: &str,
+) -> Result<Uuid, StatusCode> {
+  if headers.contains_key(header::AUTHORIZATION) {
+    let token = myoxus_mcp::auth::extract_bearer(headers).ok_or(StatusCode::UNAUTHORIZED)?;
+    if token.starts_with(MCP_OAUTH_ACCESS_TOKEN_PREFIX) {
+      let (mcp_enabled, oauth_enabled, origin) = {
+        let overrides = state.config_overrides.read().await;
+        let mcp_enabled = overrides
+          .overrides
+          .get("mcp.enabled")
+          .and_then(serde_json::Value::as_bool)
+          .unwrap_or(state.config_file_baseline.mcp.enabled);
+        let oauth_enabled = mcp_enabled
+          && overrides
+            .overrides
+            .get("mcp.oauth.enabled")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(state.config_file_baseline.mcp.oauth.enabled);
+        let origin = overrides
+          .overrides
+          .get("server.origin")
+          .and_then(serde_json::Value::as_str)
+          .map(str::to_string)
+          .unwrap_or_else(|| state.config.server.origin.clone());
+        (mcp_enabled, oauth_enabled, origin)
+      };
+      if !mcp_enabled || !oauth_enabled {
+        return Err(StatusCode::UNAUTHORIZED);
+      }
+      let expected_resource = McpOAuthInstanceOrigin::from_effective_origin(&origin)
+        .map_err(|_| StatusCode::UNAUTHORIZED)?
+        .resource()
+        .to_string();
+      let oauth_store = state.mcp_oauth_store().ok_or(StatusCode::UNAUTHORIZED)?;
+      let token_hash = hash_secret_token(&token);
+      let active = oauth_store
+        .find_active_grant_by_access_key_hash(&token_hash, &expected_resource, Utc::now())
+        .await
+        .map_err(|_| StatusCode::UNAUTHORIZED)?
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+      if !active.api_key.scopes.iter().any(|scope| scope == required_scope) {
+        return Err(StatusCode::FORBIDDEN);
+      }
+      state.api_key_service().touch_last_used_async(active.api_key.id);
+      return Ok(active.api_key.user_id);
+    }
+    if !token.starts_with("myoxus_") {
+      return Err(StatusCode::UNAUTHORIZED);
+    }
+    let key = state
+      .api_key_service()
+      .authenticate(&token)
+      .await
+      .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    if !key.scopes.iter().any(|scope| scope == required_scope) {
+      return Err(StatusCode::FORBIDDEN);
+    }
+    return Ok(key.user_id);
+  }
+
+  let cookies = crate::graphql::utils::parse_cookies(headers);
+  let session_id = crate::graphql::utils::parse_uuid_cookie(&cookies, crate::graphql::utils::SESSION_COOKIE_NAME)
+    .ok_or(StatusCode::UNAUTHORIZED)?;
+  let snapshot = state
+    .auth()
+    .get_session_snapshot(session_id)
+    .await
+    .map_err(|_| StatusCode::UNAUTHORIZED)?
+    .ok_or(StatusCode::UNAUTHORIZED)?;
+  Ok(snapshot.user.id)
+}
+
+/// Authenticate via browser session cookie or scoped MCP Bearer token and
+/// verify live `WorkspaceAction::Read` access in one pass.
+pub(crate) async fn require_workspace_read_access_or_mcp_bearer(
+  state: &ApiState,
+  headers: &HeaderMap,
+  workspace_uuid: Uuid,
+  required_scope: &str,
+) -> Result<(Uuid, WorkspaceAccess), StatusCode> {
+  let user_id = authenticate_session_or_mcp_bearer(state, headers, required_scope).await?;
+  let access = state
+    .permission_service()
+    .resolve_workspace_access(user_id, workspace_uuid)
+    .await
+    .map_err(|_| StatusCode::FORBIDDEN)?;
+  if !access.can(WorkspaceAction::Read) {
+    return Err(StatusCode::FORBIDDEN);
+  }
+  Ok((user_id, access))
+}
+
+/// Authenticate via browser session cookie or scoped MCP Bearer token and
+/// return the verified workspace-readable user ID.
+pub(crate) async fn require_workspace_read_user_or_mcp_bearer(
+  state: &ApiState,
+  headers: &HeaderMap,
+  workspace_uuid: Uuid,
+  required_scope: &str,
+) -> Result<Uuid, StatusCode> {
+  let (user_id, _) =
+    require_workspace_read_access_or_mcp_bearer(state, headers, workspace_uuid, required_scope).await?;
+  Ok(user_id)
+}
 
 /// The identity a transport may safely pass to a payload or mutation service.
 #[derive(Debug, Clone, PartialEq, Eq)]

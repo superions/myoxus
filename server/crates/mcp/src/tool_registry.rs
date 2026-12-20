@@ -25,7 +25,9 @@ mod folder;
 mod organization;
 mod pdf_export;
 mod policies;
+mod presentation;
 mod tag;
+mod workbook;
 mod workspace;
 
 #[cfg(test)]
@@ -70,6 +72,8 @@ pub enum ToolService {
   Idempotency,
   Blob,
   BlobUpload,
+  Presentations,
+  Workbooks,
 }
 
 /// Snapshot of optional services wired into the running MCP adapter.
@@ -100,6 +104,8 @@ pub struct ToolAvailability {
   pub idempotency: bool,
   pub blob: bool,
   pub blob_upload: bool,
+  pub presentations: bool,
+  pub workbooks: bool,
 }
 
 impl ToolAvailability {
@@ -130,6 +136,8 @@ impl ToolAvailability {
       ToolService::Idempotency => self.idempotency,
       ToolService::Blob => self.blob,
       ToolService::BlobUpload => self.blob_upload,
+      ToolService::Presentations => self.presentations,
+      ToolService::Workbooks => self.workbooks,
     }
   }
 }
@@ -216,6 +224,7 @@ fn title(name: &str) -> String {
         "id" => Some("ID"),
         "json" => Some("JSON"),
         "pdf" => Some("PDF"),
+        "pptx" => Some("PPTX"),
         _ => None,
       } {
         return acronym.to_string();

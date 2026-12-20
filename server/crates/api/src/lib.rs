@@ -38,6 +38,7 @@ pub mod metrics_worker;
 pub mod organization;
 pub mod pdf_export_adapter;
 pub mod pdf_export_cleanup;
+pub(crate) mod presentation_mcp;
 pub mod preview;
 pub mod registered_workers;
 pub mod request_id;
@@ -48,6 +49,7 @@ pub mod state;
 pub mod telemetry_worker;
 pub mod transcription_runtime;
 pub mod websocket;
+pub mod workbook_mcp;
 pub mod workspace_automation_worker;
 pub mod workspace_content_coordination;
 pub mod workspace_content_worker;
@@ -517,6 +519,10 @@ fn build_router_with_options(
       pdf_template_repo: state.pdf_template_repo(),
       pdf_assignment_repo: state.pdf_assignment_repo(),
       document_services: mcp_capabilities.document_services,
+      presentation_service: Some(presentation_mcp::build_presentation_service(&state)),
+      workbook_publisher: Some(Arc::new(crate::workbook_mcp::ApiWorkbookLivePublisher::new(
+        state_arc.clone(),
+      ))),
       idempotency: mcp_capabilities.idempotency,
       blob_service: Some(state.services.blob_service.clone()),
       upload_policy: mcp_pool.map(|pool| McpUploadPolicy {

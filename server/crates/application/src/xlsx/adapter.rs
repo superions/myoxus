@@ -91,15 +91,50 @@ pub(super) fn prepare_revision(
         .ok_or_else(|| AuthError::NotFound("worksheet".into()))?;
       revision::prepare_change(&current.package, &previous, &current.sheets, Some((index, &edit)))
     }
+    WorkbookMutation::AddSheetWithId { after, id, name } => revision::prepare_batch(
+      &current.package,
+      &previous,
+      &mut current.sheets,
+      current.revision_id,
+      vec![WorkbookMutation::AddSheetWithId { after, id, name }],
+    ),
     WorkbookMutation::Undo | WorkbookMutation::Redo => Err(revision::EditError::Invalid),
   };
+  map_preparation(prepared, current.sheets)
+}
+
+pub(super) fn prepare_batch(
+  mut current: super::WorkbookRevision,
+  commands: Vec<super::WorkbookMutation>,
+) -> crate::auth::AuthResult<Preparation> {
+  use myoxus_domain::workbook::CalculationState;
+  let previous = match current.calculation {
+    CalculationState::Imported => Default::default(),
+    CalculationState::Calculated { results } => results,
+  };
+  let prepared = revision::prepare_batch(
+    &current.package,
+    &previous,
+    &mut current.sheets,
+    current.revision_id,
+    commands,
+  );
+  map_preparation(prepared, current.sheets)
+}
+
+fn map_preparation(
+  prepared: Result<Option<revision::Candidate>, revision::EditError>,
+  sheets: Vec<myoxus_domain::workbook::SheetIdentity>,
+) -> crate::auth::AuthResult<Preparation> {
+  use crate::auth::AuthError;
+  use myoxus_domain::workbook::CalculationState;
   match prepared {
     Err(revision::EditError::Confirm(impact)) => Ok(Preparation::Confirm(*impact)),
     Ok(None) => Ok(Preparation::Unchanged),
     Ok(Some(candidate)) => Ok(Preparation::Verified(
       super::VerifiedRevision {
         package: candidate.package.into(),
-        sheets: current.sheets,
+        sheets,
         calculation: CalculationState::Calculated {
           results: candidate.results,
         },
@@ -250,6 +285,234 @@ pub(super) fn blank() -> Result<Vec<u8>, WorkbookError> {
     return Err(WorkbookError::InvalidOutput);
   }
   Ok(bytes)
+}
+
+/// Build a single-sheet XLSX package from literal scalar values (used by CSV import).
+/// Formula strings are never parsed into formulas on this path; all text stays literal.
+pub(super) fn build_xlsx_from_matrix(
+  sheet_name: &str,
+  rows: &[Vec<super::CellInput>],
+) -> Result<Vec<u8>, WorkbookError> {
+  use gridcraft_engine::{
+    core::{CellRef, Value},
+    model::Cell,
+  };
+
+  let mut opened = Opened::default();
+  let sheet = opened.book.sheet_mut(0).ok_or(WorkbookError::InvalidOutput)?;
+  sheet.name = sheet_name.to_owned();
+  sheet.default_col_width = 112.0;
+  sheet.default_row_height = 24.0;
+  for (r, row) in rows.iter().enumerate() {
+    for (c, input) in row.iter().enumerate() {
+      let cell = match input {
+        super::CellInput::Clear => continue,
+        super::CellInput::Text(value) => Cell::value(Value::Text(value.clone().into())),
+        super::CellInput::Number(value) => {
+          if !value.is_finite() {
+            return Err(WorkbookError::InvalidPackage);
+          }
+          Cell::value(Value::Number(*value))
+        }
+        super::CellInput::Boolean(value) => Cell::value(Value::Bool(*value)),
+        super::CellInput::Calendar(value) | super::CellInput::Formula(value) => {
+          Cell::value(Value::Text(value.clone().into()))
+        }
+        super::CellInput::LocalizedFormula(value, _) => Cell::value(Value::Text(value.clone().into())),
+      };
+      sheet.set_cell(CellRef::new(r as u32, c as u32), cell);
+    }
+  }
+  let bytes = write(&opened, "import.xlsx")?;
+  let Opened { book, report, .. } = read(&bytes).map_err(|_| WorkbookError::InvalidOutput)?;
+  if !report.warnings.is_empty() || !matches!(book.sheets.as_slice(), [s] if s.name == sheet_name) {
+    return Err(WorkbookError::InvalidOutput);
+  }
+  Ok(bytes)
+}
+
+/// Extract formatted visible display values for one visible worksheet (used by CSV export).
+/// Rejects hidden, very-hidden, and `omit_previews` sheets fail-closed and omits hidden rows/cols.
+pub(super) fn export_sheet_rows(
+  revision: &super::WorkbookRevision,
+  sheet_selector: Option<&str>,
+  language: Language,
+) -> Result<(uuid::Uuid, String, Vec<Vec<String>>), super::AddressError> {
+  use super::AddressError;
+  use gridcraft_engine::{
+    core::{CellRef, Value},
+    display::value_text,
+    model::Visibility,
+  };
+
+  let opened = read(&revision.package).map_err(|_| AddressError::InvalidPackage)?;
+  if opened.book.sheets.len() != revision.sheets.len()
+    || opened
+      .book
+      .sheets
+      .iter()
+      .zip(&revision.sheets)
+      .any(|(s, id)| s.name != id.name || s.file_id != id.file_id)
+  {
+    return Err(AddressError::InvalidPackage);
+  }
+  let index = match sheet_selector {
+    Some(selector) => {
+      if selector.is_empty() {
+        return Err(AddressError::EmptySheetSelector);
+      }
+      let by_id = uuid::Uuid::parse_str(selector)
+        .ok()
+        .and_then(|u| revision.sheets.iter().position(|s| s.id == u));
+      let mut by_name = revision
+        .sheets
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, s)| (s.name == selector).then_some(idx));
+      let first_name = by_name.next();
+      if by_name.next().is_some() {
+        return Err(AddressError::AmbiguousSheet);
+      }
+      match (by_id, first_name) {
+        (Some(i1), Some(i2)) if i1 != i2 => return Err(AddressError::AmbiguousSheet),
+        (Some(i), _) | (None, Some(i)) => i,
+        (None, None) => return Err(AddressError::SheetNotFound),
+      }
+    }
+    None => {
+      let active = opened.book.active_sheet();
+      if opened
+        .book
+        .sheets
+        .get(active)
+        .is_some_and(|s| s.visibility == Visibility::Visible && !opened.inspection.omit_previews.contains(&s.name))
+      {
+        active
+      } else {
+        opened
+          .book
+          .sheets
+          .iter()
+          .position(|s| s.visibility == Visibility::Visible && !opened.inspection.omit_previews.contains(&s.name))
+          .ok_or(AddressError::SheetNotFound)?
+      }
+    }
+  };
+  let sheet = &opened.book.sheets[index];
+  if sheet.visibility != Visibility::Visible || opened.inspection.omit_previews.contains(&sheet.name) {
+    return Err(AddressError::HiddenSheet);
+  }
+  let sheet_id = revision.sheets[index].id;
+  let sheet_name = sheet.name.clone();
+  let Some(used) = sheet.used_range() else {
+    return Ok((sheet_id, sheet_name, Vec::new()));
+  };
+  let visible_rows: Vec<u32> = (0..=used.end.row).filter(|&r| sheet.row_height(r) > 0.0).collect();
+  let visible_cols: Vec<u32> = (0..=used.end.col).filter(|&c| sheet.col_width(c) > 0.0).collect();
+  if visible_rows.len() > super::address::MAX_CSV_ROWS
+    || visible_cols.len() > super::address::MAX_CSV_COLUMNS
+    || visible_rows.len().saturating_mul(visible_cols.len()) > super::address::MAX_CSV_CELLS
+  {
+    return Err(AddressError::LimitExceeded);
+  }
+  let mut out = Vec::with_capacity(visible_rows.len());
+  for &r in &visible_rows {
+    let mut row_vals = Vec::with_capacity(visible_cols.len());
+    for &c in &visible_cols {
+      let pos = CellRef::new(r, c);
+      let val = sheet.value(pos);
+      let display = if matches!(val.scalar(), Value::Empty) {
+        String::new()
+      } else if !sheet.show_zeros && matches!(val.scalar(), Value::Number(0.0)) {
+        String::new()
+      } else {
+        let mut cell = super::view::Cell {
+          entry: None,
+          row: r,
+          column: c,
+          value: match val.scalar() {
+            Value::Empty => super::view::CellValue::Empty,
+            Value::Number(n) => super::view::CellValue::Number(n),
+            Value::Text(t) => super::view::CellValue::Text(t.to_string()),
+            Value::Bool(b) => super::view::CellValue::Boolean(b),
+            Value::Error(e) => super::view::CellValue::Error(e.to_string()),
+            _ => super::view::CellValue::Empty,
+          },
+          display: value_text(&opened.book, sheet, pos),
+          style_id: sheet.style_id(pos).0,
+          has_formula: false,
+          result: super::view::ResultOrigin::Literal,
+          preserved_only: false,
+          spill: false,
+          conditional: None,
+        };
+        let general = opened
+          .book
+          .styles
+          .get(sheet.style_id(pos))
+          .num_fmt
+          .as_str()
+          .eq_ignore_ascii_case("General");
+        language.present(&mut cell, general);
+        cell.display
+      };
+      row_vals.push(display);
+    }
+    out.push(row_vals);
+  }
+  Ok((sheet_id, sheet_name, out))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbookFunctionEntry {
+  pub canonical: String,
+  pub name: String,
+  pub category: String,
+  pub signature: String,
+  pub description: String,
+}
+
+/// Return the full GridCraft spreadsheet function catalog (490+ functions) with
+/// locale-localized function names and optional case-insensitive filtering.
+pub fn function_catalog(language: Language, category: Option<&str>, query: Option<&str>) -> Vec<WorkbookFunctionEntry> {
+  let syntax = language.syntax();
+  let cat_filter = category
+    .map(str::trim)
+    .filter(|s| !s.is_empty())
+    .map(str::to_ascii_lowercase);
+  let query_filter = query.map(str::trim).filter(|s| !s.is_empty()).map(str::to_lowercase);
+  gridcraft_engine::cmd::formulas::function_list()
+    .into_iter()
+    .filter_map(|item| {
+      let canonical = item.get("name")?.as_str()?.to_owned();
+      let cat = item.get("category")?.as_str()?.to_owned();
+      let signature = item.get("signature")?.as_str()?.to_owned();
+      let description = item.get("description")?.as_str()?.to_owned();
+      let localized = syntax.function_name(&canonical).to_owned();
+      if let Some(ref wanted_cat) = cat_filter {
+        if !cat.to_ascii_lowercase().contains(wanted_cat) {
+          return None;
+        }
+      }
+      if let Some(ref q) = query_filter {
+        let matches = canonical.to_lowercase().contains(q)
+          || localized.to_lowercase().contains(q)
+          || cat.to_lowercase().contains(q)
+          || description.to_lowercase().contains(q);
+        if !matches {
+          return None;
+        }
+      }
+      Some(WorkbookFunctionEntry {
+        canonical,
+        name: localized,
+        category: cat,
+        signature,
+        description,
+      })
+    })
+    .collect()
 }
 
 #[cfg(test)]

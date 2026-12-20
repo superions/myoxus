@@ -2,7 +2,7 @@
 
 //! A cell's cm value selects a one-based record, not a feature flag. Never
 //! overwrite existing rich-value or third-party metadata with a default table.
-use super::{EditError, HashMap, InvalidPackage, Revision, part, sheet::prefix, xml_options};
+use super::{EditError, HashMap, InvalidPackage, PackageArchive, Revision, part, sheet::prefix, xml_options};
 use craft_xml::{El, Event, Local};
 
 pub(super) const PATH: &str = "xl/metadata.xml";
@@ -13,7 +13,7 @@ pub(super) struct Metadata {
   pub dynamic: Option<u32>,
 }
 impl Metadata {
-  pub fn load(revision: &Revision<'_>, archive: &mut craft_zip::Archive<'_>) -> Result<Self, EditError> {
+  pub fn load(revision: &Revision<'_>, archive: &mut PackageArchive<'_>) -> Result<Self, EditError> {
     let Some(path) = &revision.opened.inspection.metadata else {
       return Ok(Self { dynamic: None });
     };
@@ -54,7 +54,7 @@ impl Metadata {
   pub fn ensure_dynamic(
     &mut self,
     revision: &Revision<'_>,
-    archive: &mut craft_zip::Archive<'_>,
+    archive: &mut PackageArchive<'_>,
     changes: &mut HashMap<String, Vec<u8>>,
   ) -> Result<u32, EditError> {
     if let Some(id) = self.dynamic {
@@ -94,7 +94,7 @@ fn append(bytes: &mut Vec<u8>, mut tag: El) -> Result<(), EditError> {
 /// Detach the specific workbook relationship and its part override.
 /// Preserve earlier edits in the same revision, e.g. array metadata.
 pub(super) fn remove_relationship(
-  archive: &mut craft_zip::Archive<'_>,
+  archive: &mut PackageArchive<'_>,
   changes: &mut HashMap<String, Vec<u8>>,
   id: &str,
   path: &str,
@@ -144,13 +144,16 @@ pub(super) fn remove_relationship(
 
 /// Link a newly created workbook part without rewriting unrelated entries.
 pub(super) fn link(
-  archive: &mut craft_zip::Archive<'_>,
+  archive: &mut PackageArchive<'_>,
   changes: &mut HashMap<String, Vec<u8>>,
   id: &str,
   kind: &str,
   filename: &str,
 ) -> Result<(), EditError> {
-  let mut rels = part(archive, RELS)?;
+  let mut rels = match changes.remove(RELS) {
+    Some(bytes) => bytes,
+    None => part(archive, RELS)?,
+  };
 
   let tree = xml_options().parse(&rels).map_err(|_| InvalidPackage)?;
   if tree.elements().any(|el| el.attr("Id") == Some(id)) {
@@ -171,7 +174,10 @@ pub(super) fn link(
       .with_attr("Type", format!("{ns}/{kind}"))
       .with_attr("Target", filename),
   )?;
-  let mut types = part(archive, TYPES)?;
+  let mut types = match changes.remove(TYPES) {
+    Some(bytes) => bytes,
+    None => part(archive, TYPES)?,
+  };
   append(
     &mut types,
     El::new("Override")

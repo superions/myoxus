@@ -2,7 +2,7 @@
 
 //! Header drags size one visible line. Splitting a column run must not
 //! change the formatting, outline or geometry of either neighbor.
-use super::super::{cells::blocked, sheet::prefix};
+use super::super::{PackageArchive, cells::blocked, sheet::prefix};
 use super::package_edit::{Changes, edit_part};
 use super::{
   Block, Candidate, CellRef, DocState, EditError, FormulaResults, InvalidPackage, LineAxis, Result, Revision, Session,
@@ -23,6 +23,28 @@ pub(in crate::xlsx::adapter) fn resize(
   pixels: u32,
 ) -> Result<Option<Candidate>> {
   let mut revision = Revision::open(source)?;
+  let mut zip = archive(source)?;
+  let Some(changes) = resize_in_place(&mut revision, &mut zip, sheets, sheet_id, axis, at, pixels)? else {
+    return Ok(None);
+  };
+  // No cell address, formula or calculation order changed.
+  revision.opened.inspection.chain = None;
+  Ok(Some(Candidate {
+    package: revision.finish(changes)?,
+    results: previous.clone(),
+    warnings: 0,
+  }))
+}
+
+pub(in crate::xlsx::adapter::revision) fn resize_in_place(
+  revision: &mut Revision<'_>,
+  zip: &mut PackageArchive<'_>,
+  sheets: &[SheetIdentity],
+  sheet_id: Uuid,
+  axis: LineAxis,
+  at: u32,
+  pixels: u32,
+) -> Result<Option<Changes>> {
   let book = &revision.opened.book;
   validate_sheets(book, sheets)?;
   let i = sheets.iter().position(|s| s.id == sheet_id).ok_or(EditError::Invalid)?;
@@ -61,7 +83,7 @@ pub(in crate::xlsx::adapter) fn resize(
     .map_err(|_| blocked(sheet, cell, Block::Protected))?;
   let mut changes = Changes::new();
   let path = &revision.opened.inspection.worksheets[i];
-  edit_part(&mut archive(source)?, path, &mut changes, |root| match axis {
+  edit_part(zip, path, &mut changes, |root| match axis {
     LineAxis::Rows => row(root, at + 1, pixels),
     LineAxis::Columns => column(root, at + 1, pixels),
   })?;
@@ -69,13 +91,7 @@ pub(in crate::xlsx::adapter) fn resize(
     return Ok(None);
   }
   revision.opened.book = session.doc().map_err(|_| InvalidPackage)?.wb.as_ref().clone();
-  // No cell address, formula or calculation order changed.
-  revision.opened.inspection.chain = None;
-  Ok(Some(Candidate {
-    package: revision.finish(changes)?,
-    results: previous.clone(),
-    warnings: 0,
-  }))
+  Ok(Some(changes))
 }
 
 fn row(root: &mut El, number: u32, pixels: u32) -> Result<()> {

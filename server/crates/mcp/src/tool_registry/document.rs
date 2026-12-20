@@ -591,6 +591,12 @@ pub(super) fn mutation_readback_schema() -> Value {
 }
 
 pub(super) fn document_output_schema(name: &str) -> Option<Value> {
+  if let Some(schema) = super::presentation::output_schema(name) {
+    return Some(schema);
+  }
+  if let Some(schema) = super::workbook::output_schema(name) {
+    return Some(schema);
+  }
   match name {
     "automation_list" | "automation_run_list" | "automation_run_get" | "automation_dead_letter_list" => {
       automation::output_schema(name)

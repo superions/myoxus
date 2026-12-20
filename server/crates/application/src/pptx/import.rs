@@ -90,6 +90,10 @@ impl PreparedPptx {
     &self.title
   }
 
+  pub fn set_title(&mut self, title: String) {
+    self.title = title;
+  }
+
   pub fn slide_count(&self) -> usize {
     self.slide_count
   }
@@ -444,7 +448,11 @@ pub(crate) fn rgba_to_hex_with_alpha(color: Rgba) -> String {
   }
 }
 
-pub(crate) fn aspect_ratio_label(width: f64, height: f64) -> String {
+/// Normalizes slide dimensions into Virgultum's strict `PresentationDeckMeta.aspectRatio`
+/// vocabulary (`"16:9" | "4:3" | "custom"`). Non-standard ratios such as `16:10` map to
+/// `"custom"` while keeping exact `slideSize` dimensions so Virgultum's
+/// `normalizePresentationDeckMeta` never discards deck metadata.
+pub fn aspect_ratio_label(width: f64, height: f64) -> String {
   if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
     return "16:9".to_string();
   }
@@ -453,10 +461,29 @@ pub(crate) fn aspect_ratio_label(width: f64, height: f64) -> String {
     "16:9".to_string()
   } else if (ratio - (4.0 / 3.0)).abs() < 0.03 {
     "4:3".to_string()
-  } else if (ratio - (16.0 / 10.0)).abs() < 0.03 {
-    "16:10".to_string()
   } else {
     "custom".to_string()
+  }
+}
+
+/// Normalizes an optional raw `aspectRatio` string plus optional `slideSize` into
+/// strictly `"16:9" | "4:3" | "custom"`.
+pub fn normalize_deck_aspect_ratio(raw: Option<&str>, slide_size: Option<(f64, f64)>) -> String {
+  if let Some(value) = raw.map(str::trim).filter(|s| !s.is_empty()) {
+    match value {
+      "16:9" => return "16:9".to_string(),
+      "4:3" => return "4:3".to_string(),
+      "custom" => return "custom".to_string(),
+      _ => {}
+    }
+  }
+  if let Some((w, h)) = slide_size {
+    return aspect_ratio_label(w, h);
+  }
+  if raw.is_some_and(|v| !v.trim().is_empty()) {
+    "custom".to_string()
+  } else {
+    "16:9".to_string()
   }
 }
 

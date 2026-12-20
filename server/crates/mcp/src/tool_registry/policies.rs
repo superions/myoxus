@@ -91,6 +91,25 @@ pub(super) const BLOB_UPLOAD: &[ToolService] = &[ToolService::Blob, ToolService:
 
 pub(super) const BLOB_IDEMPOTENCY: &[ToolService] = &[ToolService::Blob, ToolService::Idempotency];
 
+pub(super) const PRESENTATIONS: &[ToolService] = &[ToolService::Presentations];
+
+pub(super) const PRESENTATIONS_WRITE: &[ToolService] = &[ToolService::Presentations, ToolService::Idempotency];
+
+pub(super) const WORKBOOKS: &[ToolService] = &[ToolService::DocumentPersistence, ToolService::Workbooks];
+
+pub(super) const WORKBOOKS_WRITE: &[ToolService] = &[
+  ToolService::DocumentPersistence,
+  ToolService::Workbooks,
+  ToolService::Idempotency,
+];
+
+pub(super) const WORKBOOKS_BLOB_WRITE: &[ToolService] = &[
+  ToolService::DocumentPersistence,
+  ToolService::Workbooks,
+  ToolService::Blob,
+  ToolService::Idempotency,
+];
+
 /// Shipped write tools keep keyless compatibility. Supplying a key activates
 /// durable replay protection without making idempotency-store wiring a tools/list
 /// availability requirement.
@@ -817,6 +836,83 @@ pub(super) fn policy(name: &str) -> Option<ToolPolicy> {
       Some("mcp.doc.metadata.update"),
       true,
       false,
+    ),
+    "presentation_template_list" => read("read:workspaces", PRESENTATIONS, "presentation_template"),
+    "presentation_create" => write(
+      "write:docs",
+      PRESENTATIONS_WRITE,
+      "document",
+      Some("mcp.presentation.create"),
+      false,
+      true,
+    ),
+    "presentation_get" | "presentation_slide_get" | "presentation_preview" | "presentation_export_pptx" => {
+      read("read:docs", PRESENTATIONS, "document")
+    }
+    "presentation_patch" => write(
+      "write:docs",
+      PRESENTATIONS_WRITE,
+      "document",
+      Some("mcp.presentation.patch"),
+      true,
+      true,
+    ),
+    "presentation_import_pptx" => write(
+      "write:docs",
+      PRESENTATIONS_WRITE,
+      "document",
+      Some("mcp.presentation.import_pptx"),
+      false,
+      true,
+    ),
+    "workbook_list"
+    | "workbook_get"
+    | "workbook_read_range"
+    | "workbook_formula_get"
+    | "workbook_find"
+    | "workbook_filter_choices"
+    | "workbook_functions_list"
+    | "workbook_export"
+    | "workbook_calc_table_read" => read("read:docs", WORKBOOKS, "workbook"),
+    "workbook_create" => write(
+      "write:docs",
+      WORKBOOKS_BLOB_WRITE,
+      "workbook",
+      Some("mcp.workbook.create"),
+      false,
+      true,
+    ),
+    "workbook_edit" => write(
+      "write:docs",
+      WORKBOOKS_WRITE,
+      "workbook",
+      Some("mcp.workbook.edit"),
+      true,
+      true,
+    ),
+    "workbook_import" => write(
+      "write:docs",
+      WORKBOOKS_BLOB_WRITE,
+      "workbook",
+      Some("mcp.workbook.import"),
+      false,
+      true,
+    ),
+    "workbook_duplicate" => write(
+      "write:docs",
+      WORKBOOKS_WRITE,
+      "workbook",
+      Some("mcp.workbook.duplicate"),
+      false,
+      true,
+    ),
+    "workbook_calc_table_insert" => write(
+      "write:docs",
+      WORKBOOKS_WRITE,
+      "workbook",
+      Some("mcp.workbook.calc_table_insert"),
+      false,
+      true,
     ),
     _ => return None,
   })

@@ -46,6 +46,7 @@ pub mod document_mutation;
 mod document_properties;
 pub mod document_restore;
 pub mod edgeless;
+pub mod edgeless_mutation;
 pub mod footnote;
 pub mod markdown;
 pub mod mermaid_gc;
