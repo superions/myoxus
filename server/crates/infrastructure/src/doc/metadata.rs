@@ -14,7 +14,7 @@ use myoxus_application::doc::{
   PageLifecycleRepairCommand, PageLifecycleRepairCommit, SourceRetirementOwnership,
 };
 use myoxus_domain::document_key::DocumentKey;
-use myoxus_domain::entities::{Doc as DocModel, DocKind, DocumentInventoryScope};
+use myoxus_domain::entities::{Doc as DocModel, DocEditorKind, DocKind, DocListFilter, DocumentInventoryScope};
 
 use super::{SqlxDocStore, inventory, registration};
 
@@ -307,8 +307,22 @@ impl DocMetadataStore for SqlxDocStore {
     if keys.is_empty() {
       return Ok(HashMap::new());
     }
-    let rows = sqlx::query("SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, doc_kind, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at FROM docs WHERE workspace_id=$1 AND external_id=ANY($2) AND deleted_at IS NULL")
-      .bind(workspace_id).bind(keys).fetch_all(&self.pool).await.map_err(Self::map_db_err)?;
+    let rows = sqlx::query(
+      "SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
+              d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role, d.created_by, d.updated_by,
+              d.created_at, d.updated_at, d.deleted_at,
+              (w.doc_id IS NOT NULL) AS is_workbook,
+              p.primary_mode
+       FROM docs d
+       LEFT JOIN document_workbooks w ON w.doc_id = d.id
+       LEFT JOIN document_presentation_state p ON p.doc_id = d.id
+       WHERE d.workspace_id=$1 AND d.external_id=ANY($2) AND d.deleted_at IS NULL",
+    )
+    .bind(workspace_id)
+    .bind(keys)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
     Ok(
       rows
         .into_iter()
@@ -972,16 +986,22 @@ impl DocMetadataStore for SqlxDocStore {
   #[instrument(skip(self))]
   async fn get_doc_metadata(&self, doc_id: Uuid) -> AuthResult<Option<DocModel>> {
     let row = sqlx::query(
-            r#"
-            SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, doc_kind, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at
-            FROM docs
-            WHERE id = $1 AND deleted_at IS NULL
-            "#
-        )
-        .bind(doc_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(Self::map_db_err)?;
+      r#"
+            SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
+                   d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role, d.created_by, d.updated_by,
+                   d.created_at, d.updated_at, d.deleted_at,
+                   (w.doc_id IS NOT NULL) AS is_workbook,
+                   p.primary_mode
+            FROM docs d
+            LEFT JOIN document_workbooks w ON w.doc_id = d.id
+            LEFT JOIN document_presentation_state p ON p.doc_id = d.id
+            WHERE d.id = $1 AND d.deleted_at IS NULL
+            "#,
+    )
+    .bind(doc_id)
+    .fetch_optional(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
 
     Ok(row.map(|r| self.map_doc_row(r)))
   }
@@ -992,10 +1012,15 @@ impl DocMetadataStore for SqlxDocStore {
       return Ok(HashMap::new());
     }
     let rows = sqlx::query(
-      "SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked,
-       is_workspace_root, doc_kind, public_mode, default_role, created_by, updated_by,
-       created_at, updated_at, deleted_at FROM docs
-       WHERE id = ANY($1) AND deleted_at IS NULL",
+      "SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
+              d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role, d.created_by, d.updated_by,
+              d.created_at, d.updated_at, d.deleted_at,
+              (w.doc_id IS NOT NULL) AS is_workbook,
+              p.primary_mode
+       FROM docs d
+       LEFT JOIN document_workbooks w ON w.doc_id = d.id
+       LEFT JOIN document_presentation_state p ON p.doc_id = d.id
+       WHERE d.id = ANY($1) AND d.deleted_at IS NULL",
     )
     .bind(doc_ids)
     .fetch_all(&self.pool)
@@ -1111,14 +1136,18 @@ impl DocMetadataStore for SqlxDocStore {
   #[instrument(skip(self))]
   async fn list_public_docs(&self, workspace_id: Uuid) -> AuthResult<Vec<DocModel>> {
     let rows = sqlx::query(
-      r#"SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked,
-                is_workspace_root, doc_kind, public_mode, default_role,
-                created_by, updated_by, created_at, updated_at, deleted_at
-         FROM docs
-         WHERE workspace_id = $1 AND public_mode IS NOT NULL
-           AND deleted_at IS NULL AND blocked = FALSE
-           AND doc_kind = 'content'
-         ORDER BY updated_at DESC"#,
+      r#"SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
+                d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role,
+                d.created_by, d.updated_by, d.created_at, d.updated_at, d.deleted_at,
+                (w.doc_id IS NOT NULL) AS is_workbook,
+                p.primary_mode
+         FROM docs d
+         LEFT JOIN document_workbooks w ON w.doc_id = d.id
+         LEFT JOIN document_presentation_state p ON p.doc_id = d.id
+         WHERE d.workspace_id = $1 AND d.public_mode IS NOT NULL
+           AND d.deleted_at IS NULL AND d.blocked = FALSE
+           AND d.doc_kind = 'content'
+         ORDER BY d.updated_at DESC"#,
     )
     .bind(workspace_id)
     .fetch_all(&self.pool)
@@ -1134,9 +1163,15 @@ impl DocMetadataStore for SqlxDocStore {
   async fn get_doc_metadata_including_deleted(&self, doc_id: Uuid) -> AuthResult<Option<DocModel>> {
     let row = sqlx::query(
       r#"
-            SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, doc_kind, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at
-            FROM docs
-            WHERE id = $1
+            SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
+                   d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role, d.created_by, d.updated_by,
+                   d.created_at, d.updated_at, d.deleted_at,
+                   (w.doc_id IS NOT NULL) AS is_workbook,
+                   p.primary_mode
+            FROM docs d
+            LEFT JOIN document_workbooks w ON w.doc_id = d.id
+            LEFT JOIN document_presentation_state p ON p.doc_id = d.id
+            WHERE d.id = $1
             "#,
     )
     .bind(doc_id)
@@ -1508,7 +1543,8 @@ impl DocMetadataStore for SqlxDocStore {
   /// List active ordinary content workspace documents using offset pagination.
   ///
   /// Uses [`DocumentInventoryScope::OrdinaryContent`] plus persisted payload
-  /// materialization, ordered newest creation first.
+  /// materialization, ordered newest creation first. Batch-projects `editor_kind`
+  /// and `primary_mode` in the same SQL query without N+1 lookups.
   #[instrument(skip(self))]
   async fn list_docs_in_workspace(
     &self,
@@ -1516,26 +1552,68 @@ impl DocMetadataStore for SqlxDocStore {
     limit: i64,
     offset: i64,
   ) -> AuthResult<Vec<myoxus_domain::entities::Doc>> {
-    let predicate = inventory::doc_scope_predicate(DocumentInventoryScope::OrdinaryContent);
-    let materialized = inventory::MATERIALIZED_PAYLOAD_PREDICATE;
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+    self
+      .list_docs_in_workspace_filtered(workspace_id, &DocListFilter::default(), limit, offset)
+      .await
+  }
+
+  /// List active materialized workspace documents matching an optional
+  /// multi-format discovery filter (`doc_kind`, `editor_kind`, `primary_mode`).
+  #[instrument(skip(self))]
+  async fn list_docs_in_workspace_filtered(
+    &self,
+    workspace_id: Uuid,
+    filter: &DocListFilter,
+    limit: i64,
+    offset: i64,
+  ) -> AuthResult<Vec<myoxus_domain::entities::Doc>> {
+    let kind_predicate = match filter.doc_kind.unwrap_or(DocKind::Content) {
+      DocKind::Content => inventory::doc_scope_predicate_aliased(DocumentInventoryScope::OrdinaryContent),
+      DocKind::Overview => inventory::doc_scope_predicate_aliased(DocumentInventoryScope::OverviewIntro),
+      DocKind::DatabaseRow => "d.deleted_at IS NULL AND NOT d.blocked AND d.doc_kind = 'database_row'",
+      DocKind::Template => inventory::doc_scope_predicate_aliased(DocumentInventoryScope::TemplateCatalog),
+      DocKind::Guide => inventory::doc_scope_predicate_aliased(DocumentInventoryScope::GuideCatalog),
+      DocKind::System | DocKind::Internal => {
+        return Err(AuthError::InvalidInput("unsupported doc_kind filter".into()));
+      }
+    };
+    let editor_predicate = match filter.editor_kind {
+      None => "",
+      Some(DocEditorKind::Workbook) => "AND w.doc_id IS NOT NULL",
+      Some(DocEditorKind::Standard) => "AND w.doc_id IS NULL",
+    };
+    let primary_mode_predicate = match filter.primary_mode.as_deref() {
+      Some("page") => "AND w.doc_id IS NULL AND (p.primary_mode IS NULL OR p.primary_mode = $4)",
+      Some(_) => "AND p.primary_mode = $4",
+      None => "",
+    };
+    let materialized = inventory::MATERIALIZED_PAYLOAD_PREDICATE_ALIASED;
+    let query = sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"
-      SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked,
-             is_workspace_root, doc_kind, public_mode, default_role,
-             created_by, updated_by, created_at, updated_at, deleted_at
-      FROM docs
-      WHERE workspace_id = $1
-        AND {predicate}
+      SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
+             d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role,
+             d.created_by, d.updated_by, d.created_at, d.updated_at, d.deleted_at,
+             (w.doc_id IS NOT NULL) AS is_workbook,
+             p.primary_mode
+      FROM docs d
+      LEFT JOIN document_workbooks w ON w.doc_id = d.id
+      LEFT JOIN document_presentation_state p ON p.doc_id = d.id
+      WHERE d.workspace_id = $1
+        AND {kind_predicate}
         AND {materialized}
-      ORDER BY created_at DESC, id ASC
+        {editor_predicate}
+        {primary_mode_predicate}
+      ORDER BY d.created_at DESC, d.id ASC
       LIMIT $2 OFFSET $3
       "#
     )))
     .bind(workspace_id)
     .bind(limit)
-    .bind(offset)
-    .fetch_all(&self.pool)
-    .await
+    .bind(offset);
+    let rows = match filter.primary_mode.as_deref() {
+      Some(mode) => query.bind(mode).fetch_all(&self.pool).await,
+      None => query.fetch_all(&self.pool).await,
+    }
     .map_err(Self::map_db_err)?;
 
     Ok(rows.into_iter().map(|r| self.map_doc_row(r)).collect())
@@ -1592,17 +1670,21 @@ impl DocMetadataStore for SqlxDocStore {
     workspace_id: Uuid,
     limit: i64,
   ) -> AuthResult<Vec<myoxus_domain::entities::Doc>> {
-    let predicate = inventory::doc_scope_predicate(DocumentInventoryScope::OrdinaryContent);
-    let materialized = inventory::MATERIALIZED_PAYLOAD_PREDICATE;
+    let predicate = inventory::doc_scope_predicate_aliased(DocumentInventoryScope::OrdinaryContent);
+    let materialized = inventory::MATERIALIZED_PAYLOAD_PREDICATE_ALIASED;
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-      r#"SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked,
-                is_workspace_root, doc_kind, public_mode, default_role,
-                created_by, updated_by, created_at, updated_at, deleted_at
-         FROM docs
-         WHERE workspace_id = $1
+      r#"SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
+                d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role,
+                d.created_by, d.updated_by, d.created_at, d.updated_at, d.deleted_at,
+                (w.doc_id IS NOT NULL) AS is_workbook,
+                p.primary_mode
+         FROM docs d
+         LEFT JOIN document_workbooks w ON w.doc_id = d.id
+         LEFT JOIN document_presentation_state p ON p.doc_id = d.id
+         WHERE d.workspace_id = $1
            AND {predicate}
            AND {materialized}
-         ORDER BY updated_at DESC
+         ORDER BY d.updated_at DESC
          LIMIT $2"#
     )))
     .bind(workspace_id)

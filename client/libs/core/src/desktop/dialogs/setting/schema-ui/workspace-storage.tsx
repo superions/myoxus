@@ -20,6 +20,7 @@ import { track } from "@myoxus/track";
 import {
   Button,
   Checkbox,
+  downloadBlob,
   ErrorMessage,
   Group,
   MediaPreviewFrame,
@@ -75,13 +76,7 @@ export async function requestObsidianVault(
 }
 
 function saveBlobToDisk(payload: Blob, filename: string) {
-  const objectUrl = URL.createObjectURL(payload);
-  const anchor = Object.assign(document.createElement("a"), {
-    href: objectUrl,
-    download: filename,
-  });
-  anchor.click();
-  URL.revokeObjectURL(objectUrl);
+  downloadBlob(payload, filename);
 }
 
 /** Workspace technical storage quota indicator over `WorkspaceStorageMeter`. */

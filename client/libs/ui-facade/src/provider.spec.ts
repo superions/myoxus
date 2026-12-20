@@ -341,6 +341,49 @@ describe("Myoxus Mantine provider theme bridge", () => {
     expect(mergedTheme.components.Drawer.styles.title.fontSize).toContain(
       "--mantine-font-size-modal-title",
     );
+
+    expect(mergedTheme.components.DataList.defaultProps).toMatchObject({
+      orientation: "horizontal",
+      size: "sm",
+    });
+    expect(mergedTheme.components.DataList.styles.itemLabel.color).toContain(
+      "--myoxus-text-secondary-color",
+    );
+    expect(mergedTheme.components.DataList.styles.itemValue.color).toContain(
+      "--myoxus-text-primary-color",
+    );
+    expect(
+      mergedTheme.components.DataList.styles.itemValue.fontVariantNumeric,
+    ).toBe("tabular-nums");
+
+    expect(mergedTheme.components.EmptyState.defaultProps).toMatchObject({
+      align: "center",
+    });
+    expect(mergedTheme.components.EmptyState.styles.title.color).toContain(
+      "--myoxus-text-primary-color",
+    );
+    expect(mergedTheme.components.EmptyState.styles.indicator.color).toContain(
+      "--empty-state-indicator-color",
+    );
+    expect(mergedTheme.components.EmptyState.styles.indicator.color).toContain(
+      "--myoxus-text-secondary-color",
+    );
+
+    expect(
+      mergedTheme.components.Scroller.defaultProps.edgeGradientColor,
+    ).toContain("--myoxus-background-primary-color");
+    expect(mergedTheme.components.Scroller.styles.control.color).toContain(
+      "--myoxus-text-secondary-color",
+    );
+
+    expect(mergedTheme.components.Stat.styles.label.whiteSpace).toBe("normal");
+    expect(mergedTheme.components.Stat.styles.label.overflow).toBe("visible");
+    expect(mergedTheme.components.Stat.styles.value.fontSize).toContain(
+      "--mantine-font-size-body-large",
+    );
+    expect(mergedTheme.components.Stat.styles.value.fontVariantNumeric).toBe(
+      "tabular-nums",
+    );
     expect(
       collectStringValues(mergedTheme.components).filter((value) =>
         value.includes("--myoxus-typography-"),

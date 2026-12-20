@@ -511,6 +511,81 @@ pub(crate) async fn project_document_for_user(
     .await
     .map_err(|error| (-32002, format!("document metadata policy load failed: {error}")))?;
   let metadata_badges = document_metadata_badges(&metadata, &policy.definitions);
+
+  if representation != DocumentRepresentation::RawYjs {
+    let workbook_service = myoxus_application::xlsx::WorkbookService {
+      documents: &state.doc_service,
+      permission: state.permission_service.as_ref(),
+    };
+    let doc_resource = myoxus_application::permission::DocResource {
+      user_id,
+      workspace_id,
+      doc_id,
+    };
+    let workbook_pointer = match workbook_service.pointer(&doc_resource, None).await {
+      Ok(pointer) => pointer,
+      Err(AuthError::Storage(message)) if message == "workbook discovery unavailable" => None,
+      Err(AuthError::ActionForbidden) => {
+        return Err((-32003, "Permission denied: document action Read required".to_string()));
+      }
+      Err(AuthError::NotFound(_)) => return Err((-32004, "Document not found".to_string())),
+      Err(_) => {
+        return Err((
+          -32002,
+          "MIX_MCP_DOCUMENT_PROJECTION_FAILED: workbook discovery failed".to_string(),
+        ));
+      }
+    };
+    if workbook_pointer.is_some() {
+      let okf_context = if include_okf {
+        let tags = state
+          .workspace_tag_service
+          .as_ref()
+          .ok_or_else(|| (-32002, "Canonical tag service unavailable".to_owned()))?;
+        let ids = tags
+          .document_tag_ids(user_id, workspace_id, doc_id)
+          .await
+          .map_err(|_| (-32002, "Canonical tag assignments unavailable".to_owned()))?;
+        let tags = tags
+          .resolve_tags(user_id, workspace_id, &ids)
+          .await
+          .map_err(|_| (-32002, "Canonical tags unavailable".to_owned()))?;
+        let status_mapping = metadata
+          .fields
+          .iter()
+          .find(|field| field.key == "status")
+          .and_then(|field| field.text_value.as_ref())
+          .and_then(|value| serde_json::from_value(json!(value)).ok());
+        Some(myoxus_application::document_metadata::okf::OkfReadContext {
+          workspace_id,
+          external_id: resolved.external_id.clone(),
+          title: doc_meta.title.clone(),
+          imported_properties: myoxus_application::doc::custom_properties::read_imported_okf_declarations(
+            &doc_meta.meta,
+          ),
+          metadata,
+          status_mapping,
+          tags,
+          markdown_references: None,
+        })
+      } else {
+        None
+      };
+      return project_workbook_document(
+        state,
+        &workbook_service,
+        &doc_resource,
+        &doc_meta,
+        &resolved.external_id,
+        metadata_badges,
+        representation,
+        selector,
+        okf_context,
+      )
+      .await;
+    }
+  }
+
   let references = if representation == DocumentRepresentation::Markdown {
     Some(authorized_markdown_references(state, user_id, workspace_id).await?)
   } else {
@@ -523,6 +598,7 @@ pub(crate) async fn project_document_for_user(
   )
   .with_html_catalog(state.html_catalog.clone())
   .with_field_source(state.document_services.field_context_source(), Some(user_id))
+  .with_primary_mode(doc_meta.primary_mode.clone())
   .with_max_output_bytes(state.document_export_max_bytes);
   if let Some(references) = references {
     service = service.with_markdown_references(references);
@@ -617,6 +693,352 @@ pub(crate) async fn project_document_for_user(
     document.insert("externalId".to_string(), json!(resolved.external_id));
   }
   super::document_semantics::redact_mentions(&mut structured, workspace_id, user_id, state).await;
+  Ok(structured)
+}
+
+/// Honest bounded projection for GridCraft workbooks (`read_doc` & `myoxus-document://`).
+///
+/// Only visible sheets are surfaced (never hidden/very-hidden sheet names or raw formulas).
+#[allow(clippy::too_many_arguments)]
+async fn project_workbook_document(
+  state: &McpToolState,
+  workbook_service: &myoxus_application::xlsx::WorkbookService<'_>,
+  doc_resource: &myoxus_application::permission::DocResource,
+  doc_meta: &myoxus_domain::entities::Doc,
+  external_id: &str,
+  metadata_badges: Vec<myoxus_public_render::DocumentBadge>,
+  representation: DocumentRepresentation,
+  selector: Option<DocumentSelector>,
+  okf_context: Option<myoxus_application::document_metadata::okf::OkfReadContext>,
+) -> Result<Value, (i32, String)> {
+  use myoxus_application::doc::{
+    DOCUMENT_PROJECTION_SCHEMA, DocumentExportEnvelope, DocumentProjectionEnvelope, DocumentSelection,
+    ProjectedDocument, ProjectionPage, ProjectionState, WORKBOOK_GUIDANCE, WorkbookSheetSummary, WorkbookSummary,
+    escape_html,
+  };
+  use myoxus_application::xlsx::{
+    Language, SheetVisibility, WorkbookSelection,
+    view::{CalculationSummary, ViewRevision},
+  };
+  use myoxus_domain::workbook::CellRange;
+
+  const PREVIEW_MAX_ROWS: u32 = 20;
+  const PREVIEW_MAX_COLS: u32 = 10;
+
+  let info = workbook_service
+    .info(doc_resource, None)
+    .await
+    .map_err(|error| match error {
+      AuthError::ActionForbidden => (-32003, "Permission denied: document action Read required".to_string()),
+      AuthError::NotFound(_) => (-32004, "Document not found".to_string()),
+      _ => (
+        -32002,
+        "MIX_MCP_DOCUMENT_PROJECTION_FAILED: workbook inspection failed".to_string(),
+      ),
+    })?;
+  let revision_meta = workbook_service
+    .read(doc_resource, WorkbookSelection::Current, Some(info.pointer.head_id))
+    .await
+    .map_err(|error| match error {
+      AuthError::ActionForbidden => (-32003, "Permission denied: document action Read required".to_string()),
+      AuthError::NotFound(_) => (-32004, "Document not found".to_string()),
+      _ => (
+        -32002,
+        "MIX_MCP_DOCUMENT_PROJECTION_FAILED: workbook revision load failed".to_string(),
+      ),
+    })?;
+  let title = if doc_meta.title.trim().is_empty() {
+    revision_meta.title.clone()
+  } else {
+    doc_meta.title.clone()
+  };
+  let visible_sheets: Vec<WorkbookSheetSummary> = info
+    .sheets
+    .iter()
+    .filter(|sheet| sheet.visibility == SheetVisibility::Visible)
+    .map(|sheet| WorkbookSheetSummary {
+      id: sheet.id,
+      name: sheet.name.clone(),
+      active: sheet.active,
+      row_count: sheet.row_count,
+      column_count: sheet.column_count,
+      frozen_rows: sheet.frozen_rows,
+      frozen_columns: sheet.frozen_columns,
+      protected: sheet.protected,
+    })
+    .collect();
+  let calculation = match info.calculation {
+    CalculationSummary::Imported => "imported",
+    CalculationSummary::Updated => "updated",
+    CalculationSummary::Pending => "pending",
+    CalculationSummary::RequiresExcel => "requires_excel",
+  };
+  let summary = WorkbookSummary {
+    head_id: info.pointer.head_id,
+    revision_id: info.pointer.revision_id,
+    signed: info.signed,
+    calculation,
+    sheets: visible_sheets.clone(),
+    guidance: WORKBOOK_GUIDANCE,
+  };
+
+  let projection = match representation {
+    DocumentRepresentation::Structured => {
+      let selection = match selector {
+        None => None,
+        Some(DocumentSelector::Outline) => Some(DocumentSelection {
+          selector: DocumentSelector::Outline,
+          complete: true,
+          total_blocks: 0,
+          identities: Vec::new(),
+        }),
+        Some(DocumentSelector::Block(_) | DocumentSelector::Section(_)) => {
+          return Err(map_projection_error(DocumentProjectionError::SelectedBlockNotFound));
+        }
+      };
+      DocumentContentProjection::Structured(DocumentProjectionEnvelope {
+        schema_version: DOCUMENT_PROJECTION_SCHEMA,
+        revision: revision_meta.sequence,
+        document: ProjectedDocument {
+          workspace_id: doc_resource.workspace_id,
+          doc_id: doc_resource.doc_id,
+          title,
+          metadata_badges,
+          editor_kind: Some(myoxus_domain::entities::DocEditorKind::Workbook),
+          primary_mode: None,
+          workbook_summary: Some(summary),
+          presentation_summary: None,
+          blocks: Vec::new(),
+          native_text: Default::default(),
+          table_identities: Default::default(),
+          assets: Vec::new(),
+        },
+        projection: ProjectionState {
+          source: "workbook",
+          complete: true,
+          diagnostics: Vec::new(),
+        },
+        page: ProjectionPage { next_cursor: None },
+        selection,
+      })
+    }
+    DocumentRepresentation::Markdown | DocumentRepresentation::PlainText | DocumentRepresentation::Html => {
+      let active_sheet = visible_sheets
+        .iter()
+        .find(|s| s.active)
+        .or_else(|| visible_sheets.first());
+      let mut preview_grid: Option<(&WorkbookSheetSummary, Vec<Vec<String>>, bool)> = None;
+      if let Some(sheet) = active_sheet
+        && sheet.row_count > 0
+        && sheet.column_count > 0
+      {
+        let rows = sheet.row_count.min(PREVIEW_MAX_ROWS);
+        let cols = sheet.column_count.min(PREVIEW_MAX_COLS);
+        let truncated = sheet.row_count > rows || sheet.column_count > cols;
+        if let Ok(tile) = workbook_service
+          .tile(
+            doc_resource,
+            ViewRevision {
+              language: Language::En,
+              history_id: None,
+              revision_id: info.pointer.revision_id,
+            },
+            CellRange {
+              sheet_id: sheet.id,
+              row: 0,
+              column: 0,
+              rows,
+              columns: cols,
+            },
+          )
+          .await
+        {
+          let mut grid = vec![vec![String::new(); cols as usize]; rows as usize];
+          for cell in tile.cells {
+            if cell.row < rows && cell.column < cols {
+              grid[cell.row as usize][cell.column as usize] = cell.display;
+            }
+          }
+          preview_grid = Some((sheet, grid, truncated));
+        }
+      }
+
+      match representation {
+        DocumentRepresentation::Markdown => {
+          let mut sections = Vec::new();
+          if !title.trim().is_empty() {
+            sections.push(format!("# {}", title.trim()));
+          }
+          let mut sheet_lines = vec![format!("## Sheets ({})", visible_sheets.len())];
+          for sheet in &visible_sheets {
+            let active_label = if sheet.active { "active, " } else { "" };
+            sheet_lines.push(format!(
+              "- **{}** ({}{} rows × {} columns)",
+              sheet.name, active_label, sheet.row_count, sheet.column_count
+            ));
+          }
+          sections.push(sheet_lines.join("\n"));
+          if let Some((sheet, grid, truncated)) = &preview_grid {
+            let mut table_lines = vec![format!("## Preview: {}", sheet.name)];
+            if let Some(first) = grid.first() {
+              let col_count = first.len();
+              for (row_idx, row) in grid.iter().enumerate() {
+                let cells = row
+                  .iter()
+                  .map(|v| v.replace('|', "\\|").replace('\n', " "))
+                  .collect::<Vec<_>>();
+                table_lines.push(format!("| {} |", cells.join(" | ")));
+                if row_idx == 0 {
+                  table_lines.push(format!("| {} |", vec!["---"; col_count].join(" | ")));
+                }
+              }
+            }
+            if *truncated {
+              table_lines.push(format!(
+                "_Preview truncated to top-left {}×{} cells._",
+                PREVIEW_MAX_ROWS, PREVIEW_MAX_COLS
+              ));
+            }
+            sections.push(table_lines.join("\n"));
+          }
+          sections.push(format!("> {WORKBOOK_GUIDANCE}"));
+          let body = sections.join("\n\n");
+          let mut okf = okf_context.as_ref().map(|context| {
+            myoxus_application::document_metadata::okf::project(
+              context,
+              myoxus_public_render::seo::knowledge_excerpt(&body, &context.title),
+              &[],
+            )
+          });
+          let data = if let Some(okf_projection) = &mut okf {
+            myoxus_application::document_metadata::okf::enrich_sources(
+              okf_projection,
+              doc_resource.user_id,
+              &state.doc_service,
+              &state.permission_service,
+              &state.document_services,
+              None,
+              state.blob_service.as_deref(),
+            )
+            .await;
+            okf_projection
+              .markdown(&body)
+              .map_err(|_| (-32002, "OKF serialization failed".to_owned()))?
+          } else {
+            body
+          };
+          DocumentContentProjection::Export(DocumentExportEnvelope {
+            schema_version: DOCUMENT_PROJECTION_SCHEMA,
+            revision: revision_meta.sequence,
+            format: DocumentRepresentation::Markdown.as_str(),
+            media_type: "text/markdown",
+            renderer_version: None,
+            okf,
+            data,
+            lossy: true,
+            complete: true,
+            diagnostics: Vec::new(),
+            assets: Vec::new(),
+          })
+        }
+        DocumentRepresentation::PlainText => {
+          let mut lines = Vec::new();
+          if !title.trim().is_empty() {
+            lines.push(title.trim().to_string());
+          }
+          for sheet in &visible_sheets {
+            lines.push(format!(
+              "Sheet: {} ({}x{})",
+              sheet.name, sheet.row_count, sheet.column_count
+            ));
+          }
+          if let Some((sheet, grid, _)) = &preview_grid {
+            lines.push(format!("Preview: {}", sheet.name));
+            for row in grid {
+              let row_line = row.join("\t");
+              if !row_line.trim().is_empty() {
+                lines.push(row_line);
+              }
+            }
+          }
+          lines.push(WORKBOOK_GUIDANCE.to_string());
+          DocumentContentProjection::Export(DocumentExportEnvelope {
+            schema_version: DOCUMENT_PROJECTION_SCHEMA,
+            revision: revision_meta.sequence,
+            format: DocumentRepresentation::PlainText.as_str(),
+            media_type: "text/plain",
+            renderer_version: None,
+            okf: None,
+            data: lines.join("\n"),
+            lossy: true,
+            complete: true,
+            diagnostics: Vec::new(),
+            assets: Vec::new(),
+          })
+        }
+        DocumentRepresentation::Html => {
+          let mut html = String::from("<article data-myoxus-kind=\"workbook\">");
+          if !title.trim().is_empty() {
+            html.push_str(&format!("<h1>{}</h1>", escape_html(title.trim())));
+          }
+          html.push_str("<ul>");
+          for sheet in &visible_sheets {
+            html.push_str(&format!(
+              "<li>{} ({}×{})</li>",
+              escape_html(&sheet.name),
+              sheet.row_count,
+              sheet.column_count
+            ));
+          }
+          html.push_str("</ul>");
+          if let Some((sheet, grid, _)) = &preview_grid {
+            html.push_str(&format!("<h2>{}</h2><table>", escape_html(&sheet.name)));
+            for row in grid {
+              html.push_str("<tr>");
+              for cell in row {
+                html.push_str(&format!("<td>{}</td>", escape_html(cell)));
+              }
+              html.push_str("</tr>");
+            }
+            html.push_str("</table>");
+          }
+          html.push_str(&format!("<p>{}</p></article>", escape_html(WORKBOOK_GUIDANCE)));
+          DocumentContentProjection::Export(DocumentExportEnvelope {
+            schema_version: DOCUMENT_PROJECTION_SCHEMA,
+            revision: revision_meta.sequence,
+            format: DocumentRepresentation::Html.as_str(),
+            media_type: "text/html",
+            renderer_version: None,
+            okf: None,
+            data: html,
+            lossy: true,
+            complete: true,
+            diagnostics: Vec::new(),
+            assets: Vec::new(),
+          })
+        }
+        DocumentRepresentation::Structured | DocumentRepresentation::RawYjs => unreachable!(),
+      }
+    }
+    DocumentRepresentation::RawYjs => unreachable!(),
+  };
+
+  if serde_json::to_vec(&projection).map_or(true, |value| value.len() > state.document_export_max_bytes) {
+    return Err((
+      -32002,
+      "MIX_MCP_DOCUMENT_EXPORT_TOO_LARGE: document export exceeds the configured output limit".to_string(),
+    ));
+  }
+  let mut structured = serde_json::to_value(projection).map_err(|_| {
+    (
+      -32002,
+      "MIX_MCP_DOCUMENT_PROJECTION_SERIALIZATION: document projection could not be serialized".to_string(),
+    )
+  })?;
+  if let Some(document) = structured.get_mut("document").and_then(Value::as_object_mut) {
+    document.remove("docId");
+    document.insert("externalId".to_string(), json!(external_id));
+  }
   Ok(structured)
 }
 
@@ -1871,6 +2293,10 @@ pub(super) fn map_mutation_error(error: AuthError) -> (i32, String) {
   match error {
     AuthError::InvalidInput(code) if code.starts_with("MIX_DOCUMENT_MUTATION_CONFLICT") => (-32009, code),
     AuthError::InvalidInput(code) if code == "MIX_DOCUMENT_MUTATION_TARGET_NOT_FOUND" => (-32004, code),
+    AuthError::InvalidInput(code) if code == "MIX_WORKBOOK_COMMAND_REQUIRED" => (
+      -32602,
+      "MIX_WORKBOOK_COMMAND_REQUIRED: spreadsheet workbooks cannot be edited with doc_patch or update_doc; use workbook_edit (or workbook_get and workbook_read_range to inspect)".to_string(),
+    ),
     AuthError::InvalidInput(code) if code.starts_with("MIX_") => (-32602, code),
     AuthError::NotFound(_) => (-32004, "MIX_MCP_DOCUMENT_NOT_FOUND: document not found".to_string()),
     AuthError::ActionForbidden => (

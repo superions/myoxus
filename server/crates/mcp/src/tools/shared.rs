@@ -1008,8 +1008,12 @@ pub(super) async fn resolve_doc_in_workspace(
     return Err((-32004, "Document has been deleted".to_string()));
   }
 
-  if doc_meta.workspace_id != Some(workspace_id) {
-    // SECURITY: do not disclose that the doc exists in another workspace
+  if doc_meta.workspace_id != Some(workspace_id)
+    || doc_meta.blocked
+    || doc_meta.is_workspace_root
+    || doc_meta.doc_kind == myoxus_domain::entities::DocKind::System
+  {
+    // SECURITY: do not disclose cross-workspace, blocked, or internal system docs
     return Err((-32004, "Document not found".to_string()));
   }
 

@@ -265,8 +265,7 @@ async fn authorize_target(
       || metadata.blocked
       || metadata.deleted_at.is_some()
       || metadata.is_workspace_root
-      || key.as_str().starts_with("db$")
-      || key.as_str().starts_with("userdata$")
+      || metadata.doc_kind == myoxus_domain::entities::DocKind::System
       || !state
         .permission_service
         .get_effective_doc_role(auth.user_id, workspace, id)

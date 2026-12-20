@@ -48,6 +48,7 @@ import {
   PillsInput,
   Popover,
   Radio,
+  Scroller,
   SegmentedControl,
   Select,
   Slider,
@@ -869,25 +870,6 @@ export const myoxusMantineTheme = createTheme({
         label: controlDescriptionStyle,
       },
     }),
-    EmptyState: EmptyState.extend({
-      defaultProps: {
-        align: "center",
-      },
-      styles: {
-        title: {
-          color: cssVar("textPrimaryColor"),
-          ...controlTypographyStyle,
-          margin: 0,
-        },
-        description: {
-          ...controlDescriptionStyle,
-          margin: 0,
-        },
-        indicator: {
-          color: cssVar("textSecondaryColor"),
-        },
-      },
-    }),
     Drawer: Drawer.extend({
       defaultProps: {
         radius: "xl",
@@ -909,6 +891,25 @@ export const myoxusMantineTheme = createTheme({
           background: cssVar("backgroundPrimaryColor"),
         },
         title: modalTitleStyle,
+      },
+    }),
+    EmptyState: EmptyState.extend({
+      defaultProps: {
+        align: "center",
+      },
+      styles: {
+        title: {
+          color: cssVar("textPrimaryColor"),
+          ...controlTypographyStyle,
+          margin: 0,
+        },
+        description: {
+          ...controlDescriptionStyle,
+          margin: 0,
+        },
+        indicator: {
+          color: `var(--empty-state-indicator-color, ${cssVar("textSecondaryColor")})`,
+        },
       },
     }),
     // Inherit container foreground color (overriding Text's default c) so selected Spotlight actions keep readable contrast.
@@ -1095,6 +1096,16 @@ export const myoxusMantineTheme = createTheme({
         description: controlDescriptionStyle,
         error: controlDescriptionStyle,
         label: controlChoiceLabelStyle,
+      },
+    }),
+    Scroller: Scroller.extend({
+      defaultProps: {
+        edgeGradientColor: cssVar("backgroundPrimaryColor"),
+      },
+      styles: {
+        control: {
+          color: cssVar("textSecondaryColor"),
+        },
       },
     }),
     SegmentedControl: SegmentedControl.extend({

@@ -965,6 +965,7 @@ export {
   Pill,
   PillsInput,
   RingProgress,
+  Scroller,
   Spoiler,
   TableOfContents,
   type BreadcrumbsProps,
@@ -984,6 +985,7 @@ export {
   type PillProps,
   type PillsInputProps,
   type RingProgressProps,
+  type ScrollerProps,
   type SpoilerProps,
   type TableOfContentsProps,
 } from "@mantine/core";

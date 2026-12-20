@@ -549,6 +549,99 @@ impl Decoded {
       items,
     })
   }
+
+  /// Extract bounded plain text for search indexing from visible worksheets only.
+  ///
+  /// Excludes hidden/very-hidden sheets, unsupported default-hidden sheets,
+  /// hidden rows/columns, and raw formula expressions — only formatted visible
+  /// display values and visible sheet names are emitted.
+  pub(in crate::xlsx) fn search_plain_text(&self) -> String {
+    const MAX_SHEETS: usize = 32;
+    const MAX_CELLS_PER_SHEET: usize = 2_000;
+    const MAX_TOTAL_CHARS: usize = 65_536;
+
+    let mut out = String::new();
+    let mut total_chars = 0usize;
+    let mut emitted_sheets = 0usize;
+
+    let push_chunk = |out: &mut String, total: &mut usize, sep: &str, text: &str| -> bool {
+      let trimmed = text.trim();
+      if trimmed.is_empty() {
+        return true;
+      }
+      let extra_sep = if out.is_empty() { 0 } else { sep.chars().count() };
+      let needed = trimmed.chars().count();
+      if *total + extra_sep + needed > MAX_TOTAL_CHARS {
+        let remaining = MAX_TOTAL_CHARS.saturating_sub(*total + extra_sep);
+        if remaining > 0 {
+          if !out.is_empty() {
+            out.push_str(sep);
+          }
+          for ch in trimmed.chars().take(remaining) {
+            out.push(ch);
+          }
+          *total = MAX_TOTAL_CHARS;
+        }
+        return false;
+      }
+      if !out.is_empty() {
+        out.push_str(sep);
+      }
+      out.push_str(trimmed);
+      *total += extra_sep + needed;
+      true
+    };
+
+    for (index, sheet) in self.book.sheets.iter().enumerate() {
+      if emitted_sheets >= MAX_SHEETS || total_chars >= MAX_TOTAL_CHARS {
+        break;
+      }
+      if sheet.visibility != Visibility::Visible || self.layouts[index].unsupported {
+        continue;
+      }
+      emitted_sheets += 1;
+      if !push_chunk(&mut out, &mut total_chars, "\n", &sheet.name) {
+        break;
+      }
+
+      let mut positions: Vec<CellRef> = sheet
+        .cells
+        .iter()
+        .map(|(pos, _)| pos)
+        .chain(sheet.spill.keys().copied())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+      positions.sort_by_key(|pos| (pos.row, pos.col));
+
+      let mut sheet_cells = 0usize;
+      let mut last_row: Option<u32> = None;
+      for pos in positions {
+        if sheet_cells >= MAX_CELLS_PER_SHEET || total_chars >= MAX_TOTAL_CHARS {
+          break;
+        }
+        if sheet.row_height(pos.row) <= 0. || sheet.col_width(pos.col) <= 0. {
+          continue;
+        }
+        let display = if !sheet.show_zeros && matches!(sheet.value(pos).scalar(), Value::Number(0.)) {
+          String::new()
+        } else {
+          value_text(&self.book, sheet, pos)
+        };
+        if display.trim().is_empty() {
+          continue;
+        }
+        let sep = if last_row == Some(pos.row) { "\t" } else { "\n" };
+        last_row = Some(pos.row);
+        sheet_cells += 1;
+        if !push_chunk(&mut out, &mut total_chars, sep, &display) {
+          break;
+        }
+      }
+    }
+
+    out
+  }
 }
 
 pub(super) fn text_matches(haystack: &str, needle: &str, match_case: bool, whole_cell: bool) -> bool {
@@ -843,5 +936,118 @@ fn style(book: &Workbook, id: StyleId) -> CellStyle {
     format: s.num_fmt.as_str().into(),
     preset: super::revision::format::preset(s.num_fmt.as_str()),
     borders,
+  }
+}
+
+#[cfg(test)]
+mod search_text_tests {
+  use super::*;
+  use gridcraft_engine::model::{Cell as EngineCell, Sheet as EngineSheet};
+
+  #[test]
+  fn search_plain_text_indexes_visible_sheets_and_values_without_hidden_sheets_or_raw_formulas() {
+    let mut book = Workbook::default();
+    let mut visible = EngineSheet::new("Budget Q4");
+    visible.set_cell(
+      CellRef::new(0, 0),
+      EngineCell::value(Value::Text("Operating Margin".into())),
+    );
+    visible.set_cell(CellRef::new(1, 0), EngineCell::value(Value::Number(10.0)));
+    visible.set_cell(CellRef::new(1, 1), EngineCell::value(Value::Number(25.0)));
+    let mut formula_cell = EngineCell::formula(Formula::new("SUM(A2:B2)"));
+    formula_cell.value = Value::Number(35.0);
+    visible.set_cell(CellRef::new(1, 2), formula_cell);
+    visible.rows.insert(
+      2,
+      gridcraft_engine::model::LineInfo {
+        hidden: true,
+        ..Default::default()
+      },
+    );
+    visible.set_cell(
+      CellRef::new(2, 0),
+      EngineCell::value(Value::Text("Hidden Row Secret".into())),
+    );
+
+    let mut hidden = EngineSheet::new("ConfidentialPayroll");
+    hidden.visibility = Visibility::Hidden;
+    hidden.set_cell(
+      CellRef::new(0, 0),
+      EngineCell::value(Value::Text("ExecutiveBonusSecret".into())),
+    );
+
+    let mut very_hidden = EngineSheet::new("InternalAuditSheet");
+    very_hidden.visibility = Visibility::VeryHidden;
+    very_hidden.set_cell(
+      CellRef::new(0, 0),
+      EngineCell::value(Value::Text("VeryHiddenSecret".into())),
+    );
+
+    book.sheets = vec![
+      std::sync::Arc::new(visible),
+      std::sync::Arc::new(hidden),
+      std::sync::Arc::new(very_hidden),
+    ];
+    let sheets = book
+      .sheets
+      .iter()
+      .enumerate()
+      .map(|(i, s)| SheetIdentity {
+        id: Uuid::new_v4(),
+        file_id: (i + 1) as u32,
+        name: s.name.clone(),
+        anchors: Vec::new(),
+      })
+      .collect();
+    let layouts = (0..book.sheets.len())
+      .map(|_| Layout {
+        unsupported: false,
+        findings: OnceLock::new(),
+        lines: OnceLock::new(),
+      })
+      .collect();
+    let decoded = Decoded {
+      layouts,
+      book,
+      sheets,
+      signed: false,
+      calculation: CalculationState::Imported,
+      unsupported: false,
+    };
+
+    let text = decoded.search_plain_text();
+    assert!(text.contains("Budget Q4"), "visible sheet name must be indexed: {text}");
+    assert!(
+      text.contains("Operating Margin"),
+      "visible text cell must be indexed: {text}"
+    );
+    assert!(
+      text.contains("35"),
+      "evaluated formula display value must be indexed: {text}"
+    );
+    assert!(
+      !text.contains("SUM(A2:B2)"),
+      "raw formula text must never be indexed: {text}"
+    );
+    assert!(
+      !text.contains("Hidden Row Secret"),
+      "hidden rows must not be indexed: {text}"
+    );
+    assert!(
+      !text.contains("ConfidentialPayroll"),
+      "hidden sheet name must never be indexed: {text}"
+    );
+    assert!(
+      !text.contains("ExecutiveBonusSecret"),
+      "hidden sheet cells must never be indexed: {text}"
+    );
+    assert!(
+      !text.contains("InternalAuditSheet"),
+      "very-hidden sheet name must never be indexed: {text}"
+    );
+    assert!(
+      !text.contains("VeryHiddenSecret"),
+      "very-hidden sheet cells must never be indexed: {text}"
+    );
   }
 }

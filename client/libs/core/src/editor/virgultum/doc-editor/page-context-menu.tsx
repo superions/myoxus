@@ -3,10 +3,10 @@
 
 import { useI18n } from "@myoxus/i18n";
 import { useServiceOptional } from "@myoxus/infra";
-import { notify } from "@myoxus/ui-facade";
+import { notify, useClickOutside } from "@myoxus/ui-facade";
 import type { SelectionAction } from "@virgultum/core/services";
 import type { Store } from "@virgultum/core/store";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 
 import { DocCommentManagerService } from "../../../modules/comment/services/doc-comment-manager";
@@ -99,21 +99,13 @@ export function PageContextMenu({
   const workbench = useServiceOptional(WorkbenchService)?.workbench;
   const view = useServiceOptional(ViewService)?.view;
   const docCommentManager = useServiceOptional(DocCommentManagerService);
-  const menuRef = useRef<HTMLElement | null>(null);
-
   const close = useCallback(() => {
     dismiss();
     queueMicrotask(() => controller.restore());
   }, [controller, dismiss]);
 
-  useEffect(() => {
-    const onPointerDownOutside = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        menuRef.current?.contains(event.target)
-      ) {
-        return;
-      }
+  const handlePointerDownOutside = useCallback(
+    (event: Event) => {
       if (
         event.target instanceof Element &&
         event.target.closest("[data-myoxus-ui-role='menu-sub-content']")
@@ -121,14 +113,24 @@ export function PageContextMenu({
         return;
       }
       close();
-    };
+    },
+    [close],
+  );
+
+  const menuRef = useClickOutside<HTMLElement>(
+    handlePointerDownOutside,
+    ["pointerdown"],
+    undefined,
+    true,
+    true,
+  );
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") close();
     };
-    document.addEventListener("pointerdown", onPointerDownOutside, true);
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.removeEventListener("pointerdown", onPointerDownOutside, true);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [close]);

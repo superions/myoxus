@@ -283,14 +283,17 @@ pub(super) fn raw_tool_definitions() -> Value {
       },
       {
         "name": "list_pages",
-        "description": "Lists pages in a workspace. Supports cursor-based pagination — pass the `next_cursor` from a previous response to fetch the next page.",
+        "description": "Lists documents in a workspace with multi-format metadata (`docKind`, `editorKind`, `primaryMode`). Defaults to ordinary content documents and supports cursor-based pagination plus optional `doc_kind`, `editor_kind`, and `primary_mode` filters.",
         "inputSchema": {
           "type": "object",
           "required": ["workspace_id"],
           "properties": {
             "workspace_id": { "type": "string", "format": "uuid" },
             "cursor":       { "type": "string", "description": "Opaque pagination cursor from a previous response" },
-            "limit":        { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 }
+            "limit":        { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 },
+            "doc_kind":     { "type": "string", "enum": ["content", "overview", "database_row", "template", "guide"], "default": "content", "description": "Optional document kind filter. Defaults to ordinary content documents; internal/system documents are never exposed." },
+            "editor_kind":  { "type": "string", "enum": ["standard", "workbook"], "description": "Optional editor surface filter (`standard` for Virgultum pages/edgeless/presentations, `workbook` for GridCraft spreadsheets)." },
+            "primary_mode": { "type": "string", "enum": ["page", "edgeless", "presentation"], "description": "Optional authoritative primary view mode filter." }
           }
         }
       },

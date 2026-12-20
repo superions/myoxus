@@ -18,6 +18,9 @@ use myoxus_domain::entities::DocumentInventoryScope;
 /// invalidation is driven solely by `docs` triggers.
 pub const MATERIALIZED_PAYLOAD_PREDICATE: &str = "(EXISTS (SELECT 1 FROM doc_snapshots ds WHERE ds.workspace_id = docs.workspace_id AND ds.doc_id = docs.id) OR EXISTS (SELECT 1 FROM doc_updates du WHERE du.workspace_id = docs.workspace_id AND du.doc_id = docs.id))";
 
+/// Aliased variant of [`MATERIALIZED_PAYLOAD_PREDICATE`] for queries using `FROM docs d`.
+pub const MATERIALIZED_PAYLOAD_PREDICATE_ALIASED: &str = "(EXISTS (SELECT 1 FROM doc_snapshots ds WHERE ds.workspace_id = d.workspace_id AND ds.doc_id = d.id) OR EXISTS (SELECT 1 FROM doc_updates du WHERE du.workspace_id = d.workspace_id AND du.doc_id = d.id))";
+
 /// SQL predicate for unqualified `docs` queries matching `scope`.
 pub const fn doc_scope_predicate(scope: DocumentInventoryScope) -> &'static str {
   match scope {

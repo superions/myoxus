@@ -11,7 +11,7 @@ use crate::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use myoxus_domain::{
-  entities::{Doc, DocumentInventoryScope},
+  entities::{Doc, DocEditorKind, DocKind, DocListFilter, DocumentInventoryScope},
   permission::WorkspaceAction,
 };
 use serde::Serialize;
@@ -57,32 +57,62 @@ pub async fn readable_document_page(
   limit: usize,
   prefix: &str,
 ) -> AuthResult<(Vec<Doc>, Option<i64>)> {
+  readable_document_page_filtered(
+    doc,
+    permission,
+    actor,
+    workspace,
+    &DocListFilter::default(),
+    offset,
+    limit,
+    prefix,
+  )
+  .await
+}
+
+/// Filtered variant of [`readable_document_page`] admitting optional
+/// `doc_kind`, `editor_kind`, and `primary_mode` filters while retaining exact
+/// cursor semantics and fail-closed per-document ACL filtering.
+#[allow(clippy::too_many_arguments)]
+pub async fn readable_document_page_filtered(
+  doc: &DocService,
+  permission: &PermissionService,
+  actor: Uuid,
+  workspace: Uuid,
+  filter: &DocListFilter,
+  offset: i64,
+  limit: usize,
+  prefix: &str,
+) -> AuthResult<(Vec<Doc>, Option<i64>)> {
   if offset < 0 || !(1..=200).contains(&limit) {
     return Err(AuthError::InvalidInput("Invalid document page".into()));
   }
+  let requested_kind = filter.doc_kind.unwrap_or(DocKind::Content);
+  let inventory_scope = match requested_kind {
+    DocKind::Content => DocumentInventoryScope::OrdinaryContent,
+    DocKind::Overview => DocumentInventoryScope::OverviewIntro,
+    DocKind::DatabaseRow => DocumentInventoryScope::SearchableContent,
+    DocKind::Template => DocumentInventoryScope::TemplateCatalog,
+    DocKind::Guide => DocumentInventoryScope::GuideCatalog,
+    DocKind::System | DocKind::Internal => {
+      return Err(AuthError::InvalidInput("unsupported doc_kind filter".into()));
+    }
+  };
   let mut items = Vec::new();
   let mut position = offset;
   let mut next = None;
   'scan: while position - offset < DOCUMENT_CANDIDATE_BUDGET {
     let docs = doc
-      .list_workspace_docs(workspace, DOCUMENT_CANDIDATE_BATCH, position)
+      .list_workspace_docs_filtered(workspace, filter, DOCUMENT_CANDIDATE_BATCH, position)
       .await?;
     let ids = docs
       .iter()
-      .filter(|row| row.deleted_at.is_none() && !row.is_workspace_root)
+      .filter(|row| row.deleted_at.is_none() && !row.is_workspace_root && row.doc_kind == requested_kind)
       .map(|row| row.id)
       .collect::<Vec<_>>();
-    let readable = readable_live_document_keys(
-      doc,
-      permission,
-      actor,
-      workspace,
-      &ids,
-      DocumentInventoryScope::OrdinaryContent,
-    )
-    .await?;
+    let readable = readable_live_document_keys(doc, permission, actor, workspace, &ids, inventory_scope).await?;
     for row in &docs {
-      if readable.get(&row.id).is_some_and(|key| key.starts_with(prefix)) {
+      if row.doc_kind == requested_kind && readable.get(&row.id).is_some_and(|key| key.starts_with(prefix)) {
         if items.len() == limit {
           next = Some(position);
           break 'scan;
@@ -108,6 +138,9 @@ pub async fn readable_document_page(
 pub struct InventoryDocument {
   pub external_id: String,
   pub title: String,
+  pub doc_kind: DocKind,
+  pub editor_kind: DocEditorKind,
+  pub primary_mode: Option<String>,
   pub content_revision: i64,
   pub metadata_revision: i64,
 }
@@ -209,10 +242,10 @@ impl WorkspaceResourceInventory {
   ) -> AuthResult<(Vec<InventoryDocument>, Option<i64>)> {
     let (docs, next) = readable_document_page(&self.doc, &self.permission, actor, workspace, offset, limit, "").await?;
     // System documents are structure owners, not public content-revision rows.
-    // Excluding them prevents hidden root/Organizer edits becoming generic hints.
+    // Excluding them via canonical `doc_kind` prevents hidden root/Organizer edits becoming generic hints.
     let docs = docs
       .into_iter()
-      .filter(|doc| !doc.blocked && !doc.external_id.starts_with("db$") && !doc.external_id.starts_with("userdata$"))
+      .filter(|doc| !doc.blocked && !doc.is_workspace_root && doc.doc_kind != DocKind::System)
       .collect::<Vec<_>>();
     let ids = docs.iter().map(|doc| doc.id).collect::<Vec<_>>();
     let identities = self.doc.preview_source_identities(workspace, &ids).await?;
@@ -223,6 +256,9 @@ impl WorkspaceResourceInventory {
         (!identity.deleted).then(|| InventoryDocument {
           external_id: doc.external_id,
           title: identity.title.clone(),
+          doc_kind: doc.doc_kind,
+          editor_kind: doc.editor_kind,
+          primary_mode: doc.primary_mode,
           content_revision: identity.revision,
           metadata_revision: identity.metadata_revision,
         })

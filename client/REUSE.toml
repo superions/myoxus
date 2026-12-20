@@ -4606,6 +4606,7 @@ path = [
   "libs/core/src/editor/view-extensions/editor-view/editor-chrome/presentation-authoring/index.ts",
   "libs/core/src/editor/view-extensions/editor-view/editor-chrome/presentation-authoring/toolbar.tsx",
   "libs/core/src/editor/virgultum/doc-editor/office-block-insert.ts",
+  "libs/core/src/editor/virgultum/doc-editor/page-floating-anchor.spec.tsx",
   "libs/core/src/editor/virgultum/workbook/calc-mount.tsx",
   "libs/core/src/editor/virgultum/workbook/calc-picker.tsx",
   "libs/core/src/editor/virgultum/workbook/calc-state.ts",

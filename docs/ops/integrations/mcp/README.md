@@ -109,21 +109,31 @@ documents. Workspace-only URIs continue to return JSON with `read:workspaces`.
 
 Document resources use the same complete snapshot-plus-tail projection as
 `read_doc`, including output limits and private-asset authorization. They never
-return truncated Markdown or raw bytes as a fallback. If the resource cannot
+return truncated Markdown or raw bytes as a fallback. For Presentations
+(`primaryMode: "presentation"` or Edgeless slide decks) and GridCraft Workbooks
+(`editorKind: "workbook"`), `read_doc` and `myoxus-document://` return truthful
+ordered slide/sheet summaries (`complete: true`) and guidance to specialized
+tools rather than empty-page fallbacks; hidden/very-hidden sheets and raw
+formulas are never exposed in summaries. If a standard document resource cannot
 be returned completely, use `read_doc` with `representation: "structured"` and
 follow its `page.nextCursor`; keep passing the cursor unchanged.
 
 ## Document discovery and metadata
 
-Document discovery (`list_pages`, `search_docs`) returns only currently readable,
-live documents, including the explicitly granted subset for External members.
-The same document Read permission protects versions, metadata, document tags
-and targeted projection inspection. Lists continue past denied candidates;
-pass `next_cursor` back unchanged, including after an empty bounded page.
-Search counts describe only returned readable matches. If its 4,000-candidate
-budget is exhausted, narrow the query or use paginated `list_pages`.
-Projection scans are likewise ACL-filtered and do not expose orphan identities
-or claim whole-workspace health after filtering.
+Document discovery (`list_pages`, `search_docs`, and `myoxus-workspace://{workspace_id}/inventory`)
+returns only currently readable, live non-`System` documents (including the
+explicitly granted subset for External members) and includes `docKind`,
+`editorKind` (`"standard"` or `"workbook"`), and `primaryMode` (`"page"`,
+`"edgeless"`, `"presentation"`, or `null`). `list_pages` defaults to ordinary
+`content` documents and accepts optional `doc_kind`, `editor_kind`, and
+`primary_mode` filters. The same document Read permission protects versions,
+metadata, document tags and targeted projection inspection; direct reads of
+`System` or `blocked` documents fail closed with `NOT_FOUND`. Lists continue
+past denied candidates; pass `next_cursor` back unchanged, including after an
+empty bounded page. Search counts describe only returned readable matches. If
+its 4,000-candidate budget is exhausted, narrow the query or use paginated
+`list_pages`. Projection scans are likewise ACL-filtered and do not expose
+orphan identities or claim whole-workspace health after filtering.
 
 ## Create an API key
 

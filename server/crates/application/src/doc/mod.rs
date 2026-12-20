@@ -33,10 +33,14 @@ pub use content_mutation::{
   normalize_text_formatting,
 };
 pub use content_projection::{
-  BlobReadToolCall, DEFAULT_DOCUMENT_EXPORT_MAX_BYTES, DocumentContentProjection, DocumentContentProjectionService,
-  DocumentExportEnvelope, DocumentMutationReadback, DocumentPlainTextProjection, DocumentProjectionEnvelope,
-  DocumentProjectionError, DocumentProjectionRequest, DocumentRepresentation, DocumentSelector, MutationReadbackStatus,
-  MutationReadbackUnavailableReason, PrivateDocumentAsset, project_yjs_plain_text,
+  BlobReadArguments, BlobReadToolCall, DEFAULT_DOCUMENT_EXPORT_MAX_BYTES, DOCUMENT_PROJECTION_SCHEMA, DocumentAsset,
+  DocumentContentProjection, DocumentContentProjectionService, DocumentExportEnvelope, DocumentMutationReadback,
+  DocumentPlainTextProjection, DocumentProjectionEnvelope, DocumentProjectionError, DocumentProjectionRequest,
+  DocumentRepresentation, DocumentSelection, DocumentSelector, MutationReadbackStatus,
+  MutationReadbackUnavailableReason, PRESENTATION_GUIDANCE, PresentationSlideOutline, PresentationSummary,
+  PrivateDocumentAsset, ProjectedDocument, ProjectionPage, ProjectionState, WORKBOOK_GUIDANCE, WorkbookSheetSummary,
+  WorkbookSummary, build_presentation_summary, escape_html, project_yjs_plain_text, render_presentation_html,
+  render_presentation_markdown, render_presentation_plain_text,
 };
 pub use custom_properties::{
   DocumentCustomPropertiesRecord, DocumentCustomProperty, DocumentCustomPropertyValueType,
@@ -2174,6 +2178,21 @@ impl DocService {
   #[instrument(skip(self))]
   pub async fn list_workspace_docs(&self, workspace_id: Uuid, limit: i64, offset: i64) -> AuthResult<Vec<Doc>> {
     self.store.list_docs_in_workspace(workspace_id, limit, offset).await
+  }
+
+  /// List live workspace documents matching an optional multi-format discovery filter.
+  #[instrument(skip(self))]
+  pub async fn list_workspace_docs_filtered(
+    &self,
+    workspace_id: Uuid,
+    filter: &myoxus_domain::entities::DocListFilter,
+    limit: i64,
+    offset: i64,
+  ) -> AuthResult<Vec<Doc>> {
+    self
+      .store
+      .list_docs_in_workspace_filtered(workspace_id, filter, limit, offset)
+      .await
   }
 
   /// List all live materialized documents across all `doc_kind` values (for

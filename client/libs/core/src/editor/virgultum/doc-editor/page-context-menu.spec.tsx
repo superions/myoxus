@@ -222,4 +222,50 @@ describe("PageContextMenu", () => {
     expect(noAIView.queryByText("KI fragen")).toBeNull();
     expect(noAIView.queryByText("Schreiben & entwerfen")).toBeNull();
   });
+
+  test("dismisses via capture-phase outside pointerdown while ignoring submenu content", async () => {
+    await loadGermanDict();
+    const { store, paraId } = createPageStore();
+    const controller = createStubController("Kontext");
+    const framework = new Framework().provider();
+    const dismiss = vi.fn();
+
+    const view = render(
+      <FrameworkRoot framework={framework}>
+        <MyoxusUIProvider>
+          <button
+            type="button"
+            data-testid="outside-bubble-stopper"
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            Outside
+          </button>
+          <div
+            data-myoxus-ui-role="menu-sub-content"
+            data-testid="submenu-node"
+          >
+            Submenu
+          </div>
+          <PageContextMenu
+            page={store}
+            controller={controller}
+            anchor={{ x: 200, y: 160, blockId: paraId }}
+            readonly={false}
+            enableAI={false}
+            canComment={false}
+            dismiss={dismiss}
+            changed={vi.fn()}
+            onOpenLink={vi.fn()}
+            onOpenDocumentFields={vi.fn()}
+          />
+        </MyoxusUIProvider>
+      </FrameworkRoot>,
+    );
+
+    fireEvent.pointerDown(view.getByTestId("submenu-node"));
+    expect(dismiss).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(view.getByTestId("outside-bubble-stopper"));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
 });

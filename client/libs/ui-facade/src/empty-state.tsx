@@ -59,7 +59,7 @@ export function EmptyState({
       {...props}
       align={align}
       size={size}
-      variant={variant}
+      variant={media ? undefined : variant}
       color={color}
       withIndicatorBackground={media ? false : withIndicatorBackground}
       className={className}

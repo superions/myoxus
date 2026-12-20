@@ -17,7 +17,7 @@ use crate::doc::{
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use myoxus_domain::document_key::DocumentKey;
-use myoxus_domain::entities::{Doc, DocKind, DocRole, DocumentInventoryScope};
+use myoxus_domain::entities::{Doc, DocKind, DocListFilter, DocRole, DocumentInventoryScope};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
@@ -1157,6 +1157,44 @@ pub trait DocMetadataStore: Send + Sync {
   /// # Errors
   /// - `AuthError::Storage` on database connectivity failures.
   async fn list_docs_in_workspace(&self, workspace_id: Uuid, limit: i64, offset: i64) -> AuthResult<Vec<Doc>>;
+
+  /// List live, unblocked materialized workspace documents matching an optional
+  /// multi-format discovery filter (`doc_kind`, `editor_kind`, `primary_mode`).
+  ///
+  /// Defaults to [`DocumentInventoryScope::OrdinaryContent`] when `filter` is
+  /// empty so existing pagination semantics remain identical. Never admits
+  /// `DocKind::System` or `DocKind::Internal`.
+  async fn list_docs_in_workspace_filtered(
+    &self,
+    workspace_id: Uuid,
+    filter: &DocListFilter,
+    limit: i64,
+    offset: i64,
+  ) -> AuthResult<Vec<Doc>> {
+    if filter.doc_kind.is_none() && filter.editor_kind.is_none() && filter.primary_mode.is_none() {
+      return self.list_docs_in_workspace(workspace_id, limit, offset).await;
+    }
+    let requested_kind = filter.doc_kind.unwrap_or(DocKind::Content);
+    if matches!(requested_kind, DocKind::System | DocKind::Internal) {
+      return Err(AuthError::InvalidInput("unsupported doc_kind filter".into()));
+    }
+    let docs = self.list_docs_in_workspace(workspace_id, i64::MAX, 0).await?;
+    Ok(
+      docs
+        .into_iter()
+        .filter(|doc| {
+          doc.doc_kind == requested_kind
+            && filter.editor_kind.is_none_or(|kind| doc.editor_kind == kind)
+            && filter
+              .primary_mode
+              .as_deref()
+              .is_none_or(|mode| doc.primary_mode.as_deref() == Some(mode))
+        })
+        .skip(offset.max(0) as usize)
+        .take(limit.max(0) as usize)
+        .collect(),
+    )
+  }
 
   /// List all live materialized documents in `workspace_id` across all `doc_kind`
   /// values (including the workspace root and system documents) for sync-timestamp

@@ -3112,13 +3112,22 @@ async fn inv_mcp_compat_mcp_document_normalization_loss_is_explicit_and_strictly
     let external = created["externalId"].as_str().unwrap();
     let target = json!({"workspace_id":workspace,"external_id":external,"representation":"structured"});
     let initial = document_read_call(&app, &token, "read_doc", target.clone()).await;
-    let serialized = initial.to_string();
-    assert!(serialized.find("Title").unwrap() < serialized.find("Body café 😀").unwrap());
-    let callout = initial["document"]["blocks"].as_array().unwrap().iter().find(|block| block["kind"] == "callout").unwrap();
-    let list = callout["children"].as_array().unwrap().iter().find(|block| block["kind"] == "list").unwrap();
+    let blocks = initial["document"]["blocks"].as_array().unwrap();
+    let before_pos = blocks.iter().position(|block| block.to_string().contains("Before")).unwrap();
+    let callout_pos = blocks.iter().position(|block| block["kind"] == "callout").unwrap();
+    let after_pos = blocks.iter().position(|block| block.to_string().contains("After")).unwrap();
+    assert!(before_pos < callout_pos && callout_pos < after_pos);
+    let callout = &blocks[callout_pos];
+    assert_eq!(callout["title"], "Title");
+    assert!(callout["text"].to_string().contains("Body café 😀"));
+    let list = callout["children"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .find(|block| block["kind"] == "list")
+      .unwrap();
     assert!(list["list"]["items"][0]["text"].to_string().contains("Parent"));
     assert!(list["list"]["items"][0]["children"].to_string().contains("Child"));
-    assert_eq!(callout["title"],"Title");
     let before = document_write_effect_counts(&pool, workspace).await;
     assert_eq!(document_read_call(&app, &token, "create_page", create.clone()).await, created);
     assert_eq!(document_write_effect_counts(&pool, workspace).await, before);
@@ -5859,6 +5868,557 @@ async fn inv_mcp_compat_mentions_use_current_members_native_atoms_and_private_re
   let outcome = std::panic::AssertUnwindSafe(task).catch_unwind().await;
   helpers::cleanup_workspaces(&pool, &[workspace]).await;
   helpers::cleanup_users(&pool, &[owner, member, editor, foreign]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}
+
+#[tokio::test]
+async fn inv_mcp_fc_phase1_multiformat_discovery_projection_and_search() {
+  use futures_util::FutureExt;
+  use myoxus_application::search::{SearchIndexJobPayload, SearchIndexerService};
+  use myoxus_application::worker::WorkQueuePort;
+  use myoxus_application::xlsx::{
+    CellCommand, CellInput, WorkbookEdit, WorkbookMutation, WorkbookOutcome, WorkbookRequest, WorkbookSelection,
+    WorkbookService, blank_workbook, prepare_xlsx,
+  };
+  use myoxus_domain::workbook::CellRange;
+  use yjs::edgeless::{
+    DeckRole, EdgelessBound, EdgelessDocumentBuilder, EdgelessFrameSpec, EdgelessRichBlock, EdgelessShapeSpec,
+    EdgelessTextSpec, PresentationDeckMeta, PresentationDeckSlideSize,
+  };
+
+  struct NoopQueue;
+  #[async_trait::async_trait]
+  impl WorkQueuePort for NoopQueue {
+    async fn add_job(
+      &self,
+      _queue: &str,
+      _job: &str,
+      _data: serde_json::Value,
+      _attempts: Option<u32>,
+      _delay_ms: Option<i64>,
+    ) -> myoxus_application::auth::AuthResult<String> {
+      Ok(Uuid::new_v4().to_string())
+    }
+  }
+
+  let (key_app, pool, auth_store) = helpers::setup_app().await;
+  let (owner, session) = helpers::seed_user(&pool, &auth_store, "mcp-fc-phase1").await;
+  let workspace = create_workspace(&pool, owner).await;
+
+  let outcome = std::panic::AssertUnwindSafe(async {
+    let token = document_read_key(&key_app, session, &["read:workspaces", "read:docs", "write:docs"]).await;
+    let search_repo = Arc::new(myoxus_infrastructure::search::SqlxSearchRepository::new(pool.clone()));
+    let mut state = build_tool_state(&pool);
+    state.idempotency =
+      Arc::new(myoxus_infrastructure::mcp_idempotency::SqlxMcpIdempotencyRepository::new(pool.clone()));
+    state.search_repository = Some(search_repo.clone());
+    let doc_service = state.doc_service.clone();
+    let permission_service = state.permission_service.clone();
+    let app = document_read_router(&pool, state);
+
+    // 1. Create an ordinary standard document.
+    let standard = document_read_call(
+      &app,
+      &token,
+      "create_page",
+      json!({
+        "workspace_id": workspace,
+        "title": "Standard Brief",
+        "content_markdown": "Standard paragraph body"
+      }),
+    )
+    .await;
+    let standard_ext = standard["externalId"]
+      .as_str()
+      .expect("standard external id")
+      .to_string();
+
+    // 2. Create a real Presentation deck (primary_mode = 'presentation').
+    let pres_created = document_read_call(
+      &app,
+      &token,
+      "create_page",
+      json!({"workspace_id": workspace, "title": "Board Deck"}),
+    )
+    .await;
+    let pres_ext = pres_created["externalId"]
+      .as_str()
+      .expect("pres external id")
+      .to_string();
+    let pres_doc_id: Uuid = sqlx::query_scalar("SELECT id FROM docs WHERE workspace_id=$1 AND external_id=$2")
+      .bind(workspace)
+      .bind(&pres_ext)
+      .fetch_one(&pool)
+      .await
+      .expect("pres doc id");
+    let mut deck = EdgelessDocumentBuilder::new_deterministic("Board Deck");
+    deck.set_presentation_deck_meta(&PresentationDeckMeta {
+      template_id: Some("myoxus-clean-16x9".to_string()),
+      aspect_ratio: Some("16:9".to_string()),
+      slide_size: Some(PresentationDeckSlideSize {
+        width: 960.0,
+        height: 540.0,
+      }),
+      ..Default::default()
+    });
+    let slide1 = deck.add_frame(EdgelessFrameSpec {
+      title: "Executive Overview".to_string(),
+      bound: EdgelessBound::new(0.0, 0.0, 960.0, 540.0),
+      notes: Some("Speaker margin briefing".to_string()),
+      slide_layout: Some("content".to_string()),
+      ..Default::default()
+    });
+    deck.add_edgeless_text(
+      Some(&slide1),
+      EdgelessTextSpec {
+        bound: EdgelessBound::new(60.0, 120.0, 500.0, 120.0),
+        blocks: vec![EdgelessRichBlock::Paragraph {
+          kind: "text".to_string(),
+          segments: vec![yjs::YjsTextSegment::plain("Quarterly revenue cobalt 42M")],
+          text_align: None,
+        }],
+        ..Default::default()
+      },
+    );
+    deck.add_shape(
+      Some(&slide1),
+      EdgelessShapeSpec {
+        bound: EdgelessBound::new(620.0, 120.0, 220.0, 90.0),
+        text: Some("Board Milestone".to_string()),
+        ..Default::default()
+      },
+    );
+    deck.add_shape(
+      Some(&slide1),
+      EdgelessShapeSpec {
+        bound: EdgelessBound::new(0.0, 0.0, 960.0, 540.0),
+        text: Some("DECORATIVE_MASTER_CHROME_TOKEN".to_string()),
+        deck_role: Some(DeckRole::MasterChrome),
+        ..Default::default()
+      },
+    );
+    deck.add_frame(EdgelessFrameSpec {
+      title: "Action Plan".to_string(),
+      bound: EdgelessBound::new(1100.0, 0.0, 960.0, 540.0),
+      ..Default::default()
+    });
+    let pres_payload = deck.encode_update_v1();
+    sqlx::query("DELETE FROM doc_updates WHERE doc_id=$1")
+      .bind(pres_doc_id)
+      .execute(&pool)
+      .await
+      .expect("reset pres updates");
+    sqlx::query("INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence) VALUES ($1, $2, $3, 1)")
+      .bind(pres_doc_id)
+      .bind(workspace)
+      .bind(&pres_payload)
+      .execute(&pool)
+      .await
+      .expect("persist presentation payload");
+    sqlx::query(
+      "INSERT INTO document_presentation_state (doc_id, primary_mode) VALUES ($1, 'presentation') \
+       ON CONFLICT (doc_id) DO UPDATE SET primary_mode = 'presentation'",
+    )
+    .bind(pres_doc_id)
+    .execute(&pool)
+    .await
+    .expect("set presentation primary_mode");
+
+    // 3. Create a real Workbook document with a formula cell.
+    let wb_doc_id = Uuid::new_v4();
+    let prepared = prepare_xlsx(blank_workbook().expect("blank xlsx").into(), "Budget.xlsx", None)
+      .await
+      .expect("prepare blank xlsx");
+    doc_service
+      .page_lifecycle
+      .create_workbook(workspace, wb_doc_id, owner, "Budget Workbook", None, prepared)
+      .await
+      .expect("create workbook");
+    let wb_ext: String = sqlx::query_scalar("SELECT external_id FROM docs WHERE id=$1")
+      .bind(wb_doc_id)
+      .fetch_one(&pool)
+      .await
+      .expect("wb external id");
+    let wb_service = WorkbookService {
+      documents: &doc_service,
+      permission: &permission_service,
+    };
+    let wb_res = myoxus_application::permission::DocResource {
+      workspace_id: workspace,
+      doc_id: wb_doc_id,
+      user_id: owner,
+    };
+    let wb_initial = wb_service
+      .read(&wb_res, WorkbookSelection::Current, None)
+      .await
+      .expect("read initial workbook");
+    let sheet_id = wb_initial.sheets[0].id;
+    let WorkbookOutcome::Committed(_) = wb_service
+      .execute(
+        &wb_res,
+        WorkbookRequest {
+          operation_id: Uuid::new_v4(),
+          base_revision: wb_initial.head_id,
+          accept_excel_calculation: false,
+          command: WorkbookMutation::Edit(WorkbookEdit {
+            target: CellRange {
+              sheet_id,
+              row: 0,
+              column: 0,
+              rows: 2,
+              columns: 3,
+            },
+            command: CellCommand::Paste {
+              cells: vec![
+                CellInput::Text("Budget Line".into()),
+                CellInput::Text("Base".into()),
+                CellInput::Text("Doubled".into()),
+                CellInput::Text("CloudComputeAlpha".into()),
+                CellInput::Number(125.0),
+                CellInput::Formula("=B2*2".into()),
+              ],
+              origin: None,
+            },
+          }),
+        },
+      )
+      .await
+      .expect("edit workbook")
+    else {
+      panic!("expected workbook commit");
+    };
+
+    // 4. Insert a System document and a blocked document to prove fail-closed behavior.
+    let system_doc_id = Uuid::new_v4();
+    let blocked_doc_id = Uuid::new_v4();
+    let system_ext = format!("db$sys-{}", system_doc_id.simple());
+    let blocked_ext = format!("blk-{}", blocked_doc_id.simple());
+    let stub_payload = myoxus_application::markdown::markdown_to_yjs("Hidden", "Secret payload").expect("stub");
+    for (id, ext, kind, blocked) in [
+      (system_doc_id, &system_ext, "system", false),
+      (blocked_doc_id, &blocked_ext, "content", true),
+    ] {
+      sqlx::query(
+        "INSERT INTO docs (id, workspace_id, external_id, title, doc_kind, blocked, is_workspace_root, created_by) \
+         VALUES ($1, $2, $3, 'Restricted', $4, $5, false, $6)",
+      )
+      .bind(id)
+      .bind(workspace)
+      .bind(ext)
+      .bind(kind)
+      .bind(blocked)
+      .bind(owner)
+      .execute(&pool)
+      .await
+      .expect("insert restricted doc");
+      sqlx::query("INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence) VALUES ($1, $2, $3, 1)")
+        .bind(id)
+        .bind(workspace)
+        .bind(&stub_payload)
+        .execute(&pool)
+        .await
+        .expect("insert restricted doc update");
+    }
+
+    // --- MCP-FC-01: Multi-format discovery & fail-closed guards ---
+    let all_pages = document_read_call(&app, &token, "list_pages", json!({"workspace_id": workspace})).await;
+    let pages = all_pages["pages"].as_array().expect("pages array");
+    assert_eq!(pages.len(), 3, "only the 3 ordinary docs are visible: {all_pages}");
+    let by_ext: HashMap<&str, &Value> = pages.iter().map(|p| (p["externalId"].as_str().unwrap(), p)).collect();
+    assert_eq!(by_ext[standard_ext.as_str()]["docKind"], "content");
+    assert_eq!(by_ext[standard_ext.as_str()]["editorKind"], "standard");
+    assert!(
+      by_ext[standard_ext.as_str()]
+        .get("primaryMode")
+        .is_none_or(Value::is_null)
+    );
+    assert_eq!(by_ext[pres_ext.as_str()]["docKind"], "content");
+    assert_eq!(by_ext[pres_ext.as_str()]["editorKind"], "standard");
+    assert_eq!(by_ext[pres_ext.as_str()]["primaryMode"], "presentation");
+    assert_eq!(by_ext[wb_ext.as_str()]["docKind"], "content");
+    assert_eq!(by_ext[wb_ext.as_str()]["editorKind"], "workbook");
+    assert!(by_ext[wb_ext.as_str()].get("primaryMode").is_none_or(Value::is_null));
+
+    let only_wb = document_read_call(
+      &app,
+      &token,
+      "list_pages",
+      json!({"workspace_id": workspace, "editor_kind": "workbook"}),
+    )
+    .await;
+    assert_eq!(only_wb["pages"].as_array().unwrap().len(), 1);
+    assert_eq!(only_wb["pages"][0]["externalId"], wb_ext);
+
+    let only_pres = document_read_call(
+      &app,
+      &token,
+      "list_pages",
+      json!({"workspace_id": workspace, "primary_mode": "presentation"}),
+    )
+    .await;
+    assert_eq!(only_pres["pages"].as_array().unwrap().len(), 1);
+    assert_eq!(only_pres["pages"][0]["externalId"], pres_ext);
+
+    let only_standard_page = document_read_call(
+      &app,
+      &token,
+      "list_pages",
+      json!({"workspace_id": workspace, "editor_kind": "standard", "primary_mode": "page"}),
+    )
+    .await;
+    assert_eq!(only_standard_page["pages"].as_array().unwrap().len(), 1);
+    assert_eq!(only_standard_page["pages"][0]["externalId"], standard_ext);
+
+    let inv_rpc = document_read_rpc(
+      &app,
+      &token,
+      "resources/read",
+      json!({"uri": format!("myoxus-workspace://{workspace}/inventory")}),
+    )
+    .await;
+    let inv: Value = serde_json::from_str(inv_rpc["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+    let inv_docs = inv["documents"].as_array().unwrap();
+    assert_eq!(inv_docs.len(), 3);
+    assert!(
+      inv_docs
+        .iter()
+        .any(|d| d["externalId"] == wb_ext && d["editorKind"] == "workbook")
+    );
+    assert!(
+      inv_docs
+        .iter()
+        .any(|d| d["externalId"] == pres_ext && d["primaryMode"] == "presentation")
+    );
+
+    for restricted_ext in [&system_ext, &blocked_ext] {
+      let err_tool = document_read_rpc(
+        &app,
+        &token,
+        "tools/call",
+        json!({"name": "read_doc", "arguments": {"workspace_id": workspace, "external_id": restricted_ext}}),
+      )
+      .await;
+      assert_eq!(
+        err_tool["result"]["isError"], true,
+        "read_doc must deny {restricted_ext}"
+      );
+      let err_res = document_read_rpc(
+        &app,
+        &token,
+        "resources/read",
+        json!({"uri": format!("myoxus://{workspace}/{restricted_ext}")}),
+      )
+      .await;
+      assert_eq!(
+        err_res["error"]["code"], -32004,
+        "resource read must deny {restricted_ext}"
+      );
+    }
+
+    // --- MCP-FC-02: Honest Presentation & Workbook Projections ---
+    let pres_struct = document_read_call(
+      &app,
+      &token,
+      "read_doc",
+      json!({"workspace_id": workspace, "external_id": pres_ext, "representation": "structured"}),
+    )
+    .await;
+    assert_eq!(pres_struct["projection"]["source"], "presentation");
+    assert_eq!(pres_struct["projection"]["complete"], true);
+    assert_eq!(pres_struct["document"]["primaryMode"], "presentation");
+    assert_eq!(pres_struct["document"]["presentationSummary"]["slideCount"], 2);
+    assert_eq!(
+      pres_struct["document"]["presentationSummary"]["slides"][0]["title"],
+      "Executive Overview"
+    );
+
+    let pres_md = document_read_call(
+      &app,
+      &token,
+      "read_doc",
+      json!({"workspace_id": workspace, "external_id": pres_ext, "representation": "markdown"}),
+    )
+    .await;
+    let pres_md_text = pres_md["data"].as_str().expect("presentation markdown");
+    assert!(pres_md_text.contains("## Slide 1: Executive Overview"));
+    assert!(pres_md_text.contains("Quarterly revenue cobalt 42M"));
+    assert!(pres_md_text.contains("Board Milestone"));
+    assert!(pres_md_text.contains("Speaker margin briefing"));
+    assert!(!pres_md_text.contains("DECORATIVE_MASTER_CHROME_TOKEN"));
+
+    let pres_res = document_read_rpc(
+      &app,
+      &token,
+      "resources/read",
+      json!({"uri": format!("myoxus://{workspace}/{pres_ext}")}),
+    )
+    .await;
+    assert_eq!(
+      pres_res["result"]["contents"][0]["text"].as_str().unwrap(),
+      pres_md_text
+    );
+
+    let pres_raw = document_read_call(
+      &app,
+      &token,
+      "read_doc",
+      json!({"workspace_id": workspace, "external_id": pres_ext, "representation": "raw_yjs"}),
+    )
+    .await;
+    assert!(!pres_raw["data"].as_str().unwrap().is_empty());
+
+    let wb_struct = document_read_call(
+      &app,
+      &token,
+      "read_doc",
+      json!({"workspace_id": workspace, "external_id": wb_ext, "representation": "structured"}),
+    )
+    .await;
+    assert_eq!(wb_struct["projection"]["source"], "workbook");
+    assert_eq!(wb_struct["projection"]["complete"], true);
+    assert_eq!(wb_struct["document"]["editorKind"], "workbook");
+    assert_eq!(
+      wb_struct["document"]["workbookSummary"]["sheets"]
+        .as_array()
+        .unwrap()
+        .len(),
+      1
+    );
+    assert_eq!(wb_struct["document"]["workbookSummary"]["sheets"][0]["name"], "Sheet1");
+
+    let wb_md = document_read_call(
+      &app,
+      &token,
+      "read_doc",
+      json!({"workspace_id": workspace, "external_id": wb_ext, "representation": "markdown"}),
+    )
+    .await;
+    let wb_md_text = wb_md["data"].as_str().expect("workbook markdown");
+    assert!(wb_md_text.contains("CloudComputeAlpha"));
+    assert!(wb_md_text.contains("250"));
+
+    let wb_res = document_read_rpc(
+      &app,
+      &token,
+      "resources/read",
+      json!({"uri": format!("myoxus://{workspace}/{wb_ext}")}),
+    )
+    .await;
+    assert_eq!(wb_res["result"]["contents"][0]["text"].as_str().unwrap(), wb_md_text);
+
+    let wb_patch_err = document_read_rpc(
+      &app,
+      &token,
+      "tools/call",
+      json!({
+        "name": "doc_patch",
+        "arguments": {
+          "workspace_id": workspace,
+          "external_id": wb_ext,
+          "operation": "append_blocks",
+          "content_markdown": "Should fail",
+          "idempotency_key": "wb-patch-denied"
+        }
+      }),
+    )
+    .await;
+    assert_eq!(wb_patch_err["result"]["isError"], true);
+    let wb_err_text = wb_patch_err["result"].to_string();
+    assert!(
+      wb_err_text.contains("MIX_WORKBOOK_COMMAND_REQUIRED") && wb_err_text.contains("workbook_edit"),
+      "workbook mutation guard must direct caller to workbook_edit: {wb_err_text}"
+    );
+
+    // --- MCP-FC-03: Presentation & Workbook Search Indexing ---
+    let indexer = SearchIndexerService::new(Arc::new(NoopQueue), search_repo.clone(), Arc::new(doc_service.clone()));
+    indexer
+      .process_payload(SearchIndexJobPayload::DeferredSnapshot {
+        workspace_id: workspace,
+        doc_id: pres_doc_id,
+      })
+      .await
+      .expect("index presentation");
+    indexer
+      .process_payload(SearchIndexJobPayload::DeferredSnapshot {
+        workspace_id: workspace,
+        doc_id: wb_doc_id,
+      })
+      .await
+      .expect("index workbook");
+
+    let found_pres = document_read_call(
+      &app,
+      &token,
+      "search_docs",
+      json!({"workspace_id": workspace, "query": "cobalt"}),
+    )
+    .await;
+    assert_eq!(
+      found_pres["total_count"], 1,
+      "presentation text must be searchable: {found_pres}"
+    );
+    assert_eq!(found_pres["results"][0]["externalId"], pres_ext);
+    assert_eq!(found_pres["results"][0]["primaryMode"], "presentation");
+    assert_eq!(found_pres["results"][0]["editorKind"], "standard");
+
+    let found_notes = document_read_call(
+      &app,
+      &token,
+      "search_docs",
+      json!({"workspace_id": workspace, "query": "briefing"}),
+    )
+    .await;
+    assert_eq!(
+      found_notes["total_count"], 1,
+      "speaker notes must be searchable: {found_notes}"
+    );
+    assert_eq!(found_notes["results"][0]["externalId"], pres_ext);
+
+    let chrome_search = document_read_call(
+      &app,
+      &token,
+      "search_docs",
+      json!({"workspace_id": workspace, "query": "DECORATIVE_MASTER_CHROME_TOKEN"}),
+    )
+    .await;
+    assert_eq!(
+      chrome_search["total_count"], 0,
+      "decorative chrome must never be indexed"
+    );
+
+    let found_wb = document_read_call(
+      &app,
+      &token,
+      "search_docs",
+      json!({"workspace_id": workspace, "query": "CloudComputeAlpha"}),
+    )
+    .await;
+    assert_eq!(
+      found_wb["total_count"], 1,
+      "workbook visible cell text must be searchable: {found_wb}"
+    );
+    assert_eq!(found_wb["results"][0]["externalId"], wb_ext);
+    assert_eq!(found_wb["results"][0]["editorKind"], "workbook");
+
+    let formula_search = document_read_call(
+      &app,
+      &token,
+      "search_docs",
+      json!({"workspace_id": workspace, "query": "B2*2"}),
+    )
+    .await;
+    assert_eq!(
+      formula_search["total_count"], 0,
+      "raw workbook formulas must never be indexed"
+    );
+  })
+  .catch_unwind()
+  .await;
+
+  helpers::cleanup_workspaces(&pool, &[workspace]).await;
+  helpers::cleanup_users(&pool, &[owner]).await;
   if let Err(panic) = outcome {
     std::panic::resume_unwind(panic);
   }

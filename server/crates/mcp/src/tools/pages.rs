@@ -18,7 +18,7 @@ use myoxus_domain::document_graph::{
   DocumentGraphPage, DocumentGraphQuery, DocumentGraphReadModel, DocumentGraphTargetState,
 };
 use myoxus_domain::document_key::DocumentKey;
-use myoxus_domain::entities::{Doc, DocKind, DocumentInventoryScope};
+use myoxus_domain::entities::{Doc, DocEditorKind, DocKind, DocListFilter, DocumentInventoryScope};
 use myoxus_domain::permission::{DocAction, WorkspaceAction};
 
 use crate::auth::McpAuthContext;
@@ -327,13 +327,62 @@ pub(super) async fn list_pages(
     return Err((-32602, "Invalid cursor".to_string()));
   }
 
-  let (docs, next_offset) = readable_document_page(state, auth, workspace_id, offset, limit, "").await?;
+  let doc_kind = match params.get("doc_kind") {
+    None | Some(Value::Null) => None,
+    Some(Value::String(raw)) => match raw.as_str() {
+      "content" => Some(DocKind::Content),
+      "overview" => Some(DocKind::Overview),
+      "database_row" => Some(DocKind::DatabaseRow),
+      "template" => Some(DocKind::Template),
+      "guide" => Some(DocKind::Guide),
+      _ => {
+        return Err((
+          -32602,
+          "doc_kind must be one of: content, overview, database_row, template, guide".to_string(),
+        ));
+      }
+    },
+    Some(_) => return Err((-32602, "doc_kind must be a string".to_string())),
+  };
+  let editor_kind = match params.get("editor_kind") {
+    None | Some(Value::Null) => None,
+    Some(Value::String(raw)) => {
+      Some(DocEditorKind::parse(raw).ok_or_else(|| (-32602, "editor_kind must be standard or workbook".to_string()))?)
+    }
+    Some(_) => return Err((-32602, "editor_kind must be a string".to_string())),
+  };
+  let primary_mode = match params.get("primary_mode") {
+    None | Some(Value::Null) => None,
+    Some(Value::String(raw)) => match raw.as_str() {
+      "page" | "edgeless" | "presentation" => Some(raw.clone()),
+      _ => {
+        return Err((
+          -32602,
+          "primary_mode must be page, edgeless, or presentation".to_string(),
+        ));
+      }
+    },
+    Some(_) => return Err((-32602, "primary_mode must be a string".to_string())),
+  };
+  let filter = DocListFilter {
+    doc_kind,
+    editor_kind,
+    primary_mode,
+  };
+
+  let (docs, next_offset) =
+    readable_document_page_filtered(state, auth, workspace_id, &filter, offset, limit, "").await?;
   let items = docs
     .into_iter()
     .map(|doc| {
       json!({
-        "externalId": doc.external_id, "title": doc.title,
-        "created_at": doc.created_at.to_rfc3339(), "updated_at": doc.updated_at.to_rfc3339()
+        "externalId": doc.external_id,
+        "title": doc.title,
+        "docKind": doc.doc_kind.as_str(),
+        "editorKind": doc.editor_kind.as_str(),
+        "primaryMode": doc.primary_mode,
+        "created_at": doc.created_at.to_rfc3339(),
+        "updated_at": doc.updated_at.to_rfc3339()
       })
     })
     .collect::<Vec<_>>();
@@ -357,16 +406,38 @@ pub(crate) async fn readable_document_page(
   limit: usize,
   prefix: &str,
 ) -> Result<(Vec<Doc>, Option<i64>), (i32, String)> {
+  readable_document_page_filtered(
+    state,
+    auth,
+    workspace_id,
+    &DocListFilter::default(),
+    offset,
+    limit,
+    prefix,
+  )
+  .await
+}
+
+pub(crate) async fn readable_document_page_filtered(
+  state: &McpToolState,
+  auth: &McpAuthContext,
+  workspace_id: Uuid,
+  filter: &DocListFilter,
+  offset: i64,
+  limit: usize,
+  prefix: &str,
+) -> Result<(Vec<Doc>, Option<i64>), (i32, String)> {
   if !auth.has_scope("read:docs") {
     return Err((-32003, "Scope 'read:docs' required".to_string()));
   }
   // Verify workspace membership
   check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
-  myoxus_application::workspace::resource_inventory::readable_document_page(
+  myoxus_application::workspace::resource_inventory::readable_document_page_filtered(
     &state.doc_service,
     &state.permission_service,
     auth.user_id,
     workspace_id,
+    filter,
     offset,
     limit,
     prefix,

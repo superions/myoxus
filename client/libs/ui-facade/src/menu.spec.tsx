@@ -883,4 +883,35 @@ describe("facade menu primitives", () => {
       "opacity: 0",
     );
   });
+
+  test("forwards clickOutsideCapture to dismiss even when outside handlers stop bubbling", async () => {
+    const onClose = vi.fn();
+    renderWithProvider(
+      <div>
+        <button
+          type="button"
+          data-testid="outside-stopper"
+          onMouseDown={(event) => event.stopPropagation()}
+        >
+          Outside
+        </button>
+        <Menu
+          rootOptions={{
+            defaultOpen: true,
+            clickOutsideCapture: true,
+            onClose,
+          }}
+          items={<MenuItem>Action</MenuItem>}
+        >
+          <MenuTrigger>Open</MenuTrigger>
+        </Menu>
+      </div>,
+    );
+
+    expect(
+      await screen.findByRole("menuitem", { name: "Action" }),
+    ).toBeDefined();
+    fireEvent.mouseDown(screen.getByTestId("outside-stopper"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

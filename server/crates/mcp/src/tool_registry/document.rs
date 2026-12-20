@@ -722,6 +722,9 @@ pub(super) fn document_output_schema(name: &str) -> Option<Value> {
           "type": "object", "required": ["externalId", "title", "snippet", "updated_at"], "additionalProperties": false,
           "properties": {
             "externalId": {"type": "string"}, "title": {"type": "string"}, "snippet": {"type": "string"},
+            "docKind": {"type": "string", "enum": ["content", "overview", "database_row", "template", "guide"]},
+            "editorKind": {"type": "string", "enum": ["standard", "workbook"]},
+            "primaryMode": {"type": ["string", "null"], "enum": ["page", "edgeless", "presentation", null]},
             "updated_at": {"type": "string", "format": "date-time", "description": "Index timestamp; not source verification or current native modification time."},
             "okf_type": {"type": "string"}, "description": {"type": "string"},
             "description_source": {"type": "string", "enum": ["imported_declaration", "indexed_content"]},
@@ -1750,6 +1753,73 @@ pub(super) fn document_read_output_schema() -> Value {
               "externalId": { "type": "string" },
               "title": { "type": "string" },
               "metadataBadges": { "type": "array", "items": { "$ref": "#/$defs/documentBadge" } },
+              "editorKind": { "type": "string", "enum": ["standard", "workbook"] },
+              "primaryMode": { "type": "string", "enum": ["page", "edgeless", "presentation"] },
+              "workbookSummary": {
+                "type": "object",
+                "required": ["headId", "revisionId", "signed", "calculation", "sheets", "guidance"],
+                "additionalProperties": false,
+                "properties": {
+                  "headId": { "type": "string", "format": "uuid" },
+                  "revisionId": { "type": "string", "format": "uuid" },
+                  "signed": { "type": "boolean" },
+                  "calculation": { "type": "string", "enum": ["imported", "updated", "pending", "requires_excel"] },
+                  "sheets": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["id", "name", "active", "rowCount", "columnCount", "frozenRows", "frozenColumns", "protected"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": { "type": "string", "format": "uuid" },
+                        "name": { "type": "string" },
+                        "active": { "type": "boolean" },
+                        "rowCount": { "type": "integer", "minimum": 0 },
+                        "columnCount": { "type": "integer", "minimum": 0 },
+                        "frozenRows": { "type": "integer", "minimum": 0 },
+                        "frozenColumns": { "type": "integer", "minimum": 0 },
+                        "protected": { "type": "boolean" }
+                      }
+                    }
+                  },
+                  "guidance": { "type": "string" }
+                }
+              },
+              "presentationSummary": {
+                "type": "object",
+                "required": ["slideCount", "slides", "guidance"],
+                "additionalProperties": false,
+                "properties": {
+                  "slideCount": { "type": "integer", "minimum": 0 },
+                  "templateId": { "type": "string" },
+                  "aspectRatio": { "type": "string" },
+                  "slideSize": {
+                    "type": "object",
+                    "required": ["width", "height"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "width": { "type": "number" },
+                      "height": { "type": "number" }
+                    }
+                  },
+                  "slides": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["frameId", "slideNumber", "title", "hidden"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "frameId": { "type": "string" },
+                        "slideNumber": { "type": "integer", "minimum": 1 },
+                        "title": { "type": "string" },
+                        "slideLayout": { "type": "string" },
+                        "hidden": { "type": "boolean" }
+                      }
+                    }
+                  },
+                  "guidance": { "type": "string" }
+                }
+              },
               "blocks": { "type": "array", "items": { "$ref": "#/$defs/block" } },
               "tableIdentities": { "type": "object", "additionalProperties": {
                 "type": "object", "required": ["rowIds", "columnIds"], "additionalProperties": false,
@@ -1785,7 +1855,7 @@ pub(super) fn document_read_output_schema() -> Value {
           "projection": {
             "type": "object", "required": ["source", "complete", "diagnostics"], "additionalProperties": false,
             "properties": {
-              "source": { "const": "yjs" }, "complete": { "type": "boolean" },
+              "source": { "type": "string", "enum": ["yjs", "workbook", "presentation"] }, "complete": { "type": "boolean" },
               "diagnostics": { "type": "array", "items": { "$ref": "#/$defs/diagnostic" } }
             }
           },

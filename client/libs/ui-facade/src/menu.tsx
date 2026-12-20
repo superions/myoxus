@@ -140,6 +140,7 @@ export interface MenuRootOptions {
   returnFocus?: boolean;
   closeOnItemClick?: boolean;
   closeOnEscape?: boolean;
+  clickOutsideCapture?: MantineCoreMenuProps["clickOutsideCapture"];
   clickOutsideEvents?: MantineCoreMenuProps["clickOutsideEvents"];
   loop?: boolean;
   middlewares?: MantineCoreMenuProps["middlewares"];
@@ -1227,6 +1228,7 @@ export const Menu = forwardRef(function Menu(
     returnFocus = true,
     closeOnItemClick = true,
     closeOnEscape = true,
+    clickOutsideCapture,
     clickOutsideEvents,
     loop = true,
     middlewares = menuFloatingMiddlewares,
@@ -1327,6 +1329,7 @@ export const Menu = forwardRef(function Menu(
         onChange={setMenuOpen}
         closeOnItemClick={closeOnItemClick}
         closeOnEscape={false}
+        clickOutsideCapture={clickOutsideCapture}
         clickOutsideEvents={clickOutsideEvents}
         loop={loop}
         trapFocus={modal ?? true}

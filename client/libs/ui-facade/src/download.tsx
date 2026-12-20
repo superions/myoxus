@@ -37,7 +37,7 @@ export function downloadBlobUrl(
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = fileName;
-  anchor.rel = "noopener";
+  anchor.rel = "noopener noreferrer";
   anchor.style.display = "none";
   if (options?.target) {
     anchor.target = options.target;
@@ -63,8 +63,7 @@ export function downloadBlob(
     typeof content === "string"
       ? new Blob([content], { type: options?.mimeType })
       : content;
-  const resolvedName =
-    fileName ?? (blob instanceof File ? blob.name : "");
+  const resolvedName = fileName ?? (blob instanceof File ? blob.name : "");
   const url = URL.createObjectURL(blob);
   const revokeDelayMs = options?.revokeDelayMs ?? 0;
 

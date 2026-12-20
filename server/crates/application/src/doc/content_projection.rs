@@ -20,7 +20,13 @@ use thiserror::Error;
 use uuid::Uuid;
 
 mod native_text;
+mod presentation;
 use native_text::{PrivateBlocks, restore_native_text_targets};
+pub use presentation::{
+  PRESENTATION_GUIDANCE, PresentationSlideOutline, PresentationSummary, WORKBOOK_GUIDANCE, WorkbookSheetSummary,
+  WorkbookSummary, build_presentation_summary, escape_html, render_presentation_html, render_presentation_markdown,
+  render_presentation_plain_text,
+};
 
 /// Project an already captured complete document for format adapters. Preserve
 /// private text, list ordering and table identities without exposing the
@@ -91,10 +97,21 @@ pub fn project_yjs_plain_text(
   crate::document_fields::validate_snapshot(yjs).map_err(|_| DocumentProjectionError::Projection)?;
   let ir = document_from_yjs(workspace_id, doc_id, fallback_title, "Private", yjs)
     .map_err(|_| DocumentProjectionError::Projection)?;
-  Ok(DocumentPlainTextProjection {
-    title: ir.document.title.clone(),
-    plain_text: ir_to_plain_text(&ir, PlainTextPurpose::Index),
-  })
+  let mut title = ir.document.title.clone();
+  let mut plain_text = ir_to_plain_text(&ir, PlainTextPurpose::Index);
+  if let Ok(deck) = yjs::edgeless::read_edgeless_deck(yjs) {
+    if (title.trim().is_empty() || title == fallback_title) && !deck.page_title.trim().is_empty() {
+      title = deck.page_title.clone();
+    }
+    let deck_text = render_presentation_plain_text(&deck, false, false);
+    if !deck_text.is_empty() {
+      if !plain_text.is_empty() {
+        plain_text.push_str("\n\n");
+      }
+      plain_text.push_str(&deck_text);
+    }
+  }
+  Ok(DocumentPlainTextProjection { title, plain_text })
 }
 
 impl DocumentMutationReadback {
@@ -183,7 +200,7 @@ pub struct DocumentSelection {
   pub identities: Vec<SelectedBlockIdentity>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentProjectionEnvelope {
   pub schema_version: &'static str,
@@ -195,12 +212,16 @@ pub struct DocumentProjectionEnvelope {
   pub selection: Option<DocumentSelection>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ProjectedDocument {
   pub workspace_id: Uuid,
   pub doc_id: Uuid,
   pub title: String,
   pub metadata_badges: Vec<DocumentBadge>,
+  pub editor_kind: Option<myoxus_domain::entities::DocEditorKind>,
+  pub primary_mode: Option<String>,
+  pub workbook_summary: Option<WorkbookSummary>,
+  pub presentation_summary: Option<PresentationSummary>,
   pub blocks: Vec<Block>,
   /// Coordinates of tables actually returned on this page, not other source tables.
   pub table_identities: std::collections::BTreeMap<String, NativeTableIdentity>,
@@ -211,12 +232,28 @@ pub struct ProjectedDocument {
 impl Serialize for ProjectedDocument {
   fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
     use serde::ser::SerializeStruct;
-    let mut state =
-      serializer.serialize_struct("ProjectedDocument", 6 + usize::from(!self.table_identities.is_empty()))?;
+    let extra = usize::from(!self.table_identities.is_empty())
+      + usize::from(self.editor_kind.is_some())
+      + usize::from(self.primary_mode.is_some())
+      + usize::from(self.workbook_summary.is_some())
+      + usize::from(self.presentation_summary.is_some());
+    let mut state = serializer.serialize_struct("ProjectedDocument", 6 + extra)?;
     state.serialize_field("workspaceId", &self.workspace_id)?;
     state.serialize_field("docId", &self.doc_id)?;
     state.serialize_field("title", &self.title)?;
     state.serialize_field("metadataBadges", &self.metadata_badges)?;
+    if let Some(editor_kind) = self.editor_kind {
+      state.serialize_field("editorKind", &editor_kind)?;
+    }
+    if let Some(primary_mode) = &self.primary_mode {
+      state.serialize_field("primaryMode", primary_mode)?;
+    }
+    if let Some(workbook_summary) = &self.workbook_summary {
+      state.serialize_field("workbookSummary", workbook_summary)?;
+    }
+    if let Some(presentation_summary) = &self.presentation_summary {
+      state.serialize_field("presentationSummary", presentation_summary)?;
+    }
     state.serialize_field(
       "blocks",
       &PrivateBlocks {
@@ -301,7 +338,7 @@ pub enum PrivateDocumentAsset {
   },
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(untagged)]
 pub enum DocumentContentProjection {
   Structured(DocumentProjectionEnvelope),
@@ -353,6 +390,7 @@ pub struct DocumentContentProjectionService {
   max_output_bytes: usize,
   markdown_references: Option<crate::markdown::MarkdownReferenceLookup>,
   okf_context: Option<crate::document_metadata::okf::OkfReadContext>,
+  primary_mode: Option<String>,
 }
 
 impl DocumentContentProjectionService {
@@ -451,7 +489,15 @@ impl DocumentContentProjectionService {
       max_output_bytes: DEFAULT_DOCUMENT_EXPORT_MAX_BYTES,
       markdown_references: None,
       okf_context: None,
+      primary_mode: None,
     }
+  }
+
+  /// Supply the authoritative `document_presentation_state.primary_mode` when
+  /// known so Presentations project cleanly instead of falling back to an empty page.
+  pub fn with_primary_mode(mut self, primary_mode: Option<String>) -> Self {
+    self.primary_mode = primary_mode;
+    self
   }
 
   pub fn with_html_catalog(mut self, catalog: Option<Arc<dyn myoxus_public_render::HtmlRendererProvider>>) -> Self {
@@ -564,7 +610,7 @@ impl DocumentContentProjectionService {
 
   fn project_payload_with_html_options(
     &self,
-    request: DocumentProjectionRequest,
+    mut request: DocumentProjectionRequest,
     yjs: &[u8],
     revision: i64,
     html_options: Option<PrivateHtmlRenderOptions>,
@@ -638,11 +684,23 @@ impl DocumentContentProjectionService {
       ir.native_tables = native.native_tables;
       ir.native_citations = native.native_citations;
     }
-    ir.document.metadata_badges = request.metadata_badges;
+    ir.document.metadata_badges = std::mem::take(&mut request.metadata_badges);
     let renderer_diagnostic_count = ir.diagnostics.len();
     reject_insecure_private_assets(&mut ir);
     let markdown_policy_diagnostics = ir.diagnostics[renderer_diagnostic_count..].to_vec();
     let complete = ir.diagnostics.is_empty();
+
+    let edgeless_deck = yjs::edgeless::read_edgeless_deck(output.as_deref().unwrap_or(yjs)).ok();
+    let is_presentation_deck = edgeless_deck.as_ref().is_some_and(|deck| {
+      self.primary_mode.as_deref() == Some("presentation") || (!deck.frames.is_empty() && ir.document.blocks.is_empty())
+    });
+    if is_presentation_deck && let Some(deck) = edgeless_deck {
+      return self.project_presentation_deck(request, &ir, &deck, revision);
+    }
+    let hybrid_presentation_summary = edgeless_deck
+      .as_ref()
+      .filter(|deck| !deck.frames.is_empty())
+      .map(build_presentation_summary);
 
     match request.representation {
       DocumentRepresentation::Structured => self.structured(
@@ -652,6 +710,7 @@ impl DocumentContentProjectionService {
         revision,
         request.selector,
         request.neighbor_context,
+        hybrid_presentation_summary,
       ),
       DocumentRepresentation::Html => {
         let renderer = self
@@ -837,6 +896,135 @@ impl DocumentContentProjectionService {
     }
   }
 
+  fn project_presentation_deck(
+    &self,
+    request: DocumentProjectionRequest,
+    ir: &PublicDocIr,
+    deck: &yjs::edgeless::EdgelessDeckSnapshot,
+    revision: i64,
+  ) -> Result<DocumentContentProjection, DocumentProjectionError> {
+    let title = if !deck.page_title.trim().is_empty() {
+      deck.page_title.clone()
+    } else if !ir.document.title.trim().is_empty() {
+      ir.document.title.clone()
+    } else {
+      request.fallback_title.clone()
+    };
+    let effective_mode = self.primary_mode.clone().or_else(|| Some("edgeless".to_string()));
+    match request.representation {
+      DocumentRepresentation::Structured => {
+        let selection = match request.selector {
+          None => None,
+          Some(DocumentSelector::Outline) => Some(DocumentSelection {
+            selector: DocumentSelector::Outline,
+            complete: true,
+            total_blocks: 0,
+            identities: Vec::new(),
+          }),
+          Some(DocumentSelector::Block(_) | DocumentSelector::Section(_)) => {
+            return Err(DocumentProjectionError::SelectedBlockNotFound);
+          }
+        };
+        let envelope = DocumentProjectionEnvelope {
+          schema_version: DOCUMENT_PROJECTION_SCHEMA,
+          revision,
+          document: ProjectedDocument {
+            workspace_id: request.workspace_id,
+            doc_id: request.doc_id,
+            title,
+            metadata_badges: ir.document.metadata_badges.clone(),
+            editor_kind: Some(myoxus_domain::entities::DocEditorKind::Standard),
+            primary_mode: effective_mode,
+            workbook_summary: None,
+            presentation_summary: Some(build_presentation_summary(deck)),
+            blocks: Vec::new(),
+            native_text: Default::default(),
+            table_identities: Default::default(),
+            assets: Vec::new(),
+          },
+          projection: ProjectionState {
+            source: "presentation",
+            complete: true,
+            diagnostics: Vec::new(),
+          },
+          page: ProjectionPage { next_cursor: None },
+          selection,
+        };
+        if serde_json::to_vec(&envelope)
+          .map_err(|_| DocumentProjectionError::Projection)?
+          .len()
+          > self.max_output_bytes
+        {
+          return Err(DocumentProjectionError::ExportTooLarge);
+        }
+        Ok(DocumentContentProjection::Structured(envelope))
+      }
+      DocumentRepresentation::Markdown => {
+        let body = render_presentation_markdown(deck, &title);
+        let okf = self.okf_context.as_ref().map(|context| {
+          let plain = render_presentation_plain_text(deck, true, false);
+          crate::document_metadata::okf::project(
+            context,
+            myoxus_public_render::seo::knowledge_excerpt(&plain, &context.title),
+            &[],
+          )
+        });
+        let data = match &okf {
+          Some(metadata) => metadata
+            .markdown(&body)
+            .map_err(|_| DocumentProjectionError::Projection)?,
+          None => body,
+        };
+        self.checked_export(DocumentExportEnvelope {
+          schema_version: DOCUMENT_PROJECTION_SCHEMA,
+          revision,
+          format: DocumentRepresentation::Markdown.as_str(),
+          media_type: "text/markdown",
+          renderer_version: None,
+          okf,
+          data,
+          lossy: true,
+          complete: true,
+          diagnostics: Vec::new(),
+          assets: Vec::new(),
+        })
+      }
+      DocumentRepresentation::PlainText => {
+        let content = render_presentation_plain_text(deck, true, true);
+        self.checked_export(DocumentExportEnvelope {
+          schema_version: DOCUMENT_PROJECTION_SCHEMA,
+          revision,
+          format: DocumentRepresentation::PlainText.as_str(),
+          media_type: "text/plain",
+          renderer_version: None,
+          okf: None,
+          data: content,
+          lossy: true,
+          complete: true,
+          diagnostics: Vec::new(),
+          assets: Vec::new(),
+        })
+      }
+      DocumentRepresentation::Html => {
+        let html = render_presentation_html(deck, &title);
+        self.checked_export(DocumentExportEnvelope {
+          schema_version: DOCUMENT_PROJECTION_SCHEMA,
+          revision,
+          format: DocumentRepresentation::Html.as_str(),
+          media_type: "text/html",
+          renderer_version: None,
+          okf: None,
+          data: html,
+          lossy: true,
+          complete: true,
+          diagnostics: Vec::new(),
+          assets: Vec::new(),
+        })
+      }
+      DocumentRepresentation::RawYjs => unreachable!(),
+    }
+  }
+
   fn checked_export(
     &self,
     envelope: DocumentExportEnvelope,
@@ -858,6 +1046,7 @@ impl DocumentContentProjectionService {
     revision: i64,
     selector: Option<DocumentSelector>,
     neighbor_context: usize,
+    presentation_summary: Option<PresentationSummary>,
   ) -> Result<DocumentContentProjection, DocumentProjectionError> {
     let limit = limit.unwrap_or(DEFAULT_PAGE_SIZE);
     if !(1..=MAX_PAGE_SIZE).contains(&limit) {
@@ -999,6 +1188,14 @@ impl DocumentContentProjectionService {
         doc_id: ir.document.doc_id,
         title: ir.document.title,
         metadata_badges: ir.document.metadata_badges,
+        editor_kind: None,
+        primary_mode: if presentation_summary.is_some() {
+          self.primary_mode.clone()
+        } else {
+          None
+        },
+        workbook_summary: None,
+        presentation_summary,
         blocks: page_blocks,
         native_text: ir.native_text,
         table_identities,
@@ -1830,5 +2027,106 @@ mod tests {
         .project_payload(export_request, &yjs, 0),
       Err(DocumentProjectionError::ExportTooLarge)
     );
+  }
+
+  #[test]
+  fn presentation_deck_projects_honestly_across_representations_and_search_plain_text() {
+    use yjs::edgeless::{
+      DeckRole, EdgelessBound, EdgelessDocumentBuilder, EdgelessFrameSpec, EdgelessRichBlock, EdgelessShapeSpec,
+      EdgelessTextSpec, PresentationDeckMeta, PresentationDeckSlideSize,
+    };
+
+    let workspace_id = Uuid::new_v4();
+    let doc_id = Uuid::new_v4();
+    let mut builder = EdgelessDocumentBuilder::new_deterministic("Q4 Board Review");
+    builder.set_presentation_deck_meta(&PresentationDeckMeta {
+      template_id: Some("myoxus-clean-16x9".to_string()),
+      aspect_ratio: Some("16:9".to_string()),
+      slide_size: Some(PresentationDeckSlideSize {
+        width: 960.0,
+        height: 540.0,
+      }),
+      ..Default::default()
+    });
+    let frame_id = builder.add_frame(EdgelessFrameSpec {
+      title: "Revenue Overview".to_string(),
+      bound: EdgelessBound::new(0.0, 0.0, 960.0, 540.0),
+      notes: Some("Emphasize EMEA growth driver.".to_string()),
+      slide_layout: Some("content".to_string()),
+      ..Default::default()
+    });
+    builder.add_edgeless_text(
+      Some(&frame_id),
+      EdgelessTextSpec {
+        bound: EdgelessBound::new(60.0, 120.0, 600.0, 180.0),
+        blocks: vec![EdgelessRichBlock::Paragraph {
+          kind: "text".to_string(),
+          segments: vec![yjs::YjsTextSegment::plain("ARR grew 28% YoY")],
+          text_align: None,
+        }],
+        ..Default::default()
+      },
+    );
+    builder.add_shape(
+      Some(&frame_id),
+      EdgelessShapeSpec {
+        bound: EdgelessBound::new(700.0, 120.0, 200.0, 90.0),
+        text: Some("Target Exceeded".to_string()),
+        ..Default::default()
+      },
+    );
+    builder.add_shape(
+      Some(&frame_id),
+      EdgelessShapeSpec {
+        bound: EdgelessBound::new(0.0, 0.0, 960.0, 540.0),
+        text: Some("Master Chrome Hidden".to_string()),
+        deck_role: Some(DeckRole::MasterChrome),
+        ..Default::default()
+      },
+    );
+    let yjs = builder.encode_update_v1();
+
+    let svc = service().with_primary_mode(Some("presentation".to_string()));
+    let DocumentContentProjection::Structured(structured) = svc
+      .project_payload(request(workspace_id, doc_id, 50), &yjs, 7)
+      .expect("structured presentation projection")
+    else {
+      panic!("structured expected");
+    };
+    assert_eq!(structured.projection.source, "presentation");
+    assert!(structured.projection.complete);
+    assert!(structured.projection.diagnostics.is_empty());
+    assert_eq!(structured.document.primary_mode.as_deref(), Some("presentation"));
+    let summary = structured
+      .document
+      .presentation_summary
+      .as_ref()
+      .expect("presentationSummary");
+    assert_eq!(summary.slide_count, 1);
+    assert_eq!(summary.template_id.as_deref(), Some("myoxus-clean-16x9"));
+    assert_eq!(summary.slides[0].slide_number, 1);
+    assert_eq!(summary.slides[0].title, "Revenue Overview");
+    assert_eq!(summary.slides[0].slide_layout.as_deref(), Some("content"));
+
+    let mut md_req = request(workspace_id, doc_id, 50);
+    md_req.representation = DocumentRepresentation::Markdown;
+    let DocumentContentProjection::Export(markdown) = svc.project_payload(md_req, &yjs, 7).expect("markdown") else {
+      panic!("markdown expected");
+    };
+    assert!(markdown.complete);
+    assert!(markdown.diagnostics.is_empty());
+    assert!(markdown.data.contains("## Slide 1: Revenue Overview"));
+    assert!(markdown.data.contains("ARR grew 28% YoY"));
+    assert!(markdown.data.contains("Target Exceeded"));
+    assert!(markdown.data.contains("Emphasize EMEA growth driver."));
+    assert!(!markdown.data.contains("Master Chrome Hidden"));
+
+    let plain = project_yjs_plain_text(workspace_id, doc_id, "Fallback", &yjs).expect("plain text");
+    assert_eq!(plain.title, "Q4 Board Review");
+    assert!(plain.plain_text.contains("Revenue Overview"));
+    assert!(plain.plain_text.contains("ARR grew 28% YoY"));
+    assert!(plain.plain_text.contains("Target Exceeded"));
+    assert!(plain.plain_text.contains("Emphasize EMEA growth driver."));
+    assert!(!plain.plain_text.contains("Master Chrome Hidden"));
   }
 }

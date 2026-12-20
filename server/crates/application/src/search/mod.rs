@@ -26,6 +26,12 @@ pub use operators::{ParsedSearchQuery, build_search_highlight_snippet, parse_str
 /// Index-derived summaries carry their own clock; none of these facts imply verification.
 #[derive(Debug, Default, Serialize)]
 pub struct SearchKnowledgeMetadata {
+  #[serde(rename = "docKind", skip_serializing_if = "Option::is_none")]
+  pub doc_kind: Option<myoxus_domain::entities::DocKind>,
+  #[serde(rename = "editorKind", skip_serializing_if = "Option::is_none")]
+  pub editor_kind: Option<myoxus_domain::entities::DocEditorKind>,
+  #[serde(rename = "primaryMode", skip_serializing_if = "Option::is_none")]
+  pub primary_mode: Option<Option<String>>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub okf_type: Option<String>,
   #[serde(skip_serializing_if = "Option::is_none")]
@@ -114,6 +120,9 @@ pub async fn enrich_search_page(
       .map(|doc| crate::doc::custom_properties::read_imported_okf_declarations(&doc.meta))
       .unwrap_or_default();
     if let Some(doc) = current {
+      value.doc_kind = Some(doc.doc_kind);
+      value.editor_kind = Some(doc.editor_kind);
+      value.primary_mode = Some(doc.primary_mode.clone());
       value.document_updated_at = Some(doc.updated_at);
     } else {
       value.enrichment_diagnostics.push("document_facts_unavailable");
@@ -685,6 +694,36 @@ impl SearchIndexerService {
       self
         .project_blob_usage(source.workspace_id, source.doc_id, generation, &current.payload)
         .await?;
+    }
+    let is_workbook = match self
+      .doc_service
+      .load
+      .workbook_pointer(source.workspace_id, source.doc_id, None)
+      .await
+    {
+      Ok(Some(_)) => true,
+      Ok(None) => false,
+      Err(AuthError::Storage(message)) if message == "workbook discovery unavailable" => false,
+      Err(AuthError::NotFound(_)) => false,
+      Err(error) => return Err(error),
+    };
+    if is_workbook {
+      let revision = self
+        .doc_service
+        .load
+        .workbook_revision(
+          source.workspace_id,
+          source.doc_id,
+          crate::xlsx::WorkbookSelection::Current,
+        )
+        .await?;
+      let title = if revision.title.trim().is_empty() {
+        source.title.clone()
+      } else {
+        revision.title.clone()
+      };
+      let plain_text = crate::xlsx::view::extract_workbook_search_text(source.doc_id, revision).await?;
+      return Ok((title, plain_text, false, current.revision));
     }
     let fields = yjs::document_field::content::inspect(&current.payload)
       .map_err(|_| crate::document_fields::DocumentFieldError::InvalidField)?

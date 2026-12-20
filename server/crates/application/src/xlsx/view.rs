@@ -604,3 +604,31 @@ impl PinnedWorkbook {
     .map_err(processing)?
   }
 }
+
+/// Extract bounded, visible-only plain text (visible sheet names and visible
+/// formatted cell display values) from one immutable workbook revision for
+/// full-text search indexing. Hidden/very-hidden sheets and raw formulas are
+/// strictly excluded.
+pub(crate) async fn extract_workbook_search_text(
+  doc_id: Uuid,
+  revision: super::WorkbookRevision,
+) -> AuthResult<String> {
+  let _reader = READERS.try_acquire().map_err(|_| processing(WorkbookError::Busy))?;
+  let key = (doc_id, revision.revision_id);
+  let decoded = if let Some(current) = MODELS.get(&key).await {
+    current
+  } else {
+    let decoded = run_worker(&WORKERS, Duration::from_secs(30), move || {
+      Decoded::open(revision).map(Arc::new)
+    })
+    .await
+    .map_err(processing)?;
+    MODELS.insert(key, decoded.clone()).await;
+    decoded
+  };
+  run_worker(&WORKERS, Duration::from_secs(10), move || {
+    Ok(decoded.search_plain_text())
+  })
+  .await
+  .map_err(processing)
+}

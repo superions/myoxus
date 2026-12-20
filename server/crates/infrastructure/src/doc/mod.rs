@@ -663,6 +663,7 @@ impl SqlxDocStore {
     expected_sequence: Option<i64>,
   ) -> Result<DocContentMutationCommit, MutationWriteError> {
     let mut tx = self.pool.begin().await?;
+    Self::require_generic_leaf_in_tx(&mut tx, doc_id).await?;
     let current = Self::load_full_doc_in_tx(&mut tx, workspace_id, doc_id).await?;
     let preview = yjs::apply_document_mutation(&current, mutation).map_err(Self::map_document_mutation_error)?;
     let mut locked_docs = BTreeSet::from([doc_id]);
@@ -1079,6 +1080,12 @@ impl SqlxDocStore {
     };
 
     let doc_kind = myoxus_domain::entities::DocKind::from_storage(row.get::<String, _>("doc_kind").as_str());
+    let editor_kind = if row.try_get::<bool, _>("is_workbook").unwrap_or(false) {
+      myoxus_domain::entities::DocEditorKind::Workbook
+    } else {
+      myoxus_domain::entities::DocEditorKind::Standard
+    };
+    let primary_mode = row.try_get::<Option<String>, _>("primary_mode").ok().flatten();
 
     DocModel {
       id: row.get("id"),
@@ -1090,6 +1097,8 @@ impl SqlxDocStore {
       blocked: row.get("blocked"),
       is_workspace_root: row.get("is_workspace_root"),
       doc_kind,
+      editor_kind,
+      primary_mode,
       public_mode: row.get("public_mode"),
       default_role,
       created_by: row.get("created_by"),

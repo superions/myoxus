@@ -101,7 +101,7 @@ export const Scrollable = {
     };
     const resolvedScrollFade: ComponentProps<typeof ScrollArea>["scrollFade"] =
       scrollFade ??
-      (autosize
+      (autosize && scrollbars !== false
         ? scrollbars === "x"
           ? "x"
           : scrollbars === "xy"

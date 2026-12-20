@@ -2095,13 +2095,33 @@
     "page": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["externalId", "title", "created_at", "updated_at"],
+      "required": [
+        "externalId",
+        "title",
+        "docKind",
+        "editorKind",
+        "primaryMode",
+        "created_at",
+        "updated_at"
+      ],
       "properties": {
         "externalId": {
           "type": "string"
         },
         "title": {
           "type": "string"
+        },
+        "docKind": {
+          "type": "string",
+          "enum": ["content", "overview", "database_row", "template", "guide"]
+        },
+        "editorKind": {
+          "type": "string",
+          "enum": ["standard", "workbook"]
+        },
+        "primaryMode": {
+          "type": ["string", "null"],
+          "enum": ["page", "edgeless", "presentation", null]
         },
         "created_at": {
           "type": "string",

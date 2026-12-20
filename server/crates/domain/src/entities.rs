@@ -450,6 +450,59 @@ pub enum DocumentInventoryScope {
   UserTrash,
 }
 
+/// Authoritative editor surface backing a workspace document.
+///
+/// Projected from `document_workbooks` in batch document queries without N+1
+/// lookups so discovery, search, and read adapters never confuse spreadsheets
+/// with standard Virgultum CRDT documents.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocEditorKind {
+  /// Standard Virgultum collaborative document (Page, Edgeless, or Presentation).
+  #[default]
+  Standard,
+  /// GridCraft workbook backed by immutable packages in `document_workbooks`.
+  Workbook,
+}
+
+impl DocEditorKind {
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Standard => "standard",
+      Self::Workbook => "workbook",
+    }
+  }
+
+  pub fn parse(value: &str) -> Option<Self> {
+    match value {
+      "standard" => Some(Self::Standard),
+      "workbook" => Some(Self::Workbook),
+      _ => None,
+    }
+  }
+}
+
+impl std::fmt::Display for DocEditorKind {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.write_str(self.as_str())
+  }
+}
+
+/// Optional discovery filters for paginated workspace document listing.
+///
+/// Leaving all fields `None` preserves the exact default
+/// [`DocumentInventoryScope::OrdinaryContent`] behavior and pagination order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DocListFilter {
+  /// Technical document kind (`content` by default; `system` and `internal` are
+  /// rejected fail-closed at the storage boundary).
+  pub doc_kind: Option<DocKind>,
+  /// Optional editor-kind filter (`standard` vs. `workbook`).
+  pub editor_kind: Option<DocEditorKind>,
+  /// Optional presentation primary-mode filter (`page`, `edgeless`, `presentation`).
+  pub primary_mode: Option<String>,
+}
+
 /// A collaborative document within a workspace or user's personal space.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Doc {
@@ -471,6 +524,13 @@ pub struct Doc {
   /// Technical/structural classification persisted on `docs.doc_kind`.
   #[serde(default)]
   pub doc_kind: DocKind,
+  /// Editor kind projected from `document_workbooks` (`standard` or `workbook`).
+  #[serde(default)]
+  pub editor_kind: DocEditorKind,
+  /// Authoritative primary view mode projected from `document_presentation_state.primary_mode`
+  /// (`"page"`, `"edgeless"`, `"presentation"`, or `None`).
+  #[serde(default)]
+  pub primary_mode: Option<String>,
   /// Sharing visibility mode: `None` (private), `"public"`, `"edge"`, etc.
   pub public_mode: Option<String>,
   pub default_role: DocDefaultRole,

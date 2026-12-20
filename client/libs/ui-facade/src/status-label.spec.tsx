@@ -2,12 +2,19 @@
 /**
  * @vitest-environment happy-dom
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { CSSProperties } from "react";
-import { fireEvent } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { CountBadge, DownloadTrigger, EmptyState, Label, MetricStack, StatusDot, downloadBlob } from "./index";
+import {
+  CountBadge,
+  DownloadTrigger,
+  EmptyState,
+  Label,
+  MetricStack,
+  StatusDot,
+  downloadBlob,
+} from "./index";
 import { MyoxusUIProvider } from "./provider";
 
 afterEach(() => {
@@ -137,6 +144,8 @@ describe("Facade form label and status primitives", () => {
         <EmptyState
           absoluteCenter
           aria-live="polite"
+          variant="light"
+          withIndicatorBackground
           media={<span data-testid="empty-media" />}
           title="No documents"
           description="Create the first one"
@@ -152,9 +161,11 @@ describe("Facade form label and status primitives", () => {
     expect(root.getAttribute("aria-live")).toBe("polite");
     expect(root.style.position).toBe("absolute");
     expect(root.style.transform).toBe("translate(-50%, -50%)");
-    expect(
-      root.querySelector("[data-myoxus-ui-role='empty-state-media']"),
-    ).not.toBeNull();
+    const mediaSlot = root.querySelector(
+      "[data-myoxus-ui-role='empty-state-media']",
+    );
+    expect(mediaSlot).not.toBeNull();
+    expect(mediaSlot?.hasAttribute("data-with-background")).toBe(false);
     expect(screen.getByTestId("empty-media")).toBeDefined();
   });
 
@@ -206,7 +217,7 @@ describe("Facade form label and status primitives", () => {
         {
           download: "export.csv",
           href: "blob:facade-download",
-          rel: "noopener",
+          rel: "noopener noreferrer",
         },
       ]);
       expect(revokeObjectURL).toHaveBeenCalledWith("blob:facade-download");

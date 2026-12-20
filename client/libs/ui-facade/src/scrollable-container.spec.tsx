@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRef, type ReactElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { Scrollable } from "./index";
+import { Scrollable, Scroller } from "./index";
 import { MyoxusUIProvider } from "./provider";
 
 function renderWithProvider(ui: ReactElement) {
@@ -103,7 +103,9 @@ describe("facade scrollable container", () => {
       "calc(25rem * var(--mantine-scale))",
     );
     expect(
-      scrollAreaRoot?.querySelector(".mantine-ScrollArea-viewport")?.getAttribute("data-scroll-fade"),
+      scrollAreaRoot
+        ?.querySelector(".mantine-ScrollArea-viewport")
+        ?.getAttribute("data-scroll-fade"),
     ).toBe("y");
   });
 
@@ -116,11 +118,34 @@ describe("facade scrollable container", () => {
         <Scrollable.Viewport autosize scrollFade={false}>
           <div>Fade disabled</div>
         </Scrollable.Viewport>
+        <Scrollable.Viewport autosize scrollbars={false}>
+          <div>Scrollbars disabled</div>
+        </Scrollable.Viewport>
       </>,
     );
 
-    const viewports = container.querySelectorAll(".mantine-ScrollArea-viewport");
+    const viewports = container.querySelectorAll(
+      ".mantine-ScrollArea-viewport",
+    );
     expect(viewports[0]?.getAttribute("data-scroll-fade")).toBe("x");
     expect(viewports[1]?.getAttribute("data-scroll-fade")).toBeNull();
+    expect(viewports[2]?.getAttribute("data-scroll-fade")).toBeNull();
+  });
+
+  test("Scroller exports from ui-facade with server-projected surface fade", () => {
+    const { container } = renderWithProvider(
+      <Scroller data-testid="horizontal-scroller">
+        <div>Item A</div>
+        <div>Item B</div>
+      </Scroller>,
+    );
+
+    const root = container.querySelector<HTMLElement>(
+      '[data-testid="horizontal-scroller"]',
+    );
+    expect(root?.classList.contains("mantine-Scroller-root")).toBe(true);
+    expect(
+      root?.style.getPropertyValue("--scroller-background-color"),
+    ).toContain("--myoxus-background-primary-color");
   });
 });

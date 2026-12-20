@@ -52,6 +52,7 @@ export function usePageFloatingAnchor({
   anchor,
   floating,
   onDismiss,
+  capture = false,
   ignoreSelector = '[data-testid="selection-toolbar"],[data-range-sync-exclude],[role="menu"],[role="dialog"]',
   deps = [],
 }: {
@@ -60,6 +61,7 @@ export function usePageFloatingAnchor({
   anchor: HTMLElement | null;
   floating?: HTMLElement | null;
   onDismiss?: () => void;
+  capture?: boolean;
   ignoreSelector?: string;
   deps?: readonly unknown[];
 }) {
@@ -95,9 +97,15 @@ export function usePageFloatingAnchor({
     [active, referenceElement, floating, ignoreSelector],
   );
 
+  const outsideNodes = [referenceElement, floating ?? null].filter(
+    (node): node is HTMLElement => node !== null,
+  );
+
   useClickOutside(
     handleOutside,
     ["pointerdown"],
-    [referenceElement, floating ?? null],
+    outsideNodes,
+    Boolean(active && onDismiss && outsideNodes.length > 0),
+    capture,
   );
 }

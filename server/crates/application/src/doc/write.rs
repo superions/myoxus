@@ -706,6 +706,8 @@ mod tests {
         } else {
           myoxus_domain::entities::DocKind::Content
         },
+        editor_kind: myoxus_domain::entities::DocEditorKind::Standard,
+        primary_mode: None,
         public_mode: None,
         default_role: DocDefaultRole::Viewer,
         created_by: Some(created_by),
@@ -730,6 +732,8 @@ mod tests {
         blocked: false,
         is_workspace_root: false,
         doc_kind: myoxus_domain::entities::DocKind::System,
+        editor_kind: myoxus_domain::entities::DocEditorKind::Standard,
+        primary_mode: None,
         public_mode: None,
         default_role: DocDefaultRole::Viewer,
         created_by: Some(owner_id),
