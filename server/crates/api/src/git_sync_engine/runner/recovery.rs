@@ -158,6 +158,11 @@ pub async fn reconcile_stale_running_runs(pool: &PgPool, config: &RunnerConfig, 
   recover_blob_promotions(&store, blob_storage, cutoff).await;
 }
 
+/// Reclaim aged durable `git_sync_blob_promotions` entries across both
+/// run-scoped (`run_id IS NOT NULL`) and conflict-resolution (`run_id IS NULL`)
+/// promotions: always remove temporary staging objects, reference-safely remove
+/// newly promoted final objects when `db_committed = false`, and delete the
+/// ledger row once storage cleanup succeeds.
 async fn recover_blob_promotions(
   store: &SqlxGitSyncStore,
   blob_storage: &dyn BlobStoragePort,

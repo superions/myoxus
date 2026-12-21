@@ -1113,6 +1113,7 @@ mod tests {
         id: Uuid::new_v4(),
         profile_id,
         blob_key: "blob".to_string(),
+        repo_path: "content/assets/file.bin".to_string(),
         content_hash: "file".to_string(),
         commit_oid: Some(stale_oid.clone()),
         synced_at: now,

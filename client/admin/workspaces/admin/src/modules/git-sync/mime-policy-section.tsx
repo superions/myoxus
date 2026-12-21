@@ -12,7 +12,13 @@ import {
   Stack,
   TagsInput,
 } from "@myoxus/ui-facade";
-import { useEffect, useMemo, useState } from "react";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { ALL_CONFIG_DESCRIPTORS } from "../settings/config";
 import { ConfigSelectField } from "../settings/config-form-fields";
@@ -79,8 +85,29 @@ const MIME_BLOCKLIST_SUGGESTIONS = [
   "application/x-msdos-program",
 ];
 
-const MIME_PATTERN =
-  /^[a-zA-Z0-9][a-zA-Z0-9!#$&\-^_]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-+.^_]*$/;
+/**
+ * Matches server `is_valid_mime_pattern` (`type/subtype` or `type/*` wildcards)
+ * while rejecting bare wildcard-all patterns, empty segments, and disallowed
+ * characters.
+ */
+const MIME_PATTERN = /^[a-z0-9-]+\/(?:\*|[a-z0-9\-+.]+)$/;
+const MAX_MIME_PATTERN_LENGTH = 128;
+
+function normalizeMimePattern(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function isValidNormalizedMimePattern(value: string): boolean {
+  return (
+    value.length > 0 &&
+    value.length <= MAX_MIME_PATTERN_LENGTH &&
+    MIME_PATTERN.test(value)
+  );
+}
+
+function isValidMimeInput(value: string): boolean {
+  return isValidNormalizedMimePattern(normalizeMimePattern(value));
+}
 
 const MIME_VALIDATION_OPTIONS = ["strict", "warn"];
 
@@ -122,9 +149,14 @@ function MimePolicyField({
   const i18n = useI18n();
   const chips = useMemo(() => (Array.isArray(value) ? value : []), [value]);
   const [inputValue, setInputValue] = useState("");
-  const invalid =
-    inputValue.trim() !== "" && !MIME_PATTERN.test(inputValue.trim());
-  const draftError = invalid ? invalidMessage : undefined;
+  const rejectedDraftRef = useRef<string | null>(null);
+  const hasInvalidDraft =
+    inputValue.trim() !== "" && !isValidMimeInput(inputValue);
+  const hasInvalidChip = chips.some(
+    (chip) => !isValidNormalizedMimePattern(chip),
+  );
+  const draftError =
+    hasInvalidDraft || hasInvalidChip ? invalidMessage : undefined;
 
   useEffect(() => {
     onDraftErrorChange?.(fieldPath, draftError);
@@ -135,6 +167,82 @@ function MimePolicyField({
       onDraftErrorChange?.(fieldPath, undefined);
     };
   }, [fieldPath, onDraftErrorChange]);
+
+  const handleSearchChange = (nextValue: string) => {
+    // Mantine clears the search box right after `onChange` on splitChars and
+    // paste; keep a just-rejected draft visible so the inline error persists.
+    if (nextValue === "" && rejectedDraftRef.current !== null) {
+      const preserved = rejectedDraftRef.current;
+      rejectedDraftRef.current = null;
+      setInputValue(preserved);
+      return;
+    }
+    rejectedDraftRef.current = null;
+    setInputValue(nextValue);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (
+      (event.key === "Enter" || event.key === ",") &&
+      inputValue.trim() !== "" &&
+      !isValidMimeInput(inputValue)
+    ) {
+      event.preventDefault();
+    }
+  };
+
+  const handleChange = (values: string[]) => {
+    const existingCounts = new Map<string, number>();
+    for (const chip of chips) {
+      existingCounts.set(chip, (existingCounts.get(chip) ?? 0) + 1);
+    }
+
+    const nextChips: string[] = [];
+    const seen = new Set<string>();
+    const rejected: string[] = [];
+
+    for (const item of values) {
+      const existingCount = existingCounts.get(item) ?? 0;
+      if (existingCount > 0) {
+        // Keep retained chips as-is so pre-existing invalid chips can still be
+        // removed individually without blocking unrelated chip removals.
+        existingCounts.set(item, existingCount - 1);
+        const preserved = isValidNormalizedMimePattern(item)
+          ? item
+          : isValidMimeInput(item)
+            ? normalizeMimePattern(item)
+            : item;
+        if (!seen.has(preserved)) {
+          seen.add(preserved);
+          nextChips.push(preserved);
+        }
+        continue;
+      }
+
+      const normalized = normalizeMimePattern(item);
+      if (isValidNormalizedMimePattern(normalized)) {
+        if (!seen.has(normalized)) {
+          seen.add(normalized);
+          nextChips.push(normalized);
+        }
+      } else if (item.trim().length > 0) {
+        rejected.push(item.trim());
+      }
+    }
+
+    if (rejected.length > 0) {
+      const rejectedDraft = rejected.join(", ");
+      rejectedDraftRef.current = rejectedDraft;
+      setInputValue(rejectedDraft);
+    }
+
+    const changed =
+      nextChips.length !== chips.length ||
+      nextChips.some((chip, index) => chip !== chips[index]);
+    if (changed) {
+      onChange(fieldPath, nextChips);
+    }
+  };
 
   return (
     <Stack data-testid={"mime-chip-input-" + fieldPath}>
@@ -149,19 +257,16 @@ function MimePolicyField({
         acceptValueOnBlur={false}
         data={suggestions}
         searchValue={inputValue}
-        onSearchChange={setInputValue}
+        onSearchChange={handleSearchChange}
+        onKeyDown={handleKeyDown}
         error={draftError ?? error}
         isDuplicate={(candidate, values) =>
-          values.includes(candidate.trim().toLowerCase())
-        }
-        onChange={(values) =>
-          onChange(
-            fieldPath,
-            Array.from(
-              new Set(values.map((item) => item.trim().toLowerCase())),
-            ),
+          values.some(
+            (item) =>
+              normalizeMimePattern(item) === normalizeMimePattern(candidate),
           )
         }
+        onChange={handleChange}
       />
       {conflictItems.length > 0 ? (
         <SettingsNotice
@@ -195,8 +300,10 @@ export interface MimePolicySectionProps {
 
 /**
  * Shared MIME allowlist, blocklist, and validation-mode section extracted from
- * `PolicyTab`. Remounts its grid on `version` changes so Reset clears stale
- * unsubmitted drafts and reports draft validation errors back to `PolicyTab`.
+ * `PolicyTab`. Enforces server-aligned `type/subtype` and `type/*` wildcard
+ * validation across unsubmitted drafts and committed chips, remounts on
+ * `version` changes so Reset clears stale drafts, and reports validation errors
+ * back to `PolicyTab` to guard saving.
  */
 export function MimePolicySection({
   module,

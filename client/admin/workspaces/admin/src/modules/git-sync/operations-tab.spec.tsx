@@ -1,63 +1,16 @@
 import type { ReactElement } from "react";
 /** @vitest-environment happy-dom */
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-
-// Mocks
-
-const configFieldCalls: Array<Record<string, unknown>> = [];
-
-vi.mock("../settings/config", () => ({
-  ALL_CONFIG_DESCRIPTORS: {
-    git_sync: {
-      network_timeout_secs: { desc: "Network timeout", type: "Number" },
-      local_timeout_secs: { desc: "Local timeout", type: "Number" },
-      lock_ttl_seconds: { desc: "Lock TTL", type: "Number" },
-      retention_days: { desc: "History retention", type: "Number" },
-      clone_depth: { desc: "Clone depth", type: "Number" },
-      push_max_retries: { desc: "Push retries", type: "Number" },
-      commit_author_name: { desc: "Author name", type: "String" },
-      commit_author_email: { desc: "Author email", type: "String" },
-      parallel_conversion_threshold: {
-        desc: "Parallel threshold",
-        type: "Number",
-      },
-      max_docs_per_sync: { desc: "Max docs", type: "Number" },
-    },
-  },
-}));
-
-vi.mock("../settings/config-form-fields", () => {
-  const field = (type: string) => (props: Record<string, unknown>) => {
-    configFieldCalls.push({ ...props, type });
-    return (
-      <div data-testid={`field-${props.field}`} data-type={type}>
-        {String(props.field)}
-      </div>
-    );
-  };
-  return {
-    ConfigTextField: field("String"),
-    ConfigNumberField: field("Number"),
-    ConfigBooleanField: field("Boolean"),
-    ConfigSelectField: field("Enum"),
-    ConfigMultiSelectField: field("Array"),
-    ConfigArrayField: field("Array"),
-    ConfigJsonField: field("JSON"),
-    ConfigCheckboxGroupField: field("CheckboxGroup"),
-    ConfigRadioSelectField: field("RadioSelect"),
-    ConfigColorField: field("Color"),
-    YamlOnlyBanner: () => null,
-  };
-});
-
-vi.mock("../settings/sensitive", () => ({
-  isSensitiveConfigField: () => false,
-}));
-
-// Import after mocks
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { GitSyncTabProps } from "./index";
 import { OperationsTab } from "./operations-tab";
@@ -111,6 +64,27 @@ function makeProps(overrides?: Partial<GitSyncTabProps>): GitSyncTabProps {
         max_docs_per_sync: 0,
       },
     },
+    schema: {
+      modules: [
+        {
+          module: "git_sync",
+          groups: [
+            {
+              fields: [
+                {
+                  path: "git_sync.retention_days",
+                  key: "retention_days",
+                  valueType: "Number",
+                  databaseWritable: true,
+                  min: 1,
+                  max: 30,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    } as never,
     onUpdate: vi.fn(),
     onSaveGroup: vi.fn().mockResolvedValue(undefined),
     onResetGroup: vi.fn(),
@@ -126,10 +100,6 @@ function makeProps(overrides?: Partial<GitSyncTabProps>): GitSyncTabProps {
 // Tests
 
 describe("OperationsTab", () => {
-  beforeEach(() => {
-    configFieldCalls.length = 0;
-  });
-
   afterEach(() => {
     cleanup();
   });
@@ -159,16 +129,44 @@ describe("OperationsTab", () => {
 
   test("renders retention_days as a Number field with day suffix", () => {
     renderWithProvider(<OperationsTab {...makeProps()} />);
-    expect(screen.getByTestId("field-git_sync/retention_days")).toBeInstanceOf(
+    const field = screen.getByTestId("config-field-git_sync/retention_days");
+    expect(field).toBeInstanceOf(HTMLElement);
+    const input = within(field).getByRole("textbox") as HTMLInputElement;
+    expect(input.value).toBe("7 d");
+  });
+
+  test("disables Save and renders inline schema bound errors when retention_days is 0 or 99", async () => {
+    const onUpdate = vi.fn();
+    renderWithProvider(
+      <OperationsTab
+        {...makeProps({
+          isGroupDirty: () => true,
+          onUpdate,
+        })}
+      />,
+    );
+    const field = screen.getByTestId("config-field-git_sync/retention_days");
+    const input = within(field).getByRole("textbox") as HTMLInputElement;
+    const saveBtn = screen.getByRole("button", {
+      name: "Save",
+    }) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+
+    fireEvent.change(input, { target: { value: "0" } });
+    expect(within(field).getByText("Must be at least 1")).toBeInstanceOf(
       HTMLElement,
     );
-    const retentionCall = configFieldCalls.find(
-      (call) => call.field === "git_sync/retention_days",
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    fireEvent.change(input, { target: { value: "99" } });
+    expect(within(field).getByText("Must be at most 30")).toBeInstanceOf(
+      HTMLElement,
     );
-    expect(retentionCall).toMatchObject({
-      type: "Number",
-      defaultValue: 7,
-      suffix: "d",
-    });
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    fireEvent.change(input, { target: { value: "14" } });
+    expect(within(field).queryByText("Must be at least 1")).toBeNull();
+    expect(within(field).queryByText("Must be at most 30")).toBeNull();
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
   });
 });

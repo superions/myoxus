@@ -10,6 +10,7 @@ use uuid::Uuid;
 use myoxus_application::git_sync::backend::GitRepositoryPort;
 use myoxus_application::git_sync::file_reconcile::FileReconcileAction;
 use myoxus_application::ports::{BlobStoragePort, PortError};
+use myoxus_domain::git_sync::ConflictType;
 use myoxus_infrastructure::git_sync::SqlxGitSyncStore;
 
 use super::blob_saga::{BlobPromotionRequest, PulledFile, promote_blob_durable};
@@ -26,6 +27,7 @@ pub struct PushedFile {
 #[derive(Debug, Clone)]
 pub struct FileConflict {
   pub repo_path: String,
+  pub conflict_type: ConflictType,
   pub git_hash: String,
   pub myoxus_hash: String,
   pub baseline_hash: String,
@@ -99,7 +101,7 @@ pub async fn execute_file_myoxus_actions_durable(
     workspace_id,
     profile_id,
     FileExecutionPhase::MyoxusBeforeCommit,
-    Some((store, run_id)),
+    Some((store, Some(run_id))),
   )
   .await
 }
@@ -111,7 +113,7 @@ async fn execute_file_actions_for_phase(
   workspace_id: Uuid,
   profile_id: Uuid,
   phase: FileExecutionPhase,
-  promotion_context: Option<(&SqlxGitSyncStore, Uuid)>,
+  promotion_context: Option<(&SqlxGitSyncStore, Option<Uuid>)>,
 ) -> FileExecutionResult {
   let mut result = FileExecutionResult::default();
   let mut promoted_by_blob_key: std::collections::HashMap<String, PulledFile> = std::collections::HashMap::new();
@@ -237,6 +239,7 @@ async fn execute_file_actions_for_phase(
 
       FileReconcileAction::Conflict {
         repo_path,
+        conflict_type,
         git_hash,
         myoxus_hash,
         baseline_hash,
@@ -246,6 +249,7 @@ async fn execute_file_actions_for_phase(
         }
         info!(
           repo_path = %repo_path,
+          conflict_type = %conflict_type,
           git_hash = %git_hash,
           myoxus_hash = %myoxus_hash,
           baseline_hash = %baseline_hash,
@@ -253,6 +257,7 @@ async fn execute_file_actions_for_phase(
         );
         result.conflicts.push(FileConflict {
           repo_path: repo_path.clone(),
+          conflict_type: *conflict_type,
           git_hash: git_hash.clone(),
           myoxus_hash: myoxus_hash.clone(),
           baseline_hash: baseline_hash.clone(),

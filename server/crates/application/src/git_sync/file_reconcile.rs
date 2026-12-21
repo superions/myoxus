@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use myoxus_domain::git_sync::{GitSyncFileBaseline, GitSyncFileBinding, SyncDirection};
+use myoxus_domain::git_sync::{ConflictType, GitSyncFileBaseline, GitSyncFileBinding, SyncDirection};
 use tracing::{debug, info, trace, warn};
 use uuid::Uuid;
 
@@ -49,9 +49,10 @@ pub enum FileReconcileAction {
   DeleteFromGit { repo_path: String, blob_key: String },
   /// File was deleted in Git — remove from Myoxus blob store.
   DeleteFromMyoxus { repo_path: String, blob_key: String },
-  /// Both sides changed independently — manual resolution required.
+  /// Both sides diverged independently (both modified or delete vs modify) — manual resolution required.
   Conflict {
     repo_path: String,
+    conflict_type: ConflictType,
     git_hash: String,
     myoxus_hash: String,
     baseline_hash: String,
@@ -80,16 +81,16 @@ pub struct GitFileEntry {
 /// |----------|-----|--------|--------|
 /// | exists   | changed | unchanged | PullToMyoxus |
 /// | exists   | unchanged | changed | PushToGit |
-/// | exists   | changed | changed | Conflict |
+/// | exists   | changed | changed | Conflict (`BothModified`) |
 /// | exists   | unchanged | unchanged | NoChange |
 /// | exists   | missing | unchanged | DeleteFromMyoxus |
-/// | exists   | missing | changed | Conflict (modify vs delete) |
+/// | exists   | missing | changed | Conflict (`ModifyVsDelete`) |
 /// | exists   | unchanged | missing/tombstoned | DeleteFromGit |
-/// | exists   | changed | missing/tombstoned | Conflict (delete vs modify) |
+/// | exists   | changed | missing/tombstoned | Conflict (`DeleteVsModify`) |
 /// | none     | present | absent | PullToMyoxus (new) |
 /// | none     | absent | present | PushToGit (new) |
 /// | none     | present | present, same hash | NoChange (establish baseline) |
-/// | none     | present | present, different hash | Conflict |
+/// | none     | present | present, different hash | Conflict (`BothModified`) |
 ///
 /// This function is **deterministic**: same inputs always produce the same
 /// outputs (ordering is by `repo_path`).
@@ -120,10 +121,10 @@ pub fn reconcile_files_with_quarantine(
   let can_push = matches!(direction, SyncDirection::Bidirectional | SyncDirection::MyoxusToGit);
   let can_pull = matches!(direction, SyncDirection::Bidirectional | SyncDirection::GitToMyoxus);
 
-  // Index baselines by repo_path (via binding blob_key → baseline lookup).
-  // Baselines are keyed by blob_key, but we also need repo_path from bindings.
-  let baseline_by_blob_key: HashMap<&str, &GitSyncFileBaseline> =
-    baselines.iter().map(|b| (b.blob_key.as_str(), b)).collect();
+  // Index baselines directly by `repo_path` so sibling paths sharing identical
+  // content-addressed bytes (`blob_key`) remain isolated.
+  let baseline_by_repo_path: HashMap<&str, &GitSyncFileBaseline> =
+    baselines.iter().map(|b| (b.repo_path.as_str(), b)).collect();
 
   // Index myoxus bindings by repo_path.
   let binding_by_path: HashMap<&str, &GitSyncFileBinding> =
@@ -155,7 +156,7 @@ pub fn reconcile_files_with_quarantine(
     }
     let git_entry = git_files.get_mut(path.as_str());
     let binding = binding_by_path.get(path.as_str()).copied();
-    let baseline = binding.and_then(|b| baseline_by_blob_key.get(b.blob_key.as_str()).copied());
+    let baseline = baseline_by_repo_path.get(path.as_str()).copied();
 
     let action = reconcile_single_file(path, git_entry, binding, baseline, can_push, can_pull);
     actions.push(action);
@@ -177,10 +178,20 @@ fn reconcile_single_file(
   let in_myoxus = binding.is_some_and(|b| !b.tombstoned);
   let is_tombstoned = binding.is_some_and(|b| b.tombstoned);
 
-  // Tombstoned binding → always delete from Git (if present).
+  // Tombstoned binding without a per-path baseline (or already absent in Git)
+  // short-circuits immediately. When a per-path baseline exists and the path is
+  // still present in Git, fall through into `(false, true)` so Git edits
+  // surface as `ConflictType::DeleteVsModify` instead of being deleted
+  // unilaterally.
   if is_tombstoned {
-    if in_git {
-      trace!(repo_path, "tombstoned binding — delete from git");
+    if !in_git {
+      trace!(repo_path, "tombstoned binding, not in git — no change");
+      return FileReconcileAction::NoChange {
+        repo_path: repo_path.to_string(),
+      };
+    }
+    if baseline.is_none() {
+      trace!(repo_path, "tombstoned binding without baseline — delete from git");
       return if can_push {
         FileReconcileAction::DeleteFromGit {
           repo_path: repo_path.to_string(),
@@ -195,10 +206,6 @@ fn reconcile_single_file(
         }
       };
     }
-    trace!(repo_path, "tombstoned binding, not in git — no change");
-    return FileReconcileAction::NoChange {
-      repo_path: repo_path.to_string(),
-    };
   }
 
   match (in_myoxus, in_git) {
@@ -258,6 +265,7 @@ fn reconcile_single_file(
             info!(repo_path, "both sides changed — conflict");
             FileReconcileAction::Conflict {
               repo_path: repo_path.to_string(),
+              conflict_type: ConflictType::BothModified,
               git_hash: git_hash.clone(),
               myoxus_hash: myoxus_hash.clone(),
               baseline_hash: base.content_hash.clone(),
@@ -276,6 +284,7 @@ fn reconcile_single_file(
         info!(repo_path, "no baseline, content differs — conflict");
         FileReconcileAction::Conflict {
           repo_path: repo_path.to_string(),
+          conflict_type: ConflictType::BothModified,
           git_hash: git_hash.clone(),
           myoxus_hash: myoxus_hash.clone(),
           baseline_hash: String::new(),
@@ -295,6 +304,7 @@ fn reconcile_single_file(
           info!(repo_path, "deleted in git, modified in myoxus — conflict");
           FileReconcileAction::Conflict {
             repo_path: repo_path.to_string(),
+            conflict_type: ConflictType::ModifyVsDelete,
             git_hash: String::new(),
             myoxus_hash: binding.content_hash.clone(),
             baseline_hash: base.content_hash.clone(),
@@ -341,6 +351,7 @@ fn reconcile_single_file(
           info!(repo_path, "deleted in myoxus, modified in git — conflict");
           FileReconcileAction::Conflict {
             repo_path: repo_path.to_string(),
+            conflict_type: ConflictType::DeleteVsModify,
             git_hash: git.content_hash.clone(),
             myoxus_hash: String::new(),
             baseline_hash: base.content_hash.clone(),
@@ -349,7 +360,9 @@ fn reconcile_single_file(
           trace!(repo_path, "deleted in myoxus, git unchanged — delete from git");
           FileReconcileAction::DeleteFromGit {
             repo_path: repo_path.to_string(),
-            blob_key: binding.map(|b| b.blob_key.clone()).unwrap_or_default(),
+            blob_key: binding
+              .map(|b| b.blob_key.clone())
+              .unwrap_or_else(|| base.blob_key.clone()),
           }
         } else {
           trace!(repo_path, "deleted in myoxus but push not allowed — skip");
@@ -422,11 +435,12 @@ mod tests {
     }
   }
 
-  fn make_baseline(blob_key: &str, content_hash: &str) -> GitSyncFileBaseline {
+  fn make_baseline(repo_path: &str, blob_key: &str, content_hash: &str) -> GitSyncFileBaseline {
     GitSyncFileBaseline {
       id: Uuid::new_v4(),
       profile_id: Uuid::nil(),
       blob_key: blob_key.to_string(),
+      repo_path: repo_path.to_string(),
       content_hash: content_hash.to_string(),
       commit_oid: Some("abc123".to_string()),
       synced_at: Utc::now(),
@@ -456,7 +470,7 @@ mod tests {
   fn baseline_git_changed_myoxus_unchanged_pull() {
     let mut git_files = HashMap::from([("assets/img.png".to_string(), make_git_entry("new_hash"))]);
     let bindings = vec![make_binding("assets/img.png", "blob1", "old_hash", false)];
-    let baselines = vec![make_baseline("blob1", "old_hash")];
+    let baselines = vec![make_baseline("assets/img.png", "blob1", "old_hash")];
 
     let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::Bidirectional);
     assert_eq!(actions.len(), 1);
@@ -470,7 +484,7 @@ mod tests {
   fn baseline_myoxus_changed_git_unchanged_push() {
     let mut git_files = HashMap::from([("assets/img.png".to_string(), make_git_entry("old_hash"))]);
     let bindings = vec![make_binding("assets/img.png", "blob1", "new_hash", false)];
-    let baselines = vec![make_baseline("blob1", "old_hash")];
+    let baselines = vec![make_baseline("assets/img.png", "blob1", "old_hash")];
 
     let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::Bidirectional);
     assert_eq!(actions.len(), 1);
@@ -484,13 +498,17 @@ mod tests {
   fn baseline_both_changed_conflict() {
     let mut git_files = HashMap::from([("assets/img.png".to_string(), make_git_entry("git_new"))]);
     let bindings = vec![make_binding("assets/img.png", "blob1", "myoxus_new", false)];
-    let baselines = vec![make_baseline("blob1", "old_hash")];
+    let baselines = vec![make_baseline("assets/img.png", "blob1", "old_hash")];
 
     let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::Bidirectional);
     assert_eq!(actions.len(), 1);
     assert!(
-      matches!(&actions[0], FileReconcileAction::Conflict { repo_path, git_hash, myoxus_hash, baseline_hash }
-      if repo_path == "assets/img.png" && git_hash == "git_new" && myoxus_hash == "myoxus_new" && baseline_hash == "old_hash")
+      matches!(&actions[0], FileReconcileAction::Conflict { repo_path, conflict_type, git_hash, myoxus_hash, baseline_hash }
+      if repo_path == "assets/img.png"
+        && *conflict_type == ConflictType::BothModified
+        && git_hash == "git_new"
+        && myoxus_hash == "myoxus_new"
+        && baseline_hash == "old_hash")
     );
   }
 
@@ -498,7 +516,7 @@ mod tests {
   fn baseline_both_unchanged_no_change() {
     let mut git_files = HashMap::from([("assets/img.png".to_string(), make_git_entry("same"))]);
     let bindings = vec![make_binding("assets/img.png", "blob1", "same", false)];
-    let baselines = vec![make_baseline("blob1", "same")];
+    let baselines = vec![make_baseline("assets/img.png", "blob1", "same")];
 
     let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::Bidirectional);
     assert_eq!(actions.len(), 1);
@@ -552,7 +570,14 @@ mod tests {
 
     let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::Bidirectional);
     assert_eq!(actions.len(), 1);
-    assert!(matches!(&actions[0], FileReconcileAction::Conflict { .. }));
+    assert!(matches!(
+      &actions[0],
+      FileReconcileAction::Conflict {
+        conflict_type: ConflictType::BothModified,
+        baseline_hash,
+        ..
+      } if baseline_hash.is_empty()
+    ));
   }
 
   // ── Decision matrix: Deletions ──────────────────────────────────────
@@ -561,7 +586,7 @@ mod tests {
   fn baseline_git_missing_myoxus_unchanged_delete_from_myoxus() {
     let mut git_files = HashMap::new();
     let bindings = vec![make_binding("assets/img.png", "blob1", "old_hash", false)];
-    let baselines = vec![make_baseline("blob1", "old_hash")];
+    let baselines = vec![make_baseline("assets/img.png", "blob1", "old_hash")];
 
     let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::Bidirectional);
     assert_eq!(actions.len(), 1);
@@ -575,11 +600,105 @@ mod tests {
   fn baseline_git_missing_myoxus_changed_conflict() {
     let mut git_files = HashMap::new();
     let bindings = vec![make_binding("assets/img.png", "blob1", "modified", false)];
-    let baselines = vec![make_baseline("blob1", "old_hash")];
+    let baselines = vec![make_baseline("assets/img.png", "blob1", "old_hash")];
 
     let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::Bidirectional);
     assert_eq!(actions.len(), 1);
-    assert!(matches!(&actions[0], FileReconcileAction::Conflict { .. }));
+    assert!(matches!(
+      &actions[0],
+      FileReconcileAction::Conflict {
+        repo_path,
+        conflict_type: ConflictType::ModifyVsDelete,
+        git_hash,
+        myoxus_hash,
+        baseline_hash,
+      } if repo_path == "assets/img.png"
+        && git_hash.is_empty()
+        && myoxus_hash == "modified"
+        && baseline_hash == "old_hash"
+    ));
+  }
+
+  #[test]
+  fn baseline_myoxus_tombstoned_git_changed_delete_vs_modify_conflict() {
+    let mut git_files = HashMap::from([("assets/img.png".to_string(), make_git_entry("git_new"))]);
+    let bindings = vec![make_binding("assets/img.png", "blob1", "old_hash", true)];
+    let baselines = vec![make_baseline("assets/img.png", "blob1", "old_hash")];
+
+    for dir in [
+      SyncDirection::Bidirectional,
+      SyncDirection::MyoxusToGit,
+      SyncDirection::GitToMyoxus,
+    ] {
+      let actions = reconcile_files(&mut git_files, &bindings, &baselines, dir);
+      assert_eq!(actions.len(), 1);
+      assert!(
+        matches!(
+          &actions[0],
+          FileReconcileAction::Conflict {
+            repo_path,
+            conflict_type: ConflictType::DeleteVsModify,
+            git_hash,
+            myoxus_hash,
+            baseline_hash,
+          } if repo_path == "assets/img.png"
+            && git_hash == "git_new"
+            && myoxus_hash.is_empty()
+            && baseline_hash == "old_hash"
+        ),
+        "tombstoned binding with changed Git file must emit DeleteVsModify for direction {dir}, got {:?}",
+        actions[0]
+      );
+    }
+  }
+
+  #[test]
+  fn baseline_myoxus_binding_missing_git_changed_delete_vs_modify_conflict() {
+    let mut git_files = HashMap::from([("assets/img.png".to_string(), make_git_entry("git_new"))]);
+    let bindings: Vec<GitSyncFileBinding> = vec![];
+    let baselines = vec![make_baseline("assets/img.png", "blob1", "old_hash")];
+
+    let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::Bidirectional);
+    assert_eq!(actions.len(), 1);
+    assert!(matches!(
+      &actions[0],
+      FileReconcileAction::Conflict {
+        repo_path,
+        conflict_type: ConflictType::DeleteVsModify,
+        git_hash,
+        myoxus_hash,
+        baseline_hash,
+      } if repo_path == "assets/img.png"
+        && git_hash == "git_new"
+        && myoxus_hash.is_empty()
+        && baseline_hash == "old_hash"
+    ));
+  }
+
+  #[test]
+  fn baseline_myoxus_binding_missing_git_unchanged_delete_from_git_uses_baseline_blob_key() {
+    let mut git_files = HashMap::from([("assets/img.png".to_string(), make_git_entry("old_hash"))]);
+    let bindings: Vec<GitSyncFileBinding> = vec![];
+    let baselines = vec![make_baseline("assets/img.png", "baseline_blob", "old_hash")];
+
+    let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::Bidirectional);
+    assert_eq!(actions.len(), 1);
+    assert!(matches!(
+      &actions[0],
+      FileReconcileAction::DeleteFromGit { repo_path, blob_key }
+        if repo_path == "assets/img.png" && blob_key == "baseline_blob"
+    ));
+  }
+
+  #[test]
+  fn baseline_myoxus_tombstoned_git_unchanged_push_blocked_no_change() {
+    let mut git_files = HashMap::from([("assets/img.png".to_string(), make_git_entry("old_hash"))]);
+    let bindings = vec![make_binding("assets/img.png", "blob1", "old_hash", true)];
+    let baselines = vec![make_baseline("assets/img.png", "blob1", "old_hash")];
+
+    let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::GitToMyoxus);
+    assert_eq!(actions.len(), 1);
+    assert!(matches!(&actions[0], FileReconcileAction::NoChange { .. }));
   }
 
   #[test]
@@ -587,7 +706,7 @@ mod tests {
     // Binding is tombstoned (= deleted in Myoxus), git unchanged.
     let mut git_files = HashMap::from([("assets/img.png".to_string(), make_git_entry("old_hash"))]);
     let bindings = vec![make_binding("assets/img.png", "blob1", "old_hash", true)];
-    let baselines = vec![make_baseline("blob1", "old_hash")];
+    let baselines = vec![make_baseline("assets/img.png", "blob1", "old_hash")];
 
     let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::Bidirectional);
     assert_eq!(actions.len(), 1);
@@ -627,7 +746,7 @@ mod tests {
   fn git_to_myoxus_blocks_push() {
     let mut git_files = HashMap::from([("assets/img.png".to_string(), make_git_entry("old_hash"))]);
     let bindings = vec![make_binding("assets/img.png", "blob1", "new_hash", false)];
-    let baselines = vec![make_baseline("blob1", "old_hash")];
+    let baselines = vec![make_baseline("assets/img.png", "blob1", "old_hash")];
 
     let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::GitToMyoxus);
     assert_eq!(actions.len(), 1);
@@ -638,7 +757,7 @@ mod tests {
   fn myoxus_to_git_blocks_pull() {
     let mut git_files = HashMap::from([("assets/img.png".to_string(), make_git_entry("new_hash"))]);
     let bindings = vec![make_binding("assets/img.png", "blob1", "old_hash", false)];
-    let baselines = vec![make_baseline("blob1", "old_hash")];
+    let baselines = vec![make_baseline("assets/img.png", "blob1", "old_hash")];
 
     let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::MyoxusToGit);
     assert_eq!(actions.len(), 1);
@@ -711,17 +830,19 @@ mod tests {
   fn conflict_reports_all_hashes() {
     let mut git_files = HashMap::from([("f.png".to_string(), make_git_entry("g"))]);
     let bindings = vec![make_binding("f.png", "bk", "m", false)];
-    let baselines = vec![make_baseline("bk", "base")];
+    let baselines = vec![make_baseline("f.png", "bk", "base")];
 
     let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::Bidirectional);
     assert_eq!(actions.len(), 1);
     match &actions[0] {
       FileReconcileAction::Conflict {
+        conflict_type,
         git_hash,
         myoxus_hash,
         baseline_hash,
         ..
       } => {
+        assert_eq!(*conflict_type, ConflictType::BothModified);
         assert_eq!(git_hash, "g");
         assert_eq!(myoxus_hash, "m");
         assert_eq!(baseline_hash, "base");
@@ -735,7 +856,7 @@ mod tests {
     // Git deleted file, myoxus unchanged, but direction = MyoxusToGit → skip.
     let mut git_files = HashMap::new();
     let bindings = vec![make_binding("assets/img.png", "blob1", "old_hash", false)];
-    let baselines = vec![make_baseline("blob1", "old_hash")];
+    let baselines = vec![make_baseline("assets/img.png", "blob1", "old_hash")];
 
     let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::MyoxusToGit);
     assert_eq!(actions.len(), 1);
@@ -744,13 +865,11 @@ mod tests {
 
   #[test]
   fn delete_from_git_via_non_tombstoned_missing_binding() {
-    // File in git with baseline, no binding at all (binding was hard-deleted) → deleted in Myoxus.
-    // Since there's no binding, in_myoxus=false. Baseline exists via a different path?
-    // Actually, baseline lookup is by blob_key from binding. No binding = no baseline match.
-    // So this becomes: in_git=true, no baseline → new in git → PullToMyoxus.
+    // File in git with no binding and only an unrelated orphan baseline path ->
+    // baseline lookup by repo_path misses, so Git file is treated as new -> PullToMyoxus.
     let mut git_files = HashMap::from([("assets/img.png".to_string(), make_git_entry("hash"))]);
     let bindings: Vec<GitSyncFileBinding> = vec![];
-    let baselines = vec![make_baseline("orphan_blob", "hash")];
+    let baselines = vec![make_baseline("assets/other.png", "orphan_blob", "hash")];
 
     let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::Bidirectional);
     assert_eq!(actions.len(), 1);
@@ -762,7 +881,7 @@ mod tests {
     // A binding that is tombstoned and not in git.
     let mut git_files = HashMap::new();
     let bindings = vec![make_binding("assets/gone.png", "blob1", "h", true)];
-    let baselines = vec![make_baseline("blob1", "h")];
+    let baselines = vec![make_baseline("assets/gone.png", "blob1", "h")];
 
     let actions = reconcile_files(&mut git_files, &bindings, &baselines, SyncDirection::Bidirectional);
     assert_eq!(actions.len(), 1);
@@ -773,7 +892,7 @@ mod tests {
   fn conflict_always_reported_regardless_of_direction() {
     let mut git_files = HashMap::from([("f.png".to_string(), make_git_entry("g"))]);
     let bindings = vec![make_binding("f.png", "bk", "m", false)];
-    let baselines = vec![make_baseline("bk", "base")];
+    let baselines = vec![make_baseline("f.png", "bk", "base")];
 
     for dir in [
       SyncDirection::Bidirectional,

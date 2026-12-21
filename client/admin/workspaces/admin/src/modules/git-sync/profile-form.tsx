@@ -33,14 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useMutation } from "../../use-mutation";
 import { useQuery } from "../../use-query";
-import {
-  GIT_SYNC_AUTH_LABELS,
-  GIT_SYNC_DIRECTION_LABELS,
-  GIT_SYNC_OFFICE_MODE_LABELS,
-  GIT_SYNC_STANDALONE_FILE_MODE_LABELS,
-  GIT_SYNC_TRIGGER_LABELS,
-  INHERIT_MODE_VALUE,
-} from "./git-sync-labels";
+import { INHERIT_MODE_VALUE } from "./git-sync-labels";
 import { ProfileCredentialSection } from "./profile-credential-section";
 import {
   ProfileScheduleSection,
@@ -90,9 +83,35 @@ function isValidBranch(value: string) {
   );
 }
 
+type RootPathValidation = "valid" | "empty" | "invalid";
+
+/**
+ * Matches server `validate_root_path` in `git_sync/lifecycle.rs`: rejects
+ * empty paths, leading `/`, `\`, `\0`, empty inner segments (`a//b`), `.`,
+ * and `..` traversal segments while tolerating trailing slashes.
+ */
+function validateRootPath(value: string): RootPathValidation {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return "empty";
+  const path = trimmed.replace(/\/+$/, "");
+  if (
+    path.length === 0 ||
+    path.startsWith("/") ||
+    path.includes("\\") ||
+    path.includes("\0") ||
+    path
+      .split("/")
+      .some((segment) => segment === "" || segment === "." || segment === "..")
+  ) {
+    return "invalid";
+  }
+  return "valid";
+}
+
 /**
  * Authoring form for creating or editing a workspace Git Sync profile from the
- * Admin console, including server-inherited Office & standalone file modes.
+ * Admin console, including server-aligned client validation for `rootPath` and
+ * create-mode credentials plus server-inherited Office & standalone file modes.
  */
 export function ProfileForm({
   workspaceId,
@@ -237,20 +256,50 @@ export function ProfileForm({
   const pollingIsValid =
     triggerMode !== GitSyncTriggerMode.Polling ||
     (Number.isInteger(pollingSeconds) && pollingSeconds > 0);
+  const rootPathState = validateRootPath(rootPath);
+  const tokenMissing =
+    profile === null &&
+    authMethod === GitSyncAuthMethod.HttpsToken &&
+    token.trim().length === 0;
+  const usernameMissing =
+    profile === null &&
+    authMethod === GitSyncAuthMethod.HttpsPassword &&
+    username.trim().length === 0;
+  const passwordMissing =
+    profile === null &&
+    authMethod === GitSyncAuthMethod.HttpsPassword &&
+    password.length === 0;
+  const sshPrivateKeyMissing =
+    profile === null &&
+    authMethod === GitSyncAuthMethod.SshKey &&
+    sshPrivateKey.trim().length === 0;
   const credentialsAreValid =
     profile !== null ||
-    (authMethod === GitSyncAuthMethod.HttpsToken
-      ? token.trim().length > 0
-      : authMethod === GitSyncAuthMethod.HttpsPassword
-        ? username.trim().length > 0 && password.length > 0
-        : sshPrivateKey.trim().length > 0);
+    (!tokenMissing &&
+      !usernameMissing &&
+      !passwordMissing &&
+      !sshPrivateKeyMissing);
   const formIsValid =
     isValidRepoUrl(repoUrl) &&
     isValidBranch(branch) &&
-    rootPath.trim().length > 0 &&
+    rootPathState === "valid" &&
     pollingIsValid &&
     scheduleIsValid &&
     credentialsAreValid;
+  const requiredFieldError = i18n.t("admin.state.required-field");
+  const rootPathError =
+    submitted && rootPathState === "empty"
+      ? requiredFieldError
+      : submitted && rootPathState === "invalid"
+        ? i18n.t("com.myoxus.integration.git-sync.error.invalid-root-path")
+        : undefined;
+  const tokenError = submitted && tokenMissing ? requiredFieldError : undefined;
+  const usernameError =
+    submitted && usernameMissing ? requiredFieldError : undefined;
+  const passwordError =
+    submitted && passwordMissing ? requiredFieldError : undefined;
+  const sshPrivateKeyError =
+    submitted && sshPrivateKeyMissing ? requiredFieldError : undefined;
 
   const { trigger: createProfile, isMutating: isCreating } = useMutation({
     mutation: createGitSyncProfileMutation,
@@ -272,6 +321,85 @@ export function ProfileForm({
   const previewErrorMessage = serverErrorMessage(
     previewQuery.error,
     i18n.t("admin.git-sync.recovery.title"),
+  );
+
+  const triggerLabels = useMemo<Record<GitSyncTriggerMode, string>>(
+    () => ({
+      [GitSyncTriggerMode.Manual]: i18n.t(
+        "com.myoxus.integration.git-sync.trigger.manual",
+      ),
+      [GitSyncTriggerMode.Polling]: i18n.t(
+        "com.myoxus.integration.git-sync.trigger.polling",
+      ),
+      [GitSyncTriggerMode.Webhook]: i18n.t(
+        "com.myoxus.integration.git-sync.trigger.webhook",
+      ),
+      [GitSyncTriggerMode.Cron]: i18n.t(
+        "com.myoxus.integration.git-sync.trigger.cron",
+      ),
+      [GitSyncTriggerMode.HistoryCapture]: i18n.t(
+        "com.myoxus.integration.git-sync.trigger.history-capture",
+      ),
+    }),
+    [i18n],
+  );
+  const directionLabels = useMemo<Record<GitSyncDirection, string>>(
+    () => ({
+      [GitSyncDirection.Bidirectional]: i18n.t(
+        "com.myoxus.integration.git-sync.direction.bidirectional",
+      ),
+      [GitSyncDirection.MyoxusToGit]: i18n.t(
+        "com.myoxus.integration.git-sync.direction.push",
+      ),
+      [GitSyncDirection.GitToMyoxus]: i18n.t(
+        "com.myoxus.integration.git-sync.direction.pull",
+      ),
+    }),
+    [i18n],
+  );
+  const authLabels = useMemo<Record<GitSyncAuthMethod, string>>(
+    () => ({
+      [GitSyncAuthMethod.HttpsToken]: i18n.t(
+        "com.myoxus.integration.git-sync.auth.token",
+      ),
+      [GitSyncAuthMethod.HttpsPassword]: i18n.t(
+        "com.myoxus.integration.git-sync.auth.https-password",
+      ),
+      [GitSyncAuthMethod.SshKey]: i18n.t(
+        "com.myoxus.integration.git-sync.auth.ssh-key",
+      ),
+    }),
+    [i18n],
+  );
+  const officeModeLabels = useMemo<Record<GitSyncOfficeSyncMode, string>>(
+    () => ({
+      [GitSyncOfficeSyncMode.ConvertDocumentsOnly]: i18n.t(
+        "com.myoxus.integration.git-sync.office-mode.convert-documents-only",
+      ),
+      [GitSyncOfficeSyncMode.ConvertAll]: i18n.t(
+        "com.myoxus.integration.git-sync.office-mode.convert-all",
+      ),
+      [GitSyncOfficeSyncMode.AttachmentPage]: i18n.t(
+        "com.myoxus.integration.git-sync.office-mode.attachment-page",
+      ),
+    }),
+    [i18n],
+  );
+  const standaloneModeLabels = useMemo<
+    Record<GitSyncStandaloneFileMode, string>
+  >(
+    () => ({
+      [GitSyncStandaloneFileMode.AttachmentPages]: i18n.t(
+        "com.myoxus.integration.git-sync.standalone-mode.attachment-pages",
+      ),
+      [GitSyncStandaloneFileMode.DocumentsOnly]: i18n.t(
+        "com.myoxus.integration.git-sync.standalone-mode.documents-only",
+      ),
+      [GitSyncStandaloneFileMode.RawFiles]: i18n.t(
+        "com.myoxus.integration.git-sync.standalone-mode.raw-files",
+      ),
+    }),
+    [i18n],
   );
 
   const triggerOptions = useMemo(() => {
@@ -296,7 +424,7 @@ export function ProfileForm({
       })
       .map((value) => ({
         value,
-        label: i18n.t(GIT_SYNC_TRIGGER_LABELS[value]),
+        label: triggerLabels[value],
       }));
     if (
       profile &&
@@ -304,17 +432,17 @@ export function ProfileForm({
     ) {
       available.unshift({
         value: profile.triggerMode,
-        label: i18n.t(GIT_SYNC_TRIGGER_LABELS[profile.triggerMode]),
+        label: triggerLabels[profile.triggerMode],
         disabled: true,
       });
     }
     return available;
   }, [
-    i18n,
     policies?.autoSyncAllowed,
     policies?.webhookAllowed,
     profile,
     syncDirection,
+    triggerLabels,
   ]);
   const directionOptions = useMemo(() => {
     const allowedValues = (policies?.allowedDirections ?? [])
@@ -328,7 +456,7 @@ export function ProfileForm({
         : Object.values(GitSyncDirection)
     ).map((value) => ({
       value,
-      label: i18n.t(GIT_SYNC_DIRECTION_LABELS[value]),
+      label: directionLabels[value],
     }));
     if (
       profile &&
@@ -336,12 +464,12 @@ export function ProfileForm({
     ) {
       available.unshift({
         value: profile.syncDirection,
-        label: i18n.t(GIT_SYNC_DIRECTION_LABELS[profile.syncDirection]),
+        label: directionLabels[profile.syncDirection],
         disabled: true,
       });
     }
     return available;
-  }, [i18n, policies?.allowedDirections, profile]);
+  }, [directionLabels, policies?.allowedDirections, profile]);
   const authOptions = useMemo(() => {
     const allowedValues = (policies?.allowedAuthMethods ?? [])
       .map((entry) => AUTH_METHOD_POLICY_MAP[entry])
@@ -354,7 +482,7 @@ export function ProfileForm({
         : Object.values(GitSyncAuthMethod)
     ).map((value) => ({
       value,
-      label: i18n.t(GIT_SYNC_AUTH_LABELS[value]),
+      label: authLabels[value],
     }));
     if (
       profile &&
@@ -362,12 +490,12 @@ export function ProfileForm({
     ) {
       available.unshift({
         value: profile.authMethod,
-        label: i18n.t(GIT_SYNC_AUTH_LABELS[profile.authMethod]),
+        label: authLabels[profile.authMethod],
         disabled: true,
       });
     }
     return available;
-  }, [i18n, policies?.allowedAuthMethods, profile]);
+  }, [authLabels, policies?.allowedAuthMethods, profile]);
 
   useEffect(() => {
     if (profile) return;
@@ -461,17 +589,17 @@ export function ProfileForm({
         label: i18n.t(
           "com.myoxus.settings.workspace.documents.history.mode.inherit",
           {
-            value: i18n.t(GIT_SYNC_OFFICE_MODE_LABELS[defaultOfficeMode]),
+            value: officeModeLabels[defaultOfficeMode],
           },
         ),
       },
       ...Object.values(GitSyncOfficeSyncMode).map((value) => ({
         value,
-        label: i18n.t(GIT_SYNC_OFFICE_MODE_LABELS[value]),
+        label: officeModeLabels[value],
         disabled: !allowFileHandlingOverride,
       })),
     ],
-    [allowFileHandlingOverride, defaultOfficeMode, i18n],
+    [allowFileHandlingOverride, defaultOfficeMode, i18n, officeModeLabels],
   );
   const standaloneModeOptions = useMemo(
     () => [
@@ -480,19 +608,22 @@ export function ProfileForm({
         label: i18n.t(
           "com.myoxus.settings.workspace.documents.history.mode.inherit",
           {
-            value: i18n.t(
-              GIT_SYNC_STANDALONE_FILE_MODE_LABELS[defaultStandaloneMode],
-            ),
+            value: standaloneModeLabels[defaultStandaloneMode],
           },
         ),
       },
       ...Object.values(GitSyncStandaloneFileMode).map((value) => ({
         value,
-        label: i18n.t(GIT_SYNC_STANDALONE_FILE_MODE_LABELS[value]),
+        label: standaloneModeLabels[value],
         disabled: !allowFileHandlingOverride,
       })),
     ],
-    [allowFileHandlingOverride, defaultStandaloneMode, i18n],
+    [
+      allowFileHandlingOverride,
+      defaultStandaloneMode,
+      i18n,
+      standaloneModeLabels,
+    ],
   );
 
   const hasFileHandlingOverride =
@@ -674,12 +805,14 @@ export function ProfileForm({
           <FormRow
             label={i18n.t("com.myoxus.integration.git-sync.field.root-path")}
             labelFor="git-sync-profile-root"
+            error={rootPathError}
           >
             <Input
               id="git-sync-profile-root"
               block
               value={rootPath}
               onChange={setRootPath}
+              status={rootPathError ? "error" : "default"}
             />
           </FormRow>
           <FormSelect
@@ -782,12 +915,16 @@ export function ProfileForm({
             onAuthMethodChange={setAuthMethod}
             token={token}
             onTokenChange={setToken}
+            tokenError={tokenError}
             username={username}
             onUsernameChange={setUsername}
+            usernameError={usernameError}
             password={password}
             onPasswordChange={setPassword}
+            passwordError={passwordError}
             sshPrivateKey={sshPrivateKey}
             onSshPrivateKeyChange={setSshPrivateKey}
+            sshPrivateKeyError={sshPrivateKeyError}
           />
           <SettingsToolbar justify="flex-end">
             {onCancel ? (

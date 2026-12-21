@@ -68,6 +68,8 @@ pub struct GitSyncPersistenceDraft {
   pub file_bindings: Vec<GitSyncFileBinding>,
   pub file_tombstone_paths: Vec<String>,
   pub file_baselines: Vec<GitSyncFileBaseline>,
+  /// Repository paths whose per-path `git_sync_file_baselines` rows are deleted
+  /// atomically inside `commit_post_push`.
   pub file_baseline_deletes: Vec<String>,
   pub file_conflicts: Vec<GitSyncFileConflict>,
   pub version_links: Vec<GitSyncVersionLink>,
@@ -247,14 +249,16 @@ impl GitSyncRunFinalizationDraft {
       return Err("file tombstone draft contains duplicate, empty or concurrently active paths".to_string());
     }
     let mut file_baseline_ids = HashSet::new();
-    let mut file_baseline_keys = HashSet::new();
+    let mut file_baseline_paths = HashSet::new();
     for baseline in &self.persistence.file_baselines {
+      let normalized_path = baseline.repo_path.trim();
       if baseline.profile_id != self.run.profile_id
         || baseline.commit_oid.is_some()
+        || normalized_path.is_empty()
         || baseline.blob_key.trim().is_empty()
         || baseline.content_hash.trim().is_empty()
         || !file_baseline_ids.insert(baseline.id)
-        || !file_baseline_keys.insert(baseline.blob_key.as_str())
+        || !file_baseline_paths.insert(normalized_path)
       {
         return Err(format!(
           "file baseline {} has duplicate, empty, incorrectly owned or revision-bound facts",
@@ -266,14 +270,14 @@ impl GitSyncRunFinalizationDraft {
       .persistence
       .file_baseline_deletes
       .iter()
-      .map(String::as_str)
+      .map(|path| path.trim())
       .collect::<HashSet<_>>();
     if file_baseline_deletes.len() != self.persistence.file_baseline_deletes.len()
       || file_baseline_deletes
         .iter()
-        .any(|key| key.trim().is_empty() || file_baseline_keys.contains(key))
+        .any(|path| path.is_empty() || file_baseline_paths.contains(path))
     {
-      return Err("file baseline deletion draft contains duplicate, empty or concurrently active keys".to_string());
+      return Err("file baseline deletion draft contains duplicate, empty or concurrently active paths".to_string());
     }
     let mut file_conflict_ids = HashSet::new();
     for conflict in &self.persistence.file_conflicts {
@@ -448,6 +452,8 @@ pub struct GitSyncPostPushPlan {
   pub file_bindings: Vec<GitSyncFileBinding>,
   pub file_tombstone_paths: Vec<String>,
   pub file_baselines: Vec<GitSyncFileBaseline>,
+  /// Repository paths whose per-path `git_sync_file_baselines` rows are deleted
+  /// atomically inside `commit_post_push`.
   pub file_baseline_deletes: Vec<String>,
   pub file_conflicts: Vec<GitSyncFileConflict>,
   pub version_links: Vec<GitSyncVersionLink>,
@@ -525,13 +531,37 @@ impl GitSyncPostPushPlan {
         return Err(format!("file binding {} crosses plan ownership", binding.id));
       }
     }
+    let mut file_baseline_ids = HashSet::new();
+    let mut file_baseline_paths = HashSet::new();
     for baseline in &self.file_baselines {
-      if baseline.profile_id != self.run.profile_id || baseline.commit_oid.as_deref() != Some(remote_oid) {
+      let normalized_path = baseline.repo_path.trim();
+      if baseline.profile_id != self.run.profile_id
+        || baseline.commit_oid.as_deref() != Some(remote_oid)
+        || normalized_path.is_empty()
+        || baseline.blob_key.trim().is_empty()
+        || baseline.content_hash.trim().is_empty()
+        || !file_baseline_ids.insert(baseline.id)
+        || !file_baseline_paths.insert(normalized_path)
+      {
         return Err(format!(
-          "file baseline {} has inconsistent ownership or remote OID",
+          "file baseline {} has inconsistent ownership, duplicate or empty path, or stale remote OID",
           baseline.id
         ));
       }
+    }
+    let file_baseline_deletes = self
+      .file_baseline_deletes
+      .iter()
+      .map(|path| path.trim())
+      .collect::<HashSet<_>>();
+    if file_baseline_deletes.len() != self.file_baseline_deletes.len()
+      || file_baseline_deletes
+        .iter()
+        .any(|path| path.is_empty() || file_baseline_paths.contains(path))
+    {
+      return Err(
+        "post-push plan file baseline deletions contain duplicate, empty or concurrently active paths".to_string(),
+      );
     }
     for conflict in &self.file_conflicts {
       if conflict.profile_id != self.run.profile_id || conflict.run_id != self.run.id {

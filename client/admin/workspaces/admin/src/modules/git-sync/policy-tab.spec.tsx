@@ -611,6 +611,134 @@ describe("PolicyTab — MIME Policy fields (M1-D1)", () => {
       ).toBe(false),
     );
   });
+
+  test("accepts image/* wildcard patterns normalized to lowercase and allows saving", async () => {
+    const onUpdate = vi.fn();
+    const onSaveGroup = vi.fn().mockResolvedValue(undefined);
+    renderWithProvider(
+      <PolicyTab
+        {...makeProps({
+          isGroupDirty: () => true,
+          onUpdate,
+          onSaveGroup,
+        })}
+      />,
+    );
+
+    const input = screen.getByTestId(
+      "input-git_sync/mime_allowlist_admin",
+    ) as HTMLInputElement;
+    const user = userEvent.setup();
+    await user.type(input, "IMAGE/*{Enter}");
+
+    expect(onUpdate).toHaveBeenCalledWith("git_sync/mime_allowlist_admin", [
+      "image/png",
+      "image/*",
+    ]);
+    expect(
+      screen.queryByText(
+        "Not a valid MIME type pattern (expected type/subtype or type/*, e.g. image/*).",
+      ),
+    ).toBeNull();
+    const saveBtn = screen.getByRole("button", {
+      name: "Save",
+    }) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+    fireEvent.click(saveBtn);
+    expect(onSaveGroup).toHaveBeenCalledWith("git_sync");
+  });
+
+  test("rejects bare */* and non-MIME input across Enter, comma, and paste while keeping Save disabled", async () => {
+    const expectedError =
+      "Not a valid MIME type pattern (expected type/subtype or type/*, e.g. image/*).";
+    const onUpdate = vi.fn();
+    const view = renderWithProvider(
+      <PolicyTab
+        {...makeProps({
+          isGroupDirty: () => true,
+          onUpdate,
+        })}
+      />,
+    );
+
+    const user = userEvent.setup();
+    const input = screen.getByTestId(
+      "input-git_sync/mime_allowlist_admin",
+    ) as HTMLInputElement;
+    const saveBtn = screen.getByRole("button", {
+      name: "Save",
+    }) as HTMLButtonElement;
+
+    // 1. Bare */* rejected on Enter without wiping draft
+    await user.type(input, "*/*{Enter}");
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(input.value).toBe("*/*");
+    expect(screen.getByText(expectedError)).toBeInstanceOf(HTMLElement);
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    // 2. "not-a-mime" rejected on comma (splitChars) without wiping draft
+    await user.clear(input);
+    await user.type(input, "not-a-mime,");
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(input.value).toBe("not-a-mime");
+    expect(screen.getByText(expectedError)).toBeInstanceOf(HTMLElement);
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    // 3. Bare */* and "not-a-mime" rejected on paste while keeping draft visible
+    await user.clear(input);
+    fireEvent.paste(input, {
+      clipboardData: {
+        getData: () => "*/*",
+      },
+    });
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(input.value).toBe("*/*");
+    expect(screen.getByText(expectedError)).toBeInstanceOf(HTMLElement);
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    await user.clear(input);
+    fireEvent.paste(input, {
+      clipboardData: {
+        getData: () => "not-a-mime",
+      },
+    });
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(input.value).toBe("not-a-mime");
+    expect(screen.getByText(expectedError)).toBeInstanceOf(HTMLElement);
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    // 4. Pre-existing invalid committed chip disables Save yet can still be removed
+    view.rerender(
+      <MyoxusUIProvider>
+        <PolicyTab
+          {...makeProps({
+            isGroupDirty: () => true,
+            getGroupVersion: () => 1,
+            onUpdate,
+            patchedAppConfig: {
+              git_sync: {
+                enabled: true,
+                mime_allowlist_admin: ["image/png", "*/*"],
+                mime_blocklist_admin: ["application/x-executable"],
+                mime_validation_mode: "strict",
+              },
+            },
+          })}
+        />
+      </MyoxusUIProvider>,
+    );
+    expect(screen.getByText(expectedError)).toBeInstanceOf(HTMLElement);
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(true),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove */*" }));
+    expect(onUpdate).toHaveBeenCalledWith("git_sync/mime_allowlist_admin", [
+      "image/png",
+    ]);
+  });
 });
 
 // P100-H-02c: allowed_hosts chip input

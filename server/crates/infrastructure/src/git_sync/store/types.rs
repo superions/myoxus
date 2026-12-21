@@ -118,17 +118,24 @@ pub struct GitSyncDocumentProjection {
   pub effective_updated_at: chrono::DateTime<chrono::Utc>,
 }
 
+/// Durable blob-promotion saga ledger row across the Git/object-storage/SQL
+/// boundary.
+///
+/// Sync-run promotions populate `run_id` and `run_status`; conflict-resolution
+/// promotions leave both `None` (`run_id IS NULL`) while holding the GC fence
+/// until the atomic conflict commit marks `db_committed = true` or recovery
+/// reclaims aged uncommitted rows.
 #[derive(Debug, Clone)]
 pub struct GitSyncBlobPromotion {
   pub id: Uuid,
-  pub run_id: Uuid,
+  pub run_id: Option<Uuid>,
   pub profile_id: Uuid,
   pub workspace_id: Uuid,
   pub stage_key: String,
   pub final_key: String,
   pub newly_promoted: Option<bool>,
   pub db_committed: bool,
-  pub run_status: RunStatus,
+  pub run_status: Option<RunStatus>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -577,6 +584,7 @@ impl SqlxGitSyncStore {
       id: row.get("id"),
       profile_id: row.get("profile_id"),
       blob_key: row.get("blob_key"),
+      repo_path: row.get("repo_path"),
       content_hash: row.get("content_hash"),
       commit_oid: row.get("commit_oid"),
       synced_at: row.get("synced_at"),

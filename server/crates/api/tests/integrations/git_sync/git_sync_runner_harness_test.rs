@@ -3840,17 +3840,24 @@ async fn seed_file_binding(
   binding_id
 }
 
-async fn seed_file_baseline(pool: &sqlx::PgPool, profile: &GitSyncProfile, blob_key: &str, bytes: &[u8]) {
+async fn seed_file_baseline(
+  pool: &sqlx::PgPool,
+  profile: &GitSyncProfile,
+  blob_key: &str,
+  repo_path: &str,
+  bytes: &[u8],
+) {
   sqlx::query(
     r#"
-    INSERT INTO git_sync_file_baselines (profile_id, blob_key, content_hash, commit_oid)
-    VALUES ($1, $2, $3, '1111111111111111111111111111111111111111')
-    ON CONFLICT (profile_id, blob_key)
-      DO UPDATE SET content_hash = EXCLUDED.content_hash, commit_oid = EXCLUDED.commit_oid, synced_at = now()
+    INSERT INTO git_sync_file_baselines (profile_id, blob_key, repo_path, content_hash, commit_oid)
+    VALUES ($1, $2, $3, $4, '1111111111111111111111111111111111111111')
+    ON CONFLICT (profile_id, repo_path)
+      DO UPDATE SET blob_key = EXCLUDED.blob_key, content_hash = EXCLUDED.content_hash, commit_oid = EXCLUDED.commit_oid, synced_at = now()
     "#,
   )
   .bind(profile.id)
   .bind(blob_key)
+  .bind(repo_path)
   .bind(file_hash(bytes))
   .execute(pool)
   .await
@@ -4325,13 +4332,15 @@ async fn runner_file_pull_nochange_and_delete_use_the_same_content_addressed_blo
   assert_eq!(actual_repo_path, REPO_PATH);
   assert!(!tombstoned, "newly pulled binding must be active");
   assert_eq!(binding_key, &expected_blob_key);
-  let baseline_count: i64 =
-    sqlx::query_scalar("SELECT COUNT(*)::bigint FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2")
-      .bind(profile.id)
-      .bind(&expected_blob_key)
-      .fetch_one(&pool)
-      .await
-      .expect("baseline count");
+  let baseline_count: i64 = sqlx::query_scalar(
+    "SELECT COUNT(*)::bigint FROM git_sync_file_baselines WHERE profile_id = $1 AND repo_path = $2 AND blob_key = $3",
+  )
+  .bind(profile.id)
+  .bind(REPO_PATH)
+  .bind(&expected_blob_key)
+  .fetch_one(&pool)
+  .await
+  .expect("baseline count");
   assert_eq!(baseline_count, 1, "baseline must use the same blob_key as binding");
   assert!(
     blob_storage.contains(&format!("{workspace_id}/{expected_blob_key}")),
@@ -4523,13 +4532,15 @@ async fn runner_pushes_and_deletes_myoxus_file_bindings_to_git() {
     Some(PNG_BYTES),
     "PushToGit must write the Myoxus blob bytes to the Git working tree"
   );
-  let baseline_exists: bool =
-    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2)")
-      .bind(profile.id)
-      .bind(blob_key)
-      .fetch_one(&pool)
-      .await
-      .expect("file baseline exists");
+  let baseline_exists: bool = sqlx::query_scalar(
+    "SELECT EXISTS(SELECT 1 FROM git_sync_file_baselines WHERE profile_id = $1 AND repo_path = $2 AND blob_key = $3)",
+  )
+  .bind(profile.id)
+  .bind(PUSH_PATH)
+  .bind(blob_key)
+  .fetch_one(&pool)
+  .await
+  .expect("file baseline exists");
   assert!(
     baseline_exists,
     "file push must persist a baseline for later delete/conflict decisions"
@@ -4560,9 +4571,9 @@ async fn runner_pushes_and_deletes_myoxus_file_bindings_to_git() {
     "tombstoned Myoxus file binding must delete the Git file"
   );
   let baseline_after_delete: bool =
-    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2)")
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM git_sync_file_baselines WHERE profile_id = $1 AND repo_path = $2)")
       .bind(profile.id)
-      .bind(blob_key)
+      .bind(PUSH_PATH)
       .fetch_one(&pool)
       .await
       .expect("file baseline after delete");
@@ -4677,7 +4688,7 @@ async fn runner_persists_file_conflict_when_git_and_myoxus_blob_changed() {
     false,
   )
   .await;
-  seed_file_baseline(&pool, &profile, blob_key, baseline_bytes).await;
+  seed_file_baseline(&pool, &profile, blob_key, "content/assets/conflict.png", baseline_bytes).await;
 
   let run_id = create_run(&store, &profile).await;
   let result = run_sync_with_git_repo(
@@ -4978,7 +4989,7 @@ async fn auth_denial_preserves_existing_mirror_and_terminal_replay_performs_no_g
      FROM git_sync_file_bindings binding
      JOIN git_sync_file_baselines baseline
        ON baseline.profile_id = binding.profile_id
-      AND baseline.blob_key = binding.blob_key
+      AND baseline.repo_path = binding.repo_path
      WHERE binding.profile_id = $1 AND binding.repo_path = $2",
   )
   .bind(profile.id)
@@ -5131,7 +5142,7 @@ async fn auth_denial_preserves_existing_mirror_and_terminal_replay_performs_no_g
      FROM git_sync_file_bindings binding
      JOIN git_sync_file_baselines baseline
        ON baseline.profile_id = binding.profile_id
-      AND baseline.blob_key = binding.blob_key
+      AND baseline.repo_path = binding.repo_path
      WHERE binding.profile_id = $1 AND binding.repo_path = $2",
   )
   .bind(profile.id)
@@ -8863,7 +8874,7 @@ async fn runner_quarantines_encrypted_docx_mime_denied_broken_attachment_and_upg
     false,
   )
   .await;
-  seed_file_baseline(&pool, &profile, &legacy_blob_key, &report_pdf).await;
+  seed_file_baseline(&pool, &profile, &legacy_blob_key, "content/report.pdf", &report_pdf).await;
 
   // Real password-protected `.docx` (OOXML Agile encrypted container inside OLE CFB).
   let plain_docx = build_test_office_bytes(
@@ -9473,7 +9484,7 @@ async fn runner_incremental_legacy_file_promotion_guard_and_pull_only_folder_cas
       .await
       .expect("register legacy blob");
       let fb_id = seed_file_binding(&pool, &profile, &blob_key, png_path, bytes, false).await;
-      seed_file_baseline(&pool, &profile, &blob_key, bytes).await;
+      seed_file_baseline(&pool, &profile, &blob_key, png_path, bytes).await;
       repo.set_remote_file(png_path, bytes);
       repo.set_remote_file(
         md_path,
@@ -9514,7 +9525,14 @@ async fn runner_incremental_legacy_file_promotion_guard_and_pull_only_folder_cas
       false,
     )
     .await;
-    seed_file_baseline(&pool, &profile, &unref_blob_key, &png_unreferenced).await;
+    seed_file_baseline(
+      &pool,
+      &profile,
+      &unref_blob_key,
+      "content/diagrams/unreferenced.png",
+      &png_unreferenced,
+    )
+    .await;
     repo.set_remote_file("content/diagrams/unreferenced.png", &png_unreferenced);
     repo.set_remote_file("content/trigger-doc.md", b"# Trigger Doc\n\nV1.\n");
 

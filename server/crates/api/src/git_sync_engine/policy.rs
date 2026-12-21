@@ -9,7 +9,9 @@ use std::collections::HashSet;
 
 use crate::config::GitSyncPolicyConfig;
 use myoxus_application::git_sync::{HttpsCertificatePolicy, SshHostKeyPolicy};
+use myoxus_application::mime_policy::MimePolicyConfig;
 use myoxus_domain::git_sync::{GitSyncProfile, OfficeSyncMode, StandaloneFileMode};
+use myoxus_infrastructure::mime_policy_config::{MimePolicyFallback, resolve_mime_policy_config};
 
 /// Effective Git-Sync policy after YAML/ENV defaults and DB overrides.
 #[derive(Debug, Clone)]
@@ -27,6 +29,8 @@ pub struct EffectiveGitSyncPolicy {
   pub default_office_sync_mode: OfficeSyncMode,
   pub default_standalone_file_mode: StandaloneFileMode,
   pub allow_workspace_file_handling_override: bool,
+  /// Live Admin-managed MIME policy shared across conflict resolution and API surfaces.
+  pub mime_policy: MimePolicyConfig,
 }
 
 impl EffectiveGitSyncPolicy {
@@ -194,6 +198,12 @@ pub fn resolve_git_sync_policy(
     .unwrap_or(static_policy.default_standalone_file_mode);
   let allow_workspace_file_handling_override = bool_value("git_sync.allow_workspace_file_handling_override")
     .unwrap_or(static_policy.allow_workspace_file_handling_override);
+  let mime_fallback = MimePolicyFallback {
+    allowlist: &static_policy.mime_allowlist_admin,
+    blocklist: &static_policy.mime_blocklist_admin,
+    validation_mode: &static_policy.mime_validation_mode,
+  };
+  let mime_policy = resolve_mime_policy_config(overrides, &mime_fallback);
   Ok(EffectiveGitSyncPolicy {
     enabled: bool_value("git_sync.enabled").unwrap_or(static_policy.enabled),
     allowed_directions: list("git_sync.allowed_directions", &static_policy.allowed_directions)
@@ -220,6 +230,7 @@ pub fn resolve_git_sync_policy(
     default_office_sync_mode,
     default_standalone_file_mode,
     allow_workspace_file_handling_override,
+    mime_policy,
   })
 }
 
@@ -371,6 +382,36 @@ mod tests {
       locked_policy.effective_standalone_file_mode(&overridden),
       StandaloneFileMode::DocumentsOnly
     );
+  }
+
+  #[test]
+  fn resolve_git_sync_policy_projects_live_mime_policy_overrides() {
+    use myoxus_application::mime_policy::MimeValidationMode;
+
+    let static_policy = GitSyncPolicyConfig::default();
+    let baseline = resolve_git_sync_policy(&static_policy, &HashMap::new()).expect("baseline policy");
+    assert_eq!(baseline.mime_policy.allowlist, static_policy.mime_allowlist_admin);
+    assert!(baseline.mime_policy.blocklist.is_empty());
+    assert_eq!(baseline.mime_policy.mode, MimeValidationMode::Warn);
+
+    let overrides = HashMap::from([
+      (
+        "git_sync.mime_allowlist_admin".to_string(),
+        serde_json::json!(["image/png", "application/pdf"]),
+      ),
+      (
+        "git_sync.mime_blocklist_admin".to_string(),
+        serde_json::json!(["image/svg+xml"]),
+      ),
+      ("git_sync.mime_validation_mode".to_string(), serde_json::json!("strict")),
+    ]);
+    let resolved = resolve_git_sync_policy(&static_policy, &overrides).expect("override policy");
+    assert_eq!(
+      resolved.mime_policy.allowlist,
+      vec!["image/png".to_string(), "application/pdf".to_string()]
+    );
+    assert_eq!(resolved.mime_policy.blocklist, vec!["image/svg+xml".to_string()]);
+    assert_eq!(resolved.mime_policy.mode, MimeValidationMode::Strict);
   }
 
   #[test]

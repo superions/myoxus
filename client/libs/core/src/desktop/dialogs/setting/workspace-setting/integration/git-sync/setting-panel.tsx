@@ -98,6 +98,10 @@ const GitSyncSettingHeader = ({ action }: { action?: ReactNode }) => {
 type DeleteImpact =
   GetGitSyncProfileDeleteImpactMutation["gitSyncProfileDeleteImpact"];
 
+/**
+ * Destructive Git Sync profile removal trigger backed by server delete-impact
+ * preview and a non-autofocused confirmation modal matching Admin dialogs.
+ */
 function DeleteProfileButton({
   profileId,
   onDeleted,
@@ -189,6 +193,7 @@ function DeleteProfileButton({
         onOpenChange={handleOpenChange}
         closeOnConfirm={false}
         danger
+        autoFocusConfirm={false}
         title={t["com.myoxus.integration.git-sync.delete-confirm.title"]()}
         description={t[
           "com.myoxus.integration.git-sync.delete-confirm.description"

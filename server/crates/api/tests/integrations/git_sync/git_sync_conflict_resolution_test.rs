@@ -578,6 +578,7 @@ async fn conflict_commit_cannot_overwrite_protected_documents() {
         }),
         trash_document: false,
         blobs: Vec::new(),
+        promotion_ids: Vec::new(),
         organizer_plan: None,
         binding_patch: None,
       })

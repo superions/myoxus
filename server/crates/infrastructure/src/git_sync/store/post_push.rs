@@ -409,28 +409,24 @@ impl SqlxGitSyncStore {
       .map_err(Self::map_db_err)?;
     }
     for file_binding_id in &plan.superseded_file_binding_ids {
-      let blob_key: Option<String> = sqlx::query_scalar(
+      let repo_path: Option<String> = sqlx::query_scalar(
         "UPDATE git_sync_file_bindings
          SET tombstoned = true, updated_at = now()
          WHERE id = $1 AND profile_id = $2 AND tombstoned = false
-         RETURNING blob_key",
+         RETURNING repo_path",
       )
       .bind(file_binding_id)
       .bind(plan.run.profile_id)
       .fetch_optional(&mut **tx)
       .await
       .map_err(Self::map_db_err)?;
-      if let Some(blob_key) = blob_key {
+      if let Some(repo_path) = repo_path {
         sqlx::query(
           "DELETE FROM git_sync_file_baselines
-           WHERE profile_id = $1 AND blob_key = $2
-             AND NOT EXISTS (
-               SELECT 1 FROM git_sync_file_bindings
-               WHERE profile_id = $1 AND blob_key = $2 AND tombstoned = false
-             )",
+           WHERE profile_id = $1 AND repo_path = $2",
         )
         .bind(plan.run.profile_id)
-        .bind(&blob_key)
+        .bind(&repo_path)
         .execute(&mut **tx)
         .await
         .map_err(Self::map_db_err)?;
@@ -676,9 +672,10 @@ impl SqlxGitSyncStore {
     for baseline in &plan.file_baselines {
       sqlx::query(
         "INSERT INTO git_sync_file_baselines
-           (id, profile_id, blob_key, content_hash, commit_oid, synced_at)
-         VALUES ($1,$2,$3,$4,$5,now())
-         ON CONFLICT (profile_id, blob_key) DO UPDATE SET
+           (id, profile_id, blob_key, repo_path, content_hash, commit_oid, synced_at)
+         VALUES ($1,$2,$3,$4,$5,$6,now())
+         ON CONFLICT (profile_id, repo_path) DO UPDATE SET
+           blob_key = EXCLUDED.blob_key,
            content_hash = EXCLUDED.content_hash,
            commit_oid = EXCLUDED.commit_oid,
            synced_at = now()",
@@ -686,16 +683,17 @@ impl SqlxGitSyncStore {
       .bind(baseline.id)
       .bind(baseline.profile_id)
       .bind(&baseline.blob_key)
+      .bind(&baseline.repo_path)
       .bind(&baseline.content_hash)
       .bind(&baseline.commit_oid)
       .execute(&mut **tx)
       .await
       .map_err(Self::map_db_err)?;
     }
-    for blob_key in &plan.file_baseline_deletes {
-      sqlx::query("DELETE FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2")
+    for repo_path in &plan.file_baseline_deletes {
+      sqlx::query("DELETE FROM git_sync_file_baselines WHERE profile_id = $1 AND repo_path = $2")
         .bind(plan.run.profile_id)
-        .bind(blob_key)
+        .bind(repo_path)
         .execute(&mut **tx)
         .await
         .map_err(Self::map_db_err)?;

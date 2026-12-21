@@ -519,7 +519,6 @@ pub(super) async fn publish(
       })
       .map(|mapping| mapping.target.resource_id())
       .ok_or_else(ownership)?;
-    let old_key = key.clone();
     let changed = sqlx::query(
       "UPDATE git_sync_file_bindings SET profile_id=$2,workspace_id=$3,blob_key=$4,tombstoned=false,updated_at=now()
       WHERE id=$1 AND profile_id=$5 AND repo_path=$6 AND content_hash=$7 AND tombstoned=$8",
@@ -541,20 +540,20 @@ pub(super) async fn publish(
     }
     if moving {
       sqlx::query(
-        "INSERT INTO git_sync_file_baselines (profile_id,blob_key,content_hash,commit_oid)
-        SELECT $2,$3,content_hash,commit_oid FROM git_sync_file_baselines WHERE profile_id=$1 AND blob_key=$4
-        ON CONFLICT (profile_id,blob_key) DO NOTHING",
+        "INSERT INTO git_sync_file_baselines (profile_id,blob_key,repo_path,content_hash,commit_oid)
+        SELECT $2,$3,repo_path,content_hash,commit_oid FROM git_sync_file_baselines WHERE profile_id=$1 AND repo_path=$4
+        ON CONFLICT (profile_id,repo_path) DO NOTHING",
       )
       .bind(child)
       .bind(source_profile)
       .bind(target_key)
-      .bind(&old_key)
+      .bind(path)
       .execute(&mut **tx)
       .await
       .map_err(PgWorkspaceContentOperationRepository::storage)?;
-      sqlx::query("DELETE FROM git_sync_file_baselines WHERE profile_id=$1 AND blob_key=$2")
+      sqlx::query("DELETE FROM git_sync_file_baselines WHERE profile_id=$1 AND repo_path=$2")
         .bind(child)
-        .bind(&old_key)
+        .bind(path)
         .execute(&mut **tx)
         .await
         .map_err(PgWorkspaceContentOperationRepository::storage)?;

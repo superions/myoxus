@@ -12,13 +12,16 @@ impl SqlxGitSyncStore {
   /// Register a durable blob-promotion saga entry before copying staged bytes
   /// to `final_key`.
   ///
-  /// Locks `git_sync_profiles` and `git_sync_runs` (`FOR KEY SHARE`) before
-  /// `workspace_storage_stats` (`FOR SHARE`) to match `commit_post_push` and
-  /// serialize against concurrent soft-deleted blob GC.
+  /// When `run_id` is `Some`, locks `git_sync_profiles` and `git_sync_runs`
+  /// (`FOR KEY SHARE`, verifying `status = 'Running'`) before
+  /// `workspace_storage_stats` (`FOR SHARE`). When `run_id` is `None`
+  /// (conflict-resolution promotions), skips the `git_sync_runs` check while
+  /// preserving `git_sync_profiles` -> `workspace_storage_stats` lock order
+  /// so concurrent soft-deleted blob GC cannot purge `final_key` before commit.
   pub async fn create_blob_promotion(
     &self,
     id: Uuid,
-    run_id: Uuid,
+    run_id: Option<Uuid>,
     profile_id: Uuid,
     workspace_id: Uuid,
     stage_key: &str,
@@ -26,11 +29,10 @@ impl SqlxGitSyncStore {
   ) -> GitSyncResult<()> {
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
     // Canonical lock order across Git-Sync & Blob transactions:
-    //   git_sync_profiles -> git_sync_runs -> workspace_storage_stats -> blobs
-    // Locking `git_sync_profiles` and `git_sync_runs` (`FOR KEY SHARE`, matching
-    // the FK checks of `INSERT INTO git_sync_blob_promotions`) BEFORE
-    // `workspace_storage_stats` (`FOR SHARE`) prevents AB-BA deadlocks against
-    // `commit_post_push` and conflict-resolution transactions.
+    //   git_sync_profiles -> (optional) git_sync_runs -> workspace_storage_stats -> blobs
+    // Locking `git_sync_profiles` (and `git_sync_runs` when run-scoped) with
+    // `FOR KEY SHARE` BEFORE `workspace_storage_stats` (`FOR SHARE`) prevents
+    // AB-BA deadlocks against `commit_post_push` and conflict-resolution commits.
     let profile_exists: Option<Uuid> =
       sqlx::query_scalar("SELECT id FROM git_sync_profiles WHERE id = $1 AND workspace_id = $2 FOR KEY SHARE")
         .bind(profile_id)
@@ -41,16 +43,18 @@ impl SqlxGitSyncStore {
     if profile_exists.is_none() {
       return Err(GitSyncStoreError::NotFound);
     }
-    let run_running: Option<Uuid> = sqlx::query_scalar(
-      "SELECT id FROM git_sync_runs WHERE id = $1 AND profile_id = $2 AND status = 'Running' FOR KEY SHARE",
-    )
-    .bind(run_id)
-    .bind(profile_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(Self::map_db_err)?;
-    if run_running.is_none() {
-      return Err(GitSyncStoreError::NotFound);
+    if let Some(run_id) = run_id {
+      let run_running: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM git_sync_runs WHERE id = $1 AND profile_id = $2 AND status = 'Running' FOR KEY SHARE",
+      )
+      .bind(run_id)
+      .bind(profile_id)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
+      if run_running.is_none() {
+        return Err(GitSyncStoreError::NotFound);
+      }
     }
 
     // Serialize promotion registration against concurrent soft-deleted blob GC
@@ -125,8 +129,9 @@ impl SqlxGitSyncStore {
       .map_err(Self::map_db_err)
   }
 
-  /// List aged saga entries belonging to committed or non-`Running` runs that
-  /// crash recovery can safely clean up.
+  /// List aged saga entries belonging to committed promotions, conflict
+  /// resolutions (`run_id IS NULL`), or non-`Running` runs that crash recovery
+  /// can safely clean up.
   pub async fn list_recoverable_blob_promotions(
     &self,
     older_than: chrono::DateTime<chrono::Utc>,
@@ -136,9 +141,9 @@ impl SqlxGitSyncStore {
       "SELECT p.id, p.run_id, p.profile_id, p.workspace_id, p.stage_key,
               p.final_key, p.newly_promoted, p.db_committed, r.status
        FROM git_sync_blob_promotions p
-       JOIN git_sync_runs r ON r.id = p.run_id
+       LEFT JOIN git_sync_runs r ON r.id = p.run_id
        WHERE p.created_at < $1
-         AND (p.db_committed = true OR r.status <> 'Running')
+         AND (p.db_committed = true OR p.run_id IS NULL OR r.status <> 'Running')
        ORDER BY p.created_at, p.id
        LIMIT $2",
     )
@@ -150,6 +155,12 @@ impl SqlxGitSyncStore {
     rows
       .into_iter()
       .map(|row| {
+        let run_status = row
+          .try_get::<Option<String>, _>("status")
+          .map_err(Self::map_db_err)?
+          .as_deref()
+          .map(parse_run_status)
+          .transpose()?;
         Ok(GitSyncBlobPromotion {
           id: row.try_get("id").map_err(Self::map_db_err)?,
           run_id: row.try_get("run_id").map_err(Self::map_db_err)?,
@@ -159,7 +170,7 @@ impl SqlxGitSyncStore {
           final_key: row.try_get("final_key").map_err(Self::map_db_err)?,
           newly_promoted: row.try_get("newly_promoted").map_err(Self::map_db_err)?,
           db_committed: row.try_get("db_committed").map_err(Self::map_db_err)?,
-          run_status: parse_run_status(&row.try_get::<String, _>("status").map_err(Self::map_db_err)?)?,
+          run_status,
         })
       })
       .collect()

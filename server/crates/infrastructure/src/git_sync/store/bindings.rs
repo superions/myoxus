@@ -409,12 +409,12 @@ impl SqlxGitSyncStore {
 
   // ── File Baseline Operations ────────────────────────────────────────
 
-  /// Fetch all file baselines for a profile.
+  /// Fetch all per-path file baselines for a profile.
   #[instrument(skip(self))]
   pub async fn get_file_baselines_by_profile(&self, profile_id: Uuid) -> GitSyncResult<Vec<GitSyncFileBaseline>> {
     let rows = sqlx::query(
       r#"
-            SELECT id, profile_id, blob_key, content_hash, commit_oid, synced_at
+            SELECT id, profile_id, blob_key, repo_path, content_hash, commit_oid, synced_at
             FROM git_sync_file_baselines
             WHERE profile_id = $1
             "#,
@@ -432,15 +432,16 @@ impl SqlxGitSyncStore {
     Ok(baselines)
   }
 
-  /// Insert or update a file baseline (keyed on `profile_id + blob_key`).
-  #[instrument(skip(self), fields(profile_id = %baseline.profile_id, blob_key = %baseline.blob_key))]
+  /// Insert or update a per-path file baseline (keyed on `(profile_id, repo_path)`).
+  #[instrument(skip(self), fields(profile_id = %baseline.profile_id, repo_path = %baseline.repo_path, blob_key = %baseline.blob_key))]
   pub async fn upsert_file_baseline(&self, baseline: &GitSyncFileBaseline) -> GitSyncResult<()> {
     sqlx::query(
       r#"
             INSERT INTO git_sync_file_baselines
-                (id, profile_id, blob_key, content_hash, commit_oid, synced_at)
-            VALUES ($1, $2, $3, $4, $5, now())
-            ON CONFLICT (profile_id, blob_key) DO UPDATE SET
+                (id, profile_id, blob_key, repo_path, content_hash, commit_oid, synced_at)
+            VALUES ($1, $2, $3, $4, $5, $6, now())
+            ON CONFLICT (profile_id, repo_path) DO UPDATE SET
+                blob_key = EXCLUDED.blob_key,
                 content_hash = EXCLUDED.content_hash,
                 commit_oid = EXCLUDED.commit_oid,
                 synced_at = now()
@@ -449,27 +450,28 @@ impl SqlxGitSyncStore {
     .bind(baseline.id)
     .bind(baseline.profile_id)
     .bind(&baseline.blob_key)
+    .bind(&baseline.repo_path)
     .bind(&baseline.content_hash)
     .bind(&baseline.commit_oid)
     .execute(&self.pool)
     .await
     .map_err(Self::map_db_err)?;
 
-    debug!(profile_id = %baseline.profile_id, blob_key = %baseline.blob_key, "file baseline upserted");
+    debug!(profile_id = %baseline.profile_id, repo_path = %baseline.repo_path, blob_key = %baseline.blob_key, "file baseline upserted");
     Ok(())
   }
 
-  /// Delete a file baseline by profile and blob key.
+  /// Delete a per-path file baseline by `(profile_id, repo_path)`.
   #[instrument(skip(self))]
-  pub async fn delete_file_baseline(&self, profile_id: Uuid, blob_key: &str) -> GitSyncResult<()> {
+  pub async fn delete_file_baseline(&self, profile_id: Uuid, repo_path: &str) -> GitSyncResult<()> {
     let result = sqlx::query(
       r#"
             DELETE FROM git_sync_file_baselines
-            WHERE profile_id = $1 AND blob_key = $2
+            WHERE profile_id = $1 AND repo_path = $2
             "#,
     )
     .bind(profile_id)
-    .bind(blob_key)
+    .bind(repo_path)
     .execute(&self.pool)
     .await
     .map_err(Self::map_db_err)?;
@@ -477,7 +479,7 @@ impl SqlxGitSyncStore {
     if result.rows_affected() == 0 {
       return Err(GitSyncStoreError::NotFound);
     }
-    debug!(%profile_id, %blob_key, "file baseline deleted");
+    debug!(%profile_id, %repo_path, "file baseline deleted");
     Ok(())
   }
 }

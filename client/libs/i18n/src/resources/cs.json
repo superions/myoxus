@@ -1451,7 +1451,6 @@
   "admin.git-sync.mime-blocklist": "Seznam blokovaných MIME",
   "admin.git-sync.mime-blocklist.desc": "Blokované typy MIME (má prioritu před seznamem povolených).",
   "admin.git-sync.mime-input.conflict": "Konflikt: {{items}} se objeví v obou seznamech. Blocklist má přednost.",
-  "admin.git-sync.mime-input.invalid": "Neplatný typ MIME (očekávaný typ/podtyp).",
   "admin.git-sync.mime-input.placeholder": "např. image/png - stiskněte Enter pro přidání",
   "admin.git-sync.mime-policy": "Zásady MIME",
   "admin.git-sync.mime-policy.desc": "Určete, které typy souborů jsou povoleny nebo blokovány během operací Git Sync.",

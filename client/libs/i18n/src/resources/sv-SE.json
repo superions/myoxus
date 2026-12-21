@@ -1451,7 +1451,6 @@
   "admin.git-sync.mime-blocklist": "MIME-blocklista",
   "admin.git-sync.mime-blocklist.desc": "Blockerade MIME-typer (tar prioritet över godkännandelistan).",
   "admin.git-sync.mime-input.conflict": "Konflikt: {{items}} visas i båda listorna. Blocklist har prioritet.",
-  "admin.git-sync.mime-input.invalid": "Inte en giltig MIME-typ (förväntad typ/undertyp).",
   "admin.git-sync.mime-input.placeholder": "till exempel image/png - tryck på Enter för att lägga till",
   "admin.git-sync.mime-policy": "MIME-policy",
   "admin.git-sync.mime-policy.desc": "Kontrollera vilka filtyper som är tillåtna eller blockerade under Git Sync-operationer.",

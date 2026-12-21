@@ -33,7 +33,7 @@ use myoxus_application::git_sync::format_codec::{
 use myoxus_application::git_sync::hierarchy::ResolvedInboundPlacement;
 use myoxus_application::git_sync::reconcile::ReconcileAction;
 use myoxus_application::markdown::{MaterializedMarkdownAsset, PreparedMarkdownAssetWrite};
-use myoxus_application::mime_policy::detect_mime;
+use myoxus_application::mime_policy::{MimePolicyConfig, MimePolicyDecision, detect_mime, evaluate_policy};
 use myoxus_application::ports::{BlobStoragePort, blob::BlobKey};
 use myoxus_domain::git_sync::{
   GitSyncBinding, GitSyncConflict, GitSyncFileDiagnosticKind, GitSyncProfile, GitSyncSourceFormat,
@@ -539,8 +539,9 @@ pub async fn encode_outbound_binary_document(
 }
 
 /// Materialize Git binary bytes during `GitWins` conflict resolution for a
-/// `binary_document` binding, preserving companion user notes on the page and
-/// promoting the new blob + bounded `extracted_search_text`.
+/// `binary_document` binding, enforcing the live Admin `mime_policy` before
+/// staging or writing DB state, preserving companion user notes on the page,
+/// and persisting freshly detected `mime_type` + bounded `extracted_search_text`.
 pub async fn prepare_conflict_git_wins(
   store: &SqlxGitSyncStore,
   _blob_storage: Option<&dyn BlobStoragePort>,
@@ -548,6 +549,7 @@ pub async fn prepare_conflict_git_wins(
   conflict: &GitSyncConflict,
   target_git_path: &str,
   git_repo: Option<&dyn GitRepositoryPort>,
+  mime_policy: &MimePolicyConfig,
 ) -> Result<ResolvedConflictPayload, ConflictResolutionError> {
   let repo = git_repo.ok_or_else(|| {
     ConflictResolutionError::Validation(
@@ -559,10 +561,27 @@ pub async fn prepare_conflict_git_wins(
     .await
     .map_err(|error| ConflictResolutionError::Git(format!("read Git file {target_git_path}: {error}")))?;
 
-  let git_source_hash = hex::encode(Sha256::digest(&bytes));
   let file_name = file_name_from_repo_path(target_git_path);
-  let detected = detect_mime(&bytes, &file_name, "application/octet-stream");
+  let detected = detect_mime(&bytes, &file_name, "");
+  match evaluate_policy(&detected, mime_policy) {
+    MimePolicyDecision::Allow => {}
+    MimePolicyDecision::Warn { reason } => {
+      warn!(
+        conflict_id = %conflict.id,
+        repo_path = %target_git_path,
+        effective_mime = %detected.effective_mime,
+        reason = %reason,
+        "git-sync binary_document conflict GitWins admitted under warn MIME policy"
+      );
+    }
+    MimePolicyDecision::Deny { reason } => {
+      return Err(ConflictResolutionError::Validation(reason));
+    }
+  }
+
+  let git_source_hash = hex::encode(Sha256::digest(&bytes));
   let embed_cfg = attachment_embed_config(target_git_path, &detected.effective_mime);
+  let persisted_mime = detected.effective_mime;
   let blob_key = blob_key_for_content(profile.id, &git_source_hash);
   let default_title = title_from_repo_path(target_git_path);
 
@@ -587,7 +606,7 @@ pub async fn prepare_conflict_git_wins(
   let spec = AttachmentBlockSpec {
     source_id: &blob_key,
     name: &file_name,
-    mime: &embed_cfg.mime,
+    mime: &persisted_mime,
     size: bytes.len() as i64,
     embed: embed_cfg.embed,
     style: embed_cfg.style,
@@ -608,7 +627,7 @@ pub async fn prepare_conflict_git_wins(
     Err(_) => build_attachment_page_yjs(&title, &spec),
   };
 
-  let extracted_search_text = extract_search_text_for_binary(target_git_path, &embed_cfg.mime, &bytes).await;
+  let extracted_search_text = extract_search_text_for_binary(target_git_path, &persisted_mime, &bytes).await;
   let blob_len = bytes.len();
 
   Ok(ResolvedConflictPayload {
@@ -621,7 +640,7 @@ pub async fn prepare_conflict_git_wins(
     blobs: vec![ResolvedConflictBlob {
       original_source: target_git_path.to_string(),
       blob_key,
-      mime: embed_cfg.mime,
+      mime: persisted_mime,
       size: blob_len,
       checksum: git_source_hash,
       bytes: Bytes::from(bytes),

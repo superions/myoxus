@@ -128,6 +128,35 @@ function makeProps(overrides?: Partial<GitSyncTabProps>): GitSyncTabProps {
         min_free_disk_mb: 500,
       },
     },
+    schema: {
+      modules: [
+        {
+          module: "git_sync",
+          groups: [
+            {
+              fields: [
+                {
+                  path: "git_sync.max_mirror_storage_mb",
+                  key: "max_mirror_storage_mb",
+                  valueType: "Number",
+                  databaseWritable: true,
+                  min: 0,
+                  max: null,
+                },
+                {
+                  path: "git_sync.min_free_disk_mb",
+                  key: "min_free_disk_mb",
+                  valueType: "Number",
+                  databaseWritable: true,
+                  min: 0,
+                  max: null,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    } as never,
     onUpdate: vi.fn(),
     onSaveGroup: vi.fn().mockResolvedValue(undefined),
     onResetGroup: vi.fn(),
@@ -314,5 +343,58 @@ describe("StorageTab", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onResetGroup).toHaveBeenCalledWith("git_sync");
+  });
+
+  test("disables Save and renders inline bound errors for negative max_mirror_storage_mb and min_free_disk_mb", async () => {
+    const onUpdate = vi.fn();
+    renderWithFacade(
+      <StorageTab
+        {...makeProps({
+          isGroupDirty: () => true,
+          onUpdate,
+        })}
+      />,
+    );
+
+    const saveBtn = screen.getByRole("button", {
+      name: "Save",
+    }) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+
+    const maxStorageField = screen.getByTestId(
+      "field-git_sync/max_mirror_storage_mb",
+    );
+    const maxStorageInput = within(maxStorageField).getByRole(
+      "spinbutton",
+    ) as HTMLInputElement;
+    fireEvent.change(maxStorageInput, { target: { value: "-10" } });
+
+    expect(
+      within(maxStorageField).getByText("Must be at least 0"),
+    ).toBeInstanceOf(HTMLElement);
+    expect(maxStorageInput.getAttribute("aria-invalid")).toBe("true");
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    fireEvent.change(maxStorageInput, { target: { value: "512" } });
+    expect(
+      within(maxStorageField).queryByText("Must be at least 0"),
+    ).toBeNull();
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
+
+    const minFreeField = screen.getByTestId("field-git_sync/min_free_disk_mb");
+    const minFreeInput = within(minFreeField).getByRole(
+      "spinbutton",
+    ) as HTMLInputElement;
+    fireEvent.change(minFreeInput, { target: { value: "-5" } });
+
+    expect(within(minFreeField).getByText("Must be at least 0")).toBeInstanceOf(
+      HTMLElement,
+    );
+    expect(minFreeInput.getAttribute("aria-invalid")).toBe("true");
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    fireEvent.change(minFreeInput, { target: { value: "100" } });
+    expect(within(minFreeField).queryByText("Must be at least 0")).toBeNull();
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
   });
 });

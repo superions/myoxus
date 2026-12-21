@@ -4,7 +4,9 @@
 /**
  * Git Sync — Operations tab.
  *
- * Tune timeouts, retention, retry behaviour, and conversion thresholds for the Git Sync engine.
+ * Tune timeouts, retention, retry behaviour, and conversion thresholds for the
+ * Git Sync engine with server-schema numeric bounds and save-blocking client
+ * validation.
  */
 import { useI18n } from "@myoxus/i18n";
 import {
@@ -15,12 +17,14 @@ import {
   SettingsSectionHeading,
   SettingsSectionDescription,
 } from "@myoxus/ui-facade";
+import { useCallback, useMemo, useState } from "react";
 
 import {
   ConfigNumberField,
   ConfigTextField,
 } from "../settings/config-form-fields";
 import { ConfigPageSaveButtons } from "../settings/config-page-save-buttons";
+import { buildSchemaFieldMap } from "../settings/schema-utils";
 import { isFieldSetDirty } from "../settings/utils";
 import { OPERATIONS_FIELD_KEYS } from "./field-keys";
 import type { GitSyncTabProps } from "./index";
@@ -141,6 +145,7 @@ const OPERATION_GROUPS: OperationGroup[] = [
 export function OperationsTab({
   appConfig,
   patchedAppConfig,
+  schema,
   onUpdate,
   onSaveGroup,
   onResetGroup,
@@ -162,6 +167,35 @@ export function OperationsTab({
   const saving = isGroupSaving(module);
   const sourceConfig = patchedAppConfig[module] ?? appConfig[module];
   const version = getGroupVersion(module);
+  const schemaFieldMap = useMemo(
+    () => buildSchemaFieldMap(schema, module),
+    [schema],
+  );
+  const [prevVersion, setPrevVersion] = useState(version);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  if (prevVersion !== version) {
+    setPrevVersion(version);
+    setFieldErrors({});
+  }
+
+  const onFieldErrorChange = useCallback((field: string, error?: string) => {
+    setFieldErrors((prev) => {
+      if (error) {
+        if (prev[field] === error) return prev;
+        return { ...prev, [field]: error };
+      }
+      if (!(field in prev)) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }, []);
+
+  const hasErrors =
+    Object.keys(fieldErrors).length > 0 ||
+    OPERATIONS_FIELD_KEYS.some((key) =>
+      Boolean(fieldErrorsByPath[`${module}/${key}`]?.message),
+    );
 
   return (
     <>
@@ -179,21 +213,33 @@ export function OperationsTab({
             {group.fields.map((field) => {
               const fieldPath = `${module}/${field.key}`;
               const fieldState = configFieldStates[`${module}.${field.key}`];
+              const schemaField = schemaFieldMap[field.key];
               const commonProps = {
                 field: fieldPath,
                 label: field.labelKey,
                 desc: i18n.t(field.descKey),
                 defaultValue: sourceConfig?.[field.key],
                 onChange: onUpdate,
-                suffix: field.suffix,
                 error: fieldErrorsByPath[fieldPath]?.message,
+                onErrorChange: onFieldErrorChange,
                 disabled: !fieldState?.editable,
-                databaseWritable: fieldState?.databaseWritable,
+                databaseWritable:
+                  fieldState?.databaseWritable ?? schemaField?.databaseWritable,
                 provenance: fieldState?.winningSource,
-                restartRequired: fieldState?.requiresRestart,
+                restartRequired: Boolean(
+                  fieldState?.requiresRestart || schemaField?.restart_required,
+                ),
               };
               if (field.type === "Number") {
-                return <ConfigNumberField key={fieldPath} {...commonProps} />;
+                return (
+                  <ConfigNumberField
+                    key={fieldPath}
+                    {...commonProps}
+                    suffix={field.suffix}
+                    min={schemaField?.min ?? undefined}
+                    max={schemaField?.max ?? undefined}
+                  />
+                );
               }
               return <ConfigTextField key={fieldPath} {...commonProps} />;
             })}
@@ -202,9 +248,12 @@ export function OperationsTab({
       ))}
       <ConfigPageSaveButtons
         dirty={dirty}
-        hasFieldError={false}
+        hasFieldError={hasErrors}
         saving={saving}
-        onReset={() => onResetGroup(module)}
+        onReset={() => {
+          setFieldErrors({});
+          onResetGroup(module);
+        }}
         onSave={() => {
           onSaveGroup(module).catch((err) => {
             console.error(err);

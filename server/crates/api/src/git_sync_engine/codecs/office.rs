@@ -8,6 +8,7 @@
 //! background worker compatible), and `GitWins` conflict materialization.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
@@ -26,6 +27,7 @@ use myoxus_application::git_sync::format_codec::{
 use myoxus_application::git_sync::hierarchy::ResolvedInboundPlacement;
 use myoxus_application::git_sync::reconcile::ReconcileAction;
 use myoxus_application::markdown::{MaterializedMarkdownAsset, PreparedMarkdownAssetWrite};
+use myoxus_application::mime_policy::{MimePolicyConfig, MimePolicyDecision, detect_mime, evaluate_policy};
 use myoxus_application::ports::BlobStoragePort;
 use myoxus_application::pptx::{self, CapturedPptx, PptxExportError, PptxExportFonts, PptxImportError};
 use myoxus_domain::git_sync::{GitSyncConflict, GitSyncFileDiagnosticKind, GitSyncProfile, GitSyncSourceFormat};
@@ -439,16 +441,20 @@ pub async fn encode_outbound_office(
 }
 
 /// Materialize Git Office bytes (`.docx`, `.odt`, `.pptx`) during `GitWins`
-/// conflict resolution, returning the replacement Yjs snapshot, extracted media
-/// blobs, optional `primary_mode = "edgeless"`, and exact `(M_L, M_G)` hashes.
+/// conflict resolution, enforcing the live Admin `mime_policy` before
+/// conversion or blob staging, and returning the replacement Yjs snapshot,
+/// extracted media blobs, optional `primary_mode = "presentation"`, and exact
+/// `(M_L, M_G)` hashes.
+#[allow(clippy::too_many_arguments)]
 pub async fn prepare_conflict_git_wins(
   source_format: GitSyncSourceFormat,
   store: &SqlxGitSyncStore,
   blob_storage: Option<&dyn BlobStoragePort>,
   profile: &GitSyncProfile,
-  _conflict: &GitSyncConflict,
+  conflict: &GitSyncConflict,
   target_git_path: &str,
   git_repo: Option<&dyn GitRepositoryPort>,
+  mime_policy: &MimePolicyConfig,
 ) -> Result<ResolvedConflictPayload, ConflictResolutionError> {
   let repo = git_repo.ok_or_else(|| {
     ConflictResolutionError::Validation(format!(
@@ -460,6 +466,30 @@ pub async fn prepare_conflict_git_wins(
     .read_file_bounded(target_git_path, MAX_FILE_SIZE_BYTES)
     .await
     .map_err(|error| ConflictResolutionError::Git(format!("read Git file {target_git_path}: {error}")))?;
+
+  let file_name = Path::new(target_git_path)
+    .file_name()
+    .and_then(|name| name.to_str())
+    .filter(|name| !name.is_empty())
+    .unwrap_or(target_git_path);
+  let detected = detect_mime(&bytes, file_name, "");
+  match evaluate_policy(&detected, mime_policy) {
+    MimePolicyDecision::Allow => {}
+    MimePolicyDecision::Warn { reason } => {
+      warn!(
+        conflict_id = %conflict.id,
+        repo_path = %target_git_path,
+        source_format = source_format.as_str(),
+        effective_mime = %detected.effective_mime,
+        reason = %reason,
+        "git-sync Office conflict GitWins admitted under warn MIME policy"
+      );
+    }
+    MimePolicyDecision::Deny { reason } => {
+      return Err(ConflictResolutionError::Validation(reason));
+    }
+  }
+
   let git_source_hash = hex::encode(Sha256::digest(&bytes));
   let pptx_fonts = if source_format == GitSyncSourceFormat::Pptx {
     Some(load_pptx_import_fonts(&store.pool(), blob_storage, profile.workspace_id).await)

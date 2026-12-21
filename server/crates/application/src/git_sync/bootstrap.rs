@@ -461,7 +461,6 @@ pub fn plan_bootstrap(
 
   let mut desired_file_bindings = Vec::with_capacity(active_files_by_path.len());
   let mut desired_file_baselines = Vec::with_capacity(active_files_by_path.len());
-  let mut baseline_blob_keys = BTreeSet::new();
   for binding in active_files_by_path.values() {
     let file = supplied_files
       .get(&binding.id)
@@ -479,16 +478,15 @@ pub fn plan_bootstrap(
     desired.tombstoned = false;
     desired.updated_at = now;
     desired_file_bindings.push(desired);
-    if baseline_blob_keys.insert(binding.blob_key.clone()) {
-      desired_file_baselines.push(GitSyncFileBaseline {
-        id: Uuid::new_v4(),
-        profile_id: profile.id,
-        blob_key: binding.blob_key.clone(),
-        content_hash: binding.content_hash.clone(),
-        commit_oid: None,
-        synced_at: now,
-      });
-    }
+    desired_file_baselines.push(GitSyncFileBaseline {
+      id: Uuid::new_v4(),
+      profile_id: profile.id,
+      blob_key: binding.blob_key.clone(),
+      repo_path: binding.repo_path.clone(),
+      content_hash: binding.content_hash.clone(),
+      commit_oid: None,
+      synced_at: now,
+    });
   }
 
   let mut manifest = GitSyncManifest::new(

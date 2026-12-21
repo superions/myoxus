@@ -1451,7 +1451,6 @@
   "admin.git-sync.mime-blocklist": "Llista de bloqueig MIME",
   "admin.git-sync.mime-blocklist.desc": "Tipus MIME bloquejats (tenen prioritat sobre la llista de permisos).",
   "admin.git-sync.mime-input.conflict": "Conflicte: {{items}} apareixen a les dues llistes. La llista de bloqueig té prioritat.",
-  "admin.git-sync.mime-input.invalid": "No és un tipus MIME vàlid (tipus/subtipus esperat).",
   "admin.git-sync.mime-input.placeholder": "p. ex. imatge/png: premeu Intro per afegir",
   "admin.git-sync.mime-policy": "Política MIME",
   "admin.git-sync.mime-policy.desc": "Controla quins tipus de fitxers estan permesos o bloquejats durant les operacions de Git Sync.",

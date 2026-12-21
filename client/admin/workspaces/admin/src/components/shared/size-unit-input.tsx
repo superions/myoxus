@@ -1,11 +1,9 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 /**
- * SizeUnitInput — a number input with an optional MB/GB unit selector.
- *
- * Props:
- *   value    — current value in MB (from server), or null for empty
- *   onChange — called with new value in MB
- *   allowGb  — when true shows MB/GB dropdown; when false shows plain MB label
- *   disabled — disables both input and select
+ * SizeUnitInput — a Mantine-via-Facade number input with an optional MB/GB unit
+ * selector and error-state forwarding.
  */
 import { FormSelect, Group, NumberInput } from "@myoxus/ui-facade";
 import { useEffect, useState } from "react";
@@ -26,6 +24,8 @@ export interface SizeUnitInputProps {
    */
   allowGb?: boolean;
   disabled?: boolean;
+  /** Marks the numeric input invalid when bound or server validation fails. */
+  error?: boolean;
 }
 
 type Unit = "MB" | "GB";
@@ -53,6 +53,7 @@ export function SizeUnitInput({
   unitAriaLabel,
   allowGb = false,
   disabled = false,
+  error,
 }: SizeUnitInputProps) {
   const [{ unit, displayValue }, setInput] = useState(() => ({
     unit: "MB" as Unit,
@@ -102,6 +103,7 @@ export function SizeUnitInput({
         aria-label={ariaLabel}
         value={displayValue}
         disabled={disabled}
+        error={error}
         onChange={handleInputChange}
         suffix=" MB"
       />
@@ -116,6 +118,7 @@ export function SizeUnitInput({
         aria-label={ariaLabel}
         value={displayValue}
         disabled={disabled}
+        error={error}
         onChange={handleInputChange}
       />
       <FormSelect

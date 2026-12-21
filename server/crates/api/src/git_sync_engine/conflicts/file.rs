@@ -1,21 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! File-object conflict resolution (`GitWins`, `MyoxusWins`, `Dismissed`) with
-//! workspace-scoped content-addressed blob promotion and atomic rollback.
+//! File-object conflict resolution (`GitWins`, `MyoxusWins`, `Dismissed`)
+//! across `BothModified`, `ModifyVsDelete`, and `DeleteVsModify` with live MIME
+//! policy enforcement on `GitWins`, workspace-scoped content-addressed blob
+//! promotion under the durable `git_sync_blob_promotions` ledger
+//! (`run_id IS NULL`), atomic per-path baseline updates/deletes, and rollback.
 
-use bytes::Bytes;
+use std::path::Path;
+
 use tracing::{info, instrument, warn};
 use uuid::Uuid;
 
 use myoxus_application::git_sync::backend::GitRepositoryPort;
 use myoxus_application::git_sync::file_reconcile::blob_key_for_content;
-use myoxus_application::ports::BlobWriteRequest;
+use myoxus_application::mime_policy::{MimePolicyDecision, detect_mime, evaluate_policy};
 use myoxus_domain::git_sync::{
-  ConflictResolution, GitSyncFileBaseline, GitSyncFileBinding, GitSyncFileConflict, allowed_file_conflict_resolutions,
+  ConflictResolution, ConflictType, GitSyncFileBaseline, GitSyncFileBinding, GitSyncFileConflict,
+  allowed_file_conflict_resolutions,
 };
-use myoxus_infrastructure::git_sync::{ResolvedFileConflictCommit, SqlxGitSyncStore};
+use myoxus_infrastructure::git_sync::{GitSyncStoreError, ResolvedFileConflictCommit, SqlxGitSyncStore};
 
 use super::{
-  ConflictResolutionContext, ConflictResolutionError, map_commit_error, prepare_git_repo_for_resolution, sha256_hex,
+  ConflictResolutionContext, ConflictResolutionError, map_commit_error, prepare_git_repo_for_resolution,
+  resolve_conflict_mime_policy, sha256_hex,
 };
 
 /// Apply a file conflict resolution and commit binding, baseline, and conflict
@@ -37,7 +43,7 @@ pub async fn resolve_file_conflict(
   }
   let mut git_repo = None;
   let mut commit_oid = None;
-  if resolution == ConflictResolution::GitWins {
+  if resolution == ConflictResolution::GitWins && conflict.conflict_type != ConflictType::ModifyVsDelete {
     let config = ctx.config.ok_or_else(|| {
       ConflictResolutionError::Validation("server config is required for GitWins file resolution".into())
     })?;
@@ -103,7 +109,9 @@ pub async fn resolve_file_conflict_with_prepared_git_repo(
           resolved_by: ctx.resolved_by,
           binding: None,
           baseline: None,
+          delete_baseline_repo_path: None,
           register_blob_metadata: false,
+          promotion_ids: Vec::new(),
         })
         .await
         .map_err(map_commit_error)?;
@@ -111,6 +119,91 @@ pub async fn resolve_file_conflict_with_prepared_git_repo(
       Ok(())
     }
     ConflictResolution::MyoxusWins => {
+      if conflict.conflict_type == ConflictType::ModifyVsDelete {
+        let mut binding = require_file_binding(ctx.store, conflict).await?;
+        let myoxus_hash = conflict
+          .myoxus_hash
+          .as_deref()
+          .filter(|hash| !hash.is_empty())
+          .ok_or_else(|| {
+            ConflictResolutionError::Validation("myoxus hash is required for MyoxusWins file resolution".into())
+          })?;
+        binding.content_hash = myoxus_hash.to_string();
+        binding.tombstoned = false;
+        ctx
+          .store
+          .commit_resolved_file_conflict(ResolvedFileConflictCommit {
+            workspace_id: ctx.profile.workspace_id,
+            profile_id: ctx.profile.id,
+            conflict_id: conflict.id,
+            resolution,
+            resolved_by: ctx.resolved_by,
+            binding: Some(binding.clone()),
+            baseline: None,
+            delete_baseline_repo_path: Some(conflict.repo_path.clone()),
+            register_blob_metadata: false,
+            promotion_ids: Vec::new(),
+          })
+          .await
+          .map_err(map_commit_error)?;
+        info!(
+          repo_path = %conflict.repo_path,
+          blob_key = %binding.blob_key,
+          "git-sync ModifyVsDelete file conflict resolved atomically with Myoxus blob"
+        );
+        return Ok(());
+      }
+
+      if conflict.conflict_type == ConflictType::DeleteVsModify {
+        let git_hash = conflict
+          .git_hash
+          .as_deref()
+          .filter(|hash| !hash.is_empty())
+          .ok_or_else(|| {
+            ConflictResolutionError::Validation("git hash is required for MyoxusWins file resolution".into())
+          })?;
+        let existing_binding = load_file_binding_for_conflict(ctx.store, conflict).await?;
+        let binding = existing_binding.map(|mut binding| {
+          binding.tombstoned = true;
+          binding
+        });
+        let baseline_blob_key = binding
+          .as_ref()
+          .map(|value| value.blob_key.clone())
+          .or_else(|| conflict.blob_key.clone().filter(|key| !key.is_empty()))
+          .unwrap_or_else(|| blob_key_for_content(ctx.profile.id, git_hash));
+        let baseline = GitSyncFileBaseline {
+          id: Uuid::new_v4(),
+          profile_id: ctx.profile.id,
+          blob_key: baseline_blob_key,
+          repo_path: conflict.repo_path.clone(),
+          content_hash: git_hash.to_string(),
+          commit_oid: commit_oid.map(ToOwned::to_owned),
+          synced_at: chrono::Utc::now(),
+        };
+        ctx
+          .store
+          .commit_resolved_file_conflict(ResolvedFileConflictCommit {
+            workspace_id: ctx.profile.workspace_id,
+            profile_id: ctx.profile.id,
+            conflict_id: conflict.id,
+            resolution,
+            resolved_by: ctx.resolved_by,
+            binding,
+            baseline: Some(baseline),
+            delete_baseline_repo_path: None,
+            register_blob_metadata: false,
+            promotion_ids: Vec::new(),
+          })
+          .await
+          .map_err(map_commit_error)?;
+        info!(
+          repo_path = %conflict.repo_path,
+          "git-sync DeleteVsModify file conflict resolved atomically with Myoxus deletion"
+        );
+        return Ok(());
+      }
+
       let mut binding = require_file_binding(ctx.store, conflict).await?;
       let myoxus_hash = conflict
         .myoxus_hash
@@ -133,6 +226,7 @@ pub async fn resolve_file_conflict_with_prepared_git_repo(
         id: Uuid::new_v4(),
         profile_id: ctx.profile.id,
         blob_key: binding.blob_key.clone(),
+        repo_path: binding.repo_path.clone(),
         content_hash: git_hash.to_string(),
         commit_oid: commit_oid.map(ToOwned::to_owned),
         synced_at: chrono::Utc::now(),
@@ -147,7 +241,9 @@ pub async fn resolve_file_conflict_with_prepared_git_repo(
           resolved_by: ctx.resolved_by,
           binding: Some(binding.clone()),
           baseline: Some(baseline),
+          delete_baseline_repo_path: None,
           register_blob_metadata: false,
+          promotion_ids: Vec::new(),
         })
         .await
         .map_err(map_commit_error)?;
@@ -155,6 +251,35 @@ pub async fn resolve_file_conflict_with_prepared_git_repo(
       Ok(())
     }
     ConflictResolution::GitWins => {
+      if conflict.conflict_type == ConflictType::ModifyVsDelete {
+        let existing_binding = load_file_binding_for_conflict(ctx.store, conflict).await?;
+        let binding = existing_binding.map(|mut binding| {
+          binding.tombstoned = true;
+          binding
+        });
+        ctx
+          .store
+          .commit_resolved_file_conflict(ResolvedFileConflictCommit {
+            workspace_id: ctx.profile.workspace_id,
+            profile_id: ctx.profile.id,
+            conflict_id: conflict.id,
+            resolution,
+            resolved_by: ctx.resolved_by,
+            binding,
+            baseline: None,
+            delete_baseline_repo_path: Some(conflict.repo_path.clone()),
+            register_blob_metadata: false,
+            promotion_ids: Vec::new(),
+          })
+          .await
+          .map_err(map_commit_error)?;
+        info!(
+          repo_path = %conflict.repo_path,
+          "git-sync ModifyVsDelete file conflict resolved atomically with Git deletion"
+        );
+        return Ok(());
+      }
+
       let blob_storage = ctx.blob_storage.ok_or_else(|| {
         ConflictResolutionError::Validation("blob storage is required for GitWins file resolution".into())
       })?;
@@ -165,20 +290,39 @@ pub async fn resolve_file_conflict_with_prepared_git_repo(
         .read_file_bounded(&conflict.repo_path, crate::git_sync_engine::loader::MAX_FILE_SIZE_BYTES)
         .await
         .map_err(|e| ConflictResolutionError::Git(format!("failed to read Git file for resolution: {e}")))?;
+
+      // Always re-detect MIME from the fetched Git bytes and enforce the live
+      // Admin MIME policy BEFORE staging/promoting blobs or writing DB state.
+      let mime_policy = resolve_conflict_mime_policy(ctx);
+      let file_name = Path::new(&conflict.repo_path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or(conflict.repo_path.as_str());
+      let detected = detect_mime(&bytes, file_name, "");
+      match evaluate_policy(&detected, &mime_policy) {
+        MimePolicyDecision::Allow => {}
+        MimePolicyDecision::Warn { reason } => {
+          warn!(
+            conflict_id = %conflict.id,
+            repo_path = %conflict.repo_path,
+            effective_mime = %detected.effective_mime,
+            reason = %reason,
+            "git-sync file conflict GitWins admitted under warn MIME policy"
+          );
+        }
+        MimePolicyDecision::Deny { reason } => {
+          return Err(ConflictResolutionError::Validation(reason));
+        }
+      }
+      let mime_type = detected.effective_mime;
+
       // Always compute the authoritative hash directly from fetched Git bytes
       // and derive a fresh content-addressed key rather than trusting a
       // potentially stale conflict row or recycling the old Myoxus blob key.
       let content_hash = sha256_hex(&bytes);
       let blob_key = blob_key_for_content(ctx.profile.id, &content_hash);
       let existing_binding = load_file_binding_for_conflict(ctx.store, conflict).await?;
-      let mime_type = existing_binding
-        .as_ref()
-        .map(|binding| binding.mime_type.clone())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| {
-          myoxus_application::mime_policy::detect_mime(&bytes, &conflict.repo_path, "application/octet-stream")
-            .effective_mime
-        });
 
       let promoted = crate::git_sync_engine::executor::blob_saga::promote_blob_durable(
         crate::git_sync_engine::executor::blob_saga::BlobPromotionRequest {
@@ -190,7 +334,7 @@ pub async fn resolve_file_conflict_with_prepared_git_repo(
           bytes: &bytes,
           mime_type: &mime_type,
           blob_key_override: Some(&blob_key),
-          promotion_context: None,
+          promotion_context: Some((ctx.store, None)),
         },
       )
       .await
@@ -226,10 +370,12 @@ pub async fn resolve_file_conflict_with_prepared_git_repo(
         id: Uuid::new_v4(),
         profile_id: ctx.profile.id,
         blob_key: promoted.blob_key.clone(),
+        repo_path: binding.repo_path.clone(),
         content_hash: content_hash.clone(),
         commit_oid: commit_oid.map(ToOwned::to_owned),
         synced_at: chrono::Utc::now(),
       };
+      let promotion_ids: Vec<Uuid> = promoted.promotion_id.into_iter().collect();
       if let Err(err) = ctx
         .store
         .commit_resolved_file_conflict(ResolvedFileConflictCommit {
@@ -240,14 +386,17 @@ pub async fn resolve_file_conflict_with_prepared_git_repo(
           resolved_by: ctx.resolved_by,
           binding: Some(binding),
           baseline: Some(baseline),
+          delete_baseline_repo_path: None,
           register_blob_metadata: true,
+          promotion_ids,
         })
         .await
       {
-        if let Err(cleanup_err) = crate::git_sync_engine::executor::blob_saga::cleanup_uncommitted_file_objects(
+        if let Err(cleanup_err) = crate::git_sync_engine::executor::cleanup_file_promotions(
+          ctx.store,
           blob_storage,
           std::slice::from_ref(&promoted),
-          Some(ctx.store),
+          false,
         )
         .await
         {
@@ -255,30 +404,24 @@ pub async fn resolve_file_conflict_with_prepared_git_repo(
             conflict_id = %conflict.id,
             blob_key = %promoted.blob_key,
             error = %cleanup_err,
-            "failed to roll back newly promoted blob after file conflict commit failure"
+            "failed to roll back newly promoted blob after file conflict commit failure; durable recovery ledger retained"
           );
         }
         return Err(map_commit_error(err));
       }
-      // Guard against the brief GC window where a previously soft-deleted
-      // content-addressed object could be purged before `blobs.deleted_at` was
-      // cleared by the committed SQL transaction.
-      if matches!(
-        blob_storage.read_blob_bounded(&promoted.storage_key, 1).await,
-        Err(myoxus_application::ports::PortError::NotFound(_))
-      ) && let Err(restore_err) = blob_storage
-        .write_blob(BlobWriteRequest {
-          key: promoted.storage_key.clone(),
-          content_type: Some(mime_type),
-          body: Bytes::copy_from_slice(&bytes),
-        })
-        .await
+      if let Err(cleanup_err) = crate::git_sync_engine::executor::cleanup_file_promotions(
+        ctx.store,
+        blob_storage,
+        std::slice::from_ref(&promoted),
+        true,
+      )
+      .await
       {
         warn!(
           conflict_id = %conflict.id,
-          storage_key = %promoted.storage_key,
-          error = %restore_err,
-          "failed to restore resolved file blob after post-commit GC race check"
+          blob_key = %promoted.blob_key,
+          error = %cleanup_err,
+          "committed file conflict blob stage remains in durable recovery ledger"
         );
       }
       info!(repo_path = %conflict.repo_path, blob_key = %promoted.blob_key, "git-sync file conflict resolved atomically with Git bytes");
@@ -301,11 +444,13 @@ async fn load_file_binding_for_conflict(
   conflict: &GitSyncFileConflict,
 ) -> Result<Option<GitSyncFileBinding>, ConflictResolutionError> {
   if let Some(binding_id) = conflict.binding_id {
-    return store
-      .get_file_binding(binding_id)
-      .await
-      .map(Some)
-      .map_err(|e| ConflictResolutionError::Storage(format!("failed to load file binding: {e}")));
+    return match store.get_file_binding(binding_id).await {
+      Ok(binding) => Ok(Some(binding)),
+      Err(GitSyncStoreError::NotFound) => Ok(None),
+      Err(e) => Err(ConflictResolutionError::Storage(format!(
+        "failed to load file binding: {e}"
+      ))),
+    };
   }
   store
     .get_file_binding_by_profile_path(conflict.profile_id, &conflict.repo_path)

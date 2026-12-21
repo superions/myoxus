@@ -303,7 +303,7 @@ pub(super) async fn execute_sync_plan(
       bytes: &pending.asset.bytes,
       mime_type: &pending.asset.metadata.mime,
       blob_key_override: Some(&blob_key),
-      promotion_context: Some((store, run_id)),
+      promotion_context: Some((store, Some(run_id))),
     })
     .await
     {
@@ -563,6 +563,7 @@ mod tests {
       },
       FileReconcileAction::Conflict {
         repo_path: "assets/conflict.png".to_string(),
+        conflict_type: myoxus_domain::git_sync::ConflictType::BothModified,
         git_hash: "git".to_string(),
         myoxus_hash: "myoxus".to_string(),
         baseline_hash: "base".to_string(),
@@ -595,6 +596,7 @@ mod tests {
     myoxus_exec.deleted_myoxus.push("blob-deleted-myoxus".to_string());
     myoxus_exec.conflicts.push(FileConflict {
       repo_path: "assets/conflict.png".to_string(),
+      conflict_type: myoxus_domain::git_sync::ConflictType::BothModified,
       git_hash: "git".to_string(),
       myoxus_hash: "myoxus".to_string(),
       baseline_hash: "base".to_string(),

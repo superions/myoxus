@@ -5,8 +5,8 @@
 //! [`GitSyncPersistenceDraft`] before remote push, preserving dual structural
 //! baselines (`baseline_repo_path` / `baseline_myoxus_path`), pre-1131 legacy
 //! subfolder upgrade healing (`defer_legacy_subfolder_heal`), DB-only
-//! `baseline_path_seeds`, content-addressed file baseline deduplication, and
-//! run-to-commit version links.
+//! `baseline_path_seeds`, per-path file baselines, and run-to-commit version
+//! links.
 
 use std::collections::HashMap;
 
@@ -22,8 +22,8 @@ use myoxus_application::git_sync::hierarchy::has_parent_subfolder;
 use myoxus_application::git_sync::projection;
 use myoxus_application::git_sync::reconcile::ReconcileAction;
 use myoxus_domain::git_sync::{
-  ConflictResolution, ConflictType, GitSyncBinding, GitSyncConflict, GitSyncFileBaseline, GitSyncFileBinding,
-  GitSyncFileConflict, GitSyncProfile, GitSyncRun, GitSyncVersionLink,
+  ConflictResolution, GitSyncBinding, GitSyncConflict, GitSyncFileBaseline, GitSyncFileBinding, GitSyncFileConflict,
+  GitSyncProfile, GitSyncRun, GitSyncVersionLink,
 };
 use myoxus_infrastructure::git_sync::SqlxGitSyncStore;
 
@@ -57,8 +57,9 @@ pub struct PersistenceDraftInput<'a> {
 /// Assemble the pre-commit [`GitSyncPersistenceDraft`] covering document and
 /// file bindings, dual structural baselines (keeping `baseline_myoxus_path`
 /// `None` when pre-1131 legacy subfolder healing is deferred), DB-only
-/// `baseline_path_seeds`, conflicts, deduplicated content-addressed file
-/// baselines, asset writes, `blobs.extracted_search_text`, and primary-mode
+/// `baseline_path_seeds`, conflicts, per-path file baselines (isolated per
+/// `repo_path` even when sibling paths share identical content-addressed
+/// bytes), asset writes, `blobs.extracted_search_text`, and primary-mode
 /// updates.
 pub fn build_persistence_draft(input: PersistenceDraftInput<'_>) -> Result<GitSyncPersistenceDraft, String> {
   let PersistenceDraftInput {
@@ -361,6 +362,7 @@ pub fn build_persistence_draft(input: PersistenceDraftInput<'_>) -> Result<GitSy
           id: Uuid::new_v4(),
           profile_id: profile.id,
           blob_key,
+          repo_path: repo_path.clone(),
           content_hash: content_hash.clone(),
           commit_oid: None,
           synced_at: now,
@@ -383,18 +385,20 @@ pub fn build_persistence_draft(input: PersistenceDraftInput<'_>) -> Result<GitSy
           id: Uuid::new_v4(),
           profile_id: profile.id,
           blob_key: blob_key.clone(),
+          repo_path: repo_path.clone(),
           content_hash: content_hash.clone(),
           commit_oid: None,
           synced_at: now,
         });
       }
-      FileReconcileAction::DeleteFromGit { repo_path, blob_key }
-      | FileReconcileAction::DeleteFromMyoxus { repo_path, blob_key } => {
+      FileReconcileAction::DeleteFromGit { repo_path, .. }
+      | FileReconcileAction::DeleteFromMyoxus { repo_path, .. } => {
         facts.file_tombstone_paths.push(repo_path.clone());
-        facts.file_baseline_deletes.push(blob_key.clone());
+        facts.file_baseline_deletes.push(repo_path.clone());
       }
       FileReconcileAction::Conflict {
         repo_path,
+        conflict_type,
         git_hash,
         myoxus_hash,
         baseline_hash,
@@ -409,11 +413,11 @@ pub fn build_persistence_draft(input: PersistenceDraftInput<'_>) -> Result<GitSy
             .map(|value| value.blob_key.clone())
             .or_else(|| Some(blob_key_for_repo_path(profile.id, repo_path))),
           repo_path: repo_path.clone(),
-          conflict_type: ConflictType::BothModified,
+          conflict_type: *conflict_type,
           resolution: ConflictResolution::Open,
-          git_hash: Some(git_hash.clone()),
-          myoxus_hash: Some(myoxus_hash.clone()),
-          baseline_hash: Some(baseline_hash.clone()),
+          git_hash: (!git_hash.is_empty()).then(|| git_hash.clone()),
+          myoxus_hash: (!myoxus_hash.is_empty()).then(|| myoxus_hash.clone()),
+          baseline_hash: (!baseline_hash.is_empty()).then(|| baseline_hash.clone()),
           created_at: now,
           resolved_at: None,
           resolved_by: None,
@@ -423,22 +427,27 @@ pub fn build_persistence_draft(input: PersistenceDraftInput<'_>) -> Result<GitSy
     }
   }
 
-  // Content-addressed blobs may be shared by multiple repository paths.
-  // Persist one baseline fact per (profile, blob key), while rejecting an
-  // impossible hash disagreement before the remote can move.
-  let mut baseline_hashes = HashMap::new();
+  // Persist one baseline fact per `(profile, repo_path)` while rejecting an
+  // impossible blob-key or content-hash disagreement for the same repository
+  // path before the remote can move. Sibling paths sharing identical bytes
+  // (`blob_key`) keep independent per-path baseline rows.
+  let mut baseline_by_path: HashMap<String, (String, String)> = HashMap::new();
   let mut normalized_baselines = Vec::with_capacity(facts.file_baselines.len());
   for baseline in facts.file_baselines.drain(..) {
-    match baseline_hashes.get(&baseline.blob_key) {
-      Some(existing_hash) if existing_hash == &baseline.content_hash => {}
+    match baseline_by_path.get(&baseline.repo_path) {
+      Some((existing_blob_key, existing_hash))
+        if existing_blob_key == &baseline.blob_key && existing_hash == &baseline.content_hash => {}
       Some(_) => {
         return Err(format!(
-          "file baseline {} has conflicting hashes for shared blob key {}",
-          baseline.id, baseline.blob_key
+          "file baseline {} has conflicting facts for repository path {}",
+          baseline.id, baseline.repo_path
         ));
       }
       None => {
-        baseline_hashes.insert(baseline.blob_key.clone(), baseline.content_hash.clone());
+        baseline_by_path.insert(
+          baseline.repo_path.clone(),
+          (baseline.blob_key.clone(), baseline.content_hash.clone()),
+        );
         normalized_baselines.push(baseline);
       }
     }

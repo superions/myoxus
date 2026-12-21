@@ -332,12 +332,13 @@ impl SqlxGitSyncStore {
     for baseline in &plan.file_baselines {
       sqlx::query(
         "INSERT INTO git_sync_file_baselines
-           (id, profile_id, blob_key, content_hash, commit_oid, synced_at)
-         VALUES ($1,$2,$3,$4,$5,$6)",
+           (id, profile_id, blob_key, repo_path, content_hash, commit_oid, synced_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)",
       )
       .bind(baseline.id)
       .bind(baseline.profile_id)
       .bind(&baseline.blob_key)
+      .bind(&baseline.repo_path)
       .bind(&baseline.content_hash)
       .bind(remote_oid)
       .bind(baseline.synced_at)

@@ -18,7 +18,6 @@ use myoxus_application::git_sync::projection;
 use myoxus_application::git_sync::reconcile::ReconcileAction;
 use myoxus_application::markdown::content_hash;
 use myoxus_application::organizer::OrganizerService;
-use myoxus_application::ports::BlobWriteRequest;
 use myoxus_domain::git_sync::{
   ConflictResolution, ConflictType, GitSyncConflict, GitSyncProfile, GitSyncSourceFormat,
   allowed_resolutions_for_conflict,
@@ -29,7 +28,10 @@ use myoxus_infrastructure::git_sync::{
   ResolvedDocumentSnapshotWrite, SqlxGitSyncStore,
 };
 
-use super::{ConflictResolutionContext, ConflictResolutionError, map_commit_error, prepare_git_repo_for_resolution};
+use super::{
+  ConflictResolutionContext, ConflictResolutionError, map_commit_error, prepare_git_repo_for_resolution,
+  resolve_conflict_mime_policy,
+};
 use crate::git_sync_engine::codecs;
 
 /// Apply a document conflict resolution and commit all side effects atomically
@@ -198,6 +200,7 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
           snapshot: None,
           trash_document: false,
           blobs: Vec::new(),
+          promotion_ids: Vec::new(),
           organizer_plan: None,
           binding_patch: None,
         })
@@ -243,6 +246,7 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
             snapshot: None,
             trash_document: true,
             blobs: Vec::new(),
+            promotion_ids: Vec::new(),
             organizer_plan: organizer_plan.as_ref(),
             binding_patch,
           })
@@ -257,6 +261,7 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
 
       let mut resolved_payload: Option<codecs::ResolvedConflictPayload> = None;
       if conflict.conflict_type != ConflictType::RenameVsRename {
+        let mime_policy = resolve_conflict_mime_policy(ctx);
         resolved_payload = Some(
           codecs::prepare_conflict_git_wins(
             effective_source_format,
@@ -266,6 +271,7 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
             conflict,
             target_git_path,
             git_repo,
+            &mime_policy,
           )
           .await?,
         );
@@ -372,24 +378,25 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
               bytes: &blob.bytes,
               mime_type: &blob.mime,
               blob_key_override: Some(&blob.blob_key),
-              promotion_context: None,
+              promotion_context: Some((ctx.store, None)),
             },
           )
           .await
           {
             Ok(promoted) => promoted_conflict_blobs.push(promoted),
             Err(error) => {
-              if let Err(cleanup_err) = crate::git_sync_engine::executor::blob_saga::cleanup_uncommitted_file_objects(
+              if let Err(cleanup_err) = crate::git_sync_engine::executor::cleanup_file_promotions(
+                ctx.store,
                 blob_storage,
                 &promoted_conflict_blobs,
-                Some(ctx.store),
+                false,
               )
               .await
               {
                 warn!(
                   conflict_id = %conflict.id,
                   error = %cleanup_err,
-                  "failed to clean up promoted conflict media blobs after partial staging failure"
+                  "failed to clean up promoted conflict media blobs after partial staging failure; durable recovery ledger retained"
                 );
               }
               return Err(ConflictResolutionError::Storage(format!(
@@ -426,6 +433,10 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
         payload: payload.yjs_binary.as_slice(),
         primary_mode: payload.primary_mode.as_deref(),
       });
+      let promotion_ids: Vec<Uuid> = promoted_conflict_blobs
+        .iter()
+        .filter_map(|file| file.promotion_id)
+        .collect();
 
       if let Err(commit_err) = ctx
         .store
@@ -439,6 +450,7 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
           snapshot: snapshot_write,
           trash_document: false,
           blobs: commit_blobs,
+          promotion_ids,
           organizer_plan: organizer_plan.as_ref(),
           binding_patch,
         })
@@ -446,48 +458,37 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
       {
         if let Some(blob_storage) = ctx.blob_storage
           && !promoted_conflict_blobs.is_empty()
-          && let Err(cleanup_err) = crate::git_sync_engine::executor::blob_saga::cleanup_uncommitted_file_objects(
+          && let Err(cleanup_err) = crate::git_sync_engine::executor::cleanup_file_promotions(
+            ctx.store,
             blob_storage,
             &promoted_conflict_blobs,
-            Some(ctx.store),
+            false,
           )
           .await
         {
           warn!(
             conflict_id = %conflict.id,
             error = %cleanup_err,
-            "failed to roll back newly promoted conflict media blobs after DB commit failure"
+            "failed to roll back newly promoted conflict media blobs after DB commit failure; durable recovery ledger retained"
           );
         }
         return Err(map_commit_error(commit_err));
       }
-      // Once the SQL transaction committed (`blobs.deleted_at IS NULL`), no GC
-      // worker can purge these objects; if concurrent GC removed a previously
-      // soft-deleted object in the brief window before commit, restore it now.
-      if let (Some(payload), Some(blob_storage)) = (resolved_payload.as_ref(), ctx.blob_storage) {
-        for blob in &payload.blobs {
-          if let Ok(parsed) = myoxus_application::ports::blob::BlobKey::parse(&blob.blob_key) {
-            let storage_key = parsed.storage_key(ctx.profile.workspace_id);
-            if matches!(
-              blob_storage.read_blob_bounded(&storage_key, 1).await,
-              Err(myoxus_application::ports::PortError::NotFound(_))
-            ) && let Err(restore_err) = blob_storage
-              .write_blob(BlobWriteRequest {
-                key: storage_key.clone(),
-                content_type: Some(blob.mime.clone()),
-                body: blob.bytes.clone(),
-              })
-              .await
-            {
-              warn!(
-                conflict_id = %conflict.id,
-                storage_key = %storage_key,
-                error = %restore_err,
-                "failed to restore conflict media blob after post-commit GC race check"
-              );
-            }
-          }
-        }
+      if let Some(blob_storage) = ctx.blob_storage
+        && !promoted_conflict_blobs.is_empty()
+        && let Err(cleanup_err) = crate::git_sync_engine::executor::cleanup_file_promotions(
+          ctx.store,
+          blob_storage,
+          &promoted_conflict_blobs,
+          true,
+        )
+        .await
+      {
+        warn!(
+          conflict_id = %conflict.id,
+          error = %cleanup_err,
+          "committed document conflict blob stages remain in durable recovery ledger"
+        );
       }
       info!(doc_id = %conflict.doc_id, "git-sync conflict resolved atomically with Git truth");
       Ok(())
@@ -603,6 +604,7 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
           }),
           trash_document: false,
           blobs: Vec::new(),
+          promotion_ids: Vec::new(),
           organizer_plan: organizer_plan.as_ref(),
           binding_patch,
         })
@@ -646,6 +648,7 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
             snapshot: None,
             trash_document: false,
             blobs: Vec::new(),
+            promotion_ids: Vec::new(),
             organizer_plan: None,
             binding_patch,
           })
@@ -713,6 +716,7 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
             snapshot: None,
             trash_document: false,
             blobs: Vec::new(),
+            promotion_ids: Vec::new(),
             organizer_plan: None,
             binding_patch,
           })
@@ -785,6 +789,7 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
           snapshot: None,
           trash_document: false,
           blobs: Vec::new(),
+          promotion_ids: Vec::new(),
           organizer_plan: None,
           binding_patch,
         })

@@ -855,4 +855,74 @@ describe("GitSyncProfileEditor Cron workflow", () => {
     );
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
   });
+
+  test("renders inline errors for empty or traversal rootPath and missing create-mode credentials on submit", async () => {
+    const invalidRootPathMsg =
+      "Enter a relative repository path (no leading /, backslash, or . / ..).";
+
+    renderWithProvider(
+      <GitSyncProfileEditor workspaceId="workspace-1" onChanged={vi.fn()} />,
+    );
+
+    // Fill valid URL, clear rootPath, leave token empty -> submit shows both inline errors
+    fireEvent.change(screen.getByLabelText("Repository URL"), {
+      target: { value: "https://git.example.test/team/workspace.git" },
+    });
+    const rootInput = screen.getByLabelText("Root Path") as HTMLInputElement;
+    fireEvent.change(rootInput, { target: { value: "" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Create Profile" }));
+
+    expect(rootInput.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      screen.getByLabelText("Token / Key").getAttribute("aria-invalid"),
+    ).toBe("true");
+    expect(screen.getAllByText("Required")).toHaveLength(2);
+    expect(
+      mutationTriggers.createGitSyncProfileMutation,
+    ).not.toHaveBeenCalled();
+
+    // Traversal, leading slash, backslash, and empty inner segment are rejected inline
+    for (const badPath of [
+      "../escape",
+      "/absolute",
+      "a//b",
+      "content/./docs",
+      "content\\sub",
+    ]) {
+      fireEvent.change(rootInput, { target: { value: badPath } });
+      expect(screen.getByText(invalidRootPathMsg)).toBeInstanceOf(HTMLElement);
+      expect(rootInput.getAttribute("aria-invalid")).toBe("true");
+    }
+
+    // Restore valid rootPath -> rootPath error clears while missing credentials show per auth method
+    fireEvent.change(rootInput, { target: { value: "content/docs/" } });
+    expect(screen.queryByText(invalidRootPathMsg)).toBeNull();
+    expect(rootInput.getAttribute("aria-invalid")).toBeNull();
+
+    // HTTPS password
+    await selectFacadeOption("Auth Method", "HTTPS password");
+    expect(screen.getByLabelText("Username").getAttribute("aria-invalid")).toBe(
+      "true",
+    );
+    expect(screen.getByLabelText("Password").getAttribute("aria-invalid")).toBe(
+      "true",
+    );
+    expect(screen.getAllByText("Required")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Create Profile" }));
+    expect(
+      mutationTriggers.createGitSyncProfileMutation,
+    ).not.toHaveBeenCalled();
+
+    // SSH Key
+    await selectFacadeOption("Auth Method", "SSH Key");
+    expect(
+      screen.getByLabelText("SSH Private Key").getAttribute("aria-invalid"),
+    ).toBe("true");
+    expect(screen.getAllByText("Required")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Create Profile" }));
+    expect(
+      mutationTriggers.createGitSyncProfileMutation,
+    ).not.toHaveBeenCalled();
+  });
 });

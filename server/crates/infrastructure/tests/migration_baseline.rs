@@ -1062,6 +1062,13 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "presentation primary mode",
       sha384(include_bytes!("../migrations/1139_presentation_primary_mode.sql")),
     ),
+    (
+      1140,
+      "git sync file baselines and promotions",
+      sha384(include_bytes!(
+        "../migrations/1140_git_sync_file_baselines_and_promotions.sql"
+      )),
+    ),
   ]
 }
 
@@ -1332,6 +1339,24 @@ async fn assert_forward_schema(pool: &PgPool) {
   assert_eq!(
     git_sync_hierarchy_contract,
     (true, true, true, true, true, true, true, true, true, true, true)
+  );
+  let git_sync_baselines_and_promotions_contract: (bool, bool, bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+    "SELECT
+       EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='git_sync_file_baselines' AND column_name='repo_path' AND is_nullable='NO'),
+       EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.git_sync_file_baselines'::regclass AND conname='git_sync_file_baselines_repo_path_nonempty' AND convalidated),
+       EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.git_sync_file_baselines'::regclass AND conname='git_sync_file_baselines_profile_id_repo_path_key' AND contype='u' AND convalidated),
+       NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.git_sync_file_baselines'::regclass AND conname='git_sync_file_baselines_profile_id_blob_key_key'),
+       EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='git_sync_blob_promotions' AND column_name='run_id' AND is_nullable='YES'),
+       EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.git_sync_blob_promotions'::regclass AND conname='git_sync_blob_promotions_run_id_fkey' AND confdeltype='r' AND convalidated),
+       EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.git_sync_blob_promotions'::regclass AND conname='git_sync_blob_promotions_run_id_final_key_key' AND contype='u' AND convalidated),
+       to_regclass('public.idx_git_sync_blob_promotions_recovery') IS NOT NULL",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("read migration 1140 per-path file baselines and nullable promotion run_id contract");
+  assert_eq!(
+    git_sync_baselines_and_promotions_contract,
+    (true, true, true, true, true, true, true, true)
   );
   let guide_contract: Vec<(String, i32, String)> = sqlx::query_as(
     "SELECT e.slug, e.builder_version, e.provisioning_mode FROM template_catalog_entries e WHERE e.source = 'builtin' AND e.apply_to_new_workspaces IS NOT NULL AND e.slug IN ('agile-retro', 'agile-standup', 'databases-guide-myoxus', 'getting-started-myoxus', 'meeting-notes', 'meeting-templates-myoxus', 'using-folders-myoxus', 'welcome-myoxus') ORDER BY e.slug",
@@ -1644,8 +1669,16 @@ async fn baseline_1000_advances_through_regular_forward_migrations() {
             ($2,'retired body','old-commit','2024-01-01','2024-02-01')")
       .bind(binding).bind(tombstoned_binding).execute(&pool).await?;
     sqlx::query("INSERT INTO git_sync_file_bindings(id,profile_id,workspace_id,blob_key,repo_path,content_hash,file_size,tombstoned)
-      VALUES($1,$2,$3,'blob','doc.md','file bytes',12,true)")
+      VALUES($1,$2,$3,'blob','doc.md','file bytes',12,true),
+            (gen_random_uuid(),$2,$3,'shared-blob','assets/copy-b.png','shared-hash',24,false),
+            (gen_random_uuid(),$2,$3,'shared-blob','assets/copy-a.png','shared-hash',24,false)")
       .bind(binding).bind(profile).bind(guide_workspace).execute(&pool).await?;
+    sqlx::query("INSERT INTO git_sync_file_baselines(profile_id,blob_key,content_hash,commit_oid,synced_at)
+      VALUES($1,'shared-blob','shared-hash','shared-oid','2024-02-01'),
+            ($1,'orphan-blob','orphan-hash','orphan-oid','2024-02-01'),
+            ($1,'assets/copy-a.png','colliding-orphan','colliding-oid','2024-02-01'),
+            ($1,'   ','blank-orphan','blank-oid','2024-02-01')")
+      .bind(profile).execute(&pool).await?;
     sqlx::query("INSERT INTO git_sync_conflicts(profile_id,binding_id,doc_id,repo_path,conflict_type)
       SELECT profile_id,id,doc_id,repo_path,'BothModified' FROM git_sync_bindings WHERE id=$1")
       .bind(binding).execute(&pool).await?;
@@ -1766,6 +1799,31 @@ async fn baseline_1000_advances_through_regular_forward_migrations() {
       AND b.source_format IS NULL AND b.source_blob_key IS NULL
       FROM git_sync_bindings b WHERE b.id=$1 AND b.binding_kind='file'").bind(binding).fetch_one(&pool).await?;
     assert!(file_preserved);
+    let expanded_baselines: Vec<(Uuid, String, String, String, Option<String>)> = sqlx::query_as(
+      "SELECT id, repo_path, blob_key, content_hash, commit_oid
+       FROM git_sync_file_baselines
+       WHERE profile_id = $1
+       ORDER BY repo_path ASC",
+    )
+    .bind(profile)
+    .fetch_all(&pool)
+    .await?;
+    assert_eq!(expanded_baselines.len(), 3);
+    assert_eq!(
+      expanded_baselines
+        .iter()
+        .map(|(_, path, key, hash, oid)| (path.as_str(), key.as_str(), hash.as_str(), oid.as_deref()))
+        .collect::<Vec<_>>(),
+      vec![
+        ("assets/copy-a.png", "shared-blob", "shared-hash", Some("shared-oid")),
+        ("assets/copy-b.png", "shared-blob", "shared-hash", Some("shared-oid")),
+        ("orphan-blob", "orphan-blob", "orphan-hash", Some("orphan-oid")),
+      ]
+    );
+    assert_ne!(
+      expanded_baselines[0].0, expanded_baselines[1].0,
+      "expanded sibling baseline must receive a distinct UUID"
+    );
     sqlx::query("DELETE FROM git_sync_document_bindings WHERE id=$1").bind(binding).execute(&pool).await?;
     let document_conflicts: i64 = sqlx::query_scalar("SELECT count(*) FROM git_sync_conflicts WHERE profile_id=$1")
       .bind(profile).fetch_one(&pool).await?;

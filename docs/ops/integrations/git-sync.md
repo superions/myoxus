@@ -611,7 +611,7 @@ Inspect durable blob recovery work:
 SELECT p.id, p.run_id, p.profile_id, p.stage_key, p.final_key,
        p.newly_promoted, p.db_committed, p.created_at, r.status
 FROM git_sync_blob_promotions p
-JOIN git_sync_runs r ON r.id = p.run_id
+LEFT JOIN git_sync_runs r ON r.id = p.run_id
 ORDER BY p.created_at;
 ```
 
@@ -622,8 +622,11 @@ the server reconcile or perform an explicitly reviewed database repair.
 
 An uncommitted promotion row attached to a
 `reconciliation_required=true` run is expected evidence, not an orphan to
-delete manually. The periodic recovery path removes only staging data and
-newly promoted objects that remain unreferenced; a completed transaction marks
+delete manually. Conflict-resolution blob promotions record `run_id IS NULL`
+and mark `db_committed = true` inside the atomic conflict commit transaction.
+The periodic recovery path (`LEFT JOIN git_sync_runs`) removes only staging
+data and newly promoted objects that remain unreferenced (for both terminal
+runs and aged uncommitted conflict promotions); a completed transaction marks
 the promotion committed before normal cleanup removes its ledger row.
 
 ## Document paths and manifest diagnostics
@@ -791,14 +794,18 @@ resolution merely because its old row is still cached. A negative mutation
 acknowledgement is not treated as success.
 
 The mutation returns `true` after the resolution was applied server-side.
-`GitWins` updates the Myoxus document (or trashes the document and tombstones
-its binding on `ModifyVsDelete`, and restores the document + Organizer
-placement on `DeleteVsModify`), `ManualMerge` requires `mergedContent` and
-prepares the next push to Git (even when the merged body matches the prior
-baseline), `MyoxusWins` prepares the next push or Git deletion (`DeleteVsModify`)
-without rewriting the Myoxus snapshot, and `Dismissed` closes the conflict
-without preferring either baseline. Submitting an already resolved conflict is
-treated as a stale client action and is not silently overwritten.
+`GitWins` updates the Myoxus document or file (enforcing the live Admin MIME
+policy and persisting freshly detected MIME metadata on non-Markdown file,
+`binary_document`, and Office resolutions; on `ModifyVsDelete` it trashes the
+document or tombstones the file binding and removes its per-path baseline
+without dialing Git; on `DeleteVsModify` it restores the document + Organizer
+placement or revives the file binding), `ManualMerge` requires `mergedContent`
+and prepares the next push to Git (even when the merged body matches the prior
+baseline), `MyoxusWins` prepares the next push (including recreating deleted
+files/documents on `ModifyVsDelete`) or Git deletion (`DeleteVsModify`) without
+rewriting the Myoxus snapshot or blob storage, and `Dismissed` closes the
+conflict without preferring either baseline. Submitting an already resolved
+conflict is treated as a stale client action and is not silently overwritten.
 
 ### Conflict types
 
@@ -1097,7 +1104,7 @@ RUST_LOG=myoxus_application::git_sync::reconcile=debug,myoxus_application::git_s
 | `git_sync_runs`               | Execution history, doc/file/folder counters (`files_warned`, `folders_synced`), and bounded scrubbed `file_diagnostics_json`                                                                 | By profile_id, ORDER BY started_at DESC |
 | `git_sync_conflicts`          | Document and structural conflict records (`myoxus_repo_path`, `git_repo_path`, `baseline_repo_path`, `myoxus_hash`, `git_hash`; `source_format` is joined from `git_sync_document_bindings`) | By profile_id, filter resolution='Open' |
 | `git_sync_credentials`        | Encrypted secrets                                                                                                                                                                            | By id (never expose encrypted_data)     |
-| `git_sync_file_baselines`     | Last synced file state                                                                                                                                                                       | By profile_id + blob_key                |
+| `git_sync_file_baselines`     | Last synced file state per repository path (`(profile_id, repo_path)`)                                                                                                                       | By profile_id + repo_path               |
 | `git_sync_file_conflicts`     | File conflict records                                                                                                                                                                        | By profile_id, filter resolution='Open' |
 | `git_sync_partial_sessions`   | Durable batch/session state for `max_docs_per_sync`                                                                                                                                          | By profile_id + status                  |
 | `git_sync_partial_items`      | Claimed/pending/failed items in one partial session                                                                                                                                          | By session_id + status + sort_key       |
@@ -1379,8 +1386,10 @@ no hidden reverse mutation.
 
 ## MIME policy configuration
 
-Myoxus enforces this shared MIME policy across **both** Git Sync non-Markdown
-files and workspace direct uploads to control which file types are accepted.
+Myoxus enforces this shared MIME policy across Git Sync non-Markdown files
+(including `GitWins` conflict resolution for raw files, `binary_document`
+Attachment Pages, and Office documents) and workspace direct uploads to control
+which file types are accepted.
 
 ### Configuration fields
 
@@ -1417,15 +1426,15 @@ The blocklist is evaluated **before** the allowlist. If a MIME type appears in b
 
 ### Validation modes
 
-| Mode     | Behaviour                                                                                                                                                                                                                           |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `strict` | Disallowed files are **quarantined** (HTTP 415 on direct uploads; skipped per-file in Git Sync without aborting sibling files). Increments `filesDenied` and records a scrubbed `MimeDenied` diagnostic in `file_diagnostics_json`. |
-| `warn`   | Disallowed files are **synced** and logged at WARN level. Increments `filesWarned` (not `filesDenied`) and records a scrubbed `MimeWarned` diagnostic.                                                                              |
+| Mode     | Behaviour                                                                                                                                                                                                                                                                                                                               |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `strict` | Disallowed files are **quarantined** (HTTP 415 on direct uploads; skipped per-file in Git Sync without aborting sibling files; rejected with a validation error on `GitWins` conflict resolution before writing blobs or DB state). Increments `filesDenied` and records a scrubbed `MimeDenied` diagnostic in `file_diagnostics_json`. |
+| `warn`   | Disallowed files are **synced** (or admitted on `GitWins` conflict resolution) and logged at WARN level. Increments `filesWarned` (not `filesDenied`) and records a scrubbed `MimeWarned` diagnostic.                                                                                                                                   |
 
 ### Configure via Admin GUI
 
 1. Navigate to **Git Sync → Policy tab → MIME Policy** section
-2. Edit the allowlist and blocklist using the tag/chip input (`TagsInput`) with built-in Office, document, structured-text, image, audio, and video autocomplete suggestions (conflicting entries present in both lists or unsubmitted invalid drafts block saving and reset cleanly)
+2. Edit the allowlist and blocklist using the tag/chip input (`TagsInput`) with built-in Office, document, structured-text, image, audio, and video autocomplete suggestions. Entries accept case-insensitive `type/subtype` values as well as `type/*` wildcards (for example `image/*`, `video/*`, normalized to lowercase), while rejecting bare `*/*`, empty segments, and disallowed characters. Invalid drafts (via Enter, comma, or paste), pre-existing invalid chips, and conflicting entries present in both lists block saving and reset cleanly on **Cancel**.
 3. Select validation mode (`strict` / `warn`)
 4. Save — changes take effect on the next sync run and for subsequent workspace uploads
 
@@ -1490,21 +1499,22 @@ Single-pass scan (MIME + ZIP preflight + classification) → Reconcile (document
 
 ### Database tables
 
-| Table                           | Purpose                                                      |
-| ------------------------------- | ------------------------------------------------------------ |
-| `git_sync_file_bindings` (view) | Maps Myoxus blob keys to Git repo paths                      |
-| `git_sync_file_baselines`       | Stores synced hash and Git revision per profile and blob key |
-| `git_sync_file_conflicts`       | Conflict records for file-level conflicts                    |
+| Table                           | Purpose                                                                                                    |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `git_sync_file_bindings` (view) | Maps Myoxus blob keys to Git repo paths                                                                    |
+| `git_sync_file_baselines`       | Stores synced hash, blob key, and Git revision per profile and repository path (`(profile_id, repo_path)`) |
+| `git_sync_file_conflicts`       | Conflict records for file-level conflicts                                                                  |
 
 ### File conflict resolution
 
-File conflicts use the same resolution enum as document conflicts:
+File conflicts classify `BothModified`, `ModifyVsDelete`, and `DeleteVsModify`
+and use the same resolution enum as document conflicts:
 
-| Resolution   | Effect                                                                  |
-| ------------ | ----------------------------------------------------------------------- |
-| `MyoxusWins` | Keeps the Myoxus blob authoritative; the next sync pushes it to Git     |
-| `GitWins`    | Reads the Git file, writes/updates the Myoxus blob binding and baseline |
-| `Dismissed`  | Conflict is acknowledged without changing blob/baseline state           |
+| Resolution   | Effect                                                                                                                                                                                                                                                                                   |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MyoxusWins` | Keeps Myoxus authoritative: next sync pushes on `BothModified` and `ModifyVsDelete` (after clearing the per-path baseline), or deletes the remote file on `DeleteVsModify` (keeping any binding tombstoned)                                                                              |
+| `GitWins`    | On `ModifyVsDelete`, tombstones the binding and deletes the per-path baseline without reading Git; on `BothModified` and `DeleteVsModify`, validates live MIME policy, materializes Git bytes with freshly detected MIME, revives/updates the binding, and updates the per-path baseline |
+| `Dismissed`  | Conflict is acknowledged without changing blob/baseline state                                                                                                                                                                                                                            |
 
 Note: `ManualMerge` is not available for binary files.
 
@@ -1656,7 +1666,7 @@ History** and **Admin → Git Sync → Activity → Runs**:
 
 ### File conflicts
 
-**Symptoms:** `gitSyncStatus.openFileConflicts > 0` (visible in **Admin → Git Sync → Activity → File conflicts**, **Workspace Settings → Integrations → Git Sync → Conflicts**, or `myoxus-cli git-sync conflicts <profile-uuid>`). File conflicts occur when both Myoxus and Git modify the same file between sync runs.
+**Symptoms:** `gitSyncStatus.openFileConflicts > 0` (visible in **Admin → Git Sync → Activity → File conflicts**, **Workspace Settings → Integrations → Git Sync → Conflicts**, or `myoxus-cli git-sync conflicts <profile-uuid>`). File conflicts occur when both sides diverge between sync runs (`BothModified`, `ModifyVsDelete`, or `DeleteVsModify`).
 
 **Viewing conflicts:**
 
@@ -1672,11 +1682,11 @@ For automation, use the [file conflict query](../../api/server/git-sync.md).
 
 File conflicts support three resolutions (no `ManualMerge` for binary files):
 
-| Resolution   | Effect                                                                                                                                               |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MyoxusWins` | Myoxus blob stays authoritative and overwrites the Git file on the next push                                                                         |
-| `GitWins`    | Immediately materializes the Git file bytes into workspace-scoped Myoxus blob storage and updates the binding/baseline (cleaning obsolete baselines) |
-| `Dismissed`  | Conflict acknowledged, no action taken                                                                                                               |
+| Resolution   | Effect                                                                                                                                                                                                                                                                                                                          |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MyoxusWins` | Keeps Myoxus authoritative: overwrites or recreates the Git file on `BothModified` / `ModifyVsDelete`, or deletes the remote Git file on `DeleteVsModify` on the next sync                                                                                                                                                      |
+| `GitWins`    | On `ModifyVsDelete`, tombstones the binding and clears the per-path baseline without reading Git; on `BothModified` / `DeleteVsModify`, enforces the live Admin MIME policy, materializes Git bytes with freshly detected MIME into workspace-scoped Myoxus blob storage, and revives/updates the binding and per-path baseline |
+| `Dismissed`  | Conflict acknowledged, no action taken                                                                                                                                                                                                                                                                                          |
 
 After resolution, trigger a new sync run to apply the resolved state.
 

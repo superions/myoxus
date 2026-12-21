@@ -3137,7 +3137,7 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.mime-blocklist.desc"](): string;
   /** Conflict: {{items}} appear in both lists. Blocklist takes priority. */
   ["admin.git-sync.mime-input.conflict"](options: { readonly ["items"]: string; }): string;
-  /** Not a valid MIME type (expected type/subtype). */
+  /** Not a valid MIME type pattern (expected type/subtype or type/*, e.g. image/*). */
   ["admin.git-sync.mime-input.invalid"](): string;
   /** e.g. image/png - press Enter to add */
   ["admin.git-sync.mime-input.placeholder"](): string;
@@ -18309,6 +18309,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.disabled-by-admin"](): string;
   /** Invalid branch name */
   ["com.myoxus.integration.git-sync.error.invalid-branch"](): string;
+  /** Enter a relative repository path (no leading /, backslash, or . / ..). */
+  ["com.myoxus.integration.git-sync.error.invalid-root-path"](): string;
   /** Please enter a valid repository URL (HTTPS, SSH, or git@) */
   ["com.myoxus.integration.git-sync.error.invalid-url"](): string;
   /** Auth Method */

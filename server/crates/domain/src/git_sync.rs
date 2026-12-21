@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Git Sync domain model — profiles, bindings, runs, conflicts, credentials, baselines.
 //!
 //! This module defines the pure domain types for the bidirectional Git
@@ -994,14 +995,17 @@ pub struct GitSyncFileBinding {
 
 /// Last-synced state for a file binding, used in 3-way merge reconciliation.
 ///
-/// Analogous to [`GitSyncBaseline`] but keyed on `(profile_id, blob_key)`
-/// instead of `binding_id`, since file bindings are identified by their blob
-/// store key within a profile.
+/// Keyed on `(profile_id, repo_path)` so identical binary files stored under
+/// the same content-addressed `blob_key` at sibling repository paths keep
+/// independent baselines across edits, conflict resolutions, and deletes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GitSyncFileBaseline {
   pub id: Uuid,
   pub profile_id: ProfileId,
+  /// Content-addressed or workspace blob key last synced for [`Self::repo_path`].
   pub blob_key: String,
+  /// Relative repository path within the profile owning this baseline row.
+  pub repo_path: String,
   pub content_hash: String,
   pub commit_oid: Option<String>,
   pub synced_at: DateTime<Utc>,

@@ -932,7 +932,7 @@ fn exercise_extract_publication(
         VALUES ($1,$2,$3,$4,'content/extracted-folder/attachment.bin',$5)")
         .bind(file_id).bind(profile_id).bind(source_workspace_id).bind(blob_key).bind(&file_hash)
         .execute(&pool).await.unwrap();
-      sqlx::query("INSERT INTO git_sync_file_baselines (profile_id,blob_key,content_hash) VALUES ($1,$2,$3)")
+      sqlx::query("INSERT INTO git_sync_file_baselines (profile_id,blob_key,repo_path,content_hash) VALUES ($1,$2,'content/extracted-folder/attachment.bin',$3)")
         .bind(profile_id).bind(blob_key).bind(&file_hash).execute(&pool).await.unwrap();
       let shared_id=Uuid::new_v4();
       sqlx::query("INSERT INTO git_sync_file_bindings (id,profile_id,workspace_id,blob_key,repo_path,content_hash)
@@ -1392,8 +1392,8 @@ fn exercise_extract_publication(
           .bind(source_profile).fetch_one(&pool).await.unwrap());
         assert!(sqlx::query_scalar::<_,bool>("SELECT tombstoned FROM git_sync_file_bindings WHERE profile_id=$1 AND blob_key=$2")
           .bind(source_profile).bind(blob_key).fetch_one(&pool).await.unwrap());
-        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM git_sync_file_baselines WHERE profile_id=$1 AND blob_key=$2")
-          .bind(source_profile).bind(blob_key).fetch_one(&pool).await.unwrap(),0);
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM git_sync_file_baselines WHERE profile_id=$1 AND repo_path='content/extracted-folder/attachment.bin'")
+          .bind(source_profile).fetch_one(&pool).await.unwrap(),0);
         assert!(store.writer_scope(&source).await.unwrap().excludes("content/extracted-folder/doc.md").unwrap());
         let metadata=myoxus_api::git_sync_engine::extract_metadata::ExtractGitMetadata::new(
           api_state.clone(),repository.clone(),myoxus_api::git_sync_engine::locking::new_locks());
@@ -1490,7 +1490,7 @@ fn exercise_extract_publication(
       let file: (Uuid,Uuid,String) = sqlx::query_as("SELECT profile_id,workspace_id,blob_key FROM git_sync_file_bindings WHERE profile_id=$1 AND repo_path='content/extracted-folder/attachment.bin'")
         .bind(target.id).fetch_one(&pool).await.unwrap();
       assert_eq!(file, (target.id,target_workspace_id,target_blob_key.clone()), "file bindings use the actual copied Blob identity");
-      assert!(sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM git_sync_file_baselines WHERE profile_id=$1 AND blob_key=$2)")
+      assert!(sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM git_sync_file_baselines WHERE profile_id=$1 AND repo_path='content/extracted-folder/attachment.bin' AND blob_key=$2)")
         .bind(target.id).bind(&target_blob_key).fetch_one(&pool).await.unwrap());
       let source = store.get_profile(source_profile).await.unwrap();
       assert!(source.enabled);

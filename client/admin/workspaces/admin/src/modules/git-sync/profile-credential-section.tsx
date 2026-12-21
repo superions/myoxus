@@ -22,17 +22,21 @@ export interface ProfileCredentialSectionProps {
   onAuthMethodChange: (value: GitSyncAuthMethod) => void;
   token: string;
   onTokenChange: (value: string) => void;
+  tokenError?: string;
   username: string;
   onUsernameChange: (value: string) => void;
+  usernameError?: string;
   password: string;
   onPasswordChange: (value: string) => void;
+  passwordError?: string;
   sshPrivateKey: string;
   onSshPrivateKeyChange: (value: string) => void;
+  sshPrivateKeyError?: string;
 }
 
 /**
- * Credential inputs (for profile creation) or profile enablement switch (for
- * profile editing) extracted from `ProfileForm`.
+ * Credential inputs with inline validation errors (for profile creation) or
+ * profile enablement switch (for profile editing) extracted from `ProfileForm`.
  */
 export function ProfileCredentialSection({
   isEditing,
@@ -43,12 +47,16 @@ export function ProfileCredentialSection({
   onAuthMethodChange,
   token,
   onTokenChange,
+  tokenError,
   username,
   onUsernameChange,
+  usernameError,
   password,
   onPasswordChange,
+  passwordError,
   sshPrivateKey,
   onSshPrivateKeyChange,
+  sshPrivateKeyError,
 }: ProfileCredentialSectionProps) {
   const i18n = useI18n();
 
@@ -75,6 +83,7 @@ export function ProfileCredentialSection({
           label={i18n.t("com.myoxus.integration.git-sync.field.token")}
           value={token}
           onChange={onTokenChange}
+          error={tokenError}
         />
       ) : null}
       {authMethod === GitSyncAuthMethod.HttpsPassword ? (
@@ -84,11 +93,13 @@ export function ProfileCredentialSection({
             block
             value={username}
             onChange={onUsernameChange}
+            error={usernameError}
           />
           <PasswordInput
             label={i18n.t("com.myoxus.integration.git-sync.field.password")}
             value={password}
             onChange={onPasswordChange}
+            error={passwordError}
           />
         </>
       ) : null}
@@ -99,6 +110,7 @@ export function ProfileCredentialSection({
           )}
           value={sshPrivateKey}
           onChange={onSshPrivateKeyChange}
+          error={sshPrivateKeyError}
           mono
         />
       ) : null}

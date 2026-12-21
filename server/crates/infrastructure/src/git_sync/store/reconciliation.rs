@@ -134,6 +134,14 @@ impl GitSyncReconciliationStore for SqlxGitSyncStore {
       .get_file_baselines_by_profile(profile_id)
       .await
       .map_err(map_reconciliation_store_error)?;
+    let file_baselines = file_baselines
+      .into_iter()
+      .filter_map(|baseline| match scope.excludes(&baseline.repo_path) {
+        Ok(false) => Some(Ok(baseline)),
+        Ok(true) => None,
+        Err(error) => Some(Err(GitSyncReconciliationStoreError::Conflict(error.to_string()))),
+      })
+      .collect::<Result<Vec<_>, _>>()?;
     let runs_sql = format!(
       "SELECT {} FROM git_sync_runs WHERE profile_id = $1 ORDER BY started_at, id",
       super::types::RUN_COLUMNS

@@ -73,6 +73,9 @@ pub struct ResolvedDocumentConflictCommit<'a> {
   /// `snapshot.is_some()`.
   pub trash_document: bool,
   pub blobs: Vec<ResolvedDocumentBlobWrite<'a>>,
+  /// Durable `git_sync_blob_promotions` ledger IDs (`run_id IS NULL`) marked
+  /// `db_committed = true` atomically in this transaction.
+  pub promotion_ids: Vec<Uuid>,
   pub organizer_plan: Option<&'a PreparedOrganizerPlan>,
   pub binding_patch: Option<ResolvedDocumentBindingPatch>,
 }
@@ -86,7 +89,14 @@ pub struct ResolvedFileConflictCommit {
   pub resolved_by: Uuid,
   pub binding: Option<GitSyncFileBinding>,
   pub baseline: Option<GitSyncFileBaseline>,
+  /// Delete the per-path `git_sync_file_baselines` row for `(profile_id, repo_path)`
+  /// atomically inside the resolution transaction (mutually exclusive with
+  /// `baseline.is_some()`).
+  pub delete_baseline_repo_path: Option<String>,
   pub register_blob_metadata: bool,
+  /// Durable `git_sync_blob_promotions` ledger IDs (`run_id IS NULL`) marked
+  /// `db_committed = true` atomically in this transaction.
+  pub promotion_ids: Vec<Uuid>,
 }
 
 pub(super) const DOCUMENT_CONFLICT_COLUMNS: &str = "id, profile_id, binding_id, doc_id, repo_path, \
@@ -377,6 +387,12 @@ impl SqlxGitSyncStore {
     let organizer_plan = commit.organizer_plan.filter(|plan| !plan.is_empty());
     if let Some(plan) = organizer_plan {
       plan.validate().map_err(GitSyncStoreError::Validation)?;
+    }
+    let unique_promotions: BTreeSet<Uuid> = commit.promotion_ids.iter().copied().collect();
+    if unique_promotions.len() != commit.promotion_ids.len() {
+      return Err(GitSyncStoreError::Validation(
+        "document conflict resolution contains duplicate blob promotion IDs".to_string(),
+      ));
     }
 
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
@@ -684,6 +700,28 @@ impl SqlxGitSyncStore {
       }
     }
 
+    if !commit.promotion_ids.is_empty() {
+      let promoted = sqlx::query(
+        "UPDATE git_sync_blob_promotions
+         SET db_committed = true
+         WHERE id = ANY($1) AND workspace_id = $2 AND profile_id = $3
+           AND run_id IS NULL AND newly_promoted IS NOT NULL AND db_committed = false",
+      )
+      .bind(&commit.promotion_ids)
+      .bind(commit.workspace_id)
+      .bind(commit.profile_id)
+      .execute(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
+      if promoted.rows_affected() != commit.promotion_ids.len() as u64 {
+        return Err(GitSyncStoreError::Validation(format!(
+          "expected {} prepared conflict blob promotion(s), updated {}",
+          commit.promotion_ids.len(),
+          promoted.rows_affected()
+        )));
+      }
+    }
+
     let sql = format!(
       "WITH resolved AS (
          UPDATE git_sync_conflicts
@@ -730,6 +768,26 @@ impl SqlxGitSyncStore {
         commit.resolution
       )));
     }
+    if commit.baseline.is_some() && commit.delete_baseline_repo_path.is_some() {
+      return Err(GitSyncStoreError::Validation(
+        "file conflict resolution cannot simultaneously upsert and delete a file baseline".to_string(),
+      ));
+    }
+    if commit
+      .delete_baseline_repo_path
+      .as_deref()
+      .is_some_and(|path| path.trim().is_empty())
+    {
+      return Err(GitSyncStoreError::Validation(
+        "file conflict resolution delete_baseline_repo_path must not be empty".to_string(),
+      ));
+    }
+    let unique_promotions: BTreeSet<Uuid> = commit.promotion_ids.iter().copied().collect();
+    if unique_promotions.len() != commit.promotion_ids.len() {
+      return Err(GitSyncStoreError::Validation(
+        "file conflict resolution contains duplicate blob promotion IDs".to_string(),
+      ));
+    }
 
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
     // Acquire the profile row lock FIRST so FK `FOR KEY SHARE` on
@@ -760,17 +818,6 @@ impl SqlxGitSyncStore {
     }
 
     if let Some(binding) = &commit.binding {
-      let previous_blob_key: Option<String> = sqlx::query_scalar(
-        "SELECT blob_key FROM git_sync_file_bindings
-          WHERE profile_id = $1 AND repo_path = $2 AND workspace_id = $3",
-      )
-      .bind(binding.profile_id)
-      .bind(&binding.repo_path)
-      .bind(binding.workspace_id)
-      .fetch_optional(&mut *tx)
-      .await
-      .map_err(Self::map_db_err)?;
-
       if commit.register_blob_metadata {
         let size = usize::try_from(binding.file_size)
           .map_err(|_| GitSyncStoreError::Validation("resolved file size out of range".into()))?;
@@ -821,31 +868,15 @@ impl SqlxGitSyncStore {
           binding.id
         )));
       }
-      if let Some(old_blob_key) = previous_blob_key
-        && old_blob_key != binding.blob_key
-      {
-        sqlx::query(
-          "DELETE FROM git_sync_file_baselines
-            WHERE profile_id = $1 AND blob_key = $2
-              AND NOT EXISTS (
-                SELECT 1 FROM git_sync_file_bindings
-                 WHERE profile_id = $1 AND blob_key = $2 AND tombstoned = false
-              )",
-        )
-        .bind(binding.profile_id)
-        .bind(&old_blob_key)
-        .execute(&mut *tx)
-        .await
-        .map_err(Self::map_db_err)?;
-      }
     }
 
     if let Some(baseline) = &commit.baseline {
       sqlx::query(
         "INSERT INTO git_sync_file_baselines
-           (id, profile_id, blob_key, content_hash, commit_oid, synced_at)
-         VALUES ($1,$2,$3,$4,$5,now())
-         ON CONFLICT (profile_id, blob_key) DO UPDATE SET
+           (id, profile_id, blob_key, repo_path, content_hash, commit_oid, synced_at)
+         VALUES ($1,$2,$3,$4,$5,$6,now())
+         ON CONFLICT (profile_id, repo_path) DO UPDATE SET
+           blob_key = EXCLUDED.blob_key,
            content_hash = EXCLUDED.content_hash,
            commit_oid = EXCLUDED.commit_oid,
            synced_at = now()",
@@ -853,11 +884,43 @@ impl SqlxGitSyncStore {
       .bind(baseline.id)
       .bind(baseline.profile_id)
       .bind(&baseline.blob_key)
+      .bind(&baseline.repo_path)
       .bind(&baseline.content_hash)
       .bind(&baseline.commit_oid)
       .execute(&mut *tx)
       .await
       .map_err(Self::map_db_err)?;
+    }
+
+    if let Some(repo_path) = &commit.delete_baseline_repo_path {
+      sqlx::query("DELETE FROM git_sync_file_baselines WHERE profile_id = $1 AND repo_path = $2")
+        .bind(commit.profile_id)
+        .bind(repo_path)
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?;
+    }
+
+    if !commit.promotion_ids.is_empty() {
+      let promoted = sqlx::query(
+        "UPDATE git_sync_blob_promotions
+         SET db_committed = true
+         WHERE id = ANY($1) AND workspace_id = $2 AND profile_id = $3
+           AND run_id IS NULL AND newly_promoted IS NOT NULL AND db_committed = false",
+      )
+      .bind(&commit.promotion_ids)
+      .bind(commit.workspace_id)
+      .bind(commit.profile_id)
+      .execute(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
+      if promoted.rows_affected() != commit.promotion_ids.len() as u64 {
+        return Err(GitSyncStoreError::Validation(format!(
+          "expected {} prepared conflict blob promotion(s), updated {}",
+          commit.promotion_ids.len(),
+          promoted.rows_affected()
+        )));
+      }
     }
 
     let sql = format!(

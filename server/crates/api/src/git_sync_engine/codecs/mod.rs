@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use myoxus_application::git_sync::backend::GitRepositoryPort;
 use myoxus_application::git_sync::doc_reconcile_plan::{MyoxusDocState, SyncAction};
+use myoxus_application::mime_policy::MimePolicyConfig;
 use myoxus_application::ports::BlobStoragePort;
 use myoxus_domain::git_sync::{GitSyncBinding, GitSyncConflict, GitSyncProfile, GitSyncSourceFormat};
 use myoxus_infrastructure::git_sync::SqlxGitSyncStore;
@@ -218,7 +219,9 @@ pub async fn encode_outbound_document_bytes(
 
 /// Materialize the winning Git payload during `GitWins` conflict resolution by
 /// dispatching strictly on `source_format` (independent of any later profile
-/// mode changes).
+/// mode changes), enforcing the live Admin `mime_policy` on non-Markdown byte
+/// ingestion before staging blobs or modifying database state.
+#[allow(clippy::too_many_arguments)]
 pub async fn prepare_conflict_git_wins(
   source_format: GitSyncSourceFormat,
   store: &SqlxGitSyncStore,
@@ -227,6 +230,7 @@ pub async fn prepare_conflict_git_wins(
   conflict: &GitSyncConflict,
   target_git_path: &str,
   git_repo: Option<&dyn GitRepositoryPort>,
+  mime_policy: &MimePolicyConfig,
 ) -> Result<ResolvedConflictPayload, ConflictResolutionError> {
   match source_format {
     GitSyncSourceFormat::Markdown => {
@@ -241,12 +245,21 @@ pub async fn prepare_conflict_git_wins(
         conflict,
         target_git_path,
         git_repo,
+        mime_policy,
       )
       .await
     }
     GitSyncSourceFormat::BinaryDocument => {
-      binary_document::prepare_conflict_git_wins(store, blob_storage, profile, conflict, target_git_path, git_repo)
-        .await
+      binary_document::prepare_conflict_git_wins(
+        store,
+        blob_storage,
+        profile,
+        conflict,
+        target_git_path,
+        git_repo,
+        mime_policy,
+      )
+      .await
     }
   }
 }

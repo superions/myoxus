@@ -34,7 +34,8 @@ pub struct PulledFile {
   /// True when this run created the immutable final object and may remove it
   /// after a database rollback (subject to live reference recheck).
   pub newly_promoted: bool,
-  /// Durable recovery ledger row ID when the production runner owns this promotion.
+  /// Durable recovery ledger row ID when tracked in `git_sync_blob_promotions`
+  /// (either run-scoped or conflict-resolution `run_id IS NULL`).
   pub promotion_id: Option<Uuid>,
   /// Temporary staging object retained until the PostgreSQL outcome is known.
   pub stage_key: Option<String>,
@@ -52,7 +53,9 @@ pub struct BlobPromotionRequest<'a> {
   /// Optional custom logical blob key (e.g. Office embedded media key).
   /// Defaults to `blob_key_for_content(profile_id, content_hash)`.
   pub blob_key_override: Option<&'a str>,
-  pub promotion_context: Option<(&'a SqlxGitSyncStore, Uuid)>,
+  /// Durable promotion ledger context: `(store, Some(run_id))` for sync runs,
+  /// `(store, None)` for conflict-resolution blob promotions (`run_id IS NULL`).
+  pub promotion_context: Option<(&'a SqlxGitSyncStore, Option<Uuid>)>,
 }
 
 /// Stage bytes, promote to the immutable workspace-scoped blob key, verify the

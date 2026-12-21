@@ -1451,7 +1451,6 @@
   "admin.git-sync.mime-blocklist": "Λίστα αποκλεισμού MIME",
   "admin.git-sync.mime-blocklist.desc": "Αποκλεισμένοι τύποι MIME (έχει προτεραιότητα έναντι της λίστας επιτρεπόμενων).",
   "admin.git-sync.mime-input.conflict": "Σύγκρουση: Οι {{items}} εμφανίζονται και στις δύο λίστες. Η λίστα αποκλεισμού έχει προτεραιότητα.",
-  "admin.git-sync.mime-input.invalid": "Δεν είναι έγκυρος τύπος MIME (αναμενόμενος τύπος/υποτύπος).",
   "admin.git-sync.mime-input.placeholder": "π.χ. image/png - πατήστε Enter για προσθήκη",
   "admin.git-sync.mime-policy": "Πολιτική MIME",
   "admin.git-sync.mime-policy.desc": "Ελέγξτε ποιοι τύποι αρχείων επιτρέπονται ή αποκλείονται κατά τις λειτουργίες Git Sync.",

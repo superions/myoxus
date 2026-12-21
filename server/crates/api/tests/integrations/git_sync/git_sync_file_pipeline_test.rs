@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Git Sync file pipeline integration tests.
 //!
 //! Tests the file-level sync pipeline: MIME policy enforcement via API,
@@ -641,15 +642,17 @@ async fn file_baseline_crud_insert_upsert_delete() {
 
   let baseline_id = Uuid::new_v4();
   let blob_key = "blob-key-baseline-test";
+  let repo_path = "assets/baseline-test.png";
 
-  // Insert a file baseline
+  // Insert a per-path file baseline
   sqlx::query(
-    "INSERT INTO git_sync_file_baselines (id, profile_id, blob_key, content_hash, commit_oid)
-     VALUES ($1, $2, $3, $4, $5)",
+    "INSERT INTO git_sync_file_baselines (id, profile_id, blob_key, repo_path, content_hash, commit_oid)
+     VALUES ($1, $2, $3, $4, $5, $6)",
   )
   .bind(baseline_id)
   .bind(profile_id)
   .bind(blob_key)
+  .bind(repo_path)
   .bind("sha256:initial")
   .bind("abc123def")
   .execute(&pool)
@@ -657,55 +660,61 @@ async fn file_baseline_crud_insert_upsert_delete() {
   .expect("insert file baseline");
 
   // Read back
-  let rows: Vec<sqlx::postgres::PgRow> =
-    sqlx::query("SELECT id, blob_key, content_hash, commit_oid FROM git_sync_file_baselines WHERE profile_id = $1")
-      .bind(profile_id)
-      .fetch_all(&pool)
-      .await
-      .expect("read file baselines");
+  let rows: Vec<sqlx::postgres::PgRow> = sqlx::query(
+    "SELECT id, blob_key, repo_path, content_hash, commit_oid FROM git_sync_file_baselines WHERE profile_id = $1",
+  )
+  .bind(profile_id)
+  .fetch_all(&pool)
+  .await
+  .expect("read file baselines");
 
   assert_eq!(rows.len(), 1, "exactly one file baseline must exist");
+  assert_eq!(rows[0].get::<String, _>("repo_path"), repo_path);
   assert_eq!(rows[0].get::<String, _>("content_hash"), "sha256:initial");
   assert_eq!(
     rows[0].get::<Option<String>, _>("commit_oid"),
     Some("abc123def".to_string())
   );
 
-  // Upsert with a new content_hash (ON CONFLICT profile_id, blob_key)
+  // Upsert with a new content_hash and blob_key (ON CONFLICT profile_id, repo_path)
   sqlx::query(
-    "INSERT INTO git_sync_file_baselines (id, profile_id, blob_key, content_hash, commit_oid)
-     VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT (profile_id, blob_key) DO UPDATE SET
+    "INSERT INTO git_sync_file_baselines (id, profile_id, blob_key, repo_path, content_hash, commit_oid)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     ON CONFLICT (profile_id, repo_path) DO UPDATE SET
+       blob_key = EXCLUDED.blob_key,
        content_hash = EXCLUDED.content_hash,
        commit_oid = EXCLUDED.commit_oid,
        synced_at = now()",
   )
   .bind(Uuid::new_v4()) // new id (ignored on conflict)
   .bind(profile_id)
-  .bind(blob_key)
+  .bind("blob-key-baseline-updated")
+  .bind(repo_path)
   .bind("sha256:updated")
   .bind("def456ghi")
   .execute(&pool)
   .await
   .expect("upsert file baseline");
 
-  // Verify the hash is updated
-  let updated_hash: String =
-    sqlx::query_scalar("SELECT content_hash FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2")
-      .bind(profile_id)
-      .bind(blob_key)
-      .fetch_one(&pool)
-      .await
-      .expect("read updated baseline");
+  // Verify the hash and blob_key are updated in place for repo_path
+  let (updated_blob_key, updated_hash): (String, String) = sqlx::query_as(
+    "SELECT blob_key, content_hash FROM git_sync_file_baselines WHERE profile_id = $1 AND repo_path = $2",
+  )
+  .bind(profile_id)
+  .bind(repo_path)
+  .fetch_one(&pool)
+  .await
+  .expect("read updated baseline");
+  assert_eq!(updated_blob_key, "blob-key-baseline-updated");
   assert_eq!(
     updated_hash, "sha256:updated",
     "content_hash must be updated after upsert"
   );
 
-  // Delete it
-  let deleted = sqlx::query("DELETE FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2")
+  // Delete it by (profile_id, repo_path)
+  let deleted = sqlx::query("DELETE FROM git_sync_file_baselines WHERE profile_id = $1 AND repo_path = $2")
     .bind(profile_id)
-    .bind(blob_key)
+    .bind(repo_path)
     .execute(&pool)
     .await
     .expect("delete file baseline")
@@ -1072,13 +1081,14 @@ async fn graphql_resolve_file_conflict_myoxus_wins_updates_baseline_and_status()
     .await
     .expect("fetch file conflict marker");
   assert_eq!(marker, "MyoxusWins");
-  let baseline_hash: String =
-    sqlx::query_scalar("SELECT content_hash FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2")
-      .bind(profile_id)
-      .bind(&blob_key)
-      .fetch_one(&pool)
-      .await
-      .expect("fetch file baseline");
+  let baseline_hash: String = sqlx::query_scalar(
+    "SELECT content_hash FROM git_sync_file_baselines WHERE profile_id = $1 AND repo_path = 'assets/myoxus-wins.png' AND blob_key = $2",
+  )
+  .bind(profile_id)
+  .bind(&blob_key)
+  .fetch_one(&pool)
+  .await
+  .expect("fetch file baseline");
   assert_eq!(
     baseline_hash, "sha256:git",
     "baseline must track current Git state so the next sync pushes Myoxus"
@@ -1192,12 +1202,13 @@ async fn file_conflict_git_wins_materializes_git_bytes_into_blob_binding_and_bas
     .expect("insert file binding");
     sqlx::query(
       "INSERT INTO git_sync_file_baselines
-       (id, profile_id, blob_key, content_hash, commit_oid, synced_at)
-     VALUES ($1, $2, $3, 'sha256:base', '000000', now())",
+       (id, profile_id, blob_key, repo_path, content_hash, commit_oid, synced_at)
+     VALUES ($1, $2, $3, $4, 'sha256:base', '000000', now())",
     )
     .bind(Uuid::new_v4())
     .bind(profile_id)
     .bind(&old_blob_key)
+    .bind(repo_path)
     .execute(&pool)
     .await
     .expect("insert old file baseline");
@@ -1341,24 +1352,25 @@ async fn file_conflict_git_wins_materializes_git_bytes_into_blob_binding_and_bas
     assert_eq!(row.get::<String, _>("content_hash"), actual_hash);
     assert_eq!(row.get::<i64, _>("file_size"), git_bytes.len() as i64);
     assert!(!row.get::<bool, _>("tombstoned"));
-    let baseline_hash: String =
-      sqlx::query_scalar("SELECT content_hash FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2")
+    let (baseline_blob_key, baseline_hash): (String, String) = sqlx::query_as(
+      "SELECT blob_key, content_hash FROM git_sync_file_baselines WHERE profile_id = $1 AND repo_path = $2",
+    )
+    .bind(profile_id)
+    .bind(repo_path)
+    .fetch_one(&pool)
+    .await
+    .expect("fetch updated file baseline");
+    assert_eq!(baseline_blob_key, expected_blob_key);
+    assert_eq!(baseline_hash, actual_hash);
+    let remaining_promotions: i64 =
+      sqlx::query_scalar("SELECT COUNT(*)::bigint FROM git_sync_blob_promotions WHERE profile_id = $1")
         .bind(profile_id)
-        .bind(&expected_blob_key)
         .fetch_one(&pool)
         .await
-        .expect("fetch updated file baseline");
-    assert_eq!(baseline_hash, actual_hash);
-    let old_baseline: Option<String> =
-      sqlx::query_scalar("SELECT content_hash FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2")
-        .bind(profile_id)
-        .bind(&old_blob_key)
-        .fetch_optional(&pool)
-        .await
-        .expect("check obsolete baseline deletion");
-    assert!(
-      old_baseline.is_none(),
-      "obsolete baseline row for replaced blob_key must be deleted"
+        .expect("check cleaned conflict promotion ledger");
+    assert_eq!(
+      remaining_promotions, 0,
+      "committed file conflict must clean up its durable promotion ledger row"
     );
     let marker: String = sqlx::query_scalar("SELECT resolution FROM git_sync_file_conflicts WHERE id = $1")
       .bind(conflict.id)
@@ -1966,6 +1978,11 @@ async fn real_git2_bare_repo_conflict_resolution_locks_materializes_and_converge
       default_office_sync_mode: OfficeSyncMode::ConvertAll,
       default_standalone_file_mode: StandaloneFileMode::DocumentsOnly,
       allow_workspace_file_handling_override: true,
+      mime_policy: myoxus_application::mime_policy::MimePolicyConfig {
+        allowlist: state.config.git_sync.mime_allowlist_admin.clone(),
+        blocklist: state.config.git_sync.mime_blocklist_admin.clone(),
+        mode: myoxus_application::mime_policy::MimeValidationMode::Strict,
+      },
     };
 
     let acquired_keys = Arc::new(Mutex::new(Vec::new()));
@@ -2248,25 +2265,26 @@ async fn real_git2_bare_repo_conflict_resolution_locks_materializes_and_converge
       .expect("BlobService must read resolved GitWins PNG");
     assert_eq!(downloaded_png.data.as_ref(), png_v2.as_slice());
 
+    let (new_baseline_blob_key, new_baseline_hash): (String, String) = sqlx::query_as(
+      "SELECT blob_key, content_hash FROM git_sync_file_baselines WHERE profile_id = $1 AND repo_path = 'content/standalone.png'",
+    )
+    .bind(profile.id)
+    .fetch_one(&pool)
+    .await
+    .expect("new file baseline");
+    assert_eq!(new_baseline_blob_key, expected_png_blob_key);
+    assert_eq!(new_baseline_hash, png_v2_hash);
     let old_baseline_present: Option<String> =
       sqlx::query_scalar("SELECT content_hash FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2")
         .bind(profile.id)
         .bind(&old_file_blob_key)
         .fetch_optional(&pool)
         .await
-        .expect("check obsolete baseline cleanup");
+        .expect("check replaced blob_key baseline");
     assert!(
       old_baseline_present.is_none(),
-      "obsolete git_sync_file_baselines row must be removed when blob_key changes"
+      "per-path baseline update must replace old blob_key in place without leaving orphans"
     );
-    let new_baseline_hash: String =
-      sqlx::query_scalar("SELECT content_hash FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2")
-        .bind(profile.id)
-        .bind(&expected_png_blob_key)
-        .fetch_one(&pool)
-        .await
-        .expect("new file baseline");
-    assert_eq!(new_baseline_hash, png_v2_hash);
 
     // Delete mirror again to prove resolve_document_conflict also materializes cold mirrors.
     std::fs::remove_dir_all(&mirror_path).expect("remove mirror before doc resolution");
@@ -2357,6 +2375,1611 @@ async fn real_git2_bare_repo_conflict_resolution_locks_materializes_and_converge
     assert_eq!(
       head_after_r4, head_after_r3,
       "steady-state follow-up sync after conflict resolution must converge with 0 new Git commits"
+    );
+  })
+  .catch_unwind()
+  .await;
+
+  cleanup(&pool, ws_id, admin_id).await;
+  helpers::cleanup_users(&pool, &[admin_id]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}
+
+#[tokio::test]
+async fn sibling_identical_blob_paths_preserve_independent_baselines_across_myoxus_wins_and_delete() {
+  let (_, pool, auth_store) = helpers::setup_app().await;
+  let (admin_id, _) = helpers::seed_admin(&pool, &auth_store).await;
+  let (ws_id, profile_id) = seed_profile(&pool, admin_id).await;
+  use futures_util::FutureExt;
+  let outcome = std::panic::AssertUnwindSafe(async {
+    use myoxus_application::git_sync::file_reconcile::{GitFileEntry, reconcile_files};
+    use myoxus_domain::git_sync::GitSyncFileBaseline;
+    use sha2::{Digest, Sha256};
+
+    let store = SqlxGitSyncStore::new(pool.clone());
+    let profile = store.get_profile(profile_id).await.expect("load profile");
+    let run_id = seed_run(&pool, profile_id).await;
+
+    let shared_bytes = b"\x89PNG\r\n\x1a\nidentical-sibling-bytes".to_vec();
+    let shared_hash = hex::encode(Sha256::digest(&shared_bytes));
+    let shared_blob_key = blob_key_for_content(profile_id, &shared_hash);
+    let path_a = "assets/copy-a.png";
+    let path_b = "assets/copy-b.png";
+
+    let binding_a = Uuid::new_v4();
+    let binding_b = Uuid::new_v4();
+    for (id, repo_path) in [(binding_a, path_a), (binding_b, path_b)] {
+      sqlx::query(
+        "INSERT INTO git_sync_file_bindings
+           (id, profile_id, workspace_id, blob_key, repo_path, content_hash, mime_type, file_size)
+         VALUES ($1, $2, $3, $4, $5, $6, 'image/png', $7)",
+      )
+      .bind(id)
+      .bind(profile_id)
+      .bind(ws_id)
+      .bind(&shared_blob_key)
+      .bind(repo_path)
+      .bind(&shared_hash)
+      .bind(shared_bytes.len() as i64)
+      .execute(&pool)
+      .await
+      .expect("seed sibling file binding");
+
+      store
+        .upsert_file_baseline(&GitSyncFileBaseline {
+          id: Uuid::new_v4(),
+          profile_id,
+          blob_key: shared_blob_key.clone(),
+          repo_path: repo_path.to_string(),
+          content_hash: shared_hash.clone(),
+          commit_oid: Some("1111111111111111111111111111111111111111".to_string()),
+          synced_at: chrono::Utc::now(),
+        })
+        .await
+        .expect("seed sibling per-path baseline");
+    }
+
+    let initial_baselines = store
+      .get_file_baselines_by_profile(profile_id)
+      .await
+      .expect("load sibling baselines");
+    assert_eq!(
+      initial_baselines.len(),
+      2,
+      "identical-byte siblings must maintain two distinct per-path baseline rows"
+    );
+
+    // Resolve BothModified on `copy-a.png` via MyoxusWins.
+    let git_new_hash = hex::encode(Sha256::digest(b"git-edited-copy-a"));
+    let myoxus_new_hash = hex::encode(Sha256::digest(b"myoxus-edited-copy-a"));
+    let conflict_id = Uuid::new_v4();
+    sqlx::query(
+      "INSERT INTO git_sync_file_conflicts
+         (id, profile_id, run_id, binding_id, blob_key, repo_path, conflict_type, resolution,
+          git_hash, myoxus_hash, baseline_hash)
+       VALUES ($1, $2, $3, $4, $5, $6, 'BothModified', 'Open', $7, $8, $9)",
+    )
+    .bind(conflict_id)
+    .bind(profile_id)
+    .bind(run_id)
+    .bind(binding_a)
+    .bind(&shared_blob_key)
+    .bind(path_a)
+    .bind(&git_new_hash)
+    .bind(&myoxus_new_hash)
+    .bind(&shared_hash)
+    .execute(&pool)
+    .await
+    .expect("seed conflict on copy-a");
+
+    let conflict = store.get_file_conflict(conflict_id).await.expect("load conflict");
+    let ctx = ConflictResolutionContext {
+      store: &store,
+      profile: &profile,
+      resolved_by: admin_id,
+      blob_storage: None,
+      config: None,
+      policy: None,
+      locks: None,
+      lock_redis: None,
+    };
+    resolve_file_conflict_with_prepared_git_repo(
+      &ctx,
+      &conflict,
+      ConflictResolution::MyoxusWins,
+      None,
+      Some("2222222"),
+    )
+    .await
+    .expect("MyoxusWins resolution on copy-a");
+
+    let baselines_after_resolve = store
+      .get_file_baselines_by_profile(profile_id)
+      .await
+      .expect("reload baselines after MyoxusWins");
+    let hash_for = |path: &str| {
+      baselines_after_resolve
+        .iter()
+        .find(|b| b.repo_path == path)
+        .map(|b| b.content_hash.as_str())
+    };
+    assert_eq!(
+      hash_for(path_a),
+      Some(git_new_hash.as_str()),
+      "copy-a baseline must advance to Git's hash so next sync pushes Myoxus"
+    );
+    assert_eq!(
+      hash_for(path_b),
+      Some(shared_hash.as_str()),
+      "sibling copy-b baseline sharing blob_key must remain untouched"
+    );
+
+    // Reconcile both siblings: copy-a pushes to Git while untouched copy-b is NoChange.
+    let bindings_after_resolve = store
+      .get_file_bindings_by_profile(profile_id)
+      .await
+      .expect("reload file bindings");
+    let mut git_files = HashMap::from([
+      (
+        path_a.to_string(),
+        GitFileEntry {
+          content_hash: git_new_hash.clone(),
+          bytes: b"git-edited-copy-a".to_vec(),
+          mime_type: "image/png".to_string(),
+        },
+      ),
+      (
+        path_b.to_string(),
+        GitFileEntry {
+          content_hash: shared_hash.clone(),
+          bytes: shared_bytes.clone(),
+          mime_type: "image/png".to_string(),
+        },
+      ),
+    ]);
+    let actions = reconcile_files(
+      &mut git_files,
+      &bindings_after_resolve,
+      &baselines_after_resolve,
+      SyncDirection::Bidirectional,
+    );
+    assert!(
+      actions.iter().any(|action| matches!(
+        action,
+        FileReconcileAction::PushToGit { repo_path, content_hash, .. }
+          if repo_path == path_a && content_hash == &myoxus_new_hash
+      )),
+      "copy-a must plan PushToGit after MyoxusWins, got {actions:?}"
+    );
+    assert!(
+      actions
+        .iter()
+        .any(|action| matches!(action, FileReconcileAction::NoChange { repo_path } if repo_path == path_b)),
+      "untouched sibling copy-b must stay NoChange, got {actions:?}"
+    );
+
+    // Deleting copy-a through persistence draft + commit_post_push removes ONLY copy-a's baseline.
+    sqlx::query(
+      "UPDATE git_sync_runs
+       SET status = 'Completed',
+           commit_after = '1111111111111111111111111111111111111111',
+           observed_remote_oid = '1111111111111111111111111111111111111111',
+           finished_at = now()
+       WHERE id = $1",
+    )
+    .bind(run_id)
+    .execute(&pool)
+    .await
+    .expect("complete prior run before delete run");
+    let delete_action = vec![FileReconcileAction::DeleteFromMyoxus {
+      repo_path: path_a.to_string(),
+      blob_key: shared_blob_key.clone(),
+    }];
+    let delete_run_id = seed_running_run(&pool, profile_id).await;
+    let draft = myoxus_api::git_sync_engine::persist::build_persistence_draft(
+      myoxus_api::git_sync_engine::persist::PersistenceDraftInput {
+        actions: &[],
+        baseline_path_seeds: &[],
+        post_run_planned_paths: &HashMap::new(),
+        myoxus_docs: &[],
+        existing_bindings: &[],
+        git_files: &[],
+        written_paths: &HashMap::new(),
+        written_git_hashes: &HashMap::new(),
+        updated_source_blob_keys: &HashMap::new(),
+        file_actions: &delete_action,
+        existing_file_bindings: &bindings_after_resolve,
+        prepared_documents: &[],
+        imported_hashes: &HashMap::new(),
+        prepared_source_blob_keys: &HashMap::new(),
+        document_asset_writes: Vec::new(),
+        blob_extracted_search_text: Vec::new(),
+        primary_mode_updates: Vec::new(),
+        profile: &profile,
+        run_id: delete_run_id,
+      },
+    )
+    .expect("build delete persistence draft");
+    assert_eq!(
+      draft.file_baseline_deletes,
+      vec![path_a.to_string()],
+      "file_baseline_deletes must key on repo_path, not blob_key"
+    );
+
+    let mut delete_run = store.get_run(delete_run_id).await.expect("load running run");
+    let job_id = format!("git-sync-{delete_run_id}");
+    delete_run.job_id = Some(job_id.clone());
+    sqlx::query("UPDATE git_sync_runs SET job_id = $2 WHERE id = $1")
+      .bind(delete_run_id)
+      .bind(&job_id)
+      .execute(&pool)
+      .await
+      .expect("bind job_id");
+    let finalization_draft = myoxus_application::git_sync::finalization::GitSyncRunFinalizationDraft {
+      run: delete_run,
+      workspace_id: ws_id,
+      expected_job_id: job_id,
+      document_upserts: Vec::new(),
+      document_deletes: Vec::new(),
+      persistence: draft,
+      blob_promotion_ids: Vec::new(),
+      partial: None,
+      organizer_plan: None,
+    };
+    let post_push_plan = finalization_draft
+      .bind_remote_oid("3333333333333333333333333333333333333333")
+      .expect("bind remote oid");
+    store
+      .commit_post_push(&post_push_plan)
+      .await
+      .expect("commit post-push delete of copy-a");
+
+    let baselines_after_delete = store
+      .get_file_baselines_by_profile(profile_id)
+      .await
+      .expect("load baselines after delete");
+    assert_eq!(
+      baselines_after_delete.len(),
+      1,
+      "deleting copy-a must preserve sibling copy-b baseline"
+    );
+    assert_eq!(baselines_after_delete[0].repo_path, path_b);
+    assert_eq!(baselines_after_delete[0].blob_key, shared_blob_key);
+    assert_eq!(baselines_after_delete[0].content_hash, shared_hash);
+  })
+  .catch_unwind()
+  .await;
+
+  cleanup(&pool, ws_id, admin_id).await;
+  helpers::cleanup_users(&pool, &[admin_id]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}
+
+#[tokio::test]
+async fn uncommitted_conflict_blob_promotion_with_null_run_id_is_reclaimed_by_recovery() {
+  let (_, pool, auth_store) = helpers::setup_app().await;
+  let (admin_id, _) = helpers::seed_admin(&pool, &auth_store).await;
+  let (ws_id, profile_id) = seed_profile(&pool, admin_id).await;
+  use futures_util::FutureExt;
+  let outcome = std::panic::AssertUnwindSafe(async {
+    use myoxus_api::git_sync_engine::executor::{BlobPromotionRequest, promote_blob_durable};
+    use myoxus_api::git_sync_engine::runner::{RunnerConfig, reconcile_stale_running_runs};
+    use sha2::{Digest, Sha256};
+
+    let store = SqlxGitSyncStore::new(pool.clone());
+    let storage = FileConflictBlobStorage::default();
+
+    // 1. Promote an uncommitted conflict blob (`run_id IS NULL`) simulating a
+    //    crash before `commit_resolved_{file,document}_conflict`.
+    let uncommitted_bytes = b"\x89PNG\r\n\x1a\ncrashed-conflict-uncommitted".to_vec();
+    let uncommitted_hash = hex::encode(Sha256::digest(&uncommitted_bytes));
+    let uncommitted = promote_blob_durable(BlobPromotionRequest {
+      blob_storage: &storage,
+      workspace_id: ws_id,
+      profile_id,
+      repo_path: "assets/crashed-conflict.png",
+      content_hash: &uncommitted_hash,
+      bytes: &uncommitted_bytes,
+      mime_type: "image/png",
+      blob_key_override: None,
+      promotion_context: Some((&store, None)),
+    })
+    .await
+    .expect("promote uncommitted conflict blob");
+    let uncommitted_id = uncommitted.promotion_id.expect("uncommitted promotion_id");
+    let uncommitted_stage = uncommitted.stage_key.as_deref().expect("uncommitted stage_key");
+    assert!(uncommitted.newly_promoted);
+
+    let ledger_state: (Option<Uuid>, Option<bool>, bool) =
+      sqlx::query_as("SELECT run_id, newly_promoted, db_committed FROM git_sync_blob_promotions WHERE id = $1")
+        .bind(uncommitted_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read conflict promotion ledger");
+    assert_eq!(ledger_state, (None, Some(true), false));
+    assert!(storage.get(uncommitted_stage).is_some());
+    assert!(storage.get(&uncommitted.storage_key).is_some());
+
+    // 2. Promote a second conflict blob and mark it `db_committed = true`
+    //    (simulating a crash after SQL commit before stage cleanup).
+    let committed_bytes = b"\x89PNG\r\n\x1a\ncrashed-conflict-committed".to_vec();
+    let committed_hash = hex::encode(Sha256::digest(&committed_bytes));
+    let committed = promote_blob_durable(BlobPromotionRequest {
+      blob_storage: &storage,
+      workspace_id: ws_id,
+      profile_id,
+      repo_path: "assets/committed-conflict.png",
+      content_hash: &committed_hash,
+      bytes: &committed_bytes,
+      mime_type: "image/png",
+      blob_key_override: None,
+      promotion_context: Some((&store, None)),
+    })
+    .await
+    .expect("promote committed conflict blob");
+    let committed_id = committed.promotion_id.expect("committed promotion_id");
+    let committed_stage = committed.stage_key.as_deref().expect("committed stage_key");
+    sqlx::query("UPDATE git_sync_blob_promotions SET db_committed = true WHERE id = $1")
+      .bind(committed_id)
+      .execute(&pool)
+      .await
+      .expect("mark committed conflict promotion");
+
+    // A fresh (not yet aged) promotion must not be reclaimed prematurely.
+    let runner_config = RunnerConfig::default();
+    reconcile_stale_running_runs(&pool, &runner_config, &storage).await;
+    let still_present: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM git_sync_blob_promotions WHERE id = $1)")
+      .bind(uncommitted_id)
+      .fetch_one(&pool)
+      .await
+      .expect("fresh promotion check");
+    assert!(still_present, "fresh conflict promotion must not be reclaimed early");
+    assert!(storage.get(&uncommitted.storage_key).is_some());
+
+    // Age both conflict promotions past the recovery cutoff and run recovery.
+    sqlx::query("UPDATE git_sync_blob_promotions SET created_at = now() - interval '2 hours' WHERE id = ANY($1)")
+      .bind([uncommitted_id, committed_id])
+      .execute(&pool)
+      .await
+      .expect("backdate conflict promotions");
+
+    reconcile_stale_running_runs(&pool, &runner_config, &storage).await;
+
+    // Uncommitted conflict promotion: stage, unreferenced final object, and ledger row all reclaimed.
+    assert!(
+      storage.get(uncommitted_stage).is_none(),
+      "recovery must delete uncommitted conflict stage object"
+    );
+    assert!(
+      storage.get(&uncommitted.storage_key).is_none(),
+      "recovery must delete unreferenced final object for uncommitted run_id IS NULL promotion"
+    );
+    let uncommitted_ledger_exists: bool =
+      sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM git_sync_blob_promotions WHERE id = $1)")
+        .bind(uncommitted_id)
+        .fetch_one(&pool)
+        .await
+        .expect("check uncommitted ledger deletion");
+    assert!(
+      !uncommitted_ledger_exists,
+      "recovery must delete reclaimed uncommitted conflict promotion ledger row"
+    );
+
+    // Committed conflict promotion: stage & ledger row cleaned, final object preserved!
+    assert!(
+      storage.get(committed_stage).is_none(),
+      "recovery must delete leftover stage for committed conflict promotion"
+    );
+    assert_eq!(
+      storage.get(&committed.storage_key).as_deref(),
+      Some(committed_bytes.as_slice()),
+      "recovery must preserve final object when db_committed = true"
+    );
+    let committed_ledger_exists: bool =
+      sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM git_sync_blob_promotions WHERE id = $1)")
+        .bind(committed_id)
+        .fetch_one(&pool)
+        .await
+        .expect("check committed ledger deletion");
+    assert!(
+      !committed_ledger_exists,
+      "recovery must delete cleaned committed conflict promotion ledger row"
+    );
+  })
+  .catch_unwind()
+  .await;
+
+  cleanup(&pool, ws_id, admin_id).await;
+  helpers::cleanup_users(&pool, &[admin_id]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}
+
+#[tokio::test]
+async fn file_modify_vs_delete_and_delete_vs_modify_converge_across_git_wins_and_myoxus_wins() {
+  let (_, pool, auth_store) = helpers::setup_app().await;
+  let (admin_id, _) = helpers::seed_admin(&pool, &auth_store).await;
+  let (ws_id, profile_id) = seed_profile(&pool, admin_id).await;
+  use futures_util::FutureExt;
+  let outcome = std::panic::AssertUnwindSafe(async {
+    use myoxus_api::git_sync_engine::conflicts::resolve_file_conflict;
+    use myoxus_api::git_sync_engine::persist::{PersistenceDraftInput, build_persistence_draft};
+    use myoxus_application::git_sync::file_reconcile::{GitFileEntry, reconcile_files};
+    use myoxus_domain::git_sync::{ConflictType, GitSyncFileBaseline};
+    use myoxus_infrastructure::git_sync::{GitSyncStoreError, ResolvedFileConflictCommit};
+    use sha2::{Digest, Sha256};
+
+    let store = SqlxGitSyncStore::new(pool.clone());
+    let profile = store.get_profile(profile_id).await.expect("load profile");
+    let run_id = seed_run(&pool, profile_id).await;
+    let blob_storage = Arc::new(FileConflictBlobStorage::default());
+
+    let png_base = b"\x89PNG\r\n\x1a\nbase-bytes".to_vec();
+    let png_myoxus = b"\x89PNG\r\n\x1a\nmyoxus-modified-bytes".to_vec();
+    let png_git_v2 = b"\x89PNG\r\n\x1a\ngit-modified-v2-bytes".to_vec();
+    let png_git_v3 = b"\x89PNG\r\n\x1a\ngit-modified-v3-bytes".to_vec();
+    let base_hash = hex::encode(Sha256::digest(&png_base));
+    let myoxus_hash = hex::encode(Sha256::digest(&png_myoxus));
+    let git_v2_hash = hex::encode(Sha256::digest(&png_git_v2));
+    let git_v3_hash = hex::encode(Sha256::digest(&png_git_v3));
+
+    // Seed sibling control baseline to verify delete_baseline_repo_path never touches unrelated paths.
+    let sibling_path = "assets/untouched-sibling.png";
+    let sibling_blob_key = blob_key_for_content(profile_id, &base_hash);
+    store
+      .upsert_file_baseline(&GitSyncFileBaseline {
+        id: Uuid::new_v4(),
+        profile_id,
+        blob_key: sibling_blob_key.clone(),
+        repo_path: sibling_path.to_string(),
+        content_hash: base_hash.clone(),
+        commit_oid: Some("1111111111111111111111111111111111111111".to_string()),
+        synced_at: chrono::Utc::now(),
+      })
+      .await
+      .expect("seed sibling baseline");
+
+    // ── 1. ModifyVsDelete + GitWins (skips Git mirror prep, tombstones binding, deletes baseline) ──
+    let mvd_git_path = "assets/mvd-git-wins.png";
+    let mvd_git_binding_id = Uuid::new_v4();
+    let mvd_git_blob_key = blob_key_for_content(profile_id, &myoxus_hash);
+    sqlx::query(
+      "INSERT INTO git_sync_file_bindings
+         (id, profile_id, workspace_id, blob_key, repo_path, content_hash, mime_type, file_size, tombstoned)
+       VALUES ($1, $2, $3, $4, $5, $6, 'image/png', $7, false)",
+    )
+    .bind(mvd_git_binding_id)
+    .bind(profile_id)
+    .bind(ws_id)
+    .bind(&mvd_git_blob_key)
+    .bind(mvd_git_path)
+    .bind(&myoxus_hash)
+    .bind(png_myoxus.len() as i64)
+    .execute(&pool)
+    .await
+    .expect("seed mvd-git-wins binding");
+    store
+      .upsert_file_baseline(&GitSyncFileBaseline {
+        id: Uuid::new_v4(),
+        profile_id,
+        blob_key: sibling_blob_key.clone(),
+        repo_path: mvd_git_path.to_string(),
+        content_hash: base_hash.clone(),
+        commit_oid: Some("1111111111111111111111111111111111111111".to_string()),
+        synced_at: chrono::Utc::now(),
+      })
+      .await
+      .expect("seed mvd-git-wins baseline");
+
+    let all_bindings = store
+      .get_file_bindings_by_profile_for_view(profile_id, true)
+      .await
+      .expect("load file bindings");
+    let all_baselines = store
+      .get_file_baselines_by_profile(profile_id)
+      .await
+      .expect("load file baselines");
+    let mvd_actions = reconcile_files(
+      &mut HashMap::new(),
+      &all_bindings,
+      &all_baselines,
+      SyncDirection::Bidirectional,
+    );
+    assert!(matches!(
+      mvd_actions.as_slice(),
+      [FileReconcileAction::Conflict {
+        repo_path,
+        conflict_type: ConflictType::ModifyVsDelete,
+        git_hash,
+        myoxus_hash: mh,
+        baseline_hash: bh,
+      }] if repo_path == mvd_git_path && git_hash.is_empty() && mh == &myoxus_hash && bh == &base_hash
+    ));
+
+    let mvd_draft = build_persistence_draft(PersistenceDraftInput {
+      actions: &[],
+      baseline_path_seeds: &[],
+      post_run_planned_paths: &HashMap::new(),
+      myoxus_docs: &[],
+      existing_bindings: &[],
+      git_files: &[],
+      written_paths: &HashMap::new(),
+      written_git_hashes: &HashMap::new(),
+      updated_source_blob_keys: &HashMap::new(),
+      file_actions: &mvd_actions,
+      existing_file_bindings: &all_bindings,
+      prepared_documents: &[],
+      imported_hashes: &HashMap::new(),
+      prepared_source_blob_keys: &HashMap::new(),
+      document_asset_writes: Vec::new(),
+      blob_extracted_search_text: Vec::new(),
+      primary_mode_updates: Vec::new(),
+      profile: &profile,
+      run_id,
+    })
+    .expect("build mvd persistence draft");
+    assert_eq!(mvd_draft.file_conflicts.len(), 1);
+    let mvd_conflict = &mvd_draft.file_conflicts[0];
+    assert_eq!(mvd_conflict.conflict_type, ConflictType::ModifyVsDelete);
+    assert_eq!(
+      mvd_conflict.git_hash, None,
+      "missing git_hash must persist as NULL instead of empty string"
+    );
+    assert_eq!(mvd_conflict.myoxus_hash.as_deref(), Some(myoxus_hash.as_str()));
+    assert_eq!(mvd_conflict.baseline_hash.as_deref(), Some(base_hash.as_str()));
+    store
+      .create_file_conflict(mvd_conflict)
+      .await
+      .expect("persist ModifyVsDelete conflict");
+
+    // Verify store validation rejects setting both `baseline` and `delete_baseline_repo_path`.
+    let invalid_commit = store
+      .commit_resolved_file_conflict(ResolvedFileConflictCommit {
+        workspace_id: ws_id,
+        profile_id,
+        conflict_id: mvd_conflict.id,
+        resolution: ConflictResolution::GitWins,
+        resolved_by: admin_id,
+        binding: None,
+        baseline: Some(GitSyncFileBaseline {
+          id: Uuid::new_v4(),
+          profile_id,
+          blob_key: sibling_blob_key.clone(),
+          repo_path: mvd_git_path.to_string(),
+          content_hash: base_hash.clone(),
+          commit_oid: None,
+          synced_at: chrono::Utc::now(),
+        }),
+        delete_baseline_repo_path: Some(mvd_git_path.to_string()),
+        register_blob_metadata: false,
+        promotion_ids: Vec::new(),
+      })
+      .await;
+    assert!(
+      matches!(invalid_commit, Err(GitSyncStoreError::Validation(_))),
+      "store must reject simultaneous baseline upsert and baseline deletion, got {invalid_commit:?}"
+    );
+
+    // Resolve via top-level `resolve_file_conflict` with NO config/policy/locks/redis/blob_storage:
+    // proves `ModifyVsDelete + GitWins` skips Git mirror preparation completely.
+    let no_mirror_ctx = ConflictResolutionContext {
+      store: &store,
+      profile: &profile,
+      resolved_by: admin_id,
+      blob_storage: None,
+      config: None,
+      policy: None,
+      locks: None,
+      lock_redis: None,
+    };
+    resolve_file_conflict(&no_mirror_ctx, mvd_conflict, ConflictResolution::GitWins)
+      .await
+      .expect("ModifyVsDelete + GitWins must commit without preparing Git mirror");
+
+    let tombstoned_after = store
+      .get_file_binding(mvd_git_binding_id)
+      .await
+      .expect("reload tombstoned binding");
+    assert!(
+      tombstoned_after.tombstoned,
+      "ModifyVsDelete + GitWins must tombstone binding"
+    );
+    let baselines_after_mvd_git = store
+      .get_file_baselines_by_profile(profile_id)
+      .await
+      .expect("reload baselines");
+    assert!(
+      !baselines_after_mvd_git.iter().any(|b| b.repo_path == mvd_git_path),
+      "ModifyVsDelete + GitWins must delete per-path baseline"
+    );
+    assert!(
+      baselines_after_mvd_git.iter().any(|b| b.repo_path == sibling_path),
+      "unrelated sibling baseline must survive"
+    );
+
+    let bindings_after_mvd_git = store
+      .get_file_bindings_by_profile_for_view(profile_id, true)
+      .await
+      .expect("reload all bindings");
+    let next_mvd_git = reconcile_files(
+      &mut HashMap::new(),
+      &bindings_after_mvd_git,
+      &baselines_after_mvd_git,
+      SyncDirection::Bidirectional,
+    );
+    assert!(
+      next_mvd_git
+        .iter()
+        .all(|a| matches!(a, FileReconcileAction::NoChange { .. })),
+      "ModifyVsDelete + GitWins must converge to NoChange on next sync, got {next_mvd_git:?}"
+    );
+
+    // ── 2. ModifyVsDelete + MyoxusWins (no git_hash required, active binding kept, baseline deleted -> PushToGit) ──
+    let mvd_myoxus_path = "assets/mvd-myoxus-wins.png";
+    let mvd_myoxus_binding_id = Uuid::new_v4();
+    sqlx::query(
+      "INSERT INTO git_sync_file_bindings
+         (id, profile_id, workspace_id, blob_key, repo_path, content_hash, mime_type, file_size, tombstoned)
+       VALUES ($1, $2, $3, $4, $5, $6, 'image/png', $7, false)",
+    )
+    .bind(mvd_myoxus_binding_id)
+    .bind(profile_id)
+    .bind(ws_id)
+    .bind(&mvd_git_blob_key)
+    .bind(mvd_myoxus_path)
+    .bind(&myoxus_hash)
+    .bind(png_myoxus.len() as i64)
+    .execute(&pool)
+    .await
+    .expect("seed mvd-myoxus-wins binding");
+    store
+      .upsert_file_baseline(&GitSyncFileBaseline {
+        id: Uuid::new_v4(),
+        profile_id,
+        blob_key: sibling_blob_key.clone(),
+        repo_path: mvd_myoxus_path.to_string(),
+        content_hash: base_hash.clone(),
+        commit_oid: Some("1111111111111111111111111111111111111111".to_string()),
+        synced_at: chrono::Utc::now(),
+      })
+      .await
+      .expect("seed mvd-myoxus-wins baseline");
+
+    let mvd_myoxus_conflict_id = Uuid::new_v4();
+    let mvd_myoxus_conflict = GitSyncFileConflict {
+      id: mvd_myoxus_conflict_id,
+      profile_id,
+      run_id,
+      binding_id: Some(mvd_myoxus_binding_id),
+      blob_key: Some(mvd_git_blob_key.clone()),
+      repo_path: mvd_myoxus_path.to_string(),
+      conflict_type: ConflictType::ModifyVsDelete,
+      resolution: ConflictResolution::Open,
+      git_hash: None,
+      myoxus_hash: Some(myoxus_hash.clone()),
+      baseline_hash: Some(base_hash.clone()),
+      created_at: chrono::Utc::now(),
+      resolved_at: None,
+      resolved_by: None,
+    };
+    store
+      .create_file_conflict(&mvd_myoxus_conflict)
+      .await
+      .expect("persist ModifyVsDelete MyoxusWins conflict");
+    resolve_file_conflict_with_prepared_git_repo(
+      &no_mirror_ctx,
+      &mvd_myoxus_conflict,
+      ConflictResolution::MyoxusWins,
+      None,
+      None,
+    )
+    .await
+    .expect("ModifyVsDelete + MyoxusWins must succeed without git_hash");
+
+    let active_after = store
+      .get_file_binding(mvd_myoxus_binding_id)
+      .await
+      .expect("reload active binding");
+    assert!(!active_after.tombstoned);
+    assert_eq!(active_after.content_hash, myoxus_hash);
+    let baselines_after_mvd_myoxus = store
+      .get_file_baselines_by_profile(profile_id)
+      .await
+      .expect("reload baselines");
+    assert!(
+      !baselines_after_mvd_myoxus
+        .iter()
+        .any(|b| b.repo_path == mvd_myoxus_path),
+      "ModifyVsDelete + MyoxusWins must delete per-path baseline so next sync pushes to Git"
+    );
+    let bindings_after_mvd_myoxus = store
+      .get_file_bindings_by_profile_for_view(profile_id, true)
+      .await
+      .expect("reload bindings");
+    let next_mvd_myoxus = reconcile_files(
+      &mut HashMap::new(),
+      &bindings_after_mvd_myoxus,
+      &baselines_after_mvd_myoxus,
+      SyncDirection::Bidirectional,
+    );
+    assert!(
+      next_mvd_myoxus.iter().any(|action| matches!(
+        action,
+        FileReconcileAction::PushToGit { repo_path, content_hash, .. }
+          if repo_path == mvd_myoxus_path && content_hash == &myoxus_hash
+      )),
+      "ModifyVsDelete + MyoxusWins must plan PushToGit on next sync, got {next_mvd_myoxus:?}"
+    );
+
+    // ── 3. DeleteVsModify (tombstoned binding) + GitWins (revives binding with detected MIME -> NoChange) ──
+    let dvm_git_path = "assets/dvm-git-wins.png";
+    let dvm_git_binding_id = Uuid::new_v4();
+    sqlx::query(
+      "INSERT INTO git_sync_file_bindings
+         (id, profile_id, workspace_id, blob_key, repo_path, content_hash, mime_type, file_size, tombstoned)
+       VALUES ($1, $2, $3, $4, $5, $6, 'text/plain', 10, true)",
+    )
+    .bind(dvm_git_binding_id)
+    .bind(profile_id)
+    .bind(ws_id)
+    .bind(&sibling_blob_key)
+    .bind(dvm_git_path)
+    .bind(&base_hash)
+    .execute(&pool)
+    .await
+    .expect("seed tombstoned dvm-git-wins binding");
+    store
+      .upsert_file_baseline(&GitSyncFileBaseline {
+        id: Uuid::new_v4(),
+        profile_id,
+        blob_key: sibling_blob_key.clone(),
+        repo_path: dvm_git_path.to_string(),
+        content_hash: base_hash.clone(),
+        commit_oid: Some("1111111111111111111111111111111111111111".to_string()),
+        synced_at: chrono::Utc::now(),
+      })
+      .await
+      .expect("seed dvm-git-wins baseline");
+
+    let bindings_before_dvm = store
+      .get_file_bindings_by_profile_for_view(profile_id, true)
+      .await
+      .expect("load bindings");
+    let baselines_before_dvm = store
+      .get_file_baselines_by_profile(profile_id)
+      .await
+      .expect("load baselines");
+    let mut git_dvm_map = HashMap::from([(
+      dvm_git_path.to_string(),
+      GitFileEntry {
+        content_hash: git_v2_hash.clone(),
+        bytes: png_git_v2.clone(),
+        mime_type: "image/png".to_string(),
+      },
+    )]);
+    let dvm_actions = reconcile_files(
+      &mut git_dvm_map,
+      &bindings_before_dvm,
+      &baselines_before_dvm,
+      SyncDirection::Bidirectional,
+    );
+    let dvm_action = dvm_actions
+      .iter()
+      .find(|a| matches!(a, FileReconcileAction::Conflict { repo_path, .. } if repo_path == dvm_git_path))
+      .cloned()
+      .expect("DeleteVsModify action for tombstoned binding");
+    assert!(matches!(
+      &dvm_action,
+      FileReconcileAction::Conflict {
+        conflict_type: ConflictType::DeleteVsModify,
+        git_hash,
+        myoxus_hash,
+        baseline_hash,
+        ..
+      } if git_hash == &git_v2_hash && myoxus_hash.is_empty() && baseline_hash == &base_hash
+    ));
+
+    let dvm_draft = build_persistence_draft(PersistenceDraftInput {
+      actions: &[],
+      baseline_path_seeds: &[],
+      post_run_planned_paths: &HashMap::new(),
+      myoxus_docs: &[],
+      existing_bindings: &[],
+      git_files: &[],
+      written_paths: &HashMap::new(),
+      written_git_hashes: &HashMap::new(),
+      updated_source_blob_keys: &HashMap::new(),
+      file_actions: std::slice::from_ref(&dvm_action),
+      existing_file_bindings: &bindings_before_dvm,
+      prepared_documents: &[],
+      imported_hashes: &HashMap::new(),
+      prepared_source_blob_keys: &HashMap::new(),
+      document_asset_writes: Vec::new(),
+      blob_extracted_search_text: Vec::new(),
+      primary_mode_updates: Vec::new(),
+      profile: &profile,
+      run_id,
+    })
+    .expect("build dvm persistence draft");
+    let dvm_git_conflict = &dvm_draft.file_conflicts[0];
+    assert_eq!(dvm_git_conflict.conflict_type, ConflictType::DeleteVsModify);
+    assert_eq!(dvm_git_conflict.git_hash.as_deref(), Some(git_v2_hash.as_str()));
+    assert_eq!(
+      dvm_git_conflict.myoxus_hash, None,
+      "missing myoxus_hash must persist as NULL"
+    );
+    assert_eq!(dvm_git_conflict.baseline_hash.as_deref(), Some(base_hash.as_str()));
+    store
+      .create_file_conflict(dvm_git_conflict)
+      .await
+      .expect("persist DeleteVsModify GitWins conflict");
+
+    let git_repo = FileConflictGitRepo {
+      files: HashMap::from([(dvm_git_path.to_string(), png_git_v2.clone())]),
+    };
+    let blob_ctx = ConflictResolutionContext {
+      store: &store,
+      profile: &profile,
+      resolved_by: admin_id,
+      blob_storage: Some(blob_storage.as_ref()),
+      config: None,
+      policy: None,
+      locks: None,
+      lock_redis: None,
+    };
+    resolve_file_conflict_with_prepared_git_repo(
+      &blob_ctx,
+      dvm_git_conflict,
+      ConflictResolution::GitWins,
+      Some(&git_repo),
+      Some("2222222222222222222222222222222222222222"),
+    )
+    .await
+    .expect("DeleteVsModify + GitWins must revive binding and promote blob");
+
+    let revived = store
+      .get_file_binding(dvm_git_binding_id)
+      .await
+      .expect("reload revived binding");
+    assert!(!revived.tombstoned, "DeleteVsModify + GitWins must revive binding");
+    assert_eq!(revived.content_hash, git_v2_hash);
+    assert_eq!(
+      revived.mime_type, "image/png",
+      "DeleteVsModify + GitWins must persist freshly detected MIME instead of stale text/plain"
+    );
+    assert_eq!(revived.file_size, png_git_v2.len() as i64);
+    let expected_dvm_blob_key = blob_key_for_content(profile_id, &git_v2_hash);
+    assert_eq!(revived.blob_key, expected_dvm_blob_key);
+    let blob_mime: String = sqlx::query_scalar("SELECT mime FROM blobs WHERE workspace_id = $1 AND key = $2")
+      .bind(ws_id)
+      .bind(&expected_dvm_blob_key)
+      .fetch_one(&pool)
+      .await
+      .expect("blobs row registered");
+    assert_eq!(blob_mime, "image/png");
+    let remaining_promotions: i64 =
+      sqlx::query_scalar("SELECT COUNT(*)::bigint FROM git_sync_blob_promotions WHERE profile_id = $1")
+        .bind(profile_id)
+        .fetch_one(&pool)
+        .await
+        .expect("check promotions");
+    assert_eq!(remaining_promotions, 0);
+
+    let bindings_after_dvm_git = store
+      .get_file_bindings_by_profile_for_view(profile_id, true)
+      .await
+      .expect("reload bindings");
+    let baselines_after_dvm_git = store
+      .get_file_baselines_by_profile(profile_id)
+      .await
+      .expect("reload baselines");
+    let mut git_after_dvm_git = HashMap::from([(
+      dvm_git_path.to_string(),
+      GitFileEntry {
+        content_hash: git_v2_hash.clone(),
+        bytes: png_git_v2.clone(),
+        mime_type: "image/png".to_string(),
+      },
+    )]);
+    let next_dvm_git = reconcile_files(
+      &mut git_after_dvm_git,
+      &bindings_after_dvm_git,
+      &baselines_after_dvm_git,
+      SyncDirection::Bidirectional,
+    );
+    assert!(
+      next_dvm_git
+        .iter()
+        .any(|a| matches!(a, FileReconcileAction::NoChange { repo_path } if repo_path == dvm_git_path)),
+      "DeleteVsModify + GitWins must converge to NoChange on next sync, got {next_dvm_git:?}"
+    );
+
+    // ── 4. DeleteVsModify (tombstoned binding) + MyoxusWins (keeps tombstone, updates baseline -> DeleteFromGit) ──
+    let dvm_tomb_path = "assets/dvm-myoxus-wins-tombstoned.png";
+    let dvm_tomb_binding_id = Uuid::new_v4();
+    let dvm_tomb_blob_key = blob_key_for_repo_path(profile_id, dvm_tomb_path);
+    sqlx::query(
+      "INSERT INTO git_sync_file_bindings
+         (id, profile_id, workspace_id, blob_key, repo_path, content_hash, mime_type, file_size, tombstoned)
+       VALUES ($1, $2, $3, $4, $5, $6, 'image/png', 10, true)",
+    )
+    .bind(dvm_tomb_binding_id)
+    .bind(profile_id)
+    .bind(ws_id)
+    .bind(&dvm_tomb_blob_key)
+    .bind(dvm_tomb_path)
+    .bind(&base_hash)
+    .execute(&pool)
+    .await
+    .expect("seed tombstoned dvm-myoxus-wins binding");
+    store
+      .upsert_file_baseline(&GitSyncFileBaseline {
+        id: Uuid::new_v4(),
+        profile_id,
+        blob_key: dvm_tomb_blob_key.clone(),
+        repo_path: dvm_tomb_path.to_string(),
+        content_hash: base_hash.clone(),
+        commit_oid: Some("1111111111111111111111111111111111111111".to_string()),
+        synced_at: chrono::Utc::now(),
+      })
+      .await
+      .expect("seed dvm-myoxus-wins baseline");
+
+    let dvm_tomb_conflict = GitSyncFileConflict {
+      id: Uuid::new_v4(),
+      profile_id,
+      run_id,
+      binding_id: Some(dvm_tomb_binding_id),
+      blob_key: Some(dvm_tomb_blob_key.clone()),
+      repo_path: dvm_tomb_path.to_string(),
+      conflict_type: ConflictType::DeleteVsModify,
+      resolution: ConflictResolution::Open,
+      git_hash: Some(git_v2_hash.clone()),
+      myoxus_hash: None,
+      baseline_hash: Some(base_hash.clone()),
+      created_at: chrono::Utc::now(),
+      resolved_at: None,
+      resolved_by: None,
+    };
+    store
+      .create_file_conflict(&dvm_tomb_conflict)
+      .await
+      .expect("persist dvm-tomb conflict");
+    resolve_file_conflict_with_prepared_git_repo(
+      &no_mirror_ctx,
+      &dvm_tomb_conflict,
+      ConflictResolution::MyoxusWins,
+      None,
+      Some("3333333333333333333333333333333333333333"),
+    )
+    .await
+    .expect("DeleteVsModify + MyoxusWins (tombstoned binding) must succeed without myoxus_hash");
+
+    assert!(
+      store
+        .get_file_binding(dvm_tomb_binding_id)
+        .await
+        .expect("reload tombstoned binding")
+        .tombstoned
+    );
+    let bindings_after_dvm_tomb = store
+      .get_file_bindings_by_profile_for_view(profile_id, true)
+      .await
+      .expect("reload bindings");
+    let baselines_after_dvm_tomb = store
+      .get_file_baselines_by_profile(profile_id)
+      .await
+      .expect("reload baselines");
+    let mut git_after_dvm_tomb = HashMap::from([(
+      dvm_tomb_path.to_string(),
+      GitFileEntry {
+        content_hash: git_v2_hash.clone(),
+        bytes: png_git_v2.clone(),
+        mime_type: "image/png".to_string(),
+      },
+    )]);
+    let next_dvm_tomb = reconcile_files(
+      &mut git_after_dvm_tomb,
+      &bindings_after_dvm_tomb,
+      &baselines_after_dvm_tomb,
+      SyncDirection::Bidirectional,
+    );
+    assert!(
+      next_dvm_tomb.iter().any(|action| matches!(
+        action,
+        FileReconcileAction::DeleteFromGit { repo_path, blob_key }
+          if repo_path == dvm_tomb_path && blob_key == &dvm_tomb_blob_key
+      )),
+      "DeleteVsModify + MyoxusWins (tombstoned) must plan DeleteFromGit on next sync, got {next_dvm_tomb:?}"
+    );
+
+    // ── 5. DeleteVsModify (hard-deleted/missing binding with surviving baseline) + MyoxusWins -> DeleteFromGit ──
+    let dvm_missing_path = "assets/dvm-myoxus-wins-missing-binding.png";
+    store
+      .upsert_file_baseline(&GitSyncFileBaseline {
+        id: Uuid::new_v4(),
+        profile_id,
+        blob_key: "orphan-prior-blob".to_string(),
+        repo_path: dvm_missing_path.to_string(),
+        content_hash: base_hash.clone(),
+        commit_oid: Some("1111111111111111111111111111111111111111".to_string()),
+        synced_at: chrono::Utc::now(),
+      })
+      .await
+      .expect("seed surviving baseline without binding");
+
+    // Verify reconciliation surfaces DeleteVsModify even without any binding row.
+    let mut git_missing_before = HashMap::from([(
+      dvm_missing_path.to_string(),
+      GitFileEntry {
+        content_hash: git_v3_hash.clone(),
+        bytes: png_git_v3.clone(),
+        mime_type: "image/png".to_string(),
+      },
+    )]);
+    let baselines_for_missing = store
+      .get_file_baselines_by_profile(profile_id)
+      .await
+      .expect("reload baselines");
+    let missing_actions = reconcile_files(
+      &mut git_missing_before,
+      &bindings_after_dvm_tomb,
+      &baselines_for_missing,
+      SyncDirection::Bidirectional,
+    );
+    assert!(
+      missing_actions.iter().any(|action| matches!(
+        action,
+        FileReconcileAction::Conflict {
+          repo_path,
+          conflict_type: ConflictType::DeleteVsModify,
+          git_hash,
+          myoxus_hash,
+          baseline_hash,
+        } if repo_path == dvm_missing_path
+          && git_hash == &git_v3_hash
+          && myoxus_hash.is_empty()
+          && baseline_hash == &base_hash
+      )),
+      "missing binding with matching per-path baseline must emit DeleteVsModify, got {missing_actions:?}"
+    );
+
+    let dvm_missing_conflict = GitSyncFileConflict {
+      id: Uuid::new_v4(),
+      profile_id,
+      run_id,
+      binding_id: None,
+      blob_key: None,
+      repo_path: dvm_missing_path.to_string(),
+      conflict_type: ConflictType::DeleteVsModify,
+      resolution: ConflictResolution::Open,
+      git_hash: Some(git_v3_hash.clone()),
+      myoxus_hash: None,
+      baseline_hash: Some(base_hash.clone()),
+      created_at: chrono::Utc::now(),
+      resolved_at: None,
+      resolved_by: None,
+    };
+    store
+      .create_file_conflict(&dvm_missing_conflict)
+      .await
+      .expect("persist missing-binding DeleteVsModify conflict");
+    resolve_file_conflict_with_prepared_git_repo(
+      &no_mirror_ctx,
+      &dvm_missing_conflict,
+      ConflictResolution::MyoxusWins,
+      None,
+      Some("4444444444444444444444444444444444444444"),
+    )
+    .await
+    .expect("DeleteVsModify + MyoxusWins must succeed even when binding was hard-deleted");
+
+    assert!(
+      store
+        .get_file_binding_by_profile_path(profile_id, dvm_missing_path)
+        .await
+        .expect("check missing binding")
+        .is_none(),
+      "DeleteVsModify + MyoxusWins must not fabricate a binding row when none existed"
+    );
+    let expected_fallback_blob_key = blob_key_for_content(profile_id, &git_v3_hash);
+    let baselines_after_missing = store
+      .get_file_baselines_by_profile(profile_id)
+      .await
+      .expect("reload baselines after missing-binding MyoxusWins");
+    let updated_missing_baseline = baselines_after_missing
+      .iter()
+      .find(|b| b.repo_path == dvm_missing_path)
+      .expect("updated missing-binding baseline");
+    assert_eq!(updated_missing_baseline.content_hash, git_v3_hash);
+    assert_eq!(updated_missing_baseline.blob_key, expected_fallback_blob_key);
+
+    let mut git_missing_after = HashMap::from([(
+      dvm_missing_path.to_string(),
+      GitFileEntry {
+        content_hash: git_v3_hash.clone(),
+        bytes: png_git_v3.clone(),
+        mime_type: "image/png".to_string(),
+      },
+    )]);
+    let next_missing = reconcile_files(
+      &mut git_missing_after,
+      &bindings_after_dvm_tomb,
+      &baselines_after_missing,
+      SyncDirection::Bidirectional,
+    );
+    assert!(
+      next_missing.iter().any(|action| matches!(
+        action,
+        FileReconcileAction::DeleteFromGit { repo_path, blob_key }
+          if repo_path == dvm_missing_path && blob_key == &expected_fallback_blob_key
+      )),
+      "missing-binding DeleteVsModify + MyoxusWins must plan DeleteFromGit on next sync, got {next_missing:?}"
+    );
+  })
+  .catch_unwind()
+  .await;
+
+  cleanup(&pool, ws_id, admin_id).await;
+  helpers::cleanup_users(&pool, &[admin_id]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}
+
+#[tokio::test]
+async fn git_wins_conflict_resolution_enforces_live_mime_policy_and_persists_detected_mime() {
+  let (_, pool, auth_store) = helpers::setup_app().await;
+  let (admin_id, _) = helpers::seed_admin(&pool, &auth_store).await;
+  let (ws_id, profile_id) = seed_profile(&pool, admin_id).await;
+  helpers::create_workspace_root_doc(&pool, ws_id, admin_id).await;
+  use futures_util::FutureExt;
+  let outcome = std::panic::AssertUnwindSafe(async {
+    use std::io::Write;
+
+    use myoxus_api::config::GitSyncPolicyConfig;
+    use myoxus_api::git_sync_engine::conflicts::{
+      ConflictResolutionError, resolve_document_conflict_with_prepared_git_repo,
+    };
+    use myoxus_api::git_sync_engine::policy::resolve_git_sync_policy;
+    use myoxus_domain::git_sync::{ConflictType, GitSyncBinding, GitSyncConflict, GitSyncSourceFormat};
+    use sha2::{Digest, Sha256};
+    use yjs::attachment_page::{AttachmentBlockSpec, build_attachment_page_yjs};
+
+    let build_zip = |entries: &[(&str, &[u8])]| {
+      let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+      let opts = zip::write::SimpleFileOptions::default();
+      for (name, body) in entries {
+        zip.start_file(*name, opts).expect("start zip entry");
+        zip.write_all(body).expect("write zip entry");
+      }
+      zip.finish().expect("finish zip").into_inner()
+    };
+
+    let store = SqlxGitSyncStore::new(pool.clone());
+    let profile = store.get_profile(profile_id).await.expect("load profile");
+    let run_id = seed_run(&pool, profile_id).await;
+    let blob_storage = Arc::new(FileConflictBlobStorage::default());
+
+    let mut elf_bytes: Vec<u8> = vec![0u8; 64];
+    elf_bytes[..8].copy_from_slice(&[0x7F, b'E', b'L', b'F', 0x02, 0x01, 0x01, 0x00]);
+    elf_bytes[16] = 0x02; // ET_EXEC
+    assert_eq!(
+      myoxus_application::mime_policy::detect_mime(&elf_bytes, "banner.png", "").effective_mime,
+      "application/x-executable"
+    );
+    let jpeg_bytes: Vec<u8> = vec![
+      0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
+      0x00, 0xFF, 0xD9,
+    ];
+    let plain_zip_bytes = build_zip(&[("readme.txt", b"zipped content")]);
+    let macro_docx_bytes = build_zip(&[
+      ("[Content_Types].xml", b"<Types/>"),
+      ("_rels/.rels", b"<Relationships/>"),
+      ("word/document.xml", b"<w:document/>"),
+      ("word/vbaProject.bin", b"VBA"),
+    ]);
+    let clean_docx_bytes = build_zip(&[
+      ("[Content_Types].xml", b"<Types/>"),
+      ("word/document.xml", b"<w:document/>"),
+    ]);
+
+    let strict_block_zip_and_docx = resolve_git_sync_policy(
+      &GitSyncPolicyConfig::default(),
+      &HashMap::from([
+        (
+          "git_sync.mime_validation_mode".to_string(),
+          serde_json::json!("strict"),
+        ),
+        (
+          "git_sync.mime_blocklist_admin".to_string(),
+          serde_json::json!([
+            "application/zip",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          ]),
+        ),
+      ]),
+    )
+    .expect("resolve strict policy");
+
+    // ── 1. FileConflict GitWins: strict MIME denial (both fail-closed None and live policy) + re-detected mime_type ──
+    let file_path = "assets/banner.png";
+    let file_binding_id = Uuid::new_v4();
+    let old_file_blob_key = blob_key_for_repo_path(profile_id, file_path);
+    sqlx::query(
+      "INSERT INTO git_sync_file_bindings
+         (id, profile_id, workspace_id, blob_key, repo_path, content_hash, mime_type, file_size, tombstoned)
+       VALUES ($1, $2, $3, $4, $5, 'sha256:old-myoxus', 'image/png', 12, false)",
+    )
+    .bind(file_binding_id)
+    .bind(profile_id)
+    .bind(ws_id)
+    .bind(&old_file_blob_key)
+    .bind(file_path)
+    .execute(&pool)
+    .await
+    .expect("seed file binding");
+    let file_conflict = GitSyncFileConflict {
+      id: Uuid::new_v4(),
+      profile_id,
+      run_id,
+      binding_id: Some(file_binding_id),
+      blob_key: Some(old_file_blob_key.clone()),
+      repo_path: file_path.to_string(),
+      conflict_type: ConflictType::BothModified,
+      resolution: ConflictResolution::Open,
+      git_hash: Some("sha256:git-new".to_string()),
+      myoxus_hash: Some("sha256:old-myoxus".to_string()),
+      baseline_hash: Some("sha256:base".to_string()),
+      created_at: chrono::Utc::now(),
+      resolved_at: None,
+      resolved_by: None,
+    };
+    store
+      .create_file_conflict(&file_conflict)
+      .await
+      .expect("seed file conflict");
+
+    // 1a. Fail-closed (policy=None, config=None) rejects ELF masquerading as `.png`.
+    let fail_closed_ctx = ConflictResolutionContext {
+      store: &store,
+      profile: &profile,
+      resolved_by: admin_id,
+      blob_storage: Some(blob_storage.as_ref()),
+      config: None,
+      policy: None,
+      locks: None,
+      lock_redis: None,
+    };
+    let elf_repo = FileConflictGitRepo {
+      files: HashMap::from([(file_path.to_string(), elf_bytes.clone())]),
+    };
+    let elf_err = resolve_file_conflict_with_prepared_git_repo(
+      &fail_closed_ctx,
+      &file_conflict,
+      ConflictResolution::GitWins,
+      Some(&elf_repo),
+      Some("aaaa"),
+    )
+    .await;
+    assert!(
+      matches!(elf_err, Err(ConflictResolutionError::Validation(ref msg)) if msg.contains("allowlist") || msg.contains("MIME")),
+      "fail-closed file GitWins must reject ELF bytes, got {elf_err:?}"
+    );
+    assert!(
+      blob_storage.blobs.lock().expect("lock").is_empty(),
+      "denied file GitWins must not stage or promote any blob"
+    );
+    assert!(
+      store.conflict_is_open(file_conflict.id, true).await.expect("check open"),
+      "denied file conflict must remain Open"
+    );
+
+    // 1b. Live strict policy rejects blocklisted ZIP masquerading as `.png`.
+    let strict_ctx = ConflictResolutionContext {
+      store: &store,
+      profile: &profile,
+      resolved_by: admin_id,
+      blob_storage: Some(blob_storage.as_ref()),
+      config: None,
+      policy: Some(&strict_block_zip_and_docx),
+      locks: None,
+      lock_redis: None,
+    };
+    let zip_repo = FileConflictGitRepo {
+      files: HashMap::from([(file_path.to_string(), plain_zip_bytes.clone())]),
+    };
+    let zip_err = resolve_file_conflict_with_prepared_git_repo(
+      &strict_ctx,
+      &file_conflict,
+      ConflictResolution::GitWins,
+      Some(&zip_repo),
+      Some("aaaa"),
+    )
+    .await;
+    assert!(
+      matches!(zip_err, Err(ConflictResolutionError::Validation(ref msg)) if msg.contains("blocklisted")),
+      "live strict policy must deny blocklisted ZIP on file GitWins, got {zip_err:?}"
+    );
+    assert!(blob_storage.blobs.lock().expect("lock").is_empty());
+
+    // 1c. Allowed JPEG bytes at `.png` path succeed and persist freshly re-detected `image/jpeg` (NOT stale `image/png`).
+    let jpeg_repo = FileConflictGitRepo {
+      files: HashMap::from([(file_path.to_string(), jpeg_bytes.clone())]),
+    };
+    resolve_file_conflict_with_prepared_git_repo(
+      &strict_ctx,
+      &file_conflict,
+      ConflictResolution::GitWins,
+      Some(&jpeg_repo),
+      Some("bbbb"),
+    )
+    .await
+    .expect("allowed JPEG bytes must resolve file GitWins");
+    let updated_file_binding = store
+      .get_file_binding(file_binding_id)
+      .await
+      .expect("reload updated file binding");
+    assert_eq!(
+      updated_file_binding.mime_type, "image/jpeg",
+      "file GitWins must persist freshly detected MIME type instead of stale existing_binding.mime_type"
+    );
+    let persisted_file_blob_mime: String =
+      sqlx::query_scalar("SELECT mime FROM blobs WHERE workspace_id = $1 AND key = $2")
+        .bind(ws_id)
+        .bind(&updated_file_binding.blob_key)
+        .fetch_one(&pool)
+        .await
+        .expect("load file blobs row");
+    assert_eq!(persisted_file_blob_mime, "image/jpeg");
+
+    // ── 2. BinaryDocument GitWins: strict MIME denial + freshly re-detected `image/jpeg` persistence ──
+    let bin_doc_id = Uuid::new_v4();
+    let bin_path = "content/diagram.png";
+    let init_blob_key = blob_key_for_content(profile_id, "0000000000000000");
+    let init_yjs = build_attachment_page_yjs(
+      "diagram",
+      &AttachmentBlockSpec {
+        source_id: &init_blob_key,
+        name: "diagram.png",
+        mime: "image/png",
+        size: 16,
+        embed: false,
+        style: None,
+      },
+    );
+    sqlx::query(
+      "INSERT INTO docs (id, workspace_id, title, doc_kind, created_by, updated_by, created_at, updated_at)
+       VALUES ($1, $2, 'diagram', 'content', $3, $3, now(), now())",
+    )
+    .bind(bin_doc_id)
+    .bind(ws_id)
+    .bind(admin_id)
+    .execute(&pool)
+    .await
+    .expect("insert binary_document doc");
+    sqlx::query(
+      "INSERT INTO doc_snapshots (workspace_id, doc_id, payload, last_sequence, updated_at)
+       VALUES ($1, $2, $3, 1, now())",
+    )
+    .bind(ws_id)
+    .bind(bin_doc_id)
+    .bind(&init_yjs)
+    .execute(&pool)
+    .await
+    .expect("insert binary_document snapshot");
+
+    let bin_binding = store
+      .create_binding(&GitSyncBinding {
+        id: Uuid::new_v4(),
+        profile_id,
+        workspace_id: ws_id,
+        doc_id: bin_doc_id,
+        sync_id: Uuid::new_v4(),
+        repo_path: bin_path.to_string(),
+        last_commit_oid: Some("1111".to_string()),
+        content_hash: Some("sha256:old".to_string()),
+        structure_hash: None,
+        baseline_repo_path: Some(bin_path.to_string()),
+        baseline_myoxus_path: Some(bin_path.to_string()),
+        source_format: GitSyncSourceFormat::BinaryDocument,
+        source_blob_key: Some(init_blob_key),
+        tombstone: false,
+        created_at: chrono::Utc::now(),
+        updated_at: chrono::Utc::now(),
+      })
+      .await
+      .expect("seed binary_document binding");
+    let bin_conflict = store
+      .create_conflict(&GitSyncConflict {
+        id: Uuid::new_v4(),
+        profile_id,
+        binding_id: Some(bin_binding.id),
+        doc_id: bin_doc_id,
+        repo_path: bin_path.to_string(),
+        conflict_type: ConflictType::BothModified,
+        resolution: ConflictResolution::Open,
+        base_content: None,
+        myoxus_content: None,
+        git_content: None,
+        myoxus_repo_path: Some(bin_path.to_string()),
+        git_repo_path: Some(bin_path.to_string()),
+        baseline_repo_path: Some(bin_path.to_string()),
+        myoxus_hash: Some("sha256:myoxus".to_string()),
+        git_hash: Some("sha256:git".to_string()),
+        source_format: GitSyncSourceFormat::BinaryDocument,
+        created_at: chrono::Utc::now(),
+        resolved_at: None,
+        resolved_by: None,
+      })
+      .await
+      .expect("seed binary_document conflict");
+
+    let blob_count_before_bin = blob_storage.blobs.lock().expect("lock").len();
+    let bin_zip_repo = FileConflictGitRepo {
+      files: HashMap::from([(bin_path.to_string(), plain_zip_bytes.clone())]),
+    };
+    let bin_deny = resolve_document_conflict_with_prepared_git_repo(
+      &strict_ctx,
+      &bin_conflict,
+      ConflictResolution::GitWins,
+      None,
+      Some(&bin_zip_repo),
+      Some("cccc"),
+    )
+    .await;
+    assert!(
+      matches!(bin_deny, Err(ConflictResolutionError::Validation(ref msg)) if msg.contains("blocklisted")),
+      "binary_document GitWins must deny blocklisted ZIP under live strict policy, got {bin_deny:?}"
+    );
+    assert_eq!(
+      blob_storage.blobs.lock().expect("lock").len(),
+      blob_count_before_bin,
+      "denied binary_document GitWins must not stage or promote any blob"
+    );
+    assert!(
+      store.conflict_is_open(bin_conflict.id, false).await.expect("check open"),
+      "denied binary_document conflict must stay Open"
+    );
+
+    // Allowed JPEG bytes at `content/diagram.png` persist freshly detected `image/jpeg`.
+    let bin_jpeg_repo = FileConflictGitRepo {
+      files: HashMap::from([(bin_path.to_string(), jpeg_bytes.clone())]),
+    };
+    resolve_document_conflict_with_prepared_git_repo(
+      &strict_ctx,
+      &bin_conflict,
+      ConflictResolution::GitWins,
+      None,
+      Some(&bin_jpeg_repo),
+      Some("dddd"),
+    )
+    .await
+    .expect("allowed JPEG bytes must resolve binary_document GitWins");
+    let jpeg_hash = hex::encode(Sha256::digest(&jpeg_bytes));
+    let expected_bin_blob_key = blob_key_for_content(profile_id, &jpeg_hash);
+    let persisted_bin_mime: String = sqlx::query_scalar("SELECT mime FROM blobs WHERE workspace_id = $1 AND key = $2")
+      .bind(ws_id)
+      .bind(&expected_bin_blob_key)
+      .fetch_one(&pool)
+      .await
+      .expect("load binary_document blobs row");
+    assert_eq!(
+      persisted_bin_mime, "image/jpeg",
+      "binary_document GitWins must persist freshly detected MIME type"
+    );
+
+    // ── 3. Office (`.docx`) GitWins: strict MIME denial for macro-enabled `.docm` and blocklisted `.docx` ──
+    let office_doc_id = Uuid::new_v4();
+    let office_path = "content/spec.docx";
+    sqlx::query(
+      "INSERT INTO docs (id, workspace_id, title, doc_kind, created_by, updated_by, created_at, updated_at)
+       VALUES ($1, $2, 'spec', 'content', $3, $3, now(), now())",
+    )
+    .bind(office_doc_id)
+    .bind(ws_id)
+    .bind(admin_id)
+    .execute(&pool)
+    .await
+    .expect("insert office doc");
+    let office_binding = store
+      .create_binding(&GitSyncBinding {
+        id: Uuid::new_v4(),
+        profile_id,
+        workspace_id: ws_id,
+        doc_id: office_doc_id,
+        sync_id: Uuid::new_v4(),
+        repo_path: office_path.to_string(),
+        last_commit_oid: Some("1111".to_string()),
+        content_hash: Some("sha256:old-office".to_string()),
+        structure_hash: None,
+        baseline_repo_path: Some(office_path.to_string()),
+        baseline_myoxus_path: Some(office_path.to_string()),
+        source_format: GitSyncSourceFormat::Docx,
+        source_blob_key: None,
+        tombstone: false,
+        created_at: chrono::Utc::now(),
+        updated_at: chrono::Utc::now(),
+      })
+      .await
+      .expect("seed office binding");
+    let office_conflict = store
+      .create_conflict(&GitSyncConflict {
+        id: Uuid::new_v4(),
+        profile_id,
+        binding_id: Some(office_binding.id),
+        doc_id: office_doc_id,
+        repo_path: office_path.to_string(),
+        conflict_type: ConflictType::BothModified,
+        resolution: ConflictResolution::Open,
+        base_content: None,
+        myoxus_content: None,
+        git_content: None,
+        myoxus_repo_path: Some(office_path.to_string()),
+        git_repo_path: Some(office_path.to_string()),
+        baseline_repo_path: Some(office_path.to_string()),
+        myoxus_hash: Some("sha256:myoxus-office".to_string()),
+        git_hash: Some("sha256:git-office".to_string()),
+        source_format: GitSyncSourceFormat::Docx,
+        created_at: chrono::Utc::now(),
+        resolved_at: None,
+        resolved_by: None,
+      })
+      .await
+      .expect("seed office conflict");
+
+    // 3a. Fail-closed strict default denies macro-enabled `.docm` masquerading as `.docx`.
+    let macro_docx_repo = FileConflictGitRepo {
+      files: HashMap::from([(office_path.to_string(), macro_docx_bytes)]),
+    };
+    let macro_err = resolve_document_conflict_with_prepared_git_repo(
+      &fail_closed_ctx,
+      &office_conflict,
+      ConflictResolution::GitWins,
+      None,
+      Some(&macro_docx_repo),
+      Some("eeee"),
+    )
+    .await;
+    assert!(
+      matches!(macro_err, Err(ConflictResolutionError::Validation(ref msg)) if msg.contains("macroEnabled.12")),
+      "Office GitWins must fail closed on macro-enabled .docm disguised as .docx, got {macro_err:?}"
+    );
+    assert!(
+      store
+        .conflict_is_open(office_conflict.id, false)
+        .await
+        .expect("check open")
+    );
+
+    // 3b. Live strict policy blocklisting `.docx` rejects even a clean OOXML `.docx` before conversion.
+    let clean_docx_repo = FileConflictGitRepo {
+      files: HashMap::from([(office_path.to_string(), clean_docx_bytes)]),
+    };
+    let docx_block_err = resolve_document_conflict_with_prepared_git_repo(
+      &strict_ctx,
+      &office_conflict,
+      ConflictResolution::GitWins,
+      None,
+      Some(&clean_docx_repo),
+      Some("ffff"),
+    )
+    .await;
+    assert!(
+      matches!(docx_block_err, Err(ConflictResolutionError::Validation(ref msg)) if msg.contains("blocklisted")),
+      "Office GitWins must deny blocklisted .docx under live strict policy, got {docx_block_err:?}"
+    );
+    assert!(
+      store
+        .conflict_is_open(office_conflict.id, false)
+        .await
+        .expect("check open"),
+      "denied Office conflict must stay Open"
     );
   })
   .catch_unwind()

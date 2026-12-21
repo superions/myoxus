@@ -1451,7 +1451,6 @@
   "admin.git-sync.mime-blocklist": "Черный список MIME",
   "admin.git-sync.mime-blocklist.desc": "Заблокированные типы MIME (имеют приоритет над списком разрешенных).",
   "admin.git-sync.mime-input.conflict": "Конфликт: {{items}} присутствует в обоих списках. Черный список имеет приоритет.",
-  "admin.git-sync.mime-input.invalid": "Недопустимый тип MIME (ожидаемый тип/подтип).",
   "admin.git-sync.mime-input.placeholder": "например image/png — нажмите Enter, чтобы добавить",
   "admin.git-sync.mime-policy": "Политика MIME",
   "admin.git-sync.mime-policy.desc": "Контролируйте, какие типы файлов разрешены или заблокированы во время операций Git Sync.",

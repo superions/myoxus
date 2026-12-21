@@ -258,11 +258,11 @@ pub(super) async fn publish(
       return Err(stale());
     }
     sqlx::query(
-      "UPDATE git_sync_file_baselines SET profile_id = $2, blob_key = $4 WHERE profile_id = $1 AND blob_key = $3",
+      "UPDATE git_sync_file_baselines SET profile_id = $2, blob_key = $4 WHERE profile_id = $1 AND repo_path = $3",
     )
     .bind(plan.source_profile_id)
     .bind(target)
-    .bind(&file.blob_key)
+    .bind(&file.repo_path)
     .bind(target_key)
     .execute(&mut **tx)
     .await
@@ -293,11 +293,17 @@ pub(super) async fn publish(
       return Err(stale());
     }
     sqlx::query(
-      "INSERT INTO git_sync_file_baselines (profile_id,blob_key,content_hash,commit_oid)
-      VALUES ($1,$2,$3,$4)",
+      "INSERT INTO git_sync_file_baselines (profile_id,blob_key,repo_path,content_hash,commit_oid)
+      VALUES ($1,$2,$3,$4,$5)
+      ON CONFLICT (profile_id,repo_path) DO UPDATE SET
+        blob_key = EXCLUDED.blob_key,
+        content_hash = EXCLUDED.content_hash,
+        commit_oid = EXCLUDED.commit_oid,
+        synced_at = now()",
     )
     .bind(target)
     .bind(&shared.target_blob_key)
+    .bind(&shared.target_repo_path)
     .bind(&shared.source.content_hash)
     .bind(&plan.remote_oid)
     .execute(&mut **tx)
@@ -376,9 +382,12 @@ async fn disconnect(
     if changed != 1 {
       return Err(stale());
     }
-    sqlx::query("DELETE FROM git_sync_file_baselines baseline WHERE profile_id=$1 AND blob_key=$2
-      AND NOT EXISTS(SELECT 1 FROM git_sync_file_bindings b WHERE b.profile_id=baseline.profile_id AND b.blob_key=baseline.blob_key AND NOT b.tombstoned)")
-      .bind(plan.source_profile_id).bind(&file.blob_key).execute(&mut **tx).await.map_err(PgWorkspaceContentOperationRepository::storage)?;
+    sqlx::query("DELETE FROM git_sync_file_baselines WHERE profile_id=$1 AND repo_path=$2")
+      .bind(plan.source_profile_id)
+      .bind(&file.repo_path)
+      .execute(&mut **tx)
+      .await
+      .map_err(PgWorkspaceContentOperationRepository::storage)?;
   }
   sqlx::query(
     "UPDATE git_sync_conflicts SET resolution='Dismissed',resolved_at=now(),resolved_by=$3
@@ -634,10 +643,10 @@ impl PgWorkspaceContentOperationRepository {
       for shared in &plan.shared_files {
         sqlx::query(
           "UPDATE git_sync_file_baselines SET commit_oid=$3,synced_at=now()
-        WHERE profile_id=$1 AND blob_key=$2 AND content_hash=$4",
+        WHERE profile_id=$1 AND repo_path=$2 AND content_hash=$4",
         )
         .bind(target_profile_id(operation_id))
-        .bind(&shared.target_blob_key)
+        .bind(&shared.target_repo_path)
         .bind(prepared_oid)
         .bind(&shared.source.content_hash)
         .execute(&mut *tx)
