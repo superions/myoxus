@@ -4,10 +4,10 @@
 //! - `MCP-FC-22` XWS: `workspace_content_op_{preflight,execute,status,undo}`
 //!   with dual-workspace ACL enforcement, workbook rejection preservation,
 //!   idempotency replay, and real Copy / Move / Undo execution.
-//! - `MCP-FC-22` Git Sync: `git_sync_{status,runs_list,bindings_list,conflicts_list,trigger}`
-//!   with scope + `SettingsRead`/`SettingsUpdate` enforcement, strict credential
-//!   and secret redaction, and proof that `git_sync_conflict_resolve` is NOT
-//!   exposed (gated on `todo/git-sync-hardening-round2.md` `GSR-01`–`GSR-06`).
+//! - `MCP-FC-22` Git Sync: `git_sync_{status,runs_list,bindings_list,conflicts_list,trigger,conflict_resolve}`
+//!   with scope + `SettingsRead`/`SettingsUpdate` + live document ACL
+//!   enforcement, idempotency replay protection, cross-workspace isolation, and
+//!   strict credential/secret redaction.
 //! - `MCP-FC-23` Inbox & Activity: `notification_{list,mark_read,mark_all_read}`
 //!   cursor pagination & strict `auth.user_id` scoping,
 //!   `workspace_recent_activity_list` per-doc `DocAction::Read` filtering,
@@ -763,10 +763,10 @@ async fn inv_mcp_phase6_xws_copy_move_undo_acl_and_workbook_rejection() {
   helpers::cleanup_users(&pool, &[owner, source_only, reader]).await;
 }
 
-// ─── 2. MCP-FC-22: Git Sync Reads, Trigger, ACLs, Redaction & Conflict Resolve Gate
+// ─── 2. MCP-FC-22: Git Sync Reads, Trigger, ACLs & Redaction ────────────────
 
 #[tokio::test]
-async fn inv_mcp_phase6_git_sync_reads_trigger_acls_redaction_and_conflict_resolve_gated() {
+async fn inv_mcp_phase6_git_sync_reads_trigger_acls_and_redaction() {
   let (app, pool, _auth, state, _worker) = setup_phase6_mcp_app_with_config(|cfg| {
     cfg.git_sync.enabled = true;
   })
@@ -790,37 +790,22 @@ async fn inv_mcp_phase6_git_sync_reads_trigger_acls_redaction_and_conflict_resol
   let (_, collab_token) = create_mcp_key(&state, collab, &["read:workspaces", "write:workspaces"]).await;
   let (_, reader_token) = create_mcp_key(&state, reader, &["read:workspaces", "write:workspaces"]).await;
 
-  // 1. Verify `git_sync_conflict_resolve` is NOT registered in tools/list and
-  //    returns JSON-RPC -32601 Unknown tool when called directly (gated on GSR-01..GSR-06).
+  // 1. Verify all 6 Git Sync tools (including `git_sync_conflict_resolve`) are
+  //    registered in `tools/list`.
   let all_tools = mcp_list_all_tool_names(&app, &owner_token).await;
-  assert!(
-    !all_tools.contains("git_sync_conflict_resolve"),
-    "git_sync_conflict_resolve must NOT be exposed before GSR-01..GSR-06 land"
-  );
   for expected in [
     "git_sync_status",
     "git_sync_runs_list",
     "git_sync_bindings_list",
     "git_sync_conflicts_list",
     "git_sync_trigger",
+    "git_sync_conflict_resolve",
   ] {
     assert!(
       all_tools.contains(expected),
       "missing expected Git Sync tool {expected}"
     );
   }
-  let unknown = mcp_tool_call(
-    &app,
-    &owner_token,
-    "git_sync_conflict_resolve",
-    json!({ "workspace_id": workspace_id }),
-  )
-  .await;
-  assert_eq!(
-    unknown["error"]["code"].as_i64(),
-    Some(-32601),
-    "git_sync_conflict_resolve must fail as unknown tool: {unknown}"
-  );
 
   // Create a real document in workspace_id to bind & conflict.
   let created_doc = structured_ok(
@@ -1198,6 +1183,1035 @@ async fn inv_mcp_phase6_git_sync_reads_trigger_acls_redaction_and_conflict_resol
   assert_eq!(trig_replay["run"]["id"], trig1["run"]["id"]);
 
   helpers::cleanup_users(&pool, &[owner, collab, reader]).await;
+}
+
+#[tokio::test]
+async fn inv_mcp_phase6_git_sync_conflict_resolve_document_file_acls_idempotency_and_redaction() {
+  let (app, pool, _auth, state, _worker) = setup_phase6_mcp_app_with_config(|cfg| {
+    cfg.git_sync.enabled = true;
+  })
+  .await;
+
+  let owner = helpers::create_user(&pool, &format!("p6-gcr-own-{}", Uuid::new_v4().simple()), false).await;
+  let admin = helpers::create_user(&pool, &format!("p6-gcr-adm-{}", Uuid::new_v4().simple()), false).await;
+  let collab = helpers::create_user(&pool, &format!("p6-gcr-col-{}", Uuid::new_v4().simple()), false).await;
+  let other_owner = helpers::create_user(&pool, &format!("p6-gcr-oth-{}", Uuid::new_v4().simple()), false).await;
+
+  let workspace_id = helpers::create_workspace(&pool, owner).await;
+  helpers::create_workspace_root_doc(&pool, workspace_id, owner).await;
+  add_member_with_role(&pool, workspace_id, admin, "Admin").await;
+  add_member_with_role(&pool, workspace_id, collab, "Collaborator").await;
+
+  let other_workspace_id = helpers::create_workspace(&pool, other_owner).await;
+  helpers::create_workspace_root_doc(&pool, other_workspace_id, other_owner).await;
+
+  let (_, owner_ws_only_token) = create_mcp_key(&state, owner, &["read:workspaces", "write:workspaces"]).await;
+  let (_, owner_full_token) = create_mcp_key(
+    &state,
+    owner,
+    &["read:workspaces", "write:workspaces", "read:docs", "write:docs"],
+  )
+  .await;
+  let (_, owner_ro_token) = create_mcp_key(&state, owner, &["read:workspaces", "read:docs"]).await;
+  let (_, admin_full_token) = create_mcp_key(
+    &state,
+    admin,
+    &["read:workspaces", "write:workspaces", "read:docs", "write:docs"],
+  )
+  .await;
+  let (_, collab_full_token) = create_mcp_key(
+    &state,
+    collab,
+    &["read:workspaces", "write:workspaces", "read:docs", "write:docs"],
+  )
+  .await;
+  let (_, other_owner_token) = create_mcp_key(
+    &state,
+    other_owner,
+    &["read:workspaces", "write:workspaces", "read:docs", "write:docs"],
+  )
+  .await;
+
+  let store = SqlxGitSyncStore::new(pool.clone());
+  let secret_pat = "ghp_CONFLICTRESOLVE_SECRET_777";
+  let secret_ssh = "BEGIN-FAKE-SSH-KEY-CONFLICT-SENTINEL";
+  let now = Utc::now();
+  let cred_plaintext = format!(r#"{{"token":"{secret_pat}","sshPrivateKey":"{secret_ssh}"}}"#);
+  let encrypted = myoxus_infrastructure::crypto::encrypt(&state.config.crypto.private_key, cred_plaintext.as_bytes())
+    .expect("encrypt git credential");
+
+  let profile = store
+    .upsert_profile_with_credential(
+      &GitSyncProfile {
+        id: Uuid::new_v4(),
+        workspace_id,
+        owner_id: owner,
+        repo_url: format!("https://git.example.test/org/gcr-{}.git", Uuid::new_v4().simple()),
+        branch: "main".to_string(),
+        root_path: "content/".to_string(),
+        manifest_path: myoxus_application::git_sync::export::GIT_SYNC_MANIFEST_PATH.to_string(),
+        scope_revision: 1,
+        force_full_projection: false,
+        sync_direction: SyncDirection::Bidirectional,
+        trigger_mode: TriggerMode::Manual,
+        polling_interval_secs: None,
+        cron_expression: None,
+        cron_timezone: None,
+        cron_misfire_policy: None,
+        cron_next_scheduled_at: None,
+        cron_pending_misfire_scheduled_for: None,
+        auth_method: AuthMethod::HttpsToken,
+        credential_id: None,
+        enabled: true,
+        max_mirror_storage_mb: Some(256),
+        office_sync_mode: None,
+        standalone_file_mode: None,
+        created_at: now,
+        updated_at: now,
+      },
+      "default",
+      &encrypted,
+    )
+    .await
+    .expect("seed primary git sync profile");
+
+  let other_profile = store
+    .upsert_profile_with_credential(
+      &GitSyncProfile {
+        id: Uuid::new_v4(),
+        workspace_id: other_workspace_id,
+        owner_id: other_owner,
+        repo_url: format!("https://git.example.test/org/gcr-other-{}.git", Uuid::new_v4().simple()),
+        branch: "main".to_string(),
+        root_path: "content/".to_string(),
+        manifest_path: myoxus_application::git_sync::export::GIT_SYNC_MANIFEST_PATH.to_string(),
+        scope_revision: 1,
+        force_full_projection: false,
+        sync_direction: SyncDirection::Bidirectional,
+        trigger_mode: TriggerMode::Manual,
+        polling_interval_secs: None,
+        cron_expression: None,
+        cron_timezone: None,
+        cron_misfire_policy: None,
+        cron_next_scheduled_at: None,
+        cron_pending_misfire_scheduled_for: None,
+        auth_method: AuthMethod::HttpsToken,
+        credential_id: None,
+        enabled: true,
+        max_mirror_storage_mb: Some(256),
+        office_sync_mode: None,
+        standalone_file_mode: None,
+        created_at: now,
+        updated_at: now,
+      },
+      "default",
+      &encrypted,
+    )
+    .await
+    .expect("seed other workspace git sync profile");
+
+  let run = store
+    .create_run(&GitSyncRun {
+      id: Uuid::new_v4(),
+      profile_id: profile.id,
+      direction: SyncDirection::Bidirectional,
+      trigger_source: GitSyncRunSource::Manual,
+      scheduled_for: None,
+      status: RunStatus::Completed,
+      started_at: now,
+      finished_at: Some(now),
+      commit_before: Some("1111aaaa".to_string()),
+      commit_after: Some("2222bbbb".to_string()),
+      observed_remote_oid: Some("2222bbbb".to_string()),
+      reconciliation_required: false,
+      reconciliation_reason: None,
+      docs_created: 0,
+      docs_updated: 0,
+      docs_deleted: 0,
+      conflicts_found: 5,
+      files_pulled: 0,
+      files_pushed: 0,
+      files_deleted: 0,
+      files_denied: 0,
+      files_warned: 0,
+      folders_synced: 0,
+      file_diagnostics: Vec::new(),
+      error_message: None,
+      error_class: None,
+      job_id: None,
+    })
+    .await
+    .expect("seed run");
+  let other_run = store
+    .create_run(&GitSyncRun {
+      id: Uuid::new_v4(),
+      profile_id: other_profile.id,
+      direction: SyncDirection::Bidirectional,
+      trigger_source: GitSyncRunSource::Manual,
+      scheduled_for: None,
+      status: RunStatus::Completed,
+      started_at: now,
+      finished_at: Some(now),
+      commit_before: Some("3333cccc".to_string()),
+      commit_after: Some("4444dddd".to_string()),
+      observed_remote_oid: Some("4444dddd".to_string()),
+      reconciliation_required: false,
+      reconciliation_reason: None,
+      docs_created: 0,
+      docs_updated: 0,
+      docs_deleted: 0,
+      conflicts_found: 2,
+      files_pulled: 0,
+      files_pushed: 0,
+      files_deleted: 0,
+      files_denied: 0,
+      files_warned: 0,
+      folders_synced: 0,
+      file_diagnostics: Vec::new(),
+      error_message: None,
+      error_class: None,
+      job_id: None,
+    })
+    .await
+    .expect("seed other run");
+
+  // Helper closure to create a real Myoxus page and return (internal_id, external_id).
+  async fn create_seeded_page(
+    app: &Router,
+    pool: &PgPool,
+    token: &str,
+    workspace_id: Uuid,
+    title: &str,
+  ) -> (Uuid, String) {
+    let created = structured_ok(
+      &mcp_tool_call(
+        app,
+        token,
+        "create_page",
+        json!({
+          "workspace_id": workspace_id,
+          "title": title,
+          "content_markdown": format!("# {title}\n\nInitial body.")
+        }),
+      )
+      .await,
+      "create_page",
+    );
+    let ext_id = created["externalId"].as_str().unwrap().to_string();
+    let doc_id: Uuid = sqlx::query_scalar("SELECT id FROM docs WHERE workspace_id = $1 AND external_id = $2")
+      .bind(workspace_id)
+      .bind(&ext_id)
+      .fetch_one(pool)
+      .await
+      .expect("fetch internal doc id");
+    (doc_id, ext_id)
+  }
+
+  let (doc1_id, doc1_ext) = create_seeded_page(&app, &pool, &owner_full_token, workspace_id, "Conflict Doc One").await;
+  let (doc2_id, doc2_ext) = create_seeded_page(&app, &pool, &owner_full_token, workspace_id, "Conflict Doc Two").await;
+  let (doc3_id, doc3_ext) =
+    create_seeded_page(&app, &pool, &owner_full_token, workspace_id, "Conflict Doc Three").await;
+  let (doc_blocked_id, _) =
+    create_seeded_page(&app, &pool, &owner_full_token, workspace_id, "Blocked Conflict Doc").await;
+  sqlx::query("UPDATE docs SET blocked = true WHERE id = $1")
+    .bind(doc_blocked_id)
+    .execute(&pool)
+    .await
+    .expect("mark blocked doc");
+  let (other_doc_id, _) = create_seeded_page(&app, &pool, &other_owner_token, other_workspace_id, "Foreign Doc").await;
+
+  let seed_doc_conflict =
+    |profile_id: Uuid, ws_id: Uuid, doc_id: Uuid, repo_path: &'static str, conflict_type: ConflictType| {
+      let pool = pool.clone();
+      async move {
+        let store = SqlxGitSyncStore::new(pool);
+        let binding = store
+          .create_binding(&GitSyncBinding {
+            id: Uuid::new_v4(),
+            profile_id,
+            workspace_id: ws_id,
+            doc_id,
+            sync_id: Uuid::new_v4(),
+            repo_path: repo_path.to_string(),
+            last_commit_oid: Some("2222bbbb".to_string()),
+            content_hash: Some("hash-base".to_string()),
+            structure_hash: None,
+            baseline_repo_path: Some(repo_path.to_string()),
+            baseline_myoxus_path: Some(repo_path.to_string()),
+            source_format: GitSyncSourceFormat::Markdown,
+            source_blob_key: None,
+            tombstone: false,
+            created_at: now,
+            updated_at: now,
+          })
+          .await
+          .expect("seed doc binding");
+        let conflict = store
+          .create_conflict(&GitSyncConflict {
+            id: Uuid::new_v4(),
+            profile_id,
+            binding_id: Some(binding.id),
+            doc_id,
+            repo_path: repo_path.to_string(),
+            conflict_type,
+            resolution: ConflictResolution::Open,
+            base_content: Some("# Base\n\nBase body.".to_string()),
+            myoxus_content: Some("# Myoxus\n\nMyoxus body.".to_string()),
+            git_content: if conflict_type == ConflictType::ModifyVsDelete {
+              None
+            } else {
+              Some("# Git\n\nGit body.".to_string())
+            },
+            myoxus_repo_path: Some(repo_path.to_string()),
+            git_repo_path: if conflict_type == ConflictType::ModifyVsDelete {
+              None
+            } else {
+              Some(repo_path.to_string())
+            },
+            baseline_repo_path: Some(repo_path.to_string()),
+            myoxus_hash: Some("myoxus-hash-1".to_string()),
+            git_hash: if conflict_type == ConflictType::ModifyVsDelete {
+              None
+            } else {
+              Some("git-hash-1".to_string())
+            },
+            source_format: GitSyncSourceFormat::Markdown,
+            created_at: now,
+            resolved_at: None,
+            resolved_by: None,
+          })
+          .await
+          .expect("seed doc conflict");
+        (binding, conflict)
+      }
+    };
+
+  let (_b1, c_myoxus_wins) = seed_doc_conflict(
+    profile.id,
+    workspace_id,
+    doc1_id,
+    "content/doc-myoxus-wins.md",
+    ConflictType::BothModified,
+  )
+  .await;
+  let (_b2, c_manual_merge) = seed_doc_conflict(
+    profile.id,
+    workspace_id,
+    doc2_id,
+    "content/doc-manual-merge.md",
+    ConflictType::BothModified,
+  )
+  .await;
+  let (b3, c_mvd) = seed_doc_conflict(
+    profile.id,
+    workspace_id,
+    doc3_id,
+    "content/doc-modify-vs-delete.md",
+    ConflictType::ModifyVsDelete,
+  )
+  .await;
+  let (_b_blocked, c_blocked) = seed_doc_conflict(
+    profile.id,
+    workspace_id,
+    doc_blocked_id,
+    "content/doc-blocked.md",
+    ConflictType::ModifyVsDelete,
+  )
+  .await;
+  let (_b_other, c_other_doc) = seed_doc_conflict(
+    other_profile.id,
+    other_workspace_id,
+    other_doc_id,
+    "content/foreign-doc.md",
+    ConflictType::BothModified,
+  )
+  .await;
+
+  // Seed file bindings & conflicts (BothModified + ModifyVsDelete) + foreign file conflict.
+  let fb_both = GitSyncFileBinding {
+    id: Uuid::new_v4(),
+    profile_id: profile.id,
+    workspace_id,
+    blob_key: "assets/chart-both.png".to_string(),
+    repo_path: "content/assets/chart-both.png".to_string(),
+    content_hash: "file-base-hash-1".to_string(),
+    mime_type: "image/png".to_string(),
+    file_size: 2048,
+    tombstoned: false,
+    created_at: now,
+    updated_at: now,
+  };
+  store
+    .upsert_file_binding(&fb_both)
+    .await
+    .expect("seed file binding both");
+  let fc_both = GitSyncFileConflict {
+    id: Uuid::new_v4(),
+    profile_id: profile.id,
+    run_id: run.id,
+    binding_id: Some(fb_both.id),
+    blob_key: Some(fb_both.blob_key.clone()),
+    repo_path: fb_both.repo_path.clone(),
+    conflict_type: ConflictType::BothModified,
+    resolution: ConflictResolution::Open,
+    git_hash: Some("file-git-hash-1".to_string()),
+    myoxus_hash: Some("file-myoxus-hash-1".to_string()),
+    baseline_hash: Some("file-base-hash-1".to_string()),
+    created_at: now,
+    resolved_at: None,
+    resolved_by: None,
+  };
+  store
+    .create_file_conflict(&fc_both)
+    .await
+    .expect("seed file conflict both");
+
+  let fb_mvd = GitSyncFileBinding {
+    id: Uuid::new_v4(),
+    profile_id: profile.id,
+    workspace_id,
+    blob_key: "assets/deleted-in-git.png".to_string(),
+    repo_path: "content/assets/deleted-in-git.png".to_string(),
+    content_hash: "file-base-hash-2".to_string(),
+    mime_type: "image/png".to_string(),
+    file_size: 1024,
+    tombstoned: false,
+    created_at: now,
+    updated_at: now,
+  };
+  store.upsert_file_binding(&fb_mvd).await.expect("seed file binding mvd");
+  let fc_mvd = GitSyncFileConflict {
+    id: Uuid::new_v4(),
+    profile_id: profile.id,
+    run_id: run.id,
+    binding_id: Some(fb_mvd.id),
+    blob_key: Some(fb_mvd.blob_key.clone()),
+    repo_path: fb_mvd.repo_path.clone(),
+    conflict_type: ConflictType::ModifyVsDelete,
+    resolution: ConflictResolution::Open,
+    git_hash: None,
+    myoxus_hash: Some("file-myoxus-hash-2".to_string()),
+    baseline_hash: Some("file-base-hash-2".to_string()),
+    created_at: now,
+    resolved_at: None,
+    resolved_by: None,
+  };
+  store
+    .create_file_conflict(&fc_mvd)
+    .await
+    .expect("seed file conflict mvd");
+
+  let fc_other = GitSyncFileConflict {
+    id: Uuid::new_v4(),
+    profile_id: other_profile.id,
+    run_id: other_run.id,
+    binding_id: None,
+    blob_key: Some("assets/foreign.png".to_string()),
+    repo_path: "content/assets/foreign.png".to_string(),
+    conflict_type: ConflictType::BothModified,
+    resolution: ConflictResolution::Open,
+    git_hash: Some("foreign-git".to_string()),
+    myoxus_hash: Some("foreign-myoxus".to_string()),
+    baseline_hash: Some("foreign-base".to_string()),
+    created_at: now,
+    resolved_at: None,
+    resolved_by: None,
+  };
+  store
+    .create_file_conflict(&fc_other)
+    .await
+    .expect("seed foreign file conflict");
+
+  let mut collected_outputs = String::new();
+
+  // ── 1. Document BothModified + MyoxusWins ─────────────────────────────────
+  // Read-only scope denied.
+  let ro_denied = mcp_tool_call(
+    &app,
+    &owner_ro_token,
+    "git_sync_conflict_resolve",
+    json!({
+      "workspace_id": workspace_id,
+      "conflict_id": c_myoxus_wins.id,
+      "conflict_kind": "document",
+      "resolution": "MyoxusWins",
+      "idempotency_key": format!("gcr-ro-{}", Uuid::new_v4().simple()),
+    }),
+  )
+  .await;
+  assert_is_tool_error(&ro_denied, "git_sync_conflict_resolve(read-only scope)");
+  assert!(ro_denied.to_string().contains("SCOPE_DENIED"));
+
+  // Non-admin member (Collaborator) denied SettingsUpdate.
+  let collab_denied = mcp_tool_call(
+    &app,
+    &collab_full_token,
+    "git_sync_conflict_resolve",
+    json!({
+      "workspace_id": workspace_id,
+      "conflict_id": c_myoxus_wins.id,
+      "conflict_kind": "document",
+      "resolution": "MyoxusWins",
+      "idempotency_key": format!("gcr-col-{}", Uuid::new_v4().simple()),
+    }),
+  )
+  .await;
+  assert_is_tool_error(&collab_denied, "git_sync_conflict_resolve(collab denied)");
+  assert!(collab_denied.to_string().contains("PERMISSION_DENIED"));
+
+  // Reject merged_content when resolution != ManualMerge.
+  assert_is_tool_error(
+    &mcp_tool_call(
+      &app,
+      &owner_ws_only_token,
+      "git_sync_conflict_resolve",
+      json!({
+        "workspace_id": workspace_id,
+        "conflict_id": c_myoxus_wins.id,
+        "conflict_kind": "document",
+        "resolution": "MyoxusWins",
+        "merged_content": "# Should be rejected",
+        "idempotency_key": format!("gcr-extra-merged-{}", Uuid::new_v4().simple()),
+      }),
+    )
+    .await,
+    "git_sync_conflict_resolve(merged_content on MyoxusWins)",
+  );
+
+  // Succeeds with `write:workspaces` ALONE (no `write:docs` needed for MyoxusWins).
+  let mw_key = format!("gcr-mw-{}", Uuid::new_v4().simple());
+  let mw_res = structured_ok(
+    &mcp_tool_call(
+      &app,
+      &owner_ws_only_token,
+      "git_sync_conflict_resolve",
+      json!({
+        "workspace_id": workspace_id,
+        "conflict_id": c_myoxus_wins.id,
+        "conflict_kind": "document",
+        "resolution": "MyoxusWins",
+        "idempotency_key": mw_key,
+      }),
+    )
+    .await,
+    "git_sync_conflict_resolve(doc MyoxusWins)",
+  );
+  collected_outputs.push_str(&mw_res.to_string());
+  assert_eq!(mw_res["resolved"], true);
+  assert_eq!(mw_res["workspaceId"], workspace_id.to_string());
+  assert_eq!(mw_res["profileId"], profile.id.to_string());
+  assert_eq!(mw_res["conflictId"], c_myoxus_wins.id.to_string());
+  assert_eq!(mw_res["conflictKind"], "document");
+  assert_eq!(mw_res["externalId"], doc1_ext);
+  assert!(
+    mw_res.get("docId").is_none(),
+    "MCP Dual-ID boundary must not expose internal docId: {mw_res}"
+  );
+  assert_eq!(mw_res["repoPath"], "content/doc-myoxus-wins.md");
+  assert_eq!(mw_res["conflictType"], "BothModified");
+  assert_eq!(mw_res["resolution"], "MyoxusWins");
+
+  // Persisted conflict row is closed.
+  let c1_after = store.get_conflict(c_myoxus_wins.id).await.expect("reload c1");
+  assert_eq!(c1_after.resolution, ConflictResolution::MyoxusWins);
+  assert!(c1_after.resolved_at.is_some());
+
+  // Idempotent replay returns identical cached result.
+  let mw_replay = structured_ok(
+    &mcp_tool_call(
+      &app,
+      &owner_ws_only_token,
+      "git_sync_conflict_resolve",
+      json!({
+        "workspace_id": workspace_id,
+        "conflict_id": c_myoxus_wins.id,
+        "conflict_kind": "document",
+        "resolution": "MyoxusWins",
+        "idempotency_key": mw_key,
+      }),
+    )
+    .await,
+    "git_sync_conflict_resolve(doc MyoxusWins replay)",
+  );
+  assert_eq!(mw_replay, mw_res);
+
+  // Fresh key on already-resolved conflict returns conflict error.
+  assert_is_tool_error(
+    &mcp_tool_call(
+      &app,
+      &owner_ws_only_token,
+      "git_sync_conflict_resolve",
+      json!({
+        "workspace_id": workspace_id,
+        "conflict_id": c_myoxus_wins.id,
+        "conflict_kind": "document",
+        "resolution": "MyoxusWins",
+        "idempotency_key": format!("gcr-mw-again-{}", Uuid::new_v4().simple()),
+      }),
+    )
+    .await,
+    "git_sync_conflict_resolve(already resolved)",
+  );
+
+  // ── 2. Document BothModified + ManualMerge ────────────────────────────────
+  // Missing `write:docs` fails closed with SCOPE_DENIED before mutating.
+  let mm_no_docs_scope = mcp_tool_call(
+    &app,
+    &owner_ws_only_token,
+    "git_sync_conflict_resolve",
+    json!({
+      "workspace_id": workspace_id,
+      "conflict_id": c_manual_merge.id,
+      "conflict_kind": "document",
+      "resolution": "ManualMerge",
+      "merged_content": "# Merged Title\n\nMerged content without write:docs.",
+      "idempotency_key": format!("gcr-mm-nodoc-{}", Uuid::new_v4().simple()),
+    }),
+  )
+  .await;
+  assert_is_tool_error(
+    &mm_no_docs_scope,
+    "git_sync_conflict_resolve(ManualMerge missing write:docs)",
+  );
+  assert!(mm_no_docs_scope.to_string().contains("SCOPE_DENIED"));
+  assert_eq!(
+    store
+      .get_conflict(c_manual_merge.id)
+      .await
+      .expect("reload c2")
+      .resolution,
+    ConflictResolution::Open
+  );
+
+  // Empty/whitespace merged_content is rejected.
+  assert_is_tool_error(
+    &mcp_tool_call(
+      &app,
+      &admin_full_token,
+      "git_sync_conflict_resolve",
+      json!({
+        "workspace_id": workspace_id,
+        "conflict_id": c_manual_merge.id,
+        "conflict_kind": "document",
+        "resolution": "ManualMerge",
+        "merged_content": "   \n\t  ",
+        "idempotency_key": format!("gcr-mm-empty-{}", Uuid::new_v4().simple()),
+      }),
+    )
+    .await,
+    "git_sync_conflict_resolve(ManualMerge whitespace)",
+  );
+
+  // Succeeds with Admin holding `write:workspaces` + `write:docs`.
+  let mm_key = format!("gcr-mm-ok-{}", Uuid::new_v4().simple());
+  let merged_md = "# Merged Spec\n\nAuthoritative merged paragraph from MCP.";
+  let mm_res = structured_ok(
+    &mcp_tool_call(
+      &app,
+      &admin_full_token,
+      "git_sync_conflict_resolve",
+      json!({
+        "workspace_id": workspace_id,
+        "conflict_id": c_manual_merge.id,
+        "conflict_kind": "document",
+        "resolution": "ManualMerge",
+        "merged_content": merged_md,
+        "idempotency_key": mm_key,
+      }),
+    )
+    .await,
+    "git_sync_conflict_resolve(doc ManualMerge)",
+  );
+  collected_outputs.push_str(&mm_res.to_string());
+  assert_eq!(mm_res["resolved"], true);
+  assert_eq!(mm_res["resolution"], "ManualMerge");
+  assert_eq!(mm_res["externalId"], doc2_ext);
+  assert!(mm_res.get("docId").is_none());
+
+  let c2_after = store.get_conflict(c_manual_merge.id).await.expect("reload c2");
+  assert_eq!(c2_after.resolution, ConflictResolution::ManualMerge);
+  assert!(c2_after.resolved_at.is_some());
+
+  // Verify merged content materialized into the persisted Myoxus document snapshot.
+  let read_after_merge = structured_ok(
+    &mcp_tool_call(
+      &app,
+      &owner_full_token,
+      "read_doc",
+      json!({
+        "workspace_id": workspace_id,
+        "external_id": doc2_ext,
+        "representation": "markdown"
+      }),
+    )
+    .await,
+    "read_doc(after ManualMerge)",
+  );
+  assert!(
+    read_after_merge
+      .to_string()
+      .contains("Authoritative merged paragraph from MCP."),
+    "ManualMerge must persist merged content into Myoxus snapshot: {read_after_merge}"
+  );
+
+  // Replaying the same idempotency_key with different merged_content fails (SHA-256 mismatch).
+  assert_is_tool_error(
+    &mcp_tool_call(
+      &app,
+      &admin_full_token,
+      "git_sync_conflict_resolve",
+      json!({
+        "workspace_id": workspace_id,
+        "conflict_id": c_manual_merge.id,
+        "conflict_kind": "document",
+        "resolution": "ManualMerge",
+        "merged_content": "# Different merged text",
+        "idempotency_key": mm_key,
+      }),
+    )
+    .await,
+    "git_sync_conflict_resolve(ManualMerge idempotency payload mismatch)",
+  );
+
+  // Replaying with identical payload while Admin still holds permission succeeds.
+  let mm_replay = structured_ok(
+    &mcp_tool_call(
+      &app,
+      &admin_full_token,
+      "git_sync_conflict_resolve",
+      json!({
+        "workspace_id": workspace_id,
+        "conflict_id": c_manual_merge.id,
+        "conflict_kind": "document",
+        "resolution": "ManualMerge",
+        "merged_content": merged_md,
+        "idempotency_key": mm_key,
+      }),
+    )
+    .await,
+    "git_sync_conflict_resolve(doc ManualMerge replay)",
+  );
+  assert_eq!(mm_replay, mm_res);
+
+  // Demote Admin -> Reader and verify live ACL re-check denies replay!
+  add_member_with_role(&pool, workspace_id, admin, "Reader").await;
+  let demoted_replay = mcp_tool_call(
+    &app,
+    &admin_full_token,
+    "git_sync_conflict_resolve",
+    json!({
+      "workspace_id": workspace_id,
+      "conflict_id": c_manual_merge.id,
+      "conflict_kind": "document",
+      "resolution": "ManualMerge",
+      "merged_content": merged_md,
+      "idempotency_key": mm_key,
+    }),
+  )
+  .await;
+  assert_is_tool_error(&demoted_replay, "git_sync_conflict_resolve(demoted replay denied)");
+  assert!(demoted_replay.to_string().contains("PERMISSION_DENIED"));
+
+  // ── 3. Document ModifyVsDelete + GitWins ──────────────────────────────────
+  // Missing `write:docs` fails with SCOPE_DENIED without trashing doc or closing conflict.
+  let mvd_no_docs = mcp_tool_call(
+    &app,
+    &owner_ws_only_token,
+    "git_sync_conflict_resolve",
+    json!({
+      "workspace_id": workspace_id,
+      "conflict_id": c_mvd.id,
+      "conflict_kind": "document",
+      "resolution": "GitWins",
+      "idempotency_key": format!("gcr-mvd-nodoc-{}", Uuid::new_v4().simple()),
+    }),
+  )
+  .await;
+  assert_is_tool_error(
+    &mvd_no_docs,
+    "git_sync_conflict_resolve(ModifyVsDelete GitWins no write:docs)",
+  );
+  assert!(mvd_no_docs.to_string().contains("SCOPE_DENIED"));
+
+  // Non-admin denied before mutating.
+  let mvd_collab_denied = mcp_tool_call(
+    &app,
+    &collab_full_token,
+    "git_sync_conflict_resolve",
+    json!({
+      "workspace_id": workspace_id,
+      "conflict_id": c_mvd.id,
+      "conflict_kind": "document",
+      "resolution": "GitWins",
+      "idempotency_key": format!("gcr-mvd-col-{}", Uuid::new_v4().simple()),
+    }),
+  )
+  .await;
+  assert_is_tool_error(
+    &mvd_collab_denied,
+    "git_sync_conflict_resolve(ModifyVsDelete collab denied)",
+  );
+  assert!(mvd_collab_denied.to_string().contains("PERMISSION_DENIED"));
+
+  // Blocked doc is rejected fail-closed before mutating.
+  assert_is_tool_error(
+    &mcp_tool_call(
+      &app,
+      &owner_full_token,
+      "git_sync_conflict_resolve",
+      json!({
+        "workspace_id": workspace_id,
+        "conflict_id": c_blocked.id,
+        "conflict_kind": "document",
+        "resolution": "GitWins",
+        "idempotency_key": format!("gcr-mvd-blocked-{}", Uuid::new_v4().simple()),
+      }),
+    )
+    .await,
+    "git_sync_conflict_resolve(ModifyVsDelete blocked doc)",
+  );
+  assert_eq!(
+    store
+      .get_conflict(c_blocked.id)
+      .await
+      .expect("reload blocked")
+      .resolution,
+    ConflictResolution::Open
+  );
+
+  // Authorized Owner with `write:workspaces` + `write:docs` resolves ModifyVsDelete + GitWins.
+  let mvd_key = format!("gcr-mvd-ok-{}", Uuid::new_v4().simple());
+  let mvd_res = structured_ok(
+    &mcp_tool_call(
+      &app,
+      &owner_full_token,
+      "git_sync_conflict_resolve",
+      json!({
+        "workspace_id": workspace_id,
+        "conflict_id": c_mvd.id,
+        "conflict_kind": "document",
+        "resolution": "GitWins",
+        "idempotency_key": mvd_key,
+      }),
+    )
+    .await,
+    "git_sync_conflict_resolve(doc ModifyVsDelete GitWins)",
+  );
+  collected_outputs.push_str(&mvd_res.to_string());
+  assert_eq!(mvd_res["resolved"], true);
+  assert_eq!(mvd_res["externalId"], doc3_ext);
+  assert!(mvd_res.get("docId").is_none());
+  assert_eq!(mvd_res["conflictType"], "ModifyVsDelete");
+  assert_eq!(mvd_res["resolution"], "GitWins");
+
+  let doc3_trashed: bool = sqlx::query_scalar("SELECT deleted_at IS NOT NULL FROM docs WHERE id = $1")
+    .bind(doc3_id)
+    .fetch_one(&pool)
+    .await
+    .expect("check doc3 trashed");
+  assert!(doc3_trashed, "ModifyVsDelete + GitWins must trash document");
+  assert!(
+    store.get_binding(b3.id).await.expect("reload b3").tombstone,
+    "ModifyVsDelete + GitWins must tombstone document binding"
+  );
+  assert_eq!(
+    store.get_conflict(c_mvd.id).await.expect("reload c_mvd").resolution,
+    ConflictResolution::GitWins
+  );
+
+  // Post-trash idempotent replay of `mvd_key` must still succeed through both
+  // `git_sync_conflict_authz_target` (resolved row) and `DocAction::Delete` (trashed doc).
+  let mvd_replay = structured_ok(
+    &mcp_tool_call(
+      &app,
+      &owner_full_token,
+      "git_sync_conflict_resolve",
+      json!({
+        "workspace_id": workspace_id,
+        "conflict_id": c_mvd.id,
+        "conflict_kind": "document",
+        "resolution": "GitWins",
+        "idempotency_key": mvd_key,
+      }),
+    )
+    .await,
+    "git_sync_conflict_resolve(doc ModifyVsDelete GitWins replay)",
+  );
+  assert_eq!(mvd_replay, mvd_res);
+
+  // ── 4. File Conflicts, Cross-Workspace Isolation & Secret Redaction ───────
+  // Reject ManualMerge on file conflicts.
+  assert_is_tool_error(
+    &mcp_tool_call(
+      &app,
+      &owner_full_token,
+      "git_sync_conflict_resolve",
+      json!({
+        "workspace_id": workspace_id,
+        "conflict_id": fc_both.id,
+        "conflict_kind": "file",
+        "resolution": "ManualMerge",
+        "merged_content": "not allowed",
+        "idempotency_key": format!("gcr-file-mm-{}", Uuid::new_v4().simple()),
+      }),
+    )
+    .await,
+    "git_sync_conflict_resolve(file ManualMerge rejected)",
+  );
+
+  // File BothModified + MyoxusWins succeeds with `write:workspaces` only.
+  let file_mw_res = structured_ok(
+    &mcp_tool_call(
+      &app,
+      &owner_ws_only_token,
+      "git_sync_conflict_resolve",
+      json!({
+        "workspace_id": workspace_id,
+        "conflict_id": fc_both.id,
+        "conflict_kind": "file",
+        "resolution": "MyoxusWins",
+        "idempotency_key": format!("gcr-file-mw-{}", Uuid::new_v4().simple()),
+      }),
+    )
+    .await,
+    "git_sync_conflict_resolve(file BothModified MyoxusWins)",
+  );
+  collected_outputs.push_str(&file_mw_res.to_string());
+  assert_eq!(file_mw_res["resolved"], true);
+  assert_eq!(file_mw_res["conflictKind"], "file");
+  assert!(file_mw_res["externalId"].is_null());
+  assert!(file_mw_res.get("docId").is_none());
+  assert_eq!(file_mw_res["resolution"], "MyoxusWins");
+  assert_eq!(
+    store
+      .get_file_conflict(fc_both.id)
+      .await
+      .expect("reload fc_both")
+      .resolution,
+    ConflictResolution::MyoxusWins
+  );
+
+  // File ModifyVsDelete + GitWins succeeds with `write:workspaces` only and tombstones file binding.
+  let file_mvd_res = structured_ok(
+    &mcp_tool_call(
+      &app,
+      &owner_ws_only_token,
+      "git_sync_conflict_resolve",
+      json!({
+        "workspace_id": workspace_id,
+        "conflict_id": fc_mvd.id,
+        "conflict_kind": "file",
+        "resolution": "GitWins",
+        "idempotency_key": format!("gcr-file-mvd-{}", Uuid::new_v4().simple()),
+      }),
+    )
+    .await,
+    "git_sync_conflict_resolve(file ModifyVsDelete GitWins)",
+  );
+  collected_outputs.push_str(&file_mvd_res.to_string());
+  assert_eq!(file_mvd_res["resolved"], true);
+  assert_eq!(file_mvd_res["conflictKind"], "file");
+  assert_eq!(file_mvd_res["conflictType"], "ModifyVsDelete");
+  assert_eq!(file_mvd_res["resolution"], "GitWins");
+  assert_eq!(
+    store
+      .get_file_conflict(fc_mvd.id)
+      .await
+      .expect("reload fc_mvd")
+      .resolution,
+    ConflictResolution::GitWins
+  );
+  let fb_mvd_after = store
+    .get_file_bindings_by_profile_for_view(profile.id, true)
+    .await
+    .expect("reload file bindings")
+    .into_iter()
+    .find(|b| b.id == fb_mvd.id)
+    .expect("fb_mvd still present");
+  assert!(
+    fb_mvd_after.tombstoned,
+    "File ModifyVsDelete + GitWins must tombstone file binding"
+  );
+
+  // Cross-workspace conflict ID returns NotFound identically to a random unknown ID,
+  // without leaking existence or mutating the other workspace's conflict.
+  let unknown_doc_err = mcp_tool_call(
+    &app,
+    &owner_full_token,
+    "git_sync_conflict_resolve",
+    json!({
+      "workspace_id": workspace_id,
+      "conflict_id": Uuid::new_v4(),
+      "conflict_kind": "document",
+      "resolution": "MyoxusWins",
+      "idempotency_key": format!("gcr-unk-doc-{}", Uuid::new_v4().simple()),
+    }),
+  )
+  .await;
+  let foreign_doc_err = mcp_tool_call(
+    &app,
+    &owner_full_token,
+    "git_sync_conflict_resolve",
+    json!({
+      "workspace_id": workspace_id,
+      "conflict_id": c_other_doc.id,
+      "conflict_kind": "document",
+      "resolution": "MyoxusWins",
+      "idempotency_key": format!("gcr-xws-doc-{}", Uuid::new_v4().simple()),
+    }),
+  )
+  .await;
+  assert_is_tool_error(&unknown_doc_err, "git_sync_conflict_resolve(unknown doc conflict)");
+  assert_is_tool_error(&foreign_doc_err, "git_sync_conflict_resolve(cross-ws doc conflict)");
+  assert_eq!(
+    foreign_doc_err["result"]["content"], unknown_doc_err["result"]["content"],
+    "cross-workspace document conflict error must match nonexistent conflict error"
+  );
+  assert_eq!(
+    store
+      .get_conflict(c_other_doc.id)
+      .await
+      .expect("reload foreign doc conflict")
+      .resolution,
+    ConflictResolution::Open
+  );
+
+  let foreign_file_err = mcp_tool_call(
+    &app,
+    &owner_full_token,
+    "git_sync_conflict_resolve",
+    json!({
+      "workspace_id": workspace_id,
+      "conflict_id": fc_other.id,
+      "conflict_kind": "file",
+      "resolution": "MyoxusWins",
+      "idempotency_key": format!("gcr-xws-file-{}", Uuid::new_v4().simple()),
+    }),
+  )
+  .await;
+  assert_is_tool_error(&foreign_file_err, "git_sync_conflict_resolve(cross-ws file conflict)");
+  assert_eq!(
+    foreign_file_err["result"]["content"], unknown_doc_err["result"]["content"],
+    "cross-workspace file conflict error must match nonexistent conflict error"
+  );
+  assert_eq!(
+    store
+      .get_file_conflict(fc_other.id)
+      .await
+      .expect("reload foreign file conflict")
+      .resolution,
+    ConflictResolution::Open
+  );
+
+  // Verify ZERO secret/credential leakage across all conflict-resolve responses.
+  for sentinel in [secret_pat, secret_ssh, "credentialId", "encryptedData"] {
+    assert!(
+      !collected_outputs.contains(sentinel),
+      "git_sync_conflict_resolve leaked forbidden secret/field '{sentinel}'"
+    );
+  }
+
+  helpers::cleanup_users(&pool, &[owner, admin, collab, other_owner]).await;
 }
 
 // ─── 3. MCP-FC-23: Inbox Notifications, Workspace Recent Activity, Doc Audit & Prefs

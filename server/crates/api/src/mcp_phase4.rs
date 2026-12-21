@@ -26,16 +26,16 @@ use myoxus_application::mcp::phase4::{
   MCP_INLINE_BASE64_MAX_BYTES, McpAdvancedSearchHit, McpAdvancedSearchRequest, McpAdvancedSearchResult,
   McpCatalogDocumentType, McpCatalogFieldDefinition, McpCatalogStatusSchema, McpCatalogValueDefinition,
   McpCatalogWorkspaceDocumentSettings, McpCustomPropertiesResult, McpCustomPropertiesUpdateRequest,
-  McpMetadataCatalogResult, McpMetadataCatalogStatusValue, McpMetadataIndexEntry, McpMetadataIndexQueryRequest,
-  McpMetadataIndexQueryResult, McpOkfBundleExportRequest, McpOkfBundleExportResult, McpOkfBundleImportRequest,
-  McpOkfBundleImportResult, McpOkfBundleValidateRequest, McpOkfBundleValidateResult, McpOkfConceptInventory,
-  McpOkfConceptInventoryEntry, McpOkfImportDiagnostic, McpOkfLogEntry, McpOkfLogReadRequest, McpOkfLogReadResult,
-  McpOkfVerificationRecordRequest, McpOkfVerificationRecordResult, McpPhase4Error, McpPhase4Result, McpPhase4Services,
-  McpRagContextMatchRequest, McpRagContextMatchResult, McpRagDocMatch, McpRagEmbeddingStatus, McpRagFileMatch,
-  McpSearchSortBy, McpSortDirection, McpUnlinkedMentionItem, McpUnlinkedMentionsResult,
-  append_okf_verification_to_meta, latest_valid_okf_verification, merge_okf_declarations_into_meta,
-  parse_okf_stale_after_date, render_okf_log_markdown, sign_phase4_cursor, validate_okf_declarations_patch,
-  verify_phase4_cursor,
+  McpMetadataCatalogResult, McpMetadataCatalogStatusTransition, McpMetadataCatalogStatusValue, McpMetadataIndexEntry,
+  McpMetadataIndexQueryRequest, McpMetadataIndexQueryResult, McpOkfBundleExportRequest, McpOkfBundleExportResult,
+  McpOkfBundleImportRequest, McpOkfBundleImportResult, McpOkfBundleValidateRequest, McpOkfBundleValidateResult,
+  McpOkfConceptInventory, McpOkfConceptInventoryEntry, McpOkfImportDiagnostic, McpOkfLogEntry, McpOkfLogReadRequest,
+  McpOkfLogReadResult, McpOkfVerificationRecordRequest, McpOkfVerificationRecordResult, McpPhase4Error,
+  McpPhase4Result, McpPhase4Services, McpRagContextMatchRequest, McpRagContextMatchResult, McpRagDocMatch,
+  McpRagEmbeddingStatus, McpRagFileMatch, McpSearchSortBy, McpSortDirection, McpUnlinkedMentionItem,
+  McpUnlinkedMentionsResult, append_okf_verification_to_meta, latest_valid_okf_verification,
+  merge_okf_declarations_into_meta, parse_okf_stale_after_date, render_okf_log_markdown, sign_phase4_cursor,
+  validate_okf_declarations_patch, verify_phase4_cursor,
 };
 use myoxus_application::okf_log::{
   OkfLogDocumentInput, OkfLogOptions, build_okf_log_entries, load_actor_display_names,
@@ -1766,10 +1766,27 @@ impl McpPhase4Services for ApiMcpPhase4Services {
       .collect();
     let raw_schemas = repo.list_status_schemas().await.map_err(map_repo_err)?;
     let mut status_values = Vec::new();
+    let mut status_transitions = Vec::new();
     for schema in &raw_schemas {
       let values = repo.list_status_values(&schema.key).await.map_err(map_repo_err)?;
+      let mut schema_statuses: HashMap<Uuid, McpMetadataCatalogStatusValue> = HashMap::with_capacity(values.len());
       for value in values {
-        status_values.push(McpMetadataCatalogStatusValue::from_domain(schema.key.clone(), value));
+        let projected = McpMetadataCatalogStatusValue::from_domain(schema.key.clone(), value);
+        schema_statuses.insert(projected.id, projected.clone());
+        status_values.push(projected);
+      }
+      let transitions = repo.list_status_transitions(&schema.key).await.map_err(map_repo_err)?;
+      for transition in transitions {
+        if let (Some(from_status), Some(to_status)) = (
+          schema_statuses.get(&transition.from_status_id),
+          schema_statuses.get(&transition.to_status_id),
+        ) {
+          status_transitions.push(McpMetadataCatalogStatusTransition::from_domain(
+            from_status,
+            to_status,
+            transition,
+          ));
+        }
       }
     }
     let status_schemas = raw_schemas.into_iter().map(McpCatalogStatusSchema::from).collect();
@@ -1801,6 +1818,7 @@ impl McpPhase4Services for ApiMcpPhase4Services {
       document_types,
       status_schemas,
       status_values,
+      status_transitions,
       field_definitions,
       value_definitions,
       workspace_document_settings,

@@ -113,7 +113,9 @@ formatting/tables, or standalone OKF bundle authoring, also load
 - Before changing document types or lifecycle statuses via
   `doc_metadata_update` or `doc_metadata_transition`, call
   `document_metadata_catalog_get` to resolve the workspace's canonical type and
-  status UUIDs—never guess UUIDs.
+  status UUIDs and allowed `statusTransitions` (mapped OKF tiers, required roles
+  and fields, version capture, and date enforcement)—never guess UUIDs or
+  transition rules.
 - Validate workspace or folder conformance and inspect stale, deprecated, or
   unverified concepts with `okf_bundle_validate`.
 - Record explicit verification attestations into `docs.meta.okf.verified` (and
@@ -143,8 +145,8 @@ formatting/tables, or standalone OKF bundle authoring, also load
     Calc Tables, OKF verification/bundle imports, comments, and Cross-Workspace
     Operations (XWS)
   - `write:workspaces` — workspace settings, branding/PDF settings, Inbox
-    mark-read, and Git Sync trigger (plus conflict resolution once enabled on
-    the server)
+    mark-read, Git Sync trigger, and Git Sync conflict resolution (document
+    conflict resolutions that mutate Myoxus content also require `write:docs`)
   - `read:databases` / `write:databases` — Databases, schemas, views, and rows
   - `read:calendar` / `write:calendar` — workspace calendar events and conflict
     checks

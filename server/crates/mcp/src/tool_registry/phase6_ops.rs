@@ -3,10 +3,9 @@
 //! (`MCP-FC-22` and `MCP-FC-23`):
 //! - XWS (`workspace_content_op_preflight`, `workspace_content_op_execute`,
 //!   `workspace_content_op_status`, `workspace_content_op_undo`)
-//! - Git Sync reads & trigger (`git_sync_status`, `git_sync_runs_list`,
-//!   `git_sync_bindings_list`, `git_sync_conflicts_list`, `git_sync_trigger`)
-//!   NOTE: `git_sync_conflict_resolve` is intentionally NOT registered yet;
-//!   it remains gated on `todo/git-sync-hardening-round2.md` (`GSR-01`–`GSR-06`).
+//! - Git Sync reads, trigger & conflict resolution (`git_sync_status`,
+//!   `git_sync_runs_list`, `git_sync_bindings_list`, `git_sync_conflicts_list`,
+//!   `git_sync_trigger`, `git_sync_conflict_resolve`)
 //! - User Inbox & Activity (`notification_list`, `notification_mark_read`,
 //!   `notification_mark_all_read`, `workspace_recent_activity_list`,
 //!   `doc_audit_list`, `user_preferences_get`)
@@ -519,9 +518,7 @@ pub(super) fn tools() -> Vec<Value> {
         }
       }
     }),
-    // ─── MCP-FC-22: Git Sync Operational Reads & Manual Trigger ───────────────
-    // NOTE: `git_sync_conflict_resolve` is intentionally omitted here until
-    // `todo/git-sync-hardening-round2.md` (`GSR-01`–`GSR-06`) lands on `wip`.
+    // ─── MCP-FC-22: Git Sync Operational Reads, Manual Trigger & Conflict Resolution ─
     json!({
       "name": "git_sync_status",
       "description": "Returns the credential-free Git Sync profile summary, latest run, binding/conflict counters, partial-session progress, and workspace mirror storage usage. Never exposes tokens, passwords, SSH keys, or webhook secrets.",
@@ -588,6 +585,36 @@ pub(super) fn tools() -> Vec<Value> {
           "direction": {
             "type": "string",
             "enum": ["Bidirectional", "MyoxusToGit", "GitToMyoxus"]
+          },
+          "idempotency_key": idempotency_key_schema()
+        }
+      }
+    }),
+    json!({
+      "name": "git_sync_conflict_resolve",
+      "description": "Resolves an open Git Sync document or file conflict via the authoritative server conflict engine (MyoxusWins, GitWins, ManualMerge for compatible document conflicts, or Dismissed). Requires write:workspaces and WorkspaceAction::SettingsUpdate, plus write:docs and DocAction::Update (or DocAction::Delete for ModifyVsDelete + GitWins) when mutating document content. Never exposes credentials.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["workspace_id", "conflict_id", "conflict_kind", "resolution", "idempotency_key"],
+        "properties": {
+          "workspace_id": { "type": "string", "format": "uuid" },
+          "conflict_id": { "type": "string", "format": "uuid" },
+          "conflict_kind": {
+            "type": "string",
+            "enum": ["document", "file"],
+            "description": "Whether conflict_id refers to a document conflict or a standalone file conflict."
+          },
+          "resolution": {
+            "type": "string",
+            "enum": ["MyoxusWins", "GitWins", "ManualMerge", "Dismissed"],
+            "description": "Resolution strategy. ManualMerge is only supported for compatible document conflicts and requires merged_content."
+          },
+          "merged_content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576,
+            "description": "Merged Markdown content (<= 1 MiB). Required when conflict_kind is 'document' and resolution is 'ManualMerge'; rejected otherwise."
           },
           "idempotency_key": idempotency_key_schema()
         }
@@ -1026,6 +1053,25 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
         "inserted": { "type": "boolean" },
         "dispatched": { "type": "boolean" },
         "run": git_sync_run_schema()
+      }
+    }),
+    "git_sync_conflict_resolve" => json!({
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "resolved", "workspaceId", "profileId", "conflictId",
+        "conflictKind", "externalId", "repoPath", "conflictType", "resolution"
+      ],
+      "properties": {
+        "resolved": { "type": "boolean" },
+        "workspaceId": { "type": "string", "format": "uuid" },
+        "profileId": { "type": "string", "format": "uuid" },
+        "conflictId": { "type": "string", "format": "uuid" },
+        "conflictKind": { "type": "string", "enum": ["document", "file"] },
+        "externalId": { "type": ["string", "null"] },
+        "repoPath": { "type": "string" },
+        "conflictType": { "type": "string" },
+        "resolution": { "type": "string", "enum": ["MyoxusWins", "GitWins", "ManualMerge", "Dismissed"] }
       }
     }),
     // ─── Inbox Notifications, Activity, Audit & User Preferences ─────────────

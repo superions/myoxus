@@ -590,6 +590,7 @@ fn every_write_tool_declares_exactly_one_compatible_idempotency_contract() {
     "workspace_content_op_execute",
     "workspace_content_op_undo",
     "git_sync_trigger",
+    "git_sync_conflict_resolve",
     "notification_mark_read",
     "notification_mark_all_read",
     "document_branding_update",

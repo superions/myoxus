@@ -23,7 +23,8 @@ use crate::document_metadata::review::ReviewPlanningView;
 use crate::workspace_export::{ExportScope, OkfBundleValidationSummary};
 use myoxus_domain::entities::{
   DocEditorKind, DocKind, DocumentMetadataFieldDefinition, DocumentMetadataValueDefinition, DocumentStatusSchema,
-  DocumentStatusValue, DocumentTypeDefinition, DocumentWorkspaceSettings, SearchDocument,
+  DocumentStatusTransition, DocumentStatusValue, DocumentTypeDefinition, DocumentVersionKind,
+  DocumentWorkspaceSettings, SearchDocument,
 };
 use myoxus_domain::workspace_import::WorkspaceImportPlacementMode;
 
@@ -393,6 +394,57 @@ impl McpMetadataCatalogStatusValue {
   }
 }
 
+/// Allowed status transition rule projected in `document_metadata_catalog_get`.
+///
+/// Surfaces both the native status keys/UUIDs and their mapped OKF v0.3 status
+/// tiers (`draft`, `stable`, `deprecated`) together with prerequisite fields,
+/// role gates, version creation mode, and date enforcement policy so callers
+/// can plan `doc_metadata_update` + `doc_metadata_transition` without trial-and-error.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpMetadataCatalogStatusTransition {
+  pub schema_id: Uuid,
+  pub schema_key: String,
+  pub from_status_id: Uuid,
+  pub from_status_key: String,
+  pub from_okf_status: String,
+  pub to_status_id: Uuid,
+  pub to_status_key: String,
+  pub to_okf_status: String,
+  pub required_roles: Vec<String>,
+  pub required_metadata_fields: Vec<String>,
+  pub creates_version: String,
+  pub sets_version_kind: Option<String>,
+  pub date_enforcement: String,
+}
+
+impl McpMetadataCatalogStatusTransition {
+  pub fn from_domain(
+    from_status: &McpMetadataCatalogStatusValue,
+    to_status: &McpMetadataCatalogStatusValue,
+    transition: DocumentStatusTransition,
+  ) -> Self {
+    Self {
+      schema_id: from_status.schema_id,
+      schema_key: from_status.schema_key.clone(),
+      from_status_id: transition.from_status_id,
+      from_status_key: from_status.key.clone(),
+      from_okf_status: from_status.okf_status.clone(),
+      to_status_id: transition.to_status_id,
+      to_status_key: to_status.key.clone(),
+      to_okf_status: to_status.okf_status.clone(),
+      required_roles: transition.required_roles,
+      required_metadata_fields: transition.required_metadata_fields,
+      creates_version: transition.creates_version,
+      sets_version_kind: transition
+        .sets_version_kind
+        .as_ref()
+        .map(|kind| DocumentVersionKind::as_str(kind).to_string()),
+      date_enforcement: transition.date_enforcement,
+    }
+  }
+}
+
 /// Metadata field definition projected in `document_metadata_catalog_get`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -492,6 +544,7 @@ pub struct McpMetadataCatalogResult {
   pub document_types: Vec<McpCatalogDocumentType>,
   pub status_schemas: Vec<McpCatalogStatusSchema>,
   pub status_values: Vec<McpMetadataCatalogStatusValue>,
+  pub status_transitions: Vec<McpMetadataCatalogStatusTransition>,
   pub field_definitions: Vec<McpCatalogFieldDefinition>,
   pub value_definitions: Vec<McpCatalogValueDefinition>,
   pub workspace_document_settings: Option<McpCatalogWorkspaceDocumentSettings>,

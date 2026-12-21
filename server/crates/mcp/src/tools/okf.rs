@@ -373,6 +373,11 @@ pub(super) fn summary(tool_name: &str, value: &Value) -> String {
         .and_then(Value::as_array)
         .map(Vec::len)
         .unwrap_or(0);
+      let transitions = value
+        .get("statusTransitions")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0);
       let fields = value
         .get("fieldDefinitions")
         .and_then(Value::as_array)
@@ -384,7 +389,7 @@ pub(super) fn summary(tool_name: &str, value: &Value) -> String {
         .map(Vec::len)
         .unwrap_or(0);
       format!(
-        "Metadata catalog: {types} document type(s), {schemas} status schema(s) ({statuses} status value(s)), {fields} field definition(s), {values} taxonomy value(s)."
+        "Metadata catalog: {types} document type(s), {schemas} status schema(s) ({statuses} status value(s), {transitions} transition(s)), {fields} field definition(s), {values} taxonomy value(s)."
       )
     }
     "document_metadata_index_query" => {

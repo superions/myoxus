@@ -1079,6 +1079,27 @@ impl DocumentMetadataPolicyRepository for PgDocumentMetadataPolicyRepository {
   }
 
   #[instrument(skip(self), err)]
+  async fn list_status_transitions(&self, schema_key: &str) -> RepoResult<Vec<DocumentStatusTransition>> {
+    let rows = sqlx::query(
+      r#"
+      SELECT t.from_status_id, t.to_status_id, t.required_roles, t.required_metadata_fields,
+             t.creates_version, t.sets_version_kind, t.date_enforcement, t.metadata
+      FROM document_status_transition t
+      JOIN document_status_value fv ON fv.id = t.from_status_id
+      JOIN document_status_value tv ON tv.id = t.to_status_id
+      JOIN document_status_schema s ON s.id = fv.schema_id AND s.id = tv.schema_id
+      WHERE s.key = $1
+      ORDER BY fv.sort_order ASC, tv.sort_order ASC, t.from_status_id ASC, t.to_status_id ASC
+      "#,
+    )
+    .bind(schema_key)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(db_error)?;
+    Ok(rows.iter().map(row_to_transition).collect())
+  }
+
+  #[instrument(skip(self), err)]
   async fn transition_exists(&self, from_status_id: uuid::Uuid, to_status_id: uuid::Uuid) -> RepoResult<bool> {
     sqlx::query_scalar(
       "SELECT EXISTS(SELECT 1 FROM document_status_transition WHERE from_status_id = $1 AND to_status_id = $2)",

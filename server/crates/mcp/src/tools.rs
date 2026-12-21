@@ -951,6 +951,7 @@ pub(crate) fn handler_bindings() -> HashMap<&'static str, ToolHandlerBinding> {
   bind!("git_sync_bindings_list", git_sync::git_sync_bindings_list);
   bind!("git_sync_conflicts_list", git_sync::git_sync_conflicts_list);
   bind!("git_sync_trigger", git_sync::git_sync_trigger);
+  bind!("git_sync_conflict_resolve", git_sync::git_sync_conflict_resolve);
   bind!("notification_list", activity::notification_list);
   bind!("notification_mark_read", activity::notification_mark_read);
   bind!("notification_mark_all_read", activity::notification_mark_all_read);

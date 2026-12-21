@@ -433,6 +433,7 @@ pub(super) fn mcp_audit_target_id(tool_name: &str, params: &Value, result: &Valu
     "git_sync_trigger" | "document_branding_update" | "pdf_export_settings_update" => {
       mcp_param_string(params, "workspace_id")
     }
+    "git_sync_conflict_resolve" => mcp_param_string(params, "conflict_id"),
     "notification_mark_read" => mcp_param_string(params, "notification_id"),
     "notification_mark_all_read" => Some("inbox".to_string()),
     "transcription_submit" => mcp_result_string(result, "jobId"),

@@ -4,9 +4,8 @@
 //!
 //! Bridges the authoritative Rust server owners:
 //! - XWS (`WorkspaceContentControlService`)
-//! - Git Sync (`SqlxGitSyncStore`, `EffectiveGitSyncPolicy`, `git_sync_engine::dispatch`)
-//!   (NOTE: `git_sync_conflict_resolve` is NOT implemented here yet; it remains
-//!   gated on `todo/git-sync-hardening-round2.md` `GSR-01`–`GSR-06`.)
+//! - Git Sync (`SqlxGitSyncStore`, `EffectiveGitSyncPolicy`, `git_sync_engine::dispatch`,
+//!   `git_sync_engine::conflicts`)
 //! - User Inbox Notifications (`NotificationService` Phases 1–2 only; locked
 //!   Phase 3 contributor notifications `DNOT-06`–`DNOT-07` remain excluded),
 //!   workspace recent activity, redacted document audit projection
@@ -30,20 +29,22 @@ use myoxus_application::auth::AuthError;
 use myoxus_application::mcp::phase6_ops::{
   BrandAssetSummaryOutput, DocAuditActorOutput, DocAuditEntryOutput, DocAuditListInput, DocAuditListOutput,
   DocAuditTargetOutput, DocumentBrandColorPaletteOutput, DocumentBrandingOutput, DocumentBrandingUpdateInput,
-  GitSyncBindingsListOutput, GitSyncConflictsListOutput, GitSyncDirectionInput, GitSyncDocBindingOutput,
-  GitSyncDocConflictOutput, GitSyncFileBindingOutput, GitSyncFileConflictOutput, GitSyncFileDiagnosticOutput,
-  GitSyncMirrorStorageOutput, GitSyncProfileSummaryOutput, GitSyncRunOutput, GitSyncRunsListOutput,
-  GitSyncStatusOutput, GitSyncTriggerOutput, MAX_GIT_SYNC_CONFLICT_CONTENT_BYTES, McpPhase6OpsError,
-  McpPhase6OpsResult, McpPhase6OpsServices, McpTranscriptionServices, NotificationEdgeOutput, NotificationItemOutput,
-  NotificationListInput, NotificationListOutput, NotificationMarkAllReadOutput, NotificationMarkReadOutput,
-  NotificationPageInfoOutput, OrganizationIdentitySummaryOutput, PdfExportSettingsOutput, PdfExportSettingsUpdateInput,
-  RecentActivityMemberOutput, ThemeCatalogEntryOutput, ThemeFontFamilySummaryOutput, ThemeSummaryOutput,
-  ThemeTypographyStyleSummaryOutput, TranscriptionJobOutput, TranscriptionSegmentOutput, UserEditorPreferencesOutput,
-  UserNotificationPreferencesOutput, UserPreferencesOutput, WorkspaceBrandingOutput, WorkspaceRecentActivityItemOutput,
-  WorkspaceRecentActivityOutput, WorkspaceThemeCatalogOutput, XwsConfirmationInput, XwsConfirmationOutput,
-  XwsConflictOutput, XwsExecuteInput, XwsGitSyncChoice, XwsGitSyncSummaryOutput, XwsKindCountOutput,
-  XwsMembershipImpactOutput, XwsOperationKind, XwsOperationOutput, XwsPreflightInput, XwsPreflightOutput,
-  XwsResourceKind, XwsResourceOutput, XwsUndoInput, XwsUndoOutput,
+  GitSyncBindingsListOutput, GitSyncConflictAuthzTarget, GitSyncConflictKindInput, GitSyncConflictResolutionInput,
+  GitSyncConflictResolveInput, GitSyncConflictResolveOutput, GitSyncConflictsListOutput, GitSyncDirectionInput,
+  GitSyncDocBindingOutput, GitSyncDocConflictOutput, GitSyncFileBindingOutput, GitSyncFileConflictOutput,
+  GitSyncFileDiagnosticOutput, GitSyncMirrorStorageOutput, GitSyncProfileSummaryOutput, GitSyncRunOutput,
+  GitSyncRunsListOutput, GitSyncStatusOutput, GitSyncTriggerOutput, MAX_GIT_SYNC_CONFLICT_CONTENT_BYTES,
+  MAX_GIT_SYNC_MANUAL_MERGE_BYTES, McpPhase6OpsError, McpPhase6OpsResult, McpPhase6OpsServices,
+  McpTranscriptionServices, NotificationEdgeOutput, NotificationItemOutput, NotificationListInput,
+  NotificationListOutput, NotificationMarkAllReadOutput, NotificationMarkReadOutput, NotificationPageInfoOutput,
+  OrganizationIdentitySummaryOutput, PdfExportSettingsOutput, PdfExportSettingsUpdateInput, RecentActivityMemberOutput,
+  ThemeCatalogEntryOutput, ThemeFontFamilySummaryOutput, ThemeSummaryOutput, ThemeTypographyStyleSummaryOutput,
+  TranscriptionJobOutput, TranscriptionSegmentOutput, UserEditorPreferencesOutput, UserNotificationPreferencesOutput,
+  UserPreferencesOutput, WorkspaceBrandingOutput, WorkspaceRecentActivityItemOutput, WorkspaceRecentActivityOutput,
+  WorkspaceThemeCatalogOutput, XwsConfirmationInput, XwsConfirmationOutput, XwsConflictOutput, XwsExecuteInput,
+  XwsGitSyncChoice, XwsGitSyncSummaryOutput, XwsKindCountOutput, XwsMembershipImpactOutput, XwsOperationKind,
+  XwsOperationOutput, XwsPreflightInput, XwsPreflightOutput, XwsResourceKind, XwsResourceOutput, XwsUndoInput,
+  XwsUndoOutput,
 };
 use myoxus_application::notification::{NotificationEdge, NotificationListRequest};
 use myoxus_application::permission::{AccessController, DocResource, WorkspaceResource};
@@ -553,6 +554,51 @@ fn conflict_resolution_label(r: ConflictResolution) -> Option<&'static str> {
     ConflictResolution::GitWins => Some("GitWins"),
     ConflictResolution::ManualMerge => Some("ManualMerge"),
     ConflictResolution::Dismissed => Some("Dismissed"),
+  }
+}
+
+fn map_conflict_resolution_input(r: GitSyncConflictResolutionInput) -> ConflictResolution {
+  match r {
+    GitSyncConflictResolutionInput::MyoxusWins => ConflictResolution::MyoxusWins,
+    GitSyncConflictResolutionInput::GitWins => ConflictResolution::GitWins,
+    GitSyncConflictResolutionInput::ManualMerge => ConflictResolution::ManualMerge,
+    GitSyncConflictResolutionInput::Dismissed => ConflictResolution::Dismissed,
+  }
+}
+
+fn map_conflict_resolution_err(err: crate::git_sync_engine::conflicts::ConflictResolutionError) -> McpPhase6OpsError {
+  use crate::git_sync_engine::conflicts::ConflictResolutionError;
+  match err {
+    ConflictResolutionError::AlreadyResolved(_) => McpPhase6OpsError::Conflict(err.to_string()),
+    ConflictResolutionError::Busy(_) => McpPhase6OpsError::Conflict(redact_embedded_url_credentials(&err.to_string())),
+    ConflictResolutionError::InvalidResolution(_) => McpPhase6OpsError::InvalidInput(err.to_string()),
+    ConflictResolutionError::Validation(details) => {
+      let lower = details.to_ascii_lowercase();
+      if lower.starts_with("storage failure:") || lower.contains("error returned from database") {
+        warn!(
+          error = %redact_embedded_url_credentials(&details),
+          "Git Sync conflict resolution storage/DB error surfaced through validation boundary via MCP"
+        );
+        McpPhase6OpsError::Internal("Storage operation failed while resolving conflict".to_string())
+      } else {
+        McpPhase6OpsError::InvalidInput(redact_embedded_url_credentials(&details))
+      }
+    }
+    ConflictResolutionError::NotFound(_) => McpPhase6OpsError::NotFound(err.to_string()),
+    ConflictResolutionError::Git(details) => {
+      warn!(
+        error = %redact_embedded_url_credentials(&details),
+        "Git Sync conflict resolution Git operation failed via MCP"
+      );
+      McpPhase6OpsError::Unavailable("Git operation failed while resolving conflict".to_string())
+    }
+    ConflictResolutionError::Storage(details) => {
+      warn!(
+        error = %redact_embedded_url_credentials(&details),
+        "Git Sync conflict resolution storage operation failed via MCP"
+      );
+      McpPhase6OpsError::Internal("Storage operation failed while resolving conflict".to_string())
+    }
   }
 }
 
@@ -1326,7 +1372,7 @@ impl McpPhase6OpsServices for ApiMcpPhase6OpsServices {
     })
   }
 
-  // ── Git Sync (Conflict resolution intentionally omitted; gated on GSR-01..06) ──
+  // ── Git Sync ─────────────────────────────────────────────────────────────
 
   #[instrument(skip_all)]
   async fn git_sync_status(&self, _actor_id: Uuid, workspace_id: Uuid) -> McpPhase6OpsResult<GitSyncStatusOutput> {
@@ -1894,6 +1940,289 @@ impl McpPhase6OpsServices for ApiMcpPhase6OpsServices {
       dispatched: dispatched_run.job_id.is_some(),
       run: map_git_sync_run(dispatched_run),
     })
+  }
+
+  #[instrument(skip_all)]
+  async fn git_sync_conflict_authz_target(
+    &self,
+    workspace_id: Uuid,
+    conflict_id: Uuid,
+    conflict_kind: GitSyncConflictKindInput,
+  ) -> McpPhase6OpsResult<GitSyncConflictAuthzTarget> {
+    use myoxus_infrastructure::git_sync::{GitSyncStoreError, SqlxGitSyncStore};
+
+    let Some(pool) = self.state.metrics_pool() else {
+      return Err(McpPhase6OpsError::Unavailable(
+        "Database pool is not configured".to_string(),
+      ));
+    };
+    let store = SqlxGitSyncStore::new(pool);
+
+    match conflict_kind {
+      GitSyncConflictKindInput::Document => {
+        let conflict = store.get_conflict(conflict_id).await.map_err(|error| {
+          if matches!(error, GitSyncStoreError::NotFound) {
+            McpPhase6OpsError::NotFound("Git Sync conflict not found".to_string())
+          } else {
+            warn!(%workspace_id, %conflict_id, %error, "failed to load Git Sync document conflict for MCP authz");
+            McpPhase6OpsError::Internal("Failed to load Git Sync conflict".to_string())
+          }
+        })?;
+        let profile = store.get_profile(conflict.profile_id).await.map_err(|error| {
+          if matches!(error, GitSyncStoreError::NotFound) {
+            McpPhase6OpsError::NotFound("Git Sync conflict not found".to_string())
+          } else {
+            warn!(%workspace_id, profile_id = %conflict.profile_id, %error, "failed to load Git Sync profile for MCP conflict authz");
+            McpPhase6OpsError::Internal("Failed to load Git Sync conflict".to_string())
+          }
+        })?;
+        if profile.workspace_id != workspace_id {
+          return Err(McpPhase6OpsError::NotFound("Git Sync conflict not found".to_string()));
+        }
+        Ok(GitSyncConflictAuthzTarget {
+          conflict_id: conflict.id,
+          workspace_id: profile.workspace_id,
+          profile_id: profile.id,
+          doc_id: Some(conflict.doc_id),
+          conflict_type: conflict.conflict_type.to_string(),
+        })
+      }
+      GitSyncConflictKindInput::File => {
+        let conflict = store.get_file_conflict(conflict_id).await.map_err(|error| {
+          if matches!(error, GitSyncStoreError::NotFound) {
+            McpPhase6OpsError::NotFound("Git Sync conflict not found".to_string())
+          } else {
+            warn!(%workspace_id, %conflict_id, %error, "failed to load Git Sync file conflict for MCP authz");
+            McpPhase6OpsError::Internal("Failed to load Git Sync conflict".to_string())
+          }
+        })?;
+        let profile = store.get_profile(conflict.profile_id).await.map_err(|error| {
+          if matches!(error, GitSyncStoreError::NotFound) {
+            McpPhase6OpsError::NotFound("Git Sync conflict not found".to_string())
+          } else {
+            warn!(%workspace_id, profile_id = %conflict.profile_id, %error, "failed to load Git Sync profile for MCP file conflict authz");
+            McpPhase6OpsError::Internal("Failed to load Git Sync conflict".to_string())
+          }
+        })?;
+        if profile.workspace_id != workspace_id {
+          return Err(McpPhase6OpsError::NotFound("Git Sync conflict not found".to_string()));
+        }
+        Ok(GitSyncConflictAuthzTarget {
+          conflict_id: conflict.id,
+          workspace_id: profile.workspace_id,
+          profile_id: profile.id,
+          doc_id: None,
+          conflict_type: conflict.conflict_type.to_string(),
+        })
+      }
+    }
+  }
+
+  #[instrument(skip_all)]
+  async fn git_sync_conflict_resolve(
+    &self,
+    actor_id: Uuid,
+    input: GitSyncConflictResolveInput,
+  ) -> McpPhase6OpsResult<GitSyncConflictResolveOutput> {
+    use myoxus_infrastructure::git_sync::{GitSyncStoreError, SqlxGitSyncStore};
+
+    match input.conflict_kind {
+      GitSyncConflictKindInput::File => {
+        if input.resolution == GitSyncConflictResolutionInput::ManualMerge {
+          return Err(McpPhase6OpsError::InvalidInput(
+            "ManualMerge is not supported for file conflicts".to_string(),
+          ));
+        }
+        if input.merged_content.is_some() {
+          return Err(McpPhase6OpsError::InvalidInput(
+            "merged_content is only supported for ManualMerge document conflict resolution".to_string(),
+          ));
+        }
+      }
+      GitSyncConflictKindInput::Document => {
+        if input.resolution == GitSyncConflictResolutionInput::ManualMerge {
+          let Some(merged) = input.merged_content.as_deref() else {
+            return Err(McpPhase6OpsError::InvalidInput(
+              "merged_content is required when resolution is ManualMerge".to_string(),
+            ));
+          };
+          if merged.trim().is_empty() {
+            return Err(McpPhase6OpsError::InvalidInput(
+              "merged_content must not be empty or whitespace-only".to_string(),
+            ));
+          }
+          if merged.len() > MAX_GIT_SYNC_MANUAL_MERGE_BYTES {
+            return Err(McpPhase6OpsError::InvalidInput(format!(
+              "merged_content exceeds maximum size of {MAX_GIT_SYNC_MANUAL_MERGE_BYTES} bytes"
+            )));
+          }
+        } else if input.merged_content.is_some() {
+          return Err(McpPhase6OpsError::InvalidInput(
+            "merged_content is only accepted when resolution is ManualMerge".to_string(),
+          ));
+        }
+      }
+    }
+
+    let Some(pool) = self.state.metrics_pool() else {
+      return Err(McpPhase6OpsError::Unavailable(
+        "Database pool is not configured".to_string(),
+      ));
+    };
+    let store = SqlxGitSyncStore::new(pool);
+    let resolution = map_conflict_resolution_input(input.resolution);
+
+    match input.conflict_kind {
+      GitSyncConflictKindInput::Document => {
+        let conflict = store.get_conflict(input.conflict_id).await.map_err(|error| {
+          if matches!(error, GitSyncStoreError::NotFound) {
+            McpPhase6OpsError::NotFound("Git Sync conflict not found".to_string())
+          } else {
+            warn!(workspace_id = %input.workspace_id, conflict_id = %input.conflict_id, %error, "failed to load Git Sync document conflict for MCP resolve");
+            McpPhase6OpsError::Internal("Failed to load Git Sync conflict".to_string())
+          }
+        })?;
+        let profile = store.get_profile(conflict.profile_id).await.map_err(|error| {
+          if matches!(error, GitSyncStoreError::NotFound) {
+            McpPhase6OpsError::NotFound("Git Sync conflict not found".to_string())
+          } else {
+            warn!(workspace_id = %input.workspace_id, profile_id = %conflict.profile_id, %error, "failed to load Git Sync profile for MCP resolve");
+            McpPhase6OpsError::Internal("Failed to load Git Sync conflict".to_string())
+          }
+        })?;
+        if profile.workspace_id != input.workspace_id {
+          return Err(McpPhase6OpsError::NotFound("Git Sync conflict not found".to_string()));
+        }
+
+        let policy = self.state.effective_git_sync_policy().await.map_err(|error| {
+          warn!(workspace_id = %input.workspace_id, conflict_id = %conflict.id, %error, "failed to resolve effective Git Sync policy for MCP conflict resolution");
+          McpPhase6OpsError::Unavailable("Failed to resolve Git Sync policy".to_string())
+        })?;
+        let resolution_ctx = crate::git_sync_engine::conflicts::ConflictResolutionContext {
+          store: &store,
+          profile: &profile,
+          resolved_by: actor_id,
+          blob_storage: Some(self.state.storage().as_ref()),
+          config: Some(&self.state.config),
+          policy: Some(&policy),
+          locks: Some(self.state.git_sync_locks()),
+          lock_redis: Some(self.state.lock_redis()),
+        };
+        Box::pin(crate::git_sync_engine::conflicts::resolve_document_conflict(
+          &resolution_ctx,
+          &conflict,
+          resolution,
+          input.merged_content,
+        ))
+        .await
+        .map_err(map_conflict_resolution_err)?;
+
+        myoxus_infrastructure::quota_cache::QuotaCache::with_all_ttls(
+          self.state.redis_port(),
+          &self.state.config.redis.namespace,
+          self.state.config.redis.cache_ttl_quota_seconds,
+          self.state.config.redis.cache_ttl_usage_seconds,
+          self.state.config.redis.cache_ttl_git_status_seconds,
+        )
+        .invalidate_git_status(profile.workspace_id)
+        .await;
+
+        let external_id = store
+          .get_document_external_id_any_state(profile.workspace_id, conflict.doc_id)
+          .await
+          .ok()
+          .flatten();
+
+        tracing::info!(
+          conflict_id = %conflict.id,
+          workspace_id = %profile.workspace_id,
+          resolution = %resolution,
+          "document conflict resolved via MCP"
+        );
+        Ok(GitSyncConflictResolveOutput {
+          resolved: true,
+          workspace_id: profile.workspace_id,
+          profile_id: profile.id,
+          conflict_id: conflict.id,
+          conflict_kind: GitSyncConflictKindInput::Document.as_str().to_string(),
+          external_id,
+          repo_path: conflict.repo_path,
+          conflict_type: conflict.conflict_type.to_string(),
+          resolution: resolution.to_string(),
+        })
+      }
+      GitSyncConflictKindInput::File => {
+        let conflict = store.get_file_conflict(input.conflict_id).await.map_err(|error| {
+          if matches!(error, GitSyncStoreError::NotFound) {
+            McpPhase6OpsError::NotFound("Git Sync conflict not found".to_string())
+          } else {
+            warn!(workspace_id = %input.workspace_id, conflict_id = %input.conflict_id, %error, "failed to load Git Sync file conflict for MCP resolve");
+            McpPhase6OpsError::Internal("Failed to load Git Sync conflict".to_string())
+          }
+        })?;
+        let profile = store.get_profile(conflict.profile_id).await.map_err(|error| {
+          if matches!(error, GitSyncStoreError::NotFound) {
+            McpPhase6OpsError::NotFound("Git Sync conflict not found".to_string())
+          } else {
+            warn!(workspace_id = %input.workspace_id, profile_id = %conflict.profile_id, %error, "failed to load Git Sync profile for MCP file resolve");
+            McpPhase6OpsError::Internal("Failed to load Git Sync conflict".to_string())
+          }
+        })?;
+        if profile.workspace_id != input.workspace_id {
+          return Err(McpPhase6OpsError::NotFound("Git Sync conflict not found".to_string()));
+        }
+
+        let policy = self.state.effective_git_sync_policy().await.map_err(|error| {
+          warn!(workspace_id = %input.workspace_id, conflict_id = %conflict.id, %error, "failed to resolve effective Git Sync policy for MCP file conflict resolution");
+          McpPhase6OpsError::Unavailable("Failed to resolve Git Sync policy".to_string())
+        })?;
+        let resolution_ctx = crate::git_sync_engine::conflicts::ConflictResolutionContext {
+          store: &store,
+          profile: &profile,
+          resolved_by: actor_id,
+          blob_storage: Some(self.state.storage().as_ref()),
+          config: Some(&self.state.config),
+          policy: Some(&policy),
+          locks: Some(self.state.git_sync_locks()),
+          lock_redis: Some(self.state.lock_redis()),
+        };
+        Box::pin(crate::git_sync_engine::conflicts::resolve_file_conflict(
+          &resolution_ctx,
+          &conflict,
+          resolution,
+        ))
+        .await
+        .map_err(map_conflict_resolution_err)?;
+
+        myoxus_infrastructure::quota_cache::QuotaCache::with_all_ttls(
+          self.state.redis_port(),
+          &self.state.config.redis.namespace,
+          self.state.config.redis.cache_ttl_quota_seconds,
+          self.state.config.redis.cache_ttl_usage_seconds,
+          self.state.config.redis.cache_ttl_git_status_seconds,
+        )
+        .invalidate_git_status(profile.workspace_id)
+        .await;
+
+        tracing::info!(
+          conflict_id = %conflict.id,
+          workspace_id = %profile.workspace_id,
+          resolution = %resolution,
+          "file conflict resolved via MCP"
+        );
+        Ok(GitSyncConflictResolveOutput {
+          resolved: true,
+          workspace_id: profile.workspace_id,
+          profile_id: profile.id,
+          conflict_id: conflict.id,
+          conflict_kind: GitSyncConflictKindInput::File.as_str().to_string(),
+          external_id: None,
+          repo_path: conflict.repo_path,
+          conflict_type: conflict.conflict_type.to_string(),
+          resolution: resolution.to_string(),
+        })
+      }
+    }
   }
 
   // ── Inbox Notifications, Activity, Doc Audit & User Preferences ──────────

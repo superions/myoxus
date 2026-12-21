@@ -262,7 +262,7 @@ pub(super) fn tools() -> Vec<Value> {
     // ─── MCP-FC-15 ────────────────────────────────────────────────────────────
     json!({
       "name": "document_metadata_catalog_get",
-      "description": "Returns workspace governance metadata taxonomies (documentTypes, statusSchemas, statusValues, fieldDefinitions, valueDefinitions, and workspaceDocumentSettings) so callers can discover valid UUIDs before calling doc_metadata_update or doc_metadata_transition. Requires `read:docs` scope and workspace Read.",
+      "description": "Returns workspace governance metadata taxonomies (documentTypes, statusSchemas, statusValues with okfStatus mappings, statusTransitions with requiredMetadataFields/requiredRoles/createsVersion/dateEnforcement, fieldDefinitions, valueDefinitions, and workspaceDocumentSettings) so callers can discover valid UUIDs, OKF status mappings, and allowed transitions before calling doc_metadata_update or doc_metadata_transition. Requires `read:docs` scope and workspace Read.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -649,6 +649,7 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
         "documentTypes",
         "statusSchemas",
         "statusValues",
+        "statusTransitions",
         "fieldDefinitions",
         "valueDefinitions",
         "workspaceDocumentSettings"
@@ -722,6 +723,46 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
               "terminal": { "type": "boolean" },
               "isActive": { "type": "boolean" },
               "okfStatus": { "type": "string", "enum": ["draft", "stable", "deprecated"] }
+            }
+          }
+        },
+        "statusTransitions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "schemaId",
+              "schemaKey",
+              "fromStatusId",
+              "fromStatusKey",
+              "fromOkfStatus",
+              "toStatusId",
+              "toStatusKey",
+              "toOkfStatus",
+              "requiredRoles",
+              "requiredMetadataFields",
+              "createsVersion",
+              "setsVersionKind",
+              "dateEnforcement"
+            ],
+            "properties": {
+              "schemaId": { "type": "string", "format": "uuid" },
+              "schemaKey": { "type": "string" },
+              "fromStatusId": { "type": "string", "format": "uuid" },
+              "fromStatusKey": { "type": "string" },
+              "fromOkfStatus": { "type": "string", "enum": ["draft", "stable", "deprecated"] },
+              "toStatusId": { "type": "string", "format": "uuid" },
+              "toStatusKey": { "type": "string" },
+              "toOkfStatus": { "type": "string", "enum": ["draft", "stable", "deprecated"] },
+              "requiredRoles": { "type": "array", "items": { "type": "string" } },
+              "requiredMetadataFields": { "type": "array", "items": { "type": "string" } },
+              "createsVersion": { "type": "string", "enum": ["never", "optional", "required"] },
+              "setsVersionKind": {
+                "type": ["string", "null"],
+                "enum": ["checkpoint", "milestone", "published", "exported", "restored", null]
+              },
+              "dateEnforcement": { "type": "string", "enum": ["warn", "block_transition", "block_export"] }
             }
           }
         },

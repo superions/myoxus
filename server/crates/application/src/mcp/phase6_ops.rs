@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Application ports and DTO contracts for Phase 6 operational MCP capabilities:
 //! - `MCP-FC-22`: Cross-Workspace Content Operations (XWS: preflight, execute,
-//!   status, undo) and Git Sync operational reads/trigger (`git_sync_status`,
-//!   `git_sync_runs_list`, `git_sync_bindings_list`, `git_sync_conflicts_list`,
-//!   `git_sync_trigger`).
-//!   NOTE: `git_sync_conflict_resolve` is intentionally NOT exposed here yet;
-//!   it remains gated on `todo/git-sync-hardening-round2.md` (`GSR-01`–`GSR-06`).
+//!   status, undo) and Git Sync operational reads, trigger, and conflict
+//!   resolution (`git_sync_status`, `git_sync_runs_list`,
+//!   `git_sync_bindings_list`, `git_sync_conflicts_list`, `git_sync_trigger`,
+//!   `git_sync_conflict_resolve`).
 //! - `MCP-FC-23`: User Inbox notifications (Phases 1–2 only; locked Phase 3
 //!   contributor notifications `DNOT-06`–`DNOT-07` remain excluded), workspace
 //!   recent activity, redacted document audit feed, read-only user preferences,
@@ -29,6 +28,12 @@ use uuid::Uuid;
 /// Maximum UTF-8 bytes returned per side (`myoxusContent` / `gitContent`)
 /// when `git_sync_conflicts_list` is invoked with `include_content = true`.
 pub const MAX_GIT_SYNC_CONFLICT_CONTENT_BYTES: usize = 64 * 1024;
+
+/// Maximum UTF-8 bytes accepted for `merged_content` in
+/// `git_sync_conflict_resolve` (`ManualMerge`), aligned with the 1 MiB
+/// Markdown ceiling of other MCP document write tools under the 2 MiB HTTP
+/// transport body cap.
+pub const MAX_GIT_SYNC_MANUAL_MERGE_BYTES: usize = 1024 * 1024;
 
 /// Maximum number of explicit source resources accepted in a single XWS
 /// preflight request (aligned with `MAX_OPERATION_SELECTION_RESOURCES`).
@@ -274,11 +279,7 @@ pub struct XwsUndoOutput {
   pub preflight: XwsPreflightOutput,
 }
 
-// ─── Git Sync Reads & Manual Trigger (MCP-FC-22) ─────────────────────────────
-//
-// NOTE: `git_sync_conflict_resolve` is deliberately NOT defined here yet.
-// It is gated on `todo/git-sync-hardening-round2.md` (`GSR-01`–`GSR-06`), which
-// has not landed on `wip`.
+// ─── Git Sync Reads, Manual Trigger & Conflict Resolution (MCP-FC-22) ────────
 
 /// Optional manual trigger direction selector for `git_sync_trigger`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -515,6 +516,87 @@ pub struct GitSyncTriggerOutput {
   pub inserted: bool,
   pub dispatched: bool,
   pub run: GitSyncRunOutput,
+}
+
+/// Target conflict kind selector for `git_sync_conflict_resolve`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitSyncConflictKindInput {
+  Document,
+  File,
+}
+
+impl GitSyncConflictKindInput {
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Document => "document",
+      Self::File => "file",
+    }
+  }
+}
+
+/// Conflict resolution strategy for `git_sync_conflict_resolve`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GitSyncConflictResolutionInput {
+  #[serde(alias = "myoxus_wins")]
+  MyoxusWins,
+  #[serde(alias = "git_wins")]
+  GitWins,
+  #[serde(alias = "manual_merge")]
+  ManualMerge,
+  #[serde(alias = "dismissed")]
+  Dismissed,
+}
+
+impl GitSyncConflictResolutionInput {
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::MyoxusWins => "MyoxusWins",
+      Self::GitWins => "GitWins",
+      Self::ManualMerge => "ManualMerge",
+      Self::Dismissed => "Dismissed",
+    }
+  }
+}
+
+/// Workspace-verified authorization target returned before idempotency
+/// admission, replay, or mutation in `git_sync_conflict_resolve`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitSyncConflictAuthzTarget {
+  pub conflict_id: Uuid,
+  pub workspace_id: Uuid,
+  pub profile_id: Uuid,
+  pub doc_id: Option<Uuid>,
+  pub conflict_type: String,
+}
+
+/// Request payload for `git_sync_conflict_resolve`.
+#[derive(Debug, Clone)]
+pub struct GitSyncConflictResolveInput {
+  pub workspace_id: Uuid,
+  pub conflict_id: Uuid,
+  pub conflict_kind: GitSyncConflictKindInput,
+  pub resolution: GitSyncConflictResolutionInput,
+  pub merged_content: Option<String>,
+}
+
+/// Output of `git_sync_conflict_resolve`.
+///
+/// Uses workspace `externalId` rather than internal document UUIDs to preserve
+/// the Dual-ID MCP isolation boundary (`None` for file conflicts or documents
+/// without an assigned external identifier).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitSyncConflictResolveOutput {
+  pub resolved: bool,
+  pub workspace_id: Uuid,
+  pub profile_id: Uuid,
+  pub conflict_id: Uuid,
+  pub conflict_kind: String,
+  pub external_id: Option<String>,
+  pub repo_path: String,
+  pub conflict_type: String,
+  pub resolution: String,
 }
 
 // ─── Inbox Notifications, Activity, Doc Audit & Preferences (MCP-FC-23) ──────
@@ -950,9 +1032,9 @@ pub struct TranscriptionJobOutput {
 // ─── Application Service Ports ───────────────────────────────────────────────
 
 /// Authoritative server capability port backing Phase 6 operational MCP tools
-/// (XWS, Git Sync reads/trigger, Inbox notifications, workspace activity,
-/// document audit, user preferences, and workspace/document branding & PDF
-/// export settings).
+/// (XWS, Git Sync reads/trigger/conflict resolution, Inbox notifications,
+/// workspace activity, document audit, user preferences, and
+/// workspace/document branding & PDF export settings).
 #[async_trait]
 pub trait McpPhase6OpsServices: Send + Sync {
   // ── XWS ──────────────────────────────────────────────────────────────────
@@ -964,7 +1046,7 @@ pub trait McpPhase6OpsServices: Send + Sync {
 
   async fn xws_undo(&self, actor_id: Uuid, input: XwsUndoInput) -> McpPhase6OpsResult<XwsUndoOutput>;
 
-  // ── Git Sync (conflict resolution gated on GSR-01..GSR-06) ───────────────
+  // ── Git Sync ─────────────────────────────────────────────────────────────
   async fn git_sync_status(&self, actor_id: Uuid, workspace_id: Uuid) -> McpPhase6OpsResult<GitSyncStatusOutput>;
 
   async fn git_sync_runs_list(
@@ -997,6 +1079,19 @@ pub trait McpPhase6OpsServices: Send + Sync {
     workspace_id: Uuid,
     direction: Option<GitSyncDirectionInput>,
   ) -> McpPhase6OpsResult<GitSyncTriggerOutput>;
+
+  async fn git_sync_conflict_authz_target(
+    &self,
+    workspace_id: Uuid,
+    conflict_id: Uuid,
+    conflict_kind: GitSyncConflictKindInput,
+  ) -> McpPhase6OpsResult<GitSyncConflictAuthzTarget>;
+
+  async fn git_sync_conflict_resolve(
+    &self,
+    actor_id: Uuid,
+    input: GitSyncConflictResolveInput,
+  ) -> McpPhase6OpsResult<GitSyncConflictResolveOutput>;
 
   // ── Inbox Notifications, Activity, Doc Audit & User Preferences ──────────
   async fn notification_list(

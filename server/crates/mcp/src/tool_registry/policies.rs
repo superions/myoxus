@@ -1329,6 +1329,14 @@ pub(super) fn policy(name: &str) -> Option<ToolPolicy> {
       false,
       true,
     ),
+    "git_sync_conflict_resolve" => write(
+      "write:workspaces",
+      PHASE6_OPS_WRITE,
+      "git_sync",
+      Some("mcp.git_sync.conflict_resolve"),
+      true,
+      true,
+    ),
     "notification_list" => read("read:workspaces", PHASE6_OPS, "notification"),
     "notification_mark_read" => write(
       "write:workspaces",

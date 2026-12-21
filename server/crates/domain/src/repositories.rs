@@ -1888,6 +1888,8 @@ pub trait DocumentMetadataPolicyRepository: Send + Sync {
   async fn list_status_schemas(&self) -> RepoResult<Vec<DocumentStatusSchema>>;
   async fn upsert_status_schema(&self, schema: &DocumentStatusSchema) -> RepoResult<DocumentStatusSchema>;
   async fn list_status_values(&self, schema_key: &str) -> RepoResult<Vec<DocumentStatusValue>>;
+  /// Lists all configured status transitions whose source and target belong to the given schema.
+  async fn list_status_transitions(&self, schema_key: &str) -> RepoResult<Vec<DocumentStatusTransition>>;
   /// An omitted mapping preserves an existing value and defaults new values to draft.
   async fn upsert_status_value(
     &self,

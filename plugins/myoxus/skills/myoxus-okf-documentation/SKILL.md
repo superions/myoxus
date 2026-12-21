@@ -71,11 +71,12 @@ field precedence, diagnostics, and source-enrichment rules.
      `patch.validUntil` via `doc_metadata_update` with
      `patch.expectedMetadataRevision` and an `idempotency_key`, respecting
      field locks from `doc_metadata_get`.
-   - **Lifecycle (`status`):** Transition native status via
-     `doc_metadata_transition` (`to` target status key or UUID, plus
-     `idempotency_key`). Myoxus maps each status value to OKF `draft`,
-     `stable`, or `deprecated`. Never change lifecycle status merely because
-     formatting or navigation was cleaned up.
+   - **Lifecycle (`status`):** Inspect allowed transitions, mapped OKF tiers
+     (`draft`, `stable`, `deprecated`), required roles/fields, and version
+     capture rules via `document_metadata_catalog_get` (`statusTransitions`),
+     then transition native status via `doc_metadata_transition` (`to` target
+     status key or UUID, plus `idempotency_key`). Never change lifecycle status
+     merely because formatting or navigation was cleaned up.
    - **Folders:** Organize pages with `folder_tree`, `folder_path_ensure`, and
      `folder_entry_place` (one canonical folder placement per page; cross-cutting
      classification belongs in tags and native references).

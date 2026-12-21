@@ -272,6 +272,10 @@ impl DocumentMetadataPolicyRepository for MockAttributesRepo {
     Ok(self.status_values.clone())
   }
 
+  async fn list_status_transitions(&self, _schema_key: &str) -> RepoResult<Vec<DocumentStatusTransition>> {
+    Ok(self.transition.clone().into_iter().collect())
+  }
+
   async fn upsert_status_value(
     &self,
     _value: &DocumentStatusValue,

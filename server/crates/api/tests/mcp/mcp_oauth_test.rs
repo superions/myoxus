@@ -26,7 +26,10 @@ use chrono::{Duration, Utc};
 use http_body_util::BodyExt;
 use myoxus_application::audit::AuditRecorder;
 use myoxus_application::mcp_oauth::{CimdClientResolver, McpOAuthError, VerifiedCimdClient};
-use myoxus_domain::git_sync::{AuthMethod, GitSyncProfile, SyncDirection, TriggerMode};
+use myoxus_domain::git_sync::{
+  AuthMethod, ConflictResolution, ConflictType, GitSyncBinding, GitSyncConflict, GitSyncProfile, GitSyncSourceFormat,
+  SyncDirection, TriggerMode,
+};
 use myoxus_infrastructure::audit::PgAuditLogStore;
 use myoxus_infrastructure::auth::SqlxAuthStore;
 use myoxus_infrastructure::document_metadata::PgDocumentMetadataRepository;
@@ -1964,4 +1967,337 @@ async fn mcp_oauth_full_16_scope_parity_consent_groups_and_admin_gating() {
   let _ = queue.empty_queue("git-sync").await;
   cleanup_oauth_requests(&pool, &[member, admin, demoted_admin]).await;
   helpers::cleanup_users(&pool, &[member, admin, demoted_admin]).await;
+}
+
+#[tokio::test]
+async fn mcp_oauth_git_sync_conflict_resolve_enforces_dual_scope_and_live_acls() {
+  let (_, pool, auth_store, state) = helpers::setup_app_with_config_override_and_state(|cfg| {
+    cfg.server.origin = TEST_ORIGIN.to_string();
+    cfg.mcp.enabled = true;
+    cfg.mcp.oauth.enabled = true;
+    cfg.git_sync.enabled = true;
+  })
+  .await;
+
+  let state = state
+    .with_mcp_oauth_cimd_resolver(Arc::new(FixtureCimdResolver::standard()))
+    .with_audit_recorder(AuditRecorder::new(Arc::new(PgAuditLogStore::new(pool.clone()))))
+    .with_api_key_service(myoxus_application::api_key::ApiKeyService::new(Arc::new(
+      myoxus_infrastructure::api_key::SqlxApiKeyStore::new(pool.clone()),
+    )));
+  let app = myoxus_api::build_router_for_mcp_integration_tests(state.clone());
+
+  let owner = helpers::create_user(&pool, &format!("oauth-gcr-own-{}", Uuid::new_v4().simple()), false).await;
+  let collab = helpers::create_user(&pool, &format!("oauth-gcr-col-{}", Uuid::new_v4().simple()), false).await;
+  let workspace_id = helpers::create_workspace(&pool, owner).await;
+  helpers::create_workspace_root_doc(&pool, workspace_id, owner).await;
+  sqlx::query(
+    "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, joined_at) VALUES ($1, $2, 'Collaborator', 'Accepted', now())",
+  )
+  .bind(workspace_id)
+  .bind(collab)
+  .execute(&pool)
+  .await
+  .expect("add collaborator");
+
+  let owner_session = helpers::create_session(&auth_store, owner).await;
+  let collab_session = helpers::create_session(&auth_store, collab).await;
+
+  // Token 1: Owner consented with `write:workspaces` ONLY (no `write:docs`).
+  let ws_only = complete_oauth_flow_with_opt_in_scopes(
+    &app,
+    owner_session,
+    HTTPS_CIMD_ID,
+    HTTPS_REDIRECT_URI,
+    None,
+    false,
+    &["write:workspaces"],
+    "oauth-gcr-ws-only-verifier-00000000000000000000000000001",
+  )
+  .await;
+  assert_eq!(
+    persisted_api_key_scopes(&pool, &ws_only.access_token).await,
+    vec!["read:workspaces", "write:workspaces", "read:docs"]
+  );
+
+  // Token 2: Owner consented with `write:workspaces` + `write:docs`.
+  let ws_and_docs = complete_oauth_flow_with_opt_in_scopes(
+    &app,
+    owner_session,
+    LOOPBACK_CIMD_ID,
+    LOOPBACK_EPHEMERAL_URI,
+    None,
+    false,
+    &["write:workspaces", "write:docs"],
+    "oauth-gcr-ws-docs-verifier-00000000000000000000000000002",
+  )
+  .await;
+  assert_eq!(
+    persisted_api_key_scopes(&pool, &ws_and_docs.access_token).await,
+    vec!["read:workspaces", "write:workspaces", "read:docs", "write:docs"]
+  );
+
+  // Token 3: Collaborator consented with `write:workspaces` + `write:docs` (still lacks SettingsUpdate ACL).
+  let collab_ws_and_docs = complete_oauth_flow_with_opt_in_scopes(
+    &app,
+    collab_session,
+    HTTPS_CIMD_ID,
+    HTTPS_REDIRECT_URI,
+    None,
+    false,
+    &["write:workspaces", "write:docs"],
+    "oauth-gcr-col-docs-verifier-00000000000000000000000000003",
+  )
+  .await;
+
+  // Seed Git Sync profile and two open Markdown BothModified document conflicts.
+  let git_store = SqlxGitSyncStore::new(pool.clone());
+  let now = Utc::now();
+  let encrypted = myoxus_infrastructure::crypto::encrypt(
+    &state.config.crypto.private_key,
+    br#"{"token":"ghp_oauth_conflict_resolve_sentinel"}"#,
+  )
+  .expect("encrypt git credential");
+  let profile = git_store
+    .upsert_profile_with_credential(
+      &GitSyncProfile {
+        id: Uuid::new_v4(),
+        workspace_id,
+        owner_id: owner,
+        repo_url: format!("https://git.example.test/org/oauth-gcr-{}.git", Uuid::new_v4().simple()),
+        branch: "main".to_string(),
+        root_path: "content/".to_string(),
+        manifest_path: myoxus_application::git_sync::export::GIT_SYNC_MANIFEST_PATH.to_string(),
+        scope_revision: 1,
+        force_full_projection: false,
+        sync_direction: SyncDirection::Bidirectional,
+        trigger_mode: TriggerMode::Manual,
+        polling_interval_secs: None,
+        cron_expression: None,
+        cron_timezone: None,
+        cron_misfire_policy: None,
+        cron_next_scheduled_at: None,
+        cron_pending_misfire_scheduled_for: None,
+        auth_method: AuthMethod::HttpsToken,
+        credential_id: None,
+        enabled: true,
+        max_mirror_storage_mb: Some(128),
+        office_sync_mode: None,
+        standalone_file_mode: None,
+        created_at: now,
+        updated_at: now,
+      },
+      "default",
+      &encrypted,
+    )
+    .await
+    .expect("seed git sync profile");
+
+  let create_conflict = |title: &'static str, repo_path: &'static str| {
+    let app = app.clone();
+    let pool = pool.clone();
+    let token = ws_and_docs.access_token.clone();
+    let profile_id = profile.id;
+    async move {
+      let git_store = SqlxGitSyncStore::new(pool.clone());
+      let page = mcp_tool(
+        &app,
+        &token,
+        "create_page",
+        json!({
+          "workspace_id": workspace_id,
+          "title": title,
+          "content_markdown": format!("# {title}\n\nInitial.")
+        }),
+      )
+      .await;
+      let ext_id = page["result"]["structuredContent"]["externalId"]
+        .as_str()
+        .expect("page externalId")
+        .to_string();
+      let doc_id: Uuid = sqlx::query_scalar("SELECT id FROM docs WHERE workspace_id = $1 AND external_id = $2")
+        .bind(workspace_id)
+        .bind(&ext_id)
+        .fetch_one(&pool)
+        .await
+        .expect("doc id");
+      let binding = git_store
+        .create_binding(&GitSyncBinding {
+          id: Uuid::new_v4(),
+          profile_id,
+          workspace_id,
+          doc_id,
+          sync_id: Uuid::new_v4(),
+          repo_path: repo_path.to_string(),
+          last_commit_oid: Some("aaaa1111".to_string()),
+          content_hash: Some("hash-base".to_string()),
+          structure_hash: None,
+          baseline_repo_path: Some(repo_path.to_string()),
+          baseline_myoxus_path: Some(repo_path.to_string()),
+          source_format: GitSyncSourceFormat::Markdown,
+          source_blob_key: None,
+          tombstone: false,
+          created_at: now,
+          updated_at: now,
+        })
+        .await
+        .expect("binding");
+      let conflict = git_store
+        .create_conflict(&GitSyncConflict {
+          id: Uuid::new_v4(),
+          profile_id,
+          binding_id: Some(binding.id),
+          doc_id,
+          repo_path: repo_path.to_string(),
+          conflict_type: ConflictType::BothModified,
+          resolution: ConflictResolution::Open,
+          base_content: Some("# Base".to_string()),
+          myoxus_content: Some("# Myoxus".to_string()),
+          git_content: Some("# Git".to_string()),
+          myoxus_repo_path: Some(repo_path.to_string()),
+          git_repo_path: Some(repo_path.to_string()),
+          baseline_repo_path: Some(repo_path.to_string()),
+          myoxus_hash: Some("myoxus-h".to_string()),
+          git_hash: Some("git-h".to_string()),
+          source_format: GitSyncSourceFormat::Markdown,
+          created_at: now,
+          resolved_at: None,
+          resolved_by: None,
+        })
+        .await
+        .expect("conflict");
+      (conflict, ext_id)
+    }
+  };
+
+  let (conflict_a, _ext_a) = create_conflict("OAuth Conflict A", "content/oauth-a.md").await;
+  let (conflict_b, ext_b) = create_conflict("OAuth Conflict B", "content/oauth-b.md").await;
+
+  // 1. OAuth token with `write:workspaces` ONLY is DENIED (`SCOPE_DENIED`) on `ManualMerge`.
+  let denied_mm = mcp_tool(
+    &app,
+    &ws_only.access_token,
+    "git_sync_conflict_resolve",
+    json!({
+      "workspace_id": workspace_id,
+      "conflict_id": conflict_a.id,
+      "conflict_kind": "document",
+      "resolution": "ManualMerge",
+      "merged_content": "# Should Fail Without write:docs",
+      "idempotency_key": format!("oauth-gcr-mm-deny-{}", Uuid::new_v4().simple()),
+    }),
+  )
+  .await;
+  assert_eq!(denied_mm["result"]["isError"], true);
+  assert!(
+    denied_mm.to_string().contains("SCOPE_DENIED"),
+    "ManualMerge without write:docs must fail with SCOPE_DENIED: {denied_mm}"
+  );
+  assert_eq!(
+    git_store
+      .get_conflict(conflict_a.id)
+      .await
+      .expect("reload a")
+      .resolution,
+    ConflictResolution::Open
+  );
+
+  // 2. Same `write:workspaces`-only OAuth token IS PERMITTED on `MyoxusWins`.
+  let ok_mw = mcp_tool(
+    &app,
+    &ws_only.access_token,
+    "git_sync_conflict_resolve",
+    json!({
+      "workspace_id": workspace_id,
+      "conflict_id": conflict_a.id,
+      "conflict_kind": "document",
+      "resolution": "MyoxusWins",
+      "idempotency_key": format!("oauth-gcr-mw-ok-{}", Uuid::new_v4().simple()),
+    }),
+  )
+  .await;
+  assert_ne!(
+    ok_mw["result"]["isError"], true,
+    "MyoxusWins must succeed with write:workspaces-only OAuth token: {ok_mw}"
+  );
+  assert_eq!(ok_mw["result"]["structuredContent"]["resolved"], true);
+  assert_eq!(ok_mw["result"]["structuredContent"]["resolution"], "MyoxusWins");
+
+  // 3. Collaborator with BOTH `write:workspaces` + `write:docs` is STILL DENIED by live SettingsUpdate ACL.
+  let collab_denied = mcp_tool(
+    &app,
+    &collab_ws_and_docs.access_token,
+    "git_sync_conflict_resolve",
+    json!({
+      "workspace_id": workspace_id,
+      "conflict_id": conflict_b.id,
+      "conflict_kind": "document",
+      "resolution": "ManualMerge",
+      "merged_content": "# Blocked by live ACL",
+      "idempotency_key": format!("oauth-gcr-col-deny-{}", Uuid::new_v4().simple()),
+    }),
+  )
+  .await;
+  assert_eq!(collab_denied["result"]["isError"], true);
+  assert!(
+    collab_denied.to_string().contains("PERMISSION_DENIED"),
+    "Collaborator OAuth token must still fail live SettingsUpdate ACL: {collab_denied}"
+  );
+  assert_eq!(
+    git_store
+      .get_conflict(conflict_b.id)
+      .await
+      .expect("reload b")
+      .resolution,
+    ConflictResolution::Open
+  );
+
+  // 4. Owner with BOTH `write:workspaces` + `write:docs` resolves `ManualMerge` end-to-end.
+  let ok_mm = mcp_tool(
+    &app,
+    &ws_and_docs.access_token,
+    "git_sync_conflict_resolve",
+    json!({
+      "workspace_id": workspace_id,
+      "conflict_id": conflict_b.id,
+      "conflict_kind": "document",
+      "resolution": "ManualMerge",
+      "merged_content": "# OAuth Merged Spec\n\nMerged via consented OAuth token.",
+      "idempotency_key": format!("oauth-gcr-mm-ok-{}", Uuid::new_v4().simple()),
+    }),
+  )
+  .await;
+  assert_ne!(
+    ok_mm["result"]["isError"], true,
+    "ManualMerge must succeed with write:workspaces + write:docs OAuth grant: {ok_mm}"
+  );
+  assert_eq!(ok_mm["result"]["structuredContent"]["resolved"], true);
+  assert_eq!(ok_mm["result"]["structuredContent"]["resolution"], "ManualMerge");
+  assert_eq!(
+    git_store
+      .get_conflict(conflict_b.id)
+      .await
+      .expect("reload b")
+      .resolution,
+    ConflictResolution::ManualMerge
+  );
+
+  let read_b = mcp_tool(
+    &app,
+    &ws_and_docs.access_token,
+    "read_doc",
+    json!({
+      "workspace_id": workspace_id,
+      "external_id": ext_b,
+      "representation": "markdown"
+    }),
+  )
+  .await;
+  assert!(
+    read_b.to_string().contains("Merged via consented OAuth token."),
+    "OAuth ManualMerge must update Myoxus document snapshot: {read_b}"
+  );
+
+  cleanup_oauth_requests(&pool, &[owner, collab]).await;
+  helpers::cleanup_users(&pool, &[owner, collab]).await;
 }

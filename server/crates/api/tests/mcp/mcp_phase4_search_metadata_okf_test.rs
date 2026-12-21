@@ -1183,11 +1183,18 @@ fn mcp_phase4_metadata_catalog_custom_properties_and_review_planning() {
       assert!(!catalog["documentTypes"].as_array().unwrap().is_empty());
       assert!(!catalog["statusSchemas"].as_array().unwrap().is_empty());
       assert!(!catalog["statusValues"].as_array().unwrap().is_empty());
+      let status_transitions = catalog["statusTransitions"]
+        .as_array()
+        .expect("seeded status transitions in catalog");
+      assert!(!status_transitions.is_empty(), "expected seeded status transitions");
+      assert!(
+        catalog_summary.contains("transition(s)"),
+        "expected transition count in catalog summary: {catalog_summary}"
+      );
       assert!(!catalog["fieldDefinitions"].as_array().unwrap().is_empty());
 
       let doc_type = &catalog["documentTypes"][0];
       let doc_type_id = doc_type["id"].as_str().unwrap().to_string();
-      let status_values = catalog["statusValues"].as_array().unwrap();
 
       let page = structured_ok_checked(
         &mcp_tool_call(
@@ -1251,33 +1258,68 @@ fn mcp_phase4_metadata_catalog_custom_properties_and_review_planning() {
         .unwrap()
         .iter()
         .find(|f| f["key"] == "status")
-        .and_then(|f| f["reference"]["id"].as_str());
-      let target_status = current_status_id.and_then(|cur_id| {
-        let cur = status_values.iter().find(|s| s["id"].as_str() == Some(cur_id))?;
-        status_values
-          .iter()
-          .find(|s| s["schemaId"] == cur["schemaId"] && s["id"] != cur["id"] && s["isActive"] == true)
-      });
-      if let Some(next_status) = target_status {
-        let next_key = next_status["key"].as_str().unwrap();
-        let transitioned = structured_ok_checked(
-          &mcp_tool_call(
-            &app,
-            &owner_token,
-            "doc_metadata_transition",
-            json!({
-              "workspace_id": workspace_id,
-              "external_id": external_id,
-              "to": next_key,
-              "idempotency_key": format!("p4-meta-tr-{}", Uuid::new_v4().simple())
-            }),
-          )
-          .await,
+        .and_then(|f| f["reference"]["id"].as_str())
+        .expect("effective source status id");
+      let allowed_transition = status_transitions
+        .iter()
+        .find(|tr| tr["fromStatusId"].as_str() == Some(current_status_id))
+        .expect("at least one allowed outgoing transition from current status in catalog");
+      assert!(
+        allowed_transition["fromStatusKey"]
+          .as_str()
+          .is_some_and(|key| !key.is_empty())
+      );
+      assert!(allowed_transition["requiredMetadataFields"].is_array());
+      assert!(allowed_transition["requiredRoles"].is_array());
+      assert!(allowed_transition["createsVersion"].as_str().is_some());
+      assert!(allowed_transition["dateEnforcement"].as_str().is_some());
+
+      let next_key = allowed_transition["toStatusKey"]
+        .as_str()
+        .expect("toStatusKey on allowed transition");
+      let expected_to_status_id = allowed_transition["toStatusId"]
+        .as_str()
+        .expect("toStatusId on allowed transition");
+      let expected_okf_status = allowed_transition["toOkfStatus"]
+        .as_str()
+        .expect("toOkfStatus on allowed transition");
+      let transitioned = structured_ok_checked(
+        &mcp_tool_call(
+          &app,
+          &owner_token,
           "doc_metadata_transition",
-        );
-        assert!(transitioned.get("toStatusId").is_some());
-        assert!(transitioned.get("validation").is_some());
-      }
+          json!({
+            "workspace_id": workspace_id,
+            "external_id": external_id,
+            "to": next_key,
+            "idempotency_key": format!("p4-meta-tr-{}", Uuid::new_v4().simple())
+          }),
+        )
+        .await,
+        "doc_metadata_transition",
+      );
+      assert_eq!(transitioned["toStatusId"].as_str(), Some(expected_to_status_id));
+      assert!(transitioned.get("validation").is_some());
+      let okf_after_transition = structured_ok_checked(
+        &mcp_tool_call(
+          &app,
+          &owner_token,
+          "read_doc",
+          json!({
+            "workspace_id": workspace_id,
+            "external_id": external_id,
+            "representation": "markdown",
+            "include_okf_frontmatter": true
+          }),
+        )
+        .await,
+        "read_doc",
+      );
+      assert_eq!(
+        okf_after_transition["okf"]["frontmatter"]["status"].as_str(),
+        Some(expected_okf_status),
+        "OKF projected status should reflect the transitioned native status mapping"
+      );
 
       // 2. Custom properties + aliases + OKF declarations roundtrip & replay idempotency.
       let cp_idem = format!("p4-cp-{}", Uuid::new_v4().simple());
