@@ -173,23 +173,53 @@ impl SqlxBlobStore {
     Ok(existing)
   }
 
-  /// Fence compensation of an attempt-owned external object after its SQL
-  /// transaction ended. Hold this transaction through deletion: normal upload
-  /// accounting serializes concurrent publication with the reference check.
-  /// Legacy unscoped Git objects have no workspace accounting row.
-  pub async fn lock_unreferenced_import_object_cleanup_in_tx(
+  /// Lock the workspace accounting row (`workspace_storage_stats FOR UPDATE`)
+  /// corresponding to a workspace-scoped object storage key
+  /// (`<workspace_id>/<blob_key>`) inside the caller's transaction.
+  ///
+  /// Acquiring this lock BEFORE touching `blobs` or `git_sync_blob_promotions`
+  /// honors the canonical lock order across normal uploads, soft-deleted blob
+  /// GC, post-push/conflict commits, and uncommitted promotion reclamation.
+  /// Legacy unscoped Git objects have no workspace accounting row and return
+  /// `Ok(None)`.
+  pub async fn lock_workspace_storage_stats_for_storage_key_in_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     storage_key: &str,
+  ) -> AuthResult<Option<Uuid>> {
+    let Some(workspace) = storage_key.split('/').next().and_then(|key| Uuid::parse_str(key).ok()) else {
+      return Ok(None);
+    };
+    sqlx::query(
+      "INSERT INTO workspace_storage_stats(workspace_id,snapshot_size,blob_size)
+       SELECT id,0,0 FROM workspaces WHERE id=$1
+       ON CONFLICT(workspace_id) DO NOTHING",
+    )
+    .bind(workspace)
+    .execute(&mut **tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    sqlx::query("SELECT workspace_id FROM workspace_storage_stats WHERE workspace_id=$1 FOR UPDATE")
+      .bind(workspace)
+      .fetch_optional(&mut **tx)
+      .await
+      .map_err(Self::map_db_err)?;
+    Ok(Some(workspace))
+  }
+
+  /// Return `true` when `storage_key` is not referenced by any active Git-Sync
+  /// file or document binding, `blobs` row, or other `git_sync_blob_promotions`
+  /// row inside an already-fenced transaction.
+  ///
+  /// Callers must hold [`Self::lock_workspace_storage_stats_for_storage_key_in_tx`]
+  /// through external deletion so concurrent uploads or promotions cannot
+  /// commit between this check and deletion. Pass `exclude_promotion_id = Some(id)`
+  /// when evaluating a specific promotion row so it does not self-block cleanup
+  /// while sibling rows sharing `final_key` still protect the bytes.
+  pub async fn is_import_object_unreferenced_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    storage_key: &str,
+    exclude_promotion_id: Option<Uuid>,
   ) -> AuthResult<bool> {
-    if let Some(workspace) = storage_key.split('/').next().and_then(|key| Uuid::parse_str(key).ok()) {
-      sqlx::query("INSERT INTO workspace_storage_stats(workspace_id,snapshot_size,blob_size) SELECT id,0,0 FROM workspaces WHERE id=$1 ON CONFLICT(workspace_id) DO NOTHING")
-        .bind(workspace).execute(&mut **tx).await.map_err(Self::map_db_err)?;
-      sqlx::query("SELECT workspace_id FROM workspace_storage_stats WHERE workspace_id=$1 FOR UPDATE")
-        .bind(workspace)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(Self::map_db_err)?;
-    }
     let referenced: bool = sqlx::query_scalar(
       "SELECT EXISTS(
          SELECT 1 FROM git_sync_file_bindings
@@ -202,13 +232,34 @@ impl SqlxBlobStore {
            AND (source_blob_key = $1 OR workspace_id::text || '/' || source_blob_key = $1)
        ) OR EXISTS(
          SELECT 1 FROM blobs WHERE workspace_id::text || '/' || key = $1
+       ) OR EXISTS(
+         SELECT 1 FROM git_sync_blob_promotions
+         WHERE final_key = $1 AND ($2::uuid IS NULL OR id <> $2)
        )",
     )
     .bind(storage_key)
+    .bind(exclude_promotion_id)
     .fetch_one(&mut **tx)
     .await
     .map_err(Self::map_db_err)?;
     Ok(!referenced)
+  }
+
+  /// Fence compensation of an attempt-owned external object after its SQL
+  /// transaction ended. Hold this transaction through deletion: normal upload
+  /// accounting serializes concurrent publication and concurrent
+  /// `git_sync_blob_promotions` registrations with the reference check.
+  /// Pass `exclude_promotion_id = Some(id)` when cleaning up a specific
+  /// promotion row so its own ledger entry does not self-block cleanup while
+  /// any other active promotion sharing `final_key` still protects the bytes.
+  /// Legacy unscoped Git objects have no workspace accounting row.
+  pub async fn lock_unreferenced_import_object_cleanup_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    storage_key: &str,
+    exclude_promotion_id: Option<Uuid>,
+  ) -> AuthResult<bool> {
+    Self::lock_workspace_storage_stats_for_storage_key_in_tx(tx, storage_key).await?;
+    Self::is_import_object_unreferenced_in_tx(tx, storage_key, exclude_promotion_id).await
   }
 
   /// Persist bounded extracted plain text (`<= 65536` UTF-8 bytes) on a

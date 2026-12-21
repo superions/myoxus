@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 /** @vitest-environment happy-dom */
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import {
@@ -14,7 +14,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 // Mocks
 
-const configFieldCalls: Array<Record<string, unknown>> = [];
 const storageUsageMutate = vi.fn().mockResolvedValue(undefined);
 let mockStorageUsageState: {
   data?: {
@@ -50,47 +49,10 @@ vi.mock("../../use-query", () => ({
   }),
 }));
 
-vi.mock("../settings/config", () => ({
-  ALL_CONFIG_DESCRIPTORS: {
-    git_sync: {
-      repo_base_dir: { desc: "Base directory", type: "String" },
-      max_mirror_storage_mb: { desc: "Max storage", type: "Number" },
-      min_free_disk_mb: { desc: "Min free disk", type: "Number" },
-    },
-  },
-}));
-
-vi.mock("../settings/config-form-fields", () => {
-  const field = (type: string) => (props: Record<string, unknown>) => {
-    configFieldCalls.push({ ...props, type });
-    return (
-      <div data-testid={`field-${props.field}`} data-type={type}>
-        {String(props.field)}
-      </div>
-    );
-  };
-  return {
-    ConfigTextField: field("String"),
-    ConfigNumberField: field("Number"),
-    ConfigBooleanField: field("Boolean"),
-    ConfigSelectField: field("Enum"),
-    ConfigMultiSelectField: field("Array"),
-    ConfigArrayField: field("Array"),
-    ConfigJsonField: field("JSON"),
-    ConfigCheckboxGroupField: field("CheckboxGroup"),
-    ConfigRadioSelectField: field("RadioSelect"),
-    ConfigColorField: field("Color"),
-    YamlOnlyBanner: () => null,
-  };
-});
-
-vi.mock("../settings/sensitive", () => ({
-  isSensitiveConfigField: () => false,
-}));
-
 // Import after mocks
 
 import type { GitSyncTabProps } from "./index";
+import { selectMantineOption } from "../../__tests__/test-utils";
 import { StorageTab } from "./storage-tab";
 
 function renderWithFacade(ui: ReactElement) {
@@ -173,7 +135,6 @@ function makeProps(overrides?: Partial<GitSyncTabProps>): GitSyncTabProps {
 
 describe("StorageTab", () => {
   beforeEach(() => {
-    configFieldCalls.length = 0;
     storageUsageMutate.mockClear();
     mockStorageUsageState = {
       data: {
@@ -396,5 +357,229 @@ describe("StorageTab", () => {
     fireEvent.change(minFreeInput, { target: { value: "100" } });
     expect(within(minFreeField).queryByText("Must be at least 0")).toBeNull();
     await waitFor(() => expect(saveBtn.disabled).toBe(false));
+  });
+
+  test("stateful edits switch negative errors to required when cleared, disable Save on empty input, and round GB conversions to integer MB", async () => {
+    const onUpdateSpy = vi.fn();
+
+    function StatefulStorageTab() {
+      const [gitSyncConfig, setGitSyncConfig] = useState<
+        Record<string, unknown>
+      >({
+        repo_base_dir: "/data/git-mirrors",
+        max_mirror_storage_mb: 1024,
+        min_free_disk_mb: 500,
+      });
+
+      const props = makeProps({
+        isGroupDirty: () => true,
+        patchedAppConfig: { git_sync: gitSyncConfig },
+        onUpdate: (path, value) => {
+          onUpdateSpy(path, value);
+          const key = path.split("/")[1];
+          if (key) {
+            setGitSyncConfig((prev) => ({ ...prev, [key]: value }));
+          }
+        },
+      });
+
+      return <StorageTab {...props} />;
+    }
+
+    renderWithFacade(<StatefulStorageTab />);
+
+    const saveBtn = screen.getByRole("button", {
+      name: "Save",
+    }) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+
+    const maxStorageField = screen.getByTestId(
+      "field-git_sync/max_mirror_storage_mb",
+    );
+    const maxStorageInput = within(maxStorageField).getByRole(
+      "spinbutton",
+    ) as HTMLInputElement;
+
+    // 1. Negative MB -> clear to "" switches error from minValue to Required and keeps Save disabled
+    fireEvent.change(maxStorageInput, { target: { value: "-10" } });
+    expect(onUpdateSpy).toHaveBeenLastCalledWith(
+      "git_sync/max_mirror_storage_mb",
+      -10,
+    );
+    expect(
+      within(maxStorageField).getByText("Must be at least 0"),
+    ).toBeInstanceOf(HTMLElement);
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    fireEvent.change(maxStorageInput, { target: { value: "" } });
+    expect(
+      within(maxStorageField).queryByText("Must be at least 0"),
+    ).toBeNull();
+    expect(within(maxStorageField).getByText("Required")).toBeInstanceOf(
+      HTMLElement,
+    );
+    expect(maxStorageInput.getAttribute("aria-invalid")).toBe("true");
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    // Bare "-" keeps Required error and disabled Save without updating config
+    onUpdateSpy.mockClear();
+    fireEvent.change(maxStorageInput, { target: { value: "-" } });
+    expect(onUpdateSpy).not.toHaveBeenCalled();
+    expect(within(maxStorageField).getByText("Required")).toBeInstanceOf(
+      HTMLElement,
+    );
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    // Restore valid MB value -> clears Required and re-enables Save
+    fireEvent.change(maxStorageInput, { target: { value: "1024" } });
+    expect(onUpdateSpy).toHaveBeenLastCalledWith(
+      "git_sync/max_mirror_storage_mb",
+      1024,
+    );
+    expect(within(maxStorageField).queryByText("Required")).toBeNull();
+    expect(
+      within(maxStorageField).queryByText("Must be at least 0"),
+    ).toBeNull();
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
+
+    // 2. Clearing a valid input disables Save until restored
+    const minFreeField = screen.getByTestId("field-git_sync/min_free_disk_mb");
+    const minFreeInput = within(minFreeField).getByRole(
+      "spinbutton",
+    ) as HTMLInputElement;
+    fireEvent.change(minFreeInput, { target: { value: "" } });
+    expect(within(minFreeField).getByText("Required")).toBeInstanceOf(
+      HTMLElement,
+    );
+    expect(minFreeInput.getAttribute("aria-invalid")).toBe("true");
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    fireEvent.change(minFreeInput, { target: { value: "256" } });
+    expect(within(minFreeField).queryByText("Required")).toBeNull();
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
+
+    // 3. GB-mode conversion emits clean integer MB values (0.5 GB -> 512, 0.1 GB -> 102)
+    const unitSelect = within(maxStorageField).getByRole("combobox", {
+      name: "Size unit",
+    });
+    selectMantineOption(unitSelect, "GB");
+
+    fireEvent.change(maxStorageInput, { target: { value: "0.5" } });
+    expect(onUpdateSpy).toHaveBeenLastCalledWith(
+      "git_sync/max_mirror_storage_mb",
+      512,
+    );
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
+
+    fireEvent.change(maxStorageInput, { target: { value: "0.1" } });
+    expect(onUpdateSpy).toHaveBeenLastCalledWith(
+      "git_sync/max_mirror_storage_mb",
+      102,
+    );
+    expect(maxStorageInput.value).toBe("0.1");
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
+
+    selectMantineOption(unitSelect, "MB");
+    expect(maxStorageInput.value).toBe("102");
+  });
+
+  test("read-only out-of-bounds max_mirror_storage_mb displays its warning without disabling Save for unrelated edits", async () => {
+    const onUpdateSpy = vi.fn();
+    const onSaveGroup = vi.fn().mockResolvedValue(undefined);
+    const readOnlyMaxStorageStates = new Proxy(
+      {},
+      {
+        get: (_target, prop) => ({
+          editable: prop !== "git_sync.max_mirror_storage_mb",
+          databaseWritable: true,
+          winningSource:
+            prop === "git_sync.max_mirror_storage_mb" ? "ENV" : "DATABASE",
+          requiresRestart: false,
+          sensitive: false,
+        }),
+      },
+    ) as GitSyncTabProps["configFieldStates"];
+
+    function StatefulReadOnlyStorageTab() {
+      const [gitSyncConfig, setGitSyncConfig] = useState<
+        Record<string, unknown>
+      >({
+        repo_base_dir: "/data/git-mirrors",
+        max_mirror_storage_mb: -5,
+        min_free_disk_mb: 500,
+      });
+      const [updates, setUpdates] = useState<
+        Record<string, { from: unknown; to: unknown }>
+      >({});
+
+      return (
+        <StorageTab
+          {...makeProps({
+            appConfig: {
+              git_sync: {
+                repo_base_dir: "/data/git-mirrors",
+                max_mirror_storage_mb: -5,
+                min_free_disk_mb: 500,
+              },
+            },
+            patchedAppConfig: { git_sync: gitSyncConfig },
+            configFieldStates: readOnlyMaxStorageStates,
+            updates,
+            isGroupDirty: () => Object.keys(updates).length > 0,
+            onSaveGroup,
+            onUpdate: (path, value) => {
+              onUpdateSpy(path, value);
+              const key = path.split("/")[1];
+              if (key) {
+                setGitSyncConfig((prev) => ({ ...prev, [key]: value }));
+                setUpdates((prev) => ({
+                  ...prev,
+                  [`git_sync.${key}`]: { from: gitSyncConfig[key], to: value },
+                }));
+              }
+            },
+          })}
+        />
+      );
+    }
+
+    renderWithFacade(<StatefulReadOnlyStorageTab />);
+
+    const maxStorageField = screen.getByTestId(
+      "field-git_sync/max_mirror_storage_mb",
+    );
+    const maxStorageInput = within(maxStorageField).getByRole(
+      "spinbutton",
+    ) as HTMLInputElement;
+    expect(maxStorageInput.disabled).toBe(true);
+    expect(maxStorageInput.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      within(maxStorageField).getByText("Must be at least 0"),
+    ).toBeInstanceOf(HTMLElement);
+
+    const repoDirField = screen.getByTestId(
+      "config-field-git_sync/repo_base_dir",
+    );
+    const repoDirInput = within(repoDirField).getByRole(
+      "textbox",
+    ) as HTMLInputElement;
+    expect(repoDirInput.disabled).toBe(false);
+
+    fireEvent.change(repoDirInput, { target: { value: "/srv/git-mirrors" } });
+    expect(onUpdateSpy).toHaveBeenCalledWith(
+      "git_sync/repo_base_dir",
+      "/srv/git-mirrors",
+    );
+
+    const saveBtn = screen.getByRole("button", {
+      name: "Save",
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
+    expect(
+      within(maxStorageField).getByText("Must be at least 0"),
+    ).toBeInstanceOf(HTMLElement);
+
+    fireEvent.click(saveBtn);
+    expect(onSaveGroup).toHaveBeenCalledWith("git_sync");
   });
 });

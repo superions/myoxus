@@ -407,12 +407,26 @@ const controlDescriptionStyle = {
   lineHeight: bodySmallTypography.lineHeight,
 } as const;
 
+const controlErrorStyle = {
+  ...controlDescriptionStyle,
+  color: MYOXUS_ERROR,
+} as const;
+
 const controlInputStyle = {
   background: cssVar("backgroundPrimaryColor"),
   borderColor: cssVar("borderColor"),
   color: cssVar("textPrimaryColor"),
   ...controlTypographyStyle,
 } as const;
+
+const controlInputErrorStyle = {
+  ...controlInputStyle,
+  borderColor: MYOXUS_ERROR,
+} as const;
+
+function controlInputStyleFor(hasError: unknown) {
+  return hasError ? controlInputErrorStyle : controlInputStyle;
+}
 
 const controlDropdownStyle = {
   background: cssVar("backgroundPrimaryColor"),
@@ -818,10 +832,14 @@ export const myoxusMantineTheme = createTheme({
           : selected
             ? "var(--checkbox-color)"
             : MYOXUS_SURFACE_PRIMARY;
-        const borderColor = selected ? "var(--checkbox-color)" : MYOXUS_BORDER;
+        const borderColor = props.error
+          ? MYOXUS_ERROR
+          : selected
+            ? "var(--checkbox-color)"
+            : MYOXUS_BORDER;
         return {
           description: controlDescriptionStyle,
-          error: controlDescriptionStyle,
+          error: controlErrorStyle,
           input: { background, borderColor },
           label: controlChoiceLabelStyle,
         };
@@ -976,11 +994,11 @@ export const myoxusMantineTheme = createTheme({
       defaultProps: {
         radius: "md",
       },
-      styles: {
+      styles: (_theme, props) => ({
         description: controlDescriptionStyle,
         dropdown: controlDropdownStyle,
-        error: controlDescriptionStyle,
-        input: controlInputStyle,
+        error: controlErrorStyle,
+        input: controlInputStyleFor(props.error),
         label: controlLabelStyle,
         option: controlOptionStyle,
         pill: {
@@ -988,7 +1006,7 @@ export const myoxusMantineTheme = createTheme({
           fontSize: bodySmallTypography.fontSize,
           lineHeight: bodySmallTypography.lineHeight,
         },
-      },
+      }),
     }),
     NavLink: NavLink.extend({
       defaultProps: {
@@ -1036,12 +1054,12 @@ export const myoxusMantineTheme = createTheme({
       defaultProps: {
         radius: "md",
       },
-      styles: {
+      styles: (_theme, props) => ({
         description: controlDescriptionStyle,
-        error: controlDescriptionStyle,
-        input: controlInputStyle,
+        error: controlErrorStyle,
+        input: controlInputStyleFor(props.error),
         label: controlLabelStyle,
-      },
+      }),
     }),
     Pagination: Pagination.extend({
       defaultProps: {
@@ -1063,23 +1081,23 @@ export const myoxusMantineTheme = createTheme({
       defaultProps: {
         radius: "md",
       },
-      styles: {
+      styles: (_theme, props) => ({
         description: controlDescriptionStyle,
-        error: controlDescriptionStyle,
-        input: controlInputStyle,
+        error: controlErrorStyle,
+        input: controlInputStyleFor(props.error),
         label: controlLabelStyle,
-      },
+      }),
     }),
     PillsInput: PillsInput.extend({
       defaultProps: {
         radius: "md",
       },
-      styles: {
+      styles: (_theme, props) => ({
         description: controlDescriptionStyle,
-        error: controlDescriptionStyle,
-        input: controlInputStyle,
+        error: controlErrorStyle,
+        input: controlInputStyleFor(props.error),
         label: controlLabelStyle,
-      },
+      }),
     }),
     Popover: Popover.extend({
       defaultProps: {
@@ -1094,7 +1112,7 @@ export const myoxusMantineTheme = createTheme({
     Radio: Radio.extend({
       styles: {
         description: controlDescriptionStyle,
-        error: controlDescriptionStyle,
+        error: controlErrorStyle,
         label: controlChoiceLabelStyle,
       },
     }),
@@ -1128,7 +1146,7 @@ export const myoxusMantineTheme = createTheme({
       styles: (_, props) => ({
         description: controlDescriptionStyle,
         dropdown: controlDropdownStyle,
-        error: controlDescriptionStyle,
+        error: controlErrorStyle,
         // Respect borderless inline selects inside framed toolbars/headers.
         input:
           props.variant === "unstyled"
@@ -1138,7 +1156,7 @@ export const myoxusMantineTheme = createTheme({
                 border: 0,
                 ...(props.size === "xs" ? buttonTextStyle : undefined),
               }
-            : controlInputStyle,
+            : controlInputStyleFor(props.error),
         label: controlLabelStyle,
         option: controlOptionStyle,
       }),
@@ -1210,7 +1228,7 @@ export const myoxusMantineTheme = createTheme({
       },
       styles: {
         description: controlDescriptionStyle,
-        error: controlDescriptionStyle,
+        error: controlErrorStyle,
         label: controlChoiceLabelStyle,
       },
     }),
@@ -1250,12 +1268,12 @@ export const myoxusMantineTheme = createTheme({
       },
       styles: (_, props) => ({
         description: controlDescriptionStyle,
-        error: controlDescriptionStyle,
+        error: controlErrorStyle,
         // Respect native borderless inputs inside an already framed composer.
         input:
           props.variant === "unstyled"
             ? { ...controlInputStyle, border: 0, background: "transparent" }
-            : controlInputStyle,
+            : controlInputStyleFor(props.error),
         label: controlLabelStyle,
       }),
     }),
@@ -1263,12 +1281,12 @@ export const myoxusMantineTheme = createTheme({
       defaultProps: {
         radius: "md",
       },
-      styles: {
+      styles: (_theme, props) => ({
         description: controlDescriptionStyle,
-        error: controlDescriptionStyle,
-        input: controlInputStyle,
+        error: controlErrorStyle,
+        input: controlInputStyleFor(props.error),
         label: controlLabelStyle,
-      },
+      }),
     }),
     Timeline: Timeline.extend({
       defaultProps: {

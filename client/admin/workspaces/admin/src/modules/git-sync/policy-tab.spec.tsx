@@ -739,6 +739,116 @@ describe("PolicyTab — MIME Policy fields (M1-D1)", () => {
       "image/png",
     ]);
   });
+
+  test("mixed paste commits valid MIME tokens while preserving invalid draft, multi-token draft commits via comma once fixed, and disabled invalid chips do not block saving unrelated edits", async () => {
+    const expectedError =
+      "Not a valid MIME type pattern (expected type/subtype or type/*, e.g. image/*).";
+    const onUpdate = vi.fn();
+    const onSaveGroup = vi.fn().mockResolvedValue(undefined);
+    const view = renderWithProvider(
+      <PolicyTab
+        {...makeProps({
+          isGroupDirty: () => true,
+          onUpdate,
+          onSaveGroup,
+        })}
+      />,
+    );
+
+    const user = userEvent.setup();
+    const input = screen.getByTestId(
+      "input-git_sync/mime_allowlist_admin",
+    ) as HTMLInputElement;
+    const saveBtn = screen.getByRole("button", {
+      name: "Save",
+    }) as HTMLButtonElement;
+
+    // 1. Mixed valid + invalid paste commits image/* and keeps not-a-mime draft & disabled Save
+    fireEvent.paste(input, {
+      clipboardData: {
+        getData: () => "image/*, not-a-mime",
+      },
+    });
+    expect(onUpdate).toHaveBeenCalledWith("git_sync/mime_allowlist_admin", [
+      "image/png",
+      "image/*",
+    ]);
+    expect(input.value).toBe("not-a-mime");
+    expect(screen.getByText(expectedError)).toBeInstanceOf(HTMLElement);
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    // 2. Multi-token rejected draft edited in place to valid tokens commits via comma
+    onUpdate.mockClear();
+    await user.clear(input);
+    fireEvent.paste(input, {
+      clipboardData: {
+        getData: () => "bad-one, bad-two",
+      },
+    });
+    expect(input.value).toBe("bad-one, bad-two");
+    expect(onUpdate).not.toHaveBeenCalled();
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    fireEvent.change(input, { target: { value: "video/*, audio/*" } });
+    fireEvent.keyDown(input, { key: "," });
+    expect(onUpdate).toHaveBeenCalledWith("git_sync/mime_allowlist_admin", [
+      "image/png",
+      "video/*",
+      "audio/*",
+    ]);
+    expect(input.value).toBe("");
+    expect(screen.queryByText(expectedError)).toBeNull();
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
+
+    // 3. Disabled MIME field with pre-existing invalid chip shows warning without locking out Save
+    const readOnlyAllowlistStates = new Proxy(
+      {},
+      {
+        get: (_target, prop) => ({
+          editable: prop !== "git_sync.mime_allowlist_admin",
+          databaseWritable: true,
+          winningSource:
+            prop === "git_sync.mime_allowlist_admin" ? "ENV" : "DATABASE",
+          requiresRestart: false,
+          sensitive: false,
+        }),
+      },
+    ) as GitSyncTabProps["configFieldStates"];
+
+    view.rerender(
+      <MyoxusUIProvider>
+        <PolicyTab
+          {...makeProps({
+            isGroupDirty: () => true,
+            getGroupVersion: () => 2,
+            onSaveGroup,
+            configFieldStates: readOnlyAllowlistStates,
+            patchedAppConfig: {
+              git_sync: {
+                enabled: true,
+                default_branch: "release",
+                mime_allowlist_admin: ["image/png", "*/*"],
+                mime_blocklist_admin: ["application/x-executable"],
+                mime_validation_mode: "strict",
+              },
+            },
+          })}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const disabledInput = screen.getByTestId(
+      "input-git_sync/mime_allowlist_admin",
+    ) as HTMLInputElement;
+    expect(disabledInput.disabled).toBe(true);
+    expect(screen.getByText(expectedError)).toBeInstanceOf(HTMLElement);
+    const unlockedSaveBtn = screen.getByRole("button", {
+      name: "Save",
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(unlockedSaveBtn.disabled).toBe(false));
+    fireEvent.click(unlockedSaveBtn);
+    expect(onSaveGroup).toHaveBeenCalledWith("git_sync");
+  });
 });
 
 // P100-H-02c: allowed_hosts chip input

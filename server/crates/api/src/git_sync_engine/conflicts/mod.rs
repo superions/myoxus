@@ -12,8 +12,9 @@
 //!   `Dismissed`) across `BothModified`, `ModifyVsDelete`, and `DeleteVsModify`
 //!   with live MIME policy enforcement on `GitWins`, workspace-scoped
 //!   content-addressed blob promotion, and per-path baseline updates/cleanup.
-//! - [`mirror`] — shared repository/profile/mirror lock acquisition and cold
-//!   mirror materialization retained on the prepared `Git2Adapter`.
+//! - [`mirror`] — policy, URL-scheme, and credential-rotation fencing followed
+//!   by shared repository/profile/mirror lock acquisition and cold mirror
+//!   materialization retained LIFO on the prepared [`GitRepositoryPort`].
 
 mod document;
 mod file;
@@ -36,9 +37,13 @@ use crate::config::{AppConfig, GitSyncPolicyConfig};
 
 use super::{locking, policy::EffectiveGitSyncPolicy};
 
-pub use document::{resolve_document_conflict, resolve_document_conflict_with_prepared_git_repo};
-pub use file::{resolve_file_conflict, resolve_file_conflict_with_prepared_git_repo};
-pub(crate) use mirror::prepare_git_repo_for_resolution;
+pub use document::{
+  resolve_document_conflict, resolve_document_conflict_with_backend, resolve_document_conflict_with_prepared_git_repo,
+};
+pub use file::{
+  resolve_file_conflict, resolve_file_conflict_with_backend, resolve_file_conflict_with_prepared_git_repo,
+};
+pub(crate) use mirror::{prepare_git_repo_for_resolution, prepare_resolution_mirror_with_backend};
 
 /// Transport-agnostic error returned by Git-Sync conflict resolution.
 #[derive(Debug, Error)]

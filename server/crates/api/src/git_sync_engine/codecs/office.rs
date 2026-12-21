@@ -2,7 +2,7 @@
 //! Bidirectional Office document codec (`.docx`, `.odt`, `.pptx`) for Git Sync.
 //!
 //! Owns inbound Office->Yjs conversion (including embedded media asset
-//! extraction, `document_presentation_state = 'edgeless'` for `.pptx`,
+//! extraction, `primary_mode = 'presentation'` for `.pptx`,
 //! deterministic canonical `M_L` hashing, and per-file quarantine diagnostics),
 //! outbound Yjs->Office serialization with approved server fonts (API and
 //! background worker compatible), and `GitWins` conflict materialization.

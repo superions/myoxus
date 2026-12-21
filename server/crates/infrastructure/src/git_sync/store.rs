@@ -33,6 +33,7 @@ pub use binding_repair::{
   GitSyncCandidateProfile, GitSyncMismatchedDocumentBinding, GitSyncMismatchedFileBinding,
   GitSyncRepairedBindingSummary,
 };
+pub use blob_promotions::ReclaimBlobPromotionOutcome;
 pub use conflicts::{
   ResolvedDocumentBindingPatch, ResolvedDocumentBlobWrite, ResolvedDocumentConflictCommit,
   ResolvedDocumentSnapshotWrite, ResolvedFileConflictCommit,

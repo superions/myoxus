@@ -238,6 +238,7 @@ export function OperationsTab({
                     suffix={field.suffix}
                     min={schemaField?.min ?? undefined}
                     max={schemaField?.max ?? undefined}
+                    allowDecimal={false}
                   />
                 );
               }

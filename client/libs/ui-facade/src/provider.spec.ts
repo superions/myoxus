@@ -307,14 +307,27 @@ describe("Myoxus Mantine provider theme bridge", () => {
       c: "myoxus-text-primary",
     });
 
-    const textInputStyle = mergedTheme.components.TextInput.styles.input;
+    const textInputStyles = mergedTheme.components.TextInput.styles(
+      mergedTheme,
+      {},
+    );
+    const textInputStyle = textInputStyles.input;
     expect(textInputStyle.background).toContain(
       "--myoxus-background-primary-color",
     );
     expect(textInputStyle.borderColor).toContain("--myoxus-border-color");
     expect(textInputStyle.fontFamily).toContain("--mantine-font-family-body");
 
-    const textInputLabelStyle = mergedTheme.components.TextInput.styles.label;
+    const textInputErrorStyles = mergedTheme.components.TextInput.styles(
+      mergedTheme,
+      { error: "Required" },
+    );
+    expect(textInputErrorStyles.input.borderColor).toContain(
+      "--myoxus-error-color",
+    );
+    expect(textInputErrorStyles.error.color).toContain("--myoxus-error-color");
+
+    const textInputLabelStyle = textInputStyles.label;
     expect(textInputLabelStyle.fontFamily).toContain(
       "--mantine-font-family-body",
     );
@@ -322,9 +335,9 @@ describe("Myoxus Mantine provider theme bridge", () => {
     expect(textInputLabelStyle.fontWeight).toContain(
       "--mantine-font-weight-link",
     );
-    expect(
-      mergedTheme.components.TextInput.styles.description.fontSize,
-    ).toContain("--mantine-font-size-body-small");
+    expect(textInputStyles.description.fontSize).toContain(
+      "--mantine-font-size-body-small",
+    );
 
     const checkboxLabelStyle = mergedTheme.components.Checkbox.styles(
       mergedTheme,

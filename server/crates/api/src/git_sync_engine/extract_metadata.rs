@@ -46,12 +46,18 @@ impl ExtractGitMetadata {
   }
 }
 
-/// Cancellation must retain the branch, leases and temporary clone until the
-/// last non-cancellable native Git operation has actually stopped.
+/// Cancellation must retain the branch, profile leases, and temporary clone
+/// until the last non-cancellable native Git operation has actually stopped.
+///
+/// Rust drops struct fields in declaration order (top to bottom), so fields are
+/// ordered in strict reverse acquisition order (`_directory`, `profiles`,
+/// `branch` matching acquisition `branch` -> `profiles` -> `directory`) to
+/// guarantee LIFO release symmetric with `RunnerOperationOwnership` and
+/// `ConflictOperationOwnership`.
 struct NativeOwner {
-  branch: Arc<GitSyncNativeOwnership>,
   _directory: Arc<tempfile::TempDir>,
   profiles: Vec<locking::ProfileLockGuard>,
+  branch: Arc<GitSyncNativeOwnership>,
 }
 impl std::fmt::Debug for NativeOwner {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -135,12 +141,12 @@ impl ExtractGitMetadata {
         .map_err(|_| unavailable())?,
       );
     }
-    let directory = Arc::new(tempfile::tempdir().map_err(|_| unavailable())?);
     let owner = Arc::new(NativeOwner {
-      branch,
-      _directory: directory.clone(),
+      _directory: Arc::new(tempfile::tempdir().map_err(|_| unavailable())?),
       profiles,
+      branch,
     });
+    let repo_dir = owner._directory.path().join("repo");
     // Re-read pending and current profiles only after ownership acquisition.
     let Some(work) = self.repository.pending_extract_git_work(work.operation_id).await? else {
       return Ok(());
@@ -265,14 +271,14 @@ impl ExtractGitMetadata {
       .build(pool.clone(), &policy, "extract_git_metadata", None);
     repo.retain_operation_guard(owner.clone()).await.map_err(git_failure)?;
     repo
-      .clone_repo_full(&source.repo_url, &directory.path().join("repo"), &source.branch, &auth)
+      .clone_repo_full(&source.repo_url, &repo_dir, &source.branch, &auth)
       .await
       .map_err(|error| match error {
         myoxus_application::git_sync::backend::GitError::Auth(_)
         | myoxus_application::git_sync::backend::GitError::Tls(_) => git_failure(error),
         _ => unavailable(),
       })?;
-    let observed = super::extract_capture::observed_files(&directory.path().join("repo")).ok_or_else(conflict)?;
+    let observed = super::extract_capture::observed_files(&repo_dir).ok_or_else(conflict)?;
     let prefix = format!("{}/", work.plan.target_root);
     if let Some(inverse) = &work.plan.undo {
       if observed.iter().any(|path| {
@@ -381,9 +387,7 @@ impl ExtractGitMetadata {
       }
     }
     for path in paths {
-      if std::fs::metadata(directory.path().join("repo").join(&path))
-        .is_ok_and(|metadata| metadata.len() > 256 * 1024 * 1024)
-      {
+      if std::fs::metadata(repo_dir.join(&path)).is_ok_and(|metadata| metadata.len() > 256 * 1024 * 1024) {
         return Err(conflict());
       }
       let bytes = repo.read_file(&path).await.map_err(git_failure)?;

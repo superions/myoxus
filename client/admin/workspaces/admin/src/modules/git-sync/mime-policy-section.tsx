@@ -157,10 +157,11 @@ function MimePolicyField({
   );
   const draftError =
     hasInvalidDraft || hasInvalidChip ? invalidMessage : undefined;
+  const reportedError = disabled ? undefined : draftError;
 
   useEffect(() => {
-    onDraftErrorChange?.(fieldPath, draftError);
-  }, [draftError, fieldPath, onDraftErrorChange]);
+    onDraftErrorChange?.(fieldPath, reportedError);
+  }, [fieldPath, onDraftErrorChange, reportedError]);
 
   useEffect(() => {
     return () => {
@@ -182,11 +183,17 @@ function MimePolicyField({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (
-      (event.key === "Enter" || event.key === ",") &&
-      inputValue.trim() !== "" &&
-      !isValidMimeInput(inputValue)
-    ) {
+    if (inputValue.trim() === "") return;
+    if (event.key === ",") {
+      const hasValidSegment = inputValue
+        .split(",")
+        .some((part) => isValidMimeInput(part));
+      if (!hasValidSegment) {
+        event.preventDefault();
+      }
+      return;
+    }
+    if (event.key === "Enter" && !isValidMimeInput(inputValue)) {
       event.preventDefault();
     }
   };

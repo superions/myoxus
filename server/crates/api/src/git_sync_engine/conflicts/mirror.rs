@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Shared conflict-resolution Git mirror coordination and preparation.
 //!
-//! Acquires the canonical three-layer ownership stack
+//! Enforces live Admin policy, the production repository URL scheme allowlist
+//! (`https://`, `ssh://`, `git@`), credential expiry, and active credential
+//! rotation fencing before acquiring the canonical three-layer ownership stack
 //! (`PgGitSyncRepositoryCoordination` -> `locking::acquire` on `lock_redis` ->
-//! `acquire_profile_mirror`) in lock order and releases it LIFO on drop.
+//! `acquire_profile_mirror`) in lock order and releasing it LIFO on drop.
 
 use std::fmt;
 use std::sync::Arc;
@@ -28,7 +30,7 @@ use super::ConflictResolutionError;
 use crate::git_sync_engine::{credential, error::SyncError, locking, policy::EffectiveGitSyncPolicy, repo};
 
 /// Retains the physical mirror, distributed profile, and repository locks for
-/// the exact lifetime of a prepared conflict-resolution [`Git2Adapter`].
+/// the exact lifetime of a prepared conflict-resolution [`GitRepositoryPort`].
 ///
 /// Fields are ordered in reverse acquisition order (`_mirror`, `_profile`,
 /// `_repository`) so Rust drops them LIFO, mirroring `RunnerOperationOwnership`.
@@ -44,14 +46,11 @@ impl fmt::Debug for ConflictOperationOwnership {
   }
 }
 
-/// Shared mirror preparation helper for both document and file conflict
+/// Shared mirror preparation helper for production document and file conflict
 /// resolutions that must inspect raw Git bytes.
 ///
-/// Acquires the same canonical ownership stack as `runner/admission.rs`
-/// (PostgreSQL repository coordination -> process-local & Redis lock-role
-/// profile lease -> physical mirror directory lock) and retains it on the
-/// returned [`Git2Adapter`] so conflict reads serialize cleanly against active
-/// sync runs and safely materialize cold mirrors via attempt-owned staging.
+/// Constructs the single supported [`Git2Adapter`] and delegates to
+/// [`prepare_resolution_mirror_with_backend`].
 #[instrument(skip_all, fields(profile_id = %profile.id))]
 pub(crate) async fn prepare_git_repo_for_resolution(
   store: &SqlxGitSyncStore,
@@ -61,6 +60,41 @@ pub(crate) async fn prepare_git_repo_for_resolution(
   locks: &locking::ProfileLocks,
   lock_redis: &Arc<dyn RedisPort>,
 ) -> Result<Git2Adapter, ConflictResolutionError> {
+  let ssh_host_key_policy = effective_policy.ssh_host_key_policy;
+  let https_certificate_policy = effective_policy.https_certificate_policy;
+  let allowed_hosts = effective_policy.allowed_hosts.iter().cloned().collect::<Vec<_>>();
+  let git_repo = Git2Adapter::with_config(
+    config.git_sync.network_timeout_secs,
+    config.git_sync.local_timeout_secs,
+    config.git_sync.clone_depth,
+  )
+  .with_ssh_host_key_policy(store.pool(), ssh_host_key_policy, "conflict_resolution", None)
+  .with_https_certificate_policy(https_certificate_policy, allowed_hosts);
+  prepare_resolution_mirror_with_backend(&git_repo, store, profile, config, effective_policy, locks, lock_redis)
+    .await?;
+  Ok(git_repo)
+}
+
+/// Shared mirror preparation helper for any [`GitRepositoryPort`] during
+/// document or file conflict resolution.
+///
+/// Enforces live Admin policy, the production URL scheme allowlist
+/// (`https://`, `ssh://`, `git@`), active credential rotation fencing
+/// (`ConflictResolutionError::Busy`), and credential expiry BEFORE acquiring
+/// any lock or dialing Git. Then acquires the same canonical ownership stack as
+/// `runner/admission.rs` (PostgreSQL repository coordination -> process-local &
+/// Redis lock-role profile lease -> physical mirror directory lock), retains it
+/// on `git_repo`, and materializes cold mirrors via attempt-owned staging.
+#[instrument(skip_all, fields(profile_id = %profile.id))]
+pub(crate) async fn prepare_resolution_mirror_with_backend(
+  git_repo: &dyn GitRepositoryPort,
+  store: &SqlxGitSyncStore,
+  profile: &GitSyncProfile,
+  config: &AppConfig,
+  effective_policy: &EffectiveGitSyncPolicy,
+  locks: &locking::ProfileLocks,
+  lock_redis: &Arc<dyn RedisPort>,
+) -> Result<(), ConflictResolutionError> {
   if !effective_policy.enabled {
     return Err(ConflictResolutionError::Validation(
       "Git Sync is disabled by administrator policy".into(),
@@ -69,6 +103,14 @@ pub(crate) async fn prepare_git_repo_for_resolution(
   if !effective_policy.is_auth_method_allowed(profile.auth_method) {
     return Err(ConflictResolutionError::Validation(
       "authentication method is not allowed by administrator policy".into(),
+    ));
+  }
+  if !profile.repo_url.starts_with("https://")
+    && !profile.repo_url.starts_with("ssh://")
+    && !profile.repo_url.starts_with("git@")
+  {
+    return Err(ConflictResolutionError::Validation(
+      "invalid repository URL scheme: only https://, ssh://, and git@ are allowed".into(),
     ));
   }
   if !effective_policy.is_repo_host_allowed(&profile.repo_url) {
@@ -83,6 +125,15 @@ pub(crate) async fn prepare_git_repo_for_resolution(
     .get_credential(credential_id)
     .await
     .map_err(|e| ConflictResolutionError::Storage(format!("failed to load git sync credential: {e}")))?;
+  if store
+    .credential_rotation_in_progress(credential_id)
+    .await
+    .map_err(|e| ConflictResolutionError::Storage(format!("failed to check credential rotation state: {e}")))?
+  {
+    return Err(ConflictResolutionError::Busy(
+      "Git Sync credential rotation is in progress; please retry after rotation completes".into(),
+    ));
+  }
   if cred_ref.is_expired() {
     return Err(ConflictResolutionError::Validation(
       "git sync credential has expired; rotate credentials before resolving conflicts from Git".into(),
@@ -156,17 +207,6 @@ pub(crate) async fn prepare_git_repo_for_resolution(
     return Err(ConflictResolutionError::Storage(msg));
   }
 
-  let ssh_host_key_policy = effective_policy.ssh_host_key_policy;
-  let https_certificate_policy = effective_policy.https_certificate_policy;
-  let allowed_hosts = effective_policy.allowed_hosts.iter().cloned().collect::<Vec<_>>();
-  let git_repo = Git2Adapter::with_config(
-    config.git_sync.network_timeout_secs,
-    config.git_sync.local_timeout_secs,
-    config.git_sync.clone_depth,
-  )
-  .with_ssh_host_key_policy(store.pool(), ssh_host_key_policy, "conflict_resolution", None)
-  .with_https_certificate_policy(https_certificate_policy, allowed_hosts);
-
   let operation_guard: Arc<dyn GitOperationGuard> = Arc::new(ConflictOperationOwnership {
     _mirror: mirror_guard,
     _profile: Arc::clone(&lock_guard),
@@ -183,7 +223,7 @@ pub(crate) async fn prepare_git_repo_for_resolution(
     .map_err(|e| ConflictResolutionError::Storage(e.to_string()))?;
   let ensure_owned = |phase| lock_guard.ensure_owned(phase);
   repo::prepare(
-    &git_repo,
+    git_repo,
     profile,
     &auth,
     &repo_base_dir,
@@ -196,5 +236,5 @@ pub(crate) async fn prepare_git_repo_for_resolution(
   )
   .await
   .map_err(|e| ConflictResolutionError::Git(e.to_string()))?;
-  Ok(git_repo)
+  Ok(())
 }

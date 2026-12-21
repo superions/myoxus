@@ -346,7 +346,11 @@ async fn myoxus_wins_does_not_rewrite_snapshot_but_primes_push_to_git() {
     .fetch_one(&pool)
     .await
     .expect("baseline hash");
-  assert_eq!(baseline_hash, content_hash("# Conflict\n\nBase version\n"));
+  assert_eq!(
+    baseline_hash,
+    expected_git_body_hash(&fx),
+    "MyoxusWins advances baseline_content_hash to git_hash so first-sync NULL-baseline and reverted-to-baseline conflicts converge via PushToGit"
+  );
   let binding_hash: Option<String> =
     sqlx::query_scalar("SELECT content_hash FROM git_sync_document_bindings WHERE id = $1")
       .bind(fx.binding.id)
@@ -1878,4 +1882,1041 @@ async fn end_to_end_delete_and_baseline_identical_conflict_resolutions_converge_
   if let Err(panic) = outcome {
     std::panic::resume_unwind(panic);
   }
+}
+
+#[tokio::test]
+async fn rename_vs_modify_manual_merge_and_null_or_reverted_myoxus_wins_converge_end_to_end() {
+  use futures_util::FutureExt;
+  use myoxus_api::git_sync_engine::conflicts::{
+    ConflictResolutionContext, resolve_document_conflict_with_prepared_git_repo,
+  };
+  use myoxus_api::git_sync_engine::locking;
+  use myoxus_api::git_sync_engine::runner::RunnerConfig;
+  use myoxus_application::doc::DocService;
+  use myoxus_application::organizer::{
+    CreateOrganizerFolder, CreateOrganizerLink, OrganizerLinkType, OrganizerService,
+  };
+  use myoxus_infrastructure::doc::SqlxDocStore;
+
+  let _guard = helpers::GIT_SYNC_LOCK
+    .get_or_init(|| std::sync::Mutex::new(()))
+    .lock()
+    .unwrap_or_else(|e| e.into_inner());
+  let (app, pool, auth_store, state) = helpers::setup_app_with_state().await;
+  let (user_id, session_id) = helpers::seed_admin(&pool, &auth_store).await;
+  let workspace_id = helpers::create_workspace(&pool, user_id).await;
+  helpers::create_workspace_root_doc(&pool, workspace_id, user_id).await;
+
+  let outcome = std::panic::AssertUnwindSafe(async {
+    let store = SqlxGitSyncStore::new(pool.clone());
+    let organizer = OrganizerService::new(DocService::new(std::sync::Arc::new(SqlxDocStore::new(
+      pool.clone(),
+    ))));
+    let now = Utc::now();
+
+    let bare_dir = tempfile::TempDir::new().expect("bare tempdir");
+    conflict_git_cmd(bare_dir.path(), &["init", "--bare", "--initial-branch=main"]);
+    let bare_url = format!("file://{}", bare_dir.path().display());
+    let profile_https_url = format!("https://example.test/myoxus/convergence-{workspace_id}.git");
+
+    let work_clone = tempfile::TempDir::new().expect("work clone tempdir");
+    conflict_git_cmd(work_clone.path(), &["init", "--initial-branch=main"]);
+    conflict_git_cmd(work_clone.path(), &["config", "user.email", "test@myoxus.local"]);
+    conflict_git_cmd(work_clone.path(), &["config", "user.name", "Myoxus Test"]);
+    std::fs::create_dir_all(work_clone.path().join("content")).expect("mkdir content");
+    std::fs::write(work_clone.path().join("content/.keep"), b"seed").expect("write keep");
+    conflict_git_cmd(work_clone.path(), &["add", "."]);
+    conflict_git_cmd(work_clone.path(), &["commit", "-m", "initial"]);
+    conflict_git_cmd(work_clone.path(), &["remote", "add", "origin", &bare_url]);
+    conflict_git_cmd(work_clone.path(), &["push", "-u", "origin", "main"]);
+
+    let encrypted = myoxus_infrastructure::crypto::encrypt(
+      &state.config.crypto.private_key,
+      json!({ "token": "local-bare-token" }).to_string().as_bytes(),
+    )
+    .expect("encrypt cred");
+    let mut profile = store
+      .create_profile(&GitSyncProfile {
+        id: Uuid::new_v4(),
+        workspace_id,
+        owner_id: user_id,
+        repo_url: profile_https_url.clone(),
+        branch: "main".to_string(),
+        root_path: "content/".to_string(),
+        manifest_path: export::GIT_SYNC_MANIFEST_PATH.to_string(),
+        scope_revision: 0,
+        force_full_projection: false,
+        sync_direction: SyncDirection::Bidirectional,
+        trigger_mode: TriggerMode::Manual,
+        polling_interval_secs: None,
+        cron_expression: None,
+        cron_timezone: None,
+        cron_misfire_policy: None,
+        cron_next_scheduled_at: None,
+        cron_pending_misfire_scheduled_for: None,
+        auth_method: AuthMethod::HttpsToken,
+        credential_id: None,
+        enabled: true,
+        max_mirror_storage_mb: None,
+        office_sync_mode: None,
+        standalone_file_mode: None,
+        created_at: now,
+        updated_at: now,
+      })
+      .await
+      .expect("create profile");
+    let cred = store
+      .create_credential(profile.id, AuthMethod::HttpsToken, "Bare token", &encrypted)
+      .await
+      .expect("create cred");
+    sqlx::query("UPDATE git_sync_profiles SET credential_id = $2 WHERE id = $1")
+      .bind(profile.id)
+      .bind(cred.id)
+      .execute(&pool)
+      .await
+      .expect("attach cred");
+    profile.credential_id = Some(cred.id);
+
+    let mirror_root = tempfile::TempDir::new().expect("mirror root");
+    let locks = locking::new_locks();
+    let blob_storage = ConflictTestBlobStorage::default();
+    let runner_config = RunnerConfig {
+      overview_service: state.workspace_overview_service(),
+      repo_base_dir: mirror_root.path().to_path_buf(),
+      crypto_key: state.config.crypto.private_key.clone(),
+      min_free_disk_mb: 0,
+      max_mirror_storage_mb: 0,
+      lock_ttl_seconds: 60,
+      lock_redis: std::sync::Arc::clone(state.lock_redis()),
+      cache_redis: std::sync::Arc::clone(state.lock_redis()),
+      mime_allowlist_admin: state.config.git_sync.mime_allowlist_admin.clone(),
+      mime_blocklist_admin: state.config.git_sync.mime_blocklist_admin.clone(),
+      mime_validation_mode: "strict".to_string(),
+      ..RunnerConfig::default()
+    };
+
+    // ── 1. RenameVsModify + ManualMerge (Git moved -> Organizer adopts Git move, next sync pushes merged body to target_git_path) ──
+    Box::pin(async {
+      let doc_id = helpers::create_doc(&pool, workspace_id, user_id).await;
+      let ext_id = format!("GitMove_{}", &doc_id.simple().to_string()[..8]);
+      sqlx::query("UPDATE docs SET title = 'AlphaNote', external_id = $2 WHERE id = $1")
+        .bind(doc_id)
+        .bind(&ext_id)
+        .execute(&pool)
+        .await
+        .expect("set AlphaNote title + external_id");
+      let base_md = "# AlphaNote\n\nBase body.\n";
+      let myoxus_md = "# AlphaNote\n\nMyoxus modified body.\n";
+      let merged_md = "# AlphaNote\n\nMerged body after Git move.\n";
+      let payload = markdown_to_yjs("AlphaNote", myoxus_md).expect("yjs");
+      sqlx::query(
+        "INSERT INTO doc_snapshots (doc_id, workspace_id, payload, last_sequence, updated_at) VALUES ($1, $2, $3, 1, now())",
+      )
+      .bind(doc_id)
+      .bind(workspace_id)
+      .bind(payload)
+      .execute(&pool)
+      .await
+      .expect("snapshot");
+      let binding = store
+        .create_binding(&GitSyncBinding {
+          id: Uuid::new_v4(),
+          profile_id: profile.id,
+          workspace_id,
+          doc_id,
+          sync_id: Uuid::new_v4(),
+          repo_path: "content/alpha-note.md".to_string(),
+          last_commit_oid: Some("1111111111111111111111111111111111111111".to_string()),
+          content_hash: Some(content_hash(base_md)),
+          structure_hash: None,
+          baseline_repo_path: Some("content/alpha-note.md".to_string()),
+          baseline_myoxus_path: Some("content/alpha-note.md".to_string()),
+          source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+          source_blob_key: None,
+          tombstone: false,
+          created_at: now,
+          updated_at: now,
+        })
+        .await
+        .expect("binding");
+      store
+        .upsert_baseline(&GitSyncBaseline {
+          binding_id: binding.id,
+          content_hash: content_hash(base_md),
+          commit_oid: "1111111111111111111111111111111111111111".to_string(),
+          myoxus_updated_at: now,
+          captured_at: now,
+        })
+        .await
+        .expect("baseline");
+
+      // Git moved file into `content/GitRenamed/alpha-note.md` with original base content.
+      let git_file = export::compose_markdown_file(
+        &export::ExportFrontmatter {
+          sync_id: binding.sync_id,
+          doc_id,
+          workspace_id,
+          title: "AlphaNote".to_string(),
+        },
+        base_md,
+      );
+      std::fs::create_dir_all(work_clone.path().join("content/GitRenamed")).expect("mkdir GitRenamed");
+      std::fs::write(work_clone.path().join("content/GitRenamed/alpha-note.md"), &git_file)
+        .expect("write git renamed file");
+      conflict_git_cmd(work_clone.path(), &["add", "content/GitRenamed/alpha-note.md"]);
+      conflict_git_cmd(work_clone.path(), &["commit", "-m", "git moved alpha-note"]);
+      conflict_git_cmd(work_clone.path(), &["push", "origin", "main"]);
+
+      let conflict = store
+        .create_conflict(&GitSyncConflict {
+          id: Uuid::new_v4(),
+          profile_id: profile.id,
+          binding_id: Some(binding.id),
+          doc_id,
+          repo_path: "content/GitRenamed/alpha-note.md".to_string(),
+          conflict_type: ConflictType::RenameVsModify,
+          resolution: ConflictResolution::Open,
+          base_content: Some(base_md.to_string()),
+          myoxus_content: Some(myoxus_md.to_string()),
+          git_content: Some(git_file),
+          myoxus_repo_path: Some("content/alpha-note.md".to_string()),
+          git_repo_path: Some("content/GitRenamed/alpha-note.md".to_string()),
+          baseline_repo_path: Some("content/alpha-note.md".to_string()),
+          myoxus_hash: Some(content_hash(myoxus_md)),
+          git_hash: Some(content_hash(base_md)),
+          source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+          created_at: now,
+          resolved_at: None,
+          resolved_by: None,
+        })
+        .await
+        .expect("create git-moved RenameVsModify conflict");
+
+      let resp = resolve(&app, session_id, conflict.id, "ManualMerge", Some(merged_md)).await;
+      assert!(
+        resp.get("errors").is_none(),
+        "Git-moved RenameVsModify ManualMerge must succeed: {resp}"
+      );
+
+      // Organizer must adopt Git's move into `GitRenamed`.
+      let snap = organizer.snapshot(workspace_id).await.expect("organizer snapshot");
+      let folder = snap
+        .roots
+        .iter()
+        .find(|n| n.row.is_folder() && n.row.data == "GitRenamed")
+        .expect("GitRenamed folder must be created in Organizer");
+      assert!(
+        folder
+          .children
+          .iter()
+          .any(|n| !n.row.is_folder() && n.row.data == ext_id),
+        "AlphaNote must be linked inside GitRenamed after Git-moved RenameVsModify ManualMerge"
+      );
+      let updated_binding = store.get_binding(binding.id).await.expect("reload binding");
+      assert_eq!(updated_binding.repo_path, "content/GitRenamed/alpha-note.md");
+      assert!(updated_binding.structure_hash.is_some());
+
+      let followup =
+        run_real_followup_sync(&pool, &runner_config, &locks, &blob_storage, profile.id, &bare_url, &profile_https_url)
+          .await;
+      assert_eq!(followup["status"], "Completed");
+      assert_eq!(followup["docsUpdated"], 1, "must push merged content to target_git_path");
+      assert_eq!(followup["conflictsFound"], 0);
+      conflict_git_cmd(work_clone.path(), &["pull", "--rebase", "origin", "main"]);
+      let pushed = std::fs::read_to_string(work_clone.path().join("content/GitRenamed/alpha-note.md"))
+        .expect("read pushed file at GitRenamed path");
+      assert!(pushed.contains("Merged body after Git move."), "{pushed}");
+      assert!(
+        !work_clone.path().join("content/alpha-note.md").exists(),
+        "old root path must not be recreated"
+      );
+
+      let head_before = conflict_git_cmd(bare_dir.path(), &["rev-parse", "refs/heads/main"]);
+      let steady =
+        run_real_followup_sync(&pool, &runner_config, &locks, &blob_storage, profile.id, &bare_url, &profile_https_url)
+          .await;
+      assert_eq!(steady["docsUpdated"], 0);
+      assert_eq!(steady["conflictsFound"], 0);
+      assert_eq!(
+        conflict_git_cmd(bare_dir.path(), &["rev-parse", "refs/heads/main"]),
+        head_before,
+        "follow-up after Git-moved RenameVsModify ManualMerge must produce 0 commits"
+      );
+    })
+    .await;
+
+    // ── 2. RenameVsModify + ManualMerge (Myoxus moved -> Organizer preserved, next sync moves Git to Myoxus path) ──
+    Box::pin(async {
+      let doc_id = helpers::create_doc(&pool, workspace_id, user_id).await;
+      let ext_id = format!("MyoxusMove_{}", &doc_id.simple().to_string()[..8]);
+      sqlx::query("UPDATE docs SET title = 'BetaNote', external_id = $2 WHERE id = $1")
+        .bind(doc_id)
+        .bind(&ext_id)
+        .execute(&pool)
+        .await
+        .expect("set BetaNote title + external_id");
+      let base_md = "# BetaNote\n\nBase beta.\n";
+      let git_md = "# BetaNote\n\nGit edited beta.\n";
+      let merged_md = "# BetaNote\n\nMerged body after Myoxus move.\n";
+      let payload = markdown_to_yjs("BetaNote", base_md).expect("yjs");
+      sqlx::query(
+        "INSERT INTO doc_snapshots (doc_id, workspace_id, payload, last_sequence, updated_at) VALUES ($1, $2, $3, 1, now())",
+      )
+      .bind(doc_id)
+      .bind(workspace_id)
+      .bind(payload)
+      .execute(&pool)
+      .await
+      .expect("snapshot");
+
+      organizer
+        .create_folder(
+          workspace_id,
+          CreateOrganizerFolder {
+            id: "myoxus-moved-folder".to_string(),
+            parent_id: None,
+            name: "MyoxusMoved".to_string(),
+            index: Some("a0".to_string()),
+          },
+        )
+        .await
+        .expect("create MyoxusMoved folder");
+      organizer
+        .create_link(
+          workspace_id,
+          CreateOrganizerLink {
+            id: "beta-link".to_string(),
+            parent_id: "myoxus-moved-folder".to_string(),
+            link_type: OrganizerLinkType::Doc,
+            target_id: ext_id.clone(),
+            target_workspace_id: None,
+            index: Some("a0".to_string()),
+          },
+        )
+        .await
+        .expect("link BetaNote into MyoxusMoved");
+
+      let binding = store
+        .create_binding(&GitSyncBinding {
+          id: Uuid::new_v4(),
+          profile_id: profile.id,
+          workspace_id,
+          doc_id,
+          sync_id: Uuid::new_v4(),
+          repo_path: "content/beta-note.md".to_string(),
+          last_commit_oid: Some("2222222222222222222222222222222222222222".to_string()),
+          content_hash: Some(content_hash(base_md)),
+          structure_hash: None,
+          baseline_repo_path: Some("content/beta-note.md".to_string()),
+          baseline_myoxus_path: Some("content/beta-note.md".to_string()),
+          source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+          source_blob_key: None,
+          tombstone: false,
+          created_at: now,
+          updated_at: now,
+        })
+        .await
+        .expect("binding");
+      store
+        .upsert_baseline(&GitSyncBaseline {
+          binding_id: binding.id,
+          content_hash: content_hash(base_md),
+          commit_oid: "2222222222222222222222222222222222222222".to_string(),
+          myoxus_updated_at: now,
+          captured_at: now,
+        })
+        .await
+        .expect("baseline");
+
+      // Git edited `content/beta-note.md` in place.
+      let git_file = export::compose_markdown_file(
+        &export::ExportFrontmatter {
+          sync_id: binding.sync_id,
+          doc_id,
+          workspace_id,
+          title: "BetaNote".to_string(),
+        },
+        git_md,
+      );
+      std::fs::write(work_clone.path().join("content/beta-note.md"), &git_file).expect("write git beta");
+      conflict_git_cmd(work_clone.path(), &["add", "content/beta-note.md"]);
+      conflict_git_cmd(work_clone.path(), &["commit", "-m", "git modified beta-note"]);
+      conflict_git_cmd(work_clone.path(), &["push", "origin", "main"]);
+
+      let conflict = store
+        .create_conflict(&GitSyncConflict {
+          id: Uuid::new_v4(),
+          profile_id: profile.id,
+          binding_id: Some(binding.id),
+          doc_id,
+          repo_path: "content/beta-note.md".to_string(),
+          conflict_type: ConflictType::RenameVsModify,
+          resolution: ConflictResolution::Open,
+          base_content: Some(base_md.to_string()),
+          myoxus_content: Some(base_md.to_string()),
+          git_content: Some(git_file),
+          myoxus_repo_path: Some("content/myoxusmoved/beta-note.md".to_string()),
+          git_repo_path: Some("content/beta-note.md".to_string()),
+          baseline_repo_path: Some("content/beta-note.md".to_string()),
+          myoxus_hash: Some(content_hash(base_md)),
+          git_hash: Some(content_hash(git_md)),
+          source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+          created_at: now,
+          resolved_at: None,
+          resolved_by: None,
+        })
+        .await
+        .expect("create myoxus-moved RenameVsModify conflict");
+
+      let resp = resolve(&app, session_id, conflict.id, "ManualMerge", Some(merged_md)).await;
+      assert!(
+        resp.get("errors").is_none(),
+        "Myoxus-moved RenameVsModify ManualMerge must succeed: {resp}"
+      );
+
+      // Organizer must preserve `MyoxusMoved` placement and baseline_myoxus_path must be `target_git_path`.
+      let snap = organizer.snapshot(workspace_id).await.expect("organizer snapshot");
+      let folder = snap
+        .roots
+        .iter()
+        .find(|n| n.row.is_folder() && n.row.id == "myoxus-moved-folder")
+        .expect("MyoxusMoved folder must remain");
+      assert!(
+        folder
+          .children
+          .iter()
+          .any(|n| !n.row.is_folder() && n.row.data == ext_id),
+        "BetaNote must stay inside MyoxusMoved after Myoxus-moved RenameVsModify ManualMerge"
+      );
+      let updated_binding = store.get_binding(binding.id).await.expect("reload binding");
+      assert_eq!(
+        updated_binding.baseline_myoxus_path.as_deref(),
+        Some("content/beta-note.md")
+      );
+
+      let followup =
+        run_real_followup_sync(&pool, &runner_config, &locks, &blob_storage, profile.id, &bare_url, &profile_https_url)
+          .await;
+      assert_eq!(followup["status"], "Completed");
+      assert_eq!(followup["docsUpdated"], 1, "must move Git to Myoxus path with merged content");
+      assert_eq!(followup["conflictsFound"], 0);
+      conflict_git_cmd(work_clone.path(), &["pull", "--rebase", "origin", "main"]);
+      let moved = std::fs::read_to_string(work_clone.path().join("content/myoxusmoved/beta-note.md"))
+        .expect("read moved beta-note at myoxusmoved path");
+      let final_binding = store.get_binding(binding.id).await.expect("reload final binding");
+      assert_eq!(final_binding.repo_path, "content/myoxusmoved/beta-note.md");
+      assert!(moved.contains("Merged body after Myoxus move."), "{moved}");
+      assert!(
+        !work_clone.path().join("content/beta-note.md").exists(),
+        "old Git path content/beta-note.md must be retired"
+      );
+
+      let head_before = conflict_git_cmd(bare_dir.path(), &["rev-parse", "refs/heads/main"]);
+      let steady =
+        run_real_followup_sync(&pool, &runner_config, &locks, &blob_storage, profile.id, &bare_url, &profile_https_url)
+          .await;
+      assert_eq!(steady["docsUpdated"], 0);
+      assert_eq!(steady["conflictsFound"], 0);
+      assert_eq!(
+        conflict_git_cmd(bare_dir.path(), &["rev-parse", "refs/heads/main"]),
+        head_before,
+        "follow-up after Myoxus-moved RenameVsModify ManualMerge must produce 0 commits"
+      );
+    })
+    .await;
+
+    // ── 3. First-sync NULL-baseline BothModified + MyoxusWins -> PushToGit (no conflict loop) ──
+    Box::pin(async {
+      let doc_id = helpers::create_doc(&pool, workspace_id, user_id).await;
+      sqlx::query("UPDATE docs SET title = 'Null Base' WHERE id = $1")
+        .bind(doc_id)
+        .execute(&pool)
+        .await
+        .expect("set Null Base title");
+      let myoxus_md = "# Null Base\n\nMyoxus first sync text.\n";
+      let git_md = "# Null Base\n\nGit first sync text.\n";
+      let payload = markdown_to_yjs("Null Base", myoxus_md).expect("yjs");
+      sqlx::query(
+        "INSERT INTO doc_snapshots (doc_id, workspace_id, payload, last_sequence, updated_at) VALUES ($1, $2, $3, 1, now())",
+      )
+      .bind(doc_id)
+      .bind(workspace_id)
+      .bind(payload)
+      .execute(&pool)
+      .await
+      .expect("snapshot");
+      // Intentionally NO baseline row (baseline_content_hash = NULL).
+      let binding = store
+        .create_binding(&GitSyncBinding {
+          id: Uuid::new_v4(),
+          profile_id: profile.id,
+          workspace_id,
+          doc_id,
+          sync_id: Uuid::new_v4(),
+          repo_path: "content/null-base.md".to_string(),
+          last_commit_oid: None,
+          content_hash: None,
+          structure_hash: None,
+          baseline_repo_path: Some("content/null-base.md".to_string()),
+          baseline_myoxus_path: Some("content/null-base.md".to_string()),
+          source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+          source_blob_key: None,
+          tombstone: false,
+          created_at: now,
+          updated_at: now,
+        })
+        .await
+        .expect("null-baseline binding");
+      let git_file = export::compose_markdown_file(
+        &export::ExportFrontmatter {
+          sync_id: binding.sync_id,
+          doc_id,
+          workspace_id,
+          title: "Null Base".to_string(),
+        },
+        git_md,
+      );
+      std::fs::write(work_clone.path().join("content/null-base.md"), &git_file).expect("write null-base");
+      conflict_git_cmd(work_clone.path(), &["add", "content/null-base.md"]);
+      conflict_git_cmd(work_clone.path(), &["commit", "-m", "add null-base git file"]);
+      conflict_git_cmd(work_clone.path(), &["push", "origin", "main"]);
+
+      let conflict = store
+        .create_conflict(&GitSyncConflict {
+          id: Uuid::new_v4(),
+          profile_id: profile.id,
+          binding_id: Some(binding.id),
+          doc_id,
+          repo_path: "content/null-base.md".to_string(),
+          conflict_type: ConflictType::BothModified,
+          resolution: ConflictResolution::Open,
+          base_content: None,
+          myoxus_content: Some(myoxus_md.to_string()),
+          git_content: Some(git_file),
+          myoxus_repo_path: None,
+          git_repo_path: None,
+          baseline_repo_path: None,
+          myoxus_hash: Some(content_hash(myoxus_md)),
+          git_hash: Some(content_hash(git_md)),
+          source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+          created_at: now,
+          resolved_at: None,
+          resolved_by: None,
+        })
+        .await
+        .expect("null-baseline conflict");
+
+      let resp = resolve(&app, session_id, conflict.id, "MyoxusWins", None).await;
+      assert!(
+        resp.get("errors").is_none(),
+        "NULL-baseline BothModified MyoxusWins must succeed: {resp}"
+      );
+      let persisted_baseline: Option<String> =
+        sqlx::query_scalar("SELECT baseline_content_hash FROM git_sync_document_bindings WHERE id = $1")
+          .bind(binding.id)
+          .fetch_one(&pool)
+          .await
+          .expect("read baseline");
+      assert_eq!(persisted_baseline.as_deref(), Some(content_hash(git_md).as_str()));
+
+      let followup =
+        run_real_followup_sync(&pool, &runner_config, &locks, &blob_storage, profile.id, &bare_url, &profile_https_url)
+          .await;
+      assert_eq!(followup["status"], "Completed");
+      assert_eq!(followup["docsUpdated"], 1, "NULL-baseline MyoxusWins must push to Git");
+      assert_eq!(followup["conflictsFound"], 0, "NULL-baseline MyoxusWins must not loop");
+      conflict_git_cmd(work_clone.path(), &["pull", "--rebase", "origin", "main"]);
+      let pushed = std::fs::read_to_string(work_clone.path().join("content/null-base.md")).expect("read null-base");
+      assert!(pushed.contains("Myoxus first sync text."), "{pushed}");
+
+      let head_before = conflict_git_cmd(bare_dir.path(), &["rev-parse", "refs/heads/main"]);
+      let steady =
+        run_real_followup_sync(&pool, &runner_config, &locks, &blob_storage, profile.id, &bare_url, &profile_https_url)
+          .await;
+      assert_eq!(steady["docsUpdated"], 0);
+      assert_eq!(steady["conflictsFound"], 0);
+      assert_eq!(
+        conflict_git_cmd(bare_dir.path(), &["rev-parse", "refs/heads/main"]),
+        head_before
+      );
+    })
+    .await;
+
+    // ── 4. Reverted-to-baseline BothModified + MyoxusWins -> PushToGit (never drops into NoChange) ──
+    Box::pin(async {
+      let doc_id = helpers::create_doc(&pool, workspace_id, user_id).await;
+      sqlx::query("UPDATE docs SET title = 'Reverted Doc' WHERE id = $1")
+        .bind(doc_id)
+        .execute(&pool)
+        .await
+        .expect("set Reverted Doc title");
+      let base_md = "# Reverted Doc\n\nOriginal baseline content.\n";
+      let git_md = "# Reverted Doc\n\nGit diverged content.\n";
+      // Myoxus snapshot was reverted back to the exact original baseline text!
+      let payload = markdown_to_yjs("Reverted Doc", base_md).expect("yjs");
+      sqlx::query(
+        "INSERT INTO doc_snapshots (doc_id, workspace_id, payload, last_sequence, updated_at) VALUES ($1, $2, $3, 1, now())",
+      )
+      .bind(doc_id)
+      .bind(workspace_id)
+      .bind(payload)
+      .execute(&pool)
+      .await
+      .expect("snapshot");
+      let binding = store
+        .create_binding(&GitSyncBinding {
+          id: Uuid::new_v4(),
+          profile_id: profile.id,
+          workspace_id,
+          doc_id,
+          sync_id: Uuid::new_v4(),
+          repo_path: "content/reverted-doc.md".to_string(),
+          last_commit_oid: Some("3333333333333333333333333333333333333333".to_string()),
+          content_hash: Some(content_hash(base_md)),
+          structure_hash: None,
+          baseline_repo_path: Some("content/reverted-doc.md".to_string()),
+          baseline_myoxus_path: Some("content/reverted-doc.md".to_string()),
+          source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+          source_blob_key: None,
+          tombstone: false,
+          created_at: now,
+          updated_at: now,
+        })
+        .await
+        .expect("reverted binding");
+      store
+        .upsert_baseline(&GitSyncBaseline {
+          binding_id: binding.id,
+          content_hash: content_hash(base_md),
+          commit_oid: "3333333333333333333333333333333333333333".to_string(),
+          myoxus_updated_at: now,
+          captured_at: now,
+        })
+        .await
+        .expect("reverted baseline");
+      let git_file = export::compose_markdown_file(
+        &export::ExportFrontmatter {
+          sync_id: binding.sync_id,
+          doc_id,
+          workspace_id,
+          title: "Reverted Doc".to_string(),
+        },
+        git_md,
+      );
+      std::fs::write(work_clone.path().join("content/reverted-doc.md"), &git_file).expect("write reverted-doc");
+      conflict_git_cmd(work_clone.path(), &["add", "content/reverted-doc.md"]);
+      conflict_git_cmd(work_clone.path(), &["commit", "-m", "add reverted-doc git edit"]);
+      conflict_git_cmd(work_clone.path(), &["push", "origin", "main"]);
+
+      let conflict = store
+        .create_conflict(&GitSyncConflict {
+          id: Uuid::new_v4(),
+          profile_id: profile.id,
+          binding_id: Some(binding.id),
+          doc_id,
+          repo_path: "content/reverted-doc.md".to_string(),
+          conflict_type: ConflictType::BothModified,
+          resolution: ConflictResolution::Open,
+          base_content: Some(base_md.to_string()),
+          myoxus_content: Some(base_md.to_string()),
+          git_content: Some(git_file),
+          myoxus_repo_path: None,
+          git_repo_path: None,
+          baseline_repo_path: None,
+          myoxus_hash: Some(content_hash(base_md)),
+          git_hash: Some(content_hash(git_md)),
+          source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+          created_at: now,
+          resolved_at: None,
+          resolved_by: None,
+        })
+        .await
+        .expect("reverted conflict");
+
+      let resp = resolve(&app, session_id, conflict.id, "MyoxusWins", None).await;
+      assert!(
+        resp.get("errors").is_none(),
+        "reverted-to-baseline BothModified MyoxusWins must succeed: {resp}"
+      );
+
+      let followup =
+        run_real_followup_sync(&pool, &runner_config, &locks, &blob_storage, profile.id, &bare_url, &profile_https_url)
+          .await;
+      assert_eq!(followup["status"], "Completed");
+      assert_eq!(
+        followup["docsUpdated"], 1,
+        "reverted-to-baseline MyoxusWins must push original baseline to Git instead of NoChange"
+      );
+      assert_eq!(followup["conflictsFound"], 0);
+      conflict_git_cmd(work_clone.path(), &["pull", "--rebase", "origin", "main"]);
+      let pushed =
+        std::fs::read_to_string(work_clone.path().join("content/reverted-doc.md")).expect("read reverted-doc");
+      assert!(pushed.contains("Original baseline content."), "{pushed}");
+
+      let head_before = conflict_git_cmd(bare_dir.path(), &["rev-parse", "refs/heads/main"]);
+      let steady =
+        run_real_followup_sync(&pool, &runner_config, &locks, &blob_storage, profile.id, &bare_url, &profile_https_url)
+          .await;
+      assert_eq!(steady["docsUpdated"], 0);
+      assert_eq!(steady["conflictsFound"], 0);
+      assert_eq!(
+        conflict_git_cmd(bare_dir.path(), &["rev-parse", "refs/heads/main"]),
+        head_before
+      );
+    })
+    .await;
+
+    // ── 5. Missing/deleted conflict.binding_id normalizes NotFound -> Ok(None) cleanly ──
+    Box::pin(async {
+      let doc_id = helpers::create_doc(&pool, workspace_id, user_id).await;
+      let stored_conflict = store
+        .create_conflict(&GitSyncConflict {
+          id: Uuid::new_v4(),
+          profile_id: profile.id,
+          binding_id: None,
+          doc_id,
+          repo_path: "content/stale-binding-id.md".to_string(),
+          conflict_type: ConflictType::BothModified,
+          resolution: ConflictResolution::Open,
+          base_content: None,
+          myoxus_content: Some("# Stale\n".to_string()),
+          git_content: Some("# Stale\n".to_string()),
+          myoxus_repo_path: None,
+          git_repo_path: None,
+          baseline_repo_path: None,
+          myoxus_hash: None,
+          git_hash: None,
+          source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+          created_at: now,
+          resolved_at: None,
+          resolved_by: None,
+        })
+        .await
+        .expect("seed conflict for missing binding_id check");
+      // Simulate a binding deleted concurrently after the conflict snapshot was loaded.
+      let mut stale_conflict = stored_conflict.clone();
+      stale_conflict.binding_id = Some(Uuid::new_v4());
+      let res_ctx = ConflictResolutionContext {
+        store: &store,
+        profile: &profile,
+        resolved_by: user_id,
+        blob_storage: None,
+        config: None,
+        policy: None,
+        locks: None,
+        lock_redis: None,
+      };
+      resolve_document_conflict_with_prepared_git_repo(
+        &res_ctx,
+        &stale_conflict,
+        ConflictResolution::Dismissed,
+        None,
+        None,
+        None,
+      )
+      .await
+      .expect("missing binding_id must normalize NotFound -> Ok(None)");
+    })
+    .await;
+  })
+  .catch_unwind()
+  .await;
+
+  helpers::cleanup_users(&pool, &[user_id]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}
+
+#[tokio::test]
+async fn binary_document_git_wins_propagates_non_not_found_load_error_without_overwriting_notes() {
+  use myoxus_api::git_sync_engine::conflicts::{
+    ConflictResolutionContext, ConflictResolutionError, resolve_document_conflict_with_prepared_git_repo,
+  };
+  use myoxus_application::git_sync::backend::{
+    ChangedFile, GitAuth, GitError, GitPushReceipt, GitRemoteProbe, GitRepositoryPort,
+  };
+  use myoxus_application::git_sync::file_reconcile::blob_key_for_content;
+  use myoxus_domain::git_sync::GitSyncSourceFormat;
+  use sha2::{Digest, Sha256};
+  use std::collections::HashMap;
+
+  struct InMemorySingleFileGitRepo {
+    files: HashMap<String, Vec<u8>>,
+  }
+
+  #[async_trait::async_trait]
+  impl GitRepositoryPort for InMemorySingleFileGitRepo {
+    async fn probe_remote(
+      &self,
+      _url: &str,
+      _branch: Option<&str>,
+      _auth: &GitAuth,
+    ) -> Result<GitRemoteProbe, GitError> {
+      Err(GitError::Internal("unused".into()))
+    }
+    async fn clone_repo(
+      &self,
+      _url: &str,
+      _path: &std::path::Path,
+      _branch: &str,
+      _auth: &GitAuth,
+    ) -> Result<(), GitError> {
+      Ok(())
+    }
+    async fn open_repo(&self, _path: &std::path::Path) -> Result<(), GitError> {
+      Ok(())
+    }
+    async fn fetch(&self, _auth: &GitAuth) -> Result<(), GitError> {
+      Ok(())
+    }
+    async fn checkout_branch(&self, _branch: &str) -> Result<(), GitError> {
+      Ok(())
+    }
+    async fn reset_to_remote(&self, _branch: &str) -> Result<String, GitError> {
+      Ok("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string())
+    }
+    async fn head_oid(&self) -> Result<String, GitError> {
+      Ok("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string())
+    }
+    async fn remote_branch_oid(&self, _branch: &str, _auth: &GitAuth) -> Result<String, GitError> {
+      Ok("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string())
+    }
+    async fn changed_files(&self, _from: Option<&str>, _to: Option<&str>) -> Result<Vec<ChangedFile>, GitError> {
+      Ok(Vec::new())
+    }
+    async fn read_file(&self, path: &str) -> Result<Vec<u8>, GitError> {
+      self
+        .files
+        .get(path)
+        .cloned()
+        .ok_or_else(|| GitError::NotFound(path.to_string()))
+    }
+    async fn write_file(&self, _path: &str, _content: &[u8]) -> Result<(), GitError> {
+      Ok(())
+    }
+    async fn delete_file(&self, _path: &str) -> Result<(), GitError> {
+      Ok(())
+    }
+    async fn rename_file(&self, _from: &str, _to: &str) -> Result<(), GitError> {
+      Ok(())
+    }
+    async fn commit(&self, _message: &str, _author_name: &str, _author_email: &str) -> Result<String, GitError> {
+      Ok("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".to_string())
+    }
+    async fn push(&self, _branch: &str, _intended_oid: &str, _auth: &GitAuth) -> Result<GitPushReceipt, GitError> {
+      Err(GitError::Internal("unused".into()))
+    }
+  }
+
+  let (_app, pool, auth_store) = helpers::setup_app().await;
+  let (user_id, _) = helpers::seed_admin(&pool, &auth_store).await;
+  let workspace_id = helpers::create_workspace(&pool, user_id).await;
+  let doc_id = helpers::create_doc(&pool, workspace_id, user_id).await;
+  sqlx::query("UPDATE docs SET title = 'Quarterly Report' WHERE id = $1")
+    .bind(doc_id)
+    .execute(&pool)
+    .await
+    .expect("set doc title");
+
+  let store = SqlxGitSyncStore::new(pool.clone());
+  let now = Utc::now();
+  let profile = store
+    .create_profile(&GitSyncProfile {
+      id: Uuid::new_v4(),
+      workspace_id,
+      owner_id: user_id,
+      repo_url: "https://example.test/myoxus/binary-notes.git".to_string(),
+      branch: "main".to_string(),
+      root_path: "content/".to_string(),
+      manifest_path: export::GIT_SYNC_MANIFEST_PATH.to_string(),
+      scope_revision: 0,
+      force_full_projection: false,
+      sync_direction: SyncDirection::Bidirectional,
+      trigger_mode: TriggerMode::Manual,
+      polling_interval_secs: None,
+      cron_expression: None,
+      cron_timezone: None,
+      cron_misfire_policy: None,
+      cron_next_scheduled_at: None,
+      cron_pending_misfire_scheduled_for: None,
+      auth_method: AuthMethod::HttpsToken,
+      credential_id: None,
+      enabled: true,
+      max_mirror_storage_mb: None,
+      office_sync_mode: None,
+      standalone_file_mode: None,
+      created_at: now,
+      updated_at: now,
+    })
+    .await
+    .expect("create profile");
+
+  let pdf_v1 = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n".to_vec();
+  let pdf_v2 = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Version /V2 >>\nendobj\n%%EOF\n".to_vec();
+  let v1_hash = hex::encode(Sha256::digest(&pdf_v1));
+  let v2_hash = hex::encode(Sha256::digest(&pdf_v2));
+  let old_blob_key = blob_key_for_content(profile.id, &v1_hash);
+
+  // Build an Attachment Page with companion user notes.
+  let companion_note = "Keep these companion user notes intact across GitWins errors";
+  let mut builder = yjs::YjsDocumentBuilder::new("Quarterly Report");
+  builder.push_file_with_embed(
+    &old_blob_key,
+    "quarterly-report.pdf",
+    "application/pdf",
+    pdf_v1.len() as i64,
+    true,
+    Some("pdf"),
+  );
+  builder.push_paragraph(&[yjs::YjsTextSegment::plain(companion_note)]);
+  let original_snapshot = builder.encode();
+  sqlx::query(
+    "INSERT INTO doc_snapshots (doc_id, workspace_id, payload, last_sequence, updated_at) VALUES ($1, $2, $3, 1, now())",
+  )
+  .bind(doc_id)
+  .bind(workspace_id)
+  .bind(&original_snapshot)
+  .execute(&pool)
+  .await
+  .expect("seed attachment page snapshot");
+
+  // Inject a corrupt pending Yjs update so `load_full_doc_with_revision_bounded` fails with
+  // `AuthError::Storage(...)` (NOT `AuthError::NotFound`).
+  sqlx::query("INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence) VALUES ($1, $2, $3, 2)")
+    .bind(doc_id)
+    .bind(workspace_id)
+    .bind(vec![0xffu8, 0xff, 0xff, 0xff, 0xff])
+    .execute(&pool)
+    .await
+    .expect("seed corrupt pending update");
+
+  let binding = store
+    .create_binding(&GitSyncBinding {
+      id: Uuid::new_v4(),
+      profile_id: profile.id,
+      workspace_id,
+      doc_id,
+      sync_id: Uuid::new_v4(),
+      repo_path: "content/quarterly-report.pdf".to_string(),
+      last_commit_oid: Some("1111111111111111111111111111111111111111".to_string()),
+      content_hash: Some(v1_hash.clone()),
+      structure_hash: None,
+      baseline_repo_path: Some("content/quarterly-report.pdf".to_string()),
+      baseline_myoxus_path: Some("content/quarterly-report.pdf".to_string()),
+      source_format: GitSyncSourceFormat::BinaryDocument,
+      source_blob_key: Some(old_blob_key.clone()),
+      tombstone: false,
+      created_at: now,
+      updated_at: now,
+    })
+    .await
+    .expect("create binary_document binding");
+  let conflict = store
+    .create_conflict(&GitSyncConflict {
+      id: Uuid::new_v4(),
+      profile_id: profile.id,
+      binding_id: Some(binding.id),
+      doc_id,
+      repo_path: binding.repo_path.clone(),
+      conflict_type: ConflictType::BothModified,
+      resolution: ConflictResolution::Open,
+      base_content: None,
+      myoxus_content: None,
+      git_content: None,
+      myoxus_repo_path: None,
+      git_repo_path: Some(binding.repo_path.clone()),
+      baseline_repo_path: Some(binding.repo_path.clone()),
+      myoxus_hash: Some(v1_hash),
+      git_hash: Some(v2_hash.clone()),
+      source_format: GitSyncSourceFormat::BinaryDocument,
+      created_at: now,
+      resolved_at: None,
+      resolved_by: None,
+    })
+    .await
+    .expect("create binary_document conflict");
+
+  let blob_storage = ConflictTestBlobStorage::default();
+  let mock_git = InMemorySingleFileGitRepo {
+    files: HashMap::from([("content/quarterly-report.pdf".to_string(), pdf_v2.clone())]),
+  };
+  let ctx = ConflictResolutionContext {
+    store: &store,
+    profile: &profile,
+    resolved_by: user_id,
+    blob_storage: Some(&blob_storage),
+    config: None,
+    policy: None,
+    locks: None,
+    lock_redis: None,
+  };
+
+  let err = resolve_document_conflict_with_prepared_git_repo(
+    &ctx,
+    &conflict,
+    ConflictResolution::GitWins,
+    None,
+    Some(&mock_git),
+    Some("2222222222222222222222222222222222222222"),
+  )
+  .await
+  .expect_err("non-NotFound snapshot load error must fail closed instead of overwriting notes");
+  assert!(
+    matches!(err, ConflictResolutionError::Storage(_)),
+    "expected Storage error propagating load failure, got {err:?}"
+  );
+
+  // Conflict remains open and snapshot + companion user notes remain completely untouched.
+  assert_eq!(
+    store
+      .get_conflict(conflict.id)
+      .await
+      .expect("reload conflict")
+      .resolution,
+    ConflictResolution::Open
+  );
+  let snapshot_after_error: Vec<u8> = sqlx::query_scalar("SELECT payload FROM doc_snapshots WHERE doc_id = $1")
+    .bind(doc_id)
+    .fetch_one(&pool)
+    .await
+    .expect("reload snapshot after error");
+  assert_eq!(
+    snapshot_after_error, original_snapshot,
+    "failed GitWins must never overwrite existing Attachment Page snapshot"
+  );
+  let md_after_error = yjs_to_markdown(&snapshot_after_error)
+    .expect("decode yjs")
+    .expect("markdown")
+    .markdown;
+  assert!(
+    md_after_error.contains(companion_note),
+    "companion user notes must remain intact after non-NotFound load failure: {md_after_error}"
+  );
+
+  // Removing the corrupt update lets GitWins patch in-place while preserving companion notes.
+  sqlx::query("DELETE FROM doc_updates WHERE doc_id = $1")
+    .bind(doc_id)
+    .execute(&pool)
+    .await
+    .expect("remove corrupt update");
+  resolve_document_conflict_with_prepared_git_repo(
+    &ctx,
+    &conflict,
+    ConflictResolution::GitWins,
+    None,
+    Some(&mock_git),
+    Some("2222222222222222222222222222222222222222"),
+  )
+  .await
+  .expect("healthy snapshot must resolve cleanly via GitWins");
+  let md_after_ok = snapshot_markdown(&pool, doc_id).await;
+  assert!(
+    md_after_ok.contains(companion_note),
+    "successful GitWins must preserve companion user notes: {md_after_ok}"
+  );
+  let updated_binding = store.get_binding(binding.id).await.expect("reload binding");
+  assert_eq!(updated_binding.content_hash.as_deref(), Some(v2_hash.as_str()));
+
+  helpers::cleanup_users(&pool, &[user_id]).await;
 }

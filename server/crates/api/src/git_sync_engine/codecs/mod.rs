@@ -5,7 +5,7 @@
 //! All `match source_format` dispatch across inbound import preparation,
 //! canonical Myoxus-side hashing (`M_L`), outbound Git serialization, and
 //! conflict payload materialization lives inside this module so `runner/`,
-//! `executor/documents.rs`, `persist.rs`, and `conflicts.rs` remain
+//! `executor/documents.rs`, `persist.rs`, and `conflicts/` remain
 //! format-agnostic.
 
 pub mod binary_document;
@@ -51,7 +51,7 @@ pub struct ResolvedConflictPayload {
   pub baseline_content_hash: String,
   /// Independently observed Git-side hash (`M_G`).
   pub git_source_hash: String,
-  /// Optional presentation mode override (e.g. `"edgeless"` for `.pptx`).
+  /// Optional presentation mode override (e.g. `"presentation"` for `.pptx`).
   pub primary_mode: Option<String>,
   /// Updated bound blob key for `binary_document` bindings.
   pub source_blob_key: Option<String>,

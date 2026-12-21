@@ -39,7 +39,7 @@ use myoxus_domain::git_sync::{
   GitSyncBinding, GitSyncConflict, GitSyncFileDiagnosticKind, GitSyncProfile, GitSyncSourceFormat,
 };
 use myoxus_infrastructure::doc::SqlxDocStore;
-use myoxus_infrastructure::git_sync::SqlxGitSyncStore;
+use myoxus_infrastructure::git_sync::{GitSyncStoreError, SqlxGitSyncStore};
 use yjs::attachment_page::{
   AttachmentBlockSpec, build_attachment_page_yjs, patch_bound_attachment_in_yjs, resolve_bound_attachment_source_id,
 };
@@ -540,8 +540,10 @@ pub async fn encode_outbound_binary_document(
 
 /// Materialize Git binary bytes during `GitWins` conflict resolution for a
 /// `binary_document` binding, enforcing the live Admin `mime_policy` before
-/// staging or writing DB state, preserving companion user notes on the page,
-/// and persisting freshly detected `mime_type` + bounded `extracted_search_text`.
+/// staging or writing DB state, preserving companion user notes on the page
+/// (falling back to a fresh Attachment Page ONLY on `AuthError::NotFound` so
+/// transient DB/IO/decode/size errors never overwrite user notes), and
+/// persisting freshly detected `mime_type` + bounded `extracted_search_text`.
 pub async fn prepare_conflict_git_wins(
   store: &SqlxGitSyncStore,
   _blob_storage: Option<&dyn BlobStoragePort>,
@@ -586,7 +588,15 @@ pub async fn prepare_conflict_git_wins(
   let default_title = title_from_repo_path(target_git_path);
 
   let existing_binding = match conflict.binding_id {
-    Some(binding_id) => store.get_binding(binding_id).await.ok(),
+    Some(binding_id) => match store.get_binding(binding_id).await {
+      Ok(binding) => Some(binding),
+      Err(GitSyncStoreError::NotFound) => None,
+      Err(error) => {
+        return Err(ConflictResolutionError::Storage(format!(
+          "failed to load conflict binding: {error}"
+        )));
+      }
+    },
     None => None,
   };
   let expected_blob_key = existing_binding.as_ref().and_then(|b| b.source_blob_key.as_deref());
@@ -624,7 +634,12 @@ pub async fn prepare_conflict_git_wins(
   {
     Ok(state) => patch_bound_attachment_in_yjs(&state.payload, expected_blob_key, allow_image, &title, &spec)
       .map_err(|error| ConflictResolutionError::Storage(format!("patch attachment page on GitWins: {error}")))?,
-    Err(_) => build_attachment_page_yjs(&title, &spec),
+    Err(myoxus_application::auth::AuthError::NotFound(_)) => build_attachment_page_yjs(&title, &spec),
+    Err(error) => {
+      return Err(ConflictResolutionError::Storage(format!(
+        "load existing attachment page snapshot on GitWins: {error}"
+      )));
+    }
   };
 
   let extracted_search_text = extract_search_text_for_binary(target_git_path, &persisted_mime, &bytes).await;

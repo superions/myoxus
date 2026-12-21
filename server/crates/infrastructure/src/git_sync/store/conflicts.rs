@@ -22,7 +22,7 @@ use super::{SqlxGitSyncStore, conflict_observation};
 pub struct ResolvedDocumentSnapshotWrite<'a> {
   pub title: &'a str,
   pub payload: &'a [u8],
-  /// Optional `document_presentation_state.primary_mode` update (e.g. `"edgeless"`).
+  /// Optional `document_presentation_state.primary_mode` update (e.g. `"presentation"`).
   pub primary_mode: Option<&'a str>,
 }
 
@@ -753,7 +753,9 @@ impl SqlxGitSyncStore {
   /// PostgreSQL transaction, locking `git_sync_profiles FOR UPDATE` first
   /// (matching `commit_post_push` and `conflict_observation::file`), then
   /// re-asserting `WHERE resolution = 'Open' FOR UPDATE`, reserving blob
-  /// accounting, upserting binding/baseline, and marking resolved.
+  /// accounting, upserting binding/baseline or deleting
+  /// `delete_baseline_repo_path`, marking `promotion_ids` (`run_id IS NULL`)
+  /// `db_committed = true`, and marking resolved.
   #[instrument(skip(self, commit), fields(conflict_id = %commit.conflict_id, resolution = %commit.resolution))]
   pub async fn commit_resolved_file_conflict(
     &self,

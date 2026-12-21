@@ -110,7 +110,8 @@ pub async fn promote_blob_durable(req: BlobPromotionRequest<'_>) -> Result<Pulle
       promotion_context.map(|value| value.0),
       promotion_id,
       &stage_key,
-      None,
+      &storage_key,
+      false,
     )
     .await?;
     return Err(format!("stage blob for {repo_path} (key={stage_key}): {error}"));
@@ -124,7 +125,8 @@ pub async fn promote_blob_durable(req: BlobPromotionRequest<'_>) -> Result<Pulle
         promotion_context.map(|value| value.0),
         promotion_id,
         &stage_key,
-        None,
+        &storage_key,
+        false,
       )
       .await?;
       return Err(format!("immutable blob collision for {repo_path} (key={blob_key})"));
@@ -143,7 +145,8 @@ pub async fn promote_blob_durable(req: BlobPromotionRequest<'_>) -> Result<Pulle
           promotion_context.map(|value| value.0),
           promotion_id,
           &stage_key,
-          Some(&storage_key),
+          &storage_key,
+          true,
         )
         .await?;
         return Err(format!("promote blob for {repo_path} (key={blob_key}): {error}"));
@@ -156,7 +159,8 @@ pub async fn promote_blob_durable(req: BlobPromotionRequest<'_>) -> Result<Pulle
         promotion_context.map(|value| value.0),
         promotion_id,
         &stage_key,
-        None,
+        &storage_key,
+        false,
       )
       .await?;
       return Err(format!(
@@ -173,7 +177,8 @@ pub async fn promote_blob_durable(req: BlobPromotionRequest<'_>) -> Result<Pulle
         promotion_context.map(|value| value.0),
         promotion_id,
         &stage_key,
-        newly_promoted.then_some(storage_key.as_str()),
+        &storage_key,
+        newly_promoted,
       )
       .await?;
       return Err(format!(
@@ -188,7 +193,8 @@ pub async fn promote_blob_durable(req: BlobPromotionRequest<'_>) -> Result<Pulle
       promotion_context.map(|value| value.0),
       promotion_id,
       &stage_key,
-      newly_promoted.then_some(storage_key.as_str()),
+      &storage_key,
+      newly_promoted,
     )
     .await?;
     return Err(format!("promoted blob verification mismatch for {repo_path}"));
@@ -201,7 +207,8 @@ pub async fn promote_blob_durable(req: BlobPromotionRequest<'_>) -> Result<Pulle
         Some(store),
         Some(promotion_id),
         &stage_key,
-        newly_promoted.then_some(storage_key.as_str()),
+        &storage_key,
+        newly_promoted,
       )
       .await?;
       return Err(format!("mark blob promotion prepared for {repo_path}: {error}"));
@@ -230,8 +237,16 @@ pub async fn promote_blob_durable(req: BlobPromotionRequest<'_>) -> Result<Pulle
 }
 
 /// Complete the durable blob-promotion saga after PostgreSQL finalization has a
-/// proven outcome. Cleanup happens before deleting the ledger; a cleanup or
-/// ledger failure therefore remains recoverable by the periodic reconciler.
+/// proven outcome.
+///
+/// For committed outcomes (`committed == true`), removes temporary stage
+/// objects first and then deletes ledger rows guarded by `db_committed = true`.
+/// For rolled-back outcomes (`committed == false`), removes temporary stage
+/// objects first and then atomically reclaims every tracked promotion row via
+/// [`SqlxGitSyncStore::reclaim_uncommitted_blob_promotion`] (even when
+/// in-memory `file.newly_promoted == false`, because sibling rollback/recovery
+/// may have transferred ownership in PostgreSQL). Any failure leaves the
+/// ledger row intact for periodic crash recovery.
 pub async fn cleanup_file_promotions(
   store: &SqlxGitSyncStore,
   blob_storage: &dyn BlobStoragePort,
@@ -240,21 +255,87 @@ pub async fn cleanup_file_promotions(
 ) -> Result<(), String> {
   if committed {
     cleanup_committed_file_stages(blob_storage, pulled).await?;
+    let promotion_ids = pulled.iter().filter_map(|file| file.promotion_id).collect::<Vec<_>>();
+    let deleted = store
+      .delete_committed_blob_promotion_records(&promotion_ids)
+      .await
+      .map_err(|error| format!("delete committed blob promotion ledger: {error}"))?;
+    if deleted != promotion_ids.len() as u64 {
+      return Err(format!(
+        "deleted {deleted} of {} committed blob promotion ledger rows",
+        promotion_ids.len()
+      ));
+    }
+    return Ok(());
+  }
+
+  let mut failures = Vec::new();
+  for file in pulled {
+    let mut stage_cleaned = true;
+    if let Some(stage_key) = &file.stage_key {
+      match blob_storage.delete_blob(stage_key).await {
+        Ok(()) | Err(PortError::NotFound(_)) => {}
+        Err(error) => {
+          warn!(%stage_key, %error, "failed to clean uncommitted Git-Sync stage");
+          failures.push(format!("{stage_key}: {error}"));
+          stage_cleaned = false;
+        }
+      }
+    }
+    if !stage_cleaned {
+      continue;
+    }
+    if let Some(promotion_id) = file.promotion_id {
+      match store
+        .reclaim_uncommitted_blob_promotion(blob_storage, promotion_id, &file.storage_key)
+        .await
+      {
+        Ok(
+          myoxus_infrastructure::git_sync::ReclaimBlobPromotionOutcome::Reclaimed
+          | myoxus_infrastructure::git_sync::ReclaimBlobPromotionOutcome::AlreadyCommitted,
+        ) => {}
+        Ok(myoxus_infrastructure::git_sync::ReclaimBlobPromotionOutcome::Missing) => {
+          if file.newly_promoted
+            && let Err(error) = store
+              .cleanup_unreferenced_blob_object(blob_storage, &file.storage_key, None)
+              .await
+          {
+            warn!(
+              blob_key = %file.blob_key,
+              %promotion_id,
+              %error,
+              "failed to clean unreferenced Git-Sync blob after missing promotion ledger row"
+            );
+            failures.push(format!("{}: {error}", file.blob_key));
+          }
+        }
+        Err(error) => {
+          warn!(
+            blob_key = %file.blob_key,
+            %promotion_id,
+            %error,
+            "failed to reclaim uncommitted Git-Sync blob promotion"
+          );
+          failures.push(format!("{}: {error}", file.blob_key));
+        }
+      }
+    } else if file.newly_promoted
+      && let Err(error) = store
+        .cleanup_unreferenced_blob_object(blob_storage, &file.storage_key, None)
+        .await
+    {
+      warn!(blob_key = %file.blob_key, %error, "failed to clean uncommitted immutable Git-Sync blob");
+      failures.push(format!("{}: {error}", file.blob_key));
+    }
+  }
+  if failures.is_empty() {
+    Ok(())
   } else {
-    cleanup_uncommitted_file_objects(blob_storage, pulled, Some(store)).await?;
+    Err(format!(
+      "failed to clean {} uncommitted blob promotion(s)",
+      failures.len()
+    ))
   }
-  let promotion_ids = pulled.iter().filter_map(|file| file.promotion_id).collect::<Vec<_>>();
-  let deleted = store
-    .delete_blob_promotion_records(&promotion_ids)
-    .await
-    .map_err(|error| format!("delete blob promotion ledger: {error}"))?;
-  if deleted != promotion_ids.len() as u64 {
-    return Err(format!(
-      "deleted {deleted} of {} blob promotion ledger rows",
-      promotion_ids.len()
-    ));
-  }
-  Ok(())
 }
 
 async fn rollback_blob_promotion(
@@ -262,78 +343,75 @@ async fn rollback_blob_promotion(
   store: Option<&SqlxGitSyncStore>,
   promotion_id: Option<Uuid>,
   stage_key: &str,
-  final_key: Option<&str>,
+  storage_key: &str,
+  may_have_written_final: bool,
 ) -> Result<(), String> {
   let mut failures = Vec::new();
-  if let Some(final_key) = final_key {
-    let result = if let Some(store) = store {
-      store
-        .cleanup_unreferenced_blob_object(blob_storage, final_key)
-        .await
-        .map(|_| ())
-        .map_err(|error| error.to_string())
-    } else {
-      blob_storage
-        .delete_blob(final_key)
-        .await
-        .map_err(|error| error.to_string())
-    };
-    if let Err(error) = result {
-      failures.push(format!("{final_key}: {error}"));
+  match blob_storage.delete_blob(stage_key).await {
+    Ok(()) | Err(PortError::NotFound(_)) => {}
+    Err(error) => {
+      failures.push(format!("{stage_key}: {error}"));
     }
   }
-  if let Err(error) = blob_storage.delete_blob(stage_key).await {
-    failures.push(format!("{stage_key}: {error}"));
-  }
-  if failures.is_empty()
-    && let (Some(store), Some(promotion_id)) = (store, promotion_id)
-    && let Err(error) = store.delete_blob_promotion_records(&[promotion_id]).await
-  {
-    failures.push(format!("promotion ledger {promotion_id}: {error}"));
+  match (store, promotion_id) {
+    (Some(store), Some(promotion_id)) => {
+      if failures.is_empty() {
+        if !may_have_written_final {
+          // Preserve pre-existing unreferenced storage objects when this
+          // attempt never wrote `storage_key`, while retaining any `true`
+          // ownership already transferred by a sibling rollback/recovery.
+          // Treat `NotFound` as already removed so we never mask the original
+          // staging/read failure.
+          match store.mark_blob_promotion_prepared(promotion_id, false).await {
+            Ok(()) | Err(myoxus_infrastructure::git_sync::GitSyncStoreError::NotFound) => {}
+            Err(error) => failures.push(format!("promotion ledger {promotion_id}: {error}")),
+          }
+        }
+        if failures.is_empty() {
+          match store
+            .reclaim_uncommitted_blob_promotion(blob_storage, promotion_id, storage_key)
+            .await
+          {
+            Ok(
+              myoxus_infrastructure::git_sync::ReclaimBlobPromotionOutcome::Reclaimed
+              | myoxus_infrastructure::git_sync::ReclaimBlobPromotionOutcome::AlreadyCommitted,
+            ) => {}
+            Ok(myoxus_infrastructure::git_sync::ReclaimBlobPromotionOutcome::Missing) => {
+              if may_have_written_final
+                && let Err(error) = store
+                  .cleanup_unreferenced_blob_object(blob_storage, storage_key, None)
+                  .await
+              {
+                failures.push(format!("{storage_key}: {error}"));
+              }
+            }
+            Err(error) => failures.push(format!("{storage_key}: {error}")),
+          }
+        }
+      }
+    }
+    (Some(store), None) => {
+      if may_have_written_final
+        && let Err(error) = store
+          .cleanup_unreferenced_blob_object(blob_storage, storage_key, None)
+          .await
+      {
+        failures.push(format!("{storage_key}: {error}"));
+      }
+    }
+    (None, _) => {
+      if may_have_written_final {
+        match blob_storage.delete_blob(storage_key).await {
+          Ok(()) | Err(PortError::NotFound(_)) => {}
+          Err(error) => failures.push(format!("{storage_key}: {error}")),
+        }
+      }
+    }
   }
   if failures.is_empty() {
     Ok(())
   } else {
     Err(format!("blob promotion cleanup failed: {}", failures.join("; ")))
-  }
-}
-
-pub(crate) async fn cleanup_uncommitted_file_objects(
-  blob_storage: &dyn BlobStoragePort,
-  pulled: &[PulledFile],
-  store: Option<&SqlxGitSyncStore>,
-) -> Result<(), String> {
-  let mut failures = Vec::new();
-  for file in pulled.iter().filter(|file| file.newly_promoted) {
-    let result = if let Some(store) = store {
-      store
-        .cleanup_unreferenced_blob_object(blob_storage, &file.storage_key)
-        .await
-        .map(|_| ())
-        .map_err(|error| error.to_string())
-    } else {
-      blob_storage
-        .delete_blob(&file.storage_key)
-        .await
-        .map_err(|error| error.to_string())
-    };
-    if let Err(error) = result {
-      warn!(blob_key = %file.blob_key, %error, "failed to clean uncommitted immutable Git-Sync blob");
-      failures.push(format!("{}: {error}", file.blob_key));
-    }
-  }
-  for file in pulled {
-    if let Some(stage_key) = &file.stage_key
-      && let Err(error) = blob_storage.delete_blob(stage_key).await
-    {
-      warn!(%stage_key, %error, "failed to clean uncommitted Git-Sync stage");
-      failures.push(format!("{stage_key}: {error}"));
-    }
-  }
-  if failures.is_empty() {
-    Ok(())
-  } else {
-    Err(format!("failed to clean {} uncommitted blob object(s)", failures.len()))
   }
 }
 
@@ -343,10 +421,11 @@ async fn cleanup_committed_file_stages(
 ) -> Result<(), String> {
   let mut failures = Vec::new();
   for file in pulled {
-    if let Some(stage_key) = &file.stage_key
-      && let Err(error) = blob_storage.delete_blob(stage_key).await
-    {
-      failures.push(format!("{stage_key}: {error}"));
+    if let Some(stage_key) = &file.stage_key {
+      match blob_storage.delete_blob(stage_key).await {
+        Ok(()) | Err(PortError::NotFound(_)) => {}
+        Err(error) => failures.push(format!("{stage_key}: {error}")),
+      }
     }
   }
   if failures.is_empty() {

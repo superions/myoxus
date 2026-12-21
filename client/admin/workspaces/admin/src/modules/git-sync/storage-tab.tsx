@@ -54,10 +54,14 @@ function validateStorageBounds(
 ): string | undefined {
   if (mb === null || !Number.isFinite(mb)) return undefined;
   if (min !== undefined && mb < min) {
-    return i18n.t("admin.config.validation.minValue", { min });
+    return i18n.t("admin.config.validation.minValue", {
+      min: min === 0 ? 0 : `${min} MB`,
+    });
   }
   if (max !== undefined && mb > max) {
-    return i18n.t("admin.config.validation.maxValue", { max });
+    return i18n.t("admin.config.validation.maxValue", {
+      max: max === 0 ? 0 : `${max} MB`,
+    });
   }
   return undefined;
 }
@@ -145,9 +149,13 @@ export function StorageTab({
   );
   const [prevVersion, setPrevVersion] = useState(version);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [invalidSizeFields, setInvalidSizeFields] = useState<
+    Record<string, boolean>
+  >({});
   if (prevVersion !== version) {
     setPrevVersion(version);
     setFieldErrors({});
+    setInvalidSizeFields({});
   }
 
   const onFieldErrorChange = useCallback((field: string, error?: string) => {
@@ -163,10 +171,28 @@ export function StorageTab({
     });
   }, []);
 
+  const handleSizeInvalidChange = useCallback(
+    (fieldPath: string, invalid: boolean) => {
+      setInvalidSizeFields((prev) => {
+        if (invalid) {
+          if (prev[fieldPath]) return prev;
+          return { ...prev, [fieldPath]: true };
+        }
+        if (!(fieldPath in prev)) return prev;
+        const next = { ...prev };
+        delete next[fieldPath];
+        return next;
+      });
+    },
+    [],
+  );
+
   const sizeFieldBoundErrors = useMemo(() => {
     const errors: Record<string, string> = {};
     for (const field of STORAGE_FIELDS) {
       if (!field.useSizeUnit) continue;
+      const fieldPath = `${module}/${field.key}`;
+      if (invalidSizeFields[fieldPath]) continue;
       const currentValue = sourceConfig?.[field.key];
       const mbValue =
         currentValue !== undefined && currentValue !== null
@@ -180,15 +206,31 @@ export function StorageTab({
         i18n,
       );
       if (error) {
-        errors[`${module}/${field.key}`] = error;
+        errors[fieldPath] = error;
       }
     }
     return errors;
-  }, [i18n, module, schemaFieldMap, sourceConfig]);
+  }, [i18n, invalidSizeFields, module, schemaFieldMap, sourceConfig]);
+
+  const isEditableFieldPath = (fieldPath: string) => {
+    const key = fieldPath.startsWith(`${module}/`)
+      ? fieldPath.slice(module.length + 1)
+      : fieldPath;
+    return Boolean(configFieldStates[`${module}.${key}`]?.editable);
+  };
+
+  const hasEditableSizeFieldError = STORAGE_FIELDS.some((field) => {
+    if (!field.useSizeUnit) return false;
+    if (!configFieldStates[`${module}.${field.key}`]?.editable) return false;
+    const fieldPath = `${module}/${field.key}`;
+    return Boolean(
+      invalidSizeFields[fieldPath] || sizeFieldBoundErrors[fieldPath],
+    );
+  });
 
   const hasErrors =
-    Object.keys(fieldErrors).length > 0 ||
-    Object.keys(sizeFieldBoundErrors).length > 0 ||
+    Object.keys(fieldErrors).some(isEditableFieldPath) ||
+    hasEditableSizeFieldError ||
     STORAGE_FIELD_KEYS.some((key) =>
       Boolean(fieldErrorsByPath[`${module}/${key}`]?.message),
     );
@@ -298,10 +340,11 @@ export function StorageTab({
                   : null;
               const min = schemaField?.min ?? undefined;
               const max = schemaField?.max ?? undefined;
-              const resolvedError =
-                fieldError ??
-                fieldErrors[fieldPath] ??
-                sizeFieldBoundErrors[fieldPath];
+              const resolvedError = invalidSizeFields[fieldPath]
+                ? i18n.t("admin.state.required-field")
+                : (fieldError ??
+                  fieldErrors[fieldPath] ??
+                  sizeFieldBoundErrors[fieldPath]);
               const label = i18n.t(STORAGE_FIELD_LABELS[field.key]);
               const desc = i18n.t(STORAGE_FIELD_DESCRIPTIONS[field.key]);
               return (
@@ -317,12 +360,21 @@ export function StorageTab({
                     unitAriaLabel={i18n.t("admin.config.input.size-unit")}
                     value={mbValue}
                     onChange={(mb) => {
+                      setInvalidSizeFields((prev) => {
+                        if (!(fieldPath in prev)) return prev;
+                        const next = { ...prev };
+                        delete next[fieldPath];
+                        return next;
+                      });
                       onFieldErrorChange(
                         fieldPath,
                         validateStorageBounds(mb, min, max, i18n),
                       );
                       onUpdate(fieldPath, mb);
                     }}
+                    onInvalidInputChange={(invalid) =>
+                      handleSizeInvalidChange(fieldPath, invalid)
+                    }
                     allowGb={field.allowGb}
                     disabled={!fieldState?.editable}
                     error={Boolean(resolvedError)}
@@ -371,6 +423,7 @@ export function StorageTab({
         saving={saving}
         onReset={() => {
           setFieldErrors({});
+          setInvalidSizeFields({});
           onResetGroup(module);
         }}
         onSave={() => {

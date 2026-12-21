@@ -11,7 +11,7 @@ use myoxus_application::git_sync::backend::{
   GitOperationGuard, GitRepositoryPort, HttpsCertificatePolicy, SshHostKeyPolicy,
 };
 use myoxus_application::git_sync::{GitSyncRepositoryCoordination, GitSyncRepositoryScope};
-use myoxus_application::ports::BlobStoragePort;
+use myoxus_application::ports::{BlobStoragePort, PortError};
 use myoxus_domain::git_sync::GitSyncRun;
 use myoxus_infrastructure::git_sync::{
   Git2Adapter, GitSyncNativeOwnership, MirrorDirectoryGuard, MirrorLockError, PgGitSyncRepositoryCoordination,
@@ -30,7 +30,7 @@ struct StaleRunInspectionContext<'a> {
   ssh_host_key_policy: SshHostKeyPolicy,
   https_certificate_policy: HttpsCertificatePolicy,
   allowed_hosts: Vec<String>,
-  profile_guard: &'a locking::ProfileLockGuard,
+  profile_guard: Arc<locking::ProfileLockGuard>,
   mirror_guard: Arc<MirrorDirectoryGuard>,
   scope: &'a GitSyncRepositoryScope,
   scope_revision: i64,
@@ -46,10 +46,14 @@ struct StaleRunInspectionContext<'a> {
 /// before working-tree mutation: unchanged remotes produce an ordinary failed
 /// run; changed or unknown source state produces an explicit reconciliation
 /// marker.
-#[instrument(skip(pool, config, blob_storage))]
-pub async fn reconcile_stale_running_runs(pool: &PgPool, config: &RunnerConfig, blob_storage: &dyn BlobStoragePort) {
+#[instrument(skip(pool, config, locks, blob_storage))]
+pub async fn reconcile_stale_running_runs(
+  pool: &PgPool,
+  config: &RunnerConfig,
+  locks: &locking::ProfileLocks,
+  blob_storage: &dyn BlobStoragePort,
+) {
   let store = SqlxGitSyncStore::new(pool.clone());
-  let stale_locks = locking::new_locks();
   let stale_after_seconds = config
     .lock_ttl_seconds
     .saturating_mul(2)
@@ -111,10 +115,8 @@ pub async fn reconcile_stale_running_runs(pool: &PgPool, config: &RunnerConfig, 
         continue;
       }
     };
-    let profile_guard = match locking::acquire(&stale_locks, run.profile_id, &config.lock_redis, inspection_lock_ttl)
-      .await
-    {
-      Ok(guard) => guard,
+    let profile_guard = match locking::acquire(locks, run.profile_id, &config.lock_redis, inspection_lock_ttl).await {
+      Ok(guard) => Arc::new(guard),
       Err(SyncError::AlreadySyncing(_)) => {
         debug!(run_id = %run.id, profile_id = %run.profile_id, "stale-run inspection skipped because another server owns the profile lock");
         continue;
@@ -145,7 +147,7 @@ pub async fn reconcile_stale_running_runs(pool: &PgPool, config: &RunnerConfig, 
       ssh_host_key_policy,
       https_certificate_policy,
       allowed_hosts: allowed_hosts.clone(),
-      profile_guard: &profile_guard,
+      profile_guard,
       mirror_guard,
       scope: &scope,
       scope_revision: initial_profile.scope_revision,
@@ -160,9 +162,10 @@ pub async fn reconcile_stale_running_runs(pool: &PgPool, config: &RunnerConfig, 
 
 /// Reclaim aged durable `git_sync_blob_promotions` entries across both
 /// run-scoped (`run_id IS NOT NULL`) and conflict-resolution (`run_id IS NULL`)
-/// promotions: always remove temporary staging objects, reference-safely remove
-/// newly promoted final objects when `db_committed = false`, and delete the
-/// ledger row once storage cleanup succeeds.
+/// promotions: always remove temporary staging objects first, then delete
+/// committed rows only with `db_committed = true` or atomically reclaim
+/// uncommitted rows (including mid-write `NULL` crashes and sibling ownership
+/// transfer) via [`SqlxGitSyncStore::reclaim_uncommitted_blob_promotion`].
 async fn recover_blob_promotions(
   store: &SqlxGitSyncStore,
   blob_storage: &dyn BlobStoragePort,
@@ -176,28 +179,35 @@ async fn recover_blob_promotions(
     }
   };
   for promotion in promotions {
-    let mut cleanup_failed = false;
-    if let Err(error) = blob_storage.delete_blob(&promotion.stage_key).await {
-      warn!(
-        promotion_id = %promotion.id,
-        stage_key = %promotion.stage_key,
-        %error,
-        "failed to recover Git-Sync blob stage"
-      );
-      cleanup_failed = true;
-    }
-    if !promotion.db_committed && promotion.newly_promoted == Some(true) {
-      if let Err(error) = store
-        .cleanup_unreferenced_blob_object(blob_storage, &promotion.final_key)
-        .await
-      {
-        warn!(promotion_id = %promotion.id, %error, "failed to recover uncommitted Git-Sync object");
-        cleanup_failed = true;
+    match blob_storage.delete_blob(&promotion.stage_key).await {
+      Ok(()) | Err(PortError::NotFound(_)) => {}
+      Err(error) => {
+        warn!(
+          promotion_id = %promotion.id,
+          stage_key = %promotion.stage_key,
+          %error,
+          "failed to recover Git-Sync blob stage"
+        );
+        continue;
       }
     }
-
-    if !cleanup_failed && let Err(error) = store.delete_blob_promotion_records(&[promotion.id]).await {
-      warn!(promotion_id = %promotion.id, %error, "failed to remove recovered blob promotion ledger");
+    if promotion.db_committed {
+      if let Err(error) = store.delete_committed_blob_promotion_records(&[promotion.id]).await {
+        warn!(
+          promotion_id = %promotion.id,
+          %error,
+          "failed to remove recovered committed blob promotion ledger"
+        );
+      }
+    } else if let Err(error) = store
+      .reclaim_uncommitted_blob_promotion(blob_storage, promotion.id, &promotion.final_key)
+      .await
+    {
+      warn!(
+        promotion_id = %promotion.id,
+        %error,
+        "failed to reclaim uncommitted Git-Sync blob promotion"
+      );
     }
   }
 }
@@ -264,6 +274,7 @@ async fn reconcile_one_stale_running_run(ctx: StaleRunInspectionContext<'_>) -> 
   .with_https_certificate_policy(https_certificate_policy, allowed_hosts);
   let operation_guard: Arc<dyn GitOperationGuard> = Arc::new(RunnerOperationOwnership {
     _mirror: mirror_guard,
+    _profile: Arc::clone(&profile_guard),
     _repository: Arc::clone(repository_guard),
   });
   git_repo

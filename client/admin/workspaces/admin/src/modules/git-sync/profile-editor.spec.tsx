@@ -925,4 +925,62 @@ describe("GitSyncProfileEditor Cron workflow", () => {
       mutationTriggers.createGitSyncProfileMutation,
     ).not.toHaveBeenCalled();
   });
+
+  test("rejects whitespace-only HTTPS password while preserving non-blank password spaces and marks empty repoUrl/branch invalid on submit", async () => {
+    renderWithProvider(
+      <GitSyncProfileEditor workspaceId="workspace-1" onChanged={vi.fn()} />,
+    );
+
+    const repoUrlInput = screen.getByLabelText(
+      "Repository URL",
+    ) as HTMLInputElement;
+    const branchInput = screen.getByLabelText("Branch") as HTMLInputElement;
+
+    // 1. Empty repoUrl and branch expose aria-invalid="true" on submit
+    fireEvent.change(branchInput, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create Profile" }));
+
+    expect(repoUrlInput.getAttribute("aria-invalid")).toBe("true");
+    expect(branchInput.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      mutationTriggers.createGitSyncProfileMutation,
+    ).not.toHaveBeenCalled();
+
+    // 2. Whitespace-only password fails HttpsPassword validation inline
+    fireEvent.change(repoUrlInput, {
+      target: { value: "https://git.example.test/team/workspace.git" },
+    });
+    fireEvent.change(branchInput, { target: { value: "main" } });
+    await selectFacadeOption("Auth Method", "HTTPS password");
+
+    const usernameInput = screen.getByLabelText("Username") as HTMLInputElement;
+    const passwordInput = screen.getByLabelText("Password") as HTMLInputElement;
+    fireEvent.change(usernameInput, { target: { value: "sync-bot" } });
+    fireEvent.change(passwordInput, { target: { value: "   " } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Create Profile" }));
+
+    expect(usernameInput.getAttribute("aria-invalid")).toBeNull();
+    expect(passwordInput.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("Required")).toBeInstanceOf(HTMLElement);
+    expect(
+      mutationTriggers.createGitSyncProfileMutation,
+    ).not.toHaveBeenCalled();
+
+    // Non-blank password with leading/trailing spaces is accepted and preserved raw
+    fireEvent.change(passwordInput, { target: { value: " secret " } });
+    fireEvent.click(screen.getByRole("button", { name: "Create Profile" }));
+
+    await waitFor(() =>
+      expect(
+        mutationTriggers.createGitSyncProfileMutation,
+      ).toHaveBeenCalledOnce(),
+    );
+    expect(
+      mutationTriggers.createGitSyncProfileMutation.mock.calls[0][0].input,
+    ).toMatchObject({
+      username: "sync-bot",
+      password: " secret ",
+    });
+  });
 });

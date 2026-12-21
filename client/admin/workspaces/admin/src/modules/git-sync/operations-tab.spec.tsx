@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -167,6 +168,175 @@ describe("OperationsTab", () => {
     fireEvent.change(input, { target: { value: "14" } });
     expect(within(field).queryByText("Must be at least 1")).toBeNull();
     expect(within(field).queryByText("Must be at most 30")).toBeNull();
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
+  });
+
+  test("rejects fractional decimal input on retention_days and blocks saving non-integer values", async () => {
+    const onUpdate = vi.fn();
+    const view = renderWithProvider(
+      <OperationsTab
+        {...makeProps({
+          isGroupDirty: () => true,
+          onUpdate,
+        })}
+      />,
+    );
+    const field = screen.getByTestId("config-field-git_sync/retention_days");
+    const input = within(field).getByRole("textbox") as HTMLInputElement;
+    const saveBtn = screen.getByRole("button", {
+      name: "Save",
+    }) as HTMLButtonElement;
+
+    // 1. Typing "7.5" has "." blocked by allowDecimal={false} -> never emits 7.5 and blocks save
+    const user = userEvent.setup();
+    await user.clear(input);
+    await user.type(input, "7.5");
+    expect(
+      onUpdate.mock.calls.some(
+        ([path, val]) =>
+          path === "git_sync/retention_days" &&
+          typeof val === "number" &&
+          !Number.isInteger(val),
+      ),
+    ).toBe(false);
+    expect(within(field).getByText("Must be at most 30")).toBeInstanceOf(
+      HTMLElement,
+    );
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    // 2. Programmatic/pre-existing fractional value 7.5 is rejected inline and disables Save
+    view.rerender(
+      <MyoxusUIProvider>
+        <OperationsTab
+          {...makeProps({
+            isGroupDirty: () => true,
+            getGroupVersion: () => 1,
+            onUpdate,
+            patchedAppConfig: {
+              git_sync: {
+                network_timeout_secs: 120,
+                local_timeout_secs: 30,
+                lock_ttl_seconds: 300,
+                retention_days: 7.5,
+                clone_depth: 1,
+                push_max_retries: 1,
+                commit_author_name: "Myoxus",
+                commit_author_email: "sync@myoxus.local",
+                parallel_conversion_threshold: 10,
+                max_docs_per_sync: 0,
+              },
+            },
+          })}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const fractionalField = screen.getByTestId(
+      "config-field-git_sync/retention_days",
+    );
+    const fractionalInput = within(fractionalField).getByRole(
+      "textbox",
+    ) as HTMLInputElement;
+    const fractionalSaveBtn = screen.getByRole("button", {
+      name: "Save",
+    }) as HTMLButtonElement;
+    expect(
+      within(fractionalField).getByText(
+        "Enter a whole number between 1 and 30.",
+      ),
+    ).toBeInstanceOf(HTMLElement);
+    expect(fractionalInput.getAttribute("aria-invalid")).toBe("true");
+    await waitFor(() => expect(fractionalSaveBtn.disabled).toBe(true));
+
+    fireEvent.change(fractionalInput, { target: { value: "14" } });
+    expect(
+      within(fractionalField).queryByText(
+        "Enter a whole number between 1 and 30.",
+      ),
+    ).toBeNull();
+    await waitFor(() => expect(fractionalSaveBtn.disabled).toBe(false));
+  });
+
+  test("validates pre-existing fractional retention_days once configFieldStates and schema hydrate from loading", async () => {
+    const fractionalConfig = {
+      git_sync: {
+        network_timeout_secs: 120,
+        local_timeout_secs: 30,
+        lock_ttl_seconds: 300,
+        retention_days: 7.5,
+        clone_depth: 1,
+        push_max_retries: 1,
+        commit_author_name: "Myoxus",
+        commit_author_email: "sync@myoxus.local",
+        parallel_conversion_threshold: 10,
+        max_docs_per_sync: 0,
+      },
+    };
+    const loadingProps = makeProps({
+      isGroupDirty: () => true,
+      appConfig: fractionalConfig,
+      patchedAppConfig: fractionalConfig,
+      configFieldStates: {},
+      schema: null,
+    });
+
+    const view = renderWithProvider(<OperationsTab {...loadingProps} />);
+    const field = screen.getByTestId("config-field-git_sync/retention_days");
+    const input = within(field).getByRole("textbox") as HTMLInputElement;
+    const saveBtn = screen.getByRole("button", {
+      name: "Save",
+    }) as HTMLButtonElement;
+
+    expect(input.disabled).toBe(true);
+    expect(within(field).queryByText(/Must match pattern/)).toBeNull();
+    expect(
+      within(field).queryByText("Enter a whole number between 1 and 30."),
+    ).toBeNull();
+
+    // 1. Field states hydrate (disabled -> editable) while schema bounds are still loading
+    view.rerender(
+      <MyoxusUIProvider>
+        <OperationsTab
+          {...loadingProps}
+          configFieldStates={editableRuntimeFields}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    expect(input.disabled).toBe(false);
+    expect(
+      within(field).getByText("Must match pattern: ^-?[0-9]+$"),
+    ).toBeInstanceOf(HTMLElement);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    // 2. Schema bounds hydrate (min=1, max=30) -> upgrades fallback error to integer-range
+    view.rerender(
+      <MyoxusUIProvider>
+        <OperationsTab
+          {...makeProps({
+            isGroupDirty: () => true,
+            appConfig: fractionalConfig,
+            patchedAppConfig: fractionalConfig,
+            configFieldStates: editableRuntimeFields,
+          })}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    expect(
+      within(field).queryByText("Must match pattern: ^-?[0-9]+$"),
+    ).toBeNull();
+    expect(
+      within(field).getByText("Enter a whole number between 1 and 30."),
+    ).toBeInstanceOf(HTMLElement);
+    await waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+    // 3. Entering a valid whole number clears the error and re-enables Save
+    fireEvent.change(input, { target: { value: "14" } });
+    expect(
+      within(field).queryByText("Enter a whole number between 1 and 30."),
+    ).toBeNull();
     await waitFor(() => expect(saveBtn.disabled).toBe(false));
   });
 });

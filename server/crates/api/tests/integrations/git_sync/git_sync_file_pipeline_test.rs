@@ -1798,6 +1798,10 @@ impl GitRepositoryPort for BareGit2Adapter {
     self.inner.read_file(path).await
   }
 
+  async fn read_file_bounded(&self, path: &str, max_bytes: u64) -> Result<Vec<u8>, GitError> {
+    self.inner.read_file_bounded(path, max_bytes).await
+  }
+
   async fn write_file(&self, path: &str, content: &[u8]) -> Result<(), GitError> {
     self.inner.write_file(path, content).await
   }
@@ -1863,7 +1867,8 @@ async fn wait_for_lock_release(redis: &Arc<dyn myoxus_application::ports::RedisP
 async fn real_git2_bare_repo_conflict_resolution_locks_materializes_and_converges() {
   use futures_util::FutureExt;
   use myoxus_api::git_sync_engine::conflicts::{
-    ConflictResolutionError, resolve_document_conflict, resolve_file_conflict,
+    ConflictResolutionError, resolve_document_conflict, resolve_document_conflict_with_backend, resolve_file_conflict,
+    resolve_file_conflict_with_backend,
   };
   use myoxus_api::git_sync_engine::locking;
   use myoxus_api::git_sync_engine::policy::EffectiveGitSyncPolicy;
@@ -2197,14 +2202,46 @@ async fn real_git2_bare_repo_conflict_resolution_locks_materializes_and_converge
     acquired_keys.lock().expect("clear acquired").clear();
     released_keys.lock().expect("clear released").clear();
 
-    // Pass the bare `file://` URL on the resolution profile so `resolve_file_conflict`
-    // and `resolve_document_conflict` dial the real bare Git remote directly through
-    // production `prepare_git_repo_for_resolution` -> `Git2Adapter::with_config(...)`.
-    let mut resolution_profile = profile.clone();
-    resolution_profile.repo_url = bare_url.clone();
+    // Negative security checks BEFORE any lock acquisition or mirror materialization:
+    // 1) Production `resolve_file_conflict` / `resolve_document_conflict` must reject
+    //    `file://` profile URLs with `ConflictResolutionError::Validation` without
+    //    acquiring any distributed lock or materializing a cold mirror.
+    let mut file_url_profile = profile.clone();
+    file_url_profile.repo_url = bare_url.clone();
+    let file_url_ctx = ConflictResolutionContext {
+      store: &store,
+      profile: &file_url_profile,
+      resolved_by: admin_id,
+      blob_storage: Some(blob_storage.as_ref()),
+      config: Some(&resolution_config),
+      policy: Some(&policy),
+      locks: Some(&locks),
+      lock_redis: Some(&recording_redis),
+    };
+    let file_scheme_err = resolve_file_conflict(&file_url_ctx, &file_conflict, ConflictResolution::GitWins).await;
+    assert!(
+      matches!(file_scheme_err, Err(ConflictResolutionError::Validation(_))),
+      "production resolve_file_conflict must reject file:// URL with Validation, got {file_scheme_err:?}"
+    );
+    let doc_scheme_err = resolve_document_conflict(&file_url_ctx, &doc_conflict, ConflictResolution::GitWins, None).await;
+    assert!(
+      matches!(doc_scheme_err, Err(ConflictResolutionError::Validation(_))),
+      "production resolve_document_conflict must reject file:// URL with Validation, got {doc_scheme_err:?}"
+    );
+    assert!(
+      acquired_keys.lock().expect("acquired").is_empty(),
+      "rejected file:// URL must fail BEFORE acquiring any distributed lock"
+    );
+    assert!(
+      !mirror_path.exists(),
+      "rejected file:// URL must never materialize a cold mirror"
+    );
+
+    // Keep the production `https://` profile URL on `ctx`; real `libgit2` bare-repo
+    // execution goes through `resolve_{file,document}_conflict_with_backend` + owned `BareGit2Adapter`.
     let ctx = ConflictResolutionContext {
       store: &store,
-      profile: &resolution_profile,
+      profile: &profile,
       resolved_by: admin_id,
       blob_storage: Some(blob_storage.as_ref()),
       config: Some(&resolution_config),
@@ -2213,17 +2250,69 @@ async fn real_git2_bare_repo_conflict_resolution_locks_materializes_and_converge
       lock_redis: Some(&recording_redis),
     };
 
+    // 2) Active credential rotation (`git_token_rotation.state = 'Rotating'`) must reject
+    //    BOTH production resolvers with `ConflictResolutionError::Busy` BEFORE lock
+    //    acquisition or mirror materialization.
+    sqlx::query(
+      "INSERT INTO git_token_rotation
+         (profile_id, provider, enabled, renew_before_days, requested_lifetime_days, state,
+          latest_attempt_id, admitted_credential_id, last_attempt_at)
+       VALUES ($1, 'GitLab', true, 7, 30, 'Rotating', $2, $3, now())",
+    )
+    .bind(profile.id)
+    .bind(Uuid::new_v4())
+    .bind(cred.id)
+    .execute(&pool)
+    .await
+    .expect("seed active credential rotation");
+    let rotating_file = resolve_file_conflict(&ctx, &file_conflict, ConflictResolution::GitWins).await;
+    assert!(
+      matches!(rotating_file, Err(ConflictResolutionError::Busy(_))),
+      "active credential rotation must reject file resolution with Busy, got {rotating_file:?}"
+    );
+    let rotating_doc = resolve_document_conflict(&ctx, &doc_conflict, ConflictResolution::GitWins, None).await;
+    assert!(
+      matches!(rotating_doc, Err(ConflictResolutionError::Busy(_))),
+      "active credential rotation must reject doc resolution with Busy, got {rotating_doc:?}"
+    );
+    assert!(
+      acquired_keys.lock().expect("acquired").is_empty(),
+      "active credential rotation must fail BEFORE acquiring any distributed lock"
+    );
+    assert!(
+      !mirror_path.exists(),
+      "active credential rotation must never materialize a cold mirror"
+    );
+    sqlx::query("DELETE FROM git_token_rotation WHERE profile_id = $1")
+      .bind(profile.id)
+      .execute(&pool)
+      .await
+      .expect("clear active credential rotation");
+
     // Concurrent distributed lock on lock_redis -> BOTH resolvers fail with ConflictResolutionError::Busy.
     let foreign_locks = locking::new_locks();
     let held_guard = locking::acquire(&foreign_locks, profile.id, &recording_redis, 60)
       .await
       .expect("acquire concurrent distributed lock");
-    let busy_file = resolve_file_conflict(&ctx, &file_conflict, ConflictResolution::GitWins).await;
+    let busy_file = resolve_file_conflict_with_backend(
+      &ctx,
+      &file_conflict,
+      ConflictResolution::GitWins,
+      BareGit2Adapter::new(bare_url.clone(), profile_https_url.clone()),
+    )
+    .await;
     assert!(
       matches!(busy_file, Err(ConflictResolutionError::Busy(_))),
       "concurrent lock must reject file resolution with Busy, got {busy_file:?}"
     );
-    let busy_doc = resolve_document_conflict(&ctx, &doc_conflict, ConflictResolution::GitWins, None).await;
+    let busy_doc = resolve_document_conflict_with_backend(
+      &ctx,
+      &doc_conflict,
+      ConflictResolution::GitWins,
+      None,
+      BareGit2Adapter::new(bare_url.clone(), profile_https_url.clone()),
+    )
+    .await;
     assert!(
       matches!(busy_doc, Err(ConflictResolutionError::Busy(_))),
       "concurrent lock must reject doc resolution with Busy, got {busy_doc:?}"
@@ -2236,19 +2325,24 @@ async fn real_git2_bare_repo_conflict_resolution_locks_materializes_and_converge
     wait_for_lock_release(&recording_redis, &lock_key).await;
     acquired_keys.lock().expect("clear acquired").clear();
 
-    // Resolve file conflict (GitWins) through real Git2Adapter on cold mirror.
-    resolve_file_conflict(&ctx, &file_conflict, ConflictResolution::GitWins)
-      .await
-      .expect("resolve file conflict via real Git2Adapter");
+    // Resolve file conflict (GitWins) through real Git2Adapter on cold mirror via backend seam.
+    resolve_file_conflict_with_backend(
+      &ctx,
+      &file_conflict,
+      ConflictResolution::GitWins,
+      BareGit2Adapter::new(bare_url.clone(), profile_https_url.clone()),
+    )
+    .await
+    .expect("resolve file conflict via real Git2Adapter");
     wait_for_lock_release(&recording_redis, &lock_key).await;
 
     assert!(
       acquired_keys.lock().expect("acquired").iter().any(|k| k == &lock_key),
-      "resolve_file_conflict must acquire distributed lock on lock_redis"
+      "resolve_file_conflict_with_backend must acquire distributed lock on lock_redis"
     );
     assert!(
       mirror_path.join(".git").exists(),
-      "resolve_file_conflict must materialize cold mirror via staging"
+      "resolve_file_conflict_with_backend must materialize cold mirror via staging"
     );
 
     let png_v2_hash = hex::encode(Sha256::digest(&png_v2));
@@ -2286,22 +2380,28 @@ async fn real_git2_bare_repo_conflict_resolution_locks_materializes_and_converge
       "per-path baseline update must replace old blob_key in place without leaving orphans"
     );
 
-    // Delete mirror again to prove resolve_document_conflict also materializes cold mirrors.
+    // Delete mirror again to prove resolve_document_conflict_with_backend also materializes cold mirrors.
     std::fs::remove_dir_all(&mirror_path).expect("remove mirror before doc resolution");
     acquired_keys.lock().expect("clear acquired").clear();
 
-    resolve_document_conflict(&ctx, &doc_conflict, ConflictResolution::GitWins, None)
-      .await
-      .expect("resolve BinaryDocument conflict via real Git2Adapter");
+    resolve_document_conflict_with_backend(
+      &ctx,
+      &doc_conflict,
+      ConflictResolution::GitWins,
+      None,
+      BareGit2Adapter::new(bare_url.clone(), profile_https_url.clone()),
+    )
+    .await
+    .expect("resolve BinaryDocument conflict via real Git2Adapter");
     wait_for_lock_release(&recording_redis, &lock_key).await;
 
     assert!(
       acquired_keys.lock().expect("acquired").iter().any(|k| k == &lock_key),
-      "resolve_document_conflict must acquire distributed lock on lock_redis"
+      "resolve_document_conflict_with_backend must acquire distributed lock on lock_redis"
     );
     assert!(
       mirror_path.join(".git").exists(),
-      "resolve_document_conflict must materialize cold mirror via staging"
+      "resolve_document_conflict_with_backend must materialize cold mirror via staging"
     );
 
     let updated_doc_binding = store.get_binding(doc_binding.id).await.expect("updated pdf binding");
@@ -2731,7 +2831,8 @@ async fn uncommitted_conflict_blob_promotion_with_null_run_id_is_reclaimed_by_re
 
     // A fresh (not yet aged) promotion must not be reclaimed prematurely.
     let runner_config = RunnerConfig::default();
-    reconcile_stale_running_runs(&pool, &runner_config, &storage).await;
+    let locks = myoxus_api::git_sync_engine::locking::new_locks();
+    reconcile_stale_running_runs(&pool, &runner_config, &locks, &storage).await;
     let still_present: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM git_sync_blob_promotions WHERE id = $1)")
       .bind(uncommitted_id)
       .fetch_one(&pool)
@@ -2747,7 +2848,7 @@ async fn uncommitted_conflict_blob_promotion_with_null_run_id_is_reclaimed_by_re
       .await
       .expect("backdate conflict promotions");
 
-    reconcile_stale_running_runs(&pool, &runner_config, &storage).await;
+    reconcile_stale_running_runs(&pool, &runner_config, &locks, &storage).await;
 
     // Uncommitted conflict promotion: stage, unreferenced final object, and ledger row all reclaimed.
     assert!(
@@ -2789,6 +2890,205 @@ async fn uncommitted_conflict_blob_promotion_with_null_run_id_is_reclaimed_by_re
       !committed_ledger_exists,
       "recovery must delete cleaned committed conflict promotion ledger row"
     );
+  })
+  .catch_unwind()
+  .await;
+
+  cleanup(&pool, ws_id, admin_id).await;
+  helpers::cleanup_users(&pool, &[admin_id]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}
+
+#[tokio::test]
+async fn recovery_preserves_shared_blob_protected_by_concurrent_promotion() {
+  let (_, pool, auth_store) = helpers::setup_app().await;
+  let (admin_id, _) = helpers::seed_admin(&pool, &auth_store).await;
+  let (ws_id, profile_id) = seed_profile(&pool, admin_id).await;
+  use futures_util::FutureExt;
+  let outcome = std::panic::AssertUnwindSafe(async {
+    use myoxus_api::git_sync_engine::executor::{BlobPromotionRequest, promote_blob_durable};
+    use myoxus_api::git_sync_engine::runner::{RunnerConfig, reconcile_stale_running_runs};
+    use sha2::{Digest, Sha256};
+
+    let store = SqlxGitSyncStore::new(pool.clone());
+    let storage = FileConflictBlobStorage::default();
+
+    let shared_bytes = b"\x89PNG\r\n\x1a\nshared-concurrent-promotion-payload".to_vec();
+    let shared_hash = hex::encode(Sha256::digest(&shared_bytes));
+
+    // 1. Aged uncommitted conflict promotion P1 (`newly_promoted = true`, `run_id = NULL`)
+    //    writes the physical final object.
+    let p1 = promote_blob_durable(BlobPromotionRequest {
+      blob_storage: &storage,
+      workspace_id: ws_id,
+      profile_id,
+      repo_path: "assets/shared-a.png",
+      content_hash: &shared_hash,
+      bytes: &shared_bytes,
+      mime_type: "image/png",
+      blob_key_override: None,
+      promotion_context: Some((&store, None)),
+    })
+    .await
+    .expect("promote P1");
+    let p1_id = p1.promotion_id.expect("P1 promotion_id");
+    let p1_stage = p1.stage_key.as_deref().expect("P1 stage_key");
+    assert!(p1.newly_promoted);
+
+    // 2. Concurrent fresh conflict promotion P2 (`run_id = NULL`) shares the exact
+    //    same `final_key`.
+    let p2 = promote_blob_durable(BlobPromotionRequest {
+      blob_storage: &storage,
+      workspace_id: ws_id,
+      profile_id,
+      repo_path: "assets/shared-b.png",
+      content_hash: &shared_hash,
+      bytes: &shared_bytes,
+      mime_type: "image/png",
+      blob_key_override: None,
+      promotion_context: Some((&store, None)),
+    })
+    .await
+    .expect("promote P2");
+    let p2_id = p2.promotion_id.expect("P2 promotion_id");
+    let p2_stage = p2.stage_key.as_deref().expect("P2 stage_key");
+    assert_eq!(p1.storage_key, p2.storage_key);
+    assert!(!p2.newly_promoted);
+
+    // Direct cleanup check for P1 must see P2 as an active reference and skip deletion.
+    let deleted_p1_direct = store
+      .cleanup_unreferenced_blob_object(&storage, &p1.storage_key, Some(p1_id))
+      .await
+      .expect("direct cleanup check for P1");
+    assert!(
+      !deleted_p1_direct,
+      "active concurrent promotion P2 must block direct cleanup of P1's final_key"
+    );
+    assert_eq!(storage.get(&p1.storage_key).as_deref(), Some(shared_bytes.as_slice()));
+
+    // Age ONLY P1 past the recovery cutoff and run `reconcile_stale_running_runs`
+    // (`recover_blob_promotions`). P1's stage and ledger row are reclaimed while
+    // P2 and the physical blob object survive intact.
+    sqlx::query("UPDATE git_sync_blob_promotions SET created_at = now() - interval '2 hours' WHERE id = $1")
+      .bind(p1_id)
+      .execute(&pool)
+      .await
+      .expect("backdate P1");
+
+    let runner_config = RunnerConfig::default();
+    let locks = myoxus_api::git_sync_engine::locking::new_locks();
+    reconcile_stale_running_runs(&pool, &runner_config, &locks, &storage).await;
+
+    assert!(storage.get(p1_stage).is_none(), "P1 stage must be cleaned");
+    let p1_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM git_sync_blob_promotions WHERE id = $1)")
+      .bind(p1_id)
+      .fetch_one(&pool)
+      .await
+      .expect("check P1 deletion");
+    assert!(!p1_exists, "P1 ledger row must be deleted by recovery");
+    assert!(storage.get(p2_stage).is_some(), "fresh P2 stage must survive");
+    let p2_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM git_sync_blob_promotions WHERE id = $1)")
+      .bind(p2_id)
+      .fetch_one(&pool)
+      .await
+      .expect("check P2 survival");
+    assert!(p2_exists, "fresh P2 ledger row must survive");
+    assert_eq!(
+      storage.get(&p1.storage_key).as_deref(),
+      Some(shared_bytes.as_slice()),
+      "recovery of P1 must NOT delete physical blob object protected by P2"
+    );
+
+    // 3. Also verify protection by a run-scoped active promotion P3 (`status = 'Running'`):
+    //    remove P2's fixture row, register P3 (run-scoped) + aged uncommitted P4 (`newly_promoted = true`),
+    //    and confirm recovery deletes P4's ledger without deleting the blob protected by P3.
+    sqlx::query("DELETE FROM git_sync_blob_promotions WHERE id = $1")
+      .bind(p2_id)
+      .execute(&pool)
+      .await
+      .expect("delete P2 fixture ledger");
+    let _ = storage.delete_blob(p2_stage).await;
+
+    let running_run_id = seed_running_run(&pool, profile_id).await;
+    let p3 = promote_blob_durable(BlobPromotionRequest {
+      blob_storage: &storage,
+      workspace_id: ws_id,
+      profile_id,
+      repo_path: "assets/shared-run.png",
+      content_hash: &shared_hash,
+      bytes: &shared_bytes,
+      mime_type: "image/png",
+      blob_key_override: None,
+      promotion_context: Some((&store, Some(running_run_id))),
+    })
+    .await
+    .expect("promote run-scoped P3");
+    let p3_id = p3.promotion_id.expect("P3 promotion_id");
+    let p3_stage = p3.stage_key.as_deref().expect("P3 stage_key");
+
+    let p4_id = Uuid::new_v4();
+    let p4_stage = format!("git-sync-staging/{profile_id}/{p4_id}");
+    storage
+      .write_blob(BlobWriteRequest {
+        key: p4_stage.clone(),
+        content_type: Some("image/png".to_string()),
+        body: Bytes::from(shared_bytes.clone()),
+      })
+      .await
+      .expect("stage P4");
+    store
+      .create_blob_promotion(p4_id, None, profile_id, ws_id, &p4_stage, &p1.storage_key)
+      .await
+      .expect("create P4 ledger");
+    store
+      .mark_blob_promotion_prepared(p4_id, true)
+      .await
+      .expect("mark P4 newly_promoted");
+    sqlx::query("UPDATE git_sync_blob_promotions SET created_at = now() - interval '2 hours' WHERE id = $1")
+      .bind(p4_id)
+      .execute(&pool)
+      .await
+      .expect("backdate P4");
+
+    reconcile_stale_running_runs(&pool, &runner_config, &locks, &storage).await;
+
+    assert!(storage.get(&p4_stage).is_none(), "P4 stage must be cleaned");
+    let p4_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM git_sync_blob_promotions WHERE id = $1)")
+      .bind(p4_id)
+      .fetch_one(&pool)
+      .await
+      .expect("check P4 deletion");
+    assert!(!p4_exists, "P4 ledger row must be deleted by recovery");
+    let p3_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM git_sync_blob_promotions WHERE id = $1)")
+      .bind(p3_id)
+      .fetch_one(&pool)
+      .await
+      .expect("check P3 survival");
+    assert!(p3_exists, "active run-scoped P3 ledger row must survive");
+    assert_eq!(
+      storage.get(&p1.storage_key).as_deref(),
+      Some(shared_bytes.as_slice()),
+      "recovery of P4 must NOT delete physical blob object protected by active run-scoped P3"
+    );
+
+    // Once P3 is removed and no promotions or catalog rows remain, cleanup removes the blob.
+    sqlx::query("DELETE FROM git_sync_blob_promotions WHERE id = $1")
+      .bind(p3_id)
+      .execute(&pool)
+      .await
+      .expect("delete P3 fixture ledger");
+    let _ = storage.delete_blob(p3_stage).await;
+    let deleted_after_release = store
+      .cleanup_unreferenced_blob_object(&storage, &p1.storage_key, None)
+      .await
+      .expect("cleanup after last promotion removed");
+    assert!(
+      deleted_after_release,
+      "unreferenced blob must be deleted once all promotions clear"
+    );
+    assert!(storage.get(&p1.storage_key).is_none());
   })
   .catch_unwind()
   .await;
@@ -3980,6 +4280,441 @@ async fn git_wins_conflict_resolution_enforces_live_mime_policy_and_persists_det
         .await
         .expect("check open"),
       "denied Office conflict must stay Open"
+    );
+  })
+  .catch_unwind()
+  .await;
+
+  cleanup(&pool, ws_id, admin_id).await;
+  helpers::cleanup_users(&pool, &[admin_id]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}
+
+#[tokio::test]
+async fn overlapping_blob_promotions_transfer_ownership_and_reclaim_without_leak() {
+  let (_, pool, auth_store) = helpers::setup_app().await;
+  let (admin_id, _) = helpers::seed_admin(&pool, &auth_store).await;
+  let (ws_id, profile_id) = seed_profile(&pool, admin_id).await;
+  use futures_util::FutureExt;
+  let outcome = std::panic::AssertUnwindSafe(async {
+    use myoxus_api::git_sync_engine::executor::{BlobPromotionRequest, promote_blob_durable};
+    use myoxus_api::git_sync_engine::runner::{RunnerConfig, reconcile_stale_running_runs};
+    use sha2::{Digest, Sha256};
+
+    let store = SqlxGitSyncStore::new(pool.clone());
+    let storage = FileConflictBlobStorage::default();
+    let runner_config = RunnerConfig::default();
+    let locks = myoxus_api::git_sync_engine::locking::new_locks();
+
+    // Part A: Crash recovery in `created_at` order across overlapping P1 (`newly_promoted = true`)
+    // and P2 (`newly_promoted = false`) sharing `final_key`.
+    let recovery_bytes = b"\x89PNG\r\n\x1a\noverlapping-recovery-ownership-transfer".to_vec();
+    let recovery_hash = hex::encode(Sha256::digest(&recovery_bytes));
+    let p1 = promote_blob_durable(BlobPromotionRequest {
+      blob_storage: &storage,
+      workspace_id: ws_id,
+      profile_id,
+      repo_path: "assets/overlap-a.png",
+      content_hash: &recovery_hash,
+      bytes: &recovery_bytes,
+      mime_type: "image/png",
+      blob_key_override: None,
+      promotion_context: Some((&store, None)),
+    })
+    .await
+    .expect("promote P1");
+    let p2 = promote_blob_durable(BlobPromotionRequest {
+      blob_storage: &storage,
+      workspace_id: ws_id,
+      profile_id,
+      repo_path: "assets/overlap-b.png",
+      content_hash: &recovery_hash,
+      bytes: &recovery_bytes,
+      mime_type: "image/png",
+      blob_key_override: None,
+      promotion_context: Some((&store, None)),
+    })
+    .await
+    .expect("promote P2");
+    let p1_id = p1.promotion_id.expect("P1 promotion_id");
+    let p2_id = p2.promotion_id.expect("P2 promotion_id");
+    assert_eq!(p1.storage_key, p2.storage_key);
+    assert!(p1.newly_promoted);
+    assert!(!p2.newly_promoted);
+
+    // Order P1 strictly earlier than P2 past the recovery cutoff so recovery
+    // processes P1 first (transfers ownership to P2 without deleting final_key)
+    // and then P2 (deletes final_key cleanly).
+    sqlx::query("UPDATE git_sync_blob_promotions SET created_at = now() - interval '3 hours' WHERE id = $1")
+      .bind(p1_id)
+      .execute(&pool)
+      .await
+      .expect("backdate P1");
+    sqlx::query("UPDATE git_sync_blob_promotions SET created_at = now() - interval '2 hours' WHERE id = $1")
+      .bind(p2_id)
+      .execute(&pool)
+      .await
+      .expect("backdate P2");
+
+    reconcile_stale_running_runs(&pool, &runner_config, &locks, &storage).await;
+
+    assert!(
+      storage.get(&p1.storage_key).is_none(),
+      "overlapping recovery must delete final_key once P2 reclaims transferred ownership"
+    );
+    assert!(
+      storage.blobs.lock().expect("blob lock").is_empty(),
+      "overlapping recovery must leave zero leaked stage or final bytes"
+    );
+    let remaining_ledger_a: i64 =
+      sqlx::query_scalar("SELECT COUNT(*)::bigint FROM git_sync_blob_promotions WHERE profile_id = $1")
+        .bind(profile_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count remaining ledger rows");
+    assert_eq!(
+      remaining_ledger_a, 0,
+      "overlapping recovery must leave zero ledger rows"
+    );
+
+    // Part B: Live sibling rollback via `cleanup_file_promotions(..., false)`:
+    // P3 (`newly_promoted = true`) rolls back first, transferring DB ownership to
+    // P4 (`newly_promoted = false` in memory), then P4 rolls back and deletes final_key.
+    let rollback_bytes = b"\x89PNG\r\n\x1a\noverlapping-rollback-ownership-transfer".to_vec();
+    let rollback_hash = hex::encode(Sha256::digest(&rollback_bytes));
+    let p3 = promote_blob_durable(BlobPromotionRequest {
+      blob_storage: &storage,
+      workspace_id: ws_id,
+      profile_id,
+      repo_path: "assets/overlap-c.png",
+      content_hash: &rollback_hash,
+      bytes: &rollback_bytes,
+      mime_type: "image/png",
+      blob_key_override: None,
+      promotion_context: Some((&store, None)),
+    })
+    .await
+    .expect("promote P3");
+    let p4 = promote_blob_durable(BlobPromotionRequest {
+      blob_storage: &storage,
+      workspace_id: ws_id,
+      profile_id,
+      repo_path: "assets/overlap-d.png",
+      content_hash: &rollback_hash,
+      bytes: &rollback_bytes,
+      mime_type: "image/png",
+      blob_key_override: None,
+      promotion_context: Some((&store, None)),
+    })
+    .await
+    .expect("promote P4");
+    let p4_id = p4.promotion_id.expect("P4 promotion_id");
+    assert!(p3.newly_promoted);
+    assert!(!p4.newly_promoted);
+
+    cleanup_file_promotions(&store, &storage, std::slice::from_ref(&p3), false)
+      .await
+      .expect("rollback P3");
+    assert_eq!(
+      storage.get(&p3.storage_key).as_deref(),
+      Some(rollback_bytes.as_slice()),
+      "rolling back P3 must preserve final_key while P4 is still uncommitted"
+    );
+    let p4_db_owner: Option<bool> =
+      sqlx::query_scalar("SELECT newly_promoted FROM git_sync_blob_promotions WHERE id = $1")
+        .bind(p4_id)
+        .fetch_one(&pool)
+        .await
+        .expect("check transferred ownership on P4");
+    assert_eq!(
+      p4_db_owner,
+      Some(true),
+      "rolling back P3 must transfer newly_promoted = true to sibling P4"
+    );
+
+    cleanup_file_promotions(&store, &storage, std::slice::from_ref(&p4), false)
+      .await
+      .expect("rollback P4 with transferred DB ownership");
+    assert!(
+      storage.get(&p4.storage_key).is_none(),
+      "rolling back P4 must delete final_key even though in-memory p4.newly_promoted was false"
+    );
+    assert!(
+      storage.blobs.lock().expect("blob lock").is_empty(),
+      "live overlapping rollback must leave zero leaked bytes"
+    );
+    let remaining_ledger_b: i64 =
+      sqlx::query_scalar("SELECT COUNT(*)::bigint FROM git_sync_blob_promotions WHERE profile_id = $1")
+        .bind(profile_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count remaining ledger rows");
+    assert_eq!(
+      remaining_ledger_b, 0,
+      "live overlapping rollback must leave zero ledger rows"
+    );
+  })
+  .catch_unwind()
+  .await;
+
+  cleanup(&pool, ws_id, admin_id).await;
+  helpers::cleanup_users(&pool, &[admin_id]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}
+
+#[tokio::test]
+async fn reclaim_uncommitted_blob_promotion_causes_stalled_conflict_commit_to_fail_closed() {
+  let (_, pool, auth_store) = helpers::setup_app().await;
+  let (admin_id, _) = helpers::seed_admin(&pool, &auth_store).await;
+  let (ws_id, profile_id) = seed_profile(&pool, admin_id).await;
+  use futures_util::FutureExt;
+  let outcome = std::panic::AssertUnwindSafe(async {
+    use myoxus_api::git_sync_engine::executor::{BlobPromotionRequest, promote_blob_durable};
+    use myoxus_domain::git_sync::{ConflictType, GitSyncFileBaseline, GitSyncFileBinding};
+    use myoxus_infrastructure::git_sync::{GitSyncStoreError, ResolvedFileConflictCommit};
+    use sha2::{Digest, Sha256};
+
+    let store = SqlxGitSyncStore::new(pool.clone());
+    let storage = FileConflictBlobStorage::default();
+    let run_id = seed_run(&pool, profile_id).await;
+
+    let repo_path = "assets/stalled-conflict.png";
+    let old_binding_id = Uuid::new_v4();
+    let old_blob_key = blob_key_for_repo_path(profile_id, repo_path);
+    sqlx::query(
+      "INSERT INTO git_sync_file_bindings
+         (id, profile_id, workspace_id, blob_key, repo_path, content_hash, mime_type, file_size, tombstoned)
+       VALUES ($1, $2, $3, $4, $5, 'sha256:old-myoxus', 'image/png', 16, false)",
+    )
+    .bind(old_binding_id)
+    .bind(profile_id)
+    .bind(ws_id)
+    .bind(&old_blob_key)
+    .bind(repo_path)
+    .execute(&pool)
+    .await
+    .expect("seed file binding");
+
+    let conflict = GitSyncFileConflict {
+      id: Uuid::new_v4(),
+      profile_id,
+      run_id,
+      binding_id: Some(old_binding_id),
+      blob_key: Some(old_blob_key.clone()),
+      repo_path: repo_path.to_string(),
+      conflict_type: ConflictType::BothModified,
+      resolution: ConflictResolution::Open,
+      git_hash: Some("sha256:git-side".to_string()),
+      myoxus_hash: Some("sha256:old-myoxus".to_string()),
+      baseline_hash: Some("sha256:base".to_string()),
+      created_at: chrono::Utc::now(),
+      resolved_at: None,
+      resolved_by: None,
+    };
+    store
+      .create_file_conflict(&conflict)
+      .await
+      .expect("create open file conflict");
+
+    let resolved_bytes = b"\x89PNG\r\n\x1a\nstalled-conflict-git-wins-payload".to_vec();
+    let resolved_hash = hex::encode(Sha256::digest(&resolved_bytes));
+    let promoted = promote_blob_durable(BlobPromotionRequest {
+      blob_storage: &storage,
+      workspace_id: ws_id,
+      profile_id,
+      repo_path,
+      content_hash: &resolved_hash,
+      bytes: &resolved_bytes,
+      mime_type: "image/png",
+      blob_key_override: None,
+      promotion_context: Some((&store, None)),
+    })
+    .await
+    .expect("promote conflict blob");
+    let promo_id = promoted.promotion_id.expect("promotion_id");
+
+    // Atomic reclamation removes both physical final object and ledger row in one tx.
+    let reclaimed = store
+      .reclaim_uncommitted_blob_promotion(&storage, promo_id, &promoted.storage_key)
+      .await
+      .expect("reclaim uncommitted promotion");
+    assert_eq!(
+      reclaimed,
+      myoxus_infrastructure::git_sync::ReclaimBlobPromotionOutcome::Reclaimed,
+      "first atomic reclamation must return Reclaimed"
+    );
+    assert!(
+      storage.get(&promoted.storage_key).is_none(),
+      "reclaim_uncommitted_blob_promotion must delete unreferenced final_key"
+    );
+    let ledger_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM git_sync_blob_promotions WHERE id = $1)")
+      .bind(promo_id)
+      .fetch_one(&pool)
+      .await
+      .expect("check ledger deleted");
+    assert!(
+      !ledger_exists,
+      "reclaim_uncommitted_blob_promotion must delete ledger row atomically with object deletion"
+    );
+    let reclaimed_again = store
+      .reclaim_uncommitted_blob_promotion(&storage, promo_id, &promoted.storage_key)
+      .await
+      .expect("idempotent second reclaim");
+    assert_eq!(
+      reclaimed_again,
+      myoxus_infrastructure::git_sync::ReclaimBlobPromotionOutcome::Missing,
+      "second reclaim of absent row must return Missing"
+    );
+
+    // A stalled `commit_resolved_file_conflict` referencing the reclaimed `promo_id`
+    // must fail closed (`GitSyncStoreError::Validation`) instead of committing dangling
+    // `blobs` / `git_sync_file_bindings` metadata.
+    let now = chrono::Utc::now();
+    let stalled_err = store
+      .commit_resolved_file_conflict(ResolvedFileConflictCommit {
+        workspace_id: ws_id,
+        profile_id,
+        conflict_id: conflict.id,
+        resolution: ConflictResolution::GitWins,
+        resolved_by: admin_id,
+        binding: Some(GitSyncFileBinding {
+          id: old_binding_id,
+          profile_id,
+          workspace_id: ws_id,
+          blob_key: promoted.blob_key.clone(),
+          repo_path: repo_path.to_string(),
+          content_hash: resolved_hash.clone(),
+          mime_type: "image/png".to_string(),
+          file_size: resolved_bytes.len() as i64,
+          tombstoned: false,
+          created_at: now,
+          updated_at: now,
+        }),
+        baseline: Some(GitSyncFileBaseline {
+          id: Uuid::new_v4(),
+          profile_id,
+          blob_key: promoted.blob_key.clone(),
+          repo_path: repo_path.to_string(),
+          content_hash: resolved_hash.clone(),
+          commit_oid: Some("1234567890abcdef1234567890abcdef12345678".to_string()),
+          synced_at: now,
+        }),
+        delete_baseline_repo_path: None,
+        register_blob_metadata: true,
+        promotion_ids: vec![promo_id],
+      })
+      .await
+      .expect_err("stalled commit referencing reclaimed promotion_id must fail closed");
+    assert!(
+      matches!(&stalled_err, GitSyncStoreError::Validation(msg) if msg.contains("prepared conflict blob promotion")),
+      "expected Validation error for missing reclaimed promotion row, got {stalled_err:?}"
+    );
+
+    // Confirm atomic rollback: no dangling `blobs` row, binding unchanged, conflict still Open.
+    let dangling_blob_exists: bool =
+      sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM blobs WHERE workspace_id = $1 AND key = $2)")
+        .bind(ws_id)
+        .bind(&promoted.blob_key)
+        .fetch_one(&pool)
+        .await
+        .expect("check no dangling blobs row");
+    assert!(!dangling_blob_exists, "failed commit must not leave dangling blobs row");
+    let surviving_binding = store
+      .get_file_binding(old_binding_id)
+      .await
+      .expect("reload original binding");
+    assert_eq!(
+      surviving_binding.blob_key, old_blob_key,
+      "failed commit must not mutate file binding to deleted blob_key"
+    );
+    assert!(
+      store.conflict_is_open(conflict.id, true).await.expect("check open"),
+      "failed commit must leave file conflict Open"
+    );
+
+    // Also verify `reclaim_uncommitted_blob_promotion` returns Ok(false) without
+    // touching storage or deleting the row once `db_committed = true`.
+    let committed_bytes = b"\x89PNG\r\n\x1a\nalready-committed-conflict-payload".to_vec();
+    let committed_hash = hex::encode(Sha256::digest(&committed_bytes));
+    let committed = promote_blob_durable(BlobPromotionRequest {
+      blob_storage: &storage,
+      workspace_id: ws_id,
+      profile_id,
+      repo_path: "assets/committed-guard.png",
+      content_hash: &committed_hash,
+      bytes: &committed_bytes,
+      mime_type: "image/png",
+      blob_key_override: None,
+      promotion_context: Some((&store, None)),
+    })
+    .await
+    .expect("promote committed guard blob");
+    let committed_id = committed.promotion_id.expect("committed promotion_id");
+    sqlx::query("UPDATE git_sync_blob_promotions SET db_committed = true WHERE id = $1")
+      .bind(committed_id)
+      .execute(&pool)
+      .await
+      .expect("mark committed");
+    let skipped = store
+      .reclaim_uncommitted_blob_promotion(&storage, committed_id, &committed.storage_key)
+      .await
+      .expect("reclaim skips committed row");
+    assert_eq!(
+      skipped,
+      myoxus_infrastructure::git_sync::ReclaimBlobPromotionOutcome::AlreadyCommitted,
+      "reclaim must return AlreadyCommitted for db_committed = true"
+    );
+    assert_eq!(
+      storage.get(&committed.storage_key).as_deref(),
+      Some(committed_bytes.as_slice()),
+      "reclaim must preserve committed physical blob"
+    );
+    let committed_row_still_exists: bool =
+      sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM git_sync_blob_promotions WHERE id = $1)")
+        .bind(committed_id)
+        .fetch_one(&pool)
+        .await
+        .expect("check committed ledger row preserved");
+    assert!(
+      committed_row_still_exists,
+      "reclaim must leave committed row for committed stage cleanup"
+    );
+
+    // Also verify missing-ledger fallback (e.g., concurrent profile cascade):
+    // when a newly_promoted file's ledger row was already deleted, `cleanup_file_promotions(..., false)`
+    // falls back to `cleanup_unreferenced_blob_object` so the unreferenced bytes do not leak.
+    let cascaded_bytes = b"\x89PNG\r\n\x1a\ncascaded-ledger-fallback-payload".to_vec();
+    let cascaded_hash = hex::encode(Sha256::digest(&cascaded_bytes));
+    let cascaded = promote_blob_durable(BlobPromotionRequest {
+      blob_storage: &storage,
+      workspace_id: ws_id,
+      profile_id,
+      repo_path: "assets/cascaded-fallback.png",
+      content_hash: &cascaded_hash,
+      bytes: &cascaded_bytes,
+      mime_type: "image/png",
+      blob_key_override: None,
+      promotion_context: Some((&store, None)),
+    })
+    .await
+    .expect("promote cascaded fallback blob");
+    let cascaded_id = cascaded.promotion_id.expect("cascaded promotion_id");
+    assert!(cascaded.newly_promoted);
+    sqlx::query("DELETE FROM git_sync_blob_promotions WHERE id = $1")
+      .bind(cascaded_id)
+      .execute(&pool)
+      .await
+      .expect("simulate profile cascade removing ledger row");
+    myoxus_api::git_sync_engine::executor::cleanup_file_promotions(&store, &storage, &[cascaded.clone()], false)
+      .await
+      .expect("cleanup_file_promotions handles missing ledger fallback");
+    assert!(
+      storage.get(&cascaded.storage_key).is_none(),
+      "missing ledger fallback must delete unreferenced newly_promoted blob"
     );
   })
   .catch_unwind()

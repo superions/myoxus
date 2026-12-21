@@ -268,7 +268,7 @@ export function ProfileForm({
   const passwordMissing =
     profile === null &&
     authMethod === GitSyncAuthMethod.HttpsPassword &&
-    password.length === 0;
+    password.trim().length === 0;
   const sshPrivateKeyMissing =
     profile === null &&
     authMethod === GitSyncAuthMethod.SshKey &&
@@ -783,6 +783,9 @@ export function ProfileForm({
               block
               value={repoUrl}
               onChange={setRepoUrl}
+              status={
+                submitted && !isValidRepoUrl(repoUrl) ? "error" : "default"
+              }
               placeholder="https://git.example.test/team/workspace.git"
             />
           </FormRow>
@@ -800,6 +803,7 @@ export function ProfileForm({
               block
               value={branch}
               onChange={setBranch}
+              status={submitted && !isValidBranch(branch) ? "error" : "default"}
             />
           </FormRow>
           <FormRow

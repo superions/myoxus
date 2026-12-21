@@ -25,7 +25,7 @@ use super::{
 /// Typed stage handoff produced by [`admit_sync_run`] and owned for the rest of
 /// the pipeline so distributed/mirror leases stay alive until finalization.
 pub(super) struct PreparedSyncContext {
-  pub _lock_guard: locking::ProfileLockGuard,
+  pub _lock_guard: Arc<locking::ProfileLockGuard>,
   pub run: GitSyncRun,
   pub profile: GitSyncProfile,
   pub queue_job_id: String,
@@ -77,7 +77,8 @@ pub(super) async fn admit_sync_run(
 
   // 1. Acquire the mandatory distributed profile lock before any local or
   //    durable side effect (TTL is operator-configurable).
-  let lock_guard = locking::acquire(services.locks, profile_id, &config.lock_redis, config.lock_ttl_seconds).await?;
+  let lock_guard =
+    Arc::new(locking::acquire(services.locks, profile_id, &config.lock_redis, config.lock_ttl_seconds).await?);
   let mirror_guard = Arc::new(
     acquire_profile_mirror(&config.repo_base_dir, profile_id)
       .await
@@ -85,6 +86,7 @@ pub(super) async fn admit_sync_run(
   );
   let operation_guard: Arc<dyn GitOperationGuard> = Arc::new(RunnerOperationOwnership {
     _mirror: mirror_guard,
+    _profile: Arc::clone(&lock_guard),
     _repository: Arc::clone(repository_guard),
   });
   services

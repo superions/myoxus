@@ -207,8 +207,15 @@ pub(super) struct SyncTrigger<'a> {
   pub trigger_source: GitSyncRunSource,
 }
 
+/// Retains the physical mirror, distributed profile, and repository locks for
+/// the exact lifetime of a native Git operation.
+///
+/// Rust drops struct fields in declaration order (top to bottom), so fields are
+/// ordered in reverse acquisition order (`_mirror`, `_profile`, `_repository`)
+/// to release locks strictly LIFO, matching `ConflictOperationOwnership`.
 pub(super) struct RunnerOperationOwnership {
   pub _mirror: Arc<myoxus_infrastructure::git_sync::MirrorDirectoryGuard>,
+  pub _profile: Arc<locking::ProfileLockGuard>,
   pub _repository: Arc<GitSyncNativeOwnership>,
 }
 

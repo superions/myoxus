@@ -337,12 +337,15 @@ export function ConfigNumberField({
   min,
   max,
   placeholder,
+  allowDecimal,
   ...props
 }: ConfigFieldBaseProps & {
   suffix?: string;
   min?: number;
   max?: number;
   placeholder?: string;
+  /** When false, blocks fractional entry and rejects non-integer numeric values. */
+  allowDecimal?: boolean;
 }) {
   const {
     i18n,
@@ -356,6 +359,17 @@ export function ConfigNumberField({
   const validate = useCallback(
     (value: number | undefined) => {
       if (value === undefined) return undefined;
+      if (allowDecimal === false && !Number.isInteger(value)) {
+        if (min !== undefined && max !== undefined) {
+          return i18n.t("admin.config.validation.integer-range", {
+            min: String(min),
+            max: String(max),
+          });
+        }
+        return i18n.t("admin.config.validation.pattern", {
+          pattern: min !== undefined && min >= 0 ? "^[0-9]+$" : "^-?[0-9]+$",
+        });
+      }
       if (min !== undefined && value < min) {
         return i18n.t("admin.config.validation.minValue", { min });
       }
@@ -364,8 +378,60 @@ export function ConfigNumberField({
       }
       return undefined;
     },
-    [i18n, max, min],
+    [allowDecimal, i18n, max, min],
   );
+
+  const defaultNumericValue =
+    typeof props.defaultValue === "number" &&
+    Number.isFinite(props.defaultValue)
+      ? props.defaultValue
+      : typeof props.defaultValue === "string" &&
+          props.defaultValue.trim() !== "" &&
+          Number.isFinite(Number(props.defaultValue))
+        ? Number(props.defaultValue)
+        : undefined;
+  const validateRef = useRef(validate);
+  validateRef.current = validate;
+  const prevDefaultNumericRef = useRef<number | undefined>(defaultNumericValue);
+  const prevResolvedDisabledRef = useRef(resolvedDisabled);
+  const prevBoundsRef = useRef<{ min?: number; max?: number }>({ min, max });
+  const isFirstDefaultSyncRef = useRef(true);
+
+  useEffect(() => {
+    const isFirstSync = isFirstDefaultSyncRef.current;
+    isFirstDefaultSyncRef.current = false;
+    const prev = prevDefaultNumericRef.current;
+    prevDefaultNumericRef.current = defaultNumericValue;
+    const becameEnabled = prevResolvedDisabledRef.current && !resolvedDisabled;
+    prevResolvedDisabledRef.current = resolvedDisabled;
+    const boundsChanged =
+      prevBoundsRef.current.min !== min || prevBoundsRef.current.max !== max;
+    prevBoundsRef.current = { min, max };
+    if (allowDecimal !== false) return;
+    if (resolvedDisabled) {
+      if (!isFirstSync) setValidationError(undefined);
+      return;
+    }
+    if (
+      (isFirstSync ||
+        becameEnabled ||
+        boundsChanged ||
+        prev !== defaultNumericValue) &&
+      defaultNumericValue !== undefined &&
+      !Number.isInteger(defaultNumericValue)
+    ) {
+      setValidationError(validateRef.current(defaultNumericValue));
+    } else if (!isFirstSync && prev !== defaultNumericValue) {
+      setValidationError(validateRef.current(defaultNumericValue));
+    }
+  }, [
+    allowDecimal,
+    defaultNumericValue,
+    max,
+    min,
+    resolvedDisabled,
+    setValidationError,
+  ]);
 
   const handleChange = (next: string | number) => {
     const rawParsed = next === "" ? undefined : Number(next);
@@ -403,6 +469,7 @@ export function ConfigNumberField({
         error={Boolean(mergedError)}
         min={min}
         max={max}
+        allowDecimal={allowDecimal}
         clampBehavior="none"
         suffix={suffix ? ` ${suffix}` : undefined}
         onChange={handleChange}

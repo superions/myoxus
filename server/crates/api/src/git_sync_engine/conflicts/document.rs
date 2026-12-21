@@ -24,15 +24,29 @@ use myoxus_domain::git_sync::{
 };
 use myoxus_infrastructure::doc::SqlxDocStore;
 use myoxus_infrastructure::git_sync::{
-  GitSyncStoreError, ResolvedDocumentBindingPatch, ResolvedDocumentBlobWrite, ResolvedDocumentConflictCommit,
-  ResolvedDocumentSnapshotWrite, SqlxGitSyncStore,
+  Git2Adapter, GitSyncStoreError, ResolvedDocumentBindingPatch, ResolvedDocumentBlobWrite,
+  ResolvedDocumentConflictCommit, ResolvedDocumentSnapshotWrite, SqlxGitSyncStore,
 };
 
 use super::{
   ConflictResolutionContext, ConflictResolutionError, map_commit_error, prepare_git_repo_for_resolution,
-  resolve_conflict_mime_policy,
+  prepare_resolution_mirror_with_backend, resolve_conflict_mime_policy,
 };
 use crate::git_sync_engine::codecs;
+
+enum OwnedGitRepo<R> {
+  Injected(R),
+  Native(Git2Adapter),
+}
+
+impl<R: GitRepositoryPort> OwnedGitRepo<R> {
+  fn as_port(&self) -> &dyn GitRepositoryPort {
+    match self {
+      Self::Injected(repo) => repo,
+      Self::Native(repo) => repo,
+    }
+  }
+}
 
 /// Apply a document conflict resolution and commit all side effects atomically
 /// in one PostgreSQL transaction.
@@ -45,13 +59,18 @@ use crate::git_sync_engine::codecs;
 /// - `ManualMerge` writes merged Markdown into Myoxus, advances both
 ///   `content_hash` and `baseline_content_hash` to `git_hash` (so merging even
 ///   back to the prior baseline still pushes via `PushToGit`), restores
-///   Organizer placement on `DeleteVsModify`, or clears the baseline on
+///   Organizer placement on `DeleteVsModify`, adopts Git's move into Organizer
+///   on `RenameVsModify` when Git moved relative to `baseline_repo_path` (or
+///   preserves Myoxus's Organizer placement and sets `baseline_myoxus_path =
+///   target_git_path` when Myoxus moved), or clears the baseline on
 ///   `ModifyVsDelete` so the next run pushes via `CreateInGit`.
 /// - `MyoxusWins` keeps Myoxus content/placement (or deletion on
 ///   `DeleteVsModify` with a non-NULL baseline so the next run executes
 ///   `DeleteInGit`, or clears the baseline on `ModifyVsDelete` so the next run
-///   executes `CreateInGit`) and advances observed Git path/hash so the next
-///   run converges cleanly.
+///   executes `CreateInGit`) and on non-delete conflicts advances observed Git
+///   path plus both `content_hash` and `baseline_content_hash` to `git_hash`
+///   so first-sync NULL-baseline and reverted-to-baseline documents converge
+///   via `PushToGit`.
 /// - `Dismissed` only marks the conflict without hiding underlying divergence.
 #[instrument(skip(ctx, conflict, merged_content), fields(conflict_id = %conflict.id, resolution = %resolution))]
 pub async fn resolve_document_conflict(
@@ -60,7 +79,36 @@ pub async fn resolve_document_conflict(
   resolution: ConflictResolution,
   merged_content: Option<String>,
 ) -> Result<(), ConflictResolutionError> {
-  let mut git_repo = None;
+  resolve_document_conflict_inner(ctx, conflict, resolution, merged_content, None::<Git2Adapter>).await
+}
+
+/// Execute document conflict resolution using an injected owned
+/// [`GitRepositoryPort`].
+///
+/// Production calls [`resolve_document_conflict`], which constructs the single
+/// supported [`Git2Adapter`]. Real `libgit2` integration tests use this seam
+/// (analogous to `runner::run_sync_with_git_repo`) to keep `https://` profile
+/// URLs while exercising the full policy/rotation/lock/mirror stack and
+/// dropping `ConflictOperationOwnership` identically to [`Git2Adapter`].
+#[instrument(skip(ctx, conflict, merged_content, git_repo), fields(conflict_id = %conflict.id, resolution = %resolution))]
+pub async fn resolve_document_conflict_with_backend<R: GitRepositoryPort>(
+  ctx: &ConflictResolutionContext<'_>,
+  conflict: &GitSyncConflict,
+  resolution: ConflictResolution,
+  merged_content: Option<String>,
+  git_repo: R,
+) -> Result<(), ConflictResolutionError> {
+  resolve_document_conflict_inner(ctx, conflict, resolution, merged_content, Some(git_repo)).await
+}
+
+async fn resolve_document_conflict_inner<R: GitRepositoryPort>(
+  ctx: &ConflictResolutionContext<'_>,
+  conflict: &GitSyncConflict,
+  resolution: ConflictResolution,
+  merged_content: Option<String>,
+  injected_git_repo: Option<R>,
+) -> Result<(), ConflictResolutionError> {
+  let mut owned_git_repo: Option<OwnedGitRepo<R>> = None;
   let mut commit_oid = None;
 
   // Determine the authoritative source format from the live binding (when one
@@ -108,12 +156,21 @@ pub async fn resolve_document_conflict(
     let lock_redis = ctx.lock_redis.ok_or_else(|| {
       ConflictResolutionError::Validation("Git Sync lock Redis adapter is required to prepare mirror".into())
     })?;
-    let prepared = prepare_git_repo_for_resolution(ctx.store, ctx.profile, config, policy, locks, lock_redis).await?;
-    commit_oid = prepared.head_oid().await.ok();
-    git_repo = Some(prepared);
+    let prepared = match injected_git_repo {
+      Some(repo) => {
+        prepare_resolution_mirror_with_backend(&repo, ctx.store, ctx.profile, config, policy, locks, lock_redis)
+          .await?;
+        OwnedGitRepo::Injected(repo)
+      }
+      None => OwnedGitRepo::Native(
+        prepare_git_repo_for_resolution(ctx.store, ctx.profile, config, policy, locks, lock_redis).await?,
+      ),
+    };
+    commit_oid = prepared.as_port().head_oid().await.ok();
+    owned_git_repo = Some(prepared);
   }
 
-  let repo_ref = git_repo.as_ref().map(|r| r as &dyn GitRepositoryPort);
+  let repo_ref = owned_git_repo.as_ref().map(OwnedGitRepo::as_port);
   resolve_document_conflict_with_prepared_git_repo(
     ctx,
     conflict,
@@ -147,13 +204,15 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
   }
 
   let binding = match conflict.binding_id {
-    Some(binding_id) => Some(
-      ctx
-        .store
-        .get_binding(binding_id)
-        .await
-        .map_err(|e| ConflictResolutionError::Storage(format!("failed to load conflict binding: {e}")))?,
-    ),
+    Some(binding_id) => match ctx.store.get_binding(binding_id).await {
+      Ok(binding) => Some(binding),
+      Err(GitSyncStoreError::NotFound) => None,
+      Err(e) => {
+        return Err(ConflictResolutionError::Storage(format!(
+          "failed to load conflict binding: {e}"
+        )));
+      }
+    },
     None => None,
   };
   let effective_source_format = binding
@@ -516,9 +575,14 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
         })
         .or_else(|| binding.as_ref().and_then(|b| b.content_hash.clone()));
 
+      let git_renamed_on_rename_vs_modify = conflict.conflict_type == ConflictType::RenameVsModify
+        && conflict
+          .baseline_repo_path
+          .as_deref()
+          .is_some_and(|base| !hierarchy::canonical_paths_equivalent(base, target_git_path));
       let mut organizer_plan: Option<PreparedOrganizerPlan> = None;
-      let mut delete_vs_modify_baseline_myoxus_path: Option<String> = None;
-      if conflict.conflict_type == ConflictType::DeleteVsModify {
+      let mut planned_baseline_myoxus_path: Option<String> = None;
+      if conflict.conflict_type == ConflictType::DeleteVsModify || git_renamed_on_rename_vs_modify {
         let external_id =
           resolve_document_external_id_any_state(ctx.store, ctx.profile.workspace_id, conflict.doc_id).await?;
         let (org_plan, planned_myoxus_path) = plan_conflict_organizer_move(
@@ -533,7 +597,7 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
         )
         .await?;
         organizer_plan = org_plan;
-        delete_vs_modify_baseline_myoxus_path = Some(planned_myoxus_path);
+        planned_baseline_myoxus_path = Some(planned_myoxus_path);
       }
 
       let binding_patch = binding.as_ref().map(|existing| {
@@ -554,18 +618,20 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
             tombstone_binding: false,
           }
         } else {
-          let baseline_myoxus_path = if conflict.conflict_type == ConflictType::DeleteVsModify {
-            delete_vs_modify_baseline_myoxus_path.clone()
-          } else if is_structural {
-            Some(target_git_path.to_string())
-          } else {
-            existing.baseline_myoxus_path.clone()
-          };
-          let structure_hash = if conflict.conflict_type == ConflictType::DeleteVsModify {
-            Some(projection::structure_hash(target_git_path, &resolved_payload.title))
-          } else {
-            existing.structure_hash.clone()
-          };
+          let baseline_myoxus_path =
+            if conflict.conflict_type == ConflictType::DeleteVsModify || git_renamed_on_rename_vs_modify {
+              planned_baseline_myoxus_path.clone()
+            } else if is_structural {
+              Some(target_git_path.to_string())
+            } else {
+              existing.baseline_myoxus_path.clone()
+            };
+          let structure_hash =
+            if conflict.conflict_type == ConflictType::DeleteVsModify || git_renamed_on_rename_vs_modify {
+              Some(projection::structure_hash(target_git_path, &resolved_payload.title))
+            } else {
+              existing.structure_hash.clone()
+            };
           // Advance both `content_hash` (`M_G`) and `baseline_content_hash`
           // (`M_L`) to `git_hash` so even merging back to the exact prior
           // baseline text produces `myoxus_changed = (merged != git_hash)` ->
@@ -762,6 +828,11 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
         } else {
           existing.baseline_myoxus_path.clone()
         };
+        // Advance both `content_hash` (`M_G`) and `baseline_content_hash`
+        // (`M_L`) to `git_hash` (matching `ManualMerge`) so first-sync
+        // NULL-baseline conflicts and documents reverted back to an older
+        // baseline converge via `PushToGit` instead of looping or dropping
+        // into `NoChange`.
         ResolvedDocumentBindingPatch {
           binding_id: existing.id,
           repo_path: target_git_path.to_string(),
@@ -770,8 +841,10 @@ pub async fn resolve_document_conflict_with_prepared_git_repo(
           content_hash: git_hash.clone(),
           structure_hash: existing.structure_hash.clone(),
           source_blob_key: existing.source_blob_key.clone(),
-          baseline_content_hash: None,
-          baseline_commit_oid: None,
+          baseline_content_hash: git_hash.clone(),
+          baseline_commit_oid: commit_oid
+            .map(ToOwned::to_owned)
+            .or_else(|| existing.last_commit_oid.clone()),
           clear_baseline: false,
           tombstone_binding: false,
         }

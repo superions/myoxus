@@ -2382,7 +2382,7 @@ pub(super) async fn cleanup_operation_blob_keys_in_tx(
       .bind(operation_id).bind(workspace_id).bind(blob_key).fetch_one(&mut **tx).await.map_err(PgWorkspaceContentOperationRepository::storage)?;
     // Reuse the Blob owner's accounting/catalog fence, including unrelated
     // canonical import references. It serializes publication through deletion.
-    let unreferenced = crate::blob::SqlxBlobStore::lock_unreferenced_import_object_cleanup_in_tx(tx, key).await?;
+    let unreferenced = crate::blob::SqlxBlobStore::lock_unreferenced_import_object_cleanup_in_tx(tx, key, None).await?;
     if owned_unpublished
       && unreferenced
       && let Err(error) = storage.delete_blob(key).await

@@ -93,11 +93,14 @@ pub(super) async fn load_worktree_and_bindings(
       return Err(error);
     }
     if let Err(io_error) = tokio::fs::create_dir_all(&configured_root).await {
-      let error = SyncError::permanent(
-        format!("create initial Git-Sync root `{}`: {io_error}", ctx.profile.root_path),
-        profile_id,
-        "initial_root",
+      warn!(
+        profile_id = %profile_id,
+        run_id = %run_id,
+        root_path = %ctx.profile.root_path,
+        error = %io_error,
+        "failed to create initial Git-Sync root directory"
       );
+      let error = SyncError::permanent("failed to create Git Sync root directory", profile_id, "initial_root");
       persist_attempt_error(store, &mut ctx.run, &ctx.queue_job_id, &error, 0).await?;
       return Err(error);
     }

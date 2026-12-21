@@ -1674,7 +1674,8 @@ async fn baseline_1000_advances_through_regular_forward_migrations() {
             (gen_random_uuid(),$2,$3,'shared-blob','assets/copy-a.png','shared-hash',24,false)")
       .bind(binding).bind(profile).bind(guide_workspace).execute(&pool).await?;
     sqlx::query("INSERT INTO git_sync_file_baselines(profile_id,blob_key,content_hash,commit_oid,synced_at)
-      VALUES($1,'shared-blob','shared-hash','shared-oid','2024-02-01'),
+      VALUES($1,'blob','file bytes','tomb-oid','2024-02-01'),
+            ($1,'shared-blob','shared-hash','shared-oid','2024-02-01'),
             ($1,'orphan-blob','orphan-hash','orphan-oid','2024-02-01'),
             ($1,'assets/copy-a.png','colliding-orphan','colliding-oid','2024-02-01'),
             ($1,'   ','blank-orphan','blank-oid','2024-02-01')")
@@ -1808,7 +1809,7 @@ async fn baseline_1000_advances_through_regular_forward_migrations() {
     .bind(profile)
     .fetch_all(&pool)
     .await?;
-    assert_eq!(expanded_baselines.len(), 3);
+    assert_eq!(expanded_baselines.len(), 4);
     assert_eq!(
       expanded_baselines
         .iter()
@@ -1817,6 +1818,7 @@ async fn baseline_1000_advances_through_regular_forward_migrations() {
       vec![
         ("assets/copy-a.png", "shared-blob", "shared-hash", Some("shared-oid")),
         ("assets/copy-b.png", "shared-blob", "shared-hash", Some("shared-oid")),
+        ("doc.md", "blob", "file bytes", Some("tomb-oid")),
         ("orphan-blob", "orphan-blob", "orphan-hash", Some("orphan-oid")),
       ]
     );

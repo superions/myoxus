@@ -2456,7 +2456,7 @@ async fn binding_shape_source_blob_gc_protection_and_conflict_supersession_invar
   .expect("insert staged binary_document binding");
   let mut cleanup_tx = pool.begin().await.expect("begin cleanup tx");
   assert!(
-    !SqlxBlobStore::lock_unreferenced_import_object_cleanup_in_tx(&mut cleanup_tx, &staged_storage_key)
+    !SqlxBlobStore::lock_unreferenced_import_object_cleanup_in_tx(&mut cleanup_tx, &staged_storage_key, None)
       .await
       .expect("cleanup lock while active"),
     "active source_blob_key must block import-object cleanup"
@@ -2490,7 +2490,7 @@ async fn binding_shape_source_blob_gc_protection_and_conflict_supersession_invar
 
   let mut cleanup_tx = pool.begin().await.expect("begin post-tombstone cleanup tx");
   assert!(
-    SqlxBlobStore::lock_unreferenced_import_object_cleanup_in_tx(&mut cleanup_tx, &staged_storage_key)
+    SqlxBlobStore::lock_unreferenced_import_object_cleanup_in_tx(&mut cleanup_tx, &staged_storage_key, None)
       .await
       .expect("cleanup lock after tombstone"),
     "tombstoned source_blob_key must allow import-object cleanup"

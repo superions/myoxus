@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! `myoxus-api` server binary entry point.
 //!
 //! Reads layered configuration (YAML files + `MYOXUS__*` env overrides), sets up
@@ -2196,12 +2197,14 @@ async fn run(
   myoxus_api::git_sync_engine::runner::reconcile_stale_running_runs(
     &pool,
     &git_sync_runner_config,
+    &git_sync_locks,
     state.storage().as_ref(),
   )
   .await;
   {
     let reconciliation_pool = pool.clone();
     let reconciliation_config = git_sync_runner_config.clone();
+    let reconciliation_locks = git_sync_locks.clone();
     let reconciliation_storage = state.storage().clone();
     tokio::spawn(async move {
       let interval_seconds = reconciliation_config
@@ -2215,6 +2218,7 @@ async fn run(
         myoxus_api::git_sync_engine::runner::reconcile_stale_running_runs(
           &reconciliation_pool,
           &reconciliation_config,
+          &reconciliation_locks,
           reconciliation_storage.as_ref(),
         )
         .await;

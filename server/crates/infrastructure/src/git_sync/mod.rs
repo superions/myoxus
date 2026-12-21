@@ -30,8 +30,8 @@ pub use store::{
   GitSyncBindingRepairMode, GitSyncBindingRepairPreview, GitSyncBindingRepairReport, GitSyncBindingRepairRequest,
   GitSyncCandidateProfile, GitSyncCutoverAction, GitSyncCutoverPreview, GitSyncCutoverReport, GitSyncExcludedBinding,
   GitSyncMismatchedDocumentBinding, GitSyncMismatchedFileBinding, GitSyncRepairedBindingSummary, GitSyncResult,
-  GitSyncStoreError, NewScopeExclusion, PendingGitSyncDispatch, ResolvedDocumentBindingPatch,
-  ResolvedDocumentBlobWrite, ResolvedDocumentConflictCommit, ResolvedDocumentSnapshotWrite, ResolvedFileConflictCommit,
-  SqlxGitSyncStore, WorkspaceMarkdownBlobUsage,
+  GitSyncStoreError, NewScopeExclusion, PendingGitSyncDispatch, ReclaimBlobPromotionOutcome,
+  ResolvedDocumentBindingPatch, ResolvedDocumentBlobWrite, ResolvedDocumentConflictCommit,
+  ResolvedDocumentSnapshotWrite, ResolvedFileConflictCommit, SqlxGitSyncStore, WorkspaceMarkdownBlobUsage,
 };
 pub use token_rotation::GitSyncTokenCredentialCodec;

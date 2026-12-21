@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Runner-level Git-Sync tests with an injected Git port.
 //!
 //! The production runner still wires `Git2Adapter`. These tests inject a small

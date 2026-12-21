@@ -296,10 +296,35 @@ describe("Facade Input", () => {
     expect(style).toContain("background: transparent");
     expect(style).toContain("border-color: transparent");
     expect(style).toContain("box-shadow: none");
-    expect(screen.getByText("Token is required").textContent).toBe(
-      "Token is required",
+    const errorNode = screen.getByText("Token is required");
+    expect(errorNode.textContent).toBe("Token is required");
+    expect(errorNode.getAttribute("style") ?? "").toContain(
+      "var(--myoxus-error-color)",
     );
     expect(input.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  test("renders PasswordInput and TextInput validation errors with semantic error border and text color", () => {
+    render(
+      <MyoxusUIProvider>
+        <PasswordInput
+          label="Git token"
+          error="Required"
+          value=""
+          onChange={() => {}}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const input = screen.getByLabelText("Git token");
+    const inputWrapper = input.closest(".mantine-PasswordInput-input");
+    const errorNode = screen.getByText("Required");
+    expect(inputWrapper?.getAttribute("style") ?? "").toContain(
+      "var(--myoxus-error-color)",
+    );
+    expect(errorNode.getAttribute("style") ?? "").toContain(
+      "var(--myoxus-error-color)",
+    );
   });
 
   test("exposes full-width select layout as a facade option", () => {

@@ -845,7 +845,7 @@ async fn import_single_file_with_origin(
         // A failed COMMIT acknowledgement is not proof of rollback. The existing
         // reference fence protects both committed and concurrent blob owners.
         let mut cleanup = pool.begin().await?;
-        if SqlxBlobStore::lock_unreferenced_import_object_cleanup_in_tx(&mut cleanup, &key).await? {
+        if SqlxBlobStore::lock_unreferenced_import_object_cleanup_in_tx(&mut cleanup, &key, None).await? {
           storage.delete_blob(&key).await?;
         }
         cleanup.rollback().await?;

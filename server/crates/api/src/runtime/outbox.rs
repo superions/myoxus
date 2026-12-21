@@ -749,7 +749,7 @@ pub async fn cleanup_moved_source_blobs(
       .map_err(|_| PortError::Transport("canonical source Blob cleanup transaction failed".into()))?;
     let key = format!("{source_workspace_id}/{}", resource.resource_id());
     let unreferenced =
-      myoxus_infrastructure::blob::SqlxBlobStore::lock_unreferenced_import_object_cleanup_in_tx(&mut tx, &key)
+      myoxus_infrastructure::blob::SqlxBlobStore::lock_unreferenced_import_object_cleanup_in_tx(&mut tx, &key, None)
         .await
         .map_err(|_| PortError::Transport("canonical source Blob cleanup fence failed".into()))?;
     if unreferenced {

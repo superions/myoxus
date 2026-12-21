@@ -17,12 +17,26 @@ use myoxus_domain::git_sync::{
   ConflictResolution, ConflictType, GitSyncFileBaseline, GitSyncFileBinding, GitSyncFileConflict,
   allowed_file_conflict_resolutions,
 };
-use myoxus_infrastructure::git_sync::{GitSyncStoreError, ResolvedFileConflictCommit, SqlxGitSyncStore};
+use myoxus_infrastructure::git_sync::{Git2Adapter, GitSyncStoreError, ResolvedFileConflictCommit, SqlxGitSyncStore};
 
 use super::{
   ConflictResolutionContext, ConflictResolutionError, map_commit_error, prepare_git_repo_for_resolution,
-  resolve_conflict_mime_policy, sha256_hex,
+  prepare_resolution_mirror_with_backend, resolve_conflict_mime_policy, sha256_hex,
 };
+
+enum OwnedGitRepo<R> {
+  Injected(R),
+  Native(Git2Adapter),
+}
+
+impl<R: GitRepositoryPort> OwnedGitRepo<R> {
+  fn as_port(&self) -> &dyn GitRepositoryPort {
+    match self {
+      Self::Injected(repo) => repo,
+      Self::Native(repo) => repo,
+    }
+  }
+}
 
 /// Apply a file conflict resolution and commit binding, baseline, and conflict
 /// marker atomically in one PostgreSQL transaction.
@@ -31,6 +45,33 @@ pub async fn resolve_file_conflict(
   ctx: &ConflictResolutionContext<'_>,
   conflict: &GitSyncFileConflict,
   resolution: ConflictResolution,
+) -> Result<(), ConflictResolutionError> {
+  resolve_file_conflict_inner(ctx, conflict, resolution, None::<Git2Adapter>).await
+}
+
+/// Execute file conflict resolution using an injected owned
+/// [`GitRepositoryPort`].
+///
+/// Production calls [`resolve_file_conflict`], which constructs the single
+/// supported [`Git2Adapter`]. Real `libgit2` integration tests use this seam
+/// (analogous to `runner::run_sync_with_git_repo`) to keep `https://` profile
+/// URLs while exercising the full policy/rotation/lock/mirror stack and
+/// dropping `ConflictOperationOwnership` identically to [`Git2Adapter`].
+#[instrument(skip(ctx, conflict, git_repo), fields(conflict_id = %conflict.id, resolution = %resolution))]
+pub async fn resolve_file_conflict_with_backend<R: GitRepositoryPort>(
+  ctx: &ConflictResolutionContext<'_>,
+  conflict: &GitSyncFileConflict,
+  resolution: ConflictResolution,
+  git_repo: R,
+) -> Result<(), ConflictResolutionError> {
+  resolve_file_conflict_inner(ctx, conflict, resolution, Some(git_repo)).await
+}
+
+async fn resolve_file_conflict_inner<R: GitRepositoryPort>(
+  ctx: &ConflictResolutionContext<'_>,
+  conflict: &GitSyncFileConflict,
+  resolution: ConflictResolution,
+  injected_git_repo: Option<R>,
 ) -> Result<(), ConflictResolutionError> {
   if conflict.resolution != ConflictResolution::Open
     || !ctx
@@ -41,7 +82,7 @@ pub async fn resolve_file_conflict(
   {
     return Err(ConflictResolutionError::AlreadyResolved("file conflict"));
   }
-  let mut git_repo = None;
+  let mut owned_git_repo: Option<OwnedGitRepo<R>> = None;
   let mut commit_oid = None;
   if resolution == ConflictResolution::GitWins && conflict.conflict_type != ConflictType::ModifyVsDelete {
     let config = ctx.config.ok_or_else(|| {
@@ -56,12 +97,21 @@ pub async fn resolve_file_conflict(
     let lock_redis = ctx.lock_redis.ok_or_else(|| {
       ConflictResolutionError::Validation("Git Sync lock Redis adapter is required to prepare mirror".into())
     })?;
-    let prepared = prepare_git_repo_for_resolution(ctx.store, ctx.profile, config, policy, locks, lock_redis).await?;
-    commit_oid = prepared.head_oid().await.ok();
-    git_repo = Some(prepared);
+    let prepared = match injected_git_repo {
+      Some(repo) => {
+        prepare_resolution_mirror_with_backend(&repo, ctx.store, ctx.profile, config, policy, locks, lock_redis)
+          .await?;
+        OwnedGitRepo::Injected(repo)
+      }
+      None => OwnedGitRepo::Native(
+        prepare_git_repo_for_resolution(ctx.store, ctx.profile, config, policy, locks, lock_redis).await?,
+      ),
+    };
+    commit_oid = prepared.as_port().head_oid().await.ok();
+    owned_git_repo = Some(prepared);
   }
 
-  let repo_ref = git_repo.as_ref().map(|repo| repo as &dyn GitRepositoryPort);
+  let repo_ref = owned_git_repo.as_ref().map(OwnedGitRepo::as_port);
   resolve_file_conflict_with_prepared_git_repo(ctx, conflict, resolution, repo_ref, commit_oid.as_deref()).await
 }
 

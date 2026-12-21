@@ -782,7 +782,7 @@ fn move_publication_retains_catalogs_and_restores_receipt_bound_tag_lineage() {
         .bind(unproved_id).fetch_one(&pool).await.unwrap(),historical_native);
       let mut cleanup = pool.begin().await.unwrap();
       assert!(!myoxus_infrastructure::blob::SqlxBlobStore::lock_unreferenced_import_object_cleanup_in_tx(
-        &mut cleanup, &format!("{source}/shared-source-blob")).await.unwrap(), "legacy cleanup cannot adopt canonical source bytes");
+        &mut cleanup, &format!("{source}/shared-source-blob"), None).await.unwrap(), "legacy cleanup cannot adopt canonical source bytes");
       cleanup.rollback().await.unwrap();
       assert_eq!(storage.read_blob(&format!("{source}/shared-source-blob")).await.unwrap().data,Bytes::from_static(b"asset"));
       let returned: Vec<Uuid> = sqlx::query_scalar("SELECT tag_id FROM workspace_tag_document_assignments WHERE workspace_id=$1 AND doc_id=$2 ORDER BY position")
