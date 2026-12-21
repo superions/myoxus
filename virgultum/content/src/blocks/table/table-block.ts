@@ -6,6 +6,7 @@ import { DocModeProvider } from "@virgultum/core/services";
 import { VirtualPaddingController } from "@virgultum/core/utils";
 import {
   blockVersionWarning,
+  installEditorStyles,
   NativeBlockComponent,
   type BlockComponent,
 } from "@virgultum/core/runtime";
@@ -15,12 +16,7 @@ import { selectionFrame } from "../../caption/selection-frame";
 import { AddButtonComponentName, type AddButton } from "./add-button";
 import { SelectionController } from "./selection-controller";
 import { TableCellPadding } from "./consts";
-import {
-  rowStyle,
-  table,
-  tableContainer,
-  tableWrapper,
-} from "./table-block-css";
+import { tableBlockStyles } from "./styles";
 import { TableCellComponentName, type TableCell } from "./table-cell";
 import { TableDataManager } from "./table-data-manager";
 
@@ -49,6 +45,7 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
 
   connectedCallback() {
     if (!this.connectBlock()) return;
+    installEditorStyles(this, tableBlockStyles);
     if (this.viewType === "hidden") return;
     if (this.isVersionMismatch) {
       this.replaceChildren(blockVersionWarning(this.ownerDocument, this.model));
@@ -64,19 +61,17 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
     const doc = this.ownerDocument;
     const container = doc.createElement("div");
     container.contentEditable = "false";
-    container.className = tableContainer;
+    container.setAttribute("data-table-container", "");
     container.style.position = "relative";
 
     const inner = doc.createElement("div");
     inner.style.width = "max-content";
 
     const tableEl = doc.createElement("table");
-    tableEl.className = tableWrapper;
+    tableEl.setAttribute("data-table-wrapper", "");
 
     const thead = doc.createElement("thead");
-    thead.className = table;
     const tbody = doc.createElement("tbody");
-    tbody.className = table;
 
     tableEl.append(tbody);
     inner.append(tableEl);
@@ -179,7 +174,6 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
               let entry = rowViews.get(row.rowId);
               if (!entry) {
                 const tr = doc.createElement("tr");
-                tr.className = rowStyle;
                 tr.dataset.rowId = row.rowId;
                 entry = { tr, cells: new Map() };
                 rowViews.set(row.rowId, entry);

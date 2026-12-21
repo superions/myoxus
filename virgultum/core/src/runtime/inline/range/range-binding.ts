@@ -189,7 +189,7 @@ export class RangeBinding {
       return;
     }
 
-    // From legacy render lit portal
+    // Ignore selection ranges anchored directly on the editor host
     if (isEditorHost(range.commonAncestorContainer)) {
       return;
     }
@@ -320,7 +320,7 @@ export class RangeBinding {
     // previous text selection was recorded. Focusing the host above can place
     // a caret in its first paragraph; retaining it would turn the block
     // selection back into text on the next native selectionchange.
-    // wait for lit updated
+    // Wait for the host render cycle to settle
     this.host.updateComplete
       .then(() => {
         // A canvas editor can acquire focus while the host update is pending.

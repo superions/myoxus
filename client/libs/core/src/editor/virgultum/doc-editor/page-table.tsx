@@ -17,20 +17,15 @@ import {
 } from "@virgultum/core/services";
 import {
   cellColorList,
-  cellContainerStyle,
   ColumnAutoFitMaxWidth,
   ColumnMaxWidth,
   ColumnMinWidth,
   ColumnResizeMaxWidth,
-  columnOptionsCellStyle,
-  columnRightIndicatorStyle,
   DefaultColumnWidth,
   DefaultRowHeight,
-  rowOptionsCellStyle,
   TableCellPadding,
   TableDataManager,
   tableMenuActions,
-  tableWrapper,
   type TableAreaSelection,
   type TableMenuTarget,
 } from "@virgultum/content/page-table";
@@ -1257,11 +1252,7 @@ export default function PageTable({
                 menu?.target.kind === axis && menu.target.id === axisId;
               return (
                 <div
-                  className={
-                    axis === "row"
-                      ? rowOptionsCellStyle
-                      : columnOptionsCellStyle
-                  }
+                  data-table-axis-control={axis}
                   style={{
                     opacity:
                       isAxisMenuOpen ||
@@ -1341,7 +1332,6 @@ export default function PageTable({
                 data-custom-bg={color ? "true" : undefined}
                 data-cell-protection={cell?.textProtection}
                 scope={head ? "col" : isRowHeader ? "row" : undefined}
-                className={cellContainerStyle}
                 data-area={isSelected ? "selected" : undefined}
                 data-area-top={
                   isSelected && selected && r <= selected.rowStartIndex
@@ -1449,7 +1439,6 @@ export default function PageTable({
                 {!readonly && !c && control("row")}
                 {!readonly && span.colspan === 1 && (
                   <div
-                    className={columnRightIndicatorStyle}
                     data-col-resizer=""
                     data-resizing={isResizingThis ? "true" : undefined}
                     onDoubleClick={(e) => {
@@ -1832,7 +1821,7 @@ export default function PageTable({
                 model.props.textAlign === "center" ? "auto" : undefined,
             }}
           >
-            <table className={tableWrapper}>
+            <table>
               {!!manager.headerRows$.value && <thead>{renderRows(true)}</thead>}
               <tbody>{renderRows(false)}</tbody>
             </table>

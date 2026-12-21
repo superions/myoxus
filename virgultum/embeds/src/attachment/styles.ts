@@ -1,4 +1,4 @@
-import { unsafeCSSVar } from "@virgultum/core/theme";
+import { cssVar } from "@virgultum/core/theme";
 
 export const styles = `
   .myoxus-attachment-container {
@@ -8,7 +8,7 @@ export const styles = `
   }
 
   .myoxus-attachment-container.comment-highlighted {
-    outline: 2px solid ${unsafeCSSVar("primaryColor")};
+    outline: 2px solid ${cssVar("primaryColor")};
   }
 
   .myoxus-attachment-embed-container {

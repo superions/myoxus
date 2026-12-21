@@ -1,10 +1,5 @@
 /* CSS variables. You need to handle all places where `CSS variables` are marked. */
 
-import {
-  type MyoxusCssVariables,
-  type MyoxusTheme,
-  cssVar,
-} from "@myoxus/theme";
 import { LINE_COLORS } from "../models/index";
 export { cssVar } from "@myoxus/theme";
 export const ColorVariables = [
@@ -119,17 +114,3 @@ export type CssVariableName = Extract<
 >;
 
 export type CssVariablesMap = Record<CssVariableName, string>;
-
-export const unsafeCSSVar = (
-  key: keyof MyoxusCssVariables | keyof MyoxusTheme,
-  fallback?: string,
-) => cssVar(key, fallback);
-
-/**
- * Returns a complete, caller-owned CSS value string.
- *
- * This is a renderer adapter, not a design-token lookup. Product chrome should
- * source its values from Mantine variables or the server-owned theme before
- * crossing this boundary.
- */
-export const unsafeCSSValue = (value: string) => value;

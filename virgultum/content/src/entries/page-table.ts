@@ -15,13 +15,3 @@ export {
   TableCellPadding,
 } from "../blocks/table/consts";
 export { cellColorList, colorList } from "../blocks/table/color";
-export { tableContainer, tableWrapper } from "../blocks/table/table-block-css";
-export {
-  cellContainerStyle,
-  columnOptionsCellStyle,
-  rowOptionsCellStyle,
-  columnLeftIndicatorStyle,
-  columnRightIndicatorStyle,
-  rowTopIndicatorStyle,
-  rowBottomIndicatorStyle,
-} from "../blocks/table/table-cell-css";

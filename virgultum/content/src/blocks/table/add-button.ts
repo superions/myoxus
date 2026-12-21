@@ -7,13 +7,12 @@ import {
 } from "@virgultum/core/services";
 import { computed, effect, signal } from "@preact/signals-core";
 import { DisposableGroup } from "@virgultum/core/primitives/disposable";
-import { NativeViewElement } from "@virgultum/core/runtime";
-
 import {
-  addColumnButtonStyle,
-  addRowButtonStyle,
-  addRowColumnButtonStyle,
-} from "./add-button-css";
+  installEditorStyles,
+  NativeViewElement,
+} from "@virgultum/core/runtime";
+
+import { tableBlockStyles } from "./styles";
 import type { TableBlockComponent } from "./table-block";
 import { DefaultColumnWidth, DefaultRowHeight } from "./consts";
 import type { TableDataManager } from "./table-data-manager";
@@ -251,17 +250,18 @@ export class AddButton extends NativeViewElement {
   }
 
   connectedCallback(): void {
+    installEditorStyles(this, tableBlockStyles);
     this.disposables = new DisposableGroup();
     const doc = this.ownerDocument;
     const table = this.closest<TableBlockComponent>("myoxus-table");
     const chrome = table?.std.getOptional(EditorChromeHostIdentifier);
 
     const colEdge = doc.createElement("div");
-    colEdge.className = `${addColumnButtonStyle} column-add`;
+    colEdge.className = "column-add";
     const rowEdge = doc.createElement("div");
-    rowEdge.className = `${addRowButtonStyle} row-add`;
+    rowEdge.className = "row-add";
     const cornerEdge = doc.createElement("div");
-    cornerEdge.className = `${addRowColumnButtonStyle} row-column-add`;
+    cornerEdge.className = "row-column-add";
 
     this.replaceChildren(colEdge, rowEdge, cornerEdge);
 

@@ -27,7 +27,6 @@ export default defineConfig({
      */
     onConsoleLog(log, type) {
       if (
-        log.includes("lit.dev/msg/dev-mode") ||
         log.includes(
           `KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.`,
         )

@@ -34,7 +34,10 @@ import {
 import { cssVar } from "@virgultum/core/theme";
 import { visitDocumentFieldRuns } from "@virgultum/core/types";
 import { editorToast, getViewportElement } from "@virgultum/core/utils";
-import { NativeViewElement } from "@virgultum/core/runtime";
+import {
+  installEditorStyles,
+  NativeViewElement,
+} from "@virgultum/core/runtime";
 import { expandRangeEmbeds } from "@virgultum/core/runtime/inline";
 import {
   nanoid,
@@ -54,15 +57,7 @@ import {
   TableSelectionData,
 } from "./selection-schema";
 import type { TableBlockComponent } from "./table-block";
-import {
-  cellContainerStyle,
-  columnLeftIndicatorStyle,
-  columnOptionsCellStyle,
-  columnRightIndicatorStyle,
-  rowBottomIndicatorStyle,
-  rowOptionsCellStyle,
-  rowTopIndicatorStyle,
-} from "./table-cell-css";
+import { tableBlockStyles } from "./styles";
 import type { TableDataManager } from "./table-data-manager";
 
 export const TableCellComponentName = "myoxus-table-cell";
@@ -892,7 +887,7 @@ export class TableCell extends NativeViewElement {
     if (!chrome) return () => {};
 
     const container = doc.createElement("div");
-    container.className = column ? columnOptionsCellStyle : rowOptionsCellStyle;
+    container.dataset.tableAxisControl = column ? "column" : "row";
     cellEl.append(container);
 
     const state = computed<EditorTableControl | null>(() => {
@@ -966,10 +961,10 @@ export class TableCell extends NativeViewElement {
     const group = new DisposableGroup();
 
     const colLeft = doc.createElement("div");
-    colLeft.className = columnLeftIndicatorStyle;
+    colLeft.dataset.tableIndicator = "column-left";
 
     const colRight = doc.createElement("div");
-    colRight.className = columnRightIndicatorStyle;
+    colRight.dataset.tableIndicator = "column-right";
     const onColRightEnter = () => {
       this.dataManager.hoverDragHandleColumnId$.value =
         colRight.dataset.widthAdjustColumnId ?? this.column?.columnId;
@@ -985,10 +980,10 @@ export class TableCell extends NativeViewElement {
     });
 
     const rowTop = doc.createElement("div");
-    rowTop.className = rowTopIndicatorStyle;
+    rowTop.dataset.tableIndicator = "row-top";
 
     const rowBottom = doc.createElement("div");
-    rowBottom.className = rowBottomIndicatorStyle;
+    rowBottom.dataset.tableIndicator = "row-bottom";
 
     cellEl.append(colRight, rowBottom);
     group.add(() => {
@@ -1065,6 +1060,7 @@ export class TableCell extends NativeViewElement {
   }
 
   connectedCallback() {
+    installEditorStyles(this, tableBlockStyles);
     this.disposables = new DisposableGroup();
 
     const selectAll = (e: KeyboardEvent) => {
@@ -1137,7 +1133,6 @@ export class TableCell extends NativeViewElement {
           cellEl.setAttribute("scope", "row");
           cellEl.dataset.headerColumn = "true";
         }
-        cellEl.className = cellContainerStyle;
 
         if (!hasText) {
           const pad = doc.createElement("div");

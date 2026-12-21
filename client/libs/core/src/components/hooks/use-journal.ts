@@ -53,7 +53,7 @@ export const useJournalHelper = () => {
   );
 };
 
-// split useJournalRouteHelper since it requires a <Route /> context, which may not work in lit
+// split useJournalRouteHelper since it requires a <Route /> context, which may not be available in editor portals
 export const useJournalRouteHelper = () => {
   const { getJournalByDate } = useJournalHelper();
   const workbench = useService(WorkbenchService).workbench;

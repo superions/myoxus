@@ -74,8 +74,8 @@ export class ViewExtensionProvider<
    * ```ts
    * override effect() {
    *   super.effect();
-   *   // Register lit elements
-   *   registerLitElements();
+   *   // Register custom elements
+   *   registerElements();
    * }
    * ```
    */
