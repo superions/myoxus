@@ -32,8 +32,11 @@ if ($currentNodeVersion -ne "v$nodeVersion") {
   New-Item -ItemType Directory -Force -Path $temporaryRoot | Out-Null
   $archive = Join-Path $temporaryRoot "node-v$nodeVersion-win-x64.zip"
   $extractRoot = Join-Path $temporaryRoot "myoxus-node-$nodeVersion"
-  # Never replace the account-wide runtime beneath another active build.
-  $nodeCurrent = Join-Path $temporaryRoot "node"
+  # Never replace the account-wide runtime beneath another active build, and
+  # never place a directory named `node` next to npm's POSIX `yarn` shim under
+  # $nodeTools: Git Bash evaluates `[ -x "$basedir/node" ]` as true for a
+  # directory and fails with exit 126 when invoking `yarn` (e.g. SBOM step).
+  $nodeCurrent = Join-Path $temporaryRoot "node-runtime"
   $nodeExecutable = Join-Path $nodeCurrent "node.exe"
   $npmExecutable = Join-Path $nodeCurrent "npm.cmd"
   $previousProgressPreference = $ProgressPreference
