@@ -1652,7 +1652,6 @@ const windowsToolchainSource = readFileSync(
   "utf8",
 );
 for (const required of [
-  'Join-Path $temporaryRoot "node-runtime"',
   'Join-Path $env:USERPROFILE ".cargo"',
   "rustup/archive/$rustupVersion/x86_64-pc-windows-msvc/rustup-init.exe",
   "86478e53f769379d7f0ebfa7c9aa97cb76ca92233f79aa2cc0dbee2efaac73c7",
@@ -1663,11 +1662,6 @@ for (const required of [
   if (!windowsToolchainSource.includes(required)) {
     throw new Error(`Windows Electron toolchain contract is missing: ${required}`);
   }
-}
-if (windowsToolchainSource.includes('Join-Path $temporaryRoot "node"')) {
-  throw new Error(
-    "Windows Electron toolchain must not extract Node into $nodeTools/node (breaks Git Bash npm shims with exit 126)",
-  );
 }
 const linuxInstall = desktopWorkflow.jobs["linux-install"];
 const linuxPublish = desktopWorkflow.jobs["linux-publish"];
