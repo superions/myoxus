@@ -814,7 +814,9 @@ impl GitRepositoryPort for Git2Adapter {
 
         let mut builder = git2::build::RepoBuilder::new();
         builder.fetch_options(fetch_opts);
-        builder.branch(&branch_owned);
+        builder
+          .branch(&branch_owned)
+          .map_err(|e| redact_git_error_mirror_path(git2_to_git_error(e), &path_buf))?;
 
         let _repo = builder.clone(&url_owned, &path_buf).map_err(|e| {
           let scrubbed = scrub_credentials(&e.to_string());
@@ -876,7 +878,9 @@ impl GitRepositoryPort for Git2Adapter {
         fetch_options.remote_callbacks(callbacks);
         let mut builder = git2::build::RepoBuilder::new();
         builder.fetch_options(fetch_options);
-        builder.branch(&branch_owned);
+        builder
+          .branch(&branch_owned)
+          .map_err(|e| redact_git_error_mirror_path(git2_to_git_error(e), &path_buf))?;
         builder.clone(&url_owned, &path_buf).map_err(|e| {
           let scrubbed = scrub_credentials(&e.to_string());
           warn!(operation = "full git clone", error = %scrubbed, "failed to clone managed Git mirror via git2");

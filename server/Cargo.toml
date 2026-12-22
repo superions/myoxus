@@ -23,7 +23,7 @@ resolver = "2"
   [workspace.package]
   edition = "2024"
   license = "AGPL-3.0-or-later"
-  version = "0.42.21"
+  version = "0.42.23"
 
   [workspace.dependencies]
   aes-gcm = "0.11"
@@ -203,7 +203,7 @@ resolver = "2"
   # Yjs v1 codec dependencies
   async-stream = "0.3"
   byteorder = "1"
-  git2 = { version = "0.21.0", features = ["ssh", "https"] }
+  git2 = { version = "0.22.0", features = ["ssh", "https"] }
   hickory-resolver = { version = "0.26.4", default-features = false, features = [
     "tokio",
   ] }

@@ -979,7 +979,7 @@ fn exercise_extract_publication(
         files.insert("content/extracted-folder/delegated/.myoxus/git-sync-manifest.json".into(),b"independently delegated manifest".to_vec());
       }
       let remote=git2::Repository::init_bare(git_directory.path().join("remote.git")).unwrap();
-      let local=git2::Repository::init_opts(git_directory.path().join("seed"),git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+      let local=git2::Repository::init_opts(git_directory.path().join("seed"),git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
       for (path,bytes) in &files {
         let destination=local.workdir().unwrap().join(path);
         std::fs::create_dir_all(destination.parent().unwrap()).unwrap();std::fs::write(destination,bytes).unwrap();
