@@ -856,33 +856,85 @@ async function findRelease(tag, fetchImpl, token) {
   throw new Error("Release draft discovery exceeds its bounded inventory");
 }
 
-async function verifyAnonymousDownloads(plan, fetchImpl) {
-  for (let index = 0; index < plan.assets.length; index += 4) {
-    await Promise.all(
-      plan.assets.slice(index, index + 4).map(async (asset) => {
-        const url = `https://github.com/${REPOSITORY}/releases/download/${encodeURIComponent(plan.tag)}/${encodeURIComponent(asset.name)}`;
-        const response = await fetchImpl(url, {
-          signal: AbortSignal.timeout(900000),
-          redirect: "follow",
-        });
-        if (!response.ok)
-          throw new Error(
-            `Anonymous download failed: ${asset.name} HTTP ${response.status}`,
-          );
-        const sha = createHash("sha256");
-        let size = 0;
-        for await (const bytes of response.body) {
-          size += bytes.length;
-          if (size > asset.size)
-            throw new Error(
-              `Anonymous download exceeds reviewed size: ${asset.name}`,
+async function verifyAnonymousDownload(asset, url, fetchImpl) {
+  const maxAttempts = fetchImpl === fetch ? 3 : 1;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    let stalled = false;
+    let idleTimer;
+    const armIdle = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      if (fetchImpl !== fetch) return;
+      idleTimer = setTimeout(() => {
+        stalled = true;
+        controller.abort(
+          new Error(`Anonymous download stalled for 60s: ${asset.name}`),
+        );
+      }, 60_000);
+    };
+    const totalTimer =
+      fetchImpl === fetch
+        ? setTimeout(() => {
+            controller.abort(
+              new Error(`Anonymous download timed out: ${asset.name}`),
             );
-          sha.update(bytes);
-        }
-        if (size !== asset.size || sha.digest("hex") !== asset.sha256)
+          }, 300_000)
+        : undefined;
+    try {
+      armIdle();
+      const response = await fetchImpl(url, {
+        signal: controller.signal,
+        redirect: "follow",
+      });
+      if (!response.ok)
+        throw new Error(
+          `Anonymous download failed: ${asset.name} HTTP ${response.status}`,
+        );
+      const sha = createHash("sha256");
+      let size = 0;
+      for await (const bytes of response.body) {
+        armIdle();
+        size += bytes.length;
+        if (size > asset.size)
           throw new Error(
-            `Anonymous download differs from reviewed bytes: ${asset.name}`,
+            `Anonymous download exceeds reviewed size: ${asset.name}`,
           );
+        sha.update(bytes);
+      }
+      if (size !== asset.size || sha.digest("hex") !== asset.sha256)
+        throw new Error(
+          `Anonymous download differs from reviewed bytes: ${asset.name}`,
+        );
+      return;
+    } catch (error) {
+      const retryable =
+        attempt < maxAttempts &&
+        (stalled ||
+          controller.signal.aborted ||
+          error?.name === "TimeoutError" ||
+          error?.name === "AbortError" ||
+          error?.name === "TypeError" ||
+          error?.code === "UND_ERR_BODY_TIMEOUT" ||
+          error?.code === "UND_ERR_SOCKET" ||
+          error?.code === "ECONNRESET");
+      if (!retryable) throw error;
+      console.warn(
+        `Retrying anonymous download (${attempt}/${maxAttempts}) for ${asset.name}: ${error?.message ?? error}`,
+      );
+      await delay(2_000 * attempt);
+    } finally {
+      clearTimeout(idleTimer);
+      clearTimeout(totalTimer);
+    }
+  }
+}
+
+async function verifyAnonymousDownloads(plan, fetchImpl) {
+  for (let index = 0; index < plan.assets.length; index += 2) {
+    await Promise.all(
+      plan.assets.slice(index, index + 2).map(async (asset) => {
+        const url = `https://github.com/${REPOSITORY}/releases/download/${encodeURIComponent(plan.tag)}/${encodeURIComponent(asset.name)}`;
+        await verifyAnonymousDownload(asset, url, fetchImpl);
       }),
     );
   }
