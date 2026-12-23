@@ -228,8 +228,9 @@ change Swarm's update order or migration ownership.
 
 ## Backup ownership
 
-Back up PostgreSQL and `/srv/myoxus/data` as one recovery point. Also retain
-`runtime-config/local.yaml`, `style/`, `pdf-fonts/`, the active frontend tag and
+Back up PostgreSQL and `/srv/myoxus/data` as one recovery point (including
+uploaded PDF fonts stored under `/srv/myoxus/data/storage/pdf-fonts/`). Also
+retain `runtime-config/local.yaml`, `style/`, the active frontend tag and
 the secret rotation records. Redis is queue/cache state and does not replace an
 authoritative PostgreSQL/blob backup.
 

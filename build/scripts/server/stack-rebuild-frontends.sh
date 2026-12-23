@@ -11,6 +11,9 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 source "$REPO_ROOT/build/scripts/server/require-runtime-profile.sh" verify-build
 COMPOSE_FILE="$REPO_ROOT/build/server/docker-compose.selfhost.yml"
+DEV_OVERRIDE_FILE="$REPO_ROOT/build/server/docker-compose.dev-override.yml"
+COMPOSE_ARGS=(-f "$COMPOSE_FILE" -f "$DEV_OVERRIDE_FILE")
+export MYOXUS_FRONTEND_BIND_HOST="${MYOXUS_FRONTEND_BIND_HOST:-0.0.0.0}"
 FRONTEND_PORT="${MYOXUS_FRONTEND_PORT:-3010}"
 export MYOXUS_FRONTEND_ASSET_ROOT="${MYOXUS_FRONTEND_ASSET_ROOT:-$REPO_ROOT/build/server/runtime-frontends/current}"
 BUILD_ARGS=()
@@ -42,7 +45,7 @@ fi
 
 mkdir -p "$REPO_ROOT/playwright/.qa"
 echo "[INFO] recreating the single frontend delivery service"
-docker compose -f "$COMPOSE_FILE" up -d --no-deps --force-recreate frontend
+docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps --force-recreate frontend
 
 echo "[INFO] waiting for http://127.0.0.1:${FRONTEND_PORT}/health"
 for attempt in $(seq 1 90); do
@@ -55,6 +58,6 @@ for attempt in $(seq 1 90); do
 done
 
 echo "[FAIL] frontend delivery did not become healthy within 180 seconds" >&2
-docker compose -f "$COMPOSE_FILE" ps >&2 || true
-docker compose -f "$COMPOSE_FILE" logs --tail 60 frontend >&2 || true
+docker compose "${COMPOSE_ARGS[@]}" ps >&2 || true
+docker compose "${COMPOSE_ARGS[@]}" logs --tail 60 frontend >&2 || true
 exit 2

@@ -40,17 +40,17 @@ sequenceDiagram
 
 ## Required backup set
 
-| Target                    | Contains                                                                                                             | Recovery consequence when omitted                                                                   |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| PostgreSQL                | Users, workspaces, documents, organization state, configuration, audit state, durable jobs, templates, and blob keys | No authoritative application state                                                                  |
-| Configured blob namespace | Uploads, attachments, branding assets, and template objects                                                          | Database references resolve to missing bytes                                                        |
-| PDF font storage          | Administrator-uploaded PDF fonts referenced by `pdf_fonts.blob_key`                                                  | Renders using those fonts fail                                                                      |
-| External template sources | Operator-authored files under `MYOXUS_TEMPLATE_HOST_DIR` (Swarm default: `$MYOXUS_SWARM_STATE_ROOT/templates`)       | Customized source files are lost; Registry/PDF database and blob backups remain separately required |
+| Target                    | Contains                                                                                                                                                                   | Recovery consequence when omitted                                                                   |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| PostgreSQL                | Users, workspaces, documents, organization state, configuration, audit state, durable jobs, templates, and blob keys                                                       | No authoritative application state                                                                  |
+| Configured blob namespace | Uploads, attachments, Copilot outputs, uploaded PDF fonts/ICC/templates/branding (`pdf-fonts/`, `pdf-icc/`, `pdf-templates/`, `pdf-brand/`), and template registry objects | Database references resolve to missing bytes                                                        |
+| External template sources | Operator-authored files under `MYOXUS_TEMPLATE_HOST_DIR` (Swarm default: `$MYOXUS_SWARM_STATE_ROOT/templates`)                                                             | Customized source files are lost; Registry/PDF database and blob backups remain separately required |
 
-The `myoxus-cli backup create` command produces `dump.sql` and
-`manifest.json`. It does **not** copy the blob namespace or PDF fonts. Bundle
-those storage snapshots and the external mail-template directory with the CLI
-output before calling the set complete.
+The `myoxus-cli backup create` command currently produces `dump.sql` and
+`manifest.json`. It does **not** yet copy the primary blob namespace (which
+also holds uploaded PDF fonts under `pdf-fonts/`). Bundle the blob storage
+snapshot and the external template/branding directories with the CLI output
+before calling the set complete.
 
 ## Portable workspace exports
 

@@ -806,8 +806,7 @@ normal stack.
 
 After the command, `docker compose -f docker-compose.selfhost.yml ps` must
 still show `server-api-1`, `server-frontend-1`, `server-postgres-1`,
-`server-redis-1` as `Up` + `healthy`. `pdf-fonts-init` is a one-shot
-service and will report `Exited (0)` after success — that is expected.
+`server-valkey-1` (or `server-redis-1`) as `Up` + `healthy`.
 The `server_default` bridge network is shared and remains in place as long
 as the normal stack runs.
 

@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Development-only Compose overlay for repository checkouts.
+# Operator deployments must use docker-compose.selfhost.yml (plus
+# docker-compose.registry.yml) without this overlay so database/cache/API host
+# ports, source build contexts, and repository paths remain off production hosts.
+
+services:
+  postgres:
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+
+  valkey:
+    ports:
+      - "${VALKEY_PORT:-${REDIS_PORT:-6379}}:6379"
+
+  verapdf:
+    ports:
+      - "8080:8080"
+
+  api:
+    build:
+      context: ../..
+      dockerfile: build/server/Dockerfile
+      args:
+        # Local selfhost builds default to bounded parallelism. Override with
+        # CARGO_BUILD_JOBS=1 on memory-constrained hosts or a higher value on
+        # dedicated builders.
+        CARGO_BUILD_JOBS: ${CARGO_BUILD_JOBS:-8}
+        GITHUB_SHA: ${MYOXUS_BUILD_REVISION:-localdev}
+        MYOXUS_SERVER_VERSION: ${MYOXUS_SERVER_VERSION:-}
+    environment:
+      RUN_MODE: ${RUN_MODE:-development}
+      MYOXUS__SERVER__ORIGIN: ${MYOXUS_SERVER_ORIGIN:-http://127.0.0.1:${MYOXUS_FRONTEND_PORT:-3010}}
+    ports:
+      - "${MYOXUS_PUBLIC_PORT:-3001}:${MYOXUS_SERVER_PORT:-3001}"
+    volumes:
+      - ${MYOXUS_STYLE_HOST_DIR:-../../client/branding}:/opt/myoxus/runtime-assets/style:rw
+
+  frontend:
+    volumes:
+      - ${MYOXUS_STYLE_HOST_DIR:-../../client/branding}:/usr/share/nginx/frontends/style:ro
+      # Visual QA artifacts are copied from Playwright's volatile
+      # `test-results/` tree into this stable ignored publish directory. Keep
+      # this as a sibling of the read-only frontend root: nested bind mounts
+      # cannot create their target below that already mounted read-only tree.
+      - ${MYOXUS_QA_ARTIFACT_DIR:-../../playwright/.qa}:/usr/share/nginx/qa:ro

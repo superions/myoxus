@@ -5,6 +5,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 PLAYWRIGHT_CONFIG_REL="tests/client/adminfrontend/e2e/playwright.config.ts"
 PLAYWRIGHT_CONFIG="$REPO_ROOT/$PLAYWRIGHT_CONFIG_REL"
 COMPOSE_FILE="$REPO_ROOT/build/server/docker-compose.selfhost.yml"
+DEV_OVERRIDE_FILE="$REPO_ROOT/build/server/docker-compose.dev-override.yml"
+COMPOSE_ARGS=(-f "$COMPOSE_FILE" -f "$DEV_OVERRIDE_FILE")
 DOCKER_IMAGE="mcr.microsoft.com/playwright:v$(node -p "require('@playwright/test/package.json').version")-noble"
 
 FRESH_PROJECT=""
@@ -12,7 +14,7 @@ FRESH_DIR=""
 
 cleanup_fresh_setup() {
   if [ -n "$FRESH_PROJECT" ]; then
-    docker compose -p "$FRESH_PROJECT" -f "$COMPOSE_FILE" down -v --remove-orphans >/dev/null 2>&1 || true
+    docker compose -p "$FRESH_PROJECT" "${COMPOSE_ARGS[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
     FRESH_PROJECT=""
   fi
   if [ -n "$FRESH_DIR" ] && [ -d "$FRESH_DIR" ]; then
@@ -152,8 +154,6 @@ start_fresh_setup_instance() {
   MYOXUS_FRONTEND_PORT="$fresh_frontend_port" \
   MYOXUS_SERVER_ORIGIN="http://127.0.0.1:${fresh_frontend_port}" \
   MYOXUS_API_USER="$(id -u):$(id -g)" \
-  MYOXUS_PDF_FONTS_UID="$(id -u)" \
-  MYOXUS_PDF_FONTS_GID="$(id -g)" \
   MYOXUS_DATA_DIR="$FRESH_DIR/data" \
   MYOXUS_RUNTIME_CONFIG_DIR="$FRESH_DIR/runtime-config" \
   MYOXUS_STYLE_HOST_DIR="$FRESH_DIR/style" \
@@ -163,7 +163,7 @@ start_fresh_setup_instance() {
   MYOXUS_FRONTEND_ASSET_ROOT="$fresh_frontend_root" \
   MYOXUS_QA_ARTIFACT_DIR="$FRESH_DIR/qa" \
   COMPOSE_PROGRESS=quiet \
-  docker compose -p "$FRESH_PROJECT" -f "$COMPOSE_FILE" up -d --no-build >/dev/null 2>&1
+  docker compose -p "$FRESH_PROJECT" "${COMPOSE_ARGS[@]}" up -d --no-build >/dev/null 2>&1
 
   local attempt
   for attempt in $(seq 1 45); do
@@ -177,7 +177,7 @@ start_fresh_setup_instance() {
   done
 
   echo "[FAIL] ephemeral fresh setup instance did not become healthy within 90s" >&2
-  docker compose -p "$FRESH_PROJECT" -f "$COMPOSE_FILE" logs --tail 40 api frontend >&2 || true
+  docker compose -p "$FRESH_PROJECT" "${COMPOSE_ARGS[@]}" logs --tail 40 api frontend >&2 || true
   exit 1
 }
 

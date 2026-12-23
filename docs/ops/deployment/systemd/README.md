@@ -99,7 +99,6 @@ sudo install -d -m 755 -o myoxus -g myoxus /opt/myoxus/config
 sudo install -d -m 750 -o myoxus -g myoxus /opt/myoxus/storage
 sudo install -d -m 750 -o myoxus -g myoxus /opt/myoxus/logs
 sudo install -d -m 750 -o myoxus -g myoxus /opt/myoxus/git-sync
-sudo install -d -m 750 -o myoxus -g myoxus /opt/myoxus/pdf-fonts
 sudo install -d -m 750 -o myoxus -g myoxus /opt/myoxus/public
 
 # Create the environment directory
@@ -161,11 +160,6 @@ server:
 storage:
   backend: "local"
   root: "/opt/myoxus/storage"
-  pdf_fonts:
-    driver: "opendal"
-    opendal:
-      backend: "fs"
-      root: "/opt/myoxus/pdf-fonts"
 
 git_sync:
   repo_base_dir: "/opt/myoxus/git-sync"
@@ -263,7 +257,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=true
-ReadWritePaths=/opt/myoxus/config /opt/myoxus/storage /opt/myoxus/logs /opt/myoxus/git-sync /opt/myoxus/pdf-fonts /opt/myoxus/public
+ReadWritePaths=/opt/myoxus/config /opt/myoxus/storage /opt/myoxus/logs /opt/myoxus/git-sync /opt/myoxus/public
 LimitNOFILE=65535
 
 [Install]

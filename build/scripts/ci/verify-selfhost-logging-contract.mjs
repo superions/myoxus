@@ -8,14 +8,7 @@ const repoRoot = process.cwd();
 const composePath = "build/server/docker-compose.selfhost.yml";
 const smokePath = "build/scripts/server/smoke-api.sh";
 const devFullstackPath = "build/scripts/server/dev-fullstack.sh";
-const serviceNames = [
-  "postgres",
-  "valkey",
-  "verapdf",
-  "pdf-fonts-init",
-  "api",
-  "frontend",
-];
+const serviceNames = ["postgres", "valkey", "verapdf", "api", "frontend"];
 
 const read = (path) => readFileSync(join(repoRoot, path), "utf8");
 

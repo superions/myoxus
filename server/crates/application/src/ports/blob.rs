@@ -10,6 +10,7 @@ use crate::auth::AuthResult;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
 use tracing::instrument;
 use uuid::Uuid;
 
@@ -77,6 +78,281 @@ pub struct MultipartUploadedPart {
   /// ETag string returned by the object store for this part (used to complete
   /// the upload).
   pub etag: String,
+}
+
+/// Authoritative top-level object-storage namespace classification.
+///
+/// Every object key in the primary [`super::BlobStoragePort`] belongs to one of
+/// these known namespaces (or [`Self::Unknown`], which orphan detection and GC
+/// always preserve fail-closed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageObjectNamespace {
+  /// Workspace-scoped blobs (`{workspace_id}/{key}`, including `{workspace_id}/pdf-export/{blob_id}`).
+  WorkspaceBlob,
+  /// Multipart staging chunks (`{workspace_id}/multipart/{upload_id}/...` and `__multipart/{upload_id}/...`).
+  MultipartStaging,
+  /// Git-Sync staged uploads (`git-sync-staging/{profile_id}/{uuid}`).
+  GitSyncStaging,
+  /// Cross-workspace content operation staging (`workspace-content/{op_id}/...`).
+  WorkspaceContentStaging,
+  /// Workspace import archive staging (`workspace-import/{actor_id}/{import_id}`).
+  WorkspaceImportStaging,
+  /// Ephemeral startup probe objects (`startup-probe/{uuid}.txt`).
+  StartupProbe,
+  /// User avatars (`avatars/{key}`).
+  Avatars,
+  /// Copilot generated files (`copilot-output/{workspace_id}/{user_id}/{file_id}`) and legacy `copilot/` prefix.
+  Copilot,
+  /// Root-level `pdf-export/{blob_id}` objects (active exports live under `{workspace_id}/pdf-export/{blob_id}`).
+  PdfExport,
+  /// PDF branding assets (`pdf-brand/{workspace_id}/{op_id}/{asset_kind}`).
+  PdfBrand,
+  /// Uploaded PDF and custom fonts (`pdf-fonts/...`).
+  PdfFonts,
+  /// Uploaded ICC color profiles (`pdf-icc/...`).
+  PdfIcc,
+  /// Uploaded PDF template source files (`pdf-templates/...`).
+  PdfTemplates,
+  /// Template registry bundles, previews, and derived `.../layouts/*.webp` previews (`template-registry/...`).
+  TemplateRegistry,
+  /// Unrecognized prefix — fail-closed (never classified as orphan or deleted by GC).
+  Unknown,
+}
+
+impl StorageObjectNamespace {
+  /// Classify a canonical relative object-storage key into its owning namespace.
+  ///
+  /// `copilot_storage_prefix` is the configured legacy Copilot storage prefix
+  /// (default `"copilot/"`). Any unrecognized top-level prefix resolves to
+  /// [`Self::Unknown`] so GC fails closed rather than deleting unknown operator data.
+  pub fn classify(key: &str, copilot_storage_prefix: &str) -> Self {
+    if key.starts_with("avatars/") {
+      return Self::Avatars;
+    }
+    if key.starts_with("__multipart/") {
+      return Self::MultipartStaging;
+    }
+    if key.starts_with("git-sync-staging/") {
+      return Self::GitSyncStaging;
+    }
+    if key.starts_with("workspace-content/") {
+      return Self::WorkspaceContentStaging;
+    }
+    if key.starts_with("workspace-import/") {
+      return Self::WorkspaceImportStaging;
+    }
+    if key.starts_with("startup-probe/") {
+      return Self::StartupProbe;
+    }
+    if key.starts_with("copilot-output/") {
+      return Self::Copilot;
+    }
+    let trimmed_copilot = copilot_storage_prefix.trim_matches('/');
+    if !trimmed_copilot.is_empty()
+      && key
+        .strip_prefix(trimmed_copilot)
+        .is_some_and(|rest| rest.starts_with('/'))
+    {
+      return Self::Copilot;
+    }
+    if key.starts_with("pdf-export/") {
+      return Self::PdfExport;
+    }
+    if key.starts_with("pdf-brand/") {
+      return Self::PdfBrand;
+    }
+    if key.starts_with("pdf-fonts/") {
+      return Self::PdfFonts;
+    }
+    if key.starts_with("pdf-icc/") {
+      return Self::PdfIcc;
+    }
+    if key.starts_with("pdf-templates/") {
+      return Self::PdfTemplates;
+    }
+    if key.starts_with("template-registry/") {
+      return Self::TemplateRegistry;
+    }
+    if let Some((first, rest)) = key.split_once('/') {
+      if !rest.is_empty() && Uuid::parse_str(first).is_ok() {
+        if rest.starts_with("multipart/") {
+          return Self::MultipartStaging;
+        }
+        return Self::WorkspaceBlob;
+      }
+    }
+    Self::Unknown
+  }
+
+  /// Stable snake_case identifier for metrics, logs, CLI, and Admin projections.
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::WorkspaceBlob => "workspace_blob",
+      Self::MultipartStaging => "multipart_staging",
+      Self::GitSyncStaging => "git_sync_staging",
+      Self::WorkspaceContentStaging => "workspace_content_staging",
+      Self::WorkspaceImportStaging => "workspace_import_staging",
+      Self::StartupProbe => "startup_probe",
+      Self::Avatars => "avatars",
+      Self::Copilot => "copilot",
+      Self::PdfExport => "pdf_export",
+      Self::PdfBrand => "pdf_brand",
+      Self::PdfFonts => "pdf_fonts",
+      Self::PdfIcc => "pdf_icc",
+      Self::PdfTemplates => "pdf_templates",
+      Self::TemplateRegistry => "template_registry",
+      Self::Unknown => "unknown",
+    }
+  }
+}
+
+/// Fail-closed reference classification for a single object-storage key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StorageKeyReferenceStatus {
+  /// Protected by at least one authoritative database reference.
+  Referenced,
+  /// Cannot be proven safe to delete (dirty global `document_blob_usage` fence
+  /// or unrecognized object prefix).
+  Fenced,
+  /// Confirmed unreferenced across all authoritative database owners (subject
+  /// to grace period and live transactional recheck before any deletion).
+  Unreferenced,
+}
+
+/// Consistent point-in-time inventory of every authoritative object-storage
+/// reference across PostgreSQL.
+///
+/// When `workspace_usage_fence_ready` is `false` (at least one row in
+/// `document_blob_usage` has `dirty = true`), workspace-blob orphan detection
+/// fails closed because an unprojected document may hold a cross-workspace
+/// reference.
+#[derive(Debug, Clone, Default)]
+pub struct GlobalBlobReferenceSnapshot {
+  /// `true` iff `NOT EXISTS (SELECT 1 FROM document_blob_usage WHERE dirty)`.
+  pub workspace_usage_fence_ready: bool,
+  /// Full relative object keys currently protected by an authoritative DB owner.
+  pub live_storage_keys: HashSet<String>,
+  /// Active multipart upload prefixes (`{workspace_id}/multipart/{upload_id}/`
+  /// and `__multipart/{upload_id}/`).
+  pub active_multipart_prefixes: HashSet<String>,
+  /// Active cross-workspace content operation prefixes (`workspace-content/{op_id}/`).
+  pub active_workspace_content_prefixes: HashSet<String>,
+  /// Active workspace import staging prefixes (`workspace-import/{actor_id}/{import_id}/`).
+  pub active_workspace_import_prefixes: HashSet<String>,
+  /// Derived presentation layout preview prefixes (`template-registry/previews/.../layouts/`)
+  /// protecting sibling `layouts/*.webp` previews for every live `template_revisions.preview_blob_id`.
+  pub live_template_layout_prefixes: HashSet<String>,
+  /// Count of distinct collected references per namespace (diagnostic summary).
+  pub referenced_counts_by_namespace: BTreeMap<StorageObjectNamespace, usize>,
+}
+
+impl GlobalBlobReferenceSnapshot {
+  /// Classify a single physical object key against this consistent snapshot.
+  pub fn classify_key(
+    &self,
+    key: &str,
+    copilot_storage_prefix: &str,
+  ) -> (StorageObjectNamespace, StorageKeyReferenceStatus) {
+    let namespace = StorageObjectNamespace::classify(key, copilot_storage_prefix);
+    let status = match namespace {
+      StorageObjectNamespace::Unknown => StorageKeyReferenceStatus::Fenced,
+      StorageObjectNamespace::WorkspaceBlob => {
+        if !self.workspace_usage_fence_ready {
+          StorageKeyReferenceStatus::Fenced
+        } else if self.live_storage_keys.contains(key) {
+          StorageKeyReferenceStatus::Referenced
+        } else {
+          StorageKeyReferenceStatus::Unreferenced
+        }
+      }
+      StorageObjectNamespace::MultipartStaging => {
+        if self
+          .active_multipart_prefixes
+          .iter()
+          .any(|prefix| key.starts_with(prefix))
+        {
+          StorageKeyReferenceStatus::Referenced
+        } else {
+          StorageKeyReferenceStatus::Unreferenced
+        }
+      }
+      StorageObjectNamespace::WorkspaceContentStaging => {
+        if self.live_storage_keys.contains(key)
+          || self
+            .active_workspace_content_prefixes
+            .iter()
+            .any(|prefix| key.starts_with(prefix))
+        {
+          StorageKeyReferenceStatus::Referenced
+        } else {
+          StorageKeyReferenceStatus::Unreferenced
+        }
+      }
+      StorageObjectNamespace::WorkspaceImportStaging => {
+        if self.live_storage_keys.contains(key)
+          || self
+            .active_workspace_import_prefixes
+            .iter()
+            .any(|prefix| key.starts_with(prefix))
+        {
+          StorageKeyReferenceStatus::Referenced
+        } else {
+          StorageKeyReferenceStatus::Unreferenced
+        }
+      }
+      StorageObjectNamespace::TemplateRegistry => {
+        if self.live_storage_keys.contains(key)
+          || self
+            .live_template_layout_prefixes
+            .iter()
+            .any(|prefix| key.starts_with(prefix))
+        {
+          StorageKeyReferenceStatus::Referenced
+        } else {
+          StorageKeyReferenceStatus::Unreferenced
+        }
+      }
+      StorageObjectNamespace::StartupProbe => StorageKeyReferenceStatus::Unreferenced,
+      StorageObjectNamespace::GitSyncStaging
+      | StorageObjectNamespace::Avatars
+      | StorageObjectNamespace::Copilot
+      | StorageObjectNamespace::PdfExport
+      | StorageObjectNamespace::PdfBrand
+      | StorageObjectNamespace::PdfFonts
+      | StorageObjectNamespace::PdfIcc
+      | StorageObjectNamespace::PdfTemplates => {
+        if self.live_storage_keys.contains(key) {
+          StorageKeyReferenceStatus::Referenced
+        } else {
+          StorageKeyReferenceStatus::Unreferenced
+        }
+      }
+    };
+    (namespace, status)
+  }
+}
+
+/// Read-only port exposing the authoritative global object-storage reference
+/// inventory across PostgreSQL.
+///
+/// Implementations must collect all references and evaluate the global
+/// `document_blob_usage` dirty fence inside one consistent read-only snapshot,
+/// and enforce canonical lock order (`workspace_storage_stats FOR UPDATE` before
+/// `blobs` / `git_sync_blob_promotions`) during live single-key verification.
+#[async_trait]
+pub trait BlobReferenceInventoryPort: Send + Sync {
+  /// Capture a consistent point-in-time inventory of every live object-storage
+  /// reference across workspaces and global namespaces.
+  async fn collect_global_references(&self, copilot_storage_prefix: &str) -> AuthResult<GlobalBlobReferenceSnapshot>;
+
+  /// Perform a live, fail-closed reference verification for one object key
+  /// immediately prior to GC deletion.
+  async fn check_storage_key_status(
+    &self,
+    storage_key: &str,
+    copilot_storage_prefix: &str,
+  ) -> AuthResult<StorageKeyReferenceStatus>;
 }
 
 /// A soft-deleted blob that is eligible for object-store garbage collection.
@@ -454,7 +730,8 @@ impl BlobStore for NullBlobStore {
 
 #[cfg(test)]
 mod tests {
-  use super::BlobKey;
+  use super::{BlobKey, GlobalBlobReferenceSnapshot, StorageKeyReferenceStatus, StorageObjectNamespace};
+  use uuid::Uuid;
 
   #[test]
   fn blob_key_parser_accepts_canonical_keys() {
@@ -471,5 +748,116 @@ mod tests {
     assert!(BlobKey::parse("a//b").is_err());
     assert!(BlobKey::parse("a/./b").is_err());
     assert!(BlobKey::parse("a\\b").is_err());
+  }
+
+  #[test]
+  fn storage_namespace_classification_covers_all_known_prefixes_and_fails_closed() {
+    let ws = Uuid::new_v4();
+    assert_eq!(
+      StorageObjectNamespace::classify(&format!("{ws}/attachments/a.png"), "copilot/"),
+      StorageObjectNamespace::WorkspaceBlob
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify(&format!("{ws}/pdf-export/{}", Uuid::new_v4()), "copilot/"),
+      StorageObjectNamespace::WorkspaceBlob
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify(&format!("{ws}/multipart/u1/00001"), "copilot/"),
+      StorageObjectNamespace::MultipartStaging
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("__multipart/u1/00001", "copilot/"),
+      StorageObjectNamespace::MultipartStaging
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("git-sync-staging/p1/u1", "copilot/"),
+      StorageObjectNamespace::GitSyncStaging
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("workspace-content/op1/objects/abc", "copilot/"),
+      StorageObjectNamespace::WorkspaceContentStaging
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("workspace-import/actor1/imp1", "copilot/"),
+      StorageObjectNamespace::WorkspaceImportStaging
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("startup-probe/probe.txt", "copilot/"),
+      StorageObjectNamespace::StartupProbe
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("avatars/u1.png", "copilot/"),
+      StorageObjectNamespace::Avatars
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("copilot-output/ws/u/f", "copilot/"),
+      StorageObjectNamespace::Copilot
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("copilot/legacy-file", "copilot/"),
+      StorageObjectNamespace::Copilot
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("pdf-export/1234", "copilot/"),
+      StorageObjectNamespace::PdfExport
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("pdf-brand/ws/op/logo", "copilot/"),
+      StorageObjectNamespace::PdfBrand
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("pdf-fonts/op/sha.ttf", "copilot/"),
+      StorageObjectNamespace::PdfFonts
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("pdf-icc/op/sha.icc", "copilot/"),
+      StorageObjectNamespace::PdfIcc
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("pdf-templates/tpl/main.typ", "copilot/"),
+      StorageObjectNamespace::PdfTemplates
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify(
+        "template-registry/previews/deck/1.0.0/abc/layouts/two-column.webp",
+        "copilot/"
+      ),
+      StorageObjectNamespace::TemplateRegistry
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("custom-untracked/file.bin", "copilot/"),
+      StorageObjectNamespace::Unknown
+    );
+  }
+
+  #[test]
+  fn dirty_fence_protects_workspace_blobs_and_unknown_prefixes_fail_closed() {
+    let ws = Uuid::new_v4();
+    let mut snapshot = GlobalBlobReferenceSnapshot {
+      workspace_usage_fence_ready: false,
+      ..Default::default()
+    };
+    snapshot
+      .live_template_layout_prefixes
+      .insert("template-registry/previews/deck/1.0.0/abc/layouts/".to_string());
+
+    assert_eq!(
+      snapshot.classify_key(&format!("{ws}/unreferenced.bin"), "copilot/"),
+      (StorageObjectNamespace::WorkspaceBlob, StorageKeyReferenceStatus::Fenced)
+    );
+    assert_eq!(
+      snapshot.classify_key("custom-operator-dir/keep.bin", "copilot/"),
+      (StorageObjectNamespace::Unknown, StorageKeyReferenceStatus::Fenced)
+    );
+    assert_eq!(
+      snapshot.classify_key(
+        "template-registry/previews/deck/1.0.0/abc/layouts/title.webp",
+        "copilot/"
+      ),
+      (
+        StorageObjectNamespace::TemplateRegistry,
+        StorageKeyReferenceStatus::Referenced
+      )
+    );
   }
 }

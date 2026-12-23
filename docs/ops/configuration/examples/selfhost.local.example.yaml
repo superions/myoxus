@@ -106,16 +106,9 @@ storage:
   # Set a positive value only when the operator has defined and tested that
   # capacity policy; workspace-specific overrides remain available in Admin.
   # default_workspace_quota_mb: 0
-
-# Override the PDF font storage backend (default = fs at /data/pdf-fonts).
-# Uncomment to point at S3 / MinIO:
-# storage:
-#   pdf_fonts:
-#     driver: opendal
-#     opendal:
-#       backend: s3
-#       bucket: my-pdf-fonts
-#       region: eu-central-1
+  # Uploaded PDF fonts (`pdf-fonts/`), ICC profiles (`pdf-icc/`), PDF templates
+  # (`pdf-templates/`), and PDF branding assets (`pdf-brand/`) are stored inside
+  # this primary storage backend rather than a separate volume.
 
 # ---------------------------------------------------------------------------
 # Logging

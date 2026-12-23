@@ -152,14 +152,9 @@ storage:
   multipart_part_size_bytes: 5242880
   multipart_max_parts: 10000
   min_free_space_mb: 0
-  # Admin-uploaded PDF font library — persists across container restarts via a
-  # named Docker volume mounted at /data/pdf-fonts (see docker-compose.selfhost.yml).
-  # Override to point at S3/MinIO for multi-node or cloud deployments.
-  pdf_fonts:
-    driver: opendal
-    opendal:
-      backend: fs
-      root: /data/pdf-fonts
+  # Uploaded PDF fonts (`pdf-fonts/`), ICC profiles (`pdf-icc/`), PDF templates
+  # (`pdf-templates/`), and PDF branding assets (`pdf-brand/`) are stored in the
+  # primary object-storage backend above via `PdfBlobStore`.
 
 doc:
   # Shared per-process pull/write decoder capacity; restart after changes.

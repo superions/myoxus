@@ -22,14 +22,17 @@ const checkedPaths = [
   "build/admin/Dockerfile.prebuilt",
   "client/libs/icons/src/assets/platform/browser-favicon.svg",
   "build/scripts/frontends/materialize-static-artifacts.sh",
+  "build/scripts/frontends/quickstart-selfhost.sh",
   "build/scripts/frontends/render-basepath-nginx.sh",
   "build/scripts/frontends/verify-public-static-root.sh",
   "build/scripts/release/write-release-identity.mjs",
   "build/scripts/release/release-containers.sh",
   "build/scripts/ci/build-container-image.sh",
   "build/server/docker-compose.selfhost.yml",
+  "build/server/docker-compose.dev-override.yml",
   "build/server/docker-compose.registry.yml",
   "build/server/docker-stack.registry.yml",
+  "build/scripts/server/prepare-swarm-state.sh",
   "client/frontends/nginx/myoxus.conf",
   ".forgejo/workflows/release-linux.yml",
   ".dockerignore",
@@ -164,12 +167,14 @@ function collectFailures(root) {
       "/myoxus-artifact/release.json",
       "client/frontends/nginx/myoxus.conf /myoxus-artifact/deployment/nginx/myoxus.conf",
       "materialize-static-artifacts.sh /myoxus-artifact/deployment/materialize-static-artifacts.sh",
+      "quickstart-selfhost.sh /myoxus-artifact/deployment/quickstart-selfhost.sh",
       "verify-public-static-root.sh /myoxus-artifact/deployment/verify-public-static-root.sh",
       "prepare-swarm-state.sh /myoxus-artifact/deployment/prepare-swarm-state.sh",
       "docker-stack.registry.yml /myoxus-artifact/deployment/docker-stack.registry.yml",
       "docker-compose.selfhost.yml /myoxus-artifact/deployment/docker-compose.selfhost.yml",
       "client/libs/icons/src/assets/platform/browser-favicon.svg /myoxus-artifact/canonical-style/product-mark.svg",
     ]);
+    assertAbsent(failures, root, path, ["docker-compose.dev-override.yml"]);
   }
   assertExists(
     failures,
@@ -209,6 +214,7 @@ function collectFailures(root) {
       "org.opencontainers.image.version",
       "release.json does not match its OCI release identity",
       "deployment/nginx/myoxus.conf",
+      "deployment/quickstart-selfhost.sh",
       "verify-public-static-root.sh",
       "deployment/prepare-swarm-state.sh",
       'chmod -R a+rX "$STAGE_DIR"',
@@ -221,6 +227,24 @@ function collectFailures(root) {
     root,
     "build/scripts/frontends/verify-public-static-root.sh",
     ["sourceMappingURL", "-name '*.map'"],
+  );
+  assertPresent(
+    failures,
+    root,
+    "build/scripts/frontends/quickstart-selfhost.sh",
+    [
+      "--profile",
+      "--check",
+      "--upgrade",
+      "prepare-templates.sh",
+      "materialize-static-artifacts.sh",
+    ],
+  );
+  assertAbsent(
+    failures,
+    root,
+    "build/scripts/frontends/quickstart-selfhost.sh",
+    ["require-runtime-profile.sh"],
   );
 
   assertPresent(failures, root, "client/frontends/nginx/myoxus.conf", [
@@ -252,9 +276,12 @@ function collectFailures(root) {
   assertPresent(failures, root, "build/server/docker-compose.selfhost.yml", [
     /^ {2}frontend:$/m,
     "image: ${MYOXUS_NGINX_IMAGE:-nginx:stable-alpine}",
+    "RUN_MODE: ${RUN_MODE:-production}",
+    "MYOXUS__SERVER__ORIGIN: ${MYOXUS_SERVER_ORIGIN:-http://localhost:3010}",
+    "${MYOXUS_FRONTEND_BIND_HOST:-127.0.0.1}:${MYOXUS_FRONTEND_PORT:-3010}:3010",
     "MYOXUS_FRONTEND_ASSET_ROOT",
     "/deployment/nginx/myoxus.conf:/etc/nginx/myoxus.conf.template:ro",
-    "MYOXUS_QA_ARTIFACT_DIR:-../../playwright/.qa}:/usr/share/nginx/qa:ro",
+    "${MYOXUS_STYLE_HOST_DIR:-./runtime-style}:/usr/share/nginx/frontends/style:ro",
   ]);
   assertAbsent(failures, root, "build/server/docker-compose.selfhost.yml", [
     /^ {2}web-frontend:$/m,
@@ -262,11 +289,32 @@ function collectFailures(root) {
     /^ {2}frontends-gateway:$/m,
     "Dockerfile.gateway",
     ":/usr/share/nginx/frontends/qa:ro",
+    ":/usr/share/nginx/qa:ro",
+    "RUN_MODE: ${RUN_MODE:-development}",
+    "192.168.30.10",
+    "../../client/branding",
+    "../../playwright/.qa",
+    "dockerfile: build/server/Dockerfile",
+    "POSTGRES_PORT:-5432",
+    "REDIS_PORT:-6379",
+    "MYOXUS_PUBLIC_PORT:-3001",
+    '"8080:8080"',
+    "git.blume29.de",
   ]);
+  assertPresent(
+    failures,
+    root,
+    "build/server/docker-compose.dev-override.yml",
+    [
+      "dockerfile: build/server/Dockerfile",
+      "MYOXUS_QA_ARTIFACT_DIR:-../../playwright/.qa}:/usr/share/nginx/qa:ro",
+    ],
+  );
 
   assertPresent(failures, root, "build/server/docker-stack.registry.yml", [
     /^ {2}frontend:$/m,
     "image: ${MYOXUS_NGINX_IMAGE:-nginx:stable-alpine}",
+    "${MYOXUS_IMAGE_PREFIX:-ghcr.io/superions}/myoxus:",
     "MYOXUS_FRONTEND_ASSET_ROOT",
     "/deployment/nginx/myoxus.conf",
   ]);
@@ -275,15 +323,25 @@ function collectFailures(root) {
     /^ {2}admin-frontend:$/m,
     /^ {2}frontends-gateway:$/m,
     "myoxus-frontends-gateway",
+    "git.blume29.de/myoxus",
   ]);
 
   assertPresent(failures, root, "build/server/docker-compose.registry.yml", [
     "MYOXUS_SERVER_IMAGE_TAG",
+    "${MYOXUS_IMAGE_PREFIX:-ghcr.io/superions}/myoxus:",
   ]);
   assertAbsent(failures, root, "build/server/docker-compose.registry.yml", [
     "myoxus-web-frontend",
     "myoxus-admin-frontend",
     "myoxus-frontends-gateway",
+    "git.blume29.de/myoxus",
+  ]);
+
+  assertPresent(failures, root, "build/scripts/server/prepare-swarm-state.sh", [
+    "${MYOXUS_IMAGE_PREFIX:-ghcr.io/superions}/myoxus:",
+  ]);
+  assertAbsent(failures, root, "build/scripts/server/prepare-swarm-state.sh", [
+    "git.blume29.de/myoxus",
   ]);
 
   assertPresent(failures, root, ".forgejo/workflows/release-linux.yml", [

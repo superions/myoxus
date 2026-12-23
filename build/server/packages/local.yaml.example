@@ -10,11 +10,6 @@ crypto:
 storage:
   backend: "local"
   root: "/var/lib/myoxus/storage"
-  pdf_fonts:
-    driver: opendal
-    opendal:
-      backend: fs
-      root: "/var/lib/myoxus/pdf-fonts"
 branding:
   style_dir: "/var/lib/myoxus/style"
 git_sync:

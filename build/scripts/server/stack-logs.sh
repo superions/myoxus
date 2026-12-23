@@ -13,6 +13,11 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+if [ -n "${MYOXUS_RUNTIME_PROFILE:-}" ]; then
+  # shellcheck source=build/scripts/server/require-runtime-profile.sh
+  source "$REPO_ROOT/build/scripts/server/require-runtime-profile.sh" verify
+fi
 COMPOSE_FILE="$REPO_ROOT/build/server/docker-compose.selfhost.yml"
+DEV_OVERRIDE_FILE="$REPO_ROOT/build/server/docker-compose.dev-override.yml"
 
-docker compose -f "$COMPOSE_FILE" logs -f "$@"
+docker compose -f "$COMPOSE_FILE" -f "$DEV_OVERRIDE_FILE" logs -f "$@"

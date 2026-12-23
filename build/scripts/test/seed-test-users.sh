@@ -62,7 +62,9 @@ fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 COMPOSE_FILE="$REPO_ROOT/build/server/docker-compose.selfhost.yml"
-PSQL=(docker compose -f "$COMPOSE_FILE" exec -T postgres psql -U "${POSTGRES_USER:-myoxus}" -d "${POSTGRES_DB:-myoxus}")
+DEV_OVERRIDE_FILE="$REPO_ROOT/build/server/docker-compose.dev-override.yml"
+COMPOSE_ARGS=(-f "$COMPOSE_FILE" -f "$DEV_OVERRIDE_FILE")
+PSQL=(docker compose "${COMPOSE_ARGS[@]}" exec -T postgres psql -U "${POSTGRES_USER:-myoxus}" -d "${POSTGRES_DB:-myoxus}")
 CLI_MODE="${MYOXUS_SEED_CLI_MODE:-auto}"
 SEED_DOC_DIR="$REPO_ROOT/build/fixtures/seed-documents/complex"
 SEED_DOC_CONTAINER_DIR="/tmp/seed-documents/complex"
@@ -78,9 +80,9 @@ info() { echo -e "${YELLOW}[..]${NC}  $*"; }
 fail() { echo -e "${RED}[!!]${NC}  $*" >&2; }
 
 if [[ "$CLI_MODE" != "local" ]] \
-    && docker compose -f "$COMPOSE_FILE" ps -q api >/dev/null 2>&1 \
-    && docker compose -f "$COMPOSE_FILE" exec -T api myoxus-cli --version >/dev/null 2>&1; then
-    CLI=(docker compose -f "$COMPOSE_FILE" exec -T api myoxus-cli)
+    && docker compose "${COMPOSE_ARGS[@]}" ps -q api >/dev/null 2>&1 \
+    && docker compose "${COMPOSE_ARGS[@]}" exec -T api myoxus-cli --version >/dev/null 2>&1; then
+    CLI=(docker compose "${COMPOSE_ARGS[@]}" exec -T api myoxus-cli)
     CLI_RUNS_IN_API_CONTAINER=true
 else
     if [[ "$CLI_MODE" == "container" ]]; then
@@ -161,7 +163,7 @@ sync_seed_documents_to_api_container() {
     info "Copying complex seed document fixtures into the API container..."
     # Copy the named parent into existing /tmp; repeated copies merge at the
     # same path. Import uses the explicit source list, not stale directory files.
-    docker compose -f "$COMPOSE_FILE" cp "$REPO_ROOT/build/fixtures/seed-documents" api:/tmp >/dev/null
+    docker compose "${COMPOSE_ARGS[@]}" cp "$REPO_ROOT/build/fixtures/seed-documents" api:/tmp >/dev/null
 }
 
 seed_complex_documents() {

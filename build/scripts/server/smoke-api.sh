@@ -27,7 +27,7 @@ if [ -n "${MYOXUS_RUNTIME_PROFILE:-}" ]; then
   source "$SCRIPT_DIR/require-runtime-profile.sh"
 fi
 
-API_CONTAINER="$(docker compose -f "$REPO_ROOT/build/server/docker-compose.selfhost.yml" ps --status running --quiet api)"
+API_CONTAINER="$(docker compose -f "$REPO_ROOT/build/server/docker-compose.selfhost.yml" -f "$REPO_ROOT/build/server/docker-compose.dev-override.yml" ps --status running --quiet api)"
 if [ -z "$API_CONTAINER" ]; then
   echo "[FAIL] No running API container in the selected Compose project."
   exit 1

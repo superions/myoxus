@@ -33,6 +33,7 @@ COPY client/libs/icons/src/assets/platform/browser-favicon.svg /myoxus-artifact/
 COPY client/frontends/nginx/myoxus.conf /myoxus-artifact/deployment/nginx/myoxus.conf
 COPY build/scripts/frontends/render-basepath-nginx.sh /myoxus-artifact/deployment/nginx/render-basepath-nginx.sh
 COPY build/scripts/frontends/materialize-static-artifacts.sh /myoxus-artifact/deployment/materialize-static-artifacts.sh
+COPY build/scripts/frontends/quickstart-selfhost.sh /myoxus-artifact/deployment/quickstart-selfhost.sh
 COPY build/scripts/frontends/verify-public-static-root.sh /myoxus-artifact/deployment/verify-public-static-root.sh
 COPY build/scripts/server/prepare-swarm-state.sh /myoxus-artifact/deployment/prepare-swarm-state.sh
 COPY build/scripts/server/prepare-templates.sh /myoxus-artifact/deployment/prepare-templates.sh

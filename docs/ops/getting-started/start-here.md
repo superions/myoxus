@@ -20,10 +20,14 @@ it, and check the [cluster requirements](../deployment/multi-instance.md) first.
 
 ## 2. Install and create the first administrator
 
-Follow [Install Myoxus](./installation.md) for prerequisites, the container or
-manual Linux procedure, startup checks and the first administrator account.
-Before startup, set the exact public URL, configure TLS and protect the database
-and application-encryption secrets. Keep runtime files on persistent storage.
+For the quickest Docker Compose setup on a single host (including 2–4 GiB
+homelab/VPS hosts), start with the
+[Two-minute Quickstart](../deployment/docker.md#two-minute-quickstart-recommended).
+For other deployment methods, follow [Install Myoxus](./installation.md) for
+prerequisites, native packages or manual Linux installation, startup checks and
+the first administrator account. Before exposing Myoxus externally, set the exact
+public URL, configure TLS and keep runtime files and secrets on persistent
+storage.
 
 Verify API readiness, Web/Admin delivery and login through the public URL.
 Create a document, reload it and check that its content persists. Upload and

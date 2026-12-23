@@ -4,6 +4,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 DEV_DIR="$REPO_ROOT/tmp/dev"
 COMPOSE_FILE="$REPO_ROOT/build/server/docker-compose.selfhost.yml"
+DEV_OVERRIDE_FILE="$REPO_ROOT/build/server/docker-compose.dev-override.yml"
 STOP_INFRA=false
 
 # Command names alone do not establish ownership on shared development hosts.
@@ -81,7 +82,7 @@ done
 
 if [[ "$STOP_INFRA" == true ]]; then
   echo "[INFO] stopping Docker data services postgres/valkey"
-  (cd "$REPO_ROOT/build/server" && docker compose -f "$COMPOSE_FILE" stop postgres valkey >/dev/null)
+  (cd "$REPO_ROOT/build/server" && docker compose -f "$COMPOSE_FILE" -f "$DEV_OVERRIDE_FILE" stop postgres valkey >/dev/null)
 fi
 
 echo "[PASS] dev processes stopped"

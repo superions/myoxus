@@ -14,6 +14,7 @@ All wrapper scripts in this guide (e.g. `build/scripts/server/stack-up.sh`) work
 <summary>On this page</summary>
 
 - [Plan the single-host installation](#plan-the-single-host-installation)
+- [Two-minute Quickstart (recommended)](#two-minute-quickstart-recommended)
 - [Compose files](#compose-files)
 - [Deploy published Myoxus images](#deploy-published-myoxus-images)
 - [Services in docker-compose.selfhost.yml](#services-in-docker-composeselfhostyml)
@@ -37,17 +38,71 @@ Redis and the Nginx frontend. See the [topology diagram](../getting-started/inst
 and [sizing estimates](./sizing.md) before provisioning the host. An API memory
 ceiling is not the RAM requirement for the entire stack.
 
+## Two-minute Quickstart (recommended)
+
+Start from any empty directory on a Linux host with Docker, Docker Compose v2,
+`curl`, `tar`, and `flock` (`util-linux`). Choose a published tag from
+[Myoxus releases on GitHub](https://github.com/superions/myoxus/releases) and
+run the bundled `quickstart-selfhost.sh` helper:
+
+```bash
+mkdir -p myoxus && cd myoxus
+export MYOXUS_VERSION=<release-tag>
+
+# Extract the self-contained deployment bundle from the Web static OCI artifact
+docker pull "ghcr.io/superions/myoxus-web-frontend:${MYOXUS_VERSION}"
+cid="$(docker create "ghcr.io/superions/myoxus-web-frontend:${MYOXUS_VERSION}" /__myoxus_static_artifact_only__)"
+docker cp "$cid:/myoxus-artifact/deployment/." ./myoxus-deployment/
+docker rm "$cid" >/dev/null
+chmod +x ./myoxus-deployment/*.sh ./myoxus-deployment/nginx/*.sh
+
+# Bootstrap secrets, directories, frontends, templates, and start (Small/Homelab 2-4 GiB profile)
+./myoxus-deployment/quickstart-selfhost.sh --version "$MYOXUS_VERSION" --profile small
+```
+
+For a 16 GiB+ team host, pass `--profile standard`. To expose Myoxus behind an
+HTTPS reverse proxy, pass `--origin https://myoxus.example.com`.
+
+What `quickstart-selfhost.sh` does (idempotently, without a Git checkout):
+
+- creates persistent state under `./myoxus-state/` (`data`, `runtime-config/local.yaml`,
+  `runtime-style`, `templates`, `frontends`, and `secrets`);
+- generates cryptographically random `postgres_password` and 64-character hex
+  `crypto_private_key` files (`0600`, owned by `1000:1000`) when absent, never
+  overwriting existing secrets or `local.yaml`;
+- verifies and materializes Web + Admin static OCI artifacts and server templates;
+- writes `./myoxus-state/.env` (`0600`, secret paths only) with paired memory and
+  swap limits and starts the Compose stack with PostgreSQL, Valkey, and API kept
+  internal and Nginx bound to `127.0.0.1:3010`;
+- polls `/health`, `/ready`, and `/adminfrontend/` until ready.
+
+Then open `http://localhost:3010/adminfrontend/setup` to create the first
+administrator account.
+
+For ongoing maintenance:
+
+```bash
+# Read-only health, readiness, secret-permission, and release-identity check
+./myoxus-deployment/quickstart-selfhost.sh --check --state-dir ./myoxus-state
+
+# Upgrade to a newer tag (preserves secrets, DB volumes, and runtime-config/local.yaml)
+./myoxus-deployment/quickstart-selfhost.sh --upgrade --version <new-tag> --state-dir ./myoxus-state
+```
+
 ## Compose files
 
-| File                                       | Purpose                                                |
-| ------------------------------------------ | ------------------------------------------------------ |
-| `build/server/docker-compose.yml`          | Development: API + PostgreSQL + Redis, no frontends    |
-| `build/server/docker-compose.redis.yml`    | Development: API + PostgreSQL + Redis                  |
-| `build/server/docker-compose.selfhost.yml` | Selfhost runtime: PostgreSQL, Redis, API, frontends    |
-| `build/server/docker-compose.registry.yml` | Registry overlay for the published Myoxus server image |
+| File                                           | Purpose                                                                                             |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `build/server/docker-compose.yml`              | Development: API + PostgreSQL + Valkey, no frontends                                                |
+| `build/server/docker-compose.redis.yml`        | Development: API + PostgreSQL + Valkey                                                              |
+| `build/server/docker-compose.selfhost.yml`     | Operator selfhost runtime: PostgreSQL, Valkey, API, frontends (internal DB/cache/API, loopback web) |
+| `build/server/docker-compose.registry.yml`     | Registry overlay for the published Myoxus server image (`ghcr.io/superions` by default)             |
+| `build/server/docker-compose.dev-override.yml` | Development-only overlay: local API source build, host DB/cache/API ports, and QA mount             |
 
 The release deployment bundle owns `docker-compose.selfhost.yml` and its
-registry overlay. Use the repository copy only for a source-built local stack.
+registry overlay. Operator deployments never need a Git checkout or
+`docker-compose.dev-override.yml`; repository dev wrappers apply the dev
+overlay automatically when building from source.
 
 ```mermaid
 flowchart LR
@@ -64,11 +119,11 @@ flowchart LR
 
 A published Myoxus release consists of exactly three OCI artifacts:
 
-| Artifact                                  | Image                                               |
-| ----------------------------------------- | --------------------------------------------------- |
-| Rust server                               | `git.blume29.de/myoxus/myoxus:<tag>`                |
-| Web static artifact and deployment bundle | `git.blume29.de/myoxus/myoxus-web-frontend:<tag>`   |
-| Admin static artifact                     | `git.blume29.de/myoxus/myoxus-admin-frontend:<tag>` |
+| Artifact                                  | Image                                           |
+| ----------------------------------------- | ----------------------------------------------- |
+| Rust server                               | `ghcr.io/superions/myoxus:<tag>`                |
+| Web static artifact and deployment bundle | `ghcr.io/superions/myoxus-web-frontend:<tag>`   |
+| Admin static artifact                     | `ghcr.io/superions/myoxus-admin-frontend:<tag>` |
 
 Choose the matching Server/Web/Admin set from
 [Myoxus releases on GitHub](https://github.com/superions/myoxus/releases).
@@ -87,11 +142,10 @@ image. A moving development tag such as `wip` is suitable only for a development
 deployment. Registry authentication and visibility are properties of the
 selected release registry; verify pull access before the maintenance window.
 
-These are direct Forgejo package names under the `myoxus` package owner. Do not
-insert a repository or image subgroup between `myoxus` and the image name.
-Release jobs initially publish only an immutable commit tag; `wip` or a
-semantic version appears only after the common acceptance job has promoted the
-same digest.
+Set `MYOXUS_IMAGE_PREFIX` (default: `ghcr.io/superions`) only when pulling from
+a private mirror or alternate registry namespace. Release jobs initially publish
+only an immutable commit tag; semantic version tags appear only after the common
+acceptance job has promoted the same digest.
 
 Publication recovery does not require a new product version or a rebuild:
 
@@ -115,7 +169,7 @@ separate states; publication recovery does not deploy a stack.
 ```bash
 export MYOXUS_SERVER_IMAGE_TAG=<server-release-or-commit-sha>
 export MYOXUS_FRONTEND_IMAGE_TAG=<frontend-release-or-commit-sha>
-export MYOXUS_IMAGE_PREFIX=git.blume29.de/myoxus
+export MYOXUS_IMAGE_PREFIX=ghcr.io/superions
 export MYOXUS_SERVER_ORIGIN=https://myoxus.example.com
 export MYOXUS_STATE_ROOT="$PWD/myoxus-state"
 export MYOXUS_FRONTEND_ASSET_ROOT="$MYOXUS_STATE_ROOT/frontends/$MYOXUS_FRONTEND_IMAGE_TAG"
@@ -123,7 +177,6 @@ export MYOXUS_STYLE_HOST_DIR="$MYOXUS_STATE_ROOT/style"
 export MYOXUS_DATA_DIR="$MYOXUS_STATE_ROOT/data"
 export MYOXUS_RUNTIME_CONFIG_DIR="$MYOXUS_STATE_ROOT/runtime-config"
 export MYOXUS_TEMPLATE_HOST_DIR="$MYOXUS_STATE_ROOT/templates"
-export MYOXUS_QA_ARTIFACT_DIR="$MYOXUS_STATE_ROOT/qa"
 export MYOXUS_POSTGRES_PASSWORD_FILE="$MYOXUS_STATE_ROOT/secrets/postgres_password"
 export MYOXUS_CRYPTO_PRIVATE_KEY_FILE="$MYOXUS_STATE_ROOT/secrets/crypto_private_key"
 
@@ -137,7 +190,7 @@ docker rm "$deployment_container"
 chmod +x ./myoxus-deployment/*.sh ./myoxus-deployment/nginx/*.sh
 
 install -d "$MYOXUS_DATA_DIR" "$MYOXUS_RUNTIME_CONFIG_DIR" \
-  "$MYOXUS_STYLE_HOST_DIR" "$MYOXUS_QA_ARTIFACT_DIR" \
+  "$MYOXUS_STYLE_HOST_DIR" \
   "$(dirname "$MYOXUS_POSTGRES_PASSWORD_FILE")"
 test -f "$MYOXUS_RUNTIME_CONFIG_DIR/local.yaml" || printf '{}\n' >"$MYOXUS_RUNTIME_CONFIG_DIR/local.yaml"
 test -f "$MYOXUS_POSTGRES_PASSWORD_FILE" || openssl rand -hex 32 >"$MYOXUS_POSTGRES_PASSWORD_FILE"
@@ -171,12 +224,14 @@ docker compose \
 
 Replace the example origin with the real DNS name and configure the TLS edge
 from [Reverse proxy and TLS](./reverse-proxy.md) before allowing user access.
-The published Compose file exposes API, PostgreSQL and Redis host ports;
-restrict these to loopback/private networking or remove their published
-mappings in an operator-owned overlay. If the TLS proxy runs on another host,
-allow only that proxy to reach frontend port 3010. Preserve the deployment
-variables in an owner-restricted operator environment file and load it for
-subsequent maintenance; the shell exports above do not survive a new session.
+The published `docker-compose.selfhost.yml` keeps PostgreSQL, Valkey, API, and
+optional veraPDF strictly internal to the Compose network and binds only the
+frontend Nginx port to `127.0.0.1:${MYOXUS_FRONTEND_PORT:-3010}`. If the TLS
+proxy runs on another host, set `MYOXUS_FRONTEND_BIND_HOST` to the private
+interface address and restrict firewall access to that proxy. Preserve the
+deployment variables in an owner-restricted operator environment file (`.env`)
+and load it for subsequent maintenance; the shell exports above do not survive a
+new session.
 
 The paths above must resolve below the newly selected dedicated
 `MYOXUS_STATE_ROOT`; stop if `realpath` shows an existing unrelated directory.
@@ -221,38 +276,65 @@ The compose file uses shell environment variables (with defaults) to control con
 | Variable                         | Default                                                                                        | Description                                                                                                                                                                             |
 | -------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POSTGRES_USER`                  | `myoxus`                                                                                       | PostgreSQL user                                                                                                                                                                         |
-| `POSTGRES_PASSWORD`              | `myoxus`                                                                                       | Development-only value used by the wrapper when creating a missing password secret                                                                                                      |
+| `POSTGRES_PASSWORD`              | `myoxus`                                                                                       | Development-only value used by repo wrappers when creating a missing password secret                                                                                                    |
 | `MYOXUS_POSTGRES_PASSWORD_FILE`  | `./runtime-secrets/postgres_password`                                                          | Host file used as the PostgreSQL password secret                                                                                                                                        |
 | `MYOXUS_CRYPTO_PRIVATE_KEY_FILE` | `./runtime-secrets/crypto_private_key`                                                         | Host file used as the application crypto secret                                                                                                                                         |
 | `POSTGRES_DB`                    | `myoxus`                                                                                       | Database name                                                                                                                                                                           |
-| `POSTGRES_PORT`                  | `5432`                                                                                         | Host port for PostgreSQL                                                                                                                                                                |
-| `POSTGRES_DATA_VOLUME`           | `myoxus-postgres-data`                                                                         | Docker volume for Postgres data                                                                                                                                                         |
-| `REDIS_PORT`                     | `6379`                                                                                         | Host port for Redis                                                                                                                                                                     |
-| `REDIS_DATA_VOLUME`              | `myoxus-redis-data`                                                                            | Docker volume for Redis data                                                                                                                                                            |
-| `RUN_MODE`                       | `development`                                                                                  | Config mode: loads `server/config/${RUN_MODE}.yaml` if present                                                                                                                          |
-| `MYOXUS_SERVER_PORT`             | `3001`                                                                                         | API listen port inside container                                                                                                                                                        |
-| `MYOXUS_PUBLIC_PORT`             | `3001`                                                                                         | API port exposed on the host                                                                                                                                                            |
-| `MYOXUS_SERVER_ORIGIN`           | `http://192.168.30.10:3010`                                                                    | Public URL override. **This default is a local development address. MUST be set to your real public URL in production.**                                                                |
+| `POSTGRES_DATA_VOLUME`           | `myoxus-postgres-data`                                                                         | Docker volume for PostgreSQL data                                                                                                                                                       |
+| `POSTGRES_MEMORY_LIMIT`          | `4g` (`1g` in Small/Homelab profile)                                                           | PostgreSQL container RAM ceiling                                                                                                                                                        |
+| `POSTGRES_MEMORY_SWAP_LIMIT`     | `5g` (`1536m` in Small/Homelab profile)                                                        | PostgreSQL container RAM + swap ceiling                                                                                                                                                 |
+| `VALKEY_DATA_VOLUME`             | `myoxus-redis-data` (alias `REDIS_DATA_VOLUME`)                                                | Docker volume for Valkey / Redis data                                                                                                                                                   |
+| `VALKEY_MEMORY_LIMIT`            | `2g` (`512m` in Small/Homelab profile; alias `REDIS_MEMORY_LIMIT`)                             | Valkey container RAM ceiling                                                                                                                                                            |
+| `VALKEY_MEMORY_SWAP_LIMIT`       | `3g` (`768m` in Small/Homelab profile; alias `REDIS_MEMORY_SWAP_LIMIT`)                        | Valkey container RAM + swap ceiling                                                                                                                                                     |
+| `RUN_MODE`                       | `production` (`development` in `docker-compose.dev-override.yml`)                              | Config mode: loads `server/config/${RUN_MODE}.yaml` if present                                                                                                                          |
+| `MYOXUS_SERVER_PORT`             | `3001`                                                                                         | API listen port inside the Compose network                                                                                                                                              |
+| `MYOXUS_SERVER_ORIGIN`           | `http://localhost:3010`                                                                        | Public browser URL override. Set to your real HTTPS origin before exposing externally.                                                                                                  |
 | `MYOXUS_API_USER`                | `1000:1000`                                                                                    | UID:GID for API container process                                                                                                                                                       |
+| `MYOXUS_API_MEMORY_LIMIT`        | `6g` (`2g` in Small/Homelab profile)                                                           | API, embedded workers, and PDF compiler RAM ceiling                                                                                                                                     |
+| `MYOXUS_API_MEMORY_SWAP_LIMIT`   | `8g` (`2560m` in Small/Homelab profile)                                                        | API container RAM + swap ceiling                                                                                                                                                        |
 | `MYOXUS_DATA_DIR`                | `./data`                                                                                       | Host directory for all runtime data (storage, logs, git-sync). Mounted at `/opt/myoxus/data` inside the container.                                                                      |
 | `MYOXUS_RUNTIME_CONFIG_DIR`      | `./runtime-config`                                                                             | Writable host directory mounted at `/opt/myoxus/runtime-config`; contains the Admin writeback mirror                                                                                    |
 | `MYOXUS_TEMPLATE_HOST_DIR`       | `./templates`                                                                                  | Complete template root mounted read-only at `/opt/myoxus/templates`                                                                                                                     |
 | `MYOXUS_STORAGE_ROOT`            | `/opt/myoxus/data/storage`                                                                     | Blob storage path inside container (override if using custom layout)                                                                                                                    |
 | `MYOXUS_LOG_FILE_PATH`           | `/opt/myoxus/data/logs/myoxus.log`                                                             | Log file path inside container                                                                                                                                                          |
 | `MYOXUS_GIT_SYNC_REPO_BASE_DIR`  | `/opt/myoxus/data/git-sync`                                                                    | Git-sync mirror repo directory inside container                                                                                                                                         |
-| `MYOXUS_FRONTEND_PORT`           | `3010`                                                                                         | Public frontend port exposed on the host                                                                                                                                                |
-| `CARGO_BUILD_JOBS`               | `8`                                                                                            | Cargo parallelism for source-built API images. Lower this on memory-constrained hosts; higher values require a dedicated builder or explicit host approval (dev-01: 16; dev-02: 16).    |
+| `MYOXUS_FRONTEND_BIND_HOST`      | `127.0.0.1`                                                                                    | Host interface bound by the frontend Nginx port (`127.0.0.1` keeps ingress loopback-only behind a local TLS proxy)                                                                      |
+| `MYOXUS_FRONTEND_PORT`           | `3010`                                                                                         | Frontend Nginx port published on `MYOXUS_FRONTEND_BIND_HOST`                                                                                                                            |
+| `MYOXUS_IMAGE_PREFIX`            | `ghcr.io/superions`                                                                            | Registry prefix for published OCI images in `docker-compose.registry.yml`                                                                                                               |
 | `MYOXUS_FRONTEND_ASSET_ROOT`     | `./runtime-frontends/current`                                                                  | Materialized Web/Admin/deployment directory mounted read-only in Nginx                                                                                                                  |
 | `MYOXUS_NGINX_IMAGE`             | `nginx:stable-alpine`                                                                          | Operator-selected Nginx image, updated independently from Myoxus                                                                                                                        |
-| `MYOXUS_VERAPDF_IMAGE`           | `verapdf/rest:v1.30.4@sha256:09ce9242f5ea27bfb464334cee5e984ef50d7b1f6f7d7e51fe6e933cfdd8d49d` | Digest-pinned optional PDF/A validator image (`--profile pdfa`)                                                                                                                         |
+| `MYOXUS_VERAPDF_IMAGE`           | `verapdf/rest:v1.30.4@sha256:09ce9242f5ea27bfb464334cee5e984ef50d7b1f6f7d7e51fe6e933cfdd8d49d` | Digest-pinned optional PDF/A validator image (`--profile pdfa`, internal to Compose network)                                                                                            |
 | `MYOXUS_FRONTEND_BASE_PATH`      | _(empty)_                                                                                      | Optional base path prefix (e.g. `/myoxus`)                                                                                                                                              |
-| `MYOXUS_STYLE_HOST_DIR`          | `../../client/branding`                                                                        | Host directory for operator branding assets; writable by API and read-only in Nginx                                                                                                     |
+| `MYOXUS_STYLE_HOST_DIR`          | `./runtime-style`                                                                              | Host directory for operator branding assets; writable by API and read-only in Nginx                                                                                                     |
 | `POSTGRES_IMAGE_TAG`             | `pg18`                                                                                         | PostgreSQL image tag (default `pg18`; legacy `pg16`/`pg17` requires `POSTGRES_DATA_MOUNT=/var/lib/postgresql/data`)                                                                     |
 | `POSTGRES_DATA_MOUNT`            | `/var/lib/postgresql`                                                                          | In-container mount path for `POSTGRES_DATA_VOLUME`. Default `/var/lib/postgresql` matches PostgreSQL 18+; set `/var/lib/postgresql/data` only while retaining a legacy PG 16/17 volume. |
-| `REDIS_IMAGE`                    | `valkey/valkey:${REDIS_IMAGE_TAG:-9}`                                                          | Full Valkey/Redis-compatible image override (e.g. `valkey/valkey:9-alpine`, `redis:8`, or a mirrored digest)                                                                            |
-| `REDIS_IMAGE_TAG`                | `9`                                                                                            | Valkey image tag used when `REDIS_IMAGE` is unset (e.g. `9`, `9-alpine`)                                                                                                                |
+| `VALKEY_IMAGE`                   | `valkey/valkey:${VALKEY_IMAGE_TAG:-9}` (alias `REDIS_IMAGE`)                                   | Full Valkey/Redis-compatible image override (e.g. `valkey/valkey:9-alpine`, `redis:8`, or a mirrored digest)                                                                            |
+| `VALKEY_IMAGE_TAG`               | `9` (alias `REDIS_IMAGE_TAG`)                                                                  | Valkey image tag used when `VALKEY_IMAGE` is unset (e.g. `9`, `9-alpine`)                                                                                                               |
 
-For production deployments, set `RUN_MODE=production` explicitly.
+Host ports for PostgreSQL (`POSTGRES_PORT=5432`), Valkey (`VALKEY_PORT=6379`),
+API (`MYOXUS_PUBLIC_PORT=3001`), and veraPDF (`8080`), as well as `CARGO_BUILD_JOBS`
+for local source builds, are defined only in `build/server/docker-compose.dev-override.yml`
+for repository development checkouts.
+
+### Memory profiles (Small/Homelab vs. Standard)
+
+The unmodified Compose stack defaults to the **Standard** memory ceilings
+(12 GiB combined ceilings for teams on 16 GiB+ hosts). For a 4 GiB VPS or
+homelab host (or a 2 GiB single-user evaluation host with light traffic), set
+the initial conservative **Small / Homelab** profile in `.env` — always pairing
+every `*_MEMORY_LIMIT` with its `*_MEMORY_SWAP_LIMIT` ceiling:
+
+```env
+MYOXUS_API_MEMORY_LIMIT=2g
+MYOXUS_API_MEMORY_SWAP_LIMIT=2560m
+POSTGRES_MEMORY_LIMIT=1g
+POSTGRES_MEMORY_SWAP_LIMIT=1536m
+VALKEY_MEMORY_LIMIT=512m
+VALKEY_MEMORY_SWAP_LIMIT=768m
+```
+
+These Small/Homelab ceilings are conservative initial targets (scheduled for
+empirical load/soak calibration); see [Sizing](./sizing.md) for host planning.
 
 ### Release secret files
 
@@ -271,13 +353,17 @@ export MYOXUS_SERVER_ORIGIN=https://myoxus.example.com
 
 ## Volume management
 
-The selfhost stack uses three named Docker volumes by default:
+The selfhost stack uses two named Docker volumes by default:
 
-| Volume                  | Contents                              |
-| ----------------------- | ------------------------------------- |
-| `myoxus-postgres-data`  | PostgreSQL database files             |
-| `myoxus-redis-data`     | Valkey / Redis AOF (append-only file) |
-| `myoxus-pdf-fonts-data` | Uploaded PDF font material            |
+| Volume                 | Contents                              |
+| ---------------------- | ------------------------------------- |
+| `myoxus-postgres-data` | PostgreSQL database files             |
+| `myoxus-redis-data`    | Valkey / Redis AOF (append-only file) |
+
+Uploaded PDF fonts, ICC profiles, PDF templates, and PDF brand assets are stored
+inside the primary blob storage root under `MYOXUS_DATA_DIR` (`storage/pdf-fonts/`,
+`storage/pdf-icc/`, `storage/pdf-templates/`, `storage/pdf-brand/`) or the
+configured S3/R2 bucket rather than a separate volume.
 
 > **Upgrading from Redis 7.4+ / Redis 8 to Valkey 9:** Valkey 9 cannot load
 > RDB or AOF files written by Redis 7.4+ or Redis 8. Because `myoxus-redis-data`

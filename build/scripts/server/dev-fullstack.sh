@@ -4,6 +4,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 DEV_DIR="$REPO_ROOT/tmp/dev"
 COMPOSE_FILE="$REPO_ROOT/build/server/docker-compose.selfhost.yml"
+DEV_OVERRIDE_FILE="$REPO_ROOT/build/server/docker-compose.dev-override.yml"
+COMPOSE_ARGS=(-f "$COMPOSE_FILE" -f "$DEV_OVERRIDE_FILE")
 mkdir -p "$DEV_DIR"
 
 POSTGRES_USER="${POSTGRES_USER:-myoxus}"
@@ -92,7 +94,7 @@ wait_cmd() {
     sleep 1
   done
   echo "[FAIL] $name did not become ready" >&2
-  docker compose -f "$COMPOSE_FILE" ps >&2 || true
+  docker compose "${COMPOSE_ARGS[@]}" ps >&2 || true
   tail -80 "$DEV_DIR/api-dev.log" >&2 || true
   exit 1
 }
@@ -121,10 +123,10 @@ legacy_redis_ids="$(docker ps -aq --filter "label=com.docker.compose.project=$CO
 if [[ -n "$legacy_redis_ids" ]]; then
   docker rm -f $legacy_redis_ids >/dev/null 2>&1 || true
 fi
-(cd "$REPO_ROOT/build/server" && docker compose -f "$COMPOSE_FILE" up -d postgres valkey)
+(cd "$REPO_ROOT/build/server" && docker compose "${COMPOSE_ARGS[@]}" up -d postgres valkey)
 
-wait_infra "postgres" docker compose -f "$COMPOSE_FILE" exec -T postgres pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
-wait_infra "valkey" docker compose -f "$COMPOSE_FILE" exec -T valkey sh -lc 'valkey-cli ping 2>/dev/null || redis-cli ping'
+wait_infra "postgres" docker compose "${COMPOSE_ARGS[@]}" exec -T postgres pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+wait_infra "valkey" docker compose "${COMPOSE_ARGS[@]}" exec -T valkey sh -lc 'valkey-cli ping 2>/dev/null || redis-cli ping'
 
 start_api
 wait_cmd "local api $API_ORIGIN/health" "${MYOXUS_DEV_API_START_TIMEOUT:-300}" curl -fsS "$API_ORIGIN/health"

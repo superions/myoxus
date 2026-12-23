@@ -658,3 +658,621 @@ async fn inv_create_comment_can_link_uploaded_attachment_keys() {
 
   helpers::cleanup_users(&pool, &[owner.id]).await;
 }
+
+/// V1P2-02: Verify that the authoritative global blob reference inventory and
+/// `unused.sql` protect every real object-storage prefix/table, fail closed on
+/// any dirty `document_blob_usage` row, and exclude non-object-storage owners.
+#[tokio::test]
+async fn authoritative_global_blob_reference_inventory_protects_all_namespaces_and_fences_dirty_usage() {
+  use myoxus_application::ports::blob::{
+    BlobReferenceInventoryPort, BlobStore, StorageKeyReferenceStatus, StorageObjectNamespace,
+  };
+  use myoxus_infrastructure::blob::SqlxBlobReferenceInventory;
+  use uuid::Uuid;
+
+  let pool = helpers::setup_pool().await;
+  let inventory = SqlxBlobReferenceInventory::new(pool.clone());
+  let blob_store = SqlxBlobStore::new(pool.clone());
+
+  // Clear any pre-existing dirty usage markers left by earlier serial tests so
+  // we observe a deterministic clean baseline before testing our dirty fence.
+  sqlx::query("UPDATE document_blob_usage SET dirty = false WHERE dirty = true")
+    .execute(&pool)
+    .await
+    .expect("clear stale dirty flags in isolated test db");
+
+  let user_id = helpers::create_user(&pool, "blob-inv-owner", false).await;
+  let ws_id = helpers::create_workspace(&pool, user_id).await;
+  let doc_id = helpers::create_doc(&pool, ws_id, user_id).await;
+  sqlx::query(
+    "INSERT INTO document_blob_usage (workspace_id, doc_id, keys, dirty)
+     VALUES ($1, $2, ARRAY[]::text[], false)
+     ON CONFLICT (workspace_id, doc_id) DO UPDATE SET dirty = false",
+  )
+  .bind(ws_id)
+  .bind(doc_id)
+  .execute(&pool)
+  .await
+  .expect("mark test doc usage clean");
+
+  let tag = Uuid::new_v4().simple().to_string();
+
+  // 1. Seed workspace blobs protected by each of the 4 newly added `unused.sql`
+  //    sources (`git_sync_blob_promotions`, `git_sync_file_baselines`,
+  //    `git_sync_file_conflicts`, `pdf_export_jobs`) plus an unreferenced blob.
+  let promo_stage_key = format!("git-sync-staging/{ws_id}/{tag}");
+  let promo_final_rel = format!("git-sync/promo-{tag}.png");
+  let promo_final_full = format!("{ws_id}/{promo_final_rel}");
+  let baseline_rel = format!("git-sync/baseline-{tag}.png");
+  let baseline_full = format!("{ws_id}/{baseline_rel}");
+  let conflict_rel = format!("git-sync/conflict-{tag}.png");
+  let conflict_full = format!("{ws_id}/{conflict_rel}");
+  let pdf_blob_id = Uuid::new_v4();
+  let pdf_rel = format!("pdf-export/{pdf_blob_id}");
+  let pdf_full = format!("{ws_id}/{pdf_rel}");
+  let pdf_root_full = format!("pdf-export/{pdf_blob_id}");
+  let unref_rel = format!("unreferenced-{tag}.bin");
+  let unref_full = format!("{ws_id}/{unref_rel}");
+
+  for rel in [&promo_final_rel, &baseline_rel, &conflict_rel, &pdf_rel, &unref_rel] {
+    sqlx::query(
+      "INSERT INTO blobs (workspace_id, key, size, mime, status)
+       VALUES ($1, $2, 128, 'application/octet-stream', 'completed')",
+    )
+    .bind(ws_id)
+    .bind(rel)
+    .execute(&pool)
+    .await
+    .expect("seed blob row");
+  }
+
+  let profile_id = Uuid::new_v4();
+  let run_id = Uuid::new_v4();
+  let promo_id = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO git_sync_profiles (id, workspace_id, owner_id, repo_url)
+     VALUES ($1, $2, $3, 'https://example.invalid/repo.git')",
+  )
+  .bind(profile_id)
+  .bind(ws_id)
+  .bind(user_id)
+  .execute(&pool)
+  .await
+  .expect("seed git_sync_profiles");
+  sqlx::query(
+    "INSERT INTO git_sync_runs (id, profile_id, direction, status, job_id)
+     VALUES ($1, $2, 'Bidirectional', 'Running', 'v1p2-02-test-job')",
+  )
+  .bind(run_id)
+  .bind(profile_id)
+  .execute(&pool)
+  .await
+  .expect("seed git_sync_runs");
+  sqlx::query(
+    "INSERT INTO git_sync_blob_promotions (id, run_id, profile_id, workspace_id, stage_key, final_key, db_committed)
+     VALUES ($1, $2, $3, $4, $5, $6, false)",
+  )
+  .bind(promo_id)
+  .bind(run_id)
+  .bind(profile_id)
+  .bind(ws_id)
+  .bind(&promo_stage_key)
+  .bind(&promo_final_full)
+  .execute(&pool)
+  .await
+  .expect("seed git_sync_blob_promotions");
+  sqlx::query(
+    "INSERT INTO git_sync_file_baselines (profile_id, blob_key, repo_path, content_hash)
+     VALUES ($1, $2, $3, $4)",
+  )
+  .bind(profile_id)
+  .bind(&baseline_rel)
+  .bind(format!("assets/{tag}.png"))
+  .bind("a".repeat(64))
+  .execute(&pool)
+  .await
+  .expect("seed git_sync_file_baselines");
+  sqlx::query(
+    "INSERT INTO git_sync_file_conflicts (profile_id, run_id, repo_path, blob_key)
+     VALUES ($1, $2, $3, $4)",
+  )
+  .bind(profile_id)
+  .bind(run_id)
+  .bind(format!("assets/conflict-{tag}.png"))
+  .bind(&conflict_rel)
+  .execute(&pool)
+  .await
+  .expect("seed git_sync_file_conflicts");
+
+  let pdf_job_id = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO pdf_export_jobs (id, workspace_id, doc_id, requested_by, options_hash, status, output_blob_id)
+     VALUES ($1, $2, $3, $4, $5, 'done', $6)",
+  )
+  .bind(pdf_job_id)
+  .bind(ws_id)
+  .bind(doc_id)
+  .bind(user_id)
+  .bind(format!("hash-{tag}"))
+  .bind(pdf_blob_id)
+  .execute(&pool)
+  .await
+  .expect("seed pdf_export_jobs");
+
+  // 2. Seed staging & multipart references.
+  let upload_id = Uuid::new_v4().to_string();
+  let mp_blob_rel = format!("mp-{tag}.bin");
+  let ws_multipart_key = format!("{ws_id}/multipart/{upload_id}/00001");
+  let global_multipart_key = format!("__multipart/{upload_id}/00001");
+  sqlx::query(
+    "INSERT INTO blobs (workspace_id, key, size, mime, status, upload_id)
+     VALUES ($1, $2, 1024, 'application/octet-stream', 'uploading', $3)",
+  )
+  .bind(ws_id)
+  .bind(&mp_blob_rel)
+  .bind(&upload_id)
+  .execute(&pool)
+  .await
+  .expect("seed active uploading multipart blob");
+  sqlx::query(
+    "INSERT INTO multipart_blob_parts (workspace_id, key, upload_id, part_number, etag)
+     VALUES ($1, $2, $3, 1, '\"etag-1\"')",
+  )
+  .bind(ws_id)
+  .bind(&mp_blob_rel)
+  .bind(&upload_id)
+  .execute(&pool)
+  .await
+  .expect("seed multipart_blob_parts");
+
+  let xws_op_id = Uuid::new_v4();
+  let xws_stage_key = format!("workspace-content/{xws_op_id}/objects/{}", "b".repeat(64));
+  sqlx::query(
+    "INSERT INTO workspace_content_operations (id, idempotency_id, actor_id, kind, source_workspace_id, status, manifest_hash)
+     VALUES ($1, $2, $3, 'copy', $4, 'running', $5)",
+  )
+  .bind(xws_op_id)
+  .bind(Uuid::new_v4())
+  .bind(user_id)
+  .bind(ws_id)
+  .bind("c".repeat(64))
+  .execute(&pool)
+  .await
+  .expect("seed workspace_content_operations");
+  sqlx::query(
+    "INSERT INTO workspace_content_operation_staging (operation_id, sequence, resource_workspace_id, resource_kind, resource_id, object_key, content_hash, size_bytes, publication_status)
+     VALUES ($1, 1, $2, 'document', $3, $4, $5, 64, 'staged')",
+  )
+  .bind(xws_op_id)
+  .bind(ws_id)
+  .bind(doc_id.to_string())
+  .bind(&xws_stage_key)
+  .bind("b".repeat(64))
+  .execute(&pool)
+  .await
+  .expect("seed workspace_content_operation_staging");
+
+  let ws_import_id = Uuid::new_v4();
+  let ws_import_key = format!("workspace-import/{user_id}/{ws_import_id}");
+  sqlx::query(
+    "INSERT INTO workspace_imports (id, actor_id, status, staging_object_key, config_fingerprint, expires_at)
+     VALUES ($1, $2, 'staged', $3, $4, NOW() + INTERVAL '1 day')",
+  )
+  .bind(ws_import_id)
+  .bind(user_id)
+  .bind(&ws_import_key)
+  .bind(format!("fp-{tag}"))
+  .execute(&pool)
+  .await
+  .expect("seed workspace_imports");
+
+  // 3. Seed global & asset namespaces.
+  let avatar_rel = format!("u-{tag}.png");
+  let avatar_full = format!("avatars/{avatar_rel}");
+  sqlx::query("UPDATE users SET avatar_key = $2 WHERE id = $1")
+    .bind(user_id)
+    .bind(&avatar_rel)
+    .execute(&pool)
+    .await
+    .expect("seed user avatar_key");
+
+  let copilot_session_id = Uuid::new_v4();
+  let copilot_output_key = format!("copilot-output/{ws_id}/{user_id}/{}", Uuid::new_v4());
+  let copilot_legacy_key = format!("copilot/legacy-{tag}.pdf");
+  sqlx::query("INSERT INTO copilot_sessions (id, user_id, workspace_id, title) VALUES ($1, $2, $3, 'inv-test')")
+    .bind(copilot_session_id)
+    .bind(user_id)
+    .bind(ws_id)
+    .execute(&pool)
+    .await
+    .expect("seed copilot_sessions");
+  sqlx::query(
+    "INSERT INTO copilot_messages (session_id, role, content)
+     VALUES ($1, 'assistant', jsonb_build_object('__attachmentRefs', jsonb_build_array(
+       jsonb_build_object('blobKey', $2::text),
+       jsonb_build_object('blobKey', $3::text)
+     )))",
+  )
+  .bind(copilot_session_id)
+  .bind(&copilot_output_key)
+  .bind(&copilot_legacy_key)
+  .execute(&pool)
+  .await
+  .expect("seed copilot_messages");
+
+  let pdf_brand_id = Uuid::new_v4();
+  let pdf_brand_key = format!("pdf-brand/{ws_id}/{tag}/logo");
+  let style_static_id = Uuid::new_v4();
+  let style_static_key = format!("style-static-{tag}.svg");
+  sqlx::query(
+    "INSERT INTO brand_assets (id, scope, workspace_id, slot, variant, quality_class, storage_kind, storage_key, public_path, mime, sha256)
+     VALUES ($1, 'workspace', $2, 'logo', 'large', 'print', 'pdf_blob', $3, NULL, 'image/png', $4),
+            ($5, 'workspace', $2, 'product_mark', 'mark', 'web', 'style_static', $6, '/style/test.svg', 'image/svg+xml', $4)",
+  )
+  .bind(pdf_brand_id)
+  .bind(ws_id)
+  .bind(&pdf_brand_key)
+  .bind("d".repeat(64))
+  .bind(style_static_id)
+  .bind(&style_static_key)
+  .execute(&pool)
+  .await
+  .expect("seed brand_assets");
+
+  let pdf_font_id = Uuid::new_v4();
+  let pdf_font_key = format!("pdf-fonts/{tag}/test.ttf");
+  sqlx::query(
+    "INSERT INTO pdf_fonts (id, family_name, style, weight, blob_key, sha256, license, license_status, uploaded_by)
+     VALUES ($1, $2, 'normal', 400, $3, $4, 'OFL-1.1', 'approved', $5)",
+  )
+  .bind(pdf_font_id)
+  .bind(format!("InvFont-{tag}"))
+  .bind(&pdf_font_key)
+  .bind(format!("f{tag:0<63}"))
+  .bind(user_id)
+  .execute(&pool)
+  .await
+  .expect("seed pdf_fonts");
+
+  let font_family_id = Uuid::new_v4();
+  let uploaded_font_asset_key = format!("pdf-fonts/uploaded-{tag}.ttf");
+  sqlx::query(
+    "INSERT INTO font_families (id, slug, display_name, css_family, generic_class, source, license_spdx, license_status)
+     VALUES ($1, $2, $2, $2, 'sans', 'uploaded', 'OFL-1.1', 'approved')",
+  )
+  .bind(font_family_id)
+  .bind(format!("uploaded-font-{tag}"))
+  .execute(&pool)
+  .await
+  .expect("seed uploaded font_families");
+  sqlx::query(
+    "INSERT INTO font_assets (family_id, usage, format, style, weight_min, weight_max, weight_default, asset_key, sha256, mime)
+     VALUES ($1, 'pdf', 'ttf', 'normal', 400, 400, 400, $2, $3, 'font/ttf')",
+  )
+  .bind(font_family_id)
+  .bind(&uploaded_font_asset_key)
+  .bind("e".repeat(64))
+  .execute(&pool)
+  .await
+  .expect("seed uploaded font_assets");
+
+  let pdf_icc_id = Uuid::new_v4();
+  let pdf_icc_key = format!("pdf-icc/{tag}/profile.icc");
+  sqlx::query(
+    "INSERT INTO pdf_icc_profiles (id, name, profile_type, blob_key, sha256, uploaded_by)
+     VALUES ($1, $2, 'sRGB', $3, $4, $5)",
+  )
+  .bind(pdf_icc_id)
+  .bind(format!("icc-{tag}"))
+  .bind(&pdf_icc_key)
+  .bind(format!("1{tag:0<63}"))
+  .bind(user_id)
+  .execute(&pool)
+  .await
+  .expect("seed pdf_icc_profiles");
+
+  let pdf_tpl_id = Uuid::new_v4();
+  let pdf_tpl_key = format!("pdf-templates/{pdf_tpl_id}/main.typ");
+  sqlx::query(
+    "INSERT INTO pdf_templates (id, slug, name, version, schema_version, created_by)
+     VALUES ($1, $2, $2, '1.0.0', '1', $3)",
+  )
+  .bind(pdf_tpl_id)
+  .bind(format!("tpl-{tag}"))
+  .bind(user_id)
+  .execute(&pool)
+  .await
+  .expect("seed pdf_templates");
+  sqlx::query(
+    "INSERT INTO pdf_template_files (template_id, file_path, blob_key, content_hash)
+     VALUES ($1, 'main.typ', $2, $3)",
+  )
+  .bind(pdf_tpl_id)
+  .bind(&pdf_tpl_key)
+  .bind("2".repeat(64))
+  .execute(&pool)
+  .await
+  .expect("seed pdf_template_files");
+
+  let tpl_entry_id = Uuid::new_v4();
+  let tpl_rev_id = Uuid::new_v4();
+  let tpl_import_job_id = Uuid::new_v4();
+  let tpl_bundle_key = format!("template-registry/bundles/deck-{tag}/1.0.0/{}.zip", "3".repeat(64));
+  let tpl_cover_key = format!(
+    "template-registry/previews/deck-{tag}/1.0.0/{}/cover.webp",
+    "3".repeat(64)
+  );
+  let tpl_layout_key = format!(
+    "template-registry/previews/deck-{tag}/1.0.0/{}/layouts/two-column.webp",
+    "3".repeat(64)
+  );
+  let tpl_import_blob_key = format!("template-registry/imports/{tpl_import_job_id}.zip");
+  sqlx::query("INSERT INTO template_catalog_entries (id, slug, title) VALUES ($1, $2, 'Inv Deck')")
+    .bind(tpl_entry_id)
+    .bind(format!("deck-{tag}"))
+    .execute(&pool)
+    .await
+    .expect("seed template_catalog_entries");
+  sqlx::query(
+    "INSERT INTO template_revisions (id, template_id, version, state, bundle_blob_id, preview_blob_id)
+     VALUES ($1, $2, '1.0.0', 'published', $3, $4)",
+  )
+  .bind(tpl_rev_id)
+  .bind(tpl_entry_id)
+  .bind(&tpl_bundle_key)
+  .bind(&tpl_cover_key)
+  .execute(&pool)
+  .await
+  .expect("seed template_revisions");
+  sqlx::query(
+    "INSERT INTO template_import_jobs (id, uploaded_blob_id, state)
+     VALUES ($1, $2, 'pending')",
+  )
+  .bind(tpl_import_job_id)
+  .bind(&tpl_import_blob_key)
+  .execute(&pool)
+  .await
+  .expect("seed template_import_jobs");
+
+  // --- Assertions on `unused.sql` ---
+  let filter_keys = vec![
+    promo_final_rel.clone(),
+    baseline_rel.clone(),
+    conflict_rel.clone(),
+    pdf_rel.clone(),
+    unref_rel.clone(),
+  ];
+  let (unused_total, unused_rows) = blob_store
+    .unused_blob_page(ws_id, 0, 20, Some(&filter_keys))
+    .await
+    .expect("unused_blob_page query")
+    .expect("unused_blob_page must be ready when dirty=false");
+  assert_eq!(
+    unused_total, 1,
+    "only the genuinely unreferenced blob may appear in unused.sql"
+  );
+  assert_eq!(unused_rows[0].key, unref_rel);
+
+  // --- Assertions on `collect_global_references` AND live `check_storage_key_status` ---
+  let snapshot = inventory
+    .collect_global_references("copilot/")
+    .await
+    .expect("collect global references");
+  assert!(snapshot.workspace_usage_fence_ready);
+
+  let expected_protected = [
+    (&promo_final_full, StorageObjectNamespace::WorkspaceBlob),
+    (&baseline_full, StorageObjectNamespace::WorkspaceBlob),
+    (&conflict_full, StorageObjectNamespace::WorkspaceBlob),
+    (&pdf_full, StorageObjectNamespace::WorkspaceBlob),
+    (&pdf_root_full, StorageObjectNamespace::PdfExport),
+    (&promo_stage_key, StorageObjectNamespace::GitSyncStaging),
+    (&ws_multipart_key, StorageObjectNamespace::MultipartStaging),
+    (&global_multipart_key, StorageObjectNamespace::MultipartStaging),
+    (&xws_stage_key, StorageObjectNamespace::WorkspaceContentStaging),
+    (&ws_import_key, StorageObjectNamespace::WorkspaceImportStaging),
+    (&avatar_full, StorageObjectNamespace::Avatars),
+    (&copilot_output_key, StorageObjectNamespace::Copilot),
+    (&copilot_legacy_key, StorageObjectNamespace::Copilot),
+    (&pdf_brand_key, StorageObjectNamespace::PdfBrand),
+    (&pdf_font_key, StorageObjectNamespace::PdfFonts),
+    (&uploaded_font_asset_key, StorageObjectNamespace::PdfFonts),
+    (&pdf_icc_key, StorageObjectNamespace::PdfIcc),
+    (&pdf_tpl_key, StorageObjectNamespace::PdfTemplates),
+    (&tpl_bundle_key, StorageObjectNamespace::TemplateRegistry),
+    (&tpl_cover_key, StorageObjectNamespace::TemplateRegistry),
+    (&tpl_layout_key, StorageObjectNamespace::TemplateRegistry),
+    (&tpl_import_blob_key, StorageObjectNamespace::TemplateRegistry),
+  ];
+
+  for (key, expected_ns) in expected_protected {
+    assert_eq!(
+      snapshot.classify_key(key, "copilot/"),
+      (expected_ns, StorageKeyReferenceStatus::Referenced),
+      "snapshot must protect live key {key}"
+    );
+    let live = inventory
+      .check_storage_key_status(key, "copilot/")
+      .await
+      .expect("live status check");
+    assert_eq!(
+      live,
+      StorageKeyReferenceStatus::Referenced,
+      "live check must protect key {key}"
+    );
+  }
+
+  // Non-object-storage `style_static` must NOT be inserted into `live_storage_keys`.
+  assert!(
+    !snapshot.live_storage_keys.contains(&style_static_key),
+    "style_static brand asset must stay excluded from object-storage inventory"
+  );
+
+  // Genuine unreferenced objects across namespaces are classified Unreferenced.
+  for unref_key in [
+    unref_full.as_str(),
+    "startup-probe/probe-1.txt",
+    "copilot-output/00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-000000000000/orphan",
+    "template-registry/previews/missing/1.0.0/dead/layouts/missing.webp",
+  ] {
+    assert_eq!(
+      snapshot.classify_key(unref_key, "copilot/").1,
+      StorageKeyReferenceStatus::Unreferenced,
+      "unreferenced key {unref_key} must be classified Unreferenced"
+    );
+    assert_eq!(
+      inventory
+        .check_storage_key_status(unref_key, "copilot/")
+        .await
+        .expect("live check for unreferenced"),
+      StorageKeyReferenceStatus::Unreferenced
+    );
+  }
+
+  // --- Global dirty `document_blob_usage` fence ---
+  sqlx::query("UPDATE document_blob_usage SET dirty = true WHERE workspace_id = $1 AND doc_id = $2")
+    .bind(ws_id)
+    .bind(doc_id)
+    .execute(&pool)
+    .await
+    .expect("set dirty fence");
+
+  let fenced_snapshot = inventory
+    .collect_global_references("copilot/")
+    .await
+    .expect("collect fenced snapshot");
+  assert!(!fenced_snapshot.workspace_usage_fence_ready);
+  assert_eq!(
+    fenced_snapshot.classify_key(&unref_full, "copilot/"),
+    (StorageObjectNamespace::WorkspaceBlob, StorageKeyReferenceStatus::Fenced),
+    "dirty document_blob_usage must fence workspace blob classification fail-closed"
+  );
+  assert_eq!(
+    inventory
+      .check_storage_key_status(&unref_full, "copilot/")
+      .await
+      .expect("live fenced check"),
+    StorageKeyReferenceStatus::Fenced
+  );
+  assert!(
+    blob_store
+      .unused_blob_page(ws_id, 0, 20, Some(&filter_keys))
+      .await
+      .expect("unused_blob_page while dirty")
+      .is_none(),
+    "unused.sql must fail closed when any document_blob_usage row is dirty"
+  );
+
+  // Clean up all seeded records explicitly, asserting every delete succeeds.
+  sqlx::query("DELETE FROM template_import_jobs WHERE id = $1")
+    .bind(tpl_import_job_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup template_import_jobs");
+  sqlx::query("DELETE FROM template_revisions WHERE id = $1")
+    .bind(tpl_rev_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup template_revisions");
+  sqlx::query("DELETE FROM template_catalog_entries WHERE id = $1")
+    .bind(tpl_entry_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup template_catalog_entries");
+  sqlx::query("DELETE FROM pdf_template_files WHERE template_id = $1")
+    .bind(pdf_tpl_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup pdf_template_files");
+  sqlx::query("DELETE FROM pdf_templates WHERE id = $1")
+    .bind(pdf_tpl_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup pdf_templates");
+  sqlx::query("DELETE FROM pdf_icc_profiles WHERE id = $1")
+    .bind(pdf_icc_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup pdf_icc_profiles");
+  sqlx::query("DELETE FROM font_assets WHERE family_id = $1")
+    .bind(font_family_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup font_assets");
+  sqlx::query("DELETE FROM font_families WHERE id = $1")
+    .bind(font_family_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup font_families");
+  sqlx::query("DELETE FROM pdf_fonts WHERE id = $1")
+    .bind(pdf_font_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup pdf_fonts");
+  sqlx::query("DELETE FROM brand_assets WHERE id = ANY($1)")
+    .bind([pdf_brand_id, style_static_id].as_slice())
+    .execute(&pool)
+    .await
+    .expect("cleanup brand_assets");
+  sqlx::query("DELETE FROM copilot_sessions WHERE id = $1")
+    .bind(copilot_session_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup copilot_sessions");
+  sqlx::query("DELETE FROM workspace_imports WHERE id = $1")
+    .bind(ws_import_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup workspace_imports");
+  sqlx::query("DELETE FROM workspace_content_operation_staging WHERE operation_id = $1")
+    .bind(xws_op_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup workspace_content_operation_staging");
+  sqlx::query("DELETE FROM workspace_content_operations WHERE id = $1")
+    .bind(xws_op_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup workspace_content_operations");
+  sqlx::query("DELETE FROM multipart_blob_parts WHERE workspace_id = $1")
+    .bind(ws_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup multipart_blob_parts");
+  sqlx::query("DELETE FROM pdf_export_jobs WHERE id = $1")
+    .bind(pdf_job_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup pdf_export_jobs");
+  sqlx::query("DELETE FROM git_sync_blob_promotions WHERE id = $1")
+    .bind(promo_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup git_sync_blob_promotions");
+  sqlx::query("DELETE FROM git_sync_file_conflicts WHERE profile_id = $1")
+    .bind(profile_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup git_sync_file_conflicts");
+  sqlx::query("DELETE FROM git_sync_file_baselines WHERE profile_id = $1")
+    .bind(profile_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup git_sync_file_baselines");
+  sqlx::query("DELETE FROM git_sync_runs WHERE id = $1")
+    .bind(run_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup git_sync_runs");
+  sqlx::query("DELETE FROM git_sync_profiles WHERE id = $1")
+    .bind(profile_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup git_sync_profiles");
+  sqlx::query("DELETE FROM workspaces WHERE id = $1")
+    .bind(ws_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup workspace");
+  helpers::cleanup_users(&pool, &[user_id]).await;
+}

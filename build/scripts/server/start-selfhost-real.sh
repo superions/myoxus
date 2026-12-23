@@ -5,6 +5,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 source "$REPO_ROOT/build/scripts/server/require-runtime-profile.sh" verify-build
 ROOT_DIR="$REPO_ROOT/build/server"
 COMPOSE_FILE="$ROOT_DIR/docker-compose.selfhost.yml"
+DEV_OVERRIDE_FILE="$ROOT_DIR/docker-compose.dev-override.yml"
+COMPOSE_ARGS=(-f "$COMPOSE_FILE" -f "$DEV_OVERRIDE_FILE")
 QA_ARTIFACT_DIR="${MYOXUS_QA_ARTIFACT_DIR:-$REPO_ROOT/playwright/.qa}"
 
 PUBLIC_HOST_DEFAULT="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
@@ -14,6 +16,7 @@ export POSTGRES_USER="${POSTGRES_USER:-myoxus}"
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-myoxus}"
 export POSTGRES_DB="${POSTGRES_DB:-myoxus}"
 export MYOXUS_PUBLIC_PORT="${MYOXUS_PUBLIC_PORT:-3001}"
+export MYOXUS_FRONTEND_BIND_HOST="${MYOXUS_FRONTEND_BIND_HOST:-0.0.0.0}"
 export MYOXUS_FRONTEND_PORT="${MYOXUS_FRONTEND_PORT:-3010}"
 export MYOXUS_SERVER_ORIGIN="${MYOXUS_SERVER_ORIGIN:-http://${PUBLIC_HOST}:${MYOXUS_FRONTEND_PORT}}"
 export MYOXUS_API_USER="${MYOXUS_API_USER:-1000:1000}"
@@ -74,7 +77,7 @@ echo "[INFO] api:      http://${PUBLIC_HOST}:${MYOXUS_PUBLIC_PORT}"
 "$REPO_ROOT/build/scripts/frontends/build-and-materialize-local.sh"
 
 cd "$ROOT_DIR"
-docker compose -f "$COMPOSE_FILE" build api
+docker compose "${COMPOSE_ARGS[@]}" build api
 MYOXUS_TEMPLATE_VALIDATOR_IMAGE="${MYOXUS_API_IMAGE:-myoxus-api:local}" prepare_myoxus_templates
 # Remove only an orphaned legacy `redis` service container from this compose project
 # so the renamed `valkey` service can bind its port cleanly without touching optional profiles.
@@ -83,7 +86,7 @@ legacy_redis_ids="$(docker ps -aq --filter "label=com.docker.compose.project=$CO
 if [[ -n "$legacy_redis_ids" ]]; then
   docker rm -f $legacy_redis_ids >/dev/null 2>&1 || true
 fi
-docker compose -f "$COMPOSE_FILE" up -d --no-build
+docker compose "${COMPOSE_ARGS[@]}" up -d --no-build
 
 for i in $(seq 1 90); do
   if curl -fsS "http://127.0.0.1:${MYOXUS_PUBLIC_PORT}/health" >/dev/null 2>&1 \
@@ -93,7 +96,7 @@ for i in $(seq 1 90); do
   fi
   if [ "$i" -eq 90 ]; then
     echo "[FAIL] services did not become healthy in time" >&2
-    docker compose -f "$COMPOSE_FILE" ps >&2 || true
+    docker compose "${COMPOSE_ARGS[@]}" ps >&2 || true
     exit 1
   fi
   sleep 2

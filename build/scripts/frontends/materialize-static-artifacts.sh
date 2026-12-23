@@ -266,6 +266,7 @@ done
 [ -f "$STAGE_DIR/deployment/nginx/myoxus.conf" ] || fail "Web artifact is missing the read-only operator Nginx template"
 [ -f "$STAGE_DIR/deployment/nginx/render-basepath-nginx.sh" ] || fail "Web artifact is missing the Nginx base-path renderer"
 [ -f "$STAGE_DIR/deployment/verify-public-static-root.sh" ] || fail "Web artifact is missing the public bundle verifier"
+[ -f "$STAGE_DIR/deployment/quickstart-selfhost.sh" ] || fail "Web artifact is missing the selfhost quickstart helper"
 [ -f "$STAGE_DIR/deployment/prepare-swarm-state.sh" ] || fail "Web artifact is missing the Swarm state preflight"
 [ -f "$STAGE_DIR/deployment/docker-stack.registry.yml" ] || fail "Web artifact is missing the Swarm topology"
 [ -f "$STAGE_DIR/deployment/docker-compose.selfhost.yml" ] || fail "Web artifact is missing the Compose topology"

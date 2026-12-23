@@ -24,12 +24,38 @@ one side is not a valid restore point.
 
 ## Storage ownership
 
-| Store            | Content                                                                                                                     | Include in backups?            |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| PostgreSQL       | Users, sessions, workspaces, document history, configuration, audit state, durable operation records, and template metadata | Yes                            |
-| Blob storage     | Uploads, attachments, branding assets, and template files                                                                   | Yes                            |
-| PDF font storage | Administrator-uploaded fonts used by PDF export                                                                             | Yes                            |
-| Redis            | Session cache, queues, locks, document cache, and socket fan-out                                                            | No; rebuild from durable state |
+| Store                    | Content                                                                                                                                                              | Include in backups?            |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| PostgreSQL               | Users, sessions, workspaces, document history, inline workbooks (`document_workbooks`/`workbook_revisions`), configuration, audit state, and template/blob metadata  | Yes                            |
+| Primary blob storage     | Workspace blobs (`{workspace_id}/`), avatars, Copilot outputs, PDF exports/brand/fonts/ICC/templates, template registry bundles/previews, and active staging objects | Yes                            |
+| Local branding directory | Operator web/style branding assets (`brand_assets.storage_kind = 'style_static'`) under `branding.style_dir`                                                         | Yes                            |
+| Redis / Valkey           | Session cache, queues, locks, document cache, and socket fan-out                                                                                                     | No; rebuild from durable state |
+
+### Object-storage namespaces and exclusions
+
+Every object stored inside the primary `StorageAdapter` belongs to one explicit
+authoritative namespace:
+
+- **Workspace blobs (`{workspace_id}/{key}`):** attachments, workspace avatars,
+  Git-Sync files/baselines/conflicts/promotions, comment attachments, Copilot
+  attachments/context files, Database Files cells/row templates, and PDF export
+  outputs (`{workspace_id}/pdf-export/{blob_id}`). Workspace orphan detection
+  fails closed whenever any `document_blob_usage` row is marked `dirty` (to
+  protect cross-workspace references) or while a workspace is trashed/archived.
+- **Staging & multipart:** `{workspace_id}/multipart/{upload_id}/`,
+  `__multipart/{upload_id}/`, `git-sync-staging/{profile_id}/{uuid}`,
+  `workspace-content/{op_id}/...`, `workspace-import/{actor_id}/{import_id}`,
+  and ephemeral `startup-probe/`.
+- **Global assets:** `avatars/`, `copilot-output/{workspace_id}/{user_id}/{file_id}`,
+  legacy `copilot/`, `pdf-export/{blob_id}`, `pdf-brand/` (`storage_kind = 'pdf_blob'`),
+  `pdf-fonts/` (`pdf_fonts` + uploaded `font_assets`), `pdf-icc/`,
+  `pdf-templates/`, and `template-registry/` (bundles, cover previews, derived
+  `.../layouts/*.webp` previews, and active import jobs).
+- **Excluded non-object-storage owners:** `document_workbooks` /
+  `workbook_revisions` (inline PostgreSQL `bytea`), `brand_assets` with
+  `storage_kind = 'style_static'` (local branding style directory), and bundled
+  disk fonts (`font_families.source = 'bundled'`). Unrecognized object-storage
+  prefixes always fail closed.
 
 ## Choose a backend
 

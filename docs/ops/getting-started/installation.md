@@ -41,15 +41,21 @@ A multi-host cluster needs shared file storage as described in the
 
 ## Container installation
 
-Follow [Deploy published Myoxus images](../deployment/docker.md#deploy-published-myoxus-images).
-That procedure downloads the deployment bundle, extracts Web/Admin files,
-creates state directories and secrets, and starts the Compose stack.
-It requires Docker and Compose, but no source build.
+For the fastest single-host setup (no Git checkout or source build), run the
+[Two-minute Quickstart](../deployment/docker.md#two-minute-quickstart-recommended)
+bundled inside the `myoxus-web-frontend` static OCI artifact. It supports the
+conservative **Small / Homelab** profile (`--profile small`, 2–4 GiB RAM) as well
+as the **Standard** team profile (`--profile standard`, 16 GiB+ RAM), generates
+`0600` secrets automatically, keeps PostgreSQL, Valkey, and API internal to the
+Compose network, binds Nginx to `127.0.0.1:3010`, and verifies `/ready` and
+`/adminfrontend/`.
 
-Select immutable server and frontend versions. Set `MYOXUS_SERVER_ORIGIN` to
-the exact external origin, configure TLS, and restrict published database,
-Redis and direct API ports. On an upgrade, create a recovery checkpoint before
-starting the new version.
+For custom step-by-step control over paths and Compose flags, follow
+[Deploy published Myoxus images](../deployment/docker.md#deploy-published-myoxus-images).
+Select immutable server and frontend versions, set `MYOXUS_SERVER_ORIGIN` to the
+exact external HTTPS origin, and configure TLS before allowing user access. On an
+upgrade, create a recovery checkpoint before starting the new version (or use
+`quickstart-selfhost.sh --upgrade`).
 
 ## Native server packages
 
@@ -121,14 +127,13 @@ migration ledgers fail before readiness. Follow the
 [database runbook](../runbooks/database-and-migrations.md) rather than editing
 `_sqlx_migrations`.
 
-After startup, check the API and frontend listeners. For the default container
-port mappings:
+After startup, check the frontend gateway endpoints (PostgreSQL, Valkey, and the
+direct API port stay internal to the Compose network by default):
 
 ```bash
-curl -fsS http://localhost:3001/health
-curl -fsS http://localhost:3001/ready
-curl -fsS http://localhost:3010/health
-curl -fsS http://localhost:3010/info
+curl -fsS http://127.0.0.1:3010/health
+curl -fsS http://127.0.0.1:3010/ready
+curl -fsS http://127.0.0.1:3010/info
 ```
 
 Also check the public HTTPS URL. Confirm that Web and Admin report the selected

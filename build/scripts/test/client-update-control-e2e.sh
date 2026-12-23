@@ -5,6 +5,7 @@ set -Eeuo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 COMPOSE_FILE="$ROOT_DIR/build/server/docker-compose.selfhost.yml"
+DEV_OVERRIDE_FILE="$ROOT_DIR/build/server/docker-compose.dev-override.yml"
 OUTPUT_DIR="${MYOXUS_UPDATE_E2E_OUTPUT_DIR:-$ROOT_DIR/output/playwright/client-update-control}"
 WORKSPACE_NAME="${MYOXUS_UPDATE_E2E_WORKSPACE_NAME:-Beta}"
 API_CONTAINER=""
@@ -50,7 +51,7 @@ fi
   fail "the local development stack is not healthy"
 
 API_CONTAINER="$(
-  docker compose -f "$COMPOSE_FILE" ps -q api
+  docker compose -f "$COMPOSE_FILE" -f "$DEV_OVERRIDE_FILE" ps -q api
 )"
 [[ -n "$API_CONTAINER" ]] || fail "the local API container is not running"
 

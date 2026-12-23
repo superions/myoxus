@@ -109,7 +109,7 @@ echo "${ELAPSED_MS} ms total"
 echo ""
 
 echo "--- Environment ---"
-LOG_LEVEL=$(docker compose -f "$REPO_ROOT/build/server/docker-compose.selfhost.yml" exec -T api printenv MYOXUS__LOGGING__LEVEL 2>/dev/null || echo "unknown")
+LOG_LEVEL=$(docker compose -f "$REPO_ROOT/build/server/docker-compose.selfhost.yml" -f "$REPO_ROOT/build/server/docker-compose.dev-override.yml" exec -T api printenv MYOXUS__LOGGING__LEVEL 2>/dev/null || echo "unknown")
 echo "  Log level: $LOG_LEVEL"
 if [ "$LOG_LEVEL" = "trace" ]; then
   printf "  ${RED}WARNING: trace = massive overhead from sqlx/tungstenite/axum${NC}\n"

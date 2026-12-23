@@ -68,6 +68,7 @@ docker cp "$CONTAINER:/myoxus-artifact/." - |
 if [ "$ROLE" = web ]; then
   [ ! -e "$TMP_DIR/admin" ] || { echo "[FAIL] Web artifact contains Admin" >&2; exit 1; }
   [ -f "$TMP_DIR/deployment/nginx/myoxus.conf" ] || { echo "[FAIL] Web artifact lacks the read-only Nginx template" >&2; exit 1; }
+  [ -f "$TMP_DIR/deployment/quickstart-selfhost.sh" ] || { echo "[FAIL] Web artifact lacks the selfhost quickstart helper" >&2; exit 1; }
   [ -f "$TMP_DIR/deployment/prepare-swarm-state.sh" ] || { echo "[FAIL] Web artifact lacks Swarm state preflight" >&2; exit 1; }
   [ -f "$TMP_DIR/deployment/prepare-templates.sh" ] || { echo "[FAIL] Web artifact lacks mail template preparation" >&2; exit 1; }
   [ -f "$TMP_DIR/deployment/docker-stack.registry.yml" ] || { echo "[FAIL] Web artifact lacks Swarm stack" >&2; exit 1; }

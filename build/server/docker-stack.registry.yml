@@ -107,7 +107,7 @@ services:
           memory: ${REDIS_MEMORY_LIMIT:-2G}
 
   api:
-    image: ${MYOXUS_IMAGE_PREFIX:-git.blume29.de/myoxus}/myoxus:${MYOXUS_SERVER_IMAGE_TAG:?Set MYOXUS_SERVER_IMAGE_TAG to an immutable server release or commit tag}
+    image: ${MYOXUS_IMAGE_PREFIX:-ghcr.io/superions}/myoxus:${MYOXUS_SERVER_IMAGE_TAG:?Set MYOXUS_SERVER_IMAGE_TAG to an immutable server release or commit tag}
     user: "${MYOXUS_API_USER:-1000:1000}"
     environment:
       RUN_MODE: production
@@ -143,9 +143,6 @@ services:
       - type: bind
         source: ${MYOXUS_SWARM_STATE_ROOT:?Set MYOXUS_SWARM_STATE_ROOT to an absolute path on the labelled state node}/data
         target: /opt/myoxus/data
-      - type: bind
-        source: ${MYOXUS_SWARM_STATE_ROOT:?Set MYOXUS_SWARM_STATE_ROOT to an absolute path on the labelled state node}/pdf-fonts
-        target: /data/pdf-fonts
       - type: bind
         source: ${MYOXUS_SWARM_STATE_ROOT:?Set MYOXUS_SWARM_STATE_ROOT to an absolute path on the labelled state node}/runtime-config
         target: /opt/myoxus/runtime-config

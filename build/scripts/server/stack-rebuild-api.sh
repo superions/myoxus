@@ -25,6 +25,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 source "$REPO_ROOT/build/scripts/server/require-runtime-profile.sh" verify-build
 COMPOSE_FILE="$REPO_ROOT/build/server/docker-compose.selfhost.yml"
+DEV_OVERRIDE_FILE="$REPO_ROOT/build/server/docker-compose.dev-override.yml"
+COMPOSE_ARGS=(-f "$COMPOSE_FILE" -f "$DEV_OVERRIDE_FILE")
 API_PORT="${MYOXUS_PUBLIC_PORT:-3001}"
 MYOXUS_DATA_DIR="${MYOXUS_DATA_DIR:-$REPO_ROOT/build/server/data}"
 MYOXUS_API_USER="${MYOXUS_API_USER:-1000:1000}"
@@ -89,9 +91,9 @@ if [ "$NO_CACHE" = true ]; then
 fi
 if ! {
   if [ "${#BUILD_FLAGS[@]}" -gt 0 ]; then
-    docker compose -f "$COMPOSE_FILE" build "${BUILD_FLAGS[@]}" api
+    docker compose "${COMPOSE_ARGS[@]}" build "${BUILD_FLAGS[@]}" api
   else
-    docker compose -f "$COMPOSE_FILE" build api
+    docker compose "${COMPOSE_ARGS[@]}" build api
   fi
 }; then
   echo "[FAIL] API build failed — container NOT updated" >&2
@@ -107,7 +109,7 @@ MYOXUS_TEMPLATE_VALIDATOR_IMAGE="${MYOXUS_API_IMAGE:-myoxus-api:local}" prepare_
 
 # Step 2: Deploy the new image
 echo "[INFO] deploying API container..."
-docker compose -f "$COMPOSE_FILE" up -d --no-deps --force-recreate api
+docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps --force-recreate api
 
 # Step 3: Health check
 echo "[INFO] waiting for API health at http://127.0.0.1:${API_PORT}/health ..."
@@ -118,9 +120,9 @@ for i in $(seq 1 60); do
     # Nginx resolves the API container address when its config is loaded. An
     # API recreation may change that address while the served bundle stays valid.
     # Reload only this runtime profile's running frontend, without rebuilding it.
-    if [[ -n "$(docker compose -f "$COMPOSE_FILE" ps --status running --quiet frontend)" ]]; then
+    if [[ -n "$(docker compose "${COMPOSE_ARGS[@]}" ps --status running --quiet frontend)" ]]; then
       echo "[INFO] refreshing the served frontend API upstream..."
-      docker compose -f "$COMPOSE_FILE" exec -T frontend nginx -s reload
+      docker compose "${COMPOSE_ARGS[@]}" exec -T frontend nginx -s reload
     fi
 
     # Step 4: Run fast admin smoke queries (non-blocking)
@@ -135,6 +137,6 @@ for i in $(seq 1 60); do
 done
 
 echo "[FAIL] API did not become healthy within 120s" >&2
-docker compose -f "$COMPOSE_FILE" ps >&2
-docker compose -f "$COMPOSE_FILE" logs --tail 40 api >&2
+docker compose "${COMPOSE_ARGS[@]}" ps >&2
+docker compose "${COMPOSE_ARGS[@]}" logs --tail 40 api >&2
 exit 2

@@ -15,6 +15,9 @@ use sqlx::{PgPool, Row};
 use tracing::{debug, error, info, instrument, warn};
 use uuid::Uuid;
 
+pub mod global_references;
+pub use global_references::SqlxBlobReferenceInventory;
+
 /// PostgreSQL-backed implementation of [`BlobStore`].
 pub struct SqlxBlobStore {
   /// Database connection pool.
@@ -1144,10 +1147,10 @@ impl BlobStore for SqlxBlobStore {
       return Ok(false);
     }
 
-    let git_sync_referenced: bool = sqlx::query_scalar(
+    let protected_referenced: bool = sqlx::query_scalar(
       "SELECT EXISTS(
          SELECT 1 FROM git_sync_blob_promotions
-         WHERE final_key = $1
+         WHERE stage_key = $1 OR final_key = $1 OR stage_key = $3 OR final_key = $3
        ) OR EXISTS(
          SELECT 1 FROM git_sync_file_bindings
          WHERE workspace_id = $2 AND tombstoned = false
@@ -1157,6 +1160,22 @@ impl BlobStore for SqlxBlobStore {
          WHERE workspace_id = $2 AND tombstone = false
            AND source_blob_key IS NOT NULL
            AND (source_blob_key = $3 OR workspace_id::text || '/' || source_blob_key = $1)
+       ) OR EXISTS(
+         SELECT 1 FROM git_sync_file_baselines fb
+         JOIN git_sync_profiles gp ON gp.id = fb.profile_id
+         WHERE gp.workspace_id = $2
+           AND (fb.blob_key = $3 OR fb.blob_key = $1)
+       ) OR EXISTS(
+         SELECT 1 FROM git_sync_file_conflicts fc
+         JOIN git_sync_profiles gp ON gp.id = fc.profile_id
+         WHERE gp.workspace_id = $2
+           AND fc.blob_key IS NOT NULL
+           AND (fc.blob_key = $3 OR fc.blob_key = $1)
+       ) OR EXISTS(
+         SELECT 1 FROM pdf_export_jobs j
+         WHERE j.workspace_id = $2
+           AND j.output_blob_id IS NOT NULL
+           AND $3 = 'pdf-export/' || j.output_blob_id::text
        )",
     )
     .bind(&storage_key)
@@ -1165,7 +1184,7 @@ impl BlobStore for SqlxBlobStore {
     .fetch_one(&mut *tx)
     .await
     .map_err(Self::map_db_err)?;
-    if git_sync_referenced {
+    if protected_referenced {
       tx.rollback().await.map_err(Self::map_db_err)?;
       return Ok(false);
     }

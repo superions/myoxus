@@ -33,7 +33,7 @@ if [[ -n "$OWNER" && ! "$OWNER" =~ ^[0-9]+:[0-9]+$ ]]; then
   exit 1
 fi
 fail() { echo "[FAIL] $*" >&2; exit 1; }
-command -v flock >/dev/null || fail "template publication requires flock (util-linux)"
+command -v flock >/dev/null || fail "template publication requires flock (install util-linux on Linux or 'brew install flock' on macOS)"
 if [[ -n "$RELEASE_MANIFEST" ]]; then
   [[ "$RELEASE_MANIFEST" = /* ]] || RELEASE_MANIFEST="$PWD/$RELEASE_MANIFEST"
   [[ -f "$RELEASE_MANIFEST" && ! -L "$RELEASE_MANIFEST" ]] || fail "release manifest must be a regular file"

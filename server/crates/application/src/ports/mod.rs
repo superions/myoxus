@@ -19,7 +19,7 @@ pub mod mail;
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 pub use mail::{MailPresentation, MailTemplate, TemplateMail};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -67,6 +67,49 @@ pub struct BlobPathWriteRequest {
   pub content_type: Option<String>,
   pub path: PathBuf,
   pub expected_size: u64,
+}
+
+/// Metadata describing a stored object in the blob backend.
+///
+/// Returned by [`BlobStoragePort::stat_object`], [`BlobStoragePort::list_prefix`],
+/// and [`BlobStoragePort::read_blob_to_path`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlobObjectMetadata {
+  /// Relative object key within the configured storage root/prefix.
+  pub key: String,
+  /// Object payload size in bytes.
+  pub size: u64,
+  /// Stored MIME type when reported by the backend (`S3` `Content-Type`, etc.).
+  pub content_type: Option<String>,
+  /// Last-modified timestamp reported by the storage backend, when available.
+  pub last_modified: Option<DateTime<Utc>>,
+  /// Backend ETag / content revision marker, when available.
+  pub etag: Option<String>,
+}
+
+/// Request parameters for deterministic, paginated prefix listing.
+///
+/// Use `prefix = ""` to scan from the configured storage root. Both `prefix`
+/// and `cursor` must be safe relative paths (no leading `/`, `\`, NUL bytes,
+/// or `.` / `..` segments).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlobListRequest {
+  /// Relative key prefix to scan (`""` lists the entire configured root).
+  pub prefix: String,
+  /// Exclusive lexicographical continuation cursor returned by the previous page.
+  pub cursor: Option<String>,
+  /// Maximum number of file objects returned in this page (must be `>= 1`).
+  pub limit: usize,
+}
+
+/// Single deterministic page of file objects returned by
+/// [`BlobStoragePort::list_prefix`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlobListPage {
+  /// File objects in strict lexicographical key order (directory markers excluded).
+  pub objects: Vec<BlobObjectMetadata>,
+  /// Exclusive continuation cursor for the next page, or `None` when exhausted.
+  pub next_cursor: Option<String>,
 }
 
 /// Response from a successful blob read.
@@ -159,6 +202,38 @@ pub trait BlobStoragePort: Send + Sync {
       "bounded blob reads are not supported by this adapter".into(),
     ))
   }
+  /// Stream the object at `key` directly into local filesystem path `dest`
+  /// using bounded chunked I/O without buffering the full object in memory.
+  ///
+  /// Adapters must reject path-traversal keys with [`PortError::InvalidInput`],
+  /// return [`PortError::NotFound`] when `key` is absent, and avoid leaving
+  /// partial files at `dest` on failure.
+  async fn read_blob_to_path(&self, _key: &str, _dest: &Path) -> PortResult<BlobObjectMetadata> {
+    Err(PortError::InvalidInput(
+      "streaming path-backed blob reads are not supported by this adapter".into(),
+    ))
+  }
+  /// Return object metadata (`size`, `last_modified`, `etag`, `content_type`)
+  /// without reading payload bytes.
+  ///
+  /// Adapters must reject path-traversal keys with [`PortError::InvalidInput`]
+  /// and missing objects (or directory markers) with [`PortError::NotFound`].
+  async fn stat_object(&self, _key: &str) -> PortResult<BlobObjectMetadata> {
+    Err(PortError::InvalidInput(
+      "object stat is not supported by this adapter".into(),
+    ))
+  }
+  /// List file objects matching `req.prefix` in deterministic lexicographical
+  /// key order, bounded to at most `req.limit` objects per page.
+  ///
+  /// Directory markers are omitted. Adapters must reject traversal prefixes or
+  /// cursors (`..`, `.`, leading `/`, `\`, NUL) and `limit == 0` with
+  /// [`PortError::InvalidInput`], keeping per-call memory bounded to the page.
+  async fn list_prefix(&self, _req: BlobListRequest) -> PortResult<BlobListPage> {
+    Err(PortError::InvalidInput(
+      "prefix listing is not supported by this adapter".into(),
+    ))
+  }
   /// Delete the object at `key`.  Silently succeeds if the object does not
   /// exist.
   async fn delete_blob(&self, key: &str) -> PortResult<()>;
@@ -194,6 +269,21 @@ impl BlobStoragePort for NullBlobStorage {
   }
   async fn read_blob(&self, key: &str) -> PortResult<BlobReadResponse> {
     Err(PortError::NotFound(key.to_string()))
+  }
+  async fn read_blob_to_path(&self, key: &str, _dest: &Path) -> PortResult<BlobObjectMetadata> {
+    Err(PortError::NotFound(key.to_string()))
+  }
+  async fn stat_object(&self, key: &str) -> PortResult<BlobObjectMetadata> {
+    Err(PortError::NotFound(key.to_string()))
+  }
+  async fn list_prefix(&self, req: BlobListRequest) -> PortResult<BlobListPage> {
+    if req.limit == 0 {
+      return Err(PortError::InvalidInput("list limit must be >= 1".into()));
+    }
+    Ok(BlobListPage {
+      objects: Vec::new(),
+      next_cursor: None,
+    })
   }
   async fn delete_blob(&self, _key: &str) -> PortResult<()> {
     Ok(())

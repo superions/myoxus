@@ -8,7 +8,7 @@ TEMPLATE_HOST_DIR="${MYOXUS_TEMPLATE_HOST_DIR:-$STATE_ROOT/templates}"
 API_USER="${MYOXUS_API_USER:-1000:1000}"
 API_UID="${API_USER%%:*}"
 API_GID="${API_USER#*:}"
-SERVER_IMAGE="${MYOXUS_IMAGE_PREFIX:-git.blume29.de/myoxus}/myoxus:${MYOXUS_SERVER_IMAGE_TAG:?Set MYOXUS_SERVER_IMAGE_TAG to the selected server release or commit tag}"
+SERVER_IMAGE="${MYOXUS_IMAGE_PREFIX:-ghcr.io/superions}/myoxus:${MYOXUS_SERVER_IMAGE_TAG:?Set MYOXUS_SERVER_IMAGE_TAG to the selected server release or commit tag}"
 
 [[ "$STATE_ROOT" = /* ]] || {
   echo "[FAIL] MYOXUS_SWARM_STATE_ROOT must be absolute" >&2
@@ -39,8 +39,7 @@ install -d -m 0750 \
   "$STATE_ROOT/data/git-sync" \
   "$STATE_ROOT/runtime-config" \
   "$STATE_ROOT/style" \
-  "$STATE_ROOT/frontends" \
-  "$STATE_ROOT/pdf-fonts"
+  "$STATE_ROOT/frontends"
 if [[ ! -e "$STATE_ROOT/runtime-config/local.yaml" ]]; then
   printf '{}\n' >"$STATE_ROOT/runtime-config/local.yaml"
 fi
@@ -48,13 +47,12 @@ fi
 chown -R "$API_UID:$API_GID" \
   "$STATE_ROOT/data" \
   "$STATE_ROOT/runtime-config" \
-  "$STATE_ROOT/style" \
-  "$STATE_ROOT/pdf-fonts"
+  "$STATE_ROOT/style"
 chmod 0700 "$STATE_ROOT/runtime-config"
 chmod 0600 "$STATE_ROOT/runtime-config/local.yaml"
 chmod 0750 "$STATE_ROOT/style"
 
-for path in data runtime-config style pdf-fonts; do
+for path in data runtime-config style; do
   owner="$(stat -c '%u:%g' "$STATE_ROOT/$path")"
   [[ "$owner" = "$API_UID:$API_GID" ]] || {
     echo "[FAIL] $STATE_ROOT/$path is owned by $owner, expected $API_UID:$API_GID" >&2

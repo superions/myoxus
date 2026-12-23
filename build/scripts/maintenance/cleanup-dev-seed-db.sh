@@ -9,6 +9,8 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 COMPOSE_FILE="$REPO_ROOT/build/server/docker-compose.selfhost.yml"
+DEV_OVERRIDE_FILE="$REPO_ROOT/build/server/docker-compose.dev-override.yml"
+COMPOSE_ARGS=(-f "$COMPOSE_FILE" -f "$DEV_OVERRIDE_FILE")
 MODE="dry-run"
 
 case "${1:-}" in
@@ -20,8 +22,8 @@ case "${1:-}" in
     ;;
 esac
 
-PSQL=(docker compose -f "$COMPOSE_FILE" exec -T postgres psql -U "${POSTGRES_USER:-myoxus}" -d "${POSTGRES_DB:-myoxus}" -v ON_ERROR_STOP=1 -P pager=off)
-CLI=(docker compose -f "$COMPOSE_FILE" exec -T api myoxus-cli)
+PSQL=(docker compose "${COMPOSE_ARGS[@]}" exec -T postgres psql -U "${POSTGRES_USER:-myoxus}" -d "${POSTGRES_DB:-myoxus}" -v ON_ERROR_STOP=1 -P pager=off)
+CLI=(docker compose "${COMPOSE_ARGS[@]}" exec -T api myoxus-cli)
 
 report_sql() {
   cat <<'SQL'

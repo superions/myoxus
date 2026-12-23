@@ -31,12 +31,13 @@ CPU means allocated **vCPUs**, not dedicated physical cores. Use 64-bit CPUs
 with sustained capacity and SSD/NVMe for PostgreSQL. The RAM estimates include
 the operating system and some spare capacity.
 
-| Users       | Active at once (assumed) | Suggested initial layout                                | Total vCPUs | Total RAM  |
-| ----------- | ------------------------ | ------------------------------------------------------- | ----------- | ---------- |
-| Up to 10    | 1–2                      | API, frontend, PostgreSQL and Redis on one host         | 2–4         | 8–16 GiB   |
-| Up to 50    | 5–10                     | The same single-host layout                             | 4–8         | 16 GiB     |
-| Up to 500   | 50–100                   | One larger host, or separate application and data hosts | 8–16        | 32–64 GiB  |
-| Up to 5,000 | 500–1,000                | Three application nodes, dedicated PostgreSQL and Redis | 22–44       | 64–128 GiB |
+| Tier / Users          | Active at once (assumed) | Suggested initial layout                                      | Total vCPUs | Total RAM                                   |
+| --------------------- | ------------------------ | ------------------------------------------------------------- | ----------- | ------------------------------------------- |
+| Small / Homelab (1–5) | 1–2                      | API, frontend, PostgreSQL and Valkey on one host (small caps) | 2           | 4 GiB recommended (2 GiB single-user floor) |
+| Up to 10              | 1–2                      | API, frontend, PostgreSQL and Valkey on one host (standard)   | 2–4         | 8–16 GiB                                    |
+| Up to 50              | 5–10                     | The same single-host layout                                   | 4–8         | 16 GiB                                      |
+| Up to 500             | 50–100                   | One larger host, or separate application and data hosts       | 8–16        | 32–64 GiB                                   |
+| Up to 5,000           | 500–1,000                | Three application nodes, dedicated PostgreSQL and Valkey      | 22–44       | 64–128 GiB                                  |
 
 For **up to 500 users** with two hosts, a starting allocation is 4–8 vCPU and
 16–32 GiB RAM for the application host, plus the same for the data host.
@@ -83,20 +84,23 @@ flowchart LR
 
 ## Memory limits and database connections
 
-The supplied self-host Compose file sets these physical-memory limits:
+The supplied self-host Compose file supports two documented memory profiles —
+the default **Standard** ceilings and the conservative **Small / Homelab**
+entry profile (initial ceilings, pending empirical load/soak calibration):
 
-| Service                       | Default limit | Configuration variable    |
-| ----------------------------- | ------------- | ------------------------- |
-| API, workers and PDF compiler | 6 GiB         | `MYOXUS_API_MEMORY_LIMIT` |
-| PostgreSQL                    | 4 GiB         | `POSTGRES_MEMORY_LIMIT`   |
-| Redis                         | 2 GiB         | `REDIS_MEMORY_LIMIT`      |
+| Service                       | Standard (`mem` / `swap`) | Small / Homelab (`mem` / `swap`) | Configuration variables                                                                |
+| ----------------------------- | ------------------------- | -------------------------------- | -------------------------------------------------------------------------------------- |
+| API, workers and PDF compiler | `6g` / `8g`               | `2g` / `2560m`                   | `MYOXUS_API_MEMORY_LIMIT`, `MYOXUS_API_MEMORY_SWAP_LIMIT`                              |
+| PostgreSQL                    | `4g` / `5g`               | `1g` / `1536m`                   | `POSTGRES_MEMORY_LIMIT`, `POSTGRES_MEMORY_SWAP_LIMIT`                                  |
+| Valkey (Redis-compatible)     | `2g` / `3g`               | `512m` / `768m`                  | `VALKEY_MEMORY_LIMIT`, `VALKEY_MEMORY_SWAP_LIMIT` (`REDIS_MEMORY_*` aliases supported) |
 
-These limits sum to **12 GiB**, before Nginx, Docker and the operating system.
-They are ceilings, not reserved memory or a guarantee of actual consumption.
-For the unmodified stack, start with at least 16 GiB RAM. An 8-GiB host at the
-smallest tier needs lower limits and reduced workload expectations, verified
-under load. Set all three limits together; reducing only the API limit does
-not budget the whole host. Swap does not replace sufficient physical RAM.
+The **Standard** limits sum to **12 GiB** physical RAM ceilings before Nginx,
+Docker and the operating system; start with 16 GiB RAM for unmodified defaults.
+The **Small / Homelab** limits sum to **3.5 GiB** physical RAM ceilings
+(4 GiB recommended VPS/homelab host; 2 GiB single-user evaluation floor for
+light editing without concurrent large imports or heavy PDF export bursts).
+Always set all three memory limits and their matching swap ceilings together;
+swap does not replace sufficient physical RAM.
 
 PDF export starts the sibling `myoxus-pdf-compiler` process. Include its peak
 memory in the API allocation. PostgreSQL memory varies with query concurrency;
