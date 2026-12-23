@@ -42,8 +42,8 @@
         "client/apps/electron",
         "client/apps/electron-renderer"
       ],
-      "pathCount": 5241,
-      "pathSha256": "8200b8c9d47c88fd61d00bd4f07557b19badbab7dbd474a8cf2d299f33ce8a2a"
+      "pathCount": 5255,
+      "pathSha256": "eb57acefa8178c9cc75698bee47028d26a0ad73c4b8f7a780b2dc909e03c8e26"
     },
     "bundledAssets": {
       "extensions": [

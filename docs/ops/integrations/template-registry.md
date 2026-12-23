@@ -309,12 +309,19 @@ Explicit opt-outs, pins, manual choices and detached sources are preserved.
 ## Workspace-purpose document sources
 
 The release base also declares the native `knowledge-home`, `research-note`,
-`procedure` and `decision-record` bundles at version `1.0.0`, and
-`team-wiki-home` at version `1.1.0` (retaining `1.0.0` as an immutable pinned
-component), with English, German, French and Spanish documents. Personal Knowledge and Team
-Wiki reference these admitted Registry sources through the existing assistant
-catalog. Their selected documents are ordinary working copies, not Registry
-assignments; future publication or source editing does not rewrite those copies.
+`procedure`, `decision-record`, `explore-welcome`, `explore-diagrams`, and
+`explore-report` bundles at version `1.0.0`, and `team-wiki-home` at version
+`1.1.0` (retaining `1.0.0` as an immutable pinned component), with English,
+German, French and Spanish documents. **Explore Myoxus**
+(`myoxus.assistant.workspace.explore-myoxus`), **Personal Knowledge**
+(`myoxus.assistant.workspace.personal-knowledge`), and **Team Wiki**
+(`myoxus.assistant.workspace.team-wiki`) reference these admitted Registry
+sources through the existing assistant catalog. Their selected documents are
+ordinary working copies, not Registry assignments; future publication or source
+editing does not rewrite those copies. **Explore Myoxus** additionally pairs
+`explore-welcome`, `explore-diagrams`, and `explore-report` with the free
+Generic Database starter `myoxus.database.explore_showcase` (_Product Launch
+Tracker_ with Table, Kanban, Calendar, and Gantt views).
 
 Creation confirms source metadata before allocating the Workspace and performs
 native body preflight against that real Workspace afterward. The existing

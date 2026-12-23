@@ -1,0 +1,19 @@
+{
+  "inputs": [
+    {
+      "id": "myoxus_mcp_token",
+      "type": "promptString",
+      "description": "Myoxus MCP API key (read-only or scoped)",
+      "password": true
+    }
+  ],
+  "servers": {
+    "myoxus": {
+      "type": "http",
+      "url": "https://myoxus.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:myoxus_mcp_token}"
+      }
+    }
+  }
+}

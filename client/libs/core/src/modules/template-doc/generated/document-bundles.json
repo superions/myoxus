@@ -3432,6 +3432,150 @@
       }
     },
     {
+      "template_id": "explore-diagrams",
+      "version": "1.0.0",
+      "title": "Visual Diagrams — Mermaid Studio & BPMN 2.0",
+      "description": "Editable Mermaid Studio architecture diagram and interactive BPMN 2.0 approval workflow.",
+      "category": "diagrams",
+      "tags": ["explore-myoxus", "diagrams"],
+      "locale": "en",
+      "kind": "page",
+      "checksum": "b581bc355d2cc20948ae0aa418facc1c392297d5392d6e35e1a169432a101354",
+      "title_policy": "template",
+      "purpose": "template",
+      "defaultLocale": "en",
+      "contents": {
+        "en": {
+          "kind": "snapshot",
+          "asset": "payloads/3655ec06f44a1ad10cb0afaeae060466c15d53fe132df4ce20ca22537d9af121.snapshot.json",
+          "sha256": "3655ec06f44a1ad10cb0afaeae060466c15d53fe132df4ce20ca22537d9af121",
+          "assets": [],
+          "title": "Visual Diagrams — Mermaid Studio & BPMN 2.0",
+          "description": "Editable Mermaid Studio architecture diagram and interactive BPMN 2.0 approval workflow."
+        },
+        "de": {
+          "kind": "snapshot",
+          "asset": "payloads/c01e6f2da566182ab5391174eb9b2a19c13f9974d0680ae83ffde690cbdea460.snapshot.json",
+          "sha256": "c01e6f2da566182ab5391174eb9b2a19c13f9974d0680ae83ffde690cbdea460",
+          "assets": [],
+          "title": "Visuelle Diagramme — Mermaid Studio & BPMN 2.0",
+          "description": "Bearbeitbares Mermaid-Studio-Architekturdiagramm und interaktiver BPMN-2.0-Freigabeprozess."
+        },
+        "fr": {
+          "kind": "snapshot",
+          "asset": "payloads/d1584eaed0578f59a9af2af5a791f041153829df81ebfc040f35f3c33dde2e20.snapshot.json",
+          "sha256": "d1584eaed0578f59a9af2af5a791f041153829df81ebfc040f35f3c33dde2e20",
+          "assets": [],
+          "title": "Diagrammes visuels — Mermaid Studio et BPMN 2.0",
+          "description": "Diagramme d'architecture Mermaid Studio modifiable et processus d'approbation BPMN 2.0 interactif."
+        },
+        "es": {
+          "kind": "snapshot",
+          "asset": "payloads/dbe68ad70807063d99f99b0b61beb4fc6ef40c83bb88f788668966378ac263f9.snapshot.json",
+          "sha256": "dbe68ad70807063d99f99b0b61beb4fc6ef40c83bb88f788668966378ac263f9",
+          "assets": [],
+          "title": "Diagramas visuales — Mermaid Studio y BPMN 2.0",
+          "description": "Diagrama de arquitectura editable en Mermaid Studio y flujo de aprobación BPMN 2.0 interactivo."
+        }
+      }
+    },
+    {
+      "template_id": "explore-report",
+      "version": "1.0.0",
+      "title": "Quarterly Review — Typst PDF/A-2u Report",
+      "description": "Print-ready executive quarterly review structured for one-click archival Typst PDF/A-2u export.",
+      "category": "reports",
+      "tags": ["explore-myoxus", "pdf-export"],
+      "locale": "en",
+      "kind": "page",
+      "checksum": "1deba1d543823ec16ccb82e2d6a20009e5e632bc34606111a9f0f5f9650bbc1c",
+      "title_policy": "template",
+      "purpose": "template",
+      "defaultLocale": "en",
+      "contents": {
+        "en": {
+          "kind": "snapshot",
+          "asset": "payloads/ca88ae4d38008d6f4a3c394859ffc8823f8c10c4ce24e6568440e0470fb248b5.snapshot.json",
+          "sha256": "ca88ae4d38008d6f4a3c394859ffc8823f8c10c4ce24e6568440e0470fb248b5",
+          "assets": [],
+          "title": "Quarterly Review — Typst PDF/A-2u Report",
+          "description": "Print-ready executive quarterly review structured for one-click archival Typst PDF/A-2u export."
+        },
+        "de": {
+          "kind": "snapshot",
+          "asset": "payloads/b4f0a31427d054a3001bc8db5af1a218b1058e11935a95a65052bbee79a4b2bf.snapshot.json",
+          "sha256": "b4f0a31427d054a3001bc8db5af1a218b1058e11935a95a65052bbee79a4b2bf",
+          "assets": [],
+          "title": "Quartalsbericht — Typst-PDF/A-2u-Vorlage",
+          "description": "Druckfertiger Quartalsbericht, optimiert für den direkten Typst-PDF/A-2u-Export."
+        },
+        "fr": {
+          "kind": "snapshot",
+          "asset": "payloads/1f40e2eaf478bdff017237f8c60636eb2c25ceedb6a45e5386ef852f99c49813.snapshot.json",
+          "sha256": "1f40e2eaf478bdff017237f8c60636eb2c25ceedb6a45e5386ef852f99c49813",
+          "assets": [],
+          "title": "Revue trimestrielle — Rapport Typst PDF/A-2u",
+          "description": "Rapport exécutif prêt pour l'impression et l'export d'archivage Typst PDF/A-2u en un clic."
+        },
+        "es": {
+          "kind": "snapshot",
+          "asset": "payloads/6f905294c89647831d6751347d38abd4b74e89776948dfd3a543c6ac8d91ec82.snapshot.json",
+          "sha256": "6f905294c89647831d6751347d38abd4b74e89776948dfd3a543c6ac8d91ec82",
+          "assets": [],
+          "title": "Revisión trimestral — Informe Typst PDF/A-2u",
+          "description": "Informe ejecutivo listo para impresión y exportación archivística Typst PDF/A-2u con un clic."
+        }
+      }
+    },
+    {
+      "template_id": "explore-welcome",
+      "version": "1.0.0",
+      "title": "Welcome to Myoxus — Capabilities Guide",
+      "description": "Interactive showcase of rich blocks, callouts, footnotes, LaTeX math, code, /calc live tables, and workspace navigation.",
+      "category": "onboarding",
+      "tags": ["explore-myoxus", "showcase"],
+      "locale": "en",
+      "kind": "page",
+      "checksum": "80bb61d05c45d63e3e1dd9c6c24e850034f11129363be4915ea01992991a191f",
+      "title_policy": "template",
+      "purpose": "template",
+      "defaultLocale": "en",
+      "contents": {
+        "en": {
+          "kind": "snapshot",
+          "asset": "payloads/2176f3ac7658405c6f7829cfae3718763e5ae8f1b88bb80c006f4b5742637f3c.snapshot.json",
+          "sha256": "2176f3ac7658405c6f7829cfae3718763e5ae8f1b88bb80c006f4b5742637f3c",
+          "assets": [],
+          "title": "Welcome to Myoxus — Capabilities Guide",
+          "description": "Interactive showcase of rich blocks, callouts, footnotes, LaTeX math, code, /calc live tables, and workspace navigation."
+        },
+        "de": {
+          "kind": "snapshot",
+          "asset": "payloads/8e8953f1dee870a6da26eb92dd29e3e506da60a0b97a58ebde50879a89d03c0d.snapshot.json",
+          "sha256": "8e8953f1dee870a6da26eb92dd29e3e506da60a0b97a58ebde50879a89d03c0d",
+          "assets": [],
+          "title": "Willkommen bei Myoxus — Funktionsüberblick",
+          "description": "Interaktive Demonstration strukturierter Blöcke, Hinweise, Fußnoten, LaTeX-Formeln, Codeblöcke, /calc-Tabellen und Navigation."
+        },
+        "fr": {
+          "kind": "snapshot",
+          "asset": "payloads/83c5f1773e38fef20b23d3a6e103dfc9d9bcd273fcb54603a30e58e83ca14272.snapshot.json",
+          "sha256": "83c5f1773e38fef20b23d3a6e103dfc9d9bcd273fcb54603a30e58e83ca14272",
+          "assets": [],
+          "title": "Bienvenue dans Myoxus — Guide des capacités",
+          "description": "Démonstration interactive des blocs enrichis, encadrés, notes de bas de page, formules LaTeX, code, tableaux /calc et navigation."
+        },
+        "es": {
+          "kind": "snapshot",
+          "asset": "payloads/39fcb975e67ffcc45099800fbb3e55bfc21e2c5e0c8f1c4a2d1985575addeb72.snapshot.json",
+          "sha256": "39fcb975e67ffcc45099800fbb3e55bfc21e2c5e0c8f1c4a2d1985575addeb72",
+          "assets": [],
+          "title": "Bienvenido a Myoxus — Guía de capacidades",
+          "description": "Demostración interactiva de bloques enriquecidos, avisos, notas al pie, fórmulas LaTeX, código, tablas /calc y navegación."
+        }
+      }
+    },
+    {
       "template_id": "getting-started-myoxus",
       "version": "1.3.0",
       "title": "Editor · Grundlagen",

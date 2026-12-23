@@ -1695,6 +1695,146 @@ templates:
       priority: threeStep
       complexity: threeStep
       structure: phases
+  - id: myoxus.database.explore_showcase
+    current: 1.0.0
+    definitions:
+      - version: 1.0.0
+        path: myoxus.database.explore_showcase/1.0.0.yaml
+        sha256: 85c9161adcebf5bd95fc11296319a056c29c2747a2bab796df8d5a1b4b827b8b
+        selections:
+          - input:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: threeStep
+              complexity: threeStep
+              structure: phases
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: threeStep
+              complexity: threeStep
+              structure: milestones
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: threeStep
+              complexity: threeStep
+              structure: phases_and_milestones
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: threeStep
+              complexity: fiveStep
+              structure: tasks_only
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: threeStep
+              complexity: fiveStep
+              structure: phases
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: threeStep
+              complexity: fiveStep
+              structure: milestones
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: threeStep
+              complexity: fiveStep
+              structure: phases_and_milestones
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: fiveStep
+              complexity: threeStep
+              structure: tasks_only
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: fiveStep
+              complexity: threeStep
+              structure: phases
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: fiveStep
+              complexity: threeStep
+              structure: milestones
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: fiveStep
+              complexity: threeStep
+              structure: phases_and_milestones
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: fiveStep
+              complexity: fiveStep
+              structure: tasks_only
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: fiveStep
+              complexity: fiveStep
+              structure: phases
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: fiveStep
+              complexity: fiveStep
+              structure: milestones
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+          - input:
+              priority: fiveStep
+              complexity: fiveStep
+              structure: phases_and_milestones
+            variant:
+              priority: threeStep
+              complexity: threeStep
+              structure: tasks_only
+    offering: true
+    default_variant:
+      priority: threeStep
+      complexity: threeStep
+      structure: tasks_only
 system_sources:
   - role: projectDefault
     template_id: myoxus.project.simple_project

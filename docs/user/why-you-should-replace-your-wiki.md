@@ -101,13 +101,13 @@ management, with a mature Rust server and central governance.
 
 ### Ownership and operation
 
-|                   | **Myoxus**                                | MediaWiki                       | DokuWiki                                       | Confluence Cloud                                                  |
-| ----------------- | ----------------------------------------- | ------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------- |
-| Primary model     | **Collaborative knowledge and work**      | Linked encyclopedia-style pages | File-based documentation wiki                  | Hosted team knowledge and collaboration                           |
-| Software license  | **AGPL-3.0-or-later**                     | GPL-2.0-or-later                | GPL-2.0                                        | Proprietary subscription service                                  |
-| Hosting           | **Your Linux host, VMs or private cloud** | Self-hosted                     | Self-hosted                                    | Atlassian-hosted; Data Center is a separate self-managed offering |
-| License cost      | **No license or per-seat fee**            | No software license fee         | No software license fee                        | Free for up to 10 users; paid plans by user count and tier        |
-| Server foundation | **Rust, PostgreSQL and Redis**            | PHP and a database              | PHP and plain-text files; no database required | Vendor-operated Cloud service                                     |
+|                   | **Myoxus**                                            | MediaWiki                       | DokuWiki                                       | Confluence Cloud                                                  |
+| ----------------- | ----------------------------------------------------- | ------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------- |
+| Primary model     | **Collaborative knowledge and work**                  | Linked encyclopedia-style pages | File-based documentation wiki                  | Hosted team knowledge and collaboration                           |
+| Software license  | **AGPL-3.0-or-later**                                 | GPL-2.0-or-later                | GPL-2.0                                        | Proprietary subscription service                                  |
+| Hosting           | **Your Linux host, VMs or private cloud**             | Self-hosted                     | Self-hosted                                    | Atlassian-hosted; Data Center is a separate self-managed offering |
+| License cost      | **No license or per-seat fee**                        | No software license fee         | No software license fee                        | Free for up to 10 users; paid plans by user count and tier        |
+| Server foundation | **Rust, PostgreSQL 18 (16+) and Valkey 9 / Redis 8+** | PHP and a database              | PHP and plain-text files; no database required | Vendor-operated Cloud service                                     |
 
 ### Knowledge workflows
 
@@ -200,14 +200,14 @@ or one team's runbooks. Give it a clear structure, agreed maintainers and a
 repeatable review routine. Move the work that keeps it relevant into the same
 workspace.
 
-| Step                                          | What to do                                                                                                                                                                         |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1 · Choose a working collection**           | Select actively used documents and their attachments; decide what belongs in prose and what belongs in structured records                                                          |
-| **2 · Bring content into supported formats**  | Use Markdown, HTML, or Word & Office (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`) document imports; convert native wiki markup, macros and extension output into those formats first |
-| **3 · Establish the shared structure**        | Choose shared workspaces for departments, topics or projects; organize their documents and create typed database records for catalogues and review work                            |
-| **4 · Give the team a common starting point** | Create workspace templates or distribute central Registry sources; configure memberships and access                                                                                |
-| **5 · Make knowledge part of the routine**    | Maintain content together, discuss it in comments and use reminders for agreed review tasks                                                                                        |
-| **6 · Deliver and grow**                      | Publish selected HTML pages, produce PDFs and grow the deployment alongside the organization                                                                                       |
+| Step                                          | What to do                                                                                                                                                                                                                                        |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1 · Choose a working collection**           | Select actively used documents and their attachments; decide what belongs in prose and what belongs in structured records                                                                                                                         |
+| **2 · Bring content into supported formats**  | Use Markdown, HTML, Open Knowledge Format (OKF v0.3), Obsidian vault ZIP, or Word & Office (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`, `.pptx`, `.xlsx`) imports; convert native wiki markup, macros and extension output into those formats first |
+| **3 · Establish the shared structure**        | Choose shared workspaces for departments, topics or projects; organize their documents and create typed database records for catalogues and review work                                                                                           |
+| **4 · Give the team a common starting point** | Create workspace templates or distribute central Registry sources; configure memberships and access                                                                                                                                               |
+| **5 · Make knowledge part of the routine**    | Maintain content together, discuss it in comments and use reminders for agreed review tasks                                                                                                                                                       |
+| **6 · Deliver and grow**                      | Publish selected HTML pages, produce PDFs and grow the deployment alongside the organization                                                                                                                                                      |
 
 Review imported links, attachments and representative page layouts before
 handing over the collection. Keep the old system available for its historical
@@ -216,8 +216,9 @@ imports.
 
 Browser Web and the Electron rich client share the managed server workspace.
 Rich clients also offer **limited offline capabilities**. The same central
-administration can grow from a self-hosted Linux system to multiple application
-containers using shared PostgreSQL, Redis and storage services.
+administration starts on a 2–4 GiB homelab host (`--profile small`) and scales
+to multiple application containers using shared PostgreSQL, Valkey/Redis and
+storage services.
 
 Explore [Web and rich clients](./web-and-rich-clients.md),
 [deployment and scaling](../ops/deployment/scaling.md) and the

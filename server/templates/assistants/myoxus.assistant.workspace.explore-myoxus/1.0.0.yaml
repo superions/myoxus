@@ -1,0 +1,434 @@
+formatVersion: 1
+id: myoxus.assistant.workspace.explore-myoxus
+version: 1.0.0
+name: &a1
+  en: Explore Myoxus
+  de: Myoxus entdecken
+  fr: Découvrir Myoxus
+  es: Explorar Myoxus
+description:
+  en: Start with a curated showcase workspace featuring rich documents, Mermaid
+    and BPMN 2.0 diagrams, a multi-view Database (Table, Kanban, Calendar,
+    Gantt), and a Typst PDF/A-2u report.
+  de: Starte mit einem kuratierten Beispiel-Arbeitsbereich mit strukturierten
+    Dokumenten, Mermaid- und BPMN-2.0-Diagrammen, einer Datenbank mit mehreren
+    Ansichten (Tabelle, Kanban, Kalender, Gantt) und einem Typst-PDF/A-2u-Bericht.
+  fr: Démarrez avec un espace de démonstration comprenant des documents
+    enrichis, des diagrammes Mermaid et BPMN 2.0, une base de données
+    multi-vues (Tableau, Kanban, Calendrier, Gantt) et un rapport Typst
+    PDF/A-2u.
+  es: Comienza con un espacio de demostración con documentos enriquecidos,
+    diagramas Mermaid y BPMN 2.0, una base de datos con varias vistas (Tabla,
+    Kanban, Calendario, Gantt) y un informe Typst PDF/A-2u.
+contexts:
+  - workspaceCreation
+inputs:
+  - id: folder
+    target: folder
+    label:
+      en: Showcase folder
+      de: Beispielordner
+      fr: Dossier de démonstration
+      es: Carpeta de demostración
+    description:
+      en: Name the folder for the Explore Myoxus showcase content in the new
+        workspace.
+      de: Benenne den Ordner für die Inhalte von „Myoxus entdecken“ im neuen
+        Arbeitsbereich.
+      fr: Nommez le dossier destiné au contenu de démonstration dans le nouvel
+        espace.
+      es: Nombra la carpeta para el contenido de demostración en el nuevo
+        espacio.
+    valueType: folder
+    required: true
+    default: null
+    choices: []
+    visibleWhen: null
+  - id: include-database
+    target: includeComponent
+    label:
+      en: Product Launch Tracker (Database)
+      de: Produktstart-Tracker (Datenbank)
+      fr: Suivi de lancement produit (Base de données)
+      es: Seguimiento de lanzamiento (Base de datos)
+    description:
+      en: Create a freely customizable showcase Database with Table, Kanban,
+        Calendar, and Gantt views.
+      de: Erstelle eine frei anpassbare Beispiel-Datenbank mit Tabellen-,
+        Kanban-, Kalender- und Gantt-Ansicht.
+      fr: Créez une base de données de démonstration librement personnalisable
+        avec vues Tableau, Kanban, Calendrier et Gantt.
+      es: Crea una base de datos de demostración personalizable con vistas de
+        Tabla, Kanban, Calendario y Gantt.
+    valueType: boolean
+    required: false
+    default:
+      kind: boolean
+      value: true
+    choices: []
+    visibleWhen: null
+  - id: samples
+    target: includeSamples
+    label:
+      en: Pre-populated showcase items
+      de: Vorausgefüllte Beispieleinträge
+      fr: Éléments d’exemple préremplis
+      es: Elementos de ejemplo precargados
+    description:
+      en: Include sample deliverables, dates, and dependencies in the showcase
+        Database.
+      de: Füge Beispiel-Lieferobjekte, Termine und Abhängigkeiten in die
+        Beispiel-Datenbank ein.
+      fr: Incluez des livrables, dates et dépendances d’exemple dans la base de
+        démonstration.
+      es: Incluye entregables, fechas y dependencias de ejemplo en la base de
+        demostración.
+    valueType: boolean
+    required: false
+    default:
+      kind: boolean
+      value: true
+    choices: []
+    visibleWhen: null
+  - id: include-welcome
+    target: includeComponent
+    label:
+      en: Welcome & Capabilities guide
+      de: Willkommen & Funktionsüberblick
+      fr: Bienvenue et aperçu des fonctionnalités
+      es: Bienvenida y guía de capacidades
+    description: null
+    valueType: boolean
+    required: false
+    default:
+      kind: boolean
+      value: true
+    choices: []
+    visibleWhen: null
+  - id: include-diagrams
+    target: includeComponent
+    label:
+      en: Visual Diagrams (Mermaid & BPMN 2.0)
+      de: Visuelle Diagramme (Mermaid & BPMN 2.0)
+      fr: Diagrammes visuels (Mermaid & BPMN 2.0)
+      es: Diagramas visuales (Mermaid & BPMN 2.0)
+    description: null
+    valueType: boolean
+    required: false
+    default:
+      kind: boolean
+      value: true
+    choices: []
+    visibleWhen: null
+  - id: include-report
+    target: includeComponent
+    label:
+      en: Quarterly Review & PDF/A-2u Report
+      de: Quartalsbericht & PDF/A-2u-Export
+      fr: Rapport trimestriel & export PDF/A-2u
+      es: Informe trimestral y exportación PDF/A-2u
+    description: null
+    valueType: boolean
+    required: false
+    default:
+      kind: boolean
+      value: true
+    choices: []
+    visibleWhen: null
+components:
+  - id: workspace
+    action:
+      kind: createWorkspace
+      inputs: {}
+  - id: showcase-db
+    action:
+      kind: createDatabaseFromDefinition
+      definitionId: myoxus.database.explore_showcase
+      selected:
+        kind: input
+        input: include-database
+      inputs:
+        title:
+          kind: localizedText
+          value:
+            en: Product Launch Tracker
+            de: Produktstart-Tracker
+            fr: Suivi de lancement produit
+            es: Seguimiento de lanzamiento
+        includeSamples:
+          kind: input
+          input: samples
+  - id: welcome
+    action:
+      kind: createWorkingDocument
+      selected:
+        kind: input
+        input: include-welcome
+      folder:
+        kind: input
+        input: folder
+      variables: {}
+  - id: diagrams
+    action:
+      kind: createWorkingDocument
+      selected:
+        kind: input
+        input: include-diagrams
+      folder:
+        kind: input
+        input: folder
+      variables: {}
+  - id: report
+    action:
+      kind: createWorkingDocument
+      selected:
+        kind: input
+        input: include-report
+      folder:
+        kind: input
+        input: folder
+      variables: {}
+  - id: place-showcase-db
+    action:
+      kind: placeNativeLink
+      target:
+        kind: result
+        component: showcase-db
+        value: database
+      folder:
+        kind: input
+        input: folder
+  - id: place-welcome
+    action:
+      kind: placeNativeLink
+      target:
+        kind: result
+        component: welcome
+        value: document
+      folder:
+        kind: input
+        input: folder
+  - id: place-diagrams
+    action:
+      kind: placeNativeLink
+      target:
+        kind: result
+        component: diagrams
+        value: document
+      folder:
+        kind: input
+        input: folder
+  - id: place-report
+    action:
+      kind: placeNativeLink
+      target:
+        kind: result
+        component: report
+        value: document
+      folder:
+        kind: input
+        input: folder
+presentation:
+  steps:
+    - id: choose
+      title:
+        en: Template
+        de: Vorlage
+        fr: Modèle
+        es: Plantilla
+      groups:
+        - id: catalog
+          title: null
+          role: content
+          controls:
+            - kind: offeringSelection
+              search: true
+          visibleWhen: null
+      actions:
+        - id: choose-cancel
+          label:
+            en: Cancel
+            de: Abbrechen
+            fr: Annuler
+            es: Cancelar
+          action: cancel
+          component: null
+          targetStep: null
+          dialog: null
+          visibleWhen: null
+        - id: choose-next
+          label:
+            en: Next
+            de: Weiter
+            fr: Suivant
+            es: Siguiente
+          action: next
+          component: null
+          targetStep: details
+          dialog: null
+          visibleWhen: null
+        - id: choose-check
+          label:
+            en: Check status
+            de: Status prüfen
+            fr: Vérifier le statut
+            es: Comprobar estado
+          action: check
+          component: null
+          targetStep: null
+          dialog: null
+          visibleWhen: null
+        - id: choose-close
+          label:
+            en: Close
+            de: Schließen
+            fr: Fermer
+            es: Cerrar
+          action: close
+          component: null
+          targetStep: null
+          dialog: null
+          visibleWhen: null
+    - id: details
+      title: *a1
+      groups:
+        - id: content
+          title: null
+          role: content
+          controls:
+            - kind: input
+              input: folder
+              control: folder
+            - kind: input
+              input: include-database
+              control: toggle
+            - kind: input
+              input: samples
+              control: toggle
+            - kind: input
+              input: include-welcome
+              control: toggle
+            - kind: input
+              input: include-diagrams
+              control: toggle
+            - kind: input
+              input: include-report
+              control: toggle
+          visibleWhen: null
+      actions:
+        - id: back-choose
+          label:
+            en: Back to templates
+            de: Zurück zu Vorlagen
+            fr: Revenir aux modèles
+            es: Volver a las plantillas
+          action: back
+          component: null
+          targetStep: choose
+          dialog: null
+          visibleWhen: null
+        - id: cancel
+          label:
+            en: Cancel
+            de: Abbrechen
+            fr: Annuler
+            es: Cancelar
+          action: cancel
+          component: null
+          targetStep: null
+          dialog: null
+          visibleWhen: null
+        - id: next
+          label: &a2
+            en: Review setup
+            de: Einrichtung prüfen
+            fr: Vérifier la configuration
+            es: Revisar configuración
+          action: next
+          component: null
+          targetStep: review
+          dialog: null
+          visibleWhen: null
+        - id: check
+          label: &a3
+            en: Check status
+            de: Status prüfen
+            fr: Vérifier le statut
+            es: Comprobar estado
+          action: check
+          component: null
+          targetStep: null
+          dialog: null
+          visibleWhen: null
+        - id: close
+          label: &a4
+            en: Close
+            de: Schließen
+            fr: Fermer
+            es: Cerrar
+          action: close
+          component: null
+          targetStep: null
+          dialog: null
+          visibleWhen: null
+    - id: review
+      title: *a2
+      groups:
+        - id: plan
+          title: null
+          role: review
+          controls:
+            - kind: workspaceReview
+          visibleWhen: null
+      actions:
+        - id: back
+          label:
+            en: Back to editing
+            de: Zurück zur Bearbeitung
+            fr: Revenir à la modification
+            es: Volver a editar
+          action: back
+          component: null
+          targetStep: details
+          dialog: null
+          visibleWhen: null
+        - id: create
+          label:
+            en: Create workspace
+            de: Arbeitsbereich erstellen
+            fr: Créer l’espace de travail
+            es: Crear espacio de trabajo
+          action: createWorkspace
+          component: workspace
+          targetStep: null
+          dialog: null
+          visibleWhen: null
+        - id: review-check
+          label: *a3
+          action: check
+          component: null
+          targetStep: null
+          dialog: null
+          visibleWhen: null
+        - id: review-close
+          label: *a4
+          action: close
+          component: null
+          targetStep: null
+          dialog: null
+          visibleWhen: null
+  dialogs: []
+  guidedHelp:
+    id: first-use
+    title: &a5
+      en: Open the Welcome & Capabilities guide
+      de: Willkommen & Funktionsüberblick öffnen
+      fr: Ouvrir le guide Bienvenue et fonctionnalités
+      es: Abrir la guía de Bienvenida y capacidades
+    groups:
+      - id: help
+        title: *a5
+        role: content
+        controls: []
+        visibleWhen: null
+    actions: []

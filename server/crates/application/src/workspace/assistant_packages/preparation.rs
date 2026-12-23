@@ -53,22 +53,29 @@ impl AssistantPackageService {
     prepare_workspace_source(source, identity, answers)
   }
 
-  /// Admit only direct Empty allocation before preparing any optional content.
+  /// Admit direct Empty allocation plus optional CreateWorkspace-backed setup
+  /// packages while continuing to reject combined ProjectCreation inputs.
   #[tracing::instrument(skip_all)]
   pub async fn prepare_workspace_creation(
     &self,
-    _actor: UserId,
+    actor: UserId,
     identity: &AssistantPackageIdentity,
     answers: BTreeMap<String, AssistantValue>,
     project: Option<&crate::workspace::WorkspaceStarterProjectInput>,
     setup: Option<&crate::workspace::WorkspaceStarterSetupInput>,
-    _auth: &crate::auth::AuthService,
+    auth: &crate::auth::AuthService,
   ) -> DatabaseResult<PreparedWorkspaceAssistant> {
-    // Keep admission here so native callers cannot bypass the creation catalog.
-    if project.is_some() || setup.is_some() {
-      return Err(invalid("Workspace creation does not accept Project or document setup"));
+    // Keep Project admission rejected at creation time; curated workspace
+    // setups run through `prepare_workspace_setup`, which independently checks
+    // that the setup package is an enabled CreateWorkspace-backed offering.
+    if project.is_some() {
+      return Err(invalid("Workspace creation does not accept Project setup"));
     }
-    self.prepare_workspace(identity, answers).map_err(invalid)
+    let mut prepared = self.prepare_workspace(identity, answers).map_err(invalid)?;
+    if let Some(setup) = setup {
+      prepared.setup = Some(self.prepare_workspace_setup(actor, setup, auth).await?);
+    }
+    Ok(prepared)
   }
 
   pub(super) async fn prepare_document_metadata(
@@ -592,7 +599,15 @@ impl AssistantPackageService {
             error.code = crate::database::ERR_FORBIDDEN;
             error
           }
-          _ => invalid("native document component source or destination unavailable"),
+          other => {
+            tracing::warn!(
+              component_id = %component.id,
+              template_id = %delivery.template_id,
+              error = ?other,
+              "native document component preflight rejected"
+            );
+            invalid("native document component source or destination unavailable")
+          }
         })?;
       result.push(AssistantPreparedDocumentComponent {
         source: delivery.clone(),

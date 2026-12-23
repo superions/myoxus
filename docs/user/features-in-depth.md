@@ -25,7 +25,11 @@ Web and Admin; desktop packages have independent availability. See
 
 **Workspaces are a core Myoxus feature.** Every user receives a personal
 workspace automatically, private by default, for notes, ideas, drafts and
-individual knowledge work. Shared workspaces sit alongside that personal home
+individual knowledge work. New workspaces default to **Empty Workspace** so
+nothing is added unexpectedly; an optional **Explore Myoxus** starter workspace
+is available on demand from Workspace Home or the Create Workspace dialog with
+curated rich documents, Mermaid and BPMN 2.0 diagrams, a multi-view Database,
+and a Typst PDF/A-2u report. Shared workspaces sit alongside that personal home
 and bring the right people together around a department, a topic, a team or a
 project.
 
@@ -231,15 +235,16 @@ See [PDF templates and fonts](../ops/data/pdf-export-templates.md) and
 
 ## Import and export: bring your knowledge along
 
-| Source or destination                                                    | Myoxus route                                                                                                                                                                                                                                                                | What to inspect                                                  |
-| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Markdown                                                                 | Document files and supported ZIP collections                                                                                                                                                                                                                                | Links, assets and syntax-specific conversions                    |
-| HTML / Word & Office (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`, `.pptx`) | Document and presentation import (including ephemeral password unlock, vector-preserving figures, and PowerPoint slide decks); Page export to Word (`.docx`) and OpenDocument Text (`.odt`), Edgeless presentation export to PowerPoint (`.pptx`), plus HTML reading export | Structural and formatting differences                            |
-| Obsidian vault                                                           | Explicit vault ZIP import; compatible vault ZIP export                                                                                                                                                                                                                      | Preview diagnostics and `myoxus-export-report.json`              |
-| Notion database export                                                   | Supported CSV/HTML/ZIP database imports                                                                                                                                                                                                                                     | Field mapping, relations and unsupported content                 |
-| Existing AFFiNE workspace export                                         | Supported legacy SQLite / snapshot ZIP importer                                                                                                                                                                                                                             | Accepted format and conversion diagnostics                       |
-| Tabular data                                                             | CSV and Myoxus database JSON                                                                                                                                                                                                                                                | CSV losses versus structured snapshot content                    |
-| Mermaid & BPMN diagrams                                                  | `.mmd` and `.bpmn` import; `.mmd`, `.bpmn` and `.svg` export from Diagram Studios and the BPMN editor                                                                                                                                                                       | Family maturity labels and exact XML / source-first preservation |
+| Source or destination                                                    | Myoxus route                                                                                                                                                                                                                                                                | What to inspect                                                      |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Markdown                                                                 | Document files and supported ZIP collections                                                                                                                                                                                                                                | Links, assets and syntax-specific conversions                        |
+| HTML / Word & Office (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`, `.pptx`) | Document and presentation import (including ephemeral password unlock, vector-preserving figures, and PowerPoint slide decks); Page export to Word (`.docx`) and OpenDocument Text (`.odt`), Edgeless presentation export to PowerPoint (`.pptx`), plus HTML reading export | Structural and formatting differences                                |
+| Obsidian vault                                                           | Explicit vault ZIP import; compatible vault ZIP export                                                                                                                                                                                                                      | Preview diagnostics and `myoxus-export-report.json`                  |
+| Open Knowledge Format (OKF v0.3)                                         | Structured knowledge-bundle export and import (`index.md`, `x-myoxus-*` frontmatter, subfolder hierarchies, and lossless assets)                                                                                                                                            | Validation diagnostics (`E*`/`W*`/`I*`) and preserved overview prose |
+| Notion database export                                                   | Supported CSV/HTML/ZIP database imports                                                                                                                                                                                                                                     | Field mapping, relations and unsupported content                     |
+| Existing AFFiNE workspace export                                         | Supported legacy SQLite / snapshot ZIP importer                                                                                                                                                                                                                             | Accepted format and conversion diagnostics                           |
+| Tabular data                                                             | CSV and Myoxus database JSON                                                                                                                                                                                                                                                | CSV losses versus structured snapshot content                        |
+| Mermaid & BPMN diagrams                                                  | `.mmd` and `.bpmn` import; `.mmd`, `.bpmn` and `.svg` export from Diagram Studios and the BPMN editor                                                                                                                                                                       | Family maturity labels and exact XML / source-first preservation     |
 
 ### Import a spreadsheet or download selected documents
 
@@ -458,9 +463,11 @@ Mobile payloads are outside the current release scope. Read [Web and rich client
 
 ### Scale the installation with your organization
 
-Start with one Linux host or VM and grow into dedicated data services and
-multiple API containers in a private cloud. Shared PostgreSQL, Redis and
-blob/font storage preserve central templates, branding and access across nodes.
+Start with one Linux host or VM (from a 2–4 GiB Small/Homelab profile to a
+standard 16 GiB team host) and grow into dedicated data services and multiple
+API containers in a private cloud. Shared PostgreSQL 18 (16+ supported),
+Valkey 9 (Redis 8+ compatible), and blob storage preserve central templates,
+branding and access across nodes.
 The scaling guide covers topology, sizing estimates and platform-managed
 availability. Its examples are planning inputs, not a guaranteed user capacity
 or a high-availability claim for a single-host beta installation.

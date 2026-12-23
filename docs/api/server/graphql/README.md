@@ -16,7 +16,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 704 |
+| [Objects](./objects.md) | 708 |
 | [Input objects](./inputs.md) | 366 |
 | [Enums](./enums.md) | 239 |
 | [Unions](./unions.md) | 3 |
@@ -39,6 +39,10 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [AdminAllSharedLinksFilterInput](./inputs.md#adminallsharedlinksfilterinput) | Input objects |
 | [AdminAuditActorType](./objects.md#adminauditactortype) | Objects |
 | [AdminAuditLogEntryType](./objects.md#adminauditlogentrytype) | Objects |
+| [AdminBlobGcLastRunType](./objects.md#adminblobgclastruntype) | Objects |
+| [AdminBlobGcNamespaceStatsType](./objects.md#adminblobgcnamespacestatstype) | Objects |
+| [AdminBlobGcReportType](./objects.md#adminblobgcreporttype) | Objects |
+| [AdminBlobGcStatusType](./objects.md#adminblobgcstatustype) | Objects |
 | [AdminCaBundleStatus](./objects.md#admincabundlestatus) | Objects |
 | [AdminConfigFieldErrorType](./objects.md#adminconfigfielderrortype) | Objects |
 | [AdminConfigFieldType](./objects.md#adminconfigfieldtype) | Objects |

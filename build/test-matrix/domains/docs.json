@@ -20,8 +20,16 @@
         "server/crates/api/src/graphql/**",
         "server/crates/api/src/lib.rs",
         "server/crates/api/examples/export-graphql-schema.rs",
+        "server/crates/mcp/src/tool_registry.rs",
+        "server/crates/mcp/src/tool_registry/**",
+        "server/crates/contracts/inventory/graphql_contract.json",
+        "server/crates/contracts/inventory/mcp_tools.json",
+        "server/crates/contracts/inventory/graphql_v1_baseline.json",
+        "server/crates/contracts/inventory/mcp_v1_baseline.json",
+        "build/scripts/ci/verify-api-breaking-changes.mjs",
         "build/scripts/docs/generate-server-api*",
-        "docs/api/**"
+        "docs/api/**",
+        "docs/ops/integrations/mcp/README.md"
       ],
       "required_services": [],
       "expected_artifacts": [],
@@ -167,11 +175,19 @@
         "server/crates/api/src/graphql/**",
         "server/crates/api/src/lib.rs",
         "server/crates/api/examples/export-graphql-schema.rs",
+        "server/crates/mcp/src/tool_registry.rs",
+        "server/crates/mcp/src/tool_registry/**",
+        "server/crates/contracts/inventory/graphql_contract.json",
+        "server/crates/contracts/inventory/mcp_tools.json",
+        "server/crates/contracts/inventory/graphql_v1_baseline.json",
+        "server/crates/contracts/inventory/mcp_v1_baseline.json",
+        "build/scripts/ci/verify-api-breaking-changes.mjs",
         "build/scripts/docs/generate-server-api*",
-        "docs/api/**"
+        "docs/api/**",
+        "docs/ops/integrations/mcp/README.md"
       ],
       "select_suites": ["docs.server-api"],
-      "reason": "The public GraphQL reference and SDL must match the compiled production schema without requiring a running stack."
+      "reason": "The public GraphQL reference, SDL, structural GraphQL/MCP contract inventories, generated MCP tool catalog table, and v1 breaking-change diff gate must match the compiled production schema and MCP tool registry without requiring a running stack."
     }
   ]
 }

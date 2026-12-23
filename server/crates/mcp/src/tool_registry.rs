@@ -385,6 +385,62 @@ pub fn tools() -> &'static [ToolDescriptor] {
   &TOOL_REGISTRY
 }
 
+fn canonicalize_json(value: &Value) -> Value {
+  match value {
+    Value::Object(map) => {
+      let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+      entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+      let mut out = serde_json::Map::with_capacity(entries.len());
+      for (k, v) in entries {
+        out.insert(k.clone(), canonicalize_json(v));
+      }
+      Value::Object(out)
+    }
+    Value::Array(items) => Value::Array(items.iter().map(canonicalize_json).collect()),
+    other => other.clone(),
+  }
+}
+
+/// Export the deterministic, alphabetically sorted MCP tool contract catalog
+/// for `server/crates/contracts/inventory/mcp_tools.json` and generated docs.
+pub fn export_tool_catalog_json() -> Value {
+  let mut sorted: Vec<&ToolDescriptor> = tools().iter().collect();
+  sorted.sort_by(|left, right| left.name.cmp(&right.name));
+
+  let mut scopes: Vec<&str> = sorted.iter().map(|tool| tool.required_scope).collect();
+  scopes.sort_unstable();
+  scopes.dedup();
+
+  let exported_tools: Vec<Value> = sorted
+    .into_iter()
+    .map(|tool| {
+      canonicalize_json(&json!({
+        "name": tool.name,
+        "title": tool.title,
+        "description": tool.description,
+        "access": tool.access.as_str(),
+        "requiredScope": tool.required_scope,
+        "targetType": tool.target_type,
+        "annotations": {
+          "readOnlyHint": tool.annotations.read_only_hint.unwrap_or(false),
+          "destructiveHint": tool.annotations.destructive_hint.unwrap_or(false),
+          "idempotentHint": tool.annotations.idempotent_hint.unwrap_or(false),
+          "openWorldHint": tool.annotations.open_world_hint.unwrap_or(false),
+        },
+        "inputSchema": tool.input_schema,
+        "outputSchema": tool.output_schema,
+      }))
+    })
+    .collect();
+
+  canonicalize_json(&json!({
+    "schemaVersion": 1,
+    "protocolVersions": ["2024-11-05", "2025-06-18", "2025-11-25"],
+    "scopes": scopes,
+    "tools": exported_tools,
+  }))
+}
+
 pub fn find_tool(name: &str) -> Option<&'static ToolDescriptor> {
   tools().iter().find(|tool| tool.name == name)
 }

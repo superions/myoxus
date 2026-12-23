@@ -1,0 +1,74 @@
+fragment AdminBlobGcReportFields on AdminBlobGcReportType {
+  mode
+  startedAt
+  finishedAt
+  gracePeriodHours
+  batchSize
+  workspaceUsageFenceReady
+  batchLimitReached
+  scannedObjects
+  scannedBytes
+  orphanObjects
+  orphanBytes
+  reclaimedObjects
+  reclaimedBytes
+  reclaimedDbRows
+  staleMultipartUploadsReclaimed
+  expiredPdfJobsReclaimed
+  skippedGracePeriod
+  skippedFenced
+  skippedRereferenced
+  deleteErrors
+  namespaces {
+    namespace
+    scannedObjects
+    scannedBytes
+    orphanObjects
+    orphanBytes
+    reclaimedObjects
+    reclaimedBytes
+    skippedGracePeriod
+    skippedFenced
+    skippedRereferenced
+    deleteErrors
+  }
+}
+
+query adminBlobGcStatus {
+  admin {
+    blobGcStatus {
+      enabled
+      gracePeriodHours
+      batchSize
+      currentScan {
+        ...AdminBlobGcReportFields
+      }
+      lastRun {
+        eventId
+        eventKey
+        actorLabel
+        actorKind
+        createdAt
+        report {
+          ...AdminBlobGcReportFields
+        }
+      }
+    }
+  }
+}
+
+mutation adminDryRunBlobGc($gracePeriodHours: Int, $batchSize: Int) {
+  admin {
+    dryRunBlobGc(gracePeriodHours: $gracePeriodHours, batchSize: $batchSize) {
+      ...AdminBlobGcReportFields
+    }
+  }
+}
+
+mutation adminRunBlobGc($confirm: Boolean!, $gracePeriodHours: Int, $batchSize: Int) {
+  admin {
+    runBlobGc(confirm: $confirm, gracePeriodHours: $gracePeriodHours, batchSize: $batchSize) {
+      ...AdminBlobGcReportFields
+    }
+  }
+}

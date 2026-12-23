@@ -152,6 +152,10 @@ storage:
   multipart_part_size_bytes: 5242880
   multipart_max_parts: 10000
   min_free_space_mb: 0
+  gc:
+    enabled: false
+    grace_period_hours: 24
+    batch_size: 500
   # Uploaded PDF fonts (`pdf-fonts/`), ICC profiles (`pdf-icc/`), PDF templates
   # (`pdf-templates/`), and PDF branding assets (`pdf-brand/`) are stored in the
   # primary object-storage backend above via `PdfBlobStore`.

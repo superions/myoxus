@@ -297,6 +297,17 @@ async fn main() {
     return;
   }
 
+  // Backup verification inspects local checkpoint files and SHA-256 digests
+  // offline during disaster recovery — it must never require PostgreSQL or
+  // runtime server configuration.
+  if let Commands::Backup(backup::BackupCommand::Verify(args)) = &cli.command {
+    if let Err(error) = backup::verify_offline(args, cli.json) {
+      eprintln!("Error: {error:#}");
+      std::process::exit(1);
+    }
+    return;
+  }
+
   let db_url = match load_cli_database_url(cli.database_url_file.as_deref()) {
     Ok(url) => url,
     Err(error) => {
@@ -389,7 +400,7 @@ async fn dispatch(
     }
     // These maintenance handlers own their PostgreSQL or validated transport
     // dependencies directly; unrelated Feature/Workspace admission must not gate them.
-    Commands::Storage(cmd) => storage::run(cmd, &pool, json).await,
+    Commands::Storage(cmd) => storage::run(cmd, &pool, json, additional_ca.as_ref()).await,
     Commands::System(cmd) => system::run(cmd, &pool, json, additional_ca.as_ref()).await,
     Commands::Config(cmd) => config::run(cmd, &pool, json).await,
     Commands::Search(cmd) => search::run(cmd, &pool, json).await,

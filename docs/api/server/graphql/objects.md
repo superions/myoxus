@@ -71,6 +71,81 @@ An API / personal access token record (without the plaintext secret).
 | `target`<br>[AuditTargetType](./objects.md#audittargettype) |  |
 | `targetUnitId`<br>`ID` | Organisationseinheit, der dieses Event zugeordnet ist. \`None\` fuer organisationsweite oder nicht-OU-bezogene Eintraege. |
 
+## AdminBlobGcLastRunType
+
+Summary of the most recent audited GC run or dry-run recorded in \`admin\_audit\_log\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `actorKind`<br>`String`! |  |
+| `actorLabel`<br>`String` |  |
+| `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `eventId`<br>`String`! |  |
+| `eventKey`<br>`String`! |  |
+| `report`<br>[AdminBlobGcReportType](./objects.md#adminblobgcreporttype) |  |
+
+## AdminBlobGcNamespaceStatsType
+
+Per-namespace orphan and reclamation breakdown returned by Blob GC operations.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `deleteErrors`<br>`Int`! | Storage I/O delete errors where DB metadata was preserved intact for retry. |
+| `namespace`<br>`String`! | Stable snake\_case namespace identifier (e.g. \`workspace\_blob\`, \`multipart\_staging\`, \`copilot\`). |
+| `orphanBytes`<br>`Int`! | Total bytes across verified orphans in this namespace. |
+| `orphanObjects`<br>`Int`! | Verified unreferenced objects past the grace period. |
+| `reclaimedBytes`<br>`Int`! | Bytes reclaimed in \`execute\` mode (\`0\` for read-only scans and dry-runs). |
+| `reclaimedObjects`<br>`Int`! | Objects reclaimed in \`execute\` mode (\`0\` for read-only scans and dry-runs). |
+| `scannedBytes`<br>`Int`! | Total bytes scanned under this namespace. |
+| `scannedObjects`<br>`Int`! | Total objects scanned under this namespace. |
+| `skippedFenced`<br>`Int`! | Objects skipped fail-closed due to a dirty \`document\_blob\_usage\` fence or unknown prefix. |
+| `skippedGracePeriod`<br>`Int`! | Objects skipped because object or DB timestamps were still within the grace period. |
+| `skippedRereferenced`<br>`Int`! | Objects skipped because live transactional verification detected a new reference. |
+
+## AdminBlobGcReportType
+
+Complete report for a read-only orphan scan, dry-run preview, or confirmed GC execution.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `batchLimitReached`<br>`Boolean`! |  |
+| `batchSize`<br>`Int`! |  |
+| `deleteErrors`<br>`Int`! |  |
+| `expiredPdfJobsReclaimed`<br>`Int`! |  |
+| `finishedAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `gracePeriodHours`<br>`Int`! |  |
+| `mode`<br>`String`! | \`"dry\_run"\` or \`"execute"\`. |
+| `namespaces`<br>\[[AdminBlobGcNamespaceStatsType](./objects.md#adminblobgcnamespacestatstype)!\]! |  |
+| `orphanBytes`<br>`Int`! |  |
+| `orphanObjects`<br>`Int`! |  |
+| `reclaimedBytes`<br>`Int`! |  |
+| `reclaimedDbRows`<br>`Int`! |  |
+| `reclaimedObjects`<br>`Int`! |  |
+| `scannedBytes`<br>`Int`! |  |
+| `scannedObjects`<br>`Int`! |  |
+| `skippedFenced`<br>`Int`! |  |
+| `skippedGracePeriod`<br>`Int`! |  |
+| `skippedRereferenced`<br>`Int`! |  |
+| `staleMultipartUploadsReclaimed`<br>`Int`! |  |
+| `startedAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `workspaceUsageFenceReady`<br>`Boolean`! | \`true\` iff \`NOT EXISTS (SELECT 1 FROM document\_blob\_usage WHERE dirty)\`. |
+
+## AdminBlobGcStatusType
+
+Live Admin Storage GC overview: effective settings, current read-only orphan scan, and most recent audited run summary.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `batchSize`<br>`Int`! |  |
+| `currentScan`<br>[AdminBlobGcReportType](./objects.md#adminblobgcreporttype)! |  |
+| `enabled`<br>`Boolean`! |  |
+| `gracePeriodHours`<br>`Int`! |  |
+| `lastRun`<br>[AdminBlobGcLastRunType](./objects.md#adminblobgclastruntype) |  |
+
 ## AdminCaBundleStatus
 
 Live filesystem projection, distinct from the immutable trust loaded at startup.
@@ -624,6 +699,7 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `assignPdfTemplateToWorkspace`<br>[PdfWorkspaceTemplateAssignmentType](./objects.md#pdfworkspacetemplateassignmenttype)! | `templateId`: `ID`!<br>`workspaceId`: `ID`!<br><br>Grant a workspace access to a PDF template. Admin-only. |
 | `assignTemplateToWorkspace`<br>[WorkspaceTemplatePolicyType](./objects.md#workspacetemplatepolicytype)! | `provisioningMode`: [ProvisioningModeType](./enums.md#provisioningmodetype)!<br>`selectedRevisionId`: `ID`<br>`selectionMode`: [SelectionModeType](./enums.md#selectionmodetype)!<br>`templateId`: `ID`!<br>`workspaceId`: `String`!<br><br>Assign a template to a workspace (replaces \`templateRegistry { assignTemplateToWorkspace(...) }\`). |
 | `banUser`<br>[UserType](./objects.md#usertype)! | `id`: `String`!<br><br>Ban a user (replaces flat-root \`banUser\`). Delegates to the atomic auth suspension use-case; the resolver never composes user/session/API-key writes itself. |
+| `blobGcStatus`<br>[AdminBlobGcStatusType](./objects.md#adminblobgcstatustype)! | Read-only Blob GC status, effective policy, current orphan breakdown by namespace, and most recent audited run summary. |
 | `bumpBuilderVersion`<br>[BumpBuilderVersionResult](./objects.md#bumpbuilderversionresult)! | `slug`: `String`!<br><br>Bump the builder\_version of a builtin template slug. The shared owner commits one increment and attempts a reconcile hint. Returns the current version and target count, not delivery acknowledgements. |
 | `cancelPdfExportJob`<br>`Boolean`! | `jobId`: `String`!<br><br>Cancel a queued PDF export job from the admin diagnostics view. |
 | `checkTranscriptionConnection`<br>[AdminTranscriptionConnectionCheckType](./objects.md#admintranscriptionconnectionchecktype)! | Checks only saved configuration. No caller-selected endpoint or credential can make this privileged server operation probe a different destination. |
@@ -655,6 +731,7 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `documentVersionPolicies`<br>\[[DocumentVersionPolicyType](./objects.md#documentversionpolicytype)!\]! |  |
 | `documentVersioningDefaults`<br>[AdminDocumentVersioningDefaultsType](./objects.md#admindocumentversioningdefaultstype)! | Global document-versioning defaults, used only when a document has no explicit settings row and its workspace has no override for a field. |
 | `documentVersioningWorkspaceSettings`<br>\[[AdminDocumentVersioningWorkspaceSettingsType](./objects.md#admindocumentversioningworkspacesettingstype)!\]! | Workspace override matrix for document-versioning defaults. Null override fields mean the workspace currently inherits the global default. Effective fields are materialised so the UI can show the actual runtime policy without duplicating inheritance rules. |
+| `dryRunBlobGc`<br>[AdminBlobGcReportType](./objects.md#adminblobgcreporttype)! | `batchSize`: `Int`<br>`gracePeriodHours`: `Int`<br><br>Audited dry-run preview of Mark-and-Sweep Blob GC without deleting storage bytes or DB rows. |
 | `effectiveThemeProfile`<br>[ThemeProfileType](./objects.md#themeprofiletype)! | `workspaceId`: `ID`<br><br>Effective theme profile for global scope or a workspace override. Admin-only. |
 | `emptyQueue`<br>[AdminQueueMutationResultType](./objects.md#adminqueuemutationresulttype)! | `queueName`: `String`!<br><br>Empty waiting and delayed jobs for one queue. |
 | `enableTemplate`<br>[TemplateCatalogEntryType](./objects.md#templatecatalogentrytype)! | `templateId`: `ID`!<br><br>Enable a template (replaces \`templateRegistry { enableTemplate(...) }\`). |
@@ -715,6 +792,7 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `resumeWorkspaceContentCleanup`<br>[WorkspaceContentOperationType](./objects.md#workspacecontentoperationtype)! | `operationId`: [UUID](./scalars.md#uuid)!<br><br>Resume the durable semantic step for an operator-reviewed \`cleanup\_required\` operation. |
 | `retireTemplateAssignment`<br>`Boolean`! | `policyId`: `ID`!<br><br>Retire a template assignment (replaces \`templateRegistry { retireTemplateAssignment(...) }\`). |
 | `retryJob`<br>[AdminQueueMutationResultType](./objects.md#adminqueuemutationresulttype)! | `jobId`: `String`!<br>`queueName`: `String`!<br><br>Retry a failed job. |
+| `runBlobGc`<br>[AdminBlobGcReportType](./objects.md#adminblobgcreporttype)! | `batchSize`: `Int`<br>`confirm`: `Boolean`!<br>`gracePeriodHours`: `Int`<br><br>Audited, explicitly confirmed execution of Mark-and-Sweep Blob GC (bytes deleted before DB metadata). |
 | `runGitTokenRotationNow`<br>[GitTokenRotationStatus](./objects.md#gittokenrotationstatus)! | `profileId`: `String`! |
 | `sendTestEmail`<br>`Boolean`! | `config`: [JSON](./scalars.md#json)!<br><br>Send a test email (replaces flat-root \`sendTestEmail\`). |
 | `serverDirectories`<br>\[[ServerDirectory](./objects.md#serverdirectory)!\]! | Returns disk usage information for all server-managed directories. Each entry contains the path, whether it exists on the server filesystem, and current size/free-space metrics. I/O is performed in blocking threads via \`myoxus\_infrastructure::disk\` so this is safe under the async runtime. |

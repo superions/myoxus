@@ -1,14 +1,20 @@
 /**
  * Step 5: Setup Complete
  *
- * Final step: confirms server readback before offering dashboard navigation.
+ * Final step: confirms server readback before offering dashboard navigation
+ * and a clean, full-document exit link to the canonical Web root (`/`).
  * Sets `system.setupCompleted = true` in the background.
+ *
+ * Admin stays strictly decoupled from Web dialog internals: `Open Myoxus`
+ * performs a plain full-document navigation to the subpath-safe Web root
+ * without query parameters or SPA router state.
  */
 import { useI18n } from "@myoxus/i18n";
-import { CheckIcon } from "@myoxus/icons/react";
+import { CheckIcon, ExternalLinkIcon } from "@myoxus/icons/react";
 import { ROUTES } from "@myoxus/routes";
 import {
   Button,
+  InlineLink,
   OnboardingActions,
   OnboardingCompleteIcon,
   OnboardingStep,
@@ -23,6 +29,37 @@ import { useNavigate } from "react-router";
 import { useAdminUpdateConfig } from "../../../hooks/use-admin-update-config";
 import { useServerSetupStatus } from "../../../hooks/use-server-setup-status";
 
+/**
+ * Resolves the canonical Browser Web root URL safely for root (`/`) and
+ * subpath (`MYOXUS_FRONTEND_BASE_PATH`, e.g. `/myoxus`) deployments without
+ * coupling Admin to Web routes or query strings.
+ */
+export function resolveWebRootUrl(
+  subPath: string | undefined = globalThis.environment?.subPath,
+  pathname: string = typeof window !== "undefined"
+    ? window.location.pathname
+    : "",
+): string {
+  const normalizedSubPath = (subPath ?? "")
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/adminfrontend$/, "");
+  if (
+    normalizedSubPath.startsWith("/") &&
+    !normalizedSubPath.startsWith("//")
+  ) {
+    return `${normalizedSubPath}/`;
+  }
+  const adminIndex = pathname.indexOf(ROUTES.admin.index);
+  if (adminIndex > 0) {
+    const prefix = pathname.slice(0, adminIndex).replace(/\/+$/, "");
+    if (prefix.startsWith("/") && !prefix.startsWith("//")) {
+      return `${prefix}/`;
+    }
+  }
+  return "/";
+}
+
 export function CompleteStep() {
   const i18n = useI18n();
   const navigate = useNavigate();
@@ -36,6 +73,7 @@ export function CompleteStep() {
     "admin.configWizard.complete.error.persist",
   );
   const verifyErrorMessage = i18n.t("admin.configWizard.complete.error.verify");
+  const webRootUrl = resolveWebRootUrl();
 
   useEffect(() => {
     let cancelled = false;
@@ -119,6 +157,13 @@ export function CompleteStep() {
           >
             {i18n.t("admin.configWizard.complete.goToDashboard")}
           </Button>
+          <InlineLink
+            href={webRootUrl}
+            data-testid="config-wizard-open-myoxus-link"
+            prefix={<ExternalLinkIcon size={16} aria-hidden="true" />}
+          >
+            {i18n.t("admin.configWizard.complete.openMyoxus")}
+          </InlineLink>
         </OnboardingActions>
       )}
     </OnboardingStep>

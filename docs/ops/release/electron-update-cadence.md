@@ -3,9 +3,9 @@
 [Documentation](../../README.md) / [Operations](../README.md) / [Release operations](./README.md)
 
 This runbook separates urgent Electron security maintenance from normal
-dependency maintenance. The macOS 0.42.1 runtime is Electron `45.3.0`; a future
-major cutover is a reviewed migration with its own compatibility and packaging
-evidence.
+dependency maintenance. Each desktop release tracks the pinned Electron version
+in `package.json` and `yarn.lock`; a future major cutover is a reviewed
+migration with its own compatibility and packaging evidence.
 
 <details>
 <summary>On this page</summary>

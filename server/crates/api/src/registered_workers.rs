@@ -36,9 +36,13 @@ pub fn build_registered_workers(config: &AppConfig, availability: RegisteredWork
     W::cron(R::CleanMergedUpdates, "0 0 2 * * *", serde_json::json!({})),
     W::cron(R::CleanGitRepos, "0 0 3 * * *", serde_json::json!({})),
     W::cron(R::CleanSessionLinks, "0 0 3 * * *", serde_json::json!({})),
-    W::cron(R::CleanOrphanedBlobs, "0 15 3 * * *", serde_json::json!({})),
-    W::cron(R::CleanMultipartUploads, "0 30 3 * * *", serde_json::json!({})),
-    W::cron(R::CleanCopilotBlobs, "0 45 3 * * *", serde_json::json!({})),
+    // Legacy blob cleanup jobs remain registered as disabled so `RegisteredStartup`
+    // transitions deployed `scheduling_schedules` rows to `lifecycle = 'ended'` cleanly;
+    // all blob reclamation runs through `RegisteredJob::BlobGc` (`nightly.blobGc`).
+    W::cron(R::CleanOrphanedBlobs, "0 15 3 * * *", serde_json::json!({})).with_enabled(false),
+    W::cron(R::CleanMultipartUploads, "0 30 3 * * *", serde_json::json!({})).with_enabled(false),
+    W::cron(R::CleanCopilotBlobs, "0 45 3 * * *", serde_json::json!({})).with_enabled(false),
+    W::cron(R::BlobGc, "0 15 3 * * *", serde_json::json!({})),
     W::cron(R::ReconcileStorage, "0 0 4 * * *", serde_json::json!({})),
     W::cron(R::CleanPdfExports, "0 15 4 * * *", serde_json::json!({})),
     W::cron(R::DocumentVersionDaily, "0 30 4 * * *", serde_json::json!({})),
@@ -164,6 +168,10 @@ mod tests {
     assert!(!is_enabled(R::RecomputeDatabase));
     assert!(!is_enabled(R::GoogleCalendarSync));
     assert!(!is_enabled(R::GoogleChannelRenewal));
+    assert!(!is_enabled(R::CleanOrphanedBlobs));
+    assert!(!is_enabled(R::CleanMultipartUploads));
+    assert!(!is_enabled(R::CleanCopilotBlobs));
+    assert!(is_enabled(R::BlobGc));
     assert!(is_enabled(R::CaldavSync));
     assert!(is_enabled(R::IndexWorkspaces));
 

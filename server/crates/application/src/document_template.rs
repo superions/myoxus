@@ -1447,9 +1447,17 @@ impl DocumentTemplateService {
           .await
       }
     }
-    .map_err(|error| match error {
-      AuthError::Storage(message) => DocumentTemplateError::Repository(RepositoryError::Storage(message)),
-      _ => DocumentTemplateError::NotFound,
+    .map_err(|error| {
+      tracing::warn!(
+        slug = %source.template_id,
+        version = %source.version,
+        error = ?error,
+        "capture_workspace_document_revision rejected"
+      );
+      match error {
+        AuthError::Storage(message) => DocumentTemplateError::Repository(RepositoryError::Storage(message)),
+        _ => DocumentTemplateError::NotFound,
+      }
     })?;
     if let Some(targets) = &reference_targets {
       let slots =

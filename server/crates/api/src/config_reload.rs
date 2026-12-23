@@ -374,6 +374,34 @@ impl EffectiveConfig {
       .ok_or_else(|| "git_sync.retention_days must be an integer in 1..=30".into())
   }
 
+  /// Resolve live Mark-and-Sweep blob GC settings (`storage.gc.*`) fail-closed.
+  pub fn storage_gc_policy(&self) -> Result<myoxus_application::blob_gc::BlobGcPolicy, String> {
+    let enabled = self
+      .value("storage.gc.enabled")
+      .and_then(|value| value.as_bool())
+      .unwrap_or(self.base.storage.gc.enabled);
+    let grace_period_hours = self
+      .value("storage.gc.grace_period_hours")
+      .and_then(|value| value.as_u64())
+      .filter(|hours| (1..=8_760).contains(hours))
+      .ok_or_else(|| "storage.gc.grace_period_hours must be an integer in 1..=8760".to_string())?;
+    let batch_size = self
+      .value("storage.gc.batch_size")
+      .and_then(|value| value.as_u64())
+      .and_then(|size| usize::try_from(size).ok())
+      .filter(|size| (1..=10_000).contains(size))
+      .ok_or_else(|| "storage.gc.batch_size must be an integer in 1..=10000".to_string())?;
+    let copilot_storage_prefix = self
+      .string("copilot.storage_prefix")
+      .unwrap_or_else(|| self.base.copilot.storage_prefix.clone());
+    Ok(myoxus_application::blob_gc::BlobGcPolicy {
+      enabled,
+      grace_period_hours,
+      batch_size,
+      copilot_storage_prefix,
+    })
+  }
+
   /// Resolves a registered boolean path from the effective snapshot.
   pub fn bool(&self, path: &str) -> Option<bool> {
     self.value(path).and_then(|value| value.as_bool())
@@ -763,6 +791,50 @@ mod tests {
       ]))
       .mcp_oauth_effectively_enabled(),
       "global mcp.enabled=false must retain precedence over mcp.oauth.enabled=true"
+    );
+  }
+
+  #[test]
+  fn storage_gc_policy_hot_resolves_overrides_and_fails_closed_on_invalid_bounds() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/default.yaml");
+    let raw = fs::read_to_string(path).expect("read bundled config");
+    let base: AppConfig = decode_typed_yaml_document(&raw).expect("parse bundled config");
+    assert!(!base.storage.gc.enabled);
+    assert_eq!(base.storage.gc.grace_period_hours, 24);
+    assert_eq!(base.storage.gc.batch_size, 500);
+
+    let base = Arc::new(base);
+    let defaults = EffectiveConfig::new(base.clone(), Arc::new(ConfigOverrides::default()))
+      .storage_gc_policy()
+      .expect("default storage GC policy");
+    assert!(!defaults.enabled);
+    assert_eq!(defaults.grace_period_hours, 24);
+    assert_eq!(defaults.batch_size, 500);
+
+    let live = EffectiveConfig::new(
+      base.clone(),
+      Arc::new(ConfigOverrides::new(HashMap::from([
+        ("storage.gc.enabled".into(), serde_json::json!(true)),
+        ("storage.gc.grace_period_hours".into(), serde_json::json!(72)),
+        ("storage.gc.batch_size".into(), serde_json::json!(250)),
+      ]))),
+    )
+    .storage_gc_policy()
+    .expect("overridden storage GC policy");
+    assert!(live.enabled);
+    assert_eq!(live.grace_period_hours, 72);
+    assert_eq!(live.batch_size, 250);
+
+    let invalid = EffectiveConfig::new(
+      base,
+      Arc::new(ConfigOverrides::new(HashMap::from([(
+        "storage.gc.grace_period_hours".into(),
+        serde_json::json!(0),
+      )]))),
+    );
+    assert!(
+      invalid.storage_gc_policy().is_err(),
+      "zero grace period must fail closed"
     );
   }
 }

@@ -88,6 +88,14 @@ query workspaceCreation($requestId: ID!) {
   }
 }
 
+mutation retryWorkspaceCreation($input: RetryWorkspaceCreationInput!) {
+  retryWorkspaceCreation(input: $input) { ...WorkspaceCreationResultFragment }
+}
+
+mutation stopWorkspaceCreation($input: StopWorkspaceCreationInput!) {
+  stopWorkspaceCreation(input: $input) { ...WorkspaceCreationResultFragment }
+}
+
 query workspaceSetupAssistance($workspaceId: String!) {
   currentUser { id }
   workspace(id: $workspaceId) {

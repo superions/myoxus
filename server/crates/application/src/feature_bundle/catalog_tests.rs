@@ -51,6 +51,35 @@ fn database(id: &str) -> (DatabaseTemplateDefinitionSource, DatabaseTemplateCata
       });
     }
   }
+  let authored: DatabaseTemplateCatalogSource = myoxus_contracts::config_document::decode_typed_yaml_document(
+    include_str!("../../../../templates/databases/catalog.yaml"),
+  )
+  .unwrap();
+  let mut entry = authored.templates.into_iter().find(|entry| entry.id == id).unwrap();
+  if variants.is_empty() {
+    let reference = entry
+      .definitions
+      .iter()
+      .find(|reference| reference.version == entry.current)
+      .unwrap()
+      .clone();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/databases");
+    let bytes = std::fs::read(root.join(&reference.path)).unwrap();
+    let value = myoxus_contracts::config_document::decode_config_document(
+      std::str::from_utf8(&bytes).unwrap(),
+      myoxus_contracts::config_document::ConfigDocumentFormat::Yaml,
+    )
+    .unwrap();
+    let definition: DatabaseTemplateDefinitionSource = serde_json::from_value(value).unwrap();
+    entry.updates.clear();
+    entry.definitions = vec![DatabaseTemplateFileReference {
+      version: definition.version.clone(),
+      path: format!("{id}/{}.yaml", definition.version),
+      sha256: hex::encode(Sha256::digest(serde_json::to_vec(&definition).unwrap())),
+      selections: reference.selections,
+    }];
+    return (definition, entry);
+  }
   let definition = DatabaseTemplateDefinitionSource {
     format_version: 1,
     id: id.into(),
@@ -59,11 +88,6 @@ fn database(id: &str) -> (DatabaseTemplateDefinitionSource, DatabaseTemplateCata
     task_core: None,
     variants,
   };
-  let authored: DatabaseTemplateCatalogSource = myoxus_contracts::config_document::decode_typed_yaml_document(
-    include_str!("../../../../templates/databases/catalog.yaml"),
-  )
-  .unwrap();
-  let mut entry = authored.templates.into_iter().find(|entry| entry.id == id).unwrap();
   entry.current = definition.version.clone();
   entry.updates.clear();
   let selections = original["inputs"]

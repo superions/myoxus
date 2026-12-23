@@ -37,6 +37,8 @@ export type SettingTab = UserSettingTab | WorkspaceSettingTab;
 export type GLOBAL_DIALOG_SCHEMA = {
   "create-workspace": (props: {
     serverId?: string;
+    /** Optional CreateWorkspace setup package ID (e.g. `myoxus.assistant.workspace.explore-myoxus`) pre-selected in Browser Web. */
+    initialStarterPackageId?: string;
     returnFocusRef?: RefObject<HTMLElement | null>;
   }) => {
     metadata: WorkspaceMetadata;

@@ -95,6 +95,113 @@ type AdminAuditLogEntryType {
 }
 
 """
+Summary of the most recent audited GC run or dry-run recorded in `admin_audit_log`.
+"""
+type AdminBlobGcLastRunType {
+  actorKind: String!
+  actorLabel: String
+  createdAt: DateTime!
+  eventId: String!
+  eventKey: String!
+  report: AdminBlobGcReportType
+}
+
+"""
+Per-namespace orphan and reclamation breakdown returned by Blob GC operations.
+"""
+type AdminBlobGcNamespaceStatsType {
+  """
+  Storage I/O delete errors where DB metadata was preserved intact for retry.
+  """
+  deleteErrors: Int!
+  """
+  Stable snake_case namespace identifier (e.g. `workspace_blob`, `multipart_staging`, `copilot`).
+  """
+  namespace: String!
+  """
+  Total bytes across verified orphans in this namespace.
+  """
+  orphanBytes: Int!
+  """
+  Verified unreferenced objects past the grace period.
+  """
+  orphanObjects: Int!
+  """
+  Bytes reclaimed in `execute` mode (`0` for read-only scans and dry-runs).
+  """
+  reclaimedBytes: Int!
+  """
+  Objects reclaimed in `execute` mode (`0` for read-only scans and dry-runs).
+  """
+  reclaimedObjects: Int!
+  """
+  Total bytes scanned under this namespace.
+  """
+  scannedBytes: Int!
+  """
+  Total objects scanned under this namespace.
+  """
+  scannedObjects: Int!
+  """
+  Objects skipped fail-closed due to a dirty `document_blob_usage` fence or unknown prefix.
+  """
+  skippedFenced: Int!
+  """
+  Objects skipped because object or DB timestamps were still within the grace period.
+  """
+  skippedGracePeriod: Int!
+  """
+  Objects skipped because live transactional verification detected a new reference.
+  """
+  skippedRereferenced: Int!
+}
+
+"""
+Complete report for a read-only orphan scan, dry-run preview, or confirmed GC execution.
+"""
+type AdminBlobGcReportType {
+  batchLimitReached: Boolean!
+  batchSize: Int!
+  deleteErrors: Int!
+  expiredPdfJobsReclaimed: Int!
+  finishedAt: DateTime!
+  gracePeriodHours: Int!
+  """
+  `"dry_run"` or `"execute"`.
+  """
+  mode: String!
+  namespaces: [AdminBlobGcNamespaceStatsType!]!
+  orphanBytes: Int!
+  orphanObjects: Int!
+  reclaimedBytes: Int!
+  reclaimedDbRows: Int!
+  reclaimedObjects: Int!
+  scannedBytes: Int!
+  scannedObjects: Int!
+  skippedFenced: Int!
+  skippedGracePeriod: Int!
+  skippedRereferenced: Int!
+  staleMultipartUploadsReclaimed: Int!
+  startedAt: DateTime!
+  """
+  `true` iff `NOT EXISTS (SELECT 1 FROM document_blob_usage WHERE dirty)`.
+  """
+  workspaceUsageFenceReady: Boolean!
+}
+
+"""
+Live Admin Storage GC overview: effective settings, current read-only orphan scan,
+and most recent audited run summary.
+"""
+type AdminBlobGcStatusType {
+  batchSize: Int!
+  currentScan: AdminBlobGcReportType!
+  enabled: Boolean!
+  gracePeriodHours: Int!
+  lastRun: AdminBlobGcLastRunType
+}
+
+"""
 Live filesystem projection, distinct from the immutable trust loaded at startup.
 """
 type AdminCaBundleStatus {
@@ -816,6 +923,11 @@ type AdminRoot {
   """
   banUser(id: String!): UserType!
   """
+  Read-only Blob GC status, effective policy, current orphan breakdown by namespace,
+  and most recent audited run summary.
+  """
+  blobGcStatus: AdminBlobGcStatusType!
+  """
   Bump the builder_version of a builtin template slug.
 
   The shared owner commits one increment and attempts a reconcile hint.
@@ -943,6 +1055,10 @@ type AdminRoot {
   runtime policy without duplicating inheritance rules.
   """
   documentVersioningWorkspaceSettings: [AdminDocumentVersioningWorkspaceSettingsType!]!
+  """
+  Audited dry-run preview of Mark-and-Sweep Blob GC without deleting storage bytes or DB rows.
+  """
+  dryRunBlobGc(batchSize: Int, gracePeriodHours: Int): AdminBlobGcReportType!
   """
   Effective theme profile for global scope or a workspace override.
   Admin-only.
@@ -1190,6 +1306,14 @@ type AdminRoot {
   Retry a failed job.
   """
   retryJob(jobId: String!, queueName: String!): AdminQueueMutationResultType!
+  """
+  Audited, explicitly confirmed execution of Mark-and-Sweep Blob GC (bytes deleted before DB metadata).
+  """
+  runBlobGc(
+    batchSize: Int
+    confirm: Boolean!
+    gracePeriodHours: Int
+  ): AdminBlobGcReportType!
   runGitTokenRotationNow(profileId: String!): GitTokenRotationStatus!
   """
   Send a test email (replaces flat-root `sendTestEmail`).

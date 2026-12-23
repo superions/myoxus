@@ -1276,3 +1276,500 @@ async fn authoritative_global_blob_reference_inventory_protects_all_namespaces_a
     .expect("cleanup workspace");
   helpers::cleanup_users(&pool, &[user_id]).await;
 }
+
+/// V1P2-03: End-to-end verification of fail-closed Mark-and-Sweep Blob GC:
+/// - Active, in-flight (`pending`/`uploading`), grace-period, and unknown-prefix objects survive.
+/// - Storage I/O delete failures preserve DB metadata untouched and succeed cleanly on retry.
+/// - Genuine past-grace orphans across workspace blobs, deleted attachments, both multipart
+///   prefixes (`{ws}/multipart/` and `__multipart/`), `copilot-output/`, and expired PDF exports
+///   are reclaimed bytes-before-metadata with workspace audit logging.
+/// - `RetentionRepository::clean_pending_blobs` touches ONLY `status = 'pending'` rows.
+/// - Legacy `scheduling_schedules` rows transition cleanly to `lifecycle = 'ended'` on startup.
+#[tokio::test]
+async fn mark_and_sweep_blob_gc_reclaims_orphans_respects_grace_preserves_metadata_on_io_failure_and_migrates_legacy_schedules()
+ {
+  use async_trait::async_trait;
+  use myoxus_application::audit::{AuditActor, AuditRecorder};
+  use myoxus_application::blob_gc::{BlobGcMode, BlobGcPolicy, BlobGcService};
+  use myoxus_application::maintenance::RetentionRepository;
+  use myoxus_application::ports::{
+    BlobListPage, BlobListRequest, BlobObjectMetadata, BlobPathWriteRequest, BlobReadResponse, BlobStoragePort,
+    BlobWriteRequest, MultipartCompleteRequest, MultipartCreateRequest, MultipartCreateResponse,
+    MultipartPartUrlRequest, MultipartPartUrlResponse, PortError, PortResult,
+  };
+  use myoxus_domain::scheduling::registered::RegisteredJob;
+  use myoxus_infrastructure::audit::PgAuditLogStore;
+  use myoxus_infrastructure::blob::{SqlxBlobGcRepository, SqlxBlobReferenceInventory};
+  use myoxus_infrastructure::maintenance::SqlxRetentionRepository;
+  use std::collections::HashSet;
+  use std::path::Path;
+  use std::sync::Mutex;
+  use std::time::{Duration as StdDuration, SystemTime};
+  use uuid::Uuid;
+
+  struct FailDeleteProxy {
+    inner: Arc<StorageAdapter>,
+    fail_keys: Mutex<HashSet<String>>,
+  }
+
+  impl FailDeleteProxy {
+    fn new(inner: Arc<StorageAdapter>) -> Self {
+      Self {
+        inner,
+        fail_keys: Mutex::new(HashSet::new()),
+      }
+    }
+    fn set_fail(&self, key: &str, fail: bool) {
+      let mut guard = self.fail_keys.lock().expect("fail_keys lock");
+      if fail {
+        guard.insert(key.to_string());
+      } else {
+        guard.remove(key);
+      }
+    }
+  }
+
+  #[async_trait]
+  impl BlobStoragePort for FailDeleteProxy {
+    async fn write_blob(&self, req: BlobWriteRequest) -> PortResult<()> {
+      self.inner.write_blob(req).await
+    }
+    async fn write_blob_from_path(&self, req: BlobPathWriteRequest) -> PortResult<()> {
+      self.inner.write_blob_from_path(req).await
+    }
+    async fn read_blob(&self, key: &str) -> PortResult<BlobReadResponse> {
+      self.inner.read_blob(key).await
+    }
+    async fn read_blob_to_path(&self, key: &str, dest: &Path) -> PortResult<BlobObjectMetadata> {
+      self.inner.read_blob_to_path(key, dest).await
+    }
+    async fn stat_object(&self, key: &str) -> PortResult<BlobObjectMetadata> {
+      self.inner.stat_object(key).await
+    }
+    async fn list_prefix(&self, req: BlobListRequest) -> PortResult<BlobListPage> {
+      self.inner.list_prefix(req).await
+    }
+    async fn delete_blob(&self, key: &str) -> PortResult<()> {
+      if self.fail_keys.lock().expect("fail_keys lock").contains(key) {
+        return Err(PortError::Transport("injected storage delete failure".to_string()));
+      }
+      self.inner.delete_blob(key).await
+    }
+    async fn put_avatar(&self, key: &str, data: Bytes, content_type: &str) -> PortResult<String> {
+      self.inner.put_avatar(key, data, content_type).await
+    }
+    async fn get_avatar(&self, key: &str) -> PortResult<BlobReadResponse> {
+      self.inner.get_avatar(key).await
+    }
+    async fn delete_avatar(&self, key: &str) -> PortResult<()> {
+      self.inner.delete_avatar(key).await
+    }
+    async fn create_multipart_upload(&self, req: MultipartCreateRequest) -> PortResult<MultipartCreateResponse> {
+      self.inner.create_multipart_upload(req).await
+    }
+    async fn create_multipart_part_url(&self, req: MultipartPartUrlRequest) -> PortResult<MultipartPartUrlResponse> {
+      self.inner.create_multipart_part_url(req).await
+    }
+    async fn complete_multipart_upload(&self, req: MultipartCompleteRequest) -> PortResult<()> {
+      self.inner.complete_multipart_upload(req).await
+    }
+    async fn abort_multipart_upload(&self, upload_id: Uuid) -> PortResult<()> {
+      self.inner.abort_multipart_upload(upload_id).await
+    }
+  }
+
+  let write_with_age = |root: &Path, key: &str, payload: &[u8], age_hours: u64| {
+    let full = root.join(key);
+    let parent = full.parent().expect("object parent dir");
+    std::fs::create_dir_all(parent).expect("create parent dirs");
+    std::fs::write(&full, payload).expect("write test object");
+    let ts = SystemTime::now() - StdDuration::from_secs(age_hours * 3600);
+    let f = std::fs::OpenOptions::new()
+      .write(true)
+      .open(&full)
+      .expect("open object for mtime");
+    f.set_times(std::fs::FileTimes::new().set_modified(ts))
+      .expect("set object mtime");
+  };
+
+  let pool = helpers::setup_pool().await;
+  let auth_store = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
+  let (user_id, _session_id) = helpers::seed_user(&pool, &auth_store, "blob-gc-e2e").await;
+  let ws_id = helpers::create_workspace(&pool, user_id).await;
+  let doc_id = Uuid::new_v4();
+  let tag = Uuid::new_v4().simple().to_string();
+
+  let temp_root = tempfile::tempdir().expect("isolated GC storage root");
+  let fs_adapter =
+    Arc::new(StorageAdapter::new_fs(temp_root.path().to_str().expect("utf8 tempdir")).expect("fs storage adapter"));
+  let proxy = Arc::new(FailDeleteProxy::new(fs_adapter.clone()));
+
+  // Ensure workspace_storage_stats row exists and clean dirty rows if any unrelated test left them.
+  sqlx::query("UPDATE document_blob_usage SET dirty = false WHERE dirty = true")
+    .execute(&pool)
+    .await
+    .expect("clear dirty flag before GC test");
+
+  sqlx::query("INSERT INTO docs (id, workspace_id, title) VALUES ($1, $2, 'Blob GC Doc')")
+    .bind(doc_id)
+    .bind(ws_id)
+    .execute(&pool)
+    .await
+    .expect("seed doc");
+
+  let old_ts = chrono::Utc::now() - chrono::Duration::hours(48);
+  let fresh_ts = chrono::Utc::now() - chrono::Duration::hours(1);
+
+  // 1. Protected objects (must NEVER be deleted)
+  let active_rel = format!("active-{tag}.bin");
+  let active_key = format!("{ws_id}/{active_rel}");
+  let fresh_orphan_key = format!("{ws_id}/fresh-orphan-{tag}.bin");
+  let unknown_prefix_key = format!("custom-operator-{tag}/preserve.txt");
+  let fresh_upload_id = Uuid::new_v4().to_string();
+  let fresh_mp_rel = format!("fresh-mp-{tag}.bin");
+  let fresh_mp_chunk = format!("{ws_id}/multipart/{fresh_upload_id}/00001");
+  let pending_rel = format!("pending-{tag}.bin");
+
+  write_with_age(temp_root.path(), &active_key, b"active-bytes", 48);
+  write_with_age(temp_root.path(), &fresh_orphan_key, b"fresh-orphan", 1);
+  write_with_age(temp_root.path(), &unknown_prefix_key, b"keep-unknown", 48);
+  write_with_age(temp_root.path(), &fresh_mp_chunk, b"fresh-chunk", 1);
+
+  sqlx::query(
+    "INSERT INTO blobs (workspace_id, key, size, mime, status, created_at, updated_at)
+     VALUES ($1, $2, 12, 'application/octet-stream', 'completed', $5, $5),
+            ($1, $3, 0, 'application/octet-stream', 'pending', $5, $5),
+            ($1, $4, 11, 'application/octet-stream', 'uploading', $6, $6)",
+  )
+  .bind(ws_id)
+  .bind(&active_rel)
+  .bind(&pending_rel)
+  .bind(&fresh_mp_rel)
+  .bind(old_ts)
+  .bind(fresh_ts)
+  .execute(&pool)
+  .await
+  .expect("seed protected blobs");
+  sqlx::query("UPDATE blobs SET upload_id = $3 WHERE workspace_id = $1 AND key = $2")
+    .bind(ws_id)
+    .bind(&fresh_mp_rel)
+    .bind(&fresh_upload_id)
+    .execute(&pool)
+    .await
+    .expect("set fresh upload_id");
+  sqlx::query(
+    "INSERT INTO document_blob_usage (workspace_id, doc_id, keys, dirty)
+     VALUES ($1, $2, ARRAY[$3::text], false)",
+  )
+  .bind(ws_id)
+  .bind(doc_id)
+  .bind(&active_key)
+  .execute(&pool)
+  .await
+  .expect("seed active document_blob_usage");
+
+  // 2. Genuine past-grace orphans (MUST be reclaimed bytes-before-metadata)
+  let orphan_ws_rel = format!("orphan-ws-{tag}.bin");
+  let orphan_ws_key = format!("{ws_id}/{orphan_ws_rel}");
+  let deleted_attach_rel = format!("deleted-attach-{tag}.bin");
+  let deleted_attach_key = format!("{ws_id}/{deleted_attach_rel}");
+  let io_fail_rel = format!("io-fail-{tag}.bin");
+  let io_fail_key = format!("{ws_id}/{io_fail_rel}");
+  let stale_upload_id = Uuid::new_v4().to_string();
+  let stale_mp_rel = format!("stale-mp-{tag}.bin");
+  let stale_mp_ws_chunk = format!("{ws_id}/multipart/{stale_upload_id}/00001");
+  let stale_mp_global_chunk = format!("__multipart/{stale_upload_id}/00002");
+  let copilot_orphan_key = format!("copilot-output/{ws_id}/{user_id}/orphan-{tag}.png");
+  let expired_pdf_job_id = Uuid::new_v4();
+  let expired_pdf_blob_id = Uuid::new_v4();
+  let expired_pdf_rel = format!("pdf-export/{expired_pdf_blob_id}");
+  let expired_pdf_key = format!("{ws_id}/{expired_pdf_rel}");
+
+  write_with_age(temp_root.path(), &orphan_ws_key, b"orphan-ws-data", 48);
+  write_with_age(temp_root.path(), &deleted_attach_key, b"deleted-attach", 48);
+  write_with_age(temp_root.path(), &io_fail_key, b"io-fail-payload", 48);
+  write_with_age(temp_root.path(), &stale_mp_ws_chunk, b"mp-part-1", 48);
+  write_with_age(temp_root.path(), &stale_mp_global_chunk, b"mp-part-2", 48);
+  write_with_age(temp_root.path(), &copilot_orphan_key, b"copilot-png", 48);
+  write_with_age(temp_root.path(), &expired_pdf_key, b"%PDF-expired", 48);
+
+  sqlx::query(
+    "INSERT INTO blobs (workspace_id, key, size, mime, status, upload_id, created_at, updated_at, deleted_at)
+     VALUES ($1, $2, 14, 'application/octet-stream', 'completed', NULL, $8, $8, NULL),
+            ($1, $3, 14, 'application/octet-stream', 'completed', NULL, $8, $8, $8),
+            ($1, $4, 15, 'application/octet-stream', 'completed', NULL, $8, $8, $8),
+            ($1, $5, 18, 'application/octet-stream', 'uploading', $6, $8, $8, NULL),
+            ($1, $7, 12, 'application/pdf', 'completed', NULL, $8, $8, NULL)",
+  )
+  .bind(ws_id)
+  .bind(&orphan_ws_rel)
+  .bind(&deleted_attach_rel)
+  .bind(&io_fail_rel)
+  .bind(&stale_mp_rel)
+  .bind(&stale_upload_id)
+  .bind(&expired_pdf_rel)
+  .bind(old_ts)
+  .execute(&pool)
+  .await
+  .expect("seed orphan blobs");
+
+  sqlx::query(
+    "INSERT INTO multipart_blob_parts (workspace_id, key, upload_id, part_number, etag, created_at, updated_at)
+     VALUES ($1, $2, $3, 1, 'etag-1', $4, $4)",
+  )
+  .bind(ws_id)
+  .bind(&stale_mp_rel)
+  .bind(&stale_upload_id)
+  .bind(old_ts)
+  .execute(&pool)
+  .await
+  .expect("seed stale multipart_blob_parts");
+
+  sqlx::query(
+    "INSERT INTO pdf_export_jobs (id, workspace_id, doc_id, requested_by, options_hash, status, output_blob_id, expires_at)
+     VALUES ($1, $2, $3, $4, $5, 'done', $6, $7)",
+  )
+  .bind(expired_pdf_job_id)
+  .bind(ws_id)
+  .bind(doc_id)
+  .bind(user_id)
+  .bind(format!("hash-{tag}"))
+  .bind(expired_pdf_blob_id)
+  .bind(old_ts)
+  .execute(&pool)
+  .await
+  .expect("seed expired pdf_export_jobs");
+
+  // Inject I/O delete failure on `io_fail_key` for pass 1.
+  proxy.set_fail(&io_fail_key, true);
+
+  let audit_recorder = AuditRecorder::new(Arc::new(PgAuditLogStore::new(pool.clone())));
+  let service = BlobGcService::new(
+    Arc::new(SqlxBlobReferenceInventory::new(pool.clone())),
+    Arc::new(SqlxBlobGcRepository::new(pool.clone())),
+    proxy.clone(),
+    audit_recorder,
+  );
+  let policy = BlobGcPolicy {
+    enabled: true,
+    grace_period_hours: 24,
+    batch_size: 500,
+    copilot_storage_prefix: "copilot/".to_string(),
+  };
+
+  // Dry-run reports all 7 orphan objects without deleting any files or rows.
+  let dry = service.scan_orphans(&policy).await.expect("dry-run orphan scan");
+  assert!(dry.workspace_usage_fence_ready);
+  assert_eq!(dry.orphan_objects, 7, "all 7 past-grace orphan objects detected");
+  assert_eq!(dry.reclaimed_objects, 0);
+  assert_eq!(dry.skipped_grace_period, 1, "fresh orphan skipped by grace period");
+  assert_eq!(dry.skipped_fenced, 1, "unknown prefix fenced fail-closed");
+
+  // Pass 1 Execute: 6 reclaimed, 1 storage I/O error preserving DB metadata for retry.
+  let pass1 = service
+    .run(BlobGcMode::Execute, &policy, AuditActor::system())
+    .await
+    .expect("pass 1 execute");
+  assert_eq!(pass1.reclaimed_objects, 6);
+  assert_eq!(pass1.delete_errors, 1);
+  assert!(pass1.stale_multipart_uploads_reclaimed >= 1);
+  assert!(pass1.expired_pdf_jobs_reclaimed >= 1);
+
+  // Verify protected objects survived intact.
+  for must_exist in [&active_key, &fresh_orphan_key, &unknown_prefix_key, &fresh_mp_chunk] {
+    assert!(
+      temp_root.path().join(must_exist).exists(),
+      "protected object must survive GC: {must_exist}"
+    );
+  }
+  // Verify genuine orphans were deleted across all 5 classes.
+  for must_be_gone in [
+    &orphan_ws_key,
+    &deleted_attach_key,
+    &stale_mp_ws_chunk,
+    &stale_mp_global_chunk,
+    &copilot_orphan_key,
+    &expired_pdf_key,
+  ] {
+    assert!(
+      !temp_root.path().join(must_be_gone).exists(),
+      "orphan object must be reclaimed: {must_be_gone}"
+    );
+  }
+  // Verify DB rows for reclaimed records are gone.
+  let stale_mp_parts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM multipart_blob_parts WHERE upload_id = $1")
+    .bind(&stale_upload_id)
+    .fetch_one(&pool)
+    .await
+    .expect("count stale multipart parts");
+  assert_eq!(stale_mp_parts, 0);
+  let expired_pdf_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pdf_export_jobs WHERE id = $1")
+    .bind(expired_pdf_job_id)
+    .fetch_one(&pool)
+    .await
+    .expect("count expired pdf jobs");
+  assert_eq!(expired_pdf_rows, 0);
+
+  // CRITICAL: Verify I/O delete failure preserved BOTH bytes AND DB metadata for retry!
+  assert!(temp_root.path().join(&io_fail_key).exists());
+  let io_fail_db_exists: bool =
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM blobs WHERE workspace_id = $1 AND key = $2)")
+      .bind(ws_id)
+      .bind(&io_fail_rel)
+      .fetch_one(&pool)
+      .await
+      .expect("check io_fail DB row");
+  assert!(
+    io_fail_db_exists,
+    "storage I/O delete failure must preserve DB metadata for retry"
+  );
+
+  // Pass 2 Retry: Clear injected I/O failure and confirm retry reclaims bytes + DB row.
+  proxy.set_fail(&io_fail_key, false);
+  let pass2 = service
+    .run(BlobGcMode::Execute, &policy, AuditActor::system())
+    .await
+    .expect("pass 2 retry");
+  assert_eq!(pass2.reclaimed_objects, 1);
+  assert_eq!(pass2.delete_errors, 0);
+  assert!(!temp_root.path().join(&io_fail_key).exists());
+  let io_fail_db_after: bool =
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM blobs WHERE workspace_id = $1 AND key = $2)")
+      .bind(ws_id)
+      .bind(&io_fail_rel)
+      .fetch_one(&pool)
+      .await
+      .expect("check io_fail DB row after retry");
+  assert!(!io_fail_db_after);
+
+  // Verify `admin_audit_log` recorded `category = 'workspace'` for GC runs.
+  let audit_count: i64 = sqlx::query_scalar(
+    "SELECT COUNT(*) FROM admin_audit_log WHERE category = 'workspace' AND event_key = 'storage.blob_gc.run'",
+  )
+  .fetch_one(&pool)
+  .await
+  .expect("count blob GC audit entries");
+  assert!(audit_count >= 2, "expected workspace audit entries for both GC runs");
+
+  // Verify `RetentionRepository::clean_pending_blobs` touches ONLY `status = 'pending'` rows,
+  // leaving `status = 'uploading'` rows untouched.
+  let retention = SqlxRetentionRepository::new(pool.clone());
+  let cleaned_pending = retention.clean_pending_blobs(24).await.expect("clean_pending_blobs");
+  assert!(cleaned_pending >= 1);
+  let pending_after: bool =
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM blobs WHERE workspace_id = $1 AND key = $2)")
+      .bind(ws_id)
+      .bind(&pending_rel)
+      .fetch_one(&pool)
+      .await
+      .expect("check pending row deleted");
+  assert!(!pending_after, "old status='pending' row should be cleaned");
+  let uploading_after: bool =
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM blobs WHERE workspace_id = $1 AND key = $2)")
+      .bind(ws_id)
+      .bind(&fresh_mp_rel)
+      .fetch_one(&pool)
+      .await
+      .expect("check uploading row preserved");
+  assert!(
+    uploading_after,
+    "clean_pending_blobs must never touch status='uploading' rows"
+  );
+
+  // Verify legacy `scheduling_schedules` rows transition cleanly to `lifecycle = 'ended'`
+  // while `RegisteredJob::BlobGc` becomes `active`.
+  let redis_url = std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6380".to_string());
+  let redis_client = myoxus_infrastructure::tls::redis::client(&redis_url, None).expect("build test redis client");
+  let mut startup = myoxus_infrastructure::scheduling::registered_import::RegisteredStartup::acquire(
+    &pool,
+    redis_client,
+    format!("bull:gc-migration-test-{tag}"),
+  )
+  .await
+  .expect("acquire RegisteredStartup");
+  let now = chrono::Utc::now();
+  startup.import_pending(now).await.expect("import_pending");
+  let cfg = AppConfig::load().expect("baseline config");
+  let post_upgrade_workers = myoxus_api::registered_workers::build_registered_workers(
+    &cfg,
+    myoxus_api::registered_workers::RegisteredWorkerAvailability {
+      database: false,
+      google_calendar_sync: false,
+      google_channel_renewal: false,
+    },
+  );
+  // First simulate a pre-upgrade deployment where the three legacy blob cleanup
+  // schedules were registered active, then apply the post-upgrade worker inventory.
+  let pre_upgrade_workers: Vec<_> = post_upgrade_workers
+    .iter()
+    .cloned()
+    .map(|worker| match worker.job {
+      RegisteredJob::CleanOrphanedBlobs | RegisteredJob::CleanMultipartUploads | RegisteredJob::CleanCopilotBlobs => {
+        worker.with_enabled(true)
+      }
+      _ => worker,
+    })
+    .collect();
+  startup
+    .register(pre_upgrade_workers, now)
+    .await
+    .expect("register pre-upgrade workers");
+  for legacy in [
+    RegisteredJob::CleanOrphanedBlobs,
+    RegisteredJob::CleanMultipartUploads,
+    RegisteredJob::CleanCopilotBlobs,
+  ] {
+    let pre_lifecycle: String = sqlx::query_scalar("SELECT lifecycle FROM scheduling_schedules WHERE id = $1")
+      .bind(legacy.schedule_id())
+      .fetch_one(&pool)
+      .await
+      .expect("read pre-upgrade legacy schedule lifecycle");
+    assert_eq!(pre_lifecycle, "active");
+  }
+  startup
+    .register(post_upgrade_workers, now)
+    .await
+    .expect("register post-upgrade workers");
+  startup.finish().await.expect("finish RegisteredStartup");
+
+  for legacy in [
+    RegisteredJob::CleanOrphanedBlobs,
+    RegisteredJob::CleanMultipartUploads,
+    RegisteredJob::CleanCopilotBlobs,
+  ] {
+    let lifecycle: String = sqlx::query_scalar("SELECT lifecycle FROM scheduling_schedules WHERE id = $1")
+      .bind(legacy.schedule_id())
+      .fetch_one(&pool)
+      .await
+      .expect("read legacy schedule lifecycle");
+    assert_eq!(
+      lifecycle, "ended",
+      "retired legacy schedule {:?} must transition cleanly to ended",
+      legacy
+    );
+  }
+  let gc_lifecycle: String = sqlx::query_scalar("SELECT lifecycle FROM scheduling_schedules WHERE id = $1")
+    .bind(RegisteredJob::BlobGc.schedule_id())
+    .fetch_one(&pool)
+    .await
+    .expect("read BlobGc schedule lifecycle");
+  assert_eq!(gc_lifecycle, "active");
+
+  // Cleanup test fixtures cleanly.
+  sqlx::query("DELETE FROM document_blob_usage WHERE workspace_id = $1")
+    .bind(ws_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup document_blob_usage");
+  sqlx::query("DELETE FROM docs WHERE id = $1")
+    .bind(doc_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup doc");
+  sqlx::query("DELETE FROM workspaces WHERE id = $1")
+    .bind(ws_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup workspace");
+  helpers::cleanup_users(&pool, &[user_id]).await;
+}

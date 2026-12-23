@@ -929,6 +929,20 @@ pub(crate) fn validate_config_value_shape(module: &str, key: &str, value: &serde
       }
       None
     }
+    ("storage", "gc.grace_period_hours") => {
+      let v = value.as_u64().unwrap_or_default();
+      if !(1..=8_760).contains(&v) {
+        return Some("storage.gc.grace_period_hours must be between 1 and 8760".to_string());
+      }
+      None
+    }
+    ("storage", "gc.batch_size") => {
+      let v = value.as_u64().unwrap_or_default();
+      if !(1..=10_000).contains(&v) {
+        return Some("storage.gc.batch_size must be between 1 and 10000".to_string());
+      }
+      None
+    }
     ("websocket", "max_http_buffer_size_mb") => {
       let v = value.as_u64().unwrap_or_default();
       if !(1..=1024).contains(&v) {

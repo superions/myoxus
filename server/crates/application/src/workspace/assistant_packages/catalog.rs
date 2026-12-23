@@ -385,17 +385,19 @@ impl AssistantPackageService {
   }
   pub fn list(&self, context: AssistantPackageContext) -> Vec<AssistantPackageDescriptor> {
     if context == AssistantPackageContext::WorkspaceCreation {
-      // Combined-purpose sources remain validated inventory, not creation choices.
+      // Expose enabled CreateWorkspace-backed WorkspaceCreation packages
+      // (Empty default plus curated setups such as Explore Myoxus, Personal
+      // Knowledge, and Team Wiki) while excluding combined Project packages.
       return self
         .packages
-        .default_descriptor(context)
+        .list(context)
+        .into_iter()
         .filter(|descriptor| {
           matches!(
             descriptor.components.first().map(|component| &component.action),
             Some(AssistantNativeAction::CreateWorkspace { .. })
           )
         })
-        .into_iter()
         .collect();
     }
     self.packages.list(context)

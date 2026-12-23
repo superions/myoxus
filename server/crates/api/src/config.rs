@@ -101,7 +101,7 @@ pub use publishing::{
 pub use redis_cache::{RedisConfig, RedisRole, RedisRoleConfig, RedisRolesConfig, RedisSessionCacheConfig};
 pub use storage_logging::{
   BrandingConfig, LogRotation, LoggingConfig, METRICS_CATEGORIES, MetricsConfig, StorageBackend, StorageConfig,
-  TELEMETRY_CATEGORIES, TelemetryConfig,
+  StorageGcConfig, TELEMETRY_CATEGORIES, TelemetryConfig,
 };
 
 use compatibility::{load_features_file, strip_unsupported_static_features};

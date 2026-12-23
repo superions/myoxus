@@ -33,9 +33,9 @@ therefore independent from a Myoxus release.
 
 - Docker Engine 24 or newer and an initialized Swarm.
 - One manager from which to deploy.
-- One durable node labelled `myoxus.data=true`. PostgreSQL, Redis, API and the
-  frontend delivery service are kept on this node because they use local bind
-  mounts.
+- One durable node labelled `myoxus.data=true`. PostgreSQL 18 (16+ supported),
+  Valkey 9 (Redis 8+ compatible), API, and the frontend delivery service are
+  kept on this node because they use local bind mounts.
 - Immutable server and frontend release tags or full commit tags.
 - A public URL and TLS route to port `3010`.
 
@@ -45,7 +45,7 @@ This bootstrap needs only the published Web image; it does not need a Git
 checkout. Run it on the state node:
 
 ```bash
-export MYOXUS_IMAGE_PREFIX=git.blume29.de/myoxus
+export MYOXUS_IMAGE_PREFIX=ghcr.io/superions
 export MYOXUS_FRONTEND_IMAGE_TAG=<frontend-release-or-commit-tag>
 export WEB_IMAGE="$MYOXUS_IMAGE_PREFIX/myoxus-web-frontend:$MYOXUS_FRONTEND_IMAGE_TAG"
 
@@ -168,8 +168,9 @@ service. PostgreSQL and Redis remain inside the encrypted overlay network.
 
 ## 6. Verify
 
-The desired topology has PostgreSQL, Redis, API and one frontend delivery
-service; there are no Web/Admin runtime services.
+The desired topology has PostgreSQL 18 (16+ supported), Valkey 9 (Redis 8+
+compatible), API, and one frontend delivery service; there are no Web/Admin
+runtime services.
 
 ```bash
 docker stack services myoxus

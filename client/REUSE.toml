@@ -1548,6 +1548,7 @@ path = [
   "admin/workspaces/admin/src/modules/settings/use-field-errors.ts",
   "admin/workspaces/admin/src/modules/setup/form.spec.tsx",
   "admin/workspaces/admin/src/modules/setup/index.spec.tsx",
+  "admin/workspaces/admin/src/modules/storage/blob-gc.tsx",
   "admin/workspaces/admin/src/modules/storage/index.tsx",
   "admin/workspaces/admin/src/modules/storage/orphaned-workspaces.tsx",
   "admin/workspaces/admin/src/modules/system/index.spec.tsx",
@@ -2258,6 +2259,7 @@ path = [
   "libs/graphql/src/graphql/admin/admin-upsert-organization-unit.gql",
   "libs/graphql/src/graphql/admin/admin-workspace-organization-unit-workspaces.gql",
   "libs/graphql/src/graphql/admin/admin-workspace-quota-details.gql",
+  "libs/graphql/src/graphql/admin/blob-gc.gql",
   "libs/graphql/src/graphql/admin/brand-identity.gql",
   "libs/graphql/src/graphql/admin/cache-flush.gql",
   "libs/graphql/src/graphql/admin/cache-tuning-history.gql",
@@ -5348,6 +5350,25 @@ path = [
   "libs/core/public/document-bundles/payloads/61e617905b6b907db642e9cab1d60998455daf2315880a8265f742782e717916.snapshot.json",
   "libs/core/public/document-bundles/payloads/8c837329b8f262ac2de597bc89c39684347d0cda73f99ee514df012a0bd18c21.snapshot.json",
   "libs/core/public/document-bundles/payloads/fe309a7c6353cab310e054ae9d470fb9b7dea3d2657e15125b4e2de9363f9825.snapshot.json",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/public/document-bundles/payloads/1f40e2eaf478bdff017237f8c60636eb2c25ceedb6a45e5386ef852f99c49813.snapshot.json",
+  "libs/core/public/document-bundles/payloads/2176f3ac7658405c6f7829cfae3718763e5ae8f1b88bb80c006f4b5742637f3c.snapshot.json",
+  "libs/core/public/document-bundles/payloads/3655ec06f44a1ad10cb0afaeae060466c15d53fe132df4ce20ca22537d9af121.snapshot.json",
+  "libs/core/public/document-bundles/payloads/39fcb975e67ffcc45099800fbb3e55bfc21e2c5e0c8f1c4a2d1985575addeb72.snapshot.json",
+  "libs/core/public/document-bundles/payloads/6f905294c89647831d6751347d38abd4b74e89776948dfd3a543c6ac8d91ec82.snapshot.json",
+  "libs/core/public/document-bundles/payloads/83c5f1773e38fef20b23d3a6e103dfc9d9bcd273fcb54603a30e58e83ca14272.snapshot.json",
+  "libs/core/public/document-bundles/payloads/8e8953f1dee870a6da26eb92dd29e3e506da60a0b97a58ebde50879a89d03c0d.snapshot.json",
+  "libs/core/public/document-bundles/payloads/b4f0a31427d054a3001bc8db5af1a218b1058e11935a95a65052bbee79a4b2bf.snapshot.json",
+  "libs/core/public/document-bundles/payloads/c01e6f2da566182ab5391174eb9b2a19c13f9974d0680ae83ffde690cbdea460.snapshot.json",
+  "libs/core/public/document-bundles/payloads/ca88ae4d38008d6f4a3c394859ffc8823f8c10c4ce24e6568440e0470fb248b5.snapshot.json",
+  "libs/core/public/document-bundles/payloads/d1584eaed0578f59a9af2af5a791f041153829df81ebfc040f35f3c33dde2e20.snapshot.json",
+  "libs/core/public/document-bundles/payloads/dbe68ad70807063d99f99b0b61beb4fc6ef40c83bb88f788668966378ac263f9.snapshot.json",
 ]
 
 [[annotations]]

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  AssistantFolderDestinationKind,
   AssistantInputTarget,
   AssistantValueType,
+  ProjectSetupStatus,
   WorkspaceCreationStatus,
   AssistanceMode,
   WorkspaceInitialContent,
@@ -16,10 +18,14 @@ import {
   type GlobalState,
 } from "@myoxus/core/modules/storage";
 import {
+  assistantText,
   assistantValue,
   visibleAssistantAnswers,
   type AssistantAnswers,
 } from "@myoxus/core/modules/database/presentation/values";
+
+export const EXPLORE_MYOXUS_PACKAGE_ID =
+  "myoxus.assistant.workspace.explore-myoxus";
 
 export type WorkspaceCreationAttempt = {
   input: CreateWorkspaceInput;
@@ -30,6 +36,41 @@ export const workspaceCreationAttemptKey = (
   serverId: string,
   actorId: string,
 ) => `workspace-creation:pending:${JSON.stringify([serverId, actorId])}`;
+
+export function normalizeSetupLocale(
+  locale: string | null | undefined,
+): "en" | "de" | "fr" | "es" {
+  switch (locale?.split("-")[0]?.toLowerCase()) {
+    case "de":
+      return "de";
+    case "fr":
+      return "fr";
+    case "es":
+      return "es";
+    default:
+      return "en";
+  }
+}
+
+function isValidSetupInput(setup: CreateWorkspaceInput["setup"]): boolean {
+  if (setup == null) return true;
+  return (
+    typeof setup.package?.id === "string" &&
+    Boolean(setup.package.id) &&
+    typeof setup.package?.version === "string" &&
+    Boolean(setup.package.version) &&
+    typeof setup.package?.digest === "string" &&
+    Boolean(setup.package.digest) &&
+    typeof setup.locale === "string" &&
+    Boolean(setup.locale) &&
+    typeof setup.clientVersion === "number" &&
+    Number.isInteger(setup.clientVersion) &&
+    setup.clientVersion >= 1 &&
+    setup.answers != null &&
+    typeof setup.answers === "object" &&
+    !Array.isArray(setup.answers)
+  );
+}
 
 function validateWorkspaceCreationAttempt(attempt: WorkspaceCreationAttempt) {
   const input = attempt?.input;
@@ -47,7 +88,7 @@ function validateWorkspaceCreationAttempt(attempt: WorkspaceCreationAttempt) {
     typeof input.assistantConfirmation.identity.digest !== "string" ||
     !input.assistantConfirmation.identity.digest ||
     input.project != null ||
-    input.setup != null ||
+    !isValidSetupInput(input.setup) ||
     new TextEncoder().encode(JSON.stringify(attempt)).byteLength > 1024 * 1024
   )
     throw new Error("Invalid pending Workspace creation");
@@ -76,9 +117,9 @@ export async function readWorkspaceCreationAttempt(
     state,
     key,
   );
-  // Unpublished combined-purpose drafts are discarded locally, never replayed
-  // or converted. This removes only the request slot, not allocated content.
-  if (attempt?.input?.project != null || attempt?.input?.setup != null) {
+  // Unpublished combined-purpose project drafts are discarded locally, never
+  // replayed or converted. This removes only the request slot, not content.
+  if (attempt?.input?.project != null) {
     await writeGlobalStateConfirmed(state, key, undefined);
     return undefined;
   }
@@ -91,7 +132,9 @@ export async function readWorkspaceCreationAttempt(
       }
     : undefined;
 }
-export function workspaceCreationReady(
+
+/** True once the base workspace, root document, Tasks database, and assistance preference exist. */
+export function workspaceBaseReady(
   creation: CreateWorkspaceMutation["createWorkspace"]["creation"],
 ) {
   return Boolean(
@@ -99,8 +142,29 @@ export function workspaceCreationReady(
     creation.status === WorkspaceCreationStatus.Ready &&
     creation.rootReady &&
     creation.tasksReady &&
-    creation.assistanceSaved &&
-    !creation.retryRequired,
+    creation.assistanceSaved,
+  );
+}
+
+/** True while an optional starter setup workflow is still actively running or stopping. */
+export function workspaceSetupPending(
+  creation: CreateWorkspaceMutation["createWorkspace"]["creation"],
+) {
+  return Boolean(
+    creation?.setup &&
+    (creation.setup.status === ProjectSetupStatus.Pending ||
+      creation.setup.status === ProjectSetupStatus.StopRequested),
+  );
+}
+
+/** True once both base workspace allocation and any requested starter setup have finished cleanly. */
+export function workspaceCreationReady(
+  creation: CreateWorkspaceMutation["createWorkspace"]["creation"],
+) {
+  return Boolean(
+    workspaceBaseReady(creation) &&
+    !creation?.retryRequired &&
+    (!creation?.setup || creation.setup.status === ProjectSetupStatus.Ready),
   );
 }
 
@@ -132,6 +196,33 @@ export function workspaceInitialAnswers(
         supplied[input.id] = assistantValue(AssistantValueType.Choice, {
           choice: choice.id,
         });
+    }
+  }
+  return visibleAssistantAnswers(descriptor, supplied, true);
+}
+
+/** Initial answers for an optional CreateWorkspace starter package (new root folder + package defaults). */
+export function workspaceSetupInitialAnswers(
+  descriptor: AssistantPackageFragmentFragment,
+  locale: string,
+): AssistantAnswers {
+  const supplied: Record<string, ReturnType<typeof assistantValue>> = {};
+  for (const input of descriptor.inputs) {
+    if (input.valueType === AssistantValueType.Folder) {
+      supplied[input.id] = assistantValue(AssistantValueType.Folder, {
+        folder: {
+          kind: AssistantFolderDestinationKind.New,
+          id: null,
+          name: assistantText(descriptor.name, locale),
+          parent: null,
+        },
+      });
+    } else if (input.defaultValue) {
+      supplied[input.id] = input.defaultValue;
+    } else if (input.valueType === AssistantValueType.Boolean) {
+      supplied[input.id] = assistantValue(AssistantValueType.Boolean, {
+        boolean: false,
+      });
     }
   }
   return visibleAssistantAnswers(descriptor, supplied, true);

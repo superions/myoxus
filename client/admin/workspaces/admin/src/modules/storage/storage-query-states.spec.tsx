@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   >,
   assign: vi.fn(),
   remove: vi.fn(),
+  dryRunGc: vi.fn(),
+  runGc: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
 }));
@@ -37,7 +39,12 @@ vi.mock("../../use-mutation", () => ({
     trigger:
       mutation.id === "reassignWorkspaceOwnerMutation"
         ? mocks.assign
-        : mocks.remove,
+        : mutation.id === "adminDryRunBlobGcMutation"
+          ? mocks.dryRunGc
+          : mutation.id === "adminRunBlobGcMutation"
+            ? mocks.runGc
+            : mocks.remove,
+    isMutating: false,
   }),
 }));
 vi.mock("@myoxus/ui-facade", async (importOriginal) => {
@@ -109,6 +116,7 @@ describe("Storage query state and mutation ownership", () => {
       "orphanedWorkspacesQuery",
       "orphanedWorkspacesCountQuery",
       "listUsersQuery",
+      "adminBlobGcStatusQuery",
     ]) {
       mocks.queries[id] = {
         isLoading: false,
@@ -116,6 +124,63 @@ describe("Storage query state and mutation ownership", () => {
         mutate: vi.fn().mockResolvedValue(undefined),
       };
     }
+    mocks.queries.adminBlobGcStatusQuery.data = {
+      admin: {
+        blobGcStatus: {
+          enabled: false,
+          gracePeriodHours: 24,
+          batchSize: 500,
+          currentScan: {
+            mode: "dry_run",
+            startedAt: "2026-12-23T09:00:00Z",
+            finishedAt: "2026-12-23T09:00:01Z",
+            gracePeriodHours: 24,
+            batchSize: 500,
+            workspaceUsageFenceReady: true,
+            batchLimitReached: false,
+            scannedObjects: 5,
+            scannedBytes: 4096,
+            orphanObjects: 2,
+            orphanBytes: 2048,
+            reclaimedObjects: 0,
+            reclaimedBytes: 0,
+            reclaimedDbRows: 0,
+            staleMultipartUploadsReclaimed: 0,
+            expiredPdfJobsReclaimed: 0,
+            skippedGracePeriod: 1,
+            skippedFenced: 0,
+            skippedRereferenced: 0,
+            deleteErrors: 0,
+            namespaces: [
+              {
+                namespace: "copilot",
+                scannedObjects: 5,
+                scannedBytes: 4096,
+                orphanObjects: 2,
+                orphanBytes: 2048,
+                reclaimedObjects: 0,
+                reclaimedBytes: 0,
+                skippedGracePeriod: 1,
+                skippedFenced: 0,
+                skippedRereferenced: 0,
+                deleteErrors: 0,
+              },
+            ],
+          },
+          lastRun: {
+            id: "audit-run-1",
+            eventKey: "storage.blob_gc.dry_run",
+            actorKind: "user",
+            actorLabel: "admin@example.test",
+            createdAt: "2026-12-23T09:00:01Z",
+            report: {
+              reclaimedObjects: 0,
+              reclaimedBytes: 0,
+            },
+          },
+        },
+      },
+    };
     mocks.queries.serverDirectoriesQuery.data = {
       admin: {
         serverDirectories: [
@@ -335,5 +400,66 @@ describe("Storage query state and mutation ownership", () => {
         .getByTestId("storage-tab-blob-storage")
         .querySelector('[data-myoxus-ui-role="status-dot:warning"]'),
     ).toBeNull();
+    expect(
+      screen
+        .getByTestId("storage-tab-blob-gc")
+        .querySelector('[data-myoxus-ui-role="status-dot:warning"]'),
+    ).toBeNull();
+  });
+
+  test("renders Blob GC orphan summary, executes dry-run preview, and requires modal confirmation before running GC", async () => {
+    mocks.dryRunGc.mockResolvedValue({
+      admin: {
+        dryRunBlobGc: {
+          ...mocks.queries.adminBlobGcStatusQuery.data.admin.blobGcStatus
+            .currentScan,
+          orphanObjects: 2,
+          orphanBytes: 2048,
+        },
+      },
+    });
+    mocks.runGc.mockResolvedValue({
+      admin: {
+        runBlobGc: {
+          ...mocks.queries.adminBlobGcStatusQuery.data.admin.blobGcStatus
+            .currentScan,
+          mode: "execute",
+          reclaimedObjects: 2,
+          reclaimedBytes: 2048,
+          reclaimedDbRows: 1,
+        },
+      },
+    });
+
+    render(
+      <MyoxusUIProvider>
+        <StoragePage />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("storage-tab-blob-gc"));
+    expect(screen.getByTestId("blob-gc-ns-row-copilot").textContent).toContain(
+      "copilot",
+    );
+    expect(screen.getByTestId("blob-gc-summary-metrics").textContent).toContain(
+      "2.0 KB",
+    );
+    expect(
+      screen.getByTestId("blob-gc-last-run-details").textContent,
+    ).toContain("2026");
+
+    // Dry run triggers audited dry-run mutation without opening confirm dialog.
+    fireEvent.click(screen.getByTestId("blob-gc-dry-run-btn"));
+    await waitFor(() => expect(mocks.dryRunGc).toHaveBeenCalledTimes(1));
+    expect(mocks.runGc).not.toHaveBeenCalled();
+
+    // Run GC opens confirmation dialog first and only executes with confirm: true after confirmation.
+    fireEvent.click(screen.getByTestId("blob-gc-run-btn"));
+    const confirmBtn = await screen.findByTestId("admin-confirm-modal-confirm");
+    expect(mocks.runGc).not.toHaveBeenCalled();
+    fireEvent.click(confirmBtn);
+    await waitFor(() =>
+      expect(mocks.runGc).toHaveBeenCalledWith({ confirm: true }),
+    );
   });
 });

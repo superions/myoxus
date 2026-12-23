@@ -75,7 +75,7 @@ test("one exact accepted request survives a fresh owner-scoped read and cannot l
   ).toBeUndefined();
 });
 
-test("obsolete optional setup drafts are discarded locally and cannot replace a direct Empty request", async () => {
+test("valid starter setup attempts persist cleanly while obsolete project drafts and invalid setup payloads are rejected", async () => {
   const state = new MemoryMemento();
   const key = workspaceCreationAttemptKey("server", "actor");
   const input = {
@@ -91,21 +91,36 @@ test("obsolete optional setup drafts are discarded locally and cannot replace a 
   };
   const composition = {
     package: descriptor().identity,
-    answers: {},
+    answers: {
+      folder: {
+        kind: "folder",
+        value: { kind: "new", name: "Explore Myoxus", parent: null },
+      },
+    },
     locale: "fr",
     clientVersion: 1,
   };
-  for (const optional of [{ project: composition }, { setup: composition }]) {
-    // Seed only the obsolete local slot; its contents must never be replayed.
-    state.set(key, { input: { ...input, ...optional } });
-    expect(await readWorkspaceCreationAttempt(state, key)).toBeUndefined();
-    expect(state.get(key)).toBeUndefined();
-    await saveWorkspaceCreationAttempt(state, key, { input });
-    await expect(
-      saveWorkspaceCreationAttempt(state, key, {
-        input: { ...input, ...optional },
-      }),
-    ).rejects.toThrow("Invalid pending Workspace creation");
-    expect(await readWorkspaceCreationAttempt(state, key)).toEqual({ input });
-  }
+  // Seed only an obsolete combined-project draft; its contents must never be replayed.
+  state.set(key, { input: { ...input, project: composition } });
+  expect(await readWorkspaceCreationAttempt(state, key)).toBeUndefined();
+  expect(state.get(key)).toBeUndefined();
+  await saveWorkspaceCreationAttempt(state, key, { input });
+  await expect(
+    saveWorkspaceCreationAttempt(state, key, {
+      input: { ...input, project: composition },
+    }),
+  ).rejects.toThrow("Invalid pending Workspace creation");
+  expect(await readWorkspaceCreationAttempt(state, key)).toEqual({ input });
+
+  // Valid optional starter setup payloads round-trip cleanly.
+  const withSetup = { input: { ...input, setup: composition } };
+  await saveWorkspaceCreationAttempt(state, key, withSetup);
+  expect(await readWorkspaceCreationAttempt(state, key)).toEqual(withSetup);
+
+  // Malformed setup payloads are rejected.
+  await expect(
+    saveWorkspaceCreationAttempt(state, key, {
+      input: { ...input, setup: { ...composition, clientVersion: 0 } },
+    }),
+  ).rejects.toThrow("Invalid pending Workspace creation");
 });

@@ -25,9 +25,11 @@ same application. Use only packages and distribution versions explicitly listed
 in a published GitHub release. Desktop DEB/RPM packages install the Electron
 client and cannot substitute for a server package.
 
-The [macOS 0.42.1 client](https://github.com/superions/myoxus/releases/tag/macos-client-v0.42.1)
-is released independently of those server/container packages. It supplies both
-architectures as DMG/ZIP with original build provenance, SBOM and legal notices.
+Published macOS desktop clients on
+[GitHub Releases](https://github.com/superions/myoxus/releases) (tagged
+`macos-client-v*`) are released independently of those server/container
+packages. They supply both architectures as DMG/ZIP with original build
+provenance, SBOM and legal notices.
 Its [Homebrew installation and update route](../../user/downloads.md#macos-installation-and-updates)
 downloads checksum-pinned GitHub assets. No native macOS updater, Developer ID
 signature or notarization is claimed.

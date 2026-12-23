@@ -35,8 +35,8 @@ For a server installation, provide:
 - persistent runtime configuration and branding;
 - backup storage on a separate system.
 
-PostgreSQL and Redis can run on the application host or as separate services.
-A multi-host cluster needs shared file storage as described in the
+PostgreSQL and Valkey/Redis can run on the application host or as separate
+services. A multi-host cluster needs shared file storage as described in the
 [cluster guide](../deployment/multi-instance.md).
 
 ## Container installation
@@ -59,14 +59,15 @@ upgrade, create a recovery checkpoint before starting the new version (or use
 
 ## Native server packages
 
-Server DEB/APT and RPM packages for Linux x86_64 are available in
-[Myoxus 0.41.38](https://github.com/superions/myoxus/releases/tag/v0.41.38).
-Both formats use the same server bundle. Existing package installation, dependency,
-permission, reinstall and removal checks passed on Ubuntu 24.04 (DEB) and
-Fedora 44 (RPM). See the [package status](./installation-decision.md#distribution-packages).
-Use **GITHUB-SHA256SUMS** for the packages and the legal/provenance bundle.
-The bundle contains the original native SBOM and license material; its
-`source-correspondence.json` records the corrected public source for 0.41.38.
+Server DEB/APT and RPM packages for Linux x86_64 are published on
+[GitHub Releases](https://github.com/superions/myoxus/releases) alongside
+matching server releases. Both formats use the same server bundle. Existing
+package installation, dependency, permission, reinstall and removal checks
+passed on Ubuntu 24.04 (DEB) and Fedora 44 (RPM). See the
+[package status](./installation-decision.md#distribution-packages). Use
+**GITHUB-SHA256SUMS** from the selected release to verify the packages and the
+legal/provenance bundle (which contains the original native SBOM, license
+material, and `source-correspondence.json` for that release).
 
 When a release lists a package for your distribution, download it from that
 release and verify its checksum. Install the **server** package using the native
@@ -182,7 +183,7 @@ configure organization, authentication, mail and monitoring.
 ## Local source evaluation
 
 This path is for a clean checkout on a development host. It builds the server,
-Web, and Admin artifacts, starts PostgreSQL and Redis, creates local-only
+Web, and Admin artifacts, starts PostgreSQL 18 and Valkey 9, creates local-only
 secret files, and bootstraps the synthetic administrator printed by the
 wrapper.
 

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { MyoxusCommandRegistry } from "@myoxus/core/commands";
+import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-helper";
+import { EXPLORE_MYOXUS_PACKAGE_ID } from "@myoxus/core/desktop/dialogs/create-workspace/model";
 import {
   TASK_CREATION_RETURN_FOCUS,
   TASK_HOME_ROW_RETURN_FOCUS,
   taskCreationReturnRoute,
 } from "@myoxus/core/modules/database/tasks/creation-intent";
+import { GlobalDialogService } from "@myoxus/core/modules/dialogs";
 import { DatabaseTaskLifecycle, DatabaseTaskScope } from "@myoxus/graphql";
 import { DocsService } from "@myoxus/core/modules/doc";
 import { CollectionRulesService } from "@myoxus/core/modules/collection-rules";
@@ -230,6 +233,8 @@ export const WorkspaceHomePage = () => {
   const metadataIndex = useLiveData(documentMetadataCache.watchIndexState());
   const workspace = useService(WorkspaceService).workspace;
   const globalState = useService(GlobalState);
+  const globalDialogs = useService(GlobalDialogService);
+  const { jumpToPage } = useNavigateHelper();
   const workspaceServer = useLiveData(
     workspace.scope.get(WorkspaceServerService).server$,
   );
@@ -424,6 +429,21 @@ export const WorkspaceHomePage = () => {
     () => workbench.open("/inbox?read=unread&type=all", { at: "active" }),
     [workbench],
   );
+  const openExploreMyoxus = useCallback(() => {
+    if (!workspaceServer) return;
+    globalDialogs.open(
+      "create-workspace",
+      {
+        serverId: workspaceServer.id,
+        initialStarterPackageId: EXPLORE_MYOXUS_PACKAGE_ID,
+      },
+      (created) => {
+        if (created) {
+          jumpToPage(created.metadata.id, created.defaultDocId ?? "home");
+        }
+      },
+    );
+  }, [globalDialogs, jumpToPage, workspaceServer]);
   const serverBacked = workspace.flavour !== "local";
   const persistedLayout =
     dashboardProjection.projected?.find(
@@ -627,6 +647,9 @@ export const WorkspaceHomePage = () => {
               onOpenLibrary={() =>
                 workbench.open("/templates", { at: "active" })
               }
+              onExploreMyoxus={
+                serverBacked && workspaceServer ? openExploreMyoxus : undefined
+              }
             />
             {showStarterStrip ? (
               <Card withBorder data-myoxus-ui-role="workspace-home-starter">
@@ -692,6 +715,15 @@ export const WorkspaceHomePage = () => {
                         variant="secondary"
                       >
                         {t["com.myoxus.cmdk.import-workspace"]()}
+                      </Button>
+                    ) : null}
+                    {serverBacked && workspaceServer ? (
+                      <Button
+                        data-testid="home-starter-explore-myoxus"
+                        onClick={openExploreMyoxus}
+                        variant="secondary"
+                      >
+                        {t["com.myoxus.workspace-home.guided.explore-myoxus"]()}
                       </Button>
                     ) : null}
                   </Group>

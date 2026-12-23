@@ -18,14 +18,15 @@ enums, scalars, defaults, nullability and deprecations.
 
 ## Reference
 
-| Artifact                                            | Purpose                                                                      |
-| --------------------------------------------------- | ---------------------------------------------------------------------------- |
-| [GraphQL reference](./graphql/README.md)            | Browse operations and follow links between types                             |
-| [GraphQL SDL](./schema.graphql)                     | Machine-readable schema for tooling and client generation                    |
-| [Administration via API](./administration.md)       | Organization operations, membership, workspace assignments and import/export |
-| [PDF production via API](./pdf-production.md)       | Template, branding, font and color-profile administration                    |
-| [Git Sync via API](./git-sync.md)                   | Profiles, synchronization, conflicts and file inspection                     |
-| [Template Registry via API](./template-registry.md) | Imports, publication, assignments, updates and job inspection                |
+| Artifact                                                          | Purpose                                                                      |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| [Stability, MCP & Webhook contract](../stability-and-webhooks.md) | Canonical v1.x SemVer, deprecation window, MCP, and HMAC webhook rules       |
+| [GraphQL reference](./graphql/README.md)                          | Browse operations and follow links between types                             |
+| [GraphQL SDL](./schema.graphql)                                   | Machine-readable schema for tooling and client generation                    |
+| [Administration via API](./administration.md)                     | Organization operations, membership, workspace assignments and import/export |
+| [PDF production via API](./pdf-production.md)                     | Template, branding, font and color-profile administration                    |
+| [Git Sync via API](./git-sync.md)                                 | Profiles, synchronization, conflicts and file inspection                     |
+| [Template Registry via API](./template-registry.md)               | Imports, publication, assignments, updates and job inspection                |
 
 The snapshot describes the source revision containing these files. Compare it
 with your deployed version when integrating. It preserves schema identifiers,

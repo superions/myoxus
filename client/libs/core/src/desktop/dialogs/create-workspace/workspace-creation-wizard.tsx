@@ -4,6 +4,7 @@
 import {
   type AssistantAnswers,
   assistantAnswerPayload,
+  assistantText,
   visibleAssistantAnswers,
 } from "@myoxus/core/modules/database/presentation/values";
 import {
@@ -28,7 +29,10 @@ import {
 import { canUseLocalWorkspaces } from "@myoxus/core/modules/workspace/local-workspace-capability";
 import { createOperationUuid } from "@myoxus/core/utils/uuid";
 import * as GQL from "@myoxus/graphql";
-import type { WorkspaceCreationResultFragmentFragment } from "@myoxus/graphql";
+import type {
+  AssistantPackageFragmentFragment,
+  WorkspaceCreationResultFragmentFragment,
+} from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { useLiveData, useService } from "@myoxus/infra";
 import * as UI from "@myoxus/ui-facade";
@@ -44,16 +48,26 @@ import {
 } from "react";
 import useSWR from "swr";
 
-import { WorkspaceCloudForm } from "./cloud-form";
 import {
+  type SelectedWorkspaceSetupSubmission,
+  WorkspaceCloudForm,
+} from "./cloud-form";
+import {
+  EXPLORE_MYOXUS_PACKAGE_ID,
   isUnacceptedWorkspaceName,
   isWorkspaceCreationGone,
+  normalizeSetupLocale,
   readWorkspaceCreationAttempt,
   saveWorkspaceCreationAttempt,
   type WorkspaceCreationAttempt,
+  workspaceBaseReady,
   workspaceCreationAttemptKey,
   workspaceCreationReady,
+  workspaceSetupInitialAnswers,
+  workspaceSetupPending,
 } from "./model";
+
+const WORKSPACE_SETUP_POLL_INTERVAL_MS = 600;
 
 export type WorkspaceTargetOption = { value: Server["id"]; label: string };
 
@@ -70,6 +84,23 @@ export function buildWorkspaceTargetOptions(p: {
   return p.includeLocal
     ? [{ value: "local", label: p.localLabel }, ...remote]
     : remote;
+}
+
+function orderWorkspaceSetupDescriptors(
+  packages: readonly AssistantPackageFragmentFragment[],
+): AssistantPackageFragmentFragment[] {
+  const starters = packages.filter(
+    (item) =>
+      !item.defaultFor.includes(GQL.AssistantContext.WorkspaceCreation) &&
+      item.components[0]?.action.kind ===
+        GQL.AssistantNativeActionKind.CreateWorkspace,
+  );
+  return [...starters].sort((left, right) => {
+    const leftPriority = left.identity.id === EXPLORE_MYOXUS_PACKAGE_ID ? 0 : 1;
+    const rightPriority =
+      right.identity.id === EXPLORE_MYOXUS_PACKAGE_ID ? 0 : 1;
+    return leftPriority - rightPriority;
+  });
 }
 
 type SharedModalProps = ComponentProps<typeof UI.ConfirmModal>;
@@ -156,6 +187,7 @@ function CloudBranch({
   modal,
   server,
   actorId,
+  initialStarterPackageId,
   name,
   onNameChange,
   target,
@@ -164,10 +196,11 @@ function CloudBranch({
   modal: SharedModalProps;
   server: Server;
   actorId: string;
+  initialStarterPackageId?: string;
   name: string;
   onNameChange: (value: string) => void;
   target: (disabled: boolean) => ReactNode;
-  onCreated: (metadata: WorkspaceMetadata) => void;
+  onCreated: (metadata: WorkspaceMetadata, defaultDocId?: string) => void;
 }) {
   const t = useI18n();
   const state = useService(GlobalState);
@@ -183,13 +216,23 @@ function CloudBranch({
     useState<WorkspaceCreationResultFragmentFragment | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [selectedSetupId, setSelectedSetupId] = useState<string | null>(null);
+  const [setupAnswers, setSetupAnswers] = useState<AssistantAnswers>({});
 
   const mountedRef = useRef(true);
   const ownerValidRef = useRef(true);
   const submittingRef = useRef(false);
   const outcomeGeneration = useRef(0);
+  const initialStarterAppliedRef = useRef(false);
+  const nameRef = useRef(name);
+  nameRef.current = name;
   const attemptRef = useRef<WorkspaceCreationAttempt | undefined>(undefined);
   attemptRef.current = retained.attempt;
+
+  const preferences = server.scope.get(UserPreferencesService);
+  const setupLocale = normalizeSetupLocale(
+    preferences.userPreferences$?.value?.effectiveValues?.locale ?? t.language,
+  );
 
   const isOwner = useCallback(
     () =>
@@ -218,7 +261,6 @@ function CloudBranch({
         if (
           result &&
           (result.requestId !== attempt.input.requestId ||
-            result.setup != null ||
             result.projectSetup != null)
         ) {
           throw new Error("Workspace creation receipt mismatch");
@@ -303,18 +345,20 @@ function CloudBranch({
     async () => {
       const [catalog, assistance] = await Promise.all([
         server.gql({ query: GQL.workspaceAssistantPackagesQuery }),
-        server.scope.get(UserPreferencesService).getAssistance(),
+        preferences.getAssistance(),
       ]);
       if (!isOwner() || catalog.currentUser?.id !== actorId) {
         throw new Error("Workspace creation owner changed");
       }
+      const packages = catalog.currentUser.assistantPackages;
       return {
-        descriptor: catalog.currentUser.assistantPackages.find(
+        descriptor: packages.find(
           (item) =>
             item.defaultFor.includes(GQL.AssistantContext.WorkspaceCreation) &&
             item.components[0]?.action.kind ===
               GQL.AssistantNativeActionKind.CreateWorkspace,
         ),
+        setupDescriptors: orderWorkspaceSetupDescriptors(packages),
         assistance,
       };
     },
@@ -326,8 +370,58 @@ function CloudBranch({
   );
 
   const descriptor = query.data?.descriptor;
+  const setupDescriptors = useMemo(
+    () => query.data?.setupDescriptors ?? [],
+    [query.data?.setupDescriptors],
+  );
+
+  useEffect(() => {
+    if (
+      initialStarterAppliedRef.current ||
+      !initialStarterPackageId ||
+      setupDescriptors.length === 0
+    ) {
+      return;
+    }
+    const matched = setupDescriptors.find(
+      (item) => item.identity.id === initialStarterPackageId,
+    );
+    initialStarterAppliedRef.current = true;
+    if (!matched) return;
+    setSelectedSetupId(matched.identity.id);
+    setSetupAnswers(workspaceSetupInitialAnswers(matched, setupLocale));
+    if (!nameRef.current.trim()) {
+      onNameChange(assistantText(matched.name, t.language));
+    }
+  }, [
+    initialStarterPackageId,
+    onNameChange,
+    setupDescriptors,
+    setupLocale,
+    t.language,
+  ]);
+
+  const handleSelectSetup = useCallback(
+    (packageId: string | null) => {
+      initialStarterAppliedRef.current = true;
+      setSelectedSetupId(packageId);
+      if (!packageId) {
+        setSetupAnswers({});
+        return;
+      }
+      const matched = setupDescriptors.find(
+        (item) => item.identity.id === packageId,
+      );
+      if (matched) {
+        setSetupAnswers(workspaceSetupInitialAnswers(matched, setupLocale));
+      }
+    },
+    [setupDescriptors, setupLocale],
+  );
+
   const frozen = Boolean(retained.attempt && !retained.attempt.unaccepted);
-  const locked = busy || retained.loading || retained.invalid;
+  const setupPending = workspaceSetupPending(outcome);
+  const locked = busy || retained.loading || retained.invalid || setupPending;
   const sourceUnavailable = Boolean(query.error || (query.data && !descriptor));
   const nameError = retained.attempt?.unaccepted
     ? t["com.myoxus.workspace-content-operation.blocker.workspace-name"]()
@@ -341,13 +435,50 @@ function CloudBranch({
         (item) => item.id === result.workspaceId && item.flavour === server.id,
       );
       if (!metadata) throw new Error("Workspace result unavailable");
-      onCreated({ ...metadata, creation: result });
-      if (workspaceCreationReady(result)) {
+      const defaultDocId =
+        result.setup?.components.find(
+          (component) => component.available && component.documentExternalId,
+        )?.documentExternalId ?? undefined;
+      onCreated({ ...metadata, creation: result }, defaultDocId);
+      if (
+        workspaceCreationReady(result) ||
+        (workspaceBaseReady(result) && !workspaceSetupPending(result))
+      ) {
         await writeGlobalStateConfirmed(state, storageKey, undefined);
       }
     },
     [isOwner, onCreated, server.id, state, storageKey, workspaces.list],
   );
+
+  useEffect(() => {
+    const attempt = retained.attempt;
+    if (
+      !frozen ||
+      !attempt ||
+      attempt.gone ||
+      !workspaceSetupPending(outcome)
+    ) {
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const next = await readOutcome(attempt);
+          if (cancelled || !isOwner() || !next) return;
+          if (workspaceCreationReady(next)) {
+            await openOutcome(next);
+          }
+        } catch {
+          if (!cancelled && isOwner()) setFailed(true);
+        }
+      })();
+    }, WORKSPACE_SETUP_POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [frozen, isOwner, openOutcome, outcome, readOutcome, retained.attempt]);
 
   const runCreate = useCallback(
     async (attempt: WorkspaceCreationAttempt) => {
@@ -360,7 +491,6 @@ function CloudBranch({
         !metadata.creation ||
         metadata.creation.requestId !== attempt.input.requestId ||
         metadata.creation.workspaceId !== metadata.id ||
-        metadata.creation.setup != null ||
         metadata.creation.projectSetup != null
       ) {
         throw new Error("Workspace creation receipt mismatch");
@@ -369,12 +499,78 @@ function CloudBranch({
       setOutcome(metadata.creation);
       if (workspaceCreationReady(metadata.creation)) {
         await openOutcome(metadata.creation);
-      } else {
+      } else if (
+        !workspaceSetupPending(metadata.creation) &&
+        !(metadata.creation.setup && workspaceBaseReady(metadata.creation))
+      ) {
         setFailed(true);
       }
     },
     [isOwner, openOutcome, server.id, workspaces],
   );
+
+  const handleRetrySetup = useCallback(async () => {
+    const current = attemptRef.current;
+    if (submittingRef.current || !current || !isOwner()) return;
+    submittingRef.current = true;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const res = await server.gql({
+        query: GQL.retryWorkspaceCreationMutation,
+        variables: { input: { requestId: current.input.requestId } },
+      });
+      if (!isOwner()) return;
+      const result = res.retryWorkspaceCreation;
+      if (
+        !result ||
+        result.requestId !== current.input.requestId ||
+        result.projectSetup != null
+      ) {
+        throw new Error("Workspace creation receipt mismatch");
+      }
+      outcomeGeneration.current += 1;
+      setOutcome(result);
+      if (workspaceCreationReady(result)) {
+        await openOutcome(result);
+      }
+    } catch {
+      if (isOwner()) setFailed(true);
+    } finally {
+      submittingRef.current = false;
+      if (mountedRef.current) setBusy(false);
+    }
+  }, [isOwner, openOutcome, server]);
+
+  const handleStopSetup = useCallback(async () => {
+    const current = attemptRef.current;
+    if (submittingRef.current || !current || !isOwner()) return;
+    submittingRef.current = true;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const res = await server.gql({
+        query: GQL.stopWorkspaceCreationMutation,
+        variables: { input: { requestId: current.input.requestId } },
+      });
+      if (!isOwner()) return;
+      const result = res.stopWorkspaceCreation;
+      if (
+        !result ||
+        result.requestId !== current.input.requestId ||
+        result.projectSetup != null
+      ) {
+        throw new Error("Workspace creation receipt mismatch");
+      }
+      outcomeGeneration.current += 1;
+      setOutcome(result);
+    } catch {
+      if (isOwner()) setFailed(true);
+    } finally {
+      submittingRef.current = false;
+      if (mountedRef.current) setBusy(false);
+    }
+  }, [isOwner, server]);
 
   const discardGone = async () => {
     if (submittingRef.current || !isOwner()) return;
@@ -395,7 +591,10 @@ function CloudBranch({
     }
   };
 
-  const handleSubmit = async (answers?: AssistantAnswers) => {
+  const handleSubmit = async (
+    answers?: AssistantAnswers,
+    selectedSetup?: SelectedWorkspaceSetupSubmission,
+  ) => {
     if (submittingRef.current || locked || !isOwner()) return;
     submittingRef.current = true;
     setBusy(true);
@@ -415,6 +614,12 @@ function CloudBranch({
         if (!isOwner()) return;
         if (remote && workspaceCreationReady(remote)) {
           await openOutcome(remote);
+        } else if (
+          remote &&
+          workspaceBaseReady(remote) &&
+          !workspaceSetupPending(remote)
+        ) {
+          await openOutcome(remote);
         } else {
           await runCreate(current);
         }
@@ -425,6 +630,15 @@ function CloudBranch({
         throw new Error("Workspace creation source unavailable");
       }
 
+      const setupInput: GQL.WorkspaceSetupInput | undefined = selectedSetup
+        ? {
+            package: selectedSetup.descriptor.identity,
+            answers: assistantAnswerPayload(selectedSetup.answers),
+            locale: setupLocale,
+            clientVersion: 1,
+          }
+        : undefined;
+
       const prepRes = await server.gql({
         query: GQL.prepareWorkspaceAssistantQuery,
         variables: {
@@ -433,6 +647,7 @@ function CloudBranch({
             answers: assistantAnswerPayload(
               visibleAssistantAnswers(descriptor, answers, false),
             ),
+            ...(setupInput ? { setup: setupInput } : {}),
           },
         },
       });
@@ -446,9 +661,15 @@ function CloudBranch({
         plan.package.version !== descriptor.identity.version ||
         plan.package.digest !== descriptor.identity.digest ||
         plan.project != null ||
-        plan.setup != null ||
         plan.initialContent !== GQL.WorkspaceInitialContent.Empty ||
-        plan.assistanceMode !== query.data.assistance.interactiveMode
+        plan.assistanceMode !== query.data.assistance.interactiveMode ||
+        (setupInput
+          ? !plan.setup ||
+            !plan.setup.executionAvailable ||
+            plan.setup.package.id !== setupInput.package.id ||
+            plan.setup.package.version !== setupInput.package.version ||
+            plan.setup.package.digest !== setupInput.package.digest
+          : plan.setup != null)
       ) {
         throw new Error("Prepared workspace plan mismatch");
       }
@@ -460,6 +681,12 @@ function CloudBranch({
         const remote = await readOutcome(existing);
         if (!isOwner()) return;
         if (remote && workspaceCreationReady(remote)) {
+          await openOutcome(remote);
+        } else if (
+          remote &&
+          workspaceBaseReady(remote) &&
+          !workspaceSetupPending(remote)
+        ) {
           await openOutcome(remote);
         } else {
           await runCreate(existing);
@@ -482,6 +709,23 @@ function CloudBranch({
             ),
             planDigest: plan.planDigest,
           },
+          ...(plan.setup
+            ? {
+                setup: {
+                  package: plan.setup.package,
+                  answers: assistantAnswerPayload(
+                    Object.fromEntries(
+                      plan.setup.answers.map(({ input, value }) => [
+                        input,
+                        value,
+                      ]),
+                    ),
+                  ),
+                  locale: plan.setup.locale,
+                  clientVersion: plan.setup.clientVersion,
+                },
+              }
+            : {}),
         },
       };
 
@@ -522,13 +766,91 @@ function CloudBranch({
     }
   };
 
+  const setup = outcome?.setup;
+  const setupReadyCount =
+    setup?.components.filter((component) => component.available).length ?? 0;
+  const setupTotalCount = setup?.components.length ?? 0;
+  const setupStopped = setup?.status === GQL.ProjectSetupStatus.Stopped;
+  const setupNeedsAttention = Boolean(
+    setup && !workspaceCreationReady(outcome) && !setupPending && !setupStopped,
+  );
+
   const notices = (
     <>
-      {frozen ? (
+      {frozen && !setupPending && !setupStopped && !setupNeedsAttention ? (
         <UI.Notice tone="warning">
           {retained.attempt?.gone
             ? t["com.myoxus.create-workspace.gone"]()
             : t["com.myoxus.create-workspace.recovery"]()}
+        </UI.Notice>
+      ) : null}
+      {setupPending && setup ? (
+        <UI.Notice tone="info" data-testid="create-workspace-setup-progress">
+          <UI.Stack gap="xs">
+            <UI.MyoxusText>
+              {t["com.myoxus.create-workspace.setup-progress"]({
+                ready: String(setupReadyCount),
+                total: String(setupTotalCount),
+              })}
+            </UI.MyoxusText>
+            {setup.canStop ? (
+              <UI.Group>
+                <UI.Button
+                  variant="secondary"
+                  disabled={busy}
+                  data-testid="create-workspace-stop-setup-button"
+                  onClick={() => void handleStopSetup()}
+                >
+                  {t["com.myoxus.create-workspace.setup-stop"]()}
+                </UI.Button>
+              </UI.Group>
+            ) : null}
+          </UI.Stack>
+        </UI.Notice>
+      ) : null}
+      {setupStopped && setup ? (
+        <UI.Notice tone="warning" data-testid="create-workspace-setup-stopped">
+          <UI.Stack gap="xs">
+            <UI.MyoxusText>
+              {t["com.myoxus.create-workspace.setup-stopped"]()}
+            </UI.MyoxusText>
+            {setup.canRetry ? (
+              <UI.Group>
+                <UI.Button
+                  variant="secondary"
+                  disabled={busy}
+                  data-testid="create-workspace-retry-setup-button"
+                  onClick={() => void handleRetrySetup()}
+                >
+                  {t["Retry"]()}
+                </UI.Button>
+              </UI.Group>
+            ) : null}
+          </UI.Stack>
+        </UI.Notice>
+      ) : null}
+      {setupNeedsAttention && setup ? (
+        <UI.Notice
+          tone="error"
+          data-testid="create-workspace-setup-unavailable"
+        >
+          <UI.Stack gap="xs">
+            <UI.MyoxusText>
+              {t["com.myoxus.create-workspace.setup-unavailable"]()}
+            </UI.MyoxusText>
+            {setup.canRetry ? (
+              <UI.Group>
+                <UI.Button
+                  variant="secondary"
+                  disabled={busy}
+                  data-testid="create-workspace-retry-setup-button"
+                  onClick={() => void handleRetrySetup()}
+                >
+                  {t["Retry"]()}
+                </UI.Button>
+              </UI.Group>
+            ) : null}
+          </UI.Stack>
         </UI.Notice>
       ) : null}
       {failed || retained.invalid || sourceUnavailable ? (
@@ -555,14 +877,22 @@ function CloudBranch({
   );
 
   const isGone = Boolean(retained.attempt?.gone);
-  const readyOutcome = Boolean(
-    frozen && outcome && workspaceCreationReady(outcome),
+  const canOpenOutcome = Boolean(
+    frozen &&
+    outcome &&
+    (workspaceCreationReady(outcome) ||
+      (workspaceBaseReady(outcome) && !setupPending)),
   );
 
   if (descriptor && query.data && !frozen) {
     return (
       <WorkspaceCloudForm
         descriptor={descriptor}
+        setupDescriptors={setupDescriptors}
+        selectedSetupId={selectedSetupId}
+        onSelectSetup={handleSelectSetup}
+        setupAnswers={setupAnswers}
+        onSetupAnswersChange={setSetupAnswers}
         mode={query.data.assistance.interactiveMode}
         name={name}
         onNameChange={(val) => {
@@ -578,7 +908,9 @@ function CloudBranch({
         disabled={locked}
         target={target(locked)}
         nameError={nameError}
-        onSubmit={(answers) => void handleSubmit(answers)}
+        onSubmit={(answers, selectedSetup) =>
+          void handleSubmit(answers, selectedSetup)
+        }
       >
         {(_answers, _validate, formNode) => (
           <UI.ConfirmModal
@@ -613,23 +945,27 @@ function CloudBranch({
   return (
     <UI.ConfirmModal
       {...modal}
-      persistent={busy}
+      persistent={busy || setupPending}
       description={t["com.myoxus.nameWorkspace.description"]()}
       confirmText={
         isGone
           ? t["com.myoxus.create-workspace.discard-gone"]()
-          : readyOutcome
+          : canOpenOutcome
             ? t["com.myoxus.workspace-import.open"]()
             : frozen || failed
               ? t["Retry"]()
               : t["com.myoxus.nameWorkspace.button.create"]()
       }
-      cancelButtonOptions={{ disabled: busy }}
+      cancelButtonOptions={{ disabled: busy || setupPending }}
       confirmButtonOptions={{
         variant: "primary",
-        loading: busy || retained.loading || (!frozen && query.isLoading),
+        loading:
+          busy ||
+          setupPending ||
+          retained.loading ||
+          (!frozen && query.isLoading),
         disabled: locked || (!frozen && (!descriptor || Boolean(query.error))),
-        "data-testid": readyOutcome
+        "data-testid": canOpenOutcome
           ? "create-workspace-open-button"
           : "create-workspace-create-button",
       }}
@@ -660,10 +996,11 @@ function CloudBranch({
   );
 }
 
-/** Workspace creation dialog uniting target selection, auth gating, durable cloud creation, and local fallback. */
+/** Workspace creation dialog uniting target selection, auth gating, durable cloud creation, optional server starters, and local fallback. */
 export function CreateWorkspaceDialog({
   close,
   serverId: initialServerId,
+  initialStarterPackageId,
   ...props
 }: DialogComponentProps<GLOBAL_DIALOG_SCHEMA["create-workspace"]>) {
   const t = useI18n();
@@ -800,10 +1137,13 @@ export function CreateWorkspaceDialog({
       modal={modal}
       server={activeServer}
       actorId={account.id}
+      initialStarterPackageId={initialStarterPackageId}
       name={name}
       onNameChange={setName}
       target={target}
-      onCreated={(metadata) => close({ metadata })}
+      onCreated={(metadata, defaultDocId) =>
+        close(defaultDocId ? { metadata, defaultDocId } : { metadata })
+      }
     />
   );
 }

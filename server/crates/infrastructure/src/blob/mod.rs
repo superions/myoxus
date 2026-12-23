@@ -15,7 +15,9 @@ use sqlx::{PgPool, Row};
 use tracing::{debug, error, info, instrument, warn};
 use uuid::Uuid;
 
+pub mod gc_repository;
 pub mod global_references;
+pub use gc_repository::SqlxBlobGcRepository;
 pub use global_references::SqlxBlobReferenceInventory;
 
 /// PostgreSQL-backed implementation of [`BlobStore`].
@@ -891,19 +893,8 @@ impl BlobStore for SqlxBlobStore {
   }
 
   /// Delete all part records for a multipart upload after it has been
-  /// completed or aborted.
-  ///
-  /// MED-11 Accepted: Part records are only cleaned up when this method is
-  /// called explicitly (on successful complete or abort). If a multipart upload
-  /// is abandoned (client disconnects mid-upload), the DB part records remain
-  /// indefinitely. These should be cleaned by a nightly GC job (similar to
-  /// `nightly_cleanup`) that identifies uploads older than a configurable
-  /// threshold (e.g. 24h) and removes their part records + aborts the
-  /// corresponding storage-backend multipart upload.
-  /// TODO(P82): Implement nightly GC for abandoned multipart uploads.
-  /// Identify uploads older than a configurable threshold (e.g. 24h), remove
-  /// their DB part records, and abort the corresponding storage-backend
-  /// multipart upload. Track in todo/server.md under P82.
+  /// completed or aborted. Abandoned uploads older than `storage.gc.grace_period_hours`
+  /// are reclaimed bytes-before-metadata by `BlobGcService` (`nightly.blobGc`).
   #[instrument(skip(self))]
   async fn clear_multipart_parts(&self, workspace_id: Uuid, key: &BlobKey, upload_id: &str) -> AuthResult<()> {
     let result =
@@ -1006,12 +997,9 @@ impl BlobStore for SqlxBlobStore {
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
 
     // MED-10: Check if the blob has an active multipart upload before soft-deleting.
-    // If it does, log a warning. The upload_id is set to NULL below. The orphaned
-    // multipart upload parts on the storage backend will be cleaned by the nightly
-    // GC job `nightly.cleanStaleMultipartUploads` which identifies blobs with
-    // non-null upload_id older than 24h, aborts them via BlobStoragePort, and
-    // clears the upload_id. The BlobStore trait intentionally does not hold a
-    // BlobStoragePort reference — abort is handled at the handler/GC layer.
+    // If it does, log a warning. The upload_id is set to NULL below; any orphaned
+    // staged parts are reclaimed bytes-before-metadata by `BlobGcService` (`nightly.blobGc`)
+    // once `storage.gc.grace_period_hours` has elapsed.
     let active_upload_id: Option<String> =
       sqlx::query_scalar("SELECT upload_id FROM blobs WHERE workspace_id = $1 AND key = $2 AND upload_id IS NOT NULL")
         .bind(workspace_id)

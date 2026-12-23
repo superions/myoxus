@@ -23,7 +23,7 @@ vi.mock("../../../hooks/use-server-setup-status", () => ({
   useServerSetupStatus: () => ({ refetch: refetchSetupStatusMock }),
 }));
 
-import { CompleteStep } from "./complete";
+import { CompleteStep, resolveWebRootUrl } from "./complete";
 
 function renderStep() {
   return render(
@@ -49,19 +49,40 @@ describe("CompleteStep", () => {
     vi.restoreAllMocks();
   });
 
-  test("shows completion only after the server confirms persisted state", async () => {
+  test("shows completion and clean Open Myoxus link only after the server confirms persisted state", async () => {
     renderStep();
 
     expect(
       (await screen.findByRole("button", { name: "Go to dashboard" }))
         .textContent,
     ).toBe("Go to dashboard");
+    const openMyoxus = screen.getByTestId("config-wizard-open-myoxus-link");
+    expect(openMyoxus.tagName).toBe("A");
+    expect(openMyoxus.getAttribute("href")).toBe("/");
+    expect(openMyoxus.textContent).toContain("Open Myoxus");
     expect(updateConfigMock).toHaveBeenCalledWith({
       module: "system",
       key: "setupCompleted",
       value: true,
     });
     expect(refetchSetupStatusMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("resolves subpath-safe Web root URLs without query parameters", () => {
+    expect(resolveWebRootUrl("", "/adminfrontend/config-wizard")).toBe("/");
+    expect(resolveWebRootUrl("/", "/adminfrontend/config-wizard")).toBe("/");
+    expect(
+      resolveWebRootUrl("/myoxus", "/myoxus/adminfrontend/config-wizard"),
+    ).toBe("/myoxus/");
+    expect(
+      resolveWebRootUrl(
+        "/myoxus/adminfrontend",
+        "/myoxus/adminfrontend/config-wizard",
+      ),
+    ).toBe("/myoxus/");
+    expect(
+      resolveWebRootUrl(undefined, "/team/myoxus/adminfrontend/config-wizard"),
+    ).toBe("/team/myoxus/");
   });
 
   test("does not fake completion when persistence fails", async () => {
@@ -83,6 +104,7 @@ describe("CompleteStep", () => {
     expect(
       screen.queryByRole("button", { name: "Go to dashboard" }),
     ).toBeNull();
+    expect(screen.queryByTestId("config-wizard-open-myoxus-link")).toBeNull();
     expect(refetchSetupStatusMock).not.toHaveBeenCalled();
   });
 
@@ -98,6 +120,7 @@ describe("CompleteStep", () => {
     expect(
       screen.queryByRole("button", { name: "Go to dashboard" }),
     ).toBeNull();
+    expect(screen.queryByTestId("config-wizard-open-myoxus-link")).toBeNull();
   });
 
   test("retries verification without writing completion a second time", async () => {

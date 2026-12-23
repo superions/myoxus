@@ -92,6 +92,15 @@ pub fn export_graphql_schema() -> String {
   get_or_init_schema().sdl()
 }
 
+/// Export the canonical sorted MCP tool contract catalog as deterministic JSON
+/// without configuration or backing services.
+pub fn export_mcp_tools_json() -> String {
+  let value = myoxus_mcp::tool_registry::export_tool_catalog_json();
+  let mut rendered = serde_json::to_string_pretty(&value).expect("MCP tool catalog JSON serialization must succeed");
+  rendered.push('\n');
+  rendered
+}
+
 #[cfg(test)]
 mod graphql_admission_tests {
   use super::get_or_init_schema;

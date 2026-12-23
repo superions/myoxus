@@ -5,11 +5,12 @@
 API guides, machine-readable contracts and generated reference documentation
 for the Myoxus server.
 
-## Subdirectories
+## Subdirectories & contracts
 
-| Directory                       | Contents                                                                                       |
-| ------------------------------- | ---------------------------------------------------------------------------------------------- |
-| [`server/`](./server/README.md) | API administration guide, generated GraphQL reference and SDL, request basics and regeneration |
+| Document / Directory                                       | Contents                                                                                       |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [`stability-and-webhooks.md`](./stability-and-webhooks.md) | Canonical v1.x SemVer/deprecation contract for GraphQL, MCP (`/mcp`), and HMAC-SHA256 webhooks |
+| [`server/`](./server/README.md)                            | API administration guide, generated GraphQL reference and SDL, request basics and regeneration |
 
 ## Related
 

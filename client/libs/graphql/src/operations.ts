@@ -1262,6 +1262,82 @@ export interface AdminWorkspaceQuotaDetailsQuery {
   };
 }
 
+export type AdminBlobGcReportFieldsFragment = {
+  mode: string;
+  startedAt: string;
+  finishedAt: string;
+  gracePeriodHours: number;
+  batchSize: number;
+  workspaceUsageFenceReady: boolean;
+  batchLimitReached: boolean;
+  scannedObjects: number;
+  scannedBytes: number;
+  orphanObjects: number;
+  orphanBytes: number;
+  reclaimedObjects: number;
+  reclaimedBytes: number;
+  reclaimedDbRows: number;
+  staleMultipartUploadsReclaimed: number;
+  expiredPdfJobsReclaimed: number;
+  skippedGracePeriod: number;
+  skippedFenced: number;
+  skippedRereferenced: number;
+  deleteErrors: number;
+  namespaces: Array<{
+    namespace: string;
+    scannedObjects: number;
+    scannedBytes: number;
+    orphanObjects: number;
+    orphanBytes: number;
+    reclaimedObjects: number;
+    reclaimedBytes: number;
+    skippedGracePeriod: number;
+    skippedFenced: number;
+    skippedRereferenced: number;
+    deleteErrors: number;
+  }>;
+};
+
+export type AdminBlobGcStatusQueryVariables = Exact<{ [key: string]: never }>;
+
+export interface AdminBlobGcStatusQuery {
+  admin: {
+    blobGcStatus: {
+      enabled: boolean;
+      gracePeriodHours: number;
+      batchSize: number;
+      currentScan: AdminBlobGcReportFieldsFragment;
+      lastRun: {
+        eventId: string;
+        eventKey: string;
+        actorLabel: string | null;
+        actorKind: string;
+        createdAt: string;
+        report: AdminBlobGcReportFieldsFragment | null;
+      } | null;
+    };
+  };
+}
+
+export type AdminDryRunBlobGcMutationVariables = Exact<{
+  gracePeriodHours?: number | null | undefined;
+  batchSize?: number | null | undefined;
+}>;
+
+export interface AdminDryRunBlobGcMutation {
+  admin: { dryRunBlobGc: AdminBlobGcReportFieldsFragment };
+}
+
+export type AdminRunBlobGcMutationVariables = Exact<{
+  confirm: boolean;
+  gracePeriodHours?: number | null | undefined;
+  batchSize?: number | null | undefined;
+}>;
+
+export interface AdminRunBlobGcMutation {
+  admin: { runBlobGc: AdminBlobGcReportFieldsFragment };
+}
+
 export type AdminAppServerBrandingQueryVariables = Exact<{
   [key: string]: never;
 }>;
@@ -11785,6 +11861,22 @@ export interface WorkspaceCreationQuery {
     id: string;
     workspaceCreation: WorkspaceCreationResultFragmentFragment | null;
   } | null;
+}
+
+export type RetryWorkspaceCreationMutationVariables = Exact<{
+  input: Types.RetryWorkspaceCreationInput;
+}>;
+
+export interface RetryWorkspaceCreationMutation {
+  retryWorkspaceCreation: WorkspaceCreationResultFragmentFragment | null;
+}
+
+export type StopWorkspaceCreationMutationVariables = Exact<{
+  input: Types.StopWorkspaceCreationInput;
+}>;
+
+export interface StopWorkspaceCreationMutation {
+  stopWorkspaceCreation: WorkspaceCreationResultFragmentFragment | null;
 }
 
 export type WorkspaceSetupAssistanceQueryVariables = Exact<{

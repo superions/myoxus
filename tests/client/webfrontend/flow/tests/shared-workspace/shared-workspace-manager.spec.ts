@@ -519,6 +519,7 @@ test.describe.serial("OU-managed shared workspace integrity", () => {
       const routeCancelledReadOperations = new Set([
         "databasePageIdentities",
         "databases",
+        "documentMetadataIndex",
         "documentSnippets",
         "documentWorkspaceTagAssignments",
         "getDocRolePermissions",
@@ -527,6 +528,7 @@ test.describe.serial("OU-managed shared workspace integrity", () => {
         "getWorkspacePageById",
         "myOrganizationUnits",
         "myOrganizationUnitWorkspaces",
+        "workspaceQuota",
       ]);
       const url = new URL(request.url());
       if (

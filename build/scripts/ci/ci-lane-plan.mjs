@@ -49,6 +49,23 @@ export function inventoryChecks(files, base) {
       args: ["--check-versions"],
     });
   }
+  if (
+    files.some(
+      (file) =>
+        /^server\/crates\/contracts\/inventory\/(?:graphql_contract|mcp_tools|graphql_v1_baseline|mcp_v1_baseline)\.json$/.test(
+          file,
+        ) ||
+        file === "build/scripts/ci/verify-api-breaking-changes.mjs" ||
+        file.startsWith("server/crates/api/src/graphql/") ||
+        file.startsWith("server/crates/mcp/src/tool_registry"),
+    )
+  ) {
+    checks.push({
+      id: "api-breaking-changes",
+      script: "verify-api-breaking-changes.mjs",
+      args: [],
+    });
+  }
   return checks;
 }
 

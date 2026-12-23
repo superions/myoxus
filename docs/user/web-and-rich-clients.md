@@ -10,8 +10,9 @@ Both use the same authoritative server for shared product capabilities.
 
 The self-hosting beta entry is Server, Browser Web and Admin. Desktop releases
 are independent; [downloads](./downloads.md) lists published platforms and their
-installation and update routes. macOS 0.42.1 is available on GitHub for Intel
-and Apple Silicon, with a checksum-pinned Homebrew Cask.
+installation and update routes. Published macOS desktop builds are available on
+GitHub Releases for Intel and Apple Silicon, with a checksum-pinned Homebrew
+Cask.
 
 | Question                                         | Browser Web                                    | Electron desktop rich client                                                             |
 | ------------------------------------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -76,7 +77,7 @@ This balance combines a mature shared server with collaborative editing and
 native local storage. It reflects our engineering priorities: central governance,
 stable shared rules and useful desktop capabilities.
 
-The [deployment overview](../../README.md#from-one-host-to-an-enterprise-installation)
+The [deployment overview](../../README.md#from-one-host-to-an-enterprise-cluster)
 shows how the same application can grow from a single-host installation to
 separate data services and multiple application nodes.
 
@@ -124,9 +125,10 @@ upgrades; follow [macOS installation and updates](./downloads.md#macos-installat
 Web and rich clients connect to the same logical Myoxus installation whether it
 runs on one self-hosted system, Linux VMs or several API containers in a private
 cloud. In a multi-instance deployment, clients use the common public origin;
-the load balancer routes to application nodes sharing PostgreSQL, Redis and
-blob/font storage. Adding nodes preserves the central templates and access model
-and does not change the clients' offline boundaries.
+the load balancer routes to application nodes sharing PostgreSQL 18 (16+
+supported), Valkey 9 (Redis 8+ compatible), and blob storage. Adding nodes
+preserves the central templates and access model and does not change the
+clients' offline boundaries.
 
 See the [scalability overview and diagrams](../ops/deployment/scaling.md),
 [Operations manual](../ops/README.md),

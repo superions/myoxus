@@ -112,6 +112,38 @@ struct CliRuntimeConfig {
   workspace_automation: myoxus_api::config::WorkspaceAutomationConfig,
   #[serde(default)]
   i18n: CliI18nConfig,
+  #[serde(default)]
+  copilot: CliCopilotConfig,
+  #[serde(default)]
+  branding: CliBrandingConfig,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(default)]
+struct CliBrandingConfig {
+  style_dir: String,
+}
+
+impl Default for CliBrandingConfig {
+  fn default() -> Self {
+    Self {
+      style_dir: "./config/style".to_string(),
+    }
+  }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(default)]
+struct CliCopilotConfig {
+  storage_prefix: String,
+}
+
+impl Default for CliCopilotConfig {
+  fn default() -> Self {
+    Self {
+      storage_prefix: "copilot/".to_string(),
+    }
+  }
 }
 
 #[derive(Clone, Deserialize)]
@@ -414,6 +446,24 @@ const fn default_session_cache_ttl_seconds() -> u64 {
 }
 
 #[derive(Clone, Deserialize)]
+#[serde(default)]
+struct CliStorageGcConfig {
+  enabled: bool,
+  grace_period_hours: u64,
+  batch_size: usize,
+}
+
+impl Default for CliStorageGcConfig {
+  fn default() -> Self {
+    Self {
+      enabled: false,
+      grace_period_hours: myoxus_application::blob_gc::DEFAULT_BLOB_GC_GRACE_PERIOD_HOURS,
+      batch_size: myoxus_application::blob_gc::DEFAULT_BLOB_GC_BATCH_SIZE,
+    }
+  }
+}
+
+#[derive(Clone, Deserialize)]
 struct CliStorageConfig {
   backend: String,
   bucket: Option<String>,
@@ -428,6 +478,8 @@ struct CliStorageConfig {
   s3_max_retries: usize,
   #[serde(default)]
   default_workspace_quota_mb: u64,
+  #[serde(default)]
+  gc: CliStorageGcConfig,
 }
 
 impl CliStorageConfig {
@@ -673,6 +725,98 @@ impl Services {
   ) -> anyhow::Result<Arc<dyn myoxus_application::ports::BlobStoragePort>> {
     let (runtime, _) = CliRuntimeConfig::load()?;
     configured_blob_storage_from(&runtime.storage, additional_ca)
+  }
+
+  /// Resolve the object-storage adapter and local branding/template roots used
+  /// by `myoxus-cli backup create` and `backup restore`.
+  ///
+  /// Tolerates an empty target database (no `app_configs` table yet) during
+  /// disaster-recovery restore by falling back cleanly to file/ENV settings.
+  pub async fn backup_runtime(
+    pool: &PgPool,
+    additional_ca: Option<&myoxus_infrastructure::tls::ValidatedCaBundle>,
+  ) -> anyhow::Result<BackupRuntime> {
+    let (runtime, _) = CliRuntimeConfig::load()?;
+    let overrides = myoxus_infrastructure::app_config::load_app_config_values(pool)
+      .await
+      .unwrap_or_default();
+    let storage = configured_blob_storage_from(&runtime.storage, additional_ca)?;
+    let copilot_storage_prefix = overrides
+      .get("copilot.storage_prefix")
+      .and_then(serde_json::Value::as_str)
+      .map(ToOwned::to_owned)
+      .unwrap_or_else(|| runtime.copilot.storage_prefix.clone());
+    let style_dir_raw = overrides
+      .get("branding.style_dir")
+      .and_then(serde_json::Value::as_str)
+      .unwrap_or(&runtime.branding.style_dir);
+    let branding_style_dir = resolve_optional_local_dir(style_dir_raw)?;
+    let templates_root_raw = overrides
+      .get("templates.root_dir")
+      .and_then(serde_json::Value::as_str)
+      .unwrap_or(&runtime.templates.root_dir);
+    let templates_root_dir = resolve_optional_local_dir(templates_root_raw)?;
+    Ok(BackupRuntime {
+      storage,
+      branding_style_dir,
+      templates_root_dir,
+      copilot_storage_prefix,
+    })
+  }
+
+  /// Build the fail-closed Mark-and-Sweep [`BlobGcService`] and effective
+  /// [`BlobGcPolicy`] directly from PostgreSQL + configured object storage,
+  /// without requiring unrelated Redis/template/feature subsystems.
+  pub async fn blob_gc_runtime(
+    pool: &PgPool,
+    additional_ca: Option<&myoxus_infrastructure::tls::ValidatedCaBundle>,
+  ) -> anyhow::Result<(
+    myoxus_application::blob_gc::BlobGcService,
+    myoxus_application::blob_gc::BlobGcPolicy,
+  )> {
+    let (runtime, _) = CliRuntimeConfig::load()?;
+    let overrides = myoxus_infrastructure::app_config::load_app_config_values(pool)
+      .await
+      .unwrap_or_default();
+    let enabled = overrides
+      .get("storage.gc.enabled")
+      .and_then(serde_json::Value::as_bool)
+      .unwrap_or(runtime.storage.gc.enabled);
+    let grace_period_hours = overrides
+      .get("storage.gc.grace_period_hours")
+      .and_then(serde_json::Value::as_u64)
+      .unwrap_or(runtime.storage.gc.grace_period_hours);
+    let batch_size = overrides
+      .get("storage.gc.batch_size")
+      .and_then(serde_json::Value::as_u64)
+      .and_then(|v| usize::try_from(v).ok())
+      .unwrap_or(runtime.storage.gc.batch_size);
+    let copilot_storage_prefix = overrides
+      .get("copilot.storage_prefix")
+      .and_then(serde_json::Value::as_str)
+      .map(ToOwned::to_owned)
+      .unwrap_or_else(|| runtime.copilot.storage_prefix.clone());
+
+    let policy = myoxus_application::blob_gc::BlobGcPolicy {
+      enabled,
+      grace_period_hours,
+      batch_size,
+      copilot_storage_prefix,
+    };
+    policy.validate().map_err(|err| anyhow::anyhow!("{err}"))?;
+
+    let storage = configured_blob_storage_from(&runtime.storage, additional_ca)?;
+    let inventory = Arc::new(myoxus_infrastructure::blob::SqlxBlobReferenceInventory::new(
+      pool.clone(),
+    ));
+    let repo = Arc::new(myoxus_infrastructure::blob::SqlxBlobGcRepository::new(pool.clone()));
+    let audit = AuditRecorder::new(Arc::new(myoxus_infrastructure::audit::PgAuditLogStore::new(
+      pool.clone(),
+    )));
+    Ok((
+      myoxus_application::blob_gc::BlobGcService::new(inventory, repo, storage, audit),
+      policy,
+    ))
   }
 
   /// Use the same file/ENV default, persisted root override and packaged release
@@ -1523,6 +1667,31 @@ fn apply_usize_config(overrides: &HashMap<String, serde_json::Value>, key: &str,
 fn apply_i64_config(overrides: &HashMap<String, serde_json::Value>, key: &str, target: &mut i64) {
   if let Some(value) = overrides.get(key).and_then(serde_json::Value::as_i64) {
     *target = value;
+  }
+}
+
+/// Configured object-storage and local asset paths used by `backup create` and `backup restore`.
+pub struct BackupRuntime {
+  /// Primary object-storage adapter (`Fs` or `S3`).
+  pub storage: Arc<dyn myoxus_application::ports::BlobStoragePort>,
+  /// Local filesystem `style_static` branding directory (`branding.style_dir`), when configured.
+  pub branding_style_dir: Option<PathBuf>,
+  /// External operator templates directory (`templates.root_dir`), when configured.
+  pub templates_root_dir: Option<PathBuf>,
+  /// Configured legacy Copilot storage prefix used for namespace classification.
+  pub copilot_storage_prefix: String,
+}
+
+fn resolve_optional_local_dir(raw: &str) -> anyhow::Result<Option<PathBuf>> {
+  let trimmed = raw.trim();
+  if trimmed.is_empty() {
+    return Ok(None);
+  }
+  let path = PathBuf::from(trimmed);
+  if path.is_absolute() {
+    Ok(Some(path))
+  } else {
+    Ok(Some(std::env::current_dir()?.join(path)))
   }
 }
 

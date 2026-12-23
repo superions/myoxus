@@ -29,6 +29,7 @@ registered_jobs! {
   CleanOrphanedBlobs=>("nightly","nightly.cleanOrphanedBlobs"),
   CleanMultipartUploads=>("nightly","nightly.cleanStaleMultipartUploads"),
   CleanCopilotBlobs=>("nightly","nightly.cleanOrphanedCopilotBlobs"),
+  BlobGc=>("nightly","nightly.blobGc"),
   ReconcileStorage=>("nightly","nightly.reconcileStorageStats"),
   CleanPdfExports=>("nightly","nightly.cleanExpiredPdfExportJobs"),
   DocumentVersionDaily=>("nightly","nightly.documentVersionDaily"),

@@ -59,6 +59,7 @@ import {
   useAppConfig,
 } from "../settings/use-app-config";
 import { isFieldSetDirty } from "../settings/utils";
+import { BLOB_GC_FIELD_KEYS, BlobGcContent } from "./blob-gc";
 import { OrphanedWorkspacesContent } from "./orphaned-workspaces";
 
 // ---------------------------------------------------------------------------
@@ -546,7 +547,12 @@ export function DirectoriesTab() {
 // Main Page
 // ---------------------------------------------------------------------------
 
-const TAB_IDS = ["workspace-storage", "blob-storage", "orphaned"] as const;
+const TAB_IDS = [
+  "workspace-storage",
+  "blob-storage",
+  "blob-gc",
+  "orphaned",
+] as const;
 
 export function StoragePage() {
   const i18n = useI18n();
@@ -603,6 +609,12 @@ export function StoragePage() {
     updates,
     "storage",
     PROVIDER_FIELD_KEYS,
+    isGroupDirty("storage"),
+  );
+  const blobGcDirty = isFieldSetDirty(
+    updates,
+    "storage",
+    BLOB_GC_FIELD_KEYS,
     isGroupDirty("storage"),
   );
 
@@ -702,6 +714,12 @@ export function StoragePage() {
               ) : undefined,
             },
             {
+              value: "blob-gc",
+              label: i18n.t("admin.storage.tab.blob-gc"),
+              testId: "storage-tab-blob-gc",
+              badge: blobGcDirty ? <StatusDot tone="warning" /> : undefined,
+            },
+            {
               value: "orphaned",
               label: i18n.t("admin.storage.tab.orphaned-workspaces"),
               testId: "storage-tab-orphaned",
@@ -718,6 +736,10 @@ export function StoragePage() {
 
             <TabsContent value="blob-storage" layout="stack" forceMount>
               <ProvidersTab {...configProps} />
+            </TabsContent>
+
+            <TabsContent value="blob-gc" layout="stack" forceMount>
+              <BlobGcContent {...configProps} />
             </TabsContent>
 
             <TabsContent value="orphaned" layout="stack" forceMount>

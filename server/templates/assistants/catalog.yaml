@@ -151,6 +151,14 @@ packages:
       - version: 1.0.0
         path: myoxus.assistant.task-content-preparation/1.0.0.yaml
         sha256: 0da6352d19b4244801d7141a749cb4fab25a5fc673e730cea322d71309155d16
+  - id: myoxus.assistant.workspace.explore-myoxus
+    enabled: true
+    current: 1.0.0
+    defaultFor: []
+    definitions:
+      - version: 1.0.0
+        path: myoxus.assistant.workspace.explore-myoxus/1.0.0.yaml
+        sha256: 467aff6849b83661aa49c37c0c148cd721032a8c553c2d0d4808c3c6d9a4e850
   - id: myoxus.assistant.workspace.personal-knowledge
     current: 1.0.1
     defaultFor: []

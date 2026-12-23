@@ -1,0 +1,40 @@
+formatVersion: 1
+id: myoxus.workflow.workspace_explore_myoxus
+version: 1.0.0
+capabilityVersions:
+  createWorkingDocument: 1
+  placeNativeLink: 1
+  createDatabaseFromDefinition: 1
+nodes:
+  - id: showcase-db
+    action:
+      kind: createDatabaseFromDefinition
+      component: showcase-db
+  - id: welcome
+    action:
+      kind: createWorkingDocument
+      component: welcome
+  - id: diagrams
+    action:
+      kind: createWorkingDocument
+      component: diagrams
+  - id: report
+    action:
+      kind: createWorkingDocument
+      component: report
+  - id: place-showcase-db
+    action:
+      kind: placeNativeLink
+      component: place-showcase-db
+  - id: place-welcome
+    action:
+      kind: placeNativeLink
+      component: place-welcome
+  - id: place-diagrams
+    action:
+      kind: placeNativeLink
+      component: place-diagrams
+  - id: place-report
+    action:
+      kind: placeNativeLink
+      component: place-report

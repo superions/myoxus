@@ -13,6 +13,14 @@ use tracing::{info, instrument};
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
+/// Highest embedded migration version compiled into this binary.
+///
+/// Used by backup/restore verification to fail closed when a checkpoint comes
+/// from a newer or incompatible schema generation.
+pub fn head_version() -> Option<i64> {
+  MIGRATOR.iter().map(|migration| migration.version).max()
+}
+
 #[derive(Debug, Error)]
 pub enum MigrationRunError {
   #[error("migration database operation failed")]

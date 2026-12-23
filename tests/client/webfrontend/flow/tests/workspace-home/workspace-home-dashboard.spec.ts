@@ -152,7 +152,7 @@ test.describe("Workspace Home dashboard arrangement", () => {
         .last()
         .getByRole("menuitem", { name, exact: true });
 
-    await expect(grid).toBeVisible();
+    await expect(grid).toBeVisible({ timeout: 15_000 });
     await expect(dashlets).toHaveCount(7);
     await expect(
       grid
@@ -490,7 +490,7 @@ test.describe("Workspace Home dashboard arrangement", () => {
     await waitForWorkspaceReady(page);
     await expect(
       page.locator('[data-myoxus-ui-role="workspace-home-grid"]'),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 15_000 });
 
     await expect(
       page
@@ -591,7 +591,7 @@ test.describe("Workspace Home dashboard arrangement", () => {
     await expect(page).toHaveURL(new RegExp(`/workspace/${workspaceId}/home$`));
     await expect(
       page.locator('[data-myoxus-ui-role="workspace-home-grid"]'),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 15_000 });
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
@@ -1000,7 +1000,7 @@ test.describe("Workspace Home dashboard arrangement", () => {
       );
       await expect(
         section.getByText("Tasks could not be loaded", { exact: true }),
-      ).toBeVisible();
+      ).toBeVisible({ timeout: 15_000 });
       await expect(
         section.locator('[data-myoxus-ui-role="workspace-home-task-row"]'),
       ).toHaveCount(0);

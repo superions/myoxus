@@ -1587,7 +1587,17 @@ async fn run(
   let workspace_import_service = Arc::new(workspace_import_service_inner);
   workspace_import_service.set_metrics_service(state.metrics_arc());
 
+  let blob_gc_service = Arc::new(myoxus_application::blob_gc::BlobGcService::new(
+    Arc::new(myoxus_infrastructure::blob::SqlxBlobReferenceInventory::new(
+      pool.clone(),
+    )),
+    Arc::new(myoxus_infrastructure::blob::SqlxBlobGcRepository::new(pool.clone())),
+    state.storage().clone(),
+    state.audit_recorder().clone(),
+  ));
+
   let state = state
+    .with_blob_gc_service(blob_gc_service.clone())
     .with_redis_queue(redis_worker_queue.clone())
     .with_pdf_icc_repo(pdf_icc_repo.clone())
     .with_pdf_font_repo(pdf_font_repo.clone())
@@ -1790,6 +1800,7 @@ async fn run(
         myoxus_infrastructure::maintenance::SqlxRetentionRepository::new(pool.clone()),
       )),
       blob_maintenance: blob_store.clone(),
+      blob_gc_service: blob_gc_service.clone(),
       copilot_service: state.copilot(),
       git_sync_locks: git_sync_locks.clone(),
       git_sync_lock_redis: lock_redis.clone(),

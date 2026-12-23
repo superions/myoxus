@@ -89,6 +89,7 @@ async function fixture() {
     onNewTask: vi.fn(),
     onOpenNotes: vi.fn(),
     onOpenLibrary: vi.fn(),
+    onExploreMyoxus: vi.fn(),
   };
   return { store, preferences, props, provider: framework.provider() };
 }
@@ -113,14 +114,17 @@ test("confirmed Guided links invoke the existing native entries only when the pe
     expect(props.onNewTask).not.toHaveBeenCalled();
     expect(props.onOpenNotes).not.toHaveBeenCalled();
     expect(props.onOpenLibrary).not.toHaveBeenCalled();
+    expect(props.onExploreMyoxus).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "New task" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Capture from a note" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Library" }));
+    fireEvent.click(screen.getByTestId("home-assistance-explore-myoxus"));
     expect(props.onNewTask).toHaveBeenCalledOnce();
     expect(props.onOpenNotes).toHaveBeenCalledOnce();
     expect(props.onOpenLibrary).toHaveBeenCalledOnce();
+    expect(props.onExploreMyoxus).toHaveBeenCalledOnce();
     expect(store.patchCalls).toEqual([]);
   } finally {
     preferences.dispose();
@@ -185,4 +189,5 @@ test("native local Guided offers content and Library without advertising offline
   await screen.findByRole("button", { name: "Library" });
   expect(screen.getByRole("button", { name: "All content" })).toBeDefined();
   expect(screen.queryByRole("button", { name: "New task" })).toBeNull();
+  expect(screen.queryByTestId("home-assistance-explore-myoxus")).toBeNull();
 });

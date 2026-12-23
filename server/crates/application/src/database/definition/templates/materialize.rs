@@ -486,6 +486,24 @@ pub(super) fn build_view_config(
         zoom: DatabaseTimelineZoom::Month,
       })
     }
+    DatabaseTemplateViewConfig::Gantt {
+      start,
+      end,
+      dependency,
+      group,
+      visible,
+    } => DatabaseViewConfig::Gantt(DatabaseGanttViewConfig {
+      title_field_id,
+      start_field_id: field_id(fields, start)?,
+      end_field_id: end.as_ref().map(|key| field_id(fields, key)).transpose()?,
+      visible_field_ids: ids(fields, visible)?,
+      sort: Vec::new(),
+      filter: Vec::new(),
+      filter_tree: None,
+      group: group.as_ref().map(|key| group_rule(fields, key)).transpose()?,
+      zoom: DatabaseTimelineZoom::Month,
+      dependency_field_id: dependency.as_ref().map(|key| field_id(fields, key)).transpose()?,
+    }),
     DatabaseTemplateViewConfig::Progress {
       progress,
       group,

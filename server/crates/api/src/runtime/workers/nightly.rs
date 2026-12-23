@@ -25,6 +25,7 @@ pub struct NightlyQueueHandler {
   pub pdf_export_cleanup: Arc<myoxus_application::pdf_export::cleanup::PdfExportCleanupService>,
   pub retention: myoxus_application::maintenance::RetentionService,
   pub blob_maintenance: Arc<myoxus_infrastructure::blob::SqlxBlobStore>,
+  pub blob_gc_service: Arc<myoxus_application::blob_gc::BlobGcService>,
   pub copilot_service: Arc<CopilotService>,
   pub git_sync_locks: crate::git_sync_engine::locking::ProfileLocks,
   pub git_sync_lock_redis: Arc<dyn RedisPort>,
@@ -194,91 +195,45 @@ impl myoxus_worker::JobHandler for NightlyQueueHandler {
           .map_err(|error| JobError::Retryable(format!("cleanOrphanedSessionLinks: {error}")))?;
         Ok(Some(serde_json::json!({ "rows_affected": total })))
       }
-      "nightly.cleanOrphanedBlobs" => {
-        // Orphans have no Workspace record; a soft-deletion timestamp never
-        // authorizes purging bytes needed by administrative recovery.
-        let grace_hours = 24;
-
-        // Find old registry rows whose Workspace record is absent.
-        let cleanup = self
-          .blob_maintenance
-          .clean_orphaned_workspace_blobs(grace_hours, 500, 10_000)
-          .await
-          .map_err(|error| JobError::Retryable(format!("cleanOrphanedBlobs: {error}")))?;
-
-        let workspace_count = cleanup.workspaces.len();
-        let total_blob_count: i64 = cleanup.workspaces.iter().map(|(_, count)| count).sum();
-
-        if workspace_count == 0 {
-          tracing::info!(grace_hours, "cleanOrphanedBlobs: no orphaned blobs found");
-          return Ok(Some(serde_json::json!({
-            "orphanedWorkspaces": 0,
-            "orphanedBlobRows": 0,
-            "graceHours": grace_hours,
-          })));
-        }
-
-        tracing::warn!(
-          workspace_count,
-          total_blob_count,
-          grace_hours,
-          "cleanOrphanedBlobs: found old blob rows without Workspace records"
-        );
-
-        // Step 2: Log per-workspace details so operators can investigate.
-        for (ws_id, blob_count) in &cleanup.workspaces {
-          tracing::warn!(
-            workspace_id = %ws_id,
-            blob_count,
-            "cleanOrphanedBlobs: absent Workspace has orphaned blob rows"
-          );
-        }
-
-        // Step 3: Collect blob keys for the affected workspaces (cap at 10 000 to
-        // avoid unbounded memory use).
+      "nightly.cleanOrphanedBlobs" | "nightly.cleanStaleMultipartUploads" | "nightly.cleanOrphanedCopilotBlobs" => {
+        // Legacy blob cleanup schedules are disabled on upgrade via `.with_enabled(false)`.
+        // Any in-flight dispatch remaining from a pre-upgrade worker is acknowledged as a
+        // safe no-op; all reclamation runs through `nightly.blobGc` (`BlobGcService`).
         tracing::info!(
-          orphan_key_count = cleanup.orphan_key_count,
-          "cleanOrphanedBlobs: collected orphaned blob keys for cleanup"
+          job_name,
+          "legacy nightly blob cleanup job superseded by nightly.blobGc; acknowledging as no-op"
         );
-
-        // Step 4: Delete the orphaned blob rows from the DB.  Storage file removal
-        // is best-effort — if the files are already gone (happy path) this is a no-op;
-        // if they are not, they will be collected by storage-level lifecycle rules or
-        // a future storage-scanning job.
-        let deleted_rows = cleanup.deleted_rows;
-
-        tracing::info!(
-          workspace_count,
-          deleted_rows,
-          grace_hours,
-          "cleanOrphanedBlobs: orphaned blob rows removed"
-        );
-
         Ok(Some(serde_json::json!({
-          "orphanedWorkspaces": workspace_count,
-          "orphanedBlobRows": total_blob_count,
-          "deletedRows": deleted_rows,
-          "graceHours": grace_hours,
+          "deprecated": true,
+          "supersededBy": "nightly.blobGc",
+          "noop": true,
         })))
       }
-      "nightly.cleanStaleMultipartUploads" => {
-        // MED-11: Find blobs with non-null upload_id created > 24h ago.
-        // These are abandoned multipart uploads where the client disconnected
-        // before completing or aborting. We clear the upload_id and set status
-        // to 'failed'. The actual storage-backend abort (freeing S3 parts) is
-        // best-effort — if the backend has lifecycle rules, they will also clean up.
-        let hours = 24;
-        let count = self
-          .blob_maintenance
-          .clean_stale_multipart_uploads(hours, 1000)
-          .await
-          .map_err(|error| JobError::Retryable(format!("clean stale multipart uploads: {error}")))?;
-        tracing::info!(
-          cleaned = count,
-          retention_hours = hours,
-          "stale multipart upload cleanup completed"
+      "nightly.blobGc" => {
+        let effective = crate::config_reload::EffectiveConfig::new(
+          self.config.clone(),
+          Arc::new(self.config_overrides.read().await.clone()),
         );
-        Ok(Some(serde_json::json!({ "cleaned": count, "retentionHours": hours })))
+        let policy = effective.storage_gc_policy().map_err(JobError::Permanent)?;
+        if !policy.enabled {
+          tracing::info!("nightly.blobGc: skipped because storage.gc.enabled is false");
+          return Ok(Some(serde_json::json!({
+            "skipped": true,
+            "reason": "disabled",
+          })));
+        }
+        let report = self
+          .blob_gc_service
+          .run(
+            myoxus_application::blob_gc::BlobGcMode::Execute,
+            &policy,
+            myoxus_application::audit::AuditActor::system(),
+          )
+          .await
+          .map_err(|error| JobError::Retryable(format!("blobGc: {error}")))?;
+        let payload = serde_json::to_value(&report)
+          .map_err(|error| JobError::Permanent(format!("serialize blobGc report: {error}")))?;
+        Ok(Some(payload))
       }
       "nightly.reconcileStorageStats" => {
         // BF-SRV-02e: Recalculate workspace storage stats from source tables
@@ -292,102 +247,6 @@ impl myoxus_worker::JobHandler for NightlyQueueHandler {
 
         tracing::info!(reconciled, "reconciled workspace storage stats");
         Ok(Some(serde_json::json!({ "reconciled": reconciled })))
-      }
-      "nightly.cleanOrphanedCopilotBlobs" => {
-        // P100-SRV-H-09c: Delete copilot blobs (blob_key values stored in
-        // copilot_messages JSONB) that are not referenced by any active
-        // copilot session.  Copilot messages are CASCADE-deleted when their
-        // session is deleted, but the actual blob files in storage remain.
-        //
-        // Strategy:
-        //  1. Extract all blob_key strings from active copilot_messages.
-        //  2. Extract all blob_key strings from orphaned messages (sessions
-        //     that no longer exist — possible if CASCADE failed or if
-        //     message rows were inserted without a valid session).
-        //     In practice these should be rare; this job catches the edge case.
-        //  3. Delete storage objects for orphaned keys (best-effort).
-        //  4. Log the count of deleted blobs.
-        //
-        // Note: copilot blobs are stored directly in blob storage under the
-        // configured storage_prefix (default "copilot/"); they are NOT tracked
-        // in the `blobs` DB table, so this job operates on JSONB extraction.
-
-        let storage_prefix = self.config.copilot.storage_prefix.trim_end_matches('/').to_string();
-
-        // Step 1: Collect all blob_key values from active sessions.
-        // A session is "active" if a corresponding row exists in copilot_sessions.
-        // We extract the blobKey field from within the __attachmentRefs JSON array
-        // embedded in each message's content JSONB.
-        let active_keys = self
-          .copilot_service
-          .active_attachment_blob_keys()
-          .await
-          .map_err(|error| JobError::Retryable(format!("cleanOrphanedCopilotBlobs: {error}")))?;
-
-        tracing::debug!(
-          active_count = active_keys.len(),
-          "cleanOrphanedCopilotBlobs: collected active blob keys"
-        );
-
-        // Step 2: Collect blob_key values from messages whose session no longer
-        // exists.  Normally CASCADE prevents these, but we guard against it.
-        let orphaned_keys = self
-          .copilot_service
-          .orphaned_attachment_blob_keys()
-          .await
-          .map_err(|error| JobError::Retryable(format!("cleanOrphanedCopilotBlobs: {error}")))?;
-
-        if orphaned_keys.is_empty() {
-          tracing::info!(
-            active_blob_count = active_keys.len(),
-            storage_prefix,
-            "cleanOrphanedCopilotBlobs: no orphaned copilot blobs found"
-          );
-          return Ok(Some(serde_json::json!({
-            "deletedBlobs": 0,
-            "activeBlobCount": active_keys.len(),
-          })));
-        }
-
-        tracing::warn!(
-          orphaned_count = orphaned_keys.len(),
-          "cleanOrphanedCopilotBlobs: found orphaned copilot blob keys — deleting from storage"
-        );
-
-        // Step 3: Delete orphaned blobs from storage (best-effort).
-        let mut deleted = 0usize;
-        let mut errors = 0usize;
-        for key in &orphaned_keys {
-          let storage_key = if key.starts_with(&storage_prefix) {
-            key.clone()
-          } else {
-            format!("{storage_prefix}/{key}")
-          };
-          match self.blob_storage.delete_blob(&storage_key).await {
-            Ok(_) => {
-              deleted += 1;
-              tracing::trace!(key = %storage_key, "cleanOrphanedCopilotBlobs: deleted blob");
-            }
-            Err(e) => {
-              errors += 1;
-              tracing::warn!(key = %storage_key, error = %e, "cleanOrphanedCopilotBlobs: failed to delete blob (non-fatal)");
-            }
-          }
-        }
-
-        tracing::info!(
-          deleted,
-          errors,
-          orphaned_count = orphaned_keys.len(),
-          "cleanOrphanedCopilotBlobs: cleanup complete"
-        );
-
-        Ok(Some(serde_json::json!({
-          "deletedBlobs": deleted,
-          "deleteErrors": errors,
-          "orphanedCount": orphaned_keys.len(),
-          "activeBlobCount": active_keys.len(),
-        })))
       }
       "nightly.cleanExpiredPdfExportJobs" => {
         // #314: Purge expired PDF export job rows and their output blobs.

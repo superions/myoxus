@@ -46,11 +46,27 @@ sequenceDiagram
 | Configured blob namespace | Uploads, attachments, Copilot outputs, uploaded PDF fonts/ICC/templates/branding (`pdf-fonts/`, `pdf-icc/`, `pdf-templates/`, `pdf-brand/`), and template registry objects | Database references resolve to missing bytes                                                        |
 | External template sources | Operator-authored files under `MYOXUS_TEMPLATE_HOST_DIR` (Swarm default: `$MYOXUS_SWARM_STATE_ROOT/templates`)                                                             | Customized source files are lost; Registry/PDF database and blob backups remain separately required |
 
-The `myoxus-cli backup create` command currently produces `dump.sql` and
-`manifest.json`. It does **not** yet copy the primary blob namespace (which
-also holds uploaded PDF fonts under `pdf-fonts/`). Bundle the blob storage
-snapshot and the external template/branding directories with the CLI output
-before calling the set complete.
+The `myoxus-cli backup create` command produces a complete, SHA-256-verified
+schema v2 checkpoint directory published via atomic directory rename (`0700`
+directories / `0600` files). One checkpoint bundles:
+
+- `dump.sql` — plain-text `pg_dump --clean --if-exists` output via process-owned
+  `PGSERVICEFILE`
+- `storage/` — the complete primary `BlobStoragePort` object tree (including
+  workspace blobs, `avatars/`, `copilot-output/`, `copilot/`, `pdf-export/`,
+  `pdf-fonts/`, `pdf-icc/`, `pdf-templates/`, `pdf-brand/`,
+  `template-registry/`, and active staging keys; excluding only ephemeral
+  `startup-probe/`)
+- `branding/style_static/` and `templates/` — local filesystem branding assets
+  (`branding.style_dir`) and external operator template files
+  (`templates.root_dir`) when present
+- `manifest.json` (`schema_version: 2`) — Myoxus version, `_sqlx_migrations`
+  head version, PostgreSQL version, per-namespace counts/bytes, and exact
+  SHA-256 checksums for every file in the checkpoint.
+
+Checkpoints are point-in-time consistent under maintenance/write quiesce.
+Off-site replication and at-rest encryption of the completed checkpoint
+directory remain operator responsibilities.
 
 ## Portable workspace exports
 
@@ -250,24 +266,25 @@ space, and an operator-approved maintenance or snapshot mechanism.
 2. Stop user writes at the edge and allow in-flight requests and workers to
    settle. Abort if writes cannot be quiesced and the storage provider cannot
    produce a coordinated snapshot.
-3. Create the database portion. Point the CLI at the owner-only file that
-   contains the database URL; do not place the URL itself in an argument or
-   shell variable:
+3. Create and verify the complete checkpoint. Point the CLI at the owner-only
+   file that contains the database URL; do not place the URL itself in an
+   argument or shell variable. `backup verify` runs completely offline without
+   PostgreSQL connectivity and fails closed on any missing, corrupted,
+   symlinked, or unlisted extra file:
 
    ```bash
    myoxus-cli --database-url-file /protected/path/database-url \
      backup create --output /secure/checkpoints/myoxus-YYYYMMDD
-   myoxus-cli --database-url-file /protected/path/database-url \
-     backup verify /secure/checkpoints/myoxus-YYYYMMDD
+   myoxus-cli backup verify /secure/checkpoints/myoxus-YYYYMMDD
    ```
 
-4. Snapshot the complete configured blob prefix and PDF-font backend while
-   writes remain stopped. For local storage, preserve file ownership and modes;
-   for S3-compatible storage, preserve keys, versions, and metadata.
-5. Store a manifest containing the source version, database dump checksum,
-   storage snapshot identifiers, object counts, and creation time.
-6. Encrypt the complete set and place copies according to operator policy.
-7. Re-enable writes only after every component and checksum is present.
+   Legacy schema v1 (database-only, unchecksummed) checkpoints are rejected by
+   default with upgrade guidance unless `--legacy-db-only` is passed.
+
+4. Encrypt the complete checkpoint directory and place off-site copies
+   according to operator policy.
+5. Re-enable writes only after `backup verify` passes and off-site copies are
+   stored.
 
 For an upgrade, this checkpoint is the rollback decision point. Do not start a
 schema-changing candidate until its complete checkpoint is verifiable.
@@ -277,6 +294,34 @@ schema-changing candidate until its complete checkpoint is verifiable.
 The restore target must be isolated and disposable. Never test a restore over a
 running production database.
 
+### Automated CI functional drill
+
+Every CLI integration run (`server.cli.integration`, test
+`backup_cli_test::backup_destroy_restore_functional_drill`) executes an
+automated end-to-end **Backup → Destroy → Restore** drill against an isolated
+PostgreSQL database, object-storage root, and local asset directories. The drill
+seeds a workspace containing a Yjs document with version history, an attachment
+blob, a Copilot output file (`copilot-output/`), an uploaded PDF font, branding
+assets (`style_static` and `pdf_blob`), and a Database row; runs
+`myoxus-cli backup create` and offline `myoxus-cli backup verify`; destroys and
+recreates the isolated database and directories empty; runs
+`myoxus-cli backup restore`; runs `migrations::run` and verifies byte-for-byte
+readback parity and authoritative blob-reference classification across every
+artifact.
+
+### Operator one-command workflow and boundaries
+
+- **Write quiesce:** `myoxus-cli backup create` captures a point-in-time
+  consistent checkpoint only while writes are stopped at the edge and in-flight
+  workers have settled.
+- **Off-site encryption and retention:** `backup create` secures local
+  checkpoint files with owner-only `0700`/`0600` permissions and SHA-256
+  digests, but does **not** encrypt or replicate checkpoints off-site. Operators
+  must encrypt the completed directory and copy it to off-site storage per
+  retention policy.
+
+### Manual operator drill checklist
+
 1. Provision an empty PostgreSQL database and empty object namespaces. An unused
    Myoxus installation already has a schema and is not an empty restore target.
    Do not start the API before restoring. Keep the production edge pointed at
@@ -284,31 +329,34 @@ running production database.
 2. Install the Myoxus version recorded in the manifest. A version mismatch makes
    `myoxus-cli backup restore` fail unless `--force` is supplied; do not use
    `--force` until compatibility has been reviewed and explicitly accepted.
-3. Restore the database:
+3. Verify and restore the complete checkpoint:
 
    ```bash
-   myoxus-cli --database-url-file /protected/path/database-url \
-     backup verify /secure/checkpoints/myoxus-YYYYMMDD
+   myoxus-cli backup verify /secure/checkpoints/myoxus-YYYYMMDD
    myoxus-cli --database-url-file /protected/path/database-url \
      backup restore /secure/checkpoints/myoxus-YYYYMMDD
    ```
 
-   `restore` invokes `psql` with the clean dump and is destructive to objects in
-   the target database. The restore runs in one transaction and stops on the
-   first SQL error. Stop immediately if the target is not the isolated restore
-   environment.
+   `backup restore` runs full schema v2 SHA-256 verification before mutating
+   any target, checks version and schema-migration compatibility, refuses
+   non-empty target databases, object storage, or local asset directories
+   unless `--force` is supplied, restores PostgreSQL via
+   `psql --single-transaction --set=ON_ERROR_STOP=1`, streams all captured
+   objects back into the configured `BlobStoragePort` preserving exact keys,
+   and restores local `branding.style_dir` and `templates.root_dir` files with
+   their recorded paths and permissions. Stop immediately if the target is not
+   the isolated restore environment.
 
-4. Restore the matching blob prefix and PDF-font storage without changing keys.
-5. Start Myoxus. The migration runner may advance only an empty database or a
+4. Start Myoxus. The migration runner may advance only an empty database or a
    database already recorded at baseline `1000` with an exact forward prefix.
    The old 0.41.4/0.41.5 and all other pre-baseline or unknown ledgers remain
    unchanged and fail startup; restore them with their matching older server
    rather than forcing the current server.
-6. Require `/health` and `/ready` to pass, then compare workspace and blob counts
+5. Require `/health` and `/ready` to pass, then compare workspace and blob counts
    with `manifest.json`.
-7. Verify sign-in, one document with history, one attachment download, one
+6. Verify sign-in, one document with history, one attachment download, one
    branded asset, one PDF using an uploaded font, and one Database journey.
-8. Record duration and findings against operator RPO/RTO policy, then destroy
+7. Record duration and findings against operator RPO/RTO policy, then destroy
    the isolated target securely.
 
 ## Failed restore and rollback

@@ -641,6 +641,16 @@
     "endpoint": {
       "desc": "admin.storage.field.blob-endpoint.desc"
     },
+    "gc.batch_size": {
+      "desc": "admin.config.storage.gc.batchSize.desc"
+    },
+    "gc.enabled": {
+      "desc": "admin.config.storage.gc.enabled.desc"
+    },
+    "gc.grace_period_hours": {
+      "suffix": "h",
+      "desc": "admin.config.storage.gc.gracePeriodHours.desc"
+    },
     "max_upload_mb": {
       "suffix": "MB",
       "desc": "admin.config.storage.maxUploadMb.desc"

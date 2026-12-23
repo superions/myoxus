@@ -44,16 +44,22 @@ for (const entry of base.exports.filter((item) => item.document)) {
     `Document export references an unknown or non-template component: ${entry.id}`,
   );
 }
-for (const component of base.components.filter(
+const docComponents = base.components.filter(
   (item) => item.kind === "documentTemplate",
-)) {
-  const filename = path.resolve(root, "server/templates", component.path);
-  assert(
-    filename.startsWith(`${source}${path.sep}`),
-    "Document component escapes native source root",
-  );
-  const bytes = await readFile(filename);
-  const decoded = await readNativeBundle(bytes, checksum);
+);
+const decodedComponents = await Promise.all(
+  docComponents.map(async (component) => {
+    const filename = path.resolve(root, "server/templates", component.path);
+    assert(
+      filename.startsWith(`${source}${path.sep}`),
+      "Document component escapes native source root",
+    );
+    const bytes = await readFile(filename);
+    const decoded = await readNativeBundle(bytes, checksum);
+    return { component, decoded };
+  }),
+);
+for (const { component, decoded } of decodedComponents) {
   const { manifest } = decoded;
   assert(
     /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(manifest.template_id),
@@ -203,29 +209,36 @@ async function prepare(content) {
   };
 }
 
-const entries = [];
-for (const [, { manifest, content, variants }] of [...bundles].sort(
-  ([a], [b]) => a.localeCompare(b, "en"),
-)) {
-  const { localized_contents: _localizedContents, ...metadata } = manifest;
-  const defaultLocale = (manifest.locale ?? "und")
-    .replaceAll("_", "-")
-    .toLowerCase();
-  const contents = {
-    [defaultLocale]: {
-      ...(await prepare(content)),
-      title: manifest.title,
-      description: manifest.description,
-    },
-  };
-  for (const [locale, variant] of variants)
-    contents[locale] = {
-      ...(await prepare(variant.content)),
-      title: variant.title,
-      description: variant.description,
-    };
-  entries.push({ ...metadata, defaultLocale, contents });
-}
+const entries = await Promise.all(
+  [...bundles]
+    .sort(([a], [b]) => a.localeCompare(b, "en"))
+    .map(async ([, { manifest, content, variants }]) => {
+      const { localized_contents: _localizedContents, ...metadata } = manifest;
+      const defaultLocale = (manifest.locale ?? "und")
+        .replaceAll("_", "-")
+        .toLowerCase();
+      const [defaultPrepared, ...variantEntries] = await Promise.all([
+        prepare(content),
+        ...[...variants].map(async ([locale, variant]) => [
+          locale,
+          {
+            ...(await prepare(variant.content)),
+            title: variant.title,
+            description: variant.description,
+          },
+        ]),
+      ]);
+      const contents = {
+        [defaultLocale]: {
+          ...defaultPrepared,
+          title: manifest.title,
+          description: manifest.description,
+        },
+        ...Object.fromEntries(variantEntries),
+      };
+      return { ...metadata, defaultLocale, contents };
+    }),
+);
 // ZIPs remain immutable Registry sources, not offline runtime deliveries.
 // Remove only byte-identical generated copies; an unknown override fails closed.
 for await (const relative of glob("**/*.zip", { cwd: destination })) {

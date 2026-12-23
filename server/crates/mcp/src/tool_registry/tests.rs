@@ -1245,3 +1245,27 @@ fn workspace_tag_writes_are_scope_service_and_idempotency_guarded_without_slug_i
     Some(false)
   );
 }
+
+#[test]
+fn export_tool_catalog_json_is_sorted_complete_and_deterministic() {
+  let first = super::export_tool_catalog_json();
+  let second = super::export_tool_catalog_json();
+  assert_eq!(first, second);
+  assert_eq!(first["schemaVersion"], 1);
+  let exported = first["tools"].as_array().expect("exported tools array");
+  assert_eq!(exported.len(), tools().len());
+  let names: Vec<&str> = exported
+    .iter()
+    .map(|item| item["name"].as_str().expect("tool name"))
+    .collect();
+  let mut sorted = names.clone();
+  sorted.sort_unstable();
+  assert_eq!(names, sorted, "exported MCP tool catalog must be sorted by name");
+  for item in exported {
+    assert!(item["requiredScope"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(item["inputSchema"].is_object());
+    assert!(item["outputSchema"].is_object());
+  }
+  let scopes = first["scopes"].as_array().expect("scopes array");
+  assert_eq!(scopes.len(), 16, "canonical MCP catalog must list all 16 OAuth scopes");
+}

@@ -7,7 +7,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { buildSchema } from "graphql";
-import { generateArtifacts } from "./generate-server-api.mjs";
+import {
+  buildGraphqlContract,
+  generateArtifacts,
+} from "./generate-server-api.mjs";
 
 const fixture = `
   directive @policy(role: String!) on FIELD_DEFINITION
@@ -153,6 +156,72 @@ test("CLI check rejects drift and missing artifacts without rewriting them", asy
     assert.match(rejected.stderr, /graphql\/inputs\.md/);
     assert.equal(await readFile(changed, "utf8"), "drift\n");
     await assert.rejects(readFile(missing), { code: "ENOENT" });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("contracts output generates deterministic graphql_contract.json and mcp_tools.json and detects drift", async () => {
+  const contract = buildGraphqlContract(fixture);
+  assert.equal(contract.schemaVersion, 1);
+  assert.equal(contract.roots.query, "Query");
+  assert.equal(contract.types.Item.fields.id.type, "ID!");
+  assert.equal(contract.types.Options.fields.zero.hasDefault, true);
+  assert.equal(contract.types.Options.fields.missing.hasDefault, false);
+
+  const directory = await mkdtemp(path.join(tmpdir(), "myoxus-api-contracts-"));
+  try {
+    const source = path.join(directory, "source.graphql");
+    const mcpSource = path.join(directory, "mcp-raw.json");
+    const mcpDoc = path.join(directory, "mcp-README.md");
+    const docsOut = path.join(directory, "docs");
+    const contractsOut = path.join(directory, "inventory");
+    await writeFile(source, fixture);
+    await writeFile(
+      mcpSource,
+      JSON.stringify({
+        scopes: ["read:workspaces"],
+        tools: [
+          {
+            name: "list_workspaces",
+            access: "read",
+            targetType: "workspace",
+            requiredScope: "read:workspaces",
+          },
+        ],
+        schemaVersion: 1,
+      }),
+    );
+    await writeFile(
+      mcpDoc,
+      "# MCP\n\n<!-- BEGIN GENERATED MCP TOOL CATALOG (build/scripts/docs/generate-server-api.sh) -->\nold\n<!-- END GENERATED MCP TOOL CATALOG -->\n",
+    );
+    const run = (...args) =>
+      spawnSync(
+        process.execPath,
+        [
+          path.join(import.meta.dirname, "generate-server-api.mjs"),
+          "--schema",
+          source,
+          "--mcp-tools",
+          mcpSource,
+          "--mcp-doc",
+          mcpDoc,
+          "--output",
+          docsOut,
+          "--contracts-output",
+          contractsOut,
+          ...args,
+        ],
+        { encoding: "utf8", timeout: 10000 },
+      );
+    assert.equal(run().status, 0);
+    assert.equal(run("--check").status, 0);
+    assert.match(await readFile(mcpDoc, "utf8"), /`list_workspaces`/);
+    await writeFile(path.join(contractsOut, "mcp_tools.json"), "{}\n");
+    const drifted = run("--check");
+    assert.equal(drifted.status, 1);
+    assert.match(drifted.stderr, /mcp_tools\.json/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

@@ -1,0 +1,518 @@
+format_version: 1
+id: myoxus.database.explore_showcase
+version: 1.0.0
+task_core: null
+variants:
+  - option_extensions: []
+    field_order:
+      - title
+      - status
+      - area
+      - start
+      - due
+      - progress
+      - depends_on
+      - notes
+    role_order: []
+    priority: threeStep
+    complexity: threeStep
+    structure: tasks_only
+    spec:
+      category: database
+      complexity_preset: null
+      default_structure: null
+      description: Track deliverables across Table, Kanban, Calendar, and Gantt views with dependencies and progress.
+      fields:
+        - config:
+            Direct:
+              kind: title
+          field_type: title
+          key: title
+          name: Deliverable
+          required: true
+        - config:
+            Direct:
+              defaultOptionId: status.todo
+              kind: status
+              options:
+                - colorRole: database.status.todo
+                  group: notStarted
+                  id: status.todo
+                  name: Planned
+                  position: 0
+                - colorRole: database.status.inProgress
+                  group: active
+                  id: status.in_progress
+                  name: In progress
+                  position: 1
+                - colorRole: database.status.done
+                  group: complete
+                  id: status.done
+                  name: Shipped
+                  position: 2
+          field_type: status
+          key: status
+          name: Status
+          required: true
+        - config:
+            Direct:
+              kind: select
+              options:
+                - colorRole: tag.blue
+                  id: area.docs
+                  name: Documents
+                  position: 0
+                - colorRole: tag.purple
+                  id: area.diagrams
+                  name: Diagrams
+                  position: 1
+                - colorRole: tag.teal
+                  id: area.data
+                  name: Databases
+                  position: 2
+                - colorRole: tag.orange
+                  id: area.export
+                  name: PDF & Sync
+                  position: 3
+          field_type: select
+          key: area
+          name: Area
+          required: false
+        - config:
+            Direct:
+              allowReminders: false
+              defaultTimeZone: null
+              kind: date_time
+          field_type: date_time
+          key: start
+          name: Start date
+          required: false
+        - config:
+            Direct:
+              allowReminders: true
+              defaultTimeZone: null
+              kind: date_time
+          field_type: date_time
+          key: due
+          name: Target date
+          required: false
+        - config:
+            Direct:
+              kind: percent
+              maxValue: 100.0
+              minValue: 0.0
+          field_type: percent
+          key: progress
+          name: Progress
+          required: false
+        - config:
+            SelfRelation:
+              allow_multiple: true
+              max_targets: null
+          field_type: relation
+          key: depends_on
+          name: Depends on
+          required: false
+        - config:
+            Direct:
+              kind: rich_text
+              maxPlainTextBytes: null
+          field_type: rich_text
+          key: notes
+          name: Notes
+          required: false
+      id: myoxus.database.explore_showcase
+      name: Product Launch Tracker
+      priority_preset: null
+      profile_kind: generic
+      roles: []
+      row_templates:
+        - description: Add a deliverable with Planned status and zero progress.
+          initial_cells:
+            - - status
+              - kind: status
+                value: status.todo
+            - - area
+              - kind: select
+                value: area.docs
+            - - progress
+              - kind: percent
+                value: 0.0
+          is_default: true
+          key: deliverable
+          name: Deliverable
+          row_kind: record
+      sample_rows:
+        - cells:
+            - - status
+              - kind: status
+                value: status.done
+            - - area
+              - kind: select
+                value: area.docs
+            - - start
+              - kind: date_time
+                value:
+                  allDay: true
+                  end: null
+                  start: "2026-12-01T00:00:00Z"
+                  timeZone: UTC
+            - - due
+              - kind: date_time
+                value:
+                  allDay: true
+                  end: null
+                  start: "2026-12-05T00:00:00Z"
+                  timeZone: UTC
+            - - progress
+              - kind: percent
+                value: 100.0
+            - - notes
+              - kind: rich_text
+                value:
+                  document:
+                    content:
+                      - content:
+                          - text: Initial workspace guidelines, callouts, formulas, and /calc walkthrough published.
+                            type: text
+                        type: paragraph
+                    type: doc
+                  plainText: Initial workspace guidelines, callouts, formulas, and /calc walkthrough published.
+          key: Publish workspace onboarding guide
+          relation_cells: []
+          row_kind: record
+          title: Publish workspace onboarding guide
+        - cells:
+            - - status
+              - kind: status
+                value: status.done
+            - - area
+              - kind: select
+                value: area.diagrams
+            - - start
+              - kind: date_time
+                value:
+                  allDay: true
+                  end: null
+                  start: "2026-12-04T00:00:00Z"
+                  timeZone: UTC
+            - - due
+              - kind: date_time
+                value:
+                  allDay: true
+                  end: null
+                  start: "2026-12-10T00:00:00Z"
+                  timeZone: UTC
+            - - progress
+              - kind: percent
+                value: 100.0
+            - - notes
+              - kind: rich_text
+                value:
+                  document:
+                    content:
+                      - content:
+                          - text: Mermaid flowchart and BPMN 2.0 approval lanes verified in the visual studios.
+                            type: text
+                        type: paragraph
+                    type: doc
+                  plainText: Mermaid flowchart and BPMN 2.0 approval lanes verified in the visual studios.
+          key: Model architecture and approval diagrams
+          relation_cells:
+            - - depends_on
+              - - Publish workspace onboarding guide
+          row_kind: record
+          title: Model architecture and approval diagrams
+        - cells:
+            - - status
+              - kind: status
+                value: status.in_progress
+            - - area
+              - kind: select
+                value: area.data
+            - - start
+              - kind: date_time
+                value:
+                  allDay: true
+                  end: null
+                  start: "2026-12-09T00:00:00Z"
+                  timeZone: UTC
+            - - due
+              - kind: date_time
+                value:
+                  allDay: true
+                  end: null
+                  start: "2026-12-18T00:00:00Z"
+                  timeZone: UTC
+            - - progress
+              - kind: percent
+                value: 70.0
+            - - notes
+              - kind: rich_text
+                value:
+                  document:
+                    content:
+                      - content:
+                          - text: Switch between Table, Kanban, Calendar, and Gantt views above to explore this board.
+                            type: text
+                        type: paragraph
+                    type: doc
+                  plainText: Switch between Table, Kanban, Calendar, and Gantt views above to explore this board.
+          key: Configure multi-view delivery tracker
+          relation_cells:
+            - - depends_on
+              - - Model architecture and approval diagrams
+          row_kind: record
+          title: Configure multi-view delivery tracker
+        - cells:
+            - - status
+              - kind: status
+                value: status.in_progress
+            - - area
+              - kind: select
+                value: area.export
+            - - start
+              - kind: date_time
+                value:
+                  allDay: true
+                  end: null
+                  start: "2026-12-14T00:00:00Z"
+                  timeZone: UTC
+            - - due
+              - kind: date_time
+                value:
+                  allDay: true
+                  end: null
+                  start: "2026-12-23T00:00:00Z"
+                  timeZone: UTC
+            - - progress
+              - kind: percent
+                value: 55.0
+            - - notes
+              - kind: rich_text
+                value:
+                  document:
+                    content:
+                      - content:
+                          - text: Export the Quarterly Review report via Export -> PDF to test Typst PDF/A-2u output.
+                            type: text
+                        type: paragraph
+                    type: doc
+                  plainText: Export the Quarterly Review report via Export -> PDF to test Typst PDF/A-2u output.
+          key: Verify Typst PDF/A-2u report export
+          relation_cells:
+            - - depends_on
+              - - Publish workspace onboarding guide
+          row_kind: record
+          title: Verify Typst PDF/A-2u report export
+        - cells:
+            - - status
+              - kind: status
+                value: status.todo
+            - - area
+              - kind: select
+                value: area.export
+            - - start
+              - kind: date_time
+                value:
+                  allDay: true
+                  end: null
+                  start: "2026-12-20T00:00:00Z"
+                  timeZone: UTC
+            - - due
+              - kind: date_time
+                value:
+                  allDay: true
+                  end: null
+                  start: "2026-12-28T00:00:00Z"
+                  timeZone: UTC
+            - - progress
+              - kind: percent
+                value: 15.0
+            - - notes
+              - kind: rich_text
+                value:
+                  document:
+                    content:
+                      - content:
+                          - text: Connect a Git repository or MCP AI client from Workspace Settings -> Integrations.
+                            type: text
+                        type: paragraph
+                    type: doc
+                  plainText: Connect a Git repository or MCP AI client from Workspace Settings -> Integrations.
+          key: Connect Git Sync and MCP AI client
+          relation_cells:
+            - - depends_on
+              - - Configure multi-view delivery tracker
+          row_kind: record
+          title: Connect Git Sync and MCP AI client
+        - cells:
+            - - status
+              - kind: status
+                value: status.todo
+            - - area
+              - kind: select
+                value: area.docs
+            - - start
+              - kind: date_time
+                value:
+                  allDay: true
+                  end: null
+                  start: "2026-12-26T00:00:00Z"
+                  timeZone: UTC
+            - - due
+              - kind: date_time
+                value:
+                  allDay: true
+                  end: null
+                  start: "2026-12-31T00:00:00Z"
+                  timeZone: UTC
+            - - progress
+              - kind: percent
+                value: 0.0
+            - - notes
+              - kind: rich_text
+                value:
+                  document:
+                    content:
+                      - content:
+                          - text: Share selected pages publicly or invite teammates with role-based permissions.
+                            type: text
+                        type: paragraph
+                    type: doc
+                  plainText: Share selected pages publicly or invite teammates with role-based permissions.
+          key: Roll out workspace to team
+          relation_cells:
+            - - depends_on
+              - - Verify Typst PDF/A-2u report export
+                - Connect Git Sync and MCP AI client
+          row_kind: record
+          title: Roll out workspace to team
+      views:
+        - config:
+            Table:
+              group: status
+              visible:
+                - title
+                - status
+                - area
+                - start
+                - due
+                - progress
+                - notes
+          kind: table
+          name: Table
+        - config:
+            Kanban:
+              group: status
+              visible:
+                - title
+                - area
+                - due
+                - progress
+          kind: kanban
+          name: Kanban
+        - config:
+            Calendar:
+              date: due
+              visible:
+                - title
+                - status
+                - area
+                - progress
+          kind: calendar
+          name: Calendar
+        - config:
+            Gantt:
+              dependency: depends_on
+              end: due
+              group: status
+              start: start
+              visible:
+                - title
+                - area
+                - progress
+          kind: gantt
+          name: Gantt
+      metadata:
+        name_key: com.myoxus.database.starter-template.database-explore-showcase.name
+        description_key: com.myoxus.database.starter-template.database-explore-showcase.description
+        fields:
+          - key: title
+            name_key: com.myoxus.database.starter-template.database-explore-showcase.field.title.name
+            import_export_behavior: read_write
+          - key: status
+            name_key: com.myoxus.database.starter-template.database-explore-showcase.field.status.name
+            import_export_behavior: read_write
+          - key: area
+            name_key: com.myoxus.database.starter-template.database-explore-showcase.field.area.name
+            import_export_behavior: read_write
+          - key: start
+            name_key: com.myoxus.database.starter-template.database-explore-showcase.field.start.name
+            import_export_behavior: read_write
+          - key: due
+            name_key: com.myoxus.database.starter-template.database-explore-showcase.field.due.name
+            import_export_behavior: read_write
+          - key: progress
+            name_key: com.myoxus.database.starter-template.database-explore-showcase.field.progress.name
+            import_export_behavior: read_write
+          - key: depends_on
+            name_key: com.myoxus.database.starter-template.database-explore-showcase.field.depends-on.name
+            import_export_behavior: read_write
+          - key: notes
+            name_key: com.myoxus.database.starter-template.database-explore-showcase.field.notes.name
+            import_export_behavior: read_write
+        views:
+          - key: table
+            name_key: com.myoxus.database.starter-template.database-explore-showcase.view.table.name
+          - key: kanban
+            name_key: com.myoxus.database.starter-template.database-explore-showcase.view.kanban.name
+          - key: calendar
+            name_key: com.myoxus.database.starter-template.database-explore-showcase.view.calendar.name
+          - key: gantt
+            name_key: com.myoxus.database.starter-template.database-explore-showcase.view.gantt.name
+        row_templates:
+          - key: deliverable
+            name_key: com.myoxus.database.starter-template.database-explore-showcase.row-template.deliverable.name
+            description_key: com.myoxus.database.starter-template.database-explore-showcase.row-template.deliverable.description
+        sample_rows:
+          - key: sample-1
+            title_key: com.myoxus.database.starter-template.database-explore-showcase.sample-row.sample-1.title
+          - key: sample-2
+            title_key: com.myoxus.database.starter-template.database-explore-showcase.sample-row.sample-2.title
+          - key: sample-3
+            title_key: com.myoxus.database.starter-template.database-explore-showcase.sample-row.sample-3.title
+          - key: sample-4
+            title_key: com.myoxus.database.starter-template.database-explore-showcase.sample-row.sample-4.title
+          - key: sample-5
+            title_key: com.myoxus.database.starter-template.database-explore-showcase.sample-row.sample-5.title
+          - key: sample-6
+            title_key: com.myoxus.database.starter-template.database-explore-showcase.sample-row.sample-6.title
+        import_mappings:
+          - columnMappings:
+              - fieldKey: title
+                required: true
+                sourceHeader: Deliverable
+              - fieldKey: status
+                required: true
+                sourceHeader: Status
+              - fieldKey: area
+                required: false
+                sourceHeader: Area
+              - fieldKey: start
+                required: false
+                sourceHeader: Start date
+              - fieldKey: due
+                required: false
+                sourceHeader: Target date
+              - fieldKey: progress
+                required: false
+                sourceHeader: Progress
+              - fieldKey: depends_on
+                required: false
+                sourceHeader: Depends on
+              - fieldKey: notes
+                required: false
+                sourceHeader: Notes
+            key: default-csv
+            nameKey: com.myoxus.database.starter-template.database-explore-showcase.import-mapping.default-csv.name

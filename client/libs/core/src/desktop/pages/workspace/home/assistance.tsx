@@ -26,6 +26,8 @@ type Props = {
   onNewTask: () => void;
   onOpenNotes: () => void;
   onOpenLibrary: () => void;
+  /** Optional Web-owned entry that opens Create Workspace pre-selected on Explore Myoxus. */
+  onExploreMyoxus?: () => void;
 };
 
 /** Optional native Home entry links only. Confirmed Guided proposes these
@@ -213,7 +215,10 @@ function RemoteHomeAssistance(props: Props & { server: Server }) {
   );
   return (
     <>
-      <NativeHomeLinks {...props} />
+      <NativeHomeLinks
+        {...props}
+        onExploreMyoxus={assistance ? undefined : props.onExploreMyoxus}
+      />
       {failed ? (
         <Notice tone="warning">
           {t["com.myoxus.common.operation-failed"]()}
@@ -273,6 +278,7 @@ function NativeHomeLinks({
   onNewTask,
   onOpenNotes,
   onOpenLibrary,
+  onExploreMyoxus,
 }: Props) {
   const t = useI18n();
   return (
@@ -296,6 +302,15 @@ function NativeHomeLinks({
         <Button onClick={onOpenLibrary}>
           {t["com.myoxus.rootAppSidebar.library"]()}
         </Button>
+        {!local && onExploreMyoxus ? (
+          <Button
+            data-testid="home-assistance-explore-myoxus"
+            variant="secondary"
+            onClick={onExploreMyoxus}
+          >
+            {t["com.myoxus.workspace-home.guided.explore-myoxus"]()}
+          </Button>
+        ) : null}
       </Group>
     </>
   );

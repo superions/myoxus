@@ -38,11 +38,11 @@ behavior; it does not set the number of server instances.
 
 ## Installation methods
 
-| Method                | When to use it                                                                                                            | Current installation path                                                                                                       |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Containers            | Deploy Myoxus and its dependencies as OCI containers, using Compose on one host or an existing container platform.        | [Published-image installation](../deployment/docker.md#deploy-published-myoxus-images)                                          |
-| Distribution packages | Install on a standard Linux distribution, typically in a VM, and manage installation and updates with APT, DNF or Zypper. | DEB/RPM available in 0.41.38; installation checked on Ubuntu 24.04 and Fedora 44. See [package status](#distribution-packages). |
-| Manual installation   | Build the server from source and install the binaries and runtime assets directly on Linux.                               | [Manual Linux installation](../deployment/systemd/README.md)                                                                    |
+| Method                | When to use it                                                                                                            | Current installation path                                                                                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Containers            | Deploy Myoxus and its dependencies as OCI containers, using Compose on one host or an existing container platform.        | [Published-image installation](../deployment/docker.md#deploy-published-myoxus-images)                                                                                                  |
+| Distribution packages | Install on a standard Linux distribution, typically in a VM, and manage installation and updates with APT, DNF or Zypper. | DEB/RPM published on [GitHub Releases](https://github.com/superions/myoxus/releases); installation checked on Ubuntu 24.04 and Fedora 44. See [package status](#distribution-packages). |
+| Manual installation   | Build the server from source and install the binaries and runtime assets directly on Linux.                               | [Manual Linux installation](../deployment/systemd/README.md)                                                                                                                            |
 
 The container release includes the server, Web/Admin artifacts and a deployment
 bundle. Native packages and manual Linux installation are also available.
@@ -63,8 +63,8 @@ flowchart TB
   subgraph host["Linux host — Docker Compose"]
     web["Nginx frontend :3010<br/>Web + Admin static files"]
     api["One Rust API :3001<br/>HTTP / GraphQL / realtime<br/>embedded workers + scheduler"]
-    pg[("PostgreSQL 16 + pgvector<br/>persistent volume")]
-    redis[("Valkey 9 (Redis-compatible)<br/>sessions / queue / locks / cache / sockets")]
+    pg[("PostgreSQL 18 (16+ supported) + pgvector<br/>persistent volume")]
+    redis[("Valkey 9 (Redis 8+ compatible)<br/>sessions / queue / locks / cache / sockets")]
     data[("Persistent blobs + PDF fonts<br/>runtime config + branding")]
     web -->|"API and WebSocket proxy"| api
     api --> pg
@@ -78,19 +78,21 @@ flowchart TB
 
 </details>
 
-The Compose stack runs one API instance, PostgreSQL, Redis and a frontend Nginx
-service. Web and Admin images contain static files that are extracted before
-Nginx starts. Database data, uploaded files, PDF fonts, runtime configuration
-and branding must survive container replacement.
+The Compose stack runs one API instance, PostgreSQL 18 (16+ supported),
+Valkey 9 (Redis 8+ compatible), and a frontend Nginx service. Web and Admin
+images contain static files that are extracted before Nginx starts. Database
+data, uploaded files, PDF fonts, runtime configuration and branding must
+survive container replacement.
 
 This is the simplest container topology to install and maintain. A host outage
 stops the whole installation; recovery requires repairing the host or restoring
 onto a replacement. Keep backups on a separate system.
 
-Expose HTTPS through a reverse proxy. Keep direct API, PostgreSQL and Redis
-ports private. The supplied Compose file publishes dependency ports, so restrict
-or remove those mappings before exposing the host to users. Follow the
-[Docker guide](../deployment/docker.md) for installation and updates.
+Expose HTTPS through a reverse proxy. The hardened operator Compose file keeps
+PostgreSQL, Valkey, and the direct API port internal to the Compose network and
+binds Nginx to loopback `127.0.0.1:3010` by default. Follow the
+[Docker guide](../deployment/docker.md) for the two-minute Quickstart,
+Small/Homelab profile, installation, and updates.
 
 ## Single host without containers
 
@@ -105,8 +107,8 @@ flowchart TB
   subgraph host["Linux VM or physical host"]
     web["Nginx + TLS<br/>materialized Web/Admin assets"]
     api["Myoxus server + PDF compiler<br/>service: myoxus-api<br/>embedded workers + scheduler"]
-    pg[("PostgreSQL 16 + pgvector")]
-    redis[("Valkey 8+ / Redis 8+")]
+    pg[("PostgreSQL 18 (16+ supported) + pgvector")]
+    redis[("Valkey 9 / Redis 8+")]
     files[("Blobs / PDF fonts / config / branding")]
     web -->|"HTTP and WebSocket :3001"| api
     api --> pg
@@ -156,8 +158,8 @@ flowchart TB
   lb --> n
   a & b & n --> shared
   subgraph shared["Shared data services"]
-    pg[("One logical PostgreSQL authority")]
-    redis[("Shared Redis roles + namespaces")]
+    pg[("One logical PostgreSQL 18 (16+ supported) authority")]
+    redis[("Shared Valkey 9 / Redis 8+ roles + namespaces")]
     blob[("Shared S3 / R2 blob namespace")]
     fonts[("Shared PDF font backend")]
   end
@@ -189,14 +191,14 @@ node.
 
 ## Distribution packages
 
-[Myoxus 0.41.38](https://github.com/superions/myoxus/releases/tag/v0.41.38)
-provides **DEB and RPM server packages for Linux x86_64**. The existing CI
-installation checks passed on **Ubuntu 24.04 (DEB)** and **Fedora 44 (RPM)**,
-including dependency loading, permissions, configuration-preserving reinstall
-and removal.
+Published server releases on
+[GitHub Releases](https://github.com/superions/myoxus/releases) provide
+**DEB and RPM server packages for Linux x86_64**. The existing CI installation
+checks passed on **Ubuntu 24.04 (DEB)** and **Fedora 44 (RPM)**, including
+dependency loading, permissions, configuration-preserving reinstall and removal.
 
 Both formats contain the server, CLI, PDF compiler, runtime assets and original
-license/SBOM material. Use **SERVER-PACKAGES-SHA256SUMS** from the release and
+license/SBOM material. Use **GITHUB-SHA256SUMS** from the selected release and
 follow the [native package instructions](./installation.md#native-server-packages).
 The [download overview](../../user/downloads.md) lists the available formats.
 

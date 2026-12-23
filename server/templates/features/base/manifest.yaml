@@ -1,6 +1,6 @@
 formatVersion: 1
 id: myoxus.features.base
-version: 1.0.46
+version: 1.0.47
 capabilities:
   artwork: 1
   assistant: 1
@@ -349,6 +349,18 @@ components:
   - id: workflow.workspace_team_wiki.1.0.0
     kind: workflow
     path: workflows/myoxus.workflow.workspace_team_wiki/1.0.0.yaml
+  - id: document.explore-welcome.1.0.0
+    kind: documentTemplate
+    path: documents/explore-welcome/1.0.0.zip
+  - id: document.explore-diagrams.1.0.0
+    kind: documentTemplate
+    path: documents/explore-diagrams/1.0.0.zip
+  - id: document.explore-report.1.0.0
+    kind: documentTemplate
+    path: documents/explore-report/1.0.0.zip
+  - id: workflow.workspace_explore_myoxus.1.0.0
+    kind: workflow
+    path: workflows/myoxus.workflow.workspace_explore_myoxus/1.0.0.yaml
   - id: document.databases-guide-myoxus.1.4.0
     kind: documentTemplate
     path: documents/databases-guide-myoxus/1.4.0.zip
@@ -2771,6 +2783,277 @@ links:
         export: myoxus.assistant.workspace.team-wiki@1.0.1
         key: component/decision/result/document
     valueType: document
+  - kind: documentComponent
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/welcome
+    to:
+      scope: local
+      reference:
+        component: document.explore-welcome.1.0.0
+        export: explore-welcome@1.0.0
+  - kind: documentComponent
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/diagrams
+    to:
+      scope: local
+      reference:
+        component: document.explore-diagrams.1.0.0
+        export: explore-diagrams@1.0.0
+  - kind: documentComponent
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/report
+    to:
+      scope: local
+      reference:
+        component: document.explore-report.1.0.0
+        export: explore-report@1.0.0
+  - kind: workflow
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+    to:
+      scope: local
+      reference:
+        component: workflow.workspace_explore_myoxus.1.0.0
+        export: myoxus.workflow.workspace_explore_myoxus@1.0.0
+  - kind: artwork
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: group/choose/catalog
+    to:
+      scope: local
+      reference:
+        component: artwork.assistant-knowledge-garden
+        export: artwork.assistant-knowledge-garden
+  - kind: artwork
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: group/first-use/help
+    to:
+      scope: local
+      reference:
+        component: artwork.assistant-knowledge-garden
+        export: artwork.assistant-knowledge-garden
+  - kind: documentSource
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: group/first-use/help
+    to:
+      scope: local
+      reference:
+        component: document.explore-welcome.1.0.0
+        export: explore-welcome@1.0.0
+  - kind: schema
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/showcase-db
+    to:
+      scope: local
+      reference:
+        component: databases
+        export: myoxus.database.explore_showcase@1.0.0
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/showcase-db/input/includeSamples
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: input/samples
+    valueType: boolean
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/showcase-db/input/includeComponent
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: input/include-database
+    valueType: boolean
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/welcome/variable/selected
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: input/include-welcome
+    valueType: boolean
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/welcome/variable/folder
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: input/folder
+    valueType: folder
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/diagrams/variable/selected
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: input/include-diagrams
+    valueType: boolean
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/diagrams/variable/folder
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: input/folder
+    valueType: folder
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/report/variable/selected
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: input/include-report
+    valueType: boolean
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/report/variable/folder
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: input/folder
+    valueType: folder
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/place-showcase-db/input/folder
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: input/folder
+    valueType: folder
+  - kind: priorResult
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/place-showcase-db/input/target
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: component/showcase-db/result/database
+    valueType: databaseDestination
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/place-welcome/input/folder
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: input/folder
+    valueType: folder
+  - kind: priorResult
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/place-welcome/input/target
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: component/welcome/result/document
+    valueType: document
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/place-diagrams/input/folder
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: input/folder
+    valueType: folder
+  - kind: priorResult
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/place-diagrams/input/target
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: component/diagrams/result/document
+    valueType: document
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/place-report/input/folder
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: input/folder
+    valueType: folder
+  - kind: priorResult
+    from:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+      key: component/place-report/input/target
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+        key: component/report/result/document
+    valueType: document
 exports:
   - id: database.myoxus.database.blank
     source:
@@ -2808,6 +3091,10 @@ exports:
     source:
       component: databases
       export: myoxus.database.research_index@1.0.1
+  - id: database.myoxus.database.explore_showcase
+    source:
+      component: databases
+      export: myoxus.database.explore_showcase@1.0.0
   - id: assistant.myoxus.assistant.project.simple_project
     source:
       component: assistants
@@ -3127,6 +3414,34 @@ exports:
     source:
       component: workflow.workspace_team_wiki.1.0.0
       export: myoxus.workflow.workspace_team_wiki@1.0.0
+  - id: document.explore-welcome
+    source:
+      component: document.explore-welcome.1.0.0
+      export: explore-welcome@1.0.0
+    document:
+      newWorkspaceDefault: false
+  - id: document.explore-diagrams
+    source:
+      component: document.explore-diagrams.1.0.0
+      export: explore-diagrams@1.0.0
+    document:
+      newWorkspaceDefault: false
+  - id: document.explore-report
+    source:
+      component: document.explore-report.1.0.0
+      export: explore-report@1.0.0
+    document:
+      newWorkspaceDefault: false
+  - id: assistant.myoxus.assistant.workspace.explore-myoxus
+    source:
+      component: assistants
+      export: myoxus.assistant.workspace.explore-myoxus@1.0.0
+    contexts:
+      - workspaceCreation
+  - id: workflow.workspace_explore_myoxus
+    source:
+      component: workflow.workspace_explore_myoxus.1.0.0
+      export: myoxus.workflow.workspace_explore_myoxus@1.0.0
   - id: document.handover
     source:
       component: document.handover.1.3.0

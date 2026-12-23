@@ -12,6 +12,7 @@ export interface GraphQLQuery<TResponse = any, TVariables = any> {
   readonly _response?: TResponse;
   readonly _variables?: TVariables;
 }
+const _f_AdminBlobGcReportFields = `fragment AdminBlobGcReportFields on AdminBlobGcReportType { mode startedAt finishedAt gracePeriodHours batchSize workspaceUsageFenceReady batchLimitReached scannedObjects scannedBytes orphanObjects orphanBytes reclaimedObjects reclaimedBytes reclaimedDbRows staleMultipartUploadsReclaimed expiredPdfJobsReclaimed skippedGracePeriod skippedFenced skippedRereferenced deleteErrors namespaces { namespace scannedObjects scannedBytes orphanObjects orphanBytes reclaimedObjects reclaimedBytes skippedGracePeriod skippedFenced skippedRereferenced deleteErrors } }`;
 const _f_AdminCaBundleFields = `fragment AdminCaBundleFields on AdminCaBundleStatus { path fingerprint certificateCount expiresAt fileError restriction rollbackAvailable loadedSnapshot restartRequired maxUploadBytes }`;
 const _f_AdminDocumentVersioningWorkspaceSettingsFields = `fragment AdminDocumentVersioningWorkspaceSettingsFields on AdminDocumentVersioningWorkspaceSettingsType { workspaceId workspaceName enabled autoVersionOnPdfExport retentionCount effectiveEnabled effectiveAutoVersionOnPdfExport effectiveRetentionCount editCaptureEnabled editCaptureIntervalMs effectiveEditCaptureEnabled effectiveEditCaptureIntervalMs legacyIntervalNormalized editCaptureRuntimeAvailable updatedAt }`;
 const _f_AdminDocumentVersionPolicyFields = `fragment AdminDocumentVersionPolicyFields on DocumentVersionPolicyType { id scope workspaceId name isDefault enabledByDefault schemePreset customPattern timezoneMode autoVersionOn retentionCount pinManualVersions pinPublishVersions publishedVersionsProtected exportVersionsProtected metadataSchema createdBy createdAt updatedBy updatedAt }`;
@@ -911,6 +912,39 @@ export const adminWorkspaceQuotaDetailsQuery: GraphQLQuery<
   op: "adminWorkspaceQuotaDetails",
   kind: "query",
   query: `query adminWorkspaceQuotaDetails($workspaceId: ID!) { admin { adminWorkspaceQuotaDetails(workspaceId: $workspaceId) { source workspaceOverrideBytes configDefaultMb effectiveBytes usedBytes } } }`,
+};
+
+export const adminBlobGcStatusQuery: GraphQLQuery<
+  Ops.AdminBlobGcStatusQuery,
+  Ops.AdminBlobGcStatusQueryVariables
+> = {
+  id: "adminBlobGcStatusQuery",
+  op: "adminBlobGcStatus",
+  kind: "query",
+  query: `query adminBlobGcStatus { admin { blobGcStatus { enabled gracePeriodHours batchSize currentScan { ...AdminBlobGcReportFields } lastRun { eventId eventKey actorLabel actorKind createdAt report { ...AdminBlobGcReportFields } } } } }
+${_f_AdminBlobGcReportFields}`,
+};
+
+export const adminDryRunBlobGcMutation: GraphQLQuery<
+  Ops.AdminDryRunBlobGcMutation,
+  Ops.AdminDryRunBlobGcMutationVariables
+> = {
+  id: "adminDryRunBlobGcMutation",
+  op: "adminDryRunBlobGc",
+  kind: "mutation",
+  query: `mutation adminDryRunBlobGc($gracePeriodHours: Int, $batchSize: Int) { admin { dryRunBlobGc(gracePeriodHours: $gracePeriodHours, batchSize: $batchSize) { ...AdminBlobGcReportFields } } }
+${_f_AdminBlobGcReportFields}`,
+};
+
+export const adminRunBlobGcMutation: GraphQLQuery<
+  Ops.AdminRunBlobGcMutation,
+  Ops.AdminRunBlobGcMutationVariables
+> = {
+  id: "adminRunBlobGcMutation",
+  op: "adminRunBlobGc",
+  kind: "mutation",
+  query: `mutation adminRunBlobGc($confirm: Boolean!, $gracePeriodHours: Int, $batchSize: Int) { admin { runBlobGc( confirm: $confirm gracePeriodHours: $gracePeriodHours batchSize: $batchSize ) { ...AdminBlobGcReportFields } } }
+${_f_AdminBlobGcReportFields}`,
 };
 
 export const adminAppServerBrandingQuery: GraphQLQuery<
@@ -7162,6 +7196,100 @@ export const workspaceCreationQuery: GraphQLQuery<
   op: "workspaceCreation",
   kind: "query",
   query: `query workspaceCreation($requestId: ID!) { currentUser { id workspaceCreation(requestId: $requestId) { ...WorkspaceCreationResultFragment } } }
+${_f_WorkspaceCreationResultFragment}
+${_f_WorkspaceCreationPlanFragment}
+${_f_AssistantPackageIdentityFragment}
+${_f_AssistantValueFragment}
+${_f_AssistantFolderDestinationFragment}
+${_f_PreparedProjectAssistantFragment}
+${_f_AssistantLocalizedTextFragment}
+${_f_ProjectSetupFragment}
+${_f_AssistantPackageFragment}
+${_f_AssistantInputFragment}
+${_f_AssistantVisibilityFragment}
+${_f_AssistantValueBindingFragment}
+${_f_AssistantStepFragment}
+${_f_AssistantGroupFragment}
+${_f_AssistantControlFragment}
+${_f_AssistantActionFragment}
+${_f_AssistantDialogFragment}
+${_f_AssistantArtworkFragment}
+${_f_AssistantDocumentSourceFragment}
+${_f_DatabaseRecord}
+${_f_DatabaseManagedSchema}
+${_f_Database}
+${_f_DatabaseField}
+${_f_DatabaseFieldConfig}
+${_f_DatabaseSelectOption}
+${_f_DatabaseStatusOption}
+${_f_DatabaseRollupScalarValue}
+${_f_DatabaseView}
+${_f_DatabaseViewConfig}
+${_f_DatabaseSortRule}
+${_f_DatabaseFilterRule}
+${_f_DatabaseFilterGroup}
+${_f_DatabaseGroupRule}
+${_f_DatabaseFieldRole}
+${_f_DatabaseViewRole}
+${_f_WorkspaceSetupFragment}
+${_f_PreparedWorkspaceSetupFragment}`,
+};
+
+export const retryWorkspaceCreationMutation: GraphQLQuery<
+  Ops.RetryWorkspaceCreationMutation,
+  Ops.RetryWorkspaceCreationMutationVariables
+> = {
+  id: "retryWorkspaceCreationMutation",
+  op: "retryWorkspaceCreation",
+  kind: "mutation",
+  query: `mutation retryWorkspaceCreation($input: RetryWorkspaceCreationInput!) { retryWorkspaceCreation(input: $input) { ...WorkspaceCreationResultFragment } }
+${_f_WorkspaceCreationResultFragment}
+${_f_WorkspaceCreationPlanFragment}
+${_f_AssistantPackageIdentityFragment}
+${_f_AssistantValueFragment}
+${_f_AssistantFolderDestinationFragment}
+${_f_PreparedProjectAssistantFragment}
+${_f_AssistantLocalizedTextFragment}
+${_f_ProjectSetupFragment}
+${_f_AssistantPackageFragment}
+${_f_AssistantInputFragment}
+${_f_AssistantVisibilityFragment}
+${_f_AssistantValueBindingFragment}
+${_f_AssistantStepFragment}
+${_f_AssistantGroupFragment}
+${_f_AssistantControlFragment}
+${_f_AssistantActionFragment}
+${_f_AssistantDialogFragment}
+${_f_AssistantArtworkFragment}
+${_f_AssistantDocumentSourceFragment}
+${_f_DatabaseRecord}
+${_f_DatabaseManagedSchema}
+${_f_Database}
+${_f_DatabaseField}
+${_f_DatabaseFieldConfig}
+${_f_DatabaseSelectOption}
+${_f_DatabaseStatusOption}
+${_f_DatabaseRollupScalarValue}
+${_f_DatabaseView}
+${_f_DatabaseViewConfig}
+${_f_DatabaseSortRule}
+${_f_DatabaseFilterRule}
+${_f_DatabaseFilterGroup}
+${_f_DatabaseGroupRule}
+${_f_DatabaseFieldRole}
+${_f_DatabaseViewRole}
+${_f_WorkspaceSetupFragment}
+${_f_PreparedWorkspaceSetupFragment}`,
+};
+
+export const stopWorkspaceCreationMutation: GraphQLQuery<
+  Ops.StopWorkspaceCreationMutation,
+  Ops.StopWorkspaceCreationMutationVariables
+> = {
+  id: "stopWorkspaceCreationMutation",
+  op: "stopWorkspaceCreation",
+  kind: "mutation",
+  query: `mutation stopWorkspaceCreation($input: StopWorkspaceCreationInput!) { stopWorkspaceCreation(input: $input) { ...WorkspaceCreationResultFragment } }
 ${_f_WorkspaceCreationResultFragment}
 ${_f_WorkspaceCreationPlanFragment}
 ${_f_AssistantPackageIdentityFragment}

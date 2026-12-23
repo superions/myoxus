@@ -28,4 +28,13 @@ console.log(artifact.executable);
 NODE
 )"
 "$EXPORTER" > "$TEMP_DIR/schema.graphql"
-node build/scripts/docs/generate-server-api.mjs --schema "$TEMP_DIR/schema.graphql" "$@"
+"$EXPORTER" --mcp-tools > "$TEMP_DIR/mcp-tools.json"
+node build/scripts/docs/generate-server-api.mjs \
+  --schema "$TEMP_DIR/schema.graphql" \
+  --mcp-tools "$TEMP_DIR/mcp-tools.json" \
+  --contracts-output "$REPO_ROOT/server/crates/contracts/inventory" \
+  --mcp-doc "$REPO_ROOT/docs/ops/integrations/mcp/README.md" \
+  "$@"
+if [ "${1:-}" = "--check" ]; then
+  node build/scripts/ci/verify-api-breaking-changes.mjs
+fi

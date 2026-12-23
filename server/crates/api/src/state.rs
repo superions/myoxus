@@ -203,6 +203,8 @@ pub struct ServiceRegistry {
     Arc<std::sync::OnceLock<Option<Arc<dyn myoxus_application::copilot::provider::LlmProvider>>>>,
   pub(crate) public_repository: Arc<dyn PublicRepository>,
   pub(crate) blob_service: Arc<BlobService>,
+  /// Fail-closed Mark-and-Sweep blob garbage collection owner.
+  pub(crate) blob_gc_service: Option<Arc<myoxus_application::blob_gc::BlobGcService>>,
   pub(crate) permission_service: Arc<PermissionService>,
   pub(crate) storage: Arc<dyn BlobStoragePort>,
   pub(crate) redis_port: Arc<dyn RedisPort>,
@@ -699,6 +701,7 @@ impl ApiState {
         copilot_embedding_provider: Arc::new(std::sync::OnceLock::new()),
         public_repository: Arc::new(PanicPublicRepository),
         blob_service,
+        blob_gc_service: None,
         permission_service,
         storage,
         redis_port,
@@ -918,6 +921,7 @@ impl ApiState {
         copilot_embedding_provider: Arc::new(std::sync::OnceLock::new()),
         public_repository: Arc::new(PanicPublicRepository),
         blob_service,
+        blob_gc_service: None,
         permission_service,
         storage,
         redis_port,
@@ -1047,6 +1051,7 @@ impl ApiState {
   /// the check before initializing router-owned runtime state.
   pub fn validate_production_composition(&self) -> Result<(), ProductionCompositionError> {
     let mut missing_capabilities = [
+      ("blob_gc_service", self.services.blob_gc_service.is_none()),
       ("html_catalog", self.services.html_catalog.is_none()),
       ("mail_template_renderer", self.services.mail_template_renderer.is_none()),
       ("calendar_service", self.services.calendar_service.is_none()),
@@ -2057,6 +2062,15 @@ impl ApiState {
     self
   }
 
+  pub fn with_blob_gc_service(mut self, service: Arc<myoxus_application::blob_gc::BlobGcService>) -> Self {
+    self.services.blob_gc_service = Some(service);
+    self
+  }
+
+  pub fn blob_gc_service(&self) -> Option<Arc<myoxus_application::blob_gc::BlobGcService>> {
+    self.services.blob_gc_service.clone()
+  }
+
   pub fn workspace_import_service(&self) -> Option<Arc<WorkspaceImportService>> {
     self.services.workspace_import_service.clone()
   }
@@ -3018,6 +3032,7 @@ oauth:
     assert_eq!(
       error.missing_capabilities(),
       [
+        "blob_gc_service",
         "calendar_service",
         "client_update_runtime",
         "copilot_embedding_repo",

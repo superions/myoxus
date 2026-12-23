@@ -909,11 +909,24 @@ fn explicit_empty_workspace_allocation_and_assistance_ack_are_replay_safe() {
     let (other, other_session) = helpers::seed_user(&pool, &auth_store, "empty-workspace-other").await;
     let mut owned_workspaces = Vec::new();
     let outcome = std::panic::AssertUnwindSafe(async {
-      let listed = helpers::gql(&app, session, json!({"query":"{currentUser{assistantPackages(context:WorkspaceCreation){identity{id version digest} inputs{id target choices{id value{choice text}}}}}}"})).await;
+      let listed = helpers::gql(&app, session, json!({"query":"{currentUser{assistantPackages(context:WorkspaceCreation){identity{id version digest} defaultFor inputs{id target choices{id value{choice text}}}}}}"})).await;
       assert!(listed.get("errors").is_none(), "{listed}");
-      assert_eq!(listed["data"]["currentUser"]["assistantPackages"].as_array().unwrap().len(), 1,
-        "Workspace creation exposes only the declared native Empty default");
-      let descriptor = &listed["data"]["currentUser"]["assistantPackages"][0];
+      let listed_packages = listed["data"]["currentUser"]["assistantPackages"].as_array().unwrap();
+      let defaults: Vec<_> = listed_packages
+        .iter()
+        .filter(|pkg| pkg["defaultFor"].as_array().is_some_and(|items| items.iter().any(|c| c == "WorkspaceCreation")))
+        .collect();
+      assert_eq!(defaults.len(), 1, "Workspace creation must keep one explicit native default");
+      assert_eq!(defaults[0]["identity"]["id"], "myoxus.assistant.workspace.empty");
+      assert!(
+        listed_packages.iter().any(|pkg| pkg["identity"]["id"] == "myoxus.assistant.workspace.explore-myoxus"),
+        "Workspace creation must expose Explore Myoxus alongside Empty"
+      );
+      assert!(
+        !listed_packages.iter().any(|pkg| pkg["identity"]["id"].as_str().unwrap_or_default().starts_with("myoxus.assistant.project.")),
+        "Workspace creation must continue excluding ProjectCreation packages"
+      );
+      let descriptor = defaults[0];
       let identity_json = descriptor["identity"].clone();
       let identity: AssistantPackageIdentity = serde_json::from_value(identity_json.clone()).unwrap();
       let name = format!("Empty {}", Uuid::new_v4());
@@ -2192,8 +2205,9 @@ fn workspace_creation_rejects_combined_setup_before_allocation() {
       let packages = state.assistant_packages().unwrap();
       let catalog = packages.list(AssistantPackageContext::WorkspaceCreation);
       let empty = catalog.iter().find(|source| source.default_for.contains(&AssistantPackageContext::WorkspaceCreation)).unwrap();
-      assert_eq!(catalog.len(), 1);
-      assert!(empty.components.iter().any(|component| matches!(component.action, AssistantNativeAction::CreateWorkspace { .. })));
+      assert_eq!(empty.identity.id, "myoxus.assistant.workspace.empty");
+      assert!(catalog.iter().all(|source| matches!(source.components.first().map(|component| &component.action), Some(AssistantNativeAction::CreateWorkspace { .. }))),
+        "Workspace creation catalog exposes only CreateWorkspace-backed offerings");
       let project = packages.list(AssistantPackageContext::ProjectCreation).into_iter().next().expect("ordinary Project offering remains available");
       let answers = empty.inputs.iter().filter_map(|input| match input.target {
         AssistantInputTarget::WorkspaceName => Some((input.id.clone(), AssistantValue::Text("Direct Empty".into()))),
@@ -2211,9 +2225,13 @@ fn workspace_creation_rejects_combined_setup_before_allocation() {
       };
       let counts = "SELECT (SELECT count(*) FROM workspaces WHERE created_by_user_id=$1),(SELECT count(*) FROM docs WHERE created_by=$1),(SELECT count(*) FROM workspace_starter_applications WHERE actor_id=$1),(SELECT count(*) FROM user_preferences WHERE user_id=$1)";
       let before: (i64,i64,i64,i64) = sqlx::query_as(counts).bind(actor).fetch_one(&pool).await.unwrap();
-      for (project, setup) in [(Some(selected.clone()), None), (None, Some(setup.clone())), (Some(selected), Some(setup))] {
+      for (project, setup, expected_msg) in [
+        (Some(selected.clone()), None, "Workspace creation does not accept Project setup"),
+        (None, Some(setup.clone()), "Workspace setup requires its common allocation capability"),
+        (Some(selected), Some(setup), "Workspace creation does not accept Project setup"),
+      ] {
         let error = packages.prepare_workspace_creation(actor, &empty.identity, answers.clone(), project.as_ref(), setup.as_ref(), state.auth()).await.unwrap_err();
-        assert_eq!(error.message, "Workspace creation does not accept Project or document setup");
+        assert_eq!(error.message, expected_msg);
         let request = WorkspaceStarterInput {
           project: project.clone(), setup: setup.clone(), admission_confirmation: None,
           request_id: Uuid::new_v4(), name: prepared.name.clone(), initial_content: prepared.initial_content,
@@ -2247,6 +2265,339 @@ fn workspace_creation_rejects_combined_setup_before_allocation() {
       .await
       .unwrap();
     helpers::cleanup_workspaces(&pool, &owned).await;
+    helpers::cleanup_users(&pool, &[actor]).await;
+    if let Err(error) = outcome {
+      std::panic::resume_unwind(error);
+    }
+  });
+}
+
+#[test]
+fn explore_myoxus_starter_workspace_materializes_indexes_and_retries_idempotently() {
+  helpers::block_on_large_stack("explore-myoxus-starter-workspace", || async {
+    use futures_util::FutureExt;
+    use myoxus_infrastructure::workflow_runtime::GlirulusWorkspaceAutomationRuntime;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    let _registry_guard = helpers::TEMPLATE_REGISTRY_LOCK
+      .get_or_init(|| std::sync::Mutex::new(()))
+      .lock()
+      .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (_, pool, auth_store, state) = helpers::setup_app_with_template_registry_and_sql_notifications_state().await;
+    let (actor, session) = helpers::seed_user(&pool, &auth_store, "explore-myoxus-owner").await;
+    let mut owned_workspaces = Vec::new();
+    let mut runtime: Option<Arc<GlirulusWorkspaceAutomationRuntime>> = None;
+
+    let outcome = std::panic::AssertUnwindSafe(async {
+      // Register the shipped Explore Myoxus document bundles through the real Registry owner.
+      let shipped = helpers::feature_source_set();
+      let base = shipped
+        .bundles
+        .iter()
+        .find(|source| source.pin() == shipped.release.base)
+        .expect("shipped base feature bundle");
+      let registry = state.template_registry().expect("template registry");
+      for (path, filename) in [
+        ("documents/explore-welcome/1.0.0.zip", "explore-welcome-1.0.0.zip"),
+        ("documents/explore-diagrams/1.0.0.zip", "explore-diagrams-1.0.0.zip"),
+        ("documents/explore-report/1.0.0.zip", "explore-report-1.0.0.zip"),
+      ] {
+        let bytes = base.files.get(path).unwrap_or_else(|| panic!("missing shipped {path}"));
+        registry.register_shipped_bundle(bytes, filename).await.unwrap();
+      }
+
+      // Wire a live Sayiir runtime onto the test ApiState so workspace_setup runs execute end-to-end.
+      let automation_base = state.workspace_automation_service().unwrap().as_ref().clone();
+      let owned_runtime = Arc::new(GlirulusWorkspaceAutomationRuntime::new(
+        pool.clone(),
+        automation_base.native_executor(),
+      ));
+      runtime = Some(owned_runtime.clone());
+      owned_runtime.readiness().await.unwrap();
+      owned_runtime.start().await.unwrap();
+      let state = state.with_workspace_automation_service(Arc::new(
+        automation_base.with_runtime(owned_runtime.clone()),
+      ));
+      let app = myoxus_api::build_router_for_integration_tests(state.clone());
+
+      // Discover WorkspaceCreation offerings via GraphQL.
+      let listed = helpers::gql(&app, session, json!({
+        "query": "{currentUser{assistantPackages(context:WorkspaceCreation){identity{id version digest} defaultFor inputs{id target choices{id value{choice text}}}}}}"
+      })).await;
+      assert!(listed.get("errors").is_none(), "{listed}");
+      let catalog = listed["data"]["currentUser"]["assistantPackages"].as_array().unwrap();
+      let empty = catalog
+        .iter()
+        .find(|pkg| pkg["identity"]["id"] == "myoxus.assistant.workspace.empty")
+        .expect("empty workspace offering");
+      let explore = catalog
+        .iter()
+        .find(|pkg| pkg["identity"]["id"] == "myoxus.assistant.workspace.explore-myoxus")
+        .expect("explore-myoxus workspace offering");
+      assert_eq!(empty["defaultFor"], json!(["WorkspaceCreation"]));
+      assert_eq!(explore["defaultFor"], json!([]));
+
+      let ws_name = format!("Explore Showcase {}", Uuid::new_v4().simple());
+      let mut empty_answers = serde_json::Map::new();
+      for input in empty["inputs"].as_array().unwrap() {
+        let val = match input["target"].as_str().unwrap() {
+          "WorkspaceName" => json!({"kind":"text","value":ws_name}),
+          "InitialContent" | "AssistanceMode" => {
+            let expected = if input["target"] == "InitialContent" { "empty" } else { "guided" };
+            let choice = input["choices"]
+              .as_array()
+              .unwrap()
+              .iter()
+              .find(|c| c["value"]["choice"] == expected || c["value"]["text"] == expected)
+              .unwrap();
+            json!({"kind":"choice","value":choice["id"]})
+          }
+          other => panic!("unexpected Empty input target {other}"),
+        };
+        empty_answers.insert(input["id"].as_str().unwrap().to_string(), val);
+      }
+
+      let setup_answers = json!({
+        "folder": {"kind": "folder", "value": {"kind": "new", "name": "Explore Myoxus", "parent": null}},
+        "include-database": {"kind": "boolean", "value": true},
+        "samples": {"kind": "boolean", "value": true},
+        "include-welcome": {"kind": "boolean", "value": true},
+        "include-diagrams": {"kind": "boolean", "value": true},
+        "include-report": {"kind": "boolean", "value": true},
+      });
+      let setup_input = json!({
+        "package": explore["identity"],
+        "answers": setup_answers,
+        "locale": "en",
+        "clientVersion": 1,
+      });
+
+      // Readonly preallocation review must allocate zero workspaces.
+      let before_ws: i64 = sqlx::query_scalar("SELECT count(*) FROM workspaces WHERE created_by_user_id=$1")
+        .bind(actor)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+      let prepare = helpers::gql(&app, session, json!({
+        "query": "query($input:PrepareWorkspaceAssistantInput!){currentUser{prepareWorkspaceAssistant(input:$input){package{id version digest} planDigest name initialContent assistanceMode setup{executionAvailable definitions{definitionId title includeSampleRows} documentMetadata{source{componentId templateId version}}}}}}",
+        "variables": {"input": {"identity": empty["identity"], "answers": empty_answers, "setup": setup_input}}
+      })).await;
+      assert!(prepare.get("errors").is_none(), "{prepare}");
+      let after_prepare_ws: i64 = sqlx::query_scalar("SELECT count(*) FROM workspaces WHERE created_by_user_id=$1")
+        .bind(actor)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+      assert_eq!(after_prepare_ws, before_ws, "prepareWorkspaceAssistant must remain read-only");
+      let prepared = &prepare["data"]["currentUser"]["prepareWorkspaceAssistant"];
+      assert_eq!(prepared["setup"]["executionAvailable"], true);
+      assert_eq!(prepared["setup"]["definitions"].as_array().unwrap().len(), 1);
+      assert_eq!(prepared["setup"]["definitions"][0]["definitionId"], "myoxus.database.explore_showcase");
+      assert_eq!(prepared["setup"]["documentMetadata"].as_array().unwrap().len(), 3);
+
+      // Execute createWorkspace with setup confirmation.
+      let request_id = Uuid::new_v4();
+      let create_input = json!({
+        "name": ws_name,
+        "initialContent": "Empty",
+        "assistanceMode": "Guided",
+        "requestId": request_id,
+        "assistantConfirmation": {
+          "identity": empty["identity"],
+          "answers": empty_answers,
+          "planDigest": prepared["planDigest"],
+        },
+        "setup": setup_input,
+      });
+      let create_query = "mutation($input:CreateWorkspaceInput!){createWorkspace(input:$input){id name initialContentPolicy creation{requestId status rootReady tasksReady assistanceSaved retryRequired setup{status canRetry components{componentId reservedId documentExternalId available result{kind databaseId documentId entryId}}}}}}";
+      let created = helpers::gql(&app, session, json!({"query": create_query, "variables": {"input": create_input}})).await;
+      assert!(created.get("errors").is_none(), "{created}");
+      let workspace_id: Uuid = created["data"]["createWorkspace"]["id"].as_str().unwrap().parse().unwrap();
+      owned_workspaces.push(workspace_id);
+      assert_eq!(created["data"]["createWorkspace"]["initialContentPolicy"], "Empty");
+
+      // Poll workspaceCreation until Sayiir completes all 4 showcase assets + organizer links.
+      let poll_query = "query($requestId:ID!){currentUser{workspaceCreation(requestId:$requestId){workspaceId status retryRequired setup{status canRetry reasonCode run{id status} components{componentId reservedId documentExternalId available result{kind databaseId documentId entryId}}}}}}";
+      let deadline = Instant::now() + Duration::from_secs(20);
+      let final_setup = loop {
+        let poll = helpers::gql(&app, session, json!({"query": poll_query, "variables": {"requestId": request_id}})).await;
+        assert!(poll.get("errors").is_none(), "{poll}");
+        let setup_view = poll["data"]["currentUser"]["workspaceCreation"]["setup"].clone();
+        if setup_view["status"] == "Ready" {
+          break setup_view;
+        }
+        if setup_view["status"] == "Unavailable" || Instant::now() >= deadline {
+          let run_err: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT status, error_code, error_message FROM workspace_automation_runs WHERE workspace_id=$1 LIMIT 1",
+          )
+          .bind(workspace_id)
+          .fetch_optional(&pool)
+          .await
+          .unwrap();
+          let bind_diag = if let Some(alloc) = state
+            .workspace()
+            .get_workspace_creation(actor, request_id, state.assistant_packages().as_deref(), state.auth())
+            .await
+            .ok()
+            .flatten()
+          {
+            if let Some(setup_out) = alloc.setup {
+              Some(format!(
+                "{:?}",
+                state.assistant_packages().unwrap().bind_workspace_setup(&setup_out.accepted).await
+              ))
+            } else {
+              None
+            }
+          } else {
+            None
+          };
+          panic!(
+            "Explore Myoxus setup failed ({poll}); run_err={run_err:?}; bind_diag={bind_diag:?}"
+          );
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+      };
+
+      // Verify Generic showcase Database with 4 views (Table, Kanban, Calendar, Gantt) and 6 sample rows.
+      let components = final_setup["components"].as_array().unwrap();
+      let db_comp = components.iter().find(|c| c["componentId"] == "showcase-db").expect("showcase-db");
+      assert_eq!(db_comp["available"], true);
+      let db_id: Uuid = db_comp["result"]["databaseId"].as_str().unwrap().parse().unwrap();
+      let db_meta: (Option<String>, Option<serde_json::Value>) = sqlx::query_as(
+        "SELECT system_role, managed_installation FROM workspace_databases WHERE id=$1 AND workspace_id=$2",
+      )
+      .bind(db_id)
+      .bind(workspace_id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      assert_eq!(db_meta, (None, None), "Generic showcase DB must remain unbound");
+      let mut view_kinds: Vec<String> = sqlx::query_scalar(
+        "SELECT view_kind FROM workspace_database_views WHERE database_id=$1 ORDER BY view_kind",
+      )
+      .bind(db_id)
+      .fetch_all(&pool)
+      .await
+      .unwrap();
+      view_kinds.sort();
+      assert_eq!(view_kinds, vec!["calendar", "gantt", "kanban", "table"]);
+      let row_count: i64 = sqlx::query_scalar("SELECT count(*) FROM workspace_database_rows WHERE database_id=$1")
+        .bind(db_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+      assert_eq!(row_count, 6, "Explore showcase DB should materialize 6 pre-populated sample rows");
+
+      // Verify all 3 showcase working documents, their specialized blocks, and immediate search intent.
+      let mut doc_ids = Vec::new();
+      for (comp_id, expected_terms, expected_flavours) in [
+        (
+          "welcome",
+          vec!["Explore Myoxus", "/calc", "AGPL-3.0-or-later"],
+          vec!["myoxus:callout", "myoxus:footnote-definition", "myoxus:latex", "myoxus:code", "myoxus:table", "myoxus:document-index"],
+        ),
+        (
+          "diagrams",
+          vec!["Mermaid Studio", "BPMN 2.0"],
+          vec!["myoxus:callout", "myoxus:mermaid", "myoxus:bpmn"],
+        ),
+        (
+          "report",
+          vec!["PDF/A-2u", "Typst", "Release readiness checklist"],
+          vec!["myoxus:callout", "myoxus:table", "myoxus:list", "myoxus:footnote-definition"],
+        ),
+      ] {
+        let comp = components.iter().find(|c| c["componentId"] == comp_id).unwrap_or_else(|| panic!("missing {comp_id}"));
+        assert_eq!(comp["available"], true, "{comp_id} must be available");
+        let doc_id: Uuid = comp["result"]["documentId"].as_str().unwrap().parse().unwrap();
+        doc_ids.push(doc_id);
+        let full_doc = state.doc().load_full_doc_consistent(workspace_id, doc_id).await.unwrap();
+        let extracted = yjs::extract_blocks_from_yjs(&full_doc).unwrap();
+        assert!(!extracted.blocks.is_empty(), "{comp_id} must contain extracted blocks");
+        let extracted_text = yjs::extract_text_from_yjs(&full_doc).unwrap();
+        let plain_text = format!(
+          "{}\n{}",
+          extracted.blocks.iter().map(|b| b.plain_text.as_str()).collect::<Vec<_>>().join("\n"),
+          extracted_text.markdown
+        );
+        let flavours: std::collections::HashSet<&str> = extracted.blocks.iter().map(|b| b.flavour.as_str()).collect();
+        for term in expected_terms {
+          assert!(plain_text.contains(term), "{comp_id} missing expected searchable text '{term}'");
+        }
+        for flavour in expected_flavours {
+          assert!(flavours.contains(flavour), "{comp_id} missing expected block flavour '{flavour}', got {flavours:?}");
+        }
+        let search_intent: bool = sqlx::query_scalar(
+          "SELECT EXISTS(SELECT 1 FROM outbox_events WHERE event_type='doc_updated' AND aggregate_id=$1::text AND payload->>'workspaceId'=$2::text)",
+        )
+        .bind(doc_id)
+        .bind(workspace_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(search_intent, "{comp_id} must emit immediate durable search indexing intent");
+      }
+
+      // Guided workspace setup assistance resolves the Welcome guide working copy.
+      let assistance = helpers::gql(&app, session, json!({
+        "query": "query($ws:String!){workspace(id:$ws){workspaceSetupAssistance{descriptor{identity{id}} documentTargets{componentId documentId documentExternalId}}}}",
+        "variables": {"ws": workspace_id}
+      })).await;
+      assert!(assistance.get("errors").is_none(), "{assistance}");
+      let targets = assistance["data"]["workspace"]["workspaceSetupAssistance"]["documentTargets"].as_array().unwrap();
+      assert_eq!(targets.len(), 1);
+      assert_eq!(targets[0]["componentId"], "welcome");
+
+      // Idempotent replay of createWorkspace and retryWorkspaceCreation must not duplicate documents or databases.
+      let docs_before_retry: i64 = sqlx::query_scalar("SELECT count(*) FROM docs WHERE workspace_id=$1")
+        .bind(workspace_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+      let dbs_before_retry: i64 = sqlx::query_scalar("SELECT count(*) FROM workspace_databases WHERE workspace_id=$1")
+        .bind(workspace_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+      let replay = helpers::gql(&app, session, json!({"query": create_query, "variables": {"input": create_input}})).await;
+      assert!(replay.get("errors").is_none(), "{replay}");
+      assert_eq!(replay["data"]["createWorkspace"]["id"], workspace_id.to_string());
+
+      let retry = helpers::gql(&app, session, json!({
+        "query": "mutation($input:RetryWorkspaceCreationInput!){retryWorkspaceCreation(input:$input){workspaceId status}}",
+        "variables": {"input": {"requestId": request_id}}
+      })).await;
+      assert!(retry.get("errors").is_some(), "completed setup must reject redundant retry cleanly: {retry}");
+
+      let docs_after_retry: i64 = sqlx::query_scalar("SELECT count(*) FROM docs WHERE workspace_id=$1")
+        .bind(workspace_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+      let dbs_after_retry: i64 = sqlx::query_scalar("SELECT count(*) FROM workspace_databases WHERE workspace_id=$1")
+        .bind(workspace_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+      assert_eq!(docs_after_retry, docs_before_retry, "replay/retry must never duplicate documents");
+      assert_eq!(dbs_after_retry, dbs_before_retry, "replay/retry must never duplicate databases");
+    })
+    .catch_unwind()
+    .await;
+
+    if let Some(owned_runtime) = runtime {
+      let _ = owned_runtime.shutdown(Duration::from_secs(30)).await;
+    }
+    for ws in &owned_workspaces {
+      let _ = sqlx::query("DELETE FROM outbox_events WHERE payload->>'workspaceId' = $1")
+        .bind(ws.to_string())
+        .execute(&pool)
+        .await;
+    }
+    helpers::cleanup_workspaces(&pool, &owned_workspaces).await;
     helpers::cleanup_users(&pool, &[actor]).await;
     if let Err(error) = outcome {
       std::panic::resume_unwind(error);

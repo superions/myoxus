@@ -31,6 +31,7 @@ pub mod admin;
 pub mod api_key;
 pub mod audit;
 pub mod auth;
+pub mod blob_gc;
 pub mod branding;
 pub mod calendar;
 pub mod captcha;

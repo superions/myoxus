@@ -6,6 +6,8 @@ mod support;
 
 #[path = "cases/audit_cli_test.rs"]
 mod audit_cli_test;
+#[path = "cases/backup_cli_test.rs"]
+mod backup_cli_test;
 #[path = "cases/client_update.rs"]
 mod client_update;
 #[path = "cases/config_roundtrip_cli_test.rs"]
@@ -30,6 +32,8 @@ mod pdf_template_engine_migration;
 mod public_snapshot_cli_test;
 #[path = "cases/sessions_cli_test.rs"]
 mod sessions_cli_test;
+#[path = "cases/storage_gc_cli_test.rs"]
+mod storage_gc_cli_test;
 #[path = "cases/template_catalog_lifecycle_cli_test.rs"]
 mod template_catalog_lifecycle_cli_test;
 #[path = "cases/template_default_replacement_cli_test.rs"]

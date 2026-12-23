@@ -108,6 +108,19 @@ unchanged. SSL mode is retained, including the implicit `verify-full` policy of
 libpq system trust. Connection values that cannot be represented safely in a
 single-line libpq service file fail explicitly without echoing their contents.
 
+`myoxus-cli backup create --output <dir>` stages a complete schema v2
+checkpoint (`dump.sql`, primary object-storage `storage/` tree excluding
+`startup-probe/`, local `branding/style_static/` and `templates/` directories,
+and SHA-256 `manifest.json`) with `0700`/`0600` permissions and publishes it
+atomically via directory rename. `myoxus-cli backup verify <dir>` runs
+completely offline (no PostgreSQL connection required) and fails closed on
+missing, corrupted, symlinked, or unlisted extra files; legacy v1 manifests
+require `--legacy-db-only`. `myoxus-cli backup restore <dir>` verifies the
+checkpoint before mutating any target, enforces version and schema-migration
+compatibility, and refuses non-empty target databases, object storage, or local
+asset directories unless `--force` is passed. See
+[Backup and restore](../data/backup-and-restore.md) for the complete procedure.
+
 ## Configuration YAML
 
 Configuration import and YAML export share `contracts::config_document` with
@@ -353,16 +366,26 @@ myoxus-cli storage top
 myoxus-cli storage top --n 20
 ```
 
-`storage orphans` and `storage gc` are intentionally disabled until the server
-has authoritative blob-reference tracking. Both commands exit with a non-zero
-status and never mutate data. The server's retention GC remains available for
-blobs that were explicitly soft-deleted through the normal application flow.
+`storage orphans` and `storage gc` run the fail-closed Mark-and-Sweep blob
+garbage collection engine against the authoritative global reference inventory
+(`BlobReferenceInventoryPort`). Every pass honors `storage.gc.grace_period_hours`
+(default 24 hours across object mtime and DB timestamps), fences all workspace
+blobs fail-closed if any `document_blob_usage` row is `dirty`, preserves unknown
+storage prefixes, and deletes object-storage bytes **before** deleting database
+metadata rows so I/O failures remain retry-safe. `storage gc` requires either
+`--dry-run` or `--confirm` (never both) and records an `admin_audit_log` entry
+under `category = 'workspace'`.
 
 ```bash
-# Safety guards: both fail without querying or changing blob records
+# Read-only orphan report by namespace (no audit mutation)
 myoxus-cli storage orphans
+myoxus-cli --json storage orphans --grace-period-hours 24
+
+# Audited dry-run preview (no bytes or DB rows deleted)
 myoxus-cli storage gc --dry-run
-myoxus-cli storage gc --confirm
+
+# Confirmed bounded reclamation (bytes deleted first, DB metadata second)
+myoxus-cli storage gc --confirm --grace-period-hours 24 --batch-size 500
 ```
 
 ## System

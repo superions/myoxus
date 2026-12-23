@@ -74,6 +74,13 @@ pub enum DatabaseTemplateViewConfig {
     end: Option<String>,
     visible: Vec<String>,
   },
+  Gantt {
+    start: String,
+    end: Option<String>,
+    dependency: Option<String>,
+    group: Option<String>,
+    visible: Vec<String>,
+  },
   Progress {
     progress: String,
     group: Option<String>,
@@ -469,6 +476,7 @@ impl DatabaseTemplateViewConfig {
       | DatabaseTemplateViewConfig::Gallery { visible, .. }
       | DatabaseTemplateViewConfig::Calendar { visible, .. }
       | DatabaseTemplateViewConfig::Timeline { visible, .. }
+      | DatabaseTemplateViewConfig::Gantt { visible, .. }
       | DatabaseTemplateViewConfig::Progress { visible, .. } => visible.iter().map(|key| key.to_string()).collect(),
     }
   }
@@ -496,6 +504,18 @@ impl DatabaseTemplateViewConfig {
       DatabaseTemplateViewConfig::Timeline { start, end, .. } => {
         keys.push(start.to_string());
         keys.extend(end.iter().map(|key| key.to_string()));
+      }
+      DatabaseTemplateViewConfig::Gantt {
+        start,
+        end,
+        dependency,
+        group,
+        ..
+      } => {
+        keys.push(start.to_string());
+        keys.extend(end.iter().map(|key| key.to_string()));
+        keys.extend(dependency.iter().map(|key| key.to_string()));
+        keys.extend(group.iter().map(|key| key.to_string()));
       }
       DatabaseTemplateViewConfig::Progress { progress, group, .. } => {
         keys.push(progress.to_string());

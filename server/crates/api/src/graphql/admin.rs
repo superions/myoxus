@@ -25,6 +25,7 @@ mod logging;
 mod organization;
 mod queues_metrics;
 mod shared_links;
+mod storage_gc;
 mod templates;
 mod types;
 mod users;
@@ -35,6 +36,7 @@ mod tests;
 
 pub(crate) use helpers::resolve_audit_actor;
 use helpers::*;
+pub use storage_gc::*;
 pub use types::*;
 
 // ─── Admin Root ───────────────────────────────────────────────────────────────
@@ -1759,6 +1761,38 @@ impl AdminRoot {
   #[graphql(name = "serverDirectories")]
   pub async fn server_directories(&self, ctx: &Context<'_>) -> Result<Vec<ServerDirectory>> {
     logging::server_directories(ctx).await
+  }
+
+  // ── Storage Blob GC ───────────────────────────────────────────────────────
+
+  /// Read-only Blob GC status, effective policy, current orphan breakdown by namespace,
+  /// and most recent audited run summary.
+  #[graphql(name = "blobGcStatus")]
+  pub async fn blob_gc_status(&self, ctx: &Context<'_>) -> Result<AdminBlobGcStatusType> {
+    storage_gc::blob_gc_status(ctx).await
+  }
+
+  /// Audited dry-run preview of Mark-and-Sweep Blob GC without deleting storage bytes or DB rows.
+  #[graphql(name = "dryRunBlobGc")]
+  pub async fn dry_run_blob_gc(
+    &self,
+    ctx: &Context<'_>,
+    grace_period_hours: Option<i32>,
+    batch_size: Option<i32>,
+  ) -> Result<AdminBlobGcReportType> {
+    storage_gc::dry_run_blob_gc(ctx, grace_period_hours, batch_size).await
+  }
+
+  /// Audited, explicitly confirmed execution of Mark-and-Sweep Blob GC (bytes deleted before DB metadata).
+  #[graphql(name = "runBlobGc")]
+  pub async fn run_blob_gc(
+    &self,
+    ctx: &Context<'_>,
+    confirm: bool,
+    grace_period_hours: Option<i32>,
+    batch_size: Option<i32>,
+  ) -> Result<AdminBlobGcReportType> {
+    storage_gc::run_blob_gc(ctx, confirm, grace_period_hours, batch_size).await
   }
 
   // ─────────────────────────────────────────────────────────────────────────

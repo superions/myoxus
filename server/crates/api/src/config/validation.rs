@@ -177,6 +177,20 @@ pub(super) fn validate_tuning_parameters(cfg: &AppConfig) -> Result<(), ConfigEr
     ));
   }
 
+  if !(1..=8_760).contains(&cfg.storage.gc.grace_period_hours) {
+    return Err(ConfigError::Message(format!(
+      "storage.gc.grace_period_hours must be between 1 and 8760, got {}",
+      cfg.storage.gc.grace_period_hours
+    )));
+  }
+
+  if !(1..=10_000).contains(&cfg.storage.gc.batch_size) {
+    return Err(ConfigError::Message(format!(
+      "storage.gc.batch_size must be between 1 and 10000, got {}",
+      cfg.storage.gc.batch_size
+    )));
+  }
+
   if cfg.http.proxy_timeout_seconds == 0 {
     return Err(ConfigError::Message(
       "http.proxy_timeout_seconds must be >= 1 (cannot be zero)".to_string(),

@@ -54,6 +54,43 @@ pub(super) fn default_s3_max_retries() -> usize {
   3
 }
 
+pub(super) fn default_storage_gc_enabled() -> bool {
+  false
+}
+
+pub(super) fn default_storage_gc_grace_period_hours() -> u64 {
+  myoxus_application::blob_gc::DEFAULT_BLOB_GC_GRACE_PERIOD_HOURS
+}
+
+pub(super) fn default_storage_gc_batch_size() -> usize {
+  myoxus_application::blob_gc::DEFAULT_BLOB_GC_BATCH_SIZE
+}
+
+/// Automated Mark-and-Sweep blob garbage collection configuration (`storage.gc.*`).
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct StorageGcConfig {
+  /// Enable scheduled nightly `nightly.blobGc` reclamation. Defaults to `false`.
+  #[serde(default = "default_storage_gc_enabled")]
+  pub enabled: bool,
+  /// Minimum grace period in hours before unreferenced, soft-deleted, stale multipart,
+  /// or expired objects may be reclaimed. Defaults to `24`.
+  #[serde(default = "default_storage_gc_grace_period_hours")]
+  pub grace_period_hours: u64,
+  /// Maximum objects/records reclaimed in a single GC sweep. Defaults to `500`.
+  #[serde(default = "default_storage_gc_batch_size")]
+  pub batch_size: usize,
+}
+
+impl Default for StorageGcConfig {
+  fn default() -> Self {
+    Self {
+      enabled: default_storage_gc_enabled(),
+      grace_period_hours: default_storage_gc_grace_period_hours(),
+      batch_size: default_storage_gc_batch_size(),
+    }
+  }
+}
+
 pub(super) fn default_logging_level() -> String {
   // Sane per-module defaults: Myoxus crates at info, noisy dependencies at warn.
   // The full string is an EnvFilter directive — comma-separated module=level pairs.
@@ -151,6 +188,9 @@ pub struct StorageConfig {
   /// Applied when the workspace has no explicit override.
   #[serde(default)]
   pub default_workspace_quota_mb: u64,
+  /// Mark-and-Sweep blob garbage collection settings (`storage.gc.*`).
+  #[serde(default)]
+  pub gc: StorageGcConfig,
 }
 
 impl StorageConfig {

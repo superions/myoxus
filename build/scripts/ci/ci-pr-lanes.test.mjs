@@ -18,7 +18,11 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { test } from "node:test";
-import { prChecks } from "./ci-lane-plan.mjs";
+import { inventoryChecks, prChecks } from "./ci-lane-plan.mjs";
+import {
+  diffGraphqlContracts,
+  diffMcpToolContracts,
+} from "./verify-api-breaking-changes.mjs";
 import { verifyWorkflowLanes } from "./verify-workflow-lanes.mjs";
 import { runWithProcessTreeTimeout } from "../test/process-tree-runner.mjs";
 
@@ -598,4 +602,264 @@ test("imported PR bootstrap never executes incoming CI helpers", () => {
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
+});
+
+test("breaking-change diff gate rejects all GraphQL/MCP breaking classes and allows additive changes", () => {
+  const baseGraphql = {
+    schemaVersion: 1,
+    roots: { query: "Query", mutation: "Mutation", subscription: null },
+    types: {
+      Query: {
+        kind: "OBJECT",
+        scope: "public",
+        fields: {
+          item: {
+            type: "Item!",
+            deprecated: false,
+            args: {
+              id: { type: "ID!", hasDefault: false, deprecated: false },
+              filter: {
+                type: "FilterInput",
+                hasDefault: false,
+                deprecated: false,
+              },
+            },
+          },
+          nullableNote: { type: "String", deprecated: false },
+        },
+      },
+      Mutation: {
+        kind: "OBJECT",
+        scope: "public",
+        fields: {
+          updateItem: {
+            type: "Item!",
+            deprecated: false,
+            args: {
+              input: {
+                type: "UpdateItemInput!",
+                hasDefault: false,
+                deprecated: false,
+              },
+            },
+          },
+        },
+      },
+      Item: {
+        kind: "OBJECT",
+        scope: "public",
+        fields: {
+          id: { type: "ID!", deprecated: false },
+          title: { type: "String!", deprecated: false },
+          status: { type: "ItemStatus!", deprecated: false },
+        },
+      },
+      ItemStatus: {
+        kind: "ENUM",
+        scope: "public",
+        values: [
+          { name: "ACTIVE", deprecated: false },
+          { name: "ARCHIVED", deprecated: false },
+        ],
+      },
+      FilterInput: {
+        kind: "INPUT_OBJECT",
+        scope: "public",
+        fields: {
+          query: { type: "String", hasDefault: false, deprecated: false },
+          limit: { type: "Int!", hasDefault: true, deprecated: false },
+        },
+      },
+      UpdateItemInput: {
+        kind: "INPUT_OBJECT",
+        scope: "public",
+        fields: {
+          id: { type: "ID!", hasDefault: false, deprecated: false },
+          title: { type: "String", hasDefault: false, deprecated: false },
+        },
+      },
+    },
+  };
+
+  // Additive GraphQL changes MUST pass: new type, new output field, new enum value,
+  // narrowed output nullability (String -> String!), widened input nullability (ID! -> ID),
+  // new optional/defaulted arg, new optional & defaulted non-null input fields.
+  const additiveGraphql = structuredClone(baseGraphql);
+  additiveGraphql.types.NewType = {
+    kind: "OBJECT",
+    scope: "public",
+    fields: { id: { type: "ID!", deprecated: false } },
+  };
+  additiveGraphql.types.Item.fields.summary = {
+    type: "String",
+    deprecated: false,
+  };
+  additiveGraphql.types.ItemStatus.values.push({
+    name: "DRAFT",
+    deprecated: false,
+  });
+  additiveGraphql.types.Query.fields.nullableNote.type = "String!";
+  additiveGraphql.types.Query.fields.item.args.id.type = "ID";
+  additiveGraphql.types.Query.fields.item.args.includeArchived = {
+    type: "Boolean!",
+    hasDefault: true,
+    deprecated: false,
+  };
+  additiveGraphql.types.UpdateItemInput.fields.note = {
+    type: "String",
+    hasDefault: false,
+    deprecated: false,
+  };
+  additiveGraphql.types.UpdateItemInput.fields.version = {
+    type: "Int!",
+    hasDefault: true,
+    deprecated: false,
+  };
+  assert.deepEqual(diffGraphqlContracts(baseGraphql, additiveGraphql), []);
+
+  // Breaking GraphQL changes MUST fail closed:
+  const breakingGraphql = structuredClone(baseGraphql);
+  delete breakingGraphql.types.Item.fields.title; // removed field
+  breakingGraphql.types.Item.fields.id.type = "ID"; // widened output nullability T! -> T
+  breakingGraphql.types.ItemStatus.values = [
+    { name: "ACTIVE", deprecated: false },
+  ]; // removed enum value
+  breakingGraphql.types.FilterInput.fields.query.type = "String!"; // narrowed input nullability T -> T!
+  breakingGraphql.types.FilterInput.fields.limit.hasDefault = false; // removed default on non-null input
+  breakingGraphql.types.UpdateItemInput.fields.mandatory = {
+    type: "String!",
+    hasDefault: false,
+    deprecated: false,
+  }; // new required non-null input without default
+  breakingGraphql.types.Query.fields.item.args.filter.type = "FilterInput!"; // narrowed arg nullability
+  breakingGraphql.types.Query.fields.item.args.id.type = "Int!"; // changed arg type
+  const gqlFindings = diffGraphqlContracts(baseGraphql, breakingGraphql);
+  assert.ok(gqlFindings.some((f) => f.includes("removed field Item.title")));
+  assert.ok(
+    gqlFindings.some((f) =>
+      f.includes("incompatible output field type Item.id"),
+    ),
+  );
+  assert.ok(
+    gqlFindings.some((f) =>
+      f.includes("removed enum value ItemStatus.ARCHIVED"),
+    ),
+  );
+  assert.ok(
+    gqlFindings.some((f) =>
+      f.includes("incompatible input field type FilterInput.query"),
+    ),
+  );
+  assert.ok(
+    gqlFindings.some((f) =>
+      f.includes("removed default from non-null input field FilterInput.limit"),
+    ),
+  );
+  assert.ok(
+    gqlFindings.some((f) =>
+      f.includes(
+        "added required non-null input field without default UpdateItemInput.mandatory",
+      ),
+    ),
+  );
+  assert.ok(
+    gqlFindings.some((f) =>
+      f.includes("incompatible argument type Query.item(filter"),
+    ),
+  );
+  assert.ok(
+    gqlFindings.some((f) =>
+      f.includes("incompatible argument type Query.item(id"),
+    ),
+  );
+
+  const baseMcp = {
+    schemaVersion: 1,
+    protocolVersions: ["2024-11-05", "2025-06-18", "2025-11-25"],
+    scopes: ["read:workspaces", "read:docs", "write:docs"],
+    tools: [
+      {
+        name: "read_doc",
+        access: "read",
+        requiredScope: "read:docs",
+        inputSchema: {
+          type: "object",
+          required: ["workspace_id", "external_id"],
+          properties: {
+            workspace_id: { type: "string" },
+            external_id: { type: "string" },
+          },
+        },
+        outputSchema: {
+          type: "object",
+          required: ["title", "content"],
+          properties: {
+            title: { type: "string" },
+            content: { type: "string" },
+          },
+        },
+      },
+      {
+        name: "list_workspaces",
+        access: "read",
+        requiredScope: "read:workspaces",
+        inputSchema: { type: "object", properties: {} },
+        outputSchema: {
+          type: "object",
+          required: ["workspaces"],
+          properties: { workspaces: { type: "array" } },
+        },
+      },
+    ],
+  };
+
+  // Additive MCP changes MUST pass: new tool, new optional input, new output property, new scope.
+  const additiveMcp = structuredClone(baseMcp);
+  additiveMcp.scopes.push("read:databases");
+  additiveMcp.tools[0].inputSchema.properties.include_meta = {
+    type: "boolean",
+  };
+  additiveMcp.tools[0].outputSchema.properties.revision = { type: "string" };
+  additiveMcp.tools.push({
+    name: "database_list",
+    access: "read",
+    requiredScope: "read:databases",
+    inputSchema: { type: "object", properties: {} },
+    outputSchema: {
+      type: "object",
+      properties: { databases: { type: "array" } },
+    },
+  });
+  assert.deepEqual(diffMcpToolContracts(baseMcp, additiveMcp), []);
+
+  // Breaking MCP changes MUST fail closed: removed tool, newly required input param,
+  // removed output property, changed/narrowed OAuth scope.
+  const breakingMcp = structuredClone(baseMcp);
+  breakingMcp.tools = [structuredClone(baseMcp.tools[0])]; // removed list_workspaces
+  breakingMcp.tools[0].requiredScope = "write:docs"; // changed scope
+  breakingMcp.tools[0].inputSchema.required.push("format"); // newly required param
+  breakingMcp.tools[0].inputSchema.properties.format = { type: "string" };
+  delete breakingMcp.tools[0].outputSchema.properties.content; // removed output property
+  const mcpFindings = diffMcpToolContracts(baseMcp, breakingMcp);
+  assert.ok(
+    mcpFindings.some((f) => f.includes("removed tool list_workspaces")),
+  );
+  assert.ok(
+    mcpFindings.some((f) => f.includes("changed required OAuth scope")),
+  );
+  assert.ok(
+    mcpFindings.some((f) =>
+      f.includes("added newly required input parameter format"),
+    ),
+  );
+  assert.ok(
+    mcpFindings.some((f) => f.includes("removed output property content")),
+  );
+
+  // Verify shared inventoryChecks wires the breaking-change gate into PR & merge lanes.
+  const planned = inventoryChecks(
+    ["server/crates/contracts/inventory/graphql_contract.json"],
+    "0".repeat(40),
+  );
+  assert.ok(planned.some((c) => c.id === "api-breaking-changes"));
 });

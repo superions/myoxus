@@ -110,6 +110,32 @@ limit; `0` means unlimited. Set a deliberate default before production use and
 monitor both database and object-store growth. Organization policy determines
 the actual capacity and retention targets.
 
+## Authoritative Blob Garbage Collection
+
+Unreferenced objects, soft-deleted attachments, abandoned multipart chunks
+(`{workspace_id}/multipart/{upload_id}/` and `__multipart/{upload_id}/`),
+orphaned Copilot outputs, and expired PDF export artifacts are reclaimed by the
+fail-closed Mark-and-Sweep engine (`nightly.blobGc` and `myoxus-cli storage gc`):
+
+- **Opt-in nightly schedule:** `storage.gc.enabled` defaults to `false`. Set it
+  to `true` (or run `myoxus-cli storage orphans` / `myoxus-cli storage gc --dry-run`
+  first) to enable scheduled nightly reclamation.
+- **Grace period (`storage.gc.grace_period_hours`, default `24`):** Both object
+  storage `last_modified` and database soft-delete/update/expiration timestamps
+  must be older than the grace window before reclamation. Objects missing a
+  modification timestamp fail closed.
+- **Global dirty-usage fence:** If any `document_blob_usage` row is `dirty`,
+  all workspace-scoped blob candidates fail closed to protect cross-workspace
+  references. Unknown top-level storage prefixes are never deleted.
+- **Bytes-before-metadata order:** Object bytes are deleted first inside a
+  live transactional reference recheck; database metadata is removed only after
+  byte deletion succeeds, so transient storage I/O errors preserve DB rows for
+  retry on the next bounded pass (`storage.gc.batch_size`, default `500`).
+- **Pending uploads:** `nightly.cleanExpiredPendingBlobs` remains strictly
+  scoped to zero-byte `status = 'pending'` rows, while `uploading` and `failed`
+  rows flow through bytes-before-metadata GC. Every GC run is recorded in
+  `admin_audit_log` under `category = 'workspace'`.
+
 ## Change the backend
 
 A backend change after the first user data exists is a data migration, not a

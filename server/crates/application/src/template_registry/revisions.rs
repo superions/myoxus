@@ -769,8 +769,13 @@ impl TemplateRegistryService {
     let parsed = bundle::parse_bundle_with_limits(&bytes, self.bundle_zip_limits())?;
     ensure_same_revision_content(revision, &parsed, &compute_content_hash(&bytes))?;
     let selected = parsed.select_locale(locale);
-    let snapshot = content::document_update(parsed.content_for_locale(&selected), self.zip_limits)?;
-    let content_digest = compute_content_hash(&snapshot);
+    let raw_locale_content = parsed.content_for_locale(&selected);
+    let snapshot = content::document_update(raw_locale_content, self.zip_limits)?;
+    // Hash the immutable stored locale payload rather than the freshly encoded
+    // Yjs update: raw Yjs payloads hash identically, while portable-snapshot
+    // archives avoid false mismatches from fresh Yjs Doc client IDs and map
+    // attribute iteration order on subsequent retries/reads.
+    let content_digest = compute_content_hash(raw_locale_content);
     if expected_content_digest.is_some_and(|expected| expected != content_digest) {
       return Err(AuthError::InvalidInput(
         "accepted document source content changed".into(),

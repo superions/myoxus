@@ -1,4 +1,43 @@
-# Myoxus MCP integration
+# Myoxus MCP integration (2-Minute AI Client Connect Guide)
+
+[Documentation](../../../README.md) / [Operations](../../README.md) / [Integrations](../README.md)
+
+Connect **Google Antigravity**, **OpenAI Codex**, **Claude Code**, **Claude
+Desktop**, **VS Code / GitHub Copilot**, or **Cursor** directly to your
+self-hosted Myoxus server's Streamable HTTP MCP endpoint (`https://<your-host>/mcp`)
+over **OAuth 2.0** or a scoped **Bearer API key** — zero central relays, zero
+third-party cloud hops.
+
+> **Stability contract & troubleshooting:**
+> [API, MCP & Webhook Stability Contract](../../../api/stability-and-webhooks.md) ·
+> [Example client templates](./examples/) ·
+> [Troubleshooting](./troubleshooting.md)
+
+## 2-minute quickstart by AI client
+
+1. **Server prerequisite:** Verify `mcp.enabled = true` in Admin (**AI → MCP**).
+   For one-click browser OAuth 2.0 (Antigravity, Codex, Claude Code, Claude
+   Desktop), serve Myoxus over HTTPS and enable `mcp.oauth.enabled = true`. For
+   Bearer API keys, create a scoped key in **Workspace Settings → Integrations
+   → MCP Server** (read-only by default).
+2. **Pick your client below:**
+
+| Client                           | Recommended auth            | 2-minute connect command / config                                                                                                                                                             |
+| -------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Google Antigravity**           | OAuth 2.0 (`MYOXUS_HOST`)   | Install Myoxus plugin (`agy plugin install ./myoxus-antigravity-plugin`), set `MYOXUS_HOST=myoxus.example.com`, approve browser consent ([details](#google-antigravity-plugin-configuration)) |
+| **OpenAI Codex (Desktop & CLI)** | OAuth 2.0 or Bearer env var | `codex mcp add myoxus --url 'https://myoxus.example.com/mcp'` ([details](#codex-desktop-plugin-oauth-20))                                                                                     |
+| **Claude Code**                  | OAuth 2.0 or Bearer header  | `claude mcp add --transport http myoxus https://myoxus.example.com/mcp` ([details](#claude-code-configuration))                                                                               |
+| **Claude Desktop**               | Remote HTTPS / OAuth 2.0    | Add remote connector `https://myoxus.example.com/mcp` or [`examples/claude-desktop-oauth.json`](./examples/claude-desktop-oauth.json) ([details](#claude-desktop-configuration))              |
+| **VS Code / GitHub Copilot**     | Bearer prompt / env var     | Copy [`examples/vscode-copilot-mcp.json`](./examples/vscode-copilot-mcp.json) to `.vscode/mcp.json` ([details](#vs-code-and-github-copilot-configuration))                                    |
+| **Cursor**                       | Bearer env var              | Copy [`examples/cursor-bearer.json`](./examples/cursor-bearer.json) to `.cursor/mcp.json` ([details](#cursor-configuration))                                                                  |
+
+Example templates:
+
+- [Claude Desktop HTTPS / OAuth (`examples/claude-desktop-oauth.json`)](./examples/claude-desktop-oauth.json)
+- [VS Code & GitHub Copilot (`examples/vscode-copilot-mcp.json`)](./examples/vscode-copilot-mcp.json)
+- [Cursor HTTPS Bearer (`examples/cursor-bearer.json`)](./examples/cursor-bearer.json)
+- [Generic Streamable HTTP Bearer (`examples/generic-bearer-http.json`)](./examples/generic-bearer-http.json)
+- [Troubleshooting](./troubleshooting.md)
 
 `resources/list` returns an empty inventory when the key lacks `read:workspaces`
 or the authorized actor has no workspaces. A Workspace storage failure returns
@@ -6,14 +45,6 @@ JSON-RPC error `-32002` with a safe unavailable message; retry discovery after
 restoring the backend. It is not a successful empty inventory.
 
 Every discovered tool declares its concrete output schema. Keep `structuredContent` as the authoritative folder payload when text is a short summary. Blob reads retain base64 bytes; absent page continuation cursors are omitted. Disabled template/PDF registries return a successful diagnostic message, and reconcile only reports state.
-
-[Documentation](../../../README.md) / [Operations](../../README.md) / [Integrations](../README.md)
-
-Client examples and recovery:
-
-- [Claude Desktop configuration](./claude_desktop_config.json)
-- [Cursor configuration](./cursor_mcp.json)
-- [Troubleshooting](./troubleshooting.md)
 
 Myoxus exposes a server-hosted Model Context Protocol (MCP) endpoint at
 `/mcp`. MCP clients can search, read, create, patch, update, soft-delete,
@@ -26,6 +57,7 @@ permissions.
 <details>
 <summary>On this page</summary>
 
+- [2-minute quickstart by AI client](#2-minute-quickstart-by-ai-client)
 - [Endpoint](#endpoint)
 - [Protocol and discovery](#protocol-and-discovery)
 - [Document resources](#document-resources)
@@ -41,7 +73,11 @@ permissions.
 - [Google Antigravity plugin configuration](#google-antigravity-plugin-configuration)
 - [Codex desktop plugin (OAuth 2.0)](#codex-desktop-plugin-oauth-20)
 - [Codex CLI configuration](#codex-cli-configuration)
+- [Claude Code configuration](#claude-code-configuration)
+- [Claude Desktop configuration](#claude-desktop-configuration)
+- [VS Code and GitHub Copilot configuration](#vs-code-and-github-copilot-configuration)
 - [GitHub Copilot CLI configuration](#github-copilot-cli-configuration)
+- [Cursor configuration](#cursor-configuration)
 - [Other client configuration](#other-client-configuration)
 - [Resource URIs](#resource-uris)
 - [Feature gate](#feature-gate)
@@ -61,10 +97,11 @@ permissions.
 
 ## Endpoint
 
-Use the global endpoint:
+Use the global HTTPS endpoint behind your reverse proxy (or `http://localhost:3010/mcp`
+on a local quickstart installation):
 
 ```text
-http://localhost:3001/mcp
+https://myoxus.example.com/mcp
 ```
 
 Do not configure MCP clients against `/api/workspaces/{workspace_id}/mcp/`.
@@ -322,90 +359,134 @@ Important write ACLs:
 
 ## Tool overview
 
-Read tools:
+<!-- BEGIN GENERATED MCP TOOL CATALOG (build/scripts/docs/generate-server-api.sh) -->
 
-- `list_workspaces`
-- `workspace_get`
-- `list_pages`
-- `read_doc`
-- `doc_publication_get`
-- `search_docs`
-- `page_projection_scan`
-- `page_projection_inspect`
-- `folder_tree`
-- `folder_list`
-- `workspace_tag_list`
-- `workspace_tag_get`
-- `document_tags_get`
-- `doc_version_list`
-- `doc_version_read`
-- `doc_metadata_get`
-- `doc_metadata_validate`
-- `blob_list`
-- `blob_get_metadata`
-- `blob_read`
-- `template_list_for_workspace`
-- `template_request_reconcile`
-- `document_template_list`
-- `document_template_get`
-- `pdf_template_list`
-- `pdf_export_get`
-- `database_list`
-- `database_query`
-- `database_row_get`
-- `database_csv_export`
-- `document_graph_read`
-- `template_suggestions`
-- `database_row_templates_list`
+The active Rust `TOOL_REGISTRY` exposes **281 tools** (128 read, 153 write) across **16 canonical OAuth scopes**. This table and tool index are generated automatically from `server/crates/contracts/inventory/mcp_tools.json` by `build/scripts/docs/generate-server-api.sh`.
 
-Write tools:
+<!-- prettier-ignore -->
+| Domain | Tools | Read / Write | Required scopes |
+| --- | --- | --- | --- |
+| **Blobs & Assets** | 9 | 5R / 4W | `read:docs`, `write:docs` |
+| **Calendar** | 15 | 8R / 7W | `read:calendar`, `write:calendar` |
+| **Comments & Notifications** | 12 | 4R / 8W | `read:docs`, `read:workspaces`, `write:docs`, `write:workspaces` |
+| **Databases & Tasks** | 63 | 23R / 40W | `read:databases`, `read:templates`, `write:databases` |
+| **Diagrams & Presentations** | 11 | 8R / 3W | `read:docs`, `read:workspaces`, `write:docs` |
+| **Document Graph & Discovery** | 2 | 2R / 0W | `read:docs`, `read:document_graph` |
+| **Documents & Versions** | 31 | 12R / 19W | `read:docs`, `write:docs` |
+| **Folders & Structure** | 14 | 4R / 10W | `read:docs`, `write:docs` |
+| **Git Sync & OKF** | 11 | 7R / 4W | `read:docs`, `read:workspaces`, `write:docs`, `write:workspaces` |
+| **Metadata & Tags** | 21 | 9R / 12W | `read:docs`, `write:docs` |
+| **Templates & PDF Export** | 11 | 5R / 6W | `read:docs`, `read:templates`, `write:docs` |
+| **Users & Organization** | 25 | 10R / 15W | `read:organization`, `read:users`, `read:workspaces`, `write:organization`, `write:users` |
+| **Workbooks & /calc** | 14 | 9R / 5W | `read:docs`, `write:docs` |
+| **Workspace Automations** | 9 | 5R / 4W | `read:automations`, `write:automations` |
+| **Workspaces & Branding** | 33 | 17R / 16W | `read:docs`, `read:workspaces`, `write:docs`, `write:workspaces` |
 
-- `pdf_export_create` (requires `read:docs`; it exports without editing content)
-- `workspace_update`
-- `doc_publication_set`
-- `create_page`
-- `document_import`
-- `document_image_insert`
-- `document_reference_insert`
-- `document_template_create`
-- `document_template_instantiate`
-- `document_template_mark`
-- `document_template_unmark`
-- `update_doc`
-- `doc_patch`
-- `delete_page`
-- `restore_page`
-- `page_projection_repair`
-- `folder_create`
-- `folder_path_ensure`
-- `folder_update`
-- `folder_delete`
-- `folder_entry_place`
-- `folder_entry_create`
-- `folder_entry_update`
-- `folder_entry_delete`
-- `workspace_tag_create`
-- `workspace_tag_rename`
-- `workspace_tag_recolor`
-- `workspace_tag_description_update`
-- `workspace_tag_archive`
-- `workspace_tag_restore`
-- `workspace_tag_delete_permanently`
-- `document_tags_set`
-- `blob_upload`
-- `document_asset_upload_prepare`
-- `blob_delete`
-- `doc_version_create`
-- `doc_version_restore`
-- `doc_metadata_transition`
-- `doc_metadata_update`
-- `database_row_create`
-- `database_cell_update`
-- `database_row_update`
-- `database_row_delete`
-- `database_row_restore`
-- `database_row_from_template`
-- `automation_run_retry`
+<details>
+<summary><strong>Blobs & Assets</strong> (9 tools)</summary>
+
+- **Read (5):** `blob_extract_text`, `blob_get_metadata`, `blob_list`, `blob_read`, `transcription_status_get`
+- **Write (4):** `blob_delete`, `blob_upload`, `document_asset_upload_prepare`, `transcription_submit`
+
+</details>
+<details>
+<summary><strong>Calendar</strong> (15 tools)</summary>
+
+- **Read (8):** `calendar_accounts_list`, `calendar_conflicts_check`, `calendar_event_get`, `calendar_event_tags_list`, `calendar_events_list`, `calendar_free_busy`, `calendar_ics_export`, `calendar_series_list`
+- **Write (7):** `calendar_event_create`, `calendar_event_delete`, `calendar_event_rsvp_update`, `calendar_event_tag_manage`, `calendar_event_update`, `calendar_ics_import`, `calendar_recurrence_control`
+
+</details>
+<details>
+<summary><strong>Comments & Notifications</strong> (12 tools)</summary>
+
+- **Read (4):** `comment_history_list`, `comment_reply_list`, `comment_thread_list`, `notification_list`
+- **Write (8):** `comment_create`, `comment_delete`, `comment_set_resolved`, `comment_thread_mark_read`, `comment_threads_mark_all_read`, `comment_update`, `notification_mark_all_read`, `notification_mark_read`
+
+</details>
+<details>
+<summary><strong>Databases & Tasks</strong> (63 tools)</summary>
+
+- **Read (23):** `database_activity_list`, `database_assistant_prepare`, `database_assistant_status`, `database_assistants_list`, `database_csv_export`, `database_csv_import_preview`, `database_get`, `database_json_export`, `database_json_import_preview`, `database_list`, `database_notion_export`, `database_notion_import_preview`, `database_progress_get`, `database_query`, `database_row_get`, `database_row_groups_list`, `database_row_reminder_list`, `database_row_templates_list`, `database_search`, `database_starter_templates_list`, `database_view_get`, `task_recurrence_list`, `workspace_tasks_list`
+- **Write (40):** `database_assistant_execute`, `database_assistant_stop`, `database_cell_update`, `database_create`, `database_create_from_template`, `database_csv_import`, `database_delete_permanently`, `database_field_create`, `database_field_delete`, `database_field_reorder`, `database_field_update`, `database_json_import`, `database_notion_import`, `database_restore`, `database_row_content_doc_manage`, `database_row_create`, `database_row_delete`, `database_row_from_template`, `database_row_reminder_delete`, `database_row_reminder_set`, `database_row_reorder`, `database_row_restore`, `database_row_template_create`, `database_row_template_delete`, `database_row_template_update`, `database_row_update`, `database_rows_bulk_delete`, `database_rows_bulk_restore`, `database_rows_bulk_update`, `database_trash`, `database_update`, `database_view_create`, `database_view_delete`, `database_view_reorder`, `database_view_update`, `project_create`, `task_recurrence_configure`, `task_recurrence_control`, `workspace_task_create_from_source`, `workspace_task_move`
+
+</details>
+<details>
+<summary><strong>Diagrams & Presentations</strong> (11 tools)</summary>
+
+- **Read (8):** `diagram_mermaid_validate`, `diagram_template_get`, `diagram_template_list`, `presentation_export_pptx`, `presentation_get`, `presentation_preview`, `presentation_slide_get`, `presentation_template_list`
+- **Write (3):** `presentation_create`, `presentation_import_pptx`, `presentation_patch`
+
+</details>
+<details>
+<summary><strong>Document Graph & Discovery</strong> (2 tools)</summary>
+
+- **Read (2):** `document_graph_read`, `document_unlinked_mentions`
+
+</details>
+<details>
+<summary><strong>Documents & Versions</strong> (31 tools)</summary>
+
+- **Read (12):** `doc_audit_list`, `doc_permissions_get`, `doc_publication_get`, `doc_version_diff`, `doc_version_list`, `doc_version_read`, `document_export_office`, `list_pages`, `rag_context_match`, `read_doc`, `search_docs`, `trash_list`
+- **Write (19):** `attachment_page_create`, `create_page`, `delete_page`, `doc_access_update`, `doc_delete_permanently`, `doc_history_capture`, `doc_patch`, `doc_publication_set`, `doc_version_create`, `doc_version_delete`, `doc_version_restore`, `doc_version_update`, `document_image_insert`, `document_import`, `document_import_office`, `document_reference_insert`, `page_projection_repair`, `restore_page`, `update_doc`
+
+</details>
+<details>
+<summary><strong>Folders & Structure</strong> (14 tools)</summary>
+
+- **Read (4):** `folder_entry_list`, `folder_list`, `folder_overview_get`, `folder_tree`
+- **Write (10):** `folder_create`, `folder_delete`, `folder_entry_create`, `folder_entry_delete`, `folder_entry_place`, `folder_entry_update`, `folder_overview_create`, `folder_overview_delete`, `folder_path_ensure`, `folder_update`
+
+</details>
+<details>
+<summary><strong>Git Sync & OKF</strong> (11 tools)</summary>
+
+- **Read (7):** `git_sync_bindings_list`, `git_sync_conflicts_list`, `git_sync_runs_list`, `git_sync_status`, `okf_bundle_export`, `okf_bundle_validate`, `okf_log_read`
+- **Write (4):** `git_sync_conflict_resolve`, `git_sync_trigger`, `okf_bundle_import`, `okf_verification_record`
+
+</details>
+<details>
+<summary><strong>Metadata & Tags</strong> (21 tools)</summary>
+
+- **Read (9):** `doc_custom_properties_get`, `doc_metadata_get`, `doc_metadata_validate`, `doc_review_planning_get`, `document_metadata_catalog_get`, `document_metadata_index_query`, `document_tags_get`, `workspace_tag_get`, `workspace_tag_list`
+- **Write (12):** `doc_custom_properties_update`, `doc_metadata_transition`, `doc_metadata_update`, `doc_review_planning_configure`, `document_tags_set`, `workspace_tag_archive`, `workspace_tag_create`, `workspace_tag_delete_permanently`, `workspace_tag_description_update`, `workspace_tag_recolor`, `workspace_tag_rename`, `workspace_tag_restore`
+
+</details>
+<details>
+<summary><strong>Templates & PDF Export</strong> (11 tools)</summary>
+
+- **Read (5):** `document_template_get`, `document_template_list`, `pdf_export_get`, `pdf_export_history_list`, `template_suggestions`
+- **Write (6):** `document_template_create`, `document_template_instantiate`, `document_template_mark`, `document_template_unmark`, `pdf_export_cancel`, `pdf_export_create`
+
+</details>
+<details>
+<summary><strong>Users & Organization</strong> (25 tools)</summary>
+
+- **Read (10):** `organization_get`, `organization_unit_delete_preview`, `organization_unit_get`, `organization_unit_list`, `organization_unit_member_list`, `organization_unit_type_list`, `user_get`, `user_list`, `user_organization_memberships`, `user_preferences_get`
+- **Write (15):** `organization_unit_create`, `organization_unit_delete_permanent`, `organization_unit_member_add`, `organization_unit_member_remove`, `organization_unit_member_set_role`, `organization_unit_move`, `organization_unit_set_status`, `organization_unit_update`, `user_create`, `user_delete`, `user_enable`, `user_reset_link`, `user_set_admin`, `user_suspend`, `user_update`
+
+</details>
+<details>
+<summary><strong>Workbooks & /calc</strong> (14 tools)</summary>
+
+- **Read (9):** `workbook_calc_table_read`, `workbook_export`, `workbook_filter_choices`, `workbook_find`, `workbook_formula_get`, `workbook_functions_list`, `workbook_get`, `workbook_list`, `workbook_read_range`
+- **Write (5):** `workbook_calc_table_insert`, `workbook_create`, `workbook_duplicate`, `workbook_edit`, `workbook_import`
+
+</details>
+<details>
+<summary><strong>Workspace Automations</strong> (9 tools)</summary>
+
+- **Read (5):** `automation_dead_letter_list`, `automation_get`, `automation_list`, `automation_run_get`, `automation_run_list`
+- **Write (4):** `automation_create`, `automation_disable`, `automation_run_retry`, `automation_run_stop`
+
+</details>
+<details>
+<summary><strong>Workspaces & Branding</strong> (33 tools)</summary>
+
+- **Read (17):** `document_branding_get`, `list_workspaces`, `page_projection_inspect`, `page_projection_scan`, `pdf_export_settings_get`, `pdf_template_list`, `template_list_for_workspace`, `template_request_reconcile`, `workspace_branding_get`, `workspace_content_op_preflight`, `workspace_content_op_status`, `workspace_export_bundle`, `workspace_get`, `workspace_invite_link_get`, `workspace_member_list`, `workspace_recent_activity_list`, `workspace_theme_catalog_list`
+- **Write (16):** `document_branding_update`, `pdf_export_settings_update`, `workspace_content_op_execute`, `workspace_content_op_undo`, `workspace_create`, `workspace_delete`, `workspace_invite_link_create`, `workspace_invite_link_revoke`, `workspace_management_unit_set`, `workspace_member_add`, `workspace_member_invite`, `workspace_member_remove`, `workspace_member_set_role`, `workspace_owner_transfer`, `workspace_restore`, `workspace_update`
+
+</details>
+<!-- END GENERATED MCP TOOL CATALOG -->
 
 `delete_page` and `restore_page` form the reversible trash lifecycle.
 Irreversible permanent deletion is exposed only via the separately confirmed
@@ -1218,6 +1299,59 @@ codex mcp get myoxus --json
 The last command must report `transport.type=streamable_http`, the configured
 URL and `bearer_token_env_var=MYOXUS_MCP_TOKEN`.
 
+## Claude Code configuration
+
+Claude Code supports native Streamable HTTP MCP servers over OAuth 2.0 or a
+scoped Bearer API key:
+
+```bash
+# Recommended: HTTPS + OAuth 2.0 browser sign-in
+claude mcp add --transport http myoxus https://myoxus.example.com/mcp
+
+# Headless / API key alternative (keep token in environment variable)
+claude mcp add --transport http myoxus https://myoxus.example.com/mcp \
+  --header "Authorization: Bearer ${MYOXUS_MCP_TOKEN}"
+```
+
+Verify registration with `claude mcp list` and `claude mcp get myoxus`.
+
+## Claude Desktop configuration
+
+Use Claude Desktop's **Settings → Connectors → Add custom connector** with your
+HTTPS endpoint `https://myoxus.example.com/mcp` to connect via native OAuth 2.0
+(`S256` PKCE + Protected Resource Metadata discovery — no static API key
+required). See [`examples/claude-desktop-oauth.json`](./examples/claude-desktop-oauth.json)
+for the minimal remote HTTP descriptor.
+
+## VS Code and GitHub Copilot configuration
+
+VS Code (1.99+) and GitHub Copilot Chat read workspace or user `mcp.json`
+files and prompt securely for your Bearer API key without storing plaintext
+secrets on disk. Copy [`examples/vscode-copilot-mcp.json`](./examples/vscode-copilot-mcp.json)
+into `.vscode/mcp.json` (or your user MCP config):
+
+```json
+{
+  "inputs": [
+    {
+      "id": "myoxus_mcp_token",
+      "type": "promptString",
+      "description": "Myoxus MCP API key (read-only or scoped)",
+      "password": true
+    }
+  ],
+  "servers": {
+    "myoxus": {
+      "type": "http",
+      "url": "https://myoxus.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:myoxus_mcp_token}"
+      }
+    }
+  }
+}
+```
+
 ## GitHub Copilot CLI configuration
 
 Copilot supports environment-variable expansion in remote MCP headers. Place
@@ -1251,25 +1385,47 @@ subject to the client's permission flow. See the
 [Copilot CLI MCP documentation](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers)
 for client-side policy and configuration details.
 
-## Other client configuration
+## Cursor configuration
 
-Use the current Streamable HTTP style when your client supports it:
+Copy [`examples/cursor-bearer.json`](./examples/cursor-bearer.json) into
+`.cursor/mcp.json` (or `~/.cursor/mcp.json`) and export `MYOXUS_MCP_TOKEN` in
+your environment:
 
 ```json
 {
   "mcpServers": {
     "myoxus": {
       "type": "streamable-http",
-      "url": "http://localhost:3001/mcp",
+      "url": "https://myoxus.example.com/mcp",
       "headers": {
-        "Authorization": "Bearer YOUR_API_KEY_HERE"
+        "Authorization": "Bearer ${env:MYOXUS_MCP_TOKEN}"
       }
     }
   }
 }
 ```
 
-Some clients still expect a nested transport object:
+## Other client configuration
+
+Use the HTTPS Streamable HTTP template in
+[`examples/generic-bearer-http.json`](./examples/generic-bearer-http.json) when
+your client supports standard Streamable HTTP:
+
+```json
+{
+  "mcpServers": {
+    "myoxus": {
+      "type": "streamable-http",
+      "url": "https://myoxus.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${MYOXUS_MCP_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+Some clients expect a nested transport object:
 
 ```json
 {
@@ -1277,26 +1433,10 @@ Some clients still expect a nested transport object:
     "myoxus": {
       "transport": {
         "type": "http",
-        "url": "http://localhost:3001/mcp",
+        "url": "https://myoxus.example.com/mcp",
         "headers": {
-          "Authorization": "Bearer YOUR_API_KEY_HERE"
+          "Authorization": "Bearer ${MYOXUS_MCP_TOKEN}"
         }
-      }
-    }
-  }
-}
-```
-
-### Cursor
-
-```json
-{
-  "mcpServers": {
-    "myoxus": {
-      "type": "streamable-http",
-      "url": "http://localhost:3001/mcp",
-      "headers": {
-        "Authorization": "Bearer YOUR_API_KEY_HERE"
       }
     }
   }
@@ -1590,7 +1730,15 @@ Call `search_docs` with `workspace_id`, `query`, an optional `language` and
 `limit` (default 10, maximum 50):
 
 ```json
-{ "name": "search_docs", "arguments": { "workspace_id": "<workspace UUID>", "query": "release", "language": "en-US", "limit": 50 } }
+{
+  "name": "search_docs",
+  "arguments": {
+    "workspace_id": "<workspace UUID>",
+    "query": "release",
+    "language": "en-US",
+    "limit": 50
+  }
+}
 ```
 
 Each result includes `results`, `total_count` (returned count), `next_cursor` and
@@ -1686,7 +1834,13 @@ For example, create a headerless table with:
     "title": "Headerless table",
     "fragment": {
       "schemaVersion": "myoxus.document-fragment.v1",
-      "blocks": [{ "kind": "table", "headerRows": 0, "rows": [[[{ "text": "First body row" }]], [[{ "text": "Second body row" }]]] }]
+      "blocks": [
+        {
+          "kind": "table",
+          "headerRows": 0,
+          "rows": [[[{ "text": "First body row" }]], [[{ "text": "Second body row" }]]]
+        }
+      ]
     },
     "strict_loss": true,
     "idempotency_key": "headerless-table-1"

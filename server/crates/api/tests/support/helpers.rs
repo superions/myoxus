@@ -1453,6 +1453,16 @@ where
   .with_organization_import_export_service(org_import_export_service)
   .with_organization_unit_lifecycle_service(organization_unit_lifecycle_service);
 
+  let blob_gc_service = Arc::new(myoxus_application::blob_gc::BlobGcService::new(
+    Arc::new(myoxus_infrastructure::blob::SqlxBlobReferenceInventory::new(
+      pool.clone(),
+    )),
+    Arc::new(myoxus_infrastructure::blob::SqlxBlobGcRepository::new(pool.clone())),
+    state.storage().clone(),
+    state.audit_recorder().clone(),
+  ));
+  state = state.with_blob_gc_service(blob_gc_service);
+
   if let Some(builder) = git_repository_builder {
     state = state.with_git_sync_repository_builder(builder);
   }
@@ -1859,7 +1869,24 @@ pub async fn setup_app_with_audit() -> (axum::Router, PgPool, Arc<SqlxAuthStore>
   // Rebuild — build_test_app uses noop recorder, we need real store.
   // Re-build from pool: the app router is recreated with audit wired in.
   let _ = (router, pool2); // discard noop build
-  build_test_app_with_audit(pool, auth_store, false, None).await
+  build_test_app_with_audit(pool, auth_store, false, None, None).await
+}
+
+/// Same as [`setup_app_with_audit`] with an explicit isolated filesystem storage
+/// root so destructive storage GC integration tests never touch shared `./test-storage`.
+pub async fn setup_app_with_audit_and_storage_root(
+  storage_root: &std::path::Path,
+) -> (axum::Router, PgPool, Arc<SqlxAuthStore>) {
+  let pool = setup_pool().await;
+  let auth_store = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
+  build_test_app_with_audit(
+    pool,
+    auth_store,
+    false,
+    None,
+    Some(storage_root.to_str().expect("utf8 storage root").to_string()),
+  )
+  .await
 }
 
 /// User MCP lifecycle tests need persisted keys/receipts and real domain audit,
@@ -1867,7 +1894,7 @@ pub async fn setup_app_with_audit() -> (axum::Router, PgPool, Arc<SqlxAuthStore>
 pub async fn setup_app_with_mcp_and_audit() -> (axum::Router, PgPool, Arc<SqlxAuthStore>) {
   let pool = setup_pool().await;
   let auth_store = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
-  build_test_app_with_audit(pool, auth_store, true, None).await
+  build_test_app_with_audit(pool, auth_store, true, None, None).await
 }
 
 /// Real SQLx MCP/audit composition with a caller-owned shared session cache.
@@ -1879,7 +1906,7 @@ pub async fn setup_app_with_mcp_audit_and_session_cache(
 ) -> (axum::Router, PgPool, Arc<SqlxAuthStore>) {
   let pool = setup_pool().await;
   let auth = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
-  build_test_app_with_audit(pool, auth, true, Some(redis)).await
+  build_test_app_with_audit(pool, auth, true, Some(redis), None).await
 }
 
 /// Internal builder that wires the real [`PgAuditLogStore`] into the state.
@@ -1888,6 +1915,7 @@ async fn build_test_app_with_audit(
   reuse_auth_store: Arc<SqlxAuthStore>,
   production_mcp: bool,
   session_cache: Option<Arc<dyn myoxus_application::ports::RedisPort>>,
+  storage_root_override: Option<String>,
 ) -> (axum::Router, PgPool, Arc<SqlxAuthStore>) {
   let mut config = AppConfig::load().expect("config");
   config.pdf_export.sync_threshold_blocks = 0;
@@ -1905,7 +1933,8 @@ async fn build_test_app_with_audit(
   let admin_store = Arc::new(SqlxAdminStore::new(pool.clone()));
   let doc_store = Arc::new(SqlxDocStore::new(pool.clone()));
   let mailer = Arc::new(LogMailAdapter);
-  let storage = Arc::new(StorageAdapter::new_fs("./test-storage").expect("storage"));
+  let storage_root = storage_root_override.as_deref().unwrap_or("./test-storage");
+  let storage = Arc::new(StorageAdapter::new_fs(storage_root).expect("storage"));
   let blob_store = Arc::new(SqlxBlobStore::new(pool.clone()));
   let blob_service = Arc::new(BlobService::new(blob_store, storage.clone(), "test-key".to_string()));
   let mut auth_service = AuthService::new(
@@ -1985,7 +2014,7 @@ async fn build_test_app_with_audit(
       admin_service,
       doc_service,
       blob_service,
-      storage,
+      storage.clone(),
     )
     .with_metrics_pool(pool.clone())
     .with_document_metadata_policy_repo(document_metadata_policy_repo)
@@ -2004,6 +2033,14 @@ async fn build_test_app_with_audit(
     .with_organization_project_request_service(org_project_request_service)
     .with_organization_import_export_service(org_import_export_service)
     .with_organization_unit_lifecycle_service(organization_unit_lifecycle_service)
+    .with_blob_gc_service(Arc::new(myoxus_application::blob_gc::BlobGcService::new(
+      Arc::new(myoxus_infrastructure::blob::SqlxBlobReferenceInventory::new(
+        pool.clone(),
+      )),
+      Arc::new(myoxus_infrastructure::blob::SqlxBlobGcRepository::new(pool.clone())),
+      storage.clone(),
+      audit_recorder.clone(),
+    )))
     .with_audit_recorder(audit_recorder),
     &pool,
     None,
@@ -2056,7 +2093,7 @@ pub async fn setup_app_with_doc_service_endpoint(endpoint: &str) -> (axum::Route
       admin_service,
       doc_service,
       blob_service,
-      storage,
+      storage.clone(),
     )
     .with_metrics_pool(pool.clone()),
     &pool,
@@ -2726,7 +2763,7 @@ pub async fn spawn_second_server(pool: PgPool) -> (axum::Router, std::net::Socke
       admin_service,
       doc_service,
       blob_service,
-      storage,
+      storage.clone(),
     )
     .with_metrics_pool(pool.clone())
     .with_instance_id(uuid::Uuid::new_v4()),

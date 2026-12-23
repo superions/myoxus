@@ -1465,6 +1465,18 @@ export interface MyoxusI18nFunctions {
   ["admin.config.server.port.desc"](): string;
   /** Default storage quota per workspace (0 = unlimited) */
   ["admin.config.storage.defaultWorkspaceQuotaMb.desc"](): string;
+  /** Maximum number of verified orphan objects or records reclaimed in one garbage collection sweep (1–10000). */
+  ["admin.config.storage.gc.batchSize.desc"](): string;
+  /** Batch size per sweep */
+  ["admin.config.storage.gc.batchSize.label"](): string;
+  /** Enable scheduled nightly Mark-and-Sweep blob garbage collection. Manual dry-run and confirmed runs remain available regardless of this toggle. */
+  ["admin.config.storage.gc.enabled.desc"](): string;
+  /** Enable nightly blob garbage collection */
+  ["admin.config.storage.gc.enabled.label"](): string;
+  /** Minimum age in hours across object modification time and database soft-delete or expiration timestamps before reclamation (1–8760). */
+  ["admin.config.storage.gc.gracePeriodHours.desc"](): string;
+  /** Grace period (hours) */
+  ["admin.config.storage.gc.gracePeriodHours.label"](): string;
   /** Maximum file upload size */
   ["admin.config.storage.maxUploadMb.desc"](): string;
   /** Minimum free disk space (0 = no check) */
@@ -1695,6 +1707,8 @@ export interface MyoxusI18nFunctions {
   ["admin.configWizard.complete.error.verify"](): string;
   /** Go to dashboard */
   ["admin.configWizard.complete.goToDashboard"](): string;
+  /** Open Myoxus */
+  ["admin.configWizard.complete.openMyoxus"](): string;
   /** Redirecting to the dashboard… */
   ["admin.configWizard.complete.redirecting"](): string;
   /** Setup complete */
@@ -6475,6 +6489,84 @@ export interface MyoxusI18nFunctions {
   ["admin.storage.section.providers"](): string;
   /** Configure blob and avatar storage backends (filesystem, S3, R2). */
   ["admin.storage.section.providers-description"](): string;
+  /** Dry Run */
+  ["admin.storage.gc.action-dry-run"](): string;
+  /** Run GC */
+  ["admin.storage.gc.action-run"](): string;
+  /** Dry Run */
+  ["admin.storage.gc.badge-dry-run"](): string;
+  /** Executed */
+  ["admin.storage.gc.badge-executed"](): string;
+  /** Fenced */
+  ["admin.storage.gc.badge-fenced"](): string;
+  /** Live Scan */
+  ["admin.storage.gc.badge-live-scan"](): string;
+  /** Fence Ready */
+  ["admin.storage.gc.badge-ready"](): string;
+  /** Errors */
+  ["admin.storage.gc.col.delete-errors"](): string;
+  /** Namespace */
+  ["admin.storage.gc.col.namespace"](): string;
+  /** Orphan Size */
+  ["admin.storage.gc.col.orphan-bytes"](): string;
+  /** Verified Orphans */
+  ["admin.storage.gc.col.orphan-objects"](): string;
+  /** Reclaimed */
+  ["admin.storage.gc.col.reclaimed-objects"](): string;
+  /** Scanned */
+  ["admin.storage.gc.col.scanned-objects"](): string;
+  /** Fenced */
+  ["admin.storage.gc.col.skipped-fenced"](): string;
+  /** In Grace */
+  ["admin.storage.gc.col.skipped-grace"](): string;
+  /** This will permanently delete {{count}} verified orphan object(s) ({{size}}) past the {{hours}}h grace period, removing object storage bytes before database metadata. Active, in-flight, grace-period, and fenced objects are preserved. */
+  ["admin.storage.gc.confirm-description"](options: { readonly ["count"]: string; readonly ["size"]: string; readonly ["hours"]: string; }): string;
+  /** Run Blob Garbage Collection */
+  ["admin.storage.gc.confirm-title"](): string;
+  /** Document blob usage projection currently has dirty rows. Workspace blob candidates are fenced fail-closed until projection catches up. */
+  ["admin.storage.gc.dirty-fence-warning"](): string;
+  /** Blob GC dry run failed */
+  ["admin.storage.gc.dry-run-failed"](): string;
+  /** Dry run complete: {{count}} verified orphan(s) ({{size}}) found; no data was deleted. */
+  ["admin.storage.gc.dry-run-success"](options: { readonly ["count"]: string; readonly ["size"]: string; }): string;
+  /** No objects found in configured object storage. */
+  ["admin.storage.gc.empty-namespaces"](): string;
+  /** Actor */
+  ["admin.storage.gc.last-run-actor"](): string;
+  /** No audited garbage collection runs recorded yet. */
+  ["admin.storage.gc.last-run-empty"](): string;
+  /** Last Audited Run */
+  ["admin.storage.gc.last-run-heading"](): string;
+  /** Reclaimed */
+  ["admin.storage.gc.last-run-reclaimed"](): string;
+  /** Timestamp */
+  ["admin.storage.gc.last-run-time"](): string;
+  /** Action */
+  ["admin.storage.gc.last-run-type"](): string;
+  /** Failed to load Blob GC status */
+  ["admin.storage.gc.load-error"](): string;
+  /** Usage Fence */
+  ["admin.storage.gc.metric.fence"](): string;
+  /** Verified Orphans */
+  ["admin.storage.gc.metric.orphans"](): string;
+  /** Last Result Reclaimed */
+  ["admin.storage.gc.metric.reclaimed"](): string;
+  /** Scanned Objects */
+  ["admin.storage.gc.metric.scanned"](): string;
+  /** Inspect authoritative per-namespace orphan counts and trigger audited dry-run or confirmed reclamation sweeps. */
+  ["admin.storage.gc.overview-description"](): string;
+  /** Orphan Inventory & Manual Sweep */
+  ["admin.storage.gc.overview-heading"](): string;
+  /** Blob GC execution failed */
+  ["admin.storage.gc.run-failed"](): string;
+  /** Blob GC complete: reclaimed {{count}} object(s) ({{size}}) and {{rows}} database row(s). */
+  ["admin.storage.gc.run-success"](options: { readonly ["count"]: string; readonly ["size"]: string; readonly ["rows"]: string; }): string;
+  /** Configure scheduled nightly reclamation, grace window, and per-sweep batch cap. Changes apply immediately without restarting. */
+  ["admin.storage.gc.settings-description"](): string;
+  /** Garbage Collection Policy */
+  ["admin.storage.gc.settings-heading"](): string;
+  /** Blob GC */
+  ["admin.storage.tab.blob-gc"](): string;
   /** Blob Storage */
   ["admin.storage.tab.blob-storage"](): string;
   /** Directories */
@@ -10077,8 +10169,18 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.create-workspace.project-server-required"](): string;
   /** This creation request is saved. Retry to check or complete the same workspace; a second workspace will not be requested. */
   ["com.myoxus.create-workspace.recovery"](): string;
+  /** Preparing starter content ({{ready}}/{{total}})… */
+  ["com.myoxus.create-workspace.setup-progress"](options: { readonly ["ready"]: string; readonly ["total"]: string; }): string;
+  /** Stop setup */
+  ["com.myoxus.create-workspace.setup-stop"](): string;
+  /** Starter content setup was stopped. The workspace and already created items remain available. */
+  ["com.myoxus.create-workspace.setup-stopped"](): string;
+  /** Starter content setup could not be completed automatically. Retry setup or open the workspace as-is. */
+  ["com.myoxus.create-workspace.setup-unavailable"](): string;
   /** Workspace setup could not be loaded. Retry before creating a workspace. */
   ["com.myoxus.create-workspace.source-unavailable"](): string;
+  /** Starter content */
+  ["com.myoxus.create-workspace.starter-label"](): string;
   /** Current year */
   ["com.myoxus.currentYear"](): string;
   /** $t(com.myoxus.actions) */
@@ -11557,6 +11659,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.starter-template.database-crm-contacts.description"](): string;
   /** CRM / Contacts */
   ["com.myoxus.database.starter-template.database-crm-contacts.name"](): string;
+  /** Track deliverables across Table, Kanban, Calendar, and Gantt views with dependencies and progress. */
+  ["com.myoxus.database.starter-template.database-explore-showcase.description"](): string;
+  /** Product Launch Tracker */
+  ["com.myoxus.database.starter-template.database-explore-showcase.name"](): string;
   /** Track assets with media, cost, owner, location and status. */
   ["com.myoxus.database.starter-template.database-inventory-assets.description"](): string;
   /** Inventory / Assets */
@@ -24047,6 +24153,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-home.guided.capture"](): string;
   /** Create a task directly, or open a note, select text and create a task from that selection. The Library adds content only when you choose it. */
   ["com.myoxus.workspace-home.guided.description"](): string;
+  /** Explore Myoxus */
+  ["com.myoxus.workspace-home.guided.explore-myoxus"](): string;
   /** Create your own content or choose an entry from the Library. Nothing is added until you choose it. */
   ["com.myoxus.workspace-home.guided.local"](): string;
   /** Queued offline */

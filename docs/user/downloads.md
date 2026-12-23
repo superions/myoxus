@@ -14,7 +14,7 @@ checksums and installation instructions. Myoxus is beta software.
 | **Server, Browser Web and Admin in containers** | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Docker Compose installation](../ops/deployment/docker.md#deploy-published-myoxus-images)      | GitHub prereleases list each published Server/Web/Admin set with exact image digests and corresponding source. |
 | **Native Linux server — DEB/APT**               | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Server package status](../ops/getting-started/installation-decision.md#distribution-packages) | Published for Linux x86_64; follow the selected server release's version and installation instructions.        |
 | **Native Linux server — RPM**                   | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Server package status](../ops/getting-started/installation-decision.md#distribution-packages) | Published for Linux x86_64; follow the selected server release's version and installation instructions.        |
-| **macOS desktop client**                        | [macOS 0.42.1](https://github.com/superions/myoxus/releases/tag/macos-client-v0.42.1) · [Installation and updates](#macos-installation-and-updates)              | Intel and Apple Silicon DMG/ZIP; externally managed Homebrew updates from GitHub.                              |
+| **macOS desktop client**                        | [GitHub Releases](https://github.com/superions/myoxus/releases) (`macos-client-v*`) · [Installation and updates](#macos-installation-and-updates)                | Intel and Apple Silicon DMG/ZIP; externally managed Homebrew updates from GitHub.                              |
 | **Linux and Windows desktop clients**           | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Web and rich clients](./web-and-rich-clients.md)                                              | Publication is independent; use only platform versions listed in an actual release.                            |
 | **AI agent plugins (Antigravity & Codex)**      | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Plugin installation](#ai-agent-plugins)                                                       | Packaged as reproducible ZIPs with `.sha256` sidecars alongside self-hosting server releases.                  |
 | **Application source**                          | [Browse the source](https://github.com/superions/myoxus) · [Build from source](../../CONTRIBUTING.md)                                                            | Published for Server, Web/Admin, Electron and Virgultum.                                                       |
@@ -57,8 +57,10 @@ checksums and update preparation.
 
 ## macOS installation and updates
 
-[macOS 0.42.1 release notes and downloads](https://github.com/superions/myoxus/releases/tag/macos-client-v0.42.1)
-provide the Intel (`x64`) and Apple Silicon (`arm64`) DMG and ZIP files.
+Published macOS desktop releases on
+[GitHub Releases](https://github.com/superions/myoxus/releases) (tagged
+`macos-client-v*`) provide the Intel (`x64`) and Apple Silicon (`arm64`) DMG
+and ZIP files.
 The applications are ad-hoc signed, without Apple Developer ID or notarization.
 Standard macOS first-start approval may be required; keep Gatekeeper enabled.
 
@@ -100,8 +102,10 @@ with their `.sha256` checksum files (also listed in `GITHUB-SHA256SUMS`):
 
 Both plugins connect directly from your machine to your own Myoxus server over
 OAuth 2.0 MCP. No central relay or publisher service sits in between; see the
-[privacy information](./privacy/README.md) and
-[MCP integration guide](../ops/integrations/mcp/README.md).
+[privacy information](./privacy/README.md) and the
+[2-minute MCP AI-client connect guide](../ops/integrations/mcp/README.md) for
+Antigravity, Codex, Claude Code, Claude Desktop, VS Code / GitHub Copilot, and
+Cursor setup recipes.
 
 ### Server and client prerequisites
 

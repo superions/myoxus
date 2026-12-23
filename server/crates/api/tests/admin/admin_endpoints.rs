@@ -316,3 +316,145 @@ fn inv_admin_delete_workspace() {
     helpers::cleanup_users(&pool, &data.user_ids).await;
   });
 }
+
+// ---------------------------------------------------------------------------
+// V1P2-04: Admin Storage Blob GC status, dry-run, and confirmed run auth & behavior
+// ---------------------------------------------------------------------------
+
+#[test]
+fn inv_admin_blob_gc_status_dry_run_and_confirmed_execution_enforce_auth() {
+  helpers::block_on_large_stack("inv-admin-blob-gc", || async {
+    let isolated_storage = tempfile::tempdir().expect("isolated admin blob GC storage root");
+    let (app, pool, auth_store) = helpers::setup_app_with_audit_and_storage_root(isolated_storage.path()).await;
+    let (admin_id, admin_session) = helpers::seed_admin(&pool, &auth_store).await;
+    let (user_id, user_session) = helpers::seed_user(&pool, &auth_store, "blob-gc-nonadmin").await;
+
+    let status_query = r#"
+      query AdminBlobGcStatus {
+        admin {
+          blobGcStatus {
+            enabled
+            gracePeriodHours
+            batchSize
+            currentScan {
+              mode
+              workspaceUsageFenceReady
+              scannedObjects
+              orphanObjects
+              orphanBytes
+              reclaimedObjects
+              namespaces { namespace scannedObjects orphanObjects orphanBytes }
+            }
+            lastRun { eventId eventKey actorKind createdAt }
+          }
+        }
+      }
+    "#;
+    let dry_run_mutation = r#"
+      mutation AdminDryRunBlobGc {
+        admin {
+          dryRunBlobGc {
+            mode
+            gracePeriodHours
+            batchSize
+            reclaimedObjects
+          }
+        }
+      }
+    "#;
+    let run_unconfirmed = r#"
+      mutation AdminRunBlobGcUnconfirmed {
+        admin {
+          runBlobGc(confirm: false) {
+            mode
+            reclaimedObjects
+          }
+        }
+      }
+    "#;
+    let run_confirmed = r#"
+      mutation AdminRunBlobGcConfirmed {
+        admin {
+          runBlobGc(confirm: true) {
+            mode
+            reclaimedObjects
+            deleteErrors
+          }
+        }
+      }
+    "#;
+
+    // 1. Unauthenticated and non-admin requests must be rejected on every GC resolver.
+    for (label, query) in [
+      ("status", status_query),
+      ("dryRun", dry_run_mutation),
+      ("run", run_confirmed),
+    ] {
+      let unauth = helpers::gql_anon(&app, serde_json::json!({ "query": query })).await;
+      assert!(
+        unauth["errors"].as_array().is_some_and(|e| !e.is_empty()),
+        "unauthenticated {label} must fail closed: {unauth}"
+      );
+      let non_admin = helpers::gql(&app, user_session, serde_json::json!({ "query": query })).await;
+      assert!(
+        non_admin["errors"].as_array().is_some_and(|e| !e.is_empty()),
+        "non-admin {label} must fail closed: {non_admin}"
+      );
+    }
+
+    // 2. Flat-root bypass must not exist.
+    let flat = helpers::gql(
+      &app,
+      admin_session,
+      serde_json::json!({ "query": "query { blobGcStatus { enabled } }" }),
+    )
+    .await;
+    assert!(
+      flat["errors"].as_array().is_some_and(|e| !e.is_empty()),
+      "blobGcStatus must not exist on flat root: {flat}"
+    );
+
+    // 3. Admin readback succeeds and projects live defaults.
+    let status = helpers::gql(&app, admin_session, serde_json::json!({ "query": status_query })).await;
+    assert!(status.get("errors").is_none(), "admin blobGcStatus failed: {status}");
+    let gc_status = &status["data"]["admin"]["blobGcStatus"];
+    assert_eq!(gc_status["gracePeriodHours"].as_i64(), Some(24));
+    assert_eq!(gc_status["batchSize"].as_i64(), Some(500));
+    assert_eq!(gc_status["currentScan"]["mode"].as_str(), Some("dry_run"));
+
+    // 4. Dry-run succeeds, deletes nothing, and emits workspace audit entry.
+    let dry = helpers::gql(&app, admin_session, serde_json::json!({ "query": dry_run_mutation })).await;
+    assert!(dry.get("errors").is_none(), "admin dryRunBlobGc failed: {dry}");
+    assert_eq!(dry["data"]["admin"]["dryRunBlobGc"]["mode"].as_str(), Some("dry_run"));
+    assert_eq!(
+      dry["data"]["admin"]["dryRunBlobGc"]["reclaimedObjects"].as_i64(),
+      Some(0)
+    );
+
+    // 5. Unconfirmed execute fails closed.
+    let rejected = helpers::gql(&app, admin_session, serde_json::json!({ "query": run_unconfirmed })).await;
+    assert!(
+      rejected["errors"].as_array().is_some_and(|e| !e.is_empty()),
+      "runBlobGc(confirm: false) must fail closed: {rejected}"
+    );
+
+    // 6. Confirmed execute succeeds and surfaces as `lastRun` in subsequent status readback.
+    let executed = helpers::gql(&app, admin_session, serde_json::json!({ "query": run_confirmed })).await;
+    assert!(executed.get("errors").is_none(), "admin runBlobGc failed: {executed}");
+    assert_eq!(executed["data"]["admin"]["runBlobGc"]["mode"].as_str(), Some("execute"));
+    assert_eq!(executed["data"]["admin"]["runBlobGc"]["deleteErrors"].as_i64(), Some(0));
+
+    let after = helpers::gql(&app, admin_session, serde_json::json!({ "query": status_query })).await;
+    assert!(after.get("errors").is_none(), "post-run blobGcStatus failed: {after}");
+    assert_eq!(
+      after["data"]["admin"]["blobGcStatus"]["lastRun"]["eventKey"].as_str(),
+      Some("storage.blob_gc.run")
+    );
+    assert_eq!(
+      after["data"]["admin"]["blobGcStatus"]["lastRun"]["actorKind"].as_str(),
+      Some("user")
+    );
+
+    helpers::cleanup_users(&pool, &[admin_id, user_id]).await;
+  });
+}
