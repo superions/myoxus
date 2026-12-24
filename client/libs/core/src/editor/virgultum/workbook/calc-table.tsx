@@ -854,8 +854,8 @@ function RangeCard({
     >
       <IconButton
         variant="plain"
-        aria-label={t["com.myoxus.workbook.more"]()}
-        tooltip={t["com.myoxus.workbook.more"]()}
+        aria-label={t["com.myoxus.common.more-actions"]()}
+        tooltip={t["com.myoxus.common.more-actions"]()}
         tooltipOptions={{ opened: menuOpen ? false : undefined }}
       >
         <MoreHorizontalIcon />

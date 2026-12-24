@@ -533,6 +533,7 @@ mod tests {
       AuthMethodCode::Github,
       AuthMethodCode::Oidc,
       AuthMethodCode::Apple,
+      AuthMethodCode::Saml,
     ]
     .into_iter()
     .map(|method| AuthMethodCapability {

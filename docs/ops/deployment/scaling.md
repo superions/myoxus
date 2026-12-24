@@ -87,11 +87,12 @@ routing or multiple writable primaries.
 
 Redis coordinates sessions, queues, locks, cache and cross-node realtime.
 Roles may share one service or use separate services, with the same mapping on
-every API. **Shared Redis endpoints are covered by the Myoxus multi-instance
-verification; Redis Sentinel and Redis Cluster are not separately verified
-product paths.** A platform-specific failover test is required before treating
-a selected Redis HA topology as validated. A diagram showing Redis HA
-infrastructure is not a claim of native Cluster/Sentinel client support.
+every API. **Shared single-endpoint Redis/Valkey and Valkey/Redis Sentinel HA
+(configured via `redis.sentinel.*` or per-role `redis.roles.<role>.sentinel.*`)
+are verified multi-instance product paths**, including automated primary
+failover across two API nodes without process restart. **Redis Cluster** is not
+a verified product path; validate any non-Sentinel Redis HA proxy with a
+platform-specific failover drill before treating it as production-ready.
 
 Shared storage is equally necessary. Host-local blobs or PDF fonts cannot be
 used as independent copies in a multi-host installation. Prefer compatible

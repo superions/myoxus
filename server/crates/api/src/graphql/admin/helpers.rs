@@ -478,7 +478,9 @@ pub(super) async fn test_oidc_provider_config(
   };
 
   let client = match myoxus_infrastructure::tls::build_http_client(
-    reqwest::Client::builder().timeout(std::time::Duration::from_secs(8)),
+    reqwest::Client::builder()
+      .redirect(reqwest::redirect::Policy::none())
+      .timeout(std::time::Duration::from_secs(8)),
     additional_ca,
   ) {
     Ok(client) => client,

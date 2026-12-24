@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-02T10:04:29.879407+00:00",
+  "generated_at": "2026-12-23T14:24:09.938926+00:00",
   "source_root": "client/libs/graphql/src/graphql",
-  "total_operations": 593,
+  "total_operations": 631,
   "operations": [
     {
       "operation_type": "mutation",
@@ -157,6 +157,10 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "adminDryRunBlobGc"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "adminFlushAllDocCaches"
     },
     {
@@ -170,6 +174,10 @@
     {
       "operation_type": "mutation",
       "operation_name": "adminFlushDocSnapshotCache"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "adminImportSamlIdpMetadata"
     },
     {
       "operation_type": "mutation",
@@ -213,6 +221,10 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "adminRunBlobGc"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "adminSetColorSchemaValues"
     },
     {
@@ -245,7 +257,15 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "adminTestCopilotProvider"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "adminTestOidcProvider"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "adminTestSamlProvider"
     },
     {
       "operation_type": "mutation",
@@ -406,6 +426,10 @@
     {
       "operation_type": "mutation",
       "operation_name": "attachDatabaseRowContentDocument"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "bindCalcRange"
     },
     {
       "operation_type": "mutation",
@@ -589,7 +613,15 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "createOverviewDocument"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "createReply"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "createWorkbook"
     },
     {
       "operation_type": "mutation",
@@ -649,6 +681,10 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "deleteDatabaseRowContentDocument"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "deleteDatabaseRowReminder"
     },
     {
@@ -669,11 +705,19 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "deleteFolder"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "deleteGitSyncProfile"
     },
     {
       "operation_type": "mutation",
       "operation_name": "deleteGitSyncSshHostKey"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "deleteOverviewDocument"
     },
     {
       "operation_type": "mutation",
@@ -737,6 +781,10 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "executeWorkbookCommand"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "executeWorkspaceContentOperation"
     },
     {
@@ -754,6 +802,10 @@
     {
       "operation_type": "mutation",
       "operation_name": "generateUserAccessToken"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "getGitSyncProfileDeleteImpact"
     },
     {
       "operation_type": "mutation",
@@ -838,6 +890,10 @@
     {
       "operation_type": "mutation",
       "operation_name": "previewWorkspaceImport"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "promoteDatabaseRowContentDocument"
     },
     {
       "operation_type": "mutation",
@@ -989,6 +1045,10 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "retryWorkspaceCreation"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "revokeDocUserRoles"
     },
     {
@@ -1081,6 +1141,10 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "setOverviewPublication"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "setPersonalWorkspaceTheme"
     },
     {
@@ -1090,6 +1154,10 @@
     {
       "operation_type": "mutation",
       "operation_name": "setWorkspacePublicById"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "setWorkspaceTemplateOverride"
     },
     {
       "operation_type": "mutation",
@@ -1130,6 +1198,10 @@
     {
       "operation_type": "mutation",
       "operation_name": "stopTaskPreparationRun"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "stopWorkspaceCreation"
     },
     {
       "operation_type": "mutation",
@@ -1218,6 +1290,10 @@
     {
       "operation_type": "mutation",
       "operation_name": "updateDocUserRole"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "updateDocumentCustomProperties"
     },
     {
       "operation_type": "mutation",
@@ -1346,6 +1422,10 @@
     {
       "operation_type": "query",
       "operation_name": "adminAuditLog"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "adminBlobGcStatus"
     },
     {
       "operation_type": "query",
@@ -1725,6 +1805,10 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "documentCustomProperties"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "documentFieldCatalog"
     },
     {
@@ -1798,6 +1882,10 @@
     {
       "operation_type": "query",
       "operation_name": "documentTypes"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "documentUnlinkedMentions"
     },
     {
       "operation_type": "query",
@@ -1897,6 +1985,10 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "getDocumentEditorKind"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "getGitSyncBindings"
     },
     {
@@ -1933,6 +2025,10 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "getGitSyncStorageUsage"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "getInviteInfo"
     },
     {
@@ -1962,6 +2058,42 @@
     {
       "operation_type": "query",
       "operation_name": "getUserPreferences"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "getWorkbook"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "getWorkbookAssistance"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "getWorkbookCalcRanges"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "getWorkbookChoices"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "getWorkbookClipboard"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "getWorkbookFilterChoices"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "getWorkbookFind"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "getWorkbookFormula"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "getWorkbookRange"
     },
     {
       "operation_type": "query",
@@ -2193,6 +2325,10 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "serverClientCompatibility"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "serverConfig"
     },
     {
@@ -2317,6 +2453,14 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "workspaceDiagramTemplates"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "workspaceDocumentAliases"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "workspaceDocumentSettings"
     },
     {
@@ -2338,6 +2482,10 @@
     {
       "operation_type": "query",
       "operation_name": "workspaceOverviewSettings"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "workspacePresentationTemplates"
     },
     {
       "operation_type": "query",
@@ -2374,6 +2522,10 @@
     {
       "operation_type": "query",
       "operation_name": "workspaceTemplateValues"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "workspaceUserTrashDocIds"
     }
   ]
 }

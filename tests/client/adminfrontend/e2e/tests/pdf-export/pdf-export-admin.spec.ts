@@ -19,23 +19,27 @@
  *   INV-PDF-ADM-E2E-03  Font approval workflow exposes license-gated controls.
  *   INV-PDF-ADM-E2E-04  Brand edit workflow renders with admin workspace data.
  *   INV-PDF-ADM-E2E-05  Render jobs and settings tabs render without crashes.
- *   INV-PDF-ADM-E2E-06  All sub-pages meet the configured Axe budget.
+ *   INV-PDF-ADM-E2E-06  All sub-pages pass WCAG 2.1 AA axe gates in Light & Dark.
  */
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 
+import { assertWcag21AA } from "../../../../webfrontend/shared/a11y-helper";
+import { installAdminRuntimeErrorCollector } from "../../fixtures/admin-ui-runtime-errors";
 import {
   ADMIN_FRONTEND_BASE,
   injectRequestSessionCookies,
 } from "../../fixtures/auth";
 import { expect, test } from "../../fixtures/index";
+import {
+  waitForAdminColorScheme,
+  withAdminThemeModes,
+} from "../../fixtures/theme";
 
 const PDF_EXPORT_URL = `${ADMIN_FRONTEND_BASE}/pdf-export`;
-const PDF_A11Y_MIN_SCORE = 90;
 const PDF_MODULE_TEST_ID = "pdf-export-admin-module";
 
 async function signInAsAdmin(
@@ -62,31 +66,14 @@ async function openTab(page: Page, testId: string): Promise<void> {
   await expect(tab).toHaveAttribute("aria-selected", "true");
 }
 
-async function assertA11yBudget(page: Page, label: string): Promise<void> {
-  const result = await new AxeBuilder({ page })
-    .include(`[data-testid="${PDF_MODULE_TEST_ID}"]`)
-    .analyze();
-  const checkedRules = result.passes.length + result.violations.length;
-  const score =
-    checkedRules === 0
-      ? 100
-      : Math.round((result.passes.length / checkedRules) * 100);
-  const criticalViolations = result.violations.filter(
-    (violation) => violation.impact === "critical",
-  );
-  const formatViolation = (violation: (typeof result.violations)[number]) =>
-    `${violation.id}: ${violation.description} (${violation.nodes.length} nodes)`;
-
-  expect(
-    criticalViolations.map(formatViolation),
-    `${label} must not have critical axe violations`,
-  ).toEqual([]);
-  expect(
-    score,
-    `${label} axe score must be >= ${PDF_A11Y_MIN_SCORE}; violations: ${result.violations
-      .map(formatViolation)
-      .join("; ")}`,
-  ).toBeGreaterThanOrEqual(PDF_A11Y_MIN_SCORE);
+async function assertPdfExportWcag21AA(
+  page: Page,
+  label: string,
+): Promise<void> {
+  await assertWcag21AA(page, `Admin PDF Export ${label}`, {
+    include: "body",
+    expectSingleMain: true,
+  });
 }
 
 async function createInvalidTemplateBundle(): Promise<string> {
@@ -201,8 +188,10 @@ test.describe("PDF Export admin module", () => {
   }) => {
     await openPdfExport(page);
 
-    // Font licensing/assets now have one owner in Typography, shared with PDF.
-    await page.goto(`${ADMIN_FRONTEND_BASE}/typography`);
+    // Font licensing/assets now have one owner in Design -> Fonts -> Font library, shared with PDF.
+    await page.goto(
+      `${ADMIN_FRONTEND_BASE}/design?tab=fonts&subtab=font-library`,
+    );
     const catalog = page.getByRole("table").first();
     await expect(
       catalog.getByRole("columnheader", { name: "License", exact: true }),
@@ -219,21 +208,33 @@ test.describe("PDF Export admin module", () => {
     await expect(page.locator("body")).toBeVisible();
   });
 
-  test("INV-PDF-ADM-E2E-06: all sub-pages meet the axe accessibility budget", async ({
+  test("INV-PDF-ADM-E2E-06: all sub-pages pass WCAG 2.1 AA axe gates in Light and Dark", async ({
+    adminRequest,
     page,
   }) => {
-    await openPdfExport(page);
-    await assertA11yBudget(page, "templates tab");
+    test.setTimeout(180_000);
+    const runtimeCollector = installAdminRuntimeErrorCollector(page);
+    await withAdminThemeModes(
+      adminRequest,
+      page,
+      ["light", "dark"],
+      async (themeMode) => {
+        await openPdfExport(page);
+        await waitForAdminColorScheme(page, themeMode);
+        await assertPdfExportWcag21AA(page, `templates tab (${themeMode})`);
 
-    for (const [label, tab] of [
-      ["workspaces tab", "pdf-export-tab-workspaces"],
-      ["brand assets tab", "pdf-export-tab-brand"],
-      ["icc profiles tab", "pdf-export-tab-icc"],
-      ["render jobs tab", "pdf-export-tab-jobs"],
-      ["settings tab", "pdf-export-tab-settings"],
-    ] as const) {
-      await openTab(page, tab);
-      await assertA11yBudget(page, label);
-    }
+        for (const [label, tab] of [
+          ["workspaces tab", "pdf-export-tab-workspaces"],
+          ["brand assets tab", "pdf-export-tab-brand"],
+          ["icc profiles tab", "pdf-export-tab-icc"],
+          ["render jobs tab", "pdf-export-tab-jobs"],
+          ["settings tab", "pdf-export-tab-settings"],
+        ] as const) {
+          await openTab(page, tab);
+          await assertPdfExportWcag21AA(page, `${label} (${themeMode})`);
+        }
+      },
+    );
+    runtimeCollector.assertNoFatal();
   });
 });

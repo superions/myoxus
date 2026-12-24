@@ -283,19 +283,16 @@ only the expected OIDC memberships disappear.
 
 | Source     | How to maintain it                                                               |
 | ---------- | -------------------------------------------------------------------------------- |
-| **Manual** | Maintain in Admin; OIDC reconciliation preserves it                              |
-| **Import** | Maintain through organization snapshot import; OIDC reconciliation preserves it  |
+| **Manual** | Maintain in Admin; OIDC/SAML/SCIM reconciliation preserves it                    |
+| **Import** | Maintain through organization snapshot import; IdP/SCIM reconciliation keeps it  |
 | **OIDC**   | Maintain through provider groups and mapping rules; reconciliation runs at login |
+| **SAML**   | Maintain through SAML 2.0 group attributes and mapping rules at SSO login        |
+| **SCIM**   | Maintain through `/scim/v2/Groups` provisioning; preserves non-SCIM rows         |
 
-OIDC preserves memberships owned by other sources. If a manual or imported
-membership exists for the same person and unit, an OIDC rule does not replace
-its role. Review **Source** before changing the access model. A local role
-change on an OIDC-owned membership can be reset by the next login.
-
-LDAP and SCIM are reserved source values in the data model; this organization
-integration currently synchronizes groups through OIDC. For a directory-backed
-setup, configure its groups in your OIDC identity provider and map the emitted
-claim here.
+Each synchronization source owns only its own rows. If a manual or imported
+membership exists for the same person and unit, OIDC, SAML, or SCIM
+reconciliation does not replace or delete it. Review **Source** before changing
+the access model. LDAP remains a reserved source value in the data model.
 
 ## Project and workspace creation by managers
 
@@ -358,7 +355,7 @@ cascade into the unit's workspaces or other records.
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | A unit is missing                                    | Status filter, search and parent hierarchy                                                                        |
 | A type is missing from a creation form               | Active organization model; select **All** for custom types                                                        |
-| A manager cannot administer a unit                   | Manager membership in that unit, active status and Policy settings                     |
+| A manager cannot administer a unit                   | Manager membership in that unit, active status and Policy settings                                                |
 | SSO works but membership is missing                  | Actual group claim, Groups field/source, mapping target, role and existing membership source                      |
 | A removed provider group still grants membership     | A successful new login, removal setting, and whether Source is Manual or Import instead of OIDC                   |
 | Login is denied after enabling mapping               | Missing/unknown group policy, emitted scopes and values, OIDC diagnostic warnings                                 |

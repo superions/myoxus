@@ -233,6 +233,23 @@ impl QueryRoot {
     Some(snapshot.user.into())
   }
 
+  /// List all active (non-revoked, unexpired) sessions owned by the authenticated caller.
+  #[instrument(skip_all)]
+  pub(crate) async fn active_sessions(&self, ctx: &Context<'_>) -> Result<Vec<super::ActiveSessionType>> {
+    let (state, snapshot) = require_session(ctx).await?;
+    let sessions = state
+      .auth()
+      .list_active_user_sessions(snapshot.user.id)
+      .await
+      .map_err(map_gql_error)?;
+    Ok(
+      sessions
+        .into_iter()
+        .map(|s| super::ActiveSessionType::from_session(s, snapshot.session.id))
+        .collect(),
+    )
+  }
+
   /// Search server users by name or email (privacy-scoped — no email/admin field exposure).
   ///
   /// Permission: caller must be admin OR must hold `WorkspaceRole::Admin` (or higher)
@@ -1192,6 +1209,19 @@ impl QueryRoot {
     {
       oauth_providers.push(OAuthProviderType::Apple);
     }
+    let saml_enabled = auth_capabilities
+      .method(myoxus_application::auth::AuthMethodCode::Saml)
+      .is_some_and(|method| method.usable);
+    let saml_display_name = if saml_enabled {
+      effective_config
+        .saml()
+        .ok()
+        .map(|cfg| cfg.display_name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .or_else(|| Some("SAML SSO".to_string()))
+    } else {
+      None
+    };
     let available_user_features = config
       .compat
       .features
@@ -1251,6 +1281,8 @@ impl QueryRoot {
         f
       },
       oauth_providers,
+      saml_enabled,
+      saml_display_name,
       calendar_providers: vec![CalendarProviderType::Google, CalendarProviderType::CalDav],
       calendar_caldav_providers: vec![CalendarCalDAVProviderPresetObjectType {
         id: "generic".to_string(),
@@ -1336,6 +1368,7 @@ impl QueryRoot {
           default_locale,
         }
       },
+      client_compatibility: myoxus_contracts::client_compatibility::ClientCompatibility::current().into(),
     })
   }
 }

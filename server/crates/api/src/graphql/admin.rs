@@ -24,6 +24,8 @@ mod helpers;
 mod logging;
 mod organization;
 mod queues_metrics;
+mod saml;
+mod scim;
 mod shared_links;
 mod storage_gc;
 mod templates;
@@ -36,6 +38,8 @@ mod tests;
 
 pub(crate) use helpers::resolve_audit_actor;
 use helpers::*;
+pub use saml::*;
+pub use scim::*;
 pub use storage_gc::*;
 pub use types::*;
 
@@ -2150,6 +2154,51 @@ impl AdminRoot {
       "admin OIDC provider diagnostic test requested"
     );
     Ok(test_oidc_provider_config(provider_config, sample_claims, state.config.additional_ca.as_ref()).await)
+  }
+
+  /// Import SAML 2.0 IdP metadata from an uploaded XML document or HTTPS metadata URL.
+  #[graphql(name = "importSamlIdpMetadata")]
+  async fn import_saml_idp_metadata(
+    &self,
+    ctx: &Context<'_>,
+    xml: Option<String>,
+    url: Option<String>,
+  ) -> Result<AdminSamlMetadataImportResult> {
+    saml::import_saml_idp_metadata(ctx, xml, url).await
+  }
+
+  /// Run non-mutating SAML 2.0 SP diagnostics (config, certificates, SP keypair, metadata URL, OU mappings).
+  #[graphql(name = "testSamlProvider")]
+  async fn test_saml_provider(
+    &self,
+    ctx: &Context<'_>,
+    config: Option<serde_json::Value>,
+  ) -> Result<AdminSamlDiagnosticResult> {
+    saml::test_saml_provider(ctx, config).await
+  }
+
+  /// List SCIM 2.0 bearer tokens (redacted metadata only; raw secrets are never returned).
+  #[graphql(name = "scimTokens")]
+  async fn scim_tokens(&self, ctx: &Context<'_>) -> Result<Vec<AdminScimToken>> {
+    scim::list_scim_tokens(ctx).await
+  }
+
+  /// Create a new hashed SCIM 2.0 bearer token; plaintext secret is returned strictly once.
+  #[graphql(name = "createScimToken")]
+  async fn create_scim_token(&self, ctx: &Context<'_>, label: String) -> Result<AdminScimTokenSecret> {
+    scim::create_scim_token(ctx, label).await
+  }
+
+  /// Rotate an existing SCIM 2.0 bearer token, revoking the previous secret and issuing a replacement.
+  #[graphql(name = "rotateScimToken")]
+  async fn rotate_scim_token(&self, ctx: &Context<'_>, id: ID) -> Result<AdminScimTokenSecret> {
+    scim::rotate_scim_token(ctx, id).await
+  }
+
+  /// Revoke an active SCIM 2.0 bearer token immediately.
+  #[graphql(name = "revokeScimToken")]
+  async fn revoke_scim_token(&self, ctx: &Context<'_>, id: ID) -> Result<AdminScimToken> {
+    scim::revoke_scim_token(ctx, id).await
   }
 
   /// Probe chat, tool-calling, and vision capabilities of one Copilot provider/model.

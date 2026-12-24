@@ -10,7 +10,7 @@ pub use git_sync_dispatcher::{parse_git_sync_direction, run_git_sync_pending_dis
 pub use llm_registry::build_llm_provider_registry;
 pub use outbox::{run_outbox_processor, run_workspace_content_queue_reconciler};
 pub use workers::{
-  CalDavSyncQueueHandler, CalendarQueueHandler, CopilotQueueHandler, DocQueueHandler, GitSyncQueueHandler,
-  GoogleCalendarSyncQueueHandler, IndexerQueueHandler, NightlyQueueHandler, NotificationQueueHandler,
-  RedisDatabaseJobEnqueuer, TemplateRegistryQueueHandler, WorkspaceQueueHandler,
+  AUDIT_SIEM_QUEUE, AuditSiemQueueHandler, CalDavSyncQueueHandler, CalendarQueueHandler, CopilotQueueHandler,
+  DocQueueHandler, GitSyncQueueHandler, GoogleCalendarSyncQueueHandler, IndexerQueueHandler, NightlyQueueHandler,
+  NotificationQueueHandler, RedisDatabaseJobEnqueuer, TemplateRegistryQueueHandler, WorkspaceQueueHandler,
 };

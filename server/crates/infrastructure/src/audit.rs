@@ -13,11 +13,17 @@
 //! bind values safely — no risk of SQL injection because values are always
 //! bound, never interpolated.
 
+use std::future::Future;
+use std::time::Duration;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use myoxus_application::audit::{DocumentAuditEntry, DocumentAuditFilter, DocumentAuditProjectionStore};
+use myoxus_application::audit::{
+  AuditSiemDeliveryError, AuditSiemDeliveryRequest, AuditSiemDeliveryResponse, AuditSiemSinkPort, DocumentAuditEntry,
+  DocumentAuditFilter, DocumentAuditProjectionStore,
+};
 use myoxus_domain::audit::{
-  AuditActorKind, AuditCategory, AuditEntry, AuditError, AuditEvent, AuditFilter, AuditLogStore,
+  AuditActorKind, AuditCategory, AuditCursor, AuditEntry, AuditError, AuditEvent, AuditFilter, AuditLogStore,
 };
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use tracing::{debug, instrument, warn};
@@ -32,7 +38,7 @@ pub struct PgAuditLogStore {
 impl PgAuditLogStore {
   /// Join audit persistence to the owning business transaction. A committed
   /// mutation must not lose its audit record to a later best-effort write.
-  pub(crate) async fn record_in_tx(conn: &mut sqlx::PgConnection, event: &AuditEvent) -> Result<(), AuditError> {
+  pub async fn record_in_tx(conn: &mut sqlx::PgConnection, event: &AuditEvent) -> Result<(), AuditError> {
     let target_type = event.target.as_ref().map(|t| t.target_type.as_str());
     let target_id = event.target.as_ref().map(|t| t.target_id.as_str());
     let target_label = event.target.as_ref().and_then(|t| t.target_label.as_deref());
@@ -68,6 +74,100 @@ impl PgAuditLogStore {
   }
   pub fn new(pool: PgPool) -> Self {
     Self { pool }
+  }
+
+  /// Atomically claim the next batch of committed `admin_audit_log` rows strictly
+  /// after the durable `audit_siem_watermark` cursor, invoke `on_batch` (e.g.
+  /// idempotent Redis queue enqueue), and advance the watermark only if `on_batch`
+  /// succeeds. `FOR UPDATE SKIP LOCKED` prevents concurrent replicas from
+  /// polling the same watermark simultaneously, and covering committed table rows
+  /// guarantees events from `AuditRecorder`, `PgAuditLogStore::record_in_tx`,
+  /// Git-Sync reconciliation, and `myoxus-cli` are all delivered durably.
+  pub async fn drain_siem_batch<F, Fut>(&self, limit: i64, mut on_batch: F) -> Result<usize, AuditError>
+  where
+    F: FnMut(Vec<AuditEntry>) -> Fut,
+    Fut: Future<Output = Result<(), AuditError>>,
+  {
+    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+    let row = sqlx::query(
+      "SELECT last_created_at, last_event_id FROM audit_siem_watermark WHERE id = 1 FOR UPDATE SKIP LOCKED",
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    let Some(row) = row else {
+      return Ok(0);
+    };
+    let last_created_at: Option<DateTime<Utc>> = row.try_get("last_created_at").map_err(Self::map_db_err)?;
+    let last_event_id: Option<Uuid> = row.try_get("last_event_id").map_err(Self::map_db_err)?;
+    let after = match (last_created_at, last_event_id) {
+      (Some(created_at), Some(id)) => Some(AuditCursor { created_at, id }),
+      _ => None,
+    };
+
+    let (sql, params) = build_cursor_query(&AuditFilter::default(), after, limit);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()));
+    for p in &params {
+      q = bind_param(q, p);
+    }
+    let rows = q.fetch_all(&mut *tx).await.map_err(Self::map_db_err)?;
+    if rows.is_empty() {
+      tx.commit().await.map_err(Self::map_db_err)?;
+      return Ok(0);
+    }
+    let entries = rows.into_iter().map(map_row).collect::<Result<Vec<_>, _>>()?;
+    let count = entries.len();
+    let last = entries.last().expect("non-empty batch");
+    let (next_created_at, next_event_id) = (last.created_at, last.id);
+    on_batch(entries).await?;
+
+    sqlx::query(
+      "UPDATE audit_siem_watermark SET last_created_at = $1, last_event_id = $2, updated_at = NOW() WHERE id = 1",
+    )
+    .bind(next_created_at)
+    .bind(next_event_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    tx.commit().await.map_err(Self::map_db_err)?;
+    Ok(count)
+  }
+
+  /// Read the current durable SIEM watermark (primarily for diagnostics and tests).
+  pub async fn siem_watermark(&self) -> Result<Option<AuditCursor>, AuditError> {
+    let row = sqlx::query("SELECT last_created_at, last_event_id FROM audit_siem_watermark WHERE id = 1")
+      .fetch_optional(&self.pool)
+      .await
+      .map_err(Self::map_db_err)?;
+    let Some(row) = row else {
+      return Ok(None);
+    };
+    let created_at: Option<DateTime<Utc>> = row.try_get("last_created_at").map_err(Self::map_db_err)?;
+    let id: Option<Uuid> = row.try_get("last_event_id").map_err(Self::map_db_err)?;
+    Ok(
+      created_at
+        .zip(id)
+        .map(|(created_at, id)| AuditCursor { created_at, id }),
+    )
+  }
+
+  /// Explicitly position the durable SIEM watermark (useful when starting from
+  /// a known cutoff in tests or operator recovery).
+  pub async fn set_siem_watermark(&self, cursor: Option<AuditCursor>) -> Result<(), AuditError> {
+    sqlx::query(
+      "INSERT INTO audit_siem_watermark (id, last_created_at, last_event_id, updated_at)
+       VALUES (1, $1, $2, NOW())
+       ON CONFLICT (id) DO UPDATE
+       SET last_created_at = EXCLUDED.last_created_at,
+           last_event_id = EXCLUDED.last_event_id,
+           updated_at = NOW()",
+    )
+    .bind(cursor.map(|c| c.created_at))
+    .bind(cursor.map(|c| c.id))
+    .execute(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+    Ok(())
   }
 
   fn map_db_err(err: sqlx::Error) -> AuditError {
@@ -108,6 +208,24 @@ impl AuditLogStore for PgAuditLogStore {
       "audit list query returned"
     );
 
+    rows.into_iter().map(map_row).collect::<Result<Vec<_>, _>>()
+  }
+
+  /// List audit entries matching `filter` strictly after `after`, ordered
+  /// oldest-first (`created_at ASC, id ASC`) using keyset pagination.
+  #[instrument(skip(self), level = "debug")]
+  async fn list_cursor(
+    &self,
+    filter: AuditFilter,
+    after: Option<AuditCursor>,
+    limit: i64,
+  ) -> Result<Vec<AuditEntry>, AuditError> {
+    let (sql, params) = build_cursor_query(&filter, after, limit);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()));
+    for p in &params {
+      q = bind_param(q, p);
+    }
+    let rows = q.fetch_all(&self.pool).await.map_err(Self::map_db_err)?;
     rows.into_iter().map(map_row).collect::<Result<Vec<_>, _>>()
   }
 
@@ -453,6 +571,37 @@ fn build_list_query(filter: &AuditFilter, skip: i64, take: i64) -> (String, Vec<
   (sql, params)
 }
 
+fn build_cursor_query(filter: &AuditFilter, after: Option<AuditCursor>, limit: i64) -> (String, Vec<Param>) {
+  let (mut where_clause, mut params) = build_where(filter, 1);
+  if let Some(cursor) = after {
+    let ts_idx = params.len() + 1;
+    let id_idx = params.len() + 2;
+    let predicate = format!("(created_at, id) > (${ts_idx}, ${id_idx})");
+    if where_clause.is_empty() {
+      where_clause = format!(" WHERE {predicate}");
+    } else {
+      where_clause.push_str(" AND ");
+      where_clause.push_str(&predicate);
+    }
+    params.push(Param::Timestamp(cursor.created_at));
+    params.push(Param::Uuid(cursor.id));
+  }
+  let limit_idx = params.len() + 1;
+  let sql = format!(
+    r#"
+    SELECT id, event_key, category, target_type, target_id, target_label,
+           old_value, new_value, actor_user_id, actor_label, metadata,
+           created_at, target_unit_id, actor_kind, credential_type, credential_id
+    FROM admin_audit_log
+    {where_clause}
+    ORDER BY created_at ASC, id ASC
+    LIMIT ${limit_idx}
+    "#
+  );
+  params.push(Param::I64(limit.clamp(1, 1000)));
+  (sql, params)
+}
+
 fn build_count_query(filter: &AuditFilter) -> (String, Vec<Param>) {
   let (where_clause, params) = build_where(filter, 1);
   let sql = format!("SELECT COUNT(*) FROM admin_audit_log{where_clause}");
@@ -517,4 +666,80 @@ fn map_row(row: sqlx::postgres::PgRow) -> Result<AuditEntry, AuditError> {
     created_at,
     target_unit_id,
   })
+}
+
+// ─── SSRF-hardened HTTP SIEM webhook sink ────────────────────────────────────
+
+/// Outbound HTTP/NDJSON SIEM webhook adapter built on the shared `rustls` /
+/// `aws_lc_rs` / `additional_ca` TLS stack with connection-time SSRF DNS
+/// validation and disabled redirects.
+#[derive(Clone)]
+pub struct HttpAuditSiemSink {
+  client: reqwest::Client,
+  allow_loopback: bool,
+}
+
+impl HttpAuditSiemSink {
+  /// Production constructor enforcing strict public-IP SSRF protection.
+  pub fn new(additional_ca: Option<&crate::tls::ValidatedCaBundle>) -> Result<Self, String> {
+    Self::build(additional_ca, false)
+  }
+
+  /// Test-only constructor allowing loopback endpoints while still rejecting
+  /// private RFC1918/link-local/metadata IP ranges.
+  pub fn new_allowing_loopback(additional_ca: Option<&crate::tls::ValidatedCaBundle>) -> Result<Self, String> {
+    Self::build(additional_ca, true)
+  }
+
+  fn build(additional_ca: Option<&crate::tls::ValidatedCaBundle>, allow_loopback: bool) -> Result<Self, String> {
+    let client =
+      crate::tls::ssrf::build_public_ssrf_http_client(reqwest::Client::builder(), additional_ca, allow_loopback)?;
+    Ok(Self { client, allow_loopback })
+  }
+}
+
+#[async_trait]
+impl AuditSiemSinkPort for HttpAuditSiemSink {
+  #[instrument(skip(self, request), fields(delivery_id = %request.delivery_id), level = "debug")]
+  async fn deliver(
+    &self,
+    request: AuditSiemDeliveryRequest,
+  ) -> Result<AuditSiemDeliveryResponse, AuditSiemDeliveryError> {
+    let url = crate::tls::ssrf::validate_public_http_url(&request.url, true, self.allow_loopback)
+      .map_err(|reason| AuditSiemDeliveryError::permanent(None, reason))?;
+    let mut builder = self
+      .client
+      .post(url)
+      .timeout(Duration::from_secs(request.timeout_seconds.max(1)))
+      .header(reqwest::header::CONTENT_TYPE, "application/x-ndjson")
+      .header("x-myoxus-delivery", &request.delivery_id)
+      .header("x-myoxus-timestamp", request.timestamp.to_string());
+    if let Some(sig) = &request.signature_sha256 {
+      builder = builder.header("x-myoxus-signature-256", sig);
+    }
+    let response = builder.body(request.body).send().await.map_err(|err| {
+      if crate::tls::ssrf::is_blocked_ssrf_error(&err) {
+        return AuditSiemDeliveryError::permanent(None, "SIEM destination blocked by SSRF policy");
+      }
+      AuditSiemDeliveryError::retryable(None, "SIEM webhook request failed")
+    })?;
+    let status = response.status();
+    if status.is_success() {
+      return Ok(AuditSiemDeliveryResponse {
+        status: status.as_u16(),
+      });
+    }
+    let code = status.as_u16();
+    if code == 429 || status.is_server_error() {
+      Err(AuditSiemDeliveryError::retryable(
+        Some(code),
+        "transient non-success SIEM response",
+      ))
+    } else {
+      Err(AuditSiemDeliveryError::permanent(
+        Some(code),
+        "rejected by SIEM receiver",
+      ))
+    }
+  }
 }

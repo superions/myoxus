@@ -142,6 +142,11 @@ vi.mock("./components/audit-detail-drawer", () => ({
     ) : null,
 }));
 
+vi.mock("./components/audit-settings-drawer", () => ({
+  AuditSettingsDrawer: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="audit-settings-drawer-shim" /> : null,
+}));
+
 // ── Import under test ────────────────────────────────────────────────────────
 
 import { AuditLogPage } from "./index";

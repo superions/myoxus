@@ -2678,6 +2678,7 @@ fn inv_pdfexp22b_documentation_customization_survives_worker_dispatch() {
             failed_reason: None,
             heartbeat: None,
             return_value: None,
+            trace_context: None,
           })
           .await
           .expect("production queued PDF handler");
@@ -2750,7 +2751,7 @@ fn inv_pdfexp22b_documentation_customization_survives_worker_dispatch() {
         handler.process(&myoxus_worker::Job {
           id: failed_id.to_string(), name: "pdf-export".into(),
           data: json!({"job_id": failed_id, "workspace_id": ws_id, "doc_id": doc_id, "template_id": lifetime_template_id, "render_inputs": queued_inputs}),
-          opts: Default::default(), timestamp: 0, attempts_made: 0, finished_on: None, failed_reason: None, heartbeat: None, return_value: None,
+          opts: Default::default(), timestamp: 0, attempts_made: 0, finished_on: None, failed_reason: None, heartbeat: None, return_value: None, trace_context: None,
         }).await.expect_err("production work must time out");
         let failed = jobs.get(failed_id).await.unwrap().unwrap();
         assert_eq!(failed.status, "failed");
@@ -2767,7 +2768,7 @@ fn inv_pdfexp22b_documentation_customization_survives_worker_dispatch() {
         jobs.insert_queued(&PdfExportJobInsert { id: diagnostic_id, workspace_id: ws_id, doc_id, requested_by: owner_id, template_id: lifetime_template_id.to_string(), render_inputs: queued_inputs.clone(), options_hash: format!("lifetime-{diagnostic_id}") }).await.unwrap();
         let failure = handler.process(&myoxus_worker::Job {
           id: diagnostic_id.to_string(), name: "pdf-export".into(), data: json!({"job_id": diagnostic_id, "workspace_id": ws_id, "doc_id": doc_id, "template_id": lifetime_template_id, "render_inputs": queued_inputs}),
-          opts: Default::default(), timestamp: 0, attempts_made: 0, finished_on: None, failed_reason: None, heartbeat: None, return_value: None,
+          opts: Default::default(), timestamp: 0, attempts_made: 0, finished_on: None, failed_reason: None, heartbeat: None, return_value: None, trace_context: None,
         }).await.expect_err("private compile diagnostic");
         assert!(!failure.to_string().contains(marker), "outer queue failure must be safe to log");
         let diagnostic = jobs.get(diagnostic_id).await.unwrap().unwrap();
@@ -2787,7 +2788,7 @@ fn inv_pdfexp22b_documentation_customization_survives_worker_dispatch() {
           handler.limits.max_memory_mb = budget;
           let result = handler.process(&myoxus_worker::Job {
             id: memory_id.to_string(), name: "pdf-export".into(), data: json!({"job_id": memory_id, "workspace_id": ws_id, "doc_id": doc_id, "template_id": lifetime_template_id, "render_inputs": queued_inputs}),
-            opts: Default::default(), timestamp: 0, attempts_made: 0, finished_on: None, failed_reason: None, heartbeat: None, return_value: None,
+            opts: Default::default(), timestamp: 0, attempts_made: 0, finished_on: None, failed_reason: None, heartbeat: None, return_value: None, trace_context: None,
           }).await;
           let job = jobs.get(memory_id).await.unwrap().unwrap();
           if budget == 1024 {
@@ -2813,7 +2814,7 @@ fn inv_pdfexp22b_documentation_customization_survives_worker_dispatch() {
         handler.limits = myoxus_worker::PdfExportLimits::default();
         handler.process(&myoxus_worker::Job {
           id: next_id.to_string(), name: "pdf-export".into(), data: json!({"job_id": next_id, "workspace_id": ws_id, "doc_id": doc_id, "template_id": template_id, "render_inputs": queued_inputs}),
-          opts: Default::default(), timestamp: 0, attempts_made: 0, finished_on: None, failed_reason: None, heartbeat: None, return_value: None,
+          opts: Default::default(), timestamp: 0, attempts_made: 0, finished_on: None, failed_reason: None, heartbeat: None, return_value: None, trace_context: None,
         }).await.expect("normal export after timeout");
         let next = jobs.get(next_id).await.unwrap().unwrap();
         assert_eq!(next.status, "done");
@@ -4229,7 +4230,7 @@ fn inv_pdfexp_validator_verdict_gates_sync_and_queued_publication() {
               handler.verapdf_client = configured.then(|| validator.clone());
               let processed = handler.process(&myoxus_worker::Job { id:job_id.to_string(), name:"pdf-export".into(),
                 data:json!({"job_id":job_id,"workspace_id":workspace,"doc_id":doc,"template_id":queued.template_id,"render_inputs":queued.render_inputs}),
-                opts:Default::default(), timestamp:0, attempts_made:0, finished_on:None, failed_reason:None, heartbeat:None, return_value:None }).await;
+                opts:Default::default(), timestamp:0, attempts_made:0, finished_on:None, failed_reason:None, heartbeat:None, return_value:None, trace_context:None }).await;
               assert_eq!(processed.is_ok(), allowed, "{label}: {processed:?}");
             }
             let job = jobs.get(job_id).await.unwrap().unwrap();

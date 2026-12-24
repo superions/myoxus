@@ -17,6 +17,7 @@ use myoxus_application::auth::{
   WorkspaceDashboardDashletSize, WorkspaceDashboardDashletSizeOverride, WorkspaceDashboardFavoritesSort,
   WorkspaceDashboardLayout,
 };
+use myoxus_contracts::client_compatibility::ClientCompatibility;
 use myoxus_contracts::client_update::{
   ClientUpdateCompletion, ClientUpdateCompletionAction, ClientUpdateControlV1, ClientUpdatePhase,
 };
@@ -596,6 +597,69 @@ pub struct RevealedAccessToken {
   pub expires_at: Option<DateTime<Utc>>,
   /// Plaintext token — shown only once; store it securely.
   pub token: String,
+}
+
+/// One-time TOTP enrollment secret and `otpauth://` provisioning URI returned
+/// before MFA confirmation. Never returned again once enabled.
+#[derive(SimpleObject)]
+pub struct TotpEnrollmentSetupType {
+  pub secret: String,
+  pub otpauth_uri: String,
+  pub issuer: String,
+}
+
+/// One-time plaintext recovery codes returned upon TOTP confirmation or regeneration.
+#[derive(SimpleObject)]
+pub struct TotpRecoveryCodesPayload {
+  pub recovery_codes: Vec<String>,
+}
+
+/// Registered Passkey / WebAuthn credential metadata (never exposes public key bytes).
+#[derive(SimpleObject)]
+pub struct PasskeyCredentialType {
+  pub id: ID,
+  pub label: String,
+  pub aaguid: Option<String>,
+  pub transports: Vec<String>,
+  pub created_at: DateTime<Utc>,
+  pub last_used_at: Option<DateTime<Utc>>,
+}
+
+impl From<myoxus_application::auth::WebAuthnCredentialSummary> for PasskeyCredentialType {
+  fn from(value: myoxus_application::auth::WebAuthnCredentialSummary) -> Self {
+    Self {
+      id: ID::from(value.id.to_string()),
+      label: value.label,
+      aaguid: value.aaguid,
+      transports: value.transports,
+      created_at: value.created_at,
+      last_used_at: value.last_used_at,
+    }
+  }
+}
+
+/// Active authenticated session projection for self-service session inventory.
+#[derive(SimpleObject)]
+pub struct ActiveSessionType {
+  pub id: ID,
+  pub user_agent: Option<String>,
+  pub ip_address: Option<String>,
+  pub created_at: DateTime<Utc>,
+  pub expires_at: DateTime<Utc>,
+  pub is_current: bool,
+}
+
+impl ActiveSessionType {
+  pub(crate) fn from_session(session: myoxus_application::auth::AuthSession, current_session_id: Uuid) -> Self {
+    Self {
+      id: ID::from(session.id.to_string()),
+      user_agent: session.user_agent,
+      ip_address: session.ip_address,
+      created_at: session.created_at,
+      expires_at: session.expires_at,
+      is_current: session.id == current_session_id,
+    }
+  }
 }
 
 /// Input for creating a new personal access token.
@@ -1323,10 +1387,9 @@ pub enum FeatureType {
   FreePlan,
   #[graphql(name = "LifetimeProPlan")]
   LifetimeProPlan,
-  /// Globale Manager-Capability: schaltet einen User als _potenziellen_
-  /// Manager frei. Wirksam erst in Kombination mit einer
-  /// `organization_unit_member.role='manager'`-Mitgliedschaft (Learning
-  /// LRN-20260502-ORG-A-01).
+  /// Global manager capability that enables a user as a potential
+  /// organizational unit manager. Effective only in combination with an active
+  /// `organization_unit_member.role = 'manager'` membership.
   #[graphql(name = "Manager")]
   Manager,
   #[graphql(name = "ProPlan")]
@@ -2122,6 +2185,12 @@ pub struct ServerConfigType {
   pub initialized: bool,
   pub features: Vec<ServerFeature>,
   pub oauth_providers: Vec<OAuthProviderType>,
+  /// Whether SP-initiated SAML 2.0 SSO is enabled and usable for browser sign-in.
+  #[graphql(name = "samlEnabled")]
+  pub saml_enabled: bool,
+  /// Configured button label for SAML 2.0 SSO when usable.
+  #[graphql(name = "samlDisplayName")]
+  pub saml_display_name: Option<String>,
   pub calendar_providers: Vec<super::calendar::CalendarProviderType>,
   #[graphql(name = "calendarCalDAVProviders")]
   pub calendar_caldav_providers: Vec<super::calendar::CalendarCalDAVProviderPresetObjectType>,
@@ -2145,6 +2214,38 @@ pub struct ServerConfigType {
   /// to restrict the language selector to admin-permitted locales.
   #[graphql(name = "i18n")]
   pub i18n: ServerI18nConfigType,
+  /// Non-blocking Server ↔ Desktop version compatibility floors.
+  /// Separate from Browser Web's `clientUpdateControl` control plane.
+  #[graphql(name = "clientCompatibility")]
+  #[serde(default)]
+  pub client_compatibility: ServerClientCompatibilityType,
+}
+
+/// Non-blocking Server ↔ Desktop version compatibility floors exposed in `serverConfig`.
+#[derive(SimpleObject, Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[graphql(name = "ClientCompatibility")]
+pub struct ServerClientCompatibilityType {
+  /// Minimum Desktop client SemVer version compatible with this server.
+  #[graphql(name = "minDesktopVersion")]
+  pub min_desktop_version: String,
+  /// Minimum Socket.IO sync client SemVer version accepted by this server.
+  #[graphql(name = "minWebSocketProtocolVersion")]
+  pub min_web_socket_protocol_version: String,
+}
+
+impl Default for ServerClientCompatibilityType {
+  fn default() -> Self {
+    ClientCompatibility::current().into()
+  }
+}
+
+impl From<ClientCompatibility> for ServerClientCompatibilityType {
+  fn from(value: ClientCompatibility) -> Self {
+    Self {
+      min_desktop_version: value.min_desktop_version,
+      min_web_socket_protocol_version: value.min_web_socket_protocol_version,
+    }
+  }
 }
 
 #[derive(SimpleObject, Clone, Serialize, Deserialize)]
@@ -3227,5 +3328,72 @@ impl From<WorkspaceOverviewRegisterPresentationInput>
         })
         .unwrap_or_default(),
     }
+  }
+}
+
+#[cfg(test)]
+mod server_config_cache_tests {
+  use super::*;
+
+  #[test]
+  fn legacy_cached_server_config_without_client_compatibility_defaults_cleanly() {
+    let legacy_json = serde_json::json!({
+      "version": "0.42.23",
+      "flavor": "myoxus-rust",
+      "base_url": "https://myoxus.example",
+      "name": "Myoxus Server",
+      "deployment_type": "Standalone",
+      "server_type": "Standalone",
+      "initialized": true,
+      "features": [],
+      "oauth_providers": [],
+      "saml_enabled": false,
+      "saml_display_name": null,
+      "calendar_providers": [],
+      "calendar_caldav_providers": [],
+      "available_upgrade": null,
+      "available_user_features": [],
+      "available_workspace_features": [],
+      "credentials_requirement": {
+        "password": { "min_length": 8, "max_length": 128 }
+      },
+      "git_sync": {
+        "enabled": false,
+        "allowed_directions": [],
+        "allowed_auth_methods": [],
+        "default_branch": "main",
+        "auto_sync_allowed": false,
+        "webhook_allowed": false,
+        "ssh_host_key_policy": "accept_new",
+        "max_mirror_storage_mb": 256,
+        "default_office_sync_mode": "ConvertDocumentsOnly",
+        "default_standalone_file_mode": "AttachmentPages",
+        "allow_workspace_file_handling_override": false
+      },
+      "journal": {
+        "show_calendar_weeks": true,
+        "first_day_of_week": "monday"
+      },
+      "client": {
+        "download_url": "",
+        "clipboard_http_fallback": false
+      },
+      "preview": {
+        "max_concurrent_requests": 2,
+        "request_timeout_ms": 10000,
+        "retry_count": 1
+      },
+      "i18n": {
+        "available_locales": ["en"],
+        "default_locale": "en"
+      }
+    });
+
+    let parsed: ServerConfigType = serde_json::from_value(legacy_json)
+      .expect("legacy cached ServerConfigType without client_compatibility must deserialize");
+    assert_eq!(
+      parsed.client_compatibility,
+      ServerClientCompatibilityType::from(ClientCompatibility::current())
+    );
   }
 }

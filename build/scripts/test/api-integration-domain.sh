@@ -83,6 +83,17 @@ if [ "$filter_group" = server.templates.integration ]; then
   filters+=("$private_html_filter")
 fi
 
+# Operations also verifies live `/ready` dependency outage & recovery drills
+# alongside the infrastructure failure drills below.
+if [ "$filter_group" = server.operations.integration ]; then
+  for readiness_filter in \
+    health_endpoints::live_readiness_tests::ready_reflects_live_redis_and_storage_outages_and_recovery_and_immediate_drain \
+    health_endpoints::live_readiness_tests::ready_detects_postgres_outage_post_startup_and_recovers; do
+    grep -Fxq -- "$readiness_filter: test" <<< "$available_tests"
+    filters+=("$readiness_filter")
+  done
+fi
+
 # libtest accepts multiple exact filters. Run the unchanged inventory serially
 # in one process instead of repeating Cargo dependency checks for every case.
 echo "==> Running ${#filters[@]} exact capability tests serially"
@@ -95,9 +106,21 @@ if [ "$filter_group" = server.database.integration ]; then
   cargo test -p myoxus-infrastructure --test integration -- database_document_references_test:: database_row_reminders_test:: database_delete_test:: --test-threads=1
 fi
 
-# Search's vector/FTS fusion is a SQL target, not an infrastructure library test.
+# Operations owns deterministic infrastructure failure drills (queue backpressure,
+# lease timeout recovery, storage transport failure, and live dependency recovery).
+if [ "$filter_group" = server.operations.integration ]; then
+  cargo test -p myoxus-infrastructure --test integration -- failure_drills_test:: --test-threads=1
+fi
+
+# Search's vector/FTS fusion and 1,000-doc relevance latency baseline are SQL targets,
+# not infrastructure library tests.
 if [ "$filter_group" = server.search.integration ]; then
-  cargo test -p myoxus-infrastructure --test integration -- search_repository_fts_test:: --test-threads=1
+  cargo test -p myoxus-infrastructure --test integration -- search_repository_fts_test:: load_profile_test::search_query_latency_profile_baseline --test-threads=1
+fi
+
+# Worker throughput baseline exercises 1,000 concurrent RedisQueue leases & completions.
+if [ "$filter_group" = server.worker.integration ]; then
+  cargo test -p myoxus-infrastructure --test integration -- load_profile_test::worker_throughput_profile_baseline --test-threads=1
 fi
 
 echo "API integration capability passed."

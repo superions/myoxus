@@ -1355,6 +1355,155 @@ export async function writeProductFlowScreenshot(
   };
 }
 
+async function scrollAndClickRendererElement(
+  renderer: PackagedRenderer,
+  selector: string,
+  options: { message: string; timeout?: number },
+): Promise<void> {
+  let target: { hit: boolean; x: number; y: number } | undefined;
+  await expect
+    .poll(
+      async () => {
+        target = await renderer.evaluate((sel) => {
+          const el = document.querySelector<HTMLElement>(sel);
+          if (!el) return { hit: false, x: 0, y: 0 };
+          el.scrollIntoView({ block: "nearest", inline: "nearest" });
+          const rect = el.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          if (
+            rect.width <= 0 ||
+            rect.height <= 0 ||
+            style.display === "none" ||
+            style.visibility === "hidden" ||
+            el.hasAttribute("disabled") ||
+            el.getAttribute("aria-disabled") === "true"
+          ) {
+            return { hit: false, x: 0, y: 0 };
+          }
+          const x = rect.left + rect.width / 2;
+          const y = rect.top + rect.height / 2;
+          if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) {
+            return { hit: false, x, y };
+          }
+          const top = document.elementFromPoint(x, y);
+          return {
+            hit: Boolean(top && (el === top || el.contains(top))),
+            x,
+            y,
+          };
+        }, selector);
+        return target.hit;
+      },
+      { message: options.message, timeout: options.timeout ?? 20_000 },
+    )
+    .toBe(true);
+  await renderer.movePointer(target!.x, target!.y);
+  await renderer.clickAt(target!.x, target!.y);
+}
+
+export async function verifyWorkspaceChromeAndSettings(
+  renderer: PackagedRenderer,
+): Promise<void> {
+  // Confirm workspace edge controls stay inside the decorated content viewport.
+  const edgeReport = await renderer.evaluate(() => {
+    const selectors = [
+      '[data-testid="sidebar-new-page-button"]',
+      '[data-testid="sidebar-user-avatar"]',
+      '[data-testid="add-tab-view-button"]',
+      '[data-testid="app-sidebar-collapse-button"]',
+      '[data-testid="main-container"]',
+    ];
+    return {
+      innerHeight,
+      innerWidth,
+      items: selectors.map((selector) => {
+        const el = document.querySelector(selector);
+        const r = el?.getBoundingClientRect();
+        return {
+          bottom: r?.bottom ?? -1,
+          height: r?.height ?? 0,
+          left: r?.left ?? -1,
+          right: r?.right ?? -1,
+          selector,
+          top: r?.top ?? -1,
+          width: r?.width ?? 0,
+        };
+      }),
+    };
+  });
+  expect(edgeReport.innerWidth).toBeGreaterThanOrEqual(640);
+  expect(edgeReport.innerHeight).toBeGreaterThanOrEqual(480);
+  for (const item of edgeReport.items) {
+    expect(item.width, `${item.selector} width`).toBeGreaterThan(0);
+    expect(item.height, `${item.selector} height`).toBeGreaterThan(0);
+    expect(item.left, `${item.selector} left`).toBeGreaterThanOrEqual(-0.5);
+    expect(item.top, `${item.selector} top`).toBeGreaterThanOrEqual(-0.5);
+    expect(item.right, `${item.selector} right`).toBeLessThanOrEqual(
+      edgeReport.innerWidth + 0.5,
+    );
+    expect(item.bottom, `${item.selector} bottom`).toBeLessThanOrEqual(
+      edgeReport.innerHeight + 0.5,
+    );
+  }
+
+  // Open Settings via the platform shortcut ($mod+,), navigate to About, and
+  // dismiss with Escape. Avoids floating-menu rAF throttling on headless macOS.
+  await renderer.press(",", [
+    process.platform === "darwin" ? "Meta" : "Control",
+  ]);
+  await waitForRendererElement(renderer, '[data-testid="setting-modal"]', {
+    message: "Settings modal must open in the authenticated workspace",
+  });
+  await scrollAndClickRendererElement(
+    renderer,
+    '[data-testid="about-panel-trigger"]',
+    { message: "Settings About panel trigger must be scrollable and hittable" },
+  );
+  await expect
+    .poll(
+      () =>
+        renderer.evaluate(() => {
+          const modal = document
+            .querySelector('[data-testid="setting-modal"]')
+            ?.getBoundingClientRect();
+          const about = document.querySelector(
+            '[data-testid="setting-modal-content"] [data-testid="settings-page-about"]',
+          );
+          if (!modal || !about) return false;
+          const aboutRect = about.getBoundingClientRect();
+          return (
+            modal.width > 0 &&
+            modal.height > 0 &&
+            modal.left >= -0.5 &&
+            modal.top >= -0.5 &&
+            modal.right <= innerWidth + 0.5 &&
+            modal.bottom <= innerHeight + 0.5 &&
+            aboutRect.width > 0 &&
+            aboutRect.height > 0 &&
+            /\d+\.\d+\.\d+/.test(about.textContent ?? "")
+          );
+        }),
+      {
+        message:
+          "Settings About page must mount and render version info within window bounds",
+        timeout: 15_000,
+      },
+    )
+    .toBe(true);
+  await renderer.press("Escape");
+  await expect
+    .poll(
+      async () =>
+        (await probeRendererElement(renderer, '[data-testid="setting-modal"]'))
+          .count,
+      {
+        message: "Settings modal must dismiss cleanly on Escape",
+        timeout: 10_000,
+      },
+    )
+    .toBe(0);
+}
+
 export async function profileWasRemoved(profile: string): Promise<boolean> {
   try {
     await access(profile);

@@ -18,7 +18,9 @@ use axum::{
   response::{IntoResponse, Response},
 };
 use chrono::Utc;
-use myoxus_application::auth::{AuthError, AuthSession, AuthUser, SessionContext, SessionGroupLink, SignInResult};
+use myoxus_application::auth::{
+  AuthError, AuthSession, AuthUser, MfaError, MfaLoginChallenge, MfaLoginDecision, SessionContext, SessionGroupLink,
+};
 use myoxus_application::metrics::MetricsCategory;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -509,14 +511,147 @@ pub(crate) async fn resolve_active_cookie_session(
   }
 }
 
+/// Shared outcome returned by [`complete_password_sign_in`].
+///
+/// Consumed uniformly by Web JSON sign-in, Electron (via the shared Web auth
+/// route), and the interactive MCP OAuth login screen so MCP OAuth never holds
+/// TOTP or MFA crypto logic.
+pub(crate) enum PasswordSignInOutcome {
+  Authenticated(CompletedAuthSession),
+  MfaRequired(MfaLoginChallenge),
+}
+
+/// JSON response returned by `POST /api/auth/sign-in` when password
+/// verification succeeds but local MFA (or policy-enforced enrollment) is
+/// required before issuing session cookies.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MfaRequiredSignInResponse {
+  pub mfa_required: bool,
+  pub challenge_token: String,
+  pub methods: Vec<String>,
+  pub enrollment_required: bool,
+}
+
+/// Request body for `POST /api/auth/mfa/verify`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MfaVerifyRequest {
+  pub challenge_token: String,
+  pub code: String,
+}
+
+/// Request body for `POST /api/auth/mfa/enroll-challenge/begin`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MfaEnrollChallengeBeginRequest {
+  pub challenge_token: String,
+}
+
+/// Response body for `POST /api/auth/mfa/enroll-challenge/begin`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MfaEnrollChallengeBeginResponse {
+  pub secret: String,
+  pub otpauth_uri: String,
+  pub issuer: String,
+}
+
+/// Request body for `POST /api/auth/mfa/enroll-challenge/confirm`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MfaEnrollChallengeConfirmRequest {
+  pub challenge_token: String,
+  pub code: String,
+}
+
+/// Response body for `POST /api/auth/mfa/enroll-challenge/confirm`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MfaEnrollChallengeConfirmResponse {
+  pub user: SessionUserResponse,
+  pub recovery_codes: Vec<String>,
+}
+
+/// Map an application [`MfaError`] to a stable HTTP [`ApiError`].
+pub(crate) fn map_mfa_error(err: MfaError) -> ApiError {
+  match err {
+    MfaError::InvalidCode => ApiError::BadRequest {
+      name: "MFA_INVALID_CODE".into(),
+      message: "Invalid verification code".into(),
+      data: None,
+    },
+    MfaError::CodeReplayed => ApiError::BadRequest {
+      name: "MFA_CODE_REPLAYED".into(),
+      message: "Verification code has already been used; wait for the next code".into(),
+      data: None,
+    },
+    MfaError::EnrollmentNotPending => ApiError::BadRequest {
+      name: "MFA_ENROLLMENT_NOT_PENDING".into(),
+      message: "No pending MFA enrollment found".into(),
+      data: None,
+    },
+    MfaError::NotEnabled => ApiError::BadRequest {
+      name: "MFA_NOT_ENABLED".into(),
+      message: "Multi-factor authentication is not enabled".into(),
+      data: None,
+    },
+    MfaError::AlreadyEnabled => ApiError::BadRequest {
+      name: "MFA_ALREADY_ENABLED".into(),
+      message: "Multi-factor authentication is already enabled".into(),
+      data: None,
+    },
+    MfaError::ChallengeExpired => ApiError::Unauthorized {
+      name: "MFA_CHALLENGE_EXPIRED".into(),
+      message: "MFA verification session expired; sign in again".into(),
+    },
+    MfaError::TooManyAttempts => ApiError::Forbidden {
+      name: "MFA_TOO_MANY_ATTEMPTS".into(),
+      message: "Too many failed MFA attempts; sign in again".into(),
+    },
+    MfaError::EnrollmentRequired => ApiError::Forbidden {
+      name: "MFA_ENROLLMENT_REQUIRED".into(),
+      message: "Multi-factor authentication enrollment is required before sign-in".into(),
+    },
+    MfaError::Storage(msg) => ApiError::Internal(msg),
+  }
+}
+
+pub(crate) async fn finalize_authenticated_user_session(
+  state: &ApiState,
+  user: AuthUser,
+  context: SessionContext,
+  previous_session_id: Option<Uuid>,
+  metric_method: &'static str,
+) -> Result<CompletedAuthSession, ApiError> {
+  let session = state
+    .auth()
+    .create_user_session(user.id, context)
+    .await
+    .map_err(map_auth_error)?;
+  if let Err(e) = state
+    .workspace()
+    .ensure_personal_workspace(user.id, user.name.as_deref())
+    .await
+  {
+    tracing::warn!(user_id = %user.id, error = %e, "sign_in: failed to ensure personal workspace");
+  }
+  link_session_group_after_sign_in(state, previous_session_id, &session, user.id).await?;
+  state
+    .metrics()
+    .record(MetricsCategory::Auth, "user_signin", &[("method", metric_method)]);
+  Ok(CompletedAuthSession { user, session })
+}
+
 /// Shared server-side password authentication owner enforcing captcha, password
-/// verification, personal-workspace provisioning, and session-group linking.
+/// verification, local TOTP MFA / policy challenge gating, personal-workspace
+/// provisioning, and session-group linking.
 pub(crate) async fn complete_password_sign_in(
   state: &ApiState,
   headers: &HeaderMap,
   email: &str,
   password: &str,
-) -> Result<CompletedAuthSession, ApiError> {
+) -> Result<PasswordSignInOutcome, ApiError> {
   let previous_session_id = parse_uuid_cookie(&parse_cookies(headers), SESSION_COOKIE_NAME);
   let context = SessionContext {
     user_agent: header_to_string(headers, USER_AGENT),
@@ -525,9 +660,9 @@ pub(crate) async fn complete_password_sign_in(
   let account = if email.is_empty() { None } else { Some(email) };
   verify_captcha_for_request(state, headers, account).await?;
 
-  let result = state
+  let user = state
     .auth()
-    .sign_in(email, Some(password), context)
+    .verify_password_credentials(email, password)
     .await
     .map_err(|e| {
       state
@@ -536,26 +671,102 @@ pub(crate) async fn complete_password_sign_in(
       map_auth_error(e)
     })?;
 
-  match result {
-    SignInResult::PasswordSignIn { user, session } => {
-      if let Err(e) = state
-        .workspace()
-        .ensure_personal_workspace(user.id, user.name.as_deref())
-        .await
-      {
-        tracing::warn!(user_id = %user.id, error = %e, "sign_in: failed to ensure personal workspace");
-      }
-      link_session_group_after_sign_in(state, previous_session_id, &session, user.id).await?;
-      state
-        .metrics()
-        .record(MetricsCategory::Auth, "user_signin", &[("method", "password")]);
-      Ok(CompletedAuthSession {
-        user,
-        session: *session,
-      })
+  if let Some(mfa) = state.mfa_service() {
+    let policy = state.effective_config().await.mfa_policy();
+    let has_passkeys = match state.webauthn_service() {
+      Some(webauthn) => webauthn.has_credentials(user.id).await.unwrap_or(false),
+      None => false,
+    };
+    let decision = mfa
+      .evaluate_password_login_with_passkeys(
+        user.id,
+        &user.email,
+        user.is_admin,
+        user.password_hash.is_some(),
+        has_passkeys,
+        &policy,
+        context.clone(),
+        previous_session_id,
+      )
+      .await
+      .map_err(map_mfa_error)?;
+    if let MfaLoginDecision::RequireChallenge(challenge) = decision {
+      return Ok(PasswordSignInOutcome::MfaRequired(challenge));
     }
-    _ => Err(ApiError::Internal("Unexpected sign in result".into())),
   }
+
+  let completed = finalize_authenticated_user_session(state, user, context, previous_session_id, "password").await?;
+  Ok(PasswordSignInOutcome::Authenticated(completed))
+}
+
+/// Shared server-side MFA challenge verification owner consumed by both Web
+/// JSON `/api/auth/mfa/verify` and the interactive MCP OAuth login form.
+pub(crate) async fn complete_mfa_sign_in(
+  state: &ApiState,
+  headers: &HeaderMap,
+  challenge_token: &str,
+  code: &str,
+) -> Result<CompletedAuthSession, ApiError> {
+  let mfa = state
+    .mfa_service()
+    .ok_or_else(|| ApiError::Internal("MFA service is not configured".into()))?;
+
+  let verified = mfa.verify_login_challenge(challenge_token, code).await.map_err(|err| {
+    state
+      .metrics()
+      .record(MetricsCategory::Auth, "user_signin_failed", &[("method", "mfa")]);
+    map_mfa_error(err)
+  })?;
+
+  // Re-verify live account status after consuming the challenge so an account
+  // suspended or deleted between step 1 and step 2 can never obtain a session.
+  let Some(user) = state
+    .auth()
+    .get_user_by_id(verified.challenge.user_id)
+    .await
+    .map_err(map_auth_error)?
+  else {
+    return Err(ApiError::Unauthorized {
+      name: "MFA_CHALLENGE_EXPIRED".into(),
+      message: "Account is no longer active".into(),
+    });
+  };
+  if user.disabled {
+    return Err(ApiError::Forbidden {
+      name: "USER_DISABLED".into(),
+      message: "Account is disabled".into(),
+    });
+  }
+
+  let context = SessionContext {
+    user_agent: header_to_string(headers, USER_AGENT).or(verified.challenge.context.user_agent),
+    ip_address: x_forwarded_for(headers).or(verified.challenge.context.ip_address),
+  };
+
+  let completed = finalize_authenticated_user_session(
+    state,
+    user,
+    context,
+    verified.challenge.previous_session_id,
+    verified.method,
+  )
+  .await?;
+
+  {
+    use myoxus_domain::audit::{AuditActor, AuditCategory, AuditEvent, AuditTarget};
+    let event = AuditEvent::mutation(
+      "auth.mfa.login_verified",
+      AuditCategory::Auth,
+      Some(AuditTarget::entity("user", completed.user.id, None)),
+      AuditActor::user(completed.user.id, None),
+      None,
+      None,
+    )
+    .with_metadata(serde_json::json!({ "method": verified.method }));
+    state.audit_recorder().record(event).await;
+  }
+
+  Ok(completed)
 }
 
 /// Shared server-side magic-link/OTP request owner enforcing captcha, signup
@@ -672,12 +883,143 @@ pub async fn sign_in(
   }
 
   if let Some(password) = request.password.as_deref() {
-    let completed = complete_password_sign_in(&state, &headers, &email, password).await?;
-    Ok(create_session_user_response(&state, completed.user, completed.session))
+    match complete_password_sign_in(&state, &headers, &email, password).await? {
+      PasswordSignInOutcome::Authenticated(completed) => {
+        Ok(create_session_user_response(&state, completed.user, completed.session))
+      }
+      PasswordSignInOutcome::MfaRequired(challenge) => Ok(
+        Json(MfaRequiredSignInResponse {
+          mfa_required: true,
+          challenge_token: challenge.challenge_token,
+          methods: challenge.methods,
+          enrollment_required: challenge.enrollment_required,
+        })
+        .into_response(),
+      ),
+    }
   } else {
     request_magic_link_sign_in(&state, &headers, &email, &callback_url, request.client_nonce).await?;
     Ok(Json(MagicLinkResponse { email }).into_response())
   }
+}
+
+/// `POST /api/auth/mfa/verify` — complete step 2 of password sign-in with a
+/// 6-digit TOTP code or single-use recovery code.
+#[instrument(skip(state, headers, req))]
+pub async fn mfa_verify(
+  State(state): State<ApiState>,
+  headers: HeaderMap,
+  Json(req): Json<MfaVerifyRequest>,
+) -> Result<Response, ApiError> {
+  let completed = complete_mfa_sign_in(&state, &headers, &req.challenge_token, &req.code).await?;
+  Ok(create_session_user_response(&state, completed.user, completed.session))
+}
+
+/// `POST /api/auth/mfa/enroll-challenge/begin` — start forced first-time TOTP
+/// enrollment for a policy-covered user holding an `enrollment_required`
+/// pre-auth challenge token (before any session cookie is issued).
+#[instrument(skip(state, req))]
+pub async fn mfa_enroll_challenge_begin(
+  State(state): State<ApiState>,
+  Json(req): Json<MfaEnrollChallengeBeginRequest>,
+) -> Result<Json<MfaEnrollChallengeBeginResponse>, ApiError> {
+  let mfa = state
+    .mfa_service()
+    .ok_or_else(|| ApiError::Internal("MFA service is not configured".into()))?;
+  let policy = state.effective_config().await.mfa_policy();
+  let setup = mfa
+    .begin_challenge_enrollment(&req.challenge_token, &policy.issuer)
+    .await
+    .map_err(map_mfa_error)?;
+  Ok(Json(MfaEnrollChallengeBeginResponse {
+    secret: setup.secret_base32,
+    otpauth_uri: setup.otpauth_uri,
+    issuer: setup.issuer,
+  }))
+}
+
+/// `POST /api/auth/mfa/enroll-challenge/confirm` — confirm forced TOTP
+/// enrollment, issue recovery codes once, and complete sign-in with session
+/// cookies.
+#[instrument(skip(state, headers, req))]
+pub async fn mfa_enroll_challenge_confirm(
+  State(state): State<ApiState>,
+  headers: HeaderMap,
+  Json(req): Json<MfaEnrollChallengeConfirmRequest>,
+) -> Result<Response, ApiError> {
+  let mfa = state
+    .mfa_service()
+    .ok_or_else(|| ApiError::Internal("MFA service is not configured".into()))?;
+  let enrolled = mfa
+    .confirm_challenge_enrollment(&req.challenge_token, &req.code)
+    .await
+    .map_err(map_mfa_error)?;
+
+  let Some(user) = state
+    .auth()
+    .get_user_by_id(enrolled.challenge.user_id)
+    .await
+    .map_err(map_auth_error)?
+  else {
+    return Err(ApiError::Unauthorized {
+      name: "MFA_CHALLENGE_EXPIRED".into(),
+      message: "Account is no longer active".into(),
+    });
+  };
+  if user.disabled {
+    return Err(ApiError::Forbidden {
+      name: "USER_DISABLED".into(),
+      message: "Account is disabled".into(),
+    });
+  }
+
+  let context = SessionContext {
+    user_agent: header_to_string(&headers, USER_AGENT).or(enrolled.challenge.context.user_agent),
+    ip_address: x_forwarded_for(&headers).or(enrolled.challenge.context.ip_address),
+  };
+  let completed = finalize_authenticated_user_session(
+    &state,
+    user,
+    context,
+    enrolled.challenge.previous_session_id,
+    "totp_enroll",
+  )
+  .await?;
+
+  {
+    use myoxus_domain::audit::{AuditActor, AuditCategory, AuditEvent, AuditTarget};
+    let event = AuditEvent::mutation(
+      "auth.mfa.enrolled",
+      AuditCategory::Auth,
+      Some(AuditTarget::entity("user", completed.user.id, None)),
+      AuditActor::user(completed.user.id, None),
+      None,
+      None,
+    );
+    state.audit_recorder().record(event).await;
+  }
+
+  let user_resp = SessionUserResponse {
+    id: completed.user.id,
+    email: completed.user.email,
+    avatar_url: completed.user.avatar_url,
+    name: completed.user.name,
+    disabled: completed.user.disabled,
+    has_password: completed.user.password_hash.is_some(),
+    email_verified: completed.user.email_verified_at.is_some(),
+  };
+  let mut resp = Json(MfaEnrollChallengeConfirmResponse {
+    user: user_resp,
+    recovery_codes: enrolled.recovery_codes,
+  })
+  .into_response();
+  add_session_cookies(
+    resp.headers_mut(),
+    &state,
+    completed.session.user_id,
+    &completed.session,
+  );
+  Ok(resp)
 }
 
 /// `POST /api/auth/magic-link` — consume a magic-link OTP and create a session.
@@ -925,12 +1267,20 @@ pub async fn get_avatar(State(state): State<ApiState>, Path(id): Path<String>) -
   response
     .headers_mut()
     .insert(CONTENT_LENGTH, HeaderValue::from(blob.content_length));
+  response.headers_mut().insert(
+    axum::http::header::CONTENT_SECURITY_POLICY,
+    HeaderValue::from_static("sandbox"),
+  );
+  response.headers_mut().insert(
+    axum::http::header::X_CONTENT_TYPE_OPTIONS,
+    HeaderValue::from_static("nosniff"),
+  );
 
   Ok(response)
 }
 
 /// Build a sign-in response that includes the user JSON body and session cookies.
-fn create_session_user_response(state: &ApiState, user: AuthUser, session: AuthSession) -> Response {
+pub(crate) fn create_session_user_response(state: &ApiState, user: AuthUser, session: AuthSession) -> Response {
   let mut response = Json(SessionUserResponse::from(user.clone())).into_response();
   add_session_cookies(response.headers_mut(), state, user.id, &session);
   response

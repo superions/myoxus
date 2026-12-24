@@ -6,6 +6,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 COMPOSE_FILE="$REPO_ROOT/build/server/docker-compose.multi-instance.yml"
+SENTINEL_COMPOSE_FILE="$REPO_ROOT/build/server/docker-compose.multi-instance-sentinel.yml"
 RUN_ID="${MYOXUS_MI_RUN_ID_OVERRIDE:-$(
   node -e 'process.stdout.write(`${process.pid}-${require("node:crypto").randomBytes(5).toString("hex")}`)'
 )}"
@@ -16,6 +17,7 @@ case "$RUN_ID" in
     ;;
 esac
 PROJECT="myoxus-mi-$RUN_ID"
+SENTINEL_PROJECT="myoxus-mi-sentinel-$RUN_ID"
 FIXTURE_ROOT="$(mktemp -d)"
 IMAGE="myoxus-server-mi-test:$RUN_ID"
 SUCCESS=0
@@ -32,6 +34,8 @@ export MYOXUS_MI_COOKIE_JAR="$FIXTURE_ROOT/cookies"
 export MYOXUS_MI_RUN_ID="$RUN_ID"
 
 COMPOSE=(docker compose -p "$PROJECT" -f "$COMPOSE_FILE")
+SENTINEL_COMPOSE=(docker compose -p "$SENTINEL_PROJECT" -f "$SENTINEL_COMPOSE_FILE")
+SENTINEL_STARTED=0
 
 cleanup() {
   local exit_code=$?
@@ -40,8 +44,14 @@ cleanup() {
     printf '%s\n' "==> bounded multi-instance diagnostics" >&2
     "${COMPOSE[@]}" ps >&2 2>/dev/null || true
     "${COMPOSE[@]}" logs --no-color --tail 200 >&2 2>/dev/null || true
+    if [ "$SENTINEL_STARTED" -eq 1 ]; then
+      printf '%s\n' "==> bounded multi-instance sentinel diagnostics" >&2
+      "${SENTINEL_COMPOSE[@]}" ps >&2 2>/dev/null || true
+      "${SENTINEL_COMPOSE[@]}" logs --no-color --tail 200 >&2 2>/dev/null || true
+    fi
   fi
   "${COMPOSE[@]}" down -v --remove-orphans --timeout 10 >/dev/null 2>&1 || true
+  "${SENTINEL_COMPOSE[@]}" down -v --remove-orphans --timeout 10 >/dev/null 2>&1 || true
   docker image rm "$IMAGE" >/dev/null 2>&1 || true
   rm -rf "$FIXTURE_ROOT"
   exit "$exit_code"
@@ -70,8 +80,9 @@ server_version="$(
     --print-version
 )"
 
-printf '%s\n' "==> validate isolated compose topology"
+printf '%s\n' "==> validate isolated compose topologies"
 "${COMPOSE[@]}" config --quiet
+"${SENTINEL_COMPOSE[@]}" config --quiet
 
 printf '%s\n' "==> build one server image for both API nodes"
 if [ -n "${MYOXUS_MI_PREBUILT_IMAGE:-}" ]; then
@@ -166,5 +177,56 @@ docker run --rm --network none --user 1000:999 \
 "$SCRIPT_DIR/smoke-multi-instance.sh"
 node "$SCRIPT_DIR/smoke-multi-instance-realtime.mjs"
 
+# Tear down the single-Valkey stack before starting the Sentinel HA failover
+# stack so peak container memory remains bounded on smaller dev/CI hosts.
+"${COMPOSE[@]}" down -v --remove-orphans --timeout 10 >/dev/null 2>&1 || true
+
+printf '%s\n' "==> start isolated two-node Valkey Sentinel HA topology"
+SENTINEL_STARTED=1
+"${SENTINEL_COMPOSE[@]}" up -d --wait --wait-timeout 240
+
+published_sentinel_port() {
+  local service="$1"
+  local container_port="$2"
+  local endpoint
+  endpoint="$("${SENTINEL_COMPOSE[@]}" port "$service" "$container_port" | tail -n 1)"
+  endpoint="${endpoint##*:}"
+  case "$endpoint" in
+    '' | *[!0-9]*)
+      printf '%s\n' "invalid published port for sentinel $service: $endpoint" >&2
+      return 1
+      ;;
+  esac
+  printf '%s' "$endpoint"
+}
+
+export MYOXUS_MI_PROJECT="$SENTINEL_PROJECT"
+export MYOXUS_MI_API1_URL="http://127.0.0.1:$(published_sentinel_port api-1 3001)"
+export MYOXUS_MI_API2_URL="http://127.0.0.1:$(published_sentinel_port api-2 3001)"
+export MYOXUS_MI_GATEWAY_URL="http://127.0.0.1:$(published_sentinel_port gateway 8080)"
+
+printf '%s\n' "==> provision ephemeral users in Sentinel HA topology"
+"${SENTINEL_COMPOSE[@]}" run --rm -T --no-deps api-1 \
+  myoxus-cli users create --email "$MYOXUS_MI_ADMIN_EMAIL" --name "Sentinel HA fixture" \
+  >/dev/null
+printf '%s\n' "$MYOXUS_MI_ADMIN_PASSWORD" \
+  | "${SENTINEL_COMPOSE[@]}" run --rm -T --no-deps api-1 \
+      myoxus-cli users set-password "$MYOXUS_MI_ADMIN_EMAIL" --password-stdin \
+      >/dev/null
+"${SENTINEL_COMPOSE[@]}" run --rm -T --no-deps api-1 \
+  myoxus-cli users set-admin "$MYOXUS_MI_ADMIN_EMAIL" >/dev/null
+
+"${SENTINEL_COMPOSE[@]}" run --rm -T --no-deps api-1 \
+  myoxus-cli users create --email "$outsider_email" --name "Sentinel outsider fixture" >/dev/null
+printf '%s\n' "$MYOXUS_MI_ADMIN_PASSWORD" \
+  | "${SENTINEL_COMPOSE[@]}" run --rm -T --no-deps api-1 \
+      myoxus-cli users set-password "$outsider_email" --password-stdin >/dev/null
+
+printf '%s\n' "==> verify CLI system doctor over Sentinel HA"
+"${SENTINEL_COMPOSE[@]}" run --rm -T --no-deps api-1 \
+  myoxus-cli system doctor >/dev/null
+
+node "$SCRIPT_DIR/smoke-multi-instance-sentinel.mjs"
+
 SUCCESS=1
-printf '%s\n' "multi-instance lifecycle gate passed"
+printf '%s\n' "multi-instance lifecycle + Sentinel HA failover gate passed"

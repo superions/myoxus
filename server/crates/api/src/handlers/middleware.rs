@@ -22,9 +22,11 @@ use axum::{
   middleware::Next,
   response::{IntoResponse, Json},
 };
+use opentelemetry::trace::TraceContextExt as _;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use tracing::{Instrument, Level, debug, info, instrument, span, warn};
+use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 
 use crate::request_id::RequestId;
 use crate::state::ApiState;
@@ -62,6 +64,8 @@ pub(crate) async fn logger_middleware(
   let uri = request.uri().path().to_string();
   let request_id = request.extensions().get::<RequestId>().cloned().unwrap_or_default();
 
+  let parent_context = crate::otlp::extract_http_parent_context(request.headers());
+
   let span = span!(
       Level::INFO,
       "request",
@@ -69,6 +73,9 @@ pub(crate) async fn logger_middleware(
       uri = %uri,
       request_id = %request_id.0
   );
+  if parent_context.span().span_context().is_valid() {
+    let _ = span.set_parent(parent_context);
+  }
 
   // Enter on each poll, never hold a synchronous span guard across await.
   async move {
@@ -78,7 +85,7 @@ pub(crate) async fn logger_middleware(
 
     let latency = start.elapsed();
     let status = response.status();
-    state.record_request_metrics(status.as_u16(), latency);
+    state.record_http_request(crate::state::classify_http_route_group(&uri), status.as_u16(), latency);
 
     info!(
         status = %status.as_u16(),
@@ -102,13 +109,19 @@ pub(crate) fn throttle_route_policy(path: &str) -> ThrottleRoutePolicy {
   }
 
   if path.starts_with("/api/auth/sign-in")
+    || path.starts_with("/api/auth/mfa/")
+    || path.starts_with("/api/auth/webauthn/")
+    || path == "/scim/v2"
+    || path.starts_with("/scim/v2/")
     || path.starts_with("/api/auth/magic-link")
     || path.starts_with("/api/auth/open-app/sign-in")
     || path.starts_with("/api/auth/open-app/sign-in-code")
     || path.starts_with("/api/auth/challenge")
     || matches!(
       path,
-      "/api/auth/mcp/oauth/authorize"
+      "/api/auth/saml/login"
+        | "/api/auth/saml/acs"
+        | "/api/auth/mcp/oauth/authorize"
         | "/api/auth/mcp/oauth/login"
         | "/api/auth/mcp/oauth/consent"
         | "/api/auth/mcp/oauth/token"
@@ -152,6 +165,10 @@ pub(crate) fn throttle_scope(path: &str) -> &'static str {
     "calendar"
   } else if path.starts_with("/rpc/") {
     "rpc"
+  } else if path.starts_with("/api/auth/saml/") {
+    "saml"
+  } else if path == "/scim/v2" || path.starts_with("/scim/v2/") {
+    "scim"
   } else if path.starts_with("/api/auth/mcp/oauth/") && !path.starts_with("/api/auth/mcp/oauth/assets/") {
     "mcp-oauth"
   } else if path.starts_with("/api/auth/") {
@@ -561,5 +578,47 @@ mod tests {
     headers.insert("x-forwarded-for", "203.0.113.77".parse().unwrap());
     let peer = Some(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 9999)));
     assert_eq!(throttle_client_id(&headers, peer), "203.0.113.77");
+  }
+
+  /// V1P2-18 Area 2: every SAML, MFA, WebAuthn, SCIM, and MCP OAuth auth
+  /// endpoint must be classified as `ProtectedStrict`.
+  #[test]
+  fn throttle_route_policy_enforces_protected_strict_on_all_security_endpoints() {
+    for strict_path in [
+      "/api/auth/sign-in",
+      "/api/auth/mfa/verify",
+      "/api/auth/mfa/enroll-challenge/begin",
+      "/api/auth/mfa/enroll-challenge/confirm",
+      "/api/auth/webauthn/register/begin",
+      "/api/auth/webauthn/register/finish",
+      "/api/auth/webauthn/authenticate/begin",
+      "/api/auth/webauthn/authenticate/finish",
+      "/api/auth/saml/login",
+      "/api/auth/saml/acs",
+      "/scim/v2",
+      "/scim/v2/ServiceProviderConfig",
+      "/scim/v2/Users",
+      "/scim/v2/Users/123",
+      "/scim/v2/Groups",
+      "/api/auth/mcp/oauth/authorize",
+      "/api/auth/mcp/oauth/login",
+      "/api/auth/mcp/oauth/consent",
+      "/api/auth/mcp/oauth/token",
+      "/api/auth/mcp/oauth/revoke",
+      "/api/auth/mcp/oauth/connections",
+    ] {
+      assert_eq!(
+        throttle_route_policy(strict_path),
+        ThrottleRoutePolicy::ProtectedStrict,
+        "security endpoint {strict_path} must use ProtectedStrict throttle policy"
+      );
+    }
+    for exempt_path in ["/health", "/ready", "/live", "/metrics", "/metrics/prometheus"] {
+      assert_eq!(
+        throttle_route_policy(exempt_path),
+        ThrottleRoutePolicy::NoThrottle,
+        "probe endpoint {exempt_path} must remain NoThrottle"
+      );
+    }
   }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 import {
+  accessibleTooltipLabel,
   type TooltipAlign,
   type TooltipSide,
   Tooltip,
@@ -24,6 +25,7 @@ import {
 import { withUnit } from "./css-utils";
 import { cssVar } from "@myoxus/theme";
 import { IconButton } from "./button";
+import { useI18n } from "@myoxus/i18n";
 import { CloseIcon } from "@myoxus/icons/react";
 
 type AvatarKind = "document" | "generic" | "user" | "workspace";
@@ -210,6 +212,7 @@ export function Avatar({
 }: AvatarProps) {
   // Shared fallback rendering prevents square-frame/avatar regressions when
   // Admin and Web both display compact workspace or user marks.
+  const t = useI18n();
   const fallbackLabel = getAvatarFallbackLabel(name, size);
   const resolvedSource = useResolvedAvatarSource(url, image);
   const [showEditChrome, setShowEditChrome] = useState(false);
@@ -241,12 +244,17 @@ export function Avatar({
         boxShadow: "none",
         ...(!resolvedSource && colorfulFallback
           ? {
-              "--avatar-bg": cssVar("primaryColor"),
-              "--avatar-color": cssVar("pureWhite"),
+              // Paired semantic button tokens maintain >= 4.5:1 contrast across Light and Dark themes.
+              "--avatar-bg":
+                "var(--myoxus-sem-button-primary-bg, var(--myoxus-primary-color))",
+              "--avatar-color":
+                "var(--myoxus-sem-button-primary-fg, var(--myoxus-branding-button-primary-fg, var(--myoxus-pure-white)))",
               "--avatar-placeholder-fz":
                 "min(var(--mantine-font-size-nav, var(--mantine-font-size-md)), calc(var(--avatar-size) / 2))",
-              background: cssVar("primaryColor"),
-              color: cssVar("pureWhite"),
+              background:
+                "var(--myoxus-sem-button-primary-bg, var(--myoxus-primary-color))",
+              color:
+                "var(--myoxus-sem-button-primary-fg, var(--myoxus-branding-button-primary-fg, var(--myoxus-pure-white)))",
               letterSpacing: "0",
             }
           : null),
@@ -259,7 +267,12 @@ export function Avatar({
       data-avatar-kind={kind}
       data-myoxus-ui-role={uiRole ?? `avatar:${kind}`}
     >
-      {!resolvedSource ? (children ?? fallbackLabel) : undefined}
+      {children ??
+        (fallbackLabel ? (
+          <Box component="span" aria-hidden="true">
+            {fallbackLabel}
+          </Box>
+        ) : undefined)}
     </MantineAvatar>
   );
 
@@ -326,8 +339,9 @@ export function Avatar({
             title={removeButtonProps?.title}
             aria-label={
               removeButtonProps?.["aria-label"] ??
+              accessibleTooltipLabel(removeTooltipOptions?.content) ??
               humanizeAccessibleToken(removeButtonProps?.["data-testid"]) ??
-              "Remove avatar"
+              t["com.myoxus.common.remove"]()
             }
             onClick={handleRemove}
             style={{

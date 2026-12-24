@@ -409,10 +409,11 @@ test("creates the original Task, edits it across two Projects and preserves clos
     const progressField = second.fields.find(
       (field) => field.id === role(second, "task.progress"),
     )!;
+    const inlineTriggerName = (label: string) =>
+      new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?::|$)`);
     const openProgress = async () => {
       const edit = detail.getByRole("button", {
-        name: progressField.name,
-        exact: true,
+        name: inlineTriggerName(progressField.name),
       });
       if (await edit.isVisible()) {
         await edit.click();
@@ -516,7 +517,7 @@ test("creates the original Task, edits it across two Projects and preserves clos
       detail.getByRole("textbox", { name: "Title", exact: true }),
     ).toHaveCount(0);
     await expect(
-      detail.getByRole("button", { name: "Title", exact: true }),
+      detail.getByRole("button", { name: /^Title(?::|$)/ }),
     ).toContainText(subtaskTitle);
     await expect(
       section.getByRole("button", {
@@ -594,8 +595,7 @@ test("creates the original Task, edits it across two Projects and preserves clos
     dependencyContext.hash = "task-blocking-context";
     const blocking = detail.getByTestId("database-task-blocking");
     const currentTitle = detail.getByRole("button", {
-      name: "Title",
-      exact: true,
+      name: /^Title(?::|$)/,
     });
     const blockingURL = (id: string) => {
       const url = new URL(dependencyContext);
@@ -2362,22 +2362,24 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
     };
     await page.goto(taskURL);
     await expect(
-      taskDetail.getByRole("button", { name: "Title", exact: true }),
+      taskDetail.getByRole("button", { name: /^Title(?::|$)/ }),
     ).toContainText("Meeting follow-up");
     const setStatus = async (name: string) => {
-      await taskDetail
-        .getByRole("combobox", { name: statusName, exact: true })
-        .click();
+      const statusBox = taskDetail.getByRole("combobox", {
+        name: statusName,
+        exact: true,
+      });
+      const option = page.getByRole("option", { name, exact: true });
+      await statusBox.click();
+      await expect(option).toBeVisible();
       const saved = page.waitForResponse(
         (response) =>
           response.request().headers()["x-operation-name"] ===
           "updateDatabaseCellValue",
       );
-      await page.getByRole("option", { name, exact: true }).click();
+      await option.click();
       expect((await (await saved).json()).errors).toBeUndefined();
-      await expect(
-        taskDetail.getByRole("combobox", { name: statusName, exact: true }),
-      ).toHaveValue(name);
+      await expect(statusBox).toHaveValue(name);
     };
     await setStatus("To do");
     await taskDetail
@@ -2479,7 +2481,7 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
     );
     await switchActor(recipientCookies, taskURL);
     await expect(
-      taskDetail.getByRole("button", { name: "Title", exact: true }),
+      taskDetail.getByRole("button", { name: /^Title(?::|$)/ }),
     ).toContainText("Meeting follow-up");
     await taskDetail.getByTestId("database-row-action-menu").click();
     await page
@@ -2496,14 +2498,15 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
 
     await switchActor(f.cookies, taskURL);
     await expect(
-      taskDetail.getByRole("button", { name: "Title", exact: true }),
+      taskDetail.getByRole("button", { name: /^Title(?::|$)/ }),
     ).toContainText("Meeting follow-up");
     const assigneesName = f.project.fields.find(
       (field) => field.id === role(f.project, "task.assignees"),
     )!.name;
     const assigneesTrigger = taskDetail.getByRole("button", {
-      name: assigneesName,
-      exact: true,
+      name: new RegExp(
+        `^${assigneesName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?::|$)`,
+      ),
     });
     if (await assigneesTrigger.isVisible()) {
       await assigneesTrigger.click();
@@ -2530,6 +2533,7 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
       .click();
     expect((await (await assigned).json()).errors).toBeUndefined();
     await page.keyboard.press("Escape");
+    await expect(assigneesEditor).toHaveCount(0);
     await expect
       .poll(
         async () =>
@@ -2540,8 +2544,9 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
       .toEqual([recipient.id]);
     await setStatus("In progress");
     const dueTrigger = taskDetail.getByRole("button", {
-      name: dueName,
-      exact: true,
+      name: new RegExp(
+        `^${dueName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?::|$)`,
+      ),
     });
     if (await dueTrigger.isVisible()) {
       await dueTrigger.click();
@@ -2628,7 +2633,7 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
       ]);
     const inboxDetail = page.getByRole("dialog", { name: /Task details/ });
     await expect(
-      inboxDetail.getByRole("button", { name: "Title", exact: true }),
+      inboxDetail.getByRole("button", { name: /^Title(?::|$)/ }),
     ).toContainText("Meeting follow-up");
     await expect
       .poll(
@@ -2643,7 +2648,7 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
     // Open the newest native card after proving both status/due deliveries.
     await changedCards.nth(0).click();
     await expect(
-      inboxDetail.getByRole("button", { name: "Title", exact: true }),
+      inboxDetail.getByRole("button", { name: /^Title(?::|$)/ }),
     ).toContainText("Meeting follow-up");
     await expect
       .poll(
@@ -2668,7 +2673,7 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
       .getByRole("button", { name: childTitle, exact: true })
       .click();
     await expect(
-      inboxDetail.getByRole("button", { name: "Title", exact: true }),
+      inboxDetail.getByRole("button", { name: /^Title(?::|$)/ }),
     ).toContainText(childTitle);
     await expect(
       inboxDetail
@@ -2692,7 +2697,7 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
       .getByRole("button", { name: "Back", exact: true })
       .click();
     await expect(
-      inboxDetail.getByRole("button", { name: "Title", exact: true }),
+      inboxDetail.getByRole("button", { name: /^Title(?::|$)/ }),
     ).toContainText("Meeting follow-up");
     await expect(
       inboxDetail.getByTestId("database-task-relations"),
@@ -2730,7 +2735,7 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
       .click();
     const reopenedTaskDetail = page.getByTestId("context-surface-task-details");
     await expect(
-      reopenedTaskDetail.getByRole("button", { name: "Title", exact: true }),
+      reopenedTaskDetail.getByRole("button", { name: /^Title(?::|$)/ }),
     ).toContainText("Meeting follow-up");
     await reopenedTaskDetail.getByTestId("database-row-action-menu").click();
     await page

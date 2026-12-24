@@ -224,6 +224,15 @@ mod tests {
       Ok(Vec::new())
     }
 
+    async fn list_cursor(
+      &self,
+      _filter: AuditFilter,
+      _after: Option<myoxus_domain::audit::AuditCursor>,
+      _limit: i64,
+    ) -> Result<Vec<AuditEntry>, AuditError> {
+      Ok(Vec::new())
+    }
+
     async fn count(&self, _filter: AuditFilter) -> Result<i64, AuditError> {
       Ok(0)
     }
@@ -271,6 +280,7 @@ mod tests {
       failed_reason: None,
       heartbeat: None,
       return_value: None,
+      trace_context: None,
     }
   }
 

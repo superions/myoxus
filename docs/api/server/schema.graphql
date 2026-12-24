@@ -8,6 +8,18 @@ type AccessToken {
   name: String!
 }
 
+"""
+Active authenticated session projection for self-service session inventory.
+"""
+type ActiveSessionType {
+  createdAt: DateTime!
+  expiresAt: DateTime!
+  id: ID!
+  ipAddress: String
+  isCurrent: Boolean!
+  userAgent: String
+}
+
 input AddContextBlobInput {
   blobId: String!
   contextId: String!
@@ -976,6 +988,10 @@ type AdminRoot {
   """
   createChangePasswordUrl(callbackUrl: String, userId: String!): String!
   """
+  Create a new hashed SCIM 2.0 bearer token; plaintext secret is returned strictly once.
+  """
+  createScimToken(label: String!): AdminScimTokenSecret!
+  """
   Create a user (replaces flat-root `createUser`).
   """
   createUser(input: CreateUserInput!): UserType!
@@ -1092,6 +1108,13 @@ type AdminRoot {
   flushTelemetry: AdminTelemetryFlushResultType!
   gitTokenRotationProviders: [GitTokenRotationProvider!]!
   gitTokenRotationStatus(profileId: String!): GitTokenRotationStatus
+  """
+  Import SAML 2.0 IdP metadata from an uploaded XML document or HTTPS metadata URL.
+  """
+  importSamlIdpMetadata(
+    url: String
+    xml: String
+  ): AdminSamlMetadataImportResult!
   """
   Import a template bundle (replaces `templateRegistry { importTemplate(...) }`).
   """
@@ -1307,6 +1330,14 @@ type AdminRoot {
   """
   retryJob(jobId: String!, queueName: String!): AdminQueueMutationResultType!
   """
+  Revoke an active SCIM 2.0 bearer token immediately.
+  """
+  revokeScimToken(id: ID!): AdminScimToken!
+  """
+  Rotate an existing SCIM 2.0 bearer token, revoking the previous secret and issuing a replacement.
+  """
+  rotateScimToken(id: ID!): AdminScimTokenSecret!
+  """
   Audited, explicitly confirmed execution of Mark-and-Sweep Blob GC (bytes deleted before DB metadata).
   """
   runBlobGc(
@@ -1315,6 +1346,10 @@ type AdminRoot {
     gracePeriodHours: Int
   ): AdminBlobGcReportType!
   runGitTokenRotationNow(profileId: String!): GitTokenRotationStatus!
+  """
+  List SCIM 2.0 bearer tokens (redacted metadata only; raw secrets are never returned).
+  """
+  scimTokens: [AdminScimToken!]!
   """
   Send a test email (replaces flat-root `sendTestEmail`).
   """
@@ -1441,6 +1476,10 @@ type AdminRoot {
     config: JSON!
     sampleClaims: JSON
   ): AdminOidcProviderTestResult!
+  """
+  Run non-mutating SAML 2.0 SP diagnostics (config, certificates, SP keypair, metadata URL, OU mappings).
+  """
+  testSamlProvider(config: JSON): AdminSamlDiagnosticResult!
   """
   Server-owned theme/font/branding catalog. Admin-only.
   """
@@ -1677,6 +1716,76 @@ type AdminRoot {
 }
 
 """
+Summary of one configured IdP X.509 signing certificate.
+"""
+type AdminSamlCertificateInfo {
+  expired: Boolean!
+  expiresWithin30Days: Boolean!
+  issuer: String!
+  notAfter: String!
+  notBefore: String!
+  sha256Fingerprint: String!
+  subject: String!
+}
+
+"""
+Structured result of one diagnostic check executed by `admin.testSamlProvider`.
+"""
+type AdminSamlDiagnosticCheck {
+  detail: String!
+  name: String!
+  ok: Boolean!
+}
+
+"""
+Complete SAML 2.0 SP diagnostic report returned by `admin.testSamlProvider`.
+Never echoes private keys, secrets, or raw upstream responses.
+"""
+type AdminSamlDiagnosticResult {
+  acsUrl: String!
+  certificates: [AdminSamlCertificateInfo!]!
+  checks: [AdminSamlDiagnosticCheck!]!
+  metadataUrl: String!
+  ok: Boolean!
+  spEntityId: String!
+  spKeypairConfigured: Boolean!
+  warnings: [String!]!
+}
+
+"""
+Parsed IdP metadata returned by `admin.importSamlIdpMetadata`.
+"""
+type AdminSamlMetadataImportResult {
+  entityId: String!
+  nameIdFormats: [String!]!
+  signingCerts: [String!]!
+  ssoUrl: String!
+  warnings: [String!]!
+}
+
+"""
+Redacted SCIM 2.0 bearer token metadata exposed in Admin Security.
+"""
+type AdminScimToken {
+  active: Boolean!
+  createdAt: DateTime!
+  createdBy: ID
+  id: ID!
+  label: String!
+  lastUsedAt: DateTime
+  revokedAt: DateTime
+  tokenPrefix: String!
+}
+
+"""
+One-time creation/rotation response containing the plaintext SCIM bearer token.
+"""
+type AdminScimTokenSecret {
+  plaintextToken: String!
+  token: AdminScimToken!
+}
+
+"""
 Admin-only server information type. Superset of `ServerConfigType`,
 additionally exposing fields that should not be visible to unauthenticated users.
 Accessible only via `admin { serverInfo { ... } }`.
@@ -1701,6 +1810,11 @@ type AdminServerInfoType {
   Client settings (admin-configurable). Includes the operator-set download URL.
   """
   client: ServerClientConfigType!
+  """
+  Non-blocking Server ↔ Desktop version compatibility floors.
+  Separate from Browser Web's `clientUpdateControl` control plane.
+  """
+  clientCompatibility: ClientCompatibility!
   credentialsRequirement: CredentialsRequirementType!
   deploymentType: ServerDeploymentType!
   features: [ServerFeature!]!
@@ -1728,6 +1842,14 @@ type AdminServerInfoType {
   renderer and cache limits remain operator-private.
   """
   preview: ServerPreviewClientConfigType!
+  """
+  Configured button label for SAML 2.0 SSO when usable.
+  """
+  samlDisplayName: String
+  """
+  Whether SP-initiated SAML 2.0 SSO is enabled and usable for browser sign-in.
+  """
+  samlEnabled: Boolean!
   """
   Capability is resolved outside the cached serverConfig value so a live
   config change or observed service failure cannot leave stale readiness.
@@ -2173,6 +2295,7 @@ type ApiMutationRoot {
     input: AttachDatabaseRowContentDocumentInput!
   ): DatabaseRowRecord!
   auth: MutationRoot!
+  beginTotpEnrollment: TotpEnrollmentSetupType!
   bindCalcRange(input: BindCalcRangeInput!): String!
   bootstrapWorkspaceTags(
     input: BootstrapWorkspaceTagsInput!
@@ -2257,6 +2380,7 @@ type ApiMutationRoot {
   ): TaskPreparationConfiguration!
   configureTaskRecurrence(input: ConfigureTaskRecurrenceInput!): TaskRecurrence!
   confirmTaskCorrections(input: ConfirmTaskCorrectionsInput!): TaskMaintenance!
+  confirmTotpEnrollment(code: String!): TotpRecoveryCodesPayload!
   controlWorkspaceEventRecurrence(
     action: CalendarTimingAction!
     eventId: String!
@@ -2450,6 +2574,7 @@ type ApiMutationRoot {
     folderId: String
     workspaceId: String!
   ): DeleteOverviewDocumentResult!
+  deletePasskey(id: ID!): Boolean!
   deleteReply(id: String!): Boolean!
   deleteWorkspace(id: String!): Boolean!
   """
@@ -2473,6 +2598,7 @@ type ApiMutationRoot {
     keyType: String!
     port: Int!
   ): Boolean!
+  disableTotpMfa(code: String!): Boolean!
   disableWorkspaceAutomation(
     input: DisableWorkspaceAutomationInput!
   ): WorkspaceAutomationType!
@@ -2609,6 +2735,7 @@ type ApiMutationRoot {
     workspaceId: String!
   ): DateTime!
   refreshUserSubscriptions: [SubscriptionType!]!
+  regenerateMfaRecoveryCodes(code: String!): TotpRecoveryCodesPayload!
   releaseDeletedBlobs(workspaceId: String!): Boolean!
   removeAvatar: RemoveAvatar!
   removeContextBlob(options: RemoveContextBlobInput!): Boolean!
@@ -2620,6 +2747,7 @@ type ApiMutationRoot {
   """
   removeOrganizationUnitMemberAsManager(unitId: ID!, userId: ID!): Boolean!
   removeWorkspaceEmbeddingFiles(fileId: String!, workspaceId: String!): Boolean!
+  renamePasskey(id: ID!, label: String!): PasskeyCredentialType!
   renameWorkspaceTag(input: RenameWorkspaceTagInput!): WorkspaceTag!
   reopenComment(commentId: String!): CommentType!
   reorderDatabaseFields(
@@ -2692,6 +2820,7 @@ type ApiMutationRoot {
     input: RetryWorkspaceCreationInput!
   ): WorkspaceCreationResultType
   retryWorkspaceImportCleanup(workspaceImportId: ID!): WorkspaceImportType!
+  revokeActiveSession(sessionId: ID!): Boolean!
   """
   Revoke an MCP API key (root-level alias).
   """
@@ -2699,6 +2828,7 @@ type ApiMutationRoot {
   revokeDocUserRoles(input: RevokeDocUserRoleInput!): Boolean!
   revokeInviteLink(workspaceId: String!): Boolean!
   revokeMember(userId: String!, workspaceId: String!): Boolean!
+  revokeOtherSessions: Int!
   revokePublicDoc(docId: String!, workspaceId: String!): DocType!
   revokeUserAccessToken(id: String!): Boolean!
   revokeWorkspaceInviteLink(workspaceId: String!): Boolean!
@@ -2958,6 +3088,7 @@ type ApiMutationRoot {
 }
 
 type ApiQueryRoot {
+  activeSessions: [ActiveSessionType!]!
   admin: AdminRoot!
   aggregate(
     language: String
@@ -4608,6 +4739,20 @@ input ClearDatabaseCellValueInput {
   fieldId: ID!
   force: Boolean
   rowId: ID!
+}
+
+"""
+Non-blocking Server ↔ Desktop version compatibility floors exposed in `serverConfig`.
+"""
+type ClientCompatibility {
+  """
+  Minimum Desktop client SemVer version compatible with this server.
+  """
+  minDesktopVersion: String!
+  """
+  Minimum Socket.IO sync client SemVer version accepted by this server.
+  """
+  minWebSocketProtocolVersion: String!
 }
 
 type ClientUpdateCompletion {
@@ -9147,10 +9292,9 @@ enum FeatureType {
   FreePlan
   LifetimeProPlan
   """
-  Globale Manager-Capability: schaltet einen User als _potenziellen_
-  Manager frei. Wirksam erst in Kombination mit einer
-  `organization_unit_member.role='manager'`-Mitgliedschaft (Learning
-  LRN-20260502-ORG-A-01).
+  Global manager capability that enables a user as a potential
+  organizational unit manager. Effective only in combination with an active
+  `organization_unit_member.role = 'manager'` membership.
   """
   Manager
   ProPlan
@@ -10362,6 +10506,10 @@ type MutationRoot {
   attachDatabaseRowContentDocument(
     input: AttachDatabaseRowContentDocumentInput!
   ): DatabaseRowRecord!
+  """
+  Begin local TOTP MFA enrollment and return the one-time secret and `otpauth://` URI.
+  """
+  beginTotpEnrollment: TotpEnrollmentSetupType!
   bootstrapWorkspaceTags(
     input: BootstrapWorkspaceTagsInput!
   ): WorkspaceTagBootstrapResultObjectType!
@@ -10415,6 +10563,10 @@ type MutationRoot {
   ): TaskPreparationConfiguration!
   configureTaskRecurrence(input: ConfigureTaskRecurrenceInput!): TaskRecurrence!
   confirmTaskCorrections(input: ConfirmTaskCorrectionsInput!): TaskMaintenance!
+  """
+  Confirm local TOTP MFA enrollment with a 6-digit code and return single-use recovery codes once.
+  """
+  confirmTotpEnrollment(code: String!): TotpRecoveryCodesPayload!
   controlWorkspaceEventRecurrence(
     action: CalendarTimingAction!
     eventId: String!
@@ -10567,6 +10719,10 @@ type MutationRoot {
     folderId: String
     workspaceId: String!
   ): DeleteOverviewDocumentResult!
+  """
+  Delete a registered Passkey / WebAuthn credential owned by the caller.
+  """
+  deletePasskey(id: ID!): Boolean!
   deleteReply(id: String!): Boolean!
   deleteWorkspace(id: String!): Boolean!
   """
@@ -10589,6 +10745,10 @@ type MutationRoot {
   detachDatabaseRowContentDocument(
     input: DetachDatabaseRowContentDocumentInput!
   ): DatabaseRowRecord!
+  """
+  Disable local TOTP MFA after verifying a live TOTP or recovery code and rotate session epoch.
+  """
+  disableTotpMfa(code: String!): Boolean!
   disableWorkspaceAutomation(
     input: DisableWorkspaceAutomationInput!
   ): WorkspaceAutomationType!
@@ -10680,8 +10840,16 @@ type MutationRoot {
   readAllNotifications: Boolean!
   readNotification(id: String!): Boolean!
   recolorWorkspaceTag(input: RecolorWorkspaceTagInput!): WorkspaceTag!
+  """
+  Regenerate single-use MFA recovery codes after verifying a live TOTP code.
+  """
+  regenerateMfaRecoveryCodes(code: String!): TotpRecoveryCodesPayload!
   releaseDeletedBlobs(workspaceId: String!): Boolean!
   removeAvatar: RemoveAvatar!
+  """
+  Rename a registered Passkey / WebAuthn credential owned by the caller.
+  """
+  renamePasskey(id: ID!, label: String!): PasskeyCredentialType!
   renameWorkspaceTag(input: RenameWorkspaceTagInput!): WorkspaceTag!
   reopenComment(commentId: String!): CommentType!
   reorderDatabaseFields(
@@ -10725,7 +10893,15 @@ type MutationRoot {
     input: RetryWorkspaceCreationInput!
   ): WorkspaceCreationResultType
   retryWorkspaceImportCleanup(workspaceImportId: ID!): WorkspaceImportType!
+  """
+  Revoke one active session owned by the caller (fails closed on foreign session IDs).
+  """
+  revokeActiveSession(sessionId: ID!): Boolean!
   revokeMember(userId: String!, workspaceId: String!): Boolean!
+  """
+  Revoke all other active sessions owned by the caller, preserving the current session.
+  """
+  revokeOtherSessions: Int!
   revokeUserAccessToken(id: String!): Boolean!
   revokeWorkspaceInviteLink(workspaceId: String!): Boolean!
   saveAssistantSetup(
@@ -11217,6 +11393,7 @@ enum OrganizationUnitMemberSourceEnum {
   Ldap
   Manual
   Oidc
+  Saml
   Scim
 }
 
@@ -11463,6 +11640,18 @@ input PaginationInput {
   Number of records to skip (offset pagination alternative).
   """
   offset: Int
+}
+
+"""
+Registered Passkey / WebAuthn credential metadata (never exposes public key bytes).
+"""
+type PasskeyCredentialType {
+  aaguid: String
+  createdAt: DateTime!
+  id: ID!
+  label: String!
+  lastUsedAt: DateTime
+  transports: [String!]!
 }
 
 """
@@ -12277,6 +12466,10 @@ input QueryChatHistoriesInput {
 }
 
 type QueryRoot {
+  """
+  List all active (non-revoked, unexpired) sessions owned by the authenticated caller.
+  """
+  activeSessions: [ActiveSessionType!]!
   aggregate(
     language: String
     query: String!
@@ -13050,6 +13243,11 @@ type ServerConfigType {
   Client settings (admin-configurable). Includes the operator-set download URL.
   """
   client: ServerClientConfigType!
+  """
+  Non-blocking Server ↔ Desktop version compatibility floors.
+  Separate from Browser Web's `clientUpdateControl` control plane.
+  """
+  clientCompatibility: ClientCompatibility!
   credentialsRequirement: CredentialsRequirementType!
   deploymentType: ServerDeploymentType!
   features: [ServerFeature!]!
@@ -13077,6 +13275,14 @@ type ServerConfigType {
   renderer and cache limits remain operator-private.
   """
   preview: ServerPreviewClientConfigType!
+  """
+  Configured button label for SAML 2.0 SSO when usable.
+  """
+  samlDisplayName: String
+  """
+  Whether SP-initiated SAML 2.0 SSO is enabled and usable for browser sign-in.
+  """
+  samlEnabled: Boolean!
   """
   Capability is resolved outside the cached serverConfig value so a live
   config change or observed service failure cannot leave stale readiness.
@@ -14161,6 +14367,23 @@ type TimeWindow {
   to: DateTime!
 }
 
+"""
+One-time TOTP enrollment secret and `otpauth://` provisioning URI returned
+before MFA confirmation. Never returned again once enabled.
+"""
+type TotpEnrollmentSetupType {
+  issuer: String!
+  otpauthUri: String!
+  secret: String!
+}
+
+"""
+One-time plaintext recovery codes returned upon TOTP confirmation or regeneration.
+"""
+type TotpRecoveryCodesPayload {
+  recoveryCodes: [String!]!
+}
+
 enum TranscriptionAvailability {
   Available
   Disabled
@@ -14945,6 +15168,10 @@ type UserSearchResult {
 
 type UserType {
   accessTokens: [AccessToken!]!
+  """
+  Active (non-revoked, unexpired) sessions owned by this user.
+  """
+  activeSessions: [ActiveSessionType!]!
   assistantPackages(context: AssistantContext!): [AssistantPackage!]!
   avatarUrl: String
   calendarAccounts: [CalendarAccountObjectType!]!
@@ -14956,11 +15183,31 @@ type UserType {
   hasPassword: Boolean!
   id: UUID!
   isAdmin: Boolean!
+  """
+  Timestamp when local TOTP MFA enrollment was confirmed, if enabled.
+  """
+  mfaConfirmedAt: DateTime
+  """
+  Whether local TOTP multi-factor authentication is currently enabled.
+  """
+  mfaEnabled: Boolean!
+  """
+  Number of unused single-use MFA recovery codes remaining for this account.
+  """
+  mfaRecoveryCodesRemaining: Int!
+  """
+  Whether instance MFA policy (`auth.mfa.require_for_*`) requires MFA for this user.
+  """
+  mfaRequiredByPolicy: Boolean!
   name: String
   notifications(
     filter: NotificationListFilterInput
     pagination: PaginationInput!
   ): PaginatedNotificationObjectType!
+  """
+  Registered Passkeys / WebAuthn credentials owned by this user.
+  """
+  passkeys: [PasskeyCredentialType!]!
   preferences: UserPreferencesType!
   prepareWorkspaceAssistant(
     input: PrepareWorkspaceAssistantInput!
@@ -16619,6 +16866,8 @@ type WorkspaceImportPreviewType {
 }
 
 enum WorkspaceImportSourceFormatInput {
+  ConfluenceZip
+  NotionZip
   ObsidianZip
   OkfBundle
 }
@@ -16630,8 +16879,10 @@ enum WorkspaceImportTargetModeInput {
 
 type WorkspaceImportTargetPlanType {
   assetIds: [ID!]!
+  confluence: JSON
   databaseIds: [ID!]!
   documentIds: [ID!]!
+  notion: JSON
   okf: JSON
   tagIds: [ID!]!
   vault: JSON

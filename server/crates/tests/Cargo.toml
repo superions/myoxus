@@ -5,27 +5,29 @@ name              = "myoxus-tests"
 version.workspace = true
 
 [dependencies]
+base64.workspace = true
+clap.workspace = true
+futures-util.workspace = true
+http.workspace = true
+jiff.workspace = true
 myoxus-contracts = { path = "../contracts" }
 rcgen.workspace = true
+reqwest.workspace = true
 rustls.workspace = true
-tokio = { workspace = true, features = [
-  "io-util",
-  "macros",
-  "net",
-  "rt-multi-thread",
-  "sync",
-] }
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio = { workspace = true, features = ["full"] }
 tokio-rustls.workspace = true
+tokio-tungstenite = { version = "0.30", default-features = false, features = [
+  "connect",
+  "handshake",
+] }
+uuid.workspace = true
 yjs = { path = "../yjs" }
 yrs.workspace = true
 
 [dev-dependencies]
-reqwest.workspace    = true
-serde.workspace      = true
-serde_json.workspace = true
-tokio                = { workspace = true, features = ["full"] }
-uuid.workspace       = true
-
 myoxus-api            = { path = "../api" }
 myoxus-application    = { path = "../application" }
 myoxus-infrastructure = { path = "../infrastructure" }

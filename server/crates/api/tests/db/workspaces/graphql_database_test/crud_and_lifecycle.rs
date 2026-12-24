@@ -2775,7 +2775,7 @@ fn pdb23_starter_templates_create_databases_and_reject_unknown_templates() {
     let templates = gql_data(&catalog, &["workspace", "databaseStarterTemplates"])
       .as_array()
       .expect("starter template catalog");
-    assert_eq!(templates.len(), 9);
+    assert_eq!(templates.len(), 10);
     assert!(
       templates.iter().all(|template| {
         template["importMappings"].as_array().is_some_and(|mappings| {

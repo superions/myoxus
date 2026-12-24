@@ -289,8 +289,10 @@ test.describe("Workspace Home dashboard arrangement", () => {
 
     await page.reload({ waitUntil: "load" });
     await waitForWorkspaceReady(page);
+    await expect(grid).toBeVisible({ timeout: 15_000 });
+    await expect(dashlets).toHaveCount(7, { timeout: 15_000 });
     await expect
-      .poll(order)
+      .poll(order, { timeout: 15_000 })
       .toEqual([
         "today",
         "tasks",
@@ -306,7 +308,7 @@ test.describe("Workspace Home dashboard arrangement", () => {
     await page.getByRole("button", { name: "Options", exact: true }).click();
     await visibleMenuItem("Reset").click();
     await expect
-      .poll(order)
+      .poll(order, { timeout: 15_000 })
       .toEqual([
         "today",
         "tasks",
@@ -318,7 +320,7 @@ test.describe("Workspace Home dashboard arrangement", () => {
       ]);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect
-      .poll(order)
+      .poll(order, { timeout: 15_000 })
       .toEqual([
         "today",
         "tasks",

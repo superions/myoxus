@@ -38,6 +38,8 @@ const DIAGNOSTIC_MESSAGE_KEYS: Record<string, I18nKey> = {
     "com.myoxus.workspace-import.diagnostic.vault-root",
   MIX_WORKSPACE_IMPORT_VAULT_ENTRIES_EXCLUDED:
     "com.myoxus.workspace-import.diagnostic.vault-entries-excluded",
+  MIX_WORKSPACE_IMPORT_VAULT_APPLY_UNAVAILABLE:
+    "com.myoxus.workspace-import.diagnostic.vault-apply-unavailable",
   MIX_WORKSPACE_IMPORT_VAULT_YAML_INVALID:
     "com.myoxus.workspace-import.diagnostic.vault-yaml-invalid",
   MIX_WORKSPACE_IMPORT_VAULT_CONTENT_NORMALIZED:
@@ -90,6 +92,8 @@ const FORMAT_KEYS: Record<string, I18nKey> = {
   snapshot_zip: "com.myoxus.workspace-import.format.snapshot-zip",
   obsidian_zip: "com.myoxus.workspace-import.format.obsidian-zip",
   okf_bundle: "com.myoxus.workspace-import.format.okf-bundle",
+  notion_zip: "com.myoxus.workspace-import.format.notion-zip",
+  confluence_zip: "com.myoxus.workspace-import.format.confluence-zip",
 };
 
 const CONFIRMATION_DIAGNOSTIC_CODES = new Set([

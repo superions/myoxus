@@ -535,3 +535,106 @@ async fn user_cli_exact_discovery_and_unpaged_list_exceed_old_scan_caps() {
   );
   result.expect("exact discovery and full list contract");
 }
+
+#[tokio::test]
+async fn users_reset_mfa_clears_totp_revokes_sessions_and_records_audit() {
+  let pool = PgPoolOptions::new()
+    .max_connections(4)
+    .connect(&database_url())
+    .await
+    .expect("connect to test PostgreSQL");
+  myoxus_infrastructure::migrations::run(&pool)
+    .await
+    .expect("apply migrations");
+
+  let suffix = Uuid::new_v4().simple().to_string();
+  let email = format!("cli-reset-mfa-{suffix}@test.local");
+  let namespace = format!("myoxus:cli-mfa:{suffix}");
+  let user_id = Uuid::new_v4();
+  let session_id = Uuid::new_v4();
+
+  let result: Result<()> = async {
+    sqlx::query(
+      "INSERT INTO users (id, email, name, status, created_at, updated_at) VALUES ($1, $2, 'MFA Lockout User', 'active', now(), now())",
+    )
+    .bind(user_id)
+    .bind(&email)
+    .execute(&pool)
+    .await?;
+
+    sqlx::query(
+      "INSERT INTO sessions (id, user_id, expires_at, refresh_after, created_at, updated_at) VALUES ($1, $2, now() + interval '1 day', now() + interval '12 hours', now(), now())",
+    )
+    .bind(session_id)
+    .bind(user_id)
+    .execute(&pool)
+    .await?;
+
+    let sealed = myoxus_infrastructure::crypto::encrypt("myoxus-change-me-private-key", b"12345678901234567890")
+      .context("seal test TOTP secret")?;
+    sqlx::query(
+      "INSERT INTO user_mfa_totp (user_id, encrypted_secret, enabled, confirmed_at) VALUES ($1, $2, TRUE, now())",
+    )
+    .bind(user_id)
+    .bind(sealed)
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+      "INSERT INTO user_mfa_recovery_codes (user_id, code_hash) VALUES ($1, 'hash-1'), ($1, 'hash-2')",
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await?;
+
+    // Without --confirm: fails cleanly without modifying MFA or sessions.
+    let unconfirmed = run_cli(&["users", "reset-mfa", &email], &namespace)?;
+    ensure!(!unconfirmed.status.success(), "reset-mfa without --confirm must fail");
+    let totp_still_there: i64 = sqlx::query_scalar("SELECT count(*) FROM user_mfa_totp WHERE user_id = $1")
+      .bind(user_id)
+      .fetch_one(&pool)
+      .await?;
+    ensure!(totp_still_there == 1);
+
+    // With --confirm --json: clears MFA, revokes active sessions, rotates epoch, writes auth audit row.
+    let confirmed = run_cli(&["--json", "users", "reset-mfa", &email, "--confirm"], &namespace)?;
+    ensure_success(&confirmed)?;
+    let out: Value = serde_json::from_slice(&confirmed.stdout)?;
+    ensure!(out["userId"] == user_id.to_string());
+    ensure!(out["hadMfa"] == true);
+    ensure!(out["revokedSessions"] == 1);
+
+    let totp_left: i64 = sqlx::query_scalar("SELECT count(*) FROM user_mfa_totp WHERE user_id = $1")
+      .bind(user_id)
+      .fetch_one(&pool)
+      .await?;
+    let codes_left: i64 = sqlx::query_scalar("SELECT count(*) FROM user_mfa_recovery_codes WHERE user_id = $1")
+      .bind(user_id)
+      .fetch_one(&pool)
+      .await?;
+    let active_sessions: i64 =
+      sqlx::query_scalar("SELECT count(*) FROM sessions WHERE user_id = $1 AND revoked_at IS NULL")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await?;
+    let audit_rows: i64 = sqlx::query_scalar(
+      "SELECT count(*) FROM admin_audit_log WHERE category = 'auth' AND event_key = 'auth.mfa.cli_reset' AND target_id = $1",
+    )
+    .bind(user_id.to_string())
+    .fetch_one(&pool)
+    .await?;
+
+    ensure!(totp_left == 0, "user_mfa_totp row must be deleted");
+    ensure!(codes_left == 0, "user_mfa_recovery_codes rows must be deleted");
+    ensure!(active_sessions == 0, "active sessions must be revoked");
+    ensure!(audit_rows >= 1, "auth.mfa.cli_reset audit entry must be recorded");
+    Ok(())
+  }
+  .await;
+
+  let _ = sqlx::query("DELETE FROM admin_audit_log WHERE target_id = $1")
+    .bind(user_id.to_string())
+    .execute(&pool)
+    .await;
+  let _ = cleanup_user(&pool, &email, Some(user_id)).await;
+  result.expect("users reset-mfa CLI contract");
+}

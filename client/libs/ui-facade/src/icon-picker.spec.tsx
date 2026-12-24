@@ -107,8 +107,11 @@ describe("icon picker visual contract", () => {
       screen.getByRole("button", { name: /Icon color|icon-picker.icon-color/ }),
     );
     const color = "var(--myoxus-text-highlight-foreground-purple)";
-    const choice = await screen.findByRole("button", { name: color });
+    const choice = await screen.findByRole("button", {
+      name: /Purple|palette\.purple/i,
+    });
     expect(view.container.contains(choice)).toBe(true);
+    expect(view.container.querySelector("main")).toBeNull();
     fireEvent.click(choice);
     fireEvent.click(screen.getByRole("button", { name: "Bold" }));
     expect(select).toHaveBeenCalledWith({

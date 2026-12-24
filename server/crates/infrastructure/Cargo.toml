@@ -76,6 +76,7 @@ zip.workspace = true
 [dev-dependencies]
 flate2.workspace   = true
 myoxus-tests       = { path = "../tests" }
+myoxus-worker      = { path = "../worker" }
 openssl.workspace  = true
 rcgen.workspace    = true
 tar.workspace      = true

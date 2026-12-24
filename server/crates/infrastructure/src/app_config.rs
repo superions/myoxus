@@ -437,17 +437,19 @@ async fn prepare_config_batch_locked(
     .bind(APP_CONFIG_WRITE_LOCK)
     .execute(&mut **tx)
     .await?;
-  if mutations.iter().any(is_oidc_provider_mutation) {
+  if mutations.iter().any(is_idp_mapping_mutation) {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
       .bind(crate::organization::ORGANIZATION_LIFECYCLE_LOCK)
       .execute(&mut **tx)
       .await?;
     for mutation in mutations {
-      if let ConfigMutation::Set { path, value } = mutation
-        && path.starts_with("oauth.providers.")
-      {
-        let provider_name = path.strip_prefix("oauth.providers.").unwrap_or(path);
-        validate_oidc_target_units(tx, provider_name, value).await?;
+      if let ConfigMutation::Set { path, value } = mutation {
+        if path.starts_with("oauth.providers.") {
+          let provider_name = path.strip_prefix("oauth.providers.").unwrap_or(path);
+          validate_oidc_target_units(tx, provider_name, value).await?;
+        } else if path == "auth.saml.group_mapping" {
+          validate_saml_target_units(tx, value).await?;
+        }
       }
     }
   }
@@ -642,6 +644,20 @@ fn normalize_config_mutations(mutations: &[ConfigMutation]) -> Result<Vec<Config
               message: error.to_string(),
             }
           })?
+        } else if path == "auth.saml.attribute_mapping" {
+          myoxus_contracts::saml_config::normalize_saml_attribute_mapping_layer(value.clone()).map_err(|error| {
+            ConfigWriteError::InvalidValue {
+              path: path.clone(),
+              message: error.to_string(),
+            }
+          })?
+        } else if path == "auth.saml.group_mapping" {
+          myoxus_contracts::saml_config::normalize_saml_group_mapping_layer(value.clone()).map_err(|error| {
+            ConfigWriteError::InvalidValue {
+              path: path.clone(),
+              message: error.to_string(),
+            }
+          })?
         } else {
           value.clone()
         };
@@ -741,8 +757,30 @@ fn validate_loaded_config_value(
   Ok(())
 }
 
-fn is_oidc_provider_mutation(mutation: &ConfigMutation) -> bool {
-  matches!(mutation, ConfigMutation::Set { path, .. } if path.starts_with("oauth.providers."))
+fn is_idp_mapping_mutation(mutation: &ConfigMutation) -> bool {
+  matches!(
+    mutation,
+    ConfigMutation::Set { path, .. } if path.starts_with("oauth.providers.") || path == "auth.saml.group_mapping"
+  )
+}
+
+async fn validate_active_target_units(
+  tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+  mappings: &[myoxus_contracts::oauth_config::OAuthGroupMappingRuleConfig],
+) -> Result<(), ConfigWriteError> {
+  for mapping in mappings {
+    let target = Uuid::parse_str(&mapping.target_unit_id).map_err(|_| ConfigWriteError::InvalidOrganizationUnit)?;
+    let active = sqlx::query_scalar::<_, Uuid>(
+      "SELECT id FROM organization_unit WHERE id = $1 AND status = 'active' FOR KEY SHARE",
+    )
+    .bind(target)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if active.is_none() {
+      return Err(ConfigWriteError::InvalidOrganizationUnit);
+    }
+  }
+  Ok(())
 }
 
 async fn validate_oidc_target_units(
@@ -758,19 +796,20 @@ async fn validate_oidc_target_units(
   else {
     return Ok(());
   };
-  for mapping in &provider.group_mapping.mappings {
-    let target = Uuid::parse_str(&mapping.target_unit_id).map_err(|_| ConfigWriteError::InvalidOrganizationUnit)?;
-    let active = sqlx::query_scalar::<_, Uuid>(
-      "SELECT id FROM organization_unit WHERE id = $1 AND status = 'active' FOR KEY SHARE",
-    )
-    .bind(target)
-    .fetch_optional(&mut **tx)
-    .await?;
-    if active.is_none() {
-      return Err(ConfigWriteError::InvalidOrganizationUnit);
+  validate_active_target_units(tx, &provider.group_mapping.mappings).await
+}
+
+async fn validate_saml_target_units(
+  tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+  mapping_value: &serde_json::Value,
+) -> Result<(), ConfigWriteError> {
+  let mapping = myoxus_contracts::saml_config::decode_saml_group_mapping(mapping_value.clone()).map_err(|error| {
+    ConfigWriteError::InvalidValue {
+      path: "auth.saml.group_mapping".to_string(),
+      message: error.to_string(),
     }
-  }
-  Ok(())
+  })?;
+  validate_active_target_units(tx, &mapping.mappings).await
 }
 
 /// Returns the explicitly configured runtime-overlay writeback target.

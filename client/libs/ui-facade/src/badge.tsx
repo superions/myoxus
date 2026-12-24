@@ -202,11 +202,12 @@ export const CountIndicator = forwardRef<HTMLDivElement, CountIndicatorProps>(
         offset={4}
         position="top-end"
         size={"var(--mantine-spacing-lg)"}
-        color={cssVar("primaryColor")}
+        color="var(--myoxus-sem-button-primary-bg, var(--myoxus-primary-color))"
         radius={"var(--mantine-radius-xl)"}
         styles={{
           indicator: {
-            color: cssVar("pureWhite"),
+            color:
+              "var(--myoxus-sem-button-primary-fg, var(--myoxus-pure-white))",
             fontVariantNumeric: "tabular-nums",
             minWidth: "var(--mantine-spacing-lg)",
             paddingInline: "var(--mantine-spacing-2xs)",

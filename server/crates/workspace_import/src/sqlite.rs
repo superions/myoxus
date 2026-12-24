@@ -202,14 +202,22 @@ pub(crate) fn decode_sqlite(
   let mut updates = match format {
     WorkspaceImportFormat::SqliteV1 => read_v1_updates(&connection)?,
     WorkspaceImportFormat::SqliteDocStorage => read_doc_storage_updates(&connection)?,
-    WorkspaceImportFormat::SnapshotZip | WorkspaceImportFormat::ObsidianZip | WorkspaceImportFormat::OkfBundle => {
+    WorkspaceImportFormat::SnapshotZip
+    | WorkspaceImportFormat::ObsidianZip
+    | WorkspaceImportFormat::OkfBundle
+    | WorkspaceImportFormat::NotionZip
+    | WorkspaceImportFormat::ConfluenceZip => {
       unreachable!("SQLite decoder received archive format")
     }
   };
   let metadata = match format {
     WorkspaceImportFormat::SqliteV1 => read_legacy_metadata(&connection, limits)?,
     WorkspaceImportFormat::SqliteDocStorage => read_doc_storage_metadata(&connection, &mut updates, limits)?,
-    WorkspaceImportFormat::SnapshotZip | WorkspaceImportFormat::ObsidianZip | WorkspaceImportFormat::OkfBundle => {
+    WorkspaceImportFormat::SnapshotZip
+    | WorkspaceImportFormat::ObsidianZip
+    | WorkspaceImportFormat::OkfBundle
+    | WorkspaceImportFormat::NotionZip
+    | WorkspaceImportFormat::ConfluenceZip => {
       unreachable!("SQLite decoder received archive format")
     }
   };
@@ -390,6 +398,8 @@ pub(crate) fn decode_sqlite(
     assets,
     directories: Vec::new(),
     unwrapped_root_dir: None,
+    homepage_source_id: None,
+    space_key: None,
     omitted_counts: DecodedOmittedObjectCounts {
       excluded_entries: excluded_non_content_entries,
       ..DecodedOmittedObjectCounts::default()
@@ -695,6 +705,7 @@ fn read_assets(
         source_key,
         size_bytes,
         content_hash,
+        alias_keys: Vec::new(),
       },
     );
   }

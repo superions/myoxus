@@ -276,7 +276,8 @@ export function SettingsFieldGroup({
 export function SettingsControlGroup({
   children,
   stretch = false,
-}: PropsWithChildren<{ stretch?: boolean }>) {
+  "aria-label": ariaLabel,
+}: PropsWithChildren<{ stretch?: boolean; "aria-label"?: string }>) {
   return (
     <Group
       justify="flex-end"
@@ -288,7 +289,7 @@ export function SettingsControlGroup({
       }}
       data-myoxus-ui-role="settings-control-group"
     >
-      {children}
+      {ariaLabel ? withImplicitControlName(children, ariaLabel) : children}
     </Group>
   );
 }
@@ -309,6 +310,7 @@ export function SettingsInlineControl({
     <Group
       className={className}
       data-testid={dataTestId}
+      role={ariaLabel ? "group" : undefined}
       aria-label={ariaLabel}
       gap={"var(--mantine-spacing-xs)"}
       wrap={wrap ? "wrap" : "nowrap"}

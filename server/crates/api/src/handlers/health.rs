@@ -19,6 +19,8 @@ use axum::{
 use serde::Serialize;
 use tracing::{debug, instrument, trace};
 
+use myoxus_contracts::client_compatibility::ClientCompatibility;
+
 use crate::state::ApiState;
 use crate::state::StartupCheckSnapshot;
 
@@ -64,6 +66,9 @@ pub(crate) struct InfoResponse {
   name: String,
   /// `true` when at least one user account exists (setup wizard is done).
   initialized: bool,
+  /// Non-blocking Server ↔ Desktop version compatibility floors.
+  #[serde(rename = "clientCompatibility")]
+  client_compatibility: ClientCompatibility,
 }
 
 /// `GET /health` — always returns 200 with uptime and startup-check results.
@@ -78,32 +83,28 @@ pub(crate) async fn health(State(state): State<ApiState>) -> impl IntoResponse {
   })
 }
 
-/// `GET /ready` — returns 200 when the server has passed all startup checks,
-/// 503 when checks are still in progress or failed.
+/// `GET /ready` — returns 200 when startup completed, the process is not
+/// draining, and live cached dependency probes (`3s` TTL, `2s` per-dependency
+/// timeout) pass across PostgreSQL, mandatory Redis roles (`session`, `queue`,
+/// `lock`), and non-destructive storage reachability; 503 otherwise.
 ///
-/// Kubernetes readiness probes should use this endpoint.  Load balancers must
-/// not send traffic until this returns 200.
+/// Kubernetes and load-balancer readiness probes should point here.
 #[instrument(skip_all, level = "debug")]
 pub(crate) async fn ready(State(state): State<ApiState>) -> impl IntoResponse {
   trace!("ready endpoint requested");
-  let checks = state.startup_checks().await;
-  if state.is_ready() {
-    (
-      StatusCode::OK,
-      Json(ReadyResponse {
-        status: "ready",
-        checks,
-      }),
-    )
+  let snapshot = crate::startup_checks::evaluate_live_readiness(&state).await;
+  let (code, status) = if snapshot.ready {
+    (StatusCode::OK, "ready")
   } else {
-    (
-      StatusCode::SERVICE_UNAVAILABLE,
-      Json(ReadyResponse {
-        status: "not ready",
-        checks,
-      }),
-    )
-  }
+    (StatusCode::SERVICE_UNAVAILABLE, "not ready")
+  };
+  (
+    code,
+    Json(ReadyResponse {
+      status,
+      checks: snapshot.checks,
+    }),
+  )
 }
 
 /// `GET /live` — minimal liveness probe; always returns 200 while the process
@@ -132,5 +133,6 @@ pub(crate) async fn info_handler(State(state): State<ApiState>) -> impl IntoResp
     base_url: state.config.server.origin.clone(),
     name: "Myoxus Server".to_string(),
     initialized: count > 0,
+    client_compatibility: ClientCompatibility::current(),
   })
 }

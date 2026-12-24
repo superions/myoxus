@@ -35,6 +35,7 @@ pub mod pptx;
 pub mod presentation_theme;
 pub mod public;
 pub mod rpc;
+pub mod scim;
 pub mod search;
 pub mod template_export;
 pub mod workspace_doc;

@@ -1680,9 +1680,12 @@ async fn mark_and_sweep_blob_gc_reclaims_orphans_respects_grace_preserves_metada
   // while `RegisteredJob::BlobGc` becomes `active`.
   let redis_url = std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6380".to_string());
   let redis_client = myoxus_infrastructure::tls::redis::client(&redis_url, None).expect("build test redis client");
+  let redis_connector = std::sync::Arc::new(myoxus_infrastructure::tls::redis::RedisConnector::from_client(
+    redis_client,
+  ));
   let mut startup = myoxus_infrastructure::scheduling::registered_import::RegisteredStartup::acquire(
     &pool,
-    redis_client,
+    redis_connector,
     format!("bull:gc-migration-test-{tag}"),
   )
   .await

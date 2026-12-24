@@ -1182,6 +1182,7 @@
       "cheaper_layer_candidate": "Standard exact capability smoke for ordinary implementation changes.",
       "removal_or_quarantine_candidate": "Keep all unchanged assigned test bodies.",
       "changed_path_selectors": [
+        "server/crates/infrastructure/tests/load_profile_test.rs",
         "server/crates/api/tests/admin/admin_queue_graphql_test.rs",
         "server/crates/api/tests/worker/inv_metrics_pipeline_test.rs",
         "server/crates/api/tests/worker/inv_telemetry_dsgvo_test.rs",
@@ -1223,6 +1224,7 @@
       "cheaper_layer_candidate": "Standard exact capability smoke for ordinary implementation changes.",
       "removal_or_quarantine_candidate": "Keep all unchanged assigned test bodies.",
       "changed_path_selectors": [
+        "server/crates/infrastructure/tests/failure_drills_test.rs",
         "server/crates/api/tests/admin/admin_runtime_graphql_test.rs",
         "server/crates/api/tests/admin/inv_audit_log_test.rs",
         "server/crates/api/tests/admin/logging_admin_test.rs",
@@ -1462,6 +1464,7 @@
         "server/crates/domain/src/database/projections/**",
         "server/crates/application/src/database/projections/**",
         "server/crates/domain/src/database/import_export/**",
+        "server/crates/application/src/notion_format/**",
         "server/crates/application/src/database/import_export/**",
         "server/crates/infrastructure/src/workspace_database/definition/**",
         "server/crates/infrastructure/src/workspace_automation/task_events.rs",
@@ -1499,6 +1502,7 @@
         "server/crates/api/src/search.rs",
         "server/crates/infrastructure/src/search/**",
         "server/crates/infrastructure/tests/search_repository_fts_test.rs",
+        "server/crates/infrastructure/tests/load_profile_test.rs",
         "server/crates/api/tests/db/workspaces/graphql_admin_search_workspaces_test.rs",
         "server/crates/api/tests/contract/graphql/graphql_search.rs",
         "server/crates/api/tests/contract/graphql/graphql_search_missing_repository_test.rs",
@@ -2471,6 +2475,7 @@
     {
       "id": "api-domain-server-worker-integration",
       "paths": [
+        "server/crates/infrastructure/tests/load_profile_test.rs",
         "server/crates/api/tests/admin/admin_queue_graphql_test.rs",
         "server/crates/api/tests/worker/inv_metrics_pipeline_test.rs",
         "server/crates/api/tests/worker/inv_telemetry_dsgvo_test.rs",
@@ -2489,6 +2494,7 @@
     {
       "id": "api-domain-server-operations-integration",
       "paths": [
+        "server/crates/infrastructure/tests/failure_drills_test.rs",
         "server/crates/api/tests/admin/admin_runtime_graphql_test.rs",
         "server/crates/api/tests/admin/inv_audit_log_test.rs",
         "server/crates/api/tests/admin/logging_admin_test.rs",
@@ -2622,6 +2628,7 @@
         "server/crates/domain/src/database/projections/**",
         "server/crates/application/src/database/projections/**",
         "server/crates/domain/src/database/import_export/**",
+        "server/crates/application/src/notion_format/**",
         "server/crates/application/src/database/import_export/**",
         "server/crates/domain/src/database/views/**",
         "server/crates/domain/src/database/editing/**",
@@ -2652,6 +2659,7 @@
         "server/crates/api/src/search.rs",
         "server/crates/infrastructure/src/search/**",
         "server/crates/infrastructure/tests/search_repository_fts_test.rs",
+        "server/crates/infrastructure/tests/load_profile_test.rs",
         "server/crates/api/tests/db/workspaces/graphql_admin_search_workspaces_test.rs",
         "server/crates/api/tests/contract/graphql/graphql_search.rs",
         "server/crates/api/tests/contract/graphql/graphql_search_missing_repository_test.rs",

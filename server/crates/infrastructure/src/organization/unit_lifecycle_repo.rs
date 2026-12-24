@@ -11,6 +11,7 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use tracing::{error, instrument};
 
 use myoxus_contracts::oauth_config::{OAuthProviderConfig, decode_oauth_provider_named};
+use myoxus_contracts::saml_config::{SamlGroupMappingConfig, decode_saml_group_mapping};
 use myoxus_domain::entities::{
   OrganizationUnit, OrganizationUnitDeletionBlocker, OrganizationUnitDeletionBlockerCode,
   OrganizationUnitDeletionPreview, OrganizationUnitStatus,
@@ -27,6 +28,10 @@ pub struct PgOrganizationUnitLifecycleRepository {
   /// Startup YAML/environment provider projection. Live provider rows from
   /// `app_configs` replace entries while the lifecycle advisory lock is held.
   startup_oidc_providers: serde_json::Value,
+  /// Startup YAML/environment SAML group mapping projection. A live
+  /// `auth.saml.group_mapping` row in `app_configs` supersedes this while the
+  /// lifecycle advisory lock is held.
+  startup_saml_group_mapping: SamlGroupMappingConfig,
 }
 
 impl PgOrganizationUnitLifecycleRepository {
@@ -34,7 +39,15 @@ impl PgOrganizationUnitLifecycleRepository {
     Self {
       pool,
       startup_oidc_providers,
+      startup_saml_group_mapping: SamlGroupMappingConfig::default(),
     }
+  }
+
+  /// Attach the startup SAML group-mapping configuration so OU archival is
+  /// blocked for units referenced by file/ENV SAML mappings as well as DB rows.
+  pub fn with_startup_saml_group_mapping(mut self, mapping: SamlGroupMappingConfig) -> Self {
+    self.startup_saml_group_mapping = mapping;
+    self
   }
 
   fn map_db_err(err: sqlx::Error) -> RepositoryError {
@@ -167,21 +180,28 @@ impl PgOrganizationUnitLifecycleRepository {
     Ok(())
   }
 
-  async fn effective_oidc_mapping_count(
+  /// Count active IdP group-to-OU mappings referencing `id` across both OIDC
+  /// (`oauth.providers.*`) and SAML (`auth.saml.group_mapping`) under the
+  /// lifecycle transaction lock.
+  async fn effective_idp_mapping_count(
     &self,
     tx: &mut Transaction<'_, Postgres>,
     id: OrganizationUnitId,
   ) -> RepoResult<i64> {
     let mut providers = self.startup_oidc_providers.as_object().cloned().unwrap_or_default();
     let rows = sqlx::query_as::<_, (String, serde_json::Value)>(
-      "SELECT id, value FROM app_configs WHERE id LIKE 'oauth.providers.%'",
+      "SELECT id, value FROM app_configs WHERE id LIKE 'oauth.providers.%' OR id = 'auth.saml.group_mapping'",
     )
     .fetch_all(&mut **tx)
     .await
     .map_err(Self::map_db_err)?;
+    let mut saml_group_mapping = self.startup_saml_group_mapping.clone();
     for (key, value) in rows {
       if let Some(provider) = key.strip_prefix("oauth.providers.") {
         providers.insert(provider.to_string(), value);
+      } else if key == "auth.saml.group_mapping" {
+        saml_group_mapping =
+          decode_saml_group_mapping(value).map_err(|error| RepositoryError::Validation(error.to_string()))?;
       }
     }
     let target = id.to_string();
@@ -201,6 +221,13 @@ impl PgOrganizationUnitLifecycleRepository {
           .count() as i64;
       }
     }
+    if saml_group_mapping.enabled {
+      count += saml_group_mapping
+        .mappings
+        .iter()
+        .filter(|mapping| mapping.target_unit_id == target)
+        .count() as i64;
+    }
     Ok(count)
   }
 
@@ -209,7 +236,7 @@ impl PgOrganizationUnitLifecycleRepository {
     tx: &mut Transaction<'_, Postgres>,
     id: OrganizationUnitId,
   ) -> RepoResult<Vec<OrganizationUnitDeletionBlocker>> {
-    let effective_oidc_mapping_count = self.effective_oidc_mapping_count(tx, id).await?;
+    let effective_idp_mapping_count = self.effective_idp_mapping_count(tx, id).await?;
     let row = sqlx::query(
       r#"SELECT
           (SELECT COUNT(*) FROM organization_unit WHERE parent_unit_id = $1)::BIGINT AS child_units,
@@ -245,7 +272,7 @@ impl PgOrganizationUnitLifecycleRepository {
       ),
       (
         OrganizationUnitDeletionBlockerCode::OidcGroupMappings,
-        effective_oidc_mapping_count.max(0),
+        effective_idp_mapping_count.max(0),
       ),
     ];
     Ok(

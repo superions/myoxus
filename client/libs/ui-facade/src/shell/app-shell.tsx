@@ -4,9 +4,66 @@
 /** Shared application viewport and main-region structure. */
 import { Box } from "@mantine/core";
 import { cssVar } from "@myoxus/theme";
-import { forwardRef, type HTMLAttributes, type PropsWithChildren } from "react";
+import {
+  createContext,
+  forwardRef,
+  type AnchorHTMLAttributes,
+  type HTMLAttributes,
+  type MouseEvent,
+  type PropsWithChildren,
+  useContext,
+} from "react";
 
 import { joinClassName } from "../helpers/class-name";
+
+export const APP_MAIN_LANDMARK_ID = "myoxus-main-content";
+
+const InsideMainLandmarkContext = createContext(false);
+
+/** Returns `true` when rendered inside an enclosing `<AppMainRegion>` `<main>` landmark. */
+export function useIsInsideMainLandmark(): boolean {
+  return useContext(InsideMainLandmarkContext);
+}
+
+/**
+ * Keyboard-reachable skip-to-content link visually revealed on `:focus` / `:focus-visible`.
+ * Focuses the target semantic `<main>` landmark cleanly without scrolling the outer shell.
+ */
+export function AppSkipToContentLink({
+  children,
+  className,
+  onClick,
+  targetId = APP_MAIN_LANDMARK_ID,
+  "data-myoxus-ui-role": uiRole = "app-skip-to-content",
+  ...props
+}: PropsWithChildren<
+  Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & {
+    targetId?: string;
+    "data-myoxus-ui-role"?: string;
+  }
+>) {
+  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    onClick?.(event);
+    if (event.defaultPrevented || typeof document === "undefined") return;
+    const target = document.getElementById(targetId);
+    if (target) {
+      event.preventDefault();
+      target.focus({ preventScroll: true });
+    }
+  };
+
+  return (
+    <a
+      {...props}
+      className={joinClassName("myoxus-skip-to-content", className)}
+      data-myoxus-ui-role={uiRole}
+      href={`#${targetId}`}
+      onClick={handleClick}
+    >
+      {children}
+    </a>
+  );
+}
 
 export function AppShellRoot({
   children,
@@ -80,7 +137,67 @@ export function AppContainerLayout({
       pos="relative"
       w="100%"
       style={{
-        flexDirection: variant === "desktop" ? "column" : "row",
+        flexDirection: "column",
+        overflow: "hidden",
+        ...props.style,
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
+
+/**
+ * Full-width non-shrinking top slot inside `AppContainerLayout` for shell-wide
+ * status banners (such as Desktop compatibility notices or Browser Web
+ * connectivity banners). Participates in normal vertical flex flow so the
+ * sidebar+main body below never clips or renders sideways.
+ */
+export function AppContainerBannerSlot({
+  children,
+  "data-myoxus-ui-role": uiRole = "app-container-banner-slot",
+  ...props
+}: AppContainerRoleProps) {
+  return (
+    <Box
+      {...props}
+      data-myoxus-ui-role={uiRole}
+      flex="0 0 auto"
+      miw={0}
+      pos="relative"
+      w="100%"
+      style={{
+        zIndex: 1,
+        ...props.style,
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
+
+/**
+ * Horizontal sidebar + main content row inside `AppContainerLayout`.
+ * Uses `flex="1 1 auto"` and `mih={0}` so top bars and shell banners above it
+ * never require fragile `calc(100% - ...)` height math or clip bottom chrome.
+ */
+export function AppContainerBody({
+  children,
+  "data-myoxus-ui-role": uiRole = "app-container-body",
+  ...props
+}: AppContainerRoleProps) {
+  return (
+    <Box
+      {...props}
+      data-myoxus-ui-role={uiRole}
+      display="flex"
+      flex="1 1 auto"
+      mih={0}
+      miw={0}
+      pos="relative"
+      w="100%"
+      style={{
+        flexDirection: "row",
         overflow: "hidden",
         ...props.style,
       }}
@@ -100,6 +217,7 @@ export function AppContainerDesktopTabsHeader({
       {...props}
       data-myoxus-ui-role={uiRole}
       display="flex"
+      flex="0 0 auto"
       h="var(--myoxus-app-tab-strip-height)"
       w="100%"
       style={{
@@ -120,30 +238,19 @@ export function AppContainerDesktopMain({
   ...props
 }: AppContainerRoleProps) {
   return (
-    <Box
-      {...props}
-      data-myoxus-ui-role={uiRole}
-      display="flex"
-      h="calc(100% - var(--myoxus-app-tab-strip-height))"
-      mih={0}
-      miw={0}
-      pos="relative"
-      w="100%"
-      style={{
-        flexDirection: "row",
-        overflow: "hidden",
-        ...props.style,
-      }}
-    >
+    <AppContainerBody {...props} data-myoxus-ui-role={uiRole}>
       {children}
-    </Box>
+    </AppContainerBody>
   );
 }
 
 export const AppMainRegion = forwardRef<
-  HTMLDivElement,
-  AppContainerRoleProps & {
+  HTMLElement,
+  PropsWithChildren<
+    HTMLAttributes<HTMLElement> & { "data-myoxus-ui-role"?: string }
+  > & {
     clientBorder?: boolean;
+    direction?: "row" | "column";
     isDesktop?: boolean;
     sideBarOpen?: boolean;
     transparent?: boolean;
@@ -153,8 +260,11 @@ export const AppMainRegion = forwardRef<
     children,
     className,
     clientBorder = false,
+    direction,
+    id = APP_MAIN_LANDMARK_ID,
     isDesktop = false,
     sideBarOpen = false,
+    tabIndex = -1,
     transparent = false,
     "data-myoxus-ui-role": uiRole = "app-main",
     ...props
@@ -164,7 +274,10 @@ export const AppMainRegion = forwardRef<
   return (
     <Box
       {...props}
+      component="main"
+      id={id}
       ref={ref}
+      tabIndex={tabIndex}
       bg={transparent ? "transparent" : undefined}
       className={className}
       data-client-border={!isDesktop && clientBorder ? "true" : "false"}
@@ -174,6 +287,7 @@ export const AppMainRegion = forwardRef<
       data-myoxus-ui-role={uiRole}
       display="flex"
       flex="1 1 auto"
+      h="100%"
       maw="100%"
       mih={0}
       miw={0}
@@ -184,15 +298,19 @@ export const AppMainRegion = forwardRef<
       style={{
         borderRadius:
           !isDesktop && clientBorder ? "var(--mantine-radius-md)" : undefined,
+        ...(direction ? { flexDirection: direction } : undefined),
         // AppMainRegion is a viewport boundary, not a scroll owner. Using clip
         // prevents browser focus/hover scrolling from moving the entire app;
         // nested Mantine page and widget containers own actual scrolling.
         overflow: "clip",
+        outline: "none",
         zIndex: 0,
         ...props.style,
       }}
     >
-      {children}
+      <InsideMainLandmarkContext.Provider value={true}>
+        {children}
+      </InsideMainLandmarkContext.Provider>
     </Box>
   );
 });

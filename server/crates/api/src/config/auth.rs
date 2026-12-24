@@ -70,6 +70,53 @@ pub struct AuthConfig {
   /// once at process startup; Admin DB overrides therefore require restart.
   #[serde(default = "default_password_reset_ttl_seconds")]
   pub password_reset_ttl_seconds: i64,
+  /// SAML 2.0 Service Provider configuration (SP-initiated SSO and OU group sync).
+  #[serde(default)]
+  pub saml: myoxus_contracts::saml_config::SamlConfig,
+  /// Local TOTP multi-factor authentication policy.
+  #[serde(default)]
+  pub mfa: MfaConfig,
+  /// SCIM 2.0 User & Group provisioning endpoint settings (`/scim/v2`).
+  #[serde(default)]
+  pub scim: ScimConfig,
+}
+
+/// Runtime SCIM 2.0 provisioning policy defaults.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ScimConfig {
+  /// Enable RFC 7643/7644 `/scim/v2` provisioning endpoints. Disabled by default.
+  #[serde(default)]
+  pub enabled: bool,
+}
+
+/// Runtime local TOTP MFA enforcement policy defaults.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct MfaConfig {
+  /// Require enrolled local MFA for administrator password sign-ins.
+  #[serde(default)]
+  pub require_for_admins: bool,
+  /// Require enrolled local MFA for all password-enabled local accounts.
+  #[serde(default)]
+  pub require_for_local_users: bool,
+  /// Issuer label embedded in `otpauth://totp/` provisioning URIs.
+  #[serde(default = "default_mfa_issuer")]
+  pub issuer: String,
+}
+
+fn default_mfa_issuer() -> String {
+  "Myoxus".to_string()
+}
+
+impl Default for MfaConfig {
+  fn default() -> Self {
+    Self {
+      require_for_admins: false,
+      require_for_local_users: false,
+      issuer: default_mfa_issuer(),
+    }
+  }
 }
 
 pub(super) const fn default_auth_dns_timeout_seconds() -> u64 {
@@ -88,6 +135,9 @@ impl Default for AuthConfig {
       reject_plus_aliases: default_auth_reject_plus_aliases(),
       password_requirements: PasswordRequirementsConfig::default(),
       password_reset_ttl_seconds: default_password_reset_ttl_seconds(),
+      saml: myoxus_contracts::saml_config::SamlConfig::default(),
+      mfa: MfaConfig::default(),
+      scim: ScimConfig::default(),
     }
   }
 }
@@ -996,6 +1046,7 @@ pub struct FlagsConfig {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct CleanupConfig {
+  pub audit_retention_days: i64,
   pub deleted_overview_retention_days: i64,
   pub history_retention_days: i64,
   pub notification_retention_days: i64,
@@ -1006,6 +1057,7 @@ pub struct CleanupConfig {
 impl Default for CleanupConfig {
   fn default() -> Self {
     Self {
+      audit_retention_days: 0,
       deleted_overview_retention_days: 30,
       history_retention_days: 30,
       notification_retention_days: 90,
@@ -1013,6 +1065,45 @@ impl Default for CleanupConfig {
       outbox_retention_days: 7,
     }
   }
+}
+
+/// Optional SIEM NDJSON webhook delivery settings under `audit.siem.*`.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct AuditSiemRuntimeConfig {
+  pub enabled: bool,
+  pub endpoint: String,
+  pub secret: String,
+  pub timeout_seconds: u64,
+}
+
+impl Default for AuditSiemRuntimeConfig {
+  fn default() -> Self {
+    Self {
+      enabled: false,
+      endpoint: String::new(),
+      secret: String::new(),
+      timeout_seconds: 10,
+    }
+  }
+}
+
+impl std::fmt::Debug for AuditSiemRuntimeConfig {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.debug_struct("AuditSiemRuntimeConfig")
+      .field("enabled", &self.enabled)
+      .field("endpoint", &self.endpoint)
+      .field("secret", &if self.secret.is_empty() { "" } else { "***REDACTED***" })
+      .field("timeout_seconds", &self.timeout_seconds)
+      .finish()
+  }
+}
+
+/// Top-level `audit` configuration section.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct AuditConfig {
+  pub siem: AuditSiemRuntimeConfig,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

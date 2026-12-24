@@ -16,7 +16,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 708 |
+| [Objects](./objects.md) | 719 |
 | [Input objects](./inputs.md) | 366 |
 | [Enums](./enums.md) | 239 |
 | [Unions](./unions.md) | 3 |
@@ -30,6 +30,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | Name | Kind |
 | --- | --- |
 | [AccessToken](./objects.md#accesstoken) | Objects |
+| [ActiveSessionType](./objects.md#activesessiontype) | Objects |
 | [AddContextBlobInput](./inputs.md#addcontextblobinput) | Input objects |
 | [AddContextCategoryInput](./inputs.md#addcontextcategoryinput) | Input objects |
 | [AddContextDocInput](./inputs.md#addcontextdocinput) | Input objects |
@@ -92,6 +93,12 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [AdminQueueStatusType](./objects.md#adminqueuestatustype) | Objects |
 | [AdminQueueType](./objects.md#adminqueuetype) | Objects |
 | [AdminRoot](./objects.md#adminroot) | Objects |
+| [AdminSamlCertificateInfo](./objects.md#adminsamlcertificateinfo) | Objects |
+| [AdminSamlDiagnosticCheck](./objects.md#adminsamldiagnosticcheck) | Objects |
+| [AdminSamlDiagnosticResult](./objects.md#adminsamldiagnosticresult) | Objects |
+| [AdminSamlMetadataImportResult](./objects.md#adminsamlmetadataimportresult) | Objects |
+| [AdminScimToken](./objects.md#adminscimtoken) | Objects |
+| [AdminScimTokenSecret](./objects.md#adminscimtokensecret) | Objects |
 | [AdminServerInfoType](./objects.md#adminserverinfotype) | Objects |
 | [AdminSharedLinkTopItemType](./objects.md#adminsharedlinktopitemtype) | Objects |
 | [AdminTelemetryCountersType](./objects.md#admintelemetrycounterstype) | Objects |
@@ -243,6 +250,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [ChatHistoryOrder](./enums.md#chathistoryorder) | Enums |
 | [ChatMessage](./objects.md#chatmessage) | Objects |
 | [ClearDatabaseCellValueInput](./inputs.md#cleardatabasecellvalueinput) | Input objects |
+| [ClientCompatibility](./objects.md#clientcompatibility) | Objects |
 | [ClientUpdateCompletion](./objects.md#clientupdatecompletion) | Objects |
 | [ClientUpdateCompletionAction](./enums.md#clientupdatecompletionaction) | Enums |
 | [ClientUpdateControlV1](./objects.md#clientupdatecontrolv1) | Objects |
@@ -840,6 +848,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [PaginatedDocType](./objects.md#paginateddoctype) | Objects |
 | [PaginatedNotificationObjectType](./objects.md#paginatednotificationobjecttype) | Objects |
 | [PaginationInput](./inputs.md#paginationinput) | Input objects |
+| [PasskeyCredentialType](./objects.md#passkeycredentialtype) | Objects |
 | [PasswordLimitsType](./objects.md#passwordlimitstype) | Objects |
 | [PdfExportAdminJobType](./objects.md#pdfexportadminjobtype) | Objects |
 | [PdfExportHistoryEntryType](./objects.md#pdfexporthistoryentrytype) | Objects |
@@ -1066,6 +1075,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [ThemeTypographyStyleType](./objects.md#themetypographystyletype) | Objects |
 | [TimeBucket](./enums.md#timebucket) | Enums |
 | [TimeWindow](./objects.md#timewindow) | Objects |
+| [TotpEnrollmentSetupType](./objects.md#totpenrollmentsetuptype) | Objects |
+| [TotpRecoveryCodesPayload](./objects.md#totprecoverycodespayload) | Objects |
 | [TranscriptionAvailability](./enums.md#transcriptionavailability) | Enums |
 | [TranscriptionCapabilityType](./objects.md#transcriptioncapabilitytype) | Objects |
 | [TranscriptionEnrichmentType](./objects.md#transcriptionenrichmenttype) | Objects |

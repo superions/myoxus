@@ -357,6 +357,10 @@ class SocketManager {
   socket: Socket;
   refCount = 0;
   private readonly notificationIds = new Set<string>();
+  private readonly authRequiredListeners = new Set<
+    (error: SocketConnectError) => void
+  >();
+  private haltingForAuth = false;
 
   private readonly receiveNotification = (value: unknown) => {
     const envelope = decodeNotificationPush(value);
@@ -438,6 +442,40 @@ class SocketManager {
         }
       },
     };
+  }
+
+  registerAuthRequiredListener(
+    cb: (error: SocketConnectError) => void,
+  ): () => void {
+    this.authRequiredListeners.add(cb);
+    return () => {
+      this.authRequiredListeners.delete(cb);
+    };
+  }
+
+  /**
+   * Transition every attached `SocketConnection` sharing this socket (such as
+   * doc + awareness) into permanent `auth_required` and force-close the
+   * underlying socket so a subsequent `reconnect()` opens a fresh authenticated
+   * handshake instead of reusing a stale connection with `refCount > 0`.
+   */
+  haltForAuthRequired(error: SocketConnectError) {
+    if (this.haltingForAuth) {
+      return;
+    }
+    this.haltingForAuth = true;
+    try {
+      for (const listener of Array.from(this.authRequiredListeners)) {
+        try {
+          listener(error);
+        } catch {
+          // One peer failing must not prevent halting sibling connections.
+        }
+      }
+      this.socket.disconnect();
+    } finally {
+      this.haltingForAuth = false;
+    }
   }
 }
 
@@ -670,6 +708,19 @@ export function connectionRetryDelay(
   );
 }
 
+/** True when a socket connect or room/doc ACK error indicates an expired or missing session. */
+export function isSocketAuthRequiredError(error?: Error): boolean {
+  const code = (error as SocketConnectError | undefined)?.code;
+  if (code === "AUTHENTICATION_REQUIRED") {
+    return true;
+  }
+  const msg = error?.message ?? "";
+  return (
+    msg.includes("AUTHENTICATION_REQUIRED") ||
+    msg.includes("You must sign in first")
+  );
+}
+
 export class SocketConnection extends AutoReconnectConnection<{
   socket: Socket;
   disconnect: () => void;
@@ -686,7 +737,17 @@ export class SocketConnection extends AutoReconnectConnection<{
   }
 
   override async doConnect(signal?: AbortSignal) {
-    const { socket, disconnect } = this.manager.connect();
+    const unregisterAuth = this.manager.registerAuthRequiredListener(
+      this.handleAuthRequired,
+    );
+    const { socket, disconnect: disconnectManager } = this.manager.connect();
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      unregisterAuth();
+      disconnectManager();
+    };
     try {
       throwIfAborted(signal);
       if (!socket.connected) {
@@ -712,15 +773,19 @@ export class SocketConnection extends AutoReconnectConnection<{
       }
       throwIfAborted(signal);
     } catch (err) {
-      disconnect();
-      throw normalizeSocketConnectError(err);
+      release();
+      const normalized = normalizeSocketConnectError(err);
+      if (isSocketAuthRequiredError(normalized)) {
+        this.manager.haltForAuthRequired(normalized);
+      }
+      throw normalized;
     }
 
     socket.on("disconnect", this.handleDisconnect);
 
     return {
       socket,
-      disconnect,
+      disconnect: release,
     };
   }
 
@@ -741,14 +806,29 @@ export class SocketConnection extends AutoReconnectConnection<{
   protected override isRetriableError(error?: Error): boolean {
     this.serverRetryAfterMs = (error as SocketConnectError | undefined)
       ?.retryAfterMs;
-    const msg = error?.message ?? "";
-    if (
-      msg.includes("AUTHENTICATION_REQUIRED") ||
-      msg.includes("You must sign in first")
-    ) {
-      return false;
+    return !isSocketAuthRequiredError(error);
+  }
+
+  protected override classifyNonRetriableError(
+    error?: Error,
+  ): "auth_required" | "error" {
+    return isSocketAuthRequiredError(error) ? "auth_required" : "error";
+  }
+
+  private readonly handleAuthRequired = (error: SocketConnectError) => {
+    this.error = error;
+  };
+
+  /** Immediately halt the shared transport in `auth_required` when a live ACK reports an expired session. */
+  reportAuthRequired(error: Error) {
+    const normalized = normalizeSocketConnectError(error);
+    if (!isSocketAuthRequiredError(normalized)) {
+      normalized.code = "AUTHENTICATION_REQUIRED";
     }
-    return true;
+    this.manager.haltForAuthRequired(normalized);
+    if (this.transportState.phase !== "auth_required") {
+      this.error = normalized;
+    }
   }
 
   handleDisconnect = (reason: SocketIO.DisconnectReason) => {

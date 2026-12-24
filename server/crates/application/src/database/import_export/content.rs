@@ -43,14 +43,14 @@ fn snapshot_rewrite_client_id(content_document_id: DocId, document_key: &str) ->
   candidate.max(1)
 }
 
-pub(in crate::database) fn snapshot_document_uri(document_key: &str) -> String {
+pub(crate) fn snapshot_document_uri(document_key: &str) -> String {
   format!(
     "{SNAPSHOT_DOCUMENT_URI_PREFIX}{}",
     url::form_urlencoded::byte_serialize(document_key.as_bytes()).collect::<String>()
   )
 }
 
-pub(in crate::database) fn snapshot_asset_uri(asset_key: &str) -> String {
+pub(crate) fn snapshot_asset_uri(asset_key: &str) -> String {
   format!(
     "{SNAPSHOT_ASSET_URI_PREFIX}{}",
     url::form_urlencoded::byte_serialize(asset_key.as_bytes()).collect::<String>()

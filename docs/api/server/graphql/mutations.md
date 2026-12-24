@@ -32,6 +32,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `archiveWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [WorkspaceTagLifecycleInput](./inputs.md#workspacetaglifecycleinput)! |
 | `attachDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [AttachDatabaseRowContentDocumentInput](./inputs.md#attachdatabaserowcontentdocumentinput)! |
 | `auth`<br>[MutationRoot](./objects.md#mutationroot)! |  |
+| `beginTotpEnrollment`<br>[TotpEnrollmentSetupType](./objects.md#totpenrollmentsetuptype)! |  |
 | `bindCalcRange`<br>`String`! | `input`: [BindCalcRangeInput](./inputs.md#bindcalcrangeinput)! |
 | `bootstrapWorkspaceTags`<br>[WorkspaceTagBootstrapResultObjectType](./objects.md#workspacetagbootstrapresultobjecttype)! | `input`: [BootstrapWorkspaceTagsInput](./inputs.md#bootstrapworkspacetagsinput)! |
 | `bulkApplyDatabaseCellPatches`<br>[DatabaseBulkOperationResult](./objects.md#databasebulkoperationresult)! | `input`: [BulkApplyDatabaseCellPatchesInput](./inputs.md#bulkapplydatabasecellpatchesinput)! |
@@ -58,6 +59,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `configureTaskPreparation`<br>[TaskPreparationConfiguration](./objects.md#taskpreparationconfiguration)! | `input`: [ConfigureTaskPreparationInput](./inputs.md#configuretaskpreparationinput)! |
 | `configureTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [ConfigureTaskRecurrenceInput](./inputs.md#configuretaskrecurrenceinput)! |
 | `confirmTaskCorrections`<br>[TaskMaintenance](./objects.md#taskmaintenance)! | `input`: [ConfirmTaskCorrectionsInput](./inputs.md#confirmtaskcorrectionsinput)! |
+| `confirmTotpEnrollment`<br>[TotpRecoveryCodesPayload](./objects.md#totprecoverycodespayload)! | `code`: `String`! |
 | `controlWorkspaceEventRecurrence`<br>[CalendarEventType](./objects.md#calendareventtype)! | `action`: [CalendarTimingAction](./enums.md#calendartimingaction)!<br>`eventId`: `String`!<br>`expectedRevision`: `Int`!<br>`workspaceId`: `String`! |
 | `createApiKey`<br>[CreatedApiKeyType](./objects.md#createdapikeytype)! | `expiresInDays`: `Int`<br>`name`: `String`!<br>`scopes`: \[`String`!\]!<br><br>Create a new MCP API key (root-level alias). |
 | `createBlobUpload`<br>[BlobUploadInitType](./objects.md#blobuploadinittype)! | `key`: `String`!<br>`mime`: `String`!<br>`size`: `Int`!<br>`workspaceId`: `String`! |
@@ -118,12 +120,14 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `deleteGitSyncProfile`<br>`Boolean`! | `profileId`: `String`!<br><br>Delete a Git Sync profile. Cascades to all bindings, runs, conflicts, credentials, and baselines. Requires workspace admin/owner permission. |
 | `deleteGitSyncSshHostKey`<br>`Boolean`! | `host`: `String`!<br>`keyType`: `String`!<br>`port`: `Int`!<br><br>Admin-only: delete a persisted Git-Sync SSH host key pin. |
 | `deleteOverviewDocument`<br>[DeleteOverviewDocumentResult](./objects.md#deleteoverviewdocumentresult)! | `folderId`: `String`<br>`workspaceId`: `String`! |
+| `deletePasskey`<br>`Boolean`! | `id`: `ID`! |
 | `deleteReply`<br>`Boolean`! | `id`: `String`! |
 | `deleteWorkspace`<br>`Boolean`! | `id`: `String`! |
 | `deleteWorkspaceEvent`<br>`Boolean`! | `eventId`: `String`!<br>`instanceStart`: [DateTime](./scalars.md#datetime)<br>`scope`: [NativeEventScope](./enums.md#nativeeventscope)!<br>`workspaceId`: `String`!<br><br>Delete a workspace-native calendar event (INV-CAL-NATIVE-02). |
 | `deleteWorkspaceTagPermanently`<br>`Boolean`! | `input`: [WorkspaceTagLifecycleInput](./inputs.md#workspacetaglifecycleinput)! |
 | `detachDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [DetachDatabaseRowContentDocumentInput](./inputs.md#detachdatabaserowcontentdocumentinput)! |
 | `disableGitSyncSshHostKey`<br>`Boolean`! | `host`: `String`!<br>`keyType`: `String`!<br>`port`: `Int`!<br><br>Admin-only: disable a persisted Git-Sync SSH host key without deleting audit context. |
+| `disableTotpMfa`<br>`Boolean`! | `code`: `String`! |
 | `disableWorkspaceAutomation`<br>[WorkspaceAutomationType](./objects.md#workspaceautomationtype)! | `input`: [DisableWorkspaceAutomationInput](./inputs.md#disableworkspaceautomationinput)! |
 | `emptyWorkspaceTrash`<br>[DeleteDocumentsPermanentlyPayload](./objects.md#deletedocumentspermanentlypayload)! | `input`: [EmptyWorkspaceTrashInput](./inputs.md#emptyworkspacetrashinput)! |
 | `endTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [TaskRecurrenceControlInput](./inputs.md#taskrecurrencecontrolinput)! |
@@ -171,6 +175,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `recolorWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [RecolorWorkspaceTagInput](./inputs.md#recolorworkspacetaginput)! |
 | `recoverDoc`<br>[DateTime](./scalars.md#datetime)! | `expectedRevision`: `String`<br>`guid`: `String`!<br>`snapshotId`: `ID`<br>`timestamp`: [DateTime](./scalars.md#datetime)<br>`workspaceId`: `String`! |
 | `refreshUserSubscriptions`<br>\[[SubscriptionType](./objects.md#subscriptiontype)!\]! |  |
+| `regenerateMfaRecoveryCodes`<br>[TotpRecoveryCodesPayload](./objects.md#totprecoverycodespayload)! | `code`: `String`! |
 | `releaseDeletedBlobs`<br>`Boolean`! | `workspaceId`: `String`! |
 | `removeAvatar`<br>[RemoveAvatar](./objects.md#removeavatar)! |  |
 | `removeContextBlob`<br>`Boolean`! | `options`: [RemoveContextBlobInput](./inputs.md#removecontextblobinput)! |
@@ -179,6 +184,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `removeContextFile`<br>`Boolean`! | `options`: [RemoveContextFileInput](./inputs.md#removecontextfileinput)! |
 | `removeOrganizationUnitMemberAsManager`<br>`Boolean`! | `unitId`: `ID`!<br>`userId`: `ID`!<br><br>Manager-scoped: remove a non-manager OU member. |
 | `removeWorkspaceEmbeddingFiles`<br>`Boolean`! | `fileId`: `String`!<br>`workspaceId`: `String`! |
+| `renamePasskey`<br>[PasskeyCredentialType](./objects.md#passkeycredentialtype)! | `id`: `ID`!<br>`label`: `String`! |
 | `renameWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [RenameWorkspaceTagInput](./inputs.md#renameworkspacetaginput)! |
 | `reopenComment`<br>[CommentType](./objects.md#commenttype)! | `commentId`: `String`! |
 | `reorderDatabaseFields`<br>\[[DatabaseFieldType](./objects.md#databasefieldtype)!\]! | `input`: [ReorderDatabaseFieldsInput](./inputs.md#reorderdatabasefieldsinput)! |
@@ -207,10 +213,12 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `retryWorkspaceContentOperation`<br>[WorkspaceContentOperationType](./objects.md#workspacecontentoperationtype)! | `operationId`: [UUID](./scalars.md#uuid)!<br><br>Re-authorize and resume an actor-owned failed XWS operation. |
 | `retryWorkspaceCreation`<br>[WorkspaceCreationResultType](./objects.md#workspacecreationresulttype) | `input`: [RetryWorkspaceCreationInput](./inputs.md#retryworkspacecreationinput)! |
 | `retryWorkspaceImportCleanup`<br>[WorkspaceImportType](./objects.md#workspaceimporttype)! | `workspaceImportId`: `ID`! |
+| `revokeActiveSession`<br>`Boolean`! | `sessionId`: `ID`! |
 | `revokeApiKey`<br>`Boolean`! | `id`: `String`!<br><br>Revoke an MCP API key (root-level alias). |
 | `revokeDocUserRoles`<br>`Boolean`! | `input`: [RevokeDocUserRoleInput](./inputs.md#revokedocuserroleinput)! |
 | `revokeInviteLink`<br>`Boolean`! | `workspaceId`: `String`! |
 | `revokeMember`<br>`Boolean`! | `userId`: `String`!<br>`workspaceId`: `String`! |
+| `revokeOtherSessions`<br>`Int`! |  |
 | `revokePublicDoc`<br>[DocType](./objects.md#doctype)! | `docId`: `String`!<br>`workspaceId`: `String`! |
 | `revokeUserAccessToken`<br>`Boolean`! | `id`: `String`! |
 | `revokeWorkspaceInviteLink`<br>`Boolean`! | `workspaceId`: `String`! |

@@ -508,7 +508,9 @@ impl WorkspaceAutomationService {
             ));
           }
         }
-        WorkspaceAutomationActionConfig::NotifyWebhook { .. } => {}
+        WorkspaceAutomationActionConfig::NotifyWebhook { url, .. } => {
+          validate_webhook_url(url)?;
+        }
       }
     }
     Ok(())
@@ -1197,5 +1199,109 @@ pub fn safe_error_projection(run: &WorkspaceAutomationRun) -> (Option<&'static s
       Some("Accepted automation inputs are unavailable"),
     ),
     Some(_) => (Some(ERR_AUTOMATION_RUN_FAILED), Some("Automation execution failed")),
+  }
+}
+
+/// Validates a workspace automation webhook URL at rule creation/update time so
+/// workspace administrators cannot persist loopback, RFC1918, link-local,
+/// cloud-metadata, or non-HTTP(S) SSRF targets.
+fn validate_webhook_url(raw: &str) -> WorkspaceAutomationResult<()> {
+  use std::net::{IpAddr, Ipv4Addr};
+
+  let trimmed = raw.trim();
+  if trimmed.is_empty() || trimmed.len() > 2048 {
+    return Err(WorkspaceAutomationServiceError::new(
+      ERR_AUTOMATION_ACTION_INVALID,
+      "webhook URL must be a bounded HTTP(S) URL",
+    ));
+  }
+  let parsed = url::Url::parse(trimmed).map_err(|_| {
+    WorkspaceAutomationServiceError::new(ERR_AUTOMATION_ACTION_INVALID, "webhook URL is not a valid URL")
+  })?;
+  if !matches!(parsed.scheme(), "http" | "https") {
+    return Err(WorkspaceAutomationServiceError::new(
+      ERR_AUTOMATION_ACTION_INVALID,
+      "webhook URL must use http or https scheme",
+    ));
+  }
+  if !parsed.username().is_empty() || parsed.password().is_some() || parsed.fragment().is_some() {
+    return Err(WorkspaceAutomationServiceError::new(
+      ERR_AUTOMATION_ACTION_INVALID,
+      "webhook URL must not contain credentials or fragments",
+    ));
+  }
+  let host = parsed.host_str().ok_or_else(|| {
+    WorkspaceAutomationServiceError::new(ERR_AUTOMATION_ACTION_INVALID, "webhook URL is missing host")
+  })?;
+  let stripped = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+  if stripped.eq_ignore_ascii_case("localhost")
+    || stripped.ends_with(".localhost")
+    || stripped.eq_ignore_ascii_case("metadata.google.internal")
+    || stripped.eq_ignore_ascii_case("metadata.goog")
+    || stripped.ends_with(".internal")
+  {
+    return Err(WorkspaceAutomationServiceError::new(
+      ERR_AUTOMATION_ACTION_INVALID,
+      "webhook URL must not target localhost or internal metadata hosts",
+    ));
+  }
+  let is_non_public_v4 = |v4: Ipv4Addr| {
+    let [first, second, third, _] = v4.octets();
+    v4.is_loopback()
+      || v4.is_unspecified()
+      || v4.is_private()
+      || v4.is_link_local()
+      || v4.is_multicast()
+      || v4.is_broadcast()
+      || v4.is_documentation()
+      || (first == 100 && (64..=127).contains(&second))
+      || (first == 192 && second == 0 && third == 0)
+      || (first == 198 && matches!(second, 18 | 19))
+      || first >= 240
+  };
+  if let Ok(ip) = stripped.parse::<IpAddr>() {
+    let non_public = match ip {
+      IpAddr::V4(v4) => is_non_public_v4(v4),
+      IpAddr::V6(v6) => {
+        v6.is_loopback()
+          || v6.is_unspecified()
+          || v6.to_ipv4_mapped().is_some_and(is_non_public_v4)
+          || v6.is_unique_local()
+          || v6.is_unicast_link_local()
+          || v6.is_multicast()
+          || v6.segments()[0..2] == [0x2001, 0x0db8]
+      }
+    };
+    if non_public {
+      return Err(WorkspaceAutomationServiceError::new(
+        ERR_AUTOMATION_ACTION_INVALID,
+        "webhook URL must not target non-public IP addresses",
+      ));
+    }
+  }
+  Ok(())
+}
+
+#[cfg(test)]
+mod webhook_url_tests {
+  use super::validate_webhook_url;
+
+  #[test]
+  fn webhook_url_validation_blocks_ssrf_and_accepts_public_endpoints() {
+    for bad in [
+      "",
+      "file:///etc/passwd",
+      "http://127.0.0.1:6379/",
+      "https://localhost/hook",
+      "http://169.254.169.254/latest/meta-data/",
+      "https://10.0.0.1/internal",
+      "https://[::ffff:127.0.0.1]/hook",
+      "https://metadata.google.internal/computeMetadata/v1/",
+      "https://user:pass@hooks.example.com/hook",
+    ] {
+      assert!(validate_webhook_url(bad).is_err(), "expected rejection for {bad}");
+    }
+    assert!(validate_webhook_url("https://hooks.example.com/workspace").is_ok());
+    assert!(validate_webhook_url("https://example.invalid/private-token").is_ok());
   }
 }

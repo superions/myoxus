@@ -247,6 +247,82 @@ impl Default for LoggingConfig {
   }
 }
 
+pub(super) fn default_otlp_protocol() -> String {
+  "http/protobuf".to_string()
+}
+
+pub(super) fn default_otlp_sample_ratio() -> f64 {
+  1.0
+}
+
+pub(super) fn default_otlp_service_name() -> String {
+  "myoxus-api".to_string()
+}
+
+/// Distributed tracing configuration (`tracing.*`).
+///
+/// Strictly separated from DSGVO client product analytics (`telemetry.*`) and
+/// enforced as `FileOnly` because the global tracing subscriber initializes
+/// before PostgreSQL connects.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct TracingConfig {
+  /// Optional OpenTelemetry OTLP/HTTP trace export settings (`tracing.otlp.*`).
+  #[serde(default)]
+  pub otlp: OtlpTracingConfig,
+}
+
+/// Optional OpenTelemetry OTLP/HTTP trace export configuration (`tracing.otlp.*`).
+#[derive(Clone, Deserialize, Serialize)]
+pub struct OtlpTracingConfig {
+  /// Master switch. Disabled (`false`) by default — zero network calls or
+  /// OpenTelemetry layer overhead when disabled.
+  #[serde(default)]
+  pub enabled: bool,
+  /// OTLP/HTTP collector endpoint (e.g. `http://otel-collector:4318` or
+  /// `https://collector.internal:4318/v1/traces`). Required when `enabled = true`.
+  #[serde(default)]
+  pub endpoint: String,
+  /// OTLP wire protocol over HTTP (`"http/protobuf"` or `"http/json"`).
+  #[serde(default = "default_otlp_protocol")]
+  pub protocol: String,
+  /// Head-based parent-respecting sampling ratio in `0.0..=1.0`.
+  #[serde(default = "default_otlp_sample_ratio")]
+  pub sample_ratio: f64,
+  /// OpenTelemetry `service.name` resource attribute.
+  #[serde(default = "default_otlp_service_name")]
+  pub service_name: String,
+  /// Optional HTTP headers attached to OTLP export requests (e.g. collector auth).
+  /// Redacted in `Debug` output and marked `sensitive: true` in `CONFIG_REGISTRY`.
+  #[serde(default)]
+  pub headers: HashMap<String, String>,
+}
+
+impl Default for OtlpTracingConfig {
+  fn default() -> Self {
+    Self {
+      enabled: false,
+      endpoint: String::new(),
+      protocol: default_otlp_protocol(),
+      sample_ratio: default_otlp_sample_ratio(),
+      service_name: default_otlp_service_name(),
+      headers: HashMap::new(),
+    }
+  }
+}
+
+impl std::fmt::Debug for OtlpTracingConfig {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.debug_struct("OtlpTracingConfig")
+      .field("enabled", &self.enabled)
+      .field("endpoint", &self.endpoint)
+      .field("protocol", &self.protocol)
+      .field("sample_ratio", &self.sample_ratio)
+      .field("service_name", &self.service_name)
+      .field("headers", &format!("[REDACTED ({} entries)]", self.headers.len()))
+      .finish()
+  }
+}
+
 pub(super) fn default_telemetry_enabled() -> bool {
   true
 }

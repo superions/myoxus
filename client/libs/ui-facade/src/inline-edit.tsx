@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { Box, Text, TextInput, UnstyledButton } from "@mantine/core";
+import {
+  Box,
+  Text,
+  TextInput,
+  UnstyledButton,
+  VisuallyHidden as MantineVisuallyHidden,
+} from "@mantine/core";
 import {
   type ButtonHTMLAttributes,
   type ChangeEvent,
@@ -20,6 +26,26 @@ import {
   useState,
 } from "react";
 
+import { reactNodeText } from "./helpers/accessibility";
+
+/**
+ * WCAG 2.5.3 (label-content-name-mismatch): combine a field label prefix with
+ * visible text without duplicating when the prefix already contains the text.
+ */
+function combineAccessiblePrefix(
+  prefix: string | undefined,
+  visibleText: string,
+): string | undefined {
+  if (!prefix) return visibleText || undefined;
+  if (
+    visibleText &&
+    !prefix.toLowerCase().includes(visibleText.toLowerCase())
+  ) {
+    return `${prefix}: ${visibleText}`;
+  }
+  return prefix;
+}
+
 export const InlineContentTrigger = forwardRef<
   HTMLButtonElement,
   PropsWithChildren<
@@ -29,6 +55,7 @@ export const InlineContentTrigger = forwardRef<
   >
 >(function InlineContentTrigger(
   {
+    "aria-label": ariaLabel,
     children,
     type = "button",
     "data-myoxus-ui-role": uiRole = "inline-content-trigger",
@@ -36,9 +63,25 @@ export const InlineContentTrigger = forwardRef<
   },
   ref,
 ) {
+  const hasChildren =
+    children !== null && children !== undefined && children !== false;
+  const staticText = reactNodeText(children);
+  const ariaAlreadyIncludesStatic = Boolean(
+    ariaLabel &&
+    staticText &&
+    ariaLabel.toLowerCase().includes(staticText.toLowerCase()),
+  );
+  // Render a visually hidden prefix inside the button instead of stamping
+  // `aria-label` when children are present so composite child components still
+  // contribute their rendered text to the accessible name (WCAG 2.5.3).
+  const needsHiddenPrefix =
+    Boolean(ariaLabel) && hasChildren && !ariaAlreadyIncludesStatic;
   return (
     <UnstyledButton
       {...props}
+      aria-label={
+        !hasChildren || ariaAlreadyIncludesStatic ? ariaLabel : undefined
+      }
       ref={ref}
       type={type}
       display="block"
@@ -47,6 +90,9 @@ export const InlineContentTrigger = forwardRef<
       w="100%"
       data-myoxus-ui-role={uiRole}
     >
+      {needsHiddenPrefix ? (
+        <MantineVisuallyHidden>{`${ariaLabel}: `}</MantineVisuallyHidden>
+      ) : null}
       {children}
     </UnstyledButton>
   );
@@ -232,7 +278,10 @@ export const InlineEdit = ({
     ...textInputAttrs
   } = inputAttrs ?? {};
   const accessibleName =
-    textInputAttrs["aria-label"] ?? (displayValue || placeholder || "Edit");
+    combineAccessiblePrefix(
+      textInputAttrs["aria-label"],
+      displayValue || placeholder || "",
+    ) ?? "Edit";
   const stopCardActivation = (event: { stopPropagation: () => void }) =>
     event.stopPropagation();
   const handleDisplayClick = (event: MouseEvent<HTMLButtonElement>) => {

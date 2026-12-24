@@ -78,8 +78,8 @@ function isNativeInteractiveTarget(element: ReactElement): boolean {
 function menuTargetWithImplicitRole(element: ReactElement): ReactElement {
   if (isNativeInteractiveTarget(element)) return element;
   const props = element.props as Record<string, unknown>;
-  const text = reactNodeText(props.children as ReactNode);
   const tooltipLabel = accessibleTooltipLabel(props.tooltip as ReactNode);
+  const explicitAriaLabel = props["aria-label"] ?? tooltipLabel;
   const onKeyDown = props.onKeyDown as
     KeyboardEventHandler<HTMLElement> | undefined;
   return cloneElement(element, {
@@ -87,7 +87,9 @@ function menuTargetWithImplicitRole(element: ReactElement): ReactElement {
     tabIndex: props.tabIndex ?? 0,
     "data-myoxus-ui-role":
       props["data-myoxus-ui-role"] ?? "button:inline-menu-trigger",
-    "aria-label": props["aria-label"] ?? tooltipLabel ?? (text || undefined),
+    ...(explicitAriaLabel !== undefined
+      ? { "aria-label": explicitAriaLabel }
+      : undefined),
     onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
       onKeyDown?.(event);
       // Component targets may render native buttons. Let the browser activate

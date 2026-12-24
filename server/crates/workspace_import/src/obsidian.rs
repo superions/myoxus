@@ -97,6 +97,7 @@ pub(crate) fn decode_vault(
         source_key: entry.name.clone(),
         size_bytes: entry.size_bytes,
         content_hash: hex::encode(hasher.finalize()),
+        alias_keys: Vec::new(),
       });
     }
   }
@@ -114,6 +115,8 @@ pub(crate) fn decode_vault(
     assets,
     directories,
     unwrapped_root_dir: None,
+    homepage_source_id: None,
+    space_key: None,
     omitted_counts: DecodedOmittedObjectCounts {
       excluded_entries,
       ..DecodedOmittedObjectCounts::default()

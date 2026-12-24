@@ -26,16 +26,16 @@ use crate::services::Services;
 
 #[derive(Subcommand)]
 pub enum WorkspaceCommand {
-  /// Import a legacy workspace into a fresh server-owned workspace.
+  /// Import a workspace backup, Obsidian vault, OKF bundle, Notion workspace, or Confluence space.
   #[command(subcommand)]
   Import(WorkspaceImportCommand),
 }
 
 #[derive(Subcommand)]
 pub enum WorkspaceImportCommand {
-  /// Stage, validate and preview a local legacy workspace file.
+  /// Stage, validate and preview a local workspace archive or SQLite backup.
   Preview(FileImportArgs),
-  /// Stage, preview and apply a local legacy workspace file.
+  /// Stage, preview and apply a local workspace archive or SQLite backup.
   Apply(FileImportArgs),
   /// Show one durable workspace-import status projection.
   Status(ImportIdArgs),
@@ -45,13 +45,13 @@ pub enum WorkspaceImportCommand {
 
 #[derive(Args)]
 pub struct FileImportArgs {
-  /// Local workspace archive or SQLite file. Format is detected from content, not suffix.
+  /// Local workspace archive or SQLite backup file. Specify `--format` for Obsidian, OKF, Notion, or Confluence archives; legacy Myoxus backups are content-detected.
   #[arg(long)]
   file: PathBuf,
   /// Existing account that will own the imported workspace or imported OKF documents.
   #[arg(long)]
   actor_id: UserId,
-  /// Select `obsidian` for a vault ZIP or `okf` for an OKF v0.3 `.zip`/`.tar.gz` bundle; legacy sources remain content-detected.
+  /// Select `obsidian`, `okf`, `notion`, or `confluence`; legacy Myoxus backups remain content-detected.
   #[arg(long, value_enum, default_value_t = WorkspaceImportSourceFormat::Auto)]
   format: WorkspaceImportSourceFormat,
   /// Existing active workspace ID to import an OKF v0.3 bundle into (Mode a). Omit to create a new workspace (Mode c).
@@ -73,6 +73,8 @@ enum WorkspaceImportSourceFormat {
   Auto,
   Obsidian,
   Okf,
+  Notion,
+  Confluence,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -147,6 +149,8 @@ async fn stage_file(service: &WorkspaceImportService, args: &FileImportArgs) -> 
     WorkspaceImportSourceFormat::Auto => None,
     WorkspaceImportSourceFormat::Obsidian => Some(myoxus_workspace_import::WorkspaceImportFormat::ObsidianZip),
     WorkspaceImportSourceFormat::Okf => Some(myoxus_workspace_import::WorkspaceImportFormat::OkfBundle),
+    WorkspaceImportSourceFormat::Notion => Some(myoxus_workspace_import::WorkspaceImportFormat::NotionZip),
+    WorkspaceImportSourceFormat::Confluence => Some(myoxus_workspace_import::WorkspaceImportFormat::ConfluenceZip),
   };
   let target_mode = if args.target_workspace_id.is_some() {
     WorkspaceImportTargetMode::ExistingWorkspace

@@ -8,14 +8,10 @@
 //!
 //! Extracted from `mod.rs` in P107-F.
 
+use myoxus_contracts::client_compatibility::MIN_WEBSOCKET_PROTOCOL_VERSION;
 use semver::Version;
 
 use super::types::SpaceType;
-
-/// First Myoxus release in which every shipped CRDT runtime can consume yrs
-/// 0.27 updates. This threshold is a persisted rollout boundary, not a moving
-/// alias for the current server version.
-const YRS_027_MIN_CLIENT_VERSION: &str = "0.41.5";
 
 pub(super) fn get_room(space_type: SpaceType, space_id: &str, room_type: &str) -> String {
   format!("{}:{}:{}", space_type, space_id, room_type)
@@ -59,8 +55,9 @@ pub(super) fn is_supported_ws_client_version(client_version: &str) -> bool {
     return false;
   };
   static MINIMUM: std::sync::OnceLock<Version> = std::sync::OnceLock::new();
-  let minimum =
-    MINIMUM.get_or_init(|| Version::parse(YRS_027_MIN_CLIENT_VERSION).expect("static: valid yrs rollout version"));
+  let minimum = MINIMUM.get_or_init(|| {
+    Version::parse(MIN_WEBSOCKET_PROTOCOL_VERSION).expect("static: valid minimum websocket protocol version")
+  });
   parsed >= *minimum
 }
 

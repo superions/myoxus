@@ -511,6 +511,25 @@ describe("facade date picker semantics", () => {
     expect(screen.getByLabelText("Start").textContent).toBe("20.06.2026 14:30");
   });
 
+  test("preserves visible formatted value inside aria-label for WCAG 2.5.3", () => {
+    render(
+      <MyoxusUIProvider>
+        <LocalizedDateTimeInput
+          aria-label="Due"
+          locale="de"
+          value="2026-06-20 14:30:00"
+          valueFormat="L HH:mm"
+          onChange={() => undefined}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: "Due: 20.06.2026 14:30",
+    });
+    expect(trigger.textContent).toBe("20.06.2026 14:30");
+  });
+
   test("uses native Mantine layout instead of measured week-cell sizing", () => {
     render(
       <MyoxusUIProvider>

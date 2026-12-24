@@ -37,12 +37,22 @@ resolver = "2"
     "tempfile",
   ] }
   async-trait = "0.1"
+  aws-lc-rs = "1.20"
   axum = { version = "0.8", features = ["macros", "ws", "multipart"] }
   base64 = "0.22"
+  # V1P2-07 vetted SAML 2.0 / XML-DSig stack: pure-Rust XML-C14N + XML-DSig on
+  # aws-lc-rs (zero OpenSSL/xmlsec/libxml2/chrono/rsa; #![forbid(unsafe_code)]).
+  bergshamra-dsig = { version = "0.12.3", default-features = false, features = [
+    "aws-lc",
+  ] }
+  bergshamra-keys = { version = "0.12.3", default-features = false, features = [
+    "aws-lc",
+  ] }
   bytes = "1"
   chrono = { version = "=0.5.0", git = "https://github.com/superions/chrono.git", rev = "a027435fec4481dfa6642d32dff5556056fae6ba", features = [
     "serde",
   ] }
+  ciborium = "0.2"
   clap = { version = "4", features = ["derive", "env"] }
   # Startup consumes normalized JSON; YAML remains required by configuration tests.
   config = { version = "0.15.27", default-features = false, features = [
@@ -89,6 +99,14 @@ resolver = "2"
   opendal-http-transport-reqwest = { version = "0.60.0", default-features = false, features = [
     "rustls-no-provider",
   ] }
+  opentelemetry = "0.33.1"
+  opentelemetry-http = "0.33.1"
+  opentelemetry-otlp = { version = "0.33.1", default-features = false, features = [
+    "http-json",
+    "http-proto",
+    "trace",
+  ] }
+  opentelemetry_sdk = { version = "0.33.1", features = ["rt-tokio", "trace"] }
   # AWS SigV4 uses only HMAC/SHA-256/MD5; keep RSA/P-256/ECDSA features off.
   openssl = "0.10"
   oxide-auth = "0.6.1"
@@ -105,6 +123,7 @@ resolver = "2"
   redis = { version = "1.8.4", features = [
     "tokio-rustls-comp",
     "connection-manager",
+    "sentinel",
   ] }
   reqsign-crypto-rustcrypto = { version = "1.0.0", default-features = false }
   reqwest = { version = "0.13.5", default-features = false, features = [
@@ -132,6 +151,10 @@ resolver = "2"
     "transport-streamable-http-server",
   ] }
   rusqlite = { version = "0.43.0", features = ["blob", "bundled"] }
+  samael = { version = "0.1.0", default-features = false, features = [
+    "metadata",
+    "schema",
+  ] }
   scraper = "0.29"
   semver = "1"
   serde = { version = "1", features = ["derive"] }
@@ -191,9 +214,11 @@ resolver = "2"
   ] }
   tracing = "0.1"
   tracing-appender = "0.2"
+  tracing-opentelemetry = { version = "0.34.0", default-features = false }
   tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
   unicode-normalization = "0.1"
   unicode-segmentation = "1"
+  uppsala = "0.12.4"
   url = "2"
   urlencoding = "2.1"
   uuid = { version = "1", features = ["serde", "v4", "v5"] }
@@ -328,10 +353,10 @@ strip = "debuginfo"
 debug = 0
 strip = "symbols"
 # Disable Thin-local-LTO and use opt-level = 1 on orchestration workspace crates
-# while keeping all third-party crates and compute-heavy workspace engines at
-# opt-level = 3. The 115k-line async-graphql/Axum glue crate myoxus-api uses
-# opt-level = 0 (no debuginfo, no debug-assertions, stripped) so LLVM does not
-# spend 14-19m optimizing resolver dispatch wrappers on low-clock CI cores.
+# (`application`, `infrastructure`, `domain`, `worker`, `mcp`, `cli`, `contracts`)
+# while keeping third-party dependencies and compute-heavy workspace engines
+# (`yjs`, `pdf_export`, `public_render`, `doc_pipeline`, `mermaid_render`,
+# `workspace_import`) at opt-level = 3.
 codegen-units = 16
 lto           = "off"
 opt-level     = 1
@@ -339,6 +364,16 @@ opt-level     = 1
   [profile.release.package."*"]
   opt-level = 3
 
+  # Measured in V1P2-24 (2026-12-24, dev-02, 22 vCPU / 15 GiB RAM + 15 GiB swap,
+  # CARGO_BUILD_JOBS=16): compiling monolithic `myoxus-api` (75k+ lines of
+  # `async-graphql` `#[Object]` macro expansions) at `opt-level = 1` triggers
+  # LLVM OOM `SIGKILL` at both `codegen-units = 16` (6m37s) and `256` (5m07s).
+  # Keeping `myoxus-api` at `opt-level = 0` preserves deterministic CI release
+  # builds (~3m35s unit, zero OOMs) while keeping transport hotpaths fast via
+  # `Arc<ApiStateInner>` O(1) cloning, per-request GraphQL session caching,
+  # stateless `/live`, and downward relocation of non-transport helpers into
+  # `opt-level = 1` (`myoxus-application`) / `opt-level = 3` (`yjs`) crates
+  # (-44.3% peak RSS, -28.8% mixed CPU, -91.2% WS reconnect p95, -96.8% `/live` CPU).
   [profile.release.package.myoxus-api]
   opt-level = 0
 

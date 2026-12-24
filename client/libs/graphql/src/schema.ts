@@ -3294,6 +3294,7 @@ export enum OrganizationUnitMemberSourceEnum {
   Ldap = "Ldap",
   Manual = "Manual",
   Oidc = "Oidc",
+  Saml = "Saml",
   Scim = "Scim",
 }
 
@@ -5964,6 +5965,8 @@ export enum WorkspaceImportPlacementModeInput {
 }
 
 export enum WorkspaceImportSourceFormatInput {
+  ConfluenceZip = "ConfluenceZip",
+  NotionZip = "NotionZip",
   ObsidianZip = "ObsidianZip",
   OkfBundle = "OkfBundle",
 }

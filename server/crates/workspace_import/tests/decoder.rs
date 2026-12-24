@@ -546,7 +546,7 @@ fn archive_boundary_rejects_traversal_absolute_duplicate_symlink_and_bombs() {
   bomb.write_all(&vec![b' '; 64 * 1024]).expect("write compressed entry");
   let bomb = bomb.finish().expect("finish compressed ZIP").into_inner();
   let temp = tempfile::NamedTempFile::new().expect("temporary bomb");
-  fs::write(temp.path(), bomb).expect("write bomb");
+  fs::write(temp.path(), &bomb).expect("write bomb");
   let diagnostic = WorkspaceDecoder::new(WorkspaceImportLimits {
     max_compression_ratio: 1,
     ..WorkspaceImportLimits::default()
@@ -556,6 +556,27 @@ fn archive_boundary_rejects_traversal_absolute_duplicate_symlink_and_bombs() {
   assert_eq!(
     diagnostic.code,
     WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveLimit
+  );
+
+  // Spoofing the Central Directory `compressed_size` past the archive length
+  // (to mask a high compression ratio) must fail closed via `has_overlapping_entries`.
+  let mut spoofed_bomb = bomb;
+  let cd_pos = spoofed_bomb
+    .windows(4)
+    .position(|window| window == b"PK\x01\x02")
+    .expect("central directory header");
+  spoofed_bomb[cd_pos + 20..cd_pos + 24].copy_from_slice(&(64_u32 * 1024).to_le_bytes());
+  fs::write(temp.path(), &spoofed_bomb).expect("write spoofed bomb");
+  let spoofed_diag = WorkspaceDecoder::new(WorkspaceImportLimits::default())
+    .decode_path(temp.path())
+    .expect_err("inflated central-directory compressed_size must fail closed");
+  assert!(
+    matches!(
+      spoofed_diag.code,
+      WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveLimit
+        | WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveInvalid
+    ),
+    "unexpected diagnostic for spoofed compressed_size: {spoofed_diag:?}"
   );
 }
 
@@ -621,6 +642,30 @@ fn malformed_sources_return_stable_blocking_diagnostics() {
   for (name, expected) in cases {
     let diagnostic = decoder.decode_path(fixture(name)).expect_err(name);
     assert_eq!(diagnostic.code, expected, "wrong diagnostic for {name}");
+  }
+
+  // Committed Phase 3 security regression fixtures must fail closed through the
+  // explicit format decoders (XXE/DOCTYPE bomb and depth-2 nested ZIP wrapper).
+  let xxe_diag = decoder
+    .decode_path_as(
+      fixture("invalid/confluence-xxe-doctype-bomb.zip"),
+      Some(WorkspaceImportFormat::ConfluenceZip),
+    )
+    .expect_err("XXE/DOCTYPE Confluence XML fixture must fail closed");
+  assert_eq!(
+    xxe_diag.code,
+    WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveInvalid
+  );
+
+  for format in [WorkspaceImportFormat::NotionZip, WorkspaceImportFormat::ConfluenceZip] {
+    let depth2_diag = decoder
+      .decode_path_as(fixture("invalid/archive-depth2-nested.zip"), Some(format))
+      .expect_err("depth-2 nested ZIP fixture must fail closed");
+    assert_eq!(
+      depth2_diag.code,
+      WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveInvalid,
+      "depth-2 nested ZIP diagnostic mismatch for {format:?}"
+    );
   }
 }
 

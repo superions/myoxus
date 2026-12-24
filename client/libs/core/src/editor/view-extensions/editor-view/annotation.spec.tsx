@@ -33,17 +33,17 @@ test("native callout title commits on blur, cancels on Escape and becomes non-ed
     </I18nextProvider>
   );
   const mounted = render(view());
-  fireEvent.click(screen.getByRole("button", { name: "Note" }));
+  fireEvent.click(screen.getByRole("button", { name: "Note: Current title" }));
   let input = screen.getByRole("textbox", { name: "Note" });
   input.focus();
   fireEvent.change(input, { target: { value: "Discarded title" } });
   fireEvent.keyDown(input, { key: "Escape" });
   expect(apply).not.toHaveBeenCalled();
   expect(focusEditor).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("button", { name: "Note" }).textContent).toBe(
-    "Current title",
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Note" }));
+  expect(
+    screen.getByRole("button", { name: "Note: Current title" }).textContent,
+  ).toContain("Current title");
+  fireEvent.click(screen.getByRole("button", { name: "Note: Current title" }));
   input = screen.getByRole("textbox", { name: "Note" });
   input.focus();
   fireEvent.change(input, { target: { value: "Approved title" } });

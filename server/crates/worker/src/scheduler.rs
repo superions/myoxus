@@ -155,7 +155,8 @@ mod tests {
     }
     async fn register(&self, now: DateTime<Utc>, every_ms: u64) {
       let client = redis::Client::open(std::env::var("REDIS_URL").unwrap()).unwrap();
-      let mut startup = RegisteredStartup::acquire(&self.pool, client, "unused-test-import".into())
+      let connector = Arc::new(myoxus_infrastructure::tls::redis::RedisConnector::from_client(client));
+      let mut startup = RegisteredStartup::acquire(&self.pool, connector, "unused-test-import".into())
         .await
         .expect("registration guard");
       let workers = RegisteredJob::ALL

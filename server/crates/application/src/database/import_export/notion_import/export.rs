@@ -254,10 +254,10 @@ fn project_snapshot_database_to_notion(
           diagnostics,
         )
       } else {
-        Some(NotionPageBody {
-          entry_path: notion_row_page_filename(&row.title, &page_id),
-          html_fragment: String::new(),
-        })
+        Some(NotionPageBody::html(
+          notion_row_page_filename(&row.title, &page_id),
+          String::new(),
+        ))
       },
       properties: row_properties,
     });
@@ -332,10 +332,10 @@ fn project_content_document_to_notion_body(
       diagnostic.message,
     ));
   }
-  Some(NotionPageBody {
-    entry_path: entry_path.to_string(),
-    html_fragment: render_public_blocks_as_notion_html(&projected.document.blocks, document_page_filenames),
-  })
+  Some(NotionPageBody::html(
+    entry_path,
+    render_public_blocks_as_notion_html(&projected.document.blocks, document_page_filenames),
+  ))
 }
 
 fn render_public_blocks_as_notion_html(blocks: &[Block], document_page_filenames: &HashMap<String, String>) -> String {
@@ -453,6 +453,23 @@ fn render_public_inline(text: &[InlineText], document_page_filenames: &HashMap<S
   text
     .iter()
     .map(|segment| {
+      if let Some(reference) = &segment.reference {
+        let label = reference
+          .title
+          .as_deref()
+          .filter(|value| !value.trim().is_empty())
+          .unwrap_or(segment.text.trim());
+        let visible = if label.is_empty() {
+          reference.page_id.as_str()
+        } else {
+          label
+        };
+        return format!(
+          "<a href=\"{}\">{}</a>",
+          escape_html_attribute(&portable_resource_target(&reference.page_id, document_page_filenames)),
+          escape_html(visible)
+        );
+      }
       let mut value = escape_html(&segment.text);
       if segment.code {
         value = format!("<code>{value}</code>");
@@ -532,7 +549,7 @@ fn project_cell_to_notion_property(
     .unwrap_or((None, None));
   let select_options = match (field.field_type, cell) {
     (DatabaseFieldType::Tags, Some(cell)) => cell_workspace_tag_names(cell, workspace_tags, &base_path, diagnostics),
-    (_, Some(cell)) => cell_select_value(cell).unwrap_or_default(),
+    (_, Some(cell)) => cell_select_value(field, cell).unwrap_or_default(),
     (_, None) => Vec::new(),
   };
   let relation_targets = cell.and_then(cell_relation_value).unwrap_or_default();
@@ -742,13 +759,38 @@ fn cell_datetime_value(cell: &DatabaseSnapshotCellValue) -> Option<(String, Opti
   Some((format_datetime(&value.start), value.end.as_ref().map(format_datetime)))
 }
 
-fn cell_select_value(cell: &DatabaseSnapshotCellValue) -> Option<Vec<String>> {
+fn cell_select_value(field: &DatabaseSnapshotField, cell: &DatabaseSnapshotCellValue) -> Option<Vec<String>> {
   let DatabaseSnapshotCellValueData::Domain(value) = &cell.value else {
     return None;
   };
+  let resolve_name = |raw: &str| -> String {
+    match &field.config {
+      DatabaseSnapshotFieldConfig::Domain(DatabaseFieldConfig::Select(cfg)) => cfg
+        .options
+        .iter()
+        .find(|opt| opt.id == raw)
+        .map(|opt| opt.name.clone())
+        .unwrap_or_else(|| raw.to_string()),
+      DatabaseSnapshotFieldConfig::Domain(DatabaseFieldConfig::MultiSelect(cfg)) => cfg
+        .options
+        .iter()
+        .find(|opt| opt.id == raw)
+        .map(|opt| opt.name.clone())
+        .unwrap_or_else(|| raw.to_string()),
+      DatabaseSnapshotFieldConfig::Domain(DatabaseFieldConfig::Status(cfg)) => cfg
+        .options
+        .iter()
+        .find(|opt| opt.id == raw)
+        .map(|opt| opt.name.clone())
+        .unwrap_or_else(|| raw.to_string()),
+      _ => raw.to_string(),
+    }
+  };
   match value {
-    DatabaseCellValueData::Select(name) => Some(vec![name.clone()]),
-    DatabaseCellValueData::MultiSelect(values) => Some(values.clone()),
+    DatabaseCellValueData::Select(id_or_name) | DatabaseCellValueData::Status(id_or_name) => {
+      Some(vec![resolve_name(id_or_name)])
+    }
+    DatabaseCellValueData::MultiSelect(values) => Some(values.iter().map(|v| resolve_name(v)).collect()),
     _ => None,
   }
 }

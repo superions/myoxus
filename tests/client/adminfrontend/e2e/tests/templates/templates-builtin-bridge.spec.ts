@@ -511,6 +511,37 @@ test.describe("INV-TPL-E2E-BB-05: Active default policies seed native bundles wi
     );
     expect(enabledActivePolicies.length).toBeGreaterThan(0);
 
+    // Server `apply_default_policies_to_new_workspace` seeds only builtin
+    // entries or bundle entries that currently have a Published revision.
+    const bundlePolicies = enabledActivePolicies.filter(
+      (policy) =>
+        activeCatalogById.get(policy.templateId)?.source !== "Builtin",
+    );
+    const publishedBundleIds = new Set<string>();
+    if (bundlePolicies.length > 0) {
+      const fields = bundlePolicies
+        .map(
+          (policy, idx) =>
+            `r${idx}: templateRevisions(templateId: ${JSON.stringify(policy.templateId)}, skip: 0, take: 20) { state }`,
+        )
+        .join("\n");
+      const revData = await gqlRequest<{
+        admin: Record<string, Array<{ state: string }>>;
+      }>(adminRequest, `query { admin { ${fields} } }`);
+      bundlePolicies.forEach((policy, idx) => {
+        const revisions = revData?.admin?.[`r${idx}`] ?? [];
+        if (revisions.some((rev) => rev.state === "Published")) {
+          publishedBundleIds.add(policy.templateId);
+        }
+      });
+    }
+    const eligiblePolicies = enabledActivePolicies.filter(
+      (policy) =>
+        activeCatalogById.get(policy.templateId)?.source === "Builtin" ||
+        publishedBundleIds.has(policy.templateId),
+    );
+    expect(eligiblePolicies.length).toBeGreaterThan(0);
+
     let user: ApiUser | null = null;
     try {
       user = await createTestUser(adminRequest);
@@ -531,10 +562,13 @@ test.describe("INV-TPL-E2E-BB-05: Active default policies seed native bundles wi
           .map((assignment) => assignment.templateId),
       );
       for (const policy of enabledActivePolicies) {
+        const expectedAssigned =
+          activeCatalogById.get(policy.templateId)?.source === "Builtin" ||
+          publishedBundleIds.has(policy.templateId);
         expect(
           assignedIds.has(policy.templateId),
-          `expected enabled default template ${activeCatalogById.get(policy.templateId)?.slug ?? policy.templateId} to be assigned`,
-        ).toBe(true);
+          `expected enabled default template ${activeCatalogById.get(policy.templateId)?.slug ?? policy.templateId} assignment=${expectedAssigned}`,
+        ).toBe(expectedAssigned);
       }
 
       // All shipped templates are delivered as server-owned native bundles;

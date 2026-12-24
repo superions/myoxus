@@ -4,7 +4,9 @@
 import { useI18n } from "@myoxus/i18n";
 import { SearchIcon, SidebarIcon } from "@myoxus/icons/react";
 import {
+  AppMainRegion,
   AppShellRoot,
+  AppSkipToContentLink,
   Badge,
   NavigationLink,
   SidebarNavPinned,
@@ -38,6 +40,7 @@ const SEARCH_TRIGGER_ICON_SIZE =
   "calc(var(--mantine-spacing-lg) + var(--mantine-spacing-xs))";
 
 export function Layout({ children }: PropsWithChildren) {
+  const i18n = useI18n();
   const location = useLocation();
   const [sizes, setSizes] = useState<SplitterPaneSize[]>([
     shellPanelSizes.navigationExpanded,
@@ -64,6 +67,9 @@ export function Layout({ children }: PropsWithChildren) {
 
   return (
     <AppShellRoot>
+      <AppSkipToContentLink targetId="admin-main-content">
+        {i18n.t("com.myoxus.a11y.skip-to-content")}
+      </AppSkipToContentLink>
       <AdminSpotlight />
       <Splitter sizes={sizes} onSizeChange={setSizes}>
         <ShellSidebarPanel
@@ -79,7 +85,13 @@ export function Layout({ children }: PropsWithChildren) {
           />
         </ShellSidebarPanel>
         <Splitter.Pane id="admin-main" min="50%" defaultSize={85}>
-          {children}
+          <AppMainRegion
+            id="admin-main-content"
+            data-myoxus-ui-role="admin-main"
+            direction="column"
+          >
+            {children}
+          </AppMainRegion>
         </Splitter.Pane>
       </Splitter>
     </AppShellRoot>

@@ -9,6 +9,7 @@
 //! Policy enforcement: Blocklist > Allowlist. Modes: strict (deny) or warn (allow+log).
 
 use std::fmt;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// Result of MIME type detection for a file.
@@ -60,7 +61,7 @@ pub enum MimePolicyDecision {
 }
 
 /// Configuration for MIME policy enforcement.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MimePolicyConfig {
   /// Allowed MIME types. Supports wildcards like "image/*".
   pub allowlist: Vec<String>,
@@ -101,6 +102,111 @@ impl fmt::Display for MimeValidationMode {
 
 const FALLBACK_MIME: &str = "application/octet-stream";
 
+/// Maximum number of central-directory entries inspected during ZIP container
+/// MIME refinement before failing closed to `application/zip`.
+const MAX_ZIP_REFINE_ENTRIES: u64 = 20_000;
+
+/// Maximum OLE CFB file size read during path-based MIME refinement so
+/// multi-GB files are never buffered into RAM.
+const MAX_OLE_CFB_PATH_INSPECT_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Inspect an opened ZIP archive's central directory (and small `mimetype`
+/// entry for ODF) to classify OOXML, macro-enabled OOXML, and ODF containers
+/// strictly by content structure.
+fn refine_zip_archive_mime<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> String {
+  if (archive.len() as u64) > MAX_ZIP_REFINE_ENTRIES {
+    return "application/zip".to_string();
+  }
+  let mut has_content_types = false;
+  let mut has_word_doc = false;
+  let mut has_ppt_pres = false;
+  let mut has_xl_workbook = false;
+  let mut has_vba_macro = false;
+  let mut has_odf_mimetype = false;
+  for name in archive.file_names().take(MAX_ZIP_REFINE_ENTRIES as usize).flatten() {
+    let lower = name.as_ref().replace('\\', "/").to_ascii_lowercase();
+    if lower == "[content_types].xml" {
+      has_content_types = true;
+    } else if lower == "word/document.xml" {
+      has_word_doc = true;
+    } else if lower == "ppt/presentation.xml" {
+      has_ppt_pres = true;
+    } else if lower == "xl/workbook.xml" {
+      has_xl_workbook = true;
+    } else if lower == "mimetype" {
+      has_odf_mimetype = true;
+    } else if lower.ends_with("/vbaproject.bin") || lower == "vbaproject.bin" {
+      has_vba_macro = true;
+    }
+  }
+  if has_content_types {
+    if has_word_doc {
+      return if has_vba_macro {
+        "application/vnd.ms-word.document.macroEnabled.12"
+      } else {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      }
+      .to_string();
+    }
+    if has_ppt_pres {
+      return if has_vba_macro {
+        "application/vnd.ms-powerpoint.presentation.macroEnabled.12"
+      } else {
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+      }
+      .to_string();
+    }
+    if has_xl_workbook {
+      return if has_vba_macro {
+        "application/vnd.ms-excel.sheet.macroEnabled.12"
+      } else {
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      }
+      .to_string();
+    }
+  }
+  if has_odf_mimetype
+    && let Ok(mut entry) = archive.by_name("mimetype")
+    && entry.size() <= 256
+    && entry.compressed_size() <= 1024
+  {
+    let mut buf = Vec::with_capacity(entry.size() as usize);
+    if Read::read_to_end(&mut Read::take(&mut entry, 256), &mut buf).is_ok()
+      && let Ok(text) = std::str::from_utf8(&buf)
+    {
+      match text.trim() {
+        "application/vnd.oasis.opendocument.text" => {
+          return "application/vnd.oasis.opendocument.text".to_string();
+        }
+        "application/vnd.oasis.opendocument.spreadsheet" => {
+          return "application/vnd.oasis.opendocument.spreadsheet".to_string();
+        }
+        "application/vnd.oasis.opendocument.presentation" => {
+          return "application/vnd.oasis.opendocument.presentation".to_string();
+        }
+        _ => {}
+      }
+    }
+  }
+  "application/zip".to_string()
+}
+
+/// Read up to `cap` bytes from `reader`, looping across short reads until
+/// either `cap` bytes have been read or EOF is reached.
+fn read_exact_up_to<R: Read>(reader: &mut R, cap: usize) -> std::io::Result<Vec<u8>> {
+  let mut buf = Vec::with_capacity(cap.min(8 * 1024));
+  let mut chunk = [0_u8; 8 * 1024];
+  while buf.len() < cap {
+    let want = (cap - buf.len()).min(chunk.len());
+    let read = reader.read(&mut chunk[..want])?;
+    if read == 0 {
+      break;
+    }
+    buf.extend_from_slice(&chunk[..read]);
+  }
+  Ok(buf)
+}
+
 /// Refine generic container magic-byte detections (`application/zip` and
 /// `text/xml`) into specific Office/ODF/SVG MIME types using bounded
 /// content-only structural inspection.
@@ -122,82 +228,11 @@ fn refine_container_mime(bytes: &[u8], detected: &str) -> String {
     | "application/vnd.oasis.opendocument.text"
     | "application/vnd.oasis.opendocument.spreadsheet"
     | "application/vnd.oasis.opendocument.presentation" => {
-      if craft_odf::zip_guard::check(bytes, 20_000).is_err() {
+      if craft_odf::zip_guard::check(bytes, MAX_ZIP_REFINE_ENTRIES).is_err() {
         return "application/zip".to_string();
       }
       if let Ok(mut archive) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) {
-        let mut has_content_types = false;
-        let mut has_word_doc = false;
-        let mut has_ppt_pres = false;
-        let mut has_xl_workbook = false;
-        let mut has_vba_macro = false;
-        let mut has_odf_mimetype = false;
-        for name in archive.file_names().take(20_000).flatten() {
-          let lower = name.as_ref().replace('\\', "/").to_ascii_lowercase();
-          if lower == "[content_types].xml" {
-            has_content_types = true;
-          } else if lower == "word/document.xml" {
-            has_word_doc = true;
-          } else if lower == "ppt/presentation.xml" {
-            has_ppt_pres = true;
-          } else if lower == "xl/workbook.xml" {
-            has_xl_workbook = true;
-          } else if lower == "mimetype" {
-            has_odf_mimetype = true;
-          } else if lower.ends_with("/vbaproject.bin") || lower == "vbaproject.bin" {
-            has_vba_macro = true;
-          }
-        }
-        if has_content_types {
-          if has_word_doc {
-            return if has_vba_macro {
-              "application/vnd.ms-word.document.macroEnabled.12"
-            } else {
-              "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            }
-            .to_string();
-          }
-          if has_ppt_pres {
-            return if has_vba_macro {
-              "application/vnd.ms-powerpoint.presentation.macroEnabled.12"
-            } else {
-              "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-            }
-            .to_string();
-          }
-          if has_xl_workbook {
-            return if has_vba_macro {
-              "application/vnd.ms-excel.sheet.macroEnabled.12"
-            } else {
-              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            }
-            .to_string();
-          }
-        }
-        if has_odf_mimetype
-          && let Ok(mut entry) = archive.by_name("mimetype")
-          && entry.size() <= 256
-          && entry.compressed_size() <= 1024
-        {
-          let mut buf = Vec::with_capacity(entry.size() as usize);
-          if std::io::Read::read_to_end(&mut std::io::Read::take(&mut entry, 256), &mut buf).is_ok()
-            && let Ok(text) = std::str::from_utf8(&buf)
-          {
-            match text.trim() {
-              "application/vnd.oasis.opendocument.text" => {
-                return "application/vnd.oasis.opendocument.text".to_string();
-              }
-              "application/vnd.oasis.opendocument.spreadsheet" => {
-                return "application/vnd.oasis.opendocument.spreadsheet".to_string();
-              }
-              "application/vnd.oasis.opendocument.presentation" => {
-                return "application/vnd.oasis.opendocument.presentation".to_string();
-              }
-              _ => {}
-            }
-          }
-        }
-        return "application/zip".to_string();
+        return refine_zip_archive_mime(&mut archive);
       }
       "application/zip".to_string()
     }
@@ -377,6 +412,22 @@ pub fn detect_mime(bytes: &[u8], file_name: &str, declared_mime: &str) -> MimeDe
       confidence: MimeConfidence::Extension,
     };
   }
+  if let Some(structured) = guess_known_structured_text_mime(bytes, file_name) {
+    let guessed_str = structured.to_string();
+    tracing::trace!(
+      file_name = file_name,
+      detected_mime = %guessed_str,
+      declared_mime = declared_mime,
+      confidence = "extension",
+      "MIME detected via known structured text extension"
+    );
+    return MimeDetectionResult {
+      declared_mime: declared_mime.to_string(),
+      detected_mime: guessed_str.clone(),
+      effective_mime: guessed_str,
+      confidence: MimeConfidence::Extension,
+    };
+  }
 
   // Strategy 3: use declared MIME if non-empty and parseable
   let declared_trimmed = declared_mime.trim();
@@ -409,6 +460,96 @@ pub fn detect_mime(bytes: &[u8], file_name: &str, declared_mime: &str) -> MimeDe
     effective_mime: FALLBACK_MIME.to_string(),
     confidence: MimeConfidence::Unknown,
   }
+}
+
+/// Recognize well-known JSON-backed knowledge-base extensions omitted from
+/// `mime_guess` (Obsidian JSON Canvas `.canvas`, Excalidraw `.excalidraw`)
+/// only after verifying that the inspected byte prefix is NUL-free UTF-8 text
+/// starting with a JSON object or array delimiter (after optional UTF-8 BOM).
+fn guess_known_structured_text_mime(bytes: &[u8], file_name: &str) -> Option<&'static str> {
+  let ext = Path::new(file_name).extension()?.to_str()?;
+  if !ext.eq_ignore_ascii_case("canvas") && !ext.eq_ignore_ascii_case("excalidraw") {
+    return None;
+  }
+  if bytes.is_empty() || bytes.contains(&0) {
+    return None;
+  }
+  // `detect_mime_from_path` passes an 8 KiB prefix that may split a multi-byte
+  // UTF-8 scalar at the tail; accept valid UTF-8 up to that trailing boundary.
+  let text = match std::str::from_utf8(bytes) {
+    Ok(s) => s,
+    Err(err) if err.error_len().is_none() => std::str::from_utf8(&bytes[..err.valid_up_to()]).ok()?,
+    Err(_) => return None,
+  };
+  let trimmed = text.trim_start_matches('\u{feff}').trim_start();
+  if trimmed.starts_with('{') || trimmed.starts_with('[') {
+    Some("application/json")
+  } else {
+    None
+  }
+}
+
+/// Detect the MIME type of a file on disk without buffering arbitrary multi-GB
+/// payloads into RAM.
+///
+/// Reads an 8 KiB prefix for magic bytes and extension fallback, refines
+/// ZIP-based Office/ODF containers (`PK\x03\x04`) directly over the seekable
+/// file handle (after EOCD entry-count preflight), and inspects OLE CFB files
+/// up to [`MAX_OLE_CFB_PATH_INSPECT_BYTES`].
+pub fn detect_mime_from_path(
+  path: &Path,
+  file_name: &str,
+  declared_mime: &str,
+) -> std::io::Result<MimeDetectionResult> {
+  let mut file = std::fs::File::open(path)?;
+  let prefix = read_exact_up_to(&mut file, 8 * 1024)?;
+
+  if prefix.starts_with(OLE_CFB_MAGIC) {
+    let file_len = file.metadata()?.len();
+    let detected = if file_len <= MAX_OLE_CFB_PATH_INSPECT_BYTES {
+      file.seek(SeekFrom::Start(0))?;
+      let bytes = read_exact_up_to(&mut file, file_len as usize)?;
+      refine_ole_cfb_mime(&bytes, file_name)
+    } else {
+      "application/x-ole-storage".to_string()
+    };
+    return Ok(MimeDetectionResult {
+      declared_mime: declared_mime.to_string(),
+      detected_mime: detected.clone(),
+      effective_mime: detected,
+      confidence: MimeConfidence::MagicBytes,
+    });
+  }
+
+  if let Some(kind) = infer::get(&prefix) {
+    let detected = match kind.mime_type() {
+      "application/zip"
+      | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      | "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+      | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      | "application/vnd.oasis.opendocument.text"
+      | "application/vnd.oasis.opendocument.spreadsheet"
+      | "application/vnd.oasis.opendocument.presentation" => {
+        if craft_zip::check_entry_count_seekable(&mut file, MAX_ZIP_REFINE_ENTRIES).is_ok()
+          && file.seek(SeekFrom::Start(0)).is_ok()
+          && let Ok(mut archive) = zip::ZipArchive::new(file)
+        {
+          refine_zip_archive_mime(&mut archive)
+        } else {
+          "application/zip".to_string()
+        }
+      }
+      other => refine_container_mime(&prefix, other),
+    };
+    return Ok(MimeDetectionResult {
+      declared_mime: declared_mime.to_string(),
+      detected_mime: detected.clone(),
+      effective_mime: detected,
+      confidence: MimeConfidence::MagicBytes,
+    });
+  }
+
+  Ok(detect_mime(&prefix, file_name, declared_mime))
 }
 
 /// Evaluate a detected MIME type against the policy configuration.
@@ -910,5 +1051,160 @@ mod tests {
       detect_mime(&valid_enc, "secret.bin", "").effective_mime,
       "application/x-ole-storage"
     );
+  }
+
+  #[test]
+  fn detect_mime_from_path_refines_large_ooxml_docm_odf_and_ole_files_beyond_8kib() {
+    use std::io::Write;
+    let build_zip = |entries: &[(&str, &[u8])]| {
+      let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+      let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+      for (name, body) in entries {
+        zip.start_file(*name, opts).unwrap();
+        zip.write_all(body).unwrap();
+      }
+      zip.finish().unwrap().into_inner()
+    };
+    let large_padding = vec![b'A'; 32 * 1024];
+
+    // >8 KiB macro-free .docx must refine to OOXML Word, not `application/zip`.
+    let large_docx = build_zip(&[
+      ("word/media/pad.bin", &large_padding),
+      ("[Content_Types].xml", b"<Types/>"),
+      ("word/document.xml", b"<w:document/>"),
+    ]);
+    let mut docx_file = tempfile::NamedTempFile::new().unwrap();
+    docx_file.write_all(&large_docx).unwrap();
+    assert_eq!(
+      detect_mime_from_path(docx_file.path(), "report.docx", "")
+        .unwrap()
+        .effective_mime,
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+
+    // >8 KiB macro-enabled .docm must refine to macroEnabled.12, never `application/zip`.
+    let large_docm = build_zip(&[
+      ("word/media/pad.bin", &large_padding),
+      ("[Content_Types].xml", b"<Types/>"),
+      ("word/document.xml", b"<w:document/>"),
+      ("word/vbaProject.bin", b"VBA"),
+    ]);
+    let mut docm_file = tempfile::NamedTempFile::new().unwrap();
+    docm_file.write_all(&large_docm).unwrap();
+    assert_eq!(
+      detect_mime_from_path(docm_file.path(), "macro.docx", "")
+        .unwrap()
+        .effective_mime,
+      "application/vnd.ms-word.document.macroEnabled.12"
+    );
+
+    // >8 KiB .odt refines to ODF text.
+    let large_odt = build_zip(&[
+      ("mimetype", b"application/vnd.oasis.opendocument.text"),
+      ("Pictures/pad.bin", &large_padding),
+    ]);
+    let mut odt_file = tempfile::NamedTempFile::new().unwrap();
+    odt_file.write_all(&large_odt).unwrap();
+    assert_eq!(
+      detect_mime_from_path(odt_file.path(), "memo.odt", "")
+        .unwrap()
+        .effective_mime,
+      "application/vnd.oasis.opendocument.text"
+    );
+
+    // >8 KiB OLE CFB Word document refines to `application/msword`.
+    let large_ole = craft_cfb::write_streams(
+      craft_cfb::Version::V3,
+      &[("Padding", &large_padding), ("WordDocument", b"word-stream")],
+    )
+    .unwrap();
+    let mut ole_file = tempfile::NamedTempFile::new().unwrap();
+    ole_file.write_all(&large_ole).unwrap();
+    assert_eq!(
+      detect_mime_from_path(ole_file.path(), "legacy.doc", "")
+        .unwrap()
+        .effective_mime,
+      "application/msword"
+    );
+
+    // Crafted ZIP64 EOCD declaring millions of entries (via `cd_size = 0xFFFFFFFF`
+    // sentinel + appended fake 1-entry trailing EOCD) must fail closed in
+    // `craft_zip::check_entry_count_seekable` to `application/zip` without OOM.
+    let mut bomb_bytes = Vec::new();
+    // Minimal local file header (`PK\x03\x04`) so `infer::get` detects ZIP.
+    bomb_bytes.extend_from_slice(b"PK\x03\x04");
+    bomb_bytes.extend_from_slice(&[0_u8; 26]);
+    let z64_offset = bomb_bytes.len() as u64;
+    // ZIP64 EOCD declaring 1,000,000 entries.
+    bomb_bytes.extend_from_slice(&[0x50, 0x4B, 0x06, 0x06]);
+    bomb_bytes.extend_from_slice(&44_u64.to_le_bytes()); // remaining size
+    bomb_bytes.extend_from_slice(&45_u16.to_le_bytes()); // version made by
+    bomb_bytes.extend_from_slice(&45_u16.to_le_bytes()); // version needed
+    bomb_bytes.extend_from_slice(&0_u32.to_le_bytes()); // disk number
+    bomb_bytes.extend_from_slice(&0_u32.to_le_bytes()); // cd start disk
+    bomb_bytes.extend_from_slice(&1_000_000_u64.to_le_bytes()); // entries on disk
+    bomb_bytes.extend_from_slice(&1_000_000_u64.to_le_bytes()); // total entries
+    bomb_bytes.extend_from_slice(&0_u64.to_le_bytes()); // cd size
+    bomb_bytes.extend_from_slice(&0_u64.to_le_bytes()); // cd offset
+    // ZIP64 EOCD Locator pointing to `z64_offset`.
+    bomb_bytes.extend_from_slice(&[0x50, 0x4B, 0x06, 0x07]);
+    bomb_bytes.extend_from_slice(&0_u32.to_le_bytes());
+    bomb_bytes.extend_from_slice(&z64_offset.to_le_bytes());
+    bomb_bytes.extend_from_slice(&1_u32.to_le_bytes());
+    // Real EOCD using `cd_size = 0xFFFFFFFF` sentinel while keeping entry count = 1.
+    bomb_bytes.extend_from_slice(&[0x50, 0x4B, 0x05, 0x06]);
+    bomb_bytes.extend_from_slice(&0_u16.to_le_bytes());
+    bomb_bytes.extend_from_slice(&0_u16.to_le_bytes());
+    bomb_bytes.extend_from_slice(&1_u16.to_le_bytes());
+    bomb_bytes.extend_from_slice(&1_u16.to_le_bytes());
+    bomb_bytes.extend_from_slice(&0xFFFF_FFFF_u32.to_le_bytes()); // ZIP64 sentinel
+    bomb_bytes.extend_from_slice(&0_u32.to_le_bytes());
+    bomb_bytes.extend_from_slice(&22_u16.to_le_bytes()); // comment wraps fake EOCD
+    // Trailing fake 1-entry EOCD with comment_len = 0.
+    bomb_bytes.extend_from_slice(&[0x50, 0x4B, 0x05, 0x06]);
+    bomb_bytes.extend_from_slice(&[0_u8; 4]);
+    bomb_bytes.extend_from_slice(&1_u16.to_le_bytes());
+    bomb_bytes.extend_from_slice(&1_u16.to_le_bytes());
+    bomb_bytes.extend_from_slice(&[0_u8; 10]);
+
+    let mut bomb_file = tempfile::NamedTempFile::new().unwrap();
+    bomb_file.write_all(&bomb_bytes).unwrap();
+    assert_eq!(
+      detect_mime_from_path(bomb_file.path(), "bomb.docx", "")
+        .unwrap()
+        .effective_mime,
+      "application/zip"
+    );
+  }
+
+  #[test]
+  fn detects_obsidian_canvas_json_while_failing_closed_on_spoofed_canvas() {
+    let valid_canvas = detect_mime(br#"{"nodes":[],"edges":[]}"#, "Board.canvas", "");
+    assert_eq!(valid_canvas.effective_mime, "application/json");
+    assert_eq!(valid_canvas.confidence, MimeConfidence::Extension);
+
+    let bom_excalidraw = detect_mime("\u{feff}{\"type\":\"excalidraw\"}".as_bytes(), "Sketch.excalidraw", "");
+    assert_eq!(bom_excalidraw.effective_mime, "application/json");
+
+    // HTML/script, non-JSON text, or binary payloads renamed to `.canvas`
+    // must NOT be classified as `application/json`.
+    let html_spoof = detect_mime(b"<script>alert(1)</script>", "evil.canvas", "");
+    assert_eq!(html_spoof.effective_mime, "text/html");
+    assert_eq!(html_spoof.confidence, MimeConfidence::MagicBytes);
+
+    let plain_spoof = detect_mime(b"not json at all", "plain.canvas", "");
+    assert_eq!(plain_spoof.effective_mime, "application/octet-stream");
+    assert_eq!(plain_spoof.confidence, MimeConfidence::Unknown);
+
+    let binary_spoof = detect_mime(b"{\"a\":1}\0binary", "nul.canvas", "");
+    assert_eq!(binary_spoof.effective_mime, "application/octet-stream");
+    assert_eq!(binary_spoof.confidence, MimeConfidence::Unknown);
+
+    // Truncated multi-byte UTF-8 at an 8 KiB prefix tail still detects cleanly.
+    let mut prefix = b"{\"text\":\"".to_vec();
+    prefix.extend_from_slice("€".as_bytes());
+    prefix.pop(); // simulate 8 KiB cut mid-UTF-8 char
+    let truncated_utf8 = detect_mime(&prefix, "large.canvas", "");
+    assert_eq!(truncated_utf8.effective_mime, "application/json");
   }
 }

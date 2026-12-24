@@ -62,7 +62,7 @@ import { useCatchEventCallback } from "../hooks/use-catch-event-hook";
 import { WorkspaceAvatar } from "../workspace-avatar";
 
 type WorkspaceStatusKey =
-  "cloud" | "syncing" | "waitForUpload" | "local" | "offline";
+  "cloud" | "syncing" | "waitForUpload" | "local" | "offline" | "authRequired";
 
 export type WorkspaceListProps = {
   items: WorkspaceMetadata[];
@@ -142,6 +142,10 @@ function StatusRow({
       icon: <UnsyncIcon />,
       text: t["com.myoxus.settings.workspace.state.wait-for-upload"](),
     },
+    authRequired: {
+      icon: <UnsyncIcon />,
+      text: t["com.myoxus.connection.status.auth-required"](),
+    },
   };
   const { icon, text } = statusMap[kind];
   const node = (
@@ -165,14 +169,31 @@ function WorkspaceSyncSummary({
   metadata: WorkspaceMetadata;
   profile: WorkspaceProfileInfo;
 }) {
+  const t = useI18n();
   const online = useSystemOnline();
   const workspace = useWorkspace(metadata);
   const localEnabled = canUseLocalWorkspaces();
+  const engineReady = Boolean(
+    workspace?.engine &&
+    (workspace.engine.started === undefined ||
+      Boolean(workspace.engine.client)),
+  );
   const docState = useLiveData(
     useMemo(
       () =>
-        workspace ? LiveData.from(workspace.engine.doc.state$, null) : null,
-      [workspace],
+        engineReady && workspace
+          ? LiveData.from(workspace.engine.doc.state$, null)
+          : null,
+      [engineReady, workspace],
+    ),
+  );
+  const connectionState = useLiveData(
+    useMemo(
+      () =>
+        engineReady && workspace?.engine.connection
+          ? LiveData.from(workspace.engine.connection.state$, null)
+          : null,
+      [engineReady, workspace],
     ),
   );
 
@@ -180,11 +201,43 @@ function WorkspaceSyncSummary({
   if (!dense) {
     if (metadata.flavour === "local") {
       statusNode = localEnabled ? <StatusRow kind="local" /> : null;
-    } else if (!online) {
+    } else if (connectionState?.phase === "auth_required") {
+      statusNode = (
+        <StatusRow
+          kind="authRequired"
+          tooltip={t["com.myoxus.connection.banner.auth-required"]()}
+        />
+      );
+    } else if (!online || connectionState?.phase === "offline") {
       statusNode = (
         <StatusRow
           kind="offline"
-          tooltip="Disconnected, please check your network connection"
+          tooltip={t["com.myoxus.settings.workspace.state.offline-tooltip"]()}
+        />
+      );
+    } else if (connectionState?.phase === "error") {
+      statusNode = (
+        <StatusRow
+          kind="waitForUpload"
+          tooltip={t["com.myoxus.connection.banner.error"]()}
+        />
+      );
+    } else if (
+      connectionState?.phase === "reconnecting" ||
+      docState?.syncRetrying
+    ) {
+      const detail =
+        docState?.syncErrorMessage ?? connectionState?.errorMessage;
+      statusNode = (
+        <StatusRow
+          kind="waitForUpload"
+          tooltip={
+            detail
+              ? t[
+                  "com.myoxus.settings.workspace.state.reconnecting-detail-tooltip"
+                ]({ message: detail })
+              : t["com.myoxus.settings.workspace.state.reconnecting-tooltip"]()
+          }
         />
       );
     } else if (docState && docState.syncing > 0) {
@@ -199,19 +252,10 @@ function WorkspaceSyncSummary({
           kind="syncing"
           tooltip={
             pct > 0
-              ? `Syncing with Myoxus Cloud (${pct}%)`
-              : "Syncing with Myoxus Cloud"
-          }
-        />
-      );
-    } else if (docState?.syncRetrying) {
-      statusNode = (
-        <StatusRow
-          kind="waitForUpload"
-          tooltip={
-            docState.syncErrorMessage
-              ? `${docState.syncErrorMessage}, reconnecting.`
-              : "Sync disconnected due to unexpected issues, reconnecting."
+              ? t[
+                  "com.myoxus.settings.workspace.state.syncing-progress-tooltip"
+                ]({ percent: String(pct) })
+              : t["com.myoxus.settings.workspace.state.syncing-tooltip"]()
           }
         />
       );
@@ -581,7 +625,10 @@ function ServerGroupHeading(props: {
           </UI.MenuItem>
         ))}
       >
-        <UI.IconButton icon={<MoreHorizontalIcon />} />
+        <UI.IconButton
+          aria-label={copy["com.myoxus.common.more-actions"]()}
+          icon={<MoreHorizontalIcon />}
+        />
       </UI.Menu>
     ) : null;
 
@@ -596,7 +643,7 @@ function ServerGroupHeading(props: {
       </UI.MenuInlineText>
       {isRemote ? (
         <UI.MenuInlineText tone="secondary">
-          {props.account?.email ?? "Not signed in"}
+          {props.account?.email ?? copy["com.myoxus.auth.not-signed-in"]()}
         </UI.MenuInlineText>
       ) : null}
     </UI.MenuDetailRow>

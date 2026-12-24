@@ -1,17 +1,133 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Redis connection, role routing, session cache, and document/metadata cache configuration.
 
-use serde::{Deserialize, Serialize};
+use std::fmt;
+
+use myoxus_infrastructure::tls::redis::{RedisEndpoint, RedisSentinelEndpoint};
+use serde::{Deserialize, Deserializer, Serialize};
+
+/// Deserialize `redis.sentinel.nodes` from either a YAML/JSON string sequence or
+/// a comma-separated string supplied via environment variable (for example
+/// `MYOXUS__REDIS__SENTINEL__NODES=redis://s1:26379,redis://s2:26379`).
+fn deserialize_sentinel_nodes<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+  D: Deserializer<'de>,
+{
+  #[derive(Deserialize)]
+  #[serde(untagged)]
+  enum StringOrVec {
+    Vec(Vec<String>),
+    Str(String),
+  }
+
+  match Option::<StringOrVec>::deserialize(deserializer)? {
+    None => Ok(Vec::new()),
+    Some(StringOrVec::Vec(items)) => Ok(
+      items
+        .into_iter()
+        .map(|item| item.trim().to_string())
+        .filter(|item| !item.is_empty())
+        .collect(),
+    ),
+    Some(StringOrVec::Str(raw)) => Ok(
+      raw
+        .split(',')
+        .map(|item| item.trim().to_string())
+        .filter(|item| !item.is_empty())
+        .collect(),
+    ),
+  }
+}
+
+/// Optional Valkey/Redis Sentinel HA settings (`redis.sentinel.*` or
+/// `redis.roles.<role>.sentinel.*`). Disabled by default when `master_name` and
+/// `nodes` are unset/empty, preserving traditional single-endpoint `redis.url`.
+#[derive(Clone, Default, Deserialize, Serialize)]
+pub struct RedisSentinelConfig {
+  /// Monitored primary name (for example `"mymaster"`).
+  #[serde(default)]
+  pub master_name: Option<String>,
+  /// Sentinel node URLs (`redis://host:26379` or `rediss://host:26379`).
+  #[serde(default, deserialize_with = "deserialize_sentinel_nodes")]
+  pub nodes: Vec<String>,
+  /// Logical database index selected on resolved Redis primaries. Default `0`.
+  #[serde(default)]
+  pub db: i64,
+  /// Optional Redis ACL username for resolved primaries.
+  #[serde(default)]
+  pub username: Option<String>,
+  /// Optional Redis password for resolved primaries. Marked `sensitive: true`.
+  #[serde(default)]
+  pub password: Option<String>,
+  /// Connect to resolved Redis primaries over verified TLS (`TlsMode::Secure`).
+  #[serde(default)]
+  pub tls: bool,
+  /// Optional Sentinel ACL username.
+  #[serde(default)]
+  pub sentinel_username: Option<String>,
+  /// Optional Sentinel authentication password. Marked `sensitive: true`.
+  #[serde(default)]
+  pub sentinel_password: Option<String>,
+}
+
+impl fmt::Debug for RedisSentinelConfig {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("RedisSentinelConfig")
+      .field("master_name", &self.master_name)
+      .field("node_count", &self.nodes.len())
+      .field("db", &self.db)
+      .field("username", &self.username.as_ref().map(|_| "[SET]"))
+      .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
+      .field("tls", &self.tls)
+      .field("sentinel_username", &self.sentinel_username.as_ref().map(|_| "[SET]"))
+      .field(
+        "sentinel_password",
+        &self.sentinel_password.as_ref().map(|_| "[REDACTED]"),
+      )
+      .finish()
+  }
+}
+
+impl RedisSentinelConfig {
+  /// Returns `true` if any Sentinel discovery field (`master_name` or `nodes`)
+  /// has been populated by configuration or environment variables.
+  pub fn is_configured(&self) -> bool {
+    self.master_name.as_deref().is_some_and(|name| !name.trim().is_empty()) || !self.nodes.is_empty()
+  }
+
+  /// Convert into the infrastructure [`RedisSentinelEndpoint`] descriptor when
+  /// both `master_name` and `nodes` are populated.
+  pub fn to_endpoint(&self) -> Option<RedisSentinelEndpoint> {
+    let master_name = self.master_name.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+    if self.nodes.is_empty() {
+      return None;
+    }
+    Some(RedisSentinelEndpoint {
+      master_name: master_name.to_string(),
+      nodes: self.nodes.clone(),
+      db: self.db,
+      username: self.username.clone(),
+      password: self.password.clone(),
+      tls: self.tls,
+      sentinel_username: self.sentinel_username.clone(),
+      sentinel_password: self.sentinel_password.clone(),
+    })
+  }
+}
 
 /// Redis connection and role configuration.
 /// Redis is a hard dependency — the server will refuse to start if Redis is unreachable.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct RedisConfig {
-  /// Default Redis URL used for all roles unless overridden per-role.
+  /// Default Redis URL used for all roles unless overridden per-role or by `sentinel`.
   pub url: Option<String>,
   /// Key prefix for all Redis keys. Override per role via `roles.*`.
   #[serde(default = "default_redis_namespace")]
   pub namespace: String,
+  /// Optional default Valkey/Redis Sentinel HA configuration shared by roles
+  /// that do not define a role-specific URL or Sentinel override.
+  #[serde(default)]
+  pub sentinel: RedisSentinelConfig,
   /// Per-role URL and namespace overrides. Use when each Redis role (cache, session, queue, socket, lock)
   /// has a separate Redis instance or database.
   #[serde(default)]
@@ -125,6 +241,8 @@ impl RedisRole {
 pub struct RedisRoleConfig {
   pub url: Option<String>,
   pub namespace: Option<String>,
+  #[serde(default)]
+  pub sentinel: Option<RedisSentinelConfig>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default, Serialize)]
@@ -267,6 +385,7 @@ impl Default for RedisConfig {
     Self {
       url: None,
       namespace: default_redis_namespace(),
+      sentinel: RedisSentinelConfig::default(),
       roles: RedisRolesConfig::default(),
       session_cache: RedisSessionCacheConfig::default(),
       cache_ttl_quota_seconds: default_cache_ttl_quota_seconds(),
@@ -311,8 +430,36 @@ impl RedisConfig {
       .role_config(role)
       .url
       .as_ref()
+      .filter(|url| !url.trim().is_empty())
       .cloned()
-      .or_else(|| self.url.clone())
+      .or_else(|| self.url.as_ref().filter(|url| !url.trim().is_empty()).cloned())
+  }
+
+  /// Resolve the effective transport endpoint (Sentinel HA or direct URL) for
+  /// one Redis role.
+  ///
+  /// Precedence:
+  /// 1. `redis.roles.<role>.sentinel` (when configured)
+  /// 2. `redis.roles.<role>.url` (when non-empty)
+  /// 3. `redis.sentinel` (when configured)
+  /// 4. `redis.url` (when non-empty)
+  pub fn role_endpoint(&self, role: RedisRole) -> Option<RedisEndpoint> {
+    let role_cfg = self.role_config(role);
+    if let Some(sentinel) = role_cfg.sentinel.as_ref().and_then(RedisSentinelConfig::to_endpoint) {
+      return Some(RedisEndpoint::Sentinel(sentinel));
+    }
+    if let Some(url) = role_cfg.url.as_ref().filter(|url| !url.trim().is_empty()) {
+      return Some(RedisEndpoint::Direct(url.clone()));
+    }
+    if let Some(sentinel) = self.sentinel.to_endpoint() {
+      return Some(RedisEndpoint::Sentinel(sentinel));
+    }
+    self
+      .url
+      .as_ref()
+      .filter(|url| !url.trim().is_empty())
+      .cloned()
+      .map(RedisEndpoint::Direct)
   }
 
   pub fn role_namespace(&self, role: RedisRole) -> String {
@@ -325,6 +472,11 @@ impl RedisConfig {
   }
 
   pub fn has_url(&self) -> bool {
-    self.url.is_some() || RedisRole::ALL.iter().copied().any(|role| self.role_url(role).is_some())
+    self.url.as_deref().is_some_and(|url| !url.trim().is_empty())
+      || self.sentinel.is_configured()
+      || RedisRole::ALL
+        .iter()
+        .copied()
+        .any(|role| self.role_endpoint(role).is_some())
   }
 }

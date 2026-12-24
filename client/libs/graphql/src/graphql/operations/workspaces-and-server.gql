@@ -84,6 +84,8 @@ query serverConfig {
     type
     deploymentType
     initialized
+    samlEnabled
+    samlDisplayName
     calendarProviders
     credentialsRequirement {
       ...CredentialsRequirements
@@ -107,6 +109,15 @@ query serverConfig {
     i18n {
       availableLocales
       defaultLocale
+    }
+  }
+}
+
+query serverClientCompatibility {
+  serverConfig {
+    clientCompatibility {
+      minDesktopVersion
+      minWebSocketProtocolVersion
     }
   }
 }

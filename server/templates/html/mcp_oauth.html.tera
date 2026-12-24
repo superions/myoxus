@@ -529,6 +529,7 @@
       data-label-submitting="{{ labels.submitting }}"
       data-label-signing-in="{{ labels.signing_in }}"
       data-label-captcha-solving="{{ labels.captcha_solving }}"
+      data-label-mfa-enrollment-required="{{ labels.mfa_enrollment_required }}"
       data-label-captcha-failed="{{ labels.captcha_failed }}"
       data-label-magic-link-sent="{{ labels.magic_link_sent }}">
   <main class="mx-oauth-shell">
@@ -635,6 +636,21 @@
           </div>
           <div class="mx-oauth-actions">
             <button class="mx-oauth-btn mx-oauth-btn--primary" type="submit" data-mcp-oauth-submit>{{ labels.sign_in_button }}</button>
+          </div>
+        </form>
+
+        <form class="mx-oauth-form" method="post" action="/api/auth/mcp/oauth/login" data-mcp-oauth-login-form data-mcp-oauth-mfa-form hidden>
+          {% if request_id %}<input type="hidden" name="request_id" value="{{ request_id }}">{% endif %}
+          {% if csrf_token %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endif %}
+          {% if login_target %}<input type="hidden" name="target" value="{{ login_target }}">{% endif %}
+          <input type="hidden" name="method" value="mfa_verify">
+          <input type="hidden" name="challenge_token" value="" data-mcp-oauth-mfa-token>
+          <div class="mx-oauth-field">
+            <label for="mcp-oauth-mfa-code">{{ labels.mfa_code_label }}</label>
+            <input id="mcp-oauth-mfa-code" name="code" type="text" autocomplete="one-time-code" required>
+          </div>
+          <div class="mx-oauth-actions">
+            <button class="mx-oauth-btn mx-oauth-btn--primary" type="submit" data-mcp-oauth-submit>{{ labels.mfa_verify_button }}</button>
           </div>
         </form>
 

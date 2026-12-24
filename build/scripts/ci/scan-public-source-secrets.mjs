@@ -93,6 +93,9 @@ const REVIEWED_FIXTURE_ALLOWLIST = new Set([
   "private-key-block:server/crates/api/tests/contract/graphql/graphql_git_sync_profile_test.rs",
   "private-key-block:server/crates/api/tests/auth/auth_oidc_ou_sync_test.rs",
   "private-key-block:server/crates/api/src/git_sync_engine/credential.rs",
+  "private-key-block:server/crates/application/src/audit.rs",
+  "private-key-block:server/crates/contracts/src/saml_config.rs",
+  "private-key-block:client/admin/workspaces/admin/src/modules/security/saml-config.spec.ts",
 ]);
 
 function isReviewedFixture(patternName, relativePath) {

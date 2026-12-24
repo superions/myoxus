@@ -102,7 +102,8 @@ struct CliRuntimeConfig {
   auth: CliAuthConfig,
   #[serde(default)]
   oauth: CliOAuthConfig,
-  redis: CliRedisConfig,
+  #[serde(default)]
+  redis: myoxus_api::config::RedisConfig,
   storage: CliStorageConfig,
   websocket: CliWebSocketConfig,
   databases: CliDatabasesConfig,
@@ -196,10 +197,14 @@ struct CliGitSyncConfig {
   network_timeout_secs: u64,
   local_timeout_secs: u64,
   clone_depth: u32,
+  mime_allowlist_admin: Vec<String>,
+  mime_blocklist_admin: Vec<String>,
+  mime_validation_mode: String,
 }
 
 impl Default for CliGitSyncConfig {
   fn default() -> Self {
+    let api_defaults = myoxus_api::config::GitSyncPolicyConfig::default();
     Self {
       enabled: true,
       allowed_directions: vec![
@@ -224,6 +229,9 @@ impl Default for CliGitSyncConfig {
       network_timeout_secs: 120,
       local_timeout_secs: 30,
       clone_depth: 1,
+      mime_allowlist_admin: api_defaults.mime_allowlist_admin,
+      mime_blocklist_admin: api_defaults.mime_blocklist_admin,
+      mime_validation_mode: api_defaults.mime_validation_mode,
     }
   }
 }
@@ -320,6 +328,8 @@ struct CliAuthConfig {
   password_requirements: CliPasswordRequirementsConfig,
   #[serde(default = "default_password_reset_ttl_seconds")]
   password_reset_ttl_seconds: i64,
+  #[serde(default)]
+  saml: myoxus_contracts::saml_config::SamlConfig,
 }
 
 #[derive(Clone, Deserialize)]
@@ -343,6 +353,7 @@ impl Default for CliAuthConfig {
     Self {
       password_requirements: CliPasswordRequirementsConfig::default(),
       password_reset_ttl_seconds: default_password_reset_ttl_seconds(),
+      saml: myoxus_contracts::saml_config::SamlConfig::default(),
     }
   }
 }
@@ -351,98 +362,30 @@ const fn default_password_reset_ttl_seconds() -> i64 {
   DEFAULT_PASSWORD_RESET_TTL_SECONDS
 }
 
-#[derive(Clone, Deserialize)]
-struct CliRedisConfig {
-  url: Option<String>,
-  namespace: String,
-  #[serde(default)]
-  roles: CliRedisRolesConfig,
-  #[serde(default)]
-  session_cache: CliRedisSessionCacheConfig,
+fn redis_role_connector(
+  redis: &myoxus_api::config::RedisConfig,
+  role: myoxus_api::config::RedisRole,
+  additional_ca: Option<&myoxus_infrastructure::tls::ValidatedCaBundle>,
+) -> anyhow::Result<Option<Arc<myoxus_infrastructure::tls::redis::RedisConnector>>> {
+  let Some(endpoint) = redis.role_endpoint(role) else {
+    return Ok(None);
+  };
+  let connector =
+    myoxus_infrastructure::tls::redis::RedisConnector::new(endpoint, additional_ca).map_err(anyhow::Error::msg)?;
+  Ok(Some(Arc::new(connector)))
 }
 
-impl CliRedisConfig {
-  fn socket_url(&self) -> Option<String> {
-    self.roles.socket.url.clone().or_else(|| self.url.clone())
-  }
-
-  fn socket_namespace(&self) -> String {
-    self
-      .roles
-      .socket
-      .namespace
-      .clone()
-      .unwrap_or_else(|| format!("{}:socket", self.namespace))
-  }
-
-  fn queue_url(&self) -> Option<String> {
-    self.roles.queue.url.clone().or_else(|| self.url.clone())
-  }
-
-  fn queue_namespace(&self) -> String {
-    self
-      .roles
-      .queue
-      .namespace
-      .clone()
-      .unwrap_or_else(|| format!("{}:queue", self.namespace))
-  }
-
-  fn session_url(&self) -> Option<String> {
-    self.roles.session.url.clone().or_else(|| self.url.clone())
-  }
-
-  fn session_namespace(&self) -> String {
-    self
-      .roles
-      .session
-      .namespace
-      .clone()
-      .unwrap_or_else(|| format!("{}:session", self.namespace))
-  }
-}
-
-#[derive(Clone, Default, Deserialize)]
-struct CliRedisRolesConfig {
-  #[serde(default)]
-  socket: CliRedisRoleConfig,
-  #[serde(default)]
-  cache: CliRedisRoleConfig,
-  #[serde(default)]
-  session: CliRedisRoleConfig,
-  #[serde(default)]
-  queue: CliRedisRoleConfig,
-}
-
-#[derive(Clone, Default, Deserialize)]
-struct CliRedisRoleConfig {
-  url: Option<String>,
-  namespace: Option<String>,
-}
-
-#[derive(Clone, Deserialize)]
-struct CliRedisSessionCacheConfig {
-  #[serde(default = "default_session_cache_enabled")]
-  enabled: bool,
-  #[serde(default = "default_session_cache_ttl_seconds")]
-  ttl_seconds: u64,
-}
-
-impl Default for CliRedisSessionCacheConfig {
-  fn default() -> Self {
-    Self {
-      enabled: default_session_cache_enabled(),
-      ttl_seconds: default_session_cache_ttl_seconds(),
-    }
-  }
-}
-
-const fn default_session_cache_enabled() -> bool {
-  true
-}
-
-const fn default_session_cache_ttl_seconds() -> u64 {
-  300
+fn redis_role_adapter(
+  redis: &myoxus_api::config::RedisConfig,
+  role: myoxus_api::config::RedisRole,
+  additional_ca: Option<&myoxus_infrastructure::tls::ValidatedCaBundle>,
+) -> anyhow::Result<Option<Arc<myoxus_infrastructure::redis::RedisAdapter>>> {
+  let Some(connector) = redis_role_connector(redis, role, additional_ca)? else {
+    return Ok(None);
+  };
+  Ok(Some(Arc::new(
+    myoxus_infrastructure::redis::RedisAdapter::from_connector(connector, redis.role_namespace(role)),
+  )))
 }
 
 #[derive(Clone, Deserialize)]
@@ -549,7 +492,7 @@ struct CliWorkspaceImportPolicyProvider {
 #[async_trait::async_trait]
 impl WorkspaceImportPolicyProvider for CliWorkspaceImportPolicyProvider {
   async fn current_policy(&self) -> myoxus_application::workspace_import::WorkspaceImportPolicy {
-    self.policy
+    self.policy.clone()
   }
 }
 
@@ -629,6 +572,25 @@ impl Services {
     &self.runtime.server.origin
   }
 
+  /// Construct the local TOTP MFA service for trusted CLI lockout recovery
+  /// (`myoxus-cli users reset-mfa`).
+  pub fn mfa_service(&self) -> anyhow::Result<myoxus_application::auth::MfaService> {
+    let redis: Arc<dyn myoxus_application::ports::RedisPort> = if let Some(adapter) = redis_role_adapter(
+      &self.runtime.redis,
+      myoxus_api::config::RedisRole::Session,
+      self.additional_ca.as_ref(),
+    )? {
+      adapter
+    } else {
+      Arc::new(myoxus_infrastructure::redis::InMemoryRedisAdapter::new("myoxus:cli"))
+    };
+    let store = Arc::new(myoxus_infrastructure::auth::SqlxMfaStore::new(
+      self.pool.clone(),
+      self.runtime.crypto.private_key.clone(),
+    ));
+    Ok(myoxus_application::auth::MfaService::new(store, redis))
+  }
+
   /// Resolve the server-owned locale used by non-interactive CLI renderers.
   pub fn default_locale(&self) -> String {
     self
@@ -645,28 +607,11 @@ impl Services {
   pub fn label_migration(
     &self,
   ) -> anyhow::Result<myoxus_application::workspace_tags::migration::LabelMigrationService> {
-    let cache = if let Some(url) = self
-      .runtime
-      .redis
-      .roles
-      .cache
-      .url
-      .as_ref()
-      .or(self.runtime.redis.url.as_ref())
-    {
-      let client =
-        myoxus_infrastructure::tls::redis::client(url, self.additional_ca.as_ref()).map_err(anyhow::Error::msg)?;
-      let namespace = self
-        .runtime
-        .redis
-        .roles
-        .cache
-        .namespace
-        .clone()
-        .unwrap_or_else(|| format!("{}:cache", self.runtime.redis.namespace));
-      let redis = Arc::new(myoxus_infrastructure::redis::RedisAdapter::from_client(
-        client, namespace,
-      ));
+    let cache = if let Some(redis) = redis_role_adapter(
+      &self.runtime.redis,
+      myoxus_api::config::RedisRole::Cache,
+      self.additional_ca.as_ref(),
+    )? {
       Some(Arc::new(myoxus_infrastructure::doc_cache::DocCache::new(
         redis,
         "myoxus",
@@ -926,15 +871,13 @@ impl Services {
       &runtime.auth.password_requirements,
     )?)));
     if runtime.redis.session_cache.enabled {
-      let session_url = runtime
-        .redis
-        .session_url()
-        .context("Redis session role is required while session cache is enabled")?;
-      let client =
-        myoxus_infrastructure::tls::redis::client(&session_url, additional_ca.as_ref()).map_err(anyhow::Error::msg)?;
-      let session_redis =
-        myoxus_infrastructure::redis::RedisAdapter::from_client(client, runtime.redis.session_namespace());
-      auth_service = auth_service.with_session_cache(Arc::new(session_redis), runtime.redis.session_cache.ttl_seconds);
+      let session_redis = redis_role_adapter(
+        &runtime.redis,
+        myoxus_api::config::RedisRole::Session,
+        additional_ca.as_ref(),
+      )?
+      .context("Redis session role is required while session cache is enabled")?;
+      auth_service = auth_service.with_session_cache(session_redis, runtime.redis.session_cache.ttl_seconds);
     }
 
     let workspace_service = WorkspaceService::new(workspace_store.clone());
@@ -984,13 +927,11 @@ impl Services {
     let mut template_registry = TemplateRegistryService::new(Arc::new(SqlxTemplateRegistryStore::new(pool.clone())))
       .with_materialization(doc_service.clone(), template_blob_storage.clone())
       .with_asset_materialization(template_assets.clone());
-    if let Some(url) = runtime.redis.socket_url() {
-      let client =
-        myoxus_infrastructure::tls::redis::client(&url, additional_ca.as_ref()).map_err(anyhow::Error::msg)?;
-      let adapter = Arc::new(myoxus_infrastructure::redis::RedisAdapter::from_client(
-        client,
-        runtime.redis.socket_namespace(),
-      ));
+    if let Some(adapter) = redis_role_adapter(
+      &runtime.redis,
+      myoxus_api::config::RedisRole::Socket,
+      additional_ca.as_ref(),
+    )? {
       template_registry = template_registry.with_builder_notifications(Arc::new(
         myoxus_infrastructure::redis::workspace_broadcast::RedisTemplateBuilderNotifications(adapter),
       ));
@@ -1036,26 +977,16 @@ impl Services {
         myoxus_infrastructure::organization::PgOrganizationUnitLifecycleRepository::new(
           pool.clone(),
           serde_json::Value::Object(runtime.oauth.providers.clone()),
-        ),
+        )
+        .with_startup_saml_group_mapping(runtime.auth.saml.group_mapping.clone()),
       ),
       audit_recorder.clone(),
     );
-    let membership_cache = if let Some(url) = runtime.redis.roles.cache.url.as_ref().or(runtime.redis.url.as_ref()) {
-      let client =
-        myoxus_infrastructure::tls::redis::client(url, additional_ca.as_ref()).map_err(anyhow::Error::msg)?;
-      let namespace = runtime
-        .redis
-        .roles
-        .cache
-        .namespace
-        .clone()
-        .unwrap_or_else(|| format!("{}:cache", runtime.redis.namespace));
-      Some(Arc::new(myoxus_infrastructure::redis::RedisAdapter::from_client(
-        client, namespace,
-      )))
-    } else {
-      None
-    };
+    let membership_cache = redis_role_adapter(
+      &runtime.redis,
+      myoxus_api::config::RedisRole::Cache,
+      additional_ca.as_ref(),
+    )?;
     auth_service = auth_service.with_session_revocation_effects(Arc::new(
       myoxus_infrastructure::cache_invalidation::RedisSessionRevocationEffects::new(
         membership_cache.clone(),
@@ -1357,6 +1288,13 @@ impl Services {
       .workspace
       .r#import
       .with_runtime_overrides(&self.config_overrides);
+    let mime_fallback = myoxus_infrastructure::mime_policy_config::MimePolicyFallback {
+      allowlist: &self.runtime.git_sync.mime_allowlist_admin,
+      blocklist: &self.runtime.git_sync.mime_blocklist_admin,
+      validation_mode: &self.runtime.git_sync.mime_validation_mode,
+    };
+    let mime_policy =
+      myoxus_infrastructure::mime_policy_config::resolve_mime_policy_config(&self.config_overrides, &mime_fallback);
     Ok(myoxus_application::workspace_import::WorkspaceImportPolicy {
       limits: import_config.decoder_limits(
         self.runtime.storage.max_upload_bytes(),
@@ -1366,6 +1304,7 @@ impl Services {
       ),
       staging_retention_hours: import_config.staging_retention_hours,
       job_timeout_seconds: import_config.job_timeout_seconds,
+      mime_policy,
     })
   }
 
@@ -1387,15 +1326,14 @@ impl Services {
       self.runtime.server.origin.clone(),
     ));
 
-    let queue_url = self
-      .runtime
-      .redis
-      .queue_url()
-      .context("Redis queue role is required for workspace import")?;
-    let queue_namespace = self.runtime.redis.queue_namespace();
-    let client =
-      myoxus_infrastructure::tls::redis::client(&queue_url, self.additional_ca.as_ref()).map_err(anyhow::Error::msg)?;
-    let queue = myoxus_worker::RedisQueue::from_client(client, redis_queue_prefix(&queue_namespace));
+    let queue_connector = redis_role_connector(
+      &self.runtime.redis,
+      myoxus_api::config::RedisRole::Queue,
+      self.additional_ca.as_ref(),
+    )?
+    .context("Redis queue role is required for workspace import")?;
+    let queue_namespace = self.runtime.redis.role_namespace(myoxus_api::config::RedisRole::Queue);
+    let queue = myoxus_api::work_queue::queue_from_connector(queue_connector, redis_queue_prefix(&queue_namespace));
     let queue: Arc<dyn WorkQueuePort> = Arc::new(CliRedisQueueAdapter { queue });
     let repository: Arc<dyn WorkspaceImportRepository> = Arc::new(
       PgWorkspaceImportRepository::new(self.pool.clone())
@@ -1508,14 +1446,29 @@ pub async fn queue_adapter(
   redis_prefix: String,
   additional_ca: Option<&myoxus_infrastructure::tls::ValidatedCaBundle>,
 ) -> anyhow::Result<Option<Arc<dyn WorkQueuePort>>> {
-  let redis_url = std::env::var("REDIS_URL")
+  if let Ok(redis_url) = std::env::var("REDIS_URL").or_else(|_| std::env::var("MYOXUS__REDIS__URL"))
+    && !redis_url.trim().is_empty()
+  {
+    let connector = Arc::new(
+      myoxus_infrastructure::tls::redis::RedisConnector::new(
+        myoxus_infrastructure::tls::redis::RedisEndpoint::Direct(redis_url),
+        additional_ca,
+      )
+      .map_err(anyhow::Error::msg)?,
+    );
+    let queue = myoxus_api::work_queue::queue_from_connector(connector, redis_prefix);
+    return Ok(Some(Arc::new(CliRedisQueueAdapter { queue })));
+  }
+  let redis_cfg = load_server_config_sources()
     .ok()
-    .or_else(|| std::env::var("MYOXUS__REDIS__URL").ok());
-  let Some(redis_url) = redis_url else {
+    .and_then(|sources| sources.config.get::<myoxus_api::config::RedisConfig>("redis").ok());
+  let Some(endpoint) = redis_cfg.and_then(|cfg| cfg.role_endpoint(myoxus_api::config::RedisRole::Queue)) else {
     return Ok(None);
   };
-  let client = myoxus_infrastructure::tls::redis::client(&redis_url, additional_ca).map_err(anyhow::Error::msg)?;
-  let queue = myoxus_worker::RedisQueue::from_client(client, redis_prefix);
+  let connector = Arc::new(
+    myoxus_infrastructure::tls::redis::RedisConnector::new(endpoint, additional_ca).map_err(anyhow::Error::msg)?,
+  );
+  let queue = myoxus_api::work_queue::queue_from_connector(connector, redis_prefix);
   Ok(Some(Arc::new(CliRedisQueueAdapter { queue })))
 }
 
@@ -1735,5 +1688,14 @@ mod tests {
 
     assert_eq!(projected.max_reminders_per_user_per_cell, 8);
     assert_eq!(projected.max_reminder_offset_minutes, 10_080);
+  }
+
+  #[test]
+  fn cli_git_sync_mime_defaults_match_api_policy_defaults() {
+    let cli = CliGitSyncConfig::default();
+    let api = myoxus_api::config::GitSyncPolicyConfig::default();
+    assert_eq!(cli.mime_allowlist_admin, api.mime_allowlist_admin);
+    assert_eq!(cli.mime_blocklist_admin, api.mime_blocklist_admin);
+    assert_eq!(cli.mime_validation_mode, api.mime_validation_mode);
   }
 }

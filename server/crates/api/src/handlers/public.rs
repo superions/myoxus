@@ -101,19 +101,51 @@ fn html_options(state: &ApiState, workspace_id: Uuid, path: &str, noindex: bool)
   }
 }
 
-fn html_response(_state: &ApiState, html: String, noindex: bool) -> Response {
-  let robots = if noindex { "noindex,nofollow" } else { "index,follow" };
-  (
-    StatusCode::OK,
-    [
-      (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-      (header::CACHE_CONTROL, PUBLIC_REVOCABLE_CACHE_CONTROL),
-      (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-      (header::HeaderName::from_static("x-robots-tag"), robots),
-    ],
-    html,
+fn public_html_csp(state: &ApiState) -> String {
+  use base64::Engine as _;
+  use sha2::{Digest as _, Sha256};
+
+  let script_src = match state.html_renderer() {
+    Ok(renderer) if !renderer.public_js().is_empty() => {
+      let digest = Sha256::digest(renderer.public_js().as_bytes());
+      format!("'sha256-{}'", base64::engine::general_purpose::STANDARD.encode(digest))
+    }
+    _ => "'none'".to_string(),
+  };
+  format!(
+    "default-src 'none'; script-src {script_src}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
   )
-    .into_response()
+}
+
+fn html_response(state: &ApiState, html: String, noindex: bool) -> Response {
+  let robots = if noindex { "noindex,nofollow" } else { "index,follow" };
+  let csp = public_html_csp(state);
+  let mut response = (StatusCode::OK, html).into_response();
+  let headers = response.headers_mut();
+  headers.insert(
+    header::CONTENT_TYPE,
+    "text/html; charset=utf-8".parse().expect("static header"),
+  );
+  headers.insert(
+    header::CACHE_CONTROL,
+    PUBLIC_REVOCABLE_CACHE_CONTROL.parse().expect("static header"),
+  );
+  headers.insert(
+    header::X_CONTENT_TYPE_OPTIONS,
+    "nosniff".parse().expect("static header"),
+  );
+  headers.insert(
+    header::REFERRER_POLICY,
+    "strict-origin-when-cross-origin".parse().expect("static header"),
+  );
+  headers.insert(
+    header::HeaderName::from_static("x-robots-tag"),
+    robots.parse().expect("static header"),
+  );
+  if let Ok(csp_val) = csp.parse() {
+    headers.insert(header::CONTENT_SECURITY_POLICY, csp_val);
+  }
+  response
 }
 
 #[derive(Default, Deserialize)]
@@ -566,6 +598,23 @@ pub(crate) async fn public_asset_handler(
       StatusCode::NOT_FOUND
     })?;
   let mut response = blob.data.to_vec().into_response();
+  let safe_filename: String = asset
+    .filename
+    .chars()
+    .map(|c| {
+      if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+        c
+      } else {
+        '_'
+      }
+    })
+    .collect();
+  let safe_filename = if safe_filename.is_empty() {
+    "asset".to_string()
+  } else {
+    safe_filename
+  };
+  crate::handlers::blob::secure_download_headers(response.headers_mut(), &asset.content_type, &safe_filename)?;
   response.headers_mut().insert(
     header::CONTENT_TYPE,
     asset
@@ -580,9 +629,6 @@ pub(crate) async fn public_asset_handler(
       .parse()
       .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
   );
-  response
-    .headers_mut()
-    .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
   Ok(response)
 }
 

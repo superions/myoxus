@@ -20,6 +20,8 @@ import {
 } from "./client-context";
 import {
   base64ToUint8Array,
+  isSocketAuthRequiredError,
+  normalizeSocketConnectError,
   type ServerEventsMap,
   SocketConnection,
   uint8ArrayToBase64,
@@ -146,8 +148,12 @@ export class CloudDocStorage extends DocStorageBase<CloudDocStorageOptions> {
       if (response.error.name === "DOC_NOT_FOUND") {
         return null;
       }
+      const error = protocolError(response.error);
+      if (response.error.name === "AUTHENTICATION_REQUIRED") {
+        this.connection.reportAuthRequired(error);
+      }
       // TODO: use [UserFriendlyError]
-      throw protocolError(response.error);
+      throw error;
     }
 
     return {
@@ -178,7 +184,11 @@ export class CloudDocStorage extends DocStorageBase<CloudDocStorageOptions> {
         retryable: response.error.retryable ?? false,
         retryAfterMs: response.error.retryAfterMs,
       });
-      throw protocolError(response.error);
+      const error = protocolError(response.error);
+      if (response.error.name === "AUTHENTICATION_REQUIRED") {
+        this.connection.reportAuthRequired(error);
+      }
+      throw error;
     }
 
     const missing = base64ToUint8Array(response.data.missing);
@@ -212,6 +222,9 @@ export class CloudDocStorage extends DocStorageBase<CloudDocStorageOptions> {
 
     if ("error" in response) {
       const error = protocolError(response.error);
+      if (response.error.name === "AUTHENTICATION_REQUIRED") {
+        this.connection.reportAuthRequired(error);
+      }
       if (
         this.spaceType === "workspace" &&
         update.docId !== this.spaceId &&
@@ -271,8 +284,12 @@ export class CloudDocStorage extends DocStorageBase<CloudDocStorageOptions> {
     );
 
     if ("error" in response) {
+      const error = protocolError(response.error);
+      if (response.error.name === "AUTHENTICATION_REQUIRED") {
+        this.connection.reportAuthRequired(error);
+      }
       // TODO: use [UserFriendlyError]
-      throw new Error(response.error.message);
+      throw error;
     }
 
     return {
@@ -292,8 +309,12 @@ export class CloudDocStorage extends DocStorageBase<CloudDocStorageOptions> {
     );
 
     if ("error" in response) {
+      const error = protocolError(response.error);
+      if (response.error.name === "AUTHENTICATION_REQUIRED") {
+        this.connection.reportAuthRequired(error);
+      }
       // TODO(@forehalo): use [UserFriendlyError]
-      throw new Error(response.error.message);
+      throw error;
     }
 
     return Object.entries(response.data).reduce((ret, [docId, timestamp]) => {
@@ -368,6 +389,10 @@ class CloudDocStorageConnection extends SocketConnection {
     } catch (e) {
       room?.release();
       super.doDisconnect({ socket, disconnect });
+      const normalized = normalizeSocketConnectError(e);
+      if (isSocketAuthRequiredError(normalized)) {
+        this.manager.haltForAuthRequired(normalized);
+      }
       throw e;
     }
   }
@@ -402,8 +427,13 @@ class CloudDocStorageConnection extends SocketConnection {
             if (response.error.name === "DOC_NOT_FOUND") {
               return null;
             }
-            // TODO: use [UserFriendlyError]
-            throw new Error(response.error.message);
+            const err = new Error(response.error.message) as Error & {
+              code?: string;
+            };
+            if (response.error.name) {
+              err.code = response.error.name;
+            }
+            throw err;
           }
 
           return base64ToUint8Array(response.data.missing);

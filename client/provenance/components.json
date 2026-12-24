@@ -42,8 +42,8 @@
         "client/apps/electron",
         "client/apps/electron-renderer"
       ],
-      "pathCount": 5255,
-      "pathSha256": "eb57acefa8178c9cc75698bee47028d26a0ad73c4b8f7a780b2dc909e03c8e26"
+      "pathCount": 5281,
+      "pathSha256": "ef61a69bec8dfd7269fea9189e3114a54c304c5a1671e5a1325161db072a3539"
     },
     "bundledAssets": {
       "extensions": [
@@ -2226,6 +2226,7 @@
         "client/apps/electron-renderer/src/popup/recording/styles.ts",
         "client/apps/electron-renderer/src/shell/app.css",
         "client/apps/electron-renderer/src/shell/app.styles.ts",
+        "client/apps/electron-renderer/src/windows-app-controls.spec.tsx",
         "client/apps/electron-renderer/src/windows-app-controls.tsx",
         "client/apps/electron/resources/templates/app-update.yml",
         "client/apps/electron/scripts/ensure-native-bindings.ts",
@@ -2305,6 +2306,7 @@
         "client/apps/electron/test/main/state-startup.spec.ts",
         "client/apps/electron/test/main/state-storage.spec.ts",
         "client/apps/electron/test/main/storage-path.spec.ts",
+        "client/apps/electron/test/main/ui-handlers-close.spec.ts",
         "client/apps/electron/test/main/updater-state.spec.ts",
         "client/apps/electron/test/main/updater.spec.ts",
         "client/apps/electron/test/main/window-state.spec.ts",

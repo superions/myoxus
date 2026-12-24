@@ -70,4 +70,19 @@ describe("MyoxusOtherPageLayout", () => {
       "_blank",
     );
   });
+
+  test("layers Electron desktopHeader above fixed AuthBackgroundArt", () => {
+    vi.stubGlobal("BUILD_CONFIG", {
+      downloadUrl: "https://example.invalid/download",
+      isElectron: true,
+    });
+
+    renderLayout({ desktopHeader: <div data-testid="tabs-header">Tabs</div> });
+
+    const wrapper = screen.getByTestId("tabs-header").parentElement;
+    expect(wrapper?.getAttribute("data-myoxus-ui-role")).toBe(
+      "other-page-desktop-header",
+    );
+    expect(wrapper?.style.zIndex).toBe("1");
+  });
 });

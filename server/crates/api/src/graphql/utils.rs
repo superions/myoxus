@@ -120,6 +120,15 @@ pub async fn require_session(ctx: &Context<'_>) -> Result<(Arc<ApiState>, Sessio
   Ok((state, snapshot))
 }
 
+/// Per-request session snapshot memoization attached to GraphQL [`Request`]
+/// context so multi-field queries (`workspace { databaseView databaseRows }`,
+/// `workspace { docs }`, etc.) resolve the session cookie once per HTTP
+/// request instead of repeating Redis/database lookups for each nested field.
+#[derive(Clone, Default)]
+pub struct RequestSessionCache {
+  snapshot: Arc<tokio::sync::OnceCell<Option<SessionSnapshot>>>,
+}
+
 /// Extract authenticated session WITHOUT enforcing email verification.
 ///
 /// Use this for resolvers that unverified users must access:
@@ -130,6 +139,29 @@ pub async fn require_session(ctx: &Context<'_>) -> Result<(Arc<ApiState>, Sessio
 #[instrument(skip_all)]
 pub async fn require_session_allow_unverified(ctx: &Context<'_>) -> Result<(Arc<ApiState>, SessionSnapshot)> {
   let state = ctx.data::<Arc<ApiState>>().map_err(|_| "Internal error")?;
+  if let Ok(cache) = ctx.data::<RequestSessionCache>() {
+    let cached = cache
+      .snapshot
+      .get_or_try_init(|| async {
+        let headers = ctx
+          .data::<HeaderMap>()
+          .map_err(|_| map_gql_error(AuthError::AuthenticationRequired))?;
+        let cookies = parse_cookies(headers);
+        let Some(session_id) = parse_uuid_cookie(&cookies, SESSION_COOKIE_NAME) else {
+          return Ok(None);
+        };
+        state
+          .auth()
+          .get_session_snapshot(session_id)
+          .await
+          .map_err(map_gql_error)
+      })
+      .await?;
+    let snapshot = cached
+      .clone()
+      .ok_or_else(|| map_gql_error(AuthError::AuthenticationRequired))?;
+    return Ok((state.clone(), snapshot));
+  }
   let headers = ctx.data::<HeaderMap>().map_err(|_| "Internal error")?;
   let cookies = parse_cookies(headers);
   let session_id =

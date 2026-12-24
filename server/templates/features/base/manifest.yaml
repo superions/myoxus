@@ -1,6 +1,6 @@
 formatVersion: 1
 id: myoxus.features.base
-version: 1.0.47
+version: 1.0.50
 capabilities:
   artwork: 1
   assistant: 1
@@ -352,12 +352,24 @@ components:
   - id: document.explore-welcome.1.0.0
     kind: documentTemplate
     path: documents/explore-welcome/1.0.0.zip
+  - id: document.explore-welcome.1.0.1
+    kind: documentTemplate
+    path: documents/explore-welcome/1.0.1.zip
   - id: document.explore-diagrams.1.0.0
     kind: documentTemplate
     path: documents/explore-diagrams/1.0.0.zip
+  - id: document.explore-diagrams.1.0.1
+    kind: documentTemplate
+    path: documents/explore-diagrams/1.0.1.zip
+  - id: document.explore-diagrams.1.0.2
+    kind: documentTemplate
+    path: documents/explore-diagrams/1.0.2.zip
   - id: document.explore-report.1.0.0
     kind: documentTemplate
     path: documents/explore-report/1.0.0.zip
+  - id: document.explore-report.1.0.1
+    kind: documentTemplate
+    path: documents/explore-report/1.0.1.zip
   - id: workflow.workspace_explore_myoxus.1.0.0
     kind: workflow
     path: workflows/myoxus.workflow.workspace_explore_myoxus/1.0.0.yaml
@@ -2791,8 +2803,8 @@ links:
     to:
       scope: local
       reference:
-        component: document.explore-welcome.1.0.0
-        export: explore-welcome@1.0.0
+        component: document.explore-welcome.1.0.1
+        export: explore-welcome@1.0.1
   - kind: documentComponent
     from:
       component: assistants
@@ -2801,8 +2813,8 @@ links:
     to:
       scope: local
       reference:
-        component: document.explore-diagrams.1.0.0
-        export: explore-diagrams@1.0.0
+        component: document.explore-diagrams.1.0.2
+        export: explore-diagrams@1.0.2
   - kind: documentComponent
     from:
       component: assistants
@@ -2811,8 +2823,8 @@ links:
     to:
       scope: local
       reference:
-        component: document.explore-report.1.0.0
-        export: explore-report@1.0.0
+        component: document.explore-report.1.0.1
+        export: explore-report@1.0.1
   - kind: workflow
     from:
       component: assistants
@@ -2850,8 +2862,8 @@ links:
     to:
       scope: local
       reference:
-        component: document.explore-welcome.1.0.0
-        export: explore-welcome@1.0.0
+        component: document.explore-welcome.1.0.1
+        export: explore-welcome@1.0.1
   - kind: schema
     from:
       component: assistants
@@ -3416,20 +3428,20 @@ exports:
       export: myoxus.workflow.workspace_team_wiki@1.0.0
   - id: document.explore-welcome
     source:
-      component: document.explore-welcome.1.0.0
-      export: explore-welcome@1.0.0
+      component: document.explore-welcome.1.0.1
+      export: explore-welcome@1.0.1
     document:
       newWorkspaceDefault: false
   - id: document.explore-diagrams
     source:
-      component: document.explore-diagrams.1.0.0
-      export: explore-diagrams@1.0.0
+      component: document.explore-diagrams.1.0.2
+      export: explore-diagrams@1.0.2
     document:
       newWorkspaceDefault: false
   - id: document.explore-report
     source:
-      component: document.explore-report.1.0.0
-      export: explore-report@1.0.0
+      component: document.explore-report.1.0.1
+      export: explore-report@1.0.1
     document:
       newWorkspaceDefault: false
   - id: assistant.myoxus.assistant.workspace.explore-myoxus

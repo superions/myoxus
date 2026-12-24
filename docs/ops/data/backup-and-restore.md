@@ -256,6 +256,112 @@ does not make a partial content cache complete. Database JSON retains its own
 Markdown/HTML/PDF gain no new label presentation. Use the complete checkpoint
 procedure below for disaster recovery.
 
+### Notion workspace import
+
+Browser Web, Electron, and `myoxus-cli workspace import --format notion` import
+full Notion workspace exports into a new server-owned workspace through the same
+durable **Upload → Preview → Apply** lifecycle.
+
+#### Export from Notion
+
+1. In Notion, open **Settings → Workspace → Export all workspace content** (or
+   export a top-level page tree with **Include subpages** enabled).
+2. Choose either **HTML** (recommended for richest formatting, callouts,
+   toggles, equations, and embedded databases) or **Markdown & CSV**.
+3. Upload the resulting `.zip` directly. Myoxus unwraps Notion's standard outer
+   `Export-*.zip` wrapper (up to one nested ZIP layer) on the server without
+   requiring manual re-packing. Archives nested deeper than one layer are
+   rejected fail-closed.
+
+#### Preview, apply, and CLI
+
+In Browser Web or Electron, open **Import workspace**, select **Notion
+workspace ZIP**, upload the archive, and inspect the server preview counts
+(documents, folders, databases, rows, assets) and diagnostics before clicking
+**Apply**. Operators can run the identical server pipeline via CLI:
+
+```bash
+myoxus-cli workspace import preview --file <notion-export.zip> --actor-id <user-id> --format notion
+myoxus-cli workspace import apply --file <notion-export.zip> --actor-id <user-id> --format notion
+```
+
+#### Supported constructs and honest limits
+
+- **Preserved:** Folder and nested page hierarchy (Organizer folders), rich
+  page bodies (headings, formatted prose, lists, task checklists, callouts,
+  toggles, tables, literal code blocks, equations, images, and file
+  attachments), rewritten internal page/database links, deduplicated assets
+  validated against the server's live MIME policy and SVG sanitizer, and
+  multi-database materialization with two-pass cross-database relations
+  (including cyclic `A ↔ B` relations) and workspace-member People resolution.
+- **Honest limits:** Every Notion workspace import creates a **new**
+  server-owned workspace; merging into an existing workspace is refused
+  fail-closed. Notion workspace permissions, sharing rules, comments, revision
+  history, synced-block live synchronization, Notion formula/rollup evaluation,
+  and custom non-table view layouts are not transferred and are reported as
+  omitted or downgraded in preview diagnostics.
+- **Recovery:** Failed or cancelled applies roll back created databases,
+  documents, blobs, and the hidden importing workspace through the standard
+  compensation ledger (`status` / `cleanup`).
+
+### Confluence space import
+
+Browser Web, Electron, and `myoxus-cli workspace import --format confluence`
+import complete Confluence Space exports (both **HTML** and **XML** formats)
+into a new server-owned workspace through the same durable **Upload → Preview →
+Apply** lifecycle.
+
+#### Export from Confluence
+
+1. In Confluence (Cloud, Server, or Data Center), open **Space settings →
+   Export space** (or **Content tools → Export**).
+2. Choose **XML** (recommended for highest fidelity: preserves structured
+   `ac:*`/`ri:*` storage macros, space homepage metadata, global labels,
+   BlogPosts, and both Server/DC versioned and Cloud unversioned attachments)
+   or **HTML** (preserves the `index.html` page tree, per-page HTML bodies,
+   labels, and `attachments/` files).
+3. Upload the exported `.zip` directly without modifying its structure.
+
+#### Preview, apply, and CLI
+
+In Browser Web or Electron, open **Import workspace**, select **Confluence
+space ZIP**, upload the archive, and inspect the server preview counts (pages,
+BlogPosts, folders, labels, attachments, omitted revisions/drafts/comments) and
+diagnostics before clicking **Apply**. Operators can run the same server
+pipeline via CLI:
+
+```bash
+myoxus-cli workspace import preview --file <confluence-space.zip> --actor-id <user-id> --format confluence
+myoxus-cli workspace import apply --file <confluence-space.zip> --actor-id <user-id> --format confluence
+```
+
+#### Supported constructs and honest limits
+
+- **Preserved:** Nested page tree (Organizer folders), Space homepage
+  materialized and bound as the workspace overview document (clean empty
+  overview when no homepage is declared), active current-version Pages and
+  BlogPosts, global Confluence labels mapped to workspace tags, rewritten
+  internal page links, deduplicated attachments validated under live MIME
+  policy and SVG sanitization, and native conversion of standard Confluence
+  macros: `code` (verbatim with language), `mermaid`, `info`/`note`/`tip`/
+  `warning`/`panel` callouts, foldable `expand` callouts, native `toc`,
+  `status` badges, `ac:task-list` / HTML task lists, `view-file` attachments,
+  and bounded tables (flattening `colspan`/`rowspan` with informational
+  diagnostics).
+- **Honest limits:** Every Confluence space import creates a **new**
+  server-owned workspace; merging into an existing workspace is refused
+  fail-closed. Historical page revisions, unpublished drafts, deleted pages,
+  page comments, space permissions, user directories, and external integration
+  credentials are omitted and counted explicitly in preview. Third-party
+  marketplace macros are not executed; readable inner rich text is preserved
+  with an informational diagnostic. Cross-space links degrade cleanly to
+  readable text with a diagnostic, and legacy Confluence Wiki markup
+  (`bodyType = 0`) falls back with an explicit diagnostic.
+- **Security and recovery:** Confluence XML parsing forbids DTD/DOCTYPE and
+  custom entity expansion fail-closed and enforces bounded nesting depth. Any
+  failed or cancelled apply rolls back overview bindings, documents, labels,
+  blobs, and the hidden workspace (`status` / `cleanup`).
+
 ## Create a checkpoint
 
 Prerequisites: PostgreSQL client tools matching the server major version,

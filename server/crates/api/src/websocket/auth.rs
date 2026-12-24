@@ -273,10 +273,11 @@ pub(super) async fn auth_middleware(
     client_kind = client_context.kind.as_str(),
     "socket authenticated via middleware"
   );
-  SOCKET_USER_MAP.insert(socket.id.to_string(), user_id);
-  SOCKET_SESSION_MAP.insert(socket.id.to_string(), session_id);
-  SOCKET_CLIENT_CONTEXTS.insert(socket.id.to_string(), client_context);
-  register_socket_doc_load_state(&socket.id.to_string());
+  let socket_id = socket.id.to_string();
+  register_socket_doc_load_state(&socket_id);
+  SOCKET_USER_MAP.insert(socket_id.clone(), user_id);
+  SOCKET_SESSION_MAP.insert(socket_id.clone(), session_id);
+  SOCKET_CLIENT_CONTEXTS.insert(socket_id, client_context);
 
   Ok(())
 }

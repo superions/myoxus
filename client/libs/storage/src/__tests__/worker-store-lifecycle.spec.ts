@@ -7,10 +7,16 @@ import {
   type MessageCommunicapable,
 } from "@myoxus/infra/op";
 import { beforeEach, expect, test, vi } from "vitest";
-import { DummyConnection } from "../connection";
+import {
+  AutoReconnectConnection,
+  DummyConnection,
+  type TransportConnectionState,
+} from "../connection";
 import { DummyDocStorage } from "../storage/dummy/doc";
+import { StoreClient } from "../worker/client";
 import { StoreManagerConsumer } from "../worker/consumer";
 import type { WorkerManagerOps, WorkerOps } from "../worker/ops";
+import { combineTransportConnectionStates } from "../worker/transport-consumer";
 
 const lifetime = vi.hoisted(() => ({
   next: 0,
@@ -282,3 +288,153 @@ test.each(["shared"] as const)(
     }
   },
 );
+
+test("worker connection IPC propagates remote transport phases and explicit reconnect without touching consumer.ts", async () => {
+  expect(
+    combineTransportConnectionStates([
+      { phase: "connected", retryAttempt: 0, errorMessage: null },
+      { phase: "reconnecting", retryAttempt: 2, errorMessage: "transport" },
+      { phase: "auth_required", retryAttempt: 1, errorMessage: "expired" },
+    ]),
+  ).toEqual({
+    phase: "auth_required",
+    retryAttempt: 2,
+    errorMessage: "expired",
+  });
+  expect(
+    combineTransportConnectionStates([
+      { phase: "reconnecting", retryAttempt: 2, errorMessage: "transient" },
+      { phase: "error", retryAttempt: 3, errorMessage: "halted" },
+    ]),
+  ).toEqual({
+    phase: "error",
+    retryAttempt: 3,
+    errorMessage: "halted",
+  });
+
+  class RemoteTestConnection extends AutoReconnectConnection {
+    override retryDelay = 60_000;
+    failNextWith: Error | null = null;
+
+    override async doConnect() {
+      if (this.failNextWith) {
+        const err = this.failNextWith;
+        this.failNextWith = null;
+        throw err;
+      }
+      return { ok: true };
+    }
+    override doDisconnect() {}
+    protected override isRetriableError(error?: Error): boolean {
+      return !(error?.message ?? "").includes("AUTHENTICATION_REQUIRED");
+    }
+    protected override classifyNonRetriableError(
+      error?: Error,
+    ): "auth_required" | "error" {
+      return (error?.message ?? "").includes("AUTHENTICATION_REQUIRED")
+        ? "auth_required"
+        : "error";
+    }
+    triggerError(err: Error) {
+      this.error = err;
+    }
+  }
+
+  let activeRemoteConn: RemoteTestConnection | null = null;
+  class RemoteDocStorage extends DummyDocStorage {
+    static readonly identifier = "CloudDocStorage";
+    override connection = new RemoteTestConnection();
+    constructor() {
+      super();
+      activeRemoteConn = this.connection;
+    }
+  }
+
+  const root = new MessageChannel();
+  root.port2.start();
+  const consumer = new OpConsumer<WorkerManagerOps>(root.port2);
+  new StoreManagerConsumer([IdentityDocStorage, RemoteDocStorage]).bindConsumer(
+    consumer,
+  );
+  const manager = new OpClient<WorkerManagerOps>(root.port1);
+  const channel = new MessageChannel();
+  const client = new OpClient<WorkerOps>(channel.port1);
+  const states: TransportConnectionState[] = [];
+  let sub: { unsubscribe(): void } | undefined;
+
+  try {
+    await manager.call(
+      "open",
+      transfer(
+        {
+          key: "workspace-connection-ipc",
+          closeKey: "conn-1",
+          port: channel.port2,
+          options: {
+            local: {
+              doc: {
+                name: IdentityDocStorage.identifier,
+                opts: {
+                  id: "workspace-connection-ipc",
+                  flavour: "myoxus-cloud",
+                  type: "workspace",
+                },
+              },
+            },
+            remotes: {
+              cloud: {
+                doc: {
+                  name: RemoteDocStorage.identifier,
+                  opts: {
+                    id: "workspace-connection-ipc",
+                    flavour: "myoxus-cloud",
+                    type: "workspace",
+                    serverBaseUrl: "http://localhost:3010",
+                    isSelfHosted: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+        [channel.port2],
+      ),
+    );
+    const storeClient = new StoreClient(client, false);
+    sub = storeClient.connectionFrontend.state$.subscribe((state) => {
+      states.push(state);
+    });
+
+    await vi.waitFor(() => expect(states.at(-1)?.phase).toBe("connected"));
+
+    activeRemoteConn!.triggerError(new Error("transport close"));
+    await vi.waitFor(() =>
+      expect(states.at(-1)).toMatchObject({
+        phase: "reconnecting",
+        retryAttempt: 1,
+      }),
+    );
+
+    activeRemoteConn!.triggerError(new Error("AUTHENTICATION_REQUIRED"));
+    await vi.waitFor(() => expect(states.at(-1)?.phase).toBe("auth_required"));
+
+    await storeClient.connectionFrontend.reconnect();
+    await vi.waitFor(() =>
+      expect(states.at(-1)).toEqual({
+        phase: "connected",
+        retryAttempt: 0,
+        errorMessage: null,
+      }),
+    );
+  } finally {
+    sub?.unsubscribe();
+    await manager.call("close", "conn-1");
+    client.destroy();
+    channel.port1.close();
+    channel.port2.close();
+    manager.destroy();
+    consumer.destroy();
+    root.port1.close();
+    root.port2.close();
+  }
+});

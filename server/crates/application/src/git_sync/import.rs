@@ -5,9 +5,11 @@
 //! to identify existing bindings, and converts content back to Yjs
 //! binary format for storage in the Myoxus doc system.
 
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::Path;
 
+use myoxus_domain::git_sync::{GitSyncBinding, GitSyncSourceFormat};
 use tracing::{debug, instrument, trace, warn};
 use uuid::Uuid;
 
@@ -195,6 +197,137 @@ fn scan_dir_recursive(
     }
   }
   Ok(())
+}
+
+/// Borrowed descriptor of a non-Markdown document discovered in a Git worktree
+/// for pure rename/move detection without coupling `myoxus-application` to
+/// transport/loader structs.
+#[derive(Debug, Clone, Copy)]
+pub struct NonMarkdownGitDocRef<'a> {
+  pub repo_path: &'a str,
+  pub content_hash: &'a str,
+  pub source_format: GitSyncSourceFormat,
+  pub supersedes_file_binding: bool,
+}
+
+/// Detect active bindings whose corresponding Git document moved to a
+/// different path in the working tree (by frontmatter `sync_id` or unique
+/// plain-Markdown/binary `content_hash`) before projection selection runs.
+pub fn detect_git_moved_doc_paths(
+  workspace_id: Uuid,
+  bindings: &[GitSyncBinding],
+  git_files: &[(String, String)],
+  non_markdown_docs: &[NonMarkdownGitDocRef<'_>],
+) -> HashMap<Uuid, String> {
+  let parsed: Vec<_> = git_files
+    .iter()
+    .filter_map(|(path, content)| {
+      parse_imported_file(path, content)
+        .ok()
+        .filter(|doc| doc.classification != ImportClassification::ExistingDoc || doc.workspace_id == Some(workspace_id))
+    })
+    .collect();
+  let git_by_sync_id: HashMap<Uuid, &ImportedDoc> =
+    parsed.iter().filter_map(|g| g.sync_id.map(|sid| (sid, g))).collect();
+  let git_by_path: HashMap<&str, &ImportedDoc> = parsed.iter().map(|g| (g.repo_path.as_str(), g)).collect();
+  let binary_by_path: HashMap<&str, &NonMarkdownGitDocRef<'_>> =
+    non_markdown_docs.iter().map(|doc| (doc.repo_path, doc)).collect();
+
+  let mut moved = HashMap::new();
+  let mut matched_paths = HashSet::new();
+  let mut matched_binary_paths = HashSet::new();
+  let mut unmatched = Vec::new();
+  for binding in bindings.iter().filter(|b| !b.tombstone) {
+    if binding.source_format.is_markdown() {
+      let matched = git_by_sync_id.get(&binding.sync_id).copied().or_else(|| {
+        git_by_path
+          .get(binding.repo_path.as_str())
+          .copied()
+          .filter(|g| g.classification == ImportClassification::NewDoc)
+      });
+      if let Some(doc) = matched {
+        matched_paths.insert(doc.repo_path.as_str());
+        if doc.repo_path != binding.repo_path {
+          moved.insert(binding.doc_id, doc.repo_path.clone());
+        }
+      } else {
+        unmatched.push(binding);
+      }
+    } else if let Some(bin) = binary_by_path.get(binding.repo_path.as_str()).copied() {
+      matched_binary_paths.insert(bin.repo_path);
+    } else {
+      unmatched.push(binding);
+    }
+  }
+  if !unmatched.is_empty() {
+    let mut git_hash_counts: HashMap<&str, usize> = HashMap::new();
+    for doc in &parsed {
+      *git_hash_counts.entry(doc.content_hash.as_str()).or_insert(0) += 1;
+    }
+    let mut new_by_hash: HashMap<&str, Vec<&ImportedDoc>> = HashMap::new();
+    for doc in &parsed {
+      if doc.classification == ImportClassification::NewDoc && !matched_paths.contains(doc.repo_path.as_str()) {
+        new_by_hash.entry(doc.content_hash.as_str()).or_default().push(doc);
+      }
+    }
+    let mut bindings_by_hash: HashMap<&str, Vec<&GitSyncBinding>> = HashMap::new();
+    for binding in &unmatched {
+      if binding.source_format == GitSyncSourceFormat::Markdown
+        && !git_by_path.contains_key(binding.repo_path.as_str())
+        && let Some(hash) = binding.content_hash.as_deref()
+      {
+        bindings_by_hash.entry(hash).or_default().push(binding);
+      }
+    }
+    for (hash, group) in bindings_by_hash {
+      if group.len() == 1
+        && git_hash_counts.get(hash).copied() == Some(1)
+        && let Some(candidates) = new_by_hash.get(hash)
+        && candidates.len() == 1
+      {
+        let binding = group[0];
+        let moved_doc = candidates[0];
+        if moved_doc.repo_path != binding.repo_path {
+          moved.insert(binding.doc_id, moved_doc.repo_path.clone());
+        }
+      }
+    }
+
+    // Non-Markdown unique SHA-256 rename detection.
+    let mut bin_hash_counts: HashMap<&str, usize> = HashMap::new();
+    for doc in non_markdown_docs {
+      *bin_hash_counts.entry(doc.content_hash).or_insert(0) += 1;
+    }
+    let mut unmatched_bin_by_hash: HashMap<&str, Vec<&NonMarkdownGitDocRef<'_>>> = HashMap::new();
+    for doc in non_markdown_docs {
+      if !matched_binary_paths.contains(doc.repo_path) && !doc.supersedes_file_binding {
+        unmatched_bin_by_hash.entry(doc.content_hash).or_default().push(doc);
+      }
+    }
+    let mut non_md_bindings_by_hash: HashMap<&str, Vec<&GitSyncBinding>> = HashMap::new();
+    for binding in &unmatched {
+      if !binding.source_format.is_markdown()
+        && !binary_by_path.contains_key(binding.repo_path.as_str())
+        && let Some(hash) = binding.content_hash.as_deref()
+      {
+        non_md_bindings_by_hash.entry(hash).or_default().push(binding);
+      }
+    }
+    for (hash, group) in non_md_bindings_by_hash {
+      if group.len() == 1
+        && bin_hash_counts.get(hash).copied() == Some(1)
+        && let Some(candidates) = unmatched_bin_by_hash.get(hash)
+        && candidates.len() == 1
+      {
+        let binding = group[0];
+        let moved_doc = candidates[0];
+        if moved_doc.source_format == binding.source_format && moved_doc.repo_path != binding.repo_path {
+          moved.insert(binding.doc_id, moved_doc.repo_path.to_string());
+        }
+      }
+    }
+  }
+  moved
 }
 
 #[cfg(test)]

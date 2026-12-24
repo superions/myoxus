@@ -137,6 +137,10 @@
       "path": "server/crates/api/tests/auth/auth_password_test.rs"
     },
     {
+      "module": "auth_saml_test",
+      "path": "server/crates/api/tests/auth/auth_saml_test.rs"
+    },
+    {
       "module": "auth_session_regression",
       "path": "server/crates/api/tests/auth/auth_session_regression.rs"
     },

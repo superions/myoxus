@@ -23,7 +23,7 @@ import {
   startProcess,
 } from "../../../../../client/apps/electron/scripts/lib/process";
 
-const WINDOW_TIMEOUT = 30_000;
+export const WINDOW_TIMEOUT = 30_000;
 const SANDBOX_PRELOAD_ATTACH_GRACE = 1_000;
 
 export type MainProcessAttestation = {
@@ -680,18 +680,20 @@ export async function assertBundledLogo(
   });
   expect(logoUrl).toMatch(/^assets:\/\/\.\/style\/logo\.svg\?v=[\da-f]+$/);
   await expect
-    .poll(() =>
-      page.evaluate(
-        (url) =>
-          [...document.images].some(
-            (image) =>
-              image.currentSrc === url &&
-              image.complete &&
-              image.naturalWidth > 0 &&
-              image.naturalHeight > 0,
-          ),
-        logoUrl,
-      ),
+    .poll(
+      () =>
+        page.evaluate(
+          (url) =>
+            [...document.images].some(
+              (image) =>
+                image.currentSrc === url &&
+                image.complete &&
+                image.naturalWidth > 0 &&
+                image.naturalHeight > 0,
+            ),
+          logoUrl,
+        ),
+      { timeout: WINDOW_TIMEOUT },
     )
     .toBe(true);
   return logoUrl;

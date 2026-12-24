@@ -20,6 +20,7 @@ This guide covers day-to-day logging operations for Myoxus server administrators
 - [Performance impact](#performance-impact)
 - [Troubleshooting](#troubleshooting)
 - [Production recommendations](#production-recommendations)
+- [Optional distributed tracing (OTLP)](#optional-distributed-tracing-otlp)
 
 </details>
 
@@ -606,3 +607,39 @@ its built-in error formatter appends unredacted request/upstream URLs and
 Referer independently of `log_format`. Diagnose request failures through the
 redacted access fields, including `upstream_status`, `rt` and `urt`. Global
 Nginx startup and configuration errors retain the default error log.
+
+---
+
+## Optional distributed tracing (OTLP)
+
+Myoxus supports optional OpenTelemetry trace export over OTLP/HTTP
+(`http/protobuf` or `http/json`) across incoming HTTP/GraphQL requests, queued
+worker jobs, and PDF compiler runs.
+
+- **Disabled by default:** `tracing.otlp.enabled` defaults to `false`, adding
+  zero network calls or exporter overhead when unused.
+- **Separate from product analytics:** `tracing.otlp.*` exports operational
+  service spans only and is completely independent of client analytics
+  (`telemetry.*`).
+- **File/ENV only (`restart_required`):** Because tracing initializes before
+  PostgreSQL connects, configure `tracing.otlp.*` in `config/local.yaml` or
+  `MYOXUS__TRACING__OTLP__*` environment variables and restart the API process.
+  Database overrides are rejected.
+
+```yaml
+tracing:
+  otlp:
+    enabled: true
+    endpoint: "https://otel-collector.internal:4318"
+    protocol: "http/protobuf" # or "http/json"
+    sample_ratio: 0.1
+    service_name: "myoxus-api"
+```
+
+Pass collector authentication tokens via `tracing.otlp.headers` (for example
+`MYOXUS__TRACING__OTLP__HEADERS__AUTHORIZATION`) rather than embedding
+credentials in `endpoint`. Outbound HTTPS collectors automatically trust
+certificates configured in `tls.additional_ca_bundle_path`. Spans propagate
+W3C `traceparent`/`tracestate` and `request_id` without attaching cookies,
+bearer tokens, SQL parameters, or document bodies. Pending span batches are
+flushed cleanly during graceful shutdown after worker tasks complete.

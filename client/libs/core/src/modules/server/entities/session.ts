@@ -66,6 +66,7 @@ export class AuthSession extends Entity {
     ) as Promise<AuthSessionAuthenticated>;
 
   isRevalidating$ = new LiveData(false);
+  private readonly revalidationGeneration$ = new LiveData(0);
 
   constructor(private readonly store: AuthStore) {
     super();
@@ -86,6 +87,9 @@ export class AuthSession extends Entity {
           this.isRevalidating$.next(true);
         }),
         onComplete(() => {
+          this.revalidationGeneration$.next(
+            this.revalidationGeneration$.value + 1,
+          );
           this.isRevalidating$.next(false);
         }),
       ),
@@ -120,9 +124,10 @@ export class AuthSession extends Entity {
   }
 
   async waitForRevalidation(signal?: AbortSignal) {
+    const startGeneration = this.revalidationGeneration$.value;
     this.revalidate();
-    await this.isRevalidating$.waitFor(
-      (isRevalidating) => !isRevalidating,
+    await this.revalidationGeneration$.waitFor(
+      (generation) => generation > startGeneration,
       signal,
     );
   }

@@ -31,7 +31,7 @@ use tracing::{info, instrument, warn};
 use uuid::Uuid;
 
 use myoxus_application::auth::AuthError;
-use myoxus_application::pdf_export::svg_sanitizer::{SvgSanitizeError, sanitize_svg};
+use myoxus_application::svg_sanitizer::{SvgSanitizeError, sanitize_svg};
 use myoxus_domain::entities::{
   PdfDocumentBrandLogoSlot, PdfTemplate, PdfWorkspaceBrandAsset, PdfWorkspaceTemplateAssignment,
 };

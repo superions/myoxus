@@ -103,211 +103,7 @@ fn hashed_style_filename(public_basename: &str, sha256: &str) -> String {
   format!("{stem}.{short}.{ext}")
 }
 
-// ─── SVG sanitizer ──────────────────────────────────────────────────────────
-
-/// Allowlisted SVG element names (lowercase).
-const SVG_ALLOWED_ELEMENTS: &[&str] = &[
-  "svg",
-  "g",
-  "defs",
-  "use",
-  "symbol",
-  "clippath",
-  "mask",
-  "path",
-  "rect",
-  "circle",
-  "ellipse",
-  "line",
-  "polyline",
-  "polygon",
-  "text",
-  "tspan",
-  "textpath",
-  "style",
-  "lineargradient",
-  "radialgradient",
-  "stop",
-  "filter",
-  "fegaussianblur",
-  "feoffset",
-  "feblend",
-  "fecolormatrix",
-  "fecomposite",
-  "feflood",
-  "femerge",
-  "femergenode",
-  "femorphology",
-  "title",
-  "desc",
-  "metadata",
-  "image", // internal images only (href checked separately)
-  "pattern",
-  "marker",
-];
-
-/// Event attributes that must be stripped (case-insensitive prefix match).
-const DANGEROUS_ATTR_PREFIXES: &[&str] = &[
-  "on", // onclick, onload, onerror, onmouseover, ...
-];
-
-/// Attributes that can reference external resources.
-const EXTERNAL_REF_ATTRS: &[&str] = &["xlink:href", "href"];
-
-/// Sanitize an SVG document: strip dangerous elements/attributes, reject on parse failure.
-///
-/// Returns the sanitized SVG bytes on success, or an error message on failure.
-pub(crate) fn sanitize_svg(input: &[u8]) -> Result<Vec<u8>, String> {
-  use quick_xml::events::{BytesStart, Event};
-  use quick_xml::reader::Reader;
-  use quick_xml::writer::Writer;
-
-  let mut reader = Reader::from_reader(input);
-  reader.config_mut().trim_text(false);
-
-  let mut writer = Writer::new(std::io::Cursor::new(Vec::new()));
-  let mut skip_depth: usize = 0;
-
-  loop {
-    match reader.read_event() {
-      Ok(Event::Eof) => break,
-      Err(e) => return Err(format!("SVG XML parse error: {e}")),
-      Ok(Event::Start(ref e)) => {
-        let name = std::str::from_utf8(e.name().as_ref())
-          .unwrap_or_default()
-          .to_lowercase();
-
-        if name == "script" || name == "foreignobject" {
-          skip_depth += 1;
-          continue;
-        }
-        if skip_depth > 0 {
-          skip_depth += 1;
-          continue;
-        }
-
-        if !SVG_ALLOWED_ELEMENTS.contains(&name.as_str()) {
-          skip_depth += 1;
-          trace!(element = %name, "SVG sanitizer: skipping disallowed element");
-          continue;
-        }
-
-        // Filter attributes
-        let mut clean = BytesStart::new(name.clone());
-        for attr in e.attributes().flatten() {
-          let attr_name = std::str::from_utf8(attr.key.as_ref())
-            .unwrap_or_default()
-            .to_lowercase();
-
-          // Skip event handler attributes
-          if DANGEROUS_ATTR_PREFIXES
-            .iter()
-            .any(|p| attr_name.starts_with(p) && attr_name.len() > 2)
-          {
-            trace!(attr = %attr_name, "SVG sanitizer: stripping event attribute");
-            continue;
-          }
-
-          // Check external references
-          if EXTERNAL_REF_ATTRS.contains(&attr_name.as_str()) {
-            let value = std::str::from_utf8(&attr.value).unwrap_or_default();
-            if value.contains("://") || value.starts_with("//") {
-              trace!(attr = %attr_name, value = %value, "SVG sanitizer: stripping external reference");
-              continue;
-            }
-            // Block all dangerous URI schemes: javascript:, data: (any type —
-            // data:image/svg+xml can embed scripts), vbscript:, etc.
-            let lower_val = value.trim().to_lowercase();
-            if lower_val.starts_with("javascript:")
-              || lower_val.starts_with("data:")
-              || lower_val.starts_with("vbscript:")
-              || lower_val.starts_with("blob:")
-            {
-              trace!(attr = %attr_name, "SVG sanitizer: stripping dangerous URI");
-              continue;
-            }
-          }
-
-          clean.push_attribute(attr);
-        }
-
-        writer
-          .write_event(Event::Start(clean))
-          .map_err(|e| format!("SVG write error: {e}"))?;
-      }
-      Ok(Event::End(ref e)) => {
-        if skip_depth > 0 {
-          skip_depth -= 1;
-          continue;
-        }
-        let name = std::str::from_utf8(e.name().as_ref())
-          .unwrap_or_default()
-          .to_lowercase();
-        if SVG_ALLOWED_ELEMENTS.contains(&name.as_str()) {
-          writer
-            .write_event(Event::End(e.clone()))
-            .map_err(|e| format!("SVG write error: {e}"))?;
-        }
-      }
-      Ok(Event::Empty(ref e)) => {
-        if skip_depth > 0 {
-          continue;
-        }
-        let name = std::str::from_utf8(e.name().as_ref())
-          .unwrap_or_default()
-          .to_lowercase();
-
-        if name == "script" || name == "foreignobject" {
-          continue;
-        }
-        if !SVG_ALLOWED_ELEMENTS.contains(&name.as_str()) {
-          trace!(element = %name, "SVG sanitizer: skipping disallowed empty element");
-          continue;
-        }
-
-        let mut clean = BytesStart::new(name.clone());
-        for attr in e.attributes().flatten() {
-          let attr_name = std::str::from_utf8(attr.key.as_ref())
-            .unwrap_or_default()
-            .to_lowercase();
-
-          if DANGEROUS_ATTR_PREFIXES
-            .iter()
-            .any(|p| attr_name.starts_with(p) && attr_name.len() > 2)
-          {
-            continue;
-          }
-          if EXTERNAL_REF_ATTRS.contains(&attr_name.as_str()) {
-            let value = std::str::from_utf8(&attr.value).unwrap_or_default();
-            if value.contains("://") || value.starts_with("//") {
-              continue;
-            }
-            let lower_val = value.trim().to_lowercase();
-            if lower_val.starts_with("javascript:")
-              || lower_val.starts_with("data:")
-              || lower_val.starts_with("vbscript:")
-              || lower_val.starts_with("blob:")
-            {
-              continue;
-            }
-          }
-          clean.push_attribute(attr);
-        }
-
-        writer
-          .write_event(Event::Empty(clean))
-          .map_err(|e| format!("SVG write error: {e}"))?;
-      }
-      Ok(event) => {
-        if skip_depth == 0 {
-          writer.write_event(event).map_err(|e| format!("SVG write error: {e}"))?;
-        }
-      }
-    }
-  }
-
-  Ok(writer.into_inner().into_inner())
-}
+// SVG sanitization is owned exclusively by `myoxus_application::svg_sanitizer::sanitize_svg`.
 
 // ─── Upload handler ─────────────────────────────────────────────────────────
 
@@ -459,14 +255,16 @@ pub(crate) async fn branding_upload_handler(
     return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
   }
 
-  // For SVG: sanitize
+  // For SVG: sanitize through the single hardened usvg AST sanitizer.
   let final_data = if expects_zip {
     file_data
   } else if is_svg {
-    sanitize_svg(&file_data).map_err(|e| {
-      warn!(error = %e, "SVG sanitization failed");
-      StatusCode::UNPROCESSABLE_ENTITY
-    })?
+    myoxus_application::svg_sanitizer::sanitize_svg(&file_data)
+      .map_err(|e| {
+        warn!(error = %e, "SVG sanitization failed");
+        StatusCode::UNPROCESSABLE_ENTITY
+      })?
+      .bytes
   } else {
     validate_png_header(&file_data).map_err(|e| {
       warn!(error = %e, "PNG validation failed");
@@ -948,11 +746,13 @@ fn safe_style_storage_path(style_dir: &str, storage_key: &str) -> Option<PathBuf
   }
 }
 
-fn style_asset_cache_headers(mime: &str, sha256: &str) -> [(header::HeaderName, String); 3] {
+fn style_asset_cache_headers(mime: &str, sha256: &str) -> [(header::HeaderName, String); 5] {
   [
     (header::CONTENT_TYPE, mime.to_string()),
     (header::CACHE_CONTROL, "public, max-age=31536000, immutable".to_string()),
     (header::ETAG, format!("\"{sha256}\"")),
+    (header::CONTENT_SECURITY_POLICY, "sandbox".to_string()),
+    (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
   ]
 }
 
@@ -1031,6 +831,8 @@ pub(crate) async fn branding_favicon_handler(
     [
       (axum::http::header::CONTENT_TYPE, "image/svg+xml"),
       (axum::http::header::CACHE_CONTROL, "public, max-age=3600"),
+      (axum::http::header::CONTENT_SECURITY_POLICY, "sandbox"),
+      (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
     ],
     data,
   )
@@ -1148,22 +950,26 @@ pub(crate) async fn branding_favicon_192_png_handler(State(state): State<ApiStat
 #[cfg(test)]
 mod tests {
   use super::*;
+  use myoxus_application::svg_sanitizer::sanitize_svg;
   use std::io::Write;
 
   #[test]
   fn sanitize_strips_script_element() {
     let svg =
       br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><rect width="10" height="10"/></svg>"#;
-    let result = sanitize_svg(svg).unwrap();
+    let result = sanitize_svg(svg).unwrap().bytes;
     let output = String::from_utf8(result).unwrap();
     assert!(!output.contains("script"), "script element should be stripped");
-    assert!(output.contains("rect"), "rect element should be preserved");
+    assert!(
+      output.contains("<path") || output.contains("<rect"),
+      "rect geometry should be preserved: {output}"
+    );
   }
 
   #[test]
   fn sanitize_strips_event_attributes() {
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><rect onclick="alert(1)" width="10" height="10"/></svg>"#;
-    let result = sanitize_svg(svg).unwrap();
+    let result = sanitize_svg(svg).unwrap().bytes;
     let output = String::from_utf8(result).unwrap();
     assert!(!output.contains("onclick"), "onclick should be stripped");
     assert!(output.contains("width"), "width should be preserved");
@@ -1172,26 +978,40 @@ mod tests {
   #[test]
   fn sanitize_strips_external_href() {
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><image href="https://evil.com/x.png"/></svg>"#;
-    let result = sanitize_svg(svg).unwrap();
+    let result = sanitize_svg(svg).unwrap().bytes;
     let output = String::from_utf8(result).unwrap();
     assert!(!output.contains("evil.com"), "external href should be stripped");
   }
 
   #[test]
-  fn sanitize_keeps_internal_href() {
-    let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\"><use href=\"#icon\"/></svg>";
-    let result = sanitize_svg(svg).unwrap();
+  fn sanitize_resolves_internal_href_and_wordmark_text() {
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><defs><rect id="icon" width="10" height="10"/></defs><use href="#icon"/></svg>"##;
+    let result = sanitize_svg(svg).unwrap().bytes;
     let output = String::from_utf8(result).unwrap();
-    assert!(output.contains("#icon"), "internal href should be preserved");
+    assert!(
+      output.contains("<path") || output.contains("<rect"),
+      "internal #icon reference must resolve to rendered geometry: {output}"
+    );
+
+    let wordmark =
+      br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 32"><text x="4" y="24" font-size="18">Brand</text></svg>"#;
+    let wordmark_out = String::from_utf8(sanitize_svg(wordmark).unwrap().bytes).unwrap();
+    assert!(
+      wordmark_out.contains("<path"),
+      "text-bearing brand logo must be outlined into vector paths: {wordmark_out}"
+    );
   }
 
   #[test]
   fn sanitize_strips_foreignobject() {
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><body>evil</body></foreignObject><rect width="1" height="1"/></svg>"#;
-    let result = sanitize_svg(svg).unwrap();
+    let result = sanitize_svg(svg).unwrap().bytes;
     let output = String::from_utf8(result).unwrap();
     assert!(!output.to_lowercase().contains("foreignobject"));
-    assert!(output.contains("rect"));
+    assert!(
+      output.contains("<path") || output.contains("<rect"),
+      "rect geometry must survive foreignObject stripping: {output}"
+    );
   }
 
   fn minimal_png(width: u32, height: u32) -> Vec<u8> {
@@ -1278,16 +1098,16 @@ mod tests {
   #[test]
   fn sanitize_rejects_invalid_xml() {
     let svg = b"<svg><not closed";
-    let result = sanitize_svg(svg);
-    // Should not panic; may succeed with partial output or return error
-    // quick-xml is lenient so this may not fail - that's okay
-    let _ = result;
+    assert!(
+      sanitize_svg(svg).is_err(),
+      "malformed SVG XML must be rejected fail-closed"
+    );
   }
 
   #[test]
   fn sanitize_strips_javascript_uri() {
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><image href="javascript:alert(1)"/></svg>"#;
-    let result = sanitize_svg(svg).unwrap();
+    let result = sanitize_svg(svg).unwrap().bytes;
     let output = String::from_utf8(result).unwrap();
     assert!(!output.contains("javascript:"), "javascript: URI should be stripped");
   }
@@ -1465,30 +1285,32 @@ mod tests {
     );
   }
 
-  /// Bug #1 regression: data:image/svg+xml URIs must be stripped (XSS vector).
+  /// Hardened fail-closed regression: nested data:image/svg+xml URIs must be rejected (HTTP 422).
   #[test]
-  fn sanitize_strips_data_svg_uri() {
+  fn sanitize_rejects_data_svg_uri() {
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cscript%3Ealert(1)%3C/script%3E%3C/svg%3E"/></svg>"#;
-    let result = sanitize_svg(svg).unwrap();
-    let output = String::from_utf8(result).unwrap();
-    assert!(!output.contains("data:"), "data: URI should be stripped from SVG");
+    assert!(
+      sanitize_svg(svg).is_err(),
+      "nested data:image/svg+xml URI must fail closed so branding upload returns HTTP 422"
+    );
   }
 
-  /// Bug #1 regression: data:text/html URIs must also be stripped.
+  /// Hardened fail-closed regression: data:text/html URIs must be rejected (HTTP 422).
   #[test]
-  fn sanitize_strips_data_text_html_uri() {
+  fn sanitize_rejects_data_text_html_uri() {
     let svg =
       br#"<svg xmlns="http://www.w3.org/2000/svg"><image href="data:text/html,<script>alert(1)</script>"/></svg>"#;
-    let result = sanitize_svg(svg).unwrap();
-    let output = String::from_utf8(result).unwrap();
-    assert!(!output.contains("data:"), "data:text/html URI should be stripped");
+    assert!(
+      sanitize_svg(svg).is_err(),
+      "data:text/html URI must fail closed so branding upload returns HTTP 422"
+    );
   }
 
-  /// Bug #1 regression: blob: URIs must be stripped.
+  /// Hardened regression: blob: URIs must be stripped.
   #[test]
   fn sanitize_strips_blob_uri() {
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><image href="blob:https://evil.com/abc"/></svg>"#;
-    let result = sanitize_svg(svg).unwrap();
+    let result = sanitize_svg(svg).unwrap().bytes;
     let output = String::from_utf8(result).unwrap();
     assert!(!output.contains("blob:"), "blob: URI should be stripped");
   }

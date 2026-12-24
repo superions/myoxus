@@ -184,7 +184,7 @@ async fn role_probe(
     RedisRole::Socket => "redis.socket",
     RedisRole::Lock => "redis.lock",
   };
-  let Some(url) = configuration.role_url(role) else {
+  let Some(endpoint) = configuration.role_endpoint(role) else {
     let required = matches!(role, RedisRole::Session | RedisRole::Queue | RedisRole::Lock);
     let status = if required {
       DoctorStatus::Fail
@@ -197,7 +197,7 @@ async fn role_probe(
         status,
         started,
         format!(
-          "role={}; {} role has no URL",
+          "role={}; {} role has no endpoint configured",
           role.as_str(),
           if required { "required" } else { "optional" }
         ),
@@ -205,20 +205,16 @@ async fn role_probe(
       None,
     );
   };
-  let client = match myoxus_infrastructure::tls::redis::client(&url, additional_ca) {
-    Ok(client) => client,
+  let connector = match myoxus_infrastructure::tls::redis::RedisConnector::new(endpoint, additional_ca) {
+    Ok(connector) => std::sync::Arc::new(connector),
     Err(error) => return (DoctorRow::new(id, DoctorStatus::Fail, started, error), None),
   };
   let namespace = configuration.role_namespace(role);
-  // ConnectionAddr excludes authentication; never format Client/ConnectionInfo.
-  let target = format!(
-    "target={} db={} namespace={namespace:?}",
-    client.get_connection_info().addr(),
-    client.get_connection_info().redis_settings().db()
-  );
-  let queue = (role == RedisRole::Queue)
-    .then(|| RedisQueue::from_client(client.clone(), crate::services::redis_queue_prefix(&namespace)));
-  let adapter = RedisAdapter::from_client(client, namespace);
+  let target = format!("{} namespace={namespace:?}", connector.describe_target());
+  let queue = (role == RedisRole::Queue).then(|| {
+    myoxus_api::work_queue::queue_from_connector(connector.clone(), crate::services::redis_queue_prefix(&namespace))
+  });
+  let adapter = RedisAdapter::from_connector(connector, namespace);
   let ping = tokio::time::timeout(DOCTOR_CHECK_TIMEOUT, async {
     adapter.ping().await.map_err(|error| error.to_string())?;
     if let Some(queue) = &queue {

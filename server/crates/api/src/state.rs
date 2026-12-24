@@ -205,6 +205,14 @@ pub struct ServiceRegistry {
   pub(crate) blob_service: Arc<BlobService>,
   /// Fail-closed Mark-and-Sweep blob garbage collection owner.
   pub(crate) blob_gc_service: Option<Arc<myoxus_application::blob_gc::BlobGcService>>,
+  /// SP-initiated SAML 2.0 authentication service.
+  pub(crate) saml_service: Option<Arc<myoxus_application::auth::SamlService>>,
+  /// Local TOTP MFA (RFC 6238) and recovery-code service.
+  pub(crate) mfa_service: Option<Arc<myoxus_application::auth::MfaService>>,
+  /// Passkeys / WebAuthn (FIDO2) authentication and credential service.
+  pub(crate) webauthn_service: Option<Arc<myoxus_application::auth::WebAuthnService>>,
+  /// SCIM 2.0 User & Group provisioning service.
+  pub(crate) scim_service: Option<Arc<myoxus_application::scim::ScimProvisioningService>>,
   pub(crate) permission_service: Arc<PermissionService>,
   pub(crate) storage: Arc<dyn BlobStoragePort>,
   pub(crate) redis_port: Arc<dyn RedisPort>,
@@ -393,6 +401,242 @@ fn build_captcha_service(config: &CaptchaConfig, redis: Arc<dyn RedisPort>) -> A
   ))
 }
 
+/// Fixed low-cardinality route groups for HTTP Prometheus histograms.
+///
+/// Raw request paths, document/workspace UUIDs, filenames, and user identifiers
+/// are never attached as metric labels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(usize)]
+pub enum HttpRouteGroup {
+  Health = 0,
+  Graphql = 1,
+  Auth = 2,
+  Scim = 3,
+  Storage = 4,
+  Public = 5,
+  Rpc = 6,
+  Mcp = 7,
+  Socket = 8,
+  Api = 9,
+  Other = 10,
+}
+
+impl HttpRouteGroup {
+  pub const ALL: [Self; 11] = [
+    Self::Health,
+    Self::Graphql,
+    Self::Auth,
+    Self::Scim,
+    Self::Storage,
+    Self::Public,
+    Self::Rpc,
+    Self::Mcp,
+    Self::Socket,
+    Self::Api,
+    Self::Other,
+  ];
+
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Health => "health",
+      Self::Graphql => "graphql",
+      Self::Auth => "auth",
+      Self::Scim => "scim",
+      Self::Storage => "storage",
+      Self::Public => "public",
+      Self::Rpc => "rpc",
+      Self::Mcp => "mcp",
+      Self::Socket => "socket",
+      Self::Api => "api",
+      Self::Other => "other",
+    }
+  }
+}
+
+/// Coarse HTTP status class (`2xx|3xx|4xx|5xx`) for bounded cardinality.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(usize)]
+pub enum HttpStatusClass {
+  TwoXx = 0,
+  ThreeXx = 1,
+  FourXx = 2,
+  FiveXx = 3,
+}
+
+impl HttpStatusClass {
+  pub const ALL: [Self; 4] = [Self::TwoXx, Self::ThreeXx, Self::FourXx, Self::FiveXx];
+
+  pub const fn from_status_code(status_code: u16) -> Self {
+    match status_code {
+      0..=299 => Self::TwoXx,
+      300..=399 => Self::ThreeXx,
+      400..=499 => Self::FourXx,
+      _ => Self::FiveXx,
+    }
+  }
+
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::TwoXx => "2xx",
+      Self::ThreeXx => "3xx",
+      Self::FourXx => "4xx",
+      Self::FiveXx => "5xx",
+    }
+  }
+}
+
+/// Classify a request path into a fixed low-cardinality [`HttpRouteGroup`].
+pub fn classify_http_route_group(path: &str) -> HttpRouteGroup {
+  if matches!(
+    path,
+    "/health" | "/ready" | "/live" | "/info" | "/metrics" | "/metrics/prometheus"
+  ) {
+    HttpRouteGroup::Health
+  } else if path == "/graphql" || path.starts_with("/graphql/") {
+    HttpRouteGroup::Graphql
+  } else if path.starts_with("/api/auth/")
+    || path.starts_with("/api/oauth/")
+    || path.starts_with("/api/calendar/oauth/")
+    || path.starts_with("/api/setup/")
+    || matches!(path, "/session" | "/user")
+  {
+    HttpRouteGroup::Auth
+  } else if path == "/scim/v2" || path.starts_with("/scim/v2/") {
+    HttpRouteGroup::Scim
+  } else if path.starts_with("/api/blob-upload/")
+    || path.starts_with("/api/storage/")
+    || path.starts_with("/api/avatars/")
+    || (path.starts_with("/api/workspaces/") && path.contains("/blobs"))
+  {
+    HttpRouteGroup::Storage
+  } else if path.starts_with("/public/")
+    || path.starts_with("/public-assets/")
+    || path.starts_with("/share/")
+    || path.starts_with("/style/")
+    || path.starts_with("/favicon")
+    || path.starts_with("/api/branding/")
+  {
+    HttpRouteGroup::Public
+  } else if path.starts_with("/rpc/") {
+    HttpRouteGroup::Rpc
+  } else if path == "/mcp" || path.starts_with("/mcp/") || path.starts_with("/.well-known/oauth-") {
+    HttpRouteGroup::Mcp
+  } else if path.starts_with("/socket.io") {
+    HttpRouteGroup::Socket
+  } else if path.starts_with("/api/") {
+    HttpRouteGroup::Api
+  } else {
+    HttpRouteGroup::Other
+  }
+}
+
+/// Prometheus latency histogram upper bounds in seconds (11 finite buckets + `+Inf`).
+pub const HTTP_LATENCY_BUCKET_BOUNDS_SECS: [f64; 11] = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 15.0];
+const HTTP_LATENCY_BUCKET_BOUNDS_MICROS: [u64; 11] = [
+  5_000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000, 2_500_000, 5_000_000, 15_000_000,
+];
+
+#[derive(Default)]
+struct HttpHistogramCell {
+  /// Non-cumulative per-bucket counts: indices `0..11` match finite upper bounds,
+  /// index `11` captures observations `> 15s`.
+  buckets: [AtomicU64; 12],
+  count: AtomicU64,
+  sum_micros: AtomicU64,
+}
+
+/// Lock-free, fixed-cardinality HTTP request counter and latency histogram store
+/// (`11 route groups × 4 status classes = 44` pre-allocated cells).
+pub struct HttpRequestHistogram {
+  cells: [[HttpHistogramCell; 4]; 11],
+}
+
+impl Default for HttpRequestHistogram {
+  fn default() -> Self {
+    Self {
+      cells: std::array::from_fn(|_| std::array::from_fn(|_| HttpHistogramCell::default())),
+    }
+  }
+}
+
+impl HttpRequestHistogram {
+  pub fn record(&self, route_group: HttpRouteGroup, status_code: u16, latency: Duration) {
+    let status_class = HttpStatusClass::from_status_code(status_code);
+    let cell = &self.cells[route_group as usize][status_class as usize];
+    let micros = latency.as_micros().min(u64::MAX as u128) as u64;
+    let bucket_idx = HTTP_LATENCY_BUCKET_BOUNDS_MICROS
+      .iter()
+      .position(|&bound| micros <= bound)
+      .unwrap_or(HTTP_LATENCY_BUCKET_BOUNDS_MICROS.len());
+    cell.buckets[bucket_idx].fetch_add(1, Ordering::Relaxed);
+    cell.count.fetch_add(1, Ordering::Relaxed);
+    cell.sum_micros.fetch_add(micros, Ordering::Relaxed);
+  }
+
+  pub fn render_prometheus(&self) -> String {
+    let mut out = String::new();
+    out.push_str("# TYPE myoxus_http_requests_total counter\n");
+    for group in HttpRouteGroup::ALL {
+      for status in HttpStatusClass::ALL {
+        let cell = &self.cells[group as usize][status as usize];
+        let count = cell.count.load(Ordering::Relaxed);
+        if count > 0 {
+          out.push_str(&format!(
+            "myoxus_http_requests_total{{route_group=\"{}\",status_class=\"{}\"}} {}\n",
+            group.as_str(),
+            status.as_str(),
+            count
+          ));
+        }
+      }
+    }
+
+    out.push_str("# TYPE myoxus_http_request_duration_seconds histogram\n");
+    for group in HttpRouteGroup::ALL {
+      for status in HttpStatusClass::ALL {
+        let cell = &self.cells[group as usize][status as usize];
+        let count = cell.count.load(Ordering::Relaxed);
+        if count == 0 {
+          continue;
+        }
+        let mut cumulative = 0u64;
+        for (idx, bound) in HTTP_LATENCY_BUCKET_BOUNDS_SECS.iter().enumerate() {
+          cumulative += cell.buckets[idx].load(Ordering::Relaxed);
+          out.push_str(&format!(
+            "myoxus_http_request_duration_seconds_bucket{{route_group=\"{}\",status_class=\"{}\",le=\"{}\"}} {}\n",
+            group.as_str(),
+            status.as_str(),
+            bound,
+            cumulative
+          ));
+        }
+        cumulative += cell.buckets[HTTP_LATENCY_BUCKET_BOUNDS_SECS.len()].load(Ordering::Relaxed);
+        let inf_count = cumulative.max(count);
+        let sum_secs = cell.sum_micros.load(Ordering::Relaxed) as f64 / 1_000_000.0;
+        out.push_str(&format!(
+          "myoxus_http_request_duration_seconds_bucket{{route_group=\"{}\",status_class=\"{}\",le=\"+Inf\"}} {}\n",
+          group.as_str(),
+          status.as_str(),
+          inf_count
+        ));
+        out.push_str(&format!(
+          "myoxus_http_request_duration_seconds_sum{{route_group=\"{}\",status_class=\"{}\"}} {:.6}\n",
+          group.as_str(),
+          status.as_str(),
+          sum_secs
+        ));
+        out.push_str(&format!(
+          "myoxus_http_request_duration_seconds_count{{route_group=\"{}\",status_class=\"{}\"}} {}\n",
+          group.as_str(),
+          status.as_str(),
+          inf_count
+        ));
+      }
+    }
+    out
+  }
+}
+
 /// Runtime configuration, metrics counters, health state, and database pool.
 ///
 /// These fields are not service dependencies but runtime concerns: startup
@@ -402,10 +646,18 @@ fn build_captcha_service(config: &CaptchaConfig, redis: Arc<dyn RedisPort>) -> A
 pub struct RuntimeState {
   pub(crate) start_time: Instant,
   pub(crate) is_ready: Arc<AtomicBool>,
+  /// Immediate shutdown drain flag set upon `SIGTERM`/`SIGINT` before
+  /// canceling in-flight loads or closing listeners so `GET /ready` flips to
+  /// `503` immediately while `GET /live` stays `200`.
+  pub(crate) draining: Arc<AtomicBool>,
+  /// Single-flight cached live dependency probe state (`3s` TTL, `2s` per-dep timeout).
+  pub(crate) readiness_cache: Arc<crate::startup_checks::LiveReadinessCache>,
   pub(crate) requests_total: Arc<AtomicU64>,
   pub(crate) requests_error_total: Arc<AtomicU64>,
   pub(crate) request_latency_total_micros: Arc<AtomicU64>,
   pub(crate) request_latency_max_micros: Arc<AtomicU64>,
+  /// Fixed-cardinality HTTP latency histogram & status-class counter store.
+  pub(crate) http_histogram: Arc<HttpRequestHistogram>,
   pub(crate) metrics_pool: Option<sqlx::PgPool>,
   pub(crate) client_update_runtime: Option<Arc<ClientUpdateRuntime>>,
   pub(crate) redis_queue: Option<myoxus_worker::RedisQueue>,
@@ -433,15 +685,36 @@ pub struct RuntimeState {
 
 /// Shared state injected into every Axum handler via `State<ApiState>`.
 ///
-/// All fields are cloned cheaply (inner references are `Arc`-wrapped) so
-/// the state can be passed through Axum's extractor machinery without copying
-/// heavyweight objects.
+/// Backed by a single `Arc<ApiStateInner>` so Axum's per-request `Clone`
+/// (`HandlerService::call`) and Socket.IO closures perform a single atomic
+/// reference-count increment (`O(1)`, zero heap allocations) instead of
+/// deep-cloning `AppConfig`, `ServiceRegistry`, and `RuntimeState` on every
+/// HTTP request or WebSocket event.
 ///
-/// Internally split into [`ServiceRegistry`] (service dependencies) and
-/// [`RuntimeState`] (config, metrics, health). All public getters delegate
-/// to the appropriate sub-struct so callers are unaffected.
+/// [`std::ops::Deref`] preserves all read-only field accesses
+/// (`state.config.…`, `state.services.…`, `state.runtime.…`), while startup
+/// builders (`with_*`) mutate through `Arc::make_mut` in place when unshared.
 #[derive(Clone)]
 pub struct ApiState {
+  inner: Arc<ApiStateInner>,
+}
+
+impl std::ops::Deref for ApiState {
+  type Target = ApiStateInner;
+
+  fn deref(&self) -> &Self::Target {
+    &self.inner
+  }
+}
+
+/// Owned payload shared behind [`ApiState`].
+///
+/// Internally split into [`ServiceRegistry`] (service dependencies) and
+/// [`RuntimeState`] (metrics, health, pools). All public getters on
+/// [`ApiState`] delegate to the appropriate sub-struct so callers are
+/// unaffected.
+#[derive(Clone)]
+pub struct ApiStateInner {
   /// Full application configuration loaded at startup.
   ///
   /// Kept as a top-level field for backward compatibility (`state.config.…`).
@@ -632,6 +905,14 @@ impl myoxus_application::document_fields::context::DocumentFieldContextSource fo
 }
 
 impl ApiState {
+  /// Obtain mutable access to the inner state during startup construction.
+  ///
+  /// When the `ApiState` has not yet been cloned (normal startup builder
+  /// chaining), `Arc::make_mut` mutates in place with zero allocations.
+  fn inner_mut(&mut self) -> &mut ApiStateInner {
+    Arc::make_mut(&mut self.inner)
+  }
+
   /// Construct an `ApiState` backed entirely by in-memory adapters.
   ///
   /// Used in tests and as the starting point before calling the builder
@@ -684,130 +965,139 @@ impl ApiState {
     let redis_port_for_runtime = redis_port.clone();
     let captcha_service = build_captcha_service(&config.captcha, redis_port.clone());
     Self {
-      config: config.clone(),
-      services: ServiceRegistry {
-        feature_sources: None,
-        auth_service,
-        mail_template_renderer: None,
-        html_catalog: None,
-        workspace_service,
-        admin_service,
-        doc_service,
-        comment_service,
-        notification_service,
-        copilot_service,
-        transcription_results,
-        copilot_embedding_repo: None,
-        copilot_embedding_provider: Arc::new(std::sync::OnceLock::new()),
-        public_repository: Arc::new(PanicPublicRepository),
-        blob_service,
-        blob_gc_service: None,
-        permission_service,
-        storage,
-        redis_port,
-        distributed_lock: Arc::new(InMemoryRedisAdapter::new("myoxus")),
-        search_repository: None,
-        search_indexer: None,
-        calendar_service: None,
-        native_event_service: None,
-        telemetry_service: Arc::new(TelemetryService::in_memory_stub()),
-        metrics_service: Arc::new(MetricsService::in_memory_stub()),
-        setup_state_service: SetupStateService::new(Arc::new(InMemorySetupStateStore::default())),
-        branding_asset_repository: Arc::new(UnavailableBrandingAssetRepository),
-        pdf_export_job_store: Arc::new(UnavailablePdfExportJobStore),
-        document_audit_projection_store: Arc::new(UnavailableDocumentAuditProjectionStore),
-        api_key_service: ApiKeyService::new(Arc::new(InMemoryApiKeyStore::default())),
-        mcp_oauth_store: None,
-        mcp_oauth_cimd_resolver: Arc::new(
-          myoxus_infrastructure::mcp_oauth::ReqwestCimdClientResolver::new(config.additional_ca.as_ref())
-            .expect("ApiState requires a constructible policy-bound CIMD resolver"),
-        ),
-        llm_provider_registry: LlmProviderRegistry::new(),
-        // API-RV-01: Disable automatic redirects to prevent SSRF bypass.
-        // Proxy handlers must manually follow redirects with re-validation.
-        // Fail closed: a default client would silently restore redirects and
-        // discard both bounded timeouts and the process trust snapshot.
-        http_client: myoxus_infrastructure::tls::build_http_client(
-          reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(10)),
-          config.additional_ca.as_ref(),
-        )
-        .expect("ApiState requires a constructible policy-bound TLS client"),
-        template_registry_service: None,
-        database_services: None,
-        task_recurrence_service: None,
-        assistant_packages: None,
-        database_activity_recorder: None,
-        workspace_import_service: None,
-        workspace_export_service: None,
-        okf_bundle_export_service: None,
-        workspace_tag_service: None,
-        workspace_automation_service: None,
-        document_graph_service: None,
-        pdf_icc_repo: None,
-        pdf_font_repo: None,
-        pdf_blob_store: None,
-        pdf_template_repo: None,
-        pdf_assignment_repo: None,
-        pdf_brand_repo: None,
-        pdf_render_audit_repo: None,
-        document_version_repo: None,
-        document_version_settings_repo: None,
-        document_metadata_policy_repo: None,
-        document_metadata_policy_service: None,
-        document_metadata_service: None,
-        audit_recorder: myoxus_application::audit::AuditRecorder::noop(),
-        captcha_service,
-        organization_repo: None,
-        organization_template_context_service: None,
-        organization_unit_type_repo: None,
-        organization_unit_repo: None,
-        organization_unit_member_repo: None,
-        organization_unit_workspace_repo: None,
-        organization_policy_repo: None,
-        organization_project_request_repo: None,
-        organization_unit_lifecycle_service: None,
-        oidc_group_directory: None,
-        organization_permission_service: None,
-        organization_project_request_service: None,
-        organization_import_export_service: None,
-        workspace_content_cluster_coordinator: None,
-        workspace_content_control_service: None,
-        workspace_content_redirect_service: None,
-        git_sync_repository_builder: Arc::new(PolicyBoundGitRepositoryBuilder::new(&config.git_sync)),
-        git_token_rotation_service: None,
-      },
-      runtime: RuntimeState {
-        start_time: Instant::now(),
-        is_ready: Arc::new(AtomicBool::new(false)),
-        requests_total: Arc::new(AtomicU64::new(0)),
-        requests_error_total: Arc::new(AtomicU64::new(0)),
-        request_latency_total_micros: Arc::new(AtomicU64::new(0)),
-        request_latency_max_micros: Arc::new(AtomicU64::new(0)),
-        metrics_pool: None,
-        client_update_runtime: None,
-        redis_queue: None,
-        startup_checks: Arc::new(RwLock::new(Vec::new())),
-        doc_cache_tuning: None,
-        captcha_verified_total: Arc::new(AtomicU64::new(0)),
-        captcha_rejected_total: Arc::new(AtomicU64::new(0)),
-        captcha_honeypot_total: Arc::new(AtomicU64::new(0)),
-        git_sync_locks: crate::git_sync_engine::locking::new_locks(),
-        lock_redis: redis_port_for_runtime,
-      },
-      query_cache,
-      preview_runtime,
-      socket_io: Arc::new(std::sync::RwLock::new(None)),
-      logging: None,
-      redis_ws_adapter: None,
-      instance_id: uuid::Uuid::new_v4(),
-      resource_updates: myoxus_application::events::WorkspaceResourceUpdates::default(),
-      cache_bus: None,
-      cache_redis: None,
-      config_overrides: Arc::new(tokio::sync::RwLock::new(ConfigOverrides::default())),
-      transcription_runtime: Arc::default(),
-      config_file_baseline: Arc::new(config.clone()),
+      inner: Arc::new(ApiStateInner {
+        config: config.clone(),
+        services: ServiceRegistry {
+          feature_sources: None,
+          auth_service,
+          mail_template_renderer: None,
+          html_catalog: None,
+          workspace_service,
+          admin_service,
+          doc_service,
+          comment_service,
+          notification_service,
+          copilot_service,
+          transcription_results,
+          copilot_embedding_repo: None,
+          copilot_embedding_provider: Arc::new(std::sync::OnceLock::new()),
+          public_repository: Arc::new(PanicPublicRepository),
+          blob_service,
+          blob_gc_service: None,
+          saml_service: None,
+          mfa_service: None,
+          webauthn_service: None,
+          scim_service: None,
+          permission_service,
+          storage,
+          redis_port,
+          distributed_lock: Arc::new(InMemoryRedisAdapter::new("myoxus")),
+          search_repository: None,
+          search_indexer: None,
+          calendar_service: None,
+          native_event_service: None,
+          telemetry_service: Arc::new(TelemetryService::in_memory_stub()),
+          metrics_service: Arc::new(MetricsService::in_memory_stub()),
+          setup_state_service: SetupStateService::new(Arc::new(InMemorySetupStateStore::default())),
+          branding_asset_repository: Arc::new(UnavailableBrandingAssetRepository),
+          pdf_export_job_store: Arc::new(UnavailablePdfExportJobStore),
+          document_audit_projection_store: Arc::new(UnavailableDocumentAuditProjectionStore),
+          api_key_service: ApiKeyService::new(Arc::new(InMemoryApiKeyStore::default())),
+          mcp_oauth_store: None,
+          mcp_oauth_cimd_resolver: Arc::new(
+            myoxus_infrastructure::mcp_oauth::ReqwestCimdClientResolver::new(config.additional_ca.as_ref())
+              .expect("ApiState requires a constructible policy-bound CIMD resolver"),
+          ),
+          llm_provider_registry: LlmProviderRegistry::new(),
+          // API-RV-01: Disable automatic redirects to prevent SSRF bypass.
+          // Proxy handlers must manually follow redirects with re-validation.
+          // Fail closed: a default client would silently restore redirects and
+          // discard both bounded timeouts and the process trust snapshot.
+          http_client: myoxus_infrastructure::tls::build_http_client(
+            reqwest::Client::builder()
+              .redirect(reqwest::redirect::Policy::none())
+              .timeout(std::time::Duration::from_secs(10)),
+            config.additional_ca.as_ref(),
+          )
+          .expect("ApiState requires a constructible policy-bound TLS client"),
+          template_registry_service: None,
+          database_services: None,
+          task_recurrence_service: None,
+          assistant_packages: None,
+          database_activity_recorder: None,
+          workspace_import_service: None,
+          workspace_export_service: None,
+          okf_bundle_export_service: None,
+          workspace_tag_service: None,
+          workspace_automation_service: None,
+          document_graph_service: None,
+          pdf_icc_repo: None,
+          pdf_font_repo: None,
+          pdf_blob_store: None,
+          pdf_template_repo: None,
+          pdf_assignment_repo: None,
+          pdf_brand_repo: None,
+          pdf_render_audit_repo: None,
+          document_version_repo: None,
+          document_version_settings_repo: None,
+          document_metadata_policy_repo: None,
+          document_metadata_policy_service: None,
+          document_metadata_service: None,
+          audit_recorder: myoxus_application::audit::AuditRecorder::noop(),
+          captcha_service,
+          organization_repo: None,
+          organization_template_context_service: None,
+          organization_unit_type_repo: None,
+          organization_unit_repo: None,
+          organization_unit_member_repo: None,
+          organization_unit_workspace_repo: None,
+          organization_policy_repo: None,
+          organization_project_request_repo: None,
+          organization_unit_lifecycle_service: None,
+          oidc_group_directory: None,
+          organization_permission_service: None,
+          organization_project_request_service: None,
+          organization_import_export_service: None,
+          workspace_content_cluster_coordinator: None,
+          workspace_content_control_service: None,
+          workspace_content_redirect_service: None,
+          git_sync_repository_builder: Arc::new(PolicyBoundGitRepositoryBuilder::new(&config.git_sync)),
+          git_token_rotation_service: None,
+        },
+        runtime: RuntimeState {
+          start_time: Instant::now(),
+          is_ready: Arc::new(AtomicBool::new(false)),
+          draining: Arc::new(AtomicBool::new(false)),
+          readiness_cache: Arc::new(crate::startup_checks::LiveReadinessCache::default()),
+          requests_total: Arc::new(AtomicU64::new(0)),
+          requests_error_total: Arc::new(AtomicU64::new(0)),
+          request_latency_total_micros: Arc::new(AtomicU64::new(0)),
+          request_latency_max_micros: Arc::new(AtomicU64::new(0)),
+          http_histogram: Arc::new(HttpRequestHistogram::default()),
+          metrics_pool: None,
+          client_update_runtime: None,
+          redis_queue: None,
+          startup_checks: Arc::new(RwLock::new(Vec::new())),
+          doc_cache_tuning: None,
+          captcha_verified_total: Arc::new(AtomicU64::new(0)),
+          captcha_rejected_total: Arc::new(AtomicU64::new(0)),
+          captcha_honeypot_total: Arc::new(AtomicU64::new(0)),
+          git_sync_locks: crate::git_sync_engine::locking::new_locks(),
+          lock_redis: redis_port_for_runtime,
+        },
+        query_cache,
+        preview_runtime,
+        socket_io: Arc::new(std::sync::RwLock::new(None)),
+        logging: None,
+        redis_ws_adapter: None,
+        instance_id: uuid::Uuid::new_v4(),
+        resource_updates: myoxus_application::events::WorkspaceResourceUpdates::default(),
+        cache_bus: None,
+        cache_redis: None,
+        config_overrides: Arc::new(tokio::sync::RwLock::new(ConfigOverrides::default())),
+        transcription_runtime: Arc::default(),
+        config_file_baseline: Arc::new(config.clone()),
+      }),
     }
   }
 
@@ -900,134 +1190,145 @@ impl ApiState {
     let captcha_service = build_captcha_service(&config.captcha, redis_port.clone());
     let copilot_repository = Arc::new(InMemoryCopilotRepository::default());
     Self {
-      config: config.clone(),
-      services: ServiceRegistry {
-        feature_sources: None,
-        auth_service,
-        mail_template_renderer: None,
-        html_catalog: None,
-        workspace_service,
-        admin_service,
-        doc_service,
-        comment_service,
-        notification_service,
-        copilot_service: Arc::new(CopilotService::new(copilot_repository.clone())),
-        transcription_results: Arc::new(
-          myoxus_application::transcription::results::TranscriptionResultsService::new(Arc::new(
-            myoxus_application::transcription::results::InMemoryTranscriptionResultRepository::new(copilot_repository),
-          )),
-        ),
-        copilot_embedding_repo: None,
-        copilot_embedding_provider: Arc::new(std::sync::OnceLock::new()),
-        public_repository: Arc::new(PanicPublicRepository),
-        blob_service,
-        blob_gc_service: None,
-        permission_service,
-        storage,
-        redis_port,
-        distributed_lock: Arc::new(InMemoryRedisAdapter::new("myoxus")),
-        search_repository: None,
-        search_indexer: None,
-        calendar_service: None,
-        native_event_service: None,
-        telemetry_service: Arc::new(TelemetryService::in_memory_stub()),
-        metrics_service: Arc::new(MetricsService::in_memory_stub()),
-        setup_state_service: SetupStateService::new(Arc::new(InMemorySetupStateStore::default())),
-        branding_asset_repository: Arc::new(UnavailableBrandingAssetRepository),
-        pdf_export_job_store: Arc::new(UnavailablePdfExportJobStore),
-        document_audit_projection_store: Arc::new(UnavailableDocumentAuditProjectionStore),
-        api_key_service: ApiKeyService::new(Arc::new(InMemoryApiKeyStore::default())),
-        mcp_oauth_store: None,
-        mcp_oauth_cimd_resolver: Arc::new(
-          myoxus_infrastructure::mcp_oauth::ReqwestCimdClientResolver::new(config.additional_ca.as_ref())
-            .expect("ApiState requires a constructible policy-bound CIMD resolver"),
-        ),
-        llm_provider_registry: LlmProviderRegistry::new(),
-        // API-RV-01: Disable automatic redirects to prevent SSRF bypass.
-        // Proxy handlers must manually follow redirects with re-validation.
-        // Fail closed: a default client would silently restore redirects and
-        // discard both bounded timeouts and the process trust snapshot.
-        http_client: myoxus_infrastructure::tls::build_http_client(
-          reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(10)),
-          config.additional_ca.as_ref(),
-        )
-        .expect("ApiState requires a constructible policy-bound TLS client"),
-        template_registry_service: None,
-        database_services: None,
-        task_recurrence_service: None,
-        assistant_packages: None,
-        database_activity_recorder: None,
-        workspace_import_service: None,
-        workspace_export_service: None,
-        okf_bundle_export_service: None,
-        workspace_tag_service: None,
-        workspace_automation_service: None,
-        document_graph_service: None,
-        pdf_icc_repo: None,
-        pdf_font_repo: None,
-        pdf_blob_store: None,
-        pdf_template_repo: None,
-        pdf_assignment_repo: None,
-        pdf_brand_repo: None,
-        pdf_render_audit_repo: None,
-        document_version_repo: None,
-        document_version_settings_repo: None,
-        document_metadata_policy_repo: None,
-        document_metadata_policy_service: None,
-        document_metadata_service: None,
-        audit_recorder: myoxus_application::audit::AuditRecorder::noop(),
-        captcha_service,
-        organization_repo: None,
-        organization_template_context_service: None,
-        organization_unit_type_repo: None,
-        organization_unit_repo: None,
-        organization_unit_member_repo: None,
-        organization_unit_workspace_repo: None,
-        organization_policy_repo: None,
-        organization_project_request_repo: None,
-        organization_unit_lifecycle_service: None,
-        oidc_group_directory: None,
-        organization_permission_service: None,
-        organization_project_request_service: None,
-        organization_import_export_service: None,
-        workspace_content_cluster_coordinator: None,
-        workspace_content_control_service: None,
-        workspace_content_redirect_service: None,
-        git_sync_repository_builder: Arc::new(PolicyBoundGitRepositoryBuilder::new(&config.git_sync)),
-        git_token_rotation_service: None,
-      },
-      runtime: RuntimeState {
-        start_time: Instant::now(),
-        is_ready: Arc::new(AtomicBool::new(false)),
-        requests_total: Arc::new(AtomicU64::new(0)),
-        requests_error_total: Arc::new(AtomicU64::new(0)),
-        request_latency_total_micros: Arc::new(AtomicU64::new(0)),
-        request_latency_max_micros: Arc::new(AtomicU64::new(0)),
-        metrics_pool: None,
-        client_update_runtime: None,
-        redis_queue: None,
-        startup_checks: Arc::new(RwLock::new(Vec::new())),
-        doc_cache_tuning: None,
-        captcha_verified_total: Arc::new(AtomicU64::new(0)),
-        captcha_rejected_total: Arc::new(AtomicU64::new(0)),
-        captcha_honeypot_total: Arc::new(AtomicU64::new(0)),
-        git_sync_locks: crate::git_sync_engine::locking::new_locks(),
-        lock_redis: redis_port_for_runtime,
-      },
-      query_cache,
-      preview_runtime,
-      socket_io: Arc::new(std::sync::RwLock::new(None)),
-      logging: None,
-      redis_ws_adapter: None,
-      instance_id: uuid::Uuid::new_v4(),
-      resource_updates: myoxus_application::events::WorkspaceResourceUpdates::default(),
-      cache_bus: None,
-      cache_redis: None,
-      config_overrides: Arc::new(tokio::sync::RwLock::new(ConfigOverrides::default())),
-      transcription_runtime: Arc::default(),
-      config_file_baseline: Arc::new(config),
+      inner: Arc::new(ApiStateInner {
+        config: config.clone(),
+        services: ServiceRegistry {
+          feature_sources: None,
+          auth_service,
+          mail_template_renderer: None,
+          html_catalog: None,
+          workspace_service,
+          admin_service,
+          doc_service,
+          comment_service,
+          notification_service,
+          copilot_service: Arc::new(CopilotService::new(copilot_repository.clone())),
+          transcription_results: Arc::new(
+            myoxus_application::transcription::results::TranscriptionResultsService::new(Arc::new(
+              myoxus_application::transcription::results::InMemoryTranscriptionResultRepository::new(
+                copilot_repository,
+              ),
+            )),
+          ),
+          copilot_embedding_repo: None,
+          copilot_embedding_provider: Arc::new(std::sync::OnceLock::new()),
+          public_repository: Arc::new(PanicPublicRepository),
+          blob_service,
+          blob_gc_service: None,
+          saml_service: None,
+          mfa_service: None,
+          webauthn_service: None,
+          scim_service: None,
+          permission_service,
+          storage,
+          redis_port,
+          distributed_lock: Arc::new(InMemoryRedisAdapter::new("myoxus")),
+          search_repository: None,
+          search_indexer: None,
+          calendar_service: None,
+          native_event_service: None,
+          telemetry_service: Arc::new(TelemetryService::in_memory_stub()),
+          metrics_service: Arc::new(MetricsService::in_memory_stub()),
+          setup_state_service: SetupStateService::new(Arc::new(InMemorySetupStateStore::default())),
+          branding_asset_repository: Arc::new(UnavailableBrandingAssetRepository),
+          pdf_export_job_store: Arc::new(UnavailablePdfExportJobStore),
+          document_audit_projection_store: Arc::new(UnavailableDocumentAuditProjectionStore),
+          api_key_service: ApiKeyService::new(Arc::new(InMemoryApiKeyStore::default())),
+          mcp_oauth_store: None,
+          mcp_oauth_cimd_resolver: Arc::new(
+            myoxus_infrastructure::mcp_oauth::ReqwestCimdClientResolver::new(config.additional_ca.as_ref())
+              .expect("ApiState requires a constructible policy-bound CIMD resolver"),
+          ),
+          llm_provider_registry: LlmProviderRegistry::new(),
+          // API-RV-01: Disable automatic redirects to prevent SSRF bypass.
+          // Proxy handlers must manually follow redirects with re-validation.
+          // Fail closed: a default client would silently restore redirects and
+          // discard both bounded timeouts and the process trust snapshot.
+          http_client: myoxus_infrastructure::tls::build_http_client(
+            reqwest::Client::builder()
+              .redirect(reqwest::redirect::Policy::none())
+              .timeout(std::time::Duration::from_secs(10)),
+            config.additional_ca.as_ref(),
+          )
+          .expect("ApiState requires a constructible policy-bound TLS client"),
+          template_registry_service: None,
+          database_services: None,
+          task_recurrence_service: None,
+          assistant_packages: None,
+          database_activity_recorder: None,
+          workspace_import_service: None,
+          workspace_export_service: None,
+          okf_bundle_export_service: None,
+          workspace_tag_service: None,
+          workspace_automation_service: None,
+          document_graph_service: None,
+          pdf_icc_repo: None,
+          pdf_font_repo: None,
+          pdf_blob_store: None,
+          pdf_template_repo: None,
+          pdf_assignment_repo: None,
+          pdf_brand_repo: None,
+          pdf_render_audit_repo: None,
+          document_version_repo: None,
+          document_version_settings_repo: None,
+          document_metadata_policy_repo: None,
+          document_metadata_policy_service: None,
+          document_metadata_service: None,
+          audit_recorder: myoxus_application::audit::AuditRecorder::noop(),
+          captcha_service,
+          organization_repo: None,
+          organization_template_context_service: None,
+          organization_unit_type_repo: None,
+          organization_unit_repo: None,
+          organization_unit_member_repo: None,
+          organization_unit_workspace_repo: None,
+          organization_policy_repo: None,
+          organization_project_request_repo: None,
+          organization_unit_lifecycle_service: None,
+          oidc_group_directory: None,
+          organization_permission_service: None,
+          organization_project_request_service: None,
+          organization_import_export_service: None,
+          workspace_content_cluster_coordinator: None,
+          workspace_content_control_service: None,
+          workspace_content_redirect_service: None,
+          git_sync_repository_builder: Arc::new(PolicyBoundGitRepositoryBuilder::new(&config.git_sync)),
+          git_token_rotation_service: None,
+        },
+        runtime: RuntimeState {
+          start_time: Instant::now(),
+          is_ready: Arc::new(AtomicBool::new(false)),
+          draining: Arc::new(AtomicBool::new(false)),
+          readiness_cache: Arc::new(crate::startup_checks::LiveReadinessCache::default()),
+          requests_total: Arc::new(AtomicU64::new(0)),
+          requests_error_total: Arc::new(AtomicU64::new(0)),
+          request_latency_total_micros: Arc::new(AtomicU64::new(0)),
+          request_latency_max_micros: Arc::new(AtomicU64::new(0)),
+          http_histogram: Arc::new(HttpRequestHistogram::default()),
+          metrics_pool: None,
+          client_update_runtime: None,
+          redis_queue: None,
+          startup_checks: Arc::new(RwLock::new(Vec::new())),
+          doc_cache_tuning: None,
+          captcha_verified_total: Arc::new(AtomicU64::new(0)),
+          captcha_rejected_total: Arc::new(AtomicU64::new(0)),
+          captcha_honeypot_total: Arc::new(AtomicU64::new(0)),
+          git_sync_locks: crate::git_sync_engine::locking::new_locks(),
+          lock_redis: redis_port_for_runtime,
+        },
+        query_cache,
+        preview_runtime,
+        socket_io: Arc::new(std::sync::RwLock::new(None)),
+        logging: None,
+        redis_ws_adapter: None,
+        instance_id: uuid::Uuid::new_v4(),
+        resource_updates: myoxus_application::events::WorkspaceResourceUpdates::default(),
+        cache_bus: None,
+        cache_redis: None,
+        config_overrides: Arc::new(tokio::sync::RwLock::new(ConfigOverrides::default())),
+        transcription_runtime: Arc::default(),
+        config_file_baseline: Arc::new(config),
+      }),
     }
   }
 
@@ -1040,6 +1341,37 @@ impl ApiState {
   /// Flip the readiness flag (used by the startup-check task).
   pub fn set_ready(&self, ready: bool) {
     self.runtime.is_ready.store(ready, Ordering::Relaxed);
+  }
+
+  /// Return `true` once graceful shutdown drain has been signaled.
+  pub fn is_draining(&self) -> bool {
+    self.runtime.draining.load(Ordering::Acquire)
+  }
+
+  /// Mark the process as draining so `GET /ready` immediately returns `503`
+  /// while `GET /live` remains `200`.
+  pub fn set_draining(&self, draining: bool) {
+    self.runtime.draining.store(draining, Ordering::Release);
+  }
+
+  /// Clone the shutdown drain flag handle before moving `ApiState` into the
+  /// Axum router so the graceful-shutdown signal future can flip it immediately.
+  pub fn draining_handle(&self) -> Arc<AtomicBool> {
+    self.runtime.draining.clone()
+  }
+
+  /// Clear any cached `/ready` dependency probe snapshot so the next readiness
+  /// check probes dependencies immediately.
+  pub async fn invalidate_readiness_cache(&self) {
+    self.runtime.readiness_cache.invalidate().await;
+  }
+
+  /// Override the live readiness probe cache TTL (tests only; production keeps
+  /// [`crate::startup_checks::READY_PROBE_CACHE_TTL`]).
+  pub fn with_readiness_cache_ttl(mut self, ttl: std::time::Duration) -> Self {
+    let inner = self.inner_mut();
+    inner.runtime.readiness_cache = Arc::new(crate::startup_checks::LiveReadinessCache::new(ttl));
+    self
   }
 
   /// Validate the complete capability inventory required by the production
@@ -1090,6 +1422,7 @@ impl ApiState {
         self.services.git_token_rotation_service.is_none(),
       ),
       ("metrics_pool", self.runtime.metrics_pool.is_none()),
+      ("mfa_service", self.services.mfa_service.is_none()),
       ("native_event_service", self.services.native_event_service.is_none()),
       (
         "organization_import_export_service",
@@ -1141,12 +1474,15 @@ impl ApiState {
       ("pdf_render_audit_repo", self.services.pdf_render_audit_repo.is_none()),
       ("pdf_template_repo", self.services.pdf_template_repo.is_none()),
       ("redis_queue", self.runtime.redis_queue.is_none()),
+      ("saml_service", self.services.saml_service.is_none()),
+      ("scim_service", self.services.scim_service.is_none()),
       ("search_indexer", self.services.search_indexer.is_none()),
       ("search_repository", self.services.search_repository.is_none()),
       (
         "template_registry_service",
         self.services.template_registry_service.is_none(),
       ),
+      ("webauthn_service", self.services.webauthn_service.is_none()),
       (
         "workspace_automation_service",
         self.services.workspace_automation_service.is_none(),
@@ -1269,6 +1605,15 @@ impl ApiState {
   ///
   /// Updates total request count, error count (when `status_code >= 400`),
   /// cumulative latency, and max observed latency using a compare-exchange loop.
+  pub fn record_http_request(&self, route_group: HttpRouteGroup, status_code: u16, latency: Duration) {
+    self.record_request_metrics(status_code, latency);
+    self.runtime.http_histogram.record(route_group, status_code, latency);
+  }
+
+  pub fn render_http_histogram_prometheus(&self) -> String {
+    self.runtime.http_histogram.render_prometheus()
+  }
+
   pub fn record_request_metrics(&self, status_code: u16, latency: Duration) {
     self.increment_request_count();
     if status_code >= 400 {
@@ -1673,21 +2018,30 @@ impl ApiState {
     &self.services.storage
   }
 
+  /// Swap the blob storage adapter (used by integration tests verifying live
+  /// readiness probes and storage failure handling).
+  pub fn with_storage(mut self, storage: Arc<dyn BlobStoragePort>) -> Self {
+    let inner = self.inner_mut();
+    inner.services.storage = storage;
+    self
+  }
+
   /// Attach a Redis adapter.  When session-cache is enabled in config, the
   /// auth service is also wired to use Redis for session caching.
   ///
   /// P-Captcha-B: the CAPTCHA service is also rebuilt so replay-registry and
   /// rate-limiter run against the same Redis as the rest of the stack.
   pub fn with_redis_port(mut self, redis_port: Arc<dyn RedisPort>) -> Self {
-    if self.config.redis.session_cache.enabled {
-      self.services.auth_service = self
+    let inner = self.inner_mut();
+    if inner.config.redis.session_cache.enabled {
+      inner.services.auth_service = inner
         .services
         .auth_service
         .clone()
-        .with_session_cache(redis_port.clone(), self.config.redis.session_cache.ttl_seconds);
+        .with_session_cache(redis_port.clone(), inner.config.redis.session_cache.ttl_seconds);
     }
-    self.services.captcha_service = build_captcha_service(&self.config.captcha, redis_port.clone());
-    self.services.redis_port = redis_port;
+    inner.services.captcha_service = build_captcha_service(&inner.config.captcha, redis_port.clone());
+    inner.services.redis_port = redis_port;
     self
   }
 
@@ -1697,7 +2051,8 @@ impl ApiState {
 
   /// Wire the shared process-local Git Sync profile exclusion map.
   pub fn with_git_sync_locks(mut self, git_sync_locks: crate::git_sync_engine::locking::ProfileLocks) -> Self {
-    self.runtime.git_sync_locks = git_sync_locks;
+    let inner = self.inner_mut();
+    inner.runtime.git_sync_locks = git_sync_locks;
     self
   }
 
@@ -1708,7 +2063,8 @@ impl ApiState {
 
   /// Wire the dedicated Redis lock-role adapter (`RedisRole::Lock`).
   pub fn with_lock_redis(mut self, lock_redis: Arc<dyn RedisPort>) -> Self {
-    self.runtime.lock_redis = lock_redis;
+    let inner = self.inner_mut();
+    inner.runtime.lock_redis = lock_redis;
     self
   }
 
@@ -1718,7 +2074,8 @@ impl ApiState {
   }
 
   pub fn with_distributed_lock(mut self, distributed_lock: Arc<dyn DistributedLockPort>) -> Self {
-    self.services.distributed_lock = distributed_lock;
+    let inner = self.inner_mut();
+    inner.services.distributed_lock = distributed_lock;
     self
   }
 
@@ -1727,12 +2084,14 @@ impl ApiState {
   }
 
   pub fn with_search_repository(mut self, search_repository: Arc<dyn SearchRepository>) -> Self {
-    self.services.search_repository = Some(search_repository);
+    let inner = self.inner_mut();
+    inner.services.search_repository = Some(search_repository);
     self
   }
 
   pub fn with_git_sync_repository_builder(mut self, builder: Arc<dyn GitRepositoryBuilder>) -> Self {
-    self.services.git_sync_repository_builder = builder;
+    let inner = self.inner_mut();
+    inner.services.git_sync_repository_builder = builder;
     self
   }
 
@@ -1741,7 +2100,8 @@ impl ApiState {
   }
 
   pub fn with_git_token_rotation_service(mut self, service: Arc<GitTokenRotationService>) -> Self {
-    self.services.git_token_rotation_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.git_token_rotation_service = Some(service);
     self
   }
 
@@ -1754,7 +2114,8 @@ impl ApiState {
   }
 
   pub fn with_search_indexer(mut self, indexer: Arc<SearchIndexerService>) -> Self {
-    self.services.search_indexer = Some(indexer);
+    let inner = self.inner_mut();
+    inner.services.search_indexer = Some(indexer);
     self
   }
 
@@ -1767,7 +2128,8 @@ impl ApiState {
   /// production binary swaps in the real service via this builder after the
   /// DB pool has been constructed.
   pub fn with_telemetry_service(mut self, telemetry: Arc<TelemetryService>) -> Self {
-    self.services.telemetry_service = telemetry;
+    let inner = self.inner_mut();
+    inner.services.telemetry_service = telemetry;
     self
   }
 
@@ -1776,39 +2138,41 @@ impl ApiState {
   /// in process memory; production swaps in the Postgres-backed variant once
   /// the pool is ready.
   pub fn with_metrics_service(mut self, metrics: Arc<MetricsService>) -> Self {
-    self.services.metrics_service = metrics;
+    let inner = self.inner_mut();
+    inner.services.metrics_service = metrics;
     self
   }
 
   /// Attach a PostgreSQL pool for the metrics/admin dashboard, and wire up
   /// the copilot service backed by the same pool.
   pub fn with_metrics_pool(mut self, pool: sqlx::PgPool) -> Self {
-    self.services.copilot_service = Arc::new(CopilotService::new(Arc::new(SqlxCopilotRepository::new(pool.clone()))));
-    self.services.transcription_results = Arc::new(
+    let inner = self.inner_mut();
+    inner.services.copilot_service = Arc::new(CopilotService::new(Arc::new(SqlxCopilotRepository::new(pool.clone()))));
+    inner.services.transcription_results = Arc::new(
       myoxus_application::transcription::results::TranscriptionResultsService::new(Arc::new(
         myoxus_infrastructure::transcription::results::PgTranscriptionResultRepository::new(pool.clone()),
       )),
     );
     // P101-RAG-01: wire embedding repo so the SSE handler can call similarity_search().
-    self.services.copilot_embedding_repo = Some(Arc::new(SqlxCopilotEmbeddingRepository::new(pool.clone())));
-    self.services.public_repository = Arc::new(myoxus_infrastructure::public::PgPublicRepository::new(pool.clone()));
+    inner.services.copilot_embedding_repo = Some(Arc::new(SqlxCopilotEmbeddingRepository::new(pool.clone())));
+    inner.services.public_repository = Arc::new(myoxus_infrastructure::public::PgPublicRepository::new(pool.clone()));
 
-    self.services.setup_state_service = SetupStateService::new(Arc::new(
+    inner.services.setup_state_service = SetupStateService::new(Arc::new(
       myoxus_infrastructure::app_config::PgSetupStateStore::new(pool.clone()),
     ));
-    self.services.branding_asset_repository = Arc::new(
+    inner.services.branding_asset_repository = Arc::new(
       myoxus_infrastructure::branding::PgBrandingAssetRepository::new(pool.clone()),
     );
-    self.services.pdf_export_job_store = Arc::new(myoxus_infrastructure::pdf_export::PgPdfExportJobStore::new(
+    inner.services.pdf_export_job_store = Arc::new(myoxus_infrastructure::pdf_export::PgPdfExportJobStore::new(
       pool.clone(),
     ));
-    self.services.document_audit_projection_store =
+    inner.services.document_audit_projection_store =
       Arc::new(myoxus_infrastructure::audit::PgAuditLogStore::new(pool.clone()));
-    self.services.mcp_oauth_store = Some(Arc::new(myoxus_infrastructure::mcp_oauth::SqlxMcpOAuthStore::new(
+    inner.services.mcp_oauth_store = Some(Arc::new(myoxus_infrastructure::mcp_oauth::SqlxMcpOAuthStore::new(
       pool.clone(),
     )));
-    self.runtime.client_update_runtime = Some(Arc::new(ClientUpdateRuntime::new(pool.clone())));
-    self.runtime.metrics_pool = Some(pool);
+    inner.runtime.client_update_runtime = Some(Arc::new(ClientUpdateRuntime::new(pool.clone())));
+    inner.runtime.metrics_pool = Some(pool);
     self
   }
 
@@ -1907,17 +2271,20 @@ impl ApiState {
   }
 
   pub fn with_config_overrides(mut self, overrides: ConfigOverrides) -> Self {
-    self.config_overrides = Arc::new(tokio::sync::RwLock::new(overrides));
+    let inner = self.inner_mut();
+    inner.config_overrides = Arc::new(tokio::sync::RwLock::new(overrides));
     self
   }
 
   pub fn with_config_overrides_handle(mut self, overrides: Arc<tokio::sync::RwLock<ConfigOverrides>>) -> Self {
-    self.config_overrides = overrides;
+    let inner = self.inner_mut();
+    inner.config_overrides = overrides;
     self
   }
 
   pub fn with_config_file_baseline(mut self, config: AppConfig) -> Self {
-    self.config_file_baseline = Arc::new(config);
+    let inner = self.inner_mut();
+    inner.config_file_baseline = Arc::new(config);
     self
   }
 
@@ -1950,7 +2317,8 @@ impl ApiState {
   }
 
   pub fn with_redis_queue(mut self, queue: myoxus_worker::RedisQueue) -> Self {
-    self.runtime.redis_queue = Some(queue);
+    let inner = self.inner_mut();
+    inner.runtime.redis_queue = Some(queue);
     self
   }
 
@@ -1959,12 +2327,14 @@ impl ApiState {
   }
 
   pub fn with_calendar_service(mut self, calendar_service: Arc<CalendarService>) -> Self {
-    self.services.calendar_service = Some(calendar_service);
+    let inner = self.inner_mut();
+    inner.services.calendar_service = Some(calendar_service);
     self
   }
 
   pub fn with_native_event_service(mut self, svc: Arc<NativeEventService>) -> Self {
-    self.services.native_event_service = Some(svc);
+    let inner = self.inner_mut();
+    inner.services.native_event_service = Some(svc);
     self
   }
 
@@ -1977,7 +2347,8 @@ impl ApiState {
     mut self,
     sources: Arc<myoxus_infrastructure::feature_bundles::CapturedFeatureSourceSet>,
   ) -> Self {
-    self.services.feature_sources = Some(sources);
+    let inner = self.inner_mut();
+    inner.services.feature_sources = Some(sources);
     self
   }
 
@@ -1987,7 +2358,8 @@ impl ApiState {
 
   /// Inject the same captured catalog used by the production mail adapter.
   pub fn with_html_catalog(mut self, catalog: Arc<dyn myoxus_public_render::HtmlRendererProvider>) -> Self {
-    self.services.html_catalog = Some(catalog);
+    let inner = self.inner_mut();
+    inner.services.html_catalog = Some(catalog);
     self
   }
 
@@ -2008,14 +2380,16 @@ impl ApiState {
     mut self,
     renderer: Arc<myoxus_infrastructure::mail::MailTemplateRenderer>,
   ) -> Self {
-    self.services.mail_template_renderer = Some(renderer);
+    let inner = self.inner_mut();
+    inner.services.mail_template_renderer = Some(renderer);
     self
   }
 
   pub fn with_template_registry_service(mut self, service: TemplateRegistryService) -> Self {
+    let inner = self.inner_mut();
     // Also wire into WorkspaceService so create_workspace auto-seeds (P125-TPL-S-03).
-    self.services.workspace_service.set_template_registry(service.clone());
-    self.services.template_registry_service = Some(service);
+    inner.services.workspace_service.set_template_registry(service.clone());
+    inner.services.template_registry_service = Some(service);
     self
   }
 
@@ -2027,7 +2401,8 @@ impl ApiState {
     mut self,
     service: Arc<myoxus_application::workspace::assistant_packages::AssistantPackageService>,
   ) -> Self {
-    self.services.assistant_packages = Some(service);
+    let inner = self.inner_mut();
+    inner.services.assistant_packages = Some(service);
     self
   }
   pub fn assistant_packages(
@@ -2037,7 +2412,8 @@ impl ApiState {
   }
 
   pub fn with_database_services(mut self, services: Arc<DatabaseServices>) -> Self {
-    self.services.database_services = Some(services);
+    let inner = self.inner_mut();
+    inner.services.database_services = Some(services);
     self
   }
 
@@ -2049,7 +2425,8 @@ impl ApiState {
     mut self,
     service: Arc<myoxus_application::recurrence::TaskRecurrenceService>,
   ) -> Self {
-    self.services.task_recurrence_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.task_recurrence_service = Some(service);
     self
   }
 
@@ -2058,12 +2435,14 @@ impl ApiState {
   }
 
   pub fn with_workspace_import_service(mut self, service: Arc<WorkspaceImportService>) -> Self {
-    self.services.workspace_import_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.workspace_import_service = Some(service);
     self
   }
 
   pub fn with_blob_gc_service(mut self, service: Arc<myoxus_application::blob_gc::BlobGcService>) -> Self {
-    self.services.blob_gc_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.blob_gc_service = Some(service);
     self
   }
 
@@ -2071,12 +2450,69 @@ impl ApiState {
     self.services.blob_gc_service.clone()
   }
 
+  pub fn with_saml_service(mut self, service: Arc<myoxus_application::auth::SamlService>) -> Self {
+    let inner = self.inner_mut();
+    inner.services.saml_service = Some(service);
+    self
+  }
+
+  pub fn saml_service(&self) -> Option<Arc<myoxus_application::auth::SamlService>> {
+    self.services.saml_service.clone()
+  }
+
+  pub fn with_mfa_service(mut self, service: Arc<myoxus_application::auth::MfaService>) -> Self {
+    let inner = self.inner_mut();
+    inner.services.mfa_service = Some(service);
+    self
+  }
+
+  pub fn mfa_service(&self) -> Option<Arc<myoxus_application::auth::MfaService>> {
+    self.services.mfa_service.clone()
+  }
+
+  pub fn with_webauthn_service(mut self, service: Arc<myoxus_application::auth::WebAuthnService>) -> Self {
+    let inner = self.inner_mut();
+    inner.services.webauthn_service = Some(service);
+    self
+  }
+
+  pub fn webauthn_service(&self) -> Option<Arc<myoxus_application::auth::WebAuthnService>> {
+    self.services.webauthn_service.clone()
+  }
+
+  pub fn with_scim_service(mut self, service: Arc<myoxus_application::scim::ScimProvisioningService>) -> Self {
+    let inner = self.inner_mut();
+    inner.services.scim_service = Some(service);
+    self
+  }
+
+  pub fn scim_service(&self) -> Option<Arc<myoxus_application::scim::ScimProvisioningService>> {
+    self.services.scim_service.clone()
+  }
+
+  /// Attach local observer and cross-node revocation effects to the state's `AuthService`.
+  pub fn with_session_revocation_hooks(
+    mut self,
+    observer: Arc<dyn myoxus_application::auth::SessionRevocationObserver>,
+    effects: Arc<dyn myoxus_application::auth::SessionRevocationEffects>,
+  ) -> Self {
+    let inner = self.inner_mut();
+    inner.services.auth_service = inner
+      .services
+      .auth_service
+      .clone()
+      .with_session_revocation_observer(observer)
+      .with_session_revocation_effects(effects);
+    self
+  }
+
   pub fn workspace_import_service(&self) -> Option<Arc<WorkspaceImportService>> {
     self.services.workspace_import_service.clone()
   }
 
   pub fn with_workspace_export_service(mut self, service: Arc<ObsidianVaultExportService>) -> Self {
-    self.services.workspace_export_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.workspace_export_service = Some(service);
     self
   }
 
@@ -2085,7 +2521,8 @@ impl ApiState {
   }
 
   pub fn with_okf_bundle_export_service(mut self, service: Arc<OkfBundleExportService>) -> Self {
-    self.services.okf_bundle_export_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.okf_bundle_export_service = Some(service);
     self
   }
 
@@ -2094,7 +2531,8 @@ impl ApiState {
   }
 
   pub fn with_workspace_tag_service(mut self, service: Arc<WorkspaceTagService>) -> Self {
-    self.services.workspace_tag_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.workspace_tag_service = Some(service);
     self
   }
 
@@ -2103,8 +2541,13 @@ impl ApiState {
   }
 
   pub fn with_workspace_automation_service(mut self, service: Arc<WorkspaceAutomationService>) -> Self {
-    self.services.workspace_service = self.services.workspace_service.clone().with_automation(service.clone());
-    self.services.workspace_automation_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.workspace_service = inner
+      .services
+      .workspace_service
+      .clone()
+      .with_automation(service.clone());
+    inner.services.workspace_automation_service = Some(service);
     self
   }
 
@@ -2113,7 +2556,8 @@ impl ApiState {
   }
 
   pub fn with_document_graph_service(mut self, service: Arc<DocumentGraphService>) -> Self {
-    self.services.document_graph_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.document_graph_service = Some(service);
     self
   }
 
@@ -2123,19 +2567,22 @@ impl ApiState {
 
   /// P-PDF-TPL-COLOR-01: wire the ICC profile repository.
   pub fn with_pdf_icc_repo(mut self, repo: Arc<dyn myoxus_domain::repositories::PdfIccProfileRepository>) -> Self {
-    self.services.pdf_icc_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.pdf_icc_repo = Some(repo);
     self
   }
 
   /// P-PDF-TPL-FONT-01: wire the font library repository.
   pub fn with_pdf_font_repo(mut self, repo: Arc<dyn myoxus_domain::repositories::PdfFontRepository>) -> Self {
-    self.services.pdf_font_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.pdf_font_repo = Some(repo);
     self
   }
 
   /// P-PDF-TPL-COLOR-01: wire the PDF blob store.
   pub fn with_pdf_blob_store(mut self, store: Arc<myoxus_infrastructure::pdf_export::PdfBlobStore>) -> Self {
-    self.services.pdf_blob_store = Some(store);
+    let inner = self.inner_mut();
+    inner.services.pdf_blob_store = Some(store);
     self
   }
 
@@ -2153,7 +2600,8 @@ impl ApiState {
 
   /// P-PDF-TPL-08: wire the template registry repository.
   pub fn with_pdf_template_repo(mut self, repo: Arc<dyn myoxus_domain::repositories::PdfTemplateRepository>) -> Self {
-    self.services.pdf_template_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.pdf_template_repo = Some(repo);
     self
   }
 
@@ -2162,7 +2610,8 @@ impl ApiState {
     mut self,
     repo: Arc<dyn myoxus_domain::repositories::PdfWorkspaceTemplateAssignmentRepository>,
   ) -> Self {
-    self.services.pdf_assignment_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.pdf_assignment_repo = Some(repo);
     self
   }
 
@@ -2171,7 +2620,8 @@ impl ApiState {
     mut self,
     repo: Arc<dyn myoxus_domain::repositories::PdfWorkspaceBrandAssetRepository>,
   ) -> Self {
-    self.services.pdf_brand_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.pdf_brand_repo = Some(repo);
     self
   }
 
@@ -2193,7 +2643,8 @@ impl ApiState {
     mut self,
     repo: Arc<dyn myoxus_domain::repositories::PdfExportRenderAuditRepository>,
   ) -> Self {
-    self.services.pdf_render_audit_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.pdf_render_audit_repo = Some(repo);
     self
   }
 
@@ -2206,7 +2657,8 @@ impl ApiState {
     mut self,
     service: Arc<myoxus_application::organization::OrganizationTemplateContextService>,
   ) -> Self {
-    self.services.organization_template_context_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.organization_template_context_service = Some(service);
     self
   }
 
@@ -2220,7 +2672,8 @@ impl ApiState {
   // server wiring and the corresponding service methods live in `server.rs`.
 
   pub fn with_organization_repo(mut self, repo: Arc<dyn myoxus_domain::repositories::OrganizationRepository>) -> Self {
-    self.services.organization_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.organization_repo = Some(repo);
     self
   }
   pub fn organization_repo(&self) -> Option<Arc<dyn myoxus_domain::repositories::OrganizationRepository>> {
@@ -2231,7 +2684,8 @@ impl ApiState {
     mut self,
     repo: Arc<dyn myoxus_domain::repositories::OrganizationUnitTypeRepository>,
   ) -> Self {
-    self.services.organization_unit_type_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.organization_unit_type_repo = Some(repo);
     self
   }
   pub fn organization_unit_type_repo(
@@ -2244,7 +2698,8 @@ impl ApiState {
     mut self,
     repo: Arc<dyn myoxus_domain::repositories::OrganizationUnitRepository>,
   ) -> Self {
-    self.services.organization_unit_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.organization_unit_repo = Some(repo);
     self
   }
   pub fn organization_unit_repo(&self) -> Option<Arc<dyn myoxus_domain::repositories::OrganizationUnitRepository>> {
@@ -2255,7 +2710,8 @@ impl ApiState {
     mut self,
     repo: Arc<dyn myoxus_domain::repositories::OrganizationUnitMemberRepository>,
   ) -> Self {
-    self.services.organization_unit_member_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.organization_unit_member_repo = Some(repo);
     self
   }
   pub fn organization_unit_member_repo(
@@ -2268,7 +2724,8 @@ impl ApiState {
     mut self,
     repo: Arc<dyn myoxus_domain::repositories::OrganizationUnitWorkspaceRepository>,
   ) -> Self {
-    self.services.organization_unit_workspace_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.organization_unit_workspace_repo = Some(repo);
     self
   }
   pub fn organization_unit_workspace_repo(
@@ -2281,7 +2738,8 @@ impl ApiState {
     mut self,
     repo: Arc<dyn myoxus_domain::repositories::OrganizationPolicyRepository>,
   ) -> Self {
-    self.services.organization_policy_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.organization_policy_repo = Some(repo);
     self
   }
   pub fn organization_policy_repo(&self) -> Option<Arc<dyn myoxus_domain::repositories::OrganizationPolicyRepository>> {
@@ -2292,7 +2750,8 @@ impl ApiState {
     mut self,
     repo: Arc<dyn myoxus_domain::repositories::OrganizationProjectRequestRepository>,
   ) -> Self {
-    self.services.organization_project_request_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.organization_project_request_repo = Some(repo);
     self
   }
   pub fn organization_project_request_repo(
@@ -2305,7 +2764,8 @@ impl ApiState {
     mut self,
     svc: Arc<myoxus_application::organization::OrganizationPermissionService>,
   ) -> Self {
-    self.services.organization_permission_service = Some(svc);
+    let inner = self.inner_mut();
+    inner.services.organization_permission_service = Some(svc);
     self
   }
   pub fn organization_permission_service(
@@ -2318,7 +2778,8 @@ impl ApiState {
     mut self,
     svc: Arc<myoxus_application::organization::ProjectRequestService>,
   ) -> Self {
-    self.services.organization_project_request_service = Some(svc);
+    let inner = self.inner_mut();
+    inner.services.organization_project_request_service = Some(svc);
     self
   }
   pub fn organization_project_request_service(
@@ -2331,7 +2792,8 @@ impl ApiState {
     mut self,
     svc: Arc<myoxus_application::organization::OrganizationImportExportService>,
   ) -> Self {
-    self.services.organization_import_export_service = Some(svc);
+    let inner = self.inner_mut();
+    inner.services.organization_import_export_service = Some(svc);
     self
   }
 
@@ -2339,7 +2801,8 @@ impl ApiState {
     mut self,
     service: Arc<myoxus_application::organization::OrganizationUnitLifecycleService>,
   ) -> Self {
-    self.services.organization_unit_lifecycle_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.organization_unit_lifecycle_service = Some(service);
     self
   }
 
@@ -2347,7 +2810,8 @@ impl ApiState {
     mut self,
     directory: Arc<dyn myoxus_application::organization::oidc_directory::OidcGroupDirectoryPort>,
   ) -> Self {
-    self.services.oidc_group_directory = Some(directory);
+    let inner = self.inner_mut();
+    inner.services.oidc_group_directory = Some(directory);
     self
   }
 
@@ -2392,7 +2856,8 @@ impl ApiState {
     mut self,
     coordinator: Arc<WorkspaceContentClusterCoordinator>,
   ) -> Self {
-    self.services.workspace_content_cluster_coordinator = Some(coordinator);
+    let inner = self.inner_mut();
+    inner.services.workspace_content_cluster_coordinator = Some(coordinator);
     self
   }
 
@@ -2404,7 +2869,8 @@ impl ApiState {
     mut self,
     service: Arc<myoxus_application::workspace_content_operation::control::WorkspaceContentControlService>,
   ) -> Self {
-    self.services.workspace_content_control_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.workspace_content_control_service = Some(service);
     self
   }
 
@@ -2418,7 +2884,8 @@ impl ApiState {
     mut self,
     service: Arc<myoxus_application::workspace_content_operation::redirect::WorkspaceContentRedirectService>,
   ) -> Self {
-    self.services.workspace_content_redirect_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.workspace_content_redirect_service = Some(service);
     self
   }
 
@@ -2433,7 +2900,8 @@ impl ApiState {
     mut self,
     repo: Arc<dyn myoxus_domain::repositories::DocumentVersionRepository>,
   ) -> Self {
-    self.services.document_version_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.document_version_repo = Some(repo);
     self
   }
 
@@ -2442,7 +2910,8 @@ impl ApiState {
     mut self,
     repo: Arc<dyn myoxus_domain::repositories::DocumentVersioningSettingsRepository>,
   ) -> Self {
-    self.services.document_version_settings_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.document_version_settings_repo = Some(repo);
     self
   }
 
@@ -2460,7 +2929,8 @@ impl ApiState {
     mut self,
     repo: Arc<dyn myoxus_domain::repositories::DocumentMetadataPolicyRepository>,
   ) -> Self {
-    self.services.document_metadata_policy_repo = Some(repo);
+    let inner = self.inner_mut();
+    inner.services.document_metadata_policy_repo = Some(repo);
     self
   }
 
@@ -2474,7 +2944,8 @@ impl ApiState {
     mut self,
     service: myoxus_application::document_metadata_policy::DocumentMetadataPolicyService,
   ) -> Self {
-    self.services.document_metadata_policy_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.document_metadata_policy_service = Some(service);
     self
   }
 
@@ -2488,7 +2959,8 @@ impl ApiState {
     mut self,
     service: myoxus_application::document_metadata::DocumentMetadataService,
   ) -> Self {
-    self.services.document_metadata_service = Some(service);
+    let inner = self.inner_mut();
+    inner.services.document_metadata_service = Some(service);
     self
   }
 
@@ -2544,7 +3016,8 @@ impl ApiState {
   /// Replace the no-op audit recorder with a real `PgAuditLogStore`-backed one.
   /// Called at startup after the DB pool is available.
   pub fn with_audit_recorder(mut self, recorder: myoxus_application::audit::AuditRecorder) -> Self {
-    self.services.audit_recorder = recorder;
+    let inner = self.inner_mut();
+    inner.services.audit_recorder = recorder;
     self
   }
 
@@ -2560,7 +3033,8 @@ impl ApiState {
     mut self,
     recorder: myoxus_application::database::activity::DatabaseActivityRecorder,
   ) -> Self {
-    self.services.database_activity_recorder = Some(recorder);
+    let inner = self.inner_mut();
+    inner.services.database_activity_recorder = Some(recorder);
     self
   }
 
@@ -2580,7 +3054,8 @@ impl ApiState {
   }
 
   pub fn with_api_key_service(mut self, service: ApiKeyService) -> Self {
-    self.services.api_key_service = service;
+    let inner = self.inner_mut();
+    inner.services.api_key_service = service;
     self
   }
 
@@ -2589,7 +3064,8 @@ impl ApiState {
   }
 
   pub fn with_mcp_oauth_store(mut self, store: Arc<dyn myoxus_application::mcp_oauth::McpOAuthStore>) -> Self {
-    self.services.mcp_oauth_store = Some(store);
+    let inner = self.inner_mut();
+    inner.services.mcp_oauth_store = Some(store);
     self
   }
 
@@ -2601,7 +3077,8 @@ impl ApiState {
     mut self,
     resolver: Arc<dyn myoxus_application::mcp_oauth::CimdClientResolver>,
   ) -> Self {
-    self.services.mcp_oauth_cimd_resolver = resolver;
+    let inner = self.inner_mut();
+    inner.services.mcp_oauth_cimd_resolver = resolver;
     self
   }
 
@@ -2612,7 +3089,8 @@ impl ApiState {
 
   /// Replace the LLM provider registry (called during startup wiring).
   pub fn with_llm_provider_registry(mut self, registry: LlmProviderRegistry) -> Self {
-    self.services.llm_provider_registry = registry;
+    let inner = self.inner_mut();
+    inner.services.llm_provider_registry = registry;
     self
   }
 
@@ -2682,7 +3160,8 @@ impl ApiState {
 
   /// Attach a [`LoggingService`] for runtime-configurable log levels.
   pub fn with_logging(mut self, logging: Arc<LoggingService>) -> Self {
-    self.logging = Some(logging);
+    let inner = self.inner_mut();
+    inner.logging = Some(logging);
     self
   }
 
@@ -2694,7 +3173,8 @@ impl ApiState {
   /// SC-M-01: Attach a Redis-backed WebSocket state adapter for cross-instance
   /// coordination.
   pub fn with_redis_ws_adapter(mut self, adapter: Arc<RedisWsAdapter>) -> Self {
-    self.redis_ws_adapter = Some(adapter);
+    let inner = self.inner_mut();
+    inner.redis_ws_adapter = Some(adapter);
     self
   }
 
@@ -2709,13 +3189,15 @@ impl ApiState {
 
   /// P84-I: Set the instance UUID (called during startup wiring).
   pub fn with_instance_id(mut self, id: uuid::Uuid) -> Self {
-    self.instance_id = id;
+    let inner = self.inner_mut();
+    inner.instance_id = id;
     self
   }
 
   /// P84-I: Attach a cache invalidation bus for cross-instance cache sync.
   pub fn with_cache_bus(mut self, bus: Arc<CacheInvalidationBus>) -> Self {
-    self.cache_bus = Some(bus);
+    let inner = self.inner_mut();
+    inner.cache_bus = Some(bus);
     self
   }
 
@@ -2732,14 +3214,16 @@ impl ApiState {
 
   /// P84-I-II: Attach a Redis cache adapter for three-tier caching.
   pub fn with_cache_redis(mut self, adapter: Arc<dyn RedisPort>) -> Self {
-    self.cache_redis = Some(adapter);
+    let inner = self.inner_mut();
+    inner.cache_redis = Some(adapter);
     self
   }
 
   /// P104-C: Attach the DocCache tuning handles so auto-tuning and admin TTL
   /// overrides can update the Redis doc-cache TTLs at runtime.
   pub fn with_doc_cache_tuning(mut self, handles: DocCacheTuningHandles) -> Self {
-    self.runtime.doc_cache_tuning = Some(handles);
+    let inner = self.inner_mut();
+    inner.runtime.doc_cache_tuning = Some(handles);
     self
   }
 
@@ -3023,6 +3507,16 @@ oauth:
   }
 
   #[test]
+  fn api_state_clone_shares_single_arc_allocation() {
+    let state = ApiState::new(config_fixture());
+    let cloned = state.clone();
+    assert!(
+      Arc::ptr_eq(&state.inner, &cloned.inner),
+      "ApiState::clone must be an O(1) Arc refcount increment"
+    );
+  }
+
+  #[test]
   fn production_composition_reports_the_complete_sorted_capability_inventory() {
     let state = ApiState::new(config_fixture());
     let error = state
@@ -3049,6 +3543,7 @@ oauth:
         "logging",
         "mail_template_renderer",
         "metrics_pool",
+        "mfa_service",
         "native_event_service",
         "organization_import_export_service",
         "organization_permission_service",
@@ -3070,10 +3565,13 @@ oauth:
         "pdf_render_audit_repo",
         "pdf_template_repo",
         "redis_queue",
+        "saml_service",
+        "scim_service",
         "search_indexer",
         "search_repository",
         "task_recurrence_service",
         "template_registry_service",
+        "webauthn_service",
         "workspace_automation_service",
         "workspace_content_cluster_coordinator",
         "workspace_content_control_service",

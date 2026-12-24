@@ -14,6 +14,8 @@ use myoxus_workspace_import::WorkspaceImportDiagnostic;
 pub enum WorkspaceImportSourceFormatInput {
   ObsidianZip,
   OkfBundle,
+  NotionZip,
+  ConfluenceZip,
 }
 
 impl From<WorkspaceImportSourceFormatInput> for myoxus_workspace_import::WorkspaceImportFormat {
@@ -21,6 +23,8 @@ impl From<WorkspaceImportSourceFormatInput> for myoxus_workspace_import::Workspa
     match value {
       WorkspaceImportSourceFormatInput::ObsidianZip => Self::ObsidianZip,
       WorkspaceImportSourceFormatInput::OkfBundle => Self::OkfBundle,
+      WorkspaceImportSourceFormatInput::NotionZip => Self::NotionZip,
+      WorkspaceImportSourceFormatInput::ConfluenceZip => Self::ConfluenceZip,
     }
   }
 }
@@ -100,6 +104,8 @@ pub struct WorkspaceImportTargetPlanType {
   pub tag_ids: Vec<ID>,
   pub vault: Option<Json<myoxus_application::workspace_import::ObsidianVaultPlan>>,
   pub okf: Option<Json<myoxus_application::workspace_import::OkfBundlePlan>>,
+  pub notion: Option<Json<myoxus_application::workspace_import::NotionWorkspacePlan>>,
+  pub confluence: Option<Json<myoxus_application::workspace_import::ConfluenceWorkspacePlan>>,
 }
 
 #[derive(SimpleObject, Clone)]
@@ -216,6 +222,8 @@ fn map_target_plan(plan: WorkspaceImportTargetPlan) -> WorkspaceImportTargetPlan
     tag_ids: plan.tag_ids.into_iter().map(|id| ID(id.to_string())).collect(),
     vault: plan.vault.map(Json),
     okf: plan.okf.map(Json),
+    notion: plan.notion.map(Json),
+    confluence: plan.confluence.map(Json),
   }
 }
 
@@ -242,5 +250,7 @@ fn format_name(format: myoxus_workspace_import::WorkspaceImportFormat) -> &'stat
     myoxus_workspace_import::WorkspaceImportFormat::SnapshotZip => "snapshot_zip",
     myoxus_workspace_import::WorkspaceImportFormat::ObsidianZip => "obsidian_zip",
     myoxus_workspace_import::WorkspaceImportFormat::OkfBundle => "okf_bundle",
+    myoxus_workspace_import::WorkspaceImportFormat::NotionZip => "notion_zip",
+    myoxus_workspace_import::WorkspaceImportFormat::ConfluenceZip => "confluence_zip",
   }
 }

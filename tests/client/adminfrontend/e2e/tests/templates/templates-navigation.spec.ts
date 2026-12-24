@@ -169,7 +169,7 @@ test.describe("INV-TPL-E2E-03: Import tab form validation", () => {
 
     // Drop zone text
     await expect(
-      page.locator("text=Drag & drop a ZIP bundle here"),
+      page.getByText(/drag & drop a (?:zip|template) bundle/i),
     ).toBeVisible({ timeout: 5_000 });
 
     // Choose File button
@@ -271,7 +271,7 @@ test.describe("INV-TPL-E2E-05: Jobs tab renders", () => {
 
     const panel = page.getByRole("tabpanel", { name: "Jobs", exact: true });
     const emptyState = panel.getByText("No jobs recorded yet", { exact: true });
-    const jobs = panel.getByRole("article").first();
+    const jobs = panel.getByRole("table").locator("tbody tr").first();
     await expect(emptyState.or(jobs)).toBeVisible({ timeout: 8_000 });
   });
 });

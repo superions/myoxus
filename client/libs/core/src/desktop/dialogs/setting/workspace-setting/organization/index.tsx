@@ -306,6 +306,10 @@ const sourceLabel = (
       return t[
         "com.myoxus.settings.workspace.organization.members.source.oidc"
       ]();
+    case OrganizationUnitMemberSourceEnum.Saml:
+      return t[
+        "com.myoxus.settings.workspace.organization.members.source.saml"
+      ]();
     case OrganizationUnitMemberSourceEnum.Scim:
       return t[
         "com.myoxus.settings.workspace.organization.members.source.scim"

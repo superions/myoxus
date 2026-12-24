@@ -10,5 +10,8 @@ pub(crate) mod capabilities;
 pub(crate) mod mcp_oauth;
 pub mod oauth;
 pub(crate) mod oidc;
+pub mod saml;
+pub(crate) mod sso;
+pub mod webauthn;
 
 pub use base::*;

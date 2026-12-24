@@ -1972,6 +1972,10 @@ const MAX_SVG_STROKE_SCALE: f32 = 2048.0;
 const MAX_SVG_TOTAL_DASHES: u64 = 100_000;
 const MAX_SVG_STROKED_LEN_PX: f64 = 10_000_000.0;
 const MAX_SVG_FILTER_PRIMITIVES: usize = 64;
+const MAX_SVG_EXPANDED_TEXT_CHARS: usize = 8_192;
+const MAX_SVG_TEXT_LENGTH_BYTES: usize = 1_024;
+const MAX_SVG_TEXT_PATH_WORK: usize = 100_000;
+const MAX_SVG_TEXT_LENGTH_VALUE: f64 = 100_000.0;
 const MAX_SVG_TURBULENCE_OCTAVES: u32 = 10;
 const MAX_SVG_MORPHOLOGY_RADIUS: f32 = 32.0;
 const MAX_SVG_SCALED_MORPHOLOGY_RADIUS: f32 = 8.0;
@@ -2912,6 +2916,32 @@ fn validate_css_numeric_property(prop: &str, val: &str) -> Result<(), &'static s
     }
   } else if prop.eq_ignore_ascii_case("stroke-dasharray") {
     validate_svg_dasharray(val)?;
+  } else if prop.eq_ignore_ascii_case("letter-spacing") || prop.eq_ignore_ascii_case("word-spacing") {
+    let trimmed = strip_css_important(val);
+    validate_svg_numeric_attr(trimmed, MAX_SVG_NUM_ABS, None)?;
+    if let Some((v, unit)) = parse_leading_svg_f64(trimmed) {
+      let scale = if unit.eq_ignore_ascii_case("in") {
+        96.0
+      } else if unit.eq_ignore_ascii_case("cm") {
+        96.0 / 2.54
+      } else if unit.eq_ignore_ascii_case("mm") {
+        96.0 / 25.4
+      } else if unit.eq_ignore_ascii_case("pt") {
+        96.0 / 72.0
+      } else if unit.eq_ignore_ascii_case("pc") {
+        16.0
+      } else if unit.eq_ignore_ascii_case("em") {
+        MAX_SVG_FONT_SIZE
+      } else if unit.eq_ignore_ascii_case("ex") {
+        0.5 * MAX_SVG_FONT_SIZE
+      } else {
+        1.0
+      };
+      let resolved = v.abs() * scale;
+      if !resolved.is_finite() || resolved > MAX_SVG_NUM_ABS {
+        return Err("SVG CSS text spacing exceeds safe bounds");
+      }
+    }
   } else if prop.eq_ignore_ascii_case("stroke-miterlimit")
     || prop.eq_ignore_ascii_case("stroke-dashoffset")
     || prop.eq_ignore_ascii_case("width")
@@ -3345,6 +3375,19 @@ fn validate_svg_element_numeric_attrs(node: usvg::roxmltree::Node<'_, '_>) -> Re
       let _ = parse_svg_font_size_step(val)?;
     } else if name.eq_ignore_ascii_case("font") {
       let _ = parse_svg_font_shorthand_step(val)?;
+    } else if name.eq_ignore_ascii_case("textLength") {
+      validate_svg_numeric_attr(val, MAX_SVG_TEXT_LENGTH_VALUE, Some(MIN_SVG_NONZERO_SCALE))?;
+      if let Some((v, _)) = parse_leading_svg_f64(val)
+        && v < 0.0
+      {
+        return Err("SVG textLength must be non-negative");
+      }
+    } else if name.eq_ignore_ascii_case("startOffset")
+      || name.eq_ignore_ascii_case("letter-spacing")
+      || name.eq_ignore_ascii_case("word-spacing")
+      || name.eq_ignore_ascii_case("rotate")
+    {
+      validate_svg_numeric_attr(val, MAX_SVG_NUM_ABS, None)?;
     } else if name.eq_ignore_ascii_case("stroke-dasharray") {
       validate_svg_dasharray(val)?;
     } else if name.eq_ignore_ascii_case("transform")
@@ -3500,6 +3543,10 @@ struct SvgNodeBudget {
   payload: usize,
   vertices: usize,
   filter_calls: usize,
+  text_chars: usize,
+  text_bytes: usize,
+  text_path_work: usize,
+  has_text_length: bool,
   max_sub_depth: usize,
   max_scale: f64,
   min_nonzero_scale: f64,
@@ -3905,13 +3952,50 @@ fn check_svg_dag_expansion(
     {
       return Err("SVG cumulative transform scale exceeds safe bounds");
     }
-    // Verify `em`/`ex` and `%` geometry lengths against resolved cumulative font-size and viewport.
+    // Verify `em`/`ex`, `%`, and physical units against resolved cumulative font-size and viewport.
     let vb_diag = (cur_vb.0.hypot(cur_vb.1) / std::f64::consts::SQRT_2).max(1.0);
     for attr in node.attributes() {
       if !is_svg_or_xlink_attr(&attr) {
         continue;
       }
       let name = attr.name();
+      if name.eq_ignore_ascii_case("textLength") {
+        if let Some(px) = resolve_svg_length_px(attr.value(), vb_diag, cur_font_max) {
+          if px < 0.0 || px > MAX_SVG_TEXT_LENGTH_VALUE || (px > 0.0 && px < MIN_SVG_NONZERO_SCALE) {
+            return Err("SVG resolved textLength exceeds safe bounds");
+          }
+        }
+        continue;
+      }
+      if name.eq_ignore_ascii_case("startOffset")
+        || name.eq_ignore_ascii_case("letter-spacing")
+        || name.eq_ignore_ascii_case("word-spacing")
+      {
+        if let Some(px) = resolve_svg_length_px(attr.value(), vb_diag, cur_font_max)
+          && px.abs() > MAX_SVG_NUM_ABS
+        {
+          return Err("SVG resolved text spacing or offset exceeds safe bounds");
+        }
+        continue;
+      }
+      if name.eq_ignore_ascii_case("style") {
+        let stripped = strip_css_comments(attr.value())?;
+        for decl in split_css_declarations(&stripped)? {
+          let Some((prop, prop_val)) = decl.split_once(':') else {
+            continue;
+          };
+          let prop = prop.trim();
+          if prop.eq_ignore_ascii_case("letter-spacing") || prop.eq_ignore_ascii_case("word-spacing") {
+            let trimmed = strip_css_important(prop_val.trim());
+            if let Some(px) = resolve_svg_length_px(trimmed, vb_diag, cur_font_max)
+              && px.abs() > MAX_SVG_NUM_ABS
+            {
+              return Err("SVG resolved CSS text spacing exceeds safe bounds");
+            }
+          }
+        }
+        continue;
+      }
       if !(name.eq_ignore_ascii_case("r")
         || name.eq_ignore_ascii_case("rx")
         || name.eq_ignore_ascii_case("ry")
@@ -3997,8 +4081,8 @@ fn check_svg_dag_expansion(
     &mut node_font_max,
   )?;
 
-  // Memo caches expanded budget keyed by `(NodeId, in_marker)`.
-  let mut memo: HashMap<(usvg::roxmltree::NodeId, bool), SvgNodeBudget> = HashMap::new();
+  // Memo caches expanded budget keyed by `(NodeId, in_marker, in_text)`.
+  let mut memo: HashMap<(usvg::roxmltree::NodeId, bool, bool), SvgNodeBudget> = HashMap::new();
   let mut visiting: HashSet<usvg::roxmltree::NodeId> = HashSet::new();
 
   #[allow(clippy::too_many_arguments)]
@@ -4008,10 +4092,11 @@ fn check_svg_dag_expansion(
     ref_depth: usize,
     is_ref_target: bool,
     in_marker: bool,
+    in_text: bool,
     by_id: &HashMap<&'a str, Vec<usvg::roxmltree::NodeId>>,
     style_index: &StyleRuleIndex,
     node_font_max: &HashMap<usvg::roxmltree::NodeId, f64>,
-    memo: &mut HashMap<(usvg::roxmltree::NodeId, bool), SvgNodeBudget>,
+    memo: &mut HashMap<(usvg::roxmltree::NodeId, bool, bool), SvgNodeBudget>,
     visiting: &mut HashSet<usvg::roxmltree::NodeId>,
     max_nodes: usize,
     max_payload: usize,
@@ -4019,7 +4104,7 @@ fn check_svg_dag_expansion(
     if ref_depth > MAX_SVG_REF_DEPTH {
       return Err("SVG reference nesting exceeds limit");
     }
-    if is_ref_target && let Some(&cached) = memo.get(&(id, in_marker)) {
+    if is_ref_target && let Some(&cached) = memo.get(&(id, in_marker, in_text)) {
       if ref_depth.saturating_add(cached.max_sub_depth) > MAX_SVG_REF_DEPTH {
         return Err("SVG reference nesting exceeds limit");
       }
@@ -4045,6 +4130,10 @@ fn check_svg_dag_expansion(
         payload: 0,
         vertices: 0,
         filter_calls: 0,
+        text_chars: 0,
+        text_bytes: 0,
+        text_path_work: 0,
+        has_text_length: false,
         max_sub_depth: 0,
         max_scale: 1.0,
         min_nonzero_scale: 1.0,
@@ -4054,10 +4143,21 @@ fn check_svg_dag_expansion(
     }
 
     let child_in_marker = in_marker || tag.eq_ignore_ascii_case("marker");
+    let is_text_path = tag.eq_ignore_ascii_case("textPath");
+    let child_in_text =
+      in_text || tag.eq_ignore_ascii_case("text") || tag.eq_ignore_ascii_case("tspan") || is_text_path;
+    let has_text_length = node
+      .attributes()
+      .any(|attr| is_svg_or_xlink_attr(&attr) && attr.name().eq_ignore_ascii_case("textLength"));
     let mut nodes = 1usize;
     let mut payload = 0usize;
     let mut vertices = estimate_element_vertices(node);
     let mut filter_calls = usize::from(tag.len() >= 2 && tag.as_bytes()[..2].eq_ignore_ascii_case(b"fe"));
+    let mut text_chars = 0usize;
+    let mut text_bytes = 0usize;
+    let mut text_path_work = 0usize;
+    let mut text_path_vertices = 0usize;
+    let mut any_text_length = has_text_length;
     let mut max_sub_depth = 0usize;
     let mut self_scale_max = 1.0f64;
     let mut self_scale_min = 1.0f64;
@@ -4190,7 +4290,16 @@ fn check_svg_dag_expansion(
     // 1. Expand direct XML children first so ancestor presentation refs see expanded child counts.
     for child in node.children() {
       if child.is_text() {
-        payload = payload.saturating_add(child.text().map_or(0, str::len));
+        let text_str = child.text().unwrap_or("");
+        payload = payload.saturating_add(text_str.len());
+        if child_in_text {
+          text_chars = text_chars.saturating_add(text_str.chars().count());
+          text_bytes = text_bytes.saturating_add(text_str.len());
+          if text_chars > MAX_SVG_EXPANDED_TEXT_CHARS {
+            visiting.remove(&id);
+            return Err("expanded SVG text exceeds character limit");
+          }
+        }
       } else if child.is_element() {
         let cb = eval_node(
           doc,
@@ -4198,6 +4307,7 @@ fn check_svg_dag_expansion(
           ref_depth,
           false,
           child_in_marker,
+          child_in_text,
           by_id,
           style_index,
           node_font_max,
@@ -4210,16 +4320,37 @@ fn check_svg_dag_expansion(
         payload = payload.saturating_add(cb.payload);
         vertices = vertices.saturating_add(cb.vertices);
         filter_calls = filter_calls.saturating_add(cb.filter_calls);
+        text_chars = text_chars.saturating_add(cb.text_chars);
+        text_bytes = text_bytes.saturating_add(cb.text_bytes);
+        text_path_work = text_path_work.saturating_add(cb.text_path_work);
+        any_text_length |= cb.has_text_length;
         max_sub_depth = max_sub_depth.max(cb.max_sub_depth);
         sub_scale_max = sub_scale_max.max(cb.max_scale);
         sub_scale_min = sub_scale_min.min(cb.min_nonzero_scale);
         sub_font_mult_max = sub_font_mult_max.max(cb.max_font_mult);
         sub_font_mult_min = sub_font_mult_min.min(cb.min_font_mult);
-        if nodes > max_nodes || payload > max_payload || filter_calls > MAX_SVG_FILTER_PRIMITIVES {
+        if nodes > max_nodes
+          || payload > max_payload
+          || filter_calls > MAX_SVG_FILTER_PRIMITIVES
+          || text_chars > MAX_SVG_EXPANDED_TEXT_CHARS
+          || text_path_work > MAX_SVG_TEXT_PATH_WORK
+        {
           visiting.remove(&id);
           return Err("expanded SVG exceeds complexity or payload limit");
         }
       }
+    }
+
+    if any_text_length
+      && (has_text_length || tag.eq_ignore_ascii_case("text"))
+      && text_bytes > MAX_SVG_TEXT_LENGTH_BYTES
+    {
+      visiting.remove(&id);
+      return Err("SVG textLength element exceeds text byte limit");
+    }
+    if is_text_path && text_chars > MAX_SVG_TEXT_LENGTH_BYTES {
+      visiting.remove(&id);
+      return Err("SVG <textPath> exceeds character limit");
     }
 
     // 2. Expand `href` / `xlink:href` before presentation `url(#...)` so `<use>` targets
@@ -4266,6 +4397,7 @@ fn check_svg_dag_expansion(
             ref_depth + 1,
             true,
             child_in_marker,
+            if is_text_path { false } else { child_in_text },
             by_id,
             style_index,
             node_font_max,
@@ -4283,11 +4415,24 @@ fn check_svg_dag_expansion(
           payload = payload.saturating_add(rb.payload);
           vertices = vertices.saturating_add(rb.vertices);
           filter_calls = filter_calls.saturating_add(rb.filter_calls);
+          text_chars = text_chars.saturating_add(rb.text_chars);
+          text_bytes = text_bytes.saturating_add(rb.text_bytes);
+          text_path_work = text_path_work.saturating_add(rb.text_path_work);
+          any_text_length |= rb.has_text_length;
+          if is_text_path {
+            text_path_vertices = text_path_vertices.saturating_add(rb.vertices.max(1));
+            text_path_work = text_path_work.saturating_add(text_chars.saturating_mul(text_path_vertices));
+          }
           sub_scale_max = sub_scale_max.max(rb.max_scale);
           sub_scale_min = sub_scale_min.min(rb.min_nonzero_scale);
           sub_font_mult_max = sub_font_mult_max.max(rb.max_font_mult);
           sub_font_mult_min = sub_font_mult_min.min(rb.min_font_mult);
-          if nodes > max_nodes || payload > max_payload || filter_calls > MAX_SVG_FILTER_PRIMITIVES {
+          if nodes > max_nodes
+            || payload > max_payload
+            || filter_calls > MAX_SVG_FILTER_PRIMITIVES
+            || text_chars > MAX_SVG_EXPANDED_TEXT_CHARS
+            || text_path_work > MAX_SVG_TEXT_PATH_WORK
+          {
             visiting.remove(&id);
             return Err("expanded SVG exceeds complexity or payload limit");
           }
@@ -4525,6 +4670,9 @@ fn check_svg_dag_expansion(
                 visiting.remove(&id);
                 return Err("SVG ancestor star-hack CSS property is not supported");
               }
+              validate_css_numeric_property(prop, prop_val).inspect_err(|_| {
+                visiting.remove(&id);
+              })?;
               let mut url_ids = Vec::new();
               collect_url_refs(prop_val, &mut url_ids).inspect_err(|_| {
                 visiting.remove(&id);
@@ -4604,6 +4752,7 @@ fn check_svg_dag_expansion(
             ref_depth + 1,
             true,
             child_in_marker || target_is_marker,
+            false,
             by_id,
             style_index,
             node_font_max,
@@ -4621,7 +4770,15 @@ fn check_svg_dag_expansion(
           payload = payload.saturating_add(rb.payload.saturating_mul(effective_mult));
           vertices = vertices.saturating_add(rb.vertices.saturating_mul(effective_mult));
           filter_calls = filter_calls.saturating_add(rb.filter_calls.saturating_mul(effective_mult));
-          if nodes > max_nodes || payload > max_payload || filter_calls > MAX_SVG_FILTER_PRIMITIVES {
+          text_chars = text_chars.saturating_add(rb.text_chars.saturating_mul(effective_mult));
+          text_bytes = text_bytes.saturating_add(rb.text_bytes.saturating_mul(effective_mult));
+          text_path_work = text_path_work.saturating_add(rb.text_path_work.saturating_mul(effective_mult));
+          if nodes > max_nodes
+            || payload > max_payload
+            || filter_calls > MAX_SVG_FILTER_PRIMITIVES
+            || text_chars > MAX_SVG_EXPANDED_TEXT_CHARS
+            || text_path_work > MAX_SVG_TEXT_PATH_WORK
+          {
             visiting.remove(&id);
             return Err("expanded SVG exceeds complexity or payload limit");
           }
@@ -4660,6 +4817,10 @@ fn check_svg_dag_expansion(
       payload,
       vertices,
       filter_calls,
+      text_chars,
+      text_bytes,
+      text_path_work,
+      has_text_length: any_text_length,
       max_sub_depth,
       max_scale,
       min_nonzero_scale,
@@ -4667,7 +4828,7 @@ fn check_svg_dag_expansion(
       min_font_mult,
     };
     if is_ref_target {
-      memo.insert((id, in_marker), budget);
+      memo.insert((id, in_marker, in_text), budget);
     }
     Ok(budget)
   }
@@ -4676,6 +4837,7 @@ fn check_svg_dag_expansion(
     doc,
     doc.root_element().id(),
     0,
+    false,
     false,
     false,
     &by_id,
@@ -4691,12 +4853,15 @@ fn check_svg_dag_expansion(
   let mut defs_use_nodes = 0usize;
   let mut defs_use_payload = 0usize;
   let mut defs_use_filters = 0usize;
+  let mut defs_use_text_chars = 0usize;
+  let mut defs_use_text_path_work = 0usize;
   for use_id in all_use_nodes {
     let ub = eval_node(
       doc,
       use_id,
       0,
       true,
+      false,
       false,
       &by_id,
       &style_index,
@@ -4709,9 +4874,13 @@ fn check_svg_dag_expansion(
     defs_use_nodes = defs_use_nodes.saturating_add(ub.nodes);
     defs_use_payload = defs_use_payload.saturating_add(ub.payload);
     defs_use_filters = defs_use_filters.saturating_add(ub.filter_calls);
+    defs_use_text_chars = defs_use_text_chars.saturating_add(ub.text_chars);
+    defs_use_text_path_work = defs_use_text_path_work.saturating_add(ub.text_path_work);
     if defs_use_nodes > max_expanded_nodes
       || defs_use_payload > max_expanded_payload_bytes
       || defs_use_filters > MAX_SVG_FILTER_PRIMITIVES
+      || defs_use_text_chars > MAX_SVG_EXPANDED_TEXT_CHARS
+      || defs_use_text_path_work > MAX_SVG_TEXT_PATH_WORK
     {
       return Err("expanded SVG <use> graph exceeds complexity or payload limit");
     }
@@ -4726,6 +4895,7 @@ fn check_svg_dag_expansion(
           target_node,
           1,
           true,
+          false,
           false,
           &by_id,
           &style_index,

@@ -22,17 +22,18 @@ stable runtime contract across Web, Admin, and Server.
 
 ## Principle: one operational owner per domain
 
-| Domain                                    | Admin area                     | Source of truth                                |
-| ----------------------------------------- | ------------------------------ | ---------------------------------------------- |
-| Organization, members, OUs                | Organization                   | PostgreSQL + Admin GraphQL                     |
-| Authentication, CAPTCHA, CORS             | Security                       | YAML/ENV plus eligible `app_configs` overrides |
-| System, Mail, Metrics, Telemetry, Logging | System                         | Config registry + runtime endpoints            |
-| Blob storage, orphans, technical quotas   | Storage                        | Server config + database limits                |
-| AI, Copilot, providers                    | AI                             | `copilot.*`, `indexer.*`, provider credentials |
-| Design, typography and branding           | Design                         | Branding/theme/font catalog + runtime CSS      |
-| PDF export                                | PDF Export/Templates           | Template registry, ICC assets, PDF config      |
-| Font library                              | Design                         | Global theme/font catalog                      |
-| Git, Calendar, MCP                        | Integration pages and runbooks | Integration tables + worker queues             |
+| Domain                                    | Admin area                     | Source of truth                                                   |
+| ----------------------------------------- | ------------------------------ | ----------------------------------------------------------------- |
+| Organization, members, OUs                | Organization                   | PostgreSQL + Admin GraphQL                                        |
+| Authentication, CAPTCHA, CORS             | Security                       | YAML/ENV plus eligible `app_configs` overrides                    |
+| System, Mail, Metrics, Telemetry, Logging | System                         | Config registry + runtime endpoints                               |
+| Audit log, retention, SIEM webhook export | Audit Log                      | `admin_audit_log`, `cleanup.audit_retention_days`, `audit.siem.*` |
+| Blob storage, orphans, technical quotas   | Storage                        | Server config + database limits                                   |
+| AI, Copilot, providers                    | AI                             | `copilot.*`, `indexer.*`, provider credentials                    |
+| Design, typography and branding           | Design                         | Branding/theme/font catalog + runtime CSS                         |
+| PDF export                                | PDF Export/Templates           | Template registry, ICC assets, PDF config                         |
+| Font library                              | Design                         | Global theme/font catalog                                         |
+| Git, Calendar, MCP                        | Integration pages and runbooks | Integration tables + worker queues                                |
 
 ## Recommended order
 

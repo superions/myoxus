@@ -8,7 +8,9 @@ import { GlobalContextService } from "@myoxus/core/modules/global-context";
 import { FrameworkScope, useLiveData, useService } from "@myoxus/infra";
 import { useEffect, useState } from "react";
 
+import type { MfaLoginChallenge } from "@myoxus/core/modules/server";
 import { AddStandaloneStep } from "./add-standalone";
+import { MfaChallengeStep } from "./mfa-challenge";
 import { SignInStep } from "./sign-in";
 import { SignInWithEmailStep } from "./sign-in-with-email";
 import { SignInWithPasswordStep } from "./sign-in-with-password";
@@ -16,7 +18,11 @@ import { SignInWithPasswordStep } from "./sign-in-with-password";
 export type AuthContext = "admin";
 
 export type SignInStep =
-  "signIn" | "signInWithPassword" | "signInWithEmail" | "addStandalone";
+  | "signIn"
+  | "signInWithPassword"
+  | "signInWithEmail"
+  | "mfaChallenge"
+  | "addStandalone";
 
 export interface SignInState {
   step: SignInStep;
@@ -24,6 +30,7 @@ export interface SignInState {
   initialServerBaseUrl?: string;
   email?: string;
   hasPassword?: boolean;
+  mfaChallenge?: MfaLoginChallenge;
   redirectUrl?: string;
   authContext?: AuthContext;
 }
@@ -104,6 +111,12 @@ export const SignInPanel = ({
         />
       ) : step === "signInWithPassword" ? (
         <SignInWithPasswordStep
+          state={state}
+          changeState={setState}
+          onAuthenticated={onAuthenticated}
+        />
+      ) : step === "mfaChallenge" ? (
+        <MfaChallengeStep
           state={state}
           changeState={setState}
           onAuthenticated={onAuthenticated}

@@ -3,16 +3,20 @@ import {
   gqlFetcherFactory,
   type OauthProvidersQuery,
   oauthProvidersQuery,
+  serverClientCompatibilityQuery,
   type ServerConfigQuery,
   serverConfigQuery,
   ServerFeature,
 } from "@myoxus/graphql";
 import { Store } from "@myoxus/infra";
 import { desktopServerRequestUrl } from "@myoxus/desktop-api-contract";
+import type { ServerClientCompatibility } from "../types";
 import type { ServerListStore } from "./server-list";
 
 export type ServerConfigType = ServerConfigQuery["serverConfig"] &
-  OauthProvidersQuery["serverConfig"];
+  OauthProvidersQuery["serverConfig"] & {
+    clientCompatibility?: ServerClientCompatibility;
+  };
 
 const NETWORK_ERROR_PATTERNS = [
   /failed to fetch/i,
@@ -91,26 +95,72 @@ export class ServerConfigStore extends Store {
           },
         },
       });
-      if (
+      const oauthProvidersPromise =
         serverConfigData.serverConfig.features.includes(ServerFeature.OAuth)
-      ) {
-        const oauthProvidersData = await gql({
-          query: oauthProvidersQuery,
-          context: {
-            signal: abortSignal,
-            headers: {
-              "x-myoxus-version": BUILD_CONFIG.appVersion,
-            },
-          },
-        });
-        return {
-          ...serverConfigData.serverConfig,
-          ...oauthProvidersData.serverConfig,
-        };
-      }
-      return { ...serverConfigData.serverConfig, oauthProviders: [] };
+          ? gql({
+              query: oauthProvidersQuery,
+              context: {
+                signal: abortSignal,
+                headers: {
+                  "x-myoxus-version": BUILD_CONFIG.appVersion,
+                },
+              },
+            }).then((data) => data.serverConfig.oauthProviders)
+          : Promise.resolve([]);
+      // Only Electron reads the optional Server <-> Desktop compatibility floor,
+      // and it uses a separate best-effort query so older 0.42.x servers without
+      // `clientCompatibility` never fail `serverConfigQuery` validation.
+      const clientCompatibilityPromise = BUILD_CONFIG.isElectron
+        ? this.fetchOptionalClientCompatibility(gql, abortSignal)
+        : Promise.resolve(undefined);
+      const [oauthProviders, clientCompatibility] = await Promise.all([
+        oauthProvidersPromise,
+        clientCompatibilityPromise,
+      ]);
+      return {
+        ...serverConfigData.serverConfig,
+        oauthProviders,
+        ...(clientCompatibility ? { clientCompatibility } : undefined),
+      };
     } catch (error) {
       throw mapServerConfigError(error);
+    }
+  }
+
+  private async fetchOptionalClientCompatibility(
+    gql: ReturnType<typeof gqlFetcherFactory>,
+    abortSignal?: AbortSignal,
+  ): Promise<ServerClientCompatibility | undefined> {
+    try {
+      const data = await gql({
+        query: serverClientCompatibilityQuery,
+        context: {
+          signal: abortSignal,
+          headers: {
+            "x-myoxus-version": BUILD_CONFIG.appVersion,
+          },
+        },
+      });
+      const compatibility = data?.serverConfig?.clientCompatibility;
+      if (
+        compatibility &&
+        typeof compatibility.minDesktopVersion === "string" &&
+        compatibility.minDesktopVersion.trim().length > 0 &&
+        typeof compatibility.minWebSocketProtocolVersion === "string" &&
+        compatibility.minWebSocketProtocolVersion.trim().length > 0
+      ) {
+        return {
+          minDesktopVersion: compatibility.minDesktopVersion.trim(),
+          minWebSocketProtocolVersion:
+            compatibility.minWebSocketProtocolVersion.trim(),
+        };
+      }
+      return undefined;
+    } catch (error) {
+      if (abortSignal?.aborted) {
+        throw error;
+      }
+      return undefined;
     }
   }
 }

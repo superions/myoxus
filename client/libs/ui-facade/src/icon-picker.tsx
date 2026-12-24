@@ -66,15 +66,50 @@ const emojiGroupLabels: Record<
     t["com.myoxus.icon-picker.emoji-group.travel-places"](),
 };
 
-const colorList: string[] = [
-  cssVar("textHighlightForegroundRed"),
-  cssVar("textHighlightForegroundOrange"),
-  cssVar("textHighlightForegroundYellow"),
-  cssVar("textHighlightForegroundGreen"),
-  cssVar("textHighlightForegroundTeal"),
-  cssVar("textHighlightForegroundBlue"),
-  cssVar("textHighlightForegroundPurple"),
-  cssVar("textHighlightForegroundGrey"),
+const colorList: readonly {
+  readonly value: string;
+  readonly label: (t: ReturnType<typeof useI18n>) => string;
+}[] = [
+  {
+    value: cssVar("textHighlightForegroundRed"),
+    label: (t) =>
+      t["com.myoxus.settings.editorSettings.edgeless.palette.red"](),
+  },
+  {
+    value: cssVar("textHighlightForegroundOrange"),
+    label: (t) =>
+      t["com.myoxus.settings.editorSettings.edgeless.palette.orange"](),
+  },
+  {
+    value: cssVar("textHighlightForegroundYellow"),
+    label: (t) =>
+      t["com.myoxus.settings.editorSettings.edgeless.palette.yellow"](),
+  },
+  {
+    value: cssVar("textHighlightForegroundGreen"),
+    label: (t) =>
+      t["com.myoxus.settings.editorSettings.edgeless.palette.green"](),
+  },
+  {
+    value: cssVar("textHighlightForegroundTeal"),
+    label: (t) =>
+      t["com.myoxus.settings.editorSettings.edgeless.palette.teal"](),
+  },
+  {
+    value: cssVar("textHighlightForegroundBlue"),
+    label: (t) =>
+      t["com.myoxus.settings.editorSettings.edgeless.palette.blue"](),
+  },
+  {
+    value: cssVar("textHighlightForegroundPurple"),
+    label: (t) =>
+      t["com.myoxus.settings.editorSettings.edgeless.palette.purple"](),
+  },
+  {
+    value: cssVar("textHighlightForegroundGrey"),
+    label: (t) =>
+      t["com.myoxus.settings.editorSettings.edgeless.palette.grey"](),
+  },
 ];
 
 function readRecent(key: string) {
@@ -165,7 +200,14 @@ function IconPickerPanel({
       <Group align="center" gap="sm" px="md" pt="md">
         {tools}
       </Group>
-      <ScrollArea flex={1} px="md" pb="sm" scrollFade="y" scrollFadeSize="1.25rem" type="auto">
+      <ScrollArea
+        flex={1}
+        px="md"
+        pb="sm"
+        scrollFade="y"
+        scrollFadeSize="1.25rem"
+        type="auto"
+      >
         <Stack gap="sm">{children}</Stack>
       </ScrollArea>
     </Stack>
@@ -276,6 +318,7 @@ function EmojiPicker({ onSelect }: { onSelect?: (emoji: string) => void }) {
           flex={1}
           value={keyword}
           onChange={(event) => setKeyword(event.currentTarget.value)}
+          aria-label={t.t("com.myoxus.icon-picker.filter-placeholder")}
           placeholder={t.t("com.myoxus.icon-picker.filter-placeholder")}
           leftSection={<SearchIcon />}
           size="sm"
@@ -406,6 +449,7 @@ function MyoxusIconPicker({
             flex={1}
             value={keyword}
             onChange={(event) => setKeyword(event.currentTarget.value)}
+            aria-label={t.t("com.myoxus.icon-picker.filter-placeholder")}
             placeholder={t.t("com.myoxus.icon-picker.filter-placeholder")}
             leftSection={<SearchIcon />}
             size="sm"
@@ -424,15 +468,15 @@ function MyoxusIconPicker({
             </MantineMenu.Target>
             <MantineMenu.Dropdown>
               <Group gap="xs" p="xs">
-                {colorList.map((nextColor) => (
+                {colorList.map((swatch) => (
                   <ActionIcon
-                    key={nextColor}
-                    aria-label={nextColor}
+                    key={swatch.value}
+                    aria-label={swatch.label(t)}
                     variant="subtle"
                     size="md"
-                    onClick={() => setColor(nextColor)}
+                    onClick={() => setColor(swatch.value)}
                   >
-                    <ColorSwatch color={nextColor} size="1em" />
+                    <ColorSwatch color={swatch.value} size="1em" />
                   </ActionIcon>
                 ))}
               </Group>
@@ -515,7 +559,7 @@ export const IconPicker = ({
           </Group>
           <Divider />
         </Stack>
-        <Stack component="main" flex={1} gap={0} mih={0}>
+        <Stack flex={1} gap={0} mih={0}>
           {activePanel === "emoji" ? (
             <EmojiPicker
               onSelect={(emoji) =>

@@ -328,6 +328,7 @@ fn pdb25_search_workers_retry_storage_failures_and_replay_partial_reindex() {
         failed_reason: None,
         heartbeat: None,
         return_value: None,
+        trace_context: None,
       }
     }
 

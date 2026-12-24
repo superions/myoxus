@@ -1362,10 +1362,13 @@ where
   let organization_project_request_repo: Arc<dyn myoxus_domain::repositories::OrganizationProjectRequestRepository> =
     Arc::new(PgOrganizationProjectRequestRepository::new(pool.clone()));
   let organization_unit_lifecycle_repo: Arc<dyn myoxus_domain::repositories::OrganizationUnitLifecycleRepository> =
-    Arc::new(PgOrganizationUnitLifecycleRepository::new(
-      pool.clone(),
-      serde_json::to_value(&config.oauth.providers).unwrap_or_else(|_| json!({})),
-    ));
+    Arc::new(
+      PgOrganizationUnitLifecycleRepository::new(
+        pool.clone(),
+        serde_json::to_value(&config.oauth.providers).unwrap_or_else(|_| json!({})),
+      )
+      .with_startup_saml_group_mapping(config.auth.saml.group_mapping.clone()),
+    );
   let organization_unit_lifecycle_service =
     Arc::new(myoxus_application::organization::OrganizationUnitLifecycleService::new(
       organization_unit_lifecycle_repo,
@@ -1461,7 +1464,45 @@ where
     state.storage().clone(),
     state.audit_recorder().clone(),
   ));
-  state = state.with_blob_gc_service(blob_gc_service);
+  let shared_redis = state.redis_port();
+  state = state.with_redis_port(shared_redis);
+  let saml_service = Arc::new(myoxus_application::auth::SamlService::new(
+    state.auth().store.clone(),
+    state.redis_port(),
+  ));
+  let mfa_service = Arc::new(myoxus_application::auth::MfaService::new(
+    Arc::new(myoxus_infrastructure::auth::SqlxMfaStore::new(
+      pool.clone(),
+      state.config.crypto.private_key.clone(),
+    )),
+    state.redis_port(),
+  ));
+  let webauthn_service = Arc::new(myoxus_application::auth::WebAuthnService::new(
+    Arc::new(myoxus_infrastructure::auth::SqlxWebAuthnCredentialStore::new(
+      pool.clone(),
+    )),
+    state.redis_port(),
+  ));
+  let scim_service = Arc::new(myoxus_application::scim::ScimProvisioningService::new(
+    Arc::new(myoxus_infrastructure::scim::SqlxScimStore::new(pool.clone())),
+    state.admin_users(),
+    state.organization_repo().expect("org repo"),
+    state.organization_unit_type_repo().expect("unit type repo"),
+    state.organization_unit_repo().expect("unit repo"),
+    state
+      .organization_unit_lifecycle_service()
+      .expect("unit lifecycle")
+      .as_ref()
+      .clone(),
+    state.organization_unit_member_repo().expect("unit member repo"),
+    state.audit_recorder().clone(),
+  ));
+  state = state
+    .with_blob_gc_service(blob_gc_service)
+    .with_saml_service(saml_service)
+    .with_mfa_service(mfa_service)
+    .with_webauthn_service(webauthn_service)
+    .with_scim_service(scim_service);
 
   if let Some(builder) = git_repository_builder {
     state = state.with_git_sync_repository_builder(builder);
@@ -1985,10 +2026,13 @@ async fn build_test_app_with_audit(
   let organization_project_request_repo: Arc<dyn myoxus_domain::repositories::OrganizationProjectRequestRepository> =
     Arc::new(PgOrganizationProjectRequestRepository::new(pool.clone()));
   let organization_unit_lifecycle_repo: Arc<dyn myoxus_domain::repositories::OrganizationUnitLifecycleRepository> =
-    Arc::new(PgOrganizationUnitLifecycleRepository::new(
-      pool.clone(),
-      serde_json::to_value(&config.oauth.providers).unwrap_or_else(|_| json!({})),
-    ));
+    Arc::new(
+      PgOrganizationUnitLifecycleRepository::new(
+        pool.clone(),
+        serde_json::to_value(&config.oauth.providers).unwrap_or_else(|_| json!({})),
+      )
+      .with_startup_saml_group_mapping(config.auth.saml.group_mapping.clone()),
+    );
   let organization_unit_lifecycle_service =
     Arc::new(myoxus_application::organization::OrganizationUnitLifecycleService::new(
       organization_unit_lifecycle_repo,
@@ -2046,6 +2090,42 @@ async fn build_test_app_with_audit(
     None,
     None,
   );
+  let saml_service = Arc::new(myoxus_application::auth::SamlService::new(
+    auth_store.clone(),
+    state.redis_port(),
+  ));
+  let mfa_service = Arc::new(myoxus_application::auth::MfaService::new(
+    Arc::new(myoxus_infrastructure::auth::SqlxMfaStore::new(
+      pool.clone(),
+      state.config.crypto.private_key.clone(),
+    )),
+    state.redis_port(),
+  ));
+  let webauthn_service = Arc::new(myoxus_application::auth::WebAuthnService::new(
+    Arc::new(myoxus_infrastructure::auth::SqlxWebAuthnCredentialStore::new(
+      pool.clone(),
+    )),
+    state.redis_port(),
+  ));
+  let scim_service = Arc::new(myoxus_application::scim::ScimProvisioningService::new(
+    Arc::new(myoxus_infrastructure::scim::SqlxScimStore::new(pool.clone())),
+    state.admin_users(),
+    state.organization_repo().expect("org repo"),
+    state.organization_unit_type_repo().expect("unit type repo"),
+    state.organization_unit_repo().expect("unit repo"),
+    state
+      .organization_unit_lifecycle_service()
+      .expect("unit lifecycle")
+      .as_ref()
+      .clone(),
+    state.organization_unit_member_repo().expect("unit member repo"),
+    state.audit_recorder().clone(),
+  ));
+  state = state
+    .with_saml_service(saml_service)
+    .with_mfa_service(mfa_service)
+    .with_webauthn_service(webauthn_service)
+    .with_scim_service(scim_service);
   let _ = state.refresh_config_overrides().await;
   let router = if production_mcp {
     state = state.with_api_key_service(ApiKeyService::new(Arc::new(SqlxApiKeyStore::new(pool.clone()))));

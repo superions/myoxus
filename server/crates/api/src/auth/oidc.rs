@@ -24,11 +24,12 @@ use crate::{
   error::ApiError,
   state::{ApiState, CacheLoadError},
 };
-use myoxus_application::organization::oidc_sync::normalize_group_name;
+use myoxus_application::organization::idp_group_sync::normalize_group_name;
 use myoxus_application::organization::{
-  OidcGroupMapping, OidcGroupMappingRule, OidcGroupSyncAction, OidcGroupSyncError, OidcGroupSyncEvent,
-  OidcGroupSyncInput, OidcGroupSyncService, OidcMissingGroupsPolicy, OidcUnknownGroupsPolicy,
+  IdpGroupMapping, IdpGroupMappingRule, IdpGroupSyncAction, IdpGroupSyncError, IdpGroupSyncEvent, IdpGroupSyncInput,
+  IdpGroupSyncService, IdpMissingGroupsPolicy, IdpUnknownGroupsPolicy,
 };
+use myoxus_contracts::saml_config::SamlGroupMappingConfig;
 use myoxus_domain::audit::{AuditActor, AuditCategory, AuditEvent, AuditTarget};
 use myoxus_domain::entities::{OrganizationUnitMemberSource, OrganizationUnitRole};
 
@@ -367,17 +368,17 @@ fn parse_role(role: &str, field: &str) -> Result<OrganizationUnitRole, ApiError>
   }
 }
 
-fn group_mapping_from_config(mapping: &OAuthGroupMappingConfig) -> Result<OidcGroupMapping, ApiError> {
-  Ok(OidcGroupMapping {
+fn group_mapping_from_config(mapping: &OAuthGroupMappingConfig) -> Result<IdpGroupMapping, ApiError> {
+  Ok(IdpGroupMapping {
     default_role: parse_role(&mapping.default_role, "groupMapping.defaultRole")?,
-    remove_missing_oidc_memberships: mapping.remove_missing_oidc_memberships,
+    remove_missing_memberships: mapping.remove_missing_oidc_memberships,
     missing_groups_policy: match mapping.missing_groups_policy {
-      OAuthMissingGroupsPolicy::DenyLogin => OidcMissingGroupsPolicy::DenyLogin,
-      OAuthMissingGroupsPolicy::AllowWithoutMemberships => OidcMissingGroupsPolicy::AllowWithoutMemberships,
+      OAuthMissingGroupsPolicy::DenyLogin => IdpMissingGroupsPolicy::DenyLogin,
+      OAuthMissingGroupsPolicy::AllowWithoutMemberships => IdpMissingGroupsPolicy::AllowWithoutMemberships,
     },
     unknown_groups: match mapping.unknown_groups {
-      OAuthUnknownGroupsPolicy::Ignore => OidcUnknownGroupsPolicy::Ignore,
-      OAuthUnknownGroupsPolicy::DenyLogin => OidcUnknownGroupsPolicy::DenyLogin,
+      OAuthUnknownGroupsPolicy::Ignore => IdpUnknownGroupsPolicy::Ignore,
+      OAuthUnknownGroupsPolicy::DenyLogin => IdpUnknownGroupsPolicy::DenyLogin,
     },
     mappings: mapping
       .mappings
@@ -391,7 +392,47 @@ fn group_mapping_from_config(mapping: &OAuthGroupMappingConfig) -> Result<OidcGr
           ),
           data: None,
         })?;
-        Ok(OidcGroupMappingRule {
+        Ok(IdpGroupMappingRule {
+          provider_group: rule.provider_group.clone(),
+          target_unit_id,
+          role: rule
+            .role
+            .as_deref()
+            .map(|role| parse_role(role, "groupMapping.mappings[].role"))
+            .transpose()?,
+        })
+      })
+      .collect::<Result<Vec<_>, ApiError>>()?,
+  })
+}
+
+pub(crate) fn idp_group_mapping_from_saml_config(
+  mapping: &SamlGroupMappingConfig,
+) -> Result<IdpGroupMapping, ApiError> {
+  Ok(IdpGroupMapping {
+    default_role: parse_role(&mapping.default_role, "groupMapping.defaultRole")?,
+    remove_missing_memberships: mapping.remove_missing_saml_memberships,
+    missing_groups_policy: match mapping.missing_groups_policy {
+      OAuthMissingGroupsPolicy::DenyLogin => IdpMissingGroupsPolicy::DenyLogin,
+      OAuthMissingGroupsPolicy::AllowWithoutMemberships => IdpMissingGroupsPolicy::AllowWithoutMemberships,
+    },
+    unknown_groups: match mapping.unknown_groups {
+      OAuthUnknownGroupsPolicy::Ignore => IdpUnknownGroupsPolicy::Ignore,
+      OAuthUnknownGroupsPolicy::DenyLogin => IdpUnknownGroupsPolicy::DenyLogin,
+    },
+    mappings: mapping
+      .mappings
+      .iter()
+      .map(|rule| {
+        let target_unit_id = Uuid::parse_str(&rule.target_unit_id).map_err(|_| ApiError::BadRequest {
+          name: "SAML_GROUP_MAPPING_INVALID".into(),
+          message: format!(
+            "groupMapping targetUnitId for '{}' is not a valid UUID",
+            rule.provider_group
+          ),
+          data: None,
+        })?;
+        Ok(IdpGroupMappingRule {
           provider_group: rule.provider_group.clone(),
           target_unit_id,
           role: rule
@@ -448,13 +489,6 @@ pub(crate) fn validate_login_claims(
 }
 
 /// Reconcile IdP groups into OU memberships for the OIDC source only.
-///
-/// The configured group claim is authoritative for `source=oidc` memberships:
-/// mapped groups are upserted, missing mapped groups are removed when
-/// configured, and manual/import/LDAP/SCIM memberships are never deleted or
-/// overwritten. This keeps IdP-driven access separate from administrator-owned
-/// exceptions while still allowing fail-closed login when required claims are
-/// absent or unknown groups are not allowed.
 pub(crate) async fn reconcile_group_memberships(
   state: &ApiState,
   provider: &str,
@@ -463,11 +497,39 @@ pub(crate) async fn reconcile_group_memberships(
   provider_groups: Option<&[String]>,
   mapping: &OAuthGroupMappingConfig,
 ) -> Result<(), ApiError> {
+  let normalized_mapping = group_mapping_from_config(mapping)?;
+  reconcile_idp_group_memberships(
+    state,
+    OrganizationUnitMemberSource::Oidc,
+    provider,
+    provider_subject,
+    user_id,
+    provider_groups,
+    &normalized_mapping,
+  )
+  .await
+}
+
+/// Shared provider-agnostic OU reconciliation entrypoint for OIDC (`source=oidc`)
+/// and SAML (`source=saml`).
+pub(crate) async fn reconcile_idp_group_memberships(
+  state: &ApiState,
+  source: OrganizationUnitMemberSource,
+  provider: &str,
+  provider_subject: &str,
+  user_id: Uuid,
+  provider_groups: Option<&[String]>,
+  normalized_mapping: &IdpGroupMapping,
+) -> Result<(), ApiError> {
+  let prefix = match source {
+    OrganizationUnitMemberSource::Saml => "SAML",
+    _ => "OIDC",
+  };
   if state
     .auth()
     .get_user_by_id(user_id)
     .await
-    .map_err(|_| ApiError::Internal("failed to resolve OIDC account".into()))?
+    .map_err(|_| ApiError::Internal(format!("failed to resolve {prefix} account")))?
     .is_none()
   {
     return Err(ApiError::Forbidden {
@@ -476,73 +538,92 @@ pub(crate) async fn reconcile_group_memberships(
     });
   }
   let unit_repo = state.organization_unit_repo().ok_or_else(|| {
-    ApiError::Internal("OIDC group mapping requires the organization unit repository to be configured".into())
+    ApiError::Internal(format!(
+      "{prefix} group mapping requires the organization unit repository to be configured"
+    ))
   })?;
   let member_repo = state.organization_unit_member_repo().ok_or_else(|| {
-    ApiError::Internal("OIDC group mapping requires the organization unit member repository to be configured".into())
+    ApiError::Internal(format!(
+      "{prefix} group mapping requires the organization unit member repository to be configured"
+    ))
   })?;
 
-  let normalized_mapping = group_mapping_from_config(mapping)?;
-  let service = OidcGroupSyncService::new(unit_repo, member_repo);
+  let service = IdpGroupSyncService::new(unit_repo, member_repo);
   let report = service
-    .reconcile(OidcGroupSyncInput {
+    .reconcile(IdpGroupSyncInput {
       user_id,
+      source,
       provider,
       provider_subject,
       provider_groups,
-      mapping: &normalized_mapping,
+      mapping: normalized_mapping,
     })
     .await
-    .map_err(map_oidc_sync_error)?;
-  record_oidc_sync_audit(state, user_id, provider, &report.events).await;
+    .map_err(|err| map_idp_sync_error(prefix, err))?;
+  record_idp_sync_audit(state, source, user_id, provider, &report.events).await;
   tracing::info!(
     user_id = %user_id,
+    source = source.as_str(),
     provider,
     desired_memberships = report.desired_memberships,
     ignored_unmapped_groups = report.ignored_unmapped_groups,
     event_count = report.events.len(),
-    "oidc group memberships reconciled"
+    "idp group memberships reconciled"
   );
   Ok(())
 }
 
-fn map_oidc_sync_error(error: OidcGroupSyncError) -> ApiError {
+pub(crate) fn map_idp_sync_error(prefix: &str, error: IdpGroupSyncError) -> ApiError {
   match error {
-    OidcGroupSyncError::GroupsClaimMissing => ApiError::Forbidden {
-      name: "OIDC_GROUPS_CLAIM_MISSING".into(),
-      message: "OIDC groups claim is required for this provider".into(),
+    IdpGroupSyncError::GroupsClaimMissing => ApiError::Forbidden {
+      name: format!("{prefix}_GROUPS_CLAIM_MISSING"),
+      message: format!("{prefix} groups claim is required for this provider"),
     },
-    OidcGroupSyncError::UnknownGroups(count) => ApiError::Forbidden {
-      name: "OIDC_GROUPS_UNMAPPED".into(),
-      message: format!("{count} OIDC groups are not mapped to organization units"),
+    IdpGroupSyncError::UnknownGroups(count) => ApiError::Forbidden {
+      name: format!("{prefix}_GROUPS_UNMAPPED"),
+      message: format!("{count} {prefix} groups are not mapped to organization units"),
     },
-    OidcGroupSyncError::TargetUnitMissing(unit_id) => ApiError::BadRequest {
-      name: "OIDC_GROUP_MAPPING_INVALID".into(),
+    IdpGroupSyncError::TargetUnitMissing(unit_id) => ApiError::BadRequest {
+      name: format!("{prefix}_GROUP_MAPPING_INVALID"),
       message: format!("groupMapping targetUnitId '{unit_id}' does not exist"),
       data: None,
     },
-    OidcGroupSyncError::TargetUnitInactive(unit_id) => ApiError::BadRequest {
-      name: "OIDC_GROUP_MAPPING_INACTIVE".into(),
+    IdpGroupSyncError::TargetUnitInactive(unit_id) => ApiError::BadRequest {
+      name: format!("{prefix}_GROUP_MAPPING_INACTIVE"),
       message: format!("groupMapping targetUnitId '{unit_id}' is inactive"),
       data: None,
     },
-    OidcGroupSyncError::Repository(message) => ApiError::Internal(message),
+    IdpGroupSyncError::UnsupportedSource(source) => {
+      ApiError::Internal(format!("unsupported IdP group sync source '{source}'"))
+    }
+    IdpGroupSyncError::Repository(message) => ApiError::Internal(message),
   }
 }
 
-async fn record_oidc_sync_audit(state: &ApiState, user_id: Uuid, provider: &str, events: &[OidcGroupSyncEvent]) {
+async fn record_idp_sync_audit(
+  state: &ApiState,
+  source: OrganizationUnitMemberSource,
+  user_id: Uuid,
+  provider: &str,
+  events: &[IdpGroupSyncEvent],
+) {
+  let sync_kind = match source {
+    OrganizationUnitMemberSource::Saml => "saml_sync",
+    _ => "oidc_sync",
+  };
   for event in events {
-    let event_key = match event.action {
-      OidcGroupSyncAction::Added => "organization.member.oidc_sync.add",
-      OidcGroupSyncAction::Updated => "organization.member.oidc_sync.update",
-      OidcGroupSyncAction::Removed => "organization.member.oidc_sync.remove",
-      OidcGroupSyncAction::SkippedConflict => "organization.member.oidc_sync.skipped_conflict",
+    let action_suffix = match event.action {
+      IdpGroupSyncAction::Added => "add",
+      IdpGroupSyncAction::Updated => "update",
+      IdpGroupSyncAction::Removed => "remove",
+      IdpGroupSyncAction::SkippedConflict => "skipped_conflict",
     };
+    let event_key = format!("organization.member.{sync_kind}.{action_suffix}");
     state
       .audit_recorder()
       .record(
         AuditEvent::mutation(
-          event_key,
+          &event_key,
           AuditCategory::Organization,
           Some(AuditTarget::entity("organization_unit_member", event.unit_id, None)),
           AuditActor::system(),
@@ -552,6 +633,7 @@ async fn record_oidc_sync_audit(state: &ApiState, user_id: Uuid, provider: &str,
           Some(serde_json::json!({
             "user_id": user_id.to_string(),
             "unit_id": event.unit_id.to_string(),
+            "source": source.as_str(),
             "provider": provider,
             "action": event.action,
             "role": event.role.map(|role| role.as_str()),

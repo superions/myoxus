@@ -971,8 +971,28 @@ async fn public_assets_are_served_only_after_manifest_materialization() {
     "assets must not be public before the document route materializes the manifest"
   );
 
-  let (doc_status, doc_body, _) = get(&app, format!("/public/{workspace_id}/{doc_id}")).await;
+  let (doc_status, doc_body, doc_headers) = get(&app, format!("/public/{workspace_id}/{doc_id}")).await;
   assert_eq!(doc_status, http::StatusCode::OK);
+  let doc_csp = doc_headers
+    .get(http::header::CONTENT_SECURITY_POLICY)
+    .expect("public document HTML must include Content-Security-Policy")
+    .to_str()
+    .expect("utf8 CSP header");
+  assert!(
+    doc_csp.contains("default-src 'none'")
+      && doc_csp.contains("object-src 'none'")
+      && doc_csp.contains("base-uri 'none'")
+      && !doc_csp.contains("script-src 'unsafe-inline'"),
+    "public document HTML CSP must enforce strict script isolation: {doc_csp}"
+  );
+  assert_eq!(
+    doc_headers
+      .get(http::header::REFERRER_POLICY)
+      .expect("public document HTML must include Referrer-Policy")
+      .to_str()
+      .expect("utf8 Referrer-Policy header"),
+    "strict-origin-when-cross-origin"
+  );
   assert!(
     doc_body.contains(&asset_route),
     "document HTML should use manifest public asset URL: {doc_body}"
@@ -1071,8 +1091,28 @@ async fn public_route_renders_update_only_imported_markdown_with_materialized_bl
   let asset_hash = hex::encode(hasher.finalize());
   let asset_route = format!("/public-assets/{workspace_id}/{doc_id}/{asset_hash}/fixture.svg");
 
-  let (doc_status, doc_body, _) = get(&app, format!("/public/{workspace_id}/{doc_id}")).await;
+  let (doc_status, doc_body, doc_headers) = get(&app, format!("/public/{workspace_id}/{doc_id}")).await;
   assert_eq!(doc_status, http::StatusCode::OK);
+  let doc_csp = doc_headers
+    .get(http::header::CONTENT_SECURITY_POLICY)
+    .expect("public document HTML must include Content-Security-Policy")
+    .to_str()
+    .expect("utf8 CSP header");
+  assert!(
+    doc_csp.contains("default-src 'none'")
+      && doc_csp.contains("object-src 'none'")
+      && doc_csp.contains("base-uri 'none'")
+      && !doc_csp.contains("script-src 'unsafe-inline'"),
+    "public document HTML CSP must enforce strict script isolation: {doc_csp}"
+  );
+  assert_eq!(
+    doc_headers
+      .get(http::header::REFERRER_POLICY)
+      .expect("public document HTML must include Referrer-Policy")
+      .to_str()
+      .expect("utf8 Referrer-Policy header"),
+    "strict-origin-when-cross-origin"
+  );
   assert!(
     doc_body.contains("Rendered "),
     "public body must not be blank: {doc_body}"
@@ -1123,8 +1163,35 @@ async fn public_route_renders_update_only_imported_markdown_with_materialized_bl
   assert_eq!(
     asset_headers
       .get(http::header::CONTENT_TYPE)
-      .and_then(|value| value.to_str().ok()),
-    Some("image/svg+xml")
+      .expect("public asset Content-Type")
+      .to_str()
+      .expect("utf8 Content-Type"),
+    "image/svg+xml"
+  );
+  assert_eq!(
+    asset_headers
+      .get(http::header::CONTENT_SECURITY_POLICY)
+      .expect("public asset must enforce sandbox CSP")
+      .to_str()
+      .expect("utf8 CSP"),
+    "sandbox allow-downloads"
+  );
+  assert_eq!(
+    asset_headers
+      .get(http::header::X_CONTENT_TYPE_OPTIONS)
+      .expect("public asset must set nosniff")
+      .to_str()
+      .expect("utf8 nosniff"),
+    "nosniff"
+  );
+  let disposition = asset_headers
+    .get(http::header::CONTENT_DISPOSITION)
+    .expect("public asset must set Content-Disposition")
+    .to_str()
+    .expect("utf8 Content-Disposition");
+  assert!(
+    disposition.contains("filename=\"fixture.svg\""),
+    "unexpected public asset Content-Disposition: {disposition}"
   );
 
   std::fs::remove_file(storage_path).expect("cleanup imported public asset fixture file");

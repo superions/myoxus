@@ -295,13 +295,86 @@ test("GuardService defers local-create doc checks until available, stops on term
   await vi.waitFor(() => expect(read$.value).toBe(true));
   expect(gql).toHaveBeenCalledTimes(1);
 
-  // 2. Terminal 403 must not enter an unbounded retry loop.
+  // 2. Terminal 403 and absent-document replies must fail closed on Browser Web
+  //    without entering a retry loop, clearing any prior grants.
+  guard.primeIndexedDocPermissions([
+    { docId: "denied-doc", externalId: "denied-doc", canPublish: true },
+  ]);
+  const deniedPublish$ = guard.can$("Doc_Publish", "denied-doc");
+  const deniedPublishSub = deniedPublish$.subscribe();
+  expect(deniedPublish$.value).toBe(true);
+
   gql.mockClear();
+  const deniedRead$ = guard.can$("Doc_Read", "denied-doc");
+  const deniedSub = deniedRead$.subscribe();
   gql.mockRejectedValueOnce(failure("ACCESS_DENIED"));
   guard.revalidateCan("Doc_Read", "denied-doc");
-  await vi.waitFor(() => expect(gql).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(deniedRead$.value).toBe(false));
+  expect(deniedPublish$.value).toBeUndefined();
   await new Promise((resolve) => setTimeout(resolve, 400));
   expect(gql).toHaveBeenCalledTimes(1);
+  deniedSub.unsubscribe();
+  deniedPublishSub.unsubscribe();
+
+  gql.mockClear();
+  const missingRead$ = guard.can$("Doc_Read", "missing-doc");
+  const missingSub = missingRead$.subscribe();
+  gql.mockResolvedValueOnce({ workspace: { doc: null } } as never);
+  guard.revalidateCan("Doc_Read", "missing-doc");
+  await vi.waitFor(() => expect(missingRead$.value).toBe(false));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(gql).toHaveBeenCalledTimes(1);
+  missingSub.unsubscribe();
+
+  // 2b. Transient 5xx errors must never latch a permanent denial on Browser Web.
+  vi.useFakeTimers();
+  try {
+    gql.mockClear();
+    const transientRead$ = guard.can$("Doc_Read", "transient-doc");
+    const transientSub = transientRead$.subscribe();
+    const serverError = new UserFriendlyError({
+      name: "INTERNAL_SERVER_ERROR",
+      type: "INTERNAL_SERVER_ERROR",
+      code: "INTERNAL_SERVER_ERROR",
+      status: 503,
+      message: "Service Unavailable",
+    });
+    gql
+      .mockRejectedValueOnce(serverError)
+      .mockRejectedValueOnce(serverError)
+      .mockRejectedValueOnce(serverError)
+      .mockRejectedValueOnce(serverError);
+    guard.revalidateCan("Doc_Read", "transient-doc");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(gql).toHaveBeenCalledTimes(4);
+    expect(transientRead$.value).toBeUndefined();
+    transientSub.unsubscribe();
+  } finally {
+    vi.useRealTimers();
+  }
+
+  // 2c. Expired session (401 / AUTHENTICATION_REQUIRED) stops retrying without
+  //     overwriting an already-open document's Doc_Read grant into a false
+  //     "You don't have permission" screen while the session-expiry banner
+  //     prompts the user to sign in again.
+  gql.mockClear();
+  const authExpiredRead$ = guard.can$("Doc_Read", "fresh-doc");
+  const authExpiredSub = authExpiredRead$.subscribe();
+  expect(authExpiredRead$.value).toBe(true);
+  gql.mockRejectedValueOnce(
+    new UserFriendlyError({
+      name: "AUTHENTICATION_REQUIRED",
+      type: "AUTHENTICATION_REQUIRED",
+      code: "AUTHENTICATION_REQUIRED",
+      status: 401,
+      message: "authentication required",
+    }),
+  );
+  guard.revalidateCan("Doc_Read", "fresh-doc");
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(gql).toHaveBeenCalledTimes(1);
+  expect(authExpiredRead$.value).toBe(true);
+  authExpiredSub.unsubscribe();
 
   // 3. Burst workspace permission revalidations coalesce into one request.
   gql.mockClear();

@@ -3,7 +3,7 @@
   "uid": "myoxus-observability",
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "30s",
   "panels": [
     {
@@ -12,16 +12,58 @@
       "targets": [{ "expr": "myoxus_request_throughput_rps" }]
     },
     {
-      "title": "HTTP Error Rate",
-      "type": "timeseries",
-      "targets": [{ "expr": "myoxus_request_error_rate" }]
-    },
-    {
-      "title": "HTTP Latency (avg/max ms)",
+      "title": "HTTP 5xx Error Rate",
       "type": "timeseries",
       "targets": [
-        { "expr": "myoxus_request_latency_avg_ms", "legendFormat": "avg" },
-        { "expr": "myoxus_request_latency_max_ms", "legendFormat": "max" }
+        {
+          "expr": "sum(rate(myoxus_http_requests_total{status_class=\"5xx\"}[5m])) / clamp_min(sum(rate(myoxus_http_requests_total[5m])), 0.001)",
+          "legendFormat": "5xx ratio"
+        },
+        {
+          "expr": "myoxus_request_error_rate",
+          "legendFormat": "4xx+5xx cumulative ratio"
+        }
+      ]
+    },
+    {
+      "title": "HTTP p95 Latency by Route Group (s)",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, route_group) (rate(myoxus_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{route_group}} p95"
+        }
+      ]
+    },
+    {
+      "title": "Storage Route Errors",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "sum(rate(myoxus_http_requests_total{route_group=\"storage\",status_class=\"5xx\"}[5m]))",
+          "legendFormat": "storage 5xx/s"
+        }
+      ]
+    },
+    {
+      "title": "Readiness & Mandatory Dependencies",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "myoxus_ready_status", "legendFormat": "/ready" },
+        {
+          "expr": "myoxus_readiness_dependency_up",
+          "legendFormat": "{{dependency}}"
+        }
+      ]
+    },
+    {
+      "title": "Database Pool Connections",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "myoxus_db_pool_connections",
+          "legendFormat": "{{state}}"
+        }
       ]
     },
     {
@@ -35,22 +77,26 @@
       ]
     },
     {
-      "title": "Permanently Failed Worker Jobs",
+      "title": "Worker Queue Lag (s)",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "myoxus_worker_queue_failed",
+          "expr": "myoxus_worker_queue_lag_seconds",
           "legendFormat": "{{queue}}"
         }
       ]
     },
     {
-      "title": "Database Pool Connections",
+      "title": "Permanently Failed & Dead-Letter Worker Jobs",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "myoxus_db_pool_connections",
-          "legendFormat": "{{state}}"
+          "expr": "myoxus_worker_queue_failed",
+          "legendFormat": "{{queue}} failed"
+        },
+        {
+          "expr": "myoxus_worker_queue_dead_letter",
+          "legendFormat": "{{queue}} dead_letter"
         }
       ]
     },

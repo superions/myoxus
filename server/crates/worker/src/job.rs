@@ -1,5 +1,6 @@
 //! Job types for the Redis-based BullMQ-compatible worker queue.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
@@ -85,6 +86,12 @@ pub struct Job {
   /// Return value from a successfully completed job.
   #[serde(rename = "returnvalue")]
   pub return_value: Option<serde_json::Value>,
+  /// Optional W3C trace context (`traceparent`, `tracestate`) captured when the
+  /// job was enqueued so worker spans correlate with originating HTTP requests.
+  /// Omitted when tracing is disabled and defaulted on older serialized jobs
+  /// for rolling-upgrade compatibility.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub trace_context: Option<BTreeMap<String, String>>,
 }
 
 /// Options controlling job execution behaviour.
@@ -171,4 +178,44 @@ pub enum JobError {
   /// A permanent error — the job will be moved to the failed set immediately.
   #[error("permanent: {0}")]
   Permanent(String),
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn job_trace_context_is_backward_compatible_and_omitted_when_none() {
+    let legacy_json = r#"{
+      "id": "1",
+      "name": "pdf-export",
+      "data": {"doc_id": "abc"},
+      "opts": {"maxAttempts": 3, "backoff": {"type": "exponential", "delayMs": 1000}, "delayMs": null},
+      "timestamp": 1700000000000,
+      "attemptsMade": 0,
+      "finishedOn": null,
+      "failedReason": null,
+      "heartbeat": null,
+      "returnvalue": null
+    }"#;
+    let decoded: Job = serde_json::from_str(legacy_json).expect("legacy job JSON without trace_context must decode");
+    assert!(decoded.trace_context.is_none());
+
+    let encoded_none = serde_json::to_string(&decoded).expect("serialize job without trace_context");
+    assert!(
+      !encoded_none.contains("trace_context"),
+      "trace_context must be omitted when None: {encoded_none}"
+    );
+
+    let mut with_trace = decoded;
+    let mut carrier = BTreeMap::new();
+    carrier.insert(
+      "traceparent".to_string(),
+      "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".to_string(),
+    );
+    with_trace.trace_context = Some(carrier.clone());
+    let encoded_some = serde_json::to_string(&with_trace).expect("serialize job with trace_context");
+    let roundtrip: Job = serde_json::from_str(&encoded_some).expect("roundtrip job with trace_context");
+    assert_eq!(roundtrip.trace_context, Some(carrier));
+  }
 }

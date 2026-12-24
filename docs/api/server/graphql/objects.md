@@ -18,6 +18,20 @@ An API / personal access token record (without the plaintext secret).
 | `id`<br>[UUID](./scalars.md#uuid)! |  |
 | `name`<br>`String`! |  |
 
+## ActiveSessionType
+
+Active authenticated session projection for self-service session inventory.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `expiresAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `id`<br>`ID`! |  |
+| `ipAddress`<br>`String` |  |
+| `isCurrent`<br>`Boolean`! |  |
+| `userAgent`<br>`String` |  |
+
 ## AdminAllSharedLinkEdgeType
 
 <!-- prettier-ignore -->
@@ -708,6 +722,7 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `configChangelog`<br>\[[ConfigChangelogEntryType](./objects.md#configchangelogentrytype)!\]! | `limit`: `Int`! = 50<br>`offset`: `Int`! = 0<br><br>Configuration changelog. \*\*Deprecated\*\* — use \`adminAuditLog(filter: { category: "config" })\` instead. This resolver is kept for backwards compatibility with the existing admin UI. Internally it reads from \`admin\_audit\_log\` filtered to \`category = "config"\`. |
 | `configureGitTokenRotation`<br>[GitTokenRotationStatus](./objects.md#gittokenrotationstatus)! | `input`: [ConfigureGitTokenRotationInput](./inputs.md#configuregittokenrotationinput)! |
 | `createChangePasswordUrl`<br>`String`! | `callbackUrl`: `String`<br>`userId`: `String`!<br><br>Create a change-password URL for a user (replaces flat-root \`createChangePasswordUrl\`). |
+| `createScimToken`<br>[AdminScimTokenSecret](./objects.md#adminscimtokensecret)! | `label`: `String`!<br><br>Create a new hashed SCIM 2.0 bearer token; plaintext secret is returned strictly once. |
 | `createUser`<br>[UserType](./objects.md#usertype)! | `input`: [CreateUserInput](./inputs.md#createuserinput)!<br><br>Create a user (replaces flat-root \`createUser\`). |
 | `deactivateOrganizationUnit`<br>`Boolean`! | `id`: `ID`! |
 | `deactivateOrganizationUnitType`<br>`Boolean`! | `id`: `ID`! |
@@ -741,6 +756,7 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `flushTelemetry`<br>[AdminTelemetryFlushResultType](./objects.md#admintelemetryflushresulttype)! | Trigger an immediate telemetry flush in the running API process. |
 | `gitTokenRotationProviders`<br>\[[GitTokenRotationProvider](./enums.md#gittokenrotationprovider)!\]! |  |
 | `gitTokenRotationStatus`<br>[GitTokenRotationStatus](./objects.md#gittokenrotationstatus) | `profileId`: `String`! |
+| `importSamlIdpMetadata`<br>[AdminSamlMetadataImportResult](./objects.md#adminsamlmetadataimportresult)! | `url`: `String`<br>`xml`: `String`<br><br>Import SAML 2.0 IdP metadata from an uploaded XML document or HTTPS metadata URL. |
 | `importTemplate`<br>[TemplateImportResultType](./objects.md#templateimportresulttype)! | `file`: [Upload](./scalars.md#upload)!<br><br>Import a template bundle (replaces \`templateRegistry { importTemplate(...) }\`). |
 | `importUsers`<br>\[[UserImportResultType](./unions.md#userimportresulttype)!\]! | `input`: [ImportUsersInput](./inputs.md#importusersinput)!<br><br>Import multiple users (replaces flat-root \`importUsers\`). |
 | `loggingConfig`<br>[GqlLoggingConfig](./objects.md#gqlloggingconfig)! | Admin logging config (replaces flat-root \`loggingConfig\`). |
@@ -792,8 +808,11 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `resumeWorkspaceContentCleanup`<br>[WorkspaceContentOperationType](./objects.md#workspacecontentoperationtype)! | `operationId`: [UUID](./scalars.md#uuid)!<br><br>Resume the durable semantic step for an operator-reviewed \`cleanup\_required\` operation. |
 | `retireTemplateAssignment`<br>`Boolean`! | `policyId`: `ID`!<br><br>Retire a template assignment (replaces \`templateRegistry { retireTemplateAssignment(...) }\`). |
 | `retryJob`<br>[AdminQueueMutationResultType](./objects.md#adminqueuemutationresulttype)! | `jobId`: `String`!<br>`queueName`: `String`!<br><br>Retry a failed job. |
+| `revokeScimToken`<br>[AdminScimToken](./objects.md#adminscimtoken)! | `id`: `ID`!<br><br>Revoke an active SCIM 2.0 bearer token immediately. |
+| `rotateScimToken`<br>[AdminScimTokenSecret](./objects.md#adminscimtokensecret)! | `id`: `ID`!<br><br>Rotate an existing SCIM 2.0 bearer token, revoking the previous secret and issuing a replacement. |
 | `runBlobGc`<br>[AdminBlobGcReportType](./objects.md#adminblobgcreporttype)! | `batchSize`: `Int`<br>`confirm`: `Boolean`!<br>`gracePeriodHours`: `Int`<br><br>Audited, explicitly confirmed execution of Mark-and-Sweep Blob GC (bytes deleted before DB metadata). |
 | `runGitTokenRotationNow`<br>[GitTokenRotationStatus](./objects.md#gittokenrotationstatus)! | `profileId`: `String`! |
+| `scimTokens`<br>\[[AdminScimToken](./objects.md#adminscimtoken)!\]! | List SCIM 2.0 bearer tokens (redacted metadata only; raw secrets are never returned). |
 | `sendTestEmail`<br>`Boolean`! | `config`: [JSON](./scalars.md#json)!<br><br>Send a test email (replaces flat-root \`sendTestEmail\`). |
 | `serverDirectories`<br>\[[ServerDirectory](./objects.md#serverdirectory)!\]! | Returns disk usage information for all server-managed directories. Each entry contains the path, whether it exists on the server filesystem, and current size/free-space metrics. I/O is performed in blocking threads via \`myoxus\_infrastructure::disk\` so this is safe under the async runtime. |
 | `serverInfo`<br>[AdminServerInfoType](./objects.md#adminserverinfotype)! |  |
@@ -818,6 +837,7 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `templateRevisions`<br>\[[TemplateRevisionType](./objects.md#templaterevisiontype)!\]! | `skip`: `Int`! = 0<br>`take`: `Int`! = 20<br>`templateId`: `ID`!<br><br>List revisions for a template (replaces \`templateRegistry { templateRevisions(...) }\`). |
 | `testCopilotProvider`<br>[AdminCopilotProviderTestResult](./objects.md#admincopilotprovidertestresult)! | `input`: [AdminCopilotProviderTestInput](./inputs.md#admincopilotprovidertestinput)!<br><br>Probe chat, tool-calling, and vision capabilities of one Copilot provider/model. |
 | `testOidcProvider`<br>[AdminOidcProviderTestResult](./objects.md#adminoidcprovidertestresult)! | `config`: [JSON](./scalars.md#json)!<br>`sampleClaims`: [JSON](./scalars.md#json)<br><br>Test a generic OIDC provider config without returning secrets or raw claims. |
+| `testSamlProvider`<br>[AdminSamlDiagnosticResult](./objects.md#adminsamldiagnosticresult)! | `config`: [JSON](./scalars.md#json)<br><br>Run non-mutating SAML 2.0 SP diagnostics (config, certificates, SP keypair, metadata URL, OU mappings). |
 | `themeCatalog`<br>[ThemeCatalogType](./objects.md#themecatalogtype)! | Server-owned theme/font/branding catalog. Admin-only. |
 | `transcriptionStatus`<br>[AdminTranscriptionStatusType](./objects.md#admintranscriptionstatustype)! |  |
 | `triggerCleanupTrashedDocEmbeddings`<br>`Int`! | Clean up search embeddings for deleted (trashed) documents. Removes stale entries from \`search\_content\` for docs whose \`deleted\_at\` is set in the \`docs\` table. |
@@ -867,6 +887,87 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `workspaceTemplateInstances`<br>\[[WorkspaceTemplateInstanceType](./objects.md#workspacetemplateinstancetype)!\]! | `workspaceId`: `String`!<br><br>List template instances for a workspace (replaces \`templateRegistry { workspaceTemplateInstances(...) }\`). |
 | `workspaceTemplateSources`<br>[WorkspaceTemplateSourcePageType](./objects.md#workspacetemplatesourcepagetype)! | `skip`: `Int`! = 0<br>`take`: `Int`! = 50<br>`workspaceId`: `ID`!<br><br>Read native workspace templates without importing or materializing sources. |
 
+## AdminSamlCertificateInfo
+
+Summary of one configured IdP X.509 signing certificate.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `expired`<br>`Boolean`! |  |
+| `expiresWithin30Days`<br>`Boolean`! |  |
+| `issuer`<br>`String`! |  |
+| `notAfter`<br>`String`! |  |
+| `notBefore`<br>`String`! |  |
+| `sha256Fingerprint`<br>`String`! |  |
+| `subject`<br>`String`! |  |
+
+## AdminSamlDiagnosticCheck
+
+Structured result of one diagnostic check executed by \`admin.testSamlProvider\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `detail`<br>`String`! |  |
+| `name`<br>`String`! |  |
+| `ok`<br>`Boolean`! |  |
+
+## AdminSamlDiagnosticResult
+
+Complete SAML 2.0 SP diagnostic report returned by \`admin.testSamlProvider\`. Never echoes private keys, secrets, or raw upstream responses.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `acsUrl`<br>`String`! |  |
+| `certificates`<br>\[[AdminSamlCertificateInfo](./objects.md#adminsamlcertificateinfo)!\]! |  |
+| `checks`<br>\[[AdminSamlDiagnosticCheck](./objects.md#adminsamldiagnosticcheck)!\]! |  |
+| `metadataUrl`<br>`String`! |  |
+| `ok`<br>`Boolean`! |  |
+| `spEntityId`<br>`String`! |  |
+| `spKeypairConfigured`<br>`Boolean`! |  |
+| `warnings`<br>\[`String`!\]! |  |
+
+## AdminSamlMetadataImportResult
+
+Parsed IdP metadata returned by \`admin.importSamlIdpMetadata\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `entityId`<br>`String`! |  |
+| `nameIdFormats`<br>\[`String`!\]! |  |
+| `signingCerts`<br>\[`String`!\]! |  |
+| `ssoUrl`<br>`String`! |  |
+| `warnings`<br>\[`String`!\]! |  |
+
+## AdminScimToken
+
+Redacted SCIM 2.0 bearer token metadata exposed in Admin Security.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `active`<br>`Boolean`! |  |
+| `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `createdBy`<br>`ID` |  |
+| `id`<br>`ID`! |  |
+| `label`<br>`String`! |  |
+| `lastUsedAt`<br>[DateTime](./scalars.md#datetime) |  |
+| `revokedAt`<br>[DateTime](./scalars.md#datetime) |  |
+| `tokenPrefix`<br>`String`! |  |
+
+## AdminScimTokenSecret
+
+One-time creation/rotation response containing the plaintext SCIM bearer token.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `plaintextToken`<br>`String`! |  |
+| `token`<br>[AdminScimToken](./objects.md#adminscimtoken)! |  |
+
 ## AdminServerInfoType
 
 Admin-only server information type. Superset of \`ServerConfigType\`, additionally exposing fields that should not be visible to unauthenticated users. Accessible only via \`admin { serverInfo { ... } }\`.
@@ -881,6 +982,7 @@ Admin-only server information type. Superset of \`ServerConfigType\`, additional
 | `calendarCalDAVProviders`<br>\[[CalendarCalDAVProviderPresetObjectType](./objects.md#calendarcaldavproviderpresetobjecttype)!\]! |  |
 | `calendarProviders`<br>\[[CalendarProviderType](./enums.md#calendarprovidertype)!\]! |  |
 | `client`<br>[ServerClientConfigType](./objects.md#serverclientconfigtype)! | Client settings (admin-configurable). Includes the operator-set download URL. |
+| `clientCompatibility`<br>[ClientCompatibility](./objects.md#clientcompatibility)! | Non-blocking Server ↔ Desktop version compatibility floors. Separate from Browser Web's \`clientUpdateControl\` control plane. |
 | `credentialsRequirement`<br>[CredentialsRequirementType](./objects.md#credentialsrequirementtype)! |  |
 | `deploymentType`<br>[ServerDeploymentType](./enums.md#serverdeploymenttype)! |  |
 | `features`<br>\[[ServerFeature](./enums.md#serverfeature)!\]! |  |
@@ -892,6 +994,8 @@ Admin-only server information type. Superset of \`ServerConfigType\`, additional
 | `name`<br>`String`! |  |
 | `oauthProviders`<br>\[[OAuthProviderType](./enums.md#oauthprovidertype)!\]! |  |
 | `preview`<br>[ServerPreviewClientConfigType](./objects.md#serverpreviewclientconfigtype)! | Public request-lifecycle budgets for the private preview consumer. All renderer and cache limits remain operator-private. |
+| `samlDisplayName`<br>`String` | Configured button label for SAML 2.0 SSO when usable. |
+| `samlEnabled`<br>`Boolean`! | Whether SP-initiated SAML 2.0 SSO is enabled and usable for browser sign-in. |
 | `transcription`<br>[TranscriptionCapabilityType](./objects.md#transcriptioncapabilitytype)! | Capability is resolved outside the cached serverConfig value so a live config change or observed service failure cannot leave stale readiness. |
 | `type`<br>`String`! | Legacy \`type\` field — alias for \`deploymentType\` as a string. The web client queries this field by name; \`type\` is a Rust keyword so we expose it via the graphql rename attribute. |
 | `version`<br>`String`! |  |
@@ -1844,6 +1948,16 @@ A single message in a Copilot conversation.
 | `params`<br>[JSON](./scalars.md#json) |  |
 | `role`<br>`String`! |  |
 | `streamObjects`<br>\[[StreamObject](./objects.md#streamobject)!\] |  |
+
+## ClientCompatibility
+
+Non-blocking Server ↔ Desktop version compatibility floors exposed in \`serverConfig\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `minDesktopVersion`<br>`String`! | Minimum Desktop client SemVer version compatible with this server. |
+| `minWebSocketProtocolVersion`<br>`String`! | Minimum Socket.IO sync client SemVer version accepted by this server. |
 
 ## ClientUpdateCompletion
 
@@ -5491,6 +5605,7 @@ Reduced user view shown to callers who are not permitted to see full profile det
 | `approveMember`<br>`Boolean`! | `userId`: `String`!<br>`workspaceId`: `String`! |
 | `archiveWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [WorkspaceTagLifecycleInput](./inputs.md#workspacetaglifecycleinput)! |
 | `attachDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [AttachDatabaseRowContentDocumentInput](./inputs.md#attachdatabaserowcontentdocumentinput)!<br><br>Attach an existing readable document as optional Row content. |
+| `beginTotpEnrollment`<br>[TotpEnrollmentSetupType](./objects.md#totpenrollmentsetuptype)! | Begin local TOTP MFA enrollment and return the one-time secret and \`otpauth://\` URI. |
 | `bootstrapWorkspaceTags`<br>[WorkspaceTagBootstrapResultObjectType](./objects.md#workspacetagbootstrapresultobjecttype)! | `input`: [BootstrapWorkspaceTagsInput](./inputs.md#bootstrapworkspacetagsinput)! |
 | `bulkApplyDatabaseCellPatches`<br>[DatabaseBulkOperationResult](./objects.md#databasebulkoperationresult)! | `input`: [BulkApplyDatabaseCellPatchesInput](./inputs.md#bulkapplydatabasecellpatchesinput)! |
 | `bulkClearDatabaseCellValue`<br>[DatabaseBulkOperationResult](./objects.md#databasebulkoperationresult)! | `input`: [BulkClearDatabaseCellValueInput](./inputs.md#bulkcleardatabasecellvalueinput)! |
@@ -5510,6 +5625,7 @@ Reduced user view shown to callers who are not permitted to see full profile det
 | `configureTaskPreparation`<br>[TaskPreparationConfiguration](./objects.md#taskpreparationconfiguration)! | `input`: [ConfigureTaskPreparationInput](./inputs.md#configuretaskpreparationinput)! |
 | `configureTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [ConfigureTaskRecurrenceInput](./inputs.md#configuretaskrecurrenceinput)! |
 | `confirmTaskCorrections`<br>[TaskMaintenance](./objects.md#taskmaintenance)! | `input`: [ConfirmTaskCorrectionsInput](./inputs.md#confirmtaskcorrectionsinput)! |
+| `confirmTotpEnrollment`<br>[TotpRecoveryCodesPayload](./objects.md#totprecoverycodespayload)! | `code`: `String`!<br><br>Confirm local TOTP MFA enrollment with a 6-digit code and return single-use recovery codes once. |
 | `controlWorkspaceEventRecurrence`<br>[CalendarEventType](./objects.md#calendareventtype)! | `action`: [CalendarTimingAction](./enums.md#calendartimingaction)!<br>`eventId`: `String`!<br>`expectedRevision`: `Int`!<br>`workspaceId`: `String`! |
 | `createBlobUpload`<br>[BlobUploadInitType](./objects.md#blobuploadinittype)! | `key`: `String`!<br>`mime`: `String`!<br>`size`: `Int`!<br>`workspaceId`: `String`! |
 | `createComment`<br>[CommentObjectType](./objects.md#commentobjecttype)! | `attachmentKeys`: \[`String`!\]<br>`body`: [JSON](./scalars.md#json)<br>`docId`: `String`<br>`docText`: `String`<br>`input`: [CommentCreateInput](./inputs.md#commentcreateinput)<br>`parentCommentId`: `String`<br>`selectionAnchor`: [SelectionAnchorInput](./inputs.md#selectionanchorinput)<br>`workspaceId`: `String` |
@@ -5556,11 +5672,13 @@ Reduced user view shown to callers who are not permitted to see full profile det
 | `deleteEventTag`<br>`Boolean`! | `tagId`: `String`!<br>`workspaceId`: `String`!<br><br>Delete a workspace event tag. Events referencing the tag will have their \`tag\_id\` set to NULL (FK SET NULL). |
 | `deleteFolder`<br>[DeleteFolderResult](./objects.md#deletefolderresult)! | `folderId`: `String`!<br>`workspaceId`: `String`!<br><br>Delete an Organizer folder subtree in a single Yjs transaction, cascading soft-deletion onto bound subtree overviews and cleaning orphaned folder settings. |
 | `deleteOverviewDocument`<br>[DeleteOverviewDocumentResult](./objects.md#deleteoverviewdocumentresult)! | `folderId`: `String`<br>`workspaceId`: `String`!<br><br>Remove the scope binding and immediately hard-delete the bound \`doc\_kind = 'overview'\` document and its \`meta.pages\` entry. |
+| `deletePasskey`<br>`Boolean`! | `id`: `ID`!<br><br>Delete a registered Passkey / WebAuthn credential owned by the caller. |
 | `deleteReply`<br>`Boolean`! | `id`: `String`! |
 | `deleteWorkspace`<br>`Boolean`! | `id`: `String`! |
 | `deleteWorkspaceEvent`<br>`Boolean`! | `eventId`: `String`!<br>`instanceStart`: [DateTime](./scalars.md#datetime)<br>`scope`: [NativeEventScope](./enums.md#nativeeventscope)!<br>`workspaceId`: `String`!<br><br>Delete a workspace-native calendar event. scope=All removes the master (FK cascade removes overrides). scope=This adds an EXDATE, hiding the single occurrence. Returns \`FORBIDDEN\` for external events (INV-CAL-NATIVE-02). |
 | `deleteWorkspaceTagPermanently`<br>`Boolean`! | `input`: [WorkspaceTagLifecycleInput](./inputs.md#workspacetaglifecycleinput)! |
 | `detachDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [DetachDatabaseRowContentDocumentInput](./inputs.md#detachdatabaserowcontentdocumentinput)!<br><br>Detach optional Row content without deleting the document. |
+| `disableTotpMfa`<br>`Boolean`! | `code`: `String`!<br><br>Disable local TOTP MFA after verifying a live TOTP or recovery code and rotate session epoch. |
 | `disableWorkspaceAutomation`<br>[WorkspaceAutomationType](./objects.md#workspaceautomationtype)! | `input`: [DisableWorkspaceAutomationInput](./inputs.md#disableworkspaceautomationinput)! |
 | `emptyWorkspaceTrash`<br>[DeleteDocumentsPermanentlyPayload](./objects.md#deletedocumentspermanentlypayload)! | `input`: [EmptyWorkspaceTrashInput](./inputs.md#emptyworkspacetrashinput)! |
 | `endTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [TaskRecurrenceControlInput](./inputs.md#taskrecurrencecontrolinput)! |
@@ -5594,8 +5712,10 @@ Reduced user view shown to callers who are not permitted to see full profile det
 | `readAllNotifications`<br>`Boolean`! |  |
 | `readNotification`<br>`Boolean`! | `id`: `String`! |
 | `recolorWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [RecolorWorkspaceTagInput](./inputs.md#recolorworkspacetaginput)! |
+| `regenerateMfaRecoveryCodes`<br>[TotpRecoveryCodesPayload](./objects.md#totprecoverycodespayload)! | `code`: `String`!<br><br>Regenerate single-use MFA recovery codes after verifying a live TOTP code. |
 | `releaseDeletedBlobs`<br>`Boolean`! | `workspaceId`: `String`! |
 | `removeAvatar`<br>[RemoveAvatar](./objects.md#removeavatar)! |  |
+| `renamePasskey`<br>[PasskeyCredentialType](./objects.md#passkeycredentialtype)! | `id`: `ID`!<br>`label`: `String`!<br><br>Rename a registered Passkey / WebAuthn credential owned by the caller. |
 | `renameWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [RenameWorkspaceTagInput](./inputs.md#renameworkspacetaginput)! |
 | `reopenComment`<br>[CommentType](./objects.md#commenttype)! | `commentId`: `String`! |
 | `reorderDatabaseFields`<br>\[[DatabaseFieldType](./objects.md#databasefieldtype)!\]! | `input`: [ReorderDatabaseFieldsInput](./inputs.md#reorderdatabasefieldsinput)! |
@@ -5616,7 +5736,9 @@ Reduced user view shown to callers who are not permitted to see full profile det
 | `retryWorkspaceContentOperation`<br>[WorkspaceContentOperationType](./objects.md#workspacecontentoperationtype)! | `operationId`: [UUID](./scalars.md#uuid)!<br><br>Re-authorize failed content work or a successful Extract's pending Git work. |
 | `retryWorkspaceCreation`<br>[WorkspaceCreationResultType](./objects.md#workspacecreationresulttype) | `input`: [RetryWorkspaceCreationInput](./inputs.md#retryworkspacecreationinput)!<br><br>Retry addresses the existing actor-bound receipt; no allocation input or new result identity is accepted through this recovery command. |
 | `retryWorkspaceImportCleanup`<br>[WorkspaceImportType](./objects.md#workspaceimporttype)! | `workspaceImportId`: `ID`! |
+| `revokeActiveSession`<br>`Boolean`! | `sessionId`: `ID`!<br><br>Revoke one active session owned by the caller (fails closed on foreign session IDs). |
 | `revokeMember`<br>`Boolean`! | `userId`: `String`!<br>`workspaceId`: `String`! |
+| `revokeOtherSessions`<br>`Int`! | Revoke all other active sessions owned by the caller, preserving the current session. |
 | `revokeUserAccessToken`<br>`Boolean`! | `id`: `String`! |
 | `revokeWorkspaceInviteLink`<br>`Boolean`! | `workspaceId`: `String`! |
 | `saveAssistantSetup`<br>[UserPreferencesType](./objects.md#userpreferencestype)! | `expectedUserId`: `ID`!<br>`input`: [SaveAssistantSetupInput](./inputs.md#saveassistantsetupinput)! |
@@ -6109,6 +6231,20 @@ Paginated result for recently-updated docs.
 | `pageInfo`<br>[PageInfoType](./objects.md#pageinfotype)! |  |
 | `totalCount`<br>`Int`! |  |
 
+## PasskeyCredentialType
+
+Registered Passkey / WebAuthn credential metadata (never exposes public key bytes).
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `aaguid`<br>`String` |  |
+| `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `id`<br>`ID`! |  |
+| `label`<br>`String`! |  |
+| `lastUsedAt`<br>[DateTime](./scalars.md#datetime) |  |
+| `transports`<br>\[`String`!\]! |  |
+
 ## PasswordLimitsType
 
 Minimum and maximum accepted password lengths.
@@ -6595,6 +6731,7 @@ Minimal public user profile exposed in invitation and document-share contexts.
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
 | --- | --- |
+| `activeSessions`<br>\[[ActiveSessionType](./objects.md#activesessiontype)!\]! | List all active (non-revoked, unexpired) sessions owned by the authenticated caller. |
 | `aggregate`<br>[SearchAggregateType](./objects.md#searchaggregatetype)! | `language`: `String`<br>`query`: `String`!<br>`workspaceId`: `String`! |
 | `calendarAccounts`<br>\[[CalendarAccountType](./objects.md#calendaraccounttype)!\]! |  |
 | `calendarCaldavProviders`<br>\[`String`!\]! |  |
@@ -6927,6 +7064,7 @@ Top-level server configuration object returned by \`serverConfig\` query. Provid
 | `calendarCalDAVProviders`<br>\[[CalendarCalDAVProviderPresetObjectType](./objects.md#calendarcaldavproviderpresetobjecttype)!\]! |  |
 | `calendarProviders`<br>\[[CalendarProviderType](./enums.md#calendarprovidertype)!\]! |  |
 | `client`<br>[ServerClientConfigType](./objects.md#serverclientconfigtype)! | Client settings (admin-configurable). Includes the operator-set download URL. |
+| `clientCompatibility`<br>[ClientCompatibility](./objects.md#clientcompatibility)! | Non-blocking Server ↔ Desktop version compatibility floors. Separate from Browser Web's \`clientUpdateControl\` control plane. |
 | `credentialsRequirement`<br>[CredentialsRequirementType](./objects.md#credentialsrequirementtype)! |  |
 | `deploymentType`<br>[ServerDeploymentType](./enums.md#serverdeploymenttype)! |  |
 | `features`<br>\[[ServerFeature](./enums.md#serverfeature)!\]! |  |
@@ -6938,6 +7076,8 @@ Top-level server configuration object returned by \`serverConfig\` query. Provid
 | `name`<br>`String`! |  |
 | `oauthProviders`<br>\[[OAuthProviderType](./enums.md#oauthprovidertype)!\]! |  |
 | `preview`<br>[ServerPreviewClientConfigType](./objects.md#serverpreviewclientconfigtype)! | Public request-lifecycle budgets for the private preview consumer. All renderer and cache limits remain operator-private. |
+| `samlDisplayName`<br>`String` | Configured button label for SAML 2.0 SSO when usable. |
+| `samlEnabled`<br>`Boolean`! | Whether SP-initiated SAML 2.0 SSO is enabled and usable for browser sign-in. |
 | `transcription`<br>[TranscriptionCapabilityType](./objects.md#transcriptioncapabilitytype)! | Capability is resolved outside the cached serverConfig value so a live config change or observed service failure cannot leave stale readiness. |
 | `type`<br>`String`! | Legacy \`type\` field — alias for \`deploymentType\` as a string. The web client queries this field by name; \`type\` is a Rust keyword so we expose it via the graphql rename attribute. |
 | `version`<br>`String`! |  |
@@ -7618,6 +7758,26 @@ A template revision as exposed via GraphQL.
 | `timezone`<br>`String`! |  |
 | `to`<br>[DateTime](./scalars.md#datetime)! |  |
 
+## TotpEnrollmentSetupType
+
+One-time TOTP enrollment secret and \`otpauth://\` provisioning URI returned before MFA confirmation. Never returned again once enabled.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `issuer`<br>`String`! |  |
+| `otpauthUri`<br>`String`! |  |
+| `secret`<br>`String`! |  |
+
+## TotpRecoveryCodesPayload
+
+One-time plaintext recovery codes returned upon TOTP confirmation or regeneration.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `recoveryCodes`<br>\[`String`!\]! |  |
+
 ## TranscriptionCapabilityType
 
 <!-- prettier-ignore -->
@@ -7864,6 +8024,7 @@ Storage usage for a user or workspace (returned by usage queries).
 | Field and return type | Arguments and description |
 | --- | --- |
 | `accessTokens`<br>\[[AccessToken](./objects.md#accesstoken)!\]! |  |
+| `activeSessions`<br>\[[ActiveSessionType](./objects.md#activesessiontype)!\]! | Active (non-revoked, unexpired) sessions owned by this user. |
 | `assistantPackages`<br>\[[AssistantPackage](./objects.md#assistantpackage)!\]! | `context`: [AssistantContext](./enums.md#assistantcontext)! |
 | `avatarUrl`<br>`String` |  |
 | `calendarAccounts`<br>\[[CalendarAccountObjectType](./objects.md#calendaraccountobjecttype)!\]! |  |
@@ -7875,8 +8036,13 @@ Storage usage for a user or workspace (returned by usage queries).
 | `hasPassword`<br>`Boolean`! |  |
 | `id`<br>[UUID](./scalars.md#uuid)! |  |
 | `isAdmin`<br>`Boolean`! |  |
+| `mfaConfirmedAt`<br>[DateTime](./scalars.md#datetime) | Timestamp when local TOTP MFA enrollment was confirmed, if enabled. |
+| `mfaEnabled`<br>`Boolean`! | Whether local TOTP multi-factor authentication is currently enabled. |
+| `mfaRecoveryCodesRemaining`<br>`Int`! | Number of unused single-use MFA recovery codes remaining for this account. |
+| `mfaRequiredByPolicy`<br>`Boolean`! | Whether instance MFA policy (\`auth.mfa.require\_for\_\*\`) requires MFA for this user. |
 | `name`<br>`String` |  |
 | `notifications`<br>[PaginatedNotificationObjectType](./objects.md#paginatednotificationobjecttype)! | `filter`: [NotificationListFilterInput](./inputs.md#notificationlistfilterinput)<br>`pagination`: [PaginationInput](./inputs.md#paginationinput)! |
+| `passkeys`<br>\[[PasskeyCredentialType](./objects.md#passkeycredentialtype)!\]! | Registered Passkeys / WebAuthn credentials owned by this user. |
 | `preferences`<br>[UserPreferencesType](./objects.md#userpreferencestype)! |  |
 | `prepareWorkspaceAssistant`<br>[PreparedWorkspaceAssistant](./objects.md#preparedworkspaceassistant)! | `input`: [PrepareWorkspaceAssistantInput](./inputs.md#prepareworkspaceassistantinput)! |
 | `quota`<br>[UserQuotaType](./objects.md#userquotatype)! |  |
@@ -8724,8 +8890,10 @@ Authorized list snippet backed only by the asynchronous search projection.
 | Field and return type | Arguments and description |
 | --- | --- |
 | `assetIds`<br>\[`ID`!\]! |  |
+| `confluence`<br>[JSON](./scalars.md#json) |  |
 | `databaseIds`<br>\[`ID`!\]! |  |
 | `documentIds`<br>\[`ID`!\]! |  |
+| `notion`<br>[JSON](./scalars.md#json) |  |
 | `okf`<br>[JSON](./scalars.md#json) |  |
 | `tagIds`<br>\[`ID`!\]! |  |
 | `vault`<br>[JSON](./scalars.md#json) |  |

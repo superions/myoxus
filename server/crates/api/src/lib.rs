@@ -41,6 +41,7 @@ pub(crate) mod mcp_phase6_database;
 pub(crate) mod mcp_phase6_ops;
 pub mod metrics_worker;
 pub mod organization;
+pub mod otlp;
 pub mod pdf_export_adapter;
 pub mod pdf_export_cleanup;
 pub(crate) mod presentation_mcp;
@@ -600,15 +601,73 @@ fn build_router_with_options(
   let health_router = Router::new()
     .route("/health", get(health))
     .route("/ready", get(ready))
-    .route("/live", get(live))
     .route("/metrics", get(metrics))
     .route("/metrics/prometheus", get(metrics_prometheus))
-    .with_state(state.clone());
+    .with_state(state.clone())
+    .route("/live", get(live));
 
   let mut router = Router::new()
     .route("/info", get(info_handler))
     .route("/api/auth/preflight", post(auth::preflight))
     .route("/api/auth/sign-in", post(auth::sign_in))
+    .route(
+      "/scim/v2/ServiceProviderConfig",
+      get(handlers::scim::service_provider_config_handler),
+    )
+    .route("/scim/v2/ResourceTypes", get(handlers::scim::resource_types_handler))
+    .route(
+      "/scim/v2/ResourceTypes/{id}",
+      get(handlers::scim::resource_type_by_id_handler),
+    )
+    .route("/scim/v2/Schemas", get(handlers::scim::schemas_handler))
+    .route("/scim/v2/Schemas/{id}", get(handlers::scim::schema_by_id_handler))
+    .route(
+      "/scim/v2/Users",
+      get(handlers::scim::list_users_handler).post(handlers::scim::create_user_handler),
+    )
+    .route(
+      "/scim/v2/Users/{id}",
+      get(handlers::scim::get_user_handler)
+        .put(handlers::scim::replace_user_handler)
+        .patch(handlers::scim::patch_user_handler)
+        .delete(handlers::scim::delete_user_handler),
+    )
+    .route(
+      "/scim/v2/Groups",
+      get(handlers::scim::list_groups_handler).post(handlers::scim::create_group_handler),
+    )
+    .route(
+      "/scim/v2/Groups/{id}",
+      get(handlers::scim::get_group_handler)
+        .put(handlers::scim::replace_group_handler)
+        .patch(handlers::scim::patch_group_handler)
+        .delete(handlers::scim::delete_group_handler),
+    )
+    .route("/api/auth/mfa/verify", post(auth::mfa_verify))
+    .route(
+      "/api/auth/mfa/enroll-challenge/begin",
+      post(auth::mfa_enroll_challenge_begin),
+    )
+    .route(
+      "/api/auth/mfa/enroll-challenge/confirm",
+      post(auth::mfa_enroll_challenge_confirm),
+    )
+    .route(
+      "/api/auth/webauthn/register/begin",
+      post(auth::webauthn::register_begin),
+    )
+    .route(
+      "/api/auth/webauthn/register/finish",
+      post(auth::webauthn::register_finish),
+    )
+    .route(
+      "/api/auth/webauthn/authenticate/begin",
+      post(auth::webauthn::authenticate_begin),
+    )
+    .route(
+      "/api/auth/webauthn/authenticate/finish",
+      post(auth::webauthn::authenticate_finish),
+    )
     .route("/api/auth/magic-link", post(auth::magic_link_sign_in))
     .route("/api/auth/open-app/sign-in-code", post(auth::open_app_sign_in_code))
     .route("/api/auth/open-app/sign-in", post(auth::open_app_sign_in))
@@ -633,6 +692,9 @@ fn build_router_with_options(
       "/api/calendar/oauth/callback",
       get(auth::oauth::oauth_callback_get).post(auth::oauth::oauth_callback),
     )
+    .route("/api/auth/saml/metadata", get(auth::saml::saml_metadata))
+    .route("/api/auth/saml/login", get(auth::saml::saml_login))
+    .route("/api/auth/saml/acs", post(auth::saml::saml_acs))
     .route(
       "/.well-known/oauth-protected-resource/mcp",
       get(auth::mcp_oauth::protected_resource_metadata_handler),
@@ -1074,7 +1136,7 @@ async fn graphql_handler(
     .and_then(|v| v.to_str().ok());
   let request = async_graphql::http::receive_batch_body(
     content_type,
-    Cursor::new(body.to_vec()),
+    Cursor::new(body),
     async_graphql::http::MultipartOptions::default(),
   )
   .await
@@ -1086,6 +1148,7 @@ async fn graphql_handler(
 
   let request = request
     .data::<Arc<ApiState>>(Arc::new(state))
+    .data::<crate::graphql::utils::RequestSessionCache>(crate::graphql::utils::RequestSessionCache::default())
     .data::<crate::client_context::ClientContext>(crate::client_context::ClientContext::from_headers(&headers))
     .data::<HeaderMap>(headers);
 

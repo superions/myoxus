@@ -255,7 +255,15 @@ struct StaticPolicy(WorkspaceImportPolicy);
 #[async_trait]
 impl WorkspaceImportPolicyProvider for StaticPolicy {
   async fn current_policy(&self) -> WorkspaceImportPolicy {
-    self.0
+    self.0.clone()
+  }
+}
+
+fn default_test_mime_policy() -> myoxus_application::mime_policy::MimePolicyConfig {
+  myoxus_application::mime_policy::MimePolicyConfig {
+    allowlist: Vec::new(),
+    blocklist: Vec::new(),
+    mode: myoxus_application::mime_policy::MimeValidationMode::Warn,
   }
 }
 
@@ -403,6 +411,7 @@ fn build_service(pool: &PgPool) -> TestImportService {
       limits: WorkspaceImportLimits::default(),
       staging_retention_hours: 24,
       job_timeout_seconds: 120,
+      mime_policy: default_test_mime_policy(),
     })),
   ));
   TestImportService {
@@ -947,10 +956,12 @@ async fn obsidian_vault_materializes_native_documents_metadata_and_organizer_onc
     .read_blob(&format!("{target_workspace_id}/{primary_image_target}"))
     .await
     .expect("actual definition image bytes");
-  assert_eq!(
-    bytes.data.as_ref(),
-    br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>"#
-  );
+  let expected_sanitized_svg = myoxus_application::svg_sanitizer::sanitize_svg(
+    br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>"#,
+  )
+  .expect("sanitize expected pixel.svg")
+  .bytes;
+  assert_eq!(bytes.data.as_ref(), expected_sanitized_svg.as_slice());
 
   let blob_count: i64 = sqlx::query_scalar("SELECT count(*) FROM blobs WHERE workspace_id = $1")
     .bind(target_workspace_id)
@@ -1857,7 +1868,10 @@ async fn persisted_document_migration_appends_once_without_snapshot_bypass() {
       let update = match &document.content {
         DecodedDocumentContent::YjsV1(update) => update.clone(),
         DecodedDocumentContent::SnapshotBlocks(blocks) => yjs::snapshot_blocks_to_yjs(blocks).unwrap(),
-        DecodedDocumentContent::MarkdownUtf8(_) => return false,
+        DecodedDocumentContent::MarkdownUtf8(_)
+        | DecodedDocumentContent::HtmlUtf8(_)
+        | DecodedDocumentContent::CsvUtf8(_)
+        | DecodedDocumentContent::ConfluenceXhtmlUtf8(_) => return false,
       };
       yjs::extract_legacy_database_blocks(&update)
         .map(|blocks| blocks.iter().any(|block| !block.is_reference_only()))
@@ -1869,7 +1883,12 @@ async fn persisted_document_migration_appends_once_without_snapshot_bypass() {
     DecodedDocumentContent::SnapshotBlocks(blocks) => {
       yjs::snapshot_blocks_to_yjs(&blocks).expect("snapshot fixture Yjs state")
     }
-    DecodedDocumentContent::MarkdownUtf8(_) => unreachable!("SQLite fixture cannot contain Markdown source"),
+    DecodedDocumentContent::MarkdownUtf8(_)
+    | DecodedDocumentContent::HtmlUtf8(_)
+    | DecodedDocumentContent::CsvUtf8(_)
+    | DecodedDocumentContent::ConfluenceXhtmlUtf8(_) => {
+      unreachable!("SQLite fixture cannot contain unprepared text source")
+    }
   };
   let auth_store = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
   let documents = DocService::new(Arc::new(SqlxDocStore::new(pool.clone())));
@@ -2022,6 +2041,14 @@ async fn apply_failure_compensates_partial_target_without_deleting_a_colliding_d
 }
 
 fn build_okf_service(pool: &PgPool, default_quota_mb: u64) -> (Arc<WorkspaceImportService>, tempfile::TempDir) {
+  build_okf_service_with_mime_policy(pool, default_quota_mb, default_test_mime_policy())
+}
+
+fn build_okf_service_with_mime_policy(
+  pool: &PgPool,
+  default_quota_mb: u64,
+  mime_policy: myoxus_application::mime_policy::MimePolicyConfig,
+) -> (Arc<WorkspaceImportService>, tempfile::TempDir) {
   let storage_root = tempfile::tempdir().expect("okf import storage root");
   let storage: Arc<dyn BlobStoragePort> = Arc::new(
     StorageAdapter::new_fs(storage_root.path().to_str().expect("UTF-8 storage path")).expect("storage adapter"),
@@ -2070,6 +2097,7 @@ fn build_okf_service(pool: &PgPool, default_quota_mb: u64) -> (Arc<WorkspaceImpo
         limits: WorkspaceImportLimits::default(),
         staging_retention_hours: 24,
         job_timeout_seconds: 120,
+        mime_policy,
       })),
     )
     .with_permissions(permissions)
@@ -2922,6 +2950,2247 @@ async fn okf_mode_a_enforces_acl_quota_and_atomic_rollback_with_blob_cleanup() {
     ],
     &[owner, reader, disabled_owner],
     &[ws],
+  )
+  .await;
+}
+
+#[tokio::test]
+async fn apply_rejects_blocked_mime_and_malicious_svg_with_clean_rollback_across_new_and_existing_modes() {
+  use myoxus_application::mime_policy::{MimePolicyConfig, MimeValidationMode};
+  use myoxus_application::workspace_import::CreateWorkspaceImportUploadOptions;
+  use myoxus_domain::workspace_import::{WorkspaceImportPlacementMode, WorkspaceImportTargetMode};
+
+  let pool = setup_pool().await;
+  let owner = create_user(&pool, "workspace_import_mime_svg_guard").await;
+  let existing_ws = create_workspace(&pool, owner).await;
+
+  let strict_no_png = MimePolicyConfig {
+    allowlist: vec!["image/svg+xml".to_string()],
+    blocklist: vec!["image/png".to_string()],
+    mode: MimeValidationMode::Strict,
+  };
+  let warn_allow_all = MimePolicyConfig {
+    allowlist: Vec::new(),
+    blocklist: Vec::new(),
+    mode: MimeValidationMode::Warn,
+  };
+  let (strict_service, _strict_root) = build_okf_service_with_mime_policy(&pool, 100, strict_no_png);
+  let (warn_service, _warn_root) = build_okf_service_with_mime_policy(&pool, 100, warn_allow_all);
+
+  // 1. New-workspace OKF apply with strict MIME policy blocking `image/png` fails closed & compensates.
+  let blocked_mime_zip = pack_zip(&build_okf_bundle_entries(None));
+  let import_new_mime = stage_bytes(
+    strict_service.as_ref(),
+    owner,
+    blocked_mime_zip.clone(),
+    Some(myoxus_workspace_import::WorkspaceImportFormat::OkfBundle),
+  )
+  .await;
+  run_preview(strict_service.as_ref(), owner, import_new_mime).await;
+  strict_service
+    .queue_apply(owner, import_new_mime)
+    .await
+    .expect("queue new-ws strict mime apply");
+  let res_new_mime = strict_service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: import_new_mime,
+      actor_id: owner,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("new-ws strict mime apply returns failed record");
+  assert_eq!(res_new_mime.status, WorkspaceImportStatus::Failed);
+  assert_eq!(res_new_mime.target_workspace_id, None);
+  assert_eq!(
+    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM workspaces WHERE owner_user_id = $1")
+      .bind(owner)
+      .fetch_one(&pool)
+      .await
+      .expect("owner workspace count after new-ws mime denial"),
+    1,
+    "failed new-workspace import must compensate hidden workspace cleanly"
+  );
+
+  // 2. Existing-workspace Mode (a) OKF apply with strict MIME policy blocking `image/png` fails closed & leaves zero blobs/docs.
+  let upload_existing_mime = strict_service
+    .create_upload_with_options(
+      owner,
+      CreateWorkspaceImportUploadOptions {
+        selected_format: Some(myoxus_workspace_import::WorkspaceImportFormat::OkfBundle),
+        target_mode: WorkspaceImportTargetMode::ExistingWorkspace,
+        target_workspace_id: Some(existing_ws),
+        target_folder_id: None,
+        placement_mode: WorkspaceImportPlacementMode::NewSubfolder,
+      },
+    )
+    .await
+    .expect("create existing-ws strict mime upload");
+  let hash_mime = hex::encode(Sha256::digest(&blocked_mime_zip));
+  let blocked_mime_len = blocked_mime_zip.len() as i64;
+  strict_service
+    .upload_part(
+      owner,
+      upload_existing_mime.import_id,
+      1,
+      &hash_mime,
+      Bytes::from(blocked_mime_zip),
+    )
+    .await
+    .expect("upload existing-ws strict mime part");
+  strict_service
+    .complete_upload(owner, upload_existing_mime.import_id, blocked_mime_len, &hash_mime)
+    .await
+    .expect("complete existing-ws strict mime upload");
+  run_preview(strict_service.as_ref(), owner, upload_existing_mime.import_id).await;
+  strict_service
+    .queue_apply(owner, upload_existing_mime.import_id)
+    .await
+    .expect("queue existing-ws strict mime apply");
+  let res_existing_mime = strict_service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: upload_existing_mime.import_id,
+      actor_id: owner,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("existing-ws strict mime apply returns failed record");
+  assert_eq!(res_existing_mime.status, WorkspaceImportStatus::Failed);
+  assert_eq!(
+    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM blobs WHERE workspace_id = $1")
+      .bind(existing_ws)
+      .fetch_one(&pool)
+      .await
+      .expect("existing workspace blobs after mime denial"),
+    0
+  );
+
+  // 3. Malicious SVG (nested `data:image/svg+xml` bomb) fails closed EVEN under Warn mode
+  // across BOTH new-workspace and existing-workspace Mode (a) apply paths.
+  let mut bad_svg_entries = build_okf_bundle_entries(None);
+  bad_svg_entries.retain(|(name, _)| name != "assets/diagram.png");
+  for (name, bytes) in &mut bad_svg_entries {
+    if name == "ops/runbook.md" {
+      let text = String::from_utf8(bytes.clone())
+        .unwrap()
+        .replace("diagram.png", "bomb.svg");
+      *bytes = text.into_bytes();
+    }
+  }
+  bad_svg_entries.push((
+    "assets/bomb.svg".to_string(),
+    br#"<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="/></svg>"#
+      .to_vec(),
+  ));
+  let bad_svg_zip = pack_zip(&bad_svg_entries);
+
+  let import_new_svg = stage_bytes(
+    warn_service.as_ref(),
+    owner,
+    bad_svg_zip.clone(),
+    Some(myoxus_workspace_import::WorkspaceImportFormat::OkfBundle),
+  )
+  .await;
+  run_preview(warn_service.as_ref(), owner, import_new_svg).await;
+  warn_service
+    .queue_apply(owner, import_new_svg)
+    .await
+    .expect("queue new-ws bad svg apply");
+  let res_new_svg = warn_service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: import_new_svg,
+      actor_id: owner,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("new-ws bad svg apply returns failed record");
+  assert_eq!(res_new_svg.status, WorkspaceImportStatus::Failed);
+
+  let upload_existing_svg = warn_service
+    .create_upload_with_options(
+      owner,
+      CreateWorkspaceImportUploadOptions {
+        selected_format: Some(myoxus_workspace_import::WorkspaceImportFormat::OkfBundle),
+        target_mode: WorkspaceImportTargetMode::ExistingWorkspace,
+        target_workspace_id: Some(existing_ws),
+        target_folder_id: None,
+        placement_mode: WorkspaceImportPlacementMode::NewSubfolder,
+      },
+    )
+    .await
+    .expect("create existing-ws bad svg upload");
+  let bad_svg_hash = hex::encode(Sha256::digest(&bad_svg_zip));
+  let bad_svg_len = bad_svg_zip.len() as i64;
+  warn_service
+    .upload_part(
+      owner,
+      upload_existing_svg.import_id,
+      1,
+      &bad_svg_hash,
+      Bytes::from(bad_svg_zip),
+    )
+    .await
+    .expect("upload existing-ws bad svg part");
+  warn_service
+    .complete_upload(owner, upload_existing_svg.import_id, bad_svg_len, &bad_svg_hash)
+    .await
+    .expect("complete existing-ws bad svg upload");
+  run_preview(warn_service.as_ref(), owner, upload_existing_svg.import_id).await;
+  warn_service
+    .queue_apply(owner, upload_existing_svg.import_id)
+    .await
+    .expect("queue existing-ws bad svg apply");
+  let res_existing_svg = warn_service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: upload_existing_svg.import_id,
+      actor_id: owner,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("existing-ws bad svg apply returns failed record");
+  assert_eq!(res_existing_svg.status, WorkspaceImportStatus::Failed);
+  assert_eq!(
+    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM workspaces WHERE owner_user_id = $1")
+      .bind(owner)
+      .fetch_one(&pool)
+      .await
+      .expect("owner workspace count after all denials"),
+    1
+  );
+  assert_eq!(
+    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM blobs WHERE workspace_id = $1")
+      .bind(existing_ws)
+      .fetch_one(&pool)
+      .await
+      .expect("existing workspace blobs after svg denial"),
+    0
+  );
+
+  cleanup_okf_case(
+    &pool,
+    &[
+      import_new_mime,
+      upload_existing_mime.import_id,
+      import_new_svg,
+      upload_existing_svg.import_id,
+    ],
+    &[owner],
+    &[existing_ws],
+  )
+  .await;
+}
+
+/// Build an import service with `DocumentGraphService` hooked onto `DocService`
+/// and a `SearchService` sharing the same PostgreSQL pool so integration tests
+/// verify persisted Document Graph edges and full-text search hits end to end.
+async fn build_notion_integration_harness(
+  pool: &PgPool,
+) -> (
+  TestImportService,
+  Arc<myoxus_application::document_graph::DocumentGraphService>,
+  Arc<myoxus_application::search::SearchIndexerService>,
+  DocService,
+  Arc<PgDatabaseRepository>,
+) {
+  build_integration_harness_with_mime_policy(pool, default_test_mime_policy()).await
+}
+
+async fn build_integration_harness_with_mime_policy(
+  pool: &PgPool,
+  mime_policy: myoxus_application::mime_policy::MimePolicyConfig,
+) -> (
+  TestImportService,
+  Arc<myoxus_application::document_graph::DocumentGraphService>,
+  Arc<myoxus_application::search::SearchIndexerService>,
+  DocService,
+  Arc<PgDatabaseRepository>,
+) {
+  let storage_root = tempfile::tempdir().expect("notion import storage root");
+  let storage: Arc<dyn BlobStoragePort> = Arc::new(
+    StorageAdapter::new_fs(storage_root.path().to_str().expect("UTF-8 storage path")).expect("storage adapter"),
+  );
+  let auth_store = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
+  let permissions = Arc::new(PermissionService::new(auth_store));
+  let documents = DocService::new(Arc::new(SqlxDocStore::new(pool.clone())));
+  let catalog = Arc::new(
+    myoxus_infrastructure::database_templates::load_database_template_catalog(
+      &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/databases"),
+    )
+    .expect("database catalog fixture"),
+  );
+  let database_repository = Arc::new(PgDatabaseRepository::new(pool.clone(), catalog.clone()));
+  let workspace_store = Arc::new(SqlxWorkspaceStore::new(pool.clone(), catalog.clone()));
+  let queue = Arc::new(RecordingQueue::default());
+
+  let metadata_repo =
+    Arc::new(myoxus_infrastructure::document_metadata::PgDocumentMetadataRepository::new(pool.clone()));
+  let metadata_service = Arc::new(myoxus_application::document_metadata::DocumentMetadataService::new(
+    metadata_repo,
+  ));
+  let graph_repo: Arc<dyn myoxus_domain::repositories::DocumentGraphRepository> = Arc::new(
+    myoxus_infrastructure::document_graph::PgDocumentGraphRepository::new(pool.clone()),
+  );
+  let graph_service = Arc::new(myoxus_application::document_graph::DocumentGraphService::new(
+    graph_repo,
+    Arc::new(documents.clone()),
+    permissions.clone(),
+    metadata_service,
+    Some(database_repository.clone()),
+    Some(database_repository.clone()),
+    Some(queue.clone()),
+    myoxus_application::document_graph::DocumentGraphLimits::default(),
+  ));
+  documents.set_document_graph_index_hook(graph_service.clone()).await;
+
+  let search_repo = Arc::new(myoxus_infrastructure::search::SqlxSearchRepository::new(pool.clone()));
+  let search_service = Arc::new(myoxus_application::search::SearchIndexerService::new(
+    queue.clone(),
+    search_repo,
+    Arc::new(documents.clone()),
+  ));
+
+  let databases = Arc::new(DatabaseServices::new(
+    database_repository.clone(),
+    documents.clone(),
+    permissions,
+    DatabaseLimits::default(),
+    workspace_store.clone(),
+    catalog,
+    myoxus_application::database::DatabaseServiceDependencies::disabled(),
+  ));
+  let blobs = Arc::new(BlobService::new(
+    Arc::new(SqlxBlobStore::new(pool.clone())),
+    storage.clone(),
+    "http://localhost:3001".to_string(),
+  ));
+  let repository: Arc<dyn WorkspaceImportRepository> = Arc::new(PgWorkspaceImportRepository::new(pool.clone()));
+  let service = Arc::new(WorkspaceImportService::new(
+    repository,
+    storage,
+    blobs,
+    workspace_store,
+    documents.clone(),
+    databases.import_export.clone(),
+    queue.clone(),
+    Arc::new(StaticPolicy(WorkspaceImportPolicy {
+      limits: WorkspaceImportLimits::default(),
+      staging_retention_hours: 24,
+      job_timeout_seconds: 120,
+      mime_policy,
+    })),
+  ));
+
+  (
+    TestImportService {
+      service,
+      queue,
+      _storage_root: storage_root,
+    },
+    graph_service,
+    search_service,
+    documents,
+    database_repository,
+  )
+}
+
+async fn drain_search_and_graph_for_workspace(
+  pool: &PgPool,
+  workspace_id: Uuid,
+  documents: &DocService,
+  graph_service: &myoxus_application::document_graph::DocumentGraphService,
+  search_service: &myoxus_application::search::SearchIndexerService,
+) {
+  let doc_rows: Vec<(Uuid, String)> = sqlx::query_as(
+    "SELECT id, COALESCE(title, '') FROM docs WHERE workspace_id = $1 AND is_workspace_root = false AND deleted_at IS NULL ORDER BY id",
+  )
+  .bind(workspace_id)
+  .fetch_all(pool)
+  .await
+  .expect("list imported workspace docs for indexing");
+
+  for (doc_id, title) in doc_rows {
+    graph_service
+      .reindex_document_now(workspace_id, doc_id)
+      .await
+      .expect("reindex imported doc into Document Graph");
+    let update = documents
+      .load_full_doc(workspace_id, doc_id)
+      .await
+      .expect("load imported doc Yjs state for FTS indexing");
+    let plain_text = yjs::extract_text_from_yjs(&update)
+      .map(|extracted| extracted.markdown)
+      .unwrap_or_default();
+    search_service
+      .process_payload(myoxus_application::search::SearchIndexJobPayload::Snapshot {
+        workspace_id,
+        doc_id,
+        title,
+        plain_text,
+      })
+      .await
+      .expect("index imported doc into search_content");
+  }
+}
+
+#[tokio::test]
+async fn notion_html_workspace_preview_apply_readback_with_organizer_embeds_relations_search_and_graph() {
+  use myoxus_domain::database::{
+    DatabaseCellValueData, DatabaseDefinitionRepository, DatabaseFieldConfig, DatabaseFieldType, DatabaseViewRepository,
+  };
+  use myoxus_domain::repositories::PageRequest;
+
+  let pool = setup_pool().await;
+  let actor = create_user(&pool, "notion_html_ws_import").await;
+  let (harness, graph_service, search_service, documents, db_repo) = build_notion_integration_harness(&pool).await;
+
+  let bytes = std::fs::read(fixture("notion-workspace-html-valid.zip")).expect("read notion html fixture");
+  let import_id = stage_bytes(
+    harness.service.as_ref(),
+    actor,
+    bytes,
+    Some(myoxus_workspace_import::WorkspaceImportFormat::NotionZip),
+  )
+  .await;
+  run_preview(harness.service.as_ref(), actor, import_id).await;
+
+  let preview_record = harness.service.status(actor, import_id).await.expect("preview status");
+  let preview_json = preview_record.preview.as_ref().expect("stored preview");
+  assert_eq!(preview_json["detectedFormat"], "notion_zip");
+  assert_eq!(preview_json["applyAllowed"], true);
+  assert_eq!(preview_json["counts"]["documents"], 6);
+  assert_eq!(preview_json["counts"]["databases"], 2);
+  assert_eq!(preview_json["counts"]["rows"], 4);
+  assert_eq!(preview_json["counts"]["assets"], 2);
+  let preview_text = preview_json.to_string();
+  for secret in [
+    "Product Handbook",
+    "Architecture Overview",
+    "Roadmap Tasks",
+    "Teams",
+    "diagram.png",
+    "spec.pdf",
+    "Ship Importer",
+  ] {
+    assert!(
+      !preview_text.contains(secret),
+      "persisted Notion preview JSON must redact '{secret}'"
+    );
+  }
+
+  harness
+    .service
+    .queue_apply(actor, import_id)
+    .await
+    .expect("queue apply");
+  let applied = harness
+    .service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("run apply");
+  assert_eq!(applied.status, WorkspaceImportStatus::Succeeded);
+  let workspace_id = applied.target_workspace_id.expect("published workspace id");
+
+  // 1. Verify Organizer folder hierarchy (`Product Handbook` -> `Architecture Overview`).
+  let organizer = OrganizerService::new(documents.clone())
+    .snapshot(workspace_id)
+    .await
+    .expect("organizer snapshot");
+  let mut flat_nodes = Vec::new();
+  organizer_nodes(&organizer.roots, &mut flat_nodes);
+  assert!(
+    flat_nodes
+      .iter()
+      .any(|n| n.row.row_type == "folder" && n.row.data == "Product Handbook"),
+    "Organizer must preserve nested Notion folder"
+  );
+
+  // 2. Verify Product Handbook blocks: callout, foldable toggle, rewritten image blob, native links.
+  let handbook_id: Uuid = sqlx::query_scalar(
+    "SELECT id FROM docs WHERE workspace_id = $1 AND title = 'Product Handbook' AND doc_kind = 'content'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Product Handbook doc");
+  let handbook_yjs = documents
+    .load_full_doc(workspace_id, handbook_id)
+    .await
+    .expect("load Product Handbook Yjs");
+  let handbook_proj = inspect_imported_editor_projection(&handbook_yjs);
+  assert_eq!(handbook_proj.callouts.len(), 2, "expected callout + foldable toggle");
+  assert!(
+    handbook_proj.callouts.iter().any(|(_, _, _, foldable, _)| !foldable),
+    "expected standard callout"
+  );
+  assert!(
+    handbook_proj
+      .callouts
+      .iter()
+      .any(|(_, title, _, foldable, default_open)| *foldable && !*default_open && title == "Release Checklist"),
+    "expected foldable Release Checklist toggle"
+  );
+  assert_eq!(handbook_proj.images, 1, "expected rewritten diagram.png image");
+  let diagram_blob_key = &handbook_proj.image_sources[0];
+  let blob_count: i64 = sqlx::query_scalar("SELECT count(*) FROM blobs WHERE workspace_id = $1 AND key = $2")
+    .bind(workspace_id)
+    .bind(diagram_blob_key)
+    .fetch_one(&pool)
+    .await
+    .expect("diagram blob lookup");
+  assert_eq!(
+    blob_count, 1,
+    "image sourceId must resolve to an uploaded workspace blob"
+  );
+
+  // 3. Verify reference-only `myoxus:database` embeds in host pages and real cross-DB relations.
+  let dbs = db_repo
+    .list_databases(
+      workspace_id,
+      PageRequest { offset: 0, limit: 20 },
+      myoxus_domain::database::DatabaseInventoryFilter::default(),
+    )
+    .await
+    .expect("list imported databases");
+  assert_eq!(dbs.len(), 2, "expected Teams and Roadmap Tasks databases");
+  let teams_summary = dbs.iter().find(|d| d.title == "Teams").expect("Teams DB");
+  let roadmap_summary = dbs
+    .iter()
+    .find(|d| d.title == "Roadmap Tasks")
+    .expect("Roadmap Tasks DB");
+
+  for (host_title, expected_db_id) in [("Teams", teams_summary.id), ("Roadmap Tasks", roadmap_summary.id)] {
+    let host_doc_id: Uuid =
+      sqlx::query_scalar("SELECT id FROM docs WHERE workspace_id = $1 AND title = $2 AND doc_kind = 'content'")
+        .bind(workspace_id)
+        .bind(host_title)
+        .fetch_one(&pool)
+        .await
+        .expect("database host page");
+    let host_yjs = documents
+      .load_full_doc(workspace_id, host_doc_id)
+      .await
+      .expect("load host page");
+    let proj = inspect_imported_editor_projection(&host_yjs);
+    assert_eq!(
+      proj.database_references, 1,
+      "{host_title} host page must contain 1 reference-only myoxus:database block"
+    );
+    let embedded_blocks = yjs::extract_legacy_database_blocks(&host_yjs).expect("extract database blocks");
+    assert_eq!(embedded_blocks.len(), 1);
+    assert!(embedded_blocks[0].is_reference_only());
+    assert_eq!(
+      embedded_blocks[0].server_database_id.as_deref(),
+      Some(expected_db_id.to_string().as_str()),
+      "{host_title} embed must point at its exact target database_id"
+    );
+    assert!(
+      embedded_blocks[0].server_view_id.is_some(),
+      "{host_title} embed must carry its default Table view_id"
+    );
+  }
+
+  let roadmap_rec = db_repo
+    .get_database(roadmap_summary.id)
+    .await
+    .expect("get roadmap db")
+    .expect("roadmap record");
+  let team_field = roadmap_rec
+    .fields
+    .iter()
+    .find(|f| f.name == "Team")
+    .expect("Roadmap Tasks Team field");
+  assert_eq!(team_field.field_type, DatabaseFieldType::Relation);
+  assert!(
+    matches!(&team_field.config, DatabaseFieldConfig::Relation(cfg) if cfg.target_database_id == teams_summary.id),
+    "Roadmap Tasks.Team must target Teams database"
+  );
+
+  let teams_rows = db_repo
+    .list_rows(teams_summary.id, PageRequest { offset: 0, limit: 20 })
+    .await
+    .expect("list teams rows");
+  let platform_row = teams_rows
+    .iter()
+    .find(|r| r.row.title == "Platform")
+    .expect("Platform row");
+  assert!(platform_row.row.owns_content_doc);
+  assert!(platform_row.row.content_document_id.is_some());
+
+  let roadmap_rows = db_repo
+    .list_rows(roadmap_summary.id, PageRequest { offset: 0, limit: 20 })
+    .await
+    .expect("list roadmap rows");
+  let ship_row = roadmap_rows
+    .iter()
+    .find(|r| r.row.title == "Ship Importer")
+    .expect("Ship Importer row");
+  assert!(ship_row.row.owns_content_doc);
+  let ship_doc_id = ship_row.row.content_document_id.expect("Ship Importer row doc");
+  let ship_doc_kind: String = sqlx::query_scalar("SELECT doc_kind FROM docs WHERE id = $1")
+    .bind(ship_doc_id)
+    .fetch_one(&pool)
+    .await
+    .expect("Ship Importer doc kind");
+  assert_eq!(ship_doc_kind, "database_row");
+
+  // Cross-DB relation cell & relation edge index point to Teams.Platform!
+  let rel_cell = ship_row
+    .cells
+    .iter()
+    .find(|c| c.field_id == team_field.id)
+    .expect("Team relation cell on Ship Importer");
+  assert_eq!(
+    rel_cell.value,
+    DatabaseCellValueData::Relation(vec![platform_row.row.id])
+  );
+  let edge_count: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM workspace_database_relation_edges WHERE source_database_id = $1 AND source_row_id = $2 AND target_database_id = $3 AND target_row_id = $4",
+  )
+  .bind(roadmap_summary.id)
+  .bind(ship_row.row.id)
+  .bind(teams_summary.id)
+  .bind(platform_row.row.id)
+  .fetch_one(&pool)
+  .await
+  .expect("relation edge query");
+  assert_eq!(edge_count, 1, "cross-DB relation edge must be persisted in index");
+
+  // Files cell on Ship Importer points to uploaded `spec.pdf` workspace blob!
+  let files_field = roadmap_rec
+    .fields
+    .iter()
+    .find(|f| f.field_type == DatabaseFieldType::Files)
+    .expect("Files field");
+  let files_cell = ship_row
+    .cells
+    .iter()
+    .find(|c| c.field_id == files_field.id)
+    .expect("Files cell");
+  let DatabaseCellValueData::Files(files_val) = &files_cell.value else {
+    panic!("expected Files value");
+  };
+  assert_eq!(files_val.files.len(), 1);
+  let spec_blob_exists: i64 = sqlx::query_scalar("SELECT count(*) FROM blobs WHERE workspace_id = $1 AND key = $2")
+    .bind(workspace_id)
+    .bind(&files_val.files[0].blob_key)
+    .fetch_one(&pool)
+    .await
+    .expect("spec.pdf blob check");
+  assert_eq!(
+    spec_blob_exists, 1,
+    "Files cell blob_key must point to uploaded spec.pdf blob"
+  );
+
+  // 4. Verify outbox emission, Document Graph edges, and full-text Search hits!
+  let outbox_count: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM outbox_events WHERE event_type = 'workspace_doc_broadcast' AND payload->>'workspaceId' = $1",
+  )
+  .bind(workspace_id.to_string())
+  .fetch_one(&pool)
+  .await
+  .expect("outbox count");
+  assert!(outbox_count >= 6, "expected outbox broadcasts for all imported docs");
+
+  drain_search_and_graph_for_workspace(&pool, workspace_id, &documents, &graph_service, &search_service).await;
+
+  let arch_id: Uuid = sqlx::query_scalar(
+    "SELECT id FROM docs WHERE workspace_id = $1 AND title = 'Architecture Overview' AND doc_kind = 'content'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Architecture Overview doc");
+  let graph_edge_count: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM document_graph_occurrences WHERE workspace_id = $1 AND source_doc_id = $2 AND target_doc_id = $3",
+  )
+  .bind(workspace_id)
+  .bind(handbook_id)
+  .bind(arch_id)
+  .fetch_one(&pool)
+  .await
+  .expect("graph edge Product Handbook -> Architecture Overview");
+  assert_eq!(
+    graph_edge_count, 1,
+    "HTML internal Notion link must materialize as a Document Graph edge"
+  );
+
+  let search_hits: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM search_content WHERE workspace_id = $1 AND plain_text ILIKE '%streaming asset bounds%'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("search hit on row body");
+  assert_eq!(search_hits, 1, "imported row body text must be searchable via FTS");
+
+  let handbook_search: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM search_content WHERE workspace_id = $1 AND plain_text ILIKE '%synthetic workspace handbook%'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("search hit on standalone page");
+  assert_eq!(handbook_search, 1, "imported page text must be searchable via FTS");
+
+  cleanup_okf_case(&pool, &[import_id], &[actor], &[workspace_id]).await;
+}
+
+#[tokio::test]
+async fn notion_markdown_csv_workspace_preview_apply_readback_with_dedup_csv_links_relations_and_row_bodies() {
+  use myoxus_domain::database::{
+    DatabaseCellValueData, DatabaseDefinitionRepository, DatabaseFieldConfig, DatabaseFieldType, DatabaseViewRepository,
+  };
+  use myoxus_domain::repositories::PageRequest;
+
+  let pool = setup_pool().await;
+  let actor = create_user(&pool, "notion_md_csv_ws_import").await;
+  let (harness, graph_service, search_service, documents, db_repo) = build_notion_integration_harness(&pool).await;
+
+  let bytes =
+    std::fs::read(fixture("notion-workspace-markdown-csv-valid.zip")).expect("read notion markdown+csv fixture");
+  let import_id = stage_bytes(
+    harness.service.as_ref(),
+    actor,
+    bytes,
+    Some(myoxus_workspace_import::WorkspaceImportFormat::NotionZip),
+  )
+  .await;
+  run_preview(harness.service.as_ref(), actor, import_id).await;
+
+  let preview_record = harness.service.status(actor, import_id).await.expect("preview status");
+  let preview_json = preview_record.preview.as_ref().expect("stored preview");
+  assert_eq!(preview_json["detectedFormat"], "notion_zip");
+  assert_eq!(preview_json["applyAllowed"], true);
+  assert_eq!(preview_json["counts"]["documents"], 6);
+  assert_eq!(preview_json["counts"]["databases"], 2);
+  assert_eq!(preview_json["counts"]["rows"], 4);
+  assert_eq!(preview_json["counts"]["assets"], 1);
+  assert_eq!(preview_json["omittedCounts"]["excludedEntries"], 2);
+
+  harness
+    .service
+    .queue_apply(actor, import_id)
+    .await
+    .expect("queue apply");
+  let applied = harness
+    .service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("run apply");
+  assert_eq!(applied.status, WorkspaceImportStatus::Succeeded);
+  let workspace_id = applied.target_workspace_id.expect("published workspace id");
+
+  // 1. Verify Organizer folder (`Engineering Wiki`) & image asset rewrite.
+  let organizer = OrganizerService::new(documents.clone())
+    .snapshot(workspace_id)
+    .await
+    .expect("organizer snapshot");
+  let mut flat_nodes = Vec::new();
+  organizer_nodes(&organizer.roots, &mut flat_nodes);
+  assert!(
+    flat_nodes
+      .iter()
+      .any(|n| n.row.row_type == "folder" && n.row.data == "Engineering Wiki"),
+    "Organizer must preserve Engineering Wiki folder"
+  );
+
+  // 2. Verify CSV databases (`Teams` and `Sprint Tracker`) + cross-DB relation `Sprint Tracker.Team -> Teams`.
+  let dbs = db_repo
+    .list_databases(
+      workspace_id,
+      PageRequest { offset: 0, limit: 20 },
+      myoxus_domain::database::DatabaseInventoryFilter::default(),
+    )
+    .await
+    .expect("list csv databases");
+  assert_eq!(dbs.len(), 2);
+  let teams_summary = dbs.iter().find(|d| d.title == "Teams").expect("Teams DB");
+  let sprint_summary = dbs
+    .iter()
+    .find(|d| d.title == "Sprint Tracker")
+    .expect("Sprint Tracker DB");
+  let sprint_rec = db_repo
+    .get_database(sprint_summary.id)
+    .await
+    .expect("get sprint db")
+    .expect("sprint record");
+  let team_field = sprint_rec
+    .fields
+    .iter()
+    .find(|f| f.name == "Team")
+    .expect("Sprint Tracker.Team field");
+  assert_eq!(team_field.field_type, DatabaseFieldType::Relation);
+  assert!(
+    matches!(&team_field.config, DatabaseFieldConfig::Relation(cfg) if cfg.target_database_id == teams_summary.id)
+  );
+
+  let teams_rows = db_repo
+    .list_rows(teams_summary.id, PageRequest { offset: 0, limit: 20 })
+    .await
+    .expect("teams rows");
+  let core_team_row = teams_rows
+    .iter()
+    .find(|r| r.row.title == "Core Team")
+    .expect("Core Team");
+  assert!(core_team_row.row.owns_content_doc);
+
+  let sprint_rows = db_repo
+    .list_rows(sprint_summary.id, PageRequest { offset: 0, limit: 20 })
+    .await
+    .expect("sprint rows");
+  let migrate_row = sprint_rows
+    .iter()
+    .find(|r| r.row.title == "Migrate Docs")
+    .expect("Migrate Docs");
+  assert!(migrate_row.row.owns_content_doc);
+  let rel_cell = migrate_row
+    .cells
+    .iter()
+    .find(|c| c.field_id == team_field.id)
+    .expect("Team relation cell");
+  assert_eq!(
+    rel_cell.value,
+    DatabaseCellValueData::Relation(vec![core_team_row.row.id])
+  );
+
+  // 3. Verify Document Graph edges including `.csv` database link `[Sprint Tracker](Sprint%20Tracker...csv)`!
+  drain_search_and_graph_for_workspace(&pool, workspace_id, &documents, &graph_service, &search_service).await;
+  let wiki_id: Uuid = sqlx::query_scalar(
+    "SELECT id FROM docs WHERE workspace_id = $1 AND title = 'Engineering Wiki' AND doc_kind = 'content'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Engineering Wiki doc");
+  let sprint_host_id: Uuid = sqlx::query_scalar(
+    "SELECT id FROM docs WHERE workspace_id = $1 AND title = 'Sprint Tracker' AND doc_kind = 'content'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Sprint Tracker host page");
+  let onboarding_id: Uuid = sqlx::query_scalar(
+    "SELECT id FROM docs WHERE workspace_id = $1 AND title = 'Onboarding Guide' AND doc_kind = 'content'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Onboarding Guide doc");
+
+  for (label, target) in [("Onboarding Guide", onboarding_id), ("Sprint Tracker", sprint_host_id)] {
+    let edges: i64 = sqlx::query_scalar(
+      "SELECT count(*) FROM document_graph_occurrences WHERE workspace_id = $1 AND source_doc_id = $2 AND target_doc_id = $3",
+    )
+    .bind(workspace_id)
+    .bind(wiki_id)
+    .bind(target)
+    .fetch_one(&pool)
+    .await
+    .expect("graph edge");
+    assert_eq!(edges, 1, "Engineering Wiki must link to {label} in Document Graph");
+  }
+
+  let row_search_hits: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM search_content WHERE workspace_id = $1 AND plain_text ILIKE '%Verify preview counts%'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("row body search hit");
+  assert_eq!(row_search_hits, 1, "Markdown row body must be searchable");
+
+  cleanup_okf_case(&pool, &[import_id], &[actor], &[workspace_id]).await;
+}
+
+#[tokio::test]
+async fn notion_cyclic_cross_db_relations_multi_db_people_tags_and_full_rollback_compensation() {
+  use myoxus_domain::database::{
+    DatabaseCellValueData, DatabaseDefinitionRepository, DatabaseFieldConfig, DatabaseFieldType, DatabaseViewConfig,
+    DatabaseViewRepository,
+  };
+  use myoxus_domain::repositories::PageRequest;
+
+  let pool = setup_pool().await;
+  let actor = create_user(&pool, "Alex Reviewer").await;
+  let (harness, _graph_service, _search_service, _documents, db_repo) = build_notion_integration_harness(&pool).await;
+
+  // Build synthetic Notion HTML ZIP with cyclic A <-> B (`Projects <-> Tasks`)
+  // cross-DB relations, People columns on BOTH DBs naming `Alex Reviewer`,
+  // shared `Tags` columns, row bodies, and an asset.
+  let projects_html = r#"<!doctype html><html><head><meta charset="utf-8"><title>Projects</title></head><body>
+<article class="page sans"><div class="page-body">
+<table class="collection-content"><thead><tr>
+<th data-property-name="Name" data-property-type="title">Name</th>
+<th data-property-name="Tasks" data-property-type="relation">Tasks</th>
+<th data-property-name="Owner" data-property-type="person">Owner</th>
+<th data-property-name="Tags" data-property-type="multi_select">Tags</th>
+</tr></thead><tbody>
+<tr>
+<td><a href="Projects/Atlas%20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.html">Atlas</a></td>
+<td><a href="Tasks/Build%20Engine%20bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.html">Build Engine</a></td>
+<td>Alex Reviewer</td>
+<td>core, v1</td>
+</tr>
+</tbody></table></div></article></body></html>"#;
+
+  let tasks_html = r#"<!doctype html><html><head><meta charset="utf-8"><title>Tasks</title></head><body>
+<article class="page sans"><div class="page-body">
+<table class="collection-content"><thead><tr>
+<th data-property-name="Name" data-property-type="title">Name</th>
+<th data-property-name="Project" data-property-type="relation">Project</th>
+<th data-property-name="Assignee" data-property-type="person">Assignee</th>
+<th data-property-name="Tags" data-property-type="multi_select">Tags</th>
+</tr></thead><tbody>
+<tr>
+<td><a href="Tasks/Build%20Engine%20bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.html">Build Engine</a></td>
+<td><a href="Projects/Atlas%20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.html">Atlas</a></td>
+<td>Alex Reviewer</td>
+<td><span class="selected-value">core</span></td>
+</tr>
+</tbody></table></div></article></body></html>"#;
+
+  let atlas_row_html = r#"<!doctype html><html><head><meta charset="utf-8"><title>Atlas</title></head><body>
+<article class="page sans"><div class="page-body"><p>Atlas project specification.</p></div></article></body></html>"#;
+  let task_row_html = r#"<!doctype html><html><head><meta charset="utf-8"><title>Build Engine</title></head><body>
+<article class="page sans"><div class="page-body"><p>Engine task checklist.</p></div></article></body></html>"#;
+
+  let cyclic_zip = pack_zip(&[
+    (
+      "Projects 11111111111111111111111111111111.html".to_string(),
+      projects_html.as_bytes().to_vec(),
+    ),
+    (
+      "Tasks 22222222222222222222222222222222.html".to_string(),
+      tasks_html.as_bytes().to_vec(),
+    ),
+    (
+      "Projects/Atlas aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.html".to_string(),
+      atlas_row_html.as_bytes().to_vec(),
+    ),
+    (
+      "Tasks/Build Engine bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.html".to_string(),
+      task_row_html.as_bytes().to_vec(),
+    ),
+    (
+      "assets/logo.png".to_string(),
+      b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82".to_vec(),
+    ),
+  ]);
+
+  // Part A: Successful Preview -> Apply -> Readback of cyclic A <-> B relations & multi-DB People!
+  let ok_import_id = stage_bytes(
+    harness.service.as_ref(),
+    actor,
+    cyclic_zip.clone(),
+    Some(myoxus_workspace_import::WorkspaceImportFormat::NotionZip),
+  )
+  .await;
+  run_preview(harness.service.as_ref(), actor, ok_import_id).await;
+  harness
+    .service
+    .queue_apply(actor, ok_import_id)
+    .await
+    .expect("queue cyclic apply");
+  let applied = harness
+    .service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: ok_import_id,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("apply cyclic notion zip");
+  assert_eq!(applied.status, WorkspaceImportStatus::Succeeded);
+  let workspace_id = applied.target_workspace_id.expect("published workspace");
+
+  let dbs = db_repo
+    .list_databases(
+      workspace_id,
+      PageRequest { offset: 0, limit: 20 },
+      myoxus_domain::database::DatabaseInventoryFilter::default(),
+    )
+    .await
+    .expect("list cyclic databases");
+  assert_eq!(dbs.len(), 2);
+  let projects_db = db_repo
+    .get_database(dbs.iter().find(|d| d.title == "Projects").unwrap().id)
+    .await
+    .unwrap()
+    .unwrap();
+  let tasks_db = db_repo
+    .get_database(dbs.iter().find(|d| d.title == "Tasks").unwrap().id)
+    .await
+    .unwrap()
+    .unwrap();
+
+  let proj_tasks_field = projects_db
+    .fields
+    .iter()
+    .find(|f| f.name == "Tasks")
+    .expect("Projects.Tasks");
+  let task_proj_field = tasks_db
+    .fields
+    .iter()
+    .find(|f| f.name == "Project")
+    .expect("Tasks.Project");
+  assert_eq!(proj_tasks_field.field_type, DatabaseFieldType::Relation);
+  assert_eq!(task_proj_field.field_type, DatabaseFieldType::Relation);
+  assert!(matches!(
+    &proj_tasks_field.config,
+    DatabaseFieldConfig::Relation(cfg) if cfg.target_database_id == tasks_db.database.id
+  ));
+  assert!(matches!(
+    &task_proj_field.config,
+    DatabaseFieldConfig::Relation(cfg) if cfg.target_database_id == projects_db.database.id
+  ));
+
+  // Verify Table views of BOTH databases include their Pass 2 cross-DB relation fields in column order.
+  for (label, db_rec, expected_field_id) in [
+    ("Projects", &projects_db, proj_tasks_field.id),
+    ("Tasks", &tasks_db, task_proj_field.id),
+  ] {
+    let DatabaseViewConfig::Table(table_cfg) = &db_rec.views[0].config else {
+      panic!("{label} default view must be Table");
+    };
+    assert_eq!(
+      table_cfg.visible_field_ids.get(1).copied(),
+      Some(expected_field_id),
+      "{label} Table view must preserve cross-DB relation field at original column index 1"
+    );
+  }
+
+  let proj_rows = db_repo
+    .list_rows(projects_db.database.id, PageRequest { offset: 0, limit: 10 })
+    .await
+    .expect("proj rows");
+  let task_rows = db_repo
+    .list_rows(tasks_db.database.id, PageRequest { offset: 0, limit: 10 })
+    .await
+    .expect("task rows");
+  let atlas_row = &proj_rows[0];
+  let build_row = &task_rows[0];
+
+  // Both cyclic relation directions exist in cells AND in `workspace_database_relation_edges`!
+  assert_eq!(
+    atlas_row
+      .cells
+      .iter()
+      .find(|c| c.field_id == proj_tasks_field.id)
+      .map(|c| &c.value),
+    Some(&DatabaseCellValueData::Relation(vec![build_row.row.id]))
+  );
+  assert_eq!(
+    build_row
+      .cells
+      .iter()
+      .find(|c| c.field_id == task_proj_field.id)
+      .map(|c| &c.value),
+    Some(&DatabaseCellValueData::Relation(vec![atlas_row.row.id]))
+  );
+  let cyclic_edges: i64 =
+    sqlx::query_scalar("SELECT count(*) FROM workspace_database_relation_edges WHERE source_database_id IN ($1, $2)")
+      .bind(projects_db.database.id)
+      .bind(tasks_db.database.id)
+      .fetch_one(&pool)
+      .await
+      .expect("cyclic relation edges");
+  assert_eq!(cyclic_edges, 2, "both A->B and B->A relation index edges must persist");
+
+  // Generalized post-publish People resolution resolved BOTH databases!
+  let owner_field = projects_db
+    .fields
+    .iter()
+    .find(|f| f.name == "Owner")
+    .expect("Owner field");
+  let assignee_field = tasks_db
+    .fields
+    .iter()
+    .find(|f| f.name == "Assignee")
+    .expect("Assignee field");
+  assert_eq!(
+    atlas_row
+      .cells
+      .iter()
+      .find(|c| c.field_id == owner_field.id)
+      .map(|c| &c.value),
+    Some(&DatabaseCellValueData::Users(vec![actor])),
+    "Projects.Owner People column must resolve to workspace owner"
+  );
+  assert_eq!(
+    build_row
+      .cells
+      .iter()
+      .find(|c| c.field_id == assignee_field.id)
+      .map(|c| &c.value),
+    Some(&DatabaseCellValueData::Users(vec![actor])),
+    "Tasks.Assignee People column in secondary DB must ALSO resolve to workspace owner"
+  );
+
+  // Deduplicated fresh-workspace Tags created cleanly across both DBs (`core`, `v1`).
+  let tag_count: i64 = sqlx::query_scalar("SELECT count(*) FROM workspace_tags WHERE workspace_id = $1")
+    .bind(workspace_id)
+    .fetch_one(&pool)
+    .await
+    .expect("workspace tag count");
+  assert_eq!(tag_count, 2, "shared 'core' tag must deduplicate across both DBs");
+
+  // Part B: Full rollback compensation on injected failure AFTER Pass 1 + Pass 2 cyclic relations!
+  let fail_import_id = stage_bytes(
+    harness.service.as_ref(),
+    actor,
+    cyclic_zip,
+    Some(myoxus_workspace_import::WorkspaceImportFormat::NotionZip),
+  )
+  .await;
+  run_preview(harness.service.as_ref(), actor, fail_import_id).await;
+  let failed_target_ws = harness
+    .service
+    .operator_status(fail_import_id)
+    .await
+    .expect("fail preview status")
+    .preview
+    .as_ref()
+    .and_then(|preview| preview["targetPlan"]["workspaceId"].as_str())
+    .map(|id| Uuid::parse_str(id).expect("planned ws uuid"))
+    .expect("planned ws id");
+
+  harness
+    .service
+    .queue_apply(actor, fail_import_id)
+    .await
+    .expect("queue fail apply");
+  install_apply_failure_trigger(&pool, fail_import_id, "NEW.status = 'succeeded'").await;
+
+  let err = harness
+    .service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: fail_import_id,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect_err("injected publication failure must fail worker");
+  assert!(matches!(err, AuthError::Storage(_)));
+  remove_apply_failure_trigger(&pool).await;
+
+  let terminal = harness
+    .service
+    .finalize_retry_exhaustion(fail_import_id)
+    .await
+    .expect("compensate cyclic Notion import");
+  assert_eq!(terminal.status, WorkspaceImportStatus::Failed);
+
+  for (label, query) in [
+    ("workspaces", "SELECT count(*) FROM workspaces WHERE id = $1"),
+    (
+      "docs (pages + database_row)",
+      "SELECT count(*) FROM docs WHERE workspace_id = $1",
+    ),
+    (
+      "databases",
+      "SELECT count(*) FROM workspace_databases WHERE workspace_id = $1",
+    ),
+    ("blobs", "SELECT count(*) FROM blobs WHERE workspace_id = $1"),
+    (
+      "workspace tags",
+      "SELECT count(*) FROM workspace_tags WHERE workspace_id = $1",
+    ),
+  ] {
+    assert_eq!(
+      sqlx::query_scalar::<_, i64>(query)
+        .bind(failed_target_ws)
+        .fetch_one(&pool)
+        .await
+        .unwrap_or_else(|e| panic!("verify {label} zero: {e}")),
+      0,
+      "rollback compensation leaked {label} for cyclic Notion import"
+    );
+  }
+  assert!(
+    PgWorkspaceImportRepository::new(pool.clone())
+      .pending_compensations(fail_import_id)
+      .await
+      .expect("pending compensations")
+      .is_empty(),
+    "all cyclic Notion compensations must complete cleanly"
+  );
+
+  // Part C: NotionZip live MIME-policy denial (using the committed ELF64
+  // `invalid/blocked-mime-asset.zip` security fixture) & malicious-SVG fail-closed rollback!
+  let strict_default_allowlist = myoxus_application::mime_policy::MimePolicyConfig {
+    allowlist: vec![
+      "image/png".to_string(),
+      "image/svg+xml".to_string(),
+      "application/pdf".to_string(),
+    ],
+    blocklist: vec!["application/x-executable".to_string()],
+    mode: myoxus_application::mime_policy::MimeValidationMode::Strict,
+  };
+  let (strict_service, _strict_root) = build_okf_service_with_mime_policy(&pool, 100, strict_default_allowlist);
+  let notion_mime_zip = std::fs::read(
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+      .join("../workspace_import/tests/fixtures/invalid/blocked-mime-asset.zip"),
+  )
+  .expect("read invalid/blocked-mime-asset.zip");
+  let blocked_mime_import = stage_bytes(
+    strict_service.as_ref(),
+    actor,
+    notion_mime_zip,
+    Some(myoxus_workspace_import::WorkspaceImportFormat::NotionZip),
+  )
+  .await;
+  run_preview(strict_service.as_ref(), actor, blocked_mime_import).await;
+  strict_service
+    .queue_apply(actor, blocked_mime_import)
+    .await
+    .expect("queue notion mime deny");
+  let blocked_mime_res = strict_service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: blocked_mime_import,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("notion mime deny returns failed");
+  assert_eq!(blocked_mime_res.status, WorkspaceImportStatus::Failed);
+  assert_eq!(blocked_mime_res.target_workspace_id, None);
+
+  let notion_bad_svg_zip = pack_zip(&[
+    (
+      "Page 22222222222222222222222222222222.html".to_string(),
+      b"<!doctype html><html><head><title>Bad SVG</title></head><body><img src=\"assets/bomb.svg\"/></body></html>"
+        .to_vec(),
+    ),
+    (
+      "assets/bomb.svg".to_string(),
+      br#"<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="/></svg>"#
+        .to_vec(),
+    ),
+  ]);
+  let bad_svg_import = stage_bytes(
+    harness.service.as_ref(),
+    actor,
+    notion_bad_svg_zip,
+    Some(myoxus_workspace_import::WorkspaceImportFormat::NotionZip),
+  )
+  .await;
+  run_preview(harness.service.as_ref(), actor, bad_svg_import).await;
+  harness
+    .service
+    .queue_apply(actor, bad_svg_import)
+    .await
+    .expect("queue notion bad svg");
+  let bad_svg_res = harness
+    .service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: bad_svg_import,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("notion bad svg returns failed");
+  assert_eq!(bad_svg_res.status, WorkspaceImportStatus::Failed);
+  assert_eq!(bad_svg_res.target_workspace_id, None);
+  assert_eq!(
+    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM workspaces WHERE owner_user_id = $1")
+      .bind(actor)
+      .fetch_one(&pool)
+      .await
+      .expect("only the single succeeded workspace should remain"),
+    1
+  );
+
+  cleanup_okf_case(
+    &pool,
+    &[ok_import_id, fail_import_id, blocked_mime_import, bad_svg_import],
+    &[actor],
+    &[workspace_id, failed_target_ws],
+  )
+  .await;
+}
+
+fn inspect_confluence_blocks(
+  yjs_bytes: &[u8],
+) -> (
+  std::collections::HashSet<String>,
+  Vec<(String, Option<f64>)>,
+  Vec<String>,
+) {
+  let doc = Doc::new();
+  doc
+    .transact_mut()
+    .apply_update(Update::decode_v1(yjs_bytes).expect("decode confluence yjs"))
+    .expect("apply confluence yjs");
+  let txn = doc.transact();
+  let blocks = txn.get_map("blocks").expect("blocks map");
+  let mut flavours = std::collections::HashSet::new();
+  let mut attachments = Vec::new();
+  let mut images = Vec::new();
+  for (_, value) in blocks.iter(&txn) {
+    let yrs::Out::YMap(block) = value else {
+      continue;
+    };
+    let Some(yrs::Out::Any(yrs::Any::String(raw_flavour))) = block.get(&txn, "sys:flavour") else {
+      continue;
+    };
+    let flavour = yjs::resolve_flavour(&raw_flavour).to_string();
+    if flavour == "myoxus:attachment" {
+      let source_id = match block.get(&txn, "prop:sourceId") {
+        Some(yrs::Out::Any(yrs::Any::String(s))) => s.to_string(),
+        _ => String::new(),
+      };
+      let size = match block.get(&txn, "prop:size") {
+        Some(yrs::Out::Any(yrs::Any::Number(n))) => n.as_f64(),
+        Some(yrs::Out::Any(yrs::Any::BigInt(n))) => Some(n as f64),
+        _ => None,
+      };
+      attachments.push((source_id, size));
+    } else if flavour == "myoxus:image"
+      && let Some(yrs::Out::Any(yrs::Any::String(s))) = block.get(&txn, "prop:sourceId")
+    {
+      images.push(s.to_string());
+    }
+    flavours.insert(flavour);
+  }
+  (flavours, attachments, images)
+}
+
+fn inspect_workspace_root_overview(
+  root_yjs: &[u8],
+) -> (
+  Option<String>,
+  Option<i64>,
+  std::collections::HashMap<String, Option<String>>,
+) {
+  let doc = Doc::new();
+  doc
+    .transact_mut()
+    .apply_update(Update::decode_v1(root_yjs).expect("decode root yjs"))
+    .expect("apply root yjs");
+  let txn = doc.transact();
+  let meta = txn.get_map("meta").expect("root meta map");
+  let root_overview = match meta.get(&txn, "rootOverviewDocId") {
+    Some(yrs::Out::Any(yrs::Any::String(id))) => Some(id.to_string()),
+    _ => None,
+  };
+  let version = match meta.get(&txn, "docKindProjectionVersion") {
+    Some(yrs::Out::Any(yrs::Any::BigInt(v))) => Some(v),
+    Some(yrs::Out::Any(yrs::Any::Number(v))) => v.as_f64().map(|n| n as i64),
+    _ => None,
+  };
+  let mut page_kinds = std::collections::HashMap::new();
+  if let Some(yrs::Out::YArray(pages)) = meta.get(&txn, "pages") {
+    for item in pages.iter(&txn) {
+      if let yrs::Out::YMap(page) = item
+        && let Some(yrs::Out::Any(yrs::Any::String(id))) = page.get(&txn, "id")
+      {
+        let kind = match page.get(&txn, "systemDocKind") {
+          Some(yrs::Out::Any(yrs::Any::String(k))) => Some(k.to_string()),
+          _ => None,
+        };
+        page_kinds.insert(id.to_string(), kind);
+      }
+    }
+  }
+  (root_overview, version, page_kinds)
+}
+
+#[tokio::test]
+async fn confluence_html_space_fixture_end_to_end_preview_apply_overview_hierarchy_labels_graph_and_search() {
+  let pool = setup_pool().await;
+  let actor = create_user(&pool, "confluence_html_actor").await;
+  let (harness, graph_service, search_service, documents, _db_repo) = build_notion_integration_harness(&pool).await;
+
+  let fixture_bytes = std::fs::read(
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+      .join("../workspace_import/tests/fixtures/confluence-space-html-valid.zip"),
+  )
+  .expect("read confluence-space-html-valid.zip");
+
+  let import_id = stage_bytes(
+    harness.service.as_ref(),
+    actor,
+    fixture_bytes,
+    Some(myoxus_workspace_import::WorkspaceImportFormat::ConfluenceZip),
+  )
+  .await;
+  run_preview(harness.service.as_ref(), actor, import_id).await;
+
+  let preview_status = harness
+    .service
+    .operator_status(import_id)
+    .await
+    .expect("preview status");
+  let preview_json = preview_status.preview.expect("persisted preview JSON");
+  assert_eq!(preview_json["detectedFormat"], "confluence_zip");
+  assert_eq!(preview_json["sourceRoot"], "single_top_level_directory");
+  assert_eq!(preview_json["counts"]["documents"], 4);
+  assert_eq!(preview_json["counts"]["assets"], 2);
+  assert_eq!(preview_json["omittedCounts"]["comments"], 2);
+  assert!(preview_json["applyAllowed"].as_bool().unwrap_or(false));
+  // Preview JSON must stay strictly redacted and emit zero spurious label-color diagnostics.
+  let preview_str = serde_json::to_string(&preview_json).expect("serialize preview");
+  assert!(!preview_str.contains("Engineering Home"));
+  assert!(!preview_str.contains("Architecture-Overview_1002.html"));
+  assert!(!preview_str.contains("attachments/1002/architecture.png"));
+  assert!(!preview_str.contains("MIX_WORKSPACE_IMPORT_LABEL_COLOR_NORMALIZED"));
+
+  harness
+    .service
+    .queue_apply(actor, import_id)
+    .await
+    .expect("queue Confluence HTML apply");
+  let applied = harness
+    .service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("apply Confluence HTML fixture");
+  assert_eq!(applied.status, WorkspaceImportStatus::Succeeded);
+  let workspace_id = applied.target_workspace_id.expect("published workspace id");
+
+  // 1. Space homepage materialized as `DocKind::Overview`, bound in `workspace_overview_documents`
+  //    with `folder_id IS NULL`, incremented `workspaces.overview_revision`, and projected in root CRDT.
+  let overview_doc_id: Uuid = sqlx::query_scalar(
+    "SELECT id FROM docs WHERE workspace_id = $1 AND title = 'Engineering Home' AND doc_kind = 'overview'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Engineering Home overview doc");
+
+  let bound_overview: Option<Uuid> = sqlx::query_scalar(
+    "SELECT doc_id FROM workspace_overview_documents WHERE workspace_id = $1 AND folder_id IS NULL AND folder_deleted_at IS NULL",
+  )
+  .bind(workspace_id)
+  .fetch_optional(&pool)
+  .await
+  .expect("workspace overview binding");
+  assert_eq!(bound_overview, Some(overview_doc_id));
+
+  let overview_rev: i64 = sqlx::query_scalar("SELECT overview_revision FROM workspaces WHERE id = $1")
+    .bind(workspace_id)
+    .fetch_one(&pool)
+    .await
+    .expect("overview_revision");
+  assert!(
+    overview_rev >= 1,
+    "overview_revision must increment on homepage binding"
+  );
+
+  let root_yjs = documents
+    .load_full_doc(workspace_id, workspace_id)
+    .await
+    .expect("load workspace root CRDT");
+  let (root_ov_id, doc_kind_ver, page_kinds) = inspect_workspace_root_overview(&root_yjs);
+  assert_eq!(root_ov_id.as_deref(), Some(overview_doc_id.to_string().as_str()));
+  assert_eq!(doc_kind_ver, Some(1));
+  assert_eq!(
+    page_kinds.get(&overview_doc_id.to_string()).and_then(Option::as_deref),
+    Some("overview")
+  );
+
+  // 2. Organizer folder hierarchy mirrors nested Confluence page tree (`Architecture Overview` -> `Storage Engine`).
+  let organizer = myoxus_application::organizer::OrganizerService::new(documents.clone());
+  let tree = organizer
+    .snapshot(workspace_id)
+    .await
+    .expect("list Confluence HTML organizer tree");
+  assert!(
+    tree
+      .roots
+      .iter()
+      .any(|n| n.row.row_type == "folder" && n.row.data == "Architecture Overview" && n.children.len() == 1),
+    "Architecture Overview folder must contain Storage Engine child doc: {:?}",
+    tree.roots
+  );
+
+  // 3. Confluence labels (`architecture`, `handbook`) transferred cleanly via workspace_tags.
+  let tag_names: Vec<String> =
+    sqlx::query_scalar("SELECT name FROM workspace_tags WHERE workspace_id = $1 ORDER BY name")
+      .bind(workspace_id)
+      .fetch_all(&pool)
+      .await
+      .expect("workspace tags");
+  assert_eq!(tag_names, vec!["architecture", "handbook"]);
+  let assignment_count: i64 =
+    sqlx::query_scalar("SELECT count(*) FROM workspace_tag_document_assignments WHERE workspace_id = $1")
+      .bind(workspace_id)
+      .fetch_one(&pool)
+      .await
+      .expect("tag assignment count");
+  assert_eq!(assignment_count, 4);
+
+  // 4. Deduplicated assets (`architecture.png`, `spec.txt`) uploaded with exact MIME types.
+  let blobs: Vec<(String, String)> =
+    sqlx::query_as("SELECT key, mime FROM blobs WHERE workspace_id = $1 ORDER BY mime")
+      .bind(workspace_id)
+      .fetch_all(&pool)
+      .await
+      .expect("blobs with mime");
+  assert_eq!(blobs.len(), 2);
+  let blob_mimes: Vec<&str> = blobs.iter().map(|(_, m)| m.as_str()).collect();
+  assert_eq!(blob_mimes, vec!["image/png", "text/plain"]);
+  let blob_keys: std::collections::HashSet<String> = blobs.into_iter().map(|(k, _)| k).collect();
+
+  // 5. Persisted Yjs blocks preserve macros, TOC, code, tables, callouts, images & attachments.
+  let arch_id: Uuid = sqlx::query_scalar(
+    "SELECT id FROM docs WHERE workspace_id = $1 AND title = 'Architecture Overview' AND doc_kind = 'content'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Architecture Overview doc");
+  let storage_id: Uuid = sqlx::query_scalar(
+    "SELECT id FROM docs WHERE workspace_id = $1 AND title = 'Storage Engine' AND doc_kind = 'content'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Storage Engine doc");
+
+  let arch_yjs = documents
+    .load_full_doc(workspace_id, arch_id)
+    .await
+    .expect("load Architecture Overview Yjs");
+  let (arch_flavours, arch_attachments, arch_images) = inspect_confluence_blocks(&arch_yjs);
+  for expected in [
+    "myoxus:table-of-contents",
+    "myoxus:code",
+    "myoxus:table",
+    "myoxus:image",
+    "myoxus:attachment",
+  ] {
+    assert!(
+      arch_flavours.contains(expected),
+      "Architecture Overview missing {expected}: {arch_flavours:?}"
+    );
+  }
+  assert_eq!(arch_images.len(), 1);
+  assert!(
+    blob_keys.contains(&arch_images[0]),
+    "image sourceId must exist in blobs"
+  );
+  assert_eq!(arch_attachments.len(), 1);
+  assert!(
+    blob_keys.contains(&arch_attachments[0].0),
+    "attachment sourceId must exist in blobs"
+  );
+
+  let storage_yjs = documents
+    .load_full_doc(workspace_id, storage_id)
+    .await
+    .expect("load Storage Engine Yjs");
+  let storage_proj = inspect_imported_editor_projection(&storage_yjs);
+  assert!(
+    storage_proj.callouts.len() >= 2,
+    "Storage Engine must materialize warning + foldable expand callouts: {:?}",
+    storage_proj.callouts
+  );
+
+  // 6. Document Graph edges & full-text search indexing work on published Confluence docs!
+  drain_search_and_graph_for_workspace(&pool, workspace_id, &documents, &graph_service, &search_service).await;
+
+  let home_yjs = documents
+    .load_full_doc(workspace_id, overview_doc_id)
+    .await
+    .expect("load Engineering Home overview Yjs");
+  let home_refs = yjs::extract_document_references_from_yjs(&home_yjs).expect("extract overview refs");
+  assert!(
+    home_refs
+      .occurrences
+      .iter()
+      .any(|occ| occ.raw_target_doc_id == arch_id.to_string()),
+    "Engineering Home overview Yjs must carry a native LinkedPage reference to Architecture Overview"
+  );
+
+  let storage_to_arch: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM document_graph_occurrences WHERE workspace_id = $1 AND source_doc_id = $2 AND target_doc_id = $3",
+  )
+  .bind(workspace_id)
+  .bind(storage_id)
+  .bind(arch_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Storage -> Arch Content graph edge");
+  assert_eq!(storage_to_arch, 1);
+
+  let search_hits: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM search_content WHERE workspace_id = $1 AND plain_text ILIKE '%Always verify backups before schema changes%'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Confluence HTML search hit");
+  assert_eq!(search_hits, 1);
+
+  cleanup_okf_case(&pool, &[import_id], &[actor], &[workspace_id]).await;
+}
+
+#[tokio::test]
+async fn confluence_xml_space_fixture_end_to_end_preview_apply_overview_blogpost_attachments_labels_graph_and_search() {
+  let pool = setup_pool().await;
+  let actor = create_user(&pool, "confluence_xml_actor").await;
+  // Exercise Confluence XML extensionless attachment paths (`attachments/2002/4001/2`,
+  // `attachments/2002/4002`) under a STRICT production-style MIME allowlist that
+  // explicitly excludes `application/octet-stream`.
+  let strict_allowlist = myoxus_application::mime_policy::MimePolicyConfig {
+    allowlist: vec!["image/png".to_string(), "text/plain".to_string()],
+    blocklist: Vec::new(),
+    mode: myoxus_application::mime_policy::MimeValidationMode::Strict,
+  };
+  let (harness, graph_service, search_service, documents, _db_repo) =
+    build_integration_harness_with_mime_policy(&pool, strict_allowlist).await;
+
+  let fixture_bytes = std::fs::read(
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+      .join("../workspace_import/tests/fixtures/confluence-space-xml-valid.zip"),
+  )
+  .expect("read confluence-space-xml-valid.zip");
+
+  let import_id = stage_bytes(
+    harness.service.as_ref(),
+    actor,
+    fixture_bytes,
+    Some(myoxus_workspace_import::WorkspaceImportFormat::ConfluenceZip),
+  )
+  .await;
+  run_preview(harness.service.as_ref(), actor, import_id).await;
+
+  let preview_status = harness
+    .service
+    .operator_status(import_id)
+    .await
+    .expect("preview status");
+  let preview_json = preview_status.preview.expect("persisted preview JSON");
+  assert_eq!(preview_json["detectedFormat"], "confluence_zip");
+  assert_eq!(preview_json["counts"]["documents"], 4);
+  assert_eq!(preview_json["counts"]["assets"], 2);
+  assert_eq!(preview_json["omittedCounts"]["comments"], 1);
+  assert_eq!(preview_json["omittedCounts"]["memberships"], 1);
+  assert_eq!(preview_json["omittedCounts"]["sharingAndPublications"], 1);
+  assert!(preview_json["applyAllowed"].as_bool().unwrap_or(false));
+  let preview_str = serde_json::to_string(&preview_json).expect("serialize xml preview");
+  assert!(!preview_str.contains("Operations Home"));
+  assert!(!preview_str.contains("MIX_WORKSPACE_IMPORT_LABEL_COLOR_NORMALIZED"));
+
+  harness
+    .service
+    .queue_apply(actor, import_id)
+    .await
+    .expect("queue Confluence XML apply");
+  let applied = harness
+    .service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("apply Confluence XML fixture");
+  assert_eq!(applied.status, WorkspaceImportStatus::Succeeded);
+  let workspace_id = applied.target_workspace_id.expect("published workspace id");
+
+  // 1. Space homepage (`Operations Home`) bound as `DocKind::Overview` and projected in root CRDT.
+  let home_id: Uuid = sqlx::query_scalar(
+    "SELECT id FROM docs WHERE workspace_id = $1 AND title = 'Operations Home' AND doc_kind = 'overview'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Operations Home overview");
+  let bound_overview: Option<Uuid> = sqlx::query_scalar(
+    "SELECT doc_id FROM workspace_overview_documents WHERE workspace_id = $1 AND folder_id IS NULL AND folder_deleted_at IS NULL",
+  )
+  .bind(workspace_id)
+  .fetch_optional(&pool)
+  .await
+  .expect("overview binding");
+  assert_eq!(bound_overview, Some(home_id));
+
+  let root_yjs = documents
+    .load_full_doc(workspace_id, workspace_id)
+    .await
+    .expect("load xml workspace root CRDT");
+  let (root_ov_id, doc_kind_ver, page_kinds) = inspect_workspace_root_overview(&root_yjs);
+  assert_eq!(root_ov_id.as_deref(), Some(home_id.to_string().as_str()));
+  assert_eq!(doc_kind_ver, Some(1));
+  assert_eq!(
+    page_kinds.get(&home_id.to_string()).and_then(Option::as_deref),
+    Some("overview")
+  );
+
+  // 2. Active current BlogPost imported; historical/draft/deleted omitted.
+  let blog_count: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM docs WHERE workspace_id = $1 AND title = 'Q1 Reliability Update' AND doc_kind = 'content'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("blog post doc");
+  assert_eq!(blog_count, 1);
+
+  let omitted_pages: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM docs WHERE workspace_id = $1 AND title IN ('Incident Runbook (v1)', 'Unpublished Draft', 'Deleted Page')",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("omitted pages count");
+  assert_eq!(omitted_pages, 0);
+
+  // 3. Global labels (`reliability`, `runbook`) imported; personal `favourite` excluded.
+  let tag_names: Vec<String> =
+    sqlx::query_scalar("SELECT name FROM workspace_tags WHERE workspace_id = $1 ORDER BY name")
+      .bind(workspace_id)
+      .fetch_all(&pool)
+      .await
+      .expect("workspace tags");
+  assert_eq!(tag_names, vec!["reliability", "runbook"]);
+
+  // 4. Both Server/DC versioned (`topology.png`) and Cloud (`checklist.txt`) attachments uploaded
+  //    under strict MIME allowlist with accurate `blobs.mime` (NOT `application/octet-stream`).
+  let blobs: Vec<(String, String)> =
+    sqlx::query_as("SELECT key, mime FROM blobs WHERE workspace_id = $1 ORDER BY mime")
+      .bind(workspace_id)
+      .fetch_all(&pool)
+      .await
+      .expect("xml blobs with mime");
+  assert_eq!(blobs.len(), 2);
+  let blob_mimes: Vec<&str> = blobs.iter().map(|(_, m)| m.as_str()).collect();
+  assert_eq!(blob_mimes, vec!["image/png", "text/plain"]);
+  let blob_keys: std::collections::HashSet<String> = blobs.into_iter().map(|(k, _)| k).collect();
+
+  // 5. Organizer folder (`Incident Runbook`) holds child `Database Failover`.
+  let organizer = myoxus_application::organizer::OrganizerService::new(documents.clone());
+  let tree = organizer
+    .snapshot(workspace_id)
+    .await
+    .expect("list Confluence XML organizer tree");
+  assert!(
+    tree
+      .roots
+      .iter()
+      .any(|n| n.row.row_type == "folder" && n.row.data == "Incident Runbook" && n.children.len() == 1),
+    "Incident Runbook folder must contain Database Failover child: {:?}",
+    tree.roots
+  );
+
+  // 6. Verify persisted Yjs blocks across XML docs (TOC, callouts, mermaid, image & attachment blobs).
+  let runbook_id: Uuid = sqlx::query_scalar(
+    "SELECT id FROM docs WHERE workspace_id = $1 AND title = 'Incident Runbook' AND doc_kind = 'content'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Incident Runbook doc");
+  let failover_id: Uuid = sqlx::query_scalar(
+    "SELECT id FROM docs WHERE workspace_id = $1 AND title = 'Database Failover' AND doc_kind = 'content'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Database Failover doc");
+
+  let runbook_yjs = documents
+    .load_full_doc(workspace_id, runbook_id)
+    .await
+    .expect("load Incident Runbook Yjs");
+  let (runbook_flavours, runbook_attachments, runbook_images) = inspect_confluence_blocks(&runbook_yjs);
+  assert!(runbook_flavours.contains("myoxus:image"));
+  assert!(runbook_flavours.contains("myoxus:attachment"));
+  assert!(runbook_images.iter().all(|k| blob_keys.contains(k)));
+  assert!(runbook_attachments.iter().all(|(k, _)| blob_keys.contains(k)));
+
+  let failover_yjs = documents
+    .load_full_doc(workspace_id, failover_id)
+    .await
+    .expect("load Database Failover Yjs");
+  let (failover_flavours, _, _) = inspect_confluence_blocks(&failover_yjs);
+  assert!(failover_flavours.contains("myoxus:callout"));
+  assert!(failover_flavours.contains("myoxus:mermaid"));
+
+  // 7. Document Graph & full-text search indexing verified.
+  drain_search_and_graph_for_workspace(&pool, workspace_id, &documents, &graph_service, &search_service).await;
+
+  let home_yjs = documents
+    .load_full_doc(workspace_id, home_id)
+    .await
+    .expect("load Operations Home overview Yjs");
+  let home_refs = yjs::extract_document_references_from_yjs(&home_yjs).expect("extract overview refs");
+  assert!(
+    home_refs
+      .occurrences
+      .iter()
+      .any(|occ| occ.raw_target_doc_id == runbook_id.to_string()),
+    "Operations Home overview Yjs must carry a native LinkedPage reference to Incident Runbook"
+  );
+
+  let edges: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM document_graph_occurrences WHERE workspace_id = $1 AND source_doc_id = $2 AND target_doc_id = $3",
+  )
+  .bind(workspace_id)
+  .bind(failover_id)
+  .bind(runbook_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Database Failover -> Incident Runbook Content graph edge");
+  assert_eq!(edges, 1);
+
+  let search_hits: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM search_content WHERE workspace_id = $1 AND plain_text ILIKE '%Primary DB runs PostgreSQL 17%'",
+  )
+  .bind(workspace_id)
+  .fetch_one(&pool)
+  .await
+  .expect("Confluence XML search hit");
+  assert_eq!(search_hits, 1);
+
+  cleanup_okf_case(&pool, &[import_id], &[actor], &[workspace_id]).await;
+}
+
+#[tokio::test]
+async fn confluence_no_homepage_rollback_cleanup_required_and_mime_svg_fail_closed() {
+  let pool = setup_pool().await;
+  let actor = create_user(&pool, "confluence_resilience_actor").await;
+  let harness = build_service(&pool);
+  let documents = DocService::new(Arc::new(SqlxDocStore::new(pool.clone())));
+
+  // Part A: Confluence XML export without declared homepage produces clean empty overview
+  // AND `ConfluenceZip` rejects `ExistingWorkspace` target mode cleanly.
+  let no_home_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<hibernate-generic>
+  <object class="Space"><id name="id">1</id><property name="key">NOH</property><property name="name">No Home Space</property></object>
+  <object class="Page"><id name="id">10</id><property name="title">Standalone Page</property><property name="contentStatus">current</property></object>
+  <object class="BodyContent"><id name="id">20</id><property name="body"><![CDATA[<p>Clean empty overview space.</p>]]></property><property name="content" class="Page"><id name="id">10</id></property><property name="bodyType">2</property></object>
+</hibernate-generic>"#;
+  let no_home_zip = pack_zip(&[("entities.xml".to_string(), no_home_xml.as_bytes().to_vec())]);
+  let no_home_import = stage_bytes(
+    harness.service.as_ref(),
+    actor,
+    no_home_zip,
+    Some(myoxus_workspace_import::WorkspaceImportFormat::ConfluenceZip),
+  )
+  .await;
+  run_preview(harness.service.as_ref(), actor, no_home_import).await;
+  harness
+    .service
+    .queue_apply(actor, no_home_import)
+    .await
+    .expect("queue no-home apply");
+  let no_home_res = harness
+    .service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: no_home_import,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("apply no-home space");
+  assert_eq!(no_home_res.status, WorkspaceImportStatus::Succeeded);
+  let no_home_ws = no_home_res.target_workspace_id.expect("no-home ws id");
+
+  let overview_rows: i64 =
+    sqlx::query_scalar("SELECT count(*) FROM workspace_overview_documents WHERE workspace_id = $1")
+      .bind(no_home_ws)
+      .fetch_one(&pool)
+      .await
+      .expect("overview count");
+  assert_eq!(
+    overview_rows, 0,
+    "space without homepage must leave clean empty overview"
+  );
+  let no_home_root_yjs = documents
+    .load_full_doc(no_home_ws, no_home_ws)
+    .await
+    .expect("load no-home root yjs");
+  let (no_home_root_ov, _, _) = inspect_workspace_root_overview(&no_home_root_yjs);
+  assert_eq!(
+    no_home_root_ov, None,
+    "space without homepage must not project rootOverviewDocId"
+  );
+
+  let existing_err = harness
+    .service
+    .create_upload_with_options(
+      actor,
+      myoxus_application::workspace_import::CreateWorkspaceImportUploadOptions {
+        selected_format: Some(myoxus_workspace_import::WorkspaceImportFormat::ConfluenceZip),
+        target_mode: myoxus_domain::workspace_import::WorkspaceImportTargetMode::ExistingWorkspace,
+        target_workspace_id: Some(no_home_ws),
+        target_folder_id: None,
+        placement_mode: myoxus_domain::workspace_import::WorkspaceImportPlacementMode::NewSubfolder,
+      },
+    )
+    .await
+    .expect_err("ConfluenceZip must reject ExistingWorkspace target mode");
+  assert!(matches!(existing_err, AuthError::InvalidInput(_)));
+
+  // Part B: Full rollback compensation on injected publication failure AFTER overview binding!
+  // Proves `unbind_importing_workspace_overview_doc` avoids `workspace_overview_documents_doc_fk` failure.
+  let xml_fixture = std::fs::read(
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+      .join("../workspace_import/tests/fixtures/confluence-space-xml-valid.zip"),
+  )
+  .expect("read confluence-space-xml-valid.zip");
+  let fail_import_id = stage_bytes(
+    harness.service.as_ref(),
+    actor,
+    xml_fixture.clone(),
+    Some(myoxus_workspace_import::WorkspaceImportFormat::ConfluenceZip),
+  )
+  .await;
+  run_preview(harness.service.as_ref(), actor, fail_import_id).await;
+  let failed_target_ws = harness
+    .service
+    .operator_status(fail_import_id)
+    .await
+    .expect("fail preview")
+    .preview
+    .as_ref()
+    .and_then(|p| p["targetPlan"]["workspaceId"].as_str())
+    .map(|id| Uuid::parse_str(id).expect("planned ws uuid"))
+    .expect("planned ws id");
+
+  harness
+    .service
+    .queue_apply(actor, fail_import_id)
+    .await
+    .expect("queue fail apply");
+  install_apply_failure_trigger(&pool, fail_import_id, "NEW.status = 'succeeded'").await;
+
+  let err = harness
+    .service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: fail_import_id,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect_err("injected publication failure must fail worker");
+  assert!(matches!(err, AuthError::Storage(_)));
+  remove_apply_failure_trigger(&pool).await;
+
+  let terminal = harness
+    .service
+    .finalize_retry_exhaustion(fail_import_id)
+    .await
+    .expect("compensate Confluence import with overview binding");
+  assert_eq!(terminal.status, WorkspaceImportStatus::Failed);
+
+  for (label, query) in [
+    ("workspaces", "SELECT count(*) FROM workspaces WHERE id = $1"),
+    (
+      "workspace_overview_documents",
+      "SELECT count(*) FROM workspace_overview_documents WHERE workspace_id = $1",
+    ),
+    ("docs", "SELECT count(*) FROM docs WHERE workspace_id = $1"),
+    ("blobs", "SELECT count(*) FROM blobs WHERE workspace_id = $1"),
+    (
+      "workspace_tags",
+      "SELECT count(*) FROM workspace_tags WHERE workspace_id = $1",
+    ),
+  ] {
+    assert_eq!(
+      sqlx::query_scalar::<_, i64>(query)
+        .bind(failed_target_ws)
+        .fetch_one(&pool)
+        .await
+        .unwrap_or_else(|e| panic!("verify {label}: {e}")),
+      0,
+      "rollback compensation leaked {label}"
+    );
+  }
+  assert!(
+    PgWorkspaceImportRepository::new(pool.clone())
+      .pending_compensations(fail_import_id)
+      .await
+      .expect("pending compensations")
+      .is_empty()
+  );
+
+  // Part C: Real partial-apply `cleanup_required` recovery!
+  // Materialize a real importing Confluence workspace (with overview binding, docs & blobs),
+  // fail at publication, inject one malformed compensation entry so initial compensation
+  // halts in `cleanup_required`, fix it, and prove `retry_cleanup` + Cleanup finishes cleanly!
+  let cleanup_import_id = stage_bytes(
+    harness.service.as_ref(),
+    actor,
+    xml_fixture,
+    Some(myoxus_workspace_import::WorkspaceImportFormat::ConfluenceZip),
+  )
+  .await;
+  run_preview(harness.service.as_ref(), actor, cleanup_import_id).await;
+  let cleanup_ws = harness
+    .service
+    .operator_status(cleanup_import_id)
+    .await
+    .expect("cleanup preview")
+    .preview
+    .as_ref()
+    .and_then(|p| p["targetPlan"]["workspaceId"].as_str())
+    .map(|id| Uuid::parse_str(id).expect("ws uuid"))
+    .expect("ws id");
+  harness
+    .service
+    .queue_apply(actor, cleanup_import_id)
+    .await
+    .expect("queue cleanup apply");
+  install_apply_failure_trigger(&pool, cleanup_import_id, "NEW.status = 'succeeded'").await;
+  let cleanup_apply_err = harness
+    .service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: cleanup_import_id,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect_err("injected publication failure must leave real importing workspace");
+  assert!(matches!(cleanup_apply_err, AuthError::Storage(_)));
+  remove_apply_failure_trigger(&pool).await;
+
+  // Confirm real importing workspace, overview binding, docs & blobs exist prior to cleanup.
+  assert_eq!(
+    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM workspace_overview_documents WHERE workspace_id = $1")
+      .bind(cleanup_ws)
+      .fetch_one(&pool)
+      .await
+      .expect("real overview before cleanup"),
+    1
+  );
+  let repo = PgWorkspaceImportRepository::new(pool.clone());
+  let broken_doc_comp = repo
+    .append_compensation(
+      cleanup_import_id,
+      3_999_999_999,
+      WorkspaceImportCompensationKind::Document,
+      "malformed-pair-forces-cleanup-required",
+    )
+    .await
+    .expect("append broken doc compensation");
+  let entered = harness
+    .service
+    .finalize_retry_exhaustion(cleanup_import_id)
+    .await
+    .expect("enter cleanup_required");
+  assert_eq!(entered.status, WorkspaceImportStatus::CleanupRequired);
+  // Operator resolves the malformed compensation entry and triggers retry_cleanup -> Cleanup.
+  sqlx::query("DELETE FROM workspace_import_compensations WHERE id = $1")
+    .bind(broken_doc_comp.id)
+    .execute(&pool)
+    .await
+    .expect("remove injected bad compensation");
+  let queued_cleanup = harness
+    .service
+    .retry_cleanup(cleanup_import_id)
+    .await
+    .expect("retry_cleanup queues Cleanup operation");
+  assert_eq!(queued_cleanup.status, WorkspaceImportStatus::Queued);
+  let recovered = harness
+    .service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: cleanup_import_id,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Cleanup,
+    })
+    .await
+    .expect("worker executes Cleanup operation cleanly");
+  assert_eq!(recovered.status, WorkspaceImportStatus::Failed);
+  for (label, query) in [
+    ("workspaces", "SELECT count(*) FROM workspaces WHERE id = $1"),
+    (
+      "workspace_overview_documents",
+      "SELECT count(*) FROM workspace_overview_documents WHERE workspace_id = $1",
+    ),
+    ("docs", "SELECT count(*) FROM docs WHERE workspace_id = $1"),
+    ("blobs", "SELECT count(*) FROM blobs WHERE workspace_id = $1"),
+    (
+      "workspace_tags",
+      "SELECT count(*) FROM workspace_tags WHERE workspace_id = $1",
+    ),
+  ] {
+    assert_eq!(
+      sqlx::query_scalar::<_, i64>(query)
+        .bind(cleanup_ws)
+        .fetch_one(&pool)
+        .await
+        .unwrap_or_else(|e| panic!("verify cleanup {label}: {e}")),
+      0,
+      "cleanup_required recovery leaked {label}"
+    );
+  }
+  assert!(
+    repo
+      .pending_compensations(cleanup_import_id)
+      .await
+      .expect("pending after retry")
+      .is_empty()
+  );
+
+  // Part D: Confluence XML benign SVG sanitization updates `myoxus:attachment` `prop:size == blobs.size`,
+  // while malicious extensionless SVG (caught via `alias_keys`) & blocked MIME fail closed!
+  let benign_svg_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<hibernate-generic>
+  <object class="Space"><id name="id">1</id><property name="key">BENS</property><property name="name">Benign SVG Space</property></object>
+  <object class="Page"><id name="id">10</id><property name="title">Vector Page</property><property name="contentStatus">current</property></object>
+  <object class="BodyContent"><id name="id">20</id><property name="body"><![CDATA[<p><ac:structured-macro ac:name="view-file"><ac:parameter ac:name="name"><ri:attachment ri:filename="icon.svg"/></ac:parameter></ac:structured-macro></p>]]></property><property name="content" class="Page"><id name="id">10</id></property><property name="bodyType">2</property></object>
+  <object class="Attachment"><id name="id">51</id><property name="fileName">icon.svg</property><property name="version">1</property><property name="contentStatus">current</property><property name="containerContent" class="Page"><id name="id">10</id></property></object>
+</hibernate-generic>"#;
+  let raw_benign_svg = br##"<!-- comment stripped by usvg to change byte length --><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#0052cc"/></svg>"##;
+  let benign_svg_zip = pack_zip(&[
+    ("entities.xml".to_string(), benign_svg_xml.as_bytes().to_vec()),
+    ("attachments/10/51/1".to_string(), raw_benign_svg.to_vec()),
+  ]);
+  let benign_svg_import = stage_bytes(
+    harness.service.as_ref(),
+    actor,
+    benign_svg_zip,
+    Some(myoxus_workspace_import::WorkspaceImportFormat::ConfluenceZip),
+  )
+  .await;
+  run_preview(harness.service.as_ref(), actor, benign_svg_import).await;
+  harness
+    .service
+    .queue_apply(actor, benign_svg_import)
+    .await
+    .expect("queue benign svg apply");
+  let benign_svg_res = harness
+    .service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: benign_svg_import,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("benign svg apply succeeds");
+  assert_eq!(benign_svg_res.status, WorkspaceImportStatus::Succeeded);
+  let benign_svg_ws = benign_svg_res.target_workspace_id.expect("benign svg ws");
+  let (svg_blob_key, svg_blob_mime, svg_blob_size): (String, String, i64) =
+    sqlx::query_as("SELECT key, mime, size FROM blobs WHERE workspace_id = $1")
+      .bind(benign_svg_ws)
+      .fetch_one(&pool)
+      .await
+      .expect("sanitized svg blob");
+  assert_eq!(svg_blob_mime, "image/svg+xml");
+  assert_ne!(
+    svg_blob_size as usize,
+    raw_benign_svg.len(),
+    "usvg sanitization must rewrite SVG byte length so size-sync path is exercised"
+  );
+  let vector_doc_id: Uuid = sqlx::query_scalar("SELECT id FROM docs WHERE workspace_id = $1 AND title = 'Vector Page'")
+    .bind(benign_svg_ws)
+    .fetch_one(&pool)
+    .await
+    .expect("vector doc");
+  let vector_yjs = documents
+    .load_full_doc(benign_svg_ws, vector_doc_id)
+    .await
+    .expect("load vector yjs");
+  let (_, vector_attachments, _) = inspect_confluence_blocks(&vector_yjs);
+  assert_eq!(vector_attachments.len(), 1);
+  assert_eq!(vector_attachments[0].0, svg_blob_key);
+  assert_eq!(
+    vector_attachments[0].1,
+    Some(svg_blob_size as f64),
+    "myoxus:attachment prop:size must match sanitized blobs.size"
+  );
+
+  let bad_svg_zip = std::fs::read(
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+      .join("../workspace_import/tests/fixtures/invalid/malicious-svg-asset.zip"),
+  )
+  .expect("read invalid/malicious-svg-asset.zip");
+  let bad_svg_import = stage_bytes(
+    harness.service.as_ref(),
+    actor,
+    bad_svg_zip,
+    Some(myoxus_workspace_import::WorkspaceImportFormat::ConfluenceZip),
+  )
+  .await;
+  run_preview(harness.service.as_ref(), actor, bad_svg_import).await;
+  harness
+    .service
+    .queue_apply(actor, bad_svg_import)
+    .await
+    .expect("queue bad svg apply");
+  let bad_svg_res = harness
+    .service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: bad_svg_import,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("malicious SVG returns failed cleanly");
+  assert_eq!(bad_svg_res.status, WorkspaceImportStatus::Failed);
+  assert_eq!(bad_svg_res.target_workspace_id, None);
+
+  let strict_no_png = myoxus_application::mime_policy::MimePolicyConfig {
+    allowlist: vec!["text/plain".to_string()],
+    blocklist: vec!["image/png".to_string()],
+    mode: myoxus_application::mime_policy::MimeValidationMode::Strict,
+  };
+  let (strict_service, _strict_root) = build_okf_service_with_mime_policy(&pool, 100, strict_no_png);
+  let blocked_html_zip = std::fs::read(
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+      .join("../workspace_import/tests/fixtures/confluence-space-html-valid.zip"),
+  )
+  .expect("read confluence-space-html-valid.zip");
+  let blocked_mime_import = stage_bytes(
+    strict_service.as_ref(),
+    actor,
+    blocked_html_zip,
+    Some(myoxus_workspace_import::WorkspaceImportFormat::ConfluenceZip),
+  )
+  .await;
+  run_preview(strict_service.as_ref(), actor, blocked_mime_import).await;
+  strict_service
+    .queue_apply(actor, blocked_mime_import)
+    .await
+    .expect("queue blocked mime apply");
+  let blocked_mime_res = strict_service
+    .run_worker_operation(WorkspaceImportWorkerEnvelope {
+      import_id: blocked_mime_import,
+      actor_id: actor,
+      operation: WorkspaceImportOperation::Apply,
+    })
+    .await
+    .expect("blocked MIME returns failed cleanly");
+  assert_eq!(blocked_mime_res.status, WorkspaceImportStatus::Failed);
+  assert_eq!(blocked_mime_res.target_workspace_id, None);
+
+  // Only the two succeeded workspaces (`no_home_ws` + `benign_svg_ws`) should exist for `actor`!
+  assert_eq!(
+    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM workspaces WHERE owner_user_id = $1")
+      .bind(actor)
+      .fetch_one(&pool)
+      .await
+      .expect("actor workspace count"),
+    2
+  );
+
+  cleanup_okf_case(
+    &pool,
+    &[
+      no_home_import,
+      fail_import_id,
+      cleanup_import_id,
+      benign_svg_import,
+      bad_svg_import,
+      blocked_mime_import,
+    ],
+    &[actor],
+    &[no_home_ws, failed_target_ws, cleanup_ws, benign_svg_ws],
   )
   .await;
 }

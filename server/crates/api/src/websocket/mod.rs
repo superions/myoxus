@@ -119,16 +119,19 @@ fn awareness_broadcast_room(broadcast: &redis_adapter::CrossInstanceBroadcast) -
 }
 
 /// Bridges committed auth-session revocations to process-local socket load
-/// cancellation without making the application layer depend on Socket.IO.
+/// cancellation and live Socket.IO disconnection without making the application
+/// layer depend on Socket.IO.
 pub struct WebsocketSessionRevocationObserver;
 
 impl myoxus_application::auth::SessionRevocationObserver for WebsocketSessionRevocationObserver {
   fn session_revoked(&self, session_id: uuid::Uuid) {
     state::cancel_session_doc_loads(session_id);
+    state::disconnect_session_sockets(session_id);
   }
 
   fn user_sessions_revoked(&self, user_id: uuid::Uuid, _session_ids: &[uuid::Uuid]) {
     state::cancel_user_doc_loads(user_id);
+    state::disconnect_user_sockets(user_id);
   }
 }
 
@@ -581,6 +584,13 @@ fn on_connect(socket: SocketRef, api_state: Arc<ApiState>) {
   // is always available in SOCKET_USER_MAP when handlers execute.
 
   disconnect::register(&socket, api_state.clone());
+  let socket_id = socket.id.to_string();
+  state::register_socket_ref(socket.clone());
+  if !state::is_socket_doc_load_active(&socket_id) {
+    state::remove_socket_ref(&socket_id);
+    let _ = socket.disconnect();
+    return;
+  }
 
   SOCKET_NOTIFICATION_SUBSCRIPTIONS.insert(socket.id.to_string(), false);
   SOCKET_COPILOT_SUBSCRIPTIONS.insert(socket.id.to_string(), false);

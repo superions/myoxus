@@ -5,6 +5,7 @@ use super::*;
 use myoxus_domain::scheduling::registered::RegisteredJob;
 use redis::AsyncCommands;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 const QUEUE_LIMIT: isize = 100_000;
 const PAYLOAD_LIMIT: usize = 256 * 1024;
@@ -35,7 +36,11 @@ pub struct RegisteredStartup {
 
 impl RegisteredStartup {
   #[tracing::instrument(skip_all)]
-  pub async fn acquire(pool: &PgPool, client: redis::Client, prefix: String) -> RepoResult<Self> {
+  pub async fn acquire(
+    pool: &PgPool,
+    connector: Arc<crate::tls::redis::RedisConnector>,
+    prefix: String,
+  ) -> RepoResult<Self> {
     if prefix.is_empty() || prefix.len() > 256 {
       return Err(blocked("registeredQueueNamespaceInvalid"));
     }
@@ -45,8 +50,8 @@ impl RegisteredStartup {
       .execute(&mut *ownership)
       .await
       .map_err(storage)?;
-    let redis = client
-      .get_connection_manager_with_config(redis::aio::ConnectionManagerConfig::new().set_number_of_retries(0))
+    let redis = connector
+      .command_connection()
       .await
       .map_err(|_| blocked("registeredQueueUnavailable"))?;
     Ok(Self {

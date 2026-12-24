@@ -33,6 +33,15 @@ impl WorkspaceImportPolicyProvider for ApiWorkspaceImportPolicyProvider {
     let overrides = Arc::new(self.overrides.read().await.clone());
     let effective = EffectiveConfig::new(self.base.clone(), overrides);
     let config = effective.workspace_import();
+    let mime_fallback = myoxus_infrastructure::mime_policy_config::MimePolicyFallback {
+      allowlist: &effective.base.git_sync.mime_allowlist_admin,
+      blocklist: &effective.base.git_sync.mime_blocklist_admin,
+      validation_mode: &effective.base.git_sync.mime_validation_mode,
+    };
+    let mime_policy = myoxus_infrastructure::mime_policy_config::resolve_mime_policy_config(
+      &effective.overrides.overrides,
+      &mime_fallback,
+    );
     WorkspaceImportPolicy {
       limits: config.decoder_limits(
         self.base.storage.max_upload_bytes(),
@@ -42,6 +51,7 @@ impl WorkspaceImportPolicyProvider for ApiWorkspaceImportPolicyProvider {
       ),
       staging_retention_hours: config.staging_retention_hours,
       job_timeout_seconds: config.job_timeout_seconds,
+      mime_policy,
     }
   }
 }

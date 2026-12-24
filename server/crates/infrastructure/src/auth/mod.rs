@@ -5,6 +5,11 @@
 //! tokens, OAuth connected accounts, magic-link OTPs, and email verification
 //! tokens.
 
+pub mod mfa;
+pub use mfa::SqlxMfaStore;
+pub mod webauthn;
+pub use webauthn::SqlxWebAuthnCredentialStore;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use myoxus_application::auth::{
@@ -559,12 +564,63 @@ impl AuthStore for SqlxAuthStore {
   /// Retain historical identity while permanently removing the operational
   /// account. The user lock serializes cleanup with credential/grant guards.
   #[instrument(skip_all)]
-  async fn commit_user_deletion(&self, user_id: Uuid) -> AuthResult<UserDeletionCommit> {
+  async fn commit_user_deletion_with_options(
+    &self,
+    user_id: Uuid,
+    options: myoxus_application::auth::UserDeletionOptions,
+  ) -> AuthResult<UserDeletionCommit> {
+    let anonymized_name = options
+      .anonymize_name
+      .as_deref()
+      .map(str::trim)
+      .map(|name| {
+        if name.is_empty() || name.len() > 120 {
+          return Err(AuthError::InvalidInput(
+            "anonymized name must be 1..=120 non-whitespace characters".into(),
+          ));
+        }
+        Ok(name.to_string())
+      })
+      .transpose()?;
+
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
     let row = sqlx::query("SELECT id,email,name,avatar_key,password_hash,status,is_admin,email_verified_at FROM users WHERE id=$1 AND status <> 'deleted' FOR UPDATE")
       .bind(user_id).fetch_optional(&mut *tx).await.map_err(Self::map_db_err)?
       .ok_or(AuthError::NotFound("user".into()))?;
+    let raw_avatar_key: Option<String> = row.try_get("avatar_key").map_err(Self::map_db_err)?;
     let user = AuthUserProjection::from(&map_user_row(row).map_err(Self::map_db_err)?);
+
+    // Pre-flight check for shared workspaces owned by this user before any
+    // destructive writes. GDPR erasure refuses unless ownership was already
+    // transferred or the operator explicitly opts into system transfer.
+    let shared_workspaces: Vec<Uuid> = sqlx::query_scalar(
+      r#"
+      SELECT id FROM workspaces
+      WHERE owner_user_id = $1
+        AND EXISTS (
+          SELECT 1 FROM workspace_effective_roles
+          WHERE workspace_id = workspaces.id
+            AND user_id <> $1
+        )
+      ORDER BY id
+      "#,
+    )
+    .bind(user_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    if !shared_workspaces.is_empty() && !options.allow_shared_workspace_transfer_to_system {
+      let ids = shared_workspaces
+        .iter()
+        .map(Uuid::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+      return Err(AuthError::InvalidInput(format!(
+        "user owns {} shared workspace(s) requiring ownership transfer before erasure (workspace IDs: {ids}); transfer ownership first or pass --transfer-shared-to-system",
+        shared_workspaces.len()
+      )));
+    }
+
     let revoked_session_ids = sqlx::query_scalar::<_, Uuid>("SELECT id FROM sessions WHERE user_id=$1 ORDER BY id")
       .bind(user_id)
       .fetch_all(&mut *tx)
@@ -642,6 +698,10 @@ impl AuthStore for SqlxAuthStore {
       "DELETE FROM mcp_oauth_authorization_requests WHERE user_id=$1",
       "DELETE FROM mcp_oauth_grants WHERE user_id=$1",
       "DELETE FROM api_keys WHERE user_id=$1",
+      "DELETE FROM user_mfa_recovery_codes WHERE user_id=$1",
+      "DELETE FROM user_mfa_totp WHERE user_id=$1",
+      "DELETE FROM user_webauthn_credentials WHERE user_id=$1",
+      "DELETE FROM scim_user_mappings WHERE user_id=$1",
       "DELETE FROM connected_accounts WHERE user_id=$1",
       "DELETE FROM user_features WHERE user_id=$1",
       "DELETE FROM workspace_starter_applications WHERE actor_id=$1",
@@ -681,8 +741,12 @@ impl AuthStore for SqlxAuthStore {
       .execute(&mut *tx)
       .await
       .map_err(Self::map_db_err)?;
-    sqlx::query("UPDATE users SET status='deleted',email='deleted:'||id::text,password_hash=NULL,avatar_key=NULL,email_verified_at=NULL,is_admin=FALSE,updated_at=now() WHERE id=$1")
-      .bind(user_id).execute(&mut *tx).await.map_err(Self::map_db_err)?;
+    sqlx::query("UPDATE users SET status='deleted',email='deleted:'||id::text,name=COALESCE($2,name),password_hash=NULL,avatar_key=NULL,email_verified_at=NULL,is_admin=FALSE,updated_at=now() WHERE id=$1")
+      .bind(user_id)
+      .bind(anonymized_name.as_deref())
+      .execute(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
     // Membership/default triggers may resolve the still-active historical
     // creator as a fallback. Clear current assignments after terminal marking,
     // so no subsequent cleanup trigger can restore that deleted responsibility.
@@ -694,6 +758,7 @@ impl AuthStore for SqlxAuthStore {
     // No old email or avatar crosses the deletion commit/audit boundary.
     let user = AuthUserProjection {
       email: String::new(),
+      name: anonymized_name.or(user.name),
       avatar_url: None,
       is_admin: false,
       disabled: true,
@@ -707,6 +772,8 @@ impl AuthStore for SqlxAuthStore {
       user,
       revoked_session_ids,
       deleted_api_key_ids,
+      avatar_key: raw_avatar_key.filter(|k| !k.trim().is_empty()),
+      transferred_shared_workspace_ids: shared_workspaces,
     })
   }
 
@@ -967,6 +1034,30 @@ impl AuthStore for SqlxAuthStore {
     row.map(map_session_row).transpose().map_err(Self::map_db_err)
   }
 
+  /// List all active (non-revoked, unexpired) sessions owned by `user_id`, newest first.
+  #[instrument(skip_all)]
+  async fn list_active_user_sessions(&self, user_id: Uuid, now: DateTime<Utc>) -> AuthResult<Vec<AuthSession>> {
+    let rows = sqlx::query(
+      r#"
+      SELECT id, user_id, csrf_token, user_agent, host(ip_address) AS ip_address, expires_at, refresh_after, revoked_at, created_at
+      FROM sessions
+      WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > $2
+      ORDER BY created_at DESC
+      "#,
+    )
+    .bind(user_id)
+    .bind(now)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+
+    rows
+      .into_iter()
+      .map(map_session_row)
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(Self::map_db_err)
+  }
+
   /// Extend the expiry of an existing session.
   #[instrument(skip_all)]
   async fn refresh_session(
@@ -1000,21 +1091,28 @@ impl AuthStore for SqlxAuthStore {
     barrier: &dyn SessionRevocationBarrier,
   ) -> AuthResult<SessionRevocationCommit> {
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
-    let (session, user, all) = match target {
-      SessionRevocationTarget::Session(id) => (Some(*id), None, false),
-      SessionRevocationTarget::User(filter) => (None, Some(filter.as_str()), false),
-      SessionRevocationTarget::All => (None, None, true),
+    let (session, user, all, other_user_id, keep_session_id) = match target {
+      SessionRevocationTarget::Session(id) => (Some(*id), None, false, None, None),
+      SessionRevocationTarget::User(filter) => (None, Some(filter.as_str()), false, None, None),
+      SessionRevocationTarget::UserOtherSessions {
+        user_id,
+        keep_session_id,
+      } => (None, None, false, Some(*user_id), Some(*keep_session_id)),
+      SessionRevocationTarget::All => (None, None, true, None, None),
     };
     // Capture under row locks before fencing. Bulk selectors commit one
     // captured set, including expired sessions, just like the CLI SQL path.
     let captured: Vec<(Uuid, Uuid)> = sqlx::query_as(
       "SELECT id, user_id FROM sessions WHERE \
-       ($3 OR id = $1 OR user_id = (SELECT id FROM users WHERE email = $2 OR id::text = $2 LIMIT 1)) \
+       ($3 OR id = $1 OR user_id = (SELECT id FROM users WHERE email = $2 OR id::text = $2 LIMIT 1) \
+        OR (user_id = $4 AND id <> $5)) \
        ORDER BY id FOR UPDATE",
     )
     .bind(session)
     .bind(user)
     .bind(all)
+    .bind(other_user_id)
+    .bind(keep_session_id)
     .fetch_all(&mut *tx)
     .await
     .map_err(Self::map_db_err)?;

@@ -45,6 +45,7 @@ fn test_job(name: &str) -> Job {
     failed_reason: None,
     heartbeat: None,
     return_value: None,
+    trace_context: None,
   }
 }
 

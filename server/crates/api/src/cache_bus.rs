@@ -160,7 +160,7 @@ impl CacheInvalidationBus {
       let mut backoff_secs: u64 = 1;
 
       loop {
-        match adapter.client().get_async_pubsub().await {
+        match adapter.open_pubsub().await {
           Ok(mut pubsub) => {
             if let Err(e) = pubsub.subscribe(CHANNEL).await {
               error!(

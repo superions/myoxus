@@ -22,6 +22,7 @@ pub enum AuthMethodCode {
   Github,
   Oidc,
   Apple,
+  Saml,
 }
 
 impl AuthMethodCode {
@@ -34,6 +35,7 @@ impl AuthMethodCode {
       Self::Github => "github",
       Self::Oidc => "oidc",
       Self::Apple => "apple",
+      Self::Saml => "saml",
     }
   }
 }
@@ -73,6 +75,7 @@ pub struct AuthCapabilityConfigState {
   pub github_usable: bool,
   pub oidc_usable: bool,
   pub apple_usable: bool,
+  pub saml_usable: bool,
 }
 
 /// Port that resolves runtime configuration using the same validation as the
@@ -172,6 +175,11 @@ impl AuthCapabilityService {
           config.apple_usable,
           AuthCapabilityReasonCode::ProviderUnavailable,
         ),
+        AuthMethodCapability::from_availability(
+          AuthMethodCode::Saml,
+          config.saml_usable,
+          AuthCapabilityReasonCode::ProviderUnavailable,
+        ),
       ],
     })
   }
@@ -224,7 +232,7 @@ mod tests {
 
     assert!(report.bootstrap_available);
     assert!(!report.has_usable_method());
-    assert_eq!(report.methods.len(), 6);
+    assert_eq!(report.methods.len(), 7);
     assert_eq!(
       report
         .method(AuthMethodCode::Password)
@@ -300,6 +308,13 @@ mod tests {
           ..Default::default()
         },
       ),
+      (
+        AuthMethodCode::Saml,
+        AuthCapabilityConfigState {
+          saml_usable: true,
+          ..Default::default()
+        },
+      ),
     ];
 
     for (expected, config) in cases {
@@ -312,7 +327,7 @@ mod tests {
   }
 
   #[tokio::test]
-  async fn combined_configuration_preserves_all_six_methods() {
+  async fn combined_configuration_preserves_all_seven_methods() {
     let store = Arc::new(InMemoryAuthStore::default());
     store.insert_user(user(true, false));
     let report = evaluate(
@@ -323,10 +338,12 @@ mod tests {
         github_usable: true,
         oidc_usable: true,
         apple_usable: true,
+        saml_usable: true,
       },
     )
     .await;
 
+    assert_eq!(report.methods.len(), 7);
     assert!(report.methods.iter().all(|method| method.supported && method.usable));
   }
 }

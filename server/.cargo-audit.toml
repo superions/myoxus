@@ -7,7 +7,7 @@
 # explicitly because RustSec matches advisories by source.
 action = "Review upstream advisories and fork changes before updating both pins. Verify storage, scheduling and API round trips."
 category = "unmaintained"
-expires = 2027-03-12
+expires = 2027-03-24
 id = "RUSTSEC-2026-0543"
 owner = "server"
 package = "chrono"
@@ -44,14 +44,14 @@ parents = [
   "sqlx-postgres",
   "sqlx-sqlite",
 ]
-reason = "The 0.5 alpha and its 0.4 bridge share the types used by SQLx, GraphQL and cron. Monitor the unmaintained 0.4.46 ancestor. Both locks exclude rkyv."
-reviewed = 2026-12-13
+reason = "Stable superions/chrono 0.5.0 and its 0.4.47+bridge.2 share types across SQLx, GraphQL, cron, and native clients while 20+ external transitive crates still require chrono 0.4. Monitor the unmaintained 0.4.46 ancestor. Both locks exclude rkyv."
+reviewed = 2026-12-24
 version = "0.4.46"
 
 [[review]]
 action = "Update the rendering cohort when it moves to maintained font readers and verify embedding and previews."
 category = "unmaintained"
-expires = 2027-03-12
+expires = 2027-03-24
 id = "RUSTSEC-2026-0192"
 owner = "server/pdf-export"
 package = "ttf-parser"
@@ -64,18 +64,18 @@ parents = [
   "typst-svg",
   "usvg",
 ]
-reason = "Transitive font parsing in PDF and SVG renderers remains reachable with installed fonts."
-reviewed = 2026-12-13
+reason = "Transitive font parsing in PDF and SVG renderers remains reachable; upstream typst/typst#8172 and jrmuizel/pdf-extract#163 remain open without published crates.io releases."
+reviewed = 2026-12-24
 version = "0.25.1"
 
 [[review]]
 action   = "Follow parent migrations to HarfRust and compare ligatures, RTL layout and rendered PDF output."
 category = "unmaintained"
-expires  = 2027-03-12
+expires  = 2027-03-24
 id       = "RUSTSEC-2026-0206"
 owner    = "server/pdf-export"
 package  = "rustybuzz"
 parents  = ["krilla", "typst-layout", "typst-library", "usvg"]
-reason   = "The Typst and SVG renderers still use this shaper with document text."
-reviewed = 2026-12-13
+reason   = "Typst 0.15.1, Krilla 0.8.2, and usvg 0.47.0 still depend on rustybuzz; upstream typst/typst#8172 remains open and krilla 0.8.2 predates #418/#506."
+reviewed = 2026-12-24
 version  = "0.20.1"

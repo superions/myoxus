@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Notion → DatabaseSnapshot adapter (P-DB-29).
 //!
-//! This module projects one or more [`crate::database::notion_import::NotionDocument`]s
+//! This module projects one or more [`crate::notion_format::NotionDocument`]s
 //! into a single [`DatabaseSnapshot`] that can be fed to the existing
 //! `DatabaseImportExportService::preview_json_import_with_options` /
 //! `DatabaseImportExportService::import_json_with_options` code path. It is the
@@ -30,12 +30,27 @@ use myoxus_domain::workspace_tags::WorkspaceTag;
 use tracing::{debug, instrument};
 use uuid::Uuid;
 
-use super::body::{PageBodyContext, convert_page_body};
+#[cfg(test)]
+use super::matches_asset_path;
 use super::{
   NotionDiagnostic, NotionDiagnosticCode, NotionDiagnosticSeverity, NotionDocument, NotionParseResult, NotionProperty,
-  NotionPropertyKind, NotionRichTextInline, NotionRichTextMark, NotionRow, project_select_options,
-  project_status_options,
+  NotionPropertyKind, NotionPropertyKindDbExt, NotionRichTextInline, NotionRichTextMark, NotionRow, NotionSource,
+  project_select_options, project_status_options,
 };
+use crate::database::import_export::content::{snapshot_asset_uri, snapshot_document_uri};
+use crate::notion_format::body::{NotionUriResolver, PageBodyContext, convert_page_body};
+
+struct SnapshotNotionUriResolver;
+
+impl NotionUriResolver for SnapshotNotionUriResolver {
+  fn document_uri(&self, document_key: &str) -> String {
+    snapshot_document_uri(document_key)
+  }
+
+  fn asset_uri(&self, asset_key: &str) -> String {
+    snapshot_asset_uri(asset_key)
+  }
+}
 
 /// Outcome of building a snapshot: a snapshot ready to be fed into the
 /// existing JSON-import pipeline, plus the merged diagnostics list. The
@@ -75,48 +90,151 @@ pub fn build_snapshot_from_notion(
   parse_result: &NotionParseResult,
   source_zip_name: Option<&str>,
 ) -> NotionSnapshotBuild {
-  let mut diagnostics: Vec<NotionDiagnostic> = parse_result.diagnostics.clone();
+  let asset_sizes = parse_result
+    .assets
+    .iter()
+    .map(|(path, bytes)| (path.clone(), bytes.len() as u64))
+    .collect::<std::collections::BTreeMap<_, _>>();
+  build_snapshot_from_notion_with_asset_sizes(
+    &parse_result.databases,
+    &parse_result.diagnostics,
+    parse_result.source,
+    &asset_sizes,
+    source_zip_name,
+  )
+}
+
+/// Build a [`DatabaseSnapshot`] from parsed HTML or CSV [`NotionDocument`]s
+/// using metadata-only asset byte sizes (zero `Vec<u8>` asset buffers in RAM).
+#[instrument(skip(databases_input, base_diagnostics, asset_sizes, source_zip_name), fields(documents = databases_input.len(), source = ?source))]
+pub fn build_snapshot_from_notion_with_asset_sizes(
+  databases_input: &[NotionDocument],
+  base_diagnostics: &[NotionDiagnostic],
+  source: NotionSource,
+  asset_sizes: &std::collections::BTreeMap<String, u64>,
+  source_zip_name: Option<&str>,
+) -> NotionSnapshotBuild {
+  build_snapshot_from_notion_internal(
+    databases_input,
+    base_diagnostics,
+    source,
+    asset_sizes,
+    &std::collections::BTreeMap::new(),
+    source_zip_name,
+    false,
+  )
+}
+
+/// Build a multi-database [`DatabaseSnapshot`] for full-workspace Notion
+/// imports using metadata-only asset sizes (zero RAM asset buffers).
+///
+/// Lifts the single-database `"database_0"` relation restriction: any Notion
+/// `Relation` column whose populated targets all resolve unambiguously to rows
+/// inside one imported database (`database_k`, including cross-database and
+/// cyclic `A <-> B` relations) is upgraded to a native `Relation` field
+/// pointing at `database_k`. Also merges `extra_document_keys_by_page_id`
+/// (standalone and host workspace pages) so row bodies rewrite internal links
+/// across the whole workspace.
+#[instrument(skip(databases_input, base_diagnostics, asset_sizes, extra_document_keys_by_page_id, source_zip_name), fields(documents = databases_input.len(), source = ?source))]
+pub fn build_snapshot_from_notion_for_workspace(
+  databases_input: &[NotionDocument],
+  base_diagnostics: &[NotionDiagnostic],
+  source: NotionSource,
+  asset_sizes: &std::collections::BTreeMap<String, u64>,
+  extra_document_keys_by_page_id: &std::collections::BTreeMap<String, String>,
+  source_zip_name: Option<&str>,
+) -> NotionSnapshotBuild {
+  build_snapshot_from_notion_internal(
+    databases_input,
+    base_diagnostics,
+    source,
+    asset_sizes,
+    extra_document_keys_by_page_id,
+    source_zip_name,
+    true,
+  )
+}
+
+fn build_snapshot_from_notion_internal(
+  databases_input: &[NotionDocument],
+  base_diagnostics: &[NotionDiagnostic],
+  source: NotionSource,
+  asset_sizes: &std::collections::BTreeMap<String, u64>,
+  extra_document_keys_by_page_id: &std::collections::BTreeMap<String, String>,
+  source_zip_name: Option<&str>,
+  allow_cross_database_relations: bool,
+) -> NotionSnapshotBuild {
+  let mut diagnostics: Vec<NotionDiagnostic> = base_diagnostics.to_vec();
 
   // Each Notion document is its own database. We assign stable local
   // ids "database_0", "database_1", ... so the existing JSON-import
-  // pipeline can resolve them.
+  // pipeline and multi-database workspace materializer can resolve them.
   let mut databases: Vec<DatabaseSnapshotDatabase> = Vec::new();
   let mut files_manifest: Vec<DatabaseSnapshotFileManifestEntry> = Vec::new();
   let mut workspace_tags_manifest: Vec<DatabaseSnapshotWorkspaceTag> = Vec::new();
   let mut body_counters = NotionBodyCounters::default();
+
+  // Global unambiguous page_id -> (database_local_id, row_local_id) map across
+  // all imported databases so workspace imports can upgrade cross-database and
+  // cyclic A <-> B relations without guessing on ambiguous page IDs.
+  let mut global_page_counts = std::collections::HashMap::<String, usize>::new();
+  for document in databases_input {
+    for row in &document.rows {
+      if !row.page_id.is_empty() {
+        *global_page_counts.entry(row.page_id.to_ascii_lowercase()).or_default() += 1;
+      }
+    }
+  }
+  let mut global_page_to_db_row = std::collections::HashMap::<String, (String, String)>::new();
+  if allow_cross_database_relations {
+    for (db_idx, document) in databases_input.iter().enumerate() {
+      let db_local_id = format!("database_{db_idx}");
+      for (row_idx, row) in document.rows.iter().enumerate() {
+        if row.page_id.is_empty() {
+          continue;
+        }
+        let key = row.page_id.to_ascii_lowercase();
+        if global_page_counts.get(&key) == Some(&1) {
+          global_page_to_db_row.insert(key, (db_local_id.clone(), format!("row_{row_idx}")));
+        }
+      }
+    }
+  }
+
   let mut page_id_counts = std::collections::BTreeMap::<String, usize>::new();
-  for document in &parse_result.databases {
+  for page_id in extra_document_keys_by_page_id.keys() {
+    *page_id_counts.entry(page_id.clone()).or_default() += 1;
+  }
+  for document in databases_input {
     for row in &document.rows {
       if row.page_body.is_some() {
         *page_id_counts.entry(row.page_id.clone()).or_default() += 1;
       }
     }
   }
-  let document_keys_by_page_id = parse_result
-    .databases
+  let mut document_keys_by_page_id = extra_document_keys_by_page_id
     .iter()
-    .enumerate()
-    .flat_map(|(database_index, document)| {
-      document
-        .rows
-        .iter()
-        .enumerate()
-        .filter(|(_, row)| row.page_body.is_some())
-        .filter(|(_, row)| page_id_counts.get(&row.page_id) == Some(&1))
-        .map(move |(row_index, row)| {
-          (
-            row.page_id.clone(),
-            notion_content_document_key(database_index, row_index, &row.page_id),
-          )
-        })
-    })
+    .filter(|(page_id, _)| page_id_counts.get(page_id.as_str()) == Some(&1))
+    .map(|(page_id, key)| (page_id.clone(), key.clone()))
     .collect::<std::collections::BTreeMap<_, _>>();
-  for (index, document) in parse_result.databases.iter().enumerate() {
+  for (database_index, document) in databases_input.iter().enumerate() {
+    for (row_index, row) in document.rows.iter().enumerate() {
+      if row.page_body.is_some() && page_id_counts.get(&row.page_id) == Some(&1) {
+        document_keys_by_page_id.insert(
+          row.page_id.clone(),
+          notion_content_document_key(database_index, row_index, &row.page_id),
+        );
+      }
+    }
+  }
+  for (index, document) in databases_input.iter().enumerate() {
     match build_snapshot_database(
       document,
       index,
       &document_keys_by_page_id,
-      &parse_result.assets,
+      asset_sizes,
+      &global_page_to_db_row,
+      allow_cross_database_relations,
       &mut body_counters,
     ) {
       Ok((database, mut extra_files, mut extra_tags, mut extra_diagnostics)) => {
@@ -137,21 +255,72 @@ pub fn build_snapshot_from_notion(
   }
 
   // P-DB-29: real asset materialisation. After every database has been
-  // projected we walk `parse_result.assets` and, for each path that
+  // projected we walk `asset_sizes` and, for each path that
   // appears in the manifest, emit either an `AssetMaterialized` info
   // diagnostic (asset bytes are in the archive and will be uploaded by
   // the service layer) or an `AssetMissing` warning diagnostic (the
   // archive does not carry the file even though a row referenced it).
-  // Paths that appear in `assets` but are not referenced by any cell
+  // Paths that appear in `asset_sizes` but are not referenced by any cell
   // are recorded as `AssetRejected` so the operator sees that the
   // archive contained more than the cells used. We match cell paths
   // to archive paths by full equality first, then by suffix so
   // `assets/lamp.png` matches a cell referencing `lamp.png` (Notion
   // strips the parent directory when it embeds file references).
-  if !parse_result.assets.is_empty() || !files_manifest.is_empty() {
-    let manifest_paths: Vec<&str> = files_manifest.iter().map(|entry| entry.blob_key.as_str()).collect();
-    for asset_path in parse_result.assets.keys() {
-      let referenced = manifest_paths.iter().any(|mp| matches_asset_path(mp, asset_path));
+  if !asset_sizes.is_empty() || !files_manifest.is_empty() {
+    // O(A + M) slash-segment suffix index matching `matches_asset_path` exactly.
+    fn slash_suffixes(path: &str) -> impl Iterator<Item = &str> {
+      let trimmed = path.trim_start_matches('/');
+      let starts = std::iter::once(0).chain(trimmed.match_indices('/').map(|(idx, _)| idx + 1));
+      starts.filter_map(move |start| {
+        let slice = &trimmed[start..];
+        (!slice.is_empty()).then_some(slice)
+      })
+    }
+
+    let mut manifest_raw = std::collections::HashSet::with_capacity(files_manifest.len());
+    let mut manifest_trimmed_exact = std::collections::HashSet::with_capacity(files_manifest.len());
+    let mut manifest_trimmed_suffixes = std::collections::HashSet::with_capacity(files_manifest.len());
+    for entry in &files_manifest {
+      let mp = entry.blob_key.as_str();
+      if mp.is_empty() {
+        continue;
+      }
+      manifest_raw.insert(mp);
+      let trimmed = mp.trim_start_matches('/');
+      if !trimmed.is_empty() {
+        manifest_trimmed_exact.insert(trimmed);
+        for suffix in slash_suffixes(mp) {
+          manifest_trimmed_suffixes.insert(suffix);
+        }
+      }
+    }
+
+    let mut asset_raw = std::collections::HashSet::with_capacity(asset_sizes.len());
+    let mut asset_trimmed_exact = std::collections::HashSet::with_capacity(asset_sizes.len());
+    let mut asset_trimmed_suffixes = std::collections::HashSet::with_capacity(asset_sizes.len());
+    for asset_path in asset_sizes.keys() {
+      let ap = asset_path.as_str();
+      if ap.is_empty() {
+        continue;
+      }
+      asset_raw.insert(ap);
+      let trimmed = ap.trim_start_matches('/');
+      if !trimmed.is_empty() {
+        asset_trimmed_exact.insert(trimmed);
+        for suffix in slash_suffixes(ap) {
+          asset_trimmed_suffixes.insert(suffix);
+        }
+      }
+    }
+
+    for asset_path in asset_sizes.keys() {
+      let ap = asset_path.as_str();
+      let ap_trimmed = ap.trim_start_matches('/');
+      let referenced = !ap.is_empty()
+        && (manifest_raw.contains(ap)
+          || (!ap_trimmed.is_empty()
+            && (manifest_trimmed_suffixes.contains(ap_trimmed)
+              || slash_suffixes(ap).any(|suffix| manifest_trimmed_exact.contains(suffix)))));
       diagnostics.push(NotionDiagnostic::new(
         if referenced {
           NotionDiagnosticCode::AssetMaterialized
@@ -178,10 +347,13 @@ pub fn build_snapshot_from_notion(
       ));
     }
     for entry in &files_manifest {
-      let available = parse_result
-        .assets
-        .keys()
-        .any(|ap| matches_asset_path(&entry.blob_key, ap));
+      let mp = entry.blob_key.as_str();
+      let mp_trimmed = mp.trim_start_matches('/');
+      let available = !mp.is_empty()
+        && (asset_raw.contains(mp)
+          || (!mp_trimmed.is_empty()
+            && (asset_trimmed_suffixes.contains(mp_trimmed)
+              || slash_suffixes(mp).any(|suffix| asset_trimmed_exact.contains(suffix)))));
       if !available {
         diagnostics.push(NotionDiagnostic::new(
           NotionDiagnosticCode::AssetMissing,
@@ -215,7 +387,7 @@ pub fn build_snapshot_from_notion(
     exported_at: Utc::now(),
     source: DatabaseSnapshotSource {
       product: source_label.clone(),
-      format: parse_result.source.as_str().to_string(),
+      format: source.as_str().to_string(),
       database_id: Some(database.id.clone()),
       exported_by: Some(source_label),
     },
@@ -254,11 +426,14 @@ fn build_snapshot_database(
   document: &NotionDocument,
   index: usize,
   document_keys_by_page_id: &std::collections::BTreeMap<String, String>,
-  assets: &std::collections::BTreeMap<String, Vec<u8>>,
+  asset_sizes: &std::collections::BTreeMap<String, u64>,
+  global_page_to_db_row: &std::collections::HashMap<String, (String, String)>,
+  allow_cross_database_relations: bool,
   body_counters: &mut NotionBodyCounters,
 ) -> Result<NotionSnapshotDatabaseBuild, String> {
   let mut diagnostics: Vec<NotionDiagnostic> = Vec::new();
   let base_path = format!("$.databases[{index}]");
+  let my_db_local_id = format!("database_{index}");
 
   // Normalize: the parser collects per-cell values; we union them up
   // to the column level so the field-config projection has the full
@@ -274,11 +449,31 @@ fn build_snapshot_database(
     properties: document.properties.clone(),
     rows: document.rows.clone(),
   };
+  let mut seen_options: Vec<std::collections::HashSet<String>> = normalized
+    .properties
+    .iter()
+    .map(|col| col.select_options.iter().cloned().collect())
+    .collect();
+  let mut seen_files: Vec<std::collections::HashSet<String>> = normalized
+    .properties
+    .iter()
+    .map(|col| col.file_paths.iter().cloned().collect())
+    .collect();
+  let mut seen_people: Vec<std::collections::HashSet<String>> = normalized
+    .properties
+    .iter()
+    .map(|col| col.people.iter().cloned().collect())
+    .collect();
+  let mut seen_relations: Vec<std::collections::HashSet<String>> = normalized
+    .properties
+    .iter()
+    .map(|col| col.relation_targets.iter().cloned().collect())
+    .collect();
   for row in normalized.rows.iter() {
     for (column_index, cell) in row.properties.iter().enumerate() {
       if let Some(column) = normalized.properties.get_mut(column_index) {
         for option in &cell.select_options {
-          if !column.select_options.iter().any(|opt| opt == option) {
+          if seen_options[column_index].insert(option.clone()) {
             column.select_options.push(option.clone());
           }
         }
@@ -291,18 +486,18 @@ fn build_snapshot_database(
             if part.is_empty() {
               continue;
             }
-            if !column.file_paths.iter().any(|p| p == part) {
+            if seen_files[column_index].insert(part.to_string()) {
               column.file_paths.push(part.to_string());
             }
           }
         }
         for person in &cell.people {
-          if !column.people.iter().any(|p| p == person) {
+          if seen_people[column_index].insert(person.clone()) {
             column.people.push(person.clone());
           }
         }
         for target in &cell.relation_targets {
-          if !column.relation_targets.iter().any(|t| t == target) {
+          if seen_relations[column_index].insert(target.clone()) {
             column.relation_targets.push(target.clone());
           }
         }
@@ -340,6 +535,7 @@ fn build_snapshot_database(
     let field = build_field(
       property,
       &local_id,
+      column_index as i32,
       column_index == title_index,
       &base_path,
       &mut diagnostics,
@@ -397,30 +593,30 @@ fn build_snapshot_database(
     }
   }
 
-  // P-DB-29A: same-database relation upgrade. A Relation column whose
-  // every populated target resolves to a page_id that is one of this
-  // database's own rows becomes a real DatabaseFieldType::Relation
-  // pointing at the local primary database ("database_0"). Any target
-  // that does not resolve here is treated as a cross-database link
-  // and the entire column is downgraded to Text with a diagnostic.
-  let mut relation_upgraded: std::collections::HashSet<String> = std::collections::HashSet::new();
-  let mut relation_cross_database: std::collections::HashSet<String> = std::collections::HashSet::new();
+  // Relation upgrade: a Relation column whose every populated target resolves
+  // to a single imported database becomes a real `DatabaseFieldType::Relation`
+  // pointing at that target database (`my_db_local_id` for same-DB relations,
+  // or `"database_k"` for cross-DB / cyclic `A <-> B` relations when
+  // `allow_cross_database_relations` is enabled). Any unresolved target or
+  // multi-database fanout degrades cleanly to Text with a diagnostic.
+  let mut relation_target_db: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+  let mut relation_downgraded: std::collections::HashSet<String> = std::collections::HashSet::new();
   for (column_index, property) in normalized.properties.iter().enumerate() {
     if !matches!(property.kind, NotionPropertyKind::Relation) {
       continue;
     }
     let local_id = format!("field_{column_index}");
-    // Collect every target across rows for this column.
-    let mut targets: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut targets: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for row in &normalized.rows {
       if let Some(cell) = row.properties.get(column_index) {
         for target in &cell.relation_targets {
-          targets.insert(target.clone());
+          let lowered = target.to_ascii_lowercase();
+          if !lowered.is_empty() {
+            targets.insert(lowered);
+          }
         }
       }
     }
-    // Columns without targets: emit a diagnostic and downgrade to Text
-    // (no rows, no relation cells, no point in a Relation field).
     if targets.is_empty() {
       diagnostics.push(NotionDiagnostic::new(
         NotionDiagnosticCode::RelationTargetUnresolved,
@@ -432,63 +628,107 @@ fn build_snapshot_database(
           property.name
         ),
       ));
-      relation_cross_database.insert(local_id.clone());
+      relation_downgraded.insert(local_id.clone());
       continue;
     }
-    let missing: Vec<String> = targets
-      .iter()
-      .filter(|t| !page_to_local_row.contains_key(*t))
-      .cloned()
-      .collect();
-    if missing.is_empty() {
-      relation_upgraded.insert(local_id.clone());
+
+    if allow_cross_database_relations {
+      let mut resolved_dbs: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+      let mut missing: Vec<String> = Vec::new();
+      for target in &targets {
+        if let Some((target_db, _)) = global_page_to_db_row.get(target) {
+          resolved_dbs.insert(target_db.clone());
+        } else if page_to_local_row.contains_key(target) {
+          resolved_dbs.insert(my_db_local_id.clone());
+        } else {
+          missing.push(target.clone());
+        }
+      }
+      if missing.is_empty() && resolved_dbs.len() == 1 {
+        let target_db = resolved_dbs.into_iter().next().expect("single target db");
+        relation_target_db.insert(local_id.clone(), target_db);
+      } else {
+        relation_downgraded.insert(local_id.clone());
+        let reason = if !missing.is_empty() {
+          format!(
+            "Notion relation field '{}' targets {} page(s) outside the imported databases; \
+             imported as Text with the page title(s). Missing targets: {}",
+            property.name,
+            missing.len(),
+            missing.iter().take(5).cloned().collect::<Vec<_>>().join(", ")
+          )
+        } else {
+          format!(
+            "Notion relation field '{}' spans {} distinct target databases; \
+             imported as Text because a Myoxus Relation targets a single Database",
+            property.name,
+            resolved_dbs.len()
+          )
+        };
+        diagnostics.push(NotionDiagnostic::new(
+          NotionDiagnosticCode::RelationCrossDatabase,
+          NotionDiagnosticSeverity::Warning,
+          format!("{base_path}.fields[{local_id}].kind"),
+          reason,
+        ));
+      }
     } else {
-      relation_cross_database.insert(local_id.clone());
-      diagnostics.push(NotionDiagnostic::new(
-        NotionDiagnosticCode::RelationCrossDatabase,
-        NotionDiagnosticSeverity::Warning,
-        format!("{base_path}.fields[{local_id}].kind"),
-        format!(
-          "Notion relation field '{}' targets {} page(s) outside the imported primary database; \
-           imported as Text with the page title(s). Missing targets: {}",
-          property.name,
-          missing.len(),
-          missing.iter().take(5).cloned().collect::<Vec<_>>().join(", ")
-        ),
-      ));
+      let missing: Vec<String> = targets
+        .iter()
+        .filter(|t| !page_to_local_row.contains_key(*t))
+        .cloned()
+        .collect();
+      if missing.is_empty() {
+        relation_target_db.insert(local_id.clone(), my_db_local_id.clone());
+      } else {
+        relation_downgraded.insert(local_id.clone());
+        diagnostics.push(NotionDiagnostic::new(
+          NotionDiagnosticCode::RelationCrossDatabase,
+          NotionDiagnosticSeverity::Warning,
+          format!("{base_path}.fields[{local_id}].kind"),
+          format!(
+            "Notion relation field '{}' targets {} page(s) outside the imported primary database; \
+             imported as Text with the page title(s). Missing targets: {}",
+            property.name,
+            missing.len(),
+            missing.iter().take(5).cloned().collect::<Vec<_>>().join(", ")
+          ),
+        ));
+      }
     }
   }
   for field in fields.iter_mut() {
-    if relation_upgraded.contains(&field.id) {
+    if let Some(target_database_id) = relation_target_db.get(&field.id) {
       field.field_type = DatabaseFieldType::Relation;
       field.read_only = false;
       field.config = DatabaseSnapshotFieldConfig::Relation(DatabaseSnapshotRelationFieldConfig {
-        target_database_id: "database_0".to_string(),
+        target_database_id: target_database_id.clone(),
         allow_multiple: true,
         reciprocal_field_id: None,
         max_targets: None,
       });
-    } else if relation_cross_database.contains(&field.id) {
+    } else if relation_downgraded.contains(&field.id) {
       field.field_type = DatabaseFieldType::Text;
       field.read_only = false;
       field.config = DatabaseSnapshotFieldConfig::Domain(DatabaseFieldConfig::Text(Default::default()));
     }
   }
 
-  // P-DB-29A: rollup after same-database relation. A Rollup column
-  // whose source relation was upgraded to a real DatabaseFieldType::Relation
-  // becomes a real DatabaseFieldType::Rollup pointing at the same
-  // database. Otherwise it stays as Text with a diagnostic.
-  let mut rollup_upgraded: std::collections::HashSet<String> = std::collections::HashSet::new();
+  // Same-database Rollup upgrade: a Rollup column whose source relation was
+  // upgraded AND targets THIS database (`my_db_local_id`) becomes a real
+  // `DatabaseFieldType::Rollup`. Cross-database rollups stay Text with a
+  // diagnostic because Pass 1 resolves `target_field_id` within one database.
+  let same_db_relation_upgraded: std::collections::HashSet<String> = relation_target_db
+    .iter()
+    .filter(|(_, target_db)| *target_db == &my_db_local_id)
+    .map(|(field_id, _)| field_id.clone())
+    .collect();
+  let mut rollup_upgraded: std::collections::HashMap<String, String> = std::collections::HashMap::new();
   for (column_index, property) in normalized.properties.iter().enumerate() {
     if !matches!(property.kind, NotionPropertyKind::Rollup) {
       continue;
     }
     let local_id = format!("field_{column_index}");
-    // Find any same-database Relation field in the same document.
-    // Notion does not export a rollup source_field reference in the
-    // HTML/ZIP, so we use a positional convention: a Rollup column
-    // depends on the most recent Relation field to its left.
     let source_relation_id = normalized
       .properties
       .iter()
@@ -503,8 +743,8 @@ fn build_snapshot_database(
         }
       });
     match source_relation_id {
-      Some(source_field_id) if relation_upgraded.contains(&source_field_id) => {
-        rollup_upgraded.insert(local_id.clone());
+      Some(source_field_id) if same_db_relation_upgraded.contains(&source_field_id) => {
+        rollup_upgraded.insert(local_id.clone(), source_field_id.clone());
         diagnostics.push(NotionDiagnostic::new(
           NotionDiagnosticCode::RollupImported,
           NotionDiagnosticSeverity::Info,
@@ -529,27 +769,14 @@ fn build_snapshot_database(
       }
     }
   }
+  let rollup_target_field_id = format!("field_{title_index}");
   for field in fields.iter_mut() {
-    if rollup_upgraded.contains(&field.id) {
-      let source_relation_field_id = relation_upgraded
-        .iter()
-        .find(|id| {
-          // Find the leftmost upgraded relation id that is to the left
-          // of this field id (parsed index from "field_N").
-          let n: usize = field.id.trim_start_matches("field_").parse().unwrap_or(0);
-          let my_n: usize = id.trim_start_matches("field_").parse().unwrap_or(usize::MAX);
-          my_n < n
-        })
-        .cloned()
-        .unwrap_or_default();
-      // The rollup target field is the title field of the same primary
-      // database, which is the safe default for Notion rollups that
-      // usually aggregate a count of related rows.
+    if let Some(source_relation_field_id) = rollup_upgraded.get(&field.id).cloned() {
       field.field_type = DatabaseFieldType::Rollup;
       field.read_only = false;
       field.config = DatabaseSnapshotFieldConfig::Rollup(DatabaseSnapshotRollupFieldConfig {
         source_relation_field_id,
-        target_field_id: "field_0".to_string(),
+        target_field_id: rollup_target_field_id.clone(),
         aggregate: DatabaseRollupAggregate::Count,
         empty_value: None,
         stale_policy: DatabaseRollupStalePolicy::Async,
@@ -635,7 +862,9 @@ fn build_snapshot_database(
   // Map rows.
   let mut rows: Vec<DatabaseSnapshotRow> = Vec::new();
   let relation_ctx = RelationResolutionContext {
+    my_db_local_id: &my_db_local_id,
     page_to_local_row: &page_to_local_row,
+    global_page_to_db_row,
   };
   for (row_index, notion_row) in normalized.rows.iter().enumerate() {
     rows.push(build_snapshot_row(
@@ -647,7 +876,7 @@ fn build_snapshot_database(
       &relation_ctx,
       index,
       document_keys_by_page_id,
-      assets,
+      asset_sizes,
       body_counters,
     ));
   }
@@ -658,7 +887,7 @@ fn build_snapshot_database(
   // flow surfaces a `MissingFile` diagnostic if the asset isn't in
   // the upload) or drops it with a diagnostic.
   let mut files_manifest = collect_files_manifest(&rows, &fields);
-  append_content_files_manifest(&rows, assets, &mut files_manifest);
+  append_content_files_manifest(&rows, asset_sizes, &mut files_manifest);
   if !files_manifest.is_empty() {
     diagnostics.push(NotionDiagnostic::new(
       NotionDiagnosticCode::MissingFile,
@@ -722,6 +951,7 @@ fn build_snapshot_database(
 fn build_field(
   property: &NotionProperty,
   local_id: &str,
+  position: i32,
   is_title: bool,
   base_path: &str,
   diagnostics: &mut Vec<NotionDiagnostic>,
@@ -799,7 +1029,7 @@ fn build_field(
     name,
     field_type: kind,
     config,
-    position: 0,
+    position,
     required: false,
     read_only,
   })
@@ -845,10 +1075,12 @@ fn build_field_config(
 }
 
 /// Per-database context shared between field/row/cell builders so
-/// same-database relation targets can be resolved into local row ids
-/// without prop-drilling every intermediate type.
+/// same-database and cross-database relation targets can be resolved into local
+/// row ids without prop-drilling every intermediate type.
 struct RelationResolutionContext<'a> {
+  my_db_local_id: &'a str,
   page_to_local_row: &'a std::collections::HashMap<String, String>,
+  global_page_to_db_row: &'a std::collections::HashMap<String, (String, String)>,
 }
 
 fn notion_workspace_tag_id(slug: &str) -> Uuid {
@@ -868,7 +1100,7 @@ fn build_snapshot_row(
   relation_ctx: &RelationResolutionContext<'_>,
   database_index: usize,
   document_keys_by_page_id: &std::collections::BTreeMap<String, String>,
-  assets: &std::collections::BTreeMap<String, Vec<u8>>,
+  asset_sizes: &std::collections::BTreeMap<String, u64>,
   body_counters: &mut NotionBodyCounters,
 ) -> DatabaseSnapshotRow {
   let local_row_id = format!("row_{row_index}");
@@ -926,7 +1158,8 @@ fn build_snapshot_row(
       body,
       PageBodyContext {
         document_keys_by_page_id,
-        assets,
+        asset_sizes,
+        uri_resolver: &SnapshotNotionUriResolver,
       },
     );
     body_counters.matched_pages += 1;
@@ -954,7 +1187,7 @@ fn build_snapshot_row(
   }
 }
 
-fn notion_content_document_key(database_index: usize, row_index: usize, page_id: &str) -> String {
+pub fn notion_content_document_key(database_index: usize, row_index: usize, page_id: &str) -> String {
   let stable_page_id = page_id
     .chars()
     .map(|character| {
@@ -988,17 +1221,40 @@ fn build_cell_value(
   // `DatabaseSnapshotCellValueData::Relation(Vec<String>)` so the JSON
   // import pipeline can wire the cell value into the local row id map.
   if matches!(field.field_type, DatabaseFieldType::Relation) {
-    let targets: Vec<String> = property
-      .relation_targets
-      .iter()
-      .filter_map(|target| relation_ctx.page_to_local_row.get(target).cloned())
-      .collect();
+    let target_db_local_id = match &field.config {
+      DatabaseSnapshotFieldConfig::Relation(cfg) => cfg.target_database_id.as_str(),
+      _ => relation_ctx.my_db_local_id,
+    };
+    let mut targets: Vec<String> = Vec::new();
+    for target in &property.relation_targets {
+      let lowered = target.to_ascii_lowercase();
+      let resolved = if target_db_local_id == relation_ctx.my_db_local_id {
+        relation_ctx.page_to_local_row.get(&lowered).cloned().or_else(|| {
+          relation_ctx
+            .global_page_to_db_row
+            .get(&lowered)
+            .filter(|(db, _)| db == target_db_local_id)
+            .map(|(_, row_id)| row_id.clone())
+        })
+      } else {
+        relation_ctx
+          .global_page_to_db_row
+          .get(&lowered)
+          .filter(|(db, _)| db == target_db_local_id)
+          .map(|(_, row_id)| row_id.clone())
+      };
+      if let Some(row_local_id) = resolved
+        && !targets.contains(&row_local_id)
+      {
+        targets.push(row_local_id);
+      }
+    }
     if targets.is_empty() {
       return None;
     }
     return Some(DatabaseSnapshotCellValueData::Relation(targets));
   }
-  let value = build_domain_cell_value(property, field.field_type, &path, diagnostics)?;
+  let value = build_domain_cell_value(property, field, &path, diagnostics)?;
   // UniqueIds from Notion are kept as Domain wrappers; everything else
   // goes through the Domain variant so the existing JSON pipeline
   // treats it as an editable value.
@@ -1007,10 +1263,11 @@ fn build_cell_value(
 
 fn build_domain_cell_value(
   property: &NotionProperty,
-  field_type: DatabaseFieldType,
+  field: &DatabaseSnapshotField,
   path: &str,
   diagnostics: &mut Vec<NotionDiagnostic>,
 ) -> Option<DatabaseCellValueData> {
+  let field_type = field.field_type;
   match field_type {
     DatabaseFieldType::RichText => {
       notion_rich_text_value(property, path, diagnostics).map(DatabaseCellValueData::RichText)
@@ -1089,32 +1346,77 @@ fn build_domain_cell_value(
     DatabaseFieldType::DateTime => {
       parse_datetime_value(property, path, diagnostics).map(DatabaseCellValueData::DateTime)
     }
-    DatabaseFieldType::Select | DatabaseFieldType::Status => {
-      property.select_options.first().cloned().map(|name| match field_type {
-        DatabaseFieldType::Status => DatabaseCellValueData::Status(name),
-        _ => DatabaseCellValueData::Select(name),
-      })
-    }
+    DatabaseFieldType::Select => property
+      .select_options
+      .iter()
+      .map(|name| name.trim())
+      .find(|trimmed| !trimmed.is_empty())
+      .map(|trimmed| {
+        let resolved_id = match &field.config {
+          DatabaseSnapshotFieldConfig::Domain(DatabaseFieldConfig::Select(cfg)) => cfg
+            .options
+            .iter()
+            .find(|opt| opt.name == trimmed || opt.id == trimmed)
+            .map(|opt| opt.id.clone())
+            .unwrap_or_else(|| trimmed.to_string()),
+          _ => trimmed.to_string(),
+        };
+        DatabaseCellValueData::Select(resolved_id)
+      }),
+    DatabaseFieldType::Status => property
+      .select_options
+      .iter()
+      .map(|name| name.trim())
+      .find(|trimmed| !trimmed.is_empty())
+      .map(|trimmed| {
+        let resolved_id = match &field.config {
+          DatabaseSnapshotFieldConfig::Domain(DatabaseFieldConfig::Status(cfg)) => cfg
+            .options
+            .iter()
+            .find(|opt| opt.name == trimmed || opt.id == trimmed)
+            .map(|opt| opt.id.clone())
+            .unwrap_or_else(|| trimmed.to_string()),
+          _ => trimmed.to_string(),
+        };
+        DatabaseCellValueData::Status(resolved_id)
+      }),
     DatabaseFieldType::MultiSelect => {
-      if property.select_options.is_empty() {
-        None
-      } else {
-        Some(DatabaseCellValueData::MultiSelect(property.select_options.clone()))
+      let mut resolved_ids: Vec<String> = Vec::new();
+      for raw in &property.select_options {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+          continue;
+        }
+        let resolved_id = match &field.config {
+          DatabaseSnapshotFieldConfig::Domain(DatabaseFieldConfig::MultiSelect(cfg)) => cfg
+            .options
+            .iter()
+            .find(|opt| opt.name == trimmed || opt.id == trimmed)
+            .map(|opt| opt.id.clone())
+            .unwrap_or_else(|| trimmed.to_string()),
+          _ => trimmed.to_string(),
+        };
+        if !resolved_ids.contains(&resolved_id) {
+          resolved_ids.push(resolved_id);
+        }
       }
+      (!resolved_ids.is_empty()).then_some(DatabaseCellValueData::MultiSelect(resolved_ids))
     }
     DatabaseFieldType::Tags => {
-      if property.select_options.is_empty() {
-        None
-      } else {
-        Some(DatabaseCellValueData::Tags(
-          property
-            .select_options
-            .iter()
-            .filter_map(|name| WorkspaceTag::slug_base(name).ok())
-            .map(|slug| notion_workspace_tag_id(&slug))
-            .collect(),
-        ))
+      let mut tag_ids: Vec<Uuid> = Vec::new();
+      for name in &property.select_options {
+        let Ok(normalized) = WorkspaceTag::normalize_name(name) else {
+          continue;
+        };
+        let Ok(slug) = WorkspaceTag::slug_base(&normalized) else {
+          continue;
+        };
+        let id = notion_workspace_tag_id(&slug);
+        if !tag_ids.contains(&id) {
+          tag_ids.push(id);
+        }
       }
+      (!tag_ids.is_empty()).then_some(DatabaseCellValueData::Tags(tag_ids))
     }
     DatabaseFieldType::UniqueId => property
       .raw_text
@@ -1442,7 +1744,7 @@ fn collect_files_manifest(
 
 fn append_content_files_manifest(
   rows: &[DatabaseSnapshotRow],
-  assets: &std::collections::BTreeMap<String, Vec<u8>>,
+  asset_sizes: &std::collections::BTreeMap<String, u64>,
   manifest: &mut Vec<DatabaseSnapshotFileManifestEntry>,
 ) {
   let mut seen = manifest
@@ -1461,7 +1763,9 @@ fn append_content_files_manifest(
         blob_key: asset_key.clone(),
         name: asset_key.rsplit('/').next().map(str::to_string),
         mime: Some(guess_mime(asset_key)),
-        size: assets.get(asset_key).map(|bytes| bytes.len() as i64),
+        size: asset_sizes
+          .get(asset_key)
+          .map(|bytes| (*bytes).min(i64::MAX as u64) as i64),
         field_name: None,
         row_id: Some(row.id.clone()),
       });
@@ -1530,27 +1834,6 @@ fn guess_mime(path: &str) -> String {
   } else {
     "application/octet-stream".to_string()
   }
-}
-
-/// True when a Notion cell path (what the parser extracts from HTML)
-/// refers to the same file as an archive path (the actual ZIP entry
-/// name). The cell path may be the bare filename `lamp.png`; the
-/// archive path may carry a `assets/` prefix or be a deeper path. We
-/// match by full equality, then by trailing-slash basename, then by
-/// full suffix when the cell path itself starts with a directory
-/// prefix. The match is conservative: we never accept a cell that
-/// looks like a different file just because the basenames happen to
-/// agree — both strings must end in the same path tail.
-fn matches_asset_path(cell_path: &str, archive_path: &str) -> bool {
-  if cell_path.is_empty() || archive_path.is_empty() {
-    return false;
-  }
-  if cell_path == archive_path {
-    return true;
-  }
-  let cell_tail = cell_path.trim_start_matches('/');
-  let arc_tail = archive_path.trim_start_matches('/');
-  cell_tail.ends_with(arc_tail) || arc_tail.ends_with(cell_tail)
 }
 
 fn tag_of_kind(kind: NotionPropertyKind) -> &'static str {
@@ -1981,10 +2264,288 @@ mod tests {
       .find(|f| f.name == "State")
       .unwrap();
     if let DatabaseSnapshotFieldConfig::Domain(DatabaseFieldConfig::Status(config)) = &state_field.config {
-      assert_eq!(config.options.len(), 2);
+      assert!(
+        myoxus_domain::database::validate_database_status_field_config(config).is_ok(),
+        "projected status config must satisfy canonical three-group contract"
+      );
+      assert!(config.options.iter().any(|o| o.name == "Open"));
+      assert!(config.options.iter().any(|o| o.name == "Closed"));
       assert!(!config.default_option_id.is_empty());
     } else {
       panic!("expected Status config");
     }
+  }
+
+  #[test]
+  fn csv_notion_document_with_markdown_row_body_projects_to_database_snapshot() {
+    use crate::notion_format::{NotionCsvParseLimits, NotionCsvRowBody, NotionPageBody, parse_notion_csv_with_bodies};
+
+    let csv = "Name,Status,Points,Done,Tags,Due Date\n\
+      Migrate Docs,In Progress,5,No,\"backend, urgent\",2026-12-30\n\
+      Audit Security,Done,3,Yes,security,2026-12-20\n";
+    let bodies = vec![NotionCsvRowBody {
+      entry_path: "Sprint Tracker/Migrate Docs 7777777777777777777777777777777a.md".to_string(),
+      page_id: "7777777777777777777777777777777a".to_string(),
+      display_title: "Migrate Docs".to_string(),
+      body: NotionPageBody::markdown(
+        "Sprint Tracker/Migrate Docs 7777777777777777777777777777777a.md",
+        "# Migrate Docs\n\n- [x] Export workspace\n- [ ] Verify preview counts\n",
+      ),
+    }];
+    let parsed = parse_notion_csv_with_bodies(
+      "77777777777777777777777777777777",
+      "Sprint Tracker",
+      csv.as_bytes(),
+      &bodies,
+      NotionCsvParseLimits::default(),
+    );
+    let doc = parsed.document.expect("parsed csv doc");
+    let asset_sizes = std::collections::BTreeMap::new();
+    let built = build_snapshot_from_notion_with_asset_sizes(
+      &[doc],
+      &parsed.diagnostics,
+      NotionSource::Csv,
+      &asset_sizes,
+      Some("sprint.csv"),
+    );
+    assert_eq!(built.snapshot.source.format, "notion-csv");
+    assert_eq!(built.snapshot.database.title, "Sprint Tracker");
+    assert_eq!(built.snapshot.database.rows.len(), 2);
+    assert_eq!(built.matched_page_count, 1);
+    assert_eq!(built.content_document_count, 1);
+    assert!(built.body_block_count >= 2);
+    assert!(built.snapshot.database.rows[0].content_document.is_some());
+    assert!(built.snapshot.database.rows[1].content_document.is_none());
+    assert!(
+      built
+        .snapshot
+        .database
+        .fields
+        .iter()
+        .any(|f| f.name == "Tags" && f.field_type == DatabaseFieldType::Tags)
+    );
+    assert!(
+      built
+        .snapshot
+        .database
+        .fields
+        .iter()
+        .any(|f| f.name == "Points" && f.field_type == DatabaseFieldType::Number)
+    );
+  }
+
+  #[test]
+  fn workspace_snapshot_upgrades_cyclic_cross_database_relations_and_degrades_cross_db_rollup() {
+    let make_rel = |name: &str, targets: &[&str]| NotionProperty {
+      name: name.to_string(),
+      kind: NotionPropertyKind::Relation,
+      raw_text: None,
+      rich_text: Vec::new(),
+      rich_text_lossy: false,
+      select_options: Vec::new(),
+      date_start: None,
+      date_end: None,
+      number: None,
+      checkbox: None,
+      relation_targets: targets.iter().map(|s| (*s).to_string()).collect(),
+      rollup_aggregate: None,
+      file_paths: Vec::new(),
+      url: None,
+      email: None,
+      phone: None,
+      people: Vec::new(),
+      tags: Vec::new(),
+    };
+    let make_rollup = |name: &str| NotionProperty {
+      name: name.to_string(),
+      kind: NotionPropertyKind::Rollup,
+      raw_text: Some("1".to_string()),
+      rich_text: Vec::new(),
+      rich_text_lossy: false,
+      select_options: Vec::new(),
+      date_start: None,
+      date_end: None,
+      number: None,
+      checkbox: None,
+      relation_targets: Vec::new(),
+      rollup_aggregate: None,
+      file_paths: Vec::new(),
+      url: None,
+      email: None,
+      phone: None,
+      people: Vec::new(),
+      tags: Vec::new(),
+    };
+
+    let projects = NotionDocument {
+      database_id: "projects-db".to_string(),
+      title: "Projects".to_string(),
+      description: None,
+      properties: vec![
+        NotionProperty::title("Name", "Projects"),
+        make_rel("Tasks", &[]),
+        make_rollup("Task Count"),
+      ],
+      rows: vec![NotionRow {
+        page_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
+        title: "Alpha".to_string(),
+        icon: None,
+        cover_url: None,
+        page_body: None,
+        properties: vec![
+          NotionProperty::title("Name", "Alpha"),
+          make_rel("Tasks", &["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]),
+          make_rollup("Task Count"),
+        ],
+      }],
+    };
+    let tasks = NotionDocument {
+      database_id: "tasks-db".to_string(),
+      title: "Tasks".to_string(),
+      description: None,
+      properties: vec![NotionProperty::title("Name", "Tasks"), make_rel("Project", &[])],
+      rows: vec![NotionRow {
+        page_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".to_string(),
+        title: "Ship v1".to_string(),
+        icon: None,
+        cover_url: None,
+        page_body: None,
+        properties: vec![
+          NotionProperty::title("Name", "Ship v1"),
+          make_rel("Project", &["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]),
+        ],
+      }],
+    };
+
+    let asset_sizes = std::collections::BTreeMap::new();
+    let extra_docs = std::collections::BTreeMap::new();
+    let built = build_snapshot_from_notion_for_workspace(
+      &[projects, tasks],
+      &[],
+      NotionSource::Zip,
+      &asset_sizes,
+      &extra_docs,
+      Some("cyclic.zip"),
+    );
+
+    assert_eq!(built.snapshot.databases.len(), 2);
+    // Projects.Tasks -> database_1 (Tasks), row_0
+    let proj_db = &built.snapshot.databases[0];
+    assert_eq!(proj_db.fields[1].field_type, DatabaseFieldType::Relation);
+    assert!(matches!(
+      &proj_db.fields[1].config,
+      DatabaseSnapshotFieldConfig::Relation(cfg) if cfg.target_database_id == "database_1"
+    ));
+    assert!(matches!(
+      &proj_db.rows[0].cells[1].value,
+      DatabaseSnapshotCellValueData::Relation(targets) if targets == &vec!["row_0".to_string()]
+    ));
+    // Cross-DB rollup degrades safely to Text
+    assert_eq!(proj_db.fields[2].field_type, DatabaseFieldType::Text);
+
+    // Tasks.Project -> database_0 (Projects), row_0
+    let task_db = &built.snapshot.databases[1];
+    assert_eq!(task_db.fields[1].field_type, DatabaseFieldType::Relation);
+    assert!(matches!(
+      &task_db.fields[1].config,
+      DatabaseSnapshotFieldConfig::Relation(cfg) if cfg.target_database_id == "database_0"
+    ));
+    assert!(matches!(
+      &task_db.rows[0].cells[1].value,
+      DatabaseSnapshotCellValueData::Relation(targets) if targets == &vec!["row_0".to_string()]
+    ));
+  }
+
+  #[test]
+  fn select_status_multiselect_tags_dedup_and_option_name_collision_are_valid() {
+    let mut diags = Vec::new();
+    let opts = crate::database::notion_import::project_select_options(
+      vec!["A".into(), "A (3)".into(), "A".into()],
+      "$.fields[0]",
+      &mut diags,
+    );
+    let unique_ids: std::collections::HashSet<&str> = opts.iter().map(|o| o.id.as_str()).collect();
+    assert_eq!(
+      unique_ids.len(),
+      3,
+      "colliding dedup suffix must keep unique option ids"
+    );
+
+    let make_prop = |name: &str, kind: NotionPropertyKind, values: &[&str]| NotionProperty {
+      name: name.to_string(),
+      kind,
+      raw_text: None,
+      rich_text: Vec::new(),
+      rich_text_lossy: false,
+      select_options: values.iter().map(|s| (*s).to_string()).collect(),
+      date_start: None,
+      date_end: None,
+      number: None,
+      checkbox: None,
+      relation_targets: Vec::new(),
+      rollup_aggregate: None,
+      file_paths: Vec::new(),
+      url: None,
+      email: None,
+      phone: None,
+      people: Vec::new(),
+      tags: Vec::new(),
+    };
+    let doc = NotionDocument {
+      database_id: "opts-db".to_string(),
+      title: "Options".to_string(),
+      description: None,
+      properties: vec![
+        NotionProperty::title("Name", "Options"),
+        make_prop("Priority", NotionPropertyKind::Select, &[]),
+        make_prop("Channels", NotionPropertyKind::MultiSelect, &[]),
+        make_prop("Tags", NotionPropertyKind::MultiSelect, &[]),
+      ],
+      rows: vec![NotionRow {
+        page_id: "11111111111111111111111111111111".to_string(),
+        title: "Item".to_string(),
+        icon: None,
+        cover_url: None,
+        page_body: None,
+        properties: vec![
+          NotionProperty::title("Name", "Item"),
+          make_prop("Priority", NotionPropertyKind::Select, &["  High  "]),
+          make_prop("Channels", NotionPropertyKind::MultiSelect, &[" Web ", "Web", "   "]),
+          make_prop(
+            "Tags",
+            NotionPropertyKind::MultiSelect,
+            &["Core", "core", "Web App", "Web-App"],
+          ),
+        ],
+      }],
+    };
+    let built = build_snapshot_from_notion_with_asset_sizes(
+      &[doc],
+      &[],
+      NotionSource::Html,
+      &std::collections::BTreeMap::new(),
+      None,
+    );
+    let db = &built.snapshot.database;
+    // Select trimmed cell resolves to exact option ID
+    let prio_field = &db.fields[1];
+    let DatabaseSnapshotFieldConfig::Domain(DatabaseFieldConfig::Select(sel_cfg)) = &prio_field.config else {
+      panic!("expected Select config");
+    };
+    assert_eq!(sel_cfg.options.len(), 1);
+    assert!(matches!(
+      &db.rows[0].cells[1].value,
+      DatabaseSnapshotCellValueData::Domain(DatabaseCellValueData::Select(id)) if id == &sel_cfg.options[0].id
+    ));
+    // MultiSelect trimmed & deduplicated
+    assert!(matches!(
+      &db.rows[0].cells[2].value,
+      DatabaseSnapshotCellValueData::Domain(DatabaseCellValueData::MultiSelect(ids)) if ids.len() == 1
+    ));
+    // Tags slug-deduplicated (`core` + `web-app` = 2 unique tag UUIDs)
+    assert!(matches!(
+      &db.rows[0].cells[3].value,
+      DatabaseSnapshotCellValueData::Domain(DatabaseCellValueData::Tags(ids)) if ids.len() == 2
+    ));
   }
 }

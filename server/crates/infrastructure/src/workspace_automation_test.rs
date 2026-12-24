@@ -55,7 +55,8 @@ async fn workspace_automation_webhook_single_attempt_and_signs_delivery() {
     }
   });
 
-  let client = ReqwestWorkspaceAutomationWebhookClient::new(reqwest::Client::new());
+  let client = ReqwestWorkspaceAutomationWebhookClient::new_with_loopback_for_tests(None)
+    .expect("build loopback test webhook client");
   let response = client
     .deliver(
       WorkspaceAutomationWebhookRequest::new(
@@ -94,6 +95,43 @@ async fn workspace_automation_webhook_single_attempt_and_signs_delivery() {
     .expect("signature header")
     .trim();
   assert_eq!(signature, sign_webhook("automation-webhook-secret", timestamp, body));
+}
+
+#[tokio::test]
+async fn workspace_automation_webhook_ssrf_safe_blocks_loopback_private_and_metadata_targets() {
+  let client = ReqwestWorkspaceAutomationWebhookClient::new_ssrf_safe(None).expect("build ssrf-safe webhook client");
+  for blocked_url in [
+    "http://127.0.0.1:6379/",
+    "http://169.254.169.254/latest/meta-data/",
+    "https://10.0.0.1/internal",
+    "https://localhost/admin",
+    "https://[::ffff:127.0.0.1]/secret",
+  ] {
+    let err = client
+      .deliver(
+        WorkspaceAutomationWebhookRequest::new(
+          blocked_url.to_string(),
+          WorkspaceAutomationWebhookPayload {
+            workspace_id: "workspace".into(),
+            automation_id: "automation".into(),
+            run_id: "run".into(),
+            action_id: "action".into(),
+            trigger_type: "row_created".into(),
+            event: serde_json::json!({ "rowId": "row" }),
+          },
+          None,
+          2,
+        )
+        .expect("prepare blocked webhook"),
+      )
+      .await
+      .expect_err("SSRF-safe webhook client must reject non-public target");
+    assert!(
+      err.message.contains("SSRF"),
+      "expected SSRF policy rejection for {blocked_url}, got: {}",
+      err.message
+    );
+  }
 }
 
 fn sign_webhook(secret: &str, timestamp: i64, body: &[u8]) -> String {

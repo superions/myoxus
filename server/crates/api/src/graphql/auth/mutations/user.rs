@@ -16,8 +16,8 @@ use crate::graphql::utils::{map_gql_error, require_session, require_session_allo
 use crate::state::ApiState;
 
 use super::super::{
-  DeleteAccount, GenerateAccessTokenInput, RevealedAccessToken, UpdateUserInput, UpdateUserPreferencesInput,
-  UserPreferencesType, UserType,
+  DeleteAccount, GenerateAccessTokenInput, PasskeyCredentialType, RevealedAccessToken, TotpEnrollmentSetupType,
+  TotpRecoveryCodesPayload, UpdateUserInput, UpdateUserPreferencesInput, UserPreferencesType, UserType,
 };
 use super::helpers::{
   assistance_mode_patch, assistance_scope_id, check_email_rate_limit, optional_bool_patch,
@@ -424,4 +424,273 @@ pub(super) async fn generate_user_access_token(
     expires_at: token.expires_at,
     token: raw,
   })
+}
+
+fn map_mfa_gql_error(err: myoxus_application::auth::MfaError) -> async_graphql::Error {
+  use myoxus_application::auth::MfaError;
+  match err {
+    MfaError::InvalidCode => map_gql_error(AuthError::InvalidInput("Invalid verification code".into())),
+    MfaError::CodeReplayed => map_gql_error(AuthError::InvalidInput(
+      "Verification code has already been used; wait for the next code".into(),
+    )),
+    MfaError::EnrollmentNotPending => map_gql_error(AuthError::InvalidInput("No pending MFA enrollment found".into())),
+    MfaError::NotEnabled => map_gql_error(AuthError::InvalidInput("MFA is not enabled".into())),
+    MfaError::AlreadyEnabled => map_gql_error(AuthError::InvalidInput("MFA is already enabled".into())),
+    MfaError::ChallengeExpired => map_gql_error(AuthError::AuthenticationRequired),
+    MfaError::TooManyAttempts => map_gql_error(AuthError::ActionForbidden),
+    MfaError::EnrollmentRequired => map_gql_error(AuthError::ActionForbidden),
+    MfaError::Storage(msg) => map_gql_error(AuthError::Storage(msg)),
+  }
+}
+
+#[instrument(skip_all)]
+pub(super) async fn begin_totp_enrollment(ctx: &Context<'_>) -> Result<TotpEnrollmentSetupType> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let mfa = state
+    .mfa_service()
+    .ok_or_else(|| map_gql_error(AuthError::Storage("MFA service is not configured".into())))?;
+  let policy = state.effective_config().await.mfa_policy();
+  let setup = mfa
+    .begin_totp_enrollment(snapshot.user.id, &snapshot.user.email, &policy.issuer)
+    .await
+    .map_err(map_mfa_gql_error)?;
+  Ok(TotpEnrollmentSetupType {
+    secret: setup.secret_base32,
+    otpauth_uri: setup.otpauth_uri,
+    issuer: setup.issuer,
+  })
+}
+
+#[instrument(skip_all)]
+pub(super) async fn confirm_totp_enrollment(ctx: &Context<'_>, code: String) -> Result<TotpRecoveryCodesPayload> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let mfa = state
+    .mfa_service()
+    .ok_or_else(|| map_gql_error(AuthError::Storage("MFA service is not configured".into())))?;
+  let recovery_codes = mfa
+    .confirm_totp_enrollment(snapshot.user.id, &code)
+    .await
+    .map_err(map_mfa_gql_error)?;
+
+  let event = myoxus_domain::audit::AuditEvent::mutation(
+    "auth.mfa.enrolled",
+    myoxus_domain::audit::AuditCategory::Auth,
+    Some(myoxus_domain::audit::AuditTarget::entity(
+      "user",
+      snapshot.user.id,
+      None,
+    )),
+    myoxus_domain::audit::AuditActor::user(snapshot.user.id, None),
+    None,
+    None,
+  );
+  state.audit_recorder().record(event).await;
+  info!(user_id = %snapshot.user.id, "enabled local TOTP MFA");
+  Ok(TotpRecoveryCodesPayload { recovery_codes })
+}
+
+#[instrument(skip_all)]
+pub(super) async fn regenerate_mfa_recovery_codes(ctx: &Context<'_>, code: String) -> Result<TotpRecoveryCodesPayload> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let mfa = state
+    .mfa_service()
+    .ok_or_else(|| map_gql_error(AuthError::Storage("MFA service is not configured".into())))?;
+  let recovery_codes = mfa
+    .regenerate_recovery_codes(snapshot.user.id, &code)
+    .await
+    .map_err(map_mfa_gql_error)?;
+
+  let event = myoxus_domain::audit::AuditEvent::mutation(
+    "auth.mfa.recovery_codes_regenerated",
+    myoxus_domain::audit::AuditCategory::Auth,
+    Some(myoxus_domain::audit::AuditTarget::entity(
+      "user",
+      snapshot.user.id,
+      None,
+    )),
+    myoxus_domain::audit::AuditActor::user(snapshot.user.id, None),
+    None,
+    None,
+  );
+  state.audit_recorder().record(event).await;
+  Ok(TotpRecoveryCodesPayload { recovery_codes })
+}
+
+#[instrument(skip_all)]
+pub(super) async fn disable_totp_mfa(ctx: &Context<'_>, code: String) -> Result<bool> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let mfa = state
+    .mfa_service()
+    .ok_or_else(|| map_gql_error(AuthError::Storage("MFA service is not configured".into())))?;
+  mfa
+    .disable_totp(snapshot.user.id, &code)
+    .await
+    .map_err(map_mfa_gql_error)?;
+  state
+    .auth()
+    .rotate_user_session_epoch_for_mfa(snapshot.user.id)
+    .await
+    .map_err(map_gql_error)?;
+
+  let event = myoxus_domain::audit::AuditEvent::mutation(
+    "auth.mfa.disabled",
+    myoxus_domain::audit::AuditCategory::Auth,
+    Some(myoxus_domain::audit::AuditTarget::entity(
+      "user",
+      snapshot.user.id,
+      None,
+    )),
+    myoxus_domain::audit::AuditActor::user(snapshot.user.id, None),
+    None,
+    None,
+  );
+  state.audit_recorder().record(event).await;
+  info!(user_id = %snapshot.user.id, "disabled local TOTP MFA and rotated session epoch");
+  Ok(true)
+}
+
+fn map_webauthn_gql_error(err: myoxus_application::auth::WebAuthnError) -> async_graphql::Error {
+  use myoxus_application::auth::WebAuthnError;
+  match err {
+    WebAuthnError::CredentialNotFound => map_gql_error(AuthError::NotFound("passkey credential not found".into())),
+    WebAuthnError::InvalidLabel(msg) => map_gql_error(AuthError::InvalidInput(msg)),
+    other => map_gql_error(AuthError::Storage(other.to_string())),
+  }
+}
+
+#[instrument(skip_all)]
+pub(super) async fn rename_passkey(
+  ctx: &Context<'_>,
+  id: async_graphql::ID,
+  label: String,
+) -> Result<PasskeyCredentialType> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let cred_id =
+    Uuid::parse_str(id.as_str()).map_err(|_| map_gql_error(AuthError::InvalidInput("invalid passkey id".into())))?;
+  let webauthn = state
+    .webauthn_service()
+    .ok_or_else(|| map_gql_error(AuthError::Storage("WebAuthn service is not configured".into())))?;
+  let updated = webauthn
+    .rename_credential(snapshot.user.id, cred_id, &label)
+    .await
+    .map_err(map_webauthn_gql_error)?;
+
+  let event = myoxus_domain::audit::AuditEvent::mutation(
+    "auth.webauthn.renamed",
+    myoxus_domain::audit::AuditCategory::Auth,
+    Some(myoxus_domain::audit::AuditTarget::entity(
+      "user",
+      snapshot.user.id,
+      None,
+    )),
+    myoxus_domain::audit::AuditActor::user(snapshot.user.id, None),
+    None,
+    None,
+  )
+  .with_metadata(serde_json::json!({
+    "credentialId": updated.id,
+    "label": updated.label,
+  }));
+  state.audit_recorder().record(event).await;
+  Ok(updated.into())
+}
+
+#[instrument(skip_all)]
+pub(super) async fn delete_passkey(ctx: &Context<'_>, id: async_graphql::ID) -> Result<bool> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let cred_id =
+    Uuid::parse_str(id.as_str()).map_err(|_| map_gql_error(AuthError::InvalidInput("invalid passkey id".into())))?;
+  let webauthn = state
+    .webauthn_service()
+    .ok_or_else(|| map_gql_error(AuthError::Storage("WebAuthn service is not configured".into())))?;
+  webauthn
+    .delete_credential(snapshot.user.id, cred_id)
+    .await
+    .map_err(map_webauthn_gql_error)?;
+
+  let event = myoxus_domain::audit::AuditEvent::mutation(
+    "auth.webauthn.deleted",
+    myoxus_domain::audit::AuditCategory::Auth,
+    Some(myoxus_domain::audit::AuditTarget::entity(
+      "user",
+      snapshot.user.id,
+      None,
+    )),
+    myoxus_domain::audit::AuditActor::user(snapshot.user.id, None),
+    None,
+    None,
+  )
+  .with_metadata(serde_json::json!({
+    "credentialId": cred_id,
+  }));
+  state.audit_recorder().record(event).await;
+  info!(user_id = %snapshot.user.id, credential_id = %cred_id, "deleted passkey credential");
+  Ok(true)
+}
+
+#[instrument(skip_all)]
+pub(super) async fn revoke_active_session(ctx: &Context<'_>, session_id: async_graphql::ID) -> Result<bool> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let target_id = Uuid::parse_str(session_id.as_str())
+    .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid sessionId".into())))?;
+  state
+    .auth()
+    .revoke_user_session(snapshot.user.id, target_id)
+    .await
+    .map_err(map_gql_error)?;
+
+  let event = myoxus_domain::audit::AuditEvent::mutation(
+    "auth.session.revoked",
+    myoxus_domain::audit::AuditCategory::Auth,
+    Some(myoxus_domain::audit::AuditTarget::entity(
+      "user",
+      snapshot.user.id,
+      None,
+    )),
+    myoxus_domain::audit::AuditActor::user(snapshot.user.id, None),
+    None,
+    None,
+  )
+  .with_metadata(serde_json::json!({
+    "sessionId": target_id,
+    "isCurrent": target_id == snapshot.session.id,
+  }));
+  state.audit_recorder().record(event).await;
+  info!(user_id = %snapshot.user.id, session_id = %target_id, "revoked active session");
+  Ok(true)
+}
+
+#[instrument(skip_all)]
+pub(super) async fn revoke_other_sessions(ctx: &Context<'_>) -> Result<i32> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let commit = state
+    .auth()
+    .revoke_other_user_sessions(snapshot.user.id, snapshot.session.id)
+    .await
+    .map_err(map_gql_error)?;
+
+  let event = myoxus_domain::audit::AuditEvent::mutation(
+    "auth.sessions.revoked_others",
+    myoxus_domain::audit::AuditCategory::Auth,
+    Some(myoxus_domain::audit::AuditTarget::entity(
+      "user",
+      snapshot.user.id,
+      None,
+    )),
+    myoxus_domain::audit::AuditActor::user(snapshot.user.id, None),
+    None,
+    None,
+  )
+  .with_metadata(serde_json::json!({
+    "keepSessionId": snapshot.session.id,
+    "revokedCount": commit.revoked_count,
+  }));
+  state.audit_recorder().record(event).await;
+  info!(
+    user_id = %snapshot.user.id,
+    keep_session_id = %snapshot.session.id,
+    revoked_count = commit.revoked_count,
+    "revoked other active sessions"
+  );
+  Ok(commit.revoked_count as i32)
 }

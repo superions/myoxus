@@ -7,7 +7,13 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { SettingsRow, Slider } from "./index";
+import {
+  Button,
+  Group,
+  SettingsControlGroup,
+  SettingsRow,
+  Slider,
+} from "./index";
 import { MyoxusUIProvider } from "./provider";
 
 describe("SettingsRow", () => {
@@ -67,5 +73,44 @@ describe("SettingsRow", () => {
     expect(row.className).toContain("mantine-UnstyledButton-root");
     expect(row.dataset.myoxusUiRole).toBe("settings-row");
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  test("preserves visible button labels instead of overwriting them with row titles", () => {
+    render(
+      <MyoxusUIProvider>
+        <SettingsRow name="Email" desc="user@example.com">
+          <Button>Change email</Button>
+        </SettingsRow>
+      </MyoxusUIProvider>,
+    );
+
+    const button = screen.getByRole("button", { name: "Change email" });
+    expect(button.getAttribute("aria-label")).toBeNull();
+  });
+
+  test("never puts aria-label on layout groups and delegates names through SettingsControlGroup", () => {
+    render(
+      <MyoxusUIProvider>
+        <SettingsRow name="Display name" testId="group-row">
+          <Group data-testid="layout-group">
+            <input aria-label="Display name" />
+          </Group>
+        </SettingsRow>
+        <SettingsRow name="Zoom scale" testId="control-group-row">
+          <SettingsControlGroup>
+            <Slider min={50} max={200} value={100} />
+          </SettingsControlGroup>
+        </SettingsRow>
+      </MyoxusUIProvider>,
+    );
+
+    expect(screen.getByTestId("layout-group").hasAttribute("aria-label")).toBe(
+      false,
+    );
+    const controlGroup = screen
+      .getByTestId("control-group-row")
+      .querySelector('[data-myoxus-ui-role="settings-control-group"]');
+    expect(controlGroup?.hasAttribute("aria-label")).toBe(false);
+    expect(screen.getByRole("slider", { name: "Zoom scale" })).not.toBeNull();
   });
 });

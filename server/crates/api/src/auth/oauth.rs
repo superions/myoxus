@@ -79,10 +79,10 @@ pub struct OAuthStatePayload {
   pub client_nonce: String,
   /// Optional PKCE verifier for providers that require it.
   pub pkce: Option<OAuthPkceState>,
-  /// Optional server-validated `/api/auth/mcp/oauth/...` resume path when
-  /// upstream SSO was started from instance-local MCP OAuth sign-in.
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub mcp_oauth_resume: Option<String>,
+  /// Optional server-validated post-authentication resume path when upstream
+  /// SSO was started from a server-rendered interactive sign-in flow.
+  #[serde(default, alias = "mcp_oauth_resume", skip_serializing_if = "Option::is_none")]
+  pub server_resume_path: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -756,7 +756,7 @@ pub async fn oauth_preflight(
     client: req.client.clone(),
     client_nonce: req.client_nonce.clone(),
     pkce,
-    mcp_oauth_resume: None,
+    server_resume_path: None,
   };
 
   let state_token = state
@@ -787,24 +787,17 @@ pub(crate) async fn list_enabled_oauth_providers(state: &ApiState) -> Vec<String
   providers
 }
 
-/// Validates a server-generated MCP OAuth resume path (strictly under
-/// `/api/auth/mcp/oauth/` without protocol-relative prefixes or newlines).
-fn is_valid_mcp_oauth_resume_path(path: &str) -> bool {
-  path.starts_with("/api/auth/mcp/oauth/") && !path.starts_with("//") && !path.contains('\r') && !path.contains('\n')
-}
-
-/// Initiates an upstream SSO/OIDC login tagged to resume an instance-local MCP
-/// OAuth authorization or connections flow directly on the server without
-/// redirecting to Web `/sign-in` or `/oauth/callback`.
-pub(crate) async fn start_upstream_oauth_for_mcp_oauth(
+/// Initiates an upstream OAuth/OIDC login tagged to resume a validated
+/// server-local path directly on the server without loading any Web bundle.
+pub(crate) async fn start_upstream_oauth_for_server_resume(
   state: &ApiState,
   provider_name: &str,
-  mcp_oauth_resume: String,
+  server_resume_path: String,
 ) -> Result<String, ApiError> {
-  if !is_valid_mcp_oauth_resume_path(&mcp_oauth_resume) {
+  if !super::sso::is_valid_server_resume_path(&server_resume_path) {
     return Err(ApiError::BadRequest {
       name: "INVALID_REDIRECT_URI".into(),
-      message: "Invalid MCP OAuth resume target".into(),
+      message: "Invalid server resume target".into(),
       data: None,
     });
   }
@@ -814,11 +807,11 @@ pub(crate) async fn start_upstream_oauth_for_mcp_oauth(
 
   let state_payload = OAuthStatePayload {
     provider: normalized_provider,
-    redirect_uri: Some(mcp_oauth_resume.clone()),
-    client: Some("mcp_oauth".to_string()),
+    redirect_uri: Some(server_resume_path.clone()),
+    client: Some("server_resume".to_string()),
     client_nonce: client_nonce.clone(),
     pkce: None,
-    mcp_oauth_resume: Some(mcp_oauth_resume),
+    server_resume_path: Some(server_resume_path),
   };
 
   let state_token = state
@@ -887,9 +880,9 @@ pub async fn oauth_callback_frontend_redirect(
   };
 
   if let Some(resume_path) = payload
-    .mcp_oauth_resume
+    .server_resume_path
     .as_deref()
-    .filter(|path| is_valid_mcp_oauth_resume_path(path))
+    .filter(|path| super::sso::is_valid_server_resume_path(path))
   {
     let Some(code) = req.code else {
       let _ = state.auth().consume_oauth_state(&state_token).await;
@@ -969,7 +962,7 @@ fn sign_in_error_redirect(message: impl AsRef<str>) -> String {
   format!("/sign-in?error={}", urlencoding::encode(message.as_ref()))
 }
 
-fn validate_oauth_redirect_target(redirect_uri: &str) -> Result<(), ApiError> {
+pub(crate) fn validate_oauth_redirect_target(redirect_uri: &str) -> Result<(), ApiError> {
   let trimmed = redirect_uri.trim();
 
   if trimmed.eq_ignore_ascii_case("CLOSE_POPUP") {

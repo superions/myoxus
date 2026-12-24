@@ -2299,9 +2299,9 @@ fn explore_myoxus_starter_workspace_materializes_indexes_and_retries_idempotentl
         .expect("shipped base feature bundle");
       let registry = state.template_registry().expect("template registry");
       for (path, filename) in [
-        ("documents/explore-welcome/1.0.0.zip", "explore-welcome-1.0.0.zip"),
-        ("documents/explore-diagrams/1.0.0.zip", "explore-diagrams-1.0.0.zip"),
-        ("documents/explore-report/1.0.0.zip", "explore-report-1.0.0.zip"),
+        ("documents/explore-welcome/1.0.1.zip", "explore-welcome-1.0.1.zip"),
+        ("documents/explore-diagrams/1.0.2.zip", "explore-diagrams-1.0.2.zip"),
+        ("documents/explore-report/1.0.1.zip", "explore-report-1.0.1.zip"),
       ] {
         let bytes = base.files.get(path).unwrap_or_else(|| panic!("missing shipped {path}"));
         registry.register_shipped_bundle(bytes, filename).await.unwrap();

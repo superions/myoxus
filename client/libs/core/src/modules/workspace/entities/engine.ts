@@ -56,6 +56,13 @@ export class WorkspaceEngine extends Entity<{
     return this.client.awarenessFrontend;
   }
 
+  get connection() {
+    if (!this.client) {
+      throw new Error("Engine is not initialized");
+    }
+    return this.client.connectionFrontend;
+  }
+
   start() {
     if (this.started) {
       throw new Error("Engine is already started");

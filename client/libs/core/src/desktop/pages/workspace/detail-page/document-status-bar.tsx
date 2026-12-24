@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useDocumentLinkCounts } from "@myoxus/core/components/document-links/document-links-content";
+import { useSystemOnline } from "@myoxus/core/components/hooks/use-system-online";
 import { AppSidebarService } from "@myoxus/core/modules/app-sidebar";
 import { DocService } from "@myoxus/core/modules/doc";
 import { EditorService } from "@myoxus/core/modules/editor";
 import { EditorSettingService } from "@myoxus/core/modules/editor-setting";
 import { WorkbenchService } from "@myoxus/core/modules/workbench";
+import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import {
   EditIcon,
@@ -15,16 +17,130 @@ import {
   EyeIcon,
   LinkedPageIcon,
 } from "@myoxus/icons/react";
-import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
+import {
+  LiveData,
+  useLiveData,
+  useService,
+  useServiceOptional,
+} from "@myoxus/infra";
+import type {
+  DocFrontendDocState,
+  TransportConnectionState,
+} from "@myoxus/storage";
 import {
   Button,
   DocumentStatusBarSurface,
   Group,
   IconButton,
   MyoxusText,
+  StatusDot,
 } from "@myoxus/ui-facade";
 import type { Store } from "@virgultum/editor/store";
 import { useCallback, useEffect, useMemo, useState } from "react";
+
+export type DocumentSyncBadgeStatus =
+  | "synced"
+  | "saving"
+  | "connecting"
+  | "reconnecting"
+  | "offline"
+  | "pending_offline"
+  | "auth_required"
+  | "error";
+
+/**
+ * Derive a truthful document synchronization badge status by combining Yjs
+ * per-document state with the workspace transport connection and browser
+ * online status. Never reports `"synced"` unless the server has durably
+ * acknowledged the document AND the transport is live and online.
+ */
+export function deriveDocumentSyncStatus(
+  docState:
+    | (Pick<
+        DocFrontendDocState,
+        "synced" | "syncing" | "updating" | "syncRetrying"
+      > & { syncErrorMessage?: string | null })
+    | null,
+  connectionState: Pick<TransportConnectionState, "phase"> | null,
+  online: boolean,
+): DocumentSyncBadgeStatus {
+  const phase = connectionState?.phase;
+  if (phase === "auth_required") {
+    return "auth_required";
+  }
+  const hasPendingWork = Boolean(
+    docState &&
+    (!docState.synced ||
+      docState.updating ||
+      docState.syncing ||
+      docState.syncRetrying),
+  );
+  if (phase === "offline" || !online) {
+    return hasPendingWork ? "pending_offline" : "offline";
+  }
+  if (phase === "reconnecting") {
+    return "reconnecting";
+  }
+  if (phase === "error") {
+    return "error";
+  }
+  if (docState?.syncRetrying) {
+    return "reconnecting";
+  }
+  if (!phase || phase === "connecting" || !docState) {
+    return "connecting";
+  }
+  if (
+    docState.syncErrorMessage &&
+    !docState.syncing &&
+    !docState.updating &&
+    !docState.syncRetrying
+  ) {
+    return "error";
+  }
+  if (hasPendingWork) {
+    return "saving";
+  }
+  if (phase === "connected" && docState.synced && online) {
+    return "synced";
+  }
+  return "saving";
+}
+
+const SYNC_STATUS_META = {
+  synced: { tone: "success", urgent: false },
+  saving: { tone: "info", urgent: false },
+  connecting: { tone: "neutral", urgent: false },
+  reconnecting: { tone: "warning", urgent: false },
+  offline: { tone: "warning", urgent: false },
+  pending_offline: { tone: "warning", urgent: false },
+  auth_required: { tone: "error", urgent: true },
+  error: { tone: "error", urgent: true },
+} as const;
+
+function syncStatusLabel(
+  t: ReturnType<typeof useI18n>,
+  status: DocumentSyncBadgeStatus,
+): string {
+  switch (status) {
+    case "synced":
+      return t["com.myoxus.common.synced"]();
+    case "saving":
+      return t["common.saving"]();
+    case "connecting":
+      return t["com.myoxus.connection.status.connecting"]();
+    case "reconnecting":
+      return t["com.myoxus.connection.status.reconnecting"]();
+    case "offline":
+      return t["com.myoxus.settings.workspace.state.offline"]();
+    case "pending_offline":
+      return t["com.myoxus.connection.status.pending-offline"]();
+    case "auth_required":
+      return t["com.myoxus.connection.status.auth-required"]();
+    case "error":
+      return t["com.myoxus.connection.status.error"]();
+  }
+}
 
 export interface DocumentTextStats {
   readonly words: number;
@@ -166,8 +282,40 @@ export function DocumentStatusBar({
   const doc = useService(DocService).doc;
   const editor = useService(EditorService).editor;
   const workbench = useService(WorkbenchService).workbench;
+  const workspace = useServiceOptional(WorkspaceService)?.workspace;
   const appSidebar = useServiceOptional(AppSidebarService)?.sidebar;
   const editorSetting = useService(EditorSettingService).editorSetting;
+  const online = useSystemOnline();
+
+  const hasCloudEngine = Boolean(
+    workspace &&
+    workspace.flavour !== "local" &&
+    workspace.engine &&
+    (workspace.engine.started === undefined ||
+      Boolean(workspace.engine.client)),
+  );
+  const docSyncState = useLiveData(
+    useMemo(
+      () =>
+        hasCloudEngine && workspace
+          ? LiveData.from(workspace.engine.doc.docState$(doc.id), null)
+          : null,
+      [doc.id, hasCloudEngine, workspace],
+    ),
+  );
+  const connectionState = useLiveData(
+    useMemo(
+      () =>
+        hasCloudEngine && workspace
+          ? LiveData.from(workspace.engine.connection.state$, null)
+          : null,
+      [hasCloudEngine, workspace],
+    ),
+  );
+  const syncStatus = hasCloudEngine
+    ? deriveDocumentSyncStatus(docSyncState, connectionState, online)
+    : null;
+  const syncDisplay = syncStatus ? SYNC_STATUS_META[syncStatus] : null;
 
   const stats = useDocumentTextStats(doc.virgultumDoc);
   const { backlinkCount } = useDocumentLinkCounts(true);
@@ -220,6 +368,30 @@ export function DocumentStatusBar({
     <DocumentStatusBarSurface data-testid="document-status-bar">
       <Group align="center" gap="xs" justify="space-between" wrap="wrap">
         <Group align="center" gap="sm" miw={0} wrap="wrap">
+          {syncStatus && syncDisplay ? (
+            <Group
+              align="center"
+              gap="xs"
+              wrap="nowrap"
+              role={syncDisplay.urgent ? "alert" : "status"}
+              aria-live={syncDisplay.urgent ? "assertive" : "polite"}
+              data-testid="document-sync-status"
+              data-sync-state={syncStatus}
+            >
+              <StatusDot
+                tone={syncDisplay.tone}
+                label={
+                  <MyoxusText
+                    component="span"
+                    tone={syncDisplay.urgent ? "primary" : "secondary"}
+                    typographySlot="caption"
+                  >
+                    {syncStatusLabel(t, syncStatus)}
+                  </MyoxusText>
+                }
+              />
+            </Group>
+          ) : null}
           <MyoxusText
             component="span"
             tone="secondary"

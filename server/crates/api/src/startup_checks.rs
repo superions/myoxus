@@ -10,8 +10,10 @@ use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use chrono::Utc;
 use myoxus_application::ports::{BlobStoragePort, BlobWriteRequest};
 use myoxus_infrastructure::redis::RedisAdapter;
 use serde::Serialize;
@@ -20,6 +22,298 @@ use tracing::{debug, info, instrument, warn};
 use uuid::Uuid;
 
 use crate::config::{RedisConfig, RedisRole};
+use crate::state::{ApiState, StartupCheckSnapshot};
+
+/// Cache TTL for live `/ready` runtime dependency probes.
+pub const READY_PROBE_CACHE_TTL: Duration = Duration::from_secs(3);
+
+/// Per-dependency upper bound for each live `/ready` runtime probe.
+pub const READY_PROBE_DEP_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Point-in-time live readiness decision cached across concurrent `/ready` scrapes.
+#[derive(Debug, Clone)]
+pub struct LiveReadinessSnapshot {
+  pub ready: bool,
+  pub checks: Vec<StartupCheckSnapshot>,
+}
+
+/// Lightweight single-flight cache for live `/ready` dependency probes.
+///
+/// Holding the async mutex across the bounded (`<= 2s`) refresh coalesces
+/// concurrent readiness scrapes into a single dependency check pass while
+/// keeping hot scrapes sub-millisecond for [`READY_PROBE_CACHE_TTL`].
+pub struct LiveReadinessCache {
+  inner: tokio::sync::Mutex<Option<(Instant, LiveReadinessSnapshot)>>,
+  ttl: Duration,
+}
+
+impl Default for LiveReadinessCache {
+  fn default() -> Self {
+    Self::new(READY_PROBE_CACHE_TTL)
+  }
+}
+
+impl LiveReadinessCache {
+  pub fn new(ttl: Duration) -> Self {
+    Self {
+      inner: tokio::sync::Mutex::new(None),
+      ttl,
+    }
+  }
+
+  /// Clear any cached readiness snapshot so the next `/ready` request probes
+  /// dependencies immediately.
+  pub async fn invalidate(&self) {
+    let mut guard = self.inner.lock().await;
+    *guard = None;
+  }
+
+  /// Return the cached readiness snapshot if still within TTL, or run `probe`
+  /// once (single-flight across concurrent callers) and cache the result.
+  pub async fn get_or_refresh<F, Fut>(&self, probe: F) -> LiveReadinessSnapshot
+  where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = LiveReadinessSnapshot>,
+  {
+    let mut guard = self.inner.lock().await;
+    if let Some((captured_at, snapshot)) = guard.as_ref()
+      && captured_at.elapsed() < self.ttl
+    {
+      return snapshot.clone();
+    }
+    let snapshot = probe().await;
+    *guard = Some((Instant::now(), snapshot.clone()));
+    snapshot
+  }
+}
+
+/// Evaluate live readiness for `GET /ready`.
+///
+/// - Returns `not ready` immediately if startup has not finished.
+/// - Returns `not ready` immediately (bypassing cache) once graceful shutdown
+///   drain has started (`draining == true`).
+/// - Otherwise returns a single-flight cached (`3s` TTL) snapshot of bounded
+///   (`2s` timeout) live probes across PostgreSQL, mandatory Redis roles
+///   (`session`, `queue`, `lock`), and non-destructive storage reachability.
+#[instrument(skip_all, level = "debug")]
+pub async fn evaluate_live_readiness(state: &ApiState) -> LiveReadinessSnapshot {
+  if !state.is_ready() {
+    return LiveReadinessSnapshot {
+      ready: false,
+      checks: state.startup_checks().await,
+    };
+  }
+  if state.is_draining() {
+    return LiveReadinessSnapshot {
+      ready: false,
+      checks: vec![StartupCheckSnapshot {
+        name: "process_drain".to_string(),
+        status: "fail".to_string(),
+        category: StartupCheckCategory::Network,
+        code: "process_draining".to_string(),
+        detail: "process is shutting down and draining active connections".to_string(),
+        checked_at: Utc::now(),
+      }],
+    };
+  }
+
+  state
+    .runtime
+    .readiness_cache
+    .get_or_refresh(|| run_live_dependency_probes(state))
+    .await
+}
+
+fn live_check_pass(name: &str, category: StartupCheckCategory, detail: &str) -> StartupCheckSnapshot {
+  StartupCheckSnapshot {
+    name: name.to_string(),
+    status: "pass".to_string(),
+    category,
+    code: "ok".to_string(),
+    detail: detail.to_string(),
+    checked_at: Utc::now(),
+  }
+}
+
+fn live_check_fail(
+  name: &str,
+  category: StartupCheckCategory,
+  code: &str,
+  detail: impl Into<String>,
+) -> StartupCheckSnapshot {
+  StartupCheckSnapshot {
+    name: name.to_string(),
+    status: "fail".to_string(),
+    category,
+    code: code.to_string(),
+    detail: detail.into(),
+    checked_at: Utc::now(),
+  }
+}
+
+async fn run_live_dependency_probes(state: &ApiState) -> LiveReadinessSnapshot {
+  let db_pool = state.metrics_pool();
+  let session_redis = state.redis_port();
+  let lock_redis = state.lock_redis().clone();
+  let queue_redis = state.redis_queue();
+  let storage = state.storage();
+
+  let db_fut = async {
+    let Some(pool) = db_pool else {
+      return None;
+    };
+    let result = tokio::time::timeout(
+      READY_PROBE_DEP_TIMEOUT,
+      sqlx::query_scalar::<_, i64>("SELECT 1::bigint").fetch_one(&pool),
+    )
+    .await;
+    Some(match result {
+      Ok(Ok(1)) => live_check_pass("database", StartupCheckCategory::Network, "postgresql ping ok"),
+      Ok(Ok(_)) => live_check_fail(
+        "database",
+        StartupCheckCategory::Network,
+        "db_connectivity_failed",
+        "unexpected postgresql ping result",
+      ),
+      Ok(Err(err)) => {
+        warn!(error = %err, "live readiness database probe failed");
+        live_check_fail(
+          "database",
+          StartupCheckCategory::Network,
+          "db_connectivity_failed",
+          "postgresql ping failed",
+        )
+      }
+      Err(_) => {
+        warn!("live readiness database probe timed out");
+        live_check_fail(
+          "database",
+          StartupCheckCategory::Network,
+          "db_connectivity_failed",
+          "postgresql ping timed out",
+        )
+      }
+    })
+  };
+
+  let session_fut = async {
+    match tokio::time::timeout(READY_PROBE_DEP_TIMEOUT, session_redis.ping()).await {
+      Ok(Ok(())) => live_check_pass("redis_session", StartupCheckCategory::Network, "redis session ping ok"),
+      Ok(Err(err)) => {
+        warn!(error = %err, "live readiness redis session probe failed");
+        live_check_fail(
+          "redis_session",
+          StartupCheckCategory::Network,
+          "redis_connectivity_failed",
+          "redis session ping failed",
+        )
+      }
+      Err(_) => {
+        warn!("live readiness redis session probe timed out");
+        live_check_fail(
+          "redis_session",
+          StartupCheckCategory::Network,
+          "redis_connectivity_failed",
+          "redis session ping timed out",
+        )
+      }
+    }
+  };
+
+  let lock_fut = async {
+    match tokio::time::timeout(READY_PROBE_DEP_TIMEOUT, lock_redis.ping()).await {
+      Ok(Ok(())) => live_check_pass("redis_lock", StartupCheckCategory::Network, "redis lock ping ok"),
+      Ok(Err(err)) => {
+        warn!(error = %err, "live readiness redis lock probe failed");
+        live_check_fail(
+          "redis_lock",
+          StartupCheckCategory::Network,
+          "redis_connectivity_failed",
+          "redis lock ping failed",
+        )
+      }
+      Err(_) => {
+        warn!("live readiness redis lock probe timed out");
+        live_check_fail(
+          "redis_lock",
+          StartupCheckCategory::Network,
+          "redis_connectivity_failed",
+          "redis lock ping timed out",
+        )
+      }
+    }
+  };
+
+  let queue_fut = async {
+    let Some(queue) = queue_redis else {
+      return None;
+    };
+    Some(
+      match tokio::time::timeout(READY_PROBE_DEP_TIMEOUT, queue.ping()).await {
+        Ok(Ok(())) => live_check_pass("redis_queue", StartupCheckCategory::Network, "redis queue ping ok"),
+        Ok(Err(err)) => {
+          warn!(error = %err, "live readiness redis queue probe failed");
+          live_check_fail(
+            "redis_queue",
+            StartupCheckCategory::Network,
+            "redis_connectivity_failed",
+            "redis queue ping failed",
+          )
+        }
+        Err(_) => {
+          warn!("live readiness redis queue probe timed out");
+          live_check_fail(
+            "redis_queue",
+            StartupCheckCategory::Network,
+            "redis_connectivity_failed",
+            "redis queue ping timed out",
+          )
+        }
+      },
+    )
+  };
+
+  let storage_fut = async {
+    match tokio::time::timeout(READY_PROBE_DEP_TIMEOUT, storage.probe_readiness()).await {
+      Ok(Ok(())) => live_check_pass("storage", StartupCheckCategory::Storage, "storage reachability ok"),
+      Ok(Err(err)) => {
+        warn!(error = %err, "live readiness storage probe failed");
+        live_check_fail(
+          "storage",
+          StartupCheckCategory::Storage,
+          "storage_readiness_failed",
+          "storage reachability failed",
+        )
+      }
+      Err(_) => {
+        warn!("live readiness storage probe timed out");
+        live_check_fail(
+          "storage",
+          StartupCheckCategory::Storage,
+          "storage_readiness_failed",
+          "storage reachability timed out",
+        )
+      }
+    }
+  };
+
+  let (db_check, session_check, lock_check, queue_check, storage_check) =
+    tokio::join!(db_fut, session_fut, lock_fut, queue_fut, storage_fut);
+
+  let mut checks = Vec::with_capacity(5);
+  if let Some(check) = db_check {
+    checks.push(check);
+  }
+  checks.push(session_check);
+  if let Some(check) = queue_check {
+    checks.push(check);
+  }
+  checks.push(lock_check);
+  checks.push(storage_check);
+
+  let ready = checks.iter().all(|check| check.status == "pass");
+  LiveReadinessSnapshot { ready, checks }
+}
 
 /// Redis adapters keyed by their functional role.
 #[derive(Debug)]
@@ -318,22 +612,28 @@ pub async fn verify_redis_readiness(
     required: bool,
     additional_ca: Option<&myoxus_infrastructure::tls::ValidatedCaBundle>,
   ) -> Result<Option<RedisAdapter>, StartupCheckError> {
-    let Some(redis_url) = redis.role_url(role) else {
+    let Some(endpoint) = redis.role_endpoint(role) else {
       if required {
         return Err(StartupCheckError::RedisConfiguration(format!(
-          "redis role '{}' has no url; configure redis.url or redis.roles.{}.url",
+          "redis role '{}' has no endpoint; configure redis.url, redis.sentinel.*, or redis.roles.{}",
           role.as_str(),
           role.as_str()
         )));
       }
-      info!(redis_role = role.as_str(), "redis role disabled (no url configured)");
+      info!(
+        redis_role = role.as_str(),
+        "redis role disabled (no endpoint configured)"
+      );
       return Ok(None);
     };
 
     let namespace = redis.role_namespace(role);
-    let client = myoxus_infrastructure::tls::redis::client(&redis_url, additional_ca)
-      .map_err(StartupCheckError::RedisConfiguration)?;
-    let adapter = RedisAdapter::from_client(client, namespace.clone());
+    let connector = std::sync::Arc::new(
+      myoxus_infrastructure::tls::redis::RedisConnector::new(endpoint, additional_ca)
+        .map_err(StartupCheckError::RedisConfiguration)?,
+    );
+    let target = connector.describe_target().to_string();
+    let adapter = RedisAdapter::from_connector(connector, namespace.clone());
     adapter
       .ping()
       .await
@@ -341,6 +641,7 @@ pub async fn verify_redis_readiness(
     info!(
       redis_role = role.as_str(),
       redis_namespace = %namespace,
+      redis_target = %target,
       "redis connectivity check succeeded"
     );
     Ok(Some(adapter))
@@ -537,7 +838,7 @@ mod tests {
       .await
       .expect_err("missing url must fail");
     assert!(matches!(err, StartupCheckError::RedisConfiguration(_)));
-    assert!(err.to_string().contains("has no url"));
+    assert!(err.to_string().contains("has no endpoint"));
   }
 
   struct TestBlobStorage {

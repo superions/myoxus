@@ -3,7 +3,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { readZip } from "../zip-archive.mjs";
@@ -64,6 +64,30 @@ function yjsDatabaseInventory(updates) {
   }
   return { references, sourceDatabaseIds };
 }
+
+function listFixtureFiles(root) {
+  const files = [];
+  const visit = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const absolute = path.join(directory, entry.name);
+      if (entry.isDirectory()) visit(absolute);
+      else files.push(path.relative(root, absolute));
+    }
+  };
+  visit(root);
+  return files.filter((rel) => rel !== "manifest.json").sort();
+}
+
+const onDiskFiles = listFixtureFiles(fixtureRoot);
+const manifestFiles = Object.keys(manifest.files).sort();
+invariant(
+  JSON.stringify(onDiskFiles) === JSON.stringify(manifestFiles),
+  `fixture file inventory drift (disk vs manifest.json): missingInManifest=${JSON.stringify(
+    onDiskFiles.filter((file) => !manifest.files[file]),
+  )} missingOnDisk=${JSON.stringify(
+    manifestFiles.filter((file) => !onDiskFiles.includes(file)),
+  )}`,
+);
 
 for (const [relativePath, expectedHash] of Object.entries(manifest.files)) {
   const absolutePath = path.join(fixtureRoot, relativePath);
@@ -203,6 +227,152 @@ invariant(
 invariant(
   snapshotDatabaseIds.size === manifest.expected.sourceDatabases,
   "snapshot ZIP stable Database identity count drift",
+);
+
+const zipMagic = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+
+async function assertSafeZip(relativePath) {
+  invariant(
+    Boolean(manifest.files[relativePath]),
+    `fixture ${relativePath} missing from manifest.files`,
+  );
+  const bytes = readFileSync(path.join(fixtureRoot, relativePath));
+  invariant(
+    bytes.subarray(0, 4).equals(zipMagic),
+    `${relativePath} must use the ZIP content signature`,
+  );
+  const entries = await readZip(bytes);
+  const entryNames = [...entries.keys()].sort();
+  invariant(entryNames.length > 0, `${relativePath} must not be empty`);
+  invariant(
+    entryNames.every(
+      (name) =>
+        !name.includes("..") && !name.startsWith("/") && !name.includes("\\"),
+    ),
+    `${relativePath} contains unsafe paths`,
+  );
+  return entries;
+}
+
+const expectedMigrationKeys = [
+  "confluenceHtml",
+  "confluenceXml",
+  "notionHtml",
+  "notionMarkdownCsv",
+];
+invariant(
+  manifest.migrationFixtures &&
+    JSON.stringify(Object.keys(manifest.migrationFixtures).sort()) ===
+      JSON.stringify(expectedMigrationKeys),
+  "fixture manifest must register all synthetic Notion and Confluence positive fixtures",
+);
+
+const notionHtmlOuter = await assertSafeZip(
+  manifest.migrationFixtures.notionHtml,
+);
+const notionHtmlInnerKey = [...notionHtmlOuter.keys()].find((name) =>
+  name.endsWith(".zip"),
+);
+invariant(
+  Boolean(notionHtmlInnerKey),
+  "notionHtml fixture must exercise depth-1 nested Export-*.zip unwrapping",
+);
+const notionHtmlInner = await readZip(
+  notionHtmlOuter.get(notionHtmlInnerKey).data,
+);
+const notionHtmlInnerNames = [...notionHtmlInner.keys()];
+invariant(
+  notionHtmlInnerNames.every(
+    (name) =>
+      !name.includes("..") && !name.startsWith("/") && !name.includes("\\"),
+  ),
+  "notionHtml inner ZIP contains unsafe paths",
+);
+invariant(
+  notionHtmlInnerNames.some((name) => name.endsWith(".html")),
+  "notionHtml inner ZIP must contain HTML pages",
+);
+
+const notionMdEntries = await assertSafeZip(
+  manifest.migrationFixtures.notionMarkdownCsv,
+);
+invariant(
+  [...notionMdEntries.keys()].some((name) => name.endsWith("_all.csv")),
+  "notionMarkdownCsv fixture must contain Notion _all.csv database files",
+);
+
+const confluenceHtmlEntries = await assertSafeZip(
+  manifest.migrationFixtures.confluenceHtml,
+);
+invariant(
+  confluenceHtmlEntries.has("ENG/index.html"),
+  "confluenceHtml fixture must contain ENG/index.html",
+);
+
+const confluenceXmlEntries = await assertSafeZip(
+  manifest.migrationFixtures.confluenceXml,
+);
+invariant(
+  confluenceXmlEntries.has("exportDescriptor.properties") &&
+    confluenceXmlEntries.has("entities.xml"),
+  "confluenceXml fixture must contain exportDescriptor.properties and entities.xml",
+);
+
+const expectedSecurityKeys = [
+  "archiveDepth2Nested",
+  "blockedMimeAsset",
+  "maliciousSvgAsset",
+  "xxeDoctypeBomb",
+];
+invariant(
+  manifest.securityFixtures &&
+    JSON.stringify(Object.keys(manifest.securityFixtures).sort()) ===
+      JSON.stringify(expectedSecurityKeys),
+  "fixture manifest must register all negative security regression fixtures",
+);
+
+const xxeEntries = await assertSafeZip(
+  manifest.securityFixtures.xxeDoctypeBomb,
+);
+const xxeXml = xxeEntries.get("entities.xml")?.data.toString("utf8") ?? "";
+invariant(
+  xxeXml.includes("<!DOCTYPE") && xxeXml.includes("<!ENTITY"),
+  "xxeDoctypeBomb fixture must include a DOCTYPE/ENTITY expansion payload",
+);
+
+const depth2Outer = await assertSafeZip(
+  manifest.securityFixtures.archiveDepth2Nested,
+);
+const depth2MidKey = [...depth2Outer.keys()].find((name) =>
+  name.endsWith(".zip"),
+);
+invariant(Boolean(depth2MidKey), "archiveDepth2Nested missing level-1 ZIP");
+const depth2Mid = await readZip(depth2Outer.get(depth2MidKey).data);
+invariant(
+  [...depth2Mid.keys()].some((name) => name.endsWith(".zip")),
+  "archiveDepth2Nested missing level-2 nested ZIP",
+);
+
+const badSvgEntries = await assertSafeZip(
+  manifest.securityFixtures.maliciousSvgAsset,
+);
+const badSvgPayload =
+  badSvgEntries.get("attachments/10/50/1")?.data.toString("utf8") ?? "";
+invariant(
+  badSvgPayload.includes("<svg") &&
+    badSvgPayload.includes("<script>") &&
+    badSvgPayload.includes("data:image/svg+xml"),
+  "maliciousSvgAsset fixture must include active script and nested SVG data URI payloads",
+);
+
+const blockedMimeEntries = await assertSafeZip(
+  manifest.securityFixtures.blockedMimeAsset,
+);
+const blockedPayload = blockedMimeEntries.get("assets/payload.bin")?.data;
+invariant(
+  blockedPayload &&
+    blockedPayload.subarray(0, 4).equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46])),
+  "blockedMimeAsset fixture must carry an ELF magic-byte payload",
 );
 
 console.log("Workspace import fixture contract passed.");

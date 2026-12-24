@@ -32,6 +32,7 @@ import {
   requireProductFlowReleaseIdentity,
   requireProductFlowServerInfo,
   seededWorkspace,
+  verifyWorkspaceChromeAndSettings,
   waitForDocumentSyncAvailability,
   waitForDocumentTitleProjection,
   type WebSession,
@@ -231,6 +232,7 @@ test.describe("D-ER-C-03/04/05 packaged server product flow", () => {
         web,
         "live-sync",
       );
+      await verifyWorkspaceChromeAndSettings(first.page);
 
       const firstClassification = classifyOnlineRuntimeEvents(
         first.events,

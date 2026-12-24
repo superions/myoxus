@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+mutation adminTestSamlProvider($config: JSON) {
+  admin {
+    testSamlProvider(config: $config) {
+      ok
+      spEntityId
+      acsUrl
+      metadataUrl
+      spKeypairConfigured
+      certificates {
+        subject
+        issuer
+        notBefore
+        notAfter
+        sha256Fingerprint
+        expired
+        expiresWithin30Days
+      }
+      checks {
+        name
+        ok
+        detail
+      }
+      warnings
+    }
+  }
+}

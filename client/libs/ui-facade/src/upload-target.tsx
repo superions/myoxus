@@ -192,10 +192,12 @@ export function UploadTarget({
             event.currentTarget.value = "";
           },
         }}
-        role="button"
+        // Dropzone contains the interactive pick button and hidden file input,
+        // so `role="group"` preserves keyboard activation on the surface without
+        // violating WCAG `nested-interactive`.
+        role="group"
         tabIndex={disabled ? -1 : 0}
         aria-label={reactNodeText(title) || undefined}
-        aria-disabled={disabled || undefined}
         data-drag={drag ? "true" : "false"}
         data-disabled={disabled ? "true" : "false"}
         data-testid={dataTestId}
@@ -221,6 +223,8 @@ export function UploadTarget({
         }}
         onClick={open}
         onKeyDown={(event) => {
+          // Ignore bubbled keys from the inner pick button so Enter/Space never double-triggers.
+          if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             open();
@@ -251,10 +255,12 @@ export function UploadTarget({
 
         return (
           <MantineCard
-            role="button"
+            // Dropzone contains the interactive pick button and hidden file input,
+            // so `role="group"` preserves keyboard activation on the surface without
+            // violating WCAG `nested-interactive`.
+            role="group"
             tabIndex={disabled ? -1 : 0}
             aria-label={reactNodeText(title) || undefined}
-            aria-disabled={disabled || undefined}
             data-drag={drag ? "true" : "false"}
             data-disabled={disabled ? "true" : "false"}
             data-testid={dataTestId}
@@ -280,6 +286,7 @@ export function UploadTarget({
             }}
             onClick={open}
             onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return;
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
                 open();

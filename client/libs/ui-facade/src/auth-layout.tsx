@@ -31,6 +31,7 @@ import {
 import { MyoxusButton, Button, type ButtonProps } from "./button";
 import { Progress } from "./feedback";
 import { EmptyState } from "./empty-state";
+import { useIsInsideMainLandmark } from "./shell/app-shell";
 import { MyoxusText, MyoxusTitle, type MyoxusTitleProps } from "./typography";
 import {
   type MyoxusInputProps,
@@ -525,9 +526,10 @@ export function AuthHeader({
 }
 
 export function SignInPageContainer({ children }: PropsWithChildren) {
+  const insideMain = useIsInsideMainLandmark();
   return (
     <MantineContainer
-      component="main"
+      component={insideMain ? "div" : "main"}
       my="xl"
       size={420}
       style={{ zIndex: 1 }}
@@ -592,13 +594,20 @@ export function MyoxusOtherPageLayout({
       data-myoxus-ui-role="other-page-layout"
     >
       {BUILD_CONFIG.isElectron ? (
-        (desktopHeader ?? (
-          <Box
-            data-testid="draggable-header"
-            h={"calc(var(--mantine-spacing-lg) + var(--mantine-spacing-xs))"}
-            style={{ WebkitAppRegion: "drag" } as CSSProperties}
-          />
-        ))
+        <Box
+          pos="relative"
+          w="100%"
+          style={{ zIndex: 1 }}
+          data-myoxus-ui-role="other-page-desktop-header"
+        >
+          {desktopHeader ?? (
+            <Box
+              data-testid="draggable-header"
+              h={"calc(var(--mantine-spacing-lg) + var(--mantine-spacing-xs))"}
+              style={{ WebkitAppRegion: "drag" } as CSSProperties}
+            />
+          )}
+        </Box>
       ) : (
         <Group
           component="header"
@@ -648,11 +657,12 @@ export function AuthPageContainer({
   subtitle?: ReactNode;
   media?: ReactNode;
 }>) {
+  const insideMain = useIsInsideMainLandmark();
   return (
     <MyoxusOtherPageLayout>
       <AuthBackgroundArt />
       <Center
-        component="main"
+        component={insideMain ? "div" : "main"}
         flex={1}
         p="xl"
         pos="relative"

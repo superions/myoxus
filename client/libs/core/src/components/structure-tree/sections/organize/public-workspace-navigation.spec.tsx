@@ -272,7 +272,7 @@ describe("workspace root navigation", () => {
 
   test("keeps Home internal and the public link independent for mouse and keyboard", () => {
     render(tree());
-    const home = screen.getByRole("treeitem");
+    const home = screen.getByRole("button", { name: "Workspace A" });
     const globe = screen.getByRole("link", {
       name: label + "public-status.globe",
     });
@@ -324,7 +324,7 @@ describe("workspace root navigation", () => {
     expect(screen.getByRole("link").getAttribute("href")).toBe(
       "https://example.test/public/workspace-b",
     );
-    fireEvent.click(screen.getByRole("treeitem"));
+    fireEvent.click(screen.getByRole("button", { name: "Workspace B" }));
     expect(mocks.home).toHaveBeenLastCalledWith("workspace-b");
   });
 

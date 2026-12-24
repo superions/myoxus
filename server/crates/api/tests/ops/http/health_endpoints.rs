@@ -230,3 +230,321 @@ async fn metrics_json_shape() {
   );
   assert!(json["worker_queues"].is_array(), "worker_queues must be an array");
 }
+
+mod live_readiness_tests {
+  use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+  };
+  use std::time::Duration;
+
+  use async_trait::async_trait;
+  use axum::{body::Body, http::Request};
+  use bytes::Bytes;
+  use http_body_util::BodyExt;
+  use myoxus_api::{build_router_for_integration_tests as build_router, config::AppConfig, state::ApiState};
+  use myoxus_application::ports::{
+    BlobReadResponse, BlobStoragePort, BlobWriteRequest, MultipartCompleteRequest, MultipartCreateRequest,
+    MultipartCreateResponse, MultipartPartUrlRequest, MultipartPartUrlResponse, PortError, PortResult, RedisPort,
+  };
+  use serde_json::Value;
+  use tower::ServiceExt;
+
+  struct ToggleRedisPort {
+    healthy: Arc<AtomicBool>,
+    ping_count: Arc<AtomicUsize>,
+    delay: Duration,
+  }
+
+  impl ToggleRedisPort {
+    fn new(healthy: Arc<AtomicBool>, ping_count: Arc<AtomicUsize>, delay: Duration) -> Self {
+      Self {
+        healthy,
+        ping_count,
+        delay,
+      }
+    }
+  }
+
+  #[async_trait]
+  impl RedisPort for ToggleRedisPort {
+    async fn get_string(&self, _key: &str) -> PortResult<Option<String>> {
+      Ok(None)
+    }
+
+    async fn set_string(&self, _key: &str, _value: &str, _ttl_seconds: Option<u64>) -> PortResult<()> {
+      Ok(())
+    }
+
+    async fn delete_key(&self, _key: &str) -> PortResult<()> {
+      Ok(())
+    }
+
+    async fn ping(&self) -> PortResult<()> {
+      if !self.delay.is_zero() {
+        tokio::time::sleep(self.delay).await;
+      }
+      self.ping_count.fetch_add(1, Ordering::SeqCst);
+      if self.healthy.load(Ordering::SeqCst) {
+        Ok(())
+      } else {
+        Err(PortError::Transport("simulated redis role outage".to_string()))
+      }
+    }
+  }
+
+  struct ToggleStoragePort {
+    healthy: Arc<AtomicBool>,
+  }
+
+  #[async_trait]
+  impl BlobStoragePort for ToggleStoragePort {
+    async fn write_blob(&self, _req: BlobWriteRequest) -> PortResult<()> {
+      Ok(())
+    }
+    async fn read_blob(&self, _key: &str) -> PortResult<BlobReadResponse> {
+      Err(PortError::NotFound("unused".to_string()))
+    }
+    async fn delete_blob(&self, _key: &str) -> PortResult<()> {
+      Ok(())
+    }
+    async fn probe_readiness(&self) -> PortResult<()> {
+      if self.healthy.load(Ordering::SeqCst) {
+        Ok(())
+      } else {
+        Err(PortError::Transport("simulated storage outage".to_string()))
+      }
+    }
+    async fn put_avatar(&self, _key: &str, _data: Bytes, _content_type: &str) -> PortResult<String> {
+      Err(PortError::InvalidInput("unused".to_string()))
+    }
+    async fn get_avatar(&self, _key: &str) -> PortResult<BlobReadResponse> {
+      Err(PortError::NotFound("unused".to_string()))
+    }
+    async fn delete_avatar(&self, _key: &str) -> PortResult<()> {
+      Ok(())
+    }
+    async fn create_multipart_upload(&self, _req: MultipartCreateRequest) -> PortResult<MultipartCreateResponse> {
+      Err(PortError::InvalidInput("unused".to_string()))
+    }
+    async fn create_multipart_part_url(&self, _req: MultipartPartUrlRequest) -> PortResult<MultipartPartUrlResponse> {
+      Err(PortError::InvalidInput("unused".to_string()))
+    }
+    async fn complete_multipart_upload(&self, _req: MultipartCompleteRequest) -> PortResult<()> {
+      Err(PortError::InvalidInput("unused".to_string()))
+    }
+    async fn abort_multipart_upload(&self, _upload_id: uuid::Uuid) -> PortResult<()> {
+      Err(PortError::InvalidInput("unused".to_string()))
+    }
+  }
+
+  async fn get_json(app: &axum::Router, uri: &str) -> (u16, Value) {
+    let resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri(uri)
+          .body(Body::empty())
+          .expect("build probe request"),
+      )
+      .await
+      .expect("execute probe request");
+    let status = resp.status().as_u16();
+    let body = resp.into_body().collect().await.expect("collect body").to_bytes();
+    let json: Value = serde_json::from_slice(&body).expect("parse probe json");
+    (status, json)
+  }
+
+  #[tokio::test]
+  async fn ready_reflects_live_redis_and_storage_outages_and_recovery_and_immediate_drain() {
+    let session_healthy = Arc::new(AtomicBool::new(true));
+    let lock_healthy = Arc::new(AtomicBool::new(true));
+    let storage_healthy = Arc::new(AtomicBool::new(true));
+    let session_pings = Arc::new(AtomicUsize::new(0));
+    let lock_pings = Arc::new(AtomicUsize::new(0));
+
+    let state = ApiState::new(AppConfig::load().expect("config"))
+      .with_redis_port(Arc::new(ToggleRedisPort::new(
+        session_healthy.clone(),
+        session_pings.clone(),
+        Duration::ZERO,
+      )))
+      .with_lock_redis(Arc::new(ToggleRedisPort::new(
+        lock_healthy.clone(),
+        lock_pings.clone(),
+        Duration::ZERO,
+      )))
+      .with_storage(Arc::new(ToggleStoragePort {
+        healthy: storage_healthy.clone(),
+      }));
+    state.set_ready(true);
+    let draining = state.draining_handle();
+    let state_for_cache = state.clone();
+    let app = build_router(state);
+
+    // 1. Healthy baseline.
+    let (status, body) = get_json(&app, "/ready").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["status"], "ready");
+
+    // 2. Mandatory Redis session drop -> 503, then recovery -> 200.
+    session_healthy.store(false, Ordering::SeqCst);
+    state_for_cache.invalidate_readiness_cache().await;
+    let (status, body) = get_json(&app, "/ready").await;
+    assert_eq!(status, 503);
+    assert_eq!(body["status"], "not ready");
+    assert!(
+      body["checks"]
+        .as_array()
+        .expect("checks array")
+        .iter()
+        .any(|c| c["name"] == "redis_session" && c["status"] == "fail"),
+      "expected failing redis_session check: {body}"
+    );
+    session_healthy.store(true, Ordering::SeqCst);
+    state_for_cache.invalidate_readiness_cache().await;
+    let (status, _) = get_json(&app, "/ready").await;
+    assert_eq!(status, 200);
+
+    // 3. Mandatory Redis lock drop -> 503, then recovery -> 200.
+    lock_healthy.store(false, Ordering::SeqCst);
+    state_for_cache.invalidate_readiness_cache().await;
+    let (status, body) = get_json(&app, "/ready").await;
+    assert_eq!(status, 503);
+    assert!(
+      body["checks"]
+        .as_array()
+        .expect("checks array")
+        .iter()
+        .any(|c| c["name"] == "redis_lock" && c["status"] == "fail"),
+      "expected failing redis_lock check: {body}"
+    );
+    lock_healthy.store(true, Ordering::SeqCst);
+    state_for_cache.invalidate_readiness_cache().await;
+    let (status, _) = get_json(&app, "/ready").await;
+    assert_eq!(status, 200);
+
+    // 4. Storage drop -> 503, then recovery -> 200.
+    storage_healthy.store(false, Ordering::SeqCst);
+    state_for_cache.invalidate_readiness_cache().await;
+    let (status, body) = get_json(&app, "/ready").await;
+    assert_eq!(status, 503);
+    assert!(
+      body["checks"]
+        .as_array()
+        .expect("checks array")
+        .iter()
+        .any(|c| c["name"] == "storage" && c["status"] == "fail"),
+      "expected failing storage check: {body}"
+    );
+    storage_healthy.store(true, Ordering::SeqCst);
+    state_for_cache.invalidate_readiness_cache().await;
+    let (status, _) = get_json(&app, "/ready").await;
+    assert_eq!(status, 200);
+
+    // 5. Immediate drain signaling bypasses the warm 3s cache while /live stays 200.
+    draining.store(true, Ordering::SeqCst);
+    let (ready_status, ready_body) = get_json(&app, "/ready").await;
+    assert_eq!(ready_status, 503);
+    assert_eq!(ready_body["status"], "not ready");
+    assert_eq!(ready_body["checks"][0]["code"], "process_draining");
+
+    let (live_status, live_body) = get_json(&app, "/live").await;
+    assert_eq!(live_status, 200);
+    assert_eq!(live_body["status"], "live");
+  }
+
+  #[tokio::test]
+  async fn ready_coalesces_concurrent_scrapes_within_cache_ttl() {
+    let healthy = Arc::new(AtomicBool::new(true));
+    let session_pings = Arc::new(AtomicUsize::new(0));
+    let lock_pings = Arc::new(AtomicUsize::new(0));
+
+    let state = ApiState::new(AppConfig::load().expect("config"))
+      .with_redis_port(Arc::new(ToggleRedisPort::new(
+        healthy.clone(),
+        session_pings.clone(),
+        Duration::from_millis(40),
+      )))
+      .with_lock_redis(Arc::new(ToggleRedisPort::new(
+        healthy.clone(),
+        lock_pings.clone(),
+        Duration::from_millis(40),
+      )));
+    state.set_ready(true);
+    let app = build_router(state);
+
+    let futs = (0..16).map(|_| get_json(&app, "/ready"));
+    let results = futures_util::future::join_all(futs).await;
+    for (status, body) in results {
+      assert_eq!(status, 200);
+      assert_eq!(body["status"], "ready");
+    }
+    assert_eq!(
+      session_pings.load(Ordering::SeqCst),
+      1,
+      "concurrent /ready scrapes must coalesce into one single-flight probe"
+    );
+    assert_eq!(
+      lock_pings.load(Ordering::SeqCst),
+      1,
+      "concurrent /ready scrapes must coalesce lock pings"
+    );
+  }
+
+  #[tokio::test]
+  async fn ready_detects_postgres_outage_post_startup_and_recovers() {
+    let db_url = std::env::var("TEST_DATABASE_URL")
+      .unwrap_or_else(|_| "postgres://myoxus_test:myoxus_test@localhost:5434/myoxus_test".to_string());
+    let pool = sqlx::postgres::PgPoolOptions::new()
+      .max_connections(2)
+      .connect(&db_url)
+      .await
+      .expect("connect test postgres for live readiness probe");
+
+    let state = ApiState::new(AppConfig::load().expect("config")).with_metrics_pool(pool.clone());
+    state.set_ready(true);
+    let state_handle = state.clone();
+    let app = build_router(state);
+
+    let (status, body) = get_json(&app, "/ready").await;
+    assert_eq!(status, 200);
+    assert!(
+      body["checks"]
+        .as_array()
+        .expect("checks array")
+        .iter()
+        .any(|c| c["name"] == "database" && c["status"] == "pass"),
+      "expected passing database check: {body}"
+    );
+
+    // Simulate PostgreSQL connection pool loss post-startup.
+    pool.close().await;
+    state_handle.invalidate_readiness_cache().await;
+    let (status, body) = get_json(&app, "/ready").await;
+    assert_eq!(status, 503);
+    assert_eq!(body["status"], "not ready");
+    assert!(
+      body["checks"]
+        .as_array()
+        .expect("checks array")
+        .iter()
+        .any(|c| c["name"] == "database" && c["status"] == "fail" && c["code"] == "db_connectivity_failed"),
+      "expected failing database check after pool close: {body}"
+    );
+
+    // Verify recovery against a healthy PostgreSQL pool.
+    let recovered_pool = sqlx::postgres::PgPoolOptions::new()
+      .max_connections(2)
+      .connect(&db_url)
+      .await
+      .expect("reconnect test postgres");
+    let recovered_state = ApiState::new(AppConfig::load().expect("config")).with_metrics_pool(recovered_pool.clone());
+    recovered_state.set_ready(true);
+    let recovered_app = build_router(recovered_state);
+    let (status, body) = get_json(&recovered_app, "/ready").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["status"], "ready");
+    recovered_pool.close().await;
+  }
+}

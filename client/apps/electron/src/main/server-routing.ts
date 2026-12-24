@@ -14,6 +14,11 @@ const metadataSchema = z.object({
   id: z.string().regex(/^[\w-]+$/),
   baseUrl: z.string(),
 });
+const clientCompatibilitySchema = z.object({
+  minDesktopVersion: z.string().min(1),
+  minWebSocketProtocolVersion: z.string().min(1),
+});
+
 const configSchema = z.object({
   type: z.enum(["Standalone", "Cloud"]),
   serverName: z.string(),
@@ -22,6 +27,7 @@ const configSchema = z.object({
   credentialsRequirement: z.object({
     password: z.object({ minLength: z.number(), maxLength: z.number() }),
   }),
+  clientCompatibility: clientCompatibilitySchema.nullish(),
 });
 
 export type RegisteredDesktopServer = z.infer<typeof metadataSchema>;

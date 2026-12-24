@@ -55,7 +55,29 @@ export function OAuth({
   const oauthProviders = useLiveData(
     serverService.server.config$.map((r) => r?.oauthProviders),
   );
+  const samlEnabled = useLiveData(
+    serverService.server.config$.map((r) => Boolean(r?.samlEnabled)),
+  );
+  const samlDisplayName = useLiveData(
+    serverService.server.config$.map((r) => r?.samlDisplayName ?? null),
+  );
   const auth = useService(AuthService);
+
+  const onContinueSaml = useCallback(() => {
+    const params = new URLSearchParams();
+    if (redirectUrl) {
+      params.set("redirect_uri", redirectUrl);
+    }
+    const query = params.toString();
+    const samlUrl =
+      serverService.server.baseUrl +
+      `/api/auth/saml/login${query ? `?${query}` : ""}`;
+    if (BUILD_CONFIG.isNative) {
+      urlService.openPopupWindow(samlUrl);
+      return;
+    }
+    window.location.assign(samlUrl);
+  }, [redirectUrl, serverService, urlService]);
 
   const onContinue = useAsyncCallback(
     async (provider: OAuthProviderType) => {
@@ -102,19 +124,45 @@ export function OAuth({
     [urlService, redirectUrl, authContext, serverService, auth],
   );
 
-  if (!oauth) {
+  const t = useI18n();
+  const hasOAuthButtons = Boolean(
+    oauth && oauthProviders && oauthProviders.length > 0,
+  );
+  if (!hasOAuthButtons && !samlEnabled) {
     return null;
   }
 
-  return oauthProviders?.map((provider) => {
-    return (
-      <OAuthProvider
-        key={provider}
-        provider={provider}
-        onContinue={onContinue}
-      />
-    );
-  });
+  const samlLabel = samlDisplayName?.trim() || "SAML SSO";
+
+  return (
+    <>
+      {hasOAuthButtons
+        ? oauthProviders?.map((provider) => {
+            return (
+              <OAuthProvider
+                key={provider}
+                provider={provider}
+                onContinue={onContinue}
+              />
+            );
+          })
+        : null}
+      {samlEnabled ? (
+        <Button
+          variant="primary"
+          block
+          size="extraLarge"
+          prefix={<LockIcon aria-hidden="true" />}
+          data-testid="saml-sign-in-button"
+          onClick={onContinueSaml}
+        >
+          {t["com.myoxus.auth.continue-with-provider"]({
+            provider: samlLabel,
+          })}
+        </Button>
+      ) : null}
+    </>
+  );
 }
 
 interface OauthProviderProps {

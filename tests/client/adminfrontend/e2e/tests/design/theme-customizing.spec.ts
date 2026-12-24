@@ -69,7 +69,7 @@ async function signInBrowser(
   await injectRequestSessionCookies(context, request);
 }
 
-async function openAdminSurface(page: Page, path: "design" | "typography") {
+async function openAdminSurface(page: Page, path: "design") {
   await page.goto(`${ADMIN_FRONTEND_BASE}/${path}`, { waitUntil: "load" });
   await waitForAdminRuntimeReady(
     page,
@@ -286,7 +286,8 @@ test.describe("Theme DB runtime live gate", () => {
       });
       const expected = expectedH1Style(selected);
 
-      await openAdminSurface(page, "typography");
+      await openAdminSurface(page, "design");
+      await page.getByTestId("design-tab-typography").click();
       await page.getByTestId("typography-tab-hierarchy").click();
       const preview = page.getByTestId("hierarchy-h1-preview");
       await expect(preview).toBeVisible({ timeout: 15_000 });

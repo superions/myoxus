@@ -9,10 +9,10 @@ Electron rich client when desktop integration and limited offline work matter.**
 Both use the same authoritative server for shared product capabilities.
 
 The self-hosting beta entry is Server, Browser Web and Admin. Desktop releases
-are independent; [downloads](./downloads.md) lists published platforms and their
-installation and update routes. Published macOS desktop builds are available on
-GitHub Releases for Intel and Apple Silicon, with a checksum-pinned Homebrew
-Cask.
+are independent per platform; [downloads](./downloads.md) lists published
+platforms, SHA-256 verification commands, first-start approval steps, and update
+routes for macOS (Homebrew Cask & DMG/ZIP), Windows (NSIS & portable ZIP), and
+Linux (DEB, RPM & Flatpak).
 
 | Question                                         | Browser Web                                    | Electron desktop rich client                                                             |
 | ------------------------------------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -111,14 +111,29 @@ server as Browser Web. Local storage helps the document engine and desktop
 workflows; it does not transfer ownership of database business rules,
 permissions or publication to the device.
 
-Installation and update instructions belong to the selected platform release.
-Regular Windows packages can be unsigned and regular macOS packages ad hoc
-signed; these states are stated in the release metadata. For macOS, follow the
-documented external installation/upgrade route. A native macOS automatic updater
-is not a requirement or promise of regular distribution. Use Homebrew only when
-the release actually supplies a checksum-pinned Cask and its installation guide.
-The published macOS Cask uses GitHub for installation and subsequent external
-upgrades; follow [macOS installation and updates](./downloads.md#macos-installation-and-updates).
+Installation and update instructions belong to the selected platform release:
+
+- **Unsigned / ad-hoc Open Source packaging:** Regular Windows packages are
+  unsigned (no paid Authenticode certificate) and regular macOS packages are
+  ad-hoc signed (no paid Apple Developer ID or notarization). Always verify
+  downloads against `GITHUB-SHA256SUMS` and follow the platform first-start
+  approval steps in [downloads](./downloads.md) while keeping Gatekeeper and
+  SmartScreen enabled.
+- **Update routes by format:** Stable Linux `.deb`/`.rpm` and Windows NSIS
+  packages support automatic digest-verified updates from public GitHub
+  Releases. macOS uses the external checksum-pinned Homebrew Cask (or direct
+  DMG/ZIP replacement) with no native in-app updater; Linux Flatpak and Windows
+  portable ZIP builds are also externally managed/portable. Follow
+  [macOS installation and updates](./downloads.md#macos-installation-and-updates),
+  [Windows installation and updates](./downloads.md#windows-installation-and-updates),
+  or [Linux installation and updates](./downloads.md#linux-installation-and-updates).
+- **Non-blocking Server ↔ Desktop compatibility notice:** A Myoxus server
+  advertises a minimum recommended desktop version (`minDesktopVersion`)
+  independently of the server release number. If your installed Electron client
+  is older than the server's floor, the Desktop shell displays a calm,
+  non-blocking upgrade banner while keeping your profiles, sessions, and local
+  documents intact. Newer Desktop clients also remain backward compatible with
+  older `0.42.x` servers that do not expose the compatibility field.
 
 ## One client model across deployment sizes
 

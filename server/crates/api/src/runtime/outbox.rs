@@ -69,6 +69,10 @@ pub async fn run_outbox_processor(
         if let Err(e) = process_outbox_batch(&pool, &redis_queue, &state, &workspace_content_repo, &scheduling).await {
           tracing::warn!(error = %e, "outbox processor batch failed");
         }
+        if let Err(e) = crate::runtime::workers::audit_siem::drain_pending_siem_batch(&pool, &redis_queue, &state).await
+        {
+          tracing::warn!(error = %e, "audit SIEM watermark batch enqueue failed");
+        }
         if tokio::time::Instant::now() >= next_scheduling {
           next_scheduling = tokio::time::Instant::now() + scheduling_interval;
           match tokio::time::timeout(std::time::Duration::from_millis(750), scheduling.dispatch_due(chrono::Utc::now(), 50)).await {

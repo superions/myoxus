@@ -77,7 +77,11 @@ vi.mock("@myoxus/core/components/hooks/use-query", () => ({
       options && state.record ? { workspaceImport: state.record } : undefined,
     error: undefined,
     mutate: vi.fn(async (next?: { workspaceImport?: Record<string, any> }) => {
-      if (next?.workspaceImport) state.record = next.workspaceImport;
+      if (next === undefined) {
+        state.record = null;
+      } else if (next?.workspaceImport) {
+        state.record = next.workspaceImport;
+      }
     }),
   }),
 }));
@@ -175,6 +179,7 @@ vi.mock("./workspace-import", async (importOriginal) => ({
 
 vi.mock("@myoxus/ui-facade", () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
+  let radioGroupOnChange: ((value: string) => void) | undefined;
   return {
     Accordion: Box,
     AccordionControl: Box,
@@ -213,20 +218,22 @@ vi.mock("@myoxus/ui-facade", () => {
     MyoxusText: Box,
     MyoxusTitle: Box,
     Progress: Box,
-    RadioGroup: ({ items, value, onChange }: any) => (
-      <div>
-        {items.map((item: any) => (
-          <button
-            key={item.value}
-            aria-pressed={value === item.value}
-            data-testid={item.testId}
-            onClick={() => onChange?.(item.value)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+    RadioCard: ({ children, value, selected, ...props }: any) => (
+      <button
+        type="button"
+        aria-pressed={Boolean(selected)}
+        onClick={() => radioGroupOnChange?.(value)}
+        {...props}
+      >
+        {children}
+      </button>
     ),
+    RadioCardGroup: ({ children, onChange }: any) => {
+      radioGroupOnChange = onChange;
+      return <div role="radiogroup">{children}</div>;
+    },
+    RadioCardIndicator: () => null,
+    SelectionCardGrid: Box,
     SettingsNotice: ({
       children,
       title,
@@ -249,12 +256,24 @@ vi.mock("@myoxus/ui-facade", () => {
     StatGrid: Box,
     Stepper: Box,
     StepperStep: Box,
-    UploadTarget: ({ onFile }: { onFile: (file: File) => void }) => (
+    ThemeIcon: Box,
+    UploadTarget: ({
+      onFile,
+      title,
+      description,
+      accept,
+    }: {
+      onFile: (file: File) => void;
+      title?: ReactNode;
+      description?: ReactNode;
+      accept?: string;
+    }) => (
       <button
+        data-accept={accept}
         data-testid="workspace-import-upload"
-        onClick={() => onFile(new File(["source"], "workspace.db"))}
+        onClick={() => onFile(new File(["source"], "workspace.zip"))}
       >
-        upload
+        {title} {description}
       </button>
     ),
   };
@@ -557,6 +576,197 @@ describe("server-backed workspace import dialog", () => {
       ).disabled,
     ).toBe(true);
     fireEvent.click(screen.getByText("com.myoxus.workspace-import.start-over"));
+  });
+
+  test("selects Notion and Confluence source cards and renders their preview counts and format labels", async () => {
+    const view = render(<ImportWorkspaceDialog close={state.close} />);
+
+    fireEvent.click(
+      screen.getByTestId("workspace-import-source-notion-workspace"),
+    );
+    expect(
+      screen.getByTestId("workspace-import-upload").getAttribute("data-accept"),
+    ).toBe(".zip,application/zip");
+    fireEvent.click(screen.getByTestId("workspace-import-upload"));
+    await waitFor(() =>
+      expect(
+        state.triggers.get("createWorkspaceImportUploadMutation"),
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({ sourceFormat: "NotionZip" }),
+      ),
+    );
+
+    state.record = projection("previewed", {
+      preview: {
+        detectedFormat: "notion_zip",
+        proposedWorkspaceTitle: "Notion Export",
+        counts: {
+          documents: 6,
+          assets: 2,
+          databases: 2,
+          fields: 7,
+          rows: 4,
+          cells: 16,
+          views: 2,
+        },
+        omittedCounts: {},
+        targetPlan: {
+          workspaceId: "workspace-1",
+          documentIds: [],
+          assetIds: [],
+          databaseIds: [],
+        },
+        diagnostics: [],
+        sourceHash: "source-hash",
+        configFingerprint: "config",
+        planFingerprint: "plan-notion",
+        applyAllowed: true,
+      },
+    });
+    view.rerender(<ImportWorkspaceDialog close={state.close} />);
+    expect(
+      screen.getByText("com.myoxus.workspace-import.format.notion-zip")
+        .isConnected,
+    ).toBe(true);
+    expect(
+      screen.getByText("com.myoxus.database.index.title: 2").isConnected,
+    ).toBe(true);
+    expect(
+      screen.getByText("com.myoxus.workspace-import.count.rows: 4").isConnected,
+    ).toBe(true);
+
+    // Start over and switch to Confluence space source card.
+    fireEvent.click(screen.getByTestId("workspace-import-start-over"));
+    await waitFor(() =>
+      expect(screen.getByTestId("workspace-import-upload").isConnected).toBe(
+        true,
+      ),
+    );
+
+    fireEvent.click(
+      screen.getByTestId("workspace-import-source-confluence-space"),
+    );
+    fireEvent.click(screen.getByTestId("workspace-import-upload"));
+    await waitFor(() =>
+      expect(
+        state.triggers.get("createWorkspaceImportUploadMutation"),
+      ).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sourceFormat: "ConfluenceZip" }),
+      ),
+    );
+
+    state.record = projection("previewed", {
+      preview: {
+        detectedFormat: "confluence_zip",
+        proposedWorkspaceTitle: "Operations Space",
+        counts: {
+          documents: 4,
+          assets: 2,
+          databases: 0,
+          fields: 0,
+          rows: 0,
+          cells: 0,
+          views: 0,
+        },
+        omittedCounts: {},
+        targetPlan: {
+          workspaceId: "workspace-1",
+          documentIds: [],
+          assetIds: [],
+          databaseIds: [],
+        },
+        diagnostics: [],
+        sourceHash: "source-hash",
+        configFingerprint: "config",
+        planFingerprint: "plan-confluence",
+        applyAllowed: true,
+      },
+    });
+    view.rerender(<ImportWorkspaceDialog close={state.close} />);
+    expect(
+      screen.getByText("com.myoxus.workspace-import.format.confluence-zip")
+        .isConnected,
+    ).toBe(true);
+    expect(screen.getByText("Documents: 4").isConnected).toBe(true);
+    expect(
+      screen.getByText("com.myoxus.workspace-import.count.assets: 2")
+        .isConnected,
+    ).toBe(true);
+    expect(
+      screen.queryByText(/com\.myoxus\.workspace-import\.count\.fields/),
+    ).toBeNull();
+  });
+
+  test("invalidates prior preview and apply state immediately when a replacement upload fails", async () => {
+    const view = render(<ImportWorkspaceDialog close={state.close} />);
+    fireEvent.click(
+      screen.getByTestId("workspace-import-source-notion-workspace"),
+    );
+    fireEvent.click(screen.getByTestId("workspace-import-upload"));
+    await waitFor(() =>
+      expect(
+        state.triggers.get("previewWorkspaceImportMutation"),
+      ).toHaveBeenCalled(),
+    );
+    state.record = confirmablePreview();
+    view.rerender(<ImportWorkspaceDialog close={state.close} />);
+    fireEvent.click(screen.getByTestId("workspace-import-confirm-changes"));
+    expect(
+      (screen.getByTestId("workspace-import-apply") as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+
+    // Replace via Start over -> next upload fails -> prior preview & apply must NOT remain actionable.
+    fireEvent.click(screen.getByTestId("workspace-import-start-over"));
+    await waitFor(() =>
+      expect(screen.getByTestId("workspace-import-upload").isConnected).toBe(
+        true,
+      ),
+    );
+    state.triggers
+      .get("createWorkspaceImportUploadMutation")!
+      .mockRejectedValueOnce(new Error("replacement upload rejected"));
+    fireEvent.click(screen.getByTestId("workspace-import-upload"));
+    await waitFor(() =>
+      expect(
+        screen.getByText("com.myoxus.workspace-import.error.generic")
+          .isConnected,
+      ).toBe(true),
+    );
+    expect(screen.queryByTestId("workspace-import-apply")).toBeNull();
+    expect(screen.queryByText("Formula vault")).toBeNull();
+    // Source cards and upload target remain immediately usable after pre-upload error.
+    expect(screen.getByTestId("workspace-import-upload").isConnected).toBe(
+      true,
+    );
+  });
+
+  test("ignores a late preview mutation when Start over runs before preview queueing resolves", async () => {
+    const view = render(<ImportWorkspaceDialog close={state.close} />);
+    let resolvePreview!: (value: unknown) => void;
+    const previewPending = new Promise((resolve) => {
+      resolvePreview = resolve;
+    });
+    const previewTrigger = state.triggers.get("previewWorkspaceImportMutation");
+    expect(previewTrigger).toBeDefined();
+    previewTrigger!.mockImplementationOnce(() => previewPending);
+
+    fireEvent.click(screen.getByTestId("workspace-import-upload"));
+    await waitFor(() => expect(previewTrigger).toHaveBeenCalledTimes(1));
+
+    // While preview queueing is still in flight, the retry-preview banner must NOT flash.
+    expect(
+      screen.queryByText("com.myoxus.workspace-import.preview-retry-title"),
+    ).toBeNull();
+
+    // Unmounting and starting over via a fresh upload invalidates the earlier attempt.
+    view.unmount();
+    resolvePreview({ previewWorkspaceImport: projection("queued") });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Verify resolving the stale preview promise did not resurrect state onto the unmounted dialog.
+    expect(state.record?.status).not.toBe("queued");
   });
 
   test("renders operator recovery guidance for cleanup-required imports", async () => {

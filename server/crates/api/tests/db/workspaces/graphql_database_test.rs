@@ -97,7 +97,10 @@ fn legacy_database_fixture_update(name: &str) -> Vec<u8> {
         DecodedDocumentContent::SnapshotBlocks(blocks) => {
           yjs::snapshot_blocks_to_yjs(&blocks).expect("encode fixture snapshot blocks")
         }
-        DecodedDocumentContent::MarkdownUtf8(_) => return None,
+        DecodedDocumentContent::MarkdownUtf8(_)
+        | DecodedDocumentContent::HtmlUtf8(_)
+        | DecodedDocumentContent::CsvUtf8(_)
+        | DecodedDocumentContent::ConfluenceXhtmlUtf8(_) => return None,
       };
       let blocks =
         yjs::extract_legacy_database_blocks(&update).expect("inspect canonical fixture for legacy Database blocks");

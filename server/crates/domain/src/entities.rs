@@ -1377,6 +1377,7 @@ pub enum OrganizationUnitMemberSource {
   Manual,
   Import,
   Oidc,
+  Saml,
   Ldap,
   Scim,
 }
@@ -1387,6 +1388,7 @@ impl OrganizationUnitMemberSource {
       Self::Manual => "manual",
       Self::Import => "import",
       Self::Oidc => "oidc",
+      Self::Saml => "saml",
       Self::Ldap => "ldap",
       Self::Scim => "scim",
     }
@@ -1397,6 +1399,7 @@ impl OrganizationUnitMemberSource {
       "manual" => Self::Manual,
       "import" => Self::Import,
       "oidc" => Self::Oidc,
+      "saml" => Self::Saml,
       "ldap" => Self::Ldap,
       "scim" => Self::Scim,
       other => {

@@ -12,6 +12,7 @@
 //! - `bull:<queue>:<jobId>` — Hash containing job data
 //! - `bull:<queue>:meta` — Hash containing queue metadata
 
+use async_trait::async_trait;
 use chrono::Utc;
 use redis::AsyncCommands;
 use std::sync::Arc;
@@ -44,12 +45,82 @@ pub enum QueueError {
 /// Result type for queue operations.
 pub type QueueResult<T> = Result<T, QueueError>;
 
+/// Narrow connection factory decoupling [`RedisQueue`] from transport topology
+/// (direct single-endpoint vs. Sentinel HA discovery in `myoxus-infrastructure`).
+#[async_trait]
+pub trait RedisConnectionFactory: Send + Sync {
+  /// Return a multiplexed command connection targeting the active Redis primary.
+  async fn command_connection(&self) -> redis::RedisResult<redis::aio::ConnectionManager>;
+
+  /// Notify the factory that a command failed on a borrowed connection so
+  /// HA-aware connectors can drop stale primary handles immediately.
+  async fn on_command_error(&self, _error: &redis::RedisError) {}
+
+  /// Verify that the connection still targets a writable primary when backed by
+  /// Sentinel HA. Direct connectors are a no-op.
+  async fn verify_primary_role(&self, _conn: &mut redis::aio::ConnectionManager) -> redis::RedisResult<()> {
+    Ok(())
+  }
+}
+
+/// Default single-endpoint [`RedisConnectionFactory`] backed by one static
+/// `redis::Client` and lazily initialized [`redis::aio::ConnectionManager`].
+pub struct DirectRedisConnectionFactory {
+  client: redis::Client,
+  command_connection: OnceCell<redis::aio::ConnectionManager>,
+}
+
+impl DirectRedisConnectionFactory {
+  pub fn new(client: redis::Client) -> Self {
+    Self {
+      client,
+      command_connection: OnceCell::new(),
+    }
+  }
+}
+
+#[async_trait]
+impl RedisConnectionFactory for DirectRedisConnectionFactory {
+  async fn command_connection(&self) -> redis::RedisResult<redis::aio::ConnectionManager> {
+    let manager = self
+      .command_connection
+      .get_or_try_init(|| async {
+        let config = redis::aio::ConnectionManagerConfig::new().set_number_of_retries(0);
+        self.client.get_connection_manager_with_config(config).await
+      })
+      .await?;
+    Ok(manager.clone())
+  }
+}
+
+fn is_failover_redis_error(err: &redis::RedisError) -> bool {
+  if matches!(
+    err.kind(),
+    redis::ErrorKind::Server(
+      redis::ServerErrorKind::ReadOnly
+        | redis::ServerErrorKind::MasterDown
+        | redis::ServerErrorKind::TryAgain
+        | redis::ServerErrorKind::ClusterDown
+    ) | redis::ErrorKind::Io
+  ) || err.is_connection_dropped()
+    || err.is_connection_refusal()
+    || err.is_io_error()
+    || err.is_timeout()
+  {
+    return true;
+  }
+  let detail = err.to_string();
+  detail.contains("READONLY")
+    || detail.contains("MASTERDOWN")
+    || detail.contains("Broken pipe")
+    || detail.contains("Connection refused")
+    || detail.contains("Connection reset")
+}
+
 /// Redis-backed job queue with BullMQ-compatible data structures.
 #[derive(Clone)]
 pub struct RedisQueue {
-  client: redis::Client,
-  /// One reconnecting command connection shared by all queue clones.
-  command_connection: Arc<OnceCell<redis::aio::ConnectionManager>>,
+  factory: Arc<dyn RedisConnectionFactory>,
   /// Key prefix (e.g. `"bull"` or `"myoxus:queue:bull"`).
   prefix: String,
 }
@@ -129,33 +200,49 @@ impl RedisQueue {
   /// Construct a `RedisQueue` from a Redis URL and key prefix.
   pub fn new(url: &str, prefix: impl Into<String>) -> QueueResult<Self> {
     let client = redis::Client::open(url)?;
-    Ok(Self {
-      client,
-      command_connection: Arc::new(OnceCell::new()),
-      prefix: prefix.into(),
-    })
+    Ok(Self::from_client(client, prefix))
   }
 
-  /// Construct a `RedisQueue` from the startup-owned Redis role client.
-  /// Production composition uses this path so queue, scheduler and reconnects
-  /// retain the same verified TLS trust as readiness and cache consumers.
+  /// Construct a `RedisQueue` from a direct `redis::Client`.
   pub fn from_client(client: redis::Client, prefix: impl Into<String>) -> Self {
+    Self::from_connection_factory(Arc::new(DirectRedisConnectionFactory::new(client)), prefix)
+  }
+
+  /// Construct a `RedisQueue` from a caller-supplied [`RedisConnectionFactory`]
+  /// (for example a Sentinel HA connector bridged by `myoxus-api`).
+  pub fn from_connection_factory(factory: Arc<dyn RedisConnectionFactory>, prefix: impl Into<String>) -> Self {
     Self {
-      client,
-      command_connection: Arc::new(OnceCell::new()),
+      factory,
       prefix: prefix.into(),
     }
   }
 
   async fn connection(&self) -> QueueResult<redis::aio::ConnectionManager> {
-    let manager = self
-      .command_connection
-      .get_or_try_init(|| async {
-        let config = redis::aio::ConnectionManagerConfig::new().set_number_of_retries(0);
-        self.client.get_connection_manager_with_config(config).await
-      })
-      .await?;
-    Ok(manager.clone())
+    Ok(self.factory.command_connection().await?)
+  }
+
+  async fn notify_error(&self, err: &redis::RedisError) {
+    self.factory.on_command_error(err).await;
+  }
+
+  async fn run_redis<T, F, Fut>(&self, mut op: F) -> QueueResult<T>
+  where
+    F: FnMut(redis::aio::ConnectionManager) -> Fut,
+    Fut: std::future::Future<Output = redis::RedisResult<T>>,
+  {
+    let conn = self.connection().await?;
+    match op(conn).await {
+      Ok(value) => Ok(value),
+      Err(err) => {
+        self.notify_error(&err).await;
+        if is_failover_redis_error(&err) {
+          let fresh = self.connection().await?;
+          op(fresh).await.map_err(QueueError::Redis)
+        } else {
+          Err(QueueError::Redis(err))
+        }
+      }
+    }
   }
 
   fn key(&self, queue: &str, suffix: &str) -> String {
@@ -302,11 +389,16 @@ impl RedisQueue {
     data: serde_json::Value,
     opts: JobOptions,
   ) -> QueueResult<String> {
-    let mut conn = self.connection().await?;
     let id_key = self.key(queue, "id");
 
-    // Atomically increment job ID counter
-    let id: i64 = conn.incr(&id_key, 1i64).await?;
+    // Atomically increment job ID counter (failover-safe retry on Sentinel).
+    let id: i64 = self
+      .run_redis(|mut conn| {
+        let id_key = id_key.clone();
+        async move { conn.incr(&id_key, 1i64).await }
+      })
+      .await?;
+    let mut conn = self.connection().await?;
     let job_id = id.to_string();
     let now_ms = Utc::now().timestamp_millis();
 
@@ -321,6 +413,7 @@ impl RedisQueue {
       failed_reason: None,
       heartbeat: None,
       return_value: None,
+      trace_context: crate::trace_context::capture_current_trace_context(),
     };
 
     let job_json = serde_json::to_string(&job).map_err(|e| QueueError::Serialization(e.to_string()))?;
@@ -362,7 +455,15 @@ impl RedisQueue {
       debug!(queue, job_id, "job enqueued to wait list");
     }
 
-    pipe.query_async::<redis::Value>(&mut conn).await?;
+    if let Err(err) = pipe.query_async::<redis::Value>(&mut conn).await {
+      self.notify_error(&err).await;
+      if is_failover_redis_error(&err) {
+        let mut fresh = self.connection().await?;
+        pipe.query_async::<redis::Value>(&mut fresh).await?;
+      } else {
+        return Err(err.into());
+      }
+    }
 
     Ok(job_id)
   }
@@ -395,6 +496,7 @@ impl RedisQueue {
       failed_reason: None,
       heartbeat: None,
       return_value: None,
+      trace_context: crate::trace_context::capture_current_trace_context(),
     };
     let job_json = serde_json::to_string(&job).map_err(|e| QueueError::Serialization(e.to_string()))?;
     let data_json = serde_json::to_string(&data).map_err(|e| QueueError::Serialization(e.to_string()))?;
@@ -594,14 +696,21 @@ return {job_id, fields}
     let poll_interval = std::time::Duration::from_millis(100);
 
     loop {
-      let result: redis::Value = lua_script
+      let result: redis::Value = match lua_script
         .key(&wait_key)
         .key(&active_key)
         .key(&meta_key)
         .arg(&job_key_prefix)
         .arg(now_ms)
         .invoke_async(&mut conn)
-        .await?;
+        .await
+      {
+        Ok(value) => value,
+        Err(err) => {
+          self.notify_error(&err).await;
+          return Err(err.into());
+        }
+      };
 
       match result {
         redis::Value::Nil => {
@@ -712,6 +821,7 @@ return {job_id, fields}
       failed_reason: map.get("failedReason").cloned(),
       heartbeat: map.get("heartbeat").and_then(|v| v.parse::<i64>().ok()),
       return_value: None,
+      trace_context: None,
     })
   }
 
@@ -774,7 +884,15 @@ return {job_id, fields}
       }
     }
 
-    pipe.query_async::<redis::Value>(&mut conn).await?;
+    if let Err(err) = pipe.query_async::<redis::Value>(&mut conn).await {
+      self.notify_error(&err).await;
+      if is_failover_redis_error(&err) {
+        let mut fresh = self.connection().await?;
+        pipe.query_async::<redis::Value>(&mut fresh).await?;
+      } else {
+        return Err(err.into());
+      }
+    }
     debug!(queue, job_id, "job acknowledged as completed");
     Ok(())
   }
@@ -844,7 +962,15 @@ return {job_id, fields}
       debug!(queue, job_id, "job failed permanently");
     }
 
-    pipe.query_async::<redis::Value>(&mut conn).await?;
+    if let Err(err) = pipe.query_async::<redis::Value>(&mut conn).await {
+      self.notify_error(&err).await;
+      if is_failover_redis_error(&err) {
+        let mut fresh = self.connection().await?;
+        pipe.query_async::<redis::Value>(&mut fresh).await?;
+      } else {
+        return Err(err.into());
+      }
+    }
     if retry_at.is_none()
       && let Err(error) = self.prune_failed_jobs(queue, retention).await
     {
@@ -856,10 +982,14 @@ return {job_id, fields}
   /// Update the heartbeat timestamp for an active job.
   #[instrument(skip(self))]
   pub async fn heartbeat(&self, queue: &str, job_id: &str) -> QueueResult<()> {
-    let mut conn = self.connection().await?;
     let job_hash_key = self.job_key(queue, job_id);
     let now_ms = Utc::now().timestamp_millis();
-    conn.hset::<_, _, _, ()>(&job_hash_key, "heartbeat", now_ms).await?;
+    self
+      .run_redis(|mut conn| {
+        let job_hash_key = job_hash_key.clone();
+        async move { conn.hset::<_, _, _, ()>(&job_hash_key, "heartbeat", now_ms).await }
+      })
+      .await?;
     trace!(queue, job_id, "heartbeat updated");
     Ok(())
   }
@@ -1052,10 +1182,37 @@ return {job_id, fields}
 
     // If ALL stats failed, propagate as a hard error — the connection is likely dead.
     if failures == STAT_COUNT {
-      return Err(QueueError::Redis(redis::RedisError::from((
+      let err = redis::RedisError::from((
         redis::ErrorKind::Io,
         "all queue stat queries failed — Redis connection likely dead",
-      ))));
+      ));
+      self.notify_error(&err).await;
+      return Err(QueueError::Redis(err));
+    }
+
+    // Measure oldest pending runnable job age in O(1):
+    // 1. Tail of `wait` list (LPUSH -> RPOP FIFO order) via LINDEX -1 + HGET timestamp.
+    // 2. Earliest entry in `delayed` ZSET if its scheduled run time is already overdue.
+    let now_ms = Utc::now().timestamp_millis();
+    let mut oldest_pending_age_seconds = 0.0_f64;
+    if waiting > 0
+      && let Ok(Some(oldest_wait_id)) = conn.lindex::<_, Option<String>>(self.key(queue, "wait"), -1).await
+      && let Ok(Some(ts_raw)) = conn
+        .hget::<_, _, Option<String>>(self.job_key(queue, &oldest_wait_id), "timestamp")
+        .await
+      && let Ok(ts_ms) = ts_raw.parse::<i64>()
+    {
+      let wait_lag = ((now_ms - ts_ms).max(0) as f64) / 1000.0;
+      oldest_pending_age_seconds = oldest_pending_age_seconds.max(wait_lag);
+    }
+    if delayed > 0
+      && let Ok(earliest) = conn
+        .zrange_withscores::<_, Vec<(String, f64)>>(self.key(queue, "delayed"), 0, 0)
+        .await
+      && let Some((_, run_at_ms)) = earliest.first()
+    {
+      let overdue_ms = (now_ms as f64 - *run_at_ms).max(0.0);
+      oldest_pending_age_seconds = oldest_pending_age_seconds.max(overdue_ms / 1000.0);
     }
 
     Ok(QueueStats {
@@ -1064,6 +1221,8 @@ return {job_id, fields}
       active,
       completed,
       failed,
+      dead_letter: failed,
+      oldest_pending_age_seconds,
       delayed,
       stalled,
       degraded,
@@ -1350,6 +1509,7 @@ return {job_id, fields}
       failed_reason: map.get("failedReason").cloned(),
       heartbeat: map.get("heartbeat").and_then(|s| s.parse().ok()),
       return_value: map.get("returnvalue").and_then(|s| serde_json::from_str(s).ok()),
+      trace_context: None,
     }))
   }
 
@@ -1655,11 +1815,20 @@ return {job_id, fields}
     Ok(count)
   }
 
-  /// Send a PING to verify Redis connectivity.
+  /// Send a PING (and verify writable primary role when backed by Sentinel)
+  /// to verify Redis connectivity.
   pub async fn ping(&self) -> QueueResult<()> {
-    let mut conn = self.connection().await?;
-    redis::cmd("PING").query_async::<String>(&mut conn).await?;
-    Ok(())
+    let factory = self.factory.clone();
+    self
+      .run_redis(move |mut conn| {
+        let factory = factory.clone();
+        async move {
+          redis::cmd("PING").query_async::<String>(&mut conn).await?;
+          factory.verify_primary_role(&mut conn).await?;
+          Ok(())
+        }
+      })
+      .await
   }
 }
 
@@ -1697,6 +1866,8 @@ mod tests {
       delayed: 4,
       completed: 100,
       failed: 200,
+      dead_letter: 200,
+      oldest_pending_age_seconds: 12.5,
       stalled: 0,
       degraded: false,
     };
@@ -1748,6 +1919,55 @@ mod tests {
     let ttl: i64 = conn.ttl(&key).await.expect("history expiry");
     assert!((89_990..=90_000).contains(&ttl));
     let _: i64 = conn.del(key).await.expect("remove test-owned history");
+  }
+
+  #[tokio::test]
+  async fn queue_stats_measures_real_oldest_pending_age_and_dead_letter() {
+    let queue = test_queue().await;
+    let qname = "lag-test";
+
+    let empty = queue.queue_stats(qname).await.expect("empty queue stats");
+    assert_eq!(empty.dead_letter, 0);
+    assert_eq!(empty.oldest_pending_age_seconds, 0.0);
+
+    // Enqueue a job and backdate its timestamp by 5s so lag measurement is deterministic.
+    let job_id = queue
+      .enqueue(qname, "lag.job", serde_json::json!({"ok": true}), JobOptions::default())
+      .await
+      .expect("enqueue lag job");
+    let five_secs_ago_ms = Utc::now().timestamp_millis() - 5_000;
+    let mut conn = queue.connection().await.expect("redis conn");
+    let _: () = conn
+      .hset(queue.job_key(qname, &job_id), "timestamp", five_secs_ago_ms)
+      .await
+      .expect("backdate job timestamp");
+
+    let pending_stats = queue.queue_stats(qname).await.expect("pending queue stats");
+    assert_eq!(pending_stats.waiting, 1);
+    assert!(
+      pending_stats.oldest_pending_age_seconds >= 4.5,
+      "expected real oldest pending age >= 4.5s, got {}",
+      pending_stats.oldest_pending_age_seconds
+    );
+
+    // Permanently fail the job and confirm dead_letter reflects terminal failure and lag returns to 0.
+    let popped = queue.dequeue(qname, 1).await.expect("dequeue").expect("job popped");
+    queue
+      .fail(
+        qname,
+        &popped.id,
+        "permanent error",
+        None,
+        TerminalRetentionPolicy::default(),
+      )
+      .await
+      .expect("fail job permanently");
+
+    let failed_stats = queue.queue_stats(qname).await.expect("failed queue stats");
+    assert_eq!(failed_stats.waiting, 0);
+    assert_eq!(failed_stats.failed, 1);
+    assert_eq!(failed_stats.dead_letter, 1);
+    assert_eq!(failed_stats.oldest_pending_age_seconds, 0.0);
   }
 
   #[tokio::test]

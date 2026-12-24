@@ -19,7 +19,6 @@
 //!    materialized workspace tag projections (`WorkspaceTagService`).
 
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
 use std::path::Path;
 
 use myoxus_domain::entities::DocKind;
@@ -36,7 +35,6 @@ use uuid::Uuid;
 
 use crate::auth::{AuthError, AuthResult};
 use crate::markdown::AuthorizedMarkdownDocument;
-use crate::mime_policy::detect_mime;
 use crate::organizer::{
   ImportOrganizerDocLinkSpec, ImportOrganizerFolderSpec, ImportOrganizerPlacementInput, OrganizerService,
 };
@@ -245,7 +243,7 @@ impl WorkspaceImportService {
       .await?;
 
     let database_plan = crate::database::plan_fresh_workspace_legacy_database_migration(record.id, &[], policy.limits);
-    let preview = build_preview_with_context(&record, decoded.clone(), database_plan.clone(), &context);
+    let preview = build_preview_with_context(&record, &decoded, database_plan.clone(), &context);
     let stored_preview = record
       .preview
       .as_ref()
@@ -300,12 +298,21 @@ impl WorkspaceImportService {
     // Phase 1: Single-pass streaming asset extraction + uncommitted blob staging
     // tracked via durable `asset` compensations.
     let mut representative_keys_by_asset_id: HashMap<Uuid, (&str, u64, &str)> = HashMap::new();
+    let mut aliases_by_asset_id: HashMap<Uuid, Vec<&str>> = HashMap::new();
     for asset in &okf_plan.assets {
       representative_keys_by_asset_id.entry(asset.target_asset_id).or_insert((
         asset.source_path.as_str(),
         asset.size_bytes,
         asset.content_hash.as_str(),
       ));
+      aliases_by_asset_id
+        .entry(asset.target_asset_id)
+        .or_default()
+        .push(asset.source_path.as_str());
+    }
+    for aliases in aliases_by_asset_id.values_mut() {
+      aliases.sort_unstable();
+      aliases.dedup();
     }
     let unique_count = representative_keys_by_asset_id.len();
     self
@@ -320,6 +327,11 @@ impl WorkspaceImportService {
 
     let mut asset_replacements: HashMap<String, String> = HashMap::new();
     let mut blob_proofs: Vec<OperationBlobMaterialization> = Vec::with_capacity(unique_count);
+    let doc_payload_bytes = okf_plan
+      .documents
+      .iter()
+      .fold(0_u64, |acc, doc| acc.saturating_add(doc.prepared_yjs.len() as u64));
+    let mut sanitized_blob_bytes = 0_u64;
     if !representative_keys_by_asset_id.is_empty() {
       let requested_keys: HashSet<String> = representative_keys_by_asset_id
         .values()
@@ -354,6 +366,24 @@ impl WorkspaceImportService {
             "workspace import asset fingerprint changed after preview".to_string(),
           ));
         }
+        let fallback_aliases = [source_path];
+        let alias_paths = aliases_by_asset_id
+          .get(&target_asset_id)
+          .map(Vec::as_slice)
+          .unwrap_or(&fallback_aliases);
+        let validated = super::validate_and_sanitize_staged_asset(
+          &item.path,
+          alias_paths,
+          item.size_bytes,
+          &item.content_hash,
+          &policy,
+        )?;
+        sanitized_blob_bytes = sanitized_blob_bytes.saturating_add(validated.size_bytes);
+        if doc_payload_bytes.saturating_add(sanitized_blob_bytes) > MAX_EXISTING_WORKSPACE_IMPORT_BYTES {
+          return Err(AuthError::InvalidInput(format!(
+            "MIX_WORKSPACE_IMPORT_UPLOAD_LIMIT: existing-workspace OKF import exceeds {MAX_EXISTING_WORKSPACE_IMPORT_BYTES} bytes after asset sanitization"
+          )));
+        }
         let blob_key = target_asset_id.to_string();
         // Record durable compensation BEFORE writing bytes to object storage.
         self
@@ -365,19 +395,14 @@ impl WorkspaceImportService {
             &format!("{target_workspace_id}:{blob_key}"),
           )
           .await?;
-        let mut header = [0_u8; 8 * 1024];
-        let header_size = std::fs::File::open(&item.path)
-          .and_then(|mut file| file.read(&mut header))
-          .map_err(|error| AuthError::Storage(error.to_string()))?;
-        let mime = detect_mime(&header[..header_size], source_path, "").effective_mime;
         let object_key = self
           .blobs
           .stage_uncommitted_blob_from_path(
             target_workspace_id,
             &blob_key,
             item.path.clone(),
-            item.size_bytes,
-            &mime,
+            validated.size_bytes,
+            &validated.mime,
           )
           .await?;
         let resource =
@@ -387,9 +412,9 @@ impl WorkspaceImportService {
           operation_id: record.id,
           resource,
           object_key,
-          sha256: item.content_hash.clone(),
-          size_bytes: item.size_bytes,
-          content_type: mime,
+          sha256: validated.content_hash,
+          size_bytes: validated.size_bytes,
+          content_type: validated.mime,
           ownership: OperationBlobOwnership::OperationOwned,
         });
         self

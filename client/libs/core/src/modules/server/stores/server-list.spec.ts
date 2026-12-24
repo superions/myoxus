@@ -4,8 +4,14 @@ import { ServerDeploymentType } from "@myoxus/graphql";
 import { Framework, MemoryMemento } from "@myoxus/infra";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { I18nService } from "../../i18n";
 import { GlobalStateService } from "../../storage/services/global";
 import { BUILD_IN_SERVERS } from "../constant";
+import { Server } from "../entities/server";
+import { ServerScope } from "../scopes/server";
+import { AuthService } from "../services/auth";
+import { FetchService } from "../services/fetch";
+import { GraphQLService } from "../services/graphql";
 import { ServersService } from "../services/servers";
 import { ServerConfigStore } from "./server-config";
 import { ServerListStore } from "./server-list";
@@ -159,5 +165,113 @@ describe("configured desktop server identity", () => {
     ]);
     expect(store.getServerList()).toEqual([]);
     expect(state.get("serverList")).toHaveLength(1);
+  });
+
+  test("persists downloadUrl and clientCompatibility on addServerByBaseUrl and clears stale compatibility on revalidation", async () => {
+    const state = new MemoryMemento();
+    const fetchServerConfig = vi.fn<
+      () => Promise<{
+        name: string;
+        deploymentType: ServerDeploymentType;
+        features: never[];
+        oauthProviders: never[];
+        credentialsRequirement: {
+          password: { minLength: number; maxLength: number };
+        };
+        initialized: boolean;
+        version: string;
+        client: {
+          downloadUrl: string;
+          clipboardHttpFallback: boolean;
+        };
+        clientCompatibility?: {
+          minDesktopVersion: string;
+          minWebSocketProtocolVersion: string;
+        };
+      }>
+    >(async () => ({
+      name: "Modern Server",
+      deploymentType: ServerDeploymentType.Standalone,
+      features: [],
+      oauthProviders: [],
+      credentialsRequirement: { password: { minLength: 8, maxLength: 128 } },
+      initialized: true,
+      version: "1.0.0",
+      client: {
+        downloadUrl: "https://downloads.example/app",
+        clipboardHttpFallback: true,
+      },
+      clientCompatibility: {
+        minDesktopVersion: "0.41.5",
+        minWebSocketProtocolVersion: "0.41.5",
+      },
+    }));
+
+    const availableLocales$ = { next: vi.fn() };
+    const framework = new Framework();
+    framework
+      .service(GlobalStateService, {
+        globalState: state,
+      } as unknown as GlobalStateService)
+      .service(I18nService, {
+        i18n: { availableLocales$ },
+      } as unknown as I18nService)
+      .store(ServerListStore, [GlobalStateService])
+      .store(ServerConfigStore, {
+        fetchServerConfig,
+      } as unknown as ServerConfigStore)
+      .service(ServersService, [ServerListStore, ServerConfigStore])
+      .entity(Server, [ServerListStore, I18nService])
+      .scope(ServerScope)
+      .service(FetchService, { fetch: vi.fn() } as unknown as FetchService)
+      .service(GraphQLService, { gql: vi.fn() } as unknown as GraphQLService)
+      .service(AuthService, {
+        session: { account$: { value: null } },
+      } as unknown as AuthService);
+
+    const provider = framework.provider();
+    const store = provider.get(ServerListStore);
+    const servers = provider.get(ServersService);
+
+    await servers.addServerByBaseUrl("https://modern.example");
+    const registered = store.getServerList()[0];
+    expect(store.getServerConfig(registered.id)).toMatchObject({
+      downloadUrl: "https://downloads.example/app",
+      clipboardHttpFallback: true,
+      clientCompatibility: {
+        minDesktopVersion: "0.41.5",
+        minWebSocketProtocolVersion: "0.41.5",
+      },
+    });
+
+    // When a revalidation connects to a server that no longer reports
+    // `clientCompatibility`, the stale compatibility floor is cleared cleanly.
+    fetchServerConfig.mockResolvedValueOnce({
+      name: "Downgraded Server",
+      deploymentType: ServerDeploymentType.Standalone,
+      features: [],
+      oauthProviders: [],
+      credentialsRequirement: { password: { minLength: 8, maxLength: 128 } },
+      initialized: true,
+      version: "0.42.6",
+      client: {
+        downloadUrl: "",
+        clipboardHttpFallback: false,
+      },
+      clientCompatibility: undefined,
+    });
+
+    const entity = provider.createEntity(Server, {
+      serverMetadata: registered,
+    });
+    try {
+      await entity.waitForConfigRevalidation();
+      const updated = store.getServerConfig(registered.id);
+      expect(updated?.serverName).toBe("Downgraded Server");
+      expect(updated?.downloadUrl).toBeUndefined();
+      expect(updated?.clientCompatibility).toBeUndefined();
+    } finally {
+      entity.dispose();
+    }
   });
 });

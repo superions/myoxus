@@ -130,6 +130,10 @@ services:
     secrets:
       - postgres_password
       - crypto_private_key
+    # Default Standard ceilings (6g/8g API, 4g/5g PG, 2g/3g Valkey).
+    # Small/Homelab overrides (2g/2560m API, 1g/1536m PG, 512m/768m Valkey) are
+    # calibrated against 2-hour soak measurements in docs/ops/deployment/sizing.md
+    # while preserving burst headroom for Typst PDF compilation and workspace imports.
     mem_limit: ${MYOXUS_API_MEMORY_LIMIT:-6g}
     memswap_limit: ${MYOXUS_API_MEMORY_SWAP_LIMIT:-8g}
     logging: *default-logging

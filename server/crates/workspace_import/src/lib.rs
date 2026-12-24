@@ -9,11 +9,13 @@
 
 mod archive;
 mod config;
+mod confluence;
 mod database;
 mod decoder;
 mod diagnostic;
 mod limits;
 mod model;
+mod notion;
 mod obsidian;
 mod okf_archive;
 mod snapshot;
@@ -21,10 +23,12 @@ mod sqlite;
 
 pub use archive::{
   ArchiveContainerKind, ArchiveEntry, ArchiveError, ArchiveIndex, ArchiveLimits, ExtractedArchiveAsset,
-  PortableArchiveKind, SnapshotArchive, SnapshotDocument, asset_aliases, detect_archive_container,
-  detect_portable_archive_kind, extract_validated_assets_from_archive, inspect_tar_gz_bytes, inspect_tar_gz_path,
-  inspect_zip_bytes, is_dot_or_ignored_archive_entry, is_ignored_archive_entry, is_snapshot_json_path,
-  open_inspected_zip, validate_snapshot_archive, validate_snapshot_archive_reader,
+  PortableArchiveKind, ResolvedZipSource, SnapshotArchive, SnapshotDocument, asset_aliases,
+  copy_validated_asset_from_depth1_zip, detect_archive_container, detect_portable_archive_kind,
+  extract_validated_assets_from_archive, extract_validated_assets_from_depth1_zip, inspect_tar_gz_bytes,
+  inspect_tar_gz_path, inspect_zip_bytes, is_dot_or_ignored_archive_entry, is_ignored_archive_entry,
+  is_snapshot_json_path, open_inspected_zip, open_or_unwrap_depth1_zip, validate_snapshot_archive,
+  validate_snapshot_archive_reader,
 };
 pub use config::WorkspaceImportConfig;
 pub use database::extract_database_blocks;

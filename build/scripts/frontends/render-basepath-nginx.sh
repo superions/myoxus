@@ -169,6 +169,25 @@ location = ${BASE_PATH}/mcp {
   proxy_set_header X-Request-ID \$request_id;
 }
 
+location ^~ ${BASE_PATH}/scim/v2/ {
+  add_header X-Frame-Options "SAMEORIGIN" always;
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+  add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+  add_header Cache-Control "no-store" always;
+  rewrite ^${BASE_PATH}/scim/v2/(.*)$ /scim/v2/\$1 break;
+  proxy_pass http://myoxus_api;
+  proxy_http_version 1.1;
+  proxy_read_timeout 120s;
+  proxy_send_timeout 120s;
+  proxy_set_header Host \$host;
+  proxy_set_header Authorization \$http_authorization;
+  proxy_set_header X-Real-IP \$remote_addr;
+  proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto \$scheme;
+  proxy_set_header X-Request-ID \$request_id;
+}
+
 location = ${BASE_PATH}/info {
   add_header X-Frame-Options "SAMEORIGIN" always;
   add_header X-Content-Type-Options "nosniff" always;

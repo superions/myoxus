@@ -108,11 +108,18 @@ export class ServersService extends Service {
         credentialsRequirement: config.credentialsRequirement,
         features: config.features,
         oauthProviders: config.oauthProviders,
+        samlEnabled: config.samlEnabled ?? false,
+        samlDisplayName: config.samlDisplayName ?? null,
         serverName: config.name,
         type: config.deploymentType,
         initialized: config.initialized,
+        downloadUrl: config.client?.downloadUrl || undefined,
+        clipboardHttpFallback: config.client?.clipboardHttpFallback ?? false,
         preview: config.preview,
         version: config.version,
+        ...(config.clientCompatibility
+          ? { clientCompatibility: config.clientCompatibility }
+          : undefined),
       },
     );
   }

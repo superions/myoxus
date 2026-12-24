@@ -66,6 +66,7 @@ export function EditorCanvasPopover({
       position={position}
       offset={offset}
       withArrow={withArrow}
+      withRoles={false}
       withinPortal={withinPortal}
       zIndex="var(--myoxus-z-index-popover, 10000)"
       floatingStrategy="fixed"

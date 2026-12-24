@@ -82,24 +82,27 @@ history.
 
 ## Access and portability
 
-Export the account record and user-linked telemetry separately:
+Use the consolidated Art. 15 CLI command to assemble one owner-only (`0700`
+directory, `0600` files) archive with `manifest.json` and SHA-256 checksums
+across profile, preferences, sessions, connected accounts, non-secret MFA and
+Passkey metadata, workspace/OU memberships, notifications, authored document
+and comment inventories, Copilot session inventory, calendar account metadata,
+raw telemetry events, and scoped redacted audit references (excluding all
+password hashes, MFA secrets, OAuth/calendar tokens, CSRF tokens, and raw
+avatar keys):
 
 ```bash
 export MYOXUS__DATABASE__URL_FILE=/protected/path/database-url
 umask 077
-myoxus-cli --json users get <user-uuid-or-email> > account.json
-myoxus-cli telemetry export-user <user-uuid-or-email> > telemetry.json
+myoxus-cli privacy export-user <user-uuid-or-email> --output /protected/path/dsar-export
 ```
 
-Export documents and blobs through the normal workspace export flow. Myoxus
-does not provide one command that assembles a complete account archive. The
-operator must identify every workspace in scope, review shared content and
-combine the relevant outputs. Before delivery, inspect the archive for data
-belonging to other people and transfer it through the approved secure channel.
-
-Verify the result by parsing every JSON file, comparing the resolved account
-UUID, and checking the expected workspace/export inventory. Remove the working
-copy according to the case policy after delivery.
+Document bodies and binary attachments remain governed by workspace-level
+permissions and should be exported separately through the normal workspace
+export flow where in scope. Before delivery, verify the SHA-256 entries in
+`manifest.json`, inspect for data belonging to other people, and transfer
+through an approved secure channel. Remove the working directory according to
+case policy after delivery.
 
 ## Rectification
 
@@ -119,7 +122,17 @@ and a pre-action inventory, then choose the narrowest supported action:
 # Keep the account and remove its raw telemetry events.
 myoxus-cli telemetry purge-user <user-uuid-or-email>
 
-# Delete the account after required ownership transfers and explicit review.
+# Consolidated Art. 17 erasure: refuses while the user owns shared workspaces
+# unless transferred first or `--transfer-shared-to-system` is explicitly passed;
+# atomically anonymizes the retained display name (complying with
+# `users_preserve_deleted_identity`), purges raw telemetry/credentials, and
+# deletes any stored `avatars/<key>` object post-commit.
+myoxus-cli privacy erase-user <user-uuid-or-email> --confirm \
+  --anonymize-name "Deleted User" \
+  [--transfer-shared-to-system]
+
+# Standard administrative deletion (automatically transfers shared workspaces
+# to the ownerless system principal).
 myoxus-cli users delete <user-uuid-or-email> --confirm
 ```
 

@@ -438,7 +438,10 @@ export function KanbanBoardCard({
       }
       data-testid={card.testId ?? "kanban-card"}
       data-density={card.density}
-      role={activation === "open" && openable ? "button" : "group"}
+      // Kanban cards always contain nested interactive controls (inline-edit,
+      // drag handle, action menu), so `role="group"` preserves card-level
+      // keyboard activation without violating WCAG nested-interactive rules.
+      role="group"
       tabIndex={selectable || openable ? 0 : undefined}
       aria-label={card.description ?? card.label}
       onPointerDown={(event) => {

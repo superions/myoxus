@@ -26,12 +26,11 @@ pub async fn publish(adapter: &RedisAdapter, source: Uuid, cache: &str, key: &st
     source: source.to_string(),
   })
   .map_err(|error| format!("cache invalidation serialization: {error}"))?;
-  let mut conn = adapter
-    .command_connection()
-    .await
-    .map_err(|error| format!("redis connection: {error}"))?;
-  conn
-    .publish::<_, _, usize>(CHANNEL, payload)
+  adapter
+    .run_command(|mut conn| {
+      let payload = payload.clone();
+      async move { conn.publish::<_, _, usize>(CHANNEL, payload).await }
+    })
     .await
     .map_err(|error| format!("redis PUBLISH: {error}"))
 }

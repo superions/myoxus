@@ -274,9 +274,9 @@ pub fn normalize_imported_media(
 ) -> Result<NormalizedMedia, MediaReject> {
   if let Some(svg_raw) = paired_svg_bytes {
     if is_plain_utf8_svg(svg_raw)
-      && let Ok((sanitized, dropped_text)) = sanitize_vector_svg(svg_raw, visuals, limits.max_asset_bytes)
+      && let Ok((sanitized, used_fallback_fonts)) = sanitize_vector_svg(svg_raw, visuals, limits.max_asset_bytes)
     {
-      let warnings = if dropped_text {
+      let warnings = if used_fallback_fonts {
         vec!["vector_image_partially_normalized"]
       } else {
         Vec::new()
@@ -307,8 +307,8 @@ fn normalize_primary_media(
   }
 
   if is_plain_utf8_svg(bytes) {
-    let (sanitized, dropped_text) = sanitize_vector_svg(bytes, visuals, limits.max_asset_bytes)?;
-    let warnings = if dropped_text {
+    let (sanitized, used_fallback_fonts) = sanitize_vector_svg(bytes, visuals, limits.max_asset_bytes)?;
+    let warnings = if used_fallback_fonts {
       vec!["vector_image_partially_normalized"]
     } else {
       Vec::new()
@@ -352,11 +352,13 @@ fn normalize_primary_media(
 
 /// Sanitize untrusted or emitted SVG XML.
 ///
-/// Returns `(sanitized_bytes, text_dropped_without_fonts)`. When `visuals` is
+/// Returns `(sanitized_bytes, used_fallback_fonts_for_text)`. When `visuals` is
 /// loaded (standard HTTP import/preview path), uses `PreparedPreviewContext::outline_svg`
 /// so `<text>` becomes self-contained glyph `<path>` outlines with the workspace's
 /// approved fontdb and strict path/size caps. Without `visuals` (isolated unit tests
-/// or font-load fallback), falls back to `crate::pdf_export::svg_sanitizer::sanitize_svg`.
+/// or font-load fallback), falls back to `crate::svg_sanitizer::sanitize_svg`, which
+/// outlines `<text>` using bundled fallback `Inter` fonts and signals partial
+/// normalization whenever workspace-configured fonts were unavailable for text nodes.
 /// Both paths explicitly disable `usvg::ImageHrefResolver::resolve_string` (`None`),
 /// blocking local filesystem and external URL reads (LRN-20261011-SVG-RESOURCE-DIRECTORY-IS-NOT-A-SANDBOX).
 fn sanitize_vector_svg(
@@ -390,7 +392,7 @@ fn sanitize_vector_svg(
     };
     has_tag("<text") || has_tag(":text")
   });
-  let sanitized = crate::pdf_export::svg_sanitizer::sanitize_svg(svg_bytes).map_err(|_| MediaReject::Unreadable)?;
+  let sanitized = crate::svg_sanitizer::sanitize_svg(svg_bytes).map_err(|_| MediaReject::Unreadable)?;
   if sanitized.bytes.is_empty() || sanitized.bytes.len() as u64 > max_asset_bytes {
     return Err(MediaReject::Unreadable);
   }
@@ -453,8 +455,8 @@ fn normalize_metafile_picture(
 
   let (raw_svg, emission_partial) = emit_metafile_svg(picture, limits)?;
   partial |= emission_partial;
-  let (sanitized, dropped_text) = sanitize_vector_svg(raw_svg.as_bytes(), visuals, limits.max_asset_bytes)?;
-  partial |= dropped_text;
+  let (sanitized, used_fallback_fonts) = sanitize_vector_svg(raw_svg.as_bytes(), visuals, limits.max_asset_bytes)?;
+  partial |= used_fallback_fonts;
 
   let mut warnings = Vec::new();
   if partial {

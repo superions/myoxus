@@ -7,10 +7,11 @@
 //! starts the Axum HTTP server. Graceful shutdown is handled via `tokio::signal`.
 
 use myoxus_api::runtime::{
-  CalDavSyncQueueHandler, CalendarQueueHandler, CopilotQueueHandler, DocQueueHandler, GitSyncQueueHandler,
-  GoogleCalendarSyncQueueHandler, IndexerQueueHandler, NightlyQueueHandler, NotificationQueueHandler,
-  RedisDatabaseJobEnqueuer, TemplateRegistryQueueHandler, WorkspaceQueueHandler, build_llm_provider_registry,
-  run_git_sync_pending_dispatcher, run_outbox_processor, run_workspace_content_queue_reconciler,
+  AuditSiemQueueHandler, CalDavSyncQueueHandler, CalendarQueueHandler, CopilotQueueHandler, DocQueueHandler,
+  GitSyncQueueHandler, GoogleCalendarSyncQueueHandler, IndexerQueueHandler, NightlyQueueHandler,
+  NotificationQueueHandler, RedisDatabaseJobEnqueuer, TemplateRegistryQueueHandler, WorkspaceQueueHandler,
+  build_llm_provider_registry, run_git_sync_pending_dispatcher, run_outbox_processor,
+  run_workspace_content_queue_reconciler,
 };
 use myoxus_api::work_queue::RedisQueueAdapter;
 use std::ffi::OsStr;
@@ -86,7 +87,7 @@ use myoxus_infrastructure::workspace_content_operation::{
   PgWorkspaceContentRedirectRepository,
 };
 use myoxus_worker::{
-  JobConfigSnapshot, RedisQueue, WorkerRuntime,
+  JobConfigSnapshot, WorkerRuntime,
   config::{QueueConfig, RuntimeConfig},
 };
 use sqlx::postgres::PgPoolOptions;
@@ -114,9 +115,11 @@ fn bundled_static_fonts_path() -> std::path::PathBuf {
 
 /// Initialise the global tracing subscriber.
 ///
-/// Returns `(reload_fn, guard)` where `guard` is `Some` when a file sink is
-/// active.  The guard **must** be kept alive for the duration of the program;
-/// dropping it flushes and closes the background log-writer thread.
+/// Returns `(reload_fn, guard, otlp_provider)` where `guard` is `Some` when a
+/// file sink is active and `otlp_provider` is `Some` when `tracing.otlp.enabled`
+/// is `true`. Both handles **must** be kept alive for the duration of the
+/// program; shutting down `otlp_provider` after worker joins flushes pending
+/// span batches cleanly.
 #[instrument(skip(config))]
 fn init_tracing(
   config: &AppConfig,
@@ -124,6 +127,7 @@ fn init_tracing(
   (
     myoxus_api::logging::ReloadFn,
     Option<tracing_appender::non_blocking::WorkerGuard>,
+    Option<myoxus_api::otlp::SdkTracerProvider>,
   ),
   Box<dyn std::error::Error>,
 > {
@@ -133,6 +137,8 @@ fn init_tracing(
     .unwrap_or_else(|| config.logging.level.clone());
   let env_filter = tracing_subscriber::EnvFilter::new(&filter_str);
   let stdout_layer = tracing_subscriber::fmt::layer();
+  let otlp_provider = myoxus_api::otlp::build_otlp_tracer_provider(&config.tracing.otlp, config.additional_ca.as_ref())
+    .map_err(|error| format!("failed to initialize OTLP tracing: {error}"))?;
 
   if let Some(path) = &config.logging.file_path {
     let log_path = Path::new(path);
@@ -175,16 +181,21 @@ fn init_tracing(
       .with_writer(non_blocking);
 
     let (filter_layer, reload_handle) = reload::Layer::new(env_filter);
+    let otlp_layer = otlp_provider
+      .as_ref()
+      .map(|provider| tracing_opentelemetry::layer().with_tracer(myoxus_api::otlp::tracer(provider)));
     tracing_subscriber::registry()
       .with(filter_layer)
       .with(stdout_layer)
       .with(file_layer)
+      .with(otlp_layer)
       .init();
     info!(
       log_dir = %directory.display(),
       log_stem = stem,
       rotation = ?config.logging.rotation,
       max_files = config.logging.max_files,
+      otlp_enabled = otlp_provider.is_some(),
       "logging initialized with console and rolling-file sink (reload enabled)"
     );
     let reload_fn: myoxus_api::logging::ReloadFn = Arc::new(move |filter_str: &str| {
@@ -193,22 +204,29 @@ fn init_tracing(
         .reload(new_filter)
         .map_err(|e| format!("failed to reload EnvFilter: {e}"))
     });
-    return Ok((reload_fn, Some(guard)));
+    return Ok((reload_fn, Some(guard), otlp_provider));
   }
 
   let (filter_layer, reload_handle) = reload::Layer::new(env_filter);
+  let otlp_layer = otlp_provider
+    .as_ref()
+    .map(|provider| tracing_opentelemetry::layer().with_tracer(myoxus_api::otlp::tracer(provider)));
   tracing_subscriber::registry()
     .with(filter_layer)
     .with(stdout_layer)
+    .with(otlp_layer)
     .init();
-  info!("logging initialized with console sink (reload enabled)");
+  info!(
+    otlp_enabled = otlp_provider.is_some(),
+    "logging initialized with console sink (reload enabled)"
+  );
   let reload_fn: myoxus_api::logging::ReloadFn = Arc::new(move |filter_str: &str| {
     let new_filter = tracing_subscriber::EnvFilter::new(filter_str);
     reload_handle
       .reload(new_filter)
       .map_err(|e| format!("failed to reload EnvFilter: {e}"))
   });
-  Ok((reload_fn, None))
+  Ok((reload_fn, None, otlp_provider))
 }
 
 #[instrument(skip(checks, detail))]
@@ -286,8 +304,8 @@ async fn run(
   additional_ca: Option<myoxus_infrastructure::tls::ValidatedCaBundle>,
 ) -> Result<(), Box<dyn std::error::Error>> {
   // `_log_guard` keeps the non-blocking file-appender writer thread alive.
-  // It must remain in scope until the end of main().
-  let (reload_fn, _log_guard) = init_tracing(&config)?;
+  // `otlp_provider` is flushed and shut down explicitly after worker joins.
+  let (reload_fn, _log_guard, otlp_provider) = init_tracing(&config)?;
   // Emit any warnings that were buffered before the tracing subscriber was ready.
   drain_startup_warnings();
 
@@ -565,7 +583,7 @@ async fn run(
   let instance_id = uuid::Uuid::new_v4();
   let cache_adapter = redis_adapters.cache.map(Arc::new);
   let session_adapter: Arc<dyn RedisPort> = Arc::new(redis_adapters.session);
-  let queue_client = redis_adapters.queue.client().clone();
+  let queue_connector = redis_adapters.queue.connector().clone();
   let queue_namespace = config.redis.role_namespace(RedisRole::Queue);
   let socket_adapter = redis_adapters.socket.map(Arc::new);
   let socket_enabled = socket_adapter.is_some();
@@ -1128,7 +1146,8 @@ async fn run(
         myoxus_infrastructure::organization::PgOrganizationUnitLifecycleRepository::new(
           pool.clone(),
           serde_json::to_value(&state.config.oauth.providers).unwrap_or_else(|_| serde_json::json!({})),
-        ),
+        )
+        .with_startup_saml_group_mapping(state.config.auth.saml.group_mapping.clone()),
       );
     let organization_unit_lifecycle_service =
       Arc::new(myoxus_application::organization::OrganizationUnitLifecycleService::new(
@@ -1183,9 +1202,10 @@ async fn run(
   state.set_startup_checks(startup_checks).await;
   info!("core dependency checks passed; continuing startup reconciliation");
 
-  // Build the Redis queue and adapter.
-  let redis_worker_queue = RedisQueue::from_client(
-    queue_client.clone(),
+  // Build the Redis queue and adapter via the centralized RedisConnector so
+  // both direct single-endpoint and Sentinel HA topologies share failover.
+  let redis_worker_queue = myoxus_api::work_queue::queue_from_connector(
+    queue_connector.clone(),
     format!("bull:{}", queue_namespace.trim_end_matches(":queue")),
   );
   // Normal SQL startup already transferred pending native reminders. No queue
@@ -1198,7 +1218,7 @@ async fn run(
   info!(retired_database_scans, "retired pending Database reminder timing ticks");
   let mut registered_startup = myoxus_infrastructure::scheduling::registered_import::RegisteredStartup::acquire(
     &pool,
-    queue_client,
+    queue_connector,
     format!("bull:{}", queue_namespace.trim_end_matches(":queue")),
   )
   .await?;
@@ -1465,9 +1485,10 @@ async fn run(
       .with_database_templates(database_starter_catalog.clone()),
   );
   let workspace_automation_webhook = Arc::new(
-    myoxus_infrastructure::workspace_automation::ReqwestWorkspaceAutomationWebhookClient::new(
-      state.http_client().clone(),
-    ),
+    myoxus_infrastructure::workspace_automation::ReqwestWorkspaceAutomationWebhookClient::new_ssrf_safe(
+      config.additional_ca.as_ref(),
+    )
+    .expect("workspace automation webhook SSRF client must initialize"),
   );
   let workspace_automation_service = WorkspaceAutomationService::new(
     workspace_automation_repo,
@@ -1596,8 +1617,52 @@ async fn run(
     state.audit_recorder().clone(),
   ));
 
+  let saml_service = Arc::new(myoxus_application::auth::SamlService::new(
+    state.auth().store.clone(),
+    state.redis_port(),
+  ));
+  let mfa_service = Arc::new(myoxus_application::auth::MfaService::new(
+    Arc::new(myoxus_infrastructure::auth::SqlxMfaStore::new(
+      pool.clone(),
+      config.crypto.private_key.clone(),
+    )),
+    state.redis_port(),
+  ));
+  let webauthn_service = Arc::new(myoxus_application::auth::WebAuthnService::new(
+    Arc::new(myoxus_infrastructure::auth::SqlxWebAuthnCredentialStore::new(
+      pool.clone(),
+    )),
+    state.redis_port(),
+  ));
+  let scim_service = Arc::new(myoxus_application::scim::ScimProvisioningService::new(
+    Arc::new(myoxus_infrastructure::scim::SqlxScimStore::new(pool.clone())),
+    state.admin_users(),
+    state
+      .organization_repo()
+      .expect("organization repository must be wired before SCIM service"),
+    state
+      .organization_unit_type_repo()
+      .expect("organization unit type repository must be wired before SCIM service"),
+    state
+      .organization_unit_repo()
+      .expect("organization unit repository must be wired before SCIM service"),
+    state
+      .organization_unit_lifecycle_service()
+      .expect("organization unit lifecycle service must be wired before SCIM service")
+      .as_ref()
+      .clone(),
+    state
+      .organization_unit_member_repo()
+      .expect("organization unit member repository must be wired before SCIM service"),
+    state.audit_recorder().clone(),
+  ));
+
   let state = state
     .with_blob_gc_service(blob_gc_service.clone())
+    .with_saml_service(saml_service)
+    .with_mfa_service(mfa_service)
+    .with_webauthn_service(webauthn_service)
+    .with_scim_service(scim_service)
     .with_redis_queue(redis_worker_queue.clone())
     .with_pdf_icc_repo(pdf_icc_repo.clone())
     .with_pdf_font_repo(pdf_font_repo.clone())
@@ -2351,6 +2416,24 @@ async fn run(
     "pdf-export queue handler registered"
   );
 
+  let audit_siem_sink = Arc::new(
+    myoxus_infrastructure::audit::HttpAuditSiemSink::new(config.additional_ca.as_ref())
+      .map_err(|err| format!("failed to build SIEM webhook HTTP sink: {err}"))?,
+  );
+  redis_worker_runtime.register(
+    AuditSiemQueueHandler {
+      config: Arc::new(config.clone()),
+      config_overrides: state.config_overrides.clone(),
+      sink: audit_siem_sink,
+    },
+    QueueConfig {
+      concurrency: 2,
+      max_attempts: 5,
+      ..Default::default()
+    },
+  );
+  info!("audit-siem queue handler registered");
+
   // A registered queue must be visible and manageable through AdminRoot.
   let registered_queues: Vec<&str> = redis_worker_runtime.queue_names().collect();
   for &queue_name in &registered_queues {
@@ -2446,9 +2529,11 @@ async fn run(
   )));
 
   // P84-I: Start the cache invalidation Pub/Sub subscriber (if cache Redis is configured).
-  // The subscriber needs its own dedicated Redis connection (Pub/Sub requirement),
-  // so we create a fresh adapter from the config URL.
-  if state.cache_bus.is_some() {
+  // `RedisAdapter::open_pubsub()` opens a dedicated Pub/Sub connection against
+  // the current primary (re-resolving via Sentinel on every reconnect).
+  if state.cache_bus.is_some()
+    && let Some(cache_adapter) = cache_adapter.as_ref()
+  {
     let (config_refresh_tx, mut config_refresh_rx) = tokio::sync::mpsc::unbounded_channel();
     let refresh_state = state.clone();
     redis_worker_handles.push(tokio::spawn(async move {
@@ -2458,26 +2543,14 @@ async fn run(
         }
       }
     }));
-    let cache_url = config.redis.role_url(RedisRole::Cache);
-    let cache_ns = config.redis.role_namespace(RedisRole::Cache);
-    if let Some(url) = cache_url {
-      match myoxus_infrastructure::tls::redis::client(&url, config.additional_ca.as_ref()) {
-        Ok(client) => {
-          let sub_adapter = myoxus_infrastructure::redis::RedisAdapter::from_client(client, &cache_ns);
-          let (sub_handle, _ready) = myoxus_api::cache_bus::CacheInvalidationBus::start_subscriber(
-            state.query_cache.clone(),
-            Arc::new(sub_adapter),
-            instance_id,
-            Some(config_refresh_tx),
-          );
-          redis_worker_handles.push(sub_handle);
-          info!("P84-I: cache invalidation subscriber started");
-        }
-        Err(e) => {
-          warn!(error = %e, "P84-I: failed to create subscriber Redis adapter — subscriber not started");
-        }
-      }
-    }
+    let (sub_handle, _ready) = myoxus_api::cache_bus::CacheInvalidationBus::start_subscriber(
+      state.query_cache.clone(),
+      cache_adapter.clone(),
+      instance_id,
+      Some(config_refresh_tx),
+    );
+    redis_worker_handles.push(sub_handle);
+    info!("P84-I: cache invalidation subscriber started");
   }
 
   // P84-J: Apply last daily TTL recommendations from DB (P84-J-19).
@@ -2498,11 +2571,12 @@ async fn run(
     state.doc_cache_tuning().cloned(),
   ));
 
-  // Capture telemetry handles for graceful-shutdown final flush (P-Telemetry-C,
-  // INV-TEL-06) before `state` is moved into the router.
+  // Capture telemetry, metrics, and immediate drain handles before `state` is
+  // moved into the router so `GET /ready` flips to `503` immediately on signal.
   let telemetry_for_shutdown = state.telemetry_arc();
   let telemetry_batch_max_for_shutdown = config.telemetry.batch_max_events;
   let metrics_for_shutdown = state.metrics_arc();
+  let draining_for_shutdown = state.draining_handle();
 
   state.set_ready(true);
   let app = myoxus_api::build_router(state)?;
@@ -2513,6 +2587,8 @@ async fn run(
   axum::serve(listener, app)
     .with_graceful_shutdown(async move {
       shutdown_signal().await;
+      draining_for_shutdown.store(true, std::sync::atomic::Ordering::SeqCst);
+      tracing::info!("shutdown signal received; readiness probe switched to draining");
       let cancelled_doc_loads = myoxus_api::websocket::cancel_all_doc_loads_for_shutdown();
       tracing::info!(cancelled_doc_loads, "cancelled in-flight document loads for shutdown");
       if shutdown_tx_for_server.send(true).is_err() {
@@ -2539,6 +2615,13 @@ async fn run(
       Ok(Err(e)) => tracing::warn!(error = %e, "worker task panicked during shutdown"),
       Ok(Ok(())) => {}
     }
+  }
+
+  if let Some(provider) = otlp_provider {
+    let _ = tokio::task::spawn_blocking(move || {
+      myoxus_api::otlp::shutdown_tracer_provider(provider);
+    })
+    .await;
   }
 
   Ok(())

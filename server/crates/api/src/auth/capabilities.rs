@@ -18,6 +18,15 @@ struct RuntimeAuthCapabilityConfig {
 }
 
 impl RuntimeAuthCapabilityConfig {
+  async fn saml_usable(&self) -> bool {
+    self
+      .state
+      .effective_config()
+      .await
+      .saml()
+      .is_ok_and(|config| config.is_usable())
+  }
+
   fn valid_smtp_host(host: &str) -> bool {
     if host.is_empty() || host.trim() != host {
       return false;
@@ -77,12 +86,15 @@ impl AuthCapabilityConfigPort for RuntimeAuthCapabilityConfig {
     // logs storage failures with provider-only context.
     .map_err(|_| AuthError::Storage("authentication runtime configuration unavailable".to_string()))?;
 
+    let saml_usable = self.saml_usable().await;
+
     Ok(AuthCapabilityConfigState {
       smtp_usable: self.smtp_usable(),
       google_usable,
       github_usable,
       oidc_usable,
       apple_usable,
+      saml_usable,
     })
   }
 }

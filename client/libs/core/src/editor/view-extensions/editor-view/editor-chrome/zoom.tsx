@@ -98,7 +98,7 @@ function PresentationSlidePagerControls({ host }: { host: EditorHost }) {
           <Tooltip content={t["com.myoxus.presentation.toolbar.fit-slide"]()}>
             <Button
               variant="plain"
-              aria-label={t["com.myoxus.presentation.toolbar.fit-slide"]()}
+              aria-label={`${activeNumber} / ${totalSlides} — ${t["com.myoxus.presentation.toolbar.fit-slide"]()}`}
               data-testid="presentation-pager-current"
               onClick={() => controller.fitSlide()}
             >
@@ -227,7 +227,7 @@ export function EditorZoom({ controls }: { controls: EditorZoomControls }) {
       <Tooltip content={t["com.myoxus.keyboardShortcuts.zoomTo100"]()}>
         <Button
           variant="plain"
-          aria-label={t["com.myoxus.keyboardShortcuts.zoomTo100"]()}
+          aria-label={`${percentage} — ${t["com.myoxus.keyboardShortcuts.zoomTo100"]()}`}
           disabled={locked}
           onClick={() => controls.setZoom(1)}
         >

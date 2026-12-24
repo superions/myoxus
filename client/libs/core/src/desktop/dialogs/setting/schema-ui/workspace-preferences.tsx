@@ -318,6 +318,7 @@ export function ProfilePanel() {
         </Upload>
         <Input
           data-testid="workspace-name-input"
+          aria-label={i18n["Workspace Name"]()}
           value={form.values.title}
           disabled={!canEditName}
           maxLength={64}

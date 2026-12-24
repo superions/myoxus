@@ -174,6 +174,28 @@ export interface AdminAuditLogQuery {
   };
 }
 
+export type AdminCreateScimTokenMutationVariables = Exact<{
+  label: string;
+}>;
+
+export interface AdminCreateScimTokenMutation {
+  admin: {
+    createScimToken: {
+      plaintextToken: string;
+      token: {
+        id: string;
+        label: string;
+        tokenPrefix: string;
+        createdBy: string | null;
+        createdAt: string;
+        lastUsedAt: string | null;
+        revokedAt: string | null;
+        active: boolean;
+      };
+    };
+  };
+}
+
 export type AdminDeactivateOrganizationUnitTypeMutationVariables = Exact<{
   id: string;
 }>;
@@ -516,6 +538,23 @@ export type AdminUpsertDocumentVersionPolicyMutationVariables = Exact<{
 export interface AdminUpsertDocumentVersionPolicyMutation {
   admin: {
     upsertDocumentVersionPolicy: AdminDocumentVersionPolicyFieldsFragment;
+  };
+}
+
+export type AdminImportSamlIdpMetadataMutationVariables = Exact<{
+  xml?: string | null | undefined;
+  url?: string | null | undefined;
+}>;
+
+export interface AdminImportSamlIdpMetadataMutation {
+  admin: {
+    importSamlIdpMetadata: {
+      entityId: string;
+      ssoUrl: string;
+      signingCerts: Array<string>;
+      nameIdFormats: Array<string>;
+      warnings: Array<string>;
+    };
   };
 }
 
@@ -968,6 +1007,47 @@ export interface AdminRemoveWorkspaceMemberMutation {
   admin: { adminRemoveWorkspaceMember: boolean };
 }
 
+export type AdminRevokeScimTokenMutationVariables = Exact<{
+  id: string;
+}>;
+
+export interface AdminRevokeScimTokenMutation {
+  admin: {
+    revokeScimToken: {
+      id: string;
+      label: string;
+      tokenPrefix: string;
+      createdBy: string | null;
+      createdAt: string;
+      lastUsedAt: string | null;
+      revokedAt: string | null;
+      active: boolean;
+    };
+  };
+}
+
+export type AdminRotateScimTokenMutationVariables = Exact<{
+  id: string;
+}>;
+
+export interface AdminRotateScimTokenMutation {
+  admin: {
+    rotateScimToken: {
+      plaintextToken: string;
+      token: {
+        id: string;
+        label: string;
+        tokenPrefix: string;
+        createdBy: string | null;
+        createdAt: string;
+        lastUsedAt: string | null;
+        revokedAt: string | null;
+        active: boolean;
+      };
+    };
+  };
+}
+
 export type AdminMetricsStatusQueryVariables = Exact<{ [key: string]: never }>;
 
 export interface AdminMetricsStatusQuery {
@@ -1053,6 +1133,23 @@ export interface FlushTelemetryMutation {
   admin: { flushTelemetry: { buffered: number; inserted: number } };
 }
 
+export type AdminScimTokensQueryVariables = Exact<{ [key: string]: never }>;
+
+export interface AdminScimTokensQuery {
+  admin: {
+    scimTokens: Array<{
+      id: string;
+      label: string;
+      tokenPrefix: string;
+      createdBy: string | null;
+      createdAt: string;
+      lastUsedAt: string | null;
+      revokedAt: string | null;
+      active: boolean;
+    }>;
+  };
+}
+
 export type AdminSetOrganizationUnitParentMutationVariables = Exact<{
   unitId: string;
   parentUnitId?: string | null | undefined;
@@ -1119,6 +1216,33 @@ export interface AdminTestOidcProviderMutation {
       mappedGroupsCount: number;
       unknownGroupsCount: number;
       warnings: Array<string>;
+    };
+  };
+}
+
+export type AdminTestSamlProviderMutationVariables = Exact<{
+  config?: any;
+}>;
+
+export interface AdminTestSamlProviderMutation {
+  admin: {
+    testSamlProvider: {
+      ok: boolean;
+      spEntityId: string;
+      acsUrl: string;
+      metadataUrl: string;
+      spKeypairConfigured: boolean;
+      warnings: Array<string>;
+      certificates: Array<{
+        subject: string;
+        issuer: string;
+        notBefore: string;
+        notAfter: string;
+        sha256Fingerprint: string;
+        expired: boolean;
+        expiresWithin30Days: boolean;
+      }>;
+      checks: Array<{ name: string; ok: boolean; detail: string }>;
     };
   };
 }
@@ -8529,6 +8653,106 @@ export interface InviteByEmailsMutation {
   }>;
 }
 
+export type GetAccountSecurityQueryVariables = Exact<{ [key: string]: never }>;
+
+export interface GetAccountSecurityQuery {
+  currentUser: {
+    id: string;
+    mfaEnabled: boolean;
+    mfaConfirmedAt: string | null;
+    mfaRecoveryCodesRemaining: number;
+    mfaRequiredByPolicy: boolean;
+    passkeys: Array<{
+      id: string;
+      label: string;
+      aaguid: string | null;
+      transports: Array<string>;
+      createdAt: string;
+      lastUsedAt: string | null;
+    }>;
+  } | null;
+  activeSessions: Array<{
+    id: string;
+    userAgent: string | null;
+    ipAddress: string | null;
+    createdAt: string;
+    expiresAt: string;
+    isCurrent: boolean;
+  }>;
+}
+
+export type BeginTotpEnrollmentMutationVariables = Exact<{
+  [key: string]: never;
+}>;
+
+export interface BeginTotpEnrollmentMutation {
+  beginTotpEnrollment: { secret: string; otpauthUri: string; issuer: string };
+}
+
+export type ConfirmTotpEnrollmentMutationVariables = Exact<{
+  code: string;
+}>;
+
+export interface ConfirmTotpEnrollmentMutation {
+  confirmTotpEnrollment: { recoveryCodes: Array<string> };
+}
+
+export type RegenerateMfaRecoveryCodesMutationVariables = Exact<{
+  code: string;
+}>;
+
+export interface RegenerateMfaRecoveryCodesMutation {
+  regenerateMfaRecoveryCodes: { recoveryCodes: Array<string> };
+}
+
+export type DisableTotpMfaMutationVariables = Exact<{
+  code: string;
+}>;
+
+export interface DisableTotpMfaMutation {
+  disableTotpMfa: boolean;
+}
+
+export type RenamePasskeyMutationVariables = Exact<{
+  id: string;
+  label: string;
+}>;
+
+export interface RenamePasskeyMutation {
+  renamePasskey: {
+    id: string;
+    label: string;
+    aaguid: string | null;
+    transports: Array<string>;
+    createdAt: string;
+    lastUsedAt: string | null;
+  };
+}
+
+export type DeletePasskeyMutationVariables = Exact<{
+  id: string;
+}>;
+
+export interface DeletePasskeyMutation {
+  deletePasskey: boolean;
+}
+
+export type RevokeActiveSessionMutationVariables = Exact<{
+  sessionId: string;
+}>;
+
+export interface RevokeActiveSessionMutation {
+  revokeActiveSession: boolean;
+}
+
+export type RevokeOtherSessionsMutationVariables = Exact<{
+  [key: string]: never;
+}>;
+
+export interface RevokeOtherSessionsMutation {
+  revokeOtherSessions: number;
+}
+
 export type DeleteBlobMutationVariables = Exact<{
   workspaceId: string;
   key: string;
@@ -10562,6 +10786,8 @@ export interface ServerConfigQuery {
     type: string;
     deploymentType: Types.ServerDeploymentType;
     initialized: boolean;
+    samlEnabled: boolean;
+    samlDisplayName: string | null;
     calendarProviders: Array<Types.CalendarProviderType>;
     credentialsRequirement: CredentialsRequirementsFragment;
     client: { downloadUrl: string; clipboardHttpFallback: boolean };
@@ -10578,6 +10804,19 @@ export interface ServerConfigQuery {
       retryCount: number;
     };
     i18n: { availableLocales: Array<string>; defaultLocale: string };
+  };
+}
+
+export type ServerClientCompatibilityQueryVariables = Exact<{
+  [key: string]: never;
+}>;
+
+export interface ServerClientCompatibilityQuery {
+  serverConfig: {
+    clientCompatibility: {
+      minDesktopVersion: string;
+      minWebSocketProtocolVersion: string;
+    };
   };
 }
 

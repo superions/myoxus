@@ -14,26 +14,24 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use redis::AsyncCommands;
-use tokio::sync::{OnceCell, RwLock};
+use tokio::sync::RwLock;
 use tracing::{debug, instrument, trace};
 
 use myoxus_application::ports::{DistributedLockPort, PortError, PortResult, RedisPort};
 
-/// Production Redis adapter backed by one shared, reconnecting command
-/// connection per configured Redis role.
+use crate::tls::redis::RedisConnector;
+
+/// Production Redis adapter backed by one centralized [`RedisConnector`] per
+/// configured Redis role (supporting both direct single-endpoint and Sentinel
+/// HA primary discovery/failover).
 ///
-/// All keys are stored under `<namespace>:<key>`.  Distributed locks use
+/// All keys are stored under `<namespace>:<key>`. Distributed locks use
 /// `<namespace>:lock:<key>`.
 #[derive(Clone)]
 pub struct RedisAdapter {
-  /// Underlying `redis-rs` client (connects lazily).
-  client: redis::Client,
-  /// Lazily initialized command connection shared by every adapter clone.
-  ///
-  /// Pub/Sub subscribers intentionally use dedicated connections through
-  /// [`Self::client`]; sharing those with commands would let subscription mode
-  /// interfere with unrelated Redis operations.
-  command_connection: Arc<OnceCell<redis::aio::ConnectionManager>>,
+  /// Centralized direct/Sentinel connector owning command manager failover and
+  /// dedicated primary-targeted Pub/Sub connections.
+  connector: Arc<RedisConnector>,
   /// Key namespace prefix.
   namespace: String,
 }
@@ -43,13 +41,13 @@ impl fmt::Debug for RedisAdapter {
     formatter
       .debug_struct("RedisAdapter")
       .field("namespace", &self.namespace)
-      .field("command_connection_initialized", &self.command_connection.initialized())
+      .field("connector", &self.connector)
       .finish_non_exhaustive()
   }
 }
 
 impl RedisAdapter {
-  /// Construct a `RedisAdapter`.  Validates the URL immediately.
+  /// Construct a direct `RedisAdapter`. Validates the URL immediately.
   ///
   /// Returns an error if `url` cannot be parsed as a valid Redis URL.
   pub fn new(url: impl Into<String>, namespace: impl Into<String>) -> PortResult<Self> {
@@ -57,14 +55,22 @@ impl RedisAdapter {
     Ok(Self::from_client(client, namespace))
   }
 
-  /// Compose a role adapter from a bootstrap-configured client. Dedicated
-  /// Pub/Sub connections clone this client and retain its trust on reconnect.
+  /// Compose a role adapter from a bootstrap-configured direct client.
   pub fn from_client(client: redis::Client, namespace: impl Into<String>) -> Self {
+    Self::from_connector(Arc::new(RedisConnector::from_client(client)), namespace)
+  }
+
+  /// Compose a role adapter from a centralized [`RedisConnector`] (direct or Sentinel HA).
+  pub fn from_connector(connector: Arc<RedisConnector>, namespace: impl Into<String>) -> Self {
     Self {
-      client,
-      command_connection: Arc::new(OnceCell::new()),
+      connector,
       namespace: namespace.into(),
     }
+  }
+
+  /// Access the underlying centralized [`RedisConnector`].
+  pub fn connector(&self) -> &Arc<RedisConnector> {
+    &self.connector
   }
 
   fn namespaced_key(&self, key: &str) -> String {
@@ -82,34 +88,40 @@ impl RedisAdapter {
     format!("{namespace}:{pattern}")
   }
 
-  async fn connection(&self) -> PortResult<redis::aio::ConnectionManager> {
-    self.command_connection().await
-  }
-
-  /// Return a clone of the role-scoped command connection.
-  ///
-  /// The first caller establishes the connection. Concurrent and later
-  /// callers reuse the same multiplexed transport, and `redis-rs` reconnects
-  /// it after a dropped connection. Failed initialization is not cached, so a
-  /// subsequent command can recover after Redis becomes reachable.
+  /// Return a clone of the role-scoped command connection to the active primary.
   pub async fn command_connection(&self) -> PortResult<redis::aio::ConnectionManager> {
-    let manager = self
-      .command_connection
-      .get_or_try_init(|| async {
-        // Preserve fail-fast command semantics. Reconnection stays automatic,
-        // but an outage is not hidden behind an internal multi-second loop.
-        let config = redis::aio::ConnectionManagerConfig::new().set_number_of_retries(0);
-        self.client.get_connection_manager_with_config(config).await
-      })
+    self
+      .connector
+      .command_connection()
       .await
-      .map_err(|err| PortError::Transport(format!("redis connection failed: {err}")))?;
-    Ok(manager.clone())
+      .map_err(|err| PortError::Transport(format!("redis connection failed: {err}")))
   }
 
-  /// Access the underlying `redis::Client` for operations that need a
-  /// dedicated connection (e.g. Pub/Sub subscriptions).
-  pub fn client(&self) -> &redis::Client {
-    &self.client
+  /// Execute a Redis command closure with transparent Sentinel failover recovery.
+  pub async fn run_command<T, F, Fut>(&self, op: F) -> redis::RedisResult<T>
+  where
+    F: FnMut(redis::aio::ConnectionManager) -> Fut,
+    Fut: std::future::Future<Output = redis::RedisResult<T>>,
+  {
+    self.connector.execute_with_failover(op).await
+  }
+
+  /// Notify the underlying connector that a borrowed command connection hit a
+  /// transport or `READONLY` error so Sentinel can immediately re-resolve.
+  pub async fn notify_connection_error(&self, err: &redis::RedisError) {
+    self.connector.notify_connection_error(err).await;
+  }
+
+  /// Open a dedicated Pub/Sub connection against the current primary.
+  ///
+  /// In Sentinel mode this resolves the active primary on every call so
+  /// reconnecting subscribers follow failover automatically.
+  pub async fn open_pubsub(&self) -> PortResult<redis::aio::PubSub> {
+    self
+      .connector
+      .open_pubsub()
+      .await
+      .map_err(|err| PortError::Transport(format!("redis pubsub connection failed: {err}")))
   }
 
   /// Return the configured namespace prefix.
@@ -117,89 +129,133 @@ impl RedisAdapter {
     &self.namespace
   }
 
-  /// Send a `PING` command to verify Redis connectivity.
+  async fn exec<T, F, Fut>(&self, label: &str, op: F) -> PortResult<T>
+  where
+    F: FnMut(redis::aio::ConnectionManager) -> Fut,
+    Fut: std::future::Future<Output = redis::RedisResult<T>>,
+  {
+    self
+      .connector
+      .execute_with_failover(op)
+      .await
+      .map_err(|err| PortError::Transport(format!("{label}: {err}")))
+  }
+
+  /// Send a `PING` command (and verify writable primary `ROLE` in Sentinel mode)
+  /// to confirm Redis connectivity.
   #[instrument(skip(self))]
   pub async fn ping(&self) -> PortResult<()> {
-    let mut conn = self.connection().await?;
-    redis::cmd("PING")
-      .query_async::<String>(&mut conn)
+    let connector = self.connector.clone();
+    self
+      .exec("redis ping failed", move |mut conn| {
+        let connector = connector.clone();
+        async move {
+          redis::cmd("PING").query_async::<String>(&mut conn).await?;
+          connector.verify_primary_role(&mut conn).await?;
+          Ok(())
+        }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis ping failed: {err}")))?;
-    Ok(())
   }
 }
 
 #[async_trait]
 impl RedisPort for RedisAdapter {
   #[instrument(skip(self))]
+  async fn ping(&self) -> PortResult<()> {
+    RedisAdapter::ping(self).await
+  }
+
+  #[instrument(skip(self))]
   async fn get_string(&self, key: &str) -> PortResult<Option<String>> {
     let namespaced = self.namespaced_key(key);
     trace!(key = %namespaced, "redis get string");
-    let mut conn = self.connection().await?;
-    conn
-      .get(namespaced)
+    self
+      .exec("redis get failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        async move { conn.get(namespaced).await }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis get failed: {err}")))
   }
 
   #[instrument(skip(self, value))]
   async fn set_string(&self, key: &str, value: &str, ttl_seconds: Option<u64>) -> PortResult<()> {
     let namespaced = self.namespaced_key(key);
     debug!(key = %namespaced, ttl_seconds = ?ttl_seconds, "redis set string");
-    let mut conn = self.connection().await?;
-    if let Some(ttl_seconds) = ttl_seconds {
-      redis::cmd("SET")
-        .arg(&namespaced)
-        .arg(value)
-        .arg("EX")
-        .arg(ttl_seconds)
-        .query_async::<()>(&mut conn)
-        .await
-        .map_err(|err| PortError::Transport(format!("redis set with ttl failed: {err}")))?;
+    let label = if ttl_seconds.is_some() {
+      "redis set with ttl failed"
     } else {
-      conn
-        .set::<_, _, ()>(namespaced, value)
-        .await
-        .map_err(|err| PortError::Transport(format!("redis set failed: {err}")))?;
-    }
-    Ok(())
+      "redis set failed"
+    };
+    self
+      .exec(label, |mut conn| {
+        let namespaced = namespaced.clone();
+        let value = value.to_string();
+        async move {
+          if let Some(ttl_seconds) = ttl_seconds {
+            redis::cmd("SET")
+              .arg(&namespaced)
+              .arg(&value)
+              .arg("EX")
+              .arg(ttl_seconds)
+              .query_async::<()>(&mut conn)
+              .await
+          } else {
+            conn.set::<_, _, ()>(namespaced, value).await
+          }
+        }
+      })
+      .await
   }
 
   #[instrument(skip(self))]
   async fn delete_key(&self, key: &str) -> PortResult<()> {
     let namespaced = self.namespaced_key(key);
     trace!(key = %namespaced, "redis delete key");
-    let mut conn = self.connection().await?;
-    conn
-      .del::<_, usize>(namespaced)
+    self
+      .exec("redis delete failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        async move {
+          conn.del::<_, usize>(namespaced).await?;
+          Ok(())
+        }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis delete failed: {err}")))?;
-    Ok(())
   }
 
   #[instrument(skip(self, value))]
   async fn setnx_string(&self, key: &str, value: &str, ttl_seconds: Option<u64>) -> PortResult<bool> {
     let namespaced = self.namespaced_key(key);
-    let mut conn = self.connection().await?;
-    let response = if let Some(ttl_seconds) = ttl_seconds {
-      redis::cmd("SET")
-        .arg(&namespaced)
-        .arg(value)
-        .arg("NX")
-        .arg("EX")
-        .arg(ttl_seconds)
-        .query_async::<Option<String>>(&mut conn)
-        .await
-        .map_err(|err| PortError::Transport(format!("redis setnx with ttl failed: {err}")))?
+    let label = if ttl_seconds.is_some() {
+      "redis setnx with ttl failed"
     } else {
-      redis::cmd("SET")
-        .arg(&namespaced)
-        .arg(value)
-        .arg("NX")
-        .query_async::<Option<String>>(&mut conn)
-        .await
-        .map_err(|err| PortError::Transport(format!("redis setnx failed: {err}")))?
+      "redis setnx failed"
     };
+    let response: Option<String> = self
+      .exec(label, |mut conn| {
+        let namespaced = namespaced.clone();
+        let value = value.to_string();
+        async move {
+          if let Some(ttl_seconds) = ttl_seconds {
+            redis::cmd("SET")
+              .arg(&namespaced)
+              .arg(&value)
+              .arg("NX")
+              .arg("EX")
+              .arg(ttl_seconds)
+              .query_async::<Option<String>>(&mut conn)
+              .await
+          } else {
+            redis::cmd("SET")
+              .arg(&namespaced)
+              .arg(&value)
+              .arg("NX")
+              .query_async::<Option<String>>(&mut conn)
+              .await
+          }
+        }
+      })
+      .await?;
     Ok(response.as_deref() == Some("OK"))
   }
 
@@ -211,113 +267,138 @@ impl RedisPort for RedisAdapter {
     value: &str,
     ttl_seconds: u64,
   ) -> PortResult<bool> {
-    let mut conn = self.connection().await?;
-    let script = redis::Script::new(
-      "local current = redis.call('get', KEYS[1]); \
-       if (ARGV[1] == 'absent' and not current) or (ARGV[1] == 'present' and current == ARGV[2]) then \
-         redis.call('set', KEYS[1], ARGV[3], 'EX', ARGV[4]); return 1; \
-       end; return 0;",
-    );
-    let changed: i64 = script
-      .key(self.namespaced_key(key))
-      .arg(if expected_value.is_some() { "present" } else { "absent" })
-      .arg(expected_value.unwrap_or_default())
-      .arg(value)
-      .arg(ttl_seconds.max(1))
-      .invoke_async(&mut conn)
-      .await
-      .map_err(|error| PortError::Transport(format!("redis epoch comparison failed: {error}")))?;
+    let namespaced = self.namespaced_key(key);
+    let mode = if expected_value.is_some() { "present" } else { "absent" };
+    let expected = expected_value.unwrap_or_default().to_string();
+    let value = value.to_string();
+    let ttl = ttl_seconds.max(1);
+    let changed: i64 = self
+      .exec("redis epoch comparison failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        let expected = expected.clone();
+        let value = value.clone();
+        async move {
+          let script = redis::Script::new(
+            "local current = redis.call('get', KEYS[1]); \
+             if (ARGV[1] == 'absent' and not current) or (ARGV[1] == 'present' and current == ARGV[2]) then \
+               redis.call('set', KEYS[1], ARGV[3], 'EX', ARGV[4]); return 1; \
+             end; return 0;",
+          );
+          script
+            .key(namespaced)
+            .arg(mode)
+            .arg(expected)
+            .arg(value)
+            .arg(ttl)
+            .invoke_async(&mut conn)
+            .await
+        }
+      })
+      .await?;
     Ok(changed == 1)
   }
 
   #[instrument(skip(self, expected_value))]
   async fn compare_and_delete(&self, key: &str, expected_value: &str) -> PortResult<bool> {
     let namespaced = self.namespaced_key(key);
-    let mut conn = self.connection().await?;
+    let expected = expected_value.to_string();
     // Atomic compare-and-delete via Lua: read current value, compare to
     // expected, DEL only on match. Eliminates the SETNX/DEL ABA race where
     // an expired-then-reacquired lock would be deleted by the original holder.
-    let script = redis::Script::new(
-      "if redis.call('get', KEYS[1]) == ARGV[1] then \
-         return redis.call('del', KEYS[1]) \
-       else \
-         return 0 \
-       end",
-    );
-    let deleted: i64 = script
-      .key(&namespaced)
-      .arg(expected_value)
-      .invoke_async(&mut conn)
-      .await
-      .map_err(|err| PortError::Transport(format!("redis compare_and_delete failed: {err}")))?;
+    let deleted: i64 = self
+      .exec("redis compare_and_delete failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        let expected = expected.clone();
+        async move {
+          let script = redis::Script::new(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then \
+               return redis.call('del', KEYS[1]) \
+             else \
+               return 0 \
+             end",
+          );
+          script.key(&namespaced).arg(&expected).invoke_async(&mut conn).await
+        }
+      })
+      .await?;
     Ok(deleted == 1)
   }
 
   #[instrument(skip(self, expected_value))]
   async fn compare_and_refresh(&self, key: &str, expected_value: &str, ttl_seconds: u64) -> PortResult<bool> {
     let namespaced = self.namespaced_key(key);
-    let mut conn = self.connection().await?;
+    let expected = expected_value.to_string();
     // Atomic compare-and-refresh via Lua: read current value, compare to
     // expected, EXPIRE only on match. Used by the lock heartbeat so we never
     // extend a foreign lock that took over after our TTL expired.
-    let script = redis::Script::new(
-      "if redis.call('get', KEYS[1]) == ARGV[1] then \
-         return redis.call('expire', KEYS[1], ARGV[2]) \
-       else \
-         return 0 \
-       end",
-    );
-    let refreshed: i64 = script
-      .key(&namespaced)
-      .arg(expected_value)
-      .arg(ttl_seconds as i64)
-      .invoke_async(&mut conn)
-      .await
-      .map_err(|err| PortError::Transport(format!("redis compare_and_refresh failed: {err}")))?;
+    let refreshed: i64 = self
+      .exec("redis compare_and_refresh failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        let expected = expected.clone();
+        async move {
+          let script = redis::Script::new(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then \
+               return redis.call('expire', KEYS[1], ARGV[2]) \
+             else \
+               return 0 \
+             end",
+          );
+          script
+            .key(&namespaced)
+            .arg(&expected)
+            .arg(ttl_seconds as i64)
+            .invoke_async(&mut conn)
+            .await
+        }
+      })
+      .await?;
     Ok(refreshed == 1)
   }
 
   #[instrument(skip(self))]
   async fn has_key(&self, key: &str) -> PortResult<bool> {
     let namespaced = self.namespaced_key(key);
-    let mut conn = self.connection().await?;
-    let exists = conn
-      .exists::<_, usize>(namespaced)
-      .await
-      .map_err(|err| PortError::Transport(format!("redis exists failed: {err}")))?;
+    let exists: usize = self
+      .exec("redis exists failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        async move { conn.exists::<_, usize>(namespaced).await }
+      })
+      .await?;
     Ok(exists > 0)
   }
 
   #[instrument(skip(self))]
   async fn ttl_seconds(&self, key: &str) -> PortResult<Option<u64>> {
     let namespaced = self.namespaced_key(key);
-    let mut conn = self.connection().await?;
-    let ttl = conn
-      .ttl::<_, i64>(namespaced)
-      .await
-      .map_err(|err| PortError::Transport(format!("redis ttl failed: {err}")))?;
+    let ttl: i64 = self
+      .exec("redis ttl failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        async move { conn.ttl::<_, i64>(namespaced).await }
+      })
+      .await?;
     Ok((ttl > 0).then_some(ttl as u64))
   }
 
   #[instrument(skip(self))]
   async fn expire_key(&self, key: &str, ttl_seconds: u64) -> PortResult<bool> {
     let namespaced = self.namespaced_key(key);
-    let mut conn = self.connection().await?;
-    let changed = conn
-      .expire::<_, bool>(namespaced, ttl_seconds as i64)
+    self
+      .exec("redis expire failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        async move { conn.expire::<_, bool>(namespaced, ttl_seconds as i64).await }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis expire failed: {err}")))?;
-    Ok(changed)
   }
 
   #[instrument(skip(self))]
   async fn increase(&self, key: &str, count: i64) -> PortResult<i64> {
     let namespaced = self.namespaced_key(key);
-    let mut conn = self.connection().await?;
-    conn
-      .incr::<_, _, i64>(namespaced, count)
+    self
+      .exec("redis incr failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        async move { conn.incr::<_, _, i64>(namespaced, count).await }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis incr failed: {err}")))
   }
 
   #[instrument(skip(self))]
@@ -328,41 +409,49 @@ impl RedisPort for RedisAdapter {
   #[instrument(skip(self, values))]
   async fn list_push_back(&self, key: &str, values: &[String]) -> PortResult<usize> {
     let namespaced = self.namespaced_key(key);
-    let mut conn = self.connection().await?;
-    conn
-      .rpush::<_, _, usize>(namespaced, values)
+    let owned_values = values.to_vec();
+    self
+      .exec("redis rpush failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        let owned_values = owned_values.clone();
+        async move { conn.rpush::<_, _, usize>(namespaced, owned_values).await }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis rpush failed: {err}")))
   }
 
   #[instrument(skip(self, values))]
   async fn list_push_front(&self, key: &str, values: &[String]) -> PortResult<usize> {
     let namespaced = self.namespaced_key(key);
-    let mut conn = self.connection().await?;
-    conn
-      .lpush::<_, _, usize>(namespaced, values)
+    let owned_values = values.to_vec();
+    self
+      .exec("redis lpush failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        let owned_values = owned_values.clone();
+        async move { conn.lpush::<_, _, usize>(namespaced, owned_values).await }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis lpush failed: {err}")))
   }
 
   #[instrument(skip(self))]
   async fn list_len(&self, key: &str) -> PortResult<usize> {
     let namespaced = self.namespaced_key(key);
-    let mut conn = self.connection().await?;
-    conn
-      .llen::<_, usize>(namespaced)
+    self
+      .exec("redis llen failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        async move { conn.llen::<_, usize>(namespaced).await }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis llen failed: {err}")))
   }
 
   #[instrument(skip(self))]
   async fn list_range(&self, key: &str, start: isize, end: isize) -> PortResult<Vec<String>> {
     let namespaced = self.namespaced_key(key);
-    let mut conn = self.connection().await?;
-    conn
-      .lrange::<_, Vec<String>>(namespaced, start, end)
+    self
+      .exec("redis lrange failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        async move { conn.lrange::<_, Vec<String>>(namespaced, start, end).await }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis lrange failed: {err}")))
   }
 
   #[instrument(skip(self))]
@@ -371,14 +460,14 @@ impl RedisPort for RedisAdapter {
       return Ok(Vec::new());
     }
     let namespaced = self.namespaced_key(key);
-    let mut conn = self.connection().await?;
     let mut values = Vec::new();
     for _ in 0..count {
-      let value = redis::cmd("LPOP")
-        .arg(&namespaced)
-        .query_async::<Option<String>>(&mut conn)
-        .await
-        .map_err(|err| PortError::Transport(format!("redis lpop failed: {err}")))?;
+      let value: Option<String> = self
+        .exec("redis lpop failed", |mut conn| {
+          let namespaced = namespaced.clone();
+          async move { redis::cmd("LPOP").arg(&namespaced).query_async(&mut conn).await }
+        })
+        .await?;
       let Some(value) = value else {
         break;
       };
@@ -393,14 +482,14 @@ impl RedisPort for RedisAdapter {
       return Ok(Vec::new());
     }
     let namespaced = self.namespaced_key(key);
-    let mut conn = self.connection().await?;
     let mut values = Vec::new();
     for _ in 0..count {
-      let value = redis::cmd("RPOP")
-        .arg(&namespaced)
-        .query_async::<Option<String>>(&mut conn)
-        .await
-        .map_err(|err| PortError::Transport(format!("redis rpop failed: {err}")))?;
+      let value: Option<String> = self
+        .exec("redis rpop failed", |mut conn| {
+          let namespaced = namespaced.clone();
+          async move { redis::cmd("RPOP").arg(&namespaced).query_async(&mut conn).await }
+        })
+        .await?;
       let Some(value) = value else {
         break;
       };
@@ -412,77 +501,97 @@ impl RedisPort for RedisAdapter {
   #[instrument(skip(self, value))]
   async fn hash_set_string(&self, map: &str, field: &str, value: &str) -> PortResult<bool> {
     let namespaced = self.namespaced_key(map);
-    let mut conn = self.connection().await?;
-    let changed = conn
-      .hset::<_, _, _, usize>(namespaced, field, value)
-      .await
-      .map_err(|err| PortError::Transport(format!("redis hset failed: {err}")))?;
+    let field = field.to_string();
+    let value = value.to_string();
+    let changed: usize = self
+      .exec("redis hset failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        let field = field.clone();
+        let value = value.clone();
+        async move { conn.hset::<_, _, _, usize>(namespaced, field, value).await }
+      })
+      .await?;
     Ok(changed > 0)
   }
 
   #[instrument(skip(self))]
   async fn hash_get_string(&self, map: &str, field: &str) -> PortResult<Option<String>> {
     let namespaced = self.namespaced_key(map);
-    let mut conn = self.connection().await?;
-    conn
-      .hget::<_, _, Option<String>>(namespaced, field)
+    let field = field.to_string();
+    self
+      .exec("redis hget failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        let field = field.clone();
+        async move { conn.hget::<_, _, Option<String>>(namespaced, field).await }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis hget failed: {err}")))
   }
 
   #[instrument(skip(self))]
   async fn hash_delete_key(&self, map: &str, field: &str) -> PortResult<bool> {
     let namespaced = self.namespaced_key(map);
-    let mut conn = self.connection().await?;
-    let changed = conn
-      .hdel::<_, _, usize>(namespaced, field)
-      .await
-      .map_err(|err| PortError::Transport(format!("redis hdel failed: {err}")))?;
+    let field = field.to_string();
+    let changed: usize = self
+      .exec("redis hdel failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        let field = field.clone();
+        async move { conn.hdel::<_, _, usize>(namespaced, field).await }
+      })
+      .await?;
     Ok(changed > 0)
   }
 
   #[instrument(skip(self))]
   async fn hash_keys(&self, map: &str) -> PortResult<Vec<String>> {
     let namespaced = self.namespaced_key(map);
-    let mut conn = self.connection().await?;
-    conn
-      .hkeys::<_, Vec<String>>(namespaced)
+    self
+      .exec("redis hkeys failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        async move { conn.hkeys::<_, Vec<String>>(namespaced).await }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis hkeys failed: {err}")))
   }
 
   #[instrument(skip(self))]
   async fn hash_random_key(&self, map: &str) -> PortResult<Option<String>> {
     let namespaced = self.namespaced_key(map);
-    let mut conn = self.connection().await?;
-    redis::cmd("HRANDFIELD")
-      .arg(&namespaced)
-      .query_async::<Option<String>>(&mut conn)
+    self
+      .exec("redis hrandfield failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        async move { redis::cmd("HRANDFIELD").arg(&namespaced).query_async(&mut conn).await }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis hrandfield failed: {err}")))
   }
 
   #[instrument(skip(self))]
   async fn hash_len(&self, map: &str) -> PortResult<usize> {
     let namespaced = self.namespaced_key(map);
-    let mut conn = self.connection().await?;
-    conn
-      .hlen::<_, usize>(namespaced)
+    self
+      .exec("redis hlen failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        async move { conn.hlen::<_, usize>(namespaced).await }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis hlen failed: {err}")))
   }
 
   #[instrument(skip(self))]
   async fn hash_increase(&self, map: &str, field: &str, count: i64) -> PortResult<i64> {
     let namespaced = self.namespaced_key(map);
-    let mut conn = self.connection().await?;
-    redis::cmd("HINCRBY")
-      .arg(&namespaced)
-      .arg(field)
-      .arg(count)
-      .query_async::<i64>(&mut conn)
+    let field = field.to_string();
+    self
+      .exec("redis hincrby failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        let field = field.clone();
+        async move {
+          redis::cmd("HINCRBY")
+            .arg(&namespaced)
+            .arg(&field)
+            .arg(count)
+            .query_async(&mut conn)
+            .await
+        }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis hincrby failed: {err}")))
   }
 
   #[instrument(skip(self))]
@@ -499,24 +608,31 @@ impl RedisPort for RedisAdapter {
   async fn delete_by_pattern(&self, pattern: &str) -> PortResult<usize> {
     let namespaced_pattern = self.namespaced_pattern(pattern);
     debug!(logical_pattern = %pattern, redis_pattern = %namespaced_pattern, "redis delete_by_pattern");
-    let mut conn = self.connection().await?;
     let mut cursor: u64 = 0;
     let mut total_deleted: usize = 0;
     loop {
-      let (next_cursor, keys): (u64, Vec<String>) = redis::cmd("SCAN")
-        .arg(cursor)
-        .arg("MATCH")
-        .arg(&namespaced_pattern)
-        .arg("COUNT")
-        .arg(100u64)
-        .query_async(&mut conn)
-        .await
-        .map_err(|err| PortError::Transport(format!("redis scan failed: {err}")))?;
+      let (next_cursor, keys): (u64, Vec<String>) = self
+        .exec("redis scan failed", |mut conn| {
+          let namespaced_pattern = namespaced_pattern.clone();
+          async move {
+            redis::cmd("SCAN")
+              .arg(cursor)
+              .arg("MATCH")
+              .arg(&namespaced_pattern)
+              .arg("COUNT")
+              .arg(100u64)
+              .query_async(&mut conn)
+              .await
+          }
+        })
+        .await?;
       if !keys.is_empty() {
-        let count = conn
-          .del::<_, usize>(&keys)
-          .await
-          .map_err(|err| PortError::Transport(format!("redis del failed: {err}")))?;
+        let count: usize = self
+          .exec("redis del failed", |mut conn| {
+            let keys = keys.clone();
+            async move { conn.del::<_, usize>(&keys).await }
+          })
+          .await?;
         total_deleted += count;
       }
       cursor = next_cursor;
@@ -534,28 +650,36 @@ impl DistributedLockPort for RedisAdapter {
   #[instrument(skip(self))]
   async fn acquire(&self, key: &str, ttl_seconds: u64) -> PortResult<bool> {
     let namespaced = self.namespaced_key(&format!("lock:{key}"));
-    let mut conn = self.connection().await?;
-    let response = redis::cmd("SET")
-      .arg(&namespaced)
-      .arg("1")
-      .arg("NX")
-      .arg("EX")
-      .arg(ttl_seconds)
-      .query_async::<Option<String>>(&mut conn)
-      .await
-      .map_err(|err| PortError::Transport(format!("redis lock acquire failed: {err}")))?;
+    let response: Option<String> = self
+      .exec("redis lock acquire failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        async move {
+          redis::cmd("SET")
+            .arg(&namespaced)
+            .arg("1")
+            .arg("NX")
+            .arg("EX")
+            .arg(ttl_seconds)
+            .query_async::<Option<String>>(&mut conn)
+            .await
+        }
+      })
+      .await?;
     Ok(response.as_deref() == Some("OK"))
   }
 
   #[instrument(skip(self))]
   async fn release(&self, key: &str) -> PortResult<()> {
     let namespaced = self.namespaced_key(&format!("lock:{key}"));
-    let mut conn = self.connection().await?;
-    conn
-      .del::<_, usize>(namespaced)
+    self
+      .exec("redis lock release failed", |mut conn| {
+        let namespaced = namespaced.clone();
+        async move {
+          conn.del::<_, usize>(namespaced).await?;
+          Ok(())
+        }
+      })
       .await
-      .map_err(|err| PortError::Transport(format!("redis lock release failed: {err}")))?;
-    Ok(())
   }
 }
 

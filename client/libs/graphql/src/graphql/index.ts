@@ -262,6 +262,16 @@ export const adminAuditLogQuery: GraphQLQuery<
   query: `query adminAuditLog($filter: AuditLogFilterInput, $limit: Int!, $offset: Int!) { admin { adminAuditLog(filter: $filter, limit: $limit, offset: $offset) { id eventKey category target { id type label } actor { id label kind credentialType credentialId } createdAt oldValue newValue metadata targetUnitId } adminAuditLogCount(filter: $filter) } }`,
 };
 
+export const adminCreateScimTokenMutation: GraphQLQuery<
+  Ops.AdminCreateScimTokenMutation,
+  Ops.AdminCreateScimTokenMutationVariables
+> = {
+  id: "adminCreateScimTokenMutation",
+  op: "adminCreateScimToken",
+  kind: "mutation",
+  query: `mutation adminCreateScimToken($label: String!) { admin { createScimToken(label: $label) { plaintextToken token { id label tokenPrefix createdBy createdAt lastUsedAt revokedAt active } } } }`,
+};
+
 export const adminDeactivateOrganizationUnitTypeMutation: GraphQLQuery<
   Ops.AdminDeactivateOrganizationUnitTypeMutation,
   Ops.AdminDeactivateOrganizationUnitTypeMutationVariables
@@ -480,6 +490,16 @@ export const adminUpsertDocumentVersionPolicyMutation: GraphQLQuery<
   kind: "mutation",
   query: `mutation adminUpsertDocumentVersionPolicy($input: AdminUpsertDocumentVersionPolicyInput!) { admin { upsertDocumentVersionPolicy(input: $input) { ...AdminDocumentVersionPolicyFields } } }
 ${_f_AdminDocumentVersionPolicyFields}`,
+};
+
+export const adminImportSamlIdpMetadataMutation: GraphQLQuery<
+  Ops.AdminImportSamlIdpMetadataMutation,
+  Ops.AdminImportSamlIdpMetadataMutationVariables
+> = {
+  id: "adminImportSamlIdpMetadataMutation",
+  op: "adminImportSamlIdpMetadata",
+  kind: "mutation",
+  query: `mutation adminImportSamlIdpMetadata($xml: String, $url: String) { admin { importSamlIdpMetadata(xml: $xml, url: $url) { entityId ssoUrl signingCerts nameIdFormats warnings } } }`,
 };
 
 export const adminOidcGroupDirectoryQuery: GraphQLQuery<
@@ -719,6 +739,26 @@ export const adminRemoveWorkspaceMemberMutation: GraphQLQuery<
   query: `mutation adminRemoveWorkspaceMember($workspaceId: ID!, $userId: ID!) { admin { adminRemoveWorkspaceMember(workspaceId: $workspaceId, userId: $userId) } }`,
 };
 
+export const adminRevokeScimTokenMutation: GraphQLQuery<
+  Ops.AdminRevokeScimTokenMutation,
+  Ops.AdminRevokeScimTokenMutationVariables
+> = {
+  id: "adminRevokeScimTokenMutation",
+  op: "adminRevokeScimToken",
+  kind: "mutation",
+  query: `mutation adminRevokeScimToken($id: ID!) { admin { revokeScimToken(id: $id) { id label tokenPrefix createdBy createdAt lastUsedAt revokedAt active } } }`,
+};
+
+export const adminRotateScimTokenMutation: GraphQLQuery<
+  Ops.AdminRotateScimTokenMutation,
+  Ops.AdminRotateScimTokenMutationVariables
+> = {
+  id: "adminRotateScimTokenMutation",
+  op: "adminRotateScimToken",
+  kind: "mutation",
+  query: `mutation adminRotateScimToken($id: ID!) { admin { rotateScimToken(id: $id) { plaintextToken token { id label tokenPrefix createdBy createdAt lastUsedAt revokedAt active } } } }`,
+};
+
 export const adminMetricsStatusQuery: GraphQLQuery<
   Ops.AdminMetricsStatusQuery,
   Ops.AdminMetricsStatusQueryVariables
@@ -757,6 +797,16 @@ export const flushTelemetryMutation: GraphQLQuery<
   op: "FlushTelemetry",
   kind: "mutation",
   query: `mutation FlushTelemetry { admin { flushTelemetry { buffered inserted } } }`,
+};
+
+export const adminScimTokensQuery: GraphQLQuery<
+  Ops.AdminScimTokensQuery,
+  Ops.AdminScimTokensQueryVariables
+> = {
+  id: "adminScimTokensQuery",
+  op: "adminScimTokens",
+  kind: "query",
+  query: `query adminScimTokens { admin { scimTokens { id label tokenPrefix createdBy createdAt lastUsedAt revokedAt active } } }`,
 };
 
 export const adminSetOrganizationUnitParentMutation: GraphQLQuery<
@@ -798,6 +848,16 @@ export const adminTestOidcProviderMutation: GraphQLQuery<
   op: "adminTestOidcProvider",
   kind: "mutation",
   query: `mutation adminTestOidcProvider($config: JSON!, $sampleClaims: JSON) { admin { testOidcProvider(config: $config, sampleClaims: $sampleClaims) { discoveryOk jwksOk issuer authorizationEndpointPresent tokenEndpointPresent userinfoEndpointPresent jwksKeyCount groupsClaimPresent groupsCount mappedGroupsCount unknownGroupsCount warnings } } }`,
+};
+
+export const adminTestSamlProviderMutation: GraphQLQuery<
+  Ops.AdminTestSamlProviderMutation,
+  Ops.AdminTestSamlProviderMutationVariables
+> = {
+  id: "adminTestSamlProviderMutation",
+  op: "adminTestSamlProvider",
+  kind: "mutation",
+  query: `mutation adminTestSamlProvider($config: JSON) { admin { testSamlProvider(config: $config) { ok spEntityId acsUrl metadataUrl spKeypairConfigured certificates { subject issuer notBefore notAfter sha256Fingerprint expired expiresWithin30Days } checks { name ok detail } warnings } } }`,
 };
 
 export const adminTranscriptionStatusQuery: GraphQLQuery<
@@ -4977,6 +5037,96 @@ export const inviteByEmailsMutation: GraphQLQuery<
   query: `mutation inviteByEmails($workspaceId: String!, $emails: [String!]!) { inviteMembers(workspaceId: $workspaceId, emails: $emails) { email inviteId sentSuccess } }`,
 };
 
+export const getAccountSecurityQuery: GraphQLQuery<
+  Ops.GetAccountSecurityQuery,
+  Ops.GetAccountSecurityQueryVariables
+> = {
+  id: "getAccountSecurityQuery",
+  op: "getAccountSecurity",
+  kind: "query",
+  query: `query getAccountSecurity { currentUser { id mfaEnabled mfaConfirmedAt mfaRecoveryCodesRemaining mfaRequiredByPolicy passkeys { id label aaguid transports createdAt lastUsedAt } } activeSessions { id userAgent ipAddress createdAt expiresAt isCurrent } }`,
+};
+
+export const beginTotpEnrollmentMutation: GraphQLQuery<
+  Ops.BeginTotpEnrollmentMutation,
+  Ops.BeginTotpEnrollmentMutationVariables
+> = {
+  id: "beginTotpEnrollmentMutation",
+  op: "beginTotpEnrollment",
+  kind: "mutation",
+  query: `mutation beginTotpEnrollment { beginTotpEnrollment { secret otpauthUri issuer } }`,
+};
+
+export const confirmTotpEnrollmentMutation: GraphQLQuery<
+  Ops.ConfirmTotpEnrollmentMutation,
+  Ops.ConfirmTotpEnrollmentMutationVariables
+> = {
+  id: "confirmTotpEnrollmentMutation",
+  op: "confirmTotpEnrollment",
+  kind: "mutation",
+  query: `mutation confirmTotpEnrollment($code: String!) { confirmTotpEnrollment(code: $code) { recoveryCodes } }`,
+};
+
+export const regenerateMfaRecoveryCodesMutation: GraphQLQuery<
+  Ops.RegenerateMfaRecoveryCodesMutation,
+  Ops.RegenerateMfaRecoveryCodesMutationVariables
+> = {
+  id: "regenerateMfaRecoveryCodesMutation",
+  op: "regenerateMfaRecoveryCodes",
+  kind: "mutation",
+  query: `mutation regenerateMfaRecoveryCodes($code: String!) { regenerateMfaRecoveryCodes(code: $code) { recoveryCodes } }`,
+};
+
+export const disableTotpMfaMutation: GraphQLQuery<
+  Ops.DisableTotpMfaMutation,
+  Ops.DisableTotpMfaMutationVariables
+> = {
+  id: "disableTotpMfaMutation",
+  op: "disableTotpMfa",
+  kind: "mutation",
+  query: `mutation disableTotpMfa($code: String!) { disableTotpMfa(code: $code) }`,
+};
+
+export const renamePasskeyMutation: GraphQLQuery<
+  Ops.RenamePasskeyMutation,
+  Ops.RenamePasskeyMutationVariables
+> = {
+  id: "renamePasskeyMutation",
+  op: "renamePasskey",
+  kind: "mutation",
+  query: `mutation renamePasskey($id: ID!, $label: String!) { renamePasskey(id: $id, label: $label) { id label aaguid transports createdAt lastUsedAt } }`,
+};
+
+export const deletePasskeyMutation: GraphQLQuery<
+  Ops.DeletePasskeyMutation,
+  Ops.DeletePasskeyMutationVariables
+> = {
+  id: "deletePasskeyMutation",
+  op: "deletePasskey",
+  kind: "mutation",
+  query: `mutation deletePasskey($id: ID!) { deletePasskey(id: $id) }`,
+};
+
+export const revokeActiveSessionMutation: GraphQLQuery<
+  Ops.RevokeActiveSessionMutation,
+  Ops.RevokeActiveSessionMutationVariables
+> = {
+  id: "revokeActiveSessionMutation",
+  op: "revokeActiveSession",
+  kind: "mutation",
+  query: `mutation revokeActiveSession($sessionId: ID!) { revokeActiveSession(sessionId: $sessionId) }`,
+};
+
+export const revokeOtherSessionsMutation: GraphQLQuery<
+  Ops.RevokeOtherSessionsMutation,
+  Ops.RevokeOtherSessionsMutationVariables
+> = {
+  id: "revokeOtherSessionsMutation",
+  op: "revokeOtherSessions",
+  kind: "mutation",
+  query: `mutation revokeOtherSessions { revokeOtherSessions }`,
+};
+
 export const deleteBlobMutation: GraphQLQuery<
   Ops.DeleteBlobMutation,
   Ops.DeleteBlobMutationVariables
@@ -6222,9 +6372,19 @@ export const serverConfigQuery: GraphQLQuery<
   id: "serverConfigQuery",
   op: "serverConfig",
   kind: "query",
-  query: `query serverConfig { serverConfig { version baseUrl name features type deploymentType initialized calendarProviders credentialsRequirement { ...CredentialsRequirements } client { downloadUrl clipboardHttpFallback } transcription { enabled configured status maxInputBytes maxDurationSeconds } preview { maxConcurrentRequests requestTimeoutMs retryCount } i18n { availableLocales defaultLocale } } }
+  query: `query serverConfig { serverConfig { version baseUrl name features type deploymentType initialized samlEnabled samlDisplayName calendarProviders credentialsRequirement { ...CredentialsRequirements } client { downloadUrl clipboardHttpFallback } transcription { enabled configured status maxInputBytes maxDurationSeconds } preview { maxConcurrentRequests requestTimeoutMs retryCount } i18n { availableLocales defaultLocale } } }
 ${_f_CredentialsRequirements}
 ${_f_PasswordLimits}`,
+};
+
+export const serverClientCompatibilityQuery: GraphQLQuery<
+  Ops.ServerClientCompatibilityQuery,
+  Ops.ServerClientCompatibilityQueryVariables
+> = {
+  id: "serverClientCompatibilityQuery",
+  op: "serverClientCompatibility",
+  kind: "query",
+  query: `query serverClientCompatibility { serverConfig { clientCompatibility { minDesktopVersion minWebSocketProtocolVersion } } }`,
 };
 
 export const setWorkspacePublicByIdMutation: GraphQLQuery<

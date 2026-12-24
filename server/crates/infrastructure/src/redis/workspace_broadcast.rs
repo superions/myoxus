@@ -38,12 +38,13 @@ pub async fn publish_workspace_broadcast(
   message: &CrossInstanceBroadcast,
 ) -> Result<usize, String> {
   let serialized = serde_json::to_string(message).map_err(|error| error.to_string())?;
-  let mut connection = adapter.command_connection().await.map_err(|error| error.to_string())?;
-  connection
-    .publish(
-      broadcast_channel(adapter.namespace(), &message.workspace_id),
-      serialized,
-    )
+  let channel = broadcast_channel(adapter.namespace(), &message.workspace_id);
+  adapter
+    .run_command(|mut connection| {
+      let channel = channel.clone();
+      let serialized = serialized.clone();
+      async move { connection.publish(channel, serialized).await }
+    })
     .await
     .map_err(|error| format!("redis PUBLISH: {error}"))
 }

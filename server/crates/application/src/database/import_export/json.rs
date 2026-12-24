@@ -9,6 +9,7 @@ use crate::database::{
   ERR_VIEW_INVALID,
 };
 use crate::workspace_tags::WorkspaceTagService;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use chrono::Utc;
 use myoxus_domain::database::*;
 use myoxus_domain::ids::*;
@@ -19,6 +20,48 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
+
+/// Deterministic identities preallocated by the workspace importer for one
+/// Notion database so retries and cross-DB relation wiring stay idempotent.
+#[derive(Debug, Clone)]
+pub struct NotionDatabaseIdentityPlan {
+  pub database_local_id: String,
+  pub database_id: DatabaseId,
+  pub field_ids: HashMap<String, DatabaseFieldId>,
+  pub view_ids: HashMap<String, DatabaseViewId>,
+  pub fallback_view_id: DatabaseViewId,
+  pub row_ids: HashMap<String, DatabaseRowId>,
+  pub content_document_ids: HashMap<String, DocId>,
+}
+
+/// Cross-database Relation field and its resolved row links deferred from
+/// Pass 1 (database creation) to Pass 2 (after all databases and rows exist).
+#[derive(Debug, Clone)]
+pub struct DeferredCrossDbRelationField {
+  pub source_database_id: DatabaseId,
+  pub field: DatabaseField,
+  pub row_targets: Vec<(DatabaseRowId, Vec<DatabaseRowId>)>,
+}
+
+/// Prepared Notion database row content document ready to be persisted as
+/// `DocKind::DatabaseRow` before its owning database row is inserted.
+#[derive(Debug, Clone)]
+pub struct PreparedNotionRowContentDoc {
+  pub row_id: DatabaseRowId,
+  pub document_id: DocId,
+  pub title: String,
+  pub yjs_update: Vec<u8>,
+}
+
+/// Prepared Pass 1 materialization artifact for one Notion database inside a
+/// full-workspace import.
+pub struct PreparedNotionDatabasePass1 {
+  pub(in crate::database) bundle: DatabaseSnapshotImportBundle,
+  pub(in crate::database) workspace_tags: Vec<WorkspaceTag>,
+  pub row_content_docs: Vec<PreparedNotionRowContentDoc>,
+  pub deferred_relations: Vec<DeferredCrossDbRelationField>,
+  pub original_field_order: Vec<DatabaseFieldId>,
+}
 
 #[derive(Debug)]
 struct WorkspaceTagImportPlan {
@@ -1752,7 +1795,8 @@ impl DatabaseImportExportService {
       let field_id = *field_ids
         .get(&snapshot_field.id)
         .ok_or_else(|| DatabaseServiceError::new(ERR_FIELD_INVALID, "snapshot field id was not allocated"))?;
-      let config = self.import_field_config(snapshot_field, database_id, &field_ids, warnings)?;
+      let config =
+        self.import_field_config(snapshot_field, &snapshot.database.id, database_id, &field_ids, warnings)?;
       crate::database::definition::rules::validate_field_config(snapshot_field.field_type, &config)?;
       fields.push(DatabaseField {
         id: field_id,
@@ -3015,6 +3059,7 @@ impl DatabaseImportExportService {
   fn import_field_config(
     &self,
     field: &DatabaseSnapshotField,
+    snapshot_database_id: &str,
     database_id: DatabaseId,
     field_ids: &ImportFieldMap,
     warnings: &mut Vec<DatabaseJsonDiagnostic>,
@@ -3022,7 +3067,7 @@ impl DatabaseImportExportService {
     match &field.config {
       DatabaseSnapshotFieldConfig::Domain(config) => Ok(config.clone()),
       DatabaseSnapshotFieldConfig::Relation(config) => {
-        if config.target_database_id != "database_0" {
+        if config.target_database_id != snapshot_database_id {
           warnings.push(Self::json_diag(
             ERR_FIELD_INVALID,
             format!("$.database.fields[{}].config", field.id),
@@ -3583,6 +3628,450 @@ impl DatabaseImportExportService {
         return;
       }
     }
+  }
+
+  /// Prepare Pass 1 database state, rewritten `DocKind::DatabaseRow` bodies,
+  /// fresh-workspace tag creations, and Pass 2 deferred cross-database
+  /// `Relation` fields for one Notion database inside an `'importing'`
+  /// workspace (no ACL checks and zero DB writes).
+  #[expect(
+    clippy::too_many_arguments,
+    reason = "two-pass multi-database materialization keeps identities, URI maps, asset keys, and shared workspace tags explicit"
+  )]
+  pub fn prepare_notion_database_pass1(
+    &self,
+    actor: UserId,
+    workspace_id: WorkspaceId,
+    db_snapshot: &DatabaseSnapshotDatabase,
+    snapshot_workspace_tags: &[DatabaseSnapshotWorkspaceTag],
+    identity: &NotionDatabaseIdentityPlan,
+    all_db_identities: &HashMap<String, NotionDatabaseIdentityPlan>,
+    uri_replacements: &HashMap<String, String>,
+    asset_blob_keys_by_path: &HashMap<String, String>,
+    asset_sizes_by_blob_key: &HashMap<String, u64>,
+    created_tag_slugs: &mut HashMap<String, Uuid>,
+  ) -> DatabaseResult<PreparedNotionDatabasePass1> {
+    let now = Utc::now();
+    let mut original_field_order = Vec::with_capacity(db_snapshot.fields.len());
+    let mut deferred_local_field_ids = HashSet::<String>::new();
+    let mut deferred_relations = Vec::new();
+
+    for field in &db_snapshot.fields {
+      let field_uuid = *identity
+        .field_ids
+        .get(&field.id)
+        .ok_or_else(|| DatabaseServiceError::new(ERR_FIELD_INVALID, "Notion database field identity is missing"))?;
+      original_field_order.push(field_uuid);
+
+      if field.field_type == DatabaseFieldType::Relation
+        && let DatabaseSnapshotFieldConfig::Relation(rel_cfg) = &field.config
+        && rel_cfg.target_database_id != db_snapshot.id
+      {
+        let target_identity = all_db_identities.get(&rel_cfg.target_database_id).ok_or_else(|| {
+          DatabaseServiceError::new(
+            ERR_FIELD_INVALID,
+            "Notion cross-database relation target identity is missing",
+          )
+        })?;
+        let domain_config = DatabaseFieldConfig::Relation(DatabaseRelationFieldConfig {
+          target_database_id: target_identity.database_id,
+          allow_multiple: rel_cfg.allow_multiple,
+          reciprocal_field_id: None,
+          max_targets: rel_cfg.max_targets,
+        });
+        crate::database::definition::rules::validate_field_config(DatabaseFieldType::Relation, &domain_config)?;
+        let domain_field = DatabaseField {
+          id: field_uuid,
+          database_id: identity.database_id,
+          name: crate::database::definition::rules::validate_title(&field.name)?,
+          field_type: DatabaseFieldType::Relation,
+          config: domain_config,
+          position: field.position,
+          required: field.required,
+          edit_revision: 1,
+          created_at: now,
+          updated_at: now,
+        };
+        let mut row_targets = Vec::new();
+        for row in &db_snapshot.rows {
+          let source_row_id = *identity
+            .row_ids
+            .get(&row.id)
+            .ok_or_else(|| DatabaseServiceError::new(ERR_JSON_INVALID, "Notion database row identity is missing"))?;
+          let Some(cell) = row.cells.iter().find(|cell| cell.field_id == field.id) else {
+            continue;
+          };
+          let DatabaseSnapshotCellValueData::Relation(local_targets) = &cell.value else {
+            continue;
+          };
+          let mut resolved_targets = Vec::new();
+          for local_target_row in local_targets {
+            if let Some(&target_row_uuid) = target_identity.row_ids.get(local_target_row)
+              && !resolved_targets.contains(&target_row_uuid)
+            {
+              resolved_targets.push(target_row_uuid);
+            }
+          }
+          if !resolved_targets.is_empty() {
+            row_targets.push((source_row_id, resolved_targets));
+          }
+        }
+        deferred_local_field_ids.insert(field.id.clone());
+        deferred_relations.push(DeferredCrossDbRelationField {
+          source_database_id: identity.database_id,
+          field: domain_field,
+          row_targets,
+        });
+      }
+    }
+
+    let mut pass1_db = db_snapshot.clone();
+    if !deferred_local_field_ids.is_empty() {
+      pass1_db
+        .fields
+        .retain(|field| !deferred_local_field_ids.contains(&field.id));
+      for view in &mut pass1_db.views {
+        if let DatabaseSnapshotViewConfig::Table(table) = &mut view.config {
+          table
+            .visible_field_ids
+            .retain(|id| !deferred_local_field_ids.contains(id));
+          table
+            .search_field_ids
+            .retain(|id| !deferred_local_field_ids.contains(id));
+        }
+      }
+      for row in &mut pass1_db.rows {
+        row
+          .cells
+          .retain(|cell| !deferred_local_field_ids.contains(&cell.field_id));
+      }
+    }
+
+    // Rewrite `Files` cell archive paths to uploaded workspace blob keys and sizes.
+    // Match exact archive paths first, otherwise require a unique suffix match;
+    // drop missing/ambiguous references and deduplicate content-hashed blob keys
+    // so `validate_files_value_shape` never fails on duplicate or dangling files.
+    for row in &mut pass1_db.rows {
+      row.cells.retain_mut(|cell| {
+        if cell.field_type != DatabaseFieldType::Files {
+          return true;
+        }
+        let DatabaseSnapshotCellValueData::Domain(DatabaseCellValueData::Files(files)) = &mut cell.value else {
+          return true;
+        };
+        let mut seen_blob_keys = HashSet::<String>::new();
+        let mut rewritten_files = Vec::with_capacity(files.files.len());
+        for mut file in std::mem::take(&mut files.files) {
+          let resolved_key = if let Some(exact) = asset_blob_keys_by_path.get(&file.blob_key) {
+            Some(exact.clone())
+          } else {
+            let mut matched_blob_keys = HashSet::<&str>::new();
+            for (archive_path, blob_key) in asset_blob_keys_by_path {
+              if super::notion_import::matches_asset_path(&file.blob_key, archive_path) {
+                matched_blob_keys.insert(blob_key.as_str());
+              }
+            }
+            if matched_blob_keys.len() == 1 {
+              matched_blob_keys.into_iter().next().map(str::to_owned)
+            } else {
+              None
+            }
+          };
+          let Some(blob_key) = resolved_key else {
+            continue;
+          };
+          if !seen_blob_keys.insert(blob_key.clone()) {
+            continue;
+          }
+          if let Some(&size) = asset_sizes_by_blob_key.get(&blob_key) {
+            file.size = Some(size.min(i64::MAX as u64) as i64);
+          }
+          if file.name.as_deref().is_some_and(|n| n.trim().is_empty()) {
+            file.name = None;
+          }
+          file.blob_key = blob_key;
+          rewritten_files.push(file);
+        }
+        files.files = rewritten_files;
+        !files.files.is_empty()
+      });
+    }
+
+    // Allocate deterministic fresh-workspace tags without touching ACL-checked
+    // `WorkspaceTagService` while the target workspace is still `'importing'`.
+    let mut tag_source_to_target = HashMap::new();
+    let mut new_workspace_tags = Vec::new();
+    for tag in snapshot_workspace_tags {
+      let already_planned = created_tag_slugs.contains_key(&tag.slug);
+      let target_tag_id = *created_tag_slugs.entry(tag.slug.clone()).or_insert_with(|| {
+        Uuid::new_v5(
+          &workspace_id,
+          format!("workspace-import-db-tag:{}", tag.slug).as_bytes(),
+        )
+      });
+      tag_source_to_target.insert(tag.id, target_tag_id);
+      if !already_planned {
+        let normalized_name = WorkspaceTag::normalize_name(&tag.name).unwrap_or_else(|_| tag.slug.clone());
+        let normalized_color = WorkspaceTagService::normalize_import_color(&tag.color_role);
+        new_workspace_tags.push(WorkspaceTag {
+          id: target_tag_id,
+          workspace_id,
+          name: normalized_name,
+          slug: tag.slug.clone(),
+          color_role: normalized_color.role,
+          description: None,
+          archived_at: tag.archived.then_some(now),
+          created_by: Some(actor),
+          updated_by: Some(actor),
+          created_at: now,
+          updated_at: now,
+        });
+      }
+    }
+
+    let mut pass1_snapshot = DatabaseSnapshot {
+      schema_version: DATABASE_SNAPSHOT_SCHEMA_VERSION,
+      exported_at: now,
+      source: DatabaseSnapshotSource {
+        product: "notion-workspace-import".to_string(),
+        format: "notion-zip".to_string(),
+        database_id: Some(pass1_db.id.clone()),
+        exported_by: None,
+      },
+      database: pass1_db.clone(),
+      databases: vec![pass1_db],
+      files_manifest: Vec::new(),
+      workspace_tags_manifest: snapshot_workspace_tags.to_vec(),
+      diagnostics: Vec::new(),
+    };
+    if !tag_source_to_target.is_empty() {
+      Self::rewrite_snapshot_workspace_tag_ids(&mut pass1_snapshot, &tag_source_to_target);
+    }
+
+    let pass1_field_ids = identity
+      .field_ids
+      .iter()
+      .filter(|(local_id, _)| !deferred_local_field_ids.contains(local_id.as_str()))
+      .map(|(local_id, id)| (local_id.clone(), *id))
+      .collect::<HashMap<_, _>>();
+    let wc_identity = WorkspaceContentDatabaseIdentityPlan {
+      source_workspace_id: workspace_id,
+      database_id: identity.database_id,
+      database_ids: HashMap::new(),
+      field_ids: pass1_field_ids,
+      view_ids: identity.view_ids.clone(),
+      fallback_view_id: identity.fallback_view_id,
+      row_ids: identity.row_ids.clone(),
+      row_template_ids: HashMap::new(),
+      nested_ids: HashMap::new(),
+      document_ids: HashMap::new(),
+      document_external_ids: HashMap::new(),
+      blob_keys: HashMap::new(),
+      content_document_ids: identity.content_document_ids.clone(),
+    };
+
+    let mut warnings = Vec::new();
+    let mut bundle = self.build_import_bundle_with_identity(
+      actor,
+      workspace_id,
+      &pass1_snapshot,
+      &mut warnings,
+      Some(&wc_identity),
+    )?;
+
+    let mut row_content_docs = Vec::with_capacity(bundle.content_documents.len());
+    for pending in &bundle.content_documents {
+      let document_id = *identity
+        .content_document_ids
+        .get(&pending.content.document_key)
+        .ok_or_else(|| {
+          DatabaseServiceError::new(
+            ERR_JSON_INVALID,
+            "Notion database row content document identity is missing",
+          )
+        })?;
+      let raw_update = STANDARD
+        .decode(pending.content.yjs_update_base64.as_bytes())
+        .map_err(|error| DatabaseServiceError::new(ERR_JSON_INVALID, error.to_string()))?;
+      let rewritten = yjs::rewrite_snapshot_resource_uris(&raw_update, uri_replacements)
+        .map_err(|error| DatabaseServiceError::new(ERR_JSON_INVALID, error))?;
+      let clean_title = crate::database::editing::rules::clean_title(Some(pending.content.title.clone()));
+      row_content_docs.push(PreparedNotionRowContentDoc {
+        row_id: pending.row_id,
+        document_id,
+        title: clean_title,
+        yjs_update: rewritten,
+      });
+    }
+    for row in &mut bundle.rows {
+      if row.row.content_document_id.is_some() {
+        row.row.owns_content_doc = true;
+      }
+    }
+
+    Ok(PreparedNotionDatabasePass1 {
+      bundle,
+      workspace_tags: new_workspace_tags,
+      row_content_docs,
+      deferred_relations,
+      original_field_order,
+    })
+  }
+
+  /// Pass 1 persistence for one Notion database inside an `'importing'`
+  /// workspace. Callers MUST materialize every `PreparedNotionRowContentDoc`
+  /// as `DocKind::DatabaseRow` and register durable `Database` compensation
+  /// before calling this method.
+  pub async fn materialize_notion_database_pass1(
+    &self,
+    workspace_id: WorkspaceId,
+    prepared: PreparedNotionDatabasePass1,
+  ) -> DatabaseResult<DatabaseRecord> {
+    if let Some(existing) = self
+      .schema_repo
+      .get_database(prepared.bundle.database.id)
+      .await
+      .map_err(DatabaseServiceError::from)?
+    {
+      if existing.database.workspace_id != workspace_id {
+        return Err(DatabaseServiceError::new(
+          crate::database::ERR_STORAGE,
+          "Notion Database target identity belongs to another workspace",
+        ));
+      }
+      return Ok(existing);
+    }
+    let bundle = prepared.bundle;
+    self
+      .import_export_repo
+      .apply_database_snapshot_import(
+        DatabaseJsonImportMode::Create,
+        None,
+        None,
+        bundle.database,
+        bundle.fields,
+        bundle.views,
+        bundle.field_roles,
+        bundle.view_roles,
+        bundle.rows,
+        Vec::new(),
+        bundle.row_templates,
+        bundle.row_sources,
+        prepared.workspace_tags,
+        None,
+        None,
+      )
+      .await
+      .map_err(DatabaseServiceError::from)
+  }
+
+  /// Pass 2 persistence after every imported database and row exists: adds
+  /// deferred cross-database `Relation` fields (supporting cyclic `A <-> B`
+  /// relations), populates their row relation cells + relation index edges,
+  /// and restores full column ordering on each affected Table view.
+  pub async fn wire_cross_database_relations_pass2(
+    &self,
+    actor: UserId,
+    workspace_id: WorkspaceId,
+    deferred_relations: &[DeferredCrossDbRelationField],
+    original_field_orders: &HashMap<DatabaseId, Vec<DatabaseFieldId>>,
+  ) -> DatabaseResult<()> {
+    if deferred_relations.is_empty() {
+      return Ok(());
+    }
+    let mut touched_databases = HashSet::new();
+
+    // Step 2a: Create every deferred cross-DB Relation field (idempotent on replay).
+    for deferred in deferred_relations {
+      let existing_record = self
+        .schema_repo
+        .get_database(deferred.source_database_id)
+        .await
+        .map_err(DatabaseServiceError::from)?
+        .ok_or_else(|| DatabaseServiceError::new(ERR_NOT_FOUND, "Pass 1 Notion database missing"))?;
+      if existing_record.database.workspace_id != workspace_id {
+        return Err(DatabaseServiceError::new(
+          crate::database::ERR_STORAGE,
+          "Pass 2 Notion relation database belongs to another workspace",
+        ));
+      }
+      if !existing_record.fields.iter().any(|field| field.id == deferred.field.id) {
+        self
+          .schema_repo
+          .create_field(deferred.field.clone(), DatabaseEditPrecondition::default())
+          .await
+          .map_err(DatabaseServiceError::from)?;
+      }
+      touched_databases.insert(deferred.source_database_id);
+    }
+
+    // Step 2b: Populate every cross-DB Relation cell (syncs `workspace_database_relation_edges`).
+    for deferred in deferred_relations {
+      for (row_id, target_row_ids) in &deferred.row_targets {
+        if target_row_ids.is_empty() {
+          continue;
+        }
+        self
+          .row_repo
+          .update_cell_value(
+            *row_id,
+            deferred.field.id,
+            DatabaseCellValueData::Relation(target_row_ids.clone()),
+            actor,
+            DatabaseEditPrecondition::default(),
+            None,
+          )
+          .await
+          .map_err(DatabaseServiceError::from)?;
+      }
+    }
+
+    // Step 2c: Update Table views so newly added cross-DB Relation columns
+    // appear in their original Notion column order.
+    for database_id in touched_databases {
+      let Some(record) = self
+        .schema_repo
+        .get_database(database_id)
+        .await
+        .map_err(DatabaseServiceError::from)?
+      else {
+        continue;
+      };
+      let all_field_ids: HashSet<DatabaseFieldId> = record.fields.iter().map(|field| field.id).collect();
+      let desired_order: Vec<DatabaseFieldId> = if let Some(order) = original_field_orders.get(&database_id) {
+        let mut ordered: Vec<DatabaseFieldId> = order.iter().copied().filter(|id| all_field_ids.contains(id)).collect();
+        for field in &record.fields {
+          if !ordered.contains(&field.id) {
+            ordered.push(field.id);
+          }
+        }
+        ordered
+      } else {
+        record.fields.iter().map(|field| field.id).collect()
+      };
+      for view in &record.views {
+        let DatabaseViewConfig::Table(mut table) = view.config.clone() else {
+          continue;
+        };
+        if table.visible_field_ids == desired_order {
+          continue;
+        }
+        table.visible_field_ids = desired_order.clone();
+        self
+          .view_query_repo
+          .update_view(
+            view.id,
+            None,
+            None,
+            None,
+            Some(DatabaseViewConfig::Table(table)),
+            DatabaseEditPrecondition::new(Some(view.edit_revision), false),
+          )
+          .await
+          .map_err(DatabaseServiceError::from)?;
+      }
+    }
+    Ok(())
   }
 
   pub(in crate::database) fn validate_snapshot_schema_version(

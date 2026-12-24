@@ -138,6 +138,8 @@ COPY client/libs/core/public/favicon.ico ./client/libs/core/public/favicon.ico
 COPY server/static/branding/theme-catalog.json ./server/static/branding/theme-catalog.json
 COPY server/static/icons/document-icons.json ./server/static/icons/document-icons.json
 COPY server/static/icc ./server/static/icc
+COPY server/static/fonts/inter-word-400.ttf ./server/static/fonts/inter-word-400.ttf
+COPY server/static/fonts/inter-word-700.ttf ./server/static/fonts/inter-word-700.ttf
 COPY server/static/fonts/noto-emoji-vf.ttf ./server/static/fonts/noto-emoji-vf.ttf
 
 ARG MYOXUS_SERVER_VERSION
@@ -173,6 +175,8 @@ RUN --mount=type=cache,id=myoxus-server-cargo-registry,target=/usr/local/cargo/r
       /app/server/static/branding/theme-catalog.json \
       /app/server/static/icons/document-icons.json \
       /app/server/static/icc \
+      /app/server/static/fonts/inter-word-400.ttf \
+      /app/server/static/fonts/inter-word-700.ttf \
       /app/server/static/fonts/noto-emoji-vf.ttf; \
     cargo build --locked --release --bins -p myoxus-api -p myoxus-cli -p myoxus-pdf-export; \
     mv /tmp/myoxus-source-mtimes.next.json /app/server/target/.myoxus-source-mtimes.json; \
@@ -299,6 +303,11 @@ ENV MYOXUS__SERVER__PORT=3001
 ENV MYOXUS__STORAGE__ROOT=/opt/myoxus/data/storage
 ENV MYOXUS__LOGGING__FILE_PATH=/opt/myoxus/data/logs/myoxus.log
 ENV MYOXUS__GIT_SYNC__REPO_BASE_DIR=/opt/myoxus/data/git-sync
+# Bound glibc malloc arenas (matching `myoxus-pdf-compiler`) so multi-core hosts
+# do not retain fragmented per-thread arenas across long-lived Tokio workloads.
+ENV MALLOC_ARENA_MAX=2
+ENV MALLOC_TRIM_THRESHOLD_=131072
+ENV MALLOC_MMAP_THRESHOLD_=131072
 
 EXPOSE 3001
 

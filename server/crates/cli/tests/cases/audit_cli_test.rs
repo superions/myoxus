@@ -324,3 +324,111 @@ async fn audit_cli_filters_orders_and_reads_complete_historical_records() {
     .expect("clean audit fixtures after success or failure");
   result.expect("audit journey did not panic").expect("audit journey");
 }
+
+#[tokio::test]
+async fn audit_cli_export_ndjson_streams_across_multiple_cursor_pages_and_redacts_secrets() {
+  let pool = PgPoolOptions::new()
+    .max_connections(3)
+    .connect(&support::database_url())
+    .await
+    .expect("isolated audit DB");
+  myoxus_infrastructure::migrations::run(&pool)
+    .await
+    .expect("test migrations");
+
+  let prefix = format!("cli_export_{}_", Uuid::new_v4().simple());
+  let secret_pw = format!("pw-{}", Uuid::new_v4().simple());
+  let secret_hook = format!("wh-{}", Uuid::new_v4().simple());
+  let payload = serde_json::json!({
+    "password": secret_pw,
+    "nested": {
+      "webhook_secret": secret_hook,
+      "safe_marker": "export-ok"
+    }
+  });
+
+  // Insert 520 rows (>500-row `audit list` cap) spanning multiple cursor pages.
+  let inserted_ids: Vec<Uuid> = sqlx::query_scalar(
+    "INSERT INTO admin_audit_log
+       (event_key, category, actor_kind, credential_type, credential_id, created_at, new_value, metadata)
+     SELECT $1 || lpad(gs::text, 4, '0'),
+            'auth',
+            'api_key',
+            'scim_token',
+            'scim-tok-export',
+            '2026-11-01T00:00:00Z'::timestamptz + (gs * interval '1 second'),
+            $2,
+            $2
+       FROM generate_series(1, 520) AS gs
+     RETURNING id",
+  )
+  .bind(&prefix)
+  .bind(&payload)
+  .fetch_all(&pool)
+  .await
+  .expect("seed 520 audit rows");
+
+  let run_result = tokio::task::spawn_blocking({
+    let prefix = prefix.clone();
+    let secret_pw = secret_pw.clone();
+    let secret_hook = secret_hook.clone();
+    move || -> Result<()> {
+      let out = success(
+        &[
+          "audit",
+          "export",
+          "--format",
+          "ndjson",
+          "--event-key-prefix",
+          &prefix,
+          "--category",
+          "auth",
+          "--from",
+          "2026-11-01T00:00:00Z",
+          "--to",
+          "2026-11-01T01:00:00Z",
+        ],
+        false,
+      )?;
+      let stdout = String::from_utf8(out.stdout).context("ndjson utf8")?;
+      ensure!(
+        !stdout.contains(&secret_pw) && !stdout.contains(&secret_hook),
+        "raw secrets leaked into NDJSON export"
+      );
+      let records: Vec<serde_json::Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).context("valid NDJSON object"))
+        .collect::<Result<_>>()?;
+      ensure!(
+        records.len() == 520,
+        "expected all 520 rows across multiple cursor pages, got {}",
+        records.len()
+      );
+      ensure!(
+        records[0]["event_key"] == format!("{prefix}0001") && records[519]["event_key"] == format!("{prefix}0520"),
+        "expected ascending chronological cursor order"
+      );
+      ensure!(
+        records[0]["new_value"]["password"] == "***REDACTED***"
+          && records[0]["new_value"]["nested"]["webhook_secret"] == "***REDACTED***"
+          && records[0]["new_value"]["nested"]["safe_marker"] == "export-ok"
+          && records[0]["credential_type"] == "scim_token"
+          && records[0]["credential_id"] == "scim-tok-export",
+        "unexpected redaction or metadata preservation: {}",
+        records[0]
+      );
+      Ok(())
+    }
+  })
+  .await;
+
+  sqlx::query("DELETE FROM admin_audit_log WHERE id = ANY($1)")
+    .bind(&inserted_ids)
+    .execute(&pool)
+    .await
+    .expect("cleanup 520 audit export rows");
+
+  run_result
+    .expect("audit export test task panicked")
+    .expect("audit export assertions");
+}

@@ -97,7 +97,7 @@ export class AuthStore extends Store {
     verifyToken?: string;
     honeypot?: string;
   }) {
-    await this.authProvider.signInPassword(credential);
+    return await this.authProvider.signInPassword(credential);
   }
 
   async signOut() {

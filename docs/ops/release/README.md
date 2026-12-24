@@ -25,14 +25,24 @@ same application. Use only packages and distribution versions explicitly listed
 in a published GitHub release. Desktop DEB/RPM packages install the Electron
 client and cannot substitute for a server package.
 
-Published macOS desktop clients on
-[GitHub Releases](https://github.com/superions/myoxus/releases) (tagged
-`macos-client-v*`) are released independently of those server/container
-packages. They supply both architectures as DMG/ZIP with original build
-provenance, SBOM and legal notices.
-Its [Homebrew installation and update route](../../user/downloads.md#macos-installation-and-updates)
-downloads checksum-pinned GitHub assets. No native macOS updater, Developer ID
-signature or notarization is claimed.
+Published desktop clients on
+[GitHub Releases](https://github.com/superions/myoxus/releases) are released
+independently per platform (`macos-client-v*`, `windows-client-v*`, and
+`linux-client-v*`) and decoupled from server/container packages. Each platform
+release supplies original build provenance, SBOMs, legal notices, and
+`GITHUB-SHA256SUMS`:
+
+- **macOS (`macos-client-v*`):** Intel (`x64`) and Apple Silicon (`arm64`)
+  ad-hoc signed DMG/ZIP with an external checksum-pinned Homebrew Cask
+  ([macOS installation and updates](../../user/downloads.md#macos-installation-and-updates)).
+  No native macOS updater, Apple Developer ID signature, or notarization is
+  claimed.
+- **Windows (`windows-client-v*`):** Unsigned `x64` NSIS installer (automatic
+  Stable updates from GitHub Releases) and portable ZIP
+  ([Windows installation and updates](../../user/downloads.md#windows-installation-and-updates)).
+- **Linux (`linux-client-v*`):** Native `x64` DEB/RPM (automatic Stable updates
+  from GitHub Releases) and externally managed Flatpak
+  ([Linux installation and updates](../../user/downloads.md#linux-installation-and-updates)).
 
 Starting with the release that attaches agent plugin packaging to the `server-v`
 release checkpoint, self-hosting GitHub releases also carry two reproducible
@@ -78,7 +88,8 @@ Follow the upgrade instructions for the installed format:
 - Desktop platform/package instructions provided with the selected desktop release.
 
 The [Electron patch cadence](./electron-update-cadence.md) covers security and
-dependency maintenance, packaging acceptance and native update limitations.
+dependency maintenance, packaging acceptance, channel update feeds, unsigned/ad-hoc
+signing posture, and Server ↔ Desktop compatibility boundaries.
 
 A new source snapshot or a documentation update does not make an older binary a
 new release and does not require rebuilding unchanged binaries.

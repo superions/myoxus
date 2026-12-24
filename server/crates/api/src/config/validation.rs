@@ -157,6 +157,15 @@ pub(super) fn validate_tuning_parameters(cfg: &AppConfig) -> Result<(), ConfigEr
 
   resolve_password_reset_ttl_seconds(cfg, &HashMap::new())?;
 
+  cfg
+    .auth
+    .saml
+    .validate_complete()
+    .map_err(|error| ConfigError::Message(error.to_string()))?;
+
+  validate_otlp_tracing_config(&cfg.tracing.otlp)?;
+  validate_redis_sentinel_configs(&cfg.redis)?;
+
   if cfg.websocket.broadcast_channel_capacity < 16 {
     return Err(ConfigError::Message(format!(
       "websocket.broadcast_channel_capacity must be >= 16, got {}",
@@ -433,6 +442,101 @@ pub(super) fn validate_doc_ingress_config(config: &DocIngressConfig) -> Result<(
       "doc.ingress.max_update_mb must be greater than zero and fit the host usize, got {}",
       config.max_update_mb
     )));
+  }
+  Ok(())
+}
+
+pub(super) fn validate_otlp_tracing_config(config: &super::OtlpTracingConfig) -> Result<(), ConfigError> {
+  if !matches!(config.protocol.as_str(), "http/protobuf" | "http/json") {
+    return Err(ConfigError::Message(format!(
+      "tracing.otlp.protocol must be \"http/protobuf\" or \"http/json\", got \"{}\"",
+      config.protocol
+    )));
+  }
+
+  if !config.sample_ratio.is_finite() || !(0.0..=1.0).contains(&config.sample_ratio) {
+    return Err(ConfigError::Message(format!(
+      "tracing.otlp.sample_ratio must be a finite number in 0.0..=1.0, got {}",
+      config.sample_ratio
+    )));
+  }
+
+  for (name, value) in &config.headers {
+    if name.trim().is_empty()
+      || name.chars().any(|ch| ch.is_control() || ch == ':')
+      || value.chars().any(char::is_control)
+    {
+      return Err(ConfigError::Message(
+        "tracing.otlp.headers contains an invalid HTTP header name or value".to_string(),
+      ));
+    }
+  }
+
+  let endpoint = config.endpoint.trim();
+  if config.enabled && endpoint.is_empty() {
+    return Err(ConfigError::Message(
+      "tracing.otlp.endpoint must be set when tracing.otlp.enabled is true".to_string(),
+    ));
+  }
+  if !endpoint.is_empty() {
+    let parsed = reqwest::Url::parse(endpoint)
+      .map_err(|error| ConfigError::Message(format!("tracing.otlp.endpoint is not a valid URL: {error}")))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+      return Err(ConfigError::Message(format!(
+        "tracing.otlp.endpoint must use http:// or https://, got scheme \"{}\"",
+        parsed.scheme()
+      )));
+    }
+    if parsed.host_str().is_none() {
+      return Err(ConfigError::Message(
+        "tracing.otlp.endpoint must include a host".to_string(),
+      ));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+      return Err(ConfigError::Message(
+        "tracing.otlp.endpoint must not embed credentials; pass authentication via tracing.otlp.headers".to_string(),
+      ));
+    }
+  }
+
+  if config.enabled && (config.service_name.trim().is_empty() || config.service_name.chars().any(char::is_control)) {
+    return Err(ConfigError::Message(
+      "tracing.otlp.service_name must be a non-empty string without control characters".to_string(),
+    ));
+  }
+
+  Ok(())
+}
+
+pub(super) fn validate_redis_sentinel_configs(redis: &super::RedisConfig) -> Result<(), ConfigError> {
+  fn validate_one(prefix: &str, cfg: &super::RedisSentinelConfig) -> Result<(), ConfigError> {
+    if !cfg.is_configured() {
+      return Ok(());
+    }
+    let Some(endpoint) = cfg.to_endpoint() else {
+      return Err(ConfigError::Message(format!(
+        "{prefix} requires both master_name and at least one node URL"
+      )));
+    };
+    myoxus_infrastructure::tls::redis::RedisConnector::new(
+      myoxus_infrastructure::tls::redis::RedisEndpoint::Sentinel(endpoint),
+      None,
+    )
+    .map_err(|error| ConfigError::Message(format!("{prefix}: {error}")))?;
+    Ok(())
+  }
+
+  validate_one("redis.sentinel", &redis.sentinel)?;
+  for (role_name, role_cfg) in [
+    ("cache", &redis.roles.cache),
+    ("session", &redis.roles.session),
+    ("queue", &redis.roles.queue),
+    ("socket", &redis.roles.socket),
+    ("lock", &redis.roles.lock),
+  ] {
+    if let Some(sentinel) = &role_cfg.sentinel {
+      validate_one(&format!("redis.roles.{role_name}.sentinel"), sentinel)?;
+    }
   }
   Ok(())
 }

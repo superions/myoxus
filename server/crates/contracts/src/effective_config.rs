@@ -5,6 +5,7 @@
 //! boot-readable serde/YAML path. Consumers must not translate or alias it.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -200,6 +201,54 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     secret_source: None,
   },
   ConfigDescriptor {
+    path: "audit.siem.enabled",
+    value_type: ConfigValueType::Boolean,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: true,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "audit.siem.endpoint",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: true,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "audit.siem.secret",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: true,
+    restart_required: false,
+    immediate_apply: true,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "audit.siem.timeout_seconds",
+    value_type: ConfigValueType::Number,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: true,
+    enum_values: &[],
+    min_value: Some(1),
+    max_value: Some(60),
+    secret_source: None,
+  },
+  ConfigDescriptor {
     path: "auth.allow_signup",
     value_type: ConfigValueType::Boolean,
     write_policy: ConfigWritePolicy::DatabaseWritable,
@@ -244,6 +293,42 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     immediate_apply: false,
     enum_values: &[],
     min_value: Some(1),
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.mfa.issuer",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.mfa.require_for_admins",
+    value_type: ConfigValueType::Boolean,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.mfa.require_for_local_users",
+    value_type: ConfigValueType::Boolean,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
     max_value: None,
     secret_source: None,
   },
@@ -297,6 +382,186 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
   },
   ConfigDescriptor {
     path: "auth.require_email_verification",
+    value_type: ConfigValueType::Boolean,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.saml.allow_signup",
+    value_type: ConfigValueType::Boolean,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.saml.attribute_mapping",
+    value_type: ConfigValueType::Object,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.saml.display_name",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.saml.enabled",
+    value_type: ConfigValueType::Boolean,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.saml.group_mapping",
+    value_type: ConfigValueType::Object,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.saml.idp_entity_id",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.saml.idp_metadata_url",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.saml.idp_signing_certs",
+    value_type: ConfigValueType::Array,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.saml.idp_sso_url",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.saml.name_id_format",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.saml.sp_entity_id",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.saml.sp_private_key",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: true,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: Some(super::runtime_config::SAML_SP_PRIVATE_KEY_FILE_ENV),
+  },
+  ConfigDescriptor {
+    path: "auth.saml.sp_signing_cert",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.saml.want_assertions_signed",
+    value_type: ConfigValueType::Boolean,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "auth.scim.enabled",
     value_type: ConfigValueType::Boolean,
     write_policy: ConfigWritePolicy::DatabaseWritable,
     sensitive: false,
@@ -545,6 +810,18 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     enum_values: &[],
     min_value: Some(1),
     max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "cleanup.audit_retention_days",
+    value_type: ConfigValueType::Number,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: true,
+    enum_values: &[],
+    min_value: Some(0),
+    max_value: Some(36500),
     secret_source: None,
   },
   ConfigDescriptor {
@@ -2907,6 +3184,102 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     secret_source: None,
   },
   ConfigDescriptor {
+    path: "redis.sentinel.db",
+    value_type: ConfigValueType::Number,
+    write_policy: ConfigWritePolicy::FileOnly,
+    sensitive: false,
+    restart_required: true,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: Some(0),
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "redis.sentinel.master_name",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::FileOnly,
+    sensitive: false,
+    restart_required: true,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "redis.sentinel.nodes",
+    value_type: ConfigValueType::Array,
+    write_policy: ConfigWritePolicy::FileOnly,
+    sensitive: false,
+    restart_required: true,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "redis.sentinel.password",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::FileOnly,
+    sensitive: true,
+    restart_required: true,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "redis.sentinel.sentinel_password",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::FileOnly,
+    sensitive: true,
+    restart_required: true,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "redis.sentinel.sentinel_username",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::FileOnly,
+    sensitive: false,
+    restart_required: true,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "redis.sentinel.tls",
+    value_type: ConfigValueType::Boolean,
+    write_policy: ConfigWritePolicy::FileOnly,
+    sensitive: false,
+    restart_required: true,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "redis.sentinel.username",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::FileOnly,
+    sensitive: false,
+    restart_required: true,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
     path: "redis.url",
     value_type: ConfigValueType::String,
     write_policy: ConfigWritePolicy::FileOnly,
@@ -3491,6 +3864,78 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     immediate_apply: false,
     enum_values: &[],
     min_value: Some(1),
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "tracing.otlp.enabled",
+    value_type: ConfigValueType::Boolean,
+    write_policy: ConfigWritePolicy::FileOnly,
+    sensitive: false,
+    restart_required: true,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "tracing.otlp.endpoint",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::FileOnly,
+    sensitive: false,
+    restart_required: true,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "tracing.otlp.headers",
+    value_type: ConfigValueType::Object,
+    write_policy: ConfigWritePolicy::FileOnly,
+    sensitive: true,
+    restart_required: true,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "tracing.otlp.protocol",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::FileOnly,
+    sensitive: false,
+    restart_required: true,
+    immediate_apply: false,
+    enum_values: &["http/protobuf", "http/json"],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "tracing.otlp.sample_ratio",
+    value_type: ConfigValueType::Number,
+    write_policy: ConfigWritePolicy::FileOnly,
+    sensitive: false,
+    restart_required: true,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
+    path: "tracing.otlp.service_name",
+    value_type: ConfigValueType::String,
+    write_policy: ConfigWritePolicy::FileOnly,
+    sensitive: false,
+    restart_required: true,
+    immediate_apply: false,
+    enum_values: &[],
+    min_value: None,
     max_value: None,
     secret_source: None,
   },
@@ -4112,17 +4557,23 @@ pub struct ConfigSourceObservation {
 /// Sensitive values are never retained in this snapshot. Runtime consumers
 /// use typed `AppConfig` and `ConfigOverrides` instead.
 #[derive(Clone, Debug, Default)]
-pub struct ConfigSourceSnapshot {
+struct ConfigSourceSnapshotInner {
   effective_values: BTreeMap<String, Value>,
   observations: BTreeMap<String, Vec<ConfigSourceObservation>>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ConfigSourceSnapshot {
+  inner: Arc<ConfigSourceSnapshotInner>,
 }
 
 impl ConfigSourceSnapshot {
   /// Preserve the actual legacy file/ENV source when normalizing a deployed key.
   pub fn record_alias(&mut self, from: &str, to: &str, value: Value) {
-    self.effective_values.insert(to.to_string(), value);
-    if let Some(observations) = self.observations.get(from).cloned() {
-      self.observations.insert(to.to_string(), observations);
+    let inner = Arc::make_mut(&mut self.inner);
+    inner.effective_values.insert(to.to_string(), value);
+    if let Some(observations) = inner.observations.get(from).cloned() {
+      inner.observations.insert(to.to_string(), observations);
     }
   }
   /// Builds a sanitized snapshot from the fully layered startup value tree.
@@ -4135,8 +4586,10 @@ impl ConfigSourceSnapshot {
       }
     }
     Self {
-      effective_values,
-      observations: BTreeMap::new(),
+      inner: Arc::new(ConfigSourceSnapshotInner {
+        effective_values,
+        observations: BTreeMap::new(),
+      }),
     }
   }
 
@@ -4144,8 +4597,9 @@ impl ConfigSourceSnapshot {
   pub fn record_layer(&mut self, source: EffectiveConfigSource, source_key: &str, values: &Value) {
     let mut flattened = BTreeMap::new();
     flatten_json("", values, &mut flattened);
+    let inner = Arc::make_mut(&mut self.inner);
     for path in flattened.keys() {
-      self
+      inner
         .observations
         .entry(path.clone())
         .or_default()
@@ -4158,7 +4612,8 @@ impl ConfigSourceSnapshot {
 
   /// Records one source whose raw value must not be retained in provenance.
   pub fn record_explicit(&mut self, path: &str, source: EffectiveConfigSource, source_key: &str) {
-    self
+    let inner = Arc::make_mut(&mut self.inner);
+    inner
       .observations
       .entry(path.to_string())
       .or_default()
@@ -4174,9 +4629,14 @@ impl ConfigSourceSnapshot {
     descriptor: &ConfigDescriptor,
     database_overrides: &HashMap<String, Value>,
   ) -> Result<EffectiveConfigField, EffectiveConfigError> {
-    let mut runtime_value = self.effective_values.get(descriptor.path).cloned();
+    let mut runtime_value = self.inner.effective_values.get(descriptor.path).cloned();
     let mut configured_value = runtime_value.clone();
-    let mut observations = self.observations.get(descriptor.path).cloned().unwrap_or_default();
+    let mut observations = self
+      .inner
+      .observations
+      .get(descriptor.path)
+      .cloned()
+      .unwrap_or_default();
     let database_value = database_overrides.get(descriptor.path);
     if !descriptor.database_writable() && descriptor.path != "git_sync.https_ca_bundle_path" && database_value.is_some()
     {
@@ -4227,7 +4687,7 @@ impl ConfigSourceSnapshot {
 
   /// Returns sanitized startup values keyed by canonical descriptor path.
   pub fn resolved_values(&self) -> &BTreeMap<String, Value> {
-    &self.effective_values
+    &self.inner.effective_values
   }
 }
 
@@ -4460,6 +4920,18 @@ pub fn validate_config_candidate(values: &BTreeMap<String, Value>) -> Result<(),
         "{username_path} and {password_path} must both be configured or both be empty"
       ));
     }
+  }
+
+  let saml_overrides: std::collections::HashMap<String, Value> = values
+    .iter()
+    .filter(|(path, _)| path.starts_with("auth.saml."))
+    .map(|(path, value)| (path.clone(), value.clone()))
+    .collect();
+  if !saml_overrides.is_empty() {
+    let saml =
+      crate::saml_config::resolve_effective_saml_config(&crate::saml_config::SamlConfig::default(), &saml_overrides)
+        .map_err(|error| error.to_string())?;
+    saml.validate_complete().map_err(|error| error.to_string())?;
   }
   Ok(())
 }

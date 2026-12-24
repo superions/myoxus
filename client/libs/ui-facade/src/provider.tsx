@@ -1041,13 +1041,19 @@ export const myoxusMantineTheme = createTheme({
         withBorder: true,
       },
       styles: {
-        description: controlTypographyStyle,
+        description: {
+          ...controlTypographyStyle,
+          color: cssVar("textSecondaryColor"),
+        },
         root: {
           background: cssVar("backgroundOverlayPanelColor"),
           borderColor: cssVar("borderColor"),
           color: cssVar("textPrimaryColor"),
         },
-        title: controlTypographyStyle,
+        title: {
+          ...controlTypographyStyle,
+          color: cssVar("textPrimaryColor"),
+        },
       },
     }),
     NumberInput: NumberInput.extend({
@@ -1337,6 +1343,17 @@ export const myoxusMantineTheme = createTheme({
         // Availability hints must stay above their owning menu or modal.
         zIndex: `calc(${cssVar("zIndexPopover")} + 1)`,
       },
+      // Pair server-owned primary background & foreground tokens so Dark tooltips
+      // stay >= 4.5:1 instead of Mantine's white-on-primary default (2.56:1).
+      vars: (_theme, props) =>
+        !props.color || props.color === "myoxus"
+          ? {
+              tooltip: {
+                "--tooltip-bg": MYOXUS_BUTTON_PRIMARY_BG,
+                "--tooltip-color": MYOXUS_BUTTON_PRIMARY_FG,
+              },
+            }
+          : { tooltip: {} },
       styles: {
         tooltip: {
           fontFamily: bodySmallTypography.fontFamily,

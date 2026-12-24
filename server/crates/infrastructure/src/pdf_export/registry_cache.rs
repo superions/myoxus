@@ -129,17 +129,17 @@ impl CachingPdfTemplateRegistry {
       }
     };
 
-    let result: Result<usize, String> = async {
-      let mut conn = redis
-        .command_connection()
-        .await
-        .map_err(|e| format!("redis connection: {e}"))?;
-      conn
-        .publish::<_, _, usize>(PDF_TEMPLATE_INVALIDATE_CHANNEL, &serialized)
-        .await
-        .map_err(|e| format!("redis PUBLISH: {e}"))
-    }
-    .await;
+    let result: Result<usize, String> = redis
+      .run_command(|mut conn| {
+        let serialized = serialized.clone();
+        async move {
+          conn
+            .publish::<_, _, usize>(PDF_TEMPLATE_INVALIDATE_CHANNEL, serialized)
+            .await
+        }
+      })
+      .await
+      .map_err(|e| format!("redis PUBLISH: {e}"));
 
     match result {
       Ok(receivers) => {
@@ -182,7 +182,7 @@ impl CachingPdfTemplateRegistry {
 
       let mut backoff_secs: u64 = 1;
       loop {
-        match redis.client().get_async_pubsub().await {
+        match redis.open_pubsub().await {
           Ok(mut pubsub) => {
             if let Err(e) = pubsub.subscribe(PDF_TEMPLATE_INVALIDATE_CHANNEL).await {
               error!(error = %e, backoff_secs,

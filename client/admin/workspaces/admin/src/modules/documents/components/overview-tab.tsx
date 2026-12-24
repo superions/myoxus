@@ -151,24 +151,25 @@ export function OverviewTab() {
               "admin.documents.overview.required.description",
             )}
           />
-          <SettingsDefinitionList>
-            {requiredMetadataFields.map((definition) => (
-              <SettingsDefinitionItem
-                key={definition.key}
-                label={metadataFieldDisplayLabel(i18n, definition)}
-              >
-                <SettingsToolbar>
-                  <Badge>{definition.key}</Badge>
-                  <Badge>{definition.requiredMode}</Badge>
-                </SettingsToolbar>
-              </SettingsDefinitionItem>
-            ))}
-            {requiredMetadataFields.length === 0 ? (
-              <SettingsStatusText>
-                {i18n.t("admin.common.none")}
-              </SettingsStatusText>
-            ) : null}
-          </SettingsDefinitionList>
+          {requiredMetadataFields.length === 0 ? (
+            <SettingsStatusText>
+              {i18n.t("admin.common.none")}
+            </SettingsStatusText>
+          ) : (
+            <SettingsDefinitionList>
+              {requiredMetadataFields.map((definition) => (
+                <SettingsDefinitionItem
+                  key={definition.key}
+                  label={metadataFieldDisplayLabel(i18n, definition)}
+                >
+                  <SettingsToolbar>
+                    <Badge>{definition.key}</Badge>
+                    <Badge>{definition.requiredMode}</Badge>
+                  </SettingsToolbar>
+                </SettingsDefinitionItem>
+              ))}
+            </SettingsDefinitionList>
+          )}
         </Stack>
         <Stack component="section">
           <SettingsDetailHeader
@@ -176,22 +177,23 @@ export function OverviewTab() {
             title={i18n.t("admin.documents.overview.export.title")}
             description={i18n.t("admin.documents.overview.export.description")}
           />
-          <SettingsDefinitionList>
-            {exportRequired.map((definition) => (
-              <SettingsDefinitionItem
-                key={definition.key}
-                label={metadataFieldDisplayLabel(i18n, definition)}
-                mono
-              >
-                <Badge>{definition.key}</Badge>
-              </SettingsDefinitionItem>
-            ))}
-            {exportRequired.length === 0 ? (
-              <SettingsStatusText>
-                {i18n.t("admin.common.none")}
-              </SettingsStatusText>
-            ) : null}
-          </SettingsDefinitionList>
+          {exportRequired.length === 0 ? (
+            <SettingsStatusText>
+              {i18n.t("admin.common.none")}
+            </SettingsStatusText>
+          ) : (
+            <SettingsDefinitionList>
+              {exportRequired.map((definition) => (
+                <SettingsDefinitionItem
+                  key={definition.key}
+                  label={metadataFieldDisplayLabel(i18n, definition)}
+                  mono
+                >
+                  <Badge>{definition.key}</Badge>
+                </SettingsDefinitionItem>
+              ))}
+            </SettingsDefinitionList>
+          )}
         </Stack>
       </SimpleGrid>
     </Stack>

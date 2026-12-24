@@ -15,6 +15,7 @@ migration with its own compatibility and packaging evidence.
 - [Major update additions](#major-update-additions)
 - [Forgejo renovate operation](#forgejo-renovate-operation)
 - [Incident rule](#incident-rule)
+- [Distribution channels, signing posture, and server compatibility](#distribution-channels-signing-posture-and-server-compatibility)
 
 </details>
 
@@ -101,25 +102,53 @@ A High or Critical advisory that reaches `runtime`, `release-build`, or
 allowlist. If no compatible patch exists, stop the release and either update
 the owning parent through a reviewed migration or remove the vulnerable path.
 
+## Distribution channels, signing posture, and server compatibility
+
 Stable, Beta and Internal use identical automatic-check/download defaults and
 honour device preferences. Internal has no channel-specific disablement in normal
-released Linux DEB/RPM and Windows NSIS builds. Development, macOS external
-replacement, external Flatpak management and portable Windows packages remain
-unavailable to the native updater. macOS About shows the running version,
-external replacement instructions and the existing download page, without
-automatic-update controls or an inferred Homebrew installation. Its menu and
-sidebar offer the download page, including before a workspace is open from the
-native menu. Preferences are retained.
-No unpublished Cask is advertised. About and menu controls show
-that availability; sidebar retry depends on active download progress rather than
-the automatic-download preference. A failed download is idle with an error and
-can be retried; newly opened consumers read the current Main snapshot.
+released Linux DEB/RPM and Windows NSIS builds:
 
-The current `release-desktop.yml` N/N+1 jobs run only for `scope=full`.
-Its macOS update wrapper requires the Apple signing/notarization environment,
-while regular macOS publication deliberately emits ad-hoc packages without it.
-A successful regular package publication therefore does not establish a working
-macOS native update. The regular macOS backend is now explicitly disabled;
-the old signed native-update harness is not acceptance for external replacement.
-Keep packaging, signature state and actual installation
-evidence separate; a downloaded artifact is not the running application version.
+- **Update feeds:** Published **Stable** Linux DEB/RPM and Windows NSIS builds
+  query public GitHub Releases (`superions/myoxus`, anonymous API pagination
+  with SHA-512 verification). **Beta** and **Internal** builds retain the
+  Forgejo `myoxus/packages` feed.
+- **Externally managed and portable formats:** Development builds, macOS
+  external replacement (Homebrew Cask / direct DMG or ZIP), external Flatpak
+  management, and portable Windows ZIP packages remain unavailable to the native
+  updater. macOS About shows the running version, external replacement
+  instructions, and the existing download page without automatic-update controls
+  or an inferred Homebrew installation. Its menu and sidebar offer the download
+  page, including before a workspace is open from the native menu. Preferences
+  are retained. No unpublished Cask is advertised. About and menu controls show
+  that availability; sidebar retry depends on active download progress rather
+  than the automatic-download preference. A failed download is idle with an
+  error and can be retried; newly opened consumers read the current Main
+  snapshot.
+- **Unsigned / ad-hoc Open Source signing posture:** Regular Open Source
+  releases intentionally do not require paid Windows Authenticode certificates
+  or Apple Developer ID / notarization memberships. Windows NSIS/ZIP packages
+  ship unsigned and macOS DMG/ZIP packages ship ad-hoc signed; end users verify
+  `GITHUB-SHA256SUMS` and approve standard SmartScreen / Gatekeeper prompts
+  without disabling OS protections (see
+  [Downloads and release channels](../../user/downloads.md)).
+- **Non-blocking Server ↔ Desktop version compatibility:** Servers publish an
+  independent `clientCompatibility` contract (`minDesktopVersion`,
+  `minWebSocketProtocolVersion`) owned by
+  `myoxus_contracts::client_compatibility` via `GET /info` and GraphQL
+  `serverConfig.clientCompatibility`, strictly separate from Browser Web's
+  `ClientUpdateControlV1` maintenance plane and decoupled from
+  `MYOXUS_SERVER_VERSION`. When an Electron client runs below the server's
+  `minDesktopVersion`, the Desktop shell displays a non-blocking upgrade notice
+  without disrupting profiles, sessions, or connections to older `0.42.x`
+  servers.
+
+`electron-packaging.yml` runs N/N+1 update verification independently via
+`verify_updates=true`, while `release-desktop.yml` runs its N/N+1 matrix for
+`scope=full`. On macOS, `macos-update-e2e` exercises ad-hoc DMGs through the
+external Homebrew backend (`MYOXUS_UPDATE_E2E_BACKEND=homebrew`) with no Apple
+signing/notarization environment required; Apple Developer ID signing and
+notarization remain isolated to `scope=full`'s separately signed
+`macos-packages` job and are not required for regular ad-hoc/unsigned platform
+publication. The regular macOS native updater backend remains disabled. Keep
+packaging, signature state and actual installation evidence separate; a
+downloaded artifact is not the running application version.

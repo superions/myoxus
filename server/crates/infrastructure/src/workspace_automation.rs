@@ -509,11 +509,29 @@ impl PgWorkspaceAutomationRepository {
 #[derive(Clone)]
 pub struct ReqwestWorkspaceAutomationWebhookClient {
   client: reqwest::Client,
+  allow_loopback: bool,
 }
 
 impl ReqwestWorkspaceAutomationWebhookClient {
-  pub fn new(client: reqwest::Client) -> Self {
-    Self { client }
+  /// Production constructor enforcing strict public-IP SSRF DNS filtering,
+  /// disabled redirects, and the server's immutable startup CA trust bundle.
+  pub fn new_ssrf_safe(additional_ca: Option<&crate::tls::ValidatedCaBundle>) -> Result<Self, String> {
+    Self::build(additional_ca, false)
+  }
+
+  /// Test-only constructor permitting loopback endpoints while still rejecting
+  /// private RFC1918/link-local/metadata ranges and redirects.
+  #[cfg(test)]
+  pub(crate) fn new_with_loopback_for_tests(
+    additional_ca: Option<&crate::tls::ValidatedCaBundle>,
+  ) -> Result<Self, String> {
+    Self::build(additional_ca, true)
+  }
+
+  fn build(additional_ca: Option<&crate::tls::ValidatedCaBundle>, allow_loopback: bool) -> Result<Self, String> {
+    let client =
+      crate::tls::ssrf::build_public_ssrf_http_client(reqwest::Client::builder(), additional_ca, allow_loopback)?;
+    Ok(Self { client, allow_loopback })
   }
 }
 
@@ -523,11 +541,16 @@ impl WorkspaceAutomationWebhookPort for ReqwestWorkspaceAutomationWebhookClient 
     &self,
     request: WorkspaceAutomationWebhookRequest,
   ) -> Result<WorkspaceAutomationWebhookResponse, WorkspaceAutomationWebhookError> {
+    // Re-validate destination against SSRF policy before delivery so even
+    // previously persisted rules fail closed against loopback/private/metadata
+    // destinations and DNS rebinding is blocked at connection time.
+    let target = crate::tls::ssrf::validate_public_http_url(&request.url, true, self.allow_loopback)
+      .map_err(|_| WorkspaceAutomationWebhookError::new(None, "webhook destination blocked by SSRF policy"))?;
     // Each admitted native effect attempt performs exactly one HTTP request.
     // Sayiir owns retries; transport failures must not expose URL or payload.
     let mut builder = self
       .client
-      .post(&request.url)
+      .post(target)
       .timeout(Duration::from_secs(request.timeout_seconds.max(1)))
       .header(reqwest::header::CONTENT_TYPE, "application/json")
       .header("x-myoxus-timestamp", request.timestamp.to_string())
@@ -535,11 +558,13 @@ impl WorkspaceAutomationWebhookPort for ReqwestWorkspaceAutomationWebhookClient 
     if let Some(signature) = &request.signature {
       builder = builder.header("x-myoxus-signature", signature);
     }
-    let response = builder
-      .body(request.body)
-      .send()
-      .await
-      .map_err(|_| WorkspaceAutomationWebhookError::new(None, "webhook request failed"))?;
+    let response = builder.body(request.body).send().await.map_err(|err| {
+      if crate::tls::ssrf::is_blocked_ssrf_error(&err) {
+        WorkspaceAutomationWebhookError::new(None, "webhook destination blocked by SSRF policy")
+      } else {
+        WorkspaceAutomationWebhookError::new(None, "webhook request failed")
+      }
+    })?;
     let status = response.status();
     if !status.is_success() {
       return Err(WorkspaceAutomationWebhookError::new(

@@ -261,7 +261,7 @@ export function EditActions({ session }: Props) {
   const sum = t["com.myoxus.workbook.sum"]();
   const narrow = session.viewportWidth < 700;
   const canSum = info?.language?.functions.some((f) => f.canonical === "SUM");
-  const more = t["com.myoxus.workbook.more"]();
+  const more = t["com.myoxus.common.more-actions"]();
   const undo = t["Undo"](),
     redo = t["com.myoxus.workbook.redo"](),
     clear = t["com.myoxus.workbook.clear"]();

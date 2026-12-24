@@ -21,6 +21,11 @@ static DOC_VIEW_DEDUP_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(()
 
 #[test]
 fn ws_client_version_support_matches_contract_minimum() {
+  let compatibility = myoxus_contracts::client_compatibility::ClientCompatibility::current();
+  assert!(is_supported_ws_client_version(
+    &compatibility.min_web_socket_protocol_version
+  ));
+  assert!(is_supported_ws_client_version(&compatibility.min_desktop_version));
   assert!(is_supported_ws_client_version("0.41.5"));
   assert!(is_supported_ws_client_version("v0.41.5"));
   assert!(is_supported_ws_client_version("0.42.0"));

@@ -107,7 +107,7 @@ pub static LOG_GROUPS: &[LogGroup] = &[
     rust_modules: &[
       "myoxus_application::auth",
       "myoxus_api::auth",
-      "myoxus_application::organization::oidc_sync",
+      "myoxus_application::organization::idp_group_sync",
     ],
     recommended_default: LogLevel::Info,
     high_volume_warning: false,

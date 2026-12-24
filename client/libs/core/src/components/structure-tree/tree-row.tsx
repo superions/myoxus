@@ -39,6 +39,7 @@ import {
   StructureTreeRenameAnchor,
   StructureTreeRoot as StructureTreeRootFrame,
   StructureTreeRow,
+  StructureTreeTrigger,
   structureTreeRenameMenuWidth,
 } from "@myoxus/ui-facade";
 import {
@@ -222,6 +223,7 @@ export function StructureTreeNode({
   hoverPreviewDocId,
   ...otherProps
 }: StructureTreeNodeProps) {
+  const t = useI18n();
   const parentCtx = useContext(StructureTreeContext);
   const [childCount, setChildCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -385,6 +387,7 @@ export function StructureTreeNode({
 
   const handleRowKeyDown = useCallback(
     (ev: KeyboardEvent<HTMLElement>) => {
+      if (disabled) return;
       if (ev.key !== "Enter" && ev.key !== " ") return;
       const target = ev.target as HTMLElement | null;
       if (
@@ -400,7 +403,7 @@ export function StructureTreeNode({
         setCollapsed?.(!collapsed);
       }
     },
-    [collapsed, collapsible, onClick, setCollapsed],
+    [collapsed, collapsible, disabled, onClick, setCollapsed],
   );
 
   const {
@@ -441,9 +444,7 @@ export function StructureTreeNode({
     menuOpen || inlineOps.some((op) => op.alwaysVisible) || Boolean(postfix);
 
   const rightSection = hasActions ? (
-    <StructureTreeActions
-      onClick={to ? (event) => event.preventDefault() : undefined}
-    >
+    <StructureTreeActions>
       {postfix}
       {inlineOps.map((op, position) => (
         <Fragment key={`inline-${op.index}-${position}`}>{op.view}</Fragment>
@@ -454,6 +455,7 @@ export function StructureTreeNode({
           items={menuItems}
         >
           <StructureTreeActionButton
+            aria-label={t["com.myoxus.common.more-actions"]()}
             data-testid="structure-tree-node-operation-button"
             onClick={(event) => {
               event.preventDefault();
@@ -469,7 +471,8 @@ export function StructureTreeNode({
 
   const collapseControl = collapsible ? (
     <StructureTreeCollapseButton
-      aria-label={collapsed ? "Expand" : "Collapse"}
+      aria-expanded={!collapsed}
+      aria-label={collapsed ? t["Expand"]() : t["Collapse"]()}
       collapsed={collapsed}
       collapsible
       disabled={disabled}
@@ -482,20 +485,30 @@ export function StructureTreeNode({
     />
   ) : null;
 
+  const primaryLabel = to ? (
+    <StructureTreeLink component={LinkComponent} to={to} draggable={false}>
+      <StructureTreeLabel>{displayName}</StructureTreeLabel>
+    </StructureTreeLink>
+  ) : (
+    <StructureTreeTrigger
+      aria-expanded={clickForCollapse ? !collapsed : undefined}
+      disabled={disabled}
+      onKeyDown={handleRowKeyDown}
+    >
+      <StructureTreeLabel>{displayName}</StructureTreeLabel>
+    </StructureTreeTrigger>
+  );
+
   const rowElement = (
     <StructureTreeRow
       ref={(el) => {
         dragRef.current = el;
       }}
-      role="treeitem"
-      aria-expanded={collapsible ? !collapsed : undefined}
-      tabIndex={disabled ? -1 : 0}
       active={active}
       disabled={disabled}
       collapsible={collapsible}
       dragging={dragging}
       onClick={to ? undefined : handleRowActivate}
-      onKeyDown={to ? undefined : handleRowKeyDown}
       leftSection={
         <StructureTreeLeading
           alignDisclosure={parentCtx.level > 0}
@@ -506,22 +519,10 @@ export function StructureTreeNode({
           ) : null}
         </StructureTreeLeading>
       }
-      label={
-        <StructureTreeMain>
-          <StructureTreeLabel>{displayName}</StructureTreeLabel>
-        </StructureTreeMain>
-      }
+      label={<StructureTreeMain>{primaryLabel}</StructureTreeMain>}
       rightSection={rightSection}
       rightSectionAlwaysVisible={alwaysShowRight}
     />
-  );
-
-  const linkedOrPlainRow = to ? (
-    <StructureTreeLink component={LinkComponent} to={to} draggable={false}>
-      {rowElement}
-    </StructureTreeLink>
-  ) : (
-    rowElement
   );
 
   const previewWrappedRow = hoverPreviewDocId ? (
@@ -531,10 +532,10 @@ export function StructureTreeNode({
       openDelay={450}
       disabled={dragging || menuOpen || renaming}
     >
-      {linkedOrPlainRow}
+      {rowElement}
     </DocumentHoverPreview>
   ) : (
-    linkedOrPlainRow
+    rowElement
   );
 
   const showDropIndicator =

@@ -163,11 +163,6 @@ impl RedisWsAdapter {
     );
     let account_window = format!("{}:ws:admission:{{{account_key}}}:account", self.adapter.namespace());
     let attempt_member = Uuid::new_v4().simple().to_string();
-    let mut connection = self
-      .adapter
-      .command_connection()
-      .await
-      .map_err(|error| format!("redis connection admission unavailable: {error}"))?;
     let script = redis::Script::new(
       r#"
 local server_time = redis.call('TIME')
@@ -206,14 +201,31 @@ end
 return { accepted, retry_after_ms, session_count, account_count }
 "#,
     );
-    let result: Vec<i64> = script
-      .key(session_window)
-      .key(account_window)
-      .arg(max_connections_per_second)
-      .arg(attempt_member)
-      .invoke_async(&mut connection)
+    let result: Vec<i64> = self
+      .adapter
+      .run_command(|mut connection| {
+        let session_window = session_window.clone();
+        let account_window = account_window.clone();
+        let attempt_member = attempt_member.clone();
+        let script = script.clone();
+        async move {
+          script
+            .key(session_window)
+            .key(account_window)
+            .arg(max_connections_per_second)
+            .arg(attempt_member)
+            .invoke_async(&mut connection)
+            .await
+        }
+      })
       .await
-      .map_err(|error| format!("redis connection admission script failed: {error}"))?;
+      .map_err(|error| {
+        if error.is_connection_refusal() || error.is_connection_dropped() || error.is_io_error() {
+          format!("redis connection unavailable: {error}")
+        } else {
+          format!("redis connection admission script failed: {error}")
+        }
+      })?;
     if result.len() != 4 {
       return Err("redis connection admission returned an invalid result".to_string());
     }
@@ -641,22 +653,25 @@ return ids
   /// the injected local process identity are filtered out.
   pub async fn start_subscriber(&self) -> Result<mpsc::Receiver<CrossInstanceBroadcast>, String> {
     let (tx, rx) = mpsc::channel(Self::BROADCAST_CHANNEL_CAPACITY);
-    let client = self.adapter.client().clone();
+    let adapter = self.adapter.clone();
     let pattern = format!("{}:ws:broadcast:*", self.adapter.namespace());
     let instance_id = self.instance_id;
     let namespace = self.adapter.namespace().to_string();
 
     tokio::spawn(async move {
       info!(pattern = %pattern, "redis pubsub: starting workspace broadcast subscriber");
+      let mut backoff_secs: u64 = 1;
       loop {
-        match client.get_async_pubsub().await {
+        match adapter.open_pubsub().await {
           Ok(mut pubsub) => {
             if let Err(e) = pubsub.psubscribe(&pattern).await {
-              error!(error = %e, "redis pubsub: failed to subscribe — retrying in 5s");
-              tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+              error!(error = %e, backoff_secs, "redis pubsub: failed to subscribe — retrying");
+              tokio::time::sleep(std::time::Duration::from_secs(backoff_secs)).await;
+              backoff_secs = (backoff_secs * 2).min(10);
               continue;
             }
             info!(pattern = %pattern, "redis pubsub: subscribed to workspace broadcasts");
+            backoff_secs = 1;
 
             loop {
               let msg = pubsub.on_message().next().await;
@@ -707,16 +722,17 @@ return ids
                   }
                 }
                 None => {
-                  warn!("redis pubsub: message stream ended — reconnecting in 2s");
-                  tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                  warn!("redis pubsub: message stream ended — reconnecting");
+                  tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                   break; // Break inner loop to reconnect
                 }
               }
             }
           }
           Err(e) => {
-            error!(error = %e, "redis pubsub: connection failed — retrying in 5s");
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            error!(error = %e, backoff_secs, "redis pubsub: connection failed — retrying");
+            tokio::time::sleep(std::time::Duration::from_secs(backoff_secs)).await;
+            backoff_secs = (backoff_secs * 2).min(10);
           }
         }
       }
@@ -729,35 +745,40 @@ return ids
 
   async fn exists(&self, key: &str) -> Result<bool, String> {
     let namespaced = format!("{}:{}", self.adapter.namespace(), key);
-    let mut conn = self
+    self
       .adapter
-      .command_connection()
+      .run_command(|mut conn| {
+        let namespaced = namespaced.clone();
+        async move { conn.exists(&namespaced).await }
+      })
       .await
-      .map_err(|e| format!("redis connection: {e}"))?;
-    conn.exists(&namespaced).await.map_err(|e| format!("redis EXISTS: {e}"))
+      .map_err(|e| format!("redis EXISTS: {e}"))
   }
 
   async fn set_with_ttl(&self, key: &str, value: &str, ttl_seconds: u64) -> Result<(), String> {
     let namespaced = format!("{}:{}", self.adapter.namespace(), key);
-    let mut conn = self
+    let value = value.to_string();
+    self
       .adapter
-      .command_connection()
-      .await
-      .map_err(|e| format!("redis connection: {e}"))?;
-    conn
-      .set_ex::<_, _, ()>(&namespaced, value, ttl_seconds)
+      .run_command(|mut conn| {
+        let namespaced = namespaced.clone();
+        let value = value.clone();
+        async move { conn.set_ex::<_, _, ()>(&namespaced, &value, ttl_seconds).await }
+      })
       .await
       .map_err(|e| format!("redis SET EX: {e}"))
   }
 
   async fn publish(&self, channel: &str, message: &str) -> Result<usize, String> {
-    let mut conn = self
+    let channel = channel.to_string();
+    let message = message.to_string();
+    self
       .adapter
-      .command_connection()
-      .await
-      .map_err(|e| format!("redis connection: {e}"))?;
-    conn
-      .publish(channel, message)
+      .run_command(|mut conn| {
+        let channel = channel.clone();
+        let message = message.clone();
+        async move { conn.publish(&channel, &message).await }
+      })
       .await
       .map_err(|e| format!("redis PUBLISH: {e}"))
   }

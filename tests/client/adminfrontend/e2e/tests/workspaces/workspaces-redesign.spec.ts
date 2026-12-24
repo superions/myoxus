@@ -7,7 +7,6 @@
  * admin workspace contract, verifies the redesigned soft-list/side-drawer UI,
  * and always deletes the workspace again through the admin delete mutation.
  */
-import AxeBuilder from "@axe-core/playwright";
 import type {
   APIRequestContext,
   BrowserContext,
@@ -15,6 +14,8 @@ import type {
   TestInfo,
 } from "@playwright/test";
 
+import { assertWcag21AA } from "../../../../webfrontend/shared/a11y-helper";
+import { installAdminRuntimeErrorCollector } from "../../fixtures/admin-ui-runtime-errors";
 import {
   ADMIN_FRONTEND_BASE,
   createTestUser,
@@ -28,6 +29,7 @@ import {
   fetchOrganizationUnits,
   unassignOrganizationUnitWorkspace,
 } from "../../fixtures/organization";
+import { waitForAdminColorScheme } from "../../fixtures/theme";
 
 const THEME_MATRIX = [
   { themeSlug: "stuttgart", themeMode: "light" },
@@ -282,11 +284,12 @@ async function assertNoHorizontalOverflow(page: Page) {
 }
 
 test.describe("P-AR-2-12 — Admin Workspaces redesign", () => {
-  test("soft-list filters, drawer tabs, theme overflow, and axe budget hold at 1280x720", async ({
+  test("soft-list filters, drawer tabs, theme overflow, and WCAG 2.1 AA axe gates hold at 1280x720", async ({
     page,
     context,
     adminRequest,
   }, testInfo: TestInfo) => {
+    const runtimeCollector = installAdminRuntimeErrorCollector(page);
     test.setTimeout(180_000);
     await page.setViewportSize({ width: 1280, height: 720 });
 
@@ -499,22 +502,18 @@ test.describe("P-AR-2-12 — Admin Workspaces redesign", () => {
         path: testInfo.outputPath("workspace-branding-color-typography.png"),
       });
 
-      const result = await new AxeBuilder({ page }).include("body").analyze();
-      const critical = result.violations.filter(
-        (violation) => violation.impact === "critical",
-      );
-      expect(
-        critical.map(
-          (violation) =>
-            `${violation.id}: ${violation.description} (${violation.nodes.length} nodes)`,
-        ),
-      ).toEqual([]);
+      await assertWcag21AA(page, "Admin Workspaces branding tab", {
+        include: "body",
+        expectSingleMain: true,
+      });
 
       for (const { themeSlug, themeMode } of THEME_MATRIX) {
         await setThemeProfile(adminRequest, { themeSlug, themeMode });
+        await page.emulateMedia({ colorScheme: themeMode });
         await page.goto(`${ADMIN_FRONTEND_BASE}/workspaces`, {
           waitUntil: "networkidle",
         });
+        await waitForAdminColorScheme(page, themeMode);
         await page.getByTestId("workspace-search-input").fill(name);
         const themedRow = page.getByTestId(`workspace-soft-row-${workspaceId}`);
         await expect(
@@ -526,7 +525,27 @@ test.describe("P-AR-2-12 — Admin Workspaces redesign", () => {
           page.getByTestId("workspace-drawer-tab-basics"),
         ).toBeVisible();
         await assertNoHorizontalOverflow(page);
+        if (themeSlug === "stuttgart") {
+          await assertWcag21AA(
+            page,
+            `Admin Workspaces basics drawer (${themeSlug}/${themeMode})`,
+            { include: "body", expectSingleMain: true },
+          );
+          await page.getByTestId("workspace-drawer-tab-branding").click();
+          await expect(
+            page.getByTestId("workspace-drawer-panel-branding"),
+          ).toBeVisible();
+          await expect(
+            page.getByTestId("workspace-typography-editor"),
+          ).toBeVisible({ timeout: 15_000 });
+          await assertWcag21AA(
+            page,
+            `Admin Workspaces branding drawer (${themeSlug}/${themeMode})`,
+            { include: "body", expectSingleMain: true },
+          );
+        }
       }
+      runtimeCollector.assertNoFatal();
     } finally {
       await restoreBranding(adminRequest, originalBranding).catch(
         () => undefined,

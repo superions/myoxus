@@ -32,6 +32,7 @@ mod organization;
 mod organizer;
 mod output;
 mod pdf;
+mod privacy;
 mod public;
 mod search;
 mod services;
@@ -84,6 +85,10 @@ enum Commands {
   /// User management (list, get, create, set-password, disable, enable, delete).
   #[command(subcommand)]
   Users(users::UsersCommand),
+
+  /// GDPR Art. 15 personal-data export and Art. 17 erasure (export-user, erase-user).
+  #[command(subcommand)]
+  Privacy(privacy::PrivacyCommand),
 
   /// OU-owned shared workspace management.
   #[command(name = "shared-workspaces", subcommand)]
@@ -426,6 +431,7 @@ async fn dispatch(
       );
       match command {
         Commands::Users(cmd) => users::run(cmd, &svc, json).await,
+        Commands::Privacy(cmd) => privacy::run(cmd, &svc, json).await,
         Commands::SharedWorkspaces(cmd) => shared_workspaces::run(cmd, &svc, json).await,
         Commands::Organization(cmd) => organization::run(cmd, &svc, json).await,
         Commands::Organizer(cmd) => organizer::run(cmd, &svc, json).await,
@@ -569,6 +575,54 @@ mod tests {
         &import_id,
         "--placement",
         "direct",
+      ],
+      vec![
+        "myoxus-cli",
+        "workspace",
+        "import",
+        "preview",
+        "--file",
+        "notion-export.zip",
+        "--actor-id",
+        &actor,
+        "--format",
+        "notion",
+      ],
+      vec![
+        "myoxus-cli",
+        "workspace",
+        "import",
+        "apply",
+        "--file",
+        "notion-export.zip",
+        "--actor-id",
+        &actor,
+        "--format",
+        "notion",
+      ],
+      vec![
+        "myoxus-cli",
+        "workspace",
+        "import",
+        "preview",
+        "--file",
+        "confluence-space.zip",
+        "--actor-id",
+        &actor,
+        "--format",
+        "confluence",
+      ],
+      vec![
+        "myoxus-cli",
+        "workspace",
+        "import",
+        "apply",
+        "--file",
+        "confluence-space.zip",
+        "--actor-id",
+        &actor,
+        "--format",
+        "confluence",
       ],
       vec!["myoxus-cli", "workspace", "import", "status", "--import-id", &import_id],
       vec![

@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
-use tracing::{debug, error, info, instrument, warn};
+use tracing::{Instrument, debug, error, info, instrument, warn};
 
 use crate::config::{JobConfigSnapshot, QueueConfig, RuntimeConfig};
 use crate::job::{Job, JobError};
@@ -363,78 +363,89 @@ async fn run_queue_loop(
     // loop can immediately dequeue the next job (true parallel concurrency).
     let handler_clone = handler.clone();
     let shutdown_clone = shutdown.clone();
-    tokio::spawn(async move {
-      let handler_ref: &dyn JobHandler = handler_clone.as_ref();
-      let result = process_job_with_heartbeat(
-        handler_ref,
-        &job,
-        &queue_for_task,
-        &queue_name_for_task,
-        heartbeat_interval,
-        shutdown_clone,
-      )
-      .await;
+    let job_span = tracing::info_span!(
+      "worker.job",
+      queue = %queue_name_for_task,
+      job_id = %job_id,
+      job_name = %job.name,
+      attempt = job.attempts_made + 1
+    );
+    crate::trace_context::attach_job_parent_context(&job_span, job.trace_context.as_ref());
+    tokio::spawn(
+      async move {
+        let handler_ref: &dyn JobHandler = handler_clone.as_ref();
+        let result = process_job_with_heartbeat(
+          handler_ref,
+          &job,
+          &queue_for_task,
+          &queue_name_for_task,
+          heartbeat_interval,
+          shutdown_clone,
+        )
+        .await;
 
-      match result {
-        Ok(return_value) => {
-          debug!(queue = %queue_name_for_task, job_id = %job_id, "job completed");
-          if let Err(err) = queue_for_task
-            .ack(&queue_name_for_task, &job_id, return_value, retention)
-            .await
-          {
-            // QUEUE-ROB-05: If ack fails, explicitly fail the job to prevent it
-            // staying in active forever. The stall checker would eventually recover
-            // it, but that causes a redundant re-execution.
-            warn!(queue = %queue_name_for_task, job_id = %job_id, error = %err, "ack failed, marking as failed");
-            let _ = queue_for_task
-              .fail(
-                &queue_name_for_task,
-                &job_id,
-                &format!("ack failed: {err}"),
-                None,
-                retention,
-              )
-              .await;
-          }
-        }
-        Err(JobError::Retryable(msg)) => {
-          let attempt = job.attempts_made + 1;
-          if attempt >= max_attempts {
-            error!(queue = %queue_name_for_task, job_id = %job_id, attempt, max_attempts, %msg, "job exhausted retry budget");
-            if let Err(error) = handler_ref.on_retry_exhausted(&job, &msg).await {
-              error!(queue = %queue_name_for_task, job_id = %job_id, %error, "failed to persist exhausted job state");
+        match result {
+          Ok(return_value) => {
+            debug!(queue = %queue_name_for_task, job_id = %job_id, "job completed");
+            if let Err(err) = queue_for_task
+              .ack(&queue_name_for_task, &job_id, return_value, retention)
+              .await
+            {
+              // QUEUE-ROB-05: If ack fails, explicitly fail the job to prevent it
+              // staying in active forever. The stall checker would eventually recover
+              // it, but that causes a redundant re-execution.
+              warn!(queue = %queue_name_for_task, job_id = %job_id, error = %err, "ack failed, marking as failed");
+              let _ = queue_for_task
+                .fail(
+                  &queue_name_for_task,
+                  &job_id,
+                  &format!("ack failed: {err}"),
+                  None,
+                  retention,
+                )
+                .await;
             }
+          }
+          Err(JobError::Retryable(msg)) => {
+            let attempt = job.attempts_made + 1;
+            if attempt >= max_attempts {
+              error!(queue = %queue_name_for_task, job_id = %job_id, attempt, max_attempts, %msg, "job exhausted retry budget");
+              if let Err(error) = handler_ref.on_retry_exhausted(&job, &msg).await {
+                error!(queue = %queue_name_for_task, job_id = %job_id, %error, "failed to persist exhausted job state");
+              }
+              if let Err(err) = queue_for_task
+                .fail(&queue_name_for_task, &job_id, &msg, None, retention)
+                .await
+              {
+                warn!(queue = %queue_name_for_task, job_id = %job_id, error = %err, "failed to record exhausted job");
+              }
+            } else {
+              let delay_ms = backoff.delay_for_attempt(attempt);
+              let retry_at = Utc::now().timestamp_millis() + delay_ms;
+              warn!(queue = %queue_name_for_task, job_id = %job_id, attempt, max_attempts, delay_ms, %msg, "job failed, will retry");
+              if let Err(err) = queue_for_task
+                .fail(&queue_name_for_task, &job_id, &msg, Some(retry_at), retention)
+                .await
+              {
+                warn!(queue = %queue_name_for_task, job_id = %job_id, error = %err, "failed to record job failure");
+              }
+            }
+          }
+          Err(JobError::Permanent(msg)) => {
+            error!(queue = %queue_name_for_task, job_id = %job_id, %msg, "job permanently failed");
             if let Err(err) = queue_for_task
               .fail(&queue_name_for_task, &job_id, &msg, None, retention)
               .await
             {
-              warn!(queue = %queue_name_for_task, job_id = %job_id, error = %err, "failed to record exhausted job");
-            }
-          } else {
-            let delay_ms = backoff.delay_for_attempt(attempt);
-            let retry_at = Utc::now().timestamp_millis() + delay_ms;
-            warn!(queue = %queue_name_for_task, job_id = %job_id, attempt, max_attempts, delay_ms, %msg, "job failed, will retry");
-            if let Err(err) = queue_for_task
-              .fail(&queue_name_for_task, &job_id, &msg, Some(retry_at), retention)
-              .await
-            {
-              warn!(queue = %queue_name_for_task, job_id = %job_id, error = %err, "failed to record job failure");
+              warn!(queue = %queue_name_for_task, job_id = %job_id, error = %err, "failed to record permanent failure");
             }
           }
         }
-        Err(JobError::Permanent(msg)) => {
-          error!(queue = %queue_name_for_task, job_id = %job_id, %msg, "job permanently failed");
-          if let Err(err) = queue_for_task
-            .fail(&queue_name_for_task, &job_id, &msg, None, retention)
-            .await
-          {
-            warn!(queue = %queue_name_for_task, job_id = %job_id, error = %err, "failed to record permanent failure");
-          }
-        }
-      }
 
-      drop(permit); // Release concurrency slot after job completes
-    });
+        drop(permit); // Release concurrency slot after job completes
+      }
+      .instrument(job_span),
+    );
   }
 
   info!(queue = %queue_name, "worker queue loop stopped");

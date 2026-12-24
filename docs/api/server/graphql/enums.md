@@ -1508,7 +1508,7 @@ GraphQL enum for compatibility feature flags returned in user/workspace contexts
 | `EarlyAccess` |  |
 | `FreePlan` |  |
 | `LifetimeProPlan` |  |
-| `Manager` | Globale Manager-Capability: schaltet einen User als \_potenziellen\_ Manager frei. Wirksam erst in Kombination mit einer \`organization\_unit\_member.role='manager'\`-Mitgliedschaft (Learning LRN-20260502-ORG-A-01). |
+| `Manager` | Global manager capability that enables a user as a potential organizational unit manager. Effective only in combination with an active \`organization\_unit\_member.role = 'manager'\` membership. |
 | `ProPlan` |  |
 | `TeamPlan` |  |
 | `UnlimitedCopilot` |  |
@@ -1810,6 +1810,7 @@ GraphQL enum of supported OAuth provider identifiers.
 | `Ldap` |  |
 | `Manual` |  |
 | `Oidc` |  |
+| `Saml` |  |
 | `Scim` |  |
 
 ## OrganizationUnitRoleEnum
@@ -2955,6 +2956,8 @@ Product origin, without exposing accepted workflow inputs or private fingerprint
 <!-- prettier-ignore -->
 | Value | Description |
 | --- | --- |
+| `ConfluenceZip` |  |
+| `NotionZip` |  |
 | `ObsidianZip` |  |
 | `OkfBundle` |  |
 

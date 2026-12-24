@@ -238,6 +238,13 @@ pub trait BlobStoragePort: Send + Sync {
   /// exist.
   async fn delete_blob(&self, key: &str) -> PortResult<()>;
 
+  /// Perform a bounded, non-destructive reachability probe for live `/ready`
+  /// checks (for example filesystem root `stat` or S3 `list(limit=1)`).
+  /// Never writes or deletes objects or scans full buckets.
+  async fn probe_readiness(&self) -> PortResult<()> {
+    Ok(())
+  }
+
   /// Store a user avatar image and return its public URL.
   async fn put_avatar(&self, key: &str, data: Bytes, content_type: &str) -> PortResult<String>;
   /// Read a stored avatar by key.
@@ -334,6 +341,11 @@ pub trait RedisPort: Send + Sync {
   async fn set_string(&self, key: &str, value: &str, ttl_seconds: Option<u64>) -> PortResult<()>;
   /// Delete a key.  Silently succeeds if the key does not exist.
   async fn delete_key(&self, key: &str) -> PortResult<()>;
+
+  /// Lightweight live liveness/readiness check (`PING` on real Redis adapters).
+  async fn ping(&self) -> PortResult<()> {
+    self.get_string("__ready_ping__").await.map(|_| ())
+  }
 
   /// Set the key only if it does not already exist (`SET NX`).  Returns
   /// `true` if the key was written, `false` if it already existed.

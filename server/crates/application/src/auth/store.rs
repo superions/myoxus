@@ -15,7 +15,7 @@ use super::types::{
   AccessToken, AuthResult, AuthSession, AuthUser, ConnectedAccount, EmailChangeCommit, HistoricalUserProfile,
   MagicLinkOtp, NewAccessToken, NewConnectedAccount, NewSession, PasswordResetCommit, PasswordUpdateCommit,
   SessionGroupLink, SessionRevocationBarrier, SessionRevocationCommit, SessionRevocationTarget, UpdateAuthUser,
-  UserAdminRoleCommit, UserDeletionCommit, UserSuspensionCommit, VerificationToken,
+  UserAdminRoleCommit, UserDeletionCommit, UserDeletionOptions, UserSuspensionCommit, VerificationToken,
 };
 
 /// Persistence port for all authentication artefacts.
@@ -69,7 +69,20 @@ pub trait AuthStore: Send + Sync {
 
   /// Lock the user, capture its safe snapshot and credential IDs, then perform
   /// the established content/ownership cleanup and account deletion atomically.
-  async fn commit_user_deletion(&self, user_id: Uuid) -> AuthResult<UserDeletionCommit>;
+  async fn commit_user_deletion(&self, user_id: Uuid) -> AuthResult<UserDeletionCommit> {
+    self
+      .commit_user_deletion_with_options(user_id, UserDeletionOptions::default())
+      .await
+  }
+
+  /// Lock the user and atomically commit deletion according to `options`
+  /// (optional atomic display-name anonymization and shared-workspace transfer
+  /// pre-flight gate).
+  async fn commit_user_deletion_with_options(
+    &self,
+    user_id: Uuid,
+    options: UserDeletionOptions,
+  ) -> AuthResult<UserDeletionCommit>;
   /// Atomically replace a user's password hash and revoke every existing
   /// session. Direct administrative password-setting paths must use this
   /// operation instead of composing two independently fallible writes.
@@ -93,6 +106,8 @@ pub trait AuthStore: Send + Sync {
   async fn set_email_verified(&self, user_id: Uuid, verified_at: DateTime<Utc>) -> AuthResult<()>;
   async fn create_session(&self, session: NewSession) -> AuthResult<AuthSession>;
   async fn get_session(&self, session_id: Uuid) -> AuthResult<Option<AuthSession>>;
+  /// List all active (non-revoked, unexpired) sessions for `user_id`, newest first.
+  async fn list_active_user_sessions(&self, user_id: Uuid, now: DateTime<Utc>) -> AuthResult<Vec<AuthSession>>;
   async fn refresh_session(
     &self,
     session_id: Uuid,

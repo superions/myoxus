@@ -490,6 +490,46 @@ export const StructureTreeLink = forwardRef<
   );
 });
 
+export type StructureTreeTriggerProps = PropsWithChildren<
+  HTMLAttributes<HTMLSpanElement> & {
+    disabled?: boolean;
+    "data-myoxus-ui-role"?: string;
+  }
+>;
+
+/**
+ * Interactive primary trigger for non-link tree rows, kept as a sibling to
+ * disclosure and trailing action controls to prevent nested interactive elements.
+ */
+export const StructureTreeTrigger = forwardRef<
+  HTMLSpanElement,
+  StructureTreeTriggerProps
+>(function StructureTreeTrigger(
+  {
+    children,
+    className,
+    disabled,
+    tabIndex,
+    "data-myoxus-ui-role": uiRole = "structure-tree-trigger",
+    ...props
+  },
+  ref,
+) {
+  return (
+    <span
+      {...props}
+      ref={ref}
+      role="button"
+      aria-disabled={disabled || undefined}
+      tabIndex={disabled ? undefined : (tabIndex ?? 0)}
+      className={joinClassName(STRUCTURE_TREE_CLASS_NAMES.link, className)}
+      data-myoxus-ui-role={uiRole}
+    >
+      {children}
+    </span>
+  );
+});
+
 export const StructureTreeContent = forwardRef<
   HTMLDivElement,
   StructureTreeDivProps & {

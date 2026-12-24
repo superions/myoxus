@@ -727,7 +727,35 @@ pub(crate) async fn worker_image_proxy_handler(
       Json(json!({"name":"BAD_REQUEST","message":"Response too large"})),
     ));
   }
-  Ok(([(axum::http::header::CONTENT_TYPE, content_type)], body))
+  let (final_content_type, final_body) = prepare_proxied_image_response(&content_type, body.as_ref())?;
+  Ok((
+    [
+      (axum::http::header::CONTENT_TYPE, final_content_type),
+      (axum::http::header::CONTENT_SECURITY_POLICY, "sandbox".to_string()),
+      (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+      (axum::http::header::CONTENT_DISPOSITION, "inline".to_string()),
+    ],
+    final_body,
+  ))
+}
+
+fn prepare_proxied_image_response(content_type: &str, body: &[u8]) -> Result<(String, bytes::Bytes), ProxyError> {
+  let base_mime = content_type
+    .split(';')
+    .next()
+    .unwrap_or(content_type)
+    .trim()
+    .to_ascii_lowercase();
+  if base_mime == "image/svg+xml" {
+    let sanitized = myoxus_application::svg_sanitizer::sanitize_svg(body).map_err(|_| {
+      (
+        StatusCode::BAD_REQUEST,
+        Json(json!({"name":"BAD_REQUEST","message":"Invalid or unsafe SVG image"})),
+      )
+    })?;
+    return Ok(("image/svg+xml".to_string(), bytes::Bytes::from(sanitized.bytes)));
+  }
+  Ok((content_type.to_string(), bytes::Bytes::copy_from_slice(body)))
 }
 
 /// `GET /user` — thin alias that returns the currently authenticated user.
@@ -941,5 +969,25 @@ mod tests {
     // No DNS lookup remains in validation; this must not panic or fail.
     let url = reqwest::Url::parse("https://example.com").unwrap();
     assert!(validate_proxy_url(&url, 3001).await.is_ok());
+  }
+
+  /// V1P2-18 Area 3: proxied SVG images must be sanitized through the unified
+  /// AST sanitizer and fail closed on active embedded payloads.
+  #[test]
+  fn image_proxy_sanitizes_svg_and_fails_closed_on_nested_html() {
+    let scripted_svg =
+      br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>alert(1)</script><rect width="10" height="10"/></svg>"#;
+    let (ct, body) = prepare_proxied_image_response("image/svg+xml; charset=utf-8", scripted_svg)
+      .expect("sanitizable SVG must succeed");
+    assert_eq!(ct, "image/svg+xml");
+    let text = std::str::from_utf8(&body).expect("utf8 sanitized svg");
+    assert!(!text.contains("<script"), "script tag must be stripped: {text}");
+
+    let nested_html_svg =
+      br#"<svg xmlns="http://www.w3.org/2000/svg"><image href="data:text/html,<script>alert(1)</script>"/></svg>"#;
+    assert!(
+      prepare_proxied_image_response("image/svg+xml", nested_html_svg).is_err(),
+      "nested HTML data URI in SVG must fail closed"
+    );
   }
 }

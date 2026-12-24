@@ -61,7 +61,7 @@ export function DashboardChartAxis({
       justify="space-between"
       wrap="nowrap"
       style={{
-        color: cssVar("placeholderColor"),
+        color: cssVar("textSecondaryColor"),
         fontVariantNumeric: "tabular-nums",
         ...style,
       }}
@@ -148,7 +148,7 @@ export function DashboardSignalLabels({
       justify="space-between"
       wrap="nowrap"
       style={{
-        color: cssVar("placeholderColor"),
+        color: cssVar("textSecondaryColor"),
       }}
       data-myoxus-ui-role="dashboard-signal-labels"
     >

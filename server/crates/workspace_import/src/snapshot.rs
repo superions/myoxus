@@ -138,6 +138,8 @@ pub(crate) fn decode_archive(
     assets: archive.assets,
     directories: Vec::new(),
     unwrapped_root_dir: None,
+    homepage_source_id: None,
+    space_key: None,
     omitted_counts,
     diagnostics: Vec::new(),
   })

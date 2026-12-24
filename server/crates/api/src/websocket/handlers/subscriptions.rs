@@ -12,25 +12,29 @@ use tokio::sync::broadcast;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
+use myoxus_application::doc::DocLoadCancellation;
+
 use crate::state::ApiState;
 
 use super::super::fanout::{copilot_ui_fanout_tx, database_fanout_tx, notification_fanout_tx};
 use super::super::state::{
-  SOCKET_USER_MAP, is_copilot_subscribed, is_notification_subscribed, record_notification_delivery,
+  SOCKET_USER_MAP, is_copilot_subscribed, is_notification_subscribed, record_notification_delivery, socket_cancellation,
 };
 use super::super::types::{
   CopilotUiEventEnvelope, CopilotUiFanoutMessage, DatabaseChangeFanoutMessage, NotificationFanoutMessage,
   NotificationPushEnvelope,
 };
 
-/// Spawn per-socket notification and Copilot fanout loops.
+/// Spawn per-socket notification, Copilot, and Database fanout loops.
 ///
-/// Not async — spawns two background tasks and returns immediately.
-/// Auth is already guaranteed by the time this is called (`auth_middleware`).
+/// Each task exits immediately when the socket's [`DocLoadCancellation`] fires
+/// on disconnect, session revocation, or shutdown so closed sockets never leak
+/// tasks or retain strong [`SocketRef`] handles.
 pub(in crate::websocket) fn spawn_socket_subscriptions(socket: SocketRef, _state: Arc<ApiState>) {
   let auth_socket = socket.clone();
   tokio::spawn(async move {
-    let user_id = match SOCKET_USER_MAP.get(&auth_socket.id.to_string()).map(|v| *v) {
+    let socket_id = auth_socket.id.to_string();
+    let user_id = match SOCKET_USER_MAP.get(&socket_id).map(|v| *v) {
       Some(id) => id,
       None => {
         // Should never happen — middleware guarantees auth before on_connect
@@ -39,50 +43,63 @@ pub(in crate::websocket) fn spawn_socket_subscriptions(socket: SocketRef, _state
         return;
       }
     };
-    SOCKET_USER_MAP.insert(auth_socket.id.to_string(), user_id);
+    let Some(cancellation) = socket_cancellation(&socket_id) else {
+      debug!(sid = %auth_socket.id, "socket already disconnected before fanout subscriptions started");
+      return;
+    };
+    SOCKET_USER_MAP.insert(socket_id.clone(), user_id);
     info!(user_id = %user_id, sid = %auth_socket.id, "websocket: client connected");
 
     // Start notification fanout loop
-    let fanout_socket = auth_socket.clone();
-    let fanout_socket_id = auth_socket.id.to_string();
     let fanout_rx = notification_fanout_tx().subscribe();
     tokio::spawn(run_notification_fanout_loop(
-      fanout_socket,
-      fanout_socket_id,
+      auth_socket.clone(),
+      socket_id.clone(),
       user_id,
       fanout_rx,
+      cancellation.clone(),
     ));
 
     // Start copilot fanout loop
-    let copilot_socket = auth_socket.clone();
-    let copilot_socket_id = auth_socket.id.to_string();
     let copilot_rx = copilot_ui_fanout_tx().subscribe();
     tokio::spawn(run_copilot_fanout_loop(
-      copilot_socket,
-      copilot_socket_id,
+      auth_socket.clone(),
+      socket_id.clone(),
       user_id,
       copilot_rx,
+      cancellation.clone(),
     ));
 
     if let Some(tx) = database_fanout_tx() {
-      let database_socket = auth_socket.clone();
-      let database_socket_id = auth_socket.id.to_string();
       tokio::spawn(run_database_fanout_loop(
-        database_socket,
-        database_socket_id,
+        auth_socket,
+        socket_id,
         tx.subscribe(),
+        cancellation,
       ));
     }
   });
+}
+
+async fn recv_or_cancelled<T: Clone>(
+  rx: &mut broadcast::Receiver<T>,
+  cancellation: &DocLoadCancellation,
+) -> Option<Result<T, broadcast::error::RecvError>> {
+  tokio::select! {
+    biased;
+    _ = cancellation.cancelled() => None,
+    recv = rx.recv() => Some(recv),
+  }
 }
 
 async fn run_database_fanout_loop(
   socket: SocketRef,
   socket_id: String,
   mut rx: broadcast::Receiver<DatabaseChangeFanoutMessage>,
+  cancellation: DocLoadCancellation,
 ) {
-  loop {
-    match rx.recv().await {
+  while let Some(recv) = recv_or_cancelled(&mut rx, &cancellation).await {
+    match recv {
       Ok(message) => {
         let joined = if message.workspace_hint {
           super::super::state::has_space_membership(
@@ -123,9 +140,10 @@ async fn run_notification_fanout_loop(
   socket_id: String,
   user_id: Uuid,
   mut rx: broadcast::Receiver<NotificationFanoutMessage>,
+  cancellation: DocLoadCancellation,
 ) {
-  loop {
-    match rx.recv().await {
+  while let Some(recv) = recv_or_cancelled(&mut rx, &cancellation).await {
+    match recv {
       Ok(message) => {
         if message.user_id != user_id {
           continue;
@@ -157,9 +175,10 @@ async fn run_copilot_fanout_loop(
   socket_id: String,
   user_id: Uuid,
   mut rx: broadcast::Receiver<CopilotUiFanoutMessage>,
+  cancellation: DocLoadCancellation,
 ) {
-  loop {
-    match rx.recv().await {
+  while let Some(recv) = recv_or_cancelled(&mut rx, &cancellation).await {
+    match recv {
       Ok(message) => {
         if message.user_id != user_id {
           continue;
@@ -174,7 +193,8 @@ async fn run_copilot_fanout_loop(
           payload: message.payload,
         };
         if let Err(error) = socket.emit("copilot:event", &json!({ "data": envelope })) {
-          warn!(sid = %socket_id, error = %error, "failed to emit copilot event");
+          debug!(sid = %socket_id, error = %error, "socket closed while pushing copilot event");
+          break;
         }
       }
       Err(broadcast::error::RecvError::Closed) => break,
@@ -182,5 +202,32 @@ async fn run_copilot_fanout_loop(
         warn!(sid = %socket_id, %user_id, skipped, "copilot event fanout lag detected");
       }
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use myoxus_application::doc::DocLoadCancellationReason;
+
+  use super::*;
+  use crate::websocket::state::{cancel_socket_doc_loads, register_socket_doc_load_state};
+
+  #[tokio::test]
+  async fn fanout_wait_exits_immediately_on_socket_disconnect() {
+    let socket_id = format!("fanout-cancel-{}", Uuid::new_v4());
+    register_socket_doc_load_state(&socket_id);
+    let cancellation = socket_cancellation(&socket_id).expect("registered socket cancellation");
+    let (_tx, mut rx) = broadcast::channel::<u8>(8);
+
+    let waiter = tokio::spawn(async move { recv_or_cancelled(&mut rx, &cancellation).await });
+    tokio::task::yield_now().await;
+
+    cancel_socket_doc_loads(&socket_id, DocLoadCancellationReason::Disconnect);
+    let result = tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
+      .await
+      .expect("fanout wait must exit immediately on disconnect")
+      .expect("fanout task join");
+    assert!(result.is_none());
+    assert!(socket_cancellation(&socket_id).is_none());
   }
 }

@@ -128,7 +128,7 @@ async fn inv_cfg_setup_status_uses_structured_runtime_contract_and_persisted_com
     .collect::<Vec<_>>();
   assert_eq!(
     method_codes,
-    vec!["password", "magic_link", "google", "github", "oidc", "apple"],
+    vec!["password", "magic_link", "google", "github", "oidc", "apple", "saml"],
     "GraphQL must project the stable complete method set in deterministic order"
   );
   assert!(

@@ -147,6 +147,9 @@ pub struct StorageAdapter {
   op: Operator,
   /// Which backend is active.
   backend: StorageBackend,
+  /// Root directory path when using [`StorageBackend::Fs`] (used for
+  /// non-destructive live readiness `stat` checks).
+  fs_root: Option<PathBuf>,
   /// Per-attempt I/O timeout for S3 operations.
   io_timeout: Duration,
   /// Maximum number of attempts for each S3 operation.
@@ -188,6 +191,7 @@ impl StorageAdapter {
     Ok(Self {
       op,
       backend: StorageBackend::Fs,
+      fs_root: Some(PathBuf::from(root)),
       io_timeout: DEFAULT_S3_IO_TIMEOUT,
       s3_max_attempts: DEFAULT_S3_MAX_ATTEMPTS,
       multipart_sessions: Arc::new(RwLock::new(HashMap::new())),
@@ -265,6 +269,7 @@ impl StorageAdapter {
     Ok(Self {
       op,
       backend: StorageBackend::S3,
+      fs_root: None,
       io_timeout,
       s3_max_attempts,
       multipart_sessions: Arc::new(RwLock::new(HashMap::new())),
@@ -1039,6 +1044,34 @@ impl BlobStoragePort for StorageAdapter {
       }
     }
     Ok(())
+  }
+
+  #[instrument(skip_all)]
+  async fn probe_readiness(&self) -> PortResult<()> {
+    match self.backend {
+      StorageBackend::Fs => {
+        let Some(root) = &self.fs_root else {
+          return Err(PortError::Transport("local storage root path is missing".to_string()));
+        };
+        let meta = tokio::fs::metadata(root)
+          .await
+          .map_err(|err| PortError::Transport(format!("local storage root stat failed: {err}")))?;
+        if !meta.is_dir() {
+          return Err(PortError::Transport(
+            "local storage root is not a directory".to_string(),
+          ));
+        }
+        Ok(())
+      }
+      StorageBackend::S3 => self
+        .list_prefix(BlobListRequest {
+          prefix: String::new(),
+          cursor: None,
+          limit: 1,
+        })
+        .await
+        .map(|_| ()),
+    }
   }
 
   #[instrument(skip(self, data))]

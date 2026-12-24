@@ -150,6 +150,15 @@ describe("OverflowTabsList", () => {
       expect(screen.queryByRole("tab", { name: "View 3" })).toBeNull();
     });
 
+    const tablist = screen.getByRole("tablist");
+    expect(
+      Array.from(tablist.children).every(
+        (child) =>
+          child.getAttribute("role") === "presentation" ||
+          child.getAttribute("role") === "tab",
+      ),
+    ).toBe(true);
+
     const activeTab = screen.getByRole("tab", {
       name: "Quarterly roadmap with a deliberately long active name",
     });

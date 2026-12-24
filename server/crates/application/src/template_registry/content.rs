@@ -100,9 +100,12 @@ pub(crate) fn prepare_document(content: &[u8], limits: TemplateRegistryZipLimits
       yjs::snapshot_blocks_to_yjs(&blocks).map_err(AuthError::InvalidInput)?
     }
     DecodedDocumentContent::YjsV1(update) => update,
-    DecodedDocumentContent::MarkdownUtf8(_) => {
+    DecodedDocumentContent::MarkdownUtf8(_)
+    | DecodedDocumentContent::HtmlUtf8(_)
+    | DecodedDocumentContent::CsvUtf8(_)
+    | DecodedDocumentContent::ConfluenceXhtmlUtf8(_) => {
       return Err(AuthError::InvalidInput(
-        "template content cannot be materialized from unprepared Markdown".into(),
+        "template content cannot be materialized from unprepared source documents".into(),
       ));
     }
   };

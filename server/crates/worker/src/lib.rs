@@ -33,6 +33,7 @@ pub mod pdf_pipeline;
 pub mod queue;
 pub mod runtime;
 pub mod scheduler;
+pub mod trace_context;
 
 pub use config::{JobConfigSnapshot, QueueConfig, RuntimeConfig, TerminalRetentionPolicy};
 pub use job::{BackoffStrategy, Job, JobCounts, JobError, JobOptions, JobStatus};
@@ -43,6 +44,6 @@ pub use pdf_export_handler::{
 };
 pub use pdf_export_metrics::{NoopPdfExportMetrics, PdfExportMetrics, PdfExportOutcome};
 pub use pdf_pipeline::{SyncRenderInputs, SyncRenderOutcome, try_sync_render};
-pub use queue::{QueueError, QueueResult, RedisQueue};
+pub use queue::{DirectRedisConnectionFactory, QueueError, QueueResult, RedisConnectionFactory, RedisQueue};
 pub use runtime::{JobHandler, WorkerRuntime};
 pub use scheduler::SchedulerCutoverGuard;

@@ -91,10 +91,27 @@ impl AdminUserService {
   pub async fn delete(
     &self,
     user_id: Uuid,
+    actor: AuditActor,
+    source: &'static str,
+  ) -> AuthResult<crate::auth::UserDeletionCommit> {
+    self
+      .delete_with_options(user_id, crate::auth::UserDeletionOptions::default(), actor, source)
+      .await
+  }
+
+  /// Permanently delete the account with explicit GDPR erasure options
+  /// (atomic display-name anonymization and shared-workspace pre-flight gate).
+  /// Audits only the retained identity, never the old email or `avatar_key`.
+  #[instrument(skip_all, fields(user_id = %user_id))]
+  pub async fn delete_with_options(
+    &self,
+    user_id: Uuid,
+    options: crate::auth::UserDeletionOptions,
     mut actor: AuditActor,
     source: &'static str,
   ) -> AuthResult<crate::auth::UserDeletionCommit> {
-    let commit = self.auth.delete_account_with_commit(user_id).await?;
+    let anonymized = options.anonymize_name.is_some();
+    let commit = self.auth.delete_account_with_options(user_id, options).await?;
     let actor_id = actor.user_id;
     if actor_id == Some(user_id) {
       actor.label = commit.user.name.clone();
@@ -110,7 +127,12 @@ impl AdminUserService {
           Some(serde_json::json!({"userId":user_id,"name":commit.user.name})),
           None,
         )
-        .with_metadata(serde_json::json!({"source":source,"actor_user_id":actor_id})),
+        .with_metadata(serde_json::json!({
+          "source": source,
+          "actor_user_id": actor_id,
+          "anonymized_name": anonymized,
+          "transferred_shared_workspaces": commit.transferred_shared_workspace_ids.len(),
+        })),
       )
       .await;
     Ok(commit)

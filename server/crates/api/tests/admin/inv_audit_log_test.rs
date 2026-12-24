@@ -389,3 +389,333 @@ async fn inv_audit08_sensitive_config_not_stored_in_audit() {
     .await
     .expect("cleanup sensitive config row");
 }
+
+// ─── INV-AUDIT-09 ────────────────────────────────────────────────────────────
+// RetentionService::clean_audit_logs skips when retention_days == 0 and purges
+// only expired rows when retention_days > 0.
+
+#[tokio::test]
+async fn inv_audit09_retention_purges_only_expired_rows_and_skips_when_zero() {
+  let (_app, pool, _auth_store) = helpers::setup_app_with_audit().await;
+  let tag = format!("audit09-ret-{}", Uuid::new_v4().simple());
+  let old_id = Uuid::new_v4();
+  let recent_id = Uuid::new_v4();
+
+  sqlx::query(
+    "INSERT INTO admin_audit_log (id, event_key, category, created_at)
+     VALUES ($1, $2, 'config', NOW() - interval '60 days'),
+            ($3, $4, 'config', NOW() - interval '1 day')",
+  )
+  .bind(old_id)
+  .bind(format!("{tag}-old"))
+  .bind(recent_id)
+  .bind(format!("{tag}-recent"))
+  .execute(&pool)
+  .await
+  .expect("seed retention rows");
+
+  let retention = myoxus_application::maintenance::RetentionService::new(std::sync::Arc::new(
+    myoxus_infrastructure::maintenance::SqlxRetentionRepository::new(pool.clone()),
+  ));
+
+  // retention_days == 0 disables cleanup completely.
+  let deleted_zero = retention.clean_audit_logs(0).await.expect("retention=0");
+  assert_eq!(deleted_zero, 0, "retention_days=0 must never purge rows");
+  let old_present: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM admin_audit_log WHERE id = $1)")
+    .bind(old_id)
+    .fetch_one(&pool)
+    .await
+    .expect("check old row");
+  assert!(old_present, "old row must remain when retention_days=0");
+
+  // retention_days == 30 purges the 60-day-old row while retaining the 1-day-old row.
+  let deleted_thirty = retention.clean_audit_logs(30).await.expect("retention=30");
+  assert!(deleted_thirty >= 1, "expected at least 1 expired audit row purged");
+
+  let remaining: (bool, bool) = sqlx::query_as(
+    "SELECT EXISTS(SELECT 1 FROM admin_audit_log WHERE id = $1),
+            EXISTS(SELECT 1 FROM admin_audit_log WHERE id = $2)",
+  )
+  .bind(old_id)
+  .bind(recent_id)
+  .fetch_one(&pool)
+  .await
+  .expect("check post-purge rows");
+  assert_eq!(remaining, (false, true), "only expired row must be deleted");
+
+  sqlx::query("DELETE FROM admin_audit_log WHERE id = ANY($1)")
+    .bind(vec![old_id, recent_id])
+    .execute(&pool)
+    .await
+    .expect("cleanup audit09 retention rows");
+}
+
+// ─── INV-AUDIT-10 ────────────────────────────────────────────────────────────
+// Durable SIEM watermark delivers both AuditRecorder::record and transactional
+// PgAuditLogStore::record_in_tx events with HMAC-SHA256 signing, recursive
+// sensitive-leaf redaction, retryable 5xx handling, and production SSRF denial.
+
+#[tokio::test]
+async fn inv_audit10_siem_watermark_delivers_recorder_and_in_tx_with_hmac_redaction_retry_and_ssrf_guard() {
+  use axum::{Router, body::Bytes, extract::State, http::HeaderMap, http::StatusCode, routing::post};
+  use hmac::{Hmac, KeyInit, Mac};
+  use myoxus_application::audit::{
+    AUDIT_REDACTED_VALUE, AuditActor, AuditCategory, AuditEvent, AuditExportRecord, AuditRecorder, AuditSiemSinkPort,
+  };
+  use myoxus_domain::audit::AuditCursor;
+  use myoxus_infrastructure::audit::{HttpAuditSiemSink, PgAuditLogStore};
+  use myoxus_worker::{Job, JobError, JobHandler};
+  use sha2::Sha256;
+  use std::collections::HashMap;
+  use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+  };
+  use tokio::sync::{Mutex, RwLock};
+
+  let (_app, pool, _auth_store) = helpers::setup_app_with_audit().await;
+  let tag = format!("audit10-siem-{}", Uuid::new_v4().simple());
+  let store = Arc::new(PgAuditLogStore::new(pool.clone()));
+
+  // Position watermark at the current tail so only events from this test are claimed.
+  let previous_watermark = store.siem_watermark().await.expect("read watermark");
+  let baseline_tail: Option<(chrono::DateTime<chrono::Utc>, Uuid)> =
+    sqlx::query_as("SELECT created_at, id FROM admin_audit_log ORDER BY created_at DESC, id DESC LIMIT 1")
+      .fetch_optional(&pool)
+      .await
+      .expect("query tail");
+  store
+    .set_siem_watermark(baseline_tail.map(|(created_at, id)| AuditCursor { created_at, id }))
+    .await
+    .expect("seed watermark");
+
+  // 1. Write one event through AuditRecorder::record and one through transactional record_in_tx.
+  let recorder = AuditRecorder::new(store.clone());
+  let secret_a = format!("topsecret-a-{}", Uuid::new_v4().simple());
+  let secret_b = format!("topsecret-b-{}", Uuid::new_v4().simple());
+  recorder
+    .record(AuditEvent::mutation(
+      format!("{tag}.recorder"),
+      AuditCategory::Auth,
+      None,
+      AuditActor::scim_token(Uuid::new_v4()),
+      None,
+      Some(json!({
+        "secret": secret_a,
+        "credential_type": "scim_token",
+        "nested": { "apiKey": secret_b, "safeField": "visible-recorder" }
+      })),
+    ))
+    .await;
+
+  let mut tx = pool.begin().await.expect("begin tx");
+  PgAuditLogStore::record_in_tx(
+    &mut tx,
+    &AuditEvent::mutation(
+      format!("{tag}.in_tx"),
+      AuditCategory::Config,
+      None,
+      AuditActor::system(),
+      None,
+      Some(json!({ "password": "raw-tx-password", "safeTx": "visible-in-tx" })),
+    ),
+  )
+  .await
+  .expect("record_in_tx");
+  tx.commit().await.expect("commit tx");
+
+  // 2. Claim committed batch past watermark.
+  let captured_entries: Arc<Mutex<Vec<myoxus_domain::audit::AuditEntry>>> = Arc::new(Mutex::new(Vec::new()));
+  let sink_entries = captured_entries.clone();
+  let drained = store
+    .drain_siem_batch(100, |entries| {
+      let sink_entries = sink_entries.clone();
+      async move {
+        sink_entries.lock().await.extend(entries);
+        Ok(())
+      }
+    })
+    .await
+    .expect("drain_siem_batch");
+  assert!(drained >= 2, "expected both recorder and in_tx rows to drain");
+
+  let entries = captured_entries.lock().await.clone();
+  let test_records: Vec<AuditExportRecord> = entries
+    .iter()
+    .filter(|e| e.event_key.starts_with(&tag))
+    .map(AuditExportRecord::from)
+    .collect();
+  assert_eq!(
+    test_records.len(),
+    2,
+    "watermark batch must include both AuditRecorder and record_in_tx rows"
+  );
+
+  // 3. Spin up local mock SIEM receiver returning 503 once, then 200.
+  #[derive(Clone)]
+  struct ReceiverState {
+    attempts: Arc<AtomicUsize>,
+    received: Arc<Mutex<Vec<(String, String, String, Vec<u8>)>>>,
+  }
+  let receiver_state = ReceiverState {
+    attempts: Arc::new(AtomicUsize::new(0)),
+    received: Arc::new(Mutex::new(Vec::new())),
+  };
+  let app_rx = Router::new()
+    .route(
+      "/siem",
+      post(
+        |State(st): State<ReceiverState>, headers: HeaderMap, body: Bytes| async move {
+          let attempt = st.attempts.fetch_add(1, Ordering::SeqCst);
+          if attempt == 0 {
+            return StatusCode::SERVICE_UNAVAILABLE;
+          }
+          let ct = headers
+            .get("content-type")
+            .map(|v| v.to_str().expect("content-type ascii"))
+            .unwrap_or("")
+            .to_string();
+          let ts = headers
+            .get("x-myoxus-timestamp")
+            .map(|v| v.to_str().expect("timestamp ascii"))
+            .unwrap_or("")
+            .to_string();
+          let sig = headers
+            .get("x-myoxus-signature-256")
+            .map(|v| v.to_str().expect("signature ascii"))
+            .unwrap_or("")
+            .to_string();
+          st.received.lock().await.push((ct, ts, sig, body.to_vec()));
+          StatusCode::OK
+        },
+      ),
+    )
+    .with_state(receiver_state.clone());
+
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+    .await
+    .expect("bind loopback SIEM mock");
+  let addr = listener.local_addr().expect("local addr");
+  let server_handle = tokio::spawn(async move {
+    let _ = axum::serve(listener, app_rx).await;
+  });
+
+  let signing_secret = "siem-hmac-test-secret";
+  let endpoint_url = format!("http://{addr}/siem");
+  let base_config = Arc::new(myoxus_api::config::AppConfig::load().expect("load baseline config"));
+  let overrides = Arc::new(RwLock::new(myoxus_api::config_reload::ConfigOverrides::new(
+    HashMap::from([
+      ("audit.siem.enabled".to_string(), json!(true)),
+      ("audit.siem.endpoint".to_string(), json!(endpoint_url)),
+      ("audit.siem.secret".to_string(), json!(signing_secret)),
+      ("audit.siem.timeout_seconds".to_string(), json!(5)),
+    ]),
+  )));
+
+  let payload = myoxus_api::runtime::workers::audit_siem::AuditSiemBatchJobPayload {
+    delivery_id: format!("audit-siem:{tag}"),
+    records: test_records,
+  };
+  let job = Job {
+    id: format!("job-{tag}"),
+    name: myoxus_api::runtime::workers::audit_siem::AUDIT_SIEM_DELIVER_JOB.to_string(),
+    data: serde_json::to_value(&payload).expect("serialize job"),
+    opts: myoxus_worker::JobOptions {
+      max_attempts: 5,
+      ..Default::default()
+    },
+    timestamp: chrono::Utc::now().timestamp_millis(),
+    attempts_made: 0,
+    finished_on: None,
+    failed_reason: None,
+    heartbeat: None,
+    return_value: None,
+    trace_context: None,
+  };
+
+  // Production SSRF sink MUST reject loopback & metadata addresses permanently.
+  let prod_sink: Arc<dyn AuditSiemSinkPort> = Arc::new(HttpAuditSiemSink::new(None).expect("prod sink"));
+  let prod_handler = myoxus_api::runtime::workers::audit_siem::AuditSiemQueueHandler {
+    config: base_config.clone(),
+    config_overrides: overrides.clone(),
+    sink: prod_sink,
+  };
+  let ssrf_err = prod_handler
+    .process(&job)
+    .await
+    .expect_err("production SIEM sink must reject loopback endpoint");
+  assert!(
+    matches!(ssrf_err, JobError::Permanent(_)),
+    "SSRF denial must be permanent, got: {ssrf_err:?}"
+  );
+
+  // Test loopback sink proves retryable 503 -> 200 delivery with verified HMAC & redaction.
+  let loopback_sink: Arc<dyn AuditSiemSinkPort> =
+    Arc::new(HttpAuditSiemSink::new_allowing_loopback(None).expect("loopback sink"));
+  let handler = myoxus_api::runtime::workers::audit_siem::AuditSiemQueueHandler {
+    config: base_config,
+    config_overrides: overrides,
+    sink: loopback_sink,
+  };
+  let first_attempt = handler
+    .process(&job)
+    .await
+    .expect_err("first attempt receiving 503 must fail retryably");
+  assert!(
+    matches!(first_attempt, JobError::Retryable(_)),
+    "503 must be retryable, got: {first_attempt:?}"
+  );
+  let second_attempt = handler
+    .process(&job)
+    .await
+    .expect("second attempt must succeed")
+    .expect("result payload");
+  assert_eq!(second_attempt["delivered"], 2);
+  assert_eq!(second_attempt["status"], 200);
+
+  let received = receiver_state.received.lock().await;
+  assert_eq!(received.len(), 1);
+  let (ct, ts, sig, body) = &received[0];
+  assert_eq!(ct, "application/x-ndjson");
+  assert!(!ts.is_empty());
+
+  // Verify HMAC-SHA256 signature over "{ts}.{body}"
+  let mut mac = Hmac::<Sha256>::new_from_slice(signing_secret.as_bytes()).expect("hmac");
+  mac.update(ts.as_bytes());
+  mac.update(b".");
+  mac.update(body);
+  let expected_sig = format!("sha256={}", hex::encode(mac.finalize().into_bytes()));
+  assert_eq!(sig, &expected_sig, "HMAC-SHA256 signature mismatch");
+
+  let body_text = String::from_utf8(body.clone()).expect("utf8 ndjson");
+  assert!(!body_text.contains(&secret_a), "secret_a leaked into SIEM payload");
+  assert!(!body_text.contains(&secret_b), "secret_b leaked into SIEM payload");
+  assert!(
+    !body_text.contains("raw-tx-password"),
+    "tx password leaked into SIEM payload"
+  );
+  let lines: Vec<serde_json::Value> = body_text
+    .lines()
+    .map(|line| serde_json::from_str(line).expect("valid ndjson line"))
+    .collect();
+  assert_eq!(lines.len(), 2);
+  assert_eq!(lines[0]["event_key"], format!("{tag}.recorder"));
+  assert_eq!(lines[0]["new_value"]["secret"], AUDIT_REDACTED_VALUE);
+  assert_eq!(lines[0]["new_value"]["nested"]["apiKey"], AUDIT_REDACTED_VALUE);
+  assert_eq!(lines[0]["new_value"]["nested"]["safeField"], "visible-recorder");
+  assert_eq!(lines[0]["new_value"]["credential_type"], "scim_token");
+  assert_eq!(lines[1]["event_key"], format!("{tag}.in_tx"));
+  assert_eq!(lines[1]["new_value"]["password"], AUDIT_REDACTED_VALUE);
+  assert_eq!(lines[1]["new_value"]["safeTx"], "visible-in-tx");
+
+  server_handle.abort();
+  store
+    .set_siem_watermark(previous_watermark)
+    .await
+    .expect("restore SIEM watermark");
+  sqlx::query("DELETE FROM admin_audit_log WHERE event_key LIKE $1")
+    .bind(format!("{tag}%"))
+    .execute(&pool)
+    .await
+    .expect("cleanup audit10 SIEM rows");
+}

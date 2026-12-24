@@ -12,6 +12,8 @@
 import { CaBundleManagement } from "./ca-bundle-management";
 import { OidcGroupPicker } from "./oidc-group-picker";
 import { useOidcGroupDirectory } from "./oidc-group-directory";
+import { SamlSettingsTab } from "./saml-tab";
+import { ScimSettingsTab } from "./scim-tab";
 import { UserFriendlyError } from "@myoxus/error";
 import {
   adminConfigValuesQuery,
@@ -280,6 +282,24 @@ const AUTH_FIELDS: ConfigFieldDef[] = [
     label: "admin.security.auth.magic-link-ttl.label",
     desc: "admin.performance.field.magic-link-ttl.desc",
   },
+  {
+    key: "mfa.require_for_admins",
+    type: "Boolean",
+    label: "admin.security.auth.mfa.require-for-admins.label",
+    desc: "admin.config.auth.mfa.requireForAdmins.desc",
+  },
+  {
+    key: "mfa.require_for_local_users",
+    type: "Boolean",
+    label: "admin.security.auth.mfa.require-for-local-users.label",
+    desc: "admin.config.auth.mfa.requireForLocalUsers.desc",
+  },
+  {
+    key: "mfa.issuer",
+    type: "String",
+    label: "admin.security.auth.mfa.issuer.label",
+    desc: "admin.config.auth.mfa.issuer.desc",
+  },
 ];
 
 const CORS_FIELDS: ConfigFieldDef[] = [
@@ -402,6 +422,17 @@ const AUTH_SECTIONS: readonly ConfigSectionDef[] = [
         "password_requirements",
         "password_reset_ttl_seconds",
         "magic_link_ttl_seconds",
+      ].includes(f.key),
+    ),
+  },
+  {
+    id: "auth-mfa",
+    titleKey: "admin.security.auth.section.mfa",
+    fields: AUTH_FIELDS.filter((f) =>
+      [
+        "mfa.require_for_admins",
+        "mfa.require_for_local_users",
+        "mfa.issuer",
       ].includes(f.key),
     ),
   },
@@ -2212,7 +2243,14 @@ function GlobalTlsTrust() {
   );
 }
 
-const SECURITY_TABS = ["auth", "oauth", "cors", "captcha"] as const;
+const SECURITY_TABS = [
+  "auth",
+  "oauth",
+  "saml",
+  "scim",
+  "cors",
+  "captcha",
+] as const;
 const SECURITY_OAUTH_SUMMARY_PROVIDERS = [
   "google",
   "github",
@@ -2223,6 +2261,7 @@ const SECURITY_OAUTH_SUMMARY_PROVIDERS = [
 export function SecurityPage() {
   const i18n = useI18n();
   const [activeTab, setActiveTab] = useUrlSyncedAdminTab(SECURITY_TABS, "auth");
+  const [samlDirty, setSamlDirty] = useState(false);
   const {
     appConfig,
     patchedAppConfig,
@@ -2282,6 +2321,8 @@ export function SecurityPage() {
   const configuredOauthCount = SECURITY_OAUTH_SUMMARY_PROVIDERS.filter(
     (provider) => oauthProviders?.[provider] != null,
   ).length;
+  const samlEnabled = Boolean(getByPath(authConfig, "saml.enabled"));
+  const scimEnabled = Boolean(getByPath(authConfig, "scim.enabled"));
   const captchaEnabled = Boolean(getByPath(captchaConfig, "enabled"));
 
   const signupSummaryValue = !hasLoadedSummaryConfig ? (
@@ -2314,6 +2355,34 @@ export function SecurityPage() {
                 <Badge tone={configuredOauthCount > 0 ? "success" : "neutral"}>
                   {new Intl.NumberFormat(i18n.language).format(
                     configuredOauthCount,
+                  )}
+                </Badge>
+              ) : (
+                "—"
+              ),
+            },
+            {
+              label: i18n.t("admin.security.tab.saml"),
+              value: hasLoadedSummaryConfig ? (
+                <Badge tone={samlEnabled ? "success" : "neutral"}>
+                  {i18n.t(
+                    samlEnabled
+                      ? "admin.common.active"
+                      : "admin.common.disabled",
+                  )}
+                </Badge>
+              ) : (
+                "—"
+              ),
+            },
+            {
+              label: i18n.t("admin.security.tab.scim"),
+              value: hasLoadedSummaryConfig ? (
+                <Badge tone={scimEnabled ? "success" : "neutral"}>
+                  {i18n.t(
+                    scimEnabled
+                      ? "admin.common.active"
+                      : "admin.common.disabled",
                   )}
                 </Badge>
               ) : (
@@ -2367,6 +2436,17 @@ export function SecurityPage() {
               testId: "security-tab-trigger-oauth",
             },
             {
+              value: "saml",
+              label: i18n.t("admin.security.tab.saml"),
+              testId: "security-tab-trigger-saml",
+              badge: samlDirty ? <StatusDot tone="warning" /> : undefined,
+            },
+            {
+              value: "scim",
+              label: i18n.t("admin.security.tab.scim"),
+              testId: "security-tab-trigger-scim",
+            },
+            {
               value: "cors",
               label: i18n.t("admin.security.tab.cors"),
               testId: "security-tab-trigger-cors",
@@ -2401,6 +2481,15 @@ export function SecurityPage() {
             </TabsContent>
             <TabsContent value="oauth" layout="stack">
               <OAuthSettingsTab appConfig={appConfig} />
+            </TabsContent>
+            <TabsContent value="saml" layout="stack">
+              <SamlSettingsTab
+                appConfig={appConfig}
+                onDirtyChange={setSamlDirty}
+              />
+            </TabsContent>
+            <TabsContent value="scim" layout="stack">
+              <ScimSettingsTab appConfig={appConfig} />
             </TabsContent>
             <TabsContent value="cors" layout="stack">
               <ConfigTab

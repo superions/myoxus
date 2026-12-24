@@ -13,7 +13,11 @@ import {
 import { createRef } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { InlineEdit, type InlineEditHandle } from "./inline-edit";
+import {
+  InlineContentTrigger,
+  InlineEdit,
+  type InlineEditHandle,
+} from "./inline-edit";
 import { MyoxusUIProvider } from "./provider";
 
 function renderInlineEdit(
@@ -51,7 +55,7 @@ describe("facade InlineEdit", () => {
       </MyoxusUIProvider>,
     );
 
-    const display = screen.getByRole("button", { name: "Task title" });
+    const display = screen.getByRole("button", { name: "Task title: Draft" });
     expect(display.dataset.myoxusUiRole).toBe("inline-edit-display");
     fireEvent.click(display);
     expect(parentClick).not.toHaveBeenCalled();
@@ -71,7 +75,7 @@ describe("facade InlineEdit", () => {
     expect(onChange).toHaveBeenCalledWith("Published title");
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByRole("button", { name: "Task title" }),
+        screen.getByRole("button", { name: "Task title: Published title" }),
       ),
     );
   });
@@ -101,6 +105,24 @@ describe("facade InlineEdit", () => {
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
     expect(onEscapeChange).not.toHaveBeenCalled();
     expect(screen.getByText("Draft")).not.toBeNull();
+  });
+
+  test("InlineContentTrigger preserves visible text from composite children in its accessible name", () => {
+    function CompositeValue({ text }: { text: string }) {
+      return <span>{text}</span>;
+    }
+
+    render(
+      <MyoxusUIProvider>
+        <InlineContentTrigger aria-label="Progress">
+          <CompositeValue text="100%" />
+        </InlineContentTrigger>
+      </MyoxusUIProvider>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Progress: 100%" });
+    expect(trigger.hasAttribute("aria-label")).toBe(false);
+    expect(trigger.dataset.myoxusUiRole).toBe("inline-content-trigger");
   });
 
   test("retains remote drafts but cancels them on explicit discard or rights loss", async () => {

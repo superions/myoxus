@@ -255,7 +255,8 @@ describe("facade notify bridge", () => {
       providerSource,
       "Mantine Notification typography must be owned by the Facade theme",
     ).toContain("Notification: Notification.extend");
-    expect(providerSource).toContain("title: controlTypographyStyle");
-    expect(providerSource).toContain("description: controlTypographyStyle");
+    expect(providerSource).toContain("...controlTypographyStyle");
+    expect(providerSource).toContain('color: cssVar("textSecondaryColor")');
+    expect(providerSource).toContain('color: cssVar("textPrimaryColor")');
   });
 });

@@ -27,6 +27,7 @@ for the complete convention.
 - [doc.*](#doc)
 - [doc_service.*](#doc_service)
 - [logging.*](#logging)
+- [tracing.*](#tracing)
 - [public_publishing.*](#public_publishing)
 - [Compatibility feature files](#compatibility-feature-files)
 - [oauth.*](#oauth)
@@ -182,6 +183,25 @@ must provide `vm.overcommit_memory=1` for reliable Redis forks and AOF rewrites.
 | `redis.cache_ttl_usage_seconds`      | `60` (1 minute)            | **integer**. Storage usage counter cache TTL. Lower value increases DB pressure but makes usage meters more responsive.                                                                     |
 | `redis.cache_ttl_git_status_seconds` | `120` (2 minutes)          | **integer**. Git sync status cache TTL. Controls how stale the git-sync status shown in the UI can be.                                                                                      |
 
+### Valkey/Redis Sentinel HA (`redis.sentinel.*`)
+
+Optional Valkey/Redis Sentinel primary discovery (`FileOnly`, restart required).
+When `master_name` and `nodes` are configured, all roles without a role-specific
+URL or Sentinel override resolve their active primary through Sentinel and
+automatically re-resolve on failover, disconnect, or `READONLY` responses. Leave
+unset to keep traditional single-endpoint `redis.url` behavior unchanged.
+
+| Field                              | Default | Type and description                                                                                                                                                              |
+| ---------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `redis.sentinel.master_name`       | `null`  | **string \| null** (`FileOnly`, restart). Monitored primary name (e.g. `"mymaster"`).                                                                                             |
+| `redis.sentinel.nodes`             | `[]`    | **array of strings** (`FileOnly`, restart). Sentinel node URLs (`redis://host:26379` or `rediss://host:26379`, never `#insecure`). Also accepts a comma-separated string via ENV. |
+| `redis.sentinel.db`                | `0`     | **integer** (`FileOnly`, restart). Logical database index selected on resolved Redis primaries.                                                                                   |
+| `redis.sentinel.username`          | `null`  | **string \| null** (`FileOnly`, restart). Optional Redis ACL username for resolved primaries.                                                                                     |
+| `redis.sentinel.password`          | `null`  | **string \| null** (`FileOnly`, sensitive, restart). Optional Redis authentication password for resolved primaries.                                                               |
+| `redis.sentinel.tls`               | `false` | **bool** (`FileOnly`, restart). Connect to Sentinel-resolved primaries over verified TLS using native roots plus `tls.additional_ca_bundle_path`.                                 |
+| `redis.sentinel.sentinel_username` | `null`  | **string \| null** (`FileOnly`, restart). Optional Sentinel ACL username.                                                                                                         |
+| `redis.sentinel.sentinel_password` | `null`  | **string \| null** (`FileOnly`, sensitive, restart). Optional Sentinel authentication password.                                                                                   |
+
 ### Redis role profiles (`redis.roles.*`)
 
 Redis is divided into five logical roles. Each role can be configured independently (e.g. pointing to different Redis instances or databases). All roles default to the main `redis.url`.
@@ -255,10 +275,14 @@ Rate limiting settings. Rate limiting is disabled by default to avoid false posi
 
 ## `auth.*`
 
-| Field                             | Default | Type and description                                                                                                                                                                                             |
-| --------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auth.reject_plus_aliases`        | `true`  | **boolean**. Reject email addresses that use `+` aliases unless an administrator explicitly permits them.                                                                                                        |
-| `auth.password_reset_ttl_seconds` | `1800`  | **integer**. Lifetime of newly issued password-reset tokens, from `300` to `86400` seconds. The value is materialized at server startup; Admin changes require a restart and never rewrite existing expirations. |
+| Field                              | Default    | Type and description                                                                                                                                                                                             |
+| ---------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth.reject_plus_aliases`         | `true`     | **boolean**. Reject email addresses that use `+` aliases unless an administrator explicitly permits them.                                                                                                        |
+| `auth.password_reset_ttl_seconds`  | `1800`     | **integer**. Lifetime of newly issued password-reset tokens, from `300` to `86400` seconds. The value is materialized at server startup; Admin changes require a restart and never rewrite existing expirations. |
+| `auth.mfa.require_for_admins`      | `false`    | **boolean**. Require enrolled local TOTP MFA for global administrator password sign-ins.                                                                                                                         |
+| `auth.mfa.require_for_local_users` | `false`    | **boolean**. Require enrolled local TOTP MFA for all password-enabled local accounts.                                                                                                                            |
+| `auth.mfa.issuer`                  | `"Myoxus"` | **string**. Issuer label embedded in `otpauth://totp/` provisioning URIs (1–64 chars, no `:`).                                                                                                                   |
+| `auth.scim.enabled`                | `false`    | **boolean**. Enable RFC 7643/7644 SCIM 2.0 User & Group provisioning endpoints under `/scim/v2` (authenticated via hashed bearer tokens).                                                                        |
 
 Password-reset links always use the validated `server.origin`. Admin and
 self-service callers cannot override the origin; an optional callback must be a
@@ -462,6 +486,21 @@ are retained for CRDT merge/Undo resurrection before nightly
 `scanOrganizerIntegrity` permanently hard-deletes them and removes their
 `meta.pages` entries.
 
+`cleanup.audit_retention_days` (default `0`, integer `0..=36500`, database-writable)
+controls nightly chunked purging of `admin_audit_log` rows via
+`nightly.cleanAuditLogs`. When set to `0`, automatic audit-log deletion is
+disabled and entries are retained indefinitely.
+
+Optional asynchronous SIEM NDJSON webhook delivery is configured under
+`audit.siem.*`:
+
+| Field                        | Default | Type and description                                                                                                                                                |
+| ---------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audit.siem.enabled`         | `false` | Boolean. Enables durable watermark-driven NDJSON batch dispatch onto the non-blocking `audit-siem` worker queue.                                                    |
+| `audit.siem.endpoint`        | `""`    | Public HTTP/HTTPS URL receiving `application/x-ndjson` batches. Loopback, RFC 1918, link-local, metadata, and non-public DNS resolutions are rejected fail-closed.  |
+| `audit.siem.secret`          | `""`    | Sensitive string (`***REDACTED***` in all external projections). When non-empty, batches are signed with `X-Myoxus-Signature-256: sha256=<hex>` over `<ts>.<body>`. |
+| `audit.siem.timeout_seconds` | `10`    | Integer (`1..=60`). Per-request HTTP timeout in seconds for SIEM webhook deliveries.                                                                                |
+
 ---
 
 ## `doc_service.*`
@@ -485,6 +524,25 @@ See [logging.md](../observability/logging.md) for detailed logging operations gu
 | `logging.rotation`    | `"daily"`                                                 | **`never` \| `daily` \| `hourly`**. Log file rotation strategy. With `file_path: myoxus.log`, daily files are named `myoxus.YYYY-MM-DD.log` and hourly files add `-HH`. `never` creates `myoxus.log`.                                   |
 | `logging.max_files`   | `7`                                                       | **integer**. Maximum retained rolling files when rotation is enabled. The rolling appender prunes beyond this count; derive the value from observed file size and operator retention policy.                                            |
 | `logging.max_history` | `20`                                                      | **integer**. Number of log-level change records to retain in the in-memory change history (visible via `loggingConfig.recentChanges` GraphQL query).                                                                                    |
+
+---
+
+## `tracing.*`
+
+Optional OpenTelemetry OTLP/HTTP distributed tracing across API requests, queued
+worker jobs, and PDF compiler runs. Strictly separate from client product
+analytics (`telemetry.*`). All `tracing.otlp.*` keys are **`FileOnly`** and
+require an API restart because tracing initializes before PostgreSQL connects;
+database overrides are rejected. See [logging operations](../observability/logging.md#optional-distributed-tracing-otlp).
+
+| Field                       | Default           | Type and description                                                                                                                                                                              |
+| --------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tracing.otlp.enabled`      | `false`           | **bool** (`FileOnly`, restart). Master switch. When `false`, zero network connections or OpenTelemetry subscriber layers are created.                                                             |
+| `tracing.otlp.endpoint`     | `""`              | **string** (`FileOnly`, restart). OTLP/HTTP collector URL (`http://` or `https://`, no embedded credentials). Base URLs automatically resolve to `/v1/traces`; explicit paths are kept verbatim.  |
+| `tracing.otlp.protocol`     | `"http/protobuf"` | **`http/protobuf` \| `http/json`** (`FileOnly`, restart). OTLP over HTTP wire encoding. Reuses the server's `rustls` + `aws_lc_rs` + `tls.additional_ca_bundle_path` trust.                       |
+| `tracing.otlp.sample_ratio` | `1.0`             | **float** (`FileOnly`, restart). Parent-based trace sampling ratio in `0.0..=1.0`.                                                                                                                |
+| `tracing.otlp.service_name` | `"myoxus-api"`    | **string** (`FileOnly`, restart). OpenTelemetry `service.name` resource attribute.                                                                                                                |
+| `tracing.otlp.headers`      | `{}`              | **object** (`FileOnly`, sensitive, restart). Additional HTTP headers sent with OTLP export requests (e.g. `Authorization`). Masked in Admin/effective config readback and redacted in debug logs. |
 
 ---
 
@@ -1272,13 +1330,35 @@ every external projection.
 | Registered path                                          | JSON type | Authoring source | Sensitive | Application     |
 | -------------------------------------------------------- | --------- | ---------------- | --------- | --------------- |
 | `admin_i18n.default_locale`                              | string    | Admin/REST/CLI   | no        | runtime refresh |
+| `audit.siem.enabled`                                     | boolean   | Admin/REST/CLI   | no        | immediate       |
+| `audit.siem.endpoint`                                    | string    | Admin/REST/CLI   | no        | immediate       |
+| `audit.siem.secret`                                      | string    | Admin/REST/CLI   | yes       | immediate       |
+| `audit.siem.timeout_seconds`                             | number    | Admin/REST/CLI   | no        | immediate       |
 | `auth.allow_signup`                                      | boolean   | Admin/REST/CLI   | no        | runtime refresh |
 | `auth.allow_signup_for_oauth`                            | boolean   | Admin/REST/CLI   | no        | runtime refresh |
 | `auth.allowed_email_domains`                             | array     | Admin/REST/CLI   | no        | runtime refresh |
 | `auth.dns_timeout_seconds`                               | number    | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.mfa.issuer`                                        | string    | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.mfa.require_for_admins`                            | boolean   | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.mfa.require_for_local_users`                       | boolean   | Admin/REST/CLI   | no        | runtime refresh |
 | `auth.password_requirements`                             | object    | Admin/REST/CLI   | no        | runtime refresh |
 | `auth.require_email_domain_verification`                 | boolean   | Admin/REST/CLI   | no        | runtime refresh |
 | `auth.require_email_verification`                        | boolean   | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.saml.allow_signup`                                 | boolean   | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.saml.attribute_mapping`                            | object    | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.saml.display_name`                                 | string    | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.saml.enabled`                                      | boolean   | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.saml.group_mapping`                                | object    | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.saml.idp_entity_id`                                | string    | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.saml.idp_metadata_url`                             | string    | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.saml.idp_signing_certs`                            | array     | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.saml.idp_sso_url`                                  | string    | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.saml.name_id_format`                               | string    | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.saml.sp_entity_id`                                 | string    | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.saml.sp_private_key`                               | string    | Admin/REST/CLI   | yes       | runtime refresh |
+| `auth.saml.sp_signing_cert`                              | string    | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.saml.want_assertions_signed`                       | boolean   | Admin/REST/CLI   | no        | runtime refresh |
+| `auth.scim.enabled`                                      | boolean   | Admin/REST/CLI   | no        | runtime refresh |
 | `cache.doc_metadata_fixed_ttl_seconds`                   | number    | Admin/REST/CLI   | no        | immediate       |
 | `cache.doc_metadata_projection_fixed_ttl_seconds`        | number    | Admin/REST/CLI   | no        | immediate       |
 | `cache.doc_snapshot_fixed_ttl_seconds`                   | number    | Admin/REST/CLI   | no        | immediate       |
@@ -1289,6 +1369,7 @@ every external projection.
 | `cache.tuning_hourly_enabled`                            | boolean   | Admin/REST/CLI   | no        | runtime refresh |
 | `cache.user_features_fixed_ttl_seconds`                  | number    | Admin/REST/CLI   | no        | runtime refresh |
 | `cache.ws_settings_fixed_ttl_seconds`                    | number    | Admin/REST/CLI   | no        | runtime refresh |
+| `cleanup.audit_retention_days`                           | number    | Admin/REST/CLI   | no        | immediate       |
 | `cleanup.deleted_overview_retention_days`                | number    | Admin/REST/CLI   | no        | runtime refresh |
 | `cleanup.history_retention_days`                         | number    | Admin/REST/CLI   | no        | runtime refresh |
 | `cleanup.notification_retention_days`                    | number    | Admin/REST/CLI   | no        | runtime refresh |
@@ -1383,10 +1464,24 @@ every external projection.
 | `redis.doc_view_dedup_enabled`                           | boolean   | Admin/REST/CLI   | no        | immediate       |
 | `redis.document_metadata_index_cache_enabled`            | boolean   | Admin/REST/CLI   | no        | restart         |
 | `redis.document_metadata_index_cache_max_size_mb`        | number    | Admin/REST/CLI   | no        | restart         |
+| `redis.sentinel.db`                                      | number    | File/ENV only    | no        | restart         |
+| `redis.sentinel.master_name`                             | string    | File/ENV only    | no        | restart         |
+| `redis.sentinel.nodes`                                   | array     | File/ENV only    | no        | restart         |
+| `redis.sentinel.password`                                | string    | File/ENV only    | yes       | restart         |
+| `redis.sentinel.sentinel_password`                       | string    | File/ENV only    | yes       | restart         |
+| `redis.sentinel.sentinel_username`                       | string    | File/ENV only    | no        | restart         |
+| `redis.sentinel.tls`                                     | boolean   | File/ENV only    | no        | restart         |
+| `redis.sentinel.username`                                | string    | File/ENV only    | no        | restart         |
 | `server.name`                                            | string    | Admin/REST/CLI   | no        | restart         |
 | `telemetry.categories`                                   | object    | Admin/REST/CLI   | no        | runtime refresh |
 | `telemetry.sampling_rates`                               | object    | Admin/REST/CLI   | no        | runtime refresh |
 | `template_registry.builtin_bridge_enabled`               | boolean   | Admin/REST/CLI   | no        | runtime refresh |
+| `tracing.otlp.enabled`                                   | boolean   | File/ENV only    | no        | restart         |
+| `tracing.otlp.endpoint`                                  | string    | File/ENV only    | no        | restart         |
+| `tracing.otlp.headers`                                   | object    | File/ENV only    | yes       | restart         |
+| `tracing.otlp.protocol`                                  | string    | File/ENV only    | no        | restart         |
+| `tracing.otlp.sample_ratio`                              | number    | File/ENV only    | no        | restart         |
+| `tracing.otlp.service_name`                              | string    | File/ENV only    | no        | restart         |
 | `worker.polling.document_graph_reindex_interval_ms`      | number    | Admin/REST/CLI   | no        | runtime refresh |
 | `worker.polling.workspace_automation_retry_interval_ms`  | number    | Admin/REST/CLI   | no        | runtime refresh |
 | `workspace_automation.enabled`                           | boolean   | Admin/REST/CLI   | no        | restart         |

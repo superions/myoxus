@@ -17,7 +17,10 @@ pub fn extract_database_blocks(
       )
     }),
     DecodedDocumentContent::SnapshotBlocks(blocks) => extract_snapshot_database_blocks(blocks),
-    DecodedDocumentContent::MarkdownUtf8(_) => Ok(Vec::new()),
+    DecodedDocumentContent::MarkdownUtf8(_)
+    | DecodedDocumentContent::HtmlUtf8(_)
+    | DecodedDocumentContent::CsvUtf8(_)
+    | DecodedDocumentContent::ConfluenceXhtmlUtf8(_) => Ok(Vec::new()),
   }
 }
 

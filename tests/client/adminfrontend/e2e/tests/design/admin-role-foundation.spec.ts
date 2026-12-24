@@ -7,17 +7,24 @@
  *   - the Organization page renders the shared Admin role shell,
  *   - native Facade text and surfaces consume the server theme projection,
  *   - all browser font requests stay on the selfhost `/api/fonts/...` path,
- *   - the rendered shell has no critical axe violations.
+ *   - the rendered shell has no critical or serious WCAG 2.1 AA axe violations in Light & Dark.
  */
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 
-import { waitForAdminRuntimeReady } from "../../fixtures/admin-ui-runtime-errors";
+import { assertWcag21AA } from "../../../../webfrontend/shared/a11y-helper";
+import {
+  installAdminRuntimeErrorCollector,
+  waitForAdminRuntimeReady,
+} from "../../fixtures/admin-ui-runtime-errors";
 import {
   ADMIN_FRONTEND_BASE,
   injectRequestSessionCookies,
 } from "../../fixtures/auth";
 import { expect, test } from "../../fixtures/index";
+import {
+  waitForAdminColorScheme,
+  withAdminThemeModes,
+} from "../../fixtures/theme";
 
 const ORGANIZATION_URL = `${ADMIN_FRONTEND_BASE}/organization`;
 const FONT_CDN_PATTERN =
@@ -141,20 +148,24 @@ test.describe("Admin role foundation", () => {
     ).toBeGreaterThan(0);
   });
 
-  test("P-AR-0-T01: Organization shell has no critical axe violations", async ({
+  test("P-AR-0-T01: Organization shell has no critical or serious WCAG 2.1 AA axe violations in Light and Dark", async ({
+    adminRequest,
     page,
   }) => {
-    await openOrganization(page);
-    const result = await new AxeBuilder({ page }).include("body").analyze();
-    const critical = result.violations.filter(
-      (violation) => violation.impact === "critical",
+    const runtimeCollector = installAdminRuntimeErrorCollector(page);
+    await withAdminThemeModes(
+      adminRequest,
+      page,
+      ["light", "dark"],
+      async (themeMode) => {
+        await openOrganization(page);
+        await waitForAdminColorScheme(page, themeMode);
+        await assertWcag21AA(page, `Admin Organization (${themeMode})`, {
+          include: "body",
+          expectSingleMain: true,
+        });
+      },
     );
-
-    expect(
-      critical.map(
-        (violation) =>
-          `${violation.id}: ${violation.description} (${violation.nodes.length} nodes)`,
-      ),
-    ).toEqual([]);
+    runtimeCollector.assertNoFatal();
   });
 });

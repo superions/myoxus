@@ -12,25 +12,26 @@
 //! account-level Manager badge reflects those memberships. Workspace actions
 //! use the effective workspace role materialized from direct and OU roles.
 
+pub mod idp_group_sync;
 pub mod import_export;
 pub mod membership;
 pub mod oidc_directory;
-pub mod oidc_sync;
 pub mod permission;
 pub mod project_request;
 pub mod read;
 pub mod template_context;
 pub mod unit_lifecycle;
 
+pub use idp_group_sync::{
+  IdpGroupMapping, IdpGroupMappingRule, IdpGroupSyncAction, IdpGroupSyncError, IdpGroupSyncEvent, IdpGroupSyncInput,
+  IdpGroupSyncReport, IdpGroupSyncService, IdpMissingGroupsPolicy, IdpUnknownGroupsPolicy, MAX_IDP_GROUP_LENGTH,
+  normalize_group_name, validate_idp_login_claims,
+};
 pub use import_export::{
   CsvFile, ImportError, ImportSummary, JSON_SCHEMA_VERSION, OrganizationImportCommit, OrganizationImportExportService,
   OrganizationImportFormat, OrganizationImportPresence, OrganizationImportWriter, OrganizationSnapshot,
   OrganizationSnapshotMember, OrganizationSnapshotOrganization, OrganizationSnapshotPolicy, OrganizationSnapshotUnit,
   OrganizationSnapshotUnitType, OrganizationSnapshotWorkspaceLink, PreparedOrganizationImport, UserEmailLookup,
-};
-pub use oidc_sync::{
-  OidcGroupMapping, OidcGroupMappingRule, OidcGroupSyncAction, OidcGroupSyncError, OidcGroupSyncEvent,
-  OidcGroupSyncInput, OidcGroupSyncReport, OidcGroupSyncService, OidcMissingGroupsPolicy, OidcUnknownGroupsPolicy,
 };
 pub use permission::{OrganizationPermissionService, ProjectCreationDecision, ProjectCreationScope};
 pub use project_request::{CreateProjectRequestInput, ProjectRequestOutcome, ProjectRequestService};

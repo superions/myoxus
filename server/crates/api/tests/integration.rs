@@ -25,16 +25,24 @@ mod helpers;
 mod auth_error_paths_test;
 #[path = "auth/auth_magic_link_test.rs"]
 mod auth_magic_link_test;
+#[path = "auth/auth_mfa_test.rs"]
+mod auth_mfa_test;
 #[path = "auth/auth_oauth_test.rs"]
 mod auth_oauth_test;
 #[path = "auth/auth_oidc_ou_sync_test.rs"]
 mod auth_oidc_ou_sync_test;
 #[path = "auth/auth_password_test.rs"]
 mod auth_password_test;
+#[path = "auth/auth_saml_test.rs"]
+mod auth_saml_test;
+#[path = "auth/auth_scim_test.rs"]
+mod auth_scim_test;
 #[path = "auth/auth_session_regression.rs"]
 mod auth_session_regression;
 #[path = "auth/auth_session_test.rs"]
 mod auth_session_test;
+#[path = "auth/auth_webauthn_test.rs"]
+mod auth_webauthn_test;
 #[path = "auth/captcha_endpoint_test.rs"]
 mod captcha_endpoint_test;
 #[path = "auth/inv_admin_unauthorized_test.rs"]

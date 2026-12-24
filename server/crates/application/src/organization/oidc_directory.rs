@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use myoxus_contracts::oauth_config::OAuthGroupDirectoryConfig;
 use thiserror::Error;
 
-use super::oidc_sync::normalize_group_name;
+use super::idp_group_sync::normalize_group_name;
 
 pub const MAX_DIRECTORY_GROUPS: usize = 10_000;
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Portable formats share native import/content owners; jobs retain their current lifecycle.
-pub(super) mod content;
+pub(crate) mod content;
 use crate::feature_bundle::FeatureInput;
 mod csv;
 mod jobs;
@@ -19,6 +19,9 @@ use crate::ports::blob_service::BlobService;
 use crate::template_registry::TemplateRegistryService;
 use crate::workspace::WorkspaceStore;
 use crate::workspace_tags::WorkspaceTagService;
+pub use json::{
+  DeferredCrossDbRelationField, NotionDatabaseIdentityPlan, PreparedNotionDatabasePass1, PreparedNotionRowContentDoc,
+};
 pub use legacy_migration::{
   LegacyDatabaseBlockReferencePlan, LegacyDatabaseDocumentSource, LegacyDatabaseFieldPlan,
   LegacyDatabaseMigrationApplyResult, LegacyDatabaseMigrationPlan, LegacyDatabasePlan, LegacyDatabaseRowPlan,

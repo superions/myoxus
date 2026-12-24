@@ -43,10 +43,11 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::auth::base::{
-  add_session_cookies, append_cookie, complete_magic_link_sign_in, complete_password_sign_in, honeypot_triggered,
-  parse_cookies, request_magic_link_sign_in, resolve_active_cookie_session,
+  PasswordSignInOutcome, add_session_cookies, append_cookie, complete_magic_link_sign_in, complete_mfa_sign_in,
+  complete_password_sign_in, honeypot_triggered, parse_cookies, request_magic_link_sign_in,
+  resolve_active_cookie_session,
 };
-use crate::auth::oauth::{list_enabled_oauth_providers, start_upstream_oauth_for_mcp_oauth};
+use crate::auth::sso::{SsoProviderDescriptor, list_enabled_sso_providers, start_sso_sign_in};
 use crate::state::ApiState;
 
 const MCP_OAUTH_CSRF_COOKIE_NAME: &str = "myoxus_mcp_oauth_csrf";
@@ -75,16 +76,6 @@ fn detect_request_locale(headers: &HeaderMap) -> &'static str {
     }
   }
   "en"
-}
-
-fn sso_provider_label(provider: &str) -> String {
-  match provider {
-    "oidc" => "OpenID Connect (SSO)".to_string(),
-    "google" => "Google".to_string(),
-    "github" => "GitHub".to_string(),
-    "apple" => "Apple".to_string(),
-    other => other.to_string(),
-  }
 }
 
 async fn resolve_brand_logo_url(state: &ApiState) -> Option<String> {
@@ -211,12 +202,12 @@ async fn resolve_is_active_global_admin(state: &ApiState, user_id: myoxus_domain
   }
 }
 
-fn build_sso_provider_views(providers: &[String]) -> Vec<myoxus_public_render::McpOAuthSsoProviderView> {
+fn build_sso_provider_views(providers: &[SsoProviderDescriptor]) -> Vec<myoxus_public_render::McpOAuthSsoProviderView> {
   providers
     .iter()
-    .map(|id| myoxus_public_render::McpOAuthSsoProviderView {
-      id: id.clone(),
-      label: sso_provider_label(id),
+    .map(|provider| myoxus_public_render::McpOAuthSsoProviderView {
+      id: provider.id.clone(),
+      label: provider.label.clone(),
     })
     .collect()
 }
@@ -894,8 +885,9 @@ pub async fn authorize_handler(
     Ok(session) => session,
     Err(_) => None,
   };
-  let sso_providers = list_enabled_oauth_providers(&state).await;
-  let sso_views = build_sso_provider_views(&sso_providers);
+  let sso_descriptors = list_enabled_sso_providers(&state).await;
+  let sso_providers: Vec<String> = sso_descriptors.iter().map(|provider| provider.id.clone()).collect();
+  let sso_views = build_sso_provider_views(&sso_descriptors);
 
   // Resume flow: `GET /api/auth/mcp/oauth/authorize?request_id=<uuid>`
   if let Some(raw_req_id) = query.request_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -1392,7 +1384,7 @@ pub struct McpOAuthLoginForm {
   /// `"authorize"` (default) or `"connections"`.
   #[serde(default)]
   pub target: Option<String>,
-  /// `"password"`, `"magic_link_request"`, `"magic_link_verify"`, or `"sso"`.
+  /// `"password"`, `"mfa_verify"`, `"magic_link_request"`, `"magic_link_verify"`, or `"sso"`.
   pub method: String,
   #[serde(default)]
   pub email: Option<String>,
@@ -1400,6 +1392,10 @@ pub struct McpOAuthLoginForm {
   pub password: Option<String>,
   #[serde(default)]
   pub token: Option<String>,
+  #[serde(default)]
+  pub challenge_token: Option<String>,
+  #[serde(default)]
+  pub code: Option<String>,
   #[serde(default)]
   pub provider: Option<String>,
   #[serde(default)]
@@ -1545,6 +1541,66 @@ pub async fn login_handler(
         );
       };
       match complete_password_sign_in(&state, &headers, email, password).await {
+        Ok(PasswordSignInOutcome::Authenticated(completed)) => {
+          if let (Some(req_id), Some(store)) = (request_uuid, state.mcp_oauth_store())
+            && store
+              .bind_authorization_request_session(req_id, completed.user.id, completed.session.id)
+              .await
+              .is_err()
+          {
+            return render_error_state(
+              &state,
+              &headers,
+              StatusCode::CONFLICT,
+              myoxus_public_render::McpOAuthPageState::AccountChanged,
+              None,
+              "account_changed",
+              "Authorization request is already bound to another session",
+            )
+            .await;
+          }
+          let mut resp = if want_json {
+            (
+              StatusCode::OK,
+              axum::Json(serde_json::json!({ "redirectTo": resume_path })),
+            )
+              .into_response()
+          } else {
+            Redirect::to(&resume_path).into_response()
+          };
+          add_session_cookies(
+            resp.headers_mut(),
+            &state,
+            completed.session.user_id,
+            &completed.session,
+          );
+          with_no_store(resp)
+        }
+        Ok(PasswordSignInOutcome::MfaRequired(challenge)) => with_no_store(
+          (
+            StatusCode::OK,
+            axum::Json(serde_json::json!({
+              "status": "mfa_required",
+              "mfaRequired": true,
+              "challengeToken": challenge.challenge_token,
+              "methods": challenge.methods,
+              "enrollmentRequired": challenge.enrollment_required,
+            })),
+          )
+            .into_response(),
+        ),
+        Err(api_err) => with_no_store(api_err.into_response()),
+      }
+    }
+    "mfa_verify" => {
+      let challenge_token = form.challenge_token.as_deref().map(str::trim).unwrap_or("");
+      let code = form
+        .code
+        .as_deref()
+        .or(form.token.as_deref())
+        .map(str::trim)
+        .unwrap_or("");
+      match complete_mfa_sign_in(&state, &headers, challenge_token, code).await {
         Ok(completed) => {
           if let (Some(req_id), Some(store)) = (request_uuid, state.mcp_oauth_store())
             && store
@@ -1644,7 +1700,7 @@ pub async fn login_handler(
     }
     "sso" => {
       let provider = form.provider.as_deref().map(str::trim).unwrap_or("");
-      match start_upstream_oauth_for_mcp_oauth(&state, provider, resume_path).await {
+      match start_sso_sign_in(&state, provider, resume_path).await {
         Ok(auth_url) => {
           let resp = if want_json {
             (
@@ -2053,8 +2109,9 @@ pub async fn connections_get_handler(
 
   let mut resp = match active_session {
     None => {
-      let sso_providers = list_enabled_oauth_providers(&state).await;
-      let sso_views = build_sso_provider_views(&sso_providers);
+      let sso_descriptors = list_enabled_sso_providers(&state).await;
+      let sso_providers: Vec<String> = sso_descriptors.iter().map(|provider| provider.id.clone()).collect();
+      let sso_views = build_sso_provider_views(&sso_descriptors);
       if prefers_json(&headers) {
         with_no_store(
           (

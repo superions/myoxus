@@ -260,7 +260,7 @@ export async function signInViaApi(
   return signInPromises.get(key)!;
 }
 
-async function signInViaApiUncached(
+export async function signInViaApiUncached(
   request: APIRequestContext,
   apiBase: string,
   email: string,

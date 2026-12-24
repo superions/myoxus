@@ -7,13 +7,23 @@ import { DocService } from "@myoxus/core/modules/doc";
 import { EditorService } from "@myoxus/core/modules/editor";
 import { EditorSettingService } from "@myoxus/core/modules/editor-setting";
 import { WorkbenchService } from "@myoxus/core/modules/workbench";
+import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { LiveData } from "@myoxus/infra";
+import type {
+  DocFrontendDocState,
+  TransportConnectionState,
+} from "@myoxus/storage";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import type { Store } from "@virgultum/editor/store";
+import { BehaviorSubject } from "rxjs";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { computeDocumentStats, DocumentStatusBar } from "./document-status-bar";
+import {
+  computeDocumentStats,
+  deriveDocumentSyncStatus,
+  DocumentStatusBar,
+} from "./document-status-bar";
 
 const services = vi.hoisted(() => new Map<unknown, unknown>());
 
@@ -255,5 +265,167 @@ describe("DocumentStatusBar", () => {
     expect(focusMode$.value).toBe(false);
     expect(leftOpen$.value).toBe(true);
     expect(rightOpen$.value).toBe(true);
+  });
+
+  test("derives and renders truthful document sync status without claiming Synced before durable ACK", () => {
+    expect(
+      deriveDocumentSyncStatus(
+        { synced: false, syncing: true, updating: false, syncRetrying: false },
+        { phase: "connected" },
+        true,
+      ),
+    ).toBe("saving");
+    expect(
+      deriveDocumentSyncStatus(
+        { synced: true, syncing: false, updating: true, syncRetrying: false },
+        { phase: "connected" },
+        true,
+      ),
+    ).toBe("saving");
+    expect(
+      deriveDocumentSyncStatus(
+        { synced: true, syncing: false, updating: false, syncRetrying: false },
+        { phase: "connected" },
+        false,
+      ),
+    ).toBe("offline");
+    expect(
+      deriveDocumentSyncStatus(
+        { synced: false, syncing: false, updating: false, syncRetrying: false },
+        { phase: "offline" },
+        false,
+      ),
+    ).toBe("pending_offline");
+    expect(
+      deriveDocumentSyncStatus(
+        { synced: false, syncing: false, updating: false, syncRetrying: false },
+        { phase: "reconnecting" },
+        true,
+      ),
+    ).toBe("reconnecting");
+    expect(
+      deriveDocumentSyncStatus(
+        { synced: true, syncing: false, updating: false, syncRetrying: false },
+        { phase: "auth_required" },
+        true,
+      ),
+    ).toBe("auth_required");
+    expect(
+      deriveDocumentSyncStatus(
+        { synced: false, syncing: false, updating: false, syncRetrying: true },
+        { phase: "error" },
+        true,
+      ),
+    ).toBe("error");
+    expect(
+      deriveDocumentSyncStatus(
+        { synced: true, syncing: false, updating: false, syncRetrying: false },
+        null,
+        true,
+      ),
+    ).toBe("connecting");
+    expect(
+      deriveDocumentSyncStatus(
+        {
+          synced: false,
+          syncing: false,
+          updating: false,
+          syncRetrying: false,
+          syncErrorMessage: "Permission denied",
+        },
+        { phase: "connected" },
+        true,
+      ),
+    ).toBe("error");
+    expect(
+      deriveDocumentSyncStatus(
+        { synced: true, syncing: false, updating: false, syncRetrying: false },
+        { phase: "connected" },
+        true,
+      ),
+    ).toBe("synced");
+
+    const docState$ = new BehaviorSubject<DocFrontendDocState>({
+      ready: true,
+      loaded: true,
+      updating: false,
+      syncing: true,
+      synced: false,
+      remoteMissing: false,
+      syncRetrying: false,
+      syncErrorMessage: null,
+    });
+    const connectionState$ = new BehaviorSubject<TransportConnectionState>({
+      phase: "connected",
+      retryAttempt: 0,
+      errorMessage: null,
+    });
+    const store = makeMockStore(["Sync status contract"]);
+    services.set(DocService, {
+      doc: {
+        id: "doc-sync-test",
+        virgultumDoc: store,
+        pageWidth$: new LiveData<string | undefined>(undefined),
+        setPageWidth: vi.fn(),
+      },
+    });
+    services.set(EditorService, {
+      editor: {
+        readingMode$: new LiveData(false),
+        toggleReadingMode: vi.fn(),
+      },
+    });
+    services.set(EditorSettingService, {
+      editorSetting: {
+        settings$: new LiveData({ fullWidthLayout: false }),
+      },
+    });
+    services.set(WorkbenchService, {
+      workbench: {
+        focusMode$: new LiveData(false),
+        openContextPanel: vi.fn(),
+        activeView$: new LiveData({ showTool: vi.fn() }),
+        toggleFocusMode: vi.fn(),
+      },
+    });
+    services.set(WorkspaceService, {
+      workspace: {
+        id: "ws-1",
+        flavour: "myoxus-cloud",
+        engine: {
+          doc: { docState$: () => docState$ },
+          connection: { state$: connectionState$, reconnect: vi.fn() },
+        },
+      },
+    });
+
+    const rendered = render(
+      <MyoxusUIProvider env="test">
+        <DocumentStatusBar permissionReadonly={false} />
+      </MyoxusUIProvider>,
+    );
+
+    const badge = rendered.getByTestId("document-sync-status");
+    expect(badge.dataset.syncState).toBe("saving");
+    expect(badge.getAttribute("role")).toBe("status");
+
+    act(() => {
+      docState$.next({
+        ...docState$.value,
+        syncing: false,
+        synced: true,
+      });
+    });
+    expect(badge.dataset.syncState).toBe("synced");
+
+    act(() => {
+      connectionState$.next({
+        phase: "auth_required",
+        retryAttempt: 1,
+        errorMessage: "AUTHENTICATION_REQUIRED",
+      });
+    });
+    expect(badge.dataset.syncState).toBe("auth_required");
+    expect(badge.getAttribute("role")).toBe("alert");
   });
 });

@@ -12,9 +12,8 @@ use tracing::{debug, info, instrument, warn};
 use uuid::Uuid;
 
 use myoxus_application::auth::{AuthError, AuthResult};
-use myoxus_application::permission::{AccessController, WorkspaceResource};
 use myoxus_domain::entities::SearchDocument;
-use myoxus_domain::permission::WorkspaceAction;
+use myoxus_domain::permission::{DocAction, WorkspaceAction};
 use myoxus_domain::repositories::{PageRequest, SearchPageRequest, SearchSortBy, SortDirection};
 
 use crate::state::ApiState;
@@ -69,14 +68,10 @@ pub async fn search_visible_docs(
   params: SearchQuery,
 ) -> AuthResult<Vec<SearchDocument>> {
   let pc = state.permission_service();
-  pc.assert(
-    &WorkspaceResource {
-      user_id,
-      workspace_id: params.workspace_id,
-    },
-    WorkspaceAction::Read,
-  )
-  .await?;
+  let workspace_access = pc.resolve_workspace_access(user_id, params.workspace_id).await?;
+  if !workspace_access.can(WorkspaceAction::Read) {
+    return Err(AuthError::ActionForbidden);
+  }
 
   let repo = state.search_repository().ok_or_else(|| {
     warn!(
@@ -160,11 +155,11 @@ pub async fn search_visible_docs(
     db_offset += page_size;
 
     let candidate_ids: Vec<Uuid> = page.iter().map(|doc| doc.doc_id).collect();
-    let readable = pc
-      .readable_doc_ids(user_id, params.workspace_id, &candidate_ids)
+    let roles = pc
+      .effective_doc_roles_with_access(user_id, workspace_access, &candidate_ids)
       .await?;
     for doc in page {
-      if readable.contains(&doc.doc_id) {
+      if roles.get(&doc.doc_id).is_some_and(|role| role.can(DocAction::Read)) {
         if remaining_skip > 0 {
           remaining_skip -= 1;
           continue;
@@ -197,14 +192,10 @@ pub async fn search_visible_docs(
 #[instrument(skip(state), fields(user_id = %user_id, workspace_id = %params.workspace_id))]
 pub async fn count_visible_docs(state: Arc<ApiState>, user_id: Uuid, params: SearchQuery) -> AuthResult<i64> {
   let pc = state.permission_service();
-  pc.assert(
-    &WorkspaceResource {
-      user_id,
-      workspace_id: params.workspace_id,
-    },
-    WorkspaceAction::Read,
-  )
-  .await?;
+  let workspace_access = pc.resolve_workspace_access(user_id, params.workspace_id).await?;
+  if !workspace_access.can(WorkspaceAction::Read) {
+    return Err(AuthError::ActionForbidden);
+  }
 
   let repo = state.search_repository().ok_or_else(|| {
     warn!(
@@ -240,11 +231,11 @@ pub async fn count_visible_docs(state: Arc<ApiState>, user_id: Uuid, params: Sea
     let page_size = page.len() as i64;
     db_offset += page_size;
     let candidate_ids: Vec<Uuid> = page.iter().map(|doc| doc.doc_id).collect();
-    let readable = pc
-      .readable_doc_ids(user_id, params.workspace_id, &candidate_ids)
+    let roles = pc
+      .effective_doc_roles_with_access(user_id, workspace_access, &candidate_ids)
       .await?;
     for doc in page {
-      if readable.contains(&doc.doc_id) {
+      if roles.get(&doc.doc_id).is_some_and(|role| role.can(DocAction::Read)) {
         count += 1;
       }
     }

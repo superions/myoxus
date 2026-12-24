@@ -933,6 +933,14 @@ async fn document_status_transition_requires_atomic_capture_with_its_configured_
     ) -> Result<Vec<myoxus_application::audit::AuditEntry>, myoxus_application::audit::AuditError> {
       Ok(Vec::new())
     }
+    async fn list_cursor(
+      &self,
+      _filter: myoxus_application::audit::AuditFilter,
+      _after: Option<myoxus_application::audit::AuditCursor>,
+      _limit: i64,
+    ) -> Result<Vec<myoxus_application::audit::AuditEntry>, myoxus_application::audit::AuditError> {
+      Ok(Vec::new())
+    }
     async fn count(
       &self,
       _filter: myoxus_application::audit::AuditFilter,

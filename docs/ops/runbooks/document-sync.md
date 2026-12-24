@@ -72,6 +72,14 @@ log correlation. Do not add ID labels to make an incident easier to search.
 
 ## Recovery and escalation
 
+Browser Web surfaces transport loss (`Offline`, `Reconnecting (attempt N)`,
+`Sync paused`) and server session revocation (`AUTHENTICATION_REQUIRED` →
+`Session expired`) in both the workspace-wide top banner and the document
+status bar. Unsynchronized Yjs edits remain in the browser's IndexedDB cache
+across reconnects and re-authentication; operators should instruct users to
+reconnect or sign in again rather than clearing browser storage while pending
+edits exist.
+
 Restore failed dependencies before changing capacity. Retain typed protocol
 errors, operation correlation, counter deltas and memory measurements. If the
 same failure persists, report the deployed versions and bounded reproduction.

@@ -36,6 +36,8 @@ pub enum UsersCommand {
   Enable(UserDisableEnableArgs),
   /// Delete a user (requires --confirm).
   Delete(UserDeleteArgs),
+  /// Reset a user's local TOTP MFA configuration and recovery codes for lockout recovery (requires --confirm).
+  ResetMfa(UserResetMfaArgs),
 }
 
 /// Arguments for `users list`.
@@ -111,6 +113,16 @@ pub struct UserDeleteArgs {
   pub confirm: bool,
 }
 
+/// Arguments for `users reset-mfa`.
+#[derive(Args)]
+pub struct UserResetMfaArgs {
+  /// UUID or email address of the user.
+  pub id_or_email: String,
+  /// Confirm the MFA reset and session invalidation.
+  #[arg(long)]
+  pub confirm: bool,
+}
+
 // ---------------------------------------------------------------------------
 // Row types for display
 // ---------------------------------------------------------------------------
@@ -169,6 +181,7 @@ pub async fn run(cmd: UsersCommand, svc: &Services, json: bool) -> anyhow::Resul
     UsersCommand::Disable(args) => set_disabled(args, svc, true).await,
     UsersCommand::Enable(args) => set_disabled(args, svc, false).await,
     UsersCommand::Delete(args) => delete(args, svc).await,
+    UsersCommand::ResetMfa(args) => reset_mfa(args, svc, json).await,
   }
 }
 
@@ -360,6 +373,58 @@ async fn delete(args: UserDeleteArgs, svc: &Services) -> anyhow::Result<()> {
     .map_err(|e| anyhow::anyhow!("Failed to delete user: {e}"))?;
 
   println!("User {id} permanently deleted; UUID and display name retained for historical attribution.");
+  Ok(())
+}
+
+async fn reset_mfa(args: UserResetMfaArgs, svc: &Services, json: bool) -> anyhow::Result<()> {
+  if !args.confirm {
+    eprintln!("Are you sure? Pass --confirm to reset MFA and revoke active sessions.");
+    std::process::exit(1);
+  }
+
+  let user = resolve_user(svc, &args.id_or_email).await?;
+  let mfa = svc.mfa_service()?;
+  let had_mfa = mfa
+    .reset_user_mfa(user.id)
+    .await
+    .map_err(|e| anyhow::anyhow!("Failed to reset user MFA: {e}"))?;
+
+  let revoked = svc
+    .auth
+    .revoke_sessions(myoxus_application::auth::SessionRevocationTarget::User(
+      user.email.clone(),
+    ))
+    .await
+    .map_err(|e| anyhow::anyhow!("Failed to revoke sessions after MFA reset: {e}"))?;
+
+  let event = myoxus_domain::audit::AuditEvent::mutation(
+    "auth.mfa.cli_reset",
+    myoxus_domain::audit::AuditCategory::Auth,
+    Some(myoxus_domain::audit::AuditTarget::entity("user", user.id, None)),
+    myoxus_domain::audit::AuditActor::system(),
+    None,
+    None,
+  )
+  .with_metadata(serde_json::json!({
+    "source": "cli",
+    "had_mfa": had_mfa,
+    "revoked_sessions": revoked.revoked_count,
+  }));
+  svc.audit.record(event).await;
+
+  if json {
+    print_json(&serde_json::json!({
+      "userId": user.id,
+      "email": user.email,
+      "hadMfa": had_mfa,
+      "revokedSessions": revoked.revoked_count,
+    }));
+  } else {
+    println!(
+      "MFA reset for {} ({}); revoked {} active session(s).",
+      user.email, user.id, revoked.revoked_count
+    );
+  }
   Ok(())
 }
 

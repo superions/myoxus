@@ -6,6 +6,8 @@ import { DummyConnection } from "../connection";
 import {
   AwarenessFrontend,
   BlobFrontend,
+  ConnectionFrontend,
+  type ConnectionSync,
   DocFrontend,
   IndexerFrontend,
 } from "../frontend";
@@ -202,9 +204,11 @@ export class StoreClient {
     this.docSync = new WorkerDocSync(this.client);
     this.blobSync = new WorkerBlobSync(this.client);
     this.awarenessSync = new WorkerAwarenessSync(this.client);
+    this.connectionSync = new WorkerConnectionSync(this.client);
     this.docFrontend = new DocFrontend(this.docStorage, this.docSync);
     this.blobFrontend = new BlobFrontend(this.blobStorage, this.blobSync);
     this.awarenessFrontend = new AwarenessFrontend(this.awarenessSync);
+    this.connectionFrontend = new ConnectionFrontend(this.connectionSync);
     if (indexed)
       this.indexerFrontend = new IndexerFrontend(
         new WorkerIndexerSync(this.client),
@@ -216,10 +220,12 @@ export class StoreClient {
   private readonly docSync: WorkerDocSync;
   private readonly blobSync: WorkerBlobSync;
   private readonly awarenessSync: WorkerAwarenessSync;
+  private readonly connectionSync: WorkerConnectionSync;
 
   readonly docFrontend: DocFrontend;
   readonly blobFrontend: BlobFrontend;
   readonly awarenessFrontend: AwarenessFrontend;
+  readonly connectionFrontend: ConnectionFrontend;
   readonly indexerFrontend?: IndexerFrontend;
 
   enableBatterySaveMode(): Promise<void> {
@@ -600,5 +606,17 @@ class WorkerIndexerSync implements IndexerSync {
     return () => {
       subscription.unsubscribe();
     };
+  }
+}
+
+class WorkerConnectionSync implements ConnectionSync {
+  constructor(private readonly client: OpClient<WorkerOps>) {}
+
+  get state$() {
+    return this.client.ob$("connection.state");
+  }
+
+  reconnect() {
+    return this.client.call("connection.reconnect");
   }
 }

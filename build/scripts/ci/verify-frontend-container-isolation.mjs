@@ -256,6 +256,7 @@ function collectFailures(root) {
     /location = \/\.well-known\/oauth-protected-resource\/mcp \{[^}]*proxy_pass http:\/\/myoxus_api\/\.well-known\/oauth-protected-resource\/mcp;/,
     /location = \/\.well-known\/oauth-protected-resource \{[^}]*proxy_pass http:\/\/myoxus_api\/\.well-known\/oauth-protected-resource;/,
     /location = \/\.well-known\/oauth-authorization-server \{[^}]*proxy_pass http:\/\/myoxus_api\/\.well-known\/oauth-authorization-server;/,
+    /location \^~ \/scim\/v2\/ \{[^}]*proxy_set_header Authorization \$http_authorization;/,
   ]);
   assertPresent(
     failures,
@@ -264,6 +265,8 @@ function collectFailures(root) {
     [
       "location = ${BASE_PATH}/ready {",
       "rewrite ^${BASE_PATH}/ready$ /ready break;",
+      "location ^~ ${BASE_PATH}/scim/v2/ {",
+      "rewrite ^${BASE_PATH}/scim/v2/(.*)$ /scim/v2/\\$1 break;",
     ],
   );
   assertAbsent(failures, root, "client/frontends/nginx/myoxus.conf", [

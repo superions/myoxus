@@ -33,6 +33,7 @@ import {
 } from "@myoxus/ui-facade";
 import { useEffect, useState } from "react";
 
+import { AccountSecuritySection } from "./account-security-section";
 import {
   SchemaSettingsSection,
   type SettingSectionSpec,
@@ -145,6 +146,7 @@ export function AvatarAndName() {
         <UserAvatar />
         <Input
           data-testid="user-name-input"
+          aria-label={i18n["com.myoxus.settings.profile.name"]()}
           value={form.values.displayName}
           placeholder={i18n["com.myoxus.settings.profile.placeholder"]()}
           maxLength={64}
@@ -362,6 +364,8 @@ export function AccountSetting() {
       </SettingsSection>
 
       <SchemaSettingsSection section={credentialsSection} />
+
+      <AccountSecuritySection />
 
       <SettingsSection title={i18n["Storage"]()}>
         <AccountStorageMeter />

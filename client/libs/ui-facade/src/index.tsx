@@ -496,6 +496,8 @@ export {
   StructureTreeRenameAnchor,
   type StructureTreeLinkProps,
   StructureTreeLink,
+  type StructureTreeTriggerProps,
+  StructureTreeTrigger,
   StructureTreeContent,
   StructureTreeChildren,
   StructureTreeDragPreview,

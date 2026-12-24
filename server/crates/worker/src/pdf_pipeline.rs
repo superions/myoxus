@@ -378,6 +378,15 @@ pub fn build_ir_with_diagnostics(
 ///
 /// Timeout and caller cancellation stop and reap the compiler before releasing
 /// admission or materialized fonts. No CPU work is detached onto a blocking pool.
+#[tracing::instrument(
+  name = "pdf.compiler.run",
+  skip_all,
+  fields(
+    max_pages = limits.max_pages,
+    timeout_secs = limits.render_timeout.as_secs(),
+    max_memory_mb = limits.max_memory_mb,
+  )
+)]
 pub async fn render_with_timeout(
   ir_doc: IrDocument,
   template_files: std::collections::HashMap<String, Vec<u8>>,

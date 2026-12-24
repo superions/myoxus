@@ -64,6 +64,327 @@ pub struct ArchiveIndex {
   pub expanded_bytes: u64,
 }
 
+/// A validated ZIP archive on disk after optional bounded depth-1 unwrapping
+/// (for example, Notion's outer `Export-*.zip` wrapper containing an inner ZIP).
+///
+/// The inner archive (when present) is streamed directly into a temporary file
+/// so large workspace exports never buffer full archives in RAM, and it inherits
+/// the remaining outer [`ArchiveLimits`] budget.
+#[derive(Debug)]
+pub enum ResolvedZipSource {
+  Direct {
+    path: PathBuf,
+    limits: ArchiveLimits,
+    index: ArchiveIndex,
+  },
+  UnwrappedDepth1 {
+    temp_file: tempfile::NamedTempFile,
+    limits: ArchiveLimits,
+    index: ArchiveIndex,
+  },
+}
+
+impl ResolvedZipSource {
+  pub fn path(&self) -> &Path {
+    match self {
+      Self::Direct { path, .. } => path.as_path(),
+      Self::UnwrappedDepth1 { temp_file, .. } => temp_file.path(),
+    }
+  }
+
+  pub fn limits(&self) -> ArchiveLimits {
+    match self {
+      Self::Direct { limits, .. } | Self::UnwrappedDepth1 { limits, .. } => *limits,
+    }
+  }
+
+  pub fn index(&self) -> &ArchiveIndex {
+    match self {
+      Self::Direct { index, .. } | Self::UnwrappedDepth1 { index, .. } => index,
+    }
+  }
+
+  pub fn nested_depth(&self) -> u8 {
+    match self {
+      Self::Direct { .. } => 0,
+      Self::UnwrappedDepth1 { .. } => 1,
+    }
+  }
+}
+
+fn non_ignored_regular_entries(entries: &[ArchiveEntry]) -> Vec<&ArchiveEntry> {
+  entries
+    .iter()
+    .filter(|entry| !entry.directory && !entry.ignored && !is_dot_or_ignored_archive_entry(&entry.name))
+    .collect()
+}
+
+fn single_nested_zip_entry(entries: &[ArchiveEntry]) -> Option<&ArchiveEntry> {
+  let files = non_ignored_regular_entries(entries);
+  if files.len() == 1 && files[0].name.to_ascii_lowercase().ends_with(".zip") {
+    Some(files[0])
+  } else {
+    None
+  }
+}
+
+/// Inspect a ZIP file on disk and unwrap at most one single nested `.zip`
+/// wrapper entry (depth 1) without buffering the archive in RAM.
+///
+/// Enforces the shared `ArchiveLimits` budget (`max_entries`, `max_entry_bytes`,
+/// `max_expanded_bytes`, `max_compression_ratio`, `max_path_bytes`) across both
+/// layers, validates cumulative outer-file-to-inner-expanded ratio, and fails
+/// closed if nesting depth exceeds 1.
+pub fn open_or_unwrap_depth1_zip(path: &Path, limits: ArchiveLimits) -> Result<ResolvedZipSource, ArchiveError> {
+  let outer_file_len = path
+    .metadata()
+    .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: workspace archive cannot be inspected".to_string()))?
+    .len();
+  let file = File::open(path)
+    .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: workspace archive cannot be opened".to_string()))?;
+  let mut outer_archive = ZipArchive::new(file)
+    .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: invalid ZIP archive for workspace import".to_string()))?;
+  let outer_index = inspect_zip_archive(&mut outer_archive, limits)?;
+
+  let Some(nested_entry) = single_nested_zip_entry(&outer_index.entries) else {
+    if outer_index.expanded_bytes > outer_file_len.max(1).saturating_mul(limits.max_compression_ratio) {
+      return Err(ArchiveError::Limit(
+        "ZIP_LIMIT_COMPRESSION_RATIO: workspace archive exceeds the configured compression ratio".to_string(),
+      ));
+    }
+    return Ok(ResolvedZipSource::Direct {
+      path: path.to_path_buf(),
+      limits,
+      index: outer_index,
+    });
+  };
+
+  let outer_other_expanded = outer_index.expanded_bytes.saturating_sub(nested_entry.size_bytes);
+  let max_nested_bytes = nested_entry
+    .size_bytes
+    .min(limits.max_entry_bytes)
+    .min(limits.max_expanded_bytes.saturating_sub(outer_other_expanded));
+
+  let mut temp_file = tempfile::NamedTempFile::new().map_err(|_| {
+    ArchiveError::Invalid("ZIP_NESTED_TEMP_FAILED: workspace nested archive staging file cannot be created".to_string())
+  })?;
+  {
+    let mut source = outer_archive
+      .by_name(&nested_entry.archive_name)
+      .map_err(|_| ArchiveError::Invalid("ZIP_ENTRY_INVALID: nested ZIP entry cannot be opened".to_string()))?;
+    let mut reader = (&mut source).take(max_nested_bytes.saturating_add(1));
+    let mut total = 0_u64;
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+      let read = reader
+        .read(&mut buffer)
+        .map_err(|_| ArchiveError::Invalid("ZIP_ENTRY_INVALID: nested ZIP entry cannot be read".to_string()))?;
+      if read == 0 {
+        break;
+      }
+      total = total.saturating_add(read as u64);
+      if total > max_nested_bytes {
+        return Err(ArchiveError::Limit(
+          "ZIP_LIMIT_TOTAL_SIZE: nested workspace archive exceeds the configured expanded byte limit".to_string(),
+        ));
+      }
+      temp_file.write_all(&buffer[..read]).map_err(|_| {
+        ArchiveError::Invalid("ZIP_NESTED_TEMP_FAILED: nested workspace archive cannot be staged".to_string())
+      })?;
+    }
+    if total != nested_entry.size_bytes {
+      return Err(ArchiveError::Invalid(
+        "ZIP_ENTRY_INVALID: nested ZIP entry size does not match declared metadata".to_string(),
+      ));
+    }
+    temp_file.flush().map_err(|_| {
+      ArchiveError::Invalid("ZIP_NESTED_TEMP_FAILED: nested workspace archive cannot be flushed".to_string())
+    })?;
+  }
+
+  let inner_file = File::open(temp_file.path())
+    .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: nested workspace archive cannot be opened".to_string()))?;
+  let mut inner_archive = ZipArchive::new(inner_file)
+    .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: nested archive is not a valid ZIP archive".to_string()))?;
+
+  let remaining_entries = limits.max_entries.saturating_sub(outer_index.entries.len());
+  let remaining_expanded = limits.max_expanded_bytes.saturating_sub(outer_index.expanded_bytes);
+  let inner_limits = ArchiveLimits {
+    max_entries: remaining_entries,
+    max_entry_bytes: limits.max_entry_bytes.min(remaining_expanded),
+    max_expanded_bytes: remaining_expanded,
+    max_compression_ratio: limits.max_compression_ratio,
+    max_path_bytes: limits.max_path_bytes,
+  };
+  let inner_index = inspect_zip_archive(&mut inner_archive, inner_limits)?;
+
+  // Enforce cumulative compression ratio from the nested entry's own compressed
+  // bytes (never diluted by outer ZIP comments, prepended junk, or ignored
+  // entries) to the inner expanded bytes so two moderate layers cannot multiply
+  // past the configured cap.
+  let cumulative_compressed = nested_entry.compressed_size_bytes.min(outer_file_len).max(1);
+  if inner_index.expanded_bytes > cumulative_compressed.saturating_mul(limits.max_compression_ratio) {
+    return Err(ArchiveError::Limit(
+      "ZIP_LIMIT_COMPRESSION_RATIO: nested workspace archive exceeds the configured compression ratio".to_string(),
+    ));
+  }
+
+  // Strictly reject nesting depth > 1 (either a sole inner `.zip` or an archive
+  // containing exclusively nested `.zip` wrappers with zero content entries).
+  let inner_files = non_ignored_regular_entries(&inner_index.entries);
+  if !inner_files.is_empty()
+    && inner_files
+      .iter()
+      .all(|entry| entry.name.to_ascii_lowercase().ends_with(".zip"))
+  {
+    return Err(ArchiveError::Invalid(
+      "ZIP_NESTING_DEPTH_EXCEEDED: workspace archive exceeds maximum nested ZIP depth of 1".to_string(),
+    ));
+  }
+
+  Ok(ResolvedZipSource::UnwrappedDepth1 {
+    temp_file,
+    limits: inner_limits,
+    index: inner_index,
+  })
+}
+
+/// Extract requested assets from an already-validated ZIP archive without
+/// re-inspecting its central directory.
+fn extract_validated_assets_from_zip_index(
+  path: &Path,
+  index: &ArchiveIndex,
+  dest_dir: &Path,
+  requested_keys: &HashSet<String>,
+  unwrap_single_root: bool,
+  limits: ArchiveLimits,
+) -> Result<Vec<ExtractedArchiveAsset>, ArchiveError> {
+  let file = File::open(path)
+    .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: workspace archive cannot be opened".to_string()))?;
+  let mut archive = ZipArchive::new(file)
+    .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: invalid ZIP archive for workspace import".to_string()))?;
+  let entries = if unwrap_single_root {
+    normalize_bundle_entries(index.entries.clone())?.0
+  } else {
+    index.entries.clone()
+  };
+  let mut extracted = Vec::with_capacity(requested_keys.len());
+  let mut found_keys = HashSet::with_capacity(requested_keys.len());
+  for (idx, entry) in entries.iter().enumerate() {
+    if entry.directory || entry.ignored || !requested_keys.contains(&entry.name) {
+      continue;
+    }
+    let mut source = archive
+      .by_name(&entry.archive_name)
+      .map_err(|_| ArchiveError::Invalid("workspace archive entry cannot be opened".to_string()))?;
+    let out_path = dest_dir.join(format!("asset-{idx:06}.bin"));
+    let max_entry = entry.size_bytes.min(limits.max_entry_bytes);
+    let (size_bytes, content_hash) =
+      stream_reader_to_file((&mut source).take(max_entry.saturating_add(1)), &out_path, max_entry)?;
+    if size_bytes != entry.size_bytes {
+      let _ = std::fs::remove_file(&out_path);
+      return Err(ArchiveError::Invalid(
+        "ZIP_ENTRY_INVALID: workspace archive asset size does not match declared metadata".to_string(),
+      ));
+    }
+    found_keys.insert(entry.name.clone());
+    extracted.push(ExtractedArchiveAsset {
+      source_key: entry.name.clone(),
+      path: out_path,
+      size_bytes,
+      content_hash,
+    });
+  }
+  if found_keys.len() != requested_keys.len() {
+    return Err(ArchiveError::MissingAsset(
+      "ARCHIVE_ASSET_MISSING: requested archive asset is missing".to_string(),
+    ));
+  }
+  Ok(extracted)
+}
+
+/// Extract requested assets from a ZIP archive that may wrap one depth-1 inner
+/// ZIP (such as Notion `Export-*.zip` or Confluence Space ZIPs) in a single
+/// streaming pass without RAM buffering.
+pub fn extract_validated_assets_from_depth1_zip(
+  path: &Path,
+  dest_dir: &Path,
+  requested_keys: &HashSet<String>,
+  unwrap_single_root: bool,
+  limits: ArchiveLimits,
+) -> Result<Vec<ExtractedArchiveAsset>, ArchiveError> {
+  if requested_keys.is_empty() {
+    return Ok(Vec::new());
+  }
+  let resolved = open_or_unwrap_depth1_zip(path, limits)?;
+  extract_validated_assets_from_zip_index(
+    resolved.path(),
+    resolved.index(),
+    dest_dir,
+    requested_keys,
+    unwrap_single_root,
+    resolved.limits(),
+  )
+}
+
+/// Stream one requested asset from a ZIP archive (supporting bounded depth-1
+/// nested ZIP unwrapping) into `writer` while enforcing `limits.max_entry_bytes`.
+pub fn copy_validated_asset_from_depth1_zip<W: Write>(
+  path: &Path,
+  source_key: &str,
+  unwrap_single_root: bool,
+  limits: ArchiveLimits,
+  writer: &mut W,
+) -> Result<u64, ArchiveError> {
+  let resolved = open_or_unwrap_depth1_zip(path, limits)?;
+  let effective_limits = resolved.limits();
+  let file = File::open(resolved.path())
+    .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: workspace archive cannot be opened".to_string()))?;
+  let mut archive = ZipArchive::new(file)
+    .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: invalid ZIP archive for workspace import".to_string()))?;
+  let entries = if unwrap_single_root {
+    normalize_bundle_entries(resolved.index().entries.clone())?.0
+  } else {
+    resolved.index().entries.clone()
+  };
+  let entry = entries
+    .iter()
+    .find(|entry| !entry.directory && !entry.ignored && entry.name == source_key)
+    .ok_or_else(|| {
+      ArchiveError::MissingAsset("ARCHIVE_ASSET_MISSING: requested archive asset is missing".to_string())
+    })?;
+  let mut source = archive
+    .by_name(&entry.archive_name)
+    .map_err(|_| ArchiveError::Invalid("workspace archive entry cannot be opened".to_string()))?;
+  let max_entry = entry.size_bytes.min(effective_limits.max_entry_bytes);
+  let mut limited = (&mut source).take(max_entry.saturating_add(1));
+  let mut total = 0_u64;
+  let mut buffer = [0_u8; 64 * 1024];
+  loop {
+    let read = limited
+      .read(&mut buffer)
+      .map_err(|_| ArchiveError::Invalid("workspace archive entry cannot be read".to_string()))?;
+    if read == 0 {
+      break;
+    }
+    total = total.saturating_add(read as u64);
+    if total > max_entry {
+      return Err(ArchiveError::Limit(
+        "ARCHIVE_LIMIT_FILE_SIZE: workspace archive entry exceeds the configured byte limit".to_string(),
+      ));
+    }
+    writer
+      .write_all(&buffer[..read])
+      .map_err(|_| ArchiveError::Invalid("workspace archive asset could not be written".to_string()))?;
+  }
+  if total != entry.size_bytes {
+    return Err(ArchiveError::Invalid(
+      "ZIP_ENTRY_INVALID: workspace archive asset size does not match declared metadata".to_string(),
+    ));
+  }
+  Ok(total)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PortableArchiveKind {
   Snapshot,
@@ -677,45 +998,21 @@ pub fn extract_validated_assets_from_archive(
   }
   match detect_archive_container(path)? {
     ArchiveContainerKind::Zip => {
+      let file_len = path
+        .metadata()
+        .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: workspace archive cannot be inspected".to_string()))?
+        .len();
       let file = File::open(path)
         .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: workspace archive cannot be opened".to_string()))?;
       let mut archive = ZipArchive::new(file)
         .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: invalid ZIP archive for workspace import".to_string()))?;
       let index = inspect_zip_archive(&mut archive, limits)?;
-      let entries = if unwrap_single_root {
-        normalize_bundle_entries(index.entries)?.0
-      } else {
-        index.entries
-      };
-      let mut extracted = Vec::with_capacity(requested_keys.len());
-      let mut found_keys = HashSet::with_capacity(requested_keys.len());
-      for (idx, entry) in entries.iter().enumerate() {
-        if entry.directory || entry.ignored || !requested_keys.contains(&entry.name) {
-          continue;
-        }
-        let mut source = archive
-          .by_name(&entry.archive_name)
-          .map_err(|_| ArchiveError::Invalid("workspace archive entry cannot be opened".to_string()))?;
-        let out_path = dest_dir.join(format!("asset-{idx:06}.bin"));
-        let (size_bytes, content_hash) = stream_reader_to_file(
-          (&mut source).take(limits.max_entry_bytes.saturating_add(1)),
-          &out_path,
-          limits.max_entry_bytes,
-        )?;
-        found_keys.insert(entry.name.clone());
-        extracted.push(ExtractedArchiveAsset {
-          source_key: entry.name.clone(),
-          path: out_path,
-          size_bytes,
-          content_hash,
-        });
-      }
-      if found_keys.len() != requested_keys.len() {
-        return Err(ArchiveError::MissingAsset(
-          "ARCHIVE_ASSET_MISSING: requested archive asset is missing".to_string(),
+      if index.expanded_bytes > file_len.max(1).saturating_mul(limits.max_compression_ratio) {
+        return Err(ArchiveError::Limit(
+          "ZIP_LIMIT_COMPRESSION_RATIO: workspace archive exceeds the configured compression ratio".to_string(),
         ));
       }
-      Ok(extracted)
+      extract_validated_assets_from_zip_index(path, &index, dest_dir, requested_keys, unwrap_single_root, limits)
     }
     ArchiveContainerKind::TarGz => {
       // For single-pass extraction on `.tar.gz`, when `unwrap_single_root` is
@@ -889,6 +1186,14 @@ pub(crate) fn inspect_zip_archive<R: Read + Seek>(
       "ZIP_LIMIT_ENTRIES: workspace archive contains too many entries".to_string(),
     ));
   }
+  if archive
+    .has_overlapping_entries()
+    .map_err(|_| ArchiveError::Invalid("ZIP_INVALID: workspace archive entry layout is invalid".to_string()))?
+  {
+    return Err(ArchiveError::Limit(
+      "ZIP_OVERLAPPING_ENTRIES: workspace archive contains overlapping or out-of-bounds entries".to_string(),
+    ));
+  }
 
   let mut names = HashSet::new();
   let mut entries = Vec::with_capacity(archive.len());
@@ -971,32 +1276,66 @@ pub fn open_inspected_zip(
   Ok((archive, index))
 }
 
-fn hash_entry<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str, limit: u64) -> Result<String, ArchiveError> {
-  let mut entry = archive
-    .by_name(name)
-    .map_err(|_| ArchiveError::Invalid("workspace archive entry cannot be opened".to_string()))?;
-  if entry.size() > limit {
+fn read_exact_zip_entry<R: Read>(entry: &mut zip::read::ZipFile<'_, R>, limit: u64) -> Result<Vec<u8>, ArchiveError> {
+  let declared_size = entry.size();
+  if declared_size > limit {
     return Err(ArchiveError::Limit(
       "workspace archive entry exceeds the configured byte limit".to_string(),
     ));
   }
+  let max_entry = declared_size.min(limit);
+  let mut buf = Vec::with_capacity(usize::try_from(max_entry.min(1024 * 1024)).unwrap_or(0));
+  entry
+    .take(max_entry.saturating_add(1))
+    .read_to_end(&mut buf)
+    .map_err(|_| ArchiveError::Invalid("workspace archive entry cannot be read".to_string()))?;
+  if buf.len() as u64 > max_entry {
+    return Err(ArchiveError::Limit(
+      "workspace archive entry exceeds the configured byte limit".to_string(),
+    ));
+  }
+  if buf.len() as u64 != declared_size {
+    return Err(ArchiveError::Invalid(
+      "ZIP_ENTRY_INVALID: workspace archive entry size does not match declared metadata".to_string(),
+    ));
+  }
+  Ok(buf)
+}
+
+fn hash_entry<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str, limit: u64) -> Result<String, ArchiveError> {
+  let mut entry = archive
+    .by_name(name)
+    .map_err(|_| ArchiveError::Invalid("workspace archive entry cannot be opened".to_string()))?;
+  let declared_size = entry.size();
+  if declared_size > limit {
+    return Err(ArchiveError::Limit(
+      "workspace archive entry exceeds the configured byte limit".to_string(),
+    ));
+  }
+  let max_entry = declared_size.min(limit);
+  let mut limited = (&mut entry).take(max_entry.saturating_add(1));
   let mut hasher = Sha256::new();
   let mut total = 0_u64;
   let mut buffer = [0_u8; 64 * 1024];
   loop {
-    let read = entry
+    let read = limited
       .read(&mut buffer)
       .map_err(|_| ArchiveError::Invalid("workspace archive entry cannot be read".to_string()))?;
     if read == 0 {
       break;
     }
     total = total.saturating_add(read as u64);
-    if total > limit {
+    if total > max_entry {
       return Err(ArchiveError::Limit(
         "workspace archive entry exceeds the configured byte limit".to_string(),
       ));
     }
     hasher.update(&buffer[..read]);
+  }
+  if total != declared_size {
+    return Err(ArchiveError::Invalid(
+      "ZIP_ENTRY_INVALID: workspace archive entry size does not match declared metadata".to_string(),
+    ));
   }
   Ok(hex::encode(hasher.finalize()))
 }
@@ -1159,6 +1498,7 @@ pub fn validate_snapshot_archive_reader<R: Read + Seek>(
       source_key,
       size_bytes,
       content_hash,
+      alias_keys: Vec::new(),
     });
   }
 
@@ -1168,12 +1508,12 @@ pub fn validate_snapshot_archive_reader<R: Read + Seek>(
       .by_name(&archive_name)
       .map_err(|_| ArchiveError::Invalid("workspace archive entry cannot be opened".to_string()))?;
     let size_bytes = entry.size();
-    let value: Value =
-      serde_json::from_reader((&mut entry).take(limits.max_entry_bytes.saturating_add(1))).map_err(|_| {
-        ArchiveError::InvalidSnapshot(format!(
-          "SNAPSHOT_JSON_INVALID: workspace document snapshot at /snapshots/{snapshot_index} is not valid JSON"
-        ))
-      })?;
+    let bytes = read_exact_zip_entry(&mut entry, limits.max_entry_bytes)?;
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| {
+      ArchiveError::InvalidSnapshot(format!(
+        "SNAPSHOT_JSON_INVALID: workspace document snapshot at /snapshots/{snapshot_index} is not valid JSON"
+      ))
+    })?;
     let object = value.as_object().ok_or_else(|| {
       ArchiveError::InvalidSnapshot(format!(
         "SNAPSHOT_STRUCTURE_INVALID: workspace document snapshot at /snapshots/{snapshot_index} must be an object"
@@ -1221,12 +1561,10 @@ pub fn validate_snapshot_archive_reader<R: Read + Seek>(
       let mut entry = archive
         .by_name(archive_name)
         .map_err(|_| ArchiveError::Invalid("workspace archive entry cannot be opened".to_string()))?;
-      let value: Value =
-        serde_json::from_reader((&mut entry).take(limits.max_entry_bytes.saturating_add(1))).map_err(|_| {
-          ArchiveError::InvalidSnapshot(
-            "INFO_JSON_INVALID: workspace snapshot info record is not valid JSON".to_string(),
-          )
-        })?;
+      let bytes = read_exact_zip_entry(&mut entry, limits.max_entry_bytes)?;
+      let value: Value = serde_json::from_slice(&bytes).map_err(|_| {
+        ArchiveError::InvalidSnapshot("INFO_JSON_INVALID: workspace snapshot info record is not valid JSON".to_string())
+      })?;
       value.as_object().ok_or_else(|| {
         ArchiveError::InvalidSnapshot("INFO_JSON_INVALID: workspace snapshot info record must be an object".to_string())
       })?;
@@ -1251,4 +1589,264 @@ pub fn validate_snapshot_archive_reader<R: Read + Seek>(
     documents,
     assets,
   })
+}
+
+/// Best-effort UTF-8 percent-decoding for archive filenames and relative hrefs.
+/// Refuses NUL bytes (`%00`) so decoded strings remain PostgreSQL-safe, and
+/// falls back to the original string if decoding would produce invalid UTF-8.
+pub(crate) fn percent_decode_utf8_fallback(input: &str) -> String {
+  if !input.as_bytes().contains(&b'%') {
+    return input.to_string();
+  }
+  let bytes = input.as_bytes();
+  let mut out = Vec::with_capacity(bytes.len());
+  let mut i = 0;
+  while i < bytes.len() {
+    if bytes[i] == b'%'
+      && i + 2 < bytes.len()
+      && let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2]))
+    {
+      let decoded = (hi << 4) | lo;
+      if decoded != 0 {
+        out.push(decoded);
+        i += 3;
+        continue;
+      }
+    }
+    out.push(bytes[i]);
+    i += 1;
+  }
+  if out.contains(&0) {
+    return input.to_string();
+  }
+  String::from_utf8(out).unwrap_or_else(|_| input.to_string())
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+  match b {
+    b'0'..=b'9' => Some(b - b'0'),
+    b'a'..=b'f' => Some(b - b'a' + 10),
+    b'A'..=b'F' => Some(b - b'A' + 10),
+    _ => None,
+  }
+}
+
+#[cfg(test)]
+mod depth1_nested_zip_tests {
+  use super::*;
+  use zip::write::SimpleFileOptions;
+
+  fn build_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut cursor = Cursor::new(Vec::new());
+    {
+      let mut writer = zip::ZipWriter::new(&mut cursor);
+      for (name, bytes) in entries {
+        let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        writer.start_file(*name, opts).expect("start file");
+        writer.write_all(bytes).expect("write bytes");
+      }
+      writer.finish().expect("finish zip");
+    }
+    cursor.into_inner()
+  }
+
+  fn write_temp_zip(bytes: &[u8]) -> tempfile::NamedTempFile {
+    let mut tmp = tempfile::NamedTempFile::new().expect("temp zip");
+    tmp.write_all(bytes).expect("write temp zip");
+    tmp.flush().expect("flush temp zip");
+    tmp
+  }
+
+  fn default_limits() -> ArchiveLimits {
+    ArchiveLimits {
+      max_entries: 100,
+      max_entry_bytes: 1024 * 1024,
+      max_expanded_bytes: 2 * 1024 * 1024,
+      max_compression_ratio: 200,
+      max_path_bytes: 1024,
+    }
+  }
+
+  #[test]
+  fn unwraps_depth1_nested_zip_and_extracts_assets_in_single_pass() {
+    let inner = build_zip(&[
+      ("Export/Page.html", b"<h1>Hello</h1>"),
+      ("Export/assets/logo.png", b"\x89PNG\r\n\x1a\npngbytes"),
+    ]);
+    let outer = build_zip(&[("Export-abc123.zip", &inner)]);
+    let file = write_temp_zip(&outer);
+
+    let resolved = open_or_unwrap_depth1_zip(file.path(), default_limits()).expect("depth-1 unwrap succeeds");
+    assert_eq!(resolved.nested_depth(), 1);
+    assert_eq!(resolved.index().entries.len(), 2);
+
+    let dest = tempfile::tempdir().expect("dest dir");
+    let requested = HashSet::from(["assets/logo.png".to_string()]);
+    let extracted =
+      extract_validated_assets_from_depth1_zip(file.path(), dest.path(), &requested, true, default_limits())
+        .expect("depth-1 asset extraction succeeds");
+    assert_eq!(extracted.len(), 1);
+    assert_eq!(extracted[0].source_key, "assets/logo.png");
+    assert_eq!(std::fs::read(&extracted[0].path).unwrap(), b"\x89PNG\r\n\x1a\npngbytes");
+
+    let mut copied = Vec::new();
+    let copied_len =
+      copy_validated_asset_from_depth1_zip(file.path(), "assets/logo.png", true, default_limits(), &mut copied)
+        .expect("depth-1 asset copy succeeds");
+    assert_eq!(copied_len, b"\x89PNG\r\n\x1a\npngbytes".len() as u64);
+    assert_eq!(copied, b"\x89PNG\r\n\x1a\npngbytes");
+  }
+
+  #[test]
+  fn rejects_depth2_nested_zip_fail_closed() {
+    let level2 = build_zip(&[("Page.html", b"<h1>Too deep</h1>")]);
+    let level1 = build_zip(&[("inner-2.zip", &level2)]);
+    let outer = build_zip(&[("inner-1.zip", &level1)]);
+    let file = write_temp_zip(&outer);
+
+    let err = open_or_unwrap_depth1_zip(file.path(), default_limits()).expect_err("depth-2 must fail closed");
+    assert!(
+      err.to_string().contains("ZIP_NESTING_DEPTH_EXCEEDED"),
+      "unexpected error: {err}"
+    );
+  }
+
+  #[test]
+  fn rejects_ratio_bomb_symlink_and_traversal_inside_depth1_nested_zip() {
+    // Cumulative compression-ratio bomb across nested ZIP layers.
+    let zeros = vec![0_u8; 256 * 1024];
+    let inner_bomb = build_zip(&[("bomb.txt", &zeros)]);
+    let outer_bomb = build_zip(&[("Export-bomb.zip", &inner_bomb)]);
+    let bomb_file = write_temp_zip(&outer_bomb);
+    let tight_ratio = ArchiveLimits {
+      max_compression_ratio: 50,
+      ..default_limits()
+    };
+    let err = open_or_unwrap_depth1_zip(bomb_file.path(), tight_ratio).expect_err("nested ratio bomb must fail");
+    assert!(
+      err.to_string().contains("ZIP_LIMIT_COMPRESSION_RATIO"),
+      "unexpected ratio error: {err}"
+    );
+
+    // Symlink inside inner ZIP.
+    let mut inner_symlink_writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    inner_symlink_writer
+      .start_file("Page.html", SimpleFileOptions::default())
+      .expect("start page");
+    inner_symlink_writer.write_all(b"ok").expect("write page");
+    inner_symlink_writer
+      .add_symlink(
+        "link.txt",
+        "/etc/passwd",
+        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+      )
+      .expect("add symlink");
+    let inner_symlink = inner_symlink_writer.finish().expect("finish symlink zip").into_inner();
+    let outer_symlink = build_zip(&[("Export-sym.zip", &inner_symlink)]);
+    let sym_file = write_temp_zip(&outer_symlink);
+    let err = open_or_unwrap_depth1_zip(sym_file.path(), default_limits()).expect_err("nested symlink must fail");
+    assert!(
+      err.to_string().contains("ZIP_SYMLINK_ENTRY"),
+      "unexpected symlink error: {err}"
+    );
+
+    // Path traversal inside inner ZIP.
+    let inner_slip = build_zip(&[("../escape.txt", b"bad")]);
+    let outer_slip = build_zip(&[("Export-slip.zip", &inner_slip)]);
+    let slip_file = write_temp_zip(&outer_slip);
+    let err = open_or_unwrap_depth1_zip(slip_file.path(), default_limits()).expect_err("nested traversal must fail");
+    assert!(
+      err.to_string().contains("ZIP_SLIP_PATH"),
+      "unexpected traversal error: {err}"
+    );
+
+    // Outer padding via ignored `.DS_Store` + ZIP archive comment must NOT
+    // dilute cumulative compression ratio enforcement on the nested entry.
+    let mut padded_cursor = Cursor::new(Vec::new());
+    {
+      let mut writer = zip::ZipWriter::new(&mut padded_cursor);
+      let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+      writer.start_file("Export-padded.zip", opts).expect("start nested");
+      writer.write_all(&inner_bomb).expect("write nested bomb");
+      let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+      writer.start_file(".DS_Store", stored).expect("start padding");
+      writer.write_all(&vec![0xAB; 16 * 1024]).expect("write padding");
+      writer.set_comment("padding".repeat(1024)).expect("set archive comment");
+      writer.finish().expect("finish padded outer");
+    }
+    let padded_file = write_temp_zip(&padded_cursor.into_inner());
+    let err =
+      open_or_unwrap_depth1_zip(padded_file.path(), tight_ratio).expect_err("padded outer ratio bomb must fail");
+    assert!(
+      err.to_string().contains("ZIP_LIMIT_COMPRESSION_RATIO"),
+      "unexpected padded ratio error: {err}"
+    );
+  }
+
+  #[test]
+  fn handles_uppercase_nested_zip_legitimate_zip_attachment_and_empty_inner_zip() {
+    // Uppercase `.ZIP` wrapper containing a page AND a legitimate `.zip`
+    // attachment must unwrap cleanly at depth 1 (not treated as depth-2).
+    let attachment_zip = build_zip(&[("readme.txt", b"attachment")]);
+    let inner = build_zip(&[
+      ("Page.html", b"<h1>Release</h1>"),
+      ("attachments/bundle.zip", &attachment_zip),
+    ]);
+    let outer = build_zip(&[("EXPORT-UPPER.ZIP", &inner)]);
+    let file = write_temp_zip(&outer);
+    let resolved = open_or_unwrap_depth1_zip(file.path(), default_limits()).expect("uppercase depth-1 succeeds");
+    assert_eq!(resolved.nested_depth(), 1);
+    assert_eq!(resolved.index().entries.len(), 2);
+
+    // Empty inner ZIP (22-byte EOCD-only `PK\x05\x06`) produces consistent
+    // `ARCHIVE_ASSET_MISSING` across both extract and copy paths.
+    let empty_inner = build_zip(&[]);
+    let empty_outer = build_zip(&[("empty.zip", &empty_inner)]);
+    let empty_file = write_temp_zip(&empty_outer);
+    let dest = tempfile::tempdir().expect("dest dir");
+    let requested = HashSet::from(["missing.png".to_string()]);
+    let extract_err =
+      extract_validated_assets_from_depth1_zip(empty_file.path(), dest.path(), &requested, true, default_limits())
+        .expect_err("empty inner extract fails");
+    let mut sink = Vec::new();
+    let copy_err =
+      copy_validated_asset_from_depth1_zip(empty_file.path(), "missing.png", true, default_limits(), &mut sink)
+        .expect_err("empty inner copy fails");
+    assert!(matches!(extract_err, ArchiveError::MissingAsset(_)), "{extract_err}");
+    assert!(matches!(copy_err, ArchiveError::MissingAsset(_)), "{copy_err}");
+  }
+
+  #[test]
+  fn enforces_shared_entry_and_expanded_budget_across_outer_and_inner_zip() {
+    let inner = build_zip(&[
+      ("a.html", b"1234567890"),
+      ("b.html", b"1234567890"),
+      ("c.html", b"1234567890"),
+    ]);
+    let outer = build_zip(&[("Export-budget.zip", &inner)]);
+    let file = write_temp_zip(&outer);
+
+    // Outer consumes 1 entry, leaving only 2 entries for the inner archive of 3 entries.
+    let entry_limited = ArchiveLimits {
+      max_entries: 3,
+      ..default_limits()
+    };
+    let err = open_or_unwrap_depth1_zip(file.path(), entry_limited).expect_err("shared entry budget must fail");
+    assert!(
+      err.to_string().contains("ZIP_LIMIT_ENTRIES"),
+      "unexpected entry limit error: {err}"
+    );
+
+    // Outer consumes inner.len() expanded bytes; setting cap slightly above inner.len() leaves
+    // insufficient expanded budget for the 30 inner bytes.
+    let expanded_limited = ArchiveLimits {
+      max_expanded_bytes: (inner.len() as u64) + 10,
+      ..default_limits()
+    };
+    let err = open_or_unwrap_depth1_zip(file.path(), expanded_limited).expect_err("shared expanded budget must fail");
+    assert!(
+      err.to_string().contains("ZIP_LIMIT_TOTAL_SIZE"),
+      "unexpected expanded limit error: {err}"
+    );
+  }
 }

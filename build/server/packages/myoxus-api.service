@@ -9,6 +9,9 @@ Type=simple
 User=myoxus
 Group=myoxus
 WorkingDirectory=/usr/share/myoxus
+Environment=MALLOC_ARENA_MAX=2
+Environment=MALLOC_TRIM_THRESHOLD_=131072
+Environment=MALLOC_MMAP_THRESHOLD_=131072
 EnvironmentFile=/etc/myoxus/myoxus.env
 ExecStart=/usr/bin/myoxus-server
 Restart=on-failure

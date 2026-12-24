@@ -61,6 +61,53 @@ const oidcTestMutationMock = vi.fn().mockResolvedValue({
     },
   },
 });
+const samlImportMutationMock = vi.fn().mockResolvedValue({
+  admin: {
+    importSamlIdpMetadata: {
+      entityId: "https://idp.imported.example/saml",
+      ssoUrl: "https://idp.imported.example/sso",
+      signingCerts: [
+        "-----BEGIN CERTIFICATE-----\nIMPORTED\n-----END CERTIFICATE-----",
+      ],
+      nameIdFormats: ["urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"],
+      warnings: [],
+    },
+  },
+});
+const samlTestMutationMock = vi.fn().mockResolvedValue({
+  admin: {
+    testSamlProvider: {
+      ok: true,
+      spEntityId: "https://app.example/api/auth/saml/metadata",
+      acsUrl: "https://app.example/api/auth/saml/acs",
+      metadataUrl: "https://app.example/api/auth/saml/metadata",
+      checks: [
+        {
+          name: "idp_entity_id",
+          ok: true,
+          detail: "https://idp.imported.example/saml",
+        },
+        {
+          name: "idp_signing_certs",
+          ok: true,
+          detail: "1 certificate(s) validated",
+        },
+      ],
+      certificates: [
+        {
+          subject: "CN=Example IdP",
+          issuer: "CN=Example IdP",
+          notBefore: "2026-01-01T00:00:00Z",
+          notAfter: "2028-01-01T00:00:00Z",
+          expired: false,
+          expiresWithin30Days: false,
+          sha256Fingerprint: "AA:BB:CC:DD",
+        },
+      ],
+      warnings: [],
+    },
+  },
+});
 const legacyOidcConfig = {
   clientId: "oidc-client",
   clientSecret: "oidc-secret",
@@ -133,7 +180,11 @@ vi.mock("../../use-mutation", () => ({
   useMutation: ({ mutation }: { mutation: { id: string } }) =>
     mutation.id === "adminTestOidcProviderMutation"
       ? { trigger: oidcTestMutationMock, isMutating: false }
-      : { trigger: oauthMutationMock, isMutating: false },
+      : mutation.id === "adminImportSamlIdpMetadataMutation"
+        ? { trigger: samlImportMutationMock, isMutating: false }
+        : mutation.id === "adminTestSamlProviderMutation"
+          ? { trigger: samlTestMutationMock, isMutating: false }
+          : { trigger: oauthMutationMock, isMutating: false },
 }));
 
 vi.mock("../../use-query", () => ({
@@ -144,6 +195,7 @@ vi.mock("../../use-query", () => ({
       : {
           data: {
             admin: {
+              scimTokens: [],
               adminConfigValues: {
                 ...directoryConfigSnapshot(),
                 effectiveFields: [
@@ -248,6 +300,8 @@ describe("SecurityPage", () => {
     securityConfigOverride = null;
     oauthMutationMock.mockClear();
     oidcTestMutationMock.mockClear();
+    samlImportMutationMock.mockClear();
+    samlTestMutationMock.mockClear();
     vi.unstubAllGlobals();
     tlsFetchMock.mockReset().mockResolvedValue(tlsSnapshot);
     window.history.replaceState({}, "", "/adminfrontend/security");
@@ -1074,5 +1128,115 @@ describe("SecurityPage", () => {
     expect(selectInput.value).toBe("SHA-256");
     expect(algoField.textContent).not.toContain("Argon2id");
     expect(algoField.textContent).not.toContain("Scrypt");
+  });
+
+  test("SAML tab imports IdP metadata XML, preserves masked SP private key without rendering redacted text, retains draft across tabs, and runs diagnostics", async () => {
+    securityConfigOverride = {
+      appConfig: {
+        ...createDefaultSecurityAppConfig().appConfig,
+        server: {
+          ...createDefaultSecurityAppConfig().appConfig.server,
+          origin: "https://myoxus.example.test",
+        },
+        auth: {
+          ...createDefaultSecurityAppConfig().appConfig.auth,
+          saml: {
+            enabled: false,
+            display_name: "Corporate SAML",
+            sp_entity_id: "",
+            idp_entity_id: "https://old-idp.example/saml",
+            idp_sso_url: "https://old-idp.example/sso",
+            idp_metadata_url: "",
+            idp_signing_certs: [
+              "-----BEGIN CERTIFICATE-----\nOLD\n-----END CERTIFICATE-----",
+            ],
+            sp_signing_cert:
+              "-----BEGIN CERTIFICATE-----\nSP\n-----END CERTIFICATE-----",
+            sp_private_key: "***REDACTED***",
+            allow_signup: true,
+            want_assertions_signed: true,
+            name_id_format:
+              "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+            attribute_mapping: {
+              email: "email",
+              name: "displayName",
+              groups: "groups",
+            },
+            group_mapping: { enabled: false, mappings: [] },
+          },
+        },
+      },
+    };
+    oauthMutationMock.mockResolvedValue({
+      admin: {
+        adminUpdateConfig: {
+          applied: true,
+          fieldErrors: [],
+          config: directoryConfigSnapshot(),
+        },
+      },
+    });
+    window.history.replaceState({}, "", "/adminfrontend/security?tab=saml");
+    renderWithFacade(<SecurityPage />);
+
+    // SP endpoints are rendered and masked private key is NEVER leaked into input or DOM
+    expect(screen.getByTestId("saml-acs-url").textContent).toBe(
+      "https://myoxus.example.test/api/auth/saml/acs",
+    );
+    expect(
+      screen.getByTestId("saml-sp-key-configured-badge").textContent,
+    ).toContain("admin.security.oauth.configured");
+    const spKeyInput = screen.getByTestId(
+      "saml-sp-private-key-input",
+    ) as HTMLTextAreaElement;
+    expect(spKeyInput.tagName).toBe("TEXTAREA");
+    expect(spKeyInput.value).toBe("");
+    expect(document.body.textContent).not.toContain("***REDACTED***");
+
+    // Import IdP XML into draft
+    fireEvent.change(screen.getByTestId("saml-import-xml-textarea"), {
+      target: {
+        value:
+          "<EntityDescriptor entityID='https://idp.imported.example/saml'/>",
+      },
+    });
+    fireEvent.click(screen.getByTestId("saml-import-xml-button"));
+    await waitFor(() =>
+      expect(
+        (screen.getByTestId("saml-idp-entity-id-input") as HTMLInputElement)
+          .value,
+      ).toBe("https://idp.imported.example/saml"),
+    );
+    expect(
+      (screen.getByTestId("saml-idp-sso-url-input") as HTMLInputElement).value,
+    ).toBe("https://idp.imported.example/sso");
+
+    // Switch tab away and back — draft stays retained
+    fireEvent.click(screen.getByTestId("security-tab-trigger-cors"));
+    fireEvent.click(screen.getByTestId("security-tab-trigger-saml"));
+    expect(
+      (screen.getByTestId("saml-idp-entity-id-input") as HTMLInputElement)
+        .value,
+    ).toBe("https://idp.imported.example/saml");
+
+    // Save omits unchanged sp_private_key
+    fireEvent.click(screen.getByTestId("saml-save-button"));
+    await waitFor(() => expect(oauthMutationMock).toHaveBeenCalled());
+    const updates = oauthMutationMock.mock.calls[0][0].updates as Array<{
+      module: string;
+      key: string;
+      value: unknown;
+    }>;
+    expect(updates.some((u) => u.key === "saml.sp_private_key")).toBe(false);
+    expect(updates.find((u) => u.key === "saml.idp_entity_id")?.value).toBe(
+      "https://idp.imported.example/saml",
+    );
+
+    // Run diagnostic test and verify check + certificate table render
+    fireEvent.click(screen.getByTestId("saml-test-button"));
+    await waitFor(() => expect(samlTestMutationMock).toHaveBeenCalled());
+    const diagResult = await screen.findByTestId("saml-diagnostic-result");
+    expect(diagResult.textContent).toContain("CN=Example IdP");
+    expect(diagResult.textContent).toContain("AA:BB:CC:DD");
   });
 });

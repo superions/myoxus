@@ -20,8 +20,8 @@ use super::types::{
   AccessToken, AuthError, AuthResult, AuthSession, AuthUser, HistoricalUserProfile, MagicLinkOtp, NewAccessToken,
   NewSession, PreflightResult, SessionContext, SessionGroupLink, SessionRevocationBarrier, SessionRevocationCommit,
   SessionRevocationEffects, SessionRevocationTarget, SessionSnapshot, SignInResult, UpdateAuthUser,
-  UserAdminRoleCommit, UserDeletionCommit, UserSessionEpoch, UserSuspensionCommit, VerificationToken, hash_password,
-  validate_email, validate_magic_link_callback, verify_password_hash,
+  UserAdminRoleCommit, UserDeletionCommit, UserDeletionOptions, UserSessionEpoch, UserSuspensionCommit,
+  VerificationToken, hash_password, validate_email, validate_magic_link_callback, verify_password_hash,
 };
 
 /// High-level authentication service.
@@ -380,7 +380,39 @@ impl AuthService {
     activated
   }
 
+  /// Rotate the per-user session cache epoch after an MFA state change (disable
+  /// or reset) so every cluster node drops stale cached session snapshots.
+  #[instrument(skip(self), fields(user_id = %user_id))]
+  pub async fn rotate_user_session_epoch_for_mfa(&self, user_id: Uuid) -> AuthResult<()> {
+    let epoch = self.begin_global_session_revoke(user_id).await?;
+    let activated = self
+      .refresh_user_session_snapshots(user_id, &[], epoch.as_deref())
+      .await;
+    if !activated {
+      error!(%user_id, "MFA epoch rotation failed to reactivate epoch; auth remains fail-closed");
+      return Err(AuthError::Storage("session cache invalidation unavailable".to_string()));
+    }
+    Ok(())
+  }
+
+  /// Clear any pending MFA or WebAuthn pre-auth challenges stored in Redis
+  /// for `user_id` when an account is suspended, deleted, or globally revoked.
+  async fn clear_pending_mfa_challenge_cache(&self, user_id: Uuid) {
+    let Some(cache) = &self.session_cache else {
+      return;
+    };
+    let user_key = super::mfa::pending_mfa_user_key(user_id);
+    if let Ok(Some(token_hash)) = cache.redis.get_string(&user_key).await {
+      let _ = cache
+        .redis
+        .delete_key(&super::mfa::pending_mfa_challenge_key(&token_hash))
+        .await;
+    }
+    let _ = cache.redis.delete_key(&user_key).await;
+    super::webauthn::clear_pending_webauthn_challenges_in_redis(cache.redis.as_ref(), user_id).await;
+  }
   async fn finish_global_session_revoke(&self, user_id: Uuid, revoked_session_ids: Vec<Uuid>, epoch: Option<&str>) {
+    self.clear_pending_mfa_challenge_cache(user_id).await;
     let activated = self
       .refresh_user_session_snapshots(user_id, &revoked_session_ids, epoch)
       .await;
@@ -606,6 +638,47 @@ impl AuthService {
       .await
   }
 
+  /// List all active (non-revoked, unexpired) sessions owned by `user_id`, newest first.
+  #[instrument(skip(self), fields(user_id = %user_id))]
+  pub async fn list_active_user_sessions(&self, user_id: Uuid) -> AuthResult<Vec<AuthSession>> {
+    self.store.list_active_user_sessions(user_id, Utc::now()).await
+  }
+
+  /// Self-service revocation of a single session owned by `caller_user_id`.
+  ///
+  /// Fails closed with [`AuthError::ActionForbidden`] if the session belongs to
+  /// another user, or [`AuthError::NotFound`] if the session does not exist.
+  #[instrument(skip(self), fields(caller_user_id = %caller_user_id, session_id = %session_id))]
+  pub async fn revoke_user_session(
+    &self,
+    caller_user_id: Uuid,
+    session_id: Uuid,
+  ) -> AuthResult<SessionRevocationCommit> {
+    let Some(session) = self.store.get_session(session_id).await? else {
+      return Err(AuthError::NotFound("session not found".to_string()));
+    };
+    if session.user_id != caller_user_id {
+      return Err(AuthError::ActionForbidden);
+    }
+    self.revoke_sessions(SessionRevocationTarget::Session(session_id)).await
+  }
+
+  /// Self-service revocation of all sessions owned by `caller_user_id` except
+  /// the currently active `keep_session_id`.
+  #[instrument(skip(self), fields(caller_user_id = %caller_user_id, keep_session_id = %keep_session_id))]
+  pub async fn revoke_other_user_sessions(
+    &self,
+    caller_user_id: Uuid,
+    keep_session_id: Uuid,
+  ) -> AuthResult<SessionRevocationCommit> {
+    self
+      .revoke_sessions(SessionRevocationTarget::UserOtherSessions {
+        user_id: caller_user_id,
+        keep_session_id,
+      })
+      .await
+  }
+
   /// Revoke a captured set atomically. Cache failures before the commit abort;
   /// failures after it retain committed revocations and the fail-closed epoch.
   #[instrument(skip_all)]
@@ -620,18 +693,34 @@ impl AuthService {
         .filter(|(_, owner)| *owner == user)
         .map(|(id, _)| *id)
         .collect();
-      if let SessionRevocationTarget::Session(id) = &target {
-        if !self.refresh_user_session_snapshots(user, &sessions, epoch).await {
-          error!(%user, "session revoke committed while authentication remains fail-closed");
+      match &target {
+        SessionRevocationTarget::Session(id) => {
+          if !self.refresh_user_session_snapshots(user, &sessions, epoch).await {
+            error!(%user, "session revoke committed while authentication remains fail-closed");
+          }
+          if let Some(observer) = &self.session_revocation_observer {
+            observer.session_revoked(*id);
+          }
+          if let Some(effects) = &self.session_revocation_effects {
+            effects.session_revoked(*id).await;
+          }
         }
-        if let Some(observer) = &self.session_revocation_observer {
-          observer.session_revoked(*id);
+        SessionRevocationTarget::UserOtherSessions { .. } => {
+          if !self.refresh_user_session_snapshots(user, &sessions, epoch).await {
+            error!(%user, "other-sessions revoke committed while authentication remains fail-closed");
+          }
+          for &revoked_id in &sessions {
+            if let Some(observer) = &self.session_revocation_observer {
+              observer.session_revoked(revoked_id);
+            }
+            if let Some(effects) = &self.session_revocation_effects {
+              effects.session_revoked(revoked_id).await;
+            }
+          }
         }
-        if let Some(effects) = &self.session_revocation_effects {
-          effects.session_revoked(*id).await;
+        SessionRevocationTarget::User(_) | SessionRevocationTarget::All => {
+          self.finish_global_session_revoke(user, sessions, epoch).await;
         }
-      } else {
-        self.finish_global_session_revoke(user, sessions, epoch).await;
       }
     }
     Ok(commit)
@@ -1202,8 +1291,21 @@ impl AuthService {
   /// if Redis activation fails. No post-cascade credential reread is needed.
   #[instrument(skip(self), fields(user_id = %user_id))]
   pub async fn delete_account_with_commit(&self, user_id: Uuid) -> AuthResult<UserDeletionCommit> {
+    self
+      .delete_account_with_options(user_id, UserDeletionOptions::default())
+      .await
+  }
+
+  /// Fence authentication and commit permanent account deletion with explicit
+  /// anonymization and shared-workspace ownership options.
+  #[instrument(skip(self, options), fields(user_id = %user_id))]
+  pub async fn delete_account_with_options(
+    &self,
+    user_id: Uuid,
+    options: UserDeletionOptions,
+  ) -> AuthResult<UserDeletionCommit> {
     let epoch = self.begin_global_session_revoke(user_id).await?;
-    let commit = match self.store.commit_user_deletion(user_id).await {
+    let commit = match self.store.commit_user_deletion_with_options(user_id, options).await {
       Ok(commit) => commit,
       Err(error) => {
         if self
@@ -1290,8 +1392,15 @@ impl AuthService {
     Ok(())
   }
 
-  async fn password_sign_in(&self, email: &str, password: &str, context: SessionContext) -> AuthResult<SignInResult> {
-    debug!(email, "attempting password sign-in");
+  /// Verify email + active account status + Argon2id password hash without
+  /// issuing a session yet.
+  ///
+  /// Used by the shared `api::auth::base` password sign-in owner so MFA
+  /// challenges can be enforced before any `sessions` row is persisted.
+  #[instrument(skip(self, password))]
+  pub async fn verify_password_credentials(&self, email: &str, password: &str) -> AuthResult<AuthUser> {
+    debug!(email, "verifying password credentials");
+    validate_email(email)?;
     let Some(user) = self.store.get_user_by_email(email).await? else {
       warn!(email, "sign-in failed: user not found");
       return Err(AuthError::WrongSignInCredentials);
@@ -1312,6 +1421,11 @@ impl AuthService {
       return Err(AuthError::WrongSignInCredentials);
     }
 
+    Ok(user)
+  }
+
+  async fn password_sign_in(&self, email: &str, password: &str, context: SessionContext) -> AuthResult<SignInResult> {
+    let user = self.verify_password_credentials(email, password).await?;
     let session = self.create_user_session(user.id, context).await?;
     info!(user_id = %user.id, email = %user.email, "password sign-in succeeded");
 

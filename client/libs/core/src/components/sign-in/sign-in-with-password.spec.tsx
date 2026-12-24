@@ -117,4 +117,46 @@ describe("password sign-in semantics", () => {
       }),
     );
   });
+
+  test("transitions to mfaChallenge step when server requires second factor", async () => {
+    const changeState = vi.fn();
+    auth.signInPassword.mockResolvedValueOnce({
+      mfaRequired: true,
+      challengeToken: "mfa-tok-123",
+      methods: ["totp", "recovery_code", "webauthn"],
+      enrollmentRequired: false,
+    });
+    render(
+      <MyoxusUIProvider>
+        <SignInWithPasswordStep
+          state={{
+            step: "signInWithPassword",
+            email: "admin@myoxus.local",
+          }}
+          changeState={changeState}
+        />
+      </MyoxusUIProvider>,
+    );
+    const password = screen.getByLabelText(
+      "com.myoxus.auth.password",
+    ) as HTMLInputElement;
+    fireEvent.change(password, { target: { value: "correct-password" } });
+    fireEvent.click(screen.getByTestId("sign-in-button"));
+    await waitFor(() => expect(changeState).toHaveBeenCalledTimes(1));
+    const updater = changeState.mock.calls[0][0] as (
+      prev: Record<string, unknown>,
+    ) => Record<string, unknown>;
+    expect(
+      updater({ step: "signInWithPassword", email: "admin@myoxus.local" }),
+    ).toEqual({
+      step: "mfaChallenge",
+      email: "admin@myoxus.local",
+      mfaChallenge: {
+        mfaRequired: true,
+        challengeToken: "mfa-tok-123",
+        methods: ["totp", "recovery_code", "webauthn"],
+        enrollmentRequired: false,
+      },
+    });
+  });
 });

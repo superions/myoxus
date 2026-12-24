@@ -22,7 +22,8 @@ use super::types::{
   AccessToken, AuthError, AuthResult, AuthSession, AuthUser, AuthUserProjection, ConnectedAccount, EmailChangeCommit,
   HistoricalUserProfile, MagicLinkOtp, NewAccessToken, NewConnectedAccount, NewSession, PasswordResetCommit,
   PasswordUpdateCommit, SessionGroupLink, SessionRevocationBarrier, SessionRevocationCommit, SessionRevocationTarget,
-  UpdateAuthUser, UserAdminRoleCommit, UserDeletionCommit, UserSuspensionCommit, VerificationToken, validate_email,
+  UpdateAuthUser, UserAdminRoleCommit, UserDeletionCommit, UserDeletionOptions, UserSuspensionCommit,
+  VerificationToken, validate_email,
 };
 
 /// In-process auth + workspace store backed by `RwLock<HashMap<…>>`.
@@ -318,7 +319,24 @@ impl AuthStore for InMemoryAuthStore {
     Ok(user.clone())
   }
 
-  async fn commit_user_deletion(&self, user_id: Uuid) -> AuthResult<UserDeletionCommit> {
+  async fn commit_user_deletion_with_options(
+    &self,
+    user_id: Uuid,
+    options: UserDeletionOptions,
+  ) -> AuthResult<UserDeletionCommit> {
+    let anonymized_name = options
+      .anonymize_name
+      .as_deref()
+      .map(str::trim)
+      .map(|name| {
+        if name.is_empty() || name.len() > 120 {
+          return Err(AuthError::InvalidInput(
+            "anonymized name must be 1..=120 non-whitespace characters".into(),
+          ));
+        }
+        Ok(name.to_string())
+      })
+      .transpose()?;
     // Match credential creation and the other account commits: user first,
     // then its indices/credentials, held until the in-memory commit completes.
     let mut users = self.users_by_id.write().expect("in-memory users lock poisoned");
@@ -329,6 +347,26 @@ impl AuthStore for InMemoryAuthStore {
     let projection = AuthUserProjection::from(user);
     let mut emails = self.users_by_email.write().expect("in-memory email lock poisoned");
     let mut sessions = self.sessions.write().expect("in-memory sessions lock poisoned");
+    let mut memberships = self.memberships.write().expect("in-memory memberships lock poisoned");
+    let mut workspaces = self.workspaces.write().expect("in-memory workspaces lock poisoned");
+
+    let mut shared_workspaces: Vec<Uuid> = workspaces
+      .iter()
+      .filter(|(id, workspace)| {
+        workspace.owner_user_id == Some(user_id)
+          && memberships.values().any(|member| {
+            member.workspace_id == **id && member.user.id != user_id && member.status == MembershipStatus::Accepted
+          })
+      })
+      .map(|(id, _)| *id)
+      .collect();
+    shared_workspaces.sort_unstable();
+    if !shared_workspaces.is_empty() && !options.allow_shared_workspace_transfer_to_system {
+      return Err(AuthError::InvalidInput(format!(
+        "user owns {} shared workspace(s) requiring ownership transfer before erasure",
+        shared_workspaces.len()
+      )));
+    }
     let mut revoked_session_ids = sessions
       .values()
       .filter(|s| s.user_id == user_id)
@@ -376,8 +414,6 @@ impl AuthStore for InMemoryAuthStore {
       .retain(|(id, _), _| *id != user_id);
     // Model the same ownership outcomes for the workspaces/root documents
     // represented by this test store. Memberships precede workspace locks.
-    let mut memberships = self.memberships.write().expect("in-memory memberships lock poisoned");
-    let mut workspaces = self.workspaces.write().expect("in-memory workspaces lock poisoned");
     let mut deleted_workspaces = Vec::new();
     workspaces.retain(|id, workspace| {
       if workspace.owner_user_id != Some(user_id) {
@@ -413,6 +449,9 @@ impl AuthStore for InMemoryAuthStore {
       .retain(|(id, _), _| *id != user_id);
     emails.remove(&projection.email.to_lowercase());
     let user = users.get_mut(&user_id).expect("locked retained identity");
+    if let Some(ref name) = anonymized_name {
+      user.name = Some(name.clone());
+    }
     user.email = format!("deleted:{user_id}");
     user.password_hash = None;
     user.avatar_url = None;
@@ -421,6 +460,7 @@ impl AuthStore for InMemoryAuthStore {
     user.disabled = true;
     let projection = AuthUserProjection {
       email: String::new(),
+      name: anonymized_name.or(projection.name),
       avatar_url: None,
       is_admin: false,
       disabled: true,
@@ -432,6 +472,8 @@ impl AuthStore for InMemoryAuthStore {
       user: projection,
       revoked_session_ids,
       deleted_api_key_ids: Vec::new(),
+      avatar_key: None,
+      transferred_shared_workspace_ids: shared_workspaces,
     })
   }
 
@@ -563,6 +605,17 @@ impl AuthStore for InMemoryAuthStore {
     Ok(sessions.get(&session_id).cloned())
   }
 
+  async fn list_active_user_sessions(&self, user_id: Uuid, now: DateTime<Utc>) -> AuthResult<Vec<AuthSession>> {
+    let sessions = self.sessions.read().expect("in-memory sessions lock poisoned");
+    let mut active: Vec<AuthSession> = sessions
+      .values()
+      .filter(|s| s.user_id == user_id && s.revoked_at.is_none() && s.expires_at > now)
+      .cloned()
+      .collect();
+    active.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(active)
+  }
+
   async fn refresh_session(
     &self,
     session_id: Uuid,
@@ -599,6 +652,10 @@ impl AuthStore for InMemoryAuthStore {
         .filter(|s| match target {
           SessionRevocationTarget::Session(id) => s.id == *id,
           SessionRevocationTarget::User(_) => Some(s.user_id) == user_id,
+          SessionRevocationTarget::UserOtherSessions {
+            user_id,
+            keep_session_id,
+          } => s.user_id == *user_id && s.id != *keep_session_id,
           SessionRevocationTarget::All => true,
         })
         .map(|s| (s.id, s.user_id))

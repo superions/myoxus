@@ -20,6 +20,35 @@
   text-decoration: none;
 }
 
+.myoxus-structure-tree-row .myoxus-structure-tree-link {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  cursor: pointer;
+  outline: none;
+}
+
+.myoxus-structure-tree-row .myoxus-structure-tree-link::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: "";
+}
+
+.myoxus-structure-tree-row .myoxus-structure-tree-link:focus-visible::after {
+  outline: 2px solid var(--myoxus-brand-color);
+  outline-offset: -2px;
+}
+
+.myoxus-structure-tree-row
+  [data-myoxus-ui-role="button:structure-tree-collapse"],
+.myoxus-structure-tree-row [data-myoxus-ui-role="structure-tree-row-actions"],
+.myoxus-structure-tree-row
+  [data-myoxus-ui-role="structure-tree-contextual-actions"] {
+  position: relative;
+  z-index: 1;
+}
+
 .myoxus-structure-tree-row {
   position: relative;
   user-select: none;

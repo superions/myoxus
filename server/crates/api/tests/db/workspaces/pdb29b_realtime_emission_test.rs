@@ -879,11 +879,7 @@ async fn pdb29b_live_redis_delivers_remote_change_and_shared_presence() {
     sender_socket_id: "remote-socket".to_string(),
   };
   let channel = format!("{namespace}:ws:broadcast:{workspace_id}");
-  let mut connection = adapter
-    .client()
-    .get_multiplexed_async_connection()
-    .await
-    .expect("Redis connection");
+  let mut connection = adapter.command_connection().await.expect("Redis connection");
   connection
     .publish::<_, _, ()>(&channel, serde_json::to_string(&remote).expect("broadcast JSON"))
     .await

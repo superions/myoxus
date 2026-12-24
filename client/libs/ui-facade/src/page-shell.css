@@ -1,5 +1,33 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 
+/* Visually hidden until keyboard focus so desktop keyboard users can bypass
+   repeated sidebar chrome and land directly on the semantic <main> landmark. */
+.myoxus-skip-to-content {
+  position: fixed;
+  inset-block-start: -100vh;
+  inset-inline-start: var(--mantine-spacing-sm);
+  z-index: var(--myoxus-z-index-popover, 10000);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--myoxus-sem-button-primary-bg, var(--myoxus-primary-color));
+  color: var(--myoxus-sem-button-primary-fg, var(--myoxus-pure-white));
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+  box-shadow: var(--mantine-shadow-md);
+}
+
+.myoxus-skip-to-content:focus,
+.myoxus-skip-to-content:focus-visible {
+  inset-block-start: var(--mantine-spacing-sm);
+}
+
+.myoxus-skip-to-content:focus-visible {
+  outline: 2px solid var(--myoxus-text-primary-color);
+  outline-offset: 2px;
+}
+
 .myoxus-app-container-root[data-translucent="true"] {
   background-color: transparent;
 }

@@ -402,6 +402,33 @@ impl EffectiveConfig {
     })
   }
 
+  /// Resolve the effective live SAML 2.0 SP configuration snapshot.
+  pub fn saml(&self) -> Result<myoxus_contracts::saml_config::SamlConfig, String> {
+    myoxus_contracts::saml_config::resolve_effective_saml_config(&self.base.auth.saml, &self.overrides.overrides)
+      .map_err(|error| error.to_string())
+  }
+
+  /// Resolve the active runtime local MFA policy (`auth.mfa.*`).
+  pub fn mfa_policy(&self) -> myoxus_application::auth::MfaPolicy {
+    myoxus_application::auth::MfaPolicy {
+      require_for_admins: self
+        .bool("auth.mfa.require_for_admins")
+        .unwrap_or(self.base.auth.mfa.require_for_admins),
+      require_for_local_users: self
+        .bool("auth.mfa.require_for_local_users")
+        .unwrap_or(self.base.auth.mfa.require_for_local_users),
+      issuer: self
+        .string("auth.mfa.issuer")
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| self.base.auth.mfa.issuer.clone()),
+    }
+  }
+
+  /// Resolve whether SCIM 2.0 provisioning (`/scim/v2`) is currently enabled.
+  pub fn scim_enabled(&self) -> bool {
+    self.bool("auth.scim.enabled").unwrap_or(self.base.auth.scim.enabled)
+  }
+
   /// Resolves a registered boolean path from the effective snapshot.
   pub fn bool(&self, path: &str) -> Option<bool> {
     self.value(path).and_then(|value| value.as_bool())
@@ -554,6 +581,38 @@ impl EffectiveConfig {
     &self,
   ) -> Result<myoxus_application::mcp_oauth::McpOAuthInstanceOrigin, myoxus_application::mcp_oauth::McpOAuthError> {
     myoxus_application::mcp_oauth::McpOAuthInstanceOrigin::from_effective_origin(&self.server_origin())
+  }
+
+  /// Resolve live SIEM NDJSON webhook delivery settings under `audit.siem.*`.
+  pub fn audit_siem_config(&self) -> myoxus_application::audit::AuditSiemConfig {
+    let enabled = self.bool("audit.siem.enabled").unwrap_or(self.base.audit.siem.enabled);
+    let endpoint = self
+      .overrides
+      .overrides
+      .get("audit.siem.endpoint")
+      .and_then(serde_json::Value::as_str)
+      .map(str::to_string)
+      .unwrap_or_else(|| self.base.audit.siem.endpoint.clone());
+    let secret = self
+      .overrides
+      .overrides
+      .get("audit.siem.secret")
+      .and_then(serde_json::Value::as_str)
+      .map(str::to_string)
+      .unwrap_or_else(|| self.base.audit.siem.secret.clone());
+    let timeout_seconds = self
+      .overrides
+      .overrides
+      .get("audit.siem.timeout_seconds")
+      .and_then(serde_json::Value::as_u64)
+      .filter(|v| (1..=60).contains(v))
+      .unwrap_or(self.base.audit.siem.timeout_seconds.clamp(1, 60));
+    myoxus_application::audit::AuditSiemConfig {
+      enabled,
+      endpoint,
+      secret,
+      timeout_seconds,
+    }
   }
 }
 

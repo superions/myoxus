@@ -104,12 +104,19 @@ export const SignInWithPasswordStep = ({
     setIsLoading(true);
 
     try {
-      await authService.signInPassword({
+      const result = await authService.signInPassword({
         email,
         password,
         verifyToken,
         honeypot,
       });
+      if (result && "mfaRequired" in result && result.mfaRequired) {
+        changeState((prev) => ({
+          ...prev,
+          step: "mfaChallenge",
+          mfaChallenge: result,
+        }));
+      }
     } catch (err) {
       captchaService.revalidate();
       console.error(err);
@@ -140,6 +147,7 @@ export const SignInWithPasswordStep = ({
     verifyToken,
     needCaptcha,
     captchaService,
+    changeState,
     authService,
     email,
     password,

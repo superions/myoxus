@@ -1,5 +1,15 @@
 import { createIdentifier } from "@myoxus/infra";
 
+export interface MfaLoginChallenge {
+  mfaRequired: true;
+  challengeToken: string;
+  methods: string[];
+  enrollmentRequired: boolean;
+}
+
+export type SignInPasswordResult =
+  MfaLoginChallenge | { mfaRequired?: false } | void;
+
 export interface AuthProvider {
   signInMagicLink(
     email: string,
@@ -19,7 +29,7 @@ export interface AuthProvider {
     password: string;
     verifyToken?: string;
     honeypot?: string;
-  }): Promise<void>;
+  }): Promise<SignInPasswordResult>;
 
   signOut(): Promise<void>;
 }

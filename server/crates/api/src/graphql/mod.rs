@@ -342,6 +342,10 @@ impl ApiQueryRoot {
     auth::QueryRoot.current_user(ctx).await
   }
 
+  async fn active_sessions(&self, ctx: &Context<'_>) -> Result<Vec<auth::ActiveSessionType>> {
+    auth::QueryRoot.active_sessions(ctx).await
+  }
+
   /// Existing catalog themes selectable for the canonical personal workspace.
   async fn personal_workspace_theme_catalog(
     &self,
@@ -1470,6 +1474,42 @@ impl ApiMutationRoot {
 
   async fn delete_account(&self, ctx: &Context<'_>) -> Result<auth::DeleteAccount> {
     auth::MutationRoot.delete_account(ctx).await
+  }
+
+  async fn begin_totp_enrollment(&self, ctx: &Context<'_>) -> Result<auth::TotpEnrollmentSetupType> {
+    auth::MutationRoot.begin_totp_enrollment(ctx).await
+  }
+
+  async fn confirm_totp_enrollment(&self, ctx: &Context<'_>, code: String) -> Result<auth::TotpRecoveryCodesPayload> {
+    auth::MutationRoot.confirm_totp_enrollment(ctx, code).await
+  }
+
+  async fn regenerate_mfa_recovery_codes(
+    &self,
+    ctx: &Context<'_>,
+    code: String,
+  ) -> Result<auth::TotpRecoveryCodesPayload> {
+    auth::MutationRoot.regenerate_mfa_recovery_codes(ctx, code).await
+  }
+
+  async fn disable_totp_mfa(&self, ctx: &Context<'_>, code: String) -> Result<bool> {
+    auth::MutationRoot.disable_totp_mfa(ctx, code).await
+  }
+
+  async fn rename_passkey(&self, ctx: &Context<'_>, id: ID, label: String) -> Result<auth::PasskeyCredentialType> {
+    auth::MutationRoot.rename_passkey(ctx, id, label).await
+  }
+
+  async fn delete_passkey(&self, ctx: &Context<'_>, id: ID) -> Result<bool> {
+    auth::MutationRoot.delete_passkey(ctx, id).await
+  }
+
+  async fn revoke_active_session(&self, ctx: &Context<'_>, session_id: ID) -> Result<bool> {
+    auth::MutationRoot.revoke_active_session(ctx, session_id).await
+  }
+
+  async fn revoke_other_sessions(&self, ctx: &Context<'_>) -> Result<i32> {
+    auth::MutationRoot.revoke_other_sessions(ctx).await
   }
 
   async fn generate_user_access_token(

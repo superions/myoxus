@@ -48,6 +48,7 @@ fn test_job(name: &str) -> Job {
     failed_reason: None,
     heartbeat: None,
     return_value: None,
+    trace_context: None,
   }
 }
 
@@ -690,7 +691,7 @@ async fn inv_tel09_rate_limit_blocks_flood() {
   let svc = state.telemetry_arc();
   let app = build_router(state);
   // A replica with the general throttle disabled must still enforce this budget.
-  let mut replica_config = rate_limit_state(true).config;
+  let mut replica_config = rate_limit_state(true).config.clone();
   replica_config.throttle.enabled = false;
   let replica_state = ApiState::new(replica_config).with_redis_port(redis.clone());
   let replica_svc = replica_state.telemetry_arc();

@@ -50,9 +50,9 @@ pub(crate) struct WorkerQueueMetricsResponse {
   pub(crate) pending_ready: i64,
   /// Number of jobs in the permanently-failed set.
   pub(crate) failed: i64,
-  /// Reserved for future dead-letter queue support; always `0`.
+  /// Number of terminally failed (dead-lettered) jobs.
   pub(crate) dead_letter: i64,
-  /// Reserved for future queue-lag tracking; always `0.0`.
+  /// Age in seconds of the oldest pending runnable job (`0.0` when idle).
   pub(crate) queue_lag_seconds: f64,
 }
 
@@ -155,6 +155,32 @@ pub(crate) async fn metrics_prometheus(
     "myoxus_request_latency_max_ms {:.6}\n",
     request_latency_max_ms
   ));
+  body.push_str(&state.render_http_histogram_prometheus());
+
+  // Live cached readiness & dependency gauges (reuses 3s single-flight cache).
+  let readiness = crate::startup_checks::evaluate_live_readiness(&state).await;
+  body.push_str("# TYPE myoxus_ready_status gauge\n");
+  body.push_str(&format!(
+    "myoxus_ready_status {}\n",
+    if readiness.ready { 1 } else { 0 }
+  ));
+  if !readiness.checks.is_empty() {
+    body.push_str("# TYPE myoxus_readiness_dependency_up gauge\n");
+    for check in &readiness.checks {
+      body.push_str(&format!(
+        "myoxus_readiness_dependency_up{{dependency=\"{}\"}} {}\n",
+        check.name,
+        if check.status == "pass" { 1 } else { 0 }
+      ));
+    }
+  }
+
+  if !worker_queues.is_empty() {
+    body.push_str("# TYPE myoxus_worker_queue_pending_ready gauge\n");
+    body.push_str("# TYPE myoxus_worker_queue_failed gauge\n");
+    body.push_str("# TYPE myoxus_worker_queue_dead_letter gauge\n");
+    body.push_str("# TYPE myoxus_worker_queue_lag_seconds gauge\n");
+  }
   for queue in worker_queues {
     body.push_str(&format!(
       "myoxus_worker_queue_pending_ready{{queue=\"{}\"}} {}\n",
@@ -236,7 +262,7 @@ pub(crate) async fn metrics_prometheus(
     ));
     body.push_str(&format!(
       "myoxus_db_pool_connections{{state=\"max\"}} {}\n",
-      pool.size()
+      pool.options().get_max_connections()
     ));
 
     // Product counters come from their application owner; the pool is used
@@ -283,8 +309,8 @@ pub(crate) async fn collect_worker_queue_metrics(state: &ApiState) -> Result<Vec
         queue: name.to_string(),
         pending_ready: stats.waiting,
         failed: stats.failed,
-        dead_letter: 0,
-        queue_lag_seconds: 0.0,
+        dead_letter: stats.dead_letter,
+        queue_lag_seconds: stats.oldest_pending_age_seconds,
       }),
       Err(err) => {
         warn!(queue = %name, error = %err, "redis queue stats failed");
@@ -304,5 +330,52 @@ mod tests {
     assert!(KNOWN_QUEUE_NAMES.contains(&"workspace-automation"));
     assert!(KNOWN_QUEUE_NAMES.contains(&"workspace-content-operation"));
     assert!(!KNOWN_QUEUE_NAMES.contains(&"workspace-database"));
+  }
+
+  #[test]
+  fn http_route_classification_and_histogram_preserve_low_cardinality_and_monotonic_buckets() {
+    use std::time::Duration;
+
+    use crate::state::{HttpRequestHistogram, HttpRouteGroup, classify_http_route_group};
+
+    // Raw UUIDs, filenames, emails, and arbitrary IDs must collapse into fixed coarse groups.
+    assert_eq!(
+      classify_http_route_group("/api/workspaces/123e4567-e89b-12d3-a456-426614174000/blobs/secret-file.png"),
+      HttpRouteGroup::Storage
+    );
+    assert_eq!(classify_http_route_group("/graphql"), HttpRouteGroup::Graphql);
+    assert_eq!(classify_http_route_group("/api/auth/saml/acs"), HttpRouteGroup::Auth);
+    assert_eq!(classify_http_route_group("/scim/v2/Users/abc"), HttpRouteGroup::Scim);
+    assert_eq!(classify_http_route_group("/public/ws/doc"), HttpRouteGroup::Public);
+    assert_eq!(classify_http_route_group("/ready"), HttpRouteGroup::Health);
+
+    let hist = HttpRequestHistogram::default();
+    hist.record(HttpRouteGroup::Graphql, 200, Duration::from_millis(8));
+    hist.record(HttpRouteGroup::Graphql, 200, Duration::from_millis(120));
+    hist.record(HttpRouteGroup::Storage, 503, Duration::from_secs(20));
+
+    let prom = hist.render_prometheus();
+    assert!(prom.contains("myoxus_http_requests_total{route_group=\"graphql\",status_class=\"2xx\"} 2"));
+    assert!(prom.contains("myoxus_http_requests_total{route_group=\"storage\",status_class=\"5xx\"} 1"));
+    assert!(prom.contains(
+      "myoxus_http_request_duration_seconds_bucket{route_group=\"graphql\",status_class=\"2xx\",le=\"0.01\"} 1"
+    ));
+    assert!(prom.contains(
+      "myoxus_http_request_duration_seconds_bucket{route_group=\"graphql\",status_class=\"2xx\",le=\"0.25\"} 2"
+    ));
+    assert!(prom.contains(
+      "myoxus_http_request_duration_seconds_bucket{route_group=\"graphql\",status_class=\"2xx\",le=\"+Inf\"} 2"
+    ));
+    assert!(
+      prom.contains("myoxus_http_request_duration_seconds_count{route_group=\"graphql\",status_class=\"2xx\"} 2")
+    );
+    assert!(prom.contains(
+      "myoxus_http_request_duration_seconds_bucket{route_group=\"storage\",status_class=\"5xx\",le=\"15\"} 0"
+    ));
+    assert!(prom.contains(
+      "myoxus_http_request_duration_seconds_bucket{route_group=\"storage\",status_class=\"5xx\",le=\"+Inf\"} 1"
+    ));
+    assert!(!prom.contains("123e4567"));
+    assert!(!prom.contains("secret-file"));
   }
 }

@@ -1,3 +1,4 @@
+import type { TransportConnectionState } from "../connection";
 import type { AvailableStorageImplementations } from "../impls";
 import type {
   AggregateResult,
@@ -78,6 +79,11 @@ interface GroupedWorkerOps {
     ];
     collect: [{ collectId: string; awareness: AwarenessRecord }, void];
     waitForConnected: [void, void];
+  };
+
+  connection: {
+    state: [void, TransportConnectionState];
+    reconnect: [void, void];
   };
 
   docSync: {

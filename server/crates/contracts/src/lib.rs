@@ -7,12 +7,14 @@
 
 use std::path::{Path, PathBuf};
 
+pub mod client_compatibility;
 pub mod client_update;
 pub mod config_document;
 pub mod copilot;
 pub mod effective_config;
 pub mod oauth_config;
 pub mod runtime_config;
+pub mod saml_config;
 
 /// Return the path to the `inventory/` directory adjacent to this crate's
 /// `Cargo.toml`.

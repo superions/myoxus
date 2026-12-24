@@ -30,11 +30,43 @@ import type {
 /** Coalesce burst workspace-permission revalidations across mounted list/header controls. */
 const WORKSPACE_PERMISSION_REVALIDATE_COALESCE_MS = 2_000;
 
-function isRetryableDocPermissionError(
+function isAuthenticationRequiredError(err: unknown): boolean {
+  const friendly = UserFriendlyError.fromAny(err);
+  return friendly.status === 401 || friendly.is("AUTHENTICATION_REQUIRED");
+}
+
+function isAuthoritativeDocPermissionDenial(
   err: unknown,
   lifecycleState?: string,
 ): boolean {
   if (lifecycleState === "not-found") {
+    return true;
+  }
+  if (
+    err instanceof Error &&
+    err.message === "Document permissions unavailable"
+  ) {
+    return true;
+  }
+  const friendly = UserFriendlyError.fromAny(err);
+  return (
+    friendly.status === 403 ||
+    friendly.status === 404 ||
+    friendly.is("ACCESS_DENIED") ||
+    friendly.is("SPACE_ACCESS_DENIED") ||
+    friendly.is("DOC_NOT_FOUND") ||
+    friendly.is("NOT_FOUND")
+  );
+}
+
+function isRetryableDocPermissionError(
+  err: unknown,
+  lifecycleState?: string,
+): boolean {
+  if (
+    isAuthenticationRequiredError(err) ||
+    isAuthoritativeDocPermissionDenial(err, lifecycleState)
+  ) {
     return false;
   }
   if (
@@ -45,17 +77,7 @@ function isRetryableDocPermissionError(
     return false;
   }
   const friendly = UserFriendlyError.fromAny(err);
-  if (
-    friendly.status === 401 ||
-    friendly.status === 403 ||
-    friendly.status === 404 ||
-    friendly.is("ACCESS_DENIED") ||
-    friendly.is("SPACE_ACCESS_DENIED") ||
-    friendly.is("AUTHENTICATION_REQUIRED") ||
-    friendly.is("DOC_NOT_FOUND") ||
-    friendly.is("NOT_FOUND") ||
-    friendly.is("REQUEST_ABORTED")
-  ) {
+  if (friendly.is("REQUEST_ABORTED")) {
     return false;
   }
   return true;
@@ -311,7 +333,35 @@ export class GuardService extends Service {
                   this.documentLifecycle?.state(docId),
                 ),
             }),
-            catchError(() => EMPTY),
+            catchError((cause) => {
+              if (!BUILD_CONFIG.isElectron) {
+                const isLocalCreatePending = Boolean(
+                  this.documentLifecycle?.isLocalCreatePending(docId),
+                );
+                // Mirror Electron's fail-closed denial projection on Browser Web
+                // strictly for authoritative server denials or absent documents
+                // (`doc: null`), clearing any prior grants so `useGuard` resolves
+                // to `false` instead of hanging indefinitely in `undefined`.
+                // Transient 5xx/429/network/abort errors leave permissions unset
+                // so a later revalidation can still succeed.
+                if (
+                  !isLocalCreatePending &&
+                  isAuthoritativeDocPermissionDenial(
+                    cause,
+                    this.documentLifecycle?.state(docId),
+                  )
+                ) {
+                  this.docPermissions$.next({
+                    ...this.docPermissions$.value,
+                    [docId]: {
+                      Doc_Read: false,
+                      Doc_Update: false,
+                    },
+                  });
+                }
+              }
+              return EMPTY;
+            }),
           ),
         ),
       ),

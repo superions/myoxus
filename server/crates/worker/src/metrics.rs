@@ -22,6 +22,12 @@ pub struct QueueStats {
   pub completed: i64,
   /// Number of permanently failed jobs.
   pub failed: i64,
+  /// Number of terminally failed (dead-lettered) jobs awaiting operator retry or purge.
+  #[serde(default)]
+  pub dead_letter: i64,
+  /// Age in seconds of the oldest waiting or overdue delayed job (`0.0` when idle).
+  #[serde(default)]
+  pub oldest_pending_age_seconds: f64,
   /// Number of delayed/scheduled jobs.
   pub delayed: i64,
   /// Number of stalled jobs detected.

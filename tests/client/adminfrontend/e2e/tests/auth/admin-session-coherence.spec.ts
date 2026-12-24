@@ -66,11 +66,11 @@ test.describe("admin session coherence", () => {
 
     await context.clearCookies();
 
-    await page.goto(`${ADMIN_FRONTEND_BASE}/queue`, {
+    await page.goto(`${ADMIN_FRONTEND_BASE}/performance`, {
       waitUntil: "domcontentloaded",
       timeout: 20_000,
     });
-    await expectSharedSignInRedirect(page, "/queue");
+    await expectSharedSignInRedirect(page, "/performance");
 
     await page.goBack({ waitUntil: "domcontentloaded", timeout: 10_000 });
     await expectSharedSignInRedirect(page);

@@ -14,9 +14,16 @@ import {
 import * as GQL from "@myoxus/graphql";
 import type { WorkspaceImportProjectionFragment } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
+import {
+  ArchiveIcon,
+  BookPanelIcon,
+  FolderIcon,
+  LayersIcon,
+  NotionIcon,
+} from "@myoxus/icons";
 import { useService } from "@myoxus/infra";
 import * as UI from "@myoxus/ui-facade";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import * as Diag from "./diagnostics";
 import { parseOkfImportTargetPlan } from "../okf-bundle/okf-bundle-client";
@@ -36,6 +43,7 @@ const WORKSPACE_IMPORT_ACCEPT =
   ".affine,.affine.zip,.bs.zip,.zip,.db,.myoxus,application/zip,application/x-sqlite3";
 const OKF_BUNDLE_ACCEPT =
   ".okf.zip,.zip,.tar.gz,.tgz,application/zip,application/gzip,application/x-gzip";
+const ZIP_ARCHIVE_ACCEPT = ".zip,application/zip";
 const TERMINAL = new Set([
   "succeeded",
   "failed",
@@ -44,15 +52,31 @@ const TERMINAL = new Set([
   "cleanup_required",
 ]);
 
-type SourceKind = "workspace-backup" | "obsidian-vault" | "okf-bundle";
+type SourceKind =
+  | "workspace-backup"
+  | "obsidian-vault"
+  | "okf-bundle"
+  | "notion-workspace"
+  | "confluence-space";
 type UploadPhase = "idle" | "preparing" | "uploading" | "completing" | "error";
+
+const SOURCE_FORMAT_BY_KIND: Record<
+  SourceKind,
+  GQL.WorkspaceImportSourceFormatInput | undefined
+> = {
+  "workspace-backup": undefined,
+  "obsidian-vault": GQL.WorkspaceImportSourceFormatInput.ObsidianZip,
+  "okf-bundle": GQL.WorkspaceImportSourceFormatInput.OkfBundle,
+  "notion-workspace": GQL.WorkspaceImportSourceFormatInput.NotionZip,
+  "confluence-space": GQL.WorkspaceImportSourceFormatInput.ConfluenceZip,
+};
 
 const stepIndex = (
   phase: UploadPhase,
   r?: WorkspaceImportProjectionFragment,
 ) =>
   !r
-    ? phase === "idle"
+    ? phase === "idle" || phase === "error"
       ? 0
       : 1
     : r.status === "previewed" ||
@@ -73,6 +97,7 @@ export function ImportWorkspaceDialog({
   const workspacesService = useService(WorkspacesService);
   const [open, setOpen] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
+  const uploadAttemptRef = useRef(0);
   const revalidatedTargetRef = useRef<string | null>(null);
 
   const [state, setState] = useState(() => ({
@@ -135,7 +160,13 @@ export function ImportWorkspaceDialog({
   const preview = record?.preview;
   const planFingerprint = preview?.planFingerprint;
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(
+    () => () => {
+      uploadAttemptRef.current += 1;
+      abortRef.current?.abort();
+    },
+    [],
+  );
 
   useEffect(() => {
     patch({ accepted: false });
@@ -152,71 +183,96 @@ export function ImportWorkspaceDialog({
     }
   }, [record?.status, record?.targetWorkspaceId, workspacesService.list]);
 
-  const queuePreview = async (workspaceImportId: string) => {
+  const queuePreview = async (workspaceImportId: string, attempt: number) => {
     const queued = await previewImport.trigger({ workspaceImportId });
+    if (uploadAttemptRef.current !== attempt) return;
     await query.mutate({ workspaceImport: queued.previewWorkspaceImport });
   };
 
-  const uploadPrepared = async (recovery: WorkspaceImportUploadRecovery) => {
+  const uploadPrepared = async (
+    recovery: WorkspaceImportUploadRecovery,
+    attempt: number,
+  ) => {
     abortRef.current?.abort();
     const ac = new AbortController();
     abortRef.current = ac;
     patch({ phase: "uploading", progress: 35, hasError: false });
     await Imp.uploadWorkspaceImportParts(recovery.file, recovery.signedParts, {
       signal: ac.signal,
-      onProgress: (done, total) =>
+      onProgress: (done, total) => {
+        if (uploadAttemptRef.current !== attempt) return;
         patch({
           phase: "uploading",
           progress: 35 + (total > 0 ? Math.round((done / total) * 50) : 0),
-        }),
+        });
+      },
     });
+    if (uploadAttemptRef.current !== attempt) return;
     patch({ phase: "completing", progress: 90 });
     const completed = await completeUpload.trigger({
       workspaceImportId: recovery.importId,
       sourceHash: recovery.prepared.sourceHash,
       sourceSizeBytes: recovery.prepared.sourceSizeBytes,
     });
+    if (uploadAttemptRef.current !== attempt) return;
     await query.mutate(
       { workspaceImport: completed.completeWorkspaceImportUpload },
       { revalidate: false },
     );
+    if (uploadAttemptRef.current !== attempt) return;
     workspaceImportSessionStore.clearUpload(recovery.importId);
+    // Keep `phase: "completing"` while queueing preview so the retry UI never
+    // flashes during normal progression and a superseded attempt cannot revive
+    // a cancelled import.
+    await queuePreview(recovery.importId, attempt);
+    if (uploadAttemptRef.current !== attempt) return;
     patch({
       importId: recovery.importId,
       phase: "idle",
       progress: 100,
       hasError: false,
     });
-    await queuePreview(recovery.importId);
   };
 
   const handleUpload = async (file: File) => {
+    const attempt = ++uploadAttemptRef.current;
     abortRef.current?.abort();
     const ac = new AbortController();
     abortRef.current = ac;
-    patch({ phase: "preparing", progress: 0, hasError: false });
+    // Invalidate any prior session/preview/apply confirmation immediately when
+    // replacing the candidate file so a failed replacement can never leave an
+    // earlier validated archive actionable.
+    workspaceImportSessionStore.clear();
+    void query.mutate(undefined, { revalidate: false });
+    patch({
+      importId: null,
+      phase: "preparing",
+      progress: 0,
+      accepted: false,
+      hasError: false,
+      busy: false,
+    });
     try {
       const prepared = await Imp.prepareWorkspaceImport(file, {
         partSizeBytes: Imp.WORKSPACE_IMPORT_PART_BYTES,
         signal: ac.signal,
-        onProgress: (done, total) =>
+        onProgress: (done, total) => {
+          if (uploadAttemptRef.current !== attempt) return;
           patch({
             phase: "preparing",
             progress: total > 0 ? Math.round((done / total) * 35) : 0,
-          }),
+          });
+        },
       });
+      if (uploadAttemptRef.current !== attempt) return;
       const { createWorkspaceImportUpload: upload } =
         await createUpload.trigger({
-          sourceFormat:
-            state.source === "obsidian-vault"
-              ? GQL.WorkspaceImportSourceFormatInput.ObsidianZip
-              : state.source === "okf-bundle"
-                ? GQL.WorkspaceImportSourceFormatInput.OkfBundle
-                : undefined,
+          sourceFormat: SOURCE_FORMAT_BY_KIND[state.source],
           sourceHash: prepared.sourceHash,
           sourceSizeBytes: prepared.sourceSizeBytes,
           parts: prepared.parts,
         });
+      if (uploadAttemptRef.current !== attempt) return;
       if (upload.partSizeBytes !== Imp.WORKSPACE_IMPORT_PART_BYTES) {
         throw new Error("Workspace import upload contract mismatch");
       }
@@ -231,8 +287,9 @@ export function ImportWorkspaceDialog({
         upload: recovery,
       });
       patch({ importId: upload.workspaceImportId });
-      await uploadPrepared(recovery);
+      await uploadPrepared(recovery, attempt);
     } catch (err) {
+      if (uploadAttemptRef.current !== attempt) return;
       if (err instanceof DOMException && err.name === "AbortError") {
         reset();
       } else {
@@ -241,6 +298,7 @@ export function ImportWorkspaceDialog({
         );
         patch({
           busy: false,
+          accepted: false,
           phase: hasPersistedImport ? "idle" : "error",
           hasError: true,
         });
@@ -251,9 +309,11 @@ export function ImportWorkspaceDialog({
   const resumeUpload = async () => {
     const recovery = workspaceImportSessionStore.get()?.upload;
     if (!recovery) return;
+    const attempt = ++uploadAttemptRef.current;
     try {
-      await uploadPrepared(recovery);
+      await uploadPrepared(recovery, attempt);
     } catch (err) {
+      if (uploadAttemptRef.current !== attempt) return;
       if (err instanceof DOMException && err.name === "AbortError") {
         patch({ phase: "idle" });
       } else {
@@ -292,6 +352,7 @@ export function ImportWorkspaceDialog({
   };
 
   const handleStartOver = async () => {
+    uploadAttemptRef.current += 1;
     abortRef.current?.abort();
     if (state.importId && record && !TERMINAL.has(record.status)) {
       patch({ busy: true, hasError: false });
@@ -303,6 +364,7 @@ export function ImportWorkspaceDialog({
       }
     }
     workspaceImportSessionStore.clear();
+    void query.mutate(undefined, { revalidate: false });
     reset();
   };
 
@@ -376,6 +438,67 @@ export function ImportWorkspaceDialog({
               t["com.myoxus.workspace-import.error.generic"](),
           };
 
+  const sourceCards: Array<{
+    value: SourceKind;
+    label: string;
+    testId: string;
+    icon: ReactNode;
+    accept: string;
+    uploadTitle: string;
+    uploadDescription: string;
+  }> = [
+    {
+      value: "workspace-backup",
+      label: t["com.myoxus.workspace-import.source.workspace-backup"](),
+      testId: "workspace-import-source-workspace-backup",
+      icon: <ArchiveIcon aria-hidden="true" />,
+      accept: WORKSPACE_IMPORT_ACCEPT,
+      uploadTitle: t["com.myoxus.workspace-import.upload-title"](),
+      uploadDescription: t["com.myoxus.workspace-import.upload-description"](),
+    },
+    {
+      value: "obsidian-vault",
+      label: t["com.myoxus.workspace-import.source.obsidian-vault"](),
+      testId: "workspace-import-source-obsidian-vault",
+      icon: <FolderIcon aria-hidden="true" />,
+      accept: ZIP_ARCHIVE_ACCEPT,
+      uploadTitle: t["com.myoxus.workspace-import.upload-vault-title"](),
+      uploadDescription:
+        t["com.myoxus.workspace-import.upload-vault-description"](),
+    },
+    {
+      value: "okf-bundle",
+      label: t["com.myoxus.workspace-import.source.okf-bundle"](),
+      testId: "workspace-import-source-okf-bundle",
+      icon: <LayersIcon aria-hidden="true" />,
+      accept: OKF_BUNDLE_ACCEPT,
+      uploadTitle: t["com.myoxus.okf-bundle.import.upload-title"](),
+      uploadDescription: t["com.myoxus.okf-bundle.import.upload-description"](),
+    },
+    {
+      value: "notion-workspace",
+      label: t["com.myoxus.workspace-import.source.notion-workspace"](),
+      testId: "workspace-import-source-notion-workspace",
+      icon: <NotionIcon aria-hidden="true" />,
+      accept: ZIP_ARCHIVE_ACCEPT,
+      uploadTitle: t["com.myoxus.workspace-import.upload-notion-title"](),
+      uploadDescription:
+        t["com.myoxus.workspace-import.upload-notion-description"](),
+    },
+    {
+      value: "confluence-space",
+      label: t["com.myoxus.workspace-import.source.confluence-space"](),
+      testId: "workspace-import-source-confluence-space",
+      icon: <BookPanelIcon aria-hidden="true" />,
+      accept: ZIP_ARCHIVE_ACCEPT,
+      uploadTitle: t["com.myoxus.workspace-import.upload-confluence-title"](),
+      uploadDescription:
+        t["com.myoxus.workspace-import.upload-confluence-description"](),
+    },
+  ];
+  const selectedSourceCard =
+    sourceCards.find((card) => card.value === state.source) ?? sourceCards[0];
+
   return (
     <UI.Modal
       open={open}
@@ -418,60 +541,65 @@ export function ImportWorkspaceDialog({
           </UI.SettingsNotice>
         ) : null}
 
-        {!state.importId && state.phase === "idle" ? (
-          <UI.Stack gap="sm">
-            <UI.RadioGroup
-              items={[
-                {
-                  value: "workspace-backup",
-                  label:
-                    t["com.myoxus.workspace-import.source.workspace-backup"](),
-                  testId: "workspace-import-source-workspace-backup",
-                },
-                {
-                  value: "obsidian-vault",
-                  label:
-                    t["com.myoxus.workspace-import.source.obsidian-vault"](),
-                  testId: "workspace-import-source-obsidian-vault",
-                },
-                {
-                  value: "okf-bundle",
-                  label: t["com.myoxus.workspace-import.source.okf-bundle"](),
-                  testId: "workspace-import-source-okf-bundle",
-                },
-              ]}
+        {!state.importId &&
+        (state.phase === "idle" || state.phase === "error") ? (
+          <UI.Stack gap="md">
+            <UI.RadioCardGroup
+              label={t["com.myoxus.workspace-import.source.label"]()}
               value={state.source}
-              onChange={(val) => patch({ source: val as SourceKind })}
-            />
+              onChange={(val) =>
+                patch({
+                  source: val as SourceKind,
+                  phase: "idle",
+                  accepted: false,
+                  hasError: false,
+                })
+              }
+            >
+              <UI.SelectionCardGrid columns={2} mt="xs">
+                {sourceCards.map((card) => (
+                  <UI.RadioCard
+                    key={card.value}
+                    density="compact"
+                    value={card.value}
+                    selected={state.source === card.value}
+                    data-testid={card.testId}
+                  >
+                    <UI.Group
+                      align="center"
+                      gap="sm"
+                      justify="space-between"
+                      wrap="nowrap"
+                    >
+                      <UI.Group align="center" gap="sm" miw={0} wrap="nowrap">
+                        <UI.ThemeIcon
+                          aria-hidden="true"
+                          color="myoxus"
+                          radius="md"
+                          size="md"
+                          variant="light"
+                        >
+                          {card.icon}
+                        </UI.ThemeIcon>
+                        <UI.MyoxusText lineClamp={2} typographySlot="nav">
+                          {card.label}
+                        </UI.MyoxusText>
+                      </UI.Group>
+                      <UI.RadioCardIndicator />
+                    </UI.Group>
+                  </UI.RadioCard>
+                ))}
+              </UI.SelectionCardGrid>
+            </UI.RadioCardGroup>
             <UI.UploadTarget
-              accept={
-                state.source === "okf-bundle"
-                  ? OKF_BUNDLE_ACCEPT
-                  : WORKSPACE_IMPORT_ACCEPT
-              }
-              title={
-                state.source === "okf-bundle"
-                  ? t["com.myoxus.okf-bundle.import.upload-title"]()
-                  : state.source === "obsidian-vault"
-                    ? t["com.myoxus.workspace-import.upload-vault-title"]()
-                    : t["com.myoxus.workspace-import.upload-title"]()
-              }
-              description={
-                state.source === "okf-bundle"
-                  ? t["com.myoxus.okf-bundle.import.upload-description"]()
-                  : state.source === "obsidian-vault"
-                    ? t[
-                        "com.myoxus.workspace-import.upload-vault-description"
-                      ]()
-                    : t["com.myoxus.workspace-import.upload-description"]()
-              }
+              accept={selectedSourceCard.accept}
+              title={selectedSourceCard.uploadTitle}
+              description={selectedSourceCard.uploadDescription}
               pickLabel={t["com.myoxus.workspace-import.choose-file"]()}
               data-testid="workspace-import-upload"
               onFile={(file) => void handleUpload(file)}
             />
           </UI.Stack>
-        ) : !state.importId && state.phase === "error" ? (
-          <UI.DialogFooterActions>{startOver}</UI.DialogFooterActions>
         ) : state.importId && query.error ? (
           <UI.Stack gap="sm">
             <UI.SettingsNotice tone="error">
@@ -620,7 +748,13 @@ export function ImportWorkspaceDialog({
                     ) : null}
                   </UI.Group>
                 </UI.Group>
-                <UI.SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
+                <UI.SimpleGrid
+                  cols={{
+                    base: 2,
+                    sm: preview.detectedFormat === "confluence_zip" ? 2 : 4,
+                  }}
+                  spacing="sm"
+                >
                   {okfPlan ? (
                     <>
                       <UI.StatCell
@@ -638,6 +772,36 @@ export function ImportWorkspaceDialog({
                       <UI.StatCell
                         label={t["com.myoxus.okf-bundle.count.skipped-logs"]()}
                         value={okfPlan.skippedLogCount ?? 0}
+                      />
+                    </>
+                  ) : preview.detectedFormat === "notion_zip" ? (
+                    <>
+                      <UI.StatCell
+                        label={t["Documents"]()}
+                        value={preview.counts.documents}
+                      />
+                      <UI.StatCell
+                        label={t["com.myoxus.database.index.title"]()}
+                        value={preview.counts.databases}
+                      />
+                      <UI.StatCell
+                        label={t["com.myoxus.workspace-import.count.rows"]()}
+                        value={preview.counts.rows}
+                      />
+                      <UI.StatCell
+                        label={t["com.myoxus.workspace-import.count.assets"]()}
+                        value={preview.counts.assets}
+                      />
+                    </>
+                  ) : preview.detectedFormat === "confluence_zip" ? (
+                    <>
+                      <UI.StatCell
+                        label={t["Documents"]()}
+                        value={preview.counts.documents}
+                      />
+                      <UI.StatCell
+                        label={t["com.myoxus.workspace-import.count.assets"]()}
+                        value={preview.counts.assets}
                       />
                     </>
                   ) : (

@@ -427,7 +427,7 @@ describe("Database Kanban view", () => {
     expect(
       within(screen.getByTestId("database-row-detail-peek")).getAllByRole(
         "button",
-        { name: "Name" },
+        { name: /^Name:/ },
       ),
     ).toHaveLength(1);
 
@@ -487,7 +487,7 @@ describe("Database Kanban view", () => {
     }
     expect(screen.queryAllByLabelText("Drag row")).toHaveLength(0);
     const readonlyCard = screen.getAllByTestId("database-kanban-card")[0]!;
-    expect(readonlyCard.getAttribute("role")).toBe("button");
+    expect(readonlyCard.getAttribute("role")).toBe("group");
     const readonlyTitle = readonlyCard.querySelector(
       '[data-myoxus-ui-role="inline-edit-display"]',
     );
@@ -669,7 +669,7 @@ describe("Database Kanban view", () => {
     ).toBe("65");
     expect(within(card).queryByRole("slider")).toBeNull();
 
-    fireEvent.click(within(card).getByRole("button", { name: "Title" }));
+    fireEvent.click(within(card).getByRole("button", { name: /^Title:/ }));
     expect(within(card).getByRole("textbox", { name: "Title" })).not.toBeNull();
     expect(screen.queryByTestId("database-row-detail-content")).toBeNull();
     fireEvent.keyDown(within(card).getByRole("textbox", { name: "Title" }), {

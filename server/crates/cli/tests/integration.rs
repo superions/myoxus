@@ -28,6 +28,8 @@ mod organization_cli_test;
 mod organizer_cli_test;
 #[path = "cases/pdf_template_engine_migration.rs"]
 mod pdf_template_engine_migration;
+#[path = "cases/privacy_cli_test.rs"]
+mod privacy_cli_test;
 #[path = "cases/public_snapshot_cli_test.rs"]
 mod public_snapshot_cli_test;
 #[path = "cases/sessions_cli_test.rs"]

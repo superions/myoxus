@@ -28,6 +28,36 @@
       "kind": "OBJECT",
       "scope": "public"
     },
+    "ActiveSessionType": {
+      "fields": {
+        "createdAt": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
+        "expiresAt": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
+        "id": {
+          "deprecated": false,
+          "type": "ID!"
+        },
+        "ipAddress": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "isCurrent": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "userAgent": {
+          "deprecated": false,
+          "type": "String"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "AddContextBlobInput": {
       "fields": {
         "blobId": {
@@ -2612,6 +2642,17 @@
           "deprecated": false,
           "type": "String!"
         },
+        "createScimToken": {
+          "args": {
+            "label": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "AdminScimTokenSecret!"
+        },
         "createUser": {
           "args": {
             "input": {
@@ -2929,6 +2970,22 @@
           },
           "deprecated": false,
           "type": "GitTokenRotationStatus"
+        },
+        "importSamlIdpMetadata": {
+          "args": {
+            "url": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String"
+            },
+            "xml": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String"
+            }
+          },
+          "deprecated": false,
+          "type": "AdminSamlMetadataImportResult!"
         },
         "importTemplate": {
           "args": {
@@ -3475,6 +3532,28 @@
           "deprecated": false,
           "type": "AdminQueueMutationResultType!"
         },
+        "revokeScimToken": {
+          "args": {
+            "id": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            }
+          },
+          "deprecated": false,
+          "type": "AdminScimToken!"
+        },
+        "rotateScimToken": {
+          "args": {
+            "id": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            }
+          },
+          "deprecated": false,
+          "type": "AdminScimTokenSecret!"
+        },
         "runBlobGc": {
           "args": {
             "batchSize": {
@@ -3506,6 +3585,10 @@
           },
           "deprecated": false,
           "type": "GitTokenRotationStatus!"
+        },
+        "scimTokens": {
+          "deprecated": false,
+          "type": "[AdminScimToken!]!"
         },
         "sendTestEmail": {
           "args": {
@@ -3820,6 +3903,17 @@
           },
           "deprecated": false,
           "type": "AdminOidcProviderTestResult!"
+        },
+        "testSamlProvider": {
+          "args": {
+            "config": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "JSON"
+            }
+          },
+          "deprecated": false,
+          "type": "AdminSamlDiagnosticResult!"
         },
         "themeCatalog": {
           "deprecated": false,
@@ -4465,6 +4559,174 @@
       "kind": "OBJECT",
       "scope": "public"
     },
+    "AdminSamlCertificateInfo": {
+      "fields": {
+        "expired": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "expiresWithin30Days": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "issuer": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "notAfter": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "notBefore": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "sha256Fingerprint": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "subject": {
+          "deprecated": false,
+          "type": "String!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "AdminSamlDiagnosticCheck": {
+      "fields": {
+        "detail": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "name": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "ok": {
+          "deprecated": false,
+          "type": "Boolean!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "AdminSamlDiagnosticResult": {
+      "fields": {
+        "acsUrl": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "certificates": {
+          "deprecated": false,
+          "type": "[AdminSamlCertificateInfo!]!"
+        },
+        "checks": {
+          "deprecated": false,
+          "type": "[AdminSamlDiagnosticCheck!]!"
+        },
+        "metadataUrl": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "ok": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "spEntityId": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "spKeypairConfigured": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "warnings": {
+          "deprecated": false,
+          "type": "[String!]!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "AdminSamlMetadataImportResult": {
+      "fields": {
+        "entityId": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "nameIdFormats": {
+          "deprecated": false,
+          "type": "[String!]!"
+        },
+        "signingCerts": {
+          "deprecated": false,
+          "type": "[String!]!"
+        },
+        "ssoUrl": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "warnings": {
+          "deprecated": false,
+          "type": "[String!]!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "AdminScimToken": {
+      "fields": {
+        "active": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "createdAt": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
+        "createdBy": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "id": {
+          "deprecated": false,
+          "type": "ID!"
+        },
+        "label": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "lastUsedAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "revokedAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "tokenPrefix": {
+          "deprecated": false,
+          "type": "String!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "AdminScimTokenSecret": {
+      "fields": {
+        "plaintextToken": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "token": {
+          "deprecated": false,
+          "type": "AdminScimToken!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "AdminServerInfoType": {
       "fields": {
         "availableUpgrade": {
@@ -4494,6 +4756,10 @@
         "client": {
           "deprecated": false,
           "type": "ServerClientConfigType!"
+        },
+        "clientCompatibility": {
+          "deprecated": false,
+          "type": "ClientCompatibility!"
         },
         "credentialsRequirement": {
           "deprecated": false,
@@ -4538,6 +4804,14 @@
         "preview": {
           "deprecated": false,
           "type": "ServerPreviewClientConfigType!"
+        },
+        "samlDisplayName": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "samlEnabled": {
+          "deprecated": false,
+          "type": "Boolean!"
         },
         "transcription": {
           "deprecated": false,
@@ -6004,6 +6278,10 @@
           "deprecated": false,
           "type": "MutationRoot!"
         },
+        "beginTotpEnrollment": {
+          "deprecated": false,
+          "type": "TotpEnrollmentSetupType!"
+        },
         "bindCalcRange": {
           "args": {
             "input": {
@@ -6374,6 +6652,17 @@
           },
           "deprecated": false,
           "type": "TaskMaintenance!"
+        },
+        "confirmTotpEnrollment": {
+          "args": {
+            "code": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "TotpRecoveryCodesPayload!"
         },
         "controlWorkspaceEventRecurrence": {
           "args": {
@@ -7236,6 +7525,17 @@
           "deprecated": false,
           "type": "DeleteOverviewDocumentResult!"
         },
+        "deletePasskey": {
+          "args": {
+            "id": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            }
+          },
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "deleteReply": {
           "args": {
             "id": {
@@ -7322,6 +7622,17 @@
               "deprecated": false,
               "hasDefault": false,
               "type": "Int!"
+            }
+          },
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "disableTotpMfa": {
+          "args": {
+            "code": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
             }
           },
           "deprecated": false,
@@ -8000,6 +8311,17 @@
           "deprecated": false,
           "type": "[SubscriptionType!]!"
         },
+        "regenerateMfaRecoveryCodes": {
+          "args": {
+            "code": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "TotpRecoveryCodesPayload!"
+        },
         "releaseDeletedBlobs": {
           "args": {
             "workspaceId": {
@@ -8090,6 +8412,22 @@
           },
           "deprecated": false,
           "type": "Boolean!"
+        },
+        "renamePasskey": {
+          "args": {
+            "id": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            },
+            "label": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "PasskeyCredentialType!"
         },
         "renameWorkspaceTag": {
           "args": {
@@ -8439,6 +8777,17 @@
           "deprecated": false,
           "type": "WorkspaceImportType!"
         },
+        "revokeActiveSession": {
+          "args": {
+            "sessionId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            }
+          },
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "revokeApiKey": {
           "args": {
             "id": {
@@ -8487,6 +8836,10 @@
           },
           "deprecated": false,
           "type": "Boolean!"
+        },
+        "revokeOtherSessions": {
+          "deprecated": false,
+          "type": "Int!"
         },
         "revokePublicDoc": {
           "args": {
@@ -9618,6 +9971,10 @@
     },
     "ApiQueryRoot": {
       "fields": {
+        "activeSessions": {
+          "deprecated": false,
+          "type": "[ActiveSessionType!]!"
+        },
         "admin": {
           "deprecated": false,
           "type": "AdminRoot!"
@@ -14308,6 +14665,20 @@
         }
       },
       "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "ClientCompatibility": {
+      "fields": {
+        "minDesktopVersion": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "minWebSocketProtocolVersion": {
+          "deprecated": false,
+          "type": "String!"
+        }
+      },
+      "kind": "OBJECT",
       "scope": "public"
     },
     "ClientUpdateCompletion": {
@@ -30783,6 +31154,10 @@
           "deprecated": false,
           "type": "DatabaseRowRecord!"
         },
+        "beginTotpEnrollment": {
+          "deprecated": false,
+          "type": "TotpEnrollmentSetupType!"
+        },
         "bootstrapWorkspaceTags": {
           "args": {
             "input": {
@@ -31031,6 +31406,17 @@
           },
           "deprecated": false,
           "type": "TaskMaintenance!"
+        },
+        "confirmTotpEnrollment": {
+          "args": {
+            "code": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "TotpRecoveryCodesPayload!"
         },
         "controlWorkspaceEventRecurrence": {
           "args": {
@@ -31701,6 +32087,17 @@
           "deprecated": false,
           "type": "DeleteOverviewDocumentResult!"
         },
+        "deletePasskey": {
+          "args": {
+            "id": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            }
+          },
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "deleteReply": {
           "args": {
             "id": {
@@ -31770,6 +32167,17 @@
           },
           "deprecated": false,
           "type": "DatabaseRowRecord!"
+        },
+        "disableTotpMfa": {
+          "args": {
+            "code": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "Boolean!"
         },
         "disableWorkspaceAutomation": {
           "args": {
@@ -32217,6 +32625,17 @@
           "deprecated": false,
           "type": "WorkspaceTag!"
         },
+        "regenerateMfaRecoveryCodes": {
+          "args": {
+            "code": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "TotpRecoveryCodesPayload!"
+        },
         "releaseDeletedBlobs": {
           "args": {
             "workspaceId": {
@@ -32231,6 +32650,22 @@
         "removeAvatar": {
           "deprecated": false,
           "type": "RemoveAvatar!"
+        },
+        "renamePasskey": {
+          "args": {
+            "id": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            },
+            "label": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "PasskeyCredentialType!"
         },
         "renameWorkspaceTag": {
           "args": {
@@ -32472,6 +32907,17 @@
           "deprecated": false,
           "type": "WorkspaceImportType!"
         },
+        "revokeActiveSession": {
+          "args": {
+            "sessionId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            }
+          },
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "revokeMember": {
           "args": {
             "userId": {
@@ -32487,6 +32933,10 @@
           },
           "deprecated": false,
           "type": "Boolean!"
+        },
+        "revokeOtherSessions": {
+          "deprecated": false,
+          "type": "Int!"
         },
         "revokeUserAccessToken": {
           "args": {
@@ -33988,6 +34438,10 @@
         },
         {
           "deprecated": false,
+          "name": "Saml"
+        },
+        {
+          "deprecated": false,
           "name": "Scim"
         }
       ]
@@ -34567,6 +35021,36 @@
         }
       },
       "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "PasskeyCredentialType": {
+      "fields": {
+        "aaguid": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "createdAt": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
+        "id": {
+          "deprecated": false,
+          "type": "ID!"
+        },
+        "label": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "lastUsedAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "transports": {
+          "deprecated": false,
+          "type": "[String!]!"
+        }
+      },
+      "kind": "OBJECT",
       "scope": "public"
     },
     "PasswordLimitsType": {
@@ -36550,6 +37034,10 @@
     },
     "QueryRoot": {
       "fields": {
+        "activeSessions": {
+          "deprecated": false,
+          "type": "[ActiveSessionType!]!"
+        },
         "aggregate": {
           "args": {
             "language": {
@@ -38628,6 +39116,10 @@
           "deprecated": false,
           "type": "ServerClientConfigType!"
         },
+        "clientCompatibility": {
+          "deprecated": false,
+          "type": "ClientCompatibility!"
+        },
         "credentialsRequirement": {
           "deprecated": false,
           "type": "CredentialsRequirementType!"
@@ -38671,6 +39163,14 @@
         "preview": {
           "deprecated": false,
           "type": "ServerPreviewClientConfigType!"
+        },
+        "samlDisplayName": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "samlEnabled": {
+          "deprecated": false,
+          "type": "Boolean!"
         },
         "transcription": {
           "deprecated": false,
@@ -41472,6 +41972,34 @@
       "kind": "OBJECT",
       "scope": "public"
     },
+    "TotpEnrollmentSetupType": {
+      "fields": {
+        "issuer": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "otpauthUri": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "secret": {
+          "deprecated": false,
+          "type": "String!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "TotpRecoveryCodesPayload": {
+      "fields": {
+        "recoveryCodes": {
+          "deprecated": false,
+          "type": "[String!]!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "TranscriptionAvailability": {
       "kind": "ENUM",
       "scope": "public",
@@ -43561,6 +44089,10 @@
           "deprecated": false,
           "type": "[AccessToken!]!"
         },
+        "activeSessions": {
+          "deprecated": false,
+          "type": "[ActiveSessionType!]!"
+        },
         "assistantPackages": {
           "args": {
             "context": {
@@ -43624,6 +44156,22 @@
           "deprecated": false,
           "type": "Boolean!"
         },
+        "mfaConfirmedAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "mfaEnabled": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "mfaRecoveryCodesRemaining": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "mfaRequiredByPolicy": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "name": {
           "deprecated": false,
           "type": "String"
@@ -43643,6 +44191,10 @@
           },
           "deprecated": false,
           "type": "PaginatedNotificationObjectType!"
+        },
+        "passkeys": {
+          "deprecated": false,
+          "type": "[PasskeyCredentialType!]!"
         },
         "preferences": {
           "deprecated": false,
@@ -49152,6 +49704,14 @@
       "values": [
         {
           "deprecated": false,
+          "name": "ConfluenceZip"
+        },
+        {
+          "deprecated": false,
+          "name": "NotionZip"
+        },
+        {
+          "deprecated": false,
           "name": "ObsidianZip"
         },
         {
@@ -49180,6 +49740,10 @@
           "deprecated": false,
           "type": "[ID!]!"
         },
+        "confluence": {
+          "deprecated": false,
+          "type": "JSON"
+        },
         "databaseIds": {
           "deprecated": false,
           "type": "[ID!]!"
@@ -49187,6 +49751,10 @@
         "documentIds": {
           "deprecated": false,
           "type": "[ID!]!"
+        },
+        "notion": {
+          "deprecated": false,
+          "type": "JSON"
         },
         "okf": {
           "deprecated": false,

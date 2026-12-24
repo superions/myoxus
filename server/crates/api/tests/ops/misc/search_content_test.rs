@@ -1021,6 +1021,7 @@ async fn search_index_lifecycle_outbox_reconciliation_and_race_guards() {
       failed_reason: None,
       heartbeat: None,
       return_value: None,
+      trace_context: None,
     };
     handler
       .process(&auto_job)

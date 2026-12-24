@@ -295,6 +295,49 @@ impl DatabaseImportExportService {
     Ok(())
   }
 
+  /// Generalized post-publish Notion People resolution across **every**
+  /// imported database in a workspace (used by full-workspace Notion import
+  /// after `mark_succeeded` makes workspace memberships live).
+  pub async fn resolve_notion_people_for_databases(
+    &self,
+    actor: UserId,
+    workspace_id: WorkspaceId,
+    databases: &[(DatabaseId, &super::notion_import::NotionDocument)],
+  ) -> DatabaseResult<Vec<super::notion_import::NotionDiagnostic>> {
+    if databases.is_empty() {
+      return Ok(Vec::new());
+    }
+    let has_people_column = databases.iter().any(|(_, doc)| {
+      doc
+        .properties
+        .iter()
+        .any(|prop| prop.kind == super::notion_import::NotionPropertyKind::People)
+    });
+    if !has_people_column {
+      return Ok(Vec::new());
+    }
+    let accepted_members = self
+      .workspace_store
+      .accepted_members_for_lookup(workspace_id)
+      .await
+      .map_err(crate::database::workspace_lookup_error)?;
+    let mut diagnostics = Vec::new();
+    for (database_id, notion_document) in databases {
+      let db_has_people = notion_document
+        .properties
+        .iter()
+        .any(|prop| prop.kind == super::notion_import::NotionPropertyKind::People);
+      if !db_has_people {
+        continue;
+      }
+      let per_db = self
+        .resolve_notion_people_for_database(actor, workspace_id, *database_id, notion_document, &accepted_members)
+        .await;
+      diagnostics.extend(per_db);
+    }
+    Ok(diagnostics)
+  }
+
   /// P-DB-29R: post-apply pass that walks the persisted Notion
   /// database, looks up active workspace members by display name and
   /// exact handle for every People cell, and writes back the matched
@@ -311,10 +354,23 @@ impl DatabaseImportExportService {
     parse: &super::notion_import::NotionParseResult,
     candidates: Vec<myoxus_domain::entities::WorkspaceMemberLookupRow>,
   ) -> Vec<super::notion_import::NotionDiagnostic> {
-    let mut diagnostics = Vec::new();
     let Some(database) = parse.databases.first() else {
-      return diagnostics;
+      return Vec::new();
     };
+    self
+      .resolve_notion_people_for_database(actor, workspace_id, database_id, database, &candidates)
+      .await
+  }
+
+  async fn resolve_notion_people_for_database(
+    &self,
+    actor: UserId,
+    workspace_id: WorkspaceId,
+    database_id: DatabaseId,
+    database: &super::notion_import::NotionDocument,
+    candidates: &[myoxus_domain::entities::WorkspaceMemberLookupRow],
+  ) -> Vec<super::notion_import::NotionDiagnostic> {
+    let mut diagnostics = Vec::new();
     if candidates.is_empty() {
       // No members means every People identity is unmatched. Emit a
       // single workspace-wide diagnostic so the operator knows the
@@ -419,7 +475,7 @@ impl DatabaseImportExportService {
         let mut matched_count: usize = 0;
         let mut matched_user_ids: Vec<UserId> = Vec::new();
         for identity in &property.people {
-          match Self::match_workspace_member(&candidates, identity) {
+          match Self::match_workspace_member(candidates, identity) {
             NotionPeopleResolution::Matched(user_id) => {
               resolved.push((identity.clone(), vec![user_id]));
               resolutions.push(NotionPeopleResolution::Matched(user_id));

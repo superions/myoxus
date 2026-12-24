@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Background worker `JobHandler` implementations extracted from `bin/server.rs`.
 
+pub mod audit_siem;
 pub mod calendar;
 pub mod copilot;
 pub mod database_enqueuer;
@@ -12,6 +13,7 @@ pub mod notification;
 pub mod template_registry;
 pub mod workspace;
 
+pub use audit_siem::{AUDIT_SIEM_QUEUE, AuditSiemQueueHandler};
 pub use calendar::{CalDavSyncQueueHandler, CalendarQueueHandler, GoogleCalendarSyncQueueHandler};
 pub use copilot::CopilotQueueHandler;
 pub use database_enqueuer::RedisDatabaseJobEnqueuer;

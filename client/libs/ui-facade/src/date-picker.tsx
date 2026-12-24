@@ -304,6 +304,7 @@ export function LocalizedDateInput({
 }
 
 export function LocalizedDateTimeInput({
+  "aria-label": ariaLabel,
   locale,
   valueFormat,
   popoverProps,
@@ -314,13 +315,38 @@ export function LocalizedDateTimeInput({
   const t = useI18n();
   const modalTarget = useModalPortalTarget();
   const resolvedPopoverProps = useDatePopoverProps(popoverProps);
+  const resolvedFormat = valueFormat ?? defaultDateTimeInputFormat();
   const modalEscapeBoundary = modalTarget
     ? { "data-mantine-stop-propagation": true }
     : undefined;
+  // Mantine DateTimePicker renders a `<button>` showing the formatted date or
+  // placeholder; include that visible label in `aria-label` (WCAG 2.5.3).
+  const displayedText = useMemo(() => {
+    const raw = props.value !== undefined ? props.value : props.defaultValue;
+    if (!raw) return props.placeholder ?? "";
+    const parsed = dayjs(raw);
+    if (!parsed.isValid()) return String(raw);
+    return (mantineLocale ? parsed.locale(mantineLocale) : parsed).format(
+      resolvedFormat,
+    );
+  }, [
+    mantineLocale,
+    props.defaultValue,
+    props.placeholder,
+    props.value,
+    resolvedFormat,
+  ]);
+  const resolvedAriaLabel =
+    ariaLabel &&
+    displayedText &&
+    !ariaLabel.toLowerCase().includes(displayedText.toLowerCase())
+      ? `${ariaLabel}: ${displayedText}`
+      : ariaLabel;
 
   return (
     <MantineDateTimePicker
       {...props}
+      aria-label={resolvedAriaLabel}
       data-myoxus-ui-role={uiRole}
       dropdownType="popover"
       clearButtonProps={{
@@ -364,7 +390,7 @@ export function LocalizedDateTimeInput({
         ...resolvedPopoverProps,
       }}
       size="sm"
-      valueFormat={valueFormat ?? defaultDateTimeInputFormat()}
+      valueFormat={resolvedFormat}
       variant="default"
     />
   );

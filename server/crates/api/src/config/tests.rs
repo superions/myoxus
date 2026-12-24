@@ -2120,3 +2120,158 @@ ga4_api_secret: "shh"
   // TelemetryConfig parse, but the warn_* helper is exercised in an
   // integration test (see compat_rest_endpoints.rs).
 }
+
+#[test]
+fn otlp_tracing_defaults_and_file_only_enforcement() {
+  let cfg = AppConfig::load().expect("default AppConfig must load");
+  assert!(!cfg.tracing.otlp.enabled);
+  assert_eq!(cfg.tracing.otlp.protocol, "http/protobuf");
+  assert_eq!(cfg.tracing.otlp.sample_ratio, 1.0);
+  assert_eq!(cfg.tracing.otlp.service_name, "myoxus-api");
+  assert!(cfg.tracing.otlp.headers.is_empty());
+
+  for path in [
+    "tracing.otlp.enabled",
+    "tracing.otlp.endpoint",
+    "tracing.otlp.headers",
+    "tracing.otlp.protocol",
+    "tracing.otlp.sample_ratio",
+    "tracing.otlp.service_name",
+  ] {
+    let descriptor = myoxus_contracts::effective_config::find_descriptor(path)
+      .unwrap_or_else(|| panic!("missing CONFIG_REGISTRY descriptor for {path}"));
+    assert_eq!(
+      descriptor.write_policy,
+      myoxus_contracts::effective_config::ConfigWritePolicy::FileOnly,
+      "{path} must be FileOnly"
+    );
+    assert!(descriptor.restart_required, "{path} must require restart");
+    assert_eq!(
+      descriptor.sensitive,
+      path == "tracing.otlp.headers",
+      "only tracing.otlp.headers should be marked sensitive"
+    );
+  }
+
+  let err = cfg
+    .clone()
+    .with_database_overrides(&HashMap::from([(
+      "tracing.otlp.enabled".to_string(),
+      serde_json::json!(true),
+    )]))
+    .expect_err("database override on FileOnly tracing.otlp.enabled must fail");
+  assert!(
+    err.to_string().contains("FileOnly"),
+    "expected FileOnly rejection, got: {err}"
+  );
+
+  let mut invalid_missing_endpoint = cfg.clone();
+  invalid_missing_endpoint.tracing.otlp.enabled = true;
+  assert!(
+    invalid_missing_endpoint.validate_tuning_parameters().is_err(),
+    "enabled OTLP without endpoint must be rejected"
+  );
+
+  let mut invalid_protocol = cfg.clone();
+  invalid_protocol.tracing.otlp.protocol = "grpc".to_string();
+  assert!(
+    invalid_protocol.validate_tuning_parameters().is_err(),
+    "unsupported OTLP protocol must be rejected"
+  );
+
+  let mut invalid_ratio = cfg.clone();
+  invalid_ratio.tracing.otlp.sample_ratio = 1.5;
+  assert!(
+    invalid_ratio.validate_tuning_parameters().is_err(),
+    "out-of-range OTLP sample_ratio must be rejected"
+  );
+
+  let mut valid_enabled = cfg;
+  valid_enabled.tracing.otlp.enabled = true;
+  valid_enabled.tracing.otlp.endpoint = "https://otel-collector.internal:4318".to_string();
+  valid_enabled.tracing.otlp.protocol = "http/json".to_string();
+  valid_enabled.tracing.otlp.sample_ratio = 0.25;
+  valid_enabled
+    .validate_tuning_parameters()
+    .expect("valid enabled OTLP config must pass");
+}
+
+#[test]
+fn redis_sentinel_config_defaults_precedence_and_file_only_enforcement() {
+  let cfg = AppConfig::load().expect("default AppConfig must load");
+  assert!(!cfg.redis.sentinel.is_configured());
+  assert!(matches!(
+    cfg.redis.role_endpoint(RedisRole::Session),
+    Some(myoxus_infrastructure::tls::redis::RedisEndpoint::Direct(_))
+  ));
+
+  for path in [
+    "redis.sentinel.db",
+    "redis.sentinel.master_name",
+    "redis.sentinel.nodes",
+    "redis.sentinel.password",
+    "redis.sentinel.sentinel_password",
+    "redis.sentinel.sentinel_username",
+    "redis.sentinel.tls",
+    "redis.sentinel.username",
+  ] {
+    let descriptor = myoxus_contracts::effective_config::find_descriptor(path)
+      .unwrap_or_else(|| panic!("missing CONFIG_REGISTRY descriptor for {path}"));
+    assert_eq!(
+      descriptor.write_policy,
+      myoxus_contracts::effective_config::ConfigWritePolicy::FileOnly,
+      "{path} must be FileOnly"
+    );
+    assert!(descriptor.restart_required, "{path} must require restart");
+  }
+
+  let db_err = cfg
+    .clone()
+    .with_database_overrides(&HashMap::from([(
+      "redis.sentinel.master_name".to_string(),
+      serde_json::json!("mymaster"),
+    )]))
+    .expect_err("database override on FileOnly redis.sentinel.master_name must fail");
+  assert!(db_err.to_string().contains("FileOnly"), "got: {db_err}");
+
+  // Comma-separated ENV representation for `nodes` must deserialize cleanly.
+  let sentinel_from_csv: RedisSentinelConfig = serde_json::from_value(serde_json::json!({
+    "master_name": "mymaster",
+    "nodes": "redis://sentinel-1:26379, redis://sentinel-2:26379 , redis://sentinel-3:26379",
+    "db": 0,
+    "tls": false
+  }))
+  .expect("comma-separated sentinel nodes must parse");
+  assert_eq!(
+    sentinel_from_csv.nodes,
+    vec![
+      "redis://sentinel-1:26379".to_string(),
+      "redis://sentinel-2:26379".to_string(),
+      "redis://sentinel-3:26379".to_string(),
+    ]
+  );
+
+  // Role-level URL overrides global Sentinel; global Sentinel overrides global URL.
+  let mut mixed = cfg.clone();
+  mixed.redis.sentinel = sentinel_from_csv;
+  mixed.redis.roles.cache.url = Some("redis://cache-direct:6379".to_string());
+  assert!(matches!(
+    mixed.redis.role_endpoint(RedisRole::Session),
+    Some(myoxus_infrastructure::tls::redis::RedisEndpoint::Sentinel(_))
+  ));
+  assert!(matches!(
+    mixed.redis.role_endpoint(RedisRole::Cache),
+    Some(myoxus_infrastructure::tls::redis::RedisEndpoint::Direct(url)) if url == "redis://cache-direct:6379"
+  ));
+  mixed
+    .validate_tuning_parameters()
+    .expect("valid Sentinel config must pass validation");
+
+  // Incomplete Sentinel config (master_name without nodes) must fail validation.
+  let mut incomplete = cfg;
+  incomplete.redis.sentinel.master_name = Some("mymaster".to_string());
+  assert!(
+    incomplete.validate_tuning_parameters().is_err(),
+    "sentinel config missing nodes must be rejected"
+  );
+}

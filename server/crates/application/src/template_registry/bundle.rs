@@ -1056,7 +1056,7 @@ pub fn validate_static_svg_preview(bytes: &[u8]) -> Result<(), AuthError> {
       "SVG preview is missing <svg> root element",
     ));
   }
-  crate::pdf_export::svg_sanitizer::sanitize_svg(bytes)
+  crate::svg_sanitizer::sanitize_svg(bytes)
     .map_err(|err| template_input_error("INVALID_PREVIEW_SVG", format!("SVG preview rejected: {err}")))?;
   Ok(())
 }

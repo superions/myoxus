@@ -121,6 +121,26 @@
       ]
     },
     {
+      "title": "Collab — Yjs Push Replay / No-Op Ratio",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "sum(rate(myoxus_metric_collab_doc_sync_push_total{outcome=~\"exact_replay|crdt_noop\"}[10m])) / clamp_min(sum(rate(myoxus_metric_collab_doc_sync_push_total[10m])), 0.001)",
+          "legendFormat": "replay + noop ratio (10m)"
+        }
+      ]
+    },
+    {
+      "title": "PDF Export Failures (Timeout / TooLarge)",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "sum by (error_class) (increase(myoxus_metric_pdf_export_render_total{outcome=\"render_error\",error_class=~\"Timeout|TooLarge\"}[15m]))",
+          "legendFormat": "{{error_class}} (15m)"
+        }
+      ]
+    },
+    {
       "title": "AI — Chat messages (rate/min)",
       "type": "timeseries",
       "targets": [

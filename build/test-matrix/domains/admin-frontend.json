@@ -709,6 +709,12 @@
       "reason": "Admin Organization E2E Smoke specs run their focused domain slice instead of all 29 Admin E2E specs."
     },
     {
+      "id": "admin-e2e-shared-a11y-helper",
+      "paths": ["tests/client/webfrontend/shared/a11y-helper.ts"],
+      "select_suites": ["admin.smoke.design", "admin.smoke.operations"],
+      "reason": "Admin Axe Playwright specs consume the shared WCAG 2.1 AA helper and must re-verify when it changes."
+    },
+    {
       "id": "admin-e2e-operations",
       "paths": [
         "tests/client/adminfrontend/e2e/tests/auth/**",

@@ -34,6 +34,7 @@ pub struct NightlyQueueHandler {
 impl NightlyQueueHandler {
   pub async fn retention_value(&self, path: &str) -> i64 {
     let fallback = match path {
+      "cleanup.audit_retention_days" => self.config.cleanup.audit_retention_days,
       "cleanup.history_retention_days" => self.config.cleanup.history_retention_days,
       "cleanup.notification_retention_days" => self.config.cleanup.notification_retention_days,
       "cleanup.pending_blob_retention_hours" => self.config.cleanup.pending_blob_retention_hours,
@@ -128,6 +129,25 @@ impl myoxus_worker::JobHandler for NightlyQueueHandler {
           .map_err(|error| JobError::Retryable(format!("cleanRegisteredOccurrences: {error}")))?;
         Ok(Some(
           serde_json::json!({ "rows_affected": total + occurrences, "outbox": total, "registeredOccurrences": occurrences, "retentionDays": days }),
+        ))
+      }
+      "nightly.cleanAuditLogs" => {
+        let days = self.retention_value("cleanup.audit_retention_days").await;
+        if days <= 0 {
+          tracing::debug!("nightly.cleanAuditLogs: skipped because cleanup.audit_retention_days is 0");
+          return Ok(Some(serde_json::json!({
+            "rows_affected": 0,
+            "retentionDays": days,
+            "skipped": true,
+          })));
+        }
+        let total = self
+          .retention
+          .clean_audit_logs(days)
+          .await
+          .map_err(|error| JobError::Retryable(format!("cleanAuditLogs: {error}")))?;
+        Ok(Some(
+          serde_json::json!({ "rows_affected": total, "retentionDays": days }),
         ))
       }
       "nightly.cleanMergedDocUpdates" => {

@@ -12,5 +12,4 @@ pub mod locale;
 pub mod render;
 pub mod render_context;
 pub mod service;
-pub mod svg_sanitizer;
 pub mod typed_inputs_validator;

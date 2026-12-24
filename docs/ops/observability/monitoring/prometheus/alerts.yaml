@@ -1,6 +1,76 @@
 groups:
   - name: myoxus-ops
     rules:
+      - alert: MyoxusHighErrorRate
+        expr: |
+          (
+            sum(rate(myoxus_http_requests_total{status_class="5xx"}[5m]))
+            / clamp_min(sum(rate(myoxus_http_requests_total[5m])), 0.001)
+          ) > 0.05
+          and sum(increase(myoxus_http_requests_total[5m])) > 20
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Sustained HTTP 5xx error rate above 5%"
+          description: "More than 5% of HTTP requests returned 5xx responses over the last 5 minutes."
+
+      - alert: MyoxusStorageRouteErrors
+        expr: sum(rate(myoxus_http_requests_total{route_group="storage",status_class="5xx"}[5m])) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Storage route 5xx error spike"
+          description: "Storage endpoints are returning 5xx responses above 0.1 req/s over 5 minutes."
+
+      - alert: MyoxusHttpP95LatencyBreach
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, route_group) (
+              rate(myoxus_http_request_duration_seconds_bucket{route_group!="health"}[5m])
+            )
+          ) > 1.5
+          and sum by (route_group) (increase(myoxus_http_request_duration_seconds_count{route_group!="health"}[5m])) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTP p95 latency breach on route group {{ $labels.route_group }}"
+          description: "Route group {{ $labels.route_group }} p95 request duration exceeded 1.5s for 5 minutes."
+
+      - alert: MyoxusPostgresPoolExhaustion
+        expr: |
+          (
+            myoxus_db_pool_connections{state="active"}
+            / clamp_min(myoxus_db_pool_connections{state="max"}, 1)
+          ) > 0.85
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL connection pool near exhaustion"
+          description: "Active SQLx pool connections exceeded 85% of configured pool capacity for 5 minutes."
+
+      - alert: MyoxusRedisRoleDisconnect
+        expr: myoxus_readiness_dependency_up{dependency=~"redis_session|redis_queue|redis_lock"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Mandatory Redis role {{ $labels.dependency }} is unreachable"
+          description: "Live readiness probes reported mandatory Redis role {{ $labels.dependency }} down for at least 1 minute."
+
+      - alert: MyoxusReadinessUnhealthy
+        expr: myoxus_ready_status == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Myoxus API /ready probe is unhealthy"
+          description: "API instance readiness has remained unhealthy (0) for at least 1 minute."
+
       - alert: MyoxusWorkerQueueFailures
         expr: max by (queue) (myoxus_worker_queue_failed) > 0
         for: 0m
@@ -8,10 +78,74 @@ groups:
           severity: critical
         annotations:
           summary: "Worker queue has permanently failed jobs"
-          description: "Queue {{ $labels.queue }} contains one or more permanently failed jobs"
+          description: "Queue {{ $labels.queue }} contains one or more permanently failed jobs."
+
+      - alert: MyoxusDeadLetterGrowth
+        expr: sum by (queue) (increase(myoxus_worker_queue_dead_letter[1h])) > 10
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Worker dead-letter backlog growing on queue {{ $labels.queue }}"
+          description: "Queue {{ $labels.queue }} accumulated more than 10 terminally failed jobs in the last hour."
+
+      - alert: MyoxusWorkerQueueLagIndexer
+        expr: myoxus_worker_queue_lag_seconds{queue="indexer"} > 30
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Search indexer queue lag above 30s"
+          description: "Oldest pending job in queue indexer has waited more than 30s for 5 minutes."
+
+      - alert: MyoxusWorkerQueueLagCalendarReminder
+        expr: myoxus_worker_queue_lag_seconds{queue="calendar-reminder"} > 60
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Calendar reminder queue lag above 60s"
+          description: "Oldest pending job in queue calendar-reminder has waited more than 60s for 5 minutes."
+
+      - alert: MyoxusWorkerQueueLagHigh
+        expr: max by (queue) (myoxus_worker_queue_lag_seconds) > 120
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Worker queue {{ $labels.queue }} lag above 120s"
+          description: "Oldest pending job in queue {{ $labels.queue }} exceeded 120s age for 5 minutes."
 
   - name: myoxus-business
     rules:
+      - alert: MyoxusPdfCompilerTimeoutOrOomSpike
+        expr: |
+          sum(
+            increase(
+              myoxus_metric_pdf_export_render_total{outcome="render_error",error_class=~"Timeout|TooLarge"}[15m]
+            )
+          ) >= 3
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PDF compiler timeout or size/OOM spike"
+          description: "At least 3 PDF export renders failed with Timeout or TooLarge within 15 minutes."
+
+      - alert: MyoxusYjsPushReplayLoopRatio
+        expr: |
+          (
+            sum(rate(myoxus_metric_collab_doc_sync_push_total{outcome=~"exact_replay|crdt_noop"}[10m]))
+            / clamp_min(sum(rate(myoxus_metric_collab_doc_sync_push_total[10m])), 0.001)
+          ) > 0.25
+          and sum(increase(myoxus_metric_collab_doc_sync_push_total[10m])) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated Yjs sync push replay/no-op feedback ratio"
+          description: "More than 25% of collaborative doc sync pushes over 10 minutes were exact replays or CRDT no-ops."
+
       - alert: MetricsCardinalityDrops
         expr: increase(myoxus_metrics_cardinality_drops_total[5m]) > 0
         for: 0m
@@ -19,7 +153,7 @@ groups:
           severity: warning
         annotations:
           summary: "Metrics cardinality limit reached"
-          description: "Business metrics are being dropped because a per-metric cardinality cap was exceeded — review label usage"
+          description: "Business metrics are being dropped because a per-metric cardinality cap was exceeded — review label usage."
 
       - alert: MetricsFlushStalled
         expr: |
@@ -31,4 +165,4 @@ groups:
           severity: critical
         annotations:
           summary: "Metrics flush stalled"
-          description: "No successful metrics flush observed within 2x the configured flush interval — persistence pipeline degraded"
+          description: "No successful metrics flush observed within 2x the configured flush interval — persistence pipeline degraded."

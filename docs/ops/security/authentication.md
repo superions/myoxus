@@ -17,6 +17,7 @@ supported operator path.
 - [Password and mail flows](#password-and-mail-flows)
 - [Immediate user suspension](#immediate-user-suspension)
 - [OAuth/OIDC](#oauthoidc)
+- [SAML 2.0 SSO](#saml-20-sso)
 - [Troubleshooting](#troubleshooting)
 - [CAPTCHA](#captcha)
 - [CORS and reverse proxy](#cors-and-reverse-proxy)
@@ -423,6 +424,127 @@ Use a confidential OpenID Connect client in the target realm:
 
 If Keycloak emits path-style groups such as `/finance/managers`, Myoxus
 normalizes them to `finance/managers` before matching mapping rules.
+
+## SAML 2.0 SSO
+
+Myoxus acts as an **SP-initiated SAML 2.0 Service Provider** (HTTP-Redirect
+`AuthnRequest`, HTTP-POST `Response`) compatible with Microsoft Entra ID,
+Keycloak, Authentik, and Shibboleth. SAML Single Logout (SLO) is intentionally
+excluded; signing out of Myoxus revokes the local Myoxus session only.
+
+| Endpoint / value                             | Purpose                                                          |
+| -------------------------------------------- | ---------------------------------------------------------------- |
+| `GET {server.origin}/api/auth/saml/metadata` | SP Metadata XML (always downloadable before enabling SAML)       |
+| `GET {server.origin}/api/auth/saml/login`    | SP-initiated AuthnRequest redirect (`ProtectedStrict` throttled) |
+| `POST {server.origin}/api/auth/saml/acs`     | Assertion Consumer Service (`ProtectedStrict` throttled)         |
+| `auth.saml.sp_entity_id`                     | Defaults to `{server.origin}/api/auth/saml/metadata` when empty  |
+
+Key operational and security controls:
+
+- **IdP signing certificate rollover:** `auth.saml.idp_signing_certs` accepts
+  multiple X.509 PEM certificates. Add the next IdP certificate before rotating
+  on the IdP, then remove the expired certificate afterward.
+- **Optional AuthnRequest signing:** Set `auth.saml.sp_signing_cert` and inject
+  `MYOXUS__AUTH__SAML__SP_PRIVATE_KEY_FILE` (or `auth.saml.sp_private_key`) to
+  sign outgoing HTTP-Redirect `AuthnRequest` queries and advertise
+  `AuthnRequestsSigned="true"` in SP metadata.
+- **Fail-closed verification:** Unsigned assertions, unsolicited IdP-initiated
+  responses, DTD/XXE payloads, XML Signature Wrapping (XSW), comment-splitting
+  inside identity values, expired timestamps, wrong `Audience` / `Destination` /
+  `Recipient` / `Issuer`, and replayed `Assertion/@ID`s are rejected.
+- **Account linking & OU sync:** Existing local accounts link only when their
+  email is verified; suspended and deleted accounts are rejected; JIT
+  provisioning is gated by `auth.saml.allow_signup` and `auth.allow_signup`;
+  group-to-OU reconciliation manages `source = 'saml'` memberships only while
+  preserving manual, import, OIDC, LDAP, and SCIM memberships.
+- **Admin import & diagnostics:** Use `admin.importSamlIdpMetadata` (XML upload
+  or `https://` metadata URL using global `additional_ca` trust with SSRF
+  blocking) and `admin.testSamlProvider` to inspect certificate expiry,
+  fingerprints, SP keypair match, and active OU mapping targets.
+
+## Local TOTP MFA (RFC 6238)
+
+Myoxus supports authenticator-app two-factor authentication (RFC 6238 TOTP:
+SHA-1, 6 digits, 30-second window) with 10 single-use recovery codes for local
+password accounts:
+
+| Endpoint / setting                            | Purpose                                                                          |
+| --------------------------------------------- | -------------------------------------------------------------------------------- |
+| `POST /api/auth/mfa/verify`                   | Complete step-2 sign-in with a 6-digit TOTP or recovery code (`ProtectedStrict`) |
+| `POST /api/auth/mfa/enroll-challenge/begin`   | Start policy-enforced TOTP enrollment using a pre-auth challenge token           |
+| `POST /api/auth/mfa/enroll-challenge/confirm` | Confirm policy-enforced enrollment, return recovery codes once, issue session    |
+| `auth.mfa.require_for_admins`                 | Require local MFA for admin password sign-ins (default `false`)                  |
+| `auth.mfa.require_for_local_users`            | Require local MFA for all password accounts (default `false`)                    |
+| `auth.mfa.issuer`                             | Issuer label shown in authenticator apps (`otpauth://totp/`, default `Myoxus`)   |
+
+Key operational behaviors:
+
+- **No double-prompt on SSO:** SAML 2.0 and OIDC logins rely on IdP-enforced
+  MFA and do not prompt for local Myoxus TOTP.
+- **Secret protection:** TOTP secrets are encrypted at rest with
+  `crypto.private_key` (AES-256-GCM) and never returned after confirmation.
+  Recovery codes are hashed with SHA-256 and shown once upon confirmation or
+  regeneration.
+- **Lockout recovery:** If a user loses both their authenticator device and all
+  recovery codes, an operator with host access can run
+  `myoxus-cli users reset-mfa <id-or-email> --confirm`, which clears MFA state,
+  revokes active sessions (rotating `UserSessionEpoch`), and records an `auth`
+  audit event.
+
+## Passkeys / WebAuthn (FIDO2)
+
+Myoxus supports standards-compliant FIDO2 / WebAuthn passkeys (ES256 P-256,
+EdDSA Ed25519, and RS256) for both passwordless sign-in and as a second factor
+during MFA-protected password sign-in:
+
+- **Strict `server.origin` binding:** WebAuthn Relying Party ID (`rp.id`) and
+  allowed origin are derived solely from `server.origin`. Production
+  deployments must serve Myoxus over HTTPS and set `server.origin` to the exact
+  browser-facing origin (HTTP is accepted only on `localhost` / loopback for
+  local development).
+- **Endpoints:** Registration (`POST /api/auth/webauthn/register/{begin,finish}`,
+  authenticated) and authentication
+  (`POST /api/auth/webauthn/authenticate/{begin,finish}`, passwordless with
+  required User Verification or second-factor with `mfaChallengeToken`) are
+  rate-limited under `ProtectedStrict`. Credential listing, renaming, and
+  deletion are exposed via GraphQL (`currentUser.passkeys`, `renamePasskey`,
+  `deletePasskey`).
+- **Anomaly protection:** Single-use Redis challenges expire after 5 minutes,
+  hardware authenticators with non-zero signature counters fail closed on
+  rollback (`auth.webauthn.sign_count_anomaly`), and account suspension or
+  deletion invalidates pending challenges and credentials immediately.
+
+## Self-service active sessions
+
+Signed-in users can view all active sessions (`userAgent`, `ipAddress`,
+`createdAt`, `expiresAt`, and `isCurrent`) via GraphQL `activeSessions`, revoke
+an individual session (`revokeActiveSession(sessionId)`), or sign out all other
+sessions (`revokeOtherSessions`) while preserving their current session.
+Revocation immediately invalidates the revoked session's cookie and disconnects
+its live WebSocket connections across all instances, recording `auth.session.revoked`
+and `auth.sessions.revoked_others` entries in the audit log.
+
+## SCIM 2.0 User & Group provisioning
+
+Myoxus provides RFC 7643/7644 SCIM 2.0 provisioning under `/scim/v2`
+(`ServiceProviderConfig`, `Schemas`, `ResourceTypes`, `Users`, `Groups`),
+disabled by default (`auth.scim.enabled: false`).
+
+- **Authentication:** Provisioning clients authenticate with `Authorization: Bearer <token>`
+  using hashed, rotatable SCIM tokens issued by an administrator (`createScimToken`,
+  `rotateScimToken`, `revokeScimToken`). Raw tokens are shown strictly once at
+  creation and never logged. All SCIM mutations are audited with
+  `credential_type = "scim_token"`.
+- **User offboarding:** Setting `active: false` (`PUT`/`PATCH`) or sending
+  `DELETE /scim/v2/Users/{id}` atomically suspends the account and revokes all
+  active browser sessions, WebSockets, API keys, and MCP OAuth grants.
+- **Group synchronization:** `/scim/v2/Groups` maps groups to Organization Units
+  and manages only `scim`-sourced memberships, leaving `manual`, `import`,
+  `oidc`, `saml`, and `ldap` memberships untouched.
+- **Reverse proxy:** The bundled Nginx topology proxies `/scim/v2/` (both at
+  root and under `MYOXUS_FRONTEND_BASE_PATH`) directly to the API while
+  forwarding `Authorization` headers so requests never fall through to the Web
+  SPA.
 
 ## Troubleshooting
 

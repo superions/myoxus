@@ -49,7 +49,7 @@ test.describe("P-AR-3 — Admin system restructure", () => {
     await expect(
       page.getByTestId("performance-tab-server-tuning"),
     ).toBeVisible();
-    await expect(page.getByTestId("performance-tab-websockets")).toBeVisible();
+    await expect(page.getByTestId("performance-tab-queues")).toBeVisible();
     await expect(
       page.getByTestId("performance-tab-sync-pipeline"),
     ).toBeVisible();

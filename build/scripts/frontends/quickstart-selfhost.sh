@@ -201,6 +201,8 @@ API_GID="${API_USER#*:}"
 
 case "$PROFILE" in
   small)
+    # Calibrated against 2h soak peaks (~220 MiB API / ~474 MiB PG / ~14 MiB Valkey)
+    # while keeping transient burst headroom for PDF compilation and workspace imports.
     API_MEM_LIMIT="2g"
     API_MEM_SWAP="2560m"
     PG_MEM_LIMIT="1g"

@@ -5,6 +5,7 @@ pub mod bundle_management;
 pub mod http_error;
 pub mod postgres;
 pub mod redis;
+pub mod ssrf;
 
 /// Install the server's AWS-LC provider (preferring hybrid post-quantum
 /// `X25519MLKEM768`) before constructing any TLS consumer.

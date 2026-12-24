@@ -4166,6 +4166,8 @@ SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
+  "admin/workspaces/admin/src/modules/audit-log/components/audit-settings-drawer.spec.tsx",
+  "admin/workspaces/admin/src/modules/audit-log/components/audit-settings-drawer.tsx",
   "admin/workspaces/admin/src/modules/git-sync/bindings-section.tsx",
   "admin/workspaces/admin/src/modules/git-sync/conflicts-section.tsx",
   "admin/workspaces/admin/src/modules/git-sync/mime-policy-section.tsx",
@@ -4177,7 +4179,14 @@ path = [
   "admin/workspaces/admin/src/modules/git-sync/runs-section.tsx",
   "admin/workspaces/admin/src/modules/git-sync/ssh-host-keys-section.tsx",
   "admin/workspaces/admin/src/modules/git-sync/token-rotation-editor.tsx",
+  "admin/workspaces/admin/src/modules/security/saml-config.spec.ts",
+  "admin/workspaces/admin/src/modules/security/saml-config.ts",
+  "admin/workspaces/admin/src/modules/security/saml-tab.tsx",
+  "admin/workspaces/admin/src/modules/security/scim-tab.spec.tsx",
+  "admin/workspaces/admin/src/modules/security/scim-tab.tsx",
+  "apps/electron-renderer/src/windows-app-controls.spec.tsx",
   "apps/electron/src/main/ui/save-file-export.ts",
+  "apps/electron/test/main/ui-handlers-close.spec.ts",
   "libs/core/public/document-bundles/assets/2b2c3e3135a00f12e47244e4c4c4634894102615a704bb3476883f72dc41bd1b.webp",
   "libs/core/public/document-bundles/assets/7b7be73766160a104236cd458441de468296862b029157087bf5251807866c1e.webp",
   "libs/core/public/document-bundles/assets/f51bd5c25790e05840581ddeafdf99bbc099ef549c42942dd490345c87618282.webp",
@@ -4546,8 +4555,13 @@ path = [
   "libs/core/public/document-bundles/payloads/fe577a55fced172bb460ded614998f45dd18349eee53b9d5e85c56db7205be8b.snapshot.json",
   "libs/core/public/document-bundles/payloads/fe9964644ee488f610c56a84dbfde8cde4b7702f712db0ff9902460af3152feb.yjs",
   "libs/core/src/__tests__/zip-fixture.ts",
+  "libs/core/src/components/myoxus/auth/oauth.spec.tsx",
   "libs/core/src/components/page-list/use-create-presentation.ts",
   "libs/core/src/components/page-list/use-create-workbook.ts",
+  "libs/core/src/components/security/qr-svg.spec.ts",
+  "libs/core/src/components/security/qr-svg.ts",
+  "libs/core/src/components/security/totp-qr-code.tsx",
+  "libs/core/src/components/sign-in/mfa-challenge.tsx",
   "libs/core/src/desktop/dialogs/calendar/event-edit-input.ts",
   "libs/core/src/desktop/dialogs/import/docx-result.tsx",
   "libs/core/src/desktop/dialogs/import/office-file-insert-dialog.tsx",
@@ -4558,6 +4572,8 @@ path = [
   "libs/core/src/desktop/dialogs/okf-bundle/okf-bundle-import-modal.tsx",
   "libs/core/src/desktop/dialogs/okf-bundle/okf-bundle-summary.tsx",
   "libs/core/src/desktop/dialogs/okf-bundle/okf-bundle.spec.ts",
+  "libs/core/src/desktop/dialogs/setting/schema-ui/account-security-section.spec.tsx",
+  "libs/core/src/desktop/dialogs/setting/schema-ui/account-security-section.tsx",
   "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/git-sync/binding-panel.tsx",
   "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/git-sync/conflict-panel.tsx",
   "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/git-sync/file-handling-rows.tsx",
@@ -4638,10 +4654,17 @@ path = [
   "libs/core/src/modules/recurrence/task-recurrence-manager.tsx",
   "libs/core/src/modules/recurrence/task-recurrence-members.tsx",
   "libs/core/src/modules/recurrence/task-recurrence.tsx",
+  "libs/core/src/modules/server/webauthn-browser.ts",
   "libs/core/src/modules/workbook/import.ts",
   "libs/core/src/modules/workbook/preview.ts",
   "libs/core/src/modules/workbook/reader.ts",
   "libs/desktop-api-contract/src/export-filename.ts",
+  "libs/graphql/src/graphql/admin/admin-create-scim-token.gql",
+  "libs/graphql/src/graphql/admin/admin-import-saml-idp-metadata.gql",
+  "libs/graphql/src/graphql/admin/admin-revoke-scim-token.gql",
+  "libs/graphql/src/graphql/admin/admin-rotate-scim-token.gql",
+  "libs/graphql/src/graphql/admin/admin-scim-tokens.gql",
+  "libs/graphql/src/graphql/admin/admin-test-saml-provider.gql",
   "libs/graphql/src/graphql/calendar/control-workspace-event-recurrence.gql",
   "libs/graphql/src/graphql/calendar/recurrence.gql",
   "libs/graphql/src/graphql/calendar/workspace-calendar-series.gql",
@@ -5357,18 +5380,18 @@ SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
+  "libs/core/public/document-bundles/payloads/03585d33bb4dd7ebf49497f9e54d3c20b37b269c42cbb71ae1afee2358751a6e.snapshot.json",
   "libs/core/public/document-bundles/payloads/1f40e2eaf478bdff017237f8c60636eb2c25ceedb6a45e5386ef852f99c49813.snapshot.json",
   "libs/core/public/document-bundles/payloads/2176f3ac7658405c6f7829cfae3718763e5ae8f1b88bb80c006f4b5742637f3c.snapshot.json",
-  "libs/core/public/document-bundles/payloads/3655ec06f44a1ad10cb0afaeae060466c15d53fe132df4ce20ca22537d9af121.snapshot.json",
   "libs/core/public/document-bundles/payloads/39fcb975e67ffcc45099800fbb3e55bfc21e2c5e0c8f1c4a2d1985575addeb72.snapshot.json",
+  "libs/core/public/document-bundles/payloads/3c18aba180021dbc0fc7c6b69947cce9963936059ac46c2241bdd9ed00895c9f.snapshot.json",
+  "libs/core/public/document-bundles/payloads/3cd58ef72823e456d6b6806a43a935bc9719d9183afedc31d4a32f50e16a82da.snapshot.json",
   "libs/core/public/document-bundles/payloads/6f905294c89647831d6751347d38abd4b74e89776948dfd3a543c6ac8d91ec82.snapshot.json",
+  "libs/core/public/document-bundles/payloads/7ffc553cd518b7cf98d083c9210a0bc68ae0d8745d92eb6a7a56a79393aa2ae6.snapshot.json",
   "libs/core/public/document-bundles/payloads/83c5f1773e38fef20b23d3a6e103dfc9d9bcd273fcb54603a30e58e83ca14272.snapshot.json",
   "libs/core/public/document-bundles/payloads/8e8953f1dee870a6da26eb92dd29e3e506da60a0b97a58ebde50879a89d03c0d.snapshot.json",
   "libs/core/public/document-bundles/payloads/b4f0a31427d054a3001bc8db5af1a218b1058e11935a95a65052bbee79a4b2bf.snapshot.json",
-  "libs/core/public/document-bundles/payloads/c01e6f2da566182ab5391174eb9b2a19c13f9974d0680ae83ffde690cbdea460.snapshot.json",
   "libs/core/public/document-bundles/payloads/ca88ae4d38008d6f4a3c394859ffc8823f8c10c4ce24e6568440e0470fb248b5.snapshot.json",
-  "libs/core/public/document-bundles/payloads/d1584eaed0578f59a9af2af5a791f041153829df81ebfc040f35f3c33dde2e20.snapshot.json",
-  "libs/core/public/document-bundles/payloads/dbe68ad70807063d99f99b0b61beb4fc6ef40c83bb88f788668966378ac263f9.snapshot.json",
 ]
 
 [[annotations]]
@@ -6121,4 +6144,14 @@ path = [
   "libs/core/src/modules/template-doc/view/diagram-template-picker-popover.tsx",
   "libs/core/src/modules/template-doc/view/use-diagram-templates.ts",
   "libs/graphql/src/graphql/workspace-diagram-templates.gql",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/desktop/components/app-container/desktop-compatibility-banner.spec.tsx",
+  "libs/core/src/modules/server/stores/server-config.spec.ts",
+  "libs/storage/src/frontend/connection.ts",
 ]

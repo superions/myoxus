@@ -87,14 +87,20 @@ export class Server extends Entity<{
             credentialsRequirement: config.credentialsRequirement,
             features: config.features,
             oauthProviders: config.oauthProviders,
+            samlEnabled: config.samlEnabled ?? false,
+            samlDisplayName: config.samlDisplayName ?? null,
             serverName: config.name,
             type: config.deploymentType,
             version: config.version,
             initialized: config.initialized,
+            downloadUrl: config.client?.downloadUrl || undefined,
             clipboardHttpFallback:
               config.client?.clipboardHttpFallback ?? false,
             availableLocales: availableLocales ?? undefined,
             preview: config.preview,
+            ...(config.clientCompatibility
+              ? { clientCompatibility: config.clientCompatibility }
+              : undefined),
           });
           // Propagate admin-configured locale filter to the web frontend language selector.
           this.i18nService.i18n.availableLocales$.next(

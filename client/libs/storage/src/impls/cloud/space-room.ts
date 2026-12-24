@@ -60,7 +60,15 @@ export function acquireCloudSpaceRoom(
         }),
       )
       .then((response) => {
-        if ("error" in response) throw new Error(response.error.message);
+        if ("error" in response) {
+          const err = new Error(response.error.message) as Error & {
+            code?: string;
+          };
+          if (response.error.name) {
+            err.code = response.error.name;
+          }
+          throw err;
+        }
         if (response.data?.success !== true) {
           throw new Error("Workspace room join denied");
         }

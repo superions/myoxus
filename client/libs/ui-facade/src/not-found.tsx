@@ -8,6 +8,7 @@ import { MyoxusText, MyoxusTitle } from "./typography";
 import { IconButton, Button } from "./button";
 import { SignOutIcon } from "@myoxus/icons/react";
 import { MyoxusOtherPageLayout, AuthBackgroundArt } from "./auth-layout";
+import { useIsInsideMainLandmark } from "./shell/app-shell";
 
 export interface User {
   id: string;
@@ -60,7 +61,7 @@ function NotFoundContent({
       <MyoxusTitle
         order={1}
         textAlign="center"
-        tone="tertiary"
+        tone="secondary"
         typographySlot="page-title"
         m={0}
         data-myoxus-ui-role="not-found-label"
@@ -104,11 +105,16 @@ export function NoPermissionOrNotFound({
   onSignOut,
   signInComponent,
 }: NotFoundPageProps) {
+  const insideMain = useIsInsideMainLandmark();
+  // Embedded sign-in owns its own `<main>` landmark inside `SignInPageContainer`;
+  // never nest a second `<main>` around it or inside an enclosing `AppMainRegion`.
+  const containerTag =
+    insideMain || (!user && signInComponent) ? "div" : "main";
   return (
     <MyoxusOtherPageLayout>
       <AuthBackgroundArt />
       <MantineContainer
-        component="main"
+        component={containerTag}
         py="xl"
         pos="relative"
         size={620}
@@ -128,11 +134,12 @@ export function NoPermissionOrNotFound({
 }
 
 export function NotFoundPage({ user, onBack, onSignOut }: NotFoundPageProps) {
+  const insideMain = useIsInsideMainLandmark();
   return (
     <MyoxusOtherPageLayout>
       <AuthBackgroundArt />
       <MantineContainer
-        component="main"
+        component={insideMain ? "div" : "main"}
         py="xl"
         pos="relative"
         size={620}

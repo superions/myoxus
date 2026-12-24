@@ -1,6 +1,18 @@
 import { OpConsumer } from "@myoxus/infra/op";
-import { firstValueFrom, from, Observable, switchMap } from "rxjs";
+import {
+  distinctUntilChanged,
+  firstValueFrom,
+  from,
+  Observable,
+  switchMap,
+} from "rxjs";
 
+import {
+  CONNECTED_TRANSPORT_STATE,
+  sameTransportConnectionState,
+  type TransportConnectionPhase,
+  type TransportConnectionState,
+} from "../connection";
 import { type StorageConstructor } from "../impls";
 import { classifyCloudWorkspaceDatabase } from "../impls/cloud/web-cloud-cache";
 import { SpaceStorage } from "../storage";
@@ -23,6 +35,48 @@ export type IndexOp = Extract<
   `indexerSync.${string}` | `sync.${string}`
 >;
 type BindIndex = (consumer: OpConsumer<WorkerOps>, sync: TransportSync) => void;
+
+const CONNECTION_PHASE_PRIORITY: Record<TransportConnectionPhase, number> = {
+  connected: 0,
+  connecting: 1,
+  reconnecting: 2,
+  error: 3,
+  offline: 4,
+  auth_required: 5,
+};
+
+export function combineTransportConnectionStates(
+  states: ReadonlyArray<TransportConnectionState>,
+): TransportConnectionState {
+  if (states.length === 0) {
+    return CONNECTED_TRANSPORT_STATE;
+  }
+  let phase: TransportConnectionPhase = "connected";
+  let retryAttempt = 0;
+  let errorMessage: string | null = null;
+  for (const state of states) {
+    const statePriority = CONNECTION_PHASE_PRIORITY[state.phase];
+    const currentPriority = CONNECTION_PHASE_PRIORITY[phase];
+    if (statePriority > currentPriority) {
+      phase = state.phase;
+      errorMessage = state.errorMessage;
+    } else if (
+      statePriority === currentPriority &&
+      !errorMessage &&
+      state.errorMessage
+    ) {
+      errorMessage = state.errorMessage;
+    }
+    if (state.retryAttempt > retryAttempt) {
+      retryAttempt = state.retryAttempt;
+    }
+  }
+  return {
+    phase,
+    retryAttempt,
+    errorMessage: phase === "connected" ? null : errorMessage,
+  };
+}
 
 class StoreConsumer {
   private readonly storages: PeerStorageOptions<SpaceStorage>;
@@ -154,6 +208,43 @@ class StoreConsumer {
     };
   }
 
+  private connectionState$(): Observable<TransportConnectionState> {
+    const remotes = Object.values(this.storages.remotes);
+    if (remotes.length === 0) {
+      return new Observable<TransportConnectionState>((subscriber) => {
+        subscriber.next(CONNECTED_TRANSPORT_STATE);
+      });
+    }
+    return new Observable<TransportConnectionState>((subscriber) => {
+      const connections = remotes.map((remote) => remote.get("doc").connection);
+      const emit = () => {
+        subscriber.next(
+          combineTransportConnectionStates(
+            connections.map(
+              (conn) => conn.transportState ?? CONNECTED_TRANSPORT_STATE,
+            ),
+          ),
+        );
+      };
+      emit();
+      const unsubscribes = connections.map(
+        (conn) => conn.onTransportStateChanged?.(emit) ?? (() => {}),
+      );
+      return () => {
+        for (const unsubscribe of unsubscribes) {
+          unsubscribe();
+        }
+      };
+    }).pipe(distinctUntilChanged(sameTransportConnectionState));
+  }
+
+  private reconnectConnections(): void {
+    for (const remote of Object.values(this.storages.remotes)) {
+      remote.get("doc").connection.reconnect?.();
+      remote.optional("awareness")?.connection.reconnect?.();
+    }
+  }
+
   private registerHandlers(consumer: OpConsumer<WorkerOps>) {
     const collectJobs = new Map<
       string,
@@ -231,6 +322,10 @@ class StoreConsumer {
         collectJobs.get(collectId)?.(awareness),
       "awarenessStorage.waitForConnected": (_, ctx) =>
         this.awarenessStorage.connection.waitForConnected(ctx.signal),
+      "connection.state": () => this.connectionState$(),
+      "connection.reconnect": () => {
+        this.reconnectConnections();
+      },
       "docSync.state": () => this.docSync.state$,
       "docSync.docState": (docId) =>
         new Observable((subscriber) => {

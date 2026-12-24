@@ -14,6 +14,7 @@ use crate::{
   config_document::{ConfigDocumentFormat, decode_config_document},
   effective_config::{CONFIG_REGISTRY, ConfigSourceSnapshot, EffectiveConfigSource},
   oauth_config::normalize_oauth_provider_source_layer_named,
+  saml_config::{normalize_saml_attribute_mapping_layer, normalize_saml_group_mapping_layer},
 };
 
 /// Environment variable selecting the optional runtime-overlay mirror.
@@ -24,6 +25,8 @@ pub const DATABASE_URL_FILE_ENV: &str = "MYOXUS__DATABASE__URL_FILE";
 pub const CRYPTO_PRIVATE_KEY_FILE_ENV: &str = "MYOXUS__CRYPTO__PRIVATE_KEY_FILE";
 /// Allowlisted protected file source for the external speech API key.
 pub const TRANSCRIPTION_API_KEY_FILE_ENV: &str = "MYOXUS__TRANSCRIPTION__API_KEY_FILE";
+/// Allowlisted protected file source for the optional SAML SP signing private key.
+pub const SAML_SP_PRIVATE_KEY_FILE_ENV: &str = "MYOXUS__AUTH__SAML__SP_PRIVATE_KEY_FILE";
 
 /// Historical database URL file variable accepted only at the source boundary.
 pub const LEGACY_DATABASE_URL_FILE_ENV: &str = "DATABASE_URL_FILE";
@@ -431,12 +434,14 @@ fn build_source_stack(
     .build()?;
   let mut environment_values = environment.try_deserialize::<serde_json::Value>()?;
   normalize_oauth_provider_layers(&mut environment_values)?;
+  normalize_saml_config_layers(&mut environment_values)?;
   let environment_json =
     serde_json::to_string(&environment_values).map_err(|error| ConfigError::Message(error.to_string()))?;
   builder = builder.add_source(File::from_str(&environment_json, FileFormat::Json));
   builder = apply_allowlisted_secret(builder, DATABASE_URL_FILE_ENV, "database.url")?;
   builder = apply_allowlisted_secret(builder, CRYPTO_PRIVATE_KEY_FILE_ENV, "crypto.private_key")?;
   builder = apply_allowlisted_secret(builder, TRANSCRIPTION_API_KEY_FILE_ENV, "transcription.api_key")?;
+  builder = apply_allowlisted_secret(builder, SAML_SP_PRIVATE_KEY_FILE_ENV, "auth.saml.sp_private_key")?;
   Ok((builder.build()?, layers))
 }
 
@@ -474,6 +479,7 @@ fn normalized_yaml_contents(
   let mut values = decode_config_document(contents, ConfigDocumentFormat::Yaml)
     .map_err(|error| ConfigError::Message(error.to_string()))?;
   normalize_oauth_provider_layers(&mut values)?;
+  normalize_saml_config_layers(&mut values)?;
   Ok(SanitizedConfigLayer {
     source,
     source_key,
@@ -493,6 +499,27 @@ fn normalize_oauth_provider_layers(values: &mut serde_json::Value) -> Result<(),
     let normalized = normalize_oauth_provider_source_layer_named(provider_name, provider.take())
       .map_err(|error| ConfigError::Message(format!("oauth.providers.{provider_name}: {}", error.message())))?;
     *provider = normalized;
+  }
+  Ok(())
+}
+
+fn normalize_saml_config_layers(values: &mut serde_json::Value) -> Result<(), ConfigError> {
+  let Some(saml) = values
+    .get_mut("auth")
+    .and_then(|auth| auth.get_mut("saml"))
+    .and_then(serde_json::Value::as_object_mut)
+  else {
+    return Ok(());
+  };
+  if let Some(attr_mapping) = saml.get_mut("attribute_mapping") {
+    let normalized = normalize_saml_attribute_mapping_layer(attr_mapping.take())
+      .map_err(|error| ConfigError::Message(error.to_string()))?;
+    *attr_mapping = normalized;
+  }
+  if let Some(group_mapping) = saml.get_mut("group_mapping") {
+    let normalized = normalize_saml_group_mapping_layer(group_mapping.take())
+      .map_err(|error| ConfigError::Message(error.to_string()))?;
+    *group_mapping = normalized;
   }
   Ok(())
 }

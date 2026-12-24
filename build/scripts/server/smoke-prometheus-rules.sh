@@ -42,17 +42,17 @@ if [ ${#files[@]} -eq 0 ]; then
   exit 2
 fi
 
-# These series are present only as zero-valued reserved compatibility fields in
-# the current metrics handler. Alerting or dashboarding on them is therefore a
-# silent monitoring failure, even though the PromQL is syntactically valid.
-reserved_uses=$(grep -R -n -E \
-  'myoxus_worker_queue_(lag_seconds|dead_letter)|queue=\\?"search\\?"' \
+# Reject the obsolete `search` queue label (actual queue name is `indexer`).
+# `myoxus_worker_queue_lag_seconds` and `myoxus_worker_queue_dead_letter` are
+# real measurements backed by `RedisQueue::queue_stats` (V1P2-20).
+obsolete_queue_uses=$(grep -R -n -E \
+  'queue=\\?"search\\?"' \
   "${MONITORING_DIR}" --include='*.yaml' --include='*.yml' --include='*.json' || true)
-if [ -n "${reserved_uses}" ]; then
-  echo "${reserved_uses}"
-  fail "monitoring assets use a reserved zero-valued worker series or unknown queue label"
+if [ -n "${obsolete_queue_uses}" ]; then
+  echo "${obsolete_queue_uses}"
+  fail "monitoring assets reference the obsolete search queue label"
 else
-  pass "monitoring assets avoid reserved worker series and the obsolete search queue label"
+  pass "monitoring assets avoid the obsolete search queue label"
 fi
 
 for f in "${files[@]}"; do

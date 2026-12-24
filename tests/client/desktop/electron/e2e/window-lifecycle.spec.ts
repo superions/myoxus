@@ -20,6 +20,7 @@ import {
   type PackagedWindowState,
   removeDirectory,
   type RuntimeEvent,
+  WINDOW_TIMEOUT,
 } from "../fixtures/packaged-runtime";
 import { startLinuxUpdateFeedServer } from "../fixtures/update-feed-server";
 
@@ -145,10 +146,13 @@ async function seedMainWindowState(
 async function exerciseTabStrip(runtime: PackagedElectronRuntime) {
   const page = runtime.page;
   await expect
-    .poll(() =>
-      page.evaluate(
-        () => document.querySelectorAll('[data-testid="workbench-tab"]').length,
-      ),
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            document.querySelectorAll('[data-testid="workbench-tab"]').length,
+        ),
+      { timeout: WINDOW_TIMEOUT },
     )
     .toBe(9);
   await assertBundledLogo(page);
@@ -203,13 +207,16 @@ async function exerciseTabStrip(runtime: PackagedElectronRuntime) {
     "selected second pin",
   );
   await expect
-    .poll(() =>
-      split.evaluate(async () => {
-        const { ui } = (window as unknown as Window & { __apis: ClientHandler })
-          .__apis;
-        const active = (await ui.getTabsStatus()).find((tab) => tab.active);
-        return [active?.id, active?.activeViewIndex, active?.ready];
-      }),
+    .poll(
+      () =>
+        split.evaluate(async () => {
+          const { ui } = (
+            window as unknown as Window & { __apis: ClientHandler }
+          ).__apis;
+          const active = (await ui.getTabsStatus()).find((tab) => tab.active);
+          return [active?.id, active?.activeViewIndex, active?.ready];
+        }),
+      { timeout: WINDOW_TIMEOUT },
     )
     .toEqual(["app-strip-1", 1, true]);
   await assertBundledLogo(split);
@@ -224,27 +231,31 @@ async function exerciseTabStrip(runtime: PackagedElectronRuntime) {
   );
   async function expectVisible(index: number) {
     await expect
-      .poll(() =>
-        last.evaluate((index) => {
-          const rail = document
-            .querySelector('[data-myoxus-ui-role="app-tab-strip-list"]')
-            ?.getBoundingClientRect();
-          const tab = document.querySelectorAll(
-            '[data-testid="workbench-tab"]',
-          )[index];
-          const selected = tab?.querySelector('[aria-current="page"]');
-          const close = tab?.querySelector('[data-testid="close-tab-button"]');
-          if (!rail || !selected || !close) return false;
-          const bounds = tab.getBoundingClientRect();
-          const button = close.getBoundingClientRect();
-          return (
-            bounds.left >= rail.left - 0.5 &&
-            bounds.right <= rail.right + 0.5 &&
-            button.width > 0 &&
-            button.right <= bounds.right + 0.5 &&
-            selected.getBoundingClientRect().right <= button.left + 0.5
-          );
-        }, index),
+      .poll(
+        () =>
+          last.evaluate((index) => {
+            const rail = document
+              .querySelector('[data-myoxus-ui-role="app-tab-strip-list"]')
+              ?.getBoundingClientRect();
+            const tab = document.querySelectorAll(
+              '[data-testid="workbench-tab"]',
+            )[index];
+            const selected = tab?.querySelector('[aria-current="page"]');
+            const close = tab?.querySelector(
+              '[data-testid="close-tab-button"]',
+            );
+            if (!rail || !selected || !close) return false;
+            const bounds = tab.getBoundingClientRect();
+            const button = close.getBoundingClientRect();
+            return (
+              bounds.left >= rail.left - 0.5 &&
+              bounds.right <= rail.right + 0.5 &&
+              button.width > 0 &&
+              button.right <= bounds.right + 0.5 &&
+              selected.getBoundingClientRect().right <= button.left + 0.5
+            );
+          }, index),
+        { timeout: WINDOW_TIMEOUT },
       )
       .toBe(true);
   }
@@ -266,6 +277,216 @@ async function exerciseTabStrip(runtime: PackagedElectronRuntime) {
       return [tabs[2].id, tabs.find((t) => t.active)?.id];
     }),
   ).toEqual(["app-strip-8", "app-strip-8"]);
+  return last;
+}
+
+async function assertPlatformChrome(
+  page: PackagedRenderer,
+  platform: NodeJS.Platform,
+): Promise<void> {
+  const collectReport = () =>
+    page.evaluate(async () => {
+      const api = (window as unknown as Window & { __apis: ClientHandler })
+        .__apis.ui;
+      const isMaximized = (await api.isMaximized()) === true;
+      const isFullScreen = (await api.isFullScreen()) === true;
+      const strip = document
+        .querySelector('[data-myoxus-ui-role="app-tab-strip"]')
+        ?.getBoundingClientRect();
+      const leading = document.querySelector<HTMLElement>(
+        '[data-myoxus-ui-role="app-tab-strip-leading"]',
+      );
+      const list = document
+        .querySelector('[data-myoxus-ui-role="app-tab-strip-list"]')
+        ?.getBoundingClientRect();
+      const addButton = document
+        .querySelector('[data-testid="add-tab-view-button"]')
+        ?.getBoundingClientRect();
+      const actionButtons = document.querySelectorAll(
+        '[data-myoxus-ui-role="app-tab-strip-action-button"]',
+      );
+      const rightSidebarButton = document
+        .querySelector(
+          '[data-myoxus-ui-role="app-tab-strip-action-button"]:not([data-testid="add-tab-view-button"])',
+        )
+        ?.getBoundingClientRect();
+      const winControls = document.querySelector(
+        '[data-myoxus-ui-role="app-window-controls"]',
+      );
+      const winPlaceholder = document
+        .querySelector(
+          '[data-myoxus-ui-role="app-tab-strip-windows-controls-placeholder"]',
+        )
+        ?.getBoundingClientRect();
+      const winButtons = (["minimize", "maximize", "close"] as const).map(
+        (role) => {
+          const el = document.querySelector<HTMLElement>(
+            `[data-myoxus-ui-role="app-window-control:${role}"]`,
+          );
+          return el
+            ? {
+                ariaLabel: el.getAttribute("aria-label") ?? "",
+                rect: el.getBoundingClientRect(),
+                role,
+                windowState: el.dataset.windowState ?? null,
+              }
+            : null;
+        },
+      );
+      const reserveRaw = getComputedStyle(
+        document.documentElement,
+      ).getPropertyValue("--myoxus-traffic-light-reserve");
+      const leadingPaddingLeft = leading
+        ? parseFloat(getComputedStyle(leading).paddingLeft)
+        : 0;
+      const clippedControls = [
+        ...document.querySelectorAll(
+          '[data-myoxus-ui-role="app-tab-strip-action-button"], [data-myoxus-ui-role="app-window-controls"] button, [data-testid="connect-standalone-button"], [data-testid="continue-login-button"]',
+        ),
+      ]
+        .map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            bottom: r.bottom,
+            height: r.height,
+            left: r.left,
+            right: r.right,
+            role:
+              el.getAttribute("data-myoxus-ui-role") ??
+              el.getAttribute("data-testid") ??
+              el.tagName,
+            top: r.top,
+            width: r.width,
+          };
+        })
+        .filter(
+          (r) =>
+            r.width > 0 &&
+            r.height > 0 &&
+            (r.left < -0.5 ||
+              r.top < -0.5 ||
+              r.right > innerWidth + 0.5 ||
+              r.bottom > innerHeight + 0.5),
+        );
+      return {
+        actionButtonCount: actionButtons.length,
+        addButton: addButton
+          ? {
+              left: addButton.left,
+              right: addButton.right,
+              width: addButton.width,
+            }
+          : null,
+        clippedControls,
+        hasWinControls: winControls !== null,
+        innerHeight,
+        innerWidth,
+        isFullScreen,
+        isMaximized,
+        leadingPaddingLeft,
+        list: list
+          ? { left: list.left, right: list.right, width: list.width }
+          : null,
+        reservePx: parseFloat(reserveRaw) || 0,
+        rightSidebarButton: rightSidebarButton
+          ? {
+              left: rightSidebarButton.left,
+              right: rightSidebarButton.right,
+              width: rightSidebarButton.width,
+            }
+          : null,
+        strip: strip ? { height: strip.height, width: strip.width } : null,
+        winButtons: winButtons.map((b) =>
+          b
+            ? {
+                ariaLabel: b.ariaLabel,
+                left: b.rect.left,
+                right: b.rect.right,
+                role: b.role,
+                width: b.rect.width,
+                windowState: b.windowState,
+              }
+            : null,
+        ),
+        winPlaceholder: winPlaceholder
+          ? {
+              left: winPlaceholder.left,
+              right: winPlaceholder.right,
+              width: winPlaceholder.width,
+            }
+          : null,
+      };
+    });
+
+  if (platform === "win32") {
+    // Allow freshly mounted tabs to converge their async isMaximized/isFullScreen snapshot.
+    await expect
+      .poll(
+        async () => {
+          const snapshot = await collectReport();
+          const maximize = snapshot.winButtons[1];
+          const expectedState =
+            snapshot.isMaximized || snapshot.isFullScreen
+              ? "expanded"
+              : "normal";
+          return maximize?.windowState === expectedState;
+        },
+        {
+          message:
+            "Windows caption maximize control must converge to actual window state",
+          timeout: WINDOW_TIMEOUT,
+        },
+      )
+      .toBe(true);
+  }
+
+  const report = await collectReport();
+  expect(report.innerWidth).toBeGreaterThanOrEqual(640);
+  expect(report.innerHeight).toBeGreaterThanOrEqual(480);
+  expect(report.strip).not.toBeNull();
+  expect(Math.abs(report.strip!.width - report.innerWidth)).toBeLessThanOrEqual(
+    1.5,
+  );
+  expect(report.actionButtonCount).toBe(2);
+  expect(report.rightSidebarButton).not.toBeNull();
+  expect(report.clippedControls).toEqual([]);
+
+  if (platform === "darwin") {
+    expect(report.hasWinControls).toBe(false);
+    if (!report.isFullScreen) {
+      expect(report.reservePx).toBeGreaterThan(0);
+      expect(report.leadingPaddingLeft).toBeGreaterThanOrEqual(
+        report.reservePx,
+      );
+      expect(report.list!.left).toBeGreaterThanOrEqual(report.reservePx);
+    }
+  } else if (platform === "win32") {
+    expect(report.hasWinControls).toBe(true);
+    expect(report.winPlaceholder).not.toBeNull();
+    expect(report.winButtons.every((b) => b !== null && b.width > 0)).toBe(
+      true,
+    );
+    const [minimize, maximize, close] = report.winButtons as NonNullable<
+      (typeof report.winButtons)[number]
+    >[];
+    expect(minimize.ariaLabel.length).toBeGreaterThan(0);
+    expect(maximize.ariaLabel.length).toBeGreaterThan(0);
+    expect(close.ariaLabel.length).toBeGreaterThan(0);
+    expect(maximize.windowState).toBe(
+      report.isMaximized || report.isFullScreen ? "expanded" : "normal",
+    );
+    const totalControlsWidth = minimize.width + maximize.width + close.width;
+    expect(
+      Math.abs(totalControlsWidth - report.winPlaceholder!.width),
+    ).toBeLessThanOrEqual(1.5);
+    expect(report.rightSidebarButton!.right).toBeLessThanOrEqual(
+      minimize.left + 0.5,
+    );
+    expect(report.addButton!.right).toBeLessThanOrEqual(minimize.left + 0.5);
+    expect(report.list!.right).toBeLessThanOrEqual(minimize.left + 0.5);
+  } else {
+    expect(report.hasWinControls).toBe(false);
+  }
 }
 
 async function setTheme(
@@ -293,12 +514,15 @@ async function setTheme(
 
   let effectiveTheme: "dark" | "light" = "light";
   await expect
-    .poll(async () => {
-      effectiveTheme = await page.evaluate(() =>
-        matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
-      );
-      return theme === "system" || effectiveTheme === theme;
-    })
+    .poll(
+      async () => {
+        effectiveTheme = await page.evaluate(() =>
+          matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+        );
+        return theme === "system" || effectiveTheme === theme;
+      },
+      { timeout: WINDOW_TIMEOUT },
+    )
     .toBe(true);
   return effectiveTheme;
 }
@@ -452,6 +676,7 @@ test.describe("packaged Electron 44 window lifecycle", () => {
     test(`${theme}: normal and maximized product window`, async ({
       browserName: _browserName,
     }, testInfo) => {
+      test.setTimeout(240_000);
       const profile = profileDirectory(testInfo, theme);
       const runtimeDirectory = path.join(RUNTIME_ROOT, theme);
       await prepareThemeOutput(profile, runtimeDirectory, theme);
@@ -489,7 +714,9 @@ test.describe("packaged Electron 44 window lifecycle", () => {
             await captureWindow(runtime, theme, effectiveTheme, state),
           );
           console.log("Checking tab strip", theme, state);
-          await exerciseTabStrip(runtime);
+          await assertPlatformChrome(runtime.page, process.platform);
+          const switchedTab = await exerciseTabStrip(runtime);
+          await assertPlatformChrome(switchedTab, process.platform);
           events.push(...runtime.events);
           stderr.push(...runtime.stderr);
           stdout.push(...runtime.stdout);

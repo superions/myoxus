@@ -314,6 +314,7 @@ function OverflowTabSlot({
   appearance,
   item,
   listId,
+  maxSlotWidth,
   onPointerReorder,
   onKeyboardReorder,
   onMeasure,
@@ -325,6 +326,7 @@ function OverflowTabSlot({
   appearance: "tabs" | "switcher";
   item: OverflowTabItem;
   listId: string;
+  maxSlotWidth?: number;
   onPointerReorder?: (
     sourceValue: string,
     targetValue: string,
@@ -397,7 +399,10 @@ function OverflowTabSlot({
         alignItems: "center",
         display: "flex",
         flex: "0 0 auto",
-        maxWidth: appearance === "tabs" ? "calc(100% / 3)" : undefined,
+        maxWidth:
+          appearance === "tabs"
+            ? (maxSlotWidth ?? "calc(100% / 3)")
+            : undefined,
         minWidth: 0,
         position: "relative",
       }}
@@ -530,6 +535,7 @@ export function OverflowTabsList({
   const instructionId = useId();
   const { ref: sizeRef, width } = useResponsiveElementSize<HTMLDivElement>();
   const listElementRef = useRef<HTMLDivElement>(null);
+  const tabsListRef = useRef<HTMLDivElement>(null);
   const itemElements = useRef(new Map<string, HTMLDivElement>());
   const itemWidths = useRef(new Map<string, number>());
   const moreMeasureRef = useRef<HTMLSpanElement>(null);
@@ -600,11 +606,17 @@ export function OverflowTabsList({
 
   useLayoutEffect(() => {
     const listElement = listElementRef.current;
+    const tabsListElement = tabsListRef.current;
     const endControlElement = endControlRef.current;
-    if (!listElement || !endControlElement || width <= 0) return;
-    let overflow =
-      endControlElement.getBoundingClientRect().right -
-      listElement.getBoundingClientRect().right;
+    if (!listElement || width <= 0) return;
+    const tabsOverflow = tabsListElement
+      ? tabsListElement.scrollWidth - tabsListElement.clientWidth
+      : 0;
+    const endOverflow = endControlElement
+      ? endControlElement.getBoundingClientRect().right -
+        listElement.getBoundingClientRect().right
+      : 0;
+    let overflow = Math.max(tabsOverflow, endOverflow);
     if (overflow <= 0) return;
 
     const nextVisible = [...visibleValues];
@@ -667,19 +679,21 @@ export function OverflowTabsList({
   );
 
   return (
-    <MantineTabs.List
+    <Box
       ref={setListElement}
       data-testid={dataTestId}
       data-myoxus-ui-role="overflow-tabs-list"
       data-myoxus-ui-appearance={appearance}
       data-myoxus-ui-variant={variant === "default" ? undefined : variant}
       style={{
+        alignItems: "center",
         background:
           appearance === "switcher"
             ? cssVar("backgroundSecondaryColor")
             : undefined,
         borderRadius:
           appearance === "switcher" ? "var(--mantine-radius-md)" : undefined,
+        display: "flex",
         flexWrap: "nowrap",
         maxWidth: "100%",
         minWidth: 0,
@@ -690,25 +704,44 @@ export function OverflowTabsList({
         width: appearance === "switcher" ? "fit-content" : "100%",
       }}
     >
-      {items
-        .filter((item) => visibleValues.includes(item.value))
-        .map((item) => (
-          <OverflowTabSlot
-            key={item.value}
-            active={item.value === activeValue}
-            appearance={appearance}
-            item={item}
-            listId={listId}
-            onMeasure={setItemElement}
-            onTabIntent={onTabIntent}
-            onPointerReorder={onReorder ? pointerReorder : undefined}
-            onKeyboardReorder={onReorder ? keyboardReorder : undefined}
-            reorderInstructionId={
-              onReorder && reorderInstruction ? instructionId : undefined
-            }
-            variant={variant}
-          />
-        ))}
+      <MantineTabs.List
+        ref={tabsListRef}
+        style={
+          {
+            flex: "0 1 auto",
+            flexWrap: "nowrap",
+            minWidth: 0,
+            overflow: "hidden",
+            "--tabs-list-border-width":
+              appearance === "switcher" ? "0px" : undefined,
+          } as CSSProperties
+        }
+      >
+        {items
+          .filter((item) => visibleValues.includes(item.value))
+          .map((item) => (
+            <OverflowTabSlot
+              key={item.value}
+              active={item.value === activeValue}
+              appearance={appearance}
+              item={item}
+              listId={listId}
+              maxSlotWidth={
+                appearance === "tabs" && width > 0
+                  ? Math.floor(width / 3)
+                  : undefined
+              }
+              onMeasure={setItemElement}
+              onTabIntent={onTabIntent}
+              onPointerReorder={onReorder ? pointerReorder : undefined}
+              onKeyboardReorder={onReorder ? keyboardReorder : undefined}
+              reorderInstructionId={
+                onReorder && reorderInstruction ? instructionId : undefined
+              }
+              variant={variant}
+            />
+          ))}
+      </MantineTabs.List>
       <span
         ref={moreMeasureRef}
         aria-hidden="true"
@@ -798,7 +831,7 @@ export function OverflowTabsList({
       <MantineVisuallyHidden aria-live="polite">
         {announcement}
       </MantineVisuallyHidden>
-    </MantineTabs.List>
+    </Box>
   );
 }
 

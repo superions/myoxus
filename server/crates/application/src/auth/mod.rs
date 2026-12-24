@@ -18,12 +18,16 @@ mod capabilities;
 pub use capabilities::*;
 mod in_memory;
 pub use in_memory::*;
+pub mod mfa;
+pub use mfa::*;
 mod password_policy;
 pub use password_policy::*;
 mod password_reset;
 pub use password_reset::*;
 mod preferences;
 pub use preferences::*;
+pub mod saml;
+pub use saml::*;
 mod saved_setup;
 pub use saved_setup::*;
 mod service;
@@ -32,6 +36,8 @@ mod store;
 pub use store::*;
 mod types;
 pub use types::*;
+pub mod webauthn;
+pub use webauthn::*;
 
 #[cfg(test)]
 mod tests;

@@ -163,6 +163,14 @@ impl WorkspaceDecoder {
         }
         WorkspaceImportFormat::OkfBundle
       }
+      Some(WorkspaceImportFormat::NotionZip) => {
+        ensure_zip_header(path, "Notion workspace")?;
+        WorkspaceImportFormat::NotionZip
+      }
+      Some(WorkspaceImportFormat::ConfluenceZip) => {
+        ensure_zip_header(path, "Confluence space")?;
+        WorkspaceImportFormat::ConfluenceZip
+      }
       Some(_) => {
         return Err(WorkspaceImportDiagnostic::blocking(
           WorkspaceImportDiagnosticCode::MixWorkspaceImportFormatUnsupported,
@@ -184,6 +192,8 @@ impl WorkspaceDecoder {
       WorkspaceImportFormat::SnapshotZip => crate::snapshot::decode_snapshot(path, self.limits),
       WorkspaceImportFormat::ObsidianZip => crate::obsidian::decode_vault(path, self.limits),
       WorkspaceImportFormat::OkfBundle => crate::okf_archive::decode_bundle(path, self.limits),
+      WorkspaceImportFormat::NotionZip => crate::notion::decode_notion_zip(path, self.limits),
+      WorkspaceImportFormat::ConfluenceZip => crate::confluence::decode_confluence_zip(path, self.limits),
     }?;
     validate_document_index(&decoded)?;
     Ok(decoded)
@@ -204,7 +214,10 @@ impl WorkspaceDecoder {
         crate::sqlite::copy_asset_to(path, source_key, writer)
       }
       WorkspaceImportFormat::SnapshotZip => crate::snapshot::copy_asset_to(path, source_key, writer, self.limits),
-      WorkspaceImportFormat::ObsidianZip | WorkspaceImportFormat::OkfBundle => {
+      WorkspaceImportFormat::ObsidianZip
+      | WorkspaceImportFormat::OkfBundle
+      | WorkspaceImportFormat::NotionZip
+      | WorkspaceImportFormat::ConfluenceZip => {
         unreachable!("automatic detection never selects explicit archive formats")
       }
     }
@@ -219,6 +232,19 @@ impl WorkspaceDecoder {
   ) -> Result<u64, WorkspaceImportDiagnostic> {
     if selected_format == Some(WorkspaceImportFormat::ObsidianZip) {
       return crate::obsidian::copy_asset_to(path.as_ref(), source_key, writer, self.limits);
+    }
+    if matches!(
+      selected_format,
+      Some(WorkspaceImportFormat::NotionZip | WorkspaceImportFormat::ConfluenceZip)
+    ) {
+      return crate::archive::copy_validated_asset_from_depth1_zip(
+        path.as_ref(),
+        source_key,
+        true,
+        self.limits.archive(),
+        writer,
+      )
+      .map_err(|error| error.diagnostic());
     }
     if selected_format == Some(WorkspaceImportFormat::OkfBundle) {
       let temp_dir = tempfile::tempdir().map_err(|_| {
@@ -277,6 +303,16 @@ impl WorkspaceDecoder {
         self.limits.archive(),
       )
       .map_err(|error| error.diagnostic()),
+      Some(WorkspaceImportFormat::NotionZip | WorkspaceImportFormat::ConfluenceZip) => {
+        crate::archive::extract_validated_assets_from_depth1_zip(
+          path,
+          dest_dir,
+          requested_keys,
+          true,
+          self.limits.archive(),
+        )
+        .map_err(|error| error.diagnostic())
+      }
       Some(_) => Err(WorkspaceImportDiagnostic::blocking(
         WorkspaceImportDiagnosticCode::MixWorkspaceImportFormatUnsupported,
         "explicit source selection is not supported for this workspace format",
@@ -338,12 +374,34 @@ impl WorkspaceDecoder {
           }
           Ok(extracted)
         }
-        WorkspaceImportFormat::ObsidianZip | WorkspaceImportFormat::OkfBundle => {
+        WorkspaceImportFormat::ObsidianZip
+        | WorkspaceImportFormat::OkfBundle
+        | WorkspaceImportFormat::NotionZip
+        | WorkspaceImportFormat::ConfluenceZip => {
           unreachable!("automatic detection never selects explicit archive formats")
         }
       },
     }
   }
+}
+
+fn ensure_zip_header(path: &Path, label: &str) -> Result<(), WorkspaceImportDiagnostic> {
+  let mut header = [0_u8; 4];
+  File::open(path)
+    .and_then(|mut file| file.read_exact(&mut header))
+    .map_err(|_| {
+      WorkspaceImportDiagnostic::blocking(
+        WorkspaceImportDiagnosticCode::MixWorkspaceImportArchiveInvalid,
+        format!("{label} source cannot be inspected as a ZIP archive"),
+      )
+    })?;
+  if &header != ZIP_MAGIC {
+    return Err(WorkspaceImportDiagnostic::blocking(
+      WorkspaceImportDiagnosticCode::MixWorkspaceImportFormatUnsupported,
+      format!("selected {label} source is not a ZIP archive"),
+    ));
+  }
+  Ok(())
 }
 
 fn validate_document_index(decoded: &DecodedWorkspace) -> Result<(), WorkspaceImportDiagnostic> {
@@ -363,6 +421,9 @@ fn validate_document_index(decoded: &DecodedWorkspace) -> Result<(), WorkspaceIm
     .iter()
     .map(|document| (document.source_id.as_str(), document.parent_source_id.as_deref()))
     .collect::<HashMap<_, _>>();
+  // O(N) 3-state parent-chain cycle check (0 = unvisited, 1 = visiting, 2 = verified).
+  let mut visit_state: HashMap<&str, u8> = HashMap::with_capacity(decoded.documents.len());
+  let mut chain: Vec<&str> = Vec::new();
   for document in &decoded.documents {
     if !matches!(document.mode.as_str(), "page" | "edgeless" | "presentation") {
       return Err(WorkspaceImportDiagnostic::blocking(
@@ -379,16 +440,29 @@ fn validate_document_index(decoded: &DecodedWorkspace) -> Result<(), WorkspaceIm
         "workspace import document hierarchy references a missing parent",
       ));
     }
-    let mut seen = HashSet::new();
+    if visit_state.get(document.source_id.as_str()) == Some(&2) {
+      continue;
+    }
+    chain.clear();
     let mut current = Some(document.source_id.as_str());
     while let Some(source_id) = current {
-      if !seen.insert(source_id) {
-        return Err(WorkspaceImportDiagnostic::blocking(
-          WorkspaceImportDiagnosticCode::MixWorkspaceImportDocumentInvalid,
-          "workspace import document hierarchy contains a cycle",
-        ));
+      match visit_state.get(source_id).copied().unwrap_or(0) {
+        2 => break,
+        1 => {
+          return Err(WorkspaceImportDiagnostic::blocking(
+            WorkspaceImportDiagnosticCode::MixWorkspaceImportDocumentInvalid,
+            "workspace import document hierarchy contains a cycle",
+          ));
+        }
+        _ => {
+          visit_state.insert(source_id, 1);
+          chain.push(source_id);
+          current = parents.get(source_id).copied().flatten();
+        }
       }
-      current = parents.get(source_id).copied().flatten();
+    }
+    for node in &chain {
+      visit_state.insert(*node, 2);
     }
   }
   Ok(())
@@ -445,7 +519,93 @@ fn validate_document_table_of_contents(
         }
       }
     }
-    crate::DecodedDocumentContent::MarkdownUtf8(_) => {}
+    crate::DecodedDocumentContent::MarkdownUtf8(_)
+    | crate::DecodedDocumentContent::HtmlUtf8(_)
+    | crate::DecodedDocumentContent::CsvUtf8(_)
+    | crate::DecodedDocumentContent::ConfluenceXhtmlUtf8(_) => {}
   }
   Ok(())
+}
+
+#[cfg(test)]
+mod depth1_decoder_tests {
+  use std::collections::HashSet;
+  use std::io::{Cursor, Write};
+  use zip::write::SimpleFileOptions;
+
+  use super::*;
+
+  fn write_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut cursor = Cursor::new(Vec::new());
+    {
+      let mut writer = zip::ZipWriter::new(&mut cursor);
+      for (name, bytes) in entries {
+        writer
+          .start_file(*name, SimpleFileOptions::default())
+          .expect("start entry");
+        writer.write_all(bytes).expect("write entry");
+      }
+      writer.finish().expect("finish zip");
+    }
+    cursor.into_inner()
+  }
+
+  #[test]
+  fn explicit_notion_and_confluence_formats_enforce_zip_header_and_depth1_asset_streaming() {
+    let decoder = WorkspaceDecoder::new(WorkspaceImportLimits::default());
+
+    // Non-ZIP payload fails closed with FormatUnsupported.
+    let mut non_zip = tempfile::NamedTempFile::new().expect("temp non-zip");
+    non_zip.write_all(b"not a zip").expect("write non-zip");
+    for format in [WorkspaceImportFormat::NotionZip, WorkspaceImportFormat::ConfluenceZip] {
+      let err = decoder
+        .decode_path_as(non_zip.path(), Some(format))
+        .expect_err("non-ZIP must fail");
+      assert_eq!(
+        err.code,
+        WorkspaceImportDiagnosticCode::MixWorkspaceImportFormatUnsupported
+      );
+    }
+
+    // Valid depth-1 nested ZIP works across both extract_validated_assets_as and copy_asset_to_as.
+    let inner = write_zip(&[
+      ("Space/Page.html", b"<h1>Page</h1>"),
+      ("Space/assets/chart.png", b"\x89PNG\r\n\x1a\nchart"),
+    ]);
+    let outer = write_zip(&[("Export-nested.zip", &inner)]);
+    let mut nested = tempfile::NamedTempFile::new().expect("temp nested zip");
+    nested.write_all(&outer).expect("write nested zip");
+    nested.flush().expect("flush nested zip");
+
+    let decoded_notion = decoder
+      .decode_path_as(nested.path(), Some(WorkspaceImportFormat::NotionZip))
+      .expect("NotionZip decodes depth-1 nested HTML ZIP");
+    assert_eq!(decoded_notion.documents.len(), 1);
+    assert_eq!(decoded_notion.assets.len(), 1);
+
+    let confluence_err = decoder
+      .decode_path_as(nested.path(), Some(WorkspaceImportFormat::ConfluenceZip))
+      .expect_err("generic HTML ZIP without index.html or entities.xml fails ConfluenceZip decoding");
+    assert_eq!(
+      confluence_err.code,
+      WorkspaceImportDiagnosticCode::MixWorkspaceImportFormatUnsupported
+    );
+
+    for format in [WorkspaceImportFormat::NotionZip, WorkspaceImportFormat::ConfluenceZip] {
+      let dest = tempfile::tempdir().expect("dest dir");
+      let requested = HashSet::from(["assets/chart.png".to_string()]);
+      let extracted = decoder
+        .extract_validated_assets_as(nested.path(), Some(format), dest.path(), &requested)
+        .expect("depth-1 asset extraction succeeds");
+      assert_eq!(extracted.len(), 1);
+      assert_eq!(std::fs::read(&extracted[0].path).unwrap(), b"\x89PNG\r\n\x1a\nchart");
+
+      let mut copied = Vec::new();
+      let len = decoder
+        .copy_asset_to_as(nested.path(), "assets/chart.png", Some(format), &mut copied)
+        .expect("depth-1 copy_asset_to_as succeeds");
+      assert_eq!(len, b"\x89PNG\r\n\x1a\nchart".len() as u64);
+      assert_eq!(copied, b"\x89PNG\r\n\x1a\nchart");
+    }
+  }
 }

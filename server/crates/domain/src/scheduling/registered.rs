@@ -23,6 +23,7 @@ registered_jobs! {
   CleanNotifications=>("nightly","nightly.cleanExpiredNotifications"),
   CleanPendingBlobs=>("nightly","nightly.cleanExpiredPendingBlobs"),
   CleanOutbox=>("nightly","nightly.cleanProcessedOutboxEvents"),
+  CleanAuditLogs=>("nightly","nightly.cleanAuditLogs"),
   CleanMergedUpdates=>("nightly","nightly.cleanMergedDocUpdates"),
   CleanGitRepos=>("nightly","nightly.cleanStaleGitSyncRepos"),
   CleanSessionLinks=>("nightly","nightly.cleanOrphanedSessionLinks"),

@@ -22,9 +22,10 @@ pub use editing::capture::{DatabaseTaskCaptureInput, DatabaseTaskCaptureResult};
 pub use reminders::DatabaseReminderService;
 
 pub use import_export::{
-  LegacyDatabaseBlockReferencePlan, LegacyDatabaseDocumentSource, LegacyDatabaseFieldPlan,
-  LegacyDatabaseMigrationApplyResult, LegacyDatabaseMigrationPlan, LegacyDatabasePlan, LegacyDatabaseRowPlan,
-  LegacyDatabaseViewPlan, plan_fresh_workspace_legacy_database_migration, plan_legacy_database_migration,
+  DeferredCrossDbRelationField, LegacyDatabaseBlockReferencePlan, LegacyDatabaseDocumentSource,
+  LegacyDatabaseFieldPlan, LegacyDatabaseMigrationApplyResult, LegacyDatabaseMigrationPlan, LegacyDatabasePlan,
+  LegacyDatabaseRowPlan, LegacyDatabaseViewPlan, NotionDatabaseIdentityPlan, PreparedNotionDatabasePass1,
+  PreparedNotionRowContentDoc, plan_fresh_workspace_legacy_database_migration, plan_legacy_database_migration,
 };
 pub use import_export::{WorkspaceContentDatabaseIdentityPlan, WorkspaceContentDatabasePublicationBundle};
 

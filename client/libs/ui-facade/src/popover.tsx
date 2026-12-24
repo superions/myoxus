@@ -163,6 +163,7 @@ export function Popover({
   returnFocus,
   trapFocus,
   withArrow,
+  withRoles,
   closeOnEscape,
   closeOnClickOutside,
   clickOutsideCapture,
@@ -189,6 +190,8 @@ export function Popover({
   returnFocus?: boolean;
   trapFocus?: boolean;
   withArrow?: boolean;
+  /** Disable Mantine ARIA attribute cloning when the target is an inert layout anchor. */
+  withRoles?: boolean;
   closeOnEscape?: boolean;
   closeOnClickOutside?: boolean;
   clickOutsideCapture?: MantineCorePopoverProps["clickOutsideCapture"];
@@ -263,6 +266,7 @@ export function Popover({
       returnFocus={returnFocus}
       trapFocus={trapFocus}
       withArrow={withArrow}
+      withRoles={withRoles}
       closeOnEscape={closeOnEscape}
       closeOnClickOutside={closeOnClickOutside}
       clickOutsideCapture={clickOutsideCapture}

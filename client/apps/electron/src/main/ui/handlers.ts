@@ -142,14 +142,13 @@ export const uiHandlers = {
     await handleWebContentsResize(e.sender);
   },
   handleCloseApp: async () => {
-    if (
-      TraySettingsState.value.enabled &&
-      TraySettingsState.value.closeToTray
-    ) {
-      const window = await getMainWindow();
-      window?.hide();
+    // Delegate to the main window's close lifecycle so custom Windows caption
+    // controls share one close-to-tray, window-state flush, and close-admission path.
+    const window = await getMainWindow();
+    if (window && !window.isDestroyed()) {
+      window.close();
     } else {
-      app.quit();
+      await quitAfterAdmission();
     }
   },
   handleHideApp: async () => {

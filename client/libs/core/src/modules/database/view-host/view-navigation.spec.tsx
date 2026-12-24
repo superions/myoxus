@@ -387,8 +387,9 @@ describe("Database page view navigation", () => {
       const detail = await screen.findByTestId("database-row-detail-content");
       expect(detail.textContent).toContain("Initial task");
       expect(
-        within(detail).getByRole("button", { name: titleField.name })
-          .textContent,
+        within(detail).getByRole("button", {
+          name: new RegExp(`^${titleField.name}:`),
+        }).textContent,
       ).toContain("Initial task");
       options.initialRowLoadState = state;
       rerender(p9gRecord, p9gRows);
@@ -474,7 +475,9 @@ describe("Database page view navigation", () => {
     });
     const detail = await screen.findByTestId("database-row-detail-content");
     fireEvent.click(
-      within(detail).getByRole("button", { name: titleField.name }),
+      within(detail).getByRole("button", {
+        name: new RegExp(`^${titleField.name}:`),
+      }),
     );
     const input = within(detail).getByRole("textbox", {
       name: titleField.name,
@@ -1076,7 +1079,7 @@ test("Project child Add/Open/Back uses the same Drawer and preserves its origina
   );
   await waitFor(() =>
     expect(
-      within(drawer).getByRole("button", { name: "Title" }).textContent,
+      within(drawer).getByRole("button", { name: /^Title:/ }).textContent,
     ).toContain("Project child via Enter"),
   );
   expect(screen.getByTestId("database-row-detail-peek")).toBe(drawer);

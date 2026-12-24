@@ -116,7 +116,13 @@ editing for a default scrape config.
 ## 5. Prometheus alerts
 
 Rules live in `docs/ops/observability/monitoring/prometheus/alerts.yaml` (groups
-`myoxus-ops` and `myoxus-business`, three rules). Deploy:
+`myoxus-ops` and `myoxus-business`, covering HTTP 5xx error rate, storage route
+errors, HTTP p95 latency histograms, PostgreSQL pool exhaustion, mandatory Redis
+role disconnects, `/ready` health, worker queue failures/dead-letter/real queue
+lag, PDF compiler timeout/size spikes, Yjs push replay/no-op feedback ratio,
+cardinality drops, and stalled metric flushes). Operational HTTP latency
+histograms use strictly bounded labels (`route_group` and
+`status_class = 2xx|3xx|4xx|5xx`) with zero raw paths, IDs, or PII. Deploy:
 
 ```bash
 # Validate before copying

@@ -108,21 +108,21 @@ share PostgreSQL, Redis and storage. The cluster does not require assigning
 users or workspaces to fixed nodes. There are, however, specific delivery and
 recovery limitations:
 
-| Area                                 | Behavior with multiple API nodes                                                                                                                                                                                                                                                                |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| HTTP, GraphQL and sessions           | Shared PostgreSQL/Redis allow successive requests to use different nodes.                                                                                                                                                                                                                       |
-| Document edits and Database realtime | Redis distributes validated workspace and owner-only userspace document events in their existing protocol rooms, plus Database realtime. Every node needs the shared `socket` role. Private reconnect loads and compaction resolve the owner scope without changing deployed binary-row FKs.    |
-| Document cursors and presence        | Redis distributes document-scoped Awareness updates and collection requests. Join/reconnect collects current connected peers across nodes; missed cursor state has no persistent replay. Database presence retains its separate Redis-coordinated path.                                         |
-| Notification and reminder pushes     | Generic notification jobs, calendar reminders, Database row reminders and read-state changes reach subscribed sockets through the shared user-scoped Redis transport. Persisted notifications remain readable after a missed ephemeral push; reconnect invalidates the client inbox projection. |
-| Copilot                              | Normal requests can use any node. An active response and its transient stream state remain on the serving process. If it fails, the live response is interrupted and cannot continue from that state on another process. Persisted session/message data is separate.                            |
-| Socket.IO polling                    | Requests belonging to an active polling session must reach the same node until WebSocket upgrade or disconnect. Ordinary API requests do not need affinity.                                                                                                                                     |
-| Browser update policy                | PostgreSQL holds the authoritative policy. Notifications accelerate delivery; a new query or socket reconnect rereads the policy after a missed wakeup.                                                                                                                                         |
-| Calendar mutations                   | Redis distributes realtime signals; PostgreSQL retains the data if a signal is lost.                                                                                                                                                                                                            |
-| Multipart uploads                    | PostgreSQL holds upload IDs and part metadata; shared storage holds the bytes. Upload requests can switch nodes.                                                                                                                                                                                |
-| Workers and scheduler                | Every API starts workers. A Redis queue lease selects one scheduler per namespace; jobs must remain idempotent.                                                                                                                                                                                 |
-| Git and calendar provider sync       | Shared Redis locks serialize each Git profile or provider account. Coordination failures make the job retryable; there is no process-local lock fallback.                                                                                                                                       |
-| Email mutation cooldown              | Redis coordinates the fixed 60-second limit per user and mutation. Redis failure rejects the mutation before token or mail side effects.                                                                                                                                                        |
-| Readiness                            | `/ready` reports successful startup checks and initialization. Additional monitoring must detect database, Redis and storage failures after startup.                                                                                                                                            |
+| Area                                 | Behavior with multiple API nodes                                                                                                                                                                                                                                                                     |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| HTTP, GraphQL and sessions           | Shared PostgreSQL/Redis allow successive requests to use different nodes.                                                                                                                                                                                                                            |
+| Document edits and Database realtime | Redis distributes validated workspace and owner-only userspace document events in their existing protocol rooms, plus Database realtime. Every node needs the shared `socket` role. Private reconnect loads and compaction resolve the owner scope without changing deployed binary-row FKs.         |
+| Document cursors and presence        | Redis distributes document-scoped Awareness updates and collection requests. Join/reconnect collects current connected peers across nodes; missed cursor state has no persistent replay. Database presence retains its separate Redis-coordinated path.                                              |
+| Notification and reminder pushes     | Generic notification jobs, calendar reminders, Database row reminders and read-state changes reach subscribed sockets through the shared user-scoped Redis transport. Persisted notifications remain readable after a missed ephemeral push; reconnect invalidates the client inbox projection.      |
+| Copilot                              | Normal requests can use any node. An active response and its transient stream state remain on the serving process. If it fails, the live response is interrupted and cannot continue from that state on another process. Persisted session/message data is separate.                                 |
+| Socket.IO polling                    | Requests belonging to an active polling session must reach the same node until WebSocket upgrade or disconnect. Ordinary API requests do not need affinity.                                                                                                                                          |
+| Browser update policy                | PostgreSQL holds the authoritative policy. Notifications accelerate delivery; a new query or socket reconnect rereads the policy after a missed wakeup.                                                                                                                                              |
+| Calendar mutations                   | Redis distributes realtime signals; PostgreSQL retains the data if a signal is lost.                                                                                                                                                                                                                 |
+| Multipart uploads                    | PostgreSQL holds upload IDs and part metadata; shared storage holds the bytes. Upload requests can switch nodes.                                                                                                                                                                                     |
+| Workers and scheduler                | Every API starts workers. A Redis queue lease selects one scheduler per namespace; jobs must remain idempotent.                                                                                                                                                                                      |
+| Git and calendar provider sync       | Shared Redis locks serialize each Git profile or provider account. Coordination failures make the job retryable; there is no process-local lock fallback.                                                                                                                                            |
+| Email mutation cooldown              | Redis coordinates the fixed 60-second limit per user and mutation. Redis failure rejects the mutation before token or mail side effects.                                                                                                                                                             |
+| Readiness                            | `/ready` runs single-flight cached live runtime probes (`3s` TTL, `2s` per-dependency timeout) across PostgreSQL, mandatory Redis roles (`session`, `queue`, `lock`), and non-destructive storage reachability, and flips immediately to `503` on graceful shutdown drain while `/live` stays `200`. |
 
 For workspace-content operations, see
 [Copy, Move and recovery](../administration/workspace-content.md).
@@ -167,11 +167,13 @@ sequenceDiagram
 ### Routing rules
 
 - Send new traffic only to nodes whose `GET /ready` succeeds after startup.
-- `GET /ready` confirms that startup checks, startup reconciliation, and the
-  complete production capability check succeeded. It reports stored
-  startup/process state; it is not a continuous PostgreSQL, Redis, or storage
-  probe. Runtime dependency failures require additional platform probes and
-  alerts.
+- `GET /ready` confirms startup completion, non-draining process state, and live
+  single-flight cached runtime probes (`3s` cache TTL, `2s` per-dependency
+  timeout) against PostgreSQL (`SELECT 1`), mandatory Redis roles (`session`,
+  `queue`, `lock` `PING`), and non-destructive storage reachability (`Fs` root
+  `stat` or S3 `list(limit=1)`). Upon `SIGTERM`/`SIGINT`, the process flips
+  `draining` immediately so `/ready` returns `503` before connection drain
+  begins, while `GET /live` stays `200` and dependency-free.
 - Use `GET /live` for process restarts. `GET /health` reports process state and
   the stored startup-check snapshot.
 - WebSocket upgrade, idle, and drain timeouts must exceed normal HTTP timeouts.
@@ -230,10 +232,15 @@ flowchart LR
 The endpoint split is illustrative. Identical role-to-endpoint and namespace
 mappings on every node are mandatory.
 
-Repository tests prove shared Redis endpoints. Redis Sentinel and Redis Cluster
-are not separately verified Myoxus product paths. Operators must complete a
-platform-specific failover test before approving their Redis service's HA
-properties.
+Repository multi-instance tests verify both shared single-endpoint Valkey/Redis
+and **Valkey/Redis Sentinel HA** automated primary failover across two API nodes
+(`build/server/docker-compose.multi-instance-sentinel.yml`, run under
+`server.multi-instance`). Configure `redis.sentinel.master_name` and
+`redis.sentinel.nodes` (globally or per role under `redis.roles.<role>.sentinel`)
+to enable automatic Sentinel primary discovery, custom `additional_ca` TLS
+verification, and failover recovery for `/ready`, sessions, `RedisQueue`,
+`cache_bus`, and `RedisWsAdapter` Pub/Sub without restarting API nodes. Redis
+Cluster remains unverified and is not a supported product path.
 
 ### Blob storage
 
@@ -308,16 +315,16 @@ After each node:
 
 ## Failure matrix
 
-| Failure                             | Expected behavior                                                                                                         | Operator action                                                                                     |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| One API node                        | The load balancer removes it; new requests and reconnects reach other nodes.                                              | Diagnose the cause and replace the node. Process loss alone does not require database repair.       |
-| Worker during a job                 | Redis detects a stalled or missing heartbeat and redelivers according to the retry contract.                              | Investigate idempotency defects or permanently failing jobs.                                        |
-| Redis `cache`                       | L2/invalidation is degraded; the database remains authoritative and local caches may remain stale until reconnect or TTL. | Restore the role and inspect cache reconnect/invalidation logs.                                     |
-| Redis `socket`                      | Node-local realtime may continue, but cluster-wide fanout stops.                                                          | Restore the role with priority; have clients reconnect or reload.                                   |
-| Redis `session`, `queue`, or `lock` | Cluster-critical paths are unsafe and affected operations fail. `/ready` may still show the successful startup snapshot.  | Do not force a local fallback. Restore Redis HA and block traffic at the platform if necessary.     |
-| PostgreSQL                          | No safe domain mutation is possible. `/ready` alone may not detect the runtime outage.                                    | Follow database failover/restore procedures, exclude split brain, and block traffic until verified. |
-| Blob storage                        | Blob access and dependent mutations fail.                                                                                 | Check object-storage availability, credentials, and bucket policy.                                  |
-| Load balancer                       | Backends may be healthy but publicly unreachable.                                                                         | Check edge HA, DNS, and certificates; do not normalize permanent direct access.                     |
+| Failure                             | Expected behavior                                                                                                                                                                                         | Operator action                                                                                                     |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| One API node                        | The load balancer removes it; new requests and reconnects reach other nodes.                                                                                                                              | Diagnose the cause and replace the node. Process loss alone does not require database repair.                       |
+| Worker during a job                 | Redis detects a stalled or missing heartbeat and redelivers according to the retry contract.                                                                                                              | Investigate idempotency defects or permanently failing jobs.                                                        |
+| Redis `cache`                       | L2/invalidation is degraded; the database remains authoritative and local caches may remain stale until reconnect or TTL.                                                                                 | Restore the role and inspect cache reconnect/invalidation logs.                                                     |
+| Redis `socket`                      | Node-local realtime may continue, but cluster-wide fanout stops.                                                                                                                                          | Restore the role with priority; have clients reconnect or reload.                                                   |
+| Redis `session`, `queue`, or `lock` | Cluster-critical paths are unsafe and affected operations fail. `/ready` flips to `503` within the `3s` live probe cache TTL (bounded by `2s` per-dependency timeout) and returns to `200` once restored. | Do not force a local fallback. Restore Redis HA and verify `/ready` recovers before returning manual traffic holds. |
+| PostgreSQL                          | No safe domain mutation is possible. `/ready` flips to `503` within the `3s` live probe cache TTL once `SELECT 1` fails or times out, and returns to `200` once restored.                                 | Follow database failover/restore procedures, exclude split brain, and verify `/ready` returns `200`.                |
+| Blob storage                        | Blob access and dependent mutations fail. `/ready` flips to `503` when non-destructive storage reachability (`Fs` root `stat` or S3 `list(limit=1)`) fails.                                               | Check object-storage availability, credentials, and bucket policy.                                                  |
+| Load balancer                       | Backends may be healthy but publicly unreachable.                                                                                                                                                         | Check edge HA, DNS, and certificates; do not normalize permanent direct access.                                     |
 
 Realtime events are not canonical truth. Native calendar mutations reach other
 API nodes through existing Redis socket fanout; durable calendar data is the

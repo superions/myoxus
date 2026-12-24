@@ -599,6 +599,87 @@ impl YjsDocumentBuilder {
     id
   }
 
+  /// Insert a reference-only `myoxus:database` block pointing to an authoritative
+  /// server-backed Database and optional default view without embedding legacy
+  /// editor-local schema, view, cell, or row payloads.
+  ///
+  /// Returns `None` if `database_id` is empty after trimming. Enforces Virgultum's
+  /// structural rule that `myoxus:database` is only a direct child of `myoxus:note`:
+  /// non-note `parent_id` values hoist cleanly to `self.note_children`.
+  pub fn push_database_reference_under(
+    &mut self,
+    database_id: &str,
+    view_id: Option<&str>,
+    parent_id: Option<&str>,
+  ) -> Option<String> {
+    let database_id = database_id.trim();
+    if database_id.is_empty() {
+      return None;
+    }
+    let view_id = view_id.map(str::trim).filter(|value| !value.is_empty());
+    let id = self.next_id();
+    {
+      let mut txn = self.doc.transact_mut();
+      let (block, _) = create_yjs_block(&self.blocks, &mut txn, &id, "myoxus:database");
+      block.insert(&mut txn, "prop:serverDatabaseId", database_id);
+      if let Some(view_id) = view_id {
+        block.insert(&mut txn, "prop:serverViewId", view_id);
+      }
+      // `myoxus:database` is only valid as a direct child of `myoxus:note`.
+      let note_parent = parent_id.or(self.content_parent.as_deref()).filter(|candidate| {
+        matches!(
+          self.blocks.get(&txn, *candidate),
+          Some(yrs::Out::YMap(parent))
+            if parent
+              .get(&txn, "sys:flavour")
+              .and_then(|value| match value {
+                yrs::Out::Any(Any::String(flavour)) => Some(crate::resolve_flavour(&flavour) == "myoxus:note"),
+                _ => None,
+              })
+              .unwrap_or(false)
+        )
+      });
+      Self::attach_block(&self.blocks, &self.note_children, &mut txn, &id, note_parent);
+    }
+    if parent_id.is_none() {
+      self.list_parent_ids.clear();
+    }
+    self.block_count += 1;
+    Some(id)
+  }
+
+  /// Insert a native `myoxus:table-of-contents` block whose heading-level bounds
+  /// are clamped and normalized via [`crate::table_of_contents::normalize_level_range`].
+  pub fn push_table_of_contents(
+    &mut self,
+    min_level: Option<u8>,
+    max_level: Option<u8>,
+    parent_id: Option<&str>,
+  ) -> String {
+    let (min_level, max_level) = crate::table_of_contents::normalize_level_range(min_level, max_level);
+    let id = self.next_id();
+    {
+      let mut txn = self.doc.transact_mut();
+      let (block, _) = create_yjs_block(&self.blocks, &mut txn, &id, "myoxus:table-of-contents");
+      block.insert(&mut txn, "sys:version", 1.0);
+      block.insert(&mut txn, "prop:title", "");
+      block.insert(&mut txn, "prop:minLevel", f64::from(min_level));
+      block.insert(&mut txn, "prop:maxLevel", f64::from(max_level));
+      Self::attach_block(
+        &self.blocks,
+        &self.note_children,
+        &mut txn,
+        &id,
+        parent_id.or(self.content_parent.as_deref()),
+      );
+    }
+    if parent_id.is_none() {
+      self.list_parent_ids.clear();
+    }
+    self.block_count += 1;
+    id
+  }
+
   pub fn push_table_under(
     &mut self,
     rows: &[Vec<Vec<YjsTextSegment>>],
@@ -1022,4 +1103,102 @@ pub(crate) fn create_yjs_table_block(
     }
   }
   Some(block)
+}
+
+#[cfg(test)]
+mod builder_foundation_tests {
+  use super::*;
+  use crate::{extract_legacy_database_blocks, table_of_contents};
+  use yrs::updates::decoder::Decode;
+
+  fn decode_yjs_doc(bytes: &[u8]) -> Doc {
+    let doc = Doc::new();
+    let update = yrs::Update::decode_v1(bytes).expect("decode update v1");
+    let mut txn = doc.transact_mut();
+    txn.apply_update(update).expect("apply update");
+    drop(txn);
+    doc
+  }
+
+  #[test]
+  fn push_database_reference_under_produces_reference_only_block_and_validates_parent_and_id() {
+    let mut builder = YjsDocumentBuilder::new("Embedded DB");
+    assert!(builder.push_database_reference_under("", None, None).is_none());
+    assert!(builder.push_database_reference_under("   ", Some("v1"), None).is_none());
+
+    let db_id = Uuid::new_v4().to_string();
+    let view_id = Uuid::new_v4().to_string();
+    // Requesting a non-note parent (callout) must hoist to `myoxus:note`.
+    let callout_id = builder.push_callout_under("info", "", false, true, None);
+    let block_id = builder
+      .push_database_reference_under(
+        &format!("  {db_id}  "),
+        Some(&format!("  {view_id}  ")),
+        Some(&callout_id),
+      )
+      .expect("trimmed database reference inserted");
+    let bytes = builder.encode();
+
+    let blocks = extract_legacy_database_blocks(&bytes).expect("extract database blocks");
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].block_id, block_id);
+    assert_eq!(blocks[0].server_database_id.as_deref(), Some(db_id.as_str()));
+    assert_eq!(blocks[0].server_view_id.as_deref(), Some(view_id.as_str()));
+    assert!(
+      blocks[0].is_reference_only(),
+      "imported database reference must contain zero legacy editor-local payload"
+    );
+
+    // Verify `myoxus:database` is NOT attached under the callout block.
+    let doc = decode_yjs_doc(&bytes);
+    let yblocks = doc.get_or_insert_map("blocks");
+    let txn = doc.transact();
+    if let Some(yrs::Out::YMap(callout)) = yblocks.get(&txn, callout_id.as_str())
+      && let Some(yrs::Out::YArray(children)) = callout.get(&txn, "sys:children")
+    {
+      assert_eq!(children.len(&txn), 0, "database reference must hoist out of callout");
+    }
+  }
+
+  #[test]
+  fn push_table_of_contents_normalizes_bounds_resets_list_state_and_validates() {
+    let mut builder = YjsDocumentBuilder::new("TOC Page");
+    builder.push_list_item(&[YjsTextSegment::plain("Item")], false, 0, None);
+    let id_default = builder.push_table_of_contents(None, None, None);
+    let id_valid = builder.push_table_of_contents(Some(2), Some(5), None);
+    let id_inverted = builder.push_table_of_contents(Some(5), Some(2), None);
+    let id_clamped = builder.push_table_of_contents(Some(0), Some(9), None);
+    // Depth-1 list item after root TOC must not attach to the preceding list.
+    builder.push_list_item(&[YjsTextSegment::plain("After TOC")], false, 1, None);
+    let bytes = builder.encode();
+
+    table_of_contents::validate_snapshot(&bytes).expect("table-of-contents blocks must validate cleanly");
+
+    let doc = decode_yjs_doc(&bytes);
+    let yblocks = doc.get_or_insert_map("blocks");
+    let txn = doc.transact();
+    for (block_id, expected_min, expected_max) in [
+      (&id_default, 1.0_f64, 3.0_f64),
+      (&id_valid, 2.0_f64, 5.0_f64),
+      (&id_inverted, 5.0_f64, 5.0_f64),
+      (&id_clamped, 1.0_f64, 6.0_f64),
+    ] {
+      let Some(yrs::Out::YMap(map)) = yblocks.get(&txn, block_id.as_str()) else {
+        panic!("missing TOC block {block_id}");
+      };
+      assert_eq!(map.get(&txn, "sys:version"), Some(yrs::Out::Any(Any::from(1.0_f64))));
+      assert_eq!(
+        map.get(&txn, "prop:title"),
+        Some(yrs::Out::Any(Any::String(Arc::from(""))))
+      );
+      assert_eq!(
+        map.get(&txn, "prop:minLevel"),
+        Some(yrs::Out::Any(Any::from(expected_min)))
+      );
+      assert_eq!(
+        map.get(&txn, "prop:maxLevel"),
+        Some(yrs::Out::Any(Any::from(expected_max)))
+      );
+    }
+  }
 }

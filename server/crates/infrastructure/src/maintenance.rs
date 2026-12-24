@@ -123,6 +123,16 @@ impl SqlxRetentionRepository {
           .execute(&self.pool)
           .await
         }
+        RetentionOperation::AuditLogs(days) => {
+          sqlx::query(
+            "DELETE FROM admin_audit_log WHERE id IN (SELECT id FROM admin_audit_log \
+           WHERE created_at < NOW() - make_interval(days => $1) ORDER BY created_at ASC, id ASC LIMIT $2)",
+          )
+          .bind(i32::try_from(days).unwrap_or(i32::MAX))
+          .bind(BATCH_LIMIT)
+          .execute(&self.pool)
+          .await
+        }
         RetentionOperation::RegisteredOccurrences => {
           // Native queue retries no longer consult SQL after outbox handoff.
           // The current cursor remains evidence during startup registration.
@@ -200,6 +210,7 @@ enum RetentionOperation {
   Notifications(i64),
   PendingBlobs(i64),
   ProcessedOutbox(i64),
+  AuditLogs(i64),
   RegisteredOccurrences,
   MergedDocumentUpdates,
   OrphanedSessionLinks,
@@ -227,6 +238,10 @@ impl RetentionRepository for SqlxRetentionRepository {
 
   async fn clean_processed_outbox_events(&self, retention_days: i64) -> AuthResult<u64> {
     self.drain(RetentionOperation::ProcessedOutbox(retention_days)).await
+  }
+
+  async fn clean_audit_logs(&self, retention_days: i64) -> AuthResult<u64> {
+    self.drain(RetentionOperation::AuditLogs(retention_days)).await
   }
 
   async fn clean_registered_occurrences(&self) -> AuthResult<u64> {

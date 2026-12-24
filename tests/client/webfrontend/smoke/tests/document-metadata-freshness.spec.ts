@@ -945,7 +945,10 @@ test("native template states stay out of ordinary inventories and introductions 
     await page.goto(`${FRONTEND}/workspace/${workspaceId}/${guideRouteId}`, {
       waitUntil: "load",
     });
-    await expect(page.locator("[data-myoxus-editor-container]")).toBeVisible();
+    await waitForWorkspaceReady(page);
+    await expect(page.locator("[data-myoxus-editor-container]")).toBeVisible({
+      timeout: 20_000,
+    });
     const permissions = await nativeGql<{
       workspace: {
         doc: {

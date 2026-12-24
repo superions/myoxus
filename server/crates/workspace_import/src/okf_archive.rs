@@ -156,6 +156,7 @@ fn decode_zip_bundle(
         source_key: entry.name,
         size_bytes: actual_size,
         content_hash: hex::encode(hasher.finalize()),
+        alias_keys: Vec::new(),
       });
     }
   }
@@ -311,6 +312,7 @@ fn decode_tar_gz_bundle(
         source_key: entry.name,
         size_bytes,
         content_hash,
+        alias_keys: Vec::new(),
       });
     }
   }
@@ -347,6 +349,8 @@ fn finalize_decoded_bundle(
     assets,
     directories,
     unwrapped_root_dir,
+    homepage_source_id: None,
+    space_key: None,
     omitted_counts: DecodedOmittedObjectCounts {
       excluded_entries,
       ..DecodedOmittedObjectCounts::default()

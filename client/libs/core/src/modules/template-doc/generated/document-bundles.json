@@ -3433,46 +3433,46 @@
     },
     {
       "template_id": "explore-diagrams",
-      "version": "1.0.0",
+      "version": "1.0.2",
       "title": "Visual Diagrams — Mermaid Studio & BPMN 2.0",
       "description": "Editable Mermaid Studio architecture diagram and interactive BPMN 2.0 approval workflow.",
       "category": "diagrams",
       "tags": ["explore-myoxus", "diagrams"],
       "locale": "en",
       "kind": "page",
-      "checksum": "b581bc355d2cc20948ae0aa418facc1c392297d5392d6e35e1a169432a101354",
+      "checksum": "1bf568484e33d8d9579f815567e5c921ec3be7b7097268ee7935a2ac28c655ff",
       "title_policy": "template",
       "purpose": "template",
       "defaultLocale": "en",
       "contents": {
         "en": {
           "kind": "snapshot",
-          "asset": "payloads/3655ec06f44a1ad10cb0afaeae060466c15d53fe132df4ce20ca22537d9af121.snapshot.json",
-          "sha256": "3655ec06f44a1ad10cb0afaeae060466c15d53fe132df4ce20ca22537d9af121",
+          "asset": "payloads/3c18aba180021dbc0fc7c6b69947cce9963936059ac46c2241bdd9ed00895c9f.snapshot.json",
+          "sha256": "3c18aba180021dbc0fc7c6b69947cce9963936059ac46c2241bdd9ed00895c9f",
           "assets": [],
           "title": "Visual Diagrams — Mermaid Studio & BPMN 2.0",
           "description": "Editable Mermaid Studio architecture diagram and interactive BPMN 2.0 approval workflow."
         },
         "de": {
           "kind": "snapshot",
-          "asset": "payloads/c01e6f2da566182ab5391174eb9b2a19c13f9974d0680ae83ffde690cbdea460.snapshot.json",
-          "sha256": "c01e6f2da566182ab5391174eb9b2a19c13f9974d0680ae83ffde690cbdea460",
+          "asset": "payloads/7ffc553cd518b7cf98d083c9210a0bc68ae0d8745d92eb6a7a56a79393aa2ae6.snapshot.json",
+          "sha256": "7ffc553cd518b7cf98d083c9210a0bc68ae0d8745d92eb6a7a56a79393aa2ae6",
           "assets": [],
           "title": "Visuelle Diagramme — Mermaid Studio & BPMN 2.0",
           "description": "Bearbeitbares Mermaid-Studio-Architekturdiagramm und interaktiver BPMN-2.0-Freigabeprozess."
         },
         "fr": {
           "kind": "snapshot",
-          "asset": "payloads/d1584eaed0578f59a9af2af5a791f041153829df81ebfc040f35f3c33dde2e20.snapshot.json",
-          "sha256": "d1584eaed0578f59a9af2af5a791f041153829df81ebfc040f35f3c33dde2e20",
+          "asset": "payloads/3cd58ef72823e456d6b6806a43a935bc9719d9183afedc31d4a32f50e16a82da.snapshot.json",
+          "sha256": "3cd58ef72823e456d6b6806a43a935bc9719d9183afedc31d4a32f50e16a82da",
           "assets": [],
           "title": "Diagrammes visuels — Mermaid Studio et BPMN 2.0",
           "description": "Diagramme d'architecture Mermaid Studio modifiable et processus d'approbation BPMN 2.0 interactif."
         },
         "es": {
           "kind": "snapshot",
-          "asset": "payloads/dbe68ad70807063d99f99b0b61beb4fc6ef40c83bb88f788668966378ac263f9.snapshot.json",
-          "sha256": "dbe68ad70807063d99f99b0b61beb4fc6ef40c83bb88f788668966378ac263f9",
+          "asset": "payloads/03585d33bb4dd7ebf49497f9e54d3c20b37b269c42cbb71ae1afee2358751a6e.snapshot.json",
+          "sha256": "03585d33bb4dd7ebf49497f9e54d3c20b37b269c42cbb71ae1afee2358751a6e",
           "assets": [],
           "title": "Diagramas visuales — Mermaid Studio y BPMN 2.0",
           "description": "Diagrama de arquitectura editable en Mermaid Studio y flujo de aprobación BPMN 2.0 interactivo."
@@ -3481,10 +3481,10 @@
     },
     {
       "template_id": "explore-report",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "title": "Quarterly Review — Typst PDF/A-2u Report",
       "description": "Print-ready executive quarterly review structured for one-click archival Typst PDF/A-2u export.",
-      "category": "reports",
+      "category": "business",
       "tags": ["explore-myoxus", "pdf-export"],
       "locale": "en",
       "kind": "page",
@@ -3529,7 +3529,7 @@
     },
     {
       "template_id": "explore-welcome",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "title": "Welcome to Myoxus — Capabilities Guide",
       "description": "Interactive showcase of rich blocks, callouts, footnotes, LaTeX math, code, /calc live tables, and workspace navigation.",
       "category": "onboarding",

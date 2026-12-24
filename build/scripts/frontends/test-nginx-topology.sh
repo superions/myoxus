@@ -67,6 +67,10 @@ server {
     if ($http_upgrade = websocket) { return 200 "upgrade:$http_upgrade:$http_connection:$request_uri"; }
     return 200 '0@HEARTBEAT@';
   }
+  location ^~ /scim/v2/ {
+    add_header Content-Type text/plain;
+    return 200 "scim:$request_uri:$http_authorization";
+  }
   location / {
     add_header Content-Type text/plain;
     return 200 "api:$request_uri";
@@ -226,6 +230,10 @@ assert_body ":root { --myoxus-test: 1; }" "$FRONTEND_URL/style/theme-fallback.cs
 assert_body "qa-artifact" "$FRONTEND_URL/qa/probe.txt"
 assert_body "api:/graphql" "$FRONTEND_URL/graphql"
 assert_body "api:/mcp" "$FRONTEND_URL/mcp"
+[ "$(curl -fsS -H 'Authorization: Bearer scim_root_probe_token' "$FRONTEND_URL/scim/v2/Users?startIndex=1")" = 'scim:/scim/v2/Users?startIndex=1:Bearer scim_root_probe_token' ] || {
+  echo '[FAIL] root /scim/v2/ proxy did not forward path or Authorization header' >&2
+  exit 1
+}
 assert_body "api:/.well-known/oauth-protected-resource/mcp" "$FRONTEND_URL/.well-known/oauth-protected-resource/mcp"
 assert_body "api:/.well-known/oauth-protected-resource" "$FRONTEND_URL/.well-known/oauth-protected-resource"
 assert_body "api:/.well-known/oauth-authorization-server" "$FRONTEND_URL/.well-known/oauth-authorization-server"
@@ -293,6 +301,10 @@ assert_body ":root { --myoxus-test: 1; }" "$BASEPATH_URL/myoxus/style/theme-fall
 assert_body "qa-artifact" "$BASEPATH_URL/myoxus/qa/probe.txt"
 assert_body "api:/graphql" "$BASEPATH_URL/myoxus/graphql"
 assert_body "api:/mcp" "$BASEPATH_URL/myoxus/mcp"
+[ "$(curl -fsS -H 'Authorization: Bearer scim_base_probe_token' "$BASEPATH_URL/myoxus/scim/v2/Users?startIndex=1")" = 'scim:/scim/v2/Users?startIndex=1:Bearer scim_base_probe_token' ] || {
+  echo '[FAIL] basepath /scim/v2/ proxy did not rewrite subpath or forward Authorization header' >&2
+  exit 1
+}
 
 # Exercise access-log redaction through the real gateway, including Referer.
 curl -fsSI -H 'Referer: https://example.test/oauth/callback?state=SSO_REFERER_SENTINEL' \

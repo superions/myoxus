@@ -921,6 +921,62 @@ export interface MyoxusI18nFunctions {
   ["admin.audit-log.next"](): string;
   /** Previous */
   ["admin.audit-log.previous"](): string;
+  /** Retention & SIEM */
+  ["admin.audit-log.settings.open-button"](): string;
+  /** {{days}} days */
+  ["admin.audit-log.settings.retention-days-badge"](options: { readonly ["days"]: string; }): string;
+  /** Enter a whole number between 0 and 36500. */
+  ["admin.audit-log.settings.retention-days-error"](): string;
+  /** Retention period (days) */
+  ["admin.audit-log.settings.retention-days-label"](): string;
+  /** Automatically prune older audit log entries during the nightly cleanup schedule. */
+  ["admin.audit-log.settings.retention-description"](): string;
+  /** Keep indefinitely */
+  ["admin.audit-log.settings.retention-indefinite"](): string;
+  /** Set to 0 to disable automatic pruning and retain audit entries indefinitely. */
+  ["admin.audit-log.settings.retention-notice"](): string;
+  /** Audit log retention */
+  ["admin.audit-log.settings.retention-title"](): string;
+  /** Audit retention and SIEM settings saved */
+  ["admin.audit-log.settings.saved-toast"](): string;
+  /** Stream redacted audit events asynchronously as NDJSON batches over HTTP/HTTPS. */
+  ["admin.audit-log.settings.siem-description"](): string;
+  /** Deliver committed audit entries through the non-blocking audit-siem background queue. */
+  ["admin.audit-log.settings.siem-enable-description"](): string;
+  /** Enable SIEM webhook export */
+  ["admin.audit-log.settings.siem-enable-label"](): string;
+  /** SIEM endpoint URL */
+  ["admin.audit-log.settings.siem-endpoint-label"](): string;
+  /** https://siem.example.com/ingest */
+  ["admin.audit-log.settings.siem-endpoint-placeholder"](): string;
+  /** Enter a valid public HTTP or HTTPS endpoint URL while SIEM export is enabled. */
+  ["admin.audit-log.settings.siem-endpoint-required"](): string;
+  /** Clear secret */
+  ["admin.audit-log.settings.siem-secret-clear"](): string;
+  /** Will be cleared */
+  ["admin.audit-log.settings.siem-secret-clearing"](): string;
+  /** Configured */
+  ["admin.audit-log.settings.siem-secret-configured"](): string;
+  /** Stored secrets are never displayed again. When set, batches include X-Myoxus-Signature-256 and X-Myoxus-Timestamp headers. */
+  ["admin.audit-log.settings.siem-secret-hint"](): string;
+  /** Keep stored secret */
+  ["admin.audit-log.settings.siem-secret-keep"](): string;
+  /** HMAC-SHA256 signing secret */
+  ["admin.audit-log.settings.siem-secret-label"](): string;
+  /** Optional shared secret for X-Myoxus-Signature-256 */
+  ["admin.audit-log.settings.siem-secret-placeholder"](): string;
+  /** Leave empty to keep the stored secret, or enter a new one */
+  ["admin.audit-log.settings.siem-secret-replace-placeholder"](): string;
+  /** Not configured */
+  ["admin.audit-log.settings.siem-secret-unset"](): string;
+  /** Enter a whole number between 1 and 60. */
+  ["admin.audit-log.settings.siem-timeout-error"](): string;
+  /** Request timeout (seconds) */
+  ["admin.audit-log.settings.siem-timeout-label"](): string;
+  /** SIEM webhook export */
+  ["admin.audit-log.settings.siem-title"](): string;
+  /** Audit Retention & SIEM Export */
+  ["admin.audit-log.settings.title"](): string;
   /** Events */
   ["admin.audit-log.summary.events"](): string;
   /** Showing */
@@ -1081,6 +1137,14 @@ export interface MyoxusI18nFunctions {
   ["admin.common.yes"](): string;
   /** Default language used by the Admin-Frontend. */
   ["admin.config.adminI18n.defaultLocale.desc"](): string;
+  /** Enable asynchronous NDJSON SIEM webhook delivery for committed audit log events. */
+  ["admin.config.audit.siem.enabled.desc"](): string;
+  /** Public HTTP or HTTPS endpoint receiving redacted NDJSON audit batches. */
+  ["admin.config.audit.siem.endpoint.desc"](): string;
+  /** Optional shared HMAC-SHA256 signing secret sent as X-Myoxus-Signature-256. */
+  ["admin.config.audit.siem.secret.desc"](): string;
+  /** Per-request HTTP timeout in seconds for SIEM webhook deliveries (1–60). */
+  ["admin.config.audit.siem.timeoutSeconds.desc"](): string;
   /** Allow new users to create accounts via magic link. */
   ["admin.config.auth.allowSignup.desc"](): string;
   /** Allow new users to create accounts via configured OAuth providers. */
@@ -1091,6 +1155,12 @@ export interface MyoxusI18nFunctions {
   ["admin.config.auth.dnsTimeoutSeconds.desc"](): string;
   /** How long a magic-link sign-in token stays valid (default: 1800 = 30 minutes). */
   ["admin.config.auth.magicLinkTtlSeconds.desc"](): string;
+  /** Account issuer label displayed in authenticator apps during TOTP setup */
+  ["admin.config.auth.mfa.issuer.desc"](): string;
+  /** Require local two-factor authentication for administrators signing in with a password */
+  ["admin.config.auth.mfa.requireForAdmins.desc"](): string;
+  /** Require local two-factor authentication for all password-authenticated users */
+  ["admin.config.auth.mfa.requireForLocalUsers.desc"](): string;
   /** The password strength requirements when set new password. */
   ["admin.config.auth.passwordRequirements.desc"](): string;
   /** How long a password-reset link remains valid, in seconds (default: 1800 = 30 minutes). A server restart is required after changing this value. */
@@ -1101,6 +1171,8 @@ export interface MyoxusI18nFunctions {
   ["admin.config.auth.requireEmailDomainVerification.desc"](): string;
   /** Require users to verify their email address before accessing the system. */
   ["admin.config.auth.requireEmailVerification.desc"](): string;
+  /** Enable RFC 7643/7644 SCIM 2.0 User and Group provisioning endpoints under /scim/v2. */
+  ["admin.config.auth.scim.enabled.desc"](): string;
   /** Application auth expiration time in seconds. */
   ["admin.config.auth.session.ttl.desc"](): string;
   /** Application auth time to refresh in seconds. */
@@ -1137,6 +1209,8 @@ export interface MyoxusI18nFunctions {
   ["admin.config.captcha.rateLimitPerIpPerMin.desc"](): string;
   /** Changes take effect without restart. */
   ["admin.config.changes-without-restart"](): string;
+  /** Number of days to keep audit log entries before nightly cleanup deletes them (0 disables automatic deletion). */
+  ["admin.config.cleanup.auditRetentionDays.desc"](): string;
   /** Allow the web editor to use the legacy execCommand clipboard API when the Clipboard API is unavailable (e.g. plain HTTP without HTTPS). Enable only if the instance is served over HTTP behind a trusted reverse proxy. */
   ["admin.config.client.clipboardHttpFallback.desc"](): string;
   /** Shown to users as the app download link. Overrides the build-time default. Leave empty to use the build-time default. */
@@ -5915,6 +5989,12 @@ export interface MyoxusI18nFunctions {
   ["admin.security.auth.dns-timeout.label"](): string;
   /** Magic sign-in link lifetime */
   ["admin.security.auth.magic-link-ttl.label"](): string;
+  /** Authenticator issuer name */
+  ["admin.security.auth.mfa.issuer.label"](): string;
+  /** Require MFA for administrators */
+  ["admin.security.auth.mfa.require-for-admins.label"](): string;
+  /** Require MFA for local password users */
+  ["admin.security.auth.mfa.require-for-local-users.label"](): string;
   /** Maximum password length */
   ["admin.security.auth.password-max.desc"](): string;
   /** Minimum password length */
@@ -5929,6 +6009,8 @@ export interface MyoxusI18nFunctions {
   ["admin.security.auth.require-email-verification.label"](): string;
   /** Email Verification & Aliases */
   ["admin.security.auth.section.email-verification"](): string;
+  /** Multi-Factor Authentication (TOTP & Passkeys) */
+  ["admin.security.auth.section.mfa"](): string;
   /** Password Policy & Recovery */
   ["admin.security.auth.section.password-policy"](): string;
   /** Registration & Access */
@@ -6217,6 +6299,184 @@ export interface MyoxusI18nFunctions {
   ["admin.security.oauth.user-id-field"](): string;
   /** UserInfo URL */
   ["admin.security.oauth.userinfo-url"](): string;
+  /** Assertion Consumer Service (ACS) URL */
+  ["admin.security.saml.acs-url"](): string;
+  /** Add certificate */
+  ["admin.security.saml.add-cert"](): string;
+  /** Allow new user sign-up via SAML (JIT provisioning) */
+  ["admin.security.saml.allow-signup"](): string;
+  /** SAML attribute mappings */
+  ["admin.security.saml.attribute-mapping-title"](): string;
+  /** Expires */
+  ["admin.security.saml.cert-expires"](): string;
+  /** SHA-256 fingerprint */
+  ["admin.security.saml.cert-fingerprint"](): string;
+  /** Expired */
+  ["admin.security.saml.cert-status-expired"](): string;
+  /** Expiring soon */
+  ["admin.security.saml.cert-status-expiring"](): string;
+  /** Valid */
+  ["admin.security.saml.cert-status-valid"](): string;
+  /** Subject */
+  ["admin.security.saml.cert-subject"](): string;
+  /** SAML settings changed on the server while you have unsaved edits. Review your changes or reset to load the saved values. */
+  ["admin.security.saml.conflict-notice"](): string;
+  /** Configure SP-initiated SAML 2.0 single sign-on (Entra ID, Keycloak, Authentik, Shibboleth). Signing out of Myoxus revokes the local session only. */
+  ["admin.security.saml.description"](): string;
+  /** Sign-in button label */
+  ["admin.security.saml.display-name"](): string;
+  /** Download SP metadata XML */
+  ["admin.security.saml.download-sp-metadata"](): string;
+  /** Enable SAML 2.0 authentication */
+  ["admin.security.saml.enabled"](): string;
+  /** Synchronize SAML groups into organization units */
+  ["admin.security.saml.group-mapping-enabled"](): string;
+  /** IdP X.509 signing certificate #{{index}} */
+  ["admin.security.saml.idp-cert-label"](options: { readonly ["index"]: string; }): string;
+  /** Add one or more trusted IdP X.509 signing certificates (PEM). Keep old and new certificates side by side during IdP key rollover. */
+  ["admin.security.saml.idp-certs-description"](): string;
+  /** IdP signing certificates */
+  ["admin.security.saml.idp-certs-title"](): string;
+  /** IdP Entity ID */
+  ["admin.security.saml.idp-entity-id"](): string;
+  /** IdP Metadata URL (optional) */
+  ["admin.security.saml.idp-metadata-url"](): string;
+  /** IdP Single Sign-On URL (HTTPS) */
+  ["admin.security.saml.idp-sso-url"](): string;
+  /** Upload or paste IdP metadata XML, or fetch it from an HTTPS metadata URL to pre-fill entity ID, SSO URL and signing certificates. */
+  ["admin.security.saml.import-description"](): string;
+  /** Failed to import SAML IdP metadata */
+  ["admin.security.saml.import-failed"](): string;
+  /** Import from URL */
+  ["admin.security.saml.import-from-url"](): string;
+  /** Apply XML metadata */
+  ["admin.security.saml.import-parse-xml"](): string;
+  /** IdP metadata imported into draft. Review and save to activate. */
+  ["admin.security.saml.import-success"](): string;
+  /** Import IdP metadata */
+  ["admin.security.saml.import-title"](): string;
+  /** Upload metadata XML */
+  ["admin.security.saml.import-upload-xml"](): string;
+  /** Metadata URL */
+  ["admin.security.saml.import-url-label"](): string;
+  /** IdP metadata XML */
+  ["admin.security.saml.import-xml-label"](): string;
+  /** SP Metadata URL */
+  ["admin.security.saml.metadata-url"](): string;
+  /** Requested NameID format */
+  ["admin.security.saml.name-id-format"](): string;
+  /** Remove certificate */
+  ["admin.security.saml.remove-cert"](): string;
+  /** Remove SAML memberships that are missing from the assertion groups */
+  ["admin.security.saml.remove-missing-memberships"](): string;
+  /** Failed to save SAML configuration */
+  ["admin.security.saml.save-failed"](): string;
+  /** SAML configuration saved */
+  ["admin.security.saml.save-success"](): string;
+  /** Optional SP certificate and private key for signing outgoing AuthnRequests. Saved private keys are masked and never returned in plaintext. */
+  ["admin.security.saml.sp-credentials-description"](): string;
+  /** SP request signing credentials (optional) */
+  ["admin.security.saml.sp-credentials-title"](): string;
+  /** SP Entity ID */
+  ["admin.security.saml.sp-entity-id"](): string;
+  /** Leave empty to use SP Metadata URL */
+  ["admin.security.saml.sp-entity-id-placeholder"](): string;
+  /** SP private key (PKCS#8 PEM) */
+  ["admin.security.saml.sp-private-key"](): string;
+  /** Clear saved key */
+  ["admin.security.saml.sp-private-key-clear"](): string;
+  /** Saved SP private key will be cleared when you save. */
+  ["admin.security.saml.sp-private-key-cleared-notice"](): string;
+  /** Keep saved key */
+  ["admin.security.saml.sp-private-key-keep"](): string;
+  /** Saved key present — enter a new key to replace */
+  ["admin.security.saml.sp-private-key-masked-placeholder"](): string;
+  /** Optional PKCS#8 PEM private key */
+  ["admin.security.saml.sp-private-key-placeholder"](): string;
+  /** Register these endpoints in your Identity Provider before enabling SAML. */
+  ["admin.security.saml.sp-section-description"](): string;
+  /** Service Provider (SP) endpoints */
+  ["admin.security.saml.sp-section-title"](): string;
+  /** SP signing certificate (PEM) */
+  ["admin.security.saml.sp-signing-cert"](): string;
+  /** Test SAML configuration */
+  ["admin.security.saml.test-button"](): string;
+  /** SAML diagnostic found issues */
+  ["admin.security.saml.test-failed"](): string;
+  /** SAML diagnostic passed */
+  ["admin.security.saml.test-passed"](): string;
+  /** SAML diagnostics */
+  ["admin.security.saml.test-title"](): string;
+  /** SAML 2.0 SSO */
+  ["admin.security.saml.title"](): string;
+  /** Require signed assertions / responses */
+  ["admin.security.saml.want-assertions-signed"](): string;
+  /** Revoke */
+  ["admin.security.scim.action-revoke"](): string;
+  /** Rotate */
+  ["admin.security.scim.action-rotate"](): string;
+  /** Actions */
+  ["admin.security.scim.col.actions"](): string;
+  /** Created */
+  ["admin.security.scim.col.created"](): string;
+  /** Label */
+  ["admin.security.scim.col.label"](): string;
+  /** Last used */
+  ["admin.security.scim.col.last-used"](): string;
+  /** Token prefix */
+  ["admin.security.scim.col.prefix"](): string;
+  /** Status */
+  ["admin.security.scim.col.status"](): string;
+  /** Enter a label identifying the identity provider or integration that will use this token. */
+  ["admin.security.scim.create-modal-description"](): string;
+  /** Generate SCIM bearer token */
+  ["admin.security.scim.create-modal-title"](): string;
+  /** Automate user lifecycle, offboarding, and Organization Unit group synchronization from enterprise identity providers. */
+  ["admin.security.scim.description"](): string;
+  /** SCIM 2.0 provisioning disabled */
+  ["admin.security.scim.disabled-toast"](): string;
+  /** Expose /scim/v2 endpoints authenticated with hashed SCIM bearer tokens. */
+  ["admin.security.scim.enable-description"](): string;
+  /** Enable SCIM 2.0 provisioning */
+  ["admin.security.scim.enable-label"](): string;
+  /** SCIM 2.0 provisioning enabled */
+  ["admin.security.scim.enabled-toast"](): string;
+  /** SCIM 2.0 Base URL */
+  ["admin.security.scim.endpoint-label"](): string;
+  /** Generate token */
+  ["admin.security.scim.generate-token"](): string;
+  /** e.g. Microsoft Entra ID */
+  ["admin.security.scim.label-placeholder"](): string;
+  /** Never */
+  ["admin.security.scim.never-used"](): string;
+  /** Revoking "{{label}}" immediately blocks any identity provider using this secret from calling /scim/v2. */
+  ["admin.security.scim.revoke-confirm-body"](options: { readonly ["label"]: string; }): string;
+  /** Revoke SCIM bearer token? */
+  ["admin.security.scim.revoke-confirm-title"](): string;
+  /** Rotating "{{label}}" immediately revokes the current secret and generates a replacement token. Update your identity provider right away. */
+  ["admin.security.scim.rotate-confirm-body"](options: { readonly ["label"]: string; }): string;
+  /** Rotate SCIM bearer token? */
+  ["admin.security.scim.rotate-confirm-title"](): string;
+  /** I have copied this token */
+  ["admin.security.scim.secret-done"](): string;
+  /** Copy your SCIM bearer token */
+  ["admin.security.scim.secret-modal-title"](): string;
+  /** Store this bearer token in your identity provider now. For security reasons, it will never be displayed again once you close this dialog. */
+  ["admin.security.scim.secret-once-warning"](): string;
+  /** Offboarding via active=false or DELETE atomically suspends the account and revokes all active sessions, API keys, and MCP OAuth grants. Group sync manages SCIM memberships only and preserves manual, import, OIDC, SAML, and LDAP rows. */
+  ["admin.security.scim.security-notice"](): string;
+  /** Revoked */
+  ["admin.security.scim.status-revoked"](): string;
+  /** SCIM 2.0 Provisioning */
+  ["admin.security.scim.title"](): string;
+  /** SCIM bearer token revoked */
+  ["admin.security.scim.token-revoked-toast"](): string;
+  /** Issue dedicated bearer tokens for your identity provider. Plaintext tokens are shown strictly once on creation or rotation and never stored in readable form. */
+  ["admin.security.scim.tokens-description"](): string;
+  /** No SCIM bearer tokens have been generated yet. */
+  ["admin.security.scim.tokens-empty"](): string;
+  /** SCIM Bearer Tokens */
+  ["admin.security.scim.tokens-title"](): string;
   /** Sign-up */
   ["admin.security.summary.signup"](): string;
   /** Open */
@@ -6231,6 +6491,10 @@ export interface MyoxusI18nFunctions {
   ["admin.security.tab.cors"](): string;
   /** OAuth */
   ["admin.security.tab.oauth"](): string;
+  /** SAML 2.0 */
+  ["admin.security.tab.saml"](): string;
+  /** SCIM 2.0 */
+  ["admin.security.tab.scim"](): string;
   /** Security */
   ["admin.security.title"](): string;
   /** Upload and Apply */
@@ -6469,26 +6733,6 @@ export interface MyoxusI18nFunctions {
   ["admin.storage.field.storage-root.desc"](): string;
   /** Local storage root directory */
   ["admin.storage.field.storage-root.label"](): string;
-  /** Recover ownerless workspaces or permanently delete them from the storage cleanup workflow. */
-  ["admin.storage.orphaned-workspaces-description"](): string;
-  /** Avatar Storage */
-  ["admin.storage.section.avatar"](): string;
-  /** Blob Storage */
-  ["admin.storage.section.blob"](): string;
-  /** Server Directories */
-  ["admin.storage.section.directories"](): string;
-  /** Disk usage for server-managed filesystem directories. */
-  ["admin.storage.section.directories-description"](): string;
-  /** No directory information available. */
-  ["admin.storage.section.directories-empty"](): string;
-  /** Default workspace quotas, upload size limits, and storage thresholds. */
-  ["admin.storage.section.limits-description"](): string;
-  /** Filesystem paths used by the storage subsystem. */
-  ["admin.storage.section.paths-description"](): string;
-  /** Storage Providers */
-  ["admin.storage.section.providers"](): string;
-  /** Configure blob and avatar storage backends (filesystem, S3, R2). */
-  ["admin.storage.section.providers-description"](): string;
   /** Dry Run */
   ["admin.storage.gc.action-dry-run"](): string;
   /** Run GC */
@@ -6565,6 +6809,26 @@ export interface MyoxusI18nFunctions {
   ["admin.storage.gc.settings-description"](): string;
   /** Garbage Collection Policy */
   ["admin.storage.gc.settings-heading"](): string;
+  /** Recover ownerless workspaces or permanently delete them from the storage cleanup workflow. */
+  ["admin.storage.orphaned-workspaces-description"](): string;
+  /** Avatar Storage */
+  ["admin.storage.section.avatar"](): string;
+  /** Blob Storage */
+  ["admin.storage.section.blob"](): string;
+  /** Server Directories */
+  ["admin.storage.section.directories"](): string;
+  /** Disk usage for server-managed filesystem directories. */
+  ["admin.storage.section.directories-description"](): string;
+  /** No directory information available. */
+  ["admin.storage.section.directories-empty"](): string;
+  /** Default workspace quotas, upload size limits, and storage thresholds. */
+  ["admin.storage.section.limits-description"](): string;
+  /** Filesystem paths used by the storage subsystem. */
+  ["admin.storage.section.paths-description"](): string;
+  /** Storage Providers */
+  ["admin.storage.section.providers"](): string;
+  /** Configure blob and avatar storage backends (filesystem, S3, R2). */
+  ["admin.storage.section.providers-description"](): string;
   /** Blob GC */
   ["admin.storage.tab.blob-gc"](): string;
   /** Blob Storage */
@@ -8715,6 +8979,8 @@ export interface MyoxusI18nFunctions {
   ["admin.workspaces.type.shared"](): string;
   /** all */
   ["all"](): string;
+  /** Skip to main content */
+  ["com.myoxus.a11y.skip-to-content"](): string;
   /** Automatically check for new updates periodically. */
   ["com.myoxus.aboutMyoxus.autoCheckUpdate.description"](): string;
   /** Check for updates automatically */
@@ -9393,6 +9659,26 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.auth.forget"](): string;
   /** Later */
   ["com.myoxus.auth.later"](): string;
+  /** Authenticator or recovery code */
+  ["com.myoxus.auth.mfa.code.label"](): string;
+  /** 6-digit code or XXXX-XXXX-XXXX */
+  ["com.myoxus.auth.mfa.code.placeholder"](): string;
+  /** Continue to workspace */
+  ["com.myoxus.auth.mfa.enroll.continue"](): string;
+  /** Your server policy requires two-factor authentication before signing in. */
+  ["com.myoxus.auth.mfa.enroll.subtitle"](): string;
+  /** Set up two-factor authentication */
+  ["com.myoxus.auth.mfa.enroll.title"](): string;
+  /** Enter a 6-digit code from your authenticator app or a single-use recovery code. */
+  ["com.myoxus.auth.mfa.subtitle"](): string;
+  /** Two-factor verification */
+  ["com.myoxus.auth.mfa.title"](): string;
+  /** Verify with Passkey */
+  ["com.myoxus.auth.mfa.use-passkey"](): string;
+  /** Verify and sign in */
+  ["com.myoxus.auth.mfa.verify"](): string;
+  /** Not signed in */
+  ["com.myoxus.auth.not-signed-in"](): string;
   /** Open Myoxus */
   ["com.myoxus.auth.open.myoxus"](): string;
   /** Continue with Browser */
@@ -9415,6 +9701,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.auth.page.sent.email.subtitle"](options: { readonly ["min"]: string; readonly ["max"]: string; }): string;
   /** Welcome to Myoxus Cloud, you are almost there! */
   ["com.myoxus.auth.page.sent.email.title"](): string;
+  /** Sign in with Passkey */
+  ["com.myoxus.auth.passkey.sign-in"](): string;
   /** Password */
   ["com.myoxus.auth.password"](): string;
   /** Invalid password */
@@ -9981,6 +10269,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.common.linked-document"](): string;
   /** Showing matches from loaded items */
   ["com.myoxus.common.list.loaded-items-filter-hint"](): string;
+  /** More actions */
+  ["com.myoxus.common.more-actions"](): string;
   /** Name */
   ["com.myoxus.common.name"](): string;
   /** Namespace */
@@ -10075,6 +10365,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.common.step-progress"](options: { readonly ["current"]: string; readonly ["total"]: string; }): string;
   /** Summary */
   ["com.myoxus.common.summary"](): string;
+  /** Synced */
+  ["com.myoxus.common.synced"](): string;
   /** Task actions */
   ["com.myoxus.common.task-actions"](): string;
   /** Task ID */
@@ -10113,6 +10405,28 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.confirmModal.button.cancel"](): string;
   /** Ok */
   ["com.myoxus.confirmModal.button.ok"](): string;
+  /** Reconnect now */
+  ["com.myoxus.connection.action.reconnect-now"](): string;
+  /** Your session has expired. Sign in again to resume syncing without losing local changes in this browser. */
+  ["com.myoxus.connection.banner.auth-required"](): string;
+  /** Synchronization is paused due to a connection error. Local changes remain in this browser until reconnected. */
+  ["com.myoxus.connection.banner.error"](): string;
+  /** You are offline. Changes remain in this browser until the connection returns. */
+  ["com.myoxus.connection.banner.offline"](): string;
+  /** Connection lost. Reconnecting to the server (attempt {{attempt}})… */
+  ["com.myoxus.connection.banner.reconnecting"](options: { readonly ["attempt"]: string; }): string;
+  /** Connection lost with unsynchronized changes. Reconnecting to the server (attempt {{attempt}})… */
+  ["com.myoxus.connection.banner.reconnecting-pending"](options: { readonly ["attempt"]: string; }): string;
+  /** Session expired */
+  ["com.myoxus.connection.status.auth-required"](): string;
+  /** Connecting… */
+  ["com.myoxus.connection.status.connecting"](): string;
+  /** Sync paused */
+  ["com.myoxus.connection.status.error"](): string;
+  /** Pending offline edits */
+  ["com.myoxus.connection.status.pending-offline"](): string;
+  /** Reconnecting… */
+  ["com.myoxus.connection.status.reconnecting"](): string;
   /** Copy */
   ["com.myoxus.context-menu.copy"](): string;
   /** Cut */
@@ -12215,6 +12529,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.deleteLeaveWorkspace.leave"](): string;
   /** After you leave, you will not be able to access content within this workspace. */
   ["com.myoxus.deleteLeaveWorkspace.leaveDescription"](): string;
+  /** This server recommends Myoxus Desktop {{minVersion}} or newer (you are using {{currentVersion}}). Your workspaces remain accessible, though newer sync features may require an update. */
+  ["com.myoxus.desktop.compatibility.update-recommended"](options: { readonly ["minVersion"]: string; readonly ["currentVersion"]: string; }): string;
   /** Open developer tools */
   ["com.myoxus.desktop.menu.devtools"](): string;
   /** File */
@@ -20927,6 +21243,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.editorSettings.edgeless.palette.purple"](): string;
   /** Red */
   ["com.myoxus.settings.editorSettings.edgeless.palette.red"](): string;
+  /** Teal */
+  ["com.myoxus.settings.editorSettings.edgeless.palette.teal"](): string;
   /** Transparent */
   ["com.myoxus.settings.editorSettings.edgeless.palette.transparent"](): string;
   /** White */
@@ -21281,6 +21599,108 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.remove-workspace"](): string;
   /** Remove workspace from this device and optionally delete all data. */
   ["com.myoxus.settings.remove-workspace-description"](): string;
+  /** Disable 2FA */
+  ["com.myoxus.settings.security.mfa.action.disable"](): string;
+  /** Regenerate recovery codes */
+  ["com.myoxus.settings.security.mfa.action.regenerate"](): string;
+  /** Set up authenticator */
+  ["com.myoxus.settings.security.mfa.action.setup"](): string;
+  /** Protect local password sign-in with an RFC 6238 authenticator app and single-use recovery codes. */
+  ["com.myoxus.settings.security.mfa.desc"](): string;
+  /** Enter a current 6-digit authenticator code or recovery code to disable two-factor authentication. */
+  ["com.myoxus.settings.security.mfa.disable.desc"](): string;
+  /** Disable two-factor authentication */
+  ["com.myoxus.settings.security.mfa.disable.title"](): string;
+  /** {{count}} recovery codes remaining */
+  ["com.myoxus.settings.security.mfa.recovery-remaining"](options: { readonly ["count"]: string; }): string;
+  /** I have saved these recovery codes in a safe place */
+  ["com.myoxus.settings.security.mfa.recovery.confirm-checkbox"](): string;
+  /** Recovery codes copied to clipboard */
+  ["com.myoxus.settings.security.mfa.recovery.copied"](): string;
+  /** Copy codes */
+  ["com.myoxus.settings.security.mfa.recovery.copy"](): string;
+  /** Done */
+  ["com.myoxus.settings.security.mfa.recovery.done"](): string;
+  /** Download .txt */
+  ["com.myoxus.settings.security.mfa.recovery.download"](): string;
+  /** Each recovery code can be used once if you lose access to your authenticator app. They will not be shown again. */
+  ["com.myoxus.settings.security.mfa.recovery.notice"](): string;
+  /** Save your recovery codes */
+  ["com.myoxus.settings.security.mfa.recovery.title"](): string;
+  /** Enter a current 6-digit authenticator code to invalidate previous recovery codes and generate 10 new ones. */
+  ["com.myoxus.settings.security.mfa.regenerate.desc"](): string;
+  /** Regenerate recovery codes */
+  ["com.myoxus.settings.security.mfa.regenerate.title"](): string;
+  /** 6-digit verification code */
+  ["com.myoxus.settings.security.mfa.setup.code-label"](): string;
+  /** Confirm and activate */
+  ["com.myoxus.settings.security.mfa.setup.confirm"](): string;
+  /** Copy key */
+  ["com.myoxus.settings.security.mfa.setup.copy-secret"](): string;
+  /** Manual setup key */
+  ["com.myoxus.settings.security.mfa.setup.manual-secret"](): string;
+  /** Scan this QR code locally generated in your browser with your authenticator app, or copy the setup key below. */
+  ["com.myoxus.settings.security.mfa.setup.scan-hint"](): string;
+  /** Setup key copied to clipboard */
+  ["com.myoxus.settings.security.mfa.setup.secret-copied"](): string;
+  /** Set up authenticator app */
+  ["com.myoxus.settings.security.mfa.setup.title"](): string;
+  /** Not enabled */
+  ["com.myoxus.settings.security.mfa.status.disabled"](): string;
+  /** Enabled */
+  ["com.myoxus.settings.security.mfa.status.enabled"](): string;
+  /** Required by policy */
+  ["com.myoxus.settings.security.mfa.status.required"](): string;
+  /** Two-factor authentication (TOTP) */
+  ["com.myoxus.settings.security.mfa.title"](): string;
+  /** Add passkey */
+  ["com.myoxus.settings.security.passkeys.add"](): string;
+  /** Register FIDO2 hardware keys or device passkeys for passwordless sign-in or as a second factor. */
+  ["com.myoxus.settings.security.passkeys.desc"](): string;
+  /** No passkeys registered yet. */
+  ["com.myoxus.settings.security.passkeys.empty"](): string;
+  /** Passkey label (e.g. Work YubiKey) */
+  ["com.myoxus.settings.security.passkeys.label-placeholder"](): string;
+  /** Last used {{date}} */
+  ["com.myoxus.settings.security.passkeys.last-used"](options: { readonly ["date"]: string; }): string;
+  /** Never used */
+  ["com.myoxus.settings.security.passkeys.never-used"](): string;
+  /** Remove */
+  ["com.myoxus.settings.security.passkeys.remove"](): string;
+  /** Remove passkey "{{label}}"? You will no longer be able to sign in with this credential. */
+  ["com.myoxus.settings.security.passkeys.remove-confirm"](options: { readonly ["label"]: string; }): string;
+  /** Rename */
+  ["com.myoxus.settings.security.passkeys.rename"](): string;
+  /** Passkeys (WebAuthn) */
+  ["com.myoxus.settings.security.passkeys.title"](): string;
+  /** This browser context does not expose WebAuthn passkey support. */
+  ["com.myoxus.settings.security.passkeys.unsupported"](): string;
+  /** Actions */
+  ["com.myoxus.settings.security.sessions.col.actions"](): string;
+  /** Signed in */
+  ["com.myoxus.settings.security.sessions.col.created"](): string;
+  /** Device / Client */
+  ["com.myoxus.settings.security.sessions.col.device"](): string;
+  /** Expires */
+  ["com.myoxus.settings.security.sessions.col.expires"](): string;
+  /** IP address */
+  ["com.myoxus.settings.security.sessions.col.ip"](): string;
+  /** Current */
+  ["com.myoxus.settings.security.sessions.current"](): string;
+  /** Review active sessions on your account and revoke sessions you no longer recognize. */
+  ["com.myoxus.settings.security.sessions.desc"](): string;
+  /** Revoke */
+  ["com.myoxus.settings.security.sessions.revoke"](): string;
+  /** Sign out all other sessions */
+  ["com.myoxus.settings.security.sessions.revoke-others"](): string;
+  /** Signed out {{count}} other session(s) */
+  ["com.myoxus.settings.security.sessions.revoked-others-toast"](options: { readonly ["count"]: string; }): string;
+  /** Active sessions */
+  ["com.myoxus.settings.security.sessions.title"](): string;
+  /** Unknown client */
+  ["com.myoxus.settings.security.sessions.unknown-device"](): string;
+  /** Security */
+  ["com.myoxus.settings.security.title"](): string;
   /** Sign in / Sign up */
   ["com.myoxus.settings.sign"](): string;
   /** Need more customization options? Tell us in the community. */
@@ -21569,8 +21989,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.workspace.indexer-embedding.embedding.ignore-docs.title"](): string;
   /** Loading sync status... */
   ["com.myoxus.settings.workspace.indexer-embedding.embedding.progress.loading-sync-status"](): string;
-  /** Synced */
-  ["com.myoxus.settings.workspace.indexer-embedding.embedding.progress.synced"](): string;
   /** Syncing */
   ["com.myoxus.settings.workspace.indexer-embedding.embedding.progress.syncing"](): string;
   /** Embedding progress */
@@ -21725,6 +22143,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.workspace.organization.members.source.manual"](): string;
   /** OIDC */
   ["com.myoxus.settings.workspace.organization.members.source.oidc"](): string;
+  /** SAML */
+  ["com.myoxus.settings.workspace.organization.members.source.saml"](): string;
   /** SCIM */
   ["com.myoxus.settings.workspace.organization.members.source.scim"](): string;
   /** Manage OU members */
@@ -21923,10 +22343,20 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.workspace.state.myoxus-cloud"](): string;
   /** Offline */
   ["com.myoxus.settings.workspace.state.offline"](): string;
+  /** Disconnected, please check your network connection */
+  ["com.myoxus.settings.workspace.state.offline-tooltip"](): string;
   /** Published to Web */
   ["com.myoxus.settings.workspace.state.published"](): string;
+  /** {{message}}, reconnecting. */
+  ["com.myoxus.settings.workspace.state.reconnecting-detail-tooltip"](options: { readonly ["message"]: string; }): string;
+  /** Connection interrupted, reconnecting. */
+  ["com.myoxus.settings.workspace.state.reconnecting-tooltip"](): string;
   /** Self-Hosted Server */
   ["com.myoxus.settings.workspace.state.self-hosted"](): string;
+  /** Syncing with server ({{percent}}%) */
+  ["com.myoxus.settings.workspace.state.syncing-progress-tooltip"](options: { readonly ["percent"]: string; }): string;
+  /** Syncing with server */
+  ["com.myoxus.settings.workspace.state.syncing-tooltip"](): string;
   /** Wait for upload */
   ["com.myoxus.settings.workspace.state.wait-for-upload"](): string;
   /** You can view current workspace's storage and files here. */
@@ -23389,8 +23819,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.missing"](): string;
   /** Mixed */
   ["com.myoxus.workbook.mixed"](): string;
-  /** More actions */
-  ["com.myoxus.workbook.more"](): string;
   /** More sheets */
   ["com.myoxus.workbook.more-sheets"](): string;
   /** Move left */
@@ -24207,7 +24635,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-import.count.rows"](): string;
   /** Views */
   ["com.myoxus.workspace-import.count.views"](): string;
-  /** Import a workspace backup or Obsidian vault into a new server-managed workspace. Nothing is added to the current workspace. */
+  /** Import a workspace backup, Obsidian vault, OKF bundle, Notion workspace, or Confluence space into a new server-managed workspace. Nothing is added to the current workspace. */
   ["com.myoxus.workspace-import.description"](): string;
   /** Activity and revision history are not transferred to the imported workspace. */
   ["com.myoxus.workspace-import.diagnostic.activity-history-omitted"](): string;
@@ -24239,7 +24667,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-import.diagnostic.document-invalid"](): string;
   /** The staged import expired. Select the source file again. */
   ["com.myoxus.workspace-import.diagnostic.expired"](): string;
-  /** This file is not a supported SQLite workspace or snapshot ZIP. */
+  /** This file is not a supported workspace archive or SQLite backup. */
   ["com.myoxus.workspace-import.diagnostic.format-unsupported"](): string;
   /** External integrations and credentials are not transferred. Reconnect them after import if needed. */
   ["com.myoxus.workspace-import.diagnostic.integrations-credentials-omitted"](): string;
@@ -24271,13 +24699,15 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-import.diagnostic.unknown"](): string;
   /** The selected file exceeds the configured upload limit. */
   ["com.myoxus.workspace-import.diagnostic.upload-limit"](): string;
-  /** Some Obsidian content will be normalized to the supported Myoxus representation. */
+  /** This source archive can be previewed, but direct workspace creation is currently unavailable. */
+  ["com.myoxus.workspace-import.diagnostic.vault-apply-unavailable"](): string;
+  /** Some source content will be normalized to the supported Myoxus representation. */
   ["com.myoxus.workspace-import.diagnostic.vault-content-normalized"](): string;
-  /** Obsidian settings, trash, or operating-system metadata were excluded from the import. */
+  /** Source configuration, trash, or operating-system metadata entries were excluded from the import. */
   ["com.myoxus.workspace-import.diagnostic.vault-entries-excluded"](): string;
   /** The ZIP root is used as the vault root; a sole top-level folder is preserved. */
   ["com.myoxus.workspace-import.diagnostic.vault-root"](): string;
-  /** Some unsupported Obsidian content is retained as recovery source instead of editable document content. */
+  /** Some unsupported source content is retained as recovery source instead of editable document content. */
   ["com.myoxus.workspace-import.diagnostic.vault-source-preserved"](): string;
   /** A note contains malformed or ambiguous YAML frontmatter and must be corrected before import. */
   ["com.myoxus.workspace-import.diagnostic.vault-yaml-invalid"](): string;
@@ -24287,6 +24717,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-import.diagnostics.changes"](): string;
   /** The workspace import could not be completed. Try again or select the source file again. */
   ["com.myoxus.workspace-import.error.generic"](): string;
+  /** Confluence space ZIP */
+  ["com.myoxus.workspace-import.format.confluence-zip"](): string;
+  /** Notion workspace ZIP */
+  ["com.myoxus.workspace-import.format.notion-zip"](): string;
   /** Obsidian vault ZIP */
   ["com.myoxus.workspace-import.format.obsidian-zip"](): string;
   /** OKF v0.3 bundle */
@@ -24319,6 +24753,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-import.resume-description"](): string;
   /** Upload interrupted */
   ["com.myoxus.workspace-import.resume-title"](): string;
+  /** Confluence space */
+  ["com.myoxus.workspace-import.source.confluence-space"](): string;
+  /** Import source */
+  ["com.myoxus.workspace-import.source.label"](): string;
+  /** Notion workspace */
+  ["com.myoxus.workspace-import.source.notion-workspace"](): string;
   /** Obsidian vault */
   ["com.myoxus.workspace-import.source.obsidian-vault"](): string;
   /** OKF bundle as new workspace */
@@ -24331,8 +24771,16 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-import.success-description"](): string;
   /** Workspace created */
   ["com.myoxus.workspace-import.success-title"](): string;
+  /** Upload a Confluence HTML or XML space export ZIP */
+  ["com.myoxus.workspace-import.upload-confluence-description"](): string;
+  /** Drop a Confluence space ZIP here */
+  ["com.myoxus.workspace-import.upload-confluence-title"](): string;
   /** SQLite workspace or snapshot ZIP, detected by content */
   ["com.myoxus.workspace-import.upload-description"](): string;
+  /** Upload a Notion HTML or Markdown & CSV workspace export ZIP */
+  ["com.myoxus.workspace-import.upload-notion-description"](): string;
+  /** Drop a Notion workspace ZIP here */
+  ["com.myoxus.workspace-import.upload-notion-title"](): string;
   /** Drop a workspace backup here */
   ["com.myoxus.workspace-import.upload-title"](): string;
   /** ZIP the vault contents so notes and folders start at the archive root */
@@ -24925,6 +25373,13 @@ export interface MyoxusTypedTransComponents {
     TypedTransProps<
       NoValues,
       { readonly ["noreply"]: JSX.Element; }
+    >
+  >;
+  /** Paste <EntityDescriptor> or <EntitiesDescriptor> XML… */
+  ["admin.security.saml.import-xml-placeholder"]: ComponentType<
+    TypedTransProps<
+      NoValues,
+      { readonly ["EntityDescriptor"]: JSX.Element; readonly ["EntitiesDescriptor"]: JSX.Element; }
     >
   >;
   /** Please contact <1>{{user}}</1> to upgrade AI rights or resend the attachment. */

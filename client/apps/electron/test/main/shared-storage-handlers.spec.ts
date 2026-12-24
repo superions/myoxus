@@ -21,6 +21,7 @@ import {
   globalStateUpdates$,
   sharedStorageHandlers,
 } from "../../src/main/shared-storage/handlers";
+import { registeredDesktopServers } from "../../src/main/server-routing";
 
 beforeEach(() => {
   storage.values.clear();
@@ -206,4 +207,82 @@ test("server registration publishes confirmed authority and serializes concurren
     await Promise.allSettled(pending);
     subscription.unsubscribe();
   }
+});
+
+test("server registry accepts persisted configs with omitted, null, or populated clientCompatibility", async () => {
+  const legacyConfig = {
+    type: "Standalone",
+    serverName: "Legacy 0.42 Server",
+    features: [],
+    oauthProviders: [],
+    credentialsRequirement: { password: { minLength: 8, maxLength: 128 } },
+    version: "0.42.6",
+  };
+  const nullCompatConfig = {
+    ...legacyConfig,
+    serverName: "Null Compat Server",
+    clientCompatibility: null,
+  };
+  const modernConfig = {
+    ...legacyConfig,
+    serverName: "Modern Server",
+    version: "1.0.0",
+    clientCompatibility: {
+      minDesktopVersion: "0.41.5",
+      minWebSocketProtocolVersion: "0.41.5",
+    },
+  };
+  const legacyServer = { id: "legacy", baseUrl: "http://127.0.0.1:3111" };
+  const nullCompatServer = {
+    id: "null-compat",
+    baseUrl: "http://127.0.0.1:3114",
+  };
+  const modernServer = { id: "modern", baseUrl: "http://127.0.0.1:3112" };
+
+  await sharedStorageHandlers.mutateServerRegistry(undefined as never, {
+    type: "add",
+    server: legacyServer,
+    config: legacyConfig,
+  });
+  await sharedStorageHandlers.mutateServerRegistry(undefined as never, {
+    type: "add",
+    server: nullCompatServer,
+    config: nullCompatConfig,
+  });
+  await sharedStorageHandlers.mutateServerRegistry(undefined as never, {
+    type: "add",
+    server: modernServer,
+    config: modernConfig,
+  });
+
+  expect(storage.get("serverList")).toEqual([
+    legacyServer,
+    nullCompatServer,
+    modernServer,
+  ]);
+  expect(registeredDesktopServers()).toEqual([
+    legacyServer,
+    nullCompatServer,
+    modernServer,
+  ]);
+  expect(storage.get("serverConfig:legacy")).toEqual(legacyConfig);
+  expect(storage.get("serverConfig:null-compat")).toEqual(nullCompatConfig);
+  expect(storage.get("serverConfig:modern")).toEqual(modernConfig);
+
+  await expect(
+    sharedStorageHandlers.mutateServerRegistry(undefined as never, {
+      type: "add",
+      server: { id: "malformed", baseUrl: "http://127.0.0.1:3113" },
+      config: {
+        ...legacyConfig,
+        clientCompatibility: { minDesktopVersion: "" },
+      },
+    }),
+  ).rejects.toThrow("Invalid configured server");
+
+  expect(registeredDesktopServers()).toEqual([
+    legacyServer,
+    nullCompatServer,
+    modernServer,
+  ]);
 });

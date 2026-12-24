@@ -275,3 +275,76 @@ mutation inviteByEmails($workspaceId: String!, $emails: [String!]!) {
     sentSuccess
   }
 }
+
+query getAccountSecurity {
+  currentUser {
+    id
+    mfaEnabled
+    mfaConfirmedAt
+    mfaRecoveryCodesRemaining
+    mfaRequiredByPolicy
+    passkeys {
+      id
+      label
+      aaguid
+      transports
+      createdAt
+      lastUsedAt
+    }
+  }
+  activeSessions {
+    id
+    userAgent
+    ipAddress
+    createdAt
+    expiresAt
+    isCurrent
+  }
+}
+
+mutation beginTotpEnrollment {
+  beginTotpEnrollment {
+    secret
+    otpauthUri
+    issuer
+  }
+}
+
+mutation confirmTotpEnrollment($code: String!) {
+  confirmTotpEnrollment(code: $code) {
+    recoveryCodes
+  }
+}
+
+mutation regenerateMfaRecoveryCodes($code: String!) {
+  regenerateMfaRecoveryCodes(code: $code) {
+    recoveryCodes
+  }
+}
+
+mutation disableTotpMfa($code: String!) {
+  disableTotpMfa(code: $code)
+}
+
+mutation renamePasskey($id: ID!, $label: String!) {
+  renamePasskey(id: $id, label: $label) {
+    id
+    label
+    aaguid
+    transports
+    createdAt
+    lastUsedAt
+  }
+}
+
+mutation deletePasskey($id: ID!) {
+  deletePasskey(id: $id)
+}
+
+mutation revokeActiveSession($sessionId: ID!) {
+  revokeActiveSession(sessionId: $sessionId)
+}
+
+mutation revokeOtherSessions {
+  revokeOtherSessions
+}

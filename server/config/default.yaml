@@ -64,6 +64,15 @@ database:
 redis:
   url: "redis://localhost:6379"
   namespace: "myoxus"
+  sentinel:
+    master_name: null
+    nodes: []
+    db: 0
+    username: null
+    password: null
+    tls: false
+    sentinel_username: null
+    sentinel_password: null
   roles:
     cache: {}
     session: {}
@@ -123,6 +132,39 @@ auth:
   # Newly issued password-reset tokens only. Admin changes are materialized
   # on server restart so in-flight token expiry remains immutable.
   password_reset_ttl_seconds: 1800
+  # Local TOTP MFA (RFC 6238) policy. Enforcement is opt-in (false by default).
+  mfa:
+    require_for_admins: false
+    require_for_local_users: false
+    issuer: "Myoxus"
+  # SP-initiated SAML 2.0 Service Provider settings. Disabled by default.
+  saml:
+    enabled: false
+    display_name: "Single Sign-On (SAML)"
+    allow_signup: true
+    sp_entity_id: ""
+    idp_entity_id: ""
+    idp_sso_url: ""
+    idp_metadata_url: ""
+    idp_signing_certs: []
+    sp_signing_cert: ""
+    sp_private_key: ""
+    want_assertions_signed: true
+    name_id_format: "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
+    attribute_mapping:
+      email: "email"
+      name: "displayName"
+      groups: "groups"
+    group_mapping:
+      enabled: false
+      defaultRole: "member"
+      removeMissingSamlMemberships: true
+      missingGroupsPolicy: "deny_login"
+      unknownGroups: "ignore"
+      mappings: []
+  # SCIM 2.0 User & Group provisioning (/scim/v2). Disabled by default.
+  scim:
+    enabled: false
 
 mail:
   sender: "noreply@myoxus.local"
@@ -205,12 +247,31 @@ logging:
   max_files: 7
   max_history: 20
 
+tracing:
+  # Optional OpenTelemetry (OTLP) distributed tracing (FileOnly; restart required).
+  # Distinct from DSGVO client product analytics (`telemetry.*`).
+  otlp:
+    enabled: false
+    endpoint: ""
+    protocol: "http/protobuf"
+    sample_ratio: 1.0
+    service_name: "myoxus-api"
+    headers: {}
+
 cleanup:
+  audit_retention_days: 0 # 0 = disabled (retain audit logs indefinitely)
   deleted_overview_retention_days: 30
   history_retention_days: 30
   notification_retention_days: 90
   pending_blob_retention_hours: 24
   outbox_retention_days: 7
+
+audit:
+  siem:
+    enabled: false
+    endpoint: ""
+    secret: ""
+    timeout_seconds: 10
 
 document_versioning:
   default_enabled: true

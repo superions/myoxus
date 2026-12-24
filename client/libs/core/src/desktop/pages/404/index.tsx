@@ -20,6 +20,7 @@ import {
 } from "@myoxus/infra";
 import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
+  AppMainRegion,
   Button,
   DialogFooterActions,
   EmptyState,
@@ -29,6 +30,7 @@ import {
   NotFoundPage,
   PageContentRail,
   ThemedImg,
+  useIsInsideMainLandmark,
   WorkbenchHeaderFrame,
   WorkbenchHeaderTitle,
   WorkbenchRouteHeader,
@@ -112,6 +114,7 @@ function StatusStandaloneShell({
   actions,
   status,
 }: Omit<WorkbenchRouteStatusProps, "viewIcon">) {
+  const insideMain = useIsInsideMainLandmark();
   const shell = (
     <WorkbenchRouteRoot data-myoxus-ui-role={`workbench-route-${status}-shell`}>
       <WorkbenchRouteHeader>
@@ -139,8 +142,10 @@ function StatusStandaloneShell({
     <Suspense fallback={shell}>
       <ElectronAppContainer>{shell}</ElectronAppContainer>
     </Suspense>
-  ) : (
+  ) : insideMain ? (
     shell
+  ) : (
+    <AppMainRegion direction="column">{shell}</AppMainRegion>
   );
 }
 

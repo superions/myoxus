@@ -252,6 +252,16 @@ impl AuditActor {
       credential_id: Some(key_id.to_string()),
     }
   }
+  /// Tenant-level SCIM 2.0 provisioning credential. Never mislabeled as an MCP API key.
+  pub fn scim_token(token_id: Uuid) -> Self {
+    Self {
+      kind: AuditActorKind::ApiKey,
+      user_id: None,
+      label: Some(format!("scim-token:{}", short_uuid(token_id))),
+      credential_type: Some("scim_token".to_string()),
+      credential_id: Some(token_id.to_string()),
+    }
+  }
 }
 
 fn short_uuid(id: Uuid) -> String {
@@ -361,6 +371,13 @@ pub struct AuditFilter {
   pub target_unit_id: Option<Uuid>,
 }
 
+/// Keyset cursor for deterministic ascending pagination across `admin_audit_log`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditCursor {
+  pub created_at: DateTime<Utc>,
+  pub id: Uuid,
+}
+
 /// A stored audit log entry (read-back from the DB).
 #[derive(Debug, Clone)]
 pub struct AuditEntry {
@@ -417,6 +434,16 @@ pub trait AuditLogStore: Send + Sync {
 
   /// List audit entries matching `filter`, ordered newest-first.
   async fn list(&self, filter: AuditFilter, skip: i64, take: i64) -> Result<Vec<AuditEntry>, AuditError>;
+
+  /// List audit entries matching `filter` strictly after `after`, ordered
+  /// oldest-first (`created_at ASC, id ASC`) for cursor-paginated exports and
+  /// durable SIEM delivery without offset-drift or 500-row limits.
+  async fn list_cursor(
+    &self,
+    filter: AuditFilter,
+    after: Option<AuditCursor>,
+    limit: i64,
+  ) -> Result<Vec<AuditEntry>, AuditError>;
 
   /// Read one persisted entry by its stable ID; absence is not a storage failure.
   async fn get_by_id(&self, id: Uuid) -> Result<Option<AuditEntry>, AuditError>;

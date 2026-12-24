@@ -156,6 +156,27 @@
         setSubmitting(form, false);
         return;
       }
+      if (data && data.mfaRequired === true) {
+        if (data.enrollmentRequired) {
+          showError(
+            document.body.dataset.labelMfaEnrollmentRequired ||
+              "Multi-factor authentication enrollment is required before signing in.",
+          );
+          setSubmitting(form, false);
+          return;
+        }
+        const mfaForm = document.querySelector("[data-mcp-oauth-mfa-form]");
+        const tokenField = mfaForm?.querySelector("[data-mcp-oauth-mfa-token]");
+        if (mfaForm && tokenField && typeof data.challengeToken === "string") {
+          tokenField.value = data.challengeToken;
+          form.hidden = true;
+          mfaForm.hidden = false;
+          const codeField = mfaForm.querySelector('input[name="code"]');
+          if (codeField) codeField.focus();
+          setSubmitting(form, false);
+          return;
+        }
+      }
       if (
         data &&
         typeof data.redirectTo === "string" &&

@@ -21,13 +21,14 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import AxeBuilder from "@axe-core/playwright";
 import type {
   APIRequestContext,
   BrowserContext,
   Page,
   TestInfo,
 } from "@playwright/test";
+
+import { assertWcag21AA } from "../../../../webfrontend/shared/a11y-helper";
 
 import {
   type AdminRuntimeError,
@@ -41,6 +42,7 @@ import {
   injectRequestSessionCookies,
 } from "../../fixtures/auth";
 import { expect, test } from "../../fixtures/index";
+import { waitForAdminColorScheme } from "../../fixtures/theme";
 
 type ThemeMode = "light" | "dark" | "system";
 type EffectiveThemeProfile = {
@@ -118,12 +120,13 @@ const DETAIL_SURFACE_SCENARIOS: DetailSurfaceScenario[] = [
     },
   },
   {
-    routeId: "queue",
+    routeId: "performance",
     surfaceId: "queue-job-details",
     expectedDrawer: "job details",
     rootSelector: '[role="dialog"]',
     scrollSelector: '[role="dialog"] [data-myoxus-ui-role="drawer-content"]',
     open: async (page) => {
+      await page.getByTestId("performance-tab-queues").click();
       const row = page.locator('[data-myoxus-ui-role="queue-row"]').first();
       await expect(
         row,
@@ -352,13 +355,33 @@ function routeEvidenceKey(
   return `${themeMode}:${viewport}:${routeId}`;
 }
 
+function resolveAdminBundleDirs(): string[] {
+  const dirs: string[] = [];
+  if (process.env.MYOXUS_FRONTEND_ASSET_ROOT) {
+    dirs.push(path.join(process.env.MYOXUS_FRONTEND_ASSET_ROOT, "admin"));
+  }
+  const profilePath = process.env.MYOXUS_RUNTIME_PROFILE;
+  if (profilePath && existsSync(profilePath)) {
+    const profile = JSON.parse(readFileSync(profilePath, "utf8")) as {
+      environment?: { MYOXUS_FRONTEND_ASSET_ROOT?: string };
+    };
+    const root = profile.environment?.MYOXUS_FRONTEND_ASSET_ROOT;
+    if (root) {
+      dirs.push(path.join(root, "admin"));
+    }
+  }
+  dirs.push(...ADMIN_BUNDLE_DIRS);
+  return [...new Set(dirs)];
+}
+
 function resolveAdminBundleDir(): string {
-  const bundleDir = ADMIN_BUNDLE_DIRS.find((candidate) =>
+  const candidates = resolveAdminBundleDirs();
+  const bundleDir = candidates.find((candidate) =>
     existsSync(path.join(candidate, "assets-manifest.json")),
   );
   expect(
     bundleDir,
-    `admin bundle manifest must exist in one of: ${ADMIN_BUNDLE_DIRS.join(", ")}`,
+    `admin bundle manifest must exist in one of: ${candidates.join(", ")}`,
   ).toBeTruthy();
   return bundleDir!;
 }
@@ -2795,18 +2818,13 @@ async function runAuthenticatedRouteVisualCheck({
     routeSnapshots.push(snapshot);
     assertRouteSnapshot(snapshot);
 
-    const axe = await new AxeBuilder({ page }).include("body").analyze();
-    const critical = axe.violations.filter(
-      (violation) => violation.impact === "critical",
-    );
-    expect(
-      critical.flatMap((violation) =>
-        violation.nodes.map(
-          (node) =>
-            `${route.id}:${violation.id}:${node.target.join(" > ")}:${node.failureSummary ?? "no failure summary"}`,
-        ),
-      ),
-    ).toEqual([]);
+    if (themeMode === "light" || themeMode === "dark") {
+      await waitForAdminColorScheme(page, themeMode);
+    }
+    await assertWcag21AA(page, `${route.id} (${themeMode})`, {
+      include: "body",
+      expectSingleMain: true,
+    });
 
     await captureRouteEvidence(
       page,
@@ -3293,6 +3311,7 @@ test.describe("Admin UI facade live closeout sweep", () => {
     ).toBeTruthy();
 
     await openAdminRoute(page, dashboardRoute!);
+    await waitForAdminRouteAboveFoldContent(page, dashboardRoute!);
     const scrollRegression = await page.addStyleTag({
       content:
         ".admin-page-scroll-viewport{overflow-y:hidden!important;}.mantine-ScrollArea-viewport{overflow-y:hidden!important;}",
@@ -3304,6 +3323,7 @@ test.describe("Admin UI facade live closeout sweep", () => {
     await scrollRegression.evaluate((style) => style.remove());
 
     await openAdminRoute(page, dashboardRoute!);
+    await waitForAdminRouteAboveFoldContent(page, dashboardRoute!);
     const railRegression = await page.addStyleTag({
       content:
         '[data-myoxus-ui-role="admin-page-scroll-rail"]{max-width:640px!important;}',

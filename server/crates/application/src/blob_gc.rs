@@ -1242,6 +1242,14 @@ mod tests {
     async fn list(&self, _filter: AuditFilter, _skip: i64, _take: i64) -> Result<Vec<AuditEntry>, AuditError> {
       Ok(Vec::new())
     }
+    async fn list_cursor(
+      &self,
+      _filter: AuditFilter,
+      _after: Option<myoxus_domain::audit::AuditCursor>,
+      _limit: i64,
+    ) -> Result<Vec<AuditEntry>, AuditError> {
+      Ok(Vec::new())
+    }
     async fn count(&self, _filter: AuditFilter) -> Result<i64, AuditError> {
       Ok(0)
     }

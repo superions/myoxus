@@ -234,52 +234,7 @@ pub fn resolve_git_sync_policy(
   })
 }
 
-pub fn extract_git_repo_host(repo_url: &str) -> Option<String> {
-  fn host_from_authority(authority: &str) -> Option<String> {
-    let without_user = authority.rsplit('@').next().unwrap_or(authority).trim();
-    let host = if let Some(rest) = without_user.strip_prefix('[') {
-      let (ipv6, after) = rest.split_once(']')?;
-      if !after.is_empty() && !after.starts_with(':') {
-        return None;
-      }
-      ipv6.trim()
-    } else {
-      without_user.split(':').next().unwrap_or(without_user).trim()
-    };
-    if host.is_empty() {
-      None
-    } else {
-      Some(host.to_ascii_lowercase())
-    }
-  }
-
-  let repo_url = repo_url.trim();
-  if let Some(rest) = repo_url
-    .strip_prefix("https://")
-    .or_else(|| repo_url.strip_prefix("http://"))
-    .or_else(|| repo_url.strip_prefix("ssh://"))
-  {
-    let authority = rest.split('/').next().unwrap_or_default();
-    return host_from_authority(authority);
-  }
-
-  // SCP-style SSH URL with bracketed IPv6 literal (`git@[::1]:org/repo.git`).
-  if let Some((authority_prefix, _path)) = repo_url.split_once("]:")
-    && authority_prefix.contains("@[")
-    && !authority_prefix.contains('/')
-  {
-    return host_from_authority(&format!("{authority_prefix}]"));
-  }
-
-  if let Some((authority, _)) = repo_url.split_once(':')
-    && authority.contains('@')
-    && !authority.contains('/')
-  {
-    return host_from_authority(authority);
-  }
-
-  None
-}
+pub use myoxus_application::git_sync::lifecycle::extract_git_repo_host;
 
 #[cfg(test)]
 mod tests {

@@ -4,6 +4,21 @@
       "desc": "admin.config.adminI18n.defaultLocale.desc"
     }
   },
+  "audit": {
+    "siem.enabled": {
+      "desc": "admin.config.audit.siem.enabled.desc"
+    },
+    "siem.endpoint": {
+      "desc": "admin.config.audit.siem.endpoint.desc"
+    },
+    "siem.secret": {
+      "desc": "admin.config.audit.siem.secret.desc"
+    },
+    "siem.timeout_seconds": {
+      "desc": "admin.config.audit.siem.timeoutSeconds.desc",
+      "suffix": "s"
+    }
+  },
   "auth": {
     "allow_signup": {
       "desc": "admin.config.auth.allowSignup.desc"
@@ -17,6 +32,15 @@
     "dns_timeout_seconds": {
       "desc": "admin.config.auth.dnsTimeoutSeconds.desc",
       "suffix": "s"
+    },
+    "mfa.issuer": {
+      "desc": "admin.config.auth.mfa.issuer.desc"
+    },
+    "mfa.require_for_admins": {
+      "desc": "admin.config.auth.mfa.requireForAdmins.desc"
+    },
+    "mfa.require_for_local_users": {
+      "desc": "admin.config.auth.mfa.requireForLocalUsers.desc"
     },
     "password_requirements": {
       "desc": "admin.config.auth.passwordRequirements.desc"
@@ -33,6 +57,9 @@
     },
     "require_email_verification": {
       "desc": "admin.config.auth.requireEmailVerification.desc"
+    },
+    "scim.enabled": {
+      "desc": "admin.config.auth.scim.enabled.desc"
     }
   },
   "calendar": {

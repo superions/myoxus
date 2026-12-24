@@ -13,14 +13,12 @@ use reqwest::StatusCode;
 use reqwest::Url;
 use reqwest::header::LOCATION;
 use serde::Deserialize;
-use std::error::Error as StdError;
-use std::fmt;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::net::IpAddr;
 use std::time::Duration;
 use tracing::{debug, instrument, warn};
 
-use crate::tls::{ValidatedCaBundle, build_http_client_with_resolver};
+use crate::tls::ValidatedCaBundle;
+use crate::tls::ssrf::{build_public_ssrf_http_client, is_allowed_public_ip};
 
 const MAX_CIMD_RESPONSE_BYTES: usize = 64 * 1024;
 const MAX_CIMD_REDIRECTS: usize = 3;
@@ -28,90 +26,6 @@ const CIMD_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const CIMD_TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
 const CIMD_CACHE_MAX_CAPACITY: u64 = 256;
 const CIMD_CACHE_TTL: Duration = Duration::from_secs(300);
-
-#[derive(Debug)]
-struct BlockedAddressError(String);
-
-impl fmt::Display for BlockedAddressError {
-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.write_str(&self.0)
-  }
-}
-
-impl StdError for BlockedAddressError {}
-
-/// DNS resolver that rejects any non-public IP address at connection time so
-/// initial requests, redirects, and DNS rebinding can never reach loopback,
-/// RFC1918, link-local, CGNAT, or ULA destinations.
-#[derive(Clone, Copy)]
-struct CimdDnsResolver {
-  allow_loopback_for_tests: bool,
-}
-
-impl reqwest::dns::Resolve for CimdDnsResolver {
-  fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-    let hostname = name.as_str().to_owned();
-    let allow_loopback = self.allow_loopback_for_tests;
-    Box::pin(async move {
-      let resolved: Vec<SocketAddr> = tokio::net::lookup_host((hostname.as_str(), 0))
-        .await
-        .map_err(|err| {
-          Box::new(BlockedAddressError(format!("DNS lookup failed: {err}"))) as Box<dyn StdError + Send + Sync>
-        })?
-        .collect();
-      if resolved.is_empty() {
-        return Err(
-          Box::new(BlockedAddressError("DNS lookup returned no addresses".into())) as Box<dyn StdError + Send + Sync>
-        );
-      }
-      for addr in &resolved {
-        if !is_allowed_cimd_ip(addr.ip(), allow_loopback) {
-          return Err(Box::new(BlockedAddressError(
-            "CIMD destination resolves to a non-public address".into(),
-          )) as Box<dyn StdError + Send + Sync>);
-        }
-      }
-      Ok(Box::new(resolved.into_iter()) as reqwest::dns::Addrs)
-    })
-  }
-}
-
-fn is_allowed_cimd_ip(ip: IpAddr, allow_loopback: bool) -> bool {
-  if allow_loopback && ip.is_loopback() {
-    return true;
-  }
-  !is_non_public_ip(ip)
-}
-
-fn is_non_public_ip(address: IpAddr) -> bool {
-  match address {
-    IpAddr::V4(v4) => is_non_public_ipv4(v4),
-    IpAddr::V6(v6) => {
-      v6.is_loopback()
-        || v6.is_unspecified()
-        || v6.to_ipv4_mapped().is_some_and(is_non_public_ipv4)
-        || v6.is_unique_local()
-        || v6.is_unicast_link_local()
-        || v6.is_multicast()
-        || v6.segments()[0..2] == [0x2001, 0x0db8]
-    }
-  }
-}
-
-fn is_non_public_ipv4(address: Ipv4Addr) -> bool {
-  let [first, second, third, _] = address.octets();
-  address.is_loopback()
-    || address.is_unspecified()
-    || address.is_private()
-    || address.is_link_local()
-    || address.is_multicast()
-    || address.is_broadcast()
-    || address.is_documentation()
-    || (first == 100 && (64..=127).contains(&second))
-    || (first == 192 && second == 0 && third == 0)
-    || (first == 198 && matches!(second, 18 | 19))
-    || first >= 240
-}
 
 #[derive(Debug, Deserialize)]
 struct RawCimdDocument {
@@ -161,7 +75,7 @@ pub fn validate_cimd_url(raw: &str, allow_loopback: bool) -> Result<Url, McpOAut
     ));
   }
   if let Ok(ip) = stripped_host.parse::<IpAddr>()
-    && !is_allowed_cimd_ip(ip, allow_loopback)
+    && !is_allowed_public_ip(ip, allow_loopback)
   {
     return Err(McpOAuthError::InvalidClient(
       "CIMD host must not target a non-public IP address".into(),
@@ -286,14 +200,10 @@ impl ReqwestCimdClientResolver {
   fn build(ca_bundle: Option<&ValidatedCaBundle>, allow_loopback_for_tests: bool) -> Result<Self, String> {
     let builder = reqwest::Client::builder()
       .https_only(true)
-      .redirect(reqwest::redirect::Policy::none())
       .connect_timeout(CIMD_CONNECT_TIMEOUT)
       .timeout(CIMD_TOTAL_TIMEOUT)
       .user_agent("Myoxus-MCP-OAuth/1.0");
-    let resolver = Arc::new(CimdDnsResolver {
-      allow_loopback_for_tests,
-    });
-    let client = build_http_client_with_resolver(builder, ca_bundle, resolver)?;
+    let client = build_public_ssrf_http_client(builder, ca_bundle, allow_loopback_for_tests)?;
     let cache = Cache::builder()
       .max_capacity(CIMD_CACHE_MAX_CAPACITY)
       .time_to_live(CIMD_CACHE_TTL)

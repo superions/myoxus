@@ -1077,17 +1077,16 @@ impl WorkspaceImportRepository for PgWorkspaceImportRepository {
       return Ok(());
     }
     let mut tx = self.pool.begin().await.map_err(Self::storage)?;
-    let importing: bool = sqlx::query_scalar(
-      "SELECT EXISTS(
-         SELECT 1 FROM workspaces
-         WHERE id = $1 AND lifecycle_state = 'importing' AND deleted_at IS NULL
-       )",
+    let importing: Option<Uuid> = sqlx::query_scalar(
+      "SELECT id FROM workspaces
+       WHERE id = $1 AND lifecycle_state = 'importing' AND deleted_at IS NULL
+       FOR UPDATE",
     )
     .bind(workspace_id)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(Self::storage)?;
-    if !importing {
+    if importing.is_none() {
       return Err(AuthError::InvalidInput(
         "workspace import target is no longer in importing state".to_string(),
       ));
@@ -1095,29 +1094,56 @@ impl WorkspaceImportRepository for PgWorkspaceImportRepository {
     for (doc_id, hints) in docs {
       apply_okf_native_metadata_in_tx(&mut tx, workspace_id, *doc_id, actor_id, hints).await?;
     }
-    for overview in overviews {
-      sqlx::query(
-        r#"
-        INSERT INTO workspace_overview_documents (workspace_id, folder_id, doc_id, doc_kind)
-        VALUES ($1, $2, $3, 'overview')
-        ON CONFLICT (doc_id) DO NOTHING
-        "#,
-      )
-      .bind(workspace_id)
-      .bind(&overview.folder_id)
-      .bind(overview.doc_id)
-      .execute(&mut *tx)
-      .await
-      .map_err(Self::storage)?;
-    }
-    if !overviews.is_empty() {
-      sqlx::query("UPDATE workspaces SET overview_revision = overview_revision + 1, updated_at = now() WHERE id = $1")
-        .bind(workspace_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(Self::storage)?;
-    }
+    insert_new_workspace_overviews_in_tx(&mut tx, workspace_id, overviews).await?;
     tx.commit().await.map_err(Self::storage)
+  }
+
+  #[instrument(skip(self, overviews), fields(%workspace_id, overview_count = overviews.len()))]
+  async fn apply_new_workspace_overview_bindings(
+    &self,
+    workspace_id: WorkspaceId,
+    overviews: &[ExistingWorkspaceOverviewBinding],
+  ) -> AuthResult<()> {
+    if overviews.is_empty() {
+      return Ok(());
+    }
+    let mut tx = self.pool.begin().await.map_err(Self::storage)?;
+    let importing: Option<Uuid> = sqlx::query_scalar(
+      "SELECT id FROM workspaces
+       WHERE id = $1 AND lifecycle_state = 'importing' AND deleted_at IS NULL
+       FOR UPDATE",
+    )
+    .bind(workspace_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::storage)?;
+    if importing.is_none() {
+      return Err(AuthError::InvalidInput(
+        "workspace import target is no longer in importing state".to_string(),
+      ));
+    }
+    insert_new_workspace_overviews_in_tx(&mut tx, workspace_id, overviews).await?;
+    tx.commit().await.map_err(Self::storage)
+  }
+
+  #[instrument(skip(self), fields(%workspace_id, %doc_id))]
+  async fn unbind_importing_workspace_overview_doc(&self, workspace_id: WorkspaceId, doc_id: Uuid) -> AuthResult<()> {
+    sqlx::query(
+      r#"
+      DELETE FROM workspace_overview_documents AS wod
+      USING workspaces AS w
+      WHERE wod.workspace_id = $1
+        AND wod.doc_id = $2
+        AND w.id = wod.workspace_id
+        AND w.lifecycle_state = 'importing'
+      "#,
+    )
+    .bind(workspace_id)
+    .bind(doc_id)
+    .execute(&self.pool)
+    .await
+    .map_err(Self::storage)?;
+    Ok(())
   }
 
   /// Atomic single-transaction commit for Mode (a) OKF bundle imports into an
@@ -1835,6 +1861,45 @@ async fn apply_okf_native_metadata_in_tx(
         .execute(&mut **tx)
         .await
         .map_err(PgWorkspaceImportRepository::storage)?;
+    }
+  }
+  Ok(())
+}
+
+async fn insert_new_workspace_overviews_in_tx(
+  tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+  workspace_id: WorkspaceId,
+  overviews: &[ExistingWorkspaceOverviewBinding],
+) -> AuthResult<()> {
+  for overview in overviews {
+    sqlx::query(
+      r#"
+      INSERT INTO workspace_overview_documents (workspace_id, folder_id, doc_id, doc_kind)
+      VALUES ($1, $2, $3, 'overview')
+      ON CONFLICT (doc_id) DO NOTHING
+      "#,
+    )
+    .bind(workspace_id)
+    .bind(&overview.folder_id)
+    .bind(overview.doc_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(PgWorkspaceImportRepository::storage)?;
+  }
+  if !overviews.is_empty() {
+    let result = sqlx::query(
+      "UPDATE workspaces
+       SET overview_revision = overview_revision + 1, updated_at = now()
+       WHERE id = $1 AND lifecycle_state = 'importing' AND deleted_at IS NULL",
+    )
+    .bind(workspace_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(PgWorkspaceImportRepository::storage)?;
+    if result.rows_affected() != 1 {
+      return Err(AuthError::InvalidInput(
+        "workspace import target is no longer in importing state".to_string(),
+      ));
     }
   }
   Ok(())

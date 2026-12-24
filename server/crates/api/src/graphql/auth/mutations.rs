@@ -28,9 +28,10 @@ use super::{
   CommentUpdateInput, CopilotHistoriesType, CreateChatMessageInput, CreateChatSessionInput, DeleteAccount,
   DeleteDocumentPermanentlyInput, DeleteDocumentsPermanentlyInput, DeleteDocumentsPermanentlyPayload,
   DeleteSessionInput, EmptyWorkspaceTrashInput, GenerateAccessTokenInput, InviteLinkType, InviteResult, MentionInput,
-  MutationRoot, RemoveAvatar, ReplyCreateInput, ReplyObjectType, ReplyUpdateInput, RevealedAccessToken,
-  SelectionAnchorInput, UpdateChatSessionInput, UpdateUserInput, UpdateUserPreferencesInput, UpdateWorkspaceInput,
-  UserPreferencesType, UserType, WorkspaceInviteLinkExpireTime, WorkspaceInviteLinkType, WorkspaceRole, WorkspaceType,
+  MutationRoot, PasskeyCredentialType, RemoveAvatar, ReplyCreateInput, ReplyObjectType, ReplyUpdateInput,
+  RevealedAccessToken, SelectionAnchorInput, TotpEnrollmentSetupType, TotpRecoveryCodesPayload, UpdateChatSessionInput,
+  UpdateUserInput, UpdateUserPreferencesInput, UpdateWorkspaceInput, UserPreferencesType, UserType,
+  WorkspaceInviteLinkExpireTime, WorkspaceInviteLinkType, WorkspaceRole, WorkspaceType,
 };
 
 /// SC-M-02: Validate that a client-supplied callback URL belongs to the
@@ -350,6 +351,54 @@ impl MutationRoot {
 
   pub(crate) async fn delete_account(&self, ctx: &Context<'_>) -> Result<DeleteAccount> {
     user::delete_account(ctx).await
+  }
+
+  /// Begin local TOTP MFA enrollment and return the one-time secret and `otpauth://` URI.
+  pub(crate) async fn begin_totp_enrollment(&self, ctx: &Context<'_>) -> Result<TotpEnrollmentSetupType> {
+    user::begin_totp_enrollment(ctx).await
+  }
+
+  /// Confirm local TOTP MFA enrollment with a 6-digit code and return single-use recovery codes once.
+  pub(crate) async fn confirm_totp_enrollment(
+    &self,
+    ctx: &Context<'_>,
+    code: String,
+  ) -> Result<TotpRecoveryCodesPayload> {
+    user::confirm_totp_enrollment(ctx, code).await
+  }
+
+  /// Regenerate single-use MFA recovery codes after verifying a live TOTP code.
+  pub(crate) async fn regenerate_mfa_recovery_codes(
+    &self,
+    ctx: &Context<'_>,
+    code: String,
+  ) -> Result<TotpRecoveryCodesPayload> {
+    user::regenerate_mfa_recovery_codes(ctx, code).await
+  }
+
+  /// Disable local TOTP MFA after verifying a live TOTP or recovery code and rotate session epoch.
+  pub(crate) async fn disable_totp_mfa(&self, ctx: &Context<'_>, code: String) -> Result<bool> {
+    user::disable_totp_mfa(ctx, code).await
+  }
+
+  /// Rename a registered Passkey / WebAuthn credential owned by the caller.
+  pub(crate) async fn rename_passkey(&self, ctx: &Context<'_>, id: ID, label: String) -> Result<PasskeyCredentialType> {
+    user::rename_passkey(ctx, id, label).await
+  }
+
+  /// Delete a registered Passkey / WebAuthn credential owned by the caller.
+  pub(crate) async fn delete_passkey(&self, ctx: &Context<'_>, id: ID) -> Result<bool> {
+    user::delete_passkey(ctx, id).await
+  }
+
+  /// Revoke one active session owned by the caller (fails closed on foreign session IDs).
+  pub(crate) async fn revoke_active_session(&self, ctx: &Context<'_>, session_id: ID) -> Result<bool> {
+    user::revoke_active_session(ctx, session_id).await
+  }
+
+  /// Revoke all other active sessions owned by the caller, preserving the current session.
+  pub(crate) async fn revoke_other_sessions(&self, ctx: &Context<'_>) -> Result<i32> {
+    user::revoke_other_sessions(ctx).await
   }
 
   pub(crate) async fn generate_user_access_token(

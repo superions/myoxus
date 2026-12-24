@@ -1,6 +1,10 @@
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
 import { OAuth } from "@myoxus/core/components/myoxus/auth/oauth";
-import { AuthService, ServerService } from "@myoxus/core/modules/server";
+import {
+  AuthService,
+  isWebAuthnSupported,
+  ServerService,
+} from "@myoxus/core/modules/server";
 import type { AuthSessionStatus } from "@myoxus/core/modules/server/entities/session";
 import { canUseLocalWorkspaces } from "@myoxus/core/modules/workspace";
 import { ServerDeploymentType } from "@myoxus/graphql";
@@ -68,6 +72,8 @@ export const SignInStep = ({
   const authService = useService(AuthService);
   const showNativeLocalEntry = canUseLocalWorkspaces();
   const [isMutating, setIsMutating] = useState(false);
+  const [isPasskeyLoading, setIsPasskeyLoading] = useState(false);
+  const passkeySupported = isWebAuthnSupported();
 
   const [email, setEmail] = useState("");
 
@@ -124,6 +130,23 @@ export const SignInStep = ({
 
     setIsMutating(false);
   }, [authService, changeState, email]);
+
+  const onPasskeySignIn = useAsyncCallback(async () => {
+    if (isPasskeyLoading) return;
+    setIsPasskeyLoading(true);
+    try {
+      await authService.signInWithPasskey({
+        email: email.trim() || undefined,
+      });
+    } catch (err: any) {
+      notify.error({
+        title: t["com.myoxus.auth.toast.title.failed"](),
+        message: err?.message ?? String(err),
+      });
+    } finally {
+      setIsPasskeyLoading(false);
+    }
+  }, [authService, email, isPasskeyLoading, t]);
 
   const onAddStandalone = useCallback(() => {
     changeState((prev) => ({
@@ -183,6 +206,19 @@ export const SignInStep = ({
         >
           {t["com.myoxus.auth.sign.email.continue"]()}
         </Button>
+
+        {passkeySupported ? (
+          <Button
+            size="large"
+            variant="secondary"
+            data-testid="passkey-sign-in-button"
+            block
+            loading={isPasskeyLoading}
+            onClick={onPasskeySignIn}
+          >
+            {t["com.myoxus.auth.passkey.sign-in"]()}
+          </Button>
+        ) : null}
 
         {(!isStandalone || BUILD_CONFIG.isElectron) && (
           <>

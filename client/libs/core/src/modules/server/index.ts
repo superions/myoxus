@@ -3,7 +3,12 @@ export type { AuthAccountInfo } from "./entities/session";
 export { AccountChanged } from "./events/account-changed";
 export { AccountLoggedIn } from "./events/account-logged-in";
 export { AccountLoggedOut } from "./events/account-logged-out";
-export { AuthProvider } from "./provider/auth";
+export {
+  AuthProvider,
+  type MfaLoginChallenge,
+  type SignInPasswordResult,
+} from "./provider/auth";
+export { isWebAuthnSupported } from "./webauthn-browser";
 export { ValidatorProvider } from "./provider/validator";
 export { ServerScope } from "./scopes/server";
 export { AccessTokenService } from "./services/access-token";

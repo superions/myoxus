@@ -557,7 +557,7 @@ describe("Database Cells", () => {
           </SWRConfigProvider>
         </FrameworkRoot>,
       );
-      fireEvent.click(screen.getByRole("button", { name: "Starts" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Starts:/ }));
       fireEvent.click(
         await screen.findByRole("button", {
           name: "12 July 2030",
@@ -611,7 +611,7 @@ describe("Database Cells", () => {
         await waitFor(() =>
           expect(
             screen
-              .getByRole("button", { name: "Starts" })
+              .getByRole("button", { name: /^Starts:/ })
               .getAttribute("aria-expanded"),
           ).toBe("false"),
         );
@@ -620,7 +620,7 @@ describe("Database Cells", () => {
             throw new Error("MIX_DATABASE_CELL_VALUE_INVALID");
           return { workspace: { databaseRowReminders: [] } };
         });
-        fireEvent.click(screen.getByRole("button", { name: "Starts" }));
+        fireEvent.click(screen.getByRole("button", { name: /^Starts:/ }));
         fireEvent.click(
           await screen.findByRole("button", {
             name: "13 July 2030",
@@ -632,14 +632,14 @@ describe("Database Cells", () => {
         );
         await screen.findByText("Operation failed");
         expect(
-          screen.getByRole("button", { name: "Starts" }).textContent,
+          screen.getByRole("button", { name: /^Starts:/ }).textContent,
         ).toContain("07/13/2030");
         expect(
           gql.mock.calls.filter(
             ([request]) => request.query === updateDatabaseCellValueMutation,
           ),
         ).toHaveLength(2);
-        fireEvent.click(screen.getByRole("button", { name: "Starts" }));
+        fireEvent.click(screen.getByRole("button", { name: /^Starts:/ }));
         expect(
           gql.mock.calls.filter(
             ([request]) => request.query === updateDatabaseCellValueMutation,
@@ -2296,7 +2296,7 @@ test.each([true])(
       </FrameworkRoot>,
     );
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "A Assigned person" }));
+    await user.click(screen.getByRole("button", { name: "Assigned person" }));
     await user.click(
       await screen.findByRole("button", {
         name: "Remove Assigned person",

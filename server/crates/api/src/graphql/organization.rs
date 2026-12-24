@@ -123,6 +123,7 @@ pub enum OrganizationUnitMemberSourceEnum {
   Manual,
   Import,
   Oidc,
+  Saml,
   Ldap,
   Scim,
 }
@@ -133,6 +134,7 @@ impl From<OrganizationUnitMemberSource> for OrganizationUnitMemberSourceEnum {
       OrganizationUnitMemberSource::Manual => Self::Manual,
       OrganizationUnitMemberSource::Import => Self::Import,
       OrganizationUnitMemberSource::Oidc => Self::Oidc,
+      OrganizationUnitMemberSource::Saml => Self::Saml,
       OrganizationUnitMemberSource::Ldap => Self::Ldap,
       OrganizationUnitMemberSource::Scim => Self::Scim,
     }

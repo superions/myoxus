@@ -1069,6 +1069,38 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
         "../migrations/1140_git_sync_file_baselines_and_promotions.sql"
       )),
     ),
+    (
+      1141,
+      "saml sso foundation",
+      sha384(include_bytes!("../migrations/1141_saml_sso_foundation.sql")),
+    ),
+    (
+      1142,
+      "user mfa totp",
+      sha384(include_bytes!("../migrations/1142_user_mfa_totp.sql")),
+    ),
+    (
+      1143,
+      "user webauthn credentials",
+      sha384(include_bytes!("../migrations/1143_user_webauthn_credentials.sql")),
+    ),
+    (
+      1144,
+      "workspace import notion confluence",
+      sha384(include_bytes!(
+        "../migrations/1144_workspace_import_notion_confluence.sql"
+      )),
+    ),
+    (
+      1145,
+      "scim provisioning",
+      sha384(include_bytes!("../migrations/1145_scim_provisioning.sql")),
+    ),
+    (
+      1146,
+      "audit siem watermark",
+      sha384(include_bytes!("../migrations/1146_audit_siem_watermark.sql")),
+    ),
   ]
 }
 
@@ -1358,6 +1390,60 @@ async fn assert_forward_schema(pool: &PgPool) {
     git_sync_baselines_and_promotions_contract,
     (true, true, true, true, true, true, true, true)
   );
+  let saml_member_source_exists: bool = sqlx::query_scalar(
+    "SELECT EXISTS(
+       SELECT 1
+         FROM pg_enum e
+         JOIN pg_type t ON t.oid = e.enumtypid
+         JOIN pg_namespace n ON n.oid = t.typnamespace
+        WHERE n.nspname = 'public'
+          AND t.typname = 'organization_unit_member_source'
+          AND e.enumlabel = 'saml'
+     )",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("read migration 1141 organization_unit_member_source saml enum value");
+  assert!(saml_member_source_exists);
+  let mfa_triggers: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname IN ('user_mfa_totp', 'user_mfa_recovery_codes', 'user_webauthn_credentials', 'scim_user_mappings') AND t.tgname = 'guard_account_user_id' AND NOT t.tgisinternal",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("read migration 1142/1143/1145 operational account guard triggers");
+  assert_eq!(mfa_triggers, 4);
+  let scim_token_guard_triggers: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'scim_tokens' AND NOT t.tgisinternal",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("verify scim_tokens.created_by has no operational account trigger");
+  assert_eq!(scim_token_guard_triggers, 0);
+  let audit_siem_watermark_row: (i64, bool) = sqlx::query_as(
+    "SELECT (SELECT count(*) FROM public.audit_siem_watermark WHERE id = 1),
+            to_regclass('public.idx_admin_audit_log_created_id') IS NOT NULL",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("verify migration 1146 audit_siem_watermark singleton and composite cursor index");
+  assert_eq!(audit_siem_watermark_row, (1, true));
+  let import_selected_format_def: String = sqlx::query_scalar(
+    "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'workspace_imports_selected_format_check' AND convalidated",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("read migration 1144 workspace_imports_selected_format_check");
+  assert!(import_selected_format_def.contains("'notion_zip'"));
+  assert!(import_selected_format_def.contains("'confluence_zip'"));
+  let import_existing_guard_def: String = sqlx::query_scalar(
+    "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'workspace_imports_existing_format_guard' AND convalidated",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("read workspace_imports_existing_format_guard");
+  assert!(import_existing_guard_def.contains("'okf_bundle'"));
+  assert!(!import_existing_guard_def.contains("'notion_zip'"));
+  assert!(!import_existing_guard_def.contains("'confluence_zip'"));
   let guide_contract: Vec<(String, i32, String)> = sqlx::query_as(
     "SELECT e.slug, e.builder_version, e.provisioning_mode FROM template_catalog_entries e WHERE e.source = 'builtin' AND e.apply_to_new_workspaces IS NOT NULL AND e.slug IN ('agile-retro', 'agile-standup', 'databases-guide-myoxus', 'getting-started-myoxus', 'meeting-notes', 'meeting-templates-myoxus', 'using-folders-myoxus', 'welcome-myoxus') ORDER BY e.slug",
   )

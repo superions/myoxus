@@ -17,10 +17,12 @@ export function BrowserWarning({
   onClose: () => void;
   message: ReactNode;
 }) {
+  const t = useI18n();
   if (!show) return null;
   return (
     <Group
-      component="aside"
+      component="div"
+      role="status"
       align="center"
       justify="center"
       wrap="nowrap"
@@ -30,7 +32,7 @@ export function BrowserWarning({
         width: "100%",
         padding: `var(--mantine-spacing-xs) var(--mantine-spacing-sm)`,
         background: cssVar("backgroundWarningColor"),
-        color: cssVar("warningColor"),
+        color: cssVar("textPrimaryColor"),
       }}
       data-myoxus-ui-role="browser-warning"
     >
@@ -43,7 +45,7 @@ export function BrowserWarning({
         {message}
       </MyoxusText>
       <IconButton
-        aria-label="Close browser warning"
+        aria-label={t["com.myoxus.peek-view-controls.close"]()}
         icon={<CloseIcon />}
         onClick={onClose}
         size="default"
@@ -81,7 +83,8 @@ export function LocalDemoTips({
 
   return (
     <Group
-      component="aside"
+      component="div"
+      role="alert"
       align="center"
       justify="space-between"
       gap="md"
@@ -93,7 +96,7 @@ export function LocalDemoTips({
         width: "100%",
         padding: `calc(var(--mantine-spacing-2xs) + var(--mantine-spacing-xs)) var(--mantine-spacing-sm)`,
         background: cssVar("backgroundErrorColor"),
-        color: cssVar("errorColor"),
+        color: cssVar("textPrimaryColor"),
       }}
       data-myoxus-ui-role="local-demo-tips"
     >
@@ -122,7 +125,7 @@ export function LocalDemoTips({
           {buttonLabel}
         </Button>
         <IconButton
-          aria-label="Close local demo tips"
+          aria-label={t["com.myoxus.peek-view-controls.close"]()}
           onClick={onClose}
           size="default"
           data-testid="local-demo-tips-close-button"

@@ -1238,9 +1238,12 @@ async fn export_docs_json_is_clean_and_preserves_current_client_shaped_markdown(
   .execute(&pool)
   .await
   .expect("promote actor to Owner for OKF Mode (a) import");
+  let redis_url = std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://localhost:6380".to_string());
+  let redis_namespace = format!("myoxus:cli-export-test:{user_id}");
   let _okf_preview_enqueued = support::cli_command()
     .env("MYOXUS__DATABASE__URL", database_url())
-    .env("MYOXUS__REDIS__URL", std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://localhost:6380".to_string()))
+    .env("MYOXUS__REDIS__URL", &redis_url)
+    .env("MYOXUS__REDIS__NAMESPACE", &redis_namespace)
     .env("MYOXUS__STORAGE__ROOT", storage_dir.path())
     .arg("workspace")
     .arg("import")
@@ -1276,7 +1279,8 @@ async fn export_docs_json_is_clean_and_preserves_current_client_shaped_markdown(
   assert_eq!(queued_row.5, "queued");
   let okf_status = support::cli_command()
     .env("MYOXUS__DATABASE__URL", database_url())
-    .env("MYOXUS__REDIS__URL", std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://localhost:6380".to_string()))
+    .env("MYOXUS__REDIS__URL", &redis_url)
+    .env("MYOXUS__REDIS__NAMESPACE", &redis_namespace)
     .env("MYOXUS__STORAGE__ROOT", storage_dir.path())
     .arg("--json")
     .arg("workspace")
@@ -1296,13 +1300,136 @@ async fn export_docs_json_is_clean_and_preserves_current_client_shaped_markdown(
   assert_eq!(status_json["selectedFormat"], serde_json::json!("okf_bundle"));
   assert_eq!(status_json["targetMode"], serde_json::json!("existing_workspace"));
   assert_eq!(status_json["placementMode"], serde_json::json!("new_subfolder"));
+
+  // Stage & enqueue `--format notion` and `--format confluence` through the CLI
+  // (using `--wait-seconds 1` since no standalone worker runs in CLI tests),
+  // verify `workspace_imports` rows + `status --json`, and verify fail-closed
+  // rejection when `--target-workspace-id` is passed for either format.
+  let import_fixtures_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    .join("../workspace_import/tests/fixtures");
+  for (cli_format, expected_db_format, fixture_name) in [
+    ("notion", "notion_zip", "notion-workspace-html-valid.zip"),
+    ("confluence", "confluence_zip", "confluence-space-xml-valid.zip"),
+  ] {
+    let fixture_path = import_fixtures_dir.join(fixture_name);
+    let _enqueued = support::cli_command()
+      .env("MYOXUS__DATABASE__URL", database_url())
+      .env("MYOXUS__REDIS__URL", &redis_url)
+      .env("MYOXUS__REDIS__NAMESPACE", &redis_namespace)
+      .env("MYOXUS__STORAGE__ROOT", storage_dir.path())
+      .arg("workspace")
+      .arg("import")
+      .arg("preview")
+      .arg("--file")
+      .arg(&fixture_path)
+      .arg("--actor-id")
+      .arg(user_id.to_string())
+      .arg("--format")
+      .arg(cli_format)
+      .arg("--wait-seconds")
+      .arg("1")
+      .output()
+      .expect("run CLI workspace import preview");
+    let row: (Uuid, String, String, String) = sqlx::query_as(
+      "SELECT id, selected_format, target_mode, status
+       FROM workspace_imports
+       WHERE actor_id = $1 AND selected_format = $2
+       ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(expected_db_format)
+    .fetch_one(&pool)
+    .await
+    .unwrap_or_else(|err| panic!("CLI --format {cli_format} must enqueue a durable workspace_imports row: {err}"));
+    assert_eq!(row.1, expected_db_format);
+    assert_eq!(row.2, "new_workspace");
+    assert_eq!(row.3, "queued");
+    let status_out = support::cli_command()
+      .env("MYOXUS__DATABASE__URL", database_url())
+      .env("MYOXUS__REDIS__URL", &redis_url)
+      .env("MYOXUS__REDIS__NAMESPACE", &redis_namespace)
+      .env("MYOXUS__STORAGE__ROOT", storage_dir.path())
+      .arg("--json")
+      .arg("workspace")
+      .arg("import")
+      .arg("status")
+      .arg("--import-id")
+      .arg(row.0.to_string())
+      .output()
+      .expect("run CLI workspace import status");
+    assert!(
+      status_out.status.success(),
+      "CLI --format {cli_format} status failed: {}",
+      String::from_utf8_lossy(&status_out.stderr)
+    );
+    let status_val: serde_json::Value =
+      serde_json::from_slice(&status_out.stdout).expect("parse CLI workspace import status JSON");
+    assert_eq!(status_val["selectedFormat"], serde_json::json!(expected_db_format));
+    assert_eq!(status_val["targetMode"], serde_json::json!("new_workspace"));
+
+    let rejected_existing = support::cli_command()
+      .env("MYOXUS__DATABASE__URL", database_url())
+      .env("MYOXUS__REDIS__URL", &redis_url)
+      .env("MYOXUS__REDIS__NAMESPACE", &redis_namespace)
+      .env("MYOXUS__STORAGE__ROOT", storage_dir.path())
+      .arg("workspace")
+      .arg("import")
+      .arg("preview")
+      .arg("--file")
+      .arg(&fixture_path)
+      .arg("--actor-id")
+      .arg(user_id.to_string())
+      .arg("--format")
+      .arg(cli_format)
+      .arg("--target-workspace-id")
+      .arg(reimport_workspace.to_string())
+      .arg("--wait-seconds")
+      .arg("1")
+      .output()
+      .expect("run rejected CLI existing-workspace import");
+    let rejected_stderr = String::from_utf8_lossy(&rejected_existing.stderr);
+    assert!(
+      !rejected_existing.status.success(),
+      "CLI --format {cli_format} must reject --target-workspace-id"
+    );
+    assert!(
+      rejected_stderr.contains("existing_workspace targetMode is only supported for okf_bundle imports"),
+      "CLI --format {cli_format} must fail closed with explicit targetMode error, got stderr: {rejected_stderr}"
+    );
+    assert!(
+      !rejected_stderr.contains("timed out waiting"),
+      "CLI --format {cli_format} rejected command must fail before enqueuing, got stderr: {rejected_stderr}"
+    );
+    let leaked_existing_rows: i64 = sqlx::query_scalar(
+      "SELECT count(*) FROM workspace_imports
+       WHERE actor_id = $1 AND selected_format = $2 AND target_mode = 'existing_workspace'",
+    )
+    .bind(user_id)
+    .bind(expected_db_format)
+    .fetch_one(&pool)
+    .await
+    .expect("count rejected existing_workspace rows");
+    assert_eq!(
+      leaked_existing_rows, 0,
+      "rejected CLI --format {cli_format} --target-workspace-id must not create any workspace_imports row"
+    );
+  }
+
+  }).await;
   sqlx::query("DELETE FROM workspace_imports WHERE actor_id = $1")
     .bind(user_id)
     .execute(&pool)
     .await
-    .expect("cleanup CLI OKF import records");
-
-  }).await;
+    .expect("cleanup CLI workspace_import records");
+  let cleanup_redis_url = std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://localhost:6380".to_string());
+  let cleanup_namespace = format!("myoxus:cli-export-test:{user_id}");
+  for prefix in [format!("bull:{cleanup_namespace}"), cleanup_namespace] {
+    let redis = myoxus_infrastructure::redis::RedisAdapter::new(&cleanup_redis_url, &prefix)
+      .expect("connect CLI test Redis namespace for cleanup");
+    myoxus_application::ports::RedisPort::delete_by_pattern(&redis, "*")
+      .await
+      .expect("clean CLI test Redis namespace");
+  }
   for cleanup_workspace in [workspace_id, reimport_workspace] {
     sqlx::query("DELETE FROM blobs WHERE workspace_id=$1")
       .bind(cleanup_workspace)

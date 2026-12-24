@@ -37,9 +37,7 @@ const EmbeddingProgress: React.FC<EmbeddingProgressProps> = ({ status }) => {
         "com.myoxus.settings.workspace.indexer-embedding.embedding.progress.loading-sync-status"
       ]()
     : synced
-      ? t[
-          "com.myoxus.settings.workspace.indexer-embedding.embedding.progress.synced"
-        ]()
+      ? t["com.myoxus.common.synced"]()
       : t[
           "com.myoxus.settings.workspace.indexer-embedding.embedding.progress.syncing"
         ]();

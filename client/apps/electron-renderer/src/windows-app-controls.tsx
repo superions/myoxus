@@ -55,6 +55,7 @@ export const WindowsAppControls = () => {
             : t["com.myoxus.desktop.window-controls.maximize"]()
         }
         control="maximize"
+        data-window-state={isExpanded ? "expanded" : "normal"}
         onClick={handleMaximizeApp}
       >
         {isExpanded ? (

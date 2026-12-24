@@ -33,6 +33,7 @@ pub fn build_registered_workers(config: &AppConfig, availability: RegisteredWork
     W::cron(R::CleanNotifications, "0 30 0 * * *", serde_json::json!({})),
     W::cron(R::CleanPendingBlobs, "0 45 0 * * *", serde_json::json!({})),
     W::cron(R::CleanOutbox, "0 0 1 * * *", serde_json::json!({})),
+    W::cron(R::CleanAuditLogs, "0 15 1 * * *", serde_json::json!({})),
     W::cron(R::CleanMergedUpdates, "0 0 2 * * *", serde_json::json!({})),
     W::cron(R::CleanGitRepos, "0 0 3 * * *", serde_json::json!({})),
     W::cron(R::CleanSessionLinks, "0 0 3 * * *", serde_json::json!({})),

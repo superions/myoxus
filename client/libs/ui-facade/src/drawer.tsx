@@ -90,8 +90,9 @@ export function Drawer({
         "aria-label":
           closeButtonLabel ?? t["com.myoxus.peek-view-controls.close"](),
       }}
-      aria-label={ariaLabel}
-      aria-describedby={description ? descriptionId : undefined}
+      attributes={
+        ariaLabel ? { content: { "aria-label": ariaLabel } } : undefined
+      }
       className={className}
       classNames={{ content: className }}
       styles={{ content: style }}

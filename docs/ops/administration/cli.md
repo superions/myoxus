@@ -37,15 +37,48 @@ Use `myoxus-cli <command> --help` for the exhaustive argument reference.
 
 ## Audit log
 
-`audit list` and `audit get` read the existing operator audit log directly from
-PostgreSQL. They require no API, Redis, storage service or CLI principal; the
-normal database credentials and bootstrap TLS configuration still apply.
+`audit list`, `audit get`, and `audit export` read the existing operator audit
+log directly from PostgreSQL. They require no API, Redis, storage service or CLI
+principal; the normal database credentials and bootstrap TLS configuration still
+apply.
 
 ```bash
 myoxus-cli audit list --category organization --limit 20
 myoxus-cli audit list --event-key-prefix database. --from 2026-10-01T00:00:00Z
 myoxus-cli audit get <event-uuid>
+myoxus-cli audit export --format ndjson --from 2026-10-01T00:00:00Z --to 2026-10-31T23:59:59Z
 ```
+
+`audit export --format ndjson` accepts the same filter flags as `audit list`
+(`--from`, `--to`, `--event-key-prefix`, `--actor-user-id`, `--actor-kind`,
+`--credential-type`, `--credential-id`, `--target-type`, `--target-id`,
+`--category`, `--target-unit-id`), streams matching entries in ascending
+`(created_at, id)` order via keyset cursor pagination without the 500-row
+`list` cap, and recursively redacts sensitive JSON leaf values (`***REDACTED***`)
+for safe downstream SIEM ingestion.
+
+## Privacy (GDPR Art. 15 & Art. 17)
+
+`privacy export-user` and `privacy erase-user` consolidate data-subject access
+and erasure workflows directly against PostgreSQL and configured object storage:
+
+```bash
+myoxus-cli privacy export-user <user-uuid-or-email> --output /protected/path/export-dir
+myoxus-cli privacy erase-user <user-uuid-or-email> --confirm \
+  --anonymize-name "Deleted User" [--transfer-shared-to-system]
+```
+
+`export-user` creates the destination directory with mode `0700`, writes 12
+non-secret JSON domain files plus `manifest.json` (with SHA-256 checksums) with
+mode `0600`, and strictly excludes password hashes, TOTP secrets, recovery-code
+hashes, OAuth/calendar tokens, CSRF tokens, WebAuthn COSE keys, and avatar
+storage keys. `erase-user` delegates to `AdminUserService::delete_with_options`,
+refuses erasure while the user owns shared workspaces unless
+`--transfer-shared-to-system` is supplied, atomically applies `--anonymize-name`
+inside the terminal `UPDATE users` statement (complying with
+`users_preserve_deleted_identity`), purges raw telemetry and credentials in the
+same transaction, and deletes any captured `avatars/<key>` blob post-commit
+without logging or auditing the key.
 
 `list` supports `--from`/`--to` (inclusive RFC 3339 timestamps),
 `--event-key-prefix`, `--actor-user-id`, `--actor-kind` (`user`, `system`,
@@ -158,6 +191,7 @@ printf '%s\n' "$PASSWORD" | myoxus-cli users set-password user@example.com --pas
 myoxus-cli users reset-link user@example.com
 myoxus-cli users set-admin user@example.com --admin
 myoxus-cli users set-admin user@example.com --admin false
+myoxus-cli users reset-mfa user@example.com --confirm
 myoxus-cli users delete user@example.com --confirm
 ```
 
@@ -185,6 +219,11 @@ workspace state). It does not delete the account or silently repair/retry it.
 Passwords are accepted only from stdin, an owner-only regular file,
 or a hidden interactive prompt. Plaintext credentials must never be supplied as
 arguments, emitted as output, or written to logs.
+
+`users reset-mfa <id-or-email> --confirm` clears local TOTP MFA enrollment,
+recovery codes, and pending MFA challenges for lockout recovery, revokes the
+user's active sessions (rotating `UserSessionEpoch`), and writes an `auth`
+audit entry (`auth.mfa.cli_reset`).
 
 `users delete <id-or-email> --confirm` permanently deletes the account and its
 credentials through the shared auth/content transaction and cache barrier. It
@@ -638,25 +677,41 @@ myoxus-cli workspace import status --import-id <import-id>
 myoxus-cli workspace import cleanup --import-id <import-id>
 ```
 
-For ZIP preparation, recovery reports and backup boundaries, see
-[Obsidian vault interchange](../data/backup-and-restore.md#obsidian-vault-interchange).
+For ZIP preparation, migration boundaries, recovery reports, and backup scope,
+see [Obsidian vault interchange](../data/backup-and-restore.md#obsidian-vault-interchange),
+[Notion workspace import](../data/backup-and-restore.md#notion-workspace-import),
+and [Confluence space import](../data/backup-and-restore.md#confluence-space-import).
 
-An Obsidian vault is an explicit source format because an arbitrary ZIP cannot
-be identified safely as a vault. ZIP the vault contents, not a wrapper folder,
-then preview or apply it through the same lifecycle:
+Obsidian vaults, Notion workspace exports, Confluence space exports, and OKF
+v0.3 bundles require an explicit `--format` flag because arbitrary ZIP archives
+cannot be classified safely by extension alone:
 
 ```bash
+# Obsidian vault ZIP (new workspace only; ZIP vault contents, not a wrapper folder)
 myoxus-cli workspace import preview --file <vault.zip> --actor-id <user-id> --format obsidian
 myoxus-cli workspace import apply --file <vault.zip> --actor-id <user-id> --format obsidian
+
+# Notion workspace ZIP (HTML or Markdown & CSV; new workspace only)
+myoxus-cli workspace import preview --file <notion-export.zip> --actor-id <user-id> --format notion
+myoxus-cli workspace import apply --file <notion-export.zip> --actor-id <user-id> --format notion
+
+# Confluence space ZIP (HTML or XML; new workspace only)
+myoxus-cli workspace import preview --file <confluence-space.zip> --actor-id <user-id> --format confluence
+myoxus-cli workspace import apply --file <confluence-space.zip> --actor-id <user-id> --format confluence
+
+# OKF v0.3 bundle (.zip or .tar.gz; new workspace or --target-workspace-id)
+myoxus-cli workspace import preview --file <bundle.zip> --actor-id <user-id> --format okf
+myoxus-cli workspace import apply --file <bundle.zip> --actor-id <user-id> --format okf
 ```
 
 Preview reports the proposed new workspace, counts, exclusions, blocking
-findings and every normalized or source-preserved construct. Apply repeats the
-bound preview plan and creates one new server-owned workspace; it never merges
-into an existing workspace. A failed or cancelled apply uses the normal
-compensation lifecycle, and `status`/`cleanup` retain their existing operator
-recovery roles. The CLI uploads opaque parts and invokes the Application
-service; it contains no second vault converter.
+findings, and normalized or omitted constructs. For `--format obsidian`,
+`--format notion`, and `--format confluence`, Apply always creates one new
+server-owned workspace and rejects `--target-workspace-id` fail-closed before
+staging. A failed or cancelled apply uses the normal compensation lifecycle,
+and `status`/`cleanup` retain their existing operator recovery roles. The CLI
+uploads opaque parts and invokes the Application service; it contains no second
+format converter.
 
 Each `preview --file` or `apply --file` invocation stages a fresh job; `apply`
 previews that new job itself, not a previous preview's ID. Worker retries within

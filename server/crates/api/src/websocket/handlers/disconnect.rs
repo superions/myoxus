@@ -82,6 +82,7 @@ fn handle_disconnect(
   SOCKET_CLIENT_VERSIONS.remove(&socket_id);
   SOCKET_CLIENT_CONTEXTS.remove(&socket_id);
   SOCKET_SESSION_MAP.remove(&socket_id);
+  super::super::state::remove_socket_ref(&socket_id);
   super::super::state::cancel_socket_doc_loads(
     &socket_id,
     myoxus_application::doc::DocLoadCancellationReason::Disconnect,
@@ -92,6 +93,7 @@ fn handle_disconnect(
   for mut entry in WORKSPACE_SESSIONS.iter_mut() {
     entry.value_mut().remove(&socket_id);
   }
+  WORKSPACE_SESSIONS.retain(|_, sockets| !sockets.is_empty());
 
   // SC-M-01: Async Redis cleanup for cross-instance workspace sessions.
   if adapter.is_some() || io.is_some() {

@@ -294,9 +294,14 @@ async fn inv_organization_unit_delete_preview_reports_each_reference_family_inde
   sqlx::query("INSERT INTO app_configs (id, value) VALUES ($1, $2)")
     .bind(&provider_key)
     .bind(json!({
+      "clientId": "lifecycle-client",
+      "clientSecret": "lifecycle-secret",
+      "authUrl": "https://idp.example.com/authorize",
+      "tokenUrl": "https://idp.example.com/token",
+      "userinfoUrl": "https://idp.example.com/userinfo",
       "groupMapping": {
         "enabled": true,
-        "mappings": [{ "group": "lifecycle", "targetUnitId": oidc_unit }]
+        "mappings": [{ "providerGroup": "lifecycle", "targetUnitId": oidc_unit }]
       }
     }))
     .execute(&pool)
@@ -313,6 +318,46 @@ async fn inv_organization_unit_delete_preview_reports_each_reference_family_inde
     .execute(&pool)
     .await
     .expect("OIDC OU cleanup");
+
+  let saml_unit = unit(&pool, "disabled").await;
+  sqlx::query(
+    "INSERT INTO app_configs (id, value) VALUES ('auth.saml.group_mapping', $1)
+     ON CONFLICT (id) DO UPDATE SET value = EXCLUDED.value",
+  )
+  .bind(json!({
+    "enabled": true,
+    "mappings": [{ "providerGroup": "saml-lifecycle", "targetUnitId": saml_unit }]
+  }))
+  .execute(&pool)
+  .await
+  .expect("SAML mapping reference");
+  assert_only_blocker(&repo, saml_unit, OrganizationUnitDeletionBlockerCode::OidcGroupMappings).await;
+  sqlx::query("DELETE FROM app_configs WHERE id = 'auth.saml.group_mapping'")
+    .execute(&pool)
+    .await
+    .expect("SAML config cleanup");
+
+  let startup_saml_repo = PgOrganizationUnitLifecycleRepository::new(pool.clone(), json!({}))
+    .with_startup_saml_group_mapping(myoxus_contracts::saml_config::SamlGroupMappingConfig {
+      enabled: true,
+      mappings: vec![myoxus_contracts::oauth_config::OAuthGroupMappingRuleConfig {
+        provider_group: "startup-saml-group".to_string(),
+        target_unit_id: saml_unit.to_string(),
+        role: None,
+      }],
+      ..Default::default()
+    });
+  assert_only_blocker(
+    &startup_saml_repo,
+    saml_unit,
+    OrganizationUnitDeletionBlockerCode::OidcGroupMappings,
+  )
+  .await;
+  sqlx::query("DELETE FROM organization_unit WHERE id = $1")
+    .bind(saml_unit)
+    .execute(&pool)
+    .await
+    .expect("SAML OU cleanup");
 
   sqlx::query("DELETE FROM users WHERE id = $1")
     .bind(fixture_user)

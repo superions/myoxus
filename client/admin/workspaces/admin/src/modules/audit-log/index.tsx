@@ -13,7 +13,7 @@ import {
   type AuditLogFilterInput,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { RotateCcw } from "@myoxus/icons/react";
+import { RotateCcw, Settings2Icon } from "@myoxus/icons/react";
 import {
   Badge,
   Button,
@@ -41,6 +41,7 @@ import { AdminPageFrame, AdminPageScroll } from "../admin-shell";
 import { auditActorLabel, auditTargetLabel, eventLabel } from "./audit-labels";
 import { AuditDetailDrawer } from "./components/audit-detail-drawer";
 import { AuditRowDiffCell } from "./components/audit-row";
+import { AuditSettingsDrawer } from "./components/audit-settings-drawer";
 import { AuditPaginatedTable } from "./components/audit-table-section";
 
 const PAGE_SIZE = 50;
@@ -159,6 +160,7 @@ export function AuditLogPage() {
   const [filterResetKey, setFilterResetKey] = useState(0);
   const [selectedEntry, setSelectedEntry] =
     useState<AdminAuditLogEntryType | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const filter: AuditLogFilterInput = useMemo(() => {
     const next: AuditLogFilterInput = {};
@@ -396,9 +398,20 @@ export function AuditLogPage() {
       <AdminPageScroll>
         <Stack>
           <Stack component="section">
-            <SettingsSectionHeading>
-              {i18n.t("admin.audit-log.filter.title")}
-            </SettingsSectionHeading>
+            <Group justify="space-between" align="center" wrap="wrap">
+              <SettingsSectionHeading>
+                {i18n.t("admin.audit-log.filter.title")}
+              </SettingsSectionHeading>
+              <Button
+                type="button"
+                variant="secondary"
+                prefix={<Settings2Icon aria-hidden="true" />}
+                data-testid="audit-open-settings-button"
+                onClick={() => setSettingsOpen(true)}
+              >
+                {i18n.t("admin.audit-log.settings.open-button")}
+              </Button>
+            </Group>
             <SimpleGrid cols={3}>
               <FormSelect
                 id="audit-category"
@@ -670,6 +683,10 @@ export function AuditLogPage() {
       <AuditDetailDrawer
         entry={selectedEntry}
         onClose={() => setSelectedEntry(null)}
+      />
+      <AuditSettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
       />
     </AdminPageFrame>
   );

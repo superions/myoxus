@@ -34,6 +34,7 @@ pub const ADMIN_QUEUE_NAMES: &[&str] = &[
   "database",
   "workspace-automation",
   "workspace-content-operation",
+  crate::runtime::workers::AUDIT_SIEM_QUEUE,
 ];
 
 #[derive(Clone, Debug, Serialize)]

@@ -1420,7 +1420,7 @@ describe("canonical Task detail consuming native Row editors", () => {
       expect(due.dataset.databaseFieldId).toBe("task-due");
       expect(f.dueFocused).toHaveBeenLastCalledWith(1);
       act(() => f.focusDue(undefined));
-      screen.getByRole("button", { name: "Title" }).focus();
+      screen.getByRole("button", { name: /^Title:/ }).focus();
       expect(document.activeElement).not.toBe(due);
       act(() => f.focusDue(2));
       await waitFor(() => expect(document.activeElement).toBe(due));
@@ -1480,7 +1480,7 @@ describe("canonical Task detail consuming native Row editors", () => {
 
   test("retains a dirty title through remote readback and transient failure, but removes denied actions", async () => {
     const f = fixture();
-    await screen.findByRole("button", { name: "Title" });
+    await screen.findByRole("button", { name: /^Title:/ });
     const rowReads = () =>
       owner.gql.mock.calls.filter(
         ([request]) => request.query === databaseRowQuery,
@@ -1492,7 +1492,7 @@ describe("canonical Task detail consuming native Row editors", () => {
       }),
     );
     await waitFor(() => expect(rowReads()).toBe(beforeJoin + 1));
-    fireEvent.click(await screen.findByRole("button", { name: "Title" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Title:/ }));
     const input = screen.getByRole("textbox", { name: "Title" });
     fireEvent.change(input, { target: { value: "Owned unsaved title" } });
     f.remoteTitle("Another actor title");
@@ -1643,9 +1643,9 @@ test("one shared section pages server counts and opens/backtracks children and a
   child.focus();
   await user.keyboard("{Enter}");
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Title" }).textContent).toContain(
-      "Subtask 21",
-    ),
+    expect(
+      screen.getByRole("button", { name: /^Title:/ }).textContent,
+    ).toContain("Subtask 21"),
   );
   expect(screen.getAllByTestId("database-row-detail-content")).toHaveLength(1);
   // Parent navigation uses a fresh authorized Task summary in the same surface.
@@ -1654,9 +1654,9 @@ test("one shared section pages server counts and opens/backtracks children and a
   });
   await user.click(parent);
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Title" }).textContent).toContain(
-      rows[0]!.row.title,
-    ),
+    expect(
+      screen.getByRole("button", { name: /^Title:/ }).textContent,
+    ).toContain(rows[0]!.row.title),
   );
   await user.click(screen.getByRole("button", { name: "Back" }));
   const restoredParent = await screen.findByRole("button", {
@@ -1721,9 +1721,9 @@ test("one shared section pages server counts and opens/backtracks children and a
   ).toHaveLength(0);
   await user.click(created);
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Title" }).textContent).toContain(
-      "New independently actionable child",
-    ),
+    expect(
+      screen.getByRole("button", { name: /^Title:/ }).textContent,
+    ).toContain("New independently actionable child"),
   );
   expect(screen.getAllByTestId("database-row-detail-content")).toHaveLength(1);
   expect(f.createCount()).toBe(1);
@@ -1759,9 +1759,9 @@ test("an unknown Add keeps its private attempt through candidate Open/Back and c
   });
   await user.click(candidate);
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Title" }).textContent).toContain(
-      "Uncertain subtask draft",
-    ),
+    expect(
+      screen.getByRole("button", { name: /^Title:/ }).textContent,
+    ).toContain("Uncertain subtask draft"),
   );
   await user.click(screen.getByRole("button", { name: "Back" }));
   section = await screen.findByTestId("database-task-relations");
@@ -1844,7 +1844,7 @@ describe("native Task following menu", () => {
         request.variables.input.fieldId === "watchers",
     );
   async function openRowMenu() {
-    await screen.findByRole("button", { name: "Title" });
+    await screen.findByRole("button", { name: /^Title:/ });
     fireEvent.click(
       await screen.findByRole("button", { name: "Task actions" }),
     );
@@ -1928,12 +1928,12 @@ describe("native Task following menu", () => {
 
 test("a reopened Task detail reauthorizes before rendering a warm private Row", async () => {
   const f = fixture();
-  await screen.findByRole("button", { name: "Title" });
+  await screen.findByRole("button", { name: /^Title:/ });
   f.fail(new Error("MIX_DATABASE_FORBIDDEN"));
   act(() => f.remountDetail());
-  expect(screen.queryByRole("button", { name: "Title" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Title:/ })).toBeNull();
   expect(
     await screen.findByText("You do not have access to this row."),
   ).not.toBeNull();
-  expect(screen.queryByRole("button", { name: "Title" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Title:/ })).toBeNull();
 });

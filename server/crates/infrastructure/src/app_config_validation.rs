@@ -604,6 +604,107 @@ pub(crate) fn validate_config_value_shape(module: &str, key: &str, value: &serde
       }
       None
     }
+    ("auth", "mfa.issuer") => {
+      let Some(raw) = value.as_str() else {
+        return Some("auth.mfa.issuer must be a string".to_string());
+      };
+      let trimmed = raw.trim();
+      if trimmed.is_empty() || trimmed.len() > MAX_LEN_IDENTIFIER {
+        return Some(format!(
+          "auth.mfa.issuer must be between 1 and {MAX_LEN_IDENTIFIER} characters"
+        ));
+      }
+      if trimmed.contains(':') || trimmed.chars().any(char::is_control) || contains_dangerous_pattern(trimmed) {
+        return Some("auth.mfa.issuer must not contain ':', control characters, or unsafe markup".to_string());
+      }
+      None
+    }
+    // SAML 2.0 Service Provider configuration validation
+    ("auth", "saml.display_name") => value
+      .as_str()
+      .ok_or_else(|| "auth.saml.display_name must be a string".to_string())
+      .and_then(|s| myoxus_contracts::saml_config::validate_saml_display_name(s).map_err(|e| e.to_string()))
+      .err(),
+    ("auth", "saml.sp_entity_id") => value
+      .as_str()
+      .ok_or_else(|| "auth.saml.sp_entity_id must be a string".to_string())
+      .and_then(|s| {
+        myoxus_contracts::saml_config::validate_saml_optional_entity_id("sp_entity_id", s).map_err(|e| e.to_string())
+      })
+      .err(),
+    ("auth", "saml.idp_entity_id") => value
+      .as_str()
+      .ok_or_else(|| "auth.saml.idp_entity_id must be a string".to_string())
+      .and_then(|s| {
+        myoxus_contracts::saml_config::validate_saml_optional_entity_id("idp_entity_id", s).map_err(|e| e.to_string())
+      })
+      .err(),
+    ("auth", "saml.idp_sso_url") => value
+      .as_str()
+      .ok_or_else(|| "auth.saml.idp_sso_url must be a string".to_string())
+      .and_then(|s| {
+        myoxus_contracts::saml_config::validate_saml_https_url("idp_sso_url", s, false).map_err(|e| e.to_string())
+      })
+      .err(),
+    ("auth", "saml.idp_metadata_url") => value
+      .as_str()
+      .ok_or_else(|| "auth.saml.idp_metadata_url must be a string".to_string())
+      .and_then(|s| {
+        myoxus_contracts::saml_config::validate_saml_https_url("idp_metadata_url", s, false).map_err(|e| e.to_string())
+      })
+      .err(),
+    ("auth", "saml.idp_signing_certs") => {
+      let Some(arr) = value.as_array() else {
+        return Some("auth.saml.idp_signing_certs must be an array of X.509 certificate strings".to_string());
+      };
+      let mut certs = Vec::with_capacity(arr.len());
+      for item in arr {
+        let Some(s) = item.as_str() else {
+          return Some("auth.saml.idp_signing_certs: every item must be a string".to_string());
+        };
+        certs.push(s.to_string());
+      }
+      myoxus_contracts::saml_config::validate_saml_idp_signing_certs(&certs)
+        .err()
+        .map(|e| e.to_string())
+    }
+    ("auth", "saml.sp_signing_cert") => value
+      .as_str()
+      .ok_or_else(|| "auth.saml.sp_signing_cert must be a string".to_string())
+      .and_then(|s| {
+        if s.trim().is_empty() {
+          Ok(())
+        } else {
+          myoxus_contracts::saml_config::validate_saml_certificate("sp_signing_cert", s).map_err(|e| e.to_string())
+        }
+      })
+      .err(),
+    ("auth", "saml.sp_private_key") => value
+      .as_str()
+      .ok_or_else(|| "auth.saml.sp_private_key must be a string".to_string())
+      .and_then(|s| myoxus_contracts::saml_config::validate_saml_private_key(s).map_err(|e| e.to_string()))
+      .err(),
+    ("auth", "saml.name_id_format") => value
+      .as_str()
+      .ok_or_else(|| "auth.saml.name_id_format must be a string".to_string())
+      .and_then(|s| myoxus_contracts::saml_config::validate_saml_name_id_format(s).map_err(|e| e.to_string()))
+      .err(),
+    ("auth", "saml.attribute_mapping") => {
+      if let Some(error) = validate_object_bounds(module, key, value, 16, 4_096) {
+        return Some(error);
+      }
+      myoxus_contracts::saml_config::decode_saml_attribute_mapping(value.clone())
+        .err()
+        .map(|e| e.to_string())
+    }
+    ("auth", "saml.group_mapping") => {
+      if let Some(error) = validate_object_bounds(module, key, value, 32, 65_536) {
+        return Some(error);
+      }
+      myoxus_contracts::saml_config::decode_saml_group_mapping(value.clone())
+        .err()
+        .map(|e| e.to_string())
+    }
     // Git Sync policy validation
     ("git_sync", "allowed_directions") => {
       if let Some(error) = validate_string_array(module, key, value, 10, MAX_LEN_IDENTIFIER) {
@@ -1198,11 +1299,18 @@ pub(crate) fn validate_config_value_shape(module: &str, key: &str, value: &serde
     ("git_sync", "retention_days") => validate_number_bounds(module, key, value, 1, 30),
 
     // Cleanup retention numbers
+    ("cleanup", "audit_retention_days") => validate_number_bounds(module, key, value, 0, 36500),
     ("cleanup", "deleted_overview_retention_days") => validate_number_bounds(module, key, value, 1, 3650),
     ("cleanup", "history_retention_days") => validate_number_bounds(module, key, value, 1, 3650),
     ("cleanup", "notification_retention_days") => validate_number_bounds(module, key, value, 1, 3650),
     ("cleanup", "pending_blob_retention_hours") => validate_number_bounds(module, key, value, 1, 8760),
     ("cleanup", "outbox_retention_days") => validate_number_bounds(module, key, value, 1, 3650),
+
+    // Audit SIEM webhook configuration
+    ("audit", "siem.enabled") => (!value.is_boolean()).then(|| "audit.siem.enabled must be a boolean".to_string()),
+    ("audit", "siem.endpoint") => validate_url_field(module, key, value, true),
+    ("audit", "siem.secret") => validate_string_field(module, key, value, MAX_LEN_SECRET),
+    ("audit", "siem.timeout_seconds") => validate_number_bounds(module, key, value, 1, 60),
 
     // --- Array max-length hardening -------------------------------------
     ("websocket", "eio_ping_interval_seconds") | ("websocket", "eio_ping_timeout_seconds") => {

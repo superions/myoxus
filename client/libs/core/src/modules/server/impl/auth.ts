@@ -54,7 +54,7 @@ export function configureDefaultAuthProvider(framework: Framework) {
         const body: Record<string, unknown> = { ...rest };
         body.website = honeypot ?? "";
 
-        await fetchService.fetch("/api/auth/sign-in", {
+        const res = await fetchService.fetch("/api/auth/sign-in", {
           method: "POST",
           body: JSON.stringify(body),
           headers: {
@@ -62,6 +62,21 @@ export function configureDefaultAuthProvider(framework: Framework) {
             ...headers,
           },
         });
+        const data = (await res.json().catch(() => null)) as {
+          mfaRequired?: boolean;
+          challengeToken?: string;
+          methods?: string[];
+          enrollmentRequired?: boolean;
+        } | null;
+        if (data?.mfaRequired && data.challengeToken) {
+          return {
+            mfaRequired: true,
+            challengeToken: data.challengeToken,
+            methods: Array.isArray(data.methods) ? data.methods : [],
+            enrollmentRequired: Boolean(data.enrollmentRequired),
+          };
+        }
+        return { mfaRequired: false };
       },
       async signOut() {
         await signOutSharedAuthSession(fetchService.fetch);

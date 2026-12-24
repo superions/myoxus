@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Read-only operator access to the existing audit store.
 
+use std::io::{self, BufWriter, Write};
+
 use chrono::{DateTime, Utc};
-use clap::{Args, Subcommand};
-use myoxus_domain::audit::{AuditActorKind, AuditCategory, AuditEntry, AuditFilter, AuditLogStore};
+use clap::{Args, Subcommand, ValueEnum};
+use myoxus_application::audit::AuditExportRecord;
+use myoxus_domain::audit::{AuditActorKind, AuditCategory, AuditCursor, AuditEntry, AuditFilter, AuditLogStore};
 use myoxus_infrastructure::audit::PgAuditLogStore;
 use serde::Serialize;
 use sqlx::PgPool;
@@ -12,16 +15,26 @@ use uuid::Uuid;
 
 use crate::output::{print_json, print_table};
 
+const EXPORT_PAGE_SIZE: i64 = 500;
+
 #[derive(Subcommand)]
 pub enum AuditCommand {
   /// List matching events, newest first (inclusive time bounds).
   List(AuditListArgs),
   /// Read one event by its UUID; missing events exit unsuccessfully.
   Get { id: Uuid },
+  /// Stream matching events in ascending order using cursor pagination without
+  /// the 500-row `list` cap; sensitive JSON leaves are recursively redacted.
+  Export(AuditExportArgs),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum AuditExportFormat {
+  Ndjson,
 }
 
 #[derive(Args)]
-pub struct AuditListArgs {
+pub struct AuditFilterArgs {
   /// Inclusive lower timestamp bound (RFC 3339).
   #[arg(long)]
   from: Option<DateTime<Utc>>,
@@ -48,23 +61,66 @@ pub struct AuditListArgs {
   category: Option<AuditCategory>,
   #[arg(long)]
   target_unit_id: Option<Uuid>,
+}
+
+impl AuditFilterArgs {
+  fn validate_bounds(&self) -> Result<(), clap::Error> {
+    if matches!((self.from, self.to), (Some(from), Some(to)) if from > to) {
+      return Err(clap::Error::raw(
+        clap::error::ErrorKind::ValueValidation,
+        "--from must be earlier than or equal to --to",
+      ));
+    }
+    Ok(())
+  }
+
+  fn into_filter(self) -> AuditFilter {
+    AuditFilter {
+      from: self.from,
+      to: self.to,
+      // The store uses SQL LIKE. A CLI prefix is literal, including the
+      // underscores found in existing event names; it is not a wildcard query.
+      event_key_prefix: self
+        .event_key_prefix
+        .map(|value| value.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")),
+      actor_user_id: self.actor_user_id,
+      actor_kind: self.actor_kind,
+      credential_type: self.credential_type,
+      credential_id: self.credential_id,
+      target_type: self.target_type,
+      target_id: self.target_id,
+      category: self.category,
+      target_unit_id: self.target_unit_id,
+    }
+  }
+}
+
+#[derive(Args)]
+pub struct AuditListArgs {
+  #[command(flatten)]
+  filter: AuditFilterArgs,
   /// Maximum number of events (1–500).
   #[arg(long, default_value = "100", value_parser = clap::value_parser!(u16).range(1..=500))]
   limit: u16,
 }
 
+#[derive(Args)]
+pub struct AuditExportArgs {
+  /// Output serialization format.
+  #[arg(long, value_enum, default_value_t = AuditExportFormat::Ndjson)]
+  format: AuditExportFormat,
+  #[command(flatten)]
+  filter: AuditFilterArgs,
+}
+
 impl AuditCommand {
   /// Cross-argument validation runs before loading configuration or connecting.
   pub fn validate(&self) -> Result<(), clap::Error> {
-    if let Self::List(args) = self {
-      if matches!((args.from, args.to), (Some(from), Some(to)) if from > to) {
-        return Err(clap::Error::raw(
-          clap::error::ErrorKind::ValueValidation,
-          "--from must be earlier than or equal to --to",
-        ));
-      }
+    match self {
+      Self::List(args) => args.filter.validate_bounds(),
+      Self::Export(args) => args.filter.validate_bounds(),
+      Self::Get { .. } => Ok(()),
     }
-    Ok(())
   }
 }
 
@@ -156,23 +212,7 @@ pub async fn run(command: AuditCommand, pool: &PgPool, json: bool) -> anyhow::Re
   let store = PgAuditLogStore::new(pool.clone());
   match command {
     AuditCommand::List(args) => {
-      let filter = AuditFilter {
-        from: args.from,
-        to: args.to,
-        // The store uses SQL LIKE. A CLI prefix is literal, including the
-        // underscores found in existing event names; it is not a wildcard query.
-        event_key_prefix: args
-          .event_key_prefix
-          .map(|value| value.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")),
-        actor_user_id: args.actor_user_id,
-        actor_kind: args.actor_kind,
-        credential_type: args.credential_type,
-        credential_id: args.credential_id,
-        target_type: args.target_type,
-        target_id: args.target_id,
-        category: args.category,
-        target_unit_id: args.target_unit_id,
-      };
+      let filter = args.filter.into_filter();
       let entries: Vec<EntryOutput> = store
         .list(filter, 0, i64::from(args.limit))
         .await
@@ -190,6 +230,37 @@ pub async fn run(command: AuditCommand, pool: &PgPool, json: bool) -> anyhow::Re
           print_entry(entry)?;
         }
       }
+    }
+    AuditCommand::Export(args) => {
+      let AuditExportFormat::Ndjson = args.format;
+      let filter = args.filter.into_filter();
+      let stdout = io::stdout();
+      let mut writer = BufWriter::new(stdout.lock());
+      let mut cursor: Option<AuditCursor> = None;
+      loop {
+        let page = store
+          .list_cursor(filter.clone(), cursor, EXPORT_PAGE_SIZE)
+          .await
+          .map_err(|_| anyhow::anyhow!("could not export audit log"))?;
+        if page.is_empty() {
+          break;
+        }
+        for entry in &page {
+          let record = AuditExportRecord::from(entry);
+          serde_json::to_writer(&mut writer, &record)?;
+          writer.write_all(b"\n")?;
+        }
+        writer.flush()?;
+        let last = page.last().expect("non-empty page");
+        cursor = Some(AuditCursor {
+          created_at: last.created_at,
+          id: last.id,
+        });
+        if (page.len() as i64) < EXPORT_PAGE_SIZE {
+          break;
+        }
+      }
+      writer.flush()?;
     }
     AuditCommand::Get { id } => {
       let entry = store

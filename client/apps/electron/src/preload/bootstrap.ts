@@ -18,7 +18,7 @@ listenWorkerApis();
 
 // Preloads run in the isolated renderer world. Keep DOM types out of Main.
 declare const window: EventTarget;
-declare const document: {
+declare const document: EventTarget & {
   documentElement: {
     style: { setProperty(name: string, value: string): void };
   } | null;
@@ -41,4 +41,8 @@ if (process.platform === "darwin" && appInfo.windowName === "main") {
     once: true,
   });
   window.addEventListener("resize", syncTrafficLights);
+  // Hidden tabs and the loading shell share per-origin zoom and must reconcile
+  // their reserve immediately when revealed or unhidden.
+  document.addEventListener("visibilitychange", syncTrafficLights);
+  window.addEventListener("focus", syncTrafficLights);
 }

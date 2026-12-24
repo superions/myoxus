@@ -198,7 +198,7 @@ function makeDocMutationQuick(mode: "delete-permanent" | "restore" | "trash") {
               await ops.restoreFromTrash(doc.id);
               UI.notify({
                 title: t["com.myoxus.toastMessage.restored"]({
-                  title: doc.title$.value || "Untitled",
+                  title: doc.title$.value || t["Untitled"](),
                 }),
               });
             }).catch(console.error)
@@ -402,6 +402,7 @@ export const MoreMenuButton = ({
   docId: string;
   iconProps?: UI.IconButtonProps;
 }) => {
+  const t = useI18n();
   const showMore = useLiveData(
     useContext(DocExplorerContext).showMoreOperation$,
   );
@@ -418,6 +419,9 @@ export const MoreMenuButton = ({
     <MoreMenu {...menuProps} docId={docId}>
       <UI.IconButton
         {...safeIconProps}
+        aria-label={
+          safeIconProps["aria-label"] ?? t["com.myoxus.common.more-actions"]()
+        }
         data-testid="doc-list-operation-button"
         icon={<MoreVerticalIcon />}
         onClick={handleTriggerClick}

@@ -193,7 +193,7 @@ export const PlainTextDocGroupHeader = ({
         {children ?? groupId}
       </UI.MyoxusText>
       {status}
-      <UI.MyoxusText component="span" tone="tertiary" typographySlot="nav">
+      <UI.MyoxusText component="span" tone="secondary" typographySlot="nav">
         {`· ${docCount}`}
       </UI.MyoxusText>
     </>
@@ -223,9 +223,7 @@ export const PlainTextDocGroupHeader = ({
     >
       <UI.IconButton
         aria-expanded={!collapsed}
-        aria-label={t[
-          collapsed ? "admin.common.expand" : "admin.common.collapse"
-        ]()}
+        aria-label={t[collapsed ? "Expand" : "Collapse"]()}
         icon={
           <Arrow
             aria-hidden="true"

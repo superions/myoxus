@@ -12,6 +12,8 @@ pub enum WorkspaceImportFormat {
   SnapshotZip,
   ObsidianZip,
   OkfBundle,
+  NotionZip,
+  ConfluenceZip,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -21,6 +23,12 @@ pub enum DecodedDocumentContent {
   SnapshotBlocks(Vec<yjs::PortableSnapshotBlock>),
   /// Validated UTF-8 Markdown retained for Application-owned preparation.
   MarkdownUtf8(Vec<u8>),
+  /// Validated UTF-8 HTML retained for Application-owned preparation (Notion/Confluence).
+  HtmlUtf8(Vec<u8>),
+  /// Validated UTF-8 CSV table retained for Application-owned Database projection.
+  CsvUtf8(Vec<u8>),
+  /// Validated UTF-8 Confluence storage-format XHTML retained for Application-owned conversion.
+  ConfluenceXhtmlUtf8(Vec<u8>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -48,6 +56,13 @@ pub struct DecodedAsset {
   pub source_key: String,
   pub size_bytes: u64,
   pub content_hash: String,
+  /// Optional logical aliases (e.g. Confluence XML
+  /// `attachments/<pageId>/<filename>` mapping to the archive's
+  /// `attachments/<pageId>/<attachmentId>/<version>` payload) so downstream
+  /// body converters and MIME/SVG checks can resolve filenames and extensions
+  /// while keeping `source_key` equal to the exact archive path.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub alias_keys: Vec<String>,
 }
 
 /// Counts for explicitly non-portable source categories. Only allowlisted
@@ -85,6 +100,15 @@ pub struct DecodedWorkspace {
   /// normalization, when all non-ignored archive entries lived under one root.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub unwrapped_root_dir: Option<String>,
+  /// Optional source identity of the space/workspace homepage (e.g. Confluence
+  /// `space.homePage` or Notion root overview page) when declared by the source.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub homepage_source_id: Option<String>,
+  /// Optional source space key (e.g. Confluence `Space.key` or
+  /// `exportDescriptor.properties` `spaceKey`) used by downstream converters
+  /// to distinguish local vs cross-space links cleanly.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub space_key: Option<String>,
   pub omitted_counts: DecodedOmittedObjectCounts,
   pub diagnostics: Vec<WorkspaceImportDiagnostic>,
 }

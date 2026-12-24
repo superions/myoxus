@@ -67,13 +67,14 @@ mod validation;
 mod tests;
 
 pub use auth::{
-  AdminI18nConfig, AuthConfig, CalendarConfig, CalendarWebhookConfig, CaptchaConfig, CleanupConfig, ClientConfig,
-  ClientVersionControlConfig, CorsConfig, CryptoConfig, DatabaseConfig, DatabasesConfig, DocConfig,
-  DocExperimentalConfig, DocHistoryConfig, DocIngressConfig, DocServiceConfig, DocumentGraphConfig,
-  DocumentVersioningConfig, FallbackSmtpConfig, FlagsConfig, HttpConfig, I18nConfig, IndexerConfig, JournalConfig,
-  MailConfig, McpConfig, McpOAuthConfig, OAuthConfig, PasswordRequirementsConfig, ServerConfig, TemplateRegistryConfig,
-  TemplateRegistryZipLimitsConfig, TemplatesConfig, ThrottleConfig, ThrottlePoliciesConfig, ThrottlePolicyConfig,
-  WebSocketConfig, WorkspaceAutomationConfig, WorkspaceConfig, resolve_password_reset_ttl_seconds,
+  AdminI18nConfig, AuditConfig, AuditSiemRuntimeConfig, AuthConfig, CalendarConfig, CalendarWebhookConfig,
+  CaptchaConfig, CleanupConfig, ClientConfig, ClientVersionControlConfig, CorsConfig, CryptoConfig, DatabaseConfig,
+  DatabasesConfig, DocConfig, DocExperimentalConfig, DocHistoryConfig, DocIngressConfig, DocServiceConfig,
+  DocumentGraphConfig, DocumentVersioningConfig, FallbackSmtpConfig, FlagsConfig, HttpConfig, I18nConfig,
+  IndexerConfig, JournalConfig, MailConfig, McpConfig, McpOAuthConfig, OAuthConfig, PasswordRequirementsConfig,
+  ServerConfig, TemplateRegistryConfig, TemplateRegistryZipLimitsConfig, TemplatesConfig, ThrottleConfig,
+  ThrottlePoliciesConfig, ThrottlePolicyConfig, WebSocketConfig, WorkspaceAutomationConfig, WorkspaceConfig,
+  resolve_password_reset_ttl_seconds,
 };
 pub use compatibility::{
   BillingPlan, BillingRecurring, BillingStatus, BillingVariant, CompatibilityBillingConfig,
@@ -98,10 +99,12 @@ pub use publishing::{
   PreviewConfig, PublicPublishingConfig, PublicPublishingPagefindConfig, PublicPublishingSiteShellConfig,
   PublicPublishingSocialCardsConfig,
 };
-pub use redis_cache::{RedisConfig, RedisRole, RedisRoleConfig, RedisRolesConfig, RedisSessionCacheConfig};
+pub use redis_cache::{
+  RedisConfig, RedisRole, RedisRoleConfig, RedisRolesConfig, RedisSentinelConfig, RedisSessionCacheConfig,
+};
 pub use storage_logging::{
-  BrandingConfig, LogRotation, LoggingConfig, METRICS_CATEGORIES, MetricsConfig, StorageBackend, StorageConfig,
-  StorageGcConfig, TELEMETRY_CATEGORIES, TelemetryConfig,
+  BrandingConfig, LogRotation, LoggingConfig, METRICS_CATEGORIES, MetricsConfig, OtlpTracingConfig, StorageBackend,
+  StorageConfig, StorageGcConfig, TELEMETRY_CATEGORIES, TelemetryConfig, TracingConfig,
 };
 
 use compatibility::{load_features_file, strip_unsupported_static_features};
@@ -160,6 +163,8 @@ pub struct AppConfig {
   #[serde(default)]
   pub logging: LoggingConfig,
   #[serde(default)]
+  pub tracing: TracingConfig,
+  #[serde(default)]
   pub public_publishing: PublicPublishingConfig,
   #[serde(default)]
   pub preview: PreviewConfig,
@@ -179,6 +184,8 @@ pub struct AppConfig {
   pub flags: FlagsConfig,
   #[serde(default)]
   pub cleanup: CleanupConfig,
+  #[serde(default)]
+  pub audit: AuditConfig,
   #[serde(default)]
   pub document_versioning: DocumentVersioningConfig,
   #[serde(default)]
@@ -400,6 +407,11 @@ impl AppConfig {
         return Err(ConfigError::Message(
           "tls.additional_ca_bundle_path cannot be authored by a database override".to_string(),
         ));
+      }
+      if path.starts_with("tracing.otlp.") || path.starts_with("redis.sentinel.") {
+        return Err(ConfigError::Message(format!(
+          "{path} is FileOnly and cannot be authored by a database override"
+        )));
       }
       set_serialized_config_path(&mut value, path, override_value.clone())?;
     }

@@ -728,7 +728,7 @@ async fn oidc_group_mapping_syncs_revokes_and_preserves_manual_ou_memberships() 
   let state = oauth_state(&app, "nonce-missing").await;
   let capture = SsoLogCapture::default();
   let subscriber = tracing_subscriber::fmt()
-    .with_env_filter("off,myoxus_application::auth=debug,myoxus_api::auth=debug,myoxus_api::handlers::middleware=debug,myoxus_application::organization::oidc_sync=debug")
+    .with_env_filter("off,myoxus_application::auth=debug,myoxus_api::auth=debug,myoxus_api::handlers::middleware=debug,myoxus_application::organization::idp_group_sync=debug")
     .with_ansi(false).without_time().with_writer(capture.clone()).finish();
   let (status, body) = oauth_callback(&app, "missing-groups-login", &state, "nonce-missing")
     .with_subscriber(subscriber)

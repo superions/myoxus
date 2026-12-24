@@ -19,9 +19,11 @@
 //! Extracted from `mod.rs` in P107-D.
 
 use dashmap::DashMap;
+use socketioxide::extract::SocketRef;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
+use tracing::debug;
 use uuid::Uuid;
 
 use super::types::SpaceType;
@@ -110,6 +112,11 @@ pub(super) static SOCKET_CLIENT_VERSIONS: LazyLock<DashMap<String, String>> = La
 /// Authentication creates this entry; disconnect/revocation removes it.
 static SOCKET_DOC_LOAD_STATES: LazyLock<DashMap<String, SocketDocLoadState>> = LazyLock::new(DashMap::new);
 
+/// Live authenticated socket handles indexed by socket ID so committed
+/// session/user revocations disconnect active sockets immediately instead of
+/// leaving stale WebSockets open until the next client-side drop.
+static SOCKET_REFS: LazyLock<DashMap<String, SocketRef>> = LazyLock::new(DashMap::new);
+
 /// P-DB-29B-C: per-socket Database presence records.
 ///
 /// One transport can serve several Database embeds. Membership and focus must
@@ -144,6 +151,62 @@ impl Drop for SocketDocLoadGuard {
 
 pub(super) fn register_socket_doc_load_state(socket_id: &str) {
   SOCKET_DOC_LOAD_STATES.insert(socket_id.to_string(), SocketDocLoadState::default());
+}
+
+/// Borrow the socket-owned cancellation signal registered at authentication time.
+///
+/// Returns `None` once disconnect, session revocation, or shutdown has removed
+/// the socket state so late per-socket fanout loops never spawn detached tasks.
+pub(super) fn socket_cancellation(socket_id: &str) -> Option<DocLoadCancellation> {
+  SOCKET_DOC_LOAD_STATES
+    .get(socket_id)
+    .map(|state| state.cancellation.clone())
+}
+
+pub(super) fn is_socket_doc_load_active(socket_id: &str) -> bool {
+  SOCKET_DOC_LOAD_STATES.contains_key(socket_id)
+}
+
+pub(super) fn register_socket_ref(socket: SocketRef) {
+  SOCKET_REFS.insert(socket.id.to_string(), socket);
+}
+
+pub(super) fn remove_socket_ref(socket_id: &str) {
+  SOCKET_REFS.remove(socket_id);
+}
+
+fn disconnect_socket_by_id(socket_id: &str) -> bool {
+  if let Some((_, socket)) = SOCKET_REFS.remove(socket_id) {
+    if let Err(error) = socket.disconnect() {
+      debug!(sid = %socket_id, %error, "socket already closed during session revocation disconnect");
+    }
+    return true;
+  }
+  false
+}
+
+pub(super) fn disconnect_session_sockets(session_id: Uuid) -> usize {
+  let socket_ids: Vec<String> = SOCKET_SESSION_MAP
+    .iter()
+    .filter(|entry| *entry.value() == session_id)
+    .map(|entry| entry.key().clone())
+    .collect();
+  socket_ids
+    .iter()
+    .filter(|socket_id| disconnect_socket_by_id(socket_id))
+    .count()
+}
+
+pub(super) fn disconnect_user_sockets(user_id: Uuid) -> usize {
+  let socket_ids: Vec<String> = SOCKET_USER_MAP
+    .iter()
+    .filter(|entry| *entry.value() == user_id)
+    .map(|entry| entry.key().clone())
+    .collect();
+  socket_ids
+    .iter()
+    .filter(|socket_id| disconnect_socket_by_id(socket_id))
+    .count()
 }
 
 /// Reserve one expensive load per socket/document pair.

@@ -203,16 +203,19 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
       "branding",
       "font-library",
       "editor-fonts",
-    ]) {
-      const tabId = `${key === "font-library" || key === "editor-fonts" ? "typography" : "design"}-tab-${key}`;
-      if (key === "font-library") await openAdminPage(page, "/typography");
-      await page.getByTestId(tabId).click();
+    ] as const) {
+      const isFontSubtab = key === "font-library" || key === "editor-fonts";
+      const topTabId = isFontSubtab ? "design-tab-fonts" : `design-tab-${key}`;
+      await page.getByTestId(topTabId).click();
       await expect
-        .poll(() => activeTabState(page, tabId), {
+        .poll(() => activeTabState(page, topTabId), {
           message: `${key} design tab trigger must expose the active Mantine/ARIA tab state`,
           timeout: 10_000,
         })
         .toEqual({ role: "tab", selected: "true" });
+      if (isFontSubtab) {
+        await page.getByTestId(`typography-tab-${key}`).click();
+      }
       const visible = await visibleTabPanels(page);
       expect(
         visible,
@@ -333,7 +336,6 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
       "/organization",
       "/workspaces",
       "/design",
-      "/typography",
       "/templates",
       "/documents",
       "/pdf-export",

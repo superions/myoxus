@@ -13,8 +13,15 @@ import { AccountChanged } from "../events/account-changed";
 import { AccountLoggedIn } from "../events/account-logged-in";
 import { AccountLoggedOut } from "../events/account-logged-out";
 import { ServerStarted } from "../events/server-started";
+import type { MfaLoginChallenge, SignInPasswordResult } from "../provider/auth";
 import type { AuthStore } from "../stores/auth";
 import type { FetchService } from "./fetch";
+import {
+  assertBrowserPasskey,
+  createBrowserPasskey,
+  type WebAuthnAuthenticationBeginPayload,
+  type WebAuthnRegistrationBeginPayload,
+} from "../webauthn-browser";
 
 @OnEvent(ApplicationFocused, (e) => e.onApplicationFocused)
 @OnEvent(ServerStarted, (e) => e.onServerStarted)
@@ -202,12 +209,16 @@ export class AuthService extends Service {
     password: string;
     verifyToken?: string;
     honeypot?: string;
-  }) {
+  }): Promise<SignInPasswordResult> {
     track.$.$.auth.signIn({ method: "password" });
     try {
-      await this.store.signInPassword(credential);
+      const result = await this.store.signInPassword(credential);
+      if (result && "mfaRequired" in result && result.mfaRequired) {
+        return result as MfaLoginChallenge;
+      }
       this.session.revalidate();
       track.$.$.auth.signedIn({ method: "password" });
+      return result;
     } catch (e) {
       track.$.$.auth.signInFail({
         method: "password",
@@ -215,6 +226,118 @@ export class AuthService extends Service {
       });
       throw e;
     }
+  }
+
+  async verifyMfaChallenge(challengeToken: string, code: string) {
+    await this.fetchService.fetch("/api/auth/mfa/verify", {
+      method: "POST",
+      body: JSON.stringify({ challengeToken, code }),
+      headers: { "content-type": "application/json" },
+    });
+    this.session.revalidate();
+    track.$.$.auth.signedIn({ method: "password" });
+  }
+
+  async beginMfaEnrollChallenge(challengeToken: string): Promise<{
+    secret: string;
+    otpauthUri: string;
+    issuer: string;
+  }> {
+    const res = await this.fetchService.fetch(
+      "/api/auth/mfa/enroll-challenge/begin",
+      {
+        method: "POST",
+        body: JSON.stringify({ challengeToken }),
+        headers: { "content-type": "application/json" },
+      },
+    );
+    return (await res.json()) as {
+      secret: string;
+      otpauthUri: string;
+      issuer: string;
+    };
+  }
+
+  async confirmMfaEnrollChallenge(
+    challengeToken: string,
+    code: string,
+  ): Promise<{ recoveryCodes: string[] }> {
+    const res = await this.fetchService.fetch(
+      "/api/auth/mfa/enroll-challenge/confirm",
+      {
+        method: "POST",
+        body: JSON.stringify({ challengeToken, code }),
+        headers: { "content-type": "application/json" },
+      },
+    );
+    return (await res.json()) as { recoveryCodes: string[] };
+  }
+
+  async signInWithPasskey(options?: {
+    email?: string;
+    mfaChallengeToken?: string;
+  }) {
+    const beginRes = await this.fetchService.fetch(
+      "/api/auth/webauthn/authenticate/begin",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          email: options?.email || undefined,
+          mfaChallengeToken: options?.mfaChallengeToken || undefined,
+        }),
+        headers: { "content-type": "application/json" },
+      },
+    );
+    const beginPayload =
+      (await beginRes.json()) as WebAuthnAuthenticationBeginPayload;
+    const assertion = await assertBrowserPasskey(beginPayload);
+    await this.fetchService.fetch("/api/auth/webauthn/authenticate/finish", {
+      method: "POST",
+      body: JSON.stringify(assertion),
+      headers: { "content-type": "application/json" },
+    });
+    this.session.revalidate();
+    track.$.$.auth.signedIn({});
+  }
+
+  async registerPasskey(label?: string): Promise<{
+    id: string;
+    label: string;
+    aaguid: string | null;
+    transports: string[];
+    createdAt: string;
+    lastUsedAt: string | null;
+  }> {
+    const beginRes = await this.fetchService.fetch(
+      "/api/auth/webauthn/register/begin",
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+        headers: { "content-type": "application/json" },
+      },
+    );
+    const beginPayload =
+      (await beginRes.json()) as WebAuthnRegistrationBeginPayload;
+    const attestation = await createBrowserPasskey(beginPayload);
+    const finishRes = await this.fetchService.fetch(
+      "/api/auth/webauthn/register/finish",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          ...attestation,
+          label: label?.trim() || undefined,
+        }),
+        headers: { "content-type": "application/json" },
+      },
+    );
+    return (await finishRes.json()) as {
+      id: string;
+      label: string;
+      aaguid: string | null;
+      transports: string[];
+      createdAt: string;
+      lastUsedAt: string | null;
+    };
   }
 
   async signOut() {

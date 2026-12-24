@@ -34,18 +34,19 @@ Rust toolchain, and no Node.js build required.
 ```bash
 mkdir -p myoxus && cd myoxus
 
-# 1. Pick a published release tag from GitHub Releases (or use latest)
-export MYOXUS_TAG="<release-tag>"
+# 1. Pick a published release tag from GitHub Releases (without a leading "v")
+export MYOXUS_VERSION="<release-tag>"
 
-# 2. Extract the repo-free Quickstart script from the Web frontend artifact
-docker run --rm --entrypoint /bin/sh \
-  "ghcr.io/superions/myoxus-web-frontend:${MYOXUS_TAG}" \
-  -c 'cat /myoxus-artifact/deployment/quickstart-selfhost.sh' > quickstart-selfhost.sh
+# 2. Extract the repo-free Quickstart script from the non-runnable Web OCI artifact
+docker pull "ghcr.io/superions/myoxus-web-frontend:${MYOXUS_VERSION}"
+cid="$(docker create "ghcr.io/superions/myoxus-web-frontend:${MYOXUS_VERSION}" /__myoxus_static_artifact_only__)"
+docker cp "${cid}:/myoxus-artifact/deployment/quickstart-selfhost.sh" ./quickstart-selfhost.sh
+docker rm "${cid}" >/dev/null
 chmod +x quickstart-selfhost.sh
 
 # 3. Bootstrap secrets, static assets, templates, and start on http://localhost:3010
 #    Use --profile small (2–4 GiB homelab/VPS) or --profile standard (4 vCPU / 16 GiB)
-./quickstart-selfhost.sh --tag "${MYOXUS_TAG}" --profile small
+./quickstart-selfhost.sh --version "${MYOXUS_VERSION}" --profile small
 ```
 
 1. **Create the first administrator** at `http://localhost:3010/adminfrontend/setup`
@@ -57,9 +58,9 @@ chmod +x quickstart-selfhost.sh
    diagrams, a multi-view Database (Table, Kanban, Calendar, Gantt), and a
    Typst PDF/A-2u report.
 
-Re-run `./quickstart-selfhost.sh --tag <new-tag> --upgrade` to upgrade while
+Re-run `./quickstart-selfhost.sh --upgrade --version <new-tag>` to upgrade while
 preserving existing secrets, database volumes, and `runtime-config/local.yaml`,
-or `--check` to inspect stack health.
+or `./quickstart-selfhost.sh --check` to inspect stack health.
 
 - **Runtime stack:** PostgreSQL 18 (`pg18`, PostgreSQL 16+ supported with
   `pgvector`), Valkey 9 (Redis 8+ compatible), Nginx static delivery, and the
@@ -177,9 +178,9 @@ and [Features in depth](./docs/user/features-in-depth.md).
 
 | Stage | Topology | What scales |
 | --- | --- | --- |
-| **Homelab or personal VPS** | Single Linux host with `--profile small` (2–4 GiB RAM) | Single Rust API, local PostgreSQL 18, Valkey 9, and Nginx static delivery |
+| **Homelab or personal VPS** | Single Linux host with `--profile small` (2–4 GiB RAM; ~232 MiB idle / ~708 MiB 2h-soak peak) | Single Rust API, local PostgreSQL 18, Valkey 9, and Nginx static delivery |
 | **Growing team or department** | Standard single host (4 vCPUs, 16 GiB RAM) or split data host | Independent PostgreSQL, Valkey, and blob storage sizing with central Admin governance |
-| **Private cloud / enterprise** | Multiple stateless `myoxus-api` instances behind a load balancer | Horizontal API capacity over shared PostgreSQL, Valkey/Redis pub-sub, and S3/shared storage |
+| **Private cloud / enterprise** | Multiple stateless `myoxus-api` instances behind a load balancer | Horizontal API capacity over shared PostgreSQL, Valkey Sentinel HA pub-sub (~1.22 GiB 2h-soak peak across 2 API nodes), and S3/shared storage |
 
 ![From one self-hosted system to multiple API containers with shared data services](./docs/ops/assets/deployment/scaling.svg)
 

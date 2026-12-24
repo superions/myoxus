@@ -6701,15 +6701,15 @@ __metadata:
   linkType: hard
 
 "engine.io-client@npm:~6.6.1":
-  version: 6.6.6
-  resolution: "engine.io-client@npm:6.6.6"
+  version: 6.6.9
+  resolution: "engine.io-client@npm:6.6.9"
   dependencies:
     "@socket.io/component-emitter": "npm:~3.1.0"
     debug: "npm:~4.4.1"
     engine.io-parser: "npm:~5.2.1"
-    ws: "npm:~8.21.0"
+    ws: "npm:^8.23.0"
     xmlhttprequest-ssl: "npm:~2.1.1"
-  checksum: 10/9fe1af84a19838af5888d919fadba15a61aa22b8b145fc1bee8090c8226b2d9a1c6b84600705bd9d794f89791997008c222557a8d8aaed4c3165794b286b3704
+  checksum: 10/349aea190e3a50390ce33c6f01a361e1e558263aaae1cfabdaddbd7178941bc53d3d7abb23149c27c449107c95418298ed9f4eb5cc13cc86ab9bc3e8392a00cb
   languageName: node
   linkType: hard
 
@@ -10592,7 +10592,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ws@npm:8.23.4, ws@npm:^8.21.0, ws@npm:^8.23.0":
+"ws@npm:^8.21.0, ws@npm:^8.23.0":
   version: 8.23.4
   resolution: "ws@npm:8.23.4"
   peerDependencies:

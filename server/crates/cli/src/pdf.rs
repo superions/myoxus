@@ -51,7 +51,7 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use myoxus_application::pdf_export::font_validator::validate_font_bytes;
-use myoxus_application::pdf_export::svg_sanitizer::sanitize_svg;
+use myoxus_application::svg_sanitizer::sanitize_svg;
 use myoxus_domain::entities::{
   PdfDocumentBrandLogoSlot, PdfFont, PdfFontLicense, PdfFontLicenseStatus, PdfTemplate, PdfTemplateFile,
 };

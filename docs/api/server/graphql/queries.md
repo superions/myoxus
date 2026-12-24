@@ -11,6 +11,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
 | --- | --- |
+| `activeSessions`<br>\[[ActiveSessionType](./objects.md#activesessiontype)!\]! |  |
 | `admin`<br>[AdminRoot](./objects.md#adminroot)! |  |
 | `aggregate`<br>[SearchAggregateType](./objects.md#searchaggregatetype)! | `language`: `String`<br>`query`: `String`!<br>`workspaceId`: `String`! |
 | `apiKeys`<br>[ApiKeyQueryRoot](./objects.md#apikeyqueryroot)! | MCP API key management queries. |

@@ -67,13 +67,23 @@ async fn test_info_endpoint() {
 
   // initialized might be false in tests if DB is empty
   assert!(json["initialized"].is_boolean(), "'initialized' must be a boolean");
+
+  // Non-blocking Server <-> Desktop compatibility floors from myoxus-contracts.
+  assert_eq!(
+    json["clientCompatibility"]["minDesktopVersion"],
+    myoxus_contracts::client_compatibility::MIN_DESKTOP_VERSION
+  );
+  assert_eq!(
+    json["clientCompatibility"]["minWebSocketProtocolVersion"],
+    myoxus_contracts::client_compatibility::MIN_WEBSOCKET_PROTOCOL_VERSION
+  );
 }
 
 #[tokio::test]
 async fn test_graphql_server_config() {
   let app = build_router(test_state());
 
-  let query = r#"{"query":"{ auth { serverConfig { version flavor name baseUrl initialized oauthProviders features availableUpgrade { version url } availableUserFeatures availableWorkspaceFeatures } } serverConfig { availableUpgrade { version } availableUserFeatures availableWorkspaceFeatures } }"}"#;
+  let query = r#"{"query":"{ auth { serverConfig { version flavor name baseUrl initialized oauthProviders features clientCompatibility { minDesktopVersion minWebSocketProtocolVersion } availableUpgrade { version url } availableUserFeatures availableWorkspaceFeatures } } serverConfig { clientCompatibility { minDesktopVersion minWebSocketProtocolVersion } availableUpgrade { version } availableUserFeatures availableWorkspaceFeatures } }"}"#;
   let response = app
     .oneshot(
       Request::builder()
@@ -94,6 +104,22 @@ async fn test_graphql_server_config() {
   assert_eq!(config["version"], env!("CARGO_PKG_VERSION"));
   assert_eq!(config["flavor"], "myoxus-rust");
   assert_eq!(config["name"], "Myoxus Server");
+  assert_eq!(
+    config["clientCompatibility"]["minDesktopVersion"],
+    myoxus_contracts::client_compatibility::MIN_DESKTOP_VERSION
+  );
+  assert_eq!(
+    config["clientCompatibility"]["minWebSocketProtocolVersion"],
+    myoxus_contracts::client_compatibility::MIN_WEBSOCKET_PROTOCOL_VERSION
+  );
+  assert_eq!(
+    json["data"]["serverConfig"]["clientCompatibility"]["minDesktopVersion"],
+    myoxus_contracts::client_compatibility::MIN_DESKTOP_VERSION
+  );
+  assert_eq!(
+    json["data"]["serverConfig"]["clientCompatibility"]["minWebSocketProtocolVersion"],
+    myoxus_contracts::client_compatibility::MIN_WEBSOCKET_PROTOCOL_VERSION
+  );
   assert!(
     !config["name"].as_str().unwrap_or_default().contains("Rust"),
     "serverConfig.name is rendered in clients and must stay product-facing"

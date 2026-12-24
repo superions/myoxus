@@ -440,3 +440,233 @@ async fn fr10_cascade_deletes_session_links_when_parent_deleted() {
 
   helpers::cleanup_users(&pool, &[user1_id]).await;
 }
+
+/// Self-service active session inventory, ownership check, individual & other-session
+/// revocation, immediate cookie + WebSocket observer/effects invalidation, and audit logging (`V1P2-12`).
+#[test]
+fn self_service_active_sessions_inventory_and_revocation() {
+  helpers::block_on_large_stack("self_service_active_sessions", || async {
+    use myoxus_application::auth::{AuthStore, SessionRevocationEffects, SessionRevocationObserver};
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct RecordingHooks {
+      observer_sessions: Mutex<Vec<Uuid>>,
+      effects_sessions: Mutex<Vec<Uuid>>,
+    }
+
+    impl SessionRevocationObserver for RecordingHooks {
+      fn session_revoked(&self, session_id: Uuid) {
+        self.observer_sessions.lock().unwrap().push(session_id);
+      }
+      fn user_sessions_revoked(&self, _user_id: Uuid, session_ids: &[Uuid]) {
+        self.observer_sessions.lock().unwrap().extend_from_slice(session_ids);
+      }
+    }
+
+    #[async_trait::async_trait]
+    impl SessionRevocationEffects for RecordingHooks {
+      async fn session_revoked(&self, session_id: Uuid) {
+        self.effects_sessions.lock().unwrap().push(session_id);
+      }
+      async fn user_sessions_revoked(&self, _user_id: Uuid) {}
+    }
+
+    let hooks = Arc::new(RecordingHooks::default());
+    let (_, pool, auth_store, state) = helpers::setup_app_with_config_override_and_state(|cfg| {
+      cfg.captcha.enabled = false;
+    })
+    .await;
+
+    let state = state
+      .with_audit_recorder(myoxus_application::audit::AuditRecorder::new(Arc::new(
+        myoxus_infrastructure::audit::PgAuditLogStore::new(pool.clone()),
+      )))
+      .with_session_revocation_hooks(hooks.clone(), hooks.clone());
+    let app = myoxus_api::build_router_for_integration_tests(state.clone());
+
+    let suffix = Uuid::new_v4().simple().to_string();
+    let alice_email = format!("sessions-alice-{suffix}@example.test");
+    let bob_email = format!("sessions-bob-{suffix}@example.test");
+    let password = "Strong-Session-Password-2026!";
+
+    let alice = auth_store
+      .fulfill_user(&alice_email, Some("Alice"), None)
+      .await
+      .expect("alice");
+    state.auth().set_user_password(alice.id, password).await.expect("pwd");
+    sqlx::query("UPDATE users SET email_verified_at = now() WHERE id = $1")
+      .bind(alice.id)
+      .execute(&pool)
+      .await
+      .expect("verify alice");
+
+    let bob = auth_store
+      .fulfill_user(&bob_email, Some("Bob"), None)
+      .await
+      .expect("bob");
+    state.auth().set_user_password(bob.id, password).await.expect("pwd");
+    sqlx::query("UPDATE users SET email_verified_at = now() WHERE id = $1")
+      .bind(bob.id)
+      .execute(&pool)
+      .await
+      .expect("verify bob");
+
+    let sign_in = |email: String, ua: &'static str, ip: &'static str| {
+      let app = app.clone();
+      async move {
+        let resp = app
+          .oneshot(
+            Request::builder()
+              .method(http::Method::POST)
+              .uri("/api/auth/sign-in")
+              .header(http::header::CONTENT_TYPE, "application/json")
+              .header(http::header::USER_AGENT, ua)
+              .header("x-forwarded-for", ip)
+              .body(Body::from(json!({ "email": email, "password": password }).to_string()))
+              .unwrap(),
+          )
+          .await
+          .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let sid = first_cookie_value(resp.headers(), "affine_session");
+        Uuid::parse_str(&sid).expect("session uuid")
+      }
+    };
+
+    let s1 = sign_in(alice_email.clone(), "Myoxus-Desktop/1.0", "198.51.100.1").await;
+    let s2 = sign_in(alice_email.clone(), "Firefox/135.0", "198.51.100.2").await;
+    let s3 = sign_in(alice_email.clone(), "Chrome/134.0", "198.51.100.3").await;
+    let bob_s = sign_in(bob_email.clone(), "Safari/18.0", "198.51.100.9").await;
+
+    let gql = |session_id: Uuid, query: &str, variables: serde_json::Value| {
+      let app = app.clone();
+      let payload = json!({ "query": query, "variables": variables });
+      async move {
+        let resp = app
+          .oneshot(
+            Request::builder()
+              .method(http::Method::POST)
+              .uri("/graphql")
+              .header(http::header::CONTENT_TYPE, "application/json")
+              .header(http::header::COOKIE, format!("affine_session={session_id}"))
+              .body(Body::from(payload.to_string()))
+              .unwrap(),
+          )
+          .await
+          .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
+      }
+    };
+
+    // 1. activeSessions lists all 3 of Alice's sessions and marks only s1 as isCurrent
+    let list_body = gql(
+      s1,
+      "{ activeSessions { id userAgent ipAddress createdAt expiresAt isCurrent } }",
+      json!({}),
+    )
+    .await;
+    let list = list_body["data"]["activeSessions"].as_array().expect("sessions array");
+    assert_eq!(list.len(), 3);
+    let current_entries: Vec<_> = list
+      .iter()
+      .filter(|item| item["isCurrent"].as_bool() == Some(true))
+      .collect();
+    assert_eq!(current_entries.len(), 1);
+    assert_eq!(current_entries[0]["id"], s1.to_string());
+    assert_eq!(current_entries[0]["userAgent"], "Myoxus-Desktop/1.0");
+    assert_eq!(current_entries[0]["ipAddress"], "198.51.100.1");
+
+    // 2. Foreign session revocation fails closed and leaves Bob's session intact
+    let foreign_body = gql(
+      s1,
+      "mutation($sid: ID!) { revokeActiveSession(sessionId: $sid) }",
+      json!({ "sid": bob_s.to_string() }),
+    )
+    .await;
+    assert!(foreign_body["errors"].is_array(), "foreign revoke must fail");
+    assert!(
+      state.auth().get_session_snapshot(bob_s).await.unwrap().is_some(),
+      "Bob's session must remain active"
+    );
+
+    // 3. Individual session revocation (s2) invalidates cookie + triggers WS disconnect hooks
+    let rev_one = gql(
+      s1,
+      "mutation($sid: ID!) { revokeActiveSession(sessionId: $sid) }",
+      json!({ "sid": s2.to_string() }),
+    )
+    .await;
+    assert_eq!(rev_one["data"]["revokeActiveSession"], true);
+    assert!(
+      state.auth().get_session_snapshot(s2).await.unwrap().is_none(),
+      "revoked session s2 must immediately fail snapshot check"
+    );
+    assert!(hooks.observer_sessions.lock().unwrap().contains(&s2));
+    assert!(hooks.effects_sessions.lock().unwrap().contains(&s2));
+
+    // Verify /api/auth/session returns null for s2
+    let s2_check = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method(http::Method::GET)
+          .uri("/api/auth/session")
+          .header(http::header::COOKIE, format!("affine_session={s2}"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    let s2_bytes = s2_check.into_body().collect().await.unwrap().to_bytes();
+    let s2_json: serde_json::Value = serde_json::from_slice(&s2_bytes).unwrap();
+    assert!(s2_json["user"].is_null());
+
+    // 4. revokeOtherSessions revokes s3 while preserving s1 (and never disconnects s1!)
+    hooks.observer_sessions.lock().unwrap().clear();
+    hooks.effects_sessions.lock().unwrap().clear();
+    let rev_others = gql(s1, "mutation { revokeOtherSessions }", json!({})).await;
+    assert_eq!(rev_others["data"]["revokeOtherSessions"], 1);
+    assert!(state.auth().get_session_snapshot(s3).await.unwrap().is_none());
+    assert!(
+      state.auth().get_session_snapshot(s1).await.unwrap().is_some(),
+      "current session s1 must remain active"
+    );
+    assert!(
+      hooks.observer_sessions.lock().unwrap().contains(&s3),
+      "s3 must trigger local WebSocket disconnect"
+    );
+    assert!(
+      !hooks.observer_sessions.lock().unwrap().contains(&s1),
+      "kept current session s1 must never be disconnected"
+    );
+    assert!(
+      hooks.effects_sessions.lock().unwrap().contains(&s3),
+      "s3 must trigger cross-node disconnect publication"
+    );
+    assert!(
+      !hooks.effects_sessions.lock().unwrap().contains(&s1),
+      "kept current session s1 must never publish cross-node disconnect"
+    );
+
+    // Verify auth audit entries were recorded for both operations
+    let audit_events: Vec<String> = sqlx::query_scalar(
+      "SELECT event_key FROM admin_audit_log WHERE category = 'auth' AND actor_user_id = $1 ORDER BY created_at ASC",
+    )
+    .bind(alice.id)
+    .fetch_all(&pool)
+    .await
+    .expect("read audit log");
+    assert!(audit_events.iter().any(|k| k == "auth.session.revoked"));
+    assert!(audit_events.iter().any(|k| k == "auth.sessions.revoked_others"));
+
+    let _ = sqlx::query("DELETE FROM admin_audit_log WHERE actor_user_id = $1 OR target_id = $2")
+      .bind(alice.id)
+      .bind(alice.id.to_string())
+      .execute(&pool)
+      .await;
+    helpers::cleanup_users(&pool, &[alice.id, bob.id]).await;
+  });
+}

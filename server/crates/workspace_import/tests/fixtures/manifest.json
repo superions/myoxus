@@ -27,27 +27,47 @@
     "MIX_WORKSPACE_IMPORT_CLEANUP_REQUIRED": "invalid/cleanup-required.zip",
     "MIX_WORKSPACE_IMPORT_EXPIRED": "invalid/expired.zip"
   },
+  "migrationFixtures": {
+    "notionHtml": "notion-workspace-html-valid.zip",
+    "notionMarkdownCsv": "notion-workspace-markdown-csv-valid.zip",
+    "confluenceHtml": "confluence-space-html-valid.zip",
+    "confluenceXml": "confluence-space-xml-valid.zip"
+  },
+  "securityFixtures": {
+    "xxeDoctypeBomb": "invalid/confluence-xxe-doctype-bomb.zip",
+    "archiveDepth2Nested": "invalid/archive-depth2-nested.zip",
+    "maliciousSvgAsset": "invalid/malicious-svg-asset.zip",
+    "blockedMimeAsset": "invalid/blocked-mime-asset.zip"
+  },
   "supplementalFixtures": {
     "malformedYjs": "invalid/yjs-invalid.myoxus"
   },
   "files": {
+    "confluence-space-html-valid.zip": "05cbf883f92b3b805611f2ad10b67872fbb2e686bb8929cf5fbb4a1321aede3f",
+    "confluence-space-xml-valid.zip": "54385720ed970b60f87c7a65f358e23b708978f26ecd8607be519a6d14fc1906",
     "invalid/apply-blocked.zip": "54ff93fbdb6abb9767f379c59bfb61b101a9599eb94093ea7ef975e5299382d3",
+    "invalid/archive-depth2-nested.zip": "77af02cc650b92757dd2a53a89a6c02806da0c8ff780e333681956f7fba596a6",
     "invalid/archive-invalid.zip": "43590a67dc6fd1bdd55ade65ad3bb2261aea3aaca0d93111e2e34fe577bf43eb",
     "invalid/archive-limit.zip": "c68e70574c39db8bb46279e70e24873e1dc1062ff48efdb05214b9b632a3a6ce",
     "invalid/asset-missing.zip": "3def17859e2eb569f8e09b966c5aa3610d093e65138bf6849dbefa20e573155d",
+    "invalid/blocked-mime-asset.zip": "ebd02ee762115fe31e05d8e88c9dfdac486acfde1210ba287b3b4ea858bc5445",
     "invalid/cancelled.zip": "5399b797e333e1bcab55065dbca51d3ef5155fc07141f6d15823e92de4255245",
     "invalid/cleanup-required.zip": "5399b797e333e1bcab55065dbca51d3ef5155fc07141f6d15823e92de4255245",
+    "invalid/confluence-xxe-doctype-bomb.zip": "ae073bc6f87aeb93b96791afe3ee7cfd16ce6ade81bebda917cc69f97de370c8",
     "invalid/database-invalid.zip": "54ff93fbdb6abb9767f379c59bfb61b101a9599eb94093ea7ef975e5299382d3",
     "invalid/database-unsupported.zip": "81afb9e4947e579015d2238631d05a86fea36a46350bf93ec5efe41e9dde39ee",
     "invalid/document-invalid.zip": "c42bf1581bac9c08d65d31fbc6e66d862fb1b93788b9020cdd045460deb84240",
     "invalid/expired.zip": "5399b797e333e1bcab55065dbca51d3ef5155fc07141f6d15823e92de4255245",
     "invalid/format-unsupported.bin": "77fc814b1f9ce2c8e5a9003567d8a16504883626f6836d9a30e37c3a10af96a6",
+    "invalid/malicious-svg-asset.zip": "4d135333e33137682e496b4058146cf98149dc14fbb89ef338b2f0f4e9f65c7e",
     "invalid/permission-denied.zip": "5399b797e333e1bcab55065dbca51d3ef5155fc07141f6d15823e92de4255245",
     "invalid/snapshot-invalid.zip": "e542239a92688f4a9346665556dd6bc266782cbd57d40b5cded92a6b77cb3564",
     "invalid/sqlite-invalid.db": "62bb516d73b96d97105cbbfc5854f4321cc0ccf775429933d40d4776956954b1",
     "invalid/sqlite-schema-unsupported.db": "eff7e2cba90cb935e12cacb6b774e2c0cf309909bdf9bfdbca8c71afac446a4e",
     "invalid/upload-limit.bin": "1773740a6e07387f8434ce8b6733eafb37db3299f4f4033745929595d0d6e05f",
     "invalid/yjs-invalid.myoxus": "176cd24c146bd346f7d23e46daa85545958d619215151b022537b4890cae66ae",
+    "notion-workspace-html-valid.zip": "e1675f7a46d0651f0f1fb46dfc80b226fdd8f4e74d18b10a34b9acfbd26df18e",
+    "notion-workspace-markdown-csv-valid.zip": "3958794df2a7107ab3cb7790c26e4f30f32d227e3a4143be07629ab5ea92126e",
     "workspace-snapshot-valid.zip": "5399b797e333e1bcab55065dbca51d3ef5155fc07141f6d15823e92de4255245",
     "workspace-sqlite-v1-valid.myoxus": "fe0320c39878b40951969fccf5b9783e31698d6e80d3caaf6bc2cbf392792bd4"
   }

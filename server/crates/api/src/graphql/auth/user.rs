@@ -736,4 +736,121 @@ impl UserType {
     }
     Ok(out)
   }
+
+  /// Whether local TOTP multi-factor authentication is currently enabled.
+  #[instrument(skip(self, ctx))]
+  async fn mfa_enabled(&self, ctx: &Context<'_>) -> Result<bool> {
+    let (state, snapshot) = require_session(ctx).await?;
+    if snapshot.user.id != self.id {
+      return Err(map_gql_error(AuthError::ActionForbidden));
+    }
+    let Some(mfa) = state.mfa_service() else {
+      return Ok(false);
+    };
+    let policy = state.effective_config().await.mfa_policy();
+    let status = mfa
+      .get_status(
+        self.id,
+        snapshot.user.is_admin,
+        snapshot.user.password_hash.is_some(),
+        &policy,
+      )
+      .await
+      .map_err(|e| map_gql_error(AuthError::Storage(e.to_string())))?;
+    Ok(status.totp_enabled)
+  }
+
+  /// Timestamp when local TOTP MFA enrollment was confirmed, if enabled.
+  #[instrument(skip(self, ctx))]
+  async fn mfa_confirmed_at(&self, ctx: &Context<'_>) -> Result<Option<chrono::DateTime<chrono::Utc>>> {
+    let (state, snapshot) = require_session(ctx).await?;
+    if snapshot.user.id != self.id {
+      return Err(map_gql_error(AuthError::ActionForbidden));
+    }
+    let Some(mfa) = state.mfa_service() else {
+      return Ok(None);
+    };
+    let policy = state.effective_config().await.mfa_policy();
+    let status = mfa
+      .get_status(
+        self.id,
+        snapshot.user.is_admin,
+        snapshot.user.password_hash.is_some(),
+        &policy,
+      )
+      .await
+      .map_err(|e| map_gql_error(AuthError::Storage(e.to_string())))?;
+    Ok(status.totp_confirmed_at)
+  }
+
+  /// Number of unused single-use MFA recovery codes remaining for this account.
+  #[instrument(skip(self, ctx))]
+  async fn mfa_recovery_codes_remaining(&self, ctx: &Context<'_>) -> Result<i32> {
+    let (state, snapshot) = require_session(ctx).await?;
+    if snapshot.user.id != self.id {
+      return Err(map_gql_error(AuthError::ActionForbidden));
+    }
+    let Some(mfa) = state.mfa_service() else {
+      return Ok(0);
+    };
+    let policy = state.effective_config().await.mfa_policy();
+    let status = mfa
+      .get_status(
+        self.id,
+        snapshot.user.is_admin,
+        snapshot.user.password_hash.is_some(),
+        &policy,
+      )
+      .await
+      .map_err(|e| map_gql_error(AuthError::Storage(e.to_string())))?;
+    Ok(status.recovery_codes_remaining as i32)
+  }
+
+  /// Whether instance MFA policy (`auth.mfa.require_for_*`) requires MFA for this user.
+  #[instrument(skip(self, ctx))]
+  async fn mfa_required_by_policy(&self, ctx: &Context<'_>) -> Result<bool> {
+    let (state, snapshot) = require_session(ctx).await?;
+    if snapshot.user.id != self.id {
+      return Err(map_gql_error(AuthError::ActionForbidden));
+    }
+    let policy = state.effective_config().await.mfa_policy();
+    Ok(policy.requires_mfa_for_user(snapshot.user.is_admin, snapshot.user.password_hash.is_some()))
+  }
+
+  /// Registered Passkeys / WebAuthn credentials owned by this user.
+  #[instrument(skip(self, ctx))]
+  async fn passkeys(&self, ctx: &Context<'_>) -> Result<Vec<super::PasskeyCredentialType>> {
+    let (state, snapshot) = require_session(ctx).await?;
+    if snapshot.user.id != self.id {
+      return Err(map_gql_error(AuthError::ActionForbidden));
+    }
+    let Some(webauthn) = state.webauthn_service() else {
+      return Ok(Vec::new());
+    };
+    let credentials = webauthn
+      .list_credentials(self.id)
+      .await
+      .map_err(|e| map_gql_error(AuthError::Storage(e.to_string())))?;
+    Ok(credentials.into_iter().map(Into::into).collect())
+  }
+
+  /// Active (non-revoked, unexpired) sessions owned by this user.
+  #[instrument(skip(self, ctx))]
+  async fn active_sessions(&self, ctx: &Context<'_>) -> Result<Vec<super::ActiveSessionType>> {
+    let (state, snapshot) = require_session(ctx).await?;
+    if snapshot.user.id != self.id {
+      return Err(map_gql_error(AuthError::ActionForbidden));
+    }
+    let sessions = state
+      .auth()
+      .list_active_user_sessions(self.id)
+      .await
+      .map_err(map_gql_error)?;
+    Ok(
+      sessions
+        .into_iter()
+        .map(|s| super::ActiveSessionType::from_session(s, snapshot.session.id))
+        .collect(),
+    )
+  }
 }

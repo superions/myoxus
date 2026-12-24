@@ -707,6 +707,7 @@ fn redact_sensitive_node(value: &Value, mask_scalar: bool) -> Value {
     ),
     Value::Array(values) => Value::Array(values.iter().map(|value| redact_sensitive_node(value, false)).collect()),
     Value::Null => Value::Null,
+    Value::String(s) if s.is_empty() => Value::String(String::new()),
     _ if mask_scalar => Value::String(myoxus_contracts::effective_config::MASKED_CONFIG_VALUE.to_string()),
     _ => value.clone(),
   }
@@ -1163,6 +1164,14 @@ mod tests {
 
     edited["oidc"]["clientSecret"] = serde_json::json!("replacement");
     edited["oidc"]["groupDirectory"] = Value::Null;
+    assert_eq!(
+      redact_sensitive_value(&Value::String(String::new())),
+      Value::String(String::new())
+    );
+    assert_eq!(
+      redact_sensitive_value(&Value::String("non-empty-secret".to_string())),
+      Value::String(myoxus_contracts::effective_config::MASKED_CONFIG_VALUE.to_string())
+    );
     let restored = restore_masked_value(&edited, &current);
     assert_eq!(restored["oidc"]["clientSecret"], "replacement");
     assert!(restored["oidc"]["groupDirectory"].is_null());

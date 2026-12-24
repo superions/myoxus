@@ -146,7 +146,7 @@ pub struct NewSession {
 }
 
 /// HTTP-request metadata captured when a session is created.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SessionContext {
   /// Value of the `User-Agent` request header.
   pub user_agent: Option<String>,
@@ -213,6 +213,11 @@ pub struct VerificationToken {
 pub enum SessionRevocationTarget {
   Session(Uuid),
   User(String),
+  /// Revoke all sessions for `user_id` except the caller's active `keep_session_id`.
+  UserOtherSessions {
+    user_id: Uuid,
+    keep_session_id: Uuid,
+  },
   All,
 }
 
@@ -284,14 +289,57 @@ pub struct UserAdminRoleCommit {
   pub session_ids: Vec<Uuid>,
 }
 
+/// Options controlling transactional permanent account deletion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserDeletionOptions {
+  /// Optional replacement display name applied atomically inside the terminal
+  /// `UPDATE users SET status='deleted', name=...` statement so the
+  /// `users_preserve_deleted_identity` trigger is satisfied and the retained
+  /// name is immediately anonymized.
+  pub anonymize_name: Option<String>,
+  /// Whether shared workspaces owned by the user may be automatically
+  /// reassigned to the ownerless `system` principal. Administrative account
+  /// deletion keeps `true`; GDPR erasure defaults to `false` so operators must
+  /// transfer shared workspaces first or pass `--transfer-shared-to-system`.
+  pub allow_shared_workspace_transfer_to_system: bool,
+}
+
+impl Default for UserDeletionOptions {
+  fn default() -> Self {
+    Self {
+      anonymize_name: None,
+      allow_shared_workspace_transfer_to_system: true,
+    }
+  }
+}
+
 /// Known permanent account deletion with retained UUID/name attribution.
 /// The snapshot contains no old email/avatar, hashes or tokens. Credential IDs
 /// captured before explicit cleanup drive cache eviction and live revocation.
-#[derive(Debug, Clone)]
+/// `avatar_key` is returned strictly for post-commit object-storage cleanup and
+/// must NEVER be logged or written into audit payloads.
+#[derive(Clone)]
 pub struct UserDeletionCommit {
   pub user: AuthUserProjection,
   pub revoked_session_ids: Vec<Uuid>,
   pub deleted_api_key_ids: Vec<Uuid>,
+  pub avatar_key: Option<String>,
+  pub transferred_shared_workspace_ids: Vec<Uuid>,
+}
+
+impl std::fmt::Debug for UserDeletionCommit {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.debug_struct("UserDeletionCommit")
+      .field("user", &self.user)
+      .field("revoked_session_ids", &self.revoked_session_ids)
+      .field("deleted_api_key_ids", &self.deleted_api_key_ids)
+      .field("has_avatar_key", &self.avatar_key.is_some())
+      .field(
+        "transferred_shared_workspace_ids",
+        &self.transferred_shared_workspace_ids,
+      )
+      .finish()
+  }
 }
 
 /// Result of the atomic administrative user suspension transaction.
