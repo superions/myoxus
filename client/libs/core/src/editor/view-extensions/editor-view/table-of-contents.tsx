@@ -345,12 +345,14 @@ export function TableOfContentsBlock({
             </Group>
             {canEdit ? (
               <Group gap="xs" wrap="nowrap">
-                <Tooltip content={t["com.myoxus.wiki.toc.configure"]()}>
+                <Tooltip
+                  content={t["com.myoxus.wiki.toc.configure"]()}
+                  events={{ hover: true, focus: true, touch: false }}
+                >
                   <Button
                     variant="plain"
                     prefix={<SettingsIcon aria-hidden />}
                     onClick={() => setConfiguring(true)}
-                    aria-label={t["com.myoxus.wiki.toc.configure"]()}
                     data-testid="toc-configure-button"
                   >
                     {t["Edit"]()}

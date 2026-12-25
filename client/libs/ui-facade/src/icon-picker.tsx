@@ -891,6 +891,7 @@ export const IconAndNameEditorMenu = ({
       position="bottom-start"
       offset={contentOptions?.sideOffset ?? 4}
       shadow="md"
+      withRoles={false}
     >
       <Popover.Target>{children as React.ReactElement}</Popover.Target>
       <Popover.Dropdown

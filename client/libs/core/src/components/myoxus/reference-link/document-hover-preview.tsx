@@ -524,6 +524,7 @@ export function DocumentHoverPreview({
         width="22.5rem"
         position={position}
         withArrow
+        withRoles={false}
         withinPortal
         closeOnEscape
         closeOnClickOutside
@@ -557,6 +558,9 @@ export function DocumentHoverPreview({
       onOpen={handleOpen}
       onClose={handleClose}
       withArrow
+      // Target may be a generic container (e.g. a sidebar tree-row div) where
+      // ARIA 1.2 forbids aria-expanded/aria-haspopup (WCAG 2.1 AA aria-allowed-attr).
+      withRoles={false}
       withinPortal
     >
       <HoverCard.Target>{children}</HoverCard.Target>

@@ -106,7 +106,9 @@ describe("DocumentHoverPreview", () => {
     const rendered = render(
       <MyoxusUIProvider env="test">
         <DocumentHoverPreview pageId="doc-1" openDelay={0} closeDelay={0}>
-          <a href="/doc-1">Architecture RFC</a>
+          <div data-testid="hover-div-target">
+            <a href="/doc-1">Architecture RFC</a>
+          </div>
         </DocumentHoverPreview>
       </MyoxusUIProvider>,
     );
@@ -115,11 +117,16 @@ describe("DocumentHoverPreview", () => {
     expect(watchDocSummary).not.toHaveBeenCalled();
     expect(rendered.queryByTestId("document-hover-preview-body")).toBeNull();
 
-    fireEvent.mouseEnter(
-      rendered.getByRole("link", { name: "Architecture RFC" }),
-    );
+    const target = rendered.getByTestId("hover-div-target");
+    expect(target.getAttribute("aria-expanded")).toBeNull();
+    expect(target.getAttribute("aria-haspopup")).toBeNull();
+    expect(target.getAttribute("aria-controls")).toBeNull();
+    fireEvent.mouseEnter(target);
 
     const body = await rendered.findByTestId("document-hover-preview-body");
+    expect(target.getAttribute("aria-expanded")).toBeNull();
+    expect(target.getAttribute("aria-haspopup")).toBeNull();
+    expect(target.getAttribute("aria-controls")).toBeNull();
     expect(body.textContent).toContain("Architecture RFC");
     expect(body.textContent).toContain("Engineering / RFCs");
     expect(body.textContent).toContain("Architecture");
@@ -194,24 +201,32 @@ describe("DocumentHoverPreview", () => {
       <MyoxusUIProvider env="test">
         <div onContextMenu={parentContextMenu}>
           <DocumentHoverPreview pageId="doc-1" trigger="contextmenu">
-            <a href="/doc-1">Architecture RFC</a>
+            <div data-testid="contextmenu-div-target">
+              <a href="/doc-1">Architecture RFC</a>
+            </div>
           </DocumentHoverPreview>
         </div>
       </MyoxusUIProvider>,
     );
 
-    const link = rendered.getByRole("link", { name: "Architecture RFC" });
-    fireEvent.mouseEnter(link);
+    const target = rendered.getByTestId("contextmenu-div-target");
+    expect(target.getAttribute("aria-expanded")).toBeNull();
+    expect(target.getAttribute("aria-haspopup")).toBeNull();
+    expect(target.getAttribute("aria-controls")).toBeNull();
+    fireEvent.mouseEnter(target);
     expect(rendered.queryByTestId("document-hover-preview-body")).toBeNull();
     expect(watchDocSummary).not.toHaveBeenCalled();
 
-    fireEvent.contextMenu(link);
+    fireEvent.contextMenu(target);
     expect(parentContextMenu).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(
         rendered.queryByTestId("document-hover-preview-body"),
       ).not.toBeNull();
     });
+    expect(target.getAttribute("aria-expanded")).toBeNull();
+    expect(target.getAttribute("aria-haspopup")).toBeNull();
+    expect(target.getAttribute("aria-controls")).toBeNull();
 
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => {

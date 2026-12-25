@@ -727,6 +727,7 @@ export function TimeTimeline(props: TimeTimelineViewProps) {
               fitViewport
               returnFocus
               trapFocus
+              withRoles={false}
               opened={placement.chosen}
               onChange={(opened) => {
                 if (!opened && placement.chosen) placement.onCancel();

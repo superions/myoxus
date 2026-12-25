@@ -1106,6 +1106,7 @@ export function GanttView({
                   <Popover
                     opened={Boolean(placement.content)}
                     position="bottom-start"
+                    withRoles={false}
                     withinPortal
                   >
                     <Popover.Target>

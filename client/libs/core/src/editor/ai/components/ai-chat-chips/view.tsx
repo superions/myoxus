@@ -136,6 +136,7 @@ export function SelectionContextChip({
       position="top-start"
       contentMeasure="compact"
       fitViewport
+      withRoles={false}
       closeOnEscape
       closeOnClickOutside
     >

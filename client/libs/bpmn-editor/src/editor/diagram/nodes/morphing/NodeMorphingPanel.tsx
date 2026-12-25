@@ -64,6 +64,7 @@ export function NodeMorphingPanel<A extends MorphingAction>({
         open={isExpanded}
         onOpenChange={setExpanded}
         position="bottom-start"
+        withRoles={false}
       >
         <PopoverTarget>
           <Paper withBorder shadow="xs" p={2} radius="md">

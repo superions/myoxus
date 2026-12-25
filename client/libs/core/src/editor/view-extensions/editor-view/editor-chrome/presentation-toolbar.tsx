@@ -1071,6 +1071,7 @@ export function EditorPresentationToolbar({
           offset={16}
           contentMeasure="compact"
           fitViewport
+          withRoles={false}
           withinPortal={false}
           closeOnClickOutside={false}
         >

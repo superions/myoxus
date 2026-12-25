@@ -226,6 +226,7 @@ export function CitationMarker({
         onChange={setOpen}
         position="top"
         withArrow={false}
+        withRoles={false}
         withinPortal
         closeOnEscape
         closeOnClickOutside
@@ -261,6 +262,8 @@ export function CitationMarker({
       closeDelay={180}
       shadow="md"
       withArrow={false}
+      // Target is a <sup> wrapper where ARIA 1.2 forbids aria-expanded/aria-haspopup.
+      withRoles={false}
       disabled={hoverDisabled}
       onOpen={() => {
         if (!document.getSelection()?.isCollapsed) return;
