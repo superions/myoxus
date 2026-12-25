@@ -319,17 +319,21 @@ fanout paths but do not turn those transient states into durable data.
 
 **Diagnosis:**
 
-1. Check whether the affected API instance passed startup and which
-   startup-check snapshot it exposes. By default the `socket` role shares the
-   main Redis URL:
+1. Check whether the affected API instance is ready and inspect both its live
+   readiness checks (`/ready`) and stored startup-check snapshot (`/health`). By
+   default the `socket` role shares the main Redis URL:
 
    ```bash
    # In the API container
    curl -sS http://localhost:3001/ready | jq '.checks'
+   curl -sS http://localhost:3001/health | jq '.checks'
    ```
 
-   `/ready` does not re-run the Redis probe on every request. A green response
-   after startup therefore does not prove current Pub/Sub connectivity.
+   `/ready` evaluates cached live probes (`3s` TTL, `2s` per-dependency
+   timeout) for PostgreSQL (`SELECT 1`), mandatory Redis roles (`session`,
+   `queue`, `lock` `PING`), and non-destructive storage reachability, not the
+   optional `socket` role or active Pub/Sub fanout. A green `/ready` response
+   therefore does not prove current cross-node Pub/Sub delivery.
 
 2. Verify current Redis connectivity with the platform's credential-safe
    Redis probe and inspect API logs for `redis pubsub` reconnect or publish

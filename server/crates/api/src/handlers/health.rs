@@ -2,12 +2,16 @@
 //!
 //! These handlers implement the Kubernetes-style probe protocol:
 //!
-//! - `GET /health` — always returns 200 with current uptime and startup-check
-//!   snapshots (even when the server is not yet fully ready).
-//! - `GET /ready` — returns 200 only after startup checks pass; 503 otherwise.
-//!   Kubernetes readiness probe should point here.
+//! - `GET /health` — always returns 200 with current uptime and stored
+//!   startup-check snapshots (even when the server is not yet fully ready).
+//! - `GET /ready` — returns 200 after startup completes, while not draining,
+//!   and while cached live probes (`3s` TTL, `2s` per-dependency timeout) pass
+//!   across PostgreSQL, mandatory Redis roles (`session`, `queue`, `lock`),
+//!   and non-destructive storage reachability; 503 otherwise. Also preserves
+//!   the immutable `additional_ca_trust` startup snapshot for Admin TLS
+//!   inspection (Nginx owns `/health` for gateway liveness).
 //! - `GET /live` — minimal liveness probe; returns 200 as long as the process
-//!   is alive.  Does not consult startup checks.
+//!   is alive.  Does not consult startup checks or live dependencies.
 //! - `GET /info` — server version, flavor, and initialisation state used by
 //!   the web client to drive the initial-setup wizard.
 
@@ -44,10 +48,12 @@ pub(crate) struct HealthResponse {
 /// Response body returned by `GET /ready` and `GET /live`.
 #[derive(Debug, Serialize)]
 pub(crate) struct ReadyResponse {
-  /// `"ready"` when all startup checks passed, `"not ready"` otherwise.
-  /// For `/live` always `"live"`.
+  /// `"ready"` when startup completed, not draining, and live dependency probes
+  /// pass; `"not ready"` otherwise. For `/live` always `"live"`.
   pub(crate) status: &'static str,
-  /// Latest startup check snapshots; empty for `/live`.
+  /// Readiness check entries (live probes plus the immutable `additional_ca_trust`
+  /// startup snapshot when running, or startup checks prior to readiness);
+  /// empty for `/live`.
   pub(crate) checks: Vec<StartupCheckSnapshot>,
 }
 
@@ -92,7 +98,22 @@ pub(crate) async fn health(State(state): State<ApiState>) -> impl IntoResponse {
 #[instrument(skip_all, level = "debug")]
 pub(crate) async fn ready(State(state): State<ApiState>) -> impl IntoResponse {
   trace!("ready endpoint requested");
-  let snapshot = crate::startup_checks::evaluate_live_readiness(&state).await;
+  let mut snapshot = crate::startup_checks::evaluate_live_readiness(&state).await;
+  // Preserve the immutable `additional_ca_trust` startup snapshot on `/ready`
+  // because Nginx reserves `/health` for gateway liveness and Admin Security
+  // reads the loaded CA trust snapshot from `/ready`. Keep `evaluate_live_readiness`
+  // purely live-dependency-only so Prometheus dependency gauges stay clean.
+  if state.is_ready()
+    && !state.is_draining()
+    && !snapshot.checks.iter().any(|check| check.name == "additional_ca_trust")
+    && let Some(ca_trust_check) = state
+      .startup_checks()
+      .await
+      .into_iter()
+      .find(|check| check.name == "additional_ca_trust")
+  {
+    snapshot.checks.push(ca_trust_check);
+  }
   let (code, status) = if snapshot.ready {
     (StatusCode::OK, "ready")
   } else {

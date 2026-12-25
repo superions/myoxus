@@ -428,10 +428,13 @@ curl -fsS http://127.0.0.1:3001/ready
 For monitoring systems (e.g. Prometheus blackbox exporter, uptime monitors):
 
 ```bash
-# Liveness
+# Process state and stored startup-check snapshot
 curl -fsS http://127.0.0.1:3001/health
 
-# Stored startup-readiness result
+# Dependency-free liveness
+curl -fsS http://127.0.0.1:3001/live
+
+# Live readiness probe (PostgreSQL, mandatory Redis roles, storage, drain state)
 curl -fsS http://127.0.0.1:3001/ready
 
 # Using the built-in check script
@@ -439,6 +442,8 @@ MYOXUS_BASE_URL=http://127.0.0.1:3001 /opt/myoxus/scripts/check-health.sh health
 MYOXUS_BASE_URL=http://127.0.0.1:3001 /opt/myoxus/scripts/check-health.sh ready
 ```
 
-The health script exits with code 0 on success and non-zero on failure. Because
-`/ready` stores the startup result, pair it with continuous PostgreSQL, Redis,
-storage, and authenticated request probes for failures that begin after startup.
+The health script exits with code 0 on success and non-zero on failure. `/ready`
+evaluates cached live PostgreSQL, Redis (`session`, `queue`, `lock`), and
+storage probes (`3s` TTL, `2s` per-dependency timeout) and returns `503` during
+outages or graceful drain; pair it with Prometheus metrics and authenticated
+request probes for end-to-end SLO monitoring.

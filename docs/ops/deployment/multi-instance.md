@@ -289,7 +289,7 @@ sequenceDiagram
 
   O->>N: start new version
   N->>S: startup checks and migrations
-  N-->>O: /ready = pass
+  N-->>O: /ready = 200 (ready)
   O->>LB: add N to rotation
   O->>LB: remove A from rotation
   A->>A: drain HTTP, sockets, and workers

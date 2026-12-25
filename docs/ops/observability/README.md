@@ -10,7 +10,7 @@ purposes and retention settings.
 
 | Signal or task                                               | Guide                                             |
 | ------------------------------------------------------------ | ------------------------------------------------- |
-| Liveness, startup readiness and upgrades                     | [Health and lifecycle](./health-and-lifecycle.md) |
+| Liveness, live readiness, and upgrades                       | [Health and lifecycle](./health-and-lifecycle.md) |
 | Structured logs, diagnostic levels and optional OTLP tracing | [Logging](./logging.md)                           |
 | Business counters, rollups and retention                     | [Metrics](./metrics.md)                           |
 | Product events and privacy choices                           | [Telemetry](./telemetry.md)                       |

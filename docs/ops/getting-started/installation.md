@@ -138,8 +138,10 @@ curl -fsS http://127.0.0.1:3010/info
 ```
 
 Also check the public HTTPS URL. Confirm that Web and Admin report the selected
-frontend revision. `/ready` reports startup checks, not continuous dependency
-health. Use the [startup runbook](../runbooks/startup-and-readiness.md) if it fails.
+frontend revision. `/ready` reports startup completion, non-draining state, and
+cached live PostgreSQL, mandatory Redis roles, and storage readiness probes
+(`503` during dependency outages or graceful shutdown). Use the
+[startup runbook](../runbooks/startup-and-readiness.md) if it fails.
 
 ## First administrator
 

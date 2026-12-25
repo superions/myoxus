@@ -114,8 +114,11 @@ Socket.IO polling requests within an active transport session need temporary
 node affinity until WebSocket upgrade or disconnect. Ordinary API requests do
 not need user or workspace affinity. A failed node can interrupt active sockets
 and Copilot streams; reconnecting to another node does not resume an interrupted
-stream. Startup readiness is not a continuous dependency-health check, so the
-platform also needs runtime monitoring.
+stream. `/ready` runs cached live probes (`3s` TTL, `2s` per-dependency timeout)
+across PostgreSQL, mandatory Redis roles (`session`, `queue`, `lock`), and
+non-destructive storage reachability (and immediately returns `503` while
+draining), while Prometheus metrics and platform monitoring provide full SLO
+and queue visibility.
 
 The bundled Compose stack provides the single-API layout. The documented Swarm
 bundle keeps its bind-mounted services on one state node. For a private cloud,

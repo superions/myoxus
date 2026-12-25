@@ -18,7 +18,15 @@ Find the dependency or startup check preventing readiness, and confirm recovery 
 
 ### `/ready` returns 503 or server exits immediately
 
-The server performs startup checks on launch. If any check fails, the process exits with a non-zero code. Look at the logs first:
+During launch, the server runs startup checks and exits with a non-zero code if
+a required startup check fails. Once running, `GET /ready` returns `503`
+immediately during graceful shutdown drain (`process_drain` /
+`process_draining`) or whenever a cached live dependency probe (`3s` TTL, `2s`
+per-dependency timeout) fails across PostgreSQL (`database`), mandatory Redis
+roles (`redis_session`, `redis_queue`, `redis_lock`), or non-destructive storage
+reachability (`storage`). `GET /health` always returns `200` with
+`uptime_seconds` and the stored startup-check snapshots; `GET /live` stays
+dependency-free `200`. Look at the logs and probe responses first:
 
 ```bash
 # Docker
@@ -27,12 +35,13 @@ docker compose -f build/server/docker-compose.selfhost.yml logs api
 # systemd
 journalctl -u myoxus-api -n 200
 
-# Check /health and /ready for detailed check results
+# Check /health (stored startup checks) and /ready (live dependency probes + drain state)
 curl -sS http://localhost:3001/health
 curl -sS http://localhost:3001/ready
 ```
 
-The `/ready` response includes a `checks` array identifying which check failed and why.
+The `/ready` response includes a `checks` array identifying which check failed
+(`status: "fail"` with machine-readable `code` and `detail`).
 
 ---
 
@@ -121,7 +130,7 @@ The built-in health check script provides a structured report:
 # Quick liveness check
 ./build/scripts/server/check-health.sh health
 
-# Full readiness check (all startup checks)
+# Live readiness check (PostgreSQL, mandatory Redis roles, storage, drain state)
 ./build/scripts/server/check-health.sh ready
 
 # Override base URL

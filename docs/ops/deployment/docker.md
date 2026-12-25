@@ -540,7 +540,7 @@ Existing installations that still have a PostgreSQL 16 data volume must either:
      overrides so the defaults (`pg18` and `/var/lib/postgresql`) apply.
   4. Start only `postgres`, restore the verified logical dump into the empty
      PG 18 database, and run `ANALYZE`.
-  5. Start `api` and `frontend`, confirm `/health` readiness and application
+  5. Start `api` and `frontend`, confirm `/ready` readiness and application
      smoke checks, and only then retire the old PG 16 volume.
 
 ---
@@ -694,27 +694,32 @@ Deployment readiness is established by the stack smoke against `/info`, `/` and
 
 ### API health endpoints explained
 
-| Endpoint       | Meaning                                                                             | When it fails                                                                    |
-| -------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `GET /health`  | Liveness response from the running API process                                      | Missing or non-success response means the process or request path is unavailable |
-| `GET /ready`   | Stored startup result for DB, Redis, storage, reconciliation, and capability checks | Fails when an initial check did not pass; later outages need separate probes     |
-| `GET /live`    | Alias for `/health`                                                                 | Same as `/health`                                                                |
-| `GET /metrics` | JSON process metrics                                                                | Investigate API routing or process failure                                       |
+| Endpoint                  | Meaning                                                                                                                                                      | When it fails                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `GET /health`             | Process status (`200`, `status: "ok"`), `uptime_seconds`, and stored startup-check snapshots                                                                 | Missing or non-success response means the process or request path is unavailable                           |
+| `GET /ready`              | Startup completion, non-draining state, and cached live probes (`3s` TTL, `2s` per-dependency timeout) across PostgreSQL, mandatory Redis roles, and storage | Returns `503` during graceful drain or when PostgreSQL, Redis (`session`/`queue`/`lock`), or storage fails |
+| `GET /live`               | Dependency-free liveness probe (`200 OK` while the process responds, including during drain or outages)                                                      | Same as `/health`                                                                                          |
+| `GET /metrics`            | JSON process metrics                                                                                                                                         | Investigate API routing or process failure                                                                 |
+| `GET /metrics/prometheus` | Prometheus SLO exposition format                                                                                                                             | Investigate API routing or process failure                                                                 |
 
-The `/ready` response includes a `checks` array with per-check status:
+The `/ready` response includes a `checks` array with per-check status (each
+entry includes `name`, `status`, `category`, `code`, `detail`, and `checkedAt`,
+plus the immutable `additional_ca_trust` startup snapshot when running):
 
 ```json
 {
-  "status": "pass",
+  "status": "ready",
   "checks": [
-    { "name": "database", "status": "pass" },
-    { "name": "redis", "status": "pass" },
-    { "name": "storage", "status": "pass" }
+    { "name": "database", "status": "pass", "category": "network", "code": "ok", "detail": "postgresql ping ok", "checkedAt": "2026-12-25T00:00:00Z" },
+    { "name": "redis_session", "status": "pass", "category": "network", "code": "ok", "detail": "redis session ping ok", "checkedAt": "2026-12-25T00:00:00Z" },
+    { "name": "redis_queue", "status": "pass", "category": "network", "code": "ok", "detail": "redis queue ping ok", "checkedAt": "2026-12-25T00:00:00Z" },
+    { "name": "redis_lock", "status": "pass", "category": "network", "code": "ok", "detail": "redis lock ping ok", "checkedAt": "2026-12-25T00:00:00Z" },
+    { "name": "storage", "status": "pass", "category": "storage", "code": "ok", "detail": "storage reachability ok", "checkedAt": "2026-12-25T00:00:00Z" }
   ]
 }
 ```
 
-All checks must show `"status": "pass"`. A check showing `"status": "fail"` includes a `"message"` field with the error.
+All live checks must show `"status": "pass"`. A failing check returns `"status": "fail"` with machine-readable `"code"` and `"detail"` fields (during graceful shutdown, `/ready` immediately returns `503` with `name: "process_drain"` and `code: "process_draining"`).
 
 ---
 

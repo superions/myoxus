@@ -37,8 +37,8 @@ Commands assume the repository root unless a guide specifies another directory.
 - Back up PostgreSQL, blobs and uploaded PDF fonts at a consistent point. Prove
   recovery in an isolated environment; Redis is rebuildable coordination state.
 - Align the public origin, TLS, cookies and OAuth callback URLs.
-- Use liveness and startup readiness alongside dependency monitoring to detect
-  outages that begin after startup.
+- Use `/live`, live `/ready` probes, and Prometheus/platform monitoring
+  alongside dependency alerts to detect outages and degradation after startup.
 - Manage access and product state through Admin, the trusted local CLI and
   documented APIs. Migration history remains owned by the migration runner.
 - Keep connection URLs, passwords, session cookies and tokens in protected

@@ -58,9 +58,10 @@ login, documents and attachments before relying on the backup. Follow
 [Backup and restore](../data/backup-and-restore.md).
 
 Monitor API and frontend reachability, runtime dependencies, CPU/RAM, free disk,
-queue backlog and backup completion. `/ready` reports the stored startup result;
-it does not continuously test the database or Redis. See
-[Monitoring](../observability/monitoring/README.md) for the ongoing checks.
+queue backlog and backup completion. `/ready` performs cached live probes
+against PostgreSQL, mandatory Redis roles, and storage (returning `503` during
+dependency outages or graceful drain); pair it with host metrics and
+authenticated probes in [Monitoring](../observability/monitoring/README.md).
 
 For updates, return to the installation method's upgrade procedure and read the
 [release guide](../release/README.md). Keep a matching database/file checkpoint

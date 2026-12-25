@@ -518,14 +518,16 @@ does not construct Services. Its default remains `http://localhost:3001`.
 It requests `/health` and `/ready` beneath the supplied URL's deployment prefix
 with the global CA policy, a five-second deadline per request including body
 reads and a 64 KiB response limit. Both results are printed even when one fails.
-HTTP 200 alone is insufficient: `/health` must carry its typed `ok`, uptime and
-startup-check snapshot, while `/ready` must carry `ready` and no failed startup
-checks. Rejected HTTP status (including 503), malformed/HTML responses,
-connection failure and timeout exit 1. The JSON fields remain `endpoint`,
-`http_status`, `body_snippet`; the latter is now a bounded diagnostic summary,
-never an untrusted body excerpt. URL credentials, queries and fragments are
-rejected without quoting their values; redirects are not followed implicitly.
-These endpoints report stored startup readiness, not live worker health.
+HTTP 200 alone is insufficient: `/health` must carry its typed `ok` status,
+`uptime_seconds`, and stored startup-check snapshot, while `/ready` must carry
+`ready` and no failed readiness checks. Rejected HTTP status (including 503),
+malformed/HTML responses, connection failure and timeout exit 1. The JSON fields
+remain `endpoint`, `http_status`, `body_snippet`; the latter is now a bounded
+diagnostic summary, never an untrusted body excerpt. URL credentials, queries
+and fragments are rejected without quoting their values; redirects are not
+followed implicitly. `/ready` evaluates cached live PostgreSQL, mandatory Redis
+role, and storage reachability probes (`3s` TTL, `2s` per-dependency timeout)
+and graceful-drain state, not background worker throughput.
 
 To inspect the delivered deployment rather than only local dependencies:
 

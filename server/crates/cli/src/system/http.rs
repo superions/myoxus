@@ -126,8 +126,9 @@ fn transport_error(error: reqwest::Error) -> String {
   reason.into()
 }
 
-/// Liveness may legitimately contain failed startup checks. Readiness must
-/// agree with both HTTP 200 and the successful stored startup snapshot.
+/// `/health` exposes uptime and the stored startup-check snapshot (and may
+/// legitimately contain failed startup checks). `/ready` must return HTTP 200
+/// with `"status": "ready"` and passing live readiness checks.
 pub(super) fn health_contract(response: &Response, ready: bool) -> Result<String, String> {
   if response.status != StatusCode::OK {
     return Err(format!("rejected HTTP status {}; body not displayed", response.status));
@@ -141,10 +142,10 @@ pub(super) fn health_contract(response: &Response, ready: bool) -> Result<String
   let checks = body
     .get("checks")
     .and_then(Value::as_array)
-    .ok_or_else(|| "missing startup check array".to_string())?;
+    .ok_or_else(|| "missing health/readiness check array".to_string())?;
   for check in checks {
     let text = |key| check.get(key).and_then(Value::as_str);
-    // Startup snapshots use the producer's pass/fail vocabulary, not the
+    // Check entries use the producer's pass/fail vocabulary, not the
     // surrounding endpoint's ok/ready status.
     if !matches!(text("status"), Some("pass" | "fail"))
       || !matches!(text("category"), Some("config" | "network" | "permissions" | "storage"))
@@ -153,10 +154,10 @@ pub(super) fn health_contract(response: &Response, ready: bool) -> Result<String
       || text("detail").is_none()
       || text("checkedAt").is_none_or(|value| chrono::DateTime::parse_from_rfc3339(value).is_err())
     {
-      return Err("invalid startup check contract; body not displayed".into());
+      return Err("invalid health/readiness check contract; body not displayed".into());
     }
     if ready && text("status") != Some("pass") {
-      return Err("ready status contradicts a failed startup check".into());
+      return Err("ready status contradicts a failed readiness check".into());
     }
   }
   if !ready {
@@ -170,7 +171,7 @@ pub(super) fn health_contract(response: &Response, ready: bool) -> Result<String
     ))
   } else {
     Ok(format!(
-      "status=ready startup_checks={}; stored startup snapshot, not live dependency proof",
+      "status=ready readiness_checks={}; live readiness snapshot (not worker throughput proof)",
       checks.len()
     ))
   }

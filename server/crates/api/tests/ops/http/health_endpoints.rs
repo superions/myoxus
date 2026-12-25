@@ -242,7 +242,12 @@ mod live_readiness_tests {
   use axum::{body::Body, http::Request};
   use bytes::Bytes;
   use http_body_util::BodyExt;
-  use myoxus_api::{build_router_for_integration_tests as build_router, config::AppConfig, state::ApiState};
+  use myoxus_api::{
+    build_router_for_integration_tests as build_router,
+    config::AppConfig,
+    startup_checks::StartupCheckCategory,
+    state::{ApiState, StartupCheckSnapshot},
+  };
   use myoxus_application::ports::{
     BlobReadResponse, BlobStoragePort, BlobWriteRequest, MultipartCompleteRequest, MultipartCreateRequest,
     MultipartCreateResponse, MultipartPartUrlRequest, MultipartPartUrlResponse, PortError, PortResult, RedisPort,
@@ -363,7 +368,9 @@ mod live_readiness_tests {
     let session_pings = Arc::new(AtomicUsize::new(0));
     let lock_pings = Arc::new(AtomicUsize::new(0));
 
-    let state = ApiState::new(AppConfig::load().expect("config"))
+    let mut config = AppConfig::load().expect("config");
+    config.metrics.enabled = true;
+    let state = ApiState::new(config)
       .with_redis_port(Arc::new(ToggleRedisPort::new(
         session_healthy.clone(),
         session_pings.clone(),
@@ -377,15 +384,63 @@ mod live_readiness_tests {
       .with_storage(Arc::new(ToggleStoragePort {
         healthy: storage_healthy.clone(),
       }));
+    state
+      .set_startup_checks(vec![StartupCheckSnapshot {
+        name: "additional_ca_trust".to_string(),
+        status: "pass".to_string(),
+        category: StartupCheckCategory::Config,
+        code: "tls_bootstrap_loaded".to_string(),
+        detail: r#"{"source":null,"source_key":null,"additional_ca_count":0,"legacy_git_ca_count":0,"snapshot_id":"library-public-roots","restart_required":true}"#.to_string(),
+        checked_at: chrono::Utc::now(),
+      }])
+      .await;
     state.set_ready(true);
     let draining = state.draining_handle();
     let state_for_cache = state.clone();
     let app = build_router(state);
 
-    // 1. Healthy baseline.
+    // 1. Healthy baseline preserves immutable `additional_ca_trust` on `/ready`
+    //    (used by Admin Security behind Nginx) without polluting Prometheus gauges.
     let (status, body) = get_json(&app, "/ready").await;
     assert_eq!(status, 200);
     assert_eq!(body["status"], "ready");
+    assert!(
+      body["checks"]
+        .as_array()
+        .expect("checks array")
+        .iter()
+        .any(|c| c["name"] == "additional_ca_trust" && c["code"] == "tls_bootstrap_loaded"),
+      "expected additional_ca_trust startup snapshot on /ready: {body}"
+    );
+    let prom_resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri("/metrics/prometheus")
+          .body(Body::empty())
+          .expect("build prometheus request"),
+      )
+      .await
+      .expect("execute prometheus request");
+    assert_eq!(prom_resp.status(), 200);
+    let prom_body = String::from_utf8(
+      prom_resp
+        .into_body()
+        .collect()
+        .await
+        .expect("collect prometheus body")
+        .to_bytes()
+        .to_vec(),
+    )
+    .expect("utf8 prometheus body");
+    assert!(
+      prom_body.contains("myoxus_readiness_dependency_up{dependency=\"redis_session\"} 1"),
+      "expected live dependency gauge in prometheus output"
+    );
+    assert!(
+      !prom_body.contains("dependency=\"additional_ca_trust\""),
+      "additional_ca_trust must not pollute live readiness dependency gauges: {prom_body}"
+    );
 
     // 2. Mandatory Redis session drop -> 503, then recovery -> 200.
     session_healthy.store(false, Ordering::SeqCst);
@@ -447,6 +502,7 @@ mod live_readiness_tests {
     let (ready_status, ready_body) = get_json(&app, "/ready").await;
     assert_eq!(ready_status, 503);
     assert_eq!(ready_body["status"], "not ready");
+    assert_eq!(ready_body["checks"].as_array().expect("checks array").len(), 1);
     assert_eq!(ready_body["checks"][0]["code"], "process_draining");
 
     let (live_status, live_body) = get_json(&app, "/live").await;

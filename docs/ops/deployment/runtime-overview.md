@@ -63,16 +63,18 @@ The legacy `serverConfig.type` string projects the same value.
 
 ## Health and control plane
 
-| Endpoint                  | Meaning                                                                                                  |
-| ------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `GET /health`             | The process is alive.                                                                                    |
-| `GET /ready`              | Stored result of PostgreSQL, Redis, storage, reconciliation, and capability checks performed at startup. |
-| `GET /live`               | Liveness probe for orchestration.                                                                        |
-| `GET /metrics`            | Operational JSON snapshot.                                                                               |
-| `GET /metrics/prometheus` | Prometheus exposition format.                                                                            |
+| Endpoint                  | Meaning                                                                                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`             | Process status (`200`, `status: "ok"`), `uptime_seconds`, and stored startup-check snapshots.                                                                 |
+| `GET /ready`              | Startup completion, non-draining state, and cached live probes (`3s` TTL, `2s` per-dependency timeout) across PostgreSQL, mandatory Redis roles, and storage. |
+| `GET /live`               | Dependency-free liveness probe for orchestration (`200 OK` even during graceful drain or outages).                                                            |
+| `GET /metrics`            | Operational JSON snapshot.                                                                                                                                    |
+| `GET /metrics/prometheus` | Prometheus exposition format.                                                                                                                                 |
 
-`/ready` does not continuously re-probe dependencies. Platform probes and
-service metrics must detect failures that begin after startup.
+`/ready` returns `503` immediately during graceful shutdown and whenever a live
+PostgreSQL, Redis (`session`/`queue`/`lock`), or storage probe fails. Pair it
+with Prometheus metrics and authenticated application checks for full SLO
+visibility.
 
 All replicas in a logical deployment must use the same durable and coordination
 services. PostgreSQL, Redis, and object storage may themselves be managed
