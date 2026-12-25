@@ -78,7 +78,8 @@ docker compose -f build/server/docker-compose.selfhost.yml up -d frontend
 ```
 
 `MYOXUS_NGINX_IMAGE` selects the separately maintained upstream Nginx image and
-defaults to `nginx:stable-alpine`. Updating it does not require a Myoxus release.
+defaults to non-root `nginx/nginx-unprivileged:stable-alpine`. Updating it does
+not require a Myoxus release.
 `MYOXUS_STYLE_HOST_DIR` remains writable by the API and read-only in Nginx so
 Admin-managed branding survives frontend upgrades.
 

@@ -88,7 +88,7 @@ function assertStaticArtifactDockerfile(failures, root, path, role) {
     `/myoxus-artifact/${role}/`,
   ]);
   assertAbsent(failures, root, path, [
-    /^FROM nginx:/m,
+    /^FROM nginx(?:\/nginx-unprivileged)?:/m,
     "/etc/nginx/",
     /^EXPOSE\s/m,
     /^CMD\s/m,
@@ -278,7 +278,7 @@ function collectFailures(root) {
 
   assertPresent(failures, root, "build/server/docker-compose.selfhost.yml", [
     /^ {2}frontend:$/m,
-    "image: ${MYOXUS_NGINX_IMAGE:-nginx:stable-alpine}",
+    "image: ${MYOXUS_NGINX_IMAGE:-nginx/nginx-unprivileged:stable-alpine}",
     "RUN_MODE: ${RUN_MODE:-production}",
     "MYOXUS__SERVER__ORIGIN: ${MYOXUS_SERVER_ORIGIN:-http://localhost:3010}",
     "${MYOXUS_FRONTEND_BIND_HOST:-127.0.0.1}:${MYOXUS_FRONTEND_PORT:-3010}:3010",
@@ -316,7 +316,7 @@ function collectFailures(root) {
 
   assertPresent(failures, root, "build/server/docker-stack.registry.yml", [
     /^ {2}frontend:$/m,
-    "image: ${MYOXUS_NGINX_IMAGE:-nginx:stable-alpine}",
+    "image: ${MYOXUS_NGINX_IMAGE:-nginx/nginx-unprivileged:stable-alpine}",
     "${MYOXUS_IMAGE_PREFIX:-ghcr.io/superions}/myoxus:",
     "MYOXUS_FRONTEND_ASSET_ROOT",
     "/deployment/nginx/myoxus.conf",

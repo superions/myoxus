@@ -302,7 +302,7 @@ The compose file uses shell environment variables (with defaults) to control con
 | `MYOXUS_FRONTEND_PORT`           | `3010`                                                                                         | Frontend Nginx port published on `MYOXUS_FRONTEND_BIND_HOST`                                                                                                                            |
 | `MYOXUS_IMAGE_PREFIX`            | `ghcr.io/superions`                                                                            | Registry prefix for published OCI images in `docker-compose.registry.yml`                                                                                                               |
 | `MYOXUS_FRONTEND_ASSET_ROOT`     | `./runtime-frontends/current`                                                                  | Materialized Web/Admin/deployment directory mounted read-only in Nginx                                                                                                                  |
-| `MYOXUS_NGINX_IMAGE`             | `nginx:stable-alpine`                                                                          | Operator-selected Nginx image, updated independently from Myoxus                                                                                                                        |
+| `MYOXUS_NGINX_IMAGE`             | `nginx/nginx-unprivileged:stable-alpine`                                                       | Operator-selected non-root Nginx image, updated independently from Myoxus                                                                                                               |
 | `MYOXUS_VERAPDF_IMAGE`           | `verapdf/rest:v1.30.4@sha256:09ce9242f5ea27bfb464334cee5e984ef50d7b1f6f7d7e51fe6e933cfdd8d49d` | Digest-pinned optional PDF/A validator image (`--profile pdfa`, internal to Compose network)                                                                                            |
 | `MYOXUS_FRONTEND_BASE_PATH`      | _(empty)_                                                                                      | Optional base path prefix (e.g. `/myoxus`)                                                                                                                                              |
 | `MYOXUS_STYLE_HOST_DIR`          | `./runtime-style`                                                                              | Host directory for operator branding assets; writable by API and read-only in Nginx                                                                                                     |
@@ -502,7 +502,8 @@ unready until migration validation completes.
 
 ### Updating the floating Nginx frontend image
 
-`MYOXUS_NGINX_IMAGE` defaults to the floating `nginx:stable-alpine` tag. Docker
+`MYOXUS_NGINX_IMAGE` defaults to the floating non-root
+`nginx/nginx-unprivileged:stable-alpine` tag. Docker
 Compose reuses a locally cached tag unless pulled explicitly, so refresh the
 upstream Nginx runtime periodically (without rebuilding Myoxus):
 

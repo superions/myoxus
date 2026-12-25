@@ -76,6 +76,8 @@ repair_mount_owner() {
 
 repair_mount_owner "$MYOXUS_RUNTIME_CONFIG_DIR"
 repair_mount_owner "$MYOXUS_STYLE_HOST_DIR"
+# Non-root Nginx reads runtime branding read-only; keep directories/files world-readable.
+chmod -R a+rX "$MYOXUS_STYLE_HOST_DIR" 2>/dev/null || true
 
 repair_secret_owner() {
   local path="$1"

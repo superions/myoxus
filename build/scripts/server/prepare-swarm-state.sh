@@ -37,7 +37,8 @@ install -d -m 0750 \
   "$STATE_ROOT/data/storage" \
   "$STATE_ROOT/data/logs" \
   "$STATE_ROOT/data/git-sync" \
-  "$STATE_ROOT/runtime-config" \
+  "$STATE_ROOT/runtime-config"
+install -d -m 0755 \
   "$STATE_ROOT/style" \
   "$STATE_ROOT/frontends"
 if [[ ! -e "$STATE_ROOT/runtime-config/local.yaml" ]]; then
@@ -50,7 +51,9 @@ chown -R "$API_UID:$API_GID" \
   "$STATE_ROOT/style"
 chmod 0700 "$STATE_ROOT/runtime-config"
 chmod 0600 "$STATE_ROOT/runtime-config/local.yaml"
-chmod 0750 "$STATE_ROOT/style"
+# Non-root Nginx (UID 101) serves branding read-only while API writes as API_UID.
+chmod 0755 "$STATE_ROOT/style" "$STATE_ROOT/frontends"
+chmod -R a+rX "$STATE_ROOT/style"
 
 for path in data runtime-config style; do
   owner="$(stat -c '%u:%g' "$STATE_ROOT/$path")"

@@ -55,7 +55,7 @@ start_fresh_setup_instance() {
   local fresh_postgres_image="${POSTGRES_IMAGE:-pgvector/pgvector:pg18}"
   local fresh_postgres_data_mount="${POSTGRES_DATA_MOUNT:-}"
   local fresh_valkey_image="${VALKEY_IMAGE:-${REDIS_IMAGE:-valkey/valkey:9}}"
-  local fresh_nginx_image="${MYOXUS_NGINX_IMAGE:-nginx:stable-alpine}"
+  local fresh_nginx_image="${MYOXUS_NGINX_IMAGE:-nginx/nginx-unprivileged:stable-alpine}"
 
   if [ -n "$profile_path" ] && [ -f "$profile_path" ]; then
     local profile_checkout=""
@@ -114,6 +114,7 @@ start_fresh_setup_instance() {
 
   FRESH_PROJECT="myoxus-admin-fresh-$$"
   FRESH_DIR="$(mktemp -d "${TMPDIR:-/tmp}/myoxus-admin-fresh.XXXXXX")"
+  chmod 0755 "$FRESH_DIR"
   trap cleanup_fresh_setup EXIT INT TERM
 
   mkdir -p \
@@ -125,6 +126,8 @@ start_fresh_setup_instance() {
     "$FRESH_DIR/runtime-secrets" \
     "$FRESH_DIR/qa"
   cp -a "$REPO_ROOT/client/branding/." "$FRESH_DIR/style/"
+  chmod -R a+rX "$FRESH_DIR/style" "$FRESH_DIR/qa"
+  chmod 0700 "$FRESH_DIR/runtime-secrets"
   printf '{}\n' >"$FRESH_DIR/runtime-config/local.yaml"
   umask 077
   printf 'myoxus' >"$FRESH_DIR/runtime-secrets/postgres_password"

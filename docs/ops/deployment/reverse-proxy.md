@@ -132,8 +132,8 @@ JavaScript and CSS, at the root and under the configured base path. It emits
 is disabled for proxied API and streaming routes. Compose and Swarm both mount
 the config and startup renderer from the materialized Web release artifact, so
 update that deployment bundle together with the frontend assets. The templates
-use the floating `nginx:stable-alpine` default; no exact Nginx version or digest
-is pinned.
+use the floating non-root `nginx/nginx-unprivileged:stable-alpine` default; no
+exact Nginx version or digest is pinned.
 
 ## Socket.IO heartbeat budget and activation
 

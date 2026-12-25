@@ -31,7 +31,7 @@ services:
       - ${DESKTOP_ROOT}/api:/run/desktop:ro
       - ${DESKTOP_ROOT}/myoxus-artifact/style:/opt/myoxus/runtime-assets/style:ro
   frontend:
-    image: nginx:stable-alpine
+    image: nginx/nginx-unprivileged:stable-alpine
     ports:
       - "${DESKTOP_IP}::3010"
     volumes:

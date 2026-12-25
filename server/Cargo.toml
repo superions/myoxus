@@ -23,7 +23,7 @@ resolver = "2"
   [workspace.package]
   edition = "2024"
   license = "AGPL-3.0-or-later"
-  version = "1.0.0-rc.2"
+  version = "1.0.0-rc.3"
 
   [workspace.dependencies]
   aes-gcm = "0.11"

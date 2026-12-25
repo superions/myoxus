@@ -8,8 +8,9 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
-NGINX_IMAGE="${MYOXUS_NGINX_TEST_IMAGE:-nginx:stable-alpine}"
+NGINX_IMAGE="${MYOXUS_NGINX_TEST_IMAGE:-nginx/nginx-unprivileged:stable-alpine}"
 TMP_DIR="$(mktemp -d)"
+chmod 0755 "$TMP_DIR"
 NETWORK="myoxus-nginx-topology-$$"
 API="myoxus-nginx-api-$$"
 FRONTEND="myoxus-nginx-frontend-$$"
@@ -79,6 +80,8 @@ server {
 EOF
 
 sed -i "s|@HEARTBEAT@|$default_heartbeat|" "$TMP_DIR/api.conf"
+chmod -R a+rX "$TMP_DIR/frontends" "$TMP_DIR/qa"
+chmod 0644 "$TMP_DIR/api.conf"
 
 docker network create "$NETWORK" >/dev/null
 docker run -d --name "$API" --network "$NETWORK" --network-alias api \

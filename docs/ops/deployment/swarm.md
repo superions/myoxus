@@ -149,8 +149,8 @@ export MYOXUS_SWARM_STATE_ROOT=/srv/myoxus
 export MYOXUS_FRONTEND_ASSET_ROOT="$MYOXUS_SWARM_STATE_ROOT/frontends/$MYOXUS_FRONTEND_IMAGE_TAG"
 export MYOXUS_FRONTEND_PORT=3010
 
-# Optional: pin or update Nginx independently from Myoxus.
-export MYOXUS_NGINX_IMAGE=nginx:stable-alpine
+# Optional: pin or update non-root Nginx independently from Myoxus.
+export MYOXUS_NGINX_IMAGE=nginx/nginx-unprivileged:stable-alpine
 
 docker stack config \
   --compose-file ./myoxus-deployment/docker-stack.registry.yml \

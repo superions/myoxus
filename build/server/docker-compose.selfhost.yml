@@ -145,7 +145,7 @@ services:
     # into MYOXUS_FRONTEND_ASSET_ROOT; they are never started as containers.
     # Materialize each release's deployment config too: it owns static asset
     # compression for Web/Admin at the root and under the configured base path.
-    image: ${MYOXUS_NGINX_IMAGE:-nginx:stable-alpine}
+    image: ${MYOXUS_NGINX_IMAGE:-nginx/nginx-unprivileged:stable-alpine}
     depends_on:
       api:
         condition: service_healthy

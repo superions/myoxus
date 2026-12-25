@@ -75,6 +75,11 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
 sed -e 's@listen 3010;@listen 3010 ssl; ssl_certificate /run/desktop/certificate; ssl_certificate_key /run/desktop/key;@' \
     -e "/add_header X-Frame-Options/a\\    add_header X-Myoxus-Test-Environment-Id $DESKTOP_PROJECT always;" \
     "$DESKTOP_ROOT/myoxus-artifact/deployment/nginx/myoxus.conf" >"$tls/nginx.conf"
+# Non-root Nginx (UID 101) reads only the bind-mounted TLS and artifact trees;
+# the parent DESKTOP_ROOT remains owner-only (0700).
+chmod 755 "$tls"
+chmod 444 "$tls/key" "$tls/certificate" "$tls/nginx.conf"
+chmod -R a+rX "$DESKTOP_ROOT/myoxus-artifact"
 compose up -d frontend
 DESKTOP_ORIGIN="https://$(compose port frontend 3010)"
 [[ "$DESKTOP_ORIGIN" == "https://$DESKTOP_IP:"* ]]
@@ -83,6 +88,7 @@ password="Mx9-$(openssl rand -hex 24)"
 if [[ -n "${CI:-}" ]]; then echo "::add-mask::$password"; fi
 printf '%s\n' "$password" | timeout 75 bash build/scripts/test/seed-test-users.sh --desktop-product "$(docker inspect -f '{{.Id}}' "$(compose ps -q api)")"
 touch "$tls/seeded"
+chmod 444 "$tls/seeded"
 for i in {1..20}; do
   if curl --silent --fail --cacert "$tls/certificate" --max-time 3 "$DESKTOP_ORIGIN/ready" >/dev/null; then break; fi
   sleep 1

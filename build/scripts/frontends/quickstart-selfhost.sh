@@ -390,6 +390,7 @@ ensure_owner "$DATA_DIR/git-sync" ""
 ensure_owner "$RUNTIME_CONFIG_DIR" ""
 ensure_owner "$RUNTIME_CONFIG_DIR/local.yaml" ""
 ensure_owner "$STYLE_DIR" ""
+chmod 0755 "$STYLE_DIR" "$STATE_DIR/frontends"
 
 # Locate bundled materializer; if running standalone without sibling scripts,
 # extract the deployment bundle from the target Web static OCI artifact.
