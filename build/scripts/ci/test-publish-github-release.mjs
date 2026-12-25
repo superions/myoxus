@@ -10,11 +10,16 @@ import path from "node:path";
 import test from "node:test";
 import { writeReleaseMetadata } from "./write-desktop-release-metadata.mjs";
 import {
+  backfillGithubContainers,
   dispatchContainerCopy,
+  nativeServerPackageVersion,
   prepareRelease,
   publishPreparedRelease,
 } from "../release/publish-github-release.mjs";
-import { githubContainers } from "../release/github-container-registry.mjs";
+import {
+  assertReleaseVersion,
+  githubContainers,
+} from "../release/github-container-registry.mjs";
 
 const revision = "1".repeat(40),
   commit = "2".repeat(40),
@@ -27,7 +32,9 @@ const response = (value, status = 200) =>
     status,
   });
 
-function fixture(t) {
+function fixture(t, options = {}) {
+  const relVersion = options.version ?? version;
+  const relPrerelease = options.prerelease ?? relVersion.includes("-");
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "myoxus-github-copy-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const publicSource = {
@@ -37,10 +44,10 @@ function fixture(t) {
   };
   const input = {
     scope: "selfhost",
-    tag: `v${version}`,
-    version,
-    prerelease: true,
-    notes: "Public self-hosting beta. Desktop packages are not included.",
+    tag: `v${relVersion}`,
+    version: relVersion,
+    prerelease: relPrerelease,
+    notes: "Self-hosting release. Desktop packages are not included.",
     assets: [],
     containers: [],
   };
@@ -51,7 +58,7 @@ function fixture(t) {
         ? value
         : JSON.stringify(value),
     );
-    const url = `https://git.blume29.de/api/packages/myoxus/generic/reviewed/${version}/${name}`;
+    const url = `https://git.blume29.de/api/packages/myoxus/generic/reviewed/${relVersion}/${name}`;
     bodies.set(url, bytes);
     input.assets.push({
       name,
@@ -73,7 +80,7 @@ function fixture(t) {
   asset("server.cdx.json", "sbom", {
     bomFormat: "CycloneDX",
     specVersion: "1.5",
-    metadata: { component: { name: "myoxus-server", version } },
+    metadata: { component: { name: "myoxus-server", version: relVersion } },
   });
   input.containers = [
     {
@@ -165,9 +172,14 @@ function fixture(t) {
       }
       assert.equal(options.headers.Authorization, `Bearer ${token}`);
       const bytes = Buffer.from(options.body);
+      // Emulate GitHub Releases API asset-name sanitization (special chars like
+      // `~` are silently replaced with `.` on upload).
+      const uploadedName = u.searchParams
+        .get("name")
+        .replace(/[^A-Za-z0-9._+-]/g, ".");
       const item = {
         id: state.nextAssetId++,
-        name: u.searchParams.get("name"),
+        name: uploadedName,
         size: bytes.length,
         bytes,
         digest: `sha256:${digest(bytes)}`,
@@ -951,4 +963,208 @@ test("selfhost preparation honors explicit nativePackageFormats (none, rpm, deb)
     }),
     /contains requested format/,
   );
+});
+
+test("selfhost SemVer prerelease (1.0.0-rc.1, 1.0.0-beta.1) and GA (1.0.0) derive prerelease, tilde native packages, headers, Latest gating, and container backfill", async (t) => {
+  assert.equal(nativeServerPackageVersion("1.0.0"), "1.0.0");
+  assert.equal(nativeServerPackageVersion("1.0.0-rc.1"), "1.0.0~rc.1");
+  assert.equal(nativeServerPackageVersion("1.0.0-beta.2"), "1.0.0~beta.2");
+  assert.equal(
+    nativeServerPackageVersion("1.0.0-rc.1-hotfix"),
+    "1.0.0~rc.1.hotfix",
+  );
+  // Direct GHCR version-guard checks: admit SemVer GA & prerelease, reject invalid/tilde strings.
+  assert.doesNotThrow(() => assertReleaseVersion("1.0.0"));
+  assert.doesNotThrow(() => assertReleaseVersion("1.0.0-rc.1"));
+  assert.doesNotThrow(() => assertReleaseVersion("1.0.0-beta.2"));
+  assert.throws(
+    () => assertReleaseVersion("1.0.0~rc.1"),
+    /complete release version/,
+  );
+
+  const seedNativeRun = (root, relVersion) => {
+    const nativeVersion = nativeServerPackageVersion(relVersion);
+    const nativeRun = path.join(root, "server-release", `77-${revision}`);
+    const deb = `packages/deb/myoxus-server_${nativeVersion}+git.${"4".repeat(12)}_amd64.deb`;
+    const rpm = `packages/rpm/myoxus-server-${nativeVersion}+git.${"4".repeat(12)}-1.x86_64.rpm`;
+    const sbomPath =
+      "bundle/myoxus-server-linux-x64/legal/sbom/server.cdx.json";
+    const sbomBytes = JSON.stringify({
+      metadata: {
+        component: {
+          version: relVersion,
+          properties: [{ name: "myoxus:git-revision", value: "5".repeat(40) }],
+        },
+      },
+    });
+    for (const [relative, bytes] of [
+      [deb, `DEB bytes for ${relVersion}`],
+      [rpm, `RPM bytes for ${relVersion}`],
+      [sbomPath, sbomBytes],
+    ]) {
+      fs.mkdirSync(path.dirname(path.join(nativeRun, relative)), {
+        recursive: true,
+      });
+      fs.writeFileSync(path.join(nativeRun, relative), bytes);
+    }
+    fs.writeFileSync(
+      path.join(nativeRun, "SHA256SUMS"),
+      [
+        `${digest(Buffer.from(`DEB bytes for ${relVersion}`))}  ${deb}\n`,
+        `${digest(Buffer.from(`RPM bytes for ${relVersion}`))}  ${rpm}\n`,
+        `${digest(Buffer.from(sbomBytes))}  ${sbomPath}\n`,
+      ].join(""),
+    );
+    return path.join(root, "server-release");
+  };
+
+  // 1. 1.0.0-rc.1 prerelease: tilde DEB/RPM, prerelease=true, no latestServer, Release Candidate header, GHCR backfill admitted.
+  {
+    const f = fixture(t, { version: "1.0.0-rc.1" });
+    const nativeServerRoot = seedNativeRun(f.root, "1.0.0-rc.1");
+    const prepared = await prepareRelease({
+      inputFile: f.inputFile,
+      outputDir: path.join(f.root, "prepared-rc"),
+      fetchImpl: f.fetchImpl,
+      nativeServerRoot,
+    });
+    assert.equal(prepared.plan.version, "1.0.0-rc.1");
+    assert.equal(prepared.plan.tag, "v1.0.0-rc.1");
+    assert.equal(prepared.plan.prerelease, true);
+    assert.equal(prepared.plan.latestServer, undefined);
+    assert.ok(
+      prepared.plan.body.includes("## Myoxus 1.0.0-rc.1 · Release Candidate\n"),
+    );
+    assert.equal(prepared.plan.body.includes(" · Beta"), false);
+    assert.ok(
+      prepared.plan.assets.some((a) =>
+        a.name.startsWith("myoxus-server_1.0.0-rc.1+git."),
+      ),
+      "GitHub DEB asset name must replace ~ with - to avoid GitHub upload renaming",
+    );
+    assert.ok(
+      prepared.plan.assets.some((a) =>
+        a.name.startsWith("myoxus-server-1.0.0-rc.1+git."),
+      ),
+      "GitHub RPM asset name must replace ~ with - to avoid GitHub upload renaming",
+    );
+    assert.equal(
+      prepared.plan.assets.some((a) => a.name.includes("~")),
+      false,
+      "GitHub release assets must never contain ~",
+    );
+
+    f.state.latest = { id: 10, tag_name: "v0.42.23" };
+    f.state.expectedAssets = prepared.plan.assets.length;
+    await publishPreparedRelease({
+      planFile: path.join(prepared.output, "github-release-plan.json"),
+      expectedSha256: prepared.sha256,
+      token,
+      fetchImpl: f.fetchImpl,
+      copyContainers: async () => {},
+    });
+    assert.equal(f.state.release.prerelease, true);
+    assert.equal(f.state.release.make_latest, "false");
+    assert.equal(
+      f.state.latest.tag_name,
+      "v0.42.23",
+      "RC prerelease must never advance GitHub Latest",
+    );
+
+    // Backfill accepts SemVer prerelease versions like 1.0.0-rc.1.
+    let backfilledVersion;
+    const backfillResult = await backfillGithubContainers({
+      version: "1.0.0-rc.1",
+      token,
+      fetchImpl: f.fetchImpl,
+      copyContainers: async (_containers, ver) => {
+        backfilledVersion = ver;
+      },
+    });
+    assert.equal(backfilledVersion, "1.0.0-rc.1");
+    assert.equal(backfillResult.updated, false);
+
+    // Fail closed if a prerelease version claims prerelease=false.
+    f.input.prerelease = false;
+    f.save();
+    await assert.rejects(
+      prepareRelease({
+        inputFile: f.inputFile,
+        outputDir: path.join(f.root, "rc-false-prerelease"),
+        fetchImpl: f.fetchImpl,
+        nativeServerRoot,
+      }),
+      /prerelease status must match SemVer/,
+    );
+  }
+
+  // 2. 1.0.0-beta.1 retains " · Beta" and non-beta/rc prereleases (e.g. 1.0.0-alpha.1) render " · Prerelease".
+  {
+    const f = fixture(t, { version: "1.0.0-beta.1" });
+    const prepared = await prepareRelease({
+      inputFile: f.inputFile,
+      outputDir: path.join(f.root, "prepared-beta"),
+      fetchImpl: f.fetchImpl,
+      nativePackageFormats: "none",
+    });
+    assert.equal(prepared.plan.prerelease, true);
+    assert.ok(prepared.plan.body.includes("## Myoxus 1.0.0-beta.1 · Beta\n"));
+  }
+  {
+    const f = fixture(t, { version: "1.0.0-alpha.1" });
+    const prepared = await prepareRelease({
+      inputFile: f.inputFile,
+      outputDir: path.join(f.root, "prepared-alpha"),
+      fetchImpl: f.fetchImpl,
+      nativePackageFormats: "none",
+    });
+    assert.equal(prepared.plan.prerelease, true);
+    assert.ok(
+      prepared.plan.body.includes("## Myoxus 1.0.0-alpha.1 · Prerelease\n"),
+    );
+  }
+
+  // 3. 1.0.0 GA: standard DEB/RPM, prerelease=false, latestServer=true, clean "## Myoxus 1.0.0" header, advances Latest.
+  {
+    const f = fixture(t, { version: "1.0.0" });
+    const nativeServerRoot = seedNativeRun(f.root, "1.0.0");
+    const prepared = await prepareRelease({
+      inputFile: f.inputFile,
+      outputDir: path.join(f.root, "prepared-ga"),
+      fetchImpl: f.fetchImpl,
+      nativeServerRoot,
+    });
+    assert.equal(prepared.plan.version, "1.0.0");
+    assert.equal(prepared.plan.tag, "v1.0.0");
+    assert.equal(prepared.plan.prerelease, false);
+    assert.equal(prepared.plan.latestServer, true);
+    assert.ok(prepared.plan.body.includes("## Myoxus 1.0.0\n"));
+    assert.equal(prepared.plan.body.includes(" · Beta"), false);
+    assert.equal(prepared.plan.body.includes(" · Release Candidate"), false);
+
+    f.state.latest = { id: 10, tag_name: "v0.42.23" };
+    f.state.expectedAssets = prepared.plan.assets.length;
+    await publishPreparedRelease({
+      planFile: path.join(prepared.output, "github-release-plan.json"),
+      expectedSha256: prepared.sha256,
+      token,
+      fetchImpl: f.fetchImpl,
+      copyContainers: async () => {},
+    });
+    assert.equal(f.state.release.prerelease, false);
+    assert.equal(f.state.latest.tag_name, "v1.0.0");
+
+    // Fail closed if a stable GA version claims prerelease=true.
+    f.input.prerelease = true;
+    f.save();
+    await assert.rejects(
+      prepareRelease({
+        inputFile: f.inputFile,
+        outputDir: path.join(f.root, "ga-true-prerelease"),
+        fetchImpl: f.fetchImpl,
+        nativeServerRoot,
+      }),
+      /prerelease status must match SemVer/,
+    );
+  }
 });

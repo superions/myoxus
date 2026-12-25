@@ -10,7 +10,7 @@ if [ -n "${SOURCE_TAG:-}" ]; then
   revision="$(git rev-list -n 1 "$SOURCE_TAG")"
 fi
 version="${SOURCE_VERSION:-$(node -p 'require("./package.json").version')}"
-[[ "$revision" =~ ^[0-9a-f]{40}$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ "$revision" =~ ^[0-9a-f]{40}$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
 root="${CI_RUNNER_CACHE:-/var/cache/ci-runner}/artifacts/${GITHUB_REPOSITORY:?}/public-source"
 mkdir -p "$root"
 exec 9>"$root/.lock"

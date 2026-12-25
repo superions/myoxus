@@ -51,7 +51,7 @@ output_dir="$(cd "$output_dir" && pwd -P)"
 # An earlier successful report must not survive an export/scanner failure.
 rm -f "$output_dir/server-vulnerabilities.json"
 if [ "${3:-}" != --image ] && [ -n "${SERVER_SECURITY_REF:-}" ]; then
-  [[ "$SERVER_SECURITY_REF" =~ ^server-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+  [[ "$SERVER_SECURITY_REF" =~ ^server-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || exit 2
   git -C "$repo_root" fetch origin "refs/tags/$SERVER_SECURITY_REF:refs/tags/$SERVER_SECURITY_REF"
   git -C "$repo_root" archive "$SERVER_SECURITY_REF" server/Cargo.lock | tar -x -C "$work_dir"
   lockfile="$work_dir/server/Cargo.lock"

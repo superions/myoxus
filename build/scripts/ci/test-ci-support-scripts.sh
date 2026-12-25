@@ -2567,6 +2567,39 @@ if command -v dpkg-deb >/dev/null 2>&1 && command -v rpmbuild >/dev/null 2>&1; t
     amd64 >/dev/null
   bash build/scripts/ci/package-server-rpm.sh \
     "$server_bundle" "$tmpdir/server-build/packages/rpm" "0.30.0+test" x86_64 >/dev/null
+  # V1P4-09: Verify SemVer prerelease tilde mapping (1.0.0-rc.1 -> 1.0.0~rc.1+git.<sha>)
+  # succeeds in both DEB and RPM packagers while RPM retains its raw-hyphen rejection guard.
+  mkdir -p "$tmpdir/rc-packages/deb" "$tmpdir/rc-packages/rpm"
+  rc_server_version="1.0.0-rc.1"
+  rc_tilde='~'
+  rc_native_base="${rc_server_version/-/$rc_tilde}"
+  rc_native_base="${rc_native_base//-/.}"
+  rc_native_version="${rc_native_base}+git.0123456789ab"
+  test "$rc_native_version" = "1.0.0~rc.1+git.0123456789ab"
+  bash build/scripts/ci/package-server-deb.sh \
+    "$server_bundle" \
+    "$tmpdir/rc-packages/deb" \
+    "$rc_native_version" \
+    amd64 >/dev/null
+  test -f "$tmpdir/rc-packages/deb/myoxus-server_${rc_native_version}_amd64.deb"
+  bash build/scripts/ci/package-server-rpm.sh \
+    "$server_bundle" \
+    "$tmpdir/rc-packages/rpm" \
+    "$rc_native_version" \
+    x86_64 >/dev/null
+  test -f "$tmpdir/rc-packages/rpm/myoxus-server-${rc_native_version}-1.x86_64.rpm"
+  expect_failure rpm-rejects-raw-prerelease-hyphen \
+    bash build/scripts/ci/package-server-rpm.sh \
+      "$server_bundle" \
+      "$tmpdir/rc-packages/rpm" \
+      "1.0.0-rc.1+git.0123456789ab" \
+      x86_64
+  if command -v dpkg >/dev/null 2>&1; then
+    dpkg --compare-versions "$rc_native_version" lt "1.0.0+git.0123456789ab"
+  fi
+  if command -v rpm >/dev/null 2>&1; then
+    test "$(rpm --eval "%[v\"${rc_native_version}\" < v\"1.0.0+git.0123456789ab\"]")" = "1"
+  fi
   verify_native_server_artifacts=true
 else
   printf 'fake rpm fixture' >"$tmpdir/server-build/packages/rpm/myoxus-server-0.30.0+test-1.x86_64.rpm"

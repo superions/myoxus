@@ -407,7 +407,7 @@ export async function recoverDraftBundle({
     throw new Error("MYOXUS_RELEASE_TOKEN is required for draft recovery");
   }
   if (
-    !/^(?:desktop|linux-client|windows-client|macos-client)-v\d+\.\d+\.\d+$/.test(
+    !/^(?:desktop|linux-client|windows-client|macos-client)-v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(
       tag ?? "",
     )
   ) {

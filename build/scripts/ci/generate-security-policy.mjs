@@ -27,6 +27,28 @@ if (!clientVersion || !serverVersion || clientVersion !== serverVersion) {
   );
 }
 
+for (const field of [
+  "supportWindow",
+  "securityContact",
+  "releasePolicy",
+  "disclosure",
+]) {
+  if (typeof policy[field] !== "string" || !policy[field].trim()) {
+    throw new Error(`docs/security-policy.json must define non-empty ${field}`);
+  }
+}
+for (const field of ["scope", "outOfScope"]) {
+  if (
+    !Array.isArray(policy[field]) ||
+    policy[field].length === 0 ||
+    policy[field].some((entry) => typeof entry !== "string" || !entry.trim())
+  ) {
+    throw new Error(
+      `docs/security-policy.json must define non-empty string entries for ${field}`,
+    );
+  }
+}
+
 const currentLine = clientVersion.split(".").slice(0, 2).join(".");
 const generated = `# Security Policy
 
@@ -34,8 +56,7 @@ const generated = `# Security Policy
 
 ## Supported Versions
 
-Security fixes are provided for the current Myoxus release line. The current
-release is **${clientVersion}**.
+${policy.supportWindow} The current release is **${clientVersion}**.
 
 | Release line | Supported |
 | --- | --- |
@@ -44,7 +65,9 @@ release is **${clientVersion}**.
 
 The container release command generates this file from the synchronized
 Web/Admin and server version declarations and includes it in the release commit.
-Forgejo verifies it before building. Desktop-client versions remain independent.
+Forgejo verifies it before building. Desktop-client versions remain independent;
+servers advertise desktop compatibility via \`clientCompatibility\`
+([docs/ops/release/README.md](./docs/ops/release/README.md#support-window-and-server--desktop-compatibility)).
 
 ## Reporting a Vulnerability
 

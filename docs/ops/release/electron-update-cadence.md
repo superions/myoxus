@@ -133,14 +133,17 @@ released Linux DEB/RPM and Windows NSIS builds:
   [Downloads and release channels](../../user/downloads.md)).
 - **Non-blocking Server ↔ Desktop version compatibility:** Servers publish an
   independent `clientCompatibility` contract (`minDesktopVersion`,
-  `minWebSocketProtocolVersion`) owned by
+  `minWebSocketProtocolVersion`, currently `"0.41.5"`) owned by
   `myoxus_contracts::client_compatibility` via `GET /info` and GraphQL
   `serverConfig.clientCompatibility`, strictly separate from Browser Web's
   `ClientUpdateControlV1` maintenance plane and decoupled from
   `MYOXUS_SERVER_VERSION`. When an Electron client runs below the server's
   `minDesktopVersion`, the Desktop shell displays a non-blocking upgrade notice
   without disrupting profiles, sessions, or connections to older `0.42.x`
-  servers.
+  servers. See the
+  [support window and compatibility matrix](./README.md#support-window-and-server--desktop-compatibility)
+  and [SECURITY.md](../../../SECURITY.md) for the aligned current-minor Open
+  Source maintenance policy.
 
 `electron-packaging.yml` runs N/N+1 update verification independently via
 `verify_updates=true`, while `release-desktop.yml` runs its N/N+1 matrix for

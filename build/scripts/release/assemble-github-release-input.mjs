@@ -5,8 +5,9 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readSourceProvenance } from "./source-correspondence.mjs";
 
+const SEMANTIC_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const [version, output] = process.argv.slice(2);
-if (!/^\d+\.\d+\.\d+$/.test(version ?? "") || !output)
+if (!SEMANTIC_VERSION.test(version ?? "") || !output)
   throw new Error("Expected version and output JSON");
 const notes = process.env.RELEASE_NOTES;
 if (!notes?.trim()) throw new Error("Explicit release notes are required");
@@ -24,9 +25,10 @@ if (process.env.DESKTOP_RELEASE_TAG) {
   // Desktop publication consumes its own immutable platform release. It never
   // invokes container verification, tags, builds or source selection below.
   const tag = process.env.DESKTOP_RELEASE_TAG;
+  const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (
     !new RegExp(
-      `^(?:macos-client|linux-client|windows-client|desktop)-v${version.replaceAll(".", "\\.")}$`,
+      `^(?:macos-client|linux-client|windows-client|desktop)-v${escapedVersion}$`,
     ).test(tag)
   )
     throw new Error("Desktop tag must match the selected platform/version");
@@ -478,7 +480,7 @@ fs.writeFileSync(
       version,
       tag: `v${version}`,
       scope: "selfhost",
-      prerelease: true,
+      prerelease: version.includes("-"),
       notes,
       containers: containers.map(({ role, coordinate }) => ({
         role,

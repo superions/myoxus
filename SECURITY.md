@@ -4,8 +4,7 @@
 
 ## Supported Versions
 
-Security fixes are provided for the current Myoxus release line. The current
-release is **0.42.23**.
+Security fixes and bugfix updates are provided for the current minor release line (including v1.x minor lines once v1.0.0 is released). Older minor lines do not receive backports; upgrade to the current minor release line before reporting or expecting fixes. The current release is **0.42.23**.
 
 | Release line | Supported |
 | --- | --- |
@@ -14,7 +13,9 @@ release is **0.42.23**.
 
 The container release command generates this file from the synchronized
 Web/Admin and server version declarations and includes it in the release commit.
-Forgejo verifies it before building. Desktop-client versions remain independent.
+Forgejo verifies it before building. Desktop-client versions remain independent;
+servers advertise desktop compatibility via `clientCompatibility`
+([docs/ops/release/README.md](./docs/ops/release/README.md#support-window-and-server--desktop-compatibility)).
 
 ## Reporting a Vulnerability
 
@@ -38,17 +39,18 @@ Coordinated disclosure is preferred. Do not publish exploit details before maint
 ## Scope
 
 - The Myoxus source tree and its documented release artifacts
-- The Rust server, Browser Web, Admin frontend, and supported deployment tooling
+- The Rust server, Browser Web, Admin frontend, native Linux DEB/RPM server packages, and supported deployment tooling
+- Published Electron desktop clients (macOS, Windows, and Linux) and official agent plugins (Antigravity, Codex)
 
 Out of scope:
 
 - Third-party services and dependencies without a Myoxus-specific vulnerability
-- Unsupported platforms or locally modified deployments
+- Unsupported platforms (including excluded mobile clients) or locally modified deployments
 - Denial-of-service testing against public infrastructure without prior written approval
 
 ## Supported Versions and Releases
 
-Releases are made as needed and at least once per month. Security releases are made as needed and are not tied to a fixed release cycle.
+Releases are made as needed (typically monthly for regular maintenance, with ad-hoc security releases whenever a verified vulnerability requires a fix). Myoxus is an independent Open Source project with no commercial SLA or guaranteed response window.
 
 The release process is documented in [docs/ops/release/README.md](./docs/ops/release/README.md). No response time or support outcome is guaranteed.
 

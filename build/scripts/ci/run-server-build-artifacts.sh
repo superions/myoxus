@@ -182,7 +182,12 @@ else
 fi
 
 mkdir -p "$SERVER_BUILD_DIR/packages"
-package_version="${server_version}+git.${git_sha:0:12}"
+# Translate SemVer prerelease hyphen to Debian/RPM tilde (1.0.0-rc.1 -> 1.0.0~rc.1)
+# so RPM accepts the version string and dpkg/rpm sort prereleases older than GA.
+tilde='~'
+native_version="${server_version/-/$tilde}"
+native_version="${native_version//-/.}"
+package_version="${native_version}+git.${git_sha:0:12}"
 # Run archive, DEB and RPM packaging concurrently on independent temp trees.
 pkg_pids=()
 bash "$TOOLS_ROOT/build/scripts/ci/create-server-bundle-archive.sh" \

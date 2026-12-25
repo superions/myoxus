@@ -3,6 +3,14 @@
 
 import { githubContainerLine } from "./github-container-registry.mjs";
 
+function prereleaseHeadingSuffix(version, prerelease) {
+  if (!prerelease) return "";
+  const pre = version.split("-", 2)[1] ?? "";
+  if (/^rc(?:\.|$)/i.test(pre)) return " · Release Candidate";
+  if (/^beta(?:\.|$)/i.test(pre)) return " · Beta";
+  return " · Prerelease";
+}
+
 export function renderContainerReleaseNotes({
   version,
   tag,
@@ -40,7 +48,7 @@ export function renderContainerReleaseNotes({
     `  <img src="${raw}/assets/branding/myoxus_text.svg" width="192" alt="Myoxus" />`,
     "</p>",
     "",
-    `## Myoxus ${version}${prerelease ? " · Beta" : ""}`,
+    `## Myoxus ${version}${prereleaseHeadingSuffix(version, prerelease)}`,
     "",
     "### What’s new",
     "",

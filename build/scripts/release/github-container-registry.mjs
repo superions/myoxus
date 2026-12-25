@@ -71,9 +71,13 @@ export function containersFromRelease(body) {
   });
 }
 
-function releaseVersion(version) {
-  if (!/^\d+\.\d+\.\d+$/.test(version ?? ""))
+export function assertReleaseVersion(version) {
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version ?? ""))
     throw new Error("GHCR publication requires a complete release version");
+}
+
+function releaseVersion(version) {
+  assertReleaseVersion(version);
 }
 
 function craneRunner(directory) {

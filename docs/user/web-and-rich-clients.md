@@ -34,6 +34,7 @@ Linux (DEB, RPM & Flatpak).
 - [Why Myoxus puts client ↔ server first](#why-myoxus-puts-client--server-first)
 - [Browser Web: a direct path into the shared workspace](#browser-web-a-direct-path-into-the-shared-workspace)
 - [Rich clients: the shared workspace with desktop capabilities](#rich-clients-the-shared-workspace-with-desktop-capabilities)
+- [Server ↔ Desktop compatibility and support policy](#server--desktop-compatibility-and-support-policy)
 - [One client model across deployment sizes](#one-client-model-across-deployment-sizes)
 - [What “limited offline” actually means](#what-limited-offline-actually-means)
 - [Mobile: contributions welcome](#mobile-contributions-welcome)
@@ -128,12 +129,34 @@ Installation and update instructions belong to the selected platform release:
   [Windows installation and updates](./downloads.md#windows-installation-and-updates),
   or [Linux installation and updates](./downloads.md#linux-installation-and-updates).
 - **Non-blocking Server ↔ Desktop compatibility notice:** A Myoxus server
-  advertises a minimum recommended desktop version (`minDesktopVersion`)
-  independently of the server release number. If your installed Electron client
-  is older than the server's floor, the Desktop shell displays a calm,
-  non-blocking upgrade banner while keeping your profiles, sessions, and local
-  documents intact. Newer Desktop clients also remain backward compatible with
-  older `0.42.x` servers that do not expose the compatibility field.
+  advertises its protocol-compatibility floor (`minDesktopVersion` and
+  `minWebSocketProtocolVersion`, currently `"0.41.5"`) independently of the
+  server release number via `GET /info` and GraphQL
+  `serverConfig.clientCompatibility`. If your installed Electron client is older
+  than `minDesktopVersion`, the Desktop shell displays a calm, non-blocking
+  upgrade banner while keeping your profiles, sessions, and local documents
+  intact. Newer Desktop clients also remain backward compatible with older
+  `0.42.x` servers that omit the `clientCompatibility` field.
+
+## Server ↔ Desktop compatibility and support policy
+
+| Client / surface                                                     | Server line                                         | Expected behavior                                                                                                                              |
+| :------------------------------------------------------------------- | :-------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Browser Web & Admin**                                              | Matching server release                             | Deployed together with the server by the operator; users receive the served version on load.                                                   |
+| **Electron Desktop (`>= minDesktopVersion`, currently `>= 0.41.5`)** | `0.42.x` or `1.x`                                   | Fully compatible without upgrade prompts.                                                                                                      |
+| **Electron Desktop (`< minDesktopVersion`)**                         | `0.42.x` or `1.x`                                   | Shows a non-blocking upgrade banner without removing profiles, sessions, or local work; Socket.IO sync enforces `minWebSocketProtocolVersion`. |
+| **Newer Electron Desktop**                                           | Older `0.42.x` server without `clientCompatibility` | Connects normally with no compatibility banner.                                                                                                |
+
+- **Maintenance window:** Myoxus is an independent Open Source project with no
+  commercial SLA. Security and bugfix updates target the current minor release
+  line (including `v1.x` minor lines once `v1.0.0` is released); older minor
+  lines are not backported. See [SECURITY.md](../../SECURITY.md) and
+  [Release support & compatibility](../ops/release/README.md#support-window-and-server--desktop-compatibility).
+- **Upgrading from `0.42.x` to `1.0.0`:** Self-hosters upgrading existing
+  `0.42.x` servers keep all workspaces, documents, databases, and assets intact
+  via the append-only baseline-`1000` migration chain; see the operator cutover
+  rules in
+  [Upgrading from 0.42.x to 1.0.0](../ops/runbooks/database-and-migrations.md#upgrading-from-042x-to-100).
 
 ## One client model across deployment sizes
 

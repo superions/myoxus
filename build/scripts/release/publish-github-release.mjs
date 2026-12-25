@@ -278,7 +278,7 @@ function validateInput(input) {
         /^(?:latest.*\.ya?ml|RELEASES)$/i.test(asset.name))
     )
       throw new Error(
-        "The self-hosting beta must not contain desktop binaries or update metadata",
+        "Self-hosting releases must not contain desktop binaries or update metadata",
       );
   }
   if (seenPluginZips.size > 0 || seenPluginSidecars.size > 0) {
@@ -292,8 +292,13 @@ function validateInput(input) {
   for (const kind of ["provenance"])
     if (input.assets.filter((a) => a.kind === kind).length !== 1)
       throw new Error(`Exactly one ${kind} asset is required`);
-  if (input.scope === "selfhost" && !input.prerelease)
-    throw new Error("The first self-hosting beta must be a prerelease");
+  if (input.scope === "selfhost") {
+    const isSemverPrerelease = input.version.includes("-");
+    if (input.prerelease !== isSemverPrerelease)
+      throw new Error(
+        `Self-hosting prerelease status must match SemVer version (${input.version})`,
+      );
+  }
 }
 
 async function verifyPublicCommit(source, fetchImpl, token) {
@@ -317,6 +322,19 @@ function verifyPreparedFiles(plan, directory) {
   }
 }
 
+/**
+ * Translates a SemVer version into the Debian/RPM native package version
+ * prefix (`1.0.0-rc.1` -> `1.0.0~rc.1`) so RPM accepts the version string and
+ * dpkg/rpm sort prereleases strictly older than GA.
+ */
+export function nativeServerPackageVersion(version) {
+  const hyphenIndex = version.indexOf("-");
+  if (hyphenIndex === -1) return version;
+  return `${version.slice(0, hyphenIndex)}~${version
+    .slice(hyphenIndex + 1)
+    .replaceAll("-", ".")}`;
+}
+
 function nativeServerAssets(root, revision, version, formats = "all") {
   if (!["all", "deb", "rpm"].includes(formats))
     throw new Error(
@@ -324,6 +342,7 @@ function nativeServerAssets(root, revision, version, formats = "all") {
     );
   const wantDeb = formats === "all" || formats === "deb";
   const wantRpm = formats === "all" || formats === "rpm";
+  const nativeVersion = nativeServerPackageVersion(version);
   // Only the final native-release job writes server-release, after every
   // requested DEB/RPM installation passes. Bind to the release source, never to
   // a 'latest' build.
@@ -360,7 +379,7 @@ function nativeServerAssets(root, revision, version, formats = "all") {
           findPackageFile(
             candidate,
             "deb",
-            `myoxus-server_${version}+git.`,
+            `myoxus-server_${nativeVersion}+git.`,
             "_amd64.deb",
           ),
         );
@@ -370,7 +389,7 @@ function nativeServerAssets(root, revision, version, formats = "all") {
           findPackageFile(
             candidate,
             "rpm",
-            `myoxus-server-${version}+git.`,
+            `myoxus-server-${nativeVersion}+git.`,
             "-1.x86_64.rpm",
           ),
         );
@@ -382,25 +401,27 @@ function nativeServerAssets(root, revision, version, formats = "all") {
     );
   const sums = fs.readFileSync(localFile(directory, "SHA256SUMS"), "utf8");
   const files = [];
+  // GitHub Releases API silently renames `~` to `.` in uploaded asset names,
+  // which would break `verifyRemoteAssets` / `GITHUB-SHA256SUMS`. Keep local
+  // Forgejo filenames and internal DEB/RPM Version headers on `~` for package
+  // manager ordering while uploading GitHub assets with `-` (preserved verbatim).
   if (wantDeb) {
-    files.push([
-      findPackageFile(
-        directory,
-        "deb",
-        `myoxus-server_${version}+git.`,
-        "_amd64.deb",
-      ),
-    ]);
+    const debRelative = findPackageFile(
+      directory,
+      "deb",
+      `myoxus-server_${nativeVersion}+git.`,
+      "_amd64.deb",
+    );
+    files.push([debRelative, path.basename(debRelative).replaceAll("~", "-")]);
   }
   if (wantRpm) {
-    files.push([
-      findPackageFile(
-        directory,
-        "rpm",
-        `myoxus-server-${version}+git.`,
-        "-1.x86_64.rpm",
-      ),
-    ]);
+    const rpmRelative = findPackageFile(
+      directory,
+      "rpm",
+      `myoxus-server-${nativeVersion}+git.`,
+      "-1.x86_64.rpm",
+    );
+    files.push([rpmRelative, path.basename(rpmRelative).replaceAll("~", "-")]);
   }
   // The producer can accept an unchanged earlier build/repack. Keep its original
   // filenames and SBOM revision; the qualified cache binds acceptance to source.
@@ -650,6 +671,15 @@ export async function prepareRelease({
     throw new Error("Explicit release notes are required");
   const containers = input.containers ?? [];
   const publicContainers = githubContainers(containers);
+  // Derive Latest eligibility and prerelease status BEFORE rendering notes so
+  // release notes headers and plan metadata always agree.
+  const latestServer =
+    input.scope === "selfhost" &&
+    input.tag === `v${input.version}` &&
+    /^\d+\.\d+\.\d+$/.test(input.version) &&
+    assets.some((asset) => /^myoxus-server[-_].*\.(deb|rpm)$/.test(asset.name));
+  const planPrerelease =
+    input.scope === "selfhost" ? input.version.includes("-") : input.prerelease;
   const nativeNotes =
     includeNative && !publicContainers.length
       ? `\n\nNative server packages (Linux x86_64):\n${assets
@@ -665,7 +695,7 @@ export async function prepareRelease({
     ? renderContainerReleaseNotes({
         version: input.version,
         tag: input.tag,
-        prerelease: input.prerelease,
+        prerelease: planPrerelease,
         notes,
         source,
         containers: publicContainers,
@@ -721,16 +751,11 @@ export async function prepareRelease({
     size: sums.length,
     sha256: hash(sums),
   });
-  const latestServer =
-    input.scope === "selfhost" &&
-    input.tag === `v${input.version}` &&
-    /^\d+\.\d+\.\d+$/.test(input.version) &&
-    assets.some((asset) => /^myoxus-server[-_].*\.(deb|rpm)$/.test(asset.name));
   const plan = {
     repository: REPOSITORY,
     tag: input.tag,
     version: input.version,
-    prerelease: latestServer ? false : input.prerelease,
+    prerelease: planPrerelease,
     ...(latestServer ? { latestServer: true } : {}),
     source: identity,
     body: publicContainers.length
@@ -1321,7 +1346,7 @@ export async function backfillGithubContainers({
   copyContainers = dispatchContainerCopy,
   fetchImpl = fetch,
 }) {
-  if (!/^\d+\.\d+\.\d+$/.test(version ?? "") || !token)
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version ?? "") || !token)
     throw new Error(
       "Backfill requires a complete version and GITHUB_RELEASE_TOKEN",
     );
