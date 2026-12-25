@@ -9,8 +9,8 @@ This guide explains how its features fit together and gives you concrete ways
 to use them. The [handbook](./handbook/index.md) covers the interface step by
 step; operator links provide configuration details where you need them.
 
-Myoxus is beta software. The self-hosting entry is the Rust server with Browser
-Web and Admin; desktop packages have independent availability. See
+Self-hosting centers on the Rust server with Browser Web and Admin; desktop
+packages are distributed independently per platform. See
 [downloads and release channels](./downloads.md) for published artifacts.
 
 | Build your working context                                                                                                                                                                                             | Put it to use                                                     |
@@ -446,7 +446,8 @@ checks. See
 embeddings. Operators choose whether to enable AI and which endpoints process
 requests, making provider choice part of your installation’s configuration.
 These optional integrations depend on their provider and configured capabilities;
-enabling them does not make every provider/tool combination beta-qualified. See
+enabling them does not guarantee identical behavior across every third-party
+provider/tool combination. See
 [AI configuration](../ops/integrations/ai.md).
 
 ## Appearance, clients and operation
@@ -472,7 +473,7 @@ Valkey 9 (Redis 8+ compatible), and blob storage preserve central templates,
 branding and access across nodes.
 The scaling guide covers topology, sizing estimates and platform-managed
 availability. Its examples are planning inputs, not a guaranteed user capacity
-or a high-availability claim for a single-host beta installation.
+or a high-availability claim for a single-host installation.
 
 See [Scaling from self-hosting to a private cloud](../ops/deployment/scaling.md)
 for the topology diagrams and operating requirements. Continue with the

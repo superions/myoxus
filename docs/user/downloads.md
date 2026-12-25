@@ -5,7 +5,7 @@
 **[Myoxus releases on GitHub →](https://github.com/superions/myoxus/releases)**
 
 GitHub is the public entry point for Myoxus source, release downloads,
-checksums and installation instructions. Myoxus is beta software.
+checksums, SBOMs, and installation instructions.
 
 <details>
 <summary>On this page</summary>
@@ -22,16 +22,16 @@ checksums and installation instructions. Myoxus is beta software.
 
 ## Choose your installation
 
-| Distribution                                    | Download and instructions                                                                                                                                        | Current status                                                                                                 |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| **Server, Browser Web and Admin in containers** | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Docker Compose installation](../ops/deployment/docker.md#deploy-published-myoxus-images)      | GitHub prereleases list each published Server/Web/Admin set with exact image digests and corresponding source. |
-| **Native Linux server — DEB/APT**               | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Server package status](../ops/getting-started/installation-decision.md#distribution-packages) | Published for Linux x86_64; follow the selected server release's version and installation instructions.        |
-| **Native Linux server — RPM**                   | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Server package status](../ops/getting-started/installation-decision.md#distribution-packages) | Published for Linux x86_64; follow the selected server release's version and installation instructions.        |
-| **macOS desktop client**                        | [GitHub Releases](https://github.com/superions/myoxus/releases) (`macos-client-v*`) · [macOS installation](#macos-installation-and-updates)                      | Intel (`x64`) and Apple Silicon (`arm64`) ad-hoc signed DMG/ZIP; external Homebrew Cask updates from GitHub.   |
-| **Windows desktop client**                      | [GitHub Releases](https://github.com/superions/myoxus/releases) (`windows-client-v*`) · [Windows installation](#windows-installation-and-updates)                | Unsigned `x64` NSIS installer (automatic Stable GitHub updates) and portable ZIP.                              |
-| **Linux desktop client**                        | [GitHub Releases](https://github.com/superions/myoxus/releases) (`linux-client-v*`) · [Linux installation](#linux-installation-and-updates)                      | Native `x64` DEB/RPM (automatic Stable GitHub updates) and sandboxed Flatpak (externally managed).             |
-| **AI agent plugins (Antigravity & Codex)**      | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Plugin installation](#ai-agent-plugins)                                                       | Packaged as reproducible ZIPs with `.sha256` sidecars alongside self-hosting server releases.                  |
-| **Application source**                          | [Browse the source](https://github.com/superions/myoxus) · [Build from source](../../CONTRIBUTING.md)                                                            | Published for Server, Web/Admin, Electron and Virgultum.                                                       |
+| Distribution                                    | Download and instructions                                                                                                                                        | Current status                                                                                                                      |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| **Server, Browser Web and Admin in containers** | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Docker Compose installation](../ops/deployment/docker.md#deploy-published-myoxus-images)      | GitHub Releases list each published Server/Web/Admin set with exact GHCR image digests, checksums, SBOMs, and corresponding source. |
+| **Native Linux server — DEB/APT**               | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Server package status](../ops/getting-started/installation-decision.md#distribution-packages) | Published for Linux x86_64; follow the selected server release's version and installation instructions.                             |
+| **Native Linux server — RPM**                   | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Server package status](../ops/getting-started/installation-decision.md#distribution-packages) | Published for Linux x86_64; follow the selected server release's version and installation instructions.                             |
+| **macOS desktop client**                        | [GitHub Releases](https://github.com/superions/myoxus/releases) (`macos-client-v*`) · [macOS installation](#macos-installation-and-updates)                      | Intel (`x64`) and Apple Silicon (`arm64`) ad-hoc signed DMG/ZIP; external Homebrew Cask updates from GitHub.                        |
+| **Windows desktop client**                      | [GitHub Releases](https://github.com/superions/myoxus/releases) (`windows-client-v*`) · [Windows installation](#windows-installation-and-updates)                | Unsigned `x64` NSIS installer (automatic Stable GitHub updates) and portable ZIP.                                                   |
+| **Linux desktop client**                        | [GitHub Releases](https://github.com/superions/myoxus/releases) (`linux-client-v*`) · [Linux installation](#linux-installation-and-updates)                      | Native `x64` DEB/RPM (automatic Stable GitHub updates) and sandboxed Flatpak (externally managed).                                  |
+| **AI agent plugins (Antigravity & Codex)**      | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Plugin installation](#ai-agent-plugins)                                                       | Packaged as reproducible ZIPs with `.sha256` sidecars alongside self-hosting server releases.                                       |
+| **Application source**                          | [Browse the source](https://github.com/superions/myoxus) · [Build from source](../../CONTRIBUTING.md)                                                            | Published for Server, Web/Admin, Electron and Virgultum.                                                                            |
 
 Container and native package installations are both distribution targets for
 the same server. Desktop DEB/RPM files install the Electron client, not the
@@ -41,8 +41,9 @@ actual release are available. Mobile packages are outside the current release sc
 ## Read the selected release
 
 The release identifies its source, exact assets, checksums and installation
-requirements. The self-hosting beta includes the Server/Web/Admin image
-references, corresponding source and legal/SBOM material. Follow its linked
+requirements. Full self-hosting releases include the Server/Web/Admin image
+references, native DEB/RPM server packages, AI agent plugins, corresponding
+source, and legal/SBOM material. Follow its linked
 [installation guide](../ops/getting-started/installation.md) and use a matching
 set of server and frontend versions.
 
@@ -56,8 +57,9 @@ remains available.
 
 ## Channels and updates
 
-**Beta** releases are marked as GitHub prereleases. **Stable** is an artifact
-channel; it does not change Myoxus's beta product maturity. **Internal** does
+**Stable** releases (`X.Y.Z`) are the standard production release channel.
+SemVer prereleases (`X.Y.Z-rc.N`, `X.Y.Z-beta.N`) and **Beta** desktop builds
+are marked as prereleases and remain isolated from Stable. **Internal** does
 not promise a public download. An empty channel has no downloadable artifact
 or update manifest.
 

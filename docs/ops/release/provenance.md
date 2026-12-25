@@ -122,9 +122,10 @@ named `github-mirror` remote; the canonical checkout keeps only Forgejo
 accepts the exact reviewed source, parent, commit, tree and digests, repeats the
 archive and remote-parent checks, applies the reviewed repository settings and
 uses a normal fast-forward push. A moved or divergent public branch aborts the
-operation. The helper has no orphan or force-push mode. GitHub-hosted builds,
-Pages and Packages stay disabled; public Issues, Pull Requests and the
-`SECURITY.md` route remain available.
+operation. The helper has no orphan or force-push mode. GitHub-hosted release
+builds, Pages, and Discussions stay disabled; GitHub Packages carries only the
+byte-identical OCI image mirrors copied from Forgejo, while public Issues, Pull
+Requests, and the `SECURITY.md` route remain available.
 
 The corresponding matrix suites are `manual-only`, have no changed-path
 selectors and can be requested by exact suite id. The container release script

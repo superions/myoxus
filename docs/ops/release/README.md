@@ -9,8 +9,9 @@
 GitHub provides the public release downloads, source, checksums and installation
 entry points. The [download overview](../../user/downloads.md) records which
 container, native server and desktop distributions are actually available.
-Myoxus is beta software; an artifact channel named Stable does not change that
-product status.
+Stable releases (`X.Y.Z`) are production releases under the current-minor Open
+Source maintenance policy below; SemVer prereleases (`-rc.*`, `-beta.*`) remain
+marked as prereleases.
 
 ## Select a release
 
@@ -80,9 +81,9 @@ Myoxus follows a single-line Open Source maintenance policy documented in
 [SECURITY.md](../../../SECURITY.md):
 
 - **Supported release line:** Security fixes and bugfix updates target the
-  current minor release line (including `v1.x` minor lines once `v1.0.0` is
-  released). Older minor lines do not receive backports; upgrade to the latest
-  current-minor release before requesting or expecting fixes.
+  current minor release line (the active `v1.x` minor line). Older minor lines
+  do not receive backports; upgrade to the latest current-minor release before
+  requesting or expecting fixes.
 - **Cadence and SLA posture:** Maintenance releases are cut as needed
   (typically monthly), and security fixes are published ad hoc as soon as a
   verified fix is ready. Myoxus is an independent AGPL-3.0-or-later Open Source

@@ -9,8 +9,9 @@ Containers and distribution packages are installation methods. A single instance
 or a cluster describes the running system. Both methods can run on Linux VMs
 or physical servers.
 
-For the self-hosting beta, start with the Rust server, Browser Web and Admin on
-one Linux host or VM. Check [published distributions](../../user/downloads.md)
+For most self-hosted deployments, start with the Rust server, Browser Web and
+Admin on one Linux host or VM. Check
+[published distributions](../../user/downloads.md)
 for the exact artifacts you can obtain. Desktop packages are optional and
 independent. Multi-instance diagrams describe a supported topology, not a
 measured capacity or availability guarantee for your installation.

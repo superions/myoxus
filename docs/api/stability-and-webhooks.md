@@ -24,8 +24,8 @@ inbound Git Sync webhooks.
 ## Versioning and Deprecation Policy
 
 Myoxus follows **Semantic Versioning (`MAJOR.MINOR.PATCH`)** for its v1.x public
-API, MCP, and webhook contracts once v1.0 is released (and enforces these same
-non-breaking rules against committed v1 baselines during pre-1.0 hardening):
+API, MCP, and webhook contracts and enforces these non-breaking rules
+automatically against committed v1 baselines:
 
 - **Patch releases (`1.x.y`):** Bug fixes, security patches, and performance
   improvements with zero breaking wire changes.

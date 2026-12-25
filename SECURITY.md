@@ -4,7 +4,7 @@
 
 ## Supported Versions
 
-Security fixes and bugfix updates are provided for the current minor release line (including v1.x minor lines once v1.0.0 is released). Older minor lines do not receive backports; upgrade to the current minor release line before reporting or expecting fixes. The current release is **1.0.0-rc.2**.
+Security fixes and bugfix updates are provided for the current minor release line (the active v1.x minor line). Older minor lines do not receive backports; upgrade to the current minor release line before reporting or expecting fixes. The current release is **1.0.0-rc.2**.
 
 | Release line | Supported |
 | --- | --- |

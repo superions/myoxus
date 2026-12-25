@@ -7,11 +7,10 @@
 Set up a Myoxus installation in four steps, from topology and sizing to daily
 operations.
 
-The self-hosting beta entry combines the Rust server, Browser Web and Admin.
-Check [download availability](../../user/downloads.md) before selecting a
-version. Existing Forgejo distributions and the first public GitHub beta have
-separate publication states; a Stable channel label does not promise production
-maturity. Keep coordinated backups and follow the documented upgrade route.
+Self-hosting combines the Rust server, Browser Web and Admin. Check
+[download availability](../../user/downloads.md) before selecting a version.
+Verify published checksums and digests on GitHub Releases, keep coordinated
+backups, and follow the documented upgrade route.
 
 1. [Choose a deployment](./installation-decision.md): installation methods,
    topology diagrams and server-package status.

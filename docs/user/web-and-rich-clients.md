@@ -8,7 +8,7 @@
 Electron rich client when desktop integration and limited offline work matter.**
 Both use the same authoritative server for shared product capabilities.
 
-The self-hosting beta entry is Server, Browser Web and Admin. Desktop releases
+Self-hosting starts with Server, Browser Web and Admin. Desktop releases
 are independent per platform; [downloads](./downloads.md) lists published
 platforms, SHA-256 verification commands, first-start approval steps, and update
 routes for macOS (Homebrew Cask & DMG/ZIP), Windows (NSIS & portable ZIP), and
@@ -149,8 +149,8 @@ Installation and update instructions belong to the selected platform release:
 
 - **Maintenance window:** Myoxus is an independent Open Source project with no
   commercial SLA. Security and bugfix updates target the current minor release
-  line (including `v1.x` minor lines once `v1.0.0` is released); older minor
-  lines are not backported. See [SECURITY.md](../../SECURITY.md) and
+  line (the active `v1.x` minor line); older minor lines are not backported.
+  See [SECURITY.md](../../SECURITY.md) and
   [Release support & compatibility](../ops/release/README.md#support-window-and-server--desktop-compatibility).
 - **Upgrading from `0.42.x` to `1.0.0`:** Self-hosters upgrading existing
   `0.42.x` servers keep all workspaces, documents, databases, and assets intact

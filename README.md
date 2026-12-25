@@ -6,7 +6,7 @@
 
   <p><strong>Your knowledge. Your projects. Your infrastructure.</strong></p>
   <p>Collaborative documents, visual diagram studios, server-backed databases, Office Hub, Typst PDF/A-2u, Git Sync, and MCP AI integrations in one self-hosted Rust workspace.</p>
-  <p><strong>100% AGPL-3.0-or-later · Zero paywalls · Single Rust server · Public Beta</strong></p>
+  <p><strong>100% AGPL-3.0-or-later · Zero paywalls · Single Rust server · Production Self-Hosted</strong></p>
 
   <p>
     <a href="#2-minute-quickstart">2-Minute Quickstart</a> ·
@@ -199,9 +199,11 @@ See the [scaling guide](./docs/ops/deployment/scaling.md),
   installation steps.
 - **Out of scope:** Mobile apps (iOS/Android) are outside the current release
   scope.
-- **Release status:** Myoxus is **Public Beta** software developed by Daniel
-  Scharf and contributors. Expect steady hardening toward v1.0 GA; always back
-  up PostgreSQL and blob storage before upgrading.
+- **Release status:** Myoxus is an independent AGPL-3.0-or-later Open Source
+  project developed by Daniel Scharf and contributors, built for production
+  self-hosting with stable v1.x API/MCP contracts and append-only database
+  migrations. Always back up PostgreSQL and blob storage before upgrading; see
+  [SECURITY.md](./SECURITY.md) for the current-minor maintenance policy.
 - **API & MCP contracts:** See the [API documentation](./docs/api/README.md)
   and [MCP guide](./docs/ops/integrations/mcp/README.md).
 - **Contribute & feedback:** Start with [Contributing](./CONTRIBUTING.md),
