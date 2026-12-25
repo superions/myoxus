@@ -4,11 +4,11 @@
 
 ## Supported Versions
 
-Security fixes and bugfix updates are provided for the current minor release line (including v1.x minor lines once v1.0.0 is released). Older minor lines do not receive backports; upgrade to the current minor release line before reporting or expecting fixes. The current release is **0.42.23**.
+Security fixes and bugfix updates are provided for the current minor release line (including v1.x minor lines once v1.0.0 is released). Older minor lines do not receive backports; upgrade to the current minor release line before reporting or expecting fixes. The current release is **1.0.0-rc.1**.
 
 | Release line | Supported |
 | --- | --- |
-| 0.42.x | Yes |
+| 1.0.x | Yes |
 | Older release lines | No |
 
 The container release command generates this file from the synchronized
