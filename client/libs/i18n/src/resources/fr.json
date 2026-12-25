@@ -4597,6 +4597,7 @@
   "com.myoxus.ai.chat-panel.history-error": "Impossible de charger l’historique des conversations.",
   "com.myoxus.ai.chat-panel.image-count-limit": "Vous pouvez joindre jusqu’à {{count}} images.",
   "com.myoxus.ai.chat-panel.image-model-unsupported": "Le modèle sélectionné ne prend pas en charge les images. Choisissez un modèle compatible ou retirez les images ; si l’historique en contient, utilisez un nouveau chat.",
+  "com.myoxus.ai.chat-panel.image-preview-failed": "L’image n’a pas pu être chargée et a été retirée. Collez ou importez une image valide pour réessayer.",
   "com.myoxus.ai.chat-panel.input-placeholder": "Posez une question…",
   "com.myoxus.ai.chat-panel.inserted": "Contenu inséré",
   "com.myoxus.ai.chat-panel.loading-history": "Myoxus IA charge l'historique...",

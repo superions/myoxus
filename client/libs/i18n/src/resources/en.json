@@ -4597,6 +4597,7 @@
   "com.myoxus.ai.chat-panel.history-error": "Could not load the chat history.",
   "com.myoxus.ai.chat-panel.image-count-limit": "You can attach up to {{count}} images.",
   "com.myoxus.ai.chat-panel.image-model-unsupported": "The selected model does not support image input. Choose an image-capable model or remove the images; use a new chat if its history contains images.",
+  "com.myoxus.ai.chat-panel.image-preview-failed": "The image could not be loaded and was removed. Paste or upload a valid image to try again.",
   "com.myoxus.ai.chat-panel.input-placeholder": "Ask a question…",
   "com.myoxus.ai.chat-panel.inserted": "Content inserted",
   "com.myoxus.ai.chat-panel.loading-history": "Myoxus AI is loading history...",

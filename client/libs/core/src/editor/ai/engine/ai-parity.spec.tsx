@@ -2354,4 +2354,592 @@ describe("FIX-B6 AI parity contracts", () => {
     expect((conn!.source as { id: string }).id).toBe(group!.id);
     expect((conn!.target as { id: string }).id).toBe(slideNum!.id);
   });
+
+  test("CP-B06 ConversationSessionStore rolls back pre-ACK stop/failure with selective preview revocation and enforces vision capability", async () => {
+    let previewSeq = 0;
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockImplementation(() => `blob:cp-b06-${++previewSeq}`);
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+
+    const modelsSignal = signal([
+      {
+        id: "vision-model",
+        name: "Vision Model",
+        isDefault: true,
+        reasoningAvailable: false,
+        supportsVision: true,
+        supportsTools: true,
+      },
+      {
+        id: "text-model",
+        name: "Text Model",
+        isDefault: false,
+        reasoningAvailable: false,
+        supportsVision: false,
+        supportsTools: true,
+      },
+    ]);
+    const modelIdSignal = signal<string | undefined>("vision-model");
+    const statusSignal = signal<"loading" | "ready" | "empty" | "error">(
+      "ready",
+    );
+    const aiModelService = {
+      models: modelsSignal,
+      modelId: modelIdSignal,
+      get effectiveModelId() {
+        return (
+          modelIdSignal.value ?? modelsSignal.value.find((m) => m.isDefault)?.id
+        );
+      },
+      status: statusSignal,
+    } as never;
+
+    const prevChat = AIProvider.actions.chat;
+    const prevContext = AIProvider.context;
+    const prevHistories = AIProvider.histories;
+    const prevSession = AIProvider.session;
+
+    type ChatOpts = Parameters<NonNullable<typeof AIProvider.actions.chat>>[0];
+    let chatImpl: (opts: ChatOpts) => AsyncIterable<string> = () => ({
+      [Symbol.asyncIterator]: () => ({
+        next: async () => ({ done: true, value: undefined }),
+      }),
+    });
+    const chatSpy = vi.fn((opts: ChatOpts) => chatImpl(opts));
+    AIProvider.provide("chat", chatSpy as never);
+    AIProvider.provide("context", {
+      getContextId: vi.fn(async () => null),
+      getContextDocsAndFiles: vi.fn(async () => ({
+        docs: [],
+        files: [],
+        blobs: [],
+        tags: [],
+        collections: [],
+      })),
+    } as never);
+    AIProvider.provide("histories", {
+      chats: vi.fn(async () => []),
+      cleanup: vi.fn(async () => {}),
+    } as never);
+    AIProvider.provide("session", {
+      getSessions: vi.fn(async () => []),
+      getSession: vi.fn(async () => null),
+      createSessionWithHistory: vi.fn(async () => ({
+        sessionId: "sess-cp-b06",
+        workspaceId: "ws-1",
+        docId: "doc-1",
+        pinned: false,
+        messages: [],
+      })),
+      updateSession: vi.fn(async () => "sess-cp-b06"),
+      createSession: vi.fn(),
+      getRecentSessions: vi.fn(),
+      exportMessage: vi.fn(),
+      downloadGeneratedFile: vi.fn(),
+    } as never);
+
+    disposers.push(() => {
+      if (prevChat) AIProvider.actions.chat = prevChat;
+      if (prevContext) AIProvider.provide("context", prevContext);
+      if (prevHistories) AIProvider.provide("histories", prevHistories);
+      if (prevSession) AIProvider.provide("session", prevSession);
+    });
+
+    const store = new ConversationSessionStore({
+      workspaceId: "ws-1",
+      docId: "doc-1",
+      docDisplayConfig: makeStubDocDisplayConfig(),
+      aiToolsConfigService: { config: { value: {} } } as never,
+      aiModelService,
+    });
+    disposers.push(() => store.dispose());
+
+    const img1 = new File(["png1"], "first.png", { type: "image/png" });
+    const img2 = new File(["png2"], "second.png", { type: "image/png" });
+
+    // 1. Fail-closed vision guard in sendPrompt for loading/error/empty/unresolved/non-vision models.
+    store.addImages([img1]);
+    for (const [st, mid] of [
+      ["loading", "vision-model"],
+      ["error", "vision-model"],
+      ["empty", "vision-model"],
+      ["ready", "stale-missing-id"],
+      ["ready", "text-model"],
+    ] as const) {
+      statusSignal.value = st;
+      modelIdSignal.value = mid;
+      expect(await store.sendPrompt("Describe this")).toBe(false);
+    }
+    expect(chatSpy).not.toHaveBeenCalled();
+
+    // 2. Turn 1 succeeds with confirmed vision model; empty server reconcile leaves blob:cp-b06-1 active.
+    statusSignal.value = "ready";
+    modelIdSignal.value = "vision-model";
+    chatImpl = (opts) => ({
+      async *[Symbol.asyncIterator]() {
+        opts.onMessageCreated?.("msg-1");
+        yield JSON.stringify({ type: "text-delta", textDelta: "Turn 1 reply" });
+      },
+    });
+    const onAck1 = vi.fn();
+    expect(await store.sendPrompt("Turn 1", { onAck: onAck1 })).toBe(true);
+    expect(onAck1).toHaveBeenCalledTimes(1);
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    expect(store.messages$.value).toHaveLength(2);
+
+    // 3. Pre-ACK Stop where aborted iterator exits WITHOUT throwing: rolls back cleanly,
+    // revokes ONLY Turn 2's preview URL, keeps preAckError$ false, preserves images/quote/chips,
+    // and ignores a late onMessageCreated after abort.
+    store.addImages([img2]);
+    store.setSelectionContext("keep quote", "keep quote", "doc-1");
+    store.chips$.value = [{ docId: "doc-1", state: "finished" }];
+    let releaseSilentAbort!: () => void;
+    let lateOnCreated: ((id: string) => void) | undefined;
+    chatImpl = (opts) => {
+      lateOnCreated = opts.onMessageCreated;
+      return {
+        [Symbol.asyncIterator]: () => ({
+          next: async () => {
+            await new Promise<void>((resolve) => {
+              releaseSilentAbort = resolve;
+            });
+            // Intentionally exit cleanly without throwing after abort.
+            return { done: true, value: undefined };
+          },
+        }),
+      };
+    };
+    const onAck2 = vi.fn();
+    const stopSilentPromise = store.sendPrompt("Turn 2 silent abort", {
+      onAck: onAck2,
+    });
+    await vi.waitFor(() => expect(releaseSilentAbort).toBeDefined());
+    store.stopStream();
+    // Immediate rollback on stopStream() before iterator unwinds.
+    expect(store.messages$.value).toHaveLength(2);
+    expect(store.preAckError$.value).toBe(false);
+    expect(store.status$.value).toBe("idle");
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:cp-b06-2");
+    lateOnCreated?.("late-msg-ignored");
+    releaseSilentAbort();
+    expect(await stopSilentPromise).toBe(false);
+    expect(onAck2).not.toHaveBeenCalled();
+    expect(store.images$.value).toEqual([img2]);
+    expect(store.quote$.value).toBe("keep quote");
+    expect(store.chips$.value).toEqual([{ docId: "doc-1", state: "finished" }]);
+    expect(store.preAckError$.value).toBe(false);
+    expect(store.status$.value).toBe("idle");
+
+    // 4. Pre-ACK Stop where aborted iterator THROWS AbortError: same clean rollback, preAckError$ stays false.
+    let releaseThrowingAbort!: () => void;
+    chatImpl = (opts) => ({
+      [Symbol.asyncIterator]: () => ({
+        next: async () => {
+          await new Promise<void>((resolve) => {
+            releaseThrowingAbort = resolve;
+          });
+          if (opts.signal?.aborted) {
+            const err = new Error("aborted");
+            err.name = "AbortError";
+            throw err;
+          }
+          return { done: true, value: undefined };
+        },
+      }),
+    });
+    const stopThrowPromise = store.sendPrompt("Turn 2 throw abort", {
+      onAck: onAck2,
+    });
+    await vi.waitFor(() => expect(releaseThrowingAbort).toBeDefined());
+    store.stopStream();
+    releaseThrowingAbort();
+    expect(await stopThrowPromise).toBe(false);
+    expect(store.messages$.value).toHaveLength(2);
+    expect(store.preAckError$.value).toBe(false);
+    expect(store.status$.value).toBe("idle");
+    expect(revokeObjectURL).toHaveBeenLastCalledWith("blob:cp-b06-3");
+    expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:cp-b06-1");
+    expect(store.images$.value).toEqual([img2]);
+
+    // 5. Real pre-ACK failure: rolls back, revokes ONLY failed turn preview URL, latches preAckError$ true, preserves draft state.
+    chatImpl = () => ({
+      [Symbol.asyncIterator]: () => ({
+        next: async () => {
+          throw new Error("Network failure before ACK");
+        },
+      }),
+    });
+    expect(await store.sendPrompt("Turn 2 fail", { onAck: onAck2 })).toBe(
+      false,
+    );
+    expect(store.messages$.value).toHaveLength(2);
+    expect(store.preAckError$.value).toBe(true);
+    expect(store.status$.value).toBe("error");
+    expect(revokeObjectURL).toHaveBeenLastCalledWith("blob:cp-b06-4");
+    expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:cp-b06-1");
+    expect(store.images$.value).toEqual([img2]);
+    expect(store.quote$.value).toBe("keep quote");
+
+    // 6. Post-ACK Stop preserves acknowledged user turn and its preview URL while stripping empty assistant shell.
+    let releasePostAck!: () => void;
+    chatImpl = (opts) => ({
+      [Symbol.asyncIterator]: () => ({
+        next: async () => {
+          opts.onMessageCreated?.("msg-3");
+          await new Promise<void>((resolve) => {
+            releasePostAck = resolve;
+          });
+          return { done: true, value: undefined };
+        },
+      }),
+    });
+    const postAckPromise = store.sendPrompt("Turn 3 post-ack stop");
+    await vi.waitFor(() =>
+      expect(store.messages$.value.some((m) => m.id === "msg-3")).toBe(true),
+    );
+    store.stopStream();
+    releasePostAck();
+    expect(await postAckPromise).toBe(false);
+    expect(store.messages$.value.map((m) => m.id)).toEqual([
+      "msg-1",
+      expect.any(String),
+      "msg-3",
+    ]);
+    expect(store.preAckError$.value).toBe(false);
+    expect(store.status$.value).toBe("idle");
+    expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:cp-b06-5");
+    expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:cp-b06-1");
+
+    // 7. Follow-up turn sent while prior reconcileServerMessages is still in flight keeps
+    // its assistant placeholder and chunks, and ignores the stale reconciliation snapshot.
+    let releaseReconcile!: (
+      chats: Array<{ sessionId: string; messages: unknown[] }>,
+    ) => void;
+    const historiesChats = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            releaseReconcile = resolve;
+          }),
+      )
+      .mockResolvedValue([]);
+    AIProvider.provide("histories", {
+      chats: historiesChats,
+      cleanup: vi.fn(async () => {}),
+    } as never);
+    chatImpl = (opts) => ({
+      async *[Symbol.asyncIterator]() {
+        opts.onMessageCreated?.("msg-4");
+        yield JSON.stringify({ type: "text-delta", textDelta: "Turn 4" });
+      },
+    });
+    const turn4Promise = store.sendPrompt("Turn 4");
+    await vi.waitFor(() => expect(releaseReconcile).toBeDefined());
+    expect(store.status$.value).toBe("success");
+
+    // Start Turn 5 BEFORE Turn 4's server reconcile resolves.
+    store.addImages([img2]);
+    let releaseTurn5!: () => void;
+    chatImpl = (opts) => ({
+      async *[Symbol.asyncIterator]() {
+        opts.onMessageCreated?.("msg-5");
+        yield JSON.stringify({ type: "text-delta", textDelta: "Turn 5 reply" });
+        await new Promise<void>((resolve) => {
+          releaseTurn5 = resolve;
+        });
+      },
+    });
+    const turn5Promise = store.sendPrompt("Turn 5 during reconcile");
+    await vi.waitFor(() => expect(releaseTurn5).toBeDefined());
+    expect(store.messages$.value.at(-1)).toMatchObject({
+      role: "assistant",
+      streamObjects: [{ type: "text-delta", textDelta: "Turn 5 reply" }],
+    });
+
+    // Turn 4's stale reconcile resolves while Turn 5 is live: must not clobber Turn 5 or revoke its preview URL.
+    releaseReconcile([
+      {
+        sessionId: "sess-cp-b06",
+        messages: [{ id: "stale-turn-4", role: "user", content: "stale" }],
+      },
+    ]);
+    await turn4Promise;
+    expect(store.messages$.value.some((m) => m.id === "msg-5")).toBe(true);
+    expect(store.messages$.value.some((m) => m.id === "stale-turn-4")).toBe(
+      false,
+    );
+    expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:cp-b06-6");
+
+    // 8. Delayed unwind of a stopped pre-ACK turn after a subsequent retry starts must not
+    // clobber the active retry stream's status or messages.
+    releaseTurn5();
+    await turn5Promise;
+
+    let releaseDelayedStaleAbort!: () => void;
+    chatImpl = () => ({
+      [Symbol.asyncIterator]: () => ({
+        next: async () => {
+          await new Promise<void>((resolve) => {
+            releaseDelayedStaleAbort = resolve;
+          });
+          return { done: true, value: undefined };
+        },
+      }),
+    });
+    const staleStoppedPromise = store.sendPrompt("Will stop before retry");
+    await vi.waitFor(() => expect(releaseDelayedStaleAbort).toBeDefined());
+    store.stopStream();
+    expect(store.status$.value).toBe("idle");
+
+    let releaseRetryTurn!: () => void;
+    chatImpl = (opts) => ({
+      async *[Symbol.asyncIterator]() {
+        opts.onMessageCreated?.("msg-6");
+        yield JSON.stringify({ type: "text-delta", textDelta: "Active retry" });
+        await new Promise<void>((resolve) => {
+          releaseRetryTurn = resolve;
+        });
+      },
+    });
+    const retryTurnPromise = store.sendPrompt("Retry turn");
+    await vi.waitFor(() => expect(releaseRetryTurn).toBeDefined());
+    expect(store.status$.value).toBe("transmitting");
+
+    // Now unwind the older stopped stream while Retry turn is actively streaming.
+    releaseDelayedStaleAbort();
+    await staleStoppedPromise;
+    expect(store.status$.value).toBe("transmitting");
+    expect(store.messages$.value.at(-1)).toMatchObject({
+      role: "assistant",
+      streamObjects: [{ type: "text-delta", textDelta: "Active retry" }],
+    });
+    releaseRetryTurn();
+    await retryTurnPromise;
+
+    // 9. Session creation failure during sendPrompt surfaces pre-ACK error without rejecting unhandled.
+    store.startNewThread();
+    AIProvider.provide("session", {
+      getSessions: vi.fn(async () => []),
+      getSession: vi.fn(async () => null),
+      createSessionWithHistory: vi.fn(async () => {
+        throw new Error("Session creation unavailable");
+      }),
+      updateSession: vi.fn(),
+      createSession: vi.fn(),
+      getRecentSessions: vi.fn(),
+      exportMessage: vi.fn(),
+      downloadGeneratedFile: vi.fn(),
+    } as never);
+    expect(await store.sendPrompt("Fails creating session")).toBe(false);
+    expect(store.status$.value).toBe("error");
+    expect(store.preAckError$.value).toBe(true);
+    expect(store.error$.value).not.toBeNull();
+
+    // 10. Thread switch during slow ensureSession unlocks the new thread immediately and
+    // ignores the abandoned session resolution.
+    store.startNewThread();
+    let releaseAbandonedSession!: (sess: {
+      sessionId: string;
+      workspaceId: string;
+      docId: string;
+      pinned: boolean;
+      messages: never[];
+    }) => void;
+    AIProvider.provide("session", {
+      getSessions: vi.fn(async () => []),
+      getSession: vi.fn(async () => null),
+      createSessionWithHistory: vi.fn(
+        () =>
+          new Promise((resolve) => {
+            releaseAbandonedSession = resolve;
+          }),
+      ),
+      updateSession: vi.fn(),
+      createSession: vi.fn(),
+      getRecentSessions: vi.fn(),
+      exportMessage: vi.fn(),
+      downloadGeneratedFile: vi.fn(),
+    } as never);
+    const abandonedSend = store.sendPrompt("Abandoned thread prompt");
+    await vi.waitFor(() => expect(releaseAbandonedSession).toBeDefined());
+
+    store.applySession({
+      sessionId: "sess-switched",
+      workspaceId: "ws-1",
+      docId: "doc-1",
+      pinned: false,
+      messages: [],
+    } as never);
+    chatImpl = (opts) => ({
+      async *[Symbol.asyncIterator]() {
+        opts.onMessageCreated?.("msg-switched");
+        yield JSON.stringify({ type: "text-delta", textDelta: "Switched ok" });
+      },
+    });
+    expect(await store.sendPrompt("Prompt in switched thread")).toBe(true);
+    releaseAbandonedSession({
+      sessionId: "sess-abandoned",
+      workspaceId: "ws-1",
+      docId: "doc-1",
+      pinned: false,
+      messages: [],
+    });
+    expect(await abandonedSend).toBe(false);
+    expect(store.session$.value?.sessionId).toBe("sess-switched");
+  });
+
+  test("CP-B06 ConversationComposer fails closed on imageInputUnsupported and surfaces recoverable preview decode errors", async () => {
+    const origFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+    if (!document.fonts) {
+      Object.defineProperty(document, "fonts", {
+        configurable: true,
+        value: {
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          ready: Promise.resolve(),
+        },
+      });
+    }
+    let urlCounter = 0;
+    vi.spyOn(URL, "createObjectURL").mockImplementation(
+      () => `blob:composer-${++urlCounter}`,
+    );
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+    const modelsSignal = signal([
+      {
+        id: "vision-model",
+        name: "Vision Model",
+        isDefault: true,
+        reasoningAvailable: false,
+        supportsVision: true,
+        supportsTools: true,
+      },
+      {
+        id: "text-only",
+        name: "Text Only",
+        isDefault: false,
+        reasoningAvailable: false,
+        supportsVision: false,
+        supportsTools: true,
+      },
+    ]);
+    const modelIdSignal = signal<string | undefined>("vision-model");
+    const statusSignal = signal<"loading" | "ready" | "empty" | "error">(
+      "loading",
+    );
+    const aiModelService = {
+      models: modelsSignal,
+      modelId: modelIdSignal,
+      get effectiveModelId() {
+        return (
+          modelIdSignal.value ?? modelsSignal.value.find((m) => m.isDefault)?.id
+        );
+      },
+      status: statusSignal,
+      reload: vi.fn().mockResolvedValue(undefined),
+      setModel: vi.fn(),
+    } as never;
+    const aiToolsConfigService = {
+      config: signal({ searchWorkspace: true, readingDocs: true }),
+      setConfig: vi.fn(),
+    } as never;
+    const docDisplayConfig = makeStubDocDisplayConfig();
+    const searchMenuConfig = {
+      getDocMenuGroup: () => ({ name: "Docs", items: [] }),
+      getTagMenuGroup: () => ({ name: "Tags", items: [] }),
+      getCollectionMenuGroup: () => ({ name: "Collections", items: [] }),
+    } as never;
+    const reasoningConfig = {
+      enabled: signal(false),
+      setEnabled: vi.fn(),
+    };
+    const store = new ConversationSessionStore({
+      workspaceId: "ws-1",
+      docId: "doc-1",
+      docDisplayConfig,
+      aiToolsConfigService,
+      aiModelService,
+    });
+    disposers.push(() => {
+      store.dispose();
+      cleanup();
+      if (origFonts) Object.defineProperty(document, "fonts", origFonts);
+      else delete (document as { fonts?: unknown }).fonts;
+    });
+
+    const validImage = new File(["valid"], "good.png", { type: "image/png" });
+    const corruptImage = new File(["broken"], "broken.png", {
+      type: "image/png",
+    });
+    store.addImages([validImage, corruptImage]);
+
+    render(
+      <MyoxusUIProvider>
+        <ConversationComposer
+          store={store}
+          docDisplayConfig={docDisplayConfig}
+          searchMenuConfig={searchMenuConfig}
+          reasoningConfig={reasoningConfig}
+          aiToolsConfigService={aiToolsConfigService}
+          aiModelService={aiModelService}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    // 1. Fail-closed across loading, error, empty, unresolved saved modelId, and supportsVision=false.
+    for (const [st, mid] of [
+      ["loading", "vision-model"],
+      ["error", "vision-model"],
+      ["empty", "vision-model"],
+      ["ready", "deleted-saved-model"],
+      ["ready", "text-only"],
+    ] as const) {
+      statusSignal.value = st;
+      modelIdSignal.value = mid;
+      await vi.waitFor(() => {
+        expect(
+          screen
+            .getByTestId("chat-image-model-unsupported")
+            .getAttribute("role"),
+        ).toBe("status");
+        expect(
+          (screen.getByTestId("chat-panel-send") as HTMLButtonElement).disabled,
+        ).toBe(true);
+      });
+    }
+
+    // Confirmed ready vision model clears the warning and enables send.
+    statusSignal.value = "ready";
+    modelIdSignal.value = "vision-model";
+    await vi.waitFor(() => {
+      expect(screen.queryByTestId("chat-image-model-unsupported")).toBeNull();
+      expect(
+        (screen.getByTestId("chat-panel-send") as HTMLButtonElement).disabled,
+      ).toBe(false);
+    });
+
+    // 2. Undecodable image preview error removes ONLY the corrupt image and shows recoverable alert.
+    const brokenImgEl = screen.getByAltText("broken.png");
+    fireEvent.error(brokenImgEl);
+    await vi.waitFor(() => {
+      expect(store.images$.value).toEqual([validImage]);
+      const alert = screen.getByTestId("chat-image-preview-error");
+      expect(alert.getAttribute("role")).toBe("alert");
+    });
+
+    // User can dismiss the error alert cleanly.
+    const closeBtn = screen
+      .getByTestId("chat-image-preview-error")
+      .querySelector("button") as HTMLButtonElement;
+    fireEvent.click(closeBtn);
+    await vi.waitFor(() => {
+      expect(screen.queryByTestId("chat-image-preview-error")).toBeNull();
+    });
+  });
 });

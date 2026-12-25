@@ -6,7 +6,10 @@
 import type { EditorHost } from "@virgultum/editor/std";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { resolveCreateMessageAttachments } from "./request-attachments";
+import {
+  persistAttachmentWithBlobSync,
+  resolveCreateMessageAttachments,
+} from "./request-attachments";
 import { streamFetchSse, toTextStream } from "../engine";
 import { textToText } from "../engine";
 import type { CopilotClient } from "../engine";
@@ -506,5 +509,75 @@ describe("AI request attachments", () => {
     ).rejects.toThrow(
       "was stored locally but could not be uploaded to the workspace blob peer",
     );
+  });
+
+  test("persistAttachmentWithBlobSync enforces abort fences before set, before upload, and after upload", async () => {
+    const file = new File(["img"], "shot.png", { type: "image/png" });
+
+    // 1. Aborted before set() with a non-Error reason still throws AbortError and skips set/upload.
+    {
+      const { host, set, upload } = createHostUploadHarness();
+      const controller = new AbortController();
+      controller.abort("user-stop");
+      await expect(
+        persistAttachmentWithBlobSync(
+          host.store.blobSync,
+          file,
+          controller.signal,
+        ),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      expect(set).not.toHaveBeenCalled();
+      expect(upload).not.toHaveBeenCalled();
+    }
+
+    // 2. Aborted while set() is awaiting prevents upload() from ever running.
+    {
+      const controller = new AbortController();
+      let resolveSet!: (id: string) => void;
+      const set = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveSet = resolve;
+          }),
+      );
+      const upload = vi.fn(async () => true);
+      const pending = expect(
+        persistAttachmentWithBlobSync(
+          { set, upload } as unknown as EditorHost["store"]["blobSync"],
+          file,
+          controller.signal,
+        ),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      await vi.waitFor(() => expect(set).toHaveBeenCalledOnce());
+      controller.abort();
+      resolveSet("blob-aborted-after-set");
+      await pending;
+      expect(upload).not.toHaveBeenCalled();
+    }
+
+    // 3. Aborted while non-cancelable upload() is awaiting never admits the late blobId
+    // (whether upload() resolves true or false after abort).
+    for (const uploadOutcome of [true, false]) {
+      const controller = new AbortController();
+      let resolveUpload!: (ok: boolean) => void;
+      const set = vi.fn(async () => "blob-late-upload");
+      const upload = vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveUpload = resolve;
+          }),
+      );
+      const pending = expect(
+        persistAttachmentWithBlobSync(
+          { set, upload } as unknown as EditorHost["store"]["blobSync"],
+          file,
+          controller.signal,
+        ),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      await vi.waitFor(() => expect(upload).toHaveBeenCalledOnce());
+      controller.abort();
+      resolveUpload(uploadOutcome);
+      await pending;
+    }
   });
 });

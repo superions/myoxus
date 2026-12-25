@@ -3,7 +3,10 @@
 
 import { UserFriendlyError } from "@myoxus/error";
 import type { AIToolsConfigService } from "@myoxus/core/modules/ai-button";
-import type { AIModelService } from "@myoxus/core/modules/ai-button/services/models";
+import type {
+  AIModel,
+  AIModelService,
+} from "@myoxus/core/modules/ai-button/services/models";
 import type {
   ContextEmbedStatus,
   ContextWorkspaceEmbeddingStatus,
@@ -63,6 +66,25 @@ export interface ConversationStoreHostOptions {
 }
 
 /**
+ * Fail-closed selected-model vision capability check shared by the composer and
+ * `ConversationSessionStore.sendPrompt`. Returns `true` only when the server
+ * model catalog is `"ready"` and the selected model explicitly declares
+ * `supportsVision === true` (never inferred from model names).
+ */
+export function isSelectedModelVisionReady(
+  modelStatus: "loading" | "ready" | "empty" | "error" | undefined,
+  models: readonly Pick<AIModel, "id" | "supportsVision">[] | undefined,
+  activeModelId: string | undefined,
+): boolean {
+  if (modelStatus !== "ready" || !activeModelId || !models?.length) {
+    return false;
+  }
+  return (
+    models.find((model) => model.id === activeModelId)?.supportsVision === true
+  );
+}
+
+/**
  * Extracts and strips a one-shot `sessionId` query parameter from a search
  * string without mutating unrelated parameters.
  */
@@ -84,7 +106,7 @@ function appendStreamChunk(
 ): HistoryMessage[] {
   const next = list.slice();
   const tail = next.at(-1);
-  if (!tail || !isChatMessage(tail)) return next;
+  if (!tail || !isChatMessage(tail) || tail.role !== "assistant") return next;
   try {
     const parsed = StreamObjectSchema.parse(JSON.parse(chunk));
     next[next.length - 1] = {
@@ -140,8 +162,14 @@ export class ConversationSessionStore {
   private embeddingAbort: AbortController | null = null;
   private contextId: string | null = null;
   private requestSeq = 0;
+  private streamSeq = 0;
+  private threadEpoch = 0;
+  private prepSeq = 0;
+  private preparingTurnToken: number | null = null;
   private disposed = false;
   private pendingPreviewUrls: string[] = [];
+  private pendingPreAckRollback:
+    ((markPreAckError: boolean) => boolean) | null = null;
 
   constructor(private readonly opts: ConversationStoreHostOptions) {}
 
@@ -153,6 +181,11 @@ export class ConversationSessionStore {
     return this.opts.docId;
   }
 
+  /** Monotonic counter bumped whenever the active conversation thread is replaced or reset. */
+  get threadVersion(): number {
+    return this.threadEpoch;
+  }
+
   private nextSeq(): number {
     this.requestSeq += 1;
     return this.requestSeq;
@@ -162,11 +195,41 @@ export class ConversationSessionStore {
     return !this.disposed && seq === this.requestSeq;
   }
 
+  private revokePreviewUrls(urls: readonly string[]): void {
+    if (urls.length === 0) return;
+    const remainingToRemove = new Map<string, number>();
+    for (const url of urls) {
+      URL.revokeObjectURL(url);
+      remainingToRemove.set(url, (remainingToRemove.get(url) ?? 0) + 1);
+    }
+    this.pendingPreviewUrls = this.pendingPreviewUrls.filter((url) => {
+      const count = remainingToRemove.get(url) ?? 0;
+      if (count > 0) {
+        remainingToRemove.set(url, count - 1);
+        return false;
+      }
+      return true;
+    });
+  }
+
   private revokePendingPreviewUrls(): void {
     for (const url of this.pendingPreviewUrls) {
       URL.revokeObjectURL(url);
     }
     this.pendingPreviewUrls = [];
+  }
+
+  private canSendImages(): boolean {
+    const svc = this.opts.aiModelService;
+    if (svc.status && svc.models) {
+      const activeModelId = svc.modelId?.value ?? svc.effectiveModelId;
+      return isSelectedModelVisionReady(
+        svc.status.value,
+        svc.models.value,
+        activeModelId,
+      );
+    }
+    return svc.supportsVision === true;
   }
 
   private stripEmptyTrailingAssistant(): void {
@@ -276,6 +339,9 @@ export class ConversationSessionStore {
 
   /** Applies an already loaded session snapshot (or clears to a blank draft). */
   applySession(next: CopilotChatHistoryFragment | null): void {
+    this.threadEpoch += 1;
+    this.streamSeq += 1;
+    this.preparingTurnToken = null;
     this.stopStream();
     this.stopPolling();
     this.revokePendingPreviewUrls();
@@ -286,6 +352,7 @@ export class ConversationSessionStore {
       this.messages$.value = rawMessages;
       this.status$.value = "idle";
       this.error$.value = null;
+      this.preAckError$.value = false;
       this.loadingSession$.value = false;
       this.sessionError$.value = false;
       this.embeddingProgress$.value = [0, 0];
@@ -307,6 +374,7 @@ export class ConversationSessionStore {
     extra: { pinned?: boolean } = {},
   ): Promise<CopilotChatHistoryFragment | null> {
     if (this.session$.value) return this.session$.value;
+    const startEpoch = this.threadEpoch;
     const payload = {
       workspaceId: this.workspaceId,
       docId: this.opts.independentMode ? undefined : this.docId,
@@ -317,7 +385,9 @@ export class ConversationSessionStore {
     const created = this.opts.client
       ? await this.opts.client.createSessionWithHistory(payload)
       : await AIProvider.session?.createSessionWithHistory(payload);
-    if (!created || this.disposed) return null;
+    if (!created || this.disposed || this.threadEpoch !== startEpoch) {
+      return null;
+    }
     this.session$.value = created;
     return created;
   }
@@ -982,22 +1052,65 @@ export class ConversationSessionStore {
     options?: { onAck?: () => void },
   ): Promise<boolean> {
     const text = rawText.trim();
-    const pendingImages = this.images$.value;
-    if (!text && pendingImages.length === 0) return false;
+    const initialImages = this.images$.value;
+    if (!text && initialImages.length === 0) return false;
+    if (initialImages.length > 0 && !this.canSendImages()) return false;
     if (
+      this.preparingTurnToken !== null ||
       this.status$.value === "loading" ||
       this.status$.value === "transmitting"
     ) {
       return false;
     }
 
-    if (this.opts.beforeSend) {
-      await this.opts.beforeSend();
-      if (this.disposed) return false;
+    const startEpoch = this.threadEpoch;
+    const startStreamSeq = this.streamSeq;
+    const prepToken = ++this.prepSeq;
+    this.preparingTurnToken = prepToken;
+    let session: CopilotChatHistoryFragment | null = null;
+    try {
+      if (this.opts.beforeSend) {
+        await this.opts.beforeSend();
+        if (
+          this.disposed ||
+          this.threadEpoch !== startEpoch ||
+          this.streamSeq !== startStreamSeq
+        ) {
+          return false;
+        }
+      }
+
+      session = await this.ensureSession();
+      if (
+        !session ||
+        this.disposed ||
+        this.threadEpoch !== startEpoch ||
+        this.streamSeq !== startStreamSeq
+      ) {
+        return false;
+      }
+    } catch (err) {
+      if (
+        !this.disposed &&
+        this.threadEpoch === startEpoch &&
+        this.streamSeq === startStreamSeq
+      ) {
+        batch(() => {
+          this.error$.value = mapCopilotError(err);
+          this.preAckError$.value = true;
+          this.status$.value = "error";
+        });
+      }
+      return false;
+    } finally {
+      if (this.preparingTurnToken === prepToken) {
+        this.preparingTurnToken = null;
+      }
     }
 
-    const session = await this.ensureSession();
-    if (!session) return false;
+    const pendingImages = this.images$.value;
+    if (!text && pendingImages.length === 0) return false;
+    if (pendingImages.length > 0 && !this.canSendImages()) return false;
 
     const previewUrls = pendingImages.map((file) => URL.createObjectURL(file));
     this.pendingPreviewUrls.push(...previewUrls);
@@ -1029,6 +1142,20 @@ export class ConversationSessionStore {
     });
 
     let acknowledged = false;
+    let rolledBack = false;
+    const rollbackUnacknowledged = (markPreAckError: boolean): boolean => {
+      if (acknowledged) return false;
+      if (rolledBack) return true;
+      rolledBack = true;
+      this.revokePreviewUrls(previewUrls);
+      if (this.disposed) return true;
+      batch(() => {
+        this.messages$.value = previousMessages;
+        this.preAckError$.value = markPreAckError;
+      });
+      return true;
+    };
+
     const ok = await this.streamResponse({
       sessionId: session.sessionId,
       input: text,
@@ -1036,8 +1163,11 @@ export class ConversationSessionStore {
       requestId,
       contexts,
       onMessageCreated: (createdId) => {
+        if (rolledBack || this.disposed) return;
         acknowledged = true;
-        if (this.disposed) return;
+        if (this.pendingPreAckRollback === rollbackUnacknowledged) {
+          this.pendingPreAckRollback = null;
+        }
         batch(() => {
           this.messages$.value = this.messages$.value.map((msg) =>
             msg.id === tempUserId ? { ...msg, id: createdId } : msg,
@@ -1052,27 +1182,61 @@ export class ConversationSessionStore {
         });
         options?.onAck?.();
       },
-      onPreAckFailure: () => {
-        if (!acknowledged && !this.disposed) {
-          this.messages$.value = previousMessages;
-          this.preAckError$.value = true;
-        }
-      },
+      onPreAckRollback: rollbackUnacknowledged,
     });
     return ok && acknowledged;
   }
 
   async retryLastTurn(_messageId?: string): Promise<void> {
     const session = this.session$.value;
-    if (!session) return;
-    const chats = await AIProvider.histories?.chats(
-      this.workspaceId,
-      this.opts.independentMode ? undefined : this.docId,
-      { sessionId: session.sessionId },
-    );
-    const stored =
-      (chats?.find((c) => c.sessionId === session.sessionId)?.messages as
-        ChatMessage[] | undefined) ?? this.messages$.value;
+    if (!session || this.preparingTurnToken !== null) return;
+    if (
+      this.status$.value === "loading" ||
+      this.status$.value === "transmitting"
+    ) {
+      return;
+    }
+
+    const startEpoch = this.threadEpoch;
+    const startStreamSeq = this.streamSeq;
+    const sessionId = session.sessionId;
+    const prepToken = ++this.prepSeq;
+    this.preparingTurnToken = prepToken;
+    let stored: ChatMessage[];
+    try {
+      const chats = await AIProvider.histories?.chats(
+        this.workspaceId,
+        this.opts.independentMode ? undefined : this.docId,
+        { sessionId },
+      );
+      if (
+        this.disposed ||
+        this.threadEpoch !== startEpoch ||
+        this.streamSeq !== startStreamSeq ||
+        this.session$.value?.sessionId !== sessionId
+      ) {
+        return;
+      }
+      stored =
+        (chats?.find((c) => c.sessionId === sessionId)?.messages as
+          ChatMessage[] | undefined) ?? (this.messages$.value as ChatMessage[]);
+    } catch (err) {
+      if (
+        !this.disposed &&
+        this.threadEpoch === startEpoch &&
+        this.streamSeq === startStreamSeq
+      ) {
+        batch(() => {
+          this.error$.value = mapCopilotError(err);
+          this.status$.value = "error";
+        });
+      }
+      return;
+    } finally {
+      if (this.preparingTurnToken === prepToken) {
+        this.preparingTurnToken = null;
+      }
+    }
 
     const target = resolveRetryTarget(this.messages$.value, stored);
     const trimmed =
@@ -1094,7 +1258,7 @@ export class ConversationSessionStore {
     });
 
     await this.streamResponse({
-      sessionId: session.sessionId,
+      sessionId,
       input: target.user.content,
       retry: true,
       requestId: nanoid(),
@@ -1116,11 +1280,13 @@ export class ConversationSessionStore {
     expectedStreamId?: string;
     contexts: ReturnType<ConversationSessionStore["collectActiveContexts"]>;
     onMessageCreated?: (messageId: string) => void;
-    onPreAckFailure?: () => void;
+    onPreAckRollback?: (markPreAckError: boolean) => boolean;
   }): Promise<boolean> {
     this.stopStream();
     const ac = new AbortController();
     this.streamAbort = ac;
+    const mySeq = ++this.streamSeq;
+    this.pendingPreAckRollback = args.onPreAckRollback ?? null;
 
     try {
       const chatAction = AIProvider.actions.chat;
@@ -1144,7 +1310,12 @@ export class ConversationSessionStore {
         modelId: this.opts.aiModelService.effectiveModelId,
         host: this.opts.getHost?.() ?? undefined,
         contexts: args.contexts,
-        onMessageCreated: args.onMessageCreated,
+        onMessageCreated: args.onMessageCreated
+          ? (messageId) => {
+              if (ac.signal.aborted || this.disposed) return;
+              args.onMessageCreated?.(messageId);
+            }
+          : undefined,
         onRetrievalStatus: (available) => {
           if (!this.disposed) this.retrievalAvailable$.value = available;
         },
@@ -1175,35 +1346,63 @@ export class ConversationSessionStore {
 
       if (!this.disposed) {
         if (ac.signal.aborted) {
-          this.stripEmptyTrailingAssistant();
-          this.status$.value = "idle";
+          const rolledBack = args.onPreAckRollback?.(false) ?? false;
+          if (this.streamSeq === mySeq) {
+            if (!rolledBack) {
+              this.stripEmptyTrailingAssistant();
+            }
+            this.status$.value = "idle";
+          }
           return false;
         }
+        // Release active-stream handles before enabling the next turn so a
+        // follow-up prompt started during server reconciliation is not stopped.
+        if (this.streamAbort === ac) this.streamAbort = null;
+        if (
+          args.onPreAckRollback &&
+          this.pendingPreAckRollback === args.onPreAckRollback
+        ) {
+          this.pendingPreAckRollback = null;
+        }
+        if (this.streamSeq !== mySeq) return false;
         this.status$.value = "success";
-        await this.reconcileServerMessages(args.sessionId);
+        await this.reconcileServerMessages(args.sessionId, mySeq);
       }
       return true;
     } catch (err) {
       if (ac.signal.aborted || this.disposed) {
-        args.onPreAckFailure?.();
-        if (!this.disposed) {
-          this.stripEmptyTrailingAssistant();
+        const rolledBack = args.onPreAckRollback?.(false) ?? false;
+        if (!this.disposed && this.streamSeq === mySeq) {
+          if (!rolledBack) {
+            this.stripEmptyTrailingAssistant();
+          }
           this.status$.value = "idle";
         }
         return false;
       }
-      args.onPreAckFailure?.();
-      batch(() => {
-        this.error$.value = mapCopilotError(err);
-        this.status$.value = "error";
-      });
+      args.onPreAckRollback?.(true);
+      if (this.streamSeq === mySeq) {
+        batch(() => {
+          this.error$.value = mapCopilotError(err);
+          this.status$.value = "error";
+        });
+      }
       return false;
     } finally {
       if (this.streamAbort === ac) this.streamAbort = null;
+      if (
+        args.onPreAckRollback &&
+        this.pendingPreAckRollback === args.onPreAckRollback
+      ) {
+        this.pendingPreAckRollback = null;
+      }
     }
   }
 
-  private async reconcileServerMessages(sessionId: string): Promise<void> {
+  private async reconcileServerMessages(
+    sessionId: string,
+    expectedStreamSeq: number,
+  ): Promise<void> {
     try {
       const chats = await AIProvider.histories?.chats(
         this.workspaceId,
@@ -1214,6 +1413,7 @@ export class ConversationSessionStore {
       if (
         matched &&
         !this.disposed &&
+        this.streamSeq === expectedStreamSeq &&
         this.session$.value?.sessionId === sessionId
       ) {
         this.session$.value = matched;
@@ -1228,14 +1428,22 @@ export class ConversationSessionStore {
   }
 
   stopStream(): void {
+    const hadActiveStream =
+      this.streamAbort !== null || this.pendingPreAckRollback !== null;
+    const rollback = this.pendingPreAckRollback;
+    this.pendingPreAckRollback = null;
     this.streamAbort?.abort();
     this.streamAbort = null;
+    const rolledBack = rollback ? rollback(false) : false;
     if (
       !this.disposed &&
+      hadActiveStream &&
       (this.status$.value === "loading" ||
         this.status$.value === "transmitting")
     ) {
-      this.stripEmptyTrailingAssistant();
+      if (!rolledBack) {
+        this.stripEmptyTrailingAssistant();
+      }
       this.status$.value = "idle";
     }
   }
@@ -1252,6 +1460,7 @@ export class ConversationSessionStore {
 
   dispose(): void {
     this.disposed = true;
+    this.preparingTurnToken = null;
     this.stopStream();
     this.stopPolling();
     this.revokePendingPreviewUrls();

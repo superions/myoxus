@@ -8,11 +8,15 @@ export type MessageAttachment = string | Blob | File;
 
 export type AttachmentPersister = (attachment: Blob | File) => Promise<string>;
 
+function createAbortError(): Error {
+  const error = new Error("AI message attachment upload was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
 function throwIfAborted(signal?: AbortSignal) {
   if (signal?.aborted) {
-    throw signal.reason instanceof Error
-      ? signal.reason
-      : new Error("AI message attachment upload was aborted");
+    throw signal.reason instanceof Error ? signal.reason : createAbortError();
   }
 }
 
@@ -30,13 +34,13 @@ export async function persistAttachmentWithBlobSync(
 
   throwIfAborted(signal);
   const uploaded = await blobSync.upload(blobId);
+  throwIfAborted(signal);
   if (uploaded !== true) {
     throw new Error(
       `AI message attachment ${blobId} was stored locally but could not be uploaded to the workspace blob peer`,
     );
   }
 
-  throwIfAborted(signal);
   return blobId;
 }
 

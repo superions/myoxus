@@ -4597,6 +4597,7 @@
   "com.myoxus.ai.chat-panel.history-error": "Der Chatverlauf konnte nicht geladen werden.",
   "com.myoxus.ai.chat-panel.image-count-limit": "Du kannst bis zu {{count}} Bilder anhängen.",
   "com.myoxus.ai.chat-panel.image-model-unsupported": "Das ausgewählte Modell unterstützt keine Bildeingabe. Wähle ein bildfähiges Modell oder entferne die Bilder; enthält der Verlauf Bilder, verwende einen neuen Chat.",
+  "com.myoxus.ai.chat-panel.image-preview-failed": "Das Bild konnte nicht geladen werden und wurde entfernt. Füge ein gültiges Bild ein oder lade es hoch, um es erneut zu versuchen.",
   "com.myoxus.ai.chat-panel.input-placeholder": "Stelle eine Frage…",
   "com.myoxus.ai.chat-panel.inserted": "Inhalt eingefügt",
   "com.myoxus.ai.chat-panel.loading-history": "Myoxus AI lädt den Verlauf...",

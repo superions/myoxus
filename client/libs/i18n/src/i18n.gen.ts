@@ -9219,6 +9219,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.ai.chat-panel.image-count-limit"](options: { readonly ["count"]: string; }): string;
   /** The selected model does not support image input. Choose an image-capable model or remove the images; use a new chat if its history contains images. */
   ["com.myoxus.ai.chat-panel.image-model-unsupported"](): string;
+  /** The image could not be loaded and was removed. Paste or upload a valid image to try again. */
+  ["com.myoxus.ai.chat-panel.image-preview-failed"](): string;
   /** Ask a question… */
   ["com.myoxus.ai.chat-panel.input-placeholder"](): string;
   /** Content inserted */

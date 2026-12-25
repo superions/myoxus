@@ -9,6 +9,7 @@ Restore database connectivity and diagnose startup migrations from the recorded 
 
 - [Database connection refused at startup](#database-connection-refused-at-startup)
 - [Migration errors](#migration-errors)
+- [Upgrading from 0.42.x to 1.0.0](#upgrading-from-042x-to-100)
 - [Performance](#performance)
 
 </details>
@@ -139,6 +140,37 @@ flowchart TD
 
 The runner does not look for, read or create a backup. Backup availability is
 an operator recovery concern and is intentionally not part of state detection.
+
+---
+
+## Upgrading from 0.42.x to 1.0.0
+
+Myoxus keeps the append-only baseline-`1000` migration chain intact across the
+`0.42.x` → `1.0.0` transition. Automated migration matrix tests verify fresh
+installations, baseline `1000`, populated pre-OKF (`1000..=1126`), and populated
+post-Git-Sync-R2 (`1000..=1140`) checkpoints through to `HEAD` with zero data
+loss and idempotent re-execution.
+
+### Before every upgrade
+
+1. Inspect the active ledger read-only with `myoxus-cli system migrations` and
+   record the highest applied migration version.
+2. Create and verify a complete backup (`myoxus-cli backup create` followed by
+   `myoxus-cli backup verify`, see [Backup and restore](../data/backup-and-restore.md)).
+   SQL migrations are forward-only; rolling back an applied upgrade requires
+   restoring the pre-upgrade backup rather than editing `_sqlx_migrations`.
+
+### Rolling-update vs. maintenance-window cutover rules
+
+| Installed `0.42.x` ledger version                        | Required cutover mode                                                              | Why and operator requirements                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| :------------------------------------------------------- | :--------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Pre-`1140` (`1000..=1139`, including pre-OKF `1126`)** | **Maintenance-window cutover (stop old replicas first)**                           | Migrations `1127`–`1140` rewrite legacy `workspaces.overview_settings`, install deferrable `doc_kind` ownership constraints (`workspace_overview_documents`, `database_row`) plus Stage-2 startup cutover, reshape `git_sync_bindings` / `git_sync_file_baselines`, and add workbook/calc-table history columns. Stop all `0.42.x` API and worker instances before starting `1.0.0`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| **At `1140` (post-Git-Sync-R2 `0.42.x`)**                | **Rolling drain allowed with strict guardrails (maintenance window still safest)** | Migrations `1141`–`1146` are strictly additive (SAML `organization_unit_member_source` enum value, TOTP MFA / WebAuthn / SCIM 2.0 tables, widened `workspace_imports.selected_format` check for Notion/Confluence, and `audit_siem_watermark` + composite audit index). Already-running `1140` replicas remain schema-compatible while draining, **provided** you (1) never start new `0.42.x` replicas after `1.0.0` records `1141`–`1146` in `_sqlx_migrations` (the fail-closed runner rejects unknown newer versions on startup), (2) keep config-gated `1.0.0` features (`auth.saml.enabled`, `auth.scim.enabled`, `auth.mfa.require_for_*`, `audit.siem.enabled`) disabled until every replica runs `1.0.0`, and (3) stop routing new auth/import traffic to `1140` replicas and finish draining `1140` workers before opening user traffic on `1.0.0` (self-service TOTP MFA, Passkeys, and Notion/Confluence imports have no config disable flag). |
+| **Pre-baseline (`0.41.4` / `0.41.5`)**                   | **Unsupported direct upgrade**                                                     | Fail-closed startup rejects pre-baseline ledgers (`unknown-pre-baseline-ledger`); restore with the matching older binary and convert only via a server version that owns that transition (or plan a separate data migration) before starting `1.0.0`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+
+After the new `1.0.0` server reports healthy on `/ready`, confirm the ledger
+reaches the expected release version with `myoxus-cli system migrations` before
+re-enabling write traffic or new `1.0.0` features.
 
 ---
 

@@ -83,6 +83,7 @@ configuration, application-encryption keys, database data, blobs and PDF fonts.
 
 Follow the upgrade instructions for the installed format:
 
+- [Upgrading from 0.42.x to 1.0.0 (rolling vs. maintenance-window rules)](../runbooks/database-and-migrations.md#upgrading-from-042x-to-100).
 - [Container upgrades](../deployment/docker.md#upgrade-procedure).
 - Native server package instructions provided with an accepted DEB/RPM release.
 - Desktop platform/package instructions provided with the selected desktop release.

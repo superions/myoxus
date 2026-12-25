@@ -4597,6 +4597,7 @@
   "com.myoxus.ai.chat-panel.history-error": "No se pudo cargar el historial de conversaciones.",
   "com.myoxus.ai.chat-panel.image-count-limit": "Puedes adjuntar hasta {{count}} imágenes.",
   "com.myoxus.ai.chat-panel.image-model-unsupported": "El modelo seleccionado no admite imágenes. Elige un modelo compatible o elimina las imágenes; si el historial contiene imágenes, usa un chat nuevo.",
+  "com.myoxus.ai.chat-panel.image-preview-failed": "No se pudo cargar la imagen y se ha eliminado. Pega o sube una imagen válida para intentarlo de nuevo.",
   "com.myoxus.ai.chat-panel.input-placeholder": "Haz una pregunta…",
   "com.myoxus.ai.chat-panel.inserted": "Contenido insertado",
   "com.myoxus.ai.chat-panel.loading-history": "Myoxus AI está cargando el historial...",

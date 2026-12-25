@@ -49,7 +49,10 @@ import {
   type ChatInputNotice,
   ChatInputView,
 } from "../components/ai-chat-input/view";
-import type { ConversationSessionStore } from "./conversation-store";
+import {
+  type ConversationSessionStore,
+  isSelectedModelVisionReady,
+} from "./conversation-store";
 import {
   type AIReasoningConfig,
   type ChatChip,
@@ -116,6 +119,7 @@ export function ConversationComposer({
 }: ConversationComposerProps) {
   const t = useI18n();
   const status = useSignalValue(store.status$);
+  const sessionId = useSignalValue(store.session$)?.sessionId;
   const chips = useSignalValue(store.chips$);
   const images = useSignalValue(store.images$);
   const quote = useSignalValue(store.quote$);
@@ -136,6 +140,19 @@ export function ConversationComposer({
   const composerRef = useRef<HTMLDivElement | null>(null);
   const [chipsExpanded, setChipsExpanded] = useState(false);
   const [draggingFiles, setDraggingFiles] = useState(false);
+  const [imagePreviewError, setImagePreviewError] = useState(false);
+
+  useEffect(() => {
+    setImagePreviewError(false);
+  }, [sessionId, store]);
+
+  const addComposerImages = useCallback(
+    (files: File[]) => {
+      setImagePreviewError(false);
+      store.addImages(files);
+    },
+    [store],
+  );
 
   const [tagsSignal, setTagsSignal] = useState<Signal<TagMeta[]>>(EMPTY_TAGS);
   const [collectionsSignal, setCollectionsSignal] =
@@ -252,11 +269,25 @@ export function ConversationComposer({
     [activeModelId, models],
   );
   const imageInputUnsupported =
-    images.length > 0 && activeModel?.supportsVision === false;
+    images.length > 0 &&
+    !isSelectedModelVisionReady(modelStatus, models, activeModelId);
   const modelToolsSupported =
     modelStatus === "ready" && activeModel
       ? activeModel.supportsTools
       : streamToolsSupported;
+
+  const imageNotice: ChatInputNotice | null = useMemo(
+    () =>
+      imagePreviewError
+        ? {
+            testId: "chat-image-preview-error",
+            message: t["com.myoxus.ai.chat-panel.image-preview-failed"](),
+            color: "myoxusWarning",
+            onDismiss: () => setImagePreviewError(false),
+          }
+        : null,
+    [imagePreviewError, t],
+  );
 
   const hasTextSelection = Boolean(quote.trim());
   const selectionSourceTitle = useMemo(() => {
@@ -365,10 +396,10 @@ export function ConversationComposer({
       }
       if (pasted.length > 0) {
         event.preventDefault();
-        store.addImages(pasted);
+        addComposerImages(pasted);
       }
     },
-    [store],
+    [addComposerImages],
   );
 
   const handleDropFiles = useCallback(
@@ -376,7 +407,7 @@ export function ConversationComposer({
       setDraggingFiles(false);
       if (disabled || generating) return;
       const imageFiles = files.filter((f) => f.type.startsWith("image/"));
-      if (imageFiles.length > 0) store.addImages(imageFiles);
+      if (imageFiles.length > 0) addComposerImages(imageFiles);
       const contextFiles = files.filter((f) => !f.type.startsWith("image/"));
       void Promise.all(
         contextFiles.map(async (file) => {
@@ -392,7 +423,7 @@ export function ConversationComposer({
         }),
       );
     },
-    [disabled, generating, store, t],
+    [addComposerImages, disabled, generating, store, t],
   );
 
   const handleRejectFiles = useCallback(
@@ -644,7 +675,10 @@ export function ConversationComposer({
                 <ChatImagePreviewView
                   images={imagePreviews}
                   onRemove={(file) => store.removeImage(file)}
-                  onError={(file) => store.removeImage(file)}
+                  onError={(file) => {
+                    store.removeImage(file);
+                    setImagePreviewError(true);
+                  }}
                 />
               ) : null
             }
@@ -656,7 +690,7 @@ export function ConversationComposer({
                 searchMenuConfig={searchMenuConfig}
                 docDisplayConfig={docDisplayConfig}
                 addChip={(chip) => store.addChip(chip)}
-                addImages={(files) => store.addImages(files)}
+                addImages={addComposerImages}
               />
             }
             preferences={
@@ -686,6 +720,7 @@ export function ConversationComposer({
             }
             generating={generating}
             searchNotice={searchNotice}
+            imageNotice={imageNotice}
             imageInputUnsupported={imageInputUnsupported}
             sendDisabled={sendDisabled}
             onInput={handleInput}

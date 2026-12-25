@@ -3136,3 +3136,828 @@ async fn dko04_two_stage_overview_and_database_row_cutover_and_workspace_delete(
     Err(panic) => std::panic::resume_unwind(panic),
   }
 }
+
+/// Applies immutable baseline `1000` followed by exact forward migrations `1001..=max_version`
+/// and records matching SHA-384 ledger rows in `_sqlx_migrations`.
+async fn install_checkpoint_through(pool: &PgPool, max_version: i64) -> Result<(), sqlx::Error> {
+  install_baseline_1000(pool).await?;
+  let expected = expected_ledger();
+  let mut applied_target = false;
+  for path in sql_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations")) {
+    let version = migration_version(&path);
+    if !(1001..=max_version).contains(&version) {
+      continue;
+    }
+    let source = std::fs::read_to_string(&path).expect("read checkpoint migration SQL");
+    sqlx::raw_sql(sqlx::AssertSqlSafe(source.as_str()))
+      .execute(pool)
+      .await?;
+    let (_, description, checksum) = expected
+      .iter()
+      .find(|entry| entry.0 == version)
+      .expect("checkpoint migration must exist in expected_ledger");
+    sqlx::query(
+      "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+       VALUES ($1, $2, TRUE, $3, 0)",
+    )
+    .bind(version)
+    .bind(description)
+    .bind(checksum)
+    .execute(pool)
+    .await?;
+    if version == max_version {
+      applied_target = true;
+    }
+  }
+  assert!(
+    applied_target,
+    "checkpoint migration {max_version} must exist in migrations/"
+  );
+  Ok(())
+}
+
+struct PopulatedUpgradeFixture {
+  owner_user_id: Uuid,
+  member_user_id: Uuid,
+  ou_id: Uuid,
+  workspace_id: Uuid,
+  content_doc_id: Uuid,
+  content_yjs_payload: Vec<u8>,
+  doc_history_id: i64,
+  doc_version_id: Uuid,
+  overview_doc_id: Uuid,
+  document_type_id: Uuid,
+  status_id: Uuid,
+  classification_id: Uuid,
+  database_id: Uuid,
+  field_id: Uuid,
+  view_id: Uuid,
+  row_id: Uuid,
+  owned_row_doc_id: Option<Uuid>,
+  git_profile_id: Uuid,
+  git_doc_binding_id: Uuid,
+  git_file_binding_id: Uuid,
+  pdf_template_id: Uuid,
+  pdf_font_id: Uuid,
+  brand_asset_id: Uuid,
+  brand_profile_id: Uuid,
+}
+
+/// Seeds a representative populated `0.42.x` installation at `checkpoint` (`1126` or `1140`)
+/// covering users, OUs, workspaces, Yjs docs + history, metadata, Databases, Git Sync bindings
+/// and file baselines, PDF templates/fonts, and branding assets.
+async fn seed_populated_0_42_dataset(pool: &PgPool, checkpoint: i64) -> Result<PopulatedUpgradeFixture, sqlx::Error> {
+  let owner_user_id = Uuid::new_v4();
+  let member_user_id = Uuid::new_v4();
+  let ou_id = Uuid::new_v4();
+  let workspace_id = Uuid::new_v4();
+  let content_doc_id = Uuid::new_v4();
+  let overview_doc_id = Uuid::new_v4();
+  let doc_version_id = Uuid::new_v4();
+  let database_id = Uuid::new_v4();
+  let field_id = Uuid::new_v4();
+  let view_id = Uuid::new_v4();
+  let row_id = Uuid::new_v4();
+  let git_profile_id = Uuid::new_v4();
+  let git_doc_binding_id = Uuid::new_v4();
+  let git_file_binding_id = Uuid::new_v4();
+  let pdf_template_id = Uuid::new_v4();
+  let pdf_font_id = Uuid::new_v4();
+  let brand_asset_id = Uuid::new_v4();
+  let brand_profile_id = Uuid::new_v4();
+
+  // 1. Users
+  sqlx::query(
+    "INSERT INTO users (id, email, name)
+     VALUES ($1, $2, 'Upgrade Owner'), ($3, $4, 'Upgrade Member')",
+  )
+  .bind(owner_user_id)
+  .bind(format!("upgrade-owner-{owner_user_id}@test.invalid"))
+  .bind(member_user_id)
+  .bind(format!("upgrade-member-{member_user_id}@test.invalid"))
+  .execute(pool)
+  .await?;
+
+  // 2. Organization unit & memberships (using baseline-seeded organization + unit type)
+  let org_id: Uuid = sqlx::query_scalar("SELECT id FROM organization ORDER BY id LIMIT 1")
+    .fetch_one(pool)
+    .await?;
+  let unit_type_id: Uuid = sqlx::query_scalar("SELECT id FROM organization_unit_type ORDER BY id LIMIT 1")
+    .fetch_one(pool)
+    .await?;
+  sqlx::query(
+    "INSERT INTO organization_unit (id, organization_id, unit_type_id, name, slug, created_by)
+     VALUES ($1, $2, $3, 'Engineering', $4, $5)",
+  )
+  .bind(ou_id)
+  .bind(org_id)
+  .bind(unit_type_id)
+  .bind(format!("engineering-{}", &ou_id.simple().to_string()[..8]))
+  .bind(owner_user_id)
+  .execute(pool)
+  .await?;
+  sqlx::query(
+    "INSERT INTO organization_unit_member (unit_id, user_id, role, source)
+     VALUES ($1, $2, 'manager', 'manual'), ($1, $3, 'member', 'manual')",
+  )
+  .bind(ou_id)
+  .bind(owner_user_id)
+  .bind(member_user_id)
+  .execute(pool)
+  .await?;
+
+  // 3. Workspace + root doc + Yjs documents + history + document metadata
+  sqlx::query(
+    "INSERT INTO workspaces (id, owner_user_id, name, owner_principal_type, owner_principal_id, created_by_user_id)
+     VALUES ($1, $2, 'Upgrade Matrix Workspace', 'user', $2, $2)",
+  )
+  .bind(workspace_id)
+  .bind(owner_user_id)
+  .execute(pool)
+  .await?;
+
+  let document_type_id: Uuid = sqlx::query_scalar("SELECT id FROM document_type_definition ORDER BY id LIMIT 1")
+    .fetch_one(pool)
+    .await?;
+  let status_id: Uuid = sqlx::query_scalar("SELECT id FROM document_status_value ORDER BY sort_order, id LIMIT 1")
+    .fetch_one(pool)
+    .await?;
+  let classification_id: Uuid =
+    sqlx::query_scalar("SELECT id FROM document_classification_definition ORDER BY sort_order, id LIMIT 1")
+      .fetch_one(pool)
+      .await?;
+
+  // Root Yjs doc
+  let root_doc_yjs = {
+    use yrs::{Doc, Map, ReadTxn, Transact};
+    let doc = Doc::new();
+    let meta = doc.get_or_insert_map("meta");
+    let mut txn = doc.transact_mut();
+    meta.insert(&mut txn, "name", "Upgrade Matrix Workspace");
+    meta.insert(&mut txn, "pages", yrs::ArrayPrelim::default());
+    txn.encode_update_v1()
+  };
+  let root_with_pages = yjs::merge_updates(vec![
+    root_doc_yjs.clone(),
+    yjs::add_pages_to_root_doc(
+      &[root_doc_yjs],
+      &[
+        ("ext-upgrade-content".into(), "Upgrade Matrix Doc".into()),
+        ("ext-upgrade-overview".into(), "Workspace Overview".into()),
+      ],
+    )
+    .expect("add seeded pages to root Yjs doc"),
+  ])
+  .expect("merge root Yjs updates");
+
+  let root_meta = if checkpoint >= 1127 {
+    serde_json::json!({ "docKindStage2CutoverVersion": "1" })
+  } else {
+    serde_json::json!({})
+  };
+  sqlx::query(
+    "INSERT INTO docs (id, workspace_id, title, meta, is_workspace_root, created_by)
+     VALUES ($1, $1, 'Root', $2, true, $3)",
+  )
+  .bind(workspace_id)
+  .bind(&root_meta)
+  .bind(owner_user_id)
+  .execute(pool)
+  .await?;
+  sqlx::query("INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence) VALUES ($1, $1, $2, 1)")
+    .bind(workspace_id)
+    .bind(&root_with_pages)
+    .execute(pool)
+    .await?;
+
+  // Content doc with persisted metadata + presentation state + Yjs payload + history + version
+  let content_yjs_payload = myoxus_application::markdown::empty_page_to_yjs("Upgrade Matrix Doc");
+  sqlx::query(
+    "INSERT INTO docs (
+       id, external_id, workspace_id, title, is_workspace_root, doc_kind, created_by, updated_by,
+       document_type_id, status_id, classification_id, responsible_user_id, document_number,
+       document_type_source, status_source, classification_source, responsible_source
+     ) VALUES (
+       $1, 'ext-upgrade-content', $2, 'Upgrade Matrix Doc', false, 'content', $3, $3,
+       $4, $5, $6, $3, 'DOC-042',
+       'document', 'document', 'document', 'document'
+     )",
+  )
+  .bind(content_doc_id)
+  .bind(workspace_id)
+  .bind(owner_user_id)
+  .bind(document_type_id)
+  .bind(status_id)
+  .bind(classification_id)
+  .execute(pool)
+  .await?;
+  sqlx::query("INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence) VALUES ($1, $2, $3, 1)")
+    .bind(content_doc_id)
+    .bind(workspace_id)
+    .bind(&content_yjs_payload)
+    .execute(pool)
+    .await?;
+  sqlx::query(
+    "INSERT INTO document_presentation_state (doc_id, primary_mode, updated_by)
+     VALUES ($1, 'page', $2)",
+  )
+  .bind(content_doc_id)
+  .bind(owner_user_id)
+  .execute(pool)
+  .await?;
+
+  let doc_history_id: i64 = sqlx::query_scalar(
+    "INSERT INTO doc_histories (doc_id, workspace_id, snapshot)
+     VALUES ($1, $2, $3)
+     RETURNING id",
+  )
+  .bind(content_doc_id)
+  .bind(workspace_id)
+  .bind(&content_yjs_payload)
+  .fetch_one(pool)
+  .await?;
+  sqlx::query(
+    "INSERT INTO document_version (id, doc_id, workspace_id, doc_history_id, label, description, created_by, version_no)
+     VALUES ($1, $2, $3, $4, 'v1.0-pre', 'Pre-upgrade checkpoint', $5, 1)",
+  )
+  .bind(doc_version_id)
+  .bind(content_doc_id)
+  .bind(workspace_id)
+  .bind(doc_history_id)
+  .bind(owner_user_id)
+  .execute(pool)
+  .await?;
+
+  // Overview doc: legacy `overview_settings.introduction` at <= 1126, or `workspace_overview_documents` at >= 1127.
+  let overview_kind = if checkpoint <= 1126 { "content" } else { "overview" };
+  let overview_yjs = myoxus_application::markdown::empty_page_to_yjs("Workspace Overview");
+  sqlx::query(
+    "INSERT INTO docs (id, external_id, workspace_id, title, is_workspace_root, doc_kind, created_by)
+     VALUES ($1, 'ext-upgrade-overview', $2, 'Workspace Overview', false, $3, $4)",
+  )
+  .bind(overview_doc_id)
+  .bind(workspace_id)
+  .bind(overview_kind)
+  .bind(owner_user_id)
+  .execute(pool)
+  .await?;
+  sqlx::query("INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence) VALUES ($1, $2, $3, 1)")
+    .bind(overview_doc_id)
+    .bind(workspace_id)
+    .bind(&overview_yjs)
+    .execute(pool)
+    .await?;
+
+  if checkpoint <= 1126 {
+    let legacy_overview = serde_json::json!({
+      "introduction": { "workspaceId": workspace_id, "kind": "document", "resourceId": "ext-upgrade-overview" }
+    });
+    sqlx::query("UPDATE workspaces SET overview_settings = $2 WHERE id = $1")
+      .bind(workspace_id)
+      .bind(&legacy_overview)
+      .execute(pool)
+      .await?;
+  } else {
+    sqlx::query(
+      "INSERT INTO workspace_overview_documents (workspace_id, folder_id, doc_id, doc_kind)
+       VALUES ($1, NULL, $2, 'overview')",
+    )
+    .bind(workspace_id)
+    .bind(overview_doc_id)
+    .execute(pool)
+    .await?;
+  }
+
+  // 4. Databases (schema, view, row, cell value; plus owned `database_row` doc at >= 1127)
+  sqlx::query(
+    "INSERT INTO workspace_databases (id, workspace_id, title, description, created_by, updated_by)
+     VALUES ($1, $2, 'Release Tracker', 'Seeded 0.42 database', $3, $3)",
+  )
+  .bind(database_id)
+  .bind(workspace_id)
+  .bind(owner_user_id)
+  .execute(pool)
+  .await?;
+  sqlx::query(
+    "INSERT INTO workspace_database_fields (id, database_id, name, field_type, position)
+     VALUES ($1, $2, 'Summary', 'text', 0)",
+  )
+  .bind(field_id)
+  .bind(database_id)
+  .execute(pool)
+  .await?;
+  sqlx::query(
+    "INSERT INTO workspace_database_views (id, database_id, name, view_kind, position)
+     VALUES ($1, $2, 'Default Table', 'table', 0)",
+  )
+  .bind(view_id)
+  .bind(database_id)
+  .execute(pool)
+  .await?;
+
+  let owned_row_doc_id = if checkpoint >= 1127 {
+    let row_doc_id = Uuid::new_v4();
+    sqlx::query(
+      "INSERT INTO docs (id, external_id, workspace_id, title, is_workspace_root, doc_kind, created_by)
+       VALUES ($1, 'ext-upgrade-row-doc', $2, 'Verify 0.42 upgrade', false, 'database_row', $3)",
+    )
+    .bind(row_doc_id)
+    .bind(workspace_id)
+    .bind(owner_user_id)
+    .execute(pool)
+    .await?;
+    sqlx::query(
+      "INSERT INTO workspace_database_rows (id, database_id, doc_id, owns_content_doc, title, position, created_by, updated_by)
+       VALUES ($1, $2, $3, true, 'Verify 0.42 upgrade', 0, $4, $4)",
+    )
+    .bind(row_id)
+    .bind(database_id)
+    .bind(row_doc_id)
+    .bind(owner_user_id)
+    .execute(pool)
+    .await?;
+    Some(row_doc_id)
+  } else {
+    sqlx::query(
+      "INSERT INTO workspace_database_rows (id, database_id, title, position, created_by, updated_by)
+       VALUES ($1, $2, 'Verify 0.42 upgrade', 0, $3, $3)",
+    )
+    .bind(row_id)
+    .bind(database_id)
+    .bind(owner_user_id)
+    .execute(pool)
+    .await?;
+    None
+  };
+  sqlx::query(
+    "INSERT INTO workspace_database_cell_values (row_id, field_id, database_id, value_json, updated_by)
+     VALUES ($1, $2, $3, to_jsonb('Preserved across upgrade'::text), $4)",
+  )
+  .bind(row_id)
+  .bind(field_id)
+  .bind(database_id)
+  .bind(owner_user_id)
+  .execute(pool)
+  .await?;
+
+  // 5. Git Sync profile, document/file bindings, and file baseline
+  sqlx::query(
+    "INSERT INTO git_sync_profiles (id, workspace_id, owner_id, repo_url, branch, root_path, sync_direction, trigger_mode, auth_method)
+     VALUES ($1, $2, $3, 'https://git.example.invalid/org/docs.git', 'main', 'content/', 'Bidirectional', 'Manual', 'HttpsToken')",
+  )
+  .bind(git_profile_id)
+  .bind(workspace_id)
+  .bind(owner_user_id)
+  .execute(pool)
+  .await?;
+  if checkpoint < 1131 {
+    sqlx::query(
+      "INSERT INTO git_sync_bindings (id, profile_id, workspace_id, doc_id, sync_id, repo_path, content_hash)
+       VALUES ($1, $2, $3, $4, $5, 'content/upgrade-matrix-doc.md', 'sha256-doc-042')",
+    )
+    .bind(git_doc_binding_id)
+    .bind(git_profile_id)
+    .bind(workspace_id)
+    .bind(content_doc_id)
+    .bind(Uuid::new_v4())
+    .execute(pool)
+    .await?;
+  } else {
+    sqlx::query(
+      "INSERT INTO git_sync_bindings (id, profile_id, workspace_id, doc_id, sync_id, repo_path, content_hash, source_format)
+       VALUES ($1, $2, $3, $4, $5, 'content/upgrade-matrix-doc.md', 'sha256-doc-042', 'markdown')",
+    )
+    .bind(git_doc_binding_id)
+    .bind(git_profile_id)
+    .bind(workspace_id)
+    .bind(content_doc_id)
+    .bind(Uuid::new_v4())
+    .execute(pool)
+    .await?;
+  }
+  sqlx::query(
+    "INSERT INTO git_sync_bindings (id, profile_id, workspace_id, blob_key, repo_path, content_hash, mime_type, file_size)
+     VALUES ($1, $2, $3, 'blob-shared-asset', 'assets/diagram.png', 'sha256-file-042', 'image/png', 512)",
+  )
+  .bind(git_file_binding_id)
+  .bind(git_profile_id)
+  .bind(workspace_id)
+  .execute(pool)
+  .await?;
+  if checkpoint < 1140 {
+    sqlx::query(
+      "INSERT INTO git_sync_file_baselines (profile_id, blob_key, content_hash, commit_oid)
+       VALUES ($1, 'blob-shared-asset', 'sha256-file-042', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')",
+    )
+    .bind(git_profile_id)
+    .execute(pool)
+    .await?;
+  } else {
+    sqlx::query(
+      "INSERT INTO git_sync_file_baselines (profile_id, blob_key, repo_path, content_hash, commit_oid)
+       VALUES ($1, 'blob-shared-asset', 'assets/diagram.png', 'sha256-file-042', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')",
+    )
+    .bind(git_profile_id)
+    .execute(pool)
+    .await?;
+  }
+
+  // 6. PDF template, template file, workspace assignment, and approved PDF font
+  sqlx::query(
+    "INSERT INTO pdf_templates (id, slug, name, version, schema_version, manifest, created_by)
+     VALUES ($1, 'upgrade-corp', 'Corporate Report', '1.0.0', '2', '{\"entry\":\"main.typ\"}'::jsonb, $2)",
+  )
+  .bind(pdf_template_id)
+  .bind(owner_user_id)
+  .execute(pool)
+  .await?;
+  sqlx::query(
+    "INSERT INTO pdf_template_files (template_id, file_path, blob_key, content_hash)
+     VALUES ($1, 'main.typ', 'pdf/templates/upgrade-corp/main.typ', 'sha256-typ-042')",
+  )
+  .bind(pdf_template_id)
+  .execute(pool)
+  .await?;
+  sqlx::query(
+    "INSERT INTO pdf_workspace_template_assignments (workspace_id, template_id, is_default, assigned_by)
+     VALUES ($1, $2, true, $3)",
+  )
+  .bind(workspace_id)
+  .bind(pdf_template_id)
+  .bind(owner_user_id)
+  .execute(pool)
+  .await?;
+  sqlx::query(
+    "INSERT INTO pdf_fonts (id, family_name, style, weight, blob_key, sha256, license, license_status, uploaded_by, approved_by, approved_at)
+     VALUES ($1, 'Upgrade Sans', 'normal', 400, 'pdf/fonts/upgrade-sans.ttf', $2, 'OFL-1.1', 'approved', $3, $3, now())",
+  )
+  .bind(pdf_font_id)
+  .bind(format!("sha256-font-{}", pdf_font_id.simple()))
+  .bind(owner_user_id)
+  .execute(pool)
+  .await?;
+
+  // 7. Branding asset & workspace document brand profile
+  sqlx::query(
+    "INSERT INTO brand_assets (id, scope, workspace_id, slot, variant, quality_class, storage_kind, storage_key, mime, sha256, byte_size, created_by)
+     VALUES ($1, 'workspace', $2, 'logo', 'large', 'print', 'pdf_blob', 'branding/ws-logo.png', 'image/png', 'sha256-brand-042', 2048, $3)",
+  )
+  .bind(brand_asset_id)
+  .bind(workspace_id)
+  .bind(owner_user_id)
+  .execute(pool)
+  .await?;
+  sqlx::query(
+    "INSERT INTO document_brand_profiles (id, scope, workspace_id, logo_large_asset_id, footer_text, color_policy, color_palette_key, updated_by)
+     VALUES ($1, 'workspace', $2, $3, 'Confidential 0.42', 'theme_palette', 'balanced', $4)",
+  )
+  .bind(brand_profile_id)
+  .bind(workspace_id)
+  .bind(brand_asset_id)
+  .bind(owner_user_id)
+  .execute(pool)
+  .await?;
+
+  Ok(PopulatedUpgradeFixture {
+    owner_user_id,
+    member_user_id,
+    ou_id,
+    workspace_id,
+    content_doc_id,
+    content_yjs_payload,
+    doc_history_id,
+    doc_version_id,
+    overview_doc_id,
+    document_type_id,
+    status_id,
+    classification_id,
+    database_id,
+    field_id,
+    view_id,
+    row_id,
+    owned_row_doc_id,
+    git_profile_id,
+    git_doc_binding_id,
+    git_file_binding_id,
+    pdf_template_id,
+    pdf_font_id,
+    brand_asset_id,
+    brand_profile_id,
+  })
+}
+
+async fn assert_populated_upgrade_preserved(
+  pool: &PgPool,
+  fixture: &PopulatedUpgradeFixture,
+) -> Result<(), sqlx::Error> {
+  // 1. Users & OUs (plus verify SAML OU membership source added in 1141 is accepted)
+  let user_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id IN ($1, $2)")
+    .bind(fixture.owner_user_id)
+    .bind(fixture.member_user_id)
+    .fetch_one(pool)
+    .await?;
+  assert_eq!(user_count, 2);
+
+  let (ou_name, ou_member_count): (String, i64) = sqlx::query_as(
+    "SELECT u.name, (SELECT COUNT(*) FROM organization_unit_member m WHERE m.unit_id = u.id)
+     FROM organization_unit u WHERE u.id = $1",
+  )
+  .bind(fixture.ou_id)
+  .fetch_one(pool)
+  .await?;
+  assert_eq!((ou_name.as_str(), ou_member_count), ("Engineering", 2));
+  let saml_source_exists: bool = sqlx::query_scalar(
+    "SELECT EXISTS(
+       SELECT 1 FROM pg_enum e
+       JOIN pg_type t ON t.oid = e.enumtypid
+       WHERE t.typname = 'organization_unit_member_source' AND e.enumlabel = 'saml'
+     )",
+  )
+  .fetch_one(pool)
+  .await?;
+  assert!(
+    saml_source_exists,
+    "1141 must add 'saml' to organization_unit_member_source"
+  );
+
+  // 2. Workspace, Yjs document, history, version, metadata, presentation state, and overview binding
+  let ws_name: String = sqlx::query_scalar("SELECT name FROM workspaces WHERE id = $1")
+    .bind(fixture.workspace_id)
+    .fetch_one(pool)
+    .await?;
+  assert_eq!(ws_name, "Upgrade Matrix Workspace");
+
+  let (title, doc_kind, doc_type_id, status_id, class_id, doc_num): (
+    String,
+    String,
+    Option<Uuid>,
+    Option<Uuid>,
+    Option<Uuid>,
+    Option<String>,
+  ) = sqlx::query_as(
+    "SELECT title, doc_kind, document_type_id, status_id, classification_id, document_number
+     FROM docs WHERE id = $1",
+  )
+  .bind(fixture.content_doc_id)
+  .fetch_one(pool)
+  .await?;
+  assert_eq!(title, "Upgrade Matrix Doc");
+  assert_eq!(doc_kind, "content");
+  assert_eq!(doc_type_id, Some(fixture.document_type_id));
+  assert_eq!(status_id, Some(fixture.status_id));
+  assert_eq!(class_id, Some(fixture.classification_id));
+  assert_eq!(doc_num.as_deref(), Some("DOC-042"));
+
+  let primary_mode: Option<String> =
+    sqlx::query_scalar("SELECT primary_mode FROM document_presentation_state WHERE doc_id = $1")
+      .bind(fixture.content_doc_id)
+      .fetch_one(pool)
+      .await?;
+  assert_eq!(primary_mode.as_deref(), Some("page"));
+
+  let persisted_yjs: Vec<u8> = sqlx::query_scalar(
+    "SELECT payload FROM doc_updates WHERE doc_id = $1 AND workspace_id = $2 ORDER BY sequence LIMIT 1",
+  )
+  .bind(fixture.content_doc_id)
+  .bind(fixture.workspace_id)
+  .fetch_one(pool)
+  .await?;
+  assert_eq!(persisted_yjs, fixture.content_yjs_payload);
+
+  let (history_snapshot, version_label): (Vec<u8>, String) = sqlx::query_as(
+    "SELECT h.snapshot, v.label
+     FROM doc_histories h
+     JOIN document_version v ON v.doc_history_id = h.id
+     WHERE h.id = $1 AND v.id = $2",
+  )
+  .bind(fixture.doc_history_id)
+  .bind(fixture.doc_version_id)
+  .fetch_one(pool)
+  .await?;
+  assert_eq!(history_snapshot, fixture.content_yjs_payload);
+  assert_eq!(version_label, "v1.0-pre");
+
+  let (overview_kind, overview_bound): (String, bool) = sqlx::query_as(
+    "SELECT d.doc_kind,
+            EXISTS(SELECT 1 FROM workspace_overview_documents o
+                   WHERE o.workspace_id = d.workspace_id AND o.folder_id IS NULL AND o.doc_id = d.id)
+     FROM docs d WHERE d.id = $1",
+  )
+  .bind(fixture.overview_doc_id)
+  .fetch_one(pool)
+  .await?;
+  assert_eq!((overview_kind.as_str(), overview_bound), ("overview", true));
+
+  // 3. Database schema, view, row, cell value, and optional owned database_row doc
+  let (db_title, field_name, view_name, row_title, cell_value): (String, String, String, String, serde_json::Value) =
+    sqlx::query_as(
+      "SELECT d.title, f.name, v.name, r.title, c.value_json
+     FROM workspace_databases d
+     JOIN workspace_database_fields f ON f.database_id = d.id AND f.id = $2
+     JOIN workspace_database_views v ON v.database_id = d.id AND v.id = $3
+     JOIN workspace_database_rows r ON r.database_id = d.id AND r.id = $4
+     JOIN workspace_database_cell_values c ON c.database_id = d.id AND c.row_id = r.id AND c.field_id = f.id
+     WHERE d.id = $1",
+    )
+    .bind(fixture.database_id)
+    .bind(fixture.field_id)
+    .bind(fixture.view_id)
+    .bind(fixture.row_id)
+    .fetch_one(pool)
+    .await?;
+  assert_eq!(db_title, "Release Tracker");
+  assert_eq!(field_name, "Summary");
+  assert_eq!(view_name, "Default Table");
+  assert_eq!(row_title, "Verify 0.42 upgrade");
+  assert_eq!(cell_value, serde_json::json!("Preserved across upgrade"));
+
+  if let Some(owned_row_doc_id) = fixture.owned_row_doc_id {
+    let (owns_doc, row_doc_kind): (bool, String) = sqlx::query_as(
+      "SELECT r.owns_content_doc, d.doc_kind
+       FROM workspace_database_rows r
+       JOIN docs d ON d.id = r.doc_id
+       WHERE r.id = $1 AND d.id = $2",
+    )
+    .bind(fixture.row_id)
+    .bind(owned_row_doc_id)
+    .fetch_one(pool)
+    .await?;
+    assert_eq!((owns_doc, row_doc_kind.as_str()), (true, "database_row"));
+  }
+
+  // 4. Git Sync profile, document/file bindings, and per-path file baseline (backfilled by 1131/1140)
+  let (doc_path, doc_format, file_path, baseline_path, baseline_hash): (
+    String,
+    Option<String>,
+    String,
+    String,
+    String,
+  ) = sqlx::query_as(
+    "SELECT doc_b.repo_path, doc_b.source_format, file_b.repo_path, bl.repo_path, bl.content_hash
+     FROM git_sync_profiles p
+     JOIN git_sync_bindings doc_b ON doc_b.profile_id = p.id AND doc_b.id = $2 AND doc_b.binding_kind = 'document'
+     JOIN git_sync_bindings file_b ON file_b.profile_id = p.id AND file_b.id = $3 AND file_b.binding_kind = 'file'
+     JOIN git_sync_file_baselines bl ON bl.profile_id = p.id AND bl.blob_key = file_b.blob_key
+     WHERE p.id = $1",
+  )
+  .bind(fixture.git_profile_id)
+  .bind(fixture.git_doc_binding_id)
+  .bind(fixture.git_file_binding_id)
+  .fetch_one(pool)
+  .await?;
+  assert_eq!(doc_path, "content/upgrade-matrix-doc.md");
+  assert_eq!(doc_format.as_deref(), Some("markdown"));
+  assert_eq!(file_path, "assets/diagram.png");
+  assert_eq!(baseline_path, "assets/diagram.png");
+  assert_eq!(baseline_hash, "sha256-file-042");
+
+  // 5. PDF template, file, workspace assignment, and approved PDF font
+  let (tpl_slug, tpl_file_path, is_default, font_family, font_status): (String, String, bool, String, String) =
+    sqlx::query_as(
+      "SELECT t.slug, tf.file_path, a.is_default, f.family_name, f.license_status
+     FROM pdf_templates t
+     JOIN pdf_template_files tf ON tf.template_id = t.id
+     JOIN pdf_workspace_template_assignments a ON a.template_id = t.id AND a.workspace_id = $2
+     JOIN pdf_fonts f ON f.id = $3
+     WHERE t.id = $1",
+    )
+    .bind(fixture.pdf_template_id)
+    .bind(fixture.workspace_id)
+    .bind(fixture.pdf_font_id)
+    .fetch_one(pool)
+    .await?;
+  assert_eq!(tpl_slug, "upgrade-corp");
+  assert_eq!(tpl_file_path, "main.typ");
+  assert!(is_default);
+  assert_eq!(
+    (font_family.as_str(), font_status.as_str()),
+    ("Upgrade Sans", "approved")
+  );
+
+  // 6. Branding asset & workspace document brand profile
+  let (asset_key, footer_text): (String, Option<String>) = sqlx::query_as(
+    "SELECT a.storage_key, p.footer_text
+     FROM brand_assets a
+     JOIN document_brand_profiles p ON p.logo_large_asset_id = a.id
+     WHERE a.id = $1 AND p.id = $2",
+  )
+  .bind(fixture.brand_asset_id)
+  .bind(fixture.brand_profile_id)
+  .fetch_one(pool)
+  .await?;
+  assert_eq!(asset_key, "branding/ws-logo.png");
+  assert_eq!(footer_text.as_deref(), Some("Confidential 0.42"));
+
+  // 7. Post-1140 v1.0 additive schema readiness (MFA, Passkeys, SCIM, Notion/Confluence, SIEM watermark)
+  let v1_schema_ready: (bool, bool, bool, bool, bool) = sqlx::query_as(
+    "SELECT
+       to_regclass('public.user_mfa_totp') IS NOT NULL,
+       to_regclass('public.user_webauthn_credentials') IS NOT NULL,
+       to_regclass('public.scim_tokens') IS NOT NULL,
+       EXISTS(SELECT 1 FROM public.audit_siem_watermark WHERE id = 1),
+       EXISTS(
+         SELECT 1 FROM pg_constraint
+         WHERE conrelid = 'public.workspace_imports'::regclass
+           AND conname = 'workspace_imports_selected_format_check'
+           AND pg_get_constraintdef(oid) LIKE '%notion_zip%'
+           AND pg_get_constraintdef(oid) LIKE '%confluence_zip%'
+       )",
+  )
+  .fetch_one(pool)
+  .await?;
+  assert_eq!(v1_schema_ready, (true, true, true, true, true));
+
+  Ok(())
+}
+
+#[tokio::test]
+async fn upgrade_matrix_0_42_pre_okf_1126_to_head_preserves_populated_data() {
+  let mut harness = DatabaseHarness::new().await.expect("connect migration harness");
+  let mut pools = Vec::new();
+  let result = std::panic::AssertUnwindSafe(async {
+    let pool = harness.create("upgrade_0_42_pre_okf_1126").await?;
+    pools.push(pool.clone());
+
+    install_checkpoint_through(&pool, 1126).await?;
+    let fixture = seed_populated_0_42_dataset(&pool, 1126).await?;
+
+    // Upgrade from populated pre-OKF 1126 checkpoint to HEAD (includes validate_final_invariants).
+    myoxus_infrastructure::migrations::run(&pool)
+      .await
+      .expect("upgrade populated 1126 checkpoint to HEAD");
+    assert_current_ledger(&pool).await;
+    assert_forward_schema(&pool).await;
+
+    // Complete Stage-2 overview/doc_kind startup cutover required when crossing 1127.
+    myoxus_infrastructure::doc_kind_cutover::run_stage2_cutover(&pool)
+      .await
+      .expect("complete Stage-2 doc_kind cutover from 1126");
+    myoxus_infrastructure::doc_kind_cutover::assert_stage2_cutover_complete(&pool)
+      .await
+      .expect("Stage-2 cutover guard must pass after upgrade");
+
+    // Second migration run must be completely idempotent.
+    myoxus_infrastructure::migrations::run(&pool)
+      .await
+      .expect("idempotent second migrations::run after 1126 upgrade");
+    assert_current_ledger(&pool).await;
+
+    assert_populated_upgrade_preserved(&pool, &fixture).await?;
+    Ok::<(), sqlx::Error>(())
+  })
+  .catch_unwind()
+  .await;
+  let cleanup = harness.cleanup(pools).await;
+  cleanup.expect("remove isolated 1126 upgrade matrix database");
+  match result {
+    Ok(result) => result.expect("verify populated 1000..=1126 -> HEAD upgrade matrix"),
+    Err(panic) => std::panic::resume_unwind(panic),
+  }
+}
+
+#[tokio::test]
+async fn upgrade_matrix_0_42_post_git_sync_r2_1140_to_head_preserves_populated_data() {
+  let mut harness = DatabaseHarness::new().await.expect("connect migration harness");
+  let mut pools = Vec::new();
+  let result = std::panic::AssertUnwindSafe(async {
+    let pool = harness.create("upgrade_0_42_post_git_sync_1140").await?;
+    pools.push(pool.clone());
+
+    install_checkpoint_through(&pool, 1140).await?;
+    let fixture = seed_populated_0_42_dataset(&pool, 1140).await?;
+
+    // Upgrade from populated post-Git-Sync-R2 1140 checkpoint to HEAD (includes validate_final_invariants).
+    myoxus_infrastructure::migrations::run(&pool)
+      .await
+      .expect("upgrade populated 1140 checkpoint to HEAD");
+    assert_current_ledger(&pool).await;
+    assert_forward_schema(&pool).await;
+
+    // Startup Stage-2 cutover must be a clean no-op on an already-cutover 1140 installation.
+    let cutover = myoxus_infrastructure::doc_kind_cutover::run_stage2_cutover(&pool)
+      .await
+      .expect("Stage-2 cutover no-op on 1140 checkpoint");
+    assert_eq!(cutover.workspaces_stamped, 0);
+    assert_eq!(cutover.database_rows_backfilled, 0);
+    myoxus_infrastructure::doc_kind_cutover::assert_stage2_cutover_complete(&pool)
+      .await
+      .expect("Stage-2 cutover guard must pass after 1140 upgrade");
+
+    // Second migration run must be completely idempotent.
+    myoxus_infrastructure::migrations::run(&pool)
+      .await
+      .expect("idempotent second migrations::run after 1140 upgrade");
+    assert_current_ledger(&pool).await;
+
+    assert_populated_upgrade_preserved(&pool, &fixture).await?;
+    Ok::<(), sqlx::Error>(())
+  })
+  .catch_unwind()
+  .await;
+  let cleanup = harness.cleanup(pools).await;
+  cleanup.expect("remove isolated 1140 upgrade matrix database");
+  match result {
+    Ok(result) => result.expect("verify populated 1000..=1140 -> HEAD upgrade matrix"),
+    Err(panic) => std::panic::resume_unwind(panic),
+  }
+}

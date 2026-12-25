@@ -21,6 +21,7 @@ export interface ChatInputNotice {
   testId: string;
   message: string;
   color?: "myoxusWarning" | "myoxusError" | "myoxusInfo";
+  onDismiss?: () => void;
 }
 
 export interface ChatInputViewProps {
@@ -31,6 +32,8 @@ export interface ChatInputViewProps {
   generating: boolean;
   /** Structured status notice (permission denied, model tools disabled, or full search outage). */
   searchNotice?: ChatInputNotice | null;
+  /** Recoverable alert shown when a pasted/dropped image cannot be decoded or previewed. */
+  imageNotice?: ChatInputNotice | null;
   imageInputUnsupported?: boolean;
   sendDisabled: boolean;
   onInput: (value: string) => void;
@@ -75,6 +78,22 @@ export function ChatInputView(props: ChatInputViewProps) {
           data-testid={props.searchNotice.testId}
         >
           {props.searchNotice.message}
+        </Alert>
+      ) : null}
+      {props.imageNotice ? (
+        <Alert
+          color={props.imageNotice.color ?? "myoxusWarning"}
+          role="alert"
+          withCloseButton={Boolean(props.imageNotice.onDismiss)}
+          closeButtonLabel={
+            props.imageNotice.onDismiss
+              ? t["com.myoxus.common.dismiss"]()
+              : undefined
+          }
+          onClose={props.imageNotice.onDismiss}
+          data-testid={props.imageNotice.testId}
+        >
+          {props.imageNotice.message}
         </Alert>
       ) : null}
       {props.imageInputUnsupported ? (

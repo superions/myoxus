@@ -87,6 +87,7 @@ export function SidebarChatHost({ editor, onLoad }: SidebarChatHostProps) {
   useEffect(() => {
     const store = bundle.store;
     if (!store) return;
+    let active = true;
     const applyCtx = (
       ctx?: { quote?: string; markdown?: string; images?: File[] } | null,
       sourceDocId?: string,
@@ -132,9 +133,29 @@ export function SidebarChatHost({ editor, onLoad }: SidebarChatHostProps) {
       // Consume immediately so remounts/navigation never re-send old prompts.
       AIProvider.slots.requestSendWithChat.next(null);
       applyCtx(req.context, req.docId ?? req.host?.store?.id);
-      void store.sendPrompt(req.input);
+      const startThreadVersion = store.threadVersion;
+      let acknowledged = false;
+      void store
+        .sendPrompt(req.input, {
+          onAck: () => {
+            acknowledged = true;
+          },
+        })
+        .catch(() => false)
+        .then((sent) => {
+          if (
+            active &&
+            !sent &&
+            !acknowledged &&
+            store.threadVersion === startThreadVersion &&
+            req.input.trim()
+          ) {
+            store.setPendingDraft(req.input);
+          }
+        });
     });
     return () => {
+      active = false;
       subOpen.unsubscribe();
       subSend.unsubscribe();
     };
