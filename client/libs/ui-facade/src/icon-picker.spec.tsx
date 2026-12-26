@@ -182,6 +182,22 @@ describe("icon picker visual contract", () => {
     expect(screen.getByTestId("doc-icon")).not.toBeNull();
   });
 
+  test("IconEditor supports triggerVariant='subtle' without opaque default button fill", () => {
+    const rendered = render(
+      <MyoxusUIProvider>
+        <IconEditor
+          icon={{ type: IconType.Emoji, unicode: "💡" }}
+          triggerVariant="subtle"
+        />
+      </MyoxusUIProvider>,
+    );
+    const trigger = rendered.container.querySelector<HTMLElement>(
+      ".myoxus-icon-name-editor__trigger",
+    );
+    expect(trigger).not.toBeNull();
+    expect(trigger?.getAttribute("data-variant")).toBe("subtle");
+  });
+
   test("retains search during delayed emoji loading and delivers the selected value", async () => {
     const pending = Promise.withResolvers<unknown>();
     dataLoads.emoji.mockReturnValue(pending.promise);

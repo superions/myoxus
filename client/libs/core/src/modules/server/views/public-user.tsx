@@ -71,11 +71,16 @@ export const PublicUserLabel = ({
     );
   }
 
+  const trimmedName = user?.name?.trim();
+  if (!trimmedName && !user?.avatar) {
+    return null;
+  }
+
   return (
     <Tooltip
       content={
         NameTip ? (
-          <NameTip userName={user?.name || t["Unknown User"]()} />
+          <NameTip userName={trimmedName || t["Unknown User"]()} />
         ) : null
       }
     >
@@ -87,14 +92,14 @@ export const PublicUserLabel = ({
         wrap="nowrap"
         data-myoxus-ui-role="public-user-label"
       >
-        <Avatar url={user?.avatar} name={user?.name ?? ""} size={size} />
-        {showName && user?.name ? (
+        <Avatar url={user?.avatar} name={trimmedName ?? ""} size={size} />
+        {showName && trimmedName ? (
           <MyoxusText
             component="span"
             typographySlot="body-small"
             data-myoxus-ui-role="public-user-label-name"
           >
-            {user.name}
+            {trimmedName}
           </MyoxusText>
         ) : null}
       </Group>

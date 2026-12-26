@@ -36,6 +36,7 @@ export const Badge = forwardRef<
     surface?: "default" | "floating";
     prefix?: ReactNode;
     truncate?: boolean;
+    fixed?: boolean;
   }
 >(function Badge(
   {
@@ -46,6 +47,7 @@ export const Badge = forwardRef<
     tagColorRole,
     surface = "default",
     truncate = false,
+    fixed = false,
     className,
     style,
     "data-testid": dataTestId,
@@ -87,7 +89,9 @@ export const Badge = forwardRef<
           ? `var(--myoxus-ui-card-shadow, var(--mantine-shadow-lg))`
           : undefined,
         color: badgeTextColor,
+        flexShrink: fixed ? 0 : truncate ? 1 : undefined,
         maxWidth: truncate ? "100%" : "none",
+        minWidth: truncate ? 0 : undefined,
         overflow: truncate ? "hidden" : "visible",
         textTransform: "none",
         ...style,
@@ -241,8 +245,10 @@ export function BadgeList({
   grow = false,
   justify,
   maxHeight,
+  maxWidth,
   scrollable = false,
   style,
+  wrap = "wrap",
   ...props
 }: PropsWithChildren<
   HTMLAttributes<HTMLUListElement> & {
@@ -250,12 +256,15 @@ export function BadgeList({
     grow?: boolean;
     justify?: ComponentProps<typeof Group>["justify"];
     maxHeight?: BadgeListMaxHeight;
+    maxWidth?: CSSProperties["maxWidth"];
     scrollable?: boolean;
+    wrap?: "wrap" | "nowrap";
     "data-myoxus-ui-role"?: string;
   }
 >) {
   const resolvedMaxHeight = badgeListMaxHeight(maxHeight);
   const groupProps = props as ComponentProps<typeof Group>;
+  const isNowrap = wrap === "nowrap";
   return (
     <Group
       component="ul"
@@ -263,12 +272,14 @@ export function BadgeList({
       align="center"
       gap={gap}
       justify={justify}
-      wrap="wrap"
+      wrap={wrap}
       data-scrollable={scrollable ? "true" : undefined}
       style={{
-        flex: grow ? "1 1 auto" : undefined,
+        flex: grow ? "1 1 auto" : isNowrap ? "0 1 auto" : undefined,
         maxHeight: resolvedMaxHeight,
-        minWidth: grow || scrollable ? 0 : undefined,
+        maxWidth: maxWidth ?? (isNowrap ? "100%" : undefined),
+        minWidth: grow || scrollable || isNowrap ? 0 : undefined,
+        overflow: isNowrap ? "hidden" : undefined,
         overflowY: scrollable ? "auto" : undefined,
         padding: 0,
         margin: 0,
@@ -284,14 +295,20 @@ export function BadgeList({
 
 export function BadgeListItem({
   children,
+  fixed = false,
   grow = false,
+  maxWidth,
+  shrinkable = false,
   "data-myoxus-ui-role": uiRole = "badge-list-item",
   style,
   ...props
 }: PropsWithChildren<
   HTMLAttributes<HTMLLIElement> & {
     "data-myoxus-ui-role"?: string;
+    fixed?: boolean;
     grow?: boolean;
+    maxWidth?: CSSProperties["maxWidth"];
+    shrinkable?: boolean;
   }
 >) {
   return (
@@ -300,8 +317,14 @@ export function BadgeListItem({
       {...props}
       style={{
         display: "flex",
-        flex: grow ? "1 1 auto" : undefined,
-        maxWidth: "100%",
+        flex: grow
+          ? "1 1 auto"
+          : fixed
+            ? "0 0 auto"
+            : shrinkable
+              ? "0 1 auto"
+              : undefined,
+        maxWidth: maxWidth ?? "100%",
         minWidth: 0,
         ...style,
       }}

@@ -72,15 +72,19 @@ const mermaidBlockStyles = `
   .myoxus-mermaid-gfx-editor {
     display: grid;
     min-height: var(
-      --myoxus-mermaid-gfx-viewport-height,
-      calc(var(--myoxus-typography-body-line-height) * 18)
+      --myoxus-mermaid-gfx-passive-height,
+      var(
+        --myoxus-mermaid-gfx-viewport-height,
+        calc(var(--myoxus-typography-body-line-height) * 18)
+      )
     );
     grid-template-rows: auto minmax(0, 1fr);
     border-top: 1px solid ${cssVar("borderColor")};
     background: ${cssVar("backgroundPrimaryColor")};
   }
 
-  .myoxus-mermaid-gfx-editor[data-mermaid-display-mode="display"] {
+  .myoxus-mermaid-gfx-editor[data-mermaid-display-mode="display"],
+  .myoxus-mermaid-gfx-editor[data-mermaid-passive-reading-fit="true"] {
     border-top: 0;
     background: transparent;
   }
@@ -95,12 +99,18 @@ const mermaidBlockStyles = `
 
     position: relative;
     height: var(
-      --myoxus-mermaid-gfx-viewport-height,
-      calc(var(--myoxus-typography-body-line-height) * 18)
+      --myoxus-mermaid-gfx-passive-height,
+      var(
+        --myoxus-mermaid-gfx-viewport-height,
+        calc(var(--myoxus-typography-body-line-height) * 18)
+      )
     );
     min-height: var(
-      --myoxus-mermaid-gfx-viewport-height,
-      calc(var(--myoxus-typography-body-line-height) * 18)
+      --myoxus-mermaid-gfx-passive-height,
+      var(
+        --myoxus-mermaid-gfx-viewport-height,
+        calc(var(--myoxus-typography-body-line-height) * 18)
+      )
     );
     overflow: hidden;
     background-color: var(--myoxus-mermaid-canvas-background);
@@ -118,6 +128,8 @@ const mermaidBlockStyles = `
   }
 
   .myoxus-mermaid-gfx-editor[data-mermaid-display-mode="display"]
+    > .myoxus-mermaid-gfx-viewport,
+  .myoxus-mermaid-gfx-editor[data-mermaid-passive-reading-fit="true"]
     > .myoxus-mermaid-gfx-viewport {
     --myoxus-background-primary-color: transparent;
     --myoxus-edgeless-grid-color: transparent;

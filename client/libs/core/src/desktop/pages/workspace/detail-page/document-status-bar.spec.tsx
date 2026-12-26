@@ -162,7 +162,7 @@ describe("DocumentStatusBar", () => {
     expect(stats.readingMinutes).toBe(1);
   });
 
-  test("renders live metrics and triggers links, reading mode, width, and focus toggles", () => {
+  test("renders live metrics and triggers links, reading mode, width, and focus toggles", async () => {
     const readingMode$ = new LiveData(false);
     const focusMode$ = new LiveData(false);
     const pageWidth$ = new LiveData<string | undefined>(undefined);
@@ -235,9 +235,24 @@ describe("DocumentStatusBar", () => {
       </MyoxusUIProvider>,
     );
 
+    const statusBar = rendered.getByTestId("document-status-bar");
+    expect(statusBar.getAttribute("style") ?? "").not.toContain(
+      "position: sticky",
+    );
     expect(
-      rendered.getByTestId("document-status-bar").getAttribute("style") ?? "",
-    ).not.toContain("position: sticky");
+      statusBar.classList.contains("myoxus-document-status-bar-surface"),
+    ).toBe(true);
+    const outerGroup = statusBar.firstElementChild as HTMLElement;
+    const innerLeftGroup = outerGroup.firstElementChild as HTMLElement;
+    const rightGroup = outerGroup.lastElementChild as HTMLElement;
+    expect(outerGroup.style.getPropertyValue("--group-wrap")).toBe("nowrap");
+    expect(innerLeftGroup.style.getPropertyValue("--group-wrap")).toBe(
+      "nowrap",
+    );
+    expect(innerLeftGroup.dataset.myoxusUiRole).toBe(
+      "document-status-bar-metrics",
+    );
+    expect(rightGroup.dataset.myoxusUiRole).toBe("document-status-bar-actions");
     expect(rendered.getByTestId("document-status-words").textContent).toContain(
       '"count":"5"',
     );
@@ -249,8 +264,29 @@ describe("DocumentStatusBar", () => {
     expect(openContextPanel).toHaveBeenCalledOnce();
     expect(showTool).toHaveBeenCalledWith("links");
 
-    fireEvent.click(rendered.getByTestId("document-status-reading-mode"));
+    const readingModeButton = rendered.getByTestId(
+      "document-status-reading-mode",
+    );
+    expect(readingModeButton.textContent).toContain(
+      "com.myoxus.editor.editing-mode.label",
+    );
+    fireEvent.mouseEnter(readingModeButton);
+    expect(
+      await rendered.findByText(
+        "com.myoxus.editor.reading-mode.toggle-to-reading",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(readingModeButton);
     expect(readingMode$.value).toBe(true);
+    expect(readingModeButton.textContent).toContain(
+      "com.myoxus.editor.reading-mode.label",
+    );
+    fireEvent.mouseEnter(readingModeButton);
+    expect(
+      await rendered.findByText(
+        "com.myoxus.editor.reading-mode.toggle-to-editing",
+      ),
+    ).toBeTruthy();
 
     fireEvent.click(rendered.getByTestId("document-status-page-width"));
     expect(setPageWidth).toHaveBeenCalledWith("fullWidth");

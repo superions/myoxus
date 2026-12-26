@@ -142,7 +142,7 @@ View settings provides the available filters, sorting and display options. Disti
 
 The Page / Edgeless switch changes from the flowing document page to a free canvas where content can be arranged spatially. Selection tools, zoom and centring controls help you navigate. Changing modes does not make a backup copy of the document.
 
-Open Diagrams, choose a diagram type and use its create button. Pay attention to Alpha and Beta labels. Inside the diagram, switch between View, Visual and Source. Visual offers tools for that diagram type; Source shows the Mermaid text. Edit the source only when you are familiar with its syntax.
+Open Diagrams, choose a diagram type and use its create button. Pay attention to Alpha labels on source-first diagram types. Inside the diagram, switch between View, Visual and Source. Visual offers tools for that diagram type; Source shows the Mermaid text. Edit the source only when you are familiar with its syntax.
 
 ![A diagram inside a document: diagram modes and tools sit below the document navigation.](assets/ba54467da02a2f97771e0dfeac46044f049d7045c6a4ca2c1ba5a65c2ab59c6d.png)
 
@@ -180,7 +180,7 @@ Revoke a public reading page through the globe menu. Also check the sharing dial
 
 ### Choose an import and check the result
 
-Choose the entry that matches the source: Markdown creates documents, Obsidian creates a workspace, and Notion creates a database. Keep the original and inspect the resulting content.
+Choose the entry that matches the source: Markdown creates documents, Obsidian vaults, Notion workspaces and Confluence spaces create a new workspace, and single Notion databases or CSV files create a database. Keep the original and inspect the resulting content.
 
 ### Markdown document or collection ZIP
 

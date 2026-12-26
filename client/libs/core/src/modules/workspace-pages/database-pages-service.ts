@@ -93,7 +93,11 @@ export class DatabasePagesService extends Service {
       );
       const unsubscribe = connection.onStatusChanged((status) => {
         if (status !== "connected") return;
-        if (connectedOnce) this.revalidateObserved();
+        if (connectedOnce) {
+          this.revalidateObserved();
+        } else {
+          this.recoverErroredObserved();
+        }
         connectedOnce = true;
       });
       connection.connect();
@@ -157,8 +161,25 @@ export class DatabasePagesService extends Service {
   private revalidateObserved() {
     for (const lifecycle of ["active", "trashed"] as const) {
       const entry = this.entries[lifecycle];
-      if (entry.demand > 0 && entry.confirmed && !entry.request) {
-        void this.load(lifecycle, 0, [], true);
+      if (
+        entry.demand > 0 &&
+        (entry.confirmed || entry.state$.value.status === "error") &&
+        !entry.request
+      ) {
+        void this.load(lifecycle, 0, [], entry.confirmed);
+      }
+    }
+  }
+
+  private recoverErroredObserved() {
+    for (const lifecycle of ["active", "trashed"] as const) {
+      const entry = this.entries[lifecycle];
+      if (
+        entry.demand > 0 &&
+        entry.state$.value.status === "error" &&
+        !entry.request
+      ) {
+        void this.load(lifecycle, 0, [], entry.confirmed);
       }
     }
   }

@@ -530,6 +530,7 @@ export function StructureTreeNode({
       pageId={hoverPreviewDocId}
       position="right"
       openDelay={450}
+      closeDelay={100}
       disabled={dragging || menuOpen || renaming}
     >
       {rowElement}

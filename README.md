@@ -71,6 +71,10 @@ or `./quickstart-selfhost.sh --check` to inspect stack health.
   [Native DEB/RPM packages](./docs/ops/getting-started/installation.md#native-server-packages),
   [Linux/systemd](./docs/ops/deployment/systemd/README.md), and
   [Downloads & Release Channels](./docs/user/downloads.md).
+- **User guides (EN & DE):** [User guides overview](./docs/user/README.md) ·
+  [Benutzerhandbuch & Anleitungen (Deutsch)](./docs/user/de/README.md) ·
+  [Getting started](./docs/user/getting-started.md) ·
+  [Migrating from Notion, Confluence & Obsidian](./docs/user/migrating-and-importing.md).
 - **Handbooks:** [English handbook](./docs/user/handbook/index.md) ·
   [Deutsches Handbuch](./docs/user/handbook/de/index.md).
 

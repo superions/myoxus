@@ -10,6 +10,7 @@ import {
   Children,
   createContext,
   forwardRef,
+  type HTMLAttributes,
   isValidElement,
   type PropsWithChildren,
   type ReactNode,
@@ -279,7 +280,9 @@ export function Popover({
             ? `calc(${cssVar("zIndexPopover")} + 1)`
             : undefined)
       }
-      data-myoxus-ui-role={targetRole ?? "popover"}
+      data-myoxus-ui-role={
+        withRoles === false ? targetRole : (targetRole ?? "popover")
+      }
     >
       {isLegacyShorthand ? (
         <>
@@ -302,28 +305,28 @@ export function PopoverTarget({ children }: PropsWithChildren) {
   return <MantinePopover.Target>{children}</MantinePopover.Target>;
 }
 
-export const PopoverContent = forwardRef<HTMLDivElement, RoleBoxProps>(
-  function PopoverContent({ children, className, style, ...props }, ref) {
-    const [dropdownNode, setDropdownNode] = useState<HTMLDivElement | null>(
-      null,
-    );
-    const mergedRef = useMergedRef(setDropdownNode, ref);
-    const portalContextValue = useMemo<PopoverPortalTargetState>(
-      () => ({ insidePopover: true, target: dropdownNode }),
-      [dropdownNode],
-    );
-    return (
-      <MantinePopover.Dropdown
-        {...props}
-        ref={mergedRef}
-        className={className}
-        style={style}
-        data-myoxus-ui-role="popover-content"
-      >
-        <PopoverPortalTargetContext.Provider value={portalContextValue}>
-          {children}
-        </PopoverPortalTargetContext.Provider>
-      </MantinePopover.Dropdown>
-    );
-  },
-);
+export const PopoverContent = forwardRef<
+  HTMLDivElement,
+  RoleBoxProps &
+    Pick<HTMLAttributes<HTMLDivElement>, "onMouseEnter" | "onMouseLeave">
+>(function PopoverContent({ children, className, style, ...props }, ref) {
+  const [dropdownNode, setDropdownNode] = useState<HTMLDivElement | null>(null);
+  const mergedRef = useMergedRef(setDropdownNode, ref);
+  const portalContextValue = useMemo<PopoverPortalTargetState>(
+    () => ({ insidePopover: true, target: dropdownNode }),
+    [dropdownNode],
+  );
+  return (
+    <MantinePopover.Dropdown
+      {...props}
+      ref={mergedRef}
+      className={className}
+      style={style}
+      data-myoxus-ui-role="popover-content"
+    >
+      <PopoverPortalTargetContext.Provider value={portalContextValue}>
+        {children}
+      </PopoverPortalTargetContext.Provider>
+    </MantinePopover.Dropdown>
+  );
+});

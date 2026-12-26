@@ -244,7 +244,11 @@
   pointer-events: none;
 }
 
-.myoxus-floating-action-dock[data-elevated="true"] {
+.myoxus-floating-action-dock[data-elevation="footer"] {
+  inset-block-end: calc(2.75rem + var(--mantine-spacing-md));
+}
+
+.myoxus-floating-action-dock[data-elevation="banner"] {
   inset-block-end: calc(
     calc(
         var(--mantine-spacing-2xl) + var(--mantine-spacing-lg) +

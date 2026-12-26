@@ -589,13 +589,14 @@ export interface IconEditorProps {
 }
 
 export type IconEditorTriggerVariant =
-  "default" | "document-title" | "document-title-placeholder";
+  "default" | "subtle" | "document-title" | "document-title-placeholder";
 
 const iconEditorTriggerVariantClassName: Record<
   IconEditorTriggerVariant,
   string | undefined
 > = {
   default: undefined,
+  subtle: undefined,
   "document-title": "myoxus-icon-name-editor__trigger--document-title",
   "document-title-placeholder":
     "myoxus-icon-name-editor__trigger--document-title myoxus-icon-name-editor__trigger--document-title-placeholder",
@@ -629,7 +630,7 @@ function getIconEditorTriggerVisualProps(
       : "md",
     variant: isDocumentTitlePlaceholder
       ? "light"
-      : isDocumentTitle
+      : isDocumentTitle || variant === "subtle"
         ? "subtle"
         : "default",
   } as const;

@@ -732,6 +732,7 @@ function MermaidPageViewport({
     null,
   );
   const [viewportTop, setViewportTop] = useState(0);
+  const readingSnapshot = useContext(ReadingSnapshotContext);
   const scaleRef = useRef(projection.state.resolvedScales[projection.mode]);
   const zoomRevisionRef = useRef(0);
   const callbacksRef = useRef(projection);
@@ -739,13 +740,30 @@ function MermaidPageViewport({
   const pageZoom = projection.state.zoom;
   const viewportMode = projection.mode;
   const resolvedScale = projection.state.resolvedScales[viewportMode];
+  const isPassiveReadingFit = Boolean(
+    projection.passiveReadingFit ?? readingSnapshot,
+  );
+  // Passive Reading Fit derives scale solely from viewport width and natural
+  // bounds; excluding `resolvedScale` from the layout effect prevents
+  // camera-fit callbacks from re-triggering layout writes on every resize.
+  const activeResolvedScale = isPassiveReadingFit ? null : resolvedScale;
+  const isPassiveReadingSnapshotRef = useRef(
+    isPassiveReadingFit && readingSnapshot,
+  );
+  isPassiveReadingSnapshotRef.current = isPassiveReadingFit && readingSnapshot;
 
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
+    if (isPassiveReadingFit) {
+      if (viewport.scrollLeft !== 0 || viewport.scrollTop !== 0) {
+        viewport.scrollTo(0, 0);
+      }
+      return;
+    }
     const position = projection.state.positions[viewportMode];
     viewport.scrollTo(position.scrollLeft, position.scrollTop);
-  }, [projection.state.positions, viewportMode]);
+  }, [isPassiveReadingFit, projection.state.positions, viewportMode]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -761,6 +779,78 @@ function MermaidPageViewport({
         );
         const naturalWidth = Number(editor?.dataset.mermaidPageNaturalWidth);
         const naturalHeight = Number(editor?.dataset.mermaidPageNaturalHeight);
+        if (isPassiveReadingFit) {
+          setViewportMaxHeight((current) =>
+            current === null ? current : null,
+          );
+          if (
+            editor &&
+            Number.isFinite(naturalWidth) &&
+            naturalWidth > 0 &&
+            Number.isFinite(naturalHeight) &&
+            naturalHeight > 0 &&
+            viewport.clientWidth > 0
+          ) {
+            const fitScale = Math.min(1, viewport.clientWidth / naturalWidth);
+            const fittedHeight = Math.max(
+              callbacksRef.current.minDisplayHeight ?? 0,
+              Math.ceil(naturalHeight * fitScale),
+            );
+            const widthPx = `${viewport.clientWidth}px`;
+            const heightPx = `${fittedHeight}px`;
+            if (editor.dataset.mermaidPassiveReadingFit !== "true") {
+              editor.dataset.mermaidPassiveReadingFit = "true";
+            }
+            if (
+              editor.style.getPropertyValue(
+                "--myoxus-mermaid-gfx-passive-height",
+              ) !== heightPx
+            ) {
+              editor.style.setProperty(
+                "--myoxus-mermaid-gfx-passive-height",
+                heightPx,
+              );
+            }
+            if (editor.style.height !== heightPx) {
+              editor.style.height = heightPx;
+            }
+            if (editor.style.width !== widthPx) {
+              editor.style.width = widthPx;
+            }
+            editor.style.position = "relative";
+            editor.style.insetInlineStart = "0px";
+            editor.style.top = "0px";
+            if (content.style.width !== widthPx) {
+              content.style.width = widthPx;
+            }
+            if (content.style.height !== heightPx) {
+              content.style.height = heightPx;
+            }
+            content.style.position = "relative";
+            if (viewport.scrollLeft !== 0 || viewport.scrollTop !== 0) {
+              viewport.scrollTo(0, 0);
+            }
+            callbacksRef.current.onResolvedScaleChange(fitScale);
+            callbacksRef.current.onPositionChange({
+              scrollLeft: 0,
+              scrollTop: 0,
+            });
+            scaleRef.current = fitScale;
+          }
+          return;
+        }
+        if (editor?.dataset.mermaidPassiveReadingFit === "true") {
+          delete editor.dataset.mermaidPassiveReadingFit;
+          editor.style.removeProperty("--myoxus-mermaid-gfx-passive-height");
+          editor.style.height = "";
+          editor.style.width = "";
+          editor.style.position = "";
+          editor.style.insetInlineStart = "";
+          editor.style.top = "";
+          content.style.width = "";
+          content.style.height = "";
+          content.style.position = "";
+        }
         const scale = pageZoom === "auto" ? resolvedScale : pageZoom / 100;
         const editorHeight = Math.round(
           editor?.getBoundingClientRect().height ?? 0,
@@ -857,13 +947,28 @@ function MermaidPageViewport({
         }
         return;
       }
+      // Clear any previous CSS zoom before reading offsetWidth/offsetHeight so
+      // widening the reading column (e.g. closing the Info sidebar) measures
+      // true unzoomed dimensions instead of staying stuck at the prior scale.
+      content.style.zoom = "";
+      const naturalWidth = content.offsetWidth;
+      const naturalHeight = content.offsetHeight;
+      if (isPassiveReadingFit) {
+        setViewportMaxHeight((current) => (current === null ? current : null));
+        const fitScale =
+          viewport.clientWidth > 0 && naturalWidth > 0
+            ? Math.min(1, viewport.clientWidth / naturalWidth)
+            : 1;
+        content.style.zoom = String(fitScale);
+        callbacksRef.current.onResolvedScaleChange(fitScale);
+        scaleRef.current = fitScale;
+        return;
+      }
       // DOM diagrams share this sole scroll plane. Bound its actual rendered origin,
       // so a tall board cannot place the native horizontal scrollbar below the desktop.
       // This is renderer navigation geometry; Mantine still owns layout and both scrollbars.
       const top = Math.max(0, viewport.getBoundingClientRect().top);
       setViewportTop((current) => (current === top ? current : top));
-      const naturalWidth = content.offsetWidth;
-      const naturalHeight = content.offsetHeight;
       setViewportMaxHeight((current) =>
         current === naturalHeight ? current : naturalHeight,
       );
@@ -961,10 +1066,10 @@ function MermaidPageViewport({
       ],
     });
     // Ancestor scrolling can move the plane without changing its content size.
-    if (adapter === "dom")
+    if (adapter === "dom" && !isPassiveReadingFit)
       document.addEventListener("scroll", scheduleUpdate, true);
     return () => {
-      if (adapter === "dom")
+      if (adapter === "dom" && !isPassiveReadingFit)
         document.removeEventListener("scroll", scheduleUpdate, true);
       observer.disconnect();
       geometryObserver?.disconnect();
@@ -972,8 +1077,9 @@ function MermaidPageViewport({
     };
   }, [
     adapter,
+    isPassiveReadingFit,
     pageZoom,
-    resolvedScale,
+    activeResolvedScale,
     viewportMode,
     projection.navigationRevision,
   ]);
@@ -985,7 +1091,11 @@ function MermaidPageViewport({
 
   useEffect(() => {
     const viewport = viewportRef.current;
-    if (!viewport || projection.state.centerRevisions[viewportMode] === 0)
+    if (
+      !viewport ||
+      isPassiveReadingFit ||
+      projection.state.centerRevisions[viewportMode] === 0
+    )
       return;
     const target = (adapter === "gfx"
       ? callbacksRef.current.resolveCenterPosition()
@@ -1001,13 +1111,23 @@ function MermaidPageViewport({
       scrollLeft: viewport.scrollLeft,
       scrollTop: viewport.scrollTop,
     });
-  }, [adapter, projection.state.centerRevisions, viewportMode]);
+  }, [
+    adapter,
+    isPassiveReadingFit,
+    projection.state.centerRevisions,
+    viewportMode,
+  ]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
     const handleWheel = (wheel: WheelEvent) => {
-      if (!isTouchPadPinchEvent(wheel) || wheel.deltaY === 0) return;
+      if (
+        isPassiveReadingSnapshotRef.current ||
+        !isTouchPadPinchEvent(wheel) ||
+        wheel.deltaY === 0
+      )
+        return;
       const current = callbacksRef.current;
       const zoom = resolveMermaidPageZoomStep(
         current.state.zoom,
@@ -1044,6 +1164,7 @@ function MermaidPageViewport({
       autosize
       data-myoxus-ui-role="mermaid-page-scroll-viewport"
       onScroll={(event) => {
+        if (isPassiveReadingFit) return;
         if (adapter === "gfx") {
           const editor = contentRef.current?.querySelector<HTMLElement>(
             ".myoxus-mermaid-gfx-editor",
@@ -1060,11 +1181,13 @@ function MermaidPageViewport({
       }}
       ref={viewportRef}
       maxHeight={
-        adapter === "dom" && viewportMaxHeight !== null
-          ? `min(${viewportMaxHeight}px, calc(100dvh - ${viewportTop}px - var(--mantine-spacing-md)))`
-          : (viewportMaxHeight ?? undefined)
+        isPassiveReadingFit
+          ? undefined
+          : adapter === "dom" && viewportMaxHeight !== null
+            ? `min(${viewportMaxHeight}px, calc(100dvh - ${viewportTop}px - var(--mantine-spacing-md)))`
+            : (viewportMaxHeight ?? undefined)
       }
-      scrollbars="xy"
+      scrollbars={isPassiveReadingFit ? false : "xy"}
       scrollbarVisibility="auto"
     >
       <div

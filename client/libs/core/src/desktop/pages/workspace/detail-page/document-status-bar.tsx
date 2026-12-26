@@ -366,8 +366,15 @@ export function DocumentStatusBar({
 
   return (
     <DocumentStatusBarSurface data-testid="document-status-bar">
-      <Group align="center" gap="xs" justify="space-between" wrap="wrap">
-        <Group align="center" gap="sm" miw={0} wrap="wrap">
+      <Group align="center" gap="xs" justify="space-between" wrap="nowrap">
+        <Group
+          align="center"
+          data-myoxus-ui-role="document-status-bar-metrics"
+          flex="1 1 auto"
+          gap="sm"
+          miw={0}
+          wrap="nowrap"
+        >
           {syncStatus && syncDisplay ? (
             <Group
               align="center"
@@ -429,12 +436,23 @@ export function DocumentStatusBar({
           </Button>
         </Group>
 
-        <Group align="center" gap="xs" wrap="nowrap">
+        <Group
+          align="center"
+          data-myoxus-ui-role="document-status-bar-actions"
+          flex="0 0 auto"
+          gap="xs"
+          wrap="nowrap"
+        >
           {!permissionReadonly ? (
             <Button
               size="compact"
               variant={readingMode ? "secondary" : "plain"}
               prefix={readingMode ? <EyeIcon /> : <EditIcon />}
+              tooltip={
+                readingMode
+                  ? t["com.myoxus.editor.reading-mode.toggle-to-editing"]()
+                  : t["com.myoxus.editor.reading-mode.toggle-to-reading"]()
+              }
               onClick={handleToggleReadingMode}
               aria-pressed={readingMode}
               data-testid="document-status-reading-mode"

@@ -3,11 +3,11 @@
 Learn the workspace, run your own installation or connect an integration.
 Choose the guide that matches what you want to do.
 
-| Your goal          | Start here                           | What you will find                                           |
-| ------------------ | ------------------------------------ | ------------------------------------------------------------ |
-| **Use Myoxus**     | [User guides](./user/README.md)      | English/German handbooks, features, clients and downloads    |
-| **Run Myoxus**     | [Operations manual](./ops/README.md) | Installation, scaling, administration, security and recovery |
-| **Connect Myoxus** | [API documentation](./api/README.md) | GraphQL reference and administration for integrations        |
+| Your goal          | Start here                                                                          | What you will find                                                                |
+| ------------------ | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| **Use Myoxus**     | [User guides (EN)](./user/README.md) · [Benutzerhandbuch (DE)](./user/de/README.md) | Bilingual English/German topic guides, handbooks, features, clients and downloads |
+| **Run Myoxus**     | [Operations manual](./ops/README.md)                                                | Installation, scaling, administration, security and recovery                      |
+| **Connect Myoxus** | [API documentation](./api/README.md)                                                | GraphQL reference and administration for integrations                             |
 
 ## Project references
 

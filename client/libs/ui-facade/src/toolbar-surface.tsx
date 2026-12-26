@@ -144,10 +144,18 @@ export function ToolbarQuickGroup({
   );
 }
 
+export type FloatingActionDockElevation = "none" | "footer" | "banner";
+
 export type FloatingActionDockProps = PropsWithChildren<
   HTMLAttributes<HTMLDivElement> & {
     concealed?: boolean;
-    elevated?: boolean;
+    /**
+     * Vertical clearance tier above route-bottom chrome:
+     * - `"none"`: default corner margin (`--mantine-spacing-lg`)
+     * - `"footer"`: clears the single-row document status bar (`WorkbenchRouteFooter`)
+     * - `"banner"`: clears taller bottom banners such as the Trash notice bar
+     */
+    elevation?: FloatingActionDockElevation;
     "data-myoxus-ui-role"?: string;
   }
 >;
@@ -161,7 +169,7 @@ export function FloatingActionDock({
   children,
   className,
   concealed = false,
-  elevated = false,
+  elevation = "none",
   "data-myoxus-ui-role": uiRole = "floating-action-dock",
   ...props
 }: FloatingActionDockProps) {
@@ -171,7 +179,7 @@ export function FloatingActionDock({
       component="aside"
       className={joinClassName("myoxus-floating-action-dock", className)}
       data-concealed={concealed ? "true" : undefined}
-      data-elevated={elevated ? "true" : undefined}
+      data-elevation={elevation}
       data-myoxus-ui-role={uiRole}
     >
       {children}

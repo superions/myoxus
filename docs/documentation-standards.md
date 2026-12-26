@@ -36,9 +36,10 @@ colors should follow the existing documentation illustrations.
 
 ## Language and content
 
-Public guides use English; the user handbook has English and German editions
-with matching chapter coverage. Keep protocol identifiers, settings and
-persisted values exact. Translate explanations rather than technical keys.
+Public guides use English; the user handbook and core end-user topic guides
+maintain matching English (`docs/user/`) and German (`docs/user/de/`) editions
+with parallel chapter and feature coverage. Keep protocol identifiers, settings
+and persisted values exact. Translate explanations rather than technical keys.
 
 Describe implemented behavior and useful operating contracts. Remove planning
 notes, development-host details, phase labels, completion reports and editorial

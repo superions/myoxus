@@ -1,0 +1,254 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
+# Schreiben, Lesen und Wissen organisieren
+
+[Dokumentation](../../README.md) / [Benutzerdokumentation](./README.md) · [English](../writing-and-organizing.md)
+
+Verfasse strukturierte Dokumente im Virgultum-Editor, wechsle fließend zwischen
+ruhigem Lesemodus und gemeinsamer Bearbeitung, organisiere wachsende
+Arbeitsbereiche mit Ordnern, Übersichtsseiten, Sammlungen, Tags und
+Tagesjournalen und erkunde Zusammenhänge visuell im Dokumentgraph.
+
+| Abschnitt                                                                                         | Inhalt                                                                                   |
+| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [Schreiben im Virgultum-Editor](#schreiben-im-virgultum-editor)                                   | Blöcke, Slash-Menü (`/`), Callouts, Verweise, Einbettungen, Mathe, Fußnoten und Tabellen |
+| [Lesemodus, Fokusmodus und Suchen & Ersetzen](#lesemodus-fokusmodus-und-suchen--ersetzen)         | Sicheres Lesen, Statusleiste, Seitenbreite, Überschriften falten und Suchen & Ersetzen   |
+| [Strukturieren mit Ordnern und Übersichtsseiten](#strukturieren-mit-ordnern-und-übersichtsseiten) | Verschachtelte Ordnerverweise, manuelle Sortierung und Register-Übersichten              |
+| [Sammlungen, Tags und Tagesjournale](#sammlungen-tags-und-tagesjournale)                          | Manuelle + regelbasierte Sammlungen, zentraler Tag-Katalog, Baum-Tags und Journale       |
+| [Dokumentgraph](#dokumentgraph)                                                                   | Lokaler Graph in der Seitenleiste und Gesamtgraph mit Filtern                            |
+| [Tastaturkürzel und Tastaturschemata](#tastaturkürzel-und-tastaturschemata)                       | `Myoxus-Standard` vs. `Obsidian-kompatibel` und eigene Belegungen                        |
+
+## Schreiben im Virgultum-Editor
+
+Jedes Dokument besteht aus einem **Seitentitel** und frei kombinierbaren
+**Blöcken** (Absätze, Überschriften, Listen, Callouts, Tabellen, Code, Formeln,
+Bilder, Diagramme und eingebettete Ansichten). Tippe `/` in eine leere Zeile,
+um das **Slash-Menü** zu öffnen, filtere per Suchbegriff oder schließe es mit
+`Escape`.
+
+### Blockgruppen im Slash-Menü (`/`)
+
+| Kategorie                                         | Wichtige Blöcke & Aktionen                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Grundlagen**                                    | Text, **Überschrift 1–3** und Untermenü **Überschrift 4–6**, Dachzeile (**Eyebrow**), **Zitat**, **Trennlinie**, **Codeblock** (Syntaxhervorhebung), **Inline-Formel** (KaTeX), **Anmerkung**, **Fußnote** und **Endnote**                                                                                                                |
+| **Listen**                                        | Aufzählung, Nummerierte Liste, **Aufgabenliste** (interaktive Kontrollkästchen)                                                                                                                                                                                                                                                           |
+| **Callouts**                                      | **13 semantische Callout-Typen** (direkt: Hinweis/Callout, Info, Tipp, Warnung; Untermenü: Zusammenfassung, Aufgabe, Erfolg, Frage, Fehler, Gefahr, Bug, Beispiel, Zitat)                                                                                                                                                                 |
+| **Seite & Verweise**                              | **Neues verknüpftes Dokument**, **Bestehendes Dokument verlinken** (auch direkt im Text über `@` oder `[[`)                                                                                                                                                                                                                               |
+| **Inhalte & Medien**                              | **Tabelle**, **Bild**, **Lesezeichen**, **Dateianhang**, eingebetteter **PDF**-Betrachter, **Einbettung / Iframe** (YouTube, GitHub/GitLab/Forgejo, Figma, Loom), **Termin**, **Inhaltsverzeichnis**, **Block-Formel** (KaTeX), **Rechentabelle** (`/calc`), **Seitenverzeichnis**, **Seitenbericht**, **Abschnitt oder Block einbetten** |
+| **Diagramme**                                     | **BPMN 2.0**-Prozesseditor und **Mermaid**-Untermenü (25 Starter-Vorlagen über 22 visuelle Studios) — siehe [Diagramme & visuelle Studios (Englisch)](../diagrams.md)                                                                                                                                                                     |
+| **Datum**                                         | **Heute**, **Morgen**, **Gestern** (`JJJJ-MM-TT`) und **Jetzt** (`HH:MM`)                                                                                                                                                                                                                                                                 |
+| **Datenbank** _(servergestützte Arbeitsbereiche)_ | **Neue Aufgabe**, **Bestehende Datenbank einbetten**, **Neue Tabelle**, **Neues Projekt**                                                                                                                                                                                                                                                 |
+| **Aktionen & KI**                                 | Nach oben/unten verschieben, Kopieren, Duplizieren, Löschen, **Dokumentfelder / Vorlagenvariablen**, **Baustein einfügen** sowie **KI fragen** _(wenn aktiviert)_                                                                                                                                                                         |
+
+### Callouts, Textformatierung und Verweise
+
+- **Callouts anpassen:** Wähle für jedes Callout eine von **3 Darstellungen**
+  (**Weich**, **Akzent**, **Umriss**), eine Hintergrundfarbe, ein eigenes
+  Symbol/Emoji, einen bearbeitbaren Titel sowie optionales **Auf-/Zuklappen**
+  mit Standardzustand offen oder geschlossen.
+- **Formatierung & Markdown-Kürzel:** Markiere Text für die schwebende
+  Formatierungsleiste (Fett, Kursiv, Unterstrichen, Durchgestrichen,
+  Inline-Code, Link, 8 Textfarben, 5 Hervorhebungsfarben, Label-Töne). Gängige
+  Markdown-Kürzel funktionieren direkt beim Tippen: `# `–`###### `, `**fett**`,
+  `*kursiv*`, `~~durchgestrichen~~`, `` `code` ``, ` ``` ` + Leertaste
+  und `***`.
+- **Interne Verweise & Einbettungen:** Mit `@` oder `[[` verknüpfst du
+  Dokumente oder Blöcke, ohne Text zu kopieren. Über **Abschnitt oder Block
+  einbetten** bindest du einen live synchronisierten Ausschnitt ein. Verweise
+  erteilen niemals zusätzliche Rechte — Empfänger benötigen weiterhin
+  Leserecht am Ziel.
+- **Fußnoten, Endnoten & Anmerkungen:** Fußnoten erscheinen im PDF-Export am
+  Seitenende, Endnoten gesammelt am Textende. **Anmerkungen** (`%% … %%`)
+  bleiben im Editor sichtbar, werden in öffentlichen HTML-Seiten und PDFs aber
+  ausgeblendet.
+- **Seite vs. Edgeless:** Mit `Alt/Option + S` (oder dem Kopfzeilen-Umschalter)
+  wechselst du ein Dokument zwischen fließender **Seite** und freier
+  **Edgeless**-Arbeitsfläche, ohne eine Kopie anzulegen.
+
+## Lesemodus, Fokusmodus und Suchen & Ersetzen
+
+### Lesemodus vs. Bearbeitungsmodus
+
+Wenn du Bearbeitungsrechte an einem Seitendokument hast, schaltest du über die
+Kopfzeile, die untere Statusleiste oder `Cmd/Strg + Umschalt + E`
+(`Cmd/Strg + E` im Obsidian-kompatiblen Schema) zwischen **Bearbeitungsmodus**
+und **Lesemodus** um:
+
+- Im **Lesemodus** ist das Dokument vor versehentlichen Änderungen geschützt,
+  Links öffnen sich direkt beim Klick und Diagramme passen sich sauber an die
+  Lesespalte an.
+- Ein Klick zurück in den **Bearbeitungsmodus** stellt alle Editorfunktionen
+  sofort wieder her. Der Lesemodus ist rein persönlich und ändert keine
+  Berechtigungen.
+
+### Statusleiste, Seitenbreite, Fokusmodus & Überschriften falten
+
+Die untere **Dokument-Statusleiste** in der Seitenansicht zeigt:
+
+- Aktuellen **Synchronisationsstatus** (`Synchronisiert`, `Speichert…`,
+  `Offline`, `Ausstehende Offline-Änderungen`, `Sitzung abgelaufen`)
+- **Wortanzahl**, **Zeichenanzahl** und **geschätzte Lesezeit** (200 Wörter/Min.)
+- Klickbaren **Backlinks-Zähler** (öffnet **Links & Verweise** in der rechten
+  Seitenleiste)
+- Umschalter **Standard / Volle Breite** (globaler Standard unter
+  **Einstellungen → Editor**)
+- **Fokusmodus** (`Cmd/Strg + Umschalt + \`) — blendet beide Seitenleisten für
+  maximale Ruhe aus; beim Beenden wird der vorherige Zustand wiederhergestellt
+
+In langen Dokumenten helfen die rechte **Struktur**-Gliederung sowie die
+Befehlspaletten-Aktionen **Alle einklappen** / **Alle ausklappen**.
+
+### Suchen & Ersetzen
+
+Mit `Cmd/Strg + F` öffnest du **Suchen**, mit `Cmd/Strg + Umschalt + H`
+(`Strg + H` unter Windows/Linux, `Cmd + Option + F` unter macOS) **Suchen &
+Ersetzen** in der rechten Kontextleiste. Eine kurze einzeilige Textauswahl
+(bis 200 Zeichen) wird automatisch als Suchbegriff übernommen. Im **Lesemodus**
+oder bei schreibgeschützten Dokumenten funktioniert die Suche normal, während
+Ersetzen sicher deaktiviert bleibt.
+
+## Strukturieren mit Ordnern und Übersichtsseiten
+
+Myoxus trennt **Ablage** und **Zugang** — ein Dokument kann gleichzeitig über
+Ordner, Sammlungen, Tags und Favoriten erreichbar sein, ohne doppelt zu
+existieren.
+
+### Ordner
+
+Unter **Ordner** in der linken Seitenleiste baust du verschachtelte Strukturen
+für Dokumente, Datenbanken und Unterelemente auf:
+
+- Über das Kontextmenü an der Wurzel des Arbeitsbereichs oder an einem Ordner
+  erstellst du **Neuer Ordner**, **Unterordner**, **Neues Dokument** oder
+  verknüpfst bestehende Dokumente über **Dokumente hinzufügen**.
+- **Manuelle Drag-and-Drop-Reihenfolge** bleibt der Standard neben optionaler
+  alphabetischer oder zeitlicher Sortierung.
+- **Verweis vs. Löschen:** „Aus Ordner entfernen“ löst nur die Ordnerzuordnung
+  und löscht das Dokument **nicht**. Zum Löschen nutzt du **In Papierkorb
+  verschieben** am Dokument.
+
+### Arbeitsbereichs- und Ordner-Übersichtsseiten
+
+Die Wurzel jedes Arbeitsbereichs und jeder Ordner kann eine eigene
+**Übersichtsseite** besitzen, die bearbeitbaren Einführungstext mit einem
+aktuellen **Register** (Verzeichnis der enthaltenen Dokumente und Unterordner)
+verbindet:
+
+- Im Register konfigurierst du, ob Unterordner eingeschlossen werden, filterst
+  nach **Tags** oder **Dokument-Metadaten**, wählst sichtbare Spalten (Titel,
+  Dokumenttyp, Status, Version, Erstellt von, Erstellt am, Tags, Aktualisiert)
+  und legst die Standardsortierung fest.
+- Ordner-Übersichten erben die Einstellungen des Arbeitsbereichs, bis sie
+  gezielt angepasst werden.
+- Übersichtsseiten unterstützen **öffentliche Veröffentlichung** (als
+  Einstiegsseite) sowie **OKF-v0.3-Bundle-Export und -Import** direkt über das
+  Kopfmenü.
+
+## Sammlungen, Tags und Tagesjournale
+
+### Sammlungen (manuelle Auswahl + dynamische Regeln)
+
+Über **Bibliothek → Sammlungen → Neue Sammlung** kombinierst du zwei
+Auswahlwege:
+
+1. **Reiter „Dokumente“:** Wähle einzelne Dokumente gezielt per Hand aus.
+2. **Reiter „Regeln“:** Erstelle dynamische Filterregeln (z. B. Tags, Titel
+   oder Änderungsdatum), sodass passende Dokumente automatisch aufgenommen
+   werden (Papierkorb-Einträge und leere Journale bleiben außen vor).
+
+Eine Live-Vorschau zeigt vor dem Speichern die zusammengestellten Treffer.
+Sammlungen verändern oder verschieben keine Dokumente.
+
+### Tag-Katalog und Tag-Explorer
+
+Myoxus pflegt einen gemeinsamen **Tag-Katalog des Arbeitsbereichs**
+(**Bibliothek → Tags**), der sowohl für **Dokumente** als auch für
+**Datenbank-`Tags`-Spalten** gilt:
+
+- Ordne Tags am Dokument über die rechte Seitenleiste (**Tags**) zu oder pflege
+  Name, Beschreibung und die **9 semantischen Farben** (`Rot`, `Magenta`,
+  `Orange`, `Gelb`, `Grün`, `Türkis`, `Blau`, `Violett`, `Grau`) zentral unter
+  **Bibliothek → Tags**.
+- **Hierarchische Tags:** Ein `/` im Namen (z. B. `projekt/alpha` oder
+  `betrieb/runbook`) gliedert Tags im linken **Tag-Explorer** automatisch als
+  aufklappbaren Baum.
+- **Reversibles Archivieren:** Archivierte Tags verschwinden aus neuen
+  Auswahllisten, bleiben an historischen Dokumenten aber sichtbar und
+  wiederherstellbar. Erst ein bereits archiviertes Tag lässt sich endgültig
+  löschen (bereinigt verbliebene Zuordnungen).
+
+### Tagesjournale
+
+Öffne **Journale** links in der Seitenleiste oder drücke **`Alt + D`**, um
+direkt das heutige Journal (`JJJJ-MM-TT`) zu öffnen:
+
+- Über den **Journal**-Kalender rechts wechselst du zu beliebigen vergangenen
+  oder künftigen Tagen (ergänzt durch **Agenda** und die Tages-**Aktivität**
+  mit an diesem Tag erstellten oder geänderten Dokumenten).
+- Wähle in den Einstellungen des Arbeitsbereichs eine **Journal-Vorlage**,
+  damit jeder neue Tageseintrag automatisch deine Struktur übernimmt.
+- Kalenderwochen (KW), Wochenbeginn (`Montag` oder `Sonntag`) sowie externe
+  Kalenderkonten konfigurierst du unter **Einstellungen → Journal**.
+
+## Dokumentgraph
+
+Myoxus erzeugt einen serverseitigen **Dokumentgraph** aus
+Dokument-zu-Dokument-Verweisen und Datenbank-zu-Dokument-Referenzen (fehlende
+Berechtigungen oder gelöschte Ziele erscheinen als sichere Platzhalter ohne
+Titelleck):
+
+- **Lokaler Graph (rechte Seitenleiste am Dokument):** Zeigt die Umgebung des
+  geöffneten Dokuments mit umschaltbarer Tiefe (**1 Schritt** / **2 Schritte**),
+  Richtungsfilter (**Beide Richtungen**, **Eingehend**, **Ausgehend**) und
+  direktem Sprung über **Im Gesamtgraph öffnen**.
+- **Gesamtgraph (`Alle Inhalte` → Graph-Ansicht):** Visualisiert Zusammenhänge
+  über den gesamten Arbeitsbereich, bietet Knotensuche mit Fokusflug, Wechsel
+  zwischen **Arbeitsbereichs-Übersicht** und **Fokus-Umgebung** (bis 3 Schritte),
+  Schalter **Unverknüpfte Dokumente anzeigen**, Einfärbung nach **Tag**,
+  **Status** oder **Dokumenttyp**, Knotendarstellung (**Auto / Punkte /
+  Karten**) sowie Filter für **Tags**, **Status**, **Dokumenttyp** und
+  **Klassifikation**. Ein Klick auf einen Knoten öffnet seine direkten
+  Verbindungen rechts in den **Dokumentgraph-Details**.
+
+## Tastaturkürzel und Tastaturschemata
+
+Unter **Kontoeinstellungen → Tastaturkürzel** durchsuchst du alle Befehle,
+wechselst zwischen Tastaturschemata oder hinterlegst eigene Belegungen
+(automatische **Konflikt**-Erkennung warnt bei Doppelbelegungen; eigene
+Anpassungen haben stets Vorrang vor dem Schema).
+
+### Vergleich der Tastaturschemata
+
+| Aktion                                   | `Myoxus-Standard`         | `Obsidian-kompatibel`     |
+| ---------------------------------------- | ------------------------- | ------------------------- |
+| Schnelle Suche / Schnellwechsel          | `Cmd/Strg + K`            | `Cmd/Strg + O`            |
+| Befehlspalette (`>`-Modus)               | `Cmd/Strg + Umschalt + P` | `Cmd/Strg + P`            |
+| Lesemodus / Bearbeitungsmodus umschalten | `Cmd/Strg + Umschalt + E` | `Cmd/Strg + E`            |
+| Dokumentgraph des Arbeitsbereichs öffnen | _(nicht belegt)_          | `Cmd/Strg + G`            |
+| Heutiges Journal öffnen                  | `Alt + D`                 | `Alt + D`                 |
+| Volltext-Suchergebnisse öffnen           | `Cmd/Strg + Umschalt + F` | `Cmd/Strg + Umschalt + F` |
+
+### Wichtigste Kürzel im Alltag
+
+| Bereich         | Aktion                                          | Tastenkürzel                                                                                       |
+| --------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| **Navigation**  | Linke Seitenleiste ein-/ausblenden              | `Cmd/Strg + /`                                                                                     |
+| **Navigation**  | Zurück / Vorwärts                               | `Cmd/Strg + [` / `Cmd/Strg + ]`                                                                    |
+| **Navigation**  | Einstellungen öffnen                            | `Cmd/Strg + ,`                                                                                     |
+| **Navigation**  | Fokusmodus umschalten                           | `Cmd/Strg + Umschalt + \`                                                                          |
+| **Navigation**  | Seite ↔ Edgeless umschalten                     | `Alt/Option + S`                                                                                   |
+| **Navigation**  | Privaten Link kopieren                          | `Cmd/Strg + Umschalt + C`                                                                          |
+| **Suche**       | Suchen / Suchen & Ersetzen                      | `Cmd/Strg + F` / `Cmd/Strg + Umschalt + H` _(auch `Strg + H` Win/Linux, `Cmd + Option + F` macOS)_ |
+| **Bearbeitung** | Rückgängig / Wiederholen                        | `Cmd/Strg + Z` / `Cmd + Umschalt + Z` _(macOS)_ bzw. `Strg + Y` _(Win/Linux)_                      |
+| **Bearbeitung** | Fett / Kursiv / Unterstrichen / Durchgestrichen | `Cmd/Strg + B` / `I` / `U` / `Cmd/Strg + Umschalt + S`                                             |
+| **Bearbeitung** | Inline-Code / Codeblock                         | `Cmd/Strg + E` _(Standardschema)_ / `Cmd/Strg + Alt/Option + C`                                    |
+| **Bearbeitung** | Fließtext & Überschriften H1–H6                 | `Cmd + Option + 0..6` _(macOS)_ / `Strg + Umschalt + 0..6` _(Win/Linux)_                           |
+| **Bearbeitung** | Liste einrücken / ausrücken                     | `Tab` / `Umschalt + Tab`                                                                           |
+| **Bearbeitung** | Auswahl hervorheben                             | `Cmd/Strg + Umschalt + M`                                                                          |
+
+## Weiterführende Anleitungen
+
+- Strukturierte Daten & Projekte: [Datenbanken, Projekte & Aufgaben](./databases-and-tasks.md)
+- Tabellenkalkulation, `/calc`-Tabellen & Folien: [Tabellenkalkulation & Präsentationen](./spreadsheets-and-presentations.md)
+- Visuelle Diagramme (Mermaid & BPMN 2.0, Englisch): [Diagrams and visual studios](../diagrams.md)
+- Freigabe, Verlauf & Typst-PDF-Export: [Zusammenarbeit, Freigabe & Export](./collaboration-and-publishing.md)

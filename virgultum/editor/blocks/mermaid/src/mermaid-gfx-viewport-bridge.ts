@@ -574,6 +574,10 @@ export class MermaidGfxViewportBridge {
   applyPageScroll(position: MermaidPageViewportPosition, scale: number) {
     const resolution = this.projection;
     const viewport = this.getController()?.viewport;
+    // Sync cached DOM dimensions before computing overflow so immediate
+    // column-width resizes (e.g. toggling the right Info sidebar) never center
+    // against stale pre-layout viewport bounds.
+    viewport?.refreshClientRect?.();
     if (
       !resolution ||
       !viewport?.setViewport ||

@@ -36,6 +36,7 @@ import { PlainTextDocGroupHeader } from "../explorer/pages-view/explorer-doc-ite
 import { StackProperty } from "../explorer/pages-view/explorer-doc-item";
 import {
   DocExplorerContext,
+  DocExplorerRowViewContext,
   type GroupHeaderProps as GH,
 } from "../explorer/pages-view/explorer-model";
 import { FilterOptionsGroup, FilterValueMenu } from "../filter";
@@ -86,7 +87,7 @@ function docSrc(t: PT, d: any, tl?: any, j?: any): LiveData<any> | null {
       ? d.isTemplate$
       : null;
 }
-function Author({ doc, updated, inline }: any) {
+function Author({ doc, updated, inline, hideEmpty }: any) {
   const t = useI18n();
   const uid = useLiveData(updated ? doc?.updatedBy$ : doc?.createdBy$);
   const k =
@@ -100,7 +101,7 @@ function Author({ doc, updated, inline }: any) {
         tooltip={({ userName }) => t.t(k, { userName })}
       />
     );
-  return inline ? null : (
+  return inline || hideEmpty ? null : (
     <span>
       {t["com.myoxus.page-properties.property-user-avatar-no-record"]()}
     </span>
@@ -441,6 +442,42 @@ const TagChip = ({ tag }: { tag: Tag }) => (
   </StackProperty>
 );
 
+const ListTagChip = ({ tag }: { tag: Tag }) => {
+  const color = useLiveData(tag.color$);
+  const label = useLiveData(tag.value$);
+  return (
+    <UI.BadgeListItem maxWidth="10.5rem" shrinkable>
+      <UI.Badge
+        prefix={<UI.ColorSwatch tagColorRole={color} />}
+        title={label}
+        truncate
+      >
+        {label}
+      </UI.Badge>
+    </UI.BadgeListItem>
+  );
+};
+
+const TagOverflowName = ({ tag }: { tag: Tag }) => (
+  <span>{useLiveData(tag.value$)}</span>
+);
+
+const ListTagsOverflowChip = ({ tags }: { tags: readonly Tag[] }) => (
+  <UI.BadgeListItem fixed>
+    <UI.Tooltip
+      content={
+        <UI.Stack gap={0}>
+          {tags.map((tag) => (
+            <TagOverflowName key={tag.id} tag={tag} />
+          ))}
+        </UI.Stack>
+      }
+    >
+      <UI.Badge fixed>{`+${tags.length}`}</UI.Badge>
+    </UI.Tooltip>
+  </UI.BadgeListItem>
+);
+
 /** Generic schema-driven explorer list/card cell renderer. */
 export function PropertyListCell({
   type,
@@ -451,6 +488,7 @@ export function PropertyListCell({
   const t = useI18n();
   const spec = D.PROPERTY_SPECS[type];
   const scopeTagId = useContext(DocExplorerContext)?.scopeTagId;
+  const rowView = useContext(DocExplorerRowViewContext);
   const live = useLiveData(
     docSrc(
       type,
@@ -463,6 +501,22 @@ export function PropertyListCell({
     const tags: Tag[] = ((live ?? []) as Tag[]).filter(
       (tag) => tag.id !== scopeTagId,
     );
+    if (tags.length === 0) return null;
+    if (rowView.view === "list") {
+      const maxVisible = rowView.density === "medium" ? 1 : 2;
+      const visibleTags = tags.slice(0, maxVisible);
+      const remainingTags = tags.slice(maxVisible);
+      return (
+        <UI.BadgeList data-myoxus-ui-role="doc-list-tags" wrap="nowrap">
+          {visibleTags.map((tag) => (
+            <ListTagChip key={tag.id} tag={tag} />
+          ))}
+          {remainingTags.length > 0 ? (
+            <ListTagsOverflowChip tags={remainingTags} />
+          ) : null}
+        </UI.BadgeList>
+      );
+    }
     const over = tags.length > 4;
     return (
       <>
@@ -479,7 +533,14 @@ export function PropertyListCell({
     );
   }
   if (type === "createdBy" || type === "updatedBy")
-    return <Author doc={doc} updated={type === "updatedBy"} inline />;
+    return (
+      <Author
+        doc={doc}
+        updated={type === "updatedBy"}
+        inline={rowView.view !== "card"}
+        hideEmpty={rowView.view === "card"}
+      />
+    );
   if (type === "createdAt" || type === "updatedAt") {
     const ts = live?.[type === "updatedAt" ? "updatedDate" : "createDate"];
     if (ts == null) return null;
@@ -494,7 +555,7 @@ export function PropertyListCell({
         <UI.SurfaceListMeta
           aria-label={`${lbl}: ${rel}`}
           title={`${lbl}: ${abs}`}
-          layout="row-cluster"
+          layout="inline"
         >
           <UI.MyoxusText component="span" typographySlot="body-small" truncate>
             {rel}

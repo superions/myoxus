@@ -77,10 +77,7 @@ describe("Facade PopoverContent", () => {
     const onChange = vi.fn();
     render(
       <MyoxusUIProvider env="test">
-        <button
-          type="button"
-          onMouseDown={(event) => event.stopPropagation()}
-        >
+        <button type="button" onMouseDown={(event) => event.stopPropagation()}>
           Canvas blocker
         </button>
         <Popover
@@ -244,5 +241,38 @@ describe("Facade PopoverContent", () => {
     // 5. Clicking truly outside still closes the parent Popover
     await user.click(screen.getByRole("button", { name: "Outside target" }));
     expect(onPopoverChange).toHaveBeenCalledWith(false);
+  });
+
+  test("preserves child-owned data-myoxus-ui-role when withRoles is false", () => {
+    function RowTarget(props: Record<string, unknown>) {
+      const { "data-myoxus-ui-role": role = "structure-tree-row", ...rest } =
+        props;
+      return (
+        <div
+          {...rest}
+          data-myoxus-ui-role={String(role)}
+          data-testid="custom-row-target"
+        >
+          Row
+        </div>
+      );
+    }
+
+    render(
+      <MyoxusUIProvider>
+        <Popover opened={false} withRoles={false}>
+          <PopoverTarget>
+            <RowTarget />
+          </PopoverTarget>
+          <PopoverContent>Body</PopoverContent>
+        </Popover>
+      </MyoxusUIProvider>,
+    );
+
+    expect(
+      screen
+        .getByTestId("custom-row-target")
+        .getAttribute("data-myoxus-ui-role"),
+    ).toBe("structure-tree-row");
   });
 });

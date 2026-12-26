@@ -8,7 +8,6 @@ import {
 } from "@myoxus/core/modules/app-sidebar/views";
 import { canUseServerBackedDatabases } from "@myoxus/core/modules/database/availability";
 import { useDatabasePrefetch } from "@myoxus/core/modules/database/shared/prefetch";
-import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
 import { JournalService } from "@myoxus/core/modules/journal";
 import { MermaidDiagramsService } from "@myoxus/core/modules/mermaid-diagrams";
@@ -64,21 +63,18 @@ function AllPagesLink() {
 
 function JournalLink() {
   const t = useI18n();
-  const docDisplayMetaService = useService(DocDisplayMetaService);
   const journalService = useService(JournalService);
   const workbench = useService(WorkbenchService).workbench;
   const location = useLiveData(workbench.location$);
   const maybeDocId = location.pathname.split("/")[1];
   const isJournal = !!useLiveData(journalService.journalDate$(maybeDocId));
-  const JournalIcon = useLiveData(docDisplayMetaService.icon$(maybeDocId));
-  const Icon = isJournal ? JournalIcon : TodayIcon;
 
   return (
     <MenuLinkItem
       data-testid="slider-bar-journals-button"
       active={isJournal || location.pathname.startsWith("/journals")}
       to="/journals"
-      icon={<Icon />}
+      icon={<TodayIcon />}
     >
       {t["com.myoxus.journal.app-sidebar-title"]()}
     </MenuLinkItem>

@@ -1,8 +1,15 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** @vitest-environment happy-dom */
+import { OAuthProviderType } from "@myoxus/graphql";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { OAuth } from "./oauth";
@@ -18,6 +25,8 @@ const serverConfigState = vi.hoisted(() => ({
 }));
 
 const openPopupWindowMock = vi.fn();
+const oauthPreflightMock = vi.fn();
+const getClientSchemeMock = vi.fn(() => "myoxus");
 
 vi.mock("@myoxus/core/modules/server", () => ({
   AuthService: "auth",
@@ -47,10 +56,10 @@ vi.mock("@myoxus/infra", () => ({
     if (service === "url") {
       return {
         openPopupWindow: openPopupWindowMock,
-        getClientScheme: () => "web",
+        getClientScheme: getClientSchemeMock,
       };
     }
-    return { oauthPreflight: vi.fn() };
+    return { oauthPreflight: oauthPreflightMock };
   },
 }));
 vi.mock("@myoxus/i18n", () => ({
@@ -78,10 +87,20 @@ describe("OAuth / SAML sign-in buttons", () => {
       samlDisplayName: null,
     };
     openPopupWindowMock.mockReset();
+    oauthPreflightMock.mockReset();
+    getClientSchemeMock.mockReset();
+    getClientSchemeMock.mockReturnValue("myoxus");
     assignSpy.mockReset();
     Object.defineProperty(window, "location", {
       configurable: true,
-      value: { ...originalLocation, assign: assignSpy },
+      value: {
+        ...originalLocation,
+        origin: "https://myoxus.example.test",
+        pathname: "/sign-in",
+        search: "",
+        hash: "",
+        assign: assignSpy,
+      },
     });
   });
 
@@ -138,5 +157,167 @@ describe("OAuth / SAML sign-in buttons", () => {
     expect(assignSpy).toHaveBeenCalledWith(
       "https://myoxus.example.test/api/auth/saml/login",
     );
+  });
+
+  test("navigates Browser Web OIDC in the same tab and preserves explicit redirect_uri and admin auth_context", () => {
+    serverConfigState.features = { oauth: true };
+    serverConfigState.config = {
+      oauthProviders: [OAuthProviderType.OIDC],
+      samlEnabled: false,
+      samlDisplayName: null,
+    };
+
+    render(
+      <MyoxusUIProvider>
+        <OAuth redirectUrl="/adminfrontend/settings" authContext="admin" />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue with OIDC" }));
+    expect(openPopupWindowMock).not.toHaveBeenCalled();
+    expect(assignSpy).toHaveBeenCalledWith(
+      "https://myoxus.example.test/oauth/login?provider=OIDC&redirect_uri=%2Fadminfrontend%2Fsettings&auth_context=admin",
+    );
+  });
+
+  test("defaults Browser Web in-app modal OIDC redirect_uri to current pathname, search, and hash", () => {
+    serverConfigState.features = { oauth: true };
+    serverConfigState.config = {
+      oauthProviders: [OAuthProviderType.OIDC],
+      samlEnabled: false,
+      samlDisplayName: null,
+    };
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: {
+        ...originalLocation,
+        origin: "https://myoxus.example.test",
+        pathname: "/workspace/ws-1/doc-2",
+        search: "?mode=page",
+        hash: "#section-1",
+        assign: assignSpy,
+      },
+    });
+
+    render(
+      <MyoxusUIProvider>
+        <OAuth />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue with OIDC" }));
+    expect(openPopupWindowMock).not.toHaveBeenCalled();
+    expect(assignSpy).toHaveBeenCalledWith(
+      "https://myoxus.example.test/oauth/login?provider=OIDC&redirect_uri=%2Fworkspace%2Fws-1%2Fdoc-2%3Fmode%3Dpage%23section-1",
+    );
+  });
+
+  test("omits redirect_uri on auth routes (case-insensitively) and rejects unsafe or empty explicit redirectUrl values even from workspace routes", () => {
+    serverConfigState.features = { oauth: true };
+    serverConfigState.config = {
+      oauthProviders: [OAuthProviderType.OIDC],
+      samlEnabled: false,
+      samlDisplayName: null,
+    };
+
+    for (const authPath of [
+      "/sign-in",
+      "/sign-In",
+      "/signIn",
+      "/oauth",
+      "/oauth/callback",
+    ]) {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: {
+          ...originalLocation,
+          origin: "https://myoxus.example.test",
+          pathname: authPath,
+          search: "?error=stale",
+          hash: "",
+          assign: assignSpy,
+        },
+      });
+      const rendered = render(
+        <MyoxusUIProvider>
+          <OAuth />
+        </MyoxusUIProvider>,
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with OIDC" }),
+      );
+      expect(assignSpy).toHaveBeenLastCalledWith(
+        "https://myoxus.example.test/oauth/login?provider=OIDC",
+      );
+      rendered.unmount();
+    }
+
+    // Run unsafe and empty explicit redirectUrl checks on a workspace route so
+    // an accidental fallback to window.location would fail this assertion.
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: {
+        ...originalLocation,
+        origin: "https://myoxus.example.test",
+        pathname: "/workspace/ws-1",
+        search: "",
+        hash: "",
+        assign: assignSpy,
+      },
+    });
+
+    const unsafe = render(
+      <MyoxusUIProvider>
+        <OAuth redirectUrl="https://evil.example/phish" />
+      </MyoxusUIProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Continue with OIDC" }));
+    expect(assignSpy).toHaveBeenLastCalledWith(
+      "https://myoxus.example.test/oauth/login?provider=OIDC",
+    );
+    unsafe.unmount();
+
+    render(
+      <MyoxusUIProvider>
+        <OAuth redirectUrl="" />
+      </MyoxusUIProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Continue with OIDC" }));
+    expect(assignSpy).toHaveBeenLastCalledWith(
+      "https://myoxus.example.test/oauth/login?provider=OIDC",
+    );
+  });
+
+  test("keeps native Electron OAuth on preflight + external popup window", async () => {
+    (globalThis as { BUILD_CONFIG?: { isNative?: boolean } }).BUILD_CONFIG = {
+      isNative: true,
+    };
+    serverConfigState.features = { oauth: true };
+    serverConfigState.config = {
+      oauthProviders: [OAuthProviderType.OIDC],
+      samlEnabled: false,
+      samlDisplayName: null,
+    };
+    oauthPreflightMock.mockResolvedValue({
+      url: "https://idp.example.test/authorize?state=abc",
+    });
+
+    render(
+      <MyoxusUIProvider>
+        <OAuth redirectUrl="/workspace/ws-1" />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue with OIDC" }));
+    await waitFor(() => {
+      expect(oauthPreflightMock).toHaveBeenCalledWith(
+        OAuthProviderType.OIDC,
+        "myoxus",
+      );
+      expect(openPopupWindowMock).toHaveBeenCalledWith(
+        "https://idp.example.test/authorize?state=abc",
+      );
+    });
+    expect(assignSpy).not.toHaveBeenCalled();
   });
 });

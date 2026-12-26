@@ -109,7 +109,7 @@ export function DocumentStatusBarSurface({
   return (
     <Box
       {...props}
-      className={className}
+      className={joinClassName("myoxus-document-status-bar-surface", className)}
       data-myoxus-ui-role="document-status-bar"
       miw={0}
       w="100%"
@@ -302,6 +302,7 @@ export function JournalDocumentDayTag({
     <Badge
       {...props}
       className={className}
+      fixed
       tone="neutral"
       data-myoxus-ui-role="journal-document-day-tag"
     >

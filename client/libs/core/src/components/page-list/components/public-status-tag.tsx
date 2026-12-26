@@ -1,6 +1,6 @@
 import type { PublicDocMode } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { GlobeIcon } from "@myoxus/icons/react";
+import { GlobeIcon, LockIcon } from "@myoxus/icons/react";
 import { IconButton, type IconButtonProps } from "@myoxus/ui-facade";
 import { forwardRef, useCallback } from "react";
 
@@ -41,7 +41,11 @@ export const PublicStatusTag = forwardRef<
       tooltipOptions={props.tooltipOptions ?? { side: "top" }}
       variant={variant ?? (active ? "primary" : "plain")}
     >
-      <GlobeIcon data-myoxus-ui-role="public-status-icon" />
+      {active ? (
+        <GlobeIcon data-myoxus-ui-role="public-status-icon" />
+      ) : (
+        <LockIcon data-myoxus-ui-role="public-status-icon" />
+      )}
     </IconButton>
   );
 });

@@ -34,7 +34,6 @@ import {
   Box,
   Divider,
   Group,
-  HoverCard,
   type HoverCardProps,
   IconButton,
   IconButtonGroup,
@@ -49,9 +48,11 @@ import {
   type ComponentType,
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
+  type Ref,
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -474,10 +475,105 @@ export function DocumentHoverPreview({
     !isContextMenu && !disabled && mode === "mod-key",
   );
   const [opened, setOpened] = useState(false);
+  const openedRef = useRef(opened);
+  openedRef.current = opened;
+  const openTimerRef = useRef<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const targetNodeRef = useRef<HTMLElement | null>(null);
+  const [targetNode, setTargetNode] = useState<HTMLElement | null>(null);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+
+  const clearOpenTimer = useCallback(() => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
+  }, []);
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const closeImmediately = useCallback(() => {
+    clearOpenTimer();
+    clearCloseTimer();
+    setOpened(false);
+  }, [clearCloseTimer, clearOpenTimer]);
+
+  const scheduleClose = useCallback(() => {
+    clearOpenTimer();
+    if (!openedRef.current) return;
+    if (closeDelay <= 0) {
+      clearCloseTimer();
+      setOpened(false);
+      return;
+    }
+    // Preserve an already-running close timer so continuous pointer movement
+    // outside the target and dropdown cannot keep postponing dismissal.
+    if (closeTimerRef.current !== null) return;
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setOpened(false);
+    }, closeDelay);
+  }, [clearCloseTimer, clearOpenTimer, closeDelay]);
+
+  const hoverDisabled =
+    isContextMenu ||
+    disabled ||
+    mode === "off" ||
+    (mode === "mod-key" && !modHeld);
+
+  const triggerHoverOpen = useCallback(() => {
+    if (hoverDisabled) return;
+    clearCloseTimer();
+    if (openedRef.current) return;
+    if (openDelay <= 0) {
+      clearOpenTimer();
+      setOpened(true);
+      return;
+    }
+    if (openTimerRef.current !== null) return;
+    openTimerRef.current = window.setTimeout(() => {
+      openTimerRef.current = null;
+      setOpened(true);
+    }, openDelay);
+  }, [clearCloseTimer, clearOpenTimer, hoverDisabled, openDelay]);
 
   useEffect(() => {
-    setOpened(false);
-  }, [trigger, disabled]);
+    closeImmediately();
+  }, [trigger, disabled, closeImmediately]);
+
+  useEffect(() => {
+    if (!isContextMenu && hoverDisabled) {
+      closeImmediately();
+    }
+  }, [hoverDisabled, isContextMenu, closeImmediately]);
+
+  useEffect(
+    () => () => {
+      clearOpenTimer();
+      clearCloseTimer();
+    },
+    [clearCloseTimer, clearOpenTimer],
+  );
+
+  // Lazy hover wrappers (e.g. Document Graph nodes) dispatch a non-bubbling
+  // native `mouseenter` directly onto the target DOM node on mount; listen
+  // natively alongside React's synthetic `onMouseEnter` so both paths open.
+  useEffect(() => {
+    const node = targetNode ?? targetNodeRef.current;
+    if (isContextMenu || !node) return;
+    const onNativeMouseEnter = () => {
+      triggerHoverOpen();
+    };
+    node.addEventListener("mouseenter", onNativeMouseEnter);
+    return () => {
+      node.removeEventListener("mouseenter", onNativeMouseEnter);
+    };
+  }, [isContextMenu, targetNode, triggerHoverOpen]);
 
   useEffect(() => {
     if (!isContextMenu || !opened) return;
@@ -485,32 +581,106 @@ export function DocumentHoverPreview({
       if (event.key === "Escape") {
         event.preventDefault();
         setOpened(false);
+        if (
+          document.activeElement instanceof HTMLElement &&
+          targetNodeRef.current?.contains(document.activeElement)
+        ) {
+          document.activeElement.blur();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [isContextMenu, opened]);
 
-  const handleOpen = useCallback(() => setOpened(true), []);
-  const handleClose = useCallback(() => setOpened(false), []);
+  useEffect(() => {
+    if (isContextMenu || !opened) return;
+    const isInsidePreview = (target: EventTarget | null) =>
+      target instanceof Node &&
+      Boolean(
+        targetNodeRef.current?.contains(target) ||
+        dropdownRef.current?.contains(target),
+      );
+    const onPointerDown = (event: Event) => {
+      if (!isInsidePreview(event.target)) {
+        closeImmediately();
+      }
+    };
+    const onScroll = (event: Event) => {
+      if (
+        !(event.target instanceof Node) ||
+        !dropdownRef.current?.contains(event.target)
+      ) {
+        closeImmediately();
+      }
+    };
+    const onPointerMove = (event: Event) => {
+      if (isInsidePreview(event.target)) {
+        clearCloseTimer();
+      } else {
+        scheduleClose();
+      }
+    };
+    window.addEventListener("blur", closeImmediately);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("scroll", onScroll, true);
+    document.addEventListener("pointermove", onPointerMove, { passive: true });
+    document.documentElement.addEventListener("mouseleave", scheduleClose);
+    return () => {
+      window.removeEventListener("blur", closeImmediately);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("scroll", onScroll, true);
+      document.removeEventListener("pointermove", onPointerMove);
+      document.documentElement.removeEventListener("mouseleave", scheduleClose);
+    };
+  }, [clearCloseTimer, closeImmediately, isContextMenu, opened, scheduleClose]);
 
-  const hoverDisabled =
-    isContextMenu ||
-    disabled ||
-    mode === "off" ||
-    (mode === "mod-key" && !modHeld);
-  const hoverEvents = useMemo(
-    () => ({ hover: !hoverDisabled, focus: false, touch: false }),
-    [hoverDisabled],
+  const handleClose = useCallback(() => {
+    closeImmediately();
+  }, [closeImmediately]);
+
+  const handlePopoverChange = useCallback(
+    (nextOpened: boolean) => {
+      if (!nextOpened) {
+        closeImmediately();
+      } else if (!hoverDisabled) {
+        clearCloseTimer();
+        setOpened(true);
+      }
+    },
+    [clearCloseTimer, closeImmediately, hoverDisabled],
   );
+
+  const childElementForRef = children as ReactElement<{
+    ref?: Ref<HTMLElement>;
+  }>;
+  const originalChildRef = childElementForRef.props.ref;
+  const originalChildRefRef = useRef<Ref<HTMLElement> | undefined>(
+    originalChildRef,
+  );
+  originalChildRefRef.current = originalChildRef;
+
+  const setMergedTargetRef = useCallback((node: HTMLElement | null) => {
+    targetNodeRef.current = node;
+    setTargetNode(node);
+    const childRef = originalChildRefRef.current;
+    if (typeof childRef === "function") {
+      childRef(node);
+    } else if (childRef && "current" in childRef) {
+      (childRef as { current: HTMLElement | null }).current = node;
+    }
+  }, []);
 
   if (isContextMenu) {
     const childElement = children as ReactElement<{
       onContextMenu?: (event: ReactMouseEvent<HTMLElement>) => void;
+      ref?: Ref<HTMLElement>;
     }>;
     const target = cloneElement(childElement, {
+      ref: setMergedTargetRef,
       onContextMenu: (event: ReactMouseEvent<HTMLElement>) => {
         childElement.props.onContextMenu?.(event);
+        targetNodeRef.current = event.currentTarget;
         if (event.defaultPrevented || event.shiftKey || disabled) return;
         event.preventDefault();
         event.stopPropagation();
@@ -523,6 +693,7 @@ export function DocumentHoverPreview({
         onChange={setOpened}
         width="22.5rem"
         position={position}
+        returnFocus={false}
         withArrow
         withRoles={false}
         withinPortal
@@ -546,25 +717,46 @@ export function DocumentHoverPreview({
     );
   }
 
+  const hoverChildElement = children as ReactElement<{
+    onMouseEnter?: (event: ReactMouseEvent<HTMLElement>) => void;
+    onMouseLeave?: (event: ReactMouseEvent<HTMLElement>) => void;
+    ref?: Ref<HTMLElement>;
+  }>;
+  const hoverTarget = cloneElement(hoverChildElement, {
+    ref: setMergedTargetRef,
+    onMouseEnter: (event: ReactMouseEvent<HTMLElement>) => {
+      hoverChildElement.props.onMouseEnter?.(event);
+      targetNodeRef.current = event.currentTarget;
+      triggerHoverOpen();
+    },
+    onMouseLeave: (event: ReactMouseEvent<HTMLElement>) => {
+      hoverChildElement.props.onMouseLeave?.(event);
+      scheduleClose();
+    },
+  });
+
   return (
-    <HoverCard
+    <Popover
+      opened={opened}
+      onChange={handlePopoverChange}
       width="22.5rem"
-      openDelay={openDelay}
-      closeDelay={closeDelay}
       position={position}
-      disabled={hoverDisabled}
-      interactive
-      events={hoverEvents}
-      onOpen={handleOpen}
-      onClose={handleClose}
+      returnFocus={false}
       withArrow
       // Target may be a generic container (e.g. a sidebar tree-row div) where
       // ARIA 1.2 forbids aria-expanded/aria-haspopup (WCAG 2.1 AA aria-allowed-attr).
       withRoles={false}
       withinPortal
+      closeOnEscape
+      closeOnClickOutside
     >
-      <HoverCard.Target>{children}</HoverCard.Target>
-      <HoverCard.Dropdown p="sm" data-testid="reference-link-hover-card">
+      <PopoverTarget>{hoverTarget}</PopoverTarget>
+      <PopoverContent
+        ref={dropdownRef}
+        data-testid="reference-link-hover-card"
+        onMouseEnter={clearCloseTimer}
+        onMouseLeave={scheduleClose}
+      >
         {opened ? (
           <DocumentHoverPreviewBody
             pageId={pageId}
@@ -572,9 +764,10 @@ export function DocumentHoverPreview({
             title={title}
             Icon={Icon}
             state={state}
+            onAction={handleClose}
           />
         ) : null}
-      </HoverCard.Dropdown>
-    </HoverCard>
+      </PopoverContent>
+    </Popover>
   );
 }

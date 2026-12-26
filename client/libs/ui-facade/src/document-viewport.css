@@ -7,3 +7,38 @@
   container-name: viewport;
   container-type: inline-size;
 }
+
+.myoxus-document-status-bar-surface {
+  container-name: document-status-bar;
+  container-type: inline-size;
+}
+
+.myoxus-document-status-bar-surface
+  [data-myoxus-ui-role="document-status-bar-metrics"] {
+  overflow-x: clip;
+}
+
+.myoxus-document-status-bar-surface
+  :where(
+    [data-testid="document-sync-status"],
+    [data-testid="document-status-words"],
+    [data-testid="document-status-characters"],
+    [data-testid="document-status-reading-time"]
+  ) {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@container document-status-bar (width < 40rem) {
+  .myoxus-document-status-bar-surface
+    [data-testid="document-status-characters"] {
+    display: none;
+  }
+}
+
+@container document-status-bar (width < 32rem) {
+  .myoxus-document-status-bar-surface
+    [data-testid="document-status-reading-time"] {
+    display: none;
+  }
+}

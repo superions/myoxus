@@ -248,152 +248,22 @@ See [PDF templates and fonts](../ops/data/pdf-export-templates.md) and
 | Tabular data                                                             | CSV and Myoxus database JSON                                                                                                                                                                                                                                                                                 | CSV losses versus structured snapshot content                                               |
 | Mermaid & BPMN diagrams                                                  | `.mmd` and `.bpmn` import; `.mmd`, `.bpmn` and `.svg` export from Diagram Studios and the BPMN editor                                                                                                                                                                                                        | Family maturity labels and exact XML / source-first preservation                            |
 
-### Import a spreadsheet or download selected documents
+### Spreadsheets, live `/calc` tables, presentations and batch export
 
-In **All content**, open the menu next to the new document button. Under
-**Import**, choose Excel or open the file dialog to drop an XLSX. Review the
-sheet links and jump to a reported cell or object. A stored formula result
-can be out of date. A missing result has no stored value. You can download
-the original from the summary or the opened spreadsheet.
+Myoxus includes native server-backed **Workbooks** (`.xlsx` import/export with
+localized EN/DE/FR/ES formula entry, cell formatting, conditional formatting,
+sorting/filtering, freeze panes and a transparent **Calculation and results**
+inspector), embedded **`/calc` calculation tables** on Pages (recalculated on
+the server with paginated PDF output and opt-in frozen public values), and a
+two-row **Presentation Studio** with five theme-adaptive 16:9 templates,
+slide transitions (including **Morph**), speaker notes and `.pptx`/PDF export.
 
-Drop or paste an XLSX file into a Page to keep it as an attachment.
-Double-click the card to preview it or switch from **Card view** to
-**Embed view** to inspect it in place. The preview shows saved values in
-A1 through J20 on up to four visible sheets. To inspect formulas, choose
-**Import as spreadsheet** and open the new document from the summary.
-This requires permission to create documents. The attachment and its
-download stay unchanged.
-
-Select up to 100 documents with the checkboxes, then choose **Export selection**
-in the same menu. Choose Word for editable Pages, PDF for the workspace’s
-default print layout or Markdown for text and links. Markdown can omit layouts
-and embedded content. The ZIP also includes selected spreadsheets as current
-XLSX files and framed presentations as PPTX. Wait for edits to sync before
-exporting. Check `conversion-warnings.json` if present. If a document cannot
-be exported, adjust the selection or format and retry. Export databases
-separately using their data export.
-
-### Create and edit a spreadsheet
-
-In **All content**, open the arrow beside **New doc** and choose **New spreadsheet**.
-Start typing in A1. Click to select a cell, drag to select a rectangle, or
-double-click to edit an existing value. Type `=A1*$B$1` to enter a formula
-or start with an apostrophe to keep an entry as text.
-
-For a calculation such as quantity times price, enter `=A2*B2` in C2.
-Select C2 and drag its bottom-right handle down the column. Hold it near
-the edge to scroll. Check the highlighted destination and release to fill,
-or press Escape to cancel. A dollar sign fixes the following column or row.
-
-Use **Copy** and **Paste** in the grid to adjust references within this
-spreadsheet. **Paste as values** inserts the results. For text from another
-application, separate columns with tabs and dates with hyphens as in
-`2026-12-13`. Select a starting cell or a rectangle of the same size.
-One undo reverses the entire paste or fill.
-
-To total a column, drag over the numbers and choose **Sum**. Check the
-highlighted range and the formula proposed in the empty cell below it.
-Confirm to save. If that cell is occupied, choose a different range or enter
-a formula in a free cell.
-
-Start with `=` and choose a function. Click or drag over cells to insert a
-reference at the caret. You can switch sheets while picking. The label above
-the grid identifies the cell you are editing. Follow the argument hint for
-your interface language, for example `=SUM(A1:A5,1.5)` in English or
-`=SUMME(A1:A5;1,5)` in German.
-
-Use the check mark to save or the cross to cancel. With suggestions open,
-use the arrow keys and Enter to choose one or Escape to dismiss the list.
-Otherwise Enter saves and moves down, Tab saves and moves right, and
-Escape discards the draft. Outside editing, Tab
-leaves the grid. **Clear contents** affects the whole selection. Undo and redo
-apply to saved spreadsheet changes. Resolve an outstanding edit before navigating.
-
-To change how a number is displayed, select the cells and open **Number
-format** in the formula bar. Choose a number, percentage, date or currency.
-For example, 0.19 displays as 19.00% with the percentage format. The saved
-number and any formula stay the same. A currency symbol does not convert
-the amount. Choose **General** to remove a number format.
-
-Use the alignment menu or select bold, italic or underline. With the grid
-focused, Ctrl+B, Ctrl+I and Ctrl+U also work (Command on macOS). In a
-narrow pane, open **Cell formatting** for the remaining controls.
-**Mixed** means the selection has different settings. Choosing one changes
-only that property across the selection. Other settings, including custom
-Excel formats, stay in place. Select a rectangle of up to 16,384 cells.
-Undo and redo also apply to formatting.
-
-Right-click a row or column header to insert or delete lines. Drag its edge
-to resize. Shift+F10 opens the grid menu at the active cell. Right-click a
-sheet tab to rename, move or delete it. Review affected sheets and broken
-references before confirming a deletion. Cancel keeps the selection.
-
-Open **Calculation and results** beside the sheet tabs. Pick a category
-to jump to an example and inspect its formula and last saved value. A saved
-value may be out of date. **Recalculate** updates supported results, including
-manual calculations. **Requires Excel to recalculate** means Myoxus preserves
-the formula and cannot verify its result. An unavailable value is not zero.
-
-If the spreadsheet changed elsewhere, choose **Reload**. Your input stays
-separate while the grid shows the latest saved data. Check the sheet and
-select the destination cell again, even if its address looks familiar.
-Choose **Reapply** to save there or **Discard** to keep the other change.
-If saving is unconfirmed, **Retry** checks the original request.
-
-**Save and download** finishes the current edit before requesting the
-confirmed revision. If another change arrives first, review it and choose
-the download again. **Original XLSX** always refers to the imported file.
-
-Myoxus focuses on trustworthy XLSX preservation and everyday editing rather than
-universal Excel parity. Unmodified spreadsheets download byte-for-byte unchanged,
-and edited exports preserve untouched formulas, structured tables, print areas,
-non-sequential sheet IDs, iteration settings, custom properties, rich data
-(`xl/richData/*`), workbook extension lists (`extLst`) and linked form-control
-parts (`xl/ctrlProps/*`) outside the changed cells. Specialist and engine-divergent
-formulas—including unknown add-in or web/external functions (`WEBSERVICE`,
-`IMAGE`, `RTD`, `STOCKHISTORY`), full-column blank-key `XLOOKUP` matches,
-negative-rate `XNPV` calls, and `WORKDAY`/`WORKDAY.INTL` with boolean cell
-references or negative fractional day offsets—keep their formulas intact,
-preserve imported cached values across unrelated edits, and are marked **Requires
-Excel to recalculate** when affected rather than guessing a value or presenting a
-stale cache as current. Legacy CSE array formulas (`{=...}` without dynamic-array
-metadata), dynamic spill follower cells, and structural row or column inserts or
-deletes that would desynchronize linked form controls or unsupported sheet objects
-are refused unchanged. Desktop roundtrip verification covers GridCraft Desktop
-(`0.20.0`), which shares the underlying spreadsheet engine; opening and saving a
-spreadsheet in GridCraft Desktop can drop unmodeled `xl/richData/*` or `extLst`
-parts and automatically recalculates unknown Excel functions to `#NAME?` in
-Automatic mode, while proprietary Microsoft Excel repair prompts and Excel-only
-add-in evaluation are not covered by automated verification. Macro execution
-(`.xlsm`), encrypted spreadsheets and legacy binary formats (`.xls`/`.xlsb`) are not
-supported.
-
-### Embed calculations on a Page (Calculation tables)
-
-Type `/calc` on an editable Page to create a fresh calculating table in the
-Page's folder (**New calculation**, default) or link a range from an existing
-same-workspace spreadsheet (**Choose spreadsheet**). When linking an existing
-spreadsheet, you can pick a named range or Excel table, drag-select cells, or
-enter a range address directly (such as `B14:H28`). On the Page, you can resize
-the embedded view, change its range, toggle **Gridlines** and **Row and column
-headers** for the block (without changing the underlying `.xlsx` sheet view),
-and edit cells directly when you have update rights on both the Page and the
-spreadsheet. The full spreadsheet editor likewise includes a view-local
-**Gridlines** toggle in the formula toolbar. Cell edits recalculate on the server
-and converge live across all open views while keeping Page block undo and
-spreadsheet cell undo separate.
-
-Version history captures each calculation table's exact spreadsheet revision and
-range selection at the time the Page state was saved, while restoring a Page
-restores the live spreadsheet link without modifying the spreadsheet. PDF export
-includes visible formatted values for spreadsheets you can read and re-checks
-spreadsheet access on download; wide ranges split into paginated column bands
-without clipping. Public pages keep embedded calculation tables as a neutral
-placeholder unless you both explicitly enable **Include frozen values in public
-page** on the block and independently publish the source spreadsheet—private
-spreadsheets stay hidden and are never published automatically. Formulas, hidden
-rows/columns, source keys and live endpoints are excluded from public HTML and
-PDF output.
+For step-by-step instructions and exact Excel/PowerPoint fidelity boundaries,
+see [Spreadsheets and presentations](./spreadsheets-and-presentations.md). For
+selecting up to 100 documents for ZIP batch export (**Export selection**), see
+[Collaboration, sharing and publishing](./collaboration-and-publishing.md#single-document-and-batch-exports);
+for full Notion, Confluence, Obsidian, Office and OKF import checklists, see
+[Migrating and importing](./migrating-and-importing.md).
 
 ### Obsidian-compatible vault interchange
 

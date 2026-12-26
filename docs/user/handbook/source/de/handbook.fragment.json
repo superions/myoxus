@@ -95,7 +95,7 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Links öffnest du mit „Neue Seite“ ein Dokument. „Alle Inhalte“ führt zur Übersicht, die Lupe zur „Schnellen Suche“. Journale, Datenbanken und Diagramme haben eigene Einstiege. Unter „Bibliothek“ findest du Sammlungen, Tags und Vorlagen; darunter folgt die Ordnerstruktur. Die linke Leiste lässt sich über ihr Seitenleistensymbol ein- und ausklappen.",
+            "text": "Links öffnest du mit „Neues Dokument“ ein Dokument. „Alle Inhalte“ führt zur Übersicht, die Lupe zur „Schnellen Suche“. Journale, Datenbanken und Diagramme haben eigene Einstiege. Unter „Bibliothek“ findest du Sammlungen, Tags und Vorlagen; darunter folgt die Ordnerstruktur. Die linke Leiste lässt sich über ihr Seitenleistensymbol ein- und ausklappen.",
             "bold": false,
             "italic": false,
             "strike": false,
@@ -108,101 +108,7 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Wähle den zur Quelle passenden Einstieg: Markdown erstellt Dokumente, Obsidian einen Workspace und Notion eine Datenbank. Bewahre das Original auf und prüfe die übernommenen Inhalte.",
-            "bold": false,
-            "italic": false,
-            "strike": false,
-            "code": false,
-            "link": null
-          }
-        ]
-      },
-      {
-        "kind": "heading",
-        "level": 2,
-        "spans": [
-          {
-            "text": "Markdown-Dokument oder Sammlungs-ZIP",
-            "bold": false,
-            "italic": false,
-            "strike": false,
-            "code": false,
-            "link": null
-          }
-        ]
-      },
-      {
-        "kind": "paragraph",
-        "spans": [
-          {
-            "text": "Bewahre die Originaldateien auf. Wähle im Menü oben rechts eines geöffneten Dokuments Importieren → Markdown-Dateien für eine .md-Datei oder Markdown mit Mediendateien für eine Sammlung als .zip. Erhalte relative Anhangspfade und Ordner im ZIP. Dieser Dokumentweg importiert direkt: Lies Abschlussmeldungen und Diagnosen und öffne das neue Dokument. Prüfe Überschriften, Zeilenumbrüche, Links, Tabellen und Bilder. Nicht unterstützte Verweise können als Quelltext erhalten bleiben; eine Abschlussmeldung beweist keine vollständige Übernahme.",
-            "bold": false,
-            "italic": false,
-            "strike": false,
-            "code": false,
-            "link": null
-          }
-        ]
-      },
-      {
-        "kind": "heading",
-        "level": 2,
-        "spans": [
-          {
-            "text": "Obsidian-Vault als ZIP",
-            "bold": false,
-            "italic": false,
-            "strike": false,
-            "code": false,
-            "link": null
-          }
-        ]
-      },
-      {
-        "kind": "paragraph",
-        "spans": [
-          {
-            "text": "Packe Notizen und Anhänge so ins ZIP, dass der Vault-Inhalt an der Archivwurzel liegt; ein einzelner umschließender Ordner bleibt erhalten. Wähle in der Workspace-Auswahl Workspace importieren, dann Obsidian-Vault und das ZIP. Prüfe Dokumente, Ressourcen und Diagnosen in der Vorschau. Einstellungen in .obsidian, Papierkorb und Betriebssystem-Metadaten werden ausgeschlossen. Nicht unterstützte Inhalte können normalisiert oder als Wiederherstellungsquelle statt als bearbeitbare Blöcke erhalten bleiben. Bestätige angezeigte Änderungen und wähle Workspace erstellen und Workspace öffnen. Es entsteht ein neuer Workspace, keine Zusammenführung. Öffne eine Notiz, folge einem internen Link und prüfe Bild oder Anhang; ein relatives Inline-Bild kann Markdown-Quelltext bleiben.",
-            "bold": false,
-            "italic": false,
-            "strike": false,
-            "code": false,
-            "link": null
-          }
-        ]
-      },
-      {
-        "kind": "heading",
-        "level": 2,
-        "spans": [
-          {
-            "text": "Notion-Datenbank als HTML/ZIP",
-            "bold": false,
-            "italic": false,
-            "strike": false,
-            "code": false,
-            "link": null
-          }
-        ]
-      },
-      {
-        "kind": "paragraph",
-        "spans": [
-          {
-            "text": "Exportiere die betreffende Notion-Datenbank als HTML und bei Bedarf mit Dateien im ZIP. Öffne Datenbanken und dort das Kopfmenü → Als neue importieren → Notion HTML/ZIP. Wähle den Export und prüfe Feldtypen, Zeilen, zugeordnete Seiten und Diagnosen in der Vorschau. Übernimm mit Snapshot importieren. Öffne die neue Datenbank und prüfe Titel, Feldwerte und gegebenenfalls verknüpfte Zeileninhalte. Ansichtstypen, Zeilenvorlagen, synchronisierte Blöcke, Erwähnungen oder Rechte können fehlen; richte unterstützte Ansichten und Vorlagen anschließend ein. Es entsteht eine neue Datenbank ohne Überschreiben; beliebige Seiten oder vollständige Workspaces werden nicht über den Dokumentdialog importiert.",
-            "bold": false,
-            "italic": false,
-            "strike": false,
-            "code": false,
-            "link": null
-          }
-        ]
-      },
-      {
-        "kind": "paragraph",
-        "spans": [
-          {
-            "text": "Wird Vorschau oder Übernahme abgewiesen, behalte das Original und lies den Fehler. Brich ab, korrigiere oder begrenze die Quelle und prüfe erneut die Vorschau. Lösche weder Quelle noch bestehende Inhalte, um den Import zu erzwingen. Auch eine erfolgreiche Vorschau kann beim Übernehmen scheitern; melde den Fehler, statt von importierten Inhalten auszugehen.",
+            "text": "Über dem Inhalt liegen der Navigationspfad und die Dokumentaktionen. Der Stern markiert einen Favoriten. Das Dokumentmenü enthält Aktionen zum Teilen, für den Verlauf sowie für Import und Export. Das gerahmte Infosymbol oben rechts blendet die rechte Seitenleiste ein oder aus, in der Bereiche wie Gliederung und Tags liegen.",
             "bold": false,
             "italic": false,
             "strike": false,
@@ -283,7 +189,7 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Klicke links auf „Neue Seite“, gib einen Titel ein und drücke Enter. Der Titel gehört zum Dokument und wird in der Navigation angezeigt. Darunter besteht der Inhalt aus Blöcken: Jeder Absatz, jede Überschrift, jedes Bild und jede einzelne Aufgabe hat einen eigenen Block. Eine Überschrift im Inhalt ist also etwas anderes als der Seitentitel.",
+            "text": "Klicke links auf „Neues Dokument“, gib einen Titel ein und drücke Enter. Der Titel gehört zum Dokument und wird in der Navigation angezeigt. Darunter besteht der Inhalt aus Blöcken: Jeder Absatz, jede Überschrift, jedes Bild und jede einzelne Aufgabe hat einen eigenen Block. Eine Überschrift im Inhalt ist also etwas anderes als der Seitentitel.",
             "bold": false,
             "italic": false,
             "strike": false,
@@ -429,7 +335,7 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Daily · Team-Abstimmung hält seit dem letzten Daily, den heutigen Plan und Blocker in einer kurzen Tabelle fest. Trage nächste Schritte mit Verantwortlichen und Nachverfolgung ein. Die Teilnehmer werden beim Erstellen der Arbeitskopie eingefügt; Anwesenheit und die Prüfung offener Aktionen hakst du selbst ab. „Verwenden“ erzeugt eine unabhängige, bearbeitbare Kopie mit Datum im Titel. Änderungen an der Vorlage ändern bereits erstellte Arbeitskopien nicht. Für ein tägliches Journal kannst du die Vorlage in den Workspace-Einstellungen auswählen; beim Erstellen erhält das Journal sein ausgewähltes Datum ohne zusätzliche Pflichtfelder.",
+            "text": "Daily · Team-Abstimmung hält seit dem letzten Daily, den heutigen Plan und Blocker in einer kurzen Tabelle fest. Trage nächste Schritte mit Verantwortlichen und Nachverfolgung ein. Die Teilnehmer werden beim Erstellen der Arbeitskopie eingefügt; Anwesenheit und die Prüfung offener Aktionen hakst du selbst ab. „Verwenden“ erzeugt eine unabhängige, bearbeitbare Kopie mit Datum im Titel. Änderungen an der Vorlage ändern bereits erstellte Arbeitskopien nicht. Für ein tägliches Journal kannst du die Vorlage in den Arbeitsbereich-Einstellungen auswählen; beim Erstellen erhält das Journal sein ausgewähltes Datum ohne zusätzliche Pflichtfelder.",
             "bold": false,
             "italic": false,
             "strike": false,
@@ -509,7 +415,7 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Im Ordnermenü fügt „Seiten hinzufügen“ vorhandene Dokumente hinzu. Suche die gewünschten Seiten, wähle sie aus und bestätige die Auswahl. „Neue Seite“ legt direkt aus dem Ordner heraus ein neues Dokument an. Unter „Andere hinzufügen“ stehen weitere angebotene Inhaltstypen zur Wahl. Ein Ordner kann dadurch verschiedene Zugänge zu zusammengehörigen Inhalten bündeln.",
+            "text": "Im Ordnermenü fügt „Seiten hinzufügen“ vorhandene Dokumente hinzu. Suche die gewünschten Seiten, wähle sie aus und bestätige die Auswahl. „Neues Dokument“ legt direkt aus dem Ordner heraus ein neues Dokument an. Unter „Andere hinzufügen“ stehen weitere angebotene Inhaltstypen zur Wahl. Ein Ordner kann dadurch verschiedene Zugänge zu zusammengehörigen Inhalten bündeln.",
             "bold": false,
             "italic": false,
             "strike": false,
@@ -831,7 +737,7 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Unter „Diagramme“ wählst du zunächst einen Diagrammtyp und erstellst ihn über die angebotene Schaltfläche. Beachte die Kennzeichnung als Alpha oder Beta. Im Diagramm wechselst du zwischen „Ansehen“, „Visuell“ und „Quelle“. Die visuelle Ansicht bietet typabhängige Werkzeuge; „Quelle“ zeigt den Mermaid-Text. Ändere ihn nur, wenn du mit dessen Syntax vertraut bist.",
+            "text": "Unter „Diagramme“ wählst du zunächst einen Diagrammtyp und erstellst ihn über die angebotene Schaltfläche. Beachte die Kennzeichnung als Alpha bei quellbasierten Diagrammtypen. Im Diagramm wechselst du zwischen „Ansehen“, „Visuell“ und „Quelle“. Die visuelle Ansicht bietet typabhängige Werkzeuge; „Quelle“ zeigt den Mermaid-Text. Ändere ihn nur, wenn du mit dessen Syntax vertraut bist.",
             "bold": false,
             "italic": false,
             "strike": false,
@@ -1042,7 +948,101 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Das Dokumentmenü enthält „Importieren“. Wähle dort das passende angebotene Format und folge der Dateiauswahl. Die verfügbaren Wege unterscheiden sich zwischen Dokumenten, Arbeitsbereichsarchiven und Datenbanken. Ein Import ersetzt keine Prüfung des übernommenen Inhalts: Kontrolliere anschließend Überschriften, Tabellen, Bilder, Anhänge und Verweise.",
+            "text": "Wähle den zur Quelle passenden Einstieg: Markdown erstellt Dokumente, Obsidian, Notion-Arbeitsbereiche und Confluence-Spaces erstellen einen neuen Arbeitsbereich, und einzelne Notion-Datenbanken oder CSV-Dateien erstellen eine Datenbank. Bewahre das Original auf und prüfe die übernommenen Inhalte.",
+            "bold": false,
+            "italic": false,
+            "strike": false,
+            "code": false,
+            "link": null
+          }
+        ]
+      },
+      {
+        "kind": "heading",
+        "level": 2,
+        "spans": [
+          {
+            "text": "Markdown-Dokument oder Sammlungs-ZIP",
+            "bold": false,
+            "italic": false,
+            "strike": false,
+            "code": false,
+            "link": null
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "text": "Bewahre die Originaldateien auf. Wähle im Menü oben rechts eines geöffneten Dokuments Importieren → Markdown-Dateien für eine .md-Datei oder Markdown mit Mediendateien für eine Sammlung als .zip. Erhalte relative Anhangspfade und Ordner im ZIP. Dieser Dokumentweg importiert direkt: Lies Abschlussmeldungen und Diagnosen und öffne das neue Dokument. Prüfe Überschriften, Zeilenumbrüche, Links, Tabellen und Bilder. Nicht unterstützte Verweise können als Quelltext erhalten bleiben; eine Abschlussmeldung beweist keine vollständige Übernahme.",
+            "bold": false,
+            "italic": false,
+            "strike": false,
+            "code": false,
+            "link": null
+          }
+        ]
+      },
+      {
+        "kind": "heading",
+        "level": 2,
+        "spans": [
+          {
+            "text": "Obsidian-Vault als ZIP",
+            "bold": false,
+            "italic": false,
+            "strike": false,
+            "code": false,
+            "link": null
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "text": "Packe Notizen und Anhänge so ins ZIP, dass der Vault-Inhalt an der Archivwurzel liegt; ein einzelner umschließender Ordner bleibt erhalten. Wähle in der Arbeitsbereich-Auswahl Arbeitsbereich importieren, dann Obsidian-Vault und das ZIP. Prüfe Dokumente, Ressourcen und Diagnosen in der Vorschau. Einstellungen in .obsidian, Papierkorb und Betriebssystem-Metadaten werden ausgeschlossen. Nicht unterstützte Inhalte können normalisiert oder als Wiederherstellungsquelle statt als bearbeitbare Blöcke erhalten bleiben. Bestätige angezeigte Änderungen und wähle Arbeitsbereich erstellen und Arbeitsbereich öffnen. Es entsteht ein neuer Arbeitsbereich, keine Zusammenführung. Öffne eine Notiz, folge einem internen Link und prüfe Bild oder Anhang; ein relatives Inline-Bild kann Markdown-Quelltext bleiben.",
+            "bold": false,
+            "italic": false,
+            "strike": false,
+            "code": false,
+            "link": null
+          }
+        ]
+      },
+      {
+        "kind": "heading",
+        "level": 2,
+        "spans": [
+          {
+            "text": "Notion-Datenbank als HTML/ZIP",
+            "bold": false,
+            "italic": false,
+            "strike": false,
+            "code": false,
+            "link": null
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "text": "Exportiere die betreffende Notion-Datenbank als HTML und bei Bedarf mit Dateien im ZIP. Öffne Datenbanken und dort das Kopfmenü → Als neue importieren → Notion HTML/ZIP. Wähle den Export und prüfe Feldtypen, Zeilen, zugeordnete Seiten und Diagnosen in der Vorschau. Übernimm mit Snapshot importieren. Öffne die neue Datenbank und prüfe Titel, Feldwerte und gegebenenfalls verknüpfte Zeileninhalte. Ansichtstypen, Zeilenvorlagen, synchronisierte Blöcke, Erwähnungen oder Rechte können fehlen; richte unterstützte Ansichten und Vorlagen anschließend ein. Es entsteht eine neue Datenbank ohne Überschreiben; beliebige Seiten oder vollständige Arbeitsbereiche werden nicht über den Dokumentdialog importiert.",
+            "bold": false,
+            "italic": false,
+            "strike": false,
+            "code": false,
+            "link": null
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "text": "Wird Vorschau oder Übernahme abgewiesen, behalte das Original und lies den Fehler. Brich ab, korrigiere oder begrenze die Quelle und prüfe erneut die Vorschau. Lösche weder Quelle noch bestehende Inhalte, um den Import zu erzwingen. Auch eine erfolgreiche Vorschau kann beim Übernehmen scheitern; melde den Fehler, statt von importierten Inhalten auszugehen.",
             "bold": false,
             "italic": false,
             "strike": false,

@@ -81,6 +81,8 @@ export type MermaidPageViewportTransition =
     };
 
 export type MermaidPageViewportProjection = {
+  /** Minimum height in px for passive Reading View display fitting. */
+  readonly minDisplayHeight?: number;
   /** Local previews can change navigation extents without resizing the owner. */
   readonly navigationRevision?: number;
   readonly mode: MermaidPageViewportMode;
@@ -88,6 +90,8 @@ export type MermaidPageViewportProjection = {
   readonly onPositionChange: (position: MermaidPageViewportPosition) => void;
   readonly onResolvedScaleChange: (scale: number) => void;
   readonly onZoomChange: (intent: MermaidPageZoomChangeIntent) => void;
+  /** True when the block is rendered in passive readonly Reading View and should fit full height without nested scrollbars. */
+  readonly passiveReadingFit?: boolean;
   readonly resolveCenterPosition: () => MermaidPageViewportPosition | null;
   readonly resolveNavigationGeometry: (
     scale: number,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** @vitest-environment happy-dom */
 
-import { DatabaseProfileKind } from "@myoxus/graphql";
+import { DatabaseProfileKind, ServerDeploymentType } from "@myoxus/graphql";
 import { createIdentifier, Framework } from "@myoxus/infra";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -9,6 +9,23 @@ import type { WorkspaceServerService } from "../server";
 import type { WorkspaceService } from "../workspace";
 
 import { DatabasePagesService } from "./database-pages-service";
+
+const socketStatusListeners = vi.hoisted(
+  () => new Set<(status: string) => void>(),
+);
+
+vi.mock("@myoxus/storage/cloud", () => ({
+  SocketConnection: class MockSocketConnection {
+    onStatusChanged(listener: (status: string) => void) {
+      socketStatusListeners.add(listener);
+      return () => {
+        socketStatusListeners.delete(listener);
+      };
+    }
+    connect() {}
+    disconnect() {}
+  },
+}));
 
 function databaseSummary(id: string) {
   return {
@@ -43,14 +60,23 @@ const WorkspaceServerForTest = createIdentifier<WorkspaceServerService>(
 const providers: Array<{ dispose(): void }> = [];
 const gql = vi.fn();
 
-function createService(graphql = gql) {
+function createService(graphql = gql, options: { withSocket?: boolean } = {}) {
   const framework = new Framework();
   const testFramework = framework as any;
   testFramework.service(WorkspaceForTest, {
     workspace: { id: "workspace-1" },
   });
   testFramework.service(WorkspaceServerForTest, {
-    server: { gql: graphql, config$: { value: null } },
+    server: {
+      id: "server-1",
+      baseUrl: "http://localhost:3001",
+      gql: graphql,
+      config$: {
+        value: options.withSocket
+          ? { type: ServerDeploymentType.Standalone }
+          : null,
+      },
+    },
   });
   framework.service(DatabasePagesService, [
     WorkspaceForTest,
@@ -61,7 +87,10 @@ function createService(graphql = gql) {
   return provider.get(DatabasePagesService);
 }
 
-beforeEach(() => gql.mockReset());
+beforeEach(() => {
+  gql.mockReset();
+  socketStatusListeners.clear();
+});
 afterEach(() => providers.splice(0).forEach((provider) => provider.dispose()));
 
 describe("DatabasePagesService", () => {
@@ -224,5 +253,68 @@ describe("DatabasePagesService", () => {
     });
     await obsolete.promise;
     expect(service.state$("active").value.records[0]?.id).toBe("current");
+  });
+
+  test("recovers an unconfirmed initial error on window focus via loading state instead of refreshing", async () => {
+    const recovery = deferred<{
+      workspace: {
+        databasePageIdentities: ReturnType<typeof databaseSummary>[];
+      };
+    }>();
+    gql
+      .mockRejectedValueOnce(new Error("transient gateway timeout"))
+      .mockReturnValueOnce(recovery.promise);
+
+    const service = createService();
+    service.acquire("active");
+    await vi.waitFor(() =>
+      expect(service.state$("active").value.status).toBe("error"),
+    );
+
+    const observedStatuses: string[] = [];
+    const sub = service.state$("active").subscribe((state) => {
+      observedStatuses.push(state.status);
+    });
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(gql).toHaveBeenCalledTimes(2));
+    expect(service.state$("active").value.status).toBe("loading");
+    expect(observedStatuses).not.toContain("refreshing");
+
+    recovery.resolve({
+      workspace: { databasePageIdentities: [databaseSummary("recovered-db")] },
+    });
+    await recovery.promise;
+    await vi.waitFor(() =>
+      expect(service.state$("active").value.status).toBe("ready"),
+    );
+    expect(service.state$("active").value.records[0]?.id).toBe("recovered-db");
+    sub.unsubscribe();
+  });
+
+  test("recovers an errored initial load on the first WebSocket connected event without waiting for reconnect", async () => {
+    gql
+      .mockRejectedValueOnce(new Error("initial startup 503"))
+      .mockResolvedValueOnce({
+        workspace: {
+          databasePageIdentities: [databaseSummary("ws-recovered")],
+        },
+      });
+
+    const service = createService(gql, { withSocket: true });
+    service.acquire("active");
+    await vi.waitFor(() =>
+      expect(service.state$("active").value.status).toBe("error"),
+    );
+    expect(socketStatusListeners.size).toBe(1);
+
+    for (const listener of socketStatusListeners) {
+      listener("connected");
+    }
+
+    await vi.waitFor(() =>
+      expect(service.state$("active").value.status).toBe("ready"),
+    );
+    expect(service.state$("active").value.records[0]?.id).toBe("ws-recovered");
+    expect(gql).toHaveBeenCalledTimes(2);
   });
 });

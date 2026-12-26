@@ -78,11 +78,14 @@ export default function LinkMenu({
       if (event.key === "Escape") {
         event.preventDefault();
         dismiss();
+        if (effectiveReadonly) {
+          a.el.blur();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [dismiss, editing]);
+  }, [a.el, dismiss, editing, effectiveReadonly]);
   usePageFloatingAnchor({
     active: true,
     reference: a.el,

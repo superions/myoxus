@@ -494,7 +494,7 @@ export function TrashPage() {
       <WB.ViewIcon icon="trash" />
       <WB.ViewHeader>
         <TrashHeader
-          canEmptyTrash={!isEmpty && canManage}
+          canEmptyTrash={totalCount > 0 && canManage}
           itemCount={totalCount}
           onEmptyTrash={onEmpty}
         />

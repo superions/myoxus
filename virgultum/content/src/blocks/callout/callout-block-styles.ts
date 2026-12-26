@@ -28,6 +28,14 @@ export const calloutBlockStyles = `
     block-size: 1lh;
     line-height: 1;
     position: relative;
+    background: color-mix(in srgb, var(--myoxus-text-primary-color) 7%, transparent);
+    border-radius: var(--mantine-radius-sm);
+  }
+
+  :root:not([data-theme="dark"]):not([data-mantine-color-scheme="dark"])
+    myoxus-callout
+    [data-callout-icon] {
+    filter: drop-shadow(0 0.5px 1px rgba(0, 0, 0, 0.22));
   }
 
   myoxus-callout

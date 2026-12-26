@@ -3,8 +3,14 @@
  * @vitest-environment happy-dom
  */
 
-import { cleanup, render, screen } from "@testing-library/react";
-import type { ReactElement } from "react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { type MouseEvent, type ReactElement, useState } from "react";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { IconButton, MyoxusButton } from "./index";
@@ -191,5 +197,52 @@ describe("facade button accessible names", () => {
     );
     expect(disabledIcon.style.background).toBe("");
     expect(disabledIcon.style.color).toBe("");
+  });
+
+  test("tooltipOptions.disabled resets Mantine open state cleanly so pointer-click toggles do not pop back on blur", async () => {
+    function ToggleButton() {
+      const [reading, setReading] = useState(false);
+      const [suppressed, setSuppressed] = useState(false);
+      const onClick = (event: MouseEvent<HTMLButtonElement>) => {
+        if (event.detail > 0) setSuppressed(true);
+        setReading((prev) => !prev);
+      };
+      return (
+        <IconButton
+          data-testid="toggle-reading"
+          tooltip={reading ? "Switch to editing" : "Switch to reading"}
+          tooltipOptions={{ disabled: suppressed }}
+          onClick={onClick}
+          onPointerLeave={() => setSuppressed(false)}
+          onBlur={() => setSuppressed(false)}
+        >
+          <span aria-hidden="true" />
+        </IconButton>
+      );
+    }
+
+    renderWithProvider(<ToggleButton />);
+    const button = screen.getByTestId("toggle-reading");
+
+    // Hover opens the tooltip.
+    fireEvent.mouseEnter(button);
+    await screen.findByText("Switch to reading");
+
+    // Pointer click (detail > 0) suppresses and resets tooltip immediately.
+    fireEvent.click(button, { detail: 1 });
+    await waitFor(() => {
+      expect(screen.queryByText("Switch to editing")).toBeNull();
+      expect(screen.queryByText("Switch to reading")).toBeNull();
+    });
+
+    // Blur while pointer did not leave must NOT pop the tooltip back open.
+    fireEvent.blur(button);
+    expect(screen.queryByText("Switch to editing")).toBeNull();
+
+    // Pointer leave then re-hover restores normal hover tooltip behavior.
+    fireEvent.pointerLeave(button);
+    fireEvent.mouseLeave(button);
+    fireEvent.mouseEnter(button);
+    await screen.findByText("Switch to editing");
   });
 });

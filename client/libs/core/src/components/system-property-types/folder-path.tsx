@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { DocExplorerRowViewContext } from "@myoxus/core/components/explorer/pages-view/explorer-model";
 import type { DocRecord } from "@myoxus/core/modules/doc";
 import { OrganizeService } from "@myoxus/core/modules/organize";
 import { FolderIcon } from "@myoxus/icons/react";
 import { LiveData, useLiveData, useServiceOptional } from "@myoxus/infra";
 import * as UI from "@myoxus/ui-facade";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 
 const PATH_SEPARATOR = " / ";
 const NO_PATHS = new LiveData<string[][]>([]);
@@ -21,6 +22,8 @@ const compactPath = (path: readonly string[]) =>
 /** Folder placement of one document in Explorer rows and cards. */
 export function FolderPathDocListProperty({ doc }: { doc: DocRecord }) {
   const organize = useServiceOptional(OrganizeService);
+  const { view } = useContext(DocExplorerRowViewContext);
+  const isList = view === "list";
   const paths = useLiveData(
     useMemo(
       () =>
@@ -31,15 +34,24 @@ export function FolderPathDocListProperty({ doc }: { doc: DocRecord }) {
   );
   const [primary, ...others] = paths;
   if (!primary) return null;
+  const fullPrimary = primary.join(PATH_SEPARATOR);
   return (
-    <UI.BadgeList data-myoxus-ui-role="doc-list-folder-path">
-      <UI.BadgeListItem>
-        <UI.Tooltip content={primary.join(PATH_SEPARATOR)}>
-          <UI.Badge prefix={<FolderIcon />}>{compactPath(primary)}</UI.Badge>
+    <UI.BadgeList
+      data-myoxus-ui-role="doc-list-folder-path"
+      wrap={isList ? "nowrap" : "wrap"}
+    >
+      <UI.BadgeListItem
+        maxWidth={isList ? "11rem" : undefined}
+        shrinkable={isList}
+      >
+        <UI.Tooltip content={fullPrimary}>
+          <UI.Badge prefix={<FolderIcon />} truncate={isList}>
+            {compactPath(primary)}
+          </UI.Badge>
         </UI.Tooltip>
       </UI.BadgeListItem>
       {others.length > 0 ? (
-        <UI.BadgeListItem>
+        <UI.BadgeListItem fixed={isList}>
           <UI.Tooltip
             content={
               <UI.Stack gap={0}>
@@ -51,7 +63,7 @@ export function FolderPathDocListProperty({ doc }: { doc: DocRecord }) {
               </UI.Stack>
             }
           >
-            <UI.Badge>{`+${others.length}`}</UI.Badge>
+            <UI.Badge fixed={isList}>{`+${others.length}`}</UI.Badge>
           </UI.Tooltip>
         </UI.BadgeListItem>
       ) : null}

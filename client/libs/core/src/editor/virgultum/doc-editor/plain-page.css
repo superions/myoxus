@@ -224,6 +224,20 @@
   justify-content: center;
   flex: 0 0 auto;
   user-select: none;
+  background: color-mix(
+    in srgb,
+    var(--myoxus-text-primary-color) 7%,
+    transparent
+  );
+  border-radius: var(--mantine-radius-sm);
+}
+[data-callout-icon][hidden] {
+  display: none;
+}
+:root:not([data-theme="dark"]):not([data-mantine-color-scheme="dark"])
+  [data-page-callout]
+  [data-callout-icon] {
+  filter: drop-shadow(0 0.5px 1px rgba(0, 0, 0, 0.22));
 }
 [data-page-callout-readonly] [data-callout-icon] {
   inline-size: 1.5rem;

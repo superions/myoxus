@@ -17,6 +17,22 @@ export type DocListItemView = "grid" | "list" | "masonry";
 export type AllContentView = DocListItemView | "graph";
 export type ExplorerPreviewSize = "compact" | "large" | "normal";
 export type AllDocsViewMode = DocListItemView;
+export type ExplorerListDensity = "compact" | "medium" | "regular";
+
+export interface DocExplorerRowView {
+  readonly view: "card" | "list";
+  readonly density?: ExplorerListDensity;
+}
+
+/**
+ * Lightweight presentation context provided by `DocProperties` so individual
+ * property cells (`controls.tsx`, `folder-path.tsx`) adapt between single-row
+ * truncating list pills and multi-line card layouts without changing property
+ * registry signatures.
+ */
+export const DocExplorerRowViewContext = createContext<DocExplorerRowView>({
+  view: "list",
+});
 
 const BOOL_PREF_KEYS = [
   "showDocIcon",
@@ -24,6 +40,7 @@ const BOOL_PREF_KEYS = [
   "showMoreOperation",
   "showDragHandle",
   "quickFavorite",
+  "quickPublicStatus",
   "quickTrash",
   "quickSplit",
   "quickTab",
@@ -135,6 +152,7 @@ const presetFor = (mode: AllDocsViewMode): ExplorerDisplayPreference => ({
   orderBy: { desc: true, key: "updatedAt", type: "system" },
   previewSize: "normal",
   quickFavorite: true,
+  quickPublicStatus: false,
   showDocIcon: true,
   showDocPreview: true,
   showDragHandle: true,

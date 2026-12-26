@@ -315,6 +315,9 @@ export function renderMermaidGfxPageEditor({
       }));
     },
   };
+  const isPassiveReadingAuto = () =>
+    !embedded && Boolean(pageViewport.passiveReadingFit);
+  const passiveReadingAutoNow = isPassiveReadingAuto();
   // Every editable Document Page GFX family uses the same scoped pointer
   // owner. Family capabilities only decide whether its additional box mode is
   // exposed. Embedded Edgeless keeps its existing capability-driven tool.
@@ -357,30 +360,35 @@ export function renderMermaidGfxPageEditor({
       editable: !readonly,
       enableViewportNavigation: embedded && embeddedEditing,
       frameXYWH: resolution.ownerXYWH,
-      // View owns a fresh fitted presentation camera. An interaction in the
-      // editable viewport must not suppress the display viewport's initial fit.
-      // The persisted diagram geometry remains shared; only the camera state is
-      // intentionally mode-local.
-      isViewportUserPositioned: displayOnly
-        ? () => false
-        : isViewportUserPositioned,
+      // View and passive Reading View own a fresh fitted presentation camera.
+      // An interaction in the editable viewport must not suppress the display
+      // viewport's initial or responsive fit. The persisted diagram geometry
+      // remains shared; only the camera state is intentionally mode-local.
+      isViewportUserPositioned: () =>
+        displayOnly || isPassiveReadingAuto()
+          ? false
+          : isViewportUserPositioned(),
       minReadableZoom: minimumReadableZoom,
       ownerId: resolution.ownerId,
-      retainAutomaticViewportFit: embedded && readonly && !embeddedEditing,
+      retainAutomaticViewportFit:
+        (embedded && readonly && !embeddedEditing) || passiveReadingAutoNow,
       resolveFrameXYWH,
-      // Passive Notes and explicit Page Auto fit the complete diagram. Opened
-      // Notes retain their readable camera and use native navigation for overflow.
+      // Passive Notes, passive Reading View, and explicit Page Auto fit the
+      // complete diagram. Opened Notes retain their readable camera and use
+      // native navigation for overflow.
       resolveMinimumReadableZoom: () =>
         (embedded && readonly && !embeddedEditing) ||
-        (!embedded && pageViewport.state.zoom === "auto")
+        (!embedded && pageViewport.state.zoom === "auto") ||
+        isPassiveReadingAuto()
           ? null
           : typeOwnedMermaidMinimumReadableZoom(
               resolveVisualModel(),
               MERMAID_SCOPED_GFX_PAGE_MIN_READABLE_ZOOM,
             ),
-      // Embedded Edgeless is a fitted projection of the owner's persisted
-      // geometry. Page alone owns the interactive Page zoom/scroll state.
-      resolvePageZoom: () => (embedded ? "auto" : pageViewport.state.zoom),
+      // Embedded Edgeless and passive Reading View project a fitted diagram
+      // without fixed-zoom overflow; interactive Page owns zoom/scroll state.
+      resolvePageZoom: () =>
+        embedded || isPassiveReadingAuto() ? "auto" : pageViewport.state.zoom,
       resolveViewportPadding,
       resolvePageSelectableItems:
         !readonly && pageSelectionTools
@@ -418,12 +426,18 @@ export function renderMermaidGfxPageEditor({
       ? std.get(GfxControllerIdentifier).viewport.zoom
       : 1;
   const viewScale = Number.isFinite(outerZoom) && outerZoom > 0 ? outerZoom : 1;
+  const maxAutoViewportHeight = passiveReadingAutoNow
+    ? Math.max(
+        MERMAID_SCOPED_GFX_PAGE_MAX_VIEWPORT_HEIGHT,
+        Math.ceil((ownerBound.h + paddingTop + paddingBottom) / viewScale),
+      )
+    : Math.min(600, MERMAID_SCOPED_GFX_PAGE_MAX_VIEWPORT_HEIGHT);
   const autoViewportHeight = calculateMermaidVisualViewportHeight(
     ownerBound.h / viewScale,
-    displayOnly
+    displayOnly || passiveReadingAutoNow
       ? MERMAID_SCOPED_GFX_DISPLAY_MIN_VIEWPORT_HEIGHT
       : MERMAID_SCOPED_GFX_PAGE_MIN_VIEWPORT_HEIGHT,
-    Math.min(600, MERMAID_SCOPED_GFX_PAGE_MAX_VIEWPORT_HEIGHT),
+    maxAutoViewportHeight,
     paddingTop / viewScale,
     paddingBottom / viewScale,
     Math.max(1, minimumReadableZoom),

@@ -574,7 +574,9 @@ export const SurfaceListItem = forwardRef<HTMLElement, SurfaceListItemProps>(
             // Stack-backed lists may be height-constrained by a scrolling
             // rail. A semantic row must overflow that rail instead of
             // compressing and clipping its own title or metadata.
+            flexGrow: fullHeight ? 1 : undefined,
             flexShrink: 0,
+            flexBasis: fullHeight ? "auto" : undefined,
             flexDirection:
               layout === "row"
                 ? "row"
@@ -635,11 +637,12 @@ export const SurfaceListItemFrame = forwardRef<
       ref={ref as Ref<HTMLDivElement>}
       c={isPolymorphicFrame ? "inherit" : undefined}
       data-myoxus-ui-role={uiRole}
-      display={isPolymorphicFrame ? "block" : undefined}
+      display={isPolymorphicFrame ? "flex" : undefined}
       h={isPolymorphicFrame ? "100%" : undefined}
       pos="relative"
       w="100%"
       style={{
+        ...(isPolymorphicFrame ? { flexDirection: "column" } : {}),
         textDecoration: isPolymorphicFrame ? "none" : undefined,
         ...style,
       }}
@@ -769,6 +772,7 @@ export function SurfaceListItemMain({
   children,
   compact = false,
   grow = false,
+  reserveReadableWidth = false,
   style,
   "data-myoxus-ui-role": uiRole = "surface-list-item-main",
   ...props
@@ -777,6 +781,11 @@ export function SurfaceListItemMain({
     blockSize?: CSSProperties["blockSize"];
     compact?: boolean;
     grow?: boolean;
+    /**
+     * Protects primary title/preview text in dense list rows from being crushed
+     * by trailing metadata/tag clusters.
+     */
+    reserveReadableWidth?: boolean;
     "data-myoxus-ui-role"?: string;
   }
 >) {
@@ -788,12 +797,16 @@ export function SurfaceListItemMain({
       style={{
         display: "flex",
         flexDirection: "column",
-        flex: grow ? "1 1 auto" : undefined,
-        flexShrink: 10,
+        flex: reserveReadableWidth
+          ? "1 1 15rem"
+          : grow
+            ? "1 10 auto"
+            : "0 10 auto",
         blockSize,
         height: blockSize ? undefined : "100%",
         justifyContent: "center",
-        minWidth: 0,
+        minWidth: reserveReadableWidth ? "min(11rem, 100%)" : 0,
+        overflow: "hidden",
         ...style,
       }}
     >
@@ -912,17 +925,20 @@ export function SurfaceListCardHeader({
   );
 }
 
-type SurfaceListMetaLayout = "card" | "inline" | "row-cluster" | "row-group";
+type SurfaceListMetaLayout =
+  "card" | "inline" | "inline-timestamp" | "row-cluster" | "row-group";
 
 export function SurfaceListMeta({
   children,
   layout = "inline",
+  maxWidth,
   style,
   "data-myoxus-ui-role": uiRole = `surface-list-meta:${layout}`,
   ...props
 }: PropsWithChildren<
   HTMLAttributes<HTMLDivElement> & {
     layout?: SurfaceListMetaLayout;
+    maxWidth?: CSSProperties["maxWidth"];
     "data-myoxus-ui-role"?: string;
   }
 >) {
@@ -933,24 +949,36 @@ export function SurfaceListMeta({
       gap: "var(--mantine-spacing-sm)",
     },
     inline: {
+      alignItems: "center",
       display: "flex",
       flexShrink: 0,
       minWidth: 0,
     },
-    "row-cluster": {
+    "inline-timestamp": {
+      alignItems: "center",
       display: "flex",
-      flexShrink: 1.5,
-      gap: "var(--mantine-spacing-sm)",
+      flexShrink: 0,
+      fontVariantNumeric: "tabular-nums",
+      justifyContent: "flex-end",
+      minWidth: "5.5rem",
+    },
+    "row-cluster": {
+      alignItems: "center",
+      display: "flex",
+      flex: "0 1 auto",
+      gap: "var(--mantine-spacing-xs)",
       justifyContent: "flex-end",
       minWidth: 0,
+      overflow: "hidden",
     },
     "row-group": {
+      alignItems: "center",
       display: "flex",
-      flexGrow: 1,
-      flexShrink: 5,
-      gap: "calc(var(--mantine-spacing-sm) + var(--mantine-spacing-2xs))",
+      flex: "0 1 auto",
+      gap: "var(--mantine-spacing-xs)",
       justifyContent: "flex-end",
       minWidth: 0,
+      overflow: "hidden",
     },
   };
   return (
@@ -960,6 +988,7 @@ export function SurfaceListMeta({
       data-myoxus-ui-role={uiRole}
       style={{
         ...layoutStyle[layout],
+        ...(maxWidth !== undefined ? { maxWidth } : undefined),
         ...style,
       }}
     >

@@ -95,6 +95,8 @@ describe("Workspace navigation", () => {
     expect(primary).toContain("<AllPagesLink />");
     expect(primary).toContain("export function WorkspaceViewsNavigation");
     expect(primary).toContain("<JournalLink />");
+    expect(primary).toContain("icon={<TodayIcon />}");
+    expect(primary).not.toContain("DocDisplayMetaService");
     expect(primary).toContain("<DiagramsLink />");
     expect(primary).not.toContain("GraphButton");
     expect(library).toContain("<CollectionsLink");

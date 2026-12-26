@@ -1,4 +1,5 @@
 import {
+  formatLocalizedJournalWeekday,
   JOURNAL_DATE_FORMAT,
   JournalService,
 } from "@myoxus/core/modules/journal";
@@ -37,9 +38,9 @@ export function getDateFromUrl(location: Location): string {
 }
 
 function JournalPlaceholderTitle({ dateString }: { dateString: string }) {
+  const t = useI18n();
   const localizedDate = i18nTime(dateString, { absolute: { accuracy: "day" } });
-  const parsed = dayjs(dateString);
-  const isToday = parsed.isSame(dayjs(), "day");
+  const weekday = formatLocalizedJournalWeekday(dateString, t.language);
 
   return (
     <Stack
@@ -55,9 +56,9 @@ function JournalPlaceholderTitle({ dateString }: { dateString: string }) {
       >
         <span data-testid="date">{localizedDate}</span>
       </MyoxusTitle>
-      {!isToday ? (
+      {weekday ? (
         <Badge data-myoxus-ui-role="journal-placeholder-weekday">
-          {parsed.format("dddd")}
+          {weekday}
         </Badge>
       ) : null}
     </Stack>

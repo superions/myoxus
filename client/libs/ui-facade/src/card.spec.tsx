@@ -438,6 +438,58 @@ describe("Surface list facade primitive", () => {
     );
     expect(screen.getByTestId("selection").dataset.active).toBe("true");
   });
+
+  test("SurfaceList list-row geometry, inline-timestamp, polymorphic card flex frame, and nowrap BadgeList", () => {
+    render(
+      <MyoxusUIProvider>
+        <SurfaceListItemFrame
+          component="a"
+          href="#card"
+          data-testid="link-frame"
+        >
+          <SurfaceListItem fullHeight layout="row" data-testid="row-item">
+            <SurfaceListItemMain
+              reserveReadableWidth
+              data-testid="readable-main"
+            >
+              Title
+            </SurfaceListItemMain>
+            <SurfaceListMeta layout="row-cluster" data-testid="cluster">
+              <SurfaceListMeta layout="row-group" data-testid="group">
+                <BadgeList wrap="nowrap" data-testid="nowrap-badges">
+                  <BadgeListItem>
+                    <Badge truncate data-testid="trunc-badge">
+                      Very long badge label
+                    </Badge>
+                  </BadgeListItem>
+                </BadgeList>
+              </SurfaceListMeta>
+            </SurfaceListMeta>
+            <SurfaceListMeta layout="inline-timestamp" data-testid="ts">
+              2m ago
+            </SurfaceListMeta>
+          </SurfaceListItem>
+        </SurfaceListItemFrame>
+      </MyoxusUIProvider>,
+    );
+
+    const linkFrame = screen.getByTestId("link-frame");
+    expect(linkFrame.style.flexDirection).toBe("column");
+    const main = screen.getByTestId("readable-main");
+    expect(main.style.overflow).toBe("hidden");
+    expect(main.style.minWidth).toBe("min(11rem, 100%)");
+    expect(screen.getByTestId("cluster").style.overflow).toBe("hidden");
+    expect(screen.getByTestId("group").style.overflow).toBe("hidden");
+    const ts = screen.getByTestId("ts");
+    expect(ts.style.minWidth).toBe("5.5rem");
+    expect(ts.style.fontVariantNumeric).toBe("tabular-nums");
+    expect(ts.style.justifyContent).toBe("flex-end");
+    const badgeList = screen.getByTestId("nowrap-badges");
+    expect(badgeList.style.overflow).toBe("hidden");
+    expect(badgeList.style.minWidth).toBe("0");
+    expect(badgeList.style.getPropertyValue("--group-wrap")).toBe("nowrap");
+    expect(screen.getByTestId("trunc-badge").style.overflow).toBe("hidden");
+  });
 });
 
 describe("Filter chip facade primitive", () => {
@@ -867,9 +919,9 @@ describe("Surface chrome facade primitives", () => {
   });
 
   test("FloatingActionDock and FloatingActionTrigger own persistent action chrome", () => {
-    render(
+    const { rerender } = render(
       <MyoxusUIProvider>
-        <FloatingActionDock elevated concealed data-testid="dock">
+        <FloatingActionDock elevation="banner" concealed data-testid="dock">
           <FloatingActionTrigger concealed aria-label="Ask AI">
             AI
           </FloatingActionTrigger>
@@ -880,7 +932,7 @@ describe("Surface chrome facade primitives", () => {
     const dock = screen.getByTestId("dock");
     const trigger = screen.getByRole("button", { name: "Ask AI" });
     expect(dock.dataset.myoxusUiRole).toBe("floating-action-dock");
-    expect(dock.dataset.elevated).toBe("true");
+    expect(dock.dataset.elevation).toBe("banner");
     expect(dock.dataset.concealed).toBe("true");
     expect(dock.classList.contains("myoxus-floating-action-dock")).toBe(true);
     expect(trigger.dataset.myoxusUiRole).toBe("button:floating-action-trigger");
@@ -890,6 +942,24 @@ describe("Surface chrome facade primitives", () => {
     expect(trigger.classList.contains("myoxus-floating-action-trigger")).toBe(
       true,
     );
+
+    rerender(
+      <MyoxusUIProvider>
+        <FloatingActionDock elevation="footer" data-testid="dock">
+          <FloatingActionTrigger aria-label="Ask AI">AI</FloatingActionTrigger>
+        </FloatingActionDock>
+      </MyoxusUIProvider>,
+    );
+    expect(screen.getByTestId("dock").dataset.elevation).toBe("footer");
+
+    rerender(
+      <MyoxusUIProvider>
+        <FloatingActionDock data-testid="dock">
+          <FloatingActionTrigger aria-label="Ask AI">AI</FloatingActionTrigger>
+        </FloatingActionDock>
+      </MyoxusUIProvider>,
+    );
+    expect(screen.getByTestId("dock").dataset.elevation).toBe("none");
   });
 
   test("FloatingActionTrigger chooses the wide action on desktop", () => {

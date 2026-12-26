@@ -44,14 +44,12 @@ import {
 import { SystemPropertyTypes } from "../../system-property-types";
 import { WorkspacePropertyTypes } from "../../workspace-property-types";
 import { getExplorerPropertyDocListPlacement } from "../docs-view/property-placement";
-import {
-  AllDocsPublicStatusAction,
-  ExplorerWorkspaceSettingsPermissionProvider,
-} from "../docs-view/public-status-action";
+import { ExplorerWorkspaceSettingsPermissionProvider } from "../docs-view/public-status-action";
 import {
   type ExplorerItemComponentProps,
   ExplorerItemsView,
   ExplorerListDensityContext,
+  resolveListDensity,
 } from "../explorer-items-view";
 import { ExplorerSelectionToolbar } from "../selection-toolbar";
 import {
@@ -63,8 +61,10 @@ import {
 } from "./explorer-actions";
 import {
   DocExplorerContext,
+  DocExplorerRowViewContext,
   type DocListItemProps,
   EXPLORER_MORE_MENU_OFFSET,
+  type ExplorerListDensity,
   type ExplorerPropertyEntry,
   type ExplorerSearchHitContext,
   generateExplorerPropertyList,
@@ -87,7 +87,7 @@ function isDatabaseRowSearchHit(
   return Boolean(searchHit?.isDatabaseRow || searchHit?.route);
 }
 
-export type DocListDensity = "compact" | "medium" | "regular";
+export type DocListDensity = ExplorerListDensity;
 type DivAttrs = HTMLAttributes<HTMLDivElement>;
 const BASE_ITEM = {
   component: "div",
@@ -104,13 +104,26 @@ export const StackProperty = ({
 }: {
   children?: ReactNode;
   icon?: ReactNode | null;
-}) => (
-  <UI.BadgeList>
-    <UI.BadgeListItem>
-      <UI.Badge prefix={icon ?? undefined}>{children}</UI.Badge>
-    </UI.BadgeListItem>
-  </UI.BadgeList>
-);
+}) => {
+  const { view } = useContext(DocExplorerRowViewContext);
+  const isList = view === "list";
+  const title =
+    typeof children === "string" || typeof children === "number"
+      ? String(children)
+      : undefined;
+  return (
+    <UI.BadgeList
+      maxWidth={isList ? "10.5rem" : undefined}
+      wrap={isList ? "nowrap" : "wrap"}
+    >
+      <UI.BadgeListItem shrinkable={isList}>
+        <UI.Badge prefix={icon ?? undefined} title={title} truncate={isList}>
+          {children}
+        </UI.Badge>
+      </UI.BadgeListItem>
+    </UI.BadgeList>
+  );
+};
 
 export const DocGroupSelection = ({ groupId }: { groupId: string }) => {
   const t = useI18n();
@@ -398,6 +411,7 @@ const DocProperties = memo(function DocProperties({
       ),
     };
   }, [props, view]);
+  const rowView = useMemo(() => ({ density, view }), [density, view]);
   if (!doc) return null;
   const shown = (e: ExplorerPropertyEntry) => {
     if (e.systemProperty && keys?.includes(`system:${e.systemProperty.type}`)) {
@@ -439,11 +453,12 @@ const DocProperties = memo(function DocProperties({
     )
       return null;
     const inlineProp = sp ? sp.type : view === "list" ? wp?.type : undefined;
+    const isTimestamp = sp?.type === "createdAt" || sp?.type === "updatedAt";
     return (
       <UI.SurfaceListMeta
         data-myoxus-list-inline-property={inlineProp}
         key={key}
-        layout="inline"
+        layout={isTimestamp ? "inline-timestamp" : "inline"}
       >
         <PropertyCell doc={doc} entry={e} />
       </UI.SurfaceListMeta>
@@ -462,18 +477,28 @@ const DocProperties = memo(function DocProperties({
       return null;
     }
     return (
-      <UI.SurfaceListMeta layout="card">
-        {nonTimestampInlined}
-        {stacked}
-        {tagNode}
-      </UI.SurfaceListMeta>
+      <DocExplorerRowViewContext.Provider value={rowView}>
+        <UI.SurfaceListMeta layout="card">
+          {nonTimestampInlined}
+          {stacked}
+          {tagNode}
+        </UI.SurfaceListMeta>
+      </DocExplorerRowViewContext.Provider>
     );
   }
+  const hasClusterContent = stacked.length > 0 || Boolean(tagNode);
   return (
-    <>
-      {density === "regular" ? (
-        <UI.SurfaceListMeta layout="row-cluster">
-          <UI.SurfaceListMeta layout="row-group">{stacked}</UI.SurfaceListMeta>
+    <DocExplorerRowViewContext.Provider value={rowView}>
+      {density !== "compact" && hasClusterContent ? (
+        <UI.SurfaceListMeta
+          layout="row-cluster"
+          maxWidth={density === "regular" ? "44%" : "34%"}
+        >
+          {stacked.length > 0 ? (
+            <UI.SurfaceListMeta layout="row-group">
+              {stacked}
+            </UI.SurfaceListMeta>
+          ) : null}
           {tagNode ? (
             <UI.SurfaceListMeta layout="row-group">
               {tagNode}
@@ -482,7 +507,7 @@ const DocProperties = memo(function DocProperties({
         </UI.SurfaceListMeta>
       ) : null}
       {inlined}
-    </>
+    </DocExplorerRowViewContext.Provider>
   );
 });
 
@@ -726,13 +751,6 @@ const DocPreview = memo(function DocPreview(p: DocPreviewProps) {
   );
 });
 
-const resolveListDensity = (width: number): DocListDensity =>
-  width > 0 && width <= 560
-    ? "compact"
-    : width > 0 && width <= 750
-      ? "medium"
-      : "regular";
-
 const QuickActionBar = memo(function QuickActionBar({
   actions,
   doc,
@@ -748,11 +766,15 @@ const QuickActionBar = memo(function QuickActionBar({
     <>
       {actions
         .filter((entry) => Boolean(prefs?.[entry.key]))
-        .map(({ Component, key, name }) => (
-          <UI.Tooltip key={key} content={t.t(name)}>
-            <Component aria-label={t.t(name)} doc={doc} size={size} />
-          </UI.Tooltip>
-        ))}
+        .map(({ Component, key, name, selfManagedTooltip }) =>
+          selfManagedTooltip ? (
+            <Component key={key} doc={doc} size={size} />
+          ) : (
+            <UI.Tooltip key={key} content={t.t(name)}>
+              <Component aria-label={t.t(name)} doc={doc} size={size} />
+            </UI.Tooltip>
+          ),
+        )}
     </>
   );
 });
@@ -901,7 +923,11 @@ const ListViewDocBody = memo(function ListViewDocBody({
         />
       )}
       <DocIcon id={docId} size="md" />
-      <UI.SurfaceListItemMain compact={density === "compact"} grow>
+      <UI.SurfaceListItemMain
+        compact={density === "compact"}
+        grow
+        reserveReadableWidth={density !== "compact"}
+      >
         <DocTitle
           data-myoxus-ui-role="doc-list-title"
           data-testid="doc-list-item-title"
@@ -909,11 +935,9 @@ const ListViewDocBody = memo(function ListViewDocBody({
         />
         <DocPreview id={docId} />
       </UI.SurfaceListItemMain>
-      <UI.SurfaceListSpacer />
       <DocProperties density={density} docId={docId} view="list" />
       {isDatabaseRowHit ? null : (
         <>
-          <AllDocsPublicStatusAction docId={docId} />
           <QuickActionBar actions={listQuickActions} doc={doc} size="small" />
           <MoreMenuButton
             contentOptions={EXPLORER_MORE_MENU_OFFSET}
@@ -1049,7 +1073,6 @@ export const CardViewDoc = memo(function CardViewDoc({
           tooltip={readTip}
         />
       ) : null}
-      <AllDocsPublicStatusAction docId={docId} />
       <QuickActionBar actions={quickActions} doc={doc} />
       {selecting ? (
         <DocSelectionCheckbox

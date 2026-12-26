@@ -143,16 +143,97 @@ describe("DocumentHoverPreview", () => {
       }),
     );
 
+    // Quick actions dismiss the hover card; re-hover to test the next action.
+    await waitFor(() => {
+      expect(rendered.queryByTestId("document-hover-preview-body")).toBeNull();
+    });
+
+    fireEvent.mouseEnter(target);
+    await rendered.findByTestId("document-hover-preview-body");
     fireEvent.click(rendered.getByTestId("hover-preview-open-split"));
     expect(openDoc).toHaveBeenCalledWith(
       expect.objectContaining({ docId: "doc-1" }),
       { at: "beside" },
     );
 
+    fireEvent.mouseEnter(target);
+    await rendered.findByTestId("document-hover-preview-body");
     fireEvent.click(rendered.getByTestId("hover-preview-open-doc"));
     expect(openDoc).toHaveBeenCalledWith(
       expect.objectContaining({ docId: "doc-1" }),
     );
+  });
+
+  test("dismisses hover preview deterministically on outside pointermove, pointerdown, scroll, and window blur", async () => {
+    setupServices("always");
+
+    const rendered = render(
+      <MyoxusUIProvider env="test">
+        <div data-testid="outside-document">Document body</div>
+        <DocumentHoverPreview pageId="doc-1" openDelay={0} closeDelay={20}>
+          <div data-testid="hover-row-target">Sidebar row</div>
+        </DocumentHoverPreview>
+      </MyoxusUIProvider>,
+    );
+
+    const target = rendered.getByTestId("hover-row-target");
+    const outside = rendered.getByTestId("outside-document");
+
+    // 1. Outside pointermove (simulating missed mouseleave crossing sidebar border)
+    fireEvent.mouseEnter(target);
+    await rendered.findByTestId("document-hover-preview-body");
+    fireEvent.pointerMove(outside);
+    await waitFor(() => {
+      expect(rendered.queryByTestId("document-hover-preview-body")).toBeNull();
+    });
+
+    // 2. Outside pointerdown dismisses immediately
+    fireEvent.mouseEnter(target);
+    await rendered.findByTestId("document-hover-preview-body");
+    fireEvent.pointerDown(outside);
+    await waitFor(() => {
+      expect(rendered.queryByTestId("document-hover-preview-body")).toBeNull();
+    });
+
+    // 3. Outside scroll (capture phase) dismisses immediately
+    fireEvent.mouseEnter(target);
+    await rendered.findByTestId("document-hover-preview-body");
+    fireEvent.scroll(outside);
+    await waitFor(() => {
+      expect(rendered.queryByTestId("document-hover-preview-body")).toBeNull();
+    });
+
+    // 4. Window blur dismisses immediately
+    fireEvent.mouseEnter(target);
+    await rendered.findByTestId("document-hover-preview-body");
+    fireEvent.blur(window);
+    await waitFor(() => {
+      expect(rendered.queryByTestId("document-hover-preview-body")).toBeNull();
+    });
+
+    // 5. Continuous outside pointermove does not reset the closeDelay timer
+    fireEvent.mouseEnter(target);
+    await rendered.findByTestId("document-hover-preview-body");
+    fireEvent.pointerMove(outside);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    fireEvent.pointerMove(outside);
+    await waitFor(() => {
+      expect(rendered.queryByTestId("document-hover-preview-body")).toBeNull();
+    });
+
+    // 6. Moving pointer out of documentElement dismisses
+    fireEvent.mouseEnter(target);
+    await rendered.findByTestId("document-hover-preview-body");
+    fireEvent.mouseLeave(document.documentElement);
+    await waitFor(() => {
+      expect(rendered.queryByTestId("document-hover-preview-body")).toBeNull();
+    });
+
+    // 7. Native non-bubbling mouseenter (used by LazyDocumentHoverPreview in Document Graph) opens preview
+    act(() => {
+      target.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+    });
+    await rendered.findByTestId("document-hover-preview-body");
   });
 
   test("respects hoverPreviewMode 'off' and 'mod-key'", async () => {
@@ -228,9 +309,14 @@ describe("DocumentHoverPreview", () => {
     expect(target.getAttribute("aria-haspopup")).toBeNull();
     expect(target.getAttribute("aria-controls")).toBeNull();
 
+    const link = rendered.getByRole("link", { name: "Architecture RFC" });
+    link.focus();
+    expect(document.activeElement).toBe(link);
+
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => {
       expect(rendered.queryByTestId("document-hover-preview-body")).toBeNull();
     });
+    expect(document.activeElement).not.toBe(link);
   });
 });

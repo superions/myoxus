@@ -27,6 +27,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { ReadingSnapshotContext } from "../../virgultum/doc-editor/reading-snapshot-context";
 import {
   MermaidBlockShell,
+  MermaidEditorWorkbench,
   MermaidEmbeddedTitle,
 } from "./mermaid-editor-workbench";
 
@@ -351,5 +352,254 @@ describe("MermaidBlockShell managed template picker", () => {
         ),
       );
     });
+  });
+
+  test("MermaidEditorWorkbench fits gfx diagrams at full scaled height in passive Reading View and clears inline height overrides when exiting", async () => {
+    const onResolvedScaleChange = vi.fn();
+    const onPositionChange = vi.fn();
+    const baseState = createMermaidPageViewportState();
+
+    const makeProjection = (passiveReadingFit: boolean) => ({
+      minDisplayHeight: 240,
+      mode: "view" as const,
+      onAvailabilityChange: vi.fn(),
+      onPositionChange,
+      onResolvedScaleChange,
+      onZoomChange: vi.fn(),
+      passiveReadingFit,
+      resolveCenterPosition: () => null,
+      resolveNavigationGeometry: () => null,
+      state: baseState,
+    });
+
+    const rendered = render(
+      <I18nextProvider i18n={getOrCreateI18n()}>
+        <MyoxusUIProvider env="test">
+          <MermaidEditorWorkbench
+            pageViewport={makeProjection(true)}
+            pageViewportAdapter="gfx"
+            workareaLabel="Flowchart"
+          >
+            <div
+              className="myoxus-mermaid-gfx-editor"
+              data-mermaid-page-natural-height="1400"
+              data-mermaid-page-natural-width="1200"
+            />
+          </MermaidEditorWorkbench>
+        </MyoxusUIProvider>
+      </I18nextProvider>,
+    );
+
+    const scrollViewport = rendered.container.querySelector<HTMLElement>(
+      '[data-myoxus-ui-role="mermaid-page-scroll-viewport"] .mantine-ScrollArea-viewport',
+    )!;
+    const contentPlane = rendered.container.querySelector<HTMLElement>(
+      '[data-myoxus-ui-role="mermaid-page-content-plane"]',
+    )!;
+    const editor = rendered.container.querySelector<HTMLElement>(
+      ".myoxus-mermaid-gfx-editor",
+    )!;
+
+    Object.defineProperty(scrollViewport, "clientWidth", {
+      configurable: true,
+      value: 600,
+    });
+    Object.defineProperty(contentPlane, "offsetWidth", {
+      configurable: true,
+      value: 600,
+    });
+    Object.defineProperty(contentPlane, "offsetHeight", {
+      configurable: true,
+      value: 600,
+    });
+
+    rendered.rerender(
+      <I18nextProvider i18n={getOrCreateI18n()}>
+        <MyoxusUIProvider env="test">
+          <MermaidEditorWorkbench
+            pageViewport={{
+              ...makeProjection(true),
+              navigationRevision: 1,
+            }}
+            pageViewportAdapter="gfx"
+            workareaLabel="Flowchart"
+          >
+            <div
+              className="myoxus-mermaid-gfx-editor"
+              data-mermaid-page-natural-height="1400"
+              data-mermaid-page-natural-width="1200"
+            />
+          </MermaidEditorWorkbench>
+        </MyoxusUIProvider>
+      </I18nextProvider>,
+    );
+
+    // fitScale = min(1, 600 / 1200) = 0.5, fittedHeight = max(240, ceil(1400 * 0.5)) = 700px (above old 600px cap)
+    expect(editor.dataset.mermaidPassiveReadingFit).toBe("true");
+    expect(
+      editor.style.getPropertyValue("--myoxus-mermaid-gfx-passive-height"),
+    ).toBe("700px");
+    expect(editor.style.height).toBe("700px");
+    expect(contentPlane.style.width).toBe("600px");
+    expect(contentPlane.style.height).toBe("700px");
+    expect(onResolvedScaleChange).toHaveBeenCalledWith(0.5);
+    expect(onPositionChange).toHaveBeenCalledWith({
+      scrollLeft: 0,
+      scrollTop: 0,
+    });
+
+    // Exiting passive Reading View restores edit-mode ownership and removes passive height override.
+    rendered.rerender(
+      <I18nextProvider i18n={getOrCreateI18n()}>
+        <MyoxusUIProvider env="test">
+          <MermaidEditorWorkbench
+            pageViewport={{
+              ...makeProjection(false),
+              navigationRevision: 2,
+            }}
+            pageViewportAdapter="gfx"
+            workareaLabel="Flowchart"
+          >
+            <div
+              className="myoxus-mermaid-gfx-editor"
+              data-mermaid-page-natural-height="1400"
+              data-mermaid-page-natural-width="1200"
+            />
+          </MermaidEditorWorkbench>
+        </MyoxusUIProvider>
+      </I18nextProvider>,
+    );
+
+    expect(editor.dataset.mermaidPassiveReadingFit).toBeUndefined();
+    expect(
+      editor.style.getPropertyValue("--myoxus-mermaid-gfx-passive-height"),
+    ).toBe("");
+    expect(editor.style.height).toBe("");
+  });
+
+  test("MermaidEditorWorkbench fits dom diagrams in passive Reading View, re-expands when widening, and restores scrolling when exiting", async () => {
+    const onResolvedScaleChange = vi.fn();
+    const baseState = createMermaidPageViewportState();
+    const makeProjection = (
+      passiveReadingFit: boolean,
+      zoom: "auto" | 100 | 150 = 100,
+    ) => ({
+      minDisplayHeight: 240,
+      mode: "view" as const,
+      onAvailabilityChange: vi.fn(),
+      onPositionChange: vi.fn(),
+      onResolvedScaleChange,
+      onZoomChange: vi.fn(),
+      passiveReadingFit,
+      resolveCenterPosition: () => null,
+      resolveNavigationGeometry: () => null,
+      state: { ...baseState, zoom },
+    });
+
+    const rendered = render(
+      <I18nextProvider i18n={getOrCreateI18n()}>
+        <MyoxusUIProvider env="test">
+          <MermaidEditorWorkbench
+            pageViewport={makeProjection(true)}
+            pageViewportAdapter="dom"
+            workareaLabel="Timeline"
+          >
+            <div data-testid="dom-diagram-body" />
+          </MermaidEditorWorkbench>
+        </MyoxusUIProvider>
+      </I18nextProvider>,
+    );
+
+    const scrollViewport = rendered.container.querySelector<HTMLElement>(
+      '[data-myoxus-ui-role="mermaid-page-scroll-viewport"] .mantine-ScrollArea-viewport',
+    )!;
+    const contentPlane = rendered.container.querySelector<HTMLElement>(
+      '[data-myoxus-ui-role="mermaid-page-content-plane"]',
+    )!;
+
+    // Simulate a browser block where offsetWidth would inflate if CSS zoom < 1
+    // were still set during measurement.
+    let currentClientWidth = 600;
+    Object.defineProperty(scrollViewport, "clientWidth", {
+      configurable: true,
+      get: () => currentClientWidth,
+    });
+    Object.defineProperty(contentPlane, "offsetWidth", {
+      configurable: true,
+      get: () => {
+        const appliedZoom = Number(contentPlane.style.zoom);
+        return Number.isFinite(appliedZoom) &&
+          appliedZoom > 0 &&
+          appliedZoom < 1
+          ? Math.round(currentClientWidth / appliedZoom)
+          : 1000;
+      },
+    });
+    Object.defineProperty(contentPlane, "offsetHeight", {
+      configurable: true,
+      value: 800,
+    });
+
+    rendered.rerender(
+      <I18nextProvider i18n={getOrCreateI18n()}>
+        <MyoxusUIProvider env="test">
+          <MermaidEditorWorkbench
+            pageViewport={{
+              ...makeProjection(true),
+              navigationRevision: 1,
+            }}
+            pageViewportAdapter="dom"
+            workareaLabel="Timeline"
+          >
+            <div data-testid="dom-diagram-body" />
+          </MermaidEditorWorkbench>
+        </MyoxusUIProvider>
+      </I18nextProvider>,
+    );
+    expect(contentPlane.style.zoom).toBe("0.6");
+    expect(onResolvedScaleChange).toHaveBeenLastCalledWith(0.6);
+
+    // Widening the reading column (e.g. closing right Info sidebar) must reset
+    // zoom before measuring so the diagram re-expands to 0.9 instead of staying
+    // stuck at 0.6.
+    currentClientWidth = 900;
+    rendered.rerender(
+      <I18nextProvider i18n={getOrCreateI18n()}>
+        <MyoxusUIProvider env="test">
+          <MermaidEditorWorkbench
+            pageViewport={{
+              ...makeProjection(true),
+              navigationRevision: 2,
+            }}
+            pageViewportAdapter="dom"
+            workareaLabel="Timeline"
+          >
+            <div data-testid="dom-diagram-body" />
+          </MermaidEditorWorkbench>
+        </MyoxusUIProvider>
+      </I18nextProvider>,
+    );
+    expect(contentPlane.style.zoom).toBe("0.9");
+    expect(onResolvedScaleChange).toHaveBeenLastCalledWith(0.9);
+
+    // Explicit zoom (150%) exiting passive Reading View restores fixed zoom and scrollbars.
+    rendered.rerender(
+      <I18nextProvider i18n={getOrCreateI18n()}>
+        <MyoxusUIProvider env="test">
+          <MermaidEditorWorkbench
+            pageViewport={{
+              ...makeProjection(false, 150),
+              navigationRevision: 3,
+            }}
+            pageViewportAdapter="dom"
+            workareaLabel="Timeline"
+          >
+            <div data-testid="dom-diagram-body" />
+          </MermaidEditorWorkbench>
+        </MyoxusUIProvider>
+      </I18nextProvider>,
+    );
+    expect(contentPlane.style.zoom).toBe("1.5");
+    expect(onResolvedScaleChange).toHaveBeenLastCalledWith(1.5);
   });
 });

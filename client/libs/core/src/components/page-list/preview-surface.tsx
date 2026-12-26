@@ -137,11 +137,13 @@ function LazyTextPreview(p: PagePreviewProps) {
   const ref = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
-    if (!ref.current) return;
-    return observeIntersection(ref.current, (e) =>
-      setVisible(e.isIntersecting),
-    );
-  }, []);
+    if (visible || !ref.current) return;
+    return observeIntersection(ref.current, (e) => {
+      if (e.isIntersecting) {
+        setVisible(true);
+      }
+    });
+  }, [visible]);
   return (
     <Box component="span" ref={ref}>
       {visible ? <TextPreview {...p} /> : p.fallback}

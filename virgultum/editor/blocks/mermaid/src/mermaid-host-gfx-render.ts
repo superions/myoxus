@@ -417,7 +417,9 @@ export abstract class MermaidHostGfxRender extends MermaidHostGfxSync {
           this._reconcileScopedGfxSelectionViewport();
         },
         onProjectionOwnerViewportInteraction: () => {
-          if (!displayOnly) this._markScopedGfxViewportUserPositioned();
+          if (!displayOnly && !this._isPassiveReadingFit()) {
+            this._markScopedGfxViewportUserPositioned();
+          }
         },
         onProjectionOwnerViewportMove: () => {
           // Floating controls follow the live transform, including viewport resize.
@@ -466,7 +468,10 @@ export abstract class MermaidHostGfxRender extends MermaidHostGfxSync {
             completePendingCreatedSubgraphEdit();
             return;
           }
-          if (this._scopedGfxViewportUserPositioned) {
+          if (
+            this._scopedGfxViewportUserPositioned &&
+            !this._isPassiveReadingFit()
+          ) {
             const mode = displayOnly ? "view" : "visual";
             this._gfxViewportBridge.applyPageScroll(
               this._pageViewportState.positions[mode],

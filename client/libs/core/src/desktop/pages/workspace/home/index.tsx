@@ -625,7 +625,7 @@ export const WorkspaceHomePage = () => {
           width="data"
           data-myoxus-ui-role="workspace-home-content"
         >
-          <Stack gap="lg" w="100%">
+          <Stack gap="lg" pb="calc(var(--mantine-spacing-2xl) * 2)" w="100%">
             <Stack gap="xs">
               <MyoxusTitle order={1} typographySlot="page-title">
                 {workspaceName}

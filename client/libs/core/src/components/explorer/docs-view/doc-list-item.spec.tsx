@@ -7,14 +7,18 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   createDocExplorerContext,
+  DEFAULT_DISPLAY_PREFERENCES,
   DocExplorerContext,
+  MixId,
 } from "../pages-view/explorer-model";
+import { resolveListDensity } from "../explorer-items-view";
 import {
   applySelectionRange,
   CardViewDoc,
   ListViewDoc,
 } from "../pages-view/explorer-doc-item";
-import { MixId } from "../pages-view/explorer-model";
+import { PublicStatusTag } from "../../page-list/components/public-status-tag";
+import { PublicDocMode } from "@myoxus/graphql";
 
 const mounts = vi.hoisted(() => ({
   favorite: vi.fn(),
@@ -194,4 +198,39 @@ test("applySelectionRange includes ungrouped rows whose groupId is an empty stri
   const next = applySelectionRange(groups, ["doc-1"], anchor, cursor);
 
   expect(next).toEqual(["doc-1", "doc-2", "doc-3"]);
+});
+
+test("resolveListDensity maps smooth compact/medium/regular tiers (GVQ-A05)", () => {
+  expect(resolveListDensity(0)).toBe("regular");
+  expect(resolveListDensity(620)).toBe("compact");
+  expect(resolveListDensity(621)).toBe("medium");
+  expect(resolveListDensity(900)).toBe("medium");
+  expect(resolveListDensity(901)).toBe("regular");
+});
+
+test("quickPublicStatus defaults false across list/grid/masonry and PublicStatusTag switches lock vs globe", () => {
+  expect(DEFAULT_DISPLAY_PREFERENCES.list.quickPublicStatus).toBe(false);
+  expect(DEFAULT_DISPLAY_PREFERENCES.grid.quickPublicStatus).toBe(false);
+  expect(DEFAULT_DISPLAY_PREFERENCES.masonry.quickPublicStatus).toBe(false);
+
+  const { rerender } = render(
+    <MyoxusUIProvider>
+      <PublicStatusTag data-testid="pub-tag" mode={null} />
+    </MyoxusUIProvider>,
+  );
+  const privateBtn = screen.getByTestId("pub-tag");
+  expect(privateBtn.dataset.public).toBe("false");
+  const privateSvg = privateBtn.querySelector("svg")?.innerHTML ?? "";
+
+  rerender(
+    <MyoxusUIProvider>
+      <PublicStatusTag data-testid="pub-tag" mode={PublicDocMode.Page} />
+    </MyoxusUIProvider>,
+  );
+  const publicBtn = screen.getByTestId("pub-tag");
+  expect(publicBtn.dataset.public).toBe("true");
+  const publicSvg = publicBtn.querySelector("svg")?.innerHTML ?? "";
+  expect(privateSvg.length).toBeGreaterThan(0);
+  expect(publicSvg.length).toBeGreaterThan(0);
+  expect(privateSvg).not.toBe(publicSvg);
 });

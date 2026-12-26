@@ -10,6 +10,7 @@ import { JournalService } from "./services/journal";
 import { JournalDocService } from "./services/journal-doc";
 import { JournalStore } from "./store/journal";
 
+export { formatLocalizedJournalWeekday } from "./format-journal-weekday";
 export {
   JOURNAL_DATE_FORMAT,
   JournalService,

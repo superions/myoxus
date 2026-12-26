@@ -330,8 +330,7 @@ html[data-theme="dark"] .myoxus-app-container-root {
 .myoxus-document-title-row .doc-title-container {
   max-width: none;
   width: 100%;
-  padding-left: 0;
-  padding-right: 0;
+  padding: 0;
 }
 
 @media print {

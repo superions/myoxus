@@ -1,0 +1,241 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
+# Writing, reading and organizing knowledge
+
+[Documentation](../README.md) / [User guides](./README.md) · [Deutsch](./de/writing-and-organizing.md)
+
+Author rich structured documents in the Virgultum editor, switch smoothly
+between focused reading and collaborative editing, organize growing workspaces
+with Folders, Overviews, Collections, Tags and Daily Journals, and explore
+connections visually through the Document Graph.
+
+| Section                                                                                   | What it covers                                                                      |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| [Authoring in the Virgultum editor](#authoring-in-the-virgultum-editor)                   | Blocks, Slash menu (`/`), Callouts, links, embeds, math, footnotes and tables       |
+| [Reading view, Focus mode and Find & Replace](#reading-view-focus-mode-and-find--replace) | Safe browsing, status bar metrics, page width, heading folding and Find & Replace   |
+| [Organizing with Folders and Overviews](#organizing-with-folders-and-overviews)           | Nested folder links, manual sort and Folder Overview registers                      |
+| [Collections, Tags and Daily Journals](#collections-tags-and-daily-journals)              | Manual + rule-based Collections, shared Tag catalog, hierarchical tags and Journals |
+| [Document Graph](#document-graph)                                                         | Local Graph sidecard and Full Workspace Graph overview & filters                    |
+| [Keyboard shortcuts and presets](#keyboard-shortcuts-and-presets)                         | `Myoxus default` vs. `Obsidian-compatible` presets and custom bindings              |
+
+## Authoring in the Virgultum editor
+
+Every document starts with a **Page title** followed by composable **blocks**
+(paragraphs, headings, lists, callouts, tables, code, equations, images,
+diagrams and embedded views). Type `/` on an empty line to open the **Slash
+menu**, search by keyword, or press `Escape` to close it.
+
+### Slash menu (`/`) block groups
+
+| Category                           | Key blocks & actions                                                                                                                                                                                                                                                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Basic**                          | Text, **Heading 1–3** and submenu **Heading 4–6**, Small heading (**Eyebrow**), **Quote**, **Divider**, **Code block** (syntax highlighting), **Inline equation** (KaTeX), **Annotation**, **Footnote** and **Endnote**                                                                                            |
+| **Lists**                          | Bulleted list, Numbered list, **To-do list** (interactive checkboxes)                                                                                                                                                                                                                                              |
+| **Callouts**                       | **13 semantic callout types** (top-level: Callout/Note, Info, Tip, Warning; submenu: Abstract, Todo, Success, Question, Failure, Danger, Bug, Example, Quote)                                                                                                                                                      |
+| **Page & Links**                   | **New linked document**, **Link existing document** (also inline via `@` or `[[`)                                                                                                                                                                                                                                  |
+| **Content & Media**                | **Table**, **Image**, **Bookmark**, **File attachment**, inline **PDF** viewer, **Embed / Iframe** (YouTube, GitHub/GitLab/Forgejo, Figma, Loom), **Event**, **Table of contents**, **Display equation** (KaTeX), **Calculation table** (`/calc`), **Page directory**, **Page report**, **Embed section or block** |
+| **Diagrams**                       | **BPMN 2.0** process editor and **Mermaid** submenu (25 starter templates across 22 visual studios) — see [Diagrams and visual studios](./diagrams.md)                                                                                                                                                             |
+| **Date**                           | **Today**, **Tomorrow**, **Yesterday** (`YYYY-MM-DD`) and **Now** (`HH:MM`)                                                                                                                                                                                                                                        |
+| **Database** _(server workspaces)_ | **New task**, **Embed existing database**, **New table**, **New project**                                                                                                                                                                                                                                          |
+| **Actions & AI**                   | Move up/down, Copy, Duplicate, Delete, **Document fields / Template variables**, **Insert building block**, and **Ask AI** _(when enabled)_                                                                                                                                                                        |
+
+### Callouts, inline formatting and links
+
+- **Customize Callouts:** Select a callout to choose from **3 visual
+  appearances** (**Soft**, **Accent**, **Outline**), pick a background color or
+  custom icon/emoji, add an editable title, and make the callout **foldable**
+  with a default open or collapsed state.
+- **Formatting & Markdown shortcuts:** Select text to open the floating
+  formatting toolbar (Bold, Italic, Underline, Strikethrough, Inline code,
+  Link, 8 text colors, 5 highlight colors, label tones). Standard Markdown
+  prefixes work directly as you type: `# `–`###### `, `**bold**`, `*italic*`,
+  `~~strike~~`, `` `code` ``, ` ``` ` + Space, and `***`.
+- **Internal links & transclusions:** Type `@` or `[[` to link another document
+  or block without duplicating its content. Use **Embed section or block** to
+  transclude live synced content from another page. Internal links never grant
+  extra access — recipients still need permission to read the target.
+- **Footnotes, endnotes & annotations:** Footnotes typeset at the page foot in
+  PDF exports; endnotes collect at the end of the body. **Annotations**
+  (`%% … %%`) stay visible to editors while remaining hidden in public HTML and
+  PDF outputs.
+- **Page vs. Edgeless:** Press `Alt/Option + S` (or use the header toggle) to
+  switch a document between flowing **Page** mode and a freeform **Edgeless**
+  canvas without creating a separate copy.
+
+## Reading view, Focus mode and Find & Replace
+
+### Reading view vs. Editing view
+
+If you have edit rights on a Page document, toggle between **Editing mode** and
+**Reading mode** from the document header button, the bottom status bar, or
+`Cmd/Ctrl + Shift + E` (`Cmd/Ctrl + E` in the Obsidian-compatible preset):
+
+- **Reading mode** turns the page read-only so you can follow links, copy
+  snippets and scroll comfortably without accidental edits. Diagrams fit cleanly
+  to the reading column without fighting nested scrollbars.
+- Switching back to **Editing mode** immediately restores full block editing.
+  Reading mode is a personal view state and never changes document permissions.
+
+### Status bar, Page width, Focus mode & Heading folding
+
+The bottom **Document status bar** on Page documents shows:
+
+- Live **Sync status** indicator (`Synced`, `Saving`, `Offline`, `Pending
+offline edits`, `Session expired`)
+- **Word count**, **character count**, and **estimated reading time** (200 WPM)
+- Clickable **Backlinks counter** (opens **Links & references** in the right
+  sidebar)
+- **Standard / Full width** toggle (global default in **Settings → Editor**)
+- **Focus mode** toggle (`Cmd/Ctrl + Shift + \`) — hides both sidebars so the
+  document fills the viewport; exiting restores your prior sidebar state
+
+For long structured documents, open the **Structure** (outline) sidecard or run
+**Fold all** / **Unfold all** from the Command Palette to collapse or expand
+heading sections.
+
+### Find & Replace
+
+Press `Cmd/Ctrl + F` to open **Find** or `Cmd/Ctrl + Shift + H` (`Ctrl + H` on
+Windows/Linux, `Cmd + Option + F` on macOS) for **Find & Replace** in the right
+context panel. Any short single-line selection (up to 200 characters) pre-fills
+the search field automatically. In **Reading mode** or read-only documents,
+search works normally while replacement controls stay safely disabled.
+
+## Organizing with Folders and Overviews
+
+Myoxus separates **storage** from **navigation** — one document can appear in
+folders, collections, tags and favorites without being duplicated.
+
+### Folders
+
+Open **Folders** in the left sidebar to build nested hierarchies for documents,
+databases and sub-items:
+
+- Right-click the workspace root or any folder to create a **New folder**,
+  **Subfolder**, **New doc**, or **Add docs** (links existing documents into
+  the folder).
+- **Manual drag-and-drop ordering** is the default sort mode alongside optional
+  alphabetical/date sorting.
+- **Links vs. deletion:** Removing an item from a folder removes only its
+  folder placement — it does **not** delete the underlying document. Use **Move
+  to trash** on the document itself to delete it.
+
+### Workspace and Folder Overviews
+
+Every workspace root and every folder supports a dedicated **Overview** page
+combining editable introductory prose with a live **Register** (directory of
+contained documents and subfolders):
+
+- Configure the register to include nested subfolders, filter by **Tags** or
+  **Document metadata**, pick visible columns (Title, Document type, Status,
+  Version, Created by, Created at, Tags, Updated at) and choose default
+  sorting.
+- Folder overviews inherit workspace register defaults until customized.
+- Overviews support **Public publishing** (for a workspace or folder landing
+  page) and **OKF v0.3 bundle export/import** directly from their header menu.
+
+## Collections, Tags and Daily Journals
+
+### Collections (manual picks + dynamic rules)
+
+Open **Library → Collections → New collection** to combine two complementary
+ways of grouping documents:
+
+1. **Docs tab:** Hand-pick specific documents to include.
+2. **Rules tab:** Define live filter rules (such as tags, title or modification
+   date) so matching documents join automatically while trashed items and empty
+   journals stay excluded.
+
+A live preview shows the combined result before you save. Collections never
+modify or move their member documents.
+
+### Workspace Tags and Tag Explorer
+
+Myoxus maintains a single **Workspace Tag Catalog** (**Library → Tags**) shared
+across **both Documents and Database `Tags` cells**:
+
+- Assign tags to a document in the right-sidebar **Tags** panel, or manage
+  names, descriptions and the **9 semantic color roles** (`red`, `magenta`,
+  `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `grey`) in **Library →
+  Tags**.
+- **Hierarchical tags:** Include `/` in a tag name (for example
+  `project/alpha` or `ops/runbook`) to group tags automatically into collapsible
+  trees inside the left-sidebar **Tag explorer**.
+- **Reversible archiving:** Archiving a tag hides it from new selections while
+  keeping historical assignments visible and restorable. Only already-archived
+  tags can be permanently deleted (removing remaining assignments).
+
+### Daily Journals
+
+Open **Journals** in the left sidebar or press **`Alt + D`** to jump straight
+to today's journal (`YYYY-MM-DD`):
+
+- Use the right-sidebar **Journal** calendar picker to browse any past or
+  future day (paired with **Agenda** and daily **Activity** showing documents
+  created or edited on that date).
+- Select a **Journal template** in workspace settings so every newly created
+  daily note starts with your preferred structure automatically.
+- Configure calendar week numbers (CW/KW), first day of the week (`Monday` or
+  `Sunday`) and external calendar accounts under **Settings → Journal**.
+
+## Document Graph
+
+Myoxus builds an authoritative server-backed **Document Graph** combining
+document-to-document links and database-to-document references (unauthorized or
+deleted targets appear as safe placeholders without leaking titles):
+
+- **Local graph (right sidebar on any document):** Inspect direct neighbors
+  centered on the open page, switch between **1 hop** and **2 hops** depth,
+  filter by **Both directions**, **Incoming** or **Outgoing**, and jump
+  directly into the full graph with **Open in full graph**.
+- **Full workspace graph (`All content` → Graph view):** Explore workspace
+  connections across documents and databases, search and jump to any node,
+  switch between **Workspace overview** and **Focused neighborhood** (up to 3
+  hops), toggle **Show unlinked documents**, color nodes by **Tag**, **Status**
+  or **Document type**, switch **Auto / Dots / Cards** node display, and filter
+  by **Tags**, **Status**, **Document type** or **Classification**. Selecting
+  any node opens its connections in the right-sidebar **Document Graph
+  Details** panel.
+
+## Keyboard shortcuts and presets
+
+Open **Account Settings → Keyboard shortcuts** to search commands, switch
+keymap presets, or record custom overrides (automatic **Conflict** detection
+flags overlapping bindings; personal overrides always win over the active
+preset).
+
+### Keymap preset differences
+
+| Action                        | `Myoxus default`       | `Obsidian-compatible`  |
+| ----------------------------- | ---------------------- | ---------------------- |
+| Quick Search / Quick Switcher | `Cmd/Ctrl + K`         | `Cmd/Ctrl + O`         |
+| Command Palette (`>` mode)    | `Cmd/Ctrl + Shift + P` | `Cmd/Ctrl + P`         |
+| Toggle Reading / Editing view | `Cmd/Ctrl + Shift + E` | `Cmd/Ctrl + E`         |
+| Open Workspace Document Graph | _(unassigned)_         | `Cmd/Ctrl + G`         |
+| Open Today's Journal          | `Alt + D`              | `Alt + D`              |
+| Full-text Search Results      | `Cmd/Ctrl + Shift + F` | `Cmd/Ctrl + Shift + F` |
+
+### Essential everyday shortcuts
+
+| Category       | Action                                    | Shortcut                                                                                        |
+| -------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| **Navigation** | Toggle left sidebar                       | `Cmd/Ctrl + /`                                                                                  |
+| **Navigation** | Go back / Go forward                      | `Cmd/Ctrl + [` / `Cmd/Ctrl + ]`                                                                 |
+| **Navigation** | Open Settings                             | `Cmd/Ctrl + ,`                                                                                  |
+| **Navigation** | Toggle Focus mode                         | `Cmd/Ctrl + Shift + \`                                                                          |
+| **Navigation** | Switch Page ↔ Edgeless                    | `Alt/Option + S`                                                                                |
+| **Navigation** | Copy private link                         | `Cmd/Ctrl + Shift + C`                                                                          |
+| **Search**     | Find / Find & Replace                     | `Cmd/Ctrl + F` / `Cmd/Ctrl + Shift + H` _(also `Ctrl + H` Win/Linux, `Cmd + Option + F` macOS)_ |
+| **Editing**    | Undo / Redo                               | `Cmd/Ctrl + Z` / `Cmd + Shift + Z` _(macOS)_ or `Ctrl + Y` _(Win/Linux)_                        |
+| **Editing**    | Bold / Italic / Underline / Strikethrough | `Cmd/Ctrl + B` / `I` / `U` / `Cmd/Ctrl + Shift + S`                                             |
+| **Editing**    | Inline code / Code block                  | `Cmd/Ctrl + E` _(default preset)_ / `Cmd/Ctrl + Alt/Option + C`                                 |
+| **Editing**    | Body text & Headings H1–H6                | `Cmd + Option + 0..6` _(macOS)_ / `Ctrl + Shift + 0..6` _(Win/Linux)_                           |
+| **Editing**    | Indent / Outdent list                     | `Tab` / `Shift + Tab`                                                                           |
+| **Editing**    | Highlight selection                       | `Cmd/Ctrl + Shift + M`                                                                          |
+
+## Related guides
+
+- Structured records & tasks: [Databases, projects and tasks](./databases-and-tasks.md)
+- Spreadsheets, `/calc` tables & slides: [Spreadsheets and presentations](./spreadsheets-and-presentations.md)
+- Visual diagrams (Mermaid & BPMN 2.0): [Diagrams and visual studios](./diagrams.md)
+- Sharing, history & Typst PDF export: [Collaboration, sharing and publishing](./collaboration-and-publishing.md)

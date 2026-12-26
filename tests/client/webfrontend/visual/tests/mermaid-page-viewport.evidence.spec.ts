@@ -63,30 +63,30 @@ async function capture(page: Page, name: string) {
 }
 
 async function readGfxCamera(block: Locator) {
-  return block.locator("myoxus-surface").evaluate((element) => {
-    const viewport = (
-      element as HTMLElement & {
-        _gfx?: {
-          viewport?: {
-            centerX?: number;
-            centerY?: number;
-            zoom?: number;
-          };
-        };
-      }
-    )._gfx?.viewport;
-    if (
-      !Number.isFinite(viewport?.centerX) ||
-      !Number.isFinite(viewport?.centerY) ||
-      !Number.isFinite(viewport?.zoom)
-    ) {
-      throw new Error("Mermaid GFX camera is not measurable");
-    }
-    return {
-      centerX: viewport.centerX!,
-      centerY: viewport.centerY!,
-      zoom: viewport.zoom!,
+  return block.evaluate((element) => {
+    type MermaidHostWithBridge = HTMLElement & {
+      _gfxViewportBridge?: {
+        captureViewport?: () => {
+          center: [number, number];
+          zoom: number;
+        } | null;
+      };
     };
+    const host = element as MermaidHostWithBridge;
+    const captured = host._gfxViewportBridge?.captureViewport?.();
+    if (
+      captured &&
+      Number.isFinite(captured.center[0]) &&
+      Number.isFinite(captured.center[1]) &&
+      Number.isFinite(captured.zoom)
+    ) {
+      return {
+        centerX: captured.center[0],
+        centerY: captured.center[1],
+        zoom: captured.zoom,
+      };
+    }
+    throw new Error("Mermaid GFX camera is not measurable");
   });
 }
 

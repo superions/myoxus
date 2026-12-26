@@ -31,10 +31,13 @@ import {
 } from "react";
 import { Virtuoso } from "react-virtuoso";
 
-import type { DocListItemView } from "./pages-view/explorer-model";
-import type { ExplorerPreviewSize } from "./pages-view/explorer-model";
+import type {
+  DocListItemView,
+  ExplorerListDensity,
+  ExplorerPreviewSize,
+} from "./pages-view/explorer-model";
 
-export type ExplorerListDensity = "compact" | "medium" | "regular";
+export type { ExplorerListDensity };
 
 /**
  * Container-level list density measured once at the explorer list root so
@@ -44,10 +47,16 @@ export const ExplorerListDensityContext = createContext<
   ExplorerListDensity | undefined
 >(undefined);
 
-const resolveListDensity = (width: number): ExplorerListDensity =>
-  width > 0 && width <= 560
+/**
+ * Shared density tiers for Explorer list rows:
+ * - `regular` (`> 900px` or unmeasured `0`): full metadata cluster (`maxWidth: 44%`, max 2 tags + `+N`)
+ * - `medium` (`620px < width <= 900px`): compact cluster (`maxWidth: 34%`, max 1 tag + `+N`)
+ * - `compact` (`<= 620px`): hides secondary pill cluster so title & actions stay uncluttered
+ */
+export const resolveListDensity = (width: number): ExplorerListDensity =>
+  width > 0 && width <= 620
     ? "compact"
-    : width > 0 && width <= 750
+    : width > 0 && width <= 900
       ? "medium"
       : "regular";
 

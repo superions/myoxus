@@ -1,34 +1,46 @@
-# Myoxus user guides · Myoxus-Handbuch
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-[Documentation](../README.md)
+# Myoxus user guides · Myoxus-Benutzerdokumentation
 
-Write, organize, collaborate and publish. Start with the handbook for everyday
-tasks, or explore the guides below to see how Myoxus fits your work.
+[Documentation](../README.md) · [Deutsche Ausgabe](./de/README.md)
 
-## Read the handbook · Handbuch lesen
+Write, organize, analyze, collaborate and publish in Myoxus. Start with the
+task-oriented guides below (available in **English** and **Deutsch**), or read
+the compact step-by-step handbook.
 
-| Language · Sprache | Read online · Online lesen       | PDF                                                    |
-| ------------------ | -------------------------------- | ------------------------------------------------------ |
-| **English**        | [User guide](handbook/index.md)  | [Download PDF](handbook/myoxus-user-guide.pdf)         |
-| **Deutsch**        | [Handbuch](handbook/de/index.md) | [PDF herunterladen](handbook/de/myoxus-user-guide.pdf) |
+## Task-oriented user guides (English & Deutsch)
 
-Das Handbuch erklärt die Myoxus-Oberfläche: Dokumente und Blöcke, Ordner,
-Sammlungen und Tags, Datenbanken, Zusammenarbeit, Export und Wiederherstellung.
-Die Abbildungen zeigen die helle Oberfläche in der jeweiligen Sprache.
+| Topic                      | English                                                                  | Deutsch                                                                        | What you will learn                                                                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Getting started**        | [Getting started](./getting-started.md)                                  | [Schnelleinstieg](./de/getting-started.md)                                     | Sign in (Password, Magic Link, Passkeys, OIDC/SAML), personal vs. shared workspaces, `Explore Myoxus`, navigation and appearance                                                 |
+| **Writing & organizing**   | [Writing, reading & organizing](./writing-and-organizing.md)             | [Schreiben, Lesen & Organisieren](./de/writing-and-organizing.md)              | Virgultum block editor, Slash menu, Callouts, Reading view, Focus mode, Find & Replace, Folders & Overviews, Collections, Tags, Daily Journals, Document Graph and shortcuts     |
+| **Databases & tasks**      | [Databases, projects & tasks](./databases-and-tasks.md)                  | [Datenbanken, Projekte & Aufgaben](./de/databases-and-tasks.md)                | All 29 typed fields, 8 database views (Table, Kanban, List, Gallery, Calendar, Timeline, Gantt, Progress), saved vs. personal views, Projects, Tasks, recurrence and automations |
+| **Spreadsheets & slides**  | [Spreadsheets & presentations](./spreadsheets-and-presentations.md)      | [Tabellenkalkulation & Präsentationen](./de/spreadsheets-and-presentations.md) | Workbooks, localized formulas (EN/DE/FR/ES), `/calc` live calculation tables on pages, XLSX fidelity, Presentation Studio, slide transitions and PPTX/PDF export                 |
+| **Migrating & importing**  | [Migrating & importing](./migrating-and-importing.md)                    | [Umstieg & Import](./de/migrating-and-importing.md)                            | Notion workspace ZIP, Confluence space XML/HTML, Obsidian vault ZIP, Markdown, Word/Office, Excel, PowerPoint, OKF v0.3 bundles, diagrams and database imports                   |
+| **Collaboration & export** | [Collaboration, sharing & publishing](./collaboration-and-publishing.md) | [Zusammenarbeit, Freigabe & Export](./de/collaboration-and-publishing.md)      | Live editing, comments & mentions, Document Info metadata & review planning, sharing vs. public HTML pages, version history & diff, Typst PDF/A-2u and batch export              |
+| **Account & integrations** | [Account, security & integrations](./account-and-integrations.md)        | [Konto, Sicherheit & Integrationen](./de/account-and-integrations.md)          | TOTP 2FA, Passkeys, active sessions, themes & language, notifications, Git Sync, CalDAV & Google Calendar, AI Assistant, MCP AI agents and accessibility                         |
+| **FAQ & troubleshooting**  | [FAQ & troubleshooting](./faq-and-troubleshooting.md)                    | [Häufige Fragen & Problemlösung](./de/faq-and-troubleshooting.md)              | Web vs. Desktop, offline/sync warnings, missing documents, disabled actions, PDF/import errors and safe bug reporting                                                            |
 
-The guide covers the Myoxus interface: documents and blocks, folders,
-collections and tags, databases, collaboration, export and recovery.
-Screenshots use the light theme and match each edition’s interface language.
+## Specialized guides & comparisons
 
-## Explore the workspace
+| Guide                                                                         | Use it to                                                                                                           |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| [**Diagrams and visual studios**](./diagrams.md)                              | Author BPMN 2.0 processes and 22 production Mermaid studios, use starter templates and export `.bpmn`/`.mmd`/`.svg` |
+| [**Features in depth**](./features-in-depth.md)                               | Understand how workspaces, central standards, publishing, integrations and scaling fit together                     |
+| [**Why you should replace your wiki**](./why-you-should-replace-your-wiki.md) | Compare Myoxus knowledge workflows with MediaWiki, DokuWiki and Confluence                                          |
+| [**Web and rich clients**](./web-and-rich-clients.md)                         | Choose between Browser Web and the Electron desktop app and understand limited offline work                         |
+| [**Downloads and release channels**](./downloads.md)                          | Find official container images, native packages, desktop installers and release policies                            |
+| [**Privacy and data control**](./privacy/README.md)                           | Read Myoxus's zero-data-processing architecture and privacy notices (EN/DE/FR/ES/IT)                                |
 
-| Guide                                                                       | Use it to                                                                                                   |
-| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| [**Features in depth**](features-in-depth.md)                               | Explore personal/shared workspaces, documents, databases, central standards and publishing                  |
-| [**Diagrams and visual studios**](diagrams.md)                              | Create diagrams with BPMN 2.0 and 22 production Mermaid studios, templates and `.bpmn`/`.mmd`/`.svg` export |
-| [**Why you should replace your wiki**](why-you-should-replace-your-wiki.md) | Compare knowledge workflows with MediaWiki, DokuWiki and Confluence                                         |
-| [**Web and rich clients**](web-and-rich-clients.md)                         | Choose a client and understand desktop integration and limited offline work                                 |
-| [**Downloads and release channels**](downloads.md)                          | Select the release and installation instructions for your platform                                          |
-| [**Privacy and data control**](privacy/README.md)                           | Zero data processing by Myoxus, who is responsible, and privacy notices (EN/DE/FR/ES/IT)                    |
+## Compact handbook · Kompaktes Handbuch
 
-Running an installation? Continue with the [Operations manual](../ops/README.md).
+| Language · Sprache | Read online · Online lesen                 | PDF                                                      |
+| ------------------ | ------------------------------------------ | -------------------------------------------------------- |
+| **English**        | [User handbook](./handbook/index.md)       | [Download PDF](./handbook/myoxus-user-guide.pdf)         |
+| **Deutsch**        | [Benutzerhandbuch](./handbook/de/index.md) | [PDF herunterladen](./handbook/de/myoxus-user-guide.pdf) |
+
+The handbook walks through core interface workflows with annotated light-theme
+screenshots in English and German.
+
+Running or administering a Myoxus server? Continue with the
+[Operations manual](../ops/README.md) or [API documentation](../api/README.md).

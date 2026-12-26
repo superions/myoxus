@@ -59,6 +59,302 @@ async function injectCookies(
   );
 }
 
+type BoundingRect = { x: number; y: number; width: number; height: number };
+
+function rectsIntersect(a: BoundingRect, b: BoundingRect): boolean {
+  return !(
+    a.x + a.width <= b.x ||
+    b.x + b.width <= a.x ||
+    a.y + a.height <= b.y ||
+    b.y + b.height <= a.y
+  );
+}
+
+/**
+ * Ensures the real `<AIIsland />` floating action button mounts deterministically
+ * even on CI stacks without an active Copilot provider key so the desktop
+ * non-overlap geometry assertions never silently skip.
+ */
+async function ensureAiIslandEnabledForGeometryGate(
+  context: BrowserContext,
+): Promise<void> {
+  await context.route("**/graphql", async (route) => {
+    const request = route.request();
+    const headerOp = request.headers()["x-operation-name"] ?? "";
+    let matchesTargetOp =
+      headerOp === "serverConfig" || headerOp === "getWorkspaceConfig";
+    if (!matchesTargetOp) {
+      try {
+        const postData = request.postDataJSON() as {
+          operationName?: unknown;
+          query?: unknown;
+        } | null;
+        const opName =
+          typeof postData?.operationName === "string"
+            ? postData.operationName
+            : "";
+        const query = typeof postData?.query === "string" ? postData.query : "";
+        matchesTargetOp =
+          opName === "serverConfig" ||
+          opName === "getWorkspaceConfig" ||
+          query.includes("serverConfig") ||
+          query.includes("enableAi");
+      } catch {
+        matchesTargetOp = false;
+      }
+    }
+    if (!matchesTargetOp) {
+      await route.continue();
+      return;
+    }
+
+    const response = await route.fetch();
+    const contentType = response.headers()["content-type"] ?? "";
+    if (!contentType.includes("application/json")) {
+      await route.fulfill({ response });
+      return;
+    }
+    const text = await response.text();
+    try {
+      const json = JSON.parse(text) as {
+        data?: {
+          serverConfig?: { features?: unknown };
+          workspace?: { enableAi?: unknown };
+        };
+      };
+      let mutated = false;
+      const features = json?.data?.serverConfig?.features;
+      if (Array.isArray(features) && !features.includes("Copilot")) {
+        features.push("Copilot");
+        mutated = true;
+      }
+      if (
+        json?.data?.workspace &&
+        typeof json.data.workspace.enableAi === "boolean" &&
+        !json.data.workspace.enableAi
+      ) {
+        json.data.workspace.enableAi = true;
+        mutated = true;
+      }
+      if (mutated) {
+        await route.fulfill({
+          response,
+          body: JSON.stringify(json),
+        });
+        return;
+      }
+    } catch {
+      // Forward non-JSON or unexpected bodies untouched.
+    }
+    await route.fulfill({ response, body: text });
+  });
+}
+
+async function assertDocumentStatusBarAndFabGeometry(
+  page: Page,
+  contextLabel: string,
+): Promise<void> {
+  const statusBar = page.getByTestId("document-status-bar");
+  const focusBtn = page.getByTestId("document-status-focus-mode");
+  const metricsGroup = statusBar.locator(
+    '[data-myoxus-ui-role="document-status-bar-metrics"]',
+  );
+  const actionsGroup = statusBar.locator(
+    '[data-myoxus-ui-role="document-status-bar-actions"]',
+  );
+  await expect(statusBar).toBeVisible({ timeout: 15_000 });
+  await expect(focusBtn).toBeVisible({ timeout: 15_000 });
+
+  const barBox = await statusBar.boundingBox();
+  const focusBox = await focusBtn.boundingBox();
+  const metricsBox = await metricsGroup.boundingBox();
+  const actionsBox = await actionsGroup.boundingBox();
+  expect(barBox, `${contextLabel}: status bar bounding box`).not.toBeNull();
+  expect(focusBox, `${contextLabel}: focus button bounding box`).not.toBeNull();
+  expect(
+    barBox!.height,
+    `${contextLabel}: status bar must stay strictly single-row (<= 44px)`,
+  ).toBeLessThanOrEqual(44);
+  expect(
+    metricsBox,
+    `${contextLabel}: status bar metrics bounding box`,
+  ).not.toBeNull();
+  expect(
+    actionsBox,
+    `${contextLabel}: status bar actions bounding box`,
+  ).not.toBeNull();
+  expect(
+    rectsIntersect(metricsBox!, actionsBox!),
+    `${contextLabel}: status bar metrics must not overlap right-side actions`,
+  ).toBe(false);
+
+  const aiTrigger = page.getByTestId("ai-island");
+  await expect(aiTrigger).toBeVisible({ timeout: 15_000 });
+  await expect(aiTrigger).not.toHaveAttribute("data-concealed", "true", {
+    timeout: 10_000,
+  });
+  const dock = page.locator('[data-myoxus-ui-role="ai-island-dock"]');
+  await expect(dock).toHaveAttribute("data-elevation", "footer");
+
+  // Wait for the reveal transform transition on the floating trigger to settle.
+  await expect
+    .poll(
+      async () => {
+        const dBox = await dock.boundingBox();
+        const tBox = await aiTrigger.boundingBox();
+        return Boolean(
+          dBox &&
+          tBox &&
+          Math.abs(tBox.y - dBox.y) <= 2 &&
+          Math.abs(tBox.y + tBox.height - (dBox.y + dBox.height)) <= 2,
+        );
+      },
+      {
+        message: `${contextLabel}: ai-island trigger must settle inside dock`,
+        timeout: 5_000,
+      },
+    )
+    .toBe(true);
+
+  const dockBox = await dock.boundingBox();
+  const triggerBox = await aiTrigger.boundingBox();
+  expect(
+    dockBox,
+    `${contextLabel}: ai-island-dock bounding box`,
+  ).not.toBeNull();
+  expect(
+    triggerBox,
+    `${contextLabel}: ai-island trigger bounding box`,
+  ).not.toBeNull();
+  for (const [fabLabel, fabBox] of [
+    ["ai-island-dock", dockBox!],
+    ["ai-island", triggerBox!],
+  ] as const) {
+    expect(
+      rectsIntersect(fabBox, barBox!),
+      `${contextLabel}: ${fabLabel} (${JSON.stringify(fabBox)}) must not overlap document-status-bar (${JSON.stringify(barBox)})`,
+    ).toBe(false);
+    expect(
+      rectsIntersect(fabBox, focusBox!),
+      `${contextLabel}: ${fabLabel} (${JSON.stringify(fabBox)}) must not overlap document-status-focus-mode (${JSON.stringify(focusBox)})`,
+    ).toBe(false);
+  }
+}
+
+async function assertHomeScrolledBottomControlsClearFab(
+  page: Page,
+  contextLabel: string,
+): Promise<void> {
+  const aiTrigger = page.getByTestId("ai-island");
+  await expect(aiTrigger).toBeVisible({ timeout: 15_000 });
+  await expect(aiTrigger).not.toHaveAttribute("data-concealed", "true", {
+    timeout: 10_000,
+  });
+  const dock = page.locator('[data-myoxus-ui-role="ai-island-dock"]');
+  await expect(dock).toHaveAttribute("data-elevation", "none");
+
+  await expect
+    .poll(
+      async () => {
+        const dBox = await dock.boundingBox();
+        const tBox = await aiTrigger.boundingBox();
+        return Boolean(
+          dBox &&
+          tBox &&
+          Math.abs(tBox.y - dBox.y) <= 2 &&
+          Math.abs(tBox.y + tBox.height - (dBox.y + dBox.height)) <= 2,
+        );
+      },
+      {
+        message: `${contextLabel}: ai-island trigger must settle inside dock`,
+        timeout: 5_000,
+      },
+    )
+    .toBe(true);
+
+  const dockBox = await dock.boundingBox();
+  const triggerBox = await aiTrigger.boundingBox();
+  expect(
+    dockBox,
+    `${contextLabel}: ai-island-dock bounding box`,
+  ).not.toBeNull();
+  expect(
+    triggerBox,
+    `${contextLabel}: ai-island trigger bounding box`,
+  ).not.toBeNull();
+
+  const overlaps = await page.evaluate(
+    async (fabRects: BoundingRect[]) => {
+      const home = document.querySelector<HTMLElement>(
+        '[data-myoxus-ui-role="workspace-home-content"]',
+      );
+      if (!home) return ["missing workspace-home-content"];
+
+      const isScrollableY = (el: HTMLElement): boolean => {
+        const overflowY = window.getComputedStyle(el).overflowY;
+        return (
+          /(auto|scroll|overlay)/.test(overflowY) &&
+          el.scrollHeight > el.clientHeight + 1
+        );
+      };
+
+      const surfaceViewport = document.querySelector<HTMLElement>(
+        '[data-myoxus-ui-role="workbench-route-surface"] .mantine-ScrollArea-viewport',
+      );
+      let scroller: HTMLElement | null =
+        surfaceViewport && isScrollableY(surfaceViewport)
+          ? surfaceViewport
+          : null;
+      if (!scroller) {
+        let candidate: HTMLElement | null = home;
+        while (candidate) {
+          if (isScrollableY(candidate)) {
+            scroller = candidate;
+            break;
+          }
+          candidate = candidate.parentElement;
+        }
+      }
+      if (scroller) {
+        scroller.scrollTop = scroller.scrollHeight;
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+
+      const controls = Array.from(
+        home.querySelectorAll<HTMLElement>('button, a[href], [role="button"]'),
+      );
+      const hits: string[] = [];
+      for (const el of controls) {
+        const style = window.getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        for (const fabRect of fabRects) {
+          const intersects = !(
+            fabRect.x + fabRect.width <= r.x ||
+            r.x + r.width <= fabRect.x ||
+            fabRect.y + fabRect.height <= r.y ||
+            r.y + r.height <= fabRect.y
+          );
+          if (intersects) {
+            hits.push(
+              `${(el.textContent ?? el.getAttribute("aria-label") ?? el.tagName).trim()} @ ${JSON.stringify({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) })}`,
+            );
+            break;
+          }
+        }
+      }
+      return hits;
+    },
+    [dockBox!, triggerBox!],
+  );
+
+  expect(
+    overlaps,
+    `${contextLabel}: scrolled /home interactive controls must not intersect ai-island-dock`,
+  ).toEqual([]);
+}
+
 async function waitForResolvedTheme(
   page: Page,
   mode: "light" | "dark",
@@ -158,6 +454,7 @@ test.describe.serial("Web WCAG 2.1 AA accessibility gates", () => {
         colorScheme: mode,
       });
       await injectCookies(context, apiSessionCookies);
+      await ensureAiIslandEnabledForGeometryGate(context);
       const page = await context.newPage();
 
       const runtimeErrors: string[] = [];
@@ -201,6 +498,10 @@ test.describe.serial("Web WCAG 2.1 AA accessibility gates", () => {
         await assertWcag21AA(page, `Web Home (${mode})`, {
           expectSingleMain: true,
         });
+        await assertHomeScrolledBottomControlsClearFab(
+          page,
+          `Web Home (${mode})`,
+        );
 
         // 2. All Content
         await page.goto(`${FRONTEND}/workspace/${workspaceId}/all`, {
@@ -241,6 +542,37 @@ test.describe.serial("Web WCAG 2.1 AA accessibility gates", () => {
         await assertWcag21AA(page, `Web Document Editor Page (${mode})`, {
           expectSingleMain: true,
         });
+
+        const readingModeToggle = page.getByTestId(
+          "document-status-reading-mode",
+        );
+        await expect(readingModeToggle).toBeVisible({ timeout: 15_000 });
+        const initialPressed =
+          (await readingModeToggle.getAttribute("aria-pressed")) === "true";
+        const initialViewLabel = initialPressed ? "Reading" : "Editing";
+        const toggledViewLabel = initialPressed ? "Editing" : "Reading";
+
+        await assertDocumentStatusBarAndFabGeometry(
+          page,
+          `Web Document ${initialViewLabel} View (${mode})`,
+        );
+
+        await readingModeToggle.click();
+        await expect(readingModeToggle).toHaveAttribute(
+          "aria-pressed",
+          initialPressed ? "false" : "true",
+          { timeout: 10_000 },
+        );
+        await assertDocumentStatusBarAndFabGeometry(
+          page,
+          `Web Document ${toggledViewLabel} View (${mode})`,
+        );
+        await readingModeToggle.click();
+        await expect(readingModeToggle).toHaveAttribute(
+          "aria-pressed",
+          initialPressed ? "true" : "false",
+          { timeout: 10_000 },
+        );
 
         await edgelessModeBtn.click();
         await expect(page).toHaveURL(/mode=edgeless/, { timeout: 20_000 });
@@ -363,6 +695,7 @@ test.describe.serial("Web WCAG 2.1 AA accessibility gates", () => {
           `Web WCAG 2.1 AA walkthrough (${mode}) must not emit browser console/page errors`,
         ).toEqual([]);
       } finally {
+        await context.unrouteAll({ behavior: "ignoreErrors" });
         await context.close();
       }
     });

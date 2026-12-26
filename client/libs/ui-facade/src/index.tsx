@@ -441,6 +441,7 @@ export {
   ToolbarRibbon,
   ToolbarRibbonRow,
   ToolbarQuickGroup,
+  type FloatingActionDockElevation,
   type FloatingActionDockProps,
   FloatingActionDock,
   type FloatingActionResponsiveAction,

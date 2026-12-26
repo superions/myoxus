@@ -13,6 +13,7 @@ import {
 import type { MermaidRuntimeTransactionOptions } from "./families/runtime/transaction.js";
 
 import {
+  MERMAID_SCOPED_GFX_DISPLAY_MIN_VIEWPORT_HEIGHT,
   MERMAID_SCOPED_GFX_PAGE_VIEWPORT_RESIZE_STEP,
   type MermaidRenderState,
   type MermaidViewMode,
@@ -580,6 +581,12 @@ export abstract class MermaidHostState extends NativeBlockComponent<MermaidBlock
     });
   }
 
+  protected _readonlyExplicitZoom = false;
+
+  protected _isPassiveReadingFit() {
+    return this.store.readonly && !this._readonlyExplicitZoom;
+  }
+
   protected _transitionPageViewport(transition: MermaidPageViewportTransition) {
     const next = transitionMermaidPageViewportState(
       this._pageViewportState,
@@ -593,12 +600,20 @@ export abstract class MermaidHostState extends NativeBlockComponent<MermaidBlock
     intent: MermaidPageZoomChangeIntent,
     mode: MermaidPageViewportMode = "visual",
   ) {
+    const wasPassive = this._isPassiveReadingFit();
+    if (this.store.readonly) {
+      this._readonlyExplicitZoom = intent.zoom !== "auto";
+    }
+    const passiveChanged = wasPassive !== this._isPassiveReadingFit();
     const changed = this._transitionPageViewport({
       intent,
       mode,
       type: "zoom",
     });
-    if (!changed || this._mode === "source") return changed;
+    if ((!changed && !passiveChanged) || this._mode === "source") {
+      if (passiveChanged) this._notifyProjectionChange();
+      return changed || passiveChanged;
+    }
     this._scopedGfxViewportUserPositioned = intent.zoom !== "auto";
     const scale =
       intent.zoom === "auto"
@@ -611,13 +626,21 @@ export abstract class MermaidHostState extends NativeBlockComponent<MermaidBlock
         type: "resolved-scale",
       });
     }
-    return changed;
+    if (passiveChanged) {
+      this._notifyProjectionChange();
+    }
+    return true;
   }
   protected _getPageViewportProjection(
     mode: MermaidPageViewportMode,
   ): MermaidPageViewportProjection {
+    if (!this.store.readonly) {
+      this._readonlyExplicitZoom = false;
+    }
     const currentState = () => this._pageViewportState;
+    const isPassiveReadingFit = () => this._isPassiveReadingFit();
     return {
+      minDisplayHeight: MERMAID_SCOPED_GFX_DISPLAY_MIN_VIEWPORT_HEIGHT,
       mode,
       onAvailabilityChange: (available) =>
         this._transitionPageViewport({ available, mode, type: "availability" }),
@@ -626,6 +649,9 @@ export abstract class MermaidHostState extends NativeBlockComponent<MermaidBlock
       onResolvedScaleChange: (scale) =>
         this._transitionPageViewport({ mode, scale, type: "resolved-scale" }),
       onZoomChange: (intent) => this._changePageZoom(intent, mode),
+      get passiveReadingFit() {
+        return isPassiveReadingFit();
+      },
       resolveCenterPosition: () =>
         this._gfxViewportBridge.resolvePageCenterPosition(
           this._pageViewportState.resolvedScales[mode],

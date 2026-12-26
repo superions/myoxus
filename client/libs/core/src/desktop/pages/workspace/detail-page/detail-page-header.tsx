@@ -40,10 +40,12 @@ import type { Store } from "@virgultum/editor/store";
 import dayjs from "dayjs";
 import {
   type HTMLAttributes,
+  type MouseEvent,
   memo,
   useCallback,
   useEffect,
   useMemo,
+  useState,
 } from "react";
 
 import { JournalWorkbenchHeader } from "../journals/journal-workbench-header";
@@ -194,9 +196,26 @@ export function NormalPageHeader({
     workbench.openDoc(page.id, { at: "beside" });
   }, [page.id, workbench]);
 
-  const handleToggleReadingMode = useCallback(() => {
-    editor.toggleReadingMode();
-  }, [editor]);
+  const [readingTooltipSuppressed, setReadingTooltipSuppressed] =
+    useState(false);
+
+  const handleToggleReadingMode = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      // Pointer clicks leave the cursor over the button while its label flips
+      // between Reading and Editing; suppress the tooltip until pointer leave
+      // or blur so it never stays stuck open after toggling. Keyboard clicks
+      // (event.detail === 0) keep :focus-visible tooltips intact.
+      if (event.detail > 0) {
+        setReadingTooltipSuppressed(true);
+      }
+      editor.toggleReadingMode();
+    },
+    [editor],
+  );
+
+  const clearReadingTooltipSuppression = useCallback(() => {
+    setReadingTooltipSuppressed(false);
+  }, []);
 
   return (
     <>
@@ -234,8 +253,13 @@ export function NormalPageHeader({
                     : i18n["com.myoxus.editor.reading-mode.toggle-to-reading"]()
                 }
                 tooltipShortcut={["$mod", "Shift", "E"]}
+                tooltipOptions={{
+                  disabled: readingTooltipSuppressed,
+                }}
                 data-testid="header-toggle-reading-mode"
                 onClick={handleToggleReadingMode}
+                onPointerLeave={clearReadingTooltipSuppression}
+                onBlur={clearReadingTooltipSuppression}
               >
                 {readingMode ? <EditIcon /> : <EyeIcon />}
               </IconButton>

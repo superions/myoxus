@@ -737,7 +737,7 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Open Diagrams, choose a diagram type and use its create button. Pay attention to Alpha and Beta labels. Inside the diagram, switch between View, Visual and Source. Visual offers tools for that diagram type; Source shows the Mermaid text. Edit the source only when you are familiar with its syntax.",
+            "text": "Open Diagrams, choose a diagram type and use its create button. Pay attention to Alpha labels on source-first diagram types. Inside the diagram, switch between View, Visual and Source. Visual offers tools for that diagram type; Source shows the Mermaid text. Edit the source only when you are familiar with its syntax.",
             "bold": false,
             "italic": false,
             "strike": false,
@@ -948,7 +948,7 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Choose the entry that matches the source: Markdown creates documents, Obsidian creates a workspace, and Notion creates a database. Keep the original and inspect the resulting content.",
+            "text": "Choose the entry that matches the source: Markdown creates documents, Obsidian vaults, Notion workspaces and Confluence spaces create a new workspace, and single Notion databases or CSV files create a database. Keep the original and inspect the resulting content.",
             "bold": false,
             "italic": false,
             "strike": false,

@@ -1997,11 +1997,13 @@ function PageView({
       <Viewport
         {...(contentOnly && { editorMode: "page", pageModeContentBox: true })}
       >
-        {!contentOnly && journalDate && (
-          <VirgultumEditorJournalDocTitleUI date={journalDate} />
-        )}
         <PageContentRail width="editor">
           <Stack>
+            {!contentOnly && journalDate && (
+              <DocumentTitleRow data-testid="doc-title-row">
+                <VirgultumEditorJournalDocTitleUI date={journalDate} />
+              </DocumentTitleRow>
+            )}
             {!contentOnly && !journalDate && (
               <DocumentTitleRow data-testid="doc-title-row">
                 {editor && (

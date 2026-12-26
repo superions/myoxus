@@ -35,16 +35,16 @@
       {
         "rank": 58,
         "myoxus": "YesterdayIcon",
-        "rejected": "IconCalendarMinus",
-        "accepted": "IconArrowLeft",
-        "reason": "Kalender-Minus wirkt wie Löschen; relative Rückwärtsnavigation ist eindeutig."
+        "rejected": "IconArrowLeft",
+        "accepted": "IconCalendarCheck",
+        "reason": "Vergangene Tagesjournale benötigen ein eindeutiges Kalendersymbol (abgeschlossener Tag) statt eines missverständlichen Zurück-Pfeils."
       },
       {
         "rank": 73,
         "myoxus": "TomorrowIcon",
-        "rejected": "IconCalendarPlus",
-        "accepted": "IconArrowRight",
-        "reason": "Kalender-Plus wirkt wie Termin anlegen; relative Vorwärtsnavigation ist eindeutig."
+        "rejected": "IconArrowRight",
+        "accepted": "IconCalendarTime",
+        "reason": "Zukünftige Tagesjournale benötigen ein eindeutiges Kalendersymbol (bevorstehender Tag) statt eines missverständlichen Vorwärts-Pfeils."
       },
       {
         "rank": 195,
@@ -591,11 +591,11 @@
     {
       "rank": 58,
       "myoxus": "YesterdayIcon",
-      "tabler": "IconArrowLeft",
+      "tabler": "IconCalendarCheck",
       "references": 8,
       "fileCount": 4,
       "status": "accepted",
-      "note": "Nach Review von IconCalendarMinus auf IconArrowLeft geändert."
+      "note": "Nach GVQ-A07 von IconArrowLeft auf IconCalendarCheck (abgeschlossener Tag) geändert."
     },
     {
       "rank": 59,
@@ -726,11 +726,11 @@
     {
       "rank": 73,
       "myoxus": "TomorrowIcon",
-      "tabler": "IconArrowRight",
+      "tabler": "IconCalendarTime",
       "references": 7,
       "fileCount": 4,
       "status": "accepted",
-      "note": "Nach Review von IconCalendarPlus auf IconArrowRight geändert."
+      "note": "Nach GVQ-A07 von IconArrowRight auf IconCalendarTime (bevorstehender Tag) geändert."
     },
     {
       "rank": 74,

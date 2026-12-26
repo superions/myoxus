@@ -2,7 +2,7 @@
 
 # Myoxus · Handbuch
 
-[Dokumentation](../../../README.md) / [Benutzerhandbuch](../../README.md)
+[Dokumentation](../../../README.md) / [Benutzerdokumentation](../../de/README.md)
 
 [PDF herunterladen](myoxus-user-guide.pdf) · [English](../index.md)
 
@@ -36,23 +36,9 @@ _Die Dokumentansicht: links die Navigation, in der Mitte der Inhalt, rechts die 
 
 ### Die Oberfläche lesen
 
-Links öffnest du mit „Neue Seite“ ein Dokument. „Alle Inhalte“ führt zur Übersicht, die Lupe zur „Schnellen Suche“. Journale, Datenbanken und Diagramme haben eigene Einstiege. Unter „Bibliothek“ findest du Sammlungen, Tags und Vorlagen; darunter folgt die Ordnerstruktur. Die linke Leiste lässt sich über ihr Seitenleistensymbol ein- und ausklappen.
+Links öffnest du mit „Neues Dokument“ ein Dokument. „Alle Inhalte“ führt zur Übersicht, die Lupe zur „Schnellen Suche“. Journale, Datenbanken und Diagramme haben eigene Einstiege. Unter „Bibliothek“ findest du Sammlungen, Tags und Vorlagen; darunter folgt die Ordnerstruktur. Die linke Leiste lässt sich über ihr Seitenleistensymbol ein- und ausklappen.
 
-Wähle den zur Quelle passenden Einstieg: Markdown erstellt Dokumente, Obsidian einen Workspace und Notion eine Datenbank. Bewahre das Original auf und prüfe die übernommenen Inhalte.
-
-### Markdown-Dokument oder Sammlungs-ZIP
-
-Bewahre die Originaldateien auf. Wähle im Menü oben rechts eines geöffneten Dokuments Importieren → Markdown-Dateien für eine .md-Datei oder Markdown mit Mediendateien für eine Sammlung als .zip. Erhalte relative Anhangspfade und Ordner im ZIP. Dieser Dokumentweg importiert direkt: Lies Abschlussmeldungen und Diagnosen und öffne das neue Dokument. Prüfe Überschriften, Zeilenumbrüche, Links, Tabellen und Bilder. Nicht unterstützte Verweise können als Quelltext erhalten bleiben; eine Abschlussmeldung beweist keine vollständige Übernahme.
-
-### Obsidian-Vault als ZIP
-
-Packe Notizen und Anhänge so ins ZIP, dass der Vault-Inhalt an der Archivwurzel liegt; ein einzelner umschließender Ordner bleibt erhalten. Wähle in der Workspace-Auswahl Workspace importieren, dann Obsidian-Vault und das ZIP. Prüfe Dokumente, Ressourcen und Diagnosen in der Vorschau. Einstellungen in .obsidian, Papierkorb und Betriebssystem-Metadaten werden ausgeschlossen. Nicht unterstützte Inhalte können normalisiert oder als Wiederherstellungsquelle statt als bearbeitbare Blöcke erhalten bleiben. Bestätige angezeigte Änderungen und wähle Workspace erstellen und Workspace öffnen. Es entsteht ein neuer Workspace, keine Zusammenführung. Öffne eine Notiz, folge einem internen Link und prüfe Bild oder Anhang; ein relatives Inline-Bild kann Markdown-Quelltext bleiben.
-
-### Notion-Datenbank als HTML/ZIP
-
-Exportiere die betreffende Notion-Datenbank als HTML und bei Bedarf mit Dateien im ZIP. Öffne Datenbanken und dort das Kopfmenü → Als neue importieren → Notion HTML/ZIP. Wähle den Export und prüfe Feldtypen, Zeilen, zugeordnete Seiten und Diagnosen in der Vorschau. Übernimm mit Snapshot importieren. Öffne die neue Datenbank und prüfe Titel, Feldwerte und gegebenenfalls verknüpfte Zeileninhalte. Ansichtstypen, Zeilenvorlagen, synchronisierte Blöcke, Erwähnungen oder Rechte können fehlen; richte unterstützte Ansichten und Vorlagen anschließend ein. Es entsteht eine neue Datenbank ohne Überschreiben; beliebige Seiten oder vollständige Workspaces werden nicht über den Dokumentdialog importiert.
-
-Wird Vorschau oder Übernahme abgewiesen, behalte das Original und lies den Fehler. Brich ab, korrigiere oder begrenze die Quelle und prüfe erneut die Vorschau. Lösche weder Quelle noch bestehende Inhalte, um den Import zu erzwingen. Auch eine erfolgreiche Vorschau kann beim Übernehmen scheitern; melde den Fehler, statt von importierten Inhalten auszugehen.
+Über dem Inhalt liegen der Navigationspfad und die Dokumentaktionen. Der Stern markiert einen Favoriten. Das Dokumentmenü enthält Aktionen zum Teilen, für den Verlauf sowie für Import und Export. Das gerahmte Infosymbol oben rechts blendet die rechte Seitenleiste ein oder aus, in der Bereiche wie Gliederung und Tags liegen.
 
 ### Dokumentdetails ein- und ausblenden
 
@@ -64,7 +50,7 @@ Unter dem Seitentitel können Eigenschaften wie Status oder Dokumenttyp stehen. 
 
 ### Seite, Titel und Blöcke
 
-Klicke links auf „Neue Seite“, gib einen Titel ein und drücke Enter. Der Titel gehört zum Dokument und wird in der Navigation angezeigt. Darunter besteht der Inhalt aus Blöcken: Jeder Absatz, jede Überschrift, jedes Bild und jede einzelne Aufgabe hat einen eigenen Block. Eine Überschrift im Inhalt ist also etwas anderes als der Seitentitel.
+Klicke links auf „Neues Dokument“, gib einen Titel ein und drücke Enter. Der Titel gehört zum Dokument und wird in der Navigation angezeigt. Darunter besteht der Inhalt aus Blöcken: Jeder Absatz, jede Überschrift, jedes Bild und jede einzelne Aufgabe hat einen eigenen Block. Eine Überschrift im Inhalt ist also etwas anderes als der Seitentitel.
 
 Mit Enter beginnst du einen neuen Absatz. In einer Liste setzt Enter die Liste fort; in einer Aufgabenliste entsteht der nächste Eintrag mit eigenem Kästchen. Eine Aufgabe hakst du über dieses Kästchen ab. Änderungen werden während der Arbeit gespeichert beziehungsweise synchronisiert. Achte bei Verbindungsproblemen auf die Meldungen der Anwendung, bevor du das Fenster schließt.
 
@@ -86,7 +72,7 @@ Ein Verweis auf ein bestehendes Dokument führt zur aktuellen Seite, ohne deren 
 
 Unter „Vorlagen“ findest du die im Arbeitsbereich angebotenen Vorlagen. Erstelle daraus ein Dokument und bearbeite die entstandene Arbeitskopie. Die zentrale Auswahl kann vom Betreiber eingeschränkt sein. Eine PDF-Vorlage ist davon unabhängig: Sie gestaltet erst die exportierte Datei, nicht das Dokument im Editor.
 
-Daily · Team-Abstimmung hält seit dem letzten Daily, den heutigen Plan und Blocker in einer kurzen Tabelle fest. Trage nächste Schritte mit Verantwortlichen und Nachverfolgung ein. Die Teilnehmer werden beim Erstellen der Arbeitskopie eingefügt; Anwesenheit und die Prüfung offener Aktionen hakst du selbst ab. „Verwenden“ erzeugt eine unabhängige, bearbeitbare Kopie mit Datum im Titel. Änderungen an der Vorlage ändern bereits erstellte Arbeitskopien nicht. Für ein tägliches Journal kannst du die Vorlage in den Workspace-Einstellungen auswählen; beim Erstellen erhält das Journal sein ausgewähltes Datum ohne zusätzliche Pflichtfelder.
+Daily · Team-Abstimmung hält seit dem letzten Daily, den heutigen Plan und Blocker in einer kurzen Tabelle fest. Trage nächste Schritte mit Verantwortlichen und Nachverfolgung ein. Die Teilnehmer werden beim Erstellen der Arbeitskopie eingefügt; Anwesenheit und die Prüfung offener Aktionen hakst du selbst ab. „Verwenden“ erzeugt eine unabhängige, bearbeitbare Kopie mit Datum im Titel. Änderungen an der Vorlage ändern bereits erstellte Arbeitskopien nicht. Für ein tägliches Journal kannst du die Vorlage in den Arbeitsbereich-Einstellungen auswählen; beim Erstellen erhält das Journal sein ausgewähltes Datum ohne zusätzliche Pflichtfelder.
 
 Retro · Gemeinsam lernen sammelt konkrete Beobachtungen und trennt, was ihr beibehalten oder verändern wollt. Leitet daraus kleine Experimente ab: erster Schritt, Verantwortliche und Prüftermin stehen in derselben Zeile. Bei der nächsten Retrospektive bewertet ihr die Experimente; die Prüfung bleibt bis dahin unmarkiert. Auch hier trägst du Anwesenheit manuell ein und bearbeitest die unabhängige Arbeitskopie, nicht die zentrale Vorlage.
 
@@ -98,7 +84,7 @@ Journale ordnen Notizen einem Tag zu. Öffne „Journale“ in der Navigation un
 
 Der Bereich „Ordner“ steht links unterhalb der Bibliothek. Öffne das Kontextmenü des Arbeitsbereichs und wähle „Neuer Ordner“. Im Menü eines vorhandenen Ordners wählst du „Einen Unterordner erstellen“. Gib einen Namen ein und bestätige mit Enter; „Umbenennen“ ändert ihn später. „Seiten hinzufügen“ verknüpft ausgewählte vorhandene Dokumente, „Aus Ordner entfernen“ entfernt nur den Dokumentverweis. Keine dieser Aktionen löscht das Dokument oder gewährt Zugriff.
 
-Im Ordnermenü fügt „Seiten hinzufügen“ vorhandene Dokumente hinzu. Suche die gewünschten Seiten, wähle sie aus und bestätige die Auswahl. „Neue Seite“ legt direkt aus dem Ordner heraus ein neues Dokument an. Unter „Andere hinzufügen“ stehen weitere angebotene Inhaltstypen zur Wahl. Ein Ordner kann dadurch verschiedene Zugänge zu zusammengehörigen Inhalten bündeln.
+Im Ordnermenü fügt „Seiten hinzufügen“ vorhandene Dokumente hinzu. Suche die gewünschten Seiten, wähle sie aus und bestätige die Auswahl. „Neues Dokument“ legt direkt aus dem Ordner heraus ein neues Dokument an. Unter „Andere hinzufügen“ stehen weitere angebotene Inhaltstypen zur Wahl. Ein Ordner kann dadurch verschiedene Zugänge zu zusammengehörigen Inhalten bündeln.
 
 ![Ordnermenü: Unterordner anlegen, vorhandene Seiten hinzufügen und den Ordner umbenennen.](../assets/4e46463bbd07ff56b4d4586effcd1d76bb6502ec082203a924b79b80ea3257ff.png)
 
@@ -156,7 +142,7 @@ Die Reiter oben zeigen verschiedene Ansichten derselben Daten. Über „Ansicht 
 
 Mit dem Umschalter „Seite / Edgeless“ wechselst du von der laufenden Dokumentseite zur freien Fläche. Dort ordnest du Inhalte räumlich an. Auswahlwerkzeuge, Zoom und die Steuerung zum Zentrieren helfen bei der Navigation. Der Wechsel der Darstellung ist keine Sicherungskopie des Dokuments.
 
-Unter „Diagramme“ wählst du zunächst einen Diagrammtyp und erstellst ihn über die angebotene Schaltfläche. Beachte die Kennzeichnung als Alpha oder Beta. Im Diagramm wechselst du zwischen „Ansehen“, „Visuell“ und „Quelle“. Die visuelle Ansicht bietet typabhängige Werkzeuge; „Quelle“ zeigt den Mermaid-Text. Ändere ihn nur, wenn du mit dessen Syntax vertraut bist.
+Unter „Diagramme“ wählst du zunächst einen Diagrammtyp und erstellst ihn über die angebotene Schaltfläche. Beachte die Kennzeichnung als Alpha bei quellbasierten Diagrammtypen. Im Diagramm wechselst du zwischen „Ansehen“, „Visuell“ und „Quelle“. Die visuelle Ansicht bietet typabhängige Werkzeuge; „Quelle“ zeigt den Mermaid-Text. Ändere ihn nur, wenn du mit dessen Syntax vertraut bist.
 
 ![Diagramm im Dokument: Ansichtswechsel und Werkzeuge gehören zum Diagramm; die Dokumentnavigation bleibt darüber erreichbar.](../assets/518d7237babbe53f5413fdd695f538b3e9d29216f20f05a750186f40301ee452.png)
 
@@ -194,7 +180,21 @@ Eine öffentliche Leseseite nimmst du über das Globusmenü zurück. Prüfe zus�
 
 ### Import auswählen und prüfen
 
-Das Dokumentmenü enthält „Importieren“. Wähle dort das passende angebotene Format und folge der Dateiauswahl. Die verfügbaren Wege unterscheiden sich zwischen Dokumenten, Arbeitsbereichsarchiven und Datenbanken. Ein Import ersetzt keine Prüfung des übernommenen Inhalts: Kontrolliere anschließend Überschriften, Tabellen, Bilder, Anhänge und Verweise.
+Wähle den zur Quelle passenden Einstieg: Markdown erstellt Dokumente, Obsidian, Notion-Arbeitsbereiche und Confluence-Spaces erstellen einen neuen Arbeitsbereich, und einzelne Notion-Datenbanken oder CSV-Dateien erstellen eine Datenbank. Bewahre das Original auf und prüfe die übernommenen Inhalte.
+
+### Markdown-Dokument oder Sammlungs-ZIP
+
+Bewahre die Originaldateien auf. Wähle im Menü oben rechts eines geöffneten Dokuments Importieren → Markdown-Dateien für eine .md-Datei oder Markdown mit Mediendateien für eine Sammlung als .zip. Erhalte relative Anhangspfade und Ordner im ZIP. Dieser Dokumentweg importiert direkt: Lies Abschlussmeldungen und Diagnosen und öffne das neue Dokument. Prüfe Überschriften, Zeilenumbrüche, Links, Tabellen und Bilder. Nicht unterstützte Verweise können als Quelltext erhalten bleiben; eine Abschlussmeldung beweist keine vollständige Übernahme.
+
+### Obsidian-Vault als ZIP
+
+Packe Notizen und Anhänge so ins ZIP, dass der Vault-Inhalt an der Archivwurzel liegt; ein einzelner umschließender Ordner bleibt erhalten. Wähle in der Arbeitsbereich-Auswahl Arbeitsbereich importieren, dann Obsidian-Vault und das ZIP. Prüfe Dokumente, Ressourcen und Diagnosen in der Vorschau. Einstellungen in .obsidian, Papierkorb und Betriebssystem-Metadaten werden ausgeschlossen. Nicht unterstützte Inhalte können normalisiert oder als Wiederherstellungsquelle statt als bearbeitbare Blöcke erhalten bleiben. Bestätige angezeigte Änderungen und wähle Arbeitsbereich erstellen und Arbeitsbereich öffnen. Es entsteht ein neuer Arbeitsbereich, keine Zusammenführung. Öffne eine Notiz, folge einem internen Link und prüfe Bild oder Anhang; ein relatives Inline-Bild kann Markdown-Quelltext bleiben.
+
+### Notion-Datenbank als HTML/ZIP
+
+Exportiere die betreffende Notion-Datenbank als HTML und bei Bedarf mit Dateien im ZIP. Öffne Datenbanken und dort das Kopfmenü → Als neue importieren → Notion HTML/ZIP. Wähle den Export und prüfe Feldtypen, Zeilen, zugeordnete Seiten und Diagnosen in der Vorschau. Übernimm mit Snapshot importieren. Öffne die neue Datenbank und prüfe Titel, Feldwerte und gegebenenfalls verknüpfte Zeileninhalte. Ansichtstypen, Zeilenvorlagen, synchronisierte Blöcke, Erwähnungen oder Rechte können fehlen; richte unterstützte Ansichten und Vorlagen anschließend ein. Es entsteht eine neue Datenbank ohne Überschreiben; beliebige Seiten oder vollständige Arbeitsbereiche werden nicht über den Dokumentdialog importiert.
+
+Wird Vorschau oder Übernahme abgewiesen, behalte das Original und lies den Fehler. Brich ab, korrigiere oder begrenze die Quelle und prüfe erneut die Vorschau. Lösche weder Quelle noch bestehende Inhalte, um den Import zu erzwingen. Auch eine erfolgreiche Vorschau kann beim Übernehmen scheitern; melde den Fehler, statt von importierten Inhalten auszugehen.
 
 CSV-Daten importierst du über den Datenbankbereich. Prüfe in der Vorschau die Zuordnung der Spalten und ihre Feldtypen. Erst das Anwenden des Imports erstellt die neue Datenbank. Ein Datenbank-JSON-Snapshot dient zusätzlich der strukturierten Übernahme von Datenbankinformationen; beachte seine Versions- und Formatprüfung.
 

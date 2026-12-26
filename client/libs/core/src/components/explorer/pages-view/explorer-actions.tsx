@@ -27,6 +27,7 @@ import { type FC, memo, type MouseEvent, useContext } from "react";
 import { useDocumentOperations } from "../../hooks/myoxus/use-document-operations";
 import { IsFavoriteIcon } from "../../pure/icons";
 import { WorkspaceContentOperationMenuItems } from "../../workspace-content-operation/menu-items";
+import { AllDocsPublicStatusAction } from "../docs-view/public-status-action";
 import {
   DocExplorerContext,
   type DocExplorerContextType,
@@ -42,6 +43,11 @@ export type QuickAction = {
   disabled?: boolean;
   key: QuickActionKey;
   name: I18nString;
+  /**
+   * When true, the action component owns its own dynamic tooltip and trigger
+   * menu so `QuickActionBar` does not wrap it in a duplicate outer `<Tooltip>`.
+   */
+  selfManagedTooltip?: boolean;
 };
 
 type Translator = ReturnType<typeof useI18n>;
@@ -151,6 +157,14 @@ const QuickFavorite = memo(({ doc, ...btn }: QuickActionProps) => {
   );
 });
 
+const QuickPublicStatus = memo(({ doc }: QuickActionProps) => {
+  const visible = useLiveData(
+    useContext(DocExplorerContext).quickPublicStatus$,
+  );
+  if (!visible) return null;
+  return <AllDocsPublicStatusAction docId={doc.id} />;
+});
+
 const QuickSelect = memo(({ doc, ...btn }: QuickActionProps) => {
   const t = useI18n();
   const ctx = useContext(DocExplorerContext);
@@ -252,9 +266,10 @@ function makeDocMutationQuick(mode: "delete-permanent" | "restore" | "trash") {
 export const QuickDeletePermanently = makeDocMutationQuick("delete-permanent");
 
 const REGISTRY: ReadonlyArray<
-  [QuickActionKey, string, FC<QuickActionProps>, boolean?]
+  [QuickActionKey, string, FC<QuickActionProps>, boolean?, boolean?]
 > = [
   ["quickFavorite", "favorite", QuickFavorite],
+  ["quickPublicStatus", "public-status", QuickPublicStatus, undefined, true],
   ["quickTrash", "trash", makeDocMutationQuick("trash")],
   ["quickSplit", "split", makePlacement("tail")],
   ["quickTab", "tab", makePlacement("new-tab")],
@@ -269,11 +284,12 @@ const REGISTRY: ReadonlyArray<
 ];
 
 export const quickActions: QuickAction[] = REGISTRY.map(
-  ([key, slug, Component, disabled]) => ({
+  ([key, slug, Component, disabled, selfManagedTooltip]) => ({
     Component,
     disabled,
     key,
     name: `com.myoxus.all-docs.quick-action.${slug}` as I18nString,
+    selfManagedTooltip,
   }),
 );
 export const listQuickActions = quickActions.filter(

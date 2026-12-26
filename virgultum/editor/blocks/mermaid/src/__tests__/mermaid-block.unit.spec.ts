@@ -882,4 +882,82 @@ describe("Mermaid block host contracts", () => {
       );
     }
   });
+
+  test("passiveReadingFit survives Edit-mode zoom into Reading View, restores Edit zoom on exit, and honors explicit readonly zoom", () => {
+    effects();
+    const mockStore = {
+      readonly: false,
+      getBlocksByFlavour: () => [],
+    };
+    const block = new MermaidBlockComponent() as unknown as {
+      model: {
+        store: typeof mockStore;
+        surface: null;
+        yBlock: { get: () => null };
+      };
+      store: typeof mockStore;
+      _mode: "visual" | "source";
+      _notifyProjectionChange: ReturnType<typeof vi.fn>;
+      _getPageViewportProjection: (mode: "view" | "visual") => {
+        readonly passiveReadingFit?: boolean;
+        readonly minDisplayHeight?: number;
+        readonly state: { readonly zoom: "auto" | number };
+        readonly onZoomChange: (intent: {
+          readonly anchor: { readonly type: "center" };
+          readonly source: "select";
+          readonly zoom: "auto" | 150;
+        }) => void;
+      };
+    };
+    block.store = mockStore;
+    block._notifyProjectionChange = vi.fn();
+    block.model = {
+      store: mockStore,
+      surface: null,
+      yBlock: { get: () => null },
+    };
+    block._mode = "visual";
+
+    // 1. Edit mode starts non-passive and records an explicit 150% zoom.
+    const editProjection = block._getPageViewportProjection("visual");
+    expect(editProjection.passiveReadingFit).toBe(false);
+    expect(editProjection.minDisplayHeight).toBe(240);
+    editProjection.onZoomChange({
+      anchor: { type: "center" },
+      source: "select",
+      zoom: 150,
+    });
+    expect(editProjection.state.zoom).toBe(150);
+    expect(editProjection.passiveReadingFit).toBe(false);
+
+    // 2. Toggling into Reading View (even when readonlyExploration keeps mode="visual")
+    // must activate passiveReadingFit without erasing Edit mode's 150% preference.
+    block.store.readonly = true;
+    const readingProjection = block._getPageViewportProjection("visual");
+    expect(readingProjection.passiveReadingFit).toBe(true);
+    expect(readingProjection.state.zoom).toBe(150);
+
+    // 3. Explicit zoom *while readonly* (even matching Edit's preserved 150%) disables
+    // passive fit and triggers a host projection update until reset to Auto.
+    block._notifyProjectionChange.mockClear();
+    readingProjection.onZoomChange({
+      anchor: { type: "center" },
+      source: "select",
+      zoom: 150,
+    });
+    expect(readingProjection.passiveReadingFit).toBe(false);
+    expect(block._notifyProjectionChange).toHaveBeenCalledTimes(1);
+    readingProjection.onZoomChange({
+      anchor: { type: "center" },
+      source: "select",
+      zoom: "auto",
+    });
+    expect(readingProjection.passiveReadingFit).toBe(true);
+    expect(block._notifyProjectionChange).toHaveBeenCalledTimes(2);
+
+    // 4. Returning to Edit mode restores non-passive editing and clears readonly zoom flag.
+    block.store.readonly = false;
+    const returnedEditProjection = block._getPageViewportProjection("visual");
+    expect(returnedEditProjection.passiveReadingFit).toBe(false);
+  });
 });
