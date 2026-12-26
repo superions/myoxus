@@ -409,9 +409,26 @@ export function OkfBundleImportModal({
     state.phase === "completing";
   const blocking =
     preview?.diagnostics.filter((diag) => diag.severity === "blocking") ?? [];
+  const visibleDiagnostics = Diag.filterWorkspaceImportPreviewDiagnostics(
+    preview,
+    okfPlan,
+  );
+  const requiresConfirmation =
+    Diag.workspaceImportRequiresConfirmation(preview);
   const okfFindings = okfPlan?.validation?.findings ?? [];
+  const numberFormat = useMemo(
+    () =>
+      new Intl.NumberFormat(
+        typeof t.language === "string" ? t.language : undefined,
+      ),
+    [t.language],
+  );
   const percentFormat = useMemo(
-    () => new Intl.NumberFormat(t.language, { style: "percent" }),
+    () =>
+      new Intl.NumberFormat(
+        typeof t.language === "string" ? t.language : undefined,
+        { style: "percent" },
+      ),
     [t.language],
   );
 
@@ -850,17 +867,29 @@ export function OkfBundleImportModal({
                 </UI.SettingsNotice>
               ) : null}
 
-              {preview.diagnostics.length > 0 ? (
-                <UI.Accordion radius="md" variant="contained">
+              {visibleDiagnostics.length > 0 ? (
+                <UI.Accordion
+                  data-testid="okf-import-diagnostics-accordion"
+                  radius="md"
+                  variant="contained"
+                >
                   <UI.AccordionItem value="import-diagnostics">
                     <UI.AccordionControl>
                       <UI.MyoxusText typographySlot="body-small">
-                        {t["com.myoxus.workspace-import.diagnostics.changes"]()}
+                        {requiresConfirmation
+                          ? t[
+                              "com.myoxus.workspace-import.diagnostics.changes"
+                            ]()
+                          : t["com.myoxus.workspace-import.diagnostics.notes"]({
+                              count: numberFormat.format(
+                                visibleDiagnostics.length,
+                              ),
+                            })}
                       </UI.MyoxusText>
                     </UI.AccordionControl>
                     <UI.AccordionPanel>
                       <UI.Stack gap="xs">
-                        {preview.diagnostics.map((diag, idx) => {
+                        {visibleDiagnostics.map((diag, idx) => {
                           const detail = Diag.getWorkspaceImportDiagnosticText(
                             t,
                             diag.code,

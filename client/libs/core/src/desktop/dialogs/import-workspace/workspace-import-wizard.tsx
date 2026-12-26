@@ -23,12 +23,13 @@ import {
 } from "@myoxus/icons";
 import { useService } from "@myoxus/infra";
 import * as UI from "@myoxus/ui-facade";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import * as Diag from "./diagnostics";
 import { parseOkfImportTargetPlan } from "../okf-bundle/okf-bundle-client";
 import {
   OkfBundleFindingsAccordion,
+  OkfBundleMetricStrip,
   OkfBundleValidationBadge,
 } from "../okf-bundle/okf-bundle-summary";
 import {
@@ -71,19 +72,45 @@ const SOURCE_FORMAT_BY_KIND: Record<
   "confluence-space": GQL.WorkspaceImportSourceFormatInput.ConfluenceZip,
 };
 
+/**
+ * Maps local upload phase and server `WorkspaceImport` status onto the 3-step
+ * `UI.Stepper` index (`0 = Upload`, `1 = Preview`, `2 = Apply`, `3 = All done`).
+ */
 const stepIndex = (
   phase: UploadPhase,
   r?: WorkspaceImportProjectionFragment,
-) =>
-  !r
-    ? phase === "idle" || phase === "error"
-      ? 0
-      : 1
-    : r.status === "previewed" ||
-        r.status === "staged" ||
-        (r.status === "queued" && r.queuedOperation === "preview")
-      ? 1
-      : 2;
+): number => {
+  if (!r) {
+    return phase === "completing" ? 1 : 0;
+  }
+  if (r.status === "succeeded") {
+    return 3;
+  }
+  if (
+    r.status === "previewed" ||
+    r.status === "staged" ||
+    (r.status === "queued" && r.queuedOperation === "preview") ||
+    (r.status === "failed" && !r.preview)
+  ) {
+    return 1;
+  }
+  return 2;
+};
+
+function previewIconForFormat(format: string): ReactNode {
+  switch (format) {
+    case "okf_bundle":
+      return <LayersIcon aria-hidden="true" />;
+    case "obsidian_zip":
+      return <FolderIcon aria-hidden="true" />;
+    case "notion_zip":
+      return <NotionIcon aria-hidden="true" />;
+    case "confluence_zip":
+      return <BookPanelIcon aria-hidden="true" />;
+    default:
+      return <ArchiveIcon aria-hidden="true" />;
+  }
+}
 
 /**
  * Server-backed workspace import wizard built on Mantine `UI.Stepper` and
@@ -397,12 +424,30 @@ export function ImportWorkspaceDialog({
   const needsConfirm = Diag.workspaceImportRequiresConfirmation(preview);
   const blocking =
     preview?.diagnostics.filter((d) => d.severity === "blocking") ?? [];
+  const locale =
+    typeof t.language === "string" && t.language.trim()
+      ? t.language
+      : undefined;
+  const numberFormat = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+  const percentFormat = useMemo(
+    () => new Intl.NumberFormat(locale, { style: "percent" }),
+    [locale],
+  );
+  const activeProgressValue = localBusy
+    ? state.progress
+    : record
+      ? Imp.workspaceImportProgress(
+          record.progressCurrent,
+          record.progressTotal,
+        )
+      : state.progress;
   const errorText = record?.errorCode
     ? Diag.getWorkspaceImportDiagnosticText(t, record.errorCode)
     : t["com.myoxus.workspace-import.error.generic"]();
 
   const startOver = (
     <UI.Button
+      variant="secondary"
       data-testid="workspace-import-start-over"
       disabled={state.busy}
       onClick={() => void handleStartOver()}
@@ -508,6 +553,7 @@ export function ImportWorkspaceDialog({
       withoutCloseButton={localBusy}
       returnFocusRef={returnFocusRef}
       title={t["com.myoxus.cmdk.import-workspace"]()}
+      description={t["com.myoxus.workspace-import.description"]()}
       onOpenChange={(next) => {
         if (!next && !localBusy) setOpen(false);
       }}
@@ -533,9 +579,11 @@ export function ImportWorkspaceDialog({
           <UI.StepperStep label={t["Apply"]()} />
         </UI.Stepper>
 
+        <UI.Divider />
+
         {state.hasError && !query.error ? (
           <UI.SettingsNotice tone="error">
-            <UI.MyoxusText>
+            <UI.MyoxusText typographySlot="body-small">
               {t["com.myoxus.workspace-import.error.generic"]()}
             </UI.MyoxusText>
           </UI.SettingsNotice>
@@ -599,12 +647,21 @@ export function ImportWorkspaceDialog({
               data-testid="workspace-import-upload"
               onFile={(file) => void handleUpload(file)}
             />
+            <UI.Divider />
+            <UI.DialogFooterActions>
+              <UI.Button variant="secondary" onClick={() => setOpen(false)}>
+                {t["Cancel"]()}
+              </UI.Button>
+            </UI.DialogFooterActions>
           </UI.Stack>
         ) : state.importId && query.error ? (
-          <UI.Stack gap="sm">
+          <UI.Stack gap="md">
             <UI.SettingsNotice tone="error">
-              <UI.MyoxusText>{errorText}</UI.MyoxusText>
+              <UI.MyoxusText typographySlot="body-small">
+                {errorText}
+              </UI.MyoxusText>
             </UI.SettingsNotice>
+            <UI.Divider />
             <UI.DialogFooterActions>
               {startOver}
               <UI.Button
@@ -617,24 +674,39 @@ export function ImportWorkspaceDialog({
             </UI.DialogFooterActions>
           </UI.Stack>
         ) : localBusy ? (
-          <UI.Stack gap="sm">
-            <UI.MyoxusText>
-              {state.phase === "preparing"
-                ? t["com.myoxus.workspace-import.preparing"]()
-                : t["com.myoxus.workspace-import.uploading"]()}
-            </UI.MyoxusText>
-            <UI.Progress value={state.progress} />
-          </UI.Stack>
+          <UI.Card withBorder padding="md">
+            <UI.Stack gap="sm">
+              <UI.Group
+                align="center"
+                gap="sm"
+                justify="space-between"
+                wrap="nowrap"
+              >
+                <UI.MyoxusText typographySlot="nav">
+                  {state.phase === "preparing"
+                    ? t["com.myoxus.workspace-import.preparing"]()
+                    : t["com.myoxus.workspace-import.uploading"]()}
+                </UI.MyoxusText>
+                <UI.MyoxusText typographySlot="caption" tone="secondary">
+                  {percentFormat.format(
+                    Math.max(0, Math.min(1, activeProgressValue / 100)),
+                  )}
+                </UI.MyoxusText>
+              </UI.Group>
+              <UI.Progress value={activeProgressValue} />
+            </UI.Stack>
+          </UI.Card>
         ) : record?.status === "staged" ? (
           uploadRecovery ? (
-            <UI.Stack gap="sm">
+            <UI.Stack gap="md">
               <UI.SettingsNotice
                 title={t["com.myoxus.workspace-import.resume-title"]()}
               >
-                <UI.MyoxusText>
+                <UI.MyoxusText typographySlot="body-small">
                   {t["com.myoxus.workspace-import.resume-description"]()}
                 </UI.MyoxusText>
               </UI.SettingsNotice>
+              <UI.Divider />
               <UI.DialogFooterActions>
                 {startOver}
                 <UI.Button
@@ -647,14 +719,15 @@ export function ImportWorkspaceDialog({
               </UI.DialogFooterActions>
             </UI.Stack>
           ) : (
-            <UI.Stack gap="sm">
+            <UI.Stack gap="md">
               <UI.SettingsNotice
                 title={t["com.myoxus.workspace-import.preview-retry-title"]()}
               >
-                <UI.MyoxusText>
+                <UI.MyoxusText typographySlot="body-small">
                   {t["com.myoxus.workspace-import.preview-retry-description"]()}
                 </UI.MyoxusText>
               </UI.SettingsNotice>
+              <UI.Divider />
               <UI.DialogFooterActions>
                 {startOver}
                 <UI.Button
@@ -677,24 +750,33 @@ export function ImportWorkspaceDialog({
             </UI.Stack>
           )
         ) : !record || Imp.isWorkspaceImportPollingStatus(record.status) ? (
-          <UI.Stack gap="sm">
-            <UI.MyoxusText>
-              {record?.queuedOperation === "apply"
-                ? t["com.myoxus.workspace-import.applying"]()
-                : t["com.myoxus.workspace-import.previewing"]()}
-            </UI.MyoxusText>
-            <UI.Progress
-              value={
-                record
-                  ? Imp.workspaceImportProgress(
-                      record.progressCurrent,
-                      record.progressTotal,
-                    )
-                  : state.progress
-              }
-            />
+          <UI.Stack gap="md">
+            <UI.Card withBorder padding="md">
+              <UI.Stack gap="sm">
+                <UI.Group
+                  align="center"
+                  gap="sm"
+                  justify="space-between"
+                  wrap="nowrap"
+                >
+                  <UI.MyoxusText typographySlot="nav">
+                    {record?.queuedOperation === "apply"
+                      ? t["com.myoxus.workspace-import.applying"]()
+                      : t["com.myoxus.workspace-import.previewing"]()}
+                  </UI.MyoxusText>
+                  <UI.MyoxusText typographySlot="caption" tone="secondary">
+                    {percentFormat.format(
+                      Math.max(0, Math.min(1, activeProgressValue / 100)),
+                    )}
+                  </UI.MyoxusText>
+                </UI.Group>
+                <UI.Progress value={activeProgressValue} />
+              </UI.Stack>
+            </UI.Card>
+            <UI.Divider />
             <UI.DialogFooterActions>
               <UI.Button
+                variant="secondary"
                 data-testid="workspace-import-cancel"
                 disabled={
                   state.busy ||
@@ -720,179 +802,257 @@ export function ImportWorkspaceDialog({
           (() => {
             const okfPlan = parseOkfImportTargetPlan(preview.targetPlan.okf);
             const okfFindings = okfPlan?.validation?.findings ?? [];
+            const visibleDiagnostics =
+              Diag.filterWorkspaceImportPreviewDiagnostics(preview, okfPlan);
+            const metricItems = okfPlan
+              ? [
+                  {
+                    id: "concepts",
+                    label: t["com.myoxus.okf-bundle.count.concepts"](),
+                    value: okfPlan.conceptCount ?? preview.counts.documents,
+                  },
+                  {
+                    id: "overviews",
+                    label: t["com.myoxus.okf-bundle.count.overviews"](),
+                    value: okfPlan.overviewCount ?? 0,
+                  },
+                  {
+                    id: "assets",
+                    label: t["com.myoxus.workspace-import.count.assets"](),
+                    value: preview.counts.assets,
+                  },
+                  {
+                    id: "skipped-logs",
+                    label: t["com.myoxus.okf-bundle.count.skipped-logs"](),
+                    value: okfPlan.skippedLogCount ?? 0,
+                  },
+                ]
+              : preview.detectedFormat === "notion_zip"
+                ? [
+                    {
+                      id: "documents",
+                      label: t["Documents"](),
+                      value: preview.counts.documents,
+                    },
+                    {
+                      id: "databases",
+                      label: t["com.myoxus.database.index.title"](),
+                      value: preview.counts.databases,
+                    },
+                    {
+                      id: "rows",
+                      label: t["com.myoxus.workspace-import.count.rows"](),
+                      value: preview.counts.rows,
+                    },
+                    {
+                      id: "assets",
+                      label: t["com.myoxus.workspace-import.count.assets"](),
+                      value: preview.counts.assets,
+                    },
+                  ]
+                : preview.detectedFormat === "confluence_zip"
+                  ? [
+                      {
+                        id: "documents",
+                        label: t["Documents"](),
+                        value: preview.counts.documents,
+                      },
+                      {
+                        id: "assets",
+                        label: t["com.myoxus.workspace-import.count.assets"](),
+                        value: preview.counts.assets,
+                      },
+                    ]
+                  : [
+                      {
+                        id: "documents",
+                        label: t["Documents"](),
+                        value: preview.counts.documents,
+                      },
+                      {
+                        id: "assets",
+                        label: t["com.myoxus.workspace-import.count.assets"](),
+                        value: preview.counts.assets,
+                      },
+                      {
+                        id: "fields",
+                        label: t["com.myoxus.workspace-import.count.fields"](),
+                        value: preview.counts.fields,
+                      },
+                      {
+                        id: "views",
+                        label: t["com.myoxus.workspace-import.count.views"](),
+                        value: preview.counts.views,
+                      },
+                    ];
+
             return (
-              <UI.Stack gap="sm">
-                <UI.Group
-                  align="center"
-                  gap="sm"
-                  justify="space-between"
-                  wrap="wrap"
-                >
-                  <UI.MyoxusTitle lineClamp={1} order={5} typographySlot="nav">
-                    {okfPlan?.bundleTitle || preview.proposedWorkspaceTitle}
-                  </UI.MyoxusTitle>
-                  <UI.Group gap="xs" wrap="wrap">
-                    <UI.Badge tone="neutral">
-                      {Diag.getWorkspaceImportFormatText(
-                        t,
-                        preview.detectedFormat,
-                      )}
-                    </UI.Badge>
-                    {okfPlan?.validation ? (
-                      <OkfBundleValidationBadge
-                        errorCount={okfPlan.validation.errorCount ?? 0}
-                        warningCount={okfPlan.validation.warningCount ?? 0}
-                        infoCount={okfPlan.validation.infoCount ?? 0}
-                        findingCount={okfFindings.length}
-                      />
-                    ) : null}
-                  </UI.Group>
-                </UI.Group>
-                <UI.SimpleGrid
-                  cols={{
-                    base: 2,
-                    sm: preview.detectedFormat === "confluence_zip" ? 2 : 4,
-                  }}
-                  spacing="sm"
-                >
-                  {okfPlan ? (
-                    <>
-                      <UI.StatCell
-                        label={t["com.myoxus.okf-bundle.count.concepts"]()}
-                        value={okfPlan.conceptCount ?? preview.counts.documents}
-                      />
-                      <UI.StatCell
-                        label={t["com.myoxus.okf-bundle.count.overviews"]()}
-                        value={okfPlan.overviewCount ?? 0}
-                      />
-                      <UI.StatCell
-                        label={t["com.myoxus.workspace-import.count.assets"]()}
-                        value={preview.counts.assets}
-                      />
-                      <UI.StatCell
-                        label={t["com.myoxus.okf-bundle.count.skipped-logs"]()}
-                        value={okfPlan.skippedLogCount ?? 0}
-                      />
-                    </>
-                  ) : preview.detectedFormat === "notion_zip" ? (
-                    <>
-                      <UI.StatCell
-                        label={t["Documents"]()}
-                        value={preview.counts.documents}
-                      />
-                      <UI.StatCell
-                        label={t["com.myoxus.database.index.title"]()}
-                        value={preview.counts.databases}
-                      />
-                      <UI.StatCell
-                        label={t["com.myoxus.workspace-import.count.rows"]()}
-                        value={preview.counts.rows}
-                      />
-                      <UI.StatCell
-                        label={t["com.myoxus.workspace-import.count.assets"]()}
-                        value={preview.counts.assets}
-                      />
-                    </>
-                  ) : preview.detectedFormat === "confluence_zip" ? (
-                    <>
-                      <UI.StatCell
-                        label={t["Documents"]()}
-                        value={preview.counts.documents}
-                      />
-                      <UI.StatCell
-                        label={t["com.myoxus.workspace-import.count.assets"]()}
-                        value={preview.counts.assets}
-                      />
-                    </>
-                  ) : (
-                    <>
-                      <UI.StatCell
-                        label={t["Documents"]()}
-                        value={preview.counts.documents}
-                      />
-                      <UI.StatCell
-                        label={t["com.myoxus.workspace-import.count.assets"]()}
-                        value={preview.counts.assets}
-                      />
-                      <UI.StatCell
-                        label={t["com.myoxus.workspace-import.count.fields"]()}
-                        value={preview.counts.fields}
-                      />
-                      <UI.StatCell
-                        label={t["com.myoxus.workspace-import.count.views"]()}
-                        value={preview.counts.views}
-                      />
-                    </>
-                  )}
-                </UI.SimpleGrid>
+              <UI.Stack gap="md" data-testid="workspace-import-preview">
+                <UI.Stack gap="sm">
+                  <UI.Card withBorder padding="md">
+                    <UI.Stack gap="sm">
+                      <UI.Group
+                        align="center"
+                        gap="sm"
+                        justify="space-between"
+                        wrap="wrap"
+                      >
+                        <UI.Group
+                          align="center"
+                          flex={1}
+                          gap="sm"
+                          miw={0}
+                          wrap="nowrap"
+                        >
+                          <UI.ThemeIcon
+                            aria-hidden="true"
+                            color="myoxus"
+                            radius="md"
+                            size="md"
+                            variant="light"
+                          >
+                            {previewIconForFormat(preview.detectedFormat)}
+                          </UI.ThemeIcon>
+                          <UI.MyoxusTitle
+                            lineClamp={1}
+                            order={5}
+                            typographySlot="nav"
+                          >
+                            {okfPlan?.bundleTitle ||
+                              preview.proposedWorkspaceTitle}
+                          </UI.MyoxusTitle>
+                        </UI.Group>
+                        <UI.Group gap="xs" wrap="wrap">
+                          <UI.Badge tone="neutral">
+                            {Diag.getWorkspaceImportFormatText(
+                              t,
+                              preview.detectedFormat,
+                            )}
+                          </UI.Badge>
+                          {okfPlan?.validation ? (
+                            <OkfBundleValidationBadge
+                              errorCount={okfPlan.validation.errorCount ?? 0}
+                              warningCount={
+                                okfPlan.validation.warningCount ?? 0
+                              }
+                              infoCount={okfPlan.validation.infoCount ?? 0}
+                              findingCount={okfFindings.length}
+                              testId="workspace-import-okf-validation-badge"
+                            />
+                          ) : null}
+                        </UI.Group>
+                      </UI.Group>
 
-                <OkfBundleFindingsAccordion
-                  findings={okfFindings}
-                  itemValue="okf-findings"
-                />
+                      <UI.Divider />
 
-                {blocking.length > 0 && (
-                  <UI.SettingsNotice
-                    tone="error"
-                    title={t["com.myoxus.workspace-import.preview-blocked"]()}
-                  >
-                    {blocking.map((d, i) => (
-                      <UI.MyoxusText key={`${d.code}-${i}`}>
-                        {Diag.getWorkspaceImportDiagnosticText(t, d.code)}
-                      </UI.MyoxusText>
-                    ))}
-                  </UI.SettingsNotice>
-                )}
+                      <OkfBundleMetricStrip
+                        columns={
+                          preview.detectedFormat === "confluence_zip" ? 2 : 4
+                        }
+                        items={metricItems}
+                      />
+                    </UI.Stack>
+                  </UI.Card>
 
-                {preview.diagnostics.length > 0 && (
-                  <UI.Accordion>
-                    <UI.AccordionItem value="diagnostics">
-                      <UI.AccordionControl>
-                        {t["com.myoxus.workspace-import.diagnostics.changes"]()}
-                      </UI.AccordionControl>
-                      <UI.AccordionPanel>
-                        <UI.Stack gap="xs">
-                          {preview.diagnostics.map((d, i) => {
-                            const title =
-                              Diag.getWorkspaceImportDiagnosticTitle(t, d.code);
-                            const detail =
-                              Diag.getWorkspaceImportDiagnosticText(t, d.code);
-                            const src = Imp.workspaceImportDiagnosticSourcePath(
-                              d.context,
-                            );
-                            const suffix = src ? ` (${src})` : "";
-                            return (
-                              <UI.Stack key={`${d.code}-${i}`} gap="2xs">
-                                <UI.MyoxusText typographySlot="body-small">
-                                  {title}
-                                  {title === detail ? suffix : ""}
-                                </UI.MyoxusText>
-                                {title !== detail && (
-                                  <UI.MyoxusText
-                                    typographySlot="caption"
-                                    tone="secondary"
-                                  >
-                                    {detail}
-                                    {suffix}
-                                  </UI.MyoxusText>
-                                )}
-                              </UI.Stack>
-                            );
-                          })}
-                        </UI.Stack>
-                      </UI.AccordionPanel>
-                    </UI.AccordionItem>
-                  </UI.Accordion>
-                )}
-
-                {needsConfirm && preview.applyAllowed ? (
-                  <UI.Checkbox
-                    data-testid="workspace-import-confirm-changes"
-                    checked={state.accepted}
-                    label={t["com.myoxus.workspace-import.confirm-changes"]()}
-                    onChange={(_e, checked) => patch({ accepted: checked })}
+                  <OkfBundleFindingsAccordion
+                    findings={okfFindings}
+                    itemValue="okf-findings"
+                    testId="workspace-import-okf-findings-accordion"
                   />
-                ) : null}
+
+                  {blocking.length > 0 && (
+                    <UI.SettingsNotice
+                      tone="error"
+                      title={t["com.myoxus.workspace-import.preview-blocked"]()}
+                    >
+                      <UI.Stack gap="2xs">
+                        {blocking.map((d, i) => (
+                          <UI.MyoxusText
+                            key={`${d.code}-${i}`}
+                            typographySlot="body-small"
+                          >
+                            {Diag.getWorkspaceImportDiagnosticText(t, d.code)}
+                          </UI.MyoxusText>
+                        ))}
+                      </UI.Stack>
+                    </UI.SettingsNotice>
+                  )}
+
+                  {visibleDiagnostics.length > 0 && (
+                    <UI.Accordion
+                      data-testid="workspace-import-diagnostics-accordion"
+                      radius="md"
+                      variant="contained"
+                    >
+                      <UI.AccordionItem value="diagnostics">
+                        <UI.AccordionControl>
+                          <UI.MyoxusText typographySlot="body-small">
+                            {needsConfirm
+                              ? t[
+                                  "com.myoxus.workspace-import.diagnostics.changes"
+                                ]()
+                              : t[
+                                  "com.myoxus.workspace-import.diagnostics.notes"
+                                ]({
+                                  count: numberFormat.format(
+                                    visibleDiagnostics.length,
+                                  ),
+                                })}
+                          </UI.MyoxusText>
+                        </UI.AccordionControl>
+                        <UI.AccordionPanel>
+                          <UI.Stack gap="xs">
+                            {visibleDiagnostics.map((d, i) => {
+                              const title =
+                                Diag.getWorkspaceImportDiagnosticTitle(
+                                  t,
+                                  d.code,
+                                );
+                              const detail =
+                                Diag.getWorkspaceImportDiagnosticText(
+                                  t,
+                                  d.code,
+                                );
+                              const src =
+                                Imp.workspaceImportDiagnosticSourcePath(
+                                  d.context,
+                                );
+                              const suffix = src ? ` (${src})` : "";
+                              return (
+                                <UI.Stack key={`${d.code}-${i}`} gap="2xs">
+                                  <UI.MyoxusText typographySlot="body-small">
+                                    {title}
+                                    {title === detail ? suffix : ""}
+                                  </UI.MyoxusText>
+                                  {title !== detail && (
+                                    <UI.MyoxusText
+                                      typographySlot="caption"
+                                      tone="secondary"
+                                    >
+                                      {detail}
+                                      {suffix}
+                                    </UI.MyoxusText>
+                                  )}
+                                </UI.Stack>
+                              );
+                            })}
+                          </UI.Stack>
+                        </UI.AccordionPanel>
+                      </UI.AccordionItem>
+                    </UI.Accordion>
+                  )}
+
+                  {needsConfirm && preview.applyAllowed ? (
+                    <UI.Checkbox
+                      data-testid="workspace-import-confirm-changes"
+                      checked={state.accepted}
+                      label={t["com.myoxus.workspace-import.confirm-changes"]()}
+                      onChange={(_e, checked) => patch({ accepted: checked })}
+                    />
+                  ) : null}
+                </UI.Stack>
+
+                <UI.Divider />
 
                 <UI.DialogFooterActions>
                   {startOver}
@@ -923,15 +1083,18 @@ export function ImportWorkspaceDialog({
             );
           })()
         ) : (
-          <UI.Stack gap="sm">
+          <UI.Stack gap="md">
             <UI.SettingsNotice
               tone={terminalMeta.tone}
               title={terminalMeta.title}
             >
               {terminalMeta.body ? (
-                <UI.MyoxusText>{terminalMeta.body}</UI.MyoxusText>
+                <UI.MyoxusText typographySlot="body-small">
+                  {terminalMeta.body}
+                </UI.MyoxusText>
               ) : null}
             </UI.SettingsNotice>
+            <UI.Divider />
             <UI.DialogFooterActions>
               {record.status === "succeeded" ? (
                 <UI.Button

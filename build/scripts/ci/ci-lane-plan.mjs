@@ -2,6 +2,10 @@
 
 const frontend = /^(?:client|virgultum)\/|^(?:package\.json|yarn\.lock)$/;
 const testSource = /(?:\.(?:spec|test)\.[cm]?[jt]sx?$|^tests\/)/;
+const apiIntegrationRouting =
+  /^(?:server\/crates\/api\/tests\/integration\.rs|build\/test-matrix\/(?:api-integration-domains\.json|domains\/server-integration\.json)|build\/scripts\/test\/verify-api-integration-domains\.mjs)$/;
+const databaseLegacyNaming =
+  /^(?:server\/crates\/(?:domain|application|api|infrastructure|mcp|worker|cli)\/(?:src|migrations)\/|client\/libs\/(?:graphql\/src\/graphql|core\/src)\/|client\/(?:web\/src|admin\/workspaces\/admin\/src)\/|build\/(?:scripts|test-matrix)\/|docs\/(?:dev|ops)\/)/;
 
 // Inspect the candidate index, including removals and both sides of moves.
 // The merge lane resolves these filenames inside the trusted target helpers.
@@ -126,6 +130,21 @@ export function prChecks(files, base, deleted = []) {
         "--base",
         base,
       ],
+    });
+  }
+  const allTouched = [...files, ...deleted];
+  if (allTouched.some((file) => apiIntegrationRouting.test(file))) {
+    checks.push({
+      id: "api-integration-domains",
+      command: "node",
+      args: ["build/scripts/test/verify-api-integration-domains.mjs"],
+    });
+  }
+  if (allTouched.some((file) => databaseLegacyNaming.test(file))) {
+    checks.push({
+      id: "database-legacy-naming",
+      command: "node",
+      args: ["build/scripts/ci/verify-database-legacy-naming.mjs"],
     });
   }
   return checks;

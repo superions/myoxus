@@ -20007,6 +20007,84 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.okf-bundle.export.scope-workspace"](): string;
   /** Export OKF bundle */
   ["com.myoxus.okf-bundle.export.title"](): string;
+  /** The bundle root index.md file is missing. */
+  ["com.myoxus.okf-bundle.finding.e002-missing-root"](): string;
+  /** Root index.md must declare okf_version: "0.3" in YAML frontmatter. */
+  ["com.myoxus.okf-bundle.finding.e002-missing-version"](): string;
+  /** Unsupported okf_version "{{version}}"; expected "0.3". */
+  ["com.myoxus.okf-bundle.finding.e002-unsupported-version"](options: { readonly ["version"]: string; }): string;
+  /** Subfolder index.md files must not contain YAML frontmatter. */
+  ["com.myoxus.okf-bundle.finding.e004"](): string;
+  /** Invalid log.md section heading "{{heading}}"; expected YYYY-MM-DD. */
+  ["com.myoxus.okf-bundle.finding.e005"](options: { readonly ["heading"]: string; }): string;
+  /** log.md must not contain YAML frontmatter. */
+  ["com.myoxus.okf-bundle.finding.e006"](): string;
+  /** Invalid YAML frontmatter: {{detail}} */
+  ["com.myoxus.okf-bundle.finding.e007"](options: { readonly ["detail"]: string; }): string;
+  /** Frontmatter omits the optional description field. */
+  ["com.myoxus.okf-bundle.finding.i201"](): string;
+  /** Review date stale_after ({{date}}) is in the past. */
+  ["com.myoxus.okf-bundle.finding.i203"](options: { readonly ["date"]: string; }): string;
+  /** Deprecated concept omits superseded_by. */
+  ["com.myoxus.okf-bundle.finding.i204"](): string;
+  /** Root index.md omits the optional license field. */
+  ["com.myoxus.okf-bundle.finding.i205-license"](): string;
+  /** Bundle does not include an optional log.md changelog. */
+  ["com.myoxus.okf-bundle.finding.i205-log"](): string;
+  /** Frontmatter is missing the required {{field}} field. */
+  ["com.myoxus.okf-bundle.finding.w101-missing-field"](options: { readonly ["field"]: string; }): string;
+  /** Concept document is missing YAML frontmatter. */
+  ["com.myoxus.okf-bundle.finding.w101-missing-frontmatter"](): string;
+  /** status must be one of draft, stable, or deprecated. */
+  ["com.myoxus.okf-bundle.finding.w102"](): string;
+  /** stale_after must be a valid YYYY-MM-DD date or RFC 3339 timestamp. */
+  ["com.myoxus.okf-bundle.finding.w103"](): string;
+  /** generated metadata must include a valid actor (by) and optional timestamp (at). */
+  ["com.myoxus.okf-bundle.finding.w104"](): string;
+  /** verified entries must include a valid actor (by) and date or timestamp (at). */
+  ["com.myoxus.okf-bundle.finding.w105"](): string;
+  /** sources must list mappings with a non-empty resource and unique source IDs. */
+  ["com.myoxus.okf-bundle.finding.w106"](): string;
+  /** tags must be a list of non-empty text values. */
+  ["com.myoxus.okf-bundle.finding.w107"](): string;
+  /** Footnote [^{{id}}] contains raw serialized JSON citation data. */
+  ["com.myoxus.okf-bundle.finding.w108-raw-json"](options: { readonly ["id"]: string; }): string;
+  /** Footnote reference [^{{id}}] has no matching entry in sources. */
+  ["com.myoxus.okf-bundle.finding.w108-unmatched"](options: { readonly ["id"]: string; }): string;
+  /** Broken relative link target "{{target}}". */
+  ["com.myoxus.okf-bundle.finding.w109"](options: { readonly ["target"]: string; }): string;
+  /** OKF path field {{field}} references missing bundle path "{{target}}". */
+  ["com.myoxus.okf-bundle.finding.w110"](options: { readonly ["field"]: string; readonly ["target"]: string; }): string;
+  /** superseded_by is only valid when status is deprecated and must not be empty. */
+  ["com.myoxus.okf-bundle.finding.w111"](): string;
+  /** Unknown frontmatter key "{{key}}"; custom keys must use an x- prefix. */
+  ["com.myoxus.okf-bundle.finding.w113"](options: { readonly ["key"]: string; }): string;
+  /** executor and attester entries must specify a valid resource or actor (by). */
+  ["com.myoxus.okf-bundle.finding.w114"](): string;
+  /** computation must be a non-empty path or URI. */
+  ["com.myoxus.okf-bundle.finding.w115"](): string;
+  /** description must not be empty when present. */
+  ["com.myoxus.okf-bundle.finding.w116"](): string;
+  /** resource must be a non-empty path or URI. */
+  ["com.myoxus.okf-bundle.finding.w117"](): string;
+  /** log.md date sections must be ordered newest date first. */
+  ["com.myoxus.okf-bundle.finding.w118"](): string;
+  /** Duplicate date section in log.md. */
+  ["com.myoxus.okf-bundle.finding.w119"](): string;
+  /** maintainer must use the OKF actor format (e.g. human:alice or org:acme). */
+  ["com.myoxus.okf-bundle.finding.w120"](): string;
+  /** Empty tags lists (tags: []) should be omitted from frontmatter. */
+  ["com.myoxus.okf-bundle.finding.w121"](): string;
+  /** Concept filenames should use lowercase kebab-case. */
+  ["com.myoxus.okf-bundle.finding.w122"](): string;
+  /** Bundle path is not normalized or contains invalid segments. */
+  ["com.myoxus.okf-bundle.finding.w123"](): string;
+  /** sources[].id must be a non-empty identifier without spaces or brackets. */
+  ["com.myoxus.okf-bundle.finding.w124"](): string;
+  /** license must be a non-empty SPDX identifier. */
+  ["com.myoxus.okf-bundle.finding.w125"](): string;
+  /** repository must be a non-empty text value. */
+  ["com.myoxus.okf-bundle.finding.w126"](): string;
   /** Import OKF bundle… */
   ["com.myoxus.okf-bundle.import.action"](): string;
   /** Importing OKF bundle… */
@@ -20041,8 +20119,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.okf-bundle.import.upload-title"](): string;
   /** OKF v0.3 valid */
   ["com.myoxus.okf-bundle.validation.clean"](): string;
+  /** Errors ({{count}}) */
+  ["com.myoxus.okf-bundle.validation.errors"](options: { readonly ["count"]: string; }): string;
   /** OKF v0.3 validation findings ({{count}}) */
   ["com.myoxus.okf-bundle.validation.findings"](options: { readonly ["count"]: string; }): string;
+  /** Notes ({{count}}) */
+  ["com.myoxus.okf-bundle.validation.notes"](options: { readonly ["count"]: string; }): string;
+  /** Warnings ({{count}}) */
+  ["com.myoxus.okf-bundle.validation.warnings"](options: { readonly ["count"]: string; }): string;
   /** Safe to reorganize */
   ["com.myoxus.onboarding.folders.closing.title"](): string;
   /** Workspace guides */
@@ -24717,6 +24801,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-import.diagnostics.blocking"](): string;
   /** Changes requiring confirmation */
   ["com.myoxus.workspace-import.diagnostics.changes"](): string;
+  /** Import notes ({{count}}) */
+  ["com.myoxus.workspace-import.diagnostics.notes"](options: { readonly ["count"]: string; }): string;
   /** The workspace import could not be completed. Try again or select the source file again. */
   ["com.myoxus.workspace-import.error.generic"](): string;
   /** Confluence space ZIP */
@@ -24763,7 +24849,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-import.source.notion-workspace"](): string;
   /** Obsidian vault */
   ["com.myoxus.workspace-import.source.obsidian-vault"](): string;
-  /** OKF bundle as new workspace */
+  /** OKF bundle */
   ["com.myoxus.workspace-import.source.okf-bundle"](): string;
   /** Workspace backup */
   ["com.myoxus.workspace-import.source.workspace-backup"](): string;

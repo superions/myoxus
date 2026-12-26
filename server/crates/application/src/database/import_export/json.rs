@@ -4005,7 +4005,7 @@ impl DatabaseImportExportService {
       touched_databases.insert(deferred.source_database_id);
     }
 
-    // Step 2b: Populate every cross-DB Relation cell (syncs `workspace_database_relation_edges`).
+    // Step 2b: Populate every cross-DB Relation cell and synchronize relation edges.
     for deferred in deferred_relations {
       for (row_id, target_row_ids) in &deferred.row_targets {
         if target_row_ids.is_empty() {

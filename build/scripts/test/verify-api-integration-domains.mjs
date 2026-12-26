@@ -5,15 +5,30 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
+import { indexSnapshot } from "../ci/check-source-inventories.mjs";
 import { selectSuites } from "./matrix-engine.mjs";
 import { loadTestMatrix } from "./matrix-loader.mjs";
 
-const root = path.resolve(import.meta.dirname, "../../..");
-const read = (file) => readFileSync(path.join(root, file), "utf8");
+const staged = process.argv.includes("--staged");
+const root = staged
+  ? process.cwd()
+  : path.resolve(import.meta.dirname, "../../..");
+const index = staged ? indexSnapshot([]) : null;
+if (index) {
+  index.preload([
+    "build/test-matrix/api-integration-domains.json",
+    "server/crates/api/tests/integration.rs",
+    "build/scripts/ci/verify-server-integration.sh",
+  ]);
+}
+const read = (file) =>
+  index
+    ? index.read(file).toString("utf8")
+    : readFileSync(path.join(root, file), "utf8");
 const domains = JSON.parse(
   read("build/test-matrix/api-integration-domains.json"),
 );
-const matrix = loadTestMatrix(root);
+const matrix = loadTestMatrix(root, { index });
 const { suites } = matrix;
 const declared = [
   ...read("server/crates/api/tests/integration.rs").matchAll(
@@ -84,59 +99,33 @@ function selection(files) {
     files: files.split(",").filter(Boolean),
   }).selected.map((item) => item.id);
 }
-const ownerCases = [
-  [
-    "server/crates/api/tests/copilot/transcription_results_test.rs",
-    "api.integration",
-  ],
-  [
-    "server/crates/api/tests/integrations/git_sync/git_sync_rebase_test.rs",
-    "server.git-sync.integration",
-  ],
-  [
-    "server/crates/api/tests/pdf/pdf_export_api_test.rs",
-    "server.pdf.integration",
-  ],
-  [
-    "server/crates/api/tests/calendar/calendar_native_repo_test.rs",
-    "server.calendar.integration",
-  ],
-  ["server/crates/api/tests/mcp/mcp_calendar_test.rs", "mcp.calendar.e2e"],
-  [
-    "server/crates/api/tests/pdf/document_version_graphql_test.rs",
-    "server.document-history.integration",
-  ],
-  [
-    "server/crates/api/tests/contract/schema/graphql_schema_drift_test.rs",
-    "api.integration",
-  ],
-];
+// Every assigned integration module must route to its exact owning capability
+// suite so newly added modules cannot silently miss changed-path selection.
+for (const [expected, modules] of Object.entries(domains)) {
+  for (const { path: file } of modules) {
+    const ids = selection(file);
+    assert.deepEqual(
+      ids.filter((id) => Object.hasOwn(domains, id)),
+      [expected],
+      `wrong full owner for ${file}`,
+    );
+    assert.ok(
+      !ids.includes("api.integration.all"),
+      `full aggregate leaked for ${file}`,
+    );
+    assert.ok(
+      !ids.includes("server.api.unit"),
+      `test-only change selected unrelated library units: ${file}`,
+    );
+  }
+}
 const metadataCases = [
   "build/test-matrix/api-integration-domains.json",
   "build/test-matrix/api-standard-filters.json",
 ];
-const selections = [...ownerCases.map(([file]) => file), ...metadataCases].map(
-  selection,
-);
-for (const [index, [file, expected]] of ownerCases.entries()) {
-  const ids = selections[index];
-  assert.deepEqual(
-    ids.filter((id) => Object.hasOwn(domains, id)),
-    [expected],
-    `wrong full owner for ${file}`,
-  );
-  assert.ok(
-    !ids.includes("api.integration.all"),
-    `full aggregate leaked for ${file}`,
-  );
-  assert.ok(
-    !ids.includes("server.api.unit"),
-    `test-only change selected unrelated library units: ${file}`,
-  );
-}
 // Metadata changes validate assignment without starting the product they route.
-for (const index of metadataCases.keys()) {
-  const ids = selections[ownerCases.length + index];
+for (const file of metadataCases) {
+  const ids = selection(file);
   assert.ok(
     !ids.some(
       (id) =>
@@ -145,40 +134,48 @@ for (const index of metadataCases.keys()) {
   );
 }
 
-// Exercise exact runtime-name selection without compiling or starting services.
-const sample = domains["server.git-sync.integration"].map(
-  ({ module }) => `${module}::fixture: test`,
-);
-const result = spawnSync(
-  process.execPath,
-  [
-    "build/scripts/test/api-integration-domain.mjs",
-    "server.git-sync.integration",
-    "--select-tests",
-  ],
-  {
-    cwd: root,
-    encoding: "utf8",
-    input: [...sample, "unrelated::fixture: test", `prefix_${sample[0]}`].join(
-      "\n",
-    ),
-  },
-);
-assert.equal(result.status, 0, result.stderr);
-assert.deepEqual(
-  result.stdout.trim().split("\n"),
-  sample.map((line) => line.slice(0, -6)),
-);
-const missing = spawnSync(
-  process.execPath,
-  [
-    "build/scripts/test/api-integration-domain.mjs",
-    "server.git-sync.integration",
-    "--select-tests",
-  ],
-  { cwd: root, encoding: "utf8", input: "unrelated::fixture: test\n" },
-);
-assert.notEqual(missing.status, 0, "missing compiled module must fail closed");
+if (!staged) {
+  // Exercise exact runtime-name selection without compiling or starting services.
+  const sample = domains["server.git-sync.integration"].map(
+    ({ module }) => `${module}::fixture: test`,
+  );
+  const result = spawnSync(
+    process.execPath,
+    [
+      "build/scripts/test/api-integration-domain.mjs",
+      "server.git-sync.integration",
+      "--select-tests",
+    ],
+    {
+      cwd: root,
+      encoding: "utf8",
+      input: [
+        ...sample,
+        "unrelated::fixture: test",
+        `prefix_${sample[0]}`,
+      ].join("\n"),
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(
+    result.stdout.trim().split("\n"),
+    sample.map((line) => line.slice(0, -6)),
+  );
+  const missing = spawnSync(
+    process.execPath,
+    [
+      "build/scripts/test/api-integration-domain.mjs",
+      "server.git-sync.integration",
+      "--select-tests",
+    ],
+    { cwd: root, encoding: "utf8", input: "unrelated::fixture: test\n" },
+  );
+  assert.notEqual(
+    missing.status,
+    0,
+    "missing compiled module must fail closed",
+  );
+}
 console.log(
   `API integration routing: ${assigned.length} modules assigned exactly once across ${Object.keys(domains).length} executable capabilities; source-only checks passed.`,
 );

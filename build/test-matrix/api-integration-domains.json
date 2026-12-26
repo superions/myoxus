@@ -125,6 +125,10 @@
       "path": "server/crates/api/tests/auth/auth_magic_link_test.rs"
     },
     {
+      "module": "auth_mfa_test",
+      "path": "server/crates/api/tests/auth/auth_mfa_test.rs"
+    },
+    {
       "module": "auth_oauth_test",
       "path": "server/crates/api/tests/auth/auth_oauth_test.rs"
     },
@@ -141,12 +145,20 @@
       "path": "server/crates/api/tests/auth/auth_saml_test.rs"
     },
     {
+      "module": "auth_scim_test",
+      "path": "server/crates/api/tests/auth/auth_scim_test.rs"
+    },
+    {
       "module": "auth_session_regression",
       "path": "server/crates/api/tests/auth/auth_session_regression.rs"
     },
     {
       "module": "auth_session_test",
       "path": "server/crates/api/tests/auth/auth_session_test.rs"
+    },
+    {
+      "module": "auth_webauthn_test",
+      "path": "server/crates/api/tests/auth/auth_webauthn_test.rs"
     },
     {
       "module": "captcha_endpoint_test",
@@ -689,12 +701,40 @@
       "path": "server/crates/api/tests/mcp/mcp_pagination_test.rs"
     },
     {
+      "module": "mcp_phase4_search_metadata_okf_test",
+      "path": "server/crates/api/tests/mcp/mcp_phase4_search_metadata_okf_test.rs"
+    },
+    {
+      "module": "mcp_phase5_governance_diagrams_office_test",
+      "path": "server/crates/api/tests/mcp/mcp_phase5_governance_diagrams_office_test.rs"
+    },
+    {
+      "module": "mcp_phase6_calendar_automation_test",
+      "path": "server/crates/api/tests/mcp/mcp_phase6_calendar_automation_test.rs"
+    },
+    {
+      "module": "mcp_phase6_database_tasks_test",
+      "path": "server/crates/api/tests/mcp/mcp_phase6_database_tasks_test.rs"
+    },
+    {
+      "module": "mcp_phase6_xws_gitsync_ops_test",
+      "path": "server/crates/api/tests/mcp/mcp_phase6_xws_gitsync_ops_test.rs"
+    },
+    {
+      "module": "mcp_presentations_test",
+      "path": "server/crates/api/tests/mcp/mcp_presentations_test.rs"
+    },
+    {
       "module": "mcp_publication_test",
       "path": "server/crates/api/tests/mcp/mcp_publication_test.rs"
     },
     {
       "module": "mcp_scope_enforcement_test",
       "path": "server/crates/api/tests/mcp/mcp_scope_enforcement_test.rs"
+    },
+    {
+      "module": "mcp_workbooks_test",
+      "path": "server/crates/api/tests/mcp/mcp_workbooks_test.rs"
     },
     {
       "module": "mcp_workspace_tag_test",

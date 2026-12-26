@@ -4,6 +4,11 @@
 import type { WorkspaceImportProjectionFragment } from "@myoxus/graphql";
 import type { useI18n } from "@myoxus/i18n";
 
+import {
+  type OkfImportTargetPlan,
+  parseOkfImportTargetPlan,
+} from "../okf-bundle/okf-bundle-client";
+
 type Translator = ReturnType<typeof useI18n>;
 type I18nKey = keyof Translator;
 
@@ -108,6 +113,23 @@ const CONFIRMATION_PRESERVATION_MODES = new Set([
   "source_preserved",
 ]);
 
+/**
+ * Workspace-backup omission disclosures emitted unconditionally by the generic
+ * `WorkspaceImportService` planner (`omitted_diagnostics()`). Portable OKF v0.3
+ * bundles contain only Markdown concepts, overviews, assets, and optional
+ * `log.md` files—never Myoxus memberships, auth sessions, publication shares,
+ * document comments, or external credentials—so displaying those boilerplate
+ * backup disclosures on OKF bundle previews adds noise.
+ */
+const OKF_NON_APPLICABLE_OMISSION_CODES = new Set([
+  "MIX_WORKSPACE_IMPORT_MEMBERSHIPS_OMITTED",
+  "MIX_WORKSPACE_IMPORT_SESSIONS_OMITTED",
+  "MIX_WORKSPACE_IMPORT_SHARING_PUBLICATIONS_OMITTED",
+  "MIX_WORKSPACE_IMPORT_COMMENTS_OMITTED",
+  "MIX_WORKSPACE_IMPORT_ACTIVITY_HISTORY_OMITTED",
+  "MIX_WORKSPACE_IMPORT_EXTERNAL_INTEGRATIONS_CREDENTIALS_OMITTED",
+]);
+
 function callTranslator(t: Translator, key: I18nKey): string {
   const fn = t[key] as unknown as (() => string) | undefined;
   return typeof fn === "function" ? fn() : String(key);
@@ -144,12 +166,58 @@ export function getWorkspaceImportFormatText(
   );
 }
 
+/**
+ * Filters non-blocking OKF preview diagnostics that are either already
+ * explicitly projected in the OKF preview UI (`OkfBundleFindingsAccordion`,
+ * `targetOverviewPreservedExisting` notice, and `Skipped logs` metric) or
+ * generic workspace-backup boundary omission boilerplate that does not apply
+ * to portable OKF bundles. Blocking diagnostics and all unprojected
+ * diagnostics are always retained.
+ */
+export function filterWorkspaceImportPreviewDiagnostics(
+  preview: WorkspaceImportProjectionFragment["preview"] | null | undefined,
+  okfPlan?: OkfImportTargetPlan | null,
+) {
+  if (!preview) return [];
+  if (preview.detectedFormat !== "okf_bundle") {
+    return preview.diagnostics;
+  }
+  const resolvedPlan =
+    okfPlan !== undefined
+      ? okfPlan
+      : parseOkfImportTargetPlan(preview.targetPlan?.okf);
+  if (!resolvedPlan) {
+    return preview.diagnostics;
+  }
+  const hasOkfFindings = (resolvedPlan.validation?.findings?.length ?? 0) > 0;
+  const hasPreservedOverview = Boolean(
+    resolvedPlan.targetOverviewPreservedExisting,
+  );
+
+  return preview.diagnostics.filter((diagnostic) => {
+    if (diagnostic.severity === "blocking") {
+      return true;
+    }
+    if (OKF_NON_APPLICABLE_OMISSION_CODES.has(diagnostic.code)) {
+      return false;
+    }
+    if (
+      diagnostic.code === "MIX_WORKSPACE_IMPORT_VAULT_CONTENT_NORMALIZED" &&
+      (hasOkfFindings || hasPreservedOverview)
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
 export function workspaceImportRequiresConfirmation(
   preview: WorkspaceImportProjectionFragment["preview"] | null | undefined,
 ): boolean {
   if (!preview) return false;
+  const visibleDiagnostics = filterWorkspaceImportPreviewDiagnostics(preview);
   if (
-    preview.diagnostics.some((diagnostic) =>
+    visibleDiagnostics.some((diagnostic) =>
       CONFIRMATION_DIAGNOSTIC_CODES.has(diagnostic.code),
     )
   ) {

@@ -10,7 +10,10 @@ import {
   OkfBundleExportPreviewError,
   parseOkfImportTargetPlan,
 } from "./okf-bundle-client";
-import { formatReadableByteSize } from "./okf-bundle-summary";
+import {
+  formatOkfValidationFindingMessage,
+  formatReadableByteSize,
+} from "./okf-bundle-summary";
 
 describe("okf-bundle-client", () => {
   test("builds sorted breadcrumb folder options with cycle safety and root prefix", () => {
@@ -149,7 +152,69 @@ describe("okf-bundle-client", () => {
   test("formats byte sizes with readable unit spacing", () => {
     expect(formatReadableByteSize(0)).toBe("0 B");
     expect(formatReadableByteSize(442)).toBe("442 B");
-    expect(formatReadableByteSize(1536)).toMatch(/^1.5 KB$/i);
+    expect(formatReadableByteSize(1536)).toMatch(/^1\.5 KB$/i);
+  });
+
+  test("localizes OKF v0.3 validator findings while preserving dynamic details and falling back on unknown codes", () => {
+    const t = new Proxy(
+      { language: "de" },
+      {
+        get: (target, prop) =>
+          prop in target
+            ? (target as Record<PropertyKey, unknown>)[prop]
+            : (params?: Record<string, string>) =>
+                params
+                  ? `${String(prop)}:${JSON.stringify(params)}`
+                  : String(prop),
+      },
+    ) as unknown as Parameters<typeof formatOkfValidationFindingMessage>[0];
+
+    expect(
+      formatOkfValidationFindingMessage(t, {
+        code: "I205",
+        path: "index.md",
+        message: "root index.md omits optional `license` field",
+      }),
+    ).toBe("com.myoxus.okf-bundle.finding.i205-license");
+    expect(
+      formatOkfValidationFindingMessage(t, {
+        code: "I205",
+        path: "log.md",
+        message: "bundle does not include an optional log.md change log",
+      }),
+    ).toBe("com.myoxus.okf-bundle.finding.i205-log");
+    expect(
+      formatOkfValidationFindingMessage(t, {
+        code: "W109",
+        path: "guide.md",
+        message: "broken relative link target `missing.md`",
+      }),
+    ).toBe('com.myoxus.okf-bundle.finding.w109:{"target":"missing.md"}');
+    expect(
+      formatOkfValidationFindingMessage(t, {
+        code: "W110",
+        path: "guide.md",
+        message:
+          "OKF path field `superseded_by` references missing bundle path `old.md`",
+      }),
+    ).toBe(
+      'com.myoxus.okf-bundle.finding.w110:{"field":"superseded_by","target":"old.md"}',
+    );
+    expect(
+      formatOkfValidationFindingMessage(t, {
+        code: "W113",
+        path: "guide.md",
+        message:
+          "unknown frontmatter key `foo`; vendor extensions must use an `x-` prefix",
+      }),
+    ).toBe('com.myoxus.okf-bundle.finding.w113:{"key":"foo"}');
+    expect(
+      formatOkfValidationFindingMessage(t, {
+        code: "E999",
+        path: "future.md",
+        message: "Future spec rule",
+      }),
+    ).toBe("Future spec rule");
   });
 
   test("parses typed OKF target plan objects safely and rejects non-objects", () => {

@@ -155,9 +155,12 @@ vi.mock("@myoxus/core/modules/workspace", () => ({
 vi.mock("@myoxus/i18n", () => ({
   useI18n: () =>
     new Proxy(
-      {},
+      { language: "en" },
       {
-        get: (_target, key) => () => String(key),
+        get: (target, key) =>
+          key in target
+            ? (target as Record<PropertyKey, unknown>)[key]
+            : () => String(key),
       },
     ),
 }));
@@ -189,6 +192,7 @@ vi.mock("@myoxus/ui-facade", () => {
     Button: ({ children, ...props }: any) => (
       <button {...props}>{children}</button>
     ),
+    Card: Box,
     Checkbox: ({ checked, label, onChange, ...props }: any) => (
       <label>
         <input
@@ -201,6 +205,7 @@ vi.mock("@myoxus/ui-facade", () => {
       </label>
     ),
     DialogFooterActions: Box,
+    Divider: () => <hr />,
     Group: Box,
     Modal: ({
       children,
@@ -629,11 +634,12 @@ describe("server-backed workspace import dialog", () => {
         .isConnected,
     ).toBe(true);
     expect(
-      screen.getByText("com.myoxus.database.index.title: 2").isConnected,
+      screen.getByText("com.myoxus.database.index.title").isConnected,
     ).toBe(true);
     expect(
-      screen.getByText("com.myoxus.workspace-import.count.rows: 4").isConnected,
+      screen.getByText("com.myoxus.workspace-import.count.rows").isConnected,
     ).toBe(true);
+    expect(screen.getByText("4").isConnected).toBe(true);
 
     // Start over and switch to Confluence space source card.
     fireEvent.click(screen.getByTestId("workspace-import-start-over"));
@@ -687,14 +693,115 @@ describe("server-backed workspace import dialog", () => {
       screen.getByText("com.myoxus.workspace-import.format.confluence-zip")
         .isConnected,
     ).toBe(true);
-    expect(screen.getByText("Documents: 4").isConnected).toBe(true);
+    expect(screen.getByText("Documents").isConnected).toBe(true);
+    expect(screen.getByText("4").isConnected).toBe(true);
     expect(
-      screen.getByText("com.myoxus.workspace-import.count.assets: 2")
-        .isConnected,
+      screen.getByText("com.myoxus.workspace-import.count.assets").isConnected,
     ).toBe(true);
+    expect(screen.getByText("2").isConnected).toBe(true);
     expect(
       screen.queryByText(/com\.myoxus\.workspace-import\.count\.fields/),
     ).toBeNull();
+  });
+
+  test("Mode (c) OKF bundle preview with informational notes does not require a confirmation checkbox or duplicate diagnostics accordion", async () => {
+    const view = render(<ImportWorkspaceDialog close={state.close} />);
+    fireEvent.click(screen.getByTestId("workspace-import-source-okf-bundle"));
+    fireEvent.click(screen.getByTestId("workspace-import-upload"));
+    await waitFor(() =>
+      expect(
+        state.triggers.get("previewWorkspaceImportMutation"),
+      ).toHaveBeenCalled(),
+    );
+    state.record = projection("previewed", {
+      preview: {
+        detectedFormat: "okf_bundle",
+        proposedWorkspaceTitle: "Knowledge Base",
+        counts: {
+          documents: 3,
+          assets: 1,
+          databases: 0,
+          fields: 0,
+          rows: 0,
+          cells: 0,
+          views: 0,
+        },
+        omittedCounts: {},
+        targetPlan: {
+          workspaceId: "workspace-1",
+          documentIds: [],
+          assetIds: [],
+          databaseIds: [],
+          okf: {
+            bundleTitle: "Knowledge Base",
+            conceptCount: 3,
+            overviewCount: 1,
+            skippedLogCount: 1,
+            validation: {
+              errorCount: 0,
+              warningCount: 0,
+              infoCount: 1,
+              findings: [
+                {
+                  code: "I205",
+                  severity: "info",
+                  path: "index.md",
+                  message: "root index.md omits optional `license` field",
+                },
+              ],
+            },
+          },
+        },
+        diagnostics: [
+          {
+            code: "MIX_WORKSPACE_IMPORT_VAULT_CONTENT_NORMALIZED",
+            severity: "informational",
+          },
+          {
+            code: "MIX_WORKSPACE_IMPORT_ACTIVITY_HISTORY_OMITTED",
+            severity: "informational",
+          },
+          {
+            code: "MIX_WORKSPACE_IMPORT_MEMBERSHIPS_OMITTED",
+            severity: "informational",
+          },
+          {
+            code: "MIX_WORKSPACE_IMPORT_SESSIONS_OMITTED",
+            severity: "informational",
+          },
+          {
+            code: "MIX_WORKSPACE_IMPORT_SHARING_PUBLICATIONS_OMITTED",
+            severity: "informational",
+          },
+          {
+            code: "MIX_WORKSPACE_IMPORT_COMMENTS_OMITTED",
+            severity: "informational",
+          },
+          {
+            code: "MIX_WORKSPACE_IMPORT_EXTERNAL_INTEGRATIONS_CREDENTIALS_OMITTED",
+            severity: "informational",
+          },
+        ],
+        sourceHash: "source-hash",
+        configFingerprint: "config",
+        planFingerprint: "plan-okf",
+        applyAllowed: true,
+      },
+    });
+    view.rerender(<ImportWorkspaceDialog close={state.close} />);
+
+    expect(
+      screen.getByText("com.myoxus.okf-bundle.validation.notes").isConnected,
+    ).toBe(true);
+    expect(screen.queryByTestId("workspace-import-confirm-changes")).toBeNull();
+    expect(
+      screen.queryByTestId("workspace-import-diagnostics-accordion"),
+    ).toBeNull();
+    expect(
+      (screen.getByTestId("workspace-import-apply") as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    fireEvent.click(screen.getByTestId("workspace-import-start-over"));
   });
 
   test("invalidates prior preview and apply state immediately when a replacement upload fails", async () => {

@@ -15,3 +15,9 @@ if ! git diff --cached --quiet -- client virgultum yarn.lock server/templates bu
   node build/scripts/ci/verify-native-dependency-locks.mjs --staged
   node build/scripts/ci/check-source-inventories.mjs --staged
 fi
+if ! git diff --cached --quiet -- server/crates/api/tests/integration.rs build/test-matrix/api-integration-domains.json build/test-matrix/domains/server-integration.json build/scripts/test/verify-api-integration-domains.mjs; then
+  node build/scripts/test/verify-api-integration-domains.mjs --staged
+fi
+if ! git diff --cached --quiet -- server/crates/domain/src server/crates/application/src server/crates/api/src server/crates/infrastructure/src server/crates/infrastructure/migrations server/crates/mcp/src server/crates/worker/src server/crates/cli/src client/libs/graphql/src/graphql client/libs/core/src client/web/src client/admin/workspaces/admin/src build/scripts build/test-matrix docs/dev docs/ops; then
+  node build/scripts/ci/verify-database-legacy-naming.mjs --staged
+fi

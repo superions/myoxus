@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Thin MCP adapter for `database_search` (`MCP-FC-14`):
-//! full-text search across workspace databases and rows via `DatabaseServices`,
+//! full-text search across databases and rows in a workspace via `DatabaseServices`,
 //! enforcing `read:databases`, workspace membership, active database visibility,
 //! and bounded output size.
 
@@ -66,7 +66,7 @@ pub(super) async fn search(
     }
   }
 
-  // Load active workspace databases for authoritative ACL visibility and title enrichment.
+  // Load active databases in the workspace for authoritative ACL visibility and title enrichment.
   let active_databases = services
     .views
     .list_databases(

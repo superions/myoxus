@@ -17,6 +17,15 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const args = new Set(process.argv.slice(2));
 const jsonMode = args.has("--json");
 const updateBaseline = args.has("--update-baseline");
+const stagedMode = args.has("--staged");
+
+if (stagedMode && updateBaseline) {
+  throw new Error("--staged cannot be combined with --update-baseline");
+}
+
+const index = stagedMode
+  ? (await import("./check-source-inventories.mjs")).indexSnapshot([])
+  : null;
 
 const baselinePath = "build/scripts/ci/database-legacy-naming-baseline.json";
 const selfPath = "build/scripts/ci/verify-database-legacy-naming.mjs";
@@ -575,6 +584,16 @@ const allowedStorageSnakeSymbols = new Map([
     "server/crates/infrastructure/src/workspace_content_operation/redirect.rs",
     new Set(["workspace_databases"]),
   ],
+  [
+    "server/crates/infrastructure/src/blob/global_references.rs",
+    // Fail-closed blob GC reference inventory queries applied PostgreSQL tables
+    // directly; no new product, domain, or API Database naming is introduced.
+    new Set([
+      "workspace_database_cell_values",
+      "workspace_database_row_templates",
+      "workspace_databases",
+    ]),
+  ],
 ]);
 
 const physicalStorageDocumentationPaths = new Set([
@@ -582,6 +601,7 @@ const physicalStorageDocumentationPaths = new Set([
   // and operators. Only Markdown code references are exempt; prose and product
   // contracts remain subject to the naming ratchet.
   "docs/dev/server/databases-data-model.md",
+  "docs/dev/server/storage.md",
   "docs/ops/data/databases/README.md",
 ]);
 
@@ -665,13 +685,16 @@ function isAllowedStoragePathReference(rel, source, match) {
   );
 }
 
-function isIgnored(path) {
-  const rel = normalizedRel(path);
+function isIgnoredRelative(rel) {
   // Naming guards necessarily contain the forbidden spellings as detection
   // patterns. They are policy sources, not active product naming debt.
   if (rel === selfPath || rel === operationalGuardPath || rel === baselinePath)
     return true;
   return rel.split("/").some((part) => ignoredPathParts.has(part));
+}
+
+function isIgnored(path) {
+  return isIgnoredRelative(normalizedRel(path));
 }
 
 function* walk(path) {
@@ -688,33 +711,56 @@ function* walk(path) {
   yield path;
 }
 
+function scanSource(rel, source) {
+  const counts = {};
+  for (const rule of rules) {
+    const count = [...source.matchAll(rule.pattern)].filter((match) => {
+      if (isNegativeNamingAssertion(rel, source, match)) return false;
+      if (isDocumentedDeprecatedConfigAlias(rel, source, match)) {
+        return false;
+      }
+      if (rule.id !== "snake-symbol") return true;
+      return !(
+        isAllowedStorageSnakeSymbol(rel, match) ||
+        // Matrix ownership may name the one permitted physical SQLx
+        // storage file without introducing an active symbol.
+        isAllowedStoragePathReference(rel, source, match) ||
+        (physicalStorageDocumentationPaths.has(rel) &&
+          isMarkdownCodeReference(source, match))
+      );
+    }).length;
+    if (count > 0) counts[rule.id] = count;
+  }
+  return counts;
+}
+
 function scan() {
   const files = {};
+  if (index) {
+    const roots = scanRoots.map((root) => `${root}/`);
+    const selected = [...index.files].filter(
+      (rel) =>
+        roots.some((prefix) => rel.startsWith(prefix)) &&
+        !isIgnoredRelative(rel) &&
+        scannedExtensions.has(extensionOf(rel)),
+    );
+    index.preload(selected);
+    for (const rel of selected) {
+      const counts = scanSource(rel, index.read(rel).toString("utf8"));
+      if (Object.keys(counts).length > 0) {
+        files[rel] = counts;
+      }
+    }
+    return Object.fromEntries(
+      Object.entries(files).sort(([a], [b]) => a.localeCompare(b)),
+    );
+  }
   for (const root of scanRoots) {
     const absoluteRoot = resolve(repoRoot, root);
     if (!existsSync(absoluteRoot)) continue;
     for (const file of walk(absoluteRoot)) {
       const rel = normalizedRel(file);
-      const source = readFileSync(file, "utf8");
-      const counts = {};
-      for (const rule of rules) {
-        const count = [...source.matchAll(rule.pattern)].filter((match) => {
-          if (isNegativeNamingAssertion(rel, source, match)) return false;
-          if (isDocumentedDeprecatedConfigAlias(rel, source, match)) {
-            return false;
-          }
-          if (rule.id !== "snake-symbol") return true;
-          return !(
-            isAllowedStorageSnakeSymbol(rel, match) ||
-            // Matrix ownership may name the one permitted physical SQLx
-            // storage file without introducing an active symbol.
-            isAllowedStoragePathReference(rel, source, match) ||
-            (physicalStorageDocumentationPaths.has(rel) &&
-              isMarkdownCodeReference(source, match))
-          );
-        }).length;
-        if (count > 0) counts[rule.id] = count;
-      }
+      const counts = scanSource(rel, readFileSync(file, "utf8"));
       if (Object.keys(counts).length > 0) {
         files[rel] = counts;
       }
@@ -726,6 +772,14 @@ function scan() {
 }
 
 function readBaseline() {
+  if (index) {
+    if (!index.files.has(baselinePath)) {
+      throw new Error(
+        `Missing staged ${baselinePath}. Run this script with --update-baseline in an intentional P-DB-01 naming-ratchet commit.`,
+      );
+    }
+    return JSON.parse(index.read(baselinePath).toString("utf8")).files ?? {};
+  }
   const absoluteBaseline = resolve(repoRoot, baselinePath);
   if (!existsSync(absoluteBaseline)) {
     throw new Error(

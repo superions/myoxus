@@ -326,6 +326,24 @@ test("source checks retain Facade and test-quality boundaries without product su
     ),
     true,
   );
+  assert.equal(
+    prChecks(["server/crates/api/tests/integration.rs"], "base").some(
+      (check) => check.id === "api-integration-domains",
+    ),
+    true,
+  );
+  assert.equal(
+    prChecks(["server/crates/mcp/src/tools/database_search.rs"], "base").some(
+      (check) => check.id === "database-legacy-naming",
+    ),
+    true,
+  );
+  assert.equal(
+    prChecks(["client/admin/example.tsx"], "base").some(
+      (check) => check.id === "api-integration-domains",
+    ),
+    false,
+  );
 });
 
 test("existing changed-source Oxlint rejects broken TSX and skips tools for documentation-only changes", () => {

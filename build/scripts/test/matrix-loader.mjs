@@ -34,33 +34,58 @@ export const ALLOWED_EXECUTION_CLASSES = new Set([
   "not-runnable",
 ]);
 
-function readJson(filePath) {
+function readJsonFromFs(filePath) {
   return JSON.parse(readFileSync(filePath, "utf8"));
 }
 
-export function loadTestMatrix(repoRoot) {
+export function loadTestMatrix(repoRoot, options = {}) {
+  const { index = null } = options;
   const matrixRoot = path.join(repoRoot, "build/test-matrix");
   const domainsRoot = path.join(matrixRoot, "domains");
-  const owners = readJson(path.join(matrixRoot, "owners.json"));
-  const runtimeBudgets = readJson(
-    path.join(matrixRoot, "runtime-budgets.json"),
-  );
+  const readJson = (relativePath) =>
+    index
+      ? JSON.parse(index.read(relativePath).toString("utf8"))
+      : readJsonFromFs(path.join(repoRoot, relativePath));
+
+  if (index) {
+    index.preload(
+      [...index.files].filter(
+        (file) =>
+          file === "build/test-matrix/owners.json" ||
+          file === "build/test-matrix/runtime-budgets.json" ||
+          file === "build/test-matrix/test-quality-budgets.json" ||
+          (file.startsWith("build/test-matrix/domains/") &&
+            file.endsWith(".json")),
+      ),
+    );
+  }
+
+  const owners = readJson("build/test-matrix/owners.json");
+  const runtimeBudgets = readJson("build/test-matrix/runtime-budgets.json");
   const testQualityBudgets = readJson(
-    path.join(matrixRoot, "test-quality-budgets.json"),
+    "build/test-matrix/test-quality-budgets.json",
   );
 
   const ownerNames = Object.keys(owners);
   const ownerOrder = new Map(ownerNames.map((name, index) => [name, index]));
-  const domainFileNames = readdirSync(domainsRoot)
-    .filter((entry) => entry.endsWith(".json"))
-    .sort((left, right) => {
-      const leftDomain = left.slice(0, -".json".length);
-      const rightDomain = right.slice(0, -".json".length);
-      const leftIndex = ownerOrder.get(leftDomain) ?? Number.MAX_SAFE_INTEGER;
-      const rightIndex = ownerOrder.get(rightDomain) ?? Number.MAX_SAFE_INTEGER;
-      if (leftIndex !== rightIndex) return leftIndex - rightIndex;
-      return left.localeCompare(right);
-    });
+  const rawDomainFiles = index
+    ? [...index.files]
+        .filter(
+          (file) =>
+            file.startsWith("build/test-matrix/domains/") &&
+            file.endsWith(".json") &&
+            !file.slice("build/test-matrix/domains/".length).includes("/"),
+        )
+        .map((file) => file.slice("build/test-matrix/domains/".length))
+    : readdirSync(domainsRoot).filter((entry) => entry.endsWith(".json"));
+  const domainFileNames = rawDomainFiles.sort((left, right) => {
+    const leftDomain = left.slice(0, -".json".length);
+    const rightDomain = right.slice(0, -".json".length);
+    const leftIndex = ownerOrder.get(leftDomain) ?? Number.MAX_SAFE_INTEGER;
+    const rightIndex = ownerOrder.get(rightDomain) ?? Number.MAX_SAFE_INTEGER;
+    if (leftIndex !== rightIndex) return leftIndex - rightIndex;
+    return left.localeCompare(right);
+  });
 
   const suites = [];
   const pathRules = [];
@@ -70,11 +95,9 @@ export function loadTestMatrix(repoRoot) {
 
   for (const fileName of domainFileNames) {
     const filePath = path.join(domainsRoot, fileName);
-    const relativePath = path
-      .relative(repoRoot, filePath)
-      .replaceAll("\\", "/");
+    const relativePath = `build/test-matrix/domains/${fileName}`;
     const expectedDomain = fileName.slice(0, -".json".length);
-    const manifest = readJson(filePath);
+    const manifest = readJson(relativePath);
 
     if (manifest.schema_version !== 1) {
       loadErrors.push(`${relativePath}: unsupported schema_version`);

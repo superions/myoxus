@@ -440,6 +440,91 @@ describe("OkfBundleImportModal", () => {
       "com.myoxus.okf-bundle.import.placement.new-subfolder",
     );
     const badge = screen.getByTestId("okf-import-validation-badge");
-    expect(badge.textContent).toBe("com.myoxus.okf-bundle.validation.findings");
+    expect(badge.textContent).toBe("com.myoxus.okf-bundle.validation.errors");
+  });
+
+  test("omits redundant confirmation diagnostics accordion when OKF preview already projects skipped logs, preserved overview, and findings", async () => {
+    const { previewImport } = setupOkfModal();
+    previewImport.mockResolvedValueOnce({
+      previewWorkspaceImport: {
+        id: "imp-1",
+        status: "previewed",
+        queuedOperation: null,
+        progressCurrent: 1,
+        progressTotal: 1,
+        preview: {
+          detectedFormat: "okf_bundle",
+          proposedWorkspaceTitle: "Ops Bundle",
+          applyAllowed: true,
+          counts: { documents: 1, assets: 0 },
+          diagnostics: [
+            {
+              code: "MIX_WORKSPACE_IMPORT_VAULT_CONTENT_NORMALIZED",
+              severity: "informational",
+            },
+            {
+              code: "MIX_WORKSPACE_IMPORT_ACTIVITY_HISTORY_OMITTED",
+              severity: "informational",
+            },
+            {
+              code: "MIX_WORKSPACE_IMPORT_MEMBERSHIPS_OMITTED",
+              severity: "informational",
+            },
+            {
+              code: "MIX_WORKSPACE_IMPORT_SESSIONS_OMITTED",
+              severity: "informational",
+            },
+            {
+              code: "MIX_WORKSPACE_IMPORT_SHARING_PUBLICATIONS_OMITTED",
+              severity: "informational",
+            },
+            {
+              code: "MIX_WORKSPACE_IMPORT_COMMENTS_OMITTED",
+              severity: "informational",
+            },
+            {
+              code: "MIX_WORKSPACE_IMPORT_EXTERNAL_INTEGRATIONS_CREDENTIALS_OMITTED",
+              severity: "informational",
+            },
+          ],
+          targetPlan: {
+            okf: {
+              bundleTitle: "Ops Bundle",
+              conceptCount: 1,
+              overviewCount: 0,
+              skippedLogCount: 1,
+              targetOverviewPreservedExisting: true,
+              validation: {
+                errorCount: 0,
+                warningCount: 0,
+                infoCount: 1,
+                findings: [
+                  {
+                    code: "I205",
+                    severity: "info",
+                    path: "index.md",
+                    message: "root index.md omits optional `license` field",
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+    });
+
+    renderModal();
+    selectBundleFile();
+
+    await waitFor(() =>
+      expect(screen.getByTestId("okf-import-preview").isConnected).toBe(true),
+    );
+    expect(screen.getByTestId("okf-import-validation-badge").textContent).toBe(
+      "com.myoxus.okf-bundle.validation.notes",
+    );
+    expect(screen.queryByTestId("okf-import-diagnostics-accordion")).toBeNull();
+    expect(
+      screen.getByTestId("okf-import-overview-preserved").isConnected,
+    ).toBe(true);
   });
 });

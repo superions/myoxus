@@ -1052,11 +1052,15 @@
       "changed_path_selectors": [
         "server/crates/api/tests/auth/auth_error_paths_test.rs",
         "server/crates/api/tests/auth/auth_magic_link_test.rs",
+        "server/crates/api/tests/auth/auth_mfa_test.rs",
         "server/crates/api/tests/auth/auth_oauth_test.rs",
         "server/crates/api/tests/auth/auth_oidc_ou_sync_test.rs",
         "server/crates/api/tests/auth/auth_password_test.rs",
+        "server/crates/api/tests/auth/auth_saml_test.rs",
+        "server/crates/api/tests/auth/auth_scim_test.rs",
         "server/crates/api/tests/auth/auth_session_regression.rs",
         "server/crates/api/tests/auth/auth_session_test.rs",
+        "server/crates/api/tests/auth/auth_webauthn_test.rs",
         "server/crates/api/tests/auth/captcha_endpoint_test.rs",
         "server/crates/api/tests/auth/inv_admin_unauthorized_test.rs",
         "server/crates/api/tests/auth/inv_auth_test.rs",
@@ -1066,7 +1070,8 @@
         "server/crates/api/tests/auth/user_suspension_test.rs",
         "server/crates/api/tests/contract/graphql/graphql_admin_user_test.rs",
         "server/crates/api/tests/contract/graphql/graphql_auth.rs",
-        "server/crates/api/tests/ops/misc/invite_link_hash_test.rs"
+        "server/crates/api/tests/ops/misc/invite_link_hash_test.rs",
+        "server/crates/api/tests/mcp/mcp_oauth_test.rs"
       ],
       "required_services": ["postgres-test", "valkey-test"],
       "expected_artifacts": [],
@@ -1823,6 +1828,7 @@
       "cheaper_layer_candidate": "Standard exact capability smoke for ordinary implementation changes.",
       "removal_or_quarantine_candidate": "Keep all unchanged assigned test bodies.",
       "changed_path_selectors": [
+        "server/crates/api/tests/mcp/mcp_user_management_test.rs",
         "server/crates/api/tests/mcp/mcp_organization_membership_test.rs",
         "server/crates/api/tests/mcp/mcp_api_key_graphql_test.rs",
         "server/crates/api/tests/mcp/mcp_blob_tools_test.rs",
@@ -1830,7 +1836,15 @@
         "server/crates/api/tests/mcp/mcp_cross_workspace_test.rs",
         "server/crates/api/tests/mcp/mcp_folder_tools_test.rs",
         "server/crates/api/tests/mcp/mcp_pagination_test.rs",
+        "server/crates/api/tests/mcp/mcp_phase4_search_metadata_okf_test.rs",
+        "server/crates/api/tests/mcp/mcp_phase5_governance_diagrams_office_test.rs",
+        "server/crates/api/tests/mcp/mcp_phase6_calendar_automation_test.rs",
+        "server/crates/api/tests/mcp/mcp_phase6_database_tasks_test.rs",
+        "server/crates/api/tests/mcp/mcp_phase6_xws_gitsync_ops_test.rs",
+        "server/crates/api/tests/mcp/mcp_presentations_test.rs",
+        "server/crates/api/tests/mcp/mcp_publication_test.rs",
         "server/crates/api/tests/mcp/mcp_scope_enforcement_test.rs",
+        "server/crates/api/tests/mcp/mcp_workbooks_test.rs",
         "server/crates/api/tests/mcp/mcp_workspace_tag_test.rs"
       ],
       "required_services": ["postgres-test", "valkey-test"],
@@ -2416,11 +2430,15 @@
       "paths": [
         "server/crates/api/tests/auth/auth_error_paths_test.rs",
         "server/crates/api/tests/auth/auth_magic_link_test.rs",
+        "server/crates/api/tests/auth/auth_mfa_test.rs",
         "server/crates/api/tests/auth/auth_oauth_test.rs",
         "server/crates/api/tests/auth/auth_oidc_ou_sync_test.rs",
         "server/crates/api/tests/auth/auth_password_test.rs",
+        "server/crates/api/tests/auth/auth_saml_test.rs",
+        "server/crates/api/tests/auth/auth_scim_test.rs",
         "server/crates/api/tests/auth/auth_session_regression.rs",
         "server/crates/api/tests/auth/auth_session_test.rs",
+        "server/crates/api/tests/auth/auth_webauthn_test.rs",
         "server/crates/api/tests/auth/captcha_endpoint_test.rs",
         "server/crates/api/tests/auth/inv_admin_unauthorized_test.rs",
         "server/crates/api/tests/auth/inv_auth_test.rs",
@@ -2430,7 +2448,8 @@
         "server/crates/api/tests/auth/user_suspension_test.rs",
         "server/crates/api/tests/contract/graphql/graphql_admin_user_test.rs",
         "server/crates/api/tests/contract/graphql/graphql_auth.rs",
-        "server/crates/api/tests/ops/misc/invite_link_hash_test.rs"
+        "server/crates/api/tests/ops/misc/invite_link_hash_test.rs",
+        "server/crates/api/tests/mcp/mcp_oauth_test.rs"
       ],
       "select_suites": ["server.auth.integration"],
       "reason": "Changed integration tests execute their complete assigned capability, not the full API-hosted inventory."
@@ -2709,6 +2728,7 @@
     {
       "id": "api-domain-api-integration",
       "paths": [
+        "server/crates/api/tests/copilot/transcription_pipeline_test.rs",
         "server/crates/api/tests/copilot/transcription_results_test.rs",
         "server/crates/api/tests/contract/graphql/graphql_billing_compat.rs",
         "server/crates/api/tests/contract/schema/compat_rest_endpoints.rs",
@@ -2821,7 +2841,15 @@
         "server/crates/api/tests/mcp/mcp_cross_workspace_test.rs",
         "server/crates/api/tests/mcp/mcp_folder_tools_test.rs",
         "server/crates/api/tests/mcp/mcp_pagination_test.rs",
+        "server/crates/api/tests/mcp/mcp_phase4_search_metadata_okf_test.rs",
+        "server/crates/api/tests/mcp/mcp_phase5_governance_diagrams_office_test.rs",
+        "server/crates/api/tests/mcp/mcp_phase6_calendar_automation_test.rs",
+        "server/crates/api/tests/mcp/mcp_phase6_database_tasks_test.rs",
+        "server/crates/api/tests/mcp/mcp_phase6_xws_gitsync_ops_test.rs",
+        "server/crates/api/tests/mcp/mcp_presentations_test.rs",
+        "server/crates/api/tests/mcp/mcp_publication_test.rs",
         "server/crates/api/tests/mcp/mcp_scope_enforcement_test.rs",
+        "server/crates/api/tests/mcp/mcp_workbooks_test.rs",
         "server/crates/api/tests/mcp/mcp_workspace_tag_test.rs",
         "server/crates/api/tests/mcp/mcp_organization_membership_test.rs"
       ],
